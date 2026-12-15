@@ -85,7 +85,40 @@
     "status"
    ],
    "audit": "before+after",
-   "reason": "DO status (confirm = LOADED); withDoStatusAudit records status before and after. Signature and POD keys are not exposed (files)"
+   "reason": "DO status (confirm = LOADED); withDoStatusAudit records status before and after. Signature and POD keys are not exposed (files)",
+   "sends": [
+    {
+     "channel": "email",
+     "what": "the Delivery Order",
+     "when": {
+      "key": "status",
+      "in": [
+       "LOADED",
+       "DISPATCHED",
+       "CONFIRMED"
+      ]
+     },
+     "name": "deliveryOrder.debtor_name",
+     "address": [
+      "deliveryOrder.email"
+     ]
+    },
+    {
+     "channel": "whatsapp",
+     "what": "the delivered notice",
+     "when": {
+      "key": "status",
+      "in": [
+       "DELIVERED"
+      ]
+     },
+     "read": "/api/scm/mfg-sales-orders/{deliveryOrder.so_doc_no}",
+     "name": "salesOrder.debtor_name",
+     "address": [
+      "salesOrder.phone"
+     ]
+    }
+   ]
   },
   "PATCH /api/assr/:id{[0-9]+}": {
    "body": [
@@ -373,6 +406,64 @@
   "PATCH /api/scm/stock-takes/:id/reopen": {
    "tier": "never",
    "reason": "drops the counts people entered (re-review 2026-12-15; owner to decide whether reopen keeps them)"
+  },
+  "POST /api/scm/delivery-orders-mfg": {
+   "requireBody": {
+    "asDraft": true
+   },
+   "requireBodyWhy": "without it the create ships the DO and emails the customer at once; create a draft, then confirm it with a status change, which shows who is emailed",
+   "contactLocked": true
+  },
+  "POST /api/scm/delivery-orders-mfg/from-sos": {
+   "requireBody": {
+    "asDraft": true
+   },
+   "requireBodyWhy": "without it the create ships the DO and emails the customer at once; create a draft, then confirm it with a status change, which shows who is emailed",
+   "contactLocked": true
+  },
+  "POST /api/meetings/meetings/:id/:act{cancel|start|end}": {
+   "sends": [
+    {
+     "channel": "email",
+     "what": "the meeting notice",
+     "name": "meeting.title",
+     "address": [
+      "meeting.guestEmails",
+      "meeting.attendees"
+     ]
+    }
+   ]
+  },
+  "POST /api/fleet-maintenance/vehicles/:id/off-road": {
+   "toFrom": "date"
+  },
+  "POST /api/fleet-maintenance/work-orders/:woId/transition": {
+   "toFrom": "status"
+  },
+  "POST /api/project-sales-bills/:projectId/rename-ref": {
+   "toFrom": "ref"
+  },
+  "POST /api/scm/accounting/todo/tasks/:id/done": {
+   "toFrom": "date"
+  },
+  "POST /api/scm/accounting/todo/tasks/:id/move": {
+   "toFrom": "date"
+  },
+  "POST /api/scm/accounting/todo/tasks/:id/reopen": {
+   "toFrom": "date"
+  },
+  "POST /api/scm/hr/payout/close": {
+   "toFrom": "date"
+  },
+  "POST /api/scm/hr/payout/reopen": {
+   "toFrom": "date"
+  },
+  "PATCH /api/scm/delivery-orders-mfg/:id": {
+   "contactLocked": true
+  },
+  "PUT /api/projects/cost-rates/:brand": {
+   "tier": "high",
+   "reason": "project cost rates: commission, GP and cost percentages (money)"
   }
  }
 }

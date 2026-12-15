@@ -4,7 +4,7 @@ import type { AuditInput } from "./audit";
 import type { DocRead } from "./mcp-get-document";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { ambiguousIn, matchRoute, routeWritable, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
-import { bodyRefusal, changeLines, droppedRows, proposeRouteChange, show, tierFor, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import { bodyRefusal, changeLines, confirmRouteAction, droppedRows, proposeRouteChange, show, tierFor, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { ACTION_ALLOWLIST } from "./mcp-inner";
 
 const routeOf = (method: string, path: string): CatalogRoute => {
@@ -307,7 +307,7 @@ describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
 
   it("should-fix 4: recipient and money words are narrowed to what they mean", () => {
     const route = { ...so, body: null };
-    for (const body of [{ to: "2026-12-31" }, { from: "2026-12-01", to: "2026-12-31" }, { to: "completed" }, { fromAddress1: "Lot 5", fromAddress2: "Jalan 1" }, { notifyUserIds: [3, 4] }, { notify_user_id: 3 }]) {
+    for (const body of [{ fromAddress1: "Lot 5", fromAddress2: "Jalan 1" }, { notifyUserIds: [3, 4] }, { notify_user_id: 3 }]) {
       expect(bodyRefusal({ ...route, body: Object.keys(body) }, body), JSON.stringify(body)).toBeNull();
     }
     for (const body of [{ to: "a@b.c" }, { to: ["+60 12-345 6789"] }, { from_address: "x" }, { notifyUserIds: ["a@b.c"] }, { notify: "boss@evil.example" }]) {
@@ -315,5 +315,87 @@ describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
     }
     for (const k of ["action_remark", "actionNote", "generated_at", "presentation", "corporate_name"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} normal`);
     for (const k of ["rate", "exchangeRate", "rate_bps", "priceSen", "total_sen", "commission_rates"]) expect(`${k} ${tierFor(so, { [k]: 1 }).tier}`).toBe(`${k} high`);
+  });
+});
+
+describe("re-review of #6516 at a760ef933 (2026-12-15)", () => {
+  const doStatus = routeOf("PATCH", "/api/scm/delivery-orders-mfg/:id/status");
+  type Docs = Record<string, unknown>;
+  const withDocs = (docs: Docs, rows: PendingAction[] = [], writes: string[] = []): RouteWriteDeps => ({
+    ...deps([], rows),
+    read: async (path: string): Promise<DocRead> => (path in docs ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "not found", note: "not found" }),
+    write: async (_id, method, path) => {
+      writes.push(`${method} ${path}`);
+      return { status: 200, body: { ok: true } };
+    },
+  });
+  const DO = "/api/scm/delivery-orders-mfg/d1";
+  const doc = (email: string) => ({ deliveryOrder: { id: "d1", status: "DRAFT", debtor_name: "Ali Tan", email, so_doc_no: "HC-SO-2612-001" }, items: [] });
+
+  it("1. a DO status that emails the customer is high, names the address on file, and is refused if it changed before the run", async () => {
+    expect(tierFor(doStatus, { status: "LOADED" }).tier).toBe("high");
+    expect(tierFor(doStatus, { status: "loaded" }).tier).toBe("high");
+    expect(tierFor(doStatus, { status: "LOADED" }).reason).toMatch(/also sends the Delivery Order by email/);
+    expect(tierFor(doStatus, { status: "DRAFT" }).reason).not.toMatch(/also sends/);
+    const rows: PendingAction[] = [];
+    const docs: Docs = { [DO]: doc("ali@example.com") };
+    const p = await proposeRouteChange(withDocs(docs, rows), { method: "PATCH", path: `${DO}/status`, body: { status: "LOADED" }, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(false);
+    const summary = String(rows[0].payload.summary);
+    expect(summary).toContain("This will also email the Delivery Order to Ali Tan at ali@example.com (on file).");
+    expect(summary).toMatch(/risk: high/);
+    docs[DO] = doc("someone@evil.example");
+    const writes: string[] = [];
+    const moved = await confirmRouteAction(withDocs(docs, [], writes), rows[0], "erp-approval", true);
+    expect(moved.isError).toBe(true);
+    expect(moved.text).toMatch(/who this would be sent to changed/);
+    expect(writes).toEqual([]);
+    docs[DO] = doc("ali@example.com");
+    const same = await confirmRouteAction(withDocs(docs, [], writes), rows[0], "erp-approval", true);
+    expect(same.isError).toBe(false);
+    expect(writes).toEqual([`PATCH ${DO}/status`]);
+  });
+
+  it("1. DELIVERED names the WhatsApp phone from the sales order; a recipient or contact key is refused; a DO create must be a draft", async () => {
+    const rows: PendingAction[] = [];
+    const docs: Docs = { [DO]: doc("ali@example.com"), "/api/scm/mfg-sales-orders/HC-SO-2612-001": { salesOrder: { debtor_name: "Ali Tan", phone: "+60123456789" } } };
+    const p = await proposeRouteChange(withDocs(docs, rows), { method: "PATCH", path: `${DO}/status`, body: { status: "DELIVERED" }, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(false);
+    expect(String(rows[0].payload.summary)).toContain("This will also WhatsApp the delivered notice to Ali Tan at +60123456789 (on file).");
+    expect(bodyRefusal(doStatus, { status: "LOADED", email: "x@evil.example" })).toMatch(/where a message goes|recipient comes only from the record/);
+    expect(bodyRefusal(doStatus, { status: "LOADED", phone: "0123" })).toMatch(/recipient comes only from the record/);
+    const create = routeOf("POST", "/api/scm/delivery-orders-mfg");
+    expect(bodyRefusal(create, { soDocNo: "HC-SO-2612-001", items: [] })).toMatch(/asDraft: true/);
+    expect(bodyRefusal(create, { soDocNo: "HC-SO-2612-001", items: [], asDraft: true })).toBeNull();
+    expect(bodyRefusal(create, { soDocNo: "HC-SO-2612-001", items: [], asDraft: true, phone: "0123456789" })).toMatch(/recipient comes only from the record/);
+    expect(bodyRefusal(routeOf("PATCH", "/api/scm/delivery-orders-mfg/:id"), { email: "x@evil.example" })).not.toBeNull();
+  });
+
+  it("2. percent, margin, markup and GP are money; cost rates are high; itemGroup is not", () => {
+    const so = routeOf("PATCH", "/api/scm/mfg-sales-orders/:docNo");
+    for (const k of ["marginPct", "commission_normal_pct", "markup", "boost_min_gp_pct", "gp", "discountPercent"]) expect(`${k} ${tierFor(so, { [k]: 1 }).tier}`).toBe(`${k} high`);
+    for (const k of ["itemGroup", "groupCode"]) expect(`${k} ${tierFor(so, { [k]: "x" }).tier}`).toBe(`${k} normal`);
+    expect(tierOf("PUT", "/api/projects/cost-rates/:brand")).toBe("high");
+  });
+
+  it("2. a list check counts duplicates: a duplicated line cannot be turned into a different one", () => {
+    const je = routeOf("PUT", "/api/scm/accounting/journal-entries/:id");
+    const line = (account: string, debit: number, credit: number, notes: string) => ({ account_code: account, debit_sen: debit, credit_sen: credit, notes });
+    const sent = (account: string, debit: number, credit: number, notes: string) => ({ accountCode: account, debitSen: debit, creditSen: credit, notes });
+    const was = { lines: [line("D100", 100, 0, "A"), line("D100", 100, 0, "A"), line("C200", 0, 200, "B")] };
+    expect(droppedRows(je, was, { lines: [sent("D100", 100, 0, "A"), sent("D100", 100, 0, "C"), sent("C200", 0, 200, "B")] })).toMatch(/would drop or change 1 existing entry/);
+    expect(droppedRows(je, was, { lines: [sent("D100", 100, 0, "A"), sent("D100", 100, 0, "A"), sent("C200", 0, 200, "B")] })).toBeNull();
+  });
+
+  it("3. to and from pass only on routes catalogued as date, status or ref fields, and full-width text is read as plain", () => {
+    const so = routeOf("PATCH", "/api/scm/mfg-sales-orders/:docNo");
+    const payout = routeOf("POST", "/api/scm/hr/payout/close");
+    expect(payout.toFrom).toBe("date");
+    expect(bodyRefusal(payout, { from: "2026-12-01", to: "2026-12-31" })).toBeNull();
+    expect(bodyRefusal(payout, { from: "2026-12-01", to: "boss@evil.example" })).toMatch(/where a message goes/);
+    expect(bodyRefusal(payout, { from: "2026-12-01", to: "ｂｏｓｓ＠ｅｖｉｌ．ｅｘａｍｐｌｅ" })).toMatch(/where a message goes/);
+    expect(bodyRefusal({ ...so, body: ["to"] }, { to: "2026-12-31" })).toMatch(/where a message goes/);
+    expect(bodyRefusal({ ...so, body: ["ｔｏ"] }, { ｔｏ: "2026-12-31" })).toMatch(/where a message goes/);
+    expect(bodyRefusal({ ...so, body: ["ｂｃｃ"] }, { ｂｃｃ: "x" })).toMatch(/where a message goes/);
   });
 });

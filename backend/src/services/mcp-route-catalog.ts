@@ -2,6 +2,7 @@ import CATALOG_JSON from "./mcp-write-catalog.json";
 
 export type RouteGate = { kind: string; args: string[]; writeLevel?: string; writeBypass?: boolean };
 export type RouteTier = "normal" | "high" | "never";
+export type RouteSend = { channel: "email" | "whatsapp"; what: string; when?: { key: string; in: string[] }; read?: string; name: string; address: string[] };
 export type CatalogRoute = {
   method: string;
   path: string;
@@ -16,6 +17,11 @@ export type CatalogRoute = {
   reviewed?: boolean;
   replacesRows?: boolean;
   listKeys?: Record<string, string | { from: string; match: Record<string, string> }>;
+  sends?: RouteSend[];
+  requireBody?: Record<string, unknown>;
+  requireBodyWhy?: string;
+  toFrom?: string;
+  contactLocked?: boolean;
 };
 
 type Compiled = { route: CatalogRoute; re: RegExp; names: string[]; literal: number };

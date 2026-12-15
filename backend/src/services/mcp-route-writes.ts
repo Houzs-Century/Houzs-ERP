@@ -7,7 +7,7 @@ import { hasScmUmbrella } from "./scmUmbrella";
 import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
-import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate } from "./mcp-route-catalog";
+import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
@@ -72,21 +72,26 @@ const DELETE_UNDER_ANOTHER_NAME_FLAG = /^(is_?)?(trashed|deleted|removed|archive
 const DELETE_STAMP = /^(trashed|deleted|removed|archived|hidden)_?at$/i;
 const RECIPIENT_KEY_NEVER_THROUGH_AI = /(email_?for|for_?survey|survey_?email|customer_?email|recipient|send_?to|reply_?to|whatsapp|^from_?address$|^cc$|^bcc$)/i;
 const NOTIFY_KEY = /notify/i;
-const ADDRESS_ONLY_IF_IT_LOOKS_LIKE_ONE = /^(to|from)$/i;
+const TO_OR_FROM = /^(to|from)$/i;
 const CONTACT_KEY_HIGH = /(email|phone|mobile|contact|^tel$|_tel$)/i;
-const MONEY_WORD_ANYWHERE = /(fee|price|amount|cost|total|discount|sst|tax|deposit|salary|bonus|commission|allowance|penalty|billed|charge)/i;
-const MONEY_SEGMENT = /^(rate|rates|sen|bps)$/;
+const MONEY_WORD_ANYWHERE = /(fee|price|amount|cost|total|discount|sst|tax|deposit|salary|bonus|commission|allowance|penalty|billed|charge|pct|percent|margin|markup)/i;
+const MONEY_SEGMENT = /^(rate|rates|sen|bps|gp)$/;
 const STATUS_WORD_ANYWHERE = /(status|stage|outcome|review_?passed|decision|verdict|approved|rejected)/i;
 const STATUS_KEY_EXACT = /^action$/i;
 
 const segmentsOf = (key: string): string[] => key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const moneyKey = (k: string): boolean => MONEY_WORD_ANYWHERE.test(k) || segmentsOf(k).some((s) => MONEY_SEGMENT.test(s));
 const statusKey = (k: string): boolean => STATUS_WORD_ANYWHERE.test(k) || STATUS_KEY_EXACT.test(k);
-const looksLikeAddress = (v: unknown): boolean =>
-  Array.isArray(v) ? v.some(looksLikeAddress) : typeof v === "string" && (v.includes("@") || (/^\+?[\d\s()-]+$/.test(v.trim()) && v.replace(/\D/g, "").length >= 9));
+const wide = (v: string): string => v.normalize("NFKC");
+const looksLikeAddress = (v: unknown): boolean => {
+  if (Array.isArray(v)) return v.some(looksLikeAddress);
+  if (typeof v !== "string") return false;
+  const t = wide(v).trim();
+  return t.includes("@") || (/^\+?[\d\s().-]+$/.test(t) && t.replace(/\D/g, "").length >= 9);
+};
 const internalUserIds = (v: unknown): boolean => v === null || (Array.isArray(v) ? v.every((x) => Number.isInteger(x) && (x as number) > 0) : Number.isInteger(v) && (v as number) > 0);
-const recipientKey = (k: string, v: unknown): boolean =>
-  RECIPIENT_KEY_NEVER_THROUGH_AI.test(k) || (NOTIFY_KEY.test(k) && !internalUserIds(v)) || (ADDRESS_ONLY_IF_IT_LOOKS_LIKE_ONE.test(k) && looksLikeAddress(v));
+const recipientKey = (route: CatalogRoute) => (k: string, v: unknown): boolean =>
+  RECIPIENT_KEY_NEVER_THROUGH_AI.test(k) || (NOTIFY_KEY.test(k) && !internalUserIds(v)) || (TO_OR_FROM.test(k) && (!route.toFrom || looksLikeAddress(v)));
 const ACCESS_FIELD = /^(assigned_?user_?id|assignedUserId|user_?ids?|userIds|department_?ids?|departmentIds|departments|scope|scope_?level|scopeLevel)$/i;
 
 export const MAX_BODY_DEPTH = 8;
@@ -102,8 +107,9 @@ function walkKeysAtAnyDepth(v: unknown, visit: (key: string, value: unknown, at:
     v.forEach((x, i) => walkKeysAtAnyDepth(x, visit, `${at}[${i}]`, depth + 1));
     return;
   }
-  for (const [k, x] of Object.entries(v as Obj)) {
-    const here = at ? `${at}.${k}` : k;
+  for (const [raw, x] of Object.entries(v as Obj)) {
+    const k = wide(raw);
+    const here = at ? `${at}.${raw}` : raw;
     visit(k, x, here);
     walkKeysAtAnyDepth(x, visit, here, depth + 1);
   }
@@ -129,6 +135,9 @@ export type CallTier = { tier: CatalogRoute["tier"]; reason: string };
 
 /** The tier of this one call: the route's, raised to high when any key at any depth names money, a status or decision, a contact, or who sees what. */
 export function tierFor(route: CatalogRoute, body: unknown): CallTier {
+  if (route.tier === "never") return { tier: route.tier, reason: route.reason };
+  const sends = sendsFor(route, body);
+  if (sends.length) return { tier: "high", reason: `it also sends ${sends.map((x) => `${x.what} by ${x.channel}`).join(" and ")} to the party on file` };
   if (route.tier !== "normal") return { tier: route.tier, reason: route.reason };
   const money = firstKey(body, moneyKey);
   if (money) return { tier: "high", reason: `money (${money})` };
@@ -140,6 +149,44 @@ export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   if (access) return { tier: "high", reason: `who sees what (${access})` };
   return { tier: "normal", reason: route.reason };
 }
+
+/** The sends a route makes to a party on file for this body (owner 2026-12-15: allowed at high, to the record's own party only). */
+export function sendsFor(route: CatalogRoute, body: unknown): RouteSend[] {
+  return (route.sends ?? []).filter((x) => !x.when || x.when.in.includes(String(obj(body)[x.when.key] ?? "").trim().toUpperCase()));
+}
+
+export type Recipient = { channel: string; what: string; name: string; address: string };
+
+function atPath(doc: unknown, path: string): unknown {
+  let cur: unknown = doc;
+  for (const part of path.split(".")) cur = obj(cur)[part];
+  return cur;
+}
+
+const listed = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap(listed) : typeof v === "string" && v.trim() ? [v.trim()] : []);
+
+/** Who this call will also message, read from the record (and the record it points at) as the person. */
+export async function recipientsOf(deps: Pick<RouteWriteDeps, "read">, route: CatalogRoute, body: unknown, before: unknown, company: string | null): Promise<{ ok: true; list: Recipient[] } | { ok: false; why: string }> {
+  const list: Recipient[] = [];
+  for (const x of sendsFor(route, body)) {
+    let doc = before;
+    if (x.read) {
+      const fields = [...x.read.matchAll(/\{([^}]+)\}/g)].map((m) => atPath(before, m[1]));
+      const path = x.read.replace(/\{([^}]+)\}/g, (_m, f: string) => encodeURIComponent(String(atPath(before, f) ?? "")));
+      if (fields.some((v) => typeof v !== "string" && typeof v !== "number")) return { ok: false, why: `the record that says who gets ${x.what} could not be found` };
+      const r = await deps.read(path, company);
+      if (!r.ok) return { ok: false, why: `the record that says who gets ${x.what} could not be read as you (HTTP ${r.status})` };
+      doc = r.value;
+    }
+    const name = listed(atPath(doc, x.name)).join(", ");
+    const address = x.address.flatMap((a) => listed(atPath(doc, a))).join(", ");
+    list.push({ channel: x.channel, what: x.what, name, address });
+  }
+  return { ok: true, list };
+}
+
+const recipientLine = (r: Recipient): string =>
+  r.address ? `This will also ${r.channel === "email" ? "email" : "WhatsApp"} ${r.what} to ${show(r.name || "(no name on file)")} at ${show(r.address)} (on file).` : `${r.what}: no ${r.channel === "email" ? "email address" : "phone"} on file, so nothing is sent.`;
 
 type ListCheck = string | { from: string; match: Record<string, string> };
 
@@ -181,8 +228,18 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown)
     const match = typeof check === "string" ? null : check.match;
     const was = fieldValue(before, from);
     if (!Array.isArray(was)) return `${at}: the current list could not be read, so the AI cannot check that no row is dropped. Do it in the ERP.`;
-    const now = new Set(list.map((x) => entryKey(x, match, "body")));
-    const gone = was.map((x) => entryKey(x, match, "before")).filter((x) => !now.has(x));
+    const left = new Map<string, number>();
+    for (const x of list) {
+      const k = entryKey(x, match, "body");
+      left.set(k, (left.get(k) ?? 0) + 1);
+    }
+    const gone: string[] = [];
+    for (const x of was) {
+      const k = entryKey(x, match, "before");
+      const n = left.get(k) ?? 0;
+      if (n > 0) left.set(k, n - 1);
+      else gone.push(k);
+    }
     if (gone.length) return `${at} would drop or change ${gone.length} existing entr${gone.length === 1 ? "y" : "ies"} (${gone.slice(0, 5).join(", ")}). ${DELETE_REASON}; the AI may only keep or add rows here. Do it in the ERP.`;
   }
   return null;
@@ -219,8 +276,15 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   if (secret) return `${secret} cannot be set through the AI: passwords, PINs, tokens and keys are only changed by the person in the ERP.`;
   const grant = firstKey(body, (k) => ACCESS_GRANT_KEY_ANY_MODULE.test(k) || (route.module === "admin" && ADMIN_ACCESS_KEY.test(k)));
   if (grant) return `${grant} cannot be set through the AI: a person's access, role, capabilities, email or status is only changed in the ERP.`;
-  const recipient = firstKey(body, recipientKey);
+  const recipient = firstKey(body, recipientKey(route));
   if (recipient) return `${recipient} cannot be set through the AI: where a message goes is only chosen in the ERP or by the named mail tools.`;
+  if (route.sends?.length || route.contactLocked) {
+    const contact = firstKey(body, (k) => CONTACT_KEY_HIGH.test(k));
+    if (contact) return `${contact} cannot be set through the AI on this route: it sends to the customer or supplier, and the recipient comes only from the record on file.`;
+  }
+  for (const [k, want] of Object.entries(route.requireBody ?? {})) {
+    if (obj(body)[k] !== want) return `Through the AI this route needs ${k}: ${JSON.stringify(want)}${route.requireBodyWhy ? `: ${route.requireBodyWhy}` : ""}.`;
+  }
   const del = firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) || DELETE_STAMP.test(k)) && v !== false && v !== null);
   if (del) return `${del} cannot be set through the AI: ${DELETE_REASON} (trash, archive or hide included; only false or null is accepted).`;
   if (route.body === null) return keys.length ? `This route's fields are not catalogued yet, so the AI cannot send them (${route.method} ${route.path}). Do it in the ERP.` : null;
@@ -387,6 +451,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   }
   const dropped = droppedRows(route, before, body);
   if (dropped) return fail(dropped, 403, "would drop rows", target);
+  const who = await recipientsOf(deps, route, body, before, req.company);
+  if (!who.ok) return fail(`Not proposed: ${who.why}. Do it in the ERP.`, 409, "recipient unread", target);
   const big = tooLargeToShow(hasParams ? before : null, body);
   if (big) return fail(`Not proposed: ${big} is longer than ${MAX_SHOWN_CHARS} characters, too long to show you in full before you confirm. Do it in the ERP.`, 413, "value too large to show", target);
   const now = deps.now();
@@ -395,11 +461,12 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     req.title ? show(req.title) : `${method} ${path}`,
     `Company: ${req.company ?? "your current company"}${hasParams ? "" : " (a new record is created in this company)"}`,
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
+    ...who.list.map(recipientLine),
     ...(Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -492,13 +559,16 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     before = r.value;
     const moved = staleFields(was, staleFingerprint(before, body));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
-  } else if (route.replacesRows && beforePath) {
+  } else if ((route.replacesRows || sendsFor(route, body).length) && beforePath) {
     const r = await deps.read(beforePath, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
   }
   const dropped = droppedRows(route, before, body);
   if (dropped) return refuse(dropped, 403, "would drop rows");
+  const who = await recipientsOf(deps, route, body, before, company);
+  if (!who.ok) return refuse(`Not done: ${who.why}. Propose it again.`, 409, "recipient unread");
+  if (JSON.stringify(who.list) !== JSON.stringify(Array.isArray(p.recipients) ? p.recipients : [])) return refuse("Not done: who this would be sent to changed since it was proposed. Read it again and propose again.", 409, "recipient changed");
   const res = await deps.write(row.id, method, path, body, company);
   const out = routeOutcomeText(res.status, res.body);
   if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);
