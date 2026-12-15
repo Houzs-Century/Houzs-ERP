@@ -166,7 +166,7 @@
 .hz-m .fab { position: absolute; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 88px); z-index: 31; width: 48px; height: 48px; border-radius: 50%; background: #16695f; border: none; box-shadow: 0 12px 32px -12px rgba(17,24,16,.45); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 
 /* ---- menu sheet ---- */
-.hz-m .sheet-bd { position: fixed; inset: 0; z-index: 40; background: rgba(17,20,15,.4); backdrop-filter: blur(2px); display: flex; align-items: flex-end; }
+.hz-m .sheet-bd { position: fixed; inset: 0; z-index: 40; background: rgba(17,20,15,.4); display: flex; align-items: flex-end; }
 .hz-m .sheet { width: 100%; max-height: 88%; background: #fff; border-radius: 20px 20px 0 0; box-shadow: 0 -12px 40px -10px rgba(17,24,16,.35); display: flex; flex-direction: column; overflow: hidden; }
 @keyframes hzSheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @keyframes hzSheetDown { from { transform: translateY(0); } to { transform: translateY(100%); } }
