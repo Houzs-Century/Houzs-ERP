@@ -339,7 +339,7 @@ export function DeadExtraStock() {
   );
   const columns: Column<Row>[] = [
     {
-      key: 'item', label: 'Item / variant', width: '154px',
+      key: 'item', label: 'Item / variant', width: '146px',
       getValue: rowItemCode,
       searchValue: (r) => leaves(r).map((m) => `${pieceOf(m).itemCode} ${pieceOf(m).productName ?? ''} ${variantKeyLabel(pieceOf(m).variantKey, '')}`).join(' '),
       exportValue: (r) => rowItemCode(r),
@@ -361,12 +361,12 @@ export function DeadExtraStock() {
       render: (r) => <span className={oneLine}>{rowCategory(r) ?? '-'}</span>,
     },
     {
-      key: 'set', label: 'Sofa set', width: '110px',
+      key: 'set', label: 'Sofa set', width: '104px',
       getValue: (r) => (r.kind === 'set' ? r.label : '-'),
       render: (r) => (r.kind === 'set' ? <span className={oneLine} title={r.label}>{r.label}</span> : <span className="text-ink-muted">-</span>),
     },
     {
-      key: 'qty', label: 'Dead qty', width: '64px', align: 'right', filterType: 'number',
+      key: 'qty', label: 'Dead qty', width: '80px', align: 'right', filterType: 'number',
       getValue: rowPcs, numberValue: rowPcs, exportValue: rowPcs,
       render: (r) => (r.kind === 'set'
         ? <span className="block whitespace-nowrap leading-tight">{rowQty(r)} {rowQty(r) === 1 ? 'set' : 'sets'}<span className="block text-[10.5px] text-ink-muted">{rowPcs(r)} pcs</span></span>
@@ -405,7 +405,7 @@ export function DeadExtraStock() {
       render: (r) => (first(r).kind === 'ds' ? 'Numbered' : 'Not numbered'),
     },
     {
-      key: 'reason', label: 'Why dead', width: '96px',
+      key: 'reason', label: 'Why dead', width: '88px',
       getValue: (r) => { const p = primaryWhy(whyOf(r)).primary; return p ? whyShort(p.cause) : '-'; },
       exportValue: (r) => whyText(first(r)),
       render: (r) => <WhyCell why={whyOf(r)} />,
