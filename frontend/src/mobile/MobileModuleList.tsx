@@ -1,4 +1,4 @@
-import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore, poHeaderDeliverBeforeLate } from "../vendor/scm/lib/deliver-before";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore, poHeaderDeliverBeforeLate, type PoHeaderDates } from "../vendor/scm/lib/deliver-before";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen, siIsCancelled } from "../vendor/scm/lib/si-outstanding";
@@ -83,7 +83,7 @@ export type ModuleConfig = {
   subline?: (row: any) => string;
   brand?: (row: any) => string;
   note?: (row: any) => string;
-  deliverBefore?: (row: any) => { date: string | null; late: boolean };
+  deliverBefore?: (row: PoHeaderDates & { customer_delivery_date?: string | null }) => { date: string | null; late: boolean };
   footL?: (row: any) => [string, string] | null;
   footR?: (row: any) => string;
   footMoney?: boolean;
@@ -889,8 +889,8 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       return join(pick(r, "doNumber", "do_number"), dm(pick(r, "doDate", "do_date")), so ? `SO ${so}` : "");
     },
     deliverBefore: (r) => ({
-      date: pick(r, "customerDeliverByDate", "customer_deliver_by_date") ?? null,
-      late: isAfterDeliverBefore(pick(r, "customerDeliveryDate", "customer_delivery_date"), pick(r, "customerDeliverByDate", "customer_deliver_by_date")),
+      date: r.customer_deliver_by_date ?? null,
+      late: isAfterDeliverBefore(r.customer_delivery_date, r.customer_deliver_by_date),
     }),
     brand: (r) => pick(r, "branding") ?? "",
     footL: (r) => ["Driver", pick(r, "driverName", "driver_name") ?? "—"],
@@ -1012,7 +1012,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     pill: (r) => scmStatusLabel("po", pick(r, "status")),
     variant: "doc",
     subline: (r) => join(pick(r, "poNumber", "po_number"), dm(pick(r, "expectedAt", "expected_at")) !== "—" ? `exp ${dm(pick(r, "expectedAt", "expected_at"))}` : ""),
-    deliverBefore: (r) => ({ date: pick(r, "customerDeliverByDate", "customer_deliver_by_date") ?? null, late: poHeaderDeliverBeforeLate(r, []) }),
+    deliverBefore: (r) => ({ date: r.customer_deliver_by_date ?? null, late: poHeaderDeliverBeforeLate(r, []) }),
     footL: (r) => { const n = pick(r, "lineCount", "line_count"); return ["", n == null ? "" : `${n} lines`]; },
     footR: (r) => pick(r, "totalSen", "total_sen"),
     footMoney: true,
