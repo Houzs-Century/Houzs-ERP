@@ -5,8 +5,7 @@ import { useMemo, useState } from "react";
 import { useDeadPieces, useDsTags, fmtSen, pieceNumberLabel, conditionLabel, DS_CONDITIONS, type DeadPiece, type DsCondition, type DsTag } from "../vendor/scm/lib/dead-stock-queries";
 import { compactVariant } from "../vendor/scm/lib/ds-variant-rows";
 import { primaryWhy, whyShort, whyTooltip } from "../vendor/scm/lib/dead-stock-why-label";
-import { useDsPrint } from "../vendor/scm/lib/ds-print";
-import { AllocateButton, ChangeRackButton, EditValueButton, ValueCell } from "../pages/scm-v2/ds/DsActions";
+import { DeadStockRowActions } from "../pages/scm-v2/ds/DeadStockRowActions";
 import { DsDetailBody } from "../pages/scm-v2/ds/DsDetail";
 
 type Chip = "ALL" | "NONE" | "NUMBERED";
@@ -27,30 +26,44 @@ const PieceCard = ({ p }: { p: DeadPiece }) => (
   </div>
 );
 
-const DsCard = ({ t, onOpen, print }: { t: DsTag; onOpen: () => void; print: () => void }) => (
-  <div className="so-row" style={{ cursor: "default" }}>
-    <div className="so-row-head">
-      <button type="button" onClick={onOpen} style={{ background: "none", border: 0, padding: 0, textAlign: "left" }}>
-        <div className="so-row-name">{t.dsNo}{t.setSize > 1 ? ` · ${t.setSeq}/${t.setSize}` : ""}</div>
-        <div style={{ fontSize: 10.5, color: "var(--mut)", fontWeight: 600, marginTop: 2 }}>{t.itemCode} · was {t.sourceBatchNo ?? "-"}</div>
-      </button>
-      {t.condition !== "GOOD" && <span className="spill">{conditionLabel(t.condition)}</span>}
+/** PURE. DS tags grouped by number: a sofa set is one card, like the desktop list (owner 2026-12-16). */
+export function groupByDsNo(tags: readonly DsTag[]): DsTag[][] {
+  const by = new Map<string, DsTag[]>();
+  for (const t of tags) by.set(t.dsNo, [...(by.get(t.dsNo) ?? []), t]);
+  return [...by.values()].map((g) => [...g].sort((a, b) => a.setSeq - b.setSeq));
+}
+
+const noop = () => undefined;
+
+const DsCard = ({ set, onOpen }: { set: DsTag[]; onOpen: () => void }) => {
+  const t = set[0]!;
+  const pcs = set.reduce((n, x) => n + x.freeQty, 0);
+  const valueSen = set.reduce((n, x) => n + (x.unitCostSen ?? 0) * x.freeQty, 0);
+  const rack = t.rackLabel && t.rackLabel !== "-" ? `Rack ${t.rackLabel}` : "No rack";
+  return (
+    <div className="so-row" style={{ cursor: "default" }}>
+      <div className="so-row-head">
+        <button type="button" onClick={onOpen} style={{ background: "none", border: 0, padding: 0, textAlign: "left", minWidth: 0 }}>
+          <div className="so-row-name">{t.dsNo}</div>
+          <div style={{ fontSize: 10.5, color: "var(--mut)", fontWeight: 600, marginTop: 2 }}>
+            {set.length > 1 ? set.map((x) => x.itemCode).join(" + ") : t.itemCode} · was {t.sourceBatchNo ?? "-"}
+          </div>
+        </button>
+        {t.condition !== "GOOD" && <span className="spill">{conditionLabel(t.condition)}</span>}
+      </div>
+      <div style={{ fontSize: 12 }}>{compactVariant(t.variantKey) || "-"}</div>
+      <div style={{ fontSize: 12 }}>{t.warehouseCode ?? "-"} · <strong>{rack}</strong></div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 4 }}>
+        <span style={{ fontSize: 12, color: "var(--mut)" }}>{set.length > 1 ? `1 set · ${pcs} pcs` : `${pcs} pcs`} · {fmtSen(valueSen)}</span>
+        <DeadStockRowActions row={{ kind: "ds", t }} wanted={false} transfer={null} onGiveDs={noop} onFill={noop} setTags={set} />
+      </div>
     </div>
-    <div style={{ fontSize: 12 }}>{compactVariant(t.variantKey) || "-"}</div>
-    <div style={{ fontSize: 12 }}>{t.warehouseCode ?? "-"} · <strong>{t.rackLabel && t.rackLabel !== "-" ? `Rack ${t.rackLabel}` : "No rack"}</strong> · <ValueCell tag={t} text={fmtSen(t.unitCostSen)} /></div>
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-      <button type="button" className="chip" onClick={print}>{t.printCount ? "Reprint" : "Print"}</button>
-      <ChangeRackButton tag={t} />
-      <EditValueButton tag={t} />
-      <AllocateButton tag={t} />
-    </div>
-  </div>
-);
+  );
+};
 
 export function MobileDeadStock({ onBack, onOpen }: { onBack: () => void; onOpen: (dsNo: string) => void }) {
   const pieces = useDeadPieces();
   const tags = useDsTags(null);
-  const dsPrint = useDsPrint();
   const [chip, setChip] = useState<Chip>("ALL");
   const [q, setQ] = useState("");
   const [cond, setCond] = useState<DsCondition | null>(null);
@@ -92,7 +105,7 @@ export function MobileDeadStock({ onBack, onOpen }: { onBack: () => void; onOpen
         {/^[A-Z]{1,4}-DS\d+$/i.test(q.trim()) && !rows.ts.some((t) => t.dsNo.toLowerCase() === q.trim().toLowerCase()) && (
           <button type="button" className="chip" onClick={() => onOpen(q.trim().toUpperCase())}>Open {q.trim().toUpperCase()} (not dead stock now)</button>
         )}
-        {rows.ts.map((t) => <DsCard key={`${t.dsNo}:${t.setSeq}`} t={t} onOpen={() => onOpen(t.dsNo)} print={() => void dsPrint.print([t])} />)}
+        {groupByDsNo(rows.ts).map((set) => <DsCard key={set[0]!.dsNo} set={set} onOpen={() => onOpen(set[0]!.dsNo)} />)}
         {rows.ps.map((p) => <PieceCard key={p.key} p={p} />)}
         {!pieces.isLoading && !tags.isLoading && rows.ts.length + rows.ps.length === 0 && <div style={{ color: "var(--mut)" }}>Nothing here.</div>}
       </div>

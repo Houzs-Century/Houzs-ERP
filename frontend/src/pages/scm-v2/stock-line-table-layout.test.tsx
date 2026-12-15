@@ -143,7 +143,7 @@ describe('stock line tables', () => {
     const heads = Array.from(document.querySelectorAll('thead th')).map((t) => t.textContent);
     expect(heads).toEqual(['SKU *', 'Product Name', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'DS no.', 'Reason *', 'Note', 'Set', '']);
     const cols = Array.from(document.querySelectorAll<HTMLElement>('table col')).map((c) => c.style.width);
-    expect(cols).toEqual(['200px', '', '90px', '120px', '190px', '110px', '170px', '200px', '130px', '40px']);
+    expect(cols).toEqual(['170px', '', '80px', '100px', '150px', '80px', '130px', '120px', '110px', '40px']);
     const table = document.querySelector('table')!;
     expect(table.classList.contains(lineStyles.aligned!)).toBe(true);
     expect(screen.getAllByTitle('Drag to resize · double-click to fit')).toHaveLength(9);

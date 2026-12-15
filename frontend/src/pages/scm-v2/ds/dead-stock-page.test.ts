@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { groupSofaSets, assignGroups, exportMatrix } from './DeadExtraStock';
+import { groupSofaSets, assignGroups, exportMatrix, rowQty } from './DeadExtraStock';
+import { groupByDsNo } from '../../../mobile/MobileDeadStock';
 import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-stock-why-label';
 import { fillVariantLines } from './FillVariantDialog';
 import { compactVariant, variantRowsFor } from '../../../vendor/scm/lib/ds-variant-rows';
@@ -75,5 +76,16 @@ describe('Dead & Extra Stock', () => {
       expect(set.itemCode).toBe('8069-2A(RHF)+1B(LHF)');
       expect(set.label).toBe('HC-PO-9 · 8069 · 2 pcs · RM 5,900.00');
     }
+  });
+  it('counts a pile of duplicate compartments as whole sets, not one set', () => {
+    const codes = ['5535-2A(RHF)', '5535-2A(RHF)', '5535-1A(LHF)', '5535-1A(LHF)', '5535-CNR', '5535-CNR'];
+    const rows = groupSofaSets(codes.map((itemCode, i) => ({ kind: 'piece' as const, p: piece({ key: `k${i}`, category: 'SOFA', itemCode, batchNo: 'HC-PO-009712' }) })));
+    expect(rows).toHaveLength(1);
+    expect(rowQty(rows[0]!)).toBe(2);
+  });
+  it('shows a numbered sofa set as one card on the phone', () => {
+    const tag = (dsNo: string, setSeq: number) => ({ dsNo, setSeq } as DsTag);
+    const sets = groupByDsNo([tag('HC-DS440', 2), tag('HC-DS439', 1), tag('HC-DS440', 1), tag('HC-DS439', 2)]);
+    expect(sets.map((g) => g.map((t) => `${t.dsNo}/${t.setSeq}`))).toEqual([['HC-DS440/1', 'HC-DS440/2'], ['HC-DS439/1', 'HC-DS439/2']]);
   });
 });
