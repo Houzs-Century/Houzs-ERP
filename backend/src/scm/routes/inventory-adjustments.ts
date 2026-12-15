@@ -66,7 +66,7 @@ import {
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
-import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, dsHeldRefusal, planDsSlots, isBulkDsCategory, loadDsCategories } from '../lib/dead-stock-tags';
+import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, syncDsTagQty, dsHeldRefusal, planDsSlots, isBulkDsCategory, loadDsCategories } from '../lib/dead-stock-tags';
 import type { Env, Variables } from '../env';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -359,6 +359,13 @@ inventoryAdjustments.get('/:id', async (c) => {
   return c.json({ adjustment: { ...(header as Record<string, unknown>), lines } });
 });
 
+/** PURE. The DS numbers (with item) an adjustment's lines touch, once each. */
+export function dsPairsOf(lines: ReadonlyArray<{ item_code: string; batch_no: string | null }>): Array<{ dsNo: string; itemCode: string }> {
+  const seen = new Map<string, { dsNo: string; itemCode: string }>();
+  for (const l of lines) if (l.batch_no && isDsBatch(l.batch_no)) seen.set(`${l.batch_no}\u0000${l.item_code}`, { dsNo: l.batch_no, itemCode: l.item_code });
+  return [...seen.values()];
+}
+
 inventoryAdjustments.post('/', async (c) => {
   const db = scmDb(c);
   let body: Record<string, unknown>;
@@ -497,6 +504,7 @@ inventoryAdjustments.post('/', async (c) => {
     ]),
   });
 
+  await syncDsTagQty(c.get('supabase'), co.companyId, dsPairsOf(lines));
   try { await recomputeAllocationAfterSave(c.get('supabase'), 'post-adjustment'); } catch { }
   return c.json({ id: header.id, adjustmentNo: header.adjustment_no, dsNumbers: [...new Set(lines.filter((l) => l.qty > 0 && isDsBatch(l.batch_no)).map((l) => l.batch_no))], rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
 });
@@ -692,6 +700,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
     ]),
   });
 
+  await syncDsTagQty(c.get('supabase'), co.companyId, dsPairsOf(lines));
   if (movements.length) {
     try { await recomputeAllocationAfterSave(c.get('supabase'), 'post-adjustment-edit'); } catch { }
   }

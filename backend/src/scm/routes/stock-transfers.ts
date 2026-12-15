@@ -7,7 +7,7 @@ import type { Env, Variables } from '../env';
 import { reverseMovements } from '../lib/inventory-movements';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { buildTransferPayload } from '../lib/stock-transfer-atomic';
-import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, reviveDsTagsOf, planDsSlots, isDsBatch, isBulkDsCategory, bulkBuckets, loadDsCategories, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
+import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, reviveDsTagsOf, syncDsTagQty, dsNumbersPutBack, planDsSlots, isDsBatch, isBulkDsCategory, bulkBuckets, loadDsCategories, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { activeCompanyId, companyDocPrefix, requireActiveCompanyId,
   NOT_THIS_COMPANY, type CompanyScopeCtx } from '../lib/companyScope';
@@ -346,7 +346,8 @@ async function putDsBack(c: Context<{ Bindings: Env; Variables: Variables }>, co
     'the cancel handler read this transfer company-scoped before calling here, so its lines are ours',
   )).select('item_code, batch_no, relabel_batch_no').eq('stock_transfer_id', id);
   if (error) return error.message;
-  const res = await reviveDsTagsOf(db.unscoped('library hand-off: reviveDsTagsOf filters by the companyId passed beside it'), companyId, data as Array<{ item_code: string; batch_no: string | null; relabel_batch_no: string | null }>);
+  const lines = data as Array<{ item_code: string; batch_no: string | null; relabel_batch_no: string | null }>;
+  const res = await reviveDsTagsOf(db.unscoped('library hand-off: reviveDsTagsOf filters by the companyId passed beside it'), companyId, lines);
   for (const t of res.revived) {
     // eslint-disable-next-line no-await-in-loop -- one audit row per revived number, usually one
     await recordEntityAudit(db.unscoped('library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId'), {
@@ -354,7 +355,7 @@ async function putDsBack(c: Context<{ Bindings: Env; Variables: Variables }>, co
       note: `${transferNo} cancelled: the piece is back on ${t.dsNo}`, fieldChanges: compactChanges([fieldChange('status', 'VOID', 'ACTIVE')]),
     });
   }
-  return res.error;
+  return res.error ?? await syncDsTagQty(db.unscoped('library hand-off: syncDsTagQty filters by the companyId passed beside it'), companyId, dsNumbersPutBack(lines));
 }
 
 async function claimTransferReversal(
@@ -938,6 +939,7 @@ export async function createStockTransfer(
 
   const rackErrors = await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, header, lineRows, user.id);
 
+  await syncDsTagQty(db.unscoped('library hand-off: syncDsTagQty filters by the companyId passed beside it'), createCo.companyId, dsNumbersPutBack(lineRows));
   return { status: 201, body: {
     id: header.id,
     transferNo: header.transfer_no,

@@ -1,7 +1,7 @@
 // DS numbers for dead and found stock (owner 2026-12-15): the pure rules the
 // relabel transfer, the allocator and the Dead & Extra Stock page stand on.
 import { describe, expect, it } from 'vitest';
-import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots, dsNumbersPutBack, zeroCostBatches, isBulkDsCategory, bulkBuckets } from './dead-stock-tags';
+import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots, dsNumbersPutBack, dsTagQtyFor, zeroCostBatches, isBulkDsCategory, bulkBuckets } from './dead-stock-tags';
 import { dsBulkStatusOf, dsStatusOf, revaluationSen } from './dead-stock-status';
 import { buildTransferPayload } from './stock-transfer-atomic';
 import { labelPooledDs } from './ds-pool-label';
@@ -233,6 +233,12 @@ describe('sofa sets share one DS number (owner 2026-12-16, option A)', () => {
       { item_code: 'X', batch_no: 'HC-PO-1', relabel_batch_no: 'HC-DS500' },
       { item_code: 'Y', batch_no: 'HC-DS9', relabel_batch_no: null },
     ])).toEqual([{ dsNo: 'HC-DS417', itemCode: 'CASUAL-(Q)' }]);
+  });
+  it('a lone DS tag carries the pieces it holds: 10 split 2 off is 8, the cancel brings it back to 10, shipped keeps the last count', () => {
+    expect(dsTagQtyFor(10, 8)).toBe(8);
+    expect(dsTagQtyFor(8, 10)).toBe(10);
+    expect(dsTagQtyFor(8, 0)).toBe(8);
+    expect(dsNumbersPutBack([{ item_code: 'P', batch_no: 'HC-DS442', relabel_batch_no: 'HC-DS443' }])).toEqual([{ dsNo: 'HC-DS442', itemCode: 'P' }]);
   });
   it('a split leaves behind only the compartments the order does not want', () => {
     expect(matesLeftBehind([{ item_code: '8069-L(RHF)' }, { item_code: '8069-CNR' }], new Set(['8069-CNR']))).toEqual([{ item_code: '8069-L(RHF)' }]);

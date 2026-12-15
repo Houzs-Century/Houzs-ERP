@@ -118,8 +118,10 @@ export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
               {changes.map((e) => (
                 <tr key={String(e.id)}>
                   <td>{e.created_at.slice(0, 10)}</td>
-                  <td>{e.note ?? e.action}</td>
-                  <td colSpan={2}>{e.field_changes.map((f) => `${f.field}: ${String(f.from_label ?? f.from ?? '-')} -> ${String(f.to_label ?? f.to ?? '-')}`).join('; ')}</td>
+                  <td colSpan={3} style={{ whiteSpace: 'normal' }}>
+                    <div>{e.note ?? e.action}</div>
+                    {e.field_changes.length > 0 && <div className="text-xs text-ink-muted">{e.field_changes.map((f) => `${f.field}: ${String(f.from_label ?? f.from ?? '-')} -> ${String(f.to_label ?? f.to ?? '-')}`).join('; ')}</div>}
+                  </td>
                   <td colSpan={2} style={{ textAlign: 'right' }}>{e.actor_name_snapshot ?? ''}</td>
                 </tr>
               ))}

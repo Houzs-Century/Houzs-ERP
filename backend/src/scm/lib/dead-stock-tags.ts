@@ -256,6 +256,33 @@ export async function reviveDsTagsOf(sb: any, companyId: number, lines: Readonly
   return { revived, error: null };
 }
 
+/** PURE. The qty a lone DS tag should carry: the pieces its lots hold, or its last qty once they are gone (shipped or written off keeps the record). */
+export function dsTagQtyFor(lastQty: number, onHand: number): number {
+  return onHand > 0 ? onHand : lastQty;
+}
+
+/** Keeps a lone (non-set) ACTIVE tag's qty equal to the pieces it holds, after a split, a write-off or a cancel moved some. */
+export async function syncDsTagQty(sb: any, companyId: number, pairs: ReadonlyArray<{ dsNo: string; itemCode: string }>): Promise<string | null> {
+  for (const { dsNo, itemCode } of pairs) {
+    // eslint-disable-next-line no-await-in-loop -- a handful of numbers per document; each update depends on its own read
+    const lots = await scopeToCompanyId(sb.from('inventory_lots').select('qty_remaining').eq('batch_no', dsNo).eq('item_code', itemCode).gt('qty_remaining', 0), companyId);
+    if (lots.error) return lots.error.message as string;
+    const onHand = ((lots.data ?? []) as Array<{ qty_remaining: number }>).reduce((n, l) => n + Number(l.qty_remaining), 0);
+    // eslint-disable-next-line no-await-in-loop -- see above
+    const tags = await scopeToCompanyId(sb.from('dead_stock_tags').select('id, qty, set_size').eq('ds_no', dsNo).eq('item_code', itemCode).eq('status', 'ACTIVE'), companyId);
+    if (tags.error) return tags.error.message as string;
+    for (const t of (tags.data ?? []) as Array<{ id: string; qty: number; set_size: number | null }>) {
+      if (Number(t.set_size ?? 1) > 1) continue;
+      const want = dsTagQtyFor(Number(t.qty), onHand);
+      if (want === Number(t.qty)) continue;
+      // eslint-disable-next-line no-await-in-loop -- see above
+      const up = await scopeToCompanyId(sb.from('dead_stock_tags').update({ qty: want }).eq('id', t.id), companyId);
+      if (up.error) return up.error.message as string;
+    }
+  }
+  return null;
+}
+
 /** `split`: renumber pieces of a sofa set's DS number (owner 2026-12-16, splitting a set); batch_no is that DS number. */
 export type DsRelabelRequest = { item_code: string; variant_key: string; qty: number; batch_no: string | null; split: boolean };
 
