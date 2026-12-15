@@ -383,7 +383,46 @@ export const RACK_REASONS = {
   transferOut: { out: 'Stock transfer out', back: 'Stock transfer out reversed' },
   adjustmentOut: { out: 'Stock adjustment write-off', back: 'Stock adjustment write-off reversed' },
   deliveryReturn: { placed: 'Delivery return', removed: 'Delivery return reversed' },
+  dsRack: { out: 'DS piece moved off rack', in: 'DS piece moved onto rack' },
 } as const;
+
+/** A numbered piece changes rack (owner 2026-12-15): its units come off
+ *  `fromRackId` (when it was on one) and go onto `toRackId` (when one is
+ *  given), each a rack movement stamped with the DS number. */
+export async function moveRackUnits(sb: any, args: {
+  companyId: number; docNo: string; performedBy: string; fromRackId: string | null; toRackId: string | null;
+  item_code: string; variant_key: string; product_name: string | null; qty: number;
+}): Promise<string | null> {
+  const { companyId, docNo, performedBy } = args;
+  const touched = new Set<string>();
+  try {
+    const racks = await readRacks(sb, companyId, [args.fromRackId, args.toRackId].filter((x): x is string => !!x));
+    const base = rackMoveStamp(companyId, docNo, performedBy, null);
+    const spot = { item_code: args.item_code, variant_key: args.variant_key, product_name: args.product_name };
+    if (args.fromRackId && racks.has(args.fromRackId)) {
+      const r = racks.get(args.fromRackId)!;
+      const { data, error } = await scopeToCompanyId(sb.from('warehouse_rack_items')
+        .select('id, rack_id, qty, variant_key, stocked_in_date').eq('rack_id', r.id).eq('item_code', args.item_code), companyId);
+      if (error) throw new Error(error.message);
+      const takes = pickRackPlacements((data ?? []) as RackPlacementRow[], args.variant_key, args.qty);
+      await takeOffRack(sb, companyId, { ...base, ...spot, warehouse_id: r.warehouse_id, movement_type: 'STOCK_OUT', rack_id: r.id, rack_label: r.rack, reason: RACK_REASONS.dsRack.out }, takes, r.rack ?? r.id);
+      touched.add(r.id);
+    }
+    if (args.toRackId) {
+      const r = racks.get(args.toRackId);
+      if (!r) throw new Error('the new rack is not one of this company\'s racks');
+      await placeOnRack(sb, companyId, { ...base, ...spot, warehouse_id: r.warehouse_id, movement_type: 'STOCK_IN', rack_id: r.id, rack_label: r.rack, quantity: args.qty, reason: RACK_REASONS.dsRack.in }, {
+        company_id: companyId, rack_id: r.id, ...spot, source_doc_no: docNo, qty: args.qty, stocked_in_date: todayMyt(), notes: RACK_REASONS.dsRack.in,
+      }, r.rack ?? r.id);
+      touched.add(r.id);
+    }
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  } finally {
+    for (const id of touched) await refreshRackStatus(sb, id);
+  }
+}
 
 /** Rack ids a request's lines name that are not racks of `warehouseId` in this company. */
 export async function racksNotInWarehouse(sb: any, companyId: number, warehouseId: string | null, rackIds: ReadonlyArray<string | null>): Promise<string[] | Error> {

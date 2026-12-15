@@ -97,6 +97,7 @@ import { inventoryAdjustments } from "./routes/inventory-adjustments";
 import { loadingList } from "./routes/loading-list";
 import { warehouse } from "./routes/warehouse";
 import { stockTransfers } from "./routes/stock-transfers";
+import { deadStock } from "./routes/dead-stock";
 import { canAcknowledgeTransfer } from "./lib/transfer-acknowledge";
 import { canArrangeTransferDelivery } from "./lib/transfer-delivery-need";
 import { stockTakes } from "./routes/stock-takes";
@@ -469,6 +470,8 @@ scm.use("/stock-transfers/*", scmAreaGuard("scm.warehouse.transfers", {
     ),
 }));
 scm.route("/stock-transfers", stockTransfers);
+scm.use("/dead-stock/*", scmAreaGuard("scm.warehouse.inventory", { readBypass: isSalesDirectorUser }));
+scm.route("/dead-stock", deadStock);
 scm.use("/stock-takes/*", scmAreaGuard("scm.warehouse.stock_take"));
 scm.route("/stock-takes", stockTakes);
 scm.use("/accounting/*", scmAreaGuard("scm.finance.accounting"));

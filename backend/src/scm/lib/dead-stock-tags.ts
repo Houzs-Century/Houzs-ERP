@@ -1,0 +1,226 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- the scm service client and its untyped rows */
+// ----------------------------------------------------------------------------
+// DS numbers (owner 2026-12-15). A DS number is one piece's own batch_no: a
+// stock transfer relabels the piece's source batch to it, or a stock adjustment
+// brings found stock in under it. Every stock path already carries batch_no, so
+// the number follows the piece through FIFO, DOs, returns, transfers and stock
+// takes. scm.dead_stock_tags records each number (where it was given, rack,
+// the batch it replaced, the document that made it, ACTIVE / VOID, printing).
+// ----------------------------------------------------------------------------
+import { scopeToCompanyId } from './companyScope';
+import { claimDocNoSuffix } from './doc-no';
+import { paginateAll } from './paginate-all';
+import { isConsignmentBatch } from './inventory-movements';
+
+const DS_TAIL = /(?:^|-)DS(\d{3,})$/i;
+
+/** A batch that is a DS number (HC-DS001, 2990-DS014, DS001). */
+export function isDsBatch(batch: string | null | undefined): boolean {
+  return DS_TAIL.test((batch ?? '').trim());
+}
+
+/** The DS series of a company doc prefix: `HC-` -> `HC-DS`, `2990-` -> `2990-DS`. */
+export const dsSeries = (docPrefix: string): string => `${docPrefix}DS`;
+
+/** PURE. `HC-DS` + 7 -> `HC-DS007`; past 999 the number simply grows. */
+export const formatDsNo = (series: string, n: number): string => `${series}${String(n).padStart(3, '0')}`;
+
+/** PURE. The highest number already used in a series, 0 for none. */
+export function maxDsSuffix(series: string, existing: readonly string[]): number {
+  let max = 0;
+  for (const no of existing) {
+    if (!no.startsWith(series)) continue;
+    const tail = no.slice(series.length);
+    if (!/^\d+$/.test(tail)) continue;
+    max = Math.max(max, parseInt(tail, 10));
+  }
+  return max;
+}
+
+/** Claims `count` new DS numbers for one company, through the shared doc-number
+ *  counter (never re-issued, also after a failed save). */
+export async function mintDsNumbers(sb: any, companyId: number, docPrefix: string, count: number): Promise<string[]> {
+  if (count <= 0) return [];
+  const series = dsSeries(docPrefix);
+  const { data, error } = await paginateAll<{ ds_no: string }>((from, to) => scopeToCompanyId(
+    sb.from('dead_stock_tags').select('ds_no').like('ds_no', `${series}%`), companyId,
+  ).order('ds_no').range(from, to));
+  if (error) throw new Error(`DS numbers could not be read: ${error.message}`);
+  let floor = maxDsSuffix(series, (data ?? []).map((r) => r.ds_no));
+  const out: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    // eslint-disable-next-line no-await-in-loop -- each claim moves the shared counter by one
+    const n = await claimDocNoSuffix(sb, series, floor);
+    const next = n ?? floor + 1;
+    out.push(formatDsNo(series, next));
+    floor = next;
+  }
+  return out;
+}
+
+/** A lot a relabel may draw from. */
+export type RelabelLot = { batch_no: string | null; qty_remaining: number; received_at: string | null; source_doc_type?: string | null; source_doc_no?: string | null };
+
+/** PURE. Which source batch each of `qty` units is relabelled from: oldest lot
+ *  first, never a lot that already carries a DS number, never consignment stock,
+ *  never more of a batch than `held` (units live orders are bound to, per batch)
+ *  leaves free. `wanted`: the batch the user named (null = any). Answers one
+ *  entry per unit (null = an unbatched lot), or how many units were free. */
+export function pickRelabelSources(
+  lots: readonly RelabelLot[], held: ReadonlyMap<string, number>, qty: number, wanted: string | null,
+): { ok: true; batches: Array<string | null> } | { ok: false; available: number } {
+  const eligible = [...lots]
+    .filter((l) => {
+      const b = (l.batch_no ?? '').trim() || null;
+      return !isDsBatch(b) && !isConsignmentBatch(b) && !isConsignmentSourced(l) && (wanted == null || b === wanted);
+    })
+    .sort((a, b) => String(a.received_at ?? '').localeCompare(String(b.received_at ?? '')));
+  const budget = new Map<string, number>();
+  for (const l of eligible) {
+    const k = (l.batch_no ?? '').trim();
+    budget.set(k, (budget.get(k) ?? 0) + Math.max(0, Number(l.qty_remaining)));
+  }
+  for (const [k, v] of budget) budget.set(k, Math.max(0, v - (held.get(k) ?? 0)));
+  const out: Array<string | null> = [];
+  for (const l of eligible) {
+    const k = (l.batch_no ?? '').trim();
+    const take = Math.min(Math.max(0, Number(l.qty_remaining)), budget.get(k) ?? 0, qty - out.length);
+    budget.set(k, (budget.get(k) ?? 0) - take);
+    for (let i = 0; i < take; i += 1) out.push(k || null);
+  }
+  const available = out.length + [...budget.values()].reduce((a, v) => a + v, 0);
+  return out.length >= qty ? { ok: true, batches: out } : { ok: false, available };
+}
+
+function isConsignmentSourced(l: RelabelLot): boolean {
+  const t = String(l.source_doc_type ?? '').toUpperCase();
+  return t === 'PC_RECEIVE' || t === 'PC_RETURN' || t === 'PURCHASE_CONSIGNMENT_NOTE' || /(?:^|-)PCR-/i.test(l.source_doc_no ?? '');
+}
+
+export type DsTagInsert = {
+  company_id: number;
+  ds_no: string;
+  item_code: string;
+  variant_key: string;
+  product_name: string | null;
+  warehouse_id: string;
+  rack_id: string | null;
+  source_batch_no: string | null;
+  set_key: string | null;
+  source_doc_type: 'STOCK_TRANSFER' | 'ADJUSTMENT';
+  source_doc_id: string;
+  source_doc_no: string;
+  created_by: string | null;
+};
+
+/** Writes the tags of one document. */
+export async function insertDsTags(sb: any, rows: readonly DsTagInsert[]): Promise<string | null> {
+  if (rows.length === 0) return null;
+  const { error } = await sb.from('dead_stock_tags').insert(rows);
+  return error ? (error.message as string) : null;
+}
+
+/** Voids every ACTIVE tag a document made (its transfer was cancelled, or its creation failed). */
+export async function voidDsTagsOf(sb: any, companyId: number, sourceDocId: string, reason: string): Promise<string | null> {
+  const { error } = await scopeToCompanyId(sb.from('dead_stock_tags')
+    .update({ status: 'VOID', void_reason: reason, voided_at: new Date().toISOString() })
+    .eq('source_doc_id', sourceDocId).eq('status', 'ACTIVE'), companyId);
+  return error ? (error.message as string) : null;
+}
+
+export type DsRelabelRequest = { item_code: string; variant_key: string; qty: number; batch_no: string | null };
+
+/** For each requested line, the source batch of every unit it relabels, read
+ *  from the open lots of `fromWarehouseId` in this company. Units live READY
+ *  order lines are bound to (allocated_batch_no) are never taken. */
+export async function planDsRelabel(
+  sb: any, c: any, companyId: number, fromWarehouseId: string, lines: readonly DsRelabelRequest[],
+): Promise<{ ok: true; sources: Array<Array<string | null>> } | { ok: false; message: string }> {
+  const { readyBatchClaims } = await import('./ready-batch-claims');
+  const sources: Array<Array<string | null>> = [];
+  const used = new Map<string, number>();
+  for (const l of lines) {
+    // eslint-disable-next-line no-await-in-loop -- one read per relabel line, a handful per document
+    const { data, error } = await scopeToCompanyId(sb.from('v_inventory_lots_open')
+      .select('batch_no, qty_remaining, received_at, source_doc_type, source_doc_no')
+      .eq('warehouse_id', fromWarehouseId).eq('item_code', l.item_code).eq('variant_key', l.variant_key)
+      .gt('qty_remaining', 0), companyId);
+    if (error) return { ok: false, message: `Could not read the stock of ${l.item_code}: ${error.message}` };
+    const lots = (data ?? []) as RelabelLot[];
+    const batches = [...new Set(lots.map((x) => (x.batch_no ?? '').trim()).filter(Boolean))];
+    let claims: Awaited<ReturnType<typeof readyBatchClaims>>;
+    try {
+      // eslint-disable-next-line no-await-in-loop -- see above
+      claims = await readyBatchClaims(sb, c, batches);
+    } catch (e) {
+      return { ok: false, message: e instanceof Error ? e.message : String(e) };
+    }
+    const held = new Map<string, number>();
+    for (const [k, n] of used) if (k.startsWith(`${l.item_code}|${l.variant_key}|`)) held.set(k.slice(`${l.item_code}|${l.variant_key}|`.length), n);
+    for (const cl of claims) if (cl.itemCode === l.item_code) held.set(cl.batchNo, (held.get(cl.batchNo) ?? 0) + cl.qty);
+    const pick = pickRelabelSources(lots, held, l.qty, l.batch_no);
+    if (!pick.ok) {
+      return { ok: false, message: `${l.item_code}${l.variant_key ? ` (${l.variant_key})` : ''}: ${l.qty} to number, only ${pick.available} free at the source warehouse${l.batch_no ? ` in batch ${l.batch_no}` : ''} (consignment stock, pieces that already have a DS number and goods bound to an order are left out).` };
+    }
+    for (const b of pick.batches) {
+      const k = `${l.item_code}|${l.variant_key}|${b ?? ''}`;
+      used.set(k, (used.get(k) ?? 0) + 1);
+    }
+    sources.push(pick.batches);
+  }
+  return { ok: true, sources };
+}
+
+/** What the allocator needs about DS numbers, every company at once (it is a
+ *  system-wide walk): each ACTIVE number's set key and hand allocation, and its
+ *  open lots. */
+export type DsAllocInfo = {
+  setKeyByDs: Map<string, string | null>;
+  handByDs: Map<string, string>;
+  handBySoItem: Map<string, string[]>;
+  lots: Array<{ dsNo: string; companyId: number | null; warehouseId: string; itemCode: string; variantKey: string; qty: number }>;
+};
+
+export async function loadDsAllocInfo(sb: any): Promise<DsAllocInfo> {
+  const { data, error } = await paginateAll<{ ds_no: string; set_key: string | null; so_item_id: string | null }>((from, to) => sb
+    .from('dead_stock_tags').select('ds_no, set_key, so_item_id').eq('status', 'ACTIVE').order('ds_no').range(from, to));
+  if (error) throw new Error(`DS number load failed: ${error.message}`);
+  const info: DsAllocInfo = { setKeyByDs: new Map(), handByDs: new Map(), handBySoItem: new Map(), lots: [] };
+  for (const r of data ?? []) {
+    info.setKeyByDs.set(r.ds_no, r.set_key);
+    if (r.so_item_id) {
+      info.handByDs.set(r.ds_no, r.so_item_id);
+      info.handBySoItem.set(r.so_item_id, [...(info.handBySoItem.get(r.so_item_id) ?? []), r.ds_no]);
+    }
+  }
+  const nos = [...info.setKeyByDs.keys()];
+  for (let i = 0; i < nos.length; i += 150) {
+    // eslint-disable-next-line no-await-in-loop -- a few chunks of DS numbers
+    const { data: lots, error: lotErr } = await sb.from('v_inventory_lots_open')
+      .select('company_id, warehouse_id, item_code, variant_key, batch_no, qty_remaining').in('batch_no', nos.slice(i, i + 150)).gt('qty_remaining', 0);
+    if (lotErr) throw new Error(`DS lot load failed: ${lotErr.message}`);
+    for (const l of (lots ?? []) as Array<{ company_id: number | null; warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string; qty_remaining: number }>) {
+      info.lots.push({ dsNo: l.batch_no, companyId: l.company_id ?? null, warehouseId: l.warehouse_id, itemCode: l.item_code, variantKey: l.variant_key ?? '', qty: Number(l.qty_remaining) });
+    }
+  }
+  return info;
+}
+
+/** DS number -> its rack label, for the screens that show "DS014 · Rack L16.2"
+ *  next to an order line. One company; numbers not found are left out. */
+export async function dsRackLabels(sb: any, companyId: number, dsNos: readonly string[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const nos = [...new Set(dsNos.filter((b) => isDsBatch(b)))];
+  if (!nos.length) return out;
+  const { data, error } = await scopeToCompanyId(sb.from('dead_stock_tags').select('ds_no, rack_id').in('ds_no', nos), companyId);
+  if (error) return out;
+  const rows = (data ?? []) as Array<{ ds_no: string; rack_id: string | null }>;
+  const rackIds = [...new Set(rows.map((r) => r.rack_id).filter((x): x is string => !!x))];
+  const labels = new Map<string, string>();
+  if (rackIds.length) {
+    const { data: racks } = await scopeToCompanyId(sb.from('warehouse_racks').select('id, rack').in('id', rackIds), companyId);
+    for (const r of (racks ?? []) as Array<{ id: string; rack: string | null }>) if (r.rack) labels.set(r.id, r.rack);
+  }
+  for (const r of rows) out.set(r.ds_no, r.rack_id ? labels.get(r.rack_id) ?? null : null);
+  return out;
+}

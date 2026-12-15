@@ -66,6 +66,7 @@ import {
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
+import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf } from '../lib/dead-stock-tags';
 import type { Env, Variables } from '../env';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -203,6 +204,68 @@ async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: stri
   return errors;
 }
 
+/** Owner 2026-12-15: an increase line ticked "Give DS number" becomes one line
+    per piece, each brought in under its own new DS number as its batch. */
+async function expandDsLines(c: Ctx, companyId: number, raw: unknown[], lines: AdjustmentLine[]): Promise<AdjustmentLine[] | { error: string; message: string }> {
+  const wants = lines.filter((l) => (raw[l.line_no - 1] as { giveDs?: unknown } | undefined)?.giveDs === true);
+  if (wants.length === 0) return lines;
+  const bad = wants.find((l) => l.qty <= 0);
+  if (bad) return { error: 'ds_on_write_off', message: `${bad.item_code}: a DS number is given to stock coming in, not to a write-off line.` };
+  let minted: string[];
+  try {
+    minted = await mintDsNumbers(c.get('supabase'), companyId, companyDocPrefix(c), wants.reduce((n, l) => n + l.qty, 0));
+  } catch (e) {
+    return { error: 'ds_number_failed', message: e instanceof Error ? e.message : String(e) };
+  }
+  const out: AdjustmentLine[] = [];
+  let at = 0;
+  for (const l of lines) {
+    if (!wants.includes(l)) { out.push(l); continue; }
+    for (let i = 0; i < l.qty; i += 1) out.push({ ...l, qty: 1, batch_no: minted[at++]!, increase_errors: [...l.increase_errors] });
+  }
+  return out.map((l, i) => ({ ...l, line_no: i + 1 }));
+}
+
+/** Owner 2026-12-15 (re-key a variant): an increase line with no cost typed, in a
+    document that also writes off the same item, comes in at what the write-off
+    takes out (its oldest open lots), so the stock value carries over. */
+async function carryWriteOffCost(db: ScopedDb, c: Ctx, warehouseId: string, lines: AdjustmentLine[]): Promise<void> {
+  for (const inc of lines) {
+    if (inc.qty <= 0 || (inc.unit_cost_sen ?? 0) > 0) continue;
+    const outs = lines.filter((o) => o.qty < 0 && o.item_code === inc.item_code);
+    let qty = 0;
+    let sen = 0;
+    for (const o of outs) {
+      // eslint-disable-next-line no-await-in-loop -- one read per write-off line of the same item, a handful per document
+      const { data, error } = await db.from('v_inventory_lots_open', companyScope(c))
+        .select('batch_no, qty_remaining, unit_cost_sen, received_at')
+        .eq('warehouse_id', warehouseId).eq('item_code', o.item_code).eq('variant_key', o.variant_key)
+        .gt('qty_remaining', 0).order('received_at');
+      if (error) continue;
+      let left = -o.qty;
+      for (const lot of (data ?? []) as Array<{ batch_no: string | null; qty_remaining: number; unit_cost_sen: number | null }>) {
+        if (left <= 0) break;
+        if (o.batch_no && lot.batch_no !== o.batch_no) continue;
+        const take = Math.min(left, Number(lot.qty_remaining));
+        qty += take;
+        sen += take * Number(lot.unit_cost_sen ?? 0);
+        left -= take;
+      }
+    }
+    if (qty > 0 && sen > 0) inc.unit_cost_sen = Math.round(sen / qty);
+  }
+}
+
+async function writeAdjustmentDsTags(c: Ctx, companyId: number, header: { id: string; adjustment_no: string }, warehouseId: string, lines: readonly AdjustmentLine[], dsBefore: ReadonlySet<string>): Promise<string | null> {
+  const fresh = lines.filter((l) => l.qty > 0 && l.batch_no && isDsBatch(l.batch_no) && !dsBefore.has(l.batch_no));
+  return insertDsTags(c.get('supabase'), fresh.map((l) => ({
+    company_id: companyId, ds_no: l.batch_no as string, item_code: l.item_code, variant_key: l.variant_key, product_name: l.product_name,
+    warehouse_id: warehouseId, rack_id: l.rack_id, source_batch_no: null, set_key: null,
+    source_doc_type: 'ADJUSTMENT' as const, source_doc_id: header.id, source_doc_no: header.adjustment_no,
+    created_by: (c.get('user') as { id?: string } | null)?.id ?? null,
+  })));
+}
+
 const lineSummary = (lines: ReadonlyArray<{ item_code: string; qty: number; reason_code: string | null }>) =>
   lines.map((l) => `${l.item_code} ${l.qty > 0 ? '+' : ''}${l.qty}${l.reason_code ? ` ${l.reason_code}` : ''}`).join('; ');
 
@@ -271,8 +334,7 @@ inventoryAdjustments.post('/', async (c) => {
   if (!warehouseId || !raw) return c.json({ error: 'warehouse_and_product_required' }, 400);
   const parsed = parseAdjustmentLines(raw);
   if (!parsed.ok) return c.json({ error: parsed.error, message: parsed.message }, 400);
-  const lines = parsed.lines;
-  const incomplete = lines.find((l) => l.increase_errors.length > 0);
+  const incomplete = parsed.lines.find((l) => l.increase_errors.length > 0);
   if (incomplete) {
     return c.json({ error: 'adjustment_incomplete', message: `${incomplete.item_code}: ${incomplete.increase_errors.join(' ')}` }, 422);
   }
@@ -281,9 +343,15 @@ inventoryAdjustments.post('/', async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const whCheck = await assertWarehouseInCompany(c.get('supabase'), warehouseId, co.companyId);
   if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
-  await resolveIncreaseKeys(c.get('supabase'), co.companyId, warehouseId, lines);
-  const lineBad = await lineRefusal(c, co.companyId, warehouseId, lines);
+  await resolveIncreaseKeys(c.get('supabase'), co.companyId, warehouseId, parsed.lines);
+  const typedDs = parsed.lines.find((l) => l.qty > 0 && isDsBatch(l.batch_no));
+  if (typedDs) return c.json({ error: 'ds_typed', message: `${typedDs.item_code}: DS numbers are given by the system. Clear the batch and tick Give DS number.` }, 400);
+  const lineBad = await lineRefusal(c, co.companyId, warehouseId, parsed.lines);
   if (lineBad) return c.json(lineBad, 400);
+  await carryWriteOffCost(db, c, warehouseId, parsed.lines);
+  const expanded = await expandDsLines(c, co.companyId, raw, parsed.lines);
+  if (!Array.isArray(expanded)) return c.json(expanded, 400);
+  const lines = expanded;
 
   const pooling: Pooling = stampsDocBatch(co.companyId) ? null : false;
   const deltas = bucketDeltas([], lines);
@@ -329,6 +397,12 @@ inventoryAdjustments.post('/', async (c) => {
     await dropHeader();
     return c.json({ error: 'lines_insert_failed', reason: lErr.message }, 500);
   }
+  const tagErr = await writeAdjustmentDsTags(c, co.companyId, header, warehouseId, lines, new Set());
+  if (tagErr) {
+    await dropHeader();
+    return c.json({ error: 'ds_tags_insert_failed', reason: tagErr }, 500);
+  }
+  const dropDsTags = () => voidDsTagsOf(c.get('supabase'), co.companyId, header.id, `Stock adjustment ${header.adjustment_no} was not saved`);
 
   const lineMovements: MovementRow[] = [...lines]
     .sort((a, b) => Number(b.qty > 0) - Number(a.qty > 0))
@@ -354,11 +428,13 @@ inventoryAdjustments.post('/', async (c) => {
   try {
     movements = await splitPooled(db, c, warehouseId, lineMovements, pooling);
   } catch (e) {
+    await dropDsTags();
     await dropHeader();
     return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
   const { error: mErr } = await db.from('inventory_movements', companyScope(c)).insert(movements);
   if (mErr) {
+    await dropDsTags();
     await dropHeader();
     return c.json({ error: 'insert_failed', reason: mErr.message }, 500);
   }
@@ -379,11 +455,12 @@ inventoryAdjustments.post('/', async (c) => {
       fieldChange('lineCount', null, lines.length),
       fieldChange('netQty', null, lines.reduce((s, l) => s + l.qty, 0)),
       fieldChange('notes', null, notes),
+      fieldChange('dsNumbers', null, lines.filter((l) => l.qty > 0 && isDsBatch(l.batch_no)).map((l) => l.batch_no).join(', ') || null),
     ]),
   });
 
   try { await recomputeAllocationAfterSave(c.get('supabase'), 'post-adjustment'); } catch { }
-  return c.json({ id: header.id, adjustmentNo: header.adjustment_no, rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
+  return c.json({ id: header.id, adjustmentNo: header.adjustment_no, dsNumbers: lines.filter((l) => l.qty > 0 && isDsBatch(l.batch_no)).map((l) => l.batch_no), rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
 });
 
 function lineRow(docId: string, l: AdjustmentLine, costSen: number | null) {
@@ -436,14 +513,23 @@ inventoryAdjustments.patch('/:id', async (c) => {
   let deltas: BucketDelta[] = [];
   let moved: Array<{ item_code: string; variant_key: string | null; batch_no: string | null; qty: number; unit_cost_sen: number | null }> = [];
   const costs = new Map<string, number>();
+  let dsBefore: Set<string> = new Set();
   const pooling: Pooling = stampsDocBatch(co.companyId) ? header.adjustment_no : false;
 
   if (raw) {
     const parsed = parseAdjustmentLines(raw);
     if (!parsed.ok) return c.json({ error: parsed.error, message: parsed.message }, 400);
-    lines = parsed.lines;
-    const lineBad = await lineRefusal(c, co.companyId, header.warehouse_id, lines);
+    const lineBad = await lineRefusal(c, co.companyId, header.warehouse_id, parsed.lines);
     if (lineBad) return c.json(lineBad, 400);
+    const { data: ownTags, error: tagReadErr } = await db.from('dead_stock_tags', companyScope(c)).select('ds_no').eq('source_doc_id', id);
+    if (tagReadErr) return c.json({ error: 'load_failed', reason: tagReadErr.message }, 500);
+    dsBefore = new Set(((ownTags ?? []) as Array<{ ds_no: string }>).map((t) => t.ds_no));
+    const typedDs = parsed.lines.find((l) => l.qty > 0 && isDsBatch(l.batch_no) && !dsBefore.has(l.batch_no as string));
+    if (typedDs) return c.json({ error: 'ds_typed', message: `${typedDs.item_code}: DS numbers are given by the system. Clear the batch and tick Give DS number.` }, 400);
+    await carryWriteOffCost(db, c, header.warehouse_id, parsed.lines);
+    const expanded = await expandDsLines(c, co.companyId, raw, parsed.lines);
+    if (!Array.isArray(expanded)) return c.json(expanded, 400);
+    lines = expanded;
 
     const { data: ol, error: olErr } = await db.from('stock_adjustment_lines', CENTRALISED(
       'the company-scoped header read above is the gate; these are that document\'s own lines',
@@ -533,6 +619,8 @@ inventoryAdjustments.patch('/:id', async (c) => {
       )).delete().in('id', oldLines.map((o) => o.id));
       if (delErr) return c.json({ error: 'lines_replace_failed', reason: delErr.message, stockMoved: movements.length > 0 }, 500);
     }
+    const tagErr = await writeAdjustmentDsTags(c, co.companyId, header, header.warehouse_id, lines, dsBefore);
+    if (tagErr) return c.json({ error: 'ds_tags_insert_failed', reason: tagErr, stockMoved: movements.length > 0 }, 500);
   }
 
   const newNotes = hasNotes ? (String(body.notes ?? '').trim() || null) : header.notes;

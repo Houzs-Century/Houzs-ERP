@@ -108,6 +108,8 @@ import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mr
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
 import { isBoundLineForCompany, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
 import { customerContacted } from '../lib/contacted-orders';
+import { isDsBatch } from '../lib/dead-stock-tags';
+
 import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, ownPoVariantMismatch, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
 import { sofaSetKey } from '../shared/sofa-set-identity';
@@ -115,6 +117,7 @@ import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-sellin
 import { variantTrackedCompany } from '../lib/binding-mode';
 import { pcoIncomingRows, readPcoIncoming } from '../lib/mrp-pco-incoming';
 import { myStateLabel } from '../lib/canonical-state';
+const dsOfLine = (b: string | null): string | null => (b && isDsBatch(b) ? b : null);
 
 export const mrp = new Hono<{ Bindings: Env; Variables: Variables }>();
 mrp.use('*', supabaseAuth);
@@ -224,6 +227,8 @@ export type MrpLine = {
      fabric -> NB FURNITURE), when that supplier is bound to the SKU; the UI
      pre-selects it instead of the SKU's main supplier. NULL = no rule fired. */
   ruleSupplierId: string | null;
+  /** The DS number the line's stock part stands on (owner 2026-12-15), else null. */
+  stockDsNo: string | null;
 };
 
 export type MrpSku = {
@@ -284,6 +289,7 @@ type SofaSet = {
   poSupplierId: string | null;
   poSupplierName: string | null;
   batchNo: string | null;
+  stockDsNo: string | null;
   suppliers: Array<{ supplierId: string; code: string; name: string; isMain: boolean }>;
 };
 
@@ -1168,6 +1174,7 @@ export async function computeMrp(
         poSupplierName: source === 'po' && poSupplierId ? (supplierNameById.get(poSupplierId) ?? null) : null,
         remark: r.remark?.trim() || null,
         ruleSupplierId: ruleSupplierIdOf(r),
+        stockDsNo: fromStock > 0 ? dsOfLine(bound ? bindByLine.get(r.id)?.batchNo ?? null : (r.allocated_batch_no ?? null)) : null,
       });
     }
 
@@ -1359,6 +1366,7 @@ export async function computeMrp(
         poSupplierId: plan.poSupplierId,
         poSupplierName: plan.poSupplierId ? (supplierNameById.get(plan.poSupplierId) ?? null) : null,
         batchNo: plan.batchNo,
+        stockDsNo: plan.fromStock > 0 ? dsOfLine(plan.batchNo ?? lockOf(d)) : null,
         suppliers: suppliersByCode.get(d.item_code) ?? [],
       });
     }
