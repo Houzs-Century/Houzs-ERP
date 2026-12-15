@@ -683,13 +683,17 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   useEffect(() => {
     const skus = allSkus.data ?? [];
     if (!skus.length) return;
-    setLines((cur) => (cur.some((l) => l.itemCode && !l.itemGroup)
-      ? cur.map((l) => {
+    setLines((cur) => {
+      let changed = false;
+      const next = cur.map((l) => {
         if (!l.itemCode || l.itemGroup) return l;
         const sku = skus.find((p) => p.code === l.itemCode);
-        return sku ? { ...l, productName: l.productName || sku.name, itemGroup: sku.category ? sku.category.toLowerCase() : '' } : l;
-      })
-      : cur));
+        if (!sku) return l;
+        changed = true;
+        return { ...l, productName: l.productName || sku.name, itemGroup: sku.category ? sku.category.toLowerCase() : '' };
+      });
+      return changed ? next : cur;
+    });
   }, [allSkus.data]);
 
   const costAsked = useRef(new Map<string, string>());
