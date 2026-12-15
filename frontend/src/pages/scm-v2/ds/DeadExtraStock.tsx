@@ -30,8 +30,8 @@ type Row = DeadRow | { kind: 'set'; key: string; label: string; itemCode: string
 
 const oneValue = (r: DeadRow): number => (r.kind === 'piece'
   ? (r.p.unitCostSen ?? 0) * r.p.qty
-  : r.t.status === 'SHIPPED' ? 0 : (r.t.unitCostSen ?? 0) * Math.max(0, r.t.onHand));
-const oneQty = (r: DeadRow): number => (r.kind === 'piece' ? r.p.qty : r.t.status === 'SHIPPED' ? 0 : Math.max(0, r.t.onHand));
+  : (r.t.unitCostSen ?? 0) * Math.max(0, r.t.freeQty));
+const oneQty = (r: DeadRow): number => (r.kind === 'piece' ? r.p.qty : Math.max(0, r.t.freeQty));
 const pieceOf = (r: DeadRow) => (r.kind === 'piece' ? r.p : r.t);
 const leaves = (r: Row): DeadRow[] => (r.kind === 'set' ? r.members : [r]);
 const first = (r: Row): DeadRow => leaves(r)[0]!;
@@ -156,7 +156,7 @@ export function DeadExtraStock() {
 
   const all: DeadRow[] = useMemo(() => [
     ...(piecesQ.data?.pieces ?? []).map((p): DeadRow => ({ kind: 'piece', p })),
-    ...(tagsQ.data ?? []).filter((t) => t.status === 'FREE').map((t): DeadRow => ({ kind: 'ds', t })),
+    ...(tagsQ.data ?? []).filter((t) => t.freeQty > 0 && (t.status === 'FREE' || t.status === 'PARTLY_MATCHED')).map((t): DeadRow => ({ kind: 'ds', t })),
   ], [piecesQ.data, tagsQ.data]);
 
   const weekAgo = todayMyt(-7);
@@ -288,6 +288,7 @@ export function DeadExtraStock() {
       <span className="block leading-tight">
         <span className={`${oneLine} text-[12px]`}><DsLink dsNo={m.t.dsNo} /></span>
         {m.t.sourceBatchNo && <span className={muted} title={`was ${m.t.sourceBatchNo}`}>was {m.t.sourceBatchNo}</span>}
+        {m.t.bulk && m.t.matchedQty > 0 && <span className={muted}>{m.t.matchedQty} of {m.t.matchedQty + m.t.freeQty} matched</span>}
       </span>
     ));
   const itemCell = (code: string, variantKey: string, name: string | null, chipFor: DeadPiece | null) => {

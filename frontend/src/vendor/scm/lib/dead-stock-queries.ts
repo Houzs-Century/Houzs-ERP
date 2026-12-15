@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { writeFailed } from './mutation-error';
 
-export type DsStatus = 'FREE' | 'MATCHED' | 'SHIPPED' | 'VOID';
+export type DsStatus = 'FREE' | 'PARTLY_MATCHED' | 'MATCHED' | 'SHIPPED' | 'VOID';
 
 export type DsTag = {
   id: string; dsNo: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
@@ -14,6 +14,8 @@ export type DsTag = {
   doNo: string | null; doId: string | null; printedAt: string | null; printCount: number; createdAt: string; voidReason: string | null;
   condition: DsCondition; returnPo: { id: string; poNo: string } | null; returnBlock: string | null;
   setSeq: number; setSize: number; setCodes: string[];
+  /** Bulk DS (owner 2026-12-16): one number carrying `qty` pieces; orders take part of it. */
+  bulk: boolean; qty: number; matchedQty: number; freeQty: number;
 };
 
 export const DS_CONDITIONS = ['GOOD', 'MINOR_DEFECT', 'DAMAGED'] as const;
@@ -103,7 +105,7 @@ export const dsTagPath = (dsNo: string, seq: number, action: string): string => 
 type TagRef = { dsNo: string; seq: number };
 export const useDsChangeRack = () => useDsWrite<TagRef & { rackId: string | null }>((v) => dsTagPath(v.dsNo, v.seq, 'rack'), (v) => ({ rackId: v.rackId }));
 export const useDsEditValue = () => useDsWrite<TagRef & { unitCostSen: number; reason: string }>((v) => dsTagPath(v.dsNo, v.seq, 'value'), (v) => ({ unitCostSen: v.unitCostSen, reason: v.reason }));
-export const useDsAllocate = () => useDsWrite<TagRef & { soItemId: string; split: boolean }>((v) => dsTagPath(v.dsNo, v.seq, 'allocate'), (v) => ({ soItemId: v.soItemId, split: v.split }));
+export const useDsAllocate = () => useDsWrite<TagRef & { soItemId: string; split: boolean; qty: number | null }>((v) => dsTagPath(v.dsNo, v.seq, 'allocate'), (v) => ({ soItemId: v.soItemId, split: v.split, qty: v.qty }));
 export const useDsRelease = () => useDsWrite<TagRef>((v) => dsTagPath(v.dsNo, v.seq, 'release'), () => ({}));
 export const useDsCondition = () => useDsWrite<TagRef & { condition: DsCondition; note: string }>((v) => dsTagPath(v.dsNo, v.seq, 'condition'), (v) => ({ condition: v.condition, note: v.note }));
 export const useDsMarkPrinted = () => useDsWrite<{ dsNos: string[] }>(() => '/dead-stock/tags/printed', (v) => ({ dsNos: v.dsNos }));

@@ -1,8 +1,8 @@
 // DS numbers for dead and found stock (owner 2026-12-15): the pure rules the
 // relabel transfer, the allocator and the Dead & Extra Stock page stand on.
 import { describe, expect, it } from 'vitest';
-import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots, zeroCostBatches } from './dead-stock-tags';
-import { dsStatusOf } from './dead-stock-status';
+import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots, zeroCostBatches, isBulkDsCategory, bulkBuckets } from './dead-stock-tags';
+import { dsBulkStatusOf, dsStatusOf } from './dead-stock-status';
 import { buildTransferPayload } from './stock-transfer-atomic';
 import { labelPooledDs } from './ds-pool-label';
 import { concreteDsFor, dsSetBatchOf, virtualizeDsLots, virtualizeSofaStock } from './ds-sofa-sets';
@@ -230,5 +230,24 @@ describe('no DS number on a piece with no cost (owner 2026-12-16)', () => {
     ];
     expect(zeroCostBatches(lots, [null, 'HC-PO-1', 'HC-PO-2'])).toEqual([null, 'HC-PO-2']);
     expect(zeroCostBatches(lots, ['HC-PO-1'])).toEqual([]);
+  });
+});
+
+describe('bulk DS numbers carry a qty (owner 2026-12-16, option A)', () => {
+  it('per-piece categories stay per piece; everything else is bulk; unknown is per piece', () => {
+    expect(isBulkDsCategory('SOFA')).toBe(false);
+    expect(isBulkDsCategory('dining')).toBe(false);
+    expect(isBulkDsCategory('BEDLINES')).toBe(true);
+    expect(isBulkDsCategory('ACCESSORY')).toBe(true);
+    expect(isBulkDsCategory(null)).toBe(false);
+  });
+  it('one number per source batch of a bulk line', () => {
+    expect(bulkBuckets(['PO-1', 'PO-1', null, 'PO-1'])).toEqual([{ batch: 'PO-1', qty: 3 }, { batch: null, qty: 1 }]);
+  });
+  it('a partial allocation leaves the rest free; allocating all matches it; a release frees it again', () => {
+    expect(dsBulkStatusOf({ voided: false, onHand: 475, matchedQty: 120, lastOutDocType: null })).toEqual({ status: 'PARTLY_MATCHED', freeQty: 355 });
+    expect(dsBulkStatusOf({ voided: false, onHand: 475, matchedQty: 475, lastOutDocType: null })).toEqual({ status: 'MATCHED', freeQty: 0 });
+    expect(dsBulkStatusOf({ voided: false, onHand: 475, matchedQty: 0, lastOutDocType: null })).toEqual({ status: 'FREE', freeQty: 475 });
+    expect(dsBulkStatusOf({ voided: false, onHand: 0, matchedQty: 0, lastOutDocType: 'DO' })).toEqual({ status: 'SHIPPED', freeQty: 0 });
   });
 });
