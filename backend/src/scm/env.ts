@@ -20,7 +20,6 @@ export interface Variables {
     can_create_projects?: boolean;
   } | undefined;
   scmWriteBypassed?: boolean;
-  /** Set on POST /dead-stock/tags/:dsNo/allocate: whether the caller may write stock transfers (a bulk part or a set split makes one). */
   dsMayTransfer?: boolean;
   cancelExecutionAdmitted?: boolean;
   sessionOrigin?: string;
