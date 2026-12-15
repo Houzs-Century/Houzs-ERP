@@ -1,5 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
+import { fmtDate } from '@2990s/shared';
 import { PageHeader } from '../../../components/Layout';
 import { variantRowsFor } from '../../../vendor/scm/lib/ds-variant-rows';
 import { useEntityAuditLog } from '../../../vendor/scm/lib/entity-audit-queries';
@@ -92,7 +93,7 @@ export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
               {t.matchedBy === 'hand' ? ' (by hand)' : ''}
             </Field>
             <Field label="Delivery order">{t.doNo && t.doId ? <Link to={`/scm/delivery-orders/${encodeURIComponent(t.doId)}`}>{t.doNo}</Link> : t.doNo ?? '-'}</Field>
-            <Field label="Sticker">{t.printedAt ? `Printed ${t.printCount}x, last ${t.printedAt.slice(0, 10)}` : 'Not printed yet'}</Field>
+            <Field label="Sticker">{t.printedAt ? `Printed ${t.printCount}x, last ${fmtDate(t.printedAt)}` : 'Not printed yet'}</Field>
           </div>
         </div>
       </section>
@@ -103,11 +104,11 @@ export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
             <thead><tr><th>Date</th><th>Move</th><th>Document</th><th>Warehouse</th><th style={{ textAlign: 'right' }}>Qty</th><th style={{ textAlign: 'right' }}>Unit cost</th></tr></thead>
             <tbody>
               {t.sourceBatchNo && (
-                <tr><td>{t.createdAt.slice(0, 10)}</td><td data-label="Move">Numbered</td><td data-label="Document">was batch {t.sourceBatchNo}</td><td data-label="Warehouse">-</td><td data-label="Qty" /><td data-label="Unit cost" /></tr>
+                <tr><td>{fmtDate(t.createdAt)}</td><td data-label="Move">Numbered</td><td data-label="Document">was batch {t.sourceBatchNo}</td><td data-label="Warehouse">-</td><td data-label="Qty" /><td data-label="Unit cost" /></tr>
               )}
               {q.data.history.map((h: DsHistoryRow, i) => (
                 <tr key={`${h.at}-${i}`}>
-                  <td>{h.at.slice(0, 10)}</td>
+                  <td>{fmtDate(h.at)}</td>
                   <td data-label="Move">{h.type}</td>
                   <td data-label="Document">{docLink(h.docType, h.docId) ? <Link to={docLink(h.docType, h.docId)!}>{h.docNo}</Link> : h.docNo ?? h.docType ?? '-'}</td>
                   <td data-label="Warehouse">{h.warehouseCode ?? '-'}</td>
@@ -117,7 +118,7 @@ export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
               ))}
               {changes.map((e) => (
                 <tr key={String(e.id)}>
-                  <td>{e.created_at.slice(0, 10)}</td>
+                  <td>{fmtDate(e.created_at)}</td>
                   <td data-label="Change" colSpan={3} style={{ whiteSpace: 'normal' }}>
                     <div>
                       <div>{e.note ?? e.action}</div>
