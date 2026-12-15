@@ -234,7 +234,7 @@ async function expandDsLines(c: Ctx, companyId: number, raw: unknown[], lines: A
     return { error: 'ds_check_failed', message: e instanceof Error ? e.message : String(e) };
   }
   const bulk = wants.map((l) => isBulkDsCategory(cats.get(l.item_code)));
-  const plan = planDsSlots(wants.map((l, k) => ({ group: bulk[k] ? null : textOrNull(rawOf(raw, l).setGroup), qty: bulk[k] ? 1 : l.qty })));
+  const plan = planDsSlots(wants.map((l, k) => ({ group: bulk[k] ? null : textOrNull(rawOf(raw, l).setGroup), key: l.item_code, qty: bulk[k] ? 1 : l.qty })));
   let minted: string[];
   try {
     minted = await mintDsNumbers(c.get('supabase'), companyId, companyDocPrefix(c), plan.count);

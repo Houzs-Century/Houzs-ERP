@@ -761,7 +761,7 @@ export async function createStockTransfer(
     }
     const bulk = dsItems.map(({ it }) => isBulkDsCategory(cats.get(String(it.itemCode))));
     const slotSources = plan.sources.map((src, k) => (bulk[k] ? bulkBuckets(src).map((b) => b.batch) : src));
-    const slots = planDsSlots(dsItems.map(({ it }, k) => ({ group: !bulk[k] && typeof it.setGroup === 'string' && it.setGroup.trim() ? it.setGroup.trim() : null, qty: slotSources[k]!.length })));
+    const slots = planDsSlots(dsItems.map(({ it }, k) => ({ group: !bulk[k] && typeof it.setGroup === 'string' && it.setGroup.trim() ? it.setGroup.trim() : null, key: String(it.itemCode), qty: slotSources[k]!.length })));
     let minted: string[];
     try {
       minted = await mintDsNumbers(sb, createCo.companyId, companyDocPrefix(c), slots.count);

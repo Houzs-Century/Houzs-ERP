@@ -201,15 +201,30 @@ describe('AutoCount opening stock and the first-seen baseline (owner review 2026
 
 describe('sofa sets share one DS number (owner 2026-12-16, option A)', () => {
   it('gives the k-th unit of every line in a set group one number, singles their own', () => {
-    const p = planDsSlots([{ group: 'g', qty: 1 }, { group: 'g', qty: 1 }, { group: null, qty: 2 }]);
+    const p = planDsSlots([{ group: 'g', key: 'a', qty: 1 }, { group: 'g', key: 'b', qty: 1 }, { group: null, key: 'c', qty: 2 }]);
     expect(p.count).toBe(3);
     expect(p.units).toEqual([[{ slot: 0, seq: 1, size: 2 }], [{ slot: 0, seq: 2, size: 2 }], [{ slot: 1, seq: 1, size: 1 }, { slot: 2, seq: 1, size: 1 }]]);
   });
   it('two sets of a two-piece group get two numbers', () => {
-    const p = planDsSlots([{ group: 'g', qty: 2 }, { group: 'g', qty: 1 }]);
+    const p = planDsSlots([{ group: 'g', key: 'a', qty: 2 }, { group: 'g', key: 'b', qty: 1 }]);
     expect(p.count).toBe(2);
     expect(p.units[0]).toEqual([{ slot: 0, seq: 1, size: 2 }, { slot: 1, seq: 1, size: 1 }]);
     expect(p.units[1]).toEqual([{ slot: 0, seq: 2, size: 2 }]);
+  });
+  it('a pile of pieces sent one line each still splits into whole sets (HC-ST-2612-007 regression)', () => {
+    const lines = ['1NA', '1NA', 'L', 'L', '1A', '1A'].map((key) => ({ group: 'HC-PO-009436|9028', key, qty: 1 }));
+    const p = planDsSlots(lines);
+    expect(p.count).toBe(2);
+    expect(p.units.map((u) => u[0])).toEqual([
+      { slot: 0, seq: 1, size: 3 }, { slot: 1, seq: 1, size: 3 },
+      { slot: 0, seq: 2, size: 3 }, { slot: 1, seq: 2, size: 3 },
+      { slot: 0, seq: 3, size: 3 }, { slot: 1, seq: 3, size: 3 },
+    ]);
+  });
+  it('an odd compartment left over becomes a set of its own size', () => {
+    const p = planDsSlots([{ group: 'g', key: 'L', qty: 2 }, { group: 'g', key: 'CNR', qty: 1 }]);
+    expect(p.count).toBe(2);
+    expect(p.units[0]).toEqual([{ slot: 0, seq: 1, size: 2 }, { slot: 1, seq: 1, size: 1 }]);
   });
   it('a split leaves behind only the compartments the order does not want', () => {
     expect(matesLeftBehind([{ item_code: '8069-L(RHF)' }, { item_code: '8069-CNR' }], new Set(['8069-CNR']))).toEqual([{ item_code: '8069-L(RHF)' }]);

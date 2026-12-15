@@ -164,27 +164,36 @@ export type DsSlot = { slot: number; seq: number; size: number };
 
 /**
  * PURE. Owner 2026-12-16 (option A, the Hookka rule): lines sharing a set group are the
- * compartments of one sofa set and share ONE DS number per set; the k-th unit of every line in
- * the group is set k. A line with no group gives each unit its own number. Returns the count of
- * numbers to mint and, per line, the slot and counter of each unit.
+ * compartments of one sofa set and share ONE DS number per set; the k-th unit of every
+ * compartment in the group is set k. `key` names the compartment (its item code): two lines of the
+ * same compartment are two units of it, so a 6-piece pile of a 3-piece set is 2 sets, not 1. With
+ * `key` null each line is its own compartment. A line with no group gives each unit its own number.
+ * Returns the count of numbers to mint and, per line, the slot and counter of each unit.
  */
-export function planDsSlots(lines: ReadonlyArray<{ group: string | null; qty: number }>): { count: number; units: DsSlot[][] } {
+export function planDsSlots(lines: ReadonlyArray<{ group: string | null; key: string | null; qty: number }>): { count: number; units: DsSlot[][] } {
   let count = 0;
   const groupSlots = new Map<string, number[]>();
   const sizes = new Map<string, number[]>();
-  for (const l of lines) {
-    if (!l.group) continue;
+  const starts = lines.map(() => 0);
+  const used = new Map<string, number>();
+  lines.forEach((l, i) => {
+    if (!l.group) return;
+    const ck = l.key === null ? null : `${l.group}\u0000${l.key}`;
+    const start = ck === null ? 0 : used.get(ck) ?? 0;
+    if (ck !== null) used.set(ck, start + l.qty);
+    starts[i] = start;
     const per = sizes.get(l.group) ?? [];
-    for (let k = 0; k < l.qty; k += 1) per[k] = (per[k] ?? 0) + 1;
+    for (let k = start; k < start + l.qty; k += 1) per[k] = (per[k] ?? 0) + 1;
     sizes.set(l.group, per);
-  }
+  });
   const seqAt = new Map<string, number[]>();
-  const units = lines.map((l) => {
+  const units = lines.map((l, i) => {
     const out: DsSlot[] = [];
-    for (let k = 0; k < l.qty; k += 1) {
+    for (let u = 0; u < l.qty; u += 1) {
       if (!l.group) { out.push({ slot: count, seq: 1, size: 1 }); count += 1; continue; }
+      const k = starts[i]! + u;
       const slots = groupSlots.get(l.group) ?? [];
-      if (k >= slots.length) { slots.push(count); count += 1; }
+      while (slots.length <= k) { slots.push(count); count += 1; }
       groupSlots.set(l.group, slots);
       const seqs = seqAt.get(l.group) ?? [];
       seqs[k] = (seqs[k] ?? 0) + 1;
