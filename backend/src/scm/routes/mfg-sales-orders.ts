@@ -222,6 +222,7 @@ import { ATTRIBUTE_OTHER_REFUSAL, SO_IDENTITY_LOCK_COLS, changedIdentityLockCols
 import { SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION, SO_AFTER_DO_CUSTOMER_COLS, AFTER_DO_INVOICED, AFTER_DO_PRICE_FORBIDDEN, AFTER_DO_PRICE_NOT_DELIVERED, AFTER_DO_LINES_FORBIDDEN, afterDoPriceReturnedRefusal, AFTER_DO_SERVICE_ONLY, afterDoBlockedCols, afterDoFieldsRefusal, afterDoHeaderRefusal, afterDoTargetLockedRefusal, pickAfterDoTarget, type AfterDoTarget } from '../shared/so-after-do-edit';
 import { openAfterDo, readAfterDoTargets, catalogSaysService, copyCustomerDetailsToDos, addChargeLineToDo, readDoLinesOfSoLine, copyChargeLineToDo, copyLinePriceToDos, copyLinePriceToInvoices, type DoLineOfSoLine } from '../lib/so-after-do';
 import { planAmendmentChargeAdds } from '../lib/so-amendment-charge-do';
+import { planChargePriceAmendment } from '../lib/so-amendment-charge-price';
 import { openProductLineAfterDo, openProductLineRemove, afterDoQtyChangeAllowed, propagateLineEditAfterDo, propagateLineRemoveAfterDo, AFTER_DO_LINE_NOT_SETTLED, type AfterDoLineDeps, type OpenProductLineOk } from '../lib/so-after-do-lines';
 import { canonicalizeVariants } from '../shared/so-variant-rule';
 import { validateSofaAccessoryOrder, applySofaAccessoryInclusions, isStoredIncludedSofaAccessory, sameSofaComboVariants } from '../lib/sofa-accessory-order';
@@ -8701,7 +8702,22 @@ export async function submitSoAmendment(
      at all. Keep the two definitions in lock-step. */
   // A Processing Date removal is requestable before the lock too — the Purchaser signs it (owner 2026-09-30).
   const removalOnly = isProcessingRemovalOnlyRequest({ headerChanges: body.headerChanges, lines: body.lines, storedProcessingDate: (soRow as { processing_date?: unknown }).processing_date });
-  if (!removalOnly && !await soEditLocked(sb, docNo, soRow as unknown as { processing_date?: string | null; status: string | null })) {
+  const freezeRead = await readSoLineFreeze(sb, docNo);
+  if (!freezeRead.ok) return c.json(freezeRead.refusal, 409);
+  /* A charge's price cut after the DO (owner 2026-12-10, lib/so-amendment-charge-price.ts)
+     is amendable on a frozen line and on a fully delivered order; the approval copies it to every DO. */
+  const reqLines = Array.isArray(body.lines) ? body.lines : [];
+  let chargePriceIds: ReadonlySet<string> = new Set();
+  if (!freezeRead.freeze.unlinked && reqLines.some((l) => typeof l.salesOrderItemId === 'string' && freezeRead.freeze.frozenLineIds.has(l.salesOrderItemId))) {
+    const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
+    const plan = await planChargePriceAmendment(sb, docNo, co.companyId, reqLines, freezeRead.freeze.frozenLineIds);
+    if (!plan.ok) return c.json(plan.body, 409);
+    chargePriceIds = plan.ids;
+  }
+  const chargePriceOnly = chargePriceIds.size > 0
+    && Object.keys(body.headerChanges ?? {}).length === 0
+    && reqLines.every((l) => typeof l.salesOrderItemId === 'string' && chargePriceIds.has(l.salesOrderItemId));
+  if (!removalOnly && !chargePriceOnly && !await soEditLocked(sb, docNo, soRow as unknown as { processing_date?: string | null; status: string | null })) {
     return c.json({
       error: 'not_locked_no_amendment_needed',
       reason: 'This Sales Order is not processing-locked yet — edit it directly instead of raising an amendment.',
@@ -8710,18 +8726,17 @@ export async function submitSoAmendment(
 
   /* Guard 3 (owner 2026-09-15, shared/so-line-freeze.ts) — an order with nothing left to convert is too far
      along to amend; otherwise only a CHANGE / REMOVE of a frozen line is refused. applySoAmendment re-checks. */
-  const freezeRead = await readSoLineFreeze(sb, docNo);
-  if (!freezeRead.ok) return c.json(freezeRead.refusal, 409);
-  if (freezeRead.fullyFrozen) {
+  if (freezeRead.fullyFrozen && !chargePriceOnly) {
     return c.json({
       error: 'so_hard_locked',
       reason: 'Everything on this Sales Order is already on a Delivery Order / Sales Invoice — it is too far along to amend.',
     }, 409);
   }
   {
-    const lineLock = soLineWriteRefusal(freezeRead, (Array.isArray(body.lines) ? body.lines : [])
+    const lineLock = soLineWriteRefusal(freezeRead, reqLines
       .filter((l) => String(l.changeType ?? '').toUpperCase() !== 'ADD' && typeof l.salesOrderItemId === 'string')
-      .map((l) => String(l.salesOrderItemId)));
+      .map((l) => String(l.salesOrderItemId))
+      .filter((id) => !chargePriceIds.has(id)));
     if (lineLock) return c.json(lineLock, 409);
   }
   /* Guard 3b (owner 2026-12-08) — a charge this request adds to an order a live

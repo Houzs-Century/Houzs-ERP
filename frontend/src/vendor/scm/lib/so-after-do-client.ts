@@ -4,6 +4,8 @@ import {
   SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION,
   afterDoHeaderRefusal, afterDoLineAllowed, type AfterDoTarget,
 } from '../../shared/so-after-do-edit';
+import { amendmentPriceFields } from './so-amendment-line-diff';
+import type { CreateAmendmentLine } from './so-amendment-queries';
 
 export type AfterDoHeader = {
   status?: string | null;
@@ -112,4 +114,32 @@ export function soEditOpensOnOverride(
   const statusOnly = LOCKED_STATUSES.includes(String(header.status ?? '').toUpperCase()) && !soDownstreamHardLocked(header);
   return statusOnly || soAfterDoMode(header, { can: p.can, override: true, migrated: false }).on
     || soLinesAfterDoOn(header, { can: p.can, migrated: false });
+}
+
+type ChargePriceDraft = { itemCode: string; qty: number; unitPriceSen: number; discountSen: number; priceAuthored?: boolean };
+
+/** Owner 2026-12-10 — a charge a DO carries whose ONLY change is its price or
+ *  discount is not saved directly: it goes to an SO Amendment for approval, and
+ *  the approval copies it to every DO carrying it. null = save it as before. */
+export function afterDoChargePriceLine(
+  mode: AfterDoMode | null,
+  item: { id: string; downstream_frozen?: unknown; item_code?: string | null; item_group?: string | null; variants?: unknown; qty: number | null; unit_price_sen: number | null; description2?: string | null },
+  before: ChargePriceDraft | undefined,
+  after: ChargePriceDraft,
+): CreateAmendmentLine | null {
+  if (!mode || !before || !afterDoEditableLine(mode, item)) return null;
+  if (after.itemCode !== before.itemCode || after.qty !== before.qty) return null;
+  const discountMoved = Math.round(after.discountSen) !== Math.round(before.discountSen);
+  const price = amendmentPriceFields(after);
+  const unitMoved = price.newUnitPriceSen != null && price.newUnitPriceSen !== before.unitPriceSen;
+  if (!unitMoved && !discountMoved) return null;
+  return {
+    salesOrderItemId: item.id,
+    changeType: 'SPEC',
+    newItemCode: after.itemCode,
+    newQty: after.qty,
+    ...(unitMoved ? price : {}),
+    ...(discountMoved ? { newDiscountSen: Math.max(0, Math.round(after.discountSen)) } : {}),
+    oldSnapshot: { itemCode: item.item_code, variants: item.variants ?? null, qty: item.qty, unitPriceSen: item.unit_price_sen, description2: item.description2 ?? null },
+  };
 }
