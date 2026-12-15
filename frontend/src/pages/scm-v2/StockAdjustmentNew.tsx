@@ -44,11 +44,11 @@ import { computeVariantKey, type VariantAttrs } from '../../vendor/shared/varian
 import { fetchLastCost, type DsTag } from '../../vendor/scm/lib/dead-stock-queries';
 import { useDsPrint } from '../../vendor/scm/lib/ds-print';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
-import { Save, X, Plus, AlertTriangle, ChevronDown, Trash2 } from 'lucide-react';
+import { Save, X, Plus, AlertTriangle, Trash2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { AddLineButton } from '../../vendor/scm/components/AddLineButton';
 import { useAddLineHotkey } from '../../vendor/scm/lib/useAddLineHotkey';
-import { activeOptions, ADJUSTMENT_REASONS, adjustmentIncreaseErrors, maintPickerValues } from '@2990s/shared';
+import { ADJUSTMENT_REASONS, adjustmentIncreaseErrors } from '@2990s/shared';
 import { useWarehouses } from '../../vendor/scm/lib/inventory-queries';
 import { bucketKey, NO_BUCKET_PICKED, poolDocBatches } from '../../vendor/scm/lib/stock-adjustment-buckets';
 import { HARD_BOUND_COMPANY_ID } from '../../vendor/scm/lib/binding-mode';
@@ -63,9 +63,9 @@ import {
   type StockAdjustmentLine,
   type StockAdjustmentLineInput,
 } from '../../vendor/scm/lib/stock-queries';
-import { useMfgProducts, useMaintenanceConfig, useSpecialAddons, mfgCategoryLabel, type MaintenanceConfig, type SpecialAddonRow } from '../../vendor/scm/lib/mfg-products-queries';
-import { sortByText, byText } from '../../vendor/scm/lib/sort-options';
-import { useFabricTrackingsLite, fabricOptionLabel, type FabricLite } from '../../vendor/scm/lib/fabric-queries';
+import { useMfgProducts, mfgCategoryLabel, type MaintenanceConfig, type SpecialAddonRow } from '../../vendor/scm/lib/mfg-products-queries';
+import { sortByText } from '../../vendor/scm/lib/sort-options';
+import { type FabricLite } from '../../vendor/scm/lib/fabric-queries';
 import styles from './SalesOrderDetail.module.css';
 import lineStyles from './StockTransferNew.module.css';
 import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
@@ -77,10 +77,10 @@ import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import { FreshMount } from '../../lib/freshMount';
 import { useAuth } from '../../auth/AuthContext';
 import { canViewProductCost } from '../../auth/salesAccess';
-import { SpecialOrders } from '../../vendor/scm/components/SpecialOrders';
+import { VariantAxisFields } from '../../vendor/scm/components/VariantAxisFields';
+import { useVariantAxisData } from '../../vendor/scm/lib/variant-axis-data';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { LineRackSelect } from '../../vendor/scm/components/LineRackSelect';
-import { computeTotalHeight, isTotalHeightCategory, isTotalHeightPart } from '../../vendor/shared/total-height';
 import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
@@ -214,61 +214,6 @@ const LINE_WIDTHS: ColumnWidthSpec = {
   pad: 0,
 };
 
-const VariantSelect = ({
-  label, options, value, onChange,
-}: {
-  label: string;
-  options: Array<{ value: string; priceSen: number }>;
-  value: string;
-  onChange: (v: string) => void;
-}) => (
-  <label className={styles.field}>
-    <span className={styles.fieldLabel}>{label}</span>
-    <span className={styles.selectWrap}>
-      <select className={styles.fieldSelect} value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value=""></option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>{o.value}</option>
-        ))}
-      </select>
-      <ChevronDown size={14} strokeWidth={1.75} className={styles.selectChevron} />
-    </span>
-  </label>
-);
-
-/* Fabric / Colour — a dropdown of the fabric master, the same list and label
-   the PO / GRN forms offer (owner 2026-10-06: it was free text, unlike SO).
-   Stored as fabricCode, the key the variant bucket and the required-axis gate
-   read, so a typo here used to open stock in a bucket no order could match.
-   A stored code missing from the list still renders, so it never blanks. */
-const FabricSelect = ({
-  fabrics, value, onChange,
-}: {
-  fabrics: FabricLite[];
-  value: string;
-  onChange: (v: string) => void;
-}) => {
-  const options = fabrics
-    .filter((f) => f.is_active !== false || f.fabric_code === value)
-    .sort((a, b) => byText(fabricOptionLabel(a), fabricOptionLabel(b)));
-  const known = !value || options.some((f) => f.fabric_code === value);
-  return (
-    <label className={styles.field}>
-      <span className={styles.fieldLabel}>Fabric / Colour</span>
-      <span className={styles.selectWrap}>
-        <select className={styles.fieldSelect} value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">Select…</option>
-          {!known && <option value={value}>{value}</option>}
-          {options.map((f) => (
-            <option key={f.id} value={f.fabric_code}>{fabricOptionLabel(f)}</option>
-          ))}
-        </select>
-        <ChevronDown size={14} strokeWidth={1.75} className={styles.selectChevron} />
-      </span>
-    </label>
-  );
-};
-
 function AdjustmentLineRow({
   line, warehouseId, allSkus, maint, fabrics, specialsPools, setLine, removeLine, canRemove, reportState, canEnterCost,
 }: {
@@ -336,18 +281,6 @@ function AdjustmentLineRow({
       storedKey: false,
     });
   };
-
-  const setVariant = (key: string, value: string) =>
-    setLine(line._key, {
-      storedKey: false,
-      variants: (() => {
-        const next: Record<string, unknown> = { ...line.variants, [key]: value };
-        if (isTotalHeightCategory(line.itemGroup) && isTotalHeightPart(key)) {
-          next.totalHeight = computeTotalHeight(line.itemGroup, next);
-        }
-        return next;
-      })(),
-    });
 
   const hasVariantGroup = line.itemGroup === 'sofa' || line.itemGroup === 'bedframe';
   const onPickBucket = (key: string) => {
@@ -549,47 +482,8 @@ function AdjustmentLineRow({
                   letterSpacing: '0.16em', textTransform: 'uppercase', color: 'var(--fg-muted)',
                   marginBottom: 'var(--space-2)',
                 }}>{line.itemGroup} Variants</div>
-                {line.itemGroup === 'bedframe' ? (
-                  <div className={styles.formGrid4}>
-                    <VariantSelect label="Divan Height" options={activeOptions(maint.divanHeights, String(line.variants.divanHeight ?? ''))}
-                      value={String(line.variants.divanHeight ?? '')}
-                      onChange={(v) => setVariant('divanHeight', v)} />
-                    <VariantSelect label="Gap"
-                      options={maintPickerValues(maint.gaps, String(line.variants.gap ?? '')).map((g) => ({ value: g, priceSen: 0 }))}
-                      value={String(line.variants.gap ?? '')}
-                      onChange={(v) => setVariant('gap', v)} />
-                    <VariantSelect label="Leg Height" options={activeOptions(maint.legHeights, String(line.variants.legHeight ?? ''))}
-                      value={String(line.variants.legHeight ?? '')}
-                      onChange={(v) => setVariant('legHeight', v)} />
-                    <FabricSelect fabrics={fabrics}
-                      value={String(line.variants.fabricCode ?? '')}
-                      onChange={(v) => setVariant('fabricCode', v)} />
-                  </div>
-                ) : (
-                  <div className={styles.formGrid4}>
-                    <VariantSelect label="Seat Size"
-                      options={maintPickerValues(maint.sofaSizes, String(line.variants.seatHeight ?? '')).map((s) => ({ value: s, priceSen: 0 }))}
-                      value={String(line.variants.seatHeight ?? '')}
-                      onChange={(v) => setVariant('seatHeight', v)} />
-                    <VariantSelect label="Leg Height" options={activeOptions(maint.sofaLegHeights, String(line.variants.legHeight ?? ''))}
-                      value={String(line.variants.legHeight ?? '')}
-                      onChange={(v) => setVariant('legHeight', v)} />
-                    <FabricSelect fabrics={fabrics}
-                      value={String(line.variants.fabricCode ?? '')}
-                      onChange={(v) => setVariant('fabricCode', v)} />
-                  </div>
-                )}
-                {/* Special Orders — shared editor (owner 2026-07-20). A standalone
-                    adjustment has no parent, so it is directly editable and writes
-                    variants.specials (array). */}
-                <div style={{ marginTop: 'var(--space-3)' }}>
-                  <SpecialOrders
-                    options={line.itemGroup === 'bedframe' ? specialsPools.bedframe : specialsPools.sofa}
-                    variants={line.variants}
-                    onPatch={(patch) => setLine(line._key, { storedKey: false, variants: { ...line.variants, ...patch } })}
-                    showPrices={false}
-                  />
-                </div>
+                <VariantAxisFields itemGroup={line.itemGroup} variants={line.variants} maint={maint} fabrics={fabrics} specialsPools={specialsPools}
+                  onChange={(variants) => setLine(line._key, { storedKey: false, variants })} />
                 {line.giveDs ? (
                   <p style={{ marginTop: 'var(--space-3)', fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
                     Batch: each piece gets its own DS number when you save.
@@ -717,20 +611,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   const canEnterCost = canViewProductCost(useAuth().user);
   const cw = useColumnWidths('adj', LINE_WIDTHS);
 
-  const maintQ = useMaintenanceConfig('master');
-  const maint  = maintQ.data?.data ?? null;
-  const fabricsQ = useFabricTrackingsLite();
-  const fabrics  = useMemo(() => fabricsQ.data ?? [], [fabricsQ.data]);
-  const specialAddonsQ = useSpecialAddons();
-  const specialsPools = useMemo(() => {
-    const rows = (specialAddonsQ.data ?? [])
-      .filter((r) => r.active)
-      .slice()
-      .sort((a, b) => a.sortOrder - b.sortOrder || (a.code ?? '').localeCompare(b.code ?? ''));
-    // FULL rows feed the shared SpecialOrders block (owner 2026-07-20 unify).
-    const pick = (cat: string) => rows.filter((r) => r.categories.includes(cat));
-    return { bedframe: pick('BEDFRAME'), sofa: pick('SOFA') };
-  }, [specialAddonsQ.data]);
+  const { maint, fabrics, specialsPools } = useVariantAxisData();
 
   const setLine = useCallback((key: string, patch: Partial<LineDraft>) => {
     setLines((cur) => cur.map((it) => {

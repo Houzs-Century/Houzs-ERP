@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
 import { PageHeader } from '../../../components/Layout';
-import { variantKeyLabel } from '../../../vendor/scm/lib/variant-key-label';
+import { variantRowsFor } from '../../../vendor/scm/lib/ds-variant-rows';
 import { useEntityAuditLog } from '../../../vendor/scm/lib/entity-audit-queries';
 import { conditionLabel, fmtSen, useDsTag, type DsHistoryRow } from '../../../vendor/scm/lib/dead-stock-queries';
 import { useDsPrint } from '../../../vendor/scm/lib/ds-print';
@@ -37,7 +37,7 @@ export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
       {big && (
         <section className={styles.card}>
           <div className={styles.cardBody} style={{ display: 'grid', gap: 6, fontSize: 'var(--fs-15)' }}>
-            <div><strong>{t.status}</strong>{t.condition !== 'GOOD' ? ` · ${conditionLabel(t.condition)}` : ''} · {t.warehouseCode ?? '-'} · Rack <strong>{t.rackLabel ?? '-'}</strong></div>
+            <div><strong>{t.status}</strong>{t.condition !== 'GOOD' ? ` · ${conditionLabel(t.condition)}` : ''} · {t.warehouseCode ?? '-'} · Rack <strong>{t.rackLabel && t.rackLabel !== '-' ? t.rackLabel : 'No rack'}</strong></div>
             <div>Sales order: {t.soDocNo ? <Link to={`/scm/sales-orders/${encodeURIComponent(t.soDocNo)}`}>{t.soDocNo}</Link> : 'not allocated'}</div>
             <div>Delivery order: {t.doNo && t.doId ? <Link to={`/scm/delivery-orders/${encodeURIComponent(t.doId)}`}>{t.doNo}</Link> : t.doNo ?? '-'}</div>
           </div>
@@ -64,9 +64,9 @@ export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
             <Field label="Item">{t.itemCode}</Field>
             <Field label="Name">{t.productName ?? q.data.productMasterName ?? '-'}</Field>
             <Field label="Category">{t.category ?? '-'}</Field>
-            <Field label="Variant">{variantKeyLabel(t.variantKey, '(no variant)')}</Field>
+            {variantRowsFor(t.category, t.variantKey, t.itemCode).map(([label, value]) => <Field key={label} label={label}>{value}</Field>)}
             <Field label="Warehouse">{t.warehouseCode ?? '-'}</Field>
-            <Field label="Rack"><strong>{t.rackLabel ?? '-'}</strong></Field>
+            <Field label="Rack"><strong>{t.rackLabel && t.rackLabel !== '-' ? t.rackLabel : 'No rack'}</strong></Field>
             <Field label="Value">{fmtSen(t.unitCostSen)}</Field>
             <Field label="Was batch">{t.sourceBatchNo ?? '-'}</Field>
             <Field label="Numbered by">

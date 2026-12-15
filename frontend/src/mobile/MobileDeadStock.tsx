@@ -3,7 +3,8 @@
    once and Add stock stay on the desktop page. */
 import { useMemo, useState } from "react";
 import { useDeadPieces, useDsTags, fmtSen, pieceNumberLabel, conditionLabel, DS_CONDITIONS, type DeadPiece, type DsCondition, type DsTag } from "../vendor/scm/lib/dead-stock-queries";
-import { variantKeyLabel } from "../vendor/scm/lib/variant-key-label";
+import { compactVariant } from "../vendor/scm/lib/ds-variant-rows";
+import { primaryWhy, whyShort, whyTooltip } from "../vendor/scm/lib/dead-stock-why-label";
 import { useDsPrint } from "../vendor/scm/lib/ds-print";
 import { AllocateButton, ChangeRackButton, EditValueButton } from "../pages/scm-v2/ds/DsActions";
 import { DsDetailBody } from "../pages/scm-v2/ds/DsDetail";
@@ -16,11 +17,12 @@ const PieceCard = ({ p }: { p: DeadPiece }) => (
     <div className="so-row-head">
       <div>
         <div className="so-row-name">{p.itemCode}</div>
-        <div style={{ fontSize: 10.5, color: "var(--mut)", fontWeight: 600, marginTop: 2 }}>{pieceNumberLabel(p)} · {p.warehouseCode} · {p.racks.join(", ") || "no rack"}</div>
+        <div style={{ fontSize: 10.5, color: "var(--mut)", fontWeight: 600, marginTop: 2 }}>{pieceNumberLabel(p)} · {p.warehouseCode} · {p.racks.join(", ") || "No rack"}</div>
       </div>
       <span className="spill">NO NUMBER</span>
     </div>
-    <div style={{ fontSize: 12 }}>{variantKeyLabel(p.variantKey, "(no variant)")}</div>
+    <div style={{ fontSize: 12 }}>{compactVariant(p.variantKey) || (p.noVariant ? "No variant" : "-")}</div>
+    {primaryWhy(p.why).primary && <div style={{ fontSize: 12 }} title={whyTooltip(p.why)}>Why: {whyShort(primaryWhy(p.why).primary!.cause)}</div>}
     <div style={{ fontSize: 12, color: "var(--mut)" }}>{p.qty} pcs · {fmtSen((p.unitCostSen ?? 0) * p.qty)}{p.idleDays != null ? ` · ${p.idleDays} days idle` : ""}</div>
   </div>
 );
@@ -34,8 +36,8 @@ const DsCard = ({ t, onOpen, print }: { t: DsTag; onOpen: () => void; print: () 
       </button>
       <span className="spill">{t.status}{t.condition !== "GOOD" ? ` · ${conditionLabel(t.condition)}` : ""}</span>
     </div>
-    <div style={{ fontSize: 12 }}>{variantKeyLabel(t.variantKey, "(no variant)")}</div>
-    <div style={{ fontSize: 12 }}>{t.warehouseCode ?? "-"} · <strong>Rack {t.rackLabel ?? "-"}</strong> · {fmtSen(t.unitCostSen)}</div>
+    <div style={{ fontSize: 12 }}>{compactVariant(t.variantKey) || "-"}</div>
+    <div style={{ fontSize: 12 }}>{t.warehouseCode ?? "-"} · <strong>{t.rackLabel && t.rackLabel !== "-" ? `Rack ${t.rackLabel}` : "No rack"}</strong> · {fmtSen(t.unitCostSen)}</div>
     {(t.soDocNo || t.doNo) && <div style={{ fontSize: 12, color: "var(--mut)" }}>{t.soDocNo ?? ""}{t.doNo ? ` · ${t.doNo}` : ""}</div>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
       {t.status !== "SHIPPED" && <button type="button" className="chip" onClick={print}>{t.printCount ? "Reprint" : "Print"}</button>}

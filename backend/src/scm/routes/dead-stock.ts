@@ -187,7 +187,7 @@ deadStock.get('/tags', async (c) => {
 export type DeadPieceView = {
   key: string; warehouseId: string; warehouseCode: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
   batchNo: string | null; qty: number; unitCostSen: number | null; receivedAt: string | null; idleDays: number | null;
-  racks: string[]; consignment: boolean; acOpening: boolean;
+  racks: string[]; consignment: boolean; acOpening: boolean; noVariant: boolean;
   why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
 };
 
@@ -244,7 +244,7 @@ deadStock.get('/pieces', async (c) => {
         batchNo: l.batch_no, qty, unitCostSen: l.unit_cost_sen, receivedAt: rec,
         idleDays: rec ? Math.round((today - Date.parse(`${rec}T00:00:00Z`)) / 86400000) : null,
         racks: rackLabels, consignment: isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no),
-        acOpening: (l.source_doc_type ?? '').toUpperCase() === 'AC_CUTOVER',
+        acOpening: (l.source_doc_type ?? '').toUpperCase() === 'AC_CUTOVER', noVariant: d.noVariant === true,
       });
     }
   }

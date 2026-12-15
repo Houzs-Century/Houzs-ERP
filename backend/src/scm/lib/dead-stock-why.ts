@@ -7,8 +7,15 @@
 export type WhyDoc = { type: 'SO' | 'PO' | 'GRN' | 'DR' | 'ST' | 'SA' | 'STK'; no: string; id: string | null };
 export type WhyCause =
   | 'SO cancelled' | 'SO spec changed' | 'SO qty reduced' | 'GRN over-received' | 'Stock take found'
-  | 'Adjustment found' | 'Customer return' | 'Display piece back' | 'Stock PO with no order' | 'No variant' | 'Unknown'
+  | 'Adjustment found' | 'Customer return' | 'Display piece back' | 'Stock PO with no order' | 'Sofa set leftover' | 'Unknown'
   | 'Opening stock from AutoCount (before the ERP)';
+
+/** The owner's order (2026-12-16): the first cause that applies is the row's one primary reason. */
+export const WHY_PRIORITY: readonly WhyCause[] = [
+  'SO cancelled', 'SO spec changed', 'SO qty reduced', 'GRN over-received', 'Customer return', 'Display piece back',
+  'Stock take found', 'Adjustment found', 'Stock PO with no order', 'Sofa set leftover',
+  'Opening stock from AutoCount (before the ERP)', 'Unknown',
+];
 export type DeadWhy = { cause: WhyCause; docs: WhyDoc[] };
 
 /** What the piece's history says, gathered by the route. */
@@ -27,7 +34,7 @@ export type WhyEvidence = {
 
 const DR_TYPES = new Set(['DR', 'CS_DR', 'DELIVERY_RETURN']);
 
-/** PURE. The causes the evidence proves, strongest first; at least one entry. */
+/** PURE. The causes the evidence proves in WHY_PRIORITY order; the first is the primary reason, the rest are notes. At least one entry. */
 export function deadWhy(e: WhyEvidence): DeadWhy[] {
   const out: DeadWhy[] = [];
   const t = (e.sourceDocType ?? '').toUpperCase();
@@ -47,6 +54,6 @@ export function deadWhy(e: WhyEvidence): DeadWhy[] {
     if (po.receivedQty > po.qty) out.push({ cause: 'GRN over-received', docs: [poDoc] });
     if (!po.hasSoLink) out.push({ cause: 'Stock PO with no order', docs: [poDoc] });
   }
-  if (e.lacksVariant) out.push({ cause: 'No variant', docs: [] });
-  return out.length ? out : [{ cause: 'Unknown', docs: [] }];
+  if (!out.length) return [{ cause: 'Unknown', docs: [] }];
+  return out.sort((a, b) => WHY_PRIORITY.indexOf(a.cause) - WHY_PRIORITY.indexOf(b.cause));
 }

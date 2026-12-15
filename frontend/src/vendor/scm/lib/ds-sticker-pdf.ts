@@ -7,6 +7,7 @@
 // ----------------------------------------------------------------------------
 import { deliverPdf, ensurePdfCjkFont, type PdfAction } from './pdf-common';
 import { drawQrIntoPdf } from './pdf-qr';
+import { variantRowsFor } from './ds-variant-rows';
 import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-options';
 
 export type DsSticker = {
@@ -17,33 +18,6 @@ export type DsSticker = {
 const W = 100;
 const H = 150;
 const PAD = 6;
-
-const AXES: Array<[string, string]> = [
-  ['fabriccode', 'Colour'], ['colourcode', 'Colour'], ['colorcode', 'Colour'], ['fabriccolor', 'Colour'],
-  ['seatheight', 'Seat height'], ['seatsize', 'Seat size'], ['gap', 'Gap'], ['divanheight', 'Divan height'],
-  ['legheight', 'Leg height'], ['sofalegheight', 'Leg height'], ['totalheight', 'Total height'], ['special', 'Special'],
-];
-
-/** PURE. The labelled fields a sticker prints for one variant key, in a fixed order. */
-export function stickerFields(variantKey: string): Array<[string, string]> {
-  const parts = new Map<string, string>();
-  for (const p of variantKey.split('|')) {
-    const eq = p.indexOf('=');
-    if (eq < 0) continue;
-    const v = p.slice(eq + 1).trim();
-    if (v) parts.set(p.slice(0, eq).trim().toLowerCase(), v);
-  }
-  const out: Array<[string, string]> = [];
-  const seen = new Set<string>();
-  for (const [slug, label] of AXES) {
-    const v = parts.get(slug);
-    if (!v || seen.has(label)) continue;
-    seen.add(label);
-    const inch = /^\d+(\.\d+)?$/.test(v) && label !== 'Colour' ? `${v}"` : v.toUpperCase();
-    out.push([label, inch]);
-  }
-  return out;
-}
 
 export async function generateDsStickersPdf(stickers: DsSticker[], action: PdfAction = 'preview'): Promise<void> {
   if (!stickers.length) return;
@@ -73,9 +47,9 @@ export async function generateDsStickersPdf(stickers: DsSticker[], action: PdfAc
       ['Model', s.itemCode],
       ['Name', s.productName ?? '-'],
       ['Category', s.category ?? '-'],
-      ...stickerFields(s.variantKey),
+      ...variantRowsFor(s.category, s.variantKey, s.itemCode),
       ['Warehouse', s.warehouseCode ?? '-'],
-      ['Rack', s.rackLabel ?? '-'],
+      ['Rack', s.rackLabel && s.rackLabel !== '-' ? s.rackLabel : 'No rack'],
       ['Date', s.date],
     ];
     let y = 43;

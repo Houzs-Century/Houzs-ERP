@@ -29,7 +29,7 @@ export type DsTagDetail = { tag: DsTag; productMasterName: string | null; histor
 export type DeadPiece = {
   key: string; warehouseId: string; warehouseCode: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
   batchNo: string | null; qty: number; unitCostSen: number | null; receivedAt: string | null; idleDays: number | null;
-  racks: string[]; consignment: boolean; acOpening: boolean;
+  racks: string[]; consignment: boolean; acOpening: boolean; noVariant: boolean;
   why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
 };
 

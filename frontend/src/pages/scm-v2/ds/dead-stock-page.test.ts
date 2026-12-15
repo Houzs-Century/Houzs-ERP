@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { assignGroups, exportMatrix } from './DeadExtraStock';
-import { stickerFields } from '../../../vendor/scm/lib/ds-sticker-pdf';
+import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-stock-why-label';
+import { fillVariantLines } from './FillVariantDialog';
+import { compactVariant, variantRowsFor } from '../../../vendor/scm/lib/ds-variant-rows';
 import { isDsBatch, pieceNumberLabel, type DeadPiece, type DsTag } from '../../../vendor/scm/lib/dead-stock-queries';
 
 const piece = (over: Partial<DeadPiece>): DeadPiece => ({
   key: 'k', warehouseId: 'W1', warehouseCode: 'BALAKONG', itemCode: 'CODY-(Q)', variantKey: '', productName: 'Cody', category: 'BEDFRAME',
-  batchNo: 'HC-PO-1', qty: 1, unitCostSen: 45000, receivedAt: null, idleDays: 120, racks: ['L8.2'], consignment: false, acOpening: false,
+  batchNo: 'HC-PO-1', qty: 1, unitCostSen: 45000, receivedAt: null, idleDays: 120, racks: ['L8.2'], consignment: false, acOpening: false, noVariant: false,
   why: [], firstSeen: null, wanted: [], ...over,
 });
 
@@ -30,8 +32,10 @@ describe('Dead & Extra Stock', () => {
   });
 
   it('prints the variant axes on the sticker in a fixed order', () => {
-    expect(stickerFields('fabriccode=pc151-02|seatheight=24|legheight=4')).toEqual([['Colour', 'PC151-02'], ['Seat height', '24"'], ['Leg height', '4"']]);
-    expect(stickerFields('')).toEqual([]);
+    expect(variantRowsFor('SOFA', 'fabriccode=pc151-02|seatheight=24|legheight=4', 'X')).toEqual([['Colour/Fabric', 'PC151-02'], ['Seat height', '24"'], ['Leg height', '4"'], ['Special', '-']]);
+    expect(variantRowsFor('BEDFRAME', '', 'CODY-(Q)').map(([, v]) => v)).toEqual(['-', '-', '-', '-', '-', '-']);
+    expect(variantRowsFor('MATTRESS', '', 'DREAM-(K)')).toEqual([['Size', 'K']]);
+    expect(compactVariant('fabriccode=modenza-07|seatheight=32|special=a,b')).toBe('MODENZA-07 · 32" · +specials');
   });
 
   it('knows a DS batch from a PO batch', () => {
@@ -42,5 +46,20 @@ describe('Dead & Extra Stock', () => {
     expect(pieceNumberLabel({ batchNo: null, acOpening: true })).toBe('AC opening');
     expect(pieceNumberLabel({ batchNo: null, acOpening: false })).toBe('No batch');
     expect(pieceNumberLabel({ batchNo: 'HC-PO-1', acOpening: true })).toBe('HC-PO-1');
+  });
+
+  it('shows one primary reason; AutoCount opening behind it becomes a note', () => {
+    const why = [{ cause: 'SO cancelled', docs: [{ type: 'SO' as const, no: 'HC-SO-1', id: null }] }, { cause: 'Opening stock from AutoCount (before the ERP)', docs: [] }];
+    expect(primaryWhy(why).primary?.cause).toBe('SO cancelled');
+    expect(primaryWhy(why).notes).toEqual(['entered at AutoCount opening']);
+    expect(whyTooltip(why)).toBe('SO cancelled: HC-SO-1\nNote: entered at AutoCount opening');
+    expect(whyShort('Opening stock from AutoCount (before the ERP)')).toBe('AutoCount opening');
+  });
+
+  it('re-keys a blank variant with one out line and one in line at the same cost', () => {
+    const lines = fillVariantLines(piece({ category: 'SOFA', batchNo: 'HC-PO-9', qty: 3, unitCostSen: 12300 }), { qty: 2, variants: { fabricCode: 'X' }, rackId: 'r1', giveDs: true });
+    expect(lines.map((l) => l.qty)).toEqual([-2, 2]);
+    expect(lines[0]).toMatchObject({ batchNo: 'HC-PO-9', rackId: null });
+    expect(lines[1]).toMatchObject({ itemGroup: 'sofa', variants: { fabricCode: 'X' }, unitCostSen: 12300, rackId: 'r1', giveDs: true, batchNo: undefined });
   });
 });

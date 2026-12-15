@@ -172,15 +172,24 @@ describe('deadWhy', () => {
     expect(deadWhy({ ...base, sourceDocType: 'DR', sourceDocNo: 'DR-1' })[0]!.cause).toBe('Customer return');
     expect(deadWhy({ ...base, sourceDocType: 'STOCK_TRANSFER', sourceDocNo: 'ST-1', transferFromDisplay: true })[0]!.cause).toBe('Display piece back');
     expect(deadWhy({ ...base, sourceDocType: 'STOCK_TRANSFER', sourceDocNo: 'ST-1' })[0]!.cause).toBe('Unknown');
-    expect(deadWhy({ ...base, lacksVariant: true })[0]!.cause).toBe('No variant');
+    expect(deadWhy({ ...base, lacksVariant: true })[0]!.cause).toBe('Unknown');
   });
 });
 
 describe('AutoCount opening stock and the first-seen baseline (owner review 2026-12-16)', () => {
   const base: WhyEvidence = { lacksVariant: false, sourceDocType: 'AC_CUTOVER', sourceDocNo: null, sourceDocId: null, transferFromDisplay: false, po: null };
-  it('names AutoCount opening stock instead of Unknown, and keeps No variant beside it', () => {
+  it('names AutoCount opening stock instead of Unknown; a missing variant is never a reason', () => {
     expect(deadWhy(base).map((w) => w.cause)).toEqual(['Opening stock from AutoCount (before the ERP)']);
-    expect(deadWhy({ ...base, lacksVariant: true }).map((w) => w.cause)).toEqual(['Opening stock from AutoCount (before the ERP)', 'No variant']);
+    expect(deadWhy({ ...base, lacksVariant: true }).map((w) => w.cause)).toEqual(['Opening stock from AutoCount (before the ERP)']);
+  });
+  it('AutoCount opening is the primary reason only when nothing else explains the piece (HC-PO-009436 9028-1NA)', () => {
+    const so = { docNo: 'HC-SO-1', cancelled: true, docClosed: false, sameVariant: true, qty: 1 };
+    const r = deadWhy({ ...base, po: { poNo: 'HC-PO-009436', poId: 'p', qty: 1, receivedQty: 1, hasSoLink: true, soLine: so } });
+    expect(r.map((w) => w.cause)).toEqual(['SO cancelled', 'Opening stock from AutoCount (before the ERP)']);
+  });
+  it('orders every cause by the owner priority', () => {
+    const r = deadWhy({ ...base, sourceDocType: 'STOCK_TAKE', sourceDocNo: 'STK-1', po: { poNo: 'P', poId: null, qty: 1, receivedQty: 2, hasSoLink: false, soLine: null } });
+    expect(r.map((w) => w.cause)).toEqual(['GRN over-received', 'Stock take found', 'Stock PO with no order']);
   });
   it('a piece stamped on the first stamping day is never new; a later one is', () => {
     expect(newSinceDay('2026-12-15', '2026-12-15')).toBeNull();
