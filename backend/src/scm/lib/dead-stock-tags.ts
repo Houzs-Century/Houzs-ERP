@@ -271,7 +271,7 @@ export async function restoreDsSetSize(sb: any, companyId: number, dsNos: readon
     const size = restoredSetSize(rows);
     if (size == null || rows.every((r) => Number(r.set_size) === size)) continue;
     // eslint-disable-next-line no-await-in-loop -- see above
-    const up = await scopeToCompanyId(sb.from('dead_stock_tags').update({ set_size: size }).eq('ds_no', dsNo).eq('status', 'ACTIVE'), companyId);
+    const up = await sb.from('dead_stock_tags').update({ set_size: size }).eq('company_id', companyId).eq('ds_no', dsNo).eq('status', 'ACTIVE');
     if (up.error) return up.error.message as string;
   }
   return null;
