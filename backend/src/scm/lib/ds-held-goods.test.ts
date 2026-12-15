@@ -10,7 +10,11 @@ function fakeDb(tables: Record<string, Row[]>) {
       const q = {
         select: () => q,
         eq: (col: string, v: unknown) => { filters.push((r) => r[col] === v); return q; },
-        in: (col: string, vs: unknown[]) => { filters.push((r) => vs.includes(r[col])); return q; },
+        in: (col: string, vs: unknown[]) => {
+          if (vs.some((v) => v == null)) throw new Error(`null in ${table}.${col} filter`);
+          filters.push((r) => vs.includes(r[col]));
+          return q;
+        },
         order: () => q,
         range: () => q,
         then: (ok: (v: { data: Row[]; error: null }) => unknown) => ok({ data: (tables[table] ?? []).filter((r) => filters.every((f) => f(r))), error: null }),
@@ -43,6 +47,13 @@ describe('goods an order stands on never get a DS number (owner 2026-12-16)', ()
     expect(await boundPoClaims(base({ received: 0, poStatus: 'SUBMITTED' }), 1, ['HC-PO-2611-130'])).toEqual([]);
     expect(await boundPoClaims(base(), 2, ['HC-PO-2611-130'])).toEqual([]);
     expect(heldOrderOf(heldByBatch([]), 'HILTON (A)-(Q)', ['HC-PO-2611-130', null])).toBeNull();
+  });
+
+  it('an allocation slice with no order line binds nothing and breaks no read', async () => {
+    const db = base();
+    const tables = { slices: [{ id: 's1', purchase_order_item_id: 'pi1', so_item_id: null, qty: 1, company_id: 1 }] };
+    const withSlice = { from: (t: string) => (t === 'purchase_order_item_allocations' ? fakeDb({ purchase_order_item_allocations: tables.slices }).from(t) : db.from(t)) };
+    expect(await boundPoClaims(withSlice, 1, ['HC-PO-2611-130'])).toEqual([]);
   });
 
   it('DS lots and unbatched stock are never read as PO bindings', async () => {

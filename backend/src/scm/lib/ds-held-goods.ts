@@ -37,7 +37,7 @@ export function heldByBatch(claims: readonly HeldClaim[]): HeldGoods {
 
 type PoRow = { id: string; po_number: string; status: string | null };
 type PoItemRow = { id: string; purchase_order_id: string; item_code: string | null; qty: number | null; received_qty: number | null; so_item_id: string | null };
-type SliceRow = { purchase_order_item_id: string; so_item_id: string; qty: number | null };
+type SliceRow = { purchase_order_item_id: string; so_item_id: string | null; qty: number | null };
 type SoLineRow = { id: string; doc_no: string; item_group: string | null; item_code: string | null; qty: number | null; cancelled: boolean | null };
 
 /** Live company-bound order lines (isBoundLineForCompany) whose own PO is one
@@ -63,7 +63,7 @@ export async function boundPoClaims(
   const links: Array<{ item: PoItemRow; soItemId: string; cap: number }> = [];
   for (const it of items.data) {
     const own = slices.data.filter((s) => s.purchase_order_item_id === it.id);
-    if (own.length) for (const s of own) links.push({ item: it, soItemId: s.so_item_id, cap: Math.max(0, Number(s.qty ?? 0)) });
+    if (own.length) { for (const s of own) if (s.so_item_id) links.push({ item: it, soItemId: s.so_item_id, cap: Math.max(0, Number(s.qty ?? 0)) }); }
     else if (it.so_item_id) links.push({ item: it, soItemId: it.so_item_id, cap: Infinity });
   }
   if (!links.length) return [];
