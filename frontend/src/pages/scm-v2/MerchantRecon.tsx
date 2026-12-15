@@ -1042,7 +1042,7 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
         </div>
       )}
       {needChoice.map((r) => (
-        <SettlementLine key={r.id} row={r} chargeWord={batch ? chargeLabel(batch) : 'Statement charge'}
+        <SettlementLine key={r.id} row={r} chargeWord={batch ? chargeLabel(batch) : 'Statement charge'} merchant={batch?.acquirer_code ?? 'this merchant'}
           others={openRows.filter((o) => o.id !== r.id && o.linked.length === 0)} />
       ))}
     </section>
@@ -1174,10 +1174,12 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
   );
 };
 
-const SettlementLine = ({ row, others = [], chargeWord }: {
+const SettlementLine = ({ row, others = [], chargeWord, merchant }: {
   row: SettlementRow;
   others?: SettlementRow[];
   chargeWord: string;
+  /** Whose report this is — the bank a sale keyed under another one changes to. */
+  merchant: string;
 }) => {
   const confirm = useConfirmSettlementRow();
   const confirmGroup = useConfirmSettlementGroup();
@@ -1336,6 +1338,9 @@ const SettlementLine = ({ row, others = [], chargeWord }: {
                     <DocLink source={p.source} docNo={p.docNo} />
                     {!qr && p.merchantProvider === null && (
                       <span style={{ marginLeft: 6, fontSize: 'var(--fs-12)', color: 'var(--text-soft, #8a8578)' }}>Untagged merchant</span>
+                    )}
+                    {p.keyedUnder && (
+                      <span style={{ marginLeft: 6, fontSize: 'var(--fs-12)', color: 'var(--text-soft, #8a8578)' }}>Keyed as {p.keyedUnder} — confirming makes it {merchant}</span>
                     )}
                   </td>
                   <td style={cell}>{p.paidOn}</td>

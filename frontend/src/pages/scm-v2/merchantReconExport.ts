@@ -71,8 +71,14 @@ const QR_STATUS_WORDS: Record<LineStatus, string> = {
   choose: 'QR — you choose',
 };
 
-/** The status words for this line — a QR line's are its own. */
-export const statusWordsOf = (r: SettlementRow): string => (isQrLine(r) ? QR_STATUS_WORDS : LINE_STATUS_WORDS)[lineStatus(r)];
+/** The status words for this line — a QR line's are its own, and a sale put forward from
+    under another bank names that bank (owner 2026-12-15). */
+export const statusWordsOf = (r: SettlementRow): string => {
+  const status = lineStatus(r);
+  const banks = status === 'guess' ? [...new Set((r.suggested ?? []).flatMap((p) => p.keyedUnder ?? []))] : [];
+  if (banks.length > 0) return `keyed as ${banks.join(' + ')} — check it`;
+  return (isQrLine(r) ? QR_STATUS_WORDS : LINE_STATUS_WORDS)[status];
+};
 
 /** A line still to do: one already decided is not work. */
 export const isOpenLine = (r: SettlementRow): boolean => !r.confirmed_at && r.bucket !== 'IGNORED';

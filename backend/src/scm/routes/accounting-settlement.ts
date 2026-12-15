@@ -97,7 +97,7 @@ const onlinePoolFor = (
   from: string, to: string, hasQr: boolean,
 ): ReturnType<typeof loadPaymentCandidates> => (hasQr
   ? loadPaymentCandidates(sb, companyId, acquirer, from, to, [], { online: true })
-  : Promise.resolve({ ok: true as const, payments: [] }));
+  : Promise.resolve({ ok: true as const, payments: [], otherBank: [] }));
 
 /* ════════════════════════════════════════════════════════════════════════
    Acquirer setup — 决定4, entered once, shared by every company
@@ -619,7 +619,7 @@ export const settlementUpload = guard(async (c) => {
 
   const decisions = matchStatement(
     { code: acq.acquirer.code, has_unique_ref: acq.acquirer.has_unique_ref, date_tolerance_days: acq.acquirer.date_tolerance_days },
-    stmt.rows, candidates.payments, settled.keys, online.payments,
+    stmt.rows, candidates.payments, settled.keys, online.payments, candidates.otherBank,
   );
 
   const { data: writtenRaw, error: rowsErr } = await sb.from('acc_settlement_rows').insert(
@@ -868,7 +868,7 @@ export const settlementBatchDetail = guard(async (c) => {
   ]);
   if (!candidates.ok) return c.json({ error: 'load_failed', reason: candidates.reason }, 500);
   if (!online.ok) return c.json({ error: 'load_failed', reason: online.reason }, 500);
-  const everyPayment = [...candidates.payments, ...online.payments];
+  const everyPayment = [...candidates.payments, ...candidates.otherBank, ...online.payments];
   const settled = await loadSettledKeysFor(sb, co.companyId, everyPayment);
   if (!settled.ok) return c.json({ error: 'load_failed', reason: settled.reason }, 500);
 
@@ -904,6 +904,7 @@ export const settlementBatchDetail = guard(async (c) => {
     candidates.payments,
     settled.keys,
     online.payments,
+    candidates.otherBank,
   );
   const byLine = new Map(suggestions.map((d) => [d.row.lineNo, d]));
 
@@ -1172,6 +1173,7 @@ export const settlementConfirmMatched = guard(async (c) => {
       unlinked.map((r) => ({ lineNo: r.line_no, txnDate: String(r.txn_date).slice(0, 10), ref: r.ref, grossSen: Number(r.gross_sen), feeSen: Number(r.fee_sen), netSen: Number(r.net_sen) })),
       cands.payments,
       settled.keys,
+      [], [], // neither is ever MATCHED: a QR line, a sale keyed under another bank
     )) {
       if (d.bucket !== 'MATCHED' || d.matched.length === 0) continue;
       const rowId = byLine.get(d.row.lineNo);

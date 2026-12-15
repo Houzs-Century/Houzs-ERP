@@ -86,12 +86,14 @@ describe('matching a merchant\'s open lines again', () => {
     expect(String(rowOf(sb, 31).notes)).toContain('HC-SO-2609-098');
   });
 
+  /* And since 2026-12-15 the right sale is named, though it is keyed under another bank. */
   it('without the other name, a code on a different amount is released to a person — never left matched', async () => {
     const sb = world({ AEON: ['Pinelabs'], PBB: [] });
     const r = await rematchOpenLines(sb, 1, 'PBB');
     expect(r).toMatchObject({ ok: true, matched: 0, newlyMatched: 0, released: 1 });
-    expect(rowOf(sb, 31).bucket).toBe('NEEDS_CONFIRM');
+    expect(rowOf(sb, 31)).toMatchObject({ bucket: 'NEEDS_CONFIRM', match_reason: 'ref' });
     expect(linksOf(sb, 31)).toEqual([]);
+    expect(rowOf(sb, 31).notes).toContain('matches HC-SO-2609-098 for the same amount, but it was keyed as Public, not PBB');
   });
 
   it('a second run changes nothing', async () => {
