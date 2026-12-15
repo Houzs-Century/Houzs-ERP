@@ -610,6 +610,47 @@ describe('the two bands', () => {
   });
 });
 
+/* Owner 2026-12-15: the sale's approval code, amount and day are the line's, only its bank is
+   wrong. It arrives ticked and says which bank it was keyed under; confirming is his press. */
+describe('a sale keyed under another bank', () => {
+  const WRONG = {
+    source: 'SOPAY' as const, id: 'w1', docNo: 'SO-2608-061', paidOn: '2026-08-03', amountSen: 60000,
+    approvalCode: '969746', merchantProvider: 'PBB', keyedUnder: 'PBB',
+  };
+  const OWN = { ...WRONG, id: 'w2', docNo: 'SO-2608-062', approvalCode: null, merchantProvider: 'MBB', keyedUnder: null };
+  const WRONG_BANK_ROW: SettlementRow = {
+    ...SUGGESTED_ROW, id: 61, line_no: 6, ref: '969746', match_reason: 'ref', candidates: [WRONG, OWN], suggested: [WRONG],
+    clue: 'Reference 969746 matches SO-2608-061 for the same amount, but it was keyed as PBB, not MBB. Check it and confirm — confirming changes the bank to MBB.',
+  };
+  const withWrongBank = (run: () => void) => {
+    reportRows = [WRONG_BANK_ROW];
+    openedBatch = { acquirer_code: 'MBB' };
+    try { run(); } finally { reportRows = REPORT_ROWS; openedBatch = {}; }
+  };
+
+  test('the work list shows the sale and names the bank it was keyed under', () => withWrongBank(() => {
+    draw();
+    const line = screen.getByText('keyed as PBB — check it').closest('tr') as HTMLElement;
+    expect(within(line).getByText('SO-2608-061')).toBeTruthy();
+    expect(screen.queryByText('no sale in the ERP')).toBeNull();
+  }));
+
+  test('inside the report it is ticked and says what confirming changes; the other sale says nothing', () => withWrongBank(() => {
+    confirmMutate.mockClear();
+    draw();
+    fireEvent.click(screen.getByText('Reconcile'));
+    openTab('To choose');
+    const box = screen.getByLabelText('Select SO-2608-061') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(within(box.closest('tr') as HTMLElement).getByText('Keyed as PBB — confirming makes it MBB')).toBeTruthy();
+    const other = screen.getByLabelText('Select SO-2608-062') as HTMLInputElement;
+    expect(other.checked).toBe(false);
+    expect((other.closest('tr') as HTMLElement).textContent).not.toContain('Keyed as');
+    fireEvent.click(screen.getByText('Confirm and post'));
+    expect(confirmMutate).toHaveBeenCalledWith(expect.objectContaining({ rowId: 61, payments: [expect.objectContaining({ id: 'w1', amountSen: 60000 })] }));
+  }));
+});
+
 /* Owner 2026-11-27 (我上传的merchant report 应该是有terminal id 的 → 往后上传后都要保存起来):
    each line names the card terminal its report printed, under its reference; a line
    uploaded before then, or whose report names none, says nothing more. */

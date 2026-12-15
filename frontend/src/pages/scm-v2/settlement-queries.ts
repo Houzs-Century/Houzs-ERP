@@ -48,6 +48,9 @@ export type SettlementCandidate = {
       shown as 未标 merchant so the operator knows he is claiming untagged
       money; confirming stamps the tag on. */
   merchantProvider?: string | null;
+  /** The OTHER bank it was keyed under, on a sale put forward because its approval code,
+      amount and day all agree with the line (owner 2026-12-15); confirming changes the bank. */
+  keyedUnder?: string | null;
   possible?: boolean;
   salesperson?: string | null;
   accountSheet?: string | null;

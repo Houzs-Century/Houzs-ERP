@@ -589,6 +589,73 @@ describe('confirming is the moment of posting', () => {
   });
 });
 
+/* Owner 2026-12-15 (「做」 to: 银行写错、但 approval code 和金额都对的单，要让系统自动找出来给你
+   确认吗): the sale is put forward with the bank it was keyed under, and nothing — the
+   upload, the bulk button — takes it before a person confirms that line. */
+describe('a sale keyed under another bank', () => {
+  /* Each bank on its own clearing account, as 2990 keeps them. */
+  const clearing = (code: string, name: string): Row => ({ account_code: code, account_name: name, account_type: 'ASSET', parent_code: null, is_active: true, company_id: CO });
+  const world = (over: Record<string, Row[]> = {}) => harness({
+    accounts: [...CHART, clearing('326-0010', 'CLEARING — MBB'), clearing('326-0020', 'CLEARING — PBB')],
+    acc_acquirers: [{ ...MBB, transit_account_code: '326-0010' }, { ...MBB, code: 'PBB', display_name: 'PBB', transit_account_code: '326-0020' }],
+    mfg_sales_order_payments: [soPayment({ merchant_provider: 'PBB', account_sheet: 'PBB' })],
+    mfg_sales_orders: [{ doc_no: 'SO-2608-001', company_id: CO, debtor_name: 'Ah Meng', status: 'CONFIRMED' }],
+    journal_entries: [{ id: 'je-p1', company_id: CO, je_no: 'JE-2608-0001', entry_date: '2026-08-01', source_type: 'SOPAY', source_doc_no: 'p1', posted: true, reversed: false }],
+    journal_entry_lines: [
+      { journal_entry_id: 'je-p1', company_id: CO, line_no: 1, account_code: '326-0020', debit_sen: 100000, credit_sen: 0 },
+      { journal_entry_id: 'je-p1', company_id: CO, line_no: 2, account_code: '300-0000', debit_sen: 0, credit_sen: 100000 },
+    ],
+    ...over,
+  });
+  type Line = { id: number; ref: string | null; bucket: string; clue: string | null; linked: unknown[]; candidates: Array<{ id: string }>; suggested: Array<{ id: string; docNo: string; amountSen: number; keyedUnder?: string | null }> };
+  const open = async (app: Hono) => {
+    const up = await (await upload(app, { acquirerCode: 'MBB', fileName: 'aug.csv', content: STATEMENT })).json() as { batchId: number; buckets: Record<string, number> };
+    const body = await (await app.request(`/settlement/batches/${up.batchId}`)).json() as { rows: Line[] };
+    return { ...up, line: body.rows.find((r) => r.ref === 'A1')! };
+  };
+
+  test('is offered on its line, ticked and named with that bank, and neither the upload nor the bulk button takes it', async () => {
+    const { app, sb } = world();
+    const { batchId, buckets, line } = await open(app);
+    expect(buckets).toEqual({ MATCHED: 0, NEEDS_CONFIRM: 1, UNMATCHED: 1, IGNORED: 0 });
+    expect(line).toMatchObject({ bucket: 'NEEDS_CONFIRM', linked: [], suggested: [{ id: 'p1', keyedUnder: 'PBB' }] });
+    expect(line.clue).toContain('matches SO-2608-001 for the same amount, but it was keyed as PBB, not MBB');
+    expect(await (await post(app, `/settlement/batches/${batchId}/confirm-matched`)).json()).toMatchObject({ attempted: 0, confirmed: 0 });
+    expect(sb.tables.acc_settlement_matches).toHaveLength(0);
+    expect(sb.tables.mfg_sales_order_payments[0]).toMatchObject({ merchant_provider: 'PBB' });
+  });
+
+  test('confirming it posts the fee, corrects the bank on the order and moves the money off the other clearing account', async () => {
+    const { app, sb } = world();
+    const { line } = await open(app);
+    const offered = line.suggested[0]!;
+    const res = await post(app, `/settlement/rows/${line.id}/confirm`, { payments: [{ source: 'SOPAY', id: offered.id, docNo: offered.docNo, amountSen: offered.amountSen }] });
+    expect(res.status).toBe(200);
+    expect(sb.tables.mfg_sales_order_payments[0]).toMatchObject({ merchant_provider: 'MBB' });
+    const move = sb.tables.journal_entries.find((e) => e.source_type === 'SETTLEMOVE')!;
+    const legs = sb.tables.journal_entry_lines.filter((l) => l.journal_entry_id === move.id).map((l) => [l.account_code, l.debit_sen, l.credit_sen]);
+    expect(legs).toHaveLength(2);
+    expect(legs).toEqual(expect.arrayContaining([['326-0010', 100000, 0], ['326-0020', 0, 100000]]));
+    expect(sb.tables.journal_entries.filter((e) => e.source_type === 'SETTLE')).toHaveLength(1);
+  });
+
+  test('is not offered once another report line holds it', async () => {
+    const { app } = world({ acc_settlement_matches: [{ id: 90, company_id: CO, settlement_row_id: 900, payment_source: 'SOPAY', payment_id: 'p1', doc_no: 'SO-2608-001', amount_sen: 100000 }] });
+    const { line } = await open(app);
+    expect(line).toMatchObject({ bucket: 'UNMATCHED', candidates: [], suggested: [] });
+  });
+
+  test('turned down with "Not this", it is not put forward again', async () => {
+    const { app } = world();
+    const { batchId, line } = await open(app);
+    expect((await post(app, `/settlement/rows/${line.id}/release`, { payments: ['SOPAY:p1'] })).status).toBe(200);
+    const again = await (await app.request(`/settlement/batches/${batchId}`)).json() as { rows: Line[] };
+    const after = again.rows.find((r) => r.ref === 'A1')!;
+    expect(after).toMatchObject({ candidates: [], suggested: [] });
+    expect(after.clue).toContain('Not SO-2608-001 — you said so');
+  });
+});
+
 /* The owner's two-step, end to end through the endpoints. Reconciling the card
    machine and receiving the payout are days apart and are two separate calls;
    only the second one touches the bank. */
