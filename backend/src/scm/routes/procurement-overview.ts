@@ -30,6 +30,7 @@ import { loadOpenDemand } from '../lib/open-demand';
 import { HARD_BOUND_COMPANY_ID } from '../lib/binding-mode';
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { attributeStockPos, type StockReceipt, type StockOut } from '../lib/stock-po-attribution';
+import { OFFICE_HOURS_REFRESH_MIN } from '../lib/cron-cadence';
 
 export const procurementOverview = new Hono<{ Bindings: Env; Variables: Variables }>();
 procurementOverview.use('*', supabaseAuth);
@@ -59,9 +60,9 @@ export function procurementOverviewParams(q: (k: string) => string | undefined, 
    peak). ~70 reads in series, three of them whole tables, run on every open of
    this page AND of the home Overview. Served stale-while-revalidate from KV
    (lib/kv-swr.ts, HOOKKA's dashboard pattern) and kept warm for the two default
-   views by the 15-minute cron, so the database does this once per refresh
+   views by the planning cron (cron-cadence.ts), so the database does this once per refresh
    instead of once per viewer. Figures can be up to PROCOV_SOFT_SECONDS old. */
-export const PROCOV_SOFT_SECONDS = 20 * 60;
+export const PROCOV_SOFT_SECONDS = (OFFICE_HOURS_REFRESH_MIN + 5) * 60;
 /** The supplier score's window, the same 90 days the page asks for (SupplierScorecard). */
 export const scoreWindowFrom = (today: string) => new Date(Date.parse(`${today}T00:00:00Z`) - 89 * 86400000).toISOString().slice(0, 10);
 export const PROCOV_HARD_SECONDS = 2 * 60 * 60;

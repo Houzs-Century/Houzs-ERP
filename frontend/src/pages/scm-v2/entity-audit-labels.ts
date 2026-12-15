@@ -98,6 +98,7 @@ const STOCK_TRANSFER_FIELDS: Record<string, string> = {
   transferDate: 'Transfer date', lineCount: 'Lines', totalQty: 'Total qty',
   notes: 'Notes', movementsReversed: 'Movements reversed',
   movementsSkipped: 'Movements skipped', movementsFailed: 'Movements failed',
+  acknowledgedBy: 'Acknowledged by',
 };
 
 export const STOCK_TRANSFER_AUDIT_LABELS: AuditLabelDictionary = {

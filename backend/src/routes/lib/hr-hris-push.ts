@@ -1,0 +1,113 @@
+import { and, eq, gte, isNotNull } from "drizzle-orm";
+import type { Env } from "../../types";
+import { getDb } from "../../db/client";
+import { hr_attendance, hr_employees } from "../../db/schema";
+import { asDate } from "./hr-attendance-view";
+import { normalizeSegments } from "./hr-attendance-segments";
+
+export const HRIS_ATTENDANCE_URL = "https://api.hris.houzscentury.com/integrations/erp/attendance";
+export const HRIS_MIN_KEY_LENGTH = 32;
+export const HRIS_BATCH = 100;
+export const HRIS_WINDOW_DAYS = 2;
+
+export type HrisRecord = { employee_no: string; clock_in: string; clock_out?: string };
+
+export type HrisSourceRow = {
+  company_id: number;
+  emp_no: string;
+  clock_in_at: string | null;
+  clock_out_at: string | null;
+  segments: unknown;
+};
+
+export type HrisPushResult = {
+  state: "off" | "sent";
+  records: number;
+  saved: number;
+  updated: number;
+  duplicates: number;
+  rejected: number;
+  ambiguous: number;
+  reasons: string[];
+};
+
+/** The first Malaysia work date the push covers: today and the days before it in the window. */
+export function hrisWindowStart(now: Date): string {
+  return new Date(now.getTime() + 8 * 3600_000 - HRIS_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** One HRIS record per clock pair. An employee number used in more than one company is left out, since HRIS matches on the number alone. */
+export function buildHrisRecords(rows: ReadonlyArray<HrisSourceRow>): { records: HrisRecord[]; ambiguous: string[] } {
+  const companiesByNo = new Map<string, Set<number>>();
+  for (const r of rows) {
+    const no = r.emp_no.trim().toUpperCase();
+    const set = companiesByNo.get(no) ?? new Set<number>();
+    set.add(r.company_id);
+    companiesByNo.set(no, set);
+  }
+  const ambiguous = [...companiesByNo].filter(([, set]) => set.size > 1).map(([no]) => no).sort();
+  const skip = new Set(ambiguous);
+  const iso = (v: string) => (v.includes("T") ? new Date(v) : asDate(v)).toISOString();
+  const records: HrisRecord[] = [];
+  for (const r of rows) {
+    const employee_no = r.emp_no.trim().toUpperCase();
+    if (!employee_no || skip.has(employee_no)) continue;
+    const segments = normalizeSegments(r.segments);
+    const pairs = segments.length
+      ? segments.map((s) => ({ in: s.in.at, out: s.out ? s.out.at : null }))
+      : r.clock_in_at
+        ? [{ in: r.clock_in_at, out: r.clock_out_at }]
+        : [];
+    for (const p of pairs) {
+      records.push(p.out ? { employee_no, clock_in: iso(p.in), clock_out: iso(p.out) } : { employee_no, clock_in: iso(p.in) });
+    }
+  }
+  return { records, ambiguous };
+}
+
+type HrisReply = { saved?: number; updated?: number; duplicates?: number; rejected?: Array<{ employee_no?: string | null; reason?: string }> };
+
+/** Sends the clock records of the last days to HRIS (Houzs-HRIS docs/erp-attendance.md). Off until HRIS_ATTENDANCE_KEY is set. Resending is safe: HRIS answers "duplicate". */
+export async function runHrisAttendancePush(env: Env, now: Date, fetchFn: typeof fetch): Promise<HrisPushResult> {
+  const result: HrisPushResult = { state: "off", records: 0, saved: 0, updated: 0, duplicates: 0, rejected: 0, ambiguous: 0, reasons: [] };
+  const key = (env.HRIS_ATTENDANCE_KEY ?? "").trim();
+  if (key.length < HRIS_MIN_KEY_LENGTH) return result;
+  const url = (env.HRIS_ATTENDANCE_URL ?? "").trim() || HRIS_ATTENDANCE_URL;
+
+  const rows = await getDb(env)
+    .select({
+      company_id: hr_attendance.company_id,
+      emp_no: hr_employees.emp_no,
+      clock_in_at: hr_attendance.clock_in_at,
+      clock_out_at: hr_attendance.clock_out_at,
+      segments: hr_attendance.segments,
+    })
+    .from(hr_attendance)
+    .innerJoin(hr_employees, and(eq(hr_employees.id, hr_attendance.employee_id), eq(hr_employees.company_id, hr_attendance.company_id)))
+    .where(and(gte(hr_attendance.work_date, hrisWindowStart(now)), isNotNull(hr_attendance.clock_in_at)));
+
+  const { records, ambiguous } = buildHrisRecords(rows);
+  result.state = "sent";
+  result.records = records.length;
+  result.ambiguous = ambiguous.length;
+  const reasons = new Map<string, number>();
+  for (let i = 0; i < records.length; i += HRIS_BATCH) {
+    const res = await fetchFn(url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ records: records.slice(i, i + HRIS_BATCH) }),
+    });
+    if (!res.ok) throw new Error(`HRIS answered HTTP ${res.status}${res.status === 401 ? " (the key does not match HRIS)" : res.status === 503 ? " (HRIS has no key set)" : ""}`);
+    const reply: HrisReply = await res.json();
+    result.saved += Number(reply.saved ?? 0);
+    result.updated += Number(reply.updated ?? 0);
+    result.duplicates += Number(reply.duplicates ?? 0);
+    for (const r of reply.rejected ?? []) {
+      result.rejected += 1;
+      const reason = r.reason ?? "rejected";
+      reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+    }
+  }
+  result.reasons = [...reasons].map(([reason, n]) => `${n}x ${reason}`);
+  return result;
+}
