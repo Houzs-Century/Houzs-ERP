@@ -60,6 +60,7 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { resolveRoles, type RoleCodes } from '../../acc/rules';
 import { countsInTheBooks, withoutReversalPairs } from '../../acc/reversal-pairs';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { cashFlowHomes, layOutCashFlow, type LaidLine, type LaidNode, type SplitTo } from '../../acc/report-layout';
 import {
   goodsParts, loadGroupPurchaseAccounts, loadOpeningBillGoods, loadOpeningPlaces, loadSupplierBillAccounts, openingBillHome, placeOf,
@@ -234,7 +235,6 @@ function facilityParts(lines: GlLine[], moneySet: Set<string>): GlLine[][] {
   return parts;
 }
 const isOpeningJournal = (l: { source_type: string | null }): boolean => String(l.source_type ?? '').replace(/_REVERSAL$/, '') === OPENING_SOURCE;
-/* Neither side of a reversal pair is a receipt or a payment (docs/bugs/0923). */
 const live = (l: { posted?: boolean | null }) => countsInTheBooks(l);
 const sen = (l: { debit_sen: number | null; credit_sen: number | null }) => Number(l.debit_sen ?? 0) - Number(l.credit_sen ?? 0);
 
@@ -242,7 +242,7 @@ type Fail = { ok: false; reason: string };
 type Sb = Parameters<typeof resolveRoles>[0];
 const failed = (e: unknown): string => String((e as { message?: string }).message ?? e);
 
-export async function loadLines(sb: any, companyId: number, moneyCodes: string[], clearingCodes: string[], from: string, to: string): Promise<{ ok: true; money: OpeningLine[]; period: GlLine[]; clearing: OpeningLine[] } | Fail> {
+export async function loadLines(sb: SupabaseClient, companyId: number, moneyCodes: string[], clearingCodes: string[], from: string, to: string): Promise<{ ok: true; money: OpeningLine[]; period: GlLine[]; clearing: OpeningLine[] } | Fail> {
   const money = await paginateAll<OpeningLine>((f, t) =>
     withoutReversalPairs(sb.from('v_gl_entries')
       .select(OPENING_COLS)

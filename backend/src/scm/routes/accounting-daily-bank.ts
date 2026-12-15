@@ -7,21 +7,24 @@ import {
   computeDailyBank, payoutDay, type CashbookPayout, type CashbookReceipt, type CashbookSkip, type CashbookStart, type CashbookTransferIn,
   type DailyBankCashbook, type PendingVoucherRow,
 } from '../../acc/daily-bank';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { canWriteCashbook } from './accounting-daily-bank-cashbook';
 import { describeVouchers } from './payment-vouchers-describe';
 import { resolveRoles } from '../../acc/rules';
-import { isReversalPair, withoutReversalPairs } from '../../acc/reversal-pairs';
+import { withoutReversalPairs } from '../../acc/reversal-pairs';
 
-export const readBankLines = (sb: Parameters<typeof loadDailyBankBoard>[0], companyId: number, allCodes: string[], date: string, withNames: boolean) =>
-  paginateAll<Record<string, unknown>>((from, to) =>
-    withoutReversalPairs(sb.from('v_gl_entries').select(withNames
-      ? 'entry_date, je_no, source_type, source_doc_no, account_code, debit_sen, credit_sen, notes'
-      : 'entry_date, account_code, debit_sen, credit_sen')
+export const readBankLines = (sb: SupabaseClient, companyId: number, allCodes: string[], date: string, withNames: boolean) => {
+  const columns: string = withNames
+    ? 'entry_date, je_no, source_type, source_doc_no, account_code, debit_sen, credit_sen, notes'
+    : 'entry_date, account_code, debit_sen, credit_sen';
+  return paginateAll<Record<string, unknown>>((from, to) =>
+    withoutReversalPairs(sb.from('v_gl_entries').select<string, Record<string, unknown>>(columns)
       .eq('company_id', companyId)
       .in('account_code', allCodes.length ? allCodes : ['—none—'])
       .lte('entry_date', date))
       .order('line_id')
       .range(from, to));
+};
 
 /** The board for one company and day — the handler's reads and the To do's
     "Can move today" (acc/finance-todo) share it, so the two never disagree.
@@ -126,10 +129,6 @@ export async function loadDailyBankBoard(
   const { data: lines, error: lErr } = await readBankLines(sb, co.companyId, allCodes, date, opts.withNames);
   if (lErr) return { ok: false, reason: lErr.message };
 
-  /* The board reads the ledger the reconciliation reads: neither side of a
-     reversal pair is money that moved (docs/bugs/0923). */
-  const counted = (lines ?? []).filter((l) => !isReversalPair(l as { reversed?: boolean | null; reversed_by_je?: string | null }));
-
   /* Who paid or was paid, and the number the board prints, for the day's
      money lines (owner 2026-09-29 — the sample's PAY TO and number columns):
      the entry's party off its own lines, and for a customer payment its
@@ -139,7 +138,7 @@ export async function loadDailyBankBoard(
   const moneyCodes = new Set(ledgerMoney.map((m) => m.account_code));
   type BoardLine = { entry_date: string; je_no: string; source_type: string; source_doc_no: string | null; account_code: string };
   const isTodayMoney = (l: BoardLine): boolean => l.entry_date === date && moneyCodes.has(String(l.account_code));
-  const todays = (counted as unknown as BoardLine[]).filter(isTodayMoney);
+  const todays = (lines as unknown as BoardLine[]).filter(isTodayMoney);
   const partyOf = new Map<string, string>();
   const receiptOf = new Map<string, string>();
   const methodOf = new Map<string, string>();
@@ -181,7 +180,7 @@ export async function loadDailyBankBoard(
     if (l.source_type === 'SOPAY' || l.source_type === 'SIPAY') return receiptOf.get(String(l.source_doc_no ?? '')) ?? l.je_no;
     return null;
   };
-  const stamped = (counted as unknown as BoardLine[]).map((l) => (isTodayMoney(l)
+  const stamped = (lines as unknown as BoardLine[]).map((l) => (isTodayMoney(l)
     ? { ...l, party: partyOf.get(String(l.je_no)) ?? null, doc_no: docOf(l), method: methodOf.get(String(l.source_doc_no ?? '')) ?? null }
     : l));
   return { ok: true, board: computeDailyBank(date, money, transitAccounts, stamped as never, pending, cashbook) };
