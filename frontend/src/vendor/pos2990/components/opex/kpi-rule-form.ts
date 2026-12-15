@@ -102,7 +102,7 @@ export const draftProblems = (
   }
   const { bonusCenti, qtyTiers } = parseAmounts(d);
   if (!Number.isFinite(bonusCenti) || bonusCenti <= 0) {
-    p.amount = 'Enter the amount earned for each unit sold — a KPI item paying RM 0 earns nothing.';
+    p.amount = 'Enter the amount earned for each order — a KPI item paying RM 0 earns nothing.';
   } else if (qtyTiers.length > 0) {
     if (qtyTiers.some((t) => !Number.isFinite(t.aboveQty) || !Number.isFinite(t.bonusCenti))) {
       p.tiers = 'Fill in both numbers on every tier, or remove the empty one.';
@@ -128,7 +128,7 @@ export interface PreviewRow {
  * Worked examples for the form: each step's edge, from both sides — the last
  * count still on the amount below, then the first count on the step — so the
  * jump all-units makes is on screen before anyone is paid by it. A rule
- * without tiers shows one unit and ten.
+ * without tiers shows one order and ten.
  */
 export const previewRows = (bonusCenti: number, qtyTiers: readonly KpiQtyTier[]): PreviewRow[] => {
   const rule = { bonusCenti, qtyTiers: [...qtyTiers] };
