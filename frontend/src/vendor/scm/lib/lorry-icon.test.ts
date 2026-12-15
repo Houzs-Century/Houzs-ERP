@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LORRY_OFF_COLOR, lorryBeaconSvg, lorryStateOf, lorryTagText, lorryTopIconUrl, lorryTopSvg } from './lorry-icon';
+import { LORRY_OFF_COLOR, lorryBoxSvg, lorryStateOf, lorryTagText, lorryTopIconUrl, lorryTopSvg } from './lorry-icon';
 
 describe('lorry icon', () => {
   it('paints the box in the trip colour and turns to the heading', () => {
@@ -35,19 +35,19 @@ describe('engine-off lorry cards', () => {
   });
 });
 
-describe('lorryBeaconSvg', () => {
-  it('draws the lorry colour with glow rings and an arrow turned to the heading', () => {
-    const svg = lorryBeaconSvg('#2563eb', 90, 'live');
-    expect(svg).toContain('#2563eb');
+describe('lorryBoxSvg', () => {
+  it('paints the box in the lorry colour and turns the heading badge, not the lorry', () => {
+    const svg = lorryBoxSvg('#2563eb', 90, 'live');
+    expect(svg).toContain('fill="#2563eb"');
     expect(svg).toContain('rotate(90)');
-    expect(svg).toContain('fill-opacity=".14"');
+    expect(svg.match(/rotate\(/g)).toHaveLength(1);
   });
 
-  it('is grey with no glow when the engine is off, and a dot when the heading is unknown', () => {
-    const off = lorryBeaconSvg('#2563eb', null, 'off');
+  it('is grey with no heading badge when the engine is off, and has no badge when the heading is unknown', () => {
+    const off = lorryBoxSvg('#2563eb', 90, 'off');
     expect(off).toContain(LORRY_OFF_COLOR);
     expect(off).not.toContain('#2563eb');
-    expect(off).not.toContain('fill-opacity');
     expect(off).not.toContain('rotate(');
+    expect(lorryBoxSvg('#2563eb', null, 'live')).not.toContain('rotate(');
   });
 });

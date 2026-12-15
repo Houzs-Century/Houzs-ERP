@@ -62,17 +62,42 @@ export function lorryTagText(label: string, recordedAt: string, state: LorryIcon
   return `${label} · ${min} min`;
 }
 
-/** The lorry on the Last Mile fleet map: a glowing beacon in the lorry's colour with an arrow for its heading; grey when the engine is off. */
-export function lorryBeaconSvg(color: string, heading: number | null, state: LorryIconState): string {
-  const c = state === 'off' ? LORRY_OFF_COLOR : color;
-  const arrow = heading == null
-    ? '<circle cx="0" cy="0" r="3.5" fill="#fff"/>'
-    : `<path d="M 0 -8 L 6 6 L 0 2.5 L -6 6 Z" fill="#fff" transform="rotate(${Math.round(heading)})"/>`;
-  const rings = state === 'off' ? '' : `<circle cx="0" cy="0" r="24" fill="${c}" fill-opacity=".14"/><circle cx="0" cy="0" r="18" fill="${c}" fill-opacity=".22"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-26 -26 52 52" width="52" height="52">${rings}<circle cx="0" cy="0" r="12.5" fill="${c}" stroke="#fff" stroke-width="2.2"/>${arrow}</svg>`;
+/**
+ * The lorry on the Last Mile fleet map (owner 2026-12-15): a 3D box lorry seen from the front quarter, its box in the lorry's colour.
+ * It never turns, so a small badge with an arrow shows the heading; grey with no badge when the engine is off.
+ */
+export function lorryBoxSvg(color: string, heading: number | null, state: LorryIconState): string {
+  const off = state === 'off';
+  const box = off ? LORRY_OFF_COLOR : color;
+  const cab = off ? '#d5d8dc' : '#f6f8fa';
+  const cabFront = off ? '#c3c7cc' : '#dde3e9';
+  const badge = off || heading == null
+    ? ''
+    : `<g transform="translate(53 11)"><circle r="7.5" fill="${box}" stroke="#fff" stroke-width="1.6"/><path d="M 0 -4.6 L 3.6 3.4 L 0 1.5 L -3.6 3.4 Z" fill="#fff" transform="rotate(${Math.round(heading)})"/></g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<ellipse cx="32" cy="53" rx="26" ry="4.5" fill="#000" fill-opacity=".22"/>
+<g stroke="#fff" stroke-width="1.3" stroke-linejoin="round">
+<polygon points="5,20 36,16 41,13 11,16.5" fill="${box}"/>
+<polygon points="5,20 36,16 36,44 5,44" fill="${box}"/>
+<polygon points="36,16 41,13 41,40 36,44" fill="${box}"/>
+<polygon points="37,25 48,24 52,31 52,44 37,44" fill="${cab}"/>
+<polygon points="48,24 55,23 59,30 59,42 52,44 52,31" fill="${cabFront}"/>
+</g>
+<polygon points="5,20 36,16 41,13 11,16.5" fill="#fff" fill-opacity=".38"/>
+<polygon points="36,16 41,13 41,40 36,44" fill="#000" fill-opacity=".28"/>
+<polygon points="5,36 36,35 36,44 5,44" fill="#000" fill-opacity=".1"/>
+<path d="M 15 18.9 V 43.5 M 25.5 17.5 V 43.5" stroke="#fff" stroke-opacity=".3" stroke-width=".9" fill="none"/>
+<polygon points="39,27 47,26.4 50.3,31.6 39,32.2" fill="#22313f"/>
+<polygon points="49.6,25.5 54.9,24.8 58,30.2 52.9,31.3" fill="#2f4356"/>
+<polygon points="52,40.5 59,38.8 59,42.2 52,44.4" fill="#39424c"/>
+<circle cx="56.6" cy="36.6" r="1.5" fill="${off ? '#9aa0a6' : '#ffe9a8'}"/>
+<rect x="6" y="43.4" width="46" height="3" rx="1" fill="#2a2f35"/>
+<circle cx="14.5" cy="48" r="5.2" fill="#1b1d20"/><circle cx="14.5" cy="48" r="2" fill="#c9ced4"/>
+<circle cx="44" cy="48" r="5.2" fill="#1b1d20"/><circle cx="44" cy="48" r="2" fill="#c9ced4"/>
+${badge}</svg>`;
 }
 
-/** lorryBeaconSvg as a marker icon URL. */
-export function lorryBeaconUrl(color: string, heading: number | null, state: LorryIconState): string {
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(lorryBeaconSvg(color, heading, state))}`;
+/** lorryBoxSvg as a marker icon URL. */
+export function lorryBoxUrl(color: string, heading: number | null, state: LorryIconState): string {
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(lorryBoxSvg(color, heading, state))}`;
 }

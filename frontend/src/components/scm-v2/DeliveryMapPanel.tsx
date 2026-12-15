@@ -74,7 +74,7 @@ import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../ven
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
 import { noLorryPinSvg, pathKey, routeSegments, runSequence, segmentPaths, type RouteSegments } from '../../vendor/scm/lib/route-segments';
 import { useRoadPaths } from '../../vendor/scm/lib/lorry-routes-queries';
-import { LORRY_ICON_PX, lorryBeaconUrl, lorryStateOf, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
+import { LORRY_ICON_PX, lorryBoxUrl, lorryStateOf, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
@@ -268,7 +268,7 @@ function PanelOverlay({
       const marker = new google.maps.Marker({
         position, map, title, zIndex: state === 'off' ? 3990 : 4000,
         icon: {
-          url: fleetTheme ? lorryBeaconUrl(color, v.heading, state) : lorryTopIconUrl(color, v.heading, state),
+          url: fleetTheme ? lorryBoxUrl(color, v.heading, state) : lorryTopIconUrl(color, v.heading, state),
           scaledSize: new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
           anchor: new google.maps.Point(half, half),
           labelOrigin: new google.maps.Point(half, LORRY_ICON_PX + 6),
