@@ -16,7 +16,7 @@ import { myToday } from "./mcp-quick";
 import { summariseAfterSales, summariseAttendance } from "./mcp-quick2";
 import { PERIOD_TOOL_SCHEMA, ROUND4_INSTRUCTIONS, ROUND4_TOOL_NAMES, ROUND4_TOOLS, runRound4Tool } from "./mcp-round4";
 import { DATA_GAPS_INSTRUCTIONS, DATA_GAPS_TOOL, dataGaps } from "./mcp-data-gaps";
-import { buildXlsx, flattenRow, pickColumns } from "./mcp-xlsx";
+import { buildXlsx, flattenRow, missingFields, pickColumns } from "./mcp-xlsx";
 
 type Obj = Record<string, unknown>;
 export type R3Read =
@@ -277,7 +277,8 @@ async function exportExcel(ctx: R3Ctx, args: Obj): Promise<R3Outcome> {
   if (!spec.search && search) rows = rows.filter((r) => matchesSearch(r, search));
   const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 60) : [];
   const cols = pickColumns(rows, fields);
-  if (rows.length && !cols.length) return { result: text(`None of those fields are in this list. Try without "fields".`, true), status: 400, note: "", target };
+  const notFound = rows.length ? missingFields(rows, fields) : [];
+  if (rows.length && !cols.length) return { result: text(`None of those fields are in this list (${notFound.join(", ")}). Try without "fields".`, true), status: 400, note: "", target };
   const bytes = await buildXlsx(spec.title, cols, rows);
   const today = myToday(new Date(ctx.now));
   const filename = `${list}-${today}.xlsx`;
@@ -289,6 +290,7 @@ async function exportExcel(ctx: R3Ctx, args: Obj): Promise<R3Outcome> {
         ...sent.meta,
         rows: rows.length,
         columns: cols.length,
+        ...(notFound.length ? { fieldsNotFound: notFound, fieldsNote: `Not in this list, so not in the file: ${notFound.join(", ")}.` } : {}),
         ...(got.truncated ? { truncated: true, note: `Cut at ${EXPORT_MAX_ROWS} rows. Narrow it with search, status or dates for the rest.` } : {}),
         howTo: "The attached file is the Excel file itself. Money columns are in RM.",
       }),
@@ -312,7 +314,7 @@ export async function runRound3Tool(ctx: R3Ctx, name: string, args: Obj): Promis
     case "export_excel":
       return exportExcel(ctx, args);
     case "data_gaps":
-      return dataGaps(ctx);
+      return dataGaps(ctx, args);
     default:
       return runFaqTool(ctx, name, args) ?? runRound4Tool(ctx, name, args) ?? { result: text(`Unknown tool: ${name}`, true), status: 400, note: "", target: "" };
   }

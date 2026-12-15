@@ -7926,7 +7926,7 @@ mfgSalesOrders.delete('/:docNo/items/:itemId/photos/:photoKey', async (c) => {
 registerPaymentsListRoutes(mfgSalesOrders);
 
 const paymentCreateSchema = z.object({
-  paidAt:             z.string().min(1),
+  paidAt:             z.preprocess((v) => v || undefined, z.string().min(1).optional()),
   method:             z.enum([...PAYMENT_METHOD_CODES, 'converted']), // + money moved from a cancelled order (docs/bugs/0927)
   convertedFromDocNo: z.string().trim().min(1).optional().nullable(),
   merchantProvider:   z.string().trim().min(1).optional().nullable(),
@@ -8032,10 +8032,12 @@ export const postSoPaymentHandler = async (c: any) => {
     if (!g.ok) return c.json({ error: g.error, message: g.message }, g.status);
     plan = g.plan;
   }
+  const paidAt = plan ? plan.paidAt : p.paidAt;
+  if (!paidAt) return c.json({ error: 'invalid_body', issues: [{ path: ['paidAt'], message: 'Required' }] }, 400);
   writesFromHere(c);
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
     docNo,
-    paidAt:            plan ? plan.paidAt : p.paidAt,
+    paidAt,
     method:            p.method,
     ...(plan ? { convertedFromDocNo: plan.fromDocNo } : {}),
     merchantProvider:  p.merchantProvider,

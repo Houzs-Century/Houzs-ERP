@@ -214,7 +214,7 @@ describe("get_document: where each page keeps its files", () => {
         "/api/scm/product-models/m-1/photos": { status: 200, value: { photos: [{ id: "ph-1", url: "/api/scm/product-models/m-1/photo-gallery/a.jpg", is_primary: true }] } },
       },
     }), "Milano sofa", true);
-    expect(listOf(product.text)).toEqual([{ fileId: "product:MDL-039:photo/ph-1", name: "MDL-039 photo 1 (main)", mimeType: null, sizeKB: null }]);
+    expect(listOf(product.text)).toEqual([{ fileId: "product:MDL-039:photo/ph-1", name: "MDL-039 photo 1 (main)", mimeType: "image/jpeg", sizeKB: null }]);
     const staff = await runGetDocument(deps({ reads: { "/api/search": { status: 200, value: { hits: [{ type: "user", id: "7", title: "Tan Dai Wen" }] } }, "/api/users": { status: 403 } } }), "Tan Dai Wen", true);
     expect(staff).toMatchObject({ isError: true, status: 403 });
   });

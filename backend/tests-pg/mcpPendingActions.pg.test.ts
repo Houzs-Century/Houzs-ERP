@@ -5,7 +5,8 @@ import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 import { d1Compat } from '../src/db/d1-compat';
-import { actionsEnabled, claimPendingAction, confirmedLastDay, createPendingAction, finishPendingAction, setActionsEnabled } from '../src/services/mcp-store';
+import { actionsEnabled, claimPendingAction, confirmedLastDay, createPendingAction, finishPendingAction, listAwaitingApproval, markAwaitingApproval, setActionsEnabled, takeAwaitingApproval } from '../src/services/mcp-store';
+import { rateLimitRefusal, TOO_MANY_PER_MINUTE, RATE_PER_MINUTE } from '../src/services/mcp-ratelimit';
 import type { Env } from '../src/types';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
@@ -21,11 +22,13 @@ const migrationsDir = fileURLToPath(new URL('../src/db/migrations-pg/', import.m
 
 /* Located by suffix (renumbered at merge); public.* pointed at the throwaway schema. */
 async function applyMigration(sql: Sql): Promise<void> {
-  const files = (await readdir(migrationsDir)).filter((f) => f.endsWith('_mcp_pending_actions.sql'));
-  if (files.length !== 1) throw new Error(`expected one *_mcp_pending_actions.sql, found ${files.join(', ')}`);
-  const body = (await readFile(join(migrationsDir, files[0]!), 'utf8')).replace(/public\./g, `${SCHEMA}.`);
-  const stmts = splitSqlStatements(body) as string[];
-  await sql.begin(async (tx) => { for (const s of stmts) await tx.unsafe(s); });
+  for (const suffix of ['_mcp_pending_actions.sql', '_mcp_rate_counters.sql']) {
+    const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(suffix));
+    if (files.length !== 1) throw new Error(`expected one *${suffix}, found ${files.join(', ')}`);
+    const body = (await readFile(join(migrationsDir, files[0]!), 'utf8')).replace(/public\./g, `${SCHEMA}.`);
+    const stmts = splitSqlStatements(body) as string[];
+    await sql.begin(async (tx) => { for (const s of stmts) await tx.unsafe(s); });
+  }
 }
 
 let admin: Sql;
@@ -54,6 +57,7 @@ describePg('AI Connector pending actions on Postgres', () => {
   beforeEach(async () => {
     await admin.unsafe(`DELETE FROM mcp_pending_actions`);
     await admin.unsafe(`DELETE FROM app_settings`);
+    await admin.unsafe(`DELETE FROM mcp_rate_counters`);
   });
 
   test('the migration applies a second time cleanly', async () => {
@@ -72,11 +76,11 @@ describePg('AI Connector pending actions on Postgres', () => {
   test('a pending action is claimed once, only by its own token and person', async () => {
     const d = db();
     const id = await createPendingAction(d, { tokenId: 'tok_a', userId: 7, kind: 'email', payload: { company: null, body: { subject: 'Hi' } }, summary: 'email to x', ttlMs: 600_000 });
-    expect(await claimPendingAction(d, id, 'tok_b', 7, 'confirmed')).toBeNull();
-    expect(await claimPendingAction(d, id, 'tok_a', 8, 'confirmed')).toBeNull();
-    const got = await claimPendingAction(d, id, 'tok_a', 7, 'confirmed');
+    expect(await claimPendingAction(d, id, 'tok_b', 7, 'confirmed', false)).toBeNull();
+    expect(await claimPendingAction(d, id, 'tok_a', 8, 'confirmed', false)).toBeNull();
+    const got = await claimPendingAction(d, id, 'tok_a', 7, 'confirmed', false);
     expect(got).toEqual({ id, kind: 'email', payload: { company: null, body: { subject: 'Hi' } }, summary: 'email to x' });
-    expect(await claimPendingAction(d, id, 'tok_a', 7, 'confirmed')).toBeNull();
+    expect(await claimPendingAction(d, id, 'tok_a', 7, 'confirmed', false)).toBeNull();
     await finishPendingAction(d, id, 'done', 'HTTP 201');
     expect(await confirmedLastDay(d, 7)).toBe(1);
   });
@@ -84,9 +88,9 @@ describePg('AI Connector pending actions on Postgres', () => {
   test('an expired action cannot be claimed, and a cancel does not count toward the daily cap', async () => {
     const d = db();
     const old = await createPendingAction(d, { tokenId: 'tok_a', userId: 9, kind: 'meeting', payload: {}, summary: 'm', ttlMs: -1000 });
-    expect(await claimPendingAction(d, old, 'tok_a', 9, 'confirmed')).toBeNull();
+    expect(await claimPendingAction(d, old, 'tok_a', 9, 'confirmed', false)).toBeNull();
     const id = await createPendingAction(d, { tokenId: 'tok_a', userId: 9, kind: 'meeting', payload: {}, summary: 'm', ttlMs: 600_000 });
-    expect(await claimPendingAction(d, id, 'tok_a', 9, 'cancelled')).not.toBeNull();
+    expect(await claimPendingAction(d, id, 'tok_a', 9, 'cancelled', true)).not.toBeNull();
     expect(await confirmedLastDay(d, 9)).toBe(0);
   });
 
@@ -94,5 +98,31 @@ describePg('AI Connector pending actions on Postgres', () => {
     const id = await createPendingAction(db(), { tokenId: 'tok_a', userId: 7, kind: 'email', payload: {}, summary: 's', ttlMs: 600_000 });
     const [a, b] = await Promise.all([claimPendingAction(db(), id, 'tok_a', 7, 'confirmed'), claimPendingAction(db(), id, 'tok_a', 7, 'confirmed')]);
     expect([a, b].filter(Boolean)).toHaveLength(1);
+  });
+
+  test('owner decision B 2026-12-14: a high-risk item waits on the ERP list; a chat confirm cannot take it; only its owner approves it, once', async () => {
+    const d = db();
+    const id = await createPendingAction(d, { tokenId: 'tok_a', userId: 7, kind: 'route', payload: { method: 'DELETE', path: '/api/assr/42/items/5', summary: 'delete item 5' }, summary: 'DELETE /api/assr/42/items/5', ttlMs: 600_000 });
+    expect(await markAwaitingApproval(d, id, 'tok_a', 7)).toBe(true);
+    expect(await claimPendingAction(d, id, 'tok_a', 7, 'confirmed', false)).toBeNull();
+    expect((await listAwaitingApproval(d, 7)).map((i) => [i.id, i.summary])).toEqual([[id, 'delete item 5']]);
+    expect(await listAwaitingApproval(d, 8)).toEqual([]);
+    expect(await takeAwaitingApproval(d, id, 8, 'approved')).toBeNull();
+    const [a, b] = await Promise.all([takeAwaitingApproval(db(), id, 7, 'approved'), takeAwaitingApproval(db(), id, 7, 'approved')]);
+    expect([a, b].filter(Boolean)).toHaveLength(1);
+    expect(await listAwaitingApproval(d, 7)).toEqual([]);
+    const old = await createPendingAction(d, { tokenId: 'tok_a', userId: 7, kind: 'route', payload: {}, summary: 's', ttlMs: 600_000 });
+    await markAwaitingApproval(d, old, 'tok_a', 7);
+    await admin.unsafe(`UPDATE mcp_pending_actions SET expires_at = now() - interval '1 minute' WHERE id = '${old}'`);
+    expect(await takeAwaitingApproval(d, old, 7, 'approved')).toBeNull();
+    expect(await listAwaitingApproval(d, 7)).toEqual([]);
+  });
+
+  test('security 7: the rate counter is atomic across connections and counts this call', async () => {
+    const now = Date.now();
+    const pool = Array.from({ length: 6 }, () => db());
+    const answers = await Promise.all(Array.from({ length: RATE_PER_MINUTE + 4 }, (_, i) => rateLimitRefusal(pool[i % pool.length]!, 'u:77', now, 1)));
+    expect(answers.filter((x) => x === null)).toHaveLength(RATE_PER_MINUTE);
+    expect(answers.filter((x) => x === TOO_MANY_PER_MINUTE)).toHaveLength(4);
   });
 });

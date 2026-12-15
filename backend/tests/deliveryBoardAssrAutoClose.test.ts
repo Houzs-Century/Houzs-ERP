@@ -51,8 +51,8 @@ describe('G5: the board Delivered mark closes only the first-trip delivery at pe
     const db = fakeDb({ stage: 'pending_delivery_service' });
     const r = await writeAssrLegStatus(ctx(db), 31, 'delivery', 'delivered', 'Faslie');
     expect(r.status).toBe(200);
-    expect(assrSvc.transitionStage).toHaveBeenCalledWith(expect.anything(), 31, 'completed', 7, 'Delivered on the board');
-    expect(surveySvc.sendCompletionSurvey).toHaveBeenCalledWith(expect.anything(), 31);
+    expect(assrSvc.transitionStage).toHaveBeenCalledWith(expect.anything(), 31, 'completed', 7, 'Delivered on the board', undefined, undefined);
+    expect(surveySvc.sendCompletionSurvey).toHaveBeenCalledWith(expect.anything(), 31, undefined);
     // The close reuses the user id off the context, exactly as the POD path does.
     expect(readStage(db)).toHaveLength(1);
   });

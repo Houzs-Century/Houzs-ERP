@@ -222,7 +222,7 @@ deliveryProblems.post('/:id/count-delivered', async (c) => {
   if (!maySettle(c)) return c.json(NO_SETTLE, 403);
   const r = await countProblemDelivered(c.env, c.get('supabase'), {
     companyId: co.companyId, id: c.req.param('id'), byUserId: houzsId(c), houzsUser: c.get('houzsUser'),
-    note: noteOf(await readBody(c)),
+    note: noteOf(await readBody(c)), sessionOrigin: c.get('sessionOrigin'),
   });
   if (!r.ok) return c.json({ error: r.error, reason: r.reason }, r.status);
   return c.json({
