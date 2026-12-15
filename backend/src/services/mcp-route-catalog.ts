@@ -16,12 +16,14 @@ export type CatalogRoute = {
   reason: string;
   reviewed?: boolean;
   replacesRows?: boolean;
-  listKeys?: Record<string, string | { from: string; match: Record<string, string> }>;
+  listKeys?: Record<string, string | { from: string; id?: string; match: Record<string, string> }>;
   sends?: RouteSend[];
   requireBody?: Record<string, unknown>;
   requireBodyWhy?: string;
   toFrom?: string;
   contactLocked?: boolean;
+  attachPdf?: "purchase_order" | "pc_order";
+  refuseValues?: Record<string, string[]>;
 };
 
 type Compiled = { route: CatalogRoute; re: RegExp; names: string[]; literal: number };

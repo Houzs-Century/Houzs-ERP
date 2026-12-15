@@ -71,7 +71,7 @@ const NEVER_PATH = [
   [/\/(share-link|share)(\/|$)/, "creates a share link: data leaves the staff login"],
   [/\/([a-z]+-)*(track|sales|supplier|survey|public|portal|customer|guest|magic|access|download|view)-(link|links|token|tokens)(\/|$)/, "mints a public link or token: data leaves the staff login"],
   [/^\/api\/meetings\/(links(\/|$)|meet-link$)/, "a public meeting or booking link: outsiders join or book through it"],
-  [/\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "sends a message or document outside the company: only the named mail tools"],
+  [/^(?!\/api\/scm\/(mfg-purchase-orders|purchase-consignment-orders)\/:id\/send-to-supplier$).*\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "sends a message or document outside the company: only the named mail tools (a PO or PC Order to its own supplier excepted, owner 2026-12-15)"],
   [/\/(device|devices)\/(register|pair)|\/(pairing|pair|register-device)(\/|$)/, "registers or pairs a device: its answer is a device credential"],
   [/^\/api\/admin\/health\/autocount\//, "pulls from or pushes to AutoCount"],
   [/geoapify/, "spends the paid route-planning quota (5 plans a day)"],
@@ -436,7 +436,7 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   const hard = hardNever(out);
   if (hard) {

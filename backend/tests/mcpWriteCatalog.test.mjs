@@ -15,6 +15,17 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect(r.status).toBe(0);
   }, 60_000);
 
+  it("coverage (2026-12-15): every open route has a catalogued body and a before-reader, or is listed in mcp-write-gaps.json with why", async () => {
+    const { readFileSync } = await import("node:fs");
+    const read = (f) => JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", f), "utf8"));
+    const routes = read("src/services/mcp-write-catalog.json").routes;
+    const listed = read("scripts/mcp-write-gaps.json").routes;
+    const gaps = routes.filter((r) => r.tier !== "never" && (r.body === null || (r.path.includes(":") && !r.before))).map((r) => `${r.method} ${r.path}`);
+    expect(gaps.filter((k) => !(typeof listed[k] === "string" && listed[k].length > 20)), "a gap with no documented reason").toEqual([]);
+    expect(Object.keys(listed).filter((k) => !gaps.includes(k)), "listed but no longer a gap: remove it").toEqual([]);
+    for (const k of ["PATCH /api/scm/mfg-sales-orders/:docNo/items/:itemId", "PATCH /api/scm/mfg-sales-orders/:docNo/status", "POST /api/scm/mfg-purchase-orders/:id/items", "PATCH /api/scm/delivery-orders-mfg/:id", "PUT /api/scm/delivery-orders-mfg/:id/crew", "POST /api/scm/grns", "PATCH /api/scm/grns/:id/items/:itemId", "PATCH /api/scm/consignment-orders/:docNo", "POST /api/scm/consignment-returns", "PATCH /api/scm/suppliers/:id", "POST /api/meetings/meetings", "PATCH /api/meetings/meetings/:id"]) expect(gaps, k).not.toContain(k);
+  });
+
   it("reports a missing and a removed route by name", () => {
     const d = catalogDrift({ routes: [{ method: "POST", path: "/api/old" }] }, { routes: [{ method: "PATCH", path: "/api/new/:id" }] });
     expect(d).toEqual({ missing: ["PATCH /api/new/:id"], extra: ["POST /api/old"] });

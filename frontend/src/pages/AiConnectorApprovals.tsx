@@ -4,8 +4,9 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { Button } from "../components/Button";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
+import { approvalPdf, type ApprovalAttach } from "./aiApprovalPdf";
 
-export type ApprovalItem = { id: string; summary: string; expiresAt: string; createdAt: string };
+export type ApprovalItem = { id: string; summary: string; expiresAt: string; createdAt: string; attach?: ApprovalAttach };
 
 const KEY = ["ai-connector", "approvals"] as const;
 
@@ -28,8 +29,11 @@ export function AiApprovals({ focus }: { focus: boolean }) {
     refetchInterval: 15_000,
   });
   const decide = useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: "approve" | "reject" }) =>
-      api.post<{ ok: boolean; done: boolean; message: string }>(`/api/mcp-admin/me/approvals/${encodeURIComponent(id)}/${decision}`),
+    mutationFn: async ({ id, decision, attach }: { id: string; decision: "approve" | "reject"; attach?: ApprovalAttach }) => {
+      const pdfBase64 = decision === "approve" && attach ? await approvalPdf(attach) : undefined;
+      const url = `/api/mcp-admin/me/approvals/${encodeURIComponent(id)}/${decision}`;
+      return pdfBase64 ? api.post<{ ok: boolean; done: boolean; message: string }>(url, { pdfBase64 }) : api.post<{ ok: boolean; done: boolean; message: string }>(url);
+    },
     onSuccess: (r) => setDone(r.message),
     onError: writeFailedAs("That AI change was not approved"),
     onSettled: () => void qc.invalidateQueries({ queryKey: KEY }),
@@ -63,7 +67,7 @@ export function AiApprovals({ focus }: { focus: boolean }) {
               <pre className="whitespace-pre-wrap break-words font-sans text-sm text-ink">{it.summary}</pre>
               <p className="text-xs text-ink-muted">Expires in {minutesLeft(it.expiresAt, Date.now())} min. Approve runs it once, as you.</p>
               <div className="flex flex-wrap gap-2">
-                <Button disabled={decide.isPending} onClick={() => decide.mutate({ id: it.id, decision: "approve" })}>
+                <Button disabled={decide.isPending} onClick={() => decide.mutate({ id: it.id, decision: "approve", attach: it.attach })}>
                   Approve
                 </Button>
                 <Button variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: it.id, decision: "reject" })}>

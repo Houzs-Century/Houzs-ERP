@@ -325,7 +325,25 @@
    "replacesRows": true
   },
   "POST /api/scm/consignment-notes/:id/items": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "consignmentSoItemId",
+    "description",
+    "description2",
+    "discountSen",
+    "itemCode",
+    "itemGroup",
+    "lineDeliveryDate",
+    "lineDeliveryDateOverridden",
+    "m3Milli",
+    "notes",
+    "qty",
+    "soItemId",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
   },
   "PATCH /api/scm/credit-notes/:id": {
    "replacesRows": true
@@ -337,7 +355,32 @@
    "replacesRows": true
   },
   "PATCH /api/scm/grns/:id/items/:itemId": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "customSpecials",
+    "deliveryDate",
+    "description",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineSuffix",
+    "materialName",
+    "notes",
+    "qty",
+    "specialOrderPriceSen",
+    "supplierSku",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants",
+    "zeroCostAck",
+    "zeroCostReason"
+   ]
   },
   "PATCH /api/scm/grns/:id/items/:itemId/rack": {
    "replacesRows": true
@@ -349,10 +392,55 @@
    "replacesRows": true
   },
   "PATCH /api/scm/mfg-purchase-orders/:id/items/:itemId": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "confirmOverConvert",
+    "customSpecials",
+    "deliveryDate",
+    "description",
+    "description2",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineDeliveryDateOverridden",
+    "lineSuffix",
+    "linkedSoDecision",
+    "materialKind",
+    "materialName",
+    "notes",
+    "qty",
+    "soItemId",
+    "so_item_id",
+    "specialOrderPriceSen",
+    "supplierDeliveryDate2",
+    "supplierDeliveryDate3",
+    "supplierDeliveryDate4",
+    "supplierSku",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants",
+    "warehouseId"
+   ]
   },
   "POST /api/scm/mfg-sales-orders/:docNo/amendments": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "headerChanges",
+    "lines",
+    "linkedPoConfirmed",
+    "reason"
+   ],
+   "refuseValues": {
+    "changeType": [
+     "REMOVE"
+    ]
+   }
   },
   "POST /api/scm/other-debtors/:id/bills": {
    "replacesRows": true
@@ -391,7 +479,8 @@
       "partyCode": "party_code",
       "partyName": "party_name",
       "notes": "notes"
-     }
+     },
+     "id": "id"
     }
    }
   },
@@ -404,8 +493,15 @@
    "reason": "deletes the SO lines it swaps, with their photos and PO links (re-review 2026-12-15)"
   },
   "PATCH /api/scm/stock-takes/:id/reopen": {
-   "tier": "never",
-   "reason": "drops the counts people entered (re-review 2026-12-15; owner to decide whether reopen keeps them)"
+   "tier": "high",
+   "reason": "reopens a cancelled stock take; through the AI it keeps the counts (owner 2026-12-15)",
+   "body": [
+    "keepCounts"
+   ],
+   "requireBody": {
+    "keepCounts": true
+   },
+   "requireBodyWhy": "a reopen without it drops every count people entered"
   },
   "POST /api/scm/delivery-orders-mfg": {
    "requireBody": {
@@ -419,7 +515,15 @@
     "asDraft": true
    },
    "requireBodyWhy": "without it the create ships the DO and emails the customer at once; create a draft, then confirm it with a status change, which shows who is emailed",
-   "contactLocked": true
+   "contactLocked": true,
+   "body": [
+    "asDraft",
+    "confirmNotReady",
+    "confirmShortStock",
+    "dropShip",
+    "picks",
+    "warehouseId"
+   ]
   },
   "POST /api/meetings/meetings/:id/:act{cancel|start|end}": {
    "sends": [
@@ -459,11 +563,956 @@
    "toFrom": "date"
   },
   "PATCH /api/scm/delivery-orders-mfg/:id": {
-   "contactLocked": true
+   "contactLocked": true,
+   "body": [
+    "address1",
+    "address2",
+    "agent",
+    "amendDateFromCustomer",
+    "amendReason",
+    "amendedDeliveryDate",
+    "arrivalAt",
+    "arrivesEmWarehouseDate",
+    "branding",
+    "buildingType",
+    "city",
+    "currency",
+    "customerCountry",
+    "customerDeliveredDate",
+    "customerDeliveryDate",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "deliverySubstatus",
+    "departureAt",
+    "doDate",
+    "driverId",
+    "driverName",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "etaArrivingPort",
+    "expectedDeliveryAt",
+    "note",
+    "notes",
+    "phone",
+    "poDocNo",
+    "postcode",
+    "ref",
+    "salesLocation",
+    "salespersonId",
+    "shipoutDate",
+    "soDate",
+    "state",
+    "timeConfirmed",
+    "timeRange",
+    "vehicle",
+    "venue",
+    "venueId"
+   ]
   },
   "PUT /api/projects/cost-rates/:brand": {
    "tier": "high",
    "reason": "project cost rates: commission, GP and cost percentages (money)"
+  },
+  "POST /api/scm/mfg-purchase-orders/:id/send-to-supplier": {
+   "tier": "high",
+   "reason": "emails the document to its own supplier on file (owner 2026-12-15)",
+   "body": [
+    "message"
+   ],
+   "attachPdf": "purchase_order",
+   "sends": [
+    {
+     "channel": "email",
+     "what": "the Purchase Order",
+     "name": "purchaseOrder.supplier.name",
+     "address": [
+      "purchaseOrder.supplier.email",
+      "purchaseOrder.supplier.email2",
+      "purchaseOrder.supplier.email3"
+     ]
+    }
+   ]
+  },
+  "POST /api/scm/purchase-consignment-orders/:id/send-to-supplier": {
+   "tier": "high",
+   "reason": "emails the document to its own supplier on file (owner 2026-12-15)",
+   "body": [
+    "message"
+   ],
+   "attachPdf": "pc_order",
+   "sends": [
+    {
+     "channel": "email",
+     "what": "the PC Order",
+     "name": "purchaseOrder.supplier.name",
+     "address": [
+      "purchaseOrder.supplier.email",
+      "purchaseOrder.supplier.email2",
+      "purchaseOrder.supplier.email3"
+     ]
+    }
+   ]
+  },
+  "PATCH /api/scm/mfg-sales-orders/:docNo/items/:itemId": {
+   "body": [
+    "afterDo",
+    "cancelled",
+    "description",
+    "description2",
+    "discountSen",
+    "itemCode",
+    "itemGroup",
+    "lineDeliveryDate",
+    "lineDeliveryDateOverridden",
+    "qty",
+    "remark",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants",
+    "warehouseId",
+    "zeroPriceIntended"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/override": {
+   "body": [
+    "overridePriceSen",
+    "reason"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/price-after-do": {
+   "body": [
+    "discountSen",
+    "reason",
+    "unitPriceSen"
+   ]
+  },
+  "PATCH /api/scm/mfg-sales-orders/:docNo/items/:itemId/stock-status": {
+   "body": [
+    "status"
+   ]
+  },
+  "PATCH /api/scm/mfg-sales-orders/:docNo/status": {
+   "body": [
+    "expectedStatus",
+    "internalExpectedDd",
+    "notes",
+    "overrideReason",
+    "processingDate",
+    "status",
+    "version"
+   ]
+  },
+  "PATCH /api/scm/mfg-sales-orders/:docNo/hold": {
+   "body": [
+    "onHold",
+    "on_hold",
+    "reason"
+   ]
+  },
+  "PATCH /api/scm/mfg-purchase-orders/:id/hold": {
+   "body": [
+    "onHold",
+    "on_hold",
+    "reason"
+   ]
+  },
+  "PATCH /api/scm/delivery-orders-mfg/:id/hold": {
+   "body": [
+    "onHold",
+    "on_hold",
+    "reason"
+   ]
+  },
+  "PATCH /api/scm/grns/:id/hold": {
+   "body": [
+    "onHold",
+    "on_hold",
+    "reason"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/cancel-request": {
+   "body": [
+    "reason"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/cancel-request/approve": {
+   "body": [
+    "remark"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/cancel-request/reject": {
+   "body": [
+    "reason"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/cancel-request/withdraw": {
+   "body": []
+  },
+  "POST /api/scm/mfg-purchase-orders/:id/cancel-request": {
+   "body": [
+    "reason"
+   ]
+  },
+  "POST /api/scm/mfg-purchase-orders/:id/cancel-request/approve": {
+   "body": [
+    "remark"
+   ]
+  },
+  "POST /api/scm/mfg-purchase-orders/:id/cancel-request/reject": {
+   "body": [
+    "reason"
+   ]
+  },
+  "POST /api/scm/mfg-purchase-orders/:id/cancel-request/withdraw": {
+   "body": []
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/money/refund": {
+   "tier": "never",
+   "reason": "a refund carries the bank account it is paid to: bank details are typed only by the person in the ERP"
+  },
+  "POST /api/scm/mfg-purchase-orders/:id/convert-from-so": {
+   "body": [
+    "itemIds",
+    "soDocNo"
+   ]
+  },
+  "POST /api/scm/mfg-purchase-orders/:id/items": {
+   "body": [
+    "bindingId",
+    "confirmDuplicatePo",
+    "confirmOverConvert",
+    "customSpecials",
+    "deliveryDate",
+    "description",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineDeliveryDateOverridden",
+    "lineSuffix",
+    "materialKind",
+    "materialName",
+    "notes",
+    "qty",
+    "soItemId",
+    "so_item_id",
+    "specialOrderPriceSen",
+    "supplierDeliveryDate2",
+    "supplierDeliveryDate3",
+    "supplierDeliveryDate4",
+    "supplierSku",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants",
+    "warehouseId"
+   ]
+  },
+  "POST /api/scm/mfg-purchase-orders/from-sos": {
+   "body": [
+    "allowSofaSupplierSplit",
+    "asDraft",
+    "confirmDuplicatePo",
+    "expectedAt",
+    "fromMrp",
+    "mode",
+    "picks",
+    "planAsOf",
+    "purchaseLocationId",
+    "soItems",
+    "supplierByCode",
+    "targetPoId"
+   ]
+  },
+  "PUT /api/scm/delivery-orders-mfg/:id/crew": {
+   "body": [
+    "driver1Id",
+    "driver2Id",
+    "helper1Id",
+    "helper2Id",
+    "lorryId"
+   ]
+  },
+  "POST /api/scm/delivery-orders-mfg/:id/items": {
+   "body": [
+    "confirmShortStock",
+    "customSpecials",
+    "description",
+    "description2",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "dropShip",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "items",
+    "legHeightInches",
+    "legPriceSen",
+    "lineDeliveryDate",
+    "lineDeliveryDateOverridden",
+    "lineSuffix",
+    "m3Milli",
+    "notes",
+    "qty",
+    "rackId",
+    "soItemId",
+    "specialOrderPriceSen",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
+  },
+  "PATCH /api/scm/delivery-orders-mfg/:id/items/:itemId": {
+   "body": [
+    "confirmShortStock",
+    "description",
+    "discountSen",
+    "dropShip",
+    "itemCode",
+    "itemGroup",
+    "lineDeliveryDate",
+    "lineDeliveryDateOverridden",
+    "notes",
+    "qty",
+    "rackId",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
+  },
+  "POST /api/scm/delivery-orders-mfg/:id/delivery-issue": {
+   "body": [
+    "kinds",
+    "note",
+    "photoKeys",
+    "reattemptDate"
+   ]
+  },
+  "POST /api/scm/grns": {
+   "body": [
+    "allocationMethod",
+    "asDraft",
+    "currency",
+    "deliveryNoteRef",
+    "exchangeRate",
+    "items",
+    "notes",
+    "purchaseOrderId",
+    "receivedAt",
+    "status",
+    "supplierId",
+    "warehouseId"
+   ]
+  },
+  "PATCH /api/scm/grns/:id": {
+   "body": [
+    "allocationMethod",
+    "currency",
+    "deliveryNoteRef",
+    "exchangeRate",
+    "notes",
+    "receivedAt",
+    "supplierId",
+    "warehouseId"
+   ]
+  },
+  "POST /api/scm/grns/:id/items": {
+   "body": [
+    "customSpecials",
+    "deliveryDate",
+    "description",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineSuffix",
+    "materialKind",
+    "materialName",
+    "notes",
+    "purchaseOrderItemId",
+    "qty",
+    "qtyAccepted",
+    "qtyReceived",
+    "specialOrderPriceSen",
+    "supplierSku",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants",
+    "zeroCostAck",
+    "zeroCostReason"
+   ]
+  },
+  "POST /api/scm/grns/from-pos": {
+   "body": [
+    "allocationMethod",
+    "deliveryNoteRef",
+    "notes",
+    "purchaseOrderIds"
+   ]
+  },
+  "PATCH /api/scm/consignment-orders/:docNo": {
+   "body": [
+    "address1",
+    "address2",
+    "address3",
+    "address4",
+    "agent",
+    "approvalCode",
+    "billToAddress",
+    "branding",
+    "buildingType",
+    "city",
+    "currency",
+    "customerDeliveryDate",
+    "customerId",
+    "customerPo",
+    "customerPoDate",
+    "customerPoId",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "depositSen",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "hubId",
+    "hubName",
+    "installToAddress",
+    "installmentMonths",
+    "linkedDoDocNo",
+    "merchantProvider",
+    "note",
+    "paymentDate",
+    "paymentMethod",
+    "phone",
+    "poDocNo",
+    "postcode",
+    "processingDate",
+    "ref",
+    "remark2",
+    "remark3",
+    "remark4",
+    "salesLocation",
+    "salespersonId",
+    "shipToAddress",
+    "soDate",
+    "targetDate",
+    "transferTo",
+    "venue",
+    "venueId"
+   ]
+  },
+  "POST /api/scm/consignment-orders/:docNo/items": {
+   "body": [
+    "description",
+    "discountSen",
+    "itemCode",
+    "itemGroup",
+    "lineDate",
+    "lineDeliveryDate",
+    "lineDeliveryDateOverridden",
+    "qty",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
+  },
+  "PATCH /api/scm/consignment-orders/:docNo/items/:itemId": {
+   "body": [
+    "cancelled",
+    "description",
+    "description2",
+    "discountSen",
+    "itemCode",
+    "itemGroup",
+    "lineDeliveryDate",
+    "lineDeliveryDateOverridden",
+    "qty",
+    "remark",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
+  },
+  "POST /api/scm/consignment-orders/:docNo/items/:itemId/override": {
+   "body": [
+    "overridePriceSen",
+    "reason"
+   ]
+  },
+  "PATCH /api/scm/consignment-orders/:docNo/status": {
+   "body": [
+    "notes",
+    "status"
+   ]
+  },
+  "PATCH /api/scm/consignment-notes/:id": {
+   "body": [
+    "address1",
+    "address2",
+    "agent",
+    "branding",
+    "buildingType",
+    "city",
+    "currency",
+    "customerCountry",
+    "customerDeliveryDate",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "doDate",
+    "driverId",
+    "driverName",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "expectedDeliveryAt",
+    "note",
+    "notes",
+    "phone",
+    "poDocNo",
+    "postcode",
+    "ref",
+    "salesLocation",
+    "salespersonId",
+    "soDate",
+    "state",
+    "vehicle",
+    "venue",
+    "venueId"
+   ]
+  },
+  "PATCH /api/scm/consignment-notes/:id/items/:itemId": {
+   "body": [
+    "description",
+    "discountSen",
+    "itemCode",
+    "itemGroup",
+    "lineDeliveryDate",
+    "lineDeliveryDateOverridden",
+    "notes",
+    "qty",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
+  },
+  "PATCH /api/scm/consignment-notes/:id/status": {
+   "body": [
+    "status"
+   ]
+  },
+  "POST /api/scm/consignment-returns": {
+   "body": [
+    "address1",
+    "address2",
+    "agent",
+    "branding",
+    "buildingType",
+    "city",
+    "cnDocNo",
+    "consignmentDoId",
+    "currency",
+    "customerCountry",
+    "customerName",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "deliveryOrderId",
+    "doDocNo",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "items",
+    "note",
+    "notes",
+    "phone",
+    "postcode",
+    "reason",
+    "ref",
+    "returnDate",
+    "salesLocation",
+    "salespersonId",
+    "state",
+    "venue",
+    "venueId",
+    "warehouseId"
+   ]
+  },
+  "PATCH /api/scm/consignment-returns/:id": {
+   "body": [
+    "address1",
+    "address2",
+    "agent",
+    "branding",
+    "buildingType",
+    "city",
+    "currency",
+    "customerCountry",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "note",
+    "notes",
+    "phone",
+    "postcode",
+    "reason",
+    "ref",
+    "returnDate",
+    "salesLocation",
+    "salespersonId",
+    "state",
+    "venue",
+    "venueId"
+   ]
+  },
+  "POST /api/scm/consignment-returns/:id/items": {
+   "body": [
+    "condition",
+    "consignmentDoItemId",
+    "description",
+    "description2",
+    "discountSen",
+    "doItemId",
+    "itemCode",
+    "itemGroup",
+    "noteItemId",
+    "notes",
+    "qty",
+    "qtyReturned",
+    "refundSen",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
+  },
+  "PATCH /api/scm/consignment-returns/:id/items/:itemId": {
+   "body": [
+    "condition",
+    "description",
+    "discountSen",
+    "itemCode",
+    "itemGroup",
+    "notes",
+    "qty",
+    "qtyReturned",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
+  },
+  "PATCH /api/scm/consignment-returns/:id/status": {
+   "body": [
+    "inspectionNotes",
+    "status"
+   ]
+  },
+  "POST /api/scm/suppliers": {
+   "body": [
+    "address",
+    "address1",
+    "address2",
+    "address3",
+    "address4",
+    "agingBasis",
+    "area",
+    "attention",
+    "businessNature",
+    "businessRegNo",
+    "category",
+    "city",
+    "code",
+    "codeKind",
+    "contactPerson",
+    "country",
+    "creditLimitSen",
+    "currency",
+    "exemptionNo",
+    "fax",
+    "forPurchasing",
+    "name",
+    "natureOfBusiness",
+    "notes",
+    "paymentTerms",
+    "postcode",
+    "rating",
+    "registrationNo",
+    "state",
+    "statementType",
+    "status",
+    "supplierType",
+    "tinNumber",
+    "website"
+   ],
+   "contactLocked": true
+  },
+  "PATCH /api/scm/suppliers/:id": {
+   "body": [
+    "address",
+    "address1",
+    "address2",
+    "address3",
+    "address4",
+    "agingBasis",
+    "area",
+    "attention",
+    "businessNature",
+    "businessRegNo",
+    "category",
+    "city",
+    "code",
+    "contactPerson",
+    "country",
+    "creditLimitSen",
+    "currency",
+    "exemptionNo",
+    "fax",
+    "forPurchasing",
+    "name",
+    "natureOfBusiness",
+    "notes",
+    "paymentTerms",
+    "postcode",
+    "rating",
+    "registrationNo",
+    "state",
+    "statementType",
+    "status",
+    "supplierType",
+    "tinNumber",
+    "website"
+   ],
+   "contactLocked": true
+  },
+  "PATCH /api/scm/purchase-consignment-orders/:id": {
+   "body": [
+    "currency",
+    "expectedAt",
+    "notes",
+    "poDate",
+    "purchaseLocationId",
+    "supplierDeliveryDate2",
+    "supplierDeliveryDate3",
+    "supplierDeliveryDate4",
+    "supplierId"
+   ]
+  },
+  "PATCH /api/scm/purchase-consignment-orders/:id/items/:itemId": {
+   "body": [
+    "customSpecials",
+    "deliveryDate",
+    "description",
+    "description2",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineSuffix",
+    "materialKind",
+    "materialName",
+    "notes",
+    "qty",
+    "specialOrderPriceSen",
+    "supplierDeliveryDate2",
+    "supplierDeliveryDate3",
+    "supplierDeliveryDate4",
+    "supplierSku",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants",
+    "warehouseId"
+   ]
+  },
+  "PATCH /api/scm/purchase-consignment-receives/:id": {
+   "body": [
+    "currency",
+    "deliveryNoteRef",
+    "notes",
+    "receivedAt",
+    "supplierId"
+   ]
+  },
+  "PATCH /api/scm/purchase-consignment-receives/:id/items/:itemId": {
+   "body": [
+    "customSpecials",
+    "deliveryDate",
+    "description",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineSuffix",
+    "materialName",
+    "notes",
+    "qty",
+    "specialOrderPriceSen",
+    "supplierSku",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
+  },
+  "POST /api/scm/purchase-consignment-receives/:id/items/from-pco": {
+   "body": [
+    "lines"
+   ]
+  },
+  "POST /api/scm/purchase-consignment-receives/from-pcos": {
+   "body": [
+    "deliveryNoteRef",
+    "notes",
+    "purchaseConsignmentOrderIds",
+    "warehouseId"
+   ]
+  },
+  "PATCH /api/scm/purchase-consignment-returns/:id": {
+   "body": [
+    "creditNoteRef",
+    "notes",
+    "reason",
+    "returnDate",
+    "supplierId"
+   ]
+  },
+  "PATCH /api/scm/purchase-consignment-returns/:id/complete": {
+   "body": [
+    "creditNoteRef"
+   ]
+  },
+  "PATCH /api/scm/purchase-consignment-returns/:id/items/:itemId": {
+   "body": [
+    "customSpecials",
+    "description",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineSuffix",
+    "materialName",
+    "notes",
+    "qty",
+    "reason",
+    "specialOrderPriceSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ]
+  },
+  "POST /api/meetings/meetings": {
+   "body": [
+    "attendees",
+    "end",
+    "notes",
+    "organizer",
+    "reminders",
+    "repeat",
+    "repeatUntil",
+    "roomId",
+    "start",
+    "title",
+    "videoType",
+    "videoUrl"
+   ]
+  },
+  "PATCH /api/meetings/meetings/:id": {
+   "body": [
+    "attendees",
+    "end",
+    "notes",
+    "reminders",
+    "roomId",
+    "scope",
+    "start",
+    "title",
+    "videoType",
+    "videoUrl"
+   ],
+   "replacesRows": true,
+   "listKeys": {
+    "attendees": "attendees",
+    "reminders": {
+     "from": "reminders",
+     "match": {
+      "min": "min",
+      "ch": "ch"
+     }
+    }
+   }
+  },
+  "POST /api/meetings/rooms": {
+   "body": [
+    "active",
+    "address",
+    "advanceDays",
+    "bufferMin",
+    "closures",
+    "color",
+    "days",
+    "equipment",
+    "floor",
+    "location",
+    "maxHours",
+    "name",
+    "openFrom",
+    "openTo",
+    "seats"
+   ],
+   "toFrom": "date"
+  },
+  "PATCH /api/meetings/rooms/:id": {
+   "tier": "never",
+   "reason": "replaces the whole room: keys left out reset and every closed date is deleted, and there is no by-id reader to compare against"
   }
  }
 }

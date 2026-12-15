@@ -76,7 +76,7 @@ const TO_OR_FROM = /^(to|from)$/i;
 const CONTACT_KEY_HIGH = /(email|phone|mobile|contact|^tel$|_tel$)/i;
 const MONEY_WORD_ANYWHERE = /(fee|price|amount|cost|total|discount|sst|tax|deposit|salary|bonus|commission|allowance|penalty|billed|charge|pct|percent|margin|markup)/i;
 const MONEY_SEGMENT = /^(rate|rates|sen|bps|gp)$/;
-const STATUS_WORD_ANYWHERE = /(status|stage|outcome|review_?passed|decision|verdict|approved|rejected)/i;
+const STATUS_WORD_ANYWHERE = /(status|stage|outcome|review_?passed|decision|verdict|approved|rejected|cancel)/i;
 const STATUS_KEY_EXACT = /^action$/i;
 
 const segmentsOf = (key: string): string[] => key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -188,7 +188,7 @@ export async function recipientsOf(deps: Pick<RouteWriteDeps, "read">, route: Ca
 const recipientLine = (r: Recipient): string =>
   r.address ? `This will also ${r.channel === "email" ? "email" : "WhatsApp"} ${r.what} to ${show(r.name || "(no name on file)")} at ${show(r.address)} (on file).` : `${r.what}: no ${r.channel === "email" ? "email address" : "phone"} on file, so nothing is sent.`;
 
-type ListCheck = string | { from: string; match: Record<string, string> };
+type ListCheck = string | { from: string; id?: string; match: Record<string, string> };
 
 const sameText = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "number" ? String(v) : String(v).trim().toUpperCase());
 
@@ -226,15 +226,24 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown)
     }
     const from = typeof check === "string" ? check : check.from;
     const match = typeof check === "string" ? null : check.match;
+    const idField = typeof check === "string" ? null : check.id ?? null;
     const was = fieldValue(before, from);
     if (!Array.isArray(was)) return `${at}: the current list could not be read, so the AI cannot check that no row is dropped. Do it in the ERP.`;
+    const idOf = (x: unknown): string | null => {
+      const v = idField ? obj(x)[idField] : undefined;
+      return typeof v === "string" || typeof v === "number" ? String(v) : null;
+    };
+    const sentIds = new Set(list.map(idOf).filter((x): x is string => x !== null));
     const left = new Map<string, number>();
     for (const x of list) {
+      if (idOf(x) !== null) continue;
       const k = entryKey(x, match, "body");
       left.set(k, (left.get(k) ?? 0) + 1);
     }
     const gone: string[] = [];
     for (const x of was) {
+      const id = idOf(x);
+      if (id !== null && sentIds.has(id)) continue;
       const k = entryKey(x, match, "before");
       const n = left.get(k) ?? 0;
       if (n > 0) left.set(k, n - 1);
@@ -281,6 +290,10 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   if (route.sends?.length || route.contactLocked) {
     const contact = firstKey(body, (k) => CONTACT_KEY_HIGH.test(k));
     if (contact) return `${contact} cannot be set through the AI on this route: it sends to the customer or supplier, and the recipient comes only from the record on file.`;
+  }
+  for (const [key, refused] of Object.entries(route.refuseValues ?? {})) {
+    const hit = firstKey(body, (k, v) => k === key && refused.includes(String(v ?? "").trim().toUpperCase()));
+    if (hit) return `${hit} cannot be ${refused.join(" or ")} through the AI: ${DELETE_REASON}. Do it in the ERP.`;
   }
   for (const [k, want] of Object.entries(route.requireBody ?? {})) {
     if (obj(body)[k] !== want) return `Through the AI this route needs ${k}: ${JSON.stringify(want)}${route.requireBodyWhy ? `: ${route.requireBodyWhy}` : ""}.`;
@@ -462,11 +475,12 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     `Company: ${req.company ?? "your current company"}${hasParams ? "" : " (a new record is created in this company)"}`,
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
+    ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
     ...(Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id ?? "" } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -518,7 +532,7 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
  * stale-record check, then the ONE armed call as the person and one audit row (actor = the person, via
  * ai-connector, only the before / after of the fields sent). Every refusal is audited too.
  */
-export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean): Promise<RouteOut> {
+export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string): Promise<RouteOut> {
   const p = row.payload;
   const method = String(p.method ?? "");
   const path = String(p.path ?? "");
@@ -549,7 +563,8 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   if (call.tier === "high" && !approvedInErp) return refuse("Not done: a high-risk change runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
   const gate = gatesPass(deps.user, route.gates, method);
   if (!gate.ok) return refuse(`Not done: this change needs ${gate.gate} in the ERP.`, 403, "no permission");
-  const body = obj(p.body);
+  if (route.attachPdf && (!approvedInErp || typeof attachment !== "string" || !attachment)) return refuse("Not done: the document's PDF is attached only by your Approve click in the ERP. Approve it from the approval list.", 403, "no ERP-made attachment");
+  const body = route.attachPdf ? { ...obj(p.body), pdfBase64: attachment } : obj(p.body);
   const beforePath = typeof p.beforePath === "string" ? p.beforePath : null;
   const was = p.fingerprint && typeof p.fingerprint === "object" ? (p.fingerprint as Record<string, string>) : null;
   let before: unknown = null;

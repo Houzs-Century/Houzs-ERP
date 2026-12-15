@@ -199,11 +199,9 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
       ["POST", "/api/assr/:id/supplier-link"],
       ["POST", "/api/assr/:id/survey-token"],
       ["POST", "/api/scm/delivery-messages/send"],
-      ["POST", "/api/scm/mfg-purchase-orders/:id/send-to-supplier"],
-      ["POST", "/api/scm/purchase-consignment-orders/:id/send-to-supplier"],
       ["POST", "/api/meetings/links"],
     ] as const) expect(`${m} ${p} ${tierOf(m, p)}`).toBe(`${m} ${p} never`);
-    const open = WRITE_CATALOG.filter((r) => r.tier !== "never" && /\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)|-(link|token)s?(\/|$)/.test(r.path) && !/\/(so-link|link-sku|link-po|bulk-link)$|cash-vouchers\/link$/.test(r.path));
+    const open = WRITE_CATALOG.filter((r) => r.tier !== "never" && /\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)|-(link|token)s?(\/|$)/.test(r.path) && !/\/(so-link|link-sku|link-po|bulk-link)$|cash-vouchers\/link$|^\/api\/scm\/(mfg-purchase-orders|purchase-consignment-orders)\/:id\/send-to-supplier$/.test(r.path));
     expect(open.map((r) => `${r.method} ${r.path}`)).toEqual([]);
     expect(tierFor(assr, { stage: "completed" }).tier).toBe("high");
   });
@@ -302,7 +300,8 @@ describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
 
   it("should-fix 2 and 3: TBC sofa swap and stock-take reopen are never", () => {
     expect(tierOf("POST", "/api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap-sofa")).toBe("never");
-    expect(tierOf("PATCH", "/api/scm/stock-takes/:id/reopen")).toBe("never");
+    expect(tierOf("PATCH", "/api/scm/stock-takes/:id/reopen")).toBe("high");
+    expect(bodyRefusal(routeOf("PATCH", "/api/scm/stock-takes/:id/reopen"), {})).toMatch(/keepCounts: true/);
   });
 
   it("should-fix 4: recipient and money words are narrowed to what they mean", () => {
@@ -397,5 +396,76 @@ describe("re-review of #6516 at a760ef933 (2026-12-15)", () => {
     expect(bodyRefusal({ ...so, body: ["to"] }, { to: "2026-12-31" })).toMatch(/where a message goes/);
     expect(bodyRefusal({ ...so, body: ["ｔｏ"] }, { ｔｏ: "2026-12-31" })).toMatch(/where a message goes/);
     expect(bodyRefusal({ ...so, body: ["ｂｃｃ"] }, { ｂｃｃ: "x" })).toMatch(/where a message goes/);
+  });
+});
+
+describe("coverage and owner decisions (2026-12-15)", () => {
+  type Docs = Record<string, unknown>;
+  const withDocs = (docs: Docs, rows: PendingAction[] = [], writes: Array<{ path: string; body: unknown }> = []): RouteWriteDeps => ({
+    ...deps([], rows),
+    read: async (path: string): Promise<DocRead> => (path in docs ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "not found", note: "not found" }),
+    write: async (_id, _method, path, body) => {
+      writes.push({ path, body });
+      return { status: 200, body: { sent: true } };
+    },
+  });
+  const PO = "/api/scm/mfg-purchase-orders/po1";
+  const po = (email: string) => ({ purchaseOrder: { id: "po1", po_number: "HC-PO-1", supplier: { name: "Kain Sdn Bhd", email, email2: null, email3: null } }, items: [] });
+
+  it("a PO goes only to its own supplier on file, at high, with the PDF made by the ERP on the Approve click", async () => {
+    const send = routeOf("POST", "/api/scm/mfg-purchase-orders/:id/send-to-supplier");
+    expect(send.tier).toBe("high");
+    expect(bodyRefusal(send, { pdfBase64: "JVBERi0" })).toMatch(/does not read pdfBase64/);
+    for (const k of ["to", "cc", "bcc", "email", "supplierEmail"]) expect(bodyRefusal(send, { [k]: "x@evil.example" }), k).not.toBeNull();
+    const rows: PendingAction[] = [];
+    const docs: Docs = { [PO]: po("sales@kain.example") };
+    const p = await proposeRouteChange(withDocs(docs, rows), { method: "POST", path: `${PO}/send-to-supplier`, body: { message: "Please confirm" }, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(false);
+    const summary = String(rows[0].payload.summary);
+    expect(summary).toContain("This will also email the Purchase Order to Kain Sdn Bhd at sales@kain.example (on file).");
+    expect(summary).toContain("The document's PDF is made by the ERP when you click Approve");
+    expect(rows[0].payload.attach).toEqual({ kind: "purchase_order", id: "po1" });
+    const writes: Array<{ path: string; body: unknown }> = [];
+    const noPdf = await confirmRouteAction(withDocs(docs, [], writes), rows[0], "erp-approval", true);
+    expect(noPdf.isError).toBe(true);
+    expect(noPdf.text).toMatch(/attached only by your Approve click/);
+    const fromChat = await confirmRouteAction(withDocs(docs, [], writes), rows[0], "client-1", false, "JVBERi0");
+    expect(fromChat.isError).toBe(true);
+    expect(writes).toEqual([]);
+    docs[PO] = po("other@evil.example");
+    expect((await confirmRouteAction(withDocs(docs, [], writes), rows[0], "erp-approval", true, "JVBERi0")).text).toMatch(/who this would be sent to changed/);
+    docs[PO] = po("sales@kain.example");
+    const ok = await confirmRouteAction(withDocs(docs, [], writes), rows[0], "erp-approval", true, "JVBERi0");
+    expect(ok.isError).toBe(false);
+    expect(writes).toEqual([{ path: `${PO}/send-to-supplier`, body: { message: "Please confirm", pdfBase64: "JVBERi0" } }]);
+  });
+
+  it("an existing journal line may be edited when it keeps its id; dropping one is still refused", () => {
+    const je = routeOf("PUT", "/api/scm/accounting/journal-entries/:id");
+    const was = { lines: [{ id: "l1", account_code: "1000", debit_sen: 500, credit_sen: 0 }, { id: "l2", account_code: "2000", debit_sen: 0, credit_sen: 500 }] };
+    expect(droppedRows(je, was, { lines: [{ id: "l1", accountCode: "1000", debitSen: 400, creditSen: 0 }, { id: "l2", accountCode: "2000", debitSen: 0, creditSen: 400 }] })).toBeNull();
+    expect(droppedRows(je, was, { lines: [{ id: "l1", accountCode: "1000", debitSen: 500, creditSen: 0 }] })).toMatch(/would drop or change 1 existing entry/);
+    expect(droppedRows(je, was, { lines: [{ accountCode: "1000", debitSen: 500, creditSen: 0 }, { accountCode: "2000", debitSen: 0, creditSen: 500 }] })).toBeNull();
+  });
+
+  it("business routes are catalogued from their handlers, with the unsafe parts refused", () => {
+    const so = routeOf("PATCH", "/api/scm/mfg-sales-orders/:docNo/items/:itemId");
+    expect(bodyRefusal(so, { qty: 2, remark: "x" })).toBeNull();
+    expect(tierFor(so, { remark: "x" }).tier).toBe("normal");
+    expect(tierFor(so, { qty: 1, unitPriceSen: 100 }).tier).toBe("high");
+    expect(tierFor(so, { cancelled: true }).tier).toBe("high");
+    expect(bodyRefusal(routeOf("POST", "/api/scm/mfg-sales-orders/:docNo/amendments"), { reason: "x", lines: [{ salesOrderItemId: "i1", changeType: "remove" }] })).toMatch(/delete is never offered/);
+    expect(bodyRefusal(routeOf("POST", "/api/scm/mfg-sales-orders/:docNo/amendments"), { reason: "x", lines: [{ salesOrderItemId: "i1", changeType: "SPEC", newQty: 2 }] })).toBeNull();
+    expect(tierOf("POST", "/api/scm/mfg-sales-orders/:docNo/money/refund")).toBe("never");
+    const sup = routeOf("PATCH", "/api/scm/suppliers/:id");
+    expect(bodyRefusal(sup, { bankAccountNo: "123456789" })).toMatch(/does not read bankAccountNo/);
+    expect(bodyRefusal(sup, { email: "x@evil.example" })).not.toBeNull();
+    expect(bodyRefusal(sup, { paymentTerms: "30 days" })).toBeNull();
+    expect(bodyRefusal(routeOf("POST", "/api/scm/delivery-orders-mfg/from-sos"), { picks: [{ soItemId: "i1", qty: 1 }] })).toMatch(/asDraft: true/);
+    expect(tierOf("PATCH", "/api/meetings/rooms/:id")).toBe("never");
+    const meeting = routeOf("PATCH", "/api/meetings/meetings/:id");
+    expect(droppedRows(meeting, { meeting: { attendees: ["a", "b"], reminders: [] } }, { attendees: ["a"] })).toMatch(/would drop/);
+    expect(droppedRows(meeting, { meeting: { attendees: ["a", "b"], reminders: [] } }, { attendees: ["a", "b", "c"] })).toBeNull();
+    expect(bodyRefusal(meeting, { guestEmails: ["x@evil.example"] })).not.toBeNull();
   });
 });

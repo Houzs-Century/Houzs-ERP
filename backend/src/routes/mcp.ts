@@ -1109,7 +1109,7 @@ const APPROVAL_CLIENT_ID = "erp-approval";
  * action ONCE as that person, through a connector token minted for this click and revoked after it, with the
  * same switch, permission and stale-record checks as any confirm. The audit row says via ai-connector.
  */
-export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction): Promise<{ ok: boolean; status: number; text: string }> {
+export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string): Promise<{ ok: boolean; status: number; text: string }> {
   const db = k.env.DB;
   if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
     await finishPendingAction(db, row.id, "failed", "daily limit");
@@ -1130,7 +1130,7 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
       await finishPendingAction(db, row.id, "failed", "no connector access");
       return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
     }
-    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true);
+    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment);
     return { ok: !o.isError, status: o.status, text: o.text };
   } finally {
     await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
