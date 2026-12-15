@@ -42,7 +42,7 @@ import { isDsBatch, isDsCondition, type DsCondition } from '../lib/dead-stock-ta
 import { createStockTransfer } from './stock-transfers';
 import { isConsignmentLotSource } from '../lib/inventory-movements';
 import { cachedDeadStockRows } from './procurement-overview';
-import { loadDeadWhy, firstSeenDead, wantedLines, deadSeenKey, type PieceSource, type WantedLine } from '../lib/dead-stock-pieces';
+import { loadDeadWhy, firstSeenDead, wantedLines, deadSeenKey, seenBaselineDay, newSinceDay, type PieceSource, type WantedLine } from '../lib/dead-stock-pieces';
 import type { DeadWhy } from '../lib/dead-stock-why';
 import { locationKindOf } from '../lib/procurement-period';
 
@@ -187,7 +187,7 @@ deadStock.get('/tags', async (c) => {
 export type DeadPieceView = {
   key: string; warehouseId: string; warehouseCode: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
   batchNo: string | null; qty: number; unitCostSen: number | null; receivedAt: string | null; idleDays: number | null;
-  racks: string[]; consignment: boolean;
+  racks: string[]; consignment: boolean; acOpening: boolean;
   why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
 };
 
@@ -244,6 +244,7 @@ deadStock.get('/pieces', async (c) => {
         batchNo: l.batch_no, qty, unitCostSen: l.unit_cost_sen, receivedAt: rec,
         idleDays: rec ? Math.round((today - Date.parse(`${rec}T00:00:00Z`)) / 86400000) : null,
         racks: rackLabels, consignment: isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no),
+        acOpening: (l.source_doc_type ?? '').toUpperCase() === 'AC_CUTOVER',
       });
     }
   }
@@ -261,10 +262,11 @@ deadStock.get('/pieces', async (c) => {
     firstSeenDead(raw, co.companyId, pieces.map((p) => deadSeenKey(p.warehouseCode, p.itemCode, p.variantKey))),
     wantedLines(raw, co.companyId, [...codes, ...tags.map((t) => t.item_code)]),
   ]);
+  const baseline = await seenBaselineDay(raw, co.companyId).catch(() => null);
   pieces.forEach((p, i) => {
     const src = sources[i]!;
     p.why = why.get(src.key) ?? [];
-    p.firstSeen = seen.get(deadSeenKey(p.warehouseCode, p.itemCode, p.variantKey)) ?? null;
+    p.firstSeen = newSinceDay(seen.get(deadSeenKey(p.warehouseCode, p.itemCode, p.variantKey)) ?? null, baseline);
     p.wanted = wanted.get(`${p.itemCode}|${canonicalVariantKey(p.variantKey)}`) ?? [];
   });
   const ds: Record<string, { why: DeadWhy[]; wanted: WantedLine[] }> = {};

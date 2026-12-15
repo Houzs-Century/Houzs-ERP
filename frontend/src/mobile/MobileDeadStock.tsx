@@ -2,7 +2,7 @@
    desktop page, as cards, with the DS piece actions. Numbering many pieces at
    once and Add stock stay on the desktop page. */
 import { useMemo, useState } from "react";
-import { useDeadPieces, useDsTags, fmtSen, conditionLabel, DS_CONDITIONS, type DeadPiece, type DsCondition, type DsTag } from "../vendor/scm/lib/dead-stock-queries";
+import { useDeadPieces, useDsTags, fmtSen, pieceNumberLabel, conditionLabel, DS_CONDITIONS, type DeadPiece, type DsCondition, type DsTag } from "../vendor/scm/lib/dead-stock-queries";
 import { variantKeyLabel } from "../vendor/scm/lib/variant-key-label";
 import { useDsPrint } from "../vendor/scm/lib/ds-print";
 import { AllocateButton, ChangeRackButton, EditValueButton } from "../pages/scm-v2/ds/DsActions";
@@ -16,7 +16,7 @@ const PieceCard = ({ p }: { p: DeadPiece }) => (
     <div className="so-row-head">
       <div>
         <div className="so-row-name">{p.itemCode}</div>
-        <div style={{ fontSize: 10.5, color: "var(--mut)", fontWeight: 600, marginTop: 2 }}>{p.batchNo ?? "No batch"} · {p.warehouseCode} · {p.racks.join(", ") || "no rack"}</div>
+        <div style={{ fontSize: 10.5, color: "var(--mut)", fontWeight: 600, marginTop: 2 }}>{pieceNumberLabel(p)} · {p.warehouseCode} · {p.racks.join(", ") || "no rack"}</div>
       </div>
       <span className="spill">NO NUMBER</span>
     </div>

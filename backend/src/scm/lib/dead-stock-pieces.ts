@@ -94,6 +94,22 @@ export async function firstSeenDead(sb: any, companyId: number, keys: readonly s
   return out;
 }
 
+/** The company's first stamping day. Everything stamped that day was already
+ *  dead when the sweep started (a baseline), so it is never "new" (owner review
+ *  2026-12-16). Null before the first stamp. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+export async function seenBaselineDay(sb: any, companyId: number): Promise<string | null> {
+  const { data, error } = await scopeToCompanyId(sb.from('dead_stock_seen').select('first_seen'), companyId)
+    .order('first_seen', { ascending: true }).limit(1);
+  if (error) throw new Error(`dead first-seen baseline read failed: ${error.message}`);
+  const row = ((data ?? []) as Array<{ first_seen: string }>).at(0);
+  return row ? String(row.first_seen).slice(0, 10) : null;
+}
+
+/** PURE. The day a piece counts as new from, or null when it was dead at the baseline. */
+export const newSinceDay = (firstSeen: string | null, baseline: string | null): string | null =>
+  firstSeen && baseline && firstSeen > baseline ? firstSeen : null;
+
 /** Open order lines (live, Processing Date set, not on hold, not yet READY) of
  *  these items, by `item|canonical variant`, earliest delivery first. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around

@@ -22,8 +22,8 @@ Page `/scm/dead-stock` (Inventory), phone screen `dead-stock`. One DS number per
 - Write off posts a stock adjustment (-1, DAMAGE or WRITEOFF) at the lot cost. The adjustment route refuses a decrease on a DS piece an order holds.
 - Return to supplier: needs a PO behind the piece (its source batch is a PO number of the company) and FREE status. It posts a same-warehouse transfer that takes the DS number off (back to the PO batch), voids the tag, then opens the purchase return for that PO. Permission `scm.warehouse.transfers` plus the purchase return's own.
 - Racks are real `scm.warehouse_racks` rows; every rack change writes the rack ledger.
-- Why dead: from the piece's own documents only; "Unknown" when nothing proves a cause.
-- New this week: `dead_stock_seen.first_seen`, one row per (warehouse, item, variant) of the dead list, inserted by the 15-minute Procurement Overview cron (and on a page read); never moved.
+- Why dead: from the piece's own documents only; "Unknown" when nothing proves a cause. A lot from the AutoCount cut-over (`AC_CUTOVER`) is "Opening stock from AutoCount (before the ERP)" and shows "AC opening" in the Number column.
+- New this week: `dead_stock_seen.first_seen`, one row per (warehouse, item, variant) of the dead list, inserted by the 15-minute Procurement Overview cron (and on a page read); never moved. The company's first stamping day is the baseline: a piece stamped that day was already dead and is never counted as new.
 - Now wanted: open SO lines (same rules as Allocate) for the same item and canonical variant.
 - Transfer button reuses MRP transfer suggestions (`/mrp/transfer-suggestions/approve`), company 1 only, same rules as MRP.
 

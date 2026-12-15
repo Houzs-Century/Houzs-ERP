@@ -9,7 +9,7 @@ import { variantKeyLabel } from '../../../vendor/scm/lib/variant-key-label';
 import { useCreateStockTransfer } from '../../../vendor/scm/lib/stock-queries';
 import { authedFetch } from '../../../vendor/scm/lib/authed-fetch';
 import { todayMyt } from '../../../vendor/scm/lib/dates';
-import { useDeadPieces, useDsTags, useDsChangeRack, fmtSen, conditionLabel, DS_CONDITIONS, type DeadPiece, type DsCondition, type DsTag } from '../../../vendor/scm/lib/dead-stock-queries';
+import { useDeadPieces, useDsTags, useDsChangeRack, fmtSen, fmtCount, pieceNumberLabel, conditionLabel, DS_CONDITIONS, type DeadPiece, type DsCondition, type DsTag } from '../../../vendor/scm/lib/dead-stock-queries';
 import { writeLineExportFile, type LineExportMatrix } from '../../../components/dataTableLineExport';
 import { useDsPrint } from '../../../vendor/scm/lib/ds-print';
 import { mrpViews, rowBelongsToView } from '../mrp-views';
@@ -49,7 +49,7 @@ export function exportMatrix(rows: ReadonlyArray<{ kind: 'piece'; p: DeadPiece }
     header: ['Number', 'Was batch', 'Item', 'Name', 'Category', 'Variant', 'Warehouse', 'Rack', 'Qty', 'Value (RM)', 'Status', 'Condition', 'Why dead', 'Sales order', 'Delivery order'],
     formats: ['text', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'number', 'money', 'text', 'text', 'text', 'text', 'text'],
     body: rows.map((r) => (r.kind === 'piece'
-      ? [r.p.batchNo ?? 'No batch', null, r.p.itemCode, r.p.productName, r.p.category, variantKeyLabel(r.p.variantKey, '(no variant)'), r.p.warehouseCode,
+      ? [pieceNumberLabel(r.p), null, r.p.itemCode, r.p.productName, r.p.category, variantKeyLabel(r.p.variantKey, '(no variant)'), r.p.warehouseCode,
         r.p.racks.join(', ') || null, r.p.qty, ((r.p.unitCostSen ?? 0) * r.p.qty) / 100, 'NO NUMBER', null, whyOf(r), r.p.wanted.map((w) => w.soDocNo).join(', ') || null, null]
       : [r.t.dsNo, r.t.sourceBatchNo, r.t.itemCode, r.t.productName, r.t.category, variantKeyLabel(r.t.variantKey, '(no variant)'), r.t.warehouseCode,
         r.t.rackLabel, Math.max(0, r.t.onHand), r.t.unitCostSen == null ? null : (r.t.unitCostSen * Math.max(0, r.t.onHand)) / 100, r.t.status,
@@ -126,6 +126,7 @@ export function DeadExtraStock() {
   const count = (s: StatusTab) => catRows.filter((r) => s === 'ALL' || rowStatus(r) === s).length;
   const kpi = {
     none: catRows.reduce((n, r) => n + (r.kind === 'piece' ? r.p.qty : 0), 0),
+    noneLines: catRows.filter((r) => r.kind === 'piece').length,
     free: catRows.filter((r) => r.kind === 'ds' && r.t.status === 'FREE').length,
     matched: catRows.filter((r) => r.kind === 'ds' && r.t.status === 'MATCHED').length,
     value: catRows.reduce((n, r) => n + rowValue(r), 0),
@@ -238,16 +239,16 @@ export function DeadExtraStock() {
       </p>
 
       <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }} role="tablist" aria-label="Category">
-        <button type="button" style={tab(cat === 'all')} onClick={() => setParam('cat', null)}>All · {allTotal.n} · {fmtSen(allTotal.value)}</button>
+        <button type="button" style={tab(cat === 'all')} onClick={() => setParam('cat', null)}>All · {fmtCount(allTotal.n)} lines · {fmtSen(allTotal.value)}</button>
         {catTotals.map(({ v, n, value }) => (
           <button key={v.value} type="button" style={tab(cat === v.value)} onClick={() => setParam('cat', v.value)}>
-            {v.label} · {n} · {fmtSen(value)}
+            {v.label} · {fmtCount(n)} lines · {fmtSen(value)}
           </button>
         ))}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 'var(--space-3)' }}>
-        {([['No DS number yet', String(kpi.none)], ['DS free', String(kpi.free)], ['DS matched to SO', String(kpi.matched)], ['Value on hand', fmtSen(kpi.value)]] as const).map(([k, v]) => (
+        {([['No DS number yet', `${fmtCount(kpi.noneLines)} lines · ${fmtCount(kpi.none)} pcs`], ['DS free', String(kpi.free)], ['DS matched to SO', String(kpi.matched)], ['Value on hand', fmtSen(kpi.value)]] as const).map(([k, v]) => (
           <div key={k} className={styles.card} style={{ padding: 'var(--space-3)' }}>
             <div style={{ fontSize: 'var(--fs-11)', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--fg-muted)' }}>{k}</div>
             <div style={{ fontSize: 'var(--fs-20, 20px)', fontWeight: 700 }}>{v}</div>
@@ -257,7 +258,7 @@ export function DeadExtraStock() {
 
       <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
         <button type="button" style={tab(flag === 'new')} onClick={() => setParam('flag', flag === 'new' ? null : 'new')}>
-          New this week · {newRows.length} · {fmtSen(newRows.reduce((n, r) => n + rowValue(r), 0))}
+          New this week · {fmtCount(newRows.length)} lines · {fmtSen(newRows.reduce((n, r) => n + rowValue(r), 0))}
         </button>
         <button type="button" style={tab(flag === 'wanted')} onClick={() => setParam('flag', flag === 'wanted' ? null : 'wanted')}>
           Now wanted by an order · {wantedRows.length}
@@ -308,7 +309,7 @@ export function DeadExtraStock() {
                         onChange={() => toggle(tickedPieces, r.p.key, setTickedPieces)} aria-label={`Tick ${r.p.itemCode} ${r.p.batchNo ?? ''}`}
                         title={r.p.consignment ? 'Consignment stock stays the supplier\'s and cannot get a DS number' : undefined} />
                     </td>
-                    <td style={{ fontFamily: 'var(--font-mono)' }}>{r.p.batchNo ?? 'No batch'}</td>
+                    <td style={{ fontFamily: 'var(--font-mono)' }}>{pieceNumberLabel(r.p)}</td>
                     <td><span style={{ fontFamily: 'var(--font-mono)' }}>{r.p.itemCode}</span><div className={styles.muted}>{r.p.productName}</div></td>
                     <td>{variantKeyLabel(r.p.variantKey, '(no variant)')}</td>
                     <td>{r.p.warehouseCode}</td>
@@ -413,7 +414,7 @@ export function DeadExtraStock() {
                 <tr key={p.key}>
                   <td style={{ fontFamily: 'var(--font-mono)' }}>{p.itemCode}</td>
                   <td>{variantKeyLabel(p.variantKey, '(no variant)')}</td>
-                  <td style={{ fontFamily: 'var(--font-mono)' }}>{p.batchNo ?? 'No batch'}</td>
+                  <td style={{ fontFamily: 'var(--font-mono)' }}>{pieceNumberLabel(p)}</td>
                   <td>{p.warehouseCode}</td>
                   <td style={{ textAlign: 'right' }}>{p.qty}</td>
                   <td><LineRackSelect warehouseId={p.warehouseId} value={racks[p.key] ?? null} onChange={(id) => setRacks((m) => ({ ...m, [p.key]: id }))} ariaLabel={`Rack for ${p.itemCode}`} /></td>

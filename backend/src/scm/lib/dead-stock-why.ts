@@ -7,7 +7,8 @@
 export type WhyDoc = { type: 'SO' | 'PO' | 'GRN' | 'DR' | 'ST' | 'SA' | 'STK'; no: string; id: string | null };
 export type WhyCause =
   | 'SO cancelled' | 'SO spec changed' | 'SO qty reduced' | 'GRN over-received' | 'Stock take found'
-  | 'Adjustment found' | 'Customer return' | 'Display piece back' | 'Stock PO with no order' | 'No variant' | 'Unknown';
+  | 'Adjustment found' | 'Customer return' | 'Display piece back' | 'Stock PO with no order' | 'No variant' | 'Unknown'
+  | 'Opening stock from AutoCount (before the ERP)';
 export type DeadWhy = { cause: WhyCause; docs: WhyDoc[] };
 
 /** What the piece's history says, gathered by the route. */
@@ -31,6 +32,7 @@ export function deadWhy(e: WhyEvidence): DeadWhy[] {
   const out: DeadWhy[] = [];
   const t = (e.sourceDocType ?? '').toUpperCase();
   const src = (type: WhyDoc['type']): WhyDoc[] => (e.sourceDocNo ? [{ type, no: e.sourceDocNo, id: e.sourceDocId }] : []);
+  if (t === 'AC_CUTOVER') out.push({ cause: 'Opening stock from AutoCount (before the ERP)', docs: [] });
   if (t === 'STOCK_TAKE') out.push({ cause: 'Stock take found', docs: src('STK') });
   if (t === 'ADJUSTMENT') out.push({ cause: 'Adjustment found', docs: src('SA') });
   if (DR_TYPES.has(t)) out.push({ cause: 'Customer return', docs: src('DR') });

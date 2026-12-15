@@ -7,6 +7,7 @@ import { buildTransferPayload } from './stock-transfer-atomic';
 import { labelPooledDs } from './ds-pool-label';
 import { concreteDsFor, dsSetBatchOf, virtualizeDsLots, virtualizeSofaStock } from './ds-sofa-sets';
 import { deadWhy, type WhyEvidence } from './dead-stock-why';
+import { newSinceDay } from './dead-stock-pieces';
 import { applyHandDsAllocations, batchColumnTarget, type HardBoundBatchInputs } from './hard-bound-batch-binding';
 
 describe('DS numbers', () => {
@@ -172,5 +173,19 @@ describe('deadWhy', () => {
     expect(deadWhy({ ...base, sourceDocType: 'STOCK_TRANSFER', sourceDocNo: 'ST-1', transferFromDisplay: true })[0]!.cause).toBe('Display piece back');
     expect(deadWhy({ ...base, sourceDocType: 'STOCK_TRANSFER', sourceDocNo: 'ST-1' })[0]!.cause).toBe('Unknown');
     expect(deadWhy({ ...base, lacksVariant: true })[0]!.cause).toBe('No variant');
+  });
+});
+
+describe('AutoCount opening stock and the first-seen baseline (owner review 2026-12-16)', () => {
+  const base: WhyEvidence = { lacksVariant: false, sourceDocType: 'AC_CUTOVER', sourceDocNo: null, sourceDocId: null, transferFromDisplay: false, po: null };
+  it('names AutoCount opening stock instead of Unknown, and keeps No variant beside it', () => {
+    expect(deadWhy(base).map((w) => w.cause)).toEqual(['Opening stock from AutoCount (before the ERP)']);
+    expect(deadWhy({ ...base, lacksVariant: true }).map((w) => w.cause)).toEqual(['Opening stock from AutoCount (before the ERP)', 'No variant']);
+  });
+  it('a piece stamped on the first stamping day is never new; a later one is', () => {
+    expect(newSinceDay('2026-12-15', '2026-12-15')).toBeNull();
+    expect(newSinceDay('2026-12-17', '2026-12-15')).toBe('2026-12-17');
+    expect(newSinceDay(null, '2026-12-15')).toBeNull();
+    expect(newSinceDay('2026-12-15', null)).toBeNull();
   });
 });

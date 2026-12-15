@@ -29,9 +29,15 @@ export type DsTagDetail = { tag: DsTag; productMasterName: string | null; histor
 export type DeadPiece = {
   key: string; warehouseId: string; warehouseCode: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
   batchNo: string | null; qty: number; unitCostSen: number | null; receivedAt: string | null; idleDays: number | null;
-  racks: string[]; consignment: boolean;
+  racks: string[]; consignment: boolean; acOpening: boolean;
   why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
 };
+
+/** A count with thousands separators, as the page shows lines and pieces. */
+export const fmtCount = (n: number): string => n.toLocaleString('en-MY');
+
+/** The Number column of a piece with no DS number yet. */
+export const pieceNumberLabel = (p: Pick<DeadPiece, 'batchNo' | 'acOpening'>): string => p.batchNo ?? (p.acOpening ? 'AC opening' : 'No batch');
 
 export type WhyDoc = { type: 'SO' | 'PO' | 'GRN' | 'DR' | 'ST' | 'SA' | 'STK'; no: string; id: string | null };
 export type DeadWhy = { cause: string; docs: WhyDoc[] };

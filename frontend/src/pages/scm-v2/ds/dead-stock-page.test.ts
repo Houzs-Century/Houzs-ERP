@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { assignGroups, exportMatrix } from './DeadExtraStock';
 import { stickerFields } from '../../../vendor/scm/lib/ds-sticker-pdf';
-import { isDsBatch, type DeadPiece, type DsTag } from '../../../vendor/scm/lib/dead-stock-queries';
+import { isDsBatch, pieceNumberLabel, type DeadPiece, type DsTag } from '../../../vendor/scm/lib/dead-stock-queries';
 
 const piece = (over: Partial<DeadPiece>): DeadPiece => ({
   key: 'k', warehouseId: 'W1', warehouseCode: 'BALAKONG', itemCode: 'CODY-(Q)', variantKey: '', productName: 'Cody', category: 'BEDFRAME',
-  batchNo: 'HC-PO-1', qty: 1, unitCostSen: 45000, receivedAt: null, idleDays: 120, racks: ['L8.2'], consignment: false,
+  batchNo: 'HC-PO-1', qty: 1, unitCostSen: 45000, receivedAt: null, idleDays: 120, racks: ['L8.2'], consignment: false, acOpening: false,
   why: [], firstSeen: null, wanted: [], ...over,
 });
 
@@ -37,5 +37,10 @@ describe('Dead & Extra Stock', () => {
   it('knows a DS batch from a PO batch', () => {
     expect(isDsBatch('2990-DS014')).toBe(true);
     expect(isDsBatch('2990-PO-2610-050')).toBe(false);
+  });
+  it('labels a piece with no batch from AutoCount opening stock as AC opening', () => {
+    expect(pieceNumberLabel({ batchNo: null, acOpening: true })).toBe('AC opening');
+    expect(pieceNumberLabel({ batchNo: null, acOpening: false })).toBe('No batch');
+    expect(pieceNumberLabel({ batchNo: 'HC-PO-1', acOpening: true })).toBe('HC-PO-1');
   });
 });
