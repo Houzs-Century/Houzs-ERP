@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyOverride, ARCHIVE_AS_REMOVE, INSERTS_ROWS, PRUNES_ROWS, beforeReader, DELETE_REASON, DELETE_WORDS, hardNever, heuristicTier, moduleOf, parseGates } from "../scripts/lib/mcp-write-catalog.mjs";
+import { applyOverride, ARCHIVE_AS_REMOVE, INSERTS_ROWS, OVERWRITES_ROWS, PRUNES_ROWS, REMOVES_ROWS, beforeReader, DELETE_REASON, DELETE_WORDS, hardNever, heuristicTier, moduleOf, parseGates } from "../scripts/lib/mcp-write-catalog.mjs";
 import { ARCHIVE_AS_REMOVE as RUNTIME_ARCHIVE_AS_REMOVE, DELETE_REASON as RUNTIME_DELETE_REASON, DELETE_WORDS as RUNTIME_DELETE_WORDS } from "../src/services/mcp-route-catalog";
 import { catalogDrift } from "../scripts/lib/mcp-write-catalog-build.mjs";
 
@@ -103,6 +104,34 @@ describe("newLists only where the handler inserts and prunes nothing (re-review 
     expect(PRUNES_ROWS.test("`codes are not in the product catalog`")).toBe(false);
   });
 
+  it("round 3: catches the eight missed prune forms, and leaves their safe look-alikes alone", () => {
+    const removes = [
+      "const gone = existing.filter((e) => !keep.has(e.id)).map((e) => e.id); await sb.from('x').delete().in('id', gone);",
+      "DELETE FROM pos_items WHERE category <> ALL ($1)",
+      "await sb.from('addons').update({ status: 'inactive' }).eq('id', id)",
+      "await sb.from('addons').update({ deleted_at: new Date().toISOString() }).eq('id', id)",
+      "await sb.from('items').update({ active: true }).filter('id', 'not.in', `(${ids})`)",
+      "await db.update(items).set({ isActive: false })",
+    ];
+    for (const src of removes) expect(REMOVES_ROWS.test(src), src).toBe(true);
+    const overwrites = [
+      "await sb.from('model_free_gifts').update({ gifts: body.gifts }).eq('model_id', id)",
+      "await sb.from('supplier_scan_codes').upsert(rows, { onConflict: 'company_id,code_key' })",
+    ];
+    for (const src of overwrites) expect(OVERWRITES_ROWS.test(src), src).toBe(true);
+    const safe = [
+      "await sb.from('x').delete().eq('id', h.id)",
+      "type Row = { deleted_at: string | null }",
+      "deletedAt: r.deleted_at,",
+      "SET removed_at = NULL WHERE id = ?",
+      "await sb.from('po').update(patch).eq('id', poId).not('status', 'in', DEAD)",
+      "await sb.from('fabric_library').upsert(row, { onConflict: 'id', ignoreDuplicates: true })",
+      "await sb.from('stock_allocation_recompute_queue').upsert({ so: 1 })",
+      "const c = { category: key, active: 0, off: 0 };",
+    ];
+    for (const src of safe) expect(PRUNES_ROWS.test(src), src).toBe(false);
+  });
+
   it("flags keep-categories and special-addons save as pruning, and every declared newLists route inserts and prunes nothing", () => {
     const r = spawnSync(process.execPath, [path.join(backendRoot, "scripts", "gen-mcp-write-catalog.mjs"), "--rows"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     const rows = JSON.parse(r.stdout);
@@ -111,7 +140,19 @@ describe("newLists only where the handler inserts and prunes nothing (re-review 
     expect(row("POST /api/scm/special-addons/save").prunes).toBe(true);
     const declared = rows.filter((x) => x.newLists?.length && x.tier !== "never");
     expect(declared.length).toBeGreaterThan(10);
-    for (const x of declared) expect([x.inserts, x.prunes], `${x.method} ${x.path}`).toEqual([true, false]);
-    for (const x of rows.filter((y) => y.tier !== "never" && y.method === "POST" && !y.path.includes(":"))) expect(x.prunes, `${x.method} ${x.path}`).toBe(false);
+    const reviewed = JSON.parse(fs.readFileSync(path.join(backendRoot, "scripts", "mcp-write-overrides.json"), "utf8")).routes;
+    for (const x of declared) expect([x.inserts, x.prunes && !reviewed[`${x.method} ${x.path}`]?.prunesReviewed], `${x.method} ${x.path}`).toEqual([true, false]);
+    expect(Object.entries(reviewed).filter(([, v]) => v.prunesReviewed).map(([k]) => k).sort()).toEqual(["POST /api/scm/mfg-purchase-orders/from-sos", "POST /api/scm/mfg-sales-orders/:docNo/items"]);
+    const reviewedRemoves = {
+      "POST /api/scm/pwp-codes/reserve": "releases the caller's own surplus reserved codes",
+      "POST /api/scm/mfg-sales-orders": "releases the caller's own reserved promo codes for the cart",
+      "POST /api/scm/accounting/cash-vouchers/link": "rolls back the claims it just made when the link fails",
+      "POST /api/scm/accounting/previous-payments/undo": "an undo (reversal), high",
+      "POST /api/scm/lorry-routes/day": "recomputes derived day routes and drops the stale computed ones",
+      "POST /api/scm/purchase-invoices/from-consignment-sold": "drops billing marks whose invoice was cancelled",
+      "POST /api/users/invite": "the sales-rep sync archives a rep only when the user leaves Sales",
+    };
+    const removing = rows.filter((y) => y.tier !== "never" && y.method === "POST" && !y.path.includes(":") && y.removes).map((y) => `${y.method} ${y.path}`);
+    expect(removing.sort()).toEqual(Object.keys(reviewedRemoves).sort());
   }, 120_000);
 });

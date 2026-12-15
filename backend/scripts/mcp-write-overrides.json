@@ -857,7 +857,8 @@
    "newLists": [
     "picks",
     "soItems"
-   ]
+   ],
+   "prunesReviewed": "the only upsert is the mrp_snapshots cache row (review 2026-12-15)"
   },
   "PUT /api/scm/delivery-orders-mfg/:id/crew": {
    "body": [
@@ -1935,7 +1936,8 @@
   "POST /api/scm/mfg-sales-orders/:docNo/items": {
    "newLists": [
     "variants"
-   ]
+   ],
+   "prunesReviewed": "the only prune is the free-gift reconcile: it deletes system-made free-gift lines the order no longer earns (frozen lines kept), never a line the person added (review 2026-12-15)"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-update": {
    "tier": "never",
@@ -1955,11 +1957,6 @@
    "newLists": [
     "mediaRefs",
     "notifyUserIds"
-   ]
-  },
-  "POST /api/scm/scan-gr/jobs/:id/codes": {
-   "newLists": [
-    "pairs"
    ]
   },
   "POST /api/scm/credit-notes/:id/apply": {
@@ -2106,6 +2103,10 @@
   "PATCH /api/assr/portal/profiles/:id/activate": {
    "tier": "high",
    "reason": "switches the active lead-time profile, deactivating the current one (review 2026-12-15)"
+  },
+  "POST /api/scm/warehouse/transfer": {
+   "tier": "high",
+   "reason": "moves stock between any racks and deletes the source rack row when all of it moves (review 2026-12-15)"
   }
  }
 }

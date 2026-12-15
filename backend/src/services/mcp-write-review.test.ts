@@ -824,3 +824,16 @@ describe("coverage routes after the re-review of #6516 at aa67ff3b6 (2026-12-15)
     expect(droppedRows(routeOf("PUT", "/api/users/:id/brands"), { brands: ["A"] }, { brands: [] })).toBeNull();
   });
 });
+
+describe("round 3 of the #6516 review, applied on the coverage branch (2026-12-15)", () => {
+  it("rack transfer is high; active null is high; fileB64Data and bare base64 are refused", () => {
+    expect(tierOf("POST", "/api/scm/warehouse/transfer")).toBe("high");
+    const presets = routeOf("PATCH", "/api/scm/sofa-combo-presets/:id");
+    expect(tierFor(presets, { active: null }).tier).toBe("high");
+    const po = routeOf("POST", "/api/scm/mfg-purchase-orders");
+    expect(bodyRefusal(po, { items: [{ fileB64Data: "x" }] })).toMatch(/fileB64Data cannot be sent/);
+    expect(bodyRefusal(po, { items: [{ imageData: "iVBORw0KGgo+/".repeat(20) + "==" }] })).toMatch(/imageData cannot be sent/);
+    expect(bodyRefusal(po, { items: [{ remark: "x".repeat(300) }] })).toBeNull();
+    expect(bodyRefusal(po, { items: [{ remark: "A".repeat(150) }] })).toBeNull();
+  });
+});

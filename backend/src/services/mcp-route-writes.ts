@@ -70,8 +70,10 @@ const CREDENTIAL_KEY = /(password|passcode|passwd|^pin$|_pin$|pin_?code|secret|t
 const ACCESS_GRANT_KEY_ANY_MODULE = /^(role|role_?id|roleId|roles|permissions?|page_?access|pageAccess|is_?admin|isAdmin|capabilities|capability)$/i;
 const ADMIN_ACCESS_KEY = /^(status|email)$/i;
 const DELETE_UNDER_ANOTHER_NAME_FLAG = /^(is_?)?(trash|trashed|delete|deleted|remove|removed|archive|archived|hide|hidden)$/i;
-const BINARY_KEY = /(base64|b64)$|^signature/i;
+const BINARY_KEY = /base64|b64|^signature/i;
 const DATA_URI = /^\s*data:|;base64,/i;
+const BARE_BASE64 = /^[A-Za-z0-9+/]{200,}={0,2}$/;
+const fileLike = (v: string): boolean => DATA_URI.test(v) || (BARE_BASE64.test(v) && /[A-Z]/.test(v) && /[a-z]/.test(v) && /[0-9+/]/.test(v));
 const OUTSIDE_LINK_KEY = /(^|_)(url|uri|link|href)$|[a-z](Url|Uri|Link|Href)$|webhook|callback|endpoint/i;
 const DECISION_PATH = /\/([a-z]+-)*(approve|reject)(-[a-z]+)*(\/|$)|\{[^}]*(approve|reject)[^}]*\}/;
 const DECISION_BODY = ["reason", "note", "notes", "remark", "remarks", "comment", "comments"];
@@ -159,7 +161,7 @@ export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   const sends = sendsFor(route, body);
   if (sends.length) return { tier: "high", reason: `it also sends ${sends.map((x) => `${x.what} by ${x.channel}`).join(" and ")} to the party on file` };
   if (route.tier !== "normal") return { tier: route.tier, reason: route.reason };
-  const off = firstKey(body, (k, v) => DEACTIVATE_KEY.test(k) && (v === false || v === 0 || (typeof v === "string" && /^\s*(false|0|no|off)\s*$/i.test(v))));
+  const off = firstKey(body, (k, v) => DEACTIVATE_KEY.test(k) && (v === false || v === null || v === 0 || (typeof v === "string" && /^\s*(false|0|no|off)\s*$/i.test(v))));
   if (off) return { tier: "high", reason: `deactivates the record (${off})` };
   const money = firstKey(body, moneyKey);
   if (money) return { tier: "high", reason: `money (${money})` };
@@ -333,7 +335,7 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   }
   const del = firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) || DELETE_STAMP.test(k)) && v !== false && v !== null);
   if (del) return `${del} cannot be set through the AI: ${DELETE_REASON} (trash, archive or hide included; only false or null is accepted).`;
-  const binary = firstKey(body, (k) => BINARY_KEY.test(k)) ?? firstString(body, (v) => DATA_URI.test(v));
+  const binary = firstKey(body, (k) => BINARY_KEY.test(k)) ?? firstString(body, fileLike);
   if (binary) return `${binary} cannot be sent through the AI: files, signatures and data: URIs are only added by the person in the ERP.`;
   const link = firstKey(body, (k) => OUTSIDE_LINK_KEY.test(k));
   if (link) return `${link} cannot be set through the AI: a URL, webhook or callback points the ERP at another system.`;
@@ -540,7 +542,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id ?? "" } } : {}) };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
