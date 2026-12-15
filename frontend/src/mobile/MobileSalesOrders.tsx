@@ -28,6 +28,8 @@ import { appendSoListFilterParams, useSoListFilters } from "../vendor/scm/lib/so
 import { soDatePresetRange, soTodayYmd } from "../vendor/shared/so-list-filter-model";
 import { MobileSoFilterSheet } from "./MobileSoFilterSheet";
 import { shownDeliveryDate } from "../vendor/scm/lib/shown-delivery-date";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
+import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import "./mobile.css";
 
 type SoRow = {
@@ -38,6 +40,7 @@ type SoRow = {
   branding: string | null; first_item_branding: string | null;
   first_item_category: string | null;
   customer_delivery_date: string | null; amended_delivery_date?: string | null; processing_date: string | null;
+  customer_deliver_by_date?: string | null;
   so_date: string | null; created_at: string | null;
   local_total_sen: number | null; total_revenue_sen: number | null; paid_total_sen: number | null;
   balance_sen: number | null; balance_sen_live: number | null;
@@ -504,6 +507,12 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                     <span style={{ color: "var(--mut2)", fontWeight: 600 }}>Delivery</span>
                     <span className="money" style={{ fontWeight: 600 }}>{dm(shownDeliveryDate(r))}</span>
                   </div>
+                  {r.customer_deliver_by_date && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, fontSize: 11, color: "var(--ink2)" }}>
+                      <span style={{ color: "var(--mut2)", fontWeight: 600 }}>{DELIVER_BEFORE_LABEL}</span>
+                      <MobileDeliverBefore text={dm(r.customer_deliver_by_date)} late={isAfterDeliverBefore(shownDeliveryDate(r), r.customer_deliver_by_date)} style={{ fontWeight: 600 }} />
+                    </div>
+                  )}
                   <FulfilChips row={r} />
                   {/* Line 4b — source PO union + raised POs (desktop PO No.
                       column's mobile twin; owner 2026-08-02, raised arm added

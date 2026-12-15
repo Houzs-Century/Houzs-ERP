@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore, poHeaderDeliverBeforeLate } from "../vendor/scm/lib/deliver-before";
+import { MobileDeliverBefore, MobilePoLineDeliverBefore } from "./MobileDeliverBefore";
+import { useMemo, useState, type ReactNode } from "react";
 import { ConsignmentSoldList, ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerLinksSection } from "../vendor/scm/components/LoanerCards";
 import { ConsignmentSoAction } from "../vendor/scm/components/ConsignmentSoAction";
@@ -134,7 +136,7 @@ function StatusPill({ status, statusDoc }: { status: unknown; statusDoc: StatusD
   );
 }
 
-function Kv({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Kv({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
   return (
     <div>
       <div className="pkv-l">{label}</div>
@@ -297,7 +299,7 @@ type DocMap = {
   subtitle?: (h: any) => string;
   status: (h: any) => unknown;
   statusDoc: StatusDocType | null;
-  meta: (h: any, items: any[]) => Array<[string, string]>;
+  meta: (h: any, items: any[]) => Array<[string, string] | [string, string, boolean]>;
   stats: (h: any) => Array<[string, string, string] | null>;
   line: (it: any) => { name: string; sub?: string; remark?: string | null; qty: unknown; unitSen: unknown; amountSen: unknown };
   notice?: (h: any, items: any[]) => string | null;
@@ -318,6 +320,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     meta: (h) => [
       ["DO Date", dmy(h.do_date)],
       ["Delivery", dmy(h.customer_delivery_date ?? h.expected_delivery_at)],
+      [DELIVER_BEFORE_LABEL, dmy(h.customer_deliver_by_date), isAfterDeliverBefore(h.customer_delivery_date ?? h.expected_delivery_at, h.customer_deliver_by_date)],
       ["Phone", formatPhone(firstOf(h.phone))],
       // The DO's own warehouse (stored at create), else the order's branch text for an older DO (owner 2026-09-07, header-level).
       ["Ship-from", firstOf(h.warehouse_code, h.sales_location)],
@@ -429,9 +432,10 @@ const DOC_MODULES: Record<string, DocMap> = {
     title: (h) => firstOf(nested(h.supplier)?.name, h.po_number),
     subtitle: (h) => firstOf(nested(h.supplier)?.code) === "—" ? "" : firstOf(nested(h.supplier)?.code),
     status: (h) => h.status, statusDoc: "po",
-    meta: (h) => [
+    meta: (h, items) => [
       ["PO Date", dmy(h.po_date)],
       ["Expected", dmy(h.expected_at)],
+      [DELIVER_BEFORE_LABEL, dmy(h.customer_deliver_by_date), poHeaderDeliverBeforeLate(h, items)],
       ["Supplier", firstOf(nested(h.supplier)?.code)],
       ["Contact", firstOf(nested(h.supplier)?.contact_person, nested(h.supplier)?.phone)],
       ["Currency", firstOf(h.currency)],
@@ -1376,7 +1380,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
           docNo={map.eyebrow(header)}
           rows={[
             { label: "Customer", value: map.title(header) },
-            ...meta.slice(0, 4).map(([label, value]) => ({ label, value })),
+            ...meta.filter((m) => m.length === 2).slice(0, 4).map(([label, value]) => ({ label, value })),
             { label: "Items", value: `${items.length} line${items.length === 1 ? "" : "s"}` },
           ]}
           {...print.handlers}
@@ -1390,8 +1394,9 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
           <div style={cancelled ? { opacity: 0.55, pointerEvents: "none" } : undefined}>
             {meta.length > 0 && (
               <div className="pgrid2" style={{ marginBottom: 13 }}>
-                {meta.map(([label, value]) => (
-                  <Kv key={label} label={label} value={value} mono={/date|phone|reference|currency|received|expected|submitted|due/i.test(label)} />
+                {meta.map(([label, value, late]) => (late === undefined
+                  ? <Kv key={label} label={label} value={value} mono={/date|phone|reference|currency|received|expected|submitted|due/i.test(label)} />
+                  : <Kv key={label} label={label} value={<MobileDeliverBefore text={value} late={late} style={null} />} mono />
                 ))}
               </div>
             )}
@@ -1446,7 +1451,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
                   : null;
                 const delivered = coverageType ? (deliveredMap.get(code) ?? []) : undefined;
                 const provenance = coverageType ? (provByCode.get(code) ?? []) : undefined;
-                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} sourceChains={isDo ? ((it?.source_chains as SourceChain[] | undefined) ?? []) : undefined} nav={flowNav} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}<MobileTransferLineRack moduleKey={moduleKey} header={header} line={it ?? {}} lines={items} onSaved={invalidate} /></>} />;
+                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} sourceChains={isDo ? ((it?.source_chains as SourceChain[] | undefined) ?? []) : undefined} nav={flowNav} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{moduleKey === "mfg-purchase-orders" && <MobilePoLineDeliverBefore line={it ?? {}} header={header ?? {}} format={dmy} />}{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}<MobileTransferLineRack moduleKey={moduleKey} header={header} line={it ?? {}} lines={items} onSaved={invalidate} /></>} />;
               }) : <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", padding: "9px 0" }}>No line items.</div>)}
             </div>
             {!isLoading && !error && id && <MobileAddLine moduleKey={moduleKey} docId={id} header={header} onAdded={invalidate} />}

@@ -47,6 +47,7 @@ import {
 } from "../lib/si-outstanding-summary";
 import { reduceAgingSnapshot, type AgingMvRow } from "../lib/ar-aging";
 import { stampSoRefs } from "../lib/so-ref-lookup";
+import { stampDeliverBeforeFromSoAllowed } from "../lib/so-deliver-before";
 
 export const outstanding = new Hono<{ Bindings: Env; Variables: Variables }>();
 outstanding.use("*", supabaseAuth);
@@ -158,6 +159,7 @@ outstanding.get("/po-lines", async (c) => {
   const viewRows = (data ?? []) as Array<Record<string, unknown>>;
   const est = await resolvePoEstimateDates(sb, (q) => scopeToAllowedCompanies(q, c), viewRows);
   if (est.error) return c.json({ error: "load_failed", reason: est.error }, 500);
+  await stampDeliverBeforeFromSoAllowed(sb, c, viewRows);
   const codes = companyCodeMap(c);
   const rows = viewRows.map((r) => {
     const [d1, d2, d3] = est.byLineId.get(String(r.po_item_id ?? "")) ?? [null, null, null];
