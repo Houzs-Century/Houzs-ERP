@@ -1173,7 +1173,8 @@ export const settlementConfirmMatched = guard(async (c) => {
       unlinked.map((r) => ({ lineNo: r.line_no, txnDate: String(r.txn_date).slice(0, 10), ref: r.ref, grossSen: Number(r.gross_sen), feeSen: Number(r.fee_sen), netSen: Number(r.net_sen) })),
       cands.payments,
       settled.keys,
-      [], [], // neither is ever MATCHED: a QR line, a sale keyed under another bank
+      [],
+      cands.otherBank,
     )) {
       if (d.bucket !== 'MATCHED' || d.matched.length === 0) continue;
       const rowId = byLine.get(d.row.lineNo);

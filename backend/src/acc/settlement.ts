@@ -274,7 +274,7 @@ export async function loadPaymentCandidates(
       : couldBeAcquirers(String(r.method), r.merchant_provider as string | null, names));
   const wanted = opts.online || opts.cash ? [] : [...new Set(refs.map((r) => String(r ?? '').trim()).filter(Boolean))];
   const wantedRefs = new Set(wanted.map(normRef));
-  const elsewhere = (r: Record<string, any>): boolean => wantedRefs.has(normRef(r.approval_code as string | null))
+  const elsewhere = (r: Record<string, unknown>): boolean => wantedRefs.has(normRef(r.approval_code as string | null))
     && keyedUnderAnother(String(r.method), r.merchant_provider as string | null, names);
 
   /* The window is read WHOLE and filtered here, not by `.eq('merchant_provider',
@@ -383,14 +383,14 @@ export async function loadPaymentCandidates(
     const p = r.merchant_provider == null ? '' : String(r.merchant_provider).trim();
     return p === '' ? null : p;
   };
-  const candidatesOf = (soRows: Array<Record<string, any>>, siRows: Array<Record<string, any>>): PaymentCandidate[] => [
+  const candidatesOf = (soRows: Array<Record<string, unknown>>, siRows: Array<Record<string, unknown>>): PaymentCandidate[] => [
     ...soRows.filter((r) => !cancelledDocs.has(String(r.so_doc_no ?? ''))).map((r): PaymentCandidate => ({
       source: 'SOPAY',
       id: String(r.id),
       docNo: String(r.so_doc_no ?? ''),
       paidOn: isoDay(r.paid_at),
       amountSen: Number(r.amount_sen ?? 0),
-      approvalCode: r.approval_code ?? null,
+      approvalCode: (r.approval_code as string | null | undefined) ?? null,
       customerName: customerOf.get(`SO:${String(r.so_doc_no ?? '')}`) ?? null,
       recordedById: (r.collected_by ?? r.created_by ?? null) as string | null,
       merchantProvider: tagOf(r),
@@ -403,7 +403,7 @@ export async function loadPaymentCandidates(
       docNo: customerOf.get(`SI#:${String(r.sales_invoice_id ?? '')}`) ?? String(r.sales_invoice_id ?? ''),
       paidOn: isoDay(r.paid_at),
       amountSen: Number(r.amount_sen ?? 0),
-      approvalCode: r.approval_code ?? null,
+      approvalCode: (r.approval_code as string | null | undefined) ?? null,
       customerName: customerOf.get(`SI:${String(r.sales_invoice_id ?? '')}`) ?? null,
       recordedById: (r.collected_by ?? r.created_by ?? null) as string | null,
       merchantProvider: tagOf(r),

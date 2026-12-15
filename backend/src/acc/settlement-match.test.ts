@@ -11,8 +11,6 @@ import { describe, it, expect } from 'vitest';
 import { matchStatement as decide, recordedNotArrived, listOnce, UNTAGGED_LIST, type PaymentCandidate, type MatchConfig } from './settlement-match';
 import type { ParsedRow } from './settlement-parse';
 
-/** The matcher with nothing settled, no Online money and nothing keyed under
-    another bank, unless the case says so. The callers must name every pool. */
 const matchStatement = (
   config: MatchConfig, rows: ParsedRow[], payments: PaymentCandidate[],
   settled: ReadonlySet<string> = new Set(), online: PaymentCandidate[] = [], otherBank: PaymentCandidate[] = [],
