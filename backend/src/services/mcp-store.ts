@@ -276,6 +276,20 @@ export async function resolveAccessToken(db: Db, token: string): Promise<McpToke
   return row;
 }
 
+/** Is the AI connection that proposed an action still live (not revoked, refresh not expired) and this person's? */
+export async function connectionLive(db: Db, tokenId: string, userId: number): Promise<boolean> {
+  const r = await db
+    .prepare("SELECT id FROM mcp_tokens WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND refresh_expires_at > ?")
+    .bind(tokenId, userId, new Date().toISOString())
+    .first<Record<string, unknown>>();
+  return !!r;
+}
+
+/** Drop a token minted for one ERP Approve click, and any revoked ones such clicks left before (review 2026-12-15). */
+export async function dropClickTokens(db: Db, tokenId: string, clientId: string): Promise<void> {
+  await db.prepare("DELETE FROM mcp_tokens WHERE client_id = ? AND (id = ? OR revoked_at IS NOT NULL)").bind(clientId, tokenId).run();
+}
+
 export async function revokeToken(db: Db, tokenId: string, userId: number | null): Promise<number> {
   const r = await db
     .prepare(`UPDATE mcp_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL ${userId === null ? "" : "AND user_id = ?"} RETURNING id`)
@@ -397,7 +411,7 @@ export async function setModuleSwitch(db: Db, module: string, high: boolean, on:
     .run();
 }
 
-export type PendingAction = { id: string; kind: string; payload: Record<string, unknown>; summary: string };
+export type PendingAction = { id: string; kind: string; payload: Record<string, unknown>; summary: string; tokenId?: string };
 
 export async function createPendingAction(
   db: Db,
@@ -440,7 +454,8 @@ function pendingFromRow(r: Record<string, unknown>): PendingAction | null {
   } catch {
     return null;
   }
-  return { id: str(r, "id"), kind: str(r, "kind"), payload, summary: str(r, "summary") };
+  const tokenId = str(r, "token_id");
+  return { id: str(r, "id"), kind: str(r, "kind"), payload, summary: str(r, "summary"), ...(tokenId ? { tokenId } : {}) };
 }
 
 /** An unused, unexpired action of this connection and person, without claiming it. */

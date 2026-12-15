@@ -26,11 +26,11 @@ export type RouteOut = { text: string; isError: boolean; status: number; note: s
 const fail = (text: string, status: number, note: string, target: string): RouteOut => ({ text, isError: true, status, note, target });
 
 /** Why the switches refuse this route right now, or null. The master switch, the module switch and, for high tier, the module's high-risk switch. */
-export function switchRefusal(route: CatalogRoute, master: boolean, mods: ModuleSwitches): string | null {
+export function switchRefusal(route: CatalogRoute, master: boolean, mods: ModuleSwitches, call: CallTier = route): string | null {
   if (!master) return "AI actions are switched off by your admin.";
   const sw = Object.prototype.hasOwnProperty.call(mods, route.module) ? mods[route.module] : { on: false, high: false };
   if (!sw.on) return `Changes in ${route.module} through the AI are switched off by your admin.`;
-  if (route.tier === "high" && !sw.high) return `High-risk changes in ${route.module} (${route.reason || "cancel, money or access"}) through the AI are switched off by your admin.`;
+  if (call.tier === "high" && !sw.high) return `High-risk changes in ${route.module} (${call.reason || "cancel, money or access"}) through the AI are switched off by your admin.`;
   return null;
 }
 
@@ -64,9 +64,56 @@ export function gatesPass(user: AuthUser, gates: readonly RouteGate[], method: s
   return { ok: true };
 }
 
-const COMPANY_KEYS = new Set(["companyId", "company_id", "companyCode", "company_code"]);
+const COMPANY_KEYS = new Set(["companyId", "company_id", "companyCode", "company_code", "companies", "companyIds", "company_ids"]);
 const CREDENTIAL_KEY = /(password|passcode|passwd|^pin$|_pin$|pin_?code|secret|token|api_?key|otp|totp)/i;
-const ACCESS_KEY = /^(role|role_?id|roleId|status|email|permissions?|page_?access|is_?admin|isAdmin)$/i;
+const ACCESS_GRANT_KEY_ANY_MODULE = /^(role|role_?id|roleId|roles|permissions?|page_?access|pageAccess|is_?admin|isAdmin)$/i;
+const ADMIN_ACCESS_KEY = /^(status|email)$/i;
+const DELETE_UNDER_ANOTHER_NAME_FLAG = /^(is_?)?(trashed|deleted|removed|archived|hidden)$/i;
+const DELETE_STAMP = /^(trashed|deleted|removed|archived)_?at$/i;
+const MONEY_SUFFIX = /(?:[a-z0-9]Sen|_sen|[a-z0-9]Bps|_bps|_SEN|_BPS)$/;
+const MONEY_WORD = /^(sen|bps|amount|price|cost|fee|charge|rate|bonus|commission|salary|allowance|penalty|billed)(?:[A-Z_0-9]|s$|$)/;
+const moneyField = (k: string): boolean => MONEY_SUFFIX.test(k) || MONEY_WORD.test(k);
+const DECISION_FIELD = /^(decision|status|action|verdict|outcome|approved|rejected)$/i;
+const ACCESS_FIELD = /^(assigned_?user_?id|assignedUserId|user_?ids?|userIds|department_?ids?|departmentIds|departments|scope|scope_?level|scopeLevel)$/i;
+
+const MAX_BODY_DEPTH = 8;
+
+function walkKeysAtAnyDepth(v: unknown, visit: (key: string, value: unknown, at: string) => void, at = "", depth = 0): void {
+  if (depth > MAX_BODY_DEPTH || v === null || typeof v !== "object") return;
+  if (Array.isArray(v)) {
+    v.forEach((x, i) => walkKeysAtAnyDepth(x, visit, `${at}[${i}]`, depth + 1));
+    return;
+  }
+  for (const [k, x] of Object.entries(v as Obj)) {
+    const here = at ? `${at}.${k}` : k;
+    visit(k, x, here);
+    walkKeysAtAnyDepth(x, visit, here, depth + 1);
+  }
+}
+
+function firstKey(body: unknown, test: (key: string, value: unknown) => boolean): string | null {
+  let hit: string | null = null;
+  walkKeysAtAnyDepth(body, (k, v, at) => {
+    if (hit === null && test(k, v)) hit = at;
+  });
+  return hit;
+}
+
+const truthy = (v: unknown): boolean => v === true || v === 1 || (typeof v === "string" && v.trim() !== "" && !/^(false|0|no)$/i.test(v.trim()));
+
+export type CallTier = { tier: CatalogRoute["tier"]; reason: string };
+
+/** The tier of this one call: the route's, raised to high when the body carries money, a decision or status, or access fields. */
+export function tierFor(route: CatalogRoute, body: unknown): CallTier {
+  if (route.tier !== "normal") return { tier: route.tier, reason: route.reason };
+  const money = firstKey(body, moneyField);
+  if (money) return { tier: "high", reason: `money (${money})` };
+  const decision = firstKey(body, (k) => DECISION_FIELD.test(k));
+  if (decision) return { tier: "high", reason: `a decision or status (${decision})` };
+  const access = firstKey(body, (k) => ACCESS_FIELD.test(k));
+  if (access) return { tier: "high", reason: `who sees what (${access})` };
+  return { tier: "normal", reason: route.reason };
+}
 
 /** Why this write path is refused before matching (owner review 2026-12-14): no escapes, query, fragment or dot segments; ids as search shows them. */
 export function pathRefusal(raw: string): string | null {
@@ -87,16 +134,18 @@ export function paramRefusal(params: Record<string, string>): string | null {
   return bad ? `The ${bad[0]} in the path (${bad[1]}) is not a plain id.` : null;
 }
 
-/** Why this body cannot go to this route, or null: only the keys the route reads, never a company (it comes from the session). */
+/** Why this body cannot go to this route, or null: only the keys the route reads; never a company, credential, access grant or delete flag, at any depth. */
 export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   if (body !== undefined && body !== null && (typeof body !== "object" || Array.isArray(body))) return "body must be a JSON object of field: value.";
   const keys = Object.keys(obj(body));
-  const company = keys.find((k) => COMPANY_KEYS.has(k));
+  const company = firstKey(body, (k) => COMPANY_KEYS.has(k));
   if (company) return `${company} cannot be set: the company comes from your session (pass company HOUZS or 2990 instead).`;
-  const secret = keys.find((k) => CREDENTIAL_KEY.test(k));
+  const secret = firstKey(body, (k) => CREDENTIAL_KEY.test(k));
   if (secret) return `${secret} cannot be set through the AI: passwords, PINs, tokens and keys are only changed by the person in the ERP.`;
-  const access = route.module === "admin" ? keys.find((k) => ACCESS_KEY.test(k)) : undefined;
-  if (access) return `${access} cannot be set through the AI: a person's access, role, email or status is only changed in the ERP.`;
+  const grant = firstKey(body, (k) => ACCESS_GRANT_KEY_ANY_MODULE.test(k) || (route.module === "admin" && ADMIN_ACCESS_KEY.test(k)));
+  if (grant) return `${grant} cannot be set through the AI: a person's access, role, email or status is only changed in the ERP.`;
+  const del = firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) && truthy(v)) || (DELETE_STAMP.test(k) && v !== null && v !== ""));
+  if (del) return `${del} cannot be set through the AI: ${DELETE_REASON} (trash, archive or hide included).`;
   if (route.body === null) return keys.length ? `This route's fields are not catalogued yet, so the AI cannot send them (${route.method} ${route.path}). Do it in the ERP.` : null;
   const unknown = keys.filter((k) => !route.body?.includes(k));
   if (unknown.length) return `This route does not read ${unknown.join(", ")}. Fields it takes: ${route.body.length ? route.body.join(", ") : "none"}.`;
@@ -127,10 +176,14 @@ const shownText = (v: unknown): string => {
   return JSON.stringify(v);
 };
 
-const show = (v: unknown): string => {
+const CONTROL_CHAR = /[\u0000-\u001f\u007f\u2028\u2029]/;
+
+/** A value on one summary line. A string holding a line break or control character is JSON-quoted, so a value cannot fake a line of the summary (review 2026-12-15). */
+export const show = (v: unknown): string => {
   if (v === undefined) return "(not shown)";
   if (v === null || v === "") return "(empty)";
-  return shownText(v);
+  const t = shownText(v);
+  return CONTROL_CHAR.test(t) ? JSON.stringify(t).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") : t;
 };
 
 /** The first field whose new or current value is too long to show in full, or null. */
@@ -199,6 +252,24 @@ const NEXT = "Show this summary to the person and ask them to confirm. Only call
  * takes its company from the session), store the call and return the summary. Writes nothing.
  */
 export async function proposeRouteChange(deps: RouteWriteDeps, req: RouteWriteRequest): Promise<RouteOut> {
+  const out = await proposeChecked(deps, req);
+  if (out.isError) {
+    const method = String(req.method).toUpperCase();
+    const path = String(req.path).trim().slice(0, 200);
+    await deps.audit({
+      action: "ai_connector.propose_refused",
+      entityType: matchRoute(method, path)?.route.module ?? "ai_connector",
+      entityId: path,
+      summary: `Through the AI Connector, refused at propose (${out.note}): ${method} ${path}`.slice(0, 500),
+      meta: { via: AI_CONNECTOR_VIA, method, path, company: req.company, reason: out.note, status: out.status },
+      actorId: deps.user.id,
+      actorEmail: deps.user.email,
+    });
+  }
+  return out;
+}
+
+async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Promise<RouteOut> {
   const method = req.method.toUpperCase();
   const path = req.path.trim().replace(/\/+$/, "");
   const target = `propose ${method} ${path}`.slice(0, 200);
@@ -214,11 +285,12 @@ export async function proposeRouteChange(deps: RouteWriteDeps, req: RouteWriteRe
   if (badParam) return fail(badParam, 400, "bad path param", target);
   if (routeClosed(route) && route.tier !== "never") return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
-  const sw = await deps.switches();
-  const off = switchRefusal(route, sw.master, sw.modules);
-  if (off) return fail(off, 403, "switched off", target);
   const bad = bodyRefusal(route, req.body);
   if (bad) return fail(bad, 400, "body refused", target);
+  const call = tierFor(route, req.body);
+  const sw = await deps.switches();
+  const off = switchRefusal(route, sw.master, sw.modules, call);
+  if (off) return fail(off, 403, "switched off", target);
   const gate = gatesPass(deps.user, route.gates, method);
   if (!gate.ok) return fail(`Not available to your role: this change needs ${gate.gate} in the ERP.`, 403, "no permission", target);
 
@@ -242,14 +314,14 @@ export async function proposeRouteChange(deps: RouteWriteDeps, req: RouteWriteRe
   const lines = [
     req.title ?? `${method} ${path}`,
     `Company: ${req.company ?? "your current company"}${hasParams ? "" : " (a new record is created in this company)"}`,
-    `Module: ${route.module}; risk: ${route.tier}${route.tier === "high" ? ` (${route.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
+    `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...(Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: route.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
-  return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: route.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
+  return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
 
 /** The ERP's answer to a confirmed route write, in one sentence. */
@@ -267,10 +339,10 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   return { ok: false, text: `Not done: the ERP answered ${status}${detail ? ` (${detail})` : ""}.` };
 }
 
-/** Is this pending route write high tier (by the catalog today, never by what the row says)? */
+/** Is this pending route write high tier (by the catalog and the body today, never by what the row says)? */
 export function needsErpApproval(row: PendingAction): boolean {
   const hit = matchRoute(String(row.payload.method ?? ""), String(row.payload.path ?? ""));
-  return !!hit && hit.route.tier === "high";
+  return !!hit && tierFor(hit.route, row.payload.body).tier === "high";
 }
 
 /**
@@ -321,10 +393,13 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   };
   if (!hit || routeClosed(hit.route)) return refuse("That change cannot be done through the AI.", 400, "route not writable");
   const route = hit.route;
+  const badBody = bodyRefusal(route, p.body);
+  if (badBody) return refuse(badBody, 400, "body refused");
+  const call = tierFor(route, p.body);
   const sw = await deps.switches();
-  const off = switchRefusal(route, sw.master, sw.modules);
+  const off = switchRefusal(route, sw.master, sw.modules, call);
   if (off) return refuse(off, 403, "switched off");
-  if (route.tier === "high" && !approvedInErp) return refuse("Not done: a high-risk change runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
+  if (call.tier === "high" && !approvedInErp) return refuse("Not done: a high-risk change runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
   const gate = gatesPass(deps.user, route.gates, method);
   if (!gate.ok) return refuse(`Not done: this change needs ${gate.gate} in the ERP.`, 403, "no permission");
   const body = obj(p.body);
@@ -352,7 +427,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     action: "ai_connector.write",
     entityType: route.module,
     entityId: path.slice(0, 200),
-    summary: `Through the AI Connector (${route.tier === "high" ? "approved by the person in the ERP" : "confirmed by the person"}): ${row.summary}`.slice(0, 500),
+    summary: `Through the AI Connector (${call.tier === "high" ? "approved by the person in the ERP" : "confirmed by the person"}): ${row.summary}`.slice(0, 500),
     meta: {
       via: AI_CONNECTOR_VIA,
       confirmationId: row.id,
@@ -360,7 +435,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       method,
       path,
       route: `${route.method} ${route.path}`,
-      tier: route.tier,
+      tier: call.tier,
       company,
       status: res.status,
       changes: fieldChanges(before, after, body),

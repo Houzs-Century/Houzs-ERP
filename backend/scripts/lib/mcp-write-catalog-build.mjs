@@ -55,7 +55,7 @@ export function buildCatalog(backendRoot, locationsCsv) {
     const facts = h ? handlerFacts(h.fn, h.sf ?? sf, h.decls ?? decls, h.sf ? (spec) => openImportFrom(h.sf.fileName, spec) : openImport) : handlerFacts(null, sf, decls, null);
     const routeGates = call ? call.arguments.slice(1, -1).map((a) => a.getText(sf)).join(" + ") : "";
     const gates = parseGates(`${g.gates} + ${routeGates}`);
-    const t = heuristicTier({ method: r.method, path: r.path, auth: g.auth, binary: facts.binary });
+    const t = heuristicTier({ method: r.method, path: r.path, auth: g.auth, binary: facts.binary, body: overrides[key]?.body ?? facts.bodyKeys });
     const base = {
       method: r.method,
       path: r.path,

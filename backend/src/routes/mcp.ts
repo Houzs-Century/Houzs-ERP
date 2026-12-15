@@ -55,6 +55,8 @@ import {
   peekPendingAction,
   markAwaitingApproval,
   confirmedLastDay,
+  connectionLive,
+  dropClickTokens,
   consumeCode,
   createAuthRequest,
   createPendingAction,
@@ -69,7 +71,6 @@ import {
   pruneUnusedClients,
   registerClient,
   resolveAccessToken,
-  revokeToken,
   validRedirectUri,
   type PendingAction,
 } from "../services/mcp-store";
@@ -1110,6 +1111,14 @@ const APPROVAL_CLIENT_ID = "erp-approval";
  */
 export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction): Promise<{ ok: boolean; status: number; text: string }> {
   const db = k.env.DB;
+  if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
+    await finishPendingAction(db, row.id, "failed", "daily limit");
+    return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
+  }
+  if (!row.tokenId || !(await connectionLive(db, row.tokenId, userId))) {
+    await finishPendingAction(db, row.id, "failed", "connection revoked");
+    return { ok: false, status: 403, text: "Not done: the AI app that proposed this was disconnected. Nothing was changed." };
+  }
   await db
     .prepare("INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, 'ERP approval list', '[]', ?) ON CONFLICT (client_id) DO NOTHING")
     .bind(APPROVAL_CLIENT_ID, new Date().toISOString())
@@ -1124,7 +1133,7 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
     const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true);
     return { ok: !o.isError, status: o.status, text: o.text };
   } finally {
-    await revokeToken(db, tok.tokenId, null);
+    await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
   }
 }
 

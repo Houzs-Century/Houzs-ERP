@@ -171,8 +171,9 @@ app.post("/me/brief/test", async (c) => {
 });
 
 
-function ordinarySession(c: Context<HonoEnv>): boolean {
-  return !c.get("sessionOrigin");
+/** The person's own staff login: not an MCP token, not a session from another origin, not a view-as session (review 2026-12-15). */
+export function ordinarySession(c: Context<HonoEnv>): boolean {
+  return !c.get("sessionOrigin") && !c.get("user").impersonator;
 }
 
 const OWN_LOGIN_ONLY = "Approve AI changes signed in with your own staff account, not through the AI Connector or as another user.";

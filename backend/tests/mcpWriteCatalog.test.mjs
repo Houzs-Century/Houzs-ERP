@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyOverride, beforeReader, DELETE_REASON, DELETE_WORDS, heuristicTier, moduleOf, parseGates } from "../scripts/lib/mcp-write-catalog.mjs";
-import { DELETE_REASON as RUNTIME_DELETE_REASON, DELETE_WORDS as RUNTIME_DELETE_WORDS } from "../src/services/mcp-route-catalog";
+import { applyOverride, ARCHIVE_AS_REMOVE, beforeReader, DELETE_REASON, DELETE_WORDS, hardNever, heuristicTier, moduleOf, parseGates } from "../scripts/lib/mcp-write-catalog.mjs";
+import { ARCHIVE_AS_REMOVE as RUNTIME_ARCHIVE_AS_REMOVE, DELETE_REASON as RUNTIME_DELETE_REASON, DELETE_WORDS as RUNTIME_DELETE_WORDS } from "../src/services/mcp-route-catalog";
 import { catalogDrift } from "../scripts/lib/mcp-write-catalog-build.mjs";
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -39,6 +39,28 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect(rm.tier).toBe("never");
     expect(RUNTIME_DELETE_WORDS).toEqual(DELETE_WORDS);
     expect(RUNTIME_DELETE_REASON).toBe(DELETE_REASON);
+    expect(RUNTIME_ARCHIVE_AS_REMOVE.source).toBe(ARCHIVE_AS_REMOVE.source);
+  });
+
+  it("review 2026-12-15: integrations, pushes, mail sends and notes are never and an override cannot lift them; decisions, access and money paths are high", () => {
+    const auth = "AUTHENTICATED_MIDDLEWARE";
+    const t = (method, path, body = []) => heuristicTier({ method, path, auth, binary: false, body }).tier;
+    expect(t("PUT", "/api/scm/anything/settings", ["url"])).toBe("never");
+    expect(t("PUT", "/api/scm/anything/settings", ["apiKey"])).toBe("never");
+    expect(t("POST", "/api/scm/anything/mail", ["to", "bcc"])).toBe("never");
+    expect(t("POST", "/api/scm/anything/:id/resync")).toBe("never");
+    expect(t("POST", "/api/scm/anything/:id/share-link")).toBe("never");
+    expect(t("POST", "/api/anything/:id/review", ["decision"])).toBe("high");
+    expect(t("PATCH", "/api/anything/:id", ["assignedUserId"])).toBe("high");
+    expect(t("PATCH", "/api/anything/:id", ["decision"])).toBe("high");
+    expect(t("POST", "/api/anything/:id/:act{cancel|start}")).toBe("high");
+    expect(t("POST", "/api/anything/:id/revert")).toBe("high");
+    expect(t("POST", "/api/anything/:id/unsubmit")).toBe("high");
+    expect(t("PATCH", "/api/anything/:id", ["note"])).toBe("normal");
+    for (const path of ["/api/scm/venture-portal-feed/connection", "/api/mail-center/compose", "/api/assr/:id/notes", "/api/assr/attachments/:attId/archive"]) {
+      expect(applyOverride({ method: "POST", path, tier: "normal", reason: "" }, { tier: "normal", reason: "reviewed" }).tier).toBe("never");
+    }
+    expect(hardNever({ method: "PATCH", path: "/api/scm/mfg-sales-orders/:docNo", body: ["note"] })).toBeNull();
   });
 
   it("modules, gates and the before-read", () => {

@@ -65,8 +65,12 @@ export const DELETE_REASON = "delete is never offered through the AI connector";
 export const DELETE_WORDS: readonly string[] = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear"];
 
 /** An HTTP DELETE, or a path whose words say delete or remove. Checked at run time as well, so an edited catalog row cannot turn a delete on. */
+/** Archiving part of a record (an attachment, an activity, a logistics line) is how the UI removes it. In step with ARCHIVE_AS_REMOVE in backend/scripts/lib/mcp-write-catalog.mjs. */
+export const ARCHIVE_AS_REMOVE = /\/(attachments|activity|activities|logistics|photos?|files?|notes?|comments?|lines?|items?)\/[^/]+\/archive$/;
+
 export function isDeleteAction(method: string, path: string): boolean {
   if (method.toUpperCase() === "DELETE") return true;
+  if (ARCHIVE_AS_REMOVE.test(path)) return true;
   const words = path.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, " ").toLowerCase().split(/[^a-z]+/);
   return words.some((w) => DELETE_WORDS.includes(w));
 }
@@ -76,11 +80,27 @@ export function routeClosed(route: CatalogRoute): boolean {
   return route.tier === "never" || isDeleteAction(route.method, route.path);
 }
 
-/** May an armed AI write go to this method + path? Only a catalogued route that is not `never` and not a delete. */
+/** Do several of these routes fit this concrete call with different tiers (a literal and a parameter route both matching)? */
+export function ambiguousIn(routes: readonly CatalogRoute[], method: string, path: string): boolean {
+  const m = method.toUpperCase();
+  const p = path.replace(/\/+$/, "");
+  const tiers = new Set(routes.map(compile).filter((c) => c.route.method === m && c.re.test(p)).map((c) => (routeClosed(c.route) ? "never" : c.route.tier)));
+  return tiers.size > 1;
+}
+
+/** Does this concrete call match catalog routes of different tiers? The door refuses those. */
+export function ambiguousTier(method: string, path: string): boolean {
+  const m = method.toUpperCase();
+  const p = path.replace(/\/+$/, "");
+  const fits = COMPILED.filter((c) => c.route.method === m && c.re.test(p)).map((c) => c.route);
+  return fits.length > 1 && ambiguousIn(fits, m, p);
+}
+
+/** May an armed AI write go to this method + path? Only a catalogued route that is not `never`, not a delete, and not matching routes of different tiers. */
 export function routeWritable(method: string, path: string): boolean {
   if (isDeleteAction(method, path)) return false;
   const hit = matchRoute(method, path);
-  return hit !== null && !routeClosed(hit.route);
+  return hit !== null && !routeClosed(hit.route) && !ambiguousTier(method, path);
 }
 
 /** The before-read for a matched write: its `before` GET with the same parameter values, or null. */

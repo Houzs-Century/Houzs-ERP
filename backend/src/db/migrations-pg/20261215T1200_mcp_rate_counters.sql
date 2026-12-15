@@ -1,5 +1,3 @@
--- 20261214T1200_mcp_rate_counters.sql
---
 -- WHY. Owner security review 2026-12-14 (item 7): the AI connector counted calls
 -- from its own log, written later via waitUntil, so parallel calls slipped past
 -- 60 a minute, a failed count let the call through, and all_pages / export_excel
@@ -9,7 +7,7 @@
 -- INSERT ... ON CONFLICT DO UPDATE ... RETURNING (services/mcp-ratelimit.ts).
 --
 -- Additive, idempotent, no data. Rows expire on their own (expires_at) and are
--- deleted by the counter itself. RE-CHECK THE NUMBER AT MERGE.
+-- deleted by the counter itself.
 --
 -- REVERSAL:
 --   DROP TABLE IF EXISTS public.mcp_rate_counters;

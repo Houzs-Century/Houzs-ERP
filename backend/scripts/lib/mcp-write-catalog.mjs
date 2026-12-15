@@ -66,6 +66,13 @@ const NEVER_PATH = [
   [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: binary files are a separate track"],
   [/\/([a-z]+-)*(web-session|session-exchange|login|logout)(\/|$)/, "creates or ends a sign-in session: its answer is a credential"],
   [/\/([a-z]+-)*pins?(\/|$)/, "sets, resets or checks a PIN"],
+  [/\/(secret|secrets|connection|connections|integration|integrations|drain|queue-undelivered|requeue|send-now|probe)(\/|$)/, "an integration's URL, scope, secret or key, or a manual push: ERP data leaves the company"],
+  [/\/([a-z]+-)*(push|sync|resync|pull)(-[a-z]+)*(\/|$)/, "a manual push or sync to another system"],
+  [/\/(share-link|share)(\/|$)/, "creates a share link: data leaves the staff login"],
+  [/geoapify/, "spends the paid route-planning quota (5 plans a day)"],
+  [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply)$/, "sends email: only propose_email / propose_mail_reply, which keep recipients to the thread or company domain, send no bcc or attachments and have their own switch"],
+  [/^\/api\/assr\/:[^/]+\/notes$/, "adds a service-case note: only propose_note, with its own switch"],
+  [/^\/api\/(settings\/email|mail-center\/test-inject)(\/|$)/, "mail server settings and test sends"],
 ];
 
 /** Owner rule 2026-12-15: no delete through MCP, in any system, ever. No tier, switch or override turns it on. */
@@ -73,22 +80,58 @@ export const DELETE_REASON = "delete is never offered through the AI connector";
 /** Words that, in a path segment or a `{a|b}` alternative, name an action that removes or deletes a record or row. Kept in step with mcp-route-catalog.ts. */
 export const DELETE_WORDS = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear"];
 
-/** Is this write a delete: an HTTP DELETE, or a path whose words say delete or remove (route param names are ignored, their `{a|b}` alternatives are not). */
+/** Archiving a part of a record (an attachment, an activity, a logistics line) is how the UI removes it: a delete under another name (review 2026-12-15). Kept in step with mcp-route-catalog.ts. */
+export const ARCHIVE_AS_REMOVE = /\/(attachments|activity|activities|logistics|photos?|files?|notes?|comments?|lines?|items?)\/[^/]+\/archive$/;
+
+/** Is this write a delete: an HTTP DELETE, a path whose words say delete or remove (route param names are ignored, their `{a|b}` alternatives are not), or archiving part of a record. */
 export function isDeleteAction(method, path) {
   if (String(method).toUpperCase() === "DELETE") return true;
+  if (ARCHIVE_AS_REMOVE.test(String(path))) return true;
   const words = String(path).replace(/:[A-Za-z_][A-Za-z0-9_]*/g, " ").toLowerCase().split(/[^a-z]+/);
   return words.some((w) => DELETE_WORDS.includes(w));
 }
 
+/** Body keys that send mail to recipients the AI picks, or point the ERP at another system (review 2026-12-15). */
+const SEND_KEYS = /^(bcc|cc|from_?address|fromAddress)$/i;
+const INTEGRATION_KEYS = /^(url|uri|endpoint|webhook_?url|webhookUrl|webhook|callback_?url|callbackUrl|base_?url|baseUrl|secret|client_?secret|clientSecret|api_?key|apiKey|companies)$/i;
+
+/** The never rules no reviewed override can lift: deletes, integrations and pushes, mail sends and notes outside their named tools. */
+export function hardNever(route) {
+  const { method, path } = route;
+  if (isDeleteAction(method, path)) return DELETE_REASON;
+  const seg = (/^\/api\/scm\/([^/]+)/.exec(path) ?? /^\/api\/([^/]+)/.exec(path))?.[1] ?? "";
+  if (HARD_NEVER_SEGMENTS[seg]) return HARD_NEVER_SEGMENTS[seg];
+  for (const [re, why] of NEVER_PATH) if (re.test(path)) return why;
+  const body = Array.isArray(route.body) ? route.body : [];
+  if (body.some((k) => SEND_KEYS.test(k))) return "sends to recipients the AI would pick (cc, bcc or from): only the named mail tools";
+  if (body.some((k) => INTEGRATION_KEYS.test(k))) return "an integration's URL, scope, secret or key: ERP data leaves the company";
+  return null;
+}
+
+const HARD_NEVER_SEGMENTS = {
+  "venture-portal-feed": "the venture portal feed: its URL, company scope, secret and pushes send ERP data out of the company",
+  "autocount-outbox": "the AutoCount sync queue: a manual push or sync to the accounting system",
+};
+
 const HIGH_MODULES = new Set(["accounting"]);
 const HIGH_PATH = [
-  [/\/(cancel|cancel-request|void|reverse|reversal|reset|delete|remove|revoke|unpost|undo|reopen|purge|merge|bulk-delete)(-[a-z-]+)?(\/|$)/, "cancel / void / reverse / reset / delete"],
+  [/\/(cancel|cancel-request|void|reverse|reversal|reset|revoke|unpost|undo|reopen|merge|revert|unsubmit|unconfirm|unapprove)(-[a-z-]+)?(\/|$)/, "cancel / void / reverse / revert / reset"],
+  [/\{[^}]*(cancel|void|reverse|revert|decide|decision)[^}]*\}/, "cancel / void / reverse / revert / reset"],
+  [/\/(archive|unarchive)(\/|$)/, "archive or unarchive a whole record"],
+  [/(rate-cards|override-levels|item-kpi|threepl-do-charges|trip-pay|^\/api\/hr\/attendance$|incentive|bonus|allowance)/, "money: rates, pay, charges or KPI pay"],
+  [/(\/by-user\/|\/scope(-[a-z]+)?(\/|$)|\/access(\/|$))/, "who sees what: a person's scope or access"],
   [/(payment|receipt|refund|invoice|credit-note|debit-note|bank|journal|commission|knock-off|deposit|ledger|cash|petty|payout|settle)/, "money"],
   [/(salary|payroll|payslip|epf|socso|penalt|claims?\/.*\/pay)/, "salary, payroll or penalties"],
   [/\{[^}]*(approve|reject|revoke|restore|import)[^}]*\}/, "approve / reject / import / restore / bulk"],
   [/(\/users|\/roles|\/positions|permission|page-access|position-policy|position-capabilities|\/access(\/|$)|\/departments)/, "users, roles, permissions or access"],
   [/(broadcast|bulk-email|bulk-send|notify-all|blast|mass-|\/announcements)/, "mass send"],
-  [/\/([a-z]+-)*(approve|approved|approval|approvals|reject|rejected|decide|decision|import|imports|restore|bulk|backup|backups)(-[a-z]+)*(\/|$)/, "approve / reject / import / restore / bulk"],
+  [/\/([a-z]+-)*(approve|approved|approval|approvals|reject|rejected|decide|decision|review|import|imports|restore|bulk|backup|backups)(-[a-z]+)*(\/|$)/, "approve / reject / import / restore / bulk"],
+];
+
+/** Body keys that make a whole route high (review 2026-12-15): a decision carried in the body, a person's access. Money and status keys are raised per call at run time (mcp-route-writes.ts tierFor). */
+const HIGH_BODY = [
+  [/^(decision|action|verdict|outcome)$/i, "a decision carried in the body (approve / reject / cancel)"],
+  [/^(role|role_?id|roleId|permissions?|page_?access|pageAccess|is_?admin|isAdmin|assigned_?user_?id|assignedUserId|user_?ids?|userIds|department_?ids?|departmentIds|departments|scope|scope_?level|scopeLevel)$/i, "who sees what: a person's scope or access"],
 ];
 
 /**
@@ -97,7 +140,8 @@ const HIGH_PATH = [
  */
 export function heuristicTier(route) {
   const { method, path, auth, binary } = route;
-  if (isDeleteAction(method, path)) return { tier: "never", reason: DELETE_REASON };
+  const hard = hardNever(route);
+  if (hard) return { tier: "never", reason: hard };
   const seg = (/^\/api\/scm\/([^/]+)/.exec(path) ?? /^\/api\/([^/]+)/.exec(path))?.[1] ?? "";
   const top = /^\/api\/([^/]+)/.exec(path)?.[1] ?? "";
   if (Object.hasOwn(NEVER_SEGMENTS, top)) return { tier: "never", reason: NEVER_SEGMENTS[top] };
@@ -105,9 +149,10 @@ export function heuristicTier(route) {
   if (!path.startsWith("/api/")) return { tier: "never", reason: "outside /api (discovery or public page)" };
   if (auth !== "AUTHENTICATED_MIDDLEWARE") return { tier: "never", reason: "no staff login on this route (public, webhook or token route)" };
   if (binary) return { tier: "never", reason: "file upload: binary body, a separate track" };
-  for (const [re, why] of NEVER_PATH) if (re.test(path)) return { tier: "never", reason: why };
   if (HIGH_MODULES.has(moduleOf(path))) return { tier: "high", reason: "money (accounting)" };
   for (const [re, why] of HIGH_PATH) if (re.test(path)) return { tier: "high", reason: why };
+  const body = Array.isArray(route.body) ? route.body : [];
+  for (const [re, why] of HIGH_BODY) if (body.some((k) => re.test(k))) return { tier: "high", reason: why };
   return { tier: "normal", reason: "" };
 }
 
@@ -385,9 +430,10 @@ export function applyOverride(entry, ov) {
   if (ov.before !== undefined) out.before = ov.before;
   if (ov.audit !== undefined) out.audit = ov.audit;
   out.reviewed = true;
-  if (isDeleteAction(out.method, out.path)) {
+  const hard = hardNever(out);
+  if (hard) {
     out.tier = "never";
-    out.reason = DELETE_REASON;
+    out.reason = hard;
   }
   return out;
 }

@@ -200,9 +200,9 @@ describe("propose_change and confirm_action, per tier", () => {
 
   it("a body key the route does not read is refused, and so is a company in the body", async () => {
     const h = harness({ docs: CASE });
-    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high", is_admin: true }, company: null, beforePath: null, title: null });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high", not_a_field: true }, company: null, beforePath: null, title: null });
     expect(p.isError).toBe(true);
-    expect(p.text).toContain("does not read is_admin");
+    expect(p.text).toContain("does not read not_a_field");
     const route = matchRoute("PATCH", "/api/assr/42")?.route;
     expect(route && bodyRefusal(route, { company_id: 2 })).toMatch(/company comes from your session/);
   });
