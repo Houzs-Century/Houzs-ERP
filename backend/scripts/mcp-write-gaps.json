@@ -20,7 +20,6 @@
   "POST /api/attendance/leave/:id/review": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "POST /api/attendance/ot/:id/review": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "POST /api/attendance/punch-fix/:id/review": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
-  "PATCH /api/departments/:id": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "PATCH /api/document-types/:code": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "PATCH /api/fleet-maintenance/breakdowns/:caseId": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "PATCH /api/fleet-maintenance/components/:componentId": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
