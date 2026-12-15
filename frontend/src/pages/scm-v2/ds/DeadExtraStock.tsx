@@ -361,7 +361,7 @@ export function DeadExtraStock() {
       render: (r) => <span className={oneLine}>{rowCategory(r) ?? '-'}</span>,
     },
     {
-      key: 'set', label: 'Sofa set', width: '104px',
+      key: 'set', label: 'Sofa set', width: '96px',
       getValue: (r) => (r.kind === 'set' ? r.label : '-'),
       render: (r) => (r.kind === 'set' ? <span className={oneLine} title={r.label}>{r.label}</span> : <span className="text-ink-muted">-</span>),
     },
@@ -390,7 +390,7 @@ export function DeadExtraStock() {
       render: (r) => (r.kind === 'set' && new Set(r.members.map(oneNumber)).size > 1 ? <span className={`${oneLine} font-mono text-[12px]`} title={rowNumber(r)}>{rowNumber(r)}</span> : numberCell(first(r))),
     },
     {
-      key: 'rack', label: 'Rack', width: '72px',
+      key: 'rack', label: 'Rack', width: '64px',
       getValue: (r) => rowRack(r) ?? 'No rack',
       render: (r) => { const l = leaves(r); if (l.length === 1 && l[0]!.kind === 'ds') return <RackCell tag={l[0]!.t} />; return rowRack(r) ? <span className={`${oneLine} font-semibold`} title={rowRack(r) ?? undefined}>{rowRack(r)}</span> : <span className="text-ink-muted">No rack</span>; },
     },
@@ -416,7 +416,7 @@ export function DeadExtraStock() {
       render: soCell,
     },
     {
-      key: 'actions', label: '', width: '182px', align: 'right', disableSort: true, disableFilter: true, canHide: false,
+      key: 'actions', label: '', width: '198px', align: 'right', disableSort: true, disableFilter: true, canHide: false,
       exportValue: () => null,
       render: (r) => actionsCell(first(r), leaves(r)),
     },
