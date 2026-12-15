@@ -5,10 +5,11 @@ import { SetupKpiItems } from '../../vendor/pos2990/components/opex/SetupKpiItem
 import { SetupRates } from '../../vendor/pos2990/components/opex/SetupRates';
 import { SetupSalespeople } from '../../vendor/pos2990/components/opex/SetupSalespeople';
 import styles from '../../vendor/pos2990/components/opex/Opex.module.css';
+import { Pos2990CommissionExport } from './Pos2990CommissionExportDialog';
 
 /** owner 2026-12-09: 2990's commission report is the POS's own screen over the
  *  one copy of the settings in 2990's database, so the ERP and the POS show the
- *  same figures. */
+ *  same figures. The ERP adds its Excel and PDF export (owner 2026-12-15). */
 export const Pos2990Commission = () => {
   const { can } = useAuth();
   const canManage = can('scm.hr.manage');
@@ -19,7 +20,7 @@ export const Pos2990Commission = () => {
         title="Commission"
         description={`2990's scheme, the same one the POS shows${canManage ? '' : ' · view only'}`}
       />
-      <CommissionTab canManage={canManage} />
+      <CommissionTab canManage={canManage} toolbar={(view) => <Pos2990CommissionExport view={view} />} />
     </div>
   );
 };

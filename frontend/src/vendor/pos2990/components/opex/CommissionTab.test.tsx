@@ -35,7 +35,7 @@ vi.mock('../../lib/commission-revenue-queries', () => ({
   useCommissionRevenue: (...a: unknown[]) => useCommissionRevenue(...a),
 }));
 
-import { CommissionTab } from './CommissionTab';
+import { CommissionTab, type CommissionTabView } from './CommissionTab';
 
 const report = (over: Partial<CommissionReport> = {}): CommissionReport => ({
   from: '2026-08-16',
@@ -139,6 +139,38 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('CommissionTab', () => {
+  it('hands a host page the period on screen for its own controls', () => {
+    /* The ERP adds its Excel and PDF export here (owner 2026-12-15). It must
+       get what the page shows, totals included, and the POS shows nothing. */
+    mockReport(report());
+    const seen: CommissionTabView[] = [];
+    render(<CommissionTab canManage toolbar={(v) => { seen.push(v); return <button type="button">Export</button>; }} />);
+    expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument();
+    const v = seen.at(-1)!;
+    expect(v.report.from).toBe('2026-08-16');
+    expect(v.closed).toBeNull();
+    expect(v.totals.payoutCenti).toBe(565_000);
+    expect(v.splits.size).toBe(2);
+    cleanup();
+    render(<CommissionTab canManage />);
+    expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+  });
+
+  it('hands a host page a closed period as it was approved', () => {
+    mockReport(report(), {
+      closed: {
+        id: 'p1', from: '2026-08-16', to: '2026-09-15', revision: 1, status: 'CLOSED',
+        engineVersion: 'v5', totalCenti: 565_000, rowCount: 2, rows: snapshotRows(report(), new Map()),
+        closedByName: 'Loo', closedAt: '2026-09-16T02:00:00Z',
+        reopenedByName: null, reopenedAt: null, reopenReason: null,
+      },
+    });
+    const seen: CommissionTabView[] = [];
+    render(<CommissionTab canManage toolbar={(v) => { seen.push(v); return null; }} />);
+    expect(seen.at(-1)!.closed?.revision).toBe(1);
+    expect(seen.at(-1)!.report.totalCenti).toBe(565_000);
+  });
+
   it('totals every row across the company, not just the first showroom', () => {
     const two = report({
       totalCenti: 620_000,

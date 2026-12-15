@@ -140,10 +140,49 @@ describe('buildKpiUnits', () => {
   });
 
   it('leaves the category null when the SKU is unknown, so no category rule fires', () => {
-    const { units } = buildKpiUnits([line()], ctx({ categoryOf: () => null }));
+    const { units } = buildKpiUnits([line({ itemCode: 'MAT-001', itemGroup: 'mattress' })], ctx({ categoryOf: () => null }));
     expect(units[0]!.category).toBeNull();
-    const flags: ItemKpiFlag[] = [{ flagType: 'category', ref: 'SOFA', bonusCenti: 3_000 }];
+    const flags: ItemKpiFlag[] = [{ flagType: 'category', ref: 'MATTRESS', bonusCenti: 3_000 }];
     expect(unitKpiCenti(units[0]!, flags)).toBe(0);
+  });
+
+  it('reads a sofa off the tablet as a sofa from its own line, so its fabric rule still pays', () => {
+    /* The catalogue lists only the SKUs shown on the tablet; switching one off
+       must not take back a fabric bonus its sofa already earned. */
+    const { units } = buildKpiUnits([line({ fabricId: 'fab-D' })], ctx({ categoryOf: () => null }));
+    expect(units[0]!.category).toBe('SOFA');
+    const flags: ItemKpiFlag[] = [{ flagType: 'fabric', ref: 'fab-D', bonusCenti: 5_000 }];
+    expect(unitKpiCenti(units[0]!, flags)).toBe(5_000);
+  });
+});
+
+describe('a fabric rule pays on sofas only (owner 2026-12-15)', () => {
+  const fabricD: ItemKpiFlag = { id: 'r-d', flagType: 'fabric', ref: 'fab-D', bonusCenti: 5_000 };
+  const categories: Record<string, string> = { 'ANNSA-3S': 'SOFA', 'PILLOW-L': 'FABRIC_ACCESSORY', 'BF-1': 'BEDFRAME' };
+  const byCatalogue = ctx({ categoryOf: (code) => categories[code] ?? null });
+
+  it('pays a sofa and leaves out a pillow and a bed frame in the same fabric, free or not', () => {
+    const { figures } = orderFigures(
+      { docNo: '2990-SO-2611-002', salespersonId: 's1', goodsCenti: 462_500 },
+      [
+        line({ fabricId: 'fab-D' }),
+        line({ itemCode: 'PILLOW-L', itemGroup: 'fabric_accessory', qty: 4, totalCenti: 0, fabricId: 'fab-D' }),
+        line({ itemCode: 'BF-1', itemGroup: 'bedframe', totalCenti: 150_000, fabricId: 'fab-D' }),
+      ],
+      [fabricD],
+      byCatalogue,
+    );
+    expect(figures.kpiUnits).toEqual({ 'r-d': 1 });
+    expect(figures.excludedCenti).toBe(12_500); // the sofa's add-on only
+  });
+
+  it('a pillow whose SKU is off the tablet stays out too', () => {
+    const { units } = buildKpiUnits(
+      [line({ itemCode: 'PILLOW-OLD', itemGroup: 'fabric_accessory', fabricId: 'fab-D' })],
+      ctx({ categoryOf: () => null }),
+    );
+    expect(units[0]!.category).toBeNull();
+    expect(unitKpiCenti(units[0]!, [fabricD])).toBe(0);
   });
 });
 

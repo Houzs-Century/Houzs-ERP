@@ -65,7 +65,7 @@ export function useEcTables() {
 export type EcFormat = 'excel' | 'pdf' | 'print';
 /** What the dialog asks: who the file is for, the whole report or its summary, and whether its tables leave out their lines at 0.00. */
 export type EcChoice = { who: EcWho; part: EcPart; leaveOutZero: boolean };
-const TITLES: Record<EcFormat, string> = { excel: 'Export to Excel', pdf: 'Export to PDF', print: 'Print' };
+export const EC_EXPORT_TITLES: Record<EcFormat, string> = { excel: 'Export to Excel', pdf: 'Export to PDF', print: 'Print' };
 
 export function EventCommissionExportDialog({ format, people, onClose, onExport }: {
   format: EcFormat;
@@ -111,7 +111,7 @@ export function EventCommissionExportDialog({ format, people, onClose, onExport 
     </label>
   );
   return (
-    <Modal title={TITLES[format]} onClose={onClose} width="min(520px, 100%)" ariaLabel={TITLES[format]}>
+    <Modal title={EC_EXPORT_TITLES[format]} onClose={onClose} width="min(520px, 100%)" ariaLabel={EC_EXPORT_TITLES[format]}>
       <fieldset className={ec.exportChoices} aria-label="What the file holds" disabled={busy}>
         {holds('full', 'Full report', 'The summary, then every table.')}
         {holds('summary', 'Summary only', "Each tab's total: its goods and commission, a line per brand with the rate.")}

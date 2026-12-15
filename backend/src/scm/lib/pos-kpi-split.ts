@@ -43,7 +43,8 @@ export const posRuleFlags = (rules: readonly PosKpiRule[]): PosFlag[] =>
 
 /** What 2990's POS Commission takes out of goods for one unit (its v4
  *  `unitKpiExcludedCenti`): product beats category, a countsAsRevenue rule takes
- *  nothing, product / category take the whole unit, fabric its tier add-on,
+ *  nothing, product / category take the whole unit, fabric its tier add-on on a
+ *  sofa only (2990's owner 2026-12-15: a fabric rule pays on sofas only),
  *  special the price of its own add-on only (the line's add-on sum when the
  *  unit has no price map). Capped at the unit total. */
 export const posUnitKpiExcludedSen = (u: KpiUnit, flags: PosFlag[]): number => {
@@ -52,7 +53,7 @@ export const posUnitKpiExcludedSen = (u: KpiUnit, flags: PosFlag[]): number => {
   for (const f of firingFlags(u, flags) as PosFlag[]) {
     if (f.countsAsRevenue) continue;
     if (f.flagType === 'product' || f.flagType === 'category') wholeUnit = true;
-    else if (f.flagType === 'fabric') excluded += u.qty * u.fabricAddonUnitSen;
+    else if (f.flagType === 'fabric') excluded += u.category === 'SOFA' ? u.qty * u.fabricAddonUnitSen : 0;
     else excluded += u.qty * (u.specialPriceUnitSen ? (u.specialPriceUnitSen[f.ref] ?? 0) : u.specialSurchargeUnitSen);
   }
   if (wholeUnit) return Math.max(0, u.lineTotalSen);
