@@ -31,11 +31,11 @@ const person = (staffId: string, staffName: string, extra: Partial<CommissionRep
 const fabricSeller = person('a', 'Staff A', {
   personalGoodsCenti: 3_000_00, personalCommissionCenti: 90_00, itemKpiCenti: 660_00, totalCenti: 750_00,
   orders: [
-    order('SO-001', 1_000_00, 30_00, { serviceCenti: 50_00, totalCenti: 1_050_00, kpiUnits: 1, kpiEarnedCenti: 60_00 }),
-    order('SO-002', 2_000_00, 60_00, { kpiItemCenti: 125_00, totalCenti: 2_125_00, kpiUnits: 10, kpiEarnedCenti: 600_00 }),
+    order('SO-001', 1_000_00, 30_00, { serviceCenti: 50_00, totalCenti: 1_050_00, kpiUnits: 1, kpiEarnedCenti: 300_00 }),
+    order('SO-002', 2_000_00, 60_00, { kpiItemCenti: 125_00, totalCenti: 2_125_00, kpiUnits: 2, kpiEarnedCenti: 360_00 }),
   ],
   kpiDetail: [
-    { label: 'Fabric D', qty: 10, bonusCenti: 60_00, lineCenti: 600_00, tier: { aboveQty: 9, baseBonusCenti: 50_00 }, orders: [{ docNo: 'SO-002', qty: 9, lineCenti: 540_00 }, { docNo: 'SO-001', qty: 1, lineCenti: 60_00 }] },
+    { label: 'Fabric D', qty: 2, bonusCenti: 300_00, lineCenti: 600_00, tier: { aboveQty: 1, baseBonusCenti: 50_00 }, orders: [{ docNo: 'SO-002', qty: 1, lineCenti: 300_00 }, { docNo: 'SO-001', qty: 1, lineCenti: 300_00 }] },
     { label: 'Latex Seat', qty: 1, bonusCenti: 60_00, lineCenti: 60_00, tier: null, orders: [{ docNo: 'SO-002', qty: 1, lineCenti: 60_00 }] },
   ],
 });
@@ -143,7 +143,7 @@ describe("2990's Commission export: the details", () => {
     const summary = sheet(sheets, 'Summary').blocks[0]!;
     const orders = sheet(sheets, 'Orders').blocks[0]!;
     expect(orders.columns.map((c) => c.label)).toEqual([
-      'Order', 'SO date', 'Products', 'Service', 'KPI item', 'Total', 'Revenue comm.', 'KPI units', 'KPI earned', 'Total pay', 'Change',
+      'Order', 'SO date', 'Products', 'Service', 'KPI item', 'Total', 'Revenue comm.', 'KPI count', 'KPI earned', 'Total pay', 'Change',
     ]);
     expect(orders.rows.filter((r) => r.kind === 'group').map((r) => r.cells[0])).toEqual([
       'Staff A · Showroom A · Sales', 'Staff B · Showroom A · Manager', 'Staff C · Showroom B · Sales',
@@ -152,7 +152,7 @@ describe("2990's Commission export: the details", () => {
       expect(figuresByColumn(orders, rowOf(orders, `Total · ${name}`), SAME_IN_BOTH)).toEqual(figuresByColumn(summary, rowOf(summary, label), SAME_IN_BOTH));
     }
     expect(figuresByColumn(orders, rowOf(orders, 'Total · 3 salespeople'), SAME_IN_BOTH)).toEqual(figuresByColumn(summary, rowOf(summary, 'Total · 4 salespeople'), SAME_IN_BOTH));
-    expect(rowOf(orders, 'SO-002').cells).toEqual(['SO-002', '2026-11-20', 2_000, 0, 125, 2_125, 60, 10, 600, 660, null]);
+    expect(rowOf(orders, 'SO-002').cells).toEqual(['SO-002', '2026-11-20', 2_000, 0, 125, 2_125, 60, 2, 360, 420, null]);
     expect(orders.rows.filter((r) => r.cells[0] === 'Manager override').map((r) => r.cells)).toEqual([['Manager override', null, null, null, null, null, null, null, null, 30, null]]);
     expect(rowOf(orders, 'SO-0099').cells.at(-1)).toBe('Changed after a close');
   });
@@ -178,21 +178,28 @@ describe("2990's Commission export: the details", () => {
 
   test('a line per KPI item with the orders it came from, a quantity tier said in words; no Tier column when none', () => {
     const kpi = sheet(pos2990Sheets(input('full')), 'KPI items').blocks[0]!;
-    expect(kpi.columns.map((c) => c.label)).toEqual(['KPI item', 'Units', 'Per unit', 'Earned', 'Tier', 'Orders']);
+    expect(kpi.columns.map((c) => c.label)).toEqual(['KPI item', 'KPI count', 'Per order', 'Earned', 'Tier', 'Orders']);
     expect(kpi.rows.map((r) => [r.kind, ...r.cells])).toEqual([
       ['group', 'Staff A · Showroom A · Sales'],
-      ['row', 'Fabric D', 10, 60, 600, 'more than 9 sold · base RM 50.00', 'SO-002 (9), SO-001'],
+      ['row', 'Fabric D', 2, 300, 600, 'more than 1 order · base RM 50.00', 'SO-002, SO-001'],
       ['row', 'Latex Seat', 1, 60, 60, null, 'SO-002'],
-      ['subtotal', 'Total · Staff A', 11, null, 660, null, null],
+      ['subtotal', 'Total · Staff A', 3, null, 660, null, null],
     ]);
     const untiered = { ...fabricSeller, kpiDetail: [fabricSeller.kpiDetail[1]!] };
     const plain = sheet(pos2990Sheets(input('full', { report: oneShowroom([untiered]) })), 'KPI items');
-    expect(plain.blocks[0]!.columns.map((c) => c.label)).toEqual(['KPI item', 'Units', 'Per unit', 'Earned', 'Orders']);
+    expect(plain.blocks[0]!.columns.map((c) => c.label)).toEqual(['KPI item', 'KPI count', 'Per order', 'Earned', 'Orders']);
     expect(plain.subtitle).not.toMatch(/brackets/);
-    expect(sheet(pos2990Sheets(input('full')), 'KPI items').subtitle).toMatch(/ · A number in brackets after an order is its units\.$/);
   });
 
-  test("the KPI sheet's first column fits its total labels, which the Units beside them would cut off", () => {
+  test('a KPI taken back after a close shows (-1) beside its order, and the sheet says what that is', () => {
+    const latex = fabricSeller.kpiDetail[1]!;
+    const takenBack = { ...fabricSeller, kpiDetail: [{ ...latex, orders: [{ docNo: 'SO-002', qty: 1, lineCenti: 60_00 }, { docNo: 'SO-001', qty: 1, lineCenti: 60_00 }, { docNo: 'SO-0098', qty: -1, lineCenti: -60_00 }] }] };
+    const kpi = sheet(pos2990Sheets(input('full', { report: oneShowroom([takenBack]) })), 'KPI items');
+    expect(rowOf(kpi.blocks[0]!, 'Latex Seat').cells.at(-1)).toBe('SO-002, SO-001, SO-0098 (-1)');
+    expect(kpi.subtitle).toMatch(/\(-1\) is a KPI taken back\.$/);
+  });
+
+  test("the KPI sheet's first column fits its total labels, which the count beside them would cut off", () => {
     const sheets = pos2990Sheets(input('full'));
     const kpi = sheet(sheets, 'KPI items');
     const label = kpi.blocks[0]!.rows.map((r) => r.cells[0]).filter((c): c is string => typeof c === 'string' && c.startsWith('Total')).reduce((a, b) => (b.length > a.length ? b : a));
@@ -232,7 +239,7 @@ describe("2990's Commission export: the details", () => {
     expect(orders.columns.map((c) => c.label)).not.toContain('Change');
     expect(orders.rows.at(-1)!.kind).toBe('total');
     expect(figuresByColumn(orders, orders.rows.at(-1)!, SAME_IN_BOTH)).toEqual(figuresByColumn(summary, rowOf(summary, 'Staff A'), SAME_IN_BOTH));
-    expect(a.blocks[1]!.rows.at(-1)!.cells).toEqual(['Total KPI earned', 11, null, 660, null, null]);
+    expect(a.blocks[1]!.rows.at(-1)!.cells).toEqual(['Total KPI earned', 3, null, 660, null, null]);
     expect(sections[2]!.blocks[0]!.rows.map((r) => r.cells[0])).toEqual(['SO-003', 'Manager override', 'Total · Staff B']);
     expect(pos2990Sections(input('summary'))).toHaveLength(1);
   });
