@@ -4,7 +4,7 @@ import type { Env, Variables } from '../env';
 import { canViewScmFinance } from './houzs-perms';
 import { resolveDoHeaderSources, resolveDoSourceSos } from './source-po-trace';
 import { resolveDoSourceChains, chainPos } from './do-line-source';
-import { listMrpResult, resolveListMrp } from './list-mrp-source';
+import { listMrpResult, resolveListMrp, type ListMrp, type ListMrpMeta } from './list-mrp-source';
 import { activeCompanyId } from './companyScope';
 import type { ChainDoLine, SourceChain } from './stock-source-chain';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleDr, type DoLifecycleSi } from './do-lifecycle';
@@ -25,7 +25,8 @@ export async function buildDoListRows(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   rows: Array<{ id: string } & Record<string, unknown>>,
   deps: DoListRowDeps,
-): Promise<Array<{ id: string } & Record<string, unknown>>> {
+  refreshMrp: boolean,
+): Promise<{ rows: Array<{ id: string } & Record<string, unknown>>; mrp: ListMrpMeta | null }> {
   const DO_FINANCE_KEYS = deps.financeKeys;
   const childIds = new Set<string>();
   const invoicedSiByDo = new Map<string, Set<string>>();
@@ -86,6 +87,8 @@ export async function buildDoListRows(
     ? await resolveDoHeaderSources(sb, rows.map((r) => r.id))
     : new Map<string, { pos: string[]; adjQty: number }>();
   const chainsByDo = new Map<string, SourceChain[]>();
+  const mrpRun: { p: Promise<ListMrp> | null } = { p: null };
+  const loadMrp = () => listMrpResult(mrpRun.p ??= resolveListMrp(sb, c, refreshMrp));
   if (rows.length > 0) {
     const { data: lineRows, error: lineErr } = await sb.from('delivery_order_items')
       .select('id, delivery_order_id, item_code, item_group, variants, so_item_id')
@@ -93,7 +96,7 @@ export async function buildDoListRows(
     if (lineErr) throw new Error(`delivery_order_items: ${lineErr.message}`);
     const lines = (lineRows ?? []) as unknown as ChainDoLine[];
     const companyId = activeCompanyId(c) ?? null;
-    const byLine = await resolveDoSourceChains(sb, companyId, lines, () => listMrpResult(resolveListMrp(sb, c, false)));
+    const byLine = await resolveDoSourceChains(sb, companyId, lines, loadMrp);
     for (const l of lines) {
       const list = byLine.get(l.id);
       if (list) chainsByDo.set(l.delivery_order_id, [...(chainsByDo.get(l.delivery_order_id) ?? []), ...list]);
@@ -119,5 +122,5 @@ export async function buildDoListRows(
     if (!showFinance) for (const k of DO_FINANCE_KEYS) delete row[k];
     return row;
   });
-  return deliveryOrders as Array<{ id: string } & Record<string, unknown>>;
+  return { rows: deliveryOrders as Array<{ id: string } & Record<string, unknown>>, mrp: mrpRun.p ? (await mrpRun.p).meta : null };
 }

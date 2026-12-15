@@ -1,15 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeDoLifecycle } from '../routes/delivery-orders-mfg';
 import { buildDoListRows } from './do-list-rows';
 import { fakeSb, type Row } from './fake-postgrest';
 
-const { sharedLiveMrp, resolveListMrp, listMrpResult } = vi.hoisted(() => ({
-  sharedLiveMrp: vi.fn(),
-  resolveListMrp: vi.fn(() => Promise.resolve({ result: {}, meta: {} })),
-  listMrpResult: vi.fn(() => Promise.resolve({})),
+const { resolveListMrp, soLineReadySourcePos } = vi.hoisted(() => ({
+  resolveListMrp: vi.fn(),
+  soLineReadySourcePos: vi.fn(),
 }));
-vi.mock('./live-mrp-memo', () => ({ sharedLiveMrp }));
-vi.mock('./list-mrp-source', () => ({ resolveListMrp, listMrpResult }));
+vi.mock('./list-mrp-source', async (orig) => ({ ...(await orig<typeof import('./list-mrp-source')>()), resolveListMrp }));
+vi.mock('./source-po-trace', async (orig) => ({ ...(await orig<typeof import('./source-po-trace')>()), soLineReadySourcePos }));
 
 /* HC-0002: the list builder derives the lifecycle badge from the SI / DR rows it
    already reads for has_children, instead of calling computeDoLifecycle (which
@@ -44,7 +43,7 @@ const sbOf = (t: Record<string, Row[]>) => fakeSb(t) as unknown as Args[0];
 describe('buildDoListRows lifecycle', () => {
   it('derives the same badge computeDoLifecycle reads', async () => {
     const old = await computeDoLifecycle(fakeSb(tables()), ids);
-    const rows = await buildDoListRows(sbOf(tables()), ctx, ids.map((id) => ({ id })), { financeKeys: [] });
+    const { rows } = await buildDoListRows(sbOf(tables()), ctx, ids.map((id) => ({ id })), { financeKeys: [] }, false);
     expect(Object.fromEntries(rows.map((r) => [r.id, r.lifecycle_state]))).toEqual(Object.fromEntries(old));
     expect(Object.fromEntries(old)).toEqual({
       'do-none': 'shipped', 'do-inv': 'invoiced', 'do-ret': 'returned', 'do-cx': 'shipped', 'do-tie': 'returned', 'do-mixed': 'invoiced',
@@ -52,7 +51,7 @@ describe('buildDoListRows lifecycle', () => {
   });
 
   it('keeps has_children and the transfer-to numbers from the same reads', async () => {
-    const rows = await buildDoListRows(sbOf(tables()), ctx, ids.map((id) => ({ id })), { financeKeys: [] });
+    const { rows } = await buildDoListRows(sbOf(tables()), ctx, ids.map((id) => ({ id })), { financeKeys: [] }, false);
     const by = Object.fromEntries(rows.map((r) => [r.id, r]));
     expect(by['do-inv']).toMatchObject({ has_children: true, invoiced_si_nos: ['SI-1'], return_nos: [] });
     expect(by['do-ret']).toMatchObject({ has_children: true, invoiced_si_nos: ['SI-2'], return_nos: ['DR-1'] });
@@ -61,16 +60,41 @@ describe('buildDoListRows lifecycle', () => {
 });
 
 describe('buildDoListRows would-take MRP', () => {
-  it('reads the MRP snapshot, not a live run, for an unshipped line with no SO-line source', async () => {
-    const t = {
-      ...tables(),
-      delivery_order_items: [{ id: 'dl-1', delivery_order_id: 'do-none', item_code: 'SOFA', item_group: 'SOFA', variants: null, so_item_id: 'soi-1' }],
-      mfg_sales_order_items: [{ id: 'soi-1', company_id: 1, allocated_batch_no: null, qty: 1, item_group: 'SOFA', stock_status: null }],
-    };
-    const c = { get: (k: string) => (k === 'companyId' ? 1 : undefined), env: {} } as unknown as Args[1];
-    await buildDoListRows(sbOf(t), c, [{ id: 'do-none' }], { financeKeys: [] });
+  const t = {
+    ...tables(),
+    delivery_order_items: [{ id: 'dl-1', delivery_order_id: 'do-none', item_code: 'SOFA', item_group: 'SOFA', variants: null, so_item_id: 'soi-1' }],
+    mfg_sales_order_items: [{ id: 'soi-1', company_id: 1, allocated_batch_no: null, qty: 1, item_group: 'SOFA', stock_status: null }],
+  };
+  const c = { get: (k: string) => (k === 'companyId' ? 1 : undefined), env: {} } as unknown as Args[1];
+  const meta = { asOf: '2026-12-14T06:00:00.000Z', source: 'snapshot', fallback: null, failed: false };
+
+  beforeEach(() => {
+    resolveListMrp.mockReset();
+    soLineReadySourcePos.mockReset();
+    resolveListMrp.mockResolvedValue({ result: { tag: 'SNAP' }, meta });
+    soLineReadySourcePos.mockImplementation(async (_sb, _co, mrp: { tag: string }, items: Array<{ id: string }>) =>
+      new Map(items.map((it) => [it.id, [{ po: `PO-${mrp.tag}`, qty: 1, kind: 'po' }]])));
+  });
+
+  it('puts the would-take PO of the snapshot on the row and returns the snapshot meta', async () => {
+    const out = await buildDoListRows(sbOf(t), c, [{ id: 'do-none' }], { financeKeys: [] }, false);
+    expect(out.rows[0]?.source_pos).toEqual(['PO-SNAP']);
+    expect(out.mrp).toEqual(meta);
     expect(resolveListMrp).toHaveBeenCalledWith(expect.anything(), c, false);
-    expect(listMrpResult).toHaveBeenCalled();
-    expect(sharedLiveMrp).not.toHaveBeenCalled();
+  });
+
+  it('forwards refresh=true and returns the live answer the refresh produced', async () => {
+    const live = { asOf: '2026-12-14T06:40:00.000Z', source: 'live', fallback: 'refresh', failed: false };
+    resolveListMrp.mockResolvedValue({ result: { tag: 'LIVE' }, meta: live });
+    const out = await buildDoListRows(sbOf(t), c, [{ id: 'do-none' }], { financeKeys: [] }, true);
+    expect(resolveListMrp).toHaveBeenCalledWith(expect.anything(), c, true);
+    expect(out.rows[0]?.source_pos).toEqual(['PO-LIVE']);
+    expect(out.mrp).toEqual(live);
+  });
+
+  it('reports no MRP answer when no line needed one', async () => {
+    const out = await buildDoListRows(sbOf(tables()), ctx, ids.map((id) => ({ id })), { financeKeys: [] }, false);
+    expect(out.mrp).toBeNull();
+    expect(resolveListMrp).not.toHaveBeenCalled();
   });
 });
