@@ -406,7 +406,7 @@ deadStock.get('/last-cost', async (c) => {
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const rows = (data ?? []) as Array<{ variant_key: string | null; unit_cost_sen: number; received_at: string | null }>;
   const same = rows.find((r) => variant && canonicalVariantKey(r.variant_key ?? '') === variant);
-  const any = rows[0];
+  const any = rows.at(0);
   const hit = same ?? any;
   return c.json({ unitCostSen: hit ? Number(hit.unit_cost_sen) : null, basis: same ? 'variant' : any ? 'item' : null, at: hit?.received_at ?? null });
 });

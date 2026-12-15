@@ -263,6 +263,6 @@ export async function dsHeldRefusal(sb: any, companyId: number, dsNos: readonly 
   const { data: lines, error: lErr } = await scopeToCompanyId(sb.from('mfg_sales_order_items').select('doc_no, allocated_batch_no, stock_status'), companyId)
     .in('allocated_batch_no', nos).eq('cancelled', false).in('stock_status', ['READY', 'PARTIAL']).limit(1);
   if (lErr) return `The order lines could not be checked: ${lErr.message}`;
-  const held = ((lines ?? []) as Array<{ doc_no: string; allocated_batch_no: string }>)[0];
+  const held = ((lines ?? []) as Array<{ doc_no: string; allocated_batch_no: string }>).at(0);
   return held ? `${held.allocated_batch_no} is matched to ${held.doc_no}. It cannot be written off while an order stands on it.` : null;
 }
