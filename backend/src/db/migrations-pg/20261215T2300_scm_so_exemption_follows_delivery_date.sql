@@ -1,4 +1,4 @@
--- 20261215T1400_scm_so_exemption_follows_delivery_date.sql
+-- 20261215T2300_scm_so_exemption_follows_delivery_date.sql
 --
 -- WHY. Owner 2026-12-15: the Delivery Planning column "Sales Exemption Expiry
 -- Date" showed the FIRST delivery date an order ever had (frozen, BUG-51 /
@@ -21,7 +21,7 @@
 --   DROP TRIGGER IF EXISTS trg_so_exemption_follows_delivery_date ON scm.mfg_sales_orders;
 --   DROP FUNCTION IF EXISTS scm.so_exemption_follows_delivery_date();
 --   The aligned dates can be restored from scm.mfg_so_audit_log rows with
---   source = 'migration:20261215T1400' (field_changes[0].from).
+--   source = 'migration:20261215T2300' (field_changes[0].from).
 
 SET LOCAL lock_timeout = '5s';
 
@@ -59,7 +59,7 @@ fixed AS (
   RETURNING s.company_id, s.doc_no, s.status, s.old_date, s.new_date
 )
 INSERT INTO scm.mfg_so_audit_log (so_doc_no, company_id, action, actor_name_snapshot, source, status_snapshot, field_changes, note)
-SELECT f.doc_no, f.company_id, 'UPDATE_DETAILS', 'System (date follows SO)', 'migration:20261215T1400', f.status,
+SELECT f.doc_no, f.company_id, 'UPDATE_DETAILS', 'System (date follows SO)', 'migration:20261215T2300', f.status,
        jsonb_build_array(jsonb_build_object('field', 'salesExemptionExpiry', 'from', f.old_date::text, 'to', f.new_date::text)),
        'Sales Exemption Expiry now always equals the SO Delivery Date (owner 2026-12-15).'
   FROM fixed f;
