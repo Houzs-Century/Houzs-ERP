@@ -217,6 +217,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
   const [toWarehouseId,   setToWarehouseId]   = useState<string>('');
   const [transferDate,    setTransferDate]    = useState<string>(todayMyt());
   const [notes,           setNotes]           = useState<string>('');
+  const [needsDelivery, setNeedsDelivery] = useState<boolean | null>(null);
 
   const [lines, setLines] = useState<LineDraft[]>([blankLine()]);
 
@@ -258,6 +259,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
     toWarehouseId &&
     !sameWarehouse &&
     transferDate &&
+    needsDelivery !== null &&
     validLines.length > 0 &&
     !needsBucket,
   );
@@ -267,15 +269,19 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
       notify({
         title: needsBucket
           ? 'Pick the variant bucket for every line — that is the exact stock the transfer moves.'
-          : 'Pick From + To warehouses (must differ), date, and at least one valid line.',
+          : needsDelivery === null
+            ? 'Choose whether this transfer needs a lorry.'
+            : 'Pick From + To warehouses (must differ), date, and at least one valid line.',
         tone: 'error',
       });
       return;
     }
 
+    if (needsDelivery === null) return;
     create.mutate(
       {
         idempotencyKey: idemKey,
+        needsDelivery,
         fromWarehouseId,
         toWarehouseId,
         transferDate,
@@ -366,6 +372,20 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
             <label className={styles.field}>
               <span className={styles.fieldLabel}>Transfer Date *</span>
               <DateField fullWidth value={transferDate} onChange={(iso) => setTransferDate(iso)} className={styles.fieldInput}/>
+            </label>
+
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Needs lorry *</span>
+              <select
+                aria-label="Needs lorry"
+                value={needsDelivery === null ? '' : needsDelivery ? 'yes' : 'no'}
+                onChange={(e) => setNeedsDelivery(e.target.value === '' ? null : e.target.value === 'yes')}
+                className={styles.fieldInput}
+              >
+                <option value="">Choose...</option>
+                <option value="yes">Yes - Logistic arranges a lorry</option>
+                <option value="no">No - no lorry needed</option>
+              </select>
             </label>
 
             <label className={styles.field}>
