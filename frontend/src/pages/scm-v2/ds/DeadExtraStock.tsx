@@ -339,7 +339,7 @@ export function DeadExtraStock() {
   );
   const columns: Column<Row>[] = [
     {
-      key: 'item', label: 'Item / variant', width: '136px',
+      key: 'item', label: 'Item / variant', width: '128px',
       getValue: rowItemCode,
       searchValue: (r) => leaves(r).map((m) => `${pieceOf(m).itemCode} ${pieceOf(m).productName ?? ''} ${variantKeyLabel(pieceOf(m).variantKey, '')}`).join(' '),
       exportValue: (r) => rowItemCode(r),
@@ -390,7 +390,7 @@ export function DeadExtraStock() {
       render: (r) => (r.kind === 'set' && new Set(r.members.map(oneNumber)).size > 1 ? <span className={`${oneLine} font-mono text-[12px]`} title={rowNumber(r)}>{rowNumber(r)}</span> : numberCell(first(r))),
     },
     {
-      key: 'rack', label: 'Rack', width: '64px',
+      key: 'rack', label: 'Rack', width: '72px',
       getValue: (r) => rowRack(r) ?? 'No rack',
       render: (r) => { const l = leaves(r); if (l.length === 1 && l[0]!.kind === 'ds') return <RackCell tag={l[0]!.t} />; return rowRack(r) ? <span className={`${oneLine} font-semibold`} title={rowRack(r) ?? undefined}>{rowRack(r)}</span> : <span className="text-ink-muted">No rack</span>; },
     },
