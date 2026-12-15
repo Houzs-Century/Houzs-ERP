@@ -95,8 +95,11 @@ export function ChangeRackButton({ tag, size = 'sm' }: { tag: DsTag; size?: Size
 export function AllocateModal({ tag, onClose }: { tag: DsTag; onClose: () => void }) {
   const allocate = useDsAllocate();
   const cands = useDsCandidates({ dsNo: tag.dsNo, seq: tag.setSeq });
+  const [take, setTake] = useState<Record<string, number>>({});
+  const qtyFor = (soItemId: string, want: number) => take[soItemId] ?? Math.min(tag.freeQty, Math.max(1, want));
   return (
     <CenteredModal title={`Allocate ${tag.dsNo} to a sales order`} onClose={onClose} width="min(760px, 100%)">
+      {tag.bulk && <p style={{ margin: 0, fontSize: 'var(--fs-13)' }}><strong>{tag.matchedQty} of {tag.matchedQty + tag.freeQty}</strong> matched; {tag.freeQty} pcs free to allocate.</p>}
       <p style={{ margin: 0, fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
         Order lines that want {tag.itemCode} in exactly this variant, have a Processing Date, are not on hold, and are not covered yet. Earliest delivery first.
       </p>
@@ -111,9 +114,14 @@ export function AllocateModal({ tag, onClose }: { tag: DsTag; onClose: () => voi
                 <td>{c.deliveryDate ?? '-'}</td>
                 <td align="right">{c.qty}</td>
                 <td>{c.stockStatus ?? '-'}{c.readyQty ? ` (${c.readyQty} ready)` : ''}</td>
-                <td align="right">
+                <td align="right" style={{ whiteSpace: 'nowrap' }}>
+                  {tag.bulk && (
+                    <input type="number" min={1} max={tag.freeQty} value={qtyFor(c.soItemId, c.qty - c.readyQty)} aria-label="Pieces"
+                      onChange={(e) => setTake((m) => ({ ...m, [c.soItemId]: Math.max(1, Math.min(tag.freeQty, Math.floor(Number(e.target.value) || 1))) }))}
+                      style={{ width: 64, marginRight: 6, border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)', padding: '2px 4px' }} />
+                  )}
                   <Button variant="primary" size="sm" disabled={allocate.isPending}
-                    onClick={() => allocate.mutate({ dsNo: tag.dsNo, seq: tag.setSeq, soItemId: c.soItemId, split: tag.setSize > 1 }, { onSuccess: onClose })}>
+                    onClick={() => allocate.mutate({ dsNo: tag.dsNo, seq: tag.setSeq, soItemId: c.soItemId, split: tag.setSize > 1, qty: tag.bulk ? qtyFor(c.soItemId, c.qty - c.readyQty) : null }, { onSuccess: onClose })}>
                     Allocate
                   </Button>
                 </td>
@@ -132,7 +140,7 @@ export function useAllocateAction() {
   const release = useDsRelease();
   const state = (tag: DsTag): 'release' | 'allocate' | 'damaged' | null => {
     if (tag.matchedBy === 'hand') return 'release';
-    if (tag.status !== 'FREE') return null;
+    if (tag.freeQty <= 0 || (tag.status !== 'FREE' && tag.status !== 'PARTLY_MATCHED')) return null;
     return tag.condition === 'DAMAGED' ? 'damaged' : 'allocate';
   };
   const releaseIt = async (tag: DsTag) => {
@@ -298,19 +306,30 @@ export function useWriteOffAction() {
   const post = useStockAdjustment();
   const state = (tag: DsTag): 'ok' | 'held' | null => {
     if (tag.status === 'SHIPPED' || tag.status === 'VOID' || !tag.warehouseId) return null;
-    return tag.status === 'MATCHED' ? 'held' : 'ok';
+    return tag.freeQty > 0 ? 'ok' : 'held';
   };
   const run = async (tag: DsTag) => {
+    let qty = 1;
+    if (tag.bulk) {
+      const n = await prompt({
+        title: `Write off how many of ${tag.dsNo}?`,
+        body: `${tag.freeQty} pcs are free (not allocated). Each is ${fmtSen(tag.unitCostSen)}.`,
+        validate: (v) => (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= tag.freeQty ? null : `A whole number from 1 to ${tag.freeQty}.`),
+        confirmLabel: 'Next',
+      });
+      if (n == null) return;
+      qty = Number(n);
+    }
     const reason = await prompt({
       title: `Write off ${tag.dsNo}?`,
-      body: `Posts a stock adjustment taking 1 piece out of ${tag.warehouseCode ?? 'stock'} at ${fmtSen(tag.unitCostSen)}. Give the reason.`,
+      body: `Posts a stock adjustment taking ${qty} piece${qty === 1 ? '' : 's'} out of ${tag.warehouseCode ?? 'stock'} at ${fmtSen(tag.unitCostSen)} each. Give the reason.`,
       validate: (v) => (v.trim() ? null : 'A reason is required.'),
       confirmLabel: 'Write off',
     });
     if (reason == null || !tag.warehouseId) return;
     post.mutate({
       warehouseId: tag.warehouseId, notes: `Write off ${tag.dsNo}: ${reason.trim()}`,
-      lines: [{ itemCode: tag.itemCode, productName: tag.productName ?? undefined, qty: -1, reasonCode: tag.condition === 'DAMAGED' ? 'DAMAGE' : 'WRITEOFF',
+      lines: [{ itemCode: tag.itemCode, productName: tag.productName ?? undefined, qty: -qty, reasonCode: tag.condition === 'DAMAGED' ? 'DAMAGE' : 'WRITEOFF',
         batchNo: tag.dsNo, variantKey: tag.variantKey, rackId: tag.rackId, notes: reason.trim() }],
     }, { onSuccess: (r) => navigate(`/scm/stock-adjustments/${encodeURIComponent(r.id)}`), onError: writeFailed });
   };

@@ -14,6 +14,7 @@ export type DsSticker = {
   dsNo: string; companyName: string; itemCode: string; productName: string | null; category: string | null;
   variantKey: string; warehouseCode: string | null; rackLabel: string | null; date: string; url: string;
   setSeq: number; setSize: number; setCodes: string[];
+  pcs: number | null;
 };
 
 const W = 100;
@@ -77,8 +78,14 @@ export async function generateDsStickersPdf(stickers: DsSticker[], action: PdfAc
       y += 6.2 * Math.min(2, lines.length) + (label === 'Rack' ? 1.5 : 0);
     }
     const qrSize = Math.min(44, H - 8 - y);
-    if (qrSize > 20) drawQrIntoPdf(doc, s.url, isSet ? PAD : (W - qrSize) / 2, H - 6 - qrSize, qrSize);
-    if (isSet) {
+    if (qrSize > 20) drawQrIntoPdf(doc, s.url, isSet || s.pcs != null ? PAD : (W - qrSize) / 2, H - 6 - qrSize, qrSize);
+    if (s.pcs != null) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.text((s.category ?? '').toUpperCase(), W - PAD, H - 30, { align: 'right' });
+      doc.setFontSize(26);
+      doc.text(`${s.pcs} pcs`, W - PAD, H - 12, { align: 'right' });
+    } else if (isSet) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
       doc.text((s.category ?? '').toUpperCase(), W - PAD, H - 30, { align: 'right' });

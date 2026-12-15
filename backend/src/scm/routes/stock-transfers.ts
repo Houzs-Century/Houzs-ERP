@@ -7,7 +7,7 @@ import type { Env, Variables } from '../env';
 import { reverseMovements } from '../lib/inventory-movements';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { buildTransferPayload } from '../lib/stock-transfer-atomic';
-import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, planDsSlots, isDsBatch, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
+import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, planDsSlots, isDsBatch, isBulkDsCategory, bulkBuckets, loadDsCategories, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { activeCompanyId, companyDocPrefix, requireActiveCompanyId,
   NOT_THIS_COMPANY, type CompanyScopeCtx } from '../lib/companyScope';
@@ -743,7 +743,7 @@ export async function createStockTransfer(
   }
 
   const dsIndex = new Map<number, number>();
-  let ds: { sources: Array<Array<string | null>>; numbers: string[][]; slots: DsSlot[][] } | null = null;
+  let ds: { sources: Array<Array<string | null>>; numbers: string[][]; slots: DsSlot[][]; bulk: boolean[] } | null = null;
   const dsItems = items.map((it, i) => ({ it, i })).filter(({ it }) => givesDs(it));
   if (dsItems.length > 0) {
     dsItems.forEach(({ i }, k) => dsIndex.set(i, k));
@@ -753,14 +753,22 @@ export async function createStockTransfer(
       split: typeof it.splitFrom === 'string' && it.splitFrom === batchOf(it) && isDsBatch(batchOf(it)),
     })));
     if (!plan.ok) return { status: 409, body: { error: 'ds_source_short', message: plan.message } };
-    const slots = planDsSlots(dsItems.map(({ it }, k) => ({ group: typeof it.setGroup === 'string' && it.setGroup.trim() ? it.setGroup.trim() : null, qty: plan.sources[k]!.length })));
+    let cats: Map<string, string | null>;
+    try {
+      cats = await loadDsCategories(sb, createCo.companyId, dsItems.map(({ it }) => String(it.itemCode)));
+    } catch (e) {
+      return { status: 500, body: { error: 'ds_check_failed', reason: e instanceof Error ? e.message : String(e) } };
+    }
+    const bulk = dsItems.map(({ it }) => isBulkDsCategory(cats.get(String(it.itemCode))));
+    const slotSources = plan.sources.map((src, k) => (bulk[k] ? bulkBuckets(src).map((b) => b.batch) : src));
+    const slots = planDsSlots(dsItems.map(({ it }, k) => ({ group: !bulk[k] && typeof it.setGroup === 'string' && it.setGroup.trim() ? it.setGroup.trim() : null, qty: slotSources[k]!.length })));
     let minted: string[];
     try {
       minted = await mintDsNumbers(sb, createCo.companyId, companyDocPrefix(c), slots.count);
     } catch (e) {
       return { status: 500, body: { error: 'ds_number_failed', message: e instanceof Error ? e.message : String(e) } };
     }
-    ds = { sources: plan.sources, slots: slots.units, numbers: slots.units.map((us) => us.map((u) => minted[u.slot]!)) };
+    ds = { sources: plan.sources, slots: slots.units, numbers: slots.units.map((us) => us.map((u) => minted[u.slot]!)), bulk };
   }
 
   const relabelOnly = fromWarehouseId === toWarehouseId;
@@ -822,9 +830,22 @@ export async function createStockTransfer(
       });
       return;
     }
-    (ds?.sources[dsIndex.get(i)!] ?? []).forEach((src, u) => {
-      const dsNo = ds!.numbers[dsIndex.get(i)!]![u]!;
-      const slot = ds!.slots[dsIndex.get(i)!]![u]!;
+    const k = dsIndex.get(i)!;
+    if (ds?.bulk[k]) {
+      bulkBuckets(ds.sources[k]!).forEach((bucket, u) => {
+        const dsNo = ds!.numbers[k]![u]!;
+        lineRows.push({ ...base, qty: bucket.qty, batch_no: bucket.batch, strict_batch: true, relabel_batch_no: dsNo });
+        dsTags.push({
+          company_id: createCo.companyId, ds_no: dsNo, item_code: base.item_code, variant_key: base.variant_key, product_name: base.product_name,
+          warehouse_id: toWarehouseId, rack_id: base.rack_id, source_batch_no: bucket.batch, set_key: bucket.batch, set_seq: 1, set_size: 1, qty: bucket.qty,
+          source_doc_type: 'STOCK_TRANSFER', source_doc_id: header.id, source_doc_no: header.transfer_no, created_by: user.id,
+        });
+      });
+      return;
+    }
+    (ds?.sources[k] ?? []).forEach((src, u) => {
+      const dsNo = ds!.numbers[k]![u]!;
+      const slot = ds!.slots[k]![u]!;
       lineRows.push({ ...base, qty: 1, batch_no: src, strict_batch: true, relabel_batch_no: dsNo });
       dsTags.push({
         company_id: createCo.companyId, ds_no: dsNo, item_code: base.item_code, variant_key: base.variant_key, product_name: base.product_name,

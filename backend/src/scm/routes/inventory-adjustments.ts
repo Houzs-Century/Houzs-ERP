@@ -66,7 +66,7 @@ import {
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
-import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, dsHeldRefusal, planDsSlots } from '../lib/dead-stock-tags';
+import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, dsHeldRefusal, planDsSlots, isBulkDsCategory, loadDsCategories } from '../lib/dead-stock-tags';
 import type { Env, Variables } from '../env';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -213,7 +213,7 @@ export function exemptDsBatchCheck(raw: unknown[], lines: AdjustmentLine[]): voi
   }
 }
 
-const dsMeta = new WeakMap<AdjustmentLine, { source: string | null; seq: number; size: number }>();
+const dsMeta = new WeakMap<AdjustmentLine, { source: string | null; seq: number; size: number; qty: number }>();
 
 const rawOf = (raw: unknown[], l: AdjustmentLine) => (raw[l.line_no - 1] ?? {}) as { giveDs?: unknown; setGroup?: unknown; sourceBatchNo?: unknown };
 const textOrNull = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -227,7 +227,14 @@ async function expandDsLines(c: Ctx, companyId: number, raw: unknown[], lines: A
   if (wants.length === 0) return lines;
   const bad = wants.find((l) => l.qty <= 0);
   if (bad) return { error: 'ds_on_write_off', message: `${bad.item_code}: a DS number is given to stock coming in, not to a write-off line.` };
-  const plan = planDsSlots(wants.map((l) => ({ group: textOrNull(rawOf(raw, l).setGroup), qty: l.qty })));
+  let cats: Map<string, string | null>;
+  try {
+    cats = await loadDsCategories(c.get('supabase'), companyId, wants.map((l) => l.item_code));
+  } catch (e) {
+    return { error: 'ds_check_failed', message: e instanceof Error ? e.message : String(e) };
+  }
+  const bulk = wants.map((l) => isBulkDsCategory(cats.get(l.item_code)));
+  const plan = planDsSlots(wants.map((l, k) => ({ group: bulk[k] ? null : textOrNull(rawOf(raw, l).setGroup), qty: bulk[k] ? 1 : l.qty })));
   let minted: string[];
   try {
     minted = await mintDsNumbers(c.get('supabase'), companyId, companyDocPrefix(c), plan.count);
@@ -240,8 +247,8 @@ async function expandDsLines(c: Ctx, companyId: number, raw: unknown[], lines: A
     if (w < 0) { out.push(l); continue; }
     const source = textOrNull(rawOf(raw, l).sourceBatchNo);
     for (const u of plan.units[w]!) {
-      const piece = { ...l, qty: 1, batch_no: minted[u.slot]!, increase_errors: [...l.increase_errors] };
-      dsMeta.set(piece, { source, seq: u.seq, size: u.size });
+      const piece = { ...l, qty: bulk[w] ? l.qty : 1, batch_no: minted[u.slot]!, increase_errors: [...l.increase_errors] };
+      dsMeta.set(piece, { source, seq: u.seq, size: u.size, qty: piece.qty });
       out.push(piece);
     }
   }
@@ -288,7 +295,7 @@ async function writeAdjustmentDsTags(c: Ctx, companyId: number, header: { id: st
   return insertDsTags(c.get('supabase'), fresh.map((l) => ({
     company_id: companyId, ds_no: l.batch_no as string, item_code: l.item_code, variant_key: l.variant_key, product_name: l.product_name,
     warehouse_id: warehouseId, rack_id: l.rack_id, source_batch_no: dsMeta.get(l)?.source ?? null, set_key: null,
-    set_seq: dsMeta.get(l)?.seq ?? 1, set_size: dsMeta.get(l)?.size ?? 1,
+    set_seq: dsMeta.get(l)?.seq ?? 1, set_size: dsMeta.get(l)?.size ?? 1, qty: l.qty,
     source_doc_type: 'ADJUSTMENT' as const, source_doc_id: header.id, source_doc_no: header.adjustment_no,
     created_by: (c.get('user') as { id?: string } | null)?.id ?? null,
   })));

@@ -150,8 +150,9 @@ const ScmPurchaseReturnsV2 = lazyPage(() => import("./pages/scm-v2/PurchaseRetur
 const ScmPurchaseReturnNewV2 = lazyPage(() => import("./pages/scm-v2/PurchaseReturnNew").then((m) => ({ default: m.PurchaseReturnNew })));
 const ScmPurchaseReturnDetailV2 = lazyPage(() => import("./pages/scm-v2/PurchaseReturnDetailV2").then((m) => ({ default: m.PurchaseReturnDetailV2 })));
 const ScmInventoryV2 = lazyPage(() => import("./pages/scm-v2/Inventory").then((m) => ({ default: m.Inventory })));
-const ScmDeadExtraStock = lazyPage(() => import("./pages/scm-v2/ds/DeadExtraStock").then((m) => ({ default: m.DeadExtraStock })));
-const ScmDsDetail = lazyPage(() => import("./pages/scm-v2/ds/DsDetail").then((m) => ({ default: m.DsDetail })));
+const dsPages = () => import("./pages/scm-v2/ds/pages");
+const ScmDeadExtraStock = lazyPage(() => dsPages().then((m) => ({ default: m.DeadExtraStock })));
+const ScmDsDetail = lazyPage(() => dsPages().then((m) => ({ default: m.DsDetail })));
 const ScmStockCardV2 = lazyPage(() => import("./pages/scm-v2/StockCard").then((m) => ({ default: m.StockCard })));
 const ScmSupplierDetailV2 = lazyPage(() => import("./pages/scm-v2/SupplierDetail").then((m) => ({ default: m.SupplierDetail })));
 const ScmDeliveryPlanningV2 = lazyPage(() => import("./pages/scm-v2/DeliveryPlanning").then((m) => ({ default: m.DeliveryPlanning })));

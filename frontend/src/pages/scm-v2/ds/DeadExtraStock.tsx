@@ -7,7 +7,7 @@ import type { Column, DataTableChildRow } from '../../../components/dataTableTyp
 import { CenteredModal } from '../../../vendor/scm/components/Modal';
 import { LineRackSelect } from '../../../vendor/scm/components/LineRackSelect';
 import { useNotify } from '../../../vendor/scm/components/NotifyDialog';
-import { variantKeyLabel } from '../../../vendor/scm/lib/variant-key-label';
+import { setCodes, sofaSets, variantKeyLabel } from '../../../vendor/scm/lib/variant-key-label';
 import { compactVariant } from '../../../vendor/scm/lib/ds-variant-rows';
 import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-stock-why-label';
 import { useCreateStockTransfer } from '../../../vendor/scm/lib/stock-queries';
@@ -19,7 +19,6 @@ import { useDsPrint } from '../../../vendor/scm/lib/ds-print';
 import { mrpViews, rowBelongsToView } from '../mrp-views';
 import { ConditionEdit, DsLink, WhyCell } from './DsActions';
 import { DeadStockRowActions, canFillVariant, type DeadRow, type RowTransfer } from './DeadStockRowActions';
-import { setCodes, sofaSets } from '../StockHealthList';
 import { FillVariantDialog } from './FillVariantDialog';
 import { AutoAssignDsDialog, assignSetKey } from './AutoAssignDsDialog';
 import { useApproveMrpTransfers, useMrpTransferSuggestions } from '../../../vendor/scm/lib/mrp-transfer-queries';
@@ -31,8 +30,8 @@ type Row = DeadRow | { kind: 'set'; key: string; label: string; itemCode: string
 
 const oneValue = (r: DeadRow): number => (r.kind === 'piece'
   ? (r.p.unitCostSen ?? 0) * r.p.qty
-  : r.t.status === 'SHIPPED' ? 0 : (r.t.unitCostSen ?? 0) * Math.max(0, r.t.onHand));
-const oneQty = (r: DeadRow): number => (r.kind === 'piece' ? r.p.qty : r.t.status === 'SHIPPED' ? 0 : Math.max(0, r.t.onHand));
+  : (r.t.unitCostSen ?? 0) * Math.max(0, r.t.freeQty));
+const oneQty = (r: DeadRow): number => (r.kind === 'piece' ? r.p.qty : Math.max(0, r.t.freeQty));
 const pieceOf = (r: DeadRow) => (r.kind === 'piece' ? r.p : r.t);
 const leaves = (r: Row): DeadRow[] => (r.kind === 'set' ? r.members : [r]);
 const first = (r: Row): DeadRow => leaves(r)[0]!;
@@ -158,7 +157,7 @@ export function DeadExtraStock() {
 
   const all: DeadRow[] = useMemo(() => [
     ...(piecesQ.data?.pieces ?? []).map((p): DeadRow => ({ kind: 'piece', p })),
-    ...(tagsQ.data ?? []).filter((t) => t.status === 'FREE').map((t): DeadRow => ({ kind: 'ds', t })),
+    ...(tagsQ.data ?? []).filter((t) => t.freeQty > 0 && (t.status === 'FREE' || t.status === 'PARTLY_MATCHED')).map((t): DeadRow => ({ kind: 'ds', t })),
   ], [piecesQ.data, tagsQ.data]);
 
   const weekAgo = todayMyt(-7);
@@ -294,6 +293,7 @@ export function DeadExtraStock() {
       <span className="block leading-tight">
         <span className={`${oneLine} text-[12px]`}><DsLink dsNo={m.t.dsNo} /></span>
         {m.t.sourceBatchNo && <span className={muted} title={`was ${m.t.sourceBatchNo}`}>was {m.t.sourceBatchNo}</span>}
+        {m.t.bulk && m.t.matchedQty > 0 && <span className={muted}>{m.t.matchedQty} of {m.t.matchedQty + m.t.freeQty} matched</span>}
       </span>
     ));
   const itemCell = (code: string, variantKey: string, name: string | null, chipFor: DeadPiece | null) => {

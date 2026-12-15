@@ -58,7 +58,7 @@ export function MobileDeadStock({ onBack, onOpen }: { onBack: () => void; onOpen
     const needle = q.trim().toLowerCase();
     const hit = (xs: Array<string | null | undefined>) => !needle || xs.some((x) => (x ?? "").toLowerCase().includes(needle));
     const ps = (pieces.data?.pieces ?? []).filter((p) => hit([p.itemCode, p.batchNo, p.productName]));
-    const ts = (tags.data ?? []).filter((t) => t.status === "FREE" && hit([t.dsNo, t.itemCode, t.sourceBatchNo]));
+    const ts = (tags.data ?? []).filter((t) => t.freeQty > 0 && hit([t.dsNo, t.itemCode, t.sourceBatchNo]));
     return {
       ps: chip !== "NUMBERED" && !cond ? ps : [],
       ts: chip === "NONE" ? [] : ts.filter((t) => !cond || t.condition === cond),

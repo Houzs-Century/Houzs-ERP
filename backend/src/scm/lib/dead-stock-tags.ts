@@ -9,7 +9,7 @@
 // ----------------------------------------------------------------------------
 import { scopeToCompanyId } from './companyScope';
 import { claimDocNoSuffix } from './doc-no';
-import { paginateAll } from './paginate-all';
+import { chunkIn, paginateAll } from './paginate-all';
 import { isConsignmentBatch } from './inventory-movements';
 
 const DS_TAIL = /(?:^|-)DS(\d{3,})$/i;
@@ -121,11 +121,38 @@ export type DsTagInsert = {
   set_key: string | null;
   set_seq?: number;
   set_size?: number;
+  qty?: number;
   source_doc_type: 'STOCK_TRANSFER' | 'ADJUSTMENT';
   source_doc_id: string;
   source_doc_no: string;
   created_by: string | null;
 };
+
+/** Owner 2026-12-16 (bulk option A): these categories carry one DS number per piece; every other category
+ *  (accessories, bedlines, diffusers, carpets, ...) gets ONE DS number per line and batch, carrying its qty. */
+export const PER_PIECE_DS_CATEGORIES: ReadonlySet<string> = new Set(['SOFA', 'BEDFRAME', 'MATTRESS', 'DINING']);
+
+/** PURE. A product with no known category is numbered per piece, the safe side. */
+export const isBulkDsCategory = (category: string | null | undefined): boolean =>
+  !!category && !PER_PIECE_DS_CATEGORIES.has(String(category).toUpperCase());
+
+/** PURE. A bulk line's picked source units grouped by batch, in first-seen order: one DS number each. */
+export function bulkBuckets(sources: ReadonlyArray<string | null>): Array<{ batch: string | null; qty: number }> {
+  const out: Array<{ batch: string | null; qty: number }> = [];
+  for (const b of sources) {
+    const hit = out.find((x) => x.batch === b);
+    if (hit) hit.qty += 1; else out.push({ batch: b, qty: 1 });
+  }
+  return out;
+}
+
+/** The category of each item code (company-scoped); a failed read throws. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+export async function loadDsCategories(sb: any, companyId: number, codes: readonly string[]): Promise<Map<string, string | null>> {
+  const res = await chunkIn<{ code: string; category: string | null }>([...new Set(codes)], (b, f, t) => scopeToCompanyId(sb.from('mfg_products').select('code, category'), companyId).in('code', b).order('code').range(f, t));
+  if (res.error) throw new Error(`product categories: ${res.error.message}`);
+  return new Map(res.data.map((r) => [r.code, r.category]));
+}
 
 /** PURE. The set-mates an order does not take when it takes one compartment: a mate goes with the order when the same order has a live line for its item. */
 export function matesLeftBehind<M extends { item_code: string }>(mates: readonly M[], orderItems: ReadonlySet<string>): M[] {
