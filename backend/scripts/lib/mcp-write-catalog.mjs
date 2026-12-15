@@ -99,7 +99,20 @@ export function heuristicTier(route) {
   return { tier: "normal", reason: "" };
 }
 
-const PERM_GATE = /\b(requirePermission|requireHouzsPerm|requireAnyPermission|requirePageAccess|scmAreaGuard|requireHrRead|requireScmAccess|requirePermissionOrSalesDirector|requirePageAccessOrSalesView|requireItPages|requireLayoutManager|requireServiceCaseAccess|cancelApprovalGuard)\b(\(([^()]|\([^()]*\))*\))?/g;
+const PERM_GATE = /\b(requirePermission|requireHouzsPerm|requireAnyPermission|requirePageAccess|scmAreaGuard|requireHrRead|requireScmAccess|requirePermissionOrSalesDirector|requirePageAccessOrSalesView|requireItPages|requireLayoutManager|requireServiceCaseAccess|cancelApprovalGuard)\b/g;
+
+/** The text inside the balanced parentheses that start at `at`, or "" when there is no call. Nested option objects (a writeBypass arrow) stay inside. */
+function callArgs(text, at) {
+  let i = at;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  if (text[i] !== "(") return "";
+  let depth = 0;
+  for (let j = i; j < text.length; j++) {
+    if (text[j] === "(") depth++;
+    else if (text[j] === ")" && --depth === 0) return text.slice(i + 1, j);
+  }
+  return text.slice(i + 1);
+}
 const STRINGS = /["'`]([A-Za-z0-9_.:*-]+)["'`]/g;
 
 /**
@@ -108,9 +121,10 @@ const STRINGS = /["'`]([A-Za-z0-9_.:*-]+)["'`]/g;
  */
 export function parseGates(text) {
   const out = [];
-  for (const m of String(text ?? "").matchAll(PERM_GATE)) {
+  const src = String(text ?? "");
+  for (const m of src.matchAll(PERM_GATE)) {
     const kind = m[1];
-    const inner = m[2] ?? "";
+    const inner = callArgs(src, m.index + m[0].length);
     const args = [...inner.matchAll(STRINGS)].map((s) => s[1]);
     const g = { kind, args: kind === "scmAreaGuard" ? args.slice(0, 1) : args };
     if (kind === "scmAreaGuard") {

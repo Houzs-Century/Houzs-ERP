@@ -38,6 +38,10 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
       { kind: "scmAreaGuard", args: ["scm.sales.orders"], writeLevel: "view" },
       { kind: "requirePermission", args: ["x.y"] },
     ]);
+    // A gate whose options nest deeper than one paren (main 2026-12-15, stock-transfers writeBypass) keeps its area.
+    expect(
+      parseGates('auth + scmAreaGuard("scm.warehouse.transfers", { writeBypass: (c) => c.req.method === "POST" && (c.req.path.endsWith("/acknowledge") && can(c.get("user"))) })'),
+    ).toEqual([{ kind: "scmAreaGuard", args: ["scm.warehouse.transfers"], writeBypass: true }]);
     const gets = new Set(["/api/scm/mfg-purchase-orders/:poId", "/api/assr/:id{[0-9]+}"]);
     expect(beforeReader("/api/scm/mfg-purchase-orders/:id/confirm", gets)).toBe("/api/scm/mfg-purchase-orders/:id");
     expect(beforeReader("/api/assr/:id/items/:itemId", gets)).toBe("/api/assr/:id");
