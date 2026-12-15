@@ -2,13 +2,14 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { doDraft } = vi.hoisted(() => ({ doDraft: { offered: true, pending: false, run: vi.fn(async () => {}) } }));
+const { doDraft, view } = vi.hoisted(() => ({ doDraft: { offered: true, pending: false, run: vi.fn(async () => {}) }, view: { phone: true } }));
+vi.mock("../hooks/useSmallViewport", () => ({ useSmallViewport: () => view.phone }));
 vi.mock("./MobileSoDoDraftButton", () => ({ useSoDoDraftAction: () => doDraft }));
 
 import { MobileSoActionBar, MobileSoDraftActionBar } from "./MobileSoActionBar";
 
 afterEach(cleanup);
-beforeEach(() => { doDraft.offered = true; doDraft.pending = false; doDraft.run.mockClear(); });
+beforeEach(() => { view.phone = true; doDraft.offered = true; doDraft.pending = false; doDraft.run.mockClear(); });
 
 const SO = { doc_no: "HC-SO-2612-020", status: "CONFIRMED", on_hold: null, has_undelivered: true };
 
@@ -103,5 +104,43 @@ describe("MobileSoDraftActionBar", () => {
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("button", { name: /Add line/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Discard draft/ })).toBeEnabled();
+  });
+});
+
+describe("tablet width", () => {
+  beforeEach(() => { view.phone = false; });
+
+  it("shows every submitted-SO action as a tab in one row, cancel last, with no More", async () => {
+    const h = setup();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Edit", "Add line", "Convert to DO Draft", "Copy as new", "Request cancel"]);
+    await userEvent.click(screen.getByRole("button", { name: "Copy as new" }));
+    await userEvent.click(screen.getByRole("button", { name: "Convert to DO Draft" }));
+    expect(h.onCopy).toHaveBeenCalledTimes(1);
+    expect(doDraft.run).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the submitted lock rules on the tabs", () => {
+    setup({ editLocked: true, addLineLocked: true, onRequestCancel: null });
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add line" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Request cancel" })).toBeNull();
+  });
+
+  it("shows the four draft actions as tabs: Discard draft first, Create Sales Order last", async () => {
+    const h = setupDraft();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Discard draft", "Edit Draft", "Add line", "Create Sales Order"]);
+    await userEvent.click(screen.getByRole("button", { name: "Create Sales Order" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add line" }));
+    expect(h.onCreate).toHaveBeenCalledTimes(1);
+    expect(h.onAddLine).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the migrated lock on the draft tabs, Discard draft still allowed", () => {
+    setupDraft({ locked: true });
+    expect(screen.getByRole("button", { name: "Edit Draft" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create Sales Order" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add line" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard draft" })).toBeEnabled();
   });
 });
