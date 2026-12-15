@@ -181,7 +181,7 @@ export async function soConvertedPos(
   }
 }
 
-export type SoPoLink = { so: { doc_no: string }; po: { id: string; po_number: string | null; status: string | null } };
+export type SoPoLink = { so: { doc_no: string; item_code: string | null }; po: { id: string; po_number: string | null; status: string | null } };
 
 /**
  * Every PO line raised against these SOs' lines, with the line's doc_no and its
@@ -200,7 +200,7 @@ export async function soPoLinks(
 ): Promise<SoPoLink[] | null> {
   const r = await chunkIn<SoPoLink>(docs, (part, from, to) => {
     let q = sb.from('purchase_order_items')
-      .select('so:mfg_sales_order_items!inner(doc_no), po:purchase_orders!inner(id, po_number, status)')
+      .select('so:mfg_sales_order_items!inner(doc_no, item_code), po:purchase_orders!inner(id, po_number, status)')
       .in('so.doc_no', part);
     if (cancelled === 'drop') q = q.neq('po.status', 'CANCELLED');
     if (companyId != null) q = q.eq('company_id', companyId).eq('so.company_id', companyId).eq('po.company_id', companyId);
