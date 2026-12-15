@@ -163,6 +163,20 @@ describe('loadDsLinePieces on the staging case, company-scoped', () => {
 const everyNamed = (byLine: Map<string, Array<{ dsNo: string; qty: number }>>): string[] => [...byLine.values()].flat().map((p) => p.dsNo);
 
 describe('re-review of #6558', () => {
+  test('a failed warehouse read throws instead of leaving a held piece free', async () => {
+    const t = staging();
+    t.mfg_sales_order_items![0]!.warehouse_id = null;
+    t.mfg_sales_orders![0]!.sales_location = 'SRW WAREHOUSE';
+    const base = fakeSb(t) as { from: (table: string) => unknown };
+    const failing: unknown = new Proxy({}, {
+      get: (_o, k) => (k === 'then'
+        ? (ok: (v: unknown) => unknown) => ok({ data: null, error: { message: 'warehouses down' } })
+        : () => failing),
+    });
+    const sb = { ...base, from: (table: string) => (table === 'warehouses' ? failing : base.from(table)) };
+    await expect(loadDsLinePieces(sb, CO, ['DIVAN ONLY-(K)'])).rejects.toThrow(/warehouses down/);
+  });
+
   test('a READY line with no warehouse of its own takes its order\'s warehouse, as the allocator does, and keeps its pieces held', async () => {
     const t = staging();
     t.mfg_sales_order_items![0]!.warehouse_id = null;

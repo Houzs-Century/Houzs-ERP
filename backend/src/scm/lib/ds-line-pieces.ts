@@ -4,7 +4,7 @@ import { isLiveReadyClaimStatus } from './ready-batch-claims';
 import { compareBindPriority } from './hard-bound-batch-binding';
 import { isDsBatch } from './dead-stock-tags';
 import { canonicalVariantKey, computeVariantKey, effectiveSoDelivery } from '../shared';
-import { loadSoWarehouseMasters, resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
+import { loadSoWarehouseMastersOrThrow, resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
 
 /** A READY / PARTIAL order line of one bucket (company, warehouse, item, variant). */
 export type DsPieceLine = { id: string; docNo: string; deliveryDate: string | null; need: number; pinned: string | null; hand: readonly string[] };
@@ -131,7 +131,7 @@ export async function loadDsLinePieces(
     handQty.set(hk, (handQty.get(hk) ?? 0) + Math.max(0, Number(h.qty ?? 1)));
   }
   const masters: SoWarehouseMasters | null = lines.data.some((l) => !l.warehouse_id && headBy.has(l.doc_no))
-    ? await loadSoWarehouseMasters(sb, (q) => scopeToCompanyId(q, companyId))
+    ? await loadSoWarehouseMastersOrThrow(sb, (q) => scopeToCompanyId(q, companyId))
     : null;
 
   const linesBy = new Map<string, DsPieceLine[]>();
