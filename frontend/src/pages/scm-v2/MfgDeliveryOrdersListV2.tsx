@@ -1228,7 +1228,6 @@ export function MfgDeliveryOrdersListV2() {
       key: "customer_deliver_by_date",
       label: DELIVER_BEFORE_LABEL,
       width: "128px",
-      defaultHidden: true,
       disableSort: true,
       exportFormat: "date",
       getValue: (r) => r.customer_deliver_by_date ?? "",
