@@ -179,7 +179,7 @@ export function Trips() {
   const [windowGaps, setWindowGaps] = useState<Array<{ date: string; label: string | null }>>([]);
 
   const geoPlan = useGeoapifyPlan();
-  const [geoResult, setGeoResult] = useState<{ date: string; reply: GeoapifyPlanResponse } | null>(null);
+  const [geoResult, setGeoResult] = useState<{ date: string; asked: string[]; reply: GeoapifyPlanResponse } | null>(null);
 
   const runs = useMemo<AnonymousRun[]>(
     () => (assign ? foldToAnonymousRuns(assign.trips) : []),
@@ -306,7 +306,7 @@ export function Trips() {
         startDate: g.date,
         depotWarehouseId: depotForDocNos(pendingOrders, g.docNos)?.warehouseId ?? null,
       });
-      setGeoResult({ date: g.date, reply });
+      setGeoResult({ date: g.date, asked: selectedDocNos, reply });
       void notify(reply.ok
         ? { title: 'Lorry plan ready', body: 'See the lorry plan below the order list. Nothing was saved.' }
         : { title: 'No lorry plan made', body: 'See the note below the order list.', tone: 'error' });
@@ -549,7 +549,7 @@ export function Trips() {
       />
 
       <div ref={assignRef} />
-      {geoResult && <GeoapifyPlanCard date={geoResult.date} reply={geoResult.reply} lorries={lorries} onClose={() => setGeoResult(null)} />}
+      {geoResult && <GeoapifyPlanCard date={geoResult.date} asked={geoResult.asked} reply={geoResult.reply} lorries={lorries} onClose={() => setGeoResult(null)} />}
       {assign && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -899,17 +899,22 @@ const RunCard = ({ run, onApply, applyBusy, onFocus, focused = false }: {
   </div>
 );
 
-export const GeoapifyPlanCard = ({ date, reply, lorries, onClose }: {
+export const GeoapifyPlanCard = ({ date, asked, reply, lorries, onClose }: {
   date: string;
+  asked: string[];
   reply: GeoapifyPlanResponse;
   lorries: Array<{ id: string; plate: string }>;
   onClose: () => void;
 }) => {
+  const inReply = reply.ok
+    ? new Set([...reply.lorries.flatMap((l) => l.refs), ...reply.unrouted, ...reply.ungeocoded, ...reply.notPlanned])
+    : new Set<string>();
   const left = reply.ok
     ? [
         { label: 'No route found', refs: reply.unrouted },
         { label: 'Address not found on the map', refs: reply.ungeocoded },
         { label: 'Not packed for this date', refs: reply.notPlanned },
+        { label: 'Left out (no confirmed date, no zone, or not found)', refs: asked.filter((r) => !inReply.has(r)) },
       ].filter((g) => g.refs.length > 0)
     : [];
   return (
