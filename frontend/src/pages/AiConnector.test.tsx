@@ -87,10 +87,10 @@ describe("AI Connector admin: AI actions switch", () => {
 
 describe("AI Connector: high-risk changes wait for the person's own Approve (owner decision 2026-12-14)", () => {
   it("lists the waiting change with its before -> after, and Approve posts that one item", async () => {
-    waiting = [{ id: "mcpx_9", summary: "DELETE /api/assr/42/items/5\nChanges:\n- qty: 2 -> (empty)", expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(), createdAt: new Date().toISOString() }];
+    waiting = [{ id: "mcpx_9", summary: "PATCH /api/assr/42/items/5\nChanges:\n- qty: 2 -> 3", expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(), createdAt: new Date().toISOString() }];
     render(page("/ai-connector?approvals=1"));
     expect(await screen.findByText("High-risk AI changes waiting for you")).toBeTruthy();
-    expect(await screen.findByText(/qty: 2 -> \(empty\)/)).toBeTruthy();
+    expect(await screen.findByText(/qty: 2 -> 3/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_9/approve"));
     expect(await screen.findByText(/Done: the ERP saved the change/)).toBeTruthy();

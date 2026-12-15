@@ -59,10 +59,28 @@ export function matchRoute(method: string, path: string): { route: CatalogRoute;
   return null;
 }
 
-/** May an armed AI write go to this method + path? Only a catalogued route that is not `never`. */
+/** Owner rule 2026-12-15: no delete through MCP, in any system, ever. */
+export const DELETE_REASON = "delete is never offered through the AI connector";
+/** In step with DELETE_WORDS in backend/scripts/lib/mcp-write-catalog.mjs (a test compares them). */
+export const DELETE_WORDS: readonly string[] = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear"];
+
+/** An HTTP DELETE, or a path whose words say delete or remove. Checked at run time as well, so an edited catalog row cannot turn a delete on. */
+export function isDeleteAction(method: string, path: string): boolean {
+  if (method.toUpperCase() === "DELETE") return true;
+  const words = path.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, " ").toLowerCase().split(/[^a-z]+/);
+  return words.some((w) => DELETE_WORDS.includes(w));
+}
+
+/** Is this catalogued route closed to the AI: never tier, or a delete whatever its tier says. */
+export function routeClosed(route: CatalogRoute): boolean {
+  return route.tier === "never" || isDeleteAction(route.method, route.path);
+}
+
+/** May an armed AI write go to this method + path? Only a catalogued route that is not `never` and not a delete. */
 export function routeWritable(method: string, path: string): boolean {
+  if (isDeleteAction(method, path)) return false;
   const hit = matchRoute(method, path);
-  return hit !== null && hit.route.tier !== "never";
+  return hit !== null && !routeClosed(hit.route);
 }
 
 /** The before-read for a matched write: its `before` GET with the same parameter values, or null. */

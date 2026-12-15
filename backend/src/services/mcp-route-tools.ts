@@ -13,7 +13,7 @@ const enc = encodeURIComponent;
 
 const proposeHint = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 const COMPANY = { type: "string", enum: ["HOUZS", "2990"], description: "Which company's record (default HOUZS). 2990 is company 2: a Houzs record cannot be changed from 2990 and back." };
-const RULE = "Nothing is written yet: it returns a summary of every field before -> after and a confirmationId. Show the summary to the person. Only call confirm_action after they explicitly say yes. High-risk changes need a second confirm.";
+const RULE = "Nothing is written yet: it returns a summary of every field before -> after and a confirmationId. Show the summary to the person. Only call confirm_action after they explicitly say yes. A high-risk change is then finished only by the person's Approve click on the approval list in the ERP. Nothing is ever deleted or removed through the AI.";
 const FIELDS = { type: "object", additionalProperties: true };
 
 /** The generic write tool and the named wrappers (owner 2026-12-13). Each one ends in proposeRouteChange. */
@@ -21,8 +21,8 @@ export const ROUTE_TOOLS = [
   {
     name: "propose_change",
     title: "Propose any ERP change (the person confirms)",
-    description: `Prepare one ERP write exactly as the ERP page would send it: method (POST / PUT / PATCH / DELETE), the API path with real ids, and body (only the fields that route reads). It runs as the signed-in person, with their permissions, only after they confirm, and is logged under their name. ${RULE} Prefer the named propose_* tools when one fits.`,
-    inputSchema: { type: "object", properties: { method: { type: "string", enum: [...WRITE_METHODS] }, path: { type: "string", description: "e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001" }, body: FIELDS, company: COMPANY }, required: ["method", "path"], additionalProperties: false },
+    description: `Prepare one ERP write exactly as the ERP page would send it: method (POST / PUT / PATCH; deletes and removals are never offered), the API path with real ids, and body (only the fields that route reads). It runs as the signed-in person, with their permissions, only after they confirm, and is logged under their name. ${RULE} Prefer the named propose_* tools when one fits.`,
+    inputSchema: { type: "object", properties: { method: { type: "string", enum: WRITE_METHODS.filter((m) => m !== "DELETE") }, path: { type: "string", description: "e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001" }, body: FIELDS, company: COMPANY }, required: ["method", "path"], additionalProperties: false },
     annotations: proposeHint,
   },
   {

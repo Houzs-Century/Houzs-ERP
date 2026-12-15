@@ -7,7 +7,7 @@ import { hasScmUmbrella } from "./scmUmbrella";
 import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
-import { beforePathFor, matchRoute, WRITE_CATALOG, type CatalogRoute, type RouteGate } from "./mcp-route-catalog";
+import { beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate } from "./mcp-route-catalog";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
@@ -16,7 +16,7 @@ type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
 
 /** The module switches the admin page lists, in catalog order. */
-export const WRITE_MODULES: readonly string[] = [...new Set(WRITE_CATALOG.filter((r) => r.tier !== "never").map((r) => r.module))].sort();
+export const WRITE_MODULES: readonly string[] = [...new Set(WRITE_CATALOG.filter((r) => !routeClosed(r)).map((r) => r.module))].sort();
 
 /** The pending-action kind of a catalogued route write. */
 export const ROUTE_ACTION_KIND = "route";
@@ -30,7 +30,7 @@ export function switchRefusal(route: CatalogRoute, master: boolean, mods: Module
   if (!master) return "AI actions are switched off by your admin.";
   const sw = Object.prototype.hasOwnProperty.call(mods, route.module) ? mods[route.module] : { on: false, high: false };
   if (!sw.on) return `Changes in ${route.module} through the AI are switched off by your admin.`;
-  if (route.tier === "high" && !sw.high) return `High-risk changes in ${route.module} (${route.reason || "delete, cancel, money or access"}) through the AI are switched off by your admin.`;
+  if (route.tier === "high" && !sw.high) return `High-risk changes in ${route.module} (${route.reason || "cancel, money or access"}) through the AI are switched off by your admin.`;
   return null;
 }
 
@@ -206,11 +206,13 @@ export async function proposeRouteChange(deps: RouteWriteDeps, req: RouteWriteRe
   if (badPath) return fail(badPath, 400, "bad path", target);
   if (!WRITE_METHODS.includes(method)) return fail("method is POST, PUT, PATCH or DELETE. Reads go through erp_get.", 400, "bad method", target);
   if (!path.startsWith("/api/")) return fail("path is the ERP API path, e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001.", 400, "bad path", target);
+  if (isDeleteAction(method, path)) return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   const hit = matchRoute(method, path);
   if (!hit) return fail(`${method} ${path} is not an ERP write route. Find the route with list_endpoints or a named propose_* tool.`, 404, "unknown route", target);
   const { route, params } = hit;
   const badParam = paramRefusal(params);
   if (badParam) return fail(badParam, 400, "bad path param", target);
+  if (routeClosed(route) && route.tier !== "never") return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules);
@@ -317,7 +319,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     });
     return fail(text, status, note, target);
   };
-  if (!hit || hit.route.tier === "never") return refuse("That change cannot be done through the AI.", 400, "route not writable");
+  if (!hit || routeClosed(hit.route)) return refuse("That change cannot be done through the AI.", 400, "route not writable");
   const route = hit.route;
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules);

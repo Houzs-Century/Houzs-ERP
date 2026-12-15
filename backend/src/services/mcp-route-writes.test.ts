@@ -4,7 +4,7 @@ import type { AuditInput } from "./audit";
 import type { DocRead } from "./mcp-get-document";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { admitMcpWrite, armAction, ROUTE_KIND } from "./mcp-inner";
-import { beforePathFor, matchRoute, routeWritable, WRITE_CATALOG } from "./mcp-route-catalog";
+import { beforePathFor, DELETE_REASON, DELETE_WORDS, isDeleteAction, matchRoute, routeClosed, routeWritable, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
 import { bodyRefusal, confirmRouteAction, filedForApproval, gatesPass, MAX_SHOWN_CHARS, needsErpApproval, paramRefusal, pathRefusal, proposeRouteChange, staleFields, staleFingerprint, switchRefusal, tooLargeToShow, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { routeToolVisible, ROUTE_TOOLS, runRouteTool } from "./mcp-route-tools";
 import { READ_EXTRA_TOOLS } from "./mcp-read-extra";
@@ -115,10 +115,10 @@ describe("propose_change and confirm_action, per tier", () => {
   });
 
   it("high (owner decision 2026-12-14): confirm_action only files it for the ERP approval list; a chat confirm never runs it; only the ERP approval does", async () => {
-    const del = WRITE_CATALOG.find((r) => r.method === "DELETE" && r.path === "/api/assr/:id/items/:itemId");
-    expect(del?.tier).toBe("high");
+    const reopen = WRITE_CATALOG.find((r) => r.method === "POST" && r.path === "/api/assr/:id/reopen");
+    expect(reopen?.tier).toBe("high");
     const h = harness({ docs: CASE });
-    const p = await proposeRouteChange(h.deps, { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, beforePath: null, title: null });
+    const p = await proposeRouteChange(h.deps, { method: "POST", path: "/api/assr/42/reopen", body: {}, company: null, beforePath: null, title: null });
     expect(p.isError).toBe(false);
     expect(p.text).toContain("approval list in the ERP");
     const id = idOf(p.text);
@@ -132,7 +132,7 @@ describe("propose_change and confirm_action, per tier", () => {
     expect(h.writes).toHaveLength(0);
     expect((h.audits[0].meta as Record<string, unknown>).reason).toBe("high risk outside the ERP approval");
     const h2 = harness({ docs: CASE });
-    const p2 = await proposeRouteChange(h2.deps, { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, beforePath: null, title: null });
+    const p2 = await proposeRouteChange(h2.deps, { method: "POST", path: "/api/assr/42/reopen", body: {}, company: null, beforePath: null, title: null });
     const ok = await confirmRouteAction(h2.deps, h2.rows.get(idOf(p2.text)) as PendingAction, "erp-approval", true);
     expect(ok.isError).toBe(false);
     expect(h2.writes).toHaveLength(1);
@@ -218,11 +218,11 @@ describe("propose_change and confirm_action, per tier", () => {
 
   it("a switch off refuses: master, module, and the module's high-risk switch for a high-tier write", async () => {
     const route = matchRoute("PATCH", "/api/assr/42")?.route;
-    const del = matchRoute("DELETE", "/api/assr/42/items/5")?.route;
-    if (!route || !del) throw new Error("routes missing");
+    const high = matchRoute("POST", "/api/assr/42/reopen")?.route;
+    if (!route || !high) throw new Error("routes missing");
     expect(switchRefusal(route, false, ALL_ON)).toMatch(/switched off/);
     expect(switchRefusal(route, true, { ...ALL_ON, "service-cases": { on: false, high: false } })).toMatch(/switched off/);
-    expect(switchRefusal(del, true, { ...ALL_ON, "service-cases": { on: true, high: false } })).toMatch(/High-risk/);
+    expect(switchRefusal(high, true, { ...ALL_ON, "service-cases": { on: true, high: false } })).toMatch(/High-risk/);
     expect(switchRefusal(route, true, { ...ALL_ON, "service-cases": { on: true, high: false } })).toBeNull();
     const h = harness({ docs: CASE, modules: { ...ALL_ON, "service-cases": { on: false, high: false } } });
     const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: null, beforePath: null, title: null });
@@ -290,5 +290,56 @@ describe("tool annotations", () => {
     const confirm = (MCP_TOOLS as readonly { name: string; annotations?: { destructiveHint?: boolean } }[]).find((t) => t.name === "confirm_action");
     expect(confirm?.annotations?.destructiveHint).toBe(true);
     for (const t of [...ROUTE_TOOLS, ...READ_EXTRA_TOOLS]) expect(MCP_TOOLS.map((x) => x.name)).toContain(t.name);
+  });
+});
+
+describe("no delete through the AI connector, ever (owner rule 2026-12-15)", () => {
+  // Spelled out here, not taken from isDeleteAction, so a narrowed rule still fails this test.
+  const saysDelete = (r: { method: string; path: string }): boolean => r.method === "DELETE" || /delete|remove/i.test(r.path.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ""));
+  const concrete = (path: string): string => path.replace(/:[A-Za-z_][A-Za-z0-9_]*(\{[^}]*\})?/g, "1");
+
+  it("every DELETE route, and every route whose path says delete or remove, is never-tier with the delete reason and is not writable", () => {
+    const deletes = WRITE_CATALOG.filter(saysDelete);
+    expect(deletes.length).toBeGreaterThan(150);
+    const open = deletes.filter((r) => r.tier !== "never" || r.reason !== DELETE_REASON || !routeClosed(r) || routeWritable(r.method, concrete(r.path)));
+    expect(open.map((r) => `${r.method} ${r.path} (${r.tier}: ${r.reason})`)).toEqual([]);
+    expect(WRITE_CATALOG.filter((r) => r.method === "DELETE" && r.tier !== "never")).toEqual([]);
+  });
+
+  it("no tier, override or switch turns a delete on", () => {
+    const forged: CatalogRoute = { ...(WRITE_CATALOG.find((r) => r.method === "DELETE") as CatalogRoute), tier: "normal", reason: "" };
+    expect(routeClosed(forged)).toBe(true);
+    expect(routeClosed({ ...forged, method: "POST", path: "/api/scm/credit-notes/:id/allocations/:allocationId/remove" })).toBe(true);
+    expect(isDeleteAction("delete", "/api/x/1")).toBe(true);
+    expect(isDeleteAction("POST", "/api/scm/scan-gr/jobs/clear-failed")).toBe(true);
+    expect(isDeleteAction("POST", "/api/x/:id/:act{cancel|delete}")).toBe(true);
+    expect(isDeleteAction("PATCH", "/api/scm/mfg-sales-orders/:deletedId")).toBe(false);
+    expect(isDeleteAction("PATCH", "/api/scm/quotes/:id/cancel")).toBe(false);
+    expect(DELETE_WORDS).toEqual(expect.arrayContaining(["delete", "remove"]));
+  });
+
+  it("propose_change refuses a delete with every switch on and every permission, and stores nothing", async () => {
+    for (const [method, path] of [["DELETE", "/api/assr/42/items/5"], ["DELETE", "/api/not/a/route"], ["POST", "/api/scm/scan-gr/jobs/clear-failed"]] as const) {
+      const h = harness({ user: user(["*"]), docs: CASE });
+      const p = await proposeRouteChange(h.deps, { method, path, body: {}, company: null, beforePath: null, title: null });
+      expect(p.isError).toBe(true);
+      expect(p.status).toBe(403);
+      expect(p.text).toContain(DELETE_REASON);
+      expect(h.rows.size).toBe(0);
+    }
+  });
+
+  it("confirm and the ERP Approve click refuse a delete row that somehow exists, and the door never admits one", async () => {
+    const h = harness({ user: user(["*"]), docs: CASE });
+    const row: PendingAction = { id: "mcpx_d", kind: "route", payload: { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, before: null, fingerprint: null }, summary: "DELETE /api/assr/42/items/5" } as unknown as PendingAction;
+    for (const approved of [false, true]) {
+      const c = await confirmRouteAction(h.deps, row, approved ? "erp-approval" : "client-1", approved);
+      expect(c.isError).toBe(true);
+    }
+    expect(h.writes).toHaveLength(0);
+    armAction("mcpx_del", ROUTE_KIND, "tok", "DELETE", "/api/assr/42/items/5", 0);
+    expect(admitMcpWrite({ method: "DELETE", path: "/api/assr/42/items/5", actionId: "mcpx_del", tokenId: "tok", now: 1 })).toBe(false);
+    armAction("mcpx_rm", "note", "tok", "POST", "/api/scm/credit-notes/1/allocations/2/remove", 0);
+    expect(admitMcpWrite({ method: "POST", path: "/api/scm/credit-notes/1/allocations/2/remove", actionId: "mcpx_rm", tokenId: "tok", now: 1 })).toBe(false);
   });
 });

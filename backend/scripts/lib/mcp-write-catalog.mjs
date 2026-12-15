@@ -68,6 +68,18 @@ const NEVER_PATH = [
   [/\/([a-z]+-)*pins?(\/|$)/, "sets, resets or checks a PIN"],
 ];
 
+/** Owner rule 2026-12-15: no delete through MCP, in any system, ever. No tier, switch or override turns it on. */
+export const DELETE_REASON = "delete is never offered through the AI connector";
+/** Words that, in a path segment or a `{a|b}` alternative, name an action that removes or deletes a record or row. Kept in step with mcp-route-catalog.ts. */
+export const DELETE_WORDS = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear"];
+
+/** Is this write a delete: an HTTP DELETE, or a path whose words say delete or remove (route param names are ignored, their `{a|b}` alternatives are not). */
+export function isDeleteAction(method, path) {
+  if (String(method).toUpperCase() === "DELETE") return true;
+  const words = String(path).replace(/:[A-Za-z_][A-Za-z0-9_]*/g, " ").toLowerCase().split(/[^a-z]+/);
+  return words.some((w) => DELETE_WORDS.includes(w));
+}
+
 const HIGH_MODULES = new Set(["accounting"]);
 const HIGH_PATH = [
   [/\/(cancel|cancel-request|void|reverse|reversal|reset|delete|remove|revoke|unpost|undo|reopen|purge|merge|bulk-delete)(-[a-z-]+)?(\/|$)/, "cancel / void / reverse / reset / delete"],
@@ -85,6 +97,7 @@ const HIGH_PATH = [
  */
 export function heuristicTier(route) {
   const { method, path, auth, binary } = route;
+  if (isDeleteAction(method, path)) return { tier: "never", reason: DELETE_REASON };
   const seg = (/^\/api\/scm\/([^/]+)/.exec(path) ?? /^\/api\/([^/]+)/.exec(path))?.[1] ?? "";
   const top = /^\/api\/([^/]+)/.exec(path)?.[1] ?? "";
   if (Object.hasOwn(NEVER_SEGMENTS, top)) return { tier: "never", reason: NEVER_SEGMENTS[top] };
@@ -93,7 +106,6 @@ export function heuristicTier(route) {
   if (auth !== "AUTHENTICATED_MIDDLEWARE") return { tier: "never", reason: "no staff login on this route (public, webhook or token route)" };
   if (binary) return { tier: "never", reason: "file upload: binary body, a separate track" };
   for (const [re, why] of NEVER_PATH) if (re.test(path)) return { tier: "never", reason: why };
-  if (method === "DELETE") return { tier: "high", reason: "delete" };
   if (HIGH_MODULES.has(moduleOf(path))) return { tier: "high", reason: "money (accounting)" };
   for (const [re, why] of HIGH_PATH) if (re.test(path)) return { tier: "high", reason: why };
   return { tier: "normal", reason: "" };
@@ -373,5 +385,9 @@ export function applyOverride(entry, ov) {
   if (ov.before !== undefined) out.before = ov.before;
   if (ov.audit !== undefined) out.audit = ov.audit;
   out.reviewed = true;
+  if (isDeleteAction(out.method, out.path)) {
+    out.tier = "never";
+    out.reason = DELETE_REASON;
+  }
   return out;
 }
