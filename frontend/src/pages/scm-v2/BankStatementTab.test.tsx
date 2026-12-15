@@ -64,7 +64,7 @@ let unmatched: LedgerEntry[] = [];
 let statementPeriod = { period_from: '2026-08-01', period_to: '2026-08-12' };
 const periodMutate = vi.fn();
 const autoMatchMutate = vi.fn();
-let autoMatchResult: { matched: number; jeNos: string[]; contraPairs: number } | undefined;
+let autoMatchResult: { matched: number; jeNos: string[]; contraPairs: number; qrLines?: { closed: number; left: string[] } } | undefined;
 afterEach(() => { unmatched = []; recon = RECON; lines = [LINE, SPLIT, OTHER]; statementPeriod = { period_from: '2026-08-01', period_to: '2026-08-12' }; });
 
 vi.mock('./bank-queries', () => ({
@@ -305,7 +305,7 @@ describe('amounts in two columns', () => {
    uploaded before the rule can have it run. */
 describe('matching the obvious ones', () => {
   test('a statement with movements still to decide offers to run the rule, and says what it did', () => {
-    autoMatchResult = { matched: 3, jeNos: ['JE-1', 'JE-2', 'JE-3'], contraPairs: 1 };
+    autoMatchResult = { matched: 3, jeNos: ['JE-1', 'JE-2', 'JE-3'], contraPairs: 1, qrLines: { closed: 1, left: [] } };
     openStatement();
     fireEvent.click(screen.getByText('Match the obvious ones now'));
     expect(autoMatchMutate.mock.calls[0]?.[0]).toBe(1);
@@ -314,6 +314,8 @@ describe('matching the obvious ones', () => {
     expect(screen.getByText(/carry a voucher's number/)).toBeTruthy();
     /* And the pair the bank reversed (docs/bugs/0817). */
     expect(screen.getByText(/1 pair the bank reversed left out/)).toBeTruthy();
+    /* And the merchant report's line a credit answered (owner 2026-12-15). */
+    expect(screen.getByText(/1 QR line on Merchant Recon closed with the bank's credit/)).toBeTruthy();
     autoMatchResult = undefined;
   });
 
@@ -820,9 +822,9 @@ describe('a DuitNow QR credit', () => {
   test('while a QR line has no sale linked it says so, and offers no press', () => {
     lines = [{
       ...QR,
-      note: 'DuitNow QR money for 2026-10-31 — 00005992284_20261031.CSV: link the sale for line 17 (RM 3,500.00) on Merchant Recon first.',
+      note: 'DuitNow QR money for 2026-10-31 — 00005992284_20261031.CSV: link the sale for line 17 (RM 3,500.00) on Merchant Recon, or match it here — the other side follows.',
       qr_sales: { ...QR.qr_sales!, ready: false, jeNos: [], waiting: [{ lineNo: 17, txnDate: '2026-10-31', grossSen: 350000 }],
-        clue: 'DuitNow QR money for 2026-10-31 — 00005992284_20261031.CSV: link the sale for line 17 (RM 3,500.00) on Merchant Recon first.' },
+        clue: 'DuitNow QR money for 2026-10-31 — 00005992284_20261031.CSV: link the sale for line 17 (RM 3,500.00) on Merchant Recon, or match it here — the other side follows.' },
     }];
     openStatement();
     expect(screen.getAllByText(/link the sale for line 17/)).toHaveLength(1);

@@ -261,8 +261,10 @@ export async function loadPaymentCandidates(
       2026-11-09: QR 是 direct 去 bank 的，不算卡机的). A QR line has no
       reference, so none is read by one. `cash`: the company's CASH payments,
       which a bank credit may take in (owner 2026-11-30: recon 时也要包括cash);
-      never a report line's automatic pool. */
-  opts: { online?: boolean; cash?: boolean } = {},
+      never a report line's automatic pool. `linked`: payments the report's own
+      lines hold ("SOPAY:<id>"), kept in the Online pool though the bank holds
+      them too, so a finished QR line still says whose sale it was. */
+  opts: { online?: boolean; cash?: boolean; linked?: ReadonlySet<string> | null } = {},
 ): Promise<{ ok: true; payments: PaymentCandidate[]; otherBank: PaymentCandidate[] } | { ok: false; reason: string }> {
   const lo = shiftDays(from, -Math.max(0, acquirer.date_tolerance_days));
   const hi = `${shiftDays(to, Math.max(0, acquirer.date_tolerance_days))}T23:59:59.999`;
@@ -324,8 +326,9 @@ export async function loadPaymentCandidates(
       ...siRaw.map((r) => ({ source: 'SIPAY', id: String(r.id) })),
     ]);
     if (!held.ok) return { ok: false, reason: held.reason };
-    soRaw = soRaw.filter((r) => !held.keys.has(`SOPAY:${String(r.id)}`));
-    siRaw = siRaw.filter((r) => !held.keys.has(`SIPAY:${String(r.id)}`));
+    const free = (key: string): boolean => !held.keys.has(key) || opts.linked?.has(key) === true;
+    soRaw = soRaw.filter((r) => free(`SOPAY:${String(r.id)}`));
+    siRaw = siRaw.filter((r) => free(`SIPAY:${String(r.id)}`));
   }
 
   /* WHOSE sale it was. The operator is reconciling money against documents,
@@ -752,6 +755,8 @@ export type ConfirmInput = {
   payments: Array<{ source: 'SOPAY' | 'SIPAY'; id: string; docNo: string | null; amountSen: number }>;
   matchReason: 'ref' | 'amount+date' | 'manual';
   userName: string | null;
+  /** Owner 2026-12-15: the bank line whose match closes this one (acc/qr-lines-follow-bank); null when a person confirms. */
+  closedByBankLineId: number | null;
 };
 
 export type ConfirmResult =
@@ -1020,6 +1025,7 @@ export type ConfirmGroupInput = {
   rowIds: number[];
   payments: ConfirmInput['payments'];
   userName: string | null;
+  closedByBankLineId: ConfirmInput['closedByBankLineId'];
 };
 
 type GroupRow = {
@@ -1168,6 +1174,7 @@ export async function confirmSettlementGroup(sb: any, input: ConfirmGroupInput):
       bucket: 'MATCHED', match_reason: 'manual', confirmed_at: now, confirmed_by: input.userName ?? null,
       posted_je_no: fee.jeNo, posted_je_id: fee.jeId, updated_at: now,
       matched_with_row_id: r.id === lead.id ? null : lead.id,
+      closed_by_bank_line_id: input.closedByBankLineId,
     }).eq('id', r.id).eq('company_id', companyId);
     if (upErr) return { ok: false, status: 'stamp_failed', reason: `${upErr.message} (the entries DID post — press confirm again to finish stamping the lines)` };
   }
@@ -1301,6 +1308,7 @@ export async function confirmSettlementRow(sb: any, input: ConfirmInput): Promis
       confirmed_by: input.userName ?? null,
       posted_je_no: posted.jeNo ?? null,
       posted_je_id: posted.jeId ?? null,
+      closed_by_bank_line_id: input.closedByBankLineId,
       updated_at: new Date().toISOString(),
     })
     .eq('id', row.id);
