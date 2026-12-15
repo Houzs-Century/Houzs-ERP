@@ -241,6 +241,9 @@
     "active",
     "name",
     "slots"
+   ],
+   "newLists": [
+    "slots"
    ]
   },
   "PATCH /api/scm/sofa-combo-presets/:id": {
@@ -268,7 +271,8 @@
    "replacesRows": true
   },
   "POST /api/hr/trip-pay/import": {
-   "replacesRows": true
+   "tier": "never",
+   "reason": "deletes the month's imported trip rows before inserting the new ones (review 2026-12-15)"
   },
   "PUT /api/mail-center/scope-departments": {
    "replacesRows": true
@@ -404,7 +408,10 @@
     "asDraft": true
    },
    "requireBodyWhy": "without it the create ships the DO and emails the customer at once; create a draft, then confirm it with a status change, which shows who is emailed",
-   "contactLocked": true
+   "contactLocked": true,
+   "newLists": [
+    "items"
+   ]
   },
   "POST /api/scm/delivery-orders-mfg/from-sos": {
    "requireBody": {
@@ -554,9 +561,8 @@
    ]
   },
   "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-update": {
-   "newLists": [
-    "variants"
-   ]
+   "tier": "never",
+   "reason": "replaces the line's existing variants, and no check yet shows none is dropped (review 2026-12-15)"
   },
   "POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/add-photos": {
    "newLists": [
@@ -588,6 +594,141 @@
    "newLists": [
     "allocations"
    ]
+  },
+  "POST /api/pos-admin/items/keep-categories": {
+   "tier": "never",
+   "reason": "deactivates every POS item outside the given categories: a delete under another name (review 2026-12-15)"
+  },
+  "POST /api/scm/special-addons/save": {
+   "tier": "never",
+   "reason": "deactivates every add-on not in the list: a delete under another name (review 2026-12-15)"
+  },
+  "POST /api/hr/kpi/review/confirm": {
+   "tier": "never",
+   "reason": "may hard-delete the KPI allowance it made earlier (review 2026-12-15)"
+  },
+  "POST /api/hr/kpi/review/unconfirm": {
+   "tier": "never",
+   "reason": "hard-deletes the KPI allowance it made (review 2026-12-15)"
+  },
+  "POST /api/scm/warehouse/stock-out": {
+   "tier": "never",
+   "reason": "deletes the rack item row (review 2026-12-15)"
+  },
+  "POST /api/announcements": {
+   "newLists": [
+    "attachments",
+    "excludedUserIds",
+    "excluded_user_ids",
+    "targetCompanyIds",
+    "targetDeptIds",
+    "targetDivisions",
+    "targetPositionIds",
+    "targetUserIds",
+    "target_company_ids",
+    "target_divisions"
+   ]
+  },
+  "POST /api/scm/consignment-notes": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/consignment-orders": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/mfg-purchase-orders": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/purchase-consignment-orders": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/purchase-consignment-receives": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/purchase-consignment-returns": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/purchase-invoices": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/purchase-returns": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/quotes": {
+   "newLists": [
+    "cart",
+    "lines"
+   ]
+  },
+  "POST /api/scm/receipts": {
+   "newLists": [
+    "lines"
+   ]
+  },
+  "POST /api/scm/accounting/journal-entries": {
+   "newLists": [
+    "lines"
+   ]
+  },
+  "POST /api/scm/special-addons": {
+   "newLists": [
+    "categories",
+    "compartmentPrices",
+    "optionGroups"
+   ]
+  },
+  "POST /api/scm/pwp-rules": {
+   "newLists": [
+    "eligibleRewardModelIds",
+    "rewardComboIds",
+    "rewardCompartments",
+    "rewardSizeCodes",
+    "triggerComboIds",
+    "triggerCompartments",
+    "triggerEligibleModelIds",
+    "triggerSizeCodes"
+   ]
+  },
+  "POST /api/scm/product-models": {
+   "newLists": [
+    "allowedOptions"
+   ]
+  },
+  "POST /api/scm/pos-pools/sofa-combos": {
+   "newLists": [
+    "accessories",
+    "defaultFreeGifts",
+    "modules"
+   ]
+  },
+  "POST /api/scm/fabric-tracking": {
+   "newLists": [
+    "series"
+   ]
+  },
+  "POST /api/scm/warehouse/stock-in": {
+   "newLists": [
+    "variants"
+   ]
+  },
+  "PATCH /api/assr/portal/profiles/:id/activate": {
+   "tier": "high",
+   "reason": "switches the active lead-time profile, deactivating the current one (review 2026-12-15)"
   }
  }
 }

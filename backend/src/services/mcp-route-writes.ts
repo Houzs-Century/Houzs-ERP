@@ -70,8 +70,8 @@ const ACCESS_GRANT_KEY_ANY_MODULE = /^(role|role_?id|roleId|roles|permissions?|p
 const ADMIN_ACCESS_KEY = /^(status|email)$/i;
 const DELETE_UNDER_ANOTHER_NAME_FLAG = /^(is_?)?(trash|trashed|delete|deleted|remove|removed|archive|archived|hide|hidden)$/i;
 const BINARY_KEY = /(base64|b64)$|^signature/i;
-const DATA_URI = /^\s*data:/i;
-const OUTSIDE_LINK_KEY = /(^|_)(url|uri)$|[a-z](Url|Uri)$|webhook|callback|endpoint/i;
+const DATA_URI = /^\s*data:|;base64,/i;
+const OUTSIDE_LINK_KEY = /(^|_)(url|uri|link|href)$|[a-z](Url|Uri|Link|Href)$|webhook|callback|endpoint/i;
 const DECISION_PATH = /\/([a-z]+-)*(approve|reject)(-[a-z]+)*(\/|$)|\{[^}]*(approve|reject)[^}]*\}/;
 const DECISION_BODY = ["reason", "note", "notes", "remark", "remarks", "comment", "comments"];
 const DECISION_BODY_ALSO: Record<string, string[]> = { "/api/assr/:id/approve": ["ncr_category", "quality_review_passed"] };
@@ -157,7 +157,7 @@ export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   const sends = sendsFor(route, body);
   if (sends.length) return { tier: "high", reason: `it also sends ${sends.map((x) => `${x.what} by ${x.channel}`).join(" and ")} to the party on file` };
   if (route.tier !== "normal") return { tier: route.tier, reason: route.reason };
-  const off = firstKey(body, (k, v) => DEACTIVATE_KEY.test(k) && v === false);
+  const off = firstKey(body, (k, v) => DEACTIVATE_KEY.test(k) && (v === false || v === 0 || (typeof v === "string" && /^\s*(false|0|no|off)\s*$/i.test(v))));
   if (off) return { tier: "high", reason: `deactivates the record (${off})` };
   const money = firstKey(body, moneyKey);
   if (money) return { tier: "high", reason: `money (${money})` };
@@ -236,12 +236,11 @@ function listsIn(v: unknown, at: string, out: Array<{ at: string; list: unknown[
 export function droppedRows(route: CatalogRoute, before: unknown, body: unknown): string | null {
   const lists: Array<{ at: string; list: unknown[] }> = [];
   listsIn(body, "", lists);
-  const creates = route.method === "POST" && !route.path.includes(":") && !route.replacesRows;
   for (const { at, list } of lists) {
     const check: ListCheck | undefined = route.listKeys?.[at];
     if (!check) {
       const top = at.split(/[.[]/)[0];
-      if (!route.listKeys?.[top] && (creates || route.newLists?.includes(top))) continue;
+      if (!route.listKeys?.[top] && route.newLists?.includes(top)) continue;
       return route.listKeys
         ? `${at} is a list this route replaces, and it is not one the AI can check entry by entry. Do it in the ERP.`
         : `${at}: the AI may send a list only where a reviewed check shows no existing row is dropped (or the list is new content), and this route has none. Do it in the ERP.`;
@@ -320,8 +319,8 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   }
   for (const [k, need] of Object.entries(route.requireAll ?? {})) {
     const got = obj(obj(body)[k]);
-    const missing = need.filter((f) => !Object.prototype.hasOwnProperty.call(got, f));
-    if (missing.length) return `Through the AI ${k} must carry every field, because a field left out is reset: missing ${missing.join(", ")}. Read the current values first and send them all.`;
+    const missing = need.filter((f) => got[f] === undefined || got[f] === null || (typeof got[f] === "string" && !String(got[f]).trim()));
+    if (missing.length) return `Through the AI ${k} must carry every field with a value, because a field left out, null or empty is reset: missing ${missing.join(", ")}. Read the current values first and send them all.`;
   }
   if (route.body === null) return keys.length ? `This route's fields are not catalogued yet, so the AI cannot send them (${route.method} ${route.path}). Do it in the ERP.` : null;
   const unknown = keys.filter((k) => !route.body?.includes(k));

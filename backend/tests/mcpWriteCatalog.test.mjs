@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyOverride, ARCHIVE_AS_REMOVE, beforeReader, DELETE_REASON, DELETE_WORDS, hardNever, heuristicTier, moduleOf, parseGates } from "../scripts/lib/mcp-write-catalog.mjs";
+import { applyOverride, ARCHIVE_AS_REMOVE, INSERTS_ROWS, PRUNES_ROWS, beforeReader, DELETE_REASON, DELETE_WORDS, hardNever, heuristicTier, moduleOf, parseGates } from "../scripts/lib/mcp-write-catalog.mjs";
 import { ARCHIVE_AS_REMOVE as RUNTIME_ARCHIVE_AS_REMOVE, DELETE_REASON as RUNTIME_DELETE_REASON, DELETE_WORDS as RUNTIME_DELETE_WORDS } from "../src/services/mcp-route-catalog";
 import { catalogDrift } from "../scripts/lib/mcp-write-catalog-build.mjs";
 
@@ -80,4 +80,27 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect(beforeReader("/api/assr/:id/items/:itemId", gets)).toBe("/api/assr/:id");
     expect(beforeReader("/api/scm/suppliers", gets)).toBeNull();
   });
+});
+
+describe("newLists only where the handler inserts and prunes nothing (re-review of #6516 at aa67ff3b6)", () => {
+  it("knows an insert from a prune", () => {
+    expect(INSERTS_ROWS.test("await sb.from('x').insert(rows)")).toBe(true);
+    expect(INSERTS_ROWS.test("sb.rpc('pos_sofa_combo_insert', {})")).toBe(true);
+    expect(PRUNES_ROWS.test("sb.from('pos_items').update({ is_active: false }).not('category', 'in', cats)")).toBe(true);
+    expect(PRUNES_ROWS.test("UPDATE addons SET active = 0 WHERE code NOT IN (?)")).toBe(true);
+    expect(PRUNES_ROWS.test("sb.from('so').select('id').not('status', 'in', DEAD)")).toBe(false);
+    expect(PRUNES_ROWS.test("`codes are not in the product catalog`")).toBe(false);
+  });
+
+  it("flags keep-categories and special-addons save as pruning, and every declared newLists route inserts and prunes nothing", () => {
+    const r = spawnSync(process.execPath, [path.join(backendRoot, "scripts", "gen-mcp-write-catalog.mjs"), "--rows"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const rows = JSON.parse(r.stdout);
+    const row = (k) => rows.find((x) => `${x.method} ${x.path}` === k);
+    expect(row("POST /api/pos-admin/items/keep-categories").prunes).toBe(true);
+    expect(row("POST /api/scm/special-addons/save").prunes).toBe(true);
+    const declared = rows.filter((x) => x.newLists?.length && x.tier !== "never");
+    expect(declared.length).toBeGreaterThan(10);
+    for (const x of declared) expect([x.inserts, x.prunes], `${x.method} ${x.path}`).toEqual([true, false]);
+    for (const x of rows.filter((y) => y.tier !== "never" && y.method === "POST" && !y.path.includes(":"))) expect(x.prunes, `${x.method} ${x.path}`).toBe(false);
+  }, 120_000);
 });
