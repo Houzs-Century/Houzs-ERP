@@ -32,7 +32,6 @@ export async function soDeliverBeforeByDoc(sb: any, c: CompanyScopeCtx, docNos: 
   return out;
 }
 
-/** SO doc number of each SO line id. */
 async function soDocBySoItem(sb: any, soItemIds: Iterable<string>): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const ids = [...new Set(soItemIds)];

@@ -61,7 +61,7 @@ const DDL = `
   CREATE TABLE scm.mfg_sales_orders (
     doc_no text PRIMARY KEY, company_id bigint NOT NULL, debtor_code text, debtor_name text, phone text, branding text,
     status text NOT NULL, delivery_state text, agent text, salesperson_id text, venue text, customer_state text, customer_country text,
-    customer_delivery_date date, sales_exemption_expiry date, amend_date_from_customer date, amended_delivery_date date,
+    customer_delivery_date date, customer_deliver_by_date date, sales_exemption_expiry date, amend_date_from_customer date, amended_delivery_date date,
     amend_reason text, amend_reason_from_customer text, processing_date date, so_date date, address1 text, address2 text,
     postcode text, building_type text, local_total_sen integer, balance_sen integer, possession_date date, house_type text,
     replacement_disposal text, referral text, ref text, customer_so_no text, delivery_message_status text,
