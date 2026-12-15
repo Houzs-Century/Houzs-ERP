@@ -34,7 +34,7 @@ export async function attachOrderPosAndFill(env: Env, rows: Array<Record<string,
 }
 
 /** Each case's own item codes (assr_items, else the case's item_code), by case id. */
-export async function caseItemCodes(env: Env, rows: Array<Record<string, any>>): Promise<Map<number, string[]>> {
+export async function caseItemCodes(env: Env, rows: Array<Record<string, unknown>>): Promise<Map<number, string[]>> {
   const out = new Map<number, string[]>();
   const ids = [...new Set(rows.map((r) => Number(r.id)).filter((id) => Number.isInteger(id) && id > 0))];
   for (let i = 0; i < ids.length; i += 90) {
@@ -42,7 +42,7 @@ export async function caseItemCodes(env: Env, rows: Array<Record<string, any>>):
     const res = await env.DB.prepare(
       `SELECT assr_id, item_code FROM assr_items WHERE assr_id IN (${part.map(() => "?").join(",")})`
     ).bind(...part).all<{ assr_id: number; item_code: string | null }>();
-    for (const it of res.results ?? []) {
+    for (const it of res.results) {
       if (!it.item_code) continue;
       out.set(Number(it.assr_id), [...(out.get(Number(it.assr_id)) ?? []), it.item_code]);
     }
