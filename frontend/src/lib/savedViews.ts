@@ -1,4 +1,5 @@
 import type { SavedViewFilters, StoredLayout } from "./tableLayouts";
+import { mergeColumnOrder } from "./mergeColumnOrder";
 
 /** What a table shows right now, in the shape a saved view stores; `shown` is
  *  the movable columns on screen, in order. */
@@ -78,9 +79,7 @@ export function layoutVisibleKeys(layout: StoredLayout, movable: readonly Movabl
   const defaultHidden = new Set(movable.filter((c) => c.defaultHidden).map((c) => c.key));
   const hidden = new Set(layout.hidden);
   const shown = new Set(layout.shown);
-  const ordered = layout.order.filter((k) => known.has(k));
-  const seen = new Set(ordered);
-  return [...ordered, ...[...known].filter((k) => !seen.has(k))].filter(
+  return mergeColumnOrder(layout.order, [...known]).filter(
     (k) => !hidden.has(k) && !(defaultHidden.has(k) && !shown.has(k)),
   );
 }

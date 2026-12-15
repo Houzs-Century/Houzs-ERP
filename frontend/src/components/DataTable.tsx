@@ -110,6 +110,7 @@ import {
   useViewportClampedPos,
 } from "./dataTableHelpers";
 import { todayMyt } from "../vendor/scm/lib/dates";
+import { mergeColumnOrder } from "../lib/mergeColumnOrder";
 
 export type { Column, ColumnLayoutPreset, DataTableChildRow, DataTableProps, DataTableViewHandle } from "./dataTableTypes";
 
@@ -687,17 +688,7 @@ function DataTableInner<T, L>({
     const effectiveOrder = order && order.length > 0 ? order : baselineLayout?.order ?? [];
     if (effectiveOrder.length === 0) return [...alwaysFirst, ...movable];
     const byKey = new Map(movable.map((c) => [c.key, c]));
-    const ordered: Column<T>[] = [];
-    for (const k of effectiveOrder) {
-      const col = byKey.get(k);
-      if (col) {
-        ordered.push(col);
-        byKey.delete(k);
-      }
-    }
-    for (const c of movable) {
-      if (byKey.has(c.key)) ordered.push(c);
-    }
+    const ordered = mergeColumnOrder(effectiveOrder, movable.map((c) => c.key)).map((k) => byKey.get(k)!);
     return [...alwaysFirst, ...ordered];
   }, [rawColumns, order, baselineLayout]);
 
@@ -844,9 +835,7 @@ function DataTableInner<T, L>({
       const layout = presetLayout(p);
       const hidden = new Set(layout.hidden);
       const shown = new Set(layout.shown);
-      const ordered = layout.order.filter((k) => known.has(k));
-      const seen = new Set(ordered);
-      const arranged = [...ordered, ...[...known].filter((k) => !seen.has(k))];
+      const arranged = mergeColumnOrder(layout.order, rawColumns.filter((c) => !c.alwaysVisible).map((c) => c.key));
       const wouldShow = arranged.filter(
         (k) => !hidden.has(k) && !(defaultHiddenKeys.has(k) && !shown.has(k)),
       );
@@ -868,7 +857,7 @@ function DataTableInner<T, L>({
       };
     });
     return withSingleActive(rows);
-  }, [resolvedPresets, presetLayout, allColumns, visibleColumns, layoutStore.canManageLayouts]);
+  }, [resolvedPresets, presetLayout, allColumns, rawColumns, visibleColumns, layoutStore.canManageLayouts]);
 
   function writeColumnPrefs(next: ColumnPrefs) {
     if (next.order) setOrder(next.order);
@@ -898,12 +887,7 @@ function DataTableInner<T, L>({
   function applyStoredLayout(layout: StoredLayout) {
     const known = new Set(allColumns.filter((c) => !c.alwaysVisible).map((c) => c.key));
     const keep = (keys: string[]) => keys.filter((k) => known.has(k));
-    const ordered = keep(layout.order);
-    const orderedSet = new Set(ordered);
-    setOrder([
-      ...ordered,
-      ...[...known].filter((k) => !orderedSet.has(k)),
-    ]);
+    setOrder(mergeColumnOrder(layout.order, rawColumns.filter((c) => !c.alwaysVisible).map((c) => c.key)));
     setShownList(keep(layout.shown));
     setHiddenList(keep(layout.hidden));
     const hiddenSet = new Set(keep(layout.hidden));
