@@ -3,7 +3,7 @@ import { Check, Info, ShieldCheck } from "lucide-react";
 import { api } from "../api/client";
 import { Button } from "../components/Button";
 
-type Consent = { app: string; clientName: string; redirectHost: string; user: { name: string; email: string }; allowed: boolean };
+type Consent = { app: string; clientName: string; redirectHost: string; unverified: boolean; user: { name: string; email: string }; allowed: boolean };
 
 const errText = (e: unknown): string => {
   const m = e instanceof Error ? e.message : String(e);
@@ -100,11 +100,16 @@ export function AiConnect() {
             <p className="mb-4 text-sm text-ink-secondary">
               Signed in as <b className="text-ink">{data.user.name}</b>
             </p>
+            {data.unverified && (
+              <p role="alert" className="mb-4 rounded-md bg-warning-bg p-3 text-sm text-warning-text">
+                <b>Unknown app.</b> Houzs cannot check who made it. Allow only if you started this yourself on this computer, for example in Claude Code.
+              </p>
+            )}
             <ul className="mb-6 space-y-3 text-sm text-ink-secondary">
               <li className="flex gap-2.5">
                 <Check size={18} className="mt-0.5 shrink-0 text-synced" aria-hidden="true" />
                 <span>
-                  <b className="text-ink">Looks things up.</b> It cannot change orders, money or stock. Only if your admin allows it can it book a meeting or send an email for you, and only after you confirm.
+                  <b className="text-ink">Looks things up.</b> It changes something only where your admin allows it, only after you confirm, and a high-risk change only after you approve it in the ERP.
                 </span>
               </li>
               <li className="flex gap-2.5">

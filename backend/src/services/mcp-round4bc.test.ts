@@ -101,7 +101,7 @@ describe("round 4b: switches, route fence and outcomes", () => {
     expect(actionRoute("mail_reply", "a/b")).toBeNull();
     expect(actionRoute("note", null)).toBeNull();
     expect(actionRoute("payment", "1")).toBeNull();
-    armAction("mcpx_n", "note", "tok", "/api/assr/42/notes", 0);
+    armAction("mcpx_n", "note", "tok", "POST", "/api/assr/42/notes", 0);
     expect(admitMcpWrite({ method: "POST", path: "/api/assr/43/notes", actionId: "mcpx_n", tokenId: "tok", now: 1 })).toBe(false);
   });
 

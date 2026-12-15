@@ -41,7 +41,7 @@ describe('audit-session: who really acted', () => {
 
   test('a login-as session names BOTH the account and the real operator', () => {
     const s = auditSessionOf({ impersonator: OWNER, acting_staff_name: null });
-    expect(s).toEqual({ impersonatorId: 1, impersonatorEmail: 'owner@houzs.com', impersonatorName: 'Owner Lim', actingStaffName: null });
+    expect(s).toEqual({ impersonatorId: 1, impersonatorEmail: 'owner@houzs.com', impersonatorName: 'Owner Lim', actingStaffName: null, via: null });
     expect(auditActorLabel('Tan', s)).toBe('Tan [login-as by Owner Lim]');
     expect(scmAuditSessionColumns(s)).toEqual({ impersonator_name: 'Owner Lim' });
   });

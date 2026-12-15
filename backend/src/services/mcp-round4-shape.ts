@@ -31,7 +31,26 @@ export function tally(rows: readonly Obj[], key: (r: Obj) => string, max = TOP):
 const periodHead = (p: Period) => ({ period: p.period, from: p.from, to: p.to, previous: p.prev, sameDaysLastMonth: p.lastMonth });
 
 
+const codeKey = (v: string): string => v.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
 /** H2: GET /api/scm/inventory/products?search= (+ /warehouses for each location's type) → what is on hand, reserved and coming in. */
+
+/** The product rows of an inventory products reply. */
+export const stockRows = (products: unknown): Obj[] => arr(obj(products).products);
+
+/** The leading code of a query typed with brackets, spaces or a suffix ("9028-2A(LHF)" -> "9028-2A"); null when the query has none of them. */
+export function codeStem(q: string): string | null {
+  const stem = q.trim().split(/[\s(),{}]/)[0] ?? "";
+  return stem.length >= 2 && stem !== q.trim() ? stem : null;
+}
+
+/** A wider search's rows kept to the ones whose code or name is the query however it was punctuated ("9028-2A(LHF)" = "9028-2A (LHF)" = "9028-2A-LHF"). */
+export function narrowByCode(products: unknown, q: string): unknown {
+  const want = codeKey(q);
+  const rows = stockRows(products).filter((p) => codeKey(str(p.item_code)) === want || codeKey(str(p.product_name)).includes(want));
+  return { ...obj(products), products: rows };
+}
+
 export function summariseStock(products: unknown, warehouses: unknown, query: string, origin: string) {
   const rows = arr(obj(products).products);
   const whType = new Map(arr(obj(warehouses).warehouses).map((w) => [str(w.id), str(w.type) || (w.is_showroom ? "showroom" : "warehouse")]));
@@ -283,10 +302,11 @@ export function foldOutlets(body: unknown): OutletFold {
   return m;
 }
 
-/** The Sales Report page for one outlet over a window: filtered to the outlet when it has one spelling (the report filters on the exact name). */
+/** The Sales Report page for one outlet over a window, filtered to the outlet (the report matches the venue ignoring letter case); no spellings = every outlet. */
 export function outletLink(origin: string, r: Range, spellings: readonly string[]): string {
   const q = new URLSearchParams({ stage: "so", from: r.from, to: r.to });
-  if (spellings.length === 1) q.set("venue", spellings[0]);
+  const name = spellings.find((x) => x.trim() !== "");
+  if (name) q.set("venue", name.trim());
   return `${origin}/reports/fair-report?${q.toString()}`;
 }
 

@@ -1,0 +1,491 @@
+import ts from "typescript";
+
+export const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/** Path segment (first under /api, or under /api/scm) -> the AI Connector module switch it belongs to. */
+export const MODULE_OF_SEGMENT = {
+  "sales-orders": ["mfg-sales-orders", "so-amendments", "so-handover", "scan-so", "quotes", "slips", "scan-payment", "so-settings", "so-dropdown-options", "sofa-combos", "sofa-combo-presets", "sofa-quick-picks", "personal-quick-picks", "pwp-rules", "pwp-codes", "free-item-campaigns", "model-free-gifts", "dp-orders", "sales", "payment-backdate-requests", "sales-analysis", "venues"],
+  delivery: ["delivery-orders-mfg", "delivery-planning", "delivery-planning-regions", "delivery-planning-row-marks", "delivery-planning-row-order", "delivery-jobs", "delivery-problems", "delivery-messages", "delivery-returns", "delivery-zones", "delivery-rate-cards", "delivery-fees", "delivery-amend-reasons", "delivery-residence-rules", "delivery-places", "delivery-remarks", "trips", "drivers", "helpers", "driver-leave", "lorries", "lorry-routes", "lorry-capacity", "localities", "saved-locations", "threepl-companies", "threepl-do-charges", "state-warehouse-mappings", "delivery-sheet", "scan-lorry-invoice"],
+  fleet: ["fleet-maintenance", "fleet-work-order-files", "fleet-breakdown-files", "lorry-service-records"],
+  purchasing: ["mfg-purchase-orders", "po-amendments", "grns", "scan-gr", "purchase-returns", "suppliers", "product-requests", "mrp", "mrp-supplier-picks", "mrp-supplier-lead-times", "mrp-lead-times", "purchase-consignment-orders", "purchase-consignment-receives", "purchase-consignment-returns", "scan-pi", "purchase-invoices"],
+  consignment: ["consignment-orders", "consignment-notes", "consignment-returns"],
+  inventory: ["inventory", "stock-takes", "stock-transfers", "warehouse", "fabric-tracking", "stockitems"],
+  products: ["mfg-products", "product-models", "products", "categories", "maintenance-config", "fabric-library", "fabric-tier-addon", "special-addons", "addons", "udf", "admin:scm"],
+  accounting: ["accounting", "acc-events", "payment-vouchers", "payment-requests", "other-debtors", "ap-invoices", "sales-invoices", "credit-notes", "receipts", "autocount-outbox", "deposit-invoices", "official-docs", "currencies"],
+  "service-cases": ["assr", "assr-form-intake"],
+  projects: ["projects", "project-sales-bills", "project-forecast", "table-layouts", "venture-portal-feed", "brand-share", "region-share"],
+  pos: ["pos-admin", "pos", "pos-pools", "pos-cart"],
+  hr: ["hr", "hr:scm", "attendance", "staff"],
+  communication: ["mail-center", "memos", "announcements", "meetings", "it-support", "assistant"],
+  admin: ["users", "roles", "positions", "departments", "position-policy", "position-capabilities", "settings", "branding", "document-types", "admin", "print-preview"],
+};
+
+export const MODULES = [...Object.keys(MODULE_OF_SEGMENT), "other"];
+
+/** The module switch a write path belongs to. */
+export function moduleOf(path) {
+  const scm = /^\/api\/scm\/([^/]+)/.exec(path);
+  const seg = scm ? scm[1] : (/^\/api\/([^/]+)/.exec(path)?.[1] ?? "");
+  const keys = scm ? [`${seg}:scm`, seg] : [seg];
+  for (const [mod, segs] of Object.entries(MODULE_OF_SEGMENT)) if (keys.some((k) => segs.includes(k))) return mod;
+  return "other";
+}
+
+const NEVER_SEGMENTS = {
+  auth: "sign-in, sign-out and passwords",
+  totp: "two-factor sign-in",
+  "field-pin": "sign-in PIN",
+  mcp: "the AI Connector itself (OAuth and tokens)",
+  "mcp-admin": "the AI Connector's own admin and switches: the AI must never turn on its own permissions",
+  public: "public no-login route",
+  portal: "public portal without a staff login",
+  "supplier-portal": "supplier portal token route, not a staff login",
+  track: "public tracking link",
+  survey: "public survey link",
+  sync: "machine-to-machine sync",
+  connect: "machine-to-machine service route",
+  "chat-callback": "webhook from the chat provider",
+  "client-errors": "browser error beacon, not a business write",
+  presence: "online-presence heartbeat, not a business write",
+  push: "this browser's push subscription (a device token)",
+  "pos-device": "POS device pairing token",
+  "delivery-sheet": "driver token route, not a staff login",
+  "assr-form-intake": "public service-case form for customers",
+  branding: "the company's payment details printed on every invoice: a changed bank account is a fraud route",
+  users: "staff accounts: password, email, role and status are never changed by an AI",
+  roles: "roles and their permissions: the AI must never widen anyone's access",
+  agents: "the ERP's own AI agents (runs and proposal decisions): an AI must not approve another AI's proposal",
+};
+
+const NEVER_PATH = [
+  [/\/(webhook|webhooks|cron|internal)(\/|$)/, "webhook, cron or internal route"],
+  [/\/impersonate(\/|$)/, "log in as another person: creates a sign-in session"],
+  [/\/(reset-password|resend-invite|require-password-change|invite|invitations)(\/|$)/, "account invitation or password"],
+  [/\/totp(\/|$)/, "two-factor sign-in"],
+  [/\/(tokens?|api-keys?|scan-token|share-token)(\/|$)/, "creates or changes an access token"],
+  [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: binary files are a separate track"],
+  [/\/([a-z]+-)*(web-session|session-exchange|login|logout)(\/|$)/, "creates or ends a sign-in session: its answer is a credential"],
+  [/\/([a-z]+-)*pins?(\/|$)/, "sets, resets or checks a PIN"],
+  [/\/(secret|secrets|connection|connections|integration|integrations|drain|queue-undelivered|requeue|send-now|probe)(\/|$)/, "an integration's URL, scope, secret or key, or a manual push: ERP data leaves the company"],
+  [/\/([a-z]+-)*(push|sync|resync|pull)(-[a-z]+)*(\/|$)/, "a manual push or sync to another system"],
+  [/\/(share-link|share)(\/|$)/, "creates a share link: data leaves the staff login"],
+  [/\/([a-z]+-)*(track|sales|supplier|survey|public|portal|customer|guest|magic|access|download|view)-(link|links|token|tokens)(\/|$)/, "mints a public link or token: data leaves the staff login"],
+  [/^\/api\/meetings\/(links(\/|$)|meet-link$)/, "a public meeting or booking link: outsiders join or book through it"],
+  [/\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "sends a message or document outside the company: only the named mail tools"],
+  [/\/(device|devices)\/(register|pair)|\/(pairing|pair|register-device)(\/|$)/, "registers or pairs a device: its answer is a device credential"],
+  [/^\/api\/admin\/health\/autocount\//, "pulls from or pushes to AutoCount"],
+  [/^\/api\/scm\/sofa-combos\/retire$/, "soft-deletes sofa combos: a delete under another name"],
+  [/geoapify/, "spends the paid route-planning quota (5 plans a day)"],
+  [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply)$/, "sends email: only propose_email / propose_mail_reply, which keep recipients to the thread or company domain, send no bcc or attachments and have their own switch"],
+  [/^\/api\/assr\/:[^/]+\/notes$/, "adds a service-case note: only propose_note, with its own switch"],
+  [/^\/api\/(settings\/email|mail-center\/test-inject)(\/|$)/, "mail server settings and test sends"],
+];
+
+/** Owner rule 2026-12-15: no delete through MCP, in any system, ever. No tier, switch or override turns it on. */
+export const DELETE_REASON = "delete is never offered through the AI connector";
+/** Words that, in a path segment or a `{a|b}` alternative, name an action that removes or deletes a record or row. Kept in step with mcp-route-catalog.ts. */
+export const DELETE_WORDS = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden", "retire"];
+
+/** Archiving a part of a record (an attachment, an activity, a logistics line) is how the UI removes it: a delete under another name (review 2026-12-15). Kept in step with mcp-route-catalog.ts. */
+export const ARCHIVE_AS_REMOVE = /\/(attachments|activity|activities|logistics|photos?|files?|notes?|comments?|lines?|items?)\/[^/]+\/archive$/;
+
+/** Is this write a delete: an HTTP DELETE, a path whose words say delete or remove (route param names are ignored, their `{a|b}` alternatives are not), or archiving part of a record. */
+export function isDeleteAction(method, path) {
+  if (String(method).toUpperCase() === "DELETE") return true;
+  if (ARCHIVE_AS_REMOVE.test(String(path))) return true;
+  const words = String(path).replace(/:[A-Za-z_][A-Za-z0-9_]*/g, " ").toLowerCase().split(/[^a-z]+/);
+  return words.some((w) => DELETE_WORDS.includes(w));
+}
+
+/** Body keys that send mail to recipients the AI picks, or point the ERP at another system (review 2026-12-15). */
+const SEND_KEYS = /^(bcc|cc|from_?address|fromAddress)$/i;
+const INTEGRATION_KEYS = /^(url|uri|endpoint|webhook_?url|webhookUrl|webhook|callback_?url|callbackUrl|base_?url|baseUrl|secret|client_?secret|clientSecret|api_?key|apiKey|companies)$/i;
+
+/** The never rules no reviewed override can lift: deletes, integrations and pushes, mail sends and notes outside their named tools. */
+export function hardNever(route) {
+  const { method, path } = route;
+  if (isDeleteAction(method, path)) return DELETE_REASON;
+  const seg = (/^\/api\/scm\/([^/]+)/.exec(path) ?? /^\/api\/([^/]+)/.exec(path))?.[1] ?? "";
+  if (HARD_NEVER_SEGMENTS[seg]) return HARD_NEVER_SEGMENTS[seg];
+  for (const [re, why] of NEVER_PATH) if (re.test(path)) return why;
+  const body = Array.isArray(route.body) ? route.body : [];
+  if (body.some((k) => SEND_KEYS.test(k))) return "sends to recipients the AI would pick (cc, bcc or from): only the named mail tools";
+  if (body.some((k) => INTEGRATION_KEYS.test(k))) return "an integration's URL, scope, secret or key: ERP data leaves the company";
+  return null;
+}
+
+const HARD_NEVER_SEGMENTS = {
+  "venture-portal-feed": "the venture portal feed: its URL, company scope, secret and pushes send ERP data out of the company",
+  "autocount-outbox": "the AutoCount sync queue: a manual push or sync to the accounting system",
+};
+
+const HIGH_MODULES = new Set(["accounting"]);
+const HIGH_PATH = [
+  [/\/(cancel|cancel-request|void|reverse|reversal|reset|revoke|unpost|undo|reopen|merge|revert|unsubmit|unconfirm|unapprove)(-[a-z-]+)?(\/|$)/, "cancel / void / reverse / revert / reset"],
+  [/\{[^}]*(cancel|void|reverse|revert|decide|decision)[^}]*\}/, "cancel / void / reverse / revert / reset"],
+  [/\/(archive|unarchive)(\/|$)/, "archive or unarchive a whole record"],
+  [/(rate-cards|override-levels|item-kpi|threepl-do-charges|trip-pay|^\/api\/hr\/attendance$|incentive|bonus|allowance|delivery-fees|\/finance(\/|$))/, "money: rates, pay, fees, charges, finance or KPI pay"],
+  [/(\/by-user\/|\/scope(-[a-z]+)?(\/|$)|\/access(\/|$))/, "who sees what: a person's scope or access"],
+  [/(payment|receipt|refund|invoice|credit-note|debit-note|bank|journal|commission|knock-off|deposit|ledger|cash|petty|payout|settle)/, "money"],
+  [/(salary|payroll|payslip|epf|socso|penalt|claims?\/.*\/pay)/, "salary, payroll or penalties"],
+  [/\{[^}]*(approve|reject|revoke|restore|import)[^}]*\}/, "approve / reject / import / restore / bulk"],
+  [/(\/users|\/roles|\/positions|permission|page-access|position-policy|position-capabilities|\/access(\/|$)|\/departments)/, "users, roles, permissions or access"],
+  [/(broadcast|bulk-email|bulk-send|notify-all|blast|mass-|\/announcements)/, "mass send"],
+  [/\/([a-z]+-)*(approve|approved|approval|approvals|reject|rejected|decide|decision|review|import|imports|restore|bulk|backup|backups)(-[a-z]+)*(\/|$)/, "approve / reject / import / restore / bulk"],
+];
+
+/** Body keys that make a whole route high (review 2026-12-15): a decision carried in the body, a person's access. Money and status keys are raised per call at run time (mcp-route-writes.ts tierFor). */
+const HIGH_BODY = [
+  [/^(decision|action|verdict|outcome)$/i, "a decision carried in the body (approve / reject / cancel)"],
+  [/^(role|role_?id|roleId|permissions?|page_?access|pageAccess|is_?admin|isAdmin|assigned_?user_?id|assignedUserId|user_?ids?|userIds|department_?ids?|departmentIds|departments|scope|scope_?level|scopeLevel)$/i, "who sees what: a person's scope or access"],
+];
+
+/**
+ * The tier a write route gets before the reviewed overrides: never (not exposed, with the reason), high
+ * (second confirm + the module's high-risk switch) or normal.
+ */
+export function heuristicTier(route) {
+  const { method, path, auth, binary } = route;
+  const hard = hardNever(route);
+  if (hard) return { tier: "never", reason: hard };
+  const seg = (/^\/api\/scm\/([^/]+)/.exec(path) ?? /^\/api\/([^/]+)/.exec(path))?.[1] ?? "";
+  const top = /^\/api\/([^/]+)/.exec(path)?.[1] ?? "";
+  if (Object.hasOwn(NEVER_SEGMENTS, top)) return { tier: "never", reason: NEVER_SEGMENTS[top] };
+  if (Object.hasOwn(NEVER_SEGMENTS, seg)) return { tier: "never", reason: NEVER_SEGMENTS[seg] };
+  if (!path.startsWith("/api/")) return { tier: "never", reason: "outside /api (discovery or public page)" };
+  if (auth !== "AUTHENTICATED_MIDDLEWARE") return { tier: "never", reason: "no staff login on this route (public, webhook or token route)" };
+  if (binary) return { tier: "never", reason: "file upload: binary body, a separate track" };
+  if (HIGH_MODULES.has(moduleOf(path))) return { tier: "high", reason: "money (accounting)" };
+  for (const [re, why] of HIGH_PATH) if (re.test(path)) return { tier: "high", reason: why };
+  const body = Array.isArray(route.body) ? route.body : [];
+  for (const [re, why] of HIGH_BODY) if (body.some((k) => re.test(k))) return { tier: "high", reason: why };
+  return { tier: "normal", reason: "" };
+}
+
+const PERM_GATE = /\b(requirePermission|requireHouzsPerm|requireAnyPermission|requirePageAccess|scmAreaGuard|requireHrRead|requireScmAccess|requirePermissionOrSalesDirector|requirePageAccessOrSalesView|requireItPages|requireLayoutManager|requireServiceCaseAccess|cancelApprovalGuard)\b/g;
+
+/** The text inside the balanced parentheses that start at `at`, or "" when there is no call. Nested option objects (a writeBypass arrow) stay inside. */
+function callArgs(text, at) {
+  let i = at;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  if (text[i] !== "(") return "";
+  let depth = 0;
+  for (let j = i; j < text.length; j++) {
+    if (text[j] === "(") depth++;
+    else if (text[j] === ")" && --depth === 0) return text.slice(i + 1, j);
+  }
+  return text.slice(i + 1);
+}
+const STRINGS = /["'`]([A-Za-z0-9_.:*-]+)["'`]/g;
+
+/**
+ * The permission gates on a route, from the mount, router and route middleware text. Each is
+ * `{kind, args, writeLevel?}`; kinds the AI Connector can evaluate are listed in EVALUABLE_GATES.
+ */
+export function parseGates(text) {
+  const out = [];
+  const src = String(text ?? "");
+  for (const m of src.matchAll(PERM_GATE)) {
+    const kind = m[1];
+    const inner = callArgs(src, m.index + m[0].length);
+    const args = [...inner.matchAll(STRINGS)].map((s) => s[1]);
+    const g = { kind, args: kind === "scmAreaGuard" ? args.slice(0, 1) : args };
+    if (kind === "scmAreaGuard") {
+      const wl = /writeLevel:\s*["'](\w+)["']/.exec(inner);
+      if (wl) g.writeLevel = wl[1];
+      if (/writeBypass/.test(inner)) g.writeBypass = true;
+    }
+    if (kind === "requirePageAccess" && args.length < 2) g.args = [args[0], "partial"];
+    if (!out.some((o) => JSON.stringify(o) === JSON.stringify(g))) out.push(g);
+  }
+  return out;
+}
+
+export const EVALUABLE_GATES = new Set(["requirePermission", "requireHouzsPerm", "requireAnyPermission", "requirePageAccess", "scmAreaGuard", "requireHrRead", "requireScmAccess"]);
+
+/** The GET that reads a write's document as the person, or null: the same path, else the path cut back to its last `:param`. */
+export function beforeReader(path, getPaths) {
+  if (!path.includes("/:")) return null;
+  const shape = (p) => p.replace(/\/:[^/]+/g, "/:_");
+  const shapes = new Set([...getPaths].map(shape));
+  const parts = path.split("/");
+  for (let n = parts.length; n > 0; n--) {
+    const cand = parts.slice(0, n).join("/");
+    if (!/\/:[^/]+$/.test(cand)) continue;
+    if (shapes.has(shape(cand))) return cand;
+  }
+  return null;
+}
+
+const JSON_READ = /c\.req\s*\.\s*json\b|\b(readBody|readJson|jsonBody|bodyOf|safeJson|parseJson|configBody)\s*\(/;
+
+function nodeText(n, sf) {
+  return n.getText(sf);
+}
+
+function objectLiteralKeys(node, sf, byName, depth) {
+  if (!node || depth > 4) return null;
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) return objectLiteralKeys(node.expression, sf, byName, depth);
+  if (ts.isCallExpression(node)) {
+    const callee = node.expression;
+    if (ts.isPropertyAccessExpression(callee)) {
+      const name = callee.name.text;
+      if (name === "object" && node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0])) {
+        return node.arguments[0].properties.map((p) => (p.name ? p.name.getText(sf).replace(/^["']|["']$/g, "") : "")).filter(Boolean);
+      }
+      const base = objectLiteralKeys(callee.expression, sf, byName, depth + 1);
+      if (!base) return null;
+      if (name === "extend" || name === "merge") {
+        const more = node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0]) ? node.arguments[0].properties.map((p) => p.name?.getText(sf) ?? "").filter(Boolean) : objectLiteralKeys(node.arguments[0], sf, byName, depth + 1);
+        return more ? [...base, ...more] : null;
+      }
+      if (name === "omit" || name === "pick") {
+        const sel = node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0]) ? node.arguments[0].properties.map((p) => p.name?.getText(sf) ?? "") : [];
+        return name === "pick" ? base.filter((k) => sel.includes(k)) : base.filter((k) => !sel.includes(k));
+      }
+      return base;
+    }
+  }
+  if (ts.isIdentifier(node) && byName.has(node.text)) return objectLiteralKeys(byName.get(node.text), sf, byName, depth + 1);
+  return null;
+}
+
+/** Top-level `const X = ...` initialisers and function declarations of a file, by name. */
+export function topLevelDecls(sf) {
+  const values = new Map();
+  const fns = new Map();
+  const imports = new Map();
+  for (const st of sf.statements) {
+    if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text.startsWith(".") && st.importClause?.namedBindings && ts.isNamedImports(st.importClause.namedBindings)) {
+      for (const el of st.importClause.namedBindings.elements) imports.set(el.name.text, { from: st.moduleSpecifier.text, name: (el.propertyName ?? el.name).text });
+    } else if (ts.isVariableStatement(st)) {
+      for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name) && d.initializer) values.set(d.name.text, d.initializer);
+    } else if (ts.isFunctionDeclaration(st) && st.name) fns.set(st.name.text, st);
+  }
+  return { values, fns, imports };
+}
+
+/** The source a handler runs, two calls deep (same-file and imported functions), to tell whether it inserts or prunes rows. */
+export function writeReach(handler, sf, decls, openImport) {
+  const seen = new Set();
+  const parts = [];
+  const walk = (node, nsf, ndecls, nopen, depth) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    parts.push(nodeText(node, nsf));
+    if (depth >= 2) return;
+    ts.forEachChild(node, function visit(n) {
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
+        const name = n.expression.text;
+        const local = ndecls.fns.get(name) ?? ndecls.values.get(name);
+        if (local && (ts.isFunctionDeclaration(local) || ts.isArrowFunction(local) || ts.isFunctionExpression(local))) walk(local, nsf, ndecls, nopen, depth + 1);
+        const imp = ndecls.imports.get(name);
+        const other = imp && nopen ? nopen(imp.from) : null;
+        const fn = other ? other.decls.fns.get(imp.name) ?? other.decls.values.get(imp.name) : null;
+        if (fn && (ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) walk(fn, other.sf, other.decls, other.open ?? nopen, depth + 1);
+      }
+      ts.forEachChild(n, visit);
+    });
+  };
+  walk(handler, sf, decls, openImport, 0);
+  return parts.join("\n");
+}
+
+/**
+ * What a handler does with the request: the JSON body keys it reads (null = cannot be listed statically,
+ * e.g. a dynamic `body[k]` or the whole body handed on), whether it takes a binary body, and its audit.
+ */
+export function handlerFacts(handler, sf, decls, openImport, nested = false) {
+  const facts = { bodyKeys: [], binary: false, audit: "none", inserts: false, prunes: false };
+  if (!handler) return { ...facts, bodyKeys: null };
+  const own = nodeText(handler, sf);
+  const helperNodes = [];
+  ts.forEachChild(handler, function visit(n) {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
+      const f = decls.fns.get(n.expression.text) ?? decls.values.get(n.expression.text);
+      if (f && (ts.isFunctionDeclaration(f) || ts.isArrowFunction(f) || ts.isFunctionExpression(f))) helperNodes.push(f);
+    }
+    ts.forEachChild(n, visit);
+  });
+  const all = [own, ...helperNodes.map((f) => nodeText(f, sf))].join("\n");
+  if (/c\.req\s*\.\s*(formData|parseBody|arrayBuffer|blob)\b|c\.req\.raw\.body|\breadForm\s*\(/.test(own)) facts.binary = true;
+  const reach = writeReach(handler, sf, decls, openImport);
+  facts.inserts = INSERTS_ROWS.test(reach);
+  facts.prunes = PRUNES_ROWS.test(reach);
+  facts.pruneHit = facts.prunes ? (reach.match(new RegExp(`.{0,80}(${PRUNES_ROWS.source}).{0,60}`)) ?? [""])[0] : "";
+
+  const auditCall = /\b(recordEntityAudit|recordSoAudit|audit|writeAudit|consignmentAudit|recordChartAudit|recordAllocationAudit|recordKnockOffAudit|recordModelMergeAudit|auditRowWrite|soAudit|emitMirrorAudit|withDoStatusAudit)\s*\(/;
+  if (auditCall.test(all)) facts.audit = /fieldChanges|field_changes|\bbefore\b[\s\S]{0,400}\bafter\b|\bdiffFields\b|\bchanges\s*:/.test(all) ? "before+after" : "after";
+
+  if (!JSON_READ.test(own)) {
+    const inner = helperNodes.find((f) => JSON_READ.test(nodeText(f, sf)));
+    if (!inner || nested) return facts;
+    const sub = handlerFacts(inner, sf, decls, openImport, true);
+    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes };
+  }
+  const bodyNames = new Set();
+  const keys = new Set();
+  let unknown = false;
+  const schemaByName = (name) => {
+    if (decls.values.has(name)) return objectLiteralKeys(decls.values.get(name), sf, decls.values, 0);
+    const imp = decls.imports.get(name);
+    const other = imp && openImport ? openImport(imp.from) : null;
+    const node = other?.decls.values.get(imp.name);
+    return node ? objectLiteralKeys(node, other.sf, other.decls.values, 0) : null;
+  };
+  ts.forEachChild(handler, function find(n) {
+    if (ts.isVariableDeclaration(n) && n.initializer && JSON_READ.test(nodeText(n.initializer, sf))) {
+      if (ts.isIdentifier(n.name)) bodyNames.add(n.name.text);
+      else if (ts.isObjectBindingPattern(n.name)) {
+        for (const el of n.name.elements) {
+          if (el.dotDotDotToken) unknown = true;
+          else keys.add((el.propertyName ?? el.name).getText(sf));
+        }
+      }
+      const init = nodeText(n.initializer, sf);
+      const parsed = /([A-Za-z_$][\w$]*)\s*\.\s*(safeParse|parse)\s*\(/.exec(init);
+      if (parsed) {
+        const k = schemaByName(parsed[1]);
+        if (k) k.forEach((x) => keys.add(x));
+        else unknown = true;
+      }
+    }
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && JSON_READ.test(nodeText(n.right, sf))) bodyNames.add(n.left.text);
+    ts.forEachChild(n, find);
+  });
+  if (bodyNames.size === 0 && keys.size === 0 && !unknown) return { ...facts, bodyKeys: null };
+  ts.forEachChild(handler, function use(n) {
+    if (ts.isIdentifier(n) && bodyNames.has(n.text)) {
+      const p = n.parent;
+      if ((ts.isPropertyAccessExpression(p) || ts.isPropertyAssignment(p) || ts.isBindingElement(p) || ts.isMethodDeclaration(p) || ts.isPropertySignature(p) || ts.isParameter(p)) && p.name === n) return;
+      if (ts.isBindingElement(p) && p.propertyName === n) return;
+      if (ts.isVariableDeclaration(p) && p.name === n) return;
+      if (ts.isBinaryExpression(p) && p.left === n) return;
+      if ((ts.isPropertyAccessExpression(p) || ts.isPropertyAccessChain?.(p)) && p.expression === n) keys.add(p.name.text);
+      else if (ts.isElementAccessExpression(p) && p.expression === n) {
+        if (ts.isStringLiteralLike(p.argumentExpression)) keys.add(p.argumentExpression.text);
+        else unknown = true;
+      } else if (ts.isVariableDeclaration(p) && p.initializer === n && ts.isObjectBindingPattern(p.name)) {
+        for (const el of p.name.elements) {
+          if (el.dotDotDotToken) unknown = true;
+          else keys.add((el.propertyName ?? el.name).getText(sf));
+        }
+      } else if (ts.isCallExpression(p) && p.arguments.includes(n)) {
+        const callee = nodeText(p.expression, sf);
+        const sm = /^([A-Za-z_$][\w$]*)\.(safeParse|parse)$/.exec(callee);
+        const k = sm ? schemaByName(sm[1]) : null;
+        if (k) k.forEach((x) => keys.add(x));
+        else if (!/^(JSON\.stringify|console\.\w+|Object\.keys|Array\.isArray|String|Number|Boolean)$/.test(callee)) unknown = true;
+      } else if (ts.isTypeOfExpression(p) || ts.isPrefixUnaryExpression(p) || ts.isBinaryExpression(p) || ts.isIfStatement(p) || ts.isConditionalExpression(p)) {
+      } else if (ts.isAsExpression(p) || ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p)) {
+        unknown = true;
+      } else unknown = true;
+    }
+    ts.forEachChild(n, use);
+  });
+  return { ...facts, bodyKeys: unknown ? null : [...keys].sort() };
+}
+
+/** The route call (`router.verb(path, ...)`) that starts on `line` of a parsed file. */
+export function routeCallAt(sf, line, verb) {
+  let hit = null;
+  ts.forEachChild(sf, function visit(n) {
+    if (hit) return;
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === verb) {
+      const l = sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+      if (l === line) {
+        hit = n;
+        return;
+      }
+    }
+    ts.forEachChild(n, visit);
+  });
+  return hit;
+}
+
+/** The function a route call hands its request to: an inline function, or a named one declared in the file. */
+export function resolveHandler(call, decls, openImport) {
+  const last = call.arguments.at(-1);
+  if (!last) return null;
+  if (ts.isArrowFunction(last) || ts.isFunctionExpression(last)) return { fn: last, decls: null };
+  if (ts.isIdentifier(last)) {
+    const d = decls.fns.get(last.text) ?? decls.values.get(last.text);
+    if (d && (ts.isFunctionDeclaration(d) || ts.isArrowFunction(d) || ts.isFunctionExpression(d))) return { fn: d, decls: null };
+    const imp = decls.imports.get(last.text);
+    const other = imp ? openImport(imp.from) : null;
+    const od = other ? other.decls.fns.get(imp.name) ?? other.decls.values.get(imp.name) : null;
+    if (od && (ts.isFunctionDeclaration(od) || ts.isArrowFunction(od) || ts.isFunctionExpression(od))) return { fn: od, decls: other.decls, sf: other.sf };
+  }
+  if (ts.isCallExpression(last)) {
+    const fn = last.arguments.find((a) => ts.isArrowFunction(a) || ts.isFunctionExpression(a));
+    if (fn) return { fn, decls: null };
+  }
+  return null;
+}
+
+/** Minimal CSV reader (quoted fields, doubled quotes). */
+export function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') q = false;
+      else field += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else field += ch;
+  }
+  if (field || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.length > 1 || r[0]);
+}
+
+/** A handler that adds rows (review 2026-12-15: only such a route may declare newLists). */
+export const INSERTS_ROWS = /\.insert\s*\(|\bINSERT\s+INTO\b|\.rpc\(\s*['"`]\w*(insert|create|add)\w*['"`]/i;
+/** A handler that switches off or prunes rows it was not sent (review 2026-12-15: never with newLists). */
+export const PRUNES_ROWS = /\bdeactivate\w*\s*\(|is_active\s*[:=]\s*(false|0)|\bactive\s*:\s*false|\.(update|delete)\([^;]{0,400}(\.not\(\s*['"`]\w+['"`]\s*,\s*['"`]in['"`]|notInArray\s*\()|\b(UPDATE|DELETE)\b[^;]{0,400}\bNOT IN\b/;
+
+/** A file, signature or data URI carried in the body (review 2026-12-15): never catalogued, so never sent by the AI. Kept in step with BINARY_KEY in mcp-route-writes.ts. */
+export const BINARY_KEY = /(base64|b64)$|^signature/i;
+
+/** The route with every binary or signature key taken out of its catalogued body. */
+export function withoutBinaryKeys(entry) {
+  return Array.isArray(entry.body) ? { ...entry, body: entry.body.filter((k) => !BINARY_KEY.test(k)) } : entry;
+}
+
+/** Apply the reviewed overrides file on top of the generated facts. */
+export function applyOverride(entry, ov) {
+  if (!ov) return entry;
+  const out = { ...entry };
+  if (ov.tier) out.tier = ov.tier;
+  if (ov.reason !== undefined) out.reason = ov.reason;
+  if (ov.body !== undefined) out.body = ov.body;
+  if (ov.before !== undefined) out.before = ov.before;
+  if (ov.audit !== undefined) out.audit = ov.audit;
+  if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
+  if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
+  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "newLists", "requireAll"]) if (ov[k] !== undefined) out[k] = ov[k];
+  out.reviewed = true;
+  const hard = hardNever(out);
+  if (hard) {
+    out.tier = "never";
+    out.reason = hard;
+  }
+  return out;
+}
