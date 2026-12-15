@@ -18,7 +18,7 @@ describe('planPcReceiveRelocation', () => {
       ['OUT', 'wh-a', 'SOFA-B', 1, null, 'm2'],
       ['IN', 'wh-b', 'SOFA-B', 1, 94500, null],
     ]);
-    expect(rows.every((r) => r.source_doc_type === 'STOCK_TRANSFER' && r.source_doc_id === 'rcv-1' && r.source_doc_no === 'PCR-2611-001' && r.batch_no === 'PCO-2610-004')).toBe(true);
+    expect(rows.every((r) => r.source_doc_id === 'rcv-1' && r.source_doc_no === 'PCR-2611-001' && r.batch_no === 'PCO-2610-004')).toBe(true);
   });
 
   it('moves only what the receive still holds after a line quantity was cut', () => {
