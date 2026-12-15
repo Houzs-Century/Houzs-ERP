@@ -71,6 +71,7 @@ import styles from './SalesOrderDetail.module.css';
 import lineStyles from './StockTransferNew.module.css';
 import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
 import { useColumnOrder, type ColumnOrder } from './useColumnOrder';
+import { SET_TONES, nextSetName, setChecks, setGroupsOf } from './stock-adjustment-sets';
 import { PageHeader } from '../../components/Layout';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -111,6 +112,8 @@ type LineDraft = {
   costRm: number | null;
   rackId: string | null;
   giveDs: boolean;
+  setGroup: string;
+  sourceBatchNo: string;
   /** Re-key pair (owner 2026-12-15): the write-off line this increase line follows. */
   rekeyOf: string | null;
   costAuto: boolean;
@@ -134,6 +137,8 @@ export const blankLine = (): LineDraft => ({
   costRm: null,
   rackId: null,
   giveDs: false,
+  setGroup: '',
+  sourceBatchNo: '',
   rekeyOf: null,
   costAuto: false,
 });
@@ -169,6 +174,8 @@ const lineFromDoc = (l: StockAdjustmentLine): LineDraft => {
     costRm: null,
     rackId: l.rack_id ?? null,
     giveDs: false,
+    setGroup: '',
+    sourceBatchNo: '',
     rekeyOf: null,
     costAuto: false,
   };
@@ -190,10 +197,14 @@ export const lineInput = (it: LineDraft): StockAdjustmentLineInput => {
     unitCostSen: !isDecrease && it.costRm != null && it.costRm > 0 ? Math.round(it.costRm * 100) : undefined,
     rackId: it.rackId,
     ...(it.giveDs && !isDecrease ? { giveDs: true } : {}),
+    ...(it.giveDs && !isDecrease && it.setGroup ? { setGroup: it.setGroup } : {}),
+    ...(it.giveDs && !isDecrease && it.sourceBatchNo.trim() ? { sourceBatchNo: it.sourceBatchNo.trim() } : {}),
   };
 };
 
 type LineState = { willGoNegative: boolean; needsBucketPick: boolean };
+
+const NEW_SET = '__new_set__';
 
 const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
   { label: 'SKU *' },
@@ -204,22 +215,26 @@ const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
   { label: 'DS no.' },
   { label: 'Reason *' },
   { label: 'Note' },
+  { label: 'Set' },
   { label: '' },
 ];
 
 /** Same drag-to-resize table as New Stock Transfer (#6345); kept per browser in fin-adj-cw. */
 const LINE_WIDTHS: ColumnWidthSpec = {
-  defaults: ['200px', 'minmax(160px,1fr)', '90px', '120px', '190px', '110px', '170px', '200px', '40px'],
-  min: [120, 120, 70, 90, 120, 90, 120, 100, 40],
-  fit: [true, true, false, false, true, false, false, true, false],
+  defaults: ['200px', 'minmax(160px,1fr)', '90px', '120px', '190px', '110px', '170px', '200px', '130px', '40px'],
+  min: [120, 120, 70, 90, 120, 90, 120, 100, 100, 40],
+  fit: [true, true, false, false, true, false, false, true, false, false],
   gap: 0,
   pad: 0,
 };
 
 function AdjustmentLineRow({
-  line, warehouseId, allSkus, maint, fabrics, specialsPools, setLine, removeLine, canRemove, reportState, canEnterCost, co,
+  line, warehouseId, allSkus, maint, fabrics, specialsPools, setLine, removeLine, canRemove, reportState, canEnterCost, co, setGroups, setPcs, onNewSet,
 }: {
   co: ColumnOrder;
+  setGroups: string[];
+  setPcs: ReadonlyMap<string, number>;
+  onNewSet: (key: string) => void;
   line: LineDraft;
   warehouseId: string;
   allSkus: Array<{ id: string | number; code: string; name: string; category?: string }>;
@@ -303,7 +318,9 @@ function AdjustmentLineRow({
     return b ? b.qty : null;
   }, [type, line.pickedKey, buckets]);
 
-  const showDetail = Boolean(warehouseId && line.itemCode);
+  const showDetail = Boolean(line.itemCode);
+  const canSet = line.giveDs && line.itemGroup === 'sofa' && line.qty > 0 && !line.storedKey;
+  const setTone = line.setGroup ? SET_TONES[setGroups.indexOf(line.setGroup) % SET_TONES.length] : undefined;
 
   return (
     <>
@@ -324,8 +341,7 @@ function AdjustmentLineRow({
                 <option key={p.id} value={p.code}>{p.name} · {mfgCategoryLabel(p.category)}</option>
               ))}
             </datalist>
-          </td>
-  ,
+          </td>,
           <td>
             <input
               type="text"
@@ -335,8 +351,7 @@ function AdjustmentLineRow({
               className={styles.fieldInput}
               style={{ background: 'var(--c-cream)', color: 'var(--c-ink)' }}
             />
-          </td>
-  ,
+          </td>,
           <td className={styles.tableRight}>
             <NumberInput
               value={line.qty}
@@ -356,8 +371,7 @@ function AdjustmentLineRow({
                 color: line.qty < 0 ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--c-ink)',
               }}
             />
-          </td>
-  ,
+          </td>,
           <td className={canEnterCost && line.qty > 0 ? styles.tableRight : `${styles.tableRight} ${lineStyles.textCell}`}>
             {canEnterCost && line.qty > 0 ? (
               <NumberInput
@@ -372,8 +386,7 @@ function AdjustmentLineRow({
                 style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}
               />
             ) : <span className={styles.muted}>—</span>}
-          </td>
-  ,
+          </td>,
           <td className={line.qty !== 0 ? undefined : lineStyles.textCell}>
             {line.qty !== 0 ? (
               <LineRackSelect
@@ -384,20 +397,18 @@ function AdjustmentLineRow({
                 className={styles.fieldInput}
               />
             ) : <span className={styles.muted}>—</span>}
-          </td>
-  ,
+          </td>,
           <td style={{ textAlign: 'center' }}>
             {line.qty > 0 && !line.storedKey ? (
               <input
                 type="checkbox"
                 checked={line.giveDs}
-                onChange={(e) => setLine(line._key, { giveDs: e.target.checked, ...(e.target.checked ? { batchNo: '' } : {}) })}
+                onChange={(e) => setLine(line._key, { giveDs: e.target.checked, ...(e.target.checked ? { batchNo: '' } : { setGroup: '' }) })}
                 aria-label={`Give DS number for ${line.itemCode || 'line'}`}
                 title="Each piece gets its own DS number, assigned automatically when you save"
               />
             ) : <span className={styles.muted}>—</span>}
-          </td>
-  ,
+          </td>,
           <td>
             <select
               value={line.reasonCode}
@@ -410,8 +421,7 @@ function AdjustmentLineRow({
                 <option key={r.code} value={r.code}>{r.label}</option>
               ))}
             </select>
-          </td>
-  ,
+          </td>,
           <td>
             <input
               type="text"
@@ -420,8 +430,29 @@ function AdjustmentLineRow({
               placeholder="(optional) — e.g. 'Lot #4, water damage'"
               className={styles.fieldInput}
             />
-          </td>
-  ,
+          </td>,
+          <td>
+            {canSet ? (
+              <div style={{ borderLeft: setTone ? `4px solid ${setTone}` : '4px solid transparent', paddingLeft: 6 }}>
+                <select
+                  value={line.setGroup}
+                  onChange={(e) => (e.target.value === NEW_SET ? onNewSet(line._key) : setLine(line._key, { setGroup: e.target.value }))}
+                  className={styles.fieldInput}
+                  aria-label={`Sofa set for ${line.itemCode || 'line'}`}
+                  title="Lines in one set share one DS number; stickers print 1/n"
+                >
+                  <option value="">Single piece</option>
+                  {setGroups.map((g) => <option key={g} value={g}>{g}</option>)}
+                  <option value={NEW_SET}>+ New set</option>
+                </select>
+                {line.setGroup && (
+                  <span className={styles.muted} style={{ fontSize: 'var(--fs-11)' }}>
+                    {line.setGroup} · {setPcs.get(line.setGroup) ?? 0} pcs
+                  </span>
+                )}
+              </div>
+            ) : <span className={styles.muted}>—</span>}
+          </td>,
           <td>
             <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
               <button
@@ -452,6 +483,7 @@ function AdjustmentLineRow({
               gap: 'var(--space-4)',
               flexWrap: 'wrap',
             }}>
+              {!warehouseId ? <span>Pick a warehouse to see the balance.</span> : (<>
               <span>
                 Current balance:{' '}
                 <strong style={{ color: 'var(--c-ink)', fontFamily: 'var(--font-mono)' }}>
@@ -472,6 +504,7 @@ function AdjustmentLineRow({
                   </strong>
                 </span>
               )}
+              </>)}
             </div>
 
             {type === 'increase' && hasVariantGroup && maint && (
@@ -490,9 +523,20 @@ function AdjustmentLineRow({
                 <VariantAxisFields itemGroup={line.itemGroup} variants={line.variants} maint={maint} fabrics={fabrics} specialsPools={specialsPools}
                   onChange={(variants) => setLine(line._key, { storedKey: false, variants })} />
                 {line.giveDs ? (
-                  <p style={{ marginTop: 'var(--space-3)', fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
-                    Batch: each piece gets its own DS number when you save.
-                  </p>
+                  <label className={`${styles.field} ${styles.fieldFull}`} style={{ marginTop: 'var(--space-3)' }}>
+                    <span className={styles.fieldLabel}>Original batch / PO (optional)</span>
+                    <input
+                      type="text"
+                      value={line.sourceBatchNo}
+                      onChange={(e) => setLine(line._key, { sourceBatchNo: e.target.value })}
+                      placeholder="e.g. HC-PO-009364, the PO or PCO these goods came from"
+                      className={styles.fieldInput}
+                      aria-label={`Original batch or PO for ${line.itemCode || 'line'}`}
+                    />
+                    <span style={{ fontSize: 'var(--fs-11)', color: 'var(--fg-muted)' }}>
+                      The DS number replaces the batch; this is kept on the sticker and the DS page as "was ...".
+                    </span>
+                  </label>
                 ) : (
                 <label className={`${styles.field} ${styles.fieldFull}`} style={{ marginTop: 'var(--space-3)' }}>
                   <span className={styles.fieldLabel}>Batch Number{line.itemGroup === 'sofa' ? ' *' : ''}</span>
@@ -630,6 +674,10 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   }, []);
 
   const addLine = () => setLines((cur) => [...cur, dsLine()]);
+  const setGroups = setGroupsOf(lines);
+  const setPcs = new Map(setGroups.map((g) => [g, lines.filter((l) => l.setGroup === g).reduce((n, l) => n + Math.max(0, l.qty), 0)]));
+  const newSetFor = (key: string) => setLines((cur) => { const g = nextSetName(cur); return cur.map((l) => (l._key === key ? { ...l, setGroup: g } : l)); });
+  const addSet = () => setLines((cur) => { const g = nextSetName(cur); return [...cur, { ...dsLine(), setGroup: g }, { ...dsLine(), setGroup: g }]; });
   const addRekey = () => setLines((cur) => [...cur.filter((l) => l.itemCode.trim()), ...rekeyLines(null)]);
 
   useEffect(() => {
@@ -700,6 +748,15 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
           return;
         }
       }
+    }
+    const sets = setChecks(validLines);
+    if (sets.errors.length) {
+      void notify({ title: 'Check the sofa sets', body: sets.errors.join('\n'), tone: 'error' });
+      return;
+    }
+    if (sets.warnings.length) {
+      const ok = await askConfirm({ title: 'These sets look mixed', body: `${sets.warnings.join('\n')}\nSave them as sets anyway?`, confirmLabel: 'Save anyway', danger: false });
+      if (!ok) return;
     }
     if (blockedLines.length > 0) {
       void notify({
@@ -823,7 +880,10 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
       <section className={styles.card}>
         <div className={styles.cardHeader}>
           <h2 className={styles.cardTitle}>Items</h2>
-          <AddLineButton variant="ghost" onClick={addLine} />
+          <div className={styles.actions}>
+            {addStockMode && <Button variant="ghost" size="md" onClick={addSet}><Plus {...ICON} /> Add sofa set</Button>}
+            <AddLineButton variant="ghost" onClick={addLine} />
+          </div>
         </div>
         <div className={styles.cardBody}>
           <p style={{ margin: '0 0 var(--space-3)', fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
@@ -875,6 +935,9 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
                   reportState={reportState}
                   canEnterCost={canEnterCost}
                   co={co}
+                  setGroups={setGroups}
+                  setPcs={setPcs}
+                  onNewSet={newSetFor}
                 />
               ))}
             </tbody>

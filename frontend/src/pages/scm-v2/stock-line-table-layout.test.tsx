@@ -141,16 +141,16 @@ describe('stock line tables', () => {
   test('Stock Adjustment: Unit cost and Rack have their own resizable columns, controls aligned (owner 2026-12-08)', () => {
     draw(<StockAdjustmentNew />);
     const heads = Array.from(document.querySelectorAll('thead th')).map((t) => t.textContent);
-    expect(heads).toEqual(['SKU *', 'Product Name', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'DS no.', 'Reason *', 'Note', '']);
+    expect(heads).toEqual(['SKU *', 'Product Name', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'DS no.', 'Reason *', 'Note', 'Set', '']);
     const cols = Array.from(document.querySelectorAll<HTMLElement>('table col')).map((c) => c.style.width);
-    expect(cols).toEqual(['200px', '', '90px', '120px', '190px', '110px', '170px', '200px', '40px']);
+    expect(cols).toEqual(['200px', '', '90px', '120px', '190px', '110px', '170px', '200px', '130px', '40px']);
     const table = document.querySelector('table')!;
     expect(table.classList.contains(lineStyles.aligned!)).toBe(true);
-    expect(screen.getAllByTitle('Drag to resize · double-click to fit')).toHaveLength(8);
+    expect(screen.getAllByTitle('Drag to resize · double-click to fit')).toHaveLength(9);
     const cells = Array.from(table.querySelectorAll('tbody tr:first-child > td'));
-    expect(cells).toHaveLength(9);
+    expect(cells).toHaveLength(10);
     expect(cells[2]!.querySelector('[aria-label^="Rack"]')).toBeNull();
-    expect(cells[8]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
+    expect(cells[9]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
   });
 
   test('Stock Adjustment: a dragged header moves its column, header and cells together; Reset restores (owner 2026-12-16)', () => {
@@ -163,10 +163,10 @@ describe('stock line tables', () => {
     fireEvent.dragStart(note, { dataTransfer: dt });
     fireEvent.dragOver(qty, { dataTransfer: dt });
     fireEvent.drop(qty, { dataTransfer: dt });
-    expect(heads()).toEqual(['SKU *', 'Product Name', 'Note', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'DS no.', 'Reason *', '']);
+    expect(heads()).toEqual(['SKU *', 'Product Name', 'Note', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'DS no.', 'Reason *', 'Set', '']);
     const cells = Array.from(document.querySelectorAll('tbody tr:first-child > td')).map((td) => td.getAttribute('data-cw-i'));
-    expect(cells).toEqual(['0', '1', '7', '2', '3', '4', '5', '6', '8']);
-    expect(JSON.parse(window.localStorage.getItem('col-order-adj') ?? 'null')).toEqual([0, 1, 7, 2, 3, 4, 5, 6, 8]);
+    expect(cells).toEqual(['0', '1', '7', '2', '3', '4', '5', '6', '8', '9']);
+    expect(JSON.parse(window.localStorage.getItem('col-order-adj') ?? 'null')).toEqual([0, 1, 7, 2, 3, 4, 5, 6, 8, 9]);
     fireEvent.click(screen.getByText('Reset columns'));
     expect(heads()[2]).toBe('Qty * (±)');
     expect(window.localStorage.getItem('col-order-adj')).toBeNull();

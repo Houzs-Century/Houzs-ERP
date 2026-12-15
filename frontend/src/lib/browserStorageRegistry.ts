@@ -111,6 +111,7 @@ export const BROWSER_STORAGE_KEY_REGISTRY: readonly StorageKeyRegistration[] = [
   { id: "fleet-day-hide-done", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "fleet-day.hide-done.v1", matches: exact("fleet-day.hide-done.v1") },
   { id: "meetings-color-by", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "meetings.colorBy", matches: exact("meetings.colorBy") },
   { id: "meetings-panel", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "meetings.panel (open / closed)", matches: exact("meetings.panel") },
+  { id: "line-grid-column-order", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "col-order-<grid>", matches: (key) => /^col-order-[a-z]+$/.test(key) },
   { id: "finance-column-widths", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "fin-<grid>-cw", matches: (key) => /^fin-[a-z]+-cw$/.test(key) },
   {
     id: "grid-and-panel-layout",
@@ -195,6 +196,7 @@ export const PRODUCTION_STORAGE_CALLERS = [
   "lib/returnScroll.ts",
   "pages/announcements/ComposerModal.tsx",
   "pages/scm-v2/finance/useColumnWidths.ts",
+  "pages/scm-v2/useColumnOrder.ts",
   "pages/scm-v2/reports/lastReport.ts",
   "pages/scm-v2/EventCommission.tsx",
   "pages/scm-v2/ProductModels.tsx",
