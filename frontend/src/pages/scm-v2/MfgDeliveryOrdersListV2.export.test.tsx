@@ -69,6 +69,7 @@ vi.mock("../../vendor/scm/lib/delivery-order-queries", async (importOriginal) =>
     isFetching: false,
     isPlaceholderData: false,
     error: null,
+    mrp: { meta: null, refresh: () => {}, refreshing: false },
   }),
   useMfgDeliveryOrderDetail: () => ({ data: undefined, isLoading: false, error: null }),
   useUpdateMfgDeliveryOrderStatus: () => ({ mutate: vi.fn(), isPending: false }),

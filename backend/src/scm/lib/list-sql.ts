@@ -2,7 +2,7 @@
 import type { Sql } from 'postgres';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { recordStep } from '../../lib/step-timing';
-import { PgrestSqlUnsupported } from './pgrest-sql';
+import { PgrestSqlUnsupported, sqlIdent } from './pgrest-sql';
 
 export const LIST_SQL_OFF_MS = 10 * 60_000;
 const offUntil = new Map<string, number>();
@@ -35,11 +35,23 @@ export function resetListSqlMemo(): void {
   offUntil.clear();
 }
 
+export function fromArrays<T>(cols: readonly string[], rows: unknown[][]): T[] {
+  return rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])) as T);
+}
+
+const MAX_ARRAY_COLS = 100;
+
+export function positionalSql(inner: string, cols: readonly string[]): string {
+  if (cols.length > MAX_ARRAY_COLS) throw new Error(`json_build_array takes at most ${MAX_ARRAY_COLS} arguments, got ${cols.length}`);
+  return `SELECT coalesce(json_agg(json_build_array(${cols.map((c) => `t.${sqlIdent(c)}`).join(', ')})), '[]'::json)::text AS body FROM (${inner}) t`;
+}
+
 /** A SELECT's rows as PostgREST would serialise them: Postgres's own JSON for
  *  every type (dates stay 'YYYY-MM-DD' strings, arrays stay arrays), which is
- *  what PostgREST builds its response from. `inner` is a complete SELECT. */
-export async function jsonRows<T>(sql: Sql, inner: string, values: readonly string[]): Promise<T[]> {
-  const res = await sql.unsafe(`SELECT coalesce(json_agg(t), '[]'::json)::text AS body FROM (${inner}) t`, values as string[]);
+ *  what PostgREST builds its response from. `inner` is a complete SELECT whose
+ *  output columns are exactly `cols`, unique. */
+export async function jsonRows<T>(sql: Sql, inner: string, values: readonly string[], cols: readonly string[]): Promise<T[]> {
+  const res = await sql.unsafe(positionalSql(inner, cols), values as string[]);
   const body = (res[0] as { body?: string } | undefined)?.body ?? '[]';
-  return JSON.parse(body) as T[];
+  return fromArrays<T>(cols, JSON.parse(body) as unknown[][]);
 }

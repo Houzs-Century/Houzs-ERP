@@ -1,7 +1,8 @@
 import type { Sql } from 'postgres';
 import { activeCompanyId, allowedCompanyIds, scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
 import { eager } from './concurrency';
-import { chunkRank, fromArrays } from './delivery-board-sql';
+import { chunkRank } from './delivery-board-sql';
+import { fromArrays } from './list-sql';
 import { findNotReadySoLines, notReadyLines, type NotReadyLine, type SoLineReadinessRow } from './do-not-ready-lines';
 import type { UnlinkedDoLine } from './do-unlinked-coverage';
 import type { BindingKind } from './hard-bound-batch-binding';
