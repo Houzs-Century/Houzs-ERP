@@ -44,16 +44,23 @@ export async function buildPoFacets(
   validStatuses: ReadonlySet<string>,
 ): Promise<{ error: string } | { error: null; facets: PoFacets; truncated: boolean }> {
   const sb = sbIn as Sb;
+  const shared = new Map<string, ReturnType<typeof pageWithTruncation<FacetRow>>>();
   const reads = await Promise.all(
     PO_FACET_COLS.map((col) => {
       const f: PoListFilters = { ...filters, [OWN_FILTER[col]]: null };
       const creditor = (f.creditorNames?.length ?? 0) > 0 || (f.creditorCodes?.length ?? 0) > 0;
       // !inner so a creditor filter removes the PO, exactly as poListSelect does.
       const select = `po_number, supplier_id, po_date, currency, supplier:suppliers${creditor ? '!inner' : ''}(name, code)`;
-      return pageWithTruncation<FacetRow>((from, to) =>
-        (filterPoList(sb.from('purchase_orders').select(select), f, c, validStatuses) as unknown as Ranged)
-          .order('po_number', { ascending: true })
-          .range(from, to));
+      const key = JSON.stringify([f, select]);
+      let read = shared.get(key);
+      if (!read) {
+        read = pageWithTruncation<FacetRow>((from, to) =>
+          (filterPoList(sb.from('purchase_orders').select(select), f, c, validStatuses) as unknown as Ranged)
+            .order('po_number', { ascending: true })
+            .range(from, to));
+        shared.set(key, read);
+      }
+      return read;
     }),
   );
   const failed = reads.find((r) => r.error);

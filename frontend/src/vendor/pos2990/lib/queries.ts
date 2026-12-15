@@ -129,7 +129,7 @@ export const useMfgCatalog = () =>
     queryKey: [KEY, 'mfg-catalog'],
     staleTime: 60_000,
     queryFn: async (): Promise<MfgCatalogRow[]> => {
-      const { products } = await authedFetch<{ products?: CatalogApiRow[] }>('/pos-pools/mfg-catalog');
+      const { products } = await authedFetch<{ products?: CatalogApiRow[] }>('/pos-pools/mfg-catalog?slim=1');
       return (products ?? []).flatMap((r) => {
         const model = Array.isArray(r.product_models) ? r.product_models[0] : r.product_models;
         if (model?.active === false) return [];
