@@ -1,5 +1,5 @@
 
-import { changedSoLineKeys, updateAffectsAllocation } from '../lib/so-line-allocation-inputs';
+import { canonJson, lineEditNeedsSweep } from '../lib/so-line-allocation-inputs';
 import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
@@ -5875,7 +5875,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeSoItemToDocument(
     sb.from('mfg_sales_order_items')
-      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled'),
+      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled, warehouse_id, line_delivery_date, line_delivery_date_overridden'),
     docNo,
     itemId,
   ).maybeSingle();
@@ -5949,14 +5949,6 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const patchGroupOf = await skuCategoryResolver(sb, [{ materialKind: 'mfg_product', itemCode: itemCodeAfter }], activeCompanyId(c) ?? null);
   const itemGroupAfter = patchGroupOf({ materialKind: 'mfg_product', itemCode: itemCodeAfter, itemGroup: it.itemGroup }) ?? prev.item_group;
 
-  const canonJson = (o: unknown): string => {
-    if (o == null) return 'null';
-    if (typeof o !== 'object') return JSON.stringify(o);
-    if (Array.isArray(o)) return '[' + o.map(canonJson).join(',') + ']';
-    return '{' + Object.keys(o as Record<string, unknown>).sort()
-      .map((k) => JSON.stringify(k) + ':' + canonJson((o as Record<string, unknown>)[k]))
-      .join(',') + '}';
-  };
   const variantsChanged = it.variants !== undefined
     && canonJson(variantsAfter ?? null) !== canonJson((prev as { variants?: unknown }).variants ?? null);
   const itemCodeChangedOnPatch = it.itemCode !== undefined && String(it.itemCode) !== prev.item_code;
@@ -6183,7 +6175,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     catch (e) { console.error('[so-line-cancel] PO slice release failed; the allocation sweep retries it:', itemId, e); } // eslint-disable-line no-console -- the failure is logged for ops; the response already reflects the saved line
   }
   if (costDay) await recostSofaSetsAfterWrite(sb, c, docNo, laterChange, changeDay, [{ id: itemId, item_code: itemCodeAfter, item_group: itemGroupAfter }, { item_code: prev.item_code, item_group: prev.item_group }], true);
-  await reconcileFreeGiftLinesForSo(sb, docNo, c);
+  const giftLinesMoved = await reconcileFreeGiftLinesForSo(sb, docNo, c);
   lap('line-free-gift');
   await rederiveDeliveryFee(sb, docNo, c);
   lap('line-delivery-fee');
@@ -6217,7 +6209,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   }
 
   lap('line-audit');
-  if (updateAffectsAllocation(changedSoLineKeys(prev as unknown as Record<string, unknown>, updates))) deferAllocationRecompute(c, sb, 'post-line-edit');
+  if (lineEditNeedsSweep(prev as unknown as Record<string, unknown>, updates, giftLinesMoved)) deferAllocationRecompute(c, sb, 'post-line-edit');
 
   await queueAcSoEdit(c, docNo);
   lap('line-ac-queue');
