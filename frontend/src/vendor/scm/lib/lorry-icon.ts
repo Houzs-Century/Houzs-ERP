@@ -66,8 +66,8 @@ export function lorryTagText(label: string, recordedAt: string, state: LorryIcon
 export const LORRY_BOX_PX = { w: 80, h: 56 } as const;
 
 /**
- * The lorry on the Last Mile fleet map (owner 2026-12-15: 3D, dark metal, not cartoon): a graphite cab-over box lorry seen from
- * the front quarter, with a lit line and an underglow in the lorry's colour.
+ * The lorry on the Last Mile fleet map (owner 2026-12-15: 3D, dark metal, not cartoon): a cab-over box lorry seen from the front quarter:
+ * graphite cab, the box in the lorry's colour with metal shading (owner: lorries must look clearly different), and an underglow.
  * It never turns, so a small badge with an arrow shows the heading; no glow, lights or badge when the engine is off.
  */
 export function lorryBoxSvg(color: string, heading: number | null, state: LorryIconState): string {
@@ -83,9 +83,7 @@ export function lorryBoxSvg(color: string, heading: number | null, state: LorryI
 <defs>
 <radialGradient id="ug" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="${line}" stop-opacity=".55"/><stop offset="1" stop-color="${line}" stop-opacity="0"/></radialGradient>
 <radialGradient id="sh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
-<linearGradient id="sd" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#4a535e"/><stop offset=".5" stop-color="#2c333b"/><stop offset="1" stop-color="#191d22"/></linearGradient>
-<linearGradient id="tp" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#5d6772"/><stop offset="1" stop-color="#7a8591"/></linearGradient>
-<linearGradient id="fr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#22282f"/><stop offset="1" stop-color="#0f1215"/></linearGradient>
+<linearGradient id="sd" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></linearGradient>
 <linearGradient id="cs" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#56606b"/><stop offset="1" stop-color="#1e2329"/></linearGradient>
 <linearGradient id="cf" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#434c56"/><stop offset="1" stop-color="#14181c"/></linearGradient>
 <linearGradient id="gl" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#9cc3df"/><stop offset=".55" stop-color="#35526a"/><stop offset="1" stop-color="#101922"/></linearGradient>
@@ -94,14 +92,12 @@ export function lorryBoxSvg(color: string, heading: number | null, state: LorryI
 ${glow}<ellipse cx="58" cy="68" rx="48" ry="6" fill="url(#sh)"/>
 <g opacity="${off ? '.82' : '1'}">
 <polygon points="10,57.5 74,56 96.5,57.5 109.5,54 109.7,57.4 97,61.4 74,60.6 10,62.2" fill="#0c0e11"/>
-<polygon points="8,24 74,18 84,14.5 20,19.6" fill="url(#tp)"/>
-<polygon points="8,24 74,18 74,56 8,58" fill="url(#sd)"/>
-<polygon points="74,18 84,14.5 84,50 74,56" fill="url(#fr)"/>
+<polygon points="8,24 74,18 84,14.5 20,19.6" fill="${line}"/><polygon points="8,24 74,18 84,14.5 20,19.6" fill="#fff" fill-opacity=".42"/>
+<polygon points="8,24 74,18 74,56 8,58" fill="${line}"/><polygon points="8,24 74,18 74,56 8,58" fill="url(#sd)"/>
+<polygon points="74,18 84,14.5 84,50 74,56" fill="${line}"/><polygon points="74,18 84,14.5 84,50 74,56" fill="#000" fill-opacity=".5"/>
 <path d="M 30 22 V 57.3 M 52 20 V 56.6" stroke="#000" stroke-opacity=".35" stroke-width=".7" fill="none"/>
 <path d="M 30.8 22 V 57.3 M 52.8 20 V 56.6" stroke="#fff" stroke-opacity=".1" stroke-width=".5" fill="none"/>
-<polygon points="8,43.4 74,40.6 74,46.4 8,49.6" fill="${line}" fill-opacity=".3"/>
-<polygon points="8,45.3 74,42.6 74,44.5 8,47.5" fill="${line}"/>
-<polygon points="74,42.6 84,37.8 84,39.6 74,44.5" fill="${line}" fill-opacity=".55"/>
+<polygon points="8,45.3 74,42.6 74,44.1 8,47" fill="#fff" fill-opacity=".55"/>
 <path d="M 8 24 L 74 18 L 84 14.5" stroke="#c3ccd6" stroke-opacity=".8" stroke-width=".9" fill="none"/>
 <path d="M 74 18 V 56" stroke="#8792a0" stroke-opacity=".45" stroke-width=".6" fill="none"/>
 <polygon points="75,31.6 89,30.5 101,28.5 87.6,29.4" fill="#7a8591"/>
