@@ -4,6 +4,7 @@ import { isLiveReadyClaimStatus } from './ready-batch-claims';
 import { compareBindPriority } from './hard-bound-batch-binding';
 import { isDsBatch } from './dead-stock-tags';
 import { canonicalVariantKey, computeVariantKey, effectiveSoDelivery } from '../shared';
+import { loadSoWarehouseMasters, resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
 
 /** A READY / PARTIAL order line of one bucket (company, warehouse, item, variant). */
 export type DsPieceLine = { id: string; docNo: string; deliveryDate: string | null; need: number; pinned: string | null; hand: readonly string[] };
@@ -16,27 +17,33 @@ const byDsNo = (a: string, b: string): number => a.localeCompare(b, undefined, {
 /**
  * PURE. Which DS numbers each READY line of one bucket stands on (owner 2026-12-16).
  * allocated_batch_no carries only the first batch a line draws, so a qty-N line on
- * N one-piece DS lots names one of them. Order, the binder's: a piece held by hand
- * is that line's first; then each line keeps the DS number it carries; then, in
- * binder priority (delivery date, order, line), lines take the remaining DS pieces
- * by DS number, but only as many as the bucket's other stock cannot cover, so a
- * line that may stand on PO stock is never given an invented DS number.
+ * N one-piece DS lots names one of them. Every piece held by hand (`handHeld`: live
+ * tag qty per DS number, whatever the state of its line) leaves the pool first and
+ * only its own line may stand on it; then each line keeps the DS number it carries;
+ * then, in binder priority (delivery date, order, line), lines take the remaining DS
+ * pieces by DS number, but only as many as the bucket's other stock cannot cover, so
+ * a line that may stand on PO stock is never given an invented DS number.
  */
-export function dsPiecesOfLines(lines: readonly DsPieceLine[], lots: readonly DsPieceLot[]): Map<string, DsPiece[]> {
+export function dsPiecesOfLines(lines: readonly DsPieceLine[], lots: readonly DsPieceLot[], handHeld: ReadonlyMap<string, number>): Map<string, DsPiece[]> {
   const left = new Map<string, number>();
+  const reserved = new Map<string, number>();
   let otherStock = 0;
   for (const l of lots) {
     const q = Math.max(0, Number(l.qty) || 0);
     if (l.dsNo && isDsBatch(l.dsNo)) left.set(l.dsNo, (left.get(l.dsNo) ?? 0) + q);
     else otherStock += q;
   }
+  for (const [ds, have] of left) {
+    const held = Math.min(have, Math.max(0, Number(handHeld.get(ds) ?? 0)));
+    if (held > 0) { reserved.set(ds, held); left.set(ds, have - held); }
+  }
   const out = new Map<string, DsPiece[]>();
   const got = new Map<string, number>();
-  const give = (line: DsPieceLine, dsNo: string, max: number): number => {
-    const have = left.get(dsNo) ?? 0;
+  const give = (line: DsPieceLine, dsNo: string, max: number, from: Map<string, number> = left): number => {
+    const have = from.get(dsNo) ?? 0;
     const take = Math.min(have, max, line.need - (got.get(line.id) ?? 0));
     if (take <= 0) return 0;
-    left.set(dsNo, have - take);
+    from.set(dsNo, have - take);
     got.set(line.id, (got.get(line.id) ?? 0) + take);
     const mine = out.get(line.id) ?? [];
     const prev = mine.find((p) => p.dsNo === dsNo);
@@ -45,7 +52,7 @@ export function dsPiecesOfLines(lines: readonly DsPieceLine[], lots: readonly Ds
     return take;
   };
   const ordered = [...lines].filter((l) => l.need > 0).sort((a, b) => compareBindPriority(a, b));
-  for (const l of ordered) for (const ds of l.hand) give(l, ds, Infinity);
+  for (const l of ordered) for (const ds of l.hand) give(l, ds, Infinity, reserved);
   for (const l of ordered) if (l.pinned && isDsBatch(l.pinned)) give(l, l.pinned, Infinity);
   const stillNeeded = ordered.reduce((n, l) => n + Math.max(0, l.need - (got.get(l.id) ?? 0)), 0);
   let dsBudget = Math.max(0, stillNeeded - otherStock);
@@ -73,7 +80,10 @@ type LineRow = {
   stock_qty_ready: number | null; allocated_batch_no: string | null; warehouse_id: string | null;
   line_delivery_date: string | null; line_delivery_date_overridden: boolean | null;
 };
-type HeadRow = { doc_no: string; status: string | null; customer_delivery_date: string | null; amended_delivery_date: string | null };
+type HeadRow = {
+  doc_no: string; status: string | null; customer_delivery_date: string | null; amended_delivery_date: string | null;
+  sales_location: string | null; customer_state: string | null;
+};
 
 /**
  * dsPiecesOfLines over every bucket of `itemCodes` that holds a DS lot, read
@@ -106,23 +116,34 @@ export async function loadDsLinePieces(
     .in('item_code', b).eq('cancelled', false).in('stock_status', ['READY', 'PARTIAL']).order('id').range(f, t));
   if (lines.error) throw new Error(`DS piece order lines read failed: ${lines.error.message}`);
   const heads = await chunkIn<HeadRow>([...new Set(lines.data.map((l) => l.doc_no))], (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_orders')
-    .select('doc_no, status, customer_delivery_date, amended_delivery_date'), companyId).in('doc_no', b).order('doc_no').range(f, t));
+    .select('doc_no, status, customer_delivery_date, amended_delivery_date, sales_location, customer_state'), companyId).in('doc_no', b).order('doc_no').range(f, t));
   if (heads.error) throw new Error(`DS piece orders read failed: ${heads.error.message}`);
   const headBy = new Map(heads.data.filter((h) => isLiveReadyClaimStatus(h.status)).map((h) => [h.doc_no, h]));
-  const hands = await chunkIn<{ ds_no: string; item_code: string; so_item_id: string | null }>(dsCodes, (b, f, t) => scopeToCompanyId(sb.from('dead_stock_tags')
-    .select('ds_no, item_code, so_item_id'), companyId).in('item_code', b).eq('status', 'ACTIVE').not('so_item_id', 'is', null).order('ds_no').range(f, t));
+  const hands = await chunkIn<{ ds_no: string; item_code: string; so_item_id: string | null; qty: number | null }>(dsCodes, (b, f, t) => scopeToCompanyId(sb.from('dead_stock_tags')
+    .select('ds_no, item_code, so_item_id, qty'), companyId).in('item_code', b).eq('status', 'ACTIVE').not('so_item_id', 'is', null).order('ds_no').range(f, t));
   if (hands.error) throw new Error(`DS hand allocations read failed: ${hands.error.message}`);
   const handBy = new Map<string, string[]>();
-  for (const h of hands.data) if (h.so_item_id) (handBy.get(h.so_item_id) ?? handBy.set(h.so_item_id, []).get(h.so_item_id)!).push(h.ds_no);
+  const handQty = new Map<string, number>();
+  for (const h of hands.data) {
+    if (!h.so_item_id) continue;
+    (handBy.get(h.so_item_id) ?? handBy.set(h.so_item_id, []).get(h.so_item_id)!).push(h.ds_no);
+    const hk = dsItemKey(h.ds_no, h.item_code);
+    handQty.set(hk, (handQty.get(hk) ?? 0) + Math.max(0, Number(h.qty ?? 1)));
+  }
+  const masters: SoWarehouseMasters | null = lines.data.some((l) => !l.warehouse_id && headBy.has(l.doc_no))
+    ? await loadSoWarehouseMasters(sb, (q) => scopeToCompanyId(q, companyId))
+    : null;
 
   const linesBy = new Map<string, DsPieceLine[]>();
   const docOf = new Map<string, string>();
   const codeOf = new Map<string, string>();
   for (const l of lines.data) {
     const head = headBy.get(l.doc_no);
-    if (!head || !l.warehouse_id || !l.item_code) continue;
+    if (!head || !l.item_code) continue;
+    const wh = l.warehouse_id ?? (masters ? resolveLineWarehouseId(null, head, masters) : null);
+    if (!wh) continue;
     const vk = computeVariantKey(l.item_group ?? null, (l.variants ?? null) as Parameters<typeof computeVariantKey>[1]);
-    const k = bucketOf(l.warehouse_id, l.item_code, vk);
+    const k = bucketOf(wh, l.item_code, vk);
     if (!dsBuckets.has(k)) continue;
     docOf.set(l.id, l.doc_no);
     codeOf.set(l.id, l.item_code);
@@ -133,7 +154,10 @@ export async function loadDsLinePieces(
   }
   const out: DsLinePieces = { byLine: new Map(), byDs: new Map() };
   for (const [k, ls] of linesBy) {
-    for (const [lineId, pieces] of dsPiecesOfLines(ls, lotsBy.get(k) ?? [])) {
+    const code = k.split('\u0000')[1]!;
+    const bucketLots = lotsBy.get(k) ?? [];
+    const handHeld = new Map(bucketLots.filter((l) => l.dsNo).map((l) => [l.dsNo!, handQty.get(dsItemKey(l.dsNo!, code)) ?? 0]));
+    for (const [lineId, pieces] of dsPiecesOfLines(ls, bucketLots, handHeld)) {
       out.byLine.set(lineId, [...(out.byLine.get(lineId) ?? []), ...pieces]);
       for (const p of pieces) {
         const dk = dsItemKey(p.dsNo, codeOf.get(lineId)!);
@@ -173,20 +197,56 @@ export function withDsPieces<C extends ChipLike>(chips: readonly C[], pieces: re
   return [...named, ...chips.filter((ch) => dsOfChip(ch) === null)];
 }
 
-/** The detail and list payloads: every DS number a line stands on, and its chips named by them. */
-export async function attachDsPieces<C extends ChipLike>(
+type OrderLine = { id: string; item_code?: string | null; allocated_batch_no?: string | null; warehouse_id?: string | null };
+
+/**
+ * The item codes of one order worth a DS piece read: a line that carries a DS batch,
+ * or one with an open DS lot of its item in its own warehouse (any warehouse when the
+ * line inherits the order's). One read of DS lots only; an empty answer skips the rest.
+ */
+export async function orderDsItemCodes(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+  sb: any,
+  companyId: number,
+  items: readonly OrderLine[],
+): Promise<string[]> {
+  const codes = [...new Set(items.map((it) => it.item_code ?? '').filter(Boolean))];
+  if (!codes.length) return [];
+  const pinned = new Set(items.filter((it) => it.item_code && isDsBatch(it.allocated_batch_no)).map((it) => it.item_code!));
+  const rest = codes.filter((c) => !pinned.has(c));
+  if (!rest.length) return [...pinned];
+  const { data, error } = await scopeToCompanyId(sb.from('v_inventory_lots_open')
+    .select('batch_no, item_code, warehouse_id'), companyId).in('item_code', rest).gt('qty_remaining', 0).ilike('batch_no', '%DS%').limit(1000);
+  if (error) throw new Error(`DS lot check failed: ${error.message}`);
+  const found = new Set(pinned);
+  for (const lot of (data ?? []) as Array<{ batch_no: string | null; item_code: string; warehouse_id: string }>) {
+    if (!isDsBatch(lot.batch_no)) continue;
+    if (items.some((it) => it.item_code === lot.item_code && (!it.warehouse_id || it.warehouse_id === lot.warehouse_id))) found.add(lot.item_code);
+  }
+  return [...found];
+}
+
+/** The DS pieces of one order's lines, for the detail and list payloads. Empty, with no further read, when no line can stand on a DS number. */
+export async function loadOrderDsPieces(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
   sb: any,
   companyId: number | null,
-  items: ReadonlyArray<{ id: string; item_code?: string | null }>,
-  readyPos: Map<string, C[]>,
+  items: readonly OrderLine[],
 ): Promise<Map<string, DsPiece[]>> {
   if (companyId == null) return new Map();
-  let pieces: DsLinePieces;
-  try { pieces = await loadDsLinePieces(sb, companyId, items.map((it) => it.item_code ?? '')); } catch { return new Map(); }
-  for (const it of items) {
-    const own = pieces.byLine.get(it.id);
-    if (own?.length) readyPos.set(it.id, withDsPieces(readyPos.get(it.id) ?? [], own));
+  try {
+    const codes = await orderDsItemCodes(sb, companyId, items);
+    if (!codes.length) return new Map();
+    const pieces = await loadDsLinePieces(sb, companyId, codes);
+    const own = new Map<string, DsPiece[]>();
+    for (const it of items) { const p = pieces.byLine.get(it.id); if (p?.length) own.set(it.id, p); }
+    return own;
+  } catch {
+    return new Map();
   }
-  return pieces.byLine;
+}
+
+/** Names a line's DS chips by its own DS pieces (withDsPieces), in place. */
+export function applyDsPieces<C extends ChipLike>(readyPos: Map<string, C[]>, byLine: ReadonlyMap<string, DsPiece[]>): void {
+  for (const [id, own] of byLine) if (own.length) readyPos.set(id, withDsPieces(readyPos.get(id) ?? [], own));
 }

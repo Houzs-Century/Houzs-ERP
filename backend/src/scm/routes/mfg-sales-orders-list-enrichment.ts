@@ -1,6 +1,6 @@
 
 import { Hono } from 'hono';
-import { attachDsPieces } from '../lib/ds-line-pieces';
+import { applyDsPieces, loadOrderDsPieces } from '../lib/ds-line-pieces';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
@@ -218,14 +218,16 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
      the PO(s) it WILL draw from — sofa via its stored allocated_batch_no, non-sofa
      by projecting the engine's own FIFO consumption order over the bucket's open
      lots. Read-time derivation, no writes. */
+  const dsPiecesProm = loadOrderDsPieces(sb, activeCompanyId(c) ?? null, lineRows);
   const cov = await soCoverage(c, sb, (h.data as { updated_at?: string | null }).updated_at ?? null);
   const coverageMap = cov.coverage;
   const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
-  const [readyPosMap, bindingMap] = await Promise.all([
+  const [readyPosMap, bindingMap, dsPiecesMap] = await Promise.all([
     soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, lineRows),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, lineRows),
+    dsPiecesProm,
   ]);
-  const dsPiecesMap = await attachDsPieces(sb, activeCompanyId(c) ?? null, lineRows as Array<{ id: string; item_code?: string | null }>, readyPosMap);
+  applyDsPieces(readyPosMap, dsPiecesMap);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
   const coverage = lineRows.map((it) => {
     const lineCov = coverageMap.get(it.id);

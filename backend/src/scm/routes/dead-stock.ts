@@ -715,7 +715,7 @@ deadStock.post('/tags/:dsNo/return-to-supplier', async (c) => {
   const view = out.views[0]!;
   if (view.returnBlock || !view.returnPo || !view.warehouseId) return c.json({ error: 'cannot_return', message: `${tag.ds_no}: ${view.returnBlock ?? 'not in stock.'}` }, 409);
   if (view.onHand > 1) {
-    return c.json({ error: 'bulk_return_unsupported', message: `${tag.ds_no} holds ${view.onHand} pcs. Return to supplier takes the number off one piece only, which would leave the other ${view.onHand - 1} on a voided number, so it is refused for a DS number holding more than one piece.` }, 400);
+    return c.json({ error: 'bulk_return_unsupported', message: `${tag.ds_no} holds ${view.onHand} pcs. Return to supplier takes the number off one piece only, which would leave the other ${view.onHand - 1} on a voided number, so it is refused for a DS number holding more than one piece.` }, 409);
   }
   const res = await createStockTransfer(c, {
     fromWarehouseId: view.warehouseId, toWarehouseId: view.warehouseId,

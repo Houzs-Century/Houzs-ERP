@@ -737,6 +737,9 @@ export async function createStockTransfer(
   if (fromWarehouseId === toWarehouseId && !items.every((it) => givesDs(it) || takesDsOff(it))) {
     return { status: 400, body: { error: 'same_warehouse', message: 'Pick a different warehouse to send to. Only lines that give DS numbers may stay in the same warehouse.' } };
   }
+  if (fromWarehouseId !== toWarehouseId && items.some(takesDsOff)) {
+    return { status: 400, body: { error: 'ds_off_cross_warehouse', message: 'A DS number goes back to its batch inside one warehouse. Send it to another warehouse as a separate transfer.' } };
+  }
   const createCo = requireActiveCompanyId(c);
   if (!createCo.ok) return { status: 409, body: createCo.refusal };
 

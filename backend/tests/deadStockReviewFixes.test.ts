@@ -102,7 +102,7 @@ describe('return to supplier on a bulk DS number', () => {
   test('a number holding 5 pcs is refused with a 400, and nothing moves or is voided', async () => {
     const t = bulkTables(5);
     const res = await call(app(fakeSb(t), true), 'POST', '/dead-stock/tags/HC-DS700/return-to-supplier', {});
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toBe('bulk_return_unsupported');
     expect(t.stock_transfers).toHaveLength(0);
     expect(t.dead_stock_tags![0]!.status).toBe('ACTIVE');
@@ -170,6 +170,22 @@ describe('a DS relabel transfer keeps its lines', () => {
     const res = await call(app(fakeSb(t), true), 'PATCH', '/stock-transfers/st-r', { items: [{ itemCode: 'X', qty: 1 }] });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toBe('ds_transfer_locked');
+  });
+
+  test('a cross-warehouse transfer may not carry a DS-off line, so no editable transfer ever holds a relabel', async () => {
+    const WH2 = '33333333-3333-4333-8333-333333333333';
+    const t = base({
+      warehouses: [{ id: WH, code: 'KL', name: 'KL WAREHOUSE', company_id: CO }, { id: WH2, code: 'PG', name: 'PG WAREHOUSE', company_id: CO }],
+      dead_stock_tags: [tag({ ds_no: 'HC-DS710', item_code: 'X', source_batch_no: 'HC-PO-1' })],
+    });
+    const res = await call(app(fakeSb(t), true), 'POST', '/stock-transfers', {
+      fromWarehouseId: WH, toWarehouseId: WH2,
+      items: [{ unDs: true, itemCode: 'X', qty: 1, batchNo: 'HC-DS710', relabelTo: 'HC-PO-1' }],
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe('ds_off_cross_warehouse');
+    expect(t.stock_transfers).toHaveLength(0);
+    expect(t.dead_stock_tags![0]!.status).toBe('ACTIVE');
   });
 });
 
