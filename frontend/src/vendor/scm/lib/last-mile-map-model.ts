@@ -36,6 +36,65 @@ export const FLEET_LINE = {
 /** Day or night look of the Last Mile fleet map; null on every other map. */
 export type FleetTheme = 'day' | 'night';
 
+/** How a lorry glides between two positions on the fleet map (owner 2026-12-15: follow the route, natural motion). */
+export const LORRY_GLIDE = { minMs: 200, maxMs: 1500, firstMs: 600, minMoveM: 1, maxJumpM: 8000, snapM: 250, maxDetour: 4, viewSlackDeg: 20 } as const;
+
+/** Metres between two points, flat-earth; good for the short hops of a glide. PURE. */
+export function glideMetres(a: MapLatLng, b: MapLatLng): number {
+  const x = (b.lng - a.lng) * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
+  return Math.hypot(x, b.lat - a.lat) * 111_320;
+}
+
+/** The way a lorry glides from one position to the next: along its driven path when both ends sit on it and the
+ *  stretch between them is no long detour, else straight. The path points nearest each end are left out, so the lorry
+ *  never backs up to reach one. PURE. */
+export function glideRoute(path: readonly MapLatLng[] | null, from: MapLatLng, to: MapLatLng): MapLatLng[] {
+  const straight = [from, to];
+  if (!path || path.length < 2) return straight;
+  const nearest = (p: MapLatLng, lo: number, hi: number) => {
+    let at = -1;
+    let best = Infinity;
+    for (let i = lo; i <= hi; i++) {
+      const d = glideMetres(path[i]!, p);
+      if (d < best) { best = d; at = i; }
+    }
+    return { at, d: best };
+  };
+  const a = nearest(from, 0, path.length - 1);
+  if (a.d > LORRY_GLIDE.snapM) return straight;
+  const ahead = nearest(to, a.at, path.length - 1);
+  const behind = nearest(to, 0, a.at);
+  const b = ahead.d <= LORRY_GLIDE.snapM ? ahead : behind;
+  if (b.d > LORRY_GLIDE.snapM) return straight;
+  const mid = b.at >= a.at ? path.slice(a.at + 1, b.at) : path.slice(b.at + 1, a.at).reverse();
+  const along = [from, ...mid, to];
+  let len = 0;
+  for (let i = 1; i < along.length; i++) len += glideMetres(along[i - 1]!, along[i]!);
+  return len <= LORRY_GLIDE.maxDetour * glideMetres(from, to) + 2 * LORRY_GLIDE.snapM ? along : straight;
+}
+
+/** Where a lorry is, and which way it points, a fraction t (0 to 1) of the way along a glide. PURE. */
+export function glideAt(points: readonly MapLatLng[], t: number): { lat: number; lng: number; heading: number | null } {
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  const lens = points.slice(1).map((p, i) => glideMetres(points[i]!, p));
+  const total = lens.reduce((n, d) => n + d, 0);
+  if (total === 0) return { lat: first.lat, lng: first.lng, heading: null };
+  let left = Math.min(1, Math.max(0, t)) * total;
+  for (let i = 0; i < lens.length; i++) {
+    const d = lens[i]!;
+    if (d === 0) continue;
+    if (left <= d) {
+      const a = points[i]!;
+      const b = points[i + 1]!;
+      const k = left / d;
+      return { lat: a.lat + (b.lat - a.lat) * k, lng: a.lng + (b.lng - a.lng) * k, heading: bearing(a, b) };
+    }
+    left -= d;
+  }
+  return { lat: last.lat, lng: last.lng, heading: null };
+}
+
 /** True when a lorry's run was re-ordered or re-stopped since the last draw (owner 2026-12-15: the new route flows so the change is seen). */
 export function stopOrderChanged(prev: readonly string[] | null, next: readonly string[]): boolean {
   if (prev == null || prev.length === 0 || next.length === 0) return false;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LORRY_OFF_COLOR, lorryBoxSvg, lorryBoxView, lorryStateOf, lorryTagText, lorryTopIconUrl, lorryTopSvg } from './lorry-icon';
+import { LORRY_OFF_COLOR, lorryBoxSvg, lorryBoxView, lorryBoxViewSticky, lorryStateOf, lorryTagText, lorryTopIconUrl, lorryTopSvg } from './lorry-icon';
 
 describe('lorry icon', () => {
   it('paints the box in the trip colour and turns to the heading', () => {
@@ -37,18 +37,18 @@ describe('engine-off lorry cards', () => {
 
 describe('lorryBoxSvg', () => {
   it('paints the box in the lorry colour and turns the heading badge, not the lorry', () => {
-    const svg = lorryBoxSvg('#2563eb', 90, 'live');
+    const svg = lorryBoxSvg('#2563eb', 90, 'live', lorryBoxView(90));
     expect(svg).toContain('fill="#2563eb"');
     expect(svg).toContain('rotate(90)');
     expect(svg.match(/rotate\(/g)).toHaveLength(1);
   });
 
   it('is grey with no heading badge when the engine is off, and has no badge when the heading is unknown', () => {
-    const off = lorryBoxSvg('#2563eb', 90, 'off');
+    const off = lorryBoxSvg('#2563eb', 90, 'off', lorryBoxView(90));
     expect(off).toContain(LORRY_OFF_COLOR);
     expect(off).not.toContain('#2563eb');
     expect(off).not.toContain('rotate(');
-    expect(lorryBoxSvg('#2563eb', null, 'live')).not.toContain('rotate(');
+    expect(lorryBoxSvg('#2563eb', null, 'live', lorryBoxView(null))).not.toContain('rotate(');
   });
 
   it('picks one of four angles from the heading: front quarter going south, rear quarter going north, mirrored for west', () => {
@@ -57,12 +57,21 @@ describe('lorryBoxSvg', () => {
     const tailLamp = '#ff5a4d';
     const headLamp = '#fff6d6';
     const mirrored = 'scale(-1 1)';
-    const se = lorryBoxSvg('#2563eb', 135, 'live');
-    const ne = lorryBoxSvg('#2563eb', 45, 'live');
-    const sw = lorryBoxSvg('#2563eb', 225, 'live');
-    const nw = lorryBoxSvg('#2563eb', 315, 'live');
+    const se = lorryBoxSvg('#2563eb', 135, 'live', lorryBoxView(135));
+    const ne = lorryBoxSvg('#2563eb', 45, 'live', lorryBoxView(45));
+    const sw = lorryBoxSvg('#2563eb', 225, 'live', lorryBoxView(225));
+    const nw = lorryBoxSvg('#2563eb', 315, 'live', lorryBoxView(315));
     expect([se, sw].every((x) => x.includes(headLamp) && !x.includes(tailLamp))).toBe(true);
     expect([ne, nw].every((x) => x.includes(tailLamp) && !x.includes(headLamp))).toBe(true);
     expect([se, ne, sw, nw].map((x) => x.includes(mirrored))).toEqual([false, false, true, true]);
+  });
+
+  it('keeps the angle already shown until the heading is well past the edge of its quarter', () => {
+    expect(lorryBoxViewSticky(100, 'ne', 20)).toBe('ne');
+    expect(lorryBoxViewSticky(115, 'ne', 20)).toBe('se');
+    expect(lorryBoxViewSticky(350, 'ne', 20)).toBe('ne');
+    expect(lorryBoxViewSticky(330, 'ne', 20)).toBe('nw');
+    expect(lorryBoxViewSticky(100, null, 20)).toBe('se');
+    expect(lorryBoxViewSticky(null, 'nw', 20)).toBe('se');
   });
 });

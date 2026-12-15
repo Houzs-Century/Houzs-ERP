@@ -66,7 +66,7 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, FLEET_LINE, ghostFade, stopOrderChanged, type FleetTheme, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, FLEET_LINE, LORRY_GLIDE, ghostFade, glideAt, glideMetres, glideRoute, stopOrderChanged, type FleetTheme, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
 import { fleetMapStyles } from '../../vendor/scm/lib/fleet-map-view';
 import { useIsDarkTheme } from '../../lib/theme';
@@ -74,7 +74,7 @@ import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../ven
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
 import { noLorryPinSvg, pathKey, routeSegments, runSequence, segmentPaths, type RouteSegments } from '../../vendor/scm/lib/route-segments';
 import { useRoadPaths } from '../../vendor/scm/lib/lorry-routes-queries';
-import { LORRY_BOX_PX, LORRY_ICON_PX, lorryBoxUrl, lorryStateOf, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
+import { LORRY_BOX_PX, LORRY_ICON_PX, lorryBoxUrl, lorryBoxViewSticky, lorryStateOf, type LorryBoxView, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
@@ -173,6 +173,12 @@ function LineKey({ driven }: { driven: boolean }) {
   );
 }
 
+type LorryMark = {
+  marker: google.maps.Marker; heard: google.maps.MapsEventListener[]; v: VehiclePosition; routeId: string | null;
+  iconUrl: string; tagSig: string; hovering: boolean;
+  at: MapLatLng; to: MapLatLng; heading: number | null; view: LorryBoxView | null; changedAt: number; ms: number;
+};
+
 function PanelOverlay({
   pins, routes, depot, focus, selectedRef, emphasisRouteId, regionKey, viewKey, fitRefs, plateTags, fleetTheme,
   onPinClick, onRouteClick, onHoverRef, onMapTypeChange, statusByRef, ringStops, zoomBands, vehicles, onVehicleClick,
@@ -249,47 +255,116 @@ function PanelOverlay({
 
   const routesRef = useRef(routes);
   routesRef.current = routes;
+  const actualRef = useRef(actualPathByRoute);
+  actualRef.current = actualPathByRoute;
+  const lorryMarksRef = useRef(new Map<string, LorryMark>());
+  const vehicleClickRef = useRef(onVehicleClick);
+  vehicleClickRef.current = onVehicleClick;
   const routeColorKey = routes.map((r) => `${r.id}:${r.color}`).join(',');
   useEffect(() => {
+    const marks = lorryMarksRef.current;
+    return () => {
+      for (const m of marks.values()) {
+        for (const l of m.heard) l.remove();
+        m.marker.setMap(null);
+      }
+      marks.clear();
+    };
+  }, [map]);
+  useEffect(() => {
     if (!map || typeof google === 'undefined') return;
-    const drawn: google.maps.Marker[] = [];
-    const heard: google.maps.MapsEventListener[] = [];
-    let hovering = false;
+    const marks = lorryMarksRef.current;
+    const seen = new Set<string>();
+    const gliding: Array<{ mark: LorryMark; pts: MapLatLng[]; start: number; ms: number; shown: number | null; icon: (heading: number | null, view: LorryBoxView) => google.maps.Icon }> = [];
     for (const v of vehicles) {
+      seen.add(v.key);
       const at = fmtTime(v.recordedAt);
+      const routeId = routeOfVehicle(routesRef.current, v)?.id ?? null;
       const color = routeOfVehicle(routesRef.current, v)?.color ?? '#334155';
-      const position = { lat: v.lat, lng: v.lng };
+      const target = { lat: v.lat, lng: v.lng };
+      const now = performance.now();
+      const was = marks.get(v.key) ?? null;
+      const retargeted = was == null || was.to.lat !== target.lat || was.to.lng !== target.lng;
+      const ms = was == null ? LORRY_GLIDE.firstMs : retargeted ? Math.min(LORRY_GLIDE.maxMs, Math.max(LORRY_GLIDE.minMs, now - was.changedAt)) : was.ms;
+      const from = was?.at ?? target;
+      const hop = glideMetres(from, target);
+      const glides = fleetTheme != null && was != null && hop > LORRY_GLIDE.minMoveM && hop <= LORRY_GLIDE.maxJumpM;
+      const pts = glides ? glideRoute(actualRef.current?.get(routeId ?? '') ?? null, from, target) : null;
+      const heading = pts ? glideAt(pts, 0).heading ?? was?.heading ?? v.heading : was != null && hop <= LORRY_GLIDE.minMoveM ? was.heading ?? v.heading : v.heading;
+      const view = lorryBoxViewSticky(heading, was?.view ?? null, LORRY_GLIDE.viewSlackDeg);
+      const position = pts ? from : target;
       const state = lorryStateOf(v);
       const title = `${v.label} · ${v.source === 'gps' ? 'Tracker' : 'Phone'} fix ${at} (${Math.max(0, Math.round((Date.now() - Date.parse(v.recordedAt)) / 60_000))} min ago)${state === 'off' ? ' · engine off' : ''}`;
       const half = LORRY_ICON_PX / 2;
       const far = !!zoomBands && zoomBandOf(zoomBucket) === 'far';
       const showTag = plateTags || !far;
       const tagText = far ? v.label : lorryTagText(v.label, v.recordedAt, state, Date.now());
-      const marker = new google.maps.Marker({
-        position, map, title, zIndex: state === 'off' ? 3990 : 4000,
-        icon: {
-          url: fleetTheme ? lorryBoxUrl(color, v.heading, state) : lorryTopIconUrl(color, v.heading, state),
-          scaledSize: fleetTheme ? new google.maps.Size(LORRY_BOX_PX.w, LORRY_BOX_PX.h) : new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
-          anchor: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h / 2) : new google.maps.Point(half, half),
-          labelOrigin: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h + 6) : new google.maps.Point(half, LORRY_ICON_PX + 6),
-        },
-        label: showTag ? { text: tagText, color: fleetTheme === 'night' ? (state === 'off' ? '#9aa7a2' : '#ffffff') : state === 'off' ? '#4b5563' : color, fontWeight: 'bold', fontSize: '11px', className: fleetTheme === 'night' ? 'map-halo-label-night' : 'map-halo-label' } : undefined,
+      const tagColor = fleetTheme === 'night' ? (state === 'off' ? '#9aa7a2' : '#ffffff') : state === 'off' ? '#4b5563' : color;
+      const tagClass = fleetTheme === 'night' ? 'map-halo-label-night' : 'map-halo-label';
+      const tagSig = showTag ? `${tagText}|${tagColor}|${tagClass}` : '';
+      const iconOf = (h: number | null, vw: LorryBoxView): google.maps.Icon => ({
+        url: fleetTheme ? lorryBoxUrl(color, h, state, vw) : lorryTopIconUrl(color, h, state),
+        scaledSize: fleetTheme ? new google.maps.Size(LORRY_BOX_PX.w, LORRY_BOX_PX.h) : new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
+        anchor: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h / 2) : new google.maps.Point(half, half),
+        labelOrigin: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h + 6) : new google.maps.Point(half, LORRY_ICON_PX + 6),
       });
-      const body = [marker];
-      drawn.push(marker);
-      const routeId = routeOfVehicle(routesRef.current, v)?.id ?? null;
-      for (const m of body) {
-        if (onVehicleClick) heard.push(m.addListener('click', () => onVehicleClick(v)));
-        heard.push(m.addListener('mouseover', () => { hovering = true; onHoverVehicle(v.key); onHoverRoute(routeId); }));
-        heard.push(m.addListener('mouseout', () => { hovering = false; onHoverVehicle(null); onHoverRoute(null); }));
+      const icon = iconOf(heading, view);
+      let mark = was;
+      if (mark == null) {
+        const made: LorryMark = { marker: new google.maps.Marker({ position, map, icon }), heard: [], v, routeId, iconUrl: icon.url, tagSig: '', hovering: false, at: position, to: target, heading, view, changedAt: now, ms };
+        made.heard.push(made.marker.addListener('click', () => vehicleClickRef.current?.(made.v)));
+        made.heard.push(made.marker.addListener('mouseover', () => { made.hovering = true; onHoverVehicle(made.v.key); onHoverRoute(made.routeId); }));
+        made.heard.push(made.marker.addListener('mouseout', () => { made.hovering = false; onHoverVehicle(null); onHoverRoute(null); }));
+        marks.set(v.key, made);
+        mark = made;
+      } else {
+        mark.marker.setPosition(position);
+        if (mark.iconUrl !== icon.url) mark.marker.setIcon(icon);
+        if (retargeted) mark.changedAt = now;
       }
+      Object.assign(mark, { v, routeId, iconUrl: icon.url, at: position, to: target, heading, view, ms });
+      mark.marker.setTitle(title);
+      mark.marker.setZIndex(state === 'off' ? 3990 : 4000);
+      if (mark.tagSig !== tagSig) {
+        mark.marker.setLabel(showTag ? { text: tagText, color: tagColor, fontWeight: 'bold', fontSize: '11px', className: tagClass } : null);
+        mark.tagSig = tagSig;
+      }
+      if (pts) gliding.push({ mark, pts, start: now, ms, shown: null, icon: iconOf });
     }
-    return () => {
-      if (hovering) { onHoverVehicle(null); onHoverRoute(null); }
-      for (const l of heard) l.remove();
-      for (const m of drawn) m.setMap(null);
+    for (const [key, m] of marks) {
+      if (seen.has(key)) continue;
+      if (m.hovering) { onHoverVehicle(null); onHoverRoute(null); }
+      for (const l of m.heard) l.remove();
+      m.marker.setMap(null);
+      marks.delete(key);
+    }
+    let raf = 0;
+    const tick = (t: number) => {
+      let moving = false;
+      for (const g of gliding) {
+        const k = Math.min(1, Math.max(0, (t - g.start) / g.ms));
+        const p = glideAt(g.pts, k);
+        g.mark.at = { lat: p.lat, lng: p.lng };
+        g.mark.marker.setPosition(g.mark.at);
+        if (p.heading != null) {
+          const vw = lorryBoxViewSticky(p.heading, g.mark.view, LORRY_GLIDE.viewSlackDeg);
+          const step = Math.round(p.heading / 10);
+          if (vw !== g.mark.view || step !== g.shown) {
+            const icon = g.icon(p.heading, vw);
+            if (icon.url !== g.mark.iconUrl) g.mark.marker.setIcon(icon);
+            g.mark.iconUrl = icon.url;
+          }
+          g.mark.view = vw;
+          g.mark.heading = p.heading;
+          g.shown = step;
+        }
+        if (k < 1) moving = true;
+      }
+      if (moving) raf = requestAnimationFrame(tick);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- markers redraw when the lorries move; the hover callbacks are state setters
+    if (gliding.length > 0) raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- markers update when the lorries move; the hover callbacks are state setters
   }, [map, vehicles, zoomBucket, zoomBands, routeColorKey, plateTags, fleetTheme]);
 
   useEffect(() => {

@@ -76,15 +76,24 @@ export function lorryBoxView(heading: number | null): LorryBoxView {
   return 'nw';
 }
 
+/** The angle to draw now: it keeps the angle already shown until the heading is slackDeg past its quarter, so a lorry
+ *  driving along a quarter's edge does not flip back and forth. PURE. */
+export function lorryBoxViewSticky(heading: number | null, shown: LorryBoxView | null, slackDeg: number): LorryBoxView {
+  const next = lorryBoxView(heading);
+  if (shown == null || heading == null || next === shown) return next;
+  const centre = { ne: 45, se: 135, sw: 225, nw: 315 }[shown];
+  const off = Math.abs(((((heading - centre) % 360) + 540) % 360) - 180);
+  return off <= 45 + slackDeg ? shown : next;
+}
+
 /**
  * The lorry on the Last Mile fleet map (owner 2026-12-15: 3D, dark metal, not cartoon; "选 B 四个角度"): a cab-over box lorry,
  * graphite cab and the box in the lorry's colour, drawn from the front quarter when it drives south and from the rear quarter
  * when it drives north, mirrored for west. A badge with an arrow gives the exact heading; no glow, lights or badge when off.
  */
-export function lorryBoxSvg(color: string, heading: number | null, state: LorryIconState): string {
+export function lorryBoxSvg(color: string, heading: number | null, state: LorryIconState, view: LorryBoxView): string {
   const off = state === 'off';
   const line = off ? LORRY_OFF_COLOR : color;
-  const view = lorryBoxView(heading);
   const rear = view === 'ne' || view === 'nw';
   const mirror = view === 'sw' || view === 'nw';
   const lamp = off ? '#59626c' : '#fff6d6';
@@ -161,6 +170,6 @@ ${badge}</svg>`;
 }
 
 /** lorryBoxSvg as a marker icon URL. */
-export function lorryBoxUrl(color: string, heading: number | null, state: LorryIconState): string {
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(lorryBoxSvg(color, heading, state))}`;
+export function lorryBoxUrl(color: string, heading: number | null, state: LorryIconState, view: LorryBoxView): string {
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(lorryBoxSvg(color, heading, state, view))}`;
 }
