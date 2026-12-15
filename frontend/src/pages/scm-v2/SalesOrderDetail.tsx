@@ -349,6 +349,7 @@ type SoItem = {
   deliveries?: { doNumber: string; qty: number; status: string }[];
   delivered_qty?: number;
   remaining_qty?: number;
+  transfer_pending?: string | null;
   coverage_po?: string | null;
   coverage_eta?: string | null;
   shipped_source_pos?: string[];

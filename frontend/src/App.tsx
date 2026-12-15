@@ -29,6 +29,8 @@ import { LineGridNav } from "./components/LineGridNav";
 
 const PendingTasksReminder = lazyPage(() =>
   import("./components/PendingTasksReminder").then((m) => ({ default: m.PendingTasksReminder })));
+const TransferDeliveryNotice = lazyPage(() =>
+  import("./components/TransferDeliveryNotice").then((m) => ({ default: m.TransferDeliveryNotice })));
 
 const ServiceCases = lazyPage(() => import("./pages/ServiceCases").then((m) => ({ default: m.ServiceCases })));
 const ServiceCaseDetail = lazyPage(() => import("./pages/ServiceCases").then((m) => ({ default: m.ServiceCaseDetail })));
@@ -419,6 +421,7 @@ export default function App() {
       <BrowserPushSink />
       <AnnouncementBanner />
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
+      <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="desktop" /></LazySlot>
       <QuickActionsFAB />
       <BackToTopFAB />
       <LineGridNav />

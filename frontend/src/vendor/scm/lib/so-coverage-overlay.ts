@@ -36,6 +36,7 @@ export type CoverageOverlayFields = {
   non_selling_warehouse?: { code: string | null; name: string | null; type: string | null; notice: string } | null;
   binding_kind?: 'po' | 'stock' | null;
   binding_ref?: string | null;
+  transfer_pending?: string | null;
 };
 
 /**
@@ -68,6 +69,7 @@ export function overlaySoLineCoverage<T extends CoverageOverlayFields>(
         : l.non_selling_warehouse,
       binding_kind: cov.binding_kind !== undefined ? cov.binding_kind : l.binding_kind,
       binding_ref: cov.binding_ref !== undefined ? cov.binding_ref : l.binding_ref,
+      transfer_pending: cov.transfer_pending !== undefined ? cov.transfer_pending : l.transfer_pending,
     };
   });
 }

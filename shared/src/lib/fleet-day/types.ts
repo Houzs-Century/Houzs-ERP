@@ -24,6 +24,7 @@ export type PlanningOrder = {
      pick (owner 2026-12-09). Optional so a cached pre-upgrade payload still
      typechecks; false / absent on every other row. */
   method_unset?: boolean | null;
+  transfer_pending?: string | null;
   so_doc_no: string;
   debtor_code: string | null;
   debtor_name: string | null;
