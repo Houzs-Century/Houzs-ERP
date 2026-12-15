@@ -29,6 +29,7 @@ import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useItSupportConnected } from "./useItSupportConnected";
 import { useVisiblePoll } from "../lib/visiblePoll";
+import { canAcknowledgeTransfers } from "../auth/salesAccess";
 
 /** Shared keys so every reader hits one fetch, and any writer can invalidate. */
 export const AMENDMENT_APPROVALS_KEY = ["scm", "amendment-approvals"] as const;
@@ -66,7 +67,7 @@ interface PendingCountResponse {
 export type ApprovalBadgeSource =
   | "amendment-approvals" | "po-amendment-approvals" | "payment-backdate-approvals" | "payment-requests-waiting" | "it-support-replies"
   | "fair-links-to-settle" | "product-request-approvals" | "finance-todo" | "mail-waiting" | "meetings-unread"
-  | "stock-take-approvals";
+  | "stock-take-approvals" | "transfer-acknowledgements";
 
 /** What the count is, in the entry's tooltip ("Payment Requests · 3 waiting for Finance"). */
 export const BADGE_MEANING: Record<ApprovalBadgeSource, string> = {
@@ -81,6 +82,7 @@ export const BADGE_MEANING: Record<ApprovalBadgeSource, string> = {
   "mail-waiting": "customer emails waiting for your reply",
   "meetings-unread": "new meeting updates",
   "stock-take-approvals": "awaiting your approval",
+  "transfer-acknowledgements": "waiting for you to acknowledge",
 };
 
 /** How often the sidebar counts are re-read while the tab is visible. */
@@ -103,6 +105,7 @@ const SOURCES: Record<ApprovalBadgeSource, { key: readonly string[]; path: strin
   "mail-waiting": { key: ["mail-waiting-count"], path: "/api/mail-center/waiting-count" },
   "meetings-unread": { key: MEETINGS_UNREAD_KEY, path: "/api/meetings/unread-count" },
   "stock-take-approvals": { key: ["scm", "stock-take-approvals"], path: "/api/scm/stock-takes/pending-count" },
+  "transfer-acknowledgements": { key: ["scm", "transfer-acknowledgements"], path: "/api/scm/stock-transfers/awaiting-ack/count" },
 };
 
 const SOURCE_ORDER = Object.keys(SOURCES) as ApprovalBadgeSource[];
@@ -169,6 +172,7 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
     "mail-waiting": enabled && can("mail_center.read"),
     "meetings-unread": enabled && itConnected,
     "stock-take-approvals": enabled && can("scm.stock_take.supervise"),
+    "transfer-acknowledgements": enabled && canAcknowledgeTransfers(user),
   };
   const sources = SOURCE_ORDER.filter((s) => wanted[s]);
   const sourcesParam = sources.join(",");
@@ -212,6 +216,11 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
     "stock-take-approvals": usePendingCount(
       "stock-take-approvals",
       wanted["stock-take-approvals"] && batchSettled,
+      ownPoll,
+    ),
+    "transfer-acknowledgements": usePendingCount(
+      "transfer-acknowledgements",
+      wanted["transfer-acknowledgements"] && batchSettled,
       ownPoll,
     ),
     "payment-requests-waiting": usePendingCount(

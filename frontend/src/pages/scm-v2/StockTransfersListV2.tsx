@@ -22,17 +22,23 @@ import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import {
   useStockTransfers,
   useCancelStockTransfer,
+  isAwaitingAcknowledgement,
   type StockTransferRow,
 } from "../../vendor/scm/lib/stock-queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "../../lib/utils";
 import { cancelledDocNoClass, cancelledRowClass } from "../../lib/scm";
-import { fmtDate } from "../../../../shared/src/vendor/shared/format";
+import { fmtDate, fmtDateTime } from "../../../../shared/src/vendor/shared/format";
 import { warehouseLabel } from "../../vendor/scm/lib/warehouse-label";
 import { withStatusLabels } from "../../../../shared/src/vendor/scm/lib/status-pill";
 import { stockTransferRowMenu } from "./row-menus";
 
-type StatusTab = "all" | "posted" | "cancelled";
+type StatusTab = "all" | "awaiting" | "posted" | "cancelled";
+
+const receiptOf = (r: StockTransferRow): string =>
+  r.acknowledged_at
+    ? `${r.acknowledged_by_name || "Acknowledged"} · ${fmtDateTime(r.acknowledged_at)}`
+    : isAwaitingAcknowledgement(r) ? "Waiting" : "";
 
 const fromWarehouseOf = (r: StockTransferRow): string =>
   warehouseLabel(r.from_warehouse) || r.from_warehouse_id || "—";
@@ -105,7 +111,10 @@ function CardsGrid({ rows, onOpen }: { rows: StockTransferRow[]; onOpen: (r: Sto
           >
             <div className="flex items-center justify-between gap-2">
               <span className={cn("font-mono text-[12.5px] font-semibold text-ink", cancelledDocNoClass(r.status))}>{r.transfer_no}</span>
-              <Badge tone={st.tone} size="xs">{st.label}</Badge>
+              <span className="flex items-center gap-1.5">
+                {isAwaitingAcknowledgement(r) && <Badge tone="warning" size="xs">To acknowledge</Badge>}
+                <Badge tone={st.tone} size="xs">{st.label}</Badge>
+              </span>
             </div>
             <div className="mt-2 flex items-center gap-2 text-[13.5px] font-semibold text-ink">
               <Warehouse size={13} className="text-ink-muted" />
@@ -143,6 +152,7 @@ export function StockTransfersListV2() {
 
   const scopedByBucket = useMemo(() => {
     if (status === "all") return allRows;
+    if (status === "awaiting") return allRows.filter(isAwaitingAcknowledgement);
     return allRows.filter((r) => statusFor(r.status).bucket === status);
   }, [allRows, status]);
 
@@ -159,8 +169,9 @@ export function StockTransfersListV2() {
   }, [scopedByBucket, search]);
 
   const counts = useMemo(() => {
-    const acc = { all: allRows.length, posted: 0, cancelled: 0 };
+    const acc = { all: allRows.length, awaiting: 0, posted: 0, cancelled: 0 };
     for (const r of allRows) {
+      if (isAwaitingAcknowledgement(r)) acc.awaiting += 1;
       const b = statusFor(r.status).bucket;
       if (b === "posted") acc.posted += 1;
       else if (b === "cancelled") acc.cancelled += 1;
@@ -288,6 +299,17 @@ export function StockTransfersListV2() {
       },
     },
     {
+      key: "receipt",
+      label: "Receipt",
+      width: "200px",
+      getValue: (r) => receiptOf(r),
+      render: (r) => (
+        isAwaitingAcknowledgement(r)
+          ? <Badge tone="warning" size="xs">To acknowledge</Badge>
+          : <span className="truncate text-[12.5px] text-ink-secondary" title={receiptOf(r) || undefined}>{receiptOf(r) || "—"}</span>
+      ),
+    },
+    {
       key: "notes",
       label: "Notes",
       getValue: (r) => r.notes ?? "",
@@ -332,6 +354,7 @@ export function StockTransfersListV2() {
 
   const statusPillOptions: Array<{ value: StatusTab; label: string }> = [
     { value: "all", label: `All · ${counts.all}` },
+    { value: "awaiting", label: `To acknowledge · ${counts.awaiting}` },
     { value: "posted", label: `Confirmed · ${counts.posted}` },
     { value: "cancelled", label: `Cancelled · ${counts.cancelled}` },
   ];

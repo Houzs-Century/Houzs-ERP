@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
-import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2 } from 'lucide-react';
+import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2, PackageCheck } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { StockTransferPodSection } from './StockTransferPodSection';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -21,6 +21,9 @@ import {
   useStockTransferDetail,
   useCancelStockTransfer,
   useUpdateStockTransferNotes,
+  useAcknowledgeStockTransfer,
+  isAwaitingAcknowledgement,
+  transferDeliveryState,
   type StockTransferItemInput,
   type StockTransferStatus,
 } from '../../vendor/scm/lib/stock-queries';
@@ -36,6 +39,8 @@ import { DateField } from "../../vendor/scm/components/DateField";
 import { PrintPreviewModal, useOpenPrintPreviewFromUrl, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
 import { warehouseLabel } from '../../vendor/scm/lib/warehouse-label';
 import type { PdfAction } from '../../vendor/scm/lib/pdf-common';
+import { useAuth } from '../../auth/AuthContext';
+import { canAcknowledgeTransfers } from '../../auth/salesAccess';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -202,6 +207,9 @@ export const StockTransferDetail = () => {
   const detail = useStockTransferDetail(id ?? null);
   const cancel = useCancelStockTransfer();
   const updateNotes = useUpdateStockTransferNotes();
+  const acknowledge = useAcknowledgeStockTransfer();
+  const { user } = useAuth();
+  const mayAcknowledge = canAcknowledgeTransfers(user);
 
   const askConfirm = useConfirm();
   const notify = useNotify();
@@ -365,6 +373,9 @@ export const StockTransferDetail = () => {
   }
 
   const t = detail.data.transfer;
+  const awaitingAck = isAwaitingAcknowledgement(t);
+  const deliveryJob = detail.data.deliveryJob ?? null;
+  const deliveryState = transferDeliveryState(t, deliveryJob != null);
 
   return (
     <div className="space-y-4">
@@ -406,6 +417,13 @@ export const StockTransferDetail = () => {
                     <Save {...ICON} /> {updateNotes.isPending ? 'Saving…' : 'Save'}
                   </Button>
                 </>
+              )}
+              {awaitingAck && mayAcknowledge && !editing && (
+                <Button variant="primary" size="md" disabled={acknowledge.isPending}
+                  title="Confirm the goods arrived at the receiving warehouse"
+                  onClick={() => id && acknowledge.mutate(id, { onSuccess: () => detail.refetch() })}>
+                  <PackageCheck {...ICON} /> {acknowledge.isPending ? 'Acknowledging…' : 'Acknowledge receipt'}
+                </Button>
               )}
               {isPosted && !editing && (
                 <Button variant="ghost" size="md" onClick={onCancel} disabled={cancel.isPending}>
@@ -475,6 +493,24 @@ export const StockTransferDetail = () => {
               />
             </label>
           </div>
+          {t.acknowledged_at ? (
+            <p className={styles.muted} style={{ marginTop: 12 }} data-testid="transfer-ack-state">
+              Receipt acknowledged by {t.acknowledged_by_name || 'a user'} on {fmtDateTime(t.acknowledged_at)}.
+            </p>
+          ) : awaitingAck ? (
+            <p className={styles.muted} style={{ marginTop: 12 }} data-testid="transfer-ack-state">
+              Waiting for the receiving warehouse to acknowledge that the goods arrived.
+            </p>
+          ) : null}
+          {deliveryState !== 'not_asked' && (
+            <p className={styles.muted} style={{ marginTop: 6 }} data-testid="transfer-delivery-state">
+              {deliveryState === 'arranged'
+                ? `Lorry arranged in Delivery Planning${deliveryJob?.dp_no ? ` (${deliveryJob.dp_no})` : ''}.`
+                : deliveryState === 'waiting'
+                  ? 'Needs a lorry: waiting for Logistic to arrange it in Delivery Planning.'
+                  : 'No lorry needed.'}
+            </p>
+          )}
         </div>
       </section>
 

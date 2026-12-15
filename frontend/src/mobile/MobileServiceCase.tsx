@@ -23,6 +23,7 @@ import { useChoice } from "../vendor/scm/components/ChoiceDialog";
 import { CaseAccessAcc } from "./CaseAccessAcc";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { DateField } from "../vendor/scm/components/DateField";
+import { PhoneInput } from "../vendor/scm/components/PhoneInput";
 import {
   ASSR_STAGES,
   activeAssrStages,
@@ -1273,7 +1274,7 @@ function CaseDetail({ id, onBack, onRaiseExchangePo }: { id: number; onBack: () 
                     { key: "doc_no", label: "SO No", value: get(c, "docNo", "doc_no"), type: "so" },
                     { key: "ref_no", label: "Ref No.", value: get(c, "refNo", "ref_no"), type: "text" },
                     { key: "customer_name", label: "Customer", value: customer(c) === "—" ? "" : customer(c), type: "text" },
-                    { key: "phone", label: "Phone", value: get(c, "phone", "customerPhone", "customer_phone"), type: "text" },
+                    { key: "phone", label: "Phone", value: get(c, "phone", "customerPhone", "customer_phone"), type: "phone" },
                     { key: "customer_email", label: "Email", value: get(c, "customerEmail", "customer_email"), type: "text" },
                     { key: "location", label: "Location", value: get(c, "location", "customerState", "customer_state"), type: "text" },
                     { key: "sales_agent", label: "Agent", value: get(c, "salesAgent", "sales_agent", "agent"), type: "text" },
@@ -2251,7 +2252,7 @@ type EditField = {
   key: string;
   label: string;
   value: any;
-  type: "text" | "textarea" | "date" | "select" | "so" | "chips";
+  type: "text" | "textarea" | "date" | "select" | "so" | "chips" | "phone";
   options?: { value: string; label: string }[];
   chipOptions?: string[];
 };
@@ -2362,6 +2363,8 @@ function EditableAcc({
                     value={draft[f.key] ?? ""}
                     onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))}
                   />
+                ) : f.type === "phone" ? (
+                  <PhoneInput aria-label={f.label} className="fld-i" value={draft[f.key] ?? ""} disabled={busy} onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} />
                 ) : f.type === "date" ? (
                   <DateField fullWidth className="fld-i" value={draft[f.key] ?? ""} onChange={(iso) => setDraft((d) => ({ ...d, [f.key]: iso }))} />
                 ) : (

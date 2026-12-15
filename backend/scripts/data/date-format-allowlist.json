@@ -381,6 +381,11 @@
       "file": "frontend/src/vendor/pos2990/components/opex/KpiRuleDrawer.tsx",
       "text": "type=\"date\"",
       "why": "The effective-from date of a 2990 KPI rule, a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. It holds the ISO date 2990's API stores."
+    },
+    {
+      "file": "backend/src/scm/lib/api-quota.ts",
+      "text": "const pacificDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' });",
+      "why": "Not shown to anyone: it builds the YYYY-MM-DD part of a quota counter key (scm.api_quota_usage.counter) on the US-Pacific day, because Google resets its free Maps quota at US-Pacific midnight."
     }
   ]
 }
