@@ -2,6 +2,7 @@
 -- REVERSAL: re-run the CREATE OR REPLACE FUNCTION scm.fn_stock_transfer_apply block of
 --           20261203T1300_scm_mrp_transfer_lock_strict_null.sql verbatim, then:
 --             DROP TABLE IF EXISTS scm.dead_stock_tags;
+--             DROP TABLE IF EXISTS scm.dead_stock_seen;
 --             ALTER TABLE scm.stock_transfer_lines DROP COLUMN IF EXISTS relabel_batch_no;
 --           The DS lots already relabelled keep their DS batch_no (stock is never rewritten by a
 --           reversal); cancel their stock transfers first if the original batches must come back.
@@ -14,7 +15,7 @@
 --   Staff tidy dead sofas and bedframes (and stock found in the warehouse) by giving each piece
 --   its own number, DS001, DS002, ..., printing a sticker and recording its rack. MRP then binds
 --   that piece to an order exactly as it binds a PO batch today, and the order says "take DS014
---   at rack DS-A-01". The DS number IS the lot's batch_no, so FIFO, DO picking, returns, stock
+--   at rack L16.2". The DS number IS the lot's batch_no, so FIFO, DO picking, returns, stock
 --   takes and transfers carry it with no new path.
 --
 -- WHAT
@@ -32,6 +33,8 @@
 --      batch instead of the source lot's, and refuses a consignment lot (supplier-owned stock
 --      is recognised by its PC Order / PC Receive batch; renaming it would make it look owned).
 --      Every other line is byte-identical to 20261203T1300.
+--   4. scm.dead_stock_seen: the day each dead piece (warehouse, item, variant, batch) was first
+--      seen in the dead list, written once and never moved, for "New this week".
 --   No existing row is touched.
 
 CREATE TABLE IF NOT EXISTS scm.dead_stock_tags (
@@ -69,6 +72,22 @@ DO $grant$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
     GRANT SELECT, INSERT, UPDATE, DELETE ON scm.dead_stock_tags TO service_role;
+  END IF;
+END
+$grant$;
+
+CREATE TABLE IF NOT EXISTS scm.dead_stock_seen (
+  company_id  bigint NOT NULL,
+  piece_key   text   NOT NULL,
+  first_seen  date   NOT NULL DEFAULT CURRENT_DATE,
+  PRIMARY KEY (company_id, piece_key)
+);
+ALTER TABLE scm.dead_stock_seen ENABLE ROW LEVEL SECURITY;
+
+DO $grant$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    GRANT SELECT, INSERT ON scm.dead_stock_seen TO service_role;
   END IF;
 END
 $grant$;

@@ -204,6 +204,15 @@ async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: stri
   return errors;
 }
 
+/** A line ticked "Give DS number" gets its batch (the DS number) from the
+    system, so the sofa "needs a Batch Number" check does not apply to it. */
+function exemptDsBatchCheck(raw: unknown[], lines: AdjustmentLine[]): void {
+  for (const l of lines) {
+    if ((raw[l.line_no - 1] as { giveDs?: unknown } | undefined)?.giveDs !== true) continue;
+    l.increase_errors = l.increase_errors.filter((e) => !/Batch Number/.test(e));
+  }
+}
+
 /** Owner 2026-12-15: an increase line ticked "Give DS number" becomes one line
     per piece, each brought in under its own new DS number as its batch. */
 async function expandDsLines(c: Ctx, companyId: number, raw: unknown[], lines: AdjustmentLine[]): Promise<AdjustmentLine[] | { error: string; message: string }> {
@@ -334,6 +343,7 @@ inventoryAdjustments.post('/', async (c) => {
   if (!warehouseId || !raw) return c.json({ error: 'warehouse_and_product_required' }, 400);
   const parsed = parseAdjustmentLines(raw);
   if (!parsed.ok) return c.json({ error: parsed.error, message: parsed.message }, 400);
+  exemptDsBatchCheck(raw, parsed.lines);
   const incomplete = parsed.lines.find((l) => l.increase_errors.length > 0);
   if (incomplete) {
     return c.json({ error: 'adjustment_incomplete', message: `${incomplete.item_code}: ${incomplete.increase_errors.join(' ')}` }, 422);
@@ -519,6 +529,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
   if (raw) {
     const parsed = parseAdjustmentLines(raw);
     if (!parsed.ok) return c.json({ error: parsed.error, message: parsed.message }, 400);
+    exemptDsBatchCheck(raw, parsed.lines);
     const lineBad = await lineRefusal(c, co.companyId, header.warehouse_id, parsed.lines);
     if (lineBad) return c.json(lineBad, 400);
     const { data: ownTags, error: tagReadErr } = await db.from('dead_stock_tags', companyScope(c)).select('ds_no').eq('source_doc_id', id);

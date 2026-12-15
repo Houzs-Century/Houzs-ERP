@@ -147,6 +147,8 @@ export type StockAdjustmentLineInput = {
   variantKey?: string | null;
   unitCostSen?: number;
   rackId?: string | null;
+  /** Bring every piece in under its own DS number (owner 2026-12-15). */
+  giveDs?: boolean;
 };
 
 export function useStockAdjustments(opts?: { warehouseId?: string; dateFrom?: string; dateTo?: string }) {
@@ -179,12 +181,13 @@ export function useStockAdjustment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { warehouseId: string; notes?: string; lines: StockAdjustmentLineInput[] }) =>
-      authedFetch<{ id: string; adjustmentNo: string } & InBandFailure>(`/inventory/adjustments`, {
+      authedFetch<{ id: string; adjustmentNo: string; dsNumbers?: string[] } & InBandFailure>(`/inventory/adjustments`, {
         method: 'POST', body: JSON.stringify(body),
       }),
     onSuccess: (data) => {
       reportInBandFailure('Adjustment saved, but the racks were not updated', data);
       void qc.invalidateQueries({ queryKey: ['inventory'] });
+      void qc.invalidateQueries({ queryKey: ['dead-stock'] });
     },
   });
 }
@@ -334,6 +337,8 @@ export type StockTransferItemInput = {
   qty: number;
   notes?: string;
   rackId?: string | null;
+  /** Give every piece of this line its own DS number (owner 2026-12-15). */
+  giveDs?: boolean;
 };
 
 export type CreateStockTransferInput = {
@@ -349,7 +354,7 @@ export function useCreateStockTransfer() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ idempotencyKey, ...body }: CreateStockTransferInput & { idempotencyKey?: string }) =>
-      authedFetch<{ id: string; transferNo: string } & InBandFailure>(`/stock-transfers`,
+      authedFetch<{ id: string; transferNo: string; dsNumbers?: string[] } & InBandFailure>(`/stock-transfers`,
         idempotentInit(idempotencyKey, {
           method: 'POST', body: JSON.stringify(body),
         })),

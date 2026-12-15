@@ -1,0 +1,116 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { authedFetch } from './authed-fetch';
+import { writeFailed } from './mutation-error';
+
+export type DsStatus = 'FREE' | 'MATCHED' | 'SHIPPED' | 'VOID';
+
+export type DsTag = {
+  id: string; dsNo: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
+  status: DsStatus; statusNote: string | null;
+  warehouseId: string | null; warehouseCode: string | null; warehouseName: string | null;
+  rackId: string | null; rackLabel: string | null; onHand: number; unitCostSen: number | null;
+  sourceBatchNo: string | null; sourceDocType: string; sourceDocId: string; sourceDocNo: string;
+  soDocNo: string | null; soItemId: string | null; matchedBy: 'allocator' | 'hand' | null;
+  doNo: string | null; doId: string | null; printedAt: string | null; printCount: number; createdAt: string; voidReason: string | null;
+};
+
+export type DsHistoryRow = {
+  at: string; type: string; qty: number; warehouseCode: string | null;
+  docType: string | null; docNo: string | null; docId: string | null; unitCostSen: number | null;
+};
+
+export type DsTagDetail = { tag: DsTag; productMasterName: string | null; history: DsHistoryRow[] };
+
+export type DeadPiece = {
+  key: string; warehouseId: string; warehouseCode: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
+  batchNo: string | null; qty: number; unitCostSen: number | null; receivedAt: string | null; idleDays: number | null;
+  racks: string[]; consignment: boolean;
+  why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
+};
+
+export type WhyDoc = { type: 'SO' | 'PO' | 'GRN' | 'DR' | 'ST' | 'SA' | 'STK'; no: string; id: string | null };
+export type DeadWhy = { cause: string; docs: WhyDoc[] };
+export type WantedLine = { soItemId: string; soDocNo: string; warehouseId: string | null; deliveryDate: string | null; qty: number };
+export type DeadPiecesResult = { pieces: DeadPiece[]; ds: Record<string, { why: DeadWhy[]; wanted: WantedLine[] }> };
+
+const DS_KEY = ['dead-stock'] as const;
+
+/** Every DS number of the company, or one document's (`docId`). */
+export function useDsTags(docId: string | null) {
+  return useQuery({
+    queryKey: [...DS_KEY, 'tags', docId ?? 'all'],
+    queryFn: () => authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags${docId ? `?doc=${encodeURIComponent(docId)}` : ''}`).then((r) => r.tags),
+  });
+}
+
+export function useDsTag(dsNo: string | null) {
+  return useQuery({
+    queryKey: [...DS_KEY, 'tag', dsNo],
+    enabled: !!dsNo,
+    queryFn: () => authedFetch<DsTagDetail>(`/dead-stock/tags/${encodeURIComponent(dsNo ?? '')}`),
+  });
+}
+
+export function useDeadPieces() {
+  return useQuery({
+    queryKey: [...DS_KEY, 'pieces'],
+    queryFn: () => authedFetch<DeadPiecesResult>('/dead-stock/pieces'),
+  });
+}
+
+/** DS number -> rack + warehouse + status, for screens that show DS numbers on order lines. */
+export function useDsLookup(dsNos: readonly string[]) {
+  const nos = [...new Set(dsNos.filter(Boolean))].sort();
+  return useQuery({
+    queryKey: [...DS_KEY, 'lookup', nos.join(',')],
+    enabled: nos.length > 0,
+    queryFn: () => authedFetch<{ tags: Record<string, { rackLabel: string | null; warehouseCode: string | null; status: DsStatus }> }>(
+      `/dead-stock/lookup?ds=${encodeURIComponent(nos.join(','))}`).then((r) => r.tags),
+  });
+}
+
+export async function fetchLastCost(itemCode: string, variantKey: string): Promise<{ unitCostSen: number | null; basis: 'variant' | 'item' | null }> {
+  return authedFetch(`/dead-stock/last-cost?item=${encodeURIComponent(itemCode)}&variant=${encodeURIComponent(variantKey)}`);
+}
+
+function useDsWrite<V>(path: (v: V) => string, body: (v: V) => unknown) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: V) => authedFetch<{ ok: true; rackError?: string }>(path(v), { method: 'POST', body: JSON.stringify(body(v)) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: DS_KEY });
+      qc.invalidateQueries({ queryKey: ['inventory'] });
+    },
+    onError: writeFailed,
+  });
+}
+
+export const useDsChangeRack = () => useDsWrite<{ dsNo: string; rackId: string | null }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/rack`, (v) => ({ rackId: v.rackId }));
+export const useDsEditValue = () => useDsWrite<{ dsNo: string; unitCostSen: number; reason: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/value`, (v) => ({ unitCostSen: v.unitCostSen, reason: v.reason }));
+export const useDsAllocate = () => useDsWrite<{ dsNo: string; soItemId: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/allocate`, (v) => ({ soItemId: v.soItemId }));
+export const useDsRelease = () => useDsWrite<{ dsNo: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/release`, () => ({}));
+export const useDsMarkPrinted = () => useDsWrite<{ dsNos: string[] }>(() => '/dead-stock/tags/printed', (v) => ({ dsNos: v.dsNos }));
+
+/** The page of one DS number; the sticker QR carries this full URL. */
+export const dsPath = (dsNo: string): string => `/scm/ds/${encodeURIComponent(dsNo)}`;
+export const dsUrl = (dsNo: string): string => `${window.location.origin}${dsPath(dsNo)}`;
+
+export type DsCandidate = {
+  soItemId: string; soDocNo: string; debtorName: string | null; description: string | null; qty: number;
+  stockStatus: string | null; readyQty: number; deliveryDate: string | null; processingDate: string | null;
+};
+
+/** Order lines a FREE DS piece can be allocated to (same item and variant, live, Processing Date set). */
+export function useDsCandidates(dsNo: string | null) {
+  return useQuery({
+    queryKey: [...DS_KEY, 'candidates', dsNo],
+    enabled: !!dsNo,
+    queryFn: () => authedFetch<{ candidates: DsCandidate[] }>(`/dead-stock/tags/${encodeURIComponent(dsNo ?? '')}/candidates`).then((r) => r.candidates),
+  });
+}
+
+export const fmtSen = (sen: number | null | undefined): string =>
+  sen == null ? '-' : `RM ${(sen / 100).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** A DS batch number (`HC-DS001`, `2990-DS014`); mirrors backend lib/dead-stock-tags.ts isDsBatch. */
+export const isDsBatch = (b: string | null | undefined): boolean => /(?:^|-)DS(\d{3,})$/i.test((b ?? '').trim());

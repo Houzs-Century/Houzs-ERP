@@ -113,6 +113,14 @@ procurementOverview.get('/', async (c) => {
   return result.ok ? c.json({ ...forPage(result.body as Record<string, unknown>), cachedAt }) : c.json(result.body, 500);
 });
 
+/** The full dead-stock list of the active company, from the same cached report
+ *  the Stock health panel reads (used by the Dead & Extra Stock page). */
+export async function cachedDeadStockRows(c: Context<{ Bindings: Env; Variables: Variables }>): Promise<Array<Record<string, unknown>> | Error> {
+  const { result } = await cachedReport(c);
+  if (!result.ok) return new Error(result.body.reason);
+  return ((result.body as { deadStock?: { top?: unknown[] } }).deadStock?.top ?? []) as Array<Record<string, unknown>>;
+}
+
 procurementOverview.get('/stock-health', async (c) => {
   const { result } = await cachedReport(c);
   if (!result.ok) return c.json(result.body, 500);

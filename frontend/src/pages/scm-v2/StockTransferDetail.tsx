@@ -1,4 +1,5 @@
 
+import { DocDsNumbers } from './ds/DocDsNumbers';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
@@ -590,6 +591,8 @@ export const StockTransferDetail = () => {
       </section>
 
       {id && <StockTransferPodSection id={id} />}
+
+      <DocDsNumbers docId={id ?? null} />
 
       {historyOpen && (
         <EntityHistoryPanel

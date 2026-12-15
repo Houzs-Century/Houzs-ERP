@@ -52,15 +52,16 @@ const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
   { label: 'Available', right: true },
   { label: 'Qty *', right: true },
   { label: 'Rack at destination' },
+  { label: 'Give DS number' },
   { label: 'Remarks' },
   { label: '' },
 ];
 
 /** Each person's drag is kept in this browser (fin-xfer-cw) until Reset (owner 2026-12-07). */
 const LINE_WIDTHS: ColumnWidthSpec = {
-  defaults: ['200px', 'minmax(180px,1fr)', '90px', '90px', '170px', '260px', '40px'],
-  min: [120, 160, 60, 60, 100, 120, 40],
-  fit: [true, false, false, false, false, true, false],
+  defaults: ['200px', 'minmax(180px,1fr)', '90px', '90px', '170px', '110px', '260px', '40px'],
+  min: [120, 160, 60, 60, 100, 90, 120, 40],
+  fit: [true, false, false, false, false, false, true, false],
   gap: 0,
   pad: 0,
 };
@@ -174,6 +175,15 @@ function TransferLineRow({
           className={styles.fieldInput}
         />
       </td>
+      <td style={{ textAlign: 'center' }}>
+        <input
+          type="checkbox"
+          checked={line.giveDs === true}
+          onChange={(e) => setLine(line._key, { giveDs: e.target.checked })}
+          aria-label={`Give DS number for ${line.itemCode || 'line'}`}
+          title="Each piece gets its own DS number, assigned automatically when you post"
+        />
+      </td>
       <td>
         <input
           type="text"
@@ -210,7 +220,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
   const idemKey  = useIdempotencyKey();
 
   const notify = useNotify();
-  const [created, setCreated] = useState<{ id: string; transferNo: string } | null>(null);
+  const [created, setCreated] = useState<{ id: string; transferNo: string; dsNumbers?: string[] } | null>(null);
   const [resultOpen, setResultOpen] = useState(false);
 
   const [fromWarehouseId, setFromWarehouseId] = useState<string>('');
@@ -248,11 +258,12 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
   const removeLine = (key: string) =>
     setLines((cur) => (cur.length <= 1 ? cur : cur.filter((l) => l._key !== key)));
 
-  const sameWarehouse = Boolean(
-    fromWarehouseId && toWarehouseId && fromWarehouseId === toWarehouseId,
-  );
   const validLines = lines.filter((l) => l.itemCode.trim() && l.qty > 0 && l.variantKey !== undefined);
   const needsBucket = lines.some((l) => l.itemCode.trim() && l.qty > 0 && l.variantKey === undefined);
+  const allDs = validLines.length > 0 && validLines.every((l) => l.giveDs === true);
+  const sameWarehouse = Boolean(
+    fromWarehouseId && toWarehouseId && fromWarehouseId === toWarehouseId && !allDs,
+  );
 
   const canSave = Boolean(
     fromWarehouseId &&
@@ -271,7 +282,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
           ? 'Pick the variant bucket for every line — that is the exact stock the transfer moves.'
           : needsDelivery === null
             ? 'Choose whether this transfer needs a lorry.'
-            : 'Pick From + To warehouses (must differ), date, and at least one valid line.',
+            : 'Pick From + To warehouses (they must differ unless every line gets a DS number), date, and at least one valid line.',
         tone: 'error',
       });
       return;
@@ -362,7 +373,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
               >
                 <option value="">— Pick destination —</option>
                 {sortByText(warehouses.data ?? []).map((w) => (
-                  <option key={w.id} value={w.id} disabled={w.id === fromWarehouseId}>
+                  <option key={w.id} value={w.id} disabled={w.id === fromWarehouseId && !allDs}>
                     {w.code}{w.id === fromWarehouseId ? ' (source)' : ''}
                   </option>
                 ))}
@@ -412,7 +423,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
               display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
             }}>
               <AlertTriangle size={16} strokeWidth={1.75} />
-              <span>Source and destination warehouses must be different.</span>
+              <span>Source and destination warehouses must be different, unless every line gets a DS number.</span>
             </div>
           )}
         </div>
@@ -504,7 +515,9 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
       {created && resultOpen && (
         <ActionResultDialog
           title={`Stock transfer ${created.transferNo} posted`}
-          body="The stock has moved. Open the transfer, or start the next one."
+          body={created.dsNumbers?.length
+            ? `The stock has moved. DS numbers given: ${created.dsNumbers.join(', ')}. Open the transfer to print the stickers.`
+            : 'The stock has moved. Open the transfer, or start the next one.'}
           primaryLabel="Open transfer"
           onPrimary={() => navigate(`/scm/stock-transfers/${created.id}`)}
           secondaryLabel="New stock transfer"

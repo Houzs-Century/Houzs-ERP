@@ -1,4 +1,5 @@
 import { approveResultNotice, isPairHeld, pairWaitingText } from "../vendor/scm/lib/amendment-date-pair";
+import { DsTakeNote } from "../components/DsTakeNote";
 import { boundPoNotUsed, deliveredSource } from "../lib/soLineSource";
 import { ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerOutCard } from "../vendor/scm/components/LoanerCards";
@@ -894,6 +895,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                         </div>
                       );
                     })()}
+                    {(it.stock_status === "READY" || it.stock_status === "PARTIAL") && <div style={{ fontSize: 11 }}><DsTakeNote batch={it.binding_ref} plain /></div>}
                     <NonSellingWarehouseNoteMobile note={it.non_selling_warehouse} />
                     <TransferPendingNoteMobile transferNo={it.transfer_pending ?? null} />
                     {!it.non_selling_warehouse && <NoProcessingDateNoteMobile show={it.awaiting_processing_date} />}

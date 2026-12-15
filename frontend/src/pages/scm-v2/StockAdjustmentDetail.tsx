@@ -1,4 +1,5 @@
 
+import { DocDsNumbers } from './ds/DocDsNumbers';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
@@ -165,6 +166,8 @@ export const StockAdjustmentDetail = () => {
           </table>
         </div>
       </section>
+
+      <DocDsNumbers docId={doc.id} />
 
       {historyOpen && (
         <EntityHistoryPanel

@@ -1,4 +1,5 @@
 
+import { isDsBatch, dsRackLabels } from '../lib/dead-stock-tags';
 import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
 import { deliverableSoLines } from '../lib/deliverable-so-lines';
 import { yymmFor } from '../../services/documentRefs';
@@ -1863,9 +1864,23 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       }
     }
   }
+  const dsBySoItem = new Map<string, string>();
+  const dsRack = new Map<string, string | null>();
+  const doCo = activeCompanyId(c);
+  if (lineSoItemIds.length > 0 && doCo != null) {
+    const { data: dsRows } = await scopeToCompany(sb.from('mfg_sales_order_items').select('id, allocated_batch_no').in('id', lineSoItemIds), c);
+    for (const r of (dsRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
+      if (r.allocated_batch_no && isDsBatch(r.allocated_batch_no)) dsBySoItem.set(r.id, r.allocated_batch_no);
+    }
+    for (const [k, v] of await dsRackLabels(sb, doCo, [...dsBySoItem.values()])) dsRack.set(k, v);
+  }
   const items = rawItems.map((it) => {
     const wid = lineWh.get(it.id) ?? null;
-    const src = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
+    const traced = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
+    const ds = it.so_item_id ? dsBySoItem.get(it.so_item_id as string) ?? null : null;
+    const src = ds && !traced.source_pos.some((p) => isDsBatch(p))
+      ? { ...traced, source_pos: [ds], racks: dsRack.get(ds) ? [dsRack.get(ds) as string] : traced.racks, rack_suggested: dsRack.get(ds) ? false : traced.rack_suggested }
+      : traced;
     return {
       ...it,
       warehouse_id: wid,

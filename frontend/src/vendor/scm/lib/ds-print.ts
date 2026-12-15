@@ -1,0 +1,30 @@
+import { useState } from 'react';
+import { COMPANY } from './pdf-common';
+import { generateDsStickersPdf, stickerCompanyName } from './ds-sticker-pdf';
+import { dsUrl, useDsMarkPrinted, type DsTag } from './dead-stock-queries';
+import { todayMyt } from './dates';
+import { writeFailedAs } from './mutation-error';
+
+/** Print the stickers of `tags` (one page each) and stamp them printed. */
+export function useDsPrint(): { print: (tags: readonly DsTag[]) => Promise<void>; busy: boolean } {
+  const mark = useDsMarkPrinted();
+  const [busy, setBusy] = useState(false);
+  const print = async (tags: readonly DsTag[]) => {
+    const live = tags.filter((t) => t.status !== 'VOID' && t.status !== 'SHIPPED');
+    if (!live.length) return;
+    setBusy(true);
+    try {
+      const company = stickerCompanyName(COMPANY.name);
+      await generateDsStickersPdf(live.map((t) => ({
+        dsNo: t.dsNo, companyName: company, itemCode: t.itemCode, productName: t.productName, category: t.category,
+        variantKey: t.variantKey, warehouseCode: t.warehouseCode, rackLabel: t.rackLabel, date: todayMyt(), url: dsUrl(t.dsNo),
+      })), 'preview');
+      mark.mutate({ dsNos: live.map((t) => t.dsNo) });
+    } catch (e) {
+      writeFailedAs('The stickers could not be made')(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { print, busy };
+}
