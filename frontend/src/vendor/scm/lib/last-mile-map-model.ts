@@ -36,6 +36,38 @@ export const FLEET_LINE = {
 /** Day or night look of the Last Mile fleet map; null on every other map. */
 export type FleetTheme = 'day' | 'night';
 
+/** Standing lorries closer than this are always drawn as one stack, in metres; zoomed out, the reach grows to half an icon. */
+export const PARKED_STACK_M = 60;
+
+/** How close two standing lorries must be to stack at this zoom: half a lorry icon on screen, never less than PARKED_STACK_M. PURE. */
+export function stackReachM(zoom: number, lat: number, iconPx: number): number {
+  const metresPerPx = (156_543.03392 * Math.cos(lat * (Math.PI / 180))) / 2 ** zoom;
+  return Math.max(PARKED_STACK_M, metresPerPx * iconPx * 0.5);
+}
+
+/** Lorries standing on one spot (within reachM of the first of them), so the map can draw them as one
+ *  stack with a count instead of icons hiding each other (owner 2026-12-15). Keyed by lorry key; a lorry alone is left out. PURE. */
+export function parkedStacks(
+  lorries: ReadonlyArray<{ key: string; label: string; lat: number; lng: number; parked: boolean }>,
+  reachM: number,
+): Map<string, { id: string; index: number; size: number; labels: string[] }> {
+  const groups: Array<{ lat: number; lng: number; members: Array<{ key: string; label: string }> }> = [];
+  for (const l of lorries) {
+    if (!l.parked) continue;
+    const g = groups.find((x) => glideMetres(x, l) <= reachM);
+    if (g) g.members.push({ key: l.key, label: l.label });
+    else groups.push({ lat: l.lat, lng: l.lng, members: [{ key: l.key, label: l.label }] });
+  }
+  const out = new Map<string, { id: string; index: number; size: number; labels: string[] }>();
+  for (const g of groups) {
+    if (g.members.length < 2) continue;
+    const id = g.members.map((m) => m.key).join('+');
+    const labels = g.members.map((m) => m.label);
+    g.members.forEach((m, index) => out.set(m.key, { id, index, size: g.members.length, labels }));
+  }
+  return out;
+}
+
 /** How a lorry glides between two positions on the fleet map (owner 2026-12-15: follow the route, natural motion). */
 export const LORRY_GLIDE = { minMs: 200, maxMs: 1500, firstMs: 600, minMoveM: 1, maxJumpM: 8000, snapM: 250, maxDetour: 4, viewSlackDeg: 20 } as const;
 

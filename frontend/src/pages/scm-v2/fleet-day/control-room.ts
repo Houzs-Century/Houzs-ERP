@@ -1,3 +1,4 @@
+import { glideMetres } from '../../../vendor/scm/lib/last-mile-map-model';
 import { findCrewLeave, crewLeaveLabel, type CrewLeaveRow } from '../../../vendor/shared/crew-leave';
 import type { AtRiskReason } from '../../../vendor/scm/lib/at-risk';
 import { AT_RISK_REASON_TEXT } from '../../../vendor/scm/lib/at-risk';
@@ -70,4 +71,15 @@ export function availabilityOf(input: {
     freeDrivers,
     onLeave,
   };
+}
+
+/** How far from where its day began a lorry must be before its GPS says it has left, in metres. */
+export const GPS_LEFT_M = 500;
+
+/** When the lorry's GPS first shows it away from where its day began, or null when it never moved off.
+ *  A driver who never taps Depart still shows as out on the road (owner 2026-12-15). PURE. */
+export function gpsLeftAt(fixes: ReadonlyArray<{ lat: number; lng: number; recorded_at: string }>): string | null {
+  const first = fixes.at(0);
+  if (first === undefined) return null;
+  return fixes.find((f) => glideMetres(first, f) > GPS_LEFT_M)?.recorded_at ?? null;
 }

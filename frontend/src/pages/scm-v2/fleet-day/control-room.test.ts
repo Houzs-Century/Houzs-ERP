@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { attentionRowsOf, availabilityOf, fleetSplitOf } from './control-room';
+import { attentionRowsOf, availabilityOf, fleetSplitOf, gpsLeftAt } from './control-room';
 import type { FleetDocRow, LorryRun } from './board-data';
 
 const rollup = (drops: number) => ({ drops, delivered: 0, onTheWay: 0, late: 0, totalSen: 0, withPod: 0 });
@@ -56,5 +56,18 @@ describe('Last Mile control room model', () => {
     expect(a.idlePlates).toEqual(['OWN 1']);
     expect(a.freeDrivers).toEqual(['Driver Two']);
     expect(a.onLeave).toEqual([{ key: 'd:d3', name: 'Driver Three', role: 'Driver', note: 'on leave — MC' }]);
+  });
+});
+
+describe('gpsLeftAt', () => {
+  const fix = (lat: number, at: string) => ({ lat, lng: 101.5, recorded_at: at });
+
+  test('is the first fix more than 500 m from where the day began', () => {
+    expect(gpsLeftAt([fix(3, '08:00'), fix(3.002, '08:05'), fix(3.01, '08:10'), fix(3.05, '08:20')])).toBe('08:10');
+  });
+
+  test('is null for a lorry that stayed put or has no fixes', () => {
+    expect(gpsLeftAt([fix(3, '08:00'), fix(3.001, '09:00'), fix(3, '10:00')])).toBeNull();
+    expect(gpsLeftAt([])).toBeNull();
   });
 });

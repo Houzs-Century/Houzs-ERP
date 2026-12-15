@@ -13,6 +13,7 @@
 // ----------------------------------------------------------------------------
 import { decodePolyline, fmtDrive, fmtKm, legLabelsByRef, useRoadDay } from '../../vendor/scm/lib/lorry-routes-queries';
 import { useCallback, useMemo, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, Truck, Map as MapIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -43,7 +44,7 @@ import { useDriverLeave } from '../../vendor/scm/lib/delivery-zones-queries';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
 import { useJobProgressMap } from '../../vendor/scm/lib/job-progress-queries';
 import { useVehiclePositions } from '../../vendor/scm/lib/vehicle-positions';
-import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
+import { lorryTrackOnceQuery, useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
 import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
 import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
 import { avgSiteMin, liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
@@ -71,7 +72,7 @@ import { RouteDecisionsTab } from './fleet-day/RouteDecisions';
 import { useRemarkFlags } from '../../vendor/scm/lib/delivery-remarks-queries';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { AttentionList, AvailableList, BoardPanel, FleetRing } from './fleet-day/Panels';
-import { attentionRowsOf, availabilityOf, fleetSplitOf } from './fleet-day/control-room';
+import { attentionRowsOf, availabilityOf, fleetSplitOf, gpsLeftAt } from './fleet-day/control-room';
 
 type Tab = 'board' | 'all' | 'history' | 'decisions';
 const SIDE_TABS: readonly string[] = ['all', 'history', 'decisions'];
@@ -152,6 +153,22 @@ export function FleetDay() {
   const toArrangeOrders = useMemo(() => toArrangeOrdersOf(boardOrders, date), [boardOrders, date]);
 
   const stats = useMemo(() => dayStatsOfRuns(runs), [runs]);
+  const silentLorryIds = useMemo(
+    () => (date <= todayMY() ? runs.flatMap((r) => (r.status === 'NOT_DEPARTED' && r.rollup.drops > 0 && r.lorryId ? [r.lorryId] : [])) : []),
+    [runs, date],
+  );
+  const silentTracks = useQueries({
+    queries: silentLorryIds.map((id) => ({ ...lorryTrackOnceQuery(id, date), refetchInterval: date === todayMY() ? 5 * 60_000 : (false as const) })),
+  });
+  const gpsLeftSig = silentLorryIds.map((id, i) => `${id}=${gpsLeftAt(silentTracks[i]?.data?.fixes ?? []) ?? ''}`).join('|');
+  const gpsLeftByLorry = useMemo(
+    () => new Map(gpsLeftSig.split('|').flatMap((e) => { const [id, at] = e.split('='); return id && at ? [[id, at] as const] : []; })),
+    [gpsLeftSig],
+  );
+  const runsByGps = useMemo(
+    () => runs.map((r) => (r.lorryId && gpsLeftByLorry.has(r.lorryId) ? { ...r, status: 'ON_THE_WAY' as const } : r)),
+    [runs, gpsLeftByLorry],
+  );
   const lateCount = useMemo(() => lateCountOf(dayDocs), [dayDocs]);
   const active = filtersActive(filters);
 
@@ -382,7 +399,8 @@ export function FleetDay() {
   const renderCard = (r: LorryRun) => (
     <LorryCard
       key={r.trip?.id ?? `lorry:${platekey(r.plate)}`}
-      run={r}
+      run={runsByGps.find((x) => x.plate === r.plate) ?? r}
+      gpsLeftAt={r.lorryId ? gpsLeftByLorry.get(r.lorryId) ?? null : null}
       visibleDocs={active ? (filteredByCard.get(platekey(r.plate)) ?? []) : r.docs}
       filtersActive={active}
       searchActive={filters.query.trim().length >= 2}
@@ -413,7 +431,7 @@ export function FleetDay() {
     />
   );
 
-  const fleetSplit = fleetSplitOf(runs);
+  const fleetSplit = fleetSplitOf(runsByGps);
   const attention = attentionRowsOf(runs, atRisk);
   const availability = availabilityOf({ runs, trips, drivers, helpers, leave: leave.data, date });
 

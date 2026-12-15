@@ -30,7 +30,9 @@ export function lorryRowStatuses(
   date: string,
   now: Date,
 ): Map<string, StopStatus> {
-  return stopStatusByRef([...lorryRows], (o) => progressOfRow(progress, o), date, now);
+  const out = stopStatusByRef([...lorryRows], (o) => progressOfRow(progress, o), date, now);
+  for (const o of lorryRows) if (o.row_type !== 'so' && o.delivery_state === 'DELIVERED') out.set(o.so_doc_no, 'done');
+  return out;
 }
 
 /** The board day and Malaysia's clock at `now`. */

@@ -66,7 +66,7 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, FLEET_LINE, LORRY_GLIDE, ghostFade, glideAt, glideMetres, glideRoute, stopOrderChanged, type FleetTheme, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, FLEET_LINE, LORRY_GLIDE, ghostFade, glideAt, glideMetres, glideRoute, parkedStacks, stackReachM, stopOrderChanged, type FleetTheme, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
 import { fleetMapStyles } from '../../vendor/scm/lib/fleet-map-view';
 import { useIsDarkTheme } from '../../lib/theme';
@@ -175,7 +175,7 @@ function LineKey({ driven }: { driven: boolean }) {
 
 type LorryMark = {
   marker: google.maps.Marker; heard: google.maps.MapsEventListener[]; v: VehiclePosition; routeId: string | null;
-  iconUrl: string; tagSig: string; hovering: boolean;
+  iconUrl: string; tagSig: string; hovering: boolean; stackId: string | null; stackOpen: boolean;
   at: MapLatLng; to: MapLatLng; heading: number | null; view: LorryBoxView | null; changedAt: number; ms: number;
 };
 
@@ -260,6 +260,12 @@ function PanelOverlay({
   const lorryMarksRef = useRef(new Map<string, LorryMark>());
   const vehicleClickRef = useRef(onVehicleClick);
   vehicleClickRef.current = onVehicleClick;
+  const [openStack, setOpenStack] = useState<string | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    const l = map.addListener('click', () => setOpenStack(null));
+    return () => l.remove();
+  }, [map]);
   const routeColorKey = routes.map((r) => `${r.id}:${r.color}`).join(',');
   useEffect(() => {
     const marks = lorryMarksRef.current;
@@ -275,6 +281,10 @@ function PanelOverlay({
     if (!map || typeof google === 'undefined') return;
     const marks = lorryMarksRef.current;
     const seen = new Set<string>();
+    const pickedRouteId = focus?.routeId ?? null;
+    const standing = (v: VehiclePosition) => (lorryStateOf(v) === 'off' || (v.speedKmh ?? 0) < 3) && (pickedRouteId == null || routeOfVehicle(routesRef.current, v)?.id !== pickedRouteId);
+    const reachM = stackReachM(map.getZoom() ?? 12, vehicles[0]?.lat ?? 3, LORRY_BOX_PX.w);
+    const stacks = fleetTheme ? parkedStacks(vehicles.map((v) => ({ key: v.key, label: v.label, lat: v.lat, lng: v.lng, parked: standing(v) })), reachM) : new Map<string, never>();
     const gliding: Array<{ mark: LorryMark; pts: MapLatLng[]; start: number; ms: number; shown: number | null; icon: (heading: number | null, view: LorryBoxView) => google.maps.Icon }> = [];
     for (const v of vehicles) {
       seen.add(v.key);
@@ -298,32 +308,38 @@ function PanelOverlay({
       const half = LORRY_ICON_PX / 2;
       const far = !!zoomBands && zoomBandOf(zoomBucket) === 'far';
       const showTag = plateTags || !far;
-      const tagText = far ? v.label : lorryTagText(v.label, v.recordedAt, state, Date.now());
+      const stack = stacks.get(v.key) ?? null;
+      const stackOpen = stack != null && openStack === stack.id;
+      const stackHead = stack != null && !stackOpen && stack.index === 0;
+      const shift = stack != null && stackOpen ? (stack.index - (stack.size - 1) / 2) * LORRY_BOX_PX.w * 0.85 : 0;
+      const tagText = stackHead ? `${stack.size} lorries here` : far ? v.label : lorryTagText(v.label, v.recordedAt, state, Date.now());
       const tagColor = fleetTheme === 'night' ? (state === 'off' ? '#9aa7a2' : '#ffffff') : state === 'off' ? '#4b5563' : color;
       const tagClass = fleetTheme === 'night' ? 'map-halo-label-night' : 'map-halo-label';
       const tagSig = showTag ? `${tagText}|${tagColor}|${tagClass}` : '';
       const iconOf = (h: number | null, vw: LorryBoxView): google.maps.Icon => ({
         url: fleetTheme ? lorryBoxUrl(color, h, state, vw) : lorryTopIconUrl(color, h, state),
         scaledSize: fleetTheme ? new google.maps.Size(LORRY_BOX_PX.w, LORRY_BOX_PX.h) : new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
-        anchor: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h / 2) : new google.maps.Point(half, half),
+        anchor: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2 - shift, LORRY_BOX_PX.h / 2) : new google.maps.Point(half, half),
         labelOrigin: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h + 6) : new google.maps.Point(half, LORRY_ICON_PX + 6),
       });
       const icon = iconOf(heading, view);
+      const iconSig = `${icon.url}|${shift}`;
       let mark = was;
       if (mark == null) {
-        const made: LorryMark = { marker: new google.maps.Marker({ position, map, icon }), heard: [], v, routeId, iconUrl: icon.url, tagSig: '', hovering: false, at: position, to: target, heading, view, changedAt: now, ms };
-        made.heard.push(made.marker.addListener('click', () => vehicleClickRef.current?.(made.v)));
+        const made: LorryMark = { marker: new google.maps.Marker({ position, map, icon }), heard: [], v, routeId, iconUrl: iconSig, tagSig: '', hovering: false, stackId: null, stackOpen: false, at: position, to: target, heading, view, changedAt: now, ms };
+        made.heard.push(made.marker.addListener('click', () => (made.stackId != null && !made.stackOpen ? setOpenStack(made.stackId) : vehicleClickRef.current?.(made.v))));
         made.heard.push(made.marker.addListener('mouseover', () => { made.hovering = true; onHoverVehicle(made.v.key); onHoverRoute(made.routeId); }));
         made.heard.push(made.marker.addListener('mouseout', () => { made.hovering = false; onHoverVehicle(null); onHoverRoute(null); }));
         marks.set(v.key, made);
         mark = made;
       } else {
         mark.marker.setPosition(position);
-        if (mark.iconUrl !== icon.url) mark.marker.setIcon(icon);
+        if (mark.iconUrl !== iconSig) mark.marker.setIcon(icon);
         if (retargeted) mark.changedAt = now;
       }
-      Object.assign(mark, { v, routeId, iconUrl: icon.url, at: position, to: target, heading, view, ms });
-      mark.marker.setTitle(title);
+      Object.assign(mark, { v, routeId, iconUrl: iconSig, stackId: stack?.id ?? null, stackOpen, at: position, to: target, heading, view, ms });
+      mark.marker.setTitle(stackHead ? `${stack.labels.join(', ')} · click to spread out` : title);
+      mark.marker.setVisible(stack == null || stackOpen || stack.index === 0);
       mark.marker.setZIndex(state === 'off' ? 3990 : 4000);
       if (mark.tagSig !== tagSig) {
         mark.marker.setLabel(showTag ? { text: tagText, color: tagColor, fontWeight: 'bold', fontSize: '11px', className: tagClass } : null);
@@ -351,8 +367,8 @@ function PanelOverlay({
           const step = Math.round(p.heading / 10);
           if (vw !== g.mark.view || step !== g.shown) {
             const icon = g.icon(p.heading, vw);
-            if (icon.url !== g.mark.iconUrl) g.mark.marker.setIcon(icon);
-            g.mark.iconUrl = icon.url;
+            if (`${icon.url}|0` !== g.mark.iconUrl) g.mark.marker.setIcon(icon);
+            g.mark.iconUrl = `${icon.url}|0`;
           }
           g.mark.view = vw;
           g.mark.heading = p.heading;
@@ -365,7 +381,7 @@ function PanelOverlay({
     if (gliding.length > 0) raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- markers update when the lorries move; the hover callbacks are state setters
-  }, [map, vehicles, zoomBucket, zoomBands, routeColorKey, plateTags, fleetTheme]);
+  }, [map, vehicles, zoomBucket, zoomBands, routeColorKey, plateTags, fleetTheme, openStack, focus?.routeId]);
 
   useEffect(() => {
     if (!map || typeof google === 'undefined') return;

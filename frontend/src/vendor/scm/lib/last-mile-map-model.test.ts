@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTUAL_STYLE, FLEET_LINE, PLAN_STYLE, ROUTE_LINE, ghostFade, stopOrderChanged, bearing, needsRefit, routeLines, cabColor, dashOf, headingAt, lineOnHover, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf, LORRY_GLIDE, glideAt, glideMetres, glideRoute } from './last-mile-map-model';
+import { ACTUAL_STYLE, FLEET_LINE, PLAN_STYLE, ROUTE_LINE, ghostFade, stopOrderChanged, bearing, needsRefit, routeLines, cabColor, dashOf, headingAt, lineOnHover, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf, LORRY_GLIDE, glideAt, glideMetres, glideRoute, parkedStacks, stackReachM, PARKED_STACK_M } from './last-mile-map-model';
 import type { MapRoute } from './delivery-map-model';
 import type { VehiclePosition } from './vehicle-positions';
 
@@ -287,5 +287,23 @@ describe('lorry glide', () => {
     expect(Math.round(late.heading ?? -1)).toBe(0);
     expect(glideAt(pts, 1)).toMatchObject({ lat: 3.01, lng: 101.01 });
     expect(glideAt([pts[0]!, pts[0]!], 0.5).heading).toBeNull();
+  });
+});
+
+describe('parkedStacks', () => {
+  const at = (key: string, lat: number, parked: boolean) => ({ key, label: key.toUpperCase(), lat, lng: 101.5, parked });
+
+  it('stacks engine-off lorries on one spot and leaves out a moving lorry and a lorry alone', () => {
+    const stacks = parkedStacks([at('a', 3, true), at('b', 3.0001, true), at('c', 3.0002, false), at('d', 3.0003, true), at('e', 3.5, true)], PARKED_STACK_M);
+    expect([...stacks.keys()]).toEqual(['a', 'b', 'd']);
+    expect(stacks.get('a')).toEqual({ id: 'a+b+d', index: 0, size: 3, labels: ['A', 'B', 'D'] });
+    expect(stacks.get('d')?.index).toBe(2);
+  });
+
+  it('reaches further when zoomed out, so icons that would cover each other stack', () => {
+    expect(stackReachM(18, 3, 80)).toBe(PARKED_STACK_M);
+    expect(stackReachM(9, 3, 80)).toBeGreaterThan(10_000);
+    expect(parkedStacks([at('a', 3, true), at('b', 3.05, true)], stackReachM(9, 3, 80)).size).toBe(2);
+    expect(parkedStacks([at('a', 3, true), at('b', 3.05, true)], stackReachM(15, 3, 80)).size).toBe(0);
   });
 });

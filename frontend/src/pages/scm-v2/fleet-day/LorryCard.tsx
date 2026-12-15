@@ -130,11 +130,12 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
 /** One lorry run as a card. `run` carries the full rollup (header); `visibleDocs`
  *  are the filter-row-narrowed drops the list shows, always in run order. */
 export function LorryCard({
-  run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, atRisk, gpsArrivalByRef, mapNoByRef,
+  run, gpsLeftAt, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, atRisk, gpsArrivalByRef, mapNoByRef,
   approxRefs, unlocatedRefs, clock, hideDone, onToggleHideDone,
   onFocus, onOpenDoc, onCrew, onRunSheet, onQr, shorterKm, onSuggest, replanCount, onReplan,
 }: {
   run: LorryRun;
+  gpsLeftAt: string | null;
   road: string | null;
   legByRef: ReadonlyMap<string, string>;
   etaByRef: ReadonlyMap<string, StopEta>;
@@ -175,7 +176,7 @@ export function LorryCard({
   const units = run.docs.reduce((n, d) => n + d.units, 0);
   const crewLine = [run.driver2Name ? `Driver 2: ${run.driver2Name}` : null, run.helpers.length ? `Helpers: ${run.helpers.join(', ')}` : null].filter(Boolean).join(' · ');
   const progress = [`${r.delivered}/${r.drops} done`, r.late > 0 ? `${r.late} late` : null, r.drops > 0 ? `${units} unit${units === 1 ? '' : 's'}` : null, fmtSen(r.totalSen)].filter(Boolean) as string[];
-  const departText = actualAt ? `Left ${clockMY(actualAt)}` : plannedAt ? `Plan ${clockMY(plannedAt)}` : null;
+  const departText = actualAt ? `Left ${clockMY(actualAt)}` : gpsLeftAt ? `GPS left ${clockMY(gpsLeftAt)} · no Depart tap` : plannedAt ? `Plan ${clockMY(plannedAt)}` : null;
   const atRiskCount = run.docs.filter((d) => atRisk.has(d.soDocNo)).length;
 
   const plate = (
@@ -227,7 +228,7 @@ export function LorryCard({
             ))}
           </span>
           <span className="ml-auto text-[11.5px] text-ink-muted">
-            {departText && <span className="text-ink-secondary">{departText}</span>}
+            {departText && <span className={!actualAt && gpsLeftAt ? 'font-semibold text-warning' : 'text-ink-secondary'}>{departText}</span>}
             {deltaMin != null && deltaMin !== 0 && (
               <span className={departLate ? 'font-semibold text-err' : undefined}> {deltaMin > 0 ? `+${deltaMin} min` : `${deltaMin} min`}</span>
             )}
