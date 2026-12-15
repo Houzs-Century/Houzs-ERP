@@ -220,6 +220,42 @@ export async function voidDsTagsOf(sb: any, companyId: number, sourceDocId: stri
   return error ? (error.message as string) : null;
 }
 
+/** PURE. The DS numbers a cancelled transfer moves pieces back onto: lines that took a piece off a DS number (return to supplier, a set split). */
+export function dsNumbersPutBack(lines: ReadonlyArray<{ item_code: string; batch_no?: string | null; relabel_batch_no?: string | null }>): Array<{ dsNo: string; itemCode: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ dsNo: string; itemCode: string }> = [];
+  for (const l of lines) {
+    const from = (l.batch_no ?? '').trim();
+    const to = (l.relabel_batch_no ?? '').trim();
+    if (!isDsBatch(from) || !to || to === from) continue;
+    const k = `${from}\u0000${l.item_code}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ dsNo: from, itemCode: l.item_code });
+  }
+  return out;
+}
+
+/** A cancelled transfer put its pieces back on their DS numbers: the tag it voided comes back ACTIVE, unless one already is. Returns the numbers revived. */
+export async function reviveDsTagsOf(sb: any, companyId: number, lines: ReadonlyArray<{ item_code: string; batch_no?: string | null; relabel_batch_no?: string | null }>): Promise<{ revived: Array<{ id: string; dsNo: string }>; error: string | null }> {
+  const revived: Array<{ id: string; dsNo: string }> = [];
+  for (const { dsNo, itemCode } of dsNumbersPutBack(lines)) {
+    // eslint-disable-next-line no-await-in-loop -- a handful of lines per transfer; each check depends on the tag it reads
+    const { data, error } = await scopeToCompanyId(sb.from('dead_stock_tags').select('id, status, voided_at')
+      .eq('ds_no', dsNo).eq('item_code', itemCode), companyId);
+    if (error) return { revived, error: error.message as string };
+    const rows = (data ?? []) as Array<{ id: string; status: string; voided_at: string | null }>;
+    if (rows.some((r) => r.status === 'ACTIVE')) continue;
+    const last = rows.filter((r) => r.status === 'VOID').sort((a, b) => String(b.voided_at ?? '').localeCompare(String(a.voided_at ?? ''))).at(0);
+    if (!last) continue;
+    // eslint-disable-next-line no-await-in-loop -- see above
+    const up = await scopeToCompanyId(sb.from('dead_stock_tags').update({ status: 'ACTIVE', void_reason: null, voided_at: null }).eq('id', last.id), companyId);
+    if (up.error) return { revived, error: up.error.message as string };
+    revived.push({ id: last.id, dsNo });
+  }
+  return { revived, error: null };
+}
+
 /** `split`: renumber pieces of a sofa set's DS number (owner 2026-12-16, splitting a set); batch_no is that DS number. */
 export type DsRelabelRequest = { item_code: string; variant_key: string; qty: number; batch_no: string | null; split: boolean };
 

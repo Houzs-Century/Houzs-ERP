@@ -1,7 +1,7 @@
 // DS numbers for dead and found stock (owner 2026-12-15): the pure rules the
 // relabel transfer, the allocator and the Dead & Extra Stock page stand on.
 import { describe, expect, it } from 'vitest';
-import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots, zeroCostBatches, isBulkDsCategory, bulkBuckets } from './dead-stock-tags';
+import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots, dsNumbersPutBack, zeroCostBatches, isBulkDsCategory, bulkBuckets } from './dead-stock-tags';
 import { dsBulkStatusOf, dsStatusOf, revaluationSen } from './dead-stock-status';
 import { buildTransferPayload } from './stock-transfer-atomic';
 import { labelPooledDs } from './ds-pool-label';
@@ -225,6 +225,14 @@ describe('sofa sets share one DS number (owner 2026-12-16, option A)', () => {
     const p = planDsSlots([{ group: 'g', key: 'L', qty: 2 }, { group: 'g', key: 'CNR', qty: 1 }]);
     expect(p.count).toBe(2);
     expect(p.units[0]).toEqual([{ slot: 0, seq: 1, size: 2 }, { slot: 1, seq: 1, size: 1 }]);
+  });
+  it('a cancelled return-to-supplier or split puts the piece back on its DS number', () => {
+    expect(dsNumbersPutBack([
+      { item_code: 'CASUAL-(Q)', batch_no: 'HC-DS417', relabel_batch_no: 'HC-PO-2611-072' },
+      { item_code: 'CASUAL-(Q)', batch_no: 'HC-DS417', relabel_batch_no: 'HC-PO-2611-072' },
+      { item_code: 'X', batch_no: 'HC-PO-1', relabel_batch_no: 'HC-DS500' },
+      { item_code: 'Y', batch_no: 'HC-DS9', relabel_batch_no: null },
+    ])).toEqual([{ dsNo: 'HC-DS417', itemCode: 'CASUAL-(Q)' }]);
   });
   it('a split leaves behind only the compartments the order does not want', () => {
     expect(matesLeftBehind([{ item_code: '8069-L(RHF)' }, { item_code: '8069-CNR' }], new Set(['8069-CNR']))).toEqual([{ item_code: '8069-L(RHF)' }]);

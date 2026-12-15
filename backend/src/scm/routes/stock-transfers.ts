@@ -7,7 +7,7 @@ import type { Env, Variables } from '../env';
 import { reverseMovements } from '../lib/inventory-movements';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { buildTransferPayload } from '../lib/stock-transfer-atomic';
-import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, planDsSlots, isDsBatch, isBulkDsCategory, bulkBuckets, loadDsCategories, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
+import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, reviveDsTagsOf, planDsSlots, isDsBatch, isBulkDsCategory, bulkBuckets, loadDsCategories, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { activeCompanyId, companyDocPrefix, requireActiveCompanyId,
   NOT_THIS_COMPANY, type CompanyScopeCtx } from '../lib/companyScope';
@@ -339,6 +339,23 @@ stockTransfers.get('/:id', async (c) => {
 });
 
 export const TRANSFER_REVERSAL_LEASE_MS = 60_000;
+
+async function putDsBack(c: Context<{ Bindings: Env; Variables: Variables }>, companyId: number, id: string, transferNo: string): Promise<string | null> {
+  const db = scmDb(c);
+  const { data, error } = await db.from('stock_transfer_lines', CENTRALISED(
+    'the cancel handler read this transfer company-scoped before calling here, so its lines are ours',
+  )).select('item_code, batch_no, relabel_batch_no').eq('stock_transfer_id', id);
+  if (error) return error.message;
+  const res = await reviveDsTagsOf(db.unscoped('library hand-off: reviveDsTagsOf filters by the companyId passed beside it'), companyId, data as Array<{ item_code: string; batch_no: string | null; relabel_batch_no: string | null }>);
+  for (const t of res.revived) {
+    // eslint-disable-next-line no-await-in-loop -- one audit row per revived number, usually one
+    await recordEntityAudit(db.unscoped('library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId'), {
+      entityType: 'DS_NUMBER', entityId: t.id, entityDocNo: t.dsNo, action: 'UPDATE', actor: c.get('houzsUser'), companyId,
+      note: `${transferNo} cancelled: the piece is back on ${t.dsNo}`, fieldChanges: compactChanges([fieldChange('status', 'VOID', 'ACTIVE')]),
+    });
+  }
+  return res.error;
+}
 
 async function claimTransferReversal(
   db: ReturnType<typeof scmDb>, companyId: number, id: string,
@@ -980,7 +997,10 @@ stockTransfers.patch('/:id/cancel', async (c) => {
       'library hand-off: reverseMovements resolves the rows to reverse from this document id, which the company-scoped read above already proved is ours',
     ), 'STOCK_TRANSFER', id, user.id);
     const stillShort = !again.ok || again.failed > 0;
-    if (!stillShort) await voidDsTagsOf(db.unscoped('library hand-off: voidDsTagsOf filters by the companyId passed beside it'), co.companyId, id, `Stock transfer ${beforeTransfer?.transfer_no ?? id} cancelled`);
+    if (!stillShort) {
+      await voidDsTagsOf(db.unscoped('library hand-off: voidDsTagsOf filters by the companyId passed beside it'), co.companyId, id, `Stock transfer ${beforeTransfer?.transfer_no ?? id} cancelled`);
+      await putDsBack(c, co.companyId, id, beforeTransfer?.transfer_no ?? id);
+    }
     const rackErrors = beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id
       ? await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id)
       : [];
@@ -1035,6 +1055,7 @@ stockTransfers.patch('/:id/cancel', async (c) => {
   });
 
   const dsVoidError = revIncomplete ? null : await voidDsTagsOf(db.unscoped('library hand-off: voidDsTagsOf filters by the companyId passed beside it'), co.companyId, id, `Stock transfer ${beforeTransfer?.transfer_no ?? id} cancelled`);
+  const dsBackError = revIncomplete ? null : await putDsBack(c, co.companyId, id, beforeTransfer?.transfer_no ?? id);
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(db.unscoped(
@@ -1047,7 +1068,7 @@ stockTransfers.patch('/:id/cancel', async (c) => {
     reversal: { reversed: rev.reversed, skipped: rev.skipped, failed: rev.failed },
     reversalErrors: revIncomplete ? [rev.reason ?? 'partial reversal'] : undefined,
     rackErrors: rackErrors.length ? rackErrors : undefined,
-    dsVoidError: dsVoidError ?? undefined,
+    dsVoidError: dsVoidError ?? dsBackError ?? undefined,
   });
 });
 
