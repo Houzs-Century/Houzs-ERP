@@ -252,7 +252,7 @@ async function carryWriteOffCost(db: ScopedDb, c: Ctx, warehouseId: string, line
         .gt('qty_remaining', 0).order('received_at');
       if (error) continue;
       let left = -o.qty;
-      for (const lot of (data ?? []) as Array<{ batch_no: string | null; qty_remaining: number; unit_cost_sen: number | null }>) {
+      for (const lot of data as Array<{ batch_no: string | null; qty_remaining: number; unit_cost_sen: number | null }>) {
         if (left <= 0) break;
         if (o.batch_no && lot.batch_no !== o.batch_no) continue;
         const take = Math.min(left, Number(lot.qty_remaining));
@@ -538,7 +538,7 @@ inventoryAdjustments.patch('/:id', async (c) => {
     if (dsHeld) return c.json({ error: 'ds_held', message: dsHeld }, 409);
     const { data: ownTags, error: tagReadErr } = await db.from('dead_stock_tags', companyScope(c)).select('ds_no').eq('source_doc_id', id);
     if (tagReadErr) return c.json({ error: 'load_failed', reason: tagReadErr.message }, 500);
-    dsBefore = new Set(((ownTags ?? []) as Array<{ ds_no: string }>).map((t) => t.ds_no));
+    dsBefore = new Set((ownTags as Array<{ ds_no: string }>).map((t) => t.ds_no));
     const typedDs = parsed.lines.find((l) => l.qty > 0 && isDsBatch(l.batch_no) && !dsBefore.has(l.batch_no as string));
     if (typedDs) return c.json({ error: 'ds_typed', message: `${typedDs.item_code}: DS numbers are given by the system. Clear the batch and tick Give DS number.` }, 400);
     await carryWriteOffCost(db, c, header.warehouse_id, parsed.lines);

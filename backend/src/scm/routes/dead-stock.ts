@@ -159,7 +159,7 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
       sourceBatchNo: t.source_batch_no, sourceDocType: t.source_doc_type, sourceDocId: t.source_doc_id, sourceDocNo: t.source_doc_no,
       soDocNo: line?.doc_no ?? null, soItemId: line?.id ?? null, matchedBy: handLine ? 'hand' : allocLine ? 'allocator' : null,
       doNo: st.status === 'SHIPPED' ? lastOut?.source_doc_no ?? null : null, doId: st.status === 'SHIPPED' ? lastOut?.source_doc_id ?? null : null,
-      printedAt: t.printed_at, printCount: Number(t.print_count ?? 0), createdAt: t.created_at, voidReason: t.void_reason,
+      printedAt: t.printed_at, printCount: Number(t.print_count), createdAt: t.created_at, voidReason: t.void_reason,
       condition: isDsCondition(t.condition) ? t.condition : 'GOOD',
       ...returnOf(t, st.status, line?.doc_no ?? null, poByNo),
     };
@@ -376,7 +376,7 @@ deadStock.post('/tags/:dsNo/value', async (c) => {
   const scope = companyIdScope(co.companyId);
   const { data: lots, error: lErr } = await db.from('inventory_lots', scope).select('id, unit_cost_sen').eq('batch_no', tag.ds_no).gt('qty_remaining', 0);
   if (lErr) return c.json({ error: 'load_failed', reason: lErr.message }, 500);
-  const rows = (lots ?? []) as Array<{ id: string; unit_cost_sen: number | null }>;
+  const rows = lots as Array<{ id: string; unit_cost_sen: number | null }>;
   if (!rows.length) return c.json({ error: 'not_in_stock', message: `${tag.ds_no} is not in stock.` }, 409);
   const pf = await assertAuditWritable(db.unscoped(AUDIT_CLIENT), { entityType: 'DS_NUMBER', entityId: tag.id, action: 'UPDATE', companyId: co.companyId });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
@@ -404,7 +404,7 @@ deadStock.get('/last-cost', async (c) => {
     .select('variant_key, unit_cost_sen, received_at').eq('item_code', item).in('source_doc_type', ['GRN', 'PC_RECEIVE'])
     .gt('unit_cost_sen', 0).order('received_at', { ascending: false }).limit(200);
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  const rows = (data ?? []) as Array<{ variant_key: string | null; unit_cost_sen: number; received_at: string | null }>;
+  const rows = data as Array<{ variant_key: string | null; unit_cost_sen: number; received_at: string | null }>;
   const same = rows.find((r) => variant && canonicalVariantKey(r.variant_key ?? '') === variant);
   const any = rows.at(0);
   const hit = same ?? any;
@@ -422,12 +422,12 @@ deadStock.post('/tags/printed', async (c) => {
   const { data, error } = await db.from('dead_stock_tags', companyIdScope(co.companyId)).select('id, print_count').in('ds_no', nos);
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const at = new Date().toISOString();
-  for (const r of (data ?? []) as Array<{ id: string; print_count: number | null }>) {
+  for (const r of data as Array<{ id: string; print_count: number | null }>) {
     // eslint-disable-next-line no-await-in-loop -- one small update per printed sticker
     const { error: upErr } = await db.from('dead_stock_tags', companyIdScope(co.companyId)).update({ printed_at: at, print_count: Number(r.print_count ?? 0) + 1 }).eq('id', r.id);
     if (upErr) return c.json({ error: 'update_failed', reason: upErr.message }, 500);
   }
-  return c.json({ ok: true, printed: (data ?? []).length });
+  return c.json({ ok: true, printed: data.length });
 });
 
 /** The order lines a FREE DS piece can be allocated to (owner 2026-12-15, plan

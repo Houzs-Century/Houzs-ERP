@@ -734,7 +734,7 @@ export async function createStockTransfer(
     const offNos = offItems.map((it) => batchOf(it) ?? '');
     const { data: offTags, error: offErr } = await db.from('dead_stock_tags', companyScope(c)).select('ds_no, source_batch_no, status').in('ds_no', offNos);
     if (offErr) return { status: 500, body: { error: 'ds_check_failed', reason: offErr.message } };
-    const byNo = new Map(((offTags ?? []) as Array<{ ds_no: string; source_batch_no: string | null; status: string }>).map((t) => [t.ds_no, t]));
+    const byNo = new Map((offTags as Array<{ ds_no: string; source_batch_no: string | null; status: string }>).map((t) => [t.ds_no, t]));
     const bad = offItems.find((it) => {
       const t = byNo.get(batchOf(it) ?? '');
       return !t || t.status !== 'ACTIVE' || !t.source_batch_no || t.source_batch_no !== it.relabelTo || Number(it.qty) !== 1;
