@@ -25,7 +25,7 @@
 import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
 import { showDeliveredQty, sourcePoTitle, StockAdjChip } from "./DocumentLinesExpansion";
 import { BindingChip } from "./BindingChip";
-import { DsTakeNote } from "./DsTakeNote";
+import { DsTakeNote, dsTakeBatches } from "./DsTakeNote";
 import { type CoverageState, coveragePlaceholder } from "./coverage-state";
 import { cn, formatDate } from "../lib/utils";
 import { PO_CELL_MAX, poCellChips, type SoPoChipRow } from "../lib/soPoChips";
@@ -123,7 +123,7 @@ export function SoStockPill({ line }: { line: SoLineSourceFields }) {
           No Processing Date
         </span>
       ) : null}
-      {(stock.label === "READY" || stock.label === "PARTIAL") && <DsTakeNote batch={line.binding_ref} />}
+      {(stock.label === "READY" || stock.label === "PARTIAL") && dsTakeBatches(line.binding_ref, line.ready_source_pos).map((b) => <DsTakeNote key={b} batch={b} />)}
       {line.transfer_pending && (
         <span
           data-testid="transfer-pending-note"
