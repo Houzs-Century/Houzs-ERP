@@ -142,7 +142,7 @@ describe('hand-allocated DS pieces bind like an own PO batch', () => {
   });
 
   it('a line bound to its own DS piece shows the DS number', () => {
-    expect(batchColumnTarget({ via: 'own', batchNo: 'HC-DS005', qtyReady: 1 } as never, { ownBatches: ['HC-DS005'], currentBatch: null })).toBe('HC-DS005');
+    expect(batchColumnTarget({ via: 'own', batchNo: 'HC-DS005', qtyReady: 1 }, { ownBatches: ['HC-DS005'], currentBatch: null })).toBe('HC-DS005');
   });
 });
 

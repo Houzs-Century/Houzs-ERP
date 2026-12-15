@@ -53,7 +53,7 @@ export async function loadDeadWhy(sb: any, companyId: number, pieces: readonly P
     const poId = p.batchNo ? poIdByNo.get(p.batchNo) ?? null : null;
     const vk = canonicalVariantKey(p.variantKey);
     const mine = poId ? lines.filter((l) => String(l.purchase_order_id) === poId && l.item_code === p.itemCode) : [];
-    const poLine = mine.find((l) => vkOf(l.item_group, l.variants) === vk) ?? mine[0] ?? null;
+    const poLine = mine.find((l) => vkOf(l.item_group, l.variants) === vk) ?? mine.at(0) ?? null;
     const so = poLine?.so_item_id ? soById.get(poLine.so_item_id) ?? null : null;
     const evidence: WhyEvidence = {
       lacksVariant: p.lacksVariant,
@@ -82,7 +82,7 @@ export async function firstSeenDead(sb: any, companyId: number, keys: readonly s
   }
   if (!uniq.length) return out;
   const { data } = await chunkIn<{ piece_key: string; first_seen: string }>(uniq, (b, f, t) => scopeToCompanyId(sb.from('dead_stock_seen').select('piece_key, first_seen'), companyId).in('piece_key', b).order('piece_key').range(f, t));
-  for (const r of data ?? []) out.set(r.piece_key, String(r.first_seen).slice(0, 10));
+  for (const r of data) out.set(r.piece_key, String(r.first_seen).slice(0, 10));
   return out;
 }
 

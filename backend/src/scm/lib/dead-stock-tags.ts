@@ -178,16 +178,18 @@ export type DsAllocInfo = {
   setKeyByDs: Map<string, string | null>;
   handByDs: Map<string, string>;
   handBySoItem: Map<string, string[]>;
+  damaged: Set<string>;
   lots: Array<{ dsNo: string; companyId: number | null; warehouseId: string; itemCode: string; variantKey: string; qty: number }>;
 };
 
 export async function loadDsAllocInfo(sb: any): Promise<DsAllocInfo> {
-  const { data, error } = await paginateAll<{ ds_no: string; set_key: string | null; so_item_id: string | null }>((from, to) => sb
-    .from('dead_stock_tags').select('ds_no, set_key, so_item_id').eq('status', 'ACTIVE').order('ds_no').range(from, to));
+  const { data, error } = await paginateAll<{ ds_no: string; set_key: string | null; so_item_id: string | null; condition: string | null }>((from, to) => sb
+    .from('dead_stock_tags').select('ds_no, set_key, so_item_id, condition').eq('status', 'ACTIVE').order('ds_no').range(from, to));
   if (error) throw new Error(`DS number load failed: ${error.message}`);
-  const info: DsAllocInfo = { setKeyByDs: new Map(), handByDs: new Map(), handBySoItem: new Map(), lots: [] };
+  const info: DsAllocInfo = { setKeyByDs: new Map(), handByDs: new Map(), handBySoItem: new Map(), damaged: new Set(), lots: [] };
   for (const r of data ?? []) {
     info.setKeyByDs.set(r.ds_no, r.set_key);
+    if (r.condition === 'DAMAGED') info.damaged.add(r.ds_no);
     if (r.so_item_id) {
       info.handByDs.set(r.ds_no, r.so_item_id);
       info.handBySoItem.set(r.so_item_id, [...(info.handBySoItem.get(r.so_item_id) ?? []), r.ds_no]);
@@ -223,4 +225,44 @@ export async function dsRackLabels(sb: any, companyId: number, dsNos: readonly s
   }
   for (const r of rows) out.set(r.ds_no, r.rack_id ? labels.get(r.rack_id) ?? null : null);
   return out;
+}
+
+export const DS_CONDITIONS = ['GOOD', 'MINOR_DEFECT', 'DAMAGED'] as const;
+export type DsCondition = (typeof DS_CONDITIONS)[number];
+export const isDsCondition = (v: unknown): v is DsCondition => typeof v === 'string' && (DS_CONDITIONS as readonly string[]).includes(v);
+
+/** The open lots of one company's DAMAGED DS pieces, which MRP must not count as
+ *  supply (owner 2026-12-15: a damaged piece is never given to an order). */
+export async function damagedDsLots(sb: any, companyId: number): Promise<Array<{ warehouseId: string; itemCode: string; variantKey: string; qty: number }>> {
+  const { data, error } = await scopeToCompanyId(sb.from('dead_stock_tags').select('ds_no'), companyId).eq('status', 'ACTIVE').eq('condition', 'DAMAGED').limit(5000);
+  if (error) throw new Error(`damaged DS load failed: ${error.message}`);
+  const nos = ((data ?? []) as Array<{ ds_no: string }>).map((r) => r.ds_no);
+  const out: Array<{ warehouseId: string; itemCode: string; variantKey: string; qty: number }> = [];
+  for (let i = 0; i < nos.length; i += 150) {
+    // eslint-disable-next-line no-await-in-loop -- a few chunks of DS numbers
+    const { data: lots, error: lotErr } = await scopeToCompanyId(sb.from('v_inventory_lots_open').select('warehouse_id, item_code, variant_key, qty_remaining'), companyId)
+      .in('batch_no', nos.slice(i, i + 150)).gt('qty_remaining', 0);
+    if (lotErr) throw new Error(`damaged DS lot load failed: ${lotErr.message}`);
+    for (const l of (lots ?? []) as Array<{ warehouse_id: string; item_code: string; variant_key: string | null; qty_remaining: number }>) {
+      out.push({ warehouseId: l.warehouse_id, itemCode: l.item_code, variantKey: l.variant_key ?? '', qty: Number(l.qty_remaining) });
+    }
+  }
+  return out;
+}
+
+/** Why these DS pieces may not be taken out of stock by an adjustment: a piece
+ *  an order line holds (by hand, or the allocator stands the line on it). Null
+ *  when none is held. */
+export async function dsHeldRefusal(sb: any, companyId: number, dsNos: readonly string[]): Promise<string | null> {
+  const nos = [...new Set(dsNos.filter((b) => isDsBatch(b)))];
+  if (!nos.length) return null;
+  const { data: tags, error } = await scopeToCompanyId(sb.from('dead_stock_tags').select('ds_no, so_item_id'), companyId).in('ds_no', nos);
+  if (error) return `The DS numbers could not be checked: ${error.message}`;
+  const hand = ((tags ?? []) as Array<{ ds_no: string; so_item_id: string | null }>).find((t) => t.so_item_id);
+  if (hand) return `${hand.ds_no} is allocated to an order. Release it on the Dead & Extra Stock page first.`;
+  const { data: lines, error: lErr } = await scopeToCompanyId(sb.from('mfg_sales_order_items').select('doc_no, allocated_batch_no, stock_status'), companyId)
+    .in('allocated_batch_no', nos).eq('cancelled', false).in('stock_status', ['READY', 'PARTIAL']).limit(1);
+  if (lErr) return `The order lines could not be checked: ${lErr.message}`;
+  const held = ((lines ?? []) as Array<{ doc_no: string; allocated_batch_no: string }>)[0];
+  return held ? `${held.allocated_batch_no} is matched to ${held.doc_no}. It cannot be written off while an order stands on it.` : null;
 }

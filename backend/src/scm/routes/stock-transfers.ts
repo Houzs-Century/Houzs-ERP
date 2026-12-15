@@ -69,6 +69,7 @@ export async function syncTransferRacks(
 const rackOf = (it: Record<string, unknown>): string | null => (typeof it.rackId === 'string' && it.rackId.trim() ? it.rackId.trim() : null);
 const batchOf = (it: Record<string, unknown>): string | null => (typeof it.batchNo === 'string' && it.batchNo.trim() ? it.batchNo.trim() : null);
 const givesDs = (it: Record<string, unknown>): boolean => it.giveDs === true;
+const takesDsOff = (it: Record<string, unknown>): boolean => it.unDs === true;
 
 async function transferRackRefusal(sb: unknown, companyId: number, toWarehouseId: string, rackIds: ReadonlyArray<string | null>): Promise<{ status: 400 | 500; body: { error: string; message: string } } | null> {
   const bad = await racksNotInWarehouse(sb, companyId, toWarehouseId, rackIds);
@@ -709,7 +710,7 @@ export async function createStockTransfer(
   if (!toWarehouseId)   return { status: 400, body: { error: 'to_warehouse_required' } };
   const items = (body.items as Array<Record<string, unknown>> | undefined) ?? [];
   if (items.length === 0) return { status: 400, body: { error: 'items_required' } };
-  if (fromWarehouseId === toWarehouseId && !items.every(givesDs)) {
+  if (fromWarehouseId === toWarehouseId && !items.every((it) => givesDs(it) || takesDsOff(it))) {
     return { status: 400, body: { error: 'same_warehouse', message: 'Pick a different warehouse to send to. Only lines that give DS numbers may stay in the same warehouse.' } };
   }
   const createCo = requireActiveCompanyId(c);
@@ -726,6 +727,19 @@ export async function createStockTransfer(
     const qty = Number(it.qty ?? 0);
     if (!it.itemCode) return { status: 400, body: { error: 'invalid_line', message: 'Every line needs an item.' } };
     if (!Number.isInteger(qty) || qty <= 0) return { status: 400, body: { error: 'invalid_line', message: `${String(it.itemCode)}: qty must be a whole number above 0.` } };
+  }
+
+  const offItems = items.filter(takesDsOff);
+  if (offItems.length > 0) {
+    const offNos = offItems.map((it) => batchOf(it) ?? '');
+    const { data: offTags, error: offErr } = await db.from('dead_stock_tags', companyScope(c)).select('ds_no, source_batch_no, status').in('ds_no', offNos);
+    if (offErr) return { status: 500, body: { error: 'ds_check_failed', reason: offErr.message } };
+    const byNo = new Map(((offTags ?? []) as Array<{ ds_no: string; source_batch_no: string | null; status: string }>).map((t) => [t.ds_no, t]));
+    const bad = offItems.find((it) => {
+      const t = byNo.get(batchOf(it) ?? '');
+      return !t || t.status !== 'ACTIVE' || !t.source_batch_no || t.source_batch_no !== it.relabelTo || Number(it.qty) !== 1;
+    });
+    if (bad) return { status: 400, body: { error: 'ds_off_invalid', message: `${String(batchOf(bad))}: a DS number can only go back to the batch it was given from, one piece at a time.` } };
   }
 
   const dsIndex = new Map<number, number>();
@@ -793,6 +807,10 @@ export async function createStockTransfer(
       notes: (it.notes as string | undefined) ?? null,
       rack_id: rackOf(it),
     };
+    if (takesDsOff(it)) {
+      lineRows.push({ ...base, qty: 1, batch_no: batchOf(it), strict_batch: true, relabel_batch_no: String(it.relabelTo) });
+      return;
+    }
     if (!givesDs(it)) {
       lineRows.push({
         ...base, qty: Math.max(0, Math.floor(Number(it.qty ?? 0))),

@@ -445,6 +445,13 @@ export async function loadHardBoundBatchInputs(
   const inputs = await loadHardBoundBatchInputsCore(sb, companyId, itemCodes, sellingOnly, lineVariantBySoItem);
   const hand = await loadHandDsAllocations(sb, companyId);
   applyHandDsAllocations(inputs, hand, lineVariantBySoItem);
+  const { data: damaged, error } = await sb.from('dead_stock_tags').select('ds_no, item_code')
+    .eq('company_id', companyId).eq('status', 'ACTIVE').eq('condition', 'DAMAGED').limit(5000);
+  if (error) throw new Error(`damaged DS load failed: ${error.message}`);
+  const rows = (damaged ?? []) as Array<{ ds_no: string; item_code: string }>;
+  for (const d of rows) inputs.freeCap.set(freeBatchKey(d.ds_no, d.item_code), 0);
+  const out = new Set(rows.map((d) => d.ds_no));
+  inputs.lots = inputs.lots.filter((l) => !l.batchNo || !out.has(l.batchNo));
   return inputs;
 }
 

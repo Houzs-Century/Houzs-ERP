@@ -108,7 +108,7 @@ import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mr
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
 import { isBoundLineForCompany, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
 import { customerContacted } from '../lib/contacted-orders';
-import { isDsBatch } from '../lib/dead-stock-tags';
+import { isDsBatch, damagedDsLots } from '../lib/dead-stock-tags';
 
 import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, ownPoVariantMismatch, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
@@ -670,6 +670,12 @@ export async function computeMrp(
   for (const b of balances ?? []) {
     const k = bucketOf(b.warehouse_id ?? null, b.item_code, b.variant_key ?? '');
     stockByKey.set(k, (stockByKey.get(k) ?? 0) + (b.qty ?? 0));
+  }
+  if (companyId != null) {
+    for (const d of await damagedDsLots(sb, companyId)) {
+      const k = bucketOf(d.warehouseId, d.itemCode, d.variantKey);
+      if (stockByKey.has(k)) stockByKey.set(k, Math.max(0, (stockByKey.get(k) ?? 0) - d.qty));
+    }
   }
 
   const { data: poRaw, error: poErr } = (await poRawProm)();

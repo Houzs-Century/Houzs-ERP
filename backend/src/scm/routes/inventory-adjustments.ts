@@ -66,7 +66,7 @@ import {
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
-import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf } from '../lib/dead-stock-tags';
+import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, dsHeldRefusal } from '../lib/dead-stock-tags';
 import type { Env, Variables } from '../env';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -205,8 +205,8 @@ async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: stri
 }
 
 /** A line ticked "Give DS number" gets its batch (the DS number) from the
-    system, so the sofa "needs a Batch Number" check does not apply to it. */
-function exemptDsBatchCheck(raw: unknown[], lines: AdjustmentLine[]): void {
+ *  system, so the sofa "needs a Batch Number" check does not apply to it. */
+export function exemptDsBatchCheck(raw: unknown[], lines: AdjustmentLine[]): void {
   for (const l of lines) {
     if ((raw[l.line_no - 1] as { giveDs?: unknown } | undefined)?.giveDs !== true) continue;
     l.increase_errors = l.increase_errors.filter((e) => !/Batch Number/.test(e));
@@ -358,6 +358,8 @@ inventoryAdjustments.post('/', async (c) => {
   if (typedDs) return c.json({ error: 'ds_typed', message: `${typedDs.item_code}: DS numbers are given by the system. Clear the batch and tick Give DS number.` }, 400);
   const lineBad = await lineRefusal(c, co.companyId, warehouseId, parsed.lines);
   if (lineBad) return c.json(lineBad, 400);
+  const dsHeld = await dsHeldRefusal(db.unscoped('library hand-off: dsHeldRefusal filters every read by the companyId passed beside it'), co.companyId, parsed.lines.filter((l) => l.qty < 0).map((l) => l.batch_no ?? ''));
+  if (dsHeld) return c.json({ error: 'ds_held', message: dsHeld }, 409);
   await carryWriteOffCost(db, c, warehouseId, parsed.lines);
   const expanded = await expandDsLines(c, co.companyId, raw, parsed.lines);
   if (!Array.isArray(expanded)) return c.json(expanded, 400);
@@ -532,6 +534,8 @@ inventoryAdjustments.patch('/:id', async (c) => {
     exemptDsBatchCheck(raw, parsed.lines);
     const lineBad = await lineRefusal(c, co.companyId, header.warehouse_id, parsed.lines);
     if (lineBad) return c.json(lineBad, 400);
+    const dsHeld = await dsHeldRefusal(db.unscoped('library hand-off: dsHeldRefusal filters every read by the companyId passed beside it'), co.companyId, parsed.lines.filter((l) => l.qty < 0).map((l) => l.batch_no ?? ''));
+    if (dsHeld) return c.json({ error: 'ds_held', message: dsHeld }, 409);
     const { data: ownTags, error: tagReadErr } = await db.from('dead_stock_tags', companyScope(c)).select('ds_no').eq('source_doc_id', id);
     if (tagReadErr) return c.json({ error: 'load_failed', reason: tagReadErr.message }, 500);
     dsBefore = new Set(((ownTags ?? []) as Array<{ ds_no: string }>).map((t) => t.ds_no));

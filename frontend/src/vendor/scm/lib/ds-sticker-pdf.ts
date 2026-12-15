@@ -27,7 +27,7 @@ const AXES: Array<[string, string]> = [
 /** PURE. The labelled fields a sticker prints for one variant key, in a fixed order. */
 export function stickerFields(variantKey: string): Array<[string, string]> {
   const parts = new Map<string, string>();
-  for (const p of (variantKey ?? '').split('|')) {
+  for (const p of variantKey.split('|')) {
     const eq = p.indexOf('=');
     if (eq < 0) continue;
     const v = p.slice(eq + 1).trim();

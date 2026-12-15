@@ -2,7 +2,7 @@
    desktop page, as cards, with the DS piece actions. Numbering many pieces at
    once and Add stock stay on the desktop page. */
 import { useMemo, useState } from "react";
-import { useDeadPieces, useDsTags, fmtSen, type DeadPiece, type DsTag } from "../vendor/scm/lib/dead-stock-queries";
+import { useDeadPieces, useDsTags, fmtSen, conditionLabel, DS_CONDITIONS, type DeadPiece, type DsCondition, type DsTag } from "../vendor/scm/lib/dead-stock-queries";
 import { variantKeyLabel } from "../vendor/scm/lib/variant-key-label";
 import { useDsPrint } from "../vendor/scm/lib/ds-print";
 import { AllocateButton, ChangeRackButton, EditValueButton } from "../pages/scm-v2/ds/DsActions";
@@ -32,7 +32,7 @@ const DsCard = ({ t, onOpen, print }: { t: DsTag; onOpen: () => void; print: () 
         <div className="so-row-name">{t.dsNo}</div>
         <div style={{ fontSize: 10.5, color: "var(--mut)", fontWeight: 600, marginTop: 2 }}>{t.itemCode} · was {t.sourceBatchNo ?? "-"}</div>
       </button>
-      <span className="spill">{t.status}</span>
+      <span className="spill">{t.status}{t.condition !== "GOOD" ? ` · ${conditionLabel(t.condition)}` : ""}</span>
     </div>
     <div style={{ fontSize: 12 }}>{variantKeyLabel(t.variantKey, "(no variant)")}</div>
     <div style={{ fontSize: 12 }}>{t.warehouseCode ?? "-"} · <strong>Rack {t.rackLabel ?? "-"}</strong> · {fmtSen(t.unitCostSen)}</div>
@@ -52,16 +52,17 @@ export function MobileDeadStock({ onBack, onOpen }: { onBack: () => void; onOpen
   const dsPrint = useDsPrint();
   const [chip, setChip] = useState<Chip>("ALL");
   const [q, setQ] = useState("");
+  const [cond, setCond] = useState<DsCondition | null>(null);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const hit = (xs: Array<string | null | undefined>) => !needle || xs.some((x) => (x ?? "").toLowerCase().includes(needle));
     const ps = (pieces.data?.pieces ?? []).filter((p) => hit([p.itemCode, p.batchNo, p.productName]));
     const ts = (tags.data ?? []).filter((t) => t.status !== "VOID" && hit([t.dsNo, t.itemCode, t.soDocNo, t.sourceBatchNo]));
     return {
-      ps: chip === "ALL" || chip === "NONE" ? ps : [],
-      ts: chip === "NONE" ? [] : ts.filter((t) => chip === "ALL" || t.status === chip),
+      ps: (chip === "ALL" || chip === "NONE") && !cond ? ps : [],
+      ts: chip === "NONE" ? [] : ts.filter((t) => (chip === "ALL" || t.status === chip) && (!cond || t.condition === cond)),
     };
-  }, [pieces.data, tags.data, chip, q]);
+  }, [pieces.data, tags.data, chip, q, cond]);
   return (
     <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
       <header className="hdr">
@@ -78,6 +79,12 @@ export function MobileDeadStock({ onBack, onOpen }: { onBack: () => void; onOpen
         <div className="chips" style={{ flex: "none" }}>
           {CHIPS.map(([k, label]) => (
             <button key={k} className={`chip${chip === k ? " on" : ""}`} aria-pressed={chip === k} onClick={() => setChip(k)}>{label}</button>
+          ))}
+        </div>
+        <div className="chips" style={{ flex: "none" }}>
+          <button className={`chip${cond == null ? " on" : ""}`} aria-pressed={cond == null} onClick={() => setCond(null)}>Any condition</button>
+          {DS_CONDITIONS.map((k) => (
+            <button key={k} className={`chip${cond === k ? " on" : ""}`} aria-pressed={cond === k} onClick={() => setCond(k)}>{conditionLabel(k)}</button>
           ))}
         </div>
         {pieces.isLoading || tags.isLoading ? <div style={{ color: "var(--mut)" }}>Loading...</div> : null}
@@ -100,7 +107,7 @@ export function MobileDsDetail({ dsNo, onBack }: { dsNo: string; onBack: () => v
         <div className="hdr-row" style={{ marginTop: 2 }}><div className="scr-title">{dsNo}</div></div>
       </header>
       <div className="hz-scroll" style={{ flex: 1, overflowY: "auto", padding: 14, paddingBottom: 40 }}>
-        <DsDetailBody dsNo={dsNo} />
+        <DsDetailBody dsNo={dsNo} big />
       </div>
     </div>
   );

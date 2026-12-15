@@ -1,13 +1,17 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
 import { Modal } from '../../../vendor/scm/components/Modal';
 import { usePrompt } from '../../../vendor/scm/components/PromptDialog';
 import { useConfirm } from '../../../vendor/scm/components/ConfirmDialog';
 import { LineRackSelect } from '../../../vendor/scm/components/LineRackSelect';
 import {
-  dsPath, fmtSen, useDsAllocate, useDsCandidates, useDsChangeRack, useDsEditValue, useDsRelease, type DsTag, type DeadWhy, type WhyDoc,
+  conditionLabel, dsPath, fmtSen, DS_CONDITIONS, useDsAllocate, useDsCandidates, useDsChangeRack, useDsCondition, useDsEditValue, useDsRelease,
+  useDsReturnToSupplier, type DsCondition, type DsTag, type DeadWhy, type WhyDoc,
 } from '../../../vendor/scm/lib/dead-stock-queries';
+import { useStockAdjustment } from '../../../vendor/scm/lib/stock-queries';
+
+type Size = 'sm' | 'md' | 'lg';
 
 /** A DS number, always a link to its own page (owner 2026-12-15). */
 export const DsLink = ({ dsNo }: { dsNo: string }) => (
@@ -15,7 +19,7 @@ export const DsLink = ({ dsNo }: { dsNo: string }) => (
 );
 
 /** Edit the value of one DS piece: new unit cost + reason, audited server-side. */
-export function EditValueButton({ tag }: { tag: DsTag }) {
+export function EditValueButton({ tag, size = 'sm' }: { tag: DsTag; size?: Size }) {
   const prompt = usePrompt();
   const edit = useDsEditValue();
   if (tag.status === 'SHIPPED' || tag.status === 'VOID') return null;
@@ -37,18 +41,18 @@ export function EditValueButton({ tag }: { tag: DsTag }) {
     if (reason == null) return;
     edit.mutate({ dsNo: tag.dsNo, unitCostSen: Math.round(Number(cost.trim()) * 100), reason: reason.trim() });
   };
-  return <Button variant="ghost" size="sm" onClick={() => void run()} disabled={edit.isPending}>Edit value</Button>;
+  return <Button variant="ghost" size={size} onClick={() => void run()} disabled={edit.isPending}>Edit value</Button>;
 }
 
 /** Move a DS piece to another real rack of the warehouse it is in. */
-export function ChangeRackButton({ tag }: { tag: DsTag }) {
+export function ChangeRackButton({ tag, size = 'sm' }: { tag: DsTag; size?: Size }) {
   const [open, setOpen] = useState(false);
   const [rackId, setRackId] = useState<string | null>(tag.rackId);
   const move = useDsChangeRack();
   if (tag.onHand <= 0 || !tag.warehouseId) return null;
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => { setRackId(tag.rackId); setOpen(true); }}>Change rack</Button>
+      <Button variant="ghost" size={size} onClick={() => { setRackId(tag.rackId); setOpen(true); }}>Change rack</Button>
       {open && (
         <Modal title={`Change rack of ${tag.dsNo}`} onClose={() => setOpen(false)} width="min(440px, 100%)">
           <p style={{ margin: 0, fontSize: 'var(--fs-13)' }}>In {tag.warehouseCode ?? 'its warehouse'}, now on {tag.rackLabel ?? 'no rack'}.</p>
@@ -67,7 +71,7 @@ export function ChangeRackButton({ tag }: { tag: DsTag }) {
 }
 
 /** Allocate a FREE DS piece to one order line, or release it (owner 2026-12-15: from the DS side only). */
-export function AllocateButton({ tag }: { tag: DsTag }) {
+export function AllocateButton({ tag, size = 'sm' }: { tag: DsTag; size?: Size }) {
   const [open, setOpen] = useState(false);
   const confirm = useConfirm();
   const release = useDsRelease();
@@ -75,16 +79,21 @@ export function AllocateButton({ tag }: { tag: DsTag }) {
   const cands = useDsCandidates(open ? tag.dsNo : null);
   if (tag.matchedBy === 'hand') {
     return (
-      <Button variant="ghost" size="sm" disabled={release.isPending} onClick={() => void (async () => {
+      <Button variant="ghost" size={size} disabled={release.isPending} onClick={() => void (async () => {
         const ok = await confirm({ title: `Release ${tag.dsNo} from ${tag.soDocNo ?? 'its order'}?`, body: 'The piece goes back to FREE and MRP plans again.', confirmLabel: 'Release' });
         if (ok) release.mutate({ dsNo: tag.dsNo });
       })()}>Release</Button>
     );
   }
   if (tag.status !== 'FREE') return null;
+  if (tag.condition === 'DAMAGED') return <Button variant="ghost" size={size} disabled title="A damaged piece is not given to orders. Change its condition first.">Allocate to SO</Button>;
+  const openIt = async () => {
+    if (tag.condition === 'MINOR_DEFECT' && !(await confirm({ title: `${tag.dsNo} has a minor defect`, body: 'Make sure the customer accepts the piece as it is before you allocate it.', confirmLabel: 'Continue' }))) return;
+    setOpen(true);
+  };
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>Allocate to SO</Button>
+      <Button variant="ghost" size={size} onClick={() => void openIt()}>Allocate to SO</Button>
       {open && (
         <Modal title={`Allocate ${tag.dsNo} to a sales order`} onClose={() => setOpen(false)} width="min(760px, 100%)">
           <p style={{ margin: 0, fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
@@ -137,11 +146,74 @@ export function WhyCell({ why }: { why: readonly DeadWhy[] | undefined }) {
         <span key={w.cause}>
           {w.cause}
           {w.docs.map((d) => {
-            const to = WHY_PATH[d.type]?.(d) ?? null;
+            const to = WHY_PATH[d.type](d);
             return <span key={`${d.type}-${d.no}`}> · {to ? <Link to={to}>{d.no}</Link> : d.no}</span>;
           })}
         </span>
       ))}
     </span>
   );
+}
+
+/** Set GOOD / MINOR_DEFECT / DAMAGED on a DS piece; audited server-side. */
+export function ConditionSelect({ tag, size = 'sm' }: { tag: DsTag; size?: Size }) {
+  const set = useDsCondition();
+  const prompt = usePrompt();
+  if (tag.status === 'SHIPPED' || tag.status === 'VOID') return <span>{conditionLabel(tag.condition)}</span>;
+  const change = async (next: DsCondition) => {
+    if (next === tag.condition) return;
+    const note = await prompt({ title: `${tag.dsNo}: ${conditionLabel(next)}`, placeholder: 'What is wrong with it, or what was fixed (optional)', confirmLabel: 'Save condition' });
+    if (note == null) return;
+    set.mutate({ dsNo: tag.dsNo, condition: next, note: note.trim() });
+  };
+  return (
+    <select aria-label={`Condition of ${tag.dsNo}`} value={tag.condition} disabled={set.isPending}
+      style={{ fontSize: size === 'lg' ? 'var(--fs-15)' : 'var(--fs-13)', padding: size === 'lg' ? '10px 8px' : '2px 4px' }}
+      onChange={(e) => void change(e.target.value as DsCondition)}>
+      {DS_CONDITIONS.map((c) => <option key={c} value={c}>{conditionLabel(c)}</option>)}
+    </select>
+  );
+}
+
+/** Write a DS piece off: one stock adjustment (-1) at the piece's lot cost. Refused while an order holds it. */
+export function WriteOffButton({ tag, size = 'sm' }: { tag: DsTag; size?: Size }) {
+  const prompt = usePrompt();
+  const navigate = useNavigate();
+  const post = useStockAdjustment();
+  if (tag.status === 'SHIPPED' || tag.status === 'VOID' || !tag.warehouseId) return null;
+  if (tag.status === 'MATCHED') return <Button variant="ghost" size={size} disabled title={`Allocated to ${tag.soDocNo ?? 'an order'}. Release it first.`}>Write off</Button>;
+  const run = async () => {
+    const reason = await prompt({
+      title: `Write off ${tag.dsNo}?`,
+      body: `Posts a stock adjustment taking 1 piece out of ${tag.warehouseCode ?? 'stock'} at ${fmtSen(tag.unitCostSen)}. Give the reason.`,
+      validate: (v) => (v.trim() ? null : 'A reason is required.'),
+      confirmLabel: 'Write off',
+    });
+    if (reason == null || !tag.warehouseId) return;
+    post.mutate({
+      warehouseId: tag.warehouseId, notes: `Write off ${tag.dsNo}: ${reason.trim()}`,
+      lines: [{ itemCode: tag.itemCode, productName: tag.productName ?? undefined, qty: -1, reasonCode: tag.condition === 'DAMAGED' ? 'DAMAGE' : 'WRITEOFF',
+        batchNo: tag.dsNo, variantKey: tag.variantKey, rackId: tag.rackId, notes: reason.trim() }],
+    }, { onSuccess: (r) => navigate(`/scm/stock-adjustments/${encodeURIComponent(r.id)}`) });
+  };
+  return <Button variant="ghost" size={size} disabled={post.isPending} onClick={() => void run()}>Write off</Button>;
+}
+
+/** Return a DS piece to its supplier through the purchase return flow. Disabled, with the reason, when no PO is traceable. */
+export function ReturnToSupplierButton({ tag, size = 'sm' }: { tag: DsTag; size?: Size }) {
+  const confirm = useConfirm();
+  const navigate = useNavigate();
+  const ret = useDsReturnToSupplier();
+  if (tag.status === 'SHIPPED' || tag.status === 'VOID') return null;
+  if (tag.returnBlock || !tag.returnPo) return <Button variant="ghost" size={size} disabled title={tag.returnBlock ?? 'No purchase order to return against.'}>Return to supplier</Button>;
+  const po = tag.returnPo;
+  const run = async () => {
+    const ok = await confirm({
+      title: `Return ${tag.dsNo} to the supplier?`,
+      body: `The DS number comes off the piece (it goes back to batch ${po.poNo}), then the purchase return for ${po.poNo} opens. Save the return there to send it back.`,
+      confirmLabel: 'Continue',
+    });
+    if (ok) ret.mutate({ dsNo: tag.dsNo }, { onSuccess: (r) => navigate(`/scm/purchase-returns/new?poId=${encodeURIComponent(r.poId)}`) });
+  };
+  return <Button variant="ghost" size={size} disabled={ret.isPending} onClick={() => void run()}>Return to supplier</Button>;
 }

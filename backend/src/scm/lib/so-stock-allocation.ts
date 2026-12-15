@@ -644,7 +644,7 @@ async function runSoStockAllocation(
     let sofaStock: SofaBatchStock | null = null;
     let sofaDsMembers = new Map<string, DsMember[]>();
     if (sofaLineRecs.length > 0) {
-      const v = virtualizeSofaStock(await loadSofaBatchStock(sb, [...new Set(sofaLineRecs.map((s) => s.item_code))]), dsInfo.setKeyByDs, new Set(dsInfo.handByDs.keys()));
+      const v = virtualizeSofaStock(await loadSofaBatchStock(sb, [...new Set(sofaLineRecs.map((s) => s.item_code))]), dsInfo.setKeyByDs, new Set([...dsInfo.handByDs.keys(), ...dsInfo.damaged]));
       sofaStock = v.stock;
       sofaDsMembers = v.members;
     }
@@ -702,6 +702,11 @@ async function runSoStockAllocation(
     type TargetState = { status: 'READY' | 'PENDING' | 'PARTIAL'; qtyReady: number };
     const targetById = new Map<string, TargetState>();
     const remaining = new Map(onHandByBucket);
+    for (const l of dsInfo.lots) {
+      if (!dsInfo.damaged.has(l.dsNo)) continue;
+      const key = `${l.warehouseId}::${l.itemCode}::${variantTrackedCompany(l.companyId) ? canonicalVariantKey(l.variantKey) : l.variantKey}`;
+      remaining.set(key, Math.max(0, (remaining.get(key) ?? 0) - l.qty));
+    }
     const nonSellingBlockedDocs = new Set<string>();
     for (const n of boundNeeds) {
       if (allocGated.has(n.doc_no)) continue;
@@ -792,7 +797,7 @@ async function runSoStockAllocation(
         pooled: Math.max(0, (targetById.get(n.id)?.qtyReady ?? 0) - (dedicatedReady.get(n.id) ?? 0)),
         hand: handBatch.get(n.id) ?? null,
       })),
-      dsInfo.lots.filter((l) => !dsInfo.handByDs.has(l.dsNo)).map((l) => ({
+      dsInfo.lots.filter((l) => !dsInfo.handByDs.has(l.dsNo) && !dsInfo.damaged.has(l.dsNo)).map((l) => ({
         dsNo: l.dsNo, qty: l.qty,
         bucket: `${l.warehouseId}::${l.itemCode}::${variantTrackedCompany(l.companyId) ? canonicalVariantKey(l.variantKey) : l.variantKey}`,
       })),
@@ -818,7 +823,7 @@ async function runSoStockAllocation(
          for it, blank never matches — lib/houzs-sofa-set-binding.ts, shared
          with MRP. Company 2 keeps its rule unchanged: a covering batch (one
          batch covers the whole set), else each line by its PO's received_qty. */
-      const c1Virtual = hbInputs ? virtualizeDsLots(hbInputs.lots, dsInfo.setKeyByDs, new Set(dsInfo.handByDs.keys())) : null;
+      const c1Virtual = hbInputs ? virtualizeDsLots(hbInputs.lots.filter((l) => !l.batchNo || !dsInfo.damaged.has(l.batchNo)), dsInfo.setKeyByDs, new Set(dsInfo.handByDs.keys())) : null;
       const c1SetBind: Map<string, SofaSetBind> = hbInputs && c1Virtual
         ? bindHouzsSofaSets({
           sets: [...setLines.entries()]

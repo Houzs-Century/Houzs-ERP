@@ -25,7 +25,8 @@
 --      set_key groups the pieces of one sofa set (the source batch they were relabelled from)
 --      so MRP can still match a whole set from one dye lot. so_item_id: a sales-order line staff
 --      allocated this piece to by hand (Allocate DS on the order); the allocator gives the piece
---      to that line first and to no other order until it is released.
+--      to that line first and to no other order until it is released. condition: GOOD /
+--      MINOR_DEFECT / DAMAGED; a DAMAGED piece is never given to an order by MRP or the allocator.
 --   2. scm.stock_transfer_lines.relabel_batch_no: the line moves one unit out of its source
 --      batch and brings it in under this batch (the DS number). The source and destination
 --      warehouse may be the same.
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS scm.dead_stock_tags (
   voided_at        timestamptz,
   printed_at       timestamptz,
   print_count      integer     NOT NULL DEFAULT 0,
+  condition        text        NOT NULL DEFAULT 'GOOD' CHECK (condition IN ('GOOD', 'MINOR_DEFECT', 'DAMAGED')),
   so_item_id       uuid,
   allocated_at     timestamptz,
   allocated_by     uuid,

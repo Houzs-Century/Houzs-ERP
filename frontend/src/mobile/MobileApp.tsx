@@ -572,6 +572,8 @@ function MobileAppInner() {
         return MODULE_CONFIGS["members"]
           ? setScreen({ t: "module", key: "members", title: "Members" })
           : setScreen({ t: "tab" });
+      case "ds_number":
+        return setScreen({ t: "ds-detail", dsNo: nav.dsNo });
     }
   };
 

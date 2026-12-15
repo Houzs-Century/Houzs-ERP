@@ -12,7 +12,12 @@ export type DsTag = {
   sourceBatchNo: string | null; sourceDocType: string; sourceDocId: string; sourceDocNo: string;
   soDocNo: string | null; soItemId: string | null; matchedBy: 'allocator' | 'hand' | null;
   doNo: string | null; doId: string | null; printedAt: string | null; printCount: number; createdAt: string; voidReason: string | null;
+  condition: DsCondition; returnPo: { id: string; poNo: string } | null; returnBlock: string | null;
 };
+
+export const DS_CONDITIONS = ['GOOD', 'MINOR_DEFECT', 'DAMAGED'] as const;
+export type DsCondition = (typeof DS_CONDITIONS)[number];
+export const conditionLabel = (c: DsCondition): string => (c === 'MINOR_DEFECT' ? 'Minor defect' : c === 'DAMAGED' ? 'Damaged' : 'Good');
 
 export type DsHistoryRow = {
   at: string; type: string; qty: number; warehouseCode: string | null;
@@ -78,8 +83,8 @@ function useDsWrite<V>(path: (v: V) => string, body: (v: V) => unknown) {
   return useMutation({
     mutationFn: (v: V) => authedFetch<{ ok: true; rackError?: string }>(path(v), { method: 'POST', body: JSON.stringify(body(v)) }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: DS_KEY });
-      qc.invalidateQueries({ queryKey: ['inventory'] });
+      void qc.invalidateQueries({ queryKey: DS_KEY });
+      void qc.invalidateQueries({ queryKey: ['inventory'] });
     },
     onError: writeFailed,
   });
@@ -89,6 +94,7 @@ export const useDsChangeRack = () => useDsWrite<{ dsNo: string; rackId: string |
 export const useDsEditValue = () => useDsWrite<{ dsNo: string; unitCostSen: number; reason: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/value`, (v) => ({ unitCostSen: v.unitCostSen, reason: v.reason }));
 export const useDsAllocate = () => useDsWrite<{ dsNo: string; soItemId: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/allocate`, (v) => ({ soItemId: v.soItemId }));
 export const useDsRelease = () => useDsWrite<{ dsNo: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/release`, () => ({}));
+export const useDsCondition = () => useDsWrite<{ dsNo: string; condition: DsCondition; note: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/condition`, (v) => ({ condition: v.condition, note: v.note }));
 export const useDsMarkPrinted = () => useDsWrite<{ dsNos: string[] }>(() => '/dead-stock/tags/printed', (v) => ({ dsNos: v.dsNos }));
 
 /** The page of one DS number; the sticker QR carries this full URL. */
@@ -114,3 +120,16 @@ export const fmtSen = (sen: number | null | undefined): string =>
 
 /** A DS batch number (`HC-DS001`, `2990-DS014`); mirrors backend lib/dead-stock-tags.ts isDsBatch. */
 export const isDsBatch = (b: string | null | undefined): boolean => /(?:^|-)DS(\d{3,})$/i.test((b ?? '').trim());
+
+/** Take the DS number off a piece (back to its PO batch) so the purchase return can draw it. */
+export function useDsReturnToSupplier() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { dsNo: string }) => authedFetch<{ ok: true; poId: string; poNo: string }>(`/dead-stock/tags/${encodeURIComponent(v.dsNo)}/return-to-supplier`, { method: 'POST', body: '{}' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: DS_KEY });
+      void qc.invalidateQueries({ queryKey: ['inventory'] });
+    },
+    onError: writeFailed,
+  });
+}

@@ -40,7 +40,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { computeVariantKey } from '../../vendor/shared/variant-key';
+import { computeVariantKey, type VariantAttrs } from '../../vendor/shared/variant-key';
 import { fetchLastCost, type DsTag } from '../../vendor/scm/lib/dead-stock-queries';
 import { useDsPrint } from '../../vendor/scm/lib/ds-print';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
@@ -696,9 +696,9 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   const [resultOpen, setResultOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const [warehouseId, setWarehouseId] = useState<string>(existing?.warehouse_id ?? (useSearchParams()[0].get('wh') ?? ''));
-  const [notes, setNotes] = useState<string>(existing?.notes ?? '');
   const [params] = useSearchParams();
+  const [warehouseId, setWarehouseId] = useState<string>(existing?.warehouse_id ?? (params.get('wh') ?? ''));
+  const [notes, setNotes] = useState<string>(existing?.notes ?? '');
   const addStockMode = !existing && params.get('mode') === 'addstock';
   const rekeyParam = existing ? null : params.get('rekey');
   const dsLine = (): LineDraft => (addStockMode ? { ...blankLine(), giveDs: true, reasonCode: 'FOUND' } : blankLine());
@@ -762,7 +762,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   useEffect(() => {
     for (const l of lines) {
       if (!l.giveDs || l.rekeyOf || !l.itemCode || l.qty <= 0 || (l.costRm != null && !l.costAuto)) continue;
-      const vk = l.itemGroup === 'sofa' || l.itemGroup === 'bedframe' ? computeVariantKey(l.itemGroup, l.variants as never) : '';
+      const vk = computeVariantKey(l.itemGroup, l.variants as VariantAttrs);
       const ask = `${l.itemCode}|${vk}`;
       if (costAsked.current.get(l._key) === ask) continue;
       costAsked.current.set(l._key, ask);

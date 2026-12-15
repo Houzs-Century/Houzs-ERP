@@ -471,6 +471,7 @@ scm.use("/stock-transfers/*", scmAreaGuard("scm.warehouse.transfers", {
 }));
 scm.route("/stock-transfers", stockTransfers);
 scm.use("/dead-stock/tags/:dsNo/value", scmAreaGuard("scm.warehouse.adjustments"));
+scm.use("/dead-stock/tags/:dsNo/return-to-supplier", scmAreaGuard("scm.warehouse.transfers"));
 scm.use("/dead-stock/*", scmAreaGuard("scm.warehouse.inventory", { readBypass: isSalesDirectorUser }));
 scm.route("/dead-stock", deadStock);
 scm.use("/stock-takes/*", scmAreaGuard("scm.warehouse.stock_take"));

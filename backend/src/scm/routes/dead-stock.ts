@@ -17,6 +17,9 @@
 //   GET  /tags/:dsNo/candidates order lines the piece can be allocated to
 //   POST /tags/:dsNo/allocate  give the piece to one sales-order line by hand
 //   POST /tags/:dsNo/release   undo that
+//   POST /tags/:dsNo/condition GOOD / MINOR_DEFECT / DAMAGED, audited
+//   POST /tags/:dsNo/return-to-supplier  take the DS number off (back to its
+//                              PO batch) so the purchase return can draw it
 // Status is worked out from the stock, never stored: on hand + an order line
 // stands on it (allocated_batch_no) or holds it by hand = MATCHED; on hand
 // otherwise = FREE; gone through a DO = SHIPPED; gone any other way (written
@@ -34,7 +37,8 @@ import { dsStatusOf, type DsStatus } from '../lib/dead-stock-status';
 import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
 import { canonicalVariantKey, computeVariantKey } from '../shared';
 import { effectiveSoDelivery } from '../shared/effective-delivery';
-import { isDsBatch } from '../lib/dead-stock-tags';
+import { isDsBatch, isDsCondition, type DsCondition } from '../lib/dead-stock-tags';
+import { createStockTransfer } from './stock-transfers';
 import { isConsignmentLotSource } from '../lib/inventory-movements';
 import { cachedDeadStockRows } from './procurement-overview';
 import { loadDeadWhy, firstSeenDead, wantedLines, type PieceSource, type WantedLine } from '../lib/dead-stock-pieces';
@@ -49,14 +53,14 @@ export const deadStock = new Hono<{ Bindings: Env; Variables: Variables }>();
 deadStock.use('*', supabaseAuth);
 
 const TAG_COLS = 'id, company_id, ds_no, item_code, variant_key, product_name, warehouse_id, rack_id, source_batch_no, set_key, '
-  + 'source_doc_type, source_doc_id, source_doc_no, status, void_reason, voided_at, printed_at, print_count, so_item_id, allocated_at, created_at';
+  + 'source_doc_type, source_doc_id, source_doc_no, status, void_reason, voided_at, printed_at, print_count, so_item_id, allocated_at, created_at, condition';
 const AUDIT_CLIENT = 'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId';
 
 type TagRow = {
   id: string; company_id: number; ds_no: string; item_code: string; variant_key: string; product_name: string | null;
   warehouse_id: string; rack_id: string | null; source_batch_no: string | null; set_key: string | null;
   source_doc_type: string; source_doc_id: string; source_doc_no: string; status: string; void_reason: string | null;
-  voided_at: string | null; printed_at: string | null; print_count: number; so_item_id: string | null; allocated_at: string | null; created_at: string;
+  voided_at: string | null; printed_at: string | null; print_count: number; so_item_id: string | null; allocated_at: string | null; created_at: string; condition: string;
 };
 type LotRow = { batch_no: string; warehouse_id: string; qty_remaining: number; unit_cost_sen: number | null };
 type MoveRow = {
@@ -73,7 +77,17 @@ export type DsTagView = {
   sourceBatchNo: string | null; sourceDocType: string; sourceDocId: string; sourceDocNo: string;
   soDocNo: string | null; soItemId: string | null; matchedBy: 'allocator' | 'hand' | null;
   doNo: string | null; doId: string | null; printedAt: string | null; printCount: number; createdAt: string; voidReason: string | null;
+  condition: DsCondition; returnPo: { id: string; poNo: string } | null; returnBlock: string | null;
 };
+
+function returnOf(t: TagRow, status: DsStatus, soDocNo: string | null, poByNo: ReadonlyMap<string, string>): { returnPo: { id: string; poNo: string } | null; returnBlock: string | null } {
+  const poId = t.source_batch_no ? poByNo.get(t.source_batch_no) ?? null : null;
+  const returnPo = poId && t.source_batch_no ? { id: poId, poNo: t.source_batch_no } : null;
+  if (!returnPo) return { returnPo: null, returnBlock: t.source_doc_type === 'ADJUSTMENT' ? 'Added by a stock adjustment: no purchase order to return it against.' : 'No purchase order is traceable for this piece.' };
+  if (status === 'MATCHED') return { returnPo, returnBlock: `Allocated to ${soDocNo ?? 'an order'}. Release it first.` };
+  if (status !== 'FREE') return { returnPo, returnBlock: `It is ${status}, not in stock.` };
+  return { returnPo, returnBlock: null };
+}
 
 async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promise<{ views: DsTagView[]; moves: MoveRow[] } | Error> {
   const scope = companyIdScope(companyId);
@@ -117,6 +131,11 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
     if (!r.error) for (const x of r.data) rackWh.set(x.id, x.warehouse_id);
   }
 
+  const srcBatches = [...new Set(tags.map((t) => t.source_batch_no).filter((b): b is string => !!b))];
+  const pos = await chunkIn<{ id: string; po_number: string }>(srcBatches, (b, f, t) => db.from('purchase_orders', scope)
+    .select('id, po_number').in('po_number', b).order('id').range(f, t));
+  const poByNo = new Map((pos.error ? [] : pos.data).map((p) => [p.po_number, p.id]));
+
   const views = tags.map((t): DsTagView => {
     const open = lots.data.filter((l) => l.batch_no === t.ds_no);
     const onHand = open.reduce((n, l) => n + Number(l.qty_remaining), 0);
@@ -140,6 +159,8 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
       soDocNo: line?.doc_no ?? null, soItemId: line?.id ?? null, matchedBy: handLine ? 'hand' : allocLine ? 'allocator' : null,
       doNo: st.status === 'SHIPPED' ? lastOut?.source_doc_no ?? null : null, doId: st.status === 'SHIPPED' ? lastOut?.source_doc_id ?? null : null,
       printedAt: t.printed_at, printCount: Number(t.print_count ?? 0), createdAt: t.created_at, voidReason: t.void_reason,
+      condition: isDsCondition(t.condition) ? t.condition : 'GOOD',
+      ...returnOf(t, st.status, line?.doc_no ?? null, poByNo),
     };
   });
   return { views, moves: moves.data };
@@ -169,9 +190,6 @@ export type DeadPieceView = {
   why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
 };
 
-/** Dead pieces without a DS number (the Stock health dead list, split per open
- *  lot, oldest first up to the dead quantity), each with its batch and the racks
- *  the rack ledger has that item on in that warehouse. */
 deadStock.get('/pieces', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
@@ -253,7 +271,6 @@ deadStock.get('/pieces', async (c) => {
   return c.json({ pieces, ds });
 });
 
-/** Every DS number shown on an order line, for the SO list / detail / MRP / picking list: number -> rack + warehouse. */
 deadStock.get('/lookup', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
@@ -479,6 +496,7 @@ deadStock.post('/tags/:dsNo/allocate', async (c) => {
   const out = await loadViews(db, co.companyId, [tag]);
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   const view = out.views[0]!;
+  if (view.condition === 'DAMAGED') return c.json({ error: 'damaged', message: `${tag.ds_no} is marked DAMAGED. Change its condition first if it can still be sold.` }, 409);
   if (view.status !== 'FREE' && !(view.status === 'MATCHED' && view.soItemId === soItemId)) {
     return c.json({ error: 'not_free', message: `${tag.ds_no} is ${view.status}${view.soDocNo ? ` (${view.soDocNo})` : ''}. Only a FREE piece can be allocated.` }, 409);
   }
@@ -521,9 +539,69 @@ deadStock.post('/tags/:dsNo/release', async (c) => {
   return c.json({ ok: true });
 });
 
+deadStock.post('/tags/:dsNo/condition', async (c) => {
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  let body: { condition?: unknown; note?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  if (!isDsCondition(body.condition)) return c.json({ error: 'bad_condition', message: 'Pick GOOD, MINOR_DEFECT or DAMAGED.' }, 400);
+  const next = body.condition;
+  const note = typeof body.note === 'string' ? body.note.trim() : '';
+  const tag = await oneTag(c, co.companyId, c.req.param('dsNo'));
+  if (tag instanceof Error) return c.json({ error: 'load_failed', reason: tag.message }, 500);
+  if (!tag) return c.json(NOT_THIS_COMPANY, 404);
+  if (tag.condition === next) return c.json({ ok: true, unchanged: true });
+  const db = scmDb(c);
+  if (next === 'DAMAGED') {
+    const out = await loadViews(db, co.companyId, [tag]);
+    if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
+    if (out.views[0]!.matchedBy === 'hand') return c.json({ error: 'allocated', message: `${tag.ds_no} is allocated to ${out.views[0]!.soDocNo ?? 'an order'} by hand. Release it first.` }, 409);
+  }
+  const pf = await assertAuditWritable(db.unscoped(AUDIT_CLIENT), { entityType: 'DS_NUMBER', entityId: tag.id, action: 'UPDATE', companyId: co.companyId });
+  if (!pf.ok) return c.json(auditUnavailableBody(), 409);
+  const { error } = await db.from('dead_stock_tags', companyIdScope(co.companyId)).update({ condition: next }).eq('id', tag.id);
+  if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
+  await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
+    entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
+    note: note ? `Condition: ${note}` : undefined, fieldChanges: compactChanges([fieldChange('condition', tag.condition, next)]),
+  });
+  await recomputeAfter(c, 'ds-condition');
+  return c.json({ ok: true });
+});
+
+deadStock.post('/tags/:dsNo/return-to-supplier', async (c) => {
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const tag = await oneTag(c, co.companyId, c.req.param('dsNo'));
+  if (tag instanceof Error) return c.json({ error: 'load_failed', reason: tag.message }, 500);
+  if (!tag) return c.json(NOT_THIS_COMPANY, 404);
+  const db = scmDb(c);
+  const out = await loadViews(db, co.companyId, [tag]);
+  if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
+  const view = out.views[0]!;
+  if (view.returnBlock || !view.returnPo || !view.warehouseId) return c.json({ error: 'cannot_return', message: `${tag.ds_no}: ${view.returnBlock ?? 'not in stock.'}` }, 409);
+  const res = await createStockTransfer(c, {
+    fromWarehouseId: view.warehouseId, toWarehouseId: view.warehouseId,
+    notes: `${tag.ds_no} back to ${view.returnPo.poNo} for a purchase return`,
+    items: [{ unDs: true, itemCode: tag.item_code, productName: tag.product_name, variantKey: tag.variant_key, qty: 1, batchNo: tag.ds_no, relabelTo: view.returnPo.poNo, rackId: view.rackId }],
+  });
+  if (res.status !== 201) return c.json(res.body, res.status);
+  const { error } = await db.from('dead_stock_tags', companyIdScope(co.companyId))
+    .update({ status: 'VOID', void_reason: `Back to ${view.returnPo.poNo} for a purchase return`, voided_at: new Date().toISOString() }).eq('id', tag.id);
+  if (error) return c.json({ error: 'void_failed', reason: error.message }, 500);
+  await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
+    entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
+    note: `Returned to supplier: DS number taken off, piece back on ${view.returnPo.poNo}`, fieldChanges: compactChanges([fieldChange('status', 'ACTIVE', 'VOID')]),
+  });
+  return c.json({ ok: true, poId: view.returnPo.id, poNo: view.returnPo.poNo, transfer: res.body });
+});
+
 async function recomputeAfter(c: Ctx, reason: string): Promise<void> {
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(scmDb(c).unscoped('library hand-off: the B2C allocation walker is a system-wide recompute across both companies by design'), reason);
-  } catch (e) { /* eslint-disable-next-line no-console */ console.error(`[so-allocation] ${reason} failed:`, e); }
+  } catch (e) {
+    // eslint-disable-next-line no-console -- a failed recompute must not fail the write; the log is the trace
+    console.error(`[so-allocation] ${reason} failed:`, e);
+  }
 }
