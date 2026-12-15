@@ -125,7 +125,7 @@ export function SoStockPill({ line }: { line: SoLineSourceFields }) {
       {line.transfer_pending && (
         <span
           data-testid="transfer-pending-note"
-          className="text-[9px] font-semibold uppercase leading-tight tracking-wide text-warning-text"
+          className="whitespace-normal text-[9px] font-semibold uppercase leading-tight tracking-wide text-warning-text"
           title={transferPendingSentence(line.transfer_pending)}
         >
           Transfer not received

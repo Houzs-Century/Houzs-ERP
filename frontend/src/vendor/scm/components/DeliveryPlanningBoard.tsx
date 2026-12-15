@@ -190,7 +190,7 @@ export function TypeChip({ order }: { order: PlanningOrder }) {
             background: 'rgba(180, 120, 20, 0.14)', color: '#8a5a00',
             fontFamily: 'var(--font-button)', fontSize: 'var(--fs-10)',
             fontWeight: 700, letterSpacing: '0.06em',
-            textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'nowrap',
+            textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'normal',
           }}
         >
           Transfer not received
