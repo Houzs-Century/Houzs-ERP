@@ -4,9 +4,9 @@ import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-m
 import { RefreshCw } from "lucide-react";
 import { Section } from "../../../components/DetailLayout";
 import { LORRY_ICON_PX, LORRY_OFF_COLOR, lorryTopIconUrl } from "../lib/lorry-icon";
-import { todayMY } from "../../../../../shared/src/vendor/shared/format";
+import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
 import {
-  DIRECTIONS_POLL_MS, STALE_AFTER_MIN, aboutDuration, arrivalMinutes, clockMy, closedLine, minutesSince,
+  DIRECTIONS_POLL_MS, STALE_AFTER_MIN, aboutDuration, arrivalMinutes, closedLine, minutesSince,
   progressStep, stopsBefore, useSoLiveLorries, type LiveDo, type MapPoint, type TrackedDo,
 } from "../lib/so-live-lorries";
 
@@ -42,8 +42,8 @@ function Chip({ k }: { k: string }) {
 function crewLine(d: TrackedDo): string {
   if (!d.lorry) return "";
   const parts = [d.lorry.plate ? `Lorry ${d.lorry.plate}` : null, d.lorry.driver ? `Driver ${d.lorry.driver}` : null];
-  if (d.state === "live" && d.live?.headingHere && d.departedAt) parts.push(`left ${clockMy(d.departedAt)}`);
-  else if (d.state === "live" && d.lorry.startedAt) parts.push(`started driving ${clockMy(d.lorry.startedAt)}`);
+  if (d.state === "live" && d.live?.headingHere && d.departedAt) parts.push(`left ${fmtTime(d.departedAt)}`);
+  else if (d.state === "live" && d.lorry.startedAt) parts.push(`started driving ${fmtTime(d.lorry.startedAt)}`);
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -195,7 +195,7 @@ function Status({ live, stale, road, nowMs, phone }: { live: LiveDo; stale: bool
   return (
     <div>
       {label}{big(aboutDuration(mins))}
-      <div className="text-[13px] font-semibold text-ink-secondary">Around {clockMy(road.data.at + mins * 60_000)} · {sub}</div>
+      <div className="text-[13px] font-semibold text-ink-secondary">Around {fmtTime(road.data.at + mins * 60_000)} · {sub}</div>
       <div className="text-[13px] text-ink-secondary">{body}</div>
       <div className="mt-2 text-[12px] text-ink-muted">
         Road route in normal traffic, updated {minutesSince(new Date(road.data.at).toISOString(), nowMs)} min ago. Lorry position {posAge} min ago.

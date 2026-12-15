@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { fmtDate, fmtTime } from '../../../../../shared/src/vendor/shared/format';
 import { authedFetch } from './authed-fetch';
 
 export type MapPoint = { lat: number; lng: number };
@@ -35,26 +36,11 @@ export function useSoLiveLorries(docNo: string) {
   });
 }
 
-const TZ = 'Asia/Kuala_Lumpur';
 
 /** Whole minutes from `iso` to `nowMs`, never negative. PURE. */
 export function minutesSince(iso: string, nowMs: number): number {
   const ms = nowMs - Date.parse(iso);
   return Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 60_000)) : 0;
-}
-
-/** "11:40am" in Malaysia time. PURE. */
-export function clockMy(iso: string | number): string {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(new Date(iso));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  return `${get('hour')}:${get('minute')}${get('dayPeriod').toLowerCase().replace(/\./g, '').replace(/\s/g, '')}`;
-}
-
-/** "Tue, 16 Dec 2026" for a YYYY-MM-DD day or an instant, in Malaysia time. PURE. */
-export function dayMy(d: string): string {
-  const at = /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T12:00:00+08:00` : d;
-  return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-    .format(new Date(at)).replace(/^(\w+) /, '$1, ');
 }
 
 /** "About 25 min" / "About 1 h 20 min". PURE. */
@@ -76,11 +62,11 @@ export const stopsBefore = (n: number): string => `${n} stop${n === 1 ? '' : 's'
 
 /** What the status line under the DO number says for a DO without a live map. PURE. */
 export function closedLine(d: TrackedDo, today: string): string {
-  const slot = [d.date === today ? 'Today' : d.date ? dayMy(d.date) : null, d.timeRange].filter(Boolean).join(' · ');
+  const slot = [d.date === today ? 'Today' : d.date ? fmtDate(d.date) : null, d.timeRange].filter(Boolean).join(' · ');
   const plate = d.lorry?.plate ? `Lorry ${d.lorry.plate}` : 'The lorry';
   switch (d.state) {
-    case 'delivered': return `Delivered${d.deliveredAt ? ` on ${dayMy(d.deliveredAt)} at ${clockMy(d.deliveredAt)}` : ''}. Map closed.`;
-    case 'arrived': return `The driver tapped Arrived${d.arrivedAt ? ` at ${clockMy(d.arrivedAt)}` : ''}. The crew is at the customer’s address. Map closed.`;
+    case 'delivered': return `Delivered${d.deliveredAt ? ` on ${fmtDate(d.deliveredAt)} at ${fmtTime(d.deliveredAt)}` : ''}. Map closed.`;
+    case 'arrived': return `The driver tapped Arrived${d.arrivedAt ? ` at ${fmtTime(d.arrivedAt)}` : ''}. The crew is at the customer’s address. Map closed.`;
     case 'later': return `${slot ? `${slot}. ` : ''}The map opens on the delivery day, when the lorry starts driving.`;
     case 'unassigned': return `${slot ? `${slot}. ` : ''}No lorry is assigned to this DO yet. The map opens when its lorry starts driving.`;
     case 'before': return `${slot ? `${slot}. ` : ''}${plate} has not started driving today. The map opens by itself when it does.`;

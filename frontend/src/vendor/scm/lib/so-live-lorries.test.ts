@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  aboutDuration, arrivalMinutes, clockMy, closedLine, dayMy, minutesSince, progressStep, stopsBefore, type TrackedDo,
+  aboutDuration, arrivalMinutes, closedLine, minutesSince, progressStep, stopsBefore, type TrackedDo,
 } from "./so-live-lorries";
 
 const base: TrackedDo = {
@@ -17,10 +17,8 @@ describe("so-live-lorries formatting", () => {
     expect(aboutDuration(25)).toBe("About 25 min");
     expect(aboutDuration(120)).toBe("About 2 h");
   });
-  test("Malaysia clock and day", () => {
-    expect(clockMy("2026-12-15T03:40:00Z")).toBe("11:40am");
-    expect(clockMy("2026-12-15T04:35:00Z")).toBe("12:35pm");
-    expect(dayMy("2026-12-16")).toBe("Wed, 16 Dec 2026");
+  test("times and days use the one date rule, in Malaysia time", () => {
+    expect(closedLine({ ...base, state: "arrived", arrivedAt: "2026-12-15T04:35:00Z" }, "2026-12-15")).toContain("tapped Arrived at 12:35.");
   });
   test("minutes since never negative", () => {
     const now = Date.parse("2026-12-15T03:00:00Z");
@@ -33,9 +31,9 @@ describe("so-live-lorries formatting", () => {
   });
   test("closed lines follow the Penpot v2 copy", () => {
     expect(closedLine(base, "2026-12-15")).toBe("Today · 2pm – 4pm. Lorry VQE 9058 has not started driving today. The map opens by itself when it does.");
-    expect(closedLine({ ...base, state: "later", date: "2026-12-16" }, "2026-12-15")).toBe("Wed, 16 Dec 2026 · 2pm – 4pm. The map opens on the delivery day, when the lorry starts driving.");
-    expect(closedLine({ ...base, state: "delivered", deliveredAt: "2026-12-12T03:42:00Z" }, "2026-12-15")).toBe("Delivered on Sat, 12 Dec 2026 at 11:42am. Map closed.");
-    expect(closedLine({ ...base, state: "arrived", arrivedAt: "2026-12-15T03:05:00Z" }, "2026-12-15")).toContain("tapped Arrived at 11:05am");
+    expect(closedLine({ ...base, state: "later", date: "2026-12-16" }, "2026-12-15")).toBe("2026/12/16 · 2pm – 4pm. The map opens on the delivery day, when the lorry starts driving.");
+    expect(closedLine({ ...base, state: "delivered", deliveredAt: "2026-12-12T03:42:00Z" }, "2026-12-15")).toBe("Delivered on 2026/12/12 at 11:42. Map closed.");
+    expect(closedLine({ ...base, state: "arrived", arrivedAt: "2026-12-15T03:05:00Z" }, "2026-12-15")).toContain("tapped Arrived at 11:05");
   });
   test("progress step", () => {
     expect(progressStep(base)).toBe(0);
