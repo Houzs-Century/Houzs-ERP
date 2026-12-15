@@ -24,6 +24,7 @@ const FIELDS: Record<string, string> = {
   debtorCode: 'Customer code', debtorName: 'Customer', agent: 'Agent',
   phone: 'Phone', email: 'Email', soDate: 'SO date', status: 'Status',
   eventCommission: 'Event commission',
+  dsAllocated: 'DS number (dead stock)',
   paymentMethod: 'Payment method', depositSen: 'Deposit',
   processingDate: 'Processing date', customerSoNo: 'Ref No.',
   customerPo: 'Customer PO', customerState: 'State',

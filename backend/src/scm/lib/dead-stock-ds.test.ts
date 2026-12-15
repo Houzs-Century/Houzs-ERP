@@ -2,7 +2,7 @@
 // relabel transfer, the allocator and the Dead & Extra Stock page stand on.
 import { describe, expect, it } from 'vitest';
 import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots, zeroCostBatches, isBulkDsCategory, bulkBuckets } from './dead-stock-tags';
-import { dsBulkStatusOf, dsStatusOf } from './dead-stock-status';
+import { dsBulkStatusOf, dsStatusOf, revaluationSen } from './dead-stock-status';
 import { buildTransferPayload } from './stock-transfer-atomic';
 import { labelPooledDs } from './ds-pool-label';
 import { concreteDsFor, dsSetBatchOf, virtualizeDsLots, virtualizeSofaStock } from './ds-sofa-sets';
@@ -249,5 +249,13 @@ describe('bulk DS numbers carry a qty (owner 2026-12-16, option A)', () => {
     expect(dsBulkStatusOf({ voided: false, onHand: 475, matchedQty: 475, lastOutDocType: null })).toEqual({ status: 'MATCHED', freeQty: 0 });
     expect(dsBulkStatusOf({ voided: false, onHand: 475, matchedQty: 0, lastOutDocType: null })).toEqual({ status: 'FREE', freeQty: 475 });
     expect(dsBulkStatusOf({ voided: false, onHand: 0, matchedQty: 0, lastOutDocType: 'DO' })).toEqual({ status: 'SHIPPED', freeQty: 0 });
+  });
+});
+
+describe('Edit value posts the signed value change (owner 2026-12-16)', () => {
+  it('re-costing the remaining pieces gives new minus old, times what is left', () => {
+    expect(revaluationSen([{ unit_cost_sen: 50000, qty_remaining: 1 }], 20000)).toBe(-30000);
+    expect(revaluationSen([{ unit_cost_sen: 0, qty_remaining: 475 }], 100)).toBe(47500);
+    expect(revaluationSen([{ unit_cost_sen: 300, qty_remaining: 2 }, { unit_cost_sen: 100, qty_remaining: 3 }], 200)).toBe(100);
   });
 });
