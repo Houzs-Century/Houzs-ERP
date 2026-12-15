@@ -221,8 +221,8 @@ const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
 
 /** Same drag-to-resize table as New Stock Transfer (#6345); kept per browser in fin-adj-cw. */
 const LINE_WIDTHS: ColumnWidthSpec = {
-  defaults: ['200px', 'minmax(160px,1fr)', '90px', '120px', '190px', '110px', '170px', '200px', '130px', '40px'],
-  min: [120, 120, 70, 90, 120, 90, 120, 100, 100, 40],
+  defaults: ['170px', 'minmax(150px,1fr)', '80px', '100px', '150px', '80px', '130px', '120px', '110px', '40px'],
+  min: [120, 120, 70, 90, 120, 70, 120, 100, 100, 40],
   fit: [true, true, false, false, true, false, false, true, false, false],
   gap: 0,
   pad: 0,
