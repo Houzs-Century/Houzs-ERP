@@ -14,9 +14,9 @@ import {
 } from "../services/auth";
 import { clientIp } from "../middleware/rateLimit";
 import { writeAudit } from "../services/audit";
-import { posPinKeys, reservePosPinAttempt, settlePosPinSuccess } from "../services/posPinGuard";
+import { clearAttempts, posPinKeys, reserveAttempts, settleAttempts, staffKey, totpKey, type AttemptKey } from "../services/attemptGuard";
 import { authenticateDeviceToken } from "./pos-device";
-import { stepUpRefusal, targetPrivilegeRefusal } from "./lib/actor-grant-gate";
+import { stepUpRefusal, targetControlRefusal, targetPrivilegeRefusal } from "./lib/actor-grant-gate";
 import { posPinWriteRefusal, readPosPinStatus, setPosPinForUser } from "../services/posPin";
 import { getSupabaseService } from "../db/supabase";
 import { loadKpiUnitsByDoc } from "../scm/lib/kpi-units";
@@ -29,14 +29,13 @@ import type { FairProjectRow } from "../scm/lib/fair-options";
 import { activeCompanySql } from "../scm/lib/companyScope";
 import { pickReport, reportStaff } from "../scm/lib/salesScope";
 
-type Vars = { user?: { id: number }; companyId?: number; sessionOrigin?: string };
+type Vars = { user?: { id: number; impersonator?: { id: number } | null }; companyId?: number; sessionOrigin?: string };
 const pos = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 const isPin = (v: unknown): v is string => typeof v === "string" && /^\d{6}$/.test(v);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIMING_EQUALISER_HASH = "BF3yX+3ocRPnH9KBKydn5A==$5iHFIc7Z3t8/vEm8jA4GuwdjcaL5/yajl4dWitx/PBU=";
 const TOTP_CHALLENGE_TTL_SECONDS = 5 * 60;
-const WORKER_SUBREQUEST_IP = "2a06:98c0:3600::103";
 const ipOf = (c: { req: { header(name: string): string | undefined } }) => clientIp(c as Parameters<typeof clientIp>[0]);
 
 const gateCtx = (c: Context<{ Bindings: Env; Variables: Vars }>) => c as unknown as Context<{ Bindings: Env }>;
@@ -47,6 +46,34 @@ async function pairedTerminal(c: Context<{ Bindings: Env; Variables: Vars }>) {
   const asked = c.req.header("x-company-id");
   if (asked && Number(asked) !== t.company_id) return { refusal: c.json({ error: "device_company_mismatch" }, 403) };
   return { terminal: t };
+}
+
+async function guardRefusal(
+  c: Context<{ Bindings: Env; Variables: Vars }>,
+  keys: ReadonlyArray<AttemptKey>,
+  unavailable: string,
+  meta: Record<string, unknown>,
+): Promise<Response | null> {
+  let verdict;
+  try {
+    verdict = await reserveAttempts(c.env.DB, keys);
+  } catch (e) {
+    console.error("[pos] attempt guard unavailable", e);
+    return c.json({ error: unavailable, message: "PIN checks are unavailable right now. Try again shortly." }, 503);
+  }
+  for (const kind of verdict.newlyLocked) {
+    await writeAudit(c.env, {
+      action: kind === "company" ? "auth.pos_pin.company_throttled" : "auth.pos_pin.locked",
+      entityType: "pos_pin_guard",
+      entityId: null,
+      actorId: c.get("user")?.id ?? null,
+      summary: kind === "company" ? "POS PIN guesses across the company hit the cap; PIN sign-in paused for a minute" : `POS PIN ${kind} key locked after repeated wrong guesses`,
+      meta: { ...meta, kind },
+      ip: ipOf(c),
+    });
+  }
+  if (!verdict.allowed) return c.json({ error: "too_many_attempts", retryAfter: verdict.retryAfter }, 429);
+  return null;
 }
 
 pos.post("/pin-login", async (c) => {
@@ -62,16 +89,9 @@ pos.post("/pin-login", async (c) => {
   if (!isPin(pin)) return c.json({ error: "pin_invalid" }, 400);
   const DB = c.env.DB;
   const ip = ipOf(c);
-  const keys = posPinKeys({ staffId, terminalId: terminal.id, companyId: terminal.company_id, ip: ip === WORKER_SUBREQUEST_IP || ip === "unknown" ? null : ip });
-
-  let verdict: { allowed: boolean; retryAfter: number };
-  try {
-    verdict = await reservePosPinAttempt(DB, keys);
-  } catch (e) {
-    console.error("[pos pin-login] attempt guard unavailable", e);
-    return c.json({ error: "pin_login_unavailable", message: "PIN sign-in is unavailable right now. Try again shortly." }, 503);
-  }
-  if (!verdict.allowed) return c.json({ error: "too_many_attempts", retryAfter: verdict.retryAfter }, 429);
+  const keys = posPinKeys({ staffId, terminalId: terminal.id, companyId: terminal.company_id });
+  const refused = await guardRefusal(c, keys, "pin_login_unavailable", { terminal_id: terminal.id, company_id: terminal.company_id, staff_id: staffId });
+  if (refused) return refused;
 
   const row = await DB.prepare(
     `SELECT p.pin_hash, s.user_id, pn.slug AS position_slug, u.status, u.totp_enabled
@@ -90,7 +110,7 @@ pos.post("/pin-login", async (c) => {
     return c.json({ error: "not_pos_role" }, 403);
   }
 
-  await settlePosPinSuccess(DB, keys);
+  await settleAttempts(DB, keys);
   const userId = Number(row.user_id);
   if (row.totp_enabled) {
     const kv = c.env.SESSION_CACHE;
@@ -137,17 +157,44 @@ async function callerStaffId(c: Context<{ Bindings: Env; Variables: Vars }>): Pr
   return s?.id ?? null;
 }
 
+const IMPERSONATION_REFUSAL = { error: "impersonation_not_allowed", message: "Sign in as yourself to do this." } as const;
+
+async function checkOwnPin(c: Context<{ Bindings: Env; Variables: Vars }>, staffId: string, pin: string): Promise<Response | "ok" | "no_pin"> {
+  const row = await c.env.DB.prepare(`SELECT pin_hash FROM scm.pos_pins WHERE staff_id = ?`).bind(staffId).first<{ pin_hash: string }>();
+  if (!row) return "no_pin";
+  const keys = [staffKey(staffId)];
+  const refused = await guardRefusal(c, keys, "pin_check_unavailable", { staff_id: staffId });
+  if (refused) return refused;
+  if (!(await verifyPassword(pin, row.pin_hash))) return c.json({ error: "bad_pin", valid: false, ok: false }, 401);
+  await settleAttempts(c.env.DB, keys);
+  return "ok";
+}
+
 pos.post("/set-pin", auth, async (c) => {
-  let body: { pin?: string };
+  if (c.get("user")?.impersonator) return c.json(IMPERSONATION_REFUSAL, 403);
+  let body: { pin?: string; current_pin?: string; confirm_password?: string; confirm_code?: string };
   try { body = await c.req.json(); } catch { return c.json({ error: "invalid_json" }, 400); }
   if (!isPin(body.pin)) return c.json({ error: "pin_invalid" }, 400);
   const staffId = await callerStaffId(c);
   if (!staffId) return c.json({ error: "no_staff_row" }, 400);
+  if (isPin(body.current_pin)) {
+    const checked = await checkOwnPin(c, staffId, body.current_pin);
+    if (checked instanceof Response) return checked;
+    if (checked === "no_pin") {
+      const stepUp = await stepUpRefusal(gateCtx(c), body);
+      if (stepUp) return c.json(stepUp.body, stepUp.status);
+    }
+  } else {
+    const stepUp = await stepUpRefusal(gateCtx(c), body);
+    if (stepUp) return c.json(stepUp.body, stepUp.status);
+  }
   const hash = await hashPassword(body.pin!);
   await c.env.DB.prepare(
     `INSERT INTO scm.pos_pins (staff_id, pin_hash, updated_at) VALUES (?, ?, now())
        ON CONFLICT (staff_id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash, updated_at = now()`,
   ).bind(staffId, hash).run();
+  const uid = c.get("user")?.id ?? null;
+  await writeAudit(c.env, { action: "user.pos_pin.self_set", entityType: "user", entityId: uid, actorId: uid, summary: "Changed own POS PIN", meta: { staff_id: staffId }, ip: ipOf(c) });
   return c.json({ ok: true });
 });
 
@@ -161,7 +208,8 @@ pos.post("/admin-set-pin/:userId", auth, requirePermission("users.manage"), asyn
   let body: { pin?: string; confirm_password?: string; confirm_code?: string };
   try { body = await c.req.json(); } catch { return c.json({ error: "invalid_json" }, 400); }
   if (!isPin(body.pin)) return c.json({ error: "pin_invalid" }, 400);
-  const targetRefused = await targetPrivilegeRefusal(gateCtx(c), userId);
+  if (c.get("user")?.impersonator) return c.json(IMPERSONATION_REFUSAL, 403);
+  const targetRefused = await targetControlRefusal(gateCtx(c), userId);
   if (targetRefused) return c.json(targetRefused.body, targetRefused.status);
   const stepUp = await stepUpRefusal(gateCtx(c), body);
   if (stepUp) return c.json(stepUp.body, stepUp.status);
@@ -186,8 +234,21 @@ pos.post("/admin-reset-pin/:userId", auth, requirePermission("users.manage"), as
   const staffId = await staffIdForUser(c, userId);
   if (!staffId) return c.json({ error: "no_staff_row", message: "This member has no sales profile yet." }, 409);
   await c.env.DB.prepare(`DELETE FROM scm.pos_pins WHERE staff_id = ?`).bind(staffId).run();
+  await clearAttempts(c.env.DB, [staffKey(staffId)]);
   await writeAudit(c.env, { action: "user.pos_pin.clear", entityType: "user", entityId: userId, actorId: c.get("user")?.id ?? null, summary: `Admin cleared the POS PIN of user #${userId}`, ip: ipOf(c) });
   return c.json({ ok: true, cleared: true });
+});
+
+pos.post("/admin-unlock-pin/:userId", auth, requirePermission("users.manage"), async (c) => {
+  const userId = Number(c.req.param("userId"));
+  if (!Number.isInteger(userId) || userId <= 0) return c.json({ error: "bad_user" }, 400);
+  const targetRefused = await targetPrivilegeRefusal(gateCtx(c), userId);
+  if (targetRefused) return c.json(targetRefused.body, targetRefused.status);
+  const staffId = await staffIdForUser(c, userId);
+  if (!staffId) return c.json({ error: "no_staff_row", message: "This member has no sales profile yet." }, 409);
+  await clearAttempts(c.env.DB, [staffKey(staffId), totpKey(userId)]);
+  await writeAudit(c.env, { action: "user.pos_pin.unlock", entityType: "user", entityId: userId, actorId: c.get("user")?.id ?? null, summary: `Admin lifted the POS PIN lock of user #${userId}`, ip: ipOf(c) });
+  return c.json({ ok: true, unlocked: true });
 });
 
 pos.post("/verify-pin", auth, async (c) => {
@@ -196,10 +257,10 @@ pos.post("/verify-pin", auth, async (c) => {
   if (!isPin(body.pin)) return c.json({ error: "pin_invalid" }, 400);
   const staffId = await callerStaffId(c);
   if (!staffId) return c.json({ error: "no_staff_row" }, 400);
-  const row = await c.env.DB.prepare(`SELECT pin_hash FROM scm.pos_pins WHERE staff_id = ?`)
-    .bind(staffId).first<{ pin_hash: string }>();
-  const ok = row ? await verifyPassword(body.pin!, row.pin_hash) : false;
-  return c.json({ valid: ok, ok });
+  const checked = await checkOwnPin(c, staffId, body.pin!);
+  if (checked === "no_pin") return c.json({ valid: false, ok: false });
+  if (checked instanceof Response) return checked.status === 401 ? c.json({ valid: false, ok: false }) : checked;
+  return c.json({ valid: true, ok: true });
 });
 
 // global /api/* companyContext, which must stay off pin-login), so without it
@@ -469,6 +530,7 @@ pos.post("/exchange-web-session", auth, async (c) => {
   if (c.get("sessionOrigin")) {
     return c.json({ error: "pos_session_not_exchangeable", message: "Sign in to Houzs ERP with your email and password to open it." }, 403);
   }
+  if (c.get("user")?.impersonator) return c.json(IMPERSONATION_REFUSAL, 403);
   const token = await createSession(c.env, Number(uid));
   return c.json({ token, userId: Number(uid) });
 });

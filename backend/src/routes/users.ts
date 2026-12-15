@@ -660,6 +660,9 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
   if (existing.length > 0) {
     const refused = await targetPrivilegeRefusal(c, existing[0].id);
     if (refused) return refuse(c, refused);
+    if (directPassword) {
+      return c.json({ error: "use_reset_link", code: "use_reset_link", message: "This person already has an account. Send the invitation without a password; they choose their own." }, 400);
+    }
   }
 
   const requestedAlias = body.email_alias?.trim().toLowerCase() || undefined;

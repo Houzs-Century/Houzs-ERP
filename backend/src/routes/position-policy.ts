@@ -1,9 +1,8 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
-import type { AuthUser } from "../services/auth";
-import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
+import { loadTitleState, reachOf, titleEditRefusal } from "./lib/grant-reach";
 import {
   resolvePositionPolicy,
   positionGrantsWildcard,
@@ -67,20 +66,11 @@ function effectiveFor(p: PositionRow, row: PositionPolicyRow | null): { source: 
   };
 }
 
-/** Security audit ERP-03: a Title write may not grant what the caller lacks. Only a `*`
- *  holder moves a Title into or out of the god cohort, and the money / config flags
- *  are switched on only by someone whose own Title carries them. */
-export function policyGrantRefusal(
-  user: Pick<AuthUser, "permissions" | "permissions_set" | "position_policy">,
-  before: EffectivePolicy,
-  after: EffectivePolicy,
-): string | null {
-  if (hasPermission(user.permissions_set ?? user.permissions ?? [], "*")) return null;
-  if (before.cohort === "god" || after.cohort === "god") return "Only a full administrator can give or take away full access on a Title.";
-  const mine = user.position_policy ?? null;
-  if (after.can_move_money && !before.can_move_money && !mine?.can_move_money) return "You can only give the money permission if your own Title has it.";
-  if (after.can_write_config && !before.can_write_config && !mine?.can_write_config) return "You can only give the settings permission if your own Title has it.";
-  return null;
+async function policyEditRefusal(c: Context<{ Bindings: Env }>, positionId: number, row: PositionPolicyRow | null): Promise<Response | null> {
+  const before = await loadTitleState(c.env, positionId);
+  if (!before) return c.json({ error: "Position not found." }, 404);
+  const refused = titleEditRefusal(reachOf(c), positionId, before, { ...before, row });
+  return refused ? c.json(refused.body, refused.status) : null;
 }
 
 async function loadPosition(env: Env, id: number): Promise<PositionRow | null> {
@@ -133,8 +123,8 @@ app.put("/:positionId", requirePermission("roles.manage"), async (c) => {
 
   const before = await loadPositionPolicyRow(c.env, positionId);
   const row = v.row;
-  const grantRefused = policyGrantRefusal(c.get("user"), effectiveFor(position, before).effective, effectiveFor(position, row).effective);
-  if (grantRefused) return c.json({ error: grantRefused, code: "grant_exceeds_yours" }, 403);
+  const gate = await policyEditRefusal(c, positionId, row);
+  if (gate) return gate;
   await c.env.DB.prepare(
     `INSERT INTO position_policy (position_id, cohort, profile, can_move_money, can_write_config, is_fleet, duty, updated_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -180,8 +170,8 @@ app.delete("/:positionId", requirePermission("roles.manage"), async (c) => {
   if (!position) return c.json({ error: "Position not found." }, 404);
   const before = await loadPositionPolicyRow(c.env, positionId);
   if (!before) return c.json({ ok: true, row: null, ...effectiveFor(position, null) });
-  const grantRefused = policyGrantRefusal(c.get("user"), effectiveFor(position, before).effective, effectiveFor(position, null).effective);
-  if (grantRefused) return c.json({ error: grantRefused, code: "grant_exceeds_yours" }, 403);
+  const gate = await policyEditRefusal(c, positionId, null);
+  if (gate) return gate;
   await c.env.DB.prepare(`DELETE FROM position_policy WHERE position_id = ?`).bind(positionId).run();
   await audit(c, {
     action: "position_policy.reset",

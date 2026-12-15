@@ -173,6 +173,15 @@ describe("PosPinCard", () => {
     );
   });
 
+  it("lifts a PIN sign-in lock without touching the PIN", async () => {
+    get.mockResolvedValue({ ...READY_NO_PIN, hasPin: true });
+    post.mockResolvedValue({ ok: true, unlocked: true });
+    mount();
+    fireEvent.click(await screen.findByText("Unlock PIN sign-in"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/pos/admin-unlock-pin/26"));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it("surfaces a refused write instead of pretending it landed", async () => {
     get.mockResolvedValue(READY_NO_PIN);
     post.mockRejectedValue(new Error("A POS PIN only works for a Sales position"));

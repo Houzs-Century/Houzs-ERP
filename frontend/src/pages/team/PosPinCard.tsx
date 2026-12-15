@@ -107,6 +107,19 @@ export function PosPinCard({
     }
   }
 
+  async function unlock() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/pos/admin-unlock-pin/${userId}`);
+      toast.success("PIN sign-in unlocked for " + memberName);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not unlock PIN sign-in");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="rounded-lg border border-border bg-surface shadow-stone">
       <div className="flex items-center justify-between border-b border-border-subtle px-5 py-3">
@@ -208,6 +221,11 @@ export function PosPinCard({
                     {status?.hasPin && (
                       <Button variant="ghost" disabled={busy} onClick={() => void clear()}>
                         Remove PIN
+                      </Button>
+                    )}
+                    {status?.hasPin && (
+                      <Button variant="ghost" disabled={busy} onClick={() => void unlock()}>
+                        Unlock PIN sign-in
                       </Button>
                     )}
                   </>

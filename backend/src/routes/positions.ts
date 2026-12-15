@@ -10,6 +10,7 @@ import { audit } from "../services/audit";
 import { getDb } from "../db/client";
 import { positions, users, departments } from "../db/schema";
 import { and, asc, eq, sql } from "drizzle-orm";
+import { loadTitleState, reachOf, reachRefusal, titleEditRefusal, titleGrantFrom } from "./lib/grant-reach";
 
 
 const app = new Hono<{ Bindings: Env }>();
@@ -102,6 +103,8 @@ app.post("/", requirePermission("users.manage"), async (c) => {
   if (!slug) return c.json({ error: "could not derive a slug from name" }, 400);
   const me = c.get("user");
   if (godTitleRefused(me.permissions_set ?? me.permissions, [name], null)) return c.json(GOD_TITLE_REFUSAL, 403);
+  const reach = reachRefusal(reachOf(c), titleGrantFrom({ name, departmentName: await departmentName(c.env, body.department_id ?? null), row: null, capabilities: [] }));
+  if (reach) return c.json(reach.body, reach.status);
 
   const db = getDb(c.env);
   const exists = await db
@@ -136,9 +139,26 @@ app.post("/", requirePermission("users.manage"), async (c) => {
   return c.json({ id: inserted[0]?.id, slug, name });
 });
 
+async function departmentName(env: Env, departmentId: number | null): Promise<string | null> {
+  if (departmentId == null) return null;
+  const d = await env.DB.prepare(`SELECT name FROM departments WHERE id = ?`).bind(departmentId).first<{ name: string | null }>();
+  return d?.name ?? null;
+}
+
 app.patch("/:id", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  let patch: { name?: string; department_id?: number | null };
+  try { patch = await c.req.raw.clone().json(); } catch { return c.json({ error: "Invalid JSON body." }, 400); }
+  const before = await loadTitleState(c.env, id);
+  if (!before) return c.json({ error: "Position not found" }, 404);
+  const after = {
+    ...before,
+    name: typeof patch.name === "string" ? patch.name.trim() : before.name,
+    departmentName: patch.department_id !== undefined ? await departmentName(c.env, patch.department_id) : before.departmentName,
+  };
+  const reach = titleEditRefusal(reachOf(c), id, before, after);
+  if (reach) return c.json(reach.body, reach.status);
 
   const db = getDb(c.env);
   const row = await db

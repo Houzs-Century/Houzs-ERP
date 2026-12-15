@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { reserveAttempts, settleAttempts, totpKey } from "../services/attemptGuard";
 import type { Env } from "../types";
 import {
   hashPassword,
@@ -251,6 +252,20 @@ app.post("/totp/login", async (c) => {
     return c.json({ error: "Two-factor is not available for this account." }, 401);
   }
 
+  const posGuard = posDoor ? [totpKey(userId)] : [];
+  if (posDoor) {
+    try {
+      const verdict = await reserveAttempts(c.env.DB, posGuard);
+      if (!verdict.allowed) {
+        recordFailedLogin(c, null, userId, "totp_rate_limited");
+        return c.json({ error: "too_many_attempts", retryAfter: verdict.retryAfter }, 429);
+      }
+    } catch (e) {
+      console.error("[totp login] POS attempt guard unavailable", e);
+      return c.json({ error: "Two-factor is temporarily unavailable. Try again shortly." }, 503);
+    }
+  }
+
   let ok = await acceptTotpCode(c.env, userId, row, code);
   if (!ok && row.totp_backup_codes) {
     try {
@@ -274,6 +289,7 @@ app.post("/totp/login", async (c) => {
 
   await kv.delete(`2fa:${challenge}`).catch(() => {});
   await clearRateLimit(c, "totp", challenge);
+  if (posDoor) await settleAttempts(c.env.DB, posGuard);
 
   await c.env.DB.prepare(`UPDATE users SET last_login_at = datetime('now') WHERE id = ?`)
     .bind(userId)

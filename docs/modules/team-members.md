@@ -34,22 +34,25 @@ Sales-Director carve-out for their own department.
 - `roles.manage` — `PUT /api/position-capabilities` (the Actions matrix) and
   `PUT /api/position-policy` (the Titles tab), a separate key from `users.manage`.
 - **Grant ceiling** (security audit ERP-02/03/04, 2026-12-15,
-  `routes/lib/actor-grant-gate.ts`): nobody grants what they do not hold. A Role
-  (invite, `PATCH /:id`, `POST`/`PATCH /api/roles`) must be a subset of the
-  caller's own keys; `*`, a god Title, or a Title/policy that switches on money
-  or config the caller's own Title lacks is refused 403 `grant_exceeds_yours`.
-  Only the Owner changes the Owner (`owner_only`); only a `*` holder changes a
-  `*` holder. Every write on another member (edit, status, delete, companies,
-  brands, reset link, 2FA reset, impersonate, PIN) is refused 403 for a member
-  outside the caller's companies. Email change, 2FA reset and impersonation also
-  need the caller to cover all of the target's keys.
+  `routes/lib/grant-reach.ts`): nobody hands out more than they hold. One
+  comparison covers a Role's keys and page levels and a Title's `*`, page levels,
+  Actions-matrix capabilities and policy (cohort, profile, duty, money, config,
+  fleet). It runs on invite, `PATCH /:id`, `/api/roles` (incl. page access),
+  `/api/positions`, `/api/position-policy` and `/api/position-capabilities`: 403
+  `grant_exceeds_yours`. A non-`*` caller cannot edit the Role or Title they hold
+  (`own_grant`). Only the Owner changes the Owner (`owner_only`); only a `*`
+  holder changes a `*` holder. Every write on another member (edit, status,
+  delete, companies, brands, reset link, 2FA reset, impersonate, PIN) is refused
+  403 outside the caller's companies. Email change, 2FA reset, impersonation and
+  admin PIN set also need the caller to cover all of the target's keys.
 - **Step-up** (ERP-02): changing another member's email (`PATCH /:id`) or POS PIN
   (`POST /api/pos/admin-set-pin/:userId`) needs the caller's own
-  `confirm_password` (+ `confirm_code` when the caller has 2FA): 428
-  `step_up_required`, 422 `step_up_failed`, 5 tries / 15 min. Desktop and phone
-  ask through `frontend/src/lib/stepUp.ts`. An admin can no longer type a password
-  for someone else (`PATCH /:id` `password` → 400 `use_reset_link`); they send
-  the reset link.
+  `confirm_password`, plus `confirm_code` when the caller has 2FA (both asked for
+  before either is checked): 428 `step_up_required`, 422 `step_up_failed`
+  (audited `auth.step_up.failed`). Failures are counted in `scm.attempt_guard`
+  (5 per 15 min, then a doubling lock); a guard error refuses (503). Desktop and
+  phone ask through `frontend/src/lib/stepUp.ts`. An admin can no longer type a
+  password for someone else (`PATCH /:id` or a re-invite → 400 `use_reset_link`).
 - **Invite carries a Role** (`POST /api/users/invite` `role_id`, required): the
   desktop modal's Role select (default `defaultRoleId` = the baseline role, the
   0-key placeholder) and the phone form's Role field both post it. Accepting
@@ -188,13 +191,18 @@ the owner approved forcing admins and finance staff onto a new password (2026-11
   `scm.staff` to filter the write on directly.
 - **POS PIN sign-in** (ERP-01): `GET /api/pos/sales-staff` and `POST
   /api/pos/pin-login` answer only a paired terminal (`X-POS-Device`, see
-  `routes/pos-device.ts`), for that terminal's company only. Each attempt first
-  reserves a slot in `scm.pos_pin_attempts` per staff (5), device (20), IP (30)
-  and company (100) in one atomic statement (`services/posPinGuard.ts`); past
-  the cap the wait doubles per attempt up to a day; a guard error refuses (503).
-  A 2FA member gets a `totp_required` challenge. A PIN session (`origin='pos'`)
-  reaches only `/api/scm`, `/api/pos` and `/api/it-support`
-  (`posSessionRefusal`) and is never exchanged for an ERP session.
+  `routes/pos-device.ts`), for that terminal's company only. Each guess first
+  reserves a slot through `scm.reserve_attempt` (`services/attemptGuard.ts`,
+  table `scm.attempt_guard`, NOT the 2990 `scm.pos_pin_attempts`) on staff (5),
+  device (20) and company (100) keys, stopping at the first locked key. Past a
+  cap the key locks; each later lock doubles (staff up to a day, device an hour);
+  the company key pauses a minute and is audited `auth.pos_pin.company_throttled`.
+  A guard error refuses (503). A 2FA member gets a `totp_required` challenge with
+  its own per-user counter. `verify-pin` and `set-pin` (current PIN or step-up)
+  count on the staff key. POS Admin can lift a lock (`admin-unlock-pin`);
+  `admin-reset-pin` clears it too. A PIN session (`origin='pos'`) reaches only
+  `/api/scm`, `/api/pos` and `/api/it-support` (`posSessionRefusal`); neither it
+  nor an impersonation session is exchanged for an ERP session.
 - A PIN on a non-sales title must be refused up front by **both** PIN
   writers (`posPinWriteRefusal`) — otherwise it "saves" but the tablet login
   reads it as a permanently wrong PIN. A failed PIN-status read must never
