@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
 import { PageHeader } from '../../../components/Layout';
 import { DataTable } from '../../../components/DataTable';
-import type { Column } from '../../../components/dataTableTypes';
+import type { Column, DataTableChildRow } from '../../../components/dataTableTypes';
 import { Modal } from '../../../vendor/scm/components/Modal';
 import { LineRackSelect } from '../../../vendor/scm/components/LineRackSelect';
 import { useNotify } from '../../../vendor/scm/components/NotifyDialog';
@@ -19,23 +19,68 @@ import { useDsPrint } from '../../../vendor/scm/lib/ds-print';
 import { mrpViews, rowBelongsToView } from '../mrp-views';
 import { ConditionChip, DsLink, WhyCell } from './DsActions';
 import { DeadStockRowActions, canFillVariant, type DeadRow, type RowTransfer } from './DeadStockRowActions';
+import { setCodes, sofaSets } from '../StockHealthList';
 import { FillVariantDialog } from './FillVariantDialog';
 import { useApproveMrpTransfers, useMrpTransferSuggestions } from '../../../vendor/scm/lib/mrp-transfer-queries';
 import { useWarehouses } from '../../../vendor/scm/lib/inventory-queries';
 import styles from '../SalesOrderDetail.module.css';
 
-type Row = DeadRow;
+/** A table row: one piece / DS piece, or a sofa set merged into one row like Procurement Overview's dead list (owner 2026-12-16). */
+type Row = DeadRow | { kind: 'set'; key: string; label: string; itemCode: string; members: DeadRow[] };
 
-const rowValue = (r: Row): number => (r.kind === 'piece'
+const oneValue = (r: DeadRow): number => (r.kind === 'piece'
   ? (r.p.unitCostSen ?? 0) * r.p.qty
   : r.t.status === 'SHIPPED' ? 0 : (r.t.unitCostSen ?? 0) * Math.max(0, r.t.onHand));
-const rowQty = (r: Row): number => (r.kind === 'piece' ? r.p.qty : r.t.status === 'SHIPPED' ? 0 : Math.max(0, r.t.onHand));
-const rowCategory = (r: Row): string | null => (r.kind === 'piece' ? r.p.category : r.t.category);
-const rowStatus = (r: Row): string => (r.kind === 'piece' ? 'NO NUMBER' : r.t.status);
-const rowKey = (r: Row): string => (r.kind === 'piece' ? `p:${r.p.key}` : `d:${r.t.dsNo}`);
-const rowItem = (r: Row) => (r.kind === 'piece' ? r.p : r.t);
-const rowRack = (r: Row): string | null => (r.kind === 'piece' ? r.p.racks.join(', ') || null : r.t.rackLabel && r.t.rackLabel !== '-' ? r.t.rackLabel : null);
-const rowNumber = (r: Row): string => (r.kind === 'piece' ? pieceNumberLabel(r.p) : r.t.dsNo);
+const oneQty = (r: DeadRow): number => (r.kind === 'piece' ? r.p.qty : r.t.status === 'SHIPPED' ? 0 : Math.max(0, r.t.onHand));
+const pieceOf = (r: DeadRow) => (r.kind === 'piece' ? r.p : r.t);
+const leaves = (r: Row): DeadRow[] => (r.kind === 'set' ? r.members : [r]);
+const first = (r: Row): DeadRow => leaves(r)[0]!;
+const uniq = (xs: Array<string | null | undefined>): string => [...new Set(xs.filter((x): x is string => !!x))].join(', ');
+
+const rowValue = (r: Row): number => leaves(r).reduce((n, m) => n + oneValue(m), 0);
+const rowQty = (r: Row): number => (r.kind === 'set' ? Math.min(...r.members.map(oneQty)) : oneQty(r));
+const rowPcs = (r: Row): number => leaves(r).reduce((n, m) => n + oneQty(m), 0);
+const rowCategory = (r: Row): string | null => pieceOf(first(r)).category;
+const oneStatus = (r: DeadRow): string => (r.kind === 'piece' ? 'NO NUMBER' : r.t.status);
+const rowStatus = (r: Row): string => oneStatus(first(r));
+const oneKey = (r: DeadRow): string => (r.kind === 'piece' ? `p:${r.p.key}` : `d:${r.t.dsNo}`);
+const rowKey = (r: Row): string => (r.kind === 'set' ? `s:${r.key}` : oneKey(r));
+const rowItemCode = (r: Row): string => (r.kind === 'set' ? r.itemCode : pieceOf(r).itemCode);
+const oneRack = (r: DeadRow): string | null => (r.kind === 'piece' ? r.p.racks.join(', ') || null : r.t.rackLabel && r.t.rackLabel !== '-' ? r.t.rackLabel : null);
+const rowRack = (r: Row): string | null => uniq(leaves(r).map(oneRack)) || null;
+const oneNumber = (r: DeadRow): string => (r.kind === 'piece' ? pieceNumberLabel(r.p) : r.t.dsNo);
+const rowNumber = (r: Row): string => uniq(leaves(r).map(oneNumber));
+const rowIdle = (r: Row): number | null => {
+  const ds = leaves(r).flatMap((m) => (m.kind === 'piece' && m.p.idleDays != null ? [m.p.idleDays] : []));
+  return ds.length ? Math.max(...ds) : null;
+};
+
+/** PURE. Sofa pieces sharing a batch (PO or DS number) and a model in one warehouse merge into one set row,
+ *  grouped exactly as Procurement Overview's dead list does (StockHealthList.sofaSets). */
+export function groupSofaSets(rows: readonly DeadRow[]): Row[] {
+  const asSet = new Map(rows.map((r) => {
+    const p = pieceOf(r);
+    const batch = r.kind === 'piece' ? r.p.batchNo : r.t.dsNo;
+    return [r, { warehouse: p.warehouseCode ?? '', category: (p.category ?? '').toUpperCase(), itemCode: p.itemCode, variantKey: p.variantKey, valueSen: oneValue(r), batches: batch ? [batch] : [] }] as const;
+  }));
+  const sets = sofaSets([...asSet.values()]);
+  const groups = new Map<string, { label: string; members: DeadRow[] }>();
+  const out: Row[] = [];
+  for (const r of rows) {
+    const s = sets.get(asSet.get(r)!);
+    if (!s) { out.push(r); continue; }
+    const g = groups.get(s.sortKey);
+    if (g) { g.members.push(r); continue; }
+    const fresh = { label: s.label, members: [r] };
+    groups.set(s.sortKey, fresh);
+    out.push({ kind: 'set', key: s.sortKey, label: s.label, itemCode: '', members: fresh.members });
+  }
+  return out.map((r) => {
+    if (r.kind !== 'set') return r;
+    if (r.members.length === 1) return r.members[0]!;
+    return { ...r, itemCode: setCodes(r.members.map((m) => pieceOf(m).itemCode)) };
+  });
+}
 
 const STATUS_TONE: Record<string, string> = {
   'NO NUMBER': 'bg-slate-100 text-slate-700 border-slate-200',
@@ -62,7 +107,7 @@ export function assignGroups(pieces: readonly DeadPiece[], rackOf: (key: string)
 }
 
 /** PURE. The rows on screen as a spreadsheet, values in ringgit. */
-export function exportMatrix(rows: readonly Row[], whyOf: (r: Row) => string): LineExportMatrix {
+export function exportMatrix(rows: readonly DeadRow[], whyOf: (r: DeadRow) => string): LineExportMatrix {
   return {
     header: ['Number', 'Was batch', 'Item', 'Name', 'Category', 'Variant', 'Warehouse', 'Rack', 'Qty', 'Value (RM)', 'Status', 'Condition', 'Why dead', 'Sales order', 'Delivery order'],
     formats: ['text', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'number', 'money', 'text', 'text', 'text', 'text', 'text'],
@@ -112,17 +157,17 @@ export function DeadExtraStock() {
   const [shown, setShown] = useState<Row[] | null>(null);
   const changeRack = useDsChangeRack();
 
-  const all: Row[] = useMemo(() => [
-    ...(piecesQ.data?.pieces ?? []).map((p): Row => ({ kind: 'piece', p })),
-    ...(tagsQ.data ?? []).filter((t) => t.status !== 'VOID').map((t): Row => ({ kind: 'ds', t })),
+  const all: DeadRow[] = useMemo(() => [
+    ...(piecesQ.data?.pieces ?? []).map((p): DeadRow => ({ kind: 'piece', p })),
+    ...(tagsQ.data ?? []).filter((t) => t.status !== 'VOID').map((t): DeadRow => ({ kind: 'ds', t })),
   ], [piecesQ.data, tagsQ.data]);
 
   const weekAgo = todayMyt(-7);
-  const extraOf = useCallback((r: Row): { why: DeadWhy[]; wanted: DeadPiece['wanted'] } => (r.kind === 'piece'
+  const extraOf = useCallback((r: DeadRow): { why: DeadWhy[]; wanted: DeadPiece['wanted'] } => (r.kind === 'piece'
     ? { why: r.p.why, wanted: r.p.wanted }
     : piecesQ.data?.ds[r.t.dsNo] ?? { why: [], wanted: [] }), [piecesQ.data]);
-  const isNew = (r: Row) => r.kind === 'piece' && !!r.p.firstSeen && r.p.firstSeen >= weekAgo;
-  const isWanted = useCallback((r: Row) => (r.kind === 'piece' || r.t.status === 'FREE') && extraOf(r).wanted.length > 0, [extraOf]);
+  const isNew = (r: DeadRow) => r.kind === 'piece' && !!r.p.firstSeen && r.p.firstSeen >= weekAgo;
+  const isWanted = useCallback((r: DeadRow) => (r.kind === 'piece' || r.t.status === 'FREE') && extraOf(r).wanted.length > 0, [extraOf]);
   const transfersQ = useMrpTransferSuggestions(false);
   const approve = useApproveMrpTransfers();
   const whs = useWarehouses();
@@ -152,19 +197,20 @@ export function DeadExtraStock() {
     return null;
   }, [transfersQ.data, approve, navigate, notify]);
 
-  const matchQ = (r: Row) => {
+  const matchQ = (r: DeadRow) => {
     if (!q) return true;
     const hay = r.kind === 'piece'
       ? [r.p.itemCode, r.p.productName, r.p.batchNo, r.p.warehouseCode, r.p.variantKey, ...r.p.racks, ...r.p.wanted.map((w) => w.soDocNo)]
       : [r.t.dsNo, r.t.itemCode, r.t.productName, r.t.sourceBatchNo, r.t.soDocNo, r.t.doNo, r.t.warehouseCode, r.t.rackLabel, r.t.variantKey];
     return hay.some((x) => (x ?? '').toLowerCase().includes(q));
   };
-  const inCat = (r: Row) => cat === 'all' || views.some((v) => v.value === cat && rowBelongsToView(v, rowCategory(r)));
+  const inCat = (r: DeadRow) => cat === 'all' || views.some((v) => v.value === cat && rowBelongsToView(v, rowCategory(r)));
   const searched = all.filter(matchQ);
   const catRows = searched.filter(inCat);
-  const rows = catRows.filter((r) => (flag === 'new' ? isNew(r) : flag === 'wanted' ? isWanted(r) : true));
+  const leafRows = catRows.filter((r) => (flag === 'new' ? isNew(r) : flag === 'wanted' ? isWanted(r) : true));
+  const rows = groupSofaSets(leafRows);
 
-  const pcs = (rs: readonly Row[]) => rs.reduce((n, r) => n + rowQty(r), 0);
+  const pcs = (rs: readonly DeadRow[]) => rs.reduce((n, r) => n + oneQty(r), 0);
   const catTabs = [
     { value: 'all', label: 'All', n: pcs(searched) },
     ...views.map((v) => ({ value: v.value, label: v.label, n: pcs(searched.filter((r) => rowBelongsToView(v, rowCategory(r)))) })).filter((t) => t.n > 0 || t.value === cat),
@@ -174,14 +220,14 @@ export function DeadExtraStock() {
   const matched = catRows.filter((r) => r.kind === 'ds' && r.t.status === 'MATCHED');
   const kpis: Array<[string, string, string | null]> = [
     ['No DS number yet', `${fmtCount(pcs(none))} pcs`, `${fmtCount(none.length)} lines`],
-    ['DS free', `${fmtCount(pcs(free))} pcs`, fmtSen(free.reduce((n, r) => n + rowValue(r), 0))],
-    ['DS matched to SO', `${fmtCount(pcs(matched))} pcs`, fmtSen(matched.reduce((n, r) => n + rowValue(r), 0))],
-    ['Value on hand', fmtSen(catRows.reduce((n, r) => n + rowValue(r), 0)), `${fmtCount(pcs(catRows))} pcs`],
+    ['DS free', `${fmtCount(pcs(free))} pcs`, fmtSen(free.reduce((n, r) => n + oneValue(r), 0))],
+    ['DS matched to SO', `${fmtCount(pcs(matched))} pcs`, fmtSen(matched.reduce((n, r) => n + oneValue(r), 0))],
+    ['Value on hand', fmtSen(catRows.reduce((n, r) => n + oneValue(r), 0)), `${fmtCount(pcs(catRows))} pcs`],
   ];
   const newRows = catRows.filter(isNew);
   const wantedRows = catRows.filter(isWanted);
 
-  const tickedRows = all.filter((r) => ticked.has(rowKey(r)));
+  const tickedRows = rows.filter((r) => ticked.has(rowKey(r))).flatMap(leaves);
   const tickedPieceRows = tickedRows.flatMap((r) => (r.kind === 'piece' && !r.p.consignment ? [r.p] : []));
   const tickedDsRows = tickedRows.flatMap((r) => (r.kind === 'ds' ? [r.t] : []));
 
@@ -234,64 +280,121 @@ export function DeadExtraStock() {
     if (failed.length) { void notify({ title: 'Some racks were not changed', body: failed.join(', '), tone: 'error' }); return; }
     setRackOpen(false);
   };
-  const whyText = (r: Row) => whyTooltip(extraOf(r).why).replace(/\n/g, '; ');
-  const exportView = () => void writeLineExportFile(exportMatrix(shown ?? rows, whyText), 'Dead stock', `dead-extra-stock-${todayMyt()}.xlsx`,
+  const whyText = (r: DeadRow) => whyTooltip(extraOf(r).why).replace(/\n/g, '; ');
+  const exportView = () => void writeLineExportFile(exportMatrix((shown ?? rows).flatMap(leaves), whyText), 'Dead stock', `dead-extra-stock-${todayMyt()}.xlsx`,
     [`Dead & Extra Stock, ${todayMyt()}`, `Category ${cat}${flag ? `, ${flag}` : ''}${q ? `, search "${q}"` : ''}`]);
 
-  const columns = useMemo((): Column<Row>[] => [
-    {
-      key: 'number', label: 'Number', width: '128px',
-      getValue: rowNumber,
-      render: (r) => (r.kind === 'piece'
-        ? <span className={`${oneLine} font-mono text-[12px]`} title={r.p.consignment ? 'Consignment stock' : undefined}>{pieceNumberLabel(r.p)}{r.p.consignment ? ' (C)' : ''}</span>
-        : (
-          <span className="block leading-tight">
-            <span className={`${oneLine} text-[12px]`}><DsLink dsNo={r.t.dsNo} /></span>
-            {r.t.sourceBatchNo && <span className={muted} title={`was ${r.t.sourceBatchNo}`}>was {r.t.sourceBatchNo}</span>}
-          </span>
-        )),
-    },
-    {
-      key: 'item', label: 'Item', width: '160px',
-      getValue: (r) => rowItem(r).itemCode,
-      searchValue: (r) => `${rowItem(r).itemCode} ${rowItem(r).productName ?? ''}`,
-      render: (r) => (
-        <span className="block leading-tight" title={`${rowItem(r).itemCode}${rowItem(r).productName ? ` - ${rowItem(r).productName}` : ''}`}>
-          <span className={`${oneLine} font-mono text-[12px]`}>{rowItem(r).itemCode}</span>
-          {rowItem(r).productName && <span className={muted}>{rowItem(r).productName}</span>}
+  const whyOf = (r: Row) => extraOf(first(r)).why;
+  const wantedOf = (r: Row) => leaves(r).flatMap((m) => (isWanted(m) ? extraOf(m).wanted : []));
+  const statusCell = (m: DeadRow) => <Pill s={oneStatus(m)} />;
+  const numberCell = (m: DeadRow) => (m.kind === 'piece'
+    ? <span className={`${oneLine} font-mono text-[12px]`} title={m.p.consignment ? 'Consignment stock' : undefined}>{pieceNumberLabel(m.p)}{m.p.consignment ? ' (C)' : ''}</span>
+    : (
+      <span className="block leading-tight">
+        <span className={`${oneLine} text-[12px]`}><DsLink dsNo={m.t.dsNo} /></span>
+        {m.t.sourceBatchNo && <span className={muted} title={`was ${m.t.sourceBatchNo}`}>was {m.t.sourceBatchNo}</span>}
+      </span>
+    ));
+  const itemCell = (code: string, variantKey: string, name: string | null, chipFor: DeadPiece | null) => {
+    const full = variantKeyLabel(variantKey, '');
+    return (
+      <span className="block leading-tight" title={[code, name, full].filter(Boolean).join('\n')}>
+        <span className="flex items-center gap-1">
+          <span className="truncate">{code}</span>
+          {chipFor && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); setFill(chipFor); }} title="No variant keyed on this stock, so no order can take it. Click to fill the variant."
+              className="shrink-0 rounded border border-amber-500/40 bg-warning-bg px-1 text-[10px] font-semibold text-warning-text hover:brightness-95">
+              No variant
+            </button>
+          )}
         </span>
-      ),
-    },
+        {full && (
+          <>
+            <span className="block max-w-[320px] truncate text-[10.5px] text-ink-muted [.whitespace-normal_&]:hidden">{full}</span>
+            <span className="hidden text-[10.5px] text-ink-muted [.whitespace-normal_&]:block">{full}</span>
+          </>
+        )}
+      </span>
+    );
+  };
+  const soCell = (r: Row) => {
+    const held = leaves(r).flatMap((m) => (m.kind === 'ds' && m.t.soDocNo ? [`${m.t.soDocNo}${m.t.matchedBy === 'hand' ? ' (hand)' : ''}`] : []));
+    if (held.length) return <span className={`${oneLine} font-mono text-[12px]`}>{[...new Set(held)].join(', ')}</span>;
+    const w = wantedOf(r);
+    if (!w.length) return <span className="text-ink-muted">-</span>;
+    const f = first(r);
+    const elsewhere = f.kind === 'piece' && w[0]!.warehouseId && w[0]!.warehouseId !== f.p.warehouseId;
+    return (
+      <span className="block leading-tight" title={w.map((x) => x.soDocNo).join(', ')}>
+        <span className={`${oneLine} text-[11px] font-bold text-orange-700`}>WANTED</span>
+        <span className={`${oneLine} font-mono text-[11px]`}>{w[0]!.soDocNo}{w.length > 1 ? ` +${w.length - 1}` : ''}{elsewhere ? ` (${whCode(w[0]!.warehouseId) ?? 'other wh'})` : ''}</span>
+      </span>
+    );
+  };
+  const actionsCell = (m: DeadRow) => (
+    <DeadStockRowActions row={m} wanted={isWanted(m)} transfer={m.kind === 'piece' ? transferFor(m.p) : null}
+      onGiveDs={(p) => openAssign([p])} onFill={setFill} />
+  );
+  const setActions = (r: Extract<Row, { kind: 'set' }>) => {
+    const ps = r.members.flatMap((m) => (m.kind === 'piece' && !m.p.consignment ? [m.p] : []));
+    const ts = r.members.flatMap((m) => (m.kind === 'ds' ? [m.t] : []));
+    return (
+      <span className="inline-flex items-center gap-1">
+        {ps.length > 0 && <Button variant="ghost" size="sm" onClick={() => openAssign(ps)} title="Give the whole set its DS number">DS number</Button>}
+        {ts.length > 0 && <Button variant="ghost" size="sm" disabled={dsPrint.busy} onClick={() => void dsPrint.print(ts)}>Stickers</Button>}
+      </span>
+    );
+  };
+
+  const columns: Column<Row>[] = [
     {
-      key: 'variant', label: 'Variant', width: '160px',
-      getValue: (r) => compactVariant(rowItem(r).variantKey) || '-',
-      exportValue: (r) => variantKeyLabel(rowItem(r).variantKey, ''),
+      key: 'item', label: 'Item / variant', width: '230px',
+      getValue: rowItemCode,
+      searchValue: (r) => leaves(r).map((m) => `${pieceOf(m).itemCode} ${pieceOf(m).productName ?? ''} ${variantKeyLabel(pieceOf(m).variantKey, '')}`).join(' '),
+      exportValue: (r) => rowItemCode(r),
       render: (r) => {
-        const full = variantKeyLabel(rowItem(r).variantKey, '');
-        const short = compactVariant(rowItem(r).variantKey);
-        const chip = r.kind === 'piece' && canFillVariant(r.p);
-        return (
-          <span className="inline-flex max-w-full items-center gap-1" title={full || undefined}>
-            {chip && (
-              <button type="button" onClick={(e) => { e.stopPropagation(); setFill(r.p); }} title="No variant keyed, so no order can take it. Click to fill the variant."
-                className="shrink-0 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-1.5 text-[10.5px] font-semibold text-amber-800 hover:bg-amber-100">
-                No variant
-              </button>
-            )}
-            {short || !chip ? (
-              <span className="min-w-0">
-                <span className={`${oneLine} [.whitespace-normal_&]:hidden`}>{short || '-'}</span>
-                <span className="hidden [.whitespace-normal_&]:inline">{full || '-'}</span>
-              </span>
-            ) : null}
-          </span>
-        );
+        const f = first(r);
+        const p = pieceOf(f);
+        const chip = r.kind !== 'set' && f.kind === 'piece' && canFillVariant(f.p) ? f.p : null;
+        return itemCell(rowItemCode(r), p.variantKey, r.kind === 'set' ? r.members.map((m) => pieceOf(m).productName ?? pieceOf(m).itemCode).join(' + ') : p.productName, chip);
       },
     },
     {
       key: 'warehouse', label: 'Warehouse', width: '92px',
-      getValue: (r) => (r.kind === 'piece' ? r.p.warehouseCode : r.t.warehouseCode ?? '-'),
-      render: (r) => <span className={oneLine}>{r.kind === 'piece' ? r.p.warehouseCode : r.t.warehouseCode ?? '-'}</span>,
+      getValue: (r) => pieceOf(first(r)).warehouseCode ?? '-',
+      render: (r) => <span className={oneLine}>{pieceOf(first(r)).warehouseCode ?? '-'}</span>,
+    },
+    {
+      key: 'category', label: 'Category', width: '86px',
+      getValue: (r) => rowCategory(r) ?? '-',
+      render: (r) => <span className={oneLine}>{rowCategory(r) ?? '-'}</span>,
+    },
+    {
+      key: 'set', label: 'Sofa set', width: '200px',
+      getValue: (r) => (r.kind === 'set' ? r.label : '-'),
+      render: (r) => (r.kind === 'set' ? <span className={oneLine} title={r.label}>{r.label}</span> : <span className="text-ink-muted">-</span>),
+    },
+    {
+      key: 'qty', label: 'Dead qty', width: '64px', align: 'right', filterType: 'number',
+      getValue: rowQty, numberValue: rowQty,
+      render: (r) => rowQty(r),
+      total: (rs) => `${fmtCount(rs.reduce((n, r) => n + rowPcs(r), 0))} pcs`,
+    },
+    {
+      key: 'value', label: 'Value', width: '100px', align: 'right', filterType: 'number', exportFormat: 'money',
+      getValue: rowValue, numberValue: (r) => rowValue(r) / 100, exportValue: (r) => rowValue(r) / 100,
+      render: (r) => <span className="whitespace-nowrap">{fmtSen(rowValue(r))}</span>,
+      total: (rs) => fmtSen(rs.reduce((n, r) => n + rowValue(r), 0)),
+    },
+    {
+      key: 'idle', label: 'Days since it last went out', width: '86px', align: 'right', filterType: 'number',
+      getValue: rowIdle, numberValue: rowIdle,
+      render: (r) => { const d = rowIdle(r); return <span className={(d ?? 0) > 365 ? 'text-err' : ''}>{d ?? '-'}</span>; },
+    },
+    {
+      key: 'number', label: 'Number', width: '128px',
+      getValue: rowNumber,
+      render: (r) => (r.kind === 'set' ? <span className={`${oneLine} font-mono text-[12px]`} title={rowNumber(r)}>{rowNumber(r)}</span> : numberCell(r)),
     },
     {
       key: 'rack', label: 'Rack', width: '76px',
@@ -299,74 +402,57 @@ export function DeadExtraStock() {
       render: (r) => (rowRack(r) ? <span className={`${oneLine} font-semibold`} title={rowRack(r) ?? undefined}>{rowRack(r)}</span> : <span className="text-ink-muted">No rack</span>),
     },
     {
-      key: 'qty', label: 'Qty', width: '52px', align: 'right', filterType: 'number',
-      getValue: rowQty, numberValue: rowQty,
-      render: (r) => rowQty(r),
-      total: (rs) => fmtCount(pcs(rs)),
-    },
-    {
-      key: 'value', label: 'Value', width: '96px', align: 'right', filterType: 'number', exportFormat: 'money',
-      getValue: rowValue, numberValue: (r) => rowValue(r) / 100, exportValue: (r) => rowValue(r) / 100,
-      render: (r) => <span className="whitespace-nowrap">{fmtSen(rowValue(r))}</span>,
-      total: (rs) => fmtSen(rs.reduce((n, r) => n + rowValue(r), 0)),
-    },
-    {
-      key: 'idle', label: 'Idle days', width: '62px', align: 'right', filterType: 'number',
-      getValue: (r) => (r.kind === 'piece' ? r.p.idleDays : null), numberValue: (r) => (r.kind === 'piece' ? r.p.idleDays : null),
-      render: (r) => (r.kind === 'piece' && r.p.idleDays != null ? r.p.idleDays : '-'),
+      key: 'condition', label: 'Condition', width: '96px',
+      getValue: (r) => { const f = first(r); return f.kind === 'ds' ? conditionLabel(f.t.condition) : '-'; },
+      render: (r) => { const f = first(r); return f.kind === 'ds' ? <ConditionChip condition={f.t.condition} /> : <span className="text-ink-muted">-</span>; },
     },
     {
       key: 'status', label: 'Status', width: '92px',
       getValue: rowStatus,
       filterLabel: (v) => (v === 'NO NUMBER' ? 'No number' : v.charAt(0) + v.slice(1).toLowerCase()),
-      render: (r) => <Pill s={rowStatus(r)} />,
-    },
-    {
-      key: 'condition', label: 'Condition', width: '96px',
-      getValue: (r) => (r.kind === 'ds' ? conditionLabel(r.t.condition) : '-'),
-      render: (r) => (r.kind === 'ds' ? <ConditionChip condition={r.t.condition} /> : <span className="text-ink-muted">-</span>),
+      render: (r) => statusCell(first(r)),
     },
     {
       key: 'why', label: 'Why dead', width: '150px',
-      getValue: (r) => { const p = primaryWhy(extraOf(r).why).primary; return p ? whyShort(p.cause) : '-'; },
-      exportValue: whyText,
-      render: (r) => <WhyCell why={extraOf(r).why} />,
+      getValue: (r) => { const p = primaryWhy(whyOf(r)).primary; return p ? whyShort(p.cause) : '-'; },
+      exportValue: (r) => whyText(first(r)),
+      render: (r) => <WhyCell why={whyOf(r)} />,
     },
     {
       key: 'so', label: 'Sales order', width: '118px',
-      getValue: (r) => (r.kind === 'ds' && r.t.soDocNo ? r.t.soDocNo : extraOf(r).wanted[0]?.soDocNo ?? '-'),
-      render: (r) => {
-        if (r.kind === 'ds' && r.t.soDocNo) return <span className={`${oneLine} font-mono text-[12px]`}>{r.t.soDocNo}{r.t.matchedBy === 'hand' ? ' (hand)' : ''}</span>;
-        const w = isWanted(r) ? extraOf(r).wanted : [];
-        if (!w.length) return <span className="text-ink-muted">-</span>;
-        const elsewhere = r.kind === 'piece' && w[0]!.warehouseId && w[0]!.warehouseId !== r.p.warehouseId;
-        return (
-          <span className="block leading-tight" title={w.map((x) => x.soDocNo).join(', ')}>
-            <span className={`${oneLine} text-[11px] font-bold text-orange-700`}>WANTED</span>
-            <span className={`${oneLine} font-mono text-[11px]`}>{w[0]!.soDocNo}{w.length > 1 ? ` +${w.length - 1}` : ''}{elsewhere ? ` (${whCode(w[0]!.warehouseId) ?? 'other wh'})` : ''}</span>
-          </span>
-        );
-      },
+      getValue: (r) => { const f = first(r); return f.kind === 'ds' && f.t.soDocNo ? f.t.soDocNo : wantedOf(r)[0]?.soDocNo ?? '-'; },
+      render: soCell,
     },
     {
       key: 'do', label: 'Delivery order', width: '118px', defaultHidden: true,
-      getValue: (r) => (r.kind === 'ds' ? r.t.doNo ?? '-' : '-'),
-      render: (r) => <span className={`${oneLine} font-mono text-[12px]`}>{r.kind === 'ds' ? r.t.doNo ?? '-' : '-'}</span>,
-    },
-    {
-      key: 'category', label: 'Category', width: '100px', defaultHidden: true,
-      getValue: (r) => rowCategory(r) ?? '-',
-      render: (r) => rowCategory(r) ?? '-',
+      getValue: (r) => uniq(leaves(r).map((m) => (m.kind === 'ds' ? m.t.doNo : null))) || '-',
+      render: (r) => <span className={`${oneLine} font-mono text-[12px]`}>{uniq(leaves(r).map((m) => (m.kind === 'ds' ? m.t.doNo : null))) || '-'}</span>,
     },
     {
       key: 'actions', label: '', width: '112px', align: 'right', disableSort: true, disableFilter: true, canHide: false,
       exportValue: () => null,
-      render: (r) => (
-        <DeadStockRowActions row={r} wanted={isWanted(r)} transfer={r.kind === 'piece' ? transferFor(r.p) : null}
-          onGiveDs={(p) => openAssign([p])} onFill={setFill} />
-      ),
+      render: (r) => (r.kind === 'set' ? setActions(r) : actionsCell(r)),
     },
-  ], [extraOf, isWanted, transferFor, openAssign, whCode]);
+  ];
+  const childRows = (r: Row): DataTableChildRow[] => (r.kind !== 'set' ? [] : r.members.map((m) => {
+    const p = pieceOf(m);
+    return {
+      key: oneKey(m),
+      cells: {
+        item: itemCell(p.itemCode, p.variantKey, p.productName, m.kind === 'piece' && canFillVariant(m.p) ? m.p : null),
+        warehouse: p.warehouseCode ?? '-',
+        qty: oneQty(m),
+        value: <span className="whitespace-nowrap">{fmtSen(oneValue(m))}</span>,
+        idle: m.kind === 'piece' ? m.p.idleDays ?? '-' : '-',
+        number: numberCell(m),
+        rack: oneRack(m) ?? <span className="text-ink-muted">No rack</span>,
+        condition: m.kind === 'ds' ? <ConditionChip condition={m.t.condition} /> : '-',
+        status: statusCell(m),
+        why: <WhyCell why={extraOf(m).why} />,
+        actions: actionsCell(m),
+      },
+    };
+  }));
 
   const tabCls = (active: boolean) => (active
     ? 'relative -mb-px flex items-center gap-2 whitespace-nowrap border-b-2 border-primary px-4 py-2.5 text-[12px] font-semibold text-primary transition-colors'
@@ -426,7 +512,7 @@ export function DeadExtraStock() {
         getRowKey={rowKey}
         defaultSort={(a, b) => rowValue(b) - rowValue(a)}
         emptyLabel="Nothing here."
-        search={{ value: qRaw, onChange: (v) => setParam('q', v), placeholder: 'DS number, batch, item, SO, rack', scope: 'server', totalRecords: rows.length }}
+        search={{ value: qRaw, onChange: (v) => setParam('q', v), placeholder: 'Search item, DS number, batch, SO, rack', scope: 'server', totalRecords: rows.length }}
         onFilteredRowsChange={setShown}
         onExport={exportView}
         exportName="dead-extra-stock"
@@ -436,7 +522,8 @@ export function DeadExtraStock() {
           onToggleAll: (keys, allSelected) => setTicked((s) => { const n = new Set(s); for (const k of keys) { if (allSelected) n.delete(k); else n.add(k); } return n; }),
           isDisabled: (id) => all.some((r) => rowKey(r) === id && ((r.kind === 'piece' && r.p.consignment) || (r.kind === 'ds' && r.t.status === 'SHIPPED'))),
         }}
-        mobileCard={{ primary: 'number', cells: ['item', 'variant', 'warehouse', 'rack', 'qty', 'value', 'status', 'why', 'actions'], layout: 'grid-2' }}
+        mobileCard={{ primary: 'item', cells: ['number', 'warehouse', 'rack', 'qty', 'value', 'status', 'why', 'set', 'actions'], layout: 'grid-2' }}
+        expandable={{ childRows, rowKey: (r) => (r.kind === 'set' ? rowKey(r) : '') }}
         toolbarExtra={(
           <>
             <Button variant="ghost" size="sm" disabled={!movable.length} onClick={() => { setBulkRack({}); setRackOpen(true); }}>

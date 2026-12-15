@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignGroups, exportMatrix } from './DeadExtraStock';
+import { groupSofaSets, assignGroups, exportMatrix } from './DeadExtraStock';
 import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-stock-why-label';
 import { fillVariantLines } from './FillVariantDialog';
 import { compactVariant, variantRowsFor } from '../../../vendor/scm/lib/ds-variant-rows';
@@ -61,5 +61,19 @@ describe('Dead & Extra Stock', () => {
     expect(lines.map((l) => l.qty)).toEqual([-2, 2]);
     expect(lines[0]).toMatchObject({ batchNo: 'HC-PO-9', rackId: null });
     expect(lines[1]).toMatchObject({ itemGroup: 'sofa', variants: { fabricCode: 'X' }, unitCostSen: 12300, rackId: 'r1', giveDs: true, batchNo: undefined });
+  });
+
+  it('merges the compartments of one sofa set into one row, like Procurement Overview', () => {
+    const a = piece({ key: 'a', category: 'SOFA', itemCode: '8069-2A(RHF)', batchNo: 'HC-PO-9', unitCostSen: 300000 });
+    const b = piece({ key: 'b', category: 'SOFA', itemCode: '8069-1B(LHF)', batchNo: 'HC-PO-9', unitCostSen: 290000 });
+    const c = piece({ key: 'c', category: 'BEDFRAME' });
+    const rows = groupSofaSets([{ kind: 'piece', p: a }, { kind: 'piece', p: b }, { kind: 'piece', p: c }]);
+    expect(rows).toHaveLength(2);
+    const set = rows[0]!;
+    expect(set.kind).toBe('set');
+    if (set.kind === 'set') {
+      expect(set.itemCode).toBe('8069-2A(RHF)+1B(LHF)');
+      expect(set.label).toBe('HC-PO-9 · 8069 · 2 pcs · RM 5,900.00');
+    }
   });
 });
