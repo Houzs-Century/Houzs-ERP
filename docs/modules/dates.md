@@ -10,6 +10,7 @@ Canonical reference for every date/timestamp fact in the system: where each one 
 - Consignment Order: a header delivery-date change moves every line, hand-set ones included (last edit wins, as SO; the flag resets), except one already on a live (non-CANCELLED, DRAFT included) Consignment Note (`shared/so-line-freeze.ts`). Keyed on the date actually changing, since the CO page re-sends it on every save.
 - PO: a header Delivery Date (`expected_at`) change moves every line's `delivery_date` (header PATCH in `mfg-purchase-orders.ts`), hand-set ones included (last edit wins, as SO; `line_delivery_date_overridden` resets), except one fully received on a GRN (`received_qty >= qty`). A line date edit moves only that line.
 - Find the date-coercion helper (`emptyDate` / `dateOrNull`) your own route already imports or declares — there is no shared date-coercion module.
+- Deliver Before (`mfg_sales_orders.customer_deliver_by_date`, payload `customerDeliverByDate`) is the customer's latest acceptable delivery day. Information only: optional, FREE on the SO header, never validated, never read by MRP, allocation, board state or AutoCount. PO shows the earliest of its linked SOs (line `so_item_id` or allocation), DO shows its SO's. It reads red only when the planned date is later (`frontend/src/vendor/scm/lib/deliver-before.ts`).
 
 ## Gotchas
 
@@ -33,3 +34,4 @@ Canonical reference for every date/timestamp fact in the system: where each one 
 - `backend/src/scm/routes/delivery-planning.ts` — board reads/writes `amended_delivery_date`, synthetic row date fan-out.
 - `backend/src/scm/routes/mrp.ts` — supply-side effective-date formula.
 - `backend/src/scm/routes/delivery-orders-mfg.ts` — DO date fields and per-route coercion.
+- `backend/src/scm/lib/so-deliver-before.ts` — Deliver Before reads for PO / DO (company-scoped).

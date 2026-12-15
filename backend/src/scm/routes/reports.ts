@@ -79,7 +79,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
           mattress_sofa_sen, bedframe_sen, accessories_sen, others_sen, service_sen,
           mattress_sofa_cost_sen, bedframe_cost_sen, accessories_cost_sen, others_cost_sen, service_cost_sen,
           total_cost_sen, total_margin_sen, margin_pct_basis,
-          customer_delivery_date, processing_date, target_date,
+          customer_delivery_date, customer_deliver_by_date, processing_date, target_date,
           customer_state, customer_country, customer_so_no,
           hub_name
         )

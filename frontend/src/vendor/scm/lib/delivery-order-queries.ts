@@ -121,6 +121,7 @@ export type SoConversionSource = {
   venue: string | null;
   venueId: string | null;
   customerDeliveryDate: string | null;
+  customerDeliverByDate?: string | null;
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
   emergencyContactRelationship: string | null;

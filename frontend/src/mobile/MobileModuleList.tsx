@@ -1,3 +1,5 @@
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore, poHeaderDeliverBeforeLate } from "../vendor/scm/lib/deliver-before";
+import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen, siIsCancelled } from "../vendor/scm/lib/si-outstanding";
 import { lineIdentity } from "@2990s/shared";
@@ -81,6 +83,7 @@ export type ModuleConfig = {
   subline?: (row: any) => string;
   brand?: (row: any) => string;
   note?: (row: any) => string;
+  deliverBefore?: (row: any) => { date: string | null; late: boolean };
   footL?: (row: any) => [string, string] | null;
   footR?: (row: any) => string;
   footMoney?: boolean;
@@ -521,6 +524,7 @@ function ListCard({ config, row, onOpen }: { config: ModuleConfig; row: any; onO
   const sub = config.subline ? safe(config.subline, row) : safe(config.secondary, row);
   const brandText = config.brand ? safe(config.brand, row) : "";
   const noteLine = config.note ? safe(config.note, row) : "";
+  const deliverBefore = config.deliverBefore ? config.deliverBefore(row) : null;
 
   if (config.variant === "person") {
     return (
@@ -616,6 +620,12 @@ function ListCard({ config, row, onOpen }: { config: ModuleConfig; row: any; onO
             </div>
           )}
           {noteLine && <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 6, lineHeight: 1.4 }}>{noteLine}</div>}
+          {deliverBefore?.date && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 11.5, color: "var(--ink2)" }}>
+              <span style={{ color: "var(--mut)" }}>{DELIVER_BEFORE_LABEL}</span>
+              <MobileDeliverBefore text={dm(deliverBefore.date)} late={deliverBefore.late} style={{ fontWeight: 600 }} />
+            </div>
+          )}
           {hasFooter && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: fl ? "space-between" : "flex-end", marginTop: 9, paddingTop: 9, borderTop: "1px solid var(--line2)" }}>
               {fl && <span style={{ fontSize: 11, color: "var(--mut)" }}>{fl[0] ? <>{fl[0]} </> : null}<b style={{ color: "var(--ink)" }}>{fl[1] || "—"}</b></span>}
@@ -878,6 +888,10 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       const so = pick(r, "soDocNo", "so_doc_no");
       return join(pick(r, "doNumber", "do_number"), dm(pick(r, "doDate", "do_date")), so ? `SO ${so}` : "");
     },
+    deliverBefore: (r) => ({
+      date: pick(r, "customerDeliverByDate", "customer_deliver_by_date") ?? null,
+      late: isAfterDeliverBefore(pick(r, "customerDeliveryDate", "customer_delivery_date"), pick(r, "customerDeliverByDate", "customer_deliver_by_date")),
+    }),
     brand: (r) => pick(r, "branding") ?? "",
     footL: (r) => ["Driver", pick(r, "driverName", "driver_name") ?? "—"],
     footR: (r) => pick(r, "localTotalSen", "local_total_sen"),
@@ -998,6 +1012,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     pill: (r) => scmStatusLabel("po", pick(r, "status")),
     variant: "doc",
     subline: (r) => join(pick(r, "poNumber", "po_number"), dm(pick(r, "expectedAt", "expected_at")) !== "—" ? `exp ${dm(pick(r, "expectedAt", "expected_at"))}` : ""),
+    deliverBefore: (r) => ({ date: pick(r, "customerDeliverByDate", "customer_deliver_by_date") ?? null, late: poHeaderDeliverBeforeLate(r, []) }),
     footL: (r) => { const n = pick(r, "lineCount", "line_count"); return ["", n == null ? "" : `${n} lines`]; },
     footR: (r) => pick(r, "totalSen", "total_sen"),
     footMoney: true,

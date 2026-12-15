@@ -117,6 +117,7 @@ import { normalizePhone } from "../../../shared/src/vendor/shared/phone";
 import { PhoneInput } from "../vendor/scm/components/PhoneInput";
 import { fmtSen as fmtSharedSen } from "../../../shared/src/vendor/shared/format";
 import "./mobile.css"; import { FormTouchScope, useFormGuard } from "../hooks/useLeaveGuard";
+import { DELIVER_BEFORE_LABEL } from "../vendor/scm/lib/deliver-before";
 
 /* ---------------------------------------------------------------------------
  * MobileNewSO — mobile New / Edit Sales Order as ONE single scrolling form
@@ -188,6 +189,7 @@ type SoHeader = {
   postcode: string | null;
   processing_date: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   emergency_contact_name: string | null;
   emergency_contact_phone: string | null;
   emergency_contact_relationship: string | null;
@@ -599,6 +601,7 @@ export function MobileNewSO({
      rename — see docs/modules/scan-to-so.md §2b. */
   const [procDate, setProcDate] = useState(scanPrefill?.slipDate ?? "");
   const [delivDate, setDelivDate] = useState(scanPrefill?.deliveryDate ?? "");
+  const [deliverBefore, setDeliverBefore] = useState("");
   const [note, setNote] = useState(scanPrefill?.note ?? "");
 
   const [ecName, setEcName] = useState("");
@@ -743,6 +746,7 @@ export function MobileNewSO({
         setOrigProcDate((h.processing_date ?? "").slice(0, 10));
         setDelivDate((h.customer_delivery_date ?? "").slice(0, 10));
         setOrigDelivDate((h.customer_delivery_date ?? "").slice(0, 10));
+        setDeliverBefore((h.customer_deliver_by_date ?? "").slice(0, 10));
         setNote(h.note ?? "");
         setEcName(h.emergency_contact_name ?? "");
         setEcRel(h.emergency_contact_relationship ?? "");
@@ -797,6 +801,7 @@ export function MobileNewSO({
           salesLocation: h.sales_location ?? "",
           procDate: (h.processing_date ?? "").slice(0, 10),
           delivDate: (h.customer_delivery_date ?? "").slice(0, 10),
+          deliverBefore: (h.customer_deliver_by_date ?? "").slice(0, 10),
           ecName: h.emergency_contact_name ?? "",
           ecPhone: toE164(h.emergency_contact_phone),
           ecRel: h.emergency_contact_relationship ?? "",
@@ -1576,7 +1581,7 @@ export function MobileNewSO({
       name, custRef, phone, email, custType, buildingType,
       venueId: outgoingVenueId, venueName: outgoingVenueName,
       note, addr1, addr2, addr3, addr4, state, city, postcode, salesLocation,
-      procDate: procOut, delivDate: delivOut,
+      procDate: procOut, delivDate: delivOut, deliverBefore,
       ecName, ecPhone, ecRel,
       salespersonId: outgoingSalespersonId,
     };
@@ -2016,6 +2021,15 @@ export function MobileNewSO({
                   {amendmentMode ? "Changing a date here submits an amendment request — it applies once approved." : "Set both dates together, or leave both empty to keep this a draft."}
                 </div>
                 <RequestProcessingDateRemoval docNo={docNo ?? ""} surface="mobile" show={!!(isEdit && docNo && origProcDate) && !procLocked && !procDateFrozen && !amendmentMode && !migratedLocked && !lineLocked && !canClearProcessingDate} />
+                <Field label={DELIVER_BEFORE_LABEL} onClear={deliverBefore ? () => setDeliverBefore("") : undefined}>
+                  <DateField
+                    fullWidth
+                    className="fld-i"
+                    value={deliverBefore}
+                    onChange={(iso) => setDeliverBefore(iso)}
+                    aria-label={DELIVER_BEFORE_LABEL}
+                  />
+                </Field>
                 <Field label="Note" scanned={scanned("note", note)}>
                   <input className="fld-i" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Internal notes — SO detail only" />
                 </Field>
@@ -2363,7 +2377,7 @@ type SoHeaderPatchInput = {
   venueId: string | null; venueName: string;
   note: string; addr1: string; addr2: string; addr3: string; addr4: string; state: string;
   city: string; postcode: string; salesLocation: string;
-  procDate: string; delivDate: string;
+  procDate: string; delivDate: string; deliverBefore: string;
   ecName: string; ecPhone: string; ecRel: string;
   salespersonId: string | null;
 };
@@ -2389,6 +2403,7 @@ function soHeaderPatchFrom(v: SoHeaderPatchInput): Record<string, unknown> {
     salesLocation: v.salesLocation || undefined,
     processingDate: v.procDate || null,
     customerDeliveryDate: v.delivDate || null,
+    customerDeliverByDate: v.deliverBefore || null,
     emergencyContactName: v.ecName.trim() || null,
     emergencyContactPhone: v.ecPhone.trim() || null,
     emergencyContactRelationship: v.ecRel || null,

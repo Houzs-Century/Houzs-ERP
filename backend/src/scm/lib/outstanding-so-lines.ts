@@ -45,7 +45,7 @@ import { SO_TERMINAL_STATES_PGREST } from '../shared/so-terminal-states';
 export const OUTSTANDING_SO_SELECT = `
       id, doc_no, item_code, description, item_group, qty, po_qty_picked, unit_price_sen,
       variants, line_suffix, cancelled, line_delivery_date,
-      so:mfg_sales_orders!inner ( doc_no, debtor_name, branding, status, on_hold, so_date, customer_delivery_date, processing_date, sales_location, ref, customer_so_no )
+      so:mfg_sales_orders!inner ( doc_no, debtor_name, branding, status, on_hold, so_date, customer_delivery_date, customer_deliver_by_date, processing_date, sales_location, ref, customer_so_no )
     `;
 
 type QueryError = { message: string; code?: string } | null;

@@ -43,6 +43,7 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
 import { SO_LINK_DEAD_SQL, SO_LINK_DEAD_STATUSES } from '../lib/release-so-po-allocations';
 import { deferAllocationRecompute, deferQueuedAllocationDrain, enqueueStockAllocationRecompute } from '../lib/stock-allocation-job';
 import { chunkIn } from '../lib/paginate-all';
+import { earliestDeliverBefore, poLineDeliverBefore, poListDeliverBefore } from '../lib/so-deliver-before';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { loadSoWarehouseMasters, type SoWarehouseMasters, type SoWarehouseSource } from '../lib/so-warehouse';
 import { computeSoDrift, type DriftLine } from '../lib/so-po-drift';
@@ -375,6 +376,7 @@ mfgPurchaseOrders.get('/', async (c) => {
      (routes/mfg-purchase-orders-list-enrichment.ts + lib/listMrpEnrichment.ts). */
   const stamped = await stampPoListGrns(supabase, (data ?? []) as Array<{ id: string } & Record<string, unknown>>, true);
   if (stamped.error) return c.json({ error: 'grn_read_failed', reason: stamped.error }, 500);
+  await stampPoListDeliverBefore(supabase, c, stamped.rows);
   if (paginate) {
     const withLines = await attachPoLines(supabase, c, stamped.rows, { outstandingOnly: status === 'outstanding' });
     if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
@@ -402,7 +404,7 @@ mfgPurchaseOrders.get('/outstanding-so-items', async (c) => {
     so: {
       doc_no: string; debtor_name: string | null; branding: string | null; status: string;
       on_hold: boolean | null;
-      so_date: string; customer_delivery_date: string | null;
+      so_date: string; customer_delivery_date: string | null; customer_deliver_by_date?: string | null;
       processing_date: string | null; sales_location: string | null;
       ref: string | null; customer_so_no: string | null;
     };
@@ -451,6 +453,7 @@ mfgPurchaseOrders.get('/outstanding-so-items', async (c) => {
         soStatus:        r.so.status,
         soDate:          r.so.so_date,
         deliveryDate:    r.so.customer_delivery_date,
+        customerDeliverByDate: r.so.customer_deliver_by_date ?? null,
         itemCode:        r.item_code,
         description:     r.description,
         itemGroup:       r.item_group,
@@ -529,6 +532,35 @@ mfgPurchaseOrders.get('/so-line-candidates', async (c) => {
     }));
   return c.json({ items });
 });
+
+async function stampPoListDeliverBefore(sb: any, c: Context<any>, rows: Array<{ id: string } & Record<string, unknown>>): Promise<void> {
+  try {
+    const byPo = await poListDeliverBefore(sb, c, rows.map((r) => r.id));
+    for (const r of rows) r.customer_deliver_by_date = byPo.get(r.id) ?? null;
+  } catch (e) {
+    console.error('[mfg-purchase-orders] Deliver Before read failed, the column shows blank:', e instanceof Error ? e.message : e);
+    for (const r of rows) r.customer_deliver_by_date = null;
+  }
+}
+
+async function stampPoDetailDeliverBefore(
+  sb: any,
+  c: Context<any>,
+  purchaseOrder: Record<string, unknown>,
+  items: Array<{ id: string; so_item_id?: unknown; allocations: Array<{ so_item_id: string | null }>; so_deliver_by_date: string | null }>,
+): Promise<void> {
+  purchaseOrder.customer_deliver_by_date = null;
+  try {
+    const byLine = await poLineDeliverBefore(sb, c, items.map((it) => ({
+      poItemId: it.id,
+      soItemIds: [(it.so_item_id as string | null | undefined) ?? null, ...it.allocations.map((a) => a.so_item_id)],
+    })));
+    for (const it of items) it.so_deliver_by_date = byLine.get(it.id) ?? null;
+    purchaseOrder.customer_deliver_by_date = earliestDeliverBefore(byLine.values());
+  } catch (e) {
+    console.error('[mfg-purchase-orders] Deliver Before read failed, the field shows blank:', e instanceof Error ? e.message : e);
+  }
+}
 
 async function loadAllocationsForItems(
   sb: any,
@@ -757,8 +789,10 @@ mfgPurchaseOrders.get('/:id', async (c) => {
       allocations: allocationsMap.get(it.id) ?? [],
       so_doc_no: soId ? soDocByItem.get(soId) ?? null : null,
       so_drift,
+      so_deliver_by_date: null as string | null,
     };
   });
+  await stampPoDetailDeliverBefore(supabase, c, purchaseOrder, items);
 
   // Stamp each line's supplier fabric code so the on-screen line reads
   // "BF-01 (PC151-01)" (owner 2026-07-24). Runs AFTER so_drift is computed from

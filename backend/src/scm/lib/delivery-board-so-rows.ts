@@ -31,6 +31,7 @@ export type SoHeaderRow = {
   // Delivery-planning admin free-text fields (owner 2026-09-22). dual-read.
   disposal_request: string | null; disposalRequest?: string | null;
   dp_remark: string | null; dpRemark?: string | null;
+  customer_deliver_by_date?: string | null;
 };
 
 type DeliveryState = 'PENDING_DELIVERY' | 'PENDING_SCHEDULE' | 'OVERDUE' | 'DELIVERED';
@@ -137,6 +138,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       so_date: r.so_date ?? null,
       // ORIGINAL date (never overwritten); sales_exemption_expiry = frozen original, shown in the SXE column via soExemptionExpiryOf (owner 2026-10-22).
       customer_delivery_date: customerDD, sales_exemption_expiry: frozenExpiry,
+      customer_deliver_by_date: r.customer_deliver_by_date ?? null,
       amend_date_from_customer: amendDateFromCustomer,
       amended_delivery_date: amendedDD,
       amend_reason: r.amendReason ?? r.amend_reason ?? null, amend_reason_from_customer: r.amendReasonFromCustomer ?? r.amend_reason_from_customer ?? null,
