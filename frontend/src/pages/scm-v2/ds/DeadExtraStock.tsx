@@ -339,7 +339,7 @@ export function DeadExtraStock() {
   );
   const columns: Column<Row>[] = [
     {
-      key: 'item', label: 'Item / variant', width: '128px',
+      key: 'item', label: 'Item / variant', width: '144px',
       getValue: rowItemCode,
       searchValue: (r) => leaves(r).map((m) => `${pieceOf(m).itemCode} ${pieceOf(m).productName ?? ''} ${variantKeyLabel(pieceOf(m).variantKey, '')}`).join(' '),
       exportValue: (r) => rowItemCode(r),
@@ -361,7 +361,7 @@ export function DeadExtraStock() {
       render: (r) => <span className={oneLine}>{rowCategory(r) ?? '-'}</span>,
     },
     {
-      key: 'set', label: 'Sofa set', width: '96px',
+      key: 'set', label: 'Sofa set', width: '80px',
       getValue: (r) => (r.kind === 'set' ? r.label : '-'),
       render: (r) => (r.kind === 'set' ? <span className={oneLine} title={r.label}>{r.label}</span> : <span className="text-ink-muted">-</span>),
     },
