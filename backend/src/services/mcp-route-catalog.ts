@@ -26,10 +26,11 @@ export type CatalogRoute = {
   refuseValues?: Record<string, string[]>;
   review?: RouteReviewKind;
   opensKeys?: string[];
+  inList?: { key: string; id?: string; param?: string; show: string[] };
 };
 
 /** The reviewed checks in mcp-route-reviews.ts a route runs at propose and again at confirm (owner 2026-12-15). */
-export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access";
+export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list";
 
 type Compiled = { route: CatalogRoute; re: RegExp; names: string[]; literal: number };
 

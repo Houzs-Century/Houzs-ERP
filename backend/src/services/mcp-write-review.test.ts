@@ -6,6 +6,8 @@ import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { ambiguousIn, matchRoute, routeWritable, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
 import { bodyRefusal, changeLines, confirmRouteAction, droppedRows, proposeRouteChange, show, tierFor, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { ACTION_ALLOWLIST } from "./mcp-inner";
+import { pendingApprovals, proposeDecision } from "./mcp-approvals";
+import { runRouteTool, ROUTE_TOOLS } from "./mcp-route-tools";
 
 const routeOf = (method: string, path: string): CatalogRoute => {
   const r = WRITE_CATALOG.find((x) => x.method === method && x.path === path);
@@ -637,5 +639,61 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     expect(String(cr[0].payload.summary)).toMatch(/Companies added \(ids\): 2/);
     expect((await propose(as(m, docs), "PUT", "/api/users/21/companies", { companies: [3] })).text).toMatch(/company #3/);
     expect((await propose(as(m, { ...docs, "/api/users/21/companies": { companies: [1, 3] } }), "PUT", "/api/users/21/companies", { companies: [1] })).text).toMatch(/would drop them/);
+  });
+});
+
+describe("approvals through MCP (audit 2026-12-15): pending_approvals, approve, reject", () => {
+  type Docs = Record<string, unknown>;
+  const as = (docs: Docs, rows: PendingAction[] = [], writes: Array<{ path: string; body: unknown }> = []): RouteWriteDeps => ({
+    ...deps([], rows),
+    read: async (path: string): Promise<DocRead> => (path in docs ? { ok: true, status: 200, value: structuredClone(docs[path]) } : { ok: false, status: 403, message: "forbidden", note: "forbidden" }),
+    write: async (_id, _method, path, body) => {
+      writes.push({ path, body });
+      return { status: 200, body: { ok: true } };
+    },
+  });
+  const docs = (): Docs => ({
+    "/api/scm/cancel-requests": { requests: [{ doc_type: "SO", doc_key: "HC-SO-1", status: "REQUESTED", reason: "customer cancelled", requested_at: "t" }, { doc_type: "PO", doc_key: "po9", status: "REQUESTED", reason: "dup" }] },
+    "/api/scm/so-amendments": { amendments: [{ id: "a1", amendment_no: "AMD-1", so_doc_no: "HC-SO-2", status: "REQUESTED", reason: "qty" }, { id: "a2", status: "REJECTED" }] },
+    "/api/hr/penalties": { penalties: [{ id: 5, penaltyNo: "PN-5", date: "2026-12-01", reason: "late", status: "PENDING_APPROVAL" }, { id: 6, status: "APPROVED" }] },
+    "/api/sales/entries/change-requests": { requests: [{ id: 11, doc_no: "S-11", customer_name: "Tan", summary: "price", status: "pending" }] },
+    "/api/scm/mfg-sales-orders/HC-SO-1": { salesOrder: { doc_no: "HC-SO-1", status: "CONFIRMED", updated_at: "t1" } },
+  });
+
+  it("pending_approvals reads each list as the person and leaves out what they may not open", async () => {
+    const items = await pendingApprovals(as(docs()).read, null);
+    expect(items.map((i) => `${i.kind}:${i.id}`)).toEqual(["so_cancel_request:HC-SO-1", "po_cancel_request:po9", "so_amendment:a1", "hr_penalty:5", "sales_change_request:11"]);
+    const tool = await runRouteTool(as(docs()), "pending_approvals", {}, null);
+    expect(JSON.parse(tool.text).count).toBe(5);
+    expect(ROUTE_TOOLS.find((t) => t.name === "pending_approvals")?.annotations.readOnlyHint).toBe(true);
+  });
+
+  it("approve / reject go through the one propose pipeline at high; reject needs a reason; a decided item is refused", async () => {
+    const rows: PendingAction[] = [];
+    const d = docs();
+    expect((await proposeDecision(as(d, rows), "approve", { kind: "so_cancel_request", id: "HC-SO-1", reason: "ok" }, null)).isError).toBe(false);
+    expect(rows[0].payload).toMatchObject({ method: "POST", path: "/api/scm/mfg-sales-orders/HC-SO-1/cancel-request/approve", body: { remark: "ok" }, tier: "high" });
+    expect((await proposeDecision(as(d), "reject", { kind: "hr_penalty", id: "5" }, null)).text).toMatch(/Give the reason/);
+    expect((await proposeDecision(as(d), "approve", { kind: "hr_penalty", id: "6" }, null)).text).toMatch(/not waiting/);
+    const pr: PendingAction[] = [];
+    expect((await proposeDecision(as(d, pr), "reject", { kind: "hr_penalty", id: "5", reason: "wrong date" }, null)).isError).toBe(false);
+    expect(String(pr[0].payload.summary)).toMatch(/Record #5: penaltyNo PN-5; date 2026-12-01; reason late; status PENDING_APPROVAL/);
+    const writes: Array<{ path: string; body: unknown }> = [];
+    const moved = docs();
+    (moved["/api/hr/penalties"] as { penalties: Array<Record<string, unknown>> }).penalties[0].reason = "changed";
+    expect((await confirmRouteAction(as(moved, [], writes), pr[0], "erp-approval", true)).text).toMatch(/moved since it was proposed/);
+    expect((await confirmRouteAction(as(d, [], writes), pr[0], "erp-approval", true)).isError).toBe(false);
+    expect(writes).toEqual([{ path: "/api/hr/penalties/5/reject", body: { reason: "wrong date" } }]);
+  });
+
+  it("the blocked approval routes now carry a body and a reader; a POS reconnect stays a device credential", () => {
+    for (const [m, p] of [["PATCH", "/api/scm/so-amendments/:id/reject"], ["PATCH", "/api/scm/po-amendments/:id/reject"], ["PATCH", "/api/scm/po-amendments/:id/withdraw"], ["POST", "/api/sales/entries/change-requests/:reqId/approve"], ["POST", "/api/announcements/:id/approve"], ["POST", "/api/hr/penalties/:id/:action{submit|approve|reject|revoke}"], ["POST", "/api/scm/payment-backdate-requests/:id/approve"], ["POST", "/api/scm/other-debtors/receipts/:receiptId/approve"], ["POST", "/api/scm/mfg-purchase-orders/:id/cancel-request/approve"]] as const) {
+      const r = routeOf(m, p);
+      expect(r.tier, p).not.toBe("never");
+      expect(r.body, p).not.toBeNull();
+      expect(r.before, p).toBeTruthy();
+    }
+    expect(routeOf("POST", "/api/scm/mrp/transfer-suggestions/approve").body).toEqual(["moves", "notes", "sofaSets", "transferDate"]);
+    expect(tierOf("POST", "/api/pos-admin/terminals/:id/reconnect-approve")).toBe("never");
   });
 });

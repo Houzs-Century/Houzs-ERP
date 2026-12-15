@@ -307,7 +307,23 @@
    "replacesRows": true
   },
   "POST /api/sales/entries/change-requests/:reqId/approve": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "note"
+   ],
+   "before": "/api/sales/entries/change-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "param": "reqId",
+    "show": [
+     "doc_no",
+     "customer_name",
+     "summary",
+     "status"
+    ]
+   },
+   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
   },
   "PUT /api/scm/acc-events/logistics/area-rate": {
    "replacesRows": true
@@ -1649,6 +1665,160 @@
   "PUT /api/scm/accounting/daily-bank/receipts/day": {
    "tier": "never",
    "reason": "a zero amount soft-deletes that day's receipt: a delete under another name (audit 2026-12-15)"
+  },
+  "PATCH /api/scm/so-amendments/:id/reject": {
+   "body": [
+    "reason"
+   ]
+  },
+  "PATCH /api/scm/po-amendments/:id/reject": {
+   "body": [
+    "reason"
+   ]
+  },
+  "PATCH /api/scm/so-amendments/:id/withdraw": {
+   "body": [
+    "reason"
+   ]
+  },
+  "PATCH /api/scm/po-amendments/:id/withdraw": {
+   "body": [
+    "reason"
+   ]
+  },
+  "POST /api/sales/entries/change-requests/:reqId/reject": {
+   "body": [
+    "note"
+   ],
+   "before": "/api/sales/entries/change-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "param": "reqId",
+    "show": [
+     "doc_no",
+     "customer_name",
+     "summary",
+     "status"
+    ]
+   },
+   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
+  },
+  "POST /api/scm/mrp/transfer-suggestions/approve": {
+   "body": [
+    "moves",
+    "notes",
+    "sofaSets",
+    "transferDate"
+   ]
+  },
+  "POST /api/scm/other-debtors/receipts/:receiptId/approve": {
+   "body": []
+  },
+  "POST /api/scm/other-debtors/receipts/:receiptId/reject": {
+   "body": [
+    "note"
+   ]
+  },
+  "POST /api/announcements/:id/approve": {
+   "before": "/api/announcements",
+   "review": "in-list",
+   "inList": {
+    "key": "data",
+    "show": [
+     "title",
+     "approval_status",
+     "createdByName"
+    ]
+   },
+   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
+  },
+  "POST /api/announcements/:id/reject": {
+   "before": "/api/announcements",
+   "review": "in-list",
+   "inList": {
+    "key": "data",
+    "show": [
+     "title",
+     "approval_status",
+     "createdByName"
+    ]
+   },
+   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
+  },
+  "POST /api/hr/penalties/:id/:action{submit|approve|reject|revoke}": {
+   "before": "/api/hr/penalties",
+   "review": "in-list",
+   "inList": {
+    "key": "penalties",
+    "show": [
+     "penaltyNo",
+     "date",
+     "reason",
+     "status"
+    ]
+   },
+   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
+  },
+  "POST /api/mail-center/mail-host/requests/:id/approve": {
+   "before": "/api/mail-center/mail-host/requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "show": [
+     "name",
+     "address",
+     "createdAt"
+    ]
+   },
+   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
+  },
+  "POST /api/mail-center/mail-host/requests/:id/reject": {
+   "before": "/api/mail-center/mail-host/requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "show": [
+     "name",
+     "address",
+     "createdAt"
+    ]
+   },
+   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
+  },
+  "POST /api/scm/payment-backdate-requests/:id/approve": {
+   "before": "/api/scm/payment-backdate-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "show": [
+     "so_doc_no",
+     "amount_sen",
+     "paid_at",
+     "method",
+     "status"
+    ]
+   },
+   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
+  },
+  "POST /api/scm/payment-backdate-requests/:id/reject": {
+   "before": "/api/scm/payment-backdate-requests",
+   "review": "in-list",
+   "inList": {
+    "key": "requests",
+    "show": [
+     "so_doc_no",
+     "amount_sen",
+     "paid_at",
+     "method",
+     "status"
+    ]
+   },
+   "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
+  },
+  "POST /api/pos-admin/terminals/:id/reconnect-approve": {
+   "tier": "never",
+   "reason": "lets a POS device sign in again: a device credential (audit 2026-12-15)"
   }
  }
 }

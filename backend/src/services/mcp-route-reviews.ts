@@ -243,6 +243,20 @@ function reviewPageAccess(deps: ReviewDeps, id: string, body: Obj, before: unkno
   };
 }
 
+function reviewInList(route: CatalogRoute, params: Record<string, string>, body: Obj, before: unknown): ReviewResult {
+  const cfg = route.inList;
+  if (!cfg) return refuse("this route has no reviewed list reader");
+  const want = params[cfg.param ?? "id"];
+  const row = list(obj(before)[cfg.key]).map(obj).find((r) => sameId(r[cfg.id ?? "id"], want));
+  if (!row) return refuse(`#${want} is not waiting in the list you can see (it may be decided already, or not in your scope)`);
+  const shown = Object.fromEntries(cfg.show.map((k) => [k, row[k]]));
+  return {
+    ok: true,
+    lines: [`Record #${show(want)}: ${cfg.show.map((k) => `${k} ${show(row[k])}`).join("; ")}`, ...Object.entries(body).map(([k, v]) => `- ${k}: ${show(v)}`)],
+    pin: pinOf(shown),
+  };
+}
+
 /** Run a route's reviewed check: at propose for the summary and pin, and again at confirm with the person approving. */
 export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params: Record<string, string>, body: unknown, before: unknown, company: string | null): Promise<ReviewResult> {
   const b = obj(body);
@@ -264,6 +278,8 @@ export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params:
       return reviewRole(deps, params.id, b, before);
     case "role-page-access":
       return reviewPageAccess(deps, params.id, b, before);
+    case "in-list":
+      return reviewInList(route, params, b, before);
     case undefined:
       return { ok: true, lines: [], pin: "" };
   }
