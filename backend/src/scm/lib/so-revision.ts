@@ -91,7 +91,7 @@ function soAmendmentFieldKinds(
 ): AmendmentFieldKind[] {
   const kinds: AmendmentFieldKind[] = [];
   for (const l of lines) {
-    const change = String(l.change_type ?? '').toUpperCase();
+    const change = String(l.change_type ?? '').trim().toUpperCase();
     if (change === 'ADD' || change === 'REMOVE') { kinds.push('LINE'); continue; }
     const old = l.old_snapshot ?? {};
     if (l.new_item_code != null && String(l.new_item_code) !== String(old.item_code ?? old.itemCode ?? '')) kinds.push('SPEC');
@@ -270,7 +270,7 @@ export async function applySoAmendment(
      keeps the header cascades below off the frozen lines. */
   const freezeRead = await readSoLineFreeze(sb, docNo);
   const frozenRefusal = soLineWriteRefusal(freezeRead, amendmentLines
-    .filter((l) => String(l.change_type).toUpperCase() !== 'ADD' && l.sales_order_item_id)
+    .filter((l) => String(l.change_type).trim().toUpperCase() !== 'ADD' && l.sales_order_item_id)
     .map((l) => String(l.sales_order_item_id)));
   if (frozenRefusal) throw new Error(frozenRefusal.message);
   if (freezeRead.ok && freezeRead.freeze.hasLiveDownstream) {
@@ -300,7 +300,7 @@ export async function applySoAmendment(
      approve route's transaction rolls back, snapshot included. */
   const chargePlan: AmendmentChargePlan | null = soCompanyId == null ? null : await planAmendmentChargeAdds(
     sb, docNo, soCompanyId,
-    amendmentLines.filter((l) => String(l.change_type).toUpperCase() === 'ADD').map((l) => String(l.new_item_code ?? '')),
+    amendmentLines.filter((l) => String(l.change_type).trim().toUpperCase() === 'ADD').map((l) => String(l.new_item_code ?? '')),
   );
   if (chargePlan && !chargePlan.ok) throw new AmendmentChargeDoRefusal(chargePlan.body);
   /* Rule 2 (owner 2026-11-23): approved after the order's opening day, a PRODUCT
@@ -427,7 +427,7 @@ export async function applySoAmendment(
   };
 
   for (const diff of amendmentLines) {
-    const change = String(diff.change_type ?? '').toUpperCase();
+    const change = String(diff.change_type ?? '').trim().toUpperCase();
 
     if (change === 'REMOVE') {
       if (!diff.sales_order_item_id) continue;

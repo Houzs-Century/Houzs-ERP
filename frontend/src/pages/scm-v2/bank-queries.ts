@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
 import { retryUnlessClientError } from '../../lib/retryPolicy';
+import type { MerchantFollows } from './bank-follows';
 
 /** One bank account of this company that can take a statement. */
 export type BankAccountSetup = {
@@ -274,14 +275,12 @@ export const useUploadBankStatement = () => {
         autoMatched: number;
         /** Pairs the bank itself reversed, left out on the way in (docs/bugs/0817). */
         contraPairs: number;
+        qrLines?: MerchantFollows;
         periodFrom: string; periodTo: string; inSen: number; outSen: number;
         openingBalanceSen: number | null; closingBalanceSen: number | null;
         kinds: Record<string, number>;
       }>('/accounting/bank/statements', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['bank-statements'] });
-      void qc.invalidateQueries({ queryKey: ['finance-todo'] });
-    },
+    onSuccess: () => invalidateAfterBankPosting(qc),
   });
 };
 
@@ -566,7 +565,7 @@ export const useAutoMatchStatement = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) =>
-      authedFetch<{ ok: boolean; matched: number; jeNos: string[]; contraPairs: number }>(
+      authedFetch<{ ok: boolean; matched: number; jeNos: string[]; contraPairs: number; qrLines?: MerchantFollows }>(
         `/accounting/bank/statements/${id}/auto-match`, { method: 'POST', body: '{}' },
       ),
     onSuccess: () => invalidateAfterBankPosting(qc),
