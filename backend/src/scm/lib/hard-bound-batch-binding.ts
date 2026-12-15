@@ -443,14 +443,10 @@ export async function loadHardBoundBatchInputs(
   lineVariantBySoItem: ReadonlyMap<string, string>,
 ): Promise<HardBoundBatchInputs> {
   const inputs = await loadHardBoundBatchInputsCore(sb, companyId, itemCodes, sellingOnly, lineVariantBySoItem);
-  const hand = await loadHandDsAllocations(sb, companyId);
+  const { hand, damaged } = await loadHandDsAllocations(sb, companyId);
   applyHandDsAllocations(inputs, hand, lineVariantBySoItem);
-  const { data: damaged, error } = await sb.from('dead_stock_tags').select('ds_no, item_code')
-    .eq('company_id', companyId).eq('status', 'ACTIVE').eq('condition', 'DAMAGED').limit(5000);
-  if (error) throw new Error(`damaged DS load failed: ${error.message}`);
-  const rows = (damaged ?? []) as Array<{ ds_no: string; item_code: string }>;
-  for (const d of rows) inputs.freeCap.set(freeBatchKey(d.ds_no, d.item_code), 0);
-  const out = new Set(rows.map((d) => d.ds_no));
+  for (const d of damaged) inputs.freeCap.set(freeBatchKey(d.dsNo, d.itemCode), 0);
+  const out = new Set(damaged.map((d) => d.dsNo));
   inputs.lots = inputs.lots.filter((l) => !l.batchNo || !out.has(l.batchNo));
   return inputs;
 }
@@ -458,15 +454,20 @@ export async function loadHardBoundBatchInputs(
 /** A DS piece staff allocated to one order line by hand (owner 2026-12-15). */
 export type HandDsAllocation = { dsNo: string; itemCode: string; soItemId: string };
 
-/** Every ACTIVE hand allocation of one company. */
+/** Every ACTIVE hand allocation of one company, and its DAMAGED pieces (never
+ *  bound to any order), in one read. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
-export async function loadHandDsAllocations(sb: any, companyId: number): Promise<HandDsAllocation[]> {
-  const { data, error } = await paginateAll<{ ds_no: string; item_code: string; so_item_id: string }>((from, to) => sb
-    .from('dead_stock_tags').select('ds_no, item_code, so_item_id')
-    .eq('company_id', companyId).eq('status', 'ACTIVE').not('so_item_id', 'is', null)
+export async function loadHandDsAllocations(sb: any, companyId: number): Promise<{ hand: HandDsAllocation[]; damaged: Array<{ dsNo: string; itemCode: string }> }> {
+  const { data, error } = await paginateAll<{ ds_no: string; item_code: string; so_item_id: string | null; condition: string | null }>((from, to) => sb
+    .from('dead_stock_tags').select('ds_no, item_code, so_item_id, condition')
+    .eq('company_id', companyId).eq('status', 'ACTIVE')
     .order('ds_no').range(from, to));
   if (error) throw new Error(`hand DS allocation load failed: ${error.message}`);
-  return (data ?? []).map((r) => ({ dsNo: r.ds_no, itemCode: r.item_code, soItemId: r.so_item_id }));
+  const rows = data ?? [];
+  return {
+    hand: rows.filter((r) => r.so_item_id && r.condition !== 'DAMAGED').map((r) => ({ dsNo: r.ds_no, itemCode: r.item_code, soItemId: r.so_item_id as string })),
+    damaged: rows.filter((r) => r.condition === 'DAMAGED').map((r) => ({ dsNo: r.ds_no, itemCode: r.item_code })),
+  };
 }
 
 /** PURE. A hand-allocated DS piece is its line's own batch (taken first, like

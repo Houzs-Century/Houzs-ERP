@@ -25,6 +25,7 @@
 // otherwise = FREE; gone through a DO = SHIPPED; gone any other way (written
 // off, counted short) or its transfer cancelled = VOID.
 // ----------------------------------------------------------------------------
+import { todayMyt } from '../lib/my-time';
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -41,7 +42,7 @@ import { isDsBatch, isDsCondition, type DsCondition } from '../lib/dead-stock-ta
 import { createStockTransfer } from './stock-transfers';
 import { isConsignmentLotSource } from '../lib/inventory-movements';
 import { cachedDeadStockRows } from './procurement-overview';
-import { loadDeadWhy, firstSeenDead, wantedLines, type PieceSource, type WantedLine } from '../lib/dead-stock-pieces';
+import { loadDeadWhy, firstSeenDead, wantedLines, deadSeenKey, type PieceSource, type WantedLine } from '../lib/dead-stock-pieces';
 import type { DeadWhy } from '../lib/dead-stock-why';
 import { locationKindOf } from '../lib/procurement-period';
 
@@ -213,7 +214,7 @@ deadStock.get('/pieces', async (c) => {
   const rackRows = await chunkIn<{ id: string; rack: string | null; warehouse_id: string }>(
     [...new Set(racks.map((r) => r.rack_id))], (b, f, t) => db.from('warehouse_racks', scope).select('id, rack, warehouse_id').in('id', b).order('id').range(f, t));
   const rackById = new Map((rackRows.error ? [] : rackRows.data).map((r) => [r.id, r]));
-  const today = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  const today = Date.parse(`${todayMyt()}T00:00:00Z`);
   const pieces: DeadPieceView[] = [];
   const sources: PieceSource[] = [];
   for (const d of dead) {
@@ -257,13 +258,13 @@ deadStock.get('/pieces', async (c) => {
   }));
   const [why, seen, wanted] = await Promise.all([
     loadDeadWhy(raw, co.companyId, [...sources, ...tagSources], display),
-    firstSeenDead(raw, co.companyId, sources.map((x) => x.key)),
+    firstSeenDead(raw, co.companyId, pieces.map((p) => deadSeenKey(p.warehouseCode, p.itemCode, p.variantKey))),
     wantedLines(raw, co.companyId, [...codes, ...tags.map((t) => t.item_code)]),
   ]);
   pieces.forEach((p, i) => {
     const src = sources[i]!;
     p.why = why.get(src.key) ?? [];
-    p.firstSeen = seen.get(src.key) ?? null;
+    p.firstSeen = seen.get(deadSeenKey(p.warehouseCode, p.itemCode, p.variantKey)) ?? null;
     p.wanted = wanted.get(`${p.itemCode}|${canonicalVariantKey(p.variantKey)}`) ?? [];
   });
   const ds: Record<string, { why: DeadWhy[]; wanted: WantedLine[] }> = {};

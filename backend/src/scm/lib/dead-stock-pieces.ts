@@ -69,6 +69,14 @@ export async function loadDeadWhy(sb: any, companyId: number, pieces: readonly P
   return out;
 }
 
+/** The first-seen key of one dead-list row: warehouse code, item, canonical variant. */
+export const deadSeenKey = (warehouseCode: string, itemCode: string, variantKey: string): string =>
+  `${warehouseCode}|${itemCode}|${canonicalVariantKey(variantKey)}`;
+
+/** The first-seen keys of a Procurement Overview dead list (`deadStock.top`). */
+export const deadSeenKeysOf = (rows: ReadonlyArray<Record<string, unknown>>): string[] =>
+  rows.filter((r) => Number(r.qty ?? 0) > 0).map((r) => deadSeenKey(String(r.warehouse ?? ''), String(r.itemCode ?? ''), String(r.variantKey ?? '')));
+
 /** The day each piece key was first seen dead; new keys are recorded today and
  *  an existing date is never moved (insert ... on conflict do nothing). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around

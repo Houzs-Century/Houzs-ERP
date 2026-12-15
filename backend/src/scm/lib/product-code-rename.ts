@@ -66,6 +66,7 @@ const AUTOCOUNT = 'names the item in AutoCount, which keeps its own code when th
 const SUPPLIER = "the supplier's own model code for our item, not ours";
 
 export const PRODUCT_CODE_KEEPS_VALUE: readonly KeptColumn[] = [
+  { column: 'scm.dead_stock_tags.item_code', why: 'DS numbers (owner 2026-12-15): the code the piece was numbered under; it cannot join the cascade until the production snapshot carries the table (tasks/TODO.md)' },
   { column: 'scm.po_receipt_so_assignments.item_code', why: 'a receipt-to-order assignment is history: it records the code the goods were received under' },
   { column: 'scm.consignment_supplier_billings.item_code', why: 'a supplier billing record is history: the code the sold consignment units shipped under, also embedded in its row_key (20261207T2100)' },
   { column: 'scm.mfg_so_item_deletions.item_code', why: 'forensic record of a deleted SO line as it was at the moment of deletion (0302)' },

@@ -10,6 +10,7 @@
    its receipts, its sales order's customer date, and its product category.
 
    Company scope: every read is scoped to the active company. */
+import { firstSeenDead, deadSeenKeysOf } from '../lib/dead-stock-pieces';
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -158,16 +159,18 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
       const movesKey = sharedReadKey('moves', today);
       const keptMoves = await movesKeptAt(kv, companyId, movesCounter);
       if (keptMoves) reads.set(movesKey, Promise.resolve({ data: keptMoves, error: null, truncated: false }));
-      for (const p of views) {
+      for (const [vi, p] of views.entries()) {
         const key = procurementOverviewKey(companyId, p);
         try {
           const kept = unchanged ? await kv.get(key, { type: 'json' }) : null;
           if (isSwrEnvelope<ProcurementOverviewResult>(kept)) {
+            if (vi === 0) await recordDeadSeen(sb, companyId, kept.v);
             await writeSwr(kv, key, kept.v, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
             console.log(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo} unchanged, kept`);
             continue;
           }
           const r = await buildProcurementOverview(sb, ctx, p, reads);
+          if (r.ok && vi === 0) await recordDeadSeen(sb, companyId, r);
           if (r.ok) await writeSwr(kv, key, r, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
           else { allOk = false; console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, r.body.reason); }
         } catch (e) {
@@ -182,6 +185,19 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
 }
 
 type SharedReads = Map<string, Promise<unknown>>;
+
+/** Dead & Extra Stock "New this week" (owner 2026-12-15): the cron stamps the
+ *  day each dead row is first seen; an existing date is never moved. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client every SCM read helper takes (companyScope.ts header)
+async function recordDeadSeen(sb: any, companyId: number, r: ProcurementOverviewResult): Promise<void> {
+  if (!r.ok) return;
+  try {
+    const rows = ((r.body as { deadStock?: { top?: unknown[] } }).deadStock?.top ?? []) as Array<Record<string, unknown>>;
+    await firstSeenDead(sb, companyId, deadSeenKeysOf(rows));
+  } catch (e) {
+    console.warn(`[cron procurement-overview] company=${companyId} dead first-seen not stamped:`, e instanceof Error ? e.message : e);
+  }
+}
 
 async function movesKeptAt(kv: KVNamespace, companyId: number, counter: string | null): Promise<Row[] | null> {
   if (counter === null) return null;

@@ -672,9 +672,13 @@ export async function computeMrp(
     stockByKey.set(k, (stockByKey.get(k) ?? 0) + (b.qty ?? 0));
   }
   if (companyId != null) {
-    for (const d of await damagedDsLots(sb, companyId)) {
-      const k = bucketOf(d.warehouseId, d.itemCode, d.variantKey);
-      if (stockByKey.has(k)) stockByKey.set(k, Math.max(0, (stockByKey.get(k) ?? 0) - d.qty));
+    try {
+      for (const d of await damagedDsLots(sb, companyId)) {
+        const k = bucketOf(d.warehouseId, d.itemCode, d.variantKey);
+        if (stockByKey.has(k)) stockByKey.set(k, Math.max(0, (stockByKey.get(k) ?? 0) - d.qty));
+      }
+    } catch (e) {
+      console.warn('[mrp] damaged DS pieces not taken off supply:', e instanceof Error ? e.message : e);
     }
   }
 
