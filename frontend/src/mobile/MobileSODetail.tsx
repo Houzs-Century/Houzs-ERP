@@ -5,7 +5,7 @@ import { LoanerOutCard } from "../vendor/scm/components/LoanerCards";
 import { ViewOriginalScan } from "../vendor/scm/components/ViewOriginalScan";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { formatDate } from "../lib/utils";
-import { BindingChipMobile, NoProcessingDateNoteMobile, NonSellingWarehouseNoteMobile, SourcePosRowMobile, soStockPillMobile } from "./source-chips";
+import { BindingChipMobile, NoProcessingDateNoteMobile, NonSellingWarehouseNoteMobile, TransferPendingNoteMobile, SourcePosRowMobile, soStockPillMobile } from "./source-chips";
 import { MobileRelationshipMap } from "./MobileRelationshipMap";
 import { ADD_LINE_LABEL } from "../vendor/scm/lib/add-line-handoff";
 import type { FlowNav } from "./relationship-map-model";
@@ -169,7 +169,7 @@ type SoItem = {
      exactly like the desktop (one-product rule). */
   stock_status?: string | null;
   stock_state?: "stock" | "po" | "shortage" | null;
-  coverage_po?: string | null; coverage_eta?: string | null;
+  coverage_po?: string | null; coverage_eta?: string | null; transfer_pending?: string | null;
   bound_source_pos?: string[];
   bound_source_po_etas?: Record<string, string>;
   shipped_source_pos?: string[];
@@ -896,6 +896,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                       );
                     })()}
                     <NonSellingWarehouseNoteMobile note={it.non_selling_warehouse} />
+                    <TransferPendingNoteMobile transferNo={it.transfer_pending ?? null} />
                     {!it.non_selling_warehouse && <NoProcessingDateNoteMobile show={it.awaiting_processing_date} />}
                     {/* Bound PO wins over the shipped batch (owner 2026-09-22), like desktop SoSourceChips. */}
                     {deliveredSource(it) ? (
