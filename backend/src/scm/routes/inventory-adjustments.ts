@@ -66,7 +66,7 @@ import {
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
-import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, dsHeldRefusal } from '../lib/dead-stock-tags';
+import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, dsHeldRefusal, planDsSlots } from '../lib/dead-stock-tags';
 import type { Env, Variables } from '../env';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -213,26 +213,44 @@ export function exemptDsBatchCheck(raw: unknown[], lines: AdjustmentLine[]): voi
   }
 }
 
+const dsMeta = new WeakMap<AdjustmentLine, { source: string | null; seq: number; size: number }>();
+
+const rawOf = (raw: unknown[], l: AdjustmentLine) => (raw[l.line_no - 1] ?? {}) as { giveDs?: unknown; setGroup?: unknown; sourceBatchNo?: unknown };
+const textOrNull = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
 /** Owner 2026-12-15: an increase line ticked "Give DS number" becomes one line
-    per piece, each brought in under its own new DS number as its batch. */
+    per piece, each brought in under its DS number as its batch. Lines sharing a
+    setGroup are one sofa set and share one number per set (owner 2026-12-16);
+    sourceBatchNo (the PO / PCO the goods came from) is kept for the tag. */
 async function expandDsLines(c: Ctx, companyId: number, raw: unknown[], lines: AdjustmentLine[]): Promise<AdjustmentLine[] | { error: string; message: string }> {
-  const wants = lines.filter((l) => (raw[l.line_no - 1] as { giveDs?: unknown } | undefined)?.giveDs === true);
+  const wants = lines.filter((l) => rawOf(raw, l).giveDs === true);
   if (wants.length === 0) return lines;
   const bad = wants.find((l) => l.qty <= 0);
   if (bad) return { error: 'ds_on_write_off', message: `${bad.item_code}: a DS number is given to stock coming in, not to a write-off line.` };
+  const plan = planDsSlots(wants.map((l) => ({ group: textOrNull(rawOf(raw, l).setGroup), qty: l.qty })));
   let minted: string[];
   try {
-    minted = await mintDsNumbers(c.get('supabase'), companyId, companyDocPrefix(c), wants.reduce((n, l) => n + l.qty, 0));
+    minted = await mintDsNumbers(c.get('supabase'), companyId, companyDocPrefix(c), plan.count);
   } catch (e) {
     return { error: 'ds_number_failed', message: e instanceof Error ? e.message : String(e) };
   }
   const out: AdjustmentLine[] = [];
-  let at = 0;
   for (const l of lines) {
-    if (!wants.includes(l)) { out.push(l); continue; }
-    for (let i = 0; i < l.qty; i += 1) out.push({ ...l, qty: 1, batch_no: minted[at++]!, increase_errors: [...l.increase_errors] });
+    const w = wants.indexOf(l);
+    if (w < 0) { out.push(l); continue; }
+    const source = textOrNull(rawOf(raw, l).sourceBatchNo);
+    for (const u of plan.units[w]!) {
+      const piece = { ...l, qty: 1, batch_no: minted[u.slot]!, increase_errors: [...l.increase_errors] };
+      dsMeta.set(piece, { source, seq: u.seq, size: u.size });
+      out.push(piece);
+    }
   }
-  return out.map((l, i) => ({ ...l, line_no: i + 1 }));
+  return out.map((l, i) => {
+    const m = dsMeta.get(l);
+    const n = { ...l, line_no: i + 1 };
+    if (m) dsMeta.set(n, m);
+    return n;
+  });
 }
 
 /** Owner 2026-12-15 (re-key a variant): an increase line with no cost typed, in a
@@ -269,7 +287,8 @@ async function writeAdjustmentDsTags(c: Ctx, companyId: number, header: { id: st
   const fresh = lines.filter((l) => l.qty > 0 && l.batch_no && isDsBatch(l.batch_no) && !dsBefore.has(l.batch_no));
   return insertDsTags(c.get('supabase'), fresh.map((l) => ({
     company_id: companyId, ds_no: l.batch_no as string, item_code: l.item_code, variant_key: l.variant_key, product_name: l.product_name,
-    warehouse_id: warehouseId, rack_id: l.rack_id, source_batch_no: null, set_key: null,
+    warehouse_id: warehouseId, rack_id: l.rack_id, source_batch_no: dsMeta.get(l)?.source ?? null, set_key: null,
+    set_seq: dsMeta.get(l)?.seq ?? 1, set_size: dsMeta.get(l)?.size ?? 1,
     source_doc_type: 'ADJUSTMENT' as const, source_doc_id: header.id, source_doc_no: header.adjustment_no,
     created_by: (c.get('user') as { id?: string } | null)?.id ?? null,
   })));
@@ -472,7 +491,7 @@ inventoryAdjustments.post('/', async (c) => {
   });
 
   try { await recomputeAllocationAfterSave(c.get('supabase'), 'post-adjustment'); } catch { }
-  return c.json({ id: header.id, adjustmentNo: header.adjustment_no, dsNumbers: lines.filter((l) => l.qty > 0 && isDsBatch(l.batch_no)).map((l) => l.batch_no), rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
+  return c.json({ id: header.id, adjustmentNo: header.adjustment_no, dsNumbers: [...new Set(lines.filter((l) => l.qty > 0 && isDsBatch(l.batch_no)).map((l) => l.batch_no))], rackErrors: rackErrors.length ? rackErrors : undefined }, 201);
 });
 
 function lineRow(docId: string, l: AdjustmentLine, costSen: number | null) {

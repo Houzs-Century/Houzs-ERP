@@ -1,7 +1,7 @@
 // DS numbers for dead and found stock (owner 2026-12-15): the pure rules the
 // relabel transfer, the allocator and the Dead & Extra Stock page stand on.
 import { describe, expect, it } from 'vitest';
-import { formatDsNo, isDsBatch, maxDsSuffix, pickRelabelSources } from './dead-stock-tags';
+import { formatDsNo, isDsBatch, matesLeftBehind, maxDsSuffix, pickRelabelSources, planDsSlots } from './dead-stock-tags';
 import { dsStatusOf } from './dead-stock-status';
 import { buildTransferPayload } from './stock-transfer-atomic';
 import { labelPooledDs } from './ds-pool-label';
@@ -196,5 +196,27 @@ describe('AutoCount opening stock and the first-seen baseline (owner review 2026
     expect(newSinceDay('2026-12-17', '2026-12-15')).toBe('2026-12-17');
     expect(newSinceDay(null, '2026-12-15')).toBeNull();
     expect(newSinceDay('2026-12-15', null)).toBeNull();
+  });
+});
+
+describe('sofa sets share one DS number (owner 2026-12-16, option A)', () => {
+  it('gives the k-th unit of every line in a set group one number, singles their own', () => {
+    const p = planDsSlots([{ group: 'g', qty: 1 }, { group: 'g', qty: 1 }, { group: null, qty: 2 }]);
+    expect(p.count).toBe(3);
+    expect(p.units).toEqual([[{ slot: 0, seq: 1, size: 2 }], [{ slot: 0, seq: 2, size: 2 }], [{ slot: 1, seq: 1, size: 1 }, { slot: 2, seq: 1, size: 1 }]]);
+  });
+  it('two sets of a two-piece group get two numbers', () => {
+    const p = planDsSlots([{ group: 'g', qty: 2 }, { group: 'g', qty: 1 }]);
+    expect(p.count).toBe(2);
+    expect(p.units[0]).toEqual([{ slot: 0, seq: 1, size: 2 }, { slot: 1, seq: 1, size: 1 }]);
+    expect(p.units[1]).toEqual([{ slot: 0, seq: 2, size: 2 }]);
+  });
+  it('a split leaves behind only the compartments the order does not want', () => {
+    expect(matesLeftBehind([{ item_code: '8069-L(RHF)' }, { item_code: '8069-CNR' }], new Set(['8069-CNR']))).toEqual([{ item_code: '8069-L(RHF)' }]);
+  });
+  it('a split may renumber the DS lot itself', () => {
+    const lots = [{ batch_no: 'HC-DS010', qty_remaining: 1, received_at: '2026-12-01' }];
+    expect(pickRelabelSources(lots, new Map(), 1, 'HC-DS010')).toEqual({ ok: false, available: 0 });
+    expect(pickRelabelSources(lots, new Map(), 1, 'HC-DS010', true)).toEqual({ ok: true, batches: ['HC-DS010'] });
   });
 });

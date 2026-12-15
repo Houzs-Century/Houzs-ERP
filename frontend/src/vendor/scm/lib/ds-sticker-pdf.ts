@@ -13,11 +13,20 @@ import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-optio
 export type DsSticker = {
   dsNo: string; companyName: string; itemCode: string; productName: string | null; category: string | null;
   variantKey: string; warehouseCode: string | null; rackLabel: string | null; date: string; url: string;
+  setSeq: number; setSize: number; setCodes: string[];
 };
 
 const W = 100;
 const H = 150;
 const PAD = 6;
+
+/** PURE. The set's composition the sticker prints: "5119-1A(P)(LHF) + L(RHF) + 1NA" (the model once). */
+export function setLabel(codes: readonly string[]): string {
+  const model = (c: string) => (c.includes('-') ? c.slice(0, c.indexOf('-') + 1) : null);
+  const m = model(codes[0] ?? '');
+  if (m && codes.every((c) => model(c) === m)) return m + codes.map((c) => c.slice(m.length)).join(' + ');
+  return codes.join(' + ');
+}
 
 export async function generateDsStickersPdf(stickers: DsSticker[], action: PdfAction = 'preview'): Promise<void> {
   if (!stickers.length) return;
@@ -43,8 +52,10 @@ export async function generateDsStickersPdf(stickers: DsSticker[], action: PdfAc
     doc.text(s.dsNo, W / 2, 31, { align: 'center' });
     doc.line(PAD, 36, W - PAD, 36);
 
+    const isSet = s.setSize > 1;
     const rows: Array<[string, string]> = [
       ['Model', s.itemCode],
+      ...(isSet ? [['Set', setLabel(s.setCodes)] as [string, string]] : []),
       ['Name', s.productName ?? '-'],
       ['Category', s.category ?? '-'],
       ...variantRowsFor(s.category, s.variantKey, s.itemCode),
@@ -59,14 +70,21 @@ export async function generateDsStickersPdf(stickers: DsSticker[], action: PdfAc
       doc.setTextColor(90);
       doc.text(label, PAD, y);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(label === 'Rack' ? 14 : 11);
+      doc.setFontSize(label === 'Rack' || label === 'Model' ? 14 : 11);
       doc.setTextColor(0);
       const lines = doc.splitTextToSize(value, W - PAD - 32) as string[];
       doc.text(lines.slice(0, 2), 32, y);
       y += 6.2 * Math.min(2, lines.length) + (label === 'Rack' ? 1.5 : 0);
     }
     const qrSize = Math.min(44, H - 8 - y);
-    if (qrSize > 20) drawQrIntoPdf(doc, s.url, (W - qrSize) / 2, H - 6 - qrSize, qrSize);
+    if (qrSize > 20) drawQrIntoPdf(doc, s.url, isSet ? PAD : (W - qrSize) / 2, H - 6 - qrSize, qrSize);
+    if (isSet) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.text((s.category ?? '').toUpperCase(), W - PAD, H - 30, { align: 'right' });
+      doc.setFontSize(30);
+      doc.text(`${s.setSeq}/${s.setSize}`, W - PAD, H - 12, { align: 'right' });
+    }
   });
   deliverPdf(doc, stickers.length === 1 ? `${stickers[0]!.dsNo}.pdf` : `ds-stickers-${stickers.length}.pdf`, action);
 }

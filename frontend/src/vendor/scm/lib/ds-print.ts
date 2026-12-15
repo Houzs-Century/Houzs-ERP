@@ -18,8 +18,9 @@ export function useDsPrint(): { print: (tags: readonly DsTag[]) => Promise<void>
       await generateDsStickersPdf(live.map((t) => ({
         dsNo: t.dsNo, companyName: company, itemCode: t.itemCode, productName: t.productName, category: t.category,
         variantKey: t.variantKey, warehouseCode: t.warehouseCode, rackLabel: t.rackLabel, date: todayMyt(), url: dsUrl(t.dsNo),
+        setSeq: t.setSeq, setSize: t.setSize, setCodes: t.setCodes,
       })), 'preview');
-      mark.mutate({ dsNos: live.map((t) => t.dsNo) });
+      mark.mutate({ dsNos: [...new Set(live.map((t) => t.dsNo))] });
     } catch (e) {
       writeFailedAs('The stickers could not be made')(e);
     } finally {

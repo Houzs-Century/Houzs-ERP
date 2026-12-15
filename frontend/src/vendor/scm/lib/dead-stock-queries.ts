@@ -13,6 +13,7 @@ export type DsTag = {
   soDocNo: string | null; soItemId: string | null; matchedBy: 'allocator' | 'hand' | null;
   doNo: string | null; doId: string | null; printedAt: string | null; printCount: number; createdAt: string; voidReason: string | null;
   condition: DsCondition; returnPo: { id: string; poNo: string } | null; returnBlock: string | null;
+  setSeq: number; setSize: number; setCodes: string[];
 };
 
 export const DS_CONDITIONS = ['GOOD', 'MINOR_DEFECT', 'DAMAGED'] as const;
@@ -24,7 +25,7 @@ export type DsHistoryRow = {
   docType: string | null; docNo: string | null; docId: string | null; unitCostSen: number | null;
 };
 
-export type DsTagDetail = { tag: DsTag; productMasterName: string | null; history: DsHistoryRow[] };
+export type DsTagDetail = { tag: DsTag; set: DsTag[]; productMasterName: string | null; history: DsHistoryRow[] };
 
 export type DeadPiece = {
   key: string; warehouseId: string; warehouseCode: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
@@ -54,11 +55,11 @@ export function useDsTags(docId: string | null) {
   });
 }
 
-export function useDsTag(dsNo: string | null) {
+export function useDsTag(dsNo: string | null, seq: number | null) {
   return useQuery({
-    queryKey: [...DS_KEY, 'tag', dsNo],
+    queryKey: [...DS_KEY, 'tag', dsNo, seq],
     enabled: !!dsNo,
-    queryFn: () => authedFetch<DsTagDetail>(`/dead-stock/tags/${encodeURIComponent(dsNo ?? '')}`),
+    queryFn: () => authedFetch<DsTagDetail>(`/dead-stock/tags/${encodeURIComponent(dsNo ?? '')}${seq ? `?seq=${seq}` : ''}`),
   });
 }
 
@@ -96,11 +97,15 @@ function useDsWrite<V>(path: (v: V) => string, body: (v: V) => unknown) {
   });
 }
 
-export const useDsChangeRack = () => useDsWrite<{ dsNo: string; rackId: string | null }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/rack`, (v) => ({ rackId: v.rackId }));
-export const useDsEditValue = () => useDsWrite<{ dsNo: string; unitCostSen: number; reason: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/value`, (v) => ({ unitCostSen: v.unitCostSen, reason: v.reason }));
-export const useDsAllocate = () => useDsWrite<{ dsNo: string; soItemId: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/allocate`, (v) => ({ soItemId: v.soItemId }));
-export const useDsRelease = () => useDsWrite<{ dsNo: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/release`, () => ({}));
-export const useDsCondition = () => useDsWrite<{ dsNo: string; condition: DsCondition; note: string }>((v) => `/dead-stock/tags/${encodeURIComponent(v.dsNo)}/condition`, (v) => ({ condition: v.condition, note: v.note }));
+/** The API path of one DS piece; `seq` picks the compartment of a sofa set (1 for a single piece). */
+export const dsTagPath = (dsNo: string, seq: number, action: string): string => `/dead-stock/tags/${encodeURIComponent(dsNo)}${action ? `/${action}` : ''}${seq > 1 ? `?seq=${seq}` : ''}`;
+
+type TagRef = { dsNo: string; seq: number };
+export const useDsChangeRack = () => useDsWrite<TagRef & { rackId: string | null }>((v) => dsTagPath(v.dsNo, v.seq, 'rack'), (v) => ({ rackId: v.rackId }));
+export const useDsEditValue = () => useDsWrite<TagRef & { unitCostSen: number; reason: string }>((v) => dsTagPath(v.dsNo, v.seq, 'value'), (v) => ({ unitCostSen: v.unitCostSen, reason: v.reason }));
+export const useDsAllocate = () => useDsWrite<TagRef & { soItemId: string; split: boolean }>((v) => dsTagPath(v.dsNo, v.seq, 'allocate'), (v) => ({ soItemId: v.soItemId, split: v.split }));
+export const useDsRelease = () => useDsWrite<TagRef>((v) => dsTagPath(v.dsNo, v.seq, 'release'), () => ({}));
+export const useDsCondition = () => useDsWrite<TagRef & { condition: DsCondition; note: string }>((v) => dsTagPath(v.dsNo, v.seq, 'condition'), (v) => ({ condition: v.condition, note: v.note }));
 export const useDsMarkPrinted = () => useDsWrite<{ dsNos: string[] }>(() => '/dead-stock/tags/printed', (v) => ({ dsNos: v.dsNos }));
 
 /** The page of one DS number; the sticker QR carries this full URL. */
@@ -113,11 +118,11 @@ export type DsCandidate = {
 };
 
 /** Order lines a FREE DS piece can be allocated to (same item and variant, live, Processing Date set). */
-export function useDsCandidates(dsNo: string | null) {
+export function useDsCandidates(ref: TagRef | null) {
   return useQuery({
-    queryKey: [...DS_KEY, 'candidates', dsNo],
-    enabled: !!dsNo,
-    queryFn: () => authedFetch<{ candidates: DsCandidate[] }>(`/dead-stock/tags/${encodeURIComponent(dsNo ?? '')}/candidates`).then((r) => r.candidates),
+    queryKey: [...DS_KEY, 'candidates', ref?.dsNo, ref?.seq],
+    enabled: !!ref,
+    queryFn: () => authedFetch<{ candidates: DsCandidate[] }>(dsTagPath(ref?.dsNo ?? '', ref?.seq ?? 1, 'candidates')).then((r) => r.candidates),
   });
 }
 
@@ -131,7 +136,7 @@ export const isDsBatch = (b: string | null | undefined): boolean => /(?:^|-)DS(\
 export function useDsReturnToSupplier() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { dsNo: string }) => authedFetch<{ ok: true; poId: string; poNo: string }>(`/dead-stock/tags/${encodeURIComponent(v.dsNo)}/return-to-supplier`, { method: 'POST', body: '{}' }),
+    mutationFn: (v: TagRef) => authedFetch<{ ok: true; poId: string; poNo: string }>(dsTagPath(v.dsNo, v.seq, 'return-to-supplier'), { method: 'POST', body: '{}' }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: DS_KEY });
       void qc.invalidateQueries({ queryKey: ['inventory'] });

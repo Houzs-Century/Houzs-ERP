@@ -38,7 +38,7 @@ import { dsStatusOf, type DsStatus } from '../lib/dead-stock-status';
 import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
 import { canonicalVariantKey, computeVariantKey } from '../shared';
 import { effectiveSoDelivery } from '../shared/effective-delivery';
-import { isDsBatch, isDsCondition, type DsCondition } from '../lib/dead-stock-tags';
+import { isDsBatch, isDsCondition, matesLeftBehind, type DsCondition } from '../lib/dead-stock-tags';
 import { createStockTransfer } from './stock-transfers';
 import { isConsignmentLotSource } from '../lib/inventory-movements';
 import { cachedDeadStockRows } from './procurement-overview';
@@ -54,7 +54,7 @@ export const deadStock = new Hono<{ Bindings: Env; Variables: Variables }>();
 deadStock.use('*', supabaseAuth);
 
 const TAG_COLS = 'id, company_id, ds_no, item_code, variant_key, product_name, warehouse_id, rack_id, source_batch_no, set_key, '
-  + 'source_doc_type, source_doc_id, source_doc_no, status, void_reason, voided_at, printed_at, print_count, so_item_id, allocated_at, created_at, condition';
+  + 'source_doc_type, source_doc_id, source_doc_no, status, void_reason, voided_at, printed_at, print_count, so_item_id, allocated_at, created_at, condition, set_seq, set_size';
 const AUDIT_CLIENT = 'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId';
 
 type TagRow = {
@@ -62,10 +62,11 @@ type TagRow = {
   warehouse_id: string; rack_id: string | null; source_batch_no: string | null; set_key: string | null;
   source_doc_type: string; source_doc_id: string; source_doc_no: string; status: string; void_reason: string | null;
   voided_at: string | null; printed_at: string | null; print_count: number; so_item_id: string | null; allocated_at: string | null; created_at: string; condition: string;
+  set_seq: number; set_size: number;
 };
-type LotRow = { batch_no: string; warehouse_id: string; qty_remaining: number; unit_cost_sen: number | null };
+type LotRow = { batch_no: string; item_code: string; warehouse_id: string; qty_remaining: number; unit_cost_sen: number | null };
 type MoveRow = {
-  batch_no: string; movement_type: string; warehouse_id: string; qty: number; unit_cost_sen: number | null; total_cost_sen: number | null;
+  batch_no: string; item_code: string; movement_type: string; warehouse_id: string; qty: number; unit_cost_sen: number | null; total_cost_sen: number | null;
   source_doc_type: string | null; source_doc_id: string | null; source_doc_no: string | null; created_at: string; movement_date: string | null;
 };
 type SoLineRow = { id: string; doc_no: string; item_code: string | null; stock_status: string | null; allocated_batch_no: string | null; cancelled: boolean | null };
@@ -78,6 +79,7 @@ export type DsTagView = {
   sourceBatchNo: string | null; sourceDocType: string; sourceDocId: string; sourceDocNo: string;
   soDocNo: string | null; soItemId: string | null; matchedBy: 'allocator' | 'hand' | null;
   doNo: string | null; doId: string | null; printedAt: string | null; printCount: number; createdAt: string; voidReason: string | null;
+  setSeq: number; setSize: number; setCodes: string[];
   condition: DsCondition; returnPo: { id: string; poNo: string } | null; returnBlock: string | null;
 };
 
@@ -92,13 +94,13 @@ function returnOf(t: TagRow, status: DsStatus, soDocNo: string | null, poByNo: R
 
 async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promise<{ views: DsTagView[]; moves: MoveRow[] } | Error> {
   const scope = companyIdScope(companyId);
-  const dsNos = tags.map((t) => t.ds_no);
+  const dsNos = [...new Set(tags.map((t) => t.ds_no))];
   if (dsNos.length === 0) return { views: [], moves: [] };
   const lots = await chunkIn<LotRow>(dsNos, (b, f, t) => db.from('v_inventory_lots_open', scope)
-    .select('batch_no, warehouse_id, qty_remaining, unit_cost_sen').in('batch_no', b).gt('qty_remaining', 0).order('batch_no').range(f, t));
+    .select('batch_no, item_code, warehouse_id, qty_remaining, unit_cost_sen').in('batch_no', b).gt('qty_remaining', 0).order('batch_no').range(f, t));
   if (lots.error) return new Error(`stock of the DS numbers: ${lots.error.message}`);
   const moves = await chunkIn<MoveRow>(dsNos, (b, f, t) => db.from('inventory_movements', scope)
-    .select('batch_no, movement_type, warehouse_id, qty, unit_cost_sen, total_cost_sen, source_doc_type, source_doc_id, source_doc_no, created_at, movement_date')
+    .select('batch_no, item_code, movement_type, warehouse_id, qty, unit_cost_sen, total_cost_sen, source_doc_type, source_doc_id, source_doc_no, created_at, movement_date')
     .in('batch_no', b).order('created_at').range(f, t));
   if (moves.error) return new Error(`stock history of the DS numbers: ${moves.error.message}`);
   const bound = await chunkIn<SoLineRow>(dsNos, (b, f, t) => db.from('mfg_sales_order_items', scope)
@@ -137,15 +139,22 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
     .select('id, po_number').in('po_number', b).order('id').range(f, t));
   const poByNo = new Map((pos.error ? [] : pos.data).map((p) => [p.po_number, p.id]));
 
+  const setNos = [...new Set(tags.filter((t) => Number(t.set_size) > 1).map((t) => t.ds_no))];
+  const mates = await chunkIn<{ ds_no: string; item_code: string; set_seq: number }>(setNos, (b, f, t) => db.from('dead_stock_tags', scope)
+    .select('ds_no, item_code, set_seq').in('ds_no', b).neq('status', 'VOID').order('ds_no').range(f, t));
+  if (mates.error) return new Error(`sofa sets of the DS numbers: ${mates.error.message}`);
+  const setOf = (dsNo: string): string[] => mates.data.filter((m) => m.ds_no === dsNo).sort((a, b) => a.set_seq - b.set_seq).map((m) => m.item_code);
+
   const views = tags.map((t): DsTagView => {
-    const open = lots.data.filter((l) => l.batch_no === t.ds_no);
+    const mine = (x: { batch_no: string | null; item_code: string }) => x.batch_no === t.ds_no && x.item_code === t.item_code;
+    const open = lots.data.filter(mine);
     const onHand = open.reduce((n, l) => n + Number(l.qty_remaining), 0);
     const whId = open[0]?.warehouse_id ?? null;
-    const own = moves.data.filter((m) => m.batch_no === t.ds_no);
+    const own = moves.data.filter(mine);
     const lastOut = [...own].reverse().find((m) => m.movement_type === 'OUT' || (m.movement_type === 'ADJUSTMENT' && Number(m.qty) < 0));
-    const allocLine = bound.data.find((l) => l.allocated_batch_no === t.ds_no && !l.cancelled && liveDoc.has(l.doc_no) && ['READY', 'PARTIAL'].includes(String(l.stock_status ?? '')));
+    const allocLine = bound.data.find((l) => l.allocated_batch_no === t.ds_no && l.item_code === t.item_code && !l.cancelled && liveDoc.has(l.doc_no) && ['READY', 'PARTIAL'].includes(String(l.stock_status ?? '')));
     const handLine = t.so_item_id ? hand.data.find((l) => l.id === t.so_item_id && !l.cancelled && liveDoc.has(l.doc_no)) ?? null : null;
-    const shippedLine = bound.data.find((l) => l.allocated_batch_no === t.ds_no);
+    const shippedLine = bound.data.find((l) => l.allocated_batch_no === t.ds_no && l.item_code === t.item_code);
     const st = dsStatusOf({ voided: t.status === 'VOID', onHand, matched: !!(allocLine || handLine), lastOutDocType: lastOut?.source_doc_type ?? null });
     const line = handLine ?? allocLine ?? (st.status === 'SHIPPED' ? shippedLine ?? null : null);
     const wh = whId ? whById.get(whId) : null;
@@ -161,6 +170,7 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
       doNo: st.status === 'SHIPPED' ? lastOut?.source_doc_no ?? null : null, doId: st.status === 'SHIPPED' ? lastOut?.source_doc_id ?? null : null,
       printedAt: t.printed_at, printCount: Number(t.print_count), createdAt: t.created_at, voidReason: t.void_reason,
       condition: isDsCondition(t.condition) ? t.condition : 'GOOD',
+      setSeq: Number(t.set_seq), setSize: Number(t.set_size), setCodes: Number(t.set_size) > 1 ? setOf(t.ds_no) : [t.item_code],
       ...returnOf(t, st.status, line?.doc_no ?? null, poByNo),
     };
   });
@@ -287,10 +297,14 @@ deadStock.get('/lookup', async (c) => {
   return c.json({ tags: Object.fromEntries(out.views.map((v) => [v.dsNo, { rackLabel: v.rackLabel, warehouseCode: v.warehouseCode, status: v.status }])) });
 });
 
+/** One compartment of a DS number: `?seq=` picks it inside a sofa set (owner 2026-12-16), 1 for a single piece. */
 async function oneTag(c: Ctx, companyId: number, dsNo: string): Promise<TagRow | null | Error> {
-  const { data, error } = await scmDb(c).from('dead_stock_tags', companyIdScope(companyId)).select(TAG_COLS).eq('ds_no', dsNo).maybeSingle();
+  const seqQ = c.req.query('seq');
+  const { data, error } = await scmDb(c).from('dead_stock_tags', companyIdScope(companyId)).select(TAG_COLS).eq('ds_no', dsNo).order('set_seq');
   if (error) return new Error(error.message);
-  return (data as unknown as TagRow | null) ?? null;
+  const rows = data as unknown as TagRow[];
+  if (seqQ) return rows.find((r) => Number(r.set_seq) === Number(seqQ)) ?? null;
+  return rows.find((r) => r.status === 'ACTIVE') ?? rows.at(0) ?? null;
 }
 
 deadStock.get('/tags/:dsNo', async (c) => {
@@ -300,16 +314,22 @@ deadStock.get('/tags/:dsNo', async (c) => {
   if (tag instanceof Error) return c.json({ error: 'load_failed', reason: tag.message }, 500);
   if (!tag) return c.json(NOT_THIS_COMPANY, 404);
   const db = scmDb(c);
-  const out = await loadViews(db, co.companyId, [tag]);
+  const all = Number(tag.set_size) > 1
+    ? await db.from('dead_stock_tags', companyIdScope(co.companyId)).select(TAG_COLS).eq('ds_no', tag.ds_no).order('set_seq')
+    : { data: [tag], error: null };
+  if (all.error) return c.json({ error: 'load_failed', reason: all.error.message }, 500);
+  const setTags = all.data as unknown as TagRow[];
+  const out = await loadViews(db, co.companyId, setTags);
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   const whIds = [...new Set(out.moves.map((m) => m.warehouse_id))];
   const whs = await chunkIn<{ id: string; code: string | null }>(whIds, (b, f, t) => db.from('warehouses', companyIdScope(co.companyId)).select('id, code').in('id', b).order('id').range(f, t));
   const whCode = new Map((whs.error ? [] : whs.data).map((w) => [w.id, w.code]));
   const { data: variantRow } = await db.from('mfg_products', companyIdScope(co.companyId)).select('name, category').eq('code', tag.item_code).maybeSingle();
   return c.json({
-    tag: out.views[0],
+    tag: out.views.find((v) => v.setSeq === Number(tag.set_seq)) ?? out.views[0],
+    set: out.views,
     productMasterName: (variantRow as { name?: string | null } | null)?.name ?? null,
-    history: out.moves.map((m) => ({
+    history: out.moves.filter((m) => m.item_code === tag.item_code).map((m) => ({
       at: m.movement_date ?? m.created_at, type: m.movement_type, qty: Number(m.qty), warehouseCode: whCode.get(m.warehouse_id) ?? null,
       docType: m.source_doc_type, docNo: m.source_doc_no, docId: m.source_doc_id, unitCostSen: m.unit_cost_sen,
     })),
@@ -470,7 +490,7 @@ deadStock.get('/tags/:dsNo/candidates', async (c) => {
 deadStock.post('/tags/:dsNo/allocate', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
-  let body: { soItemId?: unknown };
+  let body: { soItemId?: unknown; split?: unknown };
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const soItemId = typeof body.soItemId === 'string' ? body.soItemId : '';
   if (!soItemId) return c.json({ error: 'so_item_required' }, 400);
@@ -515,8 +535,10 @@ deadStock.post('/tags/:dsNo/allocate', async (c) => {
     entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
     note: `Allocated by hand to ${line.doc_no}`, fieldChanges: compactChanges([fieldChange('allocatedTo', null, line.doc_no)]),
   });
+  const split = Number(tag.set_size) > 1 && body.split === true ? await splitSet(c, co.companyId, tag, line.doc_no, view.warehouseId) : null;
   await recomputeAfter(c, 'ds-allocate');
-  return c.json({ ok: true });
+  if (split instanceof Error) return c.json({ ok: true, splitError: split.message });
+  return c.json({ ok: true, split });
 });
 
 deadStock.post('/tags/:dsNo/release', async (c) => {
@@ -598,6 +620,45 @@ deadStock.post('/tags/:dsNo/return-to-supplier', async (c) => {
   });
   return c.json({ ok: true, poId: view.returnPo.id, poNo: view.returnPo.poNo, transfer: res.body });
 });
+
+/**
+ * Owner 2026-12-16: an order that takes only some compartments of a DS sofa set splits it. The
+ * taken compartment keeps the number; the compartments the order does not want get a new DS
+ * number (one number between them) through a relabel stock transfer, and their old tags are voided.
+ */
+async function splitSet(c: Ctx, companyId: number, tag: TagRow, docNo: string, warehouseId: string | null): Promise<{ newDsNo: string; transferNo: string } | null | Error> {
+  const db = scmDb(c);
+  const { data: mateRows, error } = await db.from('dead_stock_tags', companyIdScope(companyId)).select(TAG_COLS)
+    .eq('ds_no', tag.ds_no).eq('status', 'ACTIVE').neq('id', tag.id);
+  if (error) return new Error(error.message);
+  const mates = mateRows as unknown as TagRow[];
+  const { data: orderLines, error: olErr } = await db.from('mfg_sales_order_items', companyIdScope(companyId)).select('item_code, cancelled').eq('doc_no', docNo);
+  if (olErr) return new Error(olErr.message);
+  const wanted = new Set((orderLines as Array<{ item_code: string | null; cancelled: boolean | null }>).filter((l) => !l.cancelled && l.item_code).map((l) => l.item_code as string));
+  const leave = new Set(matesLeftBehind(mates, wanted).map((m) => m.item_code));
+  const left = mates.filter((m) => leave.has(m.item_code));
+  if (!left.length || !warehouseId) return null;
+  const res = await createStockTransfer(c, {
+    fromWarehouseId: warehouseId, toWarehouseId: warehouseId, needsDelivery: false,
+    notes: `Split ${tag.ds_no}: ${tag.item_code} went to ${docNo}`,
+    items: left.map((m) => ({ itemCode: m.item_code, productName: m.product_name, variantKey: m.variant_key, qty: 1, batchNo: tag.ds_no, splitFrom: tag.ds_no, giveDs: true, rackId: m.rack_id, ...(left.length > 1 ? { setGroup: 'split' } : {}) })),
+  });
+  if (res.status !== 201) return new Error(String((res.body as { message?: string; error?: string }).message ?? (res.body as { error?: string }).error ?? 'split transfer failed'));
+  const newDsNo = String(((res.body as { dsNumbers?: string[] }).dsNumbers ?? [])[0] ?? '');
+  const now = new Date().toISOString();
+  const { error: vErr } = await db.from('dead_stock_tags', companyIdScope(companyId))
+    .update({ status: 'VOID', void_reason: `Split from ${tag.ds_no}: renumbered ${newDsNo}`, voided_at: now }).in('id', left.map((m) => m.id));
+  if (vErr) return new Error(vErr.message);
+  const stays = mates.length - left.length + 1;
+  const { error: kErr } = await db.from('dead_stock_tags', companyIdScope(companyId)).update({ set_size: stays }).eq('ds_no', tag.ds_no).eq('status', 'ACTIVE');
+  if (kErr) return new Error(kErr.message);
+  await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
+    entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId,
+    note: `Set split for ${docNo}: ${left.map((m) => m.item_code).join(' + ')} renumbered ${newDsNo} (${String((res.body as { transferNo?: string }).transferNo ?? '')})`,
+    fieldChanges: compactChanges([fieldChange('setSize', String(tag.set_size), String(stays))]),
+  });
+  return { newDsNo, transferNo: String((res.body as { transferNo?: string }).transferNo ?? '') };
+}
 
 async function recomputeAfter(c: Ctx, reason: string): Promise<void> {
   try {

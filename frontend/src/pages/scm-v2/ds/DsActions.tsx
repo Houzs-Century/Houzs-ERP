@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
-import { Modal } from '../../../vendor/scm/components/Modal';
+import { CenteredModal } from '../../../vendor/scm/components/Modal';
 import { usePrompt } from '../../../vendor/scm/components/PromptDialog';
 import { useConfirm } from '../../../vendor/scm/components/ConfirmDialog';
 import { LineRackSelect } from '../../../vendor/scm/components/LineRackSelect';
@@ -40,7 +40,7 @@ export function useEditValueAction() {
       confirmLabel: 'Save value',
     });
     if (reason == null) return;
-    edit.mutate({ dsNo: tag.dsNo, unitCostSen: Math.round(Number(cost.trim()) * 100), reason: reason.trim() });
+    edit.mutate({ dsNo: tag.dsNo, seq: tag.setSeq, unitCostSen: Math.round(Number(cost.trim()) * 100), reason: reason.trim() });
   };
   return { run, busy: edit.isPending };
 }
@@ -64,17 +64,17 @@ export function ChangeRackModal({ tag, onClose }: { tag: DsTag; onClose: () => v
   const move = useDsChangeRack();
   if (!tag.warehouseId) return null;
   return (
-    <Modal title={`Change rack of ${tag.dsNo}`} onClose={onClose} width="min(440px, 100%)">
+    <CenteredModal title={`Change rack of ${tag.dsNo}`} onClose={onClose} width="min(440px, 100%)">
       <p style={{ margin: 0, fontSize: 'var(--fs-13)' }}>In {tag.warehouseCode ?? 'its warehouse'}, now on {tag.rackLabel ?? 'no rack'}.</p>
       <LineRackSelect warehouseId={tag.warehouseId} value={rackId} onChange={setRackId} ariaLabel={`New rack for ${tag.dsNo}`} />
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
         <Button variant="ghost" size="md" onClick={onClose}>Cancel</Button>
         <Button variant="primary" size="md" disabled={move.isPending || rackId === tag.rackId}
-          onClick={() => move.mutate({ dsNo: tag.dsNo, rackId }, { onSuccess: onClose })}>
+          onClick={() => move.mutate({ dsNo: tag.dsNo, seq: tag.setSeq, rackId }, { onSuccess: onClose })}>
           Save rack
         </Button>
       </div>
-    </Modal>
+    </CenteredModal>
   );
 }
 
@@ -93,9 +93,9 @@ export function ChangeRackButton({ tag, size = 'sm' }: { tag: DsTag; size?: Size
 /** The order lines that want this exact piece; Allocate gives it to one of them. */
 export function AllocateModal({ tag, onClose }: { tag: DsTag; onClose: () => void }) {
   const allocate = useDsAllocate();
-  const cands = useDsCandidates(tag.dsNo);
+  const cands = useDsCandidates({ dsNo: tag.dsNo, seq: tag.setSeq });
   return (
-    <Modal title={`Allocate ${tag.dsNo} to a sales order`} onClose={onClose} width="min(760px, 100%)">
+    <CenteredModal title={`Allocate ${tag.dsNo} to a sales order`} onClose={onClose} width="min(760px, 100%)">
       <p style={{ margin: 0, fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
         Order lines that want {tag.itemCode} in exactly this variant, have a Processing Date, are not on hold, and are not covered yet. Earliest delivery first.
       </p>
@@ -112,7 +112,7 @@ export function AllocateModal({ tag, onClose }: { tag: DsTag; onClose: () => voi
                 <td>{c.stockStatus ?? '-'}{c.readyQty ? ` (${c.readyQty} ready)` : ''}</td>
                 <td align="right">
                   <Button variant="primary" size="sm" disabled={allocate.isPending}
-                    onClick={() => allocate.mutate({ dsNo: tag.dsNo, soItemId: c.soItemId }, { onSuccess: onClose })}>
+                    onClick={() => allocate.mutate({ dsNo: tag.dsNo, seq: tag.setSeq, soItemId: c.soItemId, split: tag.setSize > 1 }, { onSuccess: onClose })}>
                     Allocate
                   </Button>
                 </td>
@@ -121,7 +121,7 @@ export function AllocateModal({ tag, onClose }: { tag: DsTag; onClose: () => voi
           </tbody>
         </table>
       )}
-    </Modal>
+    </CenteredModal>
   );
 }
 
@@ -136,11 +136,20 @@ export function useAllocateAction() {
   };
   const releaseIt = async (tag: DsTag) => {
     const ok = await confirm({ title: `Release ${tag.dsNo} from ${tag.soDocNo ?? 'its order'}?`, body: 'The piece goes back to FREE and MRP plans again.', confirmLabel: 'Release' });
-    if (ok) release.mutate({ dsNo: tag.dsNo });
+    if (ok) release.mutate({ dsNo: tag.dsNo, seq: tag.setSeq });
   };
-  const precheck = async (tag: DsTag): Promise<boolean> => (tag.condition === 'MINOR_DEFECT'
-    ? confirm({ title: `${tag.dsNo} has a minor defect`, body: 'Make sure the customer accepts the piece as it is before you allocate it.', confirmLabel: 'Continue' })
-    : true);
+  const precheck = async (tag: DsTag): Promise<boolean> => {
+    if (tag.condition === 'MINOR_DEFECT' && !(await confirm({ title: `${tag.dsNo} has a minor defect`, body: 'Make sure the customer accepts the piece as it is before you allocate it.', confirmLabel: 'Continue' }))) return false;
+    if (tag.setSize > 1) {
+      const rest = tag.setCodes.filter((_, i) => i + 1 !== tag.setSeq).join(' + ');
+      return confirm({
+        title: `Split ${tag.dsNo}?`,
+        body: `This piece is part of ${tag.dsNo} (set of ${tag.setSize}). If an order takes only this piece, the set is split: ${tag.itemCode} keeps ${tag.dsNo} and ${rest} gets a new DS number, with a new sticker to print.`,
+        confirmLabel: 'Split and continue',
+      });
+    }
+    return true;
+  };
   return { state, releaseIt, precheck, busy: release.isPending };
 }
 
@@ -197,7 +206,7 @@ export function useConditionAction() {
     if (next === tag.condition) return;
     const note = await prompt({ title: `${tag.dsNo}: ${conditionLabel(next)}`, placeholder: 'What is wrong with it, or what was fixed (optional)', confirmLabel: 'Save condition' });
     if (note == null) return;
-    set.mutate({ dsNo: tag.dsNo, condition: next, note: note.trim() });
+    set.mutate({ dsNo: tag.dsNo, seq: tag.setSeq, condition: next, note: note.trim() });
   };
   return { run, busy: set.isPending };
 }
@@ -225,6 +234,61 @@ const CONDITION_TONE: Record<DsCondition, string> = {
 export const ConditionChip = ({ condition }: { condition: DsCondition }) => (
   <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-px text-[11px] font-semibold ${CONDITION_TONE[condition]}`}>{conditionLabel(condition)}</span>
 );
+
+/** The condition chip, clickable: pick Good / Minor defect / Damaged with a note (required unless Good) and save in place.
+ *  `tags`: the pieces it changes; a set row passes every compartment. Each change is audited server-side. */
+export function ConditionEdit({ tags }: { tags: readonly DsTag[] }) {
+  const [open, setOpen] = useState(false);
+  const set = useDsCondition();
+  const first = tags.at(0);
+  const [next, setNext] = useState<DsCondition>(first?.condition ?? 'GOOD');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  if (!first) return null;
+  const mixed = tags.some((t) => t.condition !== first.condition);
+  const editable = tags.some((t) => t.status !== 'SHIPPED' && t.status !== 'VOID');
+  const chip = mixed ? <span className="inline-block whitespace-nowrap rounded-full border px-2 py-px text-[11px] font-semibold">Mixed</span> : <ConditionChip condition={first.condition} />;
+  if (!editable) return chip;
+  const save = async () => {
+    if (next !== 'GOOD' && !note.trim()) { setErr('Say what is wrong with it.'); return; }
+    setErr(null);
+    try {
+      for (const t of tags) {
+        if (t.condition === next || t.status === 'SHIPPED' || t.status === 'VOID') continue;
+        // eslint-disable-next-line no-await-in-loop -- one audited change per piece, in order
+        await set.mutateAsync({ dsNo: t.dsNo, seq: t.setSeq, condition: next, note: note.trim() });
+      }
+      setOpen(false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'The condition was not saved.');
+    }
+  };
+  return (
+    <>
+      <button type="button" title="Change the condition" onClick={(e) => { e.stopPropagation(); setNext(first.condition); setNote(''); setErr(null); setOpen(true); }}
+        className="cursor-pointer rounded-full hover:ring-2 hover:ring-primary/30">{chip}</button>
+      {open && (
+        <CenteredModal title={`Condition of ${first.dsNo}${tags.length > 1 ? ` (all ${tags.length} pieces)` : first.setSize > 1 ? ` ${first.setSeq}/${first.setSize}` : ''}`} onClose={() => setOpen(false)} width="min(420px, 100%)">
+          <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+            {DS_CONDITIONS.map((c) => (
+              <label key={c} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 'var(--fs-13)' }}>
+                <input type="radio" name="ds-condition" checked={next === c} onChange={() => setNext(c)} /> {conditionLabel(c)}
+              </label>
+            ))}
+          </div>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} aria-label="Note"
+            placeholder={next === 'GOOD' ? 'What was fixed (optional)' : 'What is wrong with it (required)'}
+            style={{ width: '100%', fontSize: 'var(--fs-13)', padding: 6, border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)' }} />
+          {err && <p role="alert" style={{ margin: 0, color: 'var(--c-festive-b, #B8331F)', fontSize: 'var(--fs-13)' }}>{err}</p>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
+            <Button variant="ghost" size="md" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="primary" size="md" disabled={set.isPending} onClick={() => void save()}>Save condition</Button>
+          </div>
+        </CenteredModal>
+      )}
+    </>
+  );
+}
 
 /** Write a DS piece off: one stock adjustment (-1) at the piece's lot cost. Refused while an order holds it. */
 export function useWriteOffAction() {
@@ -275,7 +339,7 @@ export function useReturnAction() {
       body: `The DS number comes off the piece (it goes back to batch ${po.poNo}), then the purchase return for ${po.poNo} opens. Save the return there to send it back.`,
       confirmLabel: 'Continue',
     });
-    if (ok) ret.mutate({ dsNo: tag.dsNo }, { onSuccess: (r) => navigate(`/scm/purchase-returns/new?poId=${encodeURIComponent(r.poId)}`) });
+    if (ok) ret.mutate({ dsNo: tag.dsNo, seq: tag.setSeq }, { onSuccess: (r) => navigate(`/scm/purchase-returns/new?poId=${encodeURIComponent(r.poId)}`) });
   };
   return { blocked, run, busy: ret.isPending };
 }

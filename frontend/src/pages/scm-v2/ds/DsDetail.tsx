@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
 import { PageHeader } from '../../../components/Layout';
 import { variantRowsFor } from '../../../vendor/scm/lib/ds-variant-rows';
@@ -24,7 +24,9 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 /** One DS number (owner 2026-12-15): the page its sticker QR opens. `big`:
  *  the phone layout, large buttons and the order it is allocated to on top. */
 export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
-  const q = useDsTag(dsNo);
+  const [params] = useSearchParams();
+  const seq = Number(params.get('seq')) || null;
+  const q = useDsTag(dsNo, seq);
   const audit = useEntityAuditLog('DS_NUMBER', q.data?.tag.id ?? null);
   const dsPrint = useDsPrint();
   if (q.isLoading) return <p>Loading...</p>;
@@ -32,8 +34,21 @@ export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
   const t = q.data.tag;
   const changes = (audit.data ?? []) as AuditLogEntry[];
   const size = big ? 'lg' : 'sm';
+  const set = q.data.set.length > 1 ? q.data.set : null;
   return (
     <div className="space-y-4">
+      {set && (
+        <section className={styles.card}>
+          <div className={styles.cardBody} style={{ display: 'grid', gap: 4, fontSize: big ? 'var(--fs-15)' : 'var(--fs-13)' }}>
+            <strong>Sofa set of {set.length} under {t.dsNo}</strong>
+            {set.map((m) => (
+              <Link key={m.setSeq} to={`?seq=${m.setSeq}`} replace style={{ fontWeight: m.setSeq === t.setSeq ? 700 : 400 }}>
+                {m.setSeq}/{m.setSize} · {m.itemCode} · {m.status}{m.rackLabel ? ` · Rack ${m.rackLabel}` : ''}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
       {big && (
         <section className={styles.card}>
           <div className={styles.cardBody} style={{ display: 'grid', gap: 6, fontSize: 'var(--fs-15)' }}>
@@ -45,7 +60,7 @@ export function DsDetailBody({ dsNo, big }: { dsNo: string; big: boolean }) {
       )}
       <div style={big ? { display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-2)' } : { display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
         {t.status !== 'SHIPPED' && t.status !== 'VOID' && (
-          <Button variant="primary" size={big ? 'lg' : 'md'} disabled={dsPrint.busy} onClick={() => void dsPrint.print([t])}>
+          <Button variant="primary" size={big ? 'lg' : 'md'} disabled={dsPrint.busy} onClick={() => void dsPrint.print(set ?? [t])}>
             {t.printCount ? 'Reprint sticker' : 'Print sticker'}
           </Button>
         )}

@@ -149,6 +149,10 @@ export type StockAdjustmentLineInput = {
   rackId?: string | null;
   /** Bring every piece in under its own DS number (owner 2026-12-15). */
   giveDs?: boolean;
+  /** Lines sharing a set group are one sofa set: one DS number per set (owner 2026-12-16). */
+  setGroup?: string;
+  /** The PO / PCO the goods came from; the DS tag keeps it as "was". */
+  sourceBatchNo?: string;
 };
 
 export function useStockAdjustments(opts?: { warehouseId?: string; dateFrom?: string; dateTo?: string }) {
@@ -339,6 +343,8 @@ export type StockTransferItemInput = {
   rackId?: string | null;
   /** Give every piece of this line its own DS number (owner 2026-12-15). */
   giveDs?: boolean;
+  /** Lines sharing a set group are one sofa set: one DS number per set (owner 2026-12-16). */
+  setGroup?: string;
 };
 
 export type CreateStockTransferInput = {

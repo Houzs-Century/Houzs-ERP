@@ -67,11 +67,12 @@ export type RelabelLot = { batch_no: string | null; qty_remaining: number; recei
  *  leaves free. `wanted`: the batch the user named (null = any). Answers one
  *  entry per unit (null = an unbatched lot), or how many units were free. */
 export function pickRelabelSources(
-  lots: readonly RelabelLot[], held: ReadonlyMap<string, number>, qty: number, wanted: string | null,
+  lots: readonly RelabelLot[], held: ReadonlyMap<string, number>, qty: number, wanted: string | null, splitDs = false,
 ): { ok: true; batches: Array<string | null> } | { ok: false; available: number } {
   const eligible = [...lots]
     .filter((l) => {
       const b = (l.batch_no ?? '').trim() || null;
+      if (splitDs) return b != null && b === wanted && isDsBatch(b);
       return !isDsBatch(b) && !isConsignmentBatch(b) && !isConsignmentSourced(l) && (wanted == null || b === wanted);
     })
     .sort((a, b) => String(a.received_at ?? '').localeCompare(String(b.received_at ?? '')));
@@ -107,11 +108,55 @@ export type DsTagInsert = {
   rack_id: string | null;
   source_batch_no: string | null;
   set_key: string | null;
+  set_seq?: number;
+  set_size?: number;
   source_doc_type: 'STOCK_TRANSFER' | 'ADJUSTMENT';
   source_doc_id: string;
   source_doc_no: string;
   created_by: string | null;
 };
+
+/** PURE. The set-mates an order does not take when it takes one compartment: a mate goes with the order when the same order has a live line for its item. */
+export function matesLeftBehind<M extends { item_code: string }>(mates: readonly M[], orderItems: ReadonlySet<string>): M[] {
+  return mates.filter((m) => !orderItems.has(m.item_code));
+}
+
+/** One piece's place in the DS numbering: which minted number it takes, and its 1/n counter. */
+export type DsSlot = { slot: number; seq: number; size: number };
+
+/**
+ * PURE. Owner 2026-12-16 (option A, the Hookka rule): lines sharing a set group are the
+ * compartments of one sofa set and share ONE DS number per set; the k-th unit of every line in
+ * the group is set k. A line with no group gives each unit its own number. Returns the count of
+ * numbers to mint and, per line, the slot and counter of each unit.
+ */
+export function planDsSlots(lines: ReadonlyArray<{ group: string | null; qty: number }>): { count: number; units: DsSlot[][] } {
+  let count = 0;
+  const groupSlots = new Map<string, number[]>();
+  const sizes = new Map<string, number[]>();
+  for (const l of lines) {
+    if (!l.group) continue;
+    const per = sizes.get(l.group) ?? [];
+    for (let k = 0; k < l.qty; k += 1) per[k] = (per[k] ?? 0) + 1;
+    sizes.set(l.group, per);
+  }
+  const seqAt = new Map<string, number[]>();
+  const units = lines.map((l) => {
+    const out: DsSlot[] = [];
+    for (let k = 0; k < l.qty; k += 1) {
+      if (!l.group) { out.push({ slot: count, seq: 1, size: 1 }); count += 1; continue; }
+      const slots = groupSlots.get(l.group) ?? [];
+      if (k >= slots.length) { slots.push(count); count += 1; }
+      groupSlots.set(l.group, slots);
+      const seqs = seqAt.get(l.group) ?? [];
+      seqs[k] = (seqs[k] ?? 0) + 1;
+      seqAt.set(l.group, seqs);
+      out.push({ slot: slots[k]!, seq: seqs[k]!, size: sizes.get(l.group)![k]! });
+    }
+    return out;
+  });
+  return { count, units };
+}
 
 /** Writes the tags of one document. */
 export async function insertDsTags(sb: any, rows: readonly DsTagInsert[]): Promise<string | null> {
@@ -128,7 +173,8 @@ export async function voidDsTagsOf(sb: any, companyId: number, sourceDocId: stri
   return error ? (error.message as string) : null;
 }
 
-export type DsRelabelRequest = { item_code: string; variant_key: string; qty: number; batch_no: string | null };
+/** `split`: renumber pieces of a sofa set's DS number (owner 2026-12-16, splitting a set); batch_no is that DS number. */
+export type DsRelabelRequest = { item_code: string; variant_key: string; qty: number; batch_no: string | null; split: boolean };
 
 /** For each requested line, the source batch of every unit it relabels, read
  *  from the open lots of `fromWarehouseId` in this company. Units live READY
@@ -158,7 +204,7 @@ export async function planDsRelabel(
     const held = new Map<string, number>();
     for (const [k, n] of used) if (k.startsWith(`${l.item_code}|${l.variant_key}|`)) held.set(k.slice(`${l.item_code}|${l.variant_key}|`.length), n);
     for (const cl of claims) if (cl.itemCode === l.item_code) held.set(cl.batchNo, (held.get(cl.batchNo) ?? 0) + cl.qty);
-    const pick = pickRelabelSources(lots, held, l.qty, l.batch_no);
+    const pick = pickRelabelSources(lots, held, l.qty, l.batch_no, l.split);
     if (!pick.ok) {
       return { ok: false, message: `${l.item_code}${l.variant_key ? ` (${l.variant_key})` : ''}: ${l.qty} to number, only ${pick.available} free at the source warehouse${l.batch_no ? ` in batch ${l.batch_no}` : ''} (consignment stock, pieces that already have a DS number and goods bound to an order are left out).` };
     }

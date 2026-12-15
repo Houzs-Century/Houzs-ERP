@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
-import { Modal } from '../../../vendor/scm/components/Modal';
+import { CenteredModal } from '../../../vendor/scm/components/Modal';
 import { LineRackSelect } from '../../../vendor/scm/components/LineRackSelect';
 import { NumberInput } from '../../../vendor/scm/components/NumberInput';
 import { VariantAxisFields } from '../../../vendor/scm/components/VariantAxisFields';
@@ -51,7 +51,7 @@ export function FillVariantDialog({ piece, onClose }: { piece: DeadPiece; onClos
   };
 
   return (
-    <Modal title={`Fill variant: ${piece.itemCode}`} onClose={onClose} width="min(720px, 100%)">
+    <CenteredModal title={`Fill variant: ${piece.itemCode}`} onClose={onClose} width="min(720px, 100%)">
       {done ? (
         <>
           <p style={{ margin: 0 }}>
@@ -88,6 +88,6 @@ export function FillVariantDialog({ piece, onClose }: { piece: DeadPiece; onClos
           </div>
         </>
       )}
-    </Modal>
+    </CenteredModal>
   );
 }

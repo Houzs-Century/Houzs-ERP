@@ -7,7 +7,7 @@ import type { Env, Variables } from '../env';
 import { reverseMovements } from '../lib/inventory-movements';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { buildTransferPayload } from '../lib/stock-transfer-atomic';
-import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, type DsTagInsert } from '../lib/dead-stock-tags';
+import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, planDsSlots, isDsBatch, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { activeCompanyId, companyDocPrefix, requireActiveCompanyId,
   NOT_THIS_COMPANY, type CompanyScopeCtx } from '../lib/companyScope';
@@ -743,23 +743,24 @@ export async function createStockTransfer(
   }
 
   const dsIndex = new Map<number, number>();
-  let ds: { sources: Array<Array<string | null>>; numbers: string[][] } | null = null;
+  let ds: { sources: Array<Array<string | null>>; numbers: string[][]; slots: DsSlot[][] } | null = null;
   const dsItems = items.map((it, i) => ({ it, i })).filter(({ it }) => givesDs(it));
   if (dsItems.length > 0) {
     dsItems.forEach(({ i }, k) => dsIndex.set(i, k));
     const sb = db.unscoped('library hand-off: planDsRelabel and mintDsNumbers filter every read by the companyId passed beside it');
     const plan = await planDsRelabel(sb, c, createCo.companyId, fromWarehouseId, dsItems.map(({ it }) => ({
       item_code: String(it.itemCode), variant_key: (it.variantKey as string | undefined) ?? '', qty: Number(it.qty), batch_no: batchOf(it),
+      split: typeof it.splitFrom === 'string' && it.splitFrom === batchOf(it) && isDsBatch(batchOf(it)),
     })));
     if (!plan.ok) return { status: 409, body: { error: 'ds_source_short', message: plan.message } };
+    const slots = planDsSlots(dsItems.map(({ it }, k) => ({ group: typeof it.setGroup === 'string' && it.setGroup.trim() ? it.setGroup.trim() : null, qty: plan.sources[k]!.length })));
     let minted: string[];
     try {
-      minted = await mintDsNumbers(sb, createCo.companyId, companyDocPrefix(c), plan.sources.reduce((n, x) => n + x.length, 0));
+      minted = await mintDsNumbers(sb, createCo.companyId, companyDocPrefix(c), slots.count);
     } catch (e) {
       return { status: 500, body: { error: 'ds_number_failed', message: e instanceof Error ? e.message : String(e) } };
     }
-    let at = 0;
-    ds = { sources: plan.sources, numbers: plan.sources.map((x) => { const part = minted.slice(at, at + x.length); at += x.length; return part; }) };
+    ds = { sources: plan.sources, slots: slots.units, numbers: slots.units.map((us) => us.map((u) => minted[u.slot]!)) };
   }
 
   const relabelOnly = fromWarehouseId === toWarehouseId;
@@ -823,10 +824,11 @@ export async function createStockTransfer(
     }
     (ds?.sources[dsIndex.get(i)!] ?? []).forEach((src, u) => {
       const dsNo = ds!.numbers[dsIndex.get(i)!]![u]!;
+      const slot = ds!.slots[dsIndex.get(i)!]![u]!;
       lineRows.push({ ...base, qty: 1, batch_no: src, strict_batch: true, relabel_batch_no: dsNo });
       dsTags.push({
         company_id: createCo.companyId, ds_no: dsNo, item_code: base.item_code, variant_key: base.variant_key, product_name: base.product_name,
-        warehouse_id: toWarehouseId, rack_id: base.rack_id, source_batch_no: src, set_key: src,
+        warehouse_id: toWarehouseId, rack_id: base.rack_id, source_batch_no: src, set_key: src, set_seq: slot.seq, set_size: slot.size,
         source_doc_type: 'STOCK_TRANSFER', source_doc_id: header.id, source_doc_no: header.transfer_no, created_by: user.id,
       });
     });
@@ -851,7 +853,7 @@ export async function createStockTransfer(
     fieldChange('totalQty', null, lineRows.reduce((s, l) => s + l.qty, 0)),
     fieldChange('notes', null, (body.notes as string | undefined) ?? null),
     fieldChange('needsDelivery', null, needsDeliveryInput(body.needsDelivery)),
-    ...(dsTags.length ? [fieldChange('dsNumbers', null, dsTags.map((t) => t.ds_no).join(', '))] : []),
+    ...(dsTags.length ? [fieldChange('dsNumbers', null, [...new Set(dsTags.map((t) => t.ds_no))].join(', '))] : []),
   ]);
 
   if (movementErrors.length) {
@@ -901,7 +903,7 @@ export async function createStockTransfer(
   return { status: 201, body: {
     id: header.id,
     transferNo: header.transfer_no,
-    dsNumbers: dsTags.map((t) => t.ds_no),
+    dsNumbers: [...new Set(dsTags.map((t) => t.ds_no))],
     rackErrors: rackErrors.length ? rackErrors : undefined,
   } };
 }

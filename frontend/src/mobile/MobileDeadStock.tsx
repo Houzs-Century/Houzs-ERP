@@ -9,8 +9,8 @@ import { useDsPrint } from "../vendor/scm/lib/ds-print";
 import { AllocateButton, ChangeRackButton, EditValueButton } from "../pages/scm-v2/ds/DsActions";
 import { DsDetailBody } from "../pages/scm-v2/ds/DsDetail";
 
-type Chip = "ALL" | "NONE" | "FREE" | "MATCHED" | "SHIPPED";
-const CHIPS: Array<[Chip, string]> = [["ALL", "All"], ["NONE", "No number"], ["FREE", "Free"], ["MATCHED", "Matched"], ["SHIPPED", "Shipped"]];
+type Chip = "ALL" | "NONE" | "NUMBERED";
+const CHIPS: Array<[Chip, string]> = [["ALL", "All"], ["NONE", "Not numbered"], ["NUMBERED", "Numbered"]];
 
 const PieceCard = ({ p }: { p: DeadPiece }) => (
   <div className="so-row" style={{ cursor: "default" }}>
@@ -31,16 +31,15 @@ const DsCard = ({ t, onOpen, print }: { t: DsTag; onOpen: () => void; print: () 
   <div className="so-row" style={{ cursor: "default" }}>
     <div className="so-row-head">
       <button type="button" onClick={onOpen} style={{ background: "none", border: 0, padding: 0, textAlign: "left" }}>
-        <div className="so-row-name">{t.dsNo}</div>
+        <div className="so-row-name">{t.dsNo}{t.setSize > 1 ? ` · ${t.setSeq}/${t.setSize}` : ""}</div>
         <div style={{ fontSize: 10.5, color: "var(--mut)", fontWeight: 600, marginTop: 2 }}>{t.itemCode} · was {t.sourceBatchNo ?? "-"}</div>
       </button>
-      <span className="spill">{t.status}{t.condition !== "GOOD" ? ` · ${conditionLabel(t.condition)}` : ""}</span>
+      {t.condition !== "GOOD" && <span className="spill">{conditionLabel(t.condition)}</span>}
     </div>
     <div style={{ fontSize: 12 }}>{compactVariant(t.variantKey) || "-"}</div>
     <div style={{ fontSize: 12 }}>{t.warehouseCode ?? "-"} · <strong>{t.rackLabel && t.rackLabel !== "-" ? `Rack ${t.rackLabel}` : "No rack"}</strong> · {fmtSen(t.unitCostSen)}</div>
-    {(t.soDocNo || t.doNo) && <div style={{ fontSize: 12, color: "var(--mut)" }}>{t.soDocNo ?? ""}{t.doNo ? ` · ${t.doNo}` : ""}</div>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-      {t.status !== "SHIPPED" && <button type="button" className="chip" onClick={print}>{t.printCount ? "Reprint" : "Print"}</button>}
+      <button type="button" className="chip" onClick={print}>{t.printCount ? "Reprint" : "Print"}</button>
       <ChangeRackButton tag={t} />
       <EditValueButton tag={t} />
       <AllocateButton tag={t} />
@@ -59,10 +58,10 @@ export function MobileDeadStock({ onBack, onOpen }: { onBack: () => void; onOpen
     const needle = q.trim().toLowerCase();
     const hit = (xs: Array<string | null | undefined>) => !needle || xs.some((x) => (x ?? "").toLowerCase().includes(needle));
     const ps = (pieces.data?.pieces ?? []).filter((p) => hit([p.itemCode, p.batchNo, p.productName]));
-    const ts = (tags.data ?? []).filter((t) => t.status !== "VOID" && hit([t.dsNo, t.itemCode, t.soDocNo, t.sourceBatchNo]));
+    const ts = (tags.data ?? []).filter((t) => t.status === "FREE" && hit([t.dsNo, t.itemCode, t.sourceBatchNo]));
     return {
-      ps: (chip === "ALL" || chip === "NONE") && !cond ? ps : [],
-      ts: chip === "NONE" ? [] : ts.filter((t) => (chip === "ALL" || t.status === chip) && (!cond || t.condition === cond)),
+      ps: chip !== "NUMBERED" && !cond ? ps : [],
+      ts: chip === "NONE" ? [] : ts.filter((t) => !cond || t.condition === cond),
     };
   }, [pieces.data, tags.data, chip, q, cond]);
   return (
@@ -90,7 +89,10 @@ export function MobileDeadStock({ onBack, onOpen }: { onBack: () => void; onOpen
           ))}
         </div>
         {pieces.isLoading || tags.isLoading ? <div style={{ color: "var(--mut)" }}>Loading...</div> : null}
-        {rows.ts.map((t) => <DsCard key={t.dsNo} t={t} onOpen={() => onOpen(t.dsNo)} print={() => void dsPrint.print([t])} />)}
+        {/^[A-Z]{1,4}-DS\d+$/i.test(q.trim()) && !rows.ts.some((t) => t.dsNo.toLowerCase() === q.trim().toLowerCase()) && (
+          <button type="button" className="chip" onClick={() => onOpen(q.trim().toUpperCase())}>Open {q.trim().toUpperCase()} (not dead stock now)</button>
+        )}
+        {rows.ts.map((t) => <DsCard key={`${t.dsNo}:${t.setSeq}`} t={t} onOpen={() => onOpen(t.dsNo)} print={() => void dsPrint.print([t])} />)}
         {rows.ps.map((p) => <PieceCard key={p.key} p={p} />)}
         {!pieces.isLoading && !tags.isLoading && rows.ts.length + rows.ps.length === 0 && <div style={{ color: "var(--mut)" }}>Nothing here.</div>}
       </div>
