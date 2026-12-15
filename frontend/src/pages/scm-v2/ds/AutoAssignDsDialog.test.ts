@@ -28,4 +28,9 @@ describe('planAssign', () => {
     expect(plan.sets).toBe(0);
     expect(plan.numbers).toBe(1);
   });
+  it('two copies of a 3-piece set on one PO are 2 DS numbers, a leftover compartment its own set', () => {
+    const six = ['9028-1A(LHF)', '9028-1NA', '9028-L(RHF)'].flatMap((itemCode) => [piece({ itemCode, batchNo: 'HC-PO-009436' }), piece({ itemCode, batchNo: 'HC-PO-009436' })]);
+    expect(planAssign(six)).toMatchObject({ sets: 2, numbers: 2, pcs: 6 });
+    expect(planAssign([...six, piece({ itemCode: '9028-1NA', batchNo: 'HC-PO-009436' })])).toMatchObject({ sets: 3, numbers: 3, pcs: 7 });
+  });
 });

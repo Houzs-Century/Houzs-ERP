@@ -24,11 +24,20 @@ export function planAssign(pieces: readonly DeadPiece[]): AssignPlan {
   let sets = 0;
   const warehouses = [...byWh].map(([warehouseId, ps]) => {
     const size = new Map<string, number>();
-    for (const p of ps) { const k = assignSetKey(p); if (k) size.set(k, (size.get(k) ?? 0) + 1); }
+    const perCode = new Map<string, Map<string, number>>();
+    for (const p of ps) {
+      const k = assignSetKey(p);
+      if (!k) continue;
+      size.set(k, (size.get(k) ?? 0) + 1);
+      const codes = perCode.get(k) ?? new Map<string, number>();
+      codes.set(p.itemCode, (codes.get(p.itemCode) ?? 0) + p.qty);
+      perCode.set(k, codes);
+    }
     const setKeys = [...size].filter(([, n]) => n > 1).map(([k]) => k);
-    sets += setKeys.length;
+    const setCount = setKeys.reduce((n, k) => n + Math.max(...(perCode.get(k)?.values() ?? [1])), 0);
+    sets += setCount;
     const loose = ps.filter((p) => { const k = assignSetKey(p); return !k || (size.get(k) ?? 0) < 2; });
-    const numbers = setKeys.length + loose.reduce((n, p) => n + (PER_PIECE.has((p.category ?? '').toUpperCase()) ? p.qty : 1), 0);
+    const numbers = setCount + loose.reduce((n, p) => n + (PER_PIECE.has((p.category ?? '').toUpperCase()) ? p.qty : 1), 0);
     return { warehouseId, warehouseCode: ps[0]?.warehouseCode ?? '', pieces: ps, pcs: ps.reduce((n, p) => n + p.qty, 0), numbers };
   }).sort((a, b) => a.warehouseCode.localeCompare(b.warehouseCode));
   return {
