@@ -1,7 +1,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../scm/lib/fake-postgrest';
-import { closeStockMonth, loadOwnedMovementsUpTo, monthEdges, stockValueAsOf, stockValueByBucketAsOf, sweepMonths } from './stock-close';
+import { closeStockMonth, loadOwnedMovementsUpTo, signedCost, monthEdges, stockValueAsOf, stockValueByBucketAsOf, sweepMonths } from './stock-close';
 import { postJournal } from './engine';
 
 const CO = 2;
@@ -297,5 +297,16 @@ describe('the closing stocks by bucket (owner 2026-09-21: customer / display / s
     expect(lineOf(sb, activeAdj(sb).id, '330-0001')).toMatchObject({ debit_sen: 100_000 });
     expect(lineOf(sb, activeRev(sb).id, '600-0001')).toMatchObject({ debit_sen: 100_000 });
     expect(sb.tables.journal_entries.filter((j) => j.reversed)).toHaveLength(2);
+  });
+});
+
+describe('a qty-0 ADJUSTMENT is a revaluation (DS Edit value, owner 2026-12-16)', () => {
+  test('a write-down lowers the stock value and a write-up raises it', () => {
+    expect(signedCost({ movement_type: 'ADJUSTMENT', qty: 0, total_cost_sen: -12000 })).toBe(-12000);
+    expect(signedCost({ movement_type: 'ADJUSTMENT', qty: 0, total_cost_sen: 5000 })).toBe(5000);
+  });
+  test('quantity adjustments keep their qty sign', () => {
+    expect(signedCost({ movement_type: 'ADJUSTMENT', qty: -2, total_cost_sen: 3000 })).toBe(-3000);
+    expect(signedCost({ movement_type: 'ADJUSTMENT', qty: 2, total_cost_sen: -3000 })).toBe(3000);
   });
 });

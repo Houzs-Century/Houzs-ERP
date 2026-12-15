@@ -34,13 +34,14 @@ import { scmDb, companyIdScope, type ScopedDb } from '../lib/scopedDb';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { rackLabelsById, moveRackUnits } from '../lib/doc-rack-sync';
 import { recordEntityAudit, compactChanges, fieldChange, assertAuditWritable, auditUnavailableBody } from '../lib/entity-audit';
-import { dsBulkStatusOf, dsStatusOf, type DsStatus } from '../lib/dead-stock-status';
+import { dsBulkStatusOf, dsStatusOf, revaluationSen, type DsStatus } from '../lib/dead-stock-status';
 import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
 import { canonicalVariantKey, computeVariantKey } from '../shared';
 import { fmtSen } from '../shared/format';
 import { effectiveSoDelivery } from '../shared/effective-delivery';
 import { isBulkDsCategory, isDsBatch, isDsCondition, matesLeftBehind, type DsCondition } from '../lib/dead-stock-tags';
 import { createStockTransfer } from './stock-transfers';
+import { recordSoAudit } from '../lib/so-audit';
 import { isConsignmentLotSource } from '../lib/inventory-movements';
 import { cachedDeadStockRows } from './procurement-overview';
 import { loadDeadWhy, firstSeenDead, wantedLines, deadSeenKey, seenBaselineDay, newSinceDay, type PieceSource, type WantedLine } from '../lib/dead-stock-pieces';
@@ -386,7 +387,9 @@ deadStock.post('/tags/:dsNo/rack', async (c) => {
 
 /** Edit the value of one DS piece (owner 2026-12-15): its open lot's unit
  *  cost. Refused once it shipped (COGS taken) or left stock. Reason required,
- *  audited old -> new. No journal: month-end closing stock reads the lots. */
+ *  audited old -> new. Posts a qty-0 ADJUSTMENT movement carrying the signed
+ *  value change, so the stock card shows it and the month-end closing stock
+ *  (a replay of movements) moves with the lots. */
 deadStock.post('/tags/:dsNo/value', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
@@ -406,15 +409,25 @@ deadStock.post('/tags/:dsNo/value', async (c) => {
   if (view.status === 'SHIPPED') return c.json({ error: 'shipped', message: `${tag.ds_no} has shipped, so its cost is already in COGS and cannot change.` }, 409);
   if (view.onHand <= 0) return c.json({ error: 'not_in_stock', message: `${tag.ds_no} is not in stock (${view.status}).` }, 409);
   const scope = companyIdScope(co.companyId);
-  const { data: lots, error: lErr } = await db.from('inventory_lots', scope).select('id, unit_cost_sen').eq('batch_no', tag.ds_no).gt('qty_remaining', 0);
+  const { data: lots, error: lErr } = await db.from('inventory_lots', scope).select('id, unit_cost_sen, qty_remaining').eq('batch_no', tag.ds_no).gt('qty_remaining', 0);
   if (lErr) return c.json({ error: 'load_failed', reason: lErr.message }, 500);
-  const rows = lots as Array<{ id: string; unit_cost_sen: number | null }>;
+  const rows = lots as Array<{ id: string; unit_cost_sen: number | null; qty_remaining: number }>;
   if (!rows.length) return c.json({ error: 'not_in_stock', message: `${tag.ds_no} is not in stock.` }, 409);
   const pf = await assertAuditWritable(db.unscoped(AUDIT_CLIENT), { entityType: 'DS_NUMBER', entityId: tag.id, action: 'UPDATE', companyId: co.companyId });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
   const { error: upErr } = await db.from('inventory_lots', scope).update({ unit_cost_sen: sen }).in('id', rows.map((r) => r.id));
   if (upErr) return c.json({ error: 'update_failed', reason: upErr.message }, 500);
   const rm = (x: number | null) => (x == null ? null : fmtSen(x));
+  const deltaSen = revaluationSen(rows, sen);
+  const userV = c.get('user') as { id: string };
+  const { error: mvErr } = await db.from('inventory_movements', scope).insert({
+    company_id: co.companyId, movement_type: 'ADJUSTMENT', warehouse_id: view.warehouseId, item_code: tag.item_code,
+    variant_key: tag.variant_key, product_name: tag.product_name, qty: 0, unit_cost_sen: sen, total_cost_sen: deltaSen,
+    source_doc_type: 'DS_VALUE', source_doc_id: tag.id, source_doc_no: tag.ds_no, batch_no: tag.ds_no,
+    movement_date: todayMyt(), performed_by: userV.id,
+    notes: `Value ${rm(rows[0]!.unit_cost_sen)} -> ${rm(sen)} per pc: ${reason}`,
+  });
+  if (mvErr) return c.json({ error: 'movement_failed', reason: `Lot cost changed but the stock card entry was not written: ${mvErr.message}` }, 500);
   await recordEntityAudit(db.unscoped(AUDIT_CLIENT), {
     entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
     note: `Value changed: ${reason}`,
@@ -559,6 +572,7 @@ deadStock.post('/tags/:dsNo/allocate', async (c) => {
       note: `${want} of ${view.onHand} pcs allocated by hand to ${line.doc_no}${target.ds_no !== tag.ds_no ? ` as ${target.ds_no}` : ''}`,
       fieldChanges: compactChanges([fieldChange('allocatedTo', null, `${line.doc_no} x ${want}`)]),
     });
+    await soHistory(c, line.doc_no, `${want} pcs of DS ${target.ds_no} allocated by hand`, 'dsAllocated', null, `${target.ds_no} x ${want}`);
     await recomputeAfter(c, 'ds-allocate');
     return c.json({ ok: true, dsNo: target.ds_no, qty: want });
   }
@@ -577,11 +591,21 @@ deadStock.post('/tags/:dsNo/allocate', async (c) => {
     entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
     note: `Allocated by hand to ${line.doc_no}`, fieldChanges: compactChanges([fieldChange('allocatedTo', null, line.doc_no)]),
   });
+  await soHistory(c, line.doc_no, `DS ${tag.ds_no} allocated by hand`, 'dsAllocated', null, tag.ds_no);
   const split = Number(tag.set_size) > 1 && body.split === true ? await splitSet(c, co.companyId, tag, line.doc_no, view.warehouseId) : null;
   await recomputeAfter(c, 'ds-allocate');
   if (split instanceof Error) return c.json({ ok: true, splitError: split.message });
   return c.json({ ok: true, split });
 });
+
+/** The SO's own history line for a DS hand allocation or release (owner 2026-12-16, records D4). */
+async function soHistory(c: Context<{ Bindings: Env; Variables: Variables }>, docNo: string, note: string, field: string, from: string | null, to: string | null): Promise<void> {
+  const user = c.get('user') as { id?: string } | undefined;
+  await recordSoAudit(c.get('supabase'), {
+    docNo, action: 'UPDATE_LINE', actorId: user?.id ?? null, actorName: c.get('houzsUser')?.name ?? null,
+    fieldChanges: [{ field, from, to }], source: 'dead-stock', note,
+  });
+}
 
 deadStock.post('/tags/:dsNo/release', async (c) => {
   const co = requireActiveCompanyId(c);
@@ -603,6 +627,7 @@ deadStock.post('/tags/:dsNo/release', async (c) => {
     entityType: 'DS_NUMBER', entityId: tag.id, entityDocNo: tag.ds_no, action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
     note: `Released from ${docNo}`, fieldChanges: compactChanges([fieldChange('allocatedTo', docNo, null)]),
   });
+  if (lineRow) await soHistory(c, docNo, `DS ${tag.ds_no} released back to dead stock`, 'dsAllocated', tag.ds_no, null);
   await recomputeAfter(c, 'ds-release');
   return c.json({ ok: true });
 });

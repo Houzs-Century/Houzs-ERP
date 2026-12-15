@@ -19,3 +19,9 @@ export function dsBulkStatusOf(x: { voided: boolean; onHand: number; matchedQty:
   if (x.voided || x.onHand <= 0) return { status: dsStatusOf({ ...x, matched: false }).status, freeQty: 0 };
   return { status: matched === 0 ? 'FREE' : freeQty === 0 ? 'MATCHED' : 'PARTLY_MATCHED', freeQty };
 }
+
+/** PURE. The signed value change of re-costing `lots` to `newSen` per pc: what a
+ *  DS Edit value adds to (or takes from) the stock value. */
+export function revaluationSen(lots: ReadonlyArray<{ unit_cost_sen: number | null; qty_remaining: number }>, newSen: number): number {
+  return lots.reduce((n, l) => n + (newSen - Number(l.unit_cost_sen ?? 0)) * Math.max(0, Number(l.qty_remaining)), 0);
+}
