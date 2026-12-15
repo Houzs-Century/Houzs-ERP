@@ -165,7 +165,7 @@ export async function writeAssrLegStatus(
       `${jobKind} leg ${verb} on the Delivery Planning board by ${by}`, null, 'service');
     if (closesCase && stage === 'pending_delivery_service') {
       const userId = Number(c.get('houzsUser')?.id) || 0;
-      await transitionStage(c.env, caseId, 'completed', userId, 'Delivered on the board');
+      await transitionStage(c.env, caseId, 'completed', userId, 'Delivered on the board', undefined, c.get('sessionOrigin'));
       await sendCompletionSurvey(c.env, caseId, c.get('sessionOrigin'));
     }
   } catch (e) {

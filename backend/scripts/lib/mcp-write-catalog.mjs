@@ -84,7 +84,7 @@ const NEVER_PATH = [
 /** Owner rule 2026-12-15: no delete through MCP, in any system, ever. No tier, switch or override turns it on. */
 export const DELETE_REASON = "delete is never offered through the AI connector";
 /** Words that, in a path segment or a `{a|b}` alternative, name an action that removes or deletes a record or row. Kept in step with mcp-route-catalog.ts. */
-export const DELETE_WORDS = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden"];
+export const DELETE_WORDS = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden", "retire"];
 
 /** Archiving a part of a record (an attachment, an activity, a logistics line) is how the UI removes it: a delete under another name (review 2026-12-15). Kept in step with mcp-route-catalog.ts. */
 export const ARCHIVE_AS_REMOVE = /\/(attachments|activity|activities|logistics|photos?|files?|notes?|comments?|lines?|items?)\/[^/]+\/archive$/;
@@ -439,6 +439,14 @@ export function parseCsv(text) {
   return rows.filter((r) => r.length > 1 || r[0]);
 }
 
+/** A file, signature or data URI carried in the body (review 2026-12-15): never catalogued, so never sent by the AI. Kept in step with BINARY_KEY in mcp-route-writes.ts. */
+export const BINARY_KEY = /(base64|b64)$|^signature/i;
+
+/** The route with every binary or signature key taken out of its catalogued body. */
+export function withoutBinaryKeys(entry) {
+  return Array.isArray(entry.body) ? { ...entry, body: entry.body.filter((k) => !BINARY_KEY.test(k)) } : entry;
+}
+
 /** Apply the reviewed overrides file on top of the generated facts. */
 export function applyOverride(entry, ov) {
   if (!ov) return entry;
@@ -450,7 +458,7 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "review", "opensKeys", "inList"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "review", "opensKeys", "inList", "newLists", "requireAll"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   const hard = hardNever(out);
   if (hard) {

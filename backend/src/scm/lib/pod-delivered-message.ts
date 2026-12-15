@@ -14,6 +14,7 @@
 // claimed atomically so a concurrent double-DELIVERED, or a later re-delivery,
 // cannot send the thank-you twice.
 
+import { MCP_SESSION_ORIGIN } from '../../services/audit-session';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { isConnectConfigured } from '../../services/connect';
@@ -47,6 +48,7 @@ export async function maybeSendPodDeliveredWhatsApp(
   deliveryOrderId: string,
 ): Promise<void> {
   try {
+    if (c.get('sessionOrigin') === MCP_SESSION_ORIGIN) return;
     if (!isConnectConfigured(c.env)) return;
     const sb = c.get('supabase');
 

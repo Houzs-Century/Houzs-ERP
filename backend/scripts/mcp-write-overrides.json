@@ -102,21 +102,6 @@
      "address": [
       "deliveryOrder.email"
      ]
-    },
-    {
-     "channel": "whatsapp",
-     "what": "the delivered notice",
-     "when": {
-      "key": "status",
-      "in": [
-       "DELIVERED"
-      ]
-     },
-     "read": "/api/scm/mfg-sales-orders/{deliveryOrder.so_doc_no}",
-     "name": "salesOrder.debtor_name",
-     "address": [
-      "salesOrder.phone"
-     ]
     }
    ]
   },
@@ -298,7 +283,8 @@
    "replacesRows": true
   },
   "PATCH /api/pos-admin/cashiers/:id": {
-   "replacesRows": true
+   "tier": "never",
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
   },
   "POST /api/pos-admin/cashiers": {
    "replacesRows": true
@@ -326,13 +312,16 @@
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
   },
   "PUT /api/scm/acc-events/logistics/area-rate": {
-   "replacesRows": true
+   "tier": "never",
+   "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)"
   },
   "PUT /api/scm/acc-events/logistics/spread": {
-   "replacesRows": true
+   "tier": "never",
+   "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)"
   },
   "PUT /api/scm/acc-events/logistics/trip": {
-   "replacesRows": true
+   "tier": "never",
+   "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)"
   },
   "PUT /api/scm/accounting/forecast": {
    "replacesRows": true
@@ -377,7 +366,10 @@
    "replacesRows": true
   },
   "POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/complete": {
-   "replacesRows": true
+   "replacesRows": true,
+   "newLists": [
+    "photoKeys"
+   ]
   },
   "PATCH /api/scm/grns/:id/items/:itemId": {
    "replacesRows": true,
@@ -554,17 +546,8 @@
    ]
   },
   "POST /api/meetings/meetings/:id/:act{cancel|start|end}": {
-   "sends": [
-    {
-     "channel": "email",
-     "what": "the meeting notice",
-     "name": "meeting.title",
-     "address": [
-      "meeting.guestEmails",
-      "meeting.attendees"
-     ]
-    }
-   ]
+   "tier": "never",
+   "reason": "notifies outside guests by email (review 2026-12-15)"
   },
   "POST /api/fleet-maintenance/vehicles/:id/off-road": {
    "toFrom": "date"
@@ -1819,6 +1802,143 @@
   "POST /api/pos-admin/terminals/:id/reconnect-approve": {
    "tier": "never",
    "reason": "lets a POS device sign in again: a device credential (audit 2026-12-15)"
+  },
+  "POST /api/hr/pay-rules": {
+   "tier": "high",
+   "reason": "pay rules: OT multipliers, EPF / SOCSO / EIS (money); every rule must be sent, because a rule left out is reset to its default (review 2026-12-15)",
+   "requireAll": {
+    "rules": [
+     "dayRateDivisorMode",
+     "hourRateDivisorMode",
+     "shiftStartMin",
+     "shiftEndMin",
+     "lunchMin",
+     "lateGraceMin",
+     "lateBlockMin",
+     "otBlockMin",
+     "rateHoursPerDay",
+     "sundayOtMultiplier",
+     "holidayOtMultiplier",
+     "absenceGraceWorkingDays",
+     "brokenPunchCreditsFullDay",
+     "epfEmployeePct",
+     "epfEmployerPct",
+     "socsoEmployeeSen",
+     "socsoEmployerSen",
+     "eisEmployeeSen",
+     "eisEmployerSen"
+    ]
+   }
+  },
+  "PATCH /api/scm/fabric-tier-addon": {
+   "tier": "high",
+   "reason": "fabric tier price deltas (money)"
+  },
+  "POST /api/scm/hr/profiles": {
+   "tier": "high",
+   "reason": "a sales person's commission tier (money)"
+  },
+  "PATCH /api/scm/hr/profiles/:id": {
+   "tier": "high",
+   "reason": "a sales person's commission tier (money)"
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap": {
+   "tier": "never",
+   "reason": "swaps the line for another item, dropping the old one: a delete under another name (review 2026-12-15)"
+  },
+  "POST /api/hr/payroll/generate": {
+   "tier": "never",
+   "reason": "regenerate hard-deletes DRAFT payslips (review 2026-12-15)"
+  },
+  "POST /api/positions": {
+   "tier": "never",
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
+  },
+  "PATCH /api/positions/:id": {
+   "tier": "never",
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
+  },
+  "PUT /api/position-policy/:positionId": {
+   "tier": "never",
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
+  },
+  "POST /api/scm/payment-requests/:id/official-doc": {
+   "tier": "never",
+   "reason": "file upload: a binary body is a separate track (review 2026-12-15)"
+  },
+  "POST /api/scm/payment-vouchers/split-pdf": {
+   "tier": "never",
+   "reason": "file upload: a binary body is a separate track (review 2026-12-15)"
+  },
+  "POST /api/assr/:id/items": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/purchase-consignment-orders/:id/items": {
+   "newLists": [
+    "customSpecials",
+    "variants"
+   ]
+  },
+  "POST /api/scm/purchase-consignment-receives/:id/items": {
+   "newLists": [
+    "customSpecials",
+    "variants"
+   ]
+  },
+  "POST /api/scm/purchase-consignment-returns/:id/items": {
+   "newLists": [
+    "customSpecials",
+    "variants"
+   ]
+  },
+  "POST /api/scm/purchase-returns/:id/items": {
+   "newLists": [
+    "customSpecials",
+    "variants"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/items": {
+   "newLists": [
+    "variants"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-update": {
+   "newLists": [
+    "variants"
+   ]
+  },
+  "POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/add-photos": {
+   "newLists": [
+    "photoKeys"
+   ]
+  },
+  "POST /api/scm/delivery-orders-mfg/:id/pod-photos": {
+   "newLists": [
+    "photoKeys"
+   ]
+  },
+  "POST /api/fleet-maintenance/vehicles/:id/breakdowns": {
+   "newLists": [
+    "mediaRefs",
+    "notifyUserIds"
+   ]
+  },
+  "POST /api/scm/scan-gr/jobs/:id/codes": {
+   "newLists": [
+    "pairs"
+   ]
+  },
+  "POST /api/scm/credit-notes/:id/apply": {
+   "newLists": [
+    "targets"
+   ]
+  },
+  "POST /api/scm/payment-vouchers/:id/apply-advance": {
+   "newLists": [
+    "allocations"
+   ]
   }
  }
 }

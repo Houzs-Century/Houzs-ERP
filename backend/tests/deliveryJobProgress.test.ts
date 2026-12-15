@@ -262,7 +262,7 @@ describe('a service case advances only from the step the leg belongs to', () => 
     const { a, tables } = app({ assr: assr('pending_delivery_service', null) });
     tables.trip_stops![0]!.stop_type = 'DELIVERY';
     expect((await post(a, '/assr/31/delivery/complete', PHOTO)).status).toBe(200);
-    expect(assrSvc.transitionStage).toHaveBeenCalledWith(expect.anything(), 31, 'completed', 7, 'Delivered by the crew (POD)');
+    expect(assrSvc.transitionStage).toHaveBeenCalledWith(expect.anything(), 31, 'completed', 7, 'Delivered by the crew (POD)', undefined, undefined);
     expect(surveySvc.sendCompletionSurvey).toHaveBeenCalledWith(expect.anything(), 31, undefined);
   });
 });
