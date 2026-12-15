@@ -161,13 +161,19 @@ export async function assignmentRefusal(
   return null;
 }
 
+/** The company boundary alone: 403 when the target sits outside the actor's companies. */
+export async function targetCompanyRefusal(c: Context<{ Bindings: Env }>, targetUserId: number): Promise<Refusal | null> {
+  const company = await targetWithinActorCompanies(c, targetUserId);
+  return company.ok ? null : { status: 403, body: { ...company.body, code: company.body.error } };
+}
+
 async function targetRefusal(
   c: Context<{ Bindings: Env }>,
   targetUserId: number,
   rule: (actor: Authority, target: Authority) => Refusal | null,
 ): Promise<Refusal | null> {
-  const company = await targetWithinActorCompanies(c, targetUserId);
-  if (!company.ok) return { status: 403, body: { ...company.body, code: company.body.error } };
+  const company = await targetCompanyRefusal(c, targetUserId);
+  if (company) return company;
   const target = await loadUserAuthority(c.env, targetUserId);
   if (!target) return null;
   return rule(actorAuthority(c.get("user")), target);

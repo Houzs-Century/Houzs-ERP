@@ -36,7 +36,7 @@ async function activeCompanyEmailIdentity(
 }
 import { getDb } from "../db/client";
 import { allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
-import { assignmentRefusal, stepUpRefusal, targetControlRefusal, targetPrivilegeRefusal, type Refusal } from "./lib/actor-grant-gate";
+import { assignmentRefusal, stepUpRefusal, targetCompanyRefusal, targetControlRefusal, targetPrivilegeRefusal, type Refusal } from "./lib/actor-grant-gate";
 import {
   departments,
   invitations,
@@ -1061,7 +1061,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     ? await targetControlRefusal(c, id)
     : privileged
       ? await targetPrivilegeRefusal(c, id)
-      : await targetWithinActorCompanies(c, id).then((g) => (g.ok ? null : ({ status: 403, body: { ...g.body, code: g.body.error } }) as Refusal));
+      : await targetCompanyRefusal(c, id);
   if (targetRefused) return refuse(c, targetRefused);
   const assignRefused = await assignmentRefusal(c, body.role_id ?? null, body.position_id ?? null);
   if (assignRefused) return refuse(c, assignRefused);

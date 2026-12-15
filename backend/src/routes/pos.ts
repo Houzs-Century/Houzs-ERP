@@ -15,7 +15,7 @@ import {
 import { clientIp } from "../middleware/rateLimit";
 import { writeAudit } from "../services/audit";
 import { posPinKeys, reservePosPinAttempt, settlePosPinSuccess } from "../services/posPinGuard";
-import { terminalForDeviceToken } from "./pos-device";
+import { authenticateDeviceToken } from "./pos-device";
 import { stepUpRefusal, targetPrivilegeRefusal } from "./lib/actor-grant-gate";
 import { posPinWriteRefusal, readPosPinStatus, setPosPinForUser } from "../services/posPin";
 import { getSupabaseService } from "../db/supabase";
@@ -39,9 +39,10 @@ const TOTP_CHALLENGE_TTL_SECONDS = 5 * 60;
 const WORKER_SUBREQUEST_IP = "2a06:98c0:3600::103";
 const ipOf = (c: { req: { header(name: string): string | undefined } }) => clientIp(c as Parameters<typeof clientIp>[0]);
 
-/** Security audit ERP-01: the PIN door and its staff list answer only a paired POS terminal. */
+const gateCtx = (c: Context<{ Bindings: Env; Variables: Vars }>) => c as unknown as Context<{ Bindings: Env }>;
+
 async function pairedTerminal(c: Context<{ Bindings: Env; Variables: Vars }>) {
-  const t = await terminalForDeviceToken(c.env, c.req.header("X-POS-Device"));
+  const t = await authenticateDeviceToken(c.env, c.req.header("X-POS-Device"));
   if (typeof t === "string") return { refusal: c.json({ error: t, message: "Pair this tablet in POS Admin > Terminals first." }, 401) };
   const asked = c.req.header("x-company-id");
   if (asked && Number(asked) !== t.company_id) return { refusal: c.json({ error: "device_company_mismatch" }, 403) };
@@ -160,9 +161,9 @@ pos.post("/admin-set-pin/:userId", auth, requirePermission("users.manage"), asyn
   let body: { pin?: string; confirm_password?: string; confirm_code?: string };
   try { body = await c.req.json(); } catch { return c.json({ error: "invalid_json" }, 400); }
   if (!isPin(body.pin)) return c.json({ error: "pin_invalid" }, 400);
-  const targetRefused = await targetPrivilegeRefusal(c as never, userId);
+  const targetRefused = await targetPrivilegeRefusal(gateCtx(c), userId);
   if (targetRefused) return c.json(targetRefused.body, targetRefused.status);
-  const stepUp = await stepUpRefusal(c as never, body);
+  const stepUp = await stepUpRefusal(gateCtx(c), body);
   if (stepUp) return c.json(stepUp.body, stepUp.status);
   const refusal = posPinWriteRefusal(await readPosPinStatus(c.env, userId));
   if (refusal) return c.json(refusal, 409);
@@ -180,7 +181,7 @@ pos.get("/admin-pin-status/:userId", auth, requirePermission("users.manage"), as
 pos.post("/admin-reset-pin/:userId", auth, requirePermission("users.manage"), async (c) => {
   const userId = Number(c.req.param("userId"));
   if (!Number.isInteger(userId) || userId <= 0) return c.json({ error: "bad_user" }, 400);
-  const targetRefused = await targetPrivilegeRefusal(c as never, userId);
+  const targetRefused = await targetPrivilegeRefusal(gateCtx(c), userId);
   if (targetRefused) return c.json(targetRefused.body, targetRefused.status);
   const staffId = await staffIdForUser(c, userId);
   if (!staffId) return c.json({ error: "no_staff_row", message: "This member has no sales profile yet." }, 409);
@@ -458,8 +459,8 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
 // ── AUTHED: exchange a POS session for a desktop web session ────────────────
 // SSO handoff: the POS opens ERP pages in a new tab with a fresh desktop session
 // for the same user (https://erp.houzscentury.com/#sso=<token>&next=<path>). The
-// minted session carries no origin, so it follows the ERP's rules (owner ruling
-// 2026-08-16). Security audit ERP-01 (2026-12-15): a session from the PIN door
+// minted session carries no origin, so it follows the ERP's rules
+// (owner ruling 2026-08-16). Security audit ERP-01 (2026-12-15): a session from the PIN door
 // (origin 'pos') or any other confined door is never exchanged; only a session
 // signed in with email and password (and 2FA) may open the ERP this way.
 pos.post("/exchange-web-session", auth, async (c) => {

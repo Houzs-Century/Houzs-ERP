@@ -10,7 +10,7 @@ import { describe, expect, test, vi } from "vitest";
 import { Hono } from "hono";
 
 vi.mock("../src/routes/pos-device", () => ({
-  terminalForDeviceToken: vi.fn(async (_env: unknown, token: string | undefined) =>
+  authenticateDeviceToken: vi.fn(async (_env: unknown, token: string | undefined) =>
     token === "paired-device" ? { id: 3, company_id: 2, code: "T-01" } : "device_token_required"),
 }));
 
