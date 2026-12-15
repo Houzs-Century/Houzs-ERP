@@ -55,7 +55,7 @@ function TabBar({ tabs }: { tabs: readonly Tab[] }) {
   );
 }
 
-/** Submitted-SO action bar. Phone: Edit in one tap, the rest behind More. Tablet: every action as a tab in one row. */
+/** Submitted-SO action bar. Phone: Edit in one tap, the rest behind More. Tablet: every action as a tab in one row, the red one first. */
 export function MobileSoActionBar({ docNo, busy, editLocked, addLineLocked, onEdit, onAddLine, onCopy, onRequestCancel, doDraftSo, onDoDraftCreated }: {
   docNo: string;
   busy: boolean;
@@ -80,8 +80,12 @@ export function MobileSoActionBar({ docNo, busy, editLocked, addLineLocked, onEd
   if (onRequestCancel) rows.push({ key: "cancel", label: "Request cancel", hint: "Ask the coordinator to cancel", icon: <XCircle size={18} />, tabIcon: <XCircle size={22} />, danger: true, disabled: busy, run: onRequestCancel });
 
   if (!phone) {
-    const tabs: Tab[] = [{ key: "edit", label: busy ? "Working…" : "Edit", icon: <Pencil size={22} />, tone: "brand", disabled: editOff, run: () => onEdit?.() }];
-    for (const r of rows) tabs.push({ key: r.key, label: r.label, icon: r.tabIcon, tone: r.danger ? "danger" : "brand", disabled: r.disabled, run: r.run });
+    const asTab = (r: MoreRow): Tab => ({ key: r.key, label: r.label, icon: r.tabIcon, tone: r.danger ? "danger" : "brand", disabled: r.disabled, run: r.run });
+    const tabs: Tab[] = [
+      ...rows.filter((r) => r.danger).map(asTab),
+      { key: "edit", label: busy ? "Working…" : "Edit", icon: <Pencil size={22} />, tone: "brand", disabled: editOff, run: () => onEdit?.() },
+      ...rows.filter((r) => !r.danger).map(asTab),
+    ];
     return <TabBar tabs={tabs} />;
   }
 
@@ -104,7 +108,7 @@ export function MobileSoActionBar({ docNo, busy, editLocked, addLineLocked, onEd
   );
 }
 
-/** Draft-SO action bar. Phone: Edit Draft and Create Sales Order in one tap, the rest behind More. Tablet: all four as tabs, Discard first, Create last. */
+/** Draft-SO action bar. Phone: Edit Draft and Create SO in one tap, the rest behind More. Tablet: all four as tabs, Discard first, Create last. */
 export function MobileSoDraftActionBar({ docNo, busy, locked, onEdit, onCreate, onAddLine, onDiscard }: {
   docNo: string;
   busy: boolean;
@@ -134,7 +138,7 @@ export function MobileSoDraftActionBar({ docNo, busy, locked, onEdit, onCreate, 
     <>
       <div style={{ display: "flex", gap: 9 }}>
         <button type="button" className="btn-ghost" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", opacity: off ? 0.55 : 1 }} disabled={off || !onEdit} onClick={() => onEdit?.()}>Edit Draft</button>
-        <button type="button" className="btn" style={{ flex: 1.5, minWidth: 0, height: 48, padding: 0, whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", opacity: off ? 0.55 : 1 }} disabled={off} onClick={onCreate}>{busy ? "Working…" : "Create Sales Order"}</button>
+        <button type="button" className="btn" style={{ flex: 1.5, minWidth: 0, height: 48, padding: 0, whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", opacity: off ? 0.55 : 1 }} disabled={off} onClick={onCreate}>{busy ? "Working…" : "Create SO"}</button>
         <button type="button" className="btn-ghost" style={{ flex: "none", width: 48 }} aria-label="More" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
           <MoreHorizontal size={20} aria-hidden />
         </button>

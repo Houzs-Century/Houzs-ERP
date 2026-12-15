@@ -74,16 +74,16 @@ function setupDraft(over: Partial<Parameters<typeof MobileSoDraftActionBar>[0]> 
 }
 
 describe("MobileSoDraftActionBar", () => {
-  it("shows one row: Edit Draft, Create Sales Order and More, with Discard draft hidden until More is tapped", () => {
+  it("shows one row: Edit Draft, Create SO and More, with Discard draft hidden until More is tapped", () => {
     setupDraft();
-    expect(screen.getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Edit Draft", "Create Sales Order", "More"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Edit Draft", "Create SO", "More"]);
     expect(screen.queryByText("Discard draft")).toBeNull();
   });
 
-  it("runs Edit Draft and Create Sales Order in one tap each", async () => {
+  it("runs Edit Draft and Create SO in one tap each", async () => {
     const h = setupDraft();
     await userEvent.click(screen.getByRole("button", { name: "Edit Draft" }));
-    await userEvent.click(screen.getByRole("button", { name: "Create Sales Order" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create SO" }));
     expect(h.onEdit).toHaveBeenCalledTimes(1);
     expect(h.onCreate).toHaveBeenCalledTimes(1);
   });
@@ -97,10 +97,10 @@ describe("MobileSoDraftActionBar", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("keeps the migrated lock: Edit Draft, Create Sales Order and Add line disabled, Discard draft still allowed", async () => {
+  it("keeps the migrated lock: Edit Draft, Create SO and Add line disabled, Discard draft still allowed", async () => {
     setupDraft({ locked: true });
     expect(screen.getByRole("button", { name: "Edit Draft" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Create Sales Order" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create SO" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("button", { name: /Add line/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Discard draft/ })).toBeEnabled();
@@ -110,9 +110,9 @@ describe("MobileSoDraftActionBar", () => {
 describe("tablet width", () => {
   beforeEach(() => { view.phone = false; });
 
-  it("shows every submitted-SO action as a tab in one row, cancel last, with no More", async () => {
+  it("shows every submitted-SO action as a tab in one row, the red Request cancel on the left, with no More", async () => {
     const h = setup();
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Edit", "Add line", "Convert to DO Draft", "Copy as new", "Request cancel"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Request cancel", "Edit", "Add line", "Convert to DO Draft", "Copy as new"]);
     await userEvent.click(screen.getByRole("button", { name: "Copy as new" }));
     await userEvent.click(screen.getByRole("button", { name: "Convert to DO Draft" }));
     expect(h.onCopy).toHaveBeenCalledTimes(1);
