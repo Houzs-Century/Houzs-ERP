@@ -47,6 +47,7 @@ import { cachedDeadStockRows } from './procurement-overview';
 import { loadDeadWhy, firstSeenDead, wantedLines, deadSeenKey, seenBaselineDay, newSinceDay, type PieceSource, type WantedLine } from '../lib/dead-stock-pieces';
 import type { DeadWhy } from '../lib/dead-stock-why';
 import { locationKindOf } from '../lib/procurement-period';
+import { heldGoods, heldKey, type HeldGoods } from '../lib/ds-held-goods';
 
 const SO_DONE: ReadonlySet<string> = new Set(SO_TERMINAL_STATES);
 
@@ -227,6 +228,13 @@ deadStock.get('/pieces', async (c) => {
       .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining, unit_cost_sen, received_at, source_doc_type, source_doc_no, source_doc_id')
       .in('item_code', b).gt('qty_remaining', 0).order('item_code').order('received_at').range(f, t));
   if (lots.error) return c.json({ error: 'load_failed', reason: lots.error.message }, 500);
+  let held: HeldGoods;
+  try {
+    held = await heldGoods(db.unscoped('library hand-off: heldGoods filters every read by the companyId passed beside it'), c, co.companyId, lots.data.map((l) => l.batch_no));
+  } catch (e) {
+    return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+  }
+  const heldLeft = new Map([...held].map(([k, v]) => [k, v.qty]));
   const rackItems = await chunkIn<{ rack_id: string; item_code: string; variant_key: string | null; qty: number }>(
     codes, (b, f, t) => db.from('warehouse_rack_items', scope).select('rack_id, item_code, variant_key, qty').in('item_code', b).gt('qty', 0).order('rack_id').range(f, t));
   const racks = rackItems.error ? [] : rackItems.data;
@@ -249,7 +257,12 @@ deadStock.get('/pieces', async (c) => {
       .map((r) => rackById.get(r.rack_id)?.rack).filter((x): x is string => !!x))].sort();
     for (const l of mine) {
       if (left <= 0) break;
-      const qty = Math.min(left, Number(l.qty_remaining));
+      const hk = l.batch_no ? heldKey(l.batch_no, l.item_code) : null;
+      const onOrder = hk ? Math.min(heldLeft.get(hk) ?? 0, Number(l.qty_remaining)) : 0;
+      if (hk && onOrder > 0) heldLeft.set(hk, (heldLeft.get(hk) ?? 0) - onOrder);
+      const free = Number(l.qty_remaining) - onOrder;
+      if (free <= 0) continue;
+      const qty = Math.min(left, free);
       left -= qty;
       const rec = l.received_at ? String(l.received_at).slice(0, 10) : null;
       const key = `${whId}|${l.item_code}|${canonicalVariantKey(l.variant_key ?? '')}|${l.batch_no ?? ''}|${pieces.length}`;

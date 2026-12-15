@@ -66,6 +66,7 @@ import {
   type BucketDelta,
 } from '../lib/stock-adjustment-doc';
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
+import { heldGoods, heldOrderOf, type HeldGoods } from '../lib/ds-held-goods';
 import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, syncDsTagQty, dsHeldRefusal, planDsSlots, isBulkDsCategory, loadDsCategories } from '../lib/dead-stock-tags';
 import type { Env, Variables } from '../env';
 
@@ -222,11 +223,21 @@ const textOrNull = (v: unknown): string | null => (typeof v === 'string' && v.tr
     per piece, each brought in under its DS number as its batch. Lines sharing a
     setGroup are one sofa set and share one number per set (owner 2026-12-16);
     sourceBatchNo (the PO / PCO the goods came from) is kept for the tag. */
-async function expandDsLines(c: Ctx, companyId: number, raw: unknown[], lines: AdjustmentLine[]): Promise<AdjustmentLine[] | { error: string; message: string }> {
+async function expandDsLines(c: Ctx, companyId: number, raw: unknown[], lines: AdjustmentLine[]): Promise<AdjustmentLine[] | { error: string; message: string; soDocNo?: string }> {
   const wants = lines.filter((l) => rawOf(raw, l).giveDs === true);
   if (wants.length === 0) return lines;
   const bad = wants.find((l) => l.qty <= 0);
   if (bad) return { error: 'ds_on_write_off', message: `${bad.item_code}: a DS number is given to stock coming in, not to a write-off line.` };
+  let held: HeldGoods;
+  try {
+    held = await heldGoods(c.get('supabase'), c, companyId, wants.map((l) => textOrNull(rawOf(raw, l).sourceBatchNo)));
+  } catch (e) {
+    return { error: 'ds_check_failed', message: e instanceof Error ? e.message : String(e) };
+  }
+  for (const l of wants) {
+    const by = heldOrderOf(held, l.item_code, [textOrNull(rawOf(raw, l).sourceBatchNo)]);
+    if (by) return { error: 'ds_held_by_order', soDocNo: by.soDocNo, message: `${l.item_code}: ${by.batchNo} is held by ${by.soDocNo}. Goods an order stands on cannot get a DS number.` };
+  }
   let cats: Map<string, string | null>;
   try {
     cats = await loadDsCategories(c.get('supabase'), companyId, wants.map((l) => l.item_code));

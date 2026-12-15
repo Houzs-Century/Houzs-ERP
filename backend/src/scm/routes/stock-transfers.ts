@@ -770,7 +770,7 @@ export async function createStockTransfer(
       item_code: String(it.itemCode), variant_key: (it.variantKey as string | undefined) ?? '', qty: Number(it.qty), batch_no: batchOf(it),
       split: typeof it.splitFrom === 'string' && it.splitFrom === batchOf(it) && isDsBatch(batchOf(it)),
     })));
-    if (!plan.ok) return { status: 409, body: { error: 'ds_source_short', message: plan.message } };
+    if (!plan.ok) return plan.heldBy ? { status: 400, body: { error: 'ds_held_by_order', soDocNo: plan.heldBy, message: plan.message } } : { status: 409, body: { error: 'ds_source_short', message: plan.message } };
     let cats: Map<string, string | null>;
     try {
       cats = await loadDsCategories(sb, createCo.companyId, dsItems.map(({ it }) => String(it.itemCode)));

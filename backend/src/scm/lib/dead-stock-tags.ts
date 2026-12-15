@@ -291,8 +291,8 @@ export type DsRelabelRequest = { item_code: string; variant_key: string; qty: nu
  *  order lines are bound to (allocated_batch_no) are never taken. */
 export async function planDsRelabel(
   sb: any, c: any, companyId: number, fromWarehouseId: string, lines: readonly DsRelabelRequest[],
-): Promise<{ ok: true; sources: Array<Array<string | null>> } | { ok: false; message: string }> {
-  const { readyBatchClaims } = await import('./ready-batch-claims');
+): Promise<{ ok: true; sources: Array<Array<string | null>> } | { ok: false; message: string; heldBy?: string }> {
+  const { heldGoods, heldOrderOf, heldKey } = await import('./ds-held-goods');
   const sources: Array<Array<string | null>> = [];
   const used = new Map<string, number>();
   for (const l of lines) {
@@ -304,18 +304,23 @@ export async function planDsRelabel(
     if (error) return { ok: false, message: `Could not read the stock of ${l.item_code}: ${error.message}` };
     const lots = (data ?? []) as RelabelLot[];
     const batches = [...new Set(lots.map((x) => (x.batch_no ?? '').trim()).filter(Boolean))];
-    let claims: Awaited<ReturnType<typeof readyBatchClaims>>;
+    let orders: Awaited<ReturnType<typeof heldGoods>>;
     try {
       // eslint-disable-next-line no-await-in-loop -- see above
-      claims = await readyBatchClaims(sb, c, batches);
+      orders = await heldGoods(sb, c, companyId, batches);
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };
     }
     const held = new Map<string, number>();
     for (const [k, n] of used) if (k.startsWith(`${l.item_code}|${l.variant_key}|`)) held.set(k.slice(`${l.item_code}|${l.variant_key}|`.length), n);
-    for (const cl of claims) if (cl.itemCode === l.item_code) held.set(cl.batchNo, (held.get(cl.batchNo) ?? 0) + cl.qty);
+    for (const b of batches) {
+      const h = orders.get(heldKey(b, l.item_code));
+      if (h) held.set(b, (held.get(b) ?? 0) + h.qty);
+    }
     const pick = pickRelabelSources(lots, held, l.qty, l.batch_no, l.split);
     if (!pick.ok) {
+      const by = heldOrderOf(orders, l.item_code, l.batch_no ? [l.batch_no] : batches);
+      if (by) return { ok: false, heldBy: by.soDocNo, message: `${l.item_code}${l.variant_key ? ` (${l.variant_key})` : ''}: ${by.batchNo} is held by ${by.soDocNo}. Goods an order stands on cannot get a DS number.` };
       return { ok: false, message: `${l.item_code}${l.variant_key ? ` (${l.variant_key})` : ''}: ${l.qty} to number, only ${pick.available} free at the source warehouse${l.batch_no ? ` in batch ${l.batch_no}` : ''} (consignment stock, pieces that already have a DS number and goods bound to an order are left out).` };
     }
     const noCost = zeroCostBatches(lots, pick.batches);
