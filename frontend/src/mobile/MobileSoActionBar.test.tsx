@@ -80,6 +80,11 @@ describe("MobileSoDraftActionBar", () => {
     expect(screen.queryByText("Discard draft")).toBeNull();
   });
 
+  it("gives Edit Draft and Create SO the same share of the row", () => {
+    setupDraft();
+    expect(screen.getByRole("button", { name: "Create SO" }).style.flex).toBe(screen.getByRole("button", { name: "Edit Draft" }).style.flex);
+  });
+
   it("runs Edit Draft and Create SO in one tap each", async () => {
     const h = setupDraft();
     await userEvent.click(screen.getByRole("button", { name: "Edit Draft" }));

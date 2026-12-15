@@ -150,7 +150,7 @@ export function MobileSoDraftActionBar({ docNo, busy, locked, onEdit, onCreate, 
     <>
       <div style={{ display: "flex", gap: 9 }}>
         <button type="button" className="btn-ghost" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", opacity: off ? 0.55 : 1 }} disabled={off || !onEdit} onClick={() => onEdit?.()}>Edit Draft</button>
-        <button type="button" className="btn" style={{ flex: 1.5, minWidth: 0, height: 48, padding: 0, whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", opacity: off ? 0.55 : 1 }} disabled={off} onClick={onCreate}>{busy ? "Working…" : createSoLabel(true)}</button>
+        <button type="button" className="btn" style={{ flex: 1, minWidth: 0, height: 48, padding: 0, border: "1.5px solid transparent", whiteSpace: "nowrap", fontSize: "clamp(13px, 4vw, 15px)", opacity: off ? 0.55 : 1 }} disabled={off} onClick={onCreate}>{busy ? "Working…" : createSoLabel(true)}</button>
         <button type="button" className="btn-ghost" style={{ flex: "none", width: 48 }} aria-label="More" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
           <MoreHorizontal size={20} aria-hidden />
         </button>
