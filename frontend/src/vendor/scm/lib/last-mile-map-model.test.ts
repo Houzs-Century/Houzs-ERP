@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTUAL_STYLE, FLEET_LINE, PLAN_STYLE, ROUTE_LINE, bearing, needsRefit, routeLines, cabColor, dashOf, headingAt, lineOnHover, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf } from './last-mile-map-model';
+import { ACTUAL_STYLE, FLEET_LINE, PLAN_STYLE, ROUTE_LINE, ghostFade, stopOrderChanged, bearing, needsRefit, routeLines, cabColor, dashOf, headingAt, lineOnHover, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf } from './last-mile-map-model';
 import type { MapRoute } from './delivery-map-model';
 import type { VehiclePosition } from './vehicle-positions';
 
@@ -225,5 +225,30 @@ describe('FLEET_LINE', () => {
     expect(FLEET_LINE.pickedGrow).toBeLessThan(ROUTE_LINE.hoverWidth / ROUTE_LINE.width);
     expect(FLEET_LINE.dimWeight).toBeLessThan(FLEET_LINE.toGo.weight);
     expect(FLEET_LINE.dimColor).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('stopOrderChanged', () => {
+  it('is true when a stop moves from fifth to fourth, and when a stop is added or dropped', () => {
+    expect(stopOrderChanged(['a', 'b', 'c', 'd', 'e'], ['a', 'b', 'c', 'e', 'd'])).toBe(true);
+    expect(stopOrderChanged(['a', 'b'], ['a', 'b', 'c'])).toBe(true);
+    expect(stopOrderChanged(['a', 'b', 'c'], ['a', 'c'])).toBe(true);
+  });
+
+  it('is false on the first draw, on an unchanged run, and when either side has no stops', () => {
+    expect(stopOrderChanged(null, ['a', 'b'])).toBe(false);
+    expect(stopOrderChanged(['a', 'b'], ['a', 'b'])).toBe(false);
+    expect(stopOrderChanged([], ['a'])).toBe(false);
+    expect(stopOrderChanged(['a'], [])).toBe(false);
+  });
+});
+
+describe('ghostFade', () => {
+  it('runs from 1 at the change to 0 once the flow window has passed, never outside that range', () => {
+    expect(ghostFade(1000, 1000)).toBe(1);
+    expect(ghostFade(1000, 1000 + FLEET_LINE.flowAfterChangeMs / 2)).toBeCloseTo(0.5);
+    expect(ghostFade(1000, 1000 + FLEET_LINE.flowAfterChangeMs)).toBe(0);
+    expect(ghostFade(1000, 1000 + FLEET_LINE.flowAfterChangeMs * 3)).toBe(0);
+    expect(ghostFade(1000, 500)).toBe(1);
   });
 });

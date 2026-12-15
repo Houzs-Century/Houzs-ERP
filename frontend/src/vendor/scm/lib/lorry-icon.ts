@@ -61,3 +61,18 @@ export function lorryTagText(label: string, recordedAt: string, state: LorryIcon
   const min = Math.max(0, Math.round((now - Date.parse(recordedAt)) / 60_000));
   return `${label} · ${min} min`;
 }
+
+/** The lorry on the Last Mile fleet map: a glowing beacon in the lorry's colour with an arrow for its heading; grey when the engine is off. */
+export function lorryBeaconSvg(color: string, heading: number | null, state: LorryIconState): string {
+  const c = state === 'off' ? LORRY_OFF_COLOR : color;
+  const arrow = heading == null
+    ? '<circle cx="0" cy="0" r="3.5" fill="#fff"/>'
+    : `<path d="M 0 -8 L 6 6 L 0 2.5 L -6 6 Z" fill="#fff" transform="rotate(${Math.round(heading)})"/>`;
+  const rings = state === 'off' ? '' : `<circle cx="0" cy="0" r="24" fill="${c}" fill-opacity=".14"/><circle cx="0" cy="0" r="18" fill="${c}" fill-opacity=".22"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-26 -26 52 52" width="52" height="52">${rings}<circle cx="0" cy="0" r="12.5" fill="${c}" stroke="#fff" stroke-width="2.2"/>${arrow}</svg>`;
+}
+
+/** lorryBeaconSvg as a marker icon URL. */
+export function lorryBeaconUrl(color: string, heading: number | null, state: LorryIconState): string {
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(lorryBeaconSvg(color, heading, state))}`;
+}

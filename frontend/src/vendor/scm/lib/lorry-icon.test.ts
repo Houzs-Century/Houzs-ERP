@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LORRY_OFF_COLOR, lorryStateOf, lorryTagText, lorryTopIconUrl, lorryTopSvg } from './lorry-icon';
+import { LORRY_OFF_COLOR, lorryBeaconSvg, lorryStateOf, lorryTagText, lorryTopIconUrl, lorryTopSvg } from './lorry-icon';
 
 describe('lorry icon', () => {
   it('paints the box in the trip colour and turns to the heading', () => {
@@ -32,5 +32,22 @@ describe('engine-off lorry cards', () => {
     const { engineOffIds } = await import('./lorries-queries');
     const off = engineOffIds([{ lorry_id: 'a', ignition: false }, { lorry_id: 'b', ignition: true }, { lorry_id: 'c', ignition: null }]);
     expect([...off]).toEqual(['a']);
+  });
+});
+
+describe('lorryBeaconSvg', () => {
+  it('draws the lorry colour with glow rings and an arrow turned to the heading', () => {
+    const svg = lorryBeaconSvg('#2563eb', 90, 'live');
+    expect(svg).toContain('#2563eb');
+    expect(svg).toContain('rotate(90)');
+    expect(svg).toContain('fill-opacity=".14"');
+  });
+
+  it('is grey with no glow when the engine is off, and a dot when the heading is unknown', () => {
+    const off = lorryBeaconSvg('#2563eb', null, 'off');
+    expect(off).toContain(LORRY_OFF_COLOR);
+    expect(off).not.toContain('#2563eb');
+    expect(off).not.toContain('fill-opacity');
+    expect(off).not.toContain('rotate(');
   });
 });

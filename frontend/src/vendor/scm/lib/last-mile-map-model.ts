@@ -26,7 +26,27 @@ export const FLEET_LINE = {
   dimColor: '#8b9692',
   casingExtra: 3,
   casingOpacity: 0.9,
+  glowExtra: 10,
+  glowOpacity: { day: 0.16, night: 0.3 },
+  casing: { day: '#ffffff', night: '#0d1613' },
+  flowPxPerSec: 26,
+  flowAfterChangeMs: 15000,
 } as const;
+
+/** Day or night look of the Last Mile fleet map; null on every other map. */
+export type FleetTheme = 'day' | 'night';
+
+/** True when a lorry's run was re-ordered or re-stopped since the last draw (owner 2026-12-15: the new route flows so the change is seen). */
+export function stopOrderChanged(prev: readonly string[] | null, next: readonly string[]): boolean {
+  if (prev == null || prev.length === 0 || next.length === 0) return false;
+  return prev.join('|') !== next.join('|');
+}
+
+/** How far a ghost of the old route has faded, 1 at the change down to 0 when it should be removed. */
+export function ghostFade(changedAt: number, now: number): number {
+  const left = 1 - (now - changedAt) / FLEET_LINE.flowAfterChangeMs;
+  return Math.max(0, Math.min(1, left));
+}
 
 export type LineStyle = { weight: number; opacity: number; dashed: boolean };
 
