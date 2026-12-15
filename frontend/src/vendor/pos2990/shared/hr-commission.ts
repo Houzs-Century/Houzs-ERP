@@ -475,6 +475,13 @@ export const lineKpiCenti = (line: KpiLine, flags: ItemKpiFlag[]): number => {
 //   · category → the whole unit, exactly as product does
 // Capped at the unit total so a unit's goods can never go negative.
 
+/**
+ * A fabric rule pays on sofas only (owner 2026-12-15: 「不算，只算沙发」). A pillow
+ * or a bed frame in a KPI fabric earns nothing and keeps its price in goods, so
+ * it earns the percentage like any other item.
+ */
+export const FABRIC_KPI_CATEGORY = 'SOFA';
+
 export interface KpiUnit {
   /** Every SKU code in the unit — a split sofa carries one per module. */
   itemCodes: string[];
@@ -482,7 +489,9 @@ export interface KpiUnit {
   qty: number;
   /** The unit's product category, UPPERCASE ('SOFA', 'BEDFRAME', …). NULL when
    *  it could not be resolved — a category flag then simply does not fire,
-   *  rather than guessing and paying a bonus nobody configured for this item. */
+   *  rather than guessing and paying a bonus nobody configured for this item.
+   *  A fabric flag fires only on FABRIC_KPI_CATEGORY, so a unit built without
+   *  a category earns no fabric bonus either. */
   category?: string | null;
   fabricId: string | null;
   specialCodes: string[];
@@ -508,7 +517,8 @@ const flagMatchesUnit = (
     (f.flagType === 'product' && u.itemCodes.some((c) => refs.includes(c))) ||
     // NULL / absent category never matches — see KpiUnit.category.
     (f.flagType === 'category' && u.category != null && refs.includes(u.category)) ||
-    (f.flagType === 'fabric' && u.fabricId != null && refs.includes(u.fabricId)) ||
+    (f.flagType === 'fabric' && u.fabricId != null && refs.includes(u.fabricId)
+      && u.category === FABRIC_KPI_CATEGORY) ||
     (f.flagType === 'special' && u.specialCodes.some((c) => refs.includes(c)))
   );
 };

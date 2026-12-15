@@ -887,7 +887,7 @@ export const EventCommissionTab = () => {
       return;
     }
     const { generateEcPdf } = await import('./eventCommissionPdf');
-    await generateEcPdf(ecSections(input), { meta: ecMeta(input), subtitle: ecSubtitle(input), fileName: `${name}.pdf`, action: format === 'print' ? 'print' : 'preview' });
+    await generateEcPdf(ecSections(input), { title: 'EVENT COMMISSION', meta: ecMeta(input), subtitle: ecSubtitle(input), fileName: `${name}.pdf`, action: format === 'print' ? 'print' : 'preview' });
   };
 
   /* A card per table, in the tables' order, each its table's total (owner 2026-11-13:

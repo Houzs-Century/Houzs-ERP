@@ -114,6 +114,15 @@ describe('posKpiSenForDocs: 2990 rules, 2990-0075, same case as 2990s commission
     expect(posKpiSenForDocs(['D'], withAddon, [series], new Map())).toBe(12_500);
   });
 
+  it('takes out a fabric add-on on a sofa only, as 2990 pays a fabric rule on sofas only', () => {
+    const fabric: PosKpiRule = { flagType: 'fabric', refs: ['fab-D'], countsAsRevenue: false, effectiveFrom: null };
+    const bedFrame: KpiUnit = { ...sofa, itemCodes: ['BF-1'], category: 'BEDFRAME', lineTotalSen: 150_000 };
+    const unknown: KpiUnit = { ...sofa, category: null };
+    const byDoc = new Map([['A', [sofa]], ['B', [bedFrame]], ['C', [unknown]]]);
+    expect(posKpiSenForDocs(['A'], byDoc, [fabric], new Map())).toBe(12_500);
+    expect(posKpiSenForDocs(['B', 'C'], byDoc, [fabric], new Map())).toBe(0);
+  });
+
   it('lets a product rule beat a category rule', () => {
     const rules: PosKpiRule[] = [
       { flagType: 'product', refs: ['KABBIN-2A(LHF)'], countsAsRevenue: true, effectiveFrom: null },

@@ -4,7 +4,8 @@ import { fakeSb, type Row } from './fake-postgrest';
 import { boardDeliverableByDoc } from './board-deliverable';
 import { planningPoNosByDoc } from './planning-po-nos';
 import { chunkIn } from './paginate-all';
-import { BOARD_DATA_SQL, BOARD_HEAD_SQL, chunkRank, foldDeliverable, foldPoNos, fromArrays } from './delivery-board-sql';
+import { BOARD_DATA_SQL, BOARD_HEAD_SQL, chunkRank, foldDeliverable, foldPoNos } from './delivery-board-sql';
+import { fromArrays } from './list-sql';
 import { diffBoardRows, parseBoardSource } from './delivery-board-source';
 
 const items: Row[] = [
