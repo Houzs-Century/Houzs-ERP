@@ -37,7 +37,7 @@ type EffectivePolicy = {
 
 /** "row" when the Title's stored row differs from its default (what its name and departments give); "name" when it
  *  is the default, so the screen keeps showing Default and hides Reset. A Title with no row runs fail-closed. */
-function effectiveFor(p: PositionRow, row: PositionPolicyRow | null, fallback: PositionPolicyRow): { source: "row" | "name"; effective: EffectivePolicy } {
+export function effectiveFor(p: PositionRow, row: PositionPolicyRow | null, fallback: PositionPolicyRow): { source: "row" | "name"; effective: EffectivePolicy } {
   const used = effectivePolicyRow(p.id, row) ?? fallback;
   return {
     source: row && !samePolicy(row, fallback) ? "row" : "name",

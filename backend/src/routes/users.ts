@@ -1818,7 +1818,7 @@ app.post("/:id/impersonate", requirePermission("users.manage"), async (c) => {
 export default app;
 
 /** The Role, Title, department and project-creation flag a PATCH leaves the member with (re-review N1: the reach check runs on this). */
-async function memberAfterPatch(
+export async function memberAfterPatch(
   env: Env,
   current: { role_id: number | null; position_id: number | null; department_id: number | null; can_create_projects: number | boolean | null },
   body: { role_id?: number | null; position_id?: number | null; department_id?: number | null; can_create_projects?: boolean },
