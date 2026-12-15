@@ -2034,6 +2034,11 @@
       "check": "D2",
       "key": "ACCESSORY,BEDFRAME,FABRIC_ACCESSORY,MATTRESS,SOFA ~ ACCESSORY,BEDFRAME,MATTRESS,SOFA",
       "why": "TWO DIFFERENT QUESTIONS: MRP_CATEGORY is what Procurement Overview plans stock for; CATEGORY_LABEL is how 2990's KPI rule picker names a category, in a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. A Sofa Accessory is a category the POS can pay a KPI on. Divergence costs a label, never a figure."
+    },
+    {
+      "check": "D2",
+      "key": "APPLICATION/PDF,IMAGE/GIF,IMAGE/HEIC,IMAGE/JPEG,IMAGE/PNG,IMAGE/WEBP,VIDEO/MP4,VIDEO/QUICKTIME,VIDEO/WEBM,VIDEO/X-M4V ~ APPLICATION/PDF,IMAGE/GIF,IMAGE/JPEG,IMAGE/PNG,IMAGE/WEBP,VIDEO/MP4,VIDEO/QUICKTIME,VIDEO/WEBM",
+      "why": "TWO DIFFERENT QUESTIONS (security audit ERP-05, 2026-12-15). backend safe-file-response SAFE_INLINE_TYPES is what the SERVER lets open inline from its own origin (anything else is sent as an attachment with a sandbox CSP); frontend client INLINE_SAFE_TYPES is what the SPA previews in a blob tab. HEIC and M4V are script-free so the server may serve them inline even though the SPA downloads them. Divergence costs a download instead of a preview, never an executed upload."
     }
   ]
 }

@@ -14,6 +14,7 @@ import { bustUserSessions } from "../services/sessionCache";
 import { getDb } from "../db/client";
 import { roles, users, role_page_access } from "../db/schema";
 import { eq, sql } from "drizzle-orm";
+import { actorAuthority, grantRefusal } from "./lib/actor-grant-gate";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -63,6 +64,8 @@ app.post("/", requirePermission("roles.manage"), async (c) => {
 
   const perms = (body.permissions || []).filter(isValidPermission);
   const name = body.name.trim();
+  const refused = grantRefusal(actorAuthority(c.get("user")), perms);
+  if (refused) return c.json(refused.body, refused.status);
 
   const db = getDb(c.env);
   const exists = await db
@@ -110,7 +113,7 @@ app.patch("/:id", requirePermission("roles.manage"), async (c) => {
 
   const db = getDb(c.env);
   const row = await db
-    .select({ id: roles.id, is_system: roles.is_system })
+    .select({ id: roles.id, is_system: roles.is_system, permissions: roles.permissions })
     .from(roles)
     .where(eq(roles.id, id))
     .limit(1);
@@ -138,7 +141,11 @@ app.patch("/:id", requirePermission("roles.manage"), async (c) => {
     set.description = body.description?.trim() || null;
   }
   if (body.permissions !== undefined) {
-    set.permissions = JSON.stringify(body.permissions.filter(isValidPermission));
+    const next = body.permissions.filter(isValidPermission);
+    const held = new Set(parsePermissions(row[0].permissions));
+    const refused = grantRefusal(actorAuthority(c.get("user")), next.filter((p) => !held.has(p)));
+    if (refused) return c.json(refused.body, refused.status);
+    set.permissions = JSON.stringify(next);
   }
   if (body.scope_to_pic !== undefined) {
     set.scope_to_pic = body.scope_to_pic ? 1 : 0;

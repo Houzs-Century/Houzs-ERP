@@ -13,6 +13,7 @@ import {
   timingSafeEqualStr,
   REMEMBER_TTL_SECONDS,
   SESSION_ORIGIN_FIELD,
+  SESSION_ORIGIN_POS,
   SESSION_ORIGIN_PASSWORD_CHANGE,
   PASSWORD_CHANGE_SESSION_TTL_SECONDS,
 } from "../services/auth";
@@ -231,6 +232,7 @@ app.post("/totp/login", async (c) => {
   const userId = parseInt(userIdPart, 10);
   const remember = rememberPart === "1";
   const fieldDoor = doorPart === "field";
+  const posDoor = doorPart === "pos";
 
   const row = await c.env.DB.prepare(
     `SELECT totp_secret, totp_enabled, totp_backup_codes, totp_last_step, status, password_change_required_at FROM users WHERE id = ?`,
@@ -276,10 +278,12 @@ app.post("/totp/login", async (c) => {
   await c.env.DB.prepare(`UPDATE users SET last_login_at = datetime('now') WHERE id = ?`)
     .bind(userId)
     .run();
-  await auditLogin(c, userId, null, fieldDoor ? "field PIN + 2FA" : "password + 2FA");
-  if (!fieldDoor && row.password_change_required_at) return passwordChangeLoginResponse(c, userId);
+  await auditLogin(c, userId, null, fieldDoor ? "field PIN + 2FA" : posDoor ? "POS PIN + 2FA" : "password + 2FA");
+  if (!fieldDoor && !posDoor && row.password_change_required_at) return passwordChangeLoginResponse(c, userId);
   const token = fieldDoor
     ? await createSession(c.env, userId, SESSION_ORIGIN_FIELD)
+    : posDoor
+    ? await createSession(c.env, userId, SESSION_ORIGIN_POS)
     : remember
       ? await createSession(c.env, userId, undefined, REMEMBER_TTL_SECONDS, REMEMBER_TTL_SECONDS)
       : await createSession(c.env, userId);

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/client";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
-import { usePrompt } from "../vendor/scm/components/PromptDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { MobileFieldPin } from "./MobileFieldPin";
 import {
@@ -28,8 +27,7 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
   const { can } = useAuth();
   const notify = useNotify();
   const confirm = useConfirm();
-  const prompt = usePrompt();
-  const [busy, setBusy] = useState<null | "reset" | "resend" | "setpw" | "require">(null);
+  const [busy, setBusy] = useState<null | "reset" | "resend" | "require">(null);
   const id = str(row?.id);
   const email = str(row?.email);
   const status = String(row?.status ?? "").toLowerCase();
@@ -91,26 +89,6 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
     }
   };
 
-  const setNewPassword = async () => {
-    const pw = await prompt({
-      title: "Set a new password",
-      body: `New password for ${email}. They sign in with their email and this password — it is not emailed, so tell it to them directly.`,
-      placeholder: "At least 12 characters",
-      confirmLabel: "Set password",
-      validate: (v) => (v.trim().length < 12 ? "Password must be at least 12 characters." : null),
-    });
-    if (pw == null) return;
-    setBusy("setpw");
-    try {
-      await api.patch(`/api/users/${id}`, { password: pw.trim() });
-      await notify({ title: "Password set", body: `${email} can now sign in with the new password.` });
-    } catch (e) {
-      await notify({ title: "Couldn't set password", body: e instanceof Error ? e.message : "Please try again." });
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const requireNewPassword = async () => {
     if (!(await confirm({ title: "Require password change?", body: requirePasswordChangeConfirmText(email), confirmLabel: "Require change" }))) return;
     setBusy("require");
@@ -135,9 +113,6 @@ export function MemberAccountActions({ row, onDone }: { row: MemberRow; onDone: 
           </button>
         ) : (
           <>
-            <button className="btn" disabled={busy !== null} onClick={setNewPassword} style={{ opacity: busy !== null ? 0.6 : 1 }}>
-              {busy === "setpw" ? "Working…" : "Set new password"}
-            </button>
             <button className="btn" disabled={busy !== null} onClick={resetPassword} style={{ opacity: busy !== null ? 0.6 : 1 }}>
               {busy === "reset" ? "Working…" : "Send reset link"}
             </button>

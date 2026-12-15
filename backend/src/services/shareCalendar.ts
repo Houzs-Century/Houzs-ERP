@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { safeFileHeaders } from "../lib/safe-file-response";
 
 /** Whose schedule a link reads. A contractor or brand link is one party's
  *  events; a `state` link (the transporter's regional calendar) is every event
@@ -279,9 +280,7 @@ export async function streamPlanFile(
   if (!obj) return null;
   return new Response(obj.body as ReadableStream, {
     headers: {
-      "Content-Type": att.content_type || obj.httpMetadata?.contentType || "application/octet-stream",
-      "Content-Disposition": contentDisposition(download ? "attachment" : "inline", att.file_name || "floorplan"),
-      "X-Content-Type-Options": "nosniff",
+      ...safeFileHeaders(obj.httpMetadata?.contentType ?? att.content_type, download ? "attachment" : "inline", (k) => contentDisposition(k, att.file_name || "floorplan")),
       "Cache-Control": "private, max-age=300",
     },
   });
@@ -560,14 +559,12 @@ export async function streamScheduleFile(env: Env, projectId: number, fileId: st
   )
     .bind(Number(fileId.slice(1)), projectId)
     .first<{ r2_key: string; caption: string | null; content_type: string | null }>();
-  if (!row) return null;
+  if (!row || !row.r2_key.startsWith(`project-phase-photos/${projectId}/schedule/`)) return null;
   const obj = await env.POD_BUCKET.get(row.r2_key);
   if (!obj) return null;
   return new Response(obj.body as ReadableStream, {
     headers: {
-      "Content-Type": row.content_type || obj.httpMetadata?.contentType || "application/octet-stream",
-      "Content-Disposition": contentDisposition(download ? "attachment" : "inline", row.caption?.trim() || "schedule"),
-      "X-Content-Type-Options": "nosniff",
+      ...safeFileHeaders(obj.httpMetadata?.contentType ?? row.content_type, download ? "attachment" : "inline", (k) => contentDisposition(k, row.caption?.trim() || "schedule")),
       "Cache-Control": "private, max-age=300",
     },
   });

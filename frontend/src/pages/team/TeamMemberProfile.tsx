@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { LogIn, KeyRound, Mail, Eye, EyeOff } from "lucide-react";
+import { LogIn, KeyRound, Mail } from "lucide-react";
 import { api } from "../../api/client";
 import {
   requirePasswordChange,
@@ -82,9 +82,7 @@ export function TeamMemberProfile({
   const [tab, setTab] = useState<ProfileTab>("details");
   const [saving, setSaving] = useState(false);
 
-  const [newPw, setNewPw] = useState("");
-  const [showPw, setShowPw] = useState(false);
-  const [pwBusy, setPwBusy] = useState<null | "set" | "link" | "require">(null);
+  const [pwBusy, setPwBusy] = useState<null | "link" | "require">(null);
 
   const [draft, setDraft] = useState(() => ({
     name: member.name ?? "",
@@ -184,31 +182,6 @@ export function TeamMemberProfile({
       toast.error(e instanceof Error ? e.message : "Could not save changes");
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function setNewPassword() {
-    const pw = newPw.trim();
-    if (pw.length < 12) {
-      toast.error("Password must be at least 12 characters");
-      return;
-    }
-    if (
-      !(await dialog.confirm(
-        `Set a new password for ${member.name || member.email}?\n\nThey sign in with their email and this password. It is NOT emailed — tell it to them directly.`,
-      ))
-    )
-      return;
-    setPwBusy("set");
-    try {
-      await api.patch(`/api/users/${member.id}`, { password: pw });
-      toast.success("New password set");
-      setNewPw("");
-      setShowPw(false);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not set the password");
-    } finally {
-      setPwBusy(null);
     }
   }
 
@@ -601,46 +574,9 @@ export function TeamMemberProfile({
                 <Eyebrow>Account access</Eyebrow>
               </div>
               <div className="flex flex-col gap-3 p-5">
-                <div>
-                  <div className="text-[11.5px] text-ink-muted">Set a new password</div>
-                  <div className="mt-1 flex items-start gap-2">
-                    <div className="relative flex-1">
-                      <input
-                        type={showPw ? "text" : "password"}
-                        value={newPw}
-                        onChange={(e) => setNewPw(e.target.value)}
-                        placeholder="New password (min 12 characters)"
-                        autoComplete="new-password"
-                        className="w-full rounded-md border border-border bg-surface px-3 py-2 pr-10 text-[13px] text-ink outline-none focus:border-primary"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPw((s) => !s)}
-                        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-ink-muted transition-colors hover:text-primary"
-                        aria-label={showPw ? "Hide password" : "Show password"}
-                        title={showPw ? "Hide password" : "Show password"}
-                      >
-                        {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                      </button>
-                    </div>
-                    <Button
-                      variant="primary"
-                      icon={<KeyRound size={14} />}
-                      disabled={pwBusy !== null || newPw.trim().length < 12}
-                      onClick={setNewPassword}
-                    >
-                      {pwBusy === "set" ? "Setting…" : "Set password"}
-                    </Button>
-                  </div>
-                  <p className="mb-0 mt-1.5 text-[11.5px] leading-relaxed text-ink-muted">
-                    They sign in with their email and this password — it is not emailed, so
-                    tell it to them directly. Use this when a member is locked out and cannot
-                    receive a reset link.
-                  </p>
-                </div>
-                <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-3">
+                <div className="flex items-center justify-between gap-3">
                   <span className="text-[11.5px] text-ink-muted">
-                    Rather they set their own? Email a one-time link instead.
+                    Locked out? Email them a one-time link to choose a new password.
                   </span>
                   <Button
                     variant="secondary"

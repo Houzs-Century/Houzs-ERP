@@ -78,7 +78,8 @@ import {
 } from "../db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { activeCompanyId, activeCompanySql, requireActiveCompanyId } from "../scm/lib/companyScope";
-import { refuseForeignAttachmentKey, refuseForeignChild, refuseForeignProject } from "./lib/project-company-gate";
+import { isPhasePhotoKey, refuseForeignChild, refuseForeignProject, refuseProjectFileKey } from "./lib/project-company-gate";
+import { safeFileHeaders } from "../lib/safe-file-response";
 import { calendarCrewScope } from "./lib/calendar-visibility";
 import { masterPostcodeError } from "../scm/shared/master-postcode-rule";
 import { readMarkStamp } from "./notifications";
@@ -2934,6 +2935,9 @@ app.post("/:id/phase-photos", async (c) => {
     return c.json({ error: "Something went wrong. Please try again." }, 400);
   }
   if (!body.r2_key) return c.json({ error: "Something went wrong with the upload. Please try again." }, 400);
+  if (!isPhasePhotoKey(body.r2_key, id, phase)) {
+    return c.json({ error: "That file was not uploaded to this event. Please upload it again." }, 400);
+  }
 
   const granted = user?.permissions_set ?? user?.permissions;
   const canManage = !!user && hasPermission(granted, "projects.write");
@@ -2951,13 +2955,15 @@ app.post("/:id/phase-photos", async (c) => {
     .bind(id)
     .first<{ id: number }>();
   if (!owner) return c.json({ error: "Not found" }, 404);
+  const stored = await c.env.POD_BUCKET.head(body.r2_key);
+  if (!stored) return c.json({ error: "Something went wrong with the upload. Please try again." }, 400);
 
   const r = await c.env.DB.prepare(
     `INSERT INTO project_phase_photos
        (project_id, phase, r2_key, content_type, caption, uploaded_by)
      VALUES (?, ?, ?, ?, ?, ?)`
   )
-    .bind(id, phase, body.r2_key, body.content_type ?? null, body.caption ?? null, user?.id ?? null)
+    .bind(id, phase, body.r2_key, stored.httpMetadata?.contentType ?? null, body.caption ?? null, user?.id ?? null)
     .run();
   if (phase === "setup" || phase === "dismantle") {
     await autoTickPhasePhoto(c.env, id, phase, user?.id ?? 0);
@@ -3029,7 +3035,7 @@ app.delete("/phase-photos/:photoId", async (c) => {
   await c.env.DB.prepare(`DELETE FROM project_phase_photos WHERE id = ?`)
     .bind(photoId)
     .run();
-  await c.env.POD_BUCKET.delete(row.r2_key).catch(() => {});
+  if (isPhasePhotoKey(row.r2_key, row.project_id, row.phase)) await c.env.POD_BUCKET.delete(row.r2_key).catch(() => {});
   return c.json({ ok: true });
 });
 
@@ -4326,14 +4332,13 @@ app.put("/:id/attachments", requirePermission("projects.write"), async (c) => {
 
 app.get("/attachments/:key{.+}", async (c) => {
   const key = c.req.param("key");
-  { const foreign = await refuseForeignAttachmentKey(c, key); if (foreign) return foreign; }
+  { const refused = await refuseProjectFileKey(c, key); if (refused) return refused; }
   const obj = await c.env.POD_BUCKET.get(key);
   if (!obj) return c.json({ error: "Not found" }, 404);
   return new Response(obj.body as ReadableStream, {
     headers: {
-      "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream",
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "public, max-age=86400",
+      ...safeFileHeaders(obj.httpMetadata?.contentType, "inline", (k) => k),
+      "Cache-Control": "private, max-age=86400",
     },
   });
 });

@@ -14,6 +14,19 @@ import { and, asc, eq, sql } from "drizzle-orm";
 
 const app = new Hono<{ Bindings: Env }>();
 
+const GOD_TITLE_REFUSAL = { error: "Only a full administrator can create or rename a Title that carries full access.", code: "grant_exceeds_yours" };
+
+/** Security audit ERP-03: a Title name alone can confer `*` (positionGrantsWildcard's name
+ *  fallback), so only a `*` holder may create one with such a name or rename one. */
+export function godTitleRefused(
+  granted: ReadonlyArray<string> | ReadonlySet<string>,
+  names: ReadonlyArray<string | null>,
+  cohort: string | null,
+): boolean {
+  if (hasPermission(granted, "*")) return false;
+  return cohort === "god" || names.some((n) => n != null && positionGrantsWildcard(n, null));
+}
+
 const slugify = (s: string): string =>
   s
     .trim()
@@ -87,6 +100,8 @@ app.post("/", requirePermission("users.manage"), async (c) => {
   const name = body.name.trim();
   const slug = (body.slug?.trim() || slugify(name)) || null;
   if (!slug) return c.json({ error: "could not derive a slug from name" }, 400);
+  const me = c.get("user");
+  if (godTitleRefused(me.permissions_set ?? me.permissions, [name], null)) return c.json(GOD_TITLE_REFUSAL, 403);
 
   const db = getDb(c.env);
   const exists = await db
@@ -127,7 +142,7 @@ app.patch("/:id", requirePermission("users.manage"), async (c) => {
 
   const db = getDb(c.env);
   const row = await db
-    .select({ id: positions.id })
+    .select({ id: positions.id, name: positions.name })
     .from(positions)
     .where(eq(positions.id, id))
     .limit(1);
@@ -142,6 +157,13 @@ app.patch("/:id", requirePermission("users.manage"), async (c) => {
   }>();
 
   const set: Record<string, unknown> = {};
+  if (body.name !== undefined && body.name.trim() !== row[0].name) {
+    const me = c.get("user");
+    const policy = await loadPositionPolicyRow(c.env, id);
+    if (godTitleRefused(me.permissions_set ?? me.permissions, [row[0].name, body.name.trim()], policy?.cohort ?? null)) {
+      return c.json(GOD_TITLE_REFUSAL, 403);
+    }
+  }
   if (body.name !== undefined) set.name = body.name.trim();
   if (body.department_id !== undefined) set.department_id = body.department_id;
   if (body.level !== undefined) set.level = body.level;

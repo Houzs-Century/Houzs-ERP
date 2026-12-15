@@ -36,6 +36,7 @@ async function activeCompanyEmailIdentity(
 }
 import { getDb } from "../db/client";
 import { allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
+import { assignmentRefusal, stepUpRefusal, targetControlRefusal, targetPrivilegeRefusal, type Refusal } from "./lib/actor-grant-gate";
 import {
   departments,
   invitations,
@@ -103,6 +104,7 @@ async function resolveDefaultRoleId(
 
 const INVITE_TTL_SECONDS = 60 * 60 * 24 * 14;
 const RESET_TTL_SECONDS = 60 * 60;
+const refuse = (c: Context<{ Bindings: Env }>, r: Refusal) => c.json(r.body, r.status);
 
 app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
   const brand = (c.req.query("brand") || "").trim();
@@ -269,6 +271,8 @@ app.get("/:id/brands", requirePermission("users.read"), async (c) => {
 app.put("/:id/brands", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  const gate = await targetWithinActorCompanies(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
 
   const body = await c.req.json<{ brands?: unknown }>();
   const incoming = Array.isArray(body.brands) ? body.brands : [];
@@ -394,6 +398,8 @@ export async function setUserCompanies(
 app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  const refused = await targetPrivilegeRefusal(c, id);
+  if (refused) return refuse(c, refused);
 
   const body = await c.req.json<{ companies?: unknown }>();
   const incoming = Array.isArray(body.companies) ? body.companies : [];
@@ -598,6 +604,8 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .where(eq(roles.id, body.role_id))
     .limit(1);
   if (role.length === 0) return c.json({ error: "Role not found" }, 404);
+  const assignRefused = await assignmentRefusal(c, inviteScope.scoped ? null : body.role_id, body.position_id ?? null);
+  if (assignRefused) return refuse(c, assignRefused);
 
   let departmentId = body.department_id ?? null;
   const positionId = body.position_id ?? null;
@@ -648,6 +656,10 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
 
   if (existing.length > 0 && existing[0].status === "active") {
     return c.json({ error: "A user with that email already exists" }, 409);
+  }
+  if (existing.length > 0) {
+    const refused = await targetPrivilegeRefusal(c, existing[0].id);
+    if (refused) return refuse(c, refused);
   }
 
   const requestedAlias = body.email_alias?.trim().toLowerCase() || undefined;
@@ -975,7 +987,16 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     company_ids?: number[];
     password?: string;
     can_create_projects?: boolean;
+    confirm_password?: string;
+    confirm_code?: string;
   }>();
+
+  if (body.password !== undefined) {
+    return c.json(
+      { error: "An admin cannot set another member's password. Send them a reset link instead.", code: "use_reset_link" },
+      400,
+    );
+  }
 
   const db = getDb(c.env);
 
@@ -1031,6 +1052,24 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     delete body.can_create_projects;
   }
 
+  const emailChanging =
+    body.email !== undefined && String(body.email).toLowerCase().trim() !== (current[0].email ?? "").toLowerCase().trim();
+  const privileged =
+    body.role_id != null || body.position_id !== undefined || body.status != null ||
+    Array.isArray(body.company_ids) || body.can_create_projects !== undefined;
+  const targetRefused = emailChanging
+    ? await targetControlRefusal(c, id)
+    : privileged
+      ? await targetPrivilegeRefusal(c, id)
+      : await targetWithinActorCompanies(c, id).then((g) => (g.ok ? null : ({ status: 403, body: { ...g.body, code: g.body.error } }) as Refusal));
+  if (targetRefused) return refuse(c, targetRefused);
+  const assignRefused = await assignmentRefusal(c, body.role_id ?? null, body.position_id ?? null);
+  if (assignRefused) return refuse(c, assignRefused);
+  if (emailChanging) {
+    const stepUp = await stepUpRefusal(c, body);
+    if (stepUp) return refuse(c, stepUp);
+  }
+
   const set: Record<string, any> = {};
 
   if (body.role_id != null) {
@@ -1058,12 +1097,6 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
 
   if (body.division !== undefined) {
     set.division = body.division?.trim() || null;
-  }
-
-  if (body.password) {
-    const strength = validatePasswordStrength(body.password, current[0].email);
-    if (!strength.ok) return c.json({ error: strength.error }, 400);
-    set.password_hash = await hashPassword(body.password);
   }
 
   if (body.manager_id !== undefined) {
@@ -1327,6 +1360,8 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
   const hard = c.req.query("hard") === "1";
   if (!id) return c.json({ error: "Invalid ID." }, 400);
   if (id === me.id) return c.json({ error: "You cannot delete yourself" }, 400);
+  const refused = await targetPrivilegeRefusal(c, id);
+  if (refused) return refuse(c, refused);
 
   const db = getDb(c.env);
   const row = await db
@@ -1500,7 +1535,9 @@ app.post("/:id/impersonate", requirePermission("users.manage"), async (c) => {
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
-  if (rows.length === 0) return c.json({ error: "User not found" }, 404);   const gate = await targetWithinActorCompanies(c, id); if (!gate.ok) return c.json(gate.body, 403);
+  if (rows.length === 0) return c.json({ error: "User not found" }, 404);
+  const refused = await targetControlRefusal(c, id);
+  if (refused) return refuse(c, refused);
   if (rows[0].status !== "active") {
     return c.json({ error: "User is not active — only active members can be viewed as" }, 400);
   }
@@ -1541,8 +1578,10 @@ app.post("/:id/impersonate", requirePermission("users.manage"), async (c) => {
  * docs/modules/team-members.md section 5. Rate-limited on the TARGET.
  */
 app.post("/:id/reset-password", requirePermission("users.manage"), async (c) => {
-  const id = parseInt(c.req.param("id"), 10);   const gate = await targetWithinActorCompanies(c, id); if (!gate.ok) return c.json(gate.body, 403);
+  const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  const refused = await targetPrivilegeRefusal(c, id);
+  if (refused) return refuse(c, refused);
   const me = c.get("user");
 
   const limited = await checkRateLimit(c, "admin-reset", String(id), 3, 900);
@@ -1623,8 +1662,10 @@ app.post("/:id/reset-password", requirePermission("users.manage"), async (c) => 
 });
 
 app.post("/:id/totp/disable", requirePermission("users.manage"), async (c) => {
-  const id = parseInt(c.req.param("id"), 10);   const gate = await targetWithinActorCompanies(c, id); if (!gate.ok) return c.json(gate.body, 403);
+  const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  const refused = await targetControlRefusal(c, id);
+  if (refused) return refuse(c, refused);
 
   const db = getDb(c.env);
   const row = await db
@@ -1657,8 +1698,8 @@ app.post("/:id/totp/disable", requirePermission("users.manage"), async (c) => {
 app.post("/:id/require-password-change", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
-  const gate = await targetWithinActorCompanies(c, id);
-  if (!gate.ok) return c.json(gate.body, 403);
+  const refused = await targetPrivilegeRefusal(c, id);
+  if (refused) return refuse(c, refused);
 
   const target = await c.env.DB.prepare(`SELECT id, email, status FROM users WHERE id = ?`)
     .bind(id)
@@ -1691,8 +1732,8 @@ app.post("/:id/require-password-change", requirePermission("users.manage"), asyn
 app.delete("/:id/require-password-change", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
-  const gate = await targetWithinActorCompanies(c, id);
-  if (!gate.ok) return c.json(gate.body, 403);
+  const refused = await targetPrivilegeRefusal(c, id);
+  if (refused) return refuse(c, refused);
 
   const target = await c.env.DB.prepare(`SELECT id, email FROM users WHERE id = ?`)
     .bind(id)

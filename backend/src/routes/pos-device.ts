@@ -23,15 +23,19 @@ const posDevice = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 posDevice.get("/ping", (c) => c.json({ ok: true, at: new Date().toISOString() }));
 
+/** The paired, active terminal an `X-POS-Device` token belongs to, or why there is none. */
+export async function terminalForDeviceToken(env: Env, token: string | undefined): Promise<Terminal | "device_token_required" | "device_not_registered"> {
+  if (!isDeviceToken(token)) return "device_token_required";
+  const hash = await deviceTokenHash(token);
+  const found = await getDb(env).select().from(pos_terminals).where(and(eq(pos_terminals.token_hash, hash), eq(pos_terminals.active, true))).limit(1);
+  return found.length === 0 ? "device_not_registered" : found[0];
+}
+
 posDevice.use("*", async (c, next) => {
   if (c.req.path.endsWith("/ping") || c.req.path.endsWith("/pair") || c.req.path.endsWith("/reconnect/request") || c.req.path.endsWith("/reconnect/claim")) return next();
-  const token = c.req.header("X-POS-Device");
-  if (!isDeviceToken(token)) return c.json({ error: "device_token_required" }, 401);
-  const hash = await deviceTokenHash(token);
-  const db = getDb(c.env);
-  const found = await db.select().from(pos_terminals).where(and(eq(pos_terminals.token_hash, hash), eq(pos_terminals.active, true))).limit(1);
-  if (found.length === 0) return c.json({ error: "device_not_registered" }, 401);
-  c.set("terminal", found[0]);
+  const terminal = await terminalForDeviceToken(c.env, c.req.header("X-POS-Device"));
+  if (typeof terminal === "string") return c.json({ error: terminal }, 401);
+  c.set("terminal", terminal);
   await next();
 });
 

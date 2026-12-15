@@ -17,11 +17,12 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Department, Position, TeamMember } from "../../types";
 
-const { get, patch, success, error } = vi.hoisted(() => ({
+const { get, patch, success, error, prompt } = vi.hoisted(() => ({
   get: vi.fn(),
   patch: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  prompt: vi.fn(async () => "admin-own-password"),
 }));
 
 vi.mock("../../api/client", () => ({
@@ -29,6 +30,7 @@ vi.mock("../../api/client", () => ({
   tokenStore: { set: vi.fn(), get: vi.fn(), clear: vi.fn() },
 }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success, error }) }));
+vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ prompt, confirm: vi.fn(async () => true) }) }));
 
 import { EditMemberPanel } from "../Team";
 import { editMemberOffers, editMemberPatchFor } from "./editMemberScope";
@@ -94,7 +96,6 @@ const STRIPPED_FIELD_LABELS = [
   "Role",
   "Company",
   "Reports to",
-  "Set password",
 ];
 const APPLIED_FIELD_LABELS = ["Name", "Phone", "Division"];
 
@@ -216,7 +217,8 @@ describe("classic Edit Member panel, full admin (the narrowing is per caller)", 
     const { onSaved } = mount(false);
     fireEvent.change(inputAfterLabel("Email"), { target: { value: "aina.new@houzs.test" } });
     const { body } = await saveAndReadBody(onSaved);
-    expect(body).toEqual({ email: "aina.new@houzs.test" });
+    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ inputType: "password" }));
+    expect(body).toEqual({ email: "aina.new@houzs.test", confirm_password: "admin-own-password" });
   });
 
   test("premise of the hidden-field test: a stored empty alias goes into the body as null", async () => {

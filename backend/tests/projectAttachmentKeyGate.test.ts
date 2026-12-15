@@ -131,11 +131,11 @@ describe("refuseForeignAttachmentKey", () => {
 });
 
 describe("the route runs the gate before it reads the bucket", () => {
-  test("GET /attachments/:key calls refuseForeignAttachmentKey first", () => {
+  test("GET /attachments/:key calls refuseProjectFileKey first", () => {
     const src = readFileSync(join(SRC, PROJECT_MODULE), "utf8");
     const start = src.indexOf('app.get("/attachments/:key{.+}"');
     expect(start).toBeGreaterThan(-1);
     const body = src.slice(start, src.indexOf("POD_BUCKET.get(", start));
-    expect(body).toContain("refuseForeignAttachmentKey(c, key)");
+    expect(body).toContain("refuseProjectFileKey(c, key)");
   });
 });

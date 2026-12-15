@@ -7,6 +7,7 @@ import { Button } from "../../components/Button";
 import { cn } from "../../lib/utils";
 import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { Eyebrow } from "./teamShared";
+import { withStepUp } from "../../lib/stepUp";
 
 
 export type PinStatus = {
@@ -73,7 +74,8 @@ export function PosPinCard({
     if (pin.length !== PIN_LEN || busy) return;
     setBusy(true);
     try {
-      await api.post(`/api/pos/admin-set-pin/${userId}`, { pin });
+      const done = await withStepUp(dialog.prompt, (proof) => api.post(`/api/pos/admin-set-pin/${userId}`, { pin, ...proof }));
+      if (done === null) return;
       toast.success("POS PIN set for " + memberName);
       setPin("");
       setEntering(false);

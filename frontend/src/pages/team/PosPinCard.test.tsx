@@ -17,7 +17,7 @@ vi.mock("../../hooks/useToast", () => ({
   useToast: () => ({ success, error }),
 }));
 vi.mock("../../hooks/useDialog", () => ({
-  useDialog: () => ({ confirm: (...a: unknown[]) => confirm(...a) }),
+  useDialog: () => ({ confirm: (...a: unknown[]) => confirm(...a), prompt: async () => "admin-own-password" }),
 }));
 
 import { PosPinCard } from "./PosPinCard";
@@ -103,7 +103,7 @@ describe("PosPinCard", () => {
     fireEvent.change(box, { target: { value: "246813" } });
     fireEvent.click(screen.getByText("Set PIN"));
     await waitFor(() =>
-      expect(post).toHaveBeenCalledWith("/api/pos/admin-set-pin/26", { pin: "246813" }),
+      expect(post).toHaveBeenCalledWith("/api/pos/admin-set-pin/26", { pin: "246813", confirm_password: "admin-own-password" }),
     );
     expect(await screen.findByText("PIN set")).toBeTruthy();
   });

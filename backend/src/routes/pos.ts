@@ -7,10 +7,16 @@ import { isDirectorUser } from "../services/pmsAccess";
 import { hasPositionCapability, type PositionCapabilityCaller } from "../services/positionCapabilities";
 import {
   createSession,
+  generateToken,
   verifyPassword,
   hashPassword,
   SESSION_ORIGIN_POS,
 } from "../services/auth";
+import { clientIp } from "../middleware/rateLimit";
+import { writeAudit } from "../services/audit";
+import { posPinKeys, reservePosPinAttempt, settlePosPinSuccess } from "../services/posPinGuard";
+import { terminalForDeviceToken } from "./pos-device";
+import { stepUpRefusal, targetPrivilegeRefusal } from "./lib/actor-grant-gate";
 import { posPinWriteRefusal, readPosPinStatus, setPosPinForUser } from "../services/posPin";
 import { getSupabaseService } from "../db/supabase";
 import { loadKpiUnitsByDoc } from "../scm/lib/kpi-units";
@@ -23,15 +29,29 @@ import type { FairProjectRow } from "../scm/lib/fair-options";
 import { activeCompanySql } from "../scm/lib/companyScope";
 import { pickReport, reportStaff } from "../scm/lib/salesScope";
 
-type Vars = { user?: { id: number }; companyId?: number };
+type Vars = { user?: { id: number }; companyId?: number; sessionOrigin?: string };
 const pos = new Hono<{ Bindings: Env; Variables: Vars }>();
 
-const MAX_FAILURES = 5;
-const WINDOW_SECONDS = 60;
 const isPin = (v: unknown): v is string => typeof v === "string" && /^\d{6}$/.test(v);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TIMING_EQUALISER_HASH = "BF3yX+3ocRPnH9KBKydn5A==$5iHFIc7Z3t8/vEm8jA4GuwdjcaL5/yajl4dWitx/PBU=";
+const TOTP_CHALLENGE_TTL_SECONDS = 5 * 60;
+const WORKER_SUBREQUEST_IP = "2a06:98c0:3600::103";
+const ipOf = (c: { req: { header(name: string): string | undefined } }) => clientIp(c as Parameters<typeof clientIp>[0]);
+
+/** Security audit ERP-01: the PIN door and its staff list answer only a paired POS terminal. */
+async function pairedTerminal(c: Context<{ Bindings: Env; Variables: Vars }>) {
+  const t = await terminalForDeviceToken(c.env, c.req.header("X-POS-Device"));
+  if (typeof t === "string") return { refusal: c.json({ error: t, message: "Pair this tablet in POS Admin > Terminals first." }, 401) };
+  const asked = c.req.header("x-company-id");
+  if (asked && Number(asked) !== t.company_id) return { refusal: c.json({ error: "device_company_mismatch" }, 403) };
+  return { terminal: t };
+}
 
 pos.post("/pin-login", async (c) => {
+  const paired = await pairedTerminal(c);
+  if (paired.refusal) return paired.refusal;
+  const terminal = paired.terminal;
   let body: { staffId?: string; pin?: string };
   try { body = await c.req.json(); } catch { return c.json({ error: "invalid_json" }, 400); }
   const staffId = String(body.staffId ?? "").trim();
@@ -40,42 +60,61 @@ pos.post("/pin-login", async (c) => {
   if (!UUID_RE.test(staffId)) return c.json({ error: "bad_pin" }, 401);
   if (!isPin(pin)) return c.json({ error: "pin_invalid" }, 400);
   const DB = c.env.DB;
+  const ip = ipOf(c);
+  const keys = posPinKeys({ staffId, terminalId: terminal.id, companyId: terminal.company_id, ip: ip === WORKER_SUBREQUEST_IP || ip === "unknown" ? null : ip });
 
+  let verdict: { allowed: boolean; retryAfter: number };
   try {
-    const chk = await DB.prepare(`SELECT allowed, retry_after FROM scm.pin_attempt_check(?, ?)`)
-      .bind(staffId, MAX_FAILURES).first<{ allowed: boolean; retry_after: number }>();
-    if (chk && chk.allowed === false) {
-      return c.json({ error: "too_many_attempts", retryAfter: Number(chk.retry_after) || 60 }, 429);
-    }
-  } catch { }
+    verdict = await reservePosPinAttempt(DB, keys);
+  } catch (e) {
+    console.error("[pos pin-login] attempt guard unavailable", e);
+    return c.json({ error: "pin_login_unavailable", message: "PIN sign-in is unavailable right now. Try again shortly." }, 503);
+  }
+  if (!verdict.allowed) return c.json({ error: "too_many_attempts", retryAfter: verdict.retryAfter }, 429);
 
   const row = await DB.prepare(
-    `SELECT p.pin_hash, s.user_id, pn.slug AS position_slug
+    `SELECT p.pin_hash, s.user_id, pn.slug AS position_slug, u.status, u.totp_enabled
        FROM scm.pos_pins p
        JOIN scm.staff s ON s.id = p.staff_id
+       JOIN public.user_companies uc ON uc.user_id = s.user_id AND uc.company_id = ?
        LEFT JOIN public.users u ON u.id = s.user_id
        LEFT JOIN public.positions pn ON pn.id = u.position_id
       WHERE p.staff_id = ?`,
-  ).bind(staffId).first<{ pin_hash: string; user_id: number | null; position_slug: string | null }>();
+  ).bind(terminal.company_id, staffId).first<{ pin_hash: string; user_id: number | null; position_slug: string | null; status: string | null; totp_enabled: number | boolean | null }>();
 
-  const ok = row && row.user_id != null && (await verifyPassword(pin, row.pin_hash));
-  if (!ok) {
-    try { await DB.prepare(`SELECT scm.pin_attempt_fail(?, ?)`).bind(staffId, WINDOW_SECONDS).run(); } catch {}
-    return c.json({ error: "bad_pin" }, 401);
-  }
-
-  if (!row!.position_slug || !row!.position_slug.startsWith("sales")) {
+  const ok = await verifyPassword(pin, row?.pin_hash || TIMING_EQUALISER_HASH);
+  if (!row || row.user_id == null || !ok) return c.json({ error: "bad_pin" }, 401);
+  if (row.status !== "active") return c.json({ error: "account_disabled" }, 403);
+  if (!row.position_slug || !row.position_slug.startsWith("sales")) {
     return c.json({ error: "not_pos_role" }, 403);
   }
 
-  try { await DB.prepare(`SELECT scm.pin_attempt_reset(?)`).bind(staffId).run(); } catch {}
-  const token = await createSession(c.env, Number(row!.user_id), SESSION_ORIGIN_POS);
-  return c.json({ token, userId: Number(row!.user_id), staffId });
+  await settlePosPinSuccess(DB, keys);
+  const userId = Number(row.user_id);
+  if (row.totp_enabled) {
+    const kv = c.env.SESSION_CACHE;
+    if (!kv) return c.json({ error: "Two-factor is temporarily unavailable. Try again shortly." }, 503);
+    const challenge = generateToken();
+    await kv.put(`2fa:${challenge}`, `${userId}:0:pos`, { expirationTtl: TOTP_CHALLENGE_TTL_SECONDS });
+    return c.json({ totp_required: true, challenge, staffId });
+  }
+  const token = await createSession(c.env, userId, SESSION_ORIGIN_POS);
+  await writeAudit(c.env, {
+    action: "auth.pos_pin.login",
+    entityType: "user",
+    entityId: userId,
+    actorId: userId,
+    summary: `POS PIN sign-in on terminal ${terminal.code}`,
+    meta: { terminal_id: terminal.id, staff_id: staffId },
+    ip,
+  });
+  return c.json({ token, userId, staffId });
 });
 
 pos.get("/sales-staff", async (c) => {
-  const companyId = Number(c.req.header("x-company-id"));
-  if (!Number.isInteger(companyId) || companyId <= 0) return c.json({ staff: [] });
+  const paired = await pairedTerminal(c);
+  if (paired.refusal) return paired.refusal;
+  const companyId = paired.terminal.company_id;
   const rows = await c.env.DB.prepare(
     `SELECT s.id, s.staff_code, s.name, (p.staff_id IS NOT NULL) AS has_pin
        FROM scm.staff s
@@ -118,13 +157,18 @@ async function staffIdForUser(c: Context<{ Bindings: Env; Variables: Vars }>, us
 pos.post("/admin-set-pin/:userId", auth, requirePermission("users.manage"), async (c) => {
   const userId = Number(c.req.param("userId"));
   if (!Number.isInteger(userId) || userId <= 0) return c.json({ error: "bad_user" }, 400);
-  let body: { pin?: string };
+  let body: { pin?: string; confirm_password?: string; confirm_code?: string };
   try { body = await c.req.json(); } catch { return c.json({ error: "invalid_json" }, 400); }
   if (!isPin(body.pin)) return c.json({ error: "pin_invalid" }, 400);
+  const targetRefused = await targetPrivilegeRefusal(c as never, userId);
+  if (targetRefused) return c.json(targetRefused.body, targetRefused.status);
+  const stepUp = await stepUpRefusal(c as never, body);
+  if (stepUp) return c.json(stepUp.body, stepUp.status);
   const refusal = posPinWriteRefusal(await readPosPinStatus(c.env, userId));
   if (refusal) return c.json(refusal, 409);
   const written = await setPosPinForUser(c.env, userId, body.pin!);
   if (!written) return c.json({ error: "no_staff_row", message: "This member has no sales profile yet." }, 409);
+  await writeAudit(c.env, { action: "user.pos_pin.set", entityType: "user", entityId: userId, actorId: c.get("user")?.id ?? null, summary: `Admin set the POS PIN of user #${userId}`, ip: ipOf(c) });
   return c.json({ ok: true });
 });
 
@@ -136,9 +180,12 @@ pos.get("/admin-pin-status/:userId", auth, requirePermission("users.manage"), as
 pos.post("/admin-reset-pin/:userId", auth, requirePermission("users.manage"), async (c) => {
   const userId = Number(c.req.param("userId"));
   if (!Number.isInteger(userId) || userId <= 0) return c.json({ error: "bad_user" }, 400);
+  const targetRefused = await targetPrivilegeRefusal(c as never, userId);
+  if (targetRefused) return c.json(targetRefused.body, targetRefused.status);
   const staffId = await staffIdForUser(c, userId);
   if (!staffId) return c.json({ error: "no_staff_row", message: "This member has no sales profile yet." }, 409);
   await c.env.DB.prepare(`DELETE FROM scm.pos_pins WHERE staff_id = ?`).bind(staffId).run();
+  await writeAudit(c.env, { action: "user.pos_pin.clear", entityType: "user", entityId: userId, actorId: c.get("user")?.id ?? null, summary: `Admin cleared the POS PIN of user #${userId}`, ip: ipOf(c) });
   return c.json({ ok: true, cleared: true });
 });
 
@@ -409,41 +456,18 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
 });
 
 // ── AUTHED: exchange a POS session for a desktop web session ────────────────
-// The POS opens Houzs backend pages in a new browser tab (Manual SO create,
-// Service Case, etc.) — SSO handoff so the salesperson doesn't have to remember
-// a Houzs password. Flow: POS calls this endpoint, gets back a fresh full
-// desktop session token for the SAME user, opens
-//   https://erp.houzscentury.com/#sso=<token>&next=<path>
-// in a new tab. The Houzs frontend bootstrap (src/main.tsx) reads the fragment,
-// stores the token in sessionStorage, strips the fragment, navigates to `next`.
-//
-// THE MINT DROPS THE ORIGIN. It is an ERP session, and an ERP session follows
-// the ERP's rules.
-//
-// OWNER RULING 2026-08-16, after a salesperson signed in at the PIN door, came
-// through this door, opened a Sales Order in the ERP and could not change a
-// delivery-fee line from 250 to 125 — 422 `so_total_below_original`,
-// "Changes cannot reduce the bill below the original sales order total."
-// 「为什么我们要跟着 POS 的规矩?进了这个 ERP 就跟这个 ERP 的规矩。在我们
-// ERP 里编辑,金额就必须能改。」 The POS follows the ERP's rules here, not the
-// other way round.
-//
-// This reverses the 2026-08-14 change that made the mint CARRY the origin. That
-// change was right about the mechanism and wrong about the policy: it is true
-// that a tablet could shed `origin='pos'` by asking for a second token, and it
-// is exactly that shedding the owner wants, because the token it gets back is
-// only ever used to drive the ERP web app. What the gate defended — a tampered
-// POS submitting a doctored low total — it no longer defends for anyone holding
-// a PIN, and the owner has been told so and has ruled anyway. See BUG-HISTORY.md
-// and the PR that carries this line for the full blast radius.
-//
-// WHAT IS UNCHANGED: the PIN door (/pin-login) still stamps SESSION_ORIGIN_POS,
-// so the tablet's OWN token still carries it and the real POS surface is held to
-// every restriction it is held to today. The only session that loses the mark is
-// the one minted here — the one that exists solely to open ERP pages.
+// SSO handoff: the POS opens ERP pages in a new tab with a fresh desktop session
+// for the same user (https://erp.houzscentury.com/#sso=<token>&next=<path>). The
+// minted session carries no origin, so it follows the ERP's rules (owner ruling
+// 2026-08-16). Security audit ERP-01 (2026-12-15): a session from the PIN door
+// (origin 'pos') or any other confined door is never exchanged; only a session
+// signed in with email and password (and 2FA) may open the ERP this way.
 pos.post("/exchange-web-session", auth, async (c) => {
   const uid = c.get("user")?.id;
   if (uid == null) return c.json({ error: "not_authenticated" }, 401);
+  if (c.get("sessionOrigin")) {
+    return c.json({ error: "pos_session_not_exchangeable", message: "Sign in to Houzs ERP with your email and password to open it." }, 403);
+  }
   const token = await createSession(c.env, Number(uid));
   return c.json({ token, userId: Number(uid) });
 });
