@@ -315,7 +315,6 @@
   "PUT /api/scm/sofa-combos/:id": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed; no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "POST /api/scm/sofa-combos/apply": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "POST /api/scm/sofa-combos/recompose": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
-  "POST /api/scm/sofa-combos/retire": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "POST /api/scm/sofa-quick-picks": "body not catalogued: the handler hands the body on or reads keys dynamically, so the AI may send no fields until it is reviewed",
   "PATCH /api/scm/special-addons/:id": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",
   "PATCH /api/scm/staff/by-user/:userId/showroom": "no before-reader: no GET with the same parameters, so propose refuses (the AI cannot read the record first)",

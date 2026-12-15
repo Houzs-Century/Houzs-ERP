@@ -74,6 +74,7 @@ const NEVER_PATH = [
   [/^(?!\/api\/scm\/(mfg-purchase-orders|purchase-consignment-orders)\/:id\/send-to-supplier$).*\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "sends a message or document outside the company: only the named mail tools (a PO or PC Order to its own supplier excepted, owner 2026-12-15)"],
   [/\/(device|devices)\/(register|pair)|\/(pairing|pair|register-device)(\/|$)/, "registers or pairs a device: its answer is a device credential"],
   [/^\/api\/admin\/health\/autocount\//, "pulls from or pushes to AutoCount"],
+  [/^\/api\/scm\/sofa-combos\/retire$/, "soft-deletes sofa combos: a delete under another name"],
   [/geoapify/, "spends the paid route-planning quota (5 plans a day)"],
   [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply)$/, "sends email: only propose_email / propose_mail_reply, which keep recipients to the thread or company domain, send no bcc or attachments and have their own switch"],
   [/^\/api\/assr\/:[^/]+\/notes$/, "adds a service-case note: only propose_note, with its own switch"],
@@ -83,7 +84,7 @@ const NEVER_PATH = [
 /** Owner rule 2026-12-15: no delete through MCP, in any system, ever. No tier, switch or override turns it on. */
 export const DELETE_REASON = "delete is never offered through the AI connector";
 /** Words that, in a path segment or a `{a|b}` alternative, name an action that removes or deletes a record or row. Kept in step with mcp-route-catalog.ts. */
-export const DELETE_WORDS = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear"];
+export const DELETE_WORDS = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden"];
 
 /** Archiving a part of a record (an attachment, an activity, a logistics line) is how the UI removes it: a delete under another name (review 2026-12-15). Kept in step with mcp-route-catalog.ts. */
 export const ARCHIVE_AS_REMOVE = /\/(attachments|activity|activities|logistics|photos?|files?|notes?|comments?|lines?|items?)\/[^/]+\/archive$/;

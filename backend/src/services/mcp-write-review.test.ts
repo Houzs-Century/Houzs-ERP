@@ -78,7 +78,13 @@ describe("independent review of #6516 (2026-12-15)", () => {
     for (const p of ["/api/assr/attachments/:attId/archive", "/api/assr/activity/:actId/archive", "/api/projects/attachments/:attId/archive", "/api/assr/:id/logistics/:logId/archive"]) {
       expect(routeOf("POST", p)).toMatchObject({ tier: "never", reason: "delete is never offered through the AI connector" });
     }
-    for (const p of ["/api/assr/:id/archive", "/api/assr/:id/unarchive", "/api/projects/:id/archive", "/api/projects/:id/unarchive"]) expect(tierOf("POST", p)).toBe("high");
+    for (const p of ["/api/assr/:id/archive", "/api/assr/bulk/archive", "/api/projects/:id/archive"]) expect(routeOf("POST", p)).toMatchObject({ tier: "never", reason: "delete is never offered through the AI connector" });
+    for (const p of ["/api/assr/:id/unarchive", "/api/assr/bulk/unarchive", "/api/projects/:id/unarchive"]) expect(tierOf("POST", p)).toBe("high");
+    expect(routeWritable("POST", "/api/assr/42/archive")).toBe(false);
+    expect(routeOf("POST", "/api/scm/sofa-combos/retire").tier).toBe("never");
+    expect(routeOf("PUT", "/api/scm/accounting/daily-bank/receipts/day").tier).toBe("never");
+    const hides = WRITE_CATALOG.filter((r) => r.tier !== "never" && /\/(archive|hide|hidden|trash|retire)(\/|$)/.test(r.path));
+    expect(hides.map((r) => `${r.method} ${r.path}`)).toEqual([]);
     const thread = routeOf("PATCH", "/api/mail-center/threads/:id");
     expect(bodyRefusal(thread, { trashed: true })).toMatch(/delete is never offered/);
     expect(bodyRefusal(thread, { trashed: "true" })).toMatch(/delete is never offered/);
