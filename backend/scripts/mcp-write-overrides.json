@@ -1867,6 +1867,16 @@
    "tier": "high",
    "reason": "fabric tier price deltas (money)"
   },
+  "POST /api/scm/upgrade-prices": {
+   "tier": "high",
+   "reason": "upgrade prices from a later day (money)",
+   "body": [
+    "changes",
+    "kind",
+    "ref",
+    "startsOn"
+   ]
+  },
   "POST /api/scm/hr/profiles": {
    "tier": "high",
    "reason": "a sales person's commission tier (money)"

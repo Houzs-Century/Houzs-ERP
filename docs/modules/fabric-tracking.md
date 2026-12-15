@@ -26,6 +26,7 @@ The fabric COST ledger and per-context price tiers. Backs the Fabric Converter t
 - `scm.fabric_trackings` is keyed PER-COMPANY (composite PK `(company_id, id)`) — two companies may legitimately hold the same fabric code as two separate rows. Never reintroduce an `onConflict: 'id'` upsert or a cross-company-refusal guard here; both were workarounds for an old global key and are now wrong.
 - `scm.fabric_library`/`scm.fabric_colours` are STILL GLOBAL text keys (not yet per-company), because external foreign keys reference `fabric_library.id` from outside this repo's DDL — `syncFabricToSellingLibrary` must keep reporting a collision ("already belongs to another organisation") rather than re-homing a series/colour to a new company.
 - Sofa tier is `PRICE_1`..`PRICE_4` (3 = Half Leather, 4 = Full Leather); bedframe tier stops at `PRICE_3` and the UI offers only 1 / 2. `fabric_library` (POS selling tier) stays at PRICE_3: the 2990 POS has no PRICE_4 add-on.
+- Upgrade prices (`fabric_tier_addon_config`, a series' tier, a model's or compartment's own price, a special add-on's selling side) have a start date. An order is priced from the live tables when it is keyed; the commission reads it at the prices in force on its SO date (`lib/upgrade-prices.ts` over `scm.upgrade_price_changes`, also `lib/kpi-units.ts`). A trigger records every change as of today, whoever writes it; `POST /upgrade-prices` takes a later day, which the 5-minute cron puts on the live table (`fn_apply_due_upgrade_prices`). No change can start before today.
 - A `description` PATCH must also update the mirrored `fabric_colours.label` — the colour name a salesperson actually sees comes from the selling-library mirror, not from the tracking row.
 
 ## Renaming a code
@@ -34,7 +35,7 @@ The screen shows the code as fixed text. A rename is a script, because the same 
 
 - List the pairs in `backend/scripts/data/fabric-code-renames.json`, then run `rename-fabric-codes.mjs` through "Run a backend script on production" with `BATCH=<name>` (plan first; apply needs `CONFIRM="RENAME <name>"`). One transaction, one company; a re-run is inert.
 - The new code is `SERIES-NN`, and one list renames into ONE series. The row id follows the code, because the CSV import derives the id from it.
-- A whole old series moves at once. Its `fabric_library` row is switched off and kept; the new series takes its tier. Series on different tiers, or with item KPI rules that pay different amounts, are refused: one series has one tier and one rule.
+- A whole old series moves at once. Its `fabric_library` row is switched off and kept; the new series takes its tier and its dated prices. Series on different tiers, or with item KPI rules that pay different amounts, are refused: one series has one tier and one rule.
 - Model pools get the new COLOUR codes, never the series id: the 2990 POS reads the pool as colour ids.
 - Refused, not rewritten: an open cart or quote, a queued AutoCount push, `product_fabrics` rows. Audit logs, revisions and scan samples keep the old code.
 
@@ -47,6 +48,7 @@ The screen shows the code as fixed text. A rename is a script, because the same 
 ## Where the code is
 
 - `backend/src/scm/routes/fabric-tracking.ts` — main API surface.
+- `backend/src/scm/routes/upgrade-prices.ts`, `backend/src/scm/lib/upgrade-prices.ts` — upgrade prices by start date; its writer is the 2990 POS.
 - `backend/src/scm/lib/companyScope.ts` — company scoping helpers.
 - `backend/scripts/lib/non-fabric-code.mjs` — the parity copy of the `NON_FABRIC_HEAD` rule.
 - `backend/scripts/rename-fabric-codes.mjs`, `backend/scripts/lib/fabric-code-rename.mjs` — the code rename; `lib/colour-carriers.mjs` lists every place a code is stored.
