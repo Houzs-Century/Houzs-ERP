@@ -23,7 +23,10 @@
      • the department switch lives in the URL;
      • a figure holding an estimate (owner 2026-12-02: 像hookka这样) is shaded and says so on
        hover, on every view, and its lines say what the estimate is; on orders a month with no
-       commission bill keyed yet stands in at its orders' Event Commission (2026-12-08). */
+       commission bill keyed yet stands in at its orders' Event Commission (2026-12-08);
+     • on orders the booth setup of a company selling at fairs is each fair's, in the month it
+       starts (owner 2026-12-16): said in the note, on hover where a fair has no cost yet, and
+       line by line behind the figure. */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -565,6 +568,48 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
       const all = await screen.findByRole('table', { name: ALL });
       expect(shaded(rowOf(all, 'BOOTH SET UP')).map((td) => td.getAttribute('title'))).toEqual([STOOD_IN]);
       expect(screen.getByText(/by product group, its commission at the month's commission bills .* and merchandise at its rate in place of the terminal charges; every other figure as booked, nothing spread\./)).toBeTruthy();
+    } finally {
+      fetchMock.mockImplementation(before);
+    }
+  });
+
+  test("owner 2026-12-16 (booth set up 可能要拿project overview的): on orders, each fair's Setup in the month it starts — in the note, on hover, on All, line by line", async () => {
+    const FAIR_EST = "Includes an estimate, not posted: a fair with no setup cost recorded yet counts at its typed Forecast, else at the last same fair's amount (Oct 2026: 4,500.00).";
+    const NOTE = "its booth setup at Project Overview's Setup, each fair in the month it starts (one with no cost recorded yet at its typed Forecast, else at the last same fair's amount, an estimate)";
+    const fair = (id: number, day: string, text: string, sen: number, source: string): Entry =>
+      ({ id: `fair:${id}`, month: day.slice(0, 7), day, accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: null, text, dept: 'exhibition', team: null, sen, source });
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/acc-events/departments/lines?') && path.includes('keys=900-B003')) {
+        return { ...reply([
+          fair(1, '2026-10-02', 'FAIR ONE', 100_000, 'fair'), fair(2, '2026-10-09', 'FAIR TWO', 200_000, 'fair_forecast'), fair(3, '2026-10-16', 'FAIR THREE', 130_000, 'fair_last_event'),
+          ledger('g99', '2026-10-20', '900-B003', 'BOOTH SET UP', 'SIGNBOARD, NO FAIR', 'exhibition', 20_000),
+        ]), releaseEstimate: null };
+      }
+      if (path.startsWith('/acc-events/departments/dept?d=exhibition&')) return { ...fixture.exhibition, estimated: BOOTH_OCT, boothSetup: { code: '900-B003' } };
+      if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return { ...fixture.all, estimated: { exhibition: BOOTH_OCT, total: BOOTH_OCT }, boothSetup: { code: '900-B003' } };
+      return before(path, init);
+    });
+    try {
+      const shown = draw('&dbasis=performance&dv=exhibition&dm=months');
+      const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+      const booth = shaded(rowOf(table, 'BOOTH SET UP'));
+      expect(booth.map((td) => td.getAttribute('title'))).toEqual([FAIR_EST, FAIR_EST]);
+      const note = screen.getByText(/Shaded figures are estimates/).textContent!;
+      expect(note).toContain(`merchandise at its rate in place of the terminal charges and ${NOTE}.`);
+      expect(note).toContain('Nothing is spread: every other amount counts in the month it is booked');
+      fireEvent.click(within(booth[1]!).getByRole('button', { name: '4,500.00' }));
+      const panel = await screen.findByRole('region', { name: 'Lines of 900-B003 · BOOTH SET UP' });
+      const said = async (text: string) => (await within(panel).findByText(text)).closest('tr')!.textContent;
+      expect(await said('FAIR ONE')).toContain("Project Overview's Setup, in the month the fair starts");
+      expect(await said('FAIR TWO')).toContain('Estimate: its typed Forecast, no setup cost recorded yet');
+      expect(await said('FAIR THREE')).toContain("Estimate: the last same fair's amount, no setup cost recorded yet");
+      expect(await said('SIGNBOARD, NO FAIR')).not.toContain('Setup');
+      shown.unmount();
+      draw('&dbasis=performance');
+      const all = await screen.findByRole('table', { name: ALL });
+      expect(shaded(rowOf(all, 'BOOTH SET UP')).map((td) => td.getAttribute('title'))).toEqual([FAIR_EST]);
+      expect(screen.getByText(/every other figure as booked, nothing spread\./).textContent).toContain(NOTE);
     } finally {
       fetchMock.mockImplementation(before);
     }

@@ -203,7 +203,7 @@ describe('the Showroom split into its showrooms', () => {
   });
   const inputOf = (unit: string | null, orders: DeptOrders, own: Parameters<typeof betweenRows>[0]['charges']): DeptLinesInput => ({
     dept: 'showroom', months, split: unit === null ? split : splitOfUnit(split, unit), moved: new Set(), orders, merchandise: null,
-    between: betweenRows({ charges: own, rates, selling: 'showroom', trips: null }), rebates: null, teams: null,
+    between: betweenRows({ charges: own, rates, selling: 'showroom', trips: null }), rebates: null, booth: null, teams: null,
   });
   const lines = new Map([
     ['10', deptLines(inputOf('10', ordersOf(10_000, 20_000), charges.get('10')!))], ['11', deptLines(inputOf('11', ordersOf(4_000, 0), charges.get('11')!))],

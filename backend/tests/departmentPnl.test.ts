@@ -1139,7 +1139,7 @@ describe("GET /accounting/forecast/departments — the Forecast's 3-month averag
   afterEach(() => { vi.useRealTimers(); });
 
   test("each column's lines over July to September over 3, to the sen, without the accounts the fairs stand in for; the rates as charged; where a keyed line goes", async () => {
-    const h = harness(forecastWorld());
+    const h = harness(forecastWorld(), undefined, NO_PROJECTS);
     const { status, body } = await h.get('/forecast/departments');
     expect(status, JSON.stringify(body)).toBe(200);
     const d = body.departments;
