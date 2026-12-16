@@ -12,7 +12,8 @@
 // gate (applied on the route) and the real Google-Maps panel.
 // ----------------------------------------------------------------------------
 import { decodePolyline, fmtDrive, fmtKm, legLabelsByRef, useRoadDay } from '../../vendor/scm/lib/lorry-routes-queries';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, Truck, Map as MapIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -43,7 +44,7 @@ import { useDriverLeave } from '../../vendor/scm/lib/delivery-zones-queries';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
 import { useJobProgressMap } from '../../vendor/scm/lib/job-progress-queries';
 import { useVehiclePositions } from '../../vendor/scm/lib/vehicle-positions';
-import { useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
+import { lorryTrackOnceQuery, useLorryTrackOnce } from '../../vendor/scm/lib/lorries-queries';
 import { drivenPath, useLorryRoadTrackOnce } from '../../vendor/scm/lib/lorry-road-track';
 import { headingAt, vehiclesWithPlayhead } from '../../vendor/scm/lib/last-mile-map-model';
 import { avgSiteMin, liveCounts, liveEtaByRef, type StopEta } from '../../vendor/scm/lib/live-eta';
@@ -70,8 +71,11 @@ import { HistoryTab } from './fleet-day/History';
 import { RouteDecisionsTab } from './fleet-day/RouteDecisions';
 import { useRemarkFlags } from '../../vendor/scm/lib/delivery-remarks-queries';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { AttentionList, AvailableList, BoardPanel, FleetRing } from './fleet-day/Panels';
+import { attentionRowsOf, availabilityOf, fleetSplitOf, gpsLeftAt } from './fleet-day/control-room';
 
-type Tab = 'lorries' | 'arrange' | 'all' | 'history' | 'decisions';
+type Tab = 'board' | 'all' | 'history' | 'decisions';
+const SIDE_TABS: readonly string[] = ['all', 'history', 'decisions'];
 
 const EMPTY_REFS: ReadonlySet<string> = new Set();
 
@@ -85,7 +89,8 @@ export function FleetDay() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const date = params.get('date') || todayMY();
-  const tab = (params.get('tab') as Tab | null) || 'lorries';
+  const rawTab = params.get('tab') ?? '';
+  const tab: Tab = SIDE_TABS.includes(rawTab) ? (rawTab as Tab) : 'board';
   const focusedPlate = params.get('lorry') || null;
   const warehouseId = params.get('warehouseId') || '';
 
@@ -103,6 +108,7 @@ export function FleetDay() {
   const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRun; suggestion: PlateSuggestion } | null>(null);
   const [replanRun, setReplanRun] = useState<LorryRun | null>(null);
   const [mapOpen, setMapOpen] = useMapPanelOpen('last-mile');
+  const mapBoxRef = useRef<HTMLDivElement | null>(null);
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
 
@@ -148,6 +154,22 @@ export function FleetDay() {
   const toArrangeOrders = useMemo(() => toArrangeOrdersOf(boardOrders, date), [boardOrders, date]);
 
   const stats = useMemo(() => dayStatsOfRuns(runs), [runs]);
+  const silentLorryIds = useMemo(
+    () => (date <= todayMY() ? runs.flatMap((r) => (r.status === 'NOT_DEPARTED' && r.rollup.drops > 0 && r.lorryId ? [r.lorryId] : [])) : []),
+    [runs, date],
+  );
+  const silentTracks = useQueries({
+    queries: silentLorryIds.map((id) => ({ ...lorryTrackOnceQuery(id, date), refetchInterval: date === todayMY() ? 5 * 60_000 : (false as const) })),
+  });
+  const gpsLeftSig = silentLorryIds.map((id, i) => `${id}=${gpsLeftAt(silentTracks[i]?.data?.fixes ?? []) ?? ''}`).join('|');
+  const gpsLeftByLorry = useMemo(
+    () => new Map(gpsLeftSig.split('|').flatMap((e) => { const [id, at] = e.split('='); return id && at ? [[id, at] as const] : []; })),
+    [gpsLeftSig],
+  );
+  const runsByGps = useMemo(
+    () => runs.map((r) => (r.lorryId && gpsLeftByLorry.has(r.lorryId) ? { ...r, status: 'ON_THE_WAY' as const } : r)),
+    [runs, gpsLeftByLorry],
+  );
   const lateCount = useMemo(() => lateCountOf(dayDocs), [dayDocs]);
   const active = filtersActive(filters);
 
@@ -378,7 +400,8 @@ export function FleetDay() {
   const renderCard = (r: LorryRun) => (
     <LorryCard
       key={r.trip?.id ?? `lorry:${platekey(r.plate)}`}
-      run={r}
+      run={runsByGps.find((x) => x.plate === r.plate) ?? r}
+      gpsLeftAt={r.lorryId ? gpsLeftByLorry.get(r.lorryId) ?? null : null}
       visibleDocs={active ? (filteredByCard.get(platekey(r.plate)) ?? []) : r.docs}
       filtersActive={active}
       searchActive={filters.query.trim().length >= 2}
@@ -409,14 +432,11 @@ export function FleetDay() {
     />
   );
 
-  const lorriesView = (
-    <div className="lg:flex lg:items-start lg:gap-4">
-      <div className="min-w-0 space-y-4 lg:flex-1">
-        <div className="flex items-center justify-between">
-          <span className="text-[11.5px] text-ink-muted">{visibleRuns.filter((r) => r.rollup.drops > 0).length} lorries out today</span>
-          {!mapOpen && <Button variant="ghost" icon={<MapIcon size={14} strokeWidth={1.75} />} onClick={() => setMapOpen(true)}>Show map</Button>}
-        </div>
-        {query.isLoading ? (
+  const fleetSplit = fleetSplitOf(runsByGps);
+  const attention = attentionRowsOf(runs, atRisk);
+  const availability = availabilityOf({ runs, trips, drivers, helpers, leave: leave.data, date });
+
+  const lorryCards = query.isLoading ? (
           <p className="p-4 text-[13px] text-ink-muted">Loading the day…</p>
         ) : (
           <div className="space-y-5">
@@ -425,7 +445,7 @@ export function FleetDay() {
               {inHouseRuns.length === 0 ? (
                 <p className="rounded-md border border-border bg-surface p-4 text-[12.5px] text-ink-muted">No own-fleet lorry matches the current filters.</p>
               ) : (
-                <div className="grid grid-cols-1 gap-3.5 2xl:grid-cols-2">{inHouseRuns.map(renderCard)}</div>
+                <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">{inHouseRuns.map(renderCard)}</div>
               )}
             </section>
             <section className="space-y-2.5">
@@ -435,22 +455,14 @@ export function FleetDay() {
                   {runs.some((r) => !r.isInternal) ? 'No outsourced lorry matches the current filters.' : 'No outsourced lorries today.'}
                 </p>
               ) : (
-                <div className="grid grid-cols-1 gap-3.5 2xl:grid-cols-2">{outsourcedRuns.map(renderCard)}</div>
+                <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">{outsourcedRuns.map(renderCard)}</div>
               )}
             </section>
           </div>
-        )}
-        <PackingListsSection
-          date={date}
-          warehouseId={warehouseId || null}
-          onDateChange={(iso) => setParam('date', iso)}
-          byRegion={params.get('packing') === 'region'}
-          onByRegionChange={(r) => setParam('packing', r ? 'region' : null)}
-        />
-      </div>
+        );
 
-      {mapOpen && (
-        <div className="mt-4 lg:mt-0 lg:w-[40%] lg:flex-none">
+  const mapBlock = mapOpen && (
+        <div className="min-w-0 scroll-mt-4" ref={mapBoxRef}>
         <DeliveryMapPanel
           className=""
           title="Day map"
@@ -476,9 +488,12 @@ export function FleetDay() {
           isLoading={geo.isLoading || query.isLoading}
           statusByRef={statusByRef}
           routeStopRings
+          fleetLook
+          mapHeight={520}
           vehicles={vehicles}
           onVehicleClick={(v) => { if (v.lorryId) navigate(`/fleet-health/${v.lorryId}`); }}
           actualPathByRoute={actualPathByRoute}
+          followVehicleKey={playback.playing ? replayLorryId : null}
           deliveredAtByRef={deliveredAtByRef}
           arrivalByRef={arrivalByRef}
           belowMap={replayLorryId && replayFixes.length > 0 ? (
@@ -492,8 +507,6 @@ export function FleetDay() {
         />
         {roadTotal && <p className="mt-2 text-right text-[12.5px] font-semibold text-ink-secondary">{roadTotal}</p>}
         </div>
-      )}
-    </div>
   );
 
   return (
@@ -531,29 +544,17 @@ export function FleetDay() {
         </div>
       </div>
 
-      <FleetDayStats stats={stats} live={live} atRisk={isToday ? atRisk.size : null} />
-
       <TabStrip<Tab>
+        className="mb-0"
         value={tab}
-        onChange={(v) => setParam('tab', v === 'lorries' ? null : v)}
+        onChange={(v) => setParam('tab', v === 'board' ? null : v)}
         options={[
-          { value: 'lorries', label: 'Lorries', count: runs.length },
-          { value: 'arrange', label: 'To arrange', count: toArrangeOrders.length },
+          { value: 'board', label: 'Board' },
           { value: 'all', label: 'All orders', count: dayDocs.length },
           { value: 'history', label: 'History' },
           { value: 'decisions', label: 'Route decisions' },
         ]}
       />
-
-      {tab !== 'history' && tab !== 'decisions' && (
-        <FleetDayFilterRow
-          filters={filters}
-          onChange={setFilters}
-          regionTabs={regionTabs}
-          salespeople={salespeople}
-          lateCount={lateCount}
-        />
-      )}
 
       <BoardLoadStatus updatedAt={board.updatedAt} bands={board} onRefresh={boardRefresh.refreshNow} />
       {board.failed && board.parts.length === 0 && (
@@ -562,19 +563,68 @@ export function FleetDay() {
         </p>
       )}
 
-      {tab === 'lorries' && lorriesView}
-      {tab === 'arrange' && (
-        <ToArrangeTab
-          orders={toArrangeOrders}
-          date={date}
-          drivers={drivers}
-          helpers={helpers}
-          lorries={lorries}
-          salespersonOf={(o) => staff.nameOf(o.agent, o.salesperson_id)}
-          onAssigned={refetchAll}
-        />
+      {tab === 'board' && (
+        <>
+          <div className={cn('grid gap-4', mapOpen && 'lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start')}>
+            {mapBlock}
+            <div className={cn('grid gap-4', !mapOpen && 'md:grid-cols-2')}>
+              <BoardPanel
+                title="Today"
+                count={null}
+                tone="default"
+                right={mapOpen ? null : <Button variant="ghost" icon={<MapIcon size={14} strokeWidth={1.75} />} onClick={() => setMapOpen(true)}>Show map</Button>}
+              >
+                <FleetDayStats stats={stats} live={live} atRisk={isToday ? atRisk.size : null} />
+              </BoardPanel>
+              <BoardPanel title="Fleet status" count={null} tone="default" right={null}>
+                <FleetRing split={fleetSplit} />
+              </BoardPanel>
+            </div>
+          </div>
+
+          <BoardPanel title="Lorries" count={visibleRuns.filter((r) => r.rollup.drops > 0).length} tone="default" right={null}>
+            <div className="space-y-4">
+              <FleetDayFilterRow filters={filters} onChange={setFilters} regionTabs={regionTabs} salespeople={salespeople} lateCount={lateCount} />
+              {lorryCards}
+            </div>
+          </BoardPanel>
+
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] xl:items-start">
+            <BoardPanel title="To arrange" count={toArrangeOrders.length} tone="warn" right={null} className="min-w-0">
+              <ToArrangeTab
+                orders={toArrangeOrders}
+                date={date}
+                drivers={drivers}
+                helpers={helpers}
+                lorries={lorries}
+                salespersonOf={(o) => staff.nameOf(o.agent, o.salesperson_id)}
+                onAssigned={refetchAll}
+              />
+            </BoardPanel>
+            <BoardPanel title="Lorries and crew free" count={null} tone="default" right={null}>
+              <AvailableList data={availability} />
+            </BoardPanel>
+          </div>
+
+          <BoardPanel title="Needs attention" count={attention.length} tone="err" right={null}>
+            <AttentionList rows={attention} onOpen={(d) => { setSelected(d); mapBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
+          </BoardPanel>
+
+          <PackingListsSection
+            date={date}
+            warehouseId={warehouseId || null}
+            onDateChange={(iso) => setParam('date', iso)}
+            byRegion={params.get('packing') === 'region'}
+            onByRegionChange={(r) => setParam('packing', r ? 'region' : null)}
+          />
+        </>
       )}
-      {tab === 'all' && <AllOrdersTab rows={allOrderRows} onOpen={(d) => setSelected(d)} />}
+      {tab === 'all' && (
+        <>
+          <FleetDayFilterRow filters={filters} onChange={setFilters} regionTabs={regionTabs} salespeople={salespeople} lateCount={lateCount} />
+          <AllOrdersTab rows={allOrderRows} onOpen={(d) => setSelected(d)} />
+        </>
+      )}
       {tab === 'history' && <HistoryTab />}
       {tab === 'decisions' && <RouteDecisionsTab date={date} />}
 

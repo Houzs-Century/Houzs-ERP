@@ -6,6 +6,7 @@ import {
 } from './board-data';
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
+import { lorryRowStatuses } from '../../../../../shared/src/lib/fleet-day/day-model';
 import type { FleetDayTrip } from '../../../vendor/scm/lib/fleet-day-queries';
 import type { DriverRow } from '../../../vendor/scm/lib/drivers-queries';
 import type { StopStatus } from '../../../vendor/scm/lib/delivery-stop-status';
@@ -394,5 +395,17 @@ describe('stopArrivals', () => {
 
   it('a stop with neither an estimate nor an arrival has no entry', () => {
     expect(stopArrivals(new Map(), [doc('SO-1', null, null)], windows).has('SO-1')).toBe(false);
+  });
+});
+
+describe('lorryRowStatuses', () => {
+  it('counts a finished non-order job as done, the same on the map as on the lorry card', () => {
+    const rows = [
+      order({ row_type: 'assr', so_doc_no: 'ASSR/1#inspection', delivery_state: 'DELIVERED', time_range: 'AM' } as Partial<PlanningOrder>),
+      order({ row_type: 'so', so_doc_no: 'S1', delivery_state: 'DELIVERED', time_range: 'AM' } as Partial<PlanningOrder>),
+    ];
+    const status = lorryRowStatuses(rows, new Map(), '2026-12-01', new Date('2026-12-15T12:00:00Z'));
+    expect(status.get('ASSR/1#inspection')).toBe('done');
+    expect(status.get('S1')).toBe('overdue');
   });
 });
