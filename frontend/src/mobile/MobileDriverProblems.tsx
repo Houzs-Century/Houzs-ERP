@@ -9,6 +9,8 @@ import {
   type ProblemTone,
 } from "../vendor/scm/lib/delivery-problem-queries";
 import { useProblemDecisions } from "../pages/scm-v2/use-problem-decisions";
+import { CaseNumber } from "./DeliveryIssueForm";
+import { MobileReportCaseForm } from "./MobileReportCaseForm";
 import "./mobile.css";
 
 const TONE: Record<ProblemTone, { bg: string; ink: string }> = {
@@ -18,8 +20,10 @@ const TONE: Record<ProblemTone, { bg: string; ink: string }> = {
   amber: { bg: "rgba(161,106,46,.1)", ink: "#7a4f1f" },
 };
 
-function ProblemCard({ p, canSettle, onOpenSo }: { p: DeliveryProblem; canSettle: boolean; onOpenSo: (docNo: string) => void }) {
-  const { can, busy, openingCase, doLabel, countDelivered, openCase, reschedule } = useProblemDecisions(p, canSettle);
+function ProblemCard({ p, canSettle, onOpenSo, onOpenCase, onNewCase }: {
+  p: DeliveryProblem; canSettle: boolean; onOpenSo: (docNo: string) => void; onOpenCase: ((id: number) => void) | null; onNewCase: () => void;
+}) {
+  const { can, busy, doLabel, countDelivered, reschedule } = useProblemDecisions(p, canSettle);
   const chip = problemChip(p);
   return (
     <div data-testid="m-driver-problem" style={{ border: "1px solid var(--line)", borderRadius: 12, background: "var(--card)", padding: "11px 12px", marginBottom: 10 }}>
@@ -44,7 +48,9 @@ function ProblemCard({ p, canSettle, onOpenSo }: { p: DeliveryProblem; canSettle
         {fmtDateTime(p.reportedAt)}
         {p.reportedBy ? ` by ${p.reportedBy}` : ""}
         {p.photoCount ? ` · ${p.photoCount} photo${p.photoCount === 1 ? "" : "s"}` : ""}
-        {p.caseNo ? ` · Service case ${p.caseNo}${p.caseStage ? ` (${p.caseStage})` : ""}` : ""}
+        {p.caseNo ? " · " : ""}
+        {p.caseNo && <CaseNumber caseId={p.caseId} text={`Service case ${p.caseNo}`} onOpenCase={onOpenCase} />}
+        {p.caseNo && p.caseStage ? ` (${p.caseStage})` : ""}
       </div>
       <div style={{ marginTop: 3, fontSize: 12, color: "var(--hz-c-ink-secondary, #4b5563)" }}>
         {problemOutcome(p)}
@@ -59,8 +65,8 @@ function ProblemCard({ p, canSettle, onOpenSo }: { p: DeliveryProblem; canSettle
             </button>
           )}
           {can.openCase && (
-            <button type="button" className="btn-ghost" disabled={busy} onClick={openCase}>
-              {openingCase ? "Opening..." : "Open service case"}
+            <button type="button" className="btn-ghost" disabled={busy} onClick={onNewCase}>
+              Open service case
             </button>
           )}
           {can.reschedule && (
@@ -81,8 +87,11 @@ function ProblemCard({ p, canSettle, onOpenSo }: { p: DeliveryProblem; canSettle
  *  pages/scm-v2/DriverProblems.tsx, with the same list, words and decisions
  *  (use-problem-decisions.ts) as cards. Photos for a delivery marked without
  *  one are added on the desktop. */
-export function MobileDriverProblems({ onBack, onOpenSo }: { onBack: () => void; onOpenSo: (docNo: string) => void }) {
-  const [view, setView] = useState<"open" | "done">("open");
+export function MobileDriverProblems({ view, onView, onBack, onOpenSo, onOpenCase }: {
+  view: "open" | "done"; onView: (view: "open" | "done") => void;
+  onBack: () => void; onOpenSo: (docNo: string) => void; onOpenCase: ((id: number) => void) | null;
+}) {
+  const [caseFor, setCaseFor] = useState<string | null>(null);
   const list = useDeliveryProblems(view);
   const data = list.data;
   return (
@@ -99,7 +108,7 @@ export function MobileDriverProblems({ onBack, onOpenSo }: { onBack: () => void;
         </div>
         <div className="chips" style={{ marginTop: 11 }}>
           {(["open", "done"] as const).map((v) => (
-            <button key={v} onClick={() => setView(v)} className={view === v ? "chip on" : "chip"} aria-pressed={view === v}>
+            <button key={v} onClick={() => onView(v)} className={view === v ? "chip on" : "chip"} aria-pressed={view === v}>
               {v === "open" ? "To decide" : "Decided"}
             </button>
           ))}
@@ -117,13 +126,14 @@ export function MobileDriverProblems({ onBack, onOpenSo }: { onBack: () => void;
         {data && data.problems.length === 0 && (
           <div style={{ fontSize: 12, color: "var(--mut)" }}>{view === "open" ? "Nothing to decide." : "No decided reports yet."}</div>
         )}
-        {data?.problems.map((p) => <ProblemCard key={p.id} p={p} canSettle={data.canSettle} onOpenSo={onOpenSo} />)}
+        {data?.problems.map((p) => <ProblemCard key={p.id} p={p} canSettle={data.canSettle} onOpenSo={onOpenSo} onOpenCase={onOpenCase} onNewCase={() => setCaseFor(p.id)} />)}
         {data && view === "open" && data.noPhoto.length > 0 && (
           <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 11, fontSize: 12, marginTop: 6, background: "var(--card)" }}>
             {data.noPhoto.length} deliver{data.noPhoto.length === 1 ? "y is" : "ies are"} marked delivered without a photo, so not invoiced. Add the photos on the desktop Delivery Problems page.
           </div>
         )}
       </div>
+      {caseFor && <MobileReportCaseForm issueId={caseFor} onClose={() => setCaseFor(null)} onOpenCase={onOpenCase} />}
     </div>
   );
 }

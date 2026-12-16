@@ -122,6 +122,9 @@ import { ServiceSettingsView } from "./ServiceSettings";
 import { ServiceLeadTimePortal } from "./ServiceLeadTimePortal";
 import { Forbidden } from "./Forbidden";
 import { PrintPreviewModal, usePrintPreview } from "../components/scm-v2/PrintPreviewModal";
+import { PodPhotoAlbum } from "../components/scm-v2/PodPhotoAlbum";
+import { reportPhotoPaths, useServiceCaseDraft, type ServiceCaseDraft } from "../vendor/scm/lib/delivery-issue-queries";
+import { returnToWorkspaceOpener, useWorkspaceOpener } from "../lib/useWorkspaceOpener";
 import { defaultBrandingForCompany, HOUZS_COMPANY_CODE } from "../lib/branding";
 import { resolutionRoute, isStageActive, assrSubStatus, assrSubStatusAddsInfo, assrSubStatusLabel, ASSR_STAGES, ASSR_SUB_STATUSES } from "../vendor/scm/lib/assr/stages";
 import { ASSR_ISSUE_CATEGORIES, ASSR_NOTE_AUDIENCES, assrNoteIsCustomerVisible, assrMergedPoText, missingCaseFields, type AssrNoteAudience } from "../vendor/scm/lib/assr/case-fields";
@@ -1071,6 +1074,7 @@ function CasesView({
 
       {showCreate && (
         <CreatePanel
+          report={null}
           onClose={() => setShowCreate(false)}
           onCreated={(id) => {
             setShowCreate(false);
@@ -2232,18 +2236,54 @@ function CategoryChips({
   );
 }
 
+/** The New Service Case form filled from a delivery crew's report: the office
+ *  checks it, and only Create Case opens the case (owner 2026-12-16). */
+export function NewCaseFromReport({ issueId, onClose, onCreated }: {
+  issueId: string;
+  onClose: () => void;
+  onCreated: (id: number) => void;
+}) {
+  const toast = useToast();
+  const draft = useServiceCaseDraft(issueId);
+  const report = draft.data;
+  if (report && report.assr_case_id === null) {
+    return <CreatePanel report={report} onClose={onClose} onCreated={onCreated} toast={toast} />;
+  }
+  const caseId = report?.assr_case_id ?? null;
+  return (
+    <Panel open onClose={onClose} title="New Service Case" width={560} centered>
+      {draft.isError ? (
+        <div className="space-y-3 text-[13px]">
+          <p role="alert" className="text-err">{draft.error.message}</p>
+          <Button variant="secondary" onClick={() => { void draft.refetch(); }}>Try again</Button>
+        </div>
+      ) : caseId !== null ? (
+        <div className="space-y-3 text-[13px] text-ink">
+          <p>Service case {report?.assr_no ?? caseId} was already opened for this report.</p>
+          <Button variant="primary" onClick={() => onCreated(caseId)}>Open the case</Button>
+        </div>
+      ) : (
+        <p className="text-[13px] text-ink-muted">Loading the report…</p>
+      )}
+    </Panel>
+  );
+}
+
 function CreatePanel({
+  report,
   onClose,
   onCreated,
   toast,
 }: {
+  report: ServiceCaseDraft | null;
   onClose: () => void;
   onCreated: (id: number) => void;
   toast: ReturnType<typeof useToast>;
 }) {
   const { can } = useAuth();
   const { touched: formTouched, markTouched, allowLeave, guardedBack: guardedClose } = useFormGuard(onClose);
-  const [docNo, setDocNo] = useState("");
+  const reportSo = report?.doc_no ?? null;
+  const [docNo, setDocNo] = useState(reportSo ?? "");
   const [soSuggestions, setSoSuggestions] = useState<
     { doc_no: string; ref: string | null; debtor_name: string | null; phone: string | null; doc_date: string | null; sales_agent: string | null; company_code?: string | null; case_count?: number; open_case_count?: number }[]
   >([]);
@@ -2260,20 +2300,22 @@ function CreatePanel({
       item_code: string | null; created_by_name: string | null;
     }[];
   } | null>(null);
-  const [pickedDocNo, setPickedDocNo] = useState<string | null>(null);
+  const [pickedDocNo, setPickedDocNo] = useState<string | null>(reportSo);
   const [searchingSO, setSearchingSO] = useState(false);
   const soInputRef = useRef<HTMLInputElement | null>(null);
   const [lookupItems, setLookupItems] = useState<{ item_code: string; item_description: string | null; qty?: number }[] | null>(null);
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [itemQty, setItemQty] = useState<Record<string, number>>({});
-  const [issue, setIssue] = useState("");
-  const [issueCategory, setIssueCategory] = useState<string>("");
+  const [issue, setIssue] = useState(report?.complaint_issue ?? "");
+  const [issueCategory, setIssueCategory] = useState<string>(report?.issue_category ?? "");
   const [customCategory, setCustomCategory] = useState("");
   const stillNeeded = missingCaseFields([["SO number", docNo], ["issue description", issue], ["issue category", issueCategory === OTHER_SENTINEL ? customCategory : issueCategory]]);
-  const [lookingUp, setLookingUp] = useState(false);
+  const [lookingUp, setLookingUp] = useState(reportSo !== null);
   const [submitting, setSubmitting] = useState(false);
-  const [customerInfo, setCustomerInfo] = useState<{ name?: string; phone?: string; location?: string } | null>(null);
-  const [refNo, setRefNo] = useState("");
+  const [customerInfo, setCustomerInfo] = useState<{ name?: string; phone?: string; location?: string } | null>(
+    reportSo ? { name: report?.customer_name ?? undefined, phone: report?.phone ?? undefined } : null,
+  );
+  const [refNo, setRefNo] = useState(report?.ref_no ?? "");
   const [customerEmail, setCustomerEmail] = useState("");
   const [serviceCategories, setServiceCategories] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
@@ -2284,8 +2326,11 @@ function CreatePanel({
     [],
     LOOKUP_CACHE,
   );
-  const issueCatOptions =
-    issueCategoriesQ.data?.data.map((r) => r.name) ?? [];
+  const issueCatNames = issueCategoriesQ.data?.data.map((r) => r.name) ?? [];
+  const issueCatOptions = [...new Set([
+    ...(issueCatNames.length ? issueCatNames : ASSR_ISSUE_CATEGORIES),
+    ...(report?.issue_category ? [report.issue_category] : []),
+  ])];
   const productCategoriesQ = useQuery<{ data: { slug: string; name: string }[] }>(ASSR_PRODUCT_CATEGORIES_ENDPOINT,
     () => api.get(ASSR_PRODUCT_CATEGORIES_ENDPOINT),
     [],
@@ -2365,6 +2410,11 @@ function CreatePanel({
       setLookingUp(false);
     }
   }
+
+  useEffect(() => {
+    if (reportSo) void lookup();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the report's own order, read once when its form opens
+  }, []);
 
   useEffect(() => {
     const q = docNo.trim();
@@ -2456,6 +2506,7 @@ function CreatePanel({
         ref_no: refNo.trim() || null,
         customer_email: customerEmail.trim() || null,
         service_category: serviceCategories.length ? serviceCategories : null,
+        ...(report ? { delivery_issue_id: report.id } : {}),
       });
 
       if (files.length > 0) {
@@ -2520,9 +2571,11 @@ function CreatePanel({
   }
 
   return (
-    <FormTouchScope onTouch={markTouched}><Panel open onClose={onClose} title="New Service Case" width={560} centered dirty={formTouched} onAttemptClose={guardedClose}>
+    <FormTouchScope onTouch={markTouched}><Panel open onClose={onClose} title="New Service Case"
+      subtitle={report ? `From ${report.reported_on}. No case is opened until you press Create Case.` : undefined}
+      width={560} centered dirty={formTouched} onAttemptClose={guardedClose}>
       <PanelSection title="Sales Order">
-        <div className="relative flex gap-2">
+        {reportSo ? <div className="font-mono text-[13px] font-semibold text-ink">{reportSo}</div> : <div className="relative flex gap-2">
           <input
             ref={soInputRef}
             value={docNo}
@@ -2540,10 +2593,10 @@ function CreatePanel({
           <Button variant="secondary" icon={<Search size={14} />} onClick={lookup} disabled={lookingUp}>
             {lookingUp ? "…" : "Lookup"}
           </Button>
-        </div>
+        </div>}
         {dropdownRect && createPortal(
           <div
-            style={{ ...anchoredPanelStyle(dropdownRect), zIndex: 60 }}
+            style={anchoredPanelStyle(dropdownRect)}
             className="overflow-auto rounded-md border border-border bg-surface shadow-lg"
           >
             {soSuggestions.map((s) => (
@@ -2660,6 +2713,14 @@ function CreatePanel({
           )}
       </PanelSection>
 
+      {reportSo && lookupItems === null && (
+        <PanelSection title="Items">
+          {lookingUp
+            ? <div className="text-[12px] text-ink-muted">Loading the items…</div>
+            : <Button variant="secondary" onClick={lookup}>Load the items again</Button>}
+        </PanelSection>
+      )}
+
       {lookupItems !== null && (
         <PanelSection title={`Items (${lookupItems.length})`}>
           {lookupItems.length === 0 ? (
@@ -2668,6 +2729,9 @@ function CreatePanel({
             </div>
           ) : (
             <div className="space-y-1.5">
+              {report && selectedItems.size === 0 && (
+                <div className="text-[12px] text-ink-muted">Tick the item with the problem.</div>
+              )}
               {lookupItems.map((item) => (
                 <label
                   key={item.item_code}
@@ -2756,7 +2820,7 @@ function CreatePanel({
             className="w-full appearance-none rounded-md border border-border bg-surface px-3 py-2 text-[13px] text-ink outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
           >
             <option value="">— select —</option>
-            {(issueCatOptions.length ? issueCatOptions : [...ASSR_ISSUE_CATEGORIES]).map((c) => (
+            {issueCatOptions.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
@@ -2811,6 +2875,13 @@ function CreatePanel({
           </div>
         </div>
       </PanelSection>
+
+      {report && report.photo_count > 0 && (
+        <PanelSection title="Photos from the driver">
+          <PodPhotoAlbum paths={reportPhotoPaths(report)} fileStem={`delivery-report-${report.reported_on}`} title={report.reported_on} />
+          <div className="mt-1.5 text-[10px] text-ink-muted">These are kept on the case.</div>
+        </PanelSection>
+      )}
 
       <PanelSection title={`Defect Photos / Videos (${files.length}/${MAX_FILES})`}>
         <div
@@ -2868,17 +2939,20 @@ function CreatePanel({
             below mirrors submit()'s resolve logic, so "Other…" also requires
             the custom label. FE gate; server still accepts a null category. */}
         {stillNeeded.length > 0 && <div role="status" className="mb-2 text-xs text-red-700 dark:text-red-300">Still needed: {stillNeeded.join(", ")}</div>}
-        <Button
-          variant="primary"
-          onClick={submit}
-          disabled={submitting || stillNeeded.length > 0}
-        >
-          {uploadProgress
-            ? `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
-            : submitting
-            ? "Creating…"
-            : "Create Case"}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={guardedClose} disabled={submitting}>Cancel</Button>
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={submitting || stillNeeded.length > 0}
+          >
+            {uploadProgress
+              ? `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
+              : submitting
+              ? "Creating…"
+              : "Create Case"}
+          </Button>
+        </div>
       </div>
     </Panel></FormTouchScope>
   );
@@ -2895,6 +2969,8 @@ function DetailContent({
   toast: ReturnType<typeof useToast>;
 }) {
   const dialog = useDialog();
+  const navigate = useNavigate();
+  const cameFrom = useWorkspaceOpener();
   const detail = useQuery<AssrDetail>("/api/assr/:",
     () => api.get(`/api/assr/${id}`),
     [id]
@@ -3182,10 +3258,12 @@ function DetailContent({
             {" · "}Stage <b className="font-semibold text-accent">{caseSubStatus(c)?.label ?? caseStageLabel(c.stage)}</b>
             {c.doc_no ? <> {" · "}<span className="font-mono text-[12.5px] text-ink-secondary">{c.doc_no}</span></> : null}
             {c.ref_no ? <> {" · "}Ref <span className="font-mono text-[12.5px]">{c.ref_no}</span></> : null}
+            {c.opened_from ? <> {" · "}Opened from {c.opened_from}</> : null}
           </span>
         ) : undefined
       }
       backTo="/assr"
+      cameFrom={cameFrom ? { label: cameFrom.label, back: () => navigate(returnToWorkspaceOpener() ?? "/assr") } : null}
       loading={detail.loading && !c}
       error={detail.error}
       actions={
