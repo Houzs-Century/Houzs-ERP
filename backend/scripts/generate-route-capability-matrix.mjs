@@ -31,6 +31,7 @@ import ts from "typescript";
 
 import { diffMatrices, formatDiff } from "./lib/route-matrix-diff.mjs";
 import { sameIgnoringEol } from "./lib/eol.mjs";
+import { coversMount } from "./lib/route-mount-cover.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const backendRoot = path.resolve(scriptDir, "..");
@@ -381,6 +382,7 @@ function subRegistrations(parent) {
       const first = node.arguments[0] && literalText(node.arguments[0]);
       uses.push({
         line: parsed.source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+        prefix: first ?? "*",
         gate: gateFromArgs(first == null ? [...node.arguments] : node.arguments.slice(1), parsed.source),
       });
     }
@@ -407,7 +409,7 @@ function subRegistrations(parent) {
         exportName: imported.exportName,
         prefix: normalizePath(parent.prefix, first),
         line: parent.line,
-        inheritedGate: [parent.inheritedGate ?? "", ...uses.filter((u) => u.line < line).map((u) => u.gate)].filter(Boolean).join(" + "),
+        inheritedGate: [parent.inheritedGate ?? "", ...uses.filter((u) => u.line < line && coversMount(u.prefix, first)).map((u) => u.gate)].filter(Boolean).join(" + "),
         subRouter: true,
       });
     }

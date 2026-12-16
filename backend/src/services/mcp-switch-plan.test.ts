@@ -156,7 +156,7 @@ describe("the switch plan is never reachable by the AI, and only from the admin'
   });
 
   it("not a write route the connector can propose or arm", async () => {
-    expect(matchRoute("POST", "/api/mcp-admin/admin/switch-plan")).toBeNull();
+    expect(matchRoute("POST", "/api/mcp-admin/admin/switch-plan")?.route.tier).toBe("never");
     expect(routeWritable("POST", "/api/mcp-admin/admin/switch-plan")).toBe(false);
     const filed: unknown[] = [];
     const out = await proposeRouteChange(

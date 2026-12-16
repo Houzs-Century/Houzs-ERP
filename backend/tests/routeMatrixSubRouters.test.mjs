@@ -30,3 +30,14 @@ test("the slot route and the newly inventoried merge routes are never-tier for t
   assert.equal(tier("/api/mcp-admin/admin/switch-plan"), "never");
   for (const p of ["/api/scm/mfg-products/merge/plan", "/api/scm/mfg-products/merge/apply", "/api/scm/mfg-products/merge/models/plan", "/api/scm/mfg-products/merge/models/apply"]) assert.equal(tier(p), "never", p);
 });
+
+test("only a parent gate covering the whole mount is inherited; a path-scoped one is not reported as protection", async () => {
+  const { coversMount } = await import("../scripts/lib/route-mount-cover.mjs");
+  assert.equal(coversMount("*", "/"), true);
+  assert.equal(coversMount("/*", "/merge"), true);
+  assert.equal(coversMount("/merge/*", "/merge"), true);
+  assert.equal(coversMount("/merge", "/merge/models"), true);
+  assert.equal(coversMount("/admin/switch-plan", "/"), false);
+  assert.equal(coversMount("/merge/plan", "/merge"), false);
+  assert.equal(coversMount("/mergex", "/merge"), false);
+});
