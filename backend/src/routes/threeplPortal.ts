@@ -75,7 +75,7 @@ app.post("/auth/forgot", async (c) => {
   const work = (async () => {
     const ask = await requestReset(db, { email: b.email, ip });
     if (!ask) return;
-    const threeplName = await db.query(`SELECT t.name FROM scm.threepl_users u JOIN scm.threepl_companies t ON t.id = u.threepl_company_id WHERE u.id = $1`, [ask.userId]);
+    const threeplName = await db.query(`SELECT t.name FROM scm.threepl_users u JOIN scm.threepl_companies t ON t.id = u.threepl_company_id WHERE u.id = $1 AND u.company_id = $2`, [ask.userId, ask.companyId]);
     const sent = await sendThreeplLink(env, {
       to: ask.email, name: ask.name, threeplName: String(threeplName[0]?.name ?? ""), companyId: ask.companyId,
       token: ask.token, kind: "reset", hours: RESET_LINK_HOURS,
