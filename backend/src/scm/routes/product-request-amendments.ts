@@ -149,16 +149,24 @@ async function applyToPco(c: Ctx, companyId: number, pcoId: string, amd: Row, ol
   const sb = c.get('supabase');
   const { data: pco, error: pErr } = await scopeToCompanyId(sb.from('purchase_consignment_orders').select('id, pc_number, purchase_location_id').eq('id', pcoId), companyId).maybeSingle();
   if (pErr || !pco) return { error: 'pco_not_found', message: pErr?.message ?? 'The PC Order of this request is not in the company you are working in.' };
+  const denied = await areaRefusal(c, 'scm.consignment.po_orders', 'PC Orders');
+  if (denied) return { error: 'pco_area_denied', message: `${pco.pc_number} could not be amended, so nothing was saved. ${denied}` };
   const lock = await pcoHasDownstream(sb, pcoId);
   if (lock) return lock;
   const { data: items, error: iErr } = await scopeToCompanyId(sb.from('purchase_consignment_order_items')
-    .select('id, item_code, qty, unit_price_sen, discount_sen').eq('purchase_consignment_order_id', pcoId), companyId).order('created_at').order('id');
+    .select('*').eq('purchase_consignment_order_id', pcoId), companyId).order('created_at').order('id');
   if (iErr) return { error: 'load_failed', message: iErr.message };
   const itemRows = items as Row[];
   const plan = planOrderChanges({ oldLines, newLines, orderItems: itemRows.map(orderItem), orderNo: String(pco.pc_number) });
   if (!plan.ok) return plan.refusal;
   const byId = new Map(itemRows.map((it) => [String(it.id), it]));
   const adds = plan.ops.filter((op): op is Extract<OrderOp, { kind: 'add' }> => op.kind === 'add');
+  // Each write pushes the step that undoes it; a failed write runs them newest first, so the PC Order is not left half-changed.
+  const undo: Array<() => PromiseLike<unknown>> = [];
+  const fail = async (message: string): Promise<Refusal> => {
+    for (const step of undo.reverse()) await step();
+    return { error: 'save_failed', message };
+  };
   if (adds.length > 0) {
     const inactive = await poInactivePickRefusal(sb, companyId, adds.map((a) => ({ materialKind: 'mfg_product', itemCode: a.itemCode })));
     if (inactive) return inactive;
@@ -166,24 +174,31 @@ async function applyToPco(c: Ctx, companyId: number, pcoId: string, amd: Row, ol
     const { data: skus, error: sErr } = await sb.from('mfg_products').select('code, name').eq('company_id', companyId).in('code', adds.map((a) => a.itemCode));
     if (sErr) return { error: 'load_failed', message: sErr.message };
     const names = new Map((skus as Row[]).map((s) => [String(s.code), String(s.name ?? s.code)]));
-    const { error } = await sb.from('purchase_consignment_order_items').insert(adds.map((a) => ({
+    const { data: inserted, error } = await sb.from('purchase_consignment_order_items').insert(adds.map((a) => ({
       company_id: companyId, purchase_consignment_order_id: pcoId, material_kind: 'mfg_product', item_code: a.itemCode,
       material_name: names.get(a.itemCode) ?? a.itemCode, qty: a.qty, unit_price_sen: a.unitPriceSen, line_total_sen: a.qty * a.unitPriceSen,
       discount_sen: 0, notes: a.remarks, uom: 'UNIT', warehouse_id: pco.purchase_location_id ?? null,
       ...lineIdentityFields(groupOf, { materialKind: 'mfg_product', itemCode: a.itemCode, variants: null, itemGroup: 'others' }, buildVariantSummary),
-    })));
-    if (error) return { error: 'save_failed', message: error.message };
+    }))).select('id');
+    if (error) return fail(error.message);
+    const addedIds = (inserted as Row[]).map((r) => String(r.id));
+    undo.push(() => scopeToCompanyId(sb.from('purchase_consignment_order_items').delete().in('id', addedIds), companyId));
   }
   for (const op of plan.ops) {
     if (op.kind === 'update') {
-      const discount = Number(byId.get(op.itemId)?.discount_sen ?? 0);
+      const before = byId.get(op.itemId) as Row;
+      const discount = Number(before.discount_sen ?? 0);
       const { error } = await scopeToCompanyId(sb.from('purchase_consignment_order_items')
         .update({ qty: op.qty, unit_price_sen: op.unitPriceSen, line_total_sen: op.qty * op.unitPriceSen - discount }).eq('id', op.itemId), companyId);
-      if (error) return { error: 'save_failed', message: error.message };
+      if (error) return fail(error.message);
+      undo.push(() => scopeToCompanyId(sb.from('purchase_consignment_order_items')
+        .update({ qty: before.qty, unit_price_sen: before.unit_price_sen, line_total_sen: before.line_total_sen }).eq('id', op.itemId), companyId));
     }
     if (op.kind === 'remove') {
+      const before = byId.get(op.itemId) as Row;
       const { error } = await scopeToCompanyId(sb.from('purchase_consignment_order_items').delete().eq('id', op.itemId), companyId);
-      if (error) return { error: 'save_failed', message: error.message };
+      if (error) return fail(error.message);
+      undo.push(() => sb.from('purchase_consignment_order_items').insert(before));
     }
   }
   await recomputePcoTotals(sb, pcoId);

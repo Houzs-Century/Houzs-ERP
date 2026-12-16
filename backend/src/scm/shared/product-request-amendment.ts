@@ -10,7 +10,7 @@ export type OrderOp =
   | { kind: 'update'; itemId: string; qty: number; unitPriceSen: number }
   | { kind: 'remove'; itemId: string }
   | { kind: 'add'; itemCode: string; qty: number; unitPriceSen: number; remarks: string | null };
-export type OrderPlan = { ok: true; ops: OrderOp[] } | { ok: false; refusal: { error: 'order_line_unmatched'; message: string } };
+export type OrderPlan = { ok: true; ops: OrderOp[] } | { ok: false; refusal: { error: 'order_line_unmatched' | 'order_line_unpriced'; message: string } };
 
 /** A request may be amended once approved, with or without its order. */
 export const canAmend = (s: ProductRequestStatus): boolean => s === 'APPROVED' || s === 'PCO_ISSUED' || s === 'PO_ISSUED';
@@ -20,16 +20,15 @@ const AMEND_TO: Record<PdrAmendmentAction, PdrAmendmentStatus> = { approve: 'APP
 export const nextAmendmentStatus = (s: PdrAmendmentStatus, a: PdrAmendmentAction): PdrAmendmentStatus | null =>
   s === 'REQUESTED' ? AMEND_TO[a] : null;
 
-/** Old request line id -> the order item it stands for: the k-th line of a code is the k-th order item of that code. */
+/** Old request line id -> the order item it stands for: same code and same qty first; a lone unclaimed item of that code is the fallback. */
 export function matchOrderItems(oldLines: readonly AmendLine[], orderItems: readonly OrderItem[]): Map<string, OrderItem> {
-  const seen = new Map<string, number>();
+  const claimed = new Set<string>();
   const matched = new Map<string, OrderItem>();
   for (const l of oldLines) {
     const code = l.item_code ?? '';
-    const k = seen.get(code) ?? 0;
-    seen.set(code, k + 1);
-    const hit = orderItems.filter((it) => (it.item_code ?? '') === code).at(k);
-    if (hit && l.id) matched.set(l.id, hit);
+    const free = orderItems.filter((it) => (it.item_code ?? '') === code && !claimed.has(it.id));
+    const hit = free.find((it) => it.qty === l.qty) ?? (free.length === 1 ? free[0] : undefined);
+    if (hit && l.id) { matched.set(l.id, hit); claimed.add(hit.id); }
   }
   return matched;
 }
@@ -50,7 +49,9 @@ export function planOrderChanges(a: { oldLines: readonly AmendLine[]; newLines: 
     ops.push(now ? { kind: 'update', itemId: item.id, qty: now.qty, unitPriceSen: now.unit_price_sen ?? item.unit_price_sen } : { kind: 'remove', itemId: item.id });
   }
   for (const l of a.newLines) {
-    if (!l.id) ops.push({ kind: 'add', itemCode: l.item_code ?? '', qty: l.qty, unitPriceSen: l.unit_price_sen ?? 0, remarks: l.remarks });
+    if (l.id) continue;
+    if (l.unit_price_sen == null) return { ok: false, refusal: { error: 'order_line_unpriced', message: `A new line for ${l.item_code ?? 'an item'} has no price, so ${a.orderNo} cannot be priced. Nothing was saved.` } };
+    ops.push({ kind: 'add', itemCode: l.item_code ?? '', qty: l.qty, unitPriceSen: l.unit_price_sen, remarks: l.remarks });
   }
   return { ok: true, ops };
 }
