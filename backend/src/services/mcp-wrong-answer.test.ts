@@ -17,7 +17,7 @@ describe("report_wrong_answer (owner 2026-12-16, phase 2 track W)", () => {
   it("files one hub ticket with the right fields, headers and key; limits, redaction, no leaks", async () => {
     const HUB_KEY = "hub_HC_" + "s3cr3tKEYs3cr3tKEYs3cr3tKEY";
     const NOW = new Date("2026-12-16T03:00:00Z");
-    const reporter: W.Reporter = { id: "990001", reporterId: "990001", name: "ZZTEST Agent", email: "zztest.agent@example.test", company: "HOUZS", department: "Service" };
+    const reporter: W.Reporter = { id: "990001", reporterId: "990001", name: "ZZTEST Agent", email: "zztest.agent@example.test", company: "ZZTESTCO", department: "Service" };
     type HubCall = { url: string; init: RequestInit & { headers: Record<string, string> }; body: Record<string, any> };
     type Answer = Error | { status: number; body: unknown };
     const fakeHub = (answer: (k: number) => Answer = () => ({ status: 201, body: { code: "HC-0042", status: "open" } })) => {
@@ -73,7 +73,7 @@ describe("report_wrong_answer (owner 2026-12-16, phase 2 track W)", () => {
       const h = c.init.headers;
       assert(h.Authorization === `Bearer ${HUB_KEY}`, "the system's existing hub key as a Bearer");
       assert(h["X-Reporter-Id"] === reporter.reporterId, "X-Reporter-Id is the person from the session");
-      assert(h["X-Person-Name"] === "ZZTEST Agent" && h["X-Person-Email"] === reporter.email && h["X-Person-Company"] === "HOUZS", "person name, email and company headers");
+      assert(h["X-Person-Name"] === "ZZTEST Agent" && h["X-Person-Email"] === reporter.email && h["X-Person-Company"] === reporter.company, "person name, email and company headers");
       assert(h["Content-Type"] === "application/json", "JSON body");
       const b = c.body;
       assert(b.type === "bug" && b.priority === "medium", "type bug, priority medium (owner defaults)");
@@ -208,12 +208,12 @@ describe("report_wrong_answer (owner 2026-12-16, phase 2 track W)", () => {
   });
 
   it("uses the company hub key exactly as IT Support does", () => {
-    const env = { IT_HUB_URL: "https://hub.example.test/", IT_HUB_API_KEY_HOUZS: " hub_HC_zztestkey " } as unknown as Env;
-    expect(hubConfigFor(env, "HOUZS")).toEqual({ base: "https://hub.example.test", key: "hub_HC_zztestkey" });
-    expect(hubConfigFor(env, "2990")).toBeNull();
+    const env = { IT_HUB_URL: "https://hub.example.test/", IT_HUB_API_KEY_ZZA: " hub_HC_zztestkey " } as unknown as Env;
+    expect(hubConfigFor(env, "ZZA")).toEqual({ base: "https://hub.example.test", key: "hub_HC_zztestkey" });
+    expect(hubConfigFor(env, "ZZB")).toBeNull();
     expect(hubConfigFor(env, null)).toBeNull();
-    expect(hubConfigFor(env, "houzs")).toBeNull();
-    expect(hubConfigFor({ IT_HUB_API_KEY_HOUZS: "k" } as unknown as Env, "HOUZS")).toBeNull();
+    expect(hubConfigFor(env, "zza")).toBeNull();
+    expect(hubConfigFor({ IT_HUB_API_KEY_ZZA: "k" } as unknown as Env, "ZZA")).toBeNull();
   });
 
   it("picks the reporter's company like the company context does", async () => {
@@ -224,11 +224,11 @@ describe("report_wrong_answer (owner 2026-12-16, phase 2 track W)", () => {
           all: async () => ({ results: q.includes("FROM companies") ? companies : [] }),
         }),
       }) as unknown as Env["DB"];
-    const two = [{ id: 1, code: "HOUZS" }, { id: 2, code: "2990" }];
-    expect(await reporterCompany(fakeDb(two, [1, 2]), 5, "2990", "erp.houzscentury.com")).toBe("2990");
-    expect(await reporterCompany(fakeDb(two, [1]), 5, "2990", "erp.houzscentury.com")).toBe("HOUZS");
-    expect(await reporterCompany(fakeDb(two, []), 5, null, "erp.houzscentury.com")).toBeNull();
-    expect(await reporterCompany(fakeDb([{ id: 1, code: "HOUZS" }], []), 5, null, "x")).toBe("HOUZS");
+    const two = [{ id: 1, code: "ZZA" }, { id: 2, code: "ZZB" }];
+    expect(await reporterCompany(fakeDb(two, [1, 2]), 5, "zzb", "erp.example.test")).toBe("ZZB");
+    expect(await reporterCompany(fakeDb(two, [1]), 5, "ZZB", "erp.example.test")).toBe("ZZA");
+    expect(await reporterCompany(fakeDb(two, []), 5, null, "erp.example.test")).toBeNull();
+    expect(await reporterCompany(fakeDb([{ id: 1, code: "ZZA" }], []), 5, null, "x")).toBe("ZZA");
     expect(await reporterCompany(fakeDb([], []), 5, null, "x")).toBeNull();
   });
 });
