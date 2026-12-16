@@ -499,6 +499,7 @@ export type RouteWriteDeps = {
   audit(e: AuditInput): Promise<void>;
   now(): number;
   approvalsUrl(): string;
+  recorded?(row: PendingAction, done: { route: CatalogRoute; tier: string; company: string | null; before: unknown; after: unknown; body: Obj }): Promise<void>;
 };
 
 const NEXT = "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes.";
@@ -682,6 +683,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const route = hit.route;
   const setting = settingsRefusal(route, hit.params);
   if (setting) return refuse(`Not done: ${setting}`, 403, "setting not allowlisted");
+  if (typeof p.undoOf === "string" && p.undoOf && !approvedInErp) return refuse("Not done: an undo runs only from your Approve click on the approval list in the ERP.", 403, "undo outside the ERP approval");
   const badBody = bodyRefusal(route, p.body);
   if (badBody) return refuse(badBody, 400, "body refused");
   const call = switchTierOf(route, p);
@@ -748,6 +750,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     actorId: deps.user.id,
     actorEmail: deps.user.email,
   });
+  await deps.recorded?.(row, { route, tier: call.tier, company, before, after, body });
   return { text: out.text, isError: false, status: res.status, note: "", target };
 }
 

@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import type { Env } from "../types";
 import { audit } from "../services/audit";
 import { applySwitchList, presetSwitches, readPlan, validateSwitchList, type Preset, type SwitchSet } from "../services/mcp-switch-plan";
-import { superAdminOnly } from "./mcp";
+import { listAiChanges } from "../services/mcp-undo";
+import { callerOf, ordinarySession, proposeUndoAs, superAdminOnly } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 
@@ -36,4 +37,17 @@ writeRoutes.post("/admin/switch-plan", async (c) => {
     await audit(c, { action: "ai_connector.switch", entityType: "ai_connector", entityId: ch.key, summary: `${ch.label} turned ${ch.to ? "on" : "off"}`, meta: { before: { [ch.label]: ch.from }, after: { [ch.label]: ch.to } } });
   }
   return c.json({ success: true, data: { changed: changes.length, plan: await readPlan(c.env.DB) } });
+});
+
+const UNDO_OWN_LOGIN = "Undo AI changes signed in with your own staff account, not through the AI Connector or as another user.";
+
+writeRoutes.get("/me/ai-changes", async (c) => {
+  if (!ordinarySession(c)) return c.json({ error: UNDO_OWN_LOGIN }, 403);
+  return c.json({ items: await listAiChanges(c.env.DB, c.get("user"), c.req.query("all") === "1") });
+});
+
+writeRoutes.post("/me/ai-changes/:id/undo", async (c) => {
+  if (!ordinarySession(c)) return c.json({ error: UNDO_OWN_LOGIN }, 403);
+  const r = await proposeUndoAs(callerOf(c), c.get("user").id, c.req.param("id"));
+  return r.ok ? c.json({ ok: true, approvalId: r.approvalId, message: r.text }, 202) : c.json({ error: r.text }, r.status as 400);
 });

@@ -41,7 +41,7 @@ const MODULE_COUNTS: Record<string, { normal: number; high: number; never: numbe
 );
 import { ALERT_THRESHOLDS, BRIEF_SETTINGS, DEFAULT_PREFS, parseBriefPrefs } from "../services/mcp-proactive";
 import { cronOrigin, getSubscription, recentTestBrief, saveSubscription, sendBriefFor, type Subscription } from "../services/mcp-proactive-run";
-import { callerOf, denyUnlessAdmin, isMcpAdmin, ordinarySession, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedAction, superAdminOnly } from "./mcp";
+import { callerOf, denyUnlessAdmin, isMcpAdmin, ordinarySession, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedRow, superAdminOnly } from "./mcp";
 import { alertsRoutes } from "./mcpAdmin-alerts";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
 import { qualityRoutes } from "./mcpAdmin-quality";
@@ -189,7 +189,7 @@ app.post("/me/approvals/:id/:decision{approve|reject}", async (c) => {
     return c.json({ ok: true, done: false, message: "Rejected. Nothing was changed." });
   }
   const sent = (await c.req.json().catch(() => ({}))) as { pdfBase64?: unknown };
-  const r = await runApprovedAction(callerOf(c), u.id, row, typeof sent.pdfBase64 === "string" ? sent.pdfBase64 : undefined);
+  const r = await runApprovedRow(callerOf(c), u.id, row, typeof sent.pdfBase64 === "string" ? sent.pdfBase64 : undefined);
   return c.json(r.ok ? { ok: true, done: true, message: r.text } : { error: r.text }, r.ok ? 200 : r.status >= 400 && r.status < 600 ? (r.status as 400) : 400);
 });
 

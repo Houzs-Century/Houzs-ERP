@@ -7,7 +7,7 @@ import { takeAwaitingApproval } from "../services/mcp-store";
 import { activeDelegationOf, decideAsDelegate, decisionsForOwner, delegatedWaiting, delegationsToMe, startDelegation, stopDelegation, type AuditFn, type Colleague } from "../services/mcp-delegation";
 import { everyoneApprovals, isSuperAdmin, stopOthers, SUPER_ADMIN_ONLY } from "../services/mcp-approval-oversight";
 import { postPersonalNotice } from "../services/personalNotice";
-import { adminOnly, callerOf, moneySightOf, runApprovedAction } from "./mcp";
+import { adminOnly, callerOf, moneySightOf, runApprovedRow } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 
@@ -49,7 +49,7 @@ approvalsRoutes.post("/me/approvals/bulk", async (c) => {
         return typeof r?.payload_json === "string" && /"attach"\s*:\s*\{/.test(r.payload_json);
       },
       take: (id, outcome) => takeAwaitingApproval(db, id, u.id, outcome),
-      run: (row) => runApprovedAction(callerOf(c), u.id, row),
+      run: (row) => runApprovedRow(callerOf(c), u.id, row),
       rejected: (id, summary) =>
         audit(c, { action: "ai_connector.write_rejected", entityType: "ai_connector", entityId: id, summary: `${u.name} rejected an AI change on the approval list (bulk): ${summary}`.slice(0, 500), meta: { via: "ai-connector", confirmationId: id, bulk: true } }),
     },
@@ -131,7 +131,7 @@ approvalsRoutes.post("/me/approvals/delegated/:id/:decision{approve|reject}", as
     {
       db,
       take: (ownerId, id, outcome) => takeAwaitingApproval(db, id, ownerId, outcome),
-      run: (row, ownerId) => runApprovedAction(callerOf(c), u.id, row, undefined, ownerId),
+      run: (row, ownerId) => runApprovedRow(callerOf(c), u.id, row, undefined, ownerId),
       audit: auditFor(c),
     },
     u,
