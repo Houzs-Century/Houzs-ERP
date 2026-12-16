@@ -10,7 +10,7 @@ import { DateField } from "../vendor/scm/components/DateField";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
 import type { AiConnectorViewer } from "./AiConnectorSlots";
 import { whenText } from "./AiConnectorApprovals";
-import { AiConnectorChanges } from "./AiConnectorUndo";
+import { AiConnectorChanges } from "./AiConnectorChanges";
 import { AiConnectorEveryone } from "./AiConnectorEveryone";
 import { AiChanges } from "./AiConnectorUndo";
 
