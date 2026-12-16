@@ -76,6 +76,9 @@ export function endOfDayMy(ymd: string, now: number): { ok: true; endsAt: string
   return { ok: true, endsAt: new Date(Date.parse(`${ymd}T00:00:00+08:00`) + 86_400_000).toISOString() };
 }
 
+/** The token id an Undo row carries (services/mcp-undo.ts UNDO_TOKEN_ID): an Undo runs through its own approve path, by the person only. */
+export const UNDO_TOKEN = "erp-undo";
+
 const NEVER_DELEGATED_PATH = /payment-vouchers|pv-lines|payroll|payslip|salary|salaries|wage|commission|pay-rules|trip-pay|\/hr\/(advances|allowances|penalties|hour-deductions|employees|kpi\/tiers|attendance$)/i;
 const NEVER_DELEGATED_REASON = /salary|payroll|payslip|penalt|bank account/i;
 
@@ -171,7 +174,7 @@ export function viewForDelegate(v: ApprovalView, blocked: string, sight: MoneySi
 }
 
 const WAITING_SQL = `SELECT id, kind, payload_json, summary, created_at, expires_at, used_at, outcome, outcome_note FROM mcp_pending_actions
-  WHERE user_id = ? AND kind = 'route' AND outcome = 'awaiting_approval' AND used_at IS NULL AND expires_at > ? ORDER BY created_at`;
+  WHERE user_id = ? AND kind = 'route' AND outcome = 'awaiting_approval' AND used_at IS NULL AND expires_at > ? AND (token_id IS NULL OR token_id <> '${UNDO_TOKEN}') ORDER BY created_at`;
 
 /** The owners' waiting changes this person may decide now as a stand-in: one hop, still waiting, handed-over kinds only. */
 export async function delegatedWaiting(db: Db, me: AuthUser, sight: MoneySight, nameOf: (id: number) => Promise<string>, now: number): Promise<DelegatedView[]> {
@@ -213,11 +216,12 @@ export type DecideOutcome = { ok: boolean; status: number; text: string };
  */
 export async function decideAsDelegate(deps: DecideDeps, me: AuthUser, id: string, decision: "approve" | "reject", now: number): Promise<DecideOutcome> {
   if (!/^mcpx_[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, status: 400, text: "Unknown approval." };
-  const row = await deps.db.prepare("SELECT user_id, kind, payload_json, summary, used_at, expires_at, outcome FROM mcp_pending_actions WHERE id = ?").bind(id).first<Obj>();
+  const row = await deps.db.prepare("SELECT user_id, kind, token_id, payload_json, summary, used_at, expires_at, outcome FROM mcp_pending_actions WHERE id = ?").bind(id).first<Obj>();
   const waiting = !!row && s(row.kind) === "route" && s(row.outcome) === "awaiting_approval" && !row.used_at && Date.parse(s(row.expires_at)) > now;
   if (!row || !waiting) return { ok: false, status: 404, text: "This change is no longer waiting." };
   const ownerId = Number(row.user_id);
   if (ownerId === me.id) return { ok: false, status: 400, text: "This is your own change: decide it in your own list." };
+  if (s(row.token_id) === UNDO_TOKEN) return { ok: false, status: 403, text: "Only the person themselves can decide this: an Undo is never handed over." };
   const d = await activeDelegationOf(deps.db, ownerId, now);
   if (!d || d.delegateId !== me.id) return { ok: false, status: 403, text: "You are not approving for this person (the hand-over was stopped or has ended)." };
   let payload: unknown;

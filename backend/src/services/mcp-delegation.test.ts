@@ -46,13 +46,13 @@ function fakeDb() {
             r.stopped_by = a[1];
             return { delegate_id: r.delegate_id } as T;
           }
-          if (q.startsWith("SELECT user_id, kind, payload_json")) return (actions.find((r) => r.id === a[0]) ?? null) as T;
+          if (q.startsWith("SELECT user_id, kind, token_id, payload_json")) return (actions.find((r) => r.id === a[0]) ?? null) as T;
           throw new Error(`first ${q}`);
         },
         async all<T>() {
           if (q.includes("FROM mcp_approval_delegations WHERE delegate_id = ?")) return { results: delegations.filter((r) => r.delegate_id === a[0] && active(r, String(a[1]))) as T[] };
           if (q.includes("FROM mcp_pending_actions WHERE user_id = ? AND kind = 'route' AND outcome = 'awaiting_approval'"))
-            return { results: actions.filter((r) => r.user_id === a[0] && r.outcome === "awaiting_approval" && r.used_at === null && String(r.expires_at) > String(a[1])) as T[] };
+            return { results: actions.filter((r) => r.user_id === a[0] && r.outcome === "awaiting_approval" && r.used_at === null && String(r.expires_at) > String(a[1]) && (q.includes("token_id <> 'erp-undo'") ? r.token_id !== "erp-undo" : true)) as T[] };
           throw new Error(`all ${q}`);
         },
         async run() {
@@ -266,6 +266,16 @@ describe("the stand-in's Approve / Reject", () => {
     expect((await decideAsDelegate(d, user(ME, ["*"]), "mcpx_mine", "approve", NOW)).status).toBe(400);
     expect((await decideAsDelegate(d, user(ME, ["*"]), "mcpx_x", "approve", NOW)).status).toBe(403);
     expect(calls).toEqual([]);
+  });
+
+  it("an Undo row is never decided by a stand-in, approve or reject, and is not listed for them", async () => {
+    const db = fakeDb();
+    await handedOver(db);
+    db.actions.push(action("mcpx_undo", ASSR(), { token_id: "erp-undo" }));
+    const { d, calls } = deps(db);
+    for (const dec of ["approve", "reject"] as const) expect(await decideAsDelegate(d, user(ME, ["*"]), "mcpx_undo", dec, NOW)).toMatchObject({ ok: false, status: 403 });
+    expect(calls).toEqual([]);
+    expect(await delegatedWaiting(asDb(db), user(ME, ["*"]), SEES_ALL, async () => "", NOW)).toEqual([]);
   });
 
   it("reject needs no permission, takes once and audits both people", async () => {
