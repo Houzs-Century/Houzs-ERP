@@ -75,3 +75,19 @@ export function maskHiddenMoney(summary: Obj, families: readonly MoneyFamily[]):
   const value = walk(summary, 0) as Obj;
   return { value: seen.masked ? { ...value, moneyNote: HIDDEN_MONEY_NOTE } : value, masked: seen.masked };
 }
+
+/** Wrap a quick answer's reads: note the keys redactMoney masked, then mask the matching money in the answer built from them (sales_summary, delivery_summary). */
+export function maskingReads<R extends { ok: boolean; value?: unknown }, Q>(read: (path: string, query: Q) => Promise<R>): { read: (path: string, query: Q) => Promise<R>; mask: (body: unknown) => unknown } {
+  const masked = new Set<string>();
+  return {
+    read: async (path, query) => {
+      const r = await read(path, query);
+      if (r.ok) maskedKeysIn(r.value, masked);
+      return r;
+    },
+    mask: (body) => {
+      const families = hiddenFamilies(masked);
+      return families.length && isObj(body) ? maskHiddenMoney(body, families).value : body;
+    },
+  };
+}
