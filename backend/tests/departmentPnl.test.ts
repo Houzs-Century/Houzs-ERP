@@ -125,7 +125,9 @@ const world = (over: Record<string, Row[]> = {}) => fakeSb({
 });
 
 
-function harness(sb: ReturnType<typeof world>, perms: string[] = ['scm.payment_voucher.post']) {
+/* A shop's Performance asks public.projects for its showrooms: here it has none (tests/departmentShowrooms.test.ts has). */
+const NO_PROJECTS = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } };
+function harness(sb: ReturnType<typeof world>, perms: string[] = ['scm.payment_voucher.post'], env: object = {}) {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('supabase' as never, sb as never);
@@ -144,7 +146,7 @@ function harness(sb: ReturnType<typeof world>, perms: string[] = ['scm.payment_v
   app.put('/departments/rate', saveDepartmentRateHandler as never);
   app.put('/departments/rebates', saveSupplierRebatesHandler as never);
   app.get('/forecast/departments', forecastDepartmentsHandler as never);
-  const get = async (path: string) => { const r = await app.request(path); return { status: r.status, body: await r.json() as any }; };
+  const get = async (path: string) => { const r = await app.request(path, undefined, env); return { status: r.status, body: await r.json() as any }; };
   const putAt = async (path: string, body: unknown) => {
     const r = await app.request(path, { method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
     return { status: r.status, body: await r.json() as any };
@@ -235,7 +237,7 @@ describe('GET /departments/all — the Overall P&L\'s rows, a column per departm
   });
 
   test("a shop's departments: the Showroom sells and pays G&A only, on its orders or as booked", async () => {
-    const h = harness(world({ acc_department_settings: [{ company_id: CO, ga_share_bp: 800, plan: SHOP_PLAN }] }));
+    const h = harness(world({ acc_department_settings: [{ company_id: CO, ga_share_bp: 800, plan: SHOP_PLAN }] }), undefined, NO_PROJECTS);
     const { body } = await h.get(`/departments/all${SEP}`);
     expect(body.departments.map((x: any) => [x.key, x.view])).toEqual([['showroom', 'dept'], ['ga', 'ga']]);
     expect(body.columns.map((x: any) => x.key)).toEqual(['showroom', 'ga', 'none']);

@@ -35,12 +35,15 @@ const who = (c: Ctx): string | null =>
 const failed = (e: unknown): string => String((e as { message?: string })?.message ?? e);
 
 type Sb = Parameters<typeof loadSums>[0];
+/** An order of the window, with the project it is linked to and the place it was sold at: what tells a
+    company's showrooms apart on the Department P&L (owner 2026-12-16). */
+export type WindowOrder = PerfOrder & { project_id: number | null; venue: string | null };
 export type PerfSources = {
   sums: (from: string | null, to: string | null) => Promise<{ ok: true; sums: SumRow[] } | { ok: false; reason: string }>;
   accounts: () => Promise<{ ok: true; accounts: AccountRow[] } | { ok: false; reason: string }>;
   layout: () => Promise<({ ok: true } & ResolvedLayout) | { ok: false; reason: string }>;
   settings: () => Promise<{ ok: true; settings: PerformanceSettings } | { ok: false; reason: string }>;
-  orders: (from: string, to: string) => Promise<{ ok: true; orders: PerfOrder[] } | { ok: false; reason: string }>;
+  orders: (from: string, to: string) => Promise<{ ok: true; orders: WindowOrder[] } | { ok: false; reason: string }>;
   lines: (docNos: string[]) => Promise<{ ok: true; lines: PerfLine[] } | { ok: false; reason: string }>;
   rateAccount: (code: string) => Promise<{ ok: true; account: { code: string; name: string } | null } | { ok: false; reason: string }>;
   /** The commission bills on the prepayment and what the release booked (owner 2026-11-25); null facts = none kept. */
@@ -58,13 +61,13 @@ export const perfDbSources = (sb: Sb, companyId: number, layoutIds: number[]): P
   layout: () => resolveLayout(sb, layoutIds, 'performance'),
   settings: () => loadPerformanceSettings(sb, companyId),
   orders: async (from, to) => {
-    const sos = await paginateAll<PerfOrder>((f, t) =>
+    const sos = await paginateAll<WindowOrder>((f, t) =>
       sb.from('mfg_sales_orders')
-        .select('doc_no, so_date, status, delivery_fee_sen')
+        .select('doc_no, so_date, status, delivery_fee_sen, project_id, venue')
         .eq('company_id', companyId).gte('so_date', from).lte('so_date', to)
         .order('so_date').order('doc_no').range(f, t));
     if (sos.error) return { ok: false, reason: failed(sos.error) };
-    return { ok: true, orders: (sos.data ?? []) as PerfOrder[] };
+    return { ok: true, orders: sos.data ?? [] };
   },
   lines: async (docNos) => {
     const its = await chunkIn<PerfLine>(docNos, (batch, f, t) =>
@@ -217,9 +220,50 @@ export async function buildPerformanceMonths(companyId: number, from: string, to
   if (!first || !last) return { ok: true, months: [] };
   const w = await windowPerfSources(db, first.from, last.to);
   if (!w.ok) return { ok: false, reason: w.reason };
+  return monthsOf(companyId, months, w.src);
+}
+
+/** The months' figures, and the same over the orders of each of `keys` alone (`keysOf`: the ones an order counts
+    under), the window read once (owner 2026-12-16: a company's showrooms told apart). The commission bills are
+    the company's, no key's. */
+export async function buildPerformanceMonthsBy(
+  companyId: number, from: string, to: string, db: PerfSources, keys: readonly string[], keysOf: (o: WindowOrder) => readonly string[],
+): Promise<{ ok: true; months: PerformanceMonth[]; by: Map<string, PerformanceMonth[]> } | { ok: false; reason: string }> {
+  const months = monthsBetween(from, to);
+  const first = months.at(0);
+  const last = months.at(-1);
+  if (!first || !last) return { ok: true, months: [], by: new Map(keys.map((k) => [k, []] as const)) };
+  const w = await windowPerfSources(db, first.from, last.to);
+  if (!w.ok) return { ok: false, reason: w.reason };
+  const summed = new Map<string, ReturnType<PerfSources['sums']>>();
+  const src: PerfSources = {
+    ...w.src,
+    sums: (f, t) => {
+      const key = `${String(f)}|${String(t)}`;
+      const got = summed.get(key) ?? w.src.sums(f, t);
+      summed.set(key, got);
+      return got;
+    },
+  };
+  const whole = await monthsOf(companyId, months, src);
+  if (!whole.ok) return whole;
+  const by = new Map<string, PerformanceMonth[]>();
+  for (const key of keys) {
+    const own = await monthsOf(companyId, months, {
+      ...src,
+      orders: async (f, t) => { const r = await src.orders(f, t); return r.ok ? { ok: true, orders: r.orders.filter((o) => keysOf(o).includes(key)) } : r; },
+      commission: () => Promise.resolve({ ok: true, facts: null }),
+    });
+    if (!own.ok) return own;
+    by.set(key, own.months);
+  }
+  return { ok: true, months: whole.months, by };
+}
+
+async function monthsOf(companyId: number, months: ReturnType<typeof monthsBetween>, src: PerfSources): Promise<{ ok: true; months: PerformanceMonth[] } | { ok: false; reason: string }> {
   const out: PerformanceMonth[] = [];
   for (const m of months) {
-    const r = await buildPerformance(companyId, m.from, m.to, w.src);
+    const r = await buildPerformance(companyId, m.from, m.to, src);
     if (!r.ok) return { ok: false, reason: `${m.month}: ${r.reason}` };
     const p = r.report;
     out.push({
