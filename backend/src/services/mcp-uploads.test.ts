@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+import { attachmentFileError } from "./mcp-file-checks";
+import { registerUploadTarget, UPLOAD_KIND, uploadBody, uploadTargetOf, type UploadTarget } from "./mcp-upload-targets";
+import { proposeUpload } from "./mcp-uploads";
+import { confirmRouteAction, needsErpApproval, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import { routeWritable } from "./mcp-route-catalog";
+import { admitMcpWrite, armAction, ROUTE_KIND } from "./mcp-inner";
+import type { AuthUser } from "./auth";
+import type { AuditInput } from "./audit";
+import type { ModuleSwitches, PendingAction } from "./mcp-store";
+
+const ascii = (s: string): number[] => [...s].map((ch) => ch.charCodeAt(0));
+const b64 = (bytes: number[]): string => btoa(String.fromCharCode(...bytes));
+const chunk = (type: string, data: number[]): number[] => [(data.length >>> 24) & 255, (data.length >>> 16) & 255, (data.length >>> 8) & 255, data.length & 255, ...ascii(type), ...data, 0, 0, 0, 0];
+const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]), ...chunk("IDAT", [1, 2, 3]), ...chunk("IEND", [])];
+const PNG = b64(PNG_BYTES);
+const pdfOf = (body: string): string => b64([...ascii(`%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R ${body} >> endobj\n%%EOF\n`)]);
+const EXE = b64([...ascii("MZ"), ...new Array<number>(60).fill(4)]);
+
+const ZZ_TARGET: UploadTarget = {
+  key: "zztest-photo",
+  label: "ZZTEST photo on a service case",
+  module: "service-cases",
+  permission: "service_cases.write",
+  method: "PUT",
+  pattern: /^\/api\/assr\/[^/]+\/attachments$/,
+  path: (id) => `/api/assr/${encodeURIComponent(id)}/attachments`,
+  before: (id) => `/api/assr/${encodeURIComponent(id)}`,
+  as: "raw",
+};
+registerUploadTarget(ZZ_TARGET);
+
+const user = (perms: string[]): AuthUser => ({ id: 9, email: "zztest@houzs.test", name: "ZZTEST Staff", status: "active", permissions: perms, permissions_set: new Set(perms), company: "HOUZS" }) as unknown as AuthUser;
+const switchesWith = (high: boolean): ModuleSwitches => Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high }]));
+
+type Seen = { rows: PendingAction[]; writes: { path: string; upload: boolean }[]; audits: AuditInput[] };
+function deps(u: AuthUser, seen: Seen, high = true): RouteWriteDeps {
+  return {
+    user: u,
+    read: async () => ({ ok: true, status: 200, value: { id: 101 } }),
+    switches: async () => ({ master: true, modules: switchesWith(high) }),
+    createPending: async (payload, summary) => {
+      seen.rows.push({ id: `mcpx_${seen.rows.length + 1}`, kind: "route", payload, summary });
+      return `mcpx_${seen.rows.length}`;
+    },
+    finish: async () => undefined,
+    write: async (_id, _m, path, _b, _c, upload) => {
+      seen.writes.push({ path, upload: !!upload });
+      return { status: 200, body: { ok: true } };
+    },
+    audit: async (e) => {
+      seen.audits.push(e);
+    },
+    now: () => Date.parse("2026-12-17T00:00:00Z"),
+    approvalsUrl: () => "https://zztest.invalid/ai-connector?approvals=1",
+  };
+}
+const newSeen = (): Seen => ({ rows: [], writes: [], audits: [] });
+const req = (b: string, mime = "image/png", fileName = "zztest.png") => ({ target: "zztest-photo", id: "101", company: "HOUZS", file: { fileName, mime, b64: b } });
+
+describe("upload extension point: the file checks", () => {
+  it("passes a real PNG and a plain PDF; refuses a program, a wrong type, active PDF content and data hidden after the image", () => {
+    expect(attachmentFileError("image/png", PNG, "zztest.png")).toBeNull();
+    expect(attachmentFileError("application/pdf", pdfOf(""), "zztest.pdf")).toBeNull();
+    expect(attachmentFileError("application/pdf", pdfOf(""), "zztest.pdf", true)).toMatch(/photos only/);
+    expect(attachmentFileError("image/png", EXE, "zztest.png")).toMatch(/program/);
+    expect(attachmentFileError("image/png", PNG, "zztest.exe")).toMatch(/program or script/);
+    expect(attachmentFileError("image/jpeg", PNG, "zztest.jpg")).toMatch(/not the image\/jpeg/);
+    expect(attachmentFileError("application/pdf", pdfOf("/OpenAction 3 0 R"), "zztest.pdf")).toMatch(/active content/);
+    expect(attachmentFileError("application/pdf", pdfOf("/J#61vaScript (x)"), "zztest.pdf")).toMatch(/active content/);
+    expect(attachmentFileError("image/png", b64([...PNG_BYTES, 1, 2, 3]), "zztest.png")).toMatch(/hidden after the end/);
+  });
+});
+
+describe("upload extension point: targets and the write fence", () => {
+  it("a target key registers once; only its own method and path match", () => {
+    expect(() => registerUploadTarget(ZZ_TARGET)).toThrow(/twice/);
+    expect(uploadTargetOf("PUT", "/api/assr/101/attachments")?.key).toBe("zztest-photo");
+    expect(uploadTargetOf("POST", "/api/assr/101/attachments")).toBeNull();
+    expect(uploadTargetOf("PUT", "/api/assr/101/attachments/thumb")).toBeNull();
+  });
+
+  it("the upload route stays closed to route writes; an armed upload is admitted only on a target's path, once", () => {
+    expect(routeWritable("PUT", "/api/assr/101/attachments")).toBe(false);
+    const now = Date.parse("2026-12-17T00:00:00Z");
+    armAction("zz1", ROUTE_KIND, "tok", "PUT", "/api/assr/101/attachments", now);
+    expect(admitMcpWrite({ method: "PUT", path: "/api/assr/101/attachments", actionId: "zz1", tokenId: "tok", now })).toBe(false);
+    armAction("zz2", UPLOAD_KIND, "tok", "PUT", "/api/assr/101/attachments", now);
+    expect(admitMcpWrite({ method: "PUT", path: "/api/assr/101/attachments", actionId: "zz2", tokenId: "tok", now })).toBe(true);
+    expect(admitMcpWrite({ method: "PUT", path: "/api/assr/101/attachments", actionId: "zz2", tokenId: "tok", now })).toBe(false);
+    armAction("zz3", UPLOAD_KIND, "tok", "PUT", "/api/assr/101", now);
+    expect(admitMcpWrite({ method: "PUT", path: "/api/assr/101", actionId: "zz3", tokenId: "tok", now })).toBe(false);
+  });
+
+  it("builds the body in the route's own shape", () => {
+    const raw = uploadBody(ZZ_TARGET, { fileName: "zztest.png", mime: "image/png", b64: PNG });
+    expect(raw.contentType).toBe("image/png");
+    expect((raw.body as Uint8Array).length).toBe(PNG_BYTES.length);
+    const json = uploadBody({ ...ZZ_TARGET, as: "json", field: "photo" }, { fileName: "zztest.png", mime: "image/png", b64: PNG });
+    expect(JSON.parse(json.body as string)).toEqual({ photo: `data:image/png;base64,${PNG}`, fileName: "zztest.png" });
+    const form = uploadBody({ ...ZZ_TARGET, as: "multipart" }, { fileName: "zztest.png", mime: "image/png", b64: PNG });
+    expect(form.contentType).toBeNull();
+    expect(form.body).toBeInstanceOf(FormData);
+  });
+});
+
+describe("upload extension point: propose, then only the person's ERP Approve runs it", () => {
+  it("refuses an unknown target, a bad file, the module's high-risk switch off and a missing permission; nothing is filed", async () => {
+    const seen = newSeen();
+    expect((await proposeUpload(deps(user(["*"]), seen), { ...req(PNG), target: "zztest-none" })).status).toBe(404);
+    expect((await proposeUpload(deps(user(["*"]), seen), req(EXE))).status).toBe(400);
+    expect((await proposeUpload(deps(user(["*"]), seen, false), req(PNG))).status).toBe(403);
+    expect((await proposeUpload(deps(user(["service_cases.read"]), seen), req(PNG))).status).toBe(403);
+    expect(seen.rows).toEqual([]);
+  });
+
+  it("files a high-tier proposal that needs the ERP Approve; confirm from the chat runs nothing; the Approve runs ONE upload, audited without the bytes", async () => {
+    const seen = newSeen();
+    const out = await proposeUpload(deps(user(["service_cases.write"]), seen), req(PNG));
+    expect(out.isError).toBe(false);
+    expect(JSON.parse(out.text).tier).toBe("high");
+    const row = seen.rows[0];
+    expect(needsErpApproval(row)).toBe(true);
+    const chat = await confirmRouteAction(deps(user(["service_cases.write"]), seen), row, "zz-client", false);
+    expect(chat.isError).toBe(true);
+    expect(seen.writes).toEqual([]);
+    const approved = await confirmRouteAction(deps(user(["service_cases.write"]), seen), row, "erp-approval", true);
+    expect(approved.isError).toBe(false);
+    expect(seen.writes).toEqual([{ path: "/api/assr/101/attachments", upload: true }]);
+    const done = seen.audits.find((a) => a.action === "ai_connector.write");
+    expect(done?.meta).toMatchObject({ upload: "zztest-photo", tier: "high", file: { name: "zztest.png", mime: "image/png" } });
+    expect(JSON.stringify(seen.audits)).not.toContain(PNG);
+  });
+
+  it("a row whose path was changed after propose is refused at the Approve", async () => {
+    const seen = newSeen();
+    await proposeUpload(deps(user(["*"]), seen), req(PNG));
+    const row = { ...seen.rows[0], payload: { ...seen.rows[0].payload, path: "/api/assr/202/attachments" } };
+    const out = await confirmRouteAction(deps(user(["*"]), seen), row, "erp-approval", true);
+    expect(out.isError).toBe(true);
+    expect(seen.writes).toEqual([]);
+  });
+});
