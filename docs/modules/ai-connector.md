@@ -102,6 +102,8 @@ Staff ask Claude / ChatGPT / any remote-MCP app about the ERP with their OWN log
 | H7 | I am new in purchasing, what do I learn first? | `onboarding {role}` | none |
 | R1 | My morning report / finance / purchasing / outlet / after-sales / HR review | prompts `owner_morning_report` ... `hr_today` | the tools each prompt names |
 Money in every answer follows the endpoint's own gate and `redactMoney`; nothing is shown that the person's ERP login does not show.
+
+Usage vs AI coverage (2026-12-17, ported from Hookka): `node backend/scripts/mcp-usage-coverage.mjs <usage.json> [--min 5]` takes a change-log summary or audit rows (GET /api/audit pages, `scm.entity_audit_log` rows) and lists, per module x action, (1) used often and the AI can do it (catalog tier normal / high), (2) used often but every matching route is tier never for a reason that is not a hard rule (delete, sign-in, passwords, PINs, 2FA, tokens and public links, devices, file upload, the AI's own switches, who-may-do-what, staff accounts, payment details): candidates to open up, and (3) used with no catalog route. Counts only, no document, person or amount. Tests `tests/mcpUsageCoverage.test.mjs`.
 - One token check per lookup: the door (`app.post("/")`) verifies the token and `rememberVerified` keeps that identity for 15 s per isolate; `middleware/auth.ts` reuses it for that tool call's inner GETs (`recallVerified`) instead of resolving the token again. A new request is always checked at the door.
 - Leak check (admin): runs every parameter-free GET as one approved staff account and lists which money / people field names reach them. Names only, never values. Its token is revoked when the page finishes.
 
