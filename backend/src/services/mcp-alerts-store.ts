@@ -251,6 +251,12 @@ export async function lastRuns(q: SqlRead, days: number): Promise<{ day: string;
   return r.map((x) => ({ day: s(x, "day"), people: n(x, "people"), sent: n(x, "sent"), deferred: n(x, "deferred"), hidden: n(x, "hidden") }));
 }
 
+/** Every company (id and code), for my_alerts without a company: the person's own grants then pick theirs. */
+export async function allCompanies(q: SqlRead): Promise<{ id: number; code: string }[]> {
+  const rows = await q("SELECT id, code FROM companies ORDER BY id", []);
+  return rows.map((r) => ({ id: n(r, "id"), code: String(r.code ?? n(r, "id")) })).filter((r) => r.id > 0);
+}
+
 /** The company id for a code (HOUZS / 2990), or null. */
 export async function companyIdOf(q: SqlRead, code: string): Promise<number | null> {
   const r = await q("SELECT id FROM companies WHERE lower(code) = lower(?) LIMIT 1", [code]);

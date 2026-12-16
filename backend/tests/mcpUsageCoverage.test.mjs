@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { coverage, HARD_RULE, matchRoutes, print, usageRows, verbOf } from "../scripts/mcp-usage-coverage.mjs";
+import { coverage, HARD_PATH, HARD_RULE, hardRule, matchRoutes, print, usageRows, verbOf } from "../scripts/mcp-usage-coverage.mjs";
 
 const ROUTES = [
   { method: "POST", path: "/api/scm/mfg-sales-orders", module: "sales-orders", tier: "high", reason: "" },
@@ -50,4 +50,25 @@ test("sorts usage into AI can do it / candidates to open / no route; a hard rule
 test("runs against the real catalog", () => {
   const r = coverage([{ resource: "sales-orders", action: "create", n: 10 }]);
   expect(r.aiCan.length + r.openUp.length + r.noRoute.length).toBeGreaterThan(0);
+});
+
+test("a hard rule is told by method and path first, then by the reason", () => {
+  const r = (method, path, reason = "a manual push or sync to another system") => ({ method, path, reason, tier: "never" });
+  expect(hardRule(r("DELETE", "/api/scm/notes/:id"))).toBe(true);
+  for (const p of ["/api/auth/login", "/api/users/:id/password", "/api/branding", "/api/scm/suppliers/:id/bank", "/api/scm/do/:id/send-to-customer", "/api/mcp-admin/switches", "/api/meetings/:id/share-link", "/api/scm/files/upload"]) expect(hardRule(r("POST", p)), p).toBe(true);
+  expect(hardRule(r("POST", "/api/scm/autocount-outbox/push"))).toBe(false);
+  for (const reason of ["the supplier's bank account", "sends a message or document outside the company", "sends email: only propose_email"]) expect(HARD_RULE.test(reason), reason).toBe(true);
+  expect(HARD_PATH.test("/api/scm/mfg-sales-orders/:id")).toBe(false);
+  expect(hardRule({ method: "POST", path: "/api/meetings/meetings/:id/:act{cancel|start|end}", reason: "notifies outside guests by email (review 2026-12-15)" })).toBe(true);
+  expect(hardRule({ method: "PUT", path: "/api/pos-admin/events/:projectId", reason: "POS event setup: replaces the event's cashiers, items and prices (review 2026-12-15)" })).toBe(true);
+  const rows = [{ resource: "suppliers", action: "update", n: 20 }];
+  const routes = [{ method: "PATCH", path: "/api/scm/suppliers/:id/bank", module: "suppliers", tier: "never", reason: "reworded: a supplier field" }];
+  expect(coverage(rows, { min: 5, routes }).openUp).toEqual([]);
+});
+
+test("on the real catalog, the meeting cancel / start / end and the POS event setup are never candidates", () => {
+  const r = coverage([{ resource: "meetings", action: "cancel", n: 50 }, { resource: "meetings", action: "start", n: 50 }, { resource: "pos-admin", action: "update", n: 50 }], { min: 5 });
+  const open = r.openUp.flatMap((e) => e.routes).join("\n");
+  expect(open).not.toContain("/api/meetings/meetings/:id/:act");
+  expect(open).not.toContain("PUT /api/pos-admin/events/:projectId");
 });

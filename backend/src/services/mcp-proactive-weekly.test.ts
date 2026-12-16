@@ -108,11 +108,11 @@ describe("gathering and storing", () => {
 });
 
 describe("weekly report routes", () => {
-  const app = (admin: boolean, origin: string | undefined, rows: Row[]) => {
+  const app = (admin: boolean | "manage", origin: string | undefined, rows: Row[]) => {
     const { db } = fakeDb(() => ({ all: rows }));
     const a = new Hono<{ Bindings: Env }>();
     a.use("*", async (c, next) => {
-      c.set("user", { id: 7, name: "ZZTEST", permissions_set: new Set(admin ? ["*"] : []), permissions: admin ? ["*"] : [] } as unknown as AuthUser);
+      c.set("user", { id: 7, name: "ZZTEST", permissions_set: new Set(admin === true ? ["*"] : admin ? ["ai_connector.manage"] : []), permissions: admin === true ? ["*"] : admin ? ["ai_connector.manage"] : [] } as unknown as AuthUser);
       if (origin) c.set("sessionOrigin", origin);
       await next();
     });
@@ -124,6 +124,8 @@ describe("weekly report routes", () => {
   it("staff read the numbers, the admin the full text", async () => {
     const staff = app(false, undefined, [row]);
     expect(await (await staff.a.request("/me/weekly-report", {}, staff.env)).json()).toEqual({ full: false, reports: [{ weekStart: "2026-12-07", createdAt: "2026-12-14T01:00:00Z", full: false, text: "STAFF TEXT" }] });
+    const manage = app("manage", undefined, [row]);
+    expect(((await (await manage.a.request("/me/weekly-report", {}, manage.env)).json()) as { full: boolean }).full).toBe(false);
     const admin = app(true, undefined, [row]);
     const body = (await (await admin.a.request("/me/weekly-report", {}, admin.env)).json()) as { reports: { text: string }[] };
     expect(body.reports[0].text).toBe("ADMIN TEXT");
@@ -132,6 +134,7 @@ describe("weekly report routes", () => {
   it("the manual build needs the admin, a person and the secret", async () => {
     const run = (x: ReturnType<typeof app>, secret: string) => x.a.request("/admin/weekly-report/run", { method: "POST", headers: { [ALERTS_RUN_HEADER]: secret } }, x.env);
     expect((await run(app(false, undefined, []), RUN_KEY)).status).toBe(403);
+    expect((await run(app("manage", undefined, []), RUN_KEY)).status).toBe(403);
     expect((await run(app(true, "mcp", []), RUN_KEY)).status).toBe(403);
     expect((await run(app(true, undefined, []), "wrong-secret-0000000")).status).toBe(403);
   });

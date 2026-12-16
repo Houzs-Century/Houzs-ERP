@@ -1,5 +1,6 @@
 import type { ToolRegisterCtx, ToolServer } from "./mcp-tool-slots";
 import { myAlertsAnswer } from "./mcp-alerts-run";
+import { PROPOSE_FROM_DOCUMENT_TOOL, proposeFromDocument } from "./mcp-doc-intake";
 
 /** The my_alerts tool definition (read-only). */
 export const MY_ALERTS_TOOL = {
@@ -14,4 +15,5 @@ export const MY_ALERTS_TOOL = {
 /** Registers the AI Connector tools of the proactive work area. Called once by routes/mcp.ts. */
 export function registerProactiveTools(server: ToolServer, _ctx: ToolRegisterCtx): void {
   server.tool(MY_ALERTS_TOOL, (deps) => myAlertsAnswer(deps));
+  server.tool(PROPOSE_FROM_DOCUMENT_TOOL, (deps, _name, args) => proposeFromDocument(deps, args));
 }
