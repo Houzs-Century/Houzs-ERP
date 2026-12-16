@@ -172,10 +172,11 @@ export function BulkBar({ ids, busy, onBulk }: { ids: string[]; busy: boolean; o
 }
 
 /** One change: title, module / risk / company / state, the before -> after per field, then Approve / Reject while it waits. */
-export function ApprovalCard({ it, busy, onDecide, now }: { it: ApprovalItem; busy: boolean; onDecide: (decision: "approve" | "reject") => void; now: number }) {
+/** Title, badges, the Field / Before / After table and the summary lines of one change. */
+export function ApprovalBody({ it }: { it: ApprovalItem }) {
   const st = STATE_LABEL[it.state];
   return (
-    <div className="space-y-3">
+    <>
       <div className="space-y-1.5">
         <p className="break-words text-sm font-semibold text-ink">{it.title}</p>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -226,6 +227,14 @@ export function ApprovalCard({ it, busy, onDecide, now }: { it: ApprovalItem; bu
       )}
       {it.blocked && <p className="text-xs text-ink-secondary">You can&apos;t approve this: the ERP requires {it.blocked}, which you don&apos;t hold. Its values are not shown to you. You can still reject it.</p>}
       {it.lines.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{it.lines.join("\n")}</pre>}
+    </>
+  );
+}
+
+export function ApprovalCard({ it, busy, onDecide, now }: { it: ApprovalItem; busy: boolean; onDecide: (decision: "approve" | "reject") => void; now: number }) {
+  return (
+    <div className="space-y-3">
+      <ApprovalBody it={it} />
       {it.state === "waiting" ? (
         <>
           <p className="text-xs text-ink-muted">Expires in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</p>

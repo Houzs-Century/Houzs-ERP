@@ -5,7 +5,9 @@ import { audit } from "../services/audit";
 import { approvalCounts, approvalHistory, BULK_MAX, bulkDecide, bulkIds } from "../services/mcp-approvals";
 import { takeAwaitingApproval } from "../services/mcp-store";
 import { activeDelegationOf, decideAsDelegate, decisionsForOwner, delegatedWaiting, delegationsToMe, startDelegation, stopDelegation, type AuditFn, type Colleague } from "../services/mcp-delegation";
-import { callerOf, moneySightOf, runApprovedAction } from "./mcp";
+import { everyoneApprovals, isSuperAdmin, stopOthers, SUPER_ADMIN_ONLY } from "../services/mcp-approval-oversight";
+import { postPersonalNotice } from "../services/personalNotice";
+import { adminOnly, callerOf, moneySightOf, runApprovedAction } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 
@@ -138,4 +140,26 @@ approvalsRoutes.post("/me/approvals/delegated/:id/:decision{approve|reject}", as
     Date.now(),
   );
   return o.ok ? c.json({ ok: true, done: decision === "approve", message: o.text }) : c.json({ error: o.text }, (o.status >= 400 && o.status < 600 ? o.status : 400) as 400);
+});
+
+approvalsRoutes.get("/me/approvals/everyone", adminOnly, async (c) => {
+  if (!ownLogin(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  if (!isSuperAdmin(c.get("user"))) return c.json({ error: SUPER_ADMIN_ONLY }, 403);
+  const db = c.env.DB;
+  return c.json({ items: await everyoneApprovals(db, (id) => nameOf(db, id), Date.now()), me: c.get("user").id });
+});
+
+approvalsRoutes.post("/me/approvals/everyone/:id/stop", adminOnly, async (c) => {
+  if (!ownLogin(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  const r = await stopOthers(
+    {
+      db: c.env.DB,
+      audit: (e) => audit(c, { action: "ai_connector.write_stopped", entityType: "ai_connector", entityId: e.entityId, summary: e.summary, meta: { via: "ai-connector", ...e.meta } }),
+      notify: (ownerId, title, body) => postPersonalNotice(c.env, { userIds: [ownerId], category: "WARNING", title, body, source: "ai_connector.stop", expiresDays: 7 }),
+    },
+    c.get("user"),
+    c.req.param("id"),
+    Date.now(),
+  );
+  return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.status as 400);
 });

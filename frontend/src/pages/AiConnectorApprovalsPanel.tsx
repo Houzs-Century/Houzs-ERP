@@ -9,6 +9,7 @@ import { DateField } from "../vendor/scm/components/DateField";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
 import type { AiConnectorViewer } from "./AiConnectorSlots";
 import { whenText } from "./AiConnectorApprovals";
+import { AiConnectorEveryone } from "./AiConnectorEveryone";
 
 type Active = { id: string; delegateId: number; delegateName: string; endsAt: string; note: string; startsAt: string };
 type ForOther = { ownerId: number; ownerName: string; endsAt: string; note: string };
@@ -104,9 +105,9 @@ export function AiConnectorApprovalsPanel({ viewer }: { viewer: AiConnectorViewe
     onError: writeFailedAs("The hand-over was not stopped"),
     onSettled: () => void qc.invalidateQueries({ queryKey: ["ai-connector"] }),
   });
-  if (!viewer.allowed || !q.data) return null;
+  if (!viewer.allowed || !q.data) return viewer.isAdmin ? <AiConnectorEveryone /> : null;
   const { active, forOthers, decisions } = q.data;
-  return (
+  const panel = (
     <section className="overflow-hidden rounded-xl border border-border bg-surface" aria-labelledby="ai-deleg-title">
       <div className="flex items-center gap-2 border-b border-border px-4 py-3 sm:px-5">
         <UserCheck size={18} className="text-accent" aria-hidden="true" />
@@ -159,5 +160,13 @@ export function AiConnectorApprovalsPanel({ viewer }: { viewer: AiConnectorViewe
         )}
       </div>
     </section>
+  );
+  return viewer.isAdmin ? (
+    <>
+      {panel}
+      <AiConnectorEveryone />
+    </>
+  ) : (
+    panel
   );
 }
