@@ -2,10 +2,12 @@ import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { latestTripFixes } from '../src/scm/lib/trip-location-latest';
 import { latestPerDriver } from '../src/scm/lib/tripLocation';
+import { FRESH_READ } from '../src/scm/lib/pgrest-sql';
 
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
 let sql: Sql;
+const statements: string[] = [];
 
 type Ping = { company_id: number; trip_id: string; driver_id: string | null; lat: number; lng: number; accuracy_m: number | null; recorded_at: string; received_at: string };
 const uuid = (p: string, n: number) => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -45,7 +47,7 @@ describePg('latest fix per driver on active trips (DISTINCT ON)', () => {
     const parsed = new URL(url);
     if (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') throw new Error('PG integration tests refuse any non-local TEST_DATABASE_URL');
     if (parsed.pathname !== '/houzs_test') throw new Error('PG integration tests require the disposable houzs_test database');
-    sql = postgres(url, { max: 1, onnotice: () => undefined });
+    sql = postgres(url, { max: 1, onnotice: () => undefined, debug: (_c, query) => { statements.push(query); } });
     await sql.unsafe(`
       CREATE SCHEMA IF NOT EXISTS scm;
       DROP TABLE IF EXISTS scm.trip_locations CASCADE;
@@ -83,6 +85,13 @@ describePg('latest fix per driver on active trips (DISTINCT ON)', () => {
     expect(await latestTripFixes(sql, [TRIP_OTHER_CO], [1])).toEqual([]);
     expect(await latestTripFixes(sql, [TRIP_OTHER_CO], [])).toEqual([]);
     expect(await latestTripFixes(sql, [TRIP_OTHER_CO], undefined)).toHaveLength(1);
+  });
+
+  test('the read names a volatile function, so Hyperdrive never serves a cached position', async () => {
+    statements.length = 0;
+    await latestTripFixes(sql, [TRIP_A], [1]);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toContain(FRESH_READ);
   });
 
   test('no trips or a trip with no pings: empty answer', async () => {
