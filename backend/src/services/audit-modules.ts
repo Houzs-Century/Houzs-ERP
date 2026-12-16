@@ -42,6 +42,105 @@ export function scrubShown(text: string): string {
     const r = stripNeverShown(v);
     return r.removed.size ? JSON.stringify(r.value) : text;
   }
-  for (const m of text.matchAll(/"([^"\\]{1,80})"\s*:/g)) if (NEVER_SHOWN_KEY.test(m[1] ?? "")) return HIDDEN_VALUE;
+  for (const m of text.matchAll(/"([^"\\]{1,80})"\s*:/g)) if (NEVER_SHOWN_KEY.test(m[1])) return HIDDEN_VALUE;
   return text;
+}
+
+/** Who may read a module's change history: a flat permission, the HR read, an SCM area (read), pay sight, or Super Admin only. */
+export type AuditGate =
+  | { kind: "perm"; any: string[] }
+  | { kind: "hr" }
+  | { kind: "pay" }
+  | { kind: "scm"; area: string; pay?: boolean }
+  | { kind: "super" };
+
+/** One audit source row's module: the name a person reads, and the gate that opens it. */
+export type AuditModule = { module: string; gate: AuditGate };
+
+const SUPER: AuditModule = { module: "security", gate: { kind: "super" } };
+const HR: AuditModule = { module: "hr", gate: { kind: "hr" } };
+const PAYROLL: AuditModule = { module: "payroll", gate: { kind: "pay" } };
+const scm = (module: string, area: string, pay = false): AuditModule => ({ module, gate: { kind: "scm", area, ...(pay ? { pay: true } : {}) } });
+
+/** audit_events.entity_type -> module. Not listed = security (Super Admin only): sign-in, users, roles, positions, companies, connector, agents, settings. */
+export const EVENT_MODULES: Record<string, AuditModule> = {
+  hr_employee: HR,
+  hr_shift_group: HR,
+  hr_punch_site: HR,
+  hr_public_holiday: HR,
+  hr_attendance_settings: HR,
+  hr_penalty: PAYROLL,
+  hr_period: PAYROLL,
+  hr_kpi_tier: PAYROLL,
+  hr_kpi_metric: PAYROLL,
+  hr_trip_row: PAYROLL,
+  hr_trip_month: PAYROLL,
+  hr_trip_rate_version: PAYROLL,
+  hr_pay_rule_version: PAYROLL,
+  project_brand: { module: "projects", gate: { kind: "perm", any: ["projects.read"] } },
+  project_finance: { module: "projects", gate: { kind: "perm", any: ["projects.finance.view"] } },
+  assr_supplier_return: { module: "service-cases", gate: { kind: "perm", any: ["service_cases.read", "service_cases.manage"] } },
+  announcement: { module: "communication", gate: { kind: "perm", any: ["announcements.read", "announcements.write", "announcements.approve"] } },
+  memo: { module: "communication", gate: { kind: "perm", any: ["memos.manage"] } },
+  so_amendment: scm("sales-orders", "scm.sales.orders"),
+};
+
+/** scm.entity_audit_log.entity_type -> module (by the SCM area that lists it). Not listed = Super Admin only. */
+export const ENTITY_MODULES: Record<string, AuditModule> = {
+  SALES_ORDER: scm("sales-orders", "scm.sales.orders"),
+  DELIVERY_ORDER: scm("delivery", "scm.sales.delivery"),
+  SALES_INVOICE: scm("sales-invoices", "scm.sales.invoices"),
+  PURCHASE_ORDER: scm("purchasing", "scm.procurement.po"),
+  PURCHASE_RETURN: scm("purchasing", "scm.procurement.po"),
+  GRN: scm("purchasing", "scm.procurement.grn"),
+  PURCHASE_INVOICE: scm("purchasing", "scm.procurement.pi"),
+  PRODUCT_REQUEST: scm("products", "scm.procurement.products"),
+  STOCK_TAKE: scm("inventory", "scm.warehouse.stock_take"),
+  STOCK_TRANSFER: scm("inventory", "scm.warehouse.transfers"),
+  INVENTORY_ADJUSTMENT: scm("inventory", "scm.warehouse.adjustments"),
+  DS_NUMBER: scm("inventory", "scm.warehouse.inventory"),
+  CONSIGNMENT_ORDER: scm("consignment", "scm.consignment.orders"),
+  CONSIGNMENT_NOTE: scm("consignment", "scm.consignment.notes"),
+  CONSIGNMENT_RETURN: scm("consignment", "scm.consignment.returns"),
+  PC_ORDER: scm("consignment", "scm.consignment.po_orders"),
+  PC_RECEIVE: scm("consignment", "scm.consignment.po_receives"),
+  PC_RETURN: scm("consignment", "scm.consignment.po_returns"),
+  LORRY_OFF_ROAD: scm("fleet", "scm.transportation.drivers"),
+  PAYMENT_VOUCHER: scm("accounting", "scm.finance.accounting"),
+  PAYMENT_REQUEST: scm("accounting", "scm.finance.accounting"),
+  OPENING_BALANCE: scm("accounting", "scm.finance.accounting"),
+  GL_ACCOUNT: scm("accounting", "scm.finance.accounting"),
+  CREDIT_NOTE: scm("accounting", "scm.finance.accounting"),
+  DAILY_BANK_START: scm("accounting", "scm.finance.accounting"),
+  DAILY_BANK_RECEIPT: scm("accounting", "scm.finance.accounting"),
+  DAILY_BANK_SKIP: scm("accounting", "scm.finance.accounting"),
+  RECEIPT: scm("accounting", "scm.finance.accounting"),
+  DEBTOR_RECEIPT: scm("accounting", "scm.finance.accounting"),
+  COMMISSION_MONTH: scm("payroll", "scm.finance.accounting", true),
+};
+
+/** The module of an audit_events row (by entity_type); unknown or security events are Super Admin only. */
+export function eventModuleOf(entityType: string | null | undefined): AuditModule {
+  const k = String(entityType ?? "").trim();
+  return Object.prototype.hasOwnProperty.call(EVENT_MODULES, k) ? EVENT_MODULES[k] : SUPER;
+}
+
+/** The module of an scm.entity_audit_log row; mfg_so_audit_log rows are SALES_ORDER. Unknown = Super Admin only. */
+export function entityModuleOf(entityType: string | null | undefined): AuditModule {
+  const k = String(entityType ?? "").trim().toUpperCase();
+  return Object.prototype.hasOwnProperty.call(ENTITY_MODULES, k) ? ENTITY_MODULES[k] : SUPER;
+}
+
+/** The checks a gate needs, bound to one person (the routes pass the ERP's own predicates). */
+export type AuditViewer = { superAdmin: boolean; has(perm: string): boolean; hrRead: boolean; pay: boolean; scmReadable(area: string): boolean };
+
+/** Whether this person may read a module's changes: Super Admin always; security nobody else; the rest by the module's read right. */
+export function mayReadAudit(m: AuditModule, v: AuditViewer): boolean {
+  if (v.superAdmin) return true;
+  const g = m.gate;
+  if (g.kind === "super") return false;
+  if (g.kind === "perm") return g.any.some((p) => v.has(p));
+  if (g.kind === "hr") return v.hrRead;
+  if (g.kind === "pay") return v.hrRead && v.pay;
+  return v.scmReadable(g.area) && (!g.pay || v.pay);
 }

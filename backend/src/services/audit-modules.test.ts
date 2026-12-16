@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HIDDEN_VALUE, NEVER_SHOWN_KEY, neverShownField, scrubShown, stripNeverShown } from "./audit-modules";
+import { entityModuleOf, eventModuleOf, HIDDEN_VALUE, mayReadAudit, NEVER_SHOWN_KEY, neverShownField, scrubShown, stripNeverShown, type AuditViewer } from "./audit-modules";
 
 const NEVER = [
   "pin",
@@ -69,5 +69,33 @@ describe("never-shown fields (baseline Hookka #1788)", () => {
     expect(scrubShown('{"pin": "1234", broken')).toBe(HIDDEN_VALUE);
     expect(scrubShown("ZZTEST remark")).toBe("ZZTEST remark");
     expect(scrubShown("[1,2]")).toBe("[1,2]");
+  });
+});
+
+describe("audit resource -> module read", () => {
+  const viewer = (o: Partial<AuditViewer> = {}): AuditViewer => ({ superAdmin: false, has: () => false, hrRead: false, pay: false, scmReadable: () => false, ...o });
+
+  it("security and unknown resources are Super Admin only, whatever else a role holds", () => {
+    for (const t of ["user", "role", "position", "company", "ai_connector", "agent", "app_setting", "app_config", "sync_config", "zztest_unknown", null, ""]) {
+      const m = eventModuleOf(t);
+      expect(m.gate.kind, String(t)).toBe("super");
+      expect(mayReadAudit(m, viewer({ has: () => true, hrRead: true, pay: true, scmReadable: () => true }))).toBe(false);
+      expect(mayReadAudit(m, viewer({ superAdmin: true }))).toBe(true);
+    }
+    expect(entityModuleOf("ZZTEST_NEW").gate.kind).toBe("super");
+  });
+
+  it("HR needs the HR read; payroll needs pay sight; SCM documents need their area; commission needs area and pay", () => {
+    expect(mayReadAudit(eventModuleOf("hr_employee"), viewer({ hrRead: true }))).toBe(true);
+    expect(mayReadAudit(eventModuleOf("hr_employee"), viewer())).toBe(false);
+    expect(mayReadAudit(eventModuleOf("hr_penalty"), viewer({ hrRead: true }))).toBe(false);
+    expect(mayReadAudit(eventModuleOf("hr_penalty"), viewer({ hrRead: true, pay: true }))).toBe(true);
+    const po = entityModuleOf("purchase_order");
+    expect(po).toEqual({ module: "purchasing", gate: { kind: "scm", area: "scm.procurement.po" } });
+    expect(mayReadAudit(po, viewer({ scmReadable: (a) => a === "scm.procurement.po" }))).toBe(true);
+    expect(mayReadAudit(entityModuleOf("PAYMENT_VOUCHER"), viewer({ scmReadable: (a) => a === "scm.procurement.po" }))).toBe(false);
+    expect(mayReadAudit(entityModuleOf("COMMISSION_MONTH"), viewer({ scmReadable: () => true }))).toBe(false);
+    expect(mayReadAudit(entityModuleOf("COMMISSION_MONTH"), viewer({ scmReadable: () => true, pay: true }))).toBe(true);
+    expect(mayReadAudit(eventModuleOf("announcement"), viewer({ has: (p) => p === "announcements.read" }))).toBe(true);
   });
 });
