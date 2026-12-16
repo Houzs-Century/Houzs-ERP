@@ -273,8 +273,8 @@ describe("GET /api/record-reads itself (review 2026-12-16)", () => {
     expect(res.status).toBe(200);
     const row = (await res.json()) as FakeRow;
     expect(row.description).toBe("ZZTEST line");
-    expect(row.unit_cost_sen).toBeUndefined();
-    expect(row.margin_sen).toBeUndefined();
+    expect(row.unit_cost_sen).toBe("hidden (no access)");
+    expect(row.margin_sen).toBe("hidden (no access)");
     expect(a.sql[0]).toMatch(/company_id = 1/);
     const fin = await readApp(staff(["projects.write", "projects.finance.view"]), [LINE]).get("/api/record-reads/project-finance-lines/7");
     expect(((await fin.json()) as FakeRow).margin_sen).toBe(400);
