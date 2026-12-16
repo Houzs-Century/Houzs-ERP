@@ -156,6 +156,7 @@ export async function readFeed(c: Context<HonoEnv>, opts: { hours: number; modul
   const scope = companyClause(c);
   const entityTypes = ENTITY_TYPES_SEEN.filter((t) => wants(entityModuleOf(t)));
   if (scope && entityTypes.length) {
+    // company-scope: scope.sql from companyClause (active company, else the granted list; none granted = no read)
     const r = await db
       .prepare(`SELECT id, entity_type, entity_id, entity_doc_no, action, actor_name_snapshot, field_changes, status_snapshot, created_at FROM scm.entity_audit_log WHERE created_at > ? AND entity_type IN (${inList(entityTypes.length)})${scope.sql} ORDER BY created_at DESC LIMIT ${PER_SOURCE}`)
       .bind(since, ...entityTypes, ...scope.binds)
@@ -179,6 +180,7 @@ export async function readFeed(c: Context<HonoEnv>, opts: { hours: number; modul
   }
   const so = SALES_ORDER_MODULE;
   if (scope && wants(so)) {
+    // company-scope: scope.sql from companyClause (active company, else the granted list; none granted = no read)
     const r = await db
       .prepare(`SELECT id, so_doc_no, action, actor_name_snapshot, field_changes, status_snapshot, created_at FROM scm.mfg_so_audit_log WHERE created_at > ?${scope.sql} ORDER BY created_at DESC LIMIT ${PER_SOURCE}`)
       .bind(since, ...scope.binds)
