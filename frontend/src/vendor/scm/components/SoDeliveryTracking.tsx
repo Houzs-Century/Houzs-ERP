@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
-import { RefreshCw } from "lucide-react";
+import { ChevronDown, RefreshCw } from "lucide-react";
+import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { LORRY_ICON_PX, LORRY_OFF_COLOR, lorryTopIconUrl } from "../lib/lorry-icon";
 import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
 import {
@@ -231,7 +232,7 @@ function LiveInner({ d, live, stale, nowMs }: { d: TrackedDo; live: LiveDo; stal
       <Status live={live} stale={stale} road={road} nowMs={nowMs} />
       <div>
       <div className="relative overflow-hidden rounded-md border border-border">
-        <Map defaultCenter={center} defaultZoom={12} gestureHandling="cooperative" disableDefaultUI style={{ width: "100%", height: 220 }}>
+        <Map defaultCenter={center} defaultZoom={12} gestureHandling="cooperative" disableDefaultUI keyboardShortcuts={false} style={{ width: "100%", height: 220 }}>
           <Overlay live={live} stale={stale} route={stale ? [] : road.data?.path ?? []} />
         </Map>
         {stale && live.position ? (
@@ -277,14 +278,24 @@ function useHasDos(docNo: string): boolean {
 
 /** Mobile SO page: the "Delivery tracking" card; hidden when the SO has no DO. */
 export function SoDeliveryTrackingCard({ docNo }: { docNo: string }) {
+  const [open, setOpen] = useLocalStorage<boolean>("so-delivery-tracking-open", true, undefined, (v) => v !== false);
   if (!useHasDos(docNo)) return null;
   return (
     <div className="card">
-      <div className="card-h" style={{ justifyContent: "space-between" }}>
+      <button
+        type="button"
+        className="card-h w-full text-left"
+        style={{ justifyContent: "space-between" }}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
         <span className="card-t">Delivery tracking</span>
-        <span className="flex items-center gap-1 text-[11px] text-ink-muted"><RefreshCw size={11} />every 30 s</span>
-      </div>
-      <div className="card-b"><Body docNo={docNo} /></div>
+        <span className="flex items-center gap-2 text-[11px] text-ink-muted">
+          {open ? <span className="flex items-center gap-1"><RefreshCw size={11} />every 30 s</span> : "Show"}
+          <ChevronDown size={16} style={{ transform: open ? "rotate(180deg)" : undefined, transition: "transform 150ms" }} />
+        </span>
+      </button>
+      {open ? <div className="card-b"><Body docNo={docNo} /></div> : null}
     </div>
   );
 }
