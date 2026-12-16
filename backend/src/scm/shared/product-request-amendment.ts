@@ -10,7 +10,7 @@ export type OrderOp =
   | { kind: 'update'; itemId: string; qty: number; unitPriceSen: number }
   | { kind: 'remove'; itemId: string }
   | { kind: 'add'; itemCode: string; qty: number; unitPriceSen: number; remarks: string | null };
-export type OrderPlan = { ok: true; ops: OrderOp[] } | { ok: false; refusal: { error: 'order_line_unmatched' | 'order_line_unpriced'; message: string } };
+export type OrderPlan = { ok: true; ops: OrderOp[] } | { ok: false; refusal: { error: 'order_line_unmatched'; message: string } };
 
 /** A request may be amended once approved, with or without its order. */
 export const canAmend = (s: ProductRequestStatus): boolean => s === 'APPROVED' || s === 'PCO_ISSUED' || s === 'PO_ISSUED';
@@ -50,8 +50,7 @@ export function planOrderChanges(a: { oldLines: readonly AmendLine[]; newLines: 
   }
   for (const l of a.newLines) {
     if (l.id) continue;
-    if (l.unit_price_sen == null) return { ok: false, refusal: { error: 'order_line_unpriced', message: `A new line for ${l.item_code ?? 'an item'} has no price, so ${a.orderNo} cannot be priced. Nothing was saved.` } };
-    ops.push({ kind: 'add', itemCode: l.item_code ?? '', qty: l.qty, unitPriceSen: l.unit_price_sen, remarks: l.remarks });
+    ops.push({ kind: 'add', itemCode: l.item_code ?? '', qty: l.qty, unitPriceSen: l.unit_price_sen ?? 0, remarks: l.remarks });
   }
   return { ok: true, ops };
 }

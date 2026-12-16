@@ -41,10 +41,10 @@ describe('planOrderChanges', () => {
       .toEqual({ ok: true, ops: [{ kind: 'remove', itemId: 'i2' }] });
   });
 
-  it('refuses an added request line that has no price (it used to be saved at 0)', () => {
+  it('adds an order line at price 0 for the Purchaser to price', () => {
     const added: AmendLine = { id: null, line_no: null, item_code: 'CHAIR-9', qty: 3, unit_price_sen: null, remarks: 'grey' };
     expect(plan([line('a', 'SOFA-1', 2)], [line('a', 'SOFA-1', 2), added], [item('i1', 'SOFA-1', 2)]))
-      .toMatchObject({ ok: false, refusal: { error: 'order_line_unpriced' } });
+      .toEqual({ ok: true, ops: [{ kind: 'add', itemCode: 'CHAIR-9', qty: 3, unitPriceSen: 0, remarks: 'grey' }] });
   });
 
   it('matches the second line of a code to the second order line of that code', () => {
@@ -67,7 +67,7 @@ describe('planOrderChanges', () => {
   });
 });
 
-describe('planOrderChanges with duplicate SKUs and unpriced adds', () => {
+describe('planOrderChanges with duplicate SKUs', () => {
   const plan = (oldLines: AmendLine[], newLines: AmendLine[], orderItems: OrderItem[]) => planOrderChanges({ oldLines, newLines, orderItems, orderNo: 'PC-1' });
   it('matches a duplicate SKU by quantity, not by order position', () => {
     const result = plan(
@@ -78,9 +78,4 @@ describe('planOrderChanges with duplicate SKUs and unpriced adds', () => {
     expect(result).toEqual({ ok: true, ops: [{ kind: 'update', itemId: 'i2', qty: 3, unitPriceSen: 1000 }] });
   });
 
-  it('refuses an added line with no price instead of pricing it at 0', () => {
-    const unpriced: AmendLine = { id: null, line_no: null, item_code: 'SOFA-2', qty: 1, unit_price_sen: null, remarks: null };
-    const result = plan([line('a', 'SOFA-1', 1)], [line('a', 'SOFA-1', 1), unpriced], [item('i1', 'SOFA-1', 1)]);
-    expect(result).toMatchObject({ ok: false, refusal: { error: 'order_line_unpriced' } });
-  });
 });
