@@ -288,12 +288,12 @@ export function DeadExtraStock() {
   };
 
   const rackPlan = rackChangePlan(tickedDsRows, tickedPieceRows);
-  const rackReady = rackPlan.warehouses.length > 0 && rackPlan.warehouses.every((w) => bulkRack[w.warehouseId]);
+  const rackReady = rackPlan.warehouses.some((w) => bulkRack[w.warehouseId]);
   const saveBulkRack = async () => {
     setMovingRacks(true);
     const made: string[] = [];
     const errors: string[] = [];
-    for (const g of assignGroups(rackPlan.giveDs, (k) => bulkRack[rackPlan.giveDs.find((p) => p.key === k)?.warehouseId ?? ''] ?? null)) {
+    for (const g of assignGroups(rackPlan.giveDs.filter((p) => bulkRack[p.warehouseId]), (k) => bulkRack[rackPlan.giveDs.find((p) => p.key === k)?.warehouseId ?? ''] ?? null)) {
       try {
         // eslint-disable-next-line no-await-in-loop -- one transfer per warehouse, in order, each numbering its own pieces once
         const res = await createTransfer.mutateAsync({
@@ -579,7 +579,7 @@ export function DeadExtraStock() {
       {rackOpen && (
         <CenteredModal title={`Change rack of ${rackPlan.count} line${rackPlan.count === 1 ? '' : 's'}`} onClose={() => setRackOpen(false)} width="min(560px, 100%)">
           <p style={{ margin: 0, fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
-            Pick the new rack for every warehouse. Each move is written to the rack ledger.
+            Pick the new rack per warehouse. A warehouse with no rack picked is left as it is. Each move is written to the rack ledger.
             {rackPlan.giveDs.length > 0 && ` ${rackPlan.giveDs.length} line${rackPlan.giveDs.length === 1 ? ' has' : 's have'} no DS number yet: saving gives ${rackPlan.giveDs.length === 1 ? 'it one' : 'them one'} and prints the stickers.`}
           </p>
           {rackPlan.noCost > 0 && (
@@ -591,6 +591,7 @@ export function DeadExtraStock() {
             <div key={w.warehouseId} style={{ display: 'grid', gap: 4 }}>
               <strong>{w.warehouseCode}: {[...w.dsNos, ...w.pieces.map((p) => `${p.itemCode} (new DS)`)].join(', ')}</strong>
               <LineRackSelect warehouseId={w.warehouseId} value={bulkRack[w.warehouseId] ?? null} onChange={(id) => setBulkRack((m) => ({ ...m, [w.warehouseId]: id }))} ariaLabel={`New rack in ${w.warehouseCode}`} />
+              {!bulkRack[w.warehouseId] && <span style={{ fontSize: 'var(--fs-12)', color: 'var(--fg-muted)' }}>Not saved: no rack picked{w.pieces.length ? ', so no DS number either' : ''}.</span>}
             </div>
           ))}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
