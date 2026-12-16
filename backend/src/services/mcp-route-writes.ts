@@ -632,7 +632,8 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
  * stale-record check, then the ONE armed call as the person and one audit row (actor = the person, via
  * ai-connector, only the before / after of the fields sent). Every refusal is audited too.
  */
-export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string): Promise<RouteOut> {
+export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string, approvedFor?: number): Promise<RouteOut> {
+  const forWhom = approvedFor !== undefined && approvedFor !== deps.user.id ? { approvedFor, approvedBy: deps.user.id } : {};
   const p = row.payload;
   const method = String(p.method ?? "");
   const path = String(p.path ?? "");
@@ -646,7 +647,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       entityType: hit?.route.module ?? "ai_connector",
       entityId: path.slice(0, 200),
       summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500),
-      meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status },
+      meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status, ...forWhom },
       actorId: deps.user.id,
       actorEmail: deps.user.email,
     });
@@ -713,6 +714,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       company,
       status: res.status,
       changes: fieldChanges(before, after, body),
+      ...forWhom,
     },
     actorId: deps.user.id,
     actorEmail: deps.user.email,
