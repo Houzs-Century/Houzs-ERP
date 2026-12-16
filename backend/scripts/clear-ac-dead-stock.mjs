@@ -9,8 +9,8 @@
 // warehouses and beyond what old undelivered orders still need, is stock the
 // ledger carries but the warehouse no longer has. The owner approved the list
 // lot by lot on 2026-12-16 (245 units); the first plan run (49772233908) found
-// 4 of them held by live orders and 9 made for open orders (spec matches), so the list
-// is 232 units (bedframe 131, sofa 101). The approved
+// 4 of them held by live orders, so the list
+// is 241 units (bedframe 131, sofa 110). The approved
 // lots and units are data/ac-dead-clear-2026-12-16.json; nothing else is read
 // as a target.
 //
