@@ -253,6 +253,30 @@ export function regionTabsFrom(
   ];
 }
 
+/** The region chip row (ALL, the region masters, then the DINING bucket the server appends after Singapore). */
+export function RegionChips({ regionTabs, activeRegion, onRegionChange }: {
+  regionTabs: RegionTab[]; activeRegion: string; onRegionChange: (key: string) => void;
+}) {
+  return (
+    <div className={styles.regionChips}>
+      {regionTabs.map((r) => (
+        <button
+          key={r.key}
+          type="button"
+          className={[
+            styles.regionChip,
+            r.sg ? styles.regionChipSg : '',
+            activeRegion === r.key ? styles.regionChipActive : '',
+          ].filter(Boolean).join(' ')}
+          onClick={() => onRegionChange(r.key)}
+        >
+          {r.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const STATE_TABS = DELIVERY_STATES;
 
 type SchedMutation = ReturnType<typeof useScheduleDelivery>;
@@ -1686,22 +1710,7 @@ export function DeliveryPlanningBoard({
         </button>
       )}
 
-      <div className={styles.regionChips}>
-        {regionTabs.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            className={[
-              styles.regionChip,
-              r.sg ? styles.regionChipSg : '',
-              activeRegion === r.key ? styles.regionChipActive : '',
-            ].filter(Boolean).join(' ')}
-            onClick={() => onRegionChange(r.key)}
-          >
-            {r.label}
-          </button>
-        ))}
-      </div>
+      <RegionChips regionTabs={regionTabs} activeRegion={activeRegion} onRegionChange={onRegionChange} />
 
       {!!error && !isLoading && (
         <div className="rounded-lg border border-err/40 bg-err/10 px-4 py-3 text-[13px] text-err">
