@@ -7,6 +7,7 @@ import { cn } from "../lib/utils";
 import { BriefEmails } from "./AiConnectorBrief";
 import { AiApprovals } from "./AiConnectorApprovals";
 import { moduleRows, ModuleSwitches } from "./AiConnectorModules";
+import { AiConnectorSlot } from "./AiConnectorSlots";
 
 type MyApp = { tokenId: string; app: string; connectedAt: string | null; lastUsedAt: string | null };
 type Me = { allowed: boolean; isAdmin: boolean; pendingRequest: { id: string; createdAt: string | null } | null; connectorUrl: string; apps: MyApp[] };
@@ -557,10 +558,14 @@ export function AiConnector() {
       )}
 
       {me?.allowed && <AiApprovals focus={approvalsFocus} />}
+      {me && <AiConnectorSlot area="approvals" viewer={me} />}
+      {me && <AiConnectorSlot area="proactive" viewer={me} />}
 
       {me && <BriefEmails key={tick} />}
 
       {me?.isAdmin && ov && <AdminView ov={ov} reload={reload} />}
+      {me?.isAdmin && <AiConnectorSlot area="write" viewer={me} />}
+      {me?.isAdmin && <AiConnectorSlot area="quality" viewer={me} />}
 
       {me && me.apps.length > 0 && (
         <Section title="My connected apps">
