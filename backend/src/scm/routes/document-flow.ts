@@ -397,11 +397,19 @@ async function buildConsignmentFlow(sb: any, c: Context<any>, type: NodeType, id
   };
 
   let seedPcos: string[] = [];
+  let seedRecs: string[] = [];
   if (type === 'pco') seedPcos = [id];
-  else if (type === 'pcr') seedPcos = await pcosOfReceives([id]);
+  else if (type === 'pcr') { seedRecs = [id]; seedPcos = await pcosOfReceives(seedRecs); }
   else {
     const { data } = await scopeToCompany(sb.from('purchase_consignment_returns').select('pc_order_id, pc_receive_id').eq('id', id), c).maybeSingle();
-    seedPcos = uniq([data?.pc_order_id, ...(data?.pc_receive_id ? await pcosOfReceives([data.pc_receive_id]) : [])]);
+    if (data) {
+      const ownLines = await readIn<PcRetItem>('purchase_consignment_return_items', [id], (b, f, t) =>
+        scopeToCompany(sb.from('purchase_consignment_return_items').select('id, pc_receive_item_id').in('purchase_consignment_return_id', b), c).order('id').range(f, t));
+      const ownRecItems = await readIn<PcrItem>('purchase_consignment_receive_items', uniq(ownLines.map((l) => l.pc_receive_item_id)), (b, f, t) =>
+        scopeToCompany(sb.from('purchase_consignment_receive_items').select('id, pc_receive_id').in('id', b), c).order('id').range(f, t));
+      seedRecs = uniq([data.pc_receive_id, ...ownRecItems.map((l) => l.pc_receive_id)]);
+    }
+    seedPcos = uniq([data?.pc_order_id, ...(await pcosOfReceives(seedRecs))]);
   }
   if (seedPcos.length === 0) return orphan([]);
 
@@ -411,7 +419,7 @@ async function buildConsignmentFlow(sb: any, c: Context<any>, type: NodeType, id
     scopeToCompany(sb.from('purchase_consignment_receives').select('id').in('purchase_consignment_order_id', b), c).order('id').range(f, t));
   const recByLine = await readIn<PcrItem>('purchase_consignment_receive_items', seedLines.map((l) => l.id), (b, f, t) =>
     scopeToCompany(sb.from('purchase_consignment_receive_items').select('id, pc_receive_id').in('pc_order_item_id', b), c).order('id').range(f, t));
-  const recIds = uniq([...(type === 'pcr' ? [id] : []), ...recByHeader.map((r) => r.id), ...recByLine.map((l) => l.pc_receive_id)]);
+  const recIds = uniq([...seedRecs, ...recByHeader.map((r) => r.id), ...recByLine.map((l) => l.pc_receive_id)]);
 
   const rootPcos = uniq([...seedPcos, ...(await pcosOfReceives(recIds))]);
   const pcoHeads = await readIn<PcoHead>('purchase_consignment_orders', rootPcos, (b, f, t) =>
@@ -462,15 +470,23 @@ async function buildConsignmentFlow(sb: any, c: Context<any>, type: NodeType, id
     scopeToCompany(sb.from('purchase_consignment_returns').select('id, return_number, status, pc_receive_id, pc_order_id').in('pc_receive_id', b), c).order('id').range(f, t));
   const retByOrder = await readIn<PcRet>('purchase_consignment_returns', ownedPcos, (b, f, t) =>
     scopeToCompany(sb.from('purchase_consignment_returns').select('id, return_number, status, pc_receive_id, pc_order_id').in('pc_order_id', b), c).order('id').range(f, t));
+  const retLinesByReceiveLine = await readIn<PcRetItem>('purchase_consignment_return_items', [...recItemMeta.keys()], (b, f, t) =>
+    scopeToCompany(sb.from('purchase_consignment_return_items').select('id, purchase_consignment_return_id').in('pc_receive_item_id', b), c).order('id').range(f, t));
   const retById = new Map<string, PcRet>();
   for (const r of [...retByReceive, ...retByOrder]) retById.set(r.id, r);
+  const lineOnlyRetIds = uniq(retLinesByReceiveLine.map((l) => l.purchase_consignment_return_id)).filter((x) => !retById.has(x));
+  const retByLine = await readIn<PcRet>('purchase_consignment_returns', lineOnlyRetIds, (b, f, t) =>
+    scopeToCompany(sb.from('purchase_consignment_returns').select('id, return_number, status, pc_receive_id, pc_order_id').in('id', b), c).order('id').range(f, t));
+  for (const r of retByLine) retById.set(r.id, r);
   const retIds = [...retById.keys()];
   const retLines = await readIn<PcRetItem>('purchase_consignment_return_items', retIds, (b, f, t) =>
     scopeToCompany(sb.from('purchase_consignment_return_items').select('id, purchase_consignment_return_id, pc_receive_item_id, qty_returned').in('purchase_consignment_return_id', b), c).order('id').range(f, t));
   const recToRet = new Map<string, { childQty: number; parentItems: Set<string> }>();
+  const recsOfRet = new Map<string, Set<string>>();
   for (const l of retLines) {
     const rm = l.pc_receive_item_id ? recItemMeta.get(l.pc_receive_item_id) : undefined;
     if (!rm || !l.pc_receive_item_id) continue;
+    recsOfRet.set(l.purchase_consignment_return_id, (recsOfRet.get(l.purchase_consignment_return_id) ?? new Set<string>()).add(rm.recId));
     const kk = `${rm.recId}|${l.purchase_consignment_return_id}`;
     const agg = recToRet.get(kk) ?? { childQty: 0, parentItems: new Set<string>() };
     agg.childQty += Number(l.qty_returned ?? 0);
@@ -480,11 +496,13 @@ async function buildConsignmentFlow(sb: any, c: Context<any>, type: NodeType, id
   for (const r of retById.values()) {
     const k = keyOf('pcrn', r.id);
     nodes.set(k, { key: k, type: 'pcrn', id: r.id, label: r.return_number ?? r.id, status: r.status ?? null, isAnchor: k === anchorKey });
-    if (r.pc_receive_id && nodes.has(keyOf('pcr', r.pc_receive_id))) {
-      const agg = recToRet.get(`${r.pc_receive_id}|${r.id}`);
+    const sourceRecs = uniq([r.pc_receive_id, ...(recsOfRet.get(r.id) ?? [])]).filter((rec) => nodes.has(keyOf('pcr', rec)));
+    for (const rec of sourceRecs) {
+      const agg = recToRet.get(`${rec}|${r.id}`);
       const parentQty = agg ? [...agg.parentItems].reduce((s, ri) => s + (recItemMeta.get(ri)?.qty ?? 0), 0) : 0;
-      addEdge(keyOf('pcr', r.pc_receive_id), k, agg ? cover(agg.childQty, parentQty) : 'full');
-    } else {
+      addEdge(keyOf('pcr', rec), k, agg ? cover(agg.childQty, parentQty) : 'full');
+    }
+    if (sourceRecs.length === 0) {
       const pco = r.pc_order_id ?? ownedPcos[0];
       if (pco) addEdge(keyOf('pco', pco), k, 'full');
     }
