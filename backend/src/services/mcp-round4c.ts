@@ -52,8 +52,9 @@ const ACTION_TOOL_KIND: Record<string, "meeting" | "email" | "mail_reply" | "not
   propose_note: "note",
 };
 
-/** Is this tool listed for this person? Read tools by their ERP gate; action tools also need their switch on. */
-export function toolVisible(name: string, user: AuthUser, sw: ActionSwitches): boolean {
+/** Is this tool listed for this person? Read tools by their ERP gate; action tools also need their switch on; a work-area slot tool that writes (readOnlyHint false) needs the master switch on, as confirm_action does. */
+export function toolVisible(name: string, user: AuthUser, sw: ActionSwitches, slotWrite = false): boolean {
+  if (slotWrite && !sw.master) return false;
   const kind = Object.prototype.hasOwnProperty.call(ACTION_TOOL_KIND, name) ? ACTION_TOOL_KIND[name] : null;
   if (kind && !kindAllowed(kind, sw)) return false;
   if ((name === "confirm_action" || name === "cancel_action" || isRouteTool(name)) && !sw.master) return false;
@@ -62,8 +63,8 @@ export function toolVisible(name: string, user: AuthUser, sw: ActionSwitches): b
 }
 
 /** tools/list for this person. */
-export function visibleTools<T extends { name: string }>(tools: readonly T[], user: AuthUser, sw: ActionSwitches): T[] {
-  return tools.filter((t) => toolVisible(t.name, user, sw));
+export function visibleTools<T extends { name: string }>(tools: readonly T[], user: AuthUser, sw: ActionSwitches, isSlotWrite: (name: string) => boolean = () => false): T[] {
+  return tools.filter((t) => toolVisible(t.name, user, sw, isSlotWrite(t.name)));
 }
 
 const COMPANY_ARG = { name: "company", description: "HOUZS (default) or 2990", required: false };

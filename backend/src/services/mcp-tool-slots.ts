@@ -55,6 +55,7 @@ export type ToolRegistry = ToolServer & {
   tools: SlotToolDef[];
   runnerOf(name: string): SlotRun | undefined;
   areaOf(name: string): ToolArea | undefined;
+  isWrite(name: string): boolean;
   scoped(area: ToolArea): ToolServer;
 };
 
@@ -76,6 +77,7 @@ export function toolRegistry(builtIn: readonly string[] = []): ToolRegistry {
     tool: (def, run) => add(def, run),
     runnerOf: (name) => runs.get(name),
     areaOf: (name) => areas.get(name),
+    isWrite: (name) => tools.some((t) => t.name === name && t.annotations.readOnlyHint === false),
     scoped: (area) => ({ tool: (def, run) => add(def, run, area) }),
   };
 }

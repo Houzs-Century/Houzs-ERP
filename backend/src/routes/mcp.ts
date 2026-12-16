@@ -154,6 +154,13 @@ export const ownLoginOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
   await next();
 };
 
+/** Super Admin only (owner rule 2026-12-17: the AI's permissions are set only by the `*` permission, not ai_connector.manage), from the person's own login: an AI token or a view-as session is refused. */
+export const superAdminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (!ordinarySession(c)) return c.json({ error: "Change AI permissions signed in with your own staff account, not through the AI Connector or as another user." }, 403);
+  if (!hasPermission(c.get("user").permissions_set, "*")) return c.json({ error: "Only a Super Admin can change what the AI may do." }, 403);
+  await next();
+};
+
 /** denyUnlessAdmin as middleware, for a whole slot router or one of its routes. */
 export const adminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
   const denied = denyUnlessAdmin(c);
@@ -1433,7 +1440,7 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
       {
         const sw = await actionSwitches(c.env.DB);
         const mods = await moduleSwitches(c.env.DB, WRITE_MODULES);
-        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
+        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw, TOOL_REGISTRY.isWrite).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
       }
     case "tools/call":
       return reply(await callTool(c, id, token, String(m.params?.name ?? ""), (m.params?.arguments as Record<string, unknown> | undefined) ?? {}));
