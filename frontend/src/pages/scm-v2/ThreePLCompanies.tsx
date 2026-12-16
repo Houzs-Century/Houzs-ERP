@@ -26,6 +26,7 @@ import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
 import { cn } from '../../lib/utils';
 import { LorrySide } from './fleet/Lorry3D';
+import { ThreeplLoginPanel } from './ThreeplLoginPanel';
 import { masterPostcodeError } from '../../vendor/shared/master-postcode-rule';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
@@ -343,6 +344,7 @@ const CompanyRow = ({ row, open, onToggleOpen }: { row: ThreePLCompanyRow; open:
       {open && (
         <div className="border-t border-border bg-surface-2/50 px-4 pb-4">
           <CarrierFleet companyId={row.id} companyName={row.name} />
+          <ThreeplLoginPanel threeplId={row.id} threeplName={row.name} defaultName={row.contactName} defaultEmail={row.email} />
         </div>
       )}
     </div>
