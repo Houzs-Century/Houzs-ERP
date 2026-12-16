@@ -563,7 +563,14 @@ export async function purgeOldQuestions(db: Db, days: number, nowMs: number, lim
       )
       .bind(new Date(nowMs - days * 86_400_000).toISOString(), limit)
       .all();
-    return r.results.length;
+    const f = await db
+      .prepare(
+        `UPDATE mcp_feedback SET question_redacted = NULL, mcp_value = NULL, staff_value = NULL
+         WHERE id IN (SELECT id FROM mcp_feedback WHERE (question_redacted IS NOT NULL OR mcp_value IS NOT NULL OR staff_value IS NOT NULL) AND created_at < ? LIMIT ?) RETURNING id`,
+      )
+      .bind(new Date(nowMs - days * 86_400_000).toISOString(), limit)
+      .all();
+    return r.results.length + f.results.length;
   } catch (e) {
     console.warn("[mcp] question purge failed:", e instanceof Error ? e.message : String(e));
     return 0;
@@ -602,15 +609,26 @@ export function feedbackStore(db: Db, companyCode: string | null): FeedbackStore
 export type WrongAnswerRow = { id: string; at: string; staffId: string; name: string; kind: string; metricId: string; question: string; mcpValue: string; staffValue: string; status: string; ticket: string };
 
 /** Activity > Wrong answers: report_wrong_answer rows, newest first; staffId null = everyone's. */
-export async function listWrongAnswers(db: Db, staffId: number | null, limit = 100): Promise<WrongAnswerRow[]> {
-  const where = staffId === null ? "" : "WHERE f.staff_id = ?";
+export async function listWrongAnswers(db: Db, staffId: number | null, limit = 100, companyCodes: string[] | null = null): Promise<WrongAnswerRow[]> {
+  if (companyCodes?.length === 0) return [];
+  const conds: string[] = [];
+  const args: unknown[] = [];
+  if (staffId !== null) {
+    conds.push("f.staff_id = ?");
+    args.push(staffId);
+  }
+  if (companyCodes) {
+    conds.push(`f.company_code IN (${companyCodes.map(() => "?").join(", ")})`);
+    args.push(...companyCodes);
+  }
+  const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
   const stmt = db.prepare(
     `SELECT f.id, f.created_at, f.staff_id, f.kind, f.metric_id, f.question_redacted, f.mcp_value, f.staff_value, f.status, f.hub_ticket_code, u.name AS user_name, u.email AS user_email
        FROM mcp_feedback f LEFT JOIN users u ON u.id = f.staff_id
        ${where}
       ORDER BY f.created_at DESC LIMIT ${Math.max(1, Math.min(200, Math.floor(limit)))}`,
   );
-  const res = await (staffId === null ? stmt : stmt.bind(staffId)).all<Record<string, unknown>>();
+  const res = await (args.length ? stmt.bind(...args) : stmt).all<Record<string, unknown>>();
   const t = (r: Record<string, unknown>, ...k: string[]) => {
     for (const key of k) {
       const v = r[key];
