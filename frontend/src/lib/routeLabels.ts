@@ -68,6 +68,8 @@ export const SCM_SEGMENT_LABELS: Record<string, SegmentLabel> = {
   "inventory": "Inventory",
   "stock-adjustments": ["Stock Adjustments", "Stock Adjustment"],
   "stock-transfers": ["Stock Transfers", "Stock Transfer"],
+  "dead-stock": "Dead & Extra Stock",
+  "ds": "DS Number",
   "stock-takes": ["Stock Takes", "Stock Take"],
   "stock-take-approvals": ["Stock Take Approvals", "Stock Take Approval"],
   "fabric-tracking": "Fabric Converter",

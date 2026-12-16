@@ -4,7 +4,7 @@ export const HIST_FIELD_LABEL: Record<string, string> = {
   phone: "Phone", email: "Email", soDate: "SO date", status: "Status",
   paymentMethod: "Payment method", depositSen: "Deposit",
   processingDate: "Processing Date", customerSoNo: "Ref No.",
-  customerPo: "Customer PO", customerDeliveryDate: "Delivery Date",
+  customerPo: "Customer PO", customerDeliveryDate: "Delivery Date", customerDeliverByDate: "Deliver Before",
   amendedDeliveryDate: "Amended delivery date",
   amendDateFromCustomer: "Amend date (customer)", amendReason: "Amend reason",
   deliveryState: "Delivery region", possessionDate: "Possession date",

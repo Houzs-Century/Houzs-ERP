@@ -58,6 +58,8 @@ import { useAmendReasonOptions } from "../lib/delivery-amend-reasons-queries";
 import { myStateLabel } from '../lib/canonical-state';
 import { messageStatusTargetOf } from '../lib/bulk-message-status';
 import { confirmCrewChangeOnRoad, crewPasteChecks } from '../lib/crew-history-queries';
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from '../lib/deliver-before';
+import { DeliverBeforeText } from './DeliverBeforeText';
 
 /** Before a crew cell saves: refuse in an approved pay month, ask when the driver has already set off today. */
 function useCrewOnRoadGuard(): (order: PlanningOrder) => Promise<boolean> {
@@ -998,7 +1000,7 @@ export function DeliveryPlanningBoard({
       'row_type', 'company_code', 'so_doc_no', 'do', 'so_date', 'so_ref', 'branding',
       'debtor_name', 'phone', 'venue', 'salesperson',
       'total_amount', 'balance_sen', 'stock_remark',
-      'processing_date', 'customer_delivery_date', 'amended_delivery_date', 'suggested_delivery_date', 'suggested_reason',
+      'processing_date', 'customer_delivery_date', 'amended_delivery_date', 'customer_deliver_by_date', 'suggested_delivery_date', 'suggested_reason',
       'amend_date_from_customer', 'amend_reason_from_customer', 'amend_reason', 'time_confirmed',
       'house_type', 'replacement_disposal', 'disposal_request',
       'po_nos', 'address', 'postcode', 'region',
@@ -1232,6 +1234,21 @@ export function DeliveryPlanningBoard({
       groupValue: (o) => (o.amended_delivery_date ? fmtDate(o.amended_delivery_date) : 'No date'),
       sortFn: (a, b) => String(a.amended_delivery_date ?? '').localeCompare(String(b.amended_delivery_date ?? '')),
       filterType: 'date', dateValue: (o) => o.amended_delivery_date,
+    },
+    {
+      key: 'customer_deliver_by_date', label: DELIVER_BEFORE_LABEL, width: 140, sortable: true,
+      accessor: (o) => detail(
+        <DeliverBeforeText
+          value={o.customer_deliver_by_date}
+          late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)}
+          className={null}
+          toneClassName={null}
+        />,
+      ),
+      searchValue: (o) => o.customer_deliver_by_date ?? '',
+      exportValue: (o) => (o.customer_deliver_by_date ? fmtDate(o.customer_deliver_by_date) : ''),
+      sortFn: (a, b) => String(a.customer_deliver_by_date ?? '').localeCompare(String(b.customer_deliver_by_date ?? '')),
+      filterType: 'date', dateValue: (o) => o.customer_deliver_by_date ?? null,
     },
     {
       // DP item 6 (owner 2026-12-11): a hint for Pending Schedule rows; it never writes a date.

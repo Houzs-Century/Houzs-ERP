@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn(), del: vi.fn() } }));
 vi.mock("../api/client", () => ({ api }));
+const pdf = vi.hoisted(() => ({ approvalPdf: vi.fn(async () => "JVBERi0-made-by-the-erp") }));
+vi.mock("./aiApprovalPdf", () => pdf);
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { AiConnector } from "./AiConnector";
+import type { ApprovalItem } from "./AiConnectorApprovals";
 
-let waiting: { id: string; summary: string; expiresAt: string; createdAt: string }[] = [];
+let waiting: ApprovalItem[] = [];
 const page = (url = "/ai-connector") => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter initialEntries={[url]}>
@@ -94,6 +97,14 @@ describe("AI Connector: high-risk changes wait for the person's own Approve (own
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_9/approve"));
     expect(await screen.findByText(/Done: the ERP saved the change/)).toBeTruthy();
+  });
+
+  it("a send to a supplier: Approve makes the PDF with the ERP's own code and posts it with the approval (owner 2026-12-15)", async () => {
+    waiting = [{ id: "mcpx_7", summary: "POST /api/scm/mfg-purchase-orders/po1/send-to-supplier", expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(), createdAt: new Date().toISOString(), attach: { kind: "purchase_order", id: "po1" } }];
+    render(page("/ai-connector?approvals=1"));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_7/approve", { pdfBase64: "JVBERi0-made-by-the-erp" }));
+    expect(pdf.approvalPdf).toHaveBeenCalledWith({ kind: "purchase_order", id: "po1" });
   });
 
   it("shows nothing when nothing waits and the link was not followed", async () => {

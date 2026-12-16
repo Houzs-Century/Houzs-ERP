@@ -27,6 +27,8 @@ export type MrpLine = {
      NB FURNITURE), pre-selected over the SKU's main. Absent on a snapshot
      stored before the field existed. */
   ruleSupplierId?: string | null;
+  /** The DS number the line's stock part stands on (owner 2026-12-15). */
+  stockDsNo?: string | null;
   batchNo?: string | null;
   remark?: string | null;
 };

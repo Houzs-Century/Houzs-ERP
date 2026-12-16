@@ -116,13 +116,16 @@ const ownedMovementsAsOf = (sb: any, companyId: number, date: string) => readOwn
 
 /** Signs: IN adds, OUT subtracts, ADJUSTMENT follows its own qty sign
     (write-offs negative). AC_CUTOVER — the migrated opening — is an
-    ADJUSTMENT like any other. */
+    ADJUSTMENT like any other. A qty-0 ADJUSTMENT is a revaluation (a DS
+    Edit value, owner 2026-12-16): its total carries its own sign. */
 export const signedCost = (r: MovementRow): number => {
   const cost = Math.abs(Number(r.total_cost_sen ?? 0));
   const type = String(r.movement_type);
   if (type === 'IN') return cost;
   if (type === 'OUT') return -cost;
-  return Number(r.qty ?? 0) >= 0 ? cost : -cost;
+  const qty = Number(r.qty ?? 0);
+  if (qty === 0) return Number(r.total_cost_sen ?? 0);
+  return qty > 0 ? cost : -cost;
 };
 
 /** The bucket each of the company's warehouses files under. */

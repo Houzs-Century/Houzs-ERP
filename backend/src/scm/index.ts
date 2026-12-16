@@ -14,6 +14,7 @@ import { salesAnalysis } from "./routes/sales-analysis";
 import { pwpRules } from "./routes/pwp-rules";
 import { pwpCodes } from "./routes/pwp-codes";
 import { specialAddons } from "./routes/special-addons";
+import { upgradePrices } from "./routes/upgrade-prices";
 import { fabricLibrary } from "./routes/fabric-library";
 import { mfgProducts } from "./routes/mfg-products";
 import { productModels } from "./routes/product-models";
@@ -97,6 +98,7 @@ import { inventoryAdjustments } from "./routes/inventory-adjustments";
 import { loadingList } from "./routes/loading-list";
 import { warehouse } from "./routes/warehouse";
 import { stockTransfers } from "./routes/stock-transfers";
+import { deadStock, dsTransferProbe } from "./routes/dead-stock";
 import { canAcknowledgeTransfer } from "./lib/transfer-acknowledge";
 import { canArrangeTransferDelivery } from "./lib/transfer-delivery-need";
 import { stockTakes } from "./routes/stock-takes";
@@ -237,6 +239,8 @@ scm.use("/pwp-codes/*", scmAreaGuard("scm.sales.orders", { writeLevel: "view" })
 scm.route("/pwp-codes", pwpCodes);
 scm.use("/special-addons/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
 scm.route("/special-addons", specialAddons);
+scm.use("/upgrade-prices/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
+scm.route("/upgrade-prices", upgradePrices);
 scm.use("/fabric-library/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
 scm.route("/fabric-library", fabricLibrary);
 scm.use("/mfg-products/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
@@ -469,6 +473,11 @@ scm.use("/stock-transfers/*", scmAreaGuard("scm.warehouse.transfers", {
     ),
 }));
 scm.route("/stock-transfers", stockTransfers);
+scm.use("/dead-stock/tags/:dsNo/value", scmAreaGuard("scm.warehouse.adjustments"));
+scm.use("/dead-stock/tags/:dsNo/return-to-supplier", scmAreaGuard("scm.warehouse.transfers"));
+scm.use("/dead-stock/tags/:dsNo/allocate", dsTransferProbe);
+scm.use("/dead-stock/*", scmAreaGuard("scm.warehouse.inventory", { readBypass: isSalesDirectorUser }));
+scm.route("/dead-stock", deadStock);
 scm.use("/stock-takes/*", scmAreaGuard("scm.warehouse.stock_take"));
 scm.route("/stock-takes", stockTakes);
 scm.use("/accounting/*", scmAreaGuard("scm.finance.accounting"));

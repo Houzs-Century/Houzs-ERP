@@ -1,5 +1,6 @@
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { LazySlot } from '../../components/LazySlot';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
 import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2, PackageCheck } from 'lucide-react';
@@ -41,6 +42,8 @@ import { warehouseLabel } from '../../vendor/scm/lib/warehouse-label';
 import type { PdfAction } from '../../vendor/scm/lib/pdf-common';
 import { useAuth } from '../../auth/AuthContext';
 import { canAcknowledgeTransfers } from '../../auth/salesAccess';
+
+const DocDsNumbers = lazy(() => import('./ds/DocDsNumbers').then((m) => ({ default: m.DocDsNumbers })));
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -590,6 +593,8 @@ export const StockTransferDetail = () => {
       </section>
 
       {id && <StockTransferPodSection id={id} />}
+
+      <LazySlot resetKey="ds-numbers" fallback={null}><DocDsNumbers docId={id ?? null} /></LazySlot>
 
       {historyOpen && (
         <EntityHistoryPanel

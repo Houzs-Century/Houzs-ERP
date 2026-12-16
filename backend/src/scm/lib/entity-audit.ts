@@ -53,6 +53,7 @@ export const ENTITY_TYPES = [
   'PC_RETURN',
   'RECEIPT',
   'DEBTOR_RECEIPT',
+  'DS_NUMBER',
 ] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 

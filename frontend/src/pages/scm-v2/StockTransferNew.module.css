@@ -17,3 +17,6 @@
 .aligned td :is(input, select) { height: 30px; box-sizing: border-box; }
 .aligned td.textCell { padding-top: 12px; line-height: 18px; }
 .aligned td .actionCell { height: 30px; align-items: center; }
+
+.headCell[draggable='true'] { cursor: grab; }
+.headCell[data-col-dragging] { opacity: 0.5; }

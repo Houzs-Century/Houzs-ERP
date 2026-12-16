@@ -116,6 +116,7 @@ import {
 } from "./scm/lib/venture-portal-outbox";
 import { runScheduledConnectSync } from "./scm/lib/connect-contact-sync";
 import { pushVenturePortalCatalogue } from "./scm/lib/venture-portal-catalogue";
+import { applyDueUpgradePrices } from "./scm/lib/upgrade-prices";
 import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance";
 import { venturePortalKick } from "./scm/lib/venture-portal-kick";
 import { reconcilePendingFairs } from "./scm/lib/fair-reconcile";
@@ -702,6 +703,11 @@ export default {
             else if (r.processed || r.reason) console.log(`[cron so-allocation] ${JSON.stringify(r)}`);
           })
           .catch((e) => console.error("[cron so-allocation]", e))
+      );
+      ctx.waitUntil(
+        track("upgrade-prices", () => applyDueUpgradePrices(env))
+          .then((n) => { if (n > 0) console.log(`[cron upgrade-prices] ${n} started today`); })
+          .catch((e) => console.error("[cron upgrade-prices]", e))
       );
     } else if (event.cron === "*/15 * * * *") {
       if (planningRefreshDue(event.scheduledTime)) {

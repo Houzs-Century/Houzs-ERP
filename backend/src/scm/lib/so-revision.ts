@@ -64,7 +64,6 @@ import { isCostPctBp, lineCostAtPctSen, loadProductCostPctBp, pctAfterLineEdit, 
 import { amendmentSubmissionKey, closeChangeWindow, isLaterChange, openChangeWindow, type ChangeWindow, type OrderDays } from './so-product-change-record';
 import { costChangedSofaSets, sofaModelOf } from './so-set-change-cost';
 import { dateOrNull } from './date-coerce';
-import { exemptionExpirySeed } from './so-exemption-expiry';
 import { soWarehouseIdForDoc } from './so-warehouse';
 import { variantsForCompare } from './amendment-noop-lines';
 import { inPoLineOrder, nextPoLineNo, sortBySourceSoLine } from './po-line-order';
@@ -91,7 +90,7 @@ function soAmendmentFieldKinds(
 ): AmendmentFieldKind[] {
   const kinds: AmendmentFieldKind[] = [];
   for (const l of lines) {
-    const change = String(l.change_type ?? '').toUpperCase();
+    const change = String(l.change_type ?? '').trim().toUpperCase();
     if (change === 'ADD' || change === 'REMOVE') { kinds.push('LINE'); continue; }
     const old = l.old_snapshot ?? {};
     if (l.new_item_code != null && String(l.new_item_code) !== String(old.item_code ?? old.itemCode ?? '')) kinds.push('SPEC');
@@ -270,7 +269,7 @@ export async function applySoAmendment(
      keeps the header cascades below off the frozen lines. */
   const freezeRead = await readSoLineFreeze(sb, docNo);
   const frozenRefusal = soLineWriteRefusal(freezeRead, amendmentLines
-    .filter((l) => String(l.change_type).toUpperCase() !== 'ADD' && l.sales_order_item_id)
+    .filter((l) => String(l.change_type).trim().toUpperCase() !== 'ADD' && l.sales_order_item_id)
     .map((l) => String(l.sales_order_item_id)));
   if (frozenRefusal) throw new Error(frozenRefusal.message);
   if (freezeRead.ok && freezeRead.freeze.hasLiveDownstream) {
@@ -300,7 +299,7 @@ export async function applySoAmendment(
      approve route's transaction rolls back, snapshot included. */
   const chargePlan: AmendmentChargePlan | null = soCompanyId == null ? null : await planAmendmentChargeAdds(
     sb, docNo, soCompanyId,
-    amendmentLines.filter((l) => String(l.change_type).toUpperCase() === 'ADD').map((l) => String(l.new_item_code ?? '')),
+    amendmentLines.filter((l) => String(l.change_type).trim().toUpperCase() === 'ADD').map((l) => String(l.new_item_code ?? '')),
   );
   if (chargePlan && !chargePlan.ok) throw new AmendmentChargeDoRefusal(chargePlan.body);
   /* Rule 2 (owner 2026-11-23): approved after the order's opening day, a PRODUCT
@@ -427,7 +426,7 @@ export async function applySoAmendment(
   };
 
   for (const diff of amendmentLines) {
-    const change = String(diff.change_type ?? '').toUpperCase();
+    const change = String(diff.change_type ?? '').trim().toUpperCase();
 
     if (change === 'REMOVE') {
       if (!diff.sales_order_item_id) continue;
@@ -780,12 +779,7 @@ export async function applySoAmendment(
       const col = AMENDABLE_HEADER_FIELDS[key];
       headerUpdates[col] = value === '' ? null : value;
       if (key === 'customerDeliveryDate') headerUpdates['amended_delivery_date'] = value === '' ? null : value;
-      /* HC-0122: the first date an order ever gets may arrive through an amendment;
-         freeze it as the Sales Exemption Expiry exactly as create / header PATCH do. */
-      if (key === 'customerDeliveryDate') {
-        const seed = exemptionExpirySeed(soHdrNow.status === 'DRAFT' ? null : soHdrNow.sales_exemption_expiry, dateOrNull(value));
-        if (seed) headerUpdates['sales_exemption_expiry'] = seed;
-      }
+      if (key === 'customerDeliveryDate' && dateOrNull(value)) headerUpdates['sales_exemption_expiry'] = dateOrNull(value);
       headerApplied.push(`${col}=${value ?? 'cleared'}`);
     }
 

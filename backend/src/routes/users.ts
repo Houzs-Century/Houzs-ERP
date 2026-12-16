@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { MCP_SESSION_ORIGIN } from "../services/audit-session";
 import type { Env } from "../types";
 import { createSession, generateToken, hashPassword, isoIn } from "../services/auth";
 import { bustUserSessions } from "../services/sessionCache";
@@ -648,6 +649,9 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
 
   if (existing.length > 0 && existing[0].status === "active") {
     return c.json({ error: "A user with that email already exists" }, 409);
+  }
+  if (existing.length > 0 && c.get("sessionOrigin") === MCP_SESSION_ORIGIN) {
+    return c.json({ error: "That email already has an account. Re-invite it in the ERP: an AI request may not rewrite an existing account." }, 409);
   }
 
   const requestedAlias = body.email_alias?.trim().toLowerCase() || undefined;

@@ -3,6 +3,7 @@
 One line per open item: what — waiting on — since. Delete the line when it is done. Older items were dropped on 2026-09-15; they are in tag `archive/docs-2026-09-15`.
 
 ## Waiting on owner
+- boundLineDemand counts arrived bound goods as dead until the customer is contacted, waiting on the owner's decision (#6224) — owner — 2026-12-16
 - 2990 dining binds SO -> PO since fix/c2-dining-binding, but three company-1-only layers were left as they are: the SQL no-steal guard (`scm.fn_hard_bound_lot_free_qty`, a migration), so an un-stamped 2990 OUT can still FIFO into a dining PO's lot; the PO page's goods trace (`lib/po-goods-trace.ts`) and the PO coverage chips (`routes/po-so-coverage.ts`). Owner decides whether 2990 needs them — owner — 2026-12-08
 - ON LOAN A3: the 4 Houzs Consignment Notes shipped before ON LOAN existed still have no loan leg. `rebook-cn-into-loan-warehouse.mjs` plans the re-booking; apply only after the owner OKs the plan run (MODE=apply, CONFIRM `REBOOK CONSIGNMENT NOTES INTO ON LOAN`) — owner — 2026-12-08
 - ON LOAN exit A: a Sales Order line linked to an on-loan CN still shows PENDING, and MRP may plan to buy for it, although its DO will ship from ON LOAN. Owner decides whether such a line counts as READY — owner — 2026-12-08
@@ -65,6 +66,7 @@ One line per open item: what — waiting on — since. Delete the line when it i
 - BUG-54 service case phone on the delivery sheet: paste `reference/ERPDeliverySync.gs` into the live "Delivery & Amend Updated" project and run `runErpAssrContactRefresh` once, then check Delivery Details R4124 col H — sheet trigger owner — 2026-10-05
 
 ## Dev
+- Dead & Extra Stock follow-ups (feat/dead-stock-ds): the Relationship Map shows a DS piece as its relabel stock transfer, not as a DS node; the SO PDF does not print DS + rack (the DO and picking PDFs do); Add stock shows variant inputs only for sofa / bedframe, so fabric-accessory colour is not asked; New this week counts from the first cron run after deploy, so the first week shows every dead piece as new — dev — 2026-12-15
 - AI Connector files: Houzs now returns every file (get_file, get_document PDF, get_pdf, export_excel, show_me) inside the reply, 10 MB parts, no links (feat/mcp-files-no-links); next the same in the Carres engine and the Dream Crafter copies — dev — 2026-12-13
 - Deferred (owner 2026-12-10, option B): a DO line bound to a PO should draw that PO's lot even when its specials differ from the lot (HC-DO-2611-122 took no lot because the PO/GRN line lacked the SO's specials); until then the nightly check-do-out-unconsumed-lot alarm catches it - dev, since 2026-12-10
 - Service Case legs now show OVERDUE (red) on Delivery Planning, and the needs-a-date count shows on every state tab, not only Pending Schedule (shipped 2026-12-08, PR #6399, deploy ded02b4d). OVERDUE uses the leg's effective date (confirmed else requested); watch for any leg staff report as wrongly red or a board-vs-Service-Case mismatch — dev — 2026-12-08

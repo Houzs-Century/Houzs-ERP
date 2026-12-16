@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { BACKDATE_DECIDER_PERMS } from "./vendor/scm/lib/payment-backdate-perms";
 import { Routes, Route, Navigate, useParams, createRoutesFromChildren, matchRoutes } from "react-router-dom";
 import { lazyPage, preloadElementChunks } from "./lib/lazyPage";
@@ -22,9 +22,11 @@ import { AssistantPanel } from "./components/AssistantPanel";
 import { AssistantPanelProvider } from "./components/AssistantPanelContext";
 import { BreadcrumbsProvider } from "./hooks/useBreadcrumbs";
 import { PageSkeleton, RouteCrashBoundary } from "./components/RouteFallback";
-import { IosInstallGuide } from "./components/IosInstallGuide";
-import { AndroidInstallGuide } from "./components/AndroidInstallGuide";
+import { isAndroidInstallable, isIosInstallable } from "./pwa";
 import { LazySlot } from "./components/LazySlot";
+
+const IosInstallGuide = lazy(() => import("./components/IosInstallGuide").then((m) => ({ default: m.IosInstallGuide })));
+const AndroidInstallGuide = lazy(() => import("./components/AndroidInstallGuide").then((m) => ({ default: m.AndroidInstallGuide })));
 import { LineGridNav } from "./components/LineGridNav";
 
 const PendingTasksReminder = lazyPage(() =>
@@ -150,6 +152,9 @@ const ScmPurchaseReturnsV2 = lazyPage(() => import("./pages/scm-v2/PurchaseRetur
 const ScmPurchaseReturnNewV2 = lazyPage(() => import("./pages/scm-v2/PurchaseReturnNew").then((m) => ({ default: m.PurchaseReturnNew })));
 const ScmPurchaseReturnDetailV2 = lazyPage(() => import("./pages/scm-v2/PurchaseReturnDetailV2").then((m) => ({ default: m.PurchaseReturnDetailV2 })));
 const ScmInventoryV2 = lazyPage(() => import("./pages/scm-v2/Inventory").then((m) => ({ default: m.Inventory })));
+const dsPages = () => import("./pages/scm-v2/ds/pages");
+const ScmDeadExtraStock = lazyPage(() => dsPages().then((m) => ({ default: m.DeadExtraStock })));
+const ScmDsDetail = lazyPage(() => dsPages().then((m) => ({ default: m.DsDetail })));
 const ScmStockCardV2 = lazyPage(() => import("./pages/scm-v2/StockCard").then((m) => ({ default: m.StockCard })));
 const ScmSupplierDetailV2 = lazyPage(() => import("./pages/scm-v2/SupplierDetail").then((m) => ({ default: m.SupplierDetail })));
 const ScmDeliveryPlanningV2 = lazyPage(() => import("./pages/scm-v2/DeliveryPlanning").then((m) => ({ default: m.DeliveryPlanning })));
@@ -429,8 +434,8 @@ export default function App() {
         <AssistantLauncher />
         <AssistantPanel />
       </AssistantPanelProvider>
-      <IosInstallGuide />
-      <AndroidInstallGuide />
+      {isIosInstallable() && <LazySlot resetKey="ios-install-guide" fallback={null}><IosInstallGuide /></LazySlot>}
+      {isAndroidInstallable() && <LazySlot resetKey="android-install-guide" fallback={null}><AndroidInstallGuide /></LazySlot>}
       <Layout>
         <RouteCrashBoundary>
         <Suspense fallback={<PageSkeleton />}>
@@ -769,6 +774,8 @@ const APP_ROUTES = (
         <Route path="/scm/purchase-returns/new" element={<ScmGuard area="scm.procurement.pr"><Scm2990Shell><ScmPurchaseReturnNewV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-returns/:id" element={<ScmGuard area="scm.procurement.pr"><Scm2990Shell><ScmPurchaseReturnDetailV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/inventory" element={<ScmGuard area="scm.warehouse.inventory"><Scm2990Shell><ScmInventoryV2 /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/dead-stock" element={<ScmGuard area="scm.warehouse.inventory"><Scm2990Shell><ScmDeadExtraStock /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/ds/:dsNo" element={<ScmGuard area="scm.warehouse.inventory"><Scm2990Shell><ScmDsDetail /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/inventory/stock-card/:itemCode" element={<ScmGuard area="scm.warehouse.inventory"><Scm2990Shell><ScmStockCardV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/suppliers/:id" element={<ScmGuard area="scm.procurement.suppliers"><Scm2990Shell><ScmSupplierDetailV2 /></Scm2990Shell></ScmGuard>} />
         {/* /scm/drivers is RETIRED (owner 2026-07-17: "fleet 里面也是有 driver，
