@@ -60,6 +60,7 @@ const MobileScanInvoice = lazy(() => import("./MobileScanInvoice").then((m) => (
 const MobileGrnScan = lazy(() => import("./MobileGrnScan").then((m) => ({ default: m.MobileGrnScan })));
 const MobileConvertWizard = lazy(() => import("./MobileConvertWizard").then((m) => ({ default: m.MobileConvertWizard })));
 const MobilePOD = lazy(() => import("./MobilePOD").then((m) => ({ default: m.MobilePOD })));
+const MobileLastMileBoard = lazy(() => import("./MobileLastMileBoard").then((m) => ({ default: m.MobileLastMileBoard })));
 const MobileOverview = lazy(() => import("./MobileOverview").then((m) => ({ default: m.MobileOverview })));
 const MobileMileageCapture = lazy(() => import("./MobileMileageCapture").then((m) => ({ default: m.MobileMileageCapture })));
 const MobilePunch = lazy(() => import("./MobilePunch").then((m) => ({ default: m.MobilePunch })));
@@ -132,6 +133,7 @@ type Screen =
   | { t: "delivery-planning"; completedDoNumber?: string | null }
   | { t: "delivery-planning-driver"; completedDoNumber: string | null }
   | { t: "overview"; kind: "logistic" | "procurement" }
+  | { t: "last-mile-board" }
   | { t: "pms"; projectId?: number }
   | { t: "pms-defects" }
   | { t: "mail" }
@@ -174,6 +176,7 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
   if (path === "/scm/delivery-planning") return { t: "delivery-planning" };
   if (path === "/scm/delivery-planning-driver") return { t: "delivery-planning-driver", completedDoNumber: null };
   if (path === "/scm/logistic-overview") return { t: "overview", kind: "logistic" };
+  if (path === "/scm/fleet-day") return { t: "last-mile-board" };
   if (path === "/scm/procurement-overview") return { t: "overview", kind: "procurement" };
   if (path === "/scm/warehouses/racks") return { t: "racks" };
   if (path === "/scm/dead-stock") return { t: "dead-stock" };
@@ -366,6 +369,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
   ]},
   { group: "Logistics", items: [
     { to: "/scm/logistic-overview", label: "Logistic Overview" },
+    { to: "/scm/fleet-day", label: "Last Mile Board" },
     { to: "/scm/delivery-planning", label: "Last Mile Delivery" },
     /* Gates on its OWN nav entry (scm.transportation.last_mile), like the desktop
        row. Borrowing /scm/delivery-planning hid it from the Driver role, which has
@@ -811,6 +815,7 @@ function MobileAppInner() {
   }
   else if (screen.t === "mileage-capture") overlay = <MobileMileageCapture onBack={back} />;
   else if (screen.t === "punch") overlay = <MobilePunch onBack={back} />;
+  else if (screen.t === "last-mile-board") overlay = <MobileLastMileBoard onBack={back} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
   else if (screen.t === "overview") overlay = <MobileOverview kind={screen.kind} onBack={back} />;
   else if (screen.t === "service") overlay = <MobileServiceCase onBack={back} startNew={screen.startNew} onRaiseExchangePo={raiseExchangePo} />;
   else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;

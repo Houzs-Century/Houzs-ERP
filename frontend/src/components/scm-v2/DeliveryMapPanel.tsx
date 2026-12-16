@@ -814,6 +814,7 @@ export type DeliveryMapPanelProps = {
   onVehicleClick?: (v: VehiclePosition) => void;
   actualPathByRoute?: ReadonlyMap<string, MapLatLng[]> | null;
   followVehicleKey?: string | null;
+  lorryList?: boolean;
   deliveredAtByRef?: ReadonlyMap<string, string> | null;
   stopDurationByRef?: ReadonlyMap<string, string> | null;
   arrivalByRef?: ReadonlyMap<string, { estimate: string | null; actual: string | null; late: boolean }> | null;
@@ -859,6 +860,7 @@ export function DeliveryMapPanel({
   onVehicleClick,
   actualPathByRoute = null,
   followVehicleKey = null,
+  lorryList = true,
   deliveredAtByRef = null,
   stopDurationByRef = null,
   arrivalByRef = null,
@@ -1268,7 +1270,7 @@ export function DeliveryMapPanel({
           map to that lorry's route; an "All" button (and tapping the active card
           again) clears back to every lorry. Per-stop times are secondary, behind
           the chevron. The proposal pages (no delivered/total) keep the plain row. */}
-      {legend.length > 0 && legend.some((r) => r.delivered != null && r.total != null) && (
+      {lorryList && legend.length > 0 && legend.some((r) => r.delivered != null && r.total != null) && (
         <div className="border-b border-border px-3 py-2.5">
           <div className="mb-2 flex items-center gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-brand text-ink-muted">By lorry</span>
