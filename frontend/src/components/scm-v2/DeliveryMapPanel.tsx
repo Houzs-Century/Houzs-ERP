@@ -306,7 +306,7 @@ function PanelOverlay({
       const ms = was == null ? LORRY_GLIDE.firstMs : retargeted ? Math.min(LORRY_GLIDE.maxMs, Math.max(LORRY_GLIDE.minMs, now - was.changedAt)) : was.ms;
       const from = was?.at ?? target;
       const hop = glideMetres(from, target);
-      const keepCoast = !retargeted && was?.coast != null;
+      const keepCoast = !retargeted && was.coast != null;
       const settles = retargeted && was?.coast != null && hop <= LORRY_COAST.holdHeadingM;
       const glides = fleetTheme != null && was != null && !keepCoast && hop > LORRY_GLIDE.minMoveM && hop <= LORRY_GLIDE.maxJumpM;
       const pts = !glides ? null : settles ? [from, target] : glideRoute(actualRef.current?.get(routeId ?? '') ?? null, from, target);

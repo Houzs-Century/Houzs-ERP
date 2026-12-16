@@ -530,6 +530,16 @@ export default {
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     env = withPgDb(env);
     const track = jobTracker(env);
+    if (event.cron === "* * * * *") {
+      ctx.waitUntil(
+        pollItrack(env)
+          .then((r) => {
+            if (!r.skipped && (r.stored ?? 0) > 0) console.log(`[cron itrack] ${JSON.stringify(r)}`);
+          })
+          .catch((e) => console.error("[cron itrack]", e instanceof Error ? e.message : e))
+      );
+      return;
+    }
     if (event.cron === "*/5 * * * *") {
       ctx.waitUntil(
         track("keepwarm", () => env.DB.prepare("SELECT 1 AS ok").first()).catch((e) => console.error("[cron keepwarm]", e))
@@ -584,14 +594,6 @@ export default {
         track("mail-sync-trigger", () => triggerMailSync(env))
           .then((r) => { if ("ok" in r && !r.ok) console.error(`[cron mail-sync-trigger] github ${r.status}`); })
           .catch((e) => console.error("[cron mail-sync-trigger]", e instanceof Error ? e.message : e))
-      );
-      // HC-0050: same, from iTrack (no-op until ITRACK_ACCOUNT + ITRACK_PASSWORD are set).
-      ctx.waitUntil(
-        pollItrack(env)
-          .then((r) => {
-            if (!r.skipped) console.log(`[cron itrack] ${JSON.stringify(r)}`);
-          })
-          .catch((e) => console.error("[cron itrack]", e instanceof Error ? e.message : e))
       );
       if (!isAutoCountSyncDisabled(env)) {
         ctx.waitUntil(
