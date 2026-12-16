@@ -5,13 +5,6 @@ import type { Env } from '../../types';
 /** A scheduled refresh runs at least this often even when nothing changed. */
 export const CHANGE_GATE_MAX_SKIP_SECONDS = 60 * 60;
 
-/**
- * Inserts + updates + deletes so far on the tables a job's result is built from,
- * or null when unreadable (the job then refreshes anyway). The list is the job's
- * own read path, not the whole scm schema: a write to any other table cannot
- * change the result, so counting it only cost a rebuild (Supabase egress,
- * 16 Dec 2026). Each job's list is kept honest by tests/cronGateTables.test.ts.
- */
 async function readScmChangeCounter(env: Env, tables: readonly string[]): Promise<string | null> {
   try {
     const row = await getDb(env).get<{ changes: string | null }>(sql`
