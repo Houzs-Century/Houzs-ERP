@@ -164,7 +164,6 @@ export async function loadSliceClaimedPoLines(
   return claimed;
 }
 
-/** One SO line of an MRP run, as `MrpLine` / `SofaSet` carry it. */
 const LIVE_PO_DEAD: ReadonlySet<string> = new Set(['CANCELLED', 'DRAFT']);
 
 /** Live read for POST /from-sos (owner 2026-12-16): the open company-1 PO
