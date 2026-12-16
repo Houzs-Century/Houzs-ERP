@@ -153,7 +153,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
         </p>
       )}
       {track?.dropsError && <p className="text-[12.5px] text-err">Drop points could not load: {track.dropsError}</p>}
-      {fixes.length > 0 && <PlaybackBar p={playback} count={fixes.length} />}
+      {fixes.length > 0 && <PlaybackBar p={playback} count={fixes.length} label={null} />}
       {MAPS_KEY && <p className="text-[12px] text-ink-muted">{mapLegend({ dayWord, byRoad: driven.byRoad, planned: points.length, assignedNoRun: runs.length === 0 && roadToday != null, delivered: dropPoints.length, deliveredNoGps: drops.length - dropPoints.length, isToday })}</p>}
       {drops.length > 0 && (
         <ol className="flex flex-col gap-2">

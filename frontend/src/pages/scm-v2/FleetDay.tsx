@@ -436,10 +436,7 @@ export function FleetDay() {
           deliveredAtByRef={deliveredAtByRef}
           arrivalByRef={arrivalByRef}
           aboveMap={replayLorryId && replayFixes.length > 0 ? (
-            <div className="space-y-1">
-              <span className="text-[11.5px] font-semibold text-ink-secondary">Replay {replayPlate}</span>
-              <PlaybackBar p={playback} count={replayFixes.length} />
-            </div>
+            <PlaybackBar p={playback} count={replayFixes.length} label={`Replay ${replayPlate}`} />
           ) : focusedLorryId && replayTrack.isSuccess ? (
             <p className="text-[11.5px] text-ink-muted">No GPS for {replayPlate} on {date}, so there is no replay.</p>
           ) : null}

@@ -1053,7 +1053,7 @@ export function DeliveryMapPanel({
         </div>
       )}
 
-      {aboveMap && <div className="border-b border-border px-3 py-2">{aboveMap}</div>}
+      {aboveMap && <div className="border-b border-border px-3 py-1.5">{aboveMap}</div>}
       <div className="relative">
         {!MAPS_KEY || failed ? (
           <div
