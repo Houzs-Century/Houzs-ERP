@@ -8,6 +8,7 @@ import { hasMcpAccess } from "../services/mcp-store";
 import { ALERT_TYPES, ALERTS_CONFIG, alertRulesForDisplay, parseJsonOrNull, parseSwitchInput } from "../services/mcp-alerts";
 import { alertSwitches, dbRead, lastRuns, optOutsFor, setAlertSwitch, setMyAlert } from "../services/mcp-alerts-store";
 import { runOwnerAlerts } from "../services/mcp-alerts-run";
+import { latestReports, reportFor, runWeeklyReport } from "../services/mcp-proactive-weekly";
 import { adminOnly, isMcpAdmin } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
@@ -59,11 +60,18 @@ alertsRoutes.put("/admin/alerts", adminOnly, async (c) => {
   return c.json({ type: p.type, on: after[p.type] });
 });
 
-alertsRoutes.post("/admin/alerts/run", adminOnly, async (c) => {
-  if (viaAiToken(c)) return c.json({ error: "AI Connector tokens cannot run alerts." }, 403);
+/** A manual run is refused unless it is a person (not an AI token) holding the run secret: null when allowed. */
+export function denyRun(c: Context<HonoEnv>): Response | null {
+  if (viaAiToken(c)) return c.json({ error: "AI Connector tokens cannot run this." }, 403);
   const expected = runSecret(c.env);
   if (expected.length < 16) return c.json({ error: "The manual run is not set up (no run secret)." }, 503);
   if (!timingSafeEqualStr(c.req.header(ALERTS_RUN_HEADER) ?? "", expected)) return c.json({ error: "Forbidden." }, 403);
+  return null;
+}
+
+alertsRoutes.post("/admin/alerts/run", adminOnly, async (c) => {
+  const denied = denyRun(c);
+  if (denied) return denied;
   const dryRun = c.req.query("dryRun") === "1";
   let ctx: unknown;
   try {
@@ -73,5 +81,21 @@ alertsRoutes.post("/admin/alerts/run", adminOnly, async (c) => {
   }
   const r = await runOwnerAlerts(c.env, ctx, Date.now(), { dryRun, anyHour: true });
   if (!dryRun) await audit(c, { action: "ai_connector.alerts_run", entityType: "ai_connector", entityId: r.day, summary: `Alerts run by hand: ${r.sent} sent to ${r.done} people`, meta: { ...r, limit: ALERTS_CONFIG.maxPerPersonPerDay } });
+  return c.json(r);
+});
+
+alertsRoutes.get("/me/weekly-report", async (c) => {
+  const admin = isMcpAdmin(c.get("user"));
+  const rows = await latestReports(c.env.DB, admin ? 8 : 1);
+  return c.json({ full: admin, reports: rows.map((r) => reportFor(r, admin)) });
+});
+
+alertsRoutes.post("/admin/weekly-report/run", adminOnly, async (c) => {
+  const denied = denyRun(c);
+  if (denied) return denied;
+  const week = c.req.query("week") ?? null;
+  const r = await runWeeklyReport(c.env.DB, Date.now(), week);
+  if (!r.ok) return c.json({ error: r.error }, 400);
+  if (r.created) await audit(c, { action: "ai_connector.weekly_report", entityType: "ai_connector", entityId: r.id, summary: `Weekly AI report for the week of ${r.id} built by hand` });
   return c.json(r);
 });

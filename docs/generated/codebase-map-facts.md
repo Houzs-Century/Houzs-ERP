@@ -11,7 +11,7 @@ FOR, which trees are dead, what must be changed in pairs — lives in
 
 ## 1. Backend route inventory
 
-412 route modules (143 in `backend/src/routes`, 269 in `backend/src/scm/routes`), 2117 endpoint registrations.
+416 route modules (147 in `backend/src/routes`, 269 in `backend/src/scm/routes`), 2121 endpoint registrations.
 
 An endpoint is a `router.<method>("/…")` registration. For the per-route authorization
 boundary see the sibling artifact `docs/generated/route-capability-matrix.csv`, which
@@ -25,7 +25,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/announcementReceipts.ts` | 5 | 315 |
 | `backend/src/routes/announcements.ts` | 10 | 1343 |
 | `backend/src/routes/assistant.ts` | 4 | 213 |
-| `backend/src/routes/assr.ts` | 73 | 2802 |
+| `backend/src/routes/assr.ts` | 73 | 2800 |
 | `backend/src/routes/assrAccess.ts` | 0 | 93 |
 | `backend/src/routes/assrDeliveryIssue.ts` | 0 | 61 |
 | `backend/src/routes/assrFormIntake.ts` | 6 | 684 |
@@ -41,7 +41,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/chatCallback.ts` | 1 | 290 |
 | `backend/src/routes/clientErrors.ts` | 2 | 211 |
 | `backend/src/routes/companies.ts` | 1 | 18 |
-| `backend/src/routes/connect-payments.ts` | 1 | 241 |
+| `backend/src/routes/connect-payments.ts` | 1 | 242 |
 | `backend/src/routes/deliverySheetSync.ts` | 13 | 733 |
 | `backend/src/routes/departments.ts` | 4 | 233 |
 | `backend/src/routes/documentRefs.ts` | 5 | 131 |
@@ -110,8 +110,12 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/mail-personal.ts` | 5 | 225 |
 | `backend/src/routes/mail-reply-guard.ts` | 2 | 114 |
 | `backend/src/routes/mail-senders.ts` | 1 | 15 |
-| `backend/src/routes/mcp.ts` | 10 | 1429 |
-| `backend/src/routes/mcpAdmin.ts` | 18 | 471 |
+| `backend/src/routes/mcp.ts` | 10 | 1474 |
+| `backend/src/routes/mcpAdmin-alerts.ts` | 4 | 77 |
+| `backend/src/routes/mcpAdmin-approvals.ts` | 0 | 7 |
+| `backend/src/routes/mcpAdmin-quality.ts` | 0 | 7 |
+| `backend/src/routes/mcpAdmin-write.ts` | 0 | 7 |
+| `backend/src/routes/mcpAdmin.ts` | 18 | 476 |
 | `backend/src/routes/mcpBrief.ts` | 2 | 47 |
 | `backend/src/routes/mcpRecordReads.ts` | 2 | 87 |
 | `backend/src/routes/meetings.ts` | 25 | 368 |
@@ -163,7 +167,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/udf.ts` | 4 | 202 |
 | `backend/src/routes/users.ts` | 24 | 1770 |
 | `backend/src/scm/routes/acc-commission-estimate.ts` | 0 | 97 |
-| `backend/src/scm/routes/acc-departments.ts` | 0 | 1187 |
+| `backend/src/scm/routes/acc-departments.ts` | 0 | 1249 |
 | `backend/src/scm/routes/acc-event-commission.ts` | 0 | 750 |
 | `backend/src/scm/routes/acc-events.ts` | 25 | 211 |
 | `backend/src/scm/routes/acc-logistics-pnl.ts` | 0 | 441 |
@@ -245,11 +249,11 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/crew-stop-photos.ts` | 3 | 189 |
 | `backend/src/scm/routes/currencies.ts` | 3 | 110 |
 | `backend/src/scm/routes/customer-mirror.ts` | 1 | 31 |
-| `backend/src/scm/routes/dead-stock.ts` | 13 | 783 |
+| `backend/src/scm/routes/dead-stock.ts` | 13 | 788 |
 | `backend/src/scm/routes/delivery-amend-reasons.ts` | 4 | 148 |
 | `backend/src/scm/routes/delivery-fees.ts` | 5 | 209 |
 | `backend/src/scm/routes/delivery-issues.ts` | 6 | 166 |
-| `backend/src/scm/routes/delivery-job-progress.ts` | 7 | 600 |
+| `backend/src/scm/routes/delivery-job-progress.ts` | 7 | 601 |
 | `backend/src/scm/routes/delivery-messages.ts` | 4 | 515 |
 | `backend/src/scm/routes/delivery-order-exports.ts` | 1 | 54 |
 | `backend/src/scm/routes/delivery-order-item-photos.ts` | 2 | 136 |
@@ -266,7 +270,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/delivery-planning-row-marks.ts` | 3 | 68 |
 | `backend/src/scm/routes/delivery-planning-row-order.ts` | 2 | 58 |
 | `backend/src/scm/routes/delivery-planning.bands.fixture.ts` | 1 | 116 |
-| `backend/src/scm/routes/delivery-planning.ts` | 12 | 1940 |
+| `backend/src/scm/routes/delivery-planning.ts` | 12 | 1942 |
 | `backend/src/scm/routes/delivery-pod-context.ts` | 0 | 159 |
 | `backend/src/scm/routes/delivery-problems.ts` | 6 | 244 |
 | `backend/src/scm/routes/delivery-rate-cards.ts` | 15 | 965 |
@@ -316,11 +320,11 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/lorry-service-records.ts` | 6 | 290 |
 | `backend/src/scm/routes/maintenance-config.ts` | 5 | 391 |
 | `backend/src/scm/routes/mfg-product-merge.ts` | 4 | 196 |
-| `backend/src/scm/routes/mfg-products.ts` | 15 | 1304 |
+| `backend/src/scm/routes/mfg-products.ts` | 15 | 1326 |
 | `backend/src/scm/routes/mfg-purchase-orders-list-enrichment.ts` | 1 | 79 |
-| `backend/src/scm/routes/mfg-purchase-orders.ts` | 24 | 3359 |
+| `backend/src/scm/routes/mfg-purchase-orders.ts` | 24 | 3384 |
 | `backend/src/scm/routes/mfg-sales-orders-list-enrichment.ts` | 2 | 273 |
-| `backend/src/scm/routes/mfg-sales-orders.ts` | 38 | 9053 |
+| `backend/src/scm/routes/mfg-sales-orders.ts` | 38 | 9054 |
 | `backend/src/scm/routes/mfg-sales-orders/cross-category.ts` | 2 | 59 |
 | `backend/src/scm/routes/mfg-sales-orders/customer-credit.ts` | 1 | 13 |
 | `backend/src/scm/routes/mfg-sales-orders/debtor-search.ts` | 1 | 25 |
@@ -335,7 +339,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/mrp-supplier-lead-times.ts` | 3 | 116 |
 | `backend/src/scm/routes/mrp-supplier-picks.ts` | 3 | 87 |
 | `backend/src/scm/routes/mrp-transfers.ts` | 2 | 282 |
-| `backend/src/scm/routes/mrp.ts` | 3 | 1677 |
+| `backend/src/scm/routes/mrp.ts` | 3 | 1784 |
 | `backend/src/scm/routes/official-docs.ts` | 2 | 131 |
 | `backend/src/scm/routes/other-debtors.ts` | 16 | 976 |
 | `backend/src/scm/routes/outstanding.ts` | 3 | 315 |
@@ -357,7 +361,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/pos-cart.ts` | 2 | 129 |
 | `backend/src/scm/routes/pos-pools.ts` | 14 | 370 |
 | `backend/src/scm/routes/pos-sofa-combos.ts` | 0 | 297 |
-| `backend/src/scm/routes/procurement-overview.ts` | 3 | 553 |
+| `backend/src/scm/routes/procurement-overview.ts` | 3 | 569 |
 | `backend/src/scm/routes/product-models.ts` | 16 | 1238 |
 | `backend/src/scm/routes/product-requests.ts` | 17 | 777 |
 | `backend/src/scm/routes/products.ts` | 2 | 63 |
@@ -394,7 +398,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/scan-pi-check.ts` | 8 | 161 |
 | `backend/src/scm/routes/scan-pi.ts` | 5 | 290 |
 | `backend/src/scm/routes/scan-so-serialize.ts` | 0 | 19 |
-| `backend/src/scm/routes/scan-so.ts` | 11 | 3621 |
+| `backend/src/scm/routes/scan-so.ts` | 11 | 3622 |
 | `backend/src/scm/routes/sg-postcode.ts` | 1 | 23 |
 | `backend/src/scm/routes/slips.ts` | 6 | 260 |
 | `backend/src/scm/routes/so-amendment-lane-preview.ts` | 1 | 83 |
@@ -403,7 +407,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/so-handover.ts` | 4 | 380 |
 | `backend/src/scm/routes/so-mirror.ts` | 1 | 236 |
 | `backend/src/scm/routes/so-money-routes.ts` | 0 | 120 |
-| `backend/src/scm/routes/so-payment-backdate-requests.ts` | 8 | 419 |
+| `backend/src/scm/routes/so-payment-backdate-requests.ts` | 8 | 420 |
 | `backend/src/scm/routes/so-settings.ts` | 2 | 95 |
 | `backend/src/scm/routes/sofa-combo-presets.ts` | 5 | 184 |
 | `backend/src/scm/routes/sofa-combos.ts` | 9 | 1049 |
@@ -421,7 +425,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/threepl-companies.ts` | 5 | 405 |
 | `backend/src/scm/routes/threepl-do-charges.ts` | 8 | 189 |
 | `backend/src/scm/routes/threepl-from-ap.ts` | 0 | 315 |
-| `backend/src/scm/routes/threepl-logins.ts` | 4 | 69 |
+| `backend/src/scm/routes/threepl-logins.ts` | 4 | 71 |
 | `backend/src/scm/routes/trip-scan-token.ts` | 4 | 115 |
 | `backend/src/scm/routes/trips.ts` | 21 | 1681 |
 | `backend/src/scm/routes/unbilled-deliveries.ts` | 1 | 218 |
@@ -441,35 +445,35 @@ scripts, never assumed: each runner declares its own directory, and
 | tree | runner | *.sql | highest | applied to PRODUCTION by deploy.yml | read by backend vitest |
 |---|---|---|---|---|---|
 | `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 189 | `189_audit_real_operator_and_acting_staff.sql` (189) | no | yes |
-| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 782 | `0352_acc_pv_files.sql` (0352) | YES | no |
+| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 783 | `0352_acc_pv_files.sql` (0352) | YES | no |
 
 Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its number): `0136_capture_compat_views_trips_lorries.sql.TEMPLATE`
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (5974 files, 1177640 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6017 files, 1182147 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
 |---|---|
-| `backend/src/scm/routes/mfg-sales-orders.ts` | 9053 |
+| `backend/src/scm/routes/mfg-sales-orders.ts` | 9054 |
 | `backend/src/services/autocount-sofa-corpus.ts` | 8581 |
 | `frontend/src/pages/ServiceCases.tsx` | 7601 |
 | `frontend/src/pages/Projects.tsx` | 7098 |
 | `frontend/src/pages/Team.tsx` | 5313 |
 | `backend/src/routes/projects.ts` | 4618 |
-| `frontend/src/pages/scm-v2/Products.tsx` | 4272 |
+| `frontend/src/pages/scm-v2/Products.tsx` | 4279 |
 | `frontend/src/mobile/MobilePMS.tsx` | 3813 |
 | `backend/src/scm/routes/delivery-orders-mfg.ts` | 3801 |
-| `backend/src/scm/routes/scan-so.ts` | 3621 |
+| `backend/src/scm/routes/scan-so.ts` | 3622 |
+| `backend/src/scm/routes/mfg-purchase-orders.ts` | 3384 |
 | `frontend/src/pages/scm-v2/SalesOrderDetail.tsx` | 3377 |
-| `backend/src/scm/routes/mfg-purchase-orders.ts` | 3359 |
-| `frontend/src/pages/scm-v2/SupplierDetail.tsx` | 3330 |
+| `frontend/src/pages/scm-v2/SupplierDetail.tsx` | 3331 |
 | `frontend/src/mobile/MobileServiceCase.tsx` | 3023 |
 | `frontend/src/mobile/MobileNewSO.tsx` | 2965 |
 | `frontend/src/components/DataTable.tsx` | 2916 |
 | `frontend/src/pages/MailCenter/Inbox.tsx` | 2864 |
-| `backend/src/routes/assr.ts` | 2802 |
+| `backend/src/routes/assr.ts` | 2800 |
 | `backend/src/services/projects.ts` | 2793 |
 | `backend/src/scm/routes/grns.ts` | 2506 |
 
@@ -693,7 +697,7 @@ Page files by directory:
 
 | directory | *.tsx |
 |---|---|
-| `frontend/src/pages` | 56 |
+| `frontend/src/pages` | 62 |
 | `frontend/src/pages/MailCenter` | 10 |
 | `frontend/src/pages/Meetings` | 19 |
 | `frontend/src/pages/announcements` | 5 |
@@ -722,7 +726,7 @@ Page files by directory:
 
 ## 5. Mobile screen inventory
 
-108 screen/component modules in `frontend/src/mobile`.
+109 screen/component modules in `frontend/src/mobile`.
 
 | file | lines |
 |---|---|
@@ -813,7 +817,7 @@ Page files by directory:
 | `frontend/src/mobile/MobileReportCaseForm.tsx` | 31 |
 | `frontend/src/mobile/MobileRoles.tsx` | 644 |
 | `frontend/src/mobile/MobileSODetail.tsx` | 1770 |
-| `frontend/src/mobile/MobileSalesOrders.tsx` | 664 |
+| `frontend/src/mobile/MobileSalesOrders.tsx` | 684 |
 | `frontend/src/mobile/MobileSavedPhotoThumb.tsx` | 77 |
 | `frontend/src/mobile/MobileScan.tsx` | 1158 |
 | `frontend/src/mobile/MobileScanInvoice.tsx` | 142 |
@@ -822,6 +826,7 @@ Page files by directory:
 | `frontend/src/mobile/MobileServiceCase.tsx` | 3023 |
 | `frontend/src/mobile/MobileSkuPicker.tsx` | 261 |
 | `frontend/src/mobile/MobileSoActionBar.tsx` | 163 |
+| `frontend/src/mobile/MobileSoCardStatus.tsx` | 90 |
 | `frontend/src/mobile/MobileSoDoDraftButton.tsx` | 38 |
 | `frontend/src/mobile/MobileSoFilterSheet.tsx` | 109 |
 | `frontend/src/mobile/MobileSoLockBanner.tsx` | 60 |

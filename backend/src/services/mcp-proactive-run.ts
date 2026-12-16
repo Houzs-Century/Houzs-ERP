@@ -8,6 +8,7 @@ import { runRound3Tool, type R3Ctx } from "./mcp-round3";
 import { openSalesOrders, pagedRows } from "./mcp-faq";
 import { addDays } from "./mcp-brief";
 import { runOwnerAlerts } from "./mcp-alerts-run";
+import { weeklyReportIfDue } from "./mcp-proactive-weekly";
 import {
   ALERT_THRESHOLDS,
   alertEmail,
@@ -328,6 +329,12 @@ export async function runAlerts(env: Env, execCtx: unknown, nowMs: number): Prom
     if (owner.done || owner.problems.length) console.log(`[cron mcp-owner-alerts] ${JSON.stringify(owner)}`);
   } catch (e) {
     console.error("[cron mcp-owner-alerts]", e instanceof Error ? e.message : String(e));
+  }
+  try {
+    const weekly = await weeklyReportIfDue(env.DB, nowMs);
+    if (weekly && (!weekly.ok || weekly.created)) console.log(`[cron mcp-weekly-report] ${JSON.stringify(weekly)}`);
+  } catch (e) {
+    console.error("[cron mcp-weekly-report]", e instanceof Error ? e.message : String(e));
   }
   return out;
 }

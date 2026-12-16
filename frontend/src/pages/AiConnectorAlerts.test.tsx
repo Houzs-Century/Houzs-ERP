@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), put: vi.fn() } }));
 vi.mock("../api/client", () => ({ api }));
 
-import { AiConnectorAlerts, type AlertsView } from "./AiConnectorAlerts";
+import { AiConnectorAlerts, AiConnectorWeeklyReport, type AlertsView } from "./AiConnectorAlerts";
 
 const view = (over: Partial<AlertsView> = {}): AlertsView => ({
   isAdmin: false,
@@ -51,5 +51,17 @@ describe("AI Connector: alerts", () => {
     render(<AiConnectorAlerts />);
     fireEvent.click(await screen.findByRole("switch", { name: "Sales orders past the delivery date for me" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+});
+
+describe("AI Connector: weekly report", () => {
+  it("shows the newest week's text, and says when there is none yet", async () => {
+    api.get.mockResolvedValue({ full: false, reports: [{ weekStart: "2026-12-07", createdAt: "x", full: false, text: "Questions asked: 40 (3 people)" }] });
+    render(<AiConnectorWeeklyReport />);
+    expect(await screen.findByText(/Questions asked: 40/)).toBeTruthy();
+    cleanup();
+    api.get.mockResolvedValue({ full: false, reports: [] });
+    render(<AiConnectorWeeklyReport />);
+    expect(await screen.findByText(/No report yet/)).toBeTruthy();
   });
 });
