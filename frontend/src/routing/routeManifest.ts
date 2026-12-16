@@ -127,6 +127,8 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/purchase-returns/:id",
   "/scm/inventory",
   "/scm/inventory/stock-card/:itemCode",
+  "/scm/dead-stock",
+  "/scm/ds/:dsNo",
   "/scm/suppliers/:id",
   "/scm/logistic-overview",
   "/scm/procurement-overview",

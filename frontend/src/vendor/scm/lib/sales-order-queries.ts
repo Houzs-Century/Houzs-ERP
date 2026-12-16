@@ -192,6 +192,7 @@ export type SoLineCoverage = {
   transfer_pending?: string | null;
   binding_kind?: 'po' | 'stock' | null;
   binding_ref?: string | null;
+  ds_pieces?: Array<{ dsNo: string; qty: number }>;
 };
 
 export const useSoLineCoverage = (docNo: string | null) => useQuery({

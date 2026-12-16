@@ -53,6 +53,7 @@ export const AUDIT_ENTITY_TYPES = [
   'PC_RETURN',
   'RECEIPT',
   'DEBTOR_RECEIPT',
+  'DS_NUMBER',
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];

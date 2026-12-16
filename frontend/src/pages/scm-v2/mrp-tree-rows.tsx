@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { DsTakeNote } from '../../components/DsTakeNote';
 import { ChevronDown, ChevronRight, Truck } from 'lucide-react';
 import type { DataTableChildRow } from '../../components/DataTable';
 import type { MrpLine, MrpSku } from '../../vendor/scm/lib/mrp-queries';
@@ -154,6 +155,7 @@ function coverageCells(sku: MrpSku, line: MrpLine): Cells {
       ? (
         <MrpStockSourceTip itemCodes={[sku.itemCode]} warehouseId={null} soDocNos={null} soDocNo={line.soDocNo} label={`Where the stock for ${line.soDocNo} comes from`}>
           <span className={`${styles.tag} ${styles.tagStock}`}>stock</span>
+          {line.stockDsNo ? <> <DsTakeNote batch={line.stockDsNo} /></> : null}
         </MrpStockSourceTip>
       )
       : null,
