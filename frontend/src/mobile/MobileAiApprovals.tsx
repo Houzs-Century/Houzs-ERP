@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ShieldAlert } from "lucide-react";
-import { APPROVAL_FILTERS, leftText, useAiApprovals, whenText, type ApprovalFilter, type ApprovalItem } from "../pages/AiConnectorApprovals";
+import { APPROVAL_FILTERS, bulkText, leftText, useAiApprovals, whenText, type ApprovalFilter, type ApprovalItem } from "../pages/AiConnectorApprovals";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
   waiting: { text: "Waiting", cls: "b-amber" },
@@ -64,7 +64,10 @@ function Card({ it, busy, onDecide, now }: { it: ApprovalItem; busy: boolean; on
 /** The phone page of the person's high-risk AI changes: the same list, filters and Approve / Reject as the desktop section. */
 export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
   const [filter, setFilter] = useState<ApprovalFilter>("waiting");
-  const { q, items, counts, done, decide } = useAiApprovals(filter);
+  const { q, items, counts, done, decide, bulk } = useAiApprovals(filter);
+  const [asking, setAsking] = useState<"approve" | "reject" | null>(null);
+  const waitingIds = filter === "waiting" ? items.filter((it) => it.state === "waiting").map((it) => it.id) : [];
+  const busy = decide.isPending || bulk.isPending;
   const now = Date.now();
   return (
     <div className="hz-m" style={{ position: "relative", display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
@@ -87,6 +90,38 @@ export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
             </button>
           ))}
         </div>
+        {waitingIds.length > 1 &&
+          (asking ? (
+            <div role="alertdialog" aria-label="Confirm" className="card" style={{ padding: 11, marginBottom: 10 }}>
+              <div style={{ fontSize: 12.5, color: "var(--ink)" }}>{bulkText(asking, waitingIds.length)}</div>
+              <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                <button
+                  type="button"
+                  className={asking === "approve" ? "btn" : "btn-danger"}
+                  style={asking === "approve" ? { padding: 11 } : undefined}
+                  disabled={busy}
+                  onClick={() => {
+                    bulk.mutate({ ids: waitingIds, decision: asking });
+                    setAsking(null);
+                  }}
+                >
+                  {asking === "approve" ? `Yes, approve ${waitingIds.length}` : `Yes, reject ${waitingIds.length}`}
+                </button>
+                <button type="button" className="btn-ghost" onClick={() => setAsking(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+              <button type="button" className="btn-ghost" style={{ height: 40, fontSize: 13 }} disabled={busy} onClick={() => setAsking("approve")}>
+                Approve all ({waitingIds.length})
+              </button>
+              <button type="button" className="btn-danger" style={{ height: 40, fontSize: 13 }} disabled={busy} onClick={() => setAsking("reject")}>
+                Reject all ({waitingIds.length})
+              </button>
+            </div>
+          ))}
         {done && (
           <div role="status" className="card" style={{ padding: 11, fontSize: 12.5, marginBottom: 10 }}>
             {done}
@@ -103,7 +138,7 @@ export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
             <div className="empty-t">{q.isLoading ? "Loading..." : EMPTY[filter]}</div>
           </div>
         ) : (
-          items.map((it) => <Card key={it.id} it={it} now={now} busy={decide.isPending} onDecide={(d) => decide.mutate({ id: it.id, decision: d, attach: it.attach })} />)
+          items.map((it) => <Card key={it.id} it={it} now={now} busy={busy} onDecide={(d) => decide.mutate({ id: it.id, decision: d, attach: it.attach })} />)
         )}
       </div>
     </div>

@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { Hono } from "hono";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
-import { approvalCounts, approvalState, approvalView } from "../services/mcp-approvals";
+import { approvalCounts, approvalState, approvalView, BULK_MAX, bulkDecide, bulkIds, type BulkDeps } from "../services/mcp-approvals";
+import type { PendingAction } from "../services/mcp-store";
 
 const NOW = Date.parse("2026-12-17T08:00:00Z");
 const later = new Date(NOW + 3600_000).toISOString();
@@ -111,5 +112,79 @@ describe("GET /me/approvals/list", () => {
     expect(seen[0].sql).toMatch(/WHERE user_id = \? AND kind = 'route'/);
     expect(seen[0].args[0]).toBe(9);
     expect((await get("/me/approvals/list?state=bogus")).status).toBe(400);
+  });
+});
+
+describe("bulk Approve / Reject", () => {
+  const pending = (id: string): PendingAction => ({ id, kind: "route", payload: {}, summary: `ZZTEST ${id}`, tokenId: "mcpt_zz" });
+
+  function deps(over: Partial<BulkDeps> = {}) {
+    const calls: string[] = [];
+    const d: BulkDeps = {
+      attachOf: async (id) => id === "mcpx_pdf",
+      take: async (id, outcome) => {
+        calls.push(`take ${id} ${outcome}`);
+        return id === "mcpx_gone" ? null : pending(id);
+      },
+      run: async (row) => {
+        calls.push(`run ${row.id}`);
+        return row.id === "mcpx_bad" ? { ok: false, status: 409, text: "Not done: the record changed." } : { ok: true, status: 200, text: "Done." };
+      },
+      rejected: async (id) => {
+        calls.push(`audit reject ${id}`);
+      },
+      ...over,
+    };
+    return { d, calls };
+  }
+
+  it("ids: 1 to 20 connector ids, duplicates dropped", () => {
+    expect(bulkIds(["mcpx_a", "mcpx_a", "mcpx_b"])).toEqual(["mcpx_a", "mcpx_b"]);
+    expect(bulkIds([])).toBeNull();
+    expect(bulkIds("mcpx_a")).toBeNull();
+    expect(bulkIds(["x; DROP"])).toBeNull();
+    expect(bulkIds(Array.from({ length: BULK_MAX + 1 }, (_, i) => `mcpx_${i}`))).toBeNull();
+  });
+
+  it("approve: each taken once and run one after another with every check; a refusal is reported, the rest go on", async () => {
+    const { d, calls } = deps();
+    const r = await bulkDecide(d, ["mcpx_a", "mcpx_bad", "mcpx_gone", "mcpx_b"], "approve");
+    expect(r.map((x) => [x.id, x.ok])).toEqual([["mcpx_a", true], ["mcpx_bad", false], ["mcpx_gone", false], ["mcpx_b", true]]);
+    expect(calls).toEqual(["take mcpx_a approved", "run mcpx_a", "take mcpx_bad approved", "run mcpx_bad", "take mcpx_gone approved", "take mcpx_b approved", "run mcpx_b"]);
+  });
+
+  it("approve leaves a change whose PDF the ERP makes at Approve waiting: it is never taken", async () => {
+    const { d, calls } = deps();
+    const r = await bulkDecide(d, ["mcpx_pdf"], "approve");
+    expect(r[0]).toMatchObject({ ok: false, done: false });
+    expect(r[0].message).toMatch(/Approve it on its own/);
+    expect(calls).toEqual([]);
+  });
+
+  it("reject: taken once, audited, nothing run", async () => {
+    const { d, calls } = deps();
+    const r = await bulkDecide(d, ["mcpx_a", "mcpx_pdf"], "reject");
+    expect(r.every((x) => x.ok && !x.done)).toBe(true);
+    expect(calls).toEqual(["take mcpx_a rejected", "audit reject mcpx_a", "take mcpx_pdf rejected", "audit reject mcpx_pdf"]);
+  });
+
+  it("route: own staff login only, and a bad request takes nothing", async () => {
+    const seen: Seen[] = [];
+    const post = (user: Record<string, unknown>, origin: string | undefined, body: unknown) => {
+      const app = new Hono();
+      app.use("*", async (c, next) => {
+        (c as unknown as { set(k: string, v: unknown): void }).set("user", user);
+        (c as unknown as { set(k: string, v: unknown): void }).set("sessionOrigin", origin);
+        await next();
+      });
+      app.route("/", approvalsRoutes);
+      const DB = { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ first: async () => (seen.push({ sql, args }), null), all: async () => (seen.push({ sql, args }), { results: [] }) }) }) };
+      return app.request("/me/approvals/bulk", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, { DB });
+    };
+    expect((await post({ ...person, impersonator: { id: 1 } }, undefined, { ids: ["mcpx_a"], decision: "approve" })).status).toBe(403);
+    expect((await post(person, "mcp", { ids: ["mcpx_a"], decision: "approve" })).status).toBe(403);
+    expect((await post(person, undefined, { ids: [], decision: "approve" })).status).toBe(400);
+    expect((await post(person, undefined, { ids: ["mcpx_a"], decision: "maybe" })).status).toBe(400);
+    expect(seen).toEqual([]);
   });
 });
