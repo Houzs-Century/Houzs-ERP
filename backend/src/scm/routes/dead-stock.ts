@@ -99,6 +99,7 @@ export type DsTagView = {
   setSeq: number; setSize: number; setCodes: string[];
   bulk: boolean; qty: number; matchedQty: number; freeQty: number;
   condition: DsCondition; returnPo: { id: string; poNo: string } | null; returnBlock: string | null;
+  dsFirst: boolean;
 };
 
 function returnOf(t: TagRow, status: DsStatus, soDocNo: string | null, poByNo: ReadonlyMap<string, string>): { returnPo: { id: string; poNo: string } | null; returnBlock: string | null } {
@@ -201,6 +202,7 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
       bulk, qty: Number(t.qty), matchedQty: bulk ? Math.min(onHand, matchedQty) : st.status === 'MATCHED' ? onHand : 0,
       freeQty: bulk ? bs.freeQty : st.status === 'FREE' ? onHand : 0,
       ...returnOf(t, st.status, line?.doc_no ?? null, poByNo),
+      dsFirst: freeStockNeedsDs(companyId),
     };
   });
   return { views, moves: moves.data };

@@ -112,7 +112,7 @@ import { customerContacted } from '../lib/contacted-orders';
 import { isDsBatch, damagedDsLots, loadDsSetKeys } from '../lib/dead-stock-tags';
 import { concreteDsFor, isDsSetBatch, virtualizeDsLots } from '../lib/ds-sofa-sets';
 
-import { bindHardBoundBatches, heldQtyOf, holdsSupply, loadHardBoundBatchInputs, loadSupplyHolders, splitHeldOpen, type BatchBind, type BatchOwner } from '../lib/hard-bound-batch-binding';
+import { bindHardBoundBatches, heldQtyOf, holdsSupply, loadHardBoundBatchInputs, incomingOwed, loadSupplyHolders, splitHeldOpen, type BatchBind, type BatchOwner } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
 import { sofaSetKey } from '../shared/sofa-set-identity';
 import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-selling-warehouse';
@@ -933,7 +933,9 @@ export async function computeMrp(
       if (!holder) continue;
       const line = demandById.get(soItemId);
       const received = Math.max(0, (hbPoQty.get(soItemId) ?? 0) - (hbToArrive.get(soItemId) ?? 0));
-      const need = Math.max(0, (line ? effQtyOf(line) : holder.stillOwed) - received);
+      const need = line
+          ? Math.max(0, Math.min(effQtyOf(line), line.qty + (returned.get(soItemId) ?? 0) - received))
+          : incomingOwed(holder, received, 0);
       open.sort((a, b) => byDateAsc(a.eta, b.eta));
       for (const { entry, held, free } of splitHeldOpen(open, need)) {
         if (free <= 0) continue;

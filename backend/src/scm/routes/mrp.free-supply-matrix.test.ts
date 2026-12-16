@@ -12,6 +12,7 @@ import { NO_BUFFERS } from '../lib/lead-time';
 import { parsePgrestInList } from '../lib/pgrest-in-list';
 import { computeVariantKey } from '../shared';
 import { boundPoClaims } from '../lib/ds-held-goods';
+import { loadLiveStockPoSupply } from '../lib/unowned-incoming-cover';
 
 type Row = Record<string, unknown>;
 type SbArg = Parameters<typeof computeMrp>[0];
@@ -160,6 +161,15 @@ describe('free supply matrix (Houzs): freed goods go to an unowned matching line
     const other = soLine('x', 'HC-SO-X', { due: '2027-04-01' });
     const res = await run({ ...incoming(holder, { qty: 2 }), so: [UNOWNED, holder, other], slices: [{ id: 'al1', purchase_order_item_id: 'a', so_item_id: 'x', qty: 1 }] });
     expect(lineOf(res, 's')).toMatchObject({ source: 'shortage', shortageQty: 1 });
+  });
+
+  test('(3e) PO 2, 1 received and that unit delivered: the open unit stays with its line (MRP and /from-sos)', async () => {
+    const holder = soLine('h', 'HC-SO-H', { qty: 2, due: '2027-03-01', dos: [{ qty: 1, do: { status: 'DELIVERED' } }] });
+    const w: World = { so: [UNOWNED, holder], po: [poLine('a', 'HC-PO-A', { qty: 2, received: 1, soItemId: 'h' })] };
+    const res = await run(w);
+    expect(lineOf(res, 'h')).toMatchObject({ source: 'po', poNumber: 'HC-PO-A', shortageQty: 0 });
+    expect(lineOf(res, 's')).toMatchObject({ source: 'shortage', shortageQty: 1 });
+    expect(await loadLiveStockPoSupply(fakeSb(tablesOf(w)), 1, [CODE])).toEqual([]);
   });
 
   test('(4) SO amendment changes variant: the old-variant goods are free', async () => {

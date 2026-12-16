@@ -873,7 +873,7 @@ describe('13. a qty cut or a variant change frees own-PO goods (owner 2026-12-02
   const BLUE_K = vk(BLUE_V);
   const recv = (soItemId: string | null, receivedQty: number, poVariantKey = RED_K, poItemId = 'poi-1'): ReceivedPoLine =>
     ({ poItemId, poNumber: 'HC-PO-OWN', itemCode: 'BF', soItemId, receivedQty, poVariantKey });
-  const owner = (stillOwed: number, variantKey = RED_K, dead = false): BatchOwner => ({ dead, stillOwed, variantKey });
+  const owner = (stillOwed: number, variantKey = RED_K, dead = false): BatchOwner => ({ dead, ordered: stillOwed, stillOwed, variantKey });
   const ownLot = (qty: number, variantKey = RED_K): BatchLot => lt('HC-PO-OWN', qty, { variantKey });
   const K = freeBatchKey('HC-PO-OWN', 'BF');
 

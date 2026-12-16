@@ -162,7 +162,7 @@ export async function loadSupplyHolders(
     .in('id', batch).order('id').range(from, to));
   if (error) throw new Error(`supply holder load failed: ${error.message}`);
   return new Map(data.map((l) => [String(l.id), {
-    dead: isDead(l), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
+    dead: isDead(l), ordered: Math.max(0, Number(l.qty ?? 0)), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
   }]));
 }
 
@@ -431,7 +431,14 @@ export function capFreeBatches(
 export type ReceivedPoLine = {
   poItemId: string; poNumber: string; itemCode: string; soItemId: string | null; receivedQty: number; poVariantKey: string;
 };
-export type BatchOwner = { dead: boolean; stillOwed: number; variantKey: string };
+export type BatchOwner = { dead: boolean; ordered: number; stillOwed: number; variantKey: string };
+
+/** Units a live line still waits for from its own POs: what it still owes the
+ *  customer (ordered - delivered + returned), capped by what its POs have not
+ *  brought yet (ordered + returned - received). A delivered unit already left
+ *  `received`, so it is not subtracted twice. */
+export const incomingOwed = (o: Pick<BatchOwner, 'ordered' | 'stillOwed'>, received: number, returned: number): number =>
+  Math.max(0, Math.min(o.stillOwed + returned, o.ordered + returned - received));
 
 /** PURE. Who holds the received units of company-1 PO batches: the free cap
  *  of each batch and every live line's own batches. Shared by
@@ -632,7 +639,7 @@ async function loadHardBoundBatchInputsCore(
     .in('id', batch).order('id').range(from, to));
   if (soErr) throw new Error(`hard-bound SO line load failed: ${soErr.message}`);
   const owners = new Map<string, BatchOwner>(soRows.map((l) => [String(l.id), {
-    dead: isDead(l), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
+    dead: isDead(l), ordered: Math.max(0, Number(l.qty ?? 0)), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
   }]));
   const { freeCap, ownBatchesBySoItem } = classifyPoBatches({
     received: received.map((r) => ({

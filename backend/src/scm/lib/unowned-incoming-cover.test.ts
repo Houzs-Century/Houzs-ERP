@@ -88,6 +88,12 @@ describe('POST /from-sos: a live, joint stock-PO cover check (owner 2026-12-16)'
     expect(supply.map((s) => [s.poNumber, s.qtyLeft]).sort()).toEqual([['HC-PO-cut', 2], ['HC-PO-dead', 1], ['HC-PO-free', 1]]);
   });
 
+  test('a PO closed as RECEIVED (short-shipped) or DRAFT/CANCELLED offers nothing, as in MRP', async () => {
+    const closed = (id: string, status: string) => poRow(id, { po: { po_number: `HC-PO-${id}`, status, expected_at: '2026-12-30', purchase_location_id: 'KL', supplier_id: null } });
+    const supply = await supplyOf({ purchase_order_items: [closed('r', 'RECEIVED'), closed('d', 'DRAFT'), closed('c', 'CANCELLED'), poRow('open')], mfg_sales_order_items: [], purchase_order_item_allocations: [] });
+    expect(supply.map((s) => s.poNumber)).toEqual(['HC-PO-open']);
+  });
+
   test('two picks are checked together: one stock-PO unit covers the queue-first line only', async () => {
     const supply = await supplyOf({ purchase_order_items: [poRow('free')], mfg_sales_order_items: [], purchase_order_item_allocations: [] });
     const cover = coverUnownedFromStockPos([line('late', '2027-02-01'), line('early', '2027-01-01')], supply);

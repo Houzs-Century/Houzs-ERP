@@ -16,6 +16,8 @@ export type DsTag = {
   setSeq: number; setSize: number; setCodes: string[];
   /** Bulk DS (owner 2026-12-16): one number carrying `qty` pieces; orders take part of it. */
   bulk: boolean; qty: number; matchedQty: number; freeQty: number;
+  /** Houzs: a free DS piece binds by queue on its own (owner 2026-12-16), so no inline Allocate. */
+  dsFirst: boolean;
 };
 
 export const DS_CONDITIONS = ['GOOD', 'MINOR_DEFECT', 'DAMAGED'] as const;

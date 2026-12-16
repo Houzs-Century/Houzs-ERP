@@ -59,6 +59,21 @@ describe('goods an order stands on never get a DS number (owner 2026-12-16)', ()
     }
   });
 
+  it('2990 dining keeps the old rule (live order, cap at line qty): no variant or delivered-units check', async () => {
+    const co2 = (over: { lineVariants?: Row; delivered?: number; soStatus?: string }) => fakeDb({
+      purchase_orders: [{ id: 'po1', po_number: 'DC-PO-1', status: 'RECEIVED', company_id: 2 }],
+      purchase_order_items: [{ id: 'pi1', purchase_order_id: 'po1', item_code: 'TABLE', item_group: 'dining', variants: { fabricCode: 'RED' }, qty: 2, received_qty: 2, so_item_id: 'line1', company_id: 2 }],
+      purchase_order_item_allocations: [],
+      mfg_sales_order_items: [{ id: 'line1', doc_no: 'DC-SO-1', item_group: 'dining', item_code: 'TABLE', qty: 2, cancelled: false, company_id: 2,
+        variants: over.lineVariants ?? { fabricCode: 'RED' }, so: { status: over.soStatus ?? 'READY_TO_SHIP' },
+        dos: over.delivered ? [{ qty: over.delivered, do: { status: 'DELIVERED' } }] : [] }],
+      mfg_sales_orders: [{ doc_no: 'DC-SO-1', status: over.soStatus ?? 'READY_TO_SHIP', company_id: 2 }],
+    });
+    expect((await boundPoClaims(co2({ lineVariants: { fabricCode: 'BLUE' } }), 2, ['DC-PO-1'])).map((c) => c.qty)).toEqual([2]);
+    expect((await boundPoClaims(co2({ delivered: 1 }), 2, ['DC-PO-1'])).map((c) => c.qty)).toEqual([2]);
+    expect(await boundPoClaims(co2({ soStatus: 'CANCELLED' }), 2, ['DC-PO-1'])).toEqual([]);
+  });
+
   it('an allocation slice with no order line binds nothing and breaks no read', async () => {
     const db = base();
     const tables = { slices: [{ id: 's1', purchase_order_item_id: 'pi1', so_item_id: null, qty: 1, company_id: 1 }] };

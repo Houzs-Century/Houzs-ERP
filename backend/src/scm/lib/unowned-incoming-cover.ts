@@ -1,6 +1,7 @@
 // company-scope-file: the one read here is pinned to the caller's company (purchase_order_item_allocations, mfg_sales_order_items).
 import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
-import { compareBindPriority, heldUnits, holdsSupply, isDeadSoLine, loadSupplyHolders } from './hard-bound-batch-binding';
+import { compareBindPriority, heldUnits, holdsSupply, incomingOwed, isDeadSoLine, loadSupplyHolders } from './hard-bound-batch-binding';
+import { returnedBySoItemForMrp } from './mrp-returned';
 import { chunkIn } from './paginate-all';
 
 /** A Houzs bound line with no live PO of its own, and what it still needs
@@ -164,7 +165,7 @@ export async function loadSliceClaimedPoLines(
   return claimed;
 }
 
-const LIVE_PO_DEAD: ReadonlySet<string> = new Set(['CANCELLED', 'DRAFT']);
+const LIVE_PO_DEAD: ReadonlySet<string> = new Set(['CANCELLED', 'DRAFT', 'RECEIVED']);
 
 /** Live read for POST /from-sos (owner 2026-12-16): the open company-1 PO
  *  lines of `itemCodes` that are free supply by THE rule (holdsSupply /
@@ -191,7 +192,9 @@ export async function loadLiveStockPoSupply(
   if (error) throw new Error(`stock PO read failed: ${error.message}`);
   const open = data.filter((r) => r.po && !LIVE_PO_DEAD.has(r.po.status) && r.qty - (r.received_qty ?? 0) > 0);
   const vkOf = (r: Row): string => computeVariantKey(r.item_group, (r.variants ?? null) as VariantAttrs | null);
-  const holders = await loadSupplyHolders(sb, companyId, open.map((r) => r.so_item_id).filter((x): x is string => !!x));
+  const linkedIds = open.map((r) => r.so_item_id).filter((x): x is string => !!x);
+  const holders = await loadSupplyHolders(sb, companyId, linkedIds);
+  const returned = await returnedBySoItemForMrp(sb, <Q>(q: Q): Q => (q as unknown as { eq: (c: string, v: number) => Q }).eq('company_id', companyId), new Set(linkedIds));
   const sliced = await loadSliceClaimedPoLines(sb, companyId, new Map(open.map((r): [string, string] => [String(r.id), vkOf(r)])));
   const receivedBy = new Map<string, number>();
   for (const r of data) if (r.so_item_id) receivedBy.set(r.so_item_id, (receivedBy.get(r.so_item_id) ?? 0) + Number(r.received_qty ?? 0));
@@ -202,7 +205,7 @@ export async function loadLiveStockPoSupply(
     let left = r.qty - (r.received_qty ?? 0);
     if (r.so_item_id) {
       const h = holders.get(r.so_item_id);
-      const owed = owedLeft.get(r.so_item_id) ?? Math.max(0, (h?.stillOwed ?? Infinity) - (receivedBy.get(r.so_item_id) ?? 0));
+      const owed = owedLeft.get(r.so_item_id) ?? (h ? incomingOwed(h, receivedBy.get(r.so_item_id) ?? 0, returned.get(r.so_item_id) ?? 0) : Infinity);
       const held = heldUnits(holdsSupply(h, vkOf(r)), left, owed);
       owedLeft.set(r.so_item_id, owed - held);
       left -= held;

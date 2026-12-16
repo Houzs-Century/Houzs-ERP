@@ -80,6 +80,15 @@ describe('Houzs unowned bound line: an unclaimed stock PO covers it', () => {
     expect(l).toMatchObject({ source: 'po', poNumber: 'HC-PO-2612-229', shortageQty: 0 });
   });
 
+  test('the Bedframe tab (?category=BEDFRAME) still lists the covered line beside a short one of the same order', async () => {
+    const t = { so: [soLine('cody', 'HC-SO-009778', '2027-01-31', { wh: 'PG' }), soLine('trion', 'HC-SO-009778', '2027-01-31', { wh: 'PG', variants: BLUE })], po: [poLine('zz', 'ZZ-TEST-UNOWNED-PO-1', '2027-01-15', { wh: 'PG' })] };
+    for (const catFilter of [null, 'BEDFRAME']) {
+      const res = await computeMrp(world(1, t) as unknown as SbArg, { catFilter, whFilter: null, includeUndated: false, companyId: 1, leadBuffers: NO_BUFFERS });
+      expect(lineOf(res, 'cody')).toMatchObject({ source: 'po', poNumber: 'ZZ-TEST-UNOWNED-PO-1', shortageQty: 0 });
+      expect(lineOf(res, 'trion')).toMatchObject({ source: 'shortage', shortageQty: 1 });
+    }
+  });
+
   test('(b) not covered when the variant is blank, different, or the warehouse differs', async () => {
     const blank = await run(1, { so: [soLine('s', 'HC-SO-1', '2027-01-10', { variants: {} })], po: [poLine('p', 'HC-PO-1', '2026-12-30', { variants: {} })] });
     expect(lineOf(blank, 's')).toMatchObject({ source: 'shortage', poNumber: null, shortageQty: 1 });
