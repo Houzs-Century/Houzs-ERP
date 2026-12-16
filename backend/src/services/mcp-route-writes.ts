@@ -482,6 +482,8 @@ export type RouteWriteRequest = {
   company: string | null;
   beforePath: string | null;
   title: string | null;
+  /** A tool may raise a call to high (in-app Approve and the module's high-risk switch); it can never lower one. Any other value is ignored. */
+  minTier?: "high";
 };
 
 export type RouteWriteDeps = {
@@ -540,7 +542,9 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
   const bad = bodyRefusal(route, req.body);
   if (bad) return fail(bad, 400, "body refused", target);
-  const call = tierFor(route, req.body);
+  const raised = (req.minTier as unknown) === "high";
+  const own = tierFor(route, req.body);
+  const call: CallTier = raised && own.tier === "normal" ? { tier: "high", reason: "high-risk by the tool that proposed it" } : own;
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules, call);
   if (off) return fail(off, 403, "switched off", target);
@@ -580,7 +584,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
