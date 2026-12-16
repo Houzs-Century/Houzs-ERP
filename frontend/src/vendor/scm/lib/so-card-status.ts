@@ -89,6 +89,7 @@ export function soCardCustomerMessage(status: string | null): SoCardLine | null 
   const reminded = m.match(/^Done Remind \((\d)\)$/);
   if (reminded) return { text: `No reply yet, reminded ${reminded[1]}x`, tone: 'amber' };
   if (/^Pending Customer Reply/.test(m)) return { text: 'Waiting for reply', tone: 'amber' };
+  if (m === 'To Send Delivery Date') return { text: 'Delivery date not sent yet', tone: 'amber' };
   if (m === 'Done Send') return { text: 'Delivery date sent', tone: 'grey' };
   if (m === 'Done Scheduling') return { text: 'Delivery date confirmed', tone: 'green' };
   if (m === 'Customer Confirm Shipment') return { text: 'Shipment confirmed', tone: 'green' };

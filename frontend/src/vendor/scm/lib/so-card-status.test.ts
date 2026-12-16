@@ -81,6 +81,7 @@ describe('soCardCustomerMessage', () => {
     ['Pending Customer Reply', 'Waiting for reply', 'amber'],
     ['To Remind Customer Reply (2)', 'No reply yet, reminder 2 due', 'amber'],
     ['Done Remind (3)', 'No reply yet, reminded 3x', 'amber'],
+    ['To Send Delivery Date', 'Delivery date not sent yet', 'amber'],
     ['Done Send', 'Delivery date sent', 'grey'],
     ['Done Scheduling', 'Delivery date confirmed', 'green'],
     ['Customer Confirm Shipment', 'Shipment confirmed', 'green'],
@@ -89,7 +90,7 @@ describe('soCardCustomerMessage', () => {
     expect(soCardCustomerMessage(status)).toEqual({ text, tone });
   });
 
-  test.each(['To Send Delivery Date', 'To Send Driver Info', 'Done Balance Collection', 'Done Postage', 'Done Amend', 'Done Delivered', '', null])('hidden: %s', (status) => {
+  test.each(['To Send Driver Info', 'Done Balance Collection', 'Done Postage', 'Done Amend', 'Done Delivered', '', null])('hidden: %s', (status) => {
     expect(soCardCustomerMessage(status)).toBeNull();
   });
 });
