@@ -355,14 +355,18 @@
    "reason": "deletes the month's imported trip rows before inserting the new ones (review 2026-12-15)"
   },
   "PUT /api/mail-center/scope-departments": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "never",
+   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)"
   },
   "PATCH /api/pos-admin/cashiers/:id": {
    "tier": "never",
    "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
   },
   "POST /api/pos-admin/cashiers": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "never",
+   "reason": "a POS cashier is a login with a PIN: no account creation through the AI (review 2026-12-17)"
   },
   "PATCH /api/sales/entries/:id": {
    "replacesRows": true,
@@ -1841,8 +1845,8 @@
    ]
   },
   "POST /api/users/invite": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "a new account with a role: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "department_id",
     "email",
@@ -1858,22 +1862,22 @@
    ]
   },
   "POST /api/users/invitations/:id/resend": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "an account invite: no account creation or invites through the AI (owner rule, review 2026-12-17)",
    "body": [],
    "before": "/api/users/invitations",
    "review": "invite-resend"
   },
   "POST /api/users/:id/resend-invite": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "an account invite: no account creation or invites through the AI (owner rule, review 2026-12-17)",
    "body": [],
    "before": "/api/users",
    "review": "member-resend"
   },
   "PATCH /api/users/:id": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes; role and status only",
+   "tier": "never",
+   "reason": "a person's role and account status: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "role_id",
     "status",
@@ -1887,8 +1891,8 @@
    ]
   },
   "PUT /api/users/:id/brands": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "which brands a person can see: access, never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "brands"
    ],
@@ -1896,8 +1900,8 @@
    "review": "user-brands"
   },
   "PUT /api/users/:id/companies": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes; sets only which companies the member may open, within your own",
+   "tier": "never",
+   "reason": "which companies a person can see: access, never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "companies"
    ],
@@ -1908,8 +1912,8 @@
    ]
   },
   "POST /api/roles": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "roles and their permissions: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "description",
     "name",
@@ -1922,8 +1926,8 @@
    ]
   },
   "PATCH /api/roles/:id": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "roles and their permissions: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "description",
     "name",
@@ -1937,8 +1941,8 @@
    ]
   },
   "PATCH /api/roles/:id/page-access": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "a role's page access: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "entries"
    ],
@@ -7153,6 +7157,42 @@
     "costSen": "integer|null"
    },
    "before": "/api/record-reads/order-cost-items/:itemId"
+  },
+  "POST /api/assr/:id{[0-9]+}/access": {
+   "tier": "never",
+   "reason": "grants a person access to a case: access, never through the AI (hard rule, review 2026-12-17)"
+  },
+  "POST /api/mail-center/access": {
+   "tier": "never",
+   "reason": "grants a person a mailbox: access, never through the AI (hard rule, review 2026-12-17)"
+  },
+  "PUT /api/mail-center/scope-level": {
+   "tier": "never",
+   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)"
+  },
+  "POST /api/projects/:id/team": {
+   "tier": "never",
+   "reason": "adds a person to a project team: membership, never through the AI (review 2026-12-17)"
+  },
+  "POST /api/mail-center/addresses": {
+   "tier": "never",
+   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)"
+  },
+  "PATCH /api/mail-center/addresses/:id": {
+   "tier": "never",
+   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)"
+  },
+  "POST /api/hr/employees/bulk-link": {
+   "tier": "never",
+   "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)"
+  },
+  "PATCH /api/scm/staff/by-user/:userId/showroom": {
+   "tier": "never",
+   "reason": "which showroom's data a staff login sees: access, never through the AI (round-2 review 2026-12-17)"
+  },
+  "POST /api/hr/employees/bulk-import": {
+   "tier": "never",
+   "reason": "a bulk HR import is not an AI task, and its rows bind logins to employees (accountEmail or userId): never through the AI (round-3 review 2026-12-17)"
   }
  }
 }
