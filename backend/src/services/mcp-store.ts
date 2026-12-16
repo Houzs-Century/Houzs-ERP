@@ -588,3 +588,37 @@ export function feedbackStore(db: Db, companyCode: string | null): FeedbackStore
     },
   };
 }
+
+export type WrongAnswerRow = { id: string; at: string; staffId: string; name: string; kind: string; metricId: string; question: string; mcpValue: string; staffValue: string; status: string; ticket: string };
+
+/** Activity > Wrong answers: report_wrong_answer rows, newest first; staffId null = everyone's. */
+export async function listWrongAnswers(db: Db, staffId: number | null, limit = 100): Promise<WrongAnswerRow[]> {
+  const where = staffId === null ? "" : "WHERE f.staff_id = ?";
+  const stmt = db.prepare(
+    `SELECT f.id, f.created_at, f.staff_id, f.kind, f.metric_id, f.question_redacted, f.mcp_value, f.staff_value, f.status, f.hub_ticket_code, u.name AS user_name, u.email AS user_email
+       FROM mcp_feedback f LEFT JOIN users u ON u.id = f.staff_id
+       ${where}
+      ORDER BY f.created_at DESC LIMIT ${Math.max(1, Math.min(200, Math.floor(limit)))}`,
+  );
+  const res = await (staffId === null ? stmt : stmt.bind(staffId)).all<Record<string, unknown>>();
+  const t = (r: Record<string, unknown>, ...k: string[]) => {
+    for (const key of k) {
+      const v = r[key];
+      if (v !== undefined && v !== null && v !== "") return v instanceof Date ? v.toISOString() : String(v);
+    }
+    return "";
+  };
+  return res.results.map((r) => ({
+    id: t(r, "id"),
+    at: t(r, "created_at"),
+    staffId: t(r, "staff_id"),
+    name: t(r, "user_name", "user_email"),
+    kind: t(r, "kind"),
+    metricId: t(r, "metric_id"),
+    question: t(r, "question_redacted"),
+    mcpValue: t(r, "mcp_value"),
+    staffValue: t(r, "staff_value"),
+    status: t(r, "status"),
+    ticket: t(r, "hub_ticket_code"),
+  }));
+}

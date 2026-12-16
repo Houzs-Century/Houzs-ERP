@@ -40,6 +40,7 @@ import pushDevices from "./routes/push";
 import itSupport from "./routes/itSupport";
 import mcpRoutes, { mcpWellKnown, setMcpApp } from "./routes/mcp";
 import mcpAdminRoutes from "./routes/mcpAdmin";
+import mcpWrongAnswers from "./routes/mcpWrongAnswers";
 import mcpRecordReads from "./routes/mcpRecordReads";
 import { mcpBriefPublic } from "./routes/mcpBrief";
 import { runAlerts, runBriefs } from "./services/mcp-proactive-run";
@@ -399,6 +400,7 @@ setFleetDayDispatch((c, req) => {
 
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
+app.route("/api/mcp-admin/wrong-answers", mcpWrongAnswers);
 app.route("/api/mcp-admin", mcpAdminRoutes);
 app.route("/api/record-reads", mcpRecordReads);
 app.route("/api/meetings", meetings);
