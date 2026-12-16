@@ -1,5 +1,6 @@
 
 import { canonJson, lineEditNeedsSweep } from '../lib/so-line-allocation-inputs';
+import { applyDsPieces, loadOrderDsPieces } from '../lib/ds-line-pieces';
 import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
@@ -1404,7 +1405,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       (r) => r.item_group as string | null | undefined,
     ),
   );
-  const [remainingMap, deliveriesMap, shippedTraceMap, cov, nonSellingWh, freezeRes] = await Promise.all([
+  const [remainingMap, deliveriesMap, shippedTraceMap, cov, nonSellingWh, freezeRes, dsPiecesMap] = await Promise.all([
     soDeliveredCounts(sb, [docNo]),
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
@@ -1413,10 +1414,12 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
     // warehouses may not promise (owner ruling 2026-09-08).
     loadNonSellingWarehouses(sb),
     readSoLineFreeze(sb, docNo),
+    loadOrderDsPieces(sb, activeCompanyId(c) ?? null, itemRows as Array<{ id: string; item_code?: string | null; allocated_batch_no?: string | null; warehouse_id?: string | null }>),
   ]);
   const coverageMap = cov.coverage;
   const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
   const readyPosMap = await soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, itemRows as Array<{ id: string; item_group?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null }>);
+  applyDsPieces(readyPosMap, dsPiecesMap);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
     soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
@@ -1460,6 +1463,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       shipped_source_pos: shippedPos,
       shipped_source_adj: (shippedTrace?.adjQty ?? 0) > 0,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      ds_pieces: dsPiecesMap.get(it.id) ?? [],
       transfer_pending: awaitingTransfer.get(it.id) ?? null,
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},

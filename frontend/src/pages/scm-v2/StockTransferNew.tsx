@@ -21,6 +21,7 @@ import {
 import styles from './SalesOrderDetail.module.css';
 import lineStyles from './StockTransferNew.module.css';
 import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
+import { useColumnOrder, type ColumnOrder } from './useColumnOrder';
 import { PageHeader } from '../../components/Layout';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { ActionResultDialog } from '../../vendor/scm/components/ActionResultDialog';
@@ -52,15 +53,16 @@ const LINE_COLUMNS: ReadonlyArray<{ label: string; right?: boolean }> = [
   { label: 'Available', right: true },
   { label: 'Qty *', right: true },
   { label: 'Rack at destination' },
+  { label: 'DS no.' },
   { label: 'Remarks' },
   { label: '' },
 ];
 
 /** Each person's drag is kept in this browser (fin-xfer-cw) until Reset (owner 2026-12-07). */
 const LINE_WIDTHS: ColumnWidthSpec = {
-  defaults: ['200px', 'minmax(180px,1fr)', '90px', '90px', '170px', '260px', '40px'],
-  min: [120, 160, 60, 60, 100, 120, 40],
-  fit: [true, false, false, false, false, true, false],
+  defaults: ['200px', 'minmax(180px,1fr)', '90px', '90px', '170px', '110px', '260px', '40px'],
+  min: [120, 160, 60, 60, 100, 90, 120, 40],
+  fit: [true, false, false, false, false, false, true, false],
   gap: 0,
   pad: 0,
 };
@@ -69,8 +71,9 @@ const LINE_WIDTHS: ColumnWidthSpec = {
 // its SKU's real variant buckets (with on-hand qty) at the From warehouse — the
 // operator moves the exact bucket, keeping stock + MRP accurate (owner 2026-07-20).
 function TransferLineRow({
-  line, fromWarehouseId, toWarehouseId, skus, onPickCode, setLine, removeLine, canRemove,
+  line, fromWarehouseId, toWarehouseId, skus, onPickCode, setLine, removeLine, canRemove, co,
 }: {
+  co: ColumnOrder;
   line: LineDraft;
   fromWarehouseId: string;
   toWarehouseId: string;
@@ -94,108 +97,119 @@ function TransferLineRow({
 
   return (
     <tr data-cw-row="">
-      <td>
-        <input
-          type="text"
-          list={`xfer-skus-${line._key}`}
-          value={line.itemCode}
-          onChange={(e) => onPickCode(line._key, e.target.value)}
-          placeholder="Type code…"
-          className={styles.fieldInput}
-          style={{ fontFamily: 'var(--font-mono)' }}
-        />
-        <datalist id={`xfer-skus-${line._key}`}>
-          {sortByText(skus).map((p) => (
-            <option key={p.id} value={p.code}>{p.name}</option>
-          ))}
-        </datalist>
-      </td>
-      <td>
-        <select
-          value={line.variantKey === undefined ? UNPICKED : line.variantKey}
-          onChange={(e) => setLine(line._key, {
-            variantKey: e.target.value === UNPICKED ? undefined : e.target.value,
-          })}
-          className={styles.fieldInput}
-          disabled={!ready}
-          title={line.variantKey === undefined ? undefined : humanizeVariantKey(line.variantKey)}
-          style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-12)' }}
-        >
-          <option value={UNPICKED} disabled>
-            {!fromWarehouseId ? 'Pick From warehouse first'
-              : !line.itemCode ? 'Pick SKU first'
-              : bucketsQ.isLoading ? 'Loading…'
-              : variantBuckets.length === 0 ? 'No stock at source'
-              : 'Pick variant / bucket…'}
-          </option>
-          {variantBuckets.map((v) => (
-            <option key={v.variantKey || '__plain__'} value={v.variantKey}>
-              {humanizeVariantKey(v.variantKey)} — {v.qty.toLocaleString('en-MY')} avail
-            </option>
-          ))}
-        </select>
-        {/* The picked bucket in full, wrapped: two buckets often differ only at
-            the END of the label ("... special hb fully covered"), which is the
-            part a closed select cuts off (owner 2026-10-06). */}
-        {line.variantKey !== undefined && (
-          <div className={styles.bucketPicked}>{humanizeVariantKey(line.variantKey)}</div>
-        )}
-      </td>
-      <td className={`${styles.tableRight} ${lineStyles.textCell}`}
-          style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-13)' }}>
-        {!ready ? <span className={styles.muted}>—</span>
-          : bucketsQ.isLoading ? <span className={styles.muted}>…</span>
-          : avail == null ? <span className={styles.muted}>—</span>
-          : <span style={{ color: avail > 0 ? 'var(--c-ink)' : 'var(--fg-muted)' }}>
-              {avail.toLocaleString('en-MY')}
-            </span>}
-      </td>
-      <td className={styles.tableRight}>
-        <NumberInput
-          sign="unsigned"
-          decimal={false}
-          value={line.qty}
-          onValueChange={(n) => setLine(line._key, { qty: Math.max(0, n ?? 0) })}
-          aria-label={`Qty for ${line.itemCode || 'line'}`}
-          className={styles.fieldInput}
-          style={{
-            textAlign: 'right',
-            fontFamily: 'var(--font-mono)',
-            color: isOverdrawn ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--c-ink)',
-          }}
-        />
-      </td>
-      <td>
-        <LineRackSelect
-          warehouseId={toWarehouseId || null}
-          value={line.rackId ?? null}
-          onChange={(rackId) => setLine(line._key, { rackId })}
-          ariaLabel={`Rack at the destination for ${line.itemCode || 'line'}`}
-          className={styles.fieldInput}
-        />
-      </td>
-      <td>
-        <input
-          type="text"
-          value={line.notes ?? ''}
-          onChange={(e) => setLine(line._key, { notes: e.target.value })}
-          placeholder="(optional) — shown as Description 2"
-          className={styles.fieldInput}
-        />
-      </td>
-      <td>
-        <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
-          <button
-            type="button"
-            onClick={() => removeLine(line._key)}
-            className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
-            disabled={!canRemove}
-            title="Remove line"
+      {co.cells([
+        <td>
+          <input
+            type="text"
+            list={`xfer-skus-${line._key}`}
+            value={line.itemCode}
+            onChange={(e) => onPickCode(line._key, e.target.value)}
+            placeholder="Type code…"
+            className={styles.fieldInput}
+            style={{ fontFamily: 'var(--font-mono)' }}
+          />
+          <datalist id={`xfer-skus-${line._key}`}>
+            {sortByText(skus).map((p) => (
+              <option key={p.id} value={p.code}>{p.name}</option>
+            ))}
+          </datalist>
+        </td>,
+        <td>
+          <select
+            value={line.variantKey === undefined ? UNPICKED : line.variantKey}
+            onChange={(e) => setLine(line._key, {
+              variantKey: e.target.value === UNPICKED ? undefined : e.target.value,
+            })}
+            className={styles.fieldInput}
+            disabled={!ready}
+            title={line.variantKey === undefined ? undefined : humanizeVariantKey(line.variantKey)}
+            style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-12)' }}
           >
-            <Trash2 size={14} strokeWidth={1.75} />
-          </button>
-        </span>
-      </td>
+            <option value={UNPICKED} disabled>
+              {!fromWarehouseId ? 'Pick From warehouse first'
+                : !line.itemCode ? 'Pick SKU first'
+                : bucketsQ.isLoading ? 'Loading…'
+                : variantBuckets.length === 0 ? 'No stock at source'
+                : 'Pick variant / bucket…'}
+            </option>
+            {variantBuckets.map((v) => (
+              <option key={v.variantKey || '__plain__'} value={v.variantKey}>
+                {humanizeVariantKey(v.variantKey)} — {v.qty.toLocaleString('en-MY')} avail
+              </option>
+            ))}
+          </select>
+          {/* The picked bucket in full, wrapped: two buckets often differ only at
+              the END of the label ("... special hb fully covered"), which is the
+              part a closed select cuts off (owner 2026-10-06). */}
+          {line.variantKey !== undefined && (
+            <div className={styles.bucketPicked}>{humanizeVariantKey(line.variantKey)}</div>
+          )}
+        </td>,
+        <td className={`${styles.tableRight} ${lineStyles.textCell}`}
+            style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-13)' }}>
+          {!ready ? <span className={styles.muted}>—</span>
+            : bucketsQ.isLoading ? <span className={styles.muted}>…</span>
+            : avail == null ? <span className={styles.muted}>—</span>
+            : <span style={{ color: avail > 0 ? 'var(--c-ink)' : 'var(--fg-muted)' }}>
+                {avail.toLocaleString('en-MY')}
+              </span>}
+        </td>,
+        <td className={styles.tableRight}>
+          <NumberInput
+            sign="unsigned"
+            decimal={false}
+            value={line.qty}
+            onValueChange={(n) => setLine(line._key, { qty: Math.max(0, n ?? 0) })}
+            aria-label={`Qty for ${line.itemCode || 'line'}`}
+            className={styles.fieldInput}
+            style={{
+              textAlign: 'right',
+              fontFamily: 'var(--font-mono)',
+              color: isOverdrawn ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--c-ink)',
+            }}
+          />
+        </td>,
+        <td>
+          <LineRackSelect
+            warehouseId={toWarehouseId || null}
+            value={line.rackId ?? null}
+            onChange={(rackId) => setLine(line._key, { rackId })}
+            ariaLabel={`Rack at the destination for ${line.itemCode || 'line'}`}
+            className={styles.fieldInput}
+          />
+        </td>,
+        <td style={{ textAlign: 'center' }}>
+          <input
+            type="checkbox"
+            checked={line.giveDs === true}
+            onChange={(e) => setLine(line._key, { giveDs: e.target.checked })}
+            aria-label={`Give DS number for ${line.itemCode || 'line'}`}
+            title="Each piece gets its own DS number, assigned automatically when you post"
+          />
+        </td>,
+        <td>
+          <input
+            type="text"
+            value={line.notes ?? ''}
+            onChange={(e) => setLine(line._key, { notes: e.target.value })}
+            placeholder="(optional) — shown as Description 2"
+            className={styles.fieldInput}
+          />
+        </td>,
+        <td>
+          <span className={`${styles.actionsCell} ${lineStyles.actionCell}`}>
+            <button
+              type="button"
+              onClick={() => removeLine(line._key)}
+              className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+              disabled={!canRemove}
+              title="Remove line"
+            >
+              <Trash2 size={14} strokeWidth={1.75} />
+            </button>
+          </span>
+        </td>
+      ])}
     </tr>
   );
 }
@@ -210,7 +224,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
   const idemKey  = useIdempotencyKey();
 
   const notify = useNotify();
-  const [created, setCreated] = useState<{ id: string; transferNo: string } | null>(null);
+  const [created, setCreated] = useState<{ id: string; transferNo: string; dsNumbers?: string[] } | null>(null);
   const [resultOpen, setResultOpen] = useState(false);
 
   const [fromWarehouseId, setFromWarehouseId] = useState<string>('');
@@ -224,6 +238,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
   const warehouses = useWarehouses();
   const allSkus    = useMfgProducts();
   const cw         = useColumnWidths('xfer', LINE_WIDTHS);
+  const co         = useColumnOrder('xfer', LINE_COLUMNS.length, 1, 1);
 
   const skuByCode = useMemo(
     () => new Map((allSkus.data ?? []).map((p) => [p.code, p])),
@@ -248,11 +263,12 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
   const removeLine = (key: string) =>
     setLines((cur) => (cur.length <= 1 ? cur : cur.filter((l) => l._key !== key)));
 
-  const sameWarehouse = Boolean(
-    fromWarehouseId && toWarehouseId && fromWarehouseId === toWarehouseId,
-  );
   const validLines = lines.filter((l) => l.itemCode.trim() && l.qty > 0 && l.variantKey !== undefined);
   const needsBucket = lines.some((l) => l.itemCode.trim() && l.qty > 0 && l.variantKey === undefined);
+  const allDs = validLines.length > 0 && validLines.every((l) => l.giveDs === true);
+  const sameWarehouse = Boolean(
+    fromWarehouseId && toWarehouseId && fromWarehouseId === toWarehouseId && !allDs,
+  );
 
   const canSave = Boolean(
     fromWarehouseId &&
@@ -271,7 +287,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
           ? 'Pick the variant bucket for every line — that is the exact stock the transfer moves.'
           : needsDelivery === null
             ? 'Choose whether this transfer needs a lorry.'
-            : 'Pick From + To warehouses (must differ), date, and at least one valid line.',
+            : 'Pick From + To warehouses (they must differ unless every line gets a DS number), date, and at least one valid line.',
         tone: 'error',
       });
       return;
@@ -362,7 +378,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
               >
                 <option value="">— Pick destination —</option>
                 {sortByText(warehouses.data ?? []).map((w) => (
-                  <option key={w.id} value={w.id} disabled={w.id === fromWarehouseId}>
+                  <option key={w.id} value={w.id} disabled={w.id === fromWarehouseId && !allDs}>
                     {w.code}{w.id === fromWarehouseId ? ' (source)' : ''}
                   </option>
                 ))}
@@ -412,7 +428,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
               display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
             }}>
               <AlertTriangle size={16} strokeWidth={1.75} />
-              <span>Source and destination warehouses must be different.</span>
+              <span>Source and destination warehouses must be different, unless every line gets a DS number.</span>
             </div>
           )}
         </div>
@@ -432,15 +448,15 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
             style={{ width: cw.tableWidth, minWidth: cw.minWidth }}
           >
             <colgroup>
-              {LINE_COLUMNS.map((c, i) => (
-                <col key={c.label || 'actions'} data-cw-col={i} style={{ width: cw.col(i) }} />
+              {co.order.map((i) => (
+                <col key={LINE_COLUMNS[i]!.label || 'actions'} data-cw-col={i} style={{ width: cw.col(i) }} />
               ))}
             </colgroup>
             <thead>
               <tr data-cw-row="">
-                {LINE_COLUMNS.map((c, i) => (
-                  <th key={c.label || 'actions'} data-cw-cell={i} className={lineStyles.headCell}
-                      style={c.right ? { textAlign: 'right' } : undefined}>
+                {co.order.map((i) => LINE_COLUMNS[i]!).map((c, pos) => { const i = co.order[pos]!; return (
+                  <th key={c.label || 'actions'} data-cw-cell={i} data-cw-i={i} className={lineStyles.headCell}
+                      style={c.right ? { textAlign: 'right' } : undefined} {...co.head(i)}>
                     <span data-cw-lbl="">{c.label}</span>
                     {i < LINE_COLUMNS.length - 1 && (
                       <span className={lineStyles.resize} {...cw.handle(i)}>
@@ -448,7 +464,7 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
                       </span>
                     )}
                   </th>
-                ))}
+                ); })}
               </tr>
             </thead>
             <tbody>
@@ -463,14 +479,15 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
                   setLine={setLine}
                   removeLine={removeLine}
                   canRemove={lines.length > 1}
+                  co={co}
                 />
               ))}
             </tbody>
           </table>
           </div>
-          {cw.custom && (
+          {(cw.custom || co.custom) && (
             <div className={lineStyles.resetRow}>
-              <button type="button" className={lineStyles.resetLink} onClick={cw.reset}>Reset column widths</button>
+              <button type="button" className={lineStyles.resetLink} onClick={() => { cw.reset(); co.reset(); }}>Reset columns</button>
             </div>
           )}
 
@@ -504,7 +521,9 @@ const StockTransferForm = ({ onStartNew }: { onStartNew: () => void }) => {
       {created && resultOpen && (
         <ActionResultDialog
           title={`Stock transfer ${created.transferNo} posted`}
-          body="The stock has moved. Open the transfer, or start the next one."
+          body={created.dsNumbers?.length
+            ? `The stock has moved. DS numbers given: ${created.dsNumbers.join(', ')}. Open the transfer to print the stickers.`
+            : 'The stock has moved. Open the transfer, or start the next one.'}
           primaryLabel="Open transfer"
           onPrimary={() => navigate(`/scm/stock-transfers/${created.id}`)}
           secondaryLabel="New stock transfer"

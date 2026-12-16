@@ -68,6 +68,8 @@ const MobileStockCard = lazy(() => import("./MobileStockCard").then((m) => ({ de
 const MobileStockTransferNew = lazy(() => import("./MobileStockTransferNew").then((m) => ({ default: m.MobileStockTransferNew })));
 const MobilePurchaseDocNew = lazy(() => import("./MobilePurchaseDocNew").then((m) => ({ default: m.MobilePurchaseDocNew })));
 const MobileRacks = lazy(() => import("./MobileRacks").then((m) => ({ default: m.MobileRacks })));
+const MobileDeadStock = lazy(() => import("./MobileDeadStock").then((m) => ({ default: m.MobileDeadStock })));
+const MobileDsDetail = lazy(() => import("./MobileDeadStock").then((m) => ({ default: m.MobileDsDetail })));
 const MobilePaymentRequests = lazy(() => import("./MobilePaymentRequests").then((m) => ({ default: m.MobilePaymentRequests })));
 const MobileProductRequests = lazy(() => import("./MobileProductRequests").then((m) => ({ default: m.MobileProductRequests })));
 const MobileFairReport = lazy(() => import("./MobileFairReport").then((m) => ({ default: m.MobileFairReport })));
@@ -121,6 +123,8 @@ type Screen =
   /* Punch In / Out (HC-0125) — the employee's own clock; phone-only path. */
   | { t: "punch" }
   | { t: "racks" }
+  | { t: "dead-stock" }
+  | { t: "ds-detail"; dsNo: string }
   /* 申请付款 (owner 2026-09-30) — a PIC asks Finance to pay a bill, photo and all. */
   | { t: "payment-requests" }
   | { t: "product-requests" }
@@ -172,6 +176,7 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
   if (path === "/scm/logistic-overview") return { t: "overview", kind: "logistic" };
   if (path === "/scm/procurement-overview") return { t: "overview", kind: "procurement" };
   if (path === "/scm/warehouses/racks") return { t: "racks" };
+  if (path === "/scm/dead-stock") return { t: "dead-stock" };
   if (path === "/scm/payment-requests") return { t: "payment-requests" };
   if (path === "/scm/product-requests") return { t: "product-requests" };
   if (path === "/fleet-health") return { t: "mileage-capture" };
@@ -199,6 +204,8 @@ function initialScreenFor(route: MobileRoute): Screen {
       return { t: "tab" };
     case "so-detail":
       return { t: "so-detail", docNo: route.docNo };
+    case "ds-detail":
+      return { t: "ds-detail", dsNo: route.dsNo };
     case "locked":
       return { t: "locked", label: route.label };
     case "desktop-only":
@@ -395,6 +402,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
     { to: "/scm/warehouses", label: "Warehouse" },
     { to: "/scm/warehouses/racks", label: "Racks" },
     { to: "/scm/inventory", label: "Inventory" },
+    { to: "/scm/dead-stock", label: "Dead & Extra Stock" },
     { to: "/scm/stock-transfers", label: "Stock Transfers" },
     { to: "/scm/stock-takes", label: "Stock Take" },
     { to: "/scm/stock-adjustments", label: "Adjustments" },
@@ -564,6 +572,8 @@ function MobileAppInner() {
         return MODULE_CONFIGS["members"]
           ? setScreen({ t: "module", key: "members", title: "Members" })
           : setScreen({ t: "tab" });
+      case "ds_number":
+        return setScreen({ t: "ds-detail", dsNo: nav.dsNo });
     }
   };
 
@@ -735,6 +745,8 @@ function MobileAppInner() {
       onNewTransfer={() => setScreen({ t: "stock-transfer-new", key: screen.key, row: screen.row, title: screen.title })} />;
   }
   else if (screen.t === "racks") overlay = <MobileRacks onBack={back} />;
+  else if (screen.t === "dead-stock") overlay = <MobileDeadStock onBack={back} onOpen={(dsNo) => setScreen({ t: "ds-detail", dsNo })} />;
+  else if (screen.t === "ds-detail") overlay = <MobileDsDetail dsNo={screen.dsNo} onBack={back} />;
   else if (screen.t === "payment-requests") overlay = <MobilePaymentRequests onBack={back} />;
   else if (screen.t === "product-requests") overlay = <MobileProductRequests onBack={back} />;
   else if (screen.t === "stock-transfer-new") {

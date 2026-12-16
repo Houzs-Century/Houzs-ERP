@@ -72,7 +72,8 @@ function contentWidth(root: HTMLElement, i: number, scale: number): number {
     for (const ch of Array.from(row.children) as HTMLElement[]) {
       const m = /span\s+(\d+)/.exec(ch.style.gridColumn);
       const span = ch instanceof HTMLTableCellElement ? ch.colSpan : m ? Number(m[1]) : 1;
-      if (col === i && span === 1) {
+      const logical = ch.dataset.cwI != null ? Number(ch.dataset.cwI) : col;
+      if (logical === i && span === 1) {
         const target = ch.querySelector<HTMLElement>('[data-cw-lbl]') ?? ch;
         const box = target.querySelector<HTMLInputElement>('input[type="text"], input:not([type])');
         if (box) {
@@ -87,7 +88,7 @@ function contentWidth(root: HTMLElement, i: number, scale: number): number {
         }
       }
       col += span;
-      if (col > i) break;
+      if (ch.dataset.cwI == null && col > i) break;
     }
   });
   return Math.ceil(w) + 2;

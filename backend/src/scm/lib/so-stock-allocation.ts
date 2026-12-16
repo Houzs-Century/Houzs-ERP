@@ -74,6 +74,9 @@ import { resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse'
 import { customerContacted } from './contacted-orders';
 import { bindHardBoundBatches, batchColumnTarget, heldQtyOf, loadHardBoundBatchInputs, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
 import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
+import { loadDsAllocInfo } from './dead-stock-tags';
+import { virtualizeDsLots, virtualizeSofaStock, concreteDsFor, isDsSetBatch, type DsMember } from './ds-sofa-sets';
+import { labelPooledDs } from './ds-pool-label';
 
 /* Only the variant-bearing categories run bound. Owner 2026-08-10:
    "SOFA 和 BEDFRAME 因为有变体的问题,所以要走 Convert to PO 的那个模式.
@@ -623,10 +626,29 @@ async function runSoStockAllocation(
         }
       }
     }
+    /* DS numbers (owner 2026-12-15): a piece allocated to a line by hand is
+       that line's first and nobody else's; a line filled from the pool takes
+       DS pieces first and carries the DS number in allocated_batch_no; sofa
+       pieces renumbered from one batch still match as one set. */
+    const dsInfo = await loadDsAllocInfo(sb);
+    const handQtyOf = (id: string, whId: string | null, itemCode: string): { qty: number; first: string | null } => {
+      let qty = 0; let first: string | null = null;
+      for (const ds of dsInfo.handBySoItem.get(id) ?? []) {
+        for (const l of dsInfo.lots) {
+          if (l.dsNo !== ds || l.itemCode !== itemCode || (whId && l.warehouseId !== whId)) continue;
+          qty += l.qty; first ??= ds;
+        }
+      }
+      return { qty, first };
+    };
     let sofaStock: SofaBatchStock | null = null;
+    let sofaDsMembers = new Map<string, DsMember[]>();
     if (sofaLineRecs.length > 0) {
-      sofaStock = await loadSofaBatchStock(sb, [...new Set(sofaLineRecs.map((s) => s.item_code))]);
+      const v = virtualizeSofaStock(await loadSofaBatchStock(sb, [...new Set(sofaLineRecs.map((s) => s.item_code))]), dsInfo.setKeyByDs, new Set([...dsInfo.handByDs.keys(), ...dsInfo.damaged]));
+      sofaStock = v.stock;
+      sofaDsMembers = v.members;
     }
+    const dsUsed = new Map<string, number>();
 
     /* COMPANY 1 READS GOODS, NOT RECEIPTS (owner rulings 2026-12-01). A
        company-1 bound line used to light from its PO's received_qty alone, so a
@@ -680,6 +702,11 @@ async function runSoStockAllocation(
     type TargetState = { status: 'READY' | 'PENDING' | 'PARTIAL'; qtyReady: number };
     const targetById = new Map<string, TargetState>();
     const remaining = new Map(onHandByBucket);
+    for (const l of dsInfo.lots) {
+      if (!dsInfo.damaged.has(l.dsNo)) continue;
+      const key = `${l.warehouseId}::${l.itemCode}::${variantTrackedCompany(l.companyId) ? canonicalVariantKey(l.variantKey) : l.variantKey}`;
+      remaining.set(key, Math.max(0, (remaining.get(key) ?? 0) - l.qty));
+    }
     const nonSellingBlockedDocs = new Set<string>();
     for (const n of boundNeeds) {
       if (allocGated.has(n.doc_no)) continue;
@@ -701,11 +728,24 @@ async function runSoStockAllocation(
       }
     }
     for (const [k, v] of onHandByBucket) if (k.split('::')[1] === traceItemCode) trace(traceItemCode, `on hand ${k} = ${v}; after bound = ${remaining.get(k) ?? 0}`);
+    const handGot = new Map<string, number>();
+    const handBatch = new Map<string, string>();
+    for (const n of needs) {
+      if (targetById.has(n.id) || allocGated.has(n.doc_no) || !warehouseCanPromise(n.whId, nonSellingIds) || hardBound(n)) continue;
+      const h = handQtyOf(n.id, n.whId, n.item_code);
+      if (h.qty <= 0 || !h.first) continue;
+      const avail = remaining.get(n.bucket) ?? 0;
+      const take = Math.min(h.qty, n.need, avail);
+      if (take <= 0) continue;
+      remaining.set(n.bucket, avail - take);
+      handGot.set(n.id, take);
+      handBatch.set(n.id, h.first);
+    }
     const heldGot = new Map<string, number>();
     for (const n of needs) {
       if (targetById.has(n.id) || allocGated.has(n.doc_no) || !warehouseCanPromise(n.whId, nonSellingIds)) continue;
       if (hardBound(n)) continue;
-      const keep = Math.min(heldQtyOf(n.current, n.curReady, contactedDoc(n.doc_no)), n.need);
+      const keep = Math.min(heldQtyOf(n.current, n.curReady, contactedDoc(n.doc_no)), n.need) - (handGot.get(n.id) ?? 0);
       const avail = remaining.get(n.bucket) ?? 0;
       const take = Math.min(keep, avail);
       if (take <= 0) continue;
@@ -740,7 +780,7 @@ async function runSoStockAllocation(
         targetById.set(n.id, { status: 'PENDING', qtyReady: 0 });
         continue;
       }
-      const pre = heldGot.get(n.id) ?? 0;
+      const pre = (heldGot.get(n.id) ?? 0) + (handGot.get(n.id) ?? 0);
       const avail = remaining.get(n.bucket) ?? 0;
       trace(n.item_code, `${n.doc_no} rank=${rankDate(n.doc_no, [n.id])} bucket=${n.bucket} need=${n.need} held=${pre} avail=${avail}`);
       const take = Math.max(0, Math.min(avail, n.need - pre));
@@ -751,6 +791,17 @@ async function runSoStockAllocation(
         : got > 0 ? { status: 'PARTIAL', qtyReady: got } : { status: 'PENDING', qtyReady: 0 });
     }
 
+    const dsLabel = labelPooledDs(
+      needs.filter((n) => !hardBound(n)).map((n) => ({
+        id: n.id, bucket: n.bucket, curBatch: n.curBatch,
+        pooled: Math.max(0, (targetById.get(n.id)?.qtyReady ?? 0) - (dedicatedReady.get(n.id) ?? 0)),
+        hand: handBatch.get(n.id) ?? null,
+      })),
+      dsInfo.lots.filter((l) => !dsInfo.handByDs.has(l.dsNo) && !dsInfo.damaged.has(l.dsNo)).map((l) => ({
+        dsNo: l.dsNo, qty: l.qty,
+        bucket: `${l.warehouseId}::${l.itemCode}::${variantTrackedCompany(l.companyId) ? canonicalVariantKey(l.variantKey) : l.variantKey}`,
+      })),
+    );
     const batchTargetByLine = new Map<string, string | null>();
     if (sofaLineRecs.length > 0 && sofaStock) {
       const stock = sofaStock;
@@ -772,7 +823,8 @@ async function runSoStockAllocation(
          for it, blank never matches — lib/houzs-sofa-set-binding.ts, shared
          with MRP. Company 2 keeps its rule unchanged: a covering batch (one
          batch covers the whole set), else each line by its PO's received_qty. */
-      const c1SetBind: Map<string, SofaSetBind> = hbInputs
+      const c1Virtual = hbInputs ? virtualizeDsLots(hbInputs.lots.filter((l) => !l.batchNo || !dsInfo.damaged.has(l.batchNo)), dsInfo.setKeyByDs, new Set(dsInfo.handByDs.keys())) : null;
+      const c1SetBind: Map<string, SofaSetBind> = hbInputs && c1Virtual
         ? bindHouzsSofaSets({
           sets: [...setLines.entries()]
             .filter(([, g]) => isC1(g[0]!.doc_no) && !allocGated.has(g[0]!.doc_no) && warehouseCanPromise(g[0]!.whId, nonSellingIds))
@@ -787,11 +839,15 @@ async function runSoStockAllocation(
                 })),
               };
             }),
-          lots: hbInputs.lots,
+          lots: c1Virtual.lots,
           freeCap: hbInputs.freeCap,
           poBatches: hbInputs.poBatches,
         })
         : new Map();
+      const concrete = (batch: string | null, whId: string | null, s: SofaLineRec, members: ReadonlyMap<string, readonly DsMember[]>): string | null =>
+        (batch && isDsSetBatch(batch)
+          ? concreteDsFor(batch, whId, s.item_code, s.need, members, dsUsed, (vk) => canonicalVariantKey(vk) === canonicalVariantKey(s.variant_key))
+          : batch);
       for (const group of orderedSets) {
         if (allocGated.has(group[0]!.doc_no)) {
           for (const s of group) {
@@ -813,7 +869,7 @@ async function runSoStockAllocation(
           for (const s of group) {
             const b = c1SetBind.get(s.id);
             const fill = Math.min(b?.qtyReady ?? 0, s.need);
-            batchTargetByLine.set(s.id, fill > 0 ? (b?.batchNo ?? null) : null);
+            batchTargetByLine.set(s.id, fill > 0 ? concrete(b?.batchNo ?? null, whId, s, c1Virtual?.members ?? new Map()) : null);
             targetById.set(s.id, fill >= s.need
               ? { status: 'READY', qtyReady: s.need }
               : fill > 0
@@ -822,11 +878,19 @@ async function runSoStockAllocation(
           }
           continue;
         }
-        const lines = group.map((s) => ({ itemCode: s.item_code, variantKey: s.variant_key, need: s.need }));
-        const batch = findCoveringBatch(whId, lines, stock);
+        const rest = group.filter((s) => {
+          const h = handQtyOf(s.id, whId, s.item_code);
+          if (h.qty <= 0 || !h.first) return true;
+          const fill = Math.min(h.qty, s.need);
+          batchTargetByLine.set(s.id, h.first);
+          targetById.set(s.id, fill >= s.need ? { status: 'READY', qtyReady: s.need } : { status: 'PARTIAL', qtyReady: fill });
+          return false;
+        });
+        const lines = rest.map((s) => ({ itemCode: s.item_code, variantKey: s.variant_key, need: s.need }));
+        const batch = lines.length ? findCoveringBatch(whId, lines, stock) : null;
         if (batch && whId) claimSofaBatch(whId, batch, lines, stock);
-        for (const s of group) {
-          batchTargetByLine.set(s.id, batch);
+        for (const s of rest) {
+          batchTargetByLine.set(s.id, concrete(batch, whId, s, sofaDsMembers));
           if (batch) {
             targetById.set(s.id, { status: 'READY', qtyReady: s.need });
             continue;
@@ -850,7 +914,7 @@ async function runSoStockAllocation(
       if (!t) continue;
       const batchNo = hardBound(n)
         ? batchColumnTarget(t.status === 'PENDING' ? undefined : bindByLine.get(n.id), { ownBatches: ownBatchesOf(n.id), currentBatch: n.curBatch })
-        : undefined;
+        : dsLabel.get(n.id);
       const batchMoves = batchNo !== undefined && batchNo !== n.curBatch;
       if (t.status === n.current && t.qtyReady === n.curReady && !batchMoves) continue;
       const writeBatch = batchMoves ? batchNo : undefined;
