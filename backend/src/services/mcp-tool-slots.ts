@@ -1,6 +1,7 @@
 import type { AuthUser } from "./auth";
 import type { DocRead } from "./mcp-get-document";
 import type { SqlRead } from "./mcp-sql-read";
+import { proposeUpload, type UploadRequest } from "./mcp-uploads";
 import { proposeRouteChange, type RouteOut, type RouteWriteDeps, type RouteWriteRequest } from "./mcp-route-writes";
 
 type Obj = Record<string, unknown>;
@@ -20,6 +21,7 @@ export type SlotDeps = {
   read(path: string, query?: Obj): Promise<DocRead>;
   propose(req: RouteWriteRequest): Promise<RouteOut>;
   sqlRead?: SqlRead;
+  proposeUpload(req: UploadRequest): Promise<RouteOut>;
 };
 
 /** The work areas whose tools may run read-only SQL (owner 2026-12-17: alerts need document owners and their own tables). */
@@ -92,8 +94,8 @@ export function assertUniqueToolNames<T extends { name: string }>(tools: T[]): T
   return tools;
 }
 
-/** Builds a tool's SlotDeps field by field: the write pipeline is reachable only through proposeRouteChange; sqlRead only for SQL_READ_AREAS. */
-export function slotDepsOf(base: Omit<SlotDeps, "propose" | "sqlRead">, route: RouteWriteDeps, area?: ToolArea, sqlRead?: SqlRead): SlotDeps {
+/** Builds a tool's SlotDeps field by field: the write pipeline is reachable only through proposeRouteChange and proposeUpload; sqlRead only for SQL_READ_AREAS. */
+export function slotDepsOf(base: Omit<SlotDeps, "propose" | "proposeUpload" | "sqlRead">, route: RouteWriteDeps, area?: ToolArea, sqlRead?: SqlRead): SlotDeps {
   return {
     ...(area !== undefined && SQL_READ_AREAS.has(area) && sqlRead ? { sqlRead } : {}),
     user: base.user,
@@ -103,5 +105,6 @@ export function slotDepsOf(base: Omit<SlotDeps, "propose" | "sqlRead">, route: R
     now: base.now,
     read: base.read,
     propose: (req) => proposeRouteChange(route, req),
+    proposeUpload: (req) => proposeUpload(route, req),
   };
 }

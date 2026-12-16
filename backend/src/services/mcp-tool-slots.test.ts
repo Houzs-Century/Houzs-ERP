@@ -74,7 +74,7 @@ describe("a slot tool cannot change anything outside propose -> confirm / Approv
     const seen = { writes: [] as string[], rows: [] as PendingAction[] };
     const smuggled = { ...ZZ_DEPS, user, read: async () => ({ ok: true as const, status: 200, value: {} }), write: () => undefined, createPending: () => undefined, route: routeDeps(seen) };
     const deps = slotDepsOf(smuggled, routeDeps(seen));
-    expect(Object.keys(deps).sort()).toEqual(["company", "now", "origin", "propose", "read", "today", "user"]);
+    expect(Object.keys(deps).sort()).toEqual(["company", "now", "origin", "propose", "proposeUpload", "read", "today", "user"]);
   });
 
   it("propose() on a normal and on a high-risk route files a pending proposal and runs nothing", async () => {

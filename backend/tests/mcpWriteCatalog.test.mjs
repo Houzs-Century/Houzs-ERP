@@ -157,7 +157,6 @@ describe("newLists only where the handler inserts and prunes nothing (re-review 
       "POST /api/scm/accounting/previous-payments/undo": "an undo (reversal), high",
       "POST /api/scm/lorry-routes/day": "recomputes derived day routes and drops the stale computed ones",
       "POST /api/scm/purchase-invoices/from-consignment-sold": "drops billing marks whose invoice was cancelled",
-      "POST /api/users/invite": "the sales-rep sync archives a rep only when the user leaves Sales",
     };
     const removing = rows.filter((y) => y.tier !== "never" && y.method === "POST" && !y.path.includes(":") && y.removes).map((y) => `${y.method} ${y.path}`);
     expect(removing.sort()).toEqual(Object.keys(reviewedRemoves).sort());

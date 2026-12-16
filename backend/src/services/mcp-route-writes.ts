@@ -13,6 +13,8 @@ import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
+import { confirmUpload, isUploadRow } from "./mcp-uploads";
+import type { UploadSpec, UploadTarget } from "./mcp-upload-targets";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -493,7 +495,7 @@ export type RouteWriteDeps = {
   switches(): Promise<{ master: boolean; modules: ModuleSwitches }>;
   createPending(payload: Obj, summary: string, ttlMs: number): Promise<string>;
   finish(id: string, outcome: "done" | "failed" | "escalated", note: string): Promise<void>;
-  write(actionId: string, method: string, path: string, body: unknown, company: string | null): Promise<{ status: number; body: unknown }>;
+  write(actionId: string, method: string, path: string, body: unknown, company: string | null, upload?: { target: UploadTarget; file: UploadSpec }): Promise<{ status: number; body: unknown }>;
   audit(e: AuditInput): Promise<void>;
   now(): number;
   approvalsUrl(): string;
@@ -623,6 +625,7 @@ export function switchTierOf(route: CatalogRoute, payload: Record<string, unknow
 
 /** Is this pending route write high tier (the catalog and the body today, or the tier it was proposed at if higher)? */
 export function needsErpApproval(row: PendingAction): boolean {
+  if (isUploadRow(row)) return true;
   const hit = matchRoute(String(row.payload.method ?? ""), String(row.payload.path ?? ""));
   return !!hit && switchTierOf(hit.route, row.payload).tier === "high";
 }
@@ -655,6 +658,7 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
  */
 export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string, approvedFor?: number): Promise<RouteOut> {
   const forWhom = approvedFor !== undefined && approvedFor !== deps.user.id ? { approvedFor, approvedBy: deps.user.id } : {};
+  if (isUploadRow(row)) return confirmUpload(deps, row, clientId, approvedInErp);
   const p = row.payload;
   const method = String(p.method ?? "");
   const path = String(p.path ?? "");

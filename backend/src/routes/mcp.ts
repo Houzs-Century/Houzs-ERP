@@ -100,6 +100,7 @@ import { registerWriteTools } from "../services/mcp-tools-write";
 import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps, type ToolArea } from "../services/mcp-tool-slots";
 import { sqlReadOnly, type SqlRead } from "../services/mcp-sql-read";
 import { getSql, resolveDatabaseUrl } from "../db/pg";
+import { UPLOAD_KIND, uploadBody, type UploadSpec, type UploadTarget } from "../services/mcp-upload-targets";
 import { ROUTE_KIND } from "../services/mcp-inner";
 import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANSWER_TOOL, type HubConfig } from "../services/mcp-wrong-answer";
 import { feedbackStore } from "../services/mcp-store";
@@ -575,12 +576,17 @@ const innerReads = new WeakMap<Context<HonoEnv>, number>();
 async function innerCall(c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown } | null): Promise<Response> {
   return innerCallAs(callerOf(c), token, pathWithQuery, company, write);
 }
-async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown } | null): Promise<Response> {
+async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown; upload?: { target: UploadTarget; file: UploadSpec } } | null): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), accept: "application/json" };
   if (company) headers["X-Company-Id"] = company;
   if (!write) return appRef.fetch(new Request(k.origin + pathWithQuery, { method: "GET", headers }), k.env, k.ctx);
   headers[MCP_ACTION_HEADER] = write.actionId;
+  if (write.upload) {
+    const u = uploadBody(write.upload.target, write.upload.file);
+    if (u.contentType) headers["content-type"] = u.contentType;
+    return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: u.body }), k.env, k.ctx);
+  }
   headers["content-type"] = "application/json";
   return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: JSON.stringify(write.body) }), k.env, k.ctx);
 }
@@ -1145,11 +1151,11 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
     switches: async () => ({ master: (await actionSwitches(k.env.DB)).master, modules: await moduleSwitches(k.env.DB, WRITE_MODULES) }),
     createPending: (payload, summary, ttlMs) => createPendingAction(k.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind: ROUTE_ACTION_KIND, payload, summary, ttlMs }),
     finish: (rowId, outcome, note) => finishPendingAction(k.env.DB, rowId, outcome, note),
-    write: async (actionId, method, path, body, company) => {
-      armAction(actionId, ROUTE_KIND, id.tokenId, method, path, Date.now());
+    write: async (actionId, method, path, body, company, upload) => {
+      armAction(actionId, upload ? UPLOAD_KIND : ROUTE_KIND, id.tokenId, method, path, Date.now());
       let res: Response;
       try {
-        res = await innerCallAs(k, token, path, company, { actionId, method, body });
+        res = await innerCallAs(k, token, path, company, { actionId, method, body, upload });
       } finally {
         disarmAction(actionId);
       }

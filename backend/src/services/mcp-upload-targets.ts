@@ -1,0 +1,54 @@
+/** The armed-call kind of an upload (services/mcp-inner.ts admits it only for a registered target's path). */
+export const UPLOAD_KIND = "upload";
+
+/** One file the person gave the AI: a photo or a PDF, base64. */
+export type UploadSpec = { fileName: string; mime: string; b64: string };
+
+/**
+ * One place a file may be attached through the AI (owner 2026-12-17, the upload extension point). The upload
+ * routes stay NEVER in the write catalog; only a registered target's own path is admitted, for an upload this
+ * server built, always high tier (the person's Approve in the ERP), with the module switch and `permission`.
+ */
+export type UploadTarget = {
+  key: string;
+  label: string;
+  module: string;
+  permission: string;
+  method: "POST" | "PUT";
+  pattern: RegExp;
+  path(id: string): string;
+  before(id: string): string;
+  as: "json" | "multipart" | "raw";
+  field?: string;
+  imagesOnly?: boolean;
+};
+
+const TARGETS = new Map<string, UploadTarget>();
+
+/** Adds an attachment place (a work area does this while registering its tools). A key used twice throws. */
+export function registerUploadTarget(t: UploadTarget): void {
+  if (TARGETS.has(t.key)) throw new Error(`upload target registered twice: ${t.key}`);
+  TARGETS.set(t.key, t);
+}
+
+/** Every registered attachment place. */
+export const uploadTargets = (): UploadTarget[] => [...TARGETS.values()];
+
+/** The registered target this exact call belongs to, or null. */
+export function uploadTargetOf(method: string, path: string): UploadTarget | null {
+  const p = path.split("?")[0] ?? "";
+  return uploadTargets().find((t) => t.method === method.toUpperCase() && t.pattern.test(p)) ?? null;
+}
+
+/** The inner request body for one upload, in the shape its route reads. */
+export function uploadBody(t: UploadTarget, f: UploadSpec): { body: BodyInit; contentType: string | null } {
+  if (t.as === "json") return { body: JSON.stringify({ [t.field ?? "file"]: `data:${f.mime};base64,${f.b64}`, fileName: f.fileName }), contentType: "application/json" };
+  const bytes = Uint8Array.from(atob(f.b64), (ch) => ch.charCodeAt(0));
+  if (t.as === "raw") return { body: bytes, contentType: f.mime };
+  const form = new FormData();
+  form.append(t.field ?? "file", new Blob([bytes], { type: f.mime }), f.fileName);
+  return { body: form, contentType: null };
+}
+
+/** The registered target with this key, or undefined. */
+export const uploadTarget = (key: string): UploadTarget | undefined => TARGETS.get(key);

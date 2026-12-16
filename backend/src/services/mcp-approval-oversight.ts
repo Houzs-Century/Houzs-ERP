@@ -32,7 +32,7 @@ export function stripNeverShownView(v: ApprovalView): ApprovalView {
   return {
     ...v,
     pairs: v.pairs.filter((p) => !neverShownField(p.field)).map((p) => ({ ...p, before: scrubShown(p.before), after: scrubShown(p.after) })),
-    lines: v.lines.filter((l) => !neverShownField(l.split(":")[0] ?? "")),
+    lines: v.lines.filter((l) => !neverShownField(l.split(":")[0] ?? "")).map((l) => scrubShown(l)),
   };
 }
 
