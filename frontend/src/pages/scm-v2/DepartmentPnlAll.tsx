@@ -18,7 +18,7 @@ import { useReportTree, type Level } from './ReportLayoutTree';
 import { DeptLinesPanel } from './DepartmentPnlLines';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, type ReportTile } from './reports/reportParts';
 import { StatementTable } from './reports/StatementTable';
-import { ESTIMATE_NOTE, deptEstimateText, releaseText, standInText } from './reports/pnlEstimates';
+import { ESTIMATE_NOTE, boothText, deptEstimateText, releaseText, standInText } from './reports/pnlEstimates';
 import type { StatementColumn, StatementLine } from './reports/statementColumns';
 import { linesWithCodes } from './reports/statementTools';
 import { fmtMoney } from './reports/FinanceGrid';
@@ -82,6 +82,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
     if (!byMonth) return null;
     const parts = read.months.map((ym) => ({ ym, sen: byMonth[ym] ?? 0 }));
     if (read.commissionStandIn?.code === at.keys[0]) return standInText(parts);
+    if (read.boothSetup?.code === at.keys[0]) return boothText(parts);
     const release = read.releaseEstimate;
     return release && release.code === at.keys[0] ? releaseText(parts, release.standIn) : deptEstimateText(parts);
   };
@@ -105,7 +106,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
     subtitle: `${period} · RM${showPct ? ' · % of sales beside' : ''}`,
     meta: [{ label: 'Months', value: period }],
     tables: [statementColumnsTable(columns.map((c) => ({ key: c.key, label: c.label, pct: c.pct && showPct, edge: c.kind === 'total' })), linesWithCodes(shown, showCodes))],
-  }, anyEstimate);
+  }, anyEstimate, p.boothSetup != null);
   const other = notAsBooked(p);
   const note = p.basis === 'actual'
     ? 'Actual: the books by journal date, nothing spread.'

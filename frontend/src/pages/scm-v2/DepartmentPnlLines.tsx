@@ -99,6 +99,11 @@ export function DrillPanel({ title, sub, rows, ledger, onClose }: { title: strin
   );
 }
 
+const HOW_FAIR: Partial<Record<DeptEntry['source'], string>> = {
+  fair: "Project Overview's Setup, in the month the fair starts",
+  fair_forecast: 'Estimate: its typed Forecast, no setup cost recorded yet',
+  fair_last_event: "Estimate: the last same fair's amount, no setup cost recorded yet",
+};
 const estimateTextOf = (e: DeptEntry, release: ReleaseEstimate | null): string =>
   (release && release.code === e.accountCode ? releaseLineText(e.month, release.standIn) : estimateLineText(e.month));
 const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow => ({
@@ -106,7 +111,7 @@ const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow =
   account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.source === 'estimate' ? estimateTextOf(e, release) : e.text,
   how: e.source === 'bill' ? `The commission bill for ${monthName(`${e.month}-01`)}, in place of the monthly release`
     : e.source === 'stand_in' ? `${monthName(`${e.month}-01`)}'s orders at their Event Commission amounts, in place of the commission bill not keyed yet`
-    : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked` : null,
+    : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked` : HOW_FAIR[e.source] ?? null,
   sen: e.sen,
 });
 

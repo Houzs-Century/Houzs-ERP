@@ -51,8 +51,9 @@ export type DeptNode = {
 };
 
 export type DeptBlock = 'tradingIncome' | 'costOfSales' | 'otherIncome' | 'expenses' | 'taxation';
-/** Per figure (an account, a team, a row) and month, the part that is an estimate: a monthly cost
-    nothing is recorded for yet, at last month's amount, never posted (owner 2026-12-02). */
+/** Per figure (an account, a team, a row) and month, the part that is an estimate, never posted: a monthly
+    cost nothing is recorded for yet, at last month's amount (owner 2026-12-02), or the booth setup of a fair
+    with no cost recorded yet (BoothSetup). */
 export type Estimated = Partial<Record<string, Record<string, number>>>;
 /** The commission estimated by its release instead (owner 2026-12-07): its account, and the months whose
     orders count at their Event Commission amounts, no commission bill keyed for them yet. */
@@ -60,6 +61,9 @@ export type ReleaseEstimate = { code: string; standIn: string[] };
 /** On orders (owner 2026-12-08: 「commission还是空的」): the commission account and the months no commission bill
     is keyed for yet, their orders' Event Commission amounts standing in for the bill, an estimate. */
 export type CommissionStandIn = { code: string; months: string[] };
+/** On orders, in a company selling at fairs (owner 2026-12-16): the account that shows Project Overview's Setup of
+    each fair in the month it starts, in place of the bills booked for those fairs; null where the booth setup is as booked. */
+export type BoothSetup = { code: string };
 
 /** A charge between departments month by month (owner 2026-12-03): who pays it, who is paid, its
     rate of the month's sales excluding service (null: the in-house trips, priced trip by trip). */
@@ -93,6 +97,7 @@ export type DepartmentsAll = DepartmentPlan & {
   releaseEstimate: ReleaseEstimate | null;
   commissionBills: boolean;
   commissionStandIn: CommissionStandIn | null;
+  boothSetup: BoothSetup | null;
 };
 
 export type GaTeam = 'DIRECTOR OFFICE' | 'FINANCE' | 'HR' | 'IT' | 'MANAGEMENT' | 'OTHER';
@@ -178,6 +183,7 @@ export type DepartmentView = {
   releaseEstimate: ReleaseEstimate | null;
   commissionBills: boolean;
   commissionStandIn: CommissionStandIn | null;
+  boothSetup: BoothSetup | null;
   showrooms: ShowroomsView | null;
 };
 
@@ -193,12 +199,13 @@ export type SupplierRebateRule = {
 
 /** One line behind a figure: a ledger line, the stock engine's opening / closing stock, a
     commission bill (the selling department's commission on orders, in the month the bill pays
-    for), a month's merchandise at its rate, a supplier rebate's working, or an estimate. `sen` in
-    the figure's sign. */
+    for), a month's merchandise at its rate, a supplier rebate's working, an estimate, or a fair's
+    booth setup on the day it starts (its own figure, its typed Forecast, the last same fair's).
+    `sen` in the figure's sign. */
 export type DeptEntry = {
   id: string; month: string; day: string | null; accountCode: string; accountName: string | null;
   ref: string | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null; sen: number;
-  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in';
+  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | 'fair' | 'fair_forecast' | 'fair_last_event';
 };
 export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null };
 /** Which figure: the view (a department's page, G&A's page with its HQ teams, or All), the column
