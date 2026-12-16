@@ -200,7 +200,7 @@ export async function readSoLineFreeze(sb: Sb, soDocNo: string): Promise<SoLineF
   const fail = (reason: string): SoLineFreezeRead => ({ ok: false, refusal: checkFailedRefusal('SO', reason) });
 
   const [linesRes, ownDosRes, ownSisRes] = await Promise.all([
-    /* `variants` is a line's whole specification — fabric, modules, compartments,
+    /* owner 2026-12-16, the Supabase egress goal: `variants` is a line's whole specification — fabric, modules, compartments,
        addons, about 800 bytes on a sofa line — and the only thing wanted here is
        its build key. Asked for whole, this one read was 11.7 KB of the 58.6 KB a
        single-line edit pulled (tests/soLineEditEgress.test.ts). `->` keeps the

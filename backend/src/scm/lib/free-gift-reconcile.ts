@@ -22,7 +22,8 @@ interface SoItemRow {
   item_code: string;
   item_group: string | null;
   qty: number | null;
-  /* The three members of `variants` this reconcile reads, asked for by name:
+  /* owner 2026-12-16, the Supabase egress goal. The three members of `variants`
+     this reconcile reads, asked for by name:
      whole, the column was 11.7 KB of the 58.6 KB a one-line edit pulled
      (tests/soLineEditEgress.test.ts). `->` keeps each member's JSON type. */
   cells: unknown;

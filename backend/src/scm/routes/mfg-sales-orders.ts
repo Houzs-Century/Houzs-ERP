@@ -4137,7 +4137,7 @@ async function recomputeDeliveryFeeAttempt(
   sb: any, docNo: string, sourceDocNo: string | null, c: any,
 ): Promise<DeliveryFeeCoreResult | typeof STALE_DERIVATION> {
   const { data: lineRows } = await sb.from('mfg_sales_order_items')
-    /* Only the build key is read off `variants` here; whole, the column was
+    /* owner 2026-12-16, the Supabase egress goal. Only the build key is read off `variants` here; whole, the column was
         11.7 KB of the 58.6 KB a one-line edit pulled (tests/soLineEditEgress.test.ts). */
     .select('id, item_code, item_group, total_sen, unit_price_sen, discount_sen, qty, line_no, build_key:variants->buildKey')
     .eq('doc_no', docNo).eq('cancelled', false);
@@ -5066,7 +5066,7 @@ mfgSalesOrders.patch('/:docNo', patchMfgSalesOrderHeaderHandler);
 
 export async function recomputeTotals(sb: any, docNo: string, c: any) {
   const { data: items, error: itemsErr } = await sb.from('mfg_sales_order_items')
-    /* The set-cost spread reads three members of `variants` — the fabric code and
+    /* owner 2026-12-16, the Supabase egress goal. The set-cost spread reads three members of `variants` — the fabric code and
         the height pair sofaHeightKey() folds — so only those are asked for, and
         the object handed on carries exactly them. Whole, this read was 11.7 KB of
         the 58.6 KB a one-line edit pulled (tests/soLineEditEgress.test.ts). */

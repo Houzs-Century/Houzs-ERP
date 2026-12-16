@@ -29,7 +29,8 @@ const pick = (r: Row, col: string): unknown => {
   return dot < 0 ? r[col] : (r[col.slice(0, dot)] as Row | null | undefined)?.[col.slice(dot + 1)];
 };
 
-/** One PostgREST read, as the egress counter in lib/rest-egress.ts would see it. */
+/** One PostgREST read a fake client answered, as the egress counter in
+ *  lib/rest-egress.ts would see it, so a test can pin the bytes a handler pulls. */
 export interface FakeRead {
   table: string;
   cols: string;
@@ -37,7 +38,7 @@ export interface FakeRead {
   bytes: number;
 }
 
-/* PostgREST sends only the columns asked for, and the fake's `tables` carry
+/* owner 2026-12-16, the Supabase egress goal. PostgREST sends only the columns asked for, and the fake's `tables` carry
    whole rows, so a byte count taken off what the fake RETURNS would be the same
    whatever the select list says — it would score a narrowed read as no cheaper.
    `project` applies the select list the way the server does, so `reads` is a
@@ -46,7 +47,8 @@ export interface FakeRead {
    is taken whole, which is all its own select list can be modelled as here. */
 const ARROW_SPEC = /^(?:(\w+):)?(\w+)->>?(\w+)$/;
 
-/* A select naming a JSON member (`build_key:variants->>buildKey`) is answered
+/* owner 2026-12-16, the Supabase egress goal. A select naming a JSON member
+   (`build_key:variants->>buildKey`) is answered
    with that member under its alias, not the whole column, so code reading the
    alias sees what PostgREST would hand it. Everything else on the row is still
    returned: the fake has never projected, and tightening that here would fail
@@ -376,7 +378,6 @@ export function fakeSb(
   const api: {
     from: (t: string) => any;
     tables: Record<string, Row[]>;
-    /** Every read this client answered, so a test can pin the bytes a handler pulls. */
     reads: FakeRead[];
     schema: (s: string) => any;
     schemaCalls: string[];
