@@ -1,6 +1,5 @@
-import type { Context } from 'hono';
 import { chunkIn } from './paginate-all';
-import { scopeToCompanyId } from './companyScope';
+import { scopeToCompanyId, type CompanyScopeCtx } from './companyScope';
 import { isBoundLineForCompany } from './so-stock-allocation';
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { isLiveReadyClaimStatus, readyBatchClaims } from './ready-batch-claims';
@@ -8,6 +7,8 @@ import { heldUnits, holdsSupply, linkedPoUnits, loadSupplyHolders } from './hard
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { isDsBatch } from './dead-stock-tags';
 import { loadDsLinePieces } from './ds-line-pieces';
+import { isDsSetBatch } from './ds-sofa-sets';
+import type { HouzsUnits } from './procurement-period';
 
 /** One live order line standing on units of a batch of an item. */
 export type HeldClaim = { soItemId: string; soDocNo: string; batchNo: string; itemCode: string; qty: number };
@@ -110,8 +111,7 @@ export async function boundPoClaims(
 export async function heldGoods(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
   sb: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
-  c: Context<any>,
+  c: CompanyScopeCtx,
   companyId: number,
   batchNos: readonly (string | null)[],
 ): Promise<HeldGoods> {
@@ -152,4 +152,28 @@ export function heldOrderOf(held: HeldGoods, itemCode: string, batches: readonly
     if (h) return { batchNo: b, soDocNo: h.soDocNo };
   }
   return null;
+}
+
+/** One open lot, its warehouse given as the key the stock rows use. */
+export type UnitLot = { warehouse: string; itemCode: string; variantKey: string; batchNo: string | null; qty: number; damaged: boolean };
+
+/** PURE. Per `warehouse|item|variant`, the units live orders hold and the free
+ *  units with a DS number (a DS lot or a DS sofa-set lot). Held units of a batch
+ *  are taken from its lots in the order given. A DAMAGED DS piece is never
+ *  supply, so it counts as neither. */
+export function houzsUnitsByRow(lots: readonly UnitLot[], held: HeldGoods): Map<string, HouzsUnits> {
+  const left = new Map([...held].map(([k, v]) => [k, v.qty]));
+  const out = new Map<string, HouzsUnits>();
+  for (const l of lots) {
+    if (l.qty <= 0) continue;
+    const k = `${l.warehouse}|${l.itemCode}|${l.variantKey}`;
+    const g = out.get(k) ?? { held: 0, ds: 0 };
+    const hk = l.batchNo ? heldKey(l.batchNo, l.itemCode) : null;
+    const onOrder = hk ? Math.min(left.get(hk) ?? 0, l.qty) : 0;
+    if (hk && onOrder > 0) left.set(hk, (left.get(hk) ?? 0) - onOrder);
+    g.held += onOrder;
+    if (!l.damaged && (isDsBatch(l.batchNo) || isDsSetBatch(l.batchNo))) g.ds += l.qty - onOrder;
+    out.set(k, g);
+  }
+  return out;
 }
