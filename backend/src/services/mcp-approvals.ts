@@ -1,5 +1,5 @@
 import type { DocRead } from "./mcp-get-document";
-import { proposeRouteChange, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
+import { proposeRouteChange, show, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -136,4 +136,113 @@ export async function proposeDecision(deps: RouteWriteDeps, decision: "approve" 
   const call = decision === "approve" ? src.approve(row, reason) : src.reject(row, reason);
   if (typeof call === "string") return out(call, true, 400, decision);
   return proposeRouteChange(deps, { ...call, company, beforePath: null, title: `${decision === "approve" ? "Approve" : "Reject"} ${src.item(row).what}` });
+}
+
+/** Where a high-risk AI change on the person's approval list stands. Done = approved and run; failed = approved but the ERP refused it. */
+export type ApprovalState = "waiting" | "done" | "failed" | "rejected" | "expired";
+
+/** One field of a high-risk change: its value when proposed and the value the change sends. */
+export type ApprovalPair = { field: string; before: string; after: string };
+
+/** One row of the Approvals page, from mcp_pending_actions, for the person's own items only. */
+export type ApprovalView = {
+  id: string;
+  state: ApprovalState;
+  title: string;
+  module: string;
+  tier: "high" | "normal";
+  company: string;
+  pairs: ApprovalPair[];
+  lines: string[];
+  createdAt: string;
+  expiresAt: string;
+  decidedAt: string;
+  result: string;
+  attach?: { kind: string; id: string };
+};
+
+/** Outcomes that put a row on the approval list at some point: waiting, then the person's click and how the run ended. */
+export const LISTED_OUTCOMES = ["awaiting_approval", "approved", "rejected", "cancelled", "done", "failed"] as const;
+
+const isoOf = (v: unknown): string => (v instanceof Date ? v.toISOString() : v === null || v === undefined ? "" : String(v));
+
+/** The state of one row at `now`: an unused waiting row past its expiry is expired, never waiting. */
+export function approvalState(r: Obj, now: number): ApprovalState | null {
+  const outcome = s(r.outcome);
+  if (outcome === "awaiting_approval") return !r.used_at && Date.parse(isoOf(r.expires_at)) > now ? "waiting" : "expired";
+  if (outcome === "rejected" || outcome === "cancelled") return "rejected";
+  if (outcome === "approved" || outcome === "done") return "done";
+  if (outcome === "failed") return "failed";
+  return null;
+}
+
+const parsed = (raw: string): unknown => {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+};
+
+/** Before -> after of the fields the change sends: before from the fingerprint stored at proposal ("(new record)" when it creates one). */
+export function approvalPairs(payload: Obj): ApprovalPair[] {
+  const body = obj(payload.body);
+  const fp = payload.fingerprint && typeof payload.fingerprint === "object" ? (payload.fingerprint as Record<string, unknown>) : null;
+  return Object.keys(body).map((field) => ({
+    field,
+    before: fp ? (typeof fp[field] === "string" ? show(parsed(fp[field] as string)) : show(undefined)) : "(new record)",
+    after: show(body[field]),
+  }));
+}
+
+/** A stored row as the page shows it; null when it never reached the approval list (normal tier, or not a route write). */
+export function approvalView(r: Obj, now: number): ApprovalView | null {
+  if (s(r.kind) !== "route") return null;
+  const payload = obj(parsed(s(r.payload_json)));
+  if (payload.tier !== "high") return null;
+  const state = approvalState(r, now);
+  if (!state) return null;
+  const summary = typeof payload.summary === "string" ? payload.summary : s(r.summary);
+  const [first, ...rest] = summary.split("\n");
+  const a = obj(payload.attach);
+  return {
+    id: s(r.id),
+    state,
+    title: first || `${s(payload.method)} ${s(payload.path)}`,
+    module: s(payload.module),
+    tier: "high",
+    company: s(payload.company),
+    pairs: approvalPairs(payload),
+    lines: rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
+    createdAt: isoOf(r.created_at),
+    expiresAt: isoOf(r.expires_at),
+    decidedAt: state === "waiting" || state === "expired" ? "" : isoOf(r.used_at),
+    result: state === "done" || state === "failed" || state === "rejected" ? s(r.outcome_note) : "",
+    ...(typeof a.kind === "string" && typeof a.id === "string" ? { attach: { kind: a.kind, id: a.id } } : {}),
+  };
+}
+
+/** How far back the page lists decided items. */
+export const APPROVAL_HISTORY_DAYS = 30;
+
+type Db = { prepare(sql: string): { bind(...a: unknown[]): { all<T = Record<string, unknown>>(): Promise<{ results: T[] }> } } };
+
+/** The person's own high-risk AI changes from the last 30 days, newest first, each with its state. */
+export async function approvalHistory(db: Db, userId: number, now: number): Promise<ApprovalView[]> {
+  const r = await db
+    .prepare(
+      `SELECT id, kind, payload_json, summary, created_at, expires_at, used_at, outcome, outcome_note FROM mcp_pending_actions
+        WHERE user_id = ? AND kind = 'route' AND created_at > ? AND outcome IN (${LISTED_OUTCOMES.map(() => "?").join(", ")})
+        ORDER BY created_at DESC LIMIT 300`,
+    )
+    .bind(userId, new Date(now - APPROVAL_HISTORY_DAYS * 86_400_000).toISOString(), ...LISTED_OUTCOMES)
+    .all<Record<string, unknown>>();
+  return r.results.map((row) => approvalView(row, now)).filter((v): v is ApprovalView => v !== null);
+}
+
+/** Count per page filter: Done holds done and failed. */
+export function approvalCounts(items: readonly ApprovalView[]): Record<"waiting" | "done" | "rejected" | "expired", number> {
+  const n = { waiting: 0, done: 0, rejected: 0, expired: 0 };
+  for (const it of items) n[it.state === "failed" ? "done" : it.state] += 1;
+  return n;
 }
