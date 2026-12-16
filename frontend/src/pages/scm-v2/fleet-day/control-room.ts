@@ -93,3 +93,33 @@ export function departLineOf(times: { actualAt: string | null; gpsLeftAt: string
   if (times.gpsLeftAt) return { text: `GPS left ${clockMY(times.gpsLeftAt)} · no Depart tap`, noTap: true };
   return times.plannedAt ? { text: `Plan ${clockMY(times.plannedAt)}`, noTap: false } : null;
 }
+
+export type ProgressRow = { plateKey: string; plate: string; color: string; status: LorryRun['status']; delivered: number; drops: number; late: number; pct: number };
+
+/** One line per lorry that carries drops, for the progress list: lorries with a late drop first, then the least finished. PURE. */
+export function progressRowsOf(
+  runs: readonly Pick<LorryRun, 'plate' | 'status' | 'rollup'>[],
+  plateKeyOf: (plate: string) => string,
+  colorOf: (plateKey: string) => string,
+): ProgressRow[] {
+  return runs
+    .filter((r) => r.rollup.drops > 0)
+    .map((r) => {
+      const plateKey = plateKeyOf(r.plate);
+      return {
+        plateKey, plate: r.plate, color: colorOf(plateKey), status: r.status,
+        delivered: r.rollup.delivered, drops: r.rollup.drops, late: r.rollup.late,
+        pct: Math.round((r.rollup.delivered / r.rollup.drops) * 100),
+      };
+    })
+    .sort((a, b) => Number(b.late > 0) - Number(a.late > 0) || a.pct - b.pct || a.plate.localeCompare(b.plate));
+}
+
+/** The Board map's height limits, and the room its panel needs around the map itself (header, zone chips, legend), in px. */
+export const BOARD_MAP = { minPx: 520, maxPx: 960, chromePx: 36 } as const;
+
+/** How tall the Board map is so its panel ends level with the column beside it; the least height when the two are stacked. PURE. */
+export function boardMapHeight(sideColumnPx: number | null): number {
+  if (sideColumnPx == null) return BOARD_MAP.minPx;
+  return Math.min(BOARD_MAP.maxPx, Math.max(BOARD_MAP.minPx, Math.round(sideColumnPx - BOARD_MAP.chromePx)));
+}
