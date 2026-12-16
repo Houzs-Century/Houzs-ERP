@@ -52,7 +52,8 @@ function settingsDb(initial: Record<string, string> = {}) {
   return { db: db as unknown as Env["DB"], kv, audits, batches: () => batches };
 }
 
-const admin = { id: 1, name: "ZZTEST Admin", email: "zztest-admin@houzs.test", status: "active", permissions: ["ai_connector.manage"], permissions_set: new Set(["ai_connector.manage"]) };
+const admin = { id: 1, name: "ZZTEST Super Admin", email: "zztest-admin@houzs.test", status: "active", permissions: ["*"], permissions_set: new Set(["*"]) };
+const connectorAdmin = { id: 2, name: "ZZTEST AI Admin", email: "zztest-ai-admin@houzs.test", status: "active", permissions: ["ai_connector.manage"], permissions_set: new Set(["ai_connector.manage"]) };
 const staff = { id: 9, name: "ZZTEST Staff", email: "zztest@houzs.test", status: "active", permissions: [], permissions_set: new Set<string>() };
 
 function appAs(user: Record<string, unknown>, db: Env["DB"], sessionOrigin?: string) {
@@ -112,7 +113,7 @@ describe("AI permissions: one list of switches (switch plan)", () => {
     expect(t.batches()).toBe(1);
   });
 
-  it("GET / POST /admin/switch-plan: admin only; a preset sets every row and the main switch, one audit row per change", async () => {
+  it("GET / POST /admin/switch-plan: Super Admin only; a preset sets every row and the main switch, one audit row per change", async () => {
     const t = settingsDb();
     expect((await appAs(staff, t.db)("GET", "/admin/switch-plan")).status).toBe(403);
     expect((await appAs(staff, t.db)("POST", "/admin/switch-plan", { preset: "full" })).status).toBe(403);
@@ -177,5 +178,30 @@ describe("the switch plan is never reachable by the AI, and only from the admin'
     );
     expect(out.isError).toBe(true);
     expect(filed).toEqual([]);
+  });
+});
+
+describe("only a Super Admin (*) sets what the AI may do, from their own login (owner rule 2026-12-17)", () => {
+  const writes: [string, Record<string, unknown>][] = [
+    ["/admin/switch-plan", { preset: "full" }],
+    ["/admin/modules", { module: "fleet", high: false, enabled: true }],
+    ["/admin/actions", { enabled: true }],
+  ];
+  it("an ai_connector.manage-only admin, a view-as session and an AI token get 403 and write nothing", async () => {
+    const t = settingsDb();
+    const viewAs = { ...admin, impersonator: { id: 3, email: "zztest-boss@houzs.test", name: "ZZTEST Boss" } };
+    for (const [path, body] of writes) {
+      expect((await appAs(connectorAdmin, t.db)("POST", path, body)).status, `manage-only ${path}`).toBe(403);
+      expect((await appAs(viewAs, t.db)("POST", path, body)).status, `view-as ${path}`).toBe(403);
+      expect((await appAs(admin, t.db, "mcp")("POST", path, body)).status, `AI token ${path}`).toBe(403);
+    }
+    expect((await appAs(connectorAdmin, t.db)("GET", "/admin/switch-plan")).status).toBe(403);
+    expect(t.kv.size).toBe(0);
+  });
+
+  it("a Super Admin gets 200", async () => {
+    const t = settingsDb();
+    for (const [path, body] of writes) expect((await appAs(admin, t.db)("POST", path, body)).status, path).toBe(200);
+    expect((await appAs(admin, t.db)("GET", "/admin/switch-plan")).status).toBe(200);
   });
 });
