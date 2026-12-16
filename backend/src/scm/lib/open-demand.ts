@@ -11,7 +11,6 @@ import { computeVariantKey, type VariantAttrs } from '../shared';
 import type { OpenDemand } from './procurement-period';
 import { isBoundLineForCompany } from './so-stock-allocation';
 import { heldQtyOf } from './hard-bound-batch-binding';
-import { customerContacted } from './contacted-orders';
 import { loadBoundOrderedQty } from './bound-line-ordered';
 import { canonicalVariantKey } from '../shared';
 
@@ -27,7 +26,9 @@ export type OpenDemandResult =
 /** PURE. What a company-1 hard-bound line still asks of stock (owner
  *  2026-12-02, "goods no live order can or does use"): the units the allocator
  *  already gave it (`held`), or what its own live purchase orders do not
- *  cover (`ordered`, loadBoundOrderedQty), whichever is more. A blank variant
+ *  cover (`ordered`, loadBoundOrderedQty), whichever is more. `held` counts
+ *  whether or not the customer was contacted yet: goods an order stands on are
+ *  never dead (owner 2026-12-16, A). A blank variant
  *  binds nothing beyond what it already holds (docs/bugs/0572). Every other
  *  line, and every company-2 line, asks for its whole remaining qty. */
 export function boundLineDemand(remaining: number, held: number, ordered: number, variantKey: string): number {
@@ -74,7 +75,7 @@ export async function loadOpenDemand(
     const remaining = Math.max(0, num(r.qty) - (shipped.get(String(r.id)) ?? 0));
     const vk = computeVariantKey(str(r.item_group), (r.variants ?? null) as VariantAttrs | null);
     const left = boundIds.has(String(r.id))
-      ? boundLineDemand(remaining, heldQtyOf(str(r.stock_status), num(r.stock_qty_ready), customerContacted(companyId, str(soOf(r)?.delivery_message_status))), ordered.get(String(r.id)) ?? 0, vk)
+      ? boundLineDemand(remaining, heldQtyOf(str(r.stock_status), num(r.stock_qty_ready), true), ordered.get(String(r.id)) ?? 0, vk)
       : remaining;
     if (left <= 0) continue;
     const k = `${String(r.item_code)}|${vk}`;

@@ -65,6 +65,14 @@ describe('loadOpenDemand', () => {
     const r = await loadOpenDemand(fakeSb(tables()), 1, (q) => q, () => true);
     expect(r.ok && Object.fromEntries(r.demand)).toEqual({ 'M-1|': { scheduled: 2, unscheduled: 0 } });
   });
+  test('company 1: a bound line on its own arrived goods keeps them wanted before the customer is contacted', async () => {
+    const t = tables();
+    t.mfg_sales_order_items = [{ id: 'b', item_code: 'JAGER-(Q)', item_group: 'bedframe', variants: { gap: '10', legHeight: '4"', fabric: 'PC151-09' }, qty: 1, line_delivery_date: null, stock_status: 'READY', stock_qty_ready: 1, so: { customer_delivery_date: '2026-12-20', delivery_message_status: 'To Send Delivery Date' }, dos: [] }];
+    t.purchase_order_items = [{ id: 'p2', so_item_id: 'b', qty: 1, received_qty: 1, company_id: 1, po: { status: 'RECEIVED' } }];
+    const r = await loadOpenDemand(fakeSb(t), 1, (q) => q, () => true);
+    if (!r.ok) throw new Error('load failed');
+    expect([...r.demand.values()]).toEqual([{ scheduled: 1, unscheduled: 0 }]);
+  });
   test('company 1: B2 stays - 2 mattresses wanted take warehouse 1 + display 1; the blank bedframes are dead, marked No variant', async () => {
     const r = await loadOpenDemand(fakeSb(tables()), 1, (q) => q, () => true);
     if (!r.ok) throw new Error('load failed');
