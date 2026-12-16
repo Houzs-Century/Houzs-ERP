@@ -425,7 +425,7 @@ purchaseConsignmentOrders.patch('/:id', async (c) => {
   return c.json({ purchaseConsignmentOrder: data });
 });
 
-async function recomputePcoTotals(sb: any, pcoId: string) {
+export async function recomputePcoTotals(sb: any, pcoId: string) {
   const { data: items, error: itemsErr } = await sb.from('purchase_consignment_order_items')
     .select('line_total_sen')
     .eq('purchase_consignment_order_id', pcoId);

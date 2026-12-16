@@ -21,14 +21,14 @@ export const nextAmendmentStatus = (s: PdrAmendmentStatus, a: PdrAmendmentAction
   s === 'REQUESTED' ? AMEND_TO[a] : null;
 
 /** Old request line id -> the order item it stands for: the k-th line of a code is the k-th order item of that code. */
-function matchOrderItems(oldLines: readonly AmendLine[], orderItems: readonly OrderItem[]): Map<string, OrderItem> {
+export function matchOrderItems(oldLines: readonly AmendLine[], orderItems: readonly OrderItem[]): Map<string, OrderItem> {
   const seen = new Map<string, number>();
   const matched = new Map<string, OrderItem>();
   for (const l of oldLines) {
     const code = l.item_code ?? '';
     const k = seen.get(code) ?? 0;
     seen.set(code, k + 1);
-    const hit = orderItems.filter((it) => (it.item_code ?? '') === code)[k];
+    const hit = orderItems.filter((it) => (it.item_code ?? '') === code).at(k);
     if (hit && l.id) matched.set(l.id, hit);
   }
   return matched;
