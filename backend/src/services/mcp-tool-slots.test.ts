@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps } from "./mcp-tool-slots";
+import { assertUniqueToolNames, slotDepsOf, SQL_READ_AREAS, toolRegistry, type SlotDeps } from "./mcp-tool-slots";
 import { MCP_TOOLS, TOOL_REGISTRY } from "../routes/mcp";
 import mcpAdminRoutes from "../routes/mcpAdmin";
 import { approvalsRoutes } from "../routes/mcpAdmin-approvals";
@@ -101,5 +101,19 @@ describe("tools from the write and approvals areas are never marked read-only", 
     expect(reg.areaOf("zztest_change")).toBe("write");
     expect(reg.areaOf("zztest_check")).toBe("quality");
     expect(reg.areaOf("nope")).toBeUndefined();
+  });
+});
+
+describe("sqlRead only for the proactive and quality areas", () => {
+  it("approvals, write and an unknown area get undefined; proactive and quality get the reader", async () => {
+    const base = { user: {} as unknown as AuthUser, company: null, origin: "https://zztest.invalid", today: "2026-12-17", now: 0, read: async () => ({ ok: true as const, status: 200, value: {} }) };
+    const route = {} as unknown as RouteWriteDeps;
+    const reader = async () => [{ zz: 1 }];
+    expect(slotDepsOf(base, route, "approvals", reader).sqlRead).toBeUndefined();
+    expect(slotDepsOf(base, route, "write", reader).sqlRead).toBeUndefined();
+    expect(slotDepsOf(base, route, undefined, reader).sqlRead).toBeUndefined();
+    expect(await slotDepsOf(base, route, "proactive", reader).sqlRead?.("SELECT 1")).toEqual([{ zz: 1 }]);
+    expect(slotDepsOf(base, route, "quality", reader).sqlRead).toBe(reader);
+    expect([...SQL_READ_AREAS].sort()).toEqual(["proactive", "quality"]);
   });
 });

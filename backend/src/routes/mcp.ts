@@ -96,7 +96,9 @@ import { registerApprovalTools } from "../services/mcp-tools-approvals";
 import { registerProactiveTools } from "../services/mcp-tools-proactive";
 import { registerQualityTools } from "../services/mcp-tools-quality";
 import { registerWriteTools } from "../services/mcp-tools-write";
-import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps } from "../services/mcp-tool-slots";
+import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps, type ToolArea } from "../services/mcp-tool-slots";
+import { sqlReadOnly, type SqlRead } from "../services/mcp-sql-read";
+import { getSql, resolveDatabaseUrl } from "../db/pg";
 import { ROUTE_KIND } from "../services/mcp-inner";
 
 type HonoEnv = { Bindings: Env };
@@ -1139,7 +1141,7 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
   };
 }
 
-function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, now: number): SlotDeps {
+function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, now: number, area: ToolArea | undefined): SlotDeps {
   const base = {
     user: id.user,
     company,
@@ -1148,7 +1150,15 @@ function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: str
     now,
     read: (p: string, q?: Record<string, unknown>) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })),
   };
-  return slotDepsOf(base, routeDeps(c, id, token));
+  const sqlRead: SqlRead = async (text, params) => {
+    const sql = getSql(resolveDatabaseUrl(c.env));
+    try {
+      return await sqlReadOnly(sql, text, params);
+    } finally {
+      await sql.end({ timeout: 1 });
+    }
+  };
+  return slotDepsOf(base, routeDeps(c, id, token), area, sqlRead);
 }
 
 function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWriteDeps {
@@ -1372,7 +1382,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       target = tag + r.target;
     } else if (TOOL_REGISTRY.runnerOf(name)) {
       const run = TOOL_REGISTRY.runnerOf(name) as NonNullable<ReturnType<typeof TOOL_REGISTRY.runnerOf>>;
-      const o = await run(slotDeps(c, id, token, company, t0), name, args);
+      const o = await run(slotDeps(c, id, token, company, t0, TOOL_REGISTRY.areaOf(name)), name, args);
       result = text(o.text, o.isError);
       ({ status, note } = o);
       target = tag + o.target;
