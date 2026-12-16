@@ -7,6 +7,7 @@ import { issueTokens, logCall, randomToken, revokeToken } from "./mcp-store";
 import { runRound3Tool, type R3Ctx } from "./mcp-round3";
 import { openSalesOrders, pagedRows } from "./mcp-faq";
 import { addDays } from "./mcp-brief";
+import { runOwnerAlerts } from "./mcp-alerts-run";
 import {
   ALERT_THRESHOLDS,
   alertEmail,
@@ -95,6 +96,9 @@ async function ensureBriefClient(db: Db): Promise<void> {
     .run();
 }
 
+/** A read as the person in one company (its id or code), through the connector's own read path. */
+export type ReadIn = (path: string, query: Record<string, unknown> | undefined, company: string | null) => ReturnType<typeof readAs>;
+
 type AsPerson<T> = { ok: true; value: T; user: AuthUser; tokenId: string } | { ok: false; reason: string };
 
 /**
@@ -103,7 +107,7 @@ type AsPerson<T> = { ok: true; value: T; user: AuthUser; tokenId: string } | { o
  * still allowed to use the connector), every read through readAs (the in-process
  * GET, credential strip, money strip). The token is revoked when `work` ends.
  */
-export async function asPerson<T>(k: InnerCaller, userId: number, work: (ctx: R3Ctx, user: AuthUser) => Promise<T>): Promise<AsPerson<T>> {
+export async function asPerson<T>(k: InnerCaller, userId: number, work: (ctx: R3Ctx, user: AuthUser, readIn: ReadIn) => Promise<T>): Promise<AsPerson<T>> {
   const db = k.env.DB;
   await ensureBriefClient(db);
   const tok = await issueTokens(db, userId, BRIEF_CLIENT_ID);
@@ -112,7 +116,8 @@ export async function asPerson<T>(k: InnerCaller, userId: number, work: (ctx: R3
     if (!id) return { ok: false, reason: "no connector access (inactive, or access removed)" };
     rememberVerified(tok.accessToken, id, Date.now());
     const ctx: R3Ctx = { read: (p, q) => readAs(k, tok.accessToken, p, q, null), origin: k.origin, userId, now: Date.now() };
-    return { ok: true, value: await work(ctx, id.user), user: id.user, tokenId: tok.tokenId };
+    const readIn: ReadIn = (p, q, company) => readAs(k, tok.accessToken, p, q, company);
+    return { ok: true, value: await work(ctx, id.user, readIn), user: id.user, tokenId: tok.tokenId };
   } finally {
     await revokeToken(db, tok.tokenId, null);
   }
@@ -318,5 +323,11 @@ export async function runAlerts(env: Env, execCtx: unknown, nowMs: number): Prom
     }
   }
   out.deferred = subs.length - out.processed;
+  try {
+    const owner = await runOwnerAlerts(env, execCtx, nowMs, { dryRun: false, anyHour: false });
+    if (owner.done || owner.problems.length) console.log(`[cron mcp-owner-alerts] ${JSON.stringify(owner)}`);
+  } catch (e) {
+    console.error("[cron mcp-owner-alerts]", e instanceof Error ? e.message : String(e));
+  }
   return out;
 }
