@@ -1030,7 +1030,7 @@
       "@typescript-eslint/no-unnecessary-condition": 13
     },
     "src/pages/scm-v2/StockAdjustmentNew.tsx": {
-      "@typescript-eslint/no-unnecessary-condition": 3
+      "@typescript-eslint/no-unnecessary-condition": 2
     },
     "src/pages/scm-v2/StockAdjustments.tsx": {
       "@typescript-eslint/no-unnecessary-condition": 1
