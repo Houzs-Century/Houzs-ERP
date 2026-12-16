@@ -34,6 +34,8 @@
 // RE-RUN: idempotent. A target whose order line already holds units under its
 // own PO batch plans NOTHING, and a target named in an earlier document's
 // notes (NOTE_PREFIX + target key) is never written twice.
+// A found target (owner 2026-12-17, HC-SO-010797) has no OUT: its unit is put
+// back as found stock under its PO batch at the PO line's cost.
 // Reversal: post the opposite adjustment (OUT of the PO batch, IN to blank) per document.
 import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
@@ -58,12 +60,14 @@ const n = (v) => Number(v ?? 0);
 const LIVE = ["CONFIRMED", "IN_PRODUCTION", "READY_TO_SHIP"];
 
 const DATA = JSON.parse(readFileSync(new URL("./data/ac-opening-own-po-2026-12-16.json", import.meta.url), "utf8"));
-const TARGETS = DATA.targets.map((t) => ({ ...t, key: `${t.so}|${t.po}|${t.lotId}` }));
+const TARGETS = DATA.targets.map((t) => ({ ...t, found: t.found === true, relabel: t.relabel === true, key: `${t.so}|${t.po}|${t.found === true ? "found" : t.lotId}` }));
 
 const vkOf = (group, variants) => (variants && typeof variants === "object" && !Array.isArray(variants) ? computeVariantKey(group, variants) : "");
 
 async function planAll(tx) {
-  const lotIds = [...new Set(TARGETS.map((t) => t.lotId))];
+  const lotIds = [...new Set(TARGETS.filter((t) => !t.found).map((t) => t.lotId))];
+  const whRows = await tx`SELECT id, code FROM scm.warehouses WHERE company_id = ${COMPANY} AND code = ANY(${[...new Set(TARGETS.map((t) => t.warehouse))]}::text[])`;
+  const whId = new Map(whRows.map((w) => [w.code, w.id]));
   const lots = await tx`
     SELECT l.id, l.warehouse_id, w.code AS wh, l.item_code, coalesce(l.variant_key, '') AS vk, l.batch_no,
            l.qty_remaining::int AS q, l.source_doc_type
@@ -73,17 +77,18 @@ async function planAll(tx) {
   const done = await tx`SELECT notes FROM scm.stock_adjustments WHERE company_id = ${COMPANY} AND notes LIKE ${NOTE_PREFIX + "%"}`;
   const doneText = done.map((d) => d.notes).join("\n");
   const wanted = new Map();
-  for (const t of TARGETS) if (!doneText.includes(t.key)) wanted.set(t.lotId, (wanted.get(t.lotId) ?? 0) + t.qty);
+  for (const t of TARGETS) if (!t.found && !doneText.includes(t.key)) wanted.set(t.lotId, (wanted.get(t.lotId) ?? 0) + t.qty);
   const out = [];
   for (const t of TARGETS) {
-    const l = lotById.get(t.lotId);
+    const l = t.found ? (whId.get(t.warehouse) ? { warehouse_id: whId.get(t.warehouse), wh: t.warehouse, item_code: t.item } : undefined) : lotById.get(t.lotId);
     if (doneText.includes(t.key)) { out.push({ t, lot: l, plan: { status: "NOTHING", reasons: ["written by an earlier run"], slices: [] } }); continue; }
     const okLot = l && l.wh === t.warehouse && l.item_code === t.item;
     // eslint-disable-next-line no-await-in-loop -- one read per approved target, 17 targets
     const rows = await tx`
       SELECT si.id, si.line_no, si.qty::int AS qty, si.item_group, si.variants AS so_variants, si.cancelled,
              s.status::text AS so_status, coalesce(si.warehouse_id, s.warehouse_id) AS so_wh,
-             pi.item_group AS po_group, pi.variants AS po_variants, po.status::text AS po_status,
+             pi.item_group AS po_group, pi.variants AS po_variants, po.status::text AS po_status, pi.unit_cost_sen AS po_cost,
+             (po.status::text = 'PARTIALLY_RECEIVED' AND coalesce(pi.received_qty, 0) >= pi.qty) AS po_line_full,
              EXISTS (SELECT 1 FROM scm.delivery_order_items di JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
                       WHERE di.so_item_id = si.id AND d.status::text NOT IN ('CANCELLED', 'DRAFT')) AS delivered,
              (SELECT coalesce(sum(x.qty_remaining), 0)::int FROM scm.inventory_lots x
@@ -98,19 +103,22 @@ async function planAll(tx) {
     const lines = rows.map((r) => ({
       soItemId: r.id, lineNo: r.line_no, qty: r.qty,
       live: !r.cancelled && LIVE.includes(r.so_status) && (!l || !r.so_wh || r.so_wh === l.warehouse_id),
-      delivered: r.delivered, ownLotQty: r.own_lot_qty, poStatus: r.po_status,
+      delivered: r.delivered, ownLotQty: r.own_lot_qty, poStatus: r.po_line_full ? "RECEIVED" : r.po_status,
       poVk: vkOf(r.po_group ?? r.item_group, r.po_variants), soVk: vkOf(r.item_group, r.so_variants), poVariants: r.po_variants,
-      soBlank: vkOf(r.item_group, r.so_variants) === "", soVariants: r.so_variants ?? null,
+      soBlank: vkOf(r.item_group, r.so_variants) === "", soVariants: r.so_variants ?? null, poCost: r.po_cost,
     }));
     const plan = planOwnPoRekey({
       target: t,
-      lot: okLot ? { sourceDocType: l.source_doc_type, variantKey: l.vk, batchNo: l.batch_no, qtyRemaining: l.q } : null,
+      found: t.found,
+      lot: t.found ? null : okLot ? { sourceDocType: l.source_doc_type, variantKey: l.vk, batchNo: l.batch_no, qtyRemaining: l.q } : null,
       lines, lotWanted: wanted.get(t.lotId) ?? 0,
     });
+    plan.outVk = t.relabel && okLot ? (l.vk ?? "") : "";
     for (const s of plan.slices) {
       const ln = lines.find((x) => x.soItemId === s.soItemId);
       s.variants = ln?.poVariants ?? null;
       s.soVariants = ln?.soVariants ?? null;
+      s.poCost = ln?.poCost ?? null;
     }
     if (t.soFollowsPo && plan.status === "REKEY" && plan.slices.some((s) => !lines.find((x) => x.soItemId === s.soItemId)?.soBlank)) {
       plan.status = "SKIP"; plan.reasons.push("soFollowsPo but the order line already has a spec");
@@ -149,35 +157,39 @@ async function applyWarehouse(sql, warehouseId, planned) {
         // eslint-disable-next-line no-await-in-loop -- targets are written one after another inside one transaction
         await tx.savepoint(async (sp) => {
           const [meta] = await sp`
-            SELECT l.product_name, lower(p.category::text) AS grp
-              FROM scm.inventory_lots l LEFT JOIN scm.mfg_products p ON p.company_id = ${COMPANY} AND p.code = l.item_code
-             WHERE l.id = ${x.t.lotId} AND l.company_id = ${COMPANY}`;
+            SELECT (SELECT l.product_name FROM scm.inventory_lots l
+                     WHERE l.company_id = ${COMPANY} AND l.item_code = ${x.t.item} AND l.product_name IS NOT NULL ORDER BY l.received_at DESC LIMIT 1) AS product_name,
+                   (SELECT lower(p.category::text) FROM scm.mfg_products p WHERE p.company_id = ${COMPANY} AND p.code = ${x.t.item}) AS grp`;
           const wrote = [];
-          lineNo += 1;
-          await sp`
-            INSERT INTO scm.stock_adjustment_lines (stock_adjustment_id, company_id, line_no, item_code, product_name, item_group,
-                                                    variants, description2, variant_key, batch_no, qty, unit_cost_sen, reason_code, notes)
-            VALUES (${hdr.id}, ${COMPANY}, ${lineNo}, ${x.t.item}, ${meta?.product_name ?? null}, ${meta?.grp ?? null},
-                    NULL, NULL, '', NULL, ${-qty}, NULL, 'COUNT', ${`${notes} | ${x.t.key}`})`;
-          const [mvOut] = await sp`
-            INSERT INTO scm.inventory_movements (movement_type, warehouse_id, item_code, variant_key, variants, description2,
-                                                 batch_no, product_name, qty, unit_cost_sen, source_doc_type, source_doc_id,
-                                                 source_doc_no, reason_code, notes, performed_by, company_id)
-            VALUES ('ADJUSTMENT', ${warehouseId}, ${x.t.item}, '', NULL, NULL, NULL, ${meta?.product_name ?? null}, ${-qty}, 0,
-                    'ADJUSTMENT', ${hdr.id}, ${docNo}, 'COUNT', ${notes}, NULL, ${COMPANY})
-            RETURNING id`;
-          const took = await sp`
-            SELECT c.lot_id, c.qty_consumed::int AS q, l.source_doc_type, l.unit_cost_sen
-              FROM scm.inventory_lot_consumptions c JOIN scm.inventory_lots l ON l.id = c.lot_id
-             WHERE c.movement_id = ${mvOut.id}`;
-          const consumed = took.reduce((a, c) => a + c.q, 0);
-          if (consumed !== qty || took.some((c) => c.source_doc_type !== "AC_CUTOVER")) {
-            throw new Error(`OUT consumed ${took.map((c) => `${c.lot_id}:${c.q}:${c.source_doc_type}`).join(",") || "nothing"}, want ${qty} from opening lots`);
+          let took = [];
+          if (!x.t.found) {
+            lineNo += 1;
+            await sp`
+              INSERT INTO scm.stock_adjustment_lines (stock_adjustment_id, company_id, line_no, item_code, product_name, item_group,
+                                                      variants, description2, variant_key, batch_no, qty, unit_cost_sen, reason_code, notes)
+              VALUES (${hdr.id}, ${COMPANY}, ${lineNo}, ${x.t.item}, ${meta?.product_name ?? null}, ${meta?.grp ?? null},
+                      NULL, NULL, ${x.plan.outVk}, NULL, ${-qty}, NULL, 'COUNT', ${`${notes} | ${x.t.key}`})`;
+            const [mvOut] = await sp`
+              INSERT INTO scm.inventory_movements (movement_type, warehouse_id, item_code, variant_key, variants, description2,
+                                                   batch_no, product_name, qty, unit_cost_sen, source_doc_type, source_doc_id,
+                                                   source_doc_no, reason_code, notes, performed_by, company_id)
+              VALUES ('ADJUSTMENT', ${warehouseId}, ${x.t.item}, ${x.plan.outVk}, NULL, NULL, NULL, ${meta?.product_name ?? null}, ${-qty}, 0,
+                      'ADJUSTMENT', ${hdr.id}, ${docNo}, 'COUNT', ${notes}, NULL, ${COMPANY})
+              RETURNING id`;
+            took = await sp`
+              SELECT c.lot_id, c.qty_consumed::int AS q, l.source_doc_type, l.unit_cost_sen
+                FROM scm.inventory_lot_consumptions c JOIN scm.inventory_lots l ON l.id = c.lot_id
+               WHERE c.movement_id = ${mvOut.id}`;
+            const consumed = took.reduce((a, c) => a + c.q, 0);
+            const wrongLot = x.t.relabel ? took.some((c) => c.lot_id !== x.t.lotId) : took.some((c) => c.source_doc_type !== "AC_CUTOVER");
+            if (consumed !== qty || wrongLot) {
+              throw new Error(`OUT consumed ${took.map((c) => `${c.lot_id}:${c.q}:${c.source_doc_type}`).join(",") || "nothing"}, want ${qty} from ${x.t.relabel ? "the relabel lot" : "opening lots"}`);
+            }
           }
           const units = took.flatMap((c) => Array.from({ length: c.q }, () => c.unit_cost_sen));
           for (const s of x.plan.slices) {
             const costs = units.splice(0, s.qty);
-            const cost = costs.length ? Math.round(costs.reduce((a, c) => a + n(c), 0) / costs.length) : null;
+            const cost = x.t.found ? (s.poCost == null ? null : n(s.poCost)) : costs.length ? Math.round(costs.reduce((a, c) => a + n(c), 0) / costs.length) : null;
             const variants = s.variants && typeof s.variants === "object" && !Array.isArray(s.variants) ? s.variants : null;
             lineNo += 1;
             // eslint-disable-next-line no-await-in-loop -- one IN per order line, two at most
@@ -263,20 +275,25 @@ try {
                (SELECT coalesce(sum(c.qty_consumed), 0)::int FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id) AS consumed,
                (SELECT count(*)::int FROM scm.inventory_lot_consumptions c JOIN scm.inventory_lots l ON l.id = c.lot_id
                  WHERE c.movement_id = m.id AND l.source_doc_type IS DISTINCT FROM 'AC_CUTOVER') AS foreign_lots,
+               (SELECT coalesce(array_agg(c.lot_id::text), '{}') FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id) AS lot_ids,
                (SELECT count(*)::int FROM scm.inventory_lots l WHERE l.movement_id = m.id AND l.batch_no = m.batch_no AND l.variant_key = m.variant_key) AS lots_made
           FROM scm.inventory_movements m
          WHERE m.company_id = ${COMPANY} AND m.source_doc_type = 'ADJUSTMENT' AND m.source_doc_no = ${d.docNo}`;
       const outs = mv.filter((m) => m.q < 0); const ins = mv.filter((m) => m.q > 0);
-      if (outs.length !== d.written.length) problems.push(`${outs.length} OUT movements, want ${d.written.length}`);
+      const wantOuts = d.written.filter((x) => !x.t.found).length;
+      if (outs.length !== wantOuts) problems.push(`${outs.length} OUT movements, want ${wantOuts}`);
+      const relabelLots = new Set(d.written.filter((x) => x.t.relabel).map((x) => x.t.lotId));
       for (const m of outs) {
-        if (m.variant_key !== "" || m.consumed !== -m.q) problems.push(`${m.item_code} OUT ${m.q} consumed ${m.consumed}`);
-        if (m.foreign_lots) problems.push(`${m.item_code} consumed a non-opening lot`);
+        if (m.consumed !== -m.q) problems.push(`${m.item_code} OUT ${m.q} consumed ${m.consumed}`);
+        if (m.variant_key === "" && m.foreign_lots) problems.push(`${m.item_code} consumed a non-opening lot`);
+        if (m.variant_key !== "" && m.lot_ids.some((id) => !relabelLots.has(id))) problems.push(`${m.item_code} relabel OUT consumed a lot outside the approved list`);
       }
       for (const m of ins) if (!m.batch_no || !m.variant_key || m.lots_made !== 1) problems.push(`${m.item_code} IN ${m.q} batch ${m.batch_no ?? "-"} made ${m.lots_made} lot(s)`);
-      if (outs.reduce((a, m) => a - m.q, 0) !== ins.reduce((a, m) => a + m.q, 0)) problems.push("units out and in differ");
+      const foundUnits = d.written.filter((x) => x.t.found).reduce((a, x) => a + x.plan.slices.reduce((b, sl) => b + sl.qty, 0), 0);
+      if (outs.reduce((a, m) => a - m.q, 0) + foundUnits !== ins.reduce((a, m) => a + m.q, 0)) problems.push("units out and in differ");
       const again = (await v.begin("READ ONLY", (tx) => planAll(tx))).filter((x) => x.lot?.warehouse_id === d.wh && x.plan.status === "REKEY");
       if (again.length) problems.push(`re-plan still reads REKEY for ${again.map((x) => x.t.key).join(", ")}`);
-      console.log(`  ${d.docNo}: ${problems.length ? "SHAPE PROBLEM — " + problems.join("; ") : `ok (${outs.length} OUT / ${ins.length} IN, every unit from an opening lot, each IN one lot under its PO batch, re-plan NOTHING)`}`);
+      console.log(`  ${d.docNo}: ${problems.length ? "SHAPE PROBLEM — " + problems.join("; ") : `ok (${outs.length} OUT / ${ins.length} IN, every unit from its approved lot, each IN one lot under its PO batch, re-plan NOTHING)`}`);
       if (problems.length) failed = true;
     }
     await v.end();
