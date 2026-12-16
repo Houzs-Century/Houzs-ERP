@@ -51,7 +51,6 @@ const sample = (type: string): unknown => {
 
 const concrete = (path: string): string => path.split("/").map((s) => (s.startsWith(":") ? "101" : s)).join("/");
 
-/** The routes this change opened: a reviewed before-reader under /api/record-reads, or catalogued body types. */
 const OPENED: CatalogRoute[] = WRITE_CATALOG.filter((r) => r.tier !== "never" && ((r.before ?? "").startsWith(`${RECORD_READ_BASE}/`) || r.types !== undefined));
 
 function bodyFor(r: CatalogRoute): Record<string, unknown> {

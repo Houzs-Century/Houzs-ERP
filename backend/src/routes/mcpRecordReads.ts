@@ -27,7 +27,7 @@ async function readSb(c: Ctx, t: ReadTarget, keys: string[], userId: number): Pr
   if (t.scope === "allowed" || (t.scope === "owner" && t.companyCol)) q = scopeToAllowedCompanies(q, c);
   const { data, error } = await q.limit(2);
   if (error) throw new Error(`record read ${t.table}: ${error.message}`);
-  return (data ?? []) as Row[];
+  return data as Row[];
 }
 
 async function readSql(c: Ctx, t: ReadTarget, keys: string[], userId: number): Promise<Row[]> {
@@ -43,7 +43,7 @@ async function readSql(c: Ctx, t: ReadTarget, keys: string[], userId: number): P
   const res = await c.env.DB.prepare(`SELECT * FROM ${t.table} WHERE ${where.join(" AND ")}${scope} LIMIT 2`)
     .bind(...binds)
     .all<Row>();
-  let rows = res.results ?? [];
+  let rows = res.results;
   if (t.scope === "allowedList") rows = rows.filter((r) => companyListOpen(r[t.companyCol ?? "target_company_ids"], allowedCompanyIds(c)));
   if (t.parent && rows.length === 1) {
     const parent = await c.env.DB.prepare(`SELECT id FROM ${t.parent.table} WHERE id = ?${activeCompanySql(c)}`)
