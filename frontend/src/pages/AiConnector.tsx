@@ -564,8 +564,8 @@ export function AiConnector() {
       {me && <BriefEmails key={tick} />}
 
       {me?.isAdmin && ov && <AdminView ov={ov} reload={reload} />}
-      {me && <AiConnectorSlot area="write" viewer={me} />}
-      {me && <AiConnectorSlot area="quality" viewer={me} />}
+      {me?.isAdmin && <AiConnectorSlot area="write" viewer={me} />}
+      {me?.isAdmin && <AiConnectorSlot area="quality" viewer={me} />}
 
       {me && me.apps.length > 0 && (
         <Section title="My connected apps">

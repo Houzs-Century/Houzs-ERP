@@ -19,7 +19,7 @@
 // services/mcp-route-writes.ts). Off unless an admin turns it on.
 // ---------------------------------------------------------------------------
 import { Hono } from "hono";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { Env } from "../types";
 import { getUserById, type AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
@@ -96,7 +96,7 @@ import { registerApprovalTools } from "../services/mcp-tools-approvals";
 import { registerProactiveTools } from "../services/mcp-tools-proactive";
 import { registerQualityTools } from "../services/mcp-tools-quality";
 import { registerWriteTools } from "../services/mcp-tools-write";
-import { toolRegistry, type SlotDeps } from "../services/mcp-tool-slots";
+import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps } from "../services/mcp-tool-slots";
 import { ROUTE_KIND } from "../services/mcp-inner";
 
 type HonoEnv = { Bindings: Env };
@@ -134,6 +134,18 @@ const originOf = (c: Context<HonoEnv>): string =>
   publicOrigin(c.req.header("x-forwarded-host"), (c.env as Env & { MCP_PUBLIC_ORIGIN?: string }).MCP_PUBLIC_ORIGIN || new URL(c.req.url).origin);
 
 export const isMcpAdmin = (u: AuthUser): boolean => hasPermission(u.permissions_set, MCP_ADMIN_PERMISSION);
+
+/** The AI Connector admin check every /api/mcp-admin admin endpoint uses: null when allowed, else the 403 to return. */
+export function denyUnlessAdmin(c: Context<HonoEnv>): Response | null {
+  return isMcpAdmin(c.get("user")) ? null : c.json({ error: "Only the AI Connector admin can do that." }, 403);
+}
+
+/** denyUnlessAdmin as middleware, for a whole slot router or one of its routes. */
+export const adminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  const denied = denyUnlessAdmin(c);
+  if (denied) return denied;
+  await next();
+};
 
 
 export function protectedResourceMetadata(origin: string) {
@@ -298,14 +310,7 @@ const PERIOD_PROPS = {
   company: COMPANY_PARAM,
 };
 
-/** The tools the four work areas register (services/mcp-tools-*.ts), listed after the built-in tools. */
-export const TOOL_REGISTRY = toolRegistry();
-registerQualityTools(TOOL_REGISTRY, { area: "quality" });
-registerWriteTools(TOOL_REGISTRY, { area: "write" });
-registerApprovalTools(TOOL_REGISTRY, { area: "approvals" });
-registerProactiveTools(TOOL_REGISTRY, { area: "proactive" });
-
-export const MCP_TOOLS = [
+const BUILT_IN_TOOLS = [
   {
     name: "sales_summary",
     title: "Sales summary (quick answer)",
@@ -512,8 +517,17 @@ export const MCP_TOOLS = [
   ...HOWTO_TOOLS,
   ...SCREEN_TOOLS,
   SHOW_ME_TOOL,
-  ...TOOL_REGISTRY.tools,
 ];
+
+/** The tools the four work areas register (services/mcp-tools-*.ts); a name already taken by a built-in tool throws here. */
+export const TOOL_REGISTRY = toolRegistry(BUILT_IN_TOOLS.map((t) => t.name));
+registerQualityTools(TOOL_REGISTRY.scoped("quality"), { area: "quality" });
+registerWriteTools(TOOL_REGISTRY.scoped("write"), { area: "write" });
+registerApprovalTools(TOOL_REGISTRY.scoped("approvals"), { area: "approvals" });
+registerProactiveTools(TOOL_REGISTRY.scoped("proactive"), { area: "proactive" });
+
+/** Every tool tools/list shows: the built-in tools, then the registered ones. Names are unique (checked at load). */
+export const MCP_TOOLS = assertUniqueToolNames([...BUILT_IN_TOOLS, ...TOOL_REGISTRY.tools]);
 
 /** Who an in-process read runs for: the Worker env, its execution context and the public origin links are built on. */
 export type InnerCaller = { env: Env; ctx: unknown; origin: string };
@@ -1126,15 +1140,15 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
 }
 
 function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, now: number): SlotDeps {
-  return {
+  const base = {
     user: id.user,
     company,
     origin: originOf(c),
     today: myToday(),
     now,
-    read: (p, q) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })),
-    route: routeDeps(c, id, token),
+    read: (p: string, q?: Record<string, unknown>) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })),
   };
+  return slotDepsOf(base, routeDeps(c, id, token));
 }
 
 function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWriteDeps {

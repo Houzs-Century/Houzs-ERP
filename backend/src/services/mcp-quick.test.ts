@@ -149,6 +149,10 @@ describe("AI Connector quick answers", () => {
     expect(MCP_TOOLS.map((t) => t.name)).toEqual(["sales_summary", "delivery_summary", "search", "fetch", "whoami", "list_modules", "list_endpoints", "erp_get", "document_flow", "change_history", "get_document", "get_file", "get_export", "get_pdf", "propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", ...ROUTE_TOOLS.map((t) => t.name), ...READ_EXTRA_TOOLS.map((t) => t.name), ...ROUND3_TOOLS.map((t) => t.name), ...HOWTO_TOOLS.map((t) => t.name), ...SCREEN_TOOLS.map((t) => t.name), "show_me", ...slotTools.map((t) => t.name)]);
     const writers = ["propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", ...ROUTE_TOOLS.map((t) => t.name).filter((n) => n !== "pending_approvals")];
     for (const t of MCP_TOOLS.filter((x) => !slotTools.some((t) => t.name === x.name))) expect(t.annotations.readOnlyHint).toBe(!writers.includes(t.name));
+    for (const t of slotTools) {
+      const area = TOOL_REGISTRY.areaOf(t.name);
+      if (area === "write" || area === "approvals") expect(t.annotations.readOnlyHint, `${t.name} (${area}) is not read-only`).toBe(false);
+    }
     for (const t of MCP_TOOLS.filter((x) => x.name.startsWith("propose_"))) {
       expect(t.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
       expect(t.description).toContain("Only call confirm_action after they explicitly say yes.");
