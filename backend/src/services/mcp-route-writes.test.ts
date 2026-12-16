@@ -178,8 +178,8 @@ describe("propose_change and confirm_action, per tier", () => {
     for (const [m, p] of [["POST", "/api/pos/exchange-web-session"], ["POST", "/api/pos/set-pin"], ["POST", "/api/pos/verify-pin"], ["POST", "/api/users/7/reset-password"], ["POST", "/api/users/7/totp/disable"], ["POST", "/api/users/7/impersonate"], ["POST", "/api/users/7/require-password-change"], ["POST", "/api/auth/accept-invite"], ["PUT", "/api/branding"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("never");
     }
-    for (const [m, p] of [["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"]]) {
-      expect(matchRoute(m, p)?.route.review, `${m} ${p} (owner 2026-12-15: high with its reviewed check)`).toBeTruthy();
+    for (const [m, p] of [["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"], ["PATCH", "/api/roles/3/page-access"]]) {
+      expect(matchRoute(m, p)?.route.tier, `${m} ${p} (roles and permissions: never, review 2026-12-17)`).toBe("never");
     }
     for (const [m, p] of [["POST", "/api/assr/bulk/assign"], ["POST", "/api/scm/mfg-products/batch-import"], ["POST", "/api/mail-center/mail-host/requests/r1/approve"], ["POST", "/api/pos-admin/backup/import"], ["POST", "/api/hr/penalties/5/approve"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("high");

@@ -1841,8 +1841,8 @@
    ]
   },
   "POST /api/users/invite": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "a new account with a role: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "department_id",
     "email",
@@ -1872,8 +1872,8 @@
    "review": "member-resend"
   },
   "PATCH /api/users/:id": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes; role and status only",
+   "tier": "never",
+   "reason": "a person's role and account status: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "role_id",
     "status",
@@ -1887,8 +1887,8 @@
    ]
   },
   "PUT /api/users/:id/brands": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "which brands a person can see: access, never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "brands"
    ],
@@ -1896,8 +1896,8 @@
    "review": "user-brands"
   },
   "PUT /api/users/:id/companies": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes; sets only which companies the member may open, within your own",
+   "tier": "never",
+   "reason": "which companies a person can see: access, never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "companies"
    ],
@@ -1908,8 +1908,8 @@
    ]
   },
   "POST /api/roles": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "roles and their permissions: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "description",
     "name",
@@ -1922,8 +1922,8 @@
    ]
   },
   "PATCH /api/roles/:id": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "roles and their permissions: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "description",
     "name",
@@ -1937,8 +1937,8 @@
    ]
   },
   "PATCH /api/roles/:id/page-access": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "a role's page access: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "entries"
    ],
@@ -7153,6 +7153,14 @@
     "costSen": "integer|null"
    },
    "before": "/api/record-reads/order-cost-items/:itemId"
+  },
+  "POST /api/assr/:id{[0-9]+}/access": {
+   "tier": "never",
+   "reason": "grants a person access to a case: access, never through the AI (hard rule, review 2026-12-17)"
+  },
+  "POST /api/mail-center/access": {
+   "tier": "never",
+   "reason": "grants a person a mailbox: access, never through the AI (hard rule, review 2026-12-17)"
   }
  }
 }
