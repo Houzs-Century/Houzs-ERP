@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { attachmentFileError } from "./mcp-file-checks";
 import { registerUploadTarget, UPLOAD_KIND, uploadBody, uploadTargetOf, type UploadTarget } from "./mcp-upload-targets";
+import { decodeBase64, DOC_FILE_MIMES } from "../scm/lib/doc-files";
 import { proposeUpload } from "./mcp-uploads";
 import { confirmRouteAction, needsErpApproval, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { routeWritable } from "./mcp-route-catalog";
@@ -101,6 +102,20 @@ describe("upload extension point: targets and the write fence", () => {
     const form = uploadBody({ ...ZZ_TARGET, as: "multipart" }, { fileName: "zztest.png", mime: "image/png", b64: PNG });
     expect(form.contentType).toBeNull();
     expect(form.body).toBeInstanceOf(FormData);
+  });
+
+  it("json-b64 is the document file routes' shape: their parser takes it as it is (W4, 2026-12-17)", () => {
+    for (const b64 of [PNG, `data:image/png;base64,${PNG}`, `${PNG.slice(0, 8)}\n${PNG.slice(8)}`]) {
+      const out = uploadBody({ ...ZZ_TARGET, as: "json-b64" }, { fileName: "zztest.png", mime: "image/png", b64 });
+      expect(out.contentType).toBe("application/json");
+      const body = JSON.parse(out.body as string) as { fileName: string; mime: string; dataBase64: string };
+      expect(Object.keys(body).sort()).toEqual(["dataBase64", "fileName", "mime"]);
+      expect(body.dataBase64.startsWith("data:")).toBe(false);
+      expect(DOC_FILE_MIMES.has(body.mime)).toBe(true);
+      expect(Array.from(decodeBase64(body.dataBase64) ?? [])).toEqual(Array.from(PNG_BYTES));
+    }
+    const named = JSON.parse(uploadBody({ ...ZZ_TARGET, as: "json-b64", field: "photoBase64" }, { fileName: "zztest.png", mime: "image/png", b64: PNG }).body as string);
+    expect(named).toEqual({ fileName: "zztest.png", mime: "image/png", photoBase64: PNG });
   });
 });
 

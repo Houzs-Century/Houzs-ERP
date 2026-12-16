@@ -18,7 +18,7 @@ export type UploadTarget = {
   pattern: RegExp;
   path(id: string): string;
   before(id: string): string;
-  as: "json" | "multipart" | "raw";
+  as: "json" | "json-b64" | "multipart" | "raw";
   field?: string;
   imagesOnly?: boolean;
 };
@@ -40,8 +40,13 @@ export function uploadTargetOf(method: string, path: string): UploadTarget | nul
   return uploadTargets().find((t) => t.method === method.toUpperCase() && t.pattern.test(p)) ?? null;
 }
 
-/** The inner request body for one upload, in the shape its route reads. */
+/**
+ * The inner request body for one upload, in the shape its route reads. `json-b64` is the shape of the document file
+ * routes (scm/lib/doc-files.ts): `{ fileName, mime, dataBase64 }` (or `field`), pure base64 with no data: prefix,
+ * because the route decodes it with atob and refuses a missing mime with 400 bad_mime.
+ */
 export function uploadBody(t: UploadTarget, f: UploadSpec): { body: BodyInit; contentType: string | null } {
+  if (t.as === "json-b64") return { body: JSON.stringify({ fileName: f.fileName, mime: f.mime, [t.field ?? "dataBase64"]: f.b64.replace(/^data:[^;,]*;base64,/, "").replace(/\s+/g, "") }), contentType: "application/json" };
   if (t.as === "json") return { body: JSON.stringify({ [t.field ?? "file"]: `data:${f.mime};base64,${f.b64}`, fileName: f.fileName }), contentType: "application/json" };
   const bytes = Uint8Array.from(atob(f.b64), (ch) => ch.charCodeAt(0));
   if (t.as === "raw") return { body: bytes, contentType: f.mime };
