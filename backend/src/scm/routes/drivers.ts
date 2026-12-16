@@ -11,6 +11,7 @@ import { nextCode, CODE_PREFIX } from '../lib/fleet-code-mint';
 import { normalizeIc, INVALID_IC, NAME_MAX } from '../lib/fleet-crew-fields';
 import { driverProfilePatch } from '../lib/driver-profile-fields';
 import { avatarCacheControl } from '../../lib/avatar-cache';
+import { rasterImageType, servePhotoType } from '../../lib/raster-image-type';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
@@ -192,8 +193,8 @@ export const getDriverPhotoHandler = async (c: Ctx) => {
   if (!obj) return c.json({ error: 'Image missing' }, 404);
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
+  servePhotoType(headers);
   headers.set('cache-control', avatarCacheControl(c.req.query('k'), row.photo_r2_key as string));
-  headers.set('X-Content-Type-Options', 'nosniff');
   return new Response(obj.body, { headers });
 };
 
@@ -203,7 +204,8 @@ export const postDriverPhotoHandler = async (c: Ctx) => {
   // list across companies, so there is no company predicate to apply on this write.
   const id = c.req.param('id');
   const filename = c.req.query('name') || `driver-${Date.now()}.bin`;
-  const contentType = c.req.header('content-type') || 'application/octet-stream';
+  const contentType = rasterImageType(c.req.header('content-type'));
+  if (!contentType) return c.json({ error: 'Upload a JPEG, PNG or WebP picture.' }, 415);
   const buf = await c.req.arrayBuffer();
   if (!buf.byteLength) return c.json({ error: 'Empty body' }, 400);
   if (buf.byteLength > PHOTO_MAX_BYTES) return c.json({ error: 'Image must be under 5 MB' }, 413);

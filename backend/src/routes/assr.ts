@@ -72,6 +72,7 @@ import { overviewFilter, withOverviewFilter } from "./lib/assr-overview-filter";
 import { todayMyt } from "../scm/lib/my-time";
 import { assrExportShowsCost, buildAssrCasesCsv } from "./lib/assr-export-csv";
 import { caseCompanySql, namedSupplierGroups, showErpSupplierNames, withErpSuppliers } from "../services/assrCreditorFill";
+import { rasterImageType } from "../lib/raster-image-type";
 
 type HandlerCtx = Context<{ Bindings: Env }, "/:id/cost-suggestion">;
 const app = new Hono<{ Bindings: Env }>();
@@ -2654,9 +2655,10 @@ app.put("/:id/attachments/thumb", requireAnyPermission(["service_cases.write", "
     .bind(key)
     .first<{ assr_id: number | null }>();
   if (Number(att?.assr_id ?? NaN) !== id) return c.json({ error: "Not found" }, 404);
+  if (!(await caseInCallerScope(c, id))) return c.json({ error: "Not found" }, 404);
 
-  const contentType = (c.req.header("Content-Type") || "").split(";")[0].trim().toLowerCase();
-  if (!contentType.startsWith("image/")) {
+  const contentType = rasterImageType(c.req.header("Content-Type"));
+  if (!contentType) {
     return c.json({ error: "Thumbnails must be images" }, 400);
   }
   const body = await c.req.arrayBuffer();

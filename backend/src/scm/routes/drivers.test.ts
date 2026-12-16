@@ -193,3 +193,17 @@ describe('the list carries the profile columns', () => {
     expect(body.drivers[0].license_no).toBe('L1');
   });
 });
+
+describe('security audit ERP-26: driver photo type', () => {
+  it('refuses an SVG or HTML upload and serves an old SVG as a download', async () => {
+    const h = harness({ drivers: [driverRow({ photo_r2_key: 'driver/d1/old.svg' })] });
+    for (const type of ['image/svg+xml', 'text/html']) {
+      const res = await h.app.request('/drivers/d1/photo', { method: 'POST', headers: { 'content-type': type }, body: new Uint8Array([60]) }, h.env);
+      expect(res.status, type).toBe(415);
+    }
+    await h.bucket.put('driver/d1/old.svg', new Uint8Array([60]).buffer, { httpMetadata: { contentType: 'image/svg+xml' } });
+    const get = await h.app.request('/drivers/d1/photo', {}, h.env);
+    expect(get.headers.get('content-type')).toBe('application/octet-stream');
+    expect(get.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+});
