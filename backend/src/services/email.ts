@@ -15,6 +15,7 @@ export type EmailPurpose =
   | "assr_alert_breach"
   | "assr_daily_digest"
   | "supplier_invite"
+  | "threepl_invite"
   | "member_invite"
   | "project_due_reminder"
   | "password_reset"
@@ -63,6 +64,7 @@ const PURPOSE_TOGGLE_KEYS: Record<EmailPurpose, string> = {
   assr_alert_breach: "email.assr_alert_breach",
   assr_daily_digest: "email.assr_daily_digest",
   supplier_invite: "email.supplier_invite",
+  threepl_invite: "email.threepl_invite",
   member_invite: "email.member_invite",
   project_due_reminder: "email.project_due_reminder",
   password_reset: "email.password_reset",
