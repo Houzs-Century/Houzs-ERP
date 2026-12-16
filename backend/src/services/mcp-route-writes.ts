@@ -67,7 +67,7 @@ export function gatesPass(user: AuthUser, gates: readonly RouteGate[], method: s
 
 const COMPANY_KEYS = new Set(["companyId", "company_id", "companyCode", "company_code", "companies", "companyIds", "company_ids"]);
 const CREDENTIAL_KEY = /(password|passcode|passwd|^pin$|_pin$|pin_?code|secret|token|api_?key|otp|totp)/i;
-const ACCESS_GRANT_KEY_ANY_MODULE = /^(role|role_?id|roleId|roles|permissions?|page_?access|pageAccess|is_?admin|isAdmin|capabilities|capability)$/i;
+const ACCESS_GRANT_KEY_ANY_MODULE = /^(role|role_?id|roleId|roles|permissions?|page_?access|pageAccess|is_?admin|isAdmin|capabilities|capability|required_?perm|requiredPerm|role_?label|roleLabel)$/i;
 const ADMIN_ACCESS_KEY = /^(status|email)$/i;
 const DELETE_UNDER_ANOTHER_NAME_FLAG = /^(is_?)?(trash|trashed|delete|deleted|remove|removed|archive|archived|hide|hidden)$/i;
 const BINARY_KEY = /base64|b64|^signature/i;
@@ -243,12 +243,26 @@ function listAt(before: unknown, from: string, params: Record<string, string>): 
   return row === undefined ? undefined : fieldValue(row, m[3]) ?? [];
 }
 
+function keptKeyChanged(route: CatalogRoute, before: unknown, body: unknown): string | null {
+  const keep = route.keepAsBefore;
+  if (!keep) return null;
+  const was = before && typeof before === "object" && !Array.isArray(before) ? (before as Record<string, unknown>) : null;
+  const sent = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  for (const [key, col] of Object.entries(keep)) {
+    if (!was || !(col in was)) return `Not proposed: ${key} must stay as it is, and the record could not be read to check it. Do it in the ERP.`;
+    if (String(sent[key] ?? "") !== String(was[col] ?? "")) return `Through the AI ${key} must stay as it is (${String(was[col] ?? "none")}). Change it in the ERP.`;
+  }
+  return null;
+}
+
 /**
  * Whole-list replacement (review 2026-12-15): a route that replaces a record's child rows may not drop existing ones
  * through the AI. Every list in the body, at any depth, must be one the route's reviewed listKeys compares against the
  * before-read and must keep every existing entry; any other list is refused.
  */
 export function droppedRows(route: CatalogRoute, before: unknown, body: unknown, params: Record<string, string> = {}): string | null {
+  const changed = keptKeyChanged(route, before, body);
+  if (changed) return changed;
   if (route.review && LIST_REVIEWS.has(route.review)) return null;
   const lists: Array<{ at: string; list: unknown[] }> = [];
   listsIn(body, "", lists);
@@ -256,7 +270,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
     const check: ListCheck | undefined = route.listKeys?.[at];
     if (!check) {
       const top = at.split(/[.[]/)[0];
-      if (!route.listKeys?.[top] && route.newLists?.includes(top)) continue;
+      if (!route.listKeys?.[top] && (route.newLists?.includes(top) || route.inputLists?.includes(top))) continue;
       return route.listKeys
         ? `${at} is a list this route replaces, and it is not one the AI can check entry by entry. Do it in the ERP.`
         : `${at}: the AI may send a list only where a reviewed check shows no existing row is dropped (or the list is new content), and this route has none. Do it in the ERP.`;
@@ -359,7 +373,24 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   if (route.body === null) return keys.length ? `This route's fields are not catalogued yet, so the AI cannot send them (${route.method} ${route.path}). Do it in the ERP.` : null;
   const unknown = keys.filter((k) => !route.body?.includes(k));
   if (unknown.length) return `This route does not read ${unknown.join(", ")}. Fields it takes: ${route.body.length ? route.body.join(", ") : "none"}.`;
+  const wrong = keys.find((k) => route.types?.[k] !== undefined && !typeFits(route.types[k], obj(body)[k]));
+  if (wrong) return `${wrong} must be ${route.types?.[wrong]?.split("|").join(" or ")}.`;
+  const left = (route.requireKeys ?? []).filter((k) => !(k in obj(body)));
+  if (left.length) return `Through the AI this route needs every field, because a field left out is reset: missing ${left.join(", ")}. Read the current values first and send them all.`;
   return null;
+}
+
+/** Does a body value fit a catalogued type such as "string|null", "integer", "array"? */
+export function typeFits(type: string, v: unknown): boolean {
+  return type.split("|").some((t) => {
+    const want = t.trim();
+    if (want === "null") return v === null;
+    if (want === "array") return Array.isArray(v);
+    if (want === "object") return v !== null && typeof v === "object" && !Array.isArray(v);
+    if (want === "integer") return Number.isInteger(v);
+    if (want === "number") return typeof v === "number" && Number.isFinite(v);
+    return typeof v === want;
+  });
 }
 
 const snake = (k: string): string => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -643,7 +674,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     before = r.value;
     const moved = staleFields(was, staleFingerprint(before, body));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
-  } else if ((route.replacesRows || route.review || sendsFor(route, body).length) && beforePath) {
+  } else if ((route.replacesRows || route.review || route.keepAsBefore || sendsFor(route, body).length) && beforePath) {
     const r = await deps.read(beforePath, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
