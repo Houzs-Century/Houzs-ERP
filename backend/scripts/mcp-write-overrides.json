@@ -330,6 +330,10 @@
   "PUT /api/scm/accounting/forecast": {
    "replacesRows": true
   },
+  "PUT /api/scm/accounting/forecast/performance": {
+   "tier": "never",
+   "reason": "the handler hard-deletes on this body (a null cell takes the typed figure off): a delete under another name"
+  },
   "PUT /api/scm/accounting/reports/cash-flow-forecast/inputs": {
    "replacesRows": true
   },
