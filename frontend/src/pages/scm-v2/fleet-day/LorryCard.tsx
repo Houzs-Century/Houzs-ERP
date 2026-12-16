@@ -12,7 +12,8 @@ import {
   stopMetaExtras, type CircleLook, type RowState, type StopLocation,
 } from './stop-row';
 
-function RunStatusPill({ run }: { run: LorryRun }) {
+/** The run's state as a small pill: not departed, on the way or completed. */
+export function RunStatusPill({ run }: { run: Pick<LorryRun, 'status'> }) {
   const cls =
     run.status === 'COMPLETED' ? 'bg-synced-bg text-synced'
       : run.status === 'ON_THE_WAY' ? 'bg-[#e7eef9] text-[#1f4a8a] dark:bg-[#1b2c47] dark:text-[#a9c7f3]'

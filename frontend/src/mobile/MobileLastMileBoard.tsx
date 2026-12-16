@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { DateField } from "../vendor/scm/components/DateField";
 import { todayMY } from "../../../shared/src/vendor/shared/format";
-import { RUN_STATUS_LABEL } from "../vendor/scm/lib/fleet-day-cards";
 import { shiftIsoDate } from "../vendor/scm/lib/packing-list-model";
 import { decodePolyline, useRoadDay } from "../vendor/scm/lib/lorry-routes-queries";
 import { useVehiclePositions } from "../vendor/scm/lib/vehicle-positions";
@@ -9,18 +8,13 @@ import type { MapFocus } from "../vendor/scm/lib/delivery-map-model";
 import type { AtRiskReason } from "../vendor/scm/lib/at-risk";
 import { DeliveryMapPanel } from "../components/scm-v2/DeliveryMapPanel";
 import { FleetDayStats } from "../pages/scm-v2/fleet-day/Stats";
+import { RunStatusPill } from "../pages/scm-v2/fleet-day/LorryCard";
 import { AttentionList, BoardPanel, FleetRing } from "../pages/scm-v2/fleet-day/Panels";
 import { attentionRowsOf, departLineOf, fleetSplitOf } from "../pages/scm-v2/fleet-day/control-room";
 import { actualDepartOf, platekey, type FleetDocRow, type LorryRun } from "../pages/scm-v2/fleet-day/board-data";
 import { useLastMileDay, useLastMileGeo } from "../pages/scm-v2/fleet-day/useLastMileDay";
 
 const NO_AT_RISK: ReadonlyMap<string, AtRiskReason> = new Map<string, AtRiskReason>();
-
-const STATUS_CLS: Record<LorryRun["status"], string> = {
-  ON_THE_WAY: "bg-accent/10 text-accent",
-  COMPLETED: "bg-synced-bg text-synced",
-  NOT_DEPARTED: "bg-surface-2 text-ink-secondary",
-};
 
 function LorryRow({ run, color, gpsLeftAt, open, onToggle, onOpenDoc }: {
   run: LorryRun;
@@ -42,7 +36,7 @@ function LorryRow({ run, color, gpsLeftAt, open, onToggle, onOpenDoc }: {
         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />
         <span className="font-mono text-[13px] font-bold text-ink">{run.plate}</span>
         <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-secondary">{run.driverName ?? "No driver"}</span>
-        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${STATUS_CLS[run.status]}`}>{RUN_STATUS_LABEL[run.status]}</span>
+        <RunStatusPill run={run} />
         <span className="w-full text-[11.5px] text-ink-muted">
           <span className="font-semibold text-ink-secondary">{r.delivered}/{r.drops} done</span>
           {r.late > 0 && <span className="font-semibold text-err"> · {r.late} late</span>}
