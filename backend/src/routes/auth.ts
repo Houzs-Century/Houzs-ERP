@@ -193,11 +193,6 @@ app.post("/login", async (c) => {
   return c.json({ token, user_id: user.id, staffId: await lookupStaffId(c.env, user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
 
-/**
- * Reserve one guess on an address-independent counter (security audit ERP-07).
- * Returns the response to send when the guess is refused: 429 past the cap,
- * 503 when the counter cannot be read (fail-closed).
- */
 async function guardAttempt(
   c: Context<{ Bindings: Env }>,
   key: string,
