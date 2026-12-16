@@ -36,7 +36,7 @@ describe("mobile SO card status pieces", () => {
     expect(screen.getByTestId("so-card-payment").textContent).toBe("RM1,740.00 of RM5,800.00 paid");
   });
 
-  it("turns the SERVICE pill green only when every service is done", () => {
+  it("keeps the SERVICE pill grey while a service line is still open", () => {
     expect(soCardServicePillStyle(true)).not.toEqual(soCardServicePillStyle(false));
     expect(soCardServicePillStyle(true).color).toBe("#236b46");
   });

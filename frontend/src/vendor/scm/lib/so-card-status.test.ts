@@ -101,7 +101,7 @@ describe('soCardService', () => {
     expect(soCardService(null)).toBeNull();
   });
 
-  test('kinds come from the item code, once each; done only when every line is done', () => {
+  test('kinds come from the item code, once each; one open line keeps it not done', () => {
     const f = facts({ service_only: true, service_lines: [{ item_code: 'RC-TRP-01', done: true }, { item_code: 'DISPOSE-OLD', done: false }, { item_code: 'DELIVERY-FEE', done: true }, { item_code: 'RC-FIX', done: true }, { item_code: null, done: true }] });
     expect(soCardService(f)).toEqual({ kinds: ['Transport', 'Disposal', 'Repair', 'Other'], allDone: false });
     expect(soCardService(facts({ service_only: true, service_lines: [{ item_code: 'STORAGE-1', done: true }, { item_code: 'LIFT-UP', done: true }] }))).toEqual({ kinds: ['Storage', 'Lift / carry'], allDone: true });
