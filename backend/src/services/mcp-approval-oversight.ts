@@ -1,6 +1,6 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
-import { neverShownField } from "./audit-modules";
+import { neverShownField, scrubShown } from "./audit-modules";
 import { approvalView, type ApprovalView } from "./mcp-approvals";
 import { hasPermission } from "./permissions";
 
@@ -31,7 +31,7 @@ export type EveryoneRow = ApprovalView & {
 export function stripNeverShownView(v: ApprovalView): ApprovalView {
   return {
     ...v,
-    pairs: v.pairs.filter((p) => !neverShownField(p.field)),
+    pairs: v.pairs.filter((p) => !neverShownField(p.field)).map((p) => ({ ...p, before: scrubShown(p.before), after: scrubShown(p.after) })),
     lines: v.lines.filter((l) => !neverShownField(l.split(":")[0] ?? "")),
   };
 }
