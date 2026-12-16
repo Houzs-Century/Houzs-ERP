@@ -11,6 +11,7 @@ import { departments, users } from "../db/schema";
 import { and, eq, sql } from "drizzle-orm";
 import { normaliseCode } from "../services/documentRefs";
 import { bumpConfigVersion } from "../services/configCache";
+import { bustMembersOf, bustUserSessions } from "../services/sessionCache";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -197,6 +198,7 @@ app.patch("/:id", requirePermission("users.manage"), async (c) => {
   if (existing.length === 0) return c.json({ error: "Not found" }, 404);
 
   await db.update(departments).set(set).where(eq(departments.id, id));
+  await bustMembersOf(c.env, "department_id", id);
   return c.json({ ok: true });
 });
 
@@ -211,6 +213,11 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     .where(eq(departments.id, id))
     .limit(1);
   if (existing.length === 0) return c.json({ error: "Not found" }, 404);
+  const holders = await c.env.DB.prepare(
+    `SELECT id FROM users WHERE department_id = ? OR position_id IN (SELECT id FROM positions WHERE department_id = ?)`,
+  )
+    .bind(id, id)
+    .all<{ id: number }>();
 
   await c.env.DB.prepare(`UPDATE positions SET department_id = NULL WHERE department_id = ?`)
     .bind(id)
@@ -219,6 +226,7 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     .bind(id)
     .run();
   await db.delete(departments).where(eq(departments.id, id));
+  for (const h of holders.results ?? []) await bustUserSessions(c.env, Number(h.id));
   await bumpConfigVersion(c.env, "banner");
   return c.json({ ok: true });
 });

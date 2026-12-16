@@ -21,6 +21,7 @@
 import { Hono } from "hono";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Env } from "../types";
+import { visitorIp } from "../middleware/rateLimit";
 import { getUserById, type AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
 import { actionRoute, armAction, disarmAction, MCP_ACTION_HEADER, MCP_INNER_HEADER, mcpInnerSecret, recallVerified, rememberVerified } from "../services/mcp-inner";
@@ -62,6 +63,7 @@ import {
   dropClickTokens,
   consumeCode,
   createAuthRequest,
+  pruneExpiredAuthRequests,
   createPendingAction,
   finishPendingAction,
   getClient,
@@ -201,11 +203,10 @@ mcpWellKnown.get("/oauth-authorization-server", (c) => c.json(authorizationServe
 mcpWellKnown.get("/oauth-authorization-server/*", (c) => c.json(authorizationServerMetadata(originOf(c))));
 
 
-const clientIp = (c: Context<HonoEnv>): string => c.req.header("cf-connecting-ip") ?? c.req.header("x-real-ip") ?? "";
 const TOO_MANY_OAUTH = "Too many requests from this address. Wait a minute and try again.";
 
 app.post("/oauth/register", async (c) => {
-  if (await oauthThrottled(c.env.DB, "register", clientIp(c), Date.now())) return c.json({ error: "slow_down", error_description: TOO_MANY_OAUTH }, 429);
+  if (await oauthThrottled(c.env.DB, "register", visitorIp(c), Date.now())) return c.json({ error: "slow_down", error_description: TOO_MANY_OAUTH }, 429);
   c.executionCtx.waitUntil(pruneUnusedClients(c.env.DB, Date.now()).catch((e: unknown) => console.warn("[mcp] client prune failed:", e instanceof Error ? e.message : String(e))));
   let body: { client_name?: unknown; redirect_uris?: unknown };
   try {
@@ -236,7 +237,7 @@ const plain = (msg: string, status: 400 | 403 = 400) =>
   new Response(`${msg}\n`, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
 app.get("/oauth/authorize", async (c) => {
-  if (await oauthThrottled(c.env.DB, "authorize", clientIp(c), Date.now())) return new Response(`${TOO_MANY_OAUTH}\n`, { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  if (await oauthThrottled(c.env.DB, "authorize", visitorIp(c), Date.now())) return new Response(`${TOO_MANY_OAUTH}\n`, { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   const q = (k: string) => c.req.query(k) ?? "";
   const clientId = q("client_id");
   const redirectUri = q("redirect_uri");
@@ -246,6 +247,7 @@ app.get("/oauth/authorize", async (c) => {
   if (!cl.redirectUris.includes(redirectUri) || !validRedirectUri(redirectUri)) return plain("Invalid request: the return address does not match this app.");
   if (q("response_type") !== "code") return plain("Only response_type=code is supported.");
   if (!q("code_challenge") || q("code_challenge_method") !== "S256") return plain("This app must use PKCE (S256).");
+  c.executionCtx.waitUntil(pruneExpiredAuthRequests(c.env.DB, Date.now()).catch((e: unknown) => console.warn("[mcp] auth request prune failed:", e instanceof Error ? e.message : String(e))));
   const id = await createAuthRequest(c.env.DB, { clientId, redirectUri, state: q("state"), codeChallenge: q("code_challenge") });
   return c.redirect(`${originOf(c)}/ai-connect?request=${encodeURIComponent(id)}`, 302);
 });
