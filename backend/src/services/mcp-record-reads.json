@@ -1,0 +1,931 @@
+{
+ "$comment": "Before-readers for writes with no GET of their own (GET /api/record-reads/<slug>/...). Each runs the gates of the writes that name it as their before, then the company scope.",
+ "readers": {
+  "official-doc": {
+   "variantParam": 0,
+   "variants": {
+    "PV": {
+     "db": "sb",
+     "table": "payment_vouchers",
+     "cols": [
+      "id"
+     ],
+     "scope": "active"
+    },
+    "API": {
+     "db": "sb",
+     "table": "ap_invoices",
+     "cols": [
+      "id"
+     ],
+     "scope": "active"
+    }
+   }
+  },
+  "opening-paper": {
+   "variantParam": 0,
+   "variants": {
+    "API": {
+     "db": "sb",
+     "table": "ap_invoices",
+     "cols": [
+      "id"
+     ],
+     "scope": "active"
+    },
+    "SCN": {
+     "db": "sb",
+     "table": "acc_credit_notes",
+     "cols": [
+      "id"
+     ],
+     "scope": "active"
+    },
+    "ODB": {
+     "db": "sb",
+     "table": "acc_debtor_bills",
+     "cols": [
+      "id"
+     ],
+     "scope": "active"
+    },
+    "ODR": {
+     "db": "sb",
+     "table": "acc_debtor_receipts",
+     "cols": [
+      "id"
+     ],
+     "scope": "active"
+    }
+   }
+  },
+  "planning-job": {
+   "variantParam": 0,
+   "variants": {
+    "so": {
+     "db": "sb",
+     "table": "mfg_sales_orders",
+     "cols": [
+      "doc_no"
+     ],
+     "scope": "allowed"
+    },
+    "do": {
+     "db": "sb",
+     "table": "delivery_orders",
+     "cols": [
+      "id"
+     ],
+     "scope": "allowed"
+    },
+    "dp": {
+     "db": "sb",
+     "table": "dp_orders",
+     "cols": [
+      "id"
+     ],
+     "scope": "allowed"
+    },
+    "assr": {
+     "db": "sql",
+     "table": "assr_cases",
+     "cols": [
+      "id"
+     ],
+     "scope": "allowed"
+    },
+    "project": {
+     "db": "sql",
+     "table": "projects",
+     "cols": [
+      "id"
+     ],
+     "scope": "allowed"
+    }
+   }
+  },
+  "payment-voucher-lines": {
+   "db": "sb",
+   "table": "payment_voucher_lines",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "accounts": {
+   "db": "sb",
+   "table": "accounts",
+   "cols": [
+    "account_code"
+   ],
+   "scope": "active"
+  },
+  "acc-bank-statement-lines": {
+   "db": "sb",
+   "table": "acc_bank_statement_lines",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "acc-bank-recognition-rules": {
+   "db": "sb",
+   "table": "acc_bank_recognition_rules",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "acc-daily-bank-receipts": {
+   "db": "sb",
+   "table": "acc_daily_bank_receipts",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "acc-daily-bank-starts": {
+   "db": "sb",
+   "table": "acc_daily_bank_starts",
+   "cols": [
+    "account_code"
+   ],
+   "scope": "active"
+  },
+  "acc-item-groups": {
+   "db": "sb",
+   "table": "acc_item_groups",
+   "cols": [
+    "code"
+   ],
+   "scope": "none"
+  },
+  "purchase-invoices": {
+   "db": "sb",
+   "table": "purchase_invoices",
+   "cols": [
+    "invoice_number"
+   ],
+   "scope": "active"
+  },
+  "sales-invoices": {
+   "db": "sb",
+   "table": "sales_invoices",
+   "cols": [
+    "invoice_number"
+   ],
+   "scope": "active"
+  },
+  "acc-settlement-payout-batches": {
+   "db": "sb",
+   "table": "acc_settlement_payout_batches",
+   "cols": [
+    "payout_id",
+    "settled_on"
+   ],
+   "scope": "active"
+  },
+  "acc-settlement-receipts": {
+   "db": "sb",
+   "table": "acc_settlement_receipts",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "acc-settlement-rows": {
+   "db": "sb",
+   "table": "acc_settlement_rows",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "acc-company-acquirers": {
+   "db": "sb",
+   "table": "acc_company_acquirers",
+   "cols": [
+    "acquirer_code"
+   ],
+   "scope": "active"
+  },
+  "acc-todo-remarks": {
+   "db": "sb",
+   "table": "acc_todo_remarks",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "acc-debtor-bills": {
+   "db": "sb",
+   "table": "acc_debtor_bills",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "quotes": {
+   "db": "sb",
+   "table": "quotes",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "scan-jobs": {
+   "db": "sb",
+   "table": "scan_jobs",
+   "cols": [
+    "id"
+   ],
+   "scope": "owner",
+   "ownerCol": "houzs_user_id",
+   "companyCol": "company_id"
+  },
+  "so-scan-samples": {
+   "db": "sb",
+   "table": "so_scan_samples",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "threepl-bill-lines": {
+   "db": "sb",
+   "table": "threepl_bill_lines",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "announcements": {
+   "db": "sql",
+   "table": "announcements",
+   "cols": [
+    "id"
+   ],
+   "scope": "allowedList",
+   "companyCol": "target_company_ids"
+  },
+  "assr-lead-time-profiles": {
+   "db": "sql",
+   "table": "assr_lead_time_profiles",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "assr-stage-targets": {
+   "db": "sql",
+   "table": "assr_stage_targets",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "hr-leave-requests": {
+   "db": "sql",
+   "table": "hr_leave_requests",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "hr-ot-claims": {
+   "db": "sql",
+   "table": "hr_ot_claims",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "hr-punch-corrections": {
+   "db": "sql",
+   "table": "hr_punch_corrections",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "document-types": {
+   "db": "sql",
+   "table": "document_types",
+   "cols": [
+    "code"
+   ],
+   "scope": "none"
+  },
+  "hr-punch-sites": {
+   "db": "sql",
+   "table": "hr_punch_sites",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "hr-kpi-metrics": {
+   "db": "sql",
+   "table": "hr_kpi_metrics",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "hr-kpi-tiers": {
+   "db": "sql",
+   "table": "hr_kpi_tiers",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "hr-working-hours": {
+   "db": "sql",
+   "table": "hr_working_hours",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "hr-advances": {
+   "db": "sql",
+   "table": "hr_advances",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "hr-penalties": {
+   "db": "sql",
+   "table": "hr_penalties",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "hr-employees": {
+   "db": "sql",
+   "table": "hr_employees",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "hr-shift-groups": {
+   "db": "sql",
+   "table": "hr_shift_groups",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "hr-allowances": {
+   "db": "sql",
+   "table": "hr_allowances",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "hr-trip-rows": {
+   "db": "sql",
+   "table": "hr_trip_rows",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "hr.employees.manage"
+   ]
+  },
+  "memos": {
+   "db": "sql",
+   "table": "memos",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "pos-alerts": {
+   "db": "sql",
+   "table": "pos_alerts",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "pos-items": {
+   "db": "sql",
+   "table": "pos_items",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "pos-terminals": {
+   "db": "sql",
+   "table": "pos_terminals",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "project-brands": {
+   "db": "sql",
+   "table": "project_brands",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "project-checklist-template-items": {
+   "db": "sql",
+   "table": "project_checklist_template_items",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "project-checklist-template-sections": {
+   "db": "sql",
+   "table": "project_checklist_template_sections",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "project-checklist": {
+   "db": "sql",
+   "table": "project_checklist",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "project-checklist-attachments": {
+   "db": "sql",
+   "table": "project_checklist_attachments",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "project-contractors": {
+   "db": "sql",
+   "table": "project_contractors",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "project-cost-rates": {
+   "db": "sql",
+   "table": "project_cost_rates",
+   "cols": [
+    "brand"
+   ],
+   "scope": "none"
+  },
+  "project-defects": {
+   "db": "sql",
+   "table": "project_defects",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "parent": {
+    "table": "projects",
+    "fk": "project_id"
+   }
+  },
+  "project-event-types": {
+   "db": "sql",
+   "table": "project_event_types",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "project-finance-lines": {
+   "db": "sql",
+   "table": "project_finance_lines",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "project-organizers": {
+   "db": "sql",
+   "table": "project_organizers",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "project-checklist-sections": {
+   "db": "sql",
+   "table": "project_checklist_sections",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "project-stock-transfers": {
+   "db": "sql",
+   "table": "project_stock_transfers",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "parent": {
+    "table": "projects",
+    "fk": "project_id"
+   }
+  },
+  "project-venues": {
+   "db": "sql",
+   "table": "project_venues",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "table-layouts": {
+   "db": "sql",
+   "table": "table_layouts",
+   "cols": [
+    "table_key"
+   ],
+   "scope": "owner",
+   "ownerCol": "user_id",
+   "companyCol": "company_id"
+  },
+  "table-layouts-2": {
+   "db": "sql",
+   "table": "table_layouts",
+   "cols": [
+    "table_key"
+   ],
+   "scope": "active"
+  },
+  "table-layouts-3": {
+   "db": "sql",
+   "table": "table_layouts",
+   "cols": [
+    "table_key",
+    "id"
+   ],
+   "scope": "owner",
+   "ownerCol": "user_id",
+   "companyCol": "company_id"
+  },
+  "addons": {
+   "db": "sb",
+   "table": "addons",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "categories": {
+   "db": "sb",
+   "table": "categories",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "currencies": {
+   "db": "sb",
+   "table": "currencies",
+   "cols": [
+    "code"
+   ],
+   "scope": "none"
+  },
+  "delivery-amend-reasons": {
+   "db": "sb",
+   "table": "delivery_amend_reasons",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "delivery-places": {
+   "db": "sb",
+   "table": "delivery_places",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "delivery-planning-regions": {
+   "db": "sb",
+   "table": "delivery_planning_regions",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "projects": {
+   "db": "sql",
+   "table": "projects",
+   "cols": [
+    "id"
+   ],
+   "scope": "allowed"
+  },
+  "delivery-issues": {
+   "db": "sb",
+   "table": "delivery_issues",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "delivery-rate-areas": {
+   "db": "sb",
+   "table": "delivery_rate_areas",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "delivery-residence-rules": {
+   "db": "sb",
+   "table": "delivery_residence_rules",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "delivery-zone-postcodes": {
+   "db": "sb",
+   "table": "delivery_zone_postcodes",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "drivers": {
+   "db": "sb",
+   "table": "drivers",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "fabric-library": {
+   "db": "sb",
+   "table": "fabric_library",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "fabric-trackings": {
+   "db": "sb",
+   "table": "fabric_trackings",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "lorry-breakdown-cases": {
+   "db": "sb",
+   "table": "lorry_breakdown_cases",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "lorry-components": {
+   "db": "sb",
+   "table": "lorry_components",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "lorry-maintenance-plans": {
+   "db": "sb",
+   "table": "lorry_maintenance_plans",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "lorry-work-orders": {
+   "db": "sb",
+   "table": "lorry_work_orders",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "workshops": {
+   "db": "sb",
+   "table": "workshops",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "free-item-campaigns": {
+   "db": "sb",
+   "table": "free_item_campaigns",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "helpers": {
+   "db": "sb",
+   "table": "helpers",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "hr-item-kpi": {
+   "db": "sb",
+   "table": "hr_item_kpi",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "hr-override-levels": {
+   "db": "sb",
+   "table": "hr_override_levels",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "hr-salesperson-profiles": {
+   "db": "sb",
+   "table": "hr_salesperson_profiles",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "warehouses": {
+   "db": "sb",
+   "table": "warehouses",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "my-localities": {
+   "db": "sb",
+   "table": "my_localities",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "lorries": {
+   "db": "sb",
+   "table": "lorries",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "lorry-service-records": {
+   "db": "sb",
+   "table": "lorry_service_records",
+   "cols": [
+    "id"
+   ],
+   "scope": "none"
+  },
+  "mfg-sales-order-items": {
+   "db": "sb",
+   "table": "mfg_sales_order_items",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "pos-sofa-combos": {
+   "db": "sb",
+   "table": "pos_sofa_combos",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "pwp-rules": {
+   "db": "sb",
+   "table": "pwp_rules",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "saved-locations": {
+   "db": "sb",
+   "table": "saved_locations",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "so-dropdown-options": {
+   "db": "sb",
+   "table": "so_dropdown_options",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "so-settings": {
+   "db": "sb",
+   "table": "so_settings",
+   "cols": [
+    "key"
+   ],
+   "scope": "active"
+  },
+  "sofa-combo-presets": {
+   "db": "sb",
+   "table": "sofa_combo_presets",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "sofa-combo-pricing": {
+   "db": "sb",
+   "table": "sofa_combo_pricing",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "special-addons": {
+   "db": "sb",
+   "table": "special_addons",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "state-warehouse-mappings": {
+   "db": "sb",
+   "table": "state_warehouse_mappings",
+   "cols": [
+    "state"
+   ],
+   "scope": "active"
+  },
+  "threepl-companies": {
+   "db": "sb",
+   "table": "threepl_companies",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  },
+  "warehouse-racks": {
+   "db": "sb",
+   "table": "warehouse_racks",
+   "cols": [
+    "id"
+   ],
+   "scope": "active"
+  }
+ }
+}

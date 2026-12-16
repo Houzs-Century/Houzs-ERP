@@ -2,7 +2,8 @@
  "$comment": [
   "Reviewed overrides on top of the generated catalog (owner 2026-12-13: the heuristic tier is a first sort only).",
   "Key = METHOD path exactly as in mcp-write-catalog.json. Fields: tier, reason, body (keys the route reads), before (GET path), audit.",
-  "Every never-tier override carries its reason; keep never as small as possible."
+  "Every never-tier override carries its reason; keep never as small as possible.",
+  "types: the JSON type of each body key (string, number, integer, boolean, array, object, null, joined by |). inputLists: arrays the handler only consumes as arguments, never child rows it replaces. requireKeys: a full-replace route, so every key must be sent."
  ],
  "routes": {
   "PATCH /api/scm/mfg-sales-orders/:docNo": {
@@ -185,10 +186,63 @@
    "reason": "scheduled selling price"
   },
   "PATCH /api/scm/delivery-planning/:type/:id/fields": {
-   "reason": "delivery planning board fields; the route keeps before and after. No single GET: the wrapper reads the SO / DO / case first"
+   "reason": "delivery planning board fields; the route keeps before and after. No single GET: the wrapper reads the SO / DO / case first",
+   "types": {
+    "amendDateFromCustomer": "string|null",
+    "amendReason": "string|null",
+    "amendedDeliveryDate": "string|null",
+    "arrivalAt": "string|null",
+    "arrivesEmWarehouseDate": "string|null",
+    "assrSeq": "integer",
+    "bsDeliveryDate": "string|null",
+    "bsRemarks": "string|null",
+    "consignmentNo": "string|null",
+    "ctn": "string|null",
+    "customerDeliveredDate": "string|null",
+    "deliveryMessageStatus": "string|null",
+    "deliverySubstatus": "string|null",
+    "departureAt": "string|null",
+    "disposalRequest": "string|null",
+    "dpRemark": "string|null",
+    "emDeliveredDate": "string|null",
+    "emDeliveryStatus": "string|null",
+    "esbRemarks": "string|null",
+    "etaArrivingPort": "string|null",
+    "etdPortKlang": "string|null",
+    "houseType": "string|null",
+    "jobKind": "string",
+    "possessionDate": "string|null",
+    "referral": "string|null",
+    "replacementDisposal": "string|null",
+    "shipoutDate": "string|null",
+    "timeConfirmed": "boolean|null",
+    "timeRange": "string|null",
+    "vesselVoyage": "string|null"
+   },
+   "before": "/api/record-reads/planning-job/:type/:id"
   },
   "PATCH /api/scm/delivery-planning/:type/:id/schedule": {
-   "reason": "delivery planning board schedule; the route keeps before and after. No single GET: the wrapper reads the SO / DO / case first"
+   "reason": "delivery planning board schedule; the route keeps before and after. No single GET: the wrapper reads the SO / DO / case first",
+   "types": {
+    "assrLegStatus": "string",
+    "assrSeq": "integer",
+    "deliveryState": "string|null",
+    "driverId": "string|null",
+    "etaOffsetS": "integer|null",
+    "helper1Id": "string|null",
+    "helper2Id": "string|null",
+    "jobKind": "string|null",
+    "legDistanceM": "integer|null",
+    "legDurationS": "integer|null",
+    "lorryId": "string|null",
+    "scheduleDate": "string|null",
+    "stopNo": "integer",
+    "threePlCostSen": "integer|null",
+    "tripDate": "string|null",
+    "tripId": "string|null",
+    "warehouseId": "string|null"
+   },
+   "before": "/api/record-reads/planning-job/:type/:id"
   },
   "PUT /api/pos-admin/events/:projectId": {
    "tier": "never",
@@ -237,7 +291,8 @@
   },
   "PATCH /api/scm/quotes/:id": {
    "tier": "high",
-   "reason": "a quote's lines, subtotal and total (money)"
+   "reason": "a quote's lines, subtotal and total (money)",
+   "before": "/api/record-reads/quotes/:id"
   },
   "PUT /api/scm/delivery-problems/reasons": {
    "body": [
@@ -260,7 +315,8 @@
     "active",
     "name",
     "slots"
-   ]
+   ],
+   "before": "/api/record-reads/sofa-combo-presets/:id"
   },
   "POST /api/scm/sofa-combo-presets/reorder": {
    "body": [
@@ -274,7 +330,22 @@
    }
   },
   "PATCH /api/hr/penalties/:id": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "date",
+    "lines",
+    "reason",
+    "reference",
+    "remarks"
+   ],
+   "types": {
+    "date": "string",
+    "lines": "array",
+    "reason": "string",
+    "reference": "string|null",
+    "remarks": "string|null"
+   },
+   "before": "/api/record-reads/hr-penalties/:id"
   },
   "PUT /api/hr/trip-pay/missed": {
    "replacesRows": true
@@ -294,7 +365,77 @@
    "replacesRows": true
   },
   "PATCH /api/sales/entries/:id": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "amount",
+    "branding",
+    "currency",
+    "custom",
+    "customer_address",
+    "customer_address_2",
+    "customer_code",
+    "customer_email",
+    "customer_name",
+    "customer_phone",
+    "customer_phone_2",
+    "customer_postcode",
+    "customer_state",
+    "delivery_date",
+    "deposit_amount",
+    "deposit_payment_type",
+    "doc_no",
+    "items",
+    "notes",
+    "occurred_at",
+    "payment_status",
+    "payments",
+    "po_doc_no",
+    "processingDate",
+    "processing_date",
+    "project_id",
+    "ref_no",
+    "remarks",
+    "sales_person_id",
+    "source",
+    "status_2",
+    "venue",
+    "warehouse"
+   ],
+   "types": {
+    "amount": "number",
+    "branding": "string|null",
+    "currency": "string",
+    "custom": "object",
+    "customer_address": "string|null",
+    "customer_address_2": "string|null",
+    "customer_code": "string|null",
+    "customer_email": "string|null",
+    "customer_name": "string",
+    "customer_phone": "string|null",
+    "customer_phone_2": "string|null",
+    "customer_postcode": "string|null",
+    "customer_state": "string|null",
+    "delivery_date": "string|null",
+    "deposit_amount": "number|null",
+    "deposit_payment_type": "string|null",
+    "doc_no": "string|null",
+    "items": "array",
+    "notes": "string|null",
+    "occurred_at": "string",
+    "payment_status": "string|null",
+    "payments": "array",
+    "po_doc_no": "string|null",
+    "processingDate": "string|null",
+    "processing_date": "string|null",
+    "project_id": "integer|null",
+    "ref_no": "string|null",
+    "remarks": "string|null",
+    "sales_person_id": "integer|null",
+    "source": "string|null",
+    "status_2": "string|null",
+    "venue": "string|null",
+    "warehouse": "string|null"
+   }
   },
   "POST /api/sales/entries/change-requests/:reqId/approve": {
    "replacesRows": true,
@@ -334,10 +475,42 @@
    "replacesRows": true
   },
   "PUT /api/scm/accounting/reports/receipts-payments/opening-bills/place": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "account",
+    "billId",
+    "category",
+    "supplierId"
+   ],
+   "types": {
+    "account": "string|null",
+    "billId": "string|null",
+    "category": "string|null",
+    "supplierId": "string|null"
+   }
   },
   "PATCH /api/scm/ap-invoices/:id": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "dueDate",
+    "invoiceDate",
+    "lines",
+    "notes",
+    "officialDocNote",
+    "officialDocOwed",
+    "supplierId",
+    "supplierInvoiceRef"
+   ],
+   "types": {
+    "dueDate": "string|null",
+    "invoiceDate": "string|null",
+    "lines": "array",
+    "notes": "string|null",
+    "officialDocNote": "string|null",
+    "officialDocOwed": "boolean",
+    "supplierId": "string",
+    "supplierInvoiceRef": "string|null"
+   }
   },
   "PUT /api/scm/ap-invoices/plans": {
    "replacesRows": true
@@ -410,7 +583,15 @@
    "replacesRows": true
   },
   "PATCH /api/scm/inventory/adjustments/:id": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "lines",
+    "notes"
+   ],
+   "types": {
+    "lines": "array",
+    "notes": "string|null"
+   }
   },
   "PATCH /api/scm/mfg-purchase-orders/:id/items/:itemId": {
    "replacesRows": true,
@@ -470,25 +651,96 @@
    "replacesRows": true
   },
   "PATCH /api/scm/other-debtors/bills/:billId": {
-   "replacesRows": true
+   "replacesRows": true,
+   "before": "/api/record-reads/acc-debtor-bills/:billId"
   },
   "PATCH /api/scm/payment-vouchers/:id": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "allocations",
+    "bankChargeSen",
+    "billDate",
+    "billRef",
+    "creditAccountCode",
+    "currency",
+    "exchangeRate",
+    "lines",
+    "notes",
+    "officialDocNote",
+    "officialDocOwed",
+    "payToAccountName",
+    "payToAccountNo",
+    "payToBankName",
+    "payeeName",
+    "purpose",
+    "refundAmountSen",
+    "supplierId",
+    "voucherDate"
+   ],
+   "types": {
+    "allocations": "array",
+    "bankChargeSen": "integer",
+    "billDate": "string|null",
+    "billRef": "string|null",
+    "creditAccountCode": "string",
+    "currency": "string",
+    "exchangeRate": "number|null",
+    "lines": "array",
+    "notes": "string|null",
+    "officialDocNote": "string|null",
+    "officialDocOwed": "boolean",
+    "payToAccountName": "string|null",
+    "payToAccountNo": "string|null",
+    "payToBankName": "string|null",
+    "payeeName": "string",
+    "purpose": "string",
+    "refundAmountSen": "integer",
+    "supplierId": "string|null",
+    "voucherDate": "string"
+   }
   },
   "PATCH /api/scm/product-requests/:id": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "application",
+    "deliveryLocationId",
+    "expectedDeliveryDate",
+    "lines",
+    "requestType",
+    "specialRemarks",
+    "supplierId"
+   ],
+   "types": {
+    "application": "string",
+    "deliveryLocationId": "string|null",
+    "expectedDeliveryDate": "string|null",
+    "lines": "array",
+    "requestType": "string",
+    "specialRemarks": "string|null",
+    "supplierId": "string|null"
+   }
   },
   "PATCH /api/scm/receipts/:id": {
    "replacesRows": true
   },
   "PATCH /api/scm/stock-transfers/:id": {
-   "replacesRows": true
+   "replacesRows": true,
+   "body": [
+    "items",
+    "notes"
+   ],
+   "types": {
+    "items": "array",
+    "notes": "string|null"
+   }
   },
   "PATCH /api/scm/threepl-do-charges/bill-lines/:id": {
-   "replacesRows": true
+   "replacesRows": true,
+   "before": "/api/record-reads/threepl-bill-lines/:id"
   },
   "POST /api/scm/threepl-do-charges/from-ap/:apInvoiceId/confirm": {
-   "replacesRows": true
+   "replacesRows": true,
+   "before": "/api/scm/ap-invoices/:apInvoiceId"
   },
   "PUT /api/scm/accounting/journal-entries/:id": {
    "replacesRows": true,
@@ -563,7 +815,13 @@
    "toFrom": "date"
   },
   "POST /api/fleet-maintenance/work-orders/:woId/transition": {
-   "toFrom": "status"
+   "toFrom": "status",
+   "types": {
+    "to": "string"
+   },
+   "before": "/api/record-reads/lorry-work-orders/:woId",
+   "tier": "high",
+   "reason": "to=APPROVED approves the repair spend (stamps approved_by)"
   },
   "POST /api/project-sales-bills/:projectId/rename-ref": {
    "toFrom": "ref"
@@ -637,7 +895,16 @@
   },
   "PUT /api/projects/cost-rates/:brand": {
    "tier": "high",
-   "reason": "project cost rates: commission, GP and cost percentages (money)"
+   "reason": "project cost rates: commission, GP and cost percentages (money)",
+   "before": "/api/record-reads/project-cost-rates/:brand",
+   "requireKeys": [
+    "boost_min_gp_pct",
+    "boost_min_sales",
+    "commission_boost_pct",
+    "commission_normal_pct",
+    "merchandise_pct",
+    "transport_pct"
+   ]
   },
   "POST /api/scm/mfg-purchase-orders/:id/send-to-supplier": {
    "tier": "high",
@@ -1883,7 +2150,8 @@
   },
   "PATCH /api/scm/hr/profiles/:id": {
    "tier": "high",
-   "reason": "a sales person's commission tier (money)"
+   "reason": "a sales person's commission tier (money)",
+   "before": "/api/record-reads/hr-salesperson-profiles/:id"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap": {
    "tier": "never",
@@ -2119,7 +2387,12 @@
   },
   "PATCH /api/assr/portal/profiles/:id/activate": {
    "tier": "high",
-   "reason": "switches the active lead-time profile, deactivating the current one (review 2026-12-15)"
+   "reason": "switches the active lead-time profile, deactivating the current one (review 2026-12-15)",
+   "types": {
+    "reason": "string",
+    "scheduled_for": "string"
+   },
+   "before": "/api/record-reads/assr-lead-time-profiles/:id"
   },
   "POST /api/scm/warehouse/transfer": {
    "tier": "high",
@@ -2157,6 +2430,4736 @@
   "POST /api/scm/dead-stock/tags/printed": {
    "tier": "never",
    "reason": "stamps DS stickers as printed; printing happens in the ERP"
+  },
+  "POST /api/scm/acc-events/commission/close": {
+   "body": [
+    "month"
+   ],
+   "types": {
+    "month": "string"
+   }
+  },
+  "POST /api/scm/acc-events/commission/reopen": {
+   "body": [
+    "month"
+   ],
+   "types": {
+    "month": "string"
+   }
+  },
+  "POST /api/scm/acc-events/pv-lines/:lineId/event": {
+   "before": "/api/record-reads/payment-voucher-lines/:lineId"
+  },
+  "PATCH /api/scm/accounting/accounts/:code": {
+   "before": "/api/record-reads/accounts/:code"
+  },
+  "POST /api/scm/accounting/bank/config": {
+   "body": [
+    "accountCode",
+    "accountNo",
+    "amountFormat",
+    "bankCode",
+    "columnMap",
+    "creditIndicator",
+    "delimiter",
+    "isActive",
+    "statementFormat"
+   ],
+   "types": {
+    "accountCode": "string",
+    "accountNo": "string|null",
+    "amountFormat": "string",
+    "bankCode": "string",
+    "columnMap": "object",
+    "creditIndicator": "string",
+    "delimiter": "string",
+    "isActive": "boolean",
+    "statementFormat": "string"
+   }
+  },
+  "POST /api/scm/accounting/bank/lines/:id/ignore": {
+   "body": [
+    "note"
+   ],
+   "types": {
+    "note": "string"
+   },
+   "before": "/api/record-reads/acc-bank-statement-lines/:id"
+  },
+  "POST /api/scm/accounting/bank/lines/:id/match": {
+   "body": [
+    "jeNo"
+   ],
+   "types": {
+    "jeNo": "string"
+   },
+   "before": "/api/record-reads/acc-bank-statement-lines/:id"
+  },
+  "POST /api/scm/accounting/bank/lines/:id/match-with-cards": {
+   "body": [
+    "cardPayments",
+    "jeNos",
+    "lineIds"
+   ],
+   "types": {
+    "cardPayments": "array",
+    "jeNos": "array",
+    "lineIds": "array"
+   },
+   "inputLists": [
+    "cardPayments",
+    "jeNos",
+    "lineIds"
+   ],
+   "before": "/api/record-reads/acc-bank-statement-lines/:id"
+  },
+  "POST /api/scm/accounting/bank/lines/:id/receipt": {
+   "body": [
+    "allocations",
+    "batchId",
+    "charge"
+   ],
+   "types": {
+    "allocations": "array",
+    "batchId": "integer",
+    "charge": "object|null"
+   },
+   "inputLists": [
+    "allocations"
+   ],
+   "before": "/api/record-reads/acc-bank-statement-lines/:id"
+  },
+  "POST /api/scm/accounting/bank/lines/:id/undo": {
+   "body": [],
+   "before": "/api/record-reads/acc-bank-statement-lines/:id"
+  },
+  "POST /api/scm/accounting/bank/lines/match-group": {
+   "body": [
+    "jeNos",
+    "lineIds"
+   ],
+   "types": {
+    "jeNos": "array",
+    "lineIds": "array"
+   },
+   "inputLists": [
+    "jeNos",
+    "lineIds"
+   ]
+  },
+  "POST /api/scm/accounting/bank/months/:accountCode/:month/closing": {
+   "body": [
+    "closingSen",
+    "note"
+   ],
+   "types": {
+    "closingSen": "integer|null",
+    "note": "string|null"
+   }
+  },
+  "POST /api/scm/accounting/bank/months/:accountCode/:month/lock": {
+   "body": [
+    "note"
+   ],
+   "types": {
+    "note": "string|null"
+   }
+  },
+  "POST /api/scm/accounting/bank/months/:accountCode/:month/unlock": {
+   "body": [
+    "note"
+   ],
+   "types": {
+    "note": "string"
+   }
+  },
+  "POST /api/scm/accounting/bank/rules": {
+   "body": [
+    "acquirerCode",
+    "isActive",
+    "matchField",
+    "merchantPattern",
+    "pattern",
+    "sortOrder",
+    "tradingDatePattern"
+   ],
+   "types": {
+    "acquirerCode": "string",
+    "isActive": "boolean",
+    "matchField": "string",
+    "merchantPattern": "string|null",
+    "pattern": "string",
+    "sortOrder": "number",
+    "tradingDatePattern": "string|null"
+   }
+  },
+  "PATCH /api/scm/accounting/bank/rules/:id": {
+   "body": [
+    "isActive",
+    "matchField",
+    "merchantPattern",
+    "pattern",
+    "sortOrder",
+    "tradingDatePattern"
+   ],
+   "types": {
+    "isActive": "boolean",
+    "matchField": "string",
+    "merchantPattern": "string|null",
+    "pattern": "string",
+    "sortOrder": "number",
+    "tradingDatePattern": "string|null"
+   },
+   "before": "/api/record-reads/acc-bank-recognition-rules/:id"
+  },
+  "POST /api/scm/accounting/bank/statements": {
+   "body": [
+    "accountCode",
+    "content",
+    "fileName",
+    "fill",
+    "format",
+    "statementMonth"
+   ],
+   "types": {
+    "accountCode": "string",
+    "content": "string",
+    "fileName": "string",
+    "fill": "boolean",
+    "format": "string",
+    "statementMonth": "string"
+   }
+  },
+  "POST /api/scm/accounting/bank/statements/:id/auto-match": {
+   "body": []
+  },
+  "POST /api/scm/accounting/bank/statements/:id/period": {
+   "body": [
+    "month"
+   ],
+   "types": {
+    "month": "string"
+   }
+  },
+  "POST /api/scm/accounting/bank/statements/:id/repeats": {
+   "body": []
+  },
+  "POST /api/scm/accounting/daily-bank/receipts": {
+   "body": [
+    "accountCode",
+    "amountSen",
+    "date",
+    "note"
+   ],
+   "types": {
+    "accountCode": "string",
+    "amountSen": "integer",
+    "date": "string",
+    "note": "string"
+   }
+  },
+  "PATCH /api/scm/accounting/daily-bank/receipts/:id": {
+   "body": [
+    "accountCode",
+    "amountSen",
+    "date",
+    "note"
+   ],
+   "types": {
+    "accountCode": "string",
+    "amountSen": "integer",
+    "date": "string",
+    "note": "string"
+   },
+   "before": "/api/record-reads/acc-daily-bank-receipts/:id"
+  },
+  "PUT /api/scm/accounting/daily-bank/skips/:pvId": {
+   "before": "/api/scm/payment-vouchers/:pvId"
+  },
+  "PUT /api/scm/accounting/daily-bank/starts/:accountCode": {
+   "before": "/api/record-reads/acc-daily-bank-starts/:accountCode"
+  },
+  "PATCH /api/scm/accounting/item-groups/:code": {
+   "before": "/api/record-reads/acc-item-groups/:code"
+  },
+  "PUT /api/scm/accounting/item-groups/:code/accounts": {
+   "before": "/api/record-reads/acc-item-groups/:code"
+  },
+  "PATCH /api/scm/accounting/opening/papers/:kind/:id": {
+   "before": "/api/record-reads/opening-paper/:kind/:id"
+  },
+  "POST /api/scm/accounting/opening/papers/:kind/:id/cancel": {
+   "before": "/api/record-reads/opening-paper/:kind/:id"
+  },
+  "POST /api/scm/accounting/post/pi/:invoiceNumber": {
+   "before": "/api/record-reads/purchase-invoices/:invoiceNumber"
+  },
+  "POST /api/scm/accounting/post/si/:invoiceNumber": {
+   "before": "/api/record-reads/sales-invoices/:invoiceNumber"
+  },
+  "POST /api/scm/accounting/previous-payments": {
+   "body": [
+    "payments"
+   ],
+   "types": {
+    "payments": "array"
+   },
+   "inputLists": [
+    "payments"
+   ]
+  },
+  "POST /api/scm/accounting/previous-payments/undo": {
+   "body": [
+    "payments"
+   ],
+   "types": {
+    "payments": "array"
+   }
+  },
+  "PUT /api/scm/accounting/roles/BANK_DEFAULT": {
+   "body": [
+    "accountCode"
+   ],
+   "types": {
+    "accountCode": "string"
+   }
+  },
+  "PUT /api/scm/accounting/roles/BANK_PAY_DEFAULT": {
+   "body": [
+    "accountCode"
+   ],
+   "types": {
+    "accountCode": "string"
+   }
+  },
+  "PUT /api/scm/accounting/roles/CUSTOMER_DEPOSITS": {
+   "body": [
+    "accountCode"
+   ],
+   "types": {
+    "accountCode": "string"
+   }
+  },
+  "POST /api/scm/accounting/settlement/batches": {
+   "body": [
+    "acquirerCode",
+    "content",
+    "fileName",
+    "statementMonth",
+    "summaryFeeSen"
+   ],
+   "types": {
+    "acquirerCode": "string",
+    "content": "string",
+    "fileName": "string",
+    "statementMonth": "string",
+    "summaryFeeSen": "number|null"
+   }
+  },
+  "POST /api/scm/accounting/settlement/batches/:id/confirm-matched": {
+   "body": []
+  },
+  "POST /api/scm/accounting/settlement/batches/:id/received": {
+   "body": [
+    "amountSen",
+    "bankRef",
+    "note",
+    "receivedOn"
+   ],
+   "types": {
+    "amountSen": "integer",
+    "bankRef": "string|null",
+    "note": "string|null",
+    "receivedOn": "string"
+   }
+  },
+  "PATCH /api/scm/accounting/settlement/maintenance/bank": {
+   "body": [
+    "accountCode",
+    "companyId",
+    "enabled"
+   ],
+   "types": {
+    "accountCode": "string",
+    "companyId": "integer|null",
+    "enabled": "boolean"
+   }
+  },
+  "PATCH /api/scm/accounting/settlement/maintenance/merchant": {
+   "body": [
+    "bankAccountCode",
+    "code",
+    "companyId",
+    "enabled",
+    "feeAccountCode",
+    "transitAccountCode"
+   ],
+   "types": {
+    "bankAccountCode": "string|null",
+    "code": "string",
+    "companyId": "integer|null",
+    "enabled": "boolean",
+    "feeAccountCode": "string|null",
+    "transitAccountCode": "string|null"
+   }
+  },
+  "POST /api/scm/accounting/settlement/payouts": {
+   "body": [
+    "acquirerCode",
+    "contentBase64",
+    "fileName"
+   ],
+   "types": {
+    "acquirerCode": "string",
+    "contentBase64": "string",
+    "fileName": "string"
+   }
+  },
+  "POST /api/scm/accounting/settlement/payouts/:id/days/:settledOn/charge": {
+   "body": [
+    "accountCode",
+    "amountSen",
+    "note"
+   ],
+   "types": {
+    "accountCode": "string",
+    "amountSen": "number|null",
+    "note": "string"
+   },
+   "before": "/api/record-reads/acc-settlement-payout-batches/:id/:settledOn"
+  },
+  "POST /api/scm/accounting/settlement/receipts/:id/undo": {
+   "body": [],
+   "before": "/api/record-reads/acc-settlement-receipts/:id"
+  },
+  "POST /api/scm/accounting/settlement/rematch": {
+   "body": [
+    "acquirerCode",
+    "companyId"
+   ],
+   "types": {
+    "acquirerCode": "string",
+    "companyId": "integer|null"
+   }
+  },
+  "POST /api/scm/accounting/settlement/rows/:id/confirm": {
+   "body": [
+    "matchReason",
+    "payments"
+   ],
+   "types": {
+    "matchReason": "string",
+    "payments": "array"
+   },
+   "inputLists": [
+    "payments"
+   ],
+   "before": "/api/record-reads/acc-settlement-rows/:id"
+  },
+  "POST /api/scm/accounting/settlement/rows/:id/ignore": {
+   "body": [
+    "notes",
+    "restore"
+   ],
+   "types": {
+    "notes": "string|null",
+    "restore": "boolean"
+   },
+   "before": "/api/record-reads/acc-settlement-rows/:id"
+  },
+  "POST /api/scm/accounting/settlement/rows/:id/release": {
+   "body": [
+    "payments"
+   ],
+   "types": {
+    "payments": "array"
+   },
+   "inputLists": [
+    "payments"
+   ],
+   "before": "/api/record-reads/acc-settlement-rows/:id"
+  },
+  "POST /api/scm/accounting/settlement/rows/:id/sold-by": {
+   "body": [
+    "companyId",
+    "note"
+   ],
+   "types": {
+    "companyId": "integer",
+    "note": "string|null"
+   },
+   "before": "/api/record-reads/acc-settlement-rows/:id"
+  },
+  "POST /api/scm/accounting/settlement/rows/:id/unconfirm": {
+   "body": [],
+   "before": "/api/record-reads/acc-settlement-rows/:id"
+  },
+  "POST /api/scm/accounting/settlement/rows/confirm-together": {
+   "body": [
+    "payments",
+    "rowIds"
+   ],
+   "types": {
+    "payments": "array",
+    "rowIds": "array"
+   },
+   "inputLists": [
+    "payments",
+    "rowIds"
+   ]
+  },
+  "PATCH /api/scm/accounting/settlement/setup/:code": {
+   "body": [
+    "bankAccountCode",
+    "columnMap",
+    "dateToleranceDays",
+    "feeAccountCode",
+    "feeMethod",
+    "hasUniqueRef",
+    "isActive",
+    "soNames",
+    "statementFormat",
+    "transitAccountCode"
+   ],
+   "types": {
+    "bankAccountCode": "string|null",
+    "columnMap": "object|null",
+    "dateToleranceDays": "integer",
+    "feeAccountCode": "string|null",
+    "feeMethod": "string|null",
+    "hasUniqueRef": "boolean|null",
+    "isActive": "boolean",
+    "soNames": "array|string",
+    "statementFormat": "string|null",
+    "transitAccountCode": "string|null"
+   },
+   "inputLists": [
+    "soNames"
+   ],
+   "before": "/api/record-reads/acc-company-acquirers/:code"
+  },
+  "PATCH /api/scm/accounting/todo/remarks/:id": {
+   "before": "/api/record-reads/acc-todo-remarks/:id"
+  },
+  "POST /api/scm/accounting/todo/tasks": {
+   "body": [
+    "assigneeId",
+    "dayMode",
+    "dueDate",
+    "everyMonths",
+    "groupKey",
+    "link",
+    "monthDay",
+    "remark",
+    "repeat",
+    "title",
+    "weekdays"
+   ],
+   "types": {
+    "assigneeId": "integer|null",
+    "dayMode": "string",
+    "dueDate": "string",
+    "everyMonths": "integer",
+    "groupKey": "string",
+    "link": "object|null",
+    "monthDay": "string|integer",
+    "remark": "string",
+    "repeat": "string",
+    "title": "string",
+    "weekdays": "array"
+   },
+   "inputLists": [
+    "weekdays"
+   ]
+  },
+  "PATCH /api/scm/accounting/todo/tasks/:id": {
+   "body": [
+    "amountSen",
+    "assigneeId",
+    "dayMode",
+    "dueDate",
+    "everyMonths",
+    "groupKey",
+    "isOff",
+    "link",
+    "monthDay",
+    "payee",
+    "repeat",
+    "title",
+    "weekdays"
+   ],
+   "types": {
+    "amountSen": "integer|null",
+    "assigneeId": "integer|null",
+    "dayMode": "string",
+    "dueDate": "string",
+    "everyMonths": "integer",
+    "groupKey": "string",
+    "isOff": "boolean",
+    "link": "object|null",
+    "monthDay": "string|integer",
+    "payee": "string|null",
+    "repeat": "string",
+    "title": "string",
+    "weekdays": "array"
+   },
+   "inputLists": [
+    "weekdays"
+   ]
+  },
+  "POST /api/scm/ap-invoices": {
+   "body": [
+    "currency",
+    "docKind",
+    "dueDate",
+    "invoiceDate",
+    "lines",
+    "notes",
+    "officialDocNote",
+    "officialDocOwed",
+    "paymentRequestId",
+    "printedName",
+    "supplierId",
+    "supplierInvoiceRef"
+   ],
+   "types": {
+    "currency": "string",
+    "docKind": "string",
+    "dueDate": "string|null",
+    "invoiceDate": "string|null",
+    "lines": "array",
+    "notes": "string|null",
+    "officialDocNote": "string|null",
+    "officialDocOwed": "boolean",
+    "paymentRequestId": "string|null",
+    "printedName": "string|null",
+    "supplierId": "string",
+    "supplierInvoiceRef": "string|null"
+   }
+  },
+  "POST /api/scm/ap-invoices/:id/files": {
+   "body": [
+    "dataBase64",
+    "fileName",
+    "mime"
+   ],
+   "types": {
+    "dataBase64": "string",
+    "fileName": "string",
+    "mime": "string"
+   }
+  },
+  "POST /api/scm/ap-invoices/print-bundle": {
+   "body": [
+    "parts"
+   ],
+   "types": {
+    "parts": "array"
+   },
+   "inputLists": [
+    "parts"
+   ]
+  },
+  "POST /api/scm/credit-notes": {
+   "body": [
+    "allocations",
+    "apInvoiceId",
+    "debtorId",
+    "deliveryReturnId",
+    "kind",
+    "lines",
+    "noteDate",
+    "notes",
+    "partyCode",
+    "partyName",
+    "purchaseInvoiceId",
+    "reason",
+    "salesInvoiceId",
+    "soDocNo",
+    "sourceDocNo",
+    "supplierId"
+   ],
+   "types": {
+    "allocations": "array",
+    "apInvoiceId": "string|null",
+    "debtorId": "string",
+    "deliveryReturnId": "string|null",
+    "kind": "string",
+    "lines": "array",
+    "noteDate": "string|null",
+    "notes": "string|null",
+    "partyCode": "string|null",
+    "partyName": "string",
+    "purchaseInvoiceId": "string|null",
+    "reason": "string|null",
+    "salesInvoiceId": "string|null",
+    "soDocNo": "string|null",
+    "sourceDocNo": "string|null",
+    "supplierId": "string"
+   },
+   "newLists": [
+    "allocations",
+    "lines"
+   ]
+  },
+  "POST /api/scm/credit-notes/:id/files": {
+   "body": [
+    "dataBase64",
+    "fileName",
+    "mime"
+   ],
+   "types": {
+    "dataBase64": "string",
+    "fileName": "string",
+    "mime": "string"
+   }
+  },
+  "POST /api/scm/credit-notes/scan/enqueue": {
+   "tier": "never",
+   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+  },
+  "PATCH /api/scm/purchase-invoices/:id/hold": {
+   "body": [
+    "onHold",
+    "on_hold",
+    "reason"
+   ],
+   "types": {
+    "onHold": "boolean",
+    "on_hold": "boolean",
+    "reason": "string|null"
+   }
+  },
+  "POST /api/scm/delivery-returns/:id/files": {
+   "body": [
+    "dataBase64",
+    "fileName",
+    "mime"
+   ],
+   "types": {
+    "dataBase64": "string",
+    "fileName": "string",
+    "mime": "string"
+   }
+  },
+  "POST /api/scm/grns/:id/files": {
+   "body": [
+    "dataBase64",
+    "fileName",
+    "mime"
+   ],
+   "types": {
+    "dataBase64": "string",
+    "fileName": "string",
+    "mime": "string"
+   }
+  },
+  "POST /api/scm/purchase-invoices/:id/files": {
+   "body": [
+    "dataBase64",
+    "fileName",
+    "mime"
+   ],
+   "types": {
+    "dataBase64": "string",
+    "fileName": "string",
+    "mime": "string"
+   }
+  },
+  "POST /api/scm/purchase-returns/:id/files": {
+   "body": [
+    "dataBase64",
+    "fileName",
+    "mime"
+   ],
+   "types": {
+    "dataBase64": "string",
+    "fileName": "string",
+    "mime": "string"
+   }
+  },
+  "POST /api/scm/mfg-purchase-orders/bulk-supplier-date": {
+   "body": [
+    "applyToLines",
+    "date",
+    "poIds",
+    "slot"
+   ],
+   "types": {
+    "applyToLines": "boolean",
+    "date": "string",
+    "poIds": "array",
+    "slot": "integer|string"
+   },
+   "inputLists": [
+    "poIds"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/validate": {
+   "body": [
+    "address1",
+    "asDraft",
+    "companyCode",
+    "confirmingDraft",
+    "customerCountry",
+    "customerDeliveryDate",
+    "customerName",
+    "customerState",
+    "debtorName",
+    "fairDate",
+    "fairEnd",
+    "fairOrganizer",
+    "fairStart",
+    "fairWhy",
+    "fillAddressLater",
+    "hasSalesperson",
+    "hasVenue",
+    "isEdit",
+    "items",
+    "noFair",
+    "origCustomerState",
+    "origDeliveryDate",
+    "origItemGroups",
+    "origPhone",
+    "origProcessingDate",
+    "payments",
+    "phone",
+    "postcode",
+    "processingDate",
+    "salesLocation",
+    "salespersonId",
+    "soDate",
+    "venueId"
+   ],
+   "types": {
+    "address1": "string",
+    "asDraft": "boolean",
+    "companyCode": "string|null",
+    "confirmingDraft": "boolean",
+    "customerCountry": "string",
+    "customerDeliveryDate": "string",
+    "customerName": "string",
+    "customerState": "string",
+    "debtorName": "string",
+    "fairDate": "string",
+    "fairEnd": "string",
+    "fairOrganizer": "string",
+    "fairStart": "string",
+    "fairWhy": "object|null",
+    "fillAddressLater": "boolean",
+    "hasSalesperson": "boolean",
+    "hasVenue": "boolean",
+    "isEdit": "boolean",
+    "items": "array",
+    "noFair": "boolean",
+    "origCustomerState": "string",
+    "origDeliveryDate": "string",
+    "origItemGroups": "array",
+    "origPhone": "string",
+    "origProcessingDate": "string",
+    "payments": "array",
+    "phone": "string",
+    "postcode": "string",
+    "processingDate": "string",
+    "salesLocation": "string",
+    "salespersonId": "string",
+    "soDate": "string",
+    "venueId": "string"
+   },
+   "inputLists": [
+    "items",
+    "origItemGroups",
+    "payments"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/fair-booth": {
+   "body": [
+    "docNo",
+    "fairEnd",
+    "fairOrganizer",
+    "fairStart",
+    "fairVenue",
+    "items",
+    "venue"
+   ],
+   "types": {
+    "docNo": "string",
+    "fairEnd": "string",
+    "fairOrganizer": "string",
+    "fairStart": "string",
+    "fairVenue": "string",
+    "items": "array",
+    "venue": "string"
+   },
+   "inputLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/fair-transfer": {
+   "body": [
+    "items"
+   ],
+   "types": {
+    "items": "array"
+   },
+   "inputLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/official-docs/:kind/:id": {
+   "before": "/api/record-reads/official-doc/:kind/:id"
+  },
+  "POST /api/scm/other-debtors": {
+   "body": [
+    "address1",
+    "address2",
+    "address3",
+    "address4",
+    "attention",
+    "businessRegNo",
+    "city",
+    "code",
+    "contactPerson",
+    "country",
+    "email",
+    "fax",
+    "mobile",
+    "name",
+    "notes",
+    "phone",
+    "phone2",
+    "postcode",
+    "state",
+    "tinNumber",
+    "whatsappNumber"
+   ],
+   "types": {
+    "address1": "string|null",
+    "address2": "string|null",
+    "address3": "string|null",
+    "address4": "string|null",
+    "attention": "string|null",
+    "businessRegNo": "string|null",
+    "city": "string|null",
+    "code": "string|null",
+    "contactPerson": "string|null",
+    "country": "string|null",
+    "email": "string|null",
+    "fax": "string|null",
+    "mobile": "string|null",
+    "name": "string",
+    "notes": "string|null",
+    "phone": "string|null",
+    "phone2": "string|null",
+    "postcode": "string|null",
+    "state": "string|null",
+    "tinNumber": "string|null",
+    "whatsappNumber": "string|null"
+   }
+  },
+  "PATCH /api/scm/other-debtors/:id": {
+   "body": [
+    "address1",
+    "address2",
+    "address3",
+    "address4",
+    "attention",
+    "businessRegNo",
+    "city",
+    "code",
+    "contactPerson",
+    "country",
+    "email",
+    "fax",
+    "isActive",
+    "mobile",
+    "name",
+    "notes",
+    "phone",
+    "phone2",
+    "postcode",
+    "state",
+    "tinNumber",
+    "whatsappNumber"
+   ],
+   "types": {
+    "address1": "string|null",
+    "address2": "string|null",
+    "address3": "string|null",
+    "address4": "string|null",
+    "attention": "string|null",
+    "businessRegNo": "string|null",
+    "city": "string|null",
+    "code": "string|null",
+    "contactPerson": "string|null",
+    "country": "string|null",
+    "email": "string|null",
+    "fax": "string|null",
+    "isActive": "boolean",
+    "mobile": "string|null",
+    "name": "string",
+    "notes": "string|null",
+    "phone": "string|null",
+    "phone2": "string|null",
+    "postcode": "string|null",
+    "state": "string|null",
+    "tinNumber": "string|null",
+    "whatsappNumber": "string|null"
+   }
+  },
+  "POST /api/scm/other-debtors/:id/receipts": {
+   "body": [
+    "allocations",
+    "bankAccountCode",
+    "notes",
+    "postNow",
+    "receiptDate"
+   ],
+   "types": {
+    "allocations": "array",
+    "bankAccountCode": "string",
+    "notes": "string|null",
+    "postNow": "boolean",
+    "receiptDate": "string|null"
+   }
+  },
+  "POST /api/scm/other-debtors/bills/:billId/cancel": {
+   "before": "/api/record-reads/acc-debtor-bills/:billId"
+  },
+  "PATCH /api/scm/other-debtors/receipts/:receiptId": {
+   "body": [
+    "allocations",
+    "bankAccountCode",
+    "receiptDate"
+   ],
+   "types": {
+    "allocations": "array",
+    "bankAccountCode": "string",
+    "receiptDate": "string"
+   }
+  },
+  "POST /api/scm/other-debtors/receipts/:receiptId/check": {
+   "body": []
+  },
+  "POST /api/scm/other-debtors/receipts/:receiptId/submit": {
+   "body": []
+  },
+  "POST /api/scm/other-debtors/receipts/:receiptId/void": {
+   "body": []
+  },
+  "POST /api/scm/other-debtors/receipts/:receiptId/withdraw": {
+   "body": []
+  },
+  "POST /api/scm/payment-requests": {
+   "body": [
+    "amountSen",
+    "bankAccountName",
+    "bankAccountNo",
+    "bankName",
+    "billDate",
+    "billNo",
+    "billTotalSen",
+    "checklistItemId",
+    "dueDate",
+    "eventBill",
+    "noEventReason",
+    "note",
+    "payPct",
+    "payeeName",
+    "projectId",
+    "purpose"
+   ],
+   "types": {
+    "amountSen": "integer",
+    "bankAccountName": "string|null",
+    "bankAccountNo": "string|null",
+    "bankName": "string|null",
+    "billDate": "string|null",
+    "billNo": "string|null",
+    "billTotalSen": "integer|null",
+    "checklistItemId": "integer|null",
+    "dueDate": "string|null",
+    "eventBill": "boolean",
+    "noEventReason": "string|null",
+    "note": "string|null",
+    "payPct": "number|null",
+    "payeeName": "string",
+    "projectId": "integer|null",
+    "purpose": "string"
+   }
+  },
+  "POST /api/scm/payment-requests/:id/files": {
+   "body": [
+    "dataBase64",
+    "fileName",
+    "mime"
+   ],
+   "types": {
+    "dataBase64": "string",
+    "fileName": "string",
+    "mime": "string"
+   }
+  },
+  "POST /api/scm/payment-requests/read-bill": {
+   "tier": "never",
+   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+  },
+  "POST /api/scm/payment-requests/read-bill/enqueue": {
+   "tier": "never",
+   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+  },
+  "POST /api/scm/payment-vouchers": {
+   "body": [
+    "allocations",
+    "bankChargeSen",
+    "billDate",
+    "billRef",
+    "creditAccountCode",
+    "currency",
+    "exchangeRate",
+    "lines",
+    "notes",
+    "officialDocNote",
+    "officialDocOwed",
+    "payToAccountName",
+    "payToAccountNo",
+    "payToBankName",
+    "payeeName",
+    "paymentRequestId",
+    "paymentRequestIds",
+    "printedName",
+    "purpose",
+    "refundAmountSen",
+    "refundSourceDocNo",
+    "refundSourceType",
+    "supplierId",
+    "voucherDate"
+   ],
+   "types": {
+    "allocations": "array",
+    "bankChargeSen": "integer",
+    "billDate": "string|null",
+    "billRef": "string|null",
+    "creditAccountCode": "string",
+    "currency": "string",
+    "exchangeRate": "number|null",
+    "lines": "array",
+    "notes": "string|null",
+    "officialDocNote": "string|null",
+    "officialDocOwed": "boolean",
+    "payToAccountName": "string|null",
+    "payToAccountNo": "string|null",
+    "payToBankName": "string|null",
+    "payeeName": "string",
+    "paymentRequestId": "string|null",
+    "paymentRequestIds": "array",
+    "printedName": "string|null",
+    "purpose": "string",
+    "refundAmountSen": "integer",
+    "refundSourceDocNo": "string",
+    "refundSourceType": "string",
+    "supplierId": "string|null",
+    "voucherDate": "string|null"
+   }
+  },
+  "POST /api/scm/payment-vouchers/:id/files": {
+   "body": [
+    "dataBase64",
+    "fileName",
+    "mime"
+   ],
+   "types": {
+    "dataBase64": "string",
+    "fileName": "string",
+    "mime": "string"
+   }
+  },
+  "PATCH /api/scm/payment-vouchers/:id/text": {
+   "body": [
+    "lines",
+    "notes",
+    "payToAccountName",
+    "payToAccountNo",
+    "payToBankName"
+   ],
+   "types": {
+    "lines": "array",
+    "notes": "string|null",
+    "payToAccountName": "string|null",
+    "payToAccountNo": "string|null",
+    "payToBankName": "string|null"
+   },
+   "inputLists": [
+    "lines"
+   ]
+  },
+  "POST /api/scm/payment-vouchers/extract/enqueue": {
+   "tier": "never",
+   "reason": "file upload: its body is the file itself (base64), read by an outside model; it writes no business record"
+  },
+  "POST /api/scm/payment-vouchers/remind": {
+   "body": [
+    "ids"
+   ],
+   "types": {
+    "ids": "array"
+   },
+   "inputLists": [
+    "ids"
+   ]
+  },
+  "POST /api/scm/mfg-purchase-orders/line-import/apply": {
+   "body": [
+    "lineChanges",
+    "poChanges"
+   ],
+   "types": {
+    "lineChanges": "array",
+    "poChanges": "array"
+   },
+   "inputLists": [
+    "lineChanges",
+    "poChanges"
+   ]
+  },
+  "POST /api/scm/mfg-purchase-orders/line-import/preview": {
+   "body": [
+    "rows"
+   ],
+   "types": {
+    "rows": "array"
+   },
+   "inputLists": [
+    "rows"
+   ]
+  },
+  "POST /api/scm/product-requests": {
+   "body": [
+    "application",
+    "deliveryLocationId",
+    "expectedDeliveryDate",
+    "lines",
+    "requestType",
+    "specialRemarks",
+    "supplierId"
+   ],
+   "types": {
+    "application": "string",
+    "deliveryLocationId": "string|null",
+    "expectedDeliveryDate": "string|null",
+    "lines": "array",
+    "requestType": "string",
+    "specialRemarks": "string|null",
+    "supplierId": "string|null"
+   },
+   "newLists": [
+    "lines"
+   ]
+  },
+  "POST /api/scm/product-requests/:id/files": {
+   "body": [
+    "dataBase64",
+    "fileName",
+    "mime"
+   ],
+   "types": {
+    "dataBase64": "string",
+    "fileName": "string",
+    "mime": "string"
+   }
+  },
+  "PATCH /api/scm/purchase-consignment-receives/:id/cancel": {
+   "body": [
+    "cancel_reason",
+    "reason"
+   ],
+   "types": {
+    "cancel_reason": "string",
+    "reason": "string"
+   }
+  },
+  "POST /api/scm/purchase-consignment-returns/from-pc-receive": {
+   "body": [
+    "notes",
+    "pcReceiveId",
+    "reason"
+   ],
+   "types": {
+    "notes": "string|null",
+    "pcReceiveId": "string",
+    "reason": "string|null"
+   }
+  },
+  "POST /api/scm/purchase-consignment-returns/from-pc-receives": {
+   "body": [
+    "notes",
+    "pcReceiveIds",
+    "reason"
+   ],
+   "types": {
+    "notes": "string|null",
+    "pcReceiveIds": "array",
+    "reason": "string|null"
+   },
+   "inputLists": [
+    "pcReceiveIds"
+   ]
+  },
+  "PATCH /api/scm/purchase-invoices/:id": {
+   "body": [
+    "currency",
+    "dueDate",
+    "exchangeRate",
+    "invoiceDate",
+    "notes",
+    "supplierId",
+    "supplierInvoiceRef"
+   ],
+   "types": {
+    "currency": "string",
+    "dueDate": "string|null",
+    "exchangeRate": "number|null",
+    "invoiceDate": "string|null",
+    "notes": "string|null",
+    "supplierId": "string",
+    "supplierInvoiceRef": "string|null"
+   }
+  },
+  "POST /api/scm/purchase-invoices/:id/items": {
+   "body": [
+    "customSpecials",
+    "description",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "grnItemId",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineNumber",
+    "lineSuffix",
+    "materialKind",
+    "materialName",
+    "notes",
+    "qty",
+    "specialOrderPriceSen",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ],
+   "types": {
+    "customSpecials": "object|null",
+    "description": "string|null",
+    "discountSen": "integer",
+    "divanHeightInches": "number|null",
+    "divanPriceSen": "integer",
+    "gapInches": "number|null",
+    "grnItemId": "string|null",
+    "itemCode": "string",
+    "itemGroup": "string|null",
+    "legHeightInches": "number|null",
+    "legPriceSen": "integer",
+    "lineNumber": "integer",
+    "lineSuffix": "string|null",
+    "materialKind": "string",
+    "materialName": "string",
+    "notes": "string|null",
+    "qty": "number",
+    "specialOrderPriceSen": "integer",
+    "unitCostSen": "integer",
+    "unitPriceSen": "integer",
+    "uom": "string",
+    "variants": "object|null"
+   }
+  },
+  "PATCH /api/scm/purchase-invoices/:id/items/:itemId": {
+   "body": [
+    "customSpecials",
+    "description",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineSuffix",
+    "materialName",
+    "notes",
+    "qty",
+    "specialOrderPriceSen",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ],
+   "types": {
+    "customSpecials": "object|null",
+    "description": "string|null",
+    "discountSen": "integer",
+    "divanHeightInches": "number|null",
+    "divanPriceSen": "integer|null",
+    "gapInches": "number|null",
+    "itemCode": "string",
+    "itemGroup": "string|null",
+    "legHeightInches": "number|null",
+    "legPriceSen": "integer|null",
+    "lineSuffix": "string|null",
+    "materialName": "string",
+    "notes": "string|null",
+    "qty": "number",
+    "specialOrderPriceSen": "integer|null",
+    "unitCostSen": "integer",
+    "unitPriceSen": "integer",
+    "uom": "string",
+    "variants": "object|null"
+   }
+  },
+  "POST /api/scm/purchase-invoices/from-grn": {
+   "body": [
+    "grnId"
+   ],
+   "types": {
+    "grnId": "string"
+   }
+  },
+  "PATCH /api/scm/purchase-returns/:id": {
+   "body": [
+    "creditNoteRef",
+    "notes",
+    "reason",
+    "returnDate",
+    "supplierId",
+    "supplierReplaces"
+   ],
+   "types": {
+    "creditNoteRef": "string|null",
+    "notes": "string|null",
+    "reason": "string|null",
+    "returnDate": "string|null",
+    "supplierId": "string",
+    "supplierReplaces": "boolean"
+   }
+  },
+  "PATCH /api/scm/purchase-returns/:id/complete": {
+   "body": [
+    "creditNoteRef"
+   ],
+   "types": {
+    "creditNoteRef": "string"
+   }
+  },
+  "PATCH /api/scm/purchase-returns/:id/items/:itemId": {
+   "body": [
+    "customSpecials",
+    "description",
+    "divanHeightInches",
+    "divanPriceSen",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineSuffix",
+    "materialName",
+    "notes",
+    "qty",
+    "reason",
+    "specialOrderPriceSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ],
+   "types": {
+    "customSpecials": "object|null",
+    "description": "string|null",
+    "divanHeightInches": "number|null",
+    "divanPriceSen": "integer|null",
+    "gapInches": "number|null",
+    "itemCode": "string",
+    "itemGroup": "string|null",
+    "legHeightInches": "number|null",
+    "legPriceSen": "integer|null",
+    "lineSuffix": "string|null",
+    "materialName": "string",
+    "notes": "string|null",
+    "qty": "number",
+    "reason": "string|null",
+    "specialOrderPriceSen": "integer|null",
+    "unitPriceSen": "integer",
+    "uom": "string",
+    "variants": "object|null"
+   }
+  },
+  "POST /api/scm/purchase-returns/from-grn": {
+   "body": [
+    "confirmShortStock",
+    "grnId",
+    "notes",
+    "reason",
+    "supplierReplaces"
+   ],
+   "types": {
+    "confirmShortStock": "boolean",
+    "grnId": "string",
+    "notes": "string|null",
+    "reason": "string|null",
+    "supplierReplaces": "boolean"
+   }
+  },
+  "POST /api/scm/purchase-returns/from-grns": {
+   "body": [
+    "confirmShortStock",
+    "grnIds",
+    "notes",
+    "reason",
+    "supplierReplaces"
+   ],
+   "types": {
+    "confirmShortStock": "boolean",
+    "grnIds": "array",
+    "notes": "string|null",
+    "reason": "string|null",
+    "supplierReplaces": "boolean"
+   },
+   "inputLists": [
+    "grnIds"
+   ]
+  },
+  "PATCH /api/scm/quotes/:id/cancel": {
+   "before": "/api/record-reads/quotes/:id"
+  },
+  "POST /api/scm/sales-invoices": {
+   "body": [
+    "address1",
+    "address2",
+    "agent",
+    "asDraft",
+    "branding",
+    "buildingType",
+    "city",
+    "currency",
+    "customerCountry",
+    "customerDeliveryDate",
+    "customerName",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "deliveryOrderId",
+    "dueDate",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "invoiceDate",
+    "items",
+    "note",
+    "notes",
+    "phone",
+    "poDocNo",
+    "postcode",
+    "ref",
+    "salesLocation",
+    "salespersonId",
+    "soDocNo",
+    "state",
+    "venue",
+    "venueId"
+   ],
+   "types": {
+    "address1": "string|null",
+    "address2": "string|null",
+    "agent": "string|null",
+    "asDraft": "boolean",
+    "branding": "string|null",
+    "buildingType": "string|null",
+    "city": "string|null",
+    "currency": "string",
+    "customerCountry": "string|null",
+    "customerDeliveryDate": "string|null",
+    "customerName": "string",
+    "customerSoNo": "string|null",
+    "customerState": "string|null",
+    "customerType": "string|null",
+    "debtorCode": "string|null",
+    "debtorName": "string",
+    "deliveryOrderId": "string|null",
+    "dueDate": "string|null",
+    "email": "string|null",
+    "emergencyContactName": "string|null",
+    "emergencyContactPhone": "string|null",
+    "emergencyContactRelationship": "string|null",
+    "invoiceDate": "string|null",
+    "items": "array",
+    "note": "string|null",
+    "notes": "string|null",
+    "phone": "string|null",
+    "poDocNo": "string|null",
+    "postcode": "string|null",
+    "ref": "string|null",
+    "salesLocation": "string|null",
+    "salespersonId": "string|null",
+    "soDocNo": "string|null",
+    "state": "string|null",
+    "venue": "string|null",
+    "venueId": "string|null"
+   },
+   "newLists": [
+    "items"
+   ]
+  },
+  "PATCH /api/scm/sales-invoices/:id": {
+   "body": [
+    "address1",
+    "address2",
+    "agent",
+    "branding",
+    "buildingType",
+    "city",
+    "currency",
+    "customerCountry",
+    "customerDeliveryDate",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "dueDate",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "invoiceDate",
+    "note",
+    "notes",
+    "phone",
+    "poDocNo",
+    "postcode",
+    "ref",
+    "salesLocation",
+    "salespersonId",
+    "state",
+    "venue",
+    "venueId"
+   ],
+   "types": {
+    "address1": "string|null",
+    "address2": "string|null",
+    "agent": "string|null",
+    "branding": "string|null",
+    "buildingType": "string|null",
+    "city": "string|null",
+    "currency": "string|null",
+    "customerCountry": "string|null",
+    "customerDeliveryDate": "string|null",
+    "customerSoNo": "string|null",
+    "customerState": "string|null",
+    "customerType": "string|null",
+    "debtorCode": "string|null",
+    "debtorName": "string|null",
+    "dueDate": "string|null",
+    "email": "string|null",
+    "emergencyContactName": "string|null",
+    "emergencyContactPhone": "string|null",
+    "emergencyContactRelationship": "string|null",
+    "invoiceDate": "string|null",
+    "note": "string|null",
+    "notes": "string|null",
+    "phone": "string|null",
+    "poDocNo": "string|null",
+    "postcode": "string|null",
+    "ref": "string|null",
+    "salesLocation": "string|null",
+    "salespersonId": "string|null",
+    "state": "string|null",
+    "venue": "string|null",
+    "venueId": "string|null"
+   }
+  },
+  "POST /api/scm/sales-invoices/:id/items": {
+   "body": [
+    "customSpecials",
+    "description",
+    "description2",
+    "discountSen",
+    "divanHeightInches",
+    "divanPriceSen",
+    "doItemId",
+    "gapInches",
+    "itemCode",
+    "itemGroup",
+    "legHeightInches",
+    "legPriceSen",
+    "lineDeliveryDate",
+    "lineSuffix",
+    "notes",
+    "qty",
+    "soItemId",
+    "specialOrderPriceSen",
+    "taxSen",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ],
+   "types": {
+    "customSpecials": "object|null",
+    "description": "string|null",
+    "description2": "string|null",
+    "discountSen": "integer",
+    "divanHeightInches": "number|null",
+    "divanPriceSen": "integer",
+    "doItemId": "string|null",
+    "gapInches": "number|null",
+    "itemCode": "string",
+    "itemGroup": "string|null",
+    "legHeightInches": "number|null",
+    "legPriceSen": "integer",
+    "lineDeliveryDate": "string|null",
+    "lineSuffix": "string|null",
+    "notes": "string|null",
+    "qty": "number",
+    "soItemId": "string|null",
+    "specialOrderPriceSen": "integer",
+    "taxSen": "integer",
+    "unitCostSen": "integer",
+    "unitPriceSen": "integer",
+    "uom": "string",
+    "variants": "object|null"
+   }
+  },
+  "PATCH /api/scm/sales-invoices/:id/items/:itemId": {
+   "body": [
+    "description",
+    "discountSen",
+    "itemCode",
+    "itemGroup",
+    "notes",
+    "qty",
+    "taxSen",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ],
+   "types": {
+    "description": "string|null",
+    "discountSen": "integer",
+    "itemCode": "string",
+    "itemGroup": "string|null",
+    "notes": "string|null",
+    "qty": "number",
+    "taxSen": "integer",
+    "unitCostSen": "integer",
+    "unitPriceSen": "integer",
+    "uom": "string",
+    "variants": "object|null"
+   }
+  },
+  "PATCH /api/scm/sales-invoices/:id/payment": {
+   "body": [
+    "amountSen",
+    "notes"
+   ],
+   "types": {
+    "amountSen": "integer",
+    "notes": "string|null"
+   }
+  },
+  "PATCH /api/scm/sales-invoices/:id/status": {
+   "body": [
+    "status"
+   ],
+   "types": {
+    "status": "string"
+   }
+  },
+  "POST /api/scm/sales-invoices/from-dos": {
+   "body": [
+    "asDraft",
+    "picks"
+   ],
+   "types": {
+    "asDraft": "boolean",
+    "picks": "array"
+   },
+   "inputLists": [
+    "picks"
+   ]
+  },
+  "PATCH /api/scm/scan-gr/check/:id": {
+   "before": "/api/record-reads/scan-jobs/:id"
+  },
+  "POST /api/scm/scan-gr/check/:id/gold": {
+   "before": "/api/record-reads/scan-jobs/:id"
+  },
+  "POST /api/scm/scan-gr/check/:id/retry": {
+   "before": "/api/record-reads/scan-jobs/:id"
+  },
+  "POST /api/scm/scan-gr/check/create": {
+   "body": [
+    "ids"
+   ],
+   "types": {
+    "ids": "array"
+   }
+  },
+  "PATCH /api/scm/scan-pi/check/:id": {
+   "body": [
+    "review"
+   ],
+   "types": {
+    "review": "object"
+   },
+   "before": "/api/record-reads/scan-jobs/:id"
+  },
+  "POST /api/scm/scan-pi/check/:id/gold": {
+   "before": "/api/record-reads/scan-jobs/:id"
+  },
+  "POST /api/scm/scan-pi/check/:id/retry": {
+   "before": "/api/record-reads/scan-jobs/:id"
+  },
+  "POST /api/scm/scan-pi/check/create": {
+   "body": [
+    "ids"
+   ],
+   "types": {
+    "ids": "array"
+   },
+   "tier": "high",
+   "reason": "Creates purchase invoices (money) and passes duplicateBill:'allow', skipping the duplicate supplier-bill refusal."
+  },
+  "POST /api/scm/scan-so/samples/:id/confirm": {
+   "before": "/api/record-reads/so-scan-samples/:id"
+  },
+  "POST /api/scm/slips/:session/confirm": {
+   "tier": "never",
+   "reason": "file upload: the last step of an R2 upload (binary files are a separate track), and a size mismatch deletes the stored file"
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/amendments/lane-preview": {
+   "body": [
+    "headerChanges",
+    "lines"
+   ],
+   "types": {
+    "headerChanges": "object|null",
+    "lines": "array"
+   },
+   "inputLists": [
+    "lines"
+   ]
+  },
+  "PATCH /api/scm/so-amendments/:id/flag-lane": {
+   "body": [
+    "note"
+   ],
+   "types": {
+    "note": "string"
+   }
+  },
+  "PATCH /api/scm/so-amendments/:id/lane": {
+   "body": [
+    "lane",
+    "note"
+   ],
+   "types": {
+    "lane": "string",
+    "note": "string"
+   },
+   "tier": "high",
+   "reason": "Super-admin-only ('*') reassignment of which desk approves the amendment (changes approval routing)."
+  },
+  "PATCH /api/scm/so-amendments/:id/supplier-confirm": {
+   "body": [
+    "attachmentKey",
+    "note",
+    "ref"
+   ],
+   "types": {
+    "attachmentKey": "string|null",
+    "note": "string|null",
+    "ref": "string"
+   }
+  },
+  "POST /api/scm/so-handover/apply": {
+   "body": [
+    "docNos",
+    "fromStaffId",
+    "toStaffId"
+   ],
+   "types": {
+    "docNos": "array",
+    "fromStaffId": "string",
+    "toStaffId": "string"
+   },
+   "inputLists": [
+    "docNos"
+   ],
+   "tier": "high",
+   "reason": "Moves sales orders to another salesperson, changing who can see them (row visibility = access); bulk up to 25."
+  },
+  "PATCH /api/scm/suppliers/:id/bindings/:bindingId": {
+   "body": [
+    "acItemCode",
+    "currency",
+    "isMainSupplier",
+    "itemCode",
+    "leadTimeDays",
+    "materialKind",
+    "materialName",
+    "moq",
+    "notes",
+    "paymentTermsOverride",
+    "priceMatrix",
+    "priceValidFrom",
+    "priceValidTo",
+    "supplierSku",
+    "unitPriceSen"
+   ],
+   "types": {
+    "acItemCode": "string|null",
+    "currency": "string",
+    "isMainSupplier": "boolean",
+    "itemCode": "string",
+    "leadTimeDays": "integer",
+    "materialKind": "string",
+    "materialName": "string",
+    "moq": "number",
+    "notes": "string|null",
+    "paymentTermsOverride": "string|null",
+    "priceMatrix": "object|null",
+    "priceValidFrom": "string|null",
+    "priceValidTo": "string|null",
+    "supplierSku": "string",
+    "unitPriceSen": "integer"
+   }
+  },
+  "PATCH /api/scm/suppliers/:id/bindings/:bindingId/cost-anchor": {
+   "body": [
+    "anchor"
+   ],
+   "types": {
+    "anchor": "boolean"
+   }
+  },
+  "POST /api/scm/suppliers/:id/bindings/:bindingId/price-changes": {
+   "body": [
+    "effectiveFrom",
+    "notes",
+    "priceMatrix",
+    "unitPriceSen"
+   ],
+   "types": {
+    "effectiveFrom": "string",
+    "notes": "string|null",
+    "priceMatrix": "object|null",
+    "unitPriceSen": "integer"
+   }
+  },
+  "POST /api/scm/suppliers/:id/bindings/batch": {
+   "body": [
+    "bindings"
+   ],
+   "types": {
+    "bindings": "array"
+   },
+   "newLists": [
+    "bindings"
+   ]
+  },
+  "POST /api/scm/threepl-do-charges/from-ap/:apInvoiceId/read": {
+   "before": "/api/scm/ap-invoices/:apInvoiceId"
+  },
+  "POST /api/announcements/:id/submit": {
+   "before": "/api/record-reads/announcements/:id"
+  },
+  "POST /api/announcements/:id/void": {
+   "types": {
+    "reason": "string"
+   },
+   "before": "/api/record-reads/announcements/:id"
+  },
+  "POST /api/announcements/:id/escalate": {
+   "types": {
+    "departmentId": "integer|null"
+   },
+   "before": "/api/record-reads/announcements/:id"
+  },
+  "PATCH /api/announcements/:id": {
+   "before": "/api/record-reads/announcements/:id"
+  },
+  "POST /api/announcements/:id/ack": {
+   "before": "/api/record-reads/announcements/:id"
+  },
+  "POST /api/assr": {
+   "body": [
+    "assigned_to",
+    "complained_date",
+    "complaint_issue",
+    "customer_email",
+    "delivery_issue_id",
+    "doc_no",
+    "issue_category",
+    "item_code",
+    "items",
+    "priority",
+    "ref_no",
+    "service_category"
+   ],
+   "types": {
+    "assigned_to": "integer|null",
+    "complained_date": "string|null",
+    "complaint_issue": "string",
+    "customer_email": "string|null",
+    "delivery_issue_id": "string",
+    "doc_no": "string",
+    "issue_category": "string",
+    "item_code": "string",
+    "items": "array",
+    "priority": "string|null",
+    "ref_no": "string|null",
+    "service_category": "string|array|null"
+   },
+   "inputLists": [
+    "service_category"
+   ],
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/assr/:id/logistics": {
+   "body": [
+    "assigned_to",
+    "notes",
+    "scheduled_date",
+    "scheduled_time_range",
+    "type"
+   ],
+   "types": {
+    "assigned_to": "integer",
+    "notes": "string",
+    "scheduled_date": "string",
+    "scheduled_time_range": "string",
+    "type": "string"
+   }
+  },
+  "PATCH /api/assr/:id/logistics/:logId": {
+   "body": [
+    "assigned_to",
+    "completed_at",
+    "notes",
+    "scheduled_date",
+    "scheduled_time_range",
+    "status"
+   ],
+   "types": {
+    "assigned_to": "integer|null",
+    "completed_at": "string|null",
+    "notes": "string|null",
+    "scheduled_date": "string|null",
+    "scheduled_time_range": "string|null",
+    "status": "string|null"
+   }
+  },
+  "POST /api/assr/:id/return-dos": {
+   "body": [
+    "do_date",
+    "do_no",
+    "received_at",
+    "received_by",
+    "remarks"
+   ],
+   "types": {
+    "do_date": "string|null",
+    "do_no": "string",
+    "received_at": "string|null",
+    "received_by": "string|null",
+    "remarks": "string|null"
+   }
+  },
+  "PATCH /api/assr/:id/return-dos/:doId{[0-9]+}": {
+   "body": [
+    "do_date",
+    "do_no",
+    "received_at",
+    "received_by",
+    "remarks"
+   ],
+   "types": {
+    "do_date": "string|null",
+    "do_no": "string",
+    "received_at": "string|null",
+    "received_by": "string|null",
+    "remarks": "string|null"
+   }
+  },
+  "POST /api/assr/:id/supplier-returns": {
+   "body": [
+    "creditor_code",
+    "note",
+    "pickup_at",
+    "qc_result",
+    "reason",
+    "returned_at"
+   ],
+   "types": {
+    "creditor_code": "string|null",
+    "note": "string|null",
+    "pickup_at": "string|null",
+    "qc_result": "string|null",
+    "reason": "string|null",
+    "returned_at": "string|null"
+   }
+  },
+  "PATCH /api/assr/:id/supplier-returns/:roundId{[0-9]+}": {
+   "body": [
+    "creditor_code",
+    "expected_return_at",
+    "note",
+    "pickup_at",
+    "qc_result",
+    "reason",
+    "returned_at"
+   ],
+   "types": {
+    "creditor_code": "string|null",
+    "expected_return_at": "string|null",
+    "note": "string|null",
+    "pickup_at": "string|null",
+    "qc_result": "string|null",
+    "reason": "string|null",
+    "returned_at": "string|null"
+   }
+  },
+  "PATCH /api/assr/lookups/:kind/:id": {
+   "body": [
+    "active",
+    "name",
+    "sla_hours",
+    "sort_order"
+   ],
+   "types": {
+    "active": "integer",
+    "name": "string",
+    "sla_hours": "integer|null",
+    "sort_order": "integer"
+   }
+  },
+  "PUT /api/assr/settings": {
+   "body": [
+    "default_assignee2_id",
+    "default_assignee_id"
+   ],
+   "types": {
+    "default_assignee2_id": "integer|null",
+    "default_assignee_id": "integer|null"
+   }
+  },
+  "PATCH /api/assr/portal/targets/:id": {
+   "types": {
+    "reason": "string",
+    "target_days": "number"
+   },
+   "before": "/api/record-reads/assr-stage-targets/:id"
+  },
+  "POST /api/attendance/leave/:id/review": {
+   "types": {
+    "decision": "string",
+    "reason": "string"
+   },
+   "before": "/api/record-reads/hr-leave-requests/:id"
+  },
+  "POST /api/attendance/ot/:id/review": {
+   "types": {
+    "decision": "string",
+    "reason": "string"
+   },
+   "before": "/api/record-reads/hr-ot-claims/:id"
+  },
+  "POST /api/attendance/punch-fix/:id/review": {
+   "types": {
+    "decision": "string",
+    "reason": "string"
+   },
+   "before": "/api/record-reads/hr-punch-corrections/:id"
+  },
+  "PATCH /api/document-types/:code": {
+   "types": {
+    "attachmentRequired": "boolean",
+    "isActive": "boolean",
+    "label": "string"
+   },
+   "before": "/api/record-reads/document-types/:code"
+  },
+  "POST /api/hr/punch-sites": {
+   "body": [
+    "active",
+    "lat",
+    "lng",
+    "name",
+    "radiusM"
+   ],
+   "types": {
+    "active": "boolean",
+    "lat": "number",
+    "lng": "number",
+    "name": "string",
+    "radiusM": "integer"
+   }
+  },
+  "PATCH /api/hr/punch-sites/:id": {
+   "body": [
+    "active",
+    "lat",
+    "lng",
+    "name",
+    "radiusM"
+   ],
+   "types": {
+    "active": "boolean",
+    "lat": "number",
+    "lng": "number",
+    "name": "string",
+    "radiusM": "integer"
+   },
+   "before": "/api/record-reads/hr-punch-sites/:id",
+   "requireKeys": [
+    "active",
+    "lat",
+    "lng",
+    "name",
+    "radiusM"
+   ]
+  },
+  "POST /api/hr/kpi/metrics": {
+   "body": [
+    "active",
+    "name",
+    "sortOrder",
+    "target",
+    "weightBp"
+   ],
+   "types": {
+    "active": "boolean",
+    "name": "string",
+    "sortOrder": "integer",
+    "target": "string",
+    "weightBp": "integer"
+   }
+  },
+  "PATCH /api/hr/kpi/metrics/:id": {
+   "body": [
+    "active",
+    "name",
+    "sortOrder",
+    "target",
+    "weightBp"
+   ],
+   "types": {
+    "active": "boolean",
+    "name": "string",
+    "sortOrder": "integer",
+    "target": "string",
+    "weightBp": "integer"
+   },
+   "before": "/api/record-reads/hr-kpi-metrics/:id",
+   "requireKeys": [
+    "active",
+    "name",
+    "sortOrder",
+    "target",
+    "weightBp"
+   ]
+  },
+  "POST /api/hr/kpi/tiers": {
+   "body": [
+    "label",
+    "maxScoreX100",
+    "minScoreX100",
+    "sortOrder",
+    "staffAmountSen",
+    "supervisorAmountSen"
+   ],
+   "types": {
+    "label": "string",
+    "maxScoreX100": "integer",
+    "minScoreX100": "integer",
+    "sortOrder": "integer",
+    "staffAmountSen": "integer",
+    "supervisorAmountSen": "integer"
+   },
+   "tier": "high",
+   "reason": "Sets KPI bonus pay amounts (supervisorAmountSen/staffAmountSen)."
+  },
+  "PATCH /api/hr/kpi/tiers/:id": {
+   "body": [
+    "label",
+    "maxScoreX100",
+    "minScoreX100",
+    "sortOrder",
+    "staffAmountSen",
+    "supervisorAmountSen"
+   ],
+   "types": {
+    "label": "string",
+    "maxScoreX100": "integer",
+    "minScoreX100": "integer",
+    "sortOrder": "integer",
+    "staffAmountSen": "integer",
+    "supervisorAmountSen": "integer"
+   },
+   "before": "/api/record-reads/hr-kpi-tiers/:id",
+   "tier": "high",
+   "reason": "Changes KPI bonus pay amounts.",
+   "requireKeys": [
+    "label",
+    "maxScoreX100",
+    "minScoreX100",
+    "sortOrder",
+    "staffAmountSen",
+    "supervisorAmountSen"
+   ]
+  },
+  "POST /api/hr/working-hours": {
+   "body": [
+    "date",
+    "departmentId",
+    "employeeId",
+    "hours",
+    "notes"
+   ],
+   "types": {
+    "date": "string",
+    "departmentId": "integer|null",
+    "employeeId": "integer",
+    "hours": "number",
+    "notes": "string|null"
+   }
+  },
+  "PATCH /api/hr/working-hours/:id": {
+   "body": [
+    "departmentId",
+    "hours",
+    "notes"
+   ],
+   "types": {
+    "departmentId": "integer|null",
+    "hours": "number",
+    "notes": "string|null"
+   },
+   "before": "/api/record-reads/hr-working-hours/:id",
+   "requireKeys": [
+    "departmentId",
+    "hours",
+    "notes"
+   ]
+  },
+  "POST /api/hr/advances": {
+   "body": [
+    "amountSen",
+    "date",
+    "employeeId",
+    "installmentSen",
+    "note"
+   ],
+   "types": {
+    "amountSen": "integer",
+    "date": "string",
+    "employeeId": "integer",
+    "installmentSen": "integer|null",
+    "note": "string|null"
+   },
+   "tier": "high",
+   "reason": "Records a salary cash advance repaid from payroll (money)."
+  },
+  "PATCH /api/hr/advances/:id": {
+   "body": [
+    "amountSen",
+    "date",
+    "employeeId",
+    "installmentSen",
+    "note"
+   ],
+   "types": {
+    "amountSen": "integer",
+    "date": "string",
+    "employeeId": "integer",
+    "installmentSen": "integer|null",
+    "note": "string|null"
+   },
+   "before": "/api/record-reads/hr-advances/:id",
+   "tier": "high",
+   "reason": "Changes a salary advance amount/repayment (money).",
+   "requireKeys": [
+    "amountSen",
+    "date",
+    "employeeId",
+    "installmentSen",
+    "note"
+   ]
+  },
+  "POST /api/hr/penalties": {
+   "body": [
+    "date",
+    "lines",
+    "reason",
+    "reference",
+    "remarks",
+    "submit"
+   ],
+   "types": {
+    "date": "string",
+    "lines": "array",
+    "reason": "string",
+    "reference": "string|null",
+    "remarks": "string|null",
+    "submit": "boolean"
+   },
+   "newLists": [
+    "lines"
+   ]
+  },
+  "PUT /api/hr/employees/:id/shift-group": {
+   "body": [
+    "shiftGroupId"
+   ],
+   "types": {
+    "shiftGroupId": "integer|null"
+   },
+   "before": "/api/record-reads/hr-employees/:id"
+  },
+  "POST /api/hr/shift-groups": {
+   "body": [
+    "active",
+    "deliveryEndMin",
+    "deliveryStartMin",
+    "endMin",
+    "name",
+    "sortOrder",
+    "startMin"
+   ],
+   "types": {
+    "active": "boolean",
+    "deliveryEndMin": "integer|null",
+    "deliveryStartMin": "integer|null",
+    "endMin": "integer",
+    "name": "string",
+    "sortOrder": "integer",
+    "startMin": "integer"
+   }
+  },
+  "PATCH /api/hr/shift-groups/:id": {
+   "body": [
+    "active",
+    "deliveryEndMin",
+    "deliveryStartMin",
+    "endMin",
+    "name",
+    "sortOrder",
+    "startMin"
+   ],
+   "types": {
+    "active": "boolean",
+    "deliveryEndMin": "integer|null",
+    "deliveryStartMin": "integer|null",
+    "endMin": "integer",
+    "name": "string",
+    "sortOrder": "integer",
+    "startMin": "integer"
+   },
+   "before": "/api/record-reads/hr-shift-groups/:id",
+   "requireKeys": [
+    "active",
+    "deliveryEndMin",
+    "deliveryStartMin",
+    "endMin",
+    "name",
+    "sortOrder",
+    "startMin"
+   ]
+  },
+  "POST /api/hr/allowances": {
+   "body": [
+    "amountSen",
+    "employeeId",
+    "fromPeriod",
+    "kind",
+    "note",
+    "untilPeriod"
+   ],
+   "types": {
+    "amountSen": "integer",
+    "employeeId": "integer",
+    "fromPeriod": "string",
+    "kind": "string",
+    "note": "string|null",
+    "untilPeriod": "string|null"
+   }
+  },
+  "PATCH /api/hr/allowances/:id": {
+   "body": [
+    "amountSen",
+    "fromPeriod",
+    "kind",
+    "note",
+    "untilPeriod"
+   ],
+   "types": {
+    "amountSen": "integer",
+    "fromPeriod": "string",
+    "kind": "string",
+    "note": "string|null",
+    "untilPeriod": "string|null"
+   },
+   "before": "/api/record-reads/hr-allowances/:id",
+   "requireKeys": [
+    "amountSen",
+    "fromPeriod",
+    "kind",
+    "note",
+    "untilPeriod"
+   ]
+  },
+  "POST /api/hr/trip-pay/rows": {
+   "body": [
+    "allowanceOverrideSen",
+    "docNo",
+    "driver1",
+    "driver2",
+    "eventType",
+    "helper1",
+    "helper2",
+    "jobType",
+    "localTotalSen",
+    "lorryPlate",
+    "postcode",
+    "refNo",
+    "state",
+    "transferTo",
+    "tripDate"
+   ],
+   "types": {
+    "allowanceOverrideSen": "integer|null",
+    "docNo": "string",
+    "driver1": "string",
+    "driver2": "string",
+    "eventType": "string|null",
+    "helper1": "string",
+    "helper2": "string",
+    "jobType": "string",
+    "localTotalSen": "integer",
+    "lorryPlate": "string",
+    "postcode": "string",
+    "refNo": "string",
+    "state": "string",
+    "transferTo": "string",
+    "tripDate": "string"
+   }
+  },
+  "PATCH /api/hr/trip-pay/rows/:id": {
+   "body": [
+    "allowanceOverrideSen",
+    "docNo",
+    "driver1",
+    "driver2",
+    "eventType",
+    "helper1",
+    "helper2",
+    "jobType",
+    "localTotalSen",
+    "lorryPlate",
+    "postcode",
+    "refNo",
+    "state",
+    "transferTo",
+    "tripDate"
+   ],
+   "types": {
+    "allowanceOverrideSen": "integer|null",
+    "docNo": "string",
+    "driver1": "string",
+    "driver2": "string",
+    "eventType": "string|null",
+    "helper1": "string",
+    "helper2": "string",
+    "jobType": "string",
+    "localTotalSen": "integer",
+    "lorryPlate": "string",
+    "postcode": "string",
+    "refNo": "string",
+    "state": "string",
+    "transferTo": "string",
+    "tripDate": "string"
+   },
+   "before": "/api/record-reads/hr-trip-rows/:id",
+   "requireKeys": [
+    "allowanceOverrideSen",
+    "docNo",
+    "driver1",
+    "driver2",
+    "eventType",
+    "helper1",
+    "helper2",
+    "jobType",
+    "localTotalSen",
+    "lorryPlate",
+    "postcode",
+    "refNo",
+    "state",
+    "transferTo",
+    "tripDate"
+   ]
+  },
+  "POST /api/hr/employees": {
+   "body": [
+    "bankAccount",
+    "bankName",
+    "basicSalarySen",
+    "confirmDueOn",
+    "dailyRateSen",
+    "departmentId",
+    "eisEnabled",
+    "empNo",
+    "epfEnabled",
+    "icNumber",
+    "isOutsource",
+    "joinDate",
+    "name",
+    "nationality",
+    "otMultiplier",
+    "passportNumber",
+    "payMode",
+    "paymentMethod",
+    "pcbEnabled",
+    "phone",
+    "position",
+    "resignedOn",
+    "socsoEnabled",
+    "status",
+    "taxCategory",
+    "taxChildReliefSen",
+    "taxResidency",
+    "tripNames",
+    "userId",
+    "workPermitExpiry",
+    "workingDaysPerMonth",
+    "workingHoursPerDay"
+   ],
+   "types": {
+    "bankAccount": "string",
+    "bankName": "string",
+    "basicSalarySen": "integer",
+    "confirmDueOn": "string",
+    "dailyRateSen": "integer",
+    "departmentId": "integer|null",
+    "eisEnabled": "boolean",
+    "empNo": "string",
+    "epfEnabled": "boolean",
+    "icNumber": "string",
+    "isOutsource": "boolean",
+    "joinDate": "string",
+    "name": "string",
+    "nationality": "string",
+    "otMultiplier": "number",
+    "passportNumber": "string",
+    "payMode": "string",
+    "paymentMethod": "string",
+    "pcbEnabled": "boolean",
+    "phone": "string",
+    "position": "string",
+    "resignedOn": "string",
+    "socsoEnabled": "boolean",
+    "status": "string",
+    "taxCategory": "string|null",
+    "taxChildReliefSen": "integer|null",
+    "taxResidency": "string|null",
+    "tripNames": "string",
+    "userId": "integer|null",
+    "workPermitExpiry": "string",
+    "workingDaysPerMonth": "number",
+    "workingHoursPerDay": "number"
+   },
+   "tier": "high",
+   "reason": "Sets salary, pay mode and bank account of a new employee."
+  },
+  "PATCH /api/hr/employees/:id": {
+   "body": [
+    "bankAccount",
+    "bankName",
+    "basicSalarySen",
+    "confirmDueOn",
+    "dailyRateSen",
+    "departmentId",
+    "eisEnabled",
+    "empNo",
+    "epfEnabled",
+    "icNumber",
+    "isOutsource",
+    "joinDate",
+    "name",
+    "nationality",
+    "otMultiplier",
+    "passportNumber",
+    "payMode",
+    "paymentMethod",
+    "pcbEnabled",
+    "phone",
+    "position",
+    "resignedOn",
+    "salaryEffectiveFrom",
+    "salaryNote",
+    "socsoEnabled",
+    "status",
+    "taxCategory",
+    "taxChildReliefSen",
+    "taxResidency",
+    "tripNames",
+    "userId",
+    "workPermitExpiry",
+    "workingDaysPerMonth",
+    "workingHoursPerDay"
+   ],
+   "types": {
+    "bankAccount": "string",
+    "bankName": "string",
+    "basicSalarySen": "integer",
+    "confirmDueOn": "string",
+    "dailyRateSen": "integer",
+    "departmentId": "integer|null",
+    "eisEnabled": "boolean",
+    "empNo": "string",
+    "epfEnabled": "boolean",
+    "icNumber": "string",
+    "isOutsource": "boolean",
+    "joinDate": "string",
+    "name": "string",
+    "nationality": "string",
+    "otMultiplier": "number",
+    "passportNumber": "string",
+    "payMode": "string",
+    "paymentMethod": "string",
+    "pcbEnabled": "boolean",
+    "phone": "string",
+    "position": "string",
+    "resignedOn": "string",
+    "salaryEffectiveFrom": "string",
+    "salaryNote": "string|null",
+    "socsoEnabled": "boolean",
+    "status": "string",
+    "taxCategory": "string|null",
+    "taxChildReliefSen": "integer|null",
+    "taxResidency": "string|null",
+    "tripNames": "string",
+    "userId": "integer|null",
+    "workPermitExpiry": "string",
+    "workingDaysPerMonth": "number",
+    "workingHoursPerDay": "number"
+   },
+   "before": "/api/record-reads/hr-employees/:id",
+   "tier": "high",
+   "reason": "Changes salary, bank account, statutory flags and status (RESIGNED).",
+   "requireKeys": [
+    "bankAccount",
+    "bankName",
+    "basicSalarySen",
+    "confirmDueOn",
+    "dailyRateSen",
+    "departmentId",
+    "eisEnabled",
+    "empNo",
+    "epfEnabled",
+    "icNumber",
+    "isOutsource",
+    "joinDate",
+    "name",
+    "nationality",
+    "otMultiplier",
+    "passportNumber",
+    "payMode",
+    "paymentMethod",
+    "pcbEnabled",
+    "phone",
+    "position",
+    "resignedOn",
+    "salaryEffectiveFrom",
+    "salaryNote",
+    "socsoEnabled",
+    "status",
+    "taxCategory",
+    "taxChildReliefSen",
+    "taxResidency",
+    "tripNames",
+    "userId",
+    "workPermitExpiry",
+    "workingDaysPerMonth",
+    "workingHoursPerDay"
+   ]
+  },
+  "POST /api/memos/:id/void": {
+   "before": "/api/record-reads/memos/:id"
+  },
+  "POST /api/pos-admin/alerts/:id/acknowledge": {
+   "before": "/api/record-reads/pos-alerts/:id",
+   "tier": "high",
+   "reason": "Besides resolving the alert it zeroes the terminal's pending_count/pending_amount_sen and forces status SYNCED (a reset)."
+  },
+  "POST /api/pos-admin/items": {
+   "body": [
+    "active",
+    "cost_sen",
+    "foc_allowed",
+    "max_manual_disc_pct",
+    "preset_discount_type",
+    "preset_discount_value",
+    "price_sen",
+    "product_id",
+    "receipt_name",
+    "stock_source_warehouse_id",
+    "uom"
+   ],
+   "types": {
+    "active": "boolean",
+    "cost_sen": "number|null",
+    "foc_allowed": "boolean",
+    "max_manual_disc_pct": "number|null",
+    "preset_discount_type": "string|null",
+    "preset_discount_value": "number|null",
+    "price_sen": "number",
+    "product_id": "string",
+    "receipt_name": "string|null",
+    "stock_source_warehouse_id": "string|null",
+    "uom": "string"
+   }
+  },
+  "PATCH /api/pos-admin/items/:id": {
+   "body": [
+    "active",
+    "cost_sen",
+    "foc_allowed",
+    "max_manual_disc_pct",
+    "preset_discount_type",
+    "preset_discount_value",
+    "price_sen",
+    "receipt_name",
+    "stock_source_warehouse_id",
+    "uom"
+   ],
+   "types": {
+    "active": "boolean",
+    "cost_sen": "number|null",
+    "foc_allowed": "boolean",
+    "max_manual_disc_pct": "number|null",
+    "preset_discount_type": "string|null",
+    "preset_discount_value": "number|null",
+    "price_sen": "number",
+    "receipt_name": "string|null",
+    "stock_source_warehouse_id": "string|null",
+    "uom": "string"
+   },
+   "before": "/api/record-reads/pos-items/:id"
+  },
+  "POST /api/pos-admin/items/:id/barcodes": {
+   "before": "/api/record-reads/pos-items/:id"
+  },
+  "PATCH /api/pos-admin/terminals/:id": {
+   "before": "/api/record-reads/pos-terminals/:id"
+  },
+  "PUT /api/project-forecast/:projectId/:line": {
+   "before": "/api/projects/:projectId"
+  },
+  "PATCH /api/projects/:id": {
+   "body": [
+    "banner_message",
+    "banner_tone",
+    "booth_no",
+    "brand",
+    "contractor",
+    "dismantle_crew",
+    "dismantle_driver_user_id",
+    "dismantle_end_at",
+    "dismantle_helper_1_id",
+    "dismantle_helper_2_id",
+    "dismantle_helper_outsourced",
+    "dismantle_lorry_id",
+    "dismantle_start_at",
+    "end_date",
+    "event_type_id",
+    "name",
+    "notes",
+    "notion_url",
+    "organizer",
+    "pic_id",
+    "schedule_remark",
+    "service_crew",
+    "setup_crew",
+    "setup_driver_user_id",
+    "setup_end_at",
+    "setup_helper_1_id",
+    "setup_helper_2_id",
+    "setup_helper_outsourced",
+    "setup_lorry_id",
+    "setup_start_at",
+    "size_sqm",
+    "stage",
+    "start_date",
+    "state",
+    "status",
+    "venue",
+    "venue_address"
+   ],
+   "types": {
+    "banner_message": "string|null",
+    "banner_tone": "string|null",
+    "booth_no": "string|null",
+    "brand": "string|null",
+    "contractor": "string|null",
+    "dismantle_crew": "string|null",
+    "dismantle_driver_user_id": "integer|null",
+    "dismantle_end_at": "string|null",
+    "dismantle_helper_1_id": "integer|null",
+    "dismantle_helper_2_id": "integer|null",
+    "dismantle_helper_outsourced": "integer",
+    "dismantle_lorry_id": "string|null",
+    "dismantle_start_at": "string|null",
+    "end_date": "string|null",
+    "event_type_id": "integer|null",
+    "name": "string",
+    "notes": "string|null",
+    "notion_url": "string|null",
+    "organizer": "string|null",
+    "pic_id": "integer|null",
+    "schedule_remark": "string|null",
+    "service_crew": "string|null",
+    "setup_crew": "string|null",
+    "setup_driver_user_id": "integer|null",
+    "setup_end_at": "string|null",
+    "setup_helper_1_id": "integer|null",
+    "setup_helper_2_id": "integer|null",
+    "setup_helper_outsourced": "integer",
+    "setup_lorry_id": "string|null",
+    "setup_start_at": "string|null",
+    "size_sqm": "number|null",
+    "stage": "string",
+    "start_date": "string|null",
+    "state": "string|null",
+    "status": "string",
+    "venue": "string|null",
+    "venue_address": "string|null"
+   }
+  },
+  "PATCH /api/projects/:id/finance": {
+   "body": [
+    "contractor_cost",
+    "deposit_paid",
+    "deposit_refund",
+    "license_fee",
+    "misc_cost",
+    "notes",
+    "rental",
+    "total_sales"
+   ],
+   "types": {
+    "contractor_cost": "number|null",
+    "deposit_paid": "number|null",
+    "deposit_refund": "number|null",
+    "license_fee": "number|null",
+    "misc_cost": "number|null",
+    "notes": "string|null",
+    "rental": "number|null",
+    "total_sales": "number|null"
+   }
+  },
+  "PATCH /api/projects/brands/:id": {
+   "before": "/api/record-reads/project-brands/:id"
+  },
+  "POST /api/projects/checklist-templates/:id/items": {
+   "before": "/api/projects/checklist-templates/:id/items"
+  },
+  "PUT /api/projects/checklist-templates/:id/items/reorder": {
+   "types": {
+    "ids": "array"
+   },
+   "inputLists": [
+    "ids"
+   ],
+   "before": "/api/projects/checklist-templates/:id/items"
+  },
+  "POST /api/projects/checklist-templates/:id/sections": {
+   "before": "/api/projects/checklist-templates/:id/items"
+  },
+  "PUT /api/projects/checklist-templates/:id/sections/reorder": {
+   "types": {
+    "ids": "array"
+   },
+   "inputLists": [
+    "ids"
+   ],
+   "before": "/api/projects/checklist-templates/:id/items"
+  },
+  "PATCH /api/projects/checklist-templates/items/:itemId": {
+   "body": [
+    "crew_visible",
+    "description",
+    "due_offset_days",
+    "required_perm",
+    "requires_review",
+    "role_label",
+    "section_id",
+    "seq",
+    "title"
+   ],
+   "types": {
+    "crew_visible": "boolean",
+    "description": "string|null",
+    "due_offset_days": "integer|null",
+    "required_perm": "string|null",
+    "requires_review": "boolean",
+    "role_label": "string|null",
+    "section_id": "integer|null",
+    "seq": "integer",
+    "title": "string"
+   },
+   "before": "/api/record-reads/project-checklist-template-items/:itemId"
+  },
+  "PATCH /api/projects/checklist-templates/sections/:sectionId": {
+   "before": "/api/record-reads/project-checklist-template-sections/:sectionId"
+  },
+  "PATCH /api/projects/checklist/:itemId": {
+   "body": [
+    "crew_visible",
+    "description",
+    "due_date",
+    "notes",
+    "owner_user_id",
+    "pill_value",
+    "required_perm",
+    "role_label",
+    "section_id",
+    "seq",
+    "title"
+   ],
+   "types": {
+    "crew_visible": "integer",
+    "description": "string|null",
+    "due_date": "string|null",
+    "notes": "string|null",
+    "owner_user_id": "integer|null",
+    "pill_value": "string|null",
+    "required_perm": "string|null",
+    "role_label": "string|null",
+    "section_id": "integer|null",
+    "seq": "integer",
+    "title": "string"
+   },
+   "before": "/api/record-reads/project-checklist/:itemId"
+  },
+  "POST /api/projects/checklist/:itemId/review": {
+   "before": "/api/record-reads/project-checklist/:itemId"
+  },
+  "POST /api/projects/checklist/:itemId/status": {
+   "before": "/api/record-reads/project-checklist/:itemId"
+  },
+  "PATCH /api/projects/checklist/attachments/:attId": {
+   "before": "/api/record-reads/project-checklist-attachments/:attId"
+  },
+  "POST /api/projects/checklist/attachments/:attId/actions": {
+   "before": "/api/record-reads/project-checklist-attachments/:attId"
+  },
+  "PATCH /api/projects/contractors/:id": {
+   "before": "/api/record-reads/project-contractors/:id",
+   "tier": "high",
+   "reason": "Sets what the contractor's PUBLIC share link exports (month vs whole year) - widens data sent outside."
+  },
+  "PATCH /api/projects/defects/:defectId": {
+   "body": [
+    "item_code",
+    "item_description",
+    "linked_assr_id",
+    "photo_r2_key",
+    "quantity",
+    "reason",
+    "resolved",
+    "resolved_notes",
+    "size"
+   ],
+   "types": {
+    "item_code": "string|null",
+    "item_description": "string|null",
+    "linked_assr_id": "integer|null",
+    "photo_r2_key": "string|null",
+    "quantity": "integer|null",
+    "reason": "string|null",
+    "resolved": "integer|null",
+    "resolved_notes": "string|null",
+    "size": "string|null"
+   },
+   "before": "/api/record-reads/project-defects/:defectId"
+  },
+  "PATCH /api/projects/event-types/:id": {
+   "before": "/api/record-reads/project-event-types/:id"
+  },
+  "PUT /api/projects/event-types/:id/default-template": {
+   "before": "/api/record-reads/project-event-types/:id"
+  },
+  "PATCH /api/projects/finance/lines/:lineId": {
+   "body": [
+    "amount",
+    "category",
+    "description",
+    "file_name",
+    "kind",
+    "mime_type",
+    "notes",
+    "occurred_at",
+    "r2_key"
+   ],
+   "types": {
+    "amount": "number",
+    "category": "string",
+    "description": "string|null",
+    "file_name": "string|null",
+    "kind": "string",
+    "mime_type": "string|null",
+    "notes": "string|null",
+    "occurred_at": "string|null",
+    "r2_key": "string|null"
+   },
+   "before": "/api/record-reads/project-finance-lines/:lineId"
+  },
+  "PATCH /api/projects/organizers/:id": {
+   "before": "/api/record-reads/project-organizers/:id"
+  },
+  "PATCH /api/projects/sections/:sectionId": {
+   "before": "/api/record-reads/project-checklist-sections/:sectionId"
+  },
+  "POST /api/projects/stock-transfers/:tid/confirm": {
+   "before": "/api/record-reads/project-stock-transfers/:tid"
+  },
+  "POST /api/projects/stock-transfers/:tid/unconfirm": {
+   "before": "/api/record-reads/project-stock-transfers/:tid"
+  },
+  "PATCH /api/projects/venues/:id": {
+   "body": [
+    "city",
+    "country",
+    "name",
+    "notes",
+    "postcode",
+    "size",
+    "state"
+   ],
+   "types": {
+    "city": "string|null",
+    "country": "string|null",
+    "name": "string",
+    "notes": "string|null",
+    "postcode": "string|null",
+    "size": "string|null",
+    "state": "string|null"
+   },
+   "before": "/api/record-reads/project-venues/:id"
+  },
+  "POST /api/sales/entries": {
+   "body": [
+    "amount",
+    "branding",
+    "currency",
+    "custom",
+    "customer_address",
+    "customer_address_2",
+    "customer_code",
+    "customer_email",
+    "customer_name",
+    "customer_phone",
+    "customer_phone_2",
+    "customer_postcode",
+    "customer_state",
+    "delivery_date",
+    "deposit_amount",
+    "deposit_payment_type",
+    "doc_no",
+    "items",
+    "notes",
+    "occurred_at",
+    "payment_status",
+    "payments",
+    "po_doc_no",
+    "processingDate",
+    "processing_date",
+    "project_id",
+    "quick_log",
+    "ref_no",
+    "remarks",
+    "sales_person_id",
+    "source",
+    "status_2",
+    "venue",
+    "warehouse"
+   ],
+   "types": {
+    "amount": "number",
+    "branding": "string|null",
+    "currency": "string",
+    "custom": "object",
+    "customer_address": "string|null",
+    "customer_address_2": "string|null",
+    "customer_code": "string|null",
+    "customer_email": "string|null",
+    "customer_name": "string",
+    "customer_phone": "string|null",
+    "customer_phone_2": "string|null",
+    "customer_postcode": "string|null",
+    "customer_state": "string|null",
+    "delivery_date": "string|null",
+    "deposit_amount": "number|null",
+    "deposit_payment_type": "string|null",
+    "doc_no": "string|null",
+    "items": "array",
+    "notes": "string|null",
+    "occurred_at": "string",
+    "payment_status": "string|null",
+    "payments": "array",
+    "po_doc_no": "string|null",
+    "processingDate": "string|null",
+    "processing_date": "string|null",
+    "project_id": "integer|null",
+    "quick_log": "boolean",
+    "ref_no": "string|null",
+    "remarks": "string|null",
+    "sales_person_id": "integer|null",
+    "source": "string|null",
+    "status_2": "string|null",
+    "venue": "string|null",
+    "warehouse": "string|null"
+   },
+   "newLists": [
+    "items",
+    "payments"
+   ]
+  },
+  "PUT /api/table-layouts/:tableKey": {
+   "body": [
+    "layout"
+   ],
+   "types": {
+    "layout": "object"
+   },
+   "before": "/api/record-reads/table-layouts/:tableKey"
+  },
+  "PUT /api/table-layouts/:tableKey/active-view": {
+   "before": "/api/record-reads/table-layouts/:tableKey"
+  },
+  "PATCH /api/table-layouts/:tableKey/default": {
+   "body": [
+    "name"
+   ],
+   "types": {
+    "name": "string|null"
+   },
+   "before": "/api/record-reads/table-layouts-2/:tableKey"
+  },
+  "PUT /api/table-layouts/:tableKey/default": {
+   "body": [
+    "layout"
+   ],
+   "types": {
+    "layout": "object"
+   },
+   "before": "/api/record-reads/table-layouts-2/:tableKey"
+  },
+  "POST /api/table-layouts/:tableKey/layouts": {
+   "body": [
+    "layout",
+    "name"
+   ],
+   "types": {
+    "layout": "object",
+    "name": "string"
+   },
+   "before": "/api/table-layouts/:tableKey/layouts"
+  },
+  "PATCH /api/table-layouts/:tableKey/layouts/:id": {
+   "body": [
+    "name"
+   ],
+   "types": {
+    "name": "string"
+   },
+   "before": "/api/table-layouts/:tableKey/layouts"
+  },
+  "PUT /api/table-layouts/:tableKey/layouts/:id": {
+   "body": [
+    "layout"
+   ],
+   "types": {
+    "layout": "object"
+   },
+   "before": "/api/table-layouts/:tableKey/layouts"
+  },
+  "PUT /api/table-layouts/:tableKey/shared": {
+   "body": [
+    "layout",
+    "name"
+   ],
+   "types": {
+    "layout": "object",
+    "name": "string"
+   },
+   "before": "/api/record-reads/table-layouts-2/:tableKey"
+  },
+  "POST /api/table-layouts/:tableKey/views": {
+   "before": "/api/table-layouts/:tableKey/layouts"
+  },
+  "PATCH /api/table-layouts/:tableKey/views/:id": {
+   "before": "/api/table-layouts/:tableKey/layouts"
+  },
+  "PUT /api/table-layouts/:tableKey/views/:id": {
+   "before": "/api/record-reads/table-layouts-3/:tableKey/:id"
+  },
+  "PATCH /api/scm/addons/:id": {
+   "types": {
+    "defaultQty": "integer",
+    "description": "string|null",
+    "enabled": "boolean",
+    "icon": "string",
+    "kind": "string",
+    "label": "string",
+    "perFloorItem": "integer|null",
+    "price": "integer",
+    "serviceSku": "string|null",
+    "showAtHandover": "boolean",
+    "sortOrder": "integer",
+    "stock": "integer|null",
+    "unit": "string|null"
+   },
+   "before": "/api/record-reads/addons/:id"
+  },
+  "PATCH /api/scm/categories/:id": {
+   "types": {
+    "icon": "string",
+    "label": "string",
+    "sort_order": "integer"
+   },
+   "before": "/api/record-reads/categories/:id"
+  },
+  "PATCH /api/scm/categories/:id/hero-meta": {
+   "types": {
+    "alt": "string|null",
+    "focal_x": "number",
+    "focal_y": "number"
+   },
+   "before": "/api/scm/categories/:id/hero-meta"
+  },
+  "PATCH /api/scm/currencies/:code": {
+   "types": {
+    "isActive": "boolean",
+    "name": "string",
+    "rateToMyr": "number|string",
+    "sortOrder": "integer",
+    "symbol": "string|null"
+   },
+   "before": "/api/record-reads/currencies/:code"
+  },
+  "PATCH /api/scm/delivery-amend-reasons/:id": {
+   "types": {
+    "isActive": "boolean",
+    "label": "string",
+    "sortOrder": "integer"
+   },
+   "before": "/api/record-reads/delivery-amend-reasons/:id"
+  },
+  "POST /api/scm/delivery-orders-mfg/:id/revert": {
+   "body": [
+    "reason",
+    "toStatus"
+   ],
+   "types": {
+    "reason": "string",
+    "toStatus": "string"
+   }
+  },
+  "PATCH /api/scm/delivery-places/:id": {
+   "types": {
+    "zone": "string|null"
+   },
+   "before": "/api/record-reads/delivery-places/:id"
+  },
+  "PATCH /api/scm/delivery-planning-regions/:id": {
+   "types": {
+    "active": "boolean",
+    "code": "string",
+    "name": "string",
+    "sortOrder": "integer"
+   },
+   "before": "/api/record-reads/delivery-planning-regions/:id"
+  },
+  "POST /api/scm/delivery-planning/assr/:id/legs": {
+   "types": {
+    "legType": "string",
+    "requestedDate": "string"
+   },
+   "before": "/api/assr/:id"
+  },
+  "POST /api/scm/delivery-planning/project/:id/crew": {
+   "types": {
+    "drivers": "array",
+    "helpers": "array",
+    "phase": "string",
+    "plate": "string"
+   },
+   "inputLists": [
+    "drivers",
+    "helpers"
+   ],
+   "before": "/api/record-reads/projects/:id"
+  },
+  "POST /api/scm/delivery-problems/:id/count-delivered": {
+   "body": [
+    "note"
+   ],
+   "types": {
+    "note": "string|null"
+   },
+   "before": "/api/record-reads/delivery-issues/:id",
+   "tier": "high",
+   "reason": "settling a problem that holds the invoice runs the delivery invoice (creates a Sales Invoice)"
+  },
+  "POST /api/scm/delivery-problems/:id/rescheduled": {
+   "body": [
+    "note"
+   ],
+   "types": {
+    "note": "string|null"
+   },
+   "before": "/api/record-reads/delivery-issues/:id"
+  },
+  "PATCH /api/scm/delivery-rate-cards/areas/:areaId": {
+   "types": {
+    "name": "string",
+    "sortOrder": "integer",
+    "towns": "array"
+   },
+   "inputLists": [
+    "towns"
+   ],
+   "before": "/api/record-reads/delivery-rate-areas/:areaId"
+  },
+  "PATCH /api/scm/delivery-residence-rules/:id": {
+   "types": {
+    "buildingType": "string",
+    "earliestDeliveryTime": "string|null",
+    "isActive": "boolean",
+    "latestDeliveryTime": "string|null",
+    "notes": "string|null",
+    "requiresLiftBooking": "boolean",
+    "requiresRegistration": "boolean",
+    "serviceDurationMinutes": "integer"
+   },
+   "before": "/api/record-reads/delivery-residence-rules/:id"
+  },
+  "POST /api/scm/delivery-returns": {
+   "body": [
+    "address1",
+    "address2",
+    "agent",
+    "branding",
+    "buildingType",
+    "city",
+    "currency",
+    "customerCountry",
+    "customerName",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "deliveryOrderId",
+    "doDocNo",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "items",
+    "note",
+    "notes",
+    "phone",
+    "postcode",
+    "reason",
+    "ref",
+    "returnDate",
+    "salesInvoiceId",
+    "salesLocation",
+    "salespersonId",
+    "state",
+    "venue",
+    "venueId",
+    "warehouseId"
+   ],
+   "types": {
+    "address1": "string|null",
+    "address2": "string|null",
+    "agent": "string|null",
+    "branding": "string|null",
+    "buildingType": "string|null",
+    "city": "string|null",
+    "currency": "string|null",
+    "customerCountry": "string|null",
+    "customerName": "string|null",
+    "customerSoNo": "string|null",
+    "customerState": "string|null",
+    "customerType": "string|null",
+    "debtorCode": "string|null",
+    "debtorName": "string",
+    "deliveryOrderId": "string|null",
+    "doDocNo": "string|null",
+    "email": "string|null",
+    "emergencyContactName": "string|null",
+    "emergencyContactPhone": "string|null",
+    "emergencyContactRelationship": "string|null",
+    "items": "array",
+    "note": "string|null",
+    "notes": "string|null",
+    "phone": "string|null",
+    "postcode": "string|null",
+    "reason": "string|null",
+    "ref": "string|null",
+    "returnDate": "string|null",
+    "salesInvoiceId": "string|null",
+    "salesLocation": "string|null",
+    "salespersonId": "string|null",
+    "state": "string|null",
+    "venue": "string|null",
+    "venueId": "string|null",
+    "warehouseId": "string|null"
+   },
+   "newLists": [
+    "items"
+   ]
+  },
+  "PATCH /api/scm/delivery-returns/:id": {
+   "body": [
+    "address1",
+    "address2",
+    "agent",
+    "branding",
+    "buildingType",
+    "city",
+    "currency",
+    "customerCountry",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "debtorName",
+    "email",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "emergencyContactRelationship",
+    "note",
+    "notes",
+    "phone",
+    "postcode",
+    "reason",
+    "ref",
+    "returnDate",
+    "salesLocation",
+    "salespersonId",
+    "state",
+    "venue",
+    "venueId"
+   ],
+   "types": {
+    "address1": "string|null",
+    "address2": "string|null",
+    "agent": "string|null",
+    "branding": "string|null",
+    "buildingType": "string|null",
+    "city": "string|null",
+    "currency": "string|null",
+    "customerCountry": "string|null",
+    "customerSoNo": "string|null",
+    "customerState": "string|null",
+    "customerType": "string|null",
+    "debtorCode": "string|null",
+    "debtorName": "string|null",
+    "email": "string|null",
+    "emergencyContactName": "string|null",
+    "emergencyContactPhone": "string|null",
+    "emergencyContactRelationship": "string|null",
+    "note": "string|null",
+    "notes": "string|null",
+    "phone": "string|null",
+    "postcode": "string|null",
+    "reason": "string|null",
+    "ref": "string|null",
+    "returnDate": "string|null",
+    "salesLocation": "string|null",
+    "salespersonId": "string|null",
+    "state": "string|null",
+    "venue": "string|null",
+    "venueId": "string|null"
+   }
+  },
+  "POST /api/scm/delivery-returns/:id/items": {
+   "body": [
+    "condition",
+    "description",
+    "description2",
+    "discountSen",
+    "doItemId",
+    "itemCode",
+    "itemGroup",
+    "notes",
+    "qty",
+    "qtyReturned",
+    "rackId",
+    "refundSen",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ],
+   "types": {
+    "condition": "string|null",
+    "description": "string|null",
+    "description2": "string|null",
+    "discountSen": "number",
+    "doItemId": "string",
+    "itemCode": "string",
+    "itemGroup": "string|null",
+    "notes": "string|null",
+    "qty": "number",
+    "qtyReturned": "number",
+    "rackId": "string|null",
+    "refundSen": "number",
+    "unitCostSen": "number",
+    "unitPriceSen": "number",
+    "uom": "string|null",
+    "variants": "object|null"
+   }
+  },
+  "PATCH /api/scm/delivery-returns/:id/items/:itemId": {
+   "body": [
+    "condition",
+    "description",
+    "discountSen",
+    "itemCode",
+    "itemGroup",
+    "notes",
+    "qty",
+    "qtyReturned",
+    "rackId",
+    "unitCostSen",
+    "unitPriceSen",
+    "uom",
+    "variants"
+   ],
+   "types": {
+    "condition": "string|null",
+    "description": "string|null",
+    "discountSen": "number",
+    "itemCode": "string",
+    "itemGroup": "string|null",
+    "notes": "string|null",
+    "qty": "number",
+    "qtyReturned": "number",
+    "rackId": "string|null",
+    "unitCostSen": "number",
+    "unitPriceSen": "number",
+    "uom": "string|null",
+    "variants": "object|null"
+   }
+  },
+  "PATCH /api/scm/delivery-returns/:id/status": {
+   "body": [
+    "inspectionNotes",
+    "status"
+   ],
+   "types": {
+    "inspectionNotes": "string",
+    "status": "string"
+   },
+   "tier": "high",
+   "reason": "status CANCELLED reverses the return's stock and is final; REFUNDED stamps a refund"
+  },
+  "POST /api/scm/delivery-returns/from-do": {
+   "body": [
+    "picks"
+   ],
+   "types": {
+    "picks": "array"
+   },
+   "newLists": [
+    "picks"
+   ]
+  },
+  "POST /api/scm/delivery-returns/from-dos": {
+   "body": [
+    "picks"
+   ],
+   "types": {
+    "picks": "array"
+   },
+   "newLists": [
+    "picks"
+   ]
+  },
+  "PATCH /api/scm/delivery-zones/:id": {
+   "types": {
+    "isActive": "boolean",
+    "label": "string|null",
+    "prefixEnd": "integer",
+    "prefixStart": "integer",
+    "zone": "string"
+   },
+   "before": "/api/record-reads/delivery-zone-postcodes/:id"
+  },
+  "POST /api/scm/drivers": {
+   "body": [
+    "active",
+    "address",
+    "driverCode",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "icNumber",
+    "inHouse",
+    "licenseExpiry",
+    "licenseNo",
+    "name",
+    "phone",
+    "threeplCompanyId",
+    "vehicle",
+    "warehouseId"
+   ],
+   "types": {
+    "active": "boolean",
+    "address": "string|null",
+    "driverCode": "string",
+    "emergencyContactName": "string|null",
+    "emergencyContactPhone": "string|null",
+    "icNumber": "string|null",
+    "inHouse": "boolean",
+    "licenseExpiry": "string|null",
+    "licenseNo": "string|null",
+    "name": "string",
+    "phone": "string",
+    "threeplCompanyId": "string|null",
+    "vehicle": "string|null",
+    "warehouseId": "string|null"
+   }
+  },
+  "PATCH /api/scm/drivers/:id": {
+   "body": [
+    "active",
+    "address",
+    "driverCode",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "icNumber",
+    "inHouse",
+    "licenseExpiry",
+    "licenseNo",
+    "name",
+    "phone",
+    "threeplCompanyId",
+    "vehicle",
+    "warehouseId"
+   ],
+   "types": {
+    "active": "boolean",
+    "address": "string|null",
+    "driverCode": "string",
+    "emergencyContactName": "string|null",
+    "emergencyContactPhone": "string|null",
+    "icNumber": "string|null",
+    "inHouse": "boolean",
+    "licenseExpiry": "string|null",
+    "licenseNo": "string|null",
+    "name": "string",
+    "phone": "string",
+    "threeplCompanyId": "string|null",
+    "vehicle": "string|null",
+    "warehouseId": "string|null"
+   },
+   "before": "/api/record-reads/drivers/:id"
+  },
+  "PATCH /api/scm/fabric-library/:id/tier": {
+   "body": [
+    "field",
+    "tier"
+   ],
+   "types": {
+    "field": "string",
+    "tier": "string"
+   },
+   "before": "/api/record-reads/fabric-library/:id",
+   "tier": "high",
+   "reason": "changes the selling price tier of a fabric series"
+  },
+  "PATCH /api/scm/fabric-tracking/:id/active": {
+   "body": [
+    "isActive"
+   ],
+   "types": {
+    "isActive": "boolean"
+   },
+   "before": "/api/record-reads/fabric-trackings/:id",
+   "tier": "high",
+   "reason": "turns a fabric on or off (switching it off hides it from sales)"
+  },
+  "PATCH /api/scm/fabric-tracking/:id/description": {
+   "body": [
+    "description"
+   ],
+   "types": {
+    "description": "string|null"
+   },
+   "before": "/api/record-reads/fabric-trackings/:id"
+  },
+  "PATCH /api/scm/fabric-tracking/:id/series": {
+   "body": [
+    "series"
+   ],
+   "types": {
+    "series": "string|null"
+   },
+   "before": "/api/record-reads/fabric-trackings/:id"
+  },
+  "PATCH /api/scm/fabric-tracking/:id/supplier-code": {
+   "body": [
+    "supplierCode"
+   ],
+   "types": {
+    "supplierCode": "string|null"
+   },
+   "before": "/api/record-reads/fabric-trackings/:id"
+  },
+  "PATCH /api/scm/fabric-tracking/:id/tier": {
+   "body": [
+    "field",
+    "tier"
+   ],
+   "types": {
+    "field": "string",
+    "tier": "string"
+   },
+   "before": "/api/record-reads/fabric-trackings/:id",
+   "tier": "high",
+   "reason": "changes the fabric's sofa/bedframe selling price tier (product pricing)"
+  },
+  "POST /api/scm/fabric-tracking/bulk-upsert": {
+   "body": [
+    "rows"
+   ],
+   "types": {
+    "rows": "array"
+   }
+  },
+  "PATCH /api/fleet-maintenance/breakdowns/:caseId": {
+   "types": {
+    "breakdownStart": "string|null",
+    "driverDescription": "string|null",
+    "faultType": "string|null",
+    "notes": "string|null",
+    "recoveryTime": "string|null",
+    "severity": "string",
+    "status": "string",
+    "stillDrivable": "boolean",
+    "towingCompany": "string|null",
+    "towingCostSen": "number|null",
+    "workshop": "string|null"
+   },
+   "before": "/api/record-reads/lorry-breakdown-cases/:caseId"
+  },
+  "PATCH /api/fleet-maintenance/components/:componentId": {
+   "types": {
+    "brand": "string|null",
+    "model": "string|null",
+    "notes": "string|null",
+    "position": "string",
+    "removedDate": "string|null",
+    "removedKm": "integer|null",
+    "serial": "string|null",
+    "size": "string|null",
+    "status": "string",
+    "treadDepth": "number|null",
+    "warrantyUntil": "string|null"
+   },
+   "before": "/api/record-reads/lorry-components/:componentId"
+  },
+  "POST /api/fleet-maintenance/components/:componentId/events": {
+   "types": {
+    "costSen": "number|null",
+    "eventDate": "string|null",
+    "eventType": "string",
+    "note": "string|null",
+    "odometerKm": "integer|null",
+    "toPosition": "string|null"
+   },
+   "before": "/api/record-reads/lorry-components/:componentId"
+  },
+  "PATCH /api/fleet-maintenance/plans/:planId": {
+   "types": {
+    "active": "boolean",
+    "estCostSen": "integer|null",
+    "intervalKm": "integer|null",
+    "intervalMonths": "integer|null",
+    "lastDoneDate": "string|null",
+    "lastDoneKm": "integer|null",
+    "notes": "string|null",
+    "workshop": "string|null"
+   },
+   "before": "/api/record-reads/lorry-maintenance-plans/:planId"
+  },
+  "POST /api/fleet-maintenance/vehicles/:id/work-orders": {
+   "body": [
+    "advisor",
+    "breakdownCaseId",
+    "componentId",
+    "diagnosis",
+    "documentDate",
+    "estComplete",
+    "invoiceNo",
+    "invoiceRefs",
+    "labourSen",
+    "notes",
+    "outsideServiceSen",
+    "photoRefs",
+    "problem",
+    "quotationNo",
+    "quoteRefs",
+    "scanFileKey",
+    "taxSen",
+    "towingSen",
+    "warrantyUntil",
+    "workshop",
+    "workshopId"
+   ],
+   "types": {
+    "advisor": "string|null",
+    "breakdownCaseId": "string|null",
+    "componentId": "string|null",
+    "diagnosis": "string|null",
+    "documentDate": "string|null",
+    "estComplete": "string|null",
+    "invoiceNo": "string|null",
+    "invoiceRefs": "array|null",
+    "labourSen": "number|null",
+    "notes": "string|null",
+    "outsideServiceSen": "number|null",
+    "photoRefs": "array|null",
+    "problem": "string|null",
+    "quotationNo": "string|null",
+    "quoteRefs": "array|null",
+    "scanFileKey": "string|null",
+    "taxSen": "number|null",
+    "towingSen": "number|null",
+    "warrantyUntil": "string|null",
+    "workshop": "string|null",
+    "workshopId": "string|null"
+   },
+   "inputLists": [
+    "invoiceRefs",
+    "photoRefs",
+    "quoteRefs"
+   ]
+  },
+  "PATCH /api/fleet-maintenance/work-orders/:woId": {
+   "body": [
+    "advisor",
+    "componentId",
+    "diagnosis",
+    "documentDate",
+    "estComplete",
+    "invoiceNo",
+    "invoiceRefs",
+    "labourSen",
+    "notes",
+    "outsideServiceSen",
+    "photoRefs",
+    "problem",
+    "quotationNo",
+    "quoteRefs",
+    "taxSen",
+    "towingSen",
+    "warrantyUntil",
+    "workshop",
+    "workshopId"
+   ],
+   "types": {
+    "advisor": "string|null",
+    "componentId": "string|null",
+    "diagnosis": "string|null",
+    "documentDate": "string|null",
+    "estComplete": "string|null",
+    "invoiceNo": "string|null",
+    "invoiceRefs": "array|null",
+    "labourSen": "number|null",
+    "notes": "string|null",
+    "outsideServiceSen": "number|null",
+    "photoRefs": "array|null",
+    "problem": "string|null",
+    "quotationNo": "string|null",
+    "quoteRefs": "array|null",
+    "taxSen": "number|null",
+    "towingSen": "number|null",
+    "warrantyUntil": "string|null",
+    "workshop": "string|null",
+    "workshopId": "string|null"
+   },
+   "inputLists": [
+    "invoiceRefs",
+    "photoRefs",
+    "quoteRefs"
+   ],
+   "before": "/api/record-reads/lorry-work-orders/:woId"
+  },
+  "POST /api/fleet-maintenance/work-orders/:woId/parts": {
+   "types": {
+    "amountSen": "number|null",
+    "discountPct": "number|null",
+    "lineNo": "number|null",
+    "name": "string",
+    "partNo": "string|null",
+    "qty": "number|null",
+    "section": "string",
+    "serial": "string|null",
+    "unitPriceSen": "number|null",
+    "uom": "string|null"
+   },
+   "before": "/api/record-reads/lorry-work-orders/:woId"
+  },
+  "PATCH /api/fleet-maintenance/workshops/:id": {
+   "body": [
+    "address",
+    "contactName",
+    "contactPhone",
+    "email",
+    "isActive",
+    "name",
+    "notes",
+    "officePhone",
+    "registrationNo"
+   ],
+   "types": {
+    "address": "string|null",
+    "contactName": "string|null",
+    "contactPhone": "string|null",
+    "email": "string|null",
+    "isActive": "boolean",
+    "name": "string|null",
+    "notes": "string|null",
+    "officePhone": "string|null",
+    "registrationNo": "string|null"
+   },
+   "before": "/api/record-reads/workshops/:id"
+  },
+  "POST /api/fleet-maintenance/plans/:planId/service": {
+   "types": {
+    "costSen": "integer|null",
+    "doneDate": "string",
+    "notes": "string|null",
+    "odometerKm": "integer|null",
+    "workshop": "string|null"
+   },
+   "before": "/api/record-reads/lorry-maintenance-plans/:planId"
+  },
+  "PATCH /api/scm/free-item-campaigns/:id": {
+   "types": {
+    "active": "boolean",
+    "eligible": "array",
+    "maxFreeQty": "integer",
+    "name": "string"
+   },
+   "inputLists": [
+    "eligible"
+   ],
+   "before": "/api/record-reads/free-item-campaigns/:id",
+   "requireKeys": [
+    "active",
+    "eligible",
+    "maxFreeQty",
+    "name"
+   ]
+  },
+  "POST /api/scm/helpers": {
+   "body": [
+    "active",
+    "contact",
+    "helperCode",
+    "icNumber",
+    "inHouse",
+    "name",
+    "threeplCompanyId",
+    "warehouseId"
+   ],
+   "types": {
+    "active": "boolean",
+    "contact": "string|null",
+    "helperCode": "string",
+    "icNumber": "string|null",
+    "inHouse": "boolean",
+    "name": "string",
+    "threeplCompanyId": "string|null",
+    "warehouseId": "string|null"
+   }
+  },
+  "PATCH /api/scm/helpers/:id": {
+   "body": [
+    "active",
+    "contact",
+    "helperCode",
+    "icNumber",
+    "inHouse",
+    "name",
+    "threeplCompanyId",
+    "warehouseId"
+   ],
+   "types": {
+    "active": "boolean",
+    "contact": "string|null",
+    "helperCode": "string",
+    "icNumber": "string|null",
+    "inHouse": "boolean",
+    "name": "string",
+    "threeplCompanyId": "string|null",
+    "warehouseId": "string|null"
+   },
+   "before": "/api/record-reads/helpers/:id"
+  },
+  "PATCH /api/scm/hr/item-kpi/:id": {
+   "before": "/api/record-reads/hr-item-kpi/:id"
+  },
+  "PATCH /api/scm/hr/override-levels/:id": {
+   "before": "/api/record-reads/hr-override-levels/:id"
+  },
+  "POST /api/scm/inventory/adjustments": {
+   "body": [
+    "itemCode",
+    "lines",
+    "notes",
+    "qtyDelta",
+    "warehouseId"
+   ],
+   "types": {
+    "itemCode": "string",
+    "lines": "array",
+    "notes": "string|null",
+    "qtyDelta": "number",
+    "warehouseId": "string"
+   },
+   "newLists": [
+    "lines"
+   ]
+  },
+  "PATCH /api/scm/inventory/warehouses/:id": {
+   "before": "/api/record-reads/warehouses/:id"
+  },
+  "PATCH /api/scm/localities/:id": {
+   "before": "/api/record-reads/my-localities/:id"
+  },
+  "POST /api/scm/lorries": {
+   "body": [
+    "active",
+    "capacityKg",
+    "capacityLayer",
+    "capacityM3",
+    "costPerKmSen",
+    "heightFt",
+    "homeWarehouseId",
+    "inServiceDate",
+    "insuranceExpiry",
+    "isInternal",
+    "lengthFt",
+    "manufactureDate",
+    "maxRevenueSen",
+    "maxSets",
+    "model",
+    "notes",
+    "plate",
+    "purchaseDate",
+    "purchasePriceSen",
+    "puspakomExpiry",
+    "registrationDate",
+    "roadTaxExpiry",
+    "threeplCompanyId",
+    "type",
+    "usualDriverId",
+    "usualHelperId",
+    "warehouseId",
+    "warehouseIds",
+    "widthFt"
+   ],
+   "types": {
+    "active": "boolean",
+    "capacityKg": "number|null",
+    "capacityLayer": "string|null",
+    "capacityM3": "number|null",
+    "costPerKmSen": "integer|null",
+    "heightFt": "number|null",
+    "homeWarehouseId": "string|null",
+    "inServiceDate": "string|null",
+    "insuranceExpiry": "string|null",
+    "isInternal": "boolean",
+    "lengthFt": "number|null",
+    "manufactureDate": "string|null",
+    "maxRevenueSen": "integer|null",
+    "maxSets": "integer|null",
+    "model": "string|null",
+    "notes": "string|null",
+    "plate": "string",
+    "purchaseDate": "string|null",
+    "purchasePriceSen": "integer|null",
+    "puspakomExpiry": "string|null",
+    "registrationDate": "string|null",
+    "roadTaxExpiry": "string|null",
+    "threeplCompanyId": "string|null",
+    "type": "string",
+    "usualDriverId": "string|null",
+    "usualHelperId": "string|null",
+    "warehouseId": "string|null",
+    "warehouseIds": "array",
+    "widthFt": "number|null"
+   },
+   "inputLists": [
+    "warehouseIds"
+   ]
+  },
+  "PATCH /api/scm/lorries/:id": {
+   "body": [
+    "active",
+    "capacityKg",
+    "capacityLayer",
+    "capacityM3",
+    "costPerKmSen",
+    "heightFt",
+    "homeWarehouseId",
+    "inServiceDate",
+    "insuranceExpiry",
+    "isInternal",
+    "lengthFt",
+    "manufactureDate",
+    "maxRevenueSen",
+    "maxSets",
+    "model",
+    "notes",
+    "plate",
+    "purchaseDate",
+    "purchasePriceSen",
+    "puspakomExpiry",
+    "registrationDate",
+    "roadTaxExpiry",
+    "threeplCompanyId",
+    "type",
+    "usualDriverId",
+    "usualHelperId",
+    "warehouseId",
+    "warehouseIds",
+    "widthFt"
+   ],
+   "types": {
+    "active": "boolean",
+    "capacityKg": "number|null",
+    "capacityLayer": "string|null",
+    "capacityM3": "number|null",
+    "costPerKmSen": "integer|null",
+    "heightFt": "number|null",
+    "homeWarehouseId": "string|null",
+    "inServiceDate": "string|null",
+    "insuranceExpiry": "string|null",
+    "isInternal": "boolean",
+    "lengthFt": "number|null",
+    "manufactureDate": "string|null",
+    "maxRevenueSen": "integer|null",
+    "maxSets": "integer|null",
+    "model": "string|null",
+    "notes": "string|null",
+    "plate": "string",
+    "purchaseDate": "string|null",
+    "purchasePriceSen": "integer|null",
+    "puspakomExpiry": "string|null",
+    "registrationDate": "string|null",
+    "roadTaxExpiry": "string|null",
+    "threeplCompanyId": "string|null",
+    "type": "string",
+    "usualDriverId": "string|null",
+    "usualHelperId": "string|null",
+    "warehouseId": "string|null",
+    "warehouseIds": "array",
+    "widthFt": "number|null"
+   },
+   "inputLists": [
+    "warehouseIds"
+   ],
+   "before": "/api/record-reads/lorries/:id"
+  },
+  "PATCH /api/scm/lorry-capacity/lorries/:id/in-house": {
+   "before": "/api/record-reads/lorries/:id"
+  },
+  "POST /api/scm/lorry-routes/path": {
+   "tier": "never",
+   "reason": "sends the given points outside the company to a routing service, and writes nothing"
+  },
+  "PATCH /api/scm/lorry-service-records/:id": {
+   "before": "/api/record-reads/lorry-service-records/:id"
+  },
+  "POST /api/scm/maintenance-config/changes": {
+   "body": [
+    "config",
+    "effectiveFrom",
+    "notes",
+    "scope"
+   ],
+   "types": {
+    "config": "object",
+    "effectiveFrom": "string",
+    "notes": "string|null",
+    "scope": "string"
+   }
+  },
+  "POST /api/scm/maintenance-config/sofa-compartments/rename": {
+   "body": [
+    "apply",
+    "from",
+    "to"
+   ],
+   "types": {
+    "apply": "boolean",
+    "from": "string",
+    "to": "string"
+   }
+  },
+  "POST /api/scm/mfg-products/batch-import": {
+   "body": [
+    "rows"
+   ],
+   "types": {
+    "rows": "array"
+   },
+   "inputLists": [
+    "rows"
+   ]
+  },
+  "PUT /api/scm/mrp-supplier-picks/:soItemId": {
+   "before": "/api/record-reads/mfg-sales-order-items/:soItemId"
+  },
+  "POST /api/scm/personal-quick-picks": {
+   "body": [
+    "baseModel",
+    "depth",
+    "label",
+    "layout",
+    "modules",
+    "sortOrder"
+   ],
+   "types": {
+    "baseModel": "string",
+    "depth": "string",
+    "label": "string|null",
+    "layout": "object|null",
+    "modules": "array",
+    "sortOrder": "number"
+   },
+   "inputLists": [
+    "modules"
+   ]
+  },
+  "PUT /api/scm/pos-cart": {
+   "body": [
+    "lines",
+    "sourceQuoteId"
+   ],
+   "types": {
+    "lines": "array",
+    "sourceQuoteId": "string|null"
+   }
+  },
+  "PUT /api/scm/pos-pools/sofa-combos/:id": {
+   "before": "/api/record-reads/pos-sofa-combos/:id"
+  },
+  "POST /api/scm/product-models/:id/generate-skus": {
+   "body": [
+    "codes",
+    "rows"
+   ],
+   "types": {
+    "codes": "array",
+    "rows": "array"
+   },
+   "inputLists": [
+    "codes"
+   ],
+   "newLists": [
+    "rows"
+   ]
+  },
+  "POST /api/scm/products": {
+   "body": [
+    "bundles",
+    "categoryId",
+    "compartments",
+    "depthOptions",
+    "detail",
+    "fabrics",
+    "flatPrice",
+    "imgKey",
+    "includedAddons",
+    "lowAt",
+    "name",
+    "pricingKind",
+    "reclinerUpgradePrice",
+    "seatUpgradeFootrest",
+    "seatUpgradeLabel",
+    "seriesId",
+    "sizeDisplay",
+    "sizes",
+    "sku",
+    "stock",
+    "thumbKey",
+    "visible"
+   ],
+   "types": {
+    "bundles": "array",
+    "categoryId": "string",
+    "compartments": "array",
+    "depthOptions": "string|null",
+    "detail": "string|null",
+    "fabrics": "array",
+    "flatPrice": "integer",
+    "imgKey": "string|null",
+    "includedAddons": "array",
+    "lowAt": "integer",
+    "name": "string",
+    "pricingKind": "string",
+    "reclinerUpgradePrice": "integer",
+    "seatUpgradeFootrest": "boolean",
+    "seatUpgradeLabel": "string|null",
+    "seriesId": "string|null",
+    "sizeDisplay": "string|null",
+    "sizes": "array",
+    "sku": "string",
+    "stock": "integer",
+    "thumbKey": "string|null",
+    "visible": "boolean"
+   },
+   "inputLists": [
+    "includedAddons"
+   ],
+   "newLists": [
+    "bundles",
+    "compartments",
+    "fabrics",
+    "sizes"
+   ]
+  },
+  "PATCH /api/scm/pwp-rules/:id": {
+   "before": "/api/record-reads/pwp-rules/:id"
+  },
+  "POST /api/scm/saved-locations": {
+   "body": [
+    "address1",
+    "address2",
+    "city",
+    "contactName",
+    "contactPhone",
+    "isActive",
+    "name",
+    "notes",
+    "postcode",
+    "state"
+   ],
+   "types": {
+    "address1": "string|null",
+    "address2": "string|null",
+    "city": "string|null",
+    "contactName": "string|null",
+    "contactPhone": "string|null",
+    "isActive": "boolean",
+    "name": "string",
+    "notes": "string|null",
+    "postcode": "string|null",
+    "state": "string|null"
+   }
+  },
+  "PATCH /api/scm/saved-locations/:id": {
+   "before": "/api/record-reads/saved-locations/:id"
+  },
+  "PATCH /api/scm/so-dropdown-options/:id": {
+   "before": "/api/record-reads/so-dropdown-options/:id"
+  },
+  "PATCH /api/scm/so-settings/:key": {
+   "before": "/api/record-reads/so-settings/:key"
+  },
+  "POST /api/scm/sofa-combos": {
+   "body": [
+    "baseModel",
+    "customerId",
+    "defaultFreeGifts",
+    "effectiveFrom",
+    "label",
+    "modules",
+    "notes",
+    "pricesByHeight",
+    "pwpPricesByHeight",
+    "sellingPricesByHeight",
+    "supplierId",
+    "tier"
+   ],
+   "types": {
+    "baseModel": "string",
+    "customerId": "string|null",
+    "defaultFreeGifts": "array",
+    "effectiveFrom": "string",
+    "label": "string|null",
+    "modules": "array",
+    "notes": "string|null",
+    "pricesByHeight": "object",
+    "pwpPricesByHeight": "object",
+    "sellingPricesByHeight": "object",
+    "supplierId": "string|null",
+    "tier": "string|null"
+   },
+   "inputLists": [
+    "defaultFreeGifts",
+    "modules"
+   ]
+  },
+  "PUT /api/scm/sofa-combos/:id": {
+   "body": [
+    "defaultFreeGifts",
+    "effectiveFrom",
+    "label",
+    "notes",
+    "pricesByHeight",
+    "pwpPricesByHeight",
+    "sellingPricesByHeight",
+    "supplierId"
+   ],
+   "types": {
+    "defaultFreeGifts": "array",
+    "effectiveFrom": "string",
+    "label": "string|null",
+    "notes": "string|null",
+    "pricesByHeight": "object",
+    "pwpPricesByHeight": "object",
+    "sellingPricesByHeight": "object",
+    "supplierId": "string|null"
+   },
+   "inputLists": [
+    "defaultFreeGifts"
+   ],
+   "before": "/api/record-reads/sofa-combo-pricing/:id"
+  },
+  "POST /api/scm/sofa-combos/apply": {
+   "body": [
+    "items"
+   ],
+   "types": {
+    "items": "array"
+   },
+   "inputLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/sofa-combos/recompose": {
+   "body": [
+    "baseModel",
+    "from",
+    "label",
+    "notes",
+    "supplierId",
+    "to"
+   ],
+   "types": {
+    "baseModel": "string",
+    "from": "array",
+    "label": "string|null",
+    "notes": "string|null",
+    "supplierId": "string|null",
+    "to": "array"
+   },
+   "inputLists": [
+    "from",
+    "to"
+   ]
+  },
+  "POST /api/scm/sofa-quick-picks": {
+   "body": [
+    "baseModel",
+    "depth",
+    "label",
+    "layout",
+    "modules",
+    "sortOrder"
+   ],
+   "types": {
+    "baseModel": "string",
+    "depth": "string",
+    "label": "string|null",
+    "layout": "object|null",
+    "modules": "array",
+    "sortOrder": "number"
+   },
+   "inputLists": [
+    "modules"
+   ]
+  },
+  "PATCH /api/scm/special-addons/:id": {
+   "before": "/api/record-reads/special-addons/:id"
+  },
+  "PUT /api/scm/state-warehouse-mappings/:state": {
+   "before": "/api/record-reads/state-warehouse-mappings/:state"
+  },
+  "POST /api/scm/stock-takes": {
+   "body": [
+    "assigneeStaffId",
+    "assigneeStaffIds",
+    "blind",
+    "nonzeroOnly",
+    "notes",
+    "scopeType",
+    "scopeValue",
+    "takeDate",
+    "warehouseId"
+   ],
+   "types": {
+    "assigneeStaffId": "string",
+    "assigneeStaffIds": "array",
+    "blind": "boolean",
+    "nonzeroOnly": "boolean",
+    "notes": "string|null",
+    "scopeType": "string",
+    "scopeValue": "string|null",
+    "takeDate": "string",
+    "warehouseId": "string"
+   },
+   "inputLists": [
+    "assigneeStaffIds"
+   ]
+  },
+  "PATCH /api/scm/stock-takes/:id": {
+   "body": [
+    "assigneeStaffId",
+    "assigneeStaffIds",
+    "notes"
+   ],
+   "types": {
+    "assigneeStaffId": "string",
+    "assigneeStaffIds": "array",
+    "notes": "string|null"
+   },
+   "inputLists": [
+    "assigneeStaffIds"
+   ]
+  },
+  "POST /api/scm/stock-transfers": {
+   "body": [
+    "fromWarehouseId",
+    "items",
+    "needsDelivery",
+    "notes",
+    "status",
+    "toWarehouseId",
+    "transferDate"
+   ],
+   "types": {
+    "fromWarehouseId": "string",
+    "items": "array",
+    "needsDelivery": "boolean",
+    "notes": "string|null",
+    "status": "string",
+    "toWarehouseId": "string",
+    "transferDate": "string"
+   },
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/threepl-companies": {
+   "body": [
+    "address",
+    "city",
+    "contactName",
+    "contactPhone",
+    "email",
+    "isActive",
+    "name",
+    "notes",
+    "officePhone",
+    "postcode",
+    "registrationNo",
+    "state",
+    "supplierId"
+   ],
+   "types": {
+    "address": "string|null",
+    "city": "string|null",
+    "contactName": "string|null",
+    "contactPhone": "string|null",
+    "email": "string|null",
+    "isActive": "boolean",
+    "name": "string",
+    "notes": "string|null",
+    "officePhone": "string|null",
+    "postcode": "string|null",
+    "registrationNo": "string|null",
+    "state": "string|null",
+    "supplierId": "string|null"
+   }
+  },
+  "PATCH /api/scm/threepl-companies/:id": {
+   "before": "/api/record-reads/threepl-companies/:id"
+  },
+  "POST /api/scm/trips/:id/location": {
+   "tier": "never",
+   "reason": "the crew phone's own GPS ping (device telemetry): a proposed ping would be a made-up location"
+  },
+  "PATCH /api/scm/venues/:id": {
+   "before": "/api/record-reads/project-venues/:id"
+  },
+  "POST /api/scm/warehouse/racks": {
+   "body": [
+    "allWarehouses",
+    "alsoSiblingCompanies",
+    "count",
+    "levels",
+    "notes",
+    "position",
+    "prefix",
+    "rack",
+    "reserved",
+    "series",
+    "warehouseId",
+    "warehouseIds",
+    "zone"
+   ],
+   "types": {
+    "allWarehouses": "boolean",
+    "alsoSiblingCompanies": "boolean",
+    "count": "number",
+    "levels": "number",
+    "notes": "string|null",
+    "position": "string|null",
+    "prefix": "string",
+    "rack": "string",
+    "reserved": "boolean",
+    "series": "string|null",
+    "warehouseId": "string",
+    "warehouseIds": "array",
+    "zone": "string|null"
+   },
+   "inputLists": [
+    "warehouseIds"
+   ]
+  },
+  "PATCH /api/scm/warehouse/racks/:id": {
+   "before": "/api/record-reads/warehouse-racks/:id"
   }
  }
 }

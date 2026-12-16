@@ -501,7 +501,11 @@ export const BINARY_KEY = /base64|b64|^signature/i;
 
 /** The route with every binary or signature key taken out of its catalogued body. */
 export function withoutBinaryKeys(entry) {
-  return Array.isArray(entry.body) ? { ...entry, body: entry.body.filter((k) => !BINARY_KEY.test(k)) } : entry;
+  if (!Array.isArray(entry.body)) return entry;
+  const out = { ...entry, body: entry.body.filter((k) => !BINARY_KEY.test(k)) };
+  if (entry.types) out.types = Object.fromEntries(Object.entries(entry.types).filter(([k]) => !BINARY_KEY.test(k)));
+  if (entry.requireKeys) out.requireKeys = entry.requireKeys.filter((k) => !BINARY_KEY.test(k));
+  return out;
 }
 
 /** Apply the reviewed overrides file on top of the generated facts. */
@@ -515,7 +519,7 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "review", "opensKeys", "inList", "newLists", "requireAll"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   const hard = hardNever(out);
   if (hard) {

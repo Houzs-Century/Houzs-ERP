@@ -256,7 +256,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
     const check: ListCheck | undefined = route.listKeys?.[at];
     if (!check) {
       const top = at.split(/[.[]/)[0];
-      if (!route.listKeys?.[top] && route.newLists?.includes(top)) continue;
+      if (!route.listKeys?.[top] && (route.newLists?.includes(top) || route.inputLists?.includes(top))) continue;
       return route.listKeys
         ? `${at} is a list this route replaces, and it is not one the AI can check entry by entry. Do it in the ERP.`
         : `${at}: the AI may send a list only where a reviewed check shows no existing row is dropped (or the list is new content), and this route has none. Do it in the ERP.`;
@@ -359,7 +359,24 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   if (route.body === null) return keys.length ? `This route's fields are not catalogued yet, so the AI cannot send them (${route.method} ${route.path}). Do it in the ERP.` : null;
   const unknown = keys.filter((k) => !route.body?.includes(k));
   if (unknown.length) return `This route does not read ${unknown.join(", ")}. Fields it takes: ${route.body.length ? route.body.join(", ") : "none"}.`;
+  const wrong = keys.find((k) => route.types?.[k] !== undefined && !typeFits(route.types[k], obj(body)[k]));
+  if (wrong) return `${wrong} must be ${route.types?.[wrong]?.split("|").join(" or ")}.`;
+  const left = (route.requireKeys ?? []).filter((k) => !(k in obj(body)));
+  if (left.length) return `Through the AI this route needs every field, because a field left out is reset: missing ${left.join(", ")}. Read the current values first and send them all.`;
   return null;
+}
+
+/** Does a body value fit a catalogued type such as "string|null", "integer", "array"? */
+export function typeFits(type: string, v: unknown): boolean {
+  return type.split("|").some((t) => {
+    const want = t.trim();
+    if (want === "null") return v === null;
+    if (want === "array") return Array.isArray(v);
+    if (want === "object") return v !== null && typeof v === "object" && !Array.isArray(v);
+    if (want === "integer") return Number.isInteger(v);
+    if (want === "number") return typeof v === "number" && Number.isFinite(v);
+    return typeof v === want;
+  });
 }
 
 const snake = (k: string): string => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
