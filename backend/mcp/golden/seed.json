@@ -1,0 +1,1020 @@
+{
+ "note": "Synthetic ZZTEST data for the golden exam (no real rows). Today is 2026-12-20 in Malaysia. Each route answers as the ERP would for the person; filters lists by the query keys named in filters.",
+ "now": "2026-12-20T02:00:00Z",
+ "principals": {
+  "admin": {
+   "label": "Admin (sees everything)",
+   "deny": [],
+   "money": "all"
+  },
+  "sales": {
+   "label": "Sales executive (no finance, POS, HR or purchasing; no cost or margin)",
+   "deny": [
+    "/api/scm/accounting/",
+    "/api/scm/unbilled-deliveries",
+    "/api/pos-admin/",
+    "/api/hr/",
+    "/api/scm/mfg-purchase-orders",
+    "/api/scm/mfg-products"
+   ],
+   "money": "none"
+  }
+ },
+ "routes": {
+  "/api/scm/reports/fair-report": {
+   "variants": [
+    {
+     "when": {
+      "date_from": "2026-12-01"
+     },
+     "body": {
+      "rows": [
+       {
+        "venue": "ZZTEST PJ",
+        "so_date": "2026-12-03",
+        "amount_sen": 250000,
+        "branding": "ZZBRAND",
+        "salesperson": "ZZTEST Ali",
+        "state": "Selangor"
+       },
+       {
+        "venue": "zztest pj",
+        "so_date": "2026-12-10",
+        "amount_sen": 150000,
+        "branding": "ZZBRAND",
+        "salesperson": "ZZTEST Mei",
+        "state": "Selangor"
+       },
+       {
+        "venue": "ZZTEST KL",
+        "so_date": "2026-12-18",
+        "amount_sen": 100000,
+        "branding": "ZZBRAND",
+        "salesperson": "ZZTEST Ali",
+        "state": "Kuala Lumpur"
+       }
+      ],
+      "summary": {
+       "orders": 3,
+       "total_amount_sen": 500000,
+       "total_selling_sen": 450000,
+       "total_service_rev_sen": 50000,
+       "total_balance_sen": 120000,
+       "below_deposit_count": 1,
+       "tender_totals": {
+        "Cash": 100000,
+        "Merchant": 200000
+       }
+      }
+     }
+    },
+    {
+     "when": {
+      "date_from": "2026-11-01"
+     },
+     "body": {
+      "rows": [
+       {
+        "venue": "ZZTEST PJ",
+        "so_date": "2026-11-05",
+        "amount_sen": 200000,
+        "branding": "ZZBRAND",
+        "salesperson": "ZZTEST Ali",
+        "state": "Selangor"
+       }
+      ],
+      "summary": {
+       "orders": 1,
+       "total_amount_sen": 200000,
+       "total_selling_sen": 200000,
+       "total_service_rev_sen": 0,
+       "total_balance_sen": 0,
+       "below_deposit_count": 0,
+       "tender_totals": {}
+      }
+     }
+    },
+    {
+     "body": {
+      "rows": [],
+      "summary": {}
+     }
+    }
+   ]
+  },
+  "/api/scm/sales-analysis": {
+   "body": {
+    "monthly": [
+     {
+      "month": "2026-11",
+      "orders": 1,
+      "revenueSen": 200000
+     },
+     {
+      "month": "2026-12",
+      "orders": 3,
+      "revenueSen": 500000
+     }
+    ],
+    "products": {
+     "byCategory": {}
+    }
+   }
+  },
+  "/api/scm/logistic-overview": {
+   "variants": [
+    {
+     "when": {
+      "from": "2026-12-01"
+     },
+     "body": {
+      "period": {
+       "doCount": 4,
+       "doAmountSen": 320000,
+       "podClosed": 3,
+       "byRegion": [
+        {
+         "region": "ZZ Central",
+         "orders": 4,
+         "amountSen": 320000
+        }
+       ],
+       "byLorry": [],
+       "days": []
+      },
+      "doNotClosed": {
+       "count": 1,
+       "amountSen": 40000
+      },
+      "doNoCost": {
+       "count": 0,
+       "amountSen": 0
+      },
+      "soNoProcessing": {
+       "count": 0,
+       "oldestDays": 0
+      },
+      "deliveredOwing": {
+       "count": 2,
+       "balanceSen": 45000,
+       "oldestDays": 12
+      },
+      "deliveredOwingOver30": {
+       "count": 0,
+       "balanceSen": 0
+      },
+      "months": []
+     }
+    },
+    {
+     "body": {
+      "period": {
+       "doCount": 2,
+       "doAmountSen": 100000,
+       "podClosed": 2
+      }
+     }
+    }
+   ]
+  },
+  "/api/pos-admin/events": {
+   "body": {
+    "data": [
+     {
+      "project_id": 11,
+      "name": "ZZTEST Fair",
+      "status": "ON GOING",
+      "start_date": "2026-12-01",
+      "end_date": "2026-12-31"
+     }
+    ]
+   }
+  },
+  "/api/pos-admin/report": {
+   "variants": [
+    {
+     "when": {
+      "from": "2026-12-01"
+     },
+     "body": {
+      "totals": {
+       "bills": 7,
+       "net_sen": 84000,
+       "return_sen": 0,
+       "void_count": 1,
+       "by_method": [],
+       "by_item": []
+      }
+     }
+    },
+    {
+     "body": {
+      "totals": {
+       "bills": 0,
+       "net_sen": 0
+      },
+      "by_day": []
+     }
+    }
+   ]
+  },
+  "/api/assr/summary": {
+   "body": {
+    "active_count": 5,
+    "pending_review_count": 1,
+    "breach_count": 2,
+    "aging_count": 3,
+    "avg_e2e_days": 6.5,
+    "by_stage": []
+   }
+  },
+  "/api/assr": {
+   "list": "data",
+   "filters": {
+    "search": [
+     "customer_name"
+    ],
+    "from": "complained_date",
+    "to": "complained_date",
+    "exclude_stage": "stage"
+   },
+   "rows": [
+    {
+     "id": 1,
+     "assr_no": "ZZ-A1",
+     "stage": "repair",
+     "customer_name": "ZZTEST Tan",
+     "complained_date": "2026-12-02",
+     "issue_category": "Fabric",
+     "location": "ZZTEST PJ",
+     "deadline_at": "2026-12-10"
+    },
+    {
+     "id": 2,
+     "assr_no": "ZZ-A2",
+     "stage": "qc",
+     "customer_name": "ZZTEST Lim",
+     "complained_date": "2026-12-05",
+     "issue_category": "Frame",
+     "location": "ZZTEST PJ",
+     "deadline_at": "2026-12-12"
+    },
+    {
+     "id": 3,
+     "assr_no": "ZZ-A3",
+     "stage": "completed",
+     "customer_name": "ZZTEST Wong",
+     "complained_date": "2026-12-06",
+     "issue_category": "Fabric",
+     "location": "ZZTEST KL",
+     "deadline_at": "2026-12-30"
+    },
+    {
+     "id": 4,
+     "assr_no": "ZZ-A4",
+     "stage": "pickup",
+     "customer_name": "ZZTEST Tan",
+     "complained_date": "2026-12-15",
+     "issue_category": "Delivery",
+     "location": "ZZTEST KL",
+     "deadline_at": "2026-12-28"
+    },
+    {
+     "id": 5,
+     "assr_no": "ZZ-A5",
+     "stage": "repair",
+     "customer_name": "ZZTEST Goh",
+     "complained_date": "2026-11-20",
+     "issue_category": "Fabric",
+     "location": "ZZTEST PJ",
+     "deadline_at": "2026-12-30"
+    },
+    {
+     "id": 6,
+     "assr_no": "ZZ-A6",
+     "stage": "voided",
+     "customer_name": "ZZTEST Goh",
+     "complained_date": "2026-11-10",
+     "issue_category": "Frame",
+     "location": "ZZTEST PJ",
+     "deadline_at": "2026-11-30"
+    }
+   ]
+  },
+  "/api/assr/metrics/drill": {
+   "variants": [
+    {
+     "when": {
+      "metric": "breach_now"
+     },
+     "body": {
+      "cases": [
+       {
+        "id": 1,
+        "assr_no": "ZZ-A1",
+        "stage": "repair",
+        "priority": "high",
+        "customer_name": "ZZTEST Tan",
+        "deadline_at": "2026-12-10"
+       },
+       {
+        "id": 2,
+        "assr_no": "ZZ-A2",
+        "stage": "qc",
+        "priority": "normal",
+        "customer_name": "ZZTEST Lim",
+        "deadline_at": "2026-12-12"
+       }
+      ]
+     }
+    },
+    {
+     "body": {
+      "cases": [
+       {
+        "id": 1,
+        "stage": "repair"
+       },
+       {
+        "id": 4,
+        "stage": "pickup"
+       },
+       {
+        "id": 5,
+        "stage": "repair"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "/api/assr/my-cases": {
+   "body": {
+    "cases": [
+     {
+      "id": 4,
+      "assr_no": "ZZ-A4",
+      "stage": "pickup",
+      "customer_name": "ZZTEST Tan",
+      "deadline_at": "2026-12-28"
+     }
+    ]
+   }
+  },
+  "/api/hr/attendance": {
+   "body": {
+    "date": "2026-12-20",
+    "rows": [
+     {
+      "employee": {
+       "name": "ZZTEST Staff 1",
+       "status": "ACTIVE",
+       "department": "ZZ Sales"
+      },
+      "day": {
+       "status": "PRESENT",
+       "lateMin": 0
+      }
+     },
+     {
+      "employee": {
+       "name": "ZZTEST Staff 2",
+       "status": "ACTIVE",
+       "department": "ZZ Sales"
+      },
+      "day": {
+       "status": "PRESENT",
+       "lateMin": 15
+      }
+     },
+     {
+      "employee": {
+       "name": "ZZTEST Staff 3",
+       "status": "ACTIVE",
+       "department": "ZZ Ops"
+      },
+      "day": {
+       "status": "ANNUAL_LEAVE"
+      }
+     },
+     {
+      "employee": {
+       "name": "ZZTEST Staff 4",
+       "status": "ACTIVE",
+       "department": "ZZ Ops"
+      },
+      "day": {
+       "status": "ABSENT"
+      }
+     },
+     {
+      "employee": {
+       "name": "ZZTEST Staff 5",
+       "status": "ACTIVE",
+       "department": "ZZ Ops"
+      },
+      "day": null
+     },
+     {
+      "employee": {
+       "name": "ZZTEST Staff 6",
+       "status": "ACTIVE",
+       "department": "ZZ Ops"
+      },
+      "day": {
+       "status": "REST_DAY"
+      }
+     }
+    ]
+   }
+  },
+  "/api/badge-counts": {
+   "body": {
+    "counts": {}
+   }
+  },
+  "/api/scm/mfg-sales-orders/mine": {
+   "body": {
+    "salesOrders": [
+     {
+      "id": "ZZ-SO-11",
+      "doc_no": "ZZ-SO-11",
+      "status": "CONFIRMED",
+      "debtor_name": "ZZTEST Tan",
+      "agent": "ZZTEST Ali",
+      "so_date": "2026-12-02",
+      "customer_delivery_date": "2026-12-15",
+      "local_total_sen": 300000,
+      "balance_sen_live": 100000
+     },
+     {
+      "id": "ZZ-SO-13",
+      "doc_no": "ZZ-SO-13",
+      "status": "READY_TO_SHIP",
+      "debtor_name": "ZZTEST Tan",
+      "agent": "ZZTEST Ali",
+      "so_date": "2026-12-08",
+      "customer_delivery_date": "2026-12-23",
+      "local_total_sen": 150000,
+      "balance_sen_live": 0
+     },
+     {
+      "id": "ZZ-SO-18",
+      "doc_no": "ZZ-SO-18",
+      "status": "CONFIRMED",
+      "debtor_name": "ZZTEST Lee",
+      "agent": "ZZTEST Ali",
+      "so_date": "2026-12-09",
+      "customer_delivery_date": "2027-01-30",
+      "local_total_sen": 70000,
+      "balance_sen_live": 0
+     }
+    ]
+   }
+  },
+  "/api/attendance/leave": {
+   "body": {
+    "pending": [
+     {
+      "employeeName": "ZZTEST Staff 1",
+      "leaveStatus": "PENDING",
+      "startDate": "2026-12-28",
+      "endDate": "2026-12-29"
+     }
+    ]
+   }
+  },
+  "/api/announcements/banner": {
+   "body": {
+    "data": [
+     {
+      "id": 1,
+      "title": "ZZTEST notice A"
+     },
+     {
+      "id": 2,
+      "title": "ZZTEST notice B"
+     }
+    ],
+    "ackedIds": [
+     2
+    ]
+   }
+  },
+  "/api/scm/mfg-purchase-orders": {
+   "list": "purchaseOrders",
+   "filters": {
+    "status": "group"
+   },
+   "rows": [
+    {
+     "id": "1",
+     "po_number": "ZZ-PO-1",
+     "group": "outstanding",
+     "status": "SUBMITTED",
+     "expected_at": "2026-12-10",
+     "total_sen": 100000,
+     "supplier": {
+      "name": "ZZTEST Supplier A"
+     },
+     "lines": [
+      {
+       "qty": 10,
+       "remaining_qty": 10,
+       "unit_cost_sen": 10000,
+       "location": "ZZ WH"
+      }
+     ]
+    },
+    {
+     "id": "2",
+     "po_number": "ZZ-PO-2",
+     "group": "outstanding",
+     "status": "PARTIALLY_RECEIVED",
+     "expected_at": "2026-12-15",
+     "total_sen": 50000,
+     "supplier": {
+      "name": "ZZTEST Supplier B"
+     },
+     "lines": [
+      {
+       "qty": 5,
+       "remaining_qty": 2,
+       "unit_cost_sen": 10000,
+       "location": "ZZ WH"
+      }
+     ]
+    },
+    {
+     "id": "3",
+     "po_number": "ZZ-PO-3",
+     "group": "outstanding",
+     "status": "SUBMITTED",
+     "expected_at": "2026-12-25",
+     "total_sen": 30000,
+     "supplier": {
+      "name": "ZZTEST Supplier A"
+     },
+     "lines": [
+      {
+       "qty": 4,
+       "remaining_qty": 4,
+       "unit_cost_sen": 7500,
+       "location": "ZZ PJ"
+      }
+     ]
+    },
+    {
+     "id": "9",
+     "po_number": "ZZ-PO-9",
+     "group": "received",
+     "status": "RECEIVED",
+     "expected_at": "2026-11-01",
+     "received_at": "2026-11-05",
+     "total_sen": 20000,
+     "supplier": {
+      "name": "ZZTEST Supplier A"
+     },
+     "lines": []
+    },
+    {
+     "id": "8",
+     "po_number": "ZZ-PO-8",
+     "group": "received",
+     "status": "RECEIVED",
+     "expected_at": "2026-11-10",
+     "received_at": "2026-11-09",
+     "total_sen": 20000,
+     "supplier": {
+      "name": "ZZTEST Supplier B"
+     },
+     "lines": []
+    }
+   ]
+  },
+  "/api/scm/accounting/ap-aging": {
+   "body": {
+    "asOf": "2026-12-20",
+    "totals": {
+     "balanceSen": 350000,
+     "unappliedSen": -20000,
+     "cells": [
+      200000,
+      0,
+      0,
+      170000,
+      0
+     ]
+    },
+    "rows": [
+     {
+      "name": "ZZTEST Supplier A",
+      "balanceSen": 370000,
+      "unappliedSen": -20000,
+      "unapplied": [
+       {
+        "docNo": "ZZ-PV-1"
+       }
+      ],
+      "items": [
+       {
+        "docNo": "ZZ-PI-1",
+        "dueDate": "2026-12-01",
+        "openSen": 200000
+       },
+       {
+        "docNo": "ZZ-PI-2",
+        "dueDate": "2026-12-24",
+        "openSen": 170000
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "/api/scm/accounting/ar-aging": {
+   "body": {
+    "asOf": "2026-12-20",
+    "totals": {
+     "balanceSen": 600000,
+     "unappliedSen": 0,
+     "cells": [
+      350000,
+      250000,
+      0,
+      0,
+      0
+     ]
+    },
+    "rows": [
+     {
+      "name": "ZZTEST Tan",
+      "balanceSen": 600000,
+      "items": [
+       {
+        "docNo": "ZZ-INV-1",
+        "dueDate": "2026-11-30",
+        "openSen": 250000
+       },
+       {
+        "docNo": "ZZ-INV-2",
+        "dueDate": "2027-01-15",
+        "openSen": 350000
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "/api/scm/unbilled-deliveries": {
+   "body": {
+    "as_of": "2026-12-20",
+    "rows": [
+     {
+      "do_number": "ZZ-DO-61",
+      "so_doc_no": "ZZ-SO-16",
+      "debtor_name": "ZZTEST Tan",
+      "salesperson": "ZZTEST Ali",
+      "unbilled_sen": 80000,
+      "age_days": 40,
+      "do_date": "2026-11-10"
+     },
+     {
+      "do_number": "ZZ-DO-62",
+      "so_doc_no": "ZZ-SO-12",
+      "debtor_name": "ZZTEST Lim",
+      "salesperson": "ZZTEST Mei",
+      "unbilled_sen": 30000,
+      "age_days": 5,
+      "do_date": "2026-12-15"
+     }
+    ],
+    "totals": {
+     "rows": 2,
+     "unbilled_sen": 110000
+    },
+    "buckets": [
+     {
+      "label": "0-30 days",
+      "rows": 1,
+      "unbilled_sen": 30000
+     },
+     {
+      "label": "31-60 days",
+      "rows": 1,
+      "unbilled_sen": 80000
+     }
+    ]
+   }
+  },
+  "/api/scm/mfg-sales-orders": {
+   "list": "salesOrders",
+   "filters": {
+    "status": "status",
+    "q": [
+     "debtor_name"
+    ],
+    "from": "so_date"
+   },
+   "rows": [
+    {
+     "id": "ZZ-SO-11",
+     "doc_no": "ZZ-SO-11",
+     "status": "CONFIRMED",
+     "debtor_name": "ZZTEST Tan",
+     "agent": "ZZTEST Ali",
+     "so_date": "2026-12-02",
+     "customer_delivery_date": "2026-12-15",
+     "local_total_sen": 300000,
+     "balance_sen_live": 100000
+    },
+    {
+     "id": "ZZ-SO-12",
+     "doc_no": "ZZ-SO-12",
+     "status": "IN_PRODUCTION",
+     "debtor_name": "ZZTEST Lim",
+     "agent": "ZZTEST Ali",
+     "so_date": "2026-12-05",
+     "customer_delivery_date": "2026-12-18",
+     "local_total_sen": 200000,
+     "balance_sen_live": 0
+    },
+    {
+     "id": "ZZ-SO-13",
+     "doc_no": "ZZ-SO-13",
+     "status": "READY_TO_SHIP",
+     "debtor_name": "ZZTEST Tan",
+     "agent": "ZZTEST Mei",
+     "so_date": "2026-12-08",
+     "customer_delivery_date": "2026-12-23",
+     "local_total_sen": 150000,
+     "balance_sen_live": 0
+    },
+    {
+     "id": "ZZ-SO-14",
+     "doc_no": "ZZ-SO-14",
+     "status": "CONFIRMED",
+     "debtor_name": "ZZTEST Wong",
+     "agent": "ZZTEST Mei",
+     "so_date": "2026-12-10",
+     "customer_delivery_date": "",
+     "local_total_sen": 90000,
+     "balance_sen_live": 0
+    },
+    {
+     "id": "ZZ-SO-15",
+     "doc_no": "ZZ-SO-15",
+     "status": "CONFIRMED",
+     "debtor_name": "ZZTEST Tan",
+     "agent": "ZZTEST Mei",
+     "so_date": "2026-11-05",
+     "customer_delivery_date": "",
+     "local_total_sen": 50000,
+     "balance_sen_live": 0
+    },
+    {
+     "id": "ZZ-SO-16",
+     "doc_no": "ZZ-SO-16",
+     "status": "DELIVERED",
+     "debtor_name": "ZZTEST Tan",
+     "agent": "ZZTEST Ali",
+     "so_date": "2026-11-02",
+     "customer_delivery_date": "2026-11-09",
+     "local_total_sen": 80000,
+     "balance_sen_live": 0
+    },
+    {
+     "id": "ZZ-SO-17",
+     "doc_no": "ZZ-SO-17",
+     "status": "IN_PRODUCTION",
+     "debtor_name": "ZZTEST Lim",
+     "agent": "ZZTEST Mei",
+     "so_date": "2026-12-12",
+     "customer_delivery_date": "2026-12-26",
+     "local_total_sen": 80000,
+     "balance_sen_live": 0
+    }
+   ]
+  },
+  "/api/scm/delivery-orders-mfg": {
+   "list": "deliveryOrders",
+   "filters": {
+    "q": [
+     "debtor_name"
+    ]
+   },
+   "rows": [
+    {
+     "id": "71",
+     "do_number": "ZZ-DO-71",
+     "so_doc_no": "ZZ-SO-13",
+     "debtor_name": "ZZTEST Tan",
+     "do_date": "2026-12-19",
+     "customer_delivery_date": "2026-12-20",
+     "status": "LOADED",
+     "driver_name": "ZZTEST Driver",
+     "vehicle": "ZZ 1",
+     "city": "Petaling Jaya",
+     "state": "Selangor"
+    },
+    {
+     "id": "72",
+     "do_number": "ZZ-DO-72",
+     "so_doc_no": "ZZ-SO-99",
+     "debtor_name": "ZZTEST Chan",
+     "do_date": "2026-12-19",
+     "customer_delivery_date": "2026-12-24",
+     "status": "PENDING"
+    }
+   ]
+  },
+  "/api/scm/inventory/products": {
+   "list": "products",
+   "filters": {
+    "search": [
+     "item_code",
+     "product_name"
+    ]
+   },
+   "rows": [
+    {
+     "item_code": "ZZ-BF-1",
+     "product_name": "ZZTEST Bedframe",
+     "category": "Bedframe",
+     "total_qty": 5,
+     "owned_qty": 4,
+     "held_qty": 1,
+     "committed_scheduled": 2,
+     "unscheduled_qty": 0,
+     "available_qty": 3,
+     "incoming_qty": 1,
+     "reserved_total": 2,
+     "movement_qty": 5
+    },
+    {
+     "item_code": "ZZ-SF-2",
+     "product_name": "ZZTEST Sofa",
+     "category": "Sofa",
+     "total_qty": 1,
+     "owned_qty": 1,
+     "committed_scheduled": 3,
+     "available_qty": -2,
+     "incoming_qty": 0,
+     "reserved_total": 3,
+     "movement_qty": 1
+    },
+    {
+     "item_code": "ZZ-MT-3",
+     "product_name": "ZZTEST Mattress",
+     "category": "Mattress",
+     "total_qty": -1,
+     "owned_qty": 0,
+     "available_qty": -1,
+     "incoming_qty": 0,
+     "reserved_total": 0,
+     "movement_qty": -1,
+     "ledger_mismatch": true
+    },
+    {
+     "item_code": "ZZ-CH-4",
+     "product_name": "ZZTEST Chair",
+     "category": "Chair",
+     "total_qty": 8,
+     "owned_qty": 8,
+     "available_qty": 8,
+     "incoming_qty": 0,
+     "reserved_total": 0,
+     "movement_qty": 8
+    }
+   ]
+  },
+  "/api/scm/inventory/warehouses": {
+   "body": {
+    "warehouses": []
+   }
+  },
+  "/api/scm/inventory/analytics": {
+   "body": {
+    "windowDays": 90,
+    "deadStock": []
+   }
+  },
+  "/api/scm/accounting/dashboard": {
+   "variants": [
+    {
+     "when": {
+      "from": "2026-11",
+      "to": "2026-11"
+     },
+     "body": {
+      "periods": [
+       {
+        "key": "2026-11",
+        "actual": {
+         "salesSen": 0,
+         "costOfSalesSen": 0,
+         "grossProfitSen": 0,
+         "expensesSen": 0,
+         "netProfitSen": 0
+        }
+       }
+      ]
+     }
+    },
+    {
+     "body": {
+      "periods": [
+       {
+        "key": "2026-11",
+        "actual": {
+         "salesSen": 0,
+         "costOfSalesSen": 0,
+         "grossProfitSen": 0,
+         "expensesSen": 0,
+         "netProfitSen": 0
+        }
+       },
+       {
+        "key": "2026-12",
+        "actual": {
+         "salesSen": 1000000,
+         "costOfSalesSen": 600000,
+         "grossProfitSen": 400000,
+         "expensesSen": 150000,
+         "netProfitSen": 250000
+        }
+       },
+       {
+        "key": "2026-10",
+        "actual": {
+         "salesSen": 800000,
+         "costOfSalesSen": 500000,
+         "grossProfitSen": 300000,
+         "expensesSen": 100000,
+         "netProfitSen": 200000
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "/api/scm/mfg-products": {
+   "body": {
+    "products": [
+     {
+      "code": "ZZ-BF-1",
+      "name": "ZZTEST Bedframe",
+      "category": "Bedframe",
+      "costAnchorState": "set",
+      "sell_price_sen": 150000
+     },
+     {
+      "code": "ZZ-SF-2",
+      "name": "ZZTEST Sofa",
+      "category": "Sofa",
+      "costAnchorState": "empty",
+      "sell_price_sen": 250000
+     },
+     {
+      "code": "ZZ-MT-3",
+      "name": "ZZTEST Mattress",
+      "category": "",
+      "costAnchorState": "set",
+      "sell_price_sen": 0
+     },
+     {
+      "code": "ZZ-SV-9",
+      "name": "ZZTEST Service",
+      "category": "SERVICE",
+      "costAnchorState": "empty"
+     }
+    ]
+   }
+  },
+  "/api/scm/mfg-sales-orders/customers": {
+   "body": {
+    "customers": [
+     {
+      "name": "ZZTEST Tan",
+      "phone": "0100000001",
+      "order_count": 4,
+      "last_order_at": "2026-12-08"
+     },
+     {
+      "name": "ZZTEST Wong",
+      "phone": "",
+      "order_count": 1,
+      "last_order_at": "2026-12-10"
+     },
+     {
+      "name": "ZZTEST Old",
+      "phone": "",
+      "order_count": 1,
+      "last_order_at": "2026-10-01"
+     }
+    ]
+   }
+  }
+ }
+}
