@@ -8,7 +8,9 @@
 // AC-BAL-SOFA-2026-08-10, AC-BAL-2026-09-07-2221), outside the display
 // warehouses and beyond what old undelivered orders still need, is stock the
 // ledger carries but the warehouse no longer has. The owner approved the list
-// lot by lot on 2026-12-16 (245 units: bedframe 131, sofa 114). The approved
+// lot by lot on 2026-12-16 (245 units); the first plan run (49772233908) found
+// 4 of them held by live orders and 9 matching an open order by fabric, so the list
+// is 232 units (bedframe 131, sofa 101). The approved
 // lots and units are data/ac-dead-clear-2026-12-16.json; nothing else is read
 // as a target.
 //
@@ -88,8 +90,13 @@ async function planAll(tx) {
       SELECT l.id, l.qty_remaining::int AS q, to_char(l.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS r,
              l.source_doc_type, l.batch_no,
              EXISTS (SELECT 1 FROM scm.mfg_sales_order_items si
+                       JOIN scm.mfg_sales_orders so ON so.company_id = si.company_id AND so.doc_no = si.doc_no
                       WHERE si.company_id = ${COMPANY} AND l.batch_no IS NOT NULL AND si.allocated_batch_no = l.batch_no
-                        AND NOT si.cancelled) AS pinned
+                        AND si.item_code = l.item_code AND NOT si.cancelled
+                        AND so.status::text IN ('CONFIRMED', 'IN_PRODUCTION', 'READY_TO_SHIP')
+                        AND NOT EXISTS (SELECT 1 FROM scm.delivery_order_items di
+                                          JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
+                                         WHERE di.so_item_id = si.id AND d.status::text NOT IN ('CANCELLED', 'DRAFT'))) AS pinned
         FROM scm.inventory_lots l
        WHERE l.company_id = ${COMPANY} AND l.warehouse_id = ${b.warehouseId} AND l.item_code = ${b.item}
          AND l.variant_key = ${b.vk} AND l.qty_remaining > 0`;
