@@ -39,18 +39,6 @@
    "clear": 1
   },
   {
-   "lotId": "3b8dba70-aebc-46b8-8d5c-547560461207",
-   "warehouse": "KL WAREHOUSE",
-   "item": "5535-1A(RHF)",
-   "clear": 1
-  },
-  {
-   "lotId": "2b101a61-969f-4d81-9ec5-8af714f7029d",
-   "warehouse": "KL WAREHOUSE",
-   "item": "5535-2A(LHF)",
-   "clear": 1
-  },
-  {
    "lotId": "5254872b-d00c-4b31-8f3a-8c284331d2c2",
    "warehouse": "KL WAREHOUSE",
    "item": "5535-2A(RHF)",
@@ -150,12 +138,6 @@
    "lotId": "8ef07112-619f-499b-beb0-e2dff62d83d8",
    "warehouse": "KL WAREHOUSE",
    "item": "8030-CNR",
-   "clear": 1
-  },
-  {
-   "lotId": "bb7544ad-10b6-476f-8cb9-3bbd49a12187",
-   "warehouse": "KL WAREHOUSE",
-   "item": "8030-Console",
    "clear": 1
   },
   {
@@ -357,12 +339,6 @@
    "clear": 1
   },
   {
-   "lotId": "4a01da75-564a-4efa-bc27-2fd1552084da",
-   "warehouse": "KL WAREHOUSE",
-   "item": "9028-2A(LHF)",
-   "clear": 1
-  },
-  {
    "lotId": "708e7668-2693-4d2a-a3f5-6f738f43316c",
    "warehouse": "KL WAREHOUSE",
    "item": "9028-2A(LHF)",
@@ -370,12 +346,6 @@
   },
   {
    "lotId": "13dccfd7-3557-4f57-b1b1-1e23ef300cc0",
-   "warehouse": "KL WAREHOUSE",
-   "item": "9028-2A(RHF)",
-   "clear": 1
-  },
-  {
-   "lotId": "329f8655-f4df-49e8-aa4f-57cbf5957cb1",
    "warehouse": "KL WAREHOUSE",
    "item": "9028-2A(RHF)",
    "clear": 1
@@ -405,12 +375,6 @@
    "clear": 1
   },
   {
-   "lotId": "cd5872c7-140b-4c0e-921d-852b254bfb6e",
-   "warehouse": "KL WAREHOUSE",
-   "item": "9028-L(LHF)",
-   "clear": 1
-  },
-  {
    "lotId": "547ebbcb-6d8d-473b-8f03-e0644f5b304e",
    "warehouse": "KL WAREHOUSE",
    "item": "9028-L(RHF)",
@@ -424,12 +388,6 @@
   },
   {
    "lotId": "660544a4-a414-49ce-9bc2-77b0ba77b662",
-   "warehouse": "KL WAREHOUSE",
-   "item": "9028-L(RHF)",
-   "clear": 1
-  },
-  {
-   "lotId": "6ca60c8c-e637-4063-a95a-cc0c55f6d654",
    "warehouse": "KL WAREHOUSE",
    "item": "9028-L(RHF)",
    "clear": 1
@@ -478,12 +436,6 @@
   },
   {
    "lotId": "ac6057d3-50d1-4777-84bb-b62a343d5696",
-   "warehouse": "KL WAREHOUSE",
-   "item": "9058-1A(RHF)",
-   "clear": 1
-  },
-  {
-   "lotId": "b2769361-a7e2-4147-b174-ac2574aae953",
    "warehouse": "KL WAREHOUSE",
    "item": "9058-1A(RHF)",
    "clear": 1
@@ -738,12 +690,6 @@
    "lotId": "75ca152c-d61f-4826-aedf-e4eb57291f50",
    "warehouse": "PG WAREHOUSE",
    "item": "5527-1A(LHF)",
-   "clear": 1
-  },
-  {
-   "lotId": "d936f361-7812-4ee1-b440-0a9c15bb6fad",
-   "warehouse": "PG WAREHOUSE",
-   "item": "5527-1A(RHF)",
    "clear": 1
   },
   {
@@ -1263,5 +1209,5 @@
    "clear": 2
   }
  ],
- "excluded": "4 units held by live orders HC-SO-011660 (9058-1B(LHF), 9058-2A(RHF), 9058-CNR) and HC-SO-002311 (8030-2S), found by the plan run 49772233908. 9 units matching open unbound orders by fabric were shown to the owner, who chose to clear them too (none bound to a live order, none with a DS number)."
+ "excluded": "4 units held by live orders HC-SO-011660 (9058-1B(LHF), 9058-2A(RHF), 9058-CNR) and HC-SO-002311 (8030-2S), found by the plan run 49772233908; 9 units whose item, warehouse and fabric match an open order line (HC-SO-011756, 012453, 012048, 2612-018, 003196, 011885, 2611-087): the owner ruled a matching spec means the goods were made for that order, so they stay and get bound to it"
 }
