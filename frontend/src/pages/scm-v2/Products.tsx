@@ -77,7 +77,8 @@ import { SkeletonRows } from '../../vendor/scm/components/Skeleton';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
 import { usePrompt } from '../../vendor/scm/components/PromptDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
-import { BlockerLinks } from '../../vendor/scm/components/BlockerLinks';
+import { FailureGroups } from '../../vendor/scm/components/BlockerLinks';
+import { groupSaveFailures } from '../../vendor/scm/lib/save-blocker';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { FabricsTable } from '../../vendor/scm/components/FabricsTable';
@@ -240,12 +241,7 @@ const SkuMasterTab = () => {
       title: `Saved ${savedIds.length} of ${plural(total)}. ${failures.length} not saved.`,
       body: (
         <>
-          {failures.slice(0, 5).map((f) => (
-            <div key={f.id}>
-              {`· ${rowsByIdRef.current.get(f.id)?.code ?? f.id}: ${f.links.length > 0 ? f.message : f.message.slice(0, 160)}`}
-              <BlockerLinks links={f.links} />
-            </div>
-          ))}
+          <FailureGroups groups={groupSaveFailures(failures, (id) => rowsByIdRef.current.get(id)?.code ?? id)} />
           {'\nThe changes that did not save are still on screen. Fix them and press Save again, or Cancel to drop them.'}
         </>
       ),

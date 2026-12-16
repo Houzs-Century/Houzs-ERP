@@ -5,7 +5,7 @@ import { mfgCategoryLabel, type MfgProductRow, type SeatHeightPrice, type SofaPr
 import styles from '../Products.module.css';
 import { modelLabelOf } from './modelLabel';
 import { fmtCostPct, parseCostPct } from '../../../vendor/scm/lib/cost-pct';
-import { blockerLinksOf, type BlockerLink } from '../../../vendor/scm/lib/save-blocker';
+import { blockerGroupOf, blockerLinksOf, type SaveFailure } from '../../../vendor/scm/lib/save-blocker';
 
 type Tier = SofaPriceTier;
 
@@ -89,8 +89,6 @@ export function stageRowEdit(
   return out;
 }
 
-export type SaveFailure = { id: string; message: string; links: BlockerLink[] };
-
 export async function saveStagedEdits(
   pending: Record<string, ProductEditPatch>,
   save: (id: string, patch: ProductEditPatch) => Promise<unknown>,
@@ -102,7 +100,13 @@ export async function saveStagedEdits(
       await save(id, patch);
       savedIds.push(id);
     } catch (e) {
-      failures.push({ id, message: e instanceof Error ? e.message : 'Something went wrong.', links: blockerLinksOf(e) });
+      failures.push({
+        id,
+        message: e instanceof Error ? e.message : 'Something went wrong.',
+        links: blockerLinksOf(e),
+        group: blockerGroupOf(e),
+        newCode: patch.code ?? null,
+      });
     }
   }
   return { savedIds, failures };

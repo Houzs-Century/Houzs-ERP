@@ -415,7 +415,7 @@ export function useUpdateMfgProductPrices() {
       }
       if (!result.ok) {
         const blocker = result.reason === 'http' ? skuSaveBlocker(result.body) : null;
-        if (blocker) throw new SaveFailedError(`Change not saved — ${blocker.message}`, blocker.links);
+        if (blocker) throw new SaveFailedError(`Change not saved — ${blocker.message}`, blocker.links, blocker.group);
         throw new Error(message(result));
       }
       return { ok: true as const, changed: 1 };
