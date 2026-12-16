@@ -11,7 +11,10 @@
    Late-open = not delivered, promised date in the period and before today. Listed on its
    own, never in the rate.
    East Malaysia and Singapore orders are left out, as on the Last Mile board
-   (`offPeninsula`); their count is reported so nothing disappears silently. */
+   (`offPeninsula`); their count is reported so nothing disappears silently.
+   Failed stops = not-delivered reports (scm.delivery_issues.not_delivered) whose
+   Malaysia report day is in the period: counted on their own and per order, never
+   in the rate (the order's own delivery day decides on time or late). */
 
 import { effectiveSoDelivery } from '../shared/effective-delivery';
 import { mytDateOf } from './my-time';
@@ -64,12 +67,14 @@ export interface OnTimeOrderIn {
   closedWithoutTime: boolean;
   region: string; offPeninsula: boolean;
   lorryId: string | null; lorry: string | null; driver: string | null;
+  failedDays: readonly string[];
 }
 
 export interface OnTimeOrderRow {
   soDocNo: string; customer: string | null; promised: string; delivered: string | null;
   daysLate: number; result: 'ON_TIME' | 'EARLY' | 'LATE' | 'LATE_OPEN';
   region: string; lorryId: string | null; lorry: string | null; driver: string | null;
+  failedAttempts: number;
 }
 
 export interface OnTimeGroup {
@@ -84,8 +89,10 @@ const pct = (good: number, all: number) => (all ? Math.round((good / all) * 1000
 /** The period's figures. PURE. */
 export function onTimeSummary(orders: readonly OnTimeOrderIn[], from: string, to: string, today: string) {
   const rows: OnTimeOrderRow[] = [];
-  let offPeninsula = 0, noPromise = 0, noDeliveryTime = 0;
+  let offPeninsula = 0, noPromise = 0, noDeliveryTime = 0, failedStops = 0;
   for (const o of orders) {
+    const failedAttempts = o.failedDays.filter((d) => d >= from && d <= to).length;
+    if (!o.offPeninsula) failedStops += failedAttempts;
     const c = classifyOnTime(o.promised, o.deliveredAt, today);
     const inPeriod = c.delivered
       ? c.delivered >= from && c.delivered <= to
@@ -95,7 +102,7 @@ export function onTimeSummary(orders: readonly OnTimeOrderIn[], from: string, to
     if (c.result === 'NO_DATE') { noPromise += 1; continue; }
     if (c.result === 'LATE_OPEN' && o.closedWithoutTime) { noDeliveryTime += 1; continue; }
     if (c.result === 'OPEN') continue;
-    rows.push({ soDocNo: o.soDocNo, customer: o.customer, promised: o.promised as string, delivered: c.delivered, daysLate: c.daysLate as number, result: c.result, region: o.region, lorryId: o.lorryId, lorry: o.lorry, driver: o.driver });
+    rows.push({ soDocNo: o.soDocNo, customer: o.customer, promised: o.promised as string, delivered: c.delivered, daysLate: c.daysLate as number, result: c.result, region: o.region, lorryId: o.lorryId, lorry: o.lorry, driver: o.driver, failedAttempts });
   }
   const group = (keyOf: (r: OnTimeOrderRow) => string, idOf: (r: OnTimeOrderRow) => string | null): OnTimeGroup[] => {
     const m = new Map<string, OnTimeGroup>();
@@ -116,6 +123,7 @@ export function onTimeSummary(orders: readonly OnTimeOrderIn[], from: string, to
     from, to,
     delivered: all?.delivered ?? 0, onTime: all?.onTime ?? 0, early: all?.early ?? 0, late: all?.late ?? 0, lateOpen: all?.lateOpen ?? 0,
     ratePct: all?.ratePct ?? null,
+    failedStops,
     byLorry: group((r) => r.lorry ?? NONE, (r) => r.lorryId),
     byDriver: group((r) => r.driver ?? NONE, () => null),
     byRegion: group((r) => r.region, () => null),

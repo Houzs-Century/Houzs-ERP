@@ -363,7 +363,7 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
     try {
       const kpi = await loadKpiUnitsByDoc(
         getSupabaseService(c.env),
-        [...new Set([...showroomDocNos, ...personalDocNos, ...teamDocNos])],
+        soDateByDoc,
         Number(companyId),
         uses2990Rules ? posRuleFlags(rules2990) : undefined,
       );

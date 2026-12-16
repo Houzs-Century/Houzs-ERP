@@ -22,8 +22,10 @@
 // This is a DETAIL/DRILL surface — every chip renders (the "+N" ChipOverflow
 // rule applies to LIST header cells only).
 
+import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
 import { showDeliveredQty, sourcePoTitle, StockAdjChip } from "./DocumentLinesExpansion";
 import { BindingChip } from "./BindingChip";
+import { DsTakeNote, dsTakeBatches } from "./DsTakeNote";
 import { type CoverageState, coveragePlaceholder } from "./coverage-state";
 import { cn, formatDate } from "../lib/utils";
 import { PO_CELL_MAX, poCellChips, type SoPoChipRow } from "../lib/soPoChips";
@@ -51,6 +53,7 @@ export type SoLineSourceFields = {
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
   ready_source_pos?: ReadySourceChip[];
+  ds_pieces?: Array<{ dsNo: string; qty: number }>;
   /** Owner 2026-12-02: the document chain behind the goods (lib/sourceChain.ts). */
   source_chains?: SourceChain[];
   delivered_qty?: number | null;
@@ -63,6 +66,8 @@ export type SoLineSourceFields = {
   } | null;
   /** HC-0159: the order has no Processing Date, so no stock is set aside for any line. */
   awaiting_processing_date?: boolean;
+  /** Owner 2026-12-15: number of the unacknowledged stock transfer this line's stock came in on. */
+  transfer_pending?: string | null;
   /** Owner 2026-12-02: 'po' = hard binding (own PO), 'stock' = soft binding. */
   binding_kind?: "po" | "stock" | null;
   binding_ref?: string | null;
@@ -119,6 +124,16 @@ export function SoStockPill({ line }: { line: SoLineSourceFields }) {
           No Processing Date
         </span>
       ) : null}
+      {(stock.label === "READY" || stock.label === "PARTIAL") && dsTakeBatches(line.binding_ref, line.ds_pieces).map((b) => <DsTakeNote key={b} batch={b} />)}
+      {line.transfer_pending && (
+        <span
+          data-testid="transfer-pending-note"
+          className="whitespace-normal text-[9px] font-semibold uppercase leading-tight tracking-wide text-warning-text"
+          title={transferPendingSentence(line.transfer_pending)}
+        >
+          Transfer not received
+        </span>
+      )}
     </span>
   );
 }

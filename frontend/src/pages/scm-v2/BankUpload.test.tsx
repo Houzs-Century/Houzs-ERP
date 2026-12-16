@@ -81,6 +81,7 @@ describe('uploading', () => {
     state.upload.mockReset().mockImplementation((_body: unknown, opts: { onSuccess: (r: unknown) => void }) => opts.onSuccess({
       ok: true, statementId: 77, lines: 41, joinedPairs: 0, skippedLines: 0, alreadyRecorded: 2, autoMatched: 34, contraPairs: 0,
       periodFrom: '2026-10-22', periodTo: '2026-10-28', inSen: 5881800, outSen: 120000, openingBalanceSen: null, closingBalanceSen: 5881800, kinds: {},
+      qrLines: { closed: 2, left: [] },
     }));
     const onClose = vi.fn();
     render(<BankUploadDrawer account="310-0010" onClose={onClose} />);
@@ -92,6 +93,8 @@ describe('uploading', () => {
     expect(screen.getByText('matched automatically')).toBeTruthy();
     expect(screen.getByText('Added to To do as “Decide 5 Maybank lines”')).toBeTruthy();
     expect(screen.getByText('already recorded')).toBeTruthy();
+    /* The QR lines of the merchant reports its credits answered (owner 2026-12-15). */
+    expect(screen.getByText(/2 QR lines on Merchant Recon closed with the bank's credit/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledWith({ accountCode: '310-0010', statementId: 77, month: '2026-10' });
   });

@@ -1,6 +1,21 @@
 {
   "reviewed": [
     {
+      "check": "D1",
+      "key": "BEDFRAME,DINING,MATTRESS,SOFA|backend/src/scm/lib/dead-stock-tags.ts frontend/src/pages/scm-v2/ds/AutoAssignDsDialog.tsx",
+      "why": "ONE ANSWER, ONE PREVIEW: dead-stock-tags.ts PER_PIECE_DS_CATEGORIES decides which categories get a DS number per piece (owner 2026-12-16, bulk option A) when the numbers are minted; AutoAssignDsDialog only previews how many numbers a click will give. A divergence mis-states a preview count, never mints a wrong number."
+    },
+    {
+      "check": "D2",
+      "key": "BEDFRAME,DINING,MATTRESS,SOFA ~ BEDFRAME,DINING,SOFA",
+      "why": "DIFFERENT QUESTIONS: the four are the per-piece DS categories (owner 2026-12-16); the three-set is a separate rule that does not concern mattresses."
+    },
+    {
+      "check": "D2",
+      "key": "BEDFRAME,DINING,MATTRESS,SOFA ~ BEDFRAME,MATTRESS,SOFA",
+      "why": "DIFFERENT QUESTIONS: the four are the per-piece DS categories (owner 2026-12-16: dining is numbered per piece too); the three are the main delivery categories."
+    },
+    {
       "check": "D2",
       "key": "ACCESSORIES,BEDFRAME,MATTRESS,OTHER,SOFA ~ BEDFRAME,MATTRESS,OTHER,SOFA",
       "why": "TWO DIFFERENT QUESTIONS over the product categories. product-profit PRODUCT_CATEGORIES / CATEGORY_ORDER / TONE_BY_BUCKET are the profit report's buckets (accessories folded elsewhere there); packing-list-model PACK_CATEGORY_ORDER is the warehouse PICK ORDER on the packing list (owner 2026-11-27: mattress, bedframe, accessories, sofa), driven by packCategory() over item_group. Divergence costs a section printed in another order, never a wrong figure; tying the pick order to the profit buckets would let a report change reorder the warehouse sheet."
@@ -62,7 +77,7 @@
     },
     {
       "check": "D2",
-      "key": "ASSR_CASE,CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,CUSTOMER,DELIVERY_ORDER,DELIVERY_RETURN,GRN,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT,PROJECT,PURCHASE_INVOICE,PURCHASE_ORDER,RECEIPT,SALES_INVOICE,SALES_ORDER,SUPPLIER,USER ~ CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,CUSTOMER,DELIVERY_ORDER,DELIVERY_RETURN,GRN,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT,PURCHASE_INVOICE,PURCHASE_ORDER,RECEIPT,SALES_INVOICE,SALES_ORDER,SUPPLIER",
+      "key": "ASSR_CASE,CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,CUSTOMER,DELIVERY_ORDER,DELIVERY_RETURN,DS_NUMBER,GRN,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT,PROJECT,PURCHASE_INVOICE,PURCHASE_ORDER,RECEIPT,SALES_INVOICE,SALES_ORDER,SUPPLIER,USER ~ CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,CUSTOMER,DELIVERY_ORDER,DELIVERY_RETURN,DS_NUMBER,GRN,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT,PURCHASE_INVOICE,PURCHASE_ORDER,RECEIPT,SALES_INVOICE,SALES_ORDER,SUPPLIER",
       "why": "TWO DIFFERENT QUESTIONS about the global-search hit types, differing by ASSR_CASE / PROJECT / USER on purpose: routes/search.ts SCM_SOURCE_TYPES is the subset read through the SCM PostgREST client (marked degraded together when that client cannot be built); the three public-schema sources run through env.DB and fail the request instead. The frontend maps are the PRESENTATION of every hit type. Divergence costs a missing name in the degraded notice, never a wrong result."
     },
     {
@@ -252,7 +267,7 @@
     },
     {
       "check": "D1",
-      "key": "ASSR_CASE,CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,CUSTOMER,DELIVERY_ORDER,DELIVERY_RETURN,GRN,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT,PROJECT,PURCHASE_INVOICE,PURCHASE_ORDER,RECEIPT,SALES_INVOICE,SALES_ORDER,SUPPLIER,USER|frontend/src/components/GlobalSearchPalette.tsx frontend/src/lib/globalSearch.ts frontend/src/mobile/MobileSearch.tsx",
+      "key": "ASSR_CASE,CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,CUSTOMER,DELIVERY_ORDER,DELIVERY_RETURN,DS_NUMBER,GRN,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT,PROJECT,PURCHASE_INVOICE,PURCHASE_ORDER,RECEIPT,SALES_INVOICE,SALES_ORDER,SUPPLIER,USER|frontend/src/components/GlobalSearchPalette.tsx frontend/src/lib/globalSearch.ts frontend/src/mobile/MobileSearch.tsx",
       "why": "ONE vocabulary, one definition and one PRESENTATION of it — a label/colour/order map is how a status is rendered, not a second answer to what the statuses are. 3 homes: order, DEGRADED_LABEL, TYPE_LABEL, TYPE_COLOR. Cost of divergence is a blank chip, not a wrong number. Grew from ten to sixteen hit types 2026-11-10 (suppliers, customers, credit notes, receipts, delivery returns, payment vouchers); every map is typed Record<SearchHitType, ...>, so a type missing from one fails to compile. The desktop order moved with the overlay from GlobalSearch.tsx to GlobalSearchPalette.tsx the same day."
     },
     {
@@ -287,8 +302,8 @@
     },
     {
       "check": "D1",
-      "key": "DELIVERED,OVERDUE,PENDING_DELIVERY,PENDING_SCHEDULE|backend/src/scm/routes/delivery-planning.ts backend/src/services/agents/delivery-agent.ts frontend/src/vendor/scm/lib/delivery-planning-queries.ts",
-      "why": "ONE vocabulary, one definition and one PRESENTATION of it — a label/colour/order map is how a status is rendered, not a second answer to what the statuses are. 3 homes: DELIVERY_STATES, byPlanningState, DELIVERY_STATE_LABEL. Cost of divergence is a blank chip, not a wrong number."
+      "key": "DELIVERED,OVERDUE,PENDING_DELIVERY,PENDING_SCHEDULE|backend/src/scm/routes/delivery-planning.ts backend/src/services/agents/delivery-agent.ts frontend/src/vendor/scm/lib/delivery-planning-queries.ts shared/src/lib/fleet-day/types.ts",
+      "why": "ONE vocabulary, one definition and one PRESENTATION of it — a label/colour/order map is how a status is rendered, not a second answer to what the statuses are. 3 homes: DELIVERY_STATES, byPlanningState, DELIVERY_STATE_LABEL. Cost of divergence is a blank chip, not a wrong number. The frontend DELIVERY_STATES moved (not copied) to shared/src/lib/fleet-day/types.ts on 2026-12-12 so the fleet-day summary endpoint and the Last Mile page share one PlanningOrder type; delivery-planning-queries.ts re-exports it."
     },
     {
       "check": "D1",
@@ -452,8 +467,8 @@
     },
     {
       "check": "D1",
-      "key": "APPLICATION/PDF,IMAGE/GIF,IMAGE/JPEG,IMAGE/PNG,IMAGE/WEBP|backend/src/routes/announcements.ts backend/src/routes/mail-center.ts frontend/src/pages/MailCenter/mail-attach-preview.ts",
-      "why": "THE INLINE-SAFE PREVIEW LIST: types that may open in a browser tab without running script (no SVG/HTML). 3 homes: INLINE_SAFE on the two attachment streams, and PREVIEWABLE_CONTENT_TYPES in the Mail Center picker, which previews a file in the browser BEFORE it is uploaded, so it cannot import the server list. Divergence costs a missing preview link, never money or stock."
+      "key": "APPLICATION/PDF,IMAGE/GIF,IMAGE/JPEG,IMAGE/PNG,IMAGE/WEBP|backend/src/routes/announcements.ts backend/src/routes/mail-center.ts backend/src/routes/meetings.ts frontend/src/pages/MailCenter/mail-attach-preview.ts",
+      "why": "THE INLINE-SAFE PREVIEW LIST: types that may open in a browser tab without running script (no SVG/HTML). 4 homes: INLINE_SAFE on the two attachment streams, PREVIEW_TYPES on the meeting-file pass-through (routes/meetings.ts, R&D 2026-11-27 #3), and PREVIEWABLE_CONTENT_TYPES in the Mail Center picker, which previews a file in the browser BEFORE it is uploaded, so it cannot import the server list. Divergence costs a missing preview link, never money or stock."
     },
     {
       "check": "D1",
@@ -706,9 +721,9 @@
       "why": "A HARD-CODED FALLBACK used only when the maintenance table has not loaded; the live list comes from config. 2 homes: FALLBACK_MATTRESS_SIZES. A stale fallback shows a short picker, it does not decide anything."
     },
     {
-      "check": "D1",
-      "key": "LINE_COST_SEN,LINE_MARGIN_SEN,UNIT_COST_SEN|backend/src/scm/lib/finance-keys.ts backend/src/scm/routes/delivery-orders-mfg.ts",
-      "why": "THE MONEY-COLUMN KEY LIST for a document family. Each document type carries the columns it actually has (SO has deposit_sen, DO/SI have service_sen), so these are meant to differ; D2 reports the exact differences and they line up with the schema. 2 homes: SO_ITEM_FINANCE_KEYS, update."
+      "check": "D2",
+      "key": "COST_TYPED_SEN,LINE_COST_SEN,LINE_MARGIN_SEN,UNIT_COST_SEN ~ LINE_COST_SEN,LINE_MARGIN_SEN,UNIT_COST_SEN",
+      "why": "TWO DOCUMENTS: an order line also keeps the cost Finance typed (owner 2026-12-16); a delivery order line's cost is its received stock's, so it has no such column. A: SO_ITEM_FINANCE_KEYS. B: the DO's cost restamp, a write payload."
     },
     {
       "check": "D1",
@@ -1397,7 +1412,7 @@
     },
     {
       "check": "D1",
-      "key": "CN,DN,OCN,SCN|backend/src/acc/credit-notes.ts frontend/src/pages/scm-v2/CreditNotes.tsx frontend/src/vendor/scm/lib/credit-note-pdf.ts",
+      "key": "CN,DN,OCN,SCN|backend/src/acc/credit-notes.ts frontend/src/pages/scm-v2/CreditNotes.tsx shared/src/vendor/scm/lib/credit-note-pdf-render.ts",
       "why": "THE FOUR KINDS OF NOTE (docs/bugs/0827; the vocabulary moved with the note core into acc/credit-notes.ts, docs/bugs/0831; OCN — a credit note to an other debtor — joined 2026-10-28, migration 20261029T0900) — the migration CHECK is the one definition; the core validates the kind against it and the page labels it. The frontend cannot import the backend, and a label map is the presentation of a vocabulary, not a second answer to what the kinds are. The print (credit-note-pdf.ts, docs/bugs/0834) titles the sheet by kind — CREDIT NOTE / DEBIT NOTE / SUPPLIER CREDIT NOTE / CREDIT NOTE — off the same four words: the third presentation of the one vocabulary, not a fourth answer."
     },
     {
@@ -1412,7 +1427,7 @@
     },
     {
       "check": "D1",
-      "key": "#,ACCOUNT CODE,ACCOUNT NAME,AMOUNT,DESCRIPTION|frontend/src/vendor/scm/lib/credit-note-pdf.ts frontend/src/vendor/scm/lib/payment-voucher-pdf.ts",
+      "key": "#,ACCOUNT CODE,ACCOUNT NAME,AMOUNT,DESCRIPTION|shared/src/vendor/scm/lib/credit-note-pdf-render.ts shared/src/vendor/scm/lib/payment-voucher-pdf-render.ts",
       "why": "TWO SHEETS' COLUMN HEADINGS — the payment voucher's lines table and the credit note's (docs/bugs/0834) head their lines with the same five words. A heading row is the presentation of each sheet, decided sheet by sheet (the receipt's and the invoice's differ); nothing reads the two to agree, and a sheet that later needs a sixth column changes alone."
     },
     {
@@ -1432,7 +1447,7 @@
     },
     {
       "check": "D1",
-      "key": "COMMISSION_MONTH,CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,DAILY_BANK_RECEIPT,DAILY_BANK_SKIP,DAILY_BANK_START,DELIVERY_ORDER,GL_ACCOUNT,GRN,INVENTORY_ADJUSTMENT,LORRY_OFF_ROAD,OPENING_BALANCE,PAYMENT_REQUEST,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT_REQUEST,PURCHASE_INVOICE,PURCHASE_ORDER,PURCHASE_RETURN,SALES_INVOICE,STOCK_TAKE,STOCK_TRANSFER|backend/src/scm/lib/entity-audit.ts frontend/src/vendor/scm/lib/entity-audit-queries.ts",
+      "key": "COMMISSION_MONTH,CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,DAILY_BANK_RECEIPT,DAILY_BANK_SKIP,DAILY_BANK_START,DEBTOR_RECEIPT,DELIVERY_ORDER,DS_NUMBER,GL_ACCOUNT,GRN,INVENTORY_ADJUSTMENT,LORRY_OFF_ROAD,OPENING_BALANCE,PAYMENT_REQUEST,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT_REQUEST,PURCHASE_INVOICE,PURCHASE_ORDER,PURCHASE_RETURN,RECEIPT,SALES_INVOICE,STOCK_TAKE,STOCK_TRANSFER|backend/src/scm/lib/entity-audit.ts frontend/src/vendor/scm/lib/entity-audit-queries.ts",
       "why": "PINNED BY A TEST, which is this checker's own prescribed remedy for a pair that must stay two. The list cannot be imported across the app boundary (the frontend does not build backend sources), so frontend/src/vendor/scm/lib/entity-audit-queries.test.ts READS backend/src/scm/lib/entity-audit.ts and asserts the two are equal, with a second assertion that the read found more than five names so a dead matcher cannot report a pass. Recorded rather than collapsed because this pair already cost four documents their change log while the comment said 'must stay in step' and nothing made it - docs/bugs/0847-four-documents-kept-a-change-log-nobody-could-read.md."
     },
     {
@@ -1572,7 +1587,7 @@
     },
     {
       "check": "D1",
-      "key": "ADDRESS,AMENDED_DELIVERY_DATE,AMEND_DATE_FROM_CUSTOMER,AMEND_REASON,AMEND_REASON_FROM_CUSTOMER,ARRIVAL_AT,ARRIVES_EM_WAREHOUSE_DATE,BALANCE_SEN,BRANDING,BS_DELIVERY_DATE,BS_REMARKS,COMPANY_CODE,CONSIGNMENT_NO,CTN,CUSTOMER_DELIVERY_DATE,DEBTOR_NAME,DELIVERED_AT,DELIVERY_MESSAGE_STATUS,DELIVERY_SUBSTATUS,DEPARTURE_AT,DISPOSAL_REQUEST,DO,DO_DATE,DP_REMARK,DRIVER,DRIVER_2,DRIVER_CONTACT,DRIVER_IC,EM_DELIVERY_STATUS,ESB_REMARKS,ETA_ARRIVING_PORT,ETD_PORT_KLANG,HELPER_1,HELPER_2,HOUSE_TYPE,LORRY,PHONE,POD,POSTCODE,PO_NOS,PROCESSING_DATE,REGION,REPLACEMENT_DISPOSAL,ROW_TYPE,SALESPERSON,SO_DATE,SO_DOC_NO,SO_REF,STOCK_REMARK,TIME_CONFIRMED,TIME_RANGE,TOTAL_AMOUNT,TRIP_NO,VENUE,VESSEL_VOYAGE,WAREHOUSE,WA_MESSAGE|frontend/src/vendor/scm/components/DeliveryPlanningBoard.tsx frontend/src/vendor/scm/lib/deliveryPlanningLayouts.ts",
+      "key": "ADDRESS,AMENDED_DELIVERY_DATE,AMEND_DATE_FROM_CUSTOMER,AMEND_REASON,AMEND_REASON_FROM_CUSTOMER,ARRIVAL_AT,ARRIVES_EM_WAREHOUSE_DATE,BALANCE_SEN,BRANDING,BS_DELIVERY_DATE,BS_REMARKS,COMPANY_CODE,CONSIGNMENT_NO,CTN,CUSTOMER_DELIVERY_DATE,CUSTOMER_DELIVER_BY_DATE,DEBTOR_NAME,DELIVERED_AT,DELIVERY_MESSAGE_STATUS,DELIVERY_SUBSTATUS,DEPARTURE_AT,DISPOSAL_REQUEST,DO,DO_DATE,DP_REMARK,DRIVER,DRIVER_2,DRIVER_CONTACT,DRIVER_IC,EM_DELIVERY_STATUS,ESB_REMARKS,ETA_ARRIVING_PORT,ETD_PORT_KLANG,HELPER_1,HELPER_2,HOUSE_TYPE,LORRY,PHONE,POD,POSTCODE,PO_NOS,PROCESSING_DATE,REGION,REPLACEMENT_DISPOSAL,ROW_TYPE,SALESPERSON,SO_DATE,SO_DOC_NO,SO_REF,STOCK_REMARK,SUGGESTED_DELIVERY_DATE,SUGGESTED_REASON,TIME_CONFIRMED,TIME_RANGE,TOTAL_AMOUNT,TRIP_NO,VENUE,VESSEL_VOYAGE,WAREHOUSE,WA_MESSAGE|frontend/src/vendor/scm/components/DeliveryPlanningBoard.tsx frontend/src/vendor/scm/lib/deliveryPlanningLayouts.ts",
       "why": "DP_DEFAULT_ORDER (the board's pristine column order) and the layout presets (BASE_ORDER + EM_ORDER in deliveryPlanningLayouts.ts) list the SAME Delivery Planning column set in different orders on purpose; deliveryPlanningLayouts.test.ts asserts the presets cover exactly the board's columns, so the two cannot drift."
     },
     {
@@ -1637,7 +1652,7 @@
     },
     {
       "check": "D1",
-      "key": "#,AMOUNT,DESCRIPTION|frontend/src/vendor/scm/lib/credit-note-pdf.ts frontend/src/vendor/scm/lib/debtor-bill-pdf.ts frontend/src/vendor/scm/lib/deposit-invoice-pdf.ts frontend/src/vendor/scm/lib/receipt-a4-pdf.ts",
+      "key": "#,AMOUNT,DESCRIPTION|frontend/src/vendor/scm/lib/debtor-bill-pdf.ts frontend/src/vendor/scm/lib/deposit-invoice-pdf.ts frontend/src/vendor/scm/lib/receipt-a4-pdf.ts shared/src/vendor/scm/lib/credit-note-pdf-render.ts",
       "why": "TWO PRINTED TABLES' COLUMN HEADINGS that happen to match (owner 2026-10-06, the Deposit Invoice reprinted in the Sales Invoice layout): a debtor bill's lines and a deposit invoice's one deposit line each print # / Description / Amount — and since the owner’s Claude Design (batch 5 step 10) so do the customer’s credit / debit note and the A4 RECEIPT, the design’s one A4 family. A heading row is how one document lays out its own table, not a business rule with two homes; divergence costs a differently titled column, never a figure."
     },
     {
@@ -1842,8 +1857,8 @@
     },
     {
       "check": "D1",
-      "key": "DELIVERED,INVOICED,SIGNED|backend/src/scm/shared/do-shipped-states.ts frontend/src/vendor/shared/do-shipped-states.ts",
-      "why": "THE DELIVERED-DO SET (DO_ARRIVED_STATES) — which delivery_order statuses mean the customer has the goods. ONE rule in the mirrored shared module: the frontend copy is the byte-identical vendored twin (check-shared-mirrors), because the frontend cannot import backend/src. Added 2026-11-09 for Undo delivered; the two hand copies this entry used to record (trips.ts DO_DELIVERED, delivery-stop-status.ts DO_DELIVERED_STATUSES) now import it."
+      "key": "DELIVERED,INVOICED,SIGNED|backend/src/scm/shared/do-shipped-states.ts frontend/src/vendor/shared/do-shipped-states.ts shared/src/lib/fleet-day/delivery-stop-status.ts",
+      "why": "THE DELIVERED-DO SET (DO_ARRIVED_STATES) — which delivery_order statuses mean the customer has the goods. ONE rule in the mirrored shared module: the frontend copy is the byte-identical vendored twin (check-shared-mirrors), because the frontend cannot import backend/src. Added 2026-11-09 for Undo delivered; the two hand copies this entry used to record (trips.ts DO_DELIVERED, delivery-stop-status.ts DO_DELIVERED_STATUSES) now import it. 2026-12-12: delivery-stop-status moved to shared/src/lib/fleet-day/ so the Last Mile page and GET /fleet-day/summary run one copy; shared/ cannot import either app, so DO_DELIVERED_STATUSES is a literal there, PINNED equal to DO_ARRIVED_STATES by backend/src/scm/routes/fleet-day-summary.test.ts."
     },
     {
       "check": "D2",
@@ -2039,6 +2054,36 @@
       "check": "D2",
       "key": "ACCESSORY,BEDFRAME,FABRIC_ACCESSORY,MATTRESS,SOFA ~ ACCESSORY,BEDFRAME,MATTRESS,SOFA",
       "why": "TWO DIFFERENT QUESTIONS: MRP_CATEGORY is what Procurement Overview plans stock for; CATEGORY_LABEL is how 2990's KPI rule picker names a category, in a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. A Sofa Accessory is a category the POS can pay a KPI on. Divergence costs a label, never a figure."
+    },
+    {
+      "check": "D1",
+      "key": "DAMAGED,GOOD,MINOR_DEFECT|backend/src/scm/lib/dead-stock-tags.ts frontend/src/vendor/scm/lib/dead-stock-queries.ts",
+      "why": "THE DS PIECE CONDITION vocabulary (owner 2026-12-15), in its write home and its picker. The backend list is what POST /dead-stock/tags/:dsNo/condition accepts and the migration's CHECK constraint enforces; the frontend list is the order the page offers them in. A value only one side has is refused by the route and the database, never stored."
+    },
+    {
+      "check": "D2",
+      "key": "DATE,MONEY,NUMBER,TEXT ~ MONEY,NUMBER,TEXT",
+      "why": "Two Excel export column-format lists of two different sheets (Dead & Extra Stock and the merchant reconciliation); each lists the formats of its own columns. Not one rule."
+    },
+    {
+      "check": "D1",
+      "key": "BEDFRAME,MATTRESS,SOFA|backend/src/scm/lib/delivery-board-maps.ts backend/src/scm/lib/so-display-branding.ts backend/src/scm/lib/so-readiness.ts backend/src/scm/routes/mfg-sales-orders.ts frontend/src/vendor/scm/lib/variant-key-label.ts",
+      "why": "PRESENTATION, not a second answer: variant-key-label.ts CATEGORY_ROWS is the DS sticker's printed rows per category (owner 2026-12-16), keyed by the same three category names the other homes use for their own questions (board, branding, readiness). A missing category prints the generic variant line, never a wrong stock number."
+    },
+    {
+      "check": "D1",
+      "key": "COLORCODE,COLOURCODE,FABRICCODE,FABRICCOLOR|backend/src/scm/shared/so-variant-rule.ts backend/src/scm/shared/variant-summary.ts frontend/src/vendor/scm/lib/variant-key-label.ts shared/src/vendor/shared/so-variant-rule.ts shared/src/vendor/shared/variant-summary.ts",
+      "why": "PRESENTATION: ds-variant-rows.ts reads the fabric/colour slugs to print the DS sticker's Colour/Fabric row (owner 2026-12-16). It decides nothing about which variants are valid; so-variant-rule.ts stays the one home for that. Divergence prints a '-' on a sticker."
+    },
+    {
+      "check": "D1",
+      "key": "DAMAGED,GOOD,MINOR_DEFECT|backend/src/scm/lib/dead-stock-tags.ts frontend/src/pages/scm-v2/ds/DsActions.tsx frontend/src/vendor/scm/lib/dead-stock-queries.ts",
+      "why": "ONE vocabulary (DS piece condition, owner 2026-12-15): the server validates against dead-stock-tags.ts DS_CONDITIONS (isDsCondition), the frontend list is its client copy for the picker, and DsActions CONDITION_TONE is the chip colour typed Record<DsCondition, string>, so a value added on one side fails to compile or is refused with a 400, never stored wrong."
+    },
+    {
+      "check": "D2",
+      "key": "DEPTH,DIVANHEIGHT,GAP,LEGHEIGHT,SEATHEIGHT,SEATSIZE,SOFALEGHEIGHT,TOTALHEIGHT ~ DIVANHEIGHT,GAP,LEGHEIGHT,SEATHEIGHT,SEATSIZE,SIZE,SOFALEGHEIGHT,TOTALHEIGHT",
+      "why": "TWO QUESTIONS: variant-key-label.ts INCH_AXES is which axes print with an inch mark; ds-variant-rows.ts is the DS sticker's row list, which adds the mattress SIZE row and has no DEPTH row. Display only; a divergence drops an inch mark on a label."
     }
   ]
 }

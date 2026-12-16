@@ -67,7 +67,7 @@ describe('the Finance sidebar', () => {
       '/scm/supplier-notes',
       '/scm/daily-bank-cashbook',
     ]) expect(tos, `${to} is still reachable`).toContain(to);
-    for (const tab of ['je', 'gl', 'tb', 'close', 'check', 'bs', 'rp', 'ar', 'ap', 'corrections', 'collection', 'groups', 'products', 'logistics', 'departments', 'changesum']) {
+    for (const tab of ['je', 'gl', 'tb', 'close', 'check', 'bs', 'rp', 'ar', 'ap', 'corrections', 'collection', 'groups', 'products', 'ordercosts', 'logistics', 'departments', 'changesum']) {
       expect(tos, `tab ${tab} is deep-linked`).toContain(`/scm/accounting?tab=${tab}`);
     }
     /* The Overall P&L is gone (owner 2026-12-04), its Performance view before it (2026-11-28); their old

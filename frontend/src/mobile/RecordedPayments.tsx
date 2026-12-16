@@ -48,8 +48,8 @@ import {
   FALLBACK_OPTIONS,
   type SoDropdownOption,
 } from "../vendor/scm/lib/so-dropdown-options-queries";
-import { paymentMethodCodeForValue, PAYMENT_METHOD_CODE_TO_VALUE } from "../vendor/scm/lib/payment-methods";
-import { missingMethodSubField, slipDateProblem } from "../vendor/scm/components/PaymentsTable";
+import { PAYMENT_METHOD_CODE_TO_VALUE } from "../vendor/scm/lib/payment-methods";
+import { draftMethodFields, labelToApi, missingMethodSubField, slipDateProblem, type PaymentMethod } from "../vendor/scm/components/PaymentsTable";
 import { slipMissingProblem } from "../vendor/scm/lib/payment-slip-gate";
 import { paymentSlipDateWindow } from "../vendor/scm/lib/payment-slip-date";
 import { BACKDATE_REASON_ASK, REQUEST_HINT, slipDateNeedsRequest, useRaiseBackdateRequest } from "../vendor/scm/lib/payment-backdate-queries";
@@ -58,9 +58,9 @@ import { fmtSen } from "../lib/scm";
 import { useIdempotencyKey } from "../lib/idempotency";
 import { useSubmitLock } from "../lib/submitLock";
 import { PaymentInfoBlock, type RecordedPaymentLike } from "./PaymentInfoBlock";
-/* Money moved from a cancelled order (docs/bugs/0933): the method option, its
-   pick, and the body it posts — the phone's pieces of the desktop's rule. */
-import { ConvertSourceField, convertedBody, rmInput, useMobileConvertSources, withConvertOption } from "./MobileOrderMoney";
+/* Money moved from a cancelled order (docs/bugs/0933): the method option and
+   its pick — the phone's pieces of the desktop's rule. */
+import { ConvertSourceField, rmInput, useMobileConvertSources, withConvertOption } from "./MobileOrderMoney";
 import { CONVERT_LABEL, CONVERTED_METHOD } from "../vendor/scm/lib/so-money-queries";
 import { DateField } from "../vendor/scm/components/DateField";
 import { openLoadedTab } from "../lib/openLoadedTab";
@@ -272,7 +272,7 @@ export function AddPaymentSheet({
   const saveLock = useSubmitLock();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [method, setMethod] = useState<string>(
-    () => (editPayment ? CODE_TO_PAY_METHOD[editPayment.method ?? "cash"] ?? "Cash" : "Cash"),
+    () => (editPayment?.method ? CODE_TO_PAY_METHOD[editPayment.method] ?? editPayment.method : "Cash"),
   );
   const convertSources = useMobileConvertSources({ docNo: isEdit ? null : docNo });
   const [convertFrom, setConvertFrom] = useState("");
@@ -350,20 +350,20 @@ export function AddPaymentSheet({
   const saveOnce = async () => {
     if (!canSave) return;
     setError(null);
+    let code: PaymentMethod;
+    try { code = labelToApi(method).method; }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); return; }
     setBusy(true);
-    const code = method === CONVERT_LABEL ? CONVERTED_METHOD : paymentMethodCodeForValue(method) ?? "cash";
-    const body: Record<string, unknown> = code === CONVERTED_METHOD ? convertedBody(convertFrom, toSen(amount)) : {
+    const body: Record<string, unknown> = {
       paidAt: date,
       method: code,
       amountSen: toSen(amount),
       accountSheet: account.trim() || null,
       approvalCode: approval.trim() || null,
       collectedBy: collectedBy || null,
+      ...draftMethodFields(code, { merchantProvider: bank, installmentMonthsLabel: plan, onlineType: online, convertedFromDocNo: convertFrom }),
     };
-    if (!isEdit && slipSession && code !== CONVERTED_METHOD) body.uploadSessionId = slipSession;
-    if (code === "merchant") { body.merchantProvider = bank || null; body.installmentMonths = planToMonths(plan); }
-    else if (code === "installment") { body.merchantProvider = bank || null; body.installmentMonths = planToMonths(plan); }
-    else if (code === "transfer") { body.onlineType = online || null; }
+    if (!isEdit && slipSession) body.uploadSessionId = slipSession;
     if (needsRequest) {
       const why = await askReason(BACKDATE_REASON_ASK);
       if (!why) { setBusy(false); return; }

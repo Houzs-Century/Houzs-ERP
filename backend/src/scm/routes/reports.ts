@@ -31,6 +31,7 @@ import type { AuthUser } from '../../services/auth';
 import { stateOrTerms } from '../lib/state-filter';
 import { myStateLabel } from '../lib/canonical-state';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
+import { venueMatch } from '../lib/venue-match';
 
 const gateReportFinance = (
   c: Parameters<typeof canViewScmFinance>[0],
@@ -79,7 +80,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
           mattress_sofa_sen, bedframe_sen, accessories_sen, others_sen, service_sen,
           mattress_sofa_cost_sen, bedframe_cost_sen, accessories_cost_sen, others_cost_sen, service_cost_sen,
           total_cost_sen, total_margin_sen, margin_pct_basis,
-          customer_delivery_date, processing_date, target_date,
+          customer_delivery_date, customer_deliver_by_date, processing_date, target_date,
           customer_state, customer_country, customer_so_no,
           hub_name
         )
@@ -610,7 +611,7 @@ async function fetchFairSos(
        out. */
     let q = sb.from('mfg_sales_orders').select(FAIR_SO_COLS).not('status', 'in', '(DRAFT,CANCELLED)');
     if (filters.project != null) q = q.eq('project_id', filters.project);
-    if (filters.venue)       q = q.eq('venue', filters.venue);
+    if (filters.venue)       q = q.ilike('venue', venueMatch(filters.venue));
     if (filters.state)       q = q.or(stateOrTerms('customer_state', filters.state, 'is').join(','));
     if (filters.salesperson) q = q.eq('salesperson_id', filters.salesperson);
     if (batch) q = q.in('doc_no', batch);

@@ -1,5 +1,6 @@
 import { pagedListKey, setColsParam } from './paged-list-key';
 
+import { useCallback, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { companyHeaderFor } from '../../../lib/activeCompany';
@@ -8,6 +9,7 @@ import { serviceNotify } from './dialog-service';
 import { reportInBandFailure, type InBandFailure } from './mutation-error';
 import { invalidateSoLists } from './sales-order-queries';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
+import { withListMrpRefresh, type ListMrpMeta, type ListMrpStatus } from '../../../lib/listMrpStatus';
 
 export { useMfgSalesOrderDetail, useSalesOrderPayments } from './sales-order-queries';
 
@@ -119,6 +121,7 @@ export type SoConversionSource = {
   venue: string | null;
   venueId: string | null;
   customerDeliveryDate: string | null;
+  customerDeliverByDate?: string | null;
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
   emergencyContactRelationship: string | null;
@@ -180,15 +183,29 @@ export function useMfgDeliveryOrdersPaged(params: { enabled: boolean; page: numb
   const usp = doListSearchParams({ status, q, sort, debtorNames, currencies, from, to, dateBy, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
-  return useQuery({
+  const refreshRef = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const list = useQuery({
     enabled,
     queryKey: doPagedQueryKey(usp, companyCode ?? null),
-    queryFn: ({ signal }) => authedFetch<{ deliveryOrders: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; open: number; in_transit: number; delivered: number; cancelled: number } }>(`/delivery-orders-mfg?${usp.toString()}`, { signal, headers: companyHeaderFor(companyCode) }),
+    queryFn: ({ signal }) => authedFetch<{ deliveryOrders: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; open: number; in_transit: number; delivered: number; cancelled: number }; mrp?: ListMrpMeta | null }>(withListMrpRefresh(`/delivery-orders-mfg?${usp.toString()}`, refreshRef.current), { signal, headers: companyHeaderFor(companyCode) }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,
     retry: retryUnlessClientError,
     retryDelay: 800,
   });
+  const { refetch } = list;
+  const refresh = useCallback(() => {
+    if (refreshRef.current) return;
+    refreshRef.current = true;
+    setRefreshing(true);
+    void refetch().finally(() => {
+      refreshRef.current = false;
+      setRefreshing(false);
+    });
+  }, [refetch]);
+  const mrp: ListMrpStatus = { meta: list.data?.mrp ?? null, refresh, refreshing };
+  return { ...list, mrp };
 }
 
 export const useMfgDeliveryOrderDetail = (id: string | null, companyCode?: string | null) => useQuery({

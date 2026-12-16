@@ -12,6 +12,133 @@ export const ACTUAL_STYLE = { weight: 6, opacity: 1, dashed: false } as const;
 /** The way back from the last stop to the warehouse: dashed like the plan but faded and without arrows, so it does not read as a second route on the same road. */
 export const BACK_STYLE = { weight: 3, opacity: 0.4, dashed: true } as const;
 
+/**
+ * Line look of the Last Mile fleet map (owner 2026-12-15: the thick lines hid the roads and the faded ones read as smudges).
+ * Slimmer lines over a casing, a gentler grow on the picked lorry, and the other lorries in thin grey instead of a faded tint.
+ */
+export const FLEET_LINE = {
+  driven: { weight: 4.5, opacity: 1, dashed: false },
+  toGo: { weight: 2.5, opacity: 0.95, dashed: true },
+  back: { weight: 2.5, opacity: 0.35, dashed: true },
+  pickedGrow: 1.3,
+  dimWeight: 1.5,
+  dimOpacity: 0.55,
+  dimColor: '#8b9692',
+  casingExtra: 3,
+  casingOpacity: 0.9,
+  glowExtra: 10,
+  glowOpacity: { day: 0.16, night: 0.3 },
+  casing: { day: '#ffffff', night: '#0d1613' },
+  flowPxPerSec: 26,
+  flowAfterChangeMs: 15000,
+} as const;
+
+/** Day or night look of the Last Mile fleet map; null on every other map. */
+export type FleetTheme = 'day' | 'night';
+
+/** Standing lorries closer than this are always drawn as one stack, in metres; zoomed out, the reach grows to half an icon. */
+export const PARKED_STACK_M = 60;
+
+/** How close two standing lorries must be to stack at this zoom: half a lorry icon on screen, never less than PARKED_STACK_M. PURE. */
+export function stackReachM(zoom: number, lat: number, iconPx: number): number {
+  const metresPerPx = (156_543.03392 * Math.cos(lat * (Math.PI / 180))) / 2 ** zoom;
+  return Math.max(PARKED_STACK_M, metresPerPx * iconPx * 0.5);
+}
+
+/** Lorries standing on one spot (within reachM of the first of them), so the map can draw them as one
+ *  stack with a count instead of icons hiding each other (owner 2026-12-15). Keyed by lorry key; a lorry alone is left out. PURE. */
+export function parkedStacks(
+  lorries: ReadonlyArray<{ key: string; label: string; lat: number; lng: number; parked: boolean }>,
+  reachM: number,
+): Map<string, { id: string; index: number; size: number; labels: string[] }> {
+  const groups: Array<{ lat: number; lng: number; members: Array<{ key: string; label: string }> }> = [];
+  for (const l of lorries) {
+    if (!l.parked) continue;
+    const g = groups.find((x) => glideMetres(x, l) <= reachM);
+    if (g) g.members.push({ key: l.key, label: l.label });
+    else groups.push({ lat: l.lat, lng: l.lng, members: [{ key: l.key, label: l.label }] });
+  }
+  const out = new Map<string, { id: string; index: number; size: number; labels: string[] }>();
+  for (const g of groups) {
+    if (g.members.length < 2) continue;
+    const id = g.members.map((m) => m.key).join('+');
+    const labels = g.members.map((m) => m.label);
+    g.members.forEach((m, index) => out.set(m.key, { id, index, size: g.members.length, labels }));
+  }
+  return out;
+}
+
+/** How a lorry glides between two positions on the fleet map (owner 2026-12-15: follow the route, natural motion). */
+export const LORRY_GLIDE = { minMs: 150, maxMs: 2400, firstMs: 600, minMoveM: 1, maxJumpM: 8000, snapM: 250, maxDetour: 4, viewSlackDeg: 20 } as const;
+
+/** Metres between two points, flat-earth; good for the short hops of a glide. PURE. */
+export function glideMetres(a: MapLatLng, b: MapLatLng): number {
+  const x = (b.lng - a.lng) * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
+  return Math.hypot(x, b.lat - a.lat) * 111_320;
+}
+
+/** The way a lorry glides from one position to the next: along its driven path when both ends sit on it and the
+ *  stretch between them is no long detour, else straight. The path points nearest each end are left out, so the lorry
+ *  never backs up to reach one. PURE. */
+export function glideRoute(path: readonly MapLatLng[] | null, from: MapLatLng, to: MapLatLng): MapLatLng[] {
+  const straight = [from, to];
+  if (!path || path.length < 2) return straight;
+  const nearest = (p: MapLatLng, lo: number, hi: number) => {
+    let at = -1;
+    let best = Infinity;
+    for (let i = lo; i <= hi; i++) {
+      const d = glideMetres(path[i]!, p);
+      if (d < best) { best = d; at = i; }
+    }
+    return { at, d: best };
+  };
+  const a = nearest(from, 0, path.length - 1);
+  if (a.d > LORRY_GLIDE.snapM) return straight;
+  const ahead = nearest(to, a.at, path.length - 1);
+  const behind = nearest(to, 0, a.at);
+  const b = ahead.d <= LORRY_GLIDE.snapM ? ahead : behind;
+  if (b.d > LORRY_GLIDE.snapM) return straight;
+  const mid = b.at >= a.at ? path.slice(a.at + 1, b.at) : path.slice(b.at + 1, a.at).reverse();
+  const along = [from, ...mid, to];
+  let len = 0;
+  for (let i = 1; i < along.length; i++) len += glideMetres(along[i - 1]!, along[i]!);
+  return len <= LORRY_GLIDE.maxDetour * glideMetres(from, to) + 2 * LORRY_GLIDE.snapM ? along : straight;
+}
+
+/** Where a lorry is, and which way it points, a fraction t (0 to 1) of the way along a glide. PURE. */
+export function glideAt(points: readonly MapLatLng[], t: number): { lat: number; lng: number; heading: number | null } {
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  const lens = points.slice(1).map((p, i) => glideMetres(points[i]!, p));
+  const total = lens.reduce((n, d) => n + d, 0);
+  if (total === 0) return { lat: first.lat, lng: first.lng, heading: null };
+  let left = Math.min(1, Math.max(0, t)) * total;
+  for (let i = 0; i < lens.length; i++) {
+    const d = lens[i]!;
+    if (d === 0) continue;
+    if (left <= d) {
+      const a = points[i]!;
+      const b = points[i + 1]!;
+      const k = left / d;
+      return { lat: a.lat + (b.lat - a.lat) * k, lng: a.lng + (b.lng - a.lng) * k, heading: bearing(a, b) };
+    }
+    left -= d;
+  }
+  return { lat: last.lat, lng: last.lng, heading: null };
+}
+
+/** True when a lorry's run was re-ordered or re-stopped since the last draw (owner 2026-12-15: the new route flows so the change is seen). */
+export function stopOrderChanged(prev: readonly string[] | null, next: readonly string[]): boolean {
+  if (prev == null || prev.length === 0 || next.length === 0) return false;
+  return prev.join('|') !== next.join('|');
+}
+
+/** How far a ghost of the old route has faded, 1 at the change down to 0 when it should be removed. */
+export function ghostFade(changedAt: number, now: number): number {
+  const left = 1 - (now - changedAt) / FLEET_LINE.flowAfterChangeMs;
+  return Math.max(0, Math.min(1, left));
+}
+
 export type LineStyle = { weight: number; opacity: number; dashed: boolean };
 
 /** The dash of a still-to-drive line: long dashes with clear gaps, so it never reads as solid at a thin weight. */
@@ -175,4 +302,41 @@ export function routeLines(
     { kind: 'toGo', path: split.remainingPlan },
     { kind: 'back', path: ends ? ends.remainingPlan : [] },
   ] as const).filter((l) => l.path.length >= 2).map((l) => ({ kind: l.kind, path: l.path }));
+}
+
+/** Moving a lorry on between two tracker fixes (owner 2026-12-16): only a lorry driving at minKmh or more with a fix
+ *  no older than maxFixAgeMs, only along its planned line when the fix sits within snapM of it, at `pace` of the
+ *  reported speed so it seldom runs past the next fix, and for maxMs at most. */
+export const LORRY_COAST = { minKmh: 8, maxFixAgeMs: 180_000, maxMs: 120_000, snapM: 300, pace: 0.8, holdHeadingM: 250 } as const;
+
+/** Whether a fix is one to move the lorry on from. PURE. */
+export function coasts(fix: { speedKmh: number | null; ignition: boolean | null; recordedAt: string }, nowMs: number): boolean {
+  if (fix.ignition === false || fix.speedKmh == null || fix.speedKmh < LORRY_COAST.minKmh) return false;
+  const age = nowMs - Date.parse(fix.recordedAt);
+  return Number.isFinite(age) && age <= LORRY_COAST.maxFixAgeMs;
+}
+
+/** The planned line from where the lorry is to its end, or null when the lorry is not on that line. PURE. */
+export function coastPath(plan: readonly MapLatLng[] | null, at: MapLatLng): MapLatLng[] | null {
+  if (!plan || plan.length < 2) return null;
+  let best = 0;
+  let bestM = Infinity;
+  plan.forEach((p, i) => {
+    const m = glideMetres(at, p);
+    if (m < bestM) { bestM = m; best = i; }
+  });
+  if (bestM > LORRY_COAST.snapM || best >= plan.length - 1) return null;
+  return [at, ...plan.slice(best + 1)];
+}
+
+/** Length of a line in metres. PURE. */
+export function pathMetres(points: readonly MapLatLng[]): number {
+  return points.slice(1).reduce((sum, p, i) => sum + glideMetres(points[i]!, p), 0);
+}
+
+/** How far along its line (0 to 1) a coasting lorry is after elapsedMs at speedKmh. PURE. */
+export function coastShare(totalM: number, speedKmh: number, elapsedMs: number): number {
+  if (totalM <= 0) return 1;
+  const metres = (speedKmh / 3.6) * LORRY_COAST.pace * (Math.min(Math.max(0, elapsedMs), LORRY_COAST.maxMs) / 1000);
+  return Math.min(1, metres / totalM);
 }

@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { diffFields, type FieldChange } from './so-audit';
 import { resolveCallerStaffId } from './salesScope';
 import { isMissingRpc, isUnsupportedTransactionRpc } from './rpc-missing';
+import { auditActorLabel, auditSessionFor, scmAuditSessionColumns } from '../../services/audit-session';
 
 export { diffFields };
 export type { FieldChange };
@@ -50,6 +51,9 @@ export const ENTITY_TYPES = [
   'PC_ORDER',
   'PC_RECEIVE',
   'PC_RETURN',
+  'RECEIPT',
+  'DEBTOR_RECEIPT',
+  'DS_NUMBER',
 ] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 
@@ -152,7 +156,8 @@ export async function recordEntityAudit(
       }
     }
 
-    const actorName = args.actor?.name ?? args.actor?.email ?? null;
+    const session = auditSessionFor(sb);
+    const actorName = auditActorLabel(args.actor?.name ?? args.actor?.email ?? null, session);
 
     const { error } = await sb.from('entity_audit_log').insert({
       entity_type:         args.entityType,
@@ -166,6 +171,7 @@ export async function recordEntityAudit(
       status_snapshot:     args.statusSnapshot ?? null,
       source:              args.source ?? 'web',
       note:                args.note ?? null,
+      ...scmAuditSessionColumns(session),
     });
     if (error) {
       // eslint-disable-next-line no-console

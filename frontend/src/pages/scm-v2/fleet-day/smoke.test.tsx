@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { ReactElement } from 'react';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NotifyProvider } from '../../../vendor/scm/components/NotifyDialog';
@@ -12,8 +12,10 @@ import { ToArrangeTab, toArrangeJobLabel, toArrangeDocNo } from './ToArrange';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 import { OrderDrawer } from './OrderDrawer';
 import { CrewModal } from './CrewModal';
-import { EMPTY_FILTERS } from './vm';
+import { EMPTY_FILTERS } from './board-data';
 import type { DayStats } from '../../../vendor/scm/lib/fleet-day-cards';
+import { AttentionList, AvailableList, BoardPanel, FleetRing } from './Panels';
+import type { FleetDocRow } from './board-data';
 
 vi.mock('../../../auth/AuthContext', async (orig) => ({
   ...(await orig<typeof import('../../../auth/AuthContext')>()),
@@ -35,8 +37,42 @@ const ZERO_STATS: DayStats = { lorries: 0, drops: 0, delivered: 0, onTheWay: 0, 
 
 describe('Last Mile board — render smoke', () => {
   test('stat strip mounts', () => {
-    const { getByText } = wrap(<FleetDayStats stats={ZERO_STATS} live={null} />);
-    expect(getByText('Lorries')).toBeTruthy();
+    const { getByText } = wrap(<FleetDayStats stats={ZERO_STATS} live={null} atRisk={null} />);
+    expect(getByText('Drops')).toBeTruthy();
+  });
+
+  test('stat tiles keep the day figures; the lorry count moved to the fleet ring', () => {
+    const { getByText } = wrap(<FleetDayStats stats={ZERO_STATS} live={null} atRisk={null} />);
+    for (const label of ['Drops', 'Drops on the way', 'Delivered', 'Late', 'Moving', 'On time', 'At risk', 'Total value', 'POD rate']) {
+      expect(getByText(label)).toBeTruthy();
+    }
+  });
+
+  test('fleet ring names how many lorries carry a job', () => {
+    const { getByRole, getByText } = wrap(<FleetRing split={{ onTheWay: 1, completed: 1, notDeparted: 0, noJobs: 1, total: 3 }} />);
+    expect(getByRole('img', { name: '2 of 3 lorries have jobs' })).toBeTruthy();
+    expect(getByText('No jobs')).toBeTruthy();
+  });
+
+  test('needs-attention opens the drop that was clicked, and says so when nothing is late', () => {
+    const doc = { key: 'so:A', soDocNo: 'SO-0001', doNumber: null, customer: 'Customer A', slotLabel: 'AM' } as unknown as FleetDocRow;
+    const onOpen = vi.fn();
+    const { getByText, rerender } = wrap(<AttentionList rows={[{ doc, plate: 'ABC 1', kind: 'late', why: 'Past its slot' }]} onOpen={onOpen} />);
+    fireEvent.click(getByText('SO-0001'));
+    expect(onOpen).toHaveBeenCalledWith(doc);
+    rerender(<AttentionList rows={[]} onOpen={onOpen} />);
+    expect(getByText('Nothing is late or at risk.')).toBeTruthy();
+  });
+
+  test('free lorries and crew panel lists idle plates, free drivers and leave', () => {
+    const { getByText } = wrap(
+      <BoardPanel title="Lorries and crew free" count={null} tone="default" right={null}>
+        <AvailableList data={{ idlePlates: ['OWN 1'], freeDrivers: [], onLeave: [{ key: 'd:1', name: 'Driver Three', role: 'Driver', note: 'on leave — MC' }] }} />
+      </BoardPanel>,
+    );
+    expect(getByText('OWN 1')).toBeTruthy();
+    expect(getByText('Every driver is on a trip.')).toBeTruthy();
+    expect(getByText('on leave — MC')).toBeTruthy();
   });
 
   test('filter row mounts', () => {
@@ -121,8 +157,20 @@ describe('Last Mile board — render smoke', () => {
   });
 
   test('order drawer mounts closed (no doc)', () => {
-    const { container } = wrap(<OrderDrawer doc={null} run={null} runs={[]} salespersonName="—" onClose={vi.fn()} />);
+    const { container } = wrap(<OrderDrawer doc={null} run={null} runs={[]} gpsArrival={null} salespersonName="—" onClose={vi.fn()} />);
     expect(container).toBeTruthy();
+  });
+
+  test('order drawer shows the GPS hint as a suggestion, never as the Arrived record', () => {
+    const doc = {
+      key: 'so:A', rowType: 'so', soDocNo: 'A', customer: 'Ada', status: 'scheduled', arrivedAt: null, deliveredAt: null,
+      latestLiveDoId: null, order: { row_type: 'so' },
+    } as unknown as Parameters<typeof OrderDrawer>[0]['doc'];
+    const { getByTestId } = wrap(<OrderDrawer doc={doc} run={null} runs={[]} gpsArrival={{ from: '2026-11-01T04:40:00Z', to: '2026-11-01T05:05:00Z', minutes: 25 }} salespersonName="—" onClose={vi.fn()} />);
+    const box = getByTestId('gps-arrival-hint').textContent;
+    expect(box).toContain('GPS hint, not saved');
+    expect(box).toContain('from 12:40 PM to 1:05 PM (25 min)');
+    expect(box).toContain('Suggested Arrived time: about 12:40 PM');
   });
 
   test('crew modal mounts closed (no run)', () => {

@@ -16,6 +16,8 @@ import { DataGridCompat, type GridColumn } from '../../components/DataGridCompat
 import { useIdempotencyKey } from '../../lib/idempotency';
 import { readScmHandoff, writeScmHandoff } from '../../lib/scmHandoffStorage';
 import { ActionResultDialog } from '../../vendor/scm/components/ActionResultDialog';
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from '../../vendor/scm/lib/deliver-before';
+import { DeliverBeforeText } from '../../vendor/scm/components/DeliverBeforeText';
 import { ItemGroupPill } from '../../vendor/scm/lib/category-badges';
 import styles from './SalesOrderDetail.module.css';
 import { PageHeader } from '../../components/Layout';
@@ -338,6 +340,12 @@ export const PurchaseOrderFromSo = () => {
       sortFn: (a, b) =>
         String(a.lineDeliveryDate ?? a.deliveryDate ?? '')
           .localeCompare(String(b.lineDeliveryDate ?? b.deliveryDate ?? '')),
+    },
+    {
+      key: 'customerDeliverByDate', label: DELIVER_BEFORE_LABEL, width: 120, sortable: true,
+      accessor: (r) => <DeliverBeforeText value={r.customerDeliverByDate ?? null} late={isAfterDeliverBefore(r.lineDeliveryDate ?? r.deliveryDate, r.customerDeliverByDate)} className={null} toneClassName={null} />,
+      searchValue: (r) => r.customerDeliverByDate ?? '',
+      sortFn: (a, b) => String(a.customerDeliverByDate ?? '').localeCompare(String(b.customerDeliverByDate ?? '')),
     },
     {
       key: 'lineValue', label: 'Line Value', width: 120, align: 'right', sortable: true,

@@ -24,17 +24,18 @@ const FIELDS: Record<string, string> = {
   debtorCode: 'Customer code', debtorName: 'Customer', agent: 'Agent',
   phone: 'Phone', email: 'Email', soDate: 'SO date', status: 'Status',
   eventCommission: 'Event commission',
+  dsAllocated: 'DS number (dead stock)',
   paymentMethod: 'Payment method', depositSen: 'Deposit',
   processingDate: 'Processing date', customerSoNo: 'Ref No.',
   customerPo: 'Customer PO', customerState: 'State',
-  customerDeliveryDate: 'Delivery Date', city: 'City', postcode: 'Postcode',
+  customerDeliveryDate: 'Delivery Date', customerDeliverByDate: 'Deliver Before', city: 'City', postcode: 'Postcode',
   buildingType: 'Building type', address1: 'Address 1', address2: 'Address 2',
   address3: 'Address 3', address4: 'Address 4', note: 'Note',
   remark2: 'Remark 2', remark3: 'Remark 3', remark4: 'Remark 4',
   itemCode: 'Item', itemGroup: 'Group', description: 'Description',
   description2: 'Description 2', uom: 'UOM', qty: 'Qty',
   unitPriceSen: 'Unit price', discountSen: 'Discount',
-  unitCostSen: 'Unit cost', totalSen: 'Line total',
+  unitCostSen: 'Unit cost', lineCostSen: 'Line cost', totalSen: 'Line total',
   lineCount: 'Lines', localTotalSen: 'Total', cancelled: 'Cancelled',
   remark: 'Remark', salespersonId: 'Salesperson', customerType: 'Customer type',
   collaboratorStaffIds: 'Shared with',
@@ -60,7 +61,7 @@ const FIELDS: Record<string, string> = {
 
 export const SO_AUDIT_MONEY_FIELDS = new Set([
   'unitPriceSen', 'discountSen', 'totalSen', 'depositSen',
-  'localTotalSen', 'unitCostSen', 'amountSen',
+  'localTotalSen', 'unitCostSen', 'lineCostSen', 'amountSen',
 ]);
 
 export const SO_AUDIT_LABELS: AuditLabelDictionary = {

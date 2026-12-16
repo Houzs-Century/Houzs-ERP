@@ -20,6 +20,7 @@ export interface Variables {
     can_create_projects?: boolean;
   } | undefined;
   scmWriteBypassed?: boolean;
+  dsMayTransfer?: boolean;
   cancelExecutionAdmitted?: boolean;
   sessionOrigin?: string;
   companyId?: number;

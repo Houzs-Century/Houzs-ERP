@@ -14,7 +14,8 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMemo } from "react";
 import { PlaybackBar, useDayPlayback } from "./DayPlayback";
 import { headingAt } from "../../vendor/scm/lib/last-mile-map-model";
-import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite, stopsFromFixes } from "./drop-facts";
+import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite } from "./drop-facts";
+import { stopsFromFixes } from "../../../../shared/src/vendor/scm/lib/gps-stops";
 import { useFleetDay } from "../../vendor/scm/lib/fleet-day-queries";
 import { useActiveTripLocations } from "../../vendor/scm/lib/trip-locations-queries";
 import { useLorries, useLorryPositions, useLorryTrack, useLorryKmCost } from "../../vendor/scm/lib/lorries-queries";
@@ -152,7 +153,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
         </p>
       )}
       {track?.dropsError && <p className="text-[12.5px] text-err">Drop points could not load: {track.dropsError}</p>}
-      {fixes.length > 0 && <PlaybackBar p={playback} count={fixes.length} />}
+      {fixes.length > 0 && <PlaybackBar p={playback} count={fixes.length} label={null} />}
       {MAPS_KEY && <p className="text-[12px] text-ink-muted">{mapLegend({ dayWord, byRoad: driven.byRoad, planned: points.length, assignedNoRun: runs.length === 0 && roadToday != null, delivered: dropPoints.length, deliveredNoGps: drops.length - dropPoints.length, isToday })}</p>}
       {drops.length > 0 && (
         <ol className="flex flex-col gap-2">

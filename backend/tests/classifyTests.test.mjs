@@ -242,6 +242,8 @@ const MUST_GATE_MERGE = [
      downstream catches it, and the deploy is perfectly healthy while the list
      lies. */
   "tests/statusBucketsEnumMembership.test.mjs",
+  /* A write route missing from the AI Connector catalog is refused by the connector and invisible in the owner's list (2026-12-13). */
+  "tests/mcpWriteCatalog.test.mjs",
   /* The other half of the same fault, and the half that survived the first
      sweep: a count read that FAILED served as 0. The bucket gate cannot see it
      — it keys off the *_STATUS_BUCKETS naming convention, and the sixth list

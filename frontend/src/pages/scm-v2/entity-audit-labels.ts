@@ -98,6 +98,7 @@ const STOCK_TRANSFER_FIELDS: Record<string, string> = {
   transferDate: 'Transfer date', lineCount: 'Lines', totalQty: 'Total qty',
   notes: 'Notes', movementsReversed: 'Movements reversed',
   movementsSkipped: 'Movements skipped', movementsFailed: 'Movements failed',
+  acknowledgedBy: 'Acknowledged by',
 };
 
 export const STOCK_TRANSFER_AUDIT_LABELS: AuditLabelDictionary = {
@@ -136,7 +137,7 @@ const CONSIGNMENT_FIELDS: Record<string, string> = {
   supplier_id: 'Supplier', purchase_location_id: 'Purchase location', warehouse_id: 'Warehouse',
   expected_at: 'Expected delivery', po_date: 'Order date', so_date: 'Order date', do_date: 'Note date',
   return_date: 'Return date', received_at: 'Received date', cancel_reason: 'Cancel reason',
-  debtor_code: 'Customer code', debtor_name: 'Customer', customer_delivery_date: 'Delivery date',
+  debtor_code: 'Customer code', debtor_name: 'Customer', customer_delivery_date: 'Delivery date', customer_deliver_by_date: 'Deliver Before',
 };
 
 const CONSIGNMENT_MONEY = new Set([

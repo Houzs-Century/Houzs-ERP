@@ -9,17 +9,14 @@
 // permission rule. A read the person may not make (401 / 403) becomes "you
 // don't have access to X"; the rest of the answer still comes back.
 // ---------------------------------------------------------------------------
-import { Hono } from "hono";
-import type { Env } from "../types";
 import { buildBrief, type BriefRead } from "./mcp-brief";
 import { FAQ_INSTRUCTIONS, FAQ_TOOL_NAMES, FAQ_TOOLS, runFaqTool } from "./mcp-faq";
-import { EXPORT_KEY_RE, EXPORT_PREFIX, EXPORT_TTL_MS, exportAlive } from "./mcp-actions";
+import { filePart, partArg, type FileItem } from "./mcp-file-parts";
 import { myToday } from "./mcp-quick";
 import { summariseAfterSales, summariseAttendance } from "./mcp-quick2";
 import { PERIOD_TOOL_SCHEMA, ROUND4_INSTRUCTIONS, ROUND4_TOOL_NAMES, ROUND4_TOOLS, runRound4Tool } from "./mcp-round4";
-import { randomToken } from "./mcp-store";
 import { DATA_GAPS_INSTRUCTIONS, DATA_GAPS_TOOL, dataGaps } from "./mcp-data-gaps";
-import { buildXlsx, flattenRow, pickColumns } from "./mcp-xlsx";
+import { buildXlsx, flattenRow, missingFields, pickColumns } from "./mcp-xlsx";
 
 type Obj = Record<string, unknown>;
 export type R3Read =
@@ -29,11 +26,10 @@ export type R3Ctx = {
   read: (path: string, query: Record<string, unknown> | undefined) => Promise<R3Read>;
   origin: string;
   userId: number;
-  bucket: Env["POD_BUCKET"];
   now: number;
 };
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
-export type R3Outcome = { result: ToolResult; status: number; note: string; target: string };
+export type R3Outcome = { result: ToolResult; status: number; note: string; target: string; attached?: FileItem[] };
 
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 const refused = (r: R3Read & { ok: false }, target: string, what: string): R3Outcome => ({
@@ -103,7 +99,7 @@ export const ROUND3_TOOLS = [
     name: "export_excel",
     title: "Export a list to Excel",
     description:
-      "Export one ERP list as a real .xlsx file (money in RM) and get a download link valid for 15 minutes. Up to 5,000 rows; the reply says when the list was cut. Only what the person may see in the ERP.",
+      "Export one ERP list as a real .xlsx file (money in RM). Returns the file itself, never a link; big files come in parts (part=1..N, at most 10 MB each, pieces to join in order). Up to 5,000 rows; the reply says when the list was cut. Only what the person may see in the ERP.",
     inputSchema: {
       type: "object",
       properties: {
@@ -113,6 +109,7 @@ export const ROUND3_TOOLS = [
         from: { type: "string", description: "YYYY-MM-DD, document date from (transaction lists)" },
         to: { type: "string", description: "YYYY-MM-DD, document date to (transaction lists)" },
         fields: { type: "array", items: { type: "string" }, description: "Only these columns (e.g. [\"doc_no\",\"debtor_name\",\"total_sen\"]); default all" },
+        part: { type: "integer", minimum: 1, description: "Which part of a file over 10 MB (1..N, default 1); the reply says how many parts there are" },
         company: COMPANY,
       },
       required: ["list"],
@@ -131,7 +128,7 @@ export const isRound3Tool = (name: string): boolean => NAMES.has(name);
 export const CACHEABLE_TOOLS = new Set(["sales_summary", "delivery_summary", "outlet_sales", "pos_sales", "after_sales_summary", "attendance_today", "daily_brief", "data_gaps", ...FAQ_TOOL_NAMES, ...ROUND4_TOOL_NAMES]);
 
 export const ROUND3_INSTRUCTIONS = `- Sales by showroom / outlet for a period (today, this week, month to date, last month...): outlet_sales {period}. Booth POS sales: pos_sales {period}. Open service cases by status and age: after_sales_summary. Who is on leave or absent today (HR only): attendance_today.
-- "What do I need to look at today?": daily_brief. A list as an Excel file: export_excel {list, search, status, from, to, fields}; give the person the download link.
+- "What do I need to look at today?": daily_brief. A list as an Excel file: export_excel {list, search, status, from, to, fields}; the .xlsx file itself comes back in the reply, give it to the person.
 ${FAQ_INSTRUCTIONS}
 ${ROUND4_INSTRUCTIONS}
 ${DATA_GAPS_INSTRUCTIONS}`;
@@ -172,6 +169,7 @@ export const BRIEF_BADGE_SOURCES = [
   "payment-requests-waiting",
   "product-request-approvals",
   "stock-take-approvals",
+  "transfer-acknowledgements",
   "finance-todo",
   "fair-links-to-settle",
   "mail-waiting",
@@ -270,6 +268,8 @@ async function exportExcel(ctx: R3Ctx, args: Obj): Promise<R3Outcome> {
   if (!spec) return { result: text(`export_excel takes one of: ${Object.keys(EXPORT_LISTS).join(", ")}.`, true), status: 400, note: "", target };
   const q = exportQuery(spec, args);
   if (!q.ok) return { result: text(q.message, true), status: 400, note: "", target };
+  const part = partArg(args.part);
+  if (part === null) return { result: text("part is a whole number from 1.", true), status: 400, note: "", target };
   const got = await fetchAllRows(ctx, spec, q.q);
   if (!got.ok) return refused(got.r, target, spec.title.toLowerCase());
   let rows = got.rows.map(flattenRow);
@@ -277,30 +277,28 @@ async function exportExcel(ctx: R3Ctx, args: Obj): Promise<R3Outcome> {
   if (!spec.search && search) rows = rows.filter((r) => matchesSearch(r, search));
   const fields = Array.isArray(args.fields) ? (args.fields as unknown[]).map(String).filter(Boolean).slice(0, 60) : [];
   const cols = pickColumns(rows, fields);
-  if (rows.length && !cols.length) return { result: text(`None of those fields are in this list. Try without "fields".`, true), status: 400, note: "", target };
+  const notFound = rows.length ? missingFields(rows, fields) : [];
+  if (rows.length && !cols.length) return { result: text(`None of those fields are in this list (${notFound.join(", ")}). Try without "fields".`, true), status: 400, note: "", target };
   const bytes = await buildXlsx(spec.title, cols, rows);
-  const key = randomToken(32);
-  const expiresAt = new Date(ctx.now + EXPORT_TTL_MS).toISOString();
   const today = myToday(new Date(ctx.now));
   const filename = `${list}-${today}.xlsx`;
-  await ctx.bucket.put(`${EXPORT_PREFIX}${key}.xlsx`, bytes, {
-    httpMetadata: { contentType: XLSX_TYPE },
-    customMetadata: { expiresAt, userId: String(ctx.userId), doc: `export:${list}`, filename },
-  });
+  const sent = await filePart({ bytes, fileName: filename, mimeType: XLSX_TYPE, uriKind: "export", uriId: list, part, callFor: (k) => `export_excel with the same arguments and part: ${k}` });
+  if (!sent.ok) return { result: text(sent.message, true), status: sent.status, note: `${rows.length} rows, file refused`, target };
   return {
     result: text(
       JSON.stringify({
-        download: `${ctx.origin}/api/mcp/xlsx/${key}`,
-        expiresAt,
+        ...sent.meta,
         rows: rows.length,
         columns: cols.length,
+        ...(notFound.length ? { fieldsNotFound: notFound, fieldsNote: `Not in this list, so not in the file: ${notFound.join(", ")}.` } : {}),
         ...(got.truncated ? { truncated: true, note: `Cut at ${EXPORT_MAX_ROWS} rows. Narrow it with search, status or dates for the rest.` } : {}),
-        howTo: "The link downloads the Excel file and works for 15 minutes. Money columns are in RM.",
+        howTo: "The attached file is the Excel file itself. Money columns are in RM.",
       }),
     ),
     status: 200,
-    note: `${rows.length} rows${got.truncated ? " (truncated)" : ""}, ${got.reads} reads`,
+    note: `${rows.length} rows${got.truncated ? " (truncated)" : ""}, ${got.reads} reads, ${sent.note}`,
     target: `${target} ${JSON.stringify(q.q)}`.slice(0, 200),
+    attached: [sent.item],
   };
 }
 
@@ -316,35 +314,8 @@ export async function runRound3Tool(ctx: R3Ctx, name: string, args: Obj): Promis
     case "export_excel":
       return exportExcel(ctx, args);
     case "data_gaps":
-      return dataGaps(ctx);
+      return dataGaps(ctx, args);
     default:
       return runFaqTool(ctx, name, args) ?? runRound4Tool(ctx, name, args) ?? { result: text(`Unknown tool: ${name}`, true), status: 400, note: "", target: "" };
   }
 }
-
-
-export const mcpXlsxDownload = new Hono<{ Bindings: Env }>();
-mcpXlsxDownload.get("/:key", async (c) => {
-  const key = c.req.param("key");
-  const gone = (status: 404 | 410) =>
-    new Response("This download link has expired or does not exist. Ask the AI for the export again.\n", { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-  if (!EXPORT_KEY_RE.test(key)) return gone(404);
-  const objKey = `${EXPORT_PREFIX}${key}.xlsx`;
-  const obj = await c.env.POD_BUCKET.get(objKey);
-  if (!obj) return gone(404);
-  if (!exportAlive(obj.customMetadata?.expiresAt, Date.now())) {
-    await c.env.POD_BUCKET.delete(objKey);
-    return gone(410);
-  }
-  const filename = (obj.customMetadata?.filename ?? "export.xlsx").replace(/[^A-Za-z0-9._-]/g, "_");
-  return new Response(obj.body, {
-    headers: {
-      "Content-Type": XLSX_TYPE,
-      "Content-Disposition": `attachment; filename="${filename}"`,
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-      "X-Robots-Tag": "noindex",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-});

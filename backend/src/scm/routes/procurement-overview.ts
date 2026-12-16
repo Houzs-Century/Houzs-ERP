@@ -10,6 +10,7 @@
    its receipts, its sales order's customer date, and its product category.
 
    Company scope: every read is scoped to the active company. */
+import { firstSeenDead, deadSeenKeysOf } from '../lib/dead-stock-pieces';
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -30,6 +31,7 @@ import { loadOpenDemand } from '../lib/open-demand';
 import { HARD_BOUND_COMPANY_ID } from '../lib/binding-mode';
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { attributeStockPos, type StockReceipt, type StockOut } from '../lib/stock-po-attribution';
+import { OFFICE_HOURS_REFRESH_MIN } from '../lib/cron-cadence';
 
 export const procurementOverview = new Hono<{ Bindings: Env; Variables: Variables }>();
 procurementOverview.use('*', supabaseAuth);
@@ -59,9 +61,9 @@ export function procurementOverviewParams(q: (k: string) => string | undefined, 
    peak). ~70 reads in series, three of them whole tables, run on every open of
    this page AND of the home Overview. Served stale-while-revalidate from KV
    (lib/kv-swr.ts, HOOKKA's dashboard pattern) and kept warm for the two default
-   views by the 15-minute cron, so the database does this once per refresh
+   views by the planning cron (cron-cadence.ts), so the database does this once per refresh
    instead of once per viewer. Figures can be up to PROCOV_SOFT_SECONDS old. */
-export const PROCOV_SOFT_SECONDS = 20 * 60;
+export const PROCOV_SOFT_SECONDS = (OFFICE_HOURS_REFRESH_MIN + 5) * 60;
 /** The supplier score's window, the same 90 days the page asks for (SupplierScorecard). */
 export const scoreWindowFrom = (today: string) => new Date(Date.parse(`${today}T00:00:00Z`) - 89 * 86400000).toISOString().slice(0, 10);
 export const PROCOV_HARD_SECONDS = 2 * 60 * 60;
@@ -112,6 +114,14 @@ procurementOverview.get('/', async (c) => {
   return result.ok ? c.json({ ...forPage(result.body as Record<string, unknown>), cachedAt }) : c.json(result.body, 500);
 });
 
+/** The full dead-stock list of the active company, from the same cached report
+ *  the Stock health panel reads (used by the Dead & Extra Stock page). */
+export async function cachedDeadStockRows(c: Context<{ Bindings: Env; Variables: Variables }>): Promise<Array<Record<string, unknown>> | Error> {
+  const { result } = await cachedReport(c);
+  if (!result.ok) return new Error(result.body.reason);
+  return ((result.body as { deadStock?: { top?: unknown[] } }).deadStock?.top ?? []) as Array<Record<string, unknown>>;
+}
+
 procurementOverview.get('/stock-health', async (c) => {
   const { result } = await cachedReport(c);
   if (!result.ok) return c.json(result.body, 500);
@@ -149,16 +159,18 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
       const movesKey = sharedReadKey('moves', today);
       const keptMoves = await movesKeptAt(kv, companyId, movesCounter);
       if (keptMoves) reads.set(movesKey, Promise.resolve({ data: keptMoves, error: null, truncated: false }));
-      for (const p of views) {
+      for (const [vi, p] of views.entries()) {
         const key = procurementOverviewKey(companyId, p);
         try {
           const kept = unchanged ? await kv.get(key, { type: 'json' }) : null;
           if (isSwrEnvelope<ProcurementOverviewResult>(kept)) {
+            if (vi === 0) await recordDeadSeen(sb, companyId, kept.v);
             await writeSwr(kv, key, kept.v, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
             console.log(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo} unchanged, kept`);
             continue;
           }
           const r = await buildProcurementOverview(sb, ctx, p, reads);
+          if (r.ok && vi === 0) await recordDeadSeen(sb, companyId, r);
           if (r.ok) await writeSwr(kv, key, r, PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS);
           else { allOk = false; console.error(`[cron procurement-overview] company=${companyId} dueTo=${p.dueTo}`, r.body.reason); }
         } catch (e) {
@@ -173,6 +185,19 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
 }
 
 type SharedReads = Map<string, Promise<unknown>>;
+
+/** Dead & Extra Stock "New this week" (owner 2026-12-15): the cron stamps the
+ *  day each dead row is first seen; an existing date is never moved. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client every SCM read helper takes (companyScope.ts header)
+async function recordDeadSeen(sb: any, companyId: number, r: ProcurementOverviewResult): Promise<void> {
+  if (!r.ok) return;
+  try {
+    const rows = ((r.body as { deadStock?: { top?: unknown[] } }).deadStock?.top ?? []) as Array<Record<string, unknown>>;
+    await firstSeenDead(sb, companyId, deadSeenKeysOf(rows));
+  } catch (e) {
+    console.warn(`[cron procurement-overview] company=${companyId} dead first-seen not stamped:`, e instanceof Error ? e.message : e);
+  }
+}
 
 async function movesKeptAt(kv: KVNamespace, companyId: number, counter: string | null): Promise<Row[] | null> {
   if (counter === null) return null;
@@ -410,7 +435,8 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     .select('doc_no').gte('so_date', from).lte('so_date', to).not('status', 'in', '("DRAFT","CANCELLED")'), ctx).order('doc_no').range(f, t)));
   if (periodSos.error) return fail('sales orders in the period', periodSos.error);
   const soLines = await once(`periodSoLines|${from}`, () => chunkIn<Row>((periodSos.data ?? []).map((r) => String(r.doc_no)), (b, f, t) => scopeToCompany(sb.from('mfg_sales_order_items')
-    .select('item_code, item_group, description, qty, total_sen, cancelled').in('doc_no', b), ctx).order('id').range(f, t)));
+    .select('item_code, item_group, description, qty, total_sen').in('doc_no', b)
+    .or('cancelled.is.null,cancelled.eq.false').gt('total_sen', 0).not('item_code', 'is', null), ctx).order('id').range(f, t)));
   const isService = (r: Row) => String(r.item_group ?? '').toLowerCase() === 'service' || String(r.item_code ?? '').toUpperCase().startsWith('SVC-')
     || prodCat.get(String(r.item_code ?? '')) === 'SERVICE';
   const modelOf = (code: string, category: string) => (category === 'SOFA' ? code.split('-')[0] || code : code);
@@ -431,7 +457,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
         return { warehouse: String(r.warehouse_code ?? '—'), kind: kindOf.get(String(r.warehouse_id)) ?? 'others', category: cat, itemCode: model, variantKey: '', name: model === String(r.item_code) ? str(r.product_name) : `${model} (all variants)`, qty: num(r.qty_on_hand), valueSen: num(r.value_sen), lastOut: null, firstMove: null };
       }),
       outs,
-      soLines.data.filter((r) => !r.cancelled && r.item_code && !isService(r) && num(r.total_sen) > 0).map((r) => {
+      soLines.data.filter((r) => r.item_code && !isService(r)).map((r) => {
         const cat = catOf(r); const model = modelOf(String(r.item_code), cat);
         return { itemCode: model, name: model === String(r.item_code) ? str(r.description) : `${model} (all variants)`, category: cat, qty: num(r.qty), salesSen: num(r.total_sen) };
       }),

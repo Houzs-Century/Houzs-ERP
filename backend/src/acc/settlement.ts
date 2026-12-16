@@ -35,7 +35,7 @@ import { recordSoAudit } from '../scm/lib/so-audit';
 import { deriveAccountSheet } from '../scm/lib/so-payment-row';
 import { formaliseReceiptsForSettlement } from './receipts';
 import { companyCodeById } from '../scm/lib/doc-no';
-import type { PaymentCandidate } from './settlement-match';
+import { normRef, type PaymentCandidate } from './settlement-match';
 import { fmtSen } from '../scm/shared/format';
 import { checkReceiptCharge, postReceiptCharge, undoReceiptCharge, type ReceiptChargeInput } from './charge-account';
 import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
@@ -135,8 +135,9 @@ const shiftDays = (date: string, days: number): string =>
  *     uploads, 2026-09: four MBB lines all UNMATCHED while their sales sat in
  *     mfg_sales_order_payments with method 'imported' and provider NULL).
  *
- * A payment tagged with a DIFFERENT acquirer is never a candidate — that is
- * somebody else's stream — and cash/transfer never settle through one. An
+ * A payment tagged with a DIFFERENT acquirer is not one of these — that is
+ * somebody else's stream, put forward only by its approval code (keyedUnderAnother,
+ * below) — and cash/transfer never settle through one. An
  * untagged candidate is a QUESTION, not an answer: the matcher only ever
  * auto-takes on a unique reference, everything else waits for a human, and
  * confirming stamps the tag on (see confirmSettlementRow).
@@ -153,6 +154,12 @@ export function couldBeAcquirers(method: string, provider: string | null | undef
   if (p !== '' && !keyedAs(p, names)) return false;
   if (method === 'merchant' || method === 'installment') return true;
   return method === 'imported';
+}
+
+/** Card money keyed under ANOTHER bank than this merchant's: what
+    couldBeAcquirers turns away for its tag alone, never for its method. */
+export function keyedUnderAnother(method: string, provider: string | null | undefined, acquirerNames: readonly string[]): boolean {
+  return couldBeAcquirers(method, null, acquirerNames) && !couldBeAcquirers(method, provider, acquirerNames);
 }
 
 /**
@@ -218,6 +225,12 @@ const PAYMENT_COLUMNS_SI = 'id, sales_invoice_id, paid_at, amount_sen, approval_
  * The window is widened by the acquirer's own tolerance on each side: a
  * statement line dated the 3rd can legitimately be a swipe from the 1st.
  * Which payments qualify is couldBeAcquirers' one job, above.
+ *
+ * `otherBank` is kept APART from `payments`: card money keyed under another
+ * bank that carries one of `refs` (owner 2026-12-15: the till picked the wrong
+ * bank, the approval code is still the swipe's). Only the matcher reads it, to
+ * put such a sale forward; the watch lists count `payments`, and that money is
+ * not this merchant's until a person confirms it.
  */
 export async function loadPaymentCandidates(
   sb: any,
@@ -248,9 +261,11 @@ export async function loadPaymentCandidates(
       2026-11-09: QR 是 direct 去 bank 的，不算卡机的). A QR line has no
       reference, so none is read by one. `cash`: the company's CASH payments,
       which a bank credit may take in (owner 2026-11-30: recon 时也要包括cash);
-      never a report line's automatic pool. */
-  opts: { online?: boolean; cash?: boolean } = {},
-): Promise<{ ok: true; payments: PaymentCandidate[] } | { ok: false; reason: string }> {
+      never a report line's automatic pool. `linked`: payments the report's own
+      lines hold ("SOPAY:<id>"), kept in the Online pool though the bank holds
+      them too, so a finished QR line still says whose sale it was. */
+  opts: { online?: boolean; cash?: boolean; linked?: ReadonlySet<string> | null } = {},
+): Promise<{ ok: true; payments: PaymentCandidate[]; otherBank: PaymentCandidate[] } | { ok: false; reason: string }> {
   const lo = shiftDays(from, -Math.max(0, acquirer.date_tolerance_days));
   const hi = `${shiftDays(to, Math.max(0, acquirer.date_tolerance_days))}T23:59:59.999`;
   const names = merchantNamesOf(acquirer);
@@ -260,6 +275,9 @@ export async function loadPaymentCandidates(
       ? String(r.method) === 'transfer'
       : couldBeAcquirers(String(r.method), r.merchant_provider as string | null, names));
   const wanted = opts.online || opts.cash ? [] : [...new Set(refs.map((r) => String(r ?? '').trim()).filter(Boolean))];
+  const wantedRefs = new Set(wanted.map(normRef));
+  const elsewhere = (r: Record<string, unknown>): boolean => wantedRefs.has(normRef(r.approval_code as string | null))
+    && keyedUnderAnother(String(r.method), r.merchant_provider as string | null, names);
 
   /* The window is read WHOLE and filtered here, not by `.eq('merchant_provider',
      name)` in the query — that filter was how a NULL-tagged payment could never
@@ -292,10 +310,14 @@ export async function loadPaymentCandidates(
   if (!previous.ok) return previous;
   if (soAll.error) return { ok: false, reason: `SO payments: ${soAll.error.message}` };
   if (soByRef.error) return { ok: false, reason: `SO payments by reference: ${soByRef.error.message}` };
-  let soRaw = dedupeById([...(soAll.data ?? []), ...soByRef.data]).filter(belongs).filter(notPrevious(previous.keys, 'SOPAY'));
+  const soFetched = dedupeById([...(soAll.data ?? []), ...soByRef.data]).filter(notPrevious(previous.keys, 'SOPAY'));
+  let soRaw = soFetched.filter(belongs);
+  const soElsewhere = soFetched.filter(elsewhere);
   if (siAll.error) return { ok: false, reason: `SI payments: ${siAll.error.message}` };
   if (siByRef.error) return { ok: false, reason: `SI payments by reference: ${siByRef.error.message}` };
-  let siRaw = dedupeById([...(siAll.data ?? []), ...siByRef.data]).filter(belongs).filter(notPrevious(previous.keys, 'SIPAY'));
+  const siFetched = dedupeById([...(siAll.data ?? []), ...siByRef.data]).filter(notPrevious(previous.keys, 'SIPAY'));
+  let siRaw = siFetched.filter(belongs);
+  const siElsewhere = siFetched.filter(elsewhere);
 
   /* An Online payment already on the bank statement is that customer's own money there, never a QR's (owner 2026-11-09: 已经match 的就不应该出现). */
   if (opts.online) {
@@ -304,8 +326,9 @@ export async function loadPaymentCandidates(
       ...siRaw.map((r) => ({ source: 'SIPAY', id: String(r.id) })),
     ]);
     if (!held.ok) return { ok: false, reason: held.reason };
-    soRaw = soRaw.filter((r) => !held.keys.has(`SOPAY:${String(r.id)}`));
-    siRaw = siRaw.filter((r) => !held.keys.has(`SIPAY:${String(r.id)}`));
+    const free = (key: string): boolean => !held.keys.has(key) || opts.linked?.has(key) === true;
+    soRaw = soRaw.filter((r) => free(`SOPAY:${String(r.id)}`));
+    siRaw = siRaw.filter((r) => free(`SIPAY:${String(r.id)}`));
   }
 
   /* WHOSE sale it was. The operator is reconciling money against documents,
@@ -313,8 +336,8 @@ export async function loadPaymentCandidates(
      at (owner, 2026-08-18: 我希望他是显示 transaction detail 和 sales order
      detail, 而不是 document 罢了). Two reads for the whole window, not one per
      line, and a name that cannot be resolved stays null rather than guessed. */
-  const soDocs = [...new Set(soRaw.map((r) => String(r.so_doc_no ?? '')).filter(Boolean))];
-  const siIds = [...new Set(siRaw.map((r) => String(r.sales_invoice_id ?? '')).filter(Boolean))];
+  const soDocs = [...new Set([...soRaw, ...soElsewhere].map((r) => String(r.so_doc_no ?? '')).filter(Boolean))];
+  const siIds = [...new Set([...siRaw, ...siElsewhere].map((r) => String(r.sales_invoice_id ?? '')).filter(Boolean))];
   const customerOf = new Map<string, string>();
   /* A CANCELLED order's money is not a sale to reconcile (owner 2026-09-12:
      cancel SO 就 cancel 不显示; docs/bugs/0837) — it waits to be converted to a
@@ -363,39 +386,39 @@ export async function loadPaymentCandidates(
     const p = r.merchant_provider == null ? '' : String(r.merchant_provider).trim();
     return p === '' ? null : p;
   };
-  const payments: PaymentCandidate[] = [];
-  for (const r of soRaw) {
-    if (cancelledDocs.has(String(r.so_doc_no ?? ''))) continue;
-    payments.push({
+  const candidatesOf = (soRows: Array<Record<string, unknown>>, siRows: Array<Record<string, unknown>>): PaymentCandidate[] => [
+    ...soRows.filter((r) => !cancelledDocs.has(String(r.so_doc_no ?? ''))).map((r): PaymentCandidate => ({
       source: 'SOPAY',
       id: String(r.id),
       docNo: String(r.so_doc_no ?? ''),
       paidOn: isoDay(r.paid_at),
       amountSen: Number(r.amount_sen ?? 0),
-      approvalCode: r.approval_code ?? null,
+      approvalCode: (r.approval_code as string | null | undefined) ?? null,
       customerName: customerOf.get(`SO:${String(r.so_doc_no ?? '')}`) ?? null,
       recordedById: (r.collected_by ?? r.created_by ?? null) as string | null,
       merchantProvider: tagOf(r),
       accountSheet: r.account_sheet == null ? null : String(r.account_sheet),
       salesperson: staffName.get(staffOfDoc.get(String(r.so_doc_no ?? '')) ?? '') ?? null,
-    });
-  }
-  for (const r of siRaw) {
-    payments.push({
+    })),
+    ...siRows.map((r): PaymentCandidate => ({
       source: 'SIPAY',
       id: String(r.id),
       docNo: customerOf.get(`SI#:${String(r.sales_invoice_id ?? '')}`) ?? String(r.sales_invoice_id ?? ''),
       paidOn: isoDay(r.paid_at),
       amountSen: Number(r.amount_sen ?? 0),
-      approvalCode: r.approval_code ?? null,
+      approvalCode: (r.approval_code as string | null | undefined) ?? null,
       customerName: customerOf.get(`SI:${String(r.sales_invoice_id ?? '')}`) ?? null,
       recordedById: (r.collected_by ?? r.created_by ?? null) as string | null,
       merchantProvider: tagOf(r),
       accountSheet: r.account_sheet == null ? null : String(r.account_sheet),
       salesperson: null,
-    });
-  }
-  return { ok: true, payments };
+    })),
+  ];
+  return {
+    ok: true,
+    payments: candidatesOf(soRaw, siRaw),
+    otherBank: candidatesOf(soElsewhere, siElsewhere).map((p) => ({ ...p, keyedUnder: p.merchantProvider })),
+  };
 }
 
 /**
@@ -732,6 +755,8 @@ export type ConfirmInput = {
   payments: Array<{ source: 'SOPAY' | 'SIPAY'; id: string; docNo: string | null; amountSen: number }>;
   matchReason: 'ref' | 'amount+date' | 'manual';
   userName: string | null;
+  /** Owner 2026-12-15: the bank line whose match closes this one (acc/qr-lines-follow-bank); null when a person confirms. */
+  closedByBankLineId: number | null;
 };
 
 export type ConfirmResult =
@@ -1000,6 +1025,7 @@ export type ConfirmGroupInput = {
   rowIds: number[];
   payments: ConfirmInput['payments'];
   userName: string | null;
+  closedByBankLineId: ConfirmInput['closedByBankLineId'];
 };
 
 type GroupRow = {
@@ -1148,6 +1174,7 @@ export async function confirmSettlementGroup(sb: any, input: ConfirmGroupInput):
       bucket: 'MATCHED', match_reason: 'manual', confirmed_at: now, confirmed_by: input.userName ?? null,
       posted_je_no: fee.jeNo, posted_je_id: fee.jeId, updated_at: now,
       matched_with_row_id: r.id === lead.id ? null : lead.id,
+      closed_by_bank_line_id: input.closedByBankLineId,
     }).eq('id', r.id).eq('company_id', companyId);
     if (upErr) return { ok: false, status: 'stamp_failed', reason: `${upErr.message} (the entries DID post — press confirm again to finish stamping the lines)` };
   }
@@ -1281,6 +1308,7 @@ export async function confirmSettlementRow(sb: any, input: ConfirmInput): Promis
       confirmed_by: input.userName ?? null,
       posted_je_no: posted.jeNo ?? null,
       posted_je_id: posted.jeId ?? null,
+      closed_by_bank_line_id: input.closedByBankLineId,
       updated_at: new Date().toISOString(),
     })
     .eq('id', row.id);

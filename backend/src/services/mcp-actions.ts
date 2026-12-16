@@ -164,8 +164,15 @@ export function proposeMeeting(args: Obj, boot: MeetingBootstrap, now: number): 
 export const MAX_RECIPIENTS = 20;
 export const MAX_BODY_CHARS = 20_000;
 
+/** Interim fence (R&D 2026-11-27 #2): the AI can confirm its own proposal, so it may email only the company or the person themself. */
+export const COMPANY_MAIL_DOMAINS = ["houzscentury.com", "2990shome.com"];
+export const mayReceive = (addr: string, me: string | null): boolean => {
+  const a = addr.toLowerCase();
+  return (!!me && a === me.toLowerCase()) || COMPANY_MAIL_DOMAINS.includes(a.slice(a.lastIndexOf("@") + 1));
+};
+
 /** propose_email → the body routes/mail-center.ts POST /compose takes, checked the way Compose checks it. */
-export function proposeEmail(args: Obj, senders: string[]): Proposal {
+export function proposeEmail(args: Obj, senders: string[], me: string | null): Proposal {
   const to = strList(args.to);
   const cc = strList(args.cc);
   const subject = str(args.subject).slice(0, 300);
@@ -174,6 +181,8 @@ export function proposeEmail(args: Obj, senders: string[]): Proposal {
   if (to.length + cc.length > MAX_RECIPIENTS) return { ok: false, error: `At most ${MAX_RECIPIENTS} recipients.` };
   const bad = [...to, ...cc].find((a) => !EMAIL_RE.test(a));
   if (bad) return { ok: false, error: `Not a valid email address: ${bad}` };
+  const outside = [...to, ...cc].find((a) => !mayReceive(a, me));
+  if (outside) return { ok: false, error: `For now the AI may email only company addresses (@${COMPANY_MAIL_DOMAINS.join(", @")}) or you. ${outside} is outside the company: send that one yourself from the Mail Center.` };
   if (!subject) return { ok: false, error: "The email needs a subject." };
   if (!body) return { ok: false, error: "The email needs a message." };
   if (body.length > MAX_BODY_CHARS) return { ok: false, error: `The message is too long (at most ${MAX_BODY_CHARS} characters).` };
@@ -192,7 +201,7 @@ export function proposeEmail(args: Obj, senders: string[]): Proposal {
   }
   const payload = { fromAddress: from, to, cc, subject, text: body };
   const preview = body.length > 1500 ? `${body.slice(0, 1500)}\n[... ${body.length - 1500} more characters]` : body;
-  const lines = [`Send an email (it leaves the company)`, `From: ${from}`, `To: ${to.join(", ")}`];
+  const lines = [`Send an email`, `From: ${from}`, `To: ${to.join(", ")}`];
   if (cc.length) lines.push(`Cc: ${cc.join(", ")}`);
   lines.push(`Subject: ${subject}`, "", preview);
   const logLine = `email to ${to[0]}${to.length + cc.length > 1 ? ` +${to.length + cc.length - 1}` : ""}: "${subject.slice(0, 80)}"`;
@@ -200,6 +209,9 @@ export function proposeEmail(args: Obj, senders: string[]): Proposal {
 }
 
 /** The ERP's answer to a confirmed action, in one sentence. */
+/** What a tool says when the ERP broke (5xx) or the tool itself threw: never the internal error text (owner security review 2026-12-14). */
+export const TOOL_FAILED = "Something went wrong in the ERP while answering. Try again in a minute; if it keeps happening, tell the ERP admin.";
+
 export function actionOutcome(kind: ActionKind, status: number, body: unknown): { ok: boolean; text: string } {
   const b = obj(body);
   if (status >= 200 && status < 300) {
@@ -209,6 +221,7 @@ export function actionOutcome(kind: ActionKind, status: number, body: unknown): 
     }
     return { ok: true, text: b.queued === true ? "Done: the email is queued and will be sent in a moment." : "Done: the email was sent. It is in the Mail Center under that mailbox." };
   }
+  if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
   const err = str(b.error) || str(b.message);
   if (status === 409 && kind === "meeting") {
     return { ok: false, text: `Not booked: that time clashes${err ? ` (${err})` : ""}. Propose another time.` };
@@ -268,7 +281,7 @@ export function flowAnchorFromSearch(body: unknown, query: string): { type: stri
 }
 
 const DATE_KEYS = ["so_date", "do_date", "invoice_date", "po_date", "grn_date", "received_at", "return_date", "doc_date", "soDate", "doDate", "invoiceDate", "poDate", "receivedAt", "returnDate", "date", "created_at", "createdAt"];
-const AMOUNT_KEYS = ["grand_total_sen", "grandTotalSen", "total_sen", "totalSen", "net_total_sen", "netTotalSen", "total_amount_sen", "totalAmountSen", "amount_sen", "amountSen"];
+const AMOUNT_KEYS = ["grand_total_sen", "grandTotalSen", "local_total_sen", "localTotalSen", "total_sen", "totalSen", "net_total_sen", "netTotalSen", "total_amount_sen", "totalAmountSen", "amount_sen", "amountSen"];
 
 /** A document's date and amount (RM) from its detail reply: top level, then one level down. */
 export function pickDateAmount(detail: unknown): { date: string | null; amountRM: number | null } {
@@ -296,7 +309,22 @@ export function pickDateAmount(detail: unknown): { date: string | null; amountRM
       }
     }
   }
+  if (amountRM === null) amountRM = linesTotalRM(arr(top.items));
   return { date, amountRM };
+}
+
+const LINE_TOTAL_KEYS = ["line_total_sen", "lineTotalSen"];
+
+function linesTotalRM(lines: unknown[]): number | null {
+  if (lines.length === 0) return null;
+  let sen = 0;
+  for (const l of lines) {
+    const row = obj(l);
+    const k = LINE_TOTAL_KEYS.find((x) => row[x] !== null && row[x] !== undefined && row[x] !== "" && Number.isFinite(Number(row[x])));
+    if (!k) return null;
+    sen += Number(row[k]);
+  }
+  return Math.round(sen) / 100;
 }
 
 export type FlowLink = { type: string; number: string; status: string | null; date: string | null; amountRM: number | null; url: string | null; isAnchor: boolean; nodeType: string; id: string };
@@ -341,38 +369,22 @@ export function shapeFlow(body: unknown, origin: string, extra: Map<string, { da
 }
 
 
-export const EXPORT_TTL_MS = 15 * 60 * 1000;
-export const EXPORT_PREFIX = "mcp-exports/";
-export const EXPORT_KEY_RE = /^[A-Za-z0-9_-]{40,64}$/;
-
 /** Documents get_pdf knows.
  *  `server` = drawn on the Worker as a finished PDF by the browser's own generator (services/mcp-pdf.ts);
  *  `print` = the ERP's own server-side print route (HTML); neither = the PDF is made in the browser only. */
-export const PDF_KINDS: Record<string, { server: "so" | "po" | "si" | "grn" | null; print: ((id: string) => string) | null; financeOnly: boolean }> = {
+export type PdfServerKind = "so" | "po" | "si" | "grn" | "do" | "pi" | "cn" | "dr" | "pv";
+export const PDF_KINDS: Record<string, { server: PdfServerKind | null; print: ((id: string) => string) | null; financeOnly: boolean }> = {
   sales_order: { server: "so", print: null, financeOnly: false },
-  delivery_order: { server: null, print: null, financeOnly: false },
+  delivery_order: { server: "do", print: null, financeOnly: false },
   sales_invoice: { server: "si", print: null, financeOnly: false },
   purchase_order: { server: "po", print: null, financeOnly: false },
   grn: { server: "grn", print: null, financeOnly: false },
-  purchase_invoice: { server: null, print: null, financeOnly: false },
-  credit_note: { server: null, print: null, financeOnly: false },
-  delivery_return: { server: null, print: null, financeOnly: false },
-  payment_voucher: { server: null, print: null, financeOnly: false },
+  purchase_invoice: { server: "pi", print: null, financeOnly: false },
+  credit_note: { server: "cn", print: null, financeOnly: false },
+  delivery_return: { server: "dr", print: null, financeOnly: false },
+  payment_voucher: { server: "pv", print: null, financeOnly: false },
   assr_case: { server: null, print: (id) => `/api/assr-print/${encodeURIComponent(id)}?variant=customer`, financeOnly: false },
   project: { server: null, print: (id) => `/api/projects-print/${encodeURIComponent(id)}`, financeOnly: true },
 };
 
-/** A server PDF's download name for the Content-Disposition header: an ASCII fallback plus the UTF-8 original. */
-export function pdfDisposition(filename: string): string {
-  const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  const utf8 = encodeURIComponent(filename).replace(/['()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
-}
-
 export const pdfKind = (t: string) => (Object.prototype.hasOwnProperty.call(PDF_KINDS, t) ? PDF_KINDS[t] : null);
-
-/** Is an export link still alive? Missing or unreadable expiry = expired. */
-export function exportAlive(expiresAt: string | undefined, now: number): boolean {
-  const t = Date.parse(expiresAt ?? "");
-  return Number.isFinite(t) && t > now;
-}

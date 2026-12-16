@@ -5,7 +5,7 @@ export const SO_FINANCE_KEYS = [
   'total_cost_sen', 'total_margin_sen', 'margin_pct_basis', 'deposit_sen',
 ] as const;
 
-export const SO_ITEM_FINANCE_KEYS = ['unit_cost_sen', 'line_cost_sen', 'line_margin_sen'] as const;
+export const SO_ITEM_FINANCE_KEYS = ['unit_cost_sen', 'line_cost_sen', 'line_margin_sen', 'cost_typed_sen'] as const;
 
 /* PRODUCT / SKU cost — the CATALOG vocabulary, not the document one above.
    mfg_products.cost_price_sen is not derived and is not an artifact: it is

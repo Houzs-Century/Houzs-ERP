@@ -96,6 +96,7 @@ type MovementRow = {
   total_cost_sen?: number | null; source_doc_type?: string | null; source_doc_no?: string | null;
 };
 const REPLAY_COLS = 'item_code, warehouse_id, movement_type, qty, total_cost_sen, source_doc_type, source_doc_no';
+const REPLAY_COLS_NO_ITEM = 'warehouse_id, movement_type, qty, total_cost_sen, source_doc_type, source_doc_no';
 
 async function readOwnedMovements<T extends MovementRow>(sb: any, companyId: number, date: string, cols: string): Promise<{ ok: true; rows: T[] } | { ok: false; reason: string }> {
   const base = () => sb.from('inventory_movements').select(cols).eq('company_id', companyId);
@@ -115,13 +116,16 @@ const ownedMovementsAsOf = (sb: any, companyId: number, date: string) => readOwn
 
 /** Signs: IN adds, OUT subtracts, ADJUSTMENT follows its own qty sign
     (write-offs negative). AC_CUTOVER — the migrated opening — is an
-    ADJUSTMENT like any other. */
+    ADJUSTMENT like any other. A qty-0 ADJUSTMENT is a revaluation (a DS
+    Edit value, owner 2026-12-16): its total carries its own sign. */
 export const signedCost = (r: MovementRow): number => {
   const cost = Math.abs(Number(r.total_cost_sen ?? 0));
   const type = String(r.movement_type);
   if (type === 'IN') return cost;
   if (type === 'OUT') return -cost;
-  return Number(r.qty ?? 0) >= 0 ? cost : -cost;
+  const qty = Number(r.qty ?? 0);
+  if (qty === 0) return Number(r.total_cost_sen ?? 0);
+  return qty > 0 ? cost : -cost;
 };
 
 /** The bucket each of the company's warehouses files under. */
@@ -164,8 +168,8 @@ type Sb = Parameters<typeof resolveRoles>[0];
  * instead of replaying the table once per date. Same rows, same consignment
  * exclusion, same dateless fallback as ownedMovementsAsOf.
  */
-export async function loadOwnedMovementsUpTo(sb: Sb, companyId: number, date: string): Promise<{ ok: true; rows: OwnedMovement[] } | { ok: false; reason: string }> {
-  return readOwnedMovements<OwnedMovement>(sb, companyId, date, `${REPLAY_COLS}, movement_date, created_at`);
+export async function loadOwnedMovementsUpTo(sb: Sb, companyId: number, date: string, withItemCode: boolean): Promise<{ ok: true; rows: OwnedMovement[] } | { ok: false; reason: string }> {
+  return readOwnedMovements<OwnedMovement>(sb, companyId, date, `${withItemCode ? REPLAY_COLS : REPLAY_COLS_NO_ITEM}, movement_date, created_at`);
 }
 
 /** Whether a preloaded movement counts as of END OF `date` — by its business

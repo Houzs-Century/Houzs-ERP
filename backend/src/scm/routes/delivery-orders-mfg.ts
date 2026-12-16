@@ -1,4 +1,5 @@
 
+import { isDsBatch, dsRackLabels } from '../lib/dead-stock-tags';
 import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
 import { deliverableSoLines } from '../lib/deliverable-so-lines';
 import { yymmFor } from '../../services/documentRefs';
@@ -64,10 +65,12 @@ import { maybeSendDeliveryOrderEmail } from '../lib/do-email';
 import { maybeSendPodDeliveredWhatsApp } from '../lib/pod-delivered-message';
 import { todayMyt } from '../lib/my-time';
 import { chunkIn } from '../lib/paginate-all';
+import { stampDeliverBeforeFromSo } from '../lib/so-deliver-before';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { deliverableDocNos } from '../lib/deliverable-docs-sql';
 import { eager } from '../lib/concurrency';
 import { buildDoListRows } from '../lib/do-list-rows';
+import { wantsListMrpRefresh } from '../lib/list-mrp-source';
 import { attachDoLines } from '../lib/do-list-lines';
 import {
   resolveDoLineSourcePosImpl,
@@ -119,6 +122,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
 import { advanceSoGeneration } from '../lib/so-generation';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange } from '../lib/entity-audit';
+import { withDoStatusAudit } from '../lib/do-status-audit';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
 import { resolveDoSourceChains } from '../lib/do-line-source';
@@ -953,20 +957,26 @@ export async function stockOutDoLinesFromRacks(
     const rackIds = rackRows.map((r) => r.id);
     const rackById = new Map(rackRows.map((r) => [r.id, r]));
 
-    const { data: placements } = await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items')
-      .select('id, rack_id, qty, variant_key, stocked_in_date')
-      .in('rack_id', rackIds).eq('item_code', itemCode), companyId)
-      .order('stocked_in_date', { ascending: true });
     /* Same variant first, then rows with no recorded variant; never another variant (review of #6222). */
     const variantKey = computeVariantKey((it.item_group as string | null) ?? null, (it.variants as VariantAttrs | null) ?? null);
     const outByRack = new Map<string, number>();
-    for (const { row: p, take } of pickRackPlacements((placements ?? []) as RackPlacementRow[], variantKey, qty)) {
-      if (take >= p.qty) {
-        await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').delete().eq('id', p.id), companyId);
-      } else {
-        await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').update({ qty: p.qty - take }).eq('id', p.id), companyId);
+    let left = qty;
+    /* shortcut: a write lands only if the row still holds the qty read, re-read at most 3 times when another DO took first; move to an atomic RPC if a line still comes up short. */
+    for (let attempt = 0; attempt < 3 && left > 0; attempt++) {
+      const { data: placements } = await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items')
+        .select('id, rack_id, qty, variant_key, stocked_in_date')
+        .in('rack_id', rackIds).eq('item_code', itemCode), companyId)
+        .order('stocked_in_date', { ascending: true });
+      const picks = pickRackPlacements((placements ?? []) as RackPlacementRow[], variantKey, left);
+      if (picks.length === 0) break;
+      for (const { row: p, take } of picks) {
+        const { data: hit } = take >= p.qty
+          ? await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').delete().eq('id', p.id).eq('qty', p.qty).select('id'), companyId)
+          : await scopeToCompanyIdOrOpen(sb.from('warehouse_rack_items').update({ qty: p.qty - take }).eq('id', p.id).eq('qty', p.qty).select('id'), companyId);
+        if (!hit?.length) break;
+        outByRack.set(p.rack_id, (outByRack.get(p.rack_id) ?? 0) + take);
+        left -= take;
       }
-      outByRack.set(p.rack_id, (outByRack.get(p.rack_id) ?? 0) + take);
     }
 
     if (outByRack.size === 0) {
@@ -1711,13 +1721,14 @@ deliveryOrdersMfg.get('/', async (c) => {
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   if (countError) return c.json({ error: 'status_counts_failed', reason: countError }, 500);
 
-  const deliveryOrders = await buildDoListRows(sb, c, (data ?? []) as unknown as Array<{ id: string } & Record<string, unknown>>, DO_LIST_ROW_DEPS);
+  const { rows: deliveryOrders, mrp } = await buildDoListRows(sb, c, (data ?? []) as unknown as Array<{ id: string } & Record<string, unknown>>, DO_LIST_ROW_DEPS, wantsListMrpRefresh(c));
+  await stampDeliverBeforeFromSo(sb, c, deliveryOrders as unknown as Array<Record<string, unknown>>);
   if (paginate) {
     const withLines = await attachDoLines(sb, c, deliveryOrders, { charges: canViewScmFinance(c) });
     if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
-    return c.json({ deliveryOrders, total, page, pageSize, statusCounts });
+    return c.json({ deliveryOrders, total, page, pageSize, statusCounts, mrp });
   }
-  return c.json({ deliveryOrders });
+  return c.json({ deliveryOrders, mrp });
 });
 
 deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
@@ -1757,7 +1768,7 @@ deliveryOrdersMfg.get('/so-source/:docNo', async (c) => {
   if (!docNo) return c.json({ error: 'doc_no_required' }, 400);
 
   const { data: row, error } = await scopeToAllowedCompanies(
-    sb.from('mfg_sales_orders').select(SO_CONVERT_HEADER).eq('doc_no', docNo),
+    sb.from('mfg_sales_orders').select(`${SO_CONVERT_HEADER}, customer_deliver_by_date`).eq('doc_no', docNo),
     c,
   ).maybeSingle();
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -1765,7 +1776,8 @@ deliveryOrdersMfg.get('/so-source/:docNo', async (c) => {
     return c.json({ error: 'so_not_found', docNo }, 404);
   }
   const source = soHeaderToDoSource(row as unknown as Record<string, unknown>);
-  return c.json({ source, missing: missingSourceFields(source) });
+  const customerDeliverByDate = ((row as { customer_deliver_by_date?: string | null }).customer_deliver_by_date ?? null);
+  return c.json({ source: { ...source, customerDeliverByDate }, missing: missingSourceFields(source) });
 });
 
 deliveryOrdersMfg.get('/:id', async (c) => {
@@ -1807,6 +1819,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
     lifecycle_state: lifecycleByDo.get(id) ?? 'shipped',
     crew: crew ?? null,
   };
+  await stampDeliverBeforeFromSo(sb, c, [deliveryOrder]);
   const rawItems = i.data as unknown as Array<{ id: string; so_item_id?: string | null } & Record<string, unknown>>;
   const headerWh = (h.data as { warehouse_id?: string | null }).warehouse_id ?? null;
   const chainLines = rawItems.map((it) => ({
@@ -1855,9 +1868,24 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       }
     }
   }
+  const dsBySoItem = new Map<string, string>();
+  const dsRack = new Map<string, string | null>();
+  const doCo = activeCompanyId(c);
+  if (lineSoItemIds.length > 0 && doCo != null) {
+    const { data: dsRows, error: dsErr } = await scopeToCompany(sb.from('mfg_sales_order_items').select('id, allocated_batch_no').in('id', lineSoItemIds), c);
+    if (dsErr) return c.json({ error: 'load_failed', reason: dsErr.message }, 500);
+    for (const r of (dsRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
+      if (r.allocated_batch_no && isDsBatch(r.allocated_batch_no)) dsBySoItem.set(r.id, r.allocated_batch_no);
+    }
+    for (const [k, v] of await dsRackLabels(sb, doCo, [...dsBySoItem.values()])) dsRack.set(k, v);
+  }
   const items = rawItems.map((it) => {
     const wid = lineWh.get(it.id) ?? null;
-    const src = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
+    const traced = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
+    const ds = it.so_item_id ? dsBySoItem.get(it.so_item_id as string) ?? null : null;
+    const src = ds && !traced.source_pos.some((p) => isDsBatch(p))
+      ? { ...traced, source_pos: [ds], racks: dsRack.get(ds) ? [dsRack.get(ds) as string] : traced.racks, rack_suggested: dsRack.get(ds) ? false : traced.rack_suggested }
+      : traced;
     return {
       ...it,
       warehouse_id: wid,
@@ -3403,7 +3431,9 @@ const CANCEL_RETRY_AFTER_MS = 60_000;
 export const cancelReversalRetryDue = (updatedAt: string | null | undefined, nowMs: number): boolean =>
   Boolean(updatedAt) && nowMs - Date.parse(String(updatedAt)) >= CANCEL_RETRY_AFTER_MS;
 
-export const patchDeliveryOrderStatusHandler = async (c: any) => {
+export const patchDeliveryOrderStatusHandler = async (c: any) => withDoStatusAudit(c, () => patchDeliveryOrderStatusCore(c));
+
+const patchDeliveryOrderStatusCore = async (c: any) => {
   const sb = c.get('supabase'); const id = c.req.param('id'); const user = c.get('user');
   let body: {
     status?: string; signatureData?: string; podKey?: string; podKeys?: unknown;

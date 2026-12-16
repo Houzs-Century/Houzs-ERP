@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { buildXlsx, colName, crc32, flattenRow, moneyHeader, pickColumns, sheetXml, xmlText } from "./mcp-xlsx";
-import { answerCacheKey, cachedAnswer, DAILY_LIMIT_REACHED, rateDecision, RATE_PER_DAY, RATE_PER_MINUTE, stableArgs, TOO_MANY_PER_MINUTE, TtlCache } from "./mcp-ratelimit";
+import { buildXlsx, colName, crc32, flattenRow, missingFields, moneyHeader, pickColumns, sheetXml, xmlText } from "./mcp-xlsx";
+import { answerCacheKey, cachedAnswer, chargeExtraReads, COUNTER_DOWN, DAILY_LIMIT_REACHED, OAUTH_LIMITS, oauthThrottled, personSubject, rateDecision, rateLimitRefusal, RATE_PER_DAY, RATE_PER_MINUTE, stableArgs, TOO_MANY_PER_MINUTE, TtlCache } from "./mcp-ratelimit";
 import { daysBetween, summariseAfterSales, summariseAttendance } from "./mcp-quick2";
 import { addDays, briefApprovals, briefPurchaseOrders, briefSalesOrders, buildBrief, poDueDate } from "./mcp-brief";
-import { EXPORT_LISTS, EXPORT_MAX_ROWS, exportQuery, fetchAllRows, isRound3Tool, matchesSearch, ROUND3_TOOLS, runRound3Tool, type R3Ctx, type R3Read } from "./mcp-round3";
+import { EXPORT_LISTS, EXPORT_MAX_ROWS, exportQuery, fetchAllRows, isRound3Tool, matchesSearch, ROUND3_TOOLS, runRound3Tool, XLSX_TYPE, type R3Ctx, type R3Read } from "./mcp-round3";
 
 async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
@@ -32,7 +32,6 @@ const denied: R3Read = { ok: false, status: 403, message: "Not available to your
 
 function fakeCtx(routes: Partial<Record<string, (q: Record<string, unknown> | undefined) => R3Read>>, delayMs = 0) {
   const calls: { path: string; q: Record<string, unknown> | undefined }[] = [];
-  const puts: { key: string; size: number }[] = [];
   const ctx: R3Ctx = {
     read: async (path, q) => {
       calls.push({ path, q });
@@ -43,10 +42,9 @@ function fakeCtx(routes: Partial<Record<string, (q: Record<string, unknown> | un
     },
     origin: "https://erp.example.test",
     userId: 7,
-    bucket: { put: async (key: string, v: Uint8Array) => void puts.push({ key, size: v.length }) } as unknown as R3Ctx["bucket"],
     now: Date.parse("2026-11-26T04:00:00Z"),
   };
-  return { ctx, calls, puts };
+  return { ctx, calls };
 }
 const body = (o: { result: { content: { text: string }[] } }) => JSON.parse(o.result.content[0].text) as Record<string, unknown>;
 
@@ -57,6 +55,8 @@ describe("xlsx writer", () => {
     const rows = [{ doc_no: "A", total_sen: 100, "supplier.name": "X" }, { doc_no: "B", status: "OPEN" }];
     expect(pickColumns(rows, []).map((c) => c.header)).toEqual(["doc_no", "total (RM)", "supplier.name", "status"]);
     expect(pickColumns(rows, ["doc_no", "supplier"]).map((c) => c.key)).toEqual(["doc_no", "supplier.name"]);
+    expect(missingFields(rows, ["doc_no", "supplier", "colour", "warranty"])).toEqual(["colour", "warranty"]);
+    expect(missingFields(rows, ["doc_no"])).toEqual([]);
     expect(colName(0)).toBe("A");
     expect(colName(26)).toBe("AA");
     expect(xmlText('a<b>&"\u0001')).toBe("a&lt;b&gt;&amp;&quot;");
@@ -88,6 +88,44 @@ describe("xlsx writer", () => {
 });
 
 describe("rate limit and answer cache", () => {
+  it("counts atomically, including this call, charges extra inner reads, and fails closed (owner security review 2026-12-14)", async () => {
+    const store = new Map<string, number>();
+    const sql: string[] = [];
+    const db = {
+      prepare: (q: string) => ({
+        bind: (...a: unknown[]) => ({
+          all: async () => {
+            sql.push(q);
+            const out: { bucket: string; n: number }[] = [];
+            for (let i = 0; i < a.length; i += 4) {
+              const k = `${String(a[i])}|${String(a[i + 1])}`;
+              store.set(k, (store.get(k) ?? 0) + Number(a[i + 2]));
+              out.push({ bucket: String(a[i + 1]), n: store.get(k) ?? 0 });
+            }
+            return { results: out };
+          },
+          run: async () => ({}),
+        }),
+      }),
+    } as unknown as Parameters<typeof rateLimitRefusal>[0];
+    const now = Date.parse("2026-12-14T02:00:10Z");
+    const s = personSubject(1);
+    const answers = await Promise.all(Array.from({ length: RATE_PER_MINUTE + 5 }, () => rateLimitRefusal(db, s, now, 1)));
+    expect(answers.filter((a) => a === null)).toHaveLength(RATE_PER_MINUTE);
+    expect(answers.filter((a) => a === TOO_MANY_PER_MINUTE)).toHaveLength(5);
+    expect(sql[0]).toMatch(/ON CONFLICT \(subject, bucket\) DO UPDATE SET n = mcp_rate_counters\.n \+ EXCLUDED\.n\s+RETURNING/);
+    await chargeExtraReads(db, personSubject(2), now, 40);
+    expect(await rateLimitRefusal(db, personSubject(2), now, 1)).toBeNull();
+    await chargeExtraReads(db, personSubject(2), now, 40);
+    expect(await rateLimitRefusal(db, personSubject(2), now, 1)).toBe(TOO_MANY_PER_MINUTE);
+    const broken = { prepare: () => ({ bind: () => ({ all: async () => { throw new Error("db down"); } }) }) } as unknown as Parameters<typeof rateLimitRefusal>[0];
+    expect(await rateLimitRefusal(broken, s, now, 1)).toBe(COUNTER_DOWN);
+    expect(await oauthThrottled(broken, "register", "1.2.3.4", now)).toBe(true);
+    for (let i = 0; i < OAUTH_LIMITS.register.minute; i++) expect(await oauthThrottled(db, "register", "9.9.9.9", now)).toBe(false);
+    expect(await oauthThrottled(db, "register", "9.9.9.9", now)).toBe(true);
+    expect(await oauthThrottled(db, "register", "8.8.8.8", now)).toBe(false);
+  });
+
   it("refuses at 30 a minute and 600 a day, daily first", () => {
     expect(rateDecision({ minute: RATE_PER_MINUTE - 1, day: 10 })).toBeNull();
     expect(rateDecision({ minute: RATE_PER_MINUTE, day: 10 })).toBe(TOO_MANY_PER_MINUTE);
@@ -244,9 +282,9 @@ describe("round-3 tools through a fake ERP", () => {
     expect((b.totals as { netRm: number }).netRm).toBe(6);
   });
 
-  it("export_excel pages as the person, caps at 5,000 rows and stores a 15-minute file", async () => {
+  it("export_excel pages as the person, caps at 5,000 rows and returns the .xlsx itself, no link", async () => {
     let pagesRead = 0;
-    const { ctx, puts } = fakeCtx({
+    const { ctx } = fakeCtx({
       "/api/scm/mfg-sales-orders": (q) => {
         pagesRead += 1;
         const page = Number(q?.page);
@@ -256,9 +294,12 @@ describe("round-3 tools through a fake ERP", () => {
     const o = await runRound3Tool(ctx, "export_excel", { list: "sales_orders", status: "CONFIRMED", fields: ["doc_no", "total_sen"] });
     const b = body(o);
     expect(pagesRead).toBe(EXPORT_MAX_ROWS / 100);
-    expect(b).toMatchObject({ rows: EXPORT_MAX_ROWS, columns: 2, truncated: true });
-    expect(String(b.download)).toMatch(/^https:\/\/erp\.example\.test\/api\/mcp\/xlsx\/[A-Za-z0-9_-]{40,64}$/);
-    expect(puts[0].key).toMatch(/^mcp-exports\/.+\.xlsx$/);
+    expect(b).toMatchObject({ rows: EXPORT_MAX_ROWS, columns: 2, truncated: true, fileName: "sales_orders-2026-11-26.xlsx", mimeType: XLSX_TYPE, parts: 1, part: 1 });
+    expect(b.download).toBeUndefined();
+    expect(o.attached).toEqual([{ type: "resource", resource: { uri: "houzs-file://export/sales_orders/sales_orders-2026-11-26.xlsx", mimeType: XLSX_TYPE, blob: expect.any(String) } }]);
+    const blob = o.attached?.[0]?.type === "resource" ? o.attached[0].resource.blob : "";
+    expect(atob(blob).slice(0, 2)).toBe("PK");
+    expect(JSON.stringify(o)).not.toMatch(/https?:\/\//);
     expect(o.note).toContain("truncated");
   });
 

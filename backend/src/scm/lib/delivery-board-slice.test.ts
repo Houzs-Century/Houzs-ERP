@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addSkippedDelivered, boardSlice, splitDeliveredForOpen } from './delivery-board-slice';
+import { addSkippedDelivered, boardSlice, inBoardDateRange, parseBoardDateRange, splitDeliveredForOpen } from './delivery-board-slice';
 
 const rows = [
   { id: 1, delivery_state: 'PENDING_SCHEDULE', regions: ['KL'] },
@@ -32,5 +32,25 @@ describe('splitDeliveredForOpen / addSkippedDelivered', () => {
     addSkippedDelivered(skipped, (r) => [r.st], 'ALL', counts, byRegion);
     expect(counts).toEqual({ ALL: 3, DELIVERED: 2 });
     expect(byRegion).toEqual({ KL: 2, NORTHERN: 1 });
+  });
+});
+
+describe('board date range (from / to / date)', () => {
+  it('reads from / to, one day, or nothing', () => {
+    expect(parseBoardDateRange({})).toBeNull();
+    expect(parseBoardDateRange({ from: '2026-12-01', to: '2026-12-31' })).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(parseBoardDateRange({ date: '2026-12-12' })).toEqual({ from: '2026-12-12', to: '2026-12-12' });
+    expect(parseBoardDateRange({ from: '2026-12-05' })).toEqual({ from: '2026-12-05', to: null });
+  });
+
+  it('refuses a bad date or a reversed range', () => {
+    expect(parseBoardDateRange({ from: '12/01/2026' })).toBe('invalid');
+    expect(parseBoardDateRange({ from: '2026-12-31', to: '2026-12-01' })).toBe('invalid');
+  });
+
+  it('keeps only rows whose delivery date is inside, ends included; an undated row is out', () => {
+    const r = { from: '2026-12-01', to: '2026-12-31' };
+    expect(['2026-11-30', '2026-12-01', '2026-12-15T10:00:00Z', '2026-12-31', '2027-01-01', null].map((d) => inBoardDateRange(d, r))).toEqual([false, true, true, true, false, false]);
+    expect(inBoardDateRange(null, null)).toBe(true);
   });
 });

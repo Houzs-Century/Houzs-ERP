@@ -165,12 +165,12 @@ export async function recomputeTotals(sb: Db, salesInvoiceId: string): Promise<v
   }
 }
 
-export function buildItemRow(salesInvoiceId: string, it: Record<string, unknown>, lineNo?: number | null) {
+export function buildItemRow(salesInvoiceId: string, it: Record<string, unknown>, lineNo: number | null | undefined, costTypedByFinance: boolean) {
   const qty = Number(it.qty ?? 1);
   const unitPrice = Number(it.unitPriceSen ?? 0);
   const discount = Number(it.discountSen ?? 0);
   const tax = Number(it.taxSen ?? 0);
-  const unitCost = Number(it.unitCostSen ?? 0);
+  const unitCost = costTypedByFinance ? Number(it.unitCostSen ?? 0) : 0;
   const lineTotal = Math.max(0, (qty * unitPrice) - discount + tax);
   const lineCost = qty * unitCost;
   const itemGroup = (it.itemGroup as string | null | undefined) ?? null;
@@ -435,7 +435,7 @@ export async function createSalesInvoiceFromDoLines(sb: Db, input: SiFromDoInput
     customSpecials: line.customSpecials,
     lineSuffix: line.lineSuffix,
     specialOrderPriceSen: line.specialOrderPriceSen,
-  }, lineNo));
+  }, lineNo, true));
   const stamped = companyId != null ? rows.map((r) => ({ company_id: companyId, ...r })) : rows;
   const { error: iErr } = await sb.from('sales_invoice_items').insert(stamped);
   if (iErr) {

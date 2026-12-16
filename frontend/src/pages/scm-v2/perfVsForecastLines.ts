@@ -7,9 +7,9 @@
 // Performance is All departments on orders, the Total (GET /acc-events/departments/
 // all?dbasis=performance): the selling department's sales and cost by product group,
 // its commission bills, merchandise at its rate, every other figure as booked.
-// Forecast Performance is the Forecast P&L's Performance view (performanceMonthFigures,
-// as ForecastPerformance.tsx shows it, with the 3-month averages of the lines not keyed)
-// added up over the period's months.
+// Forecast Performance is the Forecast P&L's Performance view, All departments, as
+// ForecastPerformance.tsx shows it (forecastPerformanceView.ts: the 3-month averages of
+// the lines not keyed, what Finance typed over it), added up over the period's months.
 //
 // Each block: the fairs' lines, then the forecast's own rows (forecastRows layBlock),
 // then the estimates that are no account's (a supplier's rebate: Performance's estimate,
@@ -22,13 +22,14 @@
 // ----------------------------------------------------------------------------
 
 import {
-  FAIR_LINES, nextMonth, performanceMonthFigures,
-  type FairLineDef, type FairLineKey, type FairMonth, type FairStandIn, type FairStandIns, type ForecastAccount, type ForecastAverages, type ForecastBlockKey,
-  type ForecastGrid, type ForecastTotals, type SupplierGrid,
+  FAIR_LINES, fairLineOfGroup, nextMonth,
+  type FairLineDef, type FairLineKey, type FairMonth, type FairStandIn, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type ForecastDepartments,
+  type ForecastGrid, type ForecastTotals, type SupplierGrid, type TypedGrid,
 } from '../../vendor/shared/forecast-pnl';
 import type { AllTotals, DepartmentsAll, DeptNode } from '../../vendor/scm/lib/department-queries';
 import type { MonthlyCell, MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import { ALL_TOTAL } from './departmentPnlAllLines';
+import { departmentMonths } from './forecastPerformanceView';
 import type { ForecastBlock } from './forecastRows';
 
 /** A cell's key: the view's, under its period by month. */
@@ -57,18 +58,17 @@ const NO_TOTALS: ForecastTotals = {
   tradingIncomeSen: 0, costOfSalesSen: 0, grossProfitSen: 0, otherIncomeSen: 0, expensesSen: 0, profitBeforeTaxSen: 0, taxationSen: 0, netProfitSen: 0,
 };
 
-/** The Forecast Performance of a period's months; null when none of them has a fair starting
-    or a month on the grid — no forecast. `averages`: the 3-month averages of the lines not keyed. */
+/** The Forecast Performance of a period's months; null when none of them has a fair starting,
+    a month on the grid or a figure typed over the view — no forecast. */
 export function forecastSideOf(
   months: readonly string[], grid: ForecastGrid, sup: SupplierGrid, accounts: ForecastAccount[], fairs: readonly FairMonth[], replaced: ReadonlySet<string>,
-  averages: ForecastAverages | null,
+  depts: ForecastDepartments, typed: TypedGrid,
 ): ForecastSide | null {
-  const fairOf = new Map(fairs.map((m) => [m.month, m]));
-  const counted = months.filter((m) => m in grid || (fairOf.get(m)?.events ?? 0) > 0);
+  const withFair = new Set(fairs.filter((m) => m.events > 0).map((m) => m.month));
+  const counted = months.filter((m) => m in grid || m in typed || withFair.has(m));
   if (counted.length === 0) return null;
   const out: ForecastSide = { fairs: {}, lines: {}, figures: {}, totals: { ...NO_TOTALS } };
-  for (const m of counted) {
-    const f = performanceMonthFigures(grid[m] ?? {}, sup[m] ?? {}, accounts, fairOf.get(m) ?? null, replaced, averages);
+  for (const { total: f } of Object.values(departmentMonths(counted, grid, sup, accounts, fairs, replaced, depts, typed))) {
     for (const x of f.fairs) if (x.amountSen !== 0) out.fairs[x.key] = (out.fairs[x.key] ?? 0) + x.amountSen;
     for (const l of f.lines) if (l.amountSen !== 0) out.lines[l.code] = (out.lines[l.code] ?? 0) + l.amountSen;
     for (const x of f.figures) out.figures[x.id] = { label: x.label, block: x.block, sen: (out.figures[x.id]?.sen ?? 0) + x.amountSen };
@@ -77,14 +77,6 @@ export function forecastSideOf(
   return out;
 }
 
-const groupLine = (block: ForecastBlockKey, group: string): FairLineKey | null => {
-  if (block === 'tradingIncome') return group === 'service' ? 'service' : 'sales';
-  if (block !== 'costOfSales') return null;
-  if (group === 'mattress' || group === 'sofa') return 'cogs_matt_sofa';
-  if (group === 'bedframe') return 'cogs_bedframe';
-  if (group === 'accessory') return 'cogs_accessories';
-  return 'cogs_other';
-};
 const lineOfStandIn = (kind: FairStandIn): FairLineKey => (kind === 'goods' ? 'cogs_other' : kind);
 const BLOCK_OF_LINE = new Map(FAIR_LINES.map((l) => [l.key, l.block] as const));
 const standInsOf = (standIns: FairStandIns): Array<[FairStandIn, readonly string[]]> =>
@@ -116,7 +108,7 @@ export function perfSideOf(p: DepartmentsAll, standIns: FairStandIns): PerfSide 
         const sen = n.cells?.[ALL_TOTAL] ?? 0;
         if (sen === 0) continue;
         const key = n.key ?? n.code ?? n.id;
-        const line = key.startsWith('order:') ? groupLine(block, key.slice('order:'.length)) : n.code ? accountLine(n.code, block, standIns) : null;
+        const line = key.startsWith('order:') ? fairLineOfGroup(block, key.slice('order:'.length)) : n.code ? accountLine(n.code, block, standIns) : null;
         if (line) {
           side.fairs[line] = (side.fairs[line] ?? 0) + sen;
           continue;

@@ -13,10 +13,11 @@ import { DoPodUpload } from '../../../components/scm-v2/DoPodUpload';
 import { JobBody } from '../../../components/scm-v2/JobDetailPanel';
 import { jobKey, jobRefOf } from '../../../vendor/scm/lib/delivery-job';
 import { stopContactName, useDeliveryJob } from '../../../vendor/scm/lib/delivery-job-queries';
-import type { LorryRunVM, DocRowVM } from './vm';
+import { clockMY, fmtMinutes, type LorryRun, type FleetDocRow } from './board-data';
+import type { GpsArrival } from '../../../vendor/scm/lib/arrival-hint';
 import { issueKeysOf } from './AllOrders';
 import { DeliveryIssuesCard } from '../../../components/scm-v2/DeliveryIssuesCard';
-import { issuesForRow, runKeysOf, SERVICE_CASE_CREATE_PERMS, useRunDeliveryIssues } from '../../../vendor/scm/lib/delivery-issue-queries';
+import { issueChipText, issuesForRow, runKeysOf, SERVICE_CASE_CREATE_PERMS, useRunDeliveryIssues } from '../../../vendor/scm/lib/delivery-issue-queries';
 import { useAuth } from '../../../auth/AuthContext';
 
 function RemarksSection({ soDocNo }: { soDocNo: string }) {
@@ -95,7 +96,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function ChangeLorrySection({ doc, runs, onMoved }: { doc: DocRowVM; runs: LorryRunVM[]; onMoved: () => void }) {
+function ChangeLorrySection({ doc, runs, onMoved }: { doc: FleetDocRow; runs: LorryRun[]; onMoved: () => void }) {
   const move = useMoveStop();
   const notify = useNotify();
   const [open, setOpen] = useState(false);
@@ -112,7 +113,7 @@ function ChangeLorrySection({ doc, runs, onMoved }: { doc: DocRowVM; runs: Lorry
     setBusy(true);
     try {
       const r = await move.mutateAsync({ doId: doc.latestLiveDoId, targetTripId, position });
-      if (!r.ok) void notify({ title: 'Moved with problems', body: `${r.failed ?? 0} stop update(s) failed.`, tone: 'error' });
+      if (!r.ok) void notify({ title: 'Moved with problems', body: r.crewSyncError ? `The new lorry's crew was not copied onto the order: ${r.crewSyncError}` : `${r.failed ?? 0} stop update(s) failed.`, tone: 'error' });
       setOpen(false);
       onMoved();
     } catch (e) {
@@ -169,11 +170,12 @@ function ChangeLorrySection({ doc, runs, onMoved }: { doc: DocRowVM; runs: Lorry
  *  Change-lorry + Remarks. `run` is the lorry the drop sits on (null for a
  *  still-to-arrange drop). */
 export function OrderDrawer({
-  doc, run, runs, salespersonName, onClose,
+  doc, run, runs, gpsArrival, salespersonName, onClose,
 }: {
-  doc: DocRowVM | null;
-  run: LorryRunVM | null;
-  runs: LorryRunVM[];
+  doc: FleetDocRow | null;
+  run: LorryRun | null;
+  runs: LorryRun[];
+  gpsArrival: GpsArrival | null;
   salespersonName: string;
   onClose: () => void;
 }) {
@@ -183,6 +185,7 @@ export function OrderDrawer({
   const issueKeys = doc ? issueKeysOf(doc) : null;
   const issuesQ = useRunDeliveryIssues(runKeysOf(issueKeys ? [issueKeys] : []), !!doc);
   const issues = issueKeys ? issuesForRow(issuesQ.data, issueKeys) : [];
+  const issueChip = issueChipText(issues);
   const jobRef = doc && doc.rowType !== 'so' ? jobRefOf(doc.order) : null;
   const job = useDeliveryJob(jobRef);
   const contactName = doc ? stopContactName(job.data?.context, doc.customer) : null;
@@ -200,7 +203,7 @@ export function OrderDrawer({
               <div className="mt-1 truncate text-[19px] font-bold text-ink">{doc.customer || '—'}</div>
               <div className="mt-1 flex items-center gap-2">
                 {pill && <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${pill.cls}`}>{pill.label}</span>}
-                {issues.length > 0 && <span className="rounded-full bg-err-bg px-2 py-0.5 text-[10.5px] font-bold text-err">With issue</span>}
+                {issueChip && <span className="rounded-full bg-err-bg px-2 py-0.5 text-[10.5px] font-bold text-err">{issueChip}</span>}
                 {doc.late && doc.lateReason && <span className="text-[11.5px] text-err">{doc.lateReason}</span>}
               </div>
             </div>
@@ -241,6 +244,17 @@ export function OrderDrawer({
                 )}
               </div>
             </div>
+
+            {gpsArrival && (
+              <div className="rounded-lg border border-border bg-warning-bg p-3 text-[12.5px] text-ink" data-testid="gps-arrival-hint">
+                <div className="font-mono text-[10px] font-semibold uppercase tracking-brand text-warning-text">GPS hint, not saved</div>
+                <div className="mt-1">
+                  Arrived was not tapped. The lorry's GPS was within 150 m of this stop from {clockMY(gpsArrival.from)} to {clockMY(gpsArrival.to)} ({fmtMinutes(gpsArrival.minutes)}).
+                </div>
+                <div className="mt-1 font-semibold">Suggested Arrived time: about {clockMY(gpsArrival.from)}</div>
+                <div className="mt-1 text-[11.5px] text-ink-muted">GPS fixes come every 5 minutes, so this is a guess. Only the crew's tap is the record.</div>
+              </div>
+            )}
 
             <DeliveryIssuesCard issues={issues} showDo canCreateCase={canAny(SERVICE_CASE_CREATE_PERMS)} />
 

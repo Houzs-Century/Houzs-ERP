@@ -27,7 +27,7 @@
 
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
-import { refreshUnconfirmedLinks, type LinkRow } from '../../acc/settlement';
+import { bankHeldPayments, refreshUnconfirmedLinks, type LinkRow } from '../../acc/settlement';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId, allowedCompanyIds } from '../lib/companyScope';
 import { todayMyt } from '../lib/my-time';
@@ -46,6 +46,7 @@ import { loadLineMonth, loadLiveMonthLock } from '../../acc/bank';
 import { lockedRefusal } from '../../acc/bank-lock';
 import { bankFollowsMerchant, type BankFollows } from './accounting-bank';
 import { chargeSharesOf, unmarkSoldBy } from '../../acc/settlement-sold-by';
+import { closeQrLinesHeldByBank, closedByBankRefusal, creditDaysOf } from '../../acc/qr-lines-follow-bank';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
@@ -90,14 +91,16 @@ type StoredRow = {
   channel?: string | null;
   /** The card terminal the report names for the line (owner 2026-11-27); null before then. */
   terminal_id?: string | null;
+  /** The bank line whose match closed this QR line (owner 2026-12-15); null when a person did. */
+  closed_by_bank_line_id?: number | null;
 };
 
 const onlinePoolFor = (
   sb: Parameters<typeof loadPaymentCandidates>[0], companyId: number, acquirer: Parameters<typeof loadPaymentCandidates>[2],
-  from: string, to: string, hasQr: boolean,
+  from: string, to: string, hasQr: boolean, linked: ReadonlySet<string> | null,
 ): ReturnType<typeof loadPaymentCandidates> => (hasQr
-  ? loadPaymentCandidates(sb, companyId, acquirer, from, to, [], { online: true })
-  : Promise.resolve({ ok: true as const, payments: [] }));
+  ? loadPaymentCandidates(sb, companyId, acquirer, from, to, [], { online: true, linked })
+  : Promise.resolve({ ok: true as const, payments: [], otherBank: [] }));
 
 /* ════════════════════════════════════════════════════════════════════════
    Acquirer setup — 决定4, entered once, shared by every company
@@ -611,7 +614,7 @@ export const settlementUpload = guard(async (c) => {
     loadPaymentCandidates(sb, co.companyId, acq.acquirer, stmt.periodFrom, stmt.periodTo,
       stmt.rows.map((r) => r.ref).filter((r): r is string => typeof r === 'string' && r !== '')),
     loadSettledKeys(sb, co.companyId),
-    onlinePoolFor(sb, co.companyId, acq.acquirer, stmt.periodFrom, stmt.periodTo, qrRows.length > 0),
+    onlinePoolFor(sb, co.companyId, acq.acquirer, stmt.periodFrom, stmt.periodTo, qrRows.length > 0, null),
   ]);
   if (!candidates.ok) { await abandonBatch(); return c.json({ error: 'load_failed', reason: candidates.reason }, 500); }
   if (!settled.ok) { await abandonBatch(); return c.json({ error: 'load_failed', reason: settled.reason }, 500); }
@@ -619,7 +622,7 @@ export const settlementUpload = guard(async (c) => {
 
   const decisions = matchStatement(
     { code: acq.acquirer.code, has_unique_ref: acq.acquirer.has_unique_ref, date_tolerance_days: acq.acquirer.date_tolerance_days },
-    stmt.rows, candidates.payments, settled.keys, online.payments,
+    stmt.rows, candidates.payments, settled.keys, online.payments, candidates.otherBank,
   );
 
   const { data: writtenRaw, error: rowsErr } = await sb.from('acc_settlement_rows').insert(
@@ -680,7 +683,16 @@ export const settlementUpload = guard(async (c) => {
     } else autoMatched += 1;
   }
 
-  const count = (b: string) => decisions.filter((d) => d.bucket === b).length;
+  /* A QR line whose credit the bank side has already matched closes at once
+     (owner 2026-12-15), and is nobody's to choose any more. */
+  const actor = (c.get('houzsUser') as { name?: string } | undefined)?.name ?? null;
+  const held = qrRows.length > 0
+    ? await closeQrLinesHeldByBank(sb, co.companyId, actor)
+    : { ok: true as const, linked: [] as number[], aside: [] as number[], left: [] as string[] };
+  const closedRows = new Set(held.ok ? [...held.linked, ...held.aside] : []);
+  const toDecide = decisions.filter((d) => !closedRows.has(Number(idByLine.get(d.row.lineNo))));
+
+  const count = (b: string) => toDecide.filter((d) => d.bucket === b).length;
   return c.json({
     batchId,
     fileName,
@@ -698,6 +710,7 @@ export const settlementUpload = guard(async (c) => {
     netSen: head.netSen,
     qrLines: qrRows.length,
     qrSen: qrRows.reduce((s, r) => s + r.grossSen, 0),
+    heldByBank: held.ok ? { closed: decisions.length - toDecide.length, left: held.left } : { error: held.reason },
     periodFrom: stmt.periodFrom,
     periodTo: stmt.periodTo,
     buckets: { MATCHED: autoMatched, NEEDS_CONFIRM: count('NEEDS_CONFIRM') + (count('MATCHED') - autoMatched), UNMATCHED: count('UNMATCHED'), IGNORED: 0 },
@@ -824,7 +837,7 @@ export const settlementBatchDetail = guard(async (c) => {
       .eq('id', batchId).eq('company_id', co.companyId).maybeSingle(),
     loadBatchReceipts(sb, co.companyId, batchId),
     sb.from('acc_settlement_rows')
-      .select('id, line_no, txn_date, ref, gross_sen, fee_sen, net_sen, bucket, match_reason, confirmed_at, posted_je_no, notes, matched_with_row_id, not_this, channel, sold_by_company_id, terminal_id')
+      .select('id, line_no, txn_date, ref, gross_sen, fee_sen, net_sen, bucket, match_reason, confirmed_at, posted_je_no, notes, matched_with_row_id, not_this, channel, sold_by_company_id, terminal_id, closed_by_bank_line_id')
       .eq('batch_id', batchId).eq('company_id', co.companyId).order('line_no'),
   ]);
   const { data: batch, error: bErr } = batchRes;
@@ -847,6 +860,7 @@ export const settlementBatchDetail = guard(async (c) => {
     .from('acc_settlement_matches').select('settlement_row_id, payment_source, payment_id, doc_no, amount_sen')
     .eq('company_id', co.companyId).in('settlement_row_id', batch).order('id').range(f, t));
   const rolesP = resolveRoles(sb, co.companyId);
+  const creditsP = creditDaysOf(sb, co.companyId, stored.flatMap((r) => (r.closed_by_bank_line_id == null ? [] : [Number(r.closed_by_bank_line_id)])));
 
   const acq = await loadAcquirer(sb, co.companyId, b.acquirer_code);
   if (!acq.ok) return c.json({ error: 'acquirer_unavailable', message: acq.reason }, 400);
@@ -864,22 +878,32 @@ export const settlementBatchDetail = guard(async (c) => {
     loadPaymentCandidates(sb, co.companyId, acq.acquirer, b.period_from, b.period_to,
       stored.map((r) => r.ref).filter((r): r is string => typeof r === 'string' && r !== '')),
     /* A report's QR lines are matched to Online sales (owner 2026-11-09). */
-    onlinePoolFor(sb, co.companyId, acq.acquirer, b.period_from, b.period_to, stored.some((r) => r.channel === 'QR')),
+    linksP.then((links) => onlinePoolFor(sb, co.companyId, acq.acquirer, b.period_from, b.period_to, stored.some((r) => r.channel === 'QR'),
+      new Set((links.data ?? []).map((l) => `${String(l.payment_source)}:${String(l.payment_id)}`)))),
   ]);
   if (!candidates.ok) return c.json({ error: 'load_failed', reason: candidates.reason }, 500);
   if (!online.ok) return c.json({ error: 'load_failed', reason: online.reason }, 500);
-  const everyPayment = [...candidates.payments, ...online.payments];
+  const everyPayment = [...candidates.payments, ...candidates.otherBank, ...online.payments];
   const settled = await loadSettledKeysFor(sb, co.companyId, everyPayment);
   if (!settled.ok) return c.json({ error: 'load_failed', reason: settled.reason }, 500);
 
   const { data: linkRaw, error: lErr } = await linksP;
   if (lErr) return c.json({ error: 'load_failed', reason: lErr.message }, 500);
+  const credits = await creditsP;
+  if (!credits.ok) return c.json({ error: 'load_failed', reason: credits.reason }, 500);
   const linksByRow = new Map<number, Array<Record<string, unknown>>>();
   for (const l of linkRaw) {
     const list = linksByRow.get(Number(l.settlement_row_id));
     if (list) list.push(l);
     else linksByRow.set(Number(l.settlement_row_id), [l]);
   }
+
+  const qrRows = stored.filter((r) => r.channel === 'QR');
+  const qrSales = qrRows.flatMap((r) => linksByRow.get(Number(r.id)) ?? []).map((l) => ({ source: String(l.payment_source), id: String(l.payment_id) }));
+  const atBank = await bankHeldPayments(sb, co.companyId, qrSales);
+  if (!atBank.ok) return c.json({ error: 'load_failed', reason: atBank.reason }, 500);
+  const qrBank = qrSales.some((p) => !atBank.keys.has(`${p.source}:${p.id}`)) ? 'waiting'
+    : qrSales.length > 0 || qrRows.some((r) => r.closed_by_bank_line_id != null) ? 'matched' : null;
 
   const open = stored.filter((r) => !r.confirmed_at && r.bucket !== 'IGNORED');
   /* THE OPEN LINES' LINKS FOLLOW THEIR PAYMENT (docs/bugs/0833): a payment
@@ -904,6 +928,7 @@ export const settlementBatchDetail = guard(async (c) => {
     candidates.payments,
     settled.keys,
     online.payments,
+    candidates.otherBank,
   );
   const byLine = new Map(suggestions.map((d) => [d.row.lineNo, d]));
 
@@ -937,6 +962,8 @@ export const settlementBatchDetail = guard(async (c) => {
       ...r,
       txn_date: String(r.txn_date).slice(0, 10),
       charge_share_sen: shares.get(Number(r.id)) ?? 0,
+      /* Closed by the bank side's match (owner 2026-12-15): its Undo is there. */
+      closed_by_bank: r.closed_by_bank_line_id == null ? null : { booked_on: credits.days.get(Number(r.closed_by_bank_line_id)) ?? null },
       matched_with: group
         ? {
           leadRowId: leadOf(r),
@@ -996,6 +1023,9 @@ export const settlementBatchDetail = guard(async (c) => {
   return c.json({
     batch: {
       ...batch,
+      qr_count: qrRows.length,
+      qr_gross_sen: qrRows.reduce((t, r) => t + Number(r.gross_sen), 0),
+      qr_bank: qrBank,
       received_sen: paid.receivedSen,
       outstanding_sen: payable - paid.receivedSen,
       receipts: paid.receipts,
@@ -1051,6 +1081,7 @@ export const settlementConfirmRow = guard(async (c) => {
     rowId,
     matchReason: reason as 'ref' | 'amount+date' | 'manual',
     userName: (c.get('houzsUser') as { name?: string } | undefined)?.name ?? null,
+    closedByBankLineId: null,
     payments: payments.map((p: any) => ({
       source: p.source === 'SIPAY' ? 'SIPAY' : 'SOPAY',
       id: String(p.id),
@@ -1085,6 +1116,7 @@ export const settlementConfirmGroup = guard(async (c) => {
     companyId: co.companyId,
     rowIds,
     userName: (c.get('houzsUser') as { name?: string } | undefined)?.name ?? null,
+    closedByBankLineId: null,
     payments: payments.map((p: any) => ({
       source: p.source === 'SIPAY' ? 'SIPAY' : 'SOPAY',
       id: String(p.id),
@@ -1172,6 +1204,8 @@ export const settlementConfirmMatched = guard(async (c) => {
       unlinked.map((r) => ({ lineNo: r.line_no, txnDate: String(r.txn_date).slice(0, 10), ref: r.ref, grossSen: Number(r.gross_sen), feeSen: Number(r.fee_sen), netSen: Number(r.net_sen) })),
       cands.payments,
       settled.keys,
+      [],
+      cands.otherBank,
     )) {
       if (d.bucket !== 'MATCHED' || d.matched.length === 0) continue;
       const rowId = byLine.get(d.row.lineNo);
@@ -1203,6 +1237,7 @@ export const settlementConfirmMatched = guard(async (c) => {
       matchReason: 'ref',
       userName,
       payments,
+      closedByBankLineId: null,
     });
     if (r.ok) confirmed += 1;
     else failed.push({ rowId: row.id, reason: r.reason });
@@ -1319,11 +1354,20 @@ export const settlementReceiptUndo = guard(async (c) => {
   return c.json(r);
 });
 
+/** A line the bank side's match closed follows that match (owner 2026-12-15). */
+async function refuseIfClosedByBank(c: Ctx, companyId: number, rowId: number): Promise<Response | null> {
+  const held = await closedByBankRefusal(c.get('supabase'), companyId, rowId);
+  if (!held.ok) return c.json({ error: 'load_failed', message: `Nothing was changed: ${held.reason}` }, 500);
+  return held.message ? c.json({ error: 'closed_by_bank', message: held.message }, 409) : null;
+}
+
 export const settlementRowUnconfirm = guard(async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const rowId = Number(c.req.param('id'));
   if (!Number.isInteger(rowId)) return c.json({ error: 'bad_id' }, 400);
+  const shut = await refuseIfClosedByBank(c, co.companyId, rowId);
+  if (shut) return shut;
   const sold = await unmarkSoldBy(c.get('supabase'), co.companyId, rowId);
   if (sold.ok) return c.json({ ok: true, ...(sold.jeNo ? { reversalJeNo: sold.jeNo } : {}) });
   if (sold.status !== 'not_sold_by') {
@@ -1398,6 +1442,8 @@ export const settlementIgnoreRow = guard(async (c) => {
   if ((row as { confirmed_at: string | null }).confirmed_at) {
     return c.json({ error: 'already_confirmed', message: 'This line is already in the ledger. Reverse its journal entry instead.' }, 409);
   }
+  const shut = await refuseIfClosedByBank(c, co.companyId, rowId);
+  if (shut) return shut;
   const { error: upErr } = await sb.from('acc_settlement_rows').update({
     bucket: restore ? 'NEEDS_CONFIRM' : 'IGNORED',
     notes: body.notes == null ? null : String(body.notes),

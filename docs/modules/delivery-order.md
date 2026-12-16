@@ -102,7 +102,7 @@ POD, money, AutoCount
 
 Desktop / mobile parity
 - Change together: list (`MfgDeliveryOrdersListV2.tsx` ↔ `MobileModuleList.tsx`), detail (`DeliveryOrderDetailV2.tsx` ↔ `MobileModuleDetail.tsx`), header edit and lock (`DeliveryOrderNewV2.tsx ?edit=` ↔ `MobileDoHeaderEdit.tsx`, both via `do-header-form.ts` and `do-header-lock.ts`), cancel prompt (`use-do-cancel-action.ts` ↔ `mobile/doc-actions.ts` `DO_CANCEL_PROMPT`), cache invalidation (query hooks ↔ `mobile/sharedInvalidate.ts`).
-- Convert to DO Draft (SO right-click and quick-view drawer; phone SO detail `MobileSoDoDraftButton.tsx`) posts `/from-sos` `asDraft: true` for every line with a remainder (`useConvertSoToDoDraft`), same gate as Transfer. Mobile convert (`MobileConvertWizard.tsx`) always posts `asDraft: true`; planning-board converts on both surfaces send an `Idempotency-Key`, and `useCreateMfgDeliveryOrder` takes one too (a duplicate DO deducts stock again).
+- Convert to DO Draft (SO right-click and quick-view drawer; phone SO detail, in the More sheet of `MobileSoActionBar.tsx` via `useSoDoDraftAction`) posts `/from-sos` `asDraft: true` for every line with a remainder (`useConvertSoToDoDraft`), same gate as Transfer. Mobile convert (`MobileConvertWizard.tsx`) always posts `asDraft: true`; planning-board converts on both surfaces send an `Idempotency-Key`, and `useCreateMfgDeliveryOrder` takes one too (a duplicate DO deducts stock again).
 - Mutations that move SO remaining call `releaseSoSideQueries`; status changes also invalidate `['inventory']`; the DO payments query key is never persisted to localStorage.
 
 Forms and display

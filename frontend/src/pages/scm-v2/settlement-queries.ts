@@ -1,5 +1,5 @@
 
-import type { BankFollows } from './bank-follows';
+import type { BankFollows, MerchantFollows } from './bank-follows';
 import { useCallback } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
@@ -48,6 +48,9 @@ export type SettlementCandidate = {
       shown as 未标 merchant so the operator knows he is claiming untagged
       money; confirming stamps the tag on. */
   merchantProvider?: string | null;
+  /** The OTHER bank it was keyed under, on a sale put forward because its approval code,
+      amount and day all agree with the line (owner 2026-12-15); confirming changes the bank. */
+  keyedUnder?: string | null;
   possible?: boolean;
   salesperson?: string | null;
   accountSheet?: string | null;
@@ -102,6 +105,9 @@ export type SettlementRow = {
   /** The line's share of its report's statement charge (AEON's subvention fee), by
       gross (owner 2026-11-28: 把它加去每一笔的费用里面). 0 when the report has none. */
   charge_share_sen?: number;
+  /** Set on a QR line the bank side closed (owner 2026-12-15), with the day of the
+      credit: it opens again by undoing that match on Bank Recon, not here. */
+  closed_by_bank?: { booked_on: string | null } | null;
 };
 
 /** One credit of a payout, as the BANK shows it. */
@@ -143,6 +149,7 @@ export type SettlementBatch = {
       their sales, so no part of gross / fee / net above (owner 2026-11-09). */
   qr_count?: number;
   qr_gross_sen?: number;
+  qr_bank?: 'matched' | 'waiting' | null;
   status: string;
   uploaded_by: string | null;
   created_at: string;
@@ -367,6 +374,7 @@ export type UploadResult = {
   adjustmentSen: number;
   grossSen: number; feeSen: number; netSen: number;
   qrLines?: number; qrSen?: number;
+  heldByBank?: MerchantFollows;
   periodFrom: string; periodTo: string;
   buckets: Record<string, number>;
 };

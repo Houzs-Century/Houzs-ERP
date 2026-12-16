@@ -46,6 +46,8 @@ export type ProblemIssueRow = {
   reported_by: number | null;
   reported_at: string;
   holds_invoice: boolean;
+  not_delivered?: boolean | null;
+  reattempt_date?: string | null;
   resolution: string | null;
   resolved_at: string | null;
   resolved_by: number | null;

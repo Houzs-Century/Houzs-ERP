@@ -10,7 +10,10 @@
      was sold at (mfg_sales_order_items.cost_pct_bp): a later price, discount or
      quantity edit re-costs at that % (recomputeTotals), a later change of the
      product's % moves no order already costed;
-   - a line moved to another product takes that product's rule on the change day.
+   - a line moved to another product takes that product's rule on the change day;
+   - Finance can type one line's cost (owner 2026-12-16, the Order costs page:
+     「打了就用你的数，不再跟 55%；清空就回到 55%」): mfg_sales_order_items.cost_typed_sen,
+     the LINE cost, stands in for the % while the line stays the same product.
 
    Percentages are basis points: 5000 = 50%. */
 
@@ -47,6 +50,33 @@ export function productCostPctBp(p: CostPctProduct | null): number | null {
 export function lineCostAtPctSen(lineTotalSen: number, pctBp: number): number {
   const selling = Math.max(0, Math.round(Number(lineTotalSen) || 0));
   return Math.round((selling * pctBp) / COST_PCT_FULL_BP);
+}
+
+/** The cost typed on a line (cost_typed_sen), or null when none is. */
+export const typedCostSenOf = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
+
+/** What a line on a % costs: the cost Finance typed for it, else its % of the selling amount. */
+export const pctLineCostSen = (typedSen: number | null, lineTotalSen: number, pctBp: number): number =>
+  typedSen ?? lineCostAtPctSen(lineTotalSen, pctBp);
+
+/** The typed cost after an edit (owner 2026-12-16: 「以后改单也不会盖掉你打的，换成别的
+ *  产品才重新算」): the same product keeps it, by the piece when the quantity moves;
+ *  another product clears it. `write` names the column only when the edit moves it,
+ *  so a cost typed while the order is open in someone's editor is not put back. */
+export function typedCostAfterLineEdit(a: {
+  typedSen: number | null;
+  codeBefore: string;
+  codeAfter: string;
+  qtyBefore: number;
+  qtyAfter: number;
+}): { sen: number | null; write: { cost_typed_sen?: number | null } } {
+  if (sidelessCode(a.codeBefore) !== sidelessCode(a.codeAfter)) return { sen: null, write: { cost_typed_sen: null } };
+  if (a.typedSen == null) return { sen: null, write: {} };
+  const before = Math.max(1, Math.round(Number(a.qtyBefore) || 1));
+  const after = Math.max(1, Math.round(Number(a.qtyAfter) || 1));
+  const sen = Math.round((a.typedSen * after) / before);
+  return { sen, write: sen === a.typedSen ? {} : { cost_typed_sen: sen } };
 }
 
 /** The unit cost written beside it; the line cost is the figure the reports add up. */

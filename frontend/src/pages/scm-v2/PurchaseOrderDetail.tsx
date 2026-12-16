@@ -34,6 +34,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { DELIVER_BEFORE_LABEL, poHeaderDeliverBeforeLate, poLineDeliverBeforeLate } from '../../vendor/scm/lib/deliver-before';
+import { DeliverBeforeText } from '../../vendor/scm/components/DeliverBeforeText';
 import {
   ArrowLeft, FileText, Pencil, Plus, Trash2, Printer, Save, Ban, ArrowRightLeft,
   ChevronDown, RotateCcw, History, Check, Download, Send,
@@ -818,6 +820,12 @@ export const PurchaseOrderDetail = () => {
                     <span>Expected {fmtDmy(po.expected_at)}</span>
                   </>
                 )}
+                {po.customer_deliver_by_date && (
+                  <>
+                    <span>·</span>
+                    <span>{DELIVER_BEFORE_LABEL} <DeliverBeforeText value={po.customer_deliver_by_date} late={poHeaderDeliverBeforeLate(po, items)} className={null} toneClassName={null} /></span>
+                  </>
+                )}
                 <span>·</span>
                 <span>{visibleItems.length} line{visibleItems.length === 1 ? '' : 's'}</span>
                 {po.supplier?.code && (
@@ -1257,6 +1265,7 @@ export const PurchaseOrderDetail = () => {
                     columns were dropped ("它的价钱到底是哪一个"). Keep the
                     per-line delivery date. */}
                 <th className={styles.tableRight}>Delivery</th>
+                <th className={styles.tableRight}>{DELIVER_BEFORE_LABEL}</th>
               </tr>
             </thead>
             <tbody>
@@ -1294,6 +1303,7 @@ export const PurchaseOrderDetail = () => {
                   <td className={styles.tableRight}>{(it.discount_sen ?? 0) > 0 ? fmtRm(it.discount_sen, po.currency) : '—'}</td>
                   <td className={styles.priceCell}>{fmtRm(it.line_total_sen, po.currency)}</td>
                   <td className={styles.tableRight}>{it.delivery_date ?? '—'}</td>
+                  <td className={styles.tableRight}><DeliverBeforeText value={it.so_deliver_by_date ?? null} late={poLineDeliverBeforeLate(it, po)} className={null} toneClassName={null} /></td>
                 </tr>
               ))}
             </tbody>

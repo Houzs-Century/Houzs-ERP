@@ -1,0 +1,11 @@
+{
+  "note": "Open (normal / high) write routes the AI cannot use yet, with why. Shrink it: catalogue the body in mcp-write-overrides.json and give the route a before-reader. tests/mcpWriteCatalog.test.mjs fails on a gap not listed here and on a listed route that is no longer a gap.",
+  "routes": {
+    "PATCH /api/mail-center/addresses/:id": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
+    "PATCH /api/mail-center/labels/:id": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
+    "POST /api/mail-center/mail-host/:id/confirm": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
+    "POST /api/mail-center/messages/:id/ack": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
+    "PATCH /api/scm/staff/by-user/:userId/showroom": "no before-reader: the staff row has no company column; the write checks company through grants, and no reader can yet show it company-scoped",
+    "PUT /api/udf/:table/values/:rowKey": "body not catalogued: the fields are defined per table at run time, so no fixed list can be reviewed"
+  }
+}

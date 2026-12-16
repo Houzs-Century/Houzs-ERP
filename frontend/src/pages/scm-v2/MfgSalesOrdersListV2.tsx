@@ -85,6 +85,8 @@ import { cn } from "../../lib/utils";
 import { convertToLink, transferToLabel } from "../../lib/convertScope";
 import { isCancelledDocStatus } from "../../lib/scm";
 import { OVERDUE_CLASS, OWING_CLASS, isDeliveredOwing, isPastDue } from "../../lib/tableHighlight";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { ResizableDetailDrawer } from "../../components/ResizableDetailDrawer";
 import { ItemGroupPill } from "../../vendor/scm/lib/category-badges";
 import { resolveSoLocation } from "../../lib/soLocation";
@@ -158,6 +160,7 @@ type SoRow = HoldFields & {
   source_po_adj?: boolean;
   processing_date: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   amended_delivery_date?: string | null;
   ac_sales_exemption_expiry?: string | null;
   mattress_sofa_sen?: number;
@@ -189,6 +192,7 @@ const SO_AUTOCOUNT_KEYS = [
   "balance", "processing_date", "sales_exemption_expiry", "item_group", "item_code", "detail_description",
   "detail_description_2", "uom", "unit_price", "qty", "venue",
 ];
+const SO_HOUZS_DEFAULT_KEYS = SO_AUTOCOUNT_KEYS.flatMap((k) => (k === "sales_exemption_expiry" ? [k, "customer_deliver_by_date"] : [k]));
 
 const refOf = (r: SoRow): string => salesOrderRefOf(r) || "—";
 const soAwaitingDelivery = (r: SoRow): boolean =>
@@ -1629,6 +1633,23 @@ export function MfgSalesOrdersListV2() {
       },
     },
     {
+      key: "customer_deliver_by_date",
+      group: "Logistics",
+      label: DELIVER_BEFORE_LABEL,
+      width: "140px",
+      disableSort: true,
+      exportFormat: "date",
+      getValue: (r) => r.customer_deliver_by_date ?? "",
+      render: (r) => (
+        <DeliverBeforeText
+          value={r.customer_deliver_by_date}
+          late={isAfterDeliverBefore(shownDeliveryDate(r), r.customer_deliver_by_date)}
+          className="text-[12.5px]"
+          toneClassName="text-ink-secondary"
+        />
+      ),
+    },
+    {
       key: "note",
       group: "Basic",
       label: SO_LABELS.note,
@@ -1720,6 +1741,7 @@ export function MfgSalesOrdersListV2() {
           "po_doc_no",
           "processing_date",
           "customer_delivery_date",
+          "customer_deliver_by_date",
         ],
       },
       /* Owner 2026-09-15: the Houzs default is AutoCount's layout "SALES ORDER
@@ -1731,7 +1753,7 @@ export function MfgSalesOrdersListV2() {
         hint: "AutoCount: SALES ORDER DETAILS-SALES",
         companyCode: "HOUZS",
         isDefault: !is2990,
-        columns: SO_AUTOCOUNT_KEYS,
+        columns: SO_HOUZS_DEFAULT_KEYS,
       },
       { id: "so-autocount", label: "AutoCount: SALES ORDER DETAILS-SALES", hint: "One row per line in the Export", columns: SO_AUTOCOUNT_KEYS },
     ];

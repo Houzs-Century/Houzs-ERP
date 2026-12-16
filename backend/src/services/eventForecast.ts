@@ -57,6 +57,7 @@ export type LayeredLine = {
 };
 export type Split = { actual: number; forecast: number; last_event: number };
 export type LayeredTotal = { amount: number; estimated: boolean };
+export type PlanTotals = { cogs_total: number; gross_profit: number; total_cost: number; net_profit: number; uses_actual: boolean };
 
 export type ForecastLayers = {
   uses_last_event: boolean;
@@ -64,6 +65,7 @@ export type ForecastLayers = {
   totals: { cogs_total: LayeredTotal; gross_profit: LayeredTotal; total_cost: LayeredTotal; net_profit: LayeredTotal };
   split: { sales: Split; cost: Split; net: Split };
   estimated: boolean;
+  plan: PlanTotals;
 };
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -175,6 +177,17 @@ export function layerPnl(input: {
   }
 
   const estimated = anyEstimate(FORECAST_LINES);
+  const planOf = (k: ForecastLine): number => (lines[k].source !== 'actual' ? lines[k].amount : lines[k].forecast ?? lines[k].last_event ?? lines[k].amount);
+  const planSum = (keys: readonly ForecastLine[]) => keys.reduce((s, k) => s + planOf(k), 0);
+  const planCogs = round2(planSum(COGS_LINES) + cogsOther);
+  const planCost = round2(planSum(COST_LINES) + cogsOther);
+  const plan: PlanTotals = {
+    cogs_total: planCogs,
+    gross_profit: round2(planOf('sales') - planCogs),
+    total_cost: planCost,
+    net_profit: round2(planOf('sales') + serviceRevenue - planCost),
+    uses_actual: FORECAST_LINES.some((k) => lines[k].source === 'actual' && lines[k].forecast == null && lines[k].last_event == null && lines[k].amount !== 0),
+  };
   return {
     uses_last_event: input.useLastEvent,
     lines,
@@ -186,6 +199,7 @@ export function layerPnl(input: {
     },
     split,
     estimated,
+    plan,
   };
 }
 

@@ -274,7 +274,7 @@ export async function buildDoExportRows(
   const out: Array<{ id: string } & Record<string, unknown>> = [];
   let lineCount = 0;
   for (let i = 0; i < raw.length; i += ROW_PAGE) {
-    const page = await buildDoListRows(sb, c, raw.slice(i, i + ROW_PAGE), deps);
+    const { rows: page } = await buildDoListRows(sb, c, raw.slice(i, i + ROW_PAGE), deps, false);
     const attached = await attachDoLines(sb, c, page, { charges: canViewScmFinance(c) });
     if (attached.error) return { error: attached.error };
     lineCount += attached.lineCount;

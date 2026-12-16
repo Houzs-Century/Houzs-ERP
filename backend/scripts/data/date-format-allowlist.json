@@ -364,8 +364,13 @@
     },
     {
       "file": "frontend/src/lib/meetings.ts",
-      "text": "return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, \"0\")}-${String(d.getDate()).padStart(2, \"0\")}`;",
+      "text": "return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, \"0\")}-${String(date.getDate()).padStart(2, \"0\")}`;",
       "why": "isoDay: the ISO YYYY-MM-DD key for a calendar day (URL ?date=, DateField values, the guest slots query) - storage/API form, never shown to a person."
+    },
+    {
+      "file": "frontend/src/pages/Meetings/MeetingsCalendar.tsx",
+      "text": "const targetHour = Math.min(Math.floor(earliestMeetingMinute / 60), days.includes(today) ? new Date().getHours() - 1 : Infinity);",
+      "why": "Which hour the day and week grid scrolls to on open (an hour before now, on the browser's own clock like the grid itself); no date is formatted or stored."
     },
     {
       "file": "frontend/src/vendor/pos2990/components/opex/CommissionTab.tsx",
@@ -376,6 +381,11 @@
       "file": "frontend/src/vendor/pos2990/components/opex/KpiRuleDrawer.tsx",
       "text": "type=\"date\"",
       "why": "The effective-from date of a 2990 KPI rule, a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. It holds the ISO date 2990's API stores."
+    },
+    {
+      "file": "backend/src/scm/lib/api-quota.ts",
+      "text": "const pacificDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' });",
+      "why": "Not shown to anyone: it builds the YYYY-MM-DD part of a quota counter key (scm.api_quota_usage.counter) on the US-Pacific day, because Google resets its free Maps quota at US-Pacific midnight."
     }
   ]
 }

@@ -388,6 +388,7 @@ function groupHits(hits: SearchHit[]): Array<{
     "consignment_order",
     "consignment_note",
     "consignment_return",
+    "ds_number",
     "supplier",
     "customer",
     "project",
@@ -530,6 +531,11 @@ const TYPE_META: Record<
   consignment_return: {
     label: "Consignment Returns",
     icon: <Truck size={13} />,
+    tile: "bg-primary/[.12] text-primary",
+  },
+  ds_number: {
+    label: "DS Numbers",
+    icon: <FileText size={13} />,
     tile: "bg-primary/[.12] text-primary",
   },
 };

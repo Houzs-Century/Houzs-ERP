@@ -1,3 +1,6 @@
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
+import { MobileDeliverBefore } from "./MobileDeliverBefore";
+import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { withSavedCrew } from "../vendor/scm/lib/saved-crew";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,6 +39,7 @@ import { isDispatched } from "./runSheetDispatch";
 import { isSetupDismantleJob } from "./setupDismantleJob";
 import { runSheetTieBreak, timeSlotEndMin } from "./runSheetOrder";
 import { instantToMytLocal, mytDayOfValue, todayMyt } from "../vendor/scm/lib/dates";
+import { navLinks } from "../vendor/scm/lib/nav-links";
 
 /* ------------------------------------------------------------------ *
  * Mobile Delivery Planning — driver run-sheet screen (v2 job card).
@@ -82,6 +86,7 @@ type BoardRow = {
   customer_delivery_date: string | null;
   amended_delivery_date: string | null;
   effective_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   processing_date: string | null;
   trip_date?: string | null;
   trip_stop_no?: number | null;
@@ -111,6 +116,7 @@ type BoardRow = {
   dp_job_type?: string | null;
   assr_id?: number | null;
   job_kind?: string | null;
+  transfer_pending?: string | null;
   shipout_date?: string | null;
   customer_delivered_date?: string | null;
   eta_arriving_port?: string | null;
@@ -866,6 +872,15 @@ function StopCard({
         }}
       >
         <JobTypeChip o={o} />
+        {o.transfer_pending && (
+          <span
+            data-testid="transfer-pending-marker"
+            title={transferPendingSentence(o.transfer_pending)}
+            style={{ fontSize: 10, fontWeight: 800, color: "#8a5a00", background: "rgba(180,120,20,0.14)", padding: "3px 8px", borderRadius: 7, whiteSpace: "nowrap" }}
+          >
+            Transfer not received
+          </span>
+        )}
         <StopPill o={o} isToday={isToday} />
         <DaysLeftChip days={o.days_left} done={st === "done"} />
         {o.delivery_substatus && o.delivery_substatus.trim() ? (
@@ -873,6 +888,12 @@ function StopCard({
         ) : null}
         {htype && <MetaChip>{htype}</MetaChip>}
         {hasDisposal && <MetaChip>Disposal</MetaChip>}
+        {o.customer_deliver_by_date && (
+          <MetaChip>
+            {DELIVER_BEFORE_LABEL}{" "}
+            <MobileDeliverBefore text={dm(o.customer_deliver_by_date)} late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)} style={null} />
+          </MetaChip>
+        )}
       </div>
       {(addr || pc) && (
         <div
@@ -1188,6 +1209,7 @@ function StopDetail({
   const eff = dm(effDateOf(order));
   const timeWindow = (order.time_range && order.time_range.trim()) || "";
   const phoneTel = (order.phone || "").replace(/[^0-9+]/g, "");
+  const nav = navLinks(order.address, order.postcode);
   const startAt = hhmm(order.departure_at || order.arrival_at);
   const arriveAt = hhmm(order.arrival_at);
   const doneAt = hhmm(order.customer_delivered_date);
@@ -1486,11 +1508,11 @@ function StopDetail({
               No phone
             </div>
           )}
-          {order.address || order.postcode ? (
+          {nav ? (
+            [["Google Maps", nav.google], ["Waze", nav.waze]].map(([label, href]) => (
             <a
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                [order.address, order.postcode].filter(Boolean).join(" "),
-              )}`}
+              key={label}
+              href={href}
               target="_blank"
               rel="noreferrer"
               style={{
@@ -1522,8 +1544,9 @@ function StopDetail({
                 <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path>
                 <circle cx="12" cy="10" r="3"></circle>
               </svg>
-              Navigate
+              {label}
             </a>
+            ))
           ) : (
             <div
               style={{
@@ -1559,6 +1582,13 @@ function StopDetail({
             ) : (
               eff
             ),
+            true,
+          )}
+          {pdRow(
+            DELIVER_BEFORE_LABEL,
+            order.customer_deliver_by_date
+              ? <MobileDeliverBefore text={dm(order.customer_deliver_by_date)} late={isAfterDeliverBefore(order.effective_delivery_date, order.customer_deliver_by_date)} style={null} />
+              : EM,
             true,
           )}
           {pdRow("House type", htype || EM, true)}

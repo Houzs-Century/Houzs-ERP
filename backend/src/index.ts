@@ -35,10 +35,12 @@ import companies from "./routes/companies";
 import tableLayouts from "./routes/tableLayouts";
 import notifications from "./routes/notifications";
 import badgeCounts, { setBadgeDispatch } from "./routes/badgeCounts";
+import { setFleetDayDispatch } from "./scm/routes/fleet-day-summary";
 import pushDevices from "./routes/push";
 import itSupport from "./routes/itSupport";
 import mcpRoutes, { mcpWellKnown, setMcpApp } from "./routes/mcp";
 import mcpAdminRoutes from "./routes/mcpAdmin";
+import mcpRecordReads from "./routes/mcpRecordReads";
 import { mcpBriefPublic } from "./routes/mcpBrief";
 import { runAlerts, runBriefs } from "./services/mcp-proactive-run";
 import meetings, { publicMeetings } from "./routes/meetings";
@@ -60,6 +62,7 @@ import { hrTripPay } from "./routes/hr-trip-pay";
 import { hrKpi } from "./routes/hr-kpi";
 import { hrShifts } from "./routes/hr-shifts";
 import { runNightlyTripSync } from "./routes/lib/hr-trip-sync";
+import { runHrisAttendancePush } from "./routes/lib/hr-hris-push";
 import { attendance } from "./routes/attendance";
 import { runAutoClockOut } from "./routes/lib/hr-labor-store";
 import { posDevice } from "./routes/pos-device";
@@ -114,6 +117,7 @@ import {
 } from "./scm/lib/venture-portal-outbox";
 import { runScheduledConnectSync } from "./scm/lib/connect-contact-sync";
 import { pushVenturePortalCatalogue } from "./scm/lib/venture-portal-catalogue";
+import { applyDueUpgradePrices } from "./scm/lib/upgrade-prices";
 import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance";
 import { venturePortalKick } from "./scm/lib/venture-portal-kick";
 import { reconcilePendingFairs } from "./scm/lib/fair-reconcile";
@@ -379,10 +383,20 @@ setBadgeDispatch((c, req) => {
   return Promise.resolve(app.fetch(req, c.env, ctx));
 });
 app.route("/api/badge-counts", badgeCounts);
+setFleetDayDispatch((c, req) => {
+  let ctx: Parameters<typeof app.fetch>[2];
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    ctx = undefined;
+  }
+  return Promise.resolve(app.fetch(req, c.env, ctx));
+});
 
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
 app.route("/api/mcp-admin", mcpAdminRoutes);
+app.route("/api/record-reads", mcpRecordReads);
 app.route("/api/meetings", meetings);
 app.route("/api/presence", presence);
 app.route("/api/projects/outstanding-tasks", projectsOutstanding);
@@ -518,6 +532,16 @@ export default {
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     env = withPgDb(env);
     const track = jobTracker(env);
+    if (event.cron === "* * * * *") {
+      ctx.waitUntil(
+        pollItrack(env)
+          .then((r) => {
+            if (!r.skipped && (r.stored ?? 0) > 0) console.log(`[cron itrack] ${JSON.stringify(r)}`);
+          })
+          .catch((e) => console.error("[cron itrack]", e instanceof Error ? e.message : e))
+      );
+      return;
+    }
     if (event.cron === "*/5 * * * *") {
       ctx.waitUntil(
         track("keepwarm", () => env.DB.prepare("SELECT 1 AS ok").first()).catch((e) => console.error("[cron keepwarm]", e))
@@ -572,14 +596,6 @@ export default {
         track("mail-sync-trigger", () => triggerMailSync(env))
           .then((r) => { if ("ok" in r && !r.ok) console.error(`[cron mail-sync-trigger] github ${r.status}`); })
           .catch((e) => console.error("[cron mail-sync-trigger]", e instanceof Error ? e.message : e))
-      );
-      // HC-0050: same, from iTrack (no-op until ITRACK_ACCOUNT + ITRACK_PASSWORD are set).
-      ctx.waitUntil(
-        pollItrack(env)
-          .then((r) => {
-            if (!r.skipped) console.log(`[cron itrack] ${JSON.stringify(r)}`);
-          })
-          .catch((e) => console.error("[cron itrack]", e instanceof Error ? e.message : e))
       );
       if (!isAutoCountSyncDisabled(env)) {
         ctx.waitUntil(
@@ -692,6 +708,11 @@ export default {
           })
           .catch((e) => console.error("[cron so-allocation]", e))
       );
+      ctx.waitUntil(
+        track("upgrade-prices", () => applyDueUpgradePrices(env))
+          .then((n) => { if (n > 0) console.log(`[cron upgrade-prices] ${n} started today`); })
+          .catch((e) => console.error("[cron upgrade-prices]", e))
+      );
     } else if (event.cron === "*/15 * * * *") {
       if (planningRefreshDue(event.scheduledTime)) {
         ctx.waitUntil(
@@ -721,6 +742,13 @@ export default {
             if (r.closed) console.log(`[cron hr-auto-clockout] closed=${r.closed}`);
           })
           .catch((e) => console.error("[cron hr-auto-clockout]", e))
+      );
+      ctx.waitUntil(
+        track("hr-hris-attendance", () => runHrisAttendancePush(env, new Date(event.scheduledTime), fetch))
+          .then((r) => {
+            if (r.state === "sent") console.log(`[cron hr-hris-attendance] ${JSON.stringify(r)}`);
+          })
+          .catch((e) => console.error("[cron hr-hris-attendance]", e))
       );
       ctx.waitUntil(
         track("vp-reconcile", () => reconcileVenturePortalOutbox(env, { includeFailed: false }))

@@ -66,7 +66,7 @@ describe('the report catalog', () => {
       'Statements', 'Who owes whom', 'Sales & collection', 'Events & logistics', 'Plan', 'Books', 'Audit',
     ]);
     expect(REPORT_CATALOG.map((r) => r.id)).toEqual([
-      'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'changes', 'changesum', 'sotodo',
+      'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'ordercosts', 'changes', 'changesum', 'sotodo',
       'events', 'commission', 'logistics', 'dashboard', 'je', 'gl', 'corrections',
     ]);
     /* One P&L, the Department P&L, with its three views (owner 2026-12-04: the Overall P&L moved under it, its Forecast with it). */
@@ -100,6 +100,8 @@ describe('the report catalog', () => {
     expect(reportHref(byId('departments'), { from: '2026-10-01', to: '2026-10-29' })).toBe('/scm/accounting?tab=departments&from=2026-10-01&to=2026-10-29');
     expect(reportHref(byId('gl'), null)).toBe('/scm/accounting?tab=gl&in=reports');
     expect(reportHref(byId('fair'), { from: '2026-10-01', to: '' })).toBe('/reports/fair-report');
+    /* Order costs is a list to work through: it opens on every order (owner 2026-12-16). */
+    expect(reportHref(byId('ordercosts'), { from: '2026-10-01', to: '2026-10-29' })).toBe('/scm/accounting?tab=ordercosts');
   });
 
   test('the reports’ date presets are the design’s seven, from the one presets module', () => {

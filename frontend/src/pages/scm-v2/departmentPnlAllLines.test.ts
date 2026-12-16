@@ -58,6 +58,14 @@ describe('allLines', () => {
     expect(allLines(actual).lines.some((l) => l.id === 'net:pbt')).toBe(false);
   });
 
+  test("owner 2026-12-16 (fairs told apart from the showrooms): departments' parts that come to nothing are no row of the Total, nor a category left with none", () => {
+    const moved: DeptNode = { kind: 'account', id: 'acc:900-Z001', label: '900-Z001 · MOVED', code: '900-Z001', key: '900-Z001', amountSen: 0, pct: null, cells: { exhibition: 5_000, ga: -5_000, total: 0 }, children: [] };
+    const empty: DeptNode = { kind: 'category', id: 'cat:moved', label: 'MOVED ONES', amountSen: 0, pct: null, cells: { total: 0 }, children: [{ ...moved, id: 'acc:900-Z002', code: '900-Z002', key: '900-Z002' }] };
+    const laid = allLines({ ...performance, blocks: { ...performance.blocks, expenses: [moved, empty, ...performance.blocks.expenses] } });
+    expect(laid.lines.filter((l) => l.id.startsWith('expenses|')).map((l) => l.id)).toEqual(allLines(performance).lines.filter((l) => l.id.startsWith('expenses|')).map((l) => l.id));
+    expect(laid.of.has('expenses|acc:900-Z001')).toBe(false);
+  });
+
   test("an older server's reply is not All's shape", () => {
     expect(isAllLaidOut(actual)).toBe(true);
     expect(isAllLaidOut({ departments: [] } as unknown as DepartmentsAll)).toBe(false);

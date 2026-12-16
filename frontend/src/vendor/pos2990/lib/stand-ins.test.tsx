@@ -67,7 +67,7 @@ describe('the ERP stand-ins for 2990 POS modules', () => {
     });
     const { result } = renderHook(() => useMfgCatalog(), { wrapper });
     await waitFor(() => expect(result.current.data).toBeDefined());
-    expect(erp.read).toHaveBeenCalledWith('/pos-pools/mfg-catalog', expect.anything());
+    expect(erp.read).toHaveBeenCalledWith('/pos-pools/mfg-catalog?slim=1', expect.anything());
     expect(result.current.data?.map((r) => r.code)).toEqual(['SOFA-1', 'ACC-1']);
     expect(result.current.data?.[0]).toEqual({ id: 'a', code: 'SOFA-1', name: 'Sofa 1', category: 'SOFA', modelId: 'm1' });
   });

@@ -38,12 +38,12 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import type { StockBucket } from '../lib/stock-bucket';
-import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { countsInTheBooks, withoutReversalPairs } from '../../acc/reversal-pairs';
 import { resolveRoles, type AccountRole } from '../../acc/rules';
 import { bucketByWarehouse, foldStockByBucket, foldStockByItem, loadOwnedMovementsUpTo, type OwnedMovement } from '../../acc/stock-close';
 import { loadBooksOpening, type BooksOpening } from '../../acc/books-opening';
 import { codesUnder, type LaidNode, type ReportKey } from '../../acc/report-layout';
-import { PERFORMANCE_GROUPS, type PerfLine, type PerfOrder, type PerformanceSettings } from '../../acc/performance-pnl';
+import { PERFORMANCE_GROUPS, type PerfLine, type PerformanceSettings } from '../../acc/performance-pnl';
 import { monthFigures, sortedMonths, type ForecastAccount, type ForecastGrid, type SupplierGrid } from '../shared/forecast-pnl';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
@@ -51,7 +51,7 @@ import { buildBalanceSheet, buildPnl, loadAccounts, sectionResolver, sumGlRows, 
 import type { CardPayoutFacts } from '../../acc/card-in-bank';
 import type { OrderPaymentFacts } from '../../acc/order-payment-kind';
 import { buildReceiptsPayments, rpDbSources, supplierVouchersOf, type RpGlLine, type RpSources, type RpSplit, type RpTotals } from './accounting-rp';
-import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload } from './accounting-performance';
+import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload, type WindowOrder } from './accounting-performance';
 import type { CommissionFacts } from '../../acc/performance-commission';
 import { loadForecastAccounts, loadGrid } from './accounting-forecast';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
@@ -128,7 +128,10 @@ export type DashboardPayload = {
 
 
 type GlRow = RpGlLine & { account_type?: string | null };
-export const GL_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_code, party_name, notes, posted, reversed, reversed_by_je';
+export const GL_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_code, party_name, notes, posted';
+
+export const readGl = (sb: Sb, companyId: number, windowEnd: string) =>
+  paginateAll<GlRow>((f, t) => withoutReversalPairs(sb.from('v_gl_entries').select(GL_COLS).eq('company_id', companyId).lte('entry_date', windowEnd)).order('line_id').range(f, t));
 
 type Preload = {
   gl: GlRow[];
@@ -143,7 +146,7 @@ type Preload = {
   purchaseAccountsOf: Map<CostGroupKey, Set<string>>;
   categoryOfItem: Map<string, string | null>;
   compareAccounts: CompareAccounts;
-  perf: { settings: PerformanceSettings; orders: PerfOrder[]; lines: PerfLine[]; rateAccount: { code: string; name: string } | null; commission: CommissionFacts | null };
+  perf: { settings: PerformanceSettings; orders: WindowOrder[]; lines: PerfLine[]; rateAccount: { code: string; name: string } | null; commission: CommissionFacts | null };
   rp: { moneyAccounts: Array<{ code: string; name: string }>; splits: Map<string, RpSplit[]>; acquirerTransits: string[]; cardPayouts: CardPayoutFacts; orderPayments: OrderPaymentFacts };
 };
 
@@ -185,8 +188,8 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], windowSta
   };
 
   const [gl, moves, wh, accs, roles, closings, laidPnl, laidBs, laidPerf, laidRp, fAccounts, bindings, settings, orders, money, acquirers, books, cardPayouts, commission] = await Promise.all([
-    paginateAll<GlRow>((f, t) => sb.from('v_gl_entries').select(GL_COLS).eq('company_id', companyId).lte('entry_date', windowEnd).order('line_id').range(f, t)),
-    loadOwnedMovementsUpTo(sb, companyId, windowEnd),
+    readGl(sb, companyId, windowEnd),
+    loadOwnedMovementsUpTo(sb, companyId, windowEnd, true),
     bucketByWarehouse(sb, companyId),
     loadAccounts(sb, companyId),
     resolveRoles(sb, companyId),

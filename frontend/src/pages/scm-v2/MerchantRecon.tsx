@@ -760,10 +760,7 @@ const BatchRows = ({ batch, onOpen, openOnly }: {
             <td>
               {status === 'done'
                 ? (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
-                    <span className={grid.good}>{LINE_STATUS_WORDS.done}{r.posted_je_no ? ` · ${r.posted_je_no}` : ''}</span>
-                    <UndoDone rowId={r.id} />
-                  </span>
+                  <DoneCell row={r} />
                 )
                 : (
                   <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
@@ -779,6 +776,25 @@ const BatchRows = ({ batch, onOpen, openOnly }: {
     </tbody>
   );
 };
+
+/** A line already answered. One the bank side closed (owner 2026-12-15) is taken
+    back there, with its match: Undo here alone would only see it close again. */
+const DoneCell = ({ row }: { row: SettlementRow }) => (row.closed_by_bank
+  ? (
+    <>
+      <span className={grid.good}>{LINE_STATUS_WORDS.done} · {withTheBank(row.closed_by_bank)}</span>
+      <div className={grid.sub}>Undo on Bank Recon</div>
+    </>
+  )
+  : (
+    <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+      <span className={grid.good}>{LINE_STATUS_WORDS.done}{row.posted_je_no ? ` · ${row.posted_je_no}` : ''}</span>
+      <UndoDone rowId={row.id} />
+    </span>
+  ));
+
+const withTheBank = (credit: NonNullable<SettlementRow['closed_by_bank']>): string =>
+  `with the bank's credit${credit.booked_on ? ` of ${fmtDate(credit.booked_on)}` : ''}`;
 
 const UndoDone = ({ rowId }: { rowId: number }) => {
   const undo = useUnconfirmSettlementRow();
@@ -1014,10 +1030,7 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
                 <td>
                   {r.confirmed_at
                     ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
-                        <span className={grid.good}>done{r.posted_je_no ? ` · ${r.posted_je_no}` : ''}</span>
-                        <UndoDone rowId={r.id} />
-                      </span>
+                      <DoneCell row={r} />
                     )
                     : r.bucket === 'IGNORED'
                       ? <span style={softText}>set aside</span>
@@ -1042,7 +1055,7 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
         </div>
       )}
       {needChoice.map((r) => (
-        <SettlementLine key={r.id} row={r} chargeWord={batch ? chargeLabel(batch) : 'Statement charge'}
+        <SettlementLine key={r.id} row={r} chargeWord={batch ? chargeLabel(batch) : 'Statement charge'} reportMerchant={batch?.acquirer_code ?? 'this merchant'}
           others={openRows.filter((o) => o.id !== r.id && o.linked.length === 0)} />
       ))}
     </section>
@@ -1067,7 +1080,9 @@ const HandOff = ({ batch, toConfirm, toDecide }: { batch: SettlementBatch; toCon
   }
   /* A report of DuitNow QR money owes nothing through the clearing account: the
      bank's QR credit is matched to the linked sales instead (owner 2026-11-09). */
-  if (payable === 0 && (batch.qr_gross_sen ?? 0) !== 0) {
+  if (payable === 0 && (batch.qr_count ?? 0) > 0) {
+    if (batch.qr_bank === 'matched') return <div style={panel('good')}><b>Done, both sides: the bank&rsquo;s QR credit is matched.</b></div>;
+    if (batch.qr_bank == null) return null;
     return (
       <div style={{ ...panel('plain'), display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
         <b>Every QR line is linked to its sale. The bank&rsquo;s QR credit is matched to those sales on the bank statement.</b>
@@ -1174,10 +1189,11 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
   );
 };
 
-const SettlementLine = ({ row, others = [], chargeWord }: {
+const SettlementLine = ({ row, others = [], chargeWord, reportMerchant }: {
   row: SettlementRow;
   others?: SettlementRow[];
   chargeWord: string;
+  reportMerchant: string;
 }) => {
   const confirm = useConfirmSettlementRow();
   const confirmGroup = useConfirmSettlementGroup();
@@ -1337,6 +1353,9 @@ const SettlementLine = ({ row, others = [], chargeWord }: {
                     {!qr && p.merchantProvider === null && (
                       <span style={{ marginLeft: 6, fontSize: 'var(--fs-12)', color: 'var(--text-soft, #8a8578)' }}>Untagged merchant</span>
                     )}
+                    {p.keyedUnder && (
+                      <span style={{ marginLeft: 6, fontSize: 'var(--fs-12)', color: 'var(--text-soft, #8a8578)' }}>Keyed as {p.keyedUnder} — confirming makes it {reportMerchant}</span>
+                    )}
                   </td>
                   <td style={cell}>{p.paidOn}</td>
                   <td style={cell}>{p.approvalCode ?? '—'}</td>
@@ -1377,7 +1396,11 @@ const SettlementLine = ({ row, others = [], chargeWord }: {
         </div>
       )}
 
-      {!row.confirmed_at && row.candidates.length === 0 && row.linked.length === 0 && extra.size === 0 && (
+      {row.closed_by_bank && (
+        <div style={softText}>It follows the bank: undo that match on Bank Recon and this line opens again.</div>
+      )}
+
+      {!row.confirmed_at && !row.closed_by_bank && row.candidates.length === 0 && row.linked.length === 0 && extra.size === 0 && (
         <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ fontSize: 'var(--fs-13)', color: danger }}>
             {qr

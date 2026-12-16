@@ -185,6 +185,8 @@ deliveryProblems.get('/', async (c) => {
         id: r.id,
         state: problemState(r),
         holdsInvoice: r.holds_invoice === true,
+        notDelivered: r.not_delivered === true,
+        reattemptDate: r.reattempt_date ?? null,
         doId: r.delivery_order_id,
         doNumber: r.do_number,
         doStatus: d?.status ?? null,
@@ -220,7 +222,7 @@ deliveryProblems.post('/:id/count-delivered', async (c) => {
   if (!maySettle(c)) return c.json(NO_SETTLE, 403);
   const r = await countProblemDelivered(c.env, c.get('supabase'), {
     companyId: co.companyId, id: c.req.param('id'), byUserId: houzsId(c), houzsUser: c.get('houzsUser'),
-    note: noteOf(await readBody(c)),
+    note: noteOf(await readBody(c)), sessionOrigin: c.get('sessionOrigin'),
   });
   if (!r.ok) return c.json({ error: r.error, reason: r.reason }, r.status);
   return c.json({

@@ -154,6 +154,7 @@ import { ADD_LINE_LABEL } from '../../vendor/scm/lib/add-line-handoff';
 import { useAddLineHandoff } from '../../vendor/scm/lib/useAddLineHandoff';
 import { FormTouchScope } from '../../components/FormTouchScope';
 import { useFormTouched, useLeaveGuard } from '../../hooks/useLeaveGuard';
+import { DELIVER_BEFORE_LABEL } from '../../vendor/scm/lib/deliver-before';
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 const SM_ICON = { size: 14, strokeWidth: 1.75 } as const;
 
@@ -294,6 +295,7 @@ type SoHeader = {
   hub_id: string | null;
   hub_name: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   processing_date: string | null;
   linked_do_doc_no: string | null;
   ship_to_address: string | null;
@@ -349,6 +351,7 @@ type SoItem = {
   deliveries?: { doNumber: string; qty: number; status: string }[];
   delivered_qty?: number;
   remaining_qty?: number;
+  transfer_pending?: string | null;
   coverage_po?: string | null;
   coverage_eta?: string | null;
   shipped_source_pos?: string[];
@@ -2266,6 +2269,7 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
     emergencyContactRelationship: h.emergency_contact_relationship ?? '',
     processingDate: h.processing_date ?? '',
     customerDeliveryDate: h.customer_delivery_date ?? '',
+    customerDeliverByDate: (h.customer_deliver_by_date ?? '').slice(0, 10),
     note: h.note ?? '',
     salesLocation: h.sales_location ?? '',
   });
@@ -2302,6 +2306,7 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
        Not a production date; this business does not schedule a factory. */
     processingDate: f.processingDate || null,
     customerDeliveryDate: f.customerDeliveryDate || null,
+    customerDeliverByDate: f.customerDeliverByDate || null,
     note: f.note,
     salesLocation: f.salesLocation || null,
   });
@@ -2738,6 +2743,17 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
                 min={today}
                 onChange={(iso) => { set('customerDeliveryDate', iso); onDeliveryDateChange?.(iso); }}
                 style={datesXor && !form.customerDeliveryDate ? { borderColor: 'var(--c-festive-b, #B8331F)' } : undefined}
+              />
+            </label>
+            <label className={styles.field} style={{ gridColumn: 'span 2' }}>
+              <span className={styles.fieldLabel}>{DELIVER_BEFORE_LABEL}</span>
+              <DateField
+                fullWidth
+                className={styles.fieldInput}
+                value={form.customerDeliverByDate}
+                disabled={scheduleDisabled}
+                onChange={(iso) => set('customerDeliverByDate', iso)}
+                aria-label={DELIVER_BEFORE_LABEL}
               />
             </label>
             <label className={`${styles.field}`} style={{ gridColumn: 'span 4' }}>

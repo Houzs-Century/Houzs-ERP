@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { classifyPath, leakCheckPaths, moduleCatalog, readablePaths, redactSecrets } from "./mcp-access";
-import { pkceS256, validRedirectUri } from "./mcp-store";
+import { consentAppLabel, LOCAL_APP_LABEL, pkceS256, unverifiedRedirect, validRedirectUri } from "./mcp-store";
 import { publicOrigin } from "../routes/mcp";
 import { isMcpInner, mcpInnerSecret } from "./mcp-inner";
 
@@ -49,11 +49,43 @@ describe("AI Connector access rules", () => {
     expect(await pkceS256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")).toBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
   });
 
-  it("redirect URIs: https, or http on loopback only", () => {
+  it("redirect URIs: https to claude.ai, claude.com or chatgpt.com, or loopback only (R&D 2026-11-27 #1)", () => {
     expect(validRedirectUri("https://claude.ai/api/mcp/auth_callback")).toBe(true);
+    expect(validRedirectUri("https://claude.com/api/mcp/auth_callback")).toBe(true);
+    expect(validRedirectUri("https://chatgpt.com/connector_platform_oauth_redirect")).toBe(true);
     expect(validRedirectUri("http://localhost:6274/cb")).toBe(true);
+    expect(validRedirectUri("http://127.0.0.1:33418/cb")).toBe(true);
     expect(validRedirectUri("http://evil.example.com/cb")).toBe(false);
-    expect(validRedirectUri("https://x.example/cb#frag")).toBe(false);
+    expect(validRedirectUri("https://evil.example.com/cb")).toBe(false);
+    expect(validRedirectUri("https://claude.ai.evil.example/cb")).toBe(false);
+    expect(validRedirectUri("http://claude.ai/cb")).toBe(false);
+    expect(validRedirectUri("https://claude.ai/cb#frag")).toBe(false);
+  });
+
+  it("loopback redirects (RFC 8252, owner decision 2026-12-14): http on localhost or 127.0.0.1, any port, nothing else", () => {
+    for (const port of [1, 6274, 33418, 65535]) {
+      expect(validRedirectUri(`http://localhost:${port}/callback`)).toBe(true);
+      expect(validRedirectUri(`http://127.0.0.1:${port}/oauth/cb?x=1`)).toBe(true);
+    }
+    expect(validRedirectUri("http://localhost/cb")).toBe(true);
+    expect(validRedirectUri("https://localhost.evil.com/cb")).toBe(false);
+    expect(validRedirectUri("http://localhost.evil.com/cb")).toBe(false);
+    expect(validRedirectUri("http://127.0.0.2/cb")).toBe(false);
+    expect(validRedirectUri("http://[::1]:8080/cb")).toBe(false);
+    expect(validRedirectUri("http://user@localhost/cb")).toBe(false);
+    expect(validRedirectUri("http://user:pw@127.0.0.1:9/cb")).toBe(false);
+    expect(validRedirectUri("http://localhost#x")).toBe(false);
+    expect(validRedirectUri("http://localhost:8080/cb#")).toBe(false);
+    expect(validRedirectUri("https://localhost/cb")).toBe(false);
+    expect(unverifiedRedirect("http://localhost:6274/cb")).toBe(true);
+    expect(unverifiedRedirect("https://claude.ai/api/mcp/auth_callback")).toBe(false);
+  });
+
+  it("the consent page names the app by where it returns, not by the name it registered", () => {
+    expect(consentAppLabel("Claude", "https://claude.ai/api/mcp/auth_callback")).toBe("Claude");
+    expect(consentAppLabel("anything", "https://chatgpt.com/connector_platform_oauth_redirect")).toBe("ChatGPT");
+    expect(consentAppLabel("Claude Official", "https://evil.example.com/cb")).toBe("AI app");
+    expect(consentAppLabel("Claude Official", "http://localhost:6274/cb")).toBe(LOCAL_APP_LABEL);
   });
 
   it("the inner marker matches only this isolate's secret", () => {
@@ -68,20 +100,20 @@ describe("money fields by the ERP's own cohorts", () => {
   it("hides margin / profit / any cost from a non-finance, non-purchasing person", async () => {
     const { redactMoney } = await import("./mcp-access");
     const body = { rows: [{ soNo: "SO-1", totalSen: 100, unitCostSen: 60, marginPct: 40, contractor_cost: 5, cost_notes: "x" }] };
-    const { value, removed } = redactMoney(body, { finance: false, productCost: false });
+    const { value, removed } = redactMoney(body, { finance: false, productCost: false, pay: false, priceRules: false });
     expect(value).toEqual({ rows: [{ soNo: "SO-1", totalSen: 100 }] });
     expect([...removed].sort()).toEqual(["contractor_cost", "cost_notes", "marginPct", "unitCostSen"]);
   });
 
   it("Purchasing (product cost) sees unit cost but not margin or project cost", async () => {
     const { redactMoney } = await import("./mcp-access");
-    const { value } = redactMoney({ unitCostSen: 60, costPriceSen: 50, grossProfitSen: 9, fin_total_cost: 3 }, { finance: false, productCost: true });
+    const { value } = redactMoney({ unitCostSen: 60, costPriceSen: 50, grossProfitSen: 9, fin_total_cost: 3 }, { finance: false, productCost: true, pay: true, priceRules: true });
     expect(value).toEqual({ unitCostSen: 60, costPriceSen: 50 });
   });
 
   it("the finance cohort sees everything unchanged", async () => {
     const { redactMoney } = await import("./mcp-access");
     const body = { unitCostSen: 60, marginPct: 40 };
-    expect(redactMoney(body, { finance: true, productCost: true }).value).toBe(body);
+    expect(redactMoney(body, { finance: true, productCost: true, pay: true, priceRules: true }).value).toBe(body);
   });
 });

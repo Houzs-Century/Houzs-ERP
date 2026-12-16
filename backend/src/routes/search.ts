@@ -55,7 +55,8 @@ type HitType =
   | "pc_return"
   | "consignment_order"
   | "consignment_note"
-  | "consignment_return";
+  | "consignment_return"
+  | "ds_number";
 
 const AREA_OF = {
   supplier: "scm.procurement.suppliers",
@@ -70,6 +71,7 @@ const AREA_OF = {
   consignment_order: "scm.consignment.orders",
   consignment_note: "scm.consignment.notes",
   consignment_return: "scm.consignment.returns",
+  ds_number: "scm.warehouse.inventory",
 } as const satisfies Partial<Record<HitType, string>>;
 
 /**
@@ -93,9 +95,9 @@ interface Hit {
 }
 
 export function searchPattern(raw: string, postgrest = false): string | null {
-  const grammarSafe = postgrest ? escapeForOr(raw) : raw;
-  const term = grammarSafe.replace(/[%_*]/g, "").trim();
-  if (!term) return null;
+  const typed = raw.replace(/[%_*]/g, "").trim();
+  if (!typed.replace(/[,(){}\s]/g, "")) return null;
+  const term = postgrest ? escapeForOr(typed) : typed;
   return [...term].length === 1 ? `${term}%` : `%${term}%`;
 }
 
@@ -325,6 +327,7 @@ async function appendScmHits(
 
   const newer = appendNewerScmHits(c, sb, wildcard, hits, degraded);
   const consignment = appendConsignmentHits(c, sb, wildcard, hits, degraded);
+  const ds = appendDsHits(c, sb, wildcard, hits, degraded);
   const [soRes, prodRes, poRes, grnRes, doRes, siRes, piRes] = await Promise.allSettled([
     scopeToCompany(soQuery, c)
       .order("so_date", { ascending: false })
@@ -465,6 +468,7 @@ async function appendScmHits(
   }
   await newer;
   await consignment;
+  await ds;
 }
 
 /** Which of the six newer sources this caller could open. A caller with no user
@@ -648,6 +652,31 @@ export const CONSIGNMENT_SOURCES: readonly ConsignmentSource[] = [
   { type: "consignment_return", table: "consignment_delivery_returns", cols: "id, return_number, return_date, status, debtor_name", docNo: "return_number", date: "return_date", party: debtorName, link: byId("/scm/consignment-returns") },
 ];
 
+/** DS numbers (owner 2026-12-15): typing DS015 or 2990-DS015 finds the piece. */
+export async function appendDsHits(
+  c: CompanyScopeCtx,
+  sb: ReturnType<typeof getSupabaseService>,
+  w: string,
+  hits: Hit[],
+  degraded: HitType[],
+): Promise<void> {
+  if (!openableNewerTypes((c.get("user") as AuthUser | undefined) ?? null).has("ds_number")) return;
+  if (!/ds/i.test(w)) return;
+  const [res] = await Promise.allSettled([scopeToCompany(
+    sb.from("dead_stock_tags").select("id, ds_no, item_code, product_name, status, created_at").ilike("ds_no", w), c,
+  ).order("ds_no").limit(PER_SOURCE_LIMIT)]);
+  for (const r of sourceRows(res!, "ds_number", degraded)) {
+    const no = str(r.ds_no);
+    if (!no) continue;
+    hits.push({
+      type: "ds_number", id: str(r.id) ?? no, title: no,
+      subtitle: [str(r.item_code), str(r.product_name)].filter(Boolean).join(" - ") || null,
+      date: str(r.created_at)?.slice(0, 10) ?? null, status: str(r.status),
+      link: `/scm/ds/${encodeURIComponent(no)}`,
+    });
+  }
+}
+
 async function appendConsignmentHits(
   c: CompanyScopeCtx,
   sb: ReturnType<typeof getSupabaseService>,
@@ -699,6 +728,7 @@ const SCM_SOURCE_TYPES = [
   "consignment_order",
   "consignment_note",
   "consignment_return",
+  "ds_number",
 ] as const satisfies readonly HitType[];
 
 function sourceRows(

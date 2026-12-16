@@ -6,11 +6,18 @@
    the arithmetic both sides share is vendor/shared/forecast-pnl.ts. The
    Performance view (owner 2026-12-03) reads the fairs on its own, only when
    it is open: they are many reads on the server; so are its departments and
-   3-month averages (owner 2026-12-11), the Department P&L over 3 months. */
+   3-month averages (owner 2026-12-11), the Department P&L over 3 months. What
+   Finance types over that view (owner 2026-12-15) is read and saved on its own,
+   a line of a month at a time (accounting-forecast-performance.ts). */
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
-import { FORECAST_MONTH_RE, nextMonth, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type SupplierGrid } from '../../shared/forecast-pnl';
+import {
+  FORECAST_MONTH_RE, nextMonth, typedOn,
+  type FairMonth, type FairStandIns, type ForecastAccount, type ForecastCell, type ForecastDepartments, type ForecastGrid, type SupplierGrid,
+  type TypedGrid, type TypedLine,
+} from '../../shared/forecast-pnl';
 import type { LayoutItem } from './report-layout';
 
 /** A supplier of the active company: `recent` — the purchase accounts its bills landed on lately. */
@@ -79,6 +86,57 @@ export const useForecastDepartments = (enabled: boolean) => useQuery({
   staleTime: 5 * 60_000,
   retry: retryUnlessClientError,
 });
+
+/** One line of one month typed over, by department; null takes the typed figure off. */
+export type ForecastTyping = { month: string; line: string; cells: Record<string, ForecastCell | null> };
+
+/** The typed figures with a change in them; a line or a month left with none goes. */
+export function withTyping(grid: TypedGrid, { month, line, cells }: ForecastTyping): TypedGrid {
+  const { [month]: lines = {}, ...otherMonths } = grid;
+  const { [line]: before = {}, ...otherLines } = lines;
+  const kept = Object.fromEntries(Object.entries({ ...before, ...cells }).filter((e): e is [string, ForecastCell] => e[1] !== null));
+  const now = Object.keys(kept).length > 0 ? { ...otherLines, [line]: kept } : otherLines;
+  return Object.keys(now).length > 0 ? { ...otherMonths, [month]: now } : otherMonths;
+}
+
+const TYPED_KEY = 'forecast-pnl-typed';
+type ForecastTypedResponse = { months: TypedGrid };
+
+/** What is typed over the Performance view, read only while it is shown. Not under the grid's key: a save does not change it. */
+export const useForecastTyped = (enabled: boolean) => useQuery({
+  queryKey: [TYPED_KEY],
+  queryFn: () => authedFetch<ForecastTypedResponse>('/accounting/forecast/performance'),
+  enabled,
+  staleTime: 30_000,
+  retry: retryUnlessClientError,
+});
+
+/** Typing over the Performance view, on top of what is `saved`. A change is in `typed` at once and goes out of it again
+    when it is refused (`type` rejects with why). Saved one at a time in the order typed, so the last one typed stays. */
+export function useTypeForecast(saved: TypedGrid | undefined): { typed: TypedGrid | undefined; type: (change: ForecastTyping) => Promise<void> } {
+  const qc = useQueryClient();
+  const [unsaved, setUnsaved] = useState<readonly ForecastTyping[]>([]);
+  const { mutateAsync } = useMutation({
+    // silent-mutation-ok: `type` is the only way in and rejects with why; ForecastPerformance shows it (writeFailedAs).
+    scope: { id: TYPED_KEY },
+    mutationFn: (change: ForecastTyping) =>
+      authedFetch<{ month: string; line: string; cells: TypedLine }>('/accounting/forecast/performance', { method: 'PUT', body: JSON.stringify(change) }),
+    onSuccess: async ({ month, line, cells }) => {
+      await qc.cancelQueries({ queryKey: [TYPED_KEY] });
+      qc.setQueryData<ForecastTypedResponse>([TYPED_KEY], (d) => {
+        if (!d) return d;
+        const gone = Object.fromEntries(Object.keys(typedOn(d.months, month, line)).map((k) => [k, null] as const));
+        return { months: withTyping(d.months, { month, line, cells: { ...gone, ...cells } }) };
+      });
+    },
+  });
+  const type = useCallback(async (change: ForecastTyping) => {
+    setUnsaved((all) => [...all, change]);
+    try { await mutateAsync(change); } finally { setUnsaved((all) => all.filter((x) => x !== change)); }
+  }, [mutateAsync]);
+  const typed = useMemo(() => saved && unsaved.reduce(withTyping, saved), [saved, unsaved]);
+  return { typed, type };
+}
 
 /** The most months one fairs read takes (the server's FAIRS_MONTHS_MAX). */
 export const FAIRS_MONTHS_MAX = 24;

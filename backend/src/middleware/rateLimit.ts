@@ -13,6 +13,22 @@ export function clientIp(c: Context<{ Bindings: Env }>): string {
   );
 }
 
+const WORKER_SUBREQUEST_IP = "2a06:98c0:3600::103";
+const PROXIED_CLIENT_IP_HEADER = "X-Houzs-Client-IP";
+
+/**
+ * The visitor's own address on a no-login link. Behind the same-origin Pages
+ * proxy (frontend/functions/api) Cloudflare reports one shared subrequest
+ * address for every visitor, so the proxy's forwarded address is used there.
+ * Another Cloudflare Worker can forge that header: use this only to limit
+ * token-gated public reads, never a login or a secret-guess limiter.
+ */
+export function visitorIp(c: Context<{ Bindings: Env }>): string {
+  const edge = clientIp(c);
+  if (edge !== WORKER_SUBREQUEST_IP) return edge;
+  return c.req.header(PROXIED_CLIENT_IP_HEADER)?.trim() || edge;
+}
+
 const keyFor = (bucket: string, key: string) =>
   `${RL_PREFIX}${bucket}:${key.replace(/[^a-zA-Z0-9._@:-]/g, "_")}`;
 

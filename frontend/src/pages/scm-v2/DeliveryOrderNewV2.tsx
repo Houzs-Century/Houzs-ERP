@@ -71,6 +71,8 @@ import {
 import { todayMyt } from "../../vendor/scm/lib/dates";
 import { FormTouchScope } from "../../components/FormTouchScope";
 import { useFormTouched, useLeaveGuard } from "../../hooks/useLeaveGuard";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 
 
 type DoDraftLine = SoLineDraft & { rid: string; itemId?: string; soItemId?: string | null };
@@ -478,6 +480,7 @@ export function DeliveryOrderNewV2() {
 
   const [soDocNo, setSoDocNo] = useState<string>(fromSoParam);
   const soSource = useSoConversionSource(soDocNo || null);
+  const soDeliverBefore = (soSource.data?.source as { customerDeliverByDate?: string | null } | undefined)?.customerDeliverByDate ?? null;
   /* In edit mode the SO doc no. is the DO's own, seeded on load, so it cannot
      be the trigger: only an explicit "Pull from SO" appends lines (HC-0146). */
   const [editPullDoc, setEditPullDoc] = useState<string | null>(null);
@@ -1328,6 +1331,14 @@ export function DeliveryOrderNewV2() {
                 type="date"
               />
             </div>
+            {soDeliverBefore && (
+              <div>
+                <Label text={DELIVER_BEFORE_LABEL} />
+                <div className="flex h-9 items-center text-[13px]">
+                  <DeliverBeforeText value={soDeliverBefore} late={isAfterDeliverBefore(customerDelDate || expectedDate, soDeliverBefore)} className={null} toneClassName={null} />
+                </div>
+              </div>
+            )}
           </div>
           <div className="mt-4">
             <Label text="Note" />
