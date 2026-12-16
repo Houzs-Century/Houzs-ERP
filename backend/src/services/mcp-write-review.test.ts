@@ -847,3 +847,38 @@ describe("round 3 of the #6516 review, applied on the coverage branch (2026-12-1
     expect(bodyRefusal(po, { items: [{ remark: "A".repeat(150) }] })).toBeNull();
   });
 });
+
+describe("a stand-in approves for the owner (W3 delegation hook)", () => {
+  const DO = "/api/scm/delivery-orders-mfg/d1";
+  const docs: Record<string, unknown> = { [DO]: { deliveryOrder: { id: "d1", status: "DRAFT", debtor_name: "ZZTEST Ali", email: "zztest@example.com", so_doc_no: "HC-SO-2612-001" }, items: [] } };
+  const withAudits = (audits: AuditInput[], rows: PendingAction[] = []): RouteWriteDeps => ({
+    ...deps(audits, rows),
+    read: async (path: string): Promise<DocRead> => (path in docs ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "not found", note: "not found" }),
+  });
+
+  it("the audit row names both: approvedFor the owner, approvedBy the person who clicked; an own approval adds neither", async () => {
+    const rows: PendingAction[] = [];
+    await proposeRouteChange(withAudits([], rows), { method: "PATCH", path: `${DO}/status`, body: { status: "LOADED" }, company: null, beforePath: null, title: null });
+    const forOwner: AuditInput[] = [];
+    const o = await confirmRouteAction(withAudits(forOwner), rows[0], "erp-approval", true, undefined, 41);
+    expect(o.isError).toBe(false);
+    expect(forOwner.at(-1)).toMatchObject({ action: "ai_connector.write", actorId: 9 });
+    expect(forOwner.at(-1)?.meta).toMatchObject({ approvedFor: 41, approvedBy: 9 });
+    const own: AuditInput[] = [];
+    await confirmRouteAction(withAudits(own), rows[0], "erp-approval", true);
+    expect(own.at(-1)?.meta).not.toHaveProperty("approvedFor");
+    const self: AuditInput[] = [];
+    await confirmRouteAction(withAudits(self), rows[0], "erp-approval", true, undefined, 9);
+    expect(self.at(-1)?.meta).not.toHaveProperty("approvedBy");
+  });
+
+  it("a refusal for the owner names both too", async () => {
+    const rows: PendingAction[] = [];
+    await proposeRouteChange(withAudits([], rows), { method: "PATCH", path: `${DO}/status`, body: { status: "LOADED" }, company: null, beforePath: null, title: null });
+    const audits: AuditInput[] = [];
+    const o = await confirmRouteAction(withAudits(audits), rows[0], "client-1", false, undefined, 41);
+    expect(o.isError).toBe(true);
+    expect(audits.at(-1)).toMatchObject({ action: "ai_connector.write_refused" });
+    expect(audits.at(-1)?.meta).toMatchObject({ approvedFor: 41, approvedBy: 9 });
+  });
+});
