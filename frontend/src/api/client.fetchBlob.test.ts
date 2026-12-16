@@ -34,3 +34,26 @@ describe("fetchBlob type hint", () => {
     },
   );
 });
+
+describe("fetchBlob served type (security audit ERP-14)", () => {
+  function serve(type: string) {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(new Blob(["<svg onload=alert(1)>"]), { status: 200, headers: { "Content-Type": type } }),
+    );
+  }
+
+  test.each(["image/svg+xml", "text/html", "text/html; charset=utf-8", "application/xhtml+xml", "text/xml", "application/zip"])(
+    "a server-sent %s becomes a download",
+    async (type) => {
+      serve(type);
+      const blob = await api.fetchBlob("/api/it-support/attachments/1", null);
+      expect(blob.type).toBe("application/octet-stream");
+    },
+  );
+
+  test.each(["application/pdf", "image/png", "image/heic", "video/mp4"])("a server-sent %s is kept", async (type) => {
+    serve(type);
+    const blob = await api.fetchBlob("/api/it-support/attachments/1", null);
+    expect(blob.type).toBe(type);
+  });
+});

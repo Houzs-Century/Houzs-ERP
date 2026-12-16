@@ -2,6 +2,7 @@
 import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import type { AuthUser } from "../services/auth";
+import { PREVIEW_TYPES } from "./meetings";
 
 const app = new Hono<{ Bindings: Env }>();
 type Ctx = Context<{ Bindings: Env }>;
@@ -14,8 +15,9 @@ const PRIORITIES = new Set(["urgent", "high", "medium", "low"]);
 const REQUEST_FIELDS = ["title", "description", "type", "priority", "page_url", "module", "occurred_at"] as const;
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const FILE_KINDS = /^(image\/|video\/mp4$|video\/quicktime$|application\/pdf$)/;
-const isZip = (f: File) => f.name.toLowerCase().endsWith(".zip");
+const FILE_KINDS = /^(image\/(png|jpe?g|gif|webp|heic|heif)$|video\/mp4$|video\/quicktime$|application\/pdf$)/;
+const ZIP_TYPES = new Set(["application/zip", "application/x-zip-compressed", "application/octet-stream", ""]);
+const isZip = (f: File) => f.name.toLowerCase().endsWith(".zip") && ZIP_TYPES.has(f.type);
 
 const NOT_CONNECTED = "IT Support is not connected on this system yet. Please tell IT directly for now.";
 const UNREACHABLE = "IT Support could not be reached. Please try again in a moment.";
@@ -202,10 +204,12 @@ app.get("/attachments/:id", async (c) => {
   }
   if (res.status === 404) return c.json({ error: "That file could not be found." }, 404);
   if (!res.ok || !res.body) return c.json({ error: UNREACHABLE }, 502);
-  const headers = new Headers();
-  headers.set("Content-Type", res.headers.get("Content-Type") ?? "application/octet-stream");
-  const disposition = res.headers.get("Content-Disposition");
-  if (disposition) headers.set("Content-Disposition", disposition);
+  const type = (res.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
+  const safe = PREVIEW_TYPES.has(type) || type === "video/mp4" || type === "video/quicktime";
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const headers = new Headers({ "Content-Type": safe ? type : "application/octet-stream", "X-Content-Type-Options": "nosniff" });
+  if (safe && disposition) headers.set("Content-Disposition", disposition);
+  if (!safe) headers.set("Content-Disposition", `attachment${/;\s*filename.*$/i.exec(disposition)?.[0] ?? ""}`);
   return new Response(res.body, { status: 200, headers });
 });
 

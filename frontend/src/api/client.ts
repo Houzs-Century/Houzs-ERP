@@ -205,6 +205,13 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 const BINARY_GET_TIMEOUT_MS = 60_000;
 const INLINE_SAFE_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "video/mp4", "video/webm", "video/quicktime"]);
 
+/** A served type a blob URL may keep: the inline-safe list, or a raster image. SVG, HTML and XML run script when opened in a tab (security audit ERP-14). */
+export function isInlineSafeType(type: string): boolean {
+  if (INLINE_SAFE_TYPES.has(type)) return true;
+  if (type === "text/plain") return true;
+  return type.startsWith("image/") && !type.includes("svg") && !type.includes("xml");
+}
+
 function binarySignal(ms: number): AbortSignal | undefined {
   try {
     return AbortSignal.timeout(ms);
@@ -558,7 +565,8 @@ export const api = {
     if (!res.ok) throw new HttpError(res.status, res.statusText, requestIdFromResponse(res));
     return consumeCorrelated(res, async () => {
       const blob = await res.blob();
-      if (blob.type && blob.type !== "application/octet-stream") return blob;
+      const served = blob.type.split(";")[0].trim().toLowerCase();
+      if (isInlineSafeType(served)) return blob;
       const hint = typeHint?.toLowerCase() ?? "";
       return blob.slice(0, blob.size, INLINE_SAFE_TYPES.has(hint) ? hint : "application/octet-stream");
     });

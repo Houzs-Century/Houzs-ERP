@@ -330,4 +330,34 @@ describe("/api/it-support", () => {
     mode = "badkey";
     expect((await app.request("/api/it-support/attachments/12")).status).toBe(502);
   });
+  test("security audit ERP-14: SVG, HTML or a disguised .zip is refused on upload", async () => {
+    const calls = fakeHub(() => json({ code: "HC-0007" }, 201));
+    for (const f of [
+      new File(["<svg onload=alert(1)>"], "shot.svg", { type: "image/svg+xml" }),
+      new File(["<script>"], "page.zip", { type: "text/html" }),
+      new File(["<script>"], "page.html", { type: "text/html" }),
+    ]) {
+      const form = new FormData();
+      form.set("title", "x");
+      form.append("files", f);
+      expect((await appAs(AINA).request("/api/it-support/tickets", { method: "POST", body: form })).status, f.name).toBe(400);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test("security audit ERP-14: an attachment of a script-capable type is relayed as a download", async () => {
+    let type = "image/svg+xml";
+    fakeHub(() => new Response("<svg onload=alert(1)>", { headers: { "Content-Type": type, "Content-Disposition": 'inline; filename="x.svg"' } }));
+    const app = appAs(AINA);
+    for (type of ["image/svg+xml", "text/html; charset=utf-8", "application/zip", "application/xhtml+xml"]) {
+      const res = await app.request("/api/it-support/attachments/12");
+      expect(res.headers.get("Content-Type"), type).toBe("application/octet-stream");
+      expect(res.headers.get("Content-Disposition"), type).toBe('attachment; filename="x.svg"');
+      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    }
+    type = "application/pdf";
+    const pdf = await app.request("/api/it-support/attachments/12");
+    expect(pdf.headers.get("Content-Type")).toBe("application/pdf");
+    expect(pdf.headers.get("Content-Disposition")).toBe('inline; filename="x.svg"');
+  });
 });
