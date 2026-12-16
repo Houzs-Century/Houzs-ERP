@@ -8,13 +8,25 @@ type Row = Record<string, unknown>;
 function fakeSb(tables: Record<string, Row[]>) {
   const from = (table: string) => {
     const filters: Array<(r: Row) => boolean> = [];
+    /* `select('build_key:variants->buildKey')` is answered with that member under
+       its alias, the way PostgREST answers it, so these fixtures stay whole rows. */
+    let cols = '';
+    const answer = (r: Row): Row => {
+      const out = { ...r };
+      for (const spec of cols.split(',').map((s) => s.trim())) {
+        const m = spec.match(/^(?:(\w+):)?(\w+)->>?(\w+)$/);
+        if (m) out[m[1] ?? m[3]!] = (r[m[2]!] as Row | null | undefined)?.[m[3]!];
+      }
+      return out;
+    };
     const builder: Record<string, unknown> = {
-      select() { return builder; },
+      select(c?: string) { cols = c ?? ''; return builder; },
       range() { return builder; },
       eq(col: string, val: unknown) { filters.push((r) => String(r[col]) === String(val)); return builder; },
       in(col: string, vals: unknown[]) { const s = new Set(vals.map(String)); filters.push((r) => s.has(String(r[col]))); return builder; },
       then(resolve: (v: unknown) => unknown) {
-        return Promise.resolve({ data: (tables[table] ?? []).filter((r) => filters.every((f) => f(r))), error: null }).then(resolve);
+        const hit = (tables[table] ?? []).filter((r) => filters.every((f) => f(r))).map(answer);
+        return Promise.resolve({ data: hit, error: null }).then(resolve);
       },
     };
     return builder;

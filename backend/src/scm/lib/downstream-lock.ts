@@ -200,7 +200,13 @@ export async function readSoLineFreeze(sb: Sb, soDocNo: string): Promise<SoLineF
   const fail = (reason: string): SoLineFreezeRead => ({ ok: false, refusal: checkFailedRefusal('SO', reason) });
 
   const [linesRes, ownDosRes, ownSisRes] = await Promise.all([
-    sb.from('mfg_sales_order_items').select('id, cancelled, variants').eq('doc_no', soDocNo),
+    /* `variants` is a line's whole specification — fabric, modules, compartments,
+       addons, about 800 bytes on a sofa line — and the only thing wanted here is
+       its build key. Asked for whole, this one read was 11.7 KB of the 58.6 KB a
+       single-line edit pulled (tests/soLineEditEgress.test.ts). `->` keeps the
+       member's JSON type, so the `typeof === 'string'` test below means what it
+       always did. */
+    sb.from('mfg_sales_order_items').select('id, cancelled, build_key:variants->buildKey').eq('doc_no', soDocNo),
     sb.from('delivery_orders').select('id, status').eq('so_doc_no', soDocNo),
     sb.from('sales_invoices').select('id, status').eq('so_doc_no', soDocNo),
   ]);
@@ -208,11 +214,11 @@ export async function readSoLineFreeze(sb: Sb, soDocNo: string): Promise<SoLineF
   if (ownDosRes.error) return fail(`delivery_orders: ${ownDosRes.error.message}`);
   if (ownSisRes.error) return fail(`sales_invoices: ${ownSisRes.error.message}`);
 
-  const lines = ((linesRes.data as unknown as Array<{ id: string; cancelled: boolean | null; variants: Record<string, unknown> | null }> | null) ?? [])
+  const lines = ((linesRes.data as unknown as Array<{ id: string; cancelled: boolean | null; build_key: unknown }> | null) ?? [])
     .map((l) => ({
       id: l.id,
       cancelled: l.cancelled === true,
-      buildKey: typeof l.variants?.buildKey === 'string' && l.variants.buildKey ? l.variants.buildKey : null,
+      buildKey: typeof l.build_key === 'string' && l.build_key ? l.build_key : null,
     }));
   const lineIds = lines.map((l) => l.id);
   const ownDos = (ownDosRes.data as unknown as Array<{ id: string; status: string | null }> | null) ?? [];

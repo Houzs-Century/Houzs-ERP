@@ -22,7 +22,12 @@ interface SoItemRow {
   item_code: string;
   item_group: string | null;
   qty: number | null;
-  variants: Record<string, unknown> | null;
+  /* The three members of `variants` this reconcile reads, asked for by name:
+     whole, the column was 11.7 KB of the 58.6 KB a one-line edit pulled
+     (tests/soLineEditEgress.test.ts). `->` keeps each member's JSON type. */
+  cells: unknown;
+  build_key: unknown;
+  free_gift: unknown;
   unit_price_sen: number | null;
   line_no: number | null;
 }
@@ -36,7 +41,7 @@ export async function reconcileFreeGiftLinesForSo(sb: any, docNo: string, c: any
   try {
     const { data: itemsRaw } = await sb
       .from('mfg_sales_order_items')
-      .select('id, item_code, item_group, qty, variants, unit_price_sen, line_no')
+      .select('id, item_code, item_group, qty, cells:variants->cells, build_key:variants->buildKey, free_gift:variants->freeGift, unit_price_sen, line_no')
       .eq('doc_no', docNo)
       .eq('cancelled', false);
     const items = ((itemsRaw ?? []) as SoItemRow[]);
@@ -47,10 +52,9 @@ export async function reconcileFreeGiftLinesForSo(sb: any, docNo: string, c: any
     ]);
 
     const triggerLines: TriggerLine[] = items.map((it) => {
-      const variants = it.variants ?? null;
       const product = productByCode.get((it.item_code ?? '').trim()) ?? null;
       const modelId = product?.model_id ?? null;
-      const cells = (variants?.cells as Array<{ moduleId?: unknown }> | undefined) ?? [];
+      const cells = (it.cells as Array<{ moduleId?: unknown }> | undefined) ?? [];
       const builtCompartments = Array.isArray(cells)
         ? cells.map((cl) => String(cl?.moduleId ?? '')).filter(Boolean)
         : [];
@@ -60,8 +64,8 @@ export async function reconcileFreeGiftLinesForSo(sb: any, docNo: string, c: any
         category:   String(product?.category ?? ''),
         qty:        Number(it.qty ?? 1),
         modelId,
-        buildKey:   (variants?.buildKey as string | undefined) ?? null,
-        isFreeGift: Boolean((variants as Record<string, unknown> | null)?.freeGift),
+        buildKey:   (it.build_key as string | undefined) ?? null,
+        isFreeGift: Boolean(it.free_gift),
         sizeCode:   product?.size_code ? String(product.size_code).toUpperCase() : null,
         builtCompartments,
         gifts:      modelId ? (modelGiftsById.get(modelId) ?? []) : [],
@@ -73,7 +77,7 @@ export async function reconcileFreeGiftLinesForSo(sb: any, docNo: string, c: any
 
     const existing: ExistingGiftLine[] = [];
     for (const it of items) {
-      const fg = it.variants?.freeGift;
+      const fg = it.free_gift;
       if (!fg) continue;
       const fgObj = (fg && typeof fg === 'object') ? (fg as Record<string, unknown>) : null;
       existing.push({

@@ -79,6 +79,11 @@ const project = (r: Row, cols: string): Row => {
   return out;
 };
 
+/** The bytes PostgREST would send for these rows under this select list. */
+export function pgrestBodyBytes(rows: Row[], cols: string): number {
+  return JSON.stringify(rows.map((r) => project(r, cols))).length;
+}
+
 export function fakeSb(
   tables: Record<string, Row[]>,
   missing: Record<string, string[]> = {},
