@@ -138,6 +138,7 @@ export interface AssrCase {
   assigned_to_2?: number | null;
   assigned_to_2_name?: string | null;
   ref_no: string | null;
+  opened_from?: string | null;
   delivery_order: string | null;
   do_numbers?: string | null;
   order_pos?: { id: string; po_number: string }[];

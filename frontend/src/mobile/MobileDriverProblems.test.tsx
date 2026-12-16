@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +25,12 @@ vi.mock("../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => h.c
 vi.mock("../vendor/scm/lib/dialog-service", () => ({ serviceNotify: vi.fn() }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ canAny: h.canAny }) }));
 
+vi.mock("./MobileReportCaseForm", () => ({
+  MobileReportCaseForm: ({ issueId, onClose }: { issueId: string; onClose: () => void }) => (
+    <div data-testid="case-form">{issueId}<button type="button" onClick={onClose}>Cancel</button></div>
+  ),
+}));
+
 import { MobileDriverProblems } from "./MobileDriverProblems";
 
 const problem = (over: Partial<DeliveryProblem> = {}): DeliveryProblem => ({
@@ -39,11 +46,17 @@ const listOf = (problems: DeliveryProblem[], over: Partial<DeliveryProblemList> 
 
 const onBack = vi.fn();
 const onOpenSo = vi.fn();
-const renderIt = () => render(
-  <QueryClientProvider client={new QueryClient()}>
-    <MobileDriverProblems onBack={onBack} onOpenSo={onOpenSo} />
-  </QueryClientProvider>,
-);
+const onOpenCase = vi.fn();
+function Shell() {
+  const [view, setView] = useState<"open" | "done">("open");
+  return <MobileDriverProblems view={view} onView={setView} onBack={onBack} onOpenSo={onOpenSo} onOpenCase={onOpenCase} />;
+}
+const renderIt = () => {
+  const client = new QueryClient();
+  const screenOf = () => <QueryClientProvider client={client}><Shell /></QueryClientProvider>;
+  const view = render(screenOf());
+  return { listReadsAgain: () => { view.rerender(screenOf()); } };
+};
 
 beforeEach(() => { h.list = listOf([problem()]); h.views = []; h.canAny.mockReturnValue(true); h.confirm.mockResolvedValue(true); h.cancelDo.mockResolvedValue(true); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -70,6 +83,28 @@ describe("MobileDriverProblems", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reschedule" }));
     await waitFor(() => expect(h.rescheduled).toHaveBeenCalled());
     expect(h.cancelDo).toHaveBeenCalledWith("do-1", "HC-DO-001");
+  });
+
+  it("Open service case opens the form of that report, which stays while the list re-reads itself", () => {
+    const { listReadsAgain } = renderIt();
+    expect(screen.queryByTestId("case-form")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open service case" }));
+    expect(screen.getByTestId("case-form").textContent).toContain("p1");
+    h.list = listOf([]);
+    listReadsAgain();
+    expect(screen.getByText("Nothing to decide.")).toBeTruthy();
+    expect(screen.getByTestId("case-form").textContent).toContain("p1");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("case-form")).toBeNull();
+    expect(h.count).not.toHaveBeenCalled();
+  });
+
+  it("a report with a case opens that case", () => {
+    h.list = listOf([problem({ state: "waiting_case", caseId: 31, caseNo: "ASSR/2612-001", caseStage: "In progress" })]);
+    renderIt();
+    expect(screen.queryByRole("button", { name: "Open service case" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Service case ASSR/2612-001" }));
+    expect(onOpenCase).toHaveBeenCalledWith(31);
   });
 
   it("the Decided chip reads the decided list", () => {

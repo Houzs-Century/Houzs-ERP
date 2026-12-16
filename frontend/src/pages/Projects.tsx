@@ -1899,6 +1899,7 @@ function ProjectDetailContent({
          sort and filters (owner 2026-10-21: 我点9月的project，按 back 后又跳回
          10月，然后会跑回最上面); the bare list when it was opened some other way. */
       backTo={projectBackTo(id)}
+      cameFrom={null}
       loading={detail.loading && !p}
       error={detail.error}
       actions={

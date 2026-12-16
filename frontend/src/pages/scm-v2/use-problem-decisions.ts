@@ -1,12 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { fmtDate } from '@2990s/shared';
 import { useAuth } from '../../auth/AuthContext';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { serviceNotify } from '../../vendor/scm/lib/dialog-service';
-import { writeFailed } from '../../vendor/scm/lib/mutation-error';
-import { createServiceCaseForIssue, SERVICE_CASE_CREATE_PERMS } from '../../vendor/scm/lib/delivery-issue-queries';
+import { SERVICE_CASE_CREATE_PERMS } from '../../vendor/scm/lib/delivery-issue-queries';
 import {
-  invalidateDeliveryProblems, problemActions, useCountProblemDelivered, useMarkProblemRescheduled, type DeliveryProblem,
+  problemActions, useCountProblemDelivered, useMarkProblemRescheduled, type DeliveryProblem,
 } from '../../vendor/scm/lib/delivery-problem-queries';
 import { useDoCancelAction } from './use-do-cancel-action';
 
@@ -18,23 +16,14 @@ export function countDeliveredPrompt(p: Pick<DeliveryProblem, 'holdsInvoice' | '
 }
 
 /** Operation's decisions on one driver Problem report (owner 2026-12-08):
- *  count as delivered, open a service case, or reschedule. One copy for the
- *  desktop list and the phone. */
+ *  count as delivered or reschedule, and whether a service case may be opened
+ *  (its form is the screen's own). One copy for the desktop list and the phone. */
 export function useProblemDecisions(p: DeliveryProblem, canSettle: boolean) {
-  const qc = useQueryClient();
   const confirm = useConfirm();
   const { canAny } = useAuth();
   const count = useCountProblemDelivered();
   const rescheduled = useMarkProblemRescheduled();
   const { cancelDo, isPending: cancelling } = useDoCancelAction();
-  const createCase = useMutation({
-    mutationFn: () => createServiceCaseForIssue(p.id),
-    onSuccess: (c) => {
-      void invalidateDeliveryProblems(qc);
-      void serviceNotify({ title: `Service case ${c.assr_no} opened`, body: 'The order is invoiced when the case is completed, or when Operation counts the delivery as done.' });
-    },
-    onError: writeFailed,
-  });
   const doLabel = p.doNumber ?? 'this delivery';
 
   const countDelivered = async () => {
@@ -63,11 +52,9 @@ export function useProblemDecisions(p: DeliveryProblem, canSettle: boolean) {
 
   return {
     can: problemActions(p, canSettle, canAny(SERVICE_CASE_CREATE_PERMS)),
-    busy: count.isPending || rescheduled.isPending || cancelling || createCase.isPending,
-    openingCase: createCase.isPending,
+    busy: count.isPending || rescheduled.isPending || cancelling,
     doLabel,
     countDelivered,
-    openCase: () => createCase.mutate(),
     reschedule,
   };
 }
