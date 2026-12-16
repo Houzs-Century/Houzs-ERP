@@ -26,6 +26,9 @@ const BLOCKS: ReadonlyArray<{ block: DeptBlock; title: string; total: string; su
 ];
 
 const leafKeys = (n: DeptNode): string[] => (n.kind === 'account' ? [n.key ?? n.code ?? n.id] : n.children.flatMap(leafKeys));
+const comesToNothing = (n: DeptNode): boolean => (n.kind === 'account'
+  ? !n.cells?.[ALL_TOTAL] && Object.values(n.cells ?? {}).some((v) => v !== 0)
+  : n.children.length > 0 && n.children.every(comesToNothing));
 const pctOf = (sen: number, base: number): number | null => (base === 0 ? null : Math.round((sen / base) * 1000) / 10);
 
 /** Whether a reply has All's shape (an older server sends each department's summary instead). */
@@ -45,6 +48,7 @@ export function allLines(p: DepartmentsAll): AllLaidOut {
   };
   const tree = (block: DeptBlock, nodes: readonly DeptNode[], depth: number) => {
     for (const n of nodes) {
+      if (comesToNothing(n)) continue;
       const id = `${block}|${n.id}`;
       lines.push({
         id, label: n.label, kind: n.kind === 'account' ? 'row' : n.kind === 'subtotal' ? 'net' : n.kind, depth,

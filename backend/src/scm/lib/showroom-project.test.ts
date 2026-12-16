@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  isShowroomSql, loadShowrooms, monthSpan, monthsOfShowroom, notShowroomSql, projectOfOrder, unlinkedAtShowroomSql, atShowroomVenue,
+  isShowroomSql, loadCompanyShowrooms, loadShowrooms, monthSpan, monthsOfShowroom, notShowroomSql, projectOfOrder, unlinkedAtShowroomSql, atShowroomVenue,
   type ShowroomProject,
 } from './showroom-project';
 
@@ -147,6 +147,20 @@ describe('the SQL a showroom reads by', () => {
     expect(got.get(11)?.venueNames).toEqual(['Showroom One']);
     expect(got.get(13)?.venueNames).toEqual([]);
     expect(calls.find((c) => c.sql.includes('project_venue_former_names'))?.binds).toEqual([2, 1]);
+  });
+
+  it("loadCompanyShowrooms reads every showroom of one company, the first opened first, and says which are still open", async () => {
+    const { db, calls } = fakeDb([
+      { id: 12, companyid: 2, venue: 'Showroom Two', startdate: '2026-12-01', enddate: null, live: 1 },
+      { id: 11, companyid: 2, venue: 'Closed One', startdate: '2026-06-01', enddate: null, live: 0 },
+      { id: 10, companyid: 2, venue: 'Showroom One', startdate: '2026-06-01', enddate: null, live: '1' },
+      { id: 13, companyid: 2, venue: 'No date', startdate: null, enddate: null, live: 1 },
+    ], [{ companyid: 2, former: 'Old Name', current: 'Showroom One' }]);
+    const got = await loadCompanyShowrooms(db, 2);
+    expect(got.map((s) => [s.id, s.live, s.venueNames])).toEqual([[10, true, ['Showroom One', 'old name']], [11, false, ['Closed One']], [12, true, ['Showroom Two']]]);
+    expect(calls[0]!.sql).toContain(isShowroomSql('p'));
+    expect(calls[0]!.sql).toContain('p.company_id = ?');
+    expect(calls[0]!.binds).toEqual([2]);
   });
 
   it('loadShowrooms reads no former names when no showroom has a venue', async () => {

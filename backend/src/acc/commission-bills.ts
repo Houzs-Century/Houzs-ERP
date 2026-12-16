@@ -18,6 +18,8 @@ import type { resolveRoles } from './rules';
 import type { PrepaidLine, Ym } from './commission-release-plan';
 
 export const RELEASE_SOURCE = 'COMMREL';
+/** A ledger line the release booked, or its reversal. */
+export const isRelease = (sourceType: string | null | undefined): boolean => String(sourceType ?? '').replace(/_REVERSAL$/, '') === RELEASE_SOURCE;
 
 const MONTH_NO: Record<string, number> = {
   JAN: 1, JANUARY: 1, FEB: 2, FEBRUARY: 2, MAR: 3, MARCH: 3, APR: 4, APRIL: 4, MAY: 5,
