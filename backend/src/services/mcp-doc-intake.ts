@@ -155,7 +155,7 @@ export const PROPOSE_FROM_DOCUMENT_TOOL = {
   name: "propose_from_document",
   title: "Turn a photo or PDF of a supplier invoice into a DRAFT purchase invoice (needs the person's Approve)",
   description:
-    "The person gave you a photo or PDF of a supplier invoice. Read it yourself, then send what you read: kind supplier_invoice, party (the supplier as printed), document_no (the supplier's invoice number), date (YYYY-MM-DD), po_number (OUR purchase order number printed on it) and lines [{code, description, qty, unit_price_rm}]. The ERP reads the purchase order as the person, checks the supplier is the one on it and matches every line to a PO line. Everything that did not match is listed and NOTHING is proposed until all of it matches. When it does, a DRAFT purchase invoice is proposed: show the summary; it is money, so it is done only after the person presses Approve in the ERP. Never posted or paid here. A supplier DO or a customer PO cannot be drafted yet.",
+    "The person gave you a photo or PDF of a supplier invoice. Read it yourself, then send what you read: kind supplier_invoice, party (the supplier as printed), document_no (the supplier's invoice number), date (YYYY-MM-DD), po_number (OUR purchase order number printed on it) and lines [{code, description, qty, unit_price_rm}]. The ERP reads the purchase order as the person, checks the supplier is the one on it and matches every line to a PO line. Everything that did not match is listed and NOTHING is proposed until all of it matches. When it does, a DRAFT purchase invoice is proposed: show the summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes. It is money, so it is then done only after the person presses Approve in the ERP. Never posted or paid here. A supplier DO or a customer PO cannot be drafted yet.",
   inputSchema: {
     type: "object",
     properties: {
@@ -173,5 +173,5 @@ export const PROPOSE_FROM_DOCUMENT_TOOL = {
     required: ["kind", "party", "document_no", "po_number", "lines"],
     additionalProperties: false,
   },
-  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
 };
