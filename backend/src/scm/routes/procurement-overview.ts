@@ -26,7 +26,9 @@ import { todayMyt } from '../lib/my-time';
 import { doCountsAsDelivered, DO_STOCK_OUT_STATES } from '../shared/do-shipped-states';
 import { SO_TERMINAL_STATES, SO_TERMINAL_STATES_PGREST } from '../shared/so-terminal-states';
 import { procurementCategory, promisedDate, PROCUREMENT_CATEGORIES, type ProcurementCategory } from '../lib/procurement-overview';
-import { procurementPeriod, deadStock, turnoverAndSellers, STOCK_SCOPES, stockScopeKeeps, locationKindOf, type PLine, type StockScope, type LocationKind } from '../lib/procurement-period';
+import { procurementPeriod, deadStock, turnoverAndSellers, STOCK_SCOPES, stockScopeKeeps, locationKindOf, type PLine, type StockScope, type LocationKind, type HouzsDeadInput } from '../lib/procurement-period';
+import { heldGoods, houzsUnitsByRow, type HeldGoods } from '../lib/ds-held-goods';
+import { isBoundLineForCompany } from '../lib/so-stock-allocation';
 import { loadOpenDemand } from '../lib/open-demand';
 import { HARD_BOUND_COMPANY_ID } from '../lib/binding-mode';
 import { computeVariantKey, type VariantAttrs } from '../shared';
@@ -386,7 +388,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const lastIn = new Map<string, string>();
   const keep = (k: string, d: string | null) => { if (d && (!lastIn.has(k) || d > (lastIn.get(k) as string))) lastIn.set(k, d); };
   const lots = await once('lots', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('inventory_lots')
-    .select('item_code, variant_key, received_at, warehouse_id, batch_no').gt('qty_remaining', 0), ctx).order('id').range(f, t)));
+    .select('item_code, variant_key, received_at, warehouse_id, batch_no, qty_remaining').gt('qty_remaining', 0), ctx).order('id').range(f, t)));
   if (lots.error) return fail('stock lots', lots.error);
   const batchesAt = new Map<string, Set<string>>();
   for (const l of lots.data ?? []) {
@@ -403,11 +405,25 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
     const k = `${String(m.item_code)}|${String(m.variant_key ?? '')}`;
     if (!lastIn.has(k)) keep(k, day(m.movement_date) ?? day(m.created_at));
   }
+  let houzs: HouzsDeadInput | null = null;
+  if (activeCompanyId(ctx) === HARD_BOUND_COMPANY_ID) {
+    const bound = (code: string) => isBoundLineForCompany(HARD_BOUND_COMPANY_ID, (prodCat.get(code) ?? '').toLowerCase(), code);
+    const boundLots = (lots.data ?? []).filter((l) => bound(String(l.item_code)));
+    const damaged = await once('damagedDs', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('dead_stock_tags').select('ds_no').eq('status', 'ACTIVE').eq('condition', 'DAMAGED'), ctx).order('ds_no').range(f, t)));
+    if (damaged.error) return fail('damaged DS numbers', damaged.error);
+    const damagedNos = new Set((damaged.data ?? []).map((r) => String(r.ds_no)));
+    let held: HeldGoods;
+    try { held = await once('heldGoods', () => heldGoods(sb, ctx, HARD_BOUND_COMPANY_ID, boundLots.map((l) => str(l.batch_no)))); } catch (e) { return fail('goods held by orders', { message: e instanceof Error ? e.message : String(e) }); }
+    const units = houzsUnitsByRow(boundLots.map((l) => ({ warehouse: whCode.get(String(l.warehouse_id)) ?? '—', itemCode: String(l.item_code), variantKey: String(l.variant_key ?? ''),
+      batchNo: str(l.batch_no), qty: num(l.qty_remaining), damaged: damagedNos.has(String(l.batch_no ?? '')) })), held);
+    const dsWant = new Map([...od.dsWant].map(([k, v]) => { const i = k.indexOf('|'); return [`${whCode.get(k.slice(0, i)) ?? '—'}${k.slice(i)}`, v]; }));
+    houzs = { unitsOf: (r) => (bound(r.itemCode) ? units.get(`${r.warehouse}|${r.itemCode}|${r.variantKey}`) ?? { held: 0, ds: 0 } : null), dsWant };
+  }
   const heldDays = (k: string) => { const d = lastIn.get(k); return d ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${d}T00:00:00Z`)) / 86400000) : null; };
   const deadRaw = deadStock((stock.data ?? []).map((r) => ({
     warehouse: String(r.warehouse_code ?? '—'), kind: (kindOf.get(String(r.warehouse_id)) ?? 'others'), category: catOf(r), itemCode: String(r.item_code), variantKey: String(r.variant_key ?? ''), name: str(r.product_name),
     qty: num(r.qty_on_hand), valueSen: num(r.value_sen), lastOut: lastOut.get(keyOf(r)) ?? null, firstMove: firstMove.get(keyOf(r)) ?? null,
-  })), today, openDemand, (r) => stockScopeKeeps(scope, r.kind), activeCompanyId(ctx) === HARD_BOUND_COMPANY_ID);
+  })), today, openDemand, (r) => stockScopeKeeps(scope, r.kind), activeCompanyId(ctx) === HARD_BOUND_COMPANY_ID, houzs);
   const dead = {
     ...deadRaw,
     top: deadRaw.top.map((x) => ({ ...x, batches: batchesOf(x), lastIn: lastIn.get(`${x.itemCode}|${x.variantKey}`) ?? null, heldDays: heldDays(`${x.itemCode}|${x.variantKey}`) })),

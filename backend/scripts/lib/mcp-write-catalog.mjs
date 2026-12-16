@@ -61,6 +61,7 @@ const NEVER_PATH = [
   [/\/(webhook|webhooks|cron|internal)(\/|$)/, "webhook, cron or internal route"],
   [/\/impersonate(\/|$)/, "log in as another person: creates a sign-in session"],
   [/\/(reset-password|resend-invite|require-password-change|invite|invitations)(\/|$)/, "account invitation or password"],
+  [/\/threepl-logins(\/|$)/, "a 3PL company's sign-in: invitation, password link or access"],
   [/\/totp(\/|$)/, "two-factor sign-in"],
   [/\/(tokens?|api-keys?|scan-token|share-token)(\/|$)/, "creates or changes an access token"],
   [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: binary files are a separate track"],

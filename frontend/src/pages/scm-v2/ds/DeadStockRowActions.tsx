@@ -19,6 +19,9 @@ export type RowTransfer = { label: string; title: string; run: () => void; busy:
 const item = (icon: LucideIcon, label: string, onClick: () => void, danger = false): MenuItem => ({ icon, label, onClick, danger });
 
 /** Fill variant applies only to sofa / bedframe stock keyed with no variant. */
+/** Inline Allocate on a wanted free DS row: 2990 only. A Houzs DS piece binds by queue on its own (owner 2026-12-16). */
+export const showsInlineAllocate = (state: string | null, wanted: boolean, t: Pick<DsTag, 'dsFirst'>): boolean => state === 'allocate' && wanted && !t.dsFirst;
+
 export const canFillVariant = (p: DeadPiece): boolean => p.noVariant && !p.consignment && categoryHasVariantAxes(p.category);
 
 /** The row's one inline button (if any) and its "..." menu with every other action (owner 2026-12-16). `setTags`: every DS piece of the row's sofa set, printed together. */
@@ -73,7 +76,7 @@ export function DeadStockRowActions({ row, wanted, transfer, onGiveDs, onFill, s
   if (live && !ret.blocked(t)) items.push(item(Truck, 'Return to supplier', () => void ret.run(t), true));
   return (
     <span className={wrap}>
-      {st === 'allocate' && wanted
+      {showsInlineAllocate(st, wanted, t)
         ? <Button variant="primary" size="sm" onClick={openAllocate}>Allocate</Button>
         : live && <Button variant="secondary" size="sm" disabled={dsPrint.busy} onClick={printSet}>Print sticker</Button>}
       <DsRowMenu items={items.length ? items : [item(Printer, 'Nothing to do on a shipped piece', () => undefined)]} title={`Actions for ${t.dsNo}`} />

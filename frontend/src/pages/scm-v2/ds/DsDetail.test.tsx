@@ -13,7 +13,7 @@ const tag: DsTag = {
   soDocNo: null, soItemId: null, matchedBy: null, doNo: null, doId: null,
   printedAt: LATE_UTC, printCount: 1, createdAt: LATE_UTC, voidReason: null,
   condition: 'GOOD', returnPo: null, returnBlock: null, setSeq: 1, setSize: 1, setCodes: [],
-  bulk: false, qty: 1, matchedQty: 0, freeQty: 1,
+  bulk: false, qty: 1, matchedQty: 0, freeQty: 1, dsFirst: true,
 };
 
 const detail: DsTagDetail = {

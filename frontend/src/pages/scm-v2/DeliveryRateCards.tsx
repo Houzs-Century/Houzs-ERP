@@ -19,7 +19,6 @@
 // ----------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Plus, Settings2, Trash2 } from 'lucide-react';
 import {
   useRateCards, useRateCard, useRateCardMeta,
@@ -29,11 +28,11 @@ import {
 } from '../../vendor/scm/lib/delivery-rate-card-queries';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
-import { ResizableDrawer } from '../../components/ResizableDrawer';
 import { DataTable, type Column } from '../../components/DataTable';
 import { cn } from '../../lib/utils';
 import { fmtDate, fmtSen } from '@2990s/shared';
-import { ThreePLCompanies } from './ThreePLCompanies';
+import { useNavigate } from 'react-router-dom';
+import { ResizableDrawer } from '../../components/ResizableDrawer';
 import { useThreePLDoCharges, ThreePLInvoices, type ChargeRow } from './ThreePLInvoices';
 import { carrierRecon, chargeTotals, type CarrierRecon } from './carriers/reconcile';
 import { DateField } from '../../vendor/scm/components/DateField';
@@ -49,7 +48,6 @@ import {
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
-const COMPANY_LIST_KEY = ['delivery-rate-card-meta'];
 type Tab = 'cards' | 'invoices' | 'reconcile' | 'own';
 const TAB_LABEL: Record<Tab, string> = { cards: 'Rate Cards', invoices: '3PL invoices', reconcile: 'Reconciliation', own: 'Own fleet' };
 
@@ -62,19 +60,11 @@ export const DeliveryRateCards = ({ embedded = false }: {
   const [sel, setSel] = useState<Selection>(null);
   const [section, setSection] = useState<RateSection>('DELIVERY');
   const [creating, setCreating] = useState<{ carrierCompanyId: string | null; name: string | null } | null>(null);
-  const [companiesOpen, setCompaniesOpen] = useState(false);
   const cards = useRateCards();
   const meta = useRateCardMeta();
-  const qc = useQueryClient();
 
-  /* The 3PL master opens from the top right of this page (owner 2026-08-02:
-     "3PL 的入口在rates 的右上角 点开"): a rate card is priced PER CARRIER, so
-     the carrier list here IS the 3PL master. */
-  const onCreateCompany = () => setCompaniesOpen(true);
-  const closeCompanies = () => {
-    setCompaniesOpen(false);
-    void qc.invalidateQueries({ queryKey: COMPANY_LIST_KEY });
-  };
+  const navigate = useNavigate();
+  const onCreateCompany = () => navigate('/scm/threepl-companies');
   const companies = meta.data?.companies ?? [];
   const emptyCompany = sel?.kind === 'company' ? companies.find((co) => co.id === sel.id) ?? null : null;
   const editorRef = useRef<HTMLDivElement>(null);
@@ -133,8 +123,8 @@ export const DeliveryRateCards = ({ embedded = false }: {
                 ? <NoCardYet name={emptyCompany.name} onCreate={() => setCreating({ carrierCompanyId: emptyCompany.id, name: null })} />
                 : (
                   <div className={cn(CARD, 'flex flex-col items-center gap-2 px-6 py-12 text-center')}>
-                    <p className="text-[15px] font-semibold text-ink">Pick a carrier on the left</p>
-                    <p className={cn(HINT, 'max-w-[420px]')}>Its rate card opens here, one tab per category, with a Price check to work out what a delivery should cost. A carrier without a card can get one in a click.</p>
+                    <p className="text-[15px] font-semibold text-ink">Pick a 3PL company on the left</p>
+                    <p className={cn(HINT, 'max-w-[420px]')}>Its rate card opens here, one tab per category, with a Price check to work out what a delivery should cost. A 3PL company without a card can get one in a click.</p>
                   </div>
                 )}
           </div>
@@ -152,12 +142,6 @@ export const DeliveryRateCards = ({ embedded = false }: {
         />
       )}
 
-      {companiesOpen && (
-        <ResizableDrawer onClose={closeCompanies} storageKey="carriers-3pl-drawer" defaultWidth={760} ariaLabel="3PL Companies"
-          title="3PL Companies" subtitle="Each carrier, its lorries, drivers and helpers">
-          <div className="p-4"><ThreePLCompanies embedded /></div>
-        </ResizableDrawer>
-      )}
     </div>
   );
 };
@@ -226,20 +210,20 @@ const CardList = ({ cards, companies, isLoading, loadFailed, sel, onSelect, onCr
   );
 
   return (
-    <aside aria-label="Carriers" className={cn(CARD, 'w-full overflow-hidden md:w-auto md:min-w-[260px] md:flex-[0_1_320px] lg:sticky lg:top-4')}>
+    <aside aria-label="3PL Companies" className={cn(CARD, 'w-full overflow-hidden md:w-auto md:min-w-[260px] md:flex-[0_1_320px] lg:sticky lg:top-4')}>
       <div className="border-b border-border bg-surface-dim/60 px-[18px] pb-3 pt-4">
-        <div className="text-[15px] font-semibold text-ink">Carriers</div>
+        <div className="text-[15px] font-semibold text-ink">3PL Companies</div>
         <div className={cn(HINT, 'mt-0.5')}>
-          {companies.length} {companies.length === 1 ? 'carrier' : 'carriers'} · {priced.length} with a card
+          {companies.length} {companies.length === 1 ? '3PL company' : '3PL companies'} · {priced.length} with a card
         </div>
         {companies.length >= SEARCH_FROM && (
-          <input className={cn(INPUT, 'mt-2.5 min-h-[36px] text-[13px]')} placeholder="Find a carrier" aria-label="Find a carrier"
+          <input className={cn(INPUT, 'mt-2.5 min-h-[36px] text-[13px]')} placeholder="Find a 3PL company" aria-label="Find a 3PL company"
             value={q} onChange={(e) => setQ(e.target.value)} />
         )}
       </div>
       <div className="pb-1.5 lg:max-h-[calc(100vh-220px)] lg:overflow-y-auto">
         {isLoading && <p className="px-[18px] py-3 text-[13px] text-ink-muted">Loading…</p>}
-        {loadFailed && <p className="px-[18px] py-3 text-[13px] text-[color:var(--hz-dk-err,#8a2c2c)]">The carriers did not load.</p>}
+        {loadFailed && <p className="px-[18px] py-3 text-[13px] text-[color:var(--hz-dk-err,#8a2c2c)]">The 3PL companies did not load.</p>}
         {!isLoading && !loadFailed && companies.length === 0 && (
           <p className="px-[18px] py-3 text-[13px] leading-normal text-ink-secondary">
             No 3PL companies registered yet. A rate card is priced per carrier, so there is nothing to price until one exists.{' '}
@@ -256,7 +240,7 @@ const CardList = ({ cards, companies, isLoading, loadFailed, sel, onSelect, onCr
         {shownUnpriced.length > 0 && group('No rate card yet')}
         {shownUnpriced.map((co) => row(co.id, sel?.kind === 'company' && sel.id === co.id, co.name, supplierLine(co), supplierTone(co), null,
           () => onSelect({ kind: 'company', id: co.id })))}
-        {companies.length > 0 && shownPriced.length + shownUnpriced.length === 0 && <p className="px-[18px] py-3 text-[13px] text-ink-muted">No carrier matches &ldquo;{q.trim()}&rdquo;.</p>}
+        {companies.length > 0 && shownPriced.length + shownUnpriced.length === 0 && <p className="px-[18px] py-3 text-[13px] text-ink-muted">No 3PL company matches &ldquo;{q.trim()}&rdquo;.</p>}
         {ownFleet.length > 0 && (
           <>
             {group('Own fleet')}
@@ -543,7 +527,7 @@ const CreateCardDrawer = ({ initialCarrierCompanyId, initialName, onClose, onCre
             ))}
           </div>
           <span className={HINT}>
-            {form.carrierCompanyId ? 'The card takes the company name. One card per company.' : 'Register carriers with New 3PL Company.'}
+            {form.carrierCompanyId ? 'The card takes the company name. One card per company.' : 'Register 3PL companies with New 3PL Company.'}
           </span>
         </div>
         {!form.carrierCompanyId && (
