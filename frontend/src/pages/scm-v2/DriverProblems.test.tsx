@@ -12,7 +12,6 @@ const h = vi.hoisted(() => ({
   cancelDo: vi.fn(async () => true),
   confirm: vi.fn(async () => true),
   notify: vi.fn(),
-  createCase: vi.fn(async (_issueId: string) => ({ id: 31, assr_no: 'ASSR/2612-001' })),
   canAny: vi.fn(() => true),
 }));
 
@@ -26,9 +25,10 @@ vi.mock('../../vendor/scm/lib/delivery-problem-queries', async (orig) => ({
   useCountProblemDelivered: () => ({ mutate: h.count, isPending: false }),
   useMarkProblemRescheduled: () => ({ mutate: h.rescheduled, isPending: false }),
 }));
-vi.mock('../../vendor/scm/lib/delivery-issue-queries', async (orig) => ({
-  ...(await orig<typeof import('../../vendor/scm/lib/delivery-issue-queries')>()),
-  createServiceCaseForIssue: (id: string) => h.createCase(id),
+vi.mock('../../components/assr/ReportCaseForm', () => ({
+  ReportCaseForm: ({ issueId, onClose }: { issueId: string; onClose: () => void }) => (
+    <div data-testid="case-form">{issueId}<button type="button" onClick={onClose}>Cancel</button></div>
+  ),
 }));
 vi.mock('./use-do-cancel-action', () => ({ useDoCancelAction: () => ({ cancelDo: h.cancelDo, isPending: false }) }));
 vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => h.confirm }));
@@ -50,11 +50,14 @@ const listOf = (problems: DeliveryProblem[], over: Partial<DeliveryProblemList> 
 });
 
 function renderPage(url = '/scm/driver-problems') {
-  return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
+  const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  const page = () => (
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}><DriverProblems /></MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page());
+  return { listReadsAgain: () => { view.rerender(page()); } };
 }
 
 beforeEach(() => {
@@ -137,11 +140,25 @@ describe('Delivery Problems', () => {
     expect(h.cancelDo).not.toHaveBeenCalled();
   });
 
-  it('Open service case opens one for the report and says what follows', async () => {
+  it('Open service case opens the form of that report and decides nothing; Cancel closes it', () => {
+    h.list = listOf([problem(), problem({ id: 'p2', doNumber: 'HC-DO-002' })]);
     renderPage();
+    expect(screen.queryByTestId('case-form')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open service case' })[1]!);
+    expect(screen.getByTestId('case-form').textContent).toContain('p2');
+    expect(h.count).not.toHaveBeenCalled();
+    expect(h.rescheduled).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('case-form')).toBeNull();
+  });
+
+  it('the form stays while the list re-reads itself, even when the report left the list', () => {
+    const { listReadsAgain } = renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Open service case' }));
-    await waitFor(() => expect(h.createCase).toHaveBeenCalledWith('p1'));
-    await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Service case ASSR/2612-001 opened' })));
+    h.list = listOf([]);
+    listReadsAgain();
+    expect(screen.getByText('Nothing to decide.')).toBeTruthy();
+    expect(screen.getByTestId('case-form').textContent).toContain('p1');
   });
 
   it('a report waiting for its case shows the case and offers no second one', () => {

@@ -1,13 +1,13 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { fireEvent } from '@testing-library/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const createServiceCaseForIssue = vi.fn(async (..._a: unknown[]) => ({ id: 77, assr_no: 'ASSR/2611-050' }));
-vi.mock('../../vendor/scm/lib/delivery-issue-queries', async (orig) => ({
-  ...(await orig<Record<string, unknown>>()),
-  createServiceCaseForIssue: (...a: unknown[]) => createServiceCaseForIssue(...a),
+vi.mock('../assr/ReportCaseForm', () => ({
+  ReportCaseForm: ({ issueId, onClose }: { issueId: string; onClose: () => void }) => (
+    <div data-testid="case-form">{issueId}<button type="button" onClick={onClose}>Cancel</button></div>
+  ),
 }));
 
 import { DeliveryIssuesCard } from './DeliveryIssuesCard';
@@ -41,11 +41,13 @@ describe('DeliveryIssuesCard — the office sees what the crew reported', () => 
     expect(screen.getByRole('link', { name: 'Service case ASSR/2611-001' }).getAttribute('href')).toBe('/assr/77');
   });
 
-  it('offers "Create service case" for an unlinked report and calls the office create', async () => {
-    renderCard([base], true);
-    const btn = screen.getByRole('button', { name: 'Create service case' });
-    fireEvent.click(btn);
-    await waitFor(() => expect(createServiceCaseForIssue).toHaveBeenCalledWith('i1'));
+  it('"Create service case" opens the form of that report; Cancel closes it', () => {
+    renderCard([base, { ...base, id: 'i2' }], true);
+    expect(screen.queryByTestId('case-form')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create service case' })[1]!);
+    expect(screen.getByTestId('case-form').textContent).toContain('i2');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('case-form')).toBeNull();
   });
 
   it('hides the create action from a user who cannot open cases', () => {
