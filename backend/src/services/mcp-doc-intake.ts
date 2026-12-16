@@ -11,8 +11,8 @@ const s = (v: unknown): string => (v === undefined || v === null ? "" : String(v
 const lc = (v: unknown): string => s(v).toLowerCase();
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The document kinds the tool turns into drafts. Only the supplier invoice is live until the tier hook lands (W2 minTier). */
-export const DOC_KINDS = ["supplier_invoice"] as const;
+/** The document kinds the tool turns into drafts: a supplier invoice -> DRAFT purchase invoice, a supplier DO -> DRAFT GRN. Both always high tier. */
+export const DOC_KINDS = ["supplier_invoice", "supplier_do"] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
 
 /** Limits of one document. */
@@ -34,7 +34,7 @@ export function toSen(v: unknown): number | null {
 }
 
 /** One line as read from the paper, and what it matched on our PO. */
-export type DraftLine = { line: number; read: { code: string; description: string; qty: number | null; unitPriceSen: number | null }; matched: { materialKind: string; itemCode: string; materialName: string } | null; problem?: string };
+export type DraftLine = { line: number; read: { code: string; description: string; qty: number | null; unitPriceSen: number | null }; matched: { materialKind: string; itemCode: string; materialName: string; poItemId: string; supplierSku: string; poUnitPriceSen: number } | null; problem?: string };
 
 /** What the document became when read against the ERP as the person. Nothing here is written. */
 export type Draft = {
@@ -80,7 +80,7 @@ function lineOnPo(items: Obj[], code: string, description: string): Obj | null {
  */
 export async function draftFromDocument(read: Read, args: Obj): Promise<{ ok: true; draft: Draft } | { ok: false; error: string; status: number }> {
   const kind = s(args.kind);
-  if (!(DOC_KINDS as readonly string[]).includes(kind)) return { ok: false, error: `kind must be one of: ${DOC_KINDS.join(", ")}. A supplier DO or a customer PO cannot be drafted through the AI yet.`, status: 400 };
+  if (!(DOC_KINDS as readonly string[]).includes(kind)) return { ok: false, error: `kind must be one of: ${DOC_KINDS.join(", ")}. A customer PO cannot be drafted through the AI yet.`, status: 400 };
   const raw = arr(args.lines);
   if (!raw.length) return { ok: false, error: "Give the lines read from the document: lines [{code, description, qty, unit_price_rm}].", status: 400 };
   if (raw.length > INTAKE_CONFIG.maxLines) return { ok: false, error: `At most ${INTAKE_CONFIG.maxLines} lines; split the document.`, status: 400 };
@@ -88,9 +88,10 @@ export async function draftFromDocument(read: Read, args: Obj): Promise<{ ok: tr
   if (s(args.date) && !date) return { ok: false, error: "Give date as YYYY-MM-DD.", status: 400 };
   const poNo = s(args.po_number).slice(0, 60);
   const printed = s(args.party).slice(0, 120);
-  const draft: Draft = { kind: "supplier_invoice", supplier: { read: printed, matched: null }, documentNo: s(args.document_no).slice(0, 60), date, po: { read: poNo, matched: null }, lines: [], unmatched: [], ready: false };
+  const isInvoice = kind === "supplier_invoice";
+  const draft: Draft = { kind: kind as DocKind, supplier: { read: printed, matched: null }, documentNo: s(args.document_no).slice(0, 60), date, po: { read: poNo, matched: null }, lines: [], unmatched: [], ready: false };
   let items: Obj[] = [];
-  if (!poNo) draft.po.problem = "no PO number was read; a supplier invoice is drafted only against our own purchase order";
+  if (!poNo) draft.po.problem = `no PO number was read; a supplier ${isInvoice ? "invoice" : "DO"} is drafted only against our own purchase order`;
   else {
     const got = await readPo(read, poNo);
     if (got.problem) draft.po.problem = got.problem;
@@ -103,7 +104,7 @@ export async function draftFromDocument(read: Read, args: Obj): Promise<{ ok: tr
   }
   if (draft.po.problem) draft.unmatched.push(`purchase order: ${draft.po.problem}`);
   if (draft.supplier.problem) draft.unmatched.push(`supplier: ${draft.supplier.problem}`);
-  if (!draft.documentNo) draft.unmatched.push("invoice number: none was read");
+  if (!draft.documentNo) draft.unmatched.push(`${isInvoice ? "invoice" : "DO"} number: none was read`);
   raw.forEach((it, i) => {
     const code = s(it.code).slice(0, 60);
     const description = s(it.description).slice(0, 120);
@@ -112,12 +113,14 @@ export async function draftFromDocument(read: Read, args: Obj): Promise<{ ok: tr
     const unitPriceSen = toSen(it.unit_price_rm);
     const line: DraftLine = { line: i + 1, read: { code, description, qty, unitPriceSen }, matched: null };
     if (qty === null) line.problem = "no readable quantity";
-    else if (unitPriceSen === null) line.problem = "no readable unit price";
+    else if (isInvoice && unitPriceSen === null) line.problem = "no readable unit price";
     else if (!code && !description) line.problem = "no code or description read";
     else if (draft.po.matched) {
       const hit = lineOnPo(items, code, description);
-      if (hit) line.matched = { materialKind: s(hit.material_kind), itemCode: s(hit.item_code), materialName: s(hit.material_name) || s(hit.description) };
-      else line.problem = `${code || description} is not a line on ${draft.po.matched.poNumber}`;
+      const left = hit ? Number(hit.qty ?? 0) - Number(hit.received_qty ?? 0) : 0;
+      if (!hit) line.problem = `${code || description} is not a line on ${draft.po.matched.poNumber}`;
+      else if (!isInvoice && qty > left) line.problem = `${s(hit.item_code)}: ${qty} delivered but only ${Math.max(0, left)} still to receive on ${draft.po.matched.poNumber}`;
+      else line.matched = { materialKind: s(hit.material_kind), itemCode: s(hit.item_code), materialName: s(hit.material_name) || s(hit.description), poItemId: s(hit.id), supplierSku: s(hit.supplier_sku), poUnitPriceSen: Number(hit.unit_price_sen ?? 0) };
     } else line.problem = "no purchase order to match against";
     if (line.problem) draft.unmatched.push(`line ${line.line}: ${line.problem}`);
     draft.lines.push(line);
@@ -139,6 +142,20 @@ export function purchaseInvoiceRequest(d: Draft, company: string | null): RouteW
   return { method: "POST", path: "/api/scm/purchase-invoices", body, company, beforePath: null, title, minTier: "high" };
 }
 
+/** The create request for a ready supplier-DO draft: a DRAFT goods receipt (asDraft) against the PO lines, raised to high tier, never received here. */
+export function grnRequest(d: Draft, company: string | null): RouteWriteRequest & { minTier: "high" } {
+  const items = d.lines.flatMap((l) =>
+    l.matched && l.read.qty !== null
+      ? [{ purchaseOrderItemId: l.matched.poItemId, materialKind: l.matched.materialKind, itemCode: l.matched.itemCode, materialName: l.matched.materialName, supplierSku: l.matched.supplierSku || undefined, qtyReceived: l.read.qty, qtyAccepted: l.read.qty, unitPriceSen: l.matched.poUnitPriceSen }]
+      : [],
+  );
+  const body: Obj = { asDraft: true, supplierId: d.supplier.matched?.id ?? "", purchaseOrderId: d.po.matched?.id ?? "", deliveryNoteRef: d.documentNo, items, notes: "Drafted from a supplier DO by the AI Connector" };
+  if (d.date) body.receivedAt = d.date;
+  const lines = items.map((x, i) => `${i + 1}. ${x.itemCode} ${x.materialName} x ${x.qtyReceived}`);
+  const title = [`Create a DRAFT goods receipt (GRN) from supplier DO ${d.documentNo} of ${d.supplier.matched?.name ?? ""} against ${d.po.matched?.poNumber ?? ""}: ${items.length} line(s). Stock moves only when someone receives it in the ERP.`, ...lines].join("\n");
+  return { method: "POST", path: "/api/scm/grns", body, company, beforePath: null, title, minTier: "high" };
+}
+
 /** propose_from_document: read the document as the person, list every mismatch, and propose the draft only when everything matched. */
 export async function proposeFromDocument(deps: Pick<SlotDeps, "read" | "propose" | "company">, args: Obj): Promise<SlotOut> {
   const target = `propose_from_document ${s(args.kind)} ${s(args.document_no)}`.slice(0, 200);
@@ -146,25 +163,25 @@ export async function proposeFromDocument(deps: Pick<SlotDeps, "read" | "propose
   if (!d.ok) return { text: d.error, isError: true, status: d.status, note: "bad input", target };
   const dr = d.draft;
   if (!dr.ready) return { text: JSON.stringify({ proposed: false, draft: dr, next: `Nothing was proposed. Tell the person what did not match: ${dr.unmatched.join("; ")}. Ask them to fix it (or correct what you read) and try again.` }), isError: true, status: 422, note: `unmatched ${dr.unmatched.length}`, target };
-  const out = await deps.propose(purchaseInvoiceRequest(dr, deps.company));
+  const out = await deps.propose(dr.kind === "supplier_do" ? grnRequest(dr, deps.company) : purchaseInvoiceRequest(dr, deps.company));
   return { ...out, target: out.target || target };
 }
 
 /** The propose_from_document tool definition. */
 export const PROPOSE_FROM_DOCUMENT_TOOL = {
   name: "propose_from_document",
-  title: "Turn a photo or PDF of a supplier invoice into a DRAFT purchase invoice (needs the person's Approve)",
+  title: "Turn a photo or PDF of a supplier invoice or DO into a DRAFT purchase invoice or GRN (needs the person's Approve)",
   description:
-    "The person gave you a photo or PDF of a supplier invoice. Read it yourself, then send what you read: kind supplier_invoice, party (the supplier as printed), document_no (the supplier's invoice number), date (YYYY-MM-DD), po_number (OUR purchase order number printed on it) and lines [{code, description, qty, unit_price_rm}]. The ERP reads the purchase order as the person, checks the supplier is the one on it and matches every line to a PO line. Everything that did not match is listed and NOTHING is proposed until all of it matches. When it does, a DRAFT purchase invoice is proposed: show the summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes. It is money, so it is then done only after the person presses Approve in the ERP. Never posted or paid here. A supplier DO or a customer PO cannot be drafted yet.",
+    "The person gave you a photo or PDF of a supplier invoice or a supplier delivery order. Read it yourself, then send what you read: kind (supplier_invoice -> a DRAFT purchase invoice; supplier_do -> a DRAFT goods receipt), party (the supplier as printed), document_no (the supplier's invoice or DO number), date (YYYY-MM-DD), po_number (OUR purchase order number printed on it) and lines [{code, description, qty, unit_price_rm (invoice only)}]. The ERP reads the purchase order as the person, checks the supplier is the one on it and matches every line to a PO line. Everything that did not match is listed and NOTHING is proposed until all of it matches. A DO line may not exceed what is still to receive on the PO. When everything matches, the DRAFT is proposed: show the summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes. Both kinds are high risk, so it is then done only after the person presses Approve in the ERP. Never posted, received or paid here. A customer PO cannot be drafted yet.",
   inputSchema: {
     type: "object",
     properties: {
       kind: { type: "string", enum: [...DOC_KINDS] },
       company: { type: "string", enum: ["HOUZS", "2990"], description: "The company the invoice is billed to (default: the person's current company)" },
       party: { type: "string", description: "The supplier name or code as printed" },
-      document_no: { type: "string", description: "The supplier's own invoice number" },
-      date: { type: "string", description: "The invoice date, YYYY-MM-DD" },
-      po_number: { type: "string", description: "Our PO number printed on the invoice" },
+      document_no: { type: "string", description: "The supplier's own invoice or DO number" },
+      date: { type: "string", description: "The invoice or delivery date, YYYY-MM-DD" },
+      po_number: { type: "string", description: "Our PO number printed on the document" },
       lines: {
         type: "array",
         items: { type: "object", properties: { code: { type: "string" }, description: { type: "string" }, qty: { type: "number" }, unit_price_rm: { type: "number" } }, additionalProperties: false },

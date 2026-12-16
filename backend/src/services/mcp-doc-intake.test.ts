@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DocRead } from "./mcp-get-document";
 import type { RouteOut, RouteWriteRequest } from "./mcp-route-writes";
-import { draftFromDocument, proposeFromDocument, purchaseInvoiceRequest, toSen, ymd } from "./mcp-doc-intake";
+import { draftFromDocument, grnRequest, proposeFromDocument, purchaseInvoiceRequest, toSen, ymd } from "./mcp-doc-intake";
 
 const PO = {
   purchaseOrder: { id: "po-uuid-1", po_number: "ZZTEST-PO-0001", supplier_id: "sup-1", supplier: { id: "sup-1", code: "ZZS01", name: "ZZTEST Foam Supplier" } },
   items: [
-    { item_code: "ZZ-FOAM-A", supplier_sku: "FA-100", material_kind: "raw_material", material_name: "ZZTEST foam A", qty: 10 },
-    { item_code: "ZZ-FABRIC-B", supplier_sku: "", material_kind: "raw_material", material_name: "ZZTEST fabric B", qty: 5 },
+    { id: "poi-1", item_code: "ZZ-FOAM-A", supplier_sku: "FA-100", material_kind: "raw_material", material_name: "ZZTEST foam A", qty: 10, received_qty: 4, unit_price_sen: 1200 },
+    { id: "poi-2", item_code: "ZZ-FABRIC-B", supplier_sku: "", material_kind: "raw_material", material_name: "ZZTEST fabric B", qty: 5, received_qty: 0, unit_price_sen: 99000 },
   ],
 };
 
@@ -65,7 +65,7 @@ describe("draftFromDocument (as the person, nothing written)", () => {
 
   it("refuses kinds that are not live yet and bad input", async () => {
     const { read } = reader();
-    expect((await draftFromDocument(read, { ...ARGS, kind: "supplier_do" })).ok).toBe(false);
+    expect((await draftFromDocument(read, { ...ARGS, kind: "customer_po" })).ok).toBe(false);
     expect((await draftFromDocument(read, { ...ARGS, lines: [] })).ok).toBe(false);
     expect((await draftFromDocument(read, { ...ARGS, date: "10/12/2026" })).ok).toBe(false);
   });
@@ -101,5 +101,43 @@ describe("the proposal", () => {
     expect(bad.status).toBe(422);
     expect(JSON.parse(bad.text).proposed).toBe(false);
     expect(propose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("supplier DO -> DRAFT GRN", () => {
+  const DO = { kind: "supplier_do", party: "ZZS01", document_no: "DO-5521", date: "2026-12-11", po_number: "ZZTEST-PO-0001", lines: [{ code: "FA-100", qty: 6 }, { description: "ZZTEST fabric B", qty: 5 }] };
+
+  it("needs no price, links every line to its PO line, and asks at high tier", async () => {
+    const d = await draftFromDocument(reader().read, DO);
+    if (!d.ok) throw new Error("draft");
+    expect(d.draft.ready).toBe(true);
+    const req = grnRequest(d.draft, "2990");
+    expect(req).toMatchObject({ method: "POST", path: "/api/scm/grns", company: "2990", minTier: "high" });
+    expect(req.body).toEqual({
+      asDraft: true,
+      supplierId: "sup-1",
+      purchaseOrderId: "po-uuid-1",
+      deliveryNoteRef: "DO-5521",
+      receivedAt: "2026-12-11",
+      notes: "Drafted from a supplier DO by the AI Connector",
+      items: [
+        { purchaseOrderItemId: "poi-1", materialKind: "raw_material", itemCode: "ZZ-FOAM-A", materialName: "ZZTEST foam A", supplierSku: "FA-100", qtyReceived: 6, qtyAccepted: 6, unitPriceSen: 1200 },
+        { purchaseOrderItemId: "poi-2", materialKind: "raw_material", itemCode: "ZZ-FABRIC-B", materialName: "ZZTEST fabric B", supplierSku: undefined, qtyReceived: 5, qtyAccepted: 5, unitPriceSen: 99000 },
+      ],
+    });
+  });
+
+  it("more than is still to receive is a mismatch, and nothing is proposed", async () => {
+    const propose = vi.fn(async (_r: RouteWriteRequest): Promise<RouteOut> => ({ text: "{}", isError: false, status: 200, note: "", target: "" }));
+    const out = await proposeFromDocument({ read: reader().read, propose, company: null }, { ...DO, lines: [{ code: "FA-100", qty: 7 }] });
+    expect(out.status).toBe(422);
+    expect(JSON.parse(out.text).draft.unmatched).toEqual(["line 1: ZZ-FOAM-A: 7 delivered but only 6 still to receive on ZZTEST-PO-0001"]);
+    expect(propose).not.toHaveBeenCalled();
+  });
+
+  it("a ready DO goes to propose as the GRN request", async () => {
+    const propose = vi.fn(async (_r: RouteWriteRequest): Promise<RouteOut> => ({ text: "{}", isError: false, status: 200, note: "", target: "propose POST /api/scm/grns" }));
+    await proposeFromDocument({ read: reader().read, propose, company: null }, DO);
+    expect(propose.mock.calls[0]?.[0]).toMatchObject({ path: "/api/scm/grns", minTier: "high" });
   });
 });
