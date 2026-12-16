@@ -5,6 +5,9 @@ import { writeFailed } from './mutation-error';
 import { serviceNotify } from './dialog-service';
 import { verifiedSave, readbackGet, friendlySaveMessage } from './verified-save';
 import { fmtCostPct } from './cost-pct';
+import { createElement } from 'react';
+import { SaveFailedError, blockerLinksOf, skuSaveBlocker } from './save-blocker';
+import { MessageWithLinks } from '../components/BlockerLinks';
 import type { MaintPoolEntry } from '@2990s/shared';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { getActiveCompanyId } from '../../../lib/activeCompany';
@@ -410,11 +413,16 @@ export function useUpdateMfgProductPrices() {
         void serviceNotify({ title: 'Saved', body: message(result), tone: 'info' });
         return { ok: true as const, changed: 1 };
       }
-      if (!result.ok) throw new Error(message(result));
+      if (!result.ok) {
+        const blocker = result.reason === 'http' ? skuSaveBlocker(result.body) : null;
+        if (blocker) throw new SaveFailedError(`Change not saved — ${blocker.message}`, blocker.links);
+        throw new Error(message(result));
+      }
       return { ok: true as const, changed: 1 };
     },
     onError: (err) => {
-      serviceNotify({ title: 'Save failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });
+      const text = err instanceof Error ? err.message : 'Something went wrong.';
+      serviceNotify({ title: 'Save failed', body: createElement(MessageWithLinks, { message: text, links: blockerLinksOf(err) }), tone: 'error' });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['mfg-products'] });
