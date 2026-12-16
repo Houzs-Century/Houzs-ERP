@@ -5,7 +5,7 @@ import { audit } from "../services/audit";
 import { timingSafeEqualStr } from "../services/auth";
 import { AI_CONNECTOR_VIA, MCP_SESSION_ORIGIN } from "../services/audit-session";
 import { hasMcpAccess } from "../services/mcp-store";
-import { ALERT_TYPES, ALERTS_CONFIG, alertRulesForDisplay, parseSwitchInput } from "../services/mcp-alerts";
+import { ALERT_TYPES, ALERTS_CONFIG, alertRulesForDisplay, parseJsonOrNull, parseSwitchInput } from "../services/mcp-alerts";
 import { alertSwitches, dbRead, lastRuns, optOutsFor, setAlertSwitch, setMyAlert } from "../services/mcp-alerts-store";
 import { runOwnerAlerts } from "../services/mcp-alerts-run";
 import { adminOnly, isMcpAdmin } from "./mcp";
@@ -41,7 +41,7 @@ alertsRoutes.get("/alerts", async (c) => {
 alertsRoutes.put("/me/alerts", async (c) => {
   if (viaAiToken(c)) return c.json({ error: "Change your alerts in the ERP, not through the AI." }, 403);
   const u = c.get("user");
-  const p = parseSwitchInput(await c.req.json().catch(() => null));
+  const p = parseSwitchInput(parseJsonOrNull(await c.req.text()));
   if (!p.ok) return c.json({ error: p.error }, 400);
   await setMyAlert(c.env.DB, u.id, p.type, p.on);
   await audit(c, { action: "ai_connector.my_alert", entityType: "ai_connector", entityId: u.id, summary: `${u.name} turned ${p.on ? "on" : "off"} their own alert: ${p.type}` });
@@ -51,7 +51,7 @@ alertsRoutes.put("/me/alerts", async (c) => {
 alertsRoutes.put("/admin/alerts", adminOnly, async (c) => {
   if (viaAiToken(c)) return c.json({ error: "Change alerts in the ERP, not through the AI." }, 403);
   const u = c.get("user");
-  const p = parseSwitchInput(await c.req.json().catch(() => null));
+  const p = parseSwitchInput(parseJsonOrNull(await c.req.text()));
   if (!p.ok) return c.json({ error: p.error }, 400);
   const before = await alertSwitches(dbRead(c.env.DB));
   const after = await setAlertSwitch(c.env.DB, p.type, p.on, u.id);

@@ -151,3 +151,13 @@ export function alertRulesForDisplay(): { label: string; value: string }[] {
     { label: "Delivered by", value: "The ERP notification bell and the AI's my_alerts: never email or WhatsApp, never money" },
   ];
 }
+
+/** A request body as JSON, or null when it is empty or not JSON (the caller answers 400). */
+export function parseJsonOrNull(text: string): unknown {
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
