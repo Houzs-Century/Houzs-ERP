@@ -77,6 +77,8 @@ import { SkeletonRows } from '../../vendor/scm/components/Skeleton';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
 import { usePrompt } from '../../vendor/scm/components/PromptDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
+import { FailureGroups } from '../../vendor/scm/components/BlockerLinks';
+import { groupSaveFailures } from '../../vendor/scm/lib/save-blocker';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { FabricsTable } from '../../vendor/scm/components/FabricsTable';
@@ -199,7 +201,8 @@ const SKU_ROW_HEIGHT_ESTIMATE = 34;
 const SkuMasterTab = () => {
   const CATEGORIES = useCategoryTabs();
   const [category, setCategory] = useState<MfgCategory | 'all'>('all');
-  const [search, setSearch] = useState('');
+  const [skuParams] = useSearchParams();
+  const [search, setSearch] = useState(() => skuParams.get('q') ?? '');
   const debouncedSearch = useDebouncedValue(search, 300);
   const [editMode, setEditMode] = useState(false);
   /* Edit→Save (Commander 2026-06-15 — no 裸奔): in Edit Prices mode every cell
@@ -236,8 +239,12 @@ const SkuMasterTab = () => {
     }
     void notify({
       title: `Saved ${savedIds.length} of ${plural(total)}. ${failures.length} not saved.`,
-      body: failures.slice(0, 5).map((f) => `· ${rowsByIdRef.current.get(f.id)?.code ?? f.id}: ${f.message.slice(0, 160)}`).join('\n')
-        + '\n\nThe changes that did not save are still on screen. Fix them and press Save again, or Cancel to drop them.',
+      body: (
+        <>
+          <FailureGroups groups={groupSaveFailures(failures, (id) => rowsByIdRef.current.get(id)?.code ?? id)} />
+          {'\nThe changes that did not save are still on screen. Fix them and press Save again, or Cancel to drop them.'}
+        </>
+      ),
       tone: 'error',
     });
   };

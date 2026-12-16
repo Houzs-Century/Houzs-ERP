@@ -5,7 +5,8 @@
 // by sales, is the release still to post instead, a month with no commission bill yet at its
 // orders' Event Commission amounts (2026-12-07 「只显示估算」); on orders, where the month's bills show in
 // place of the release, such a month's bill is its orders' Event Commission amounts (2026-12-08
-// 「commission还是空的」). The server adds the estimates
+// 「commission还是空的」); the booth setup on orders is each fair's Setup in the month it starts,
+// an estimate while the fair has no cost recorded (2026-12-16). The server adds the estimates
 // to the P&L's figures and lists them (backend/src/acc/expense-estimates.ts,
 // commission-estimate.ts); a screen only shades and explains.
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
@@ -70,6 +71,14 @@ export function standInText(parts: ReadonlyArray<{ ym: string; sen: number }>): 
   return `Includes an estimate, not posted: no commission bill is keyed for ${listOf(shown.map((x) => x.ym))} yet, so the orders' Event Commission amounts stand in (${words.join('; ')}).`;
 }
 
+/** The hover text of the booth setup on orders holding a fair with no cost recorded yet, else null. */
+export function boothText(parts: ReadonlyArray<{ ym: string; sen: number }>): string | null {
+  const shown = parts.filter((x) => x.sen !== 0);
+  if (shown.length === 0) return null;
+  const words = shown.map((x) => `${monthName(x.ym)}: ${fmtSenPlain(x.sen)}`);
+  return `Includes an estimate, not posted: a fair with no setup cost recorded yet counts at its typed Forecast, else at the last same fair's amount (${words.join('; ')}).`;
+}
+
 type PartsText = (parts: ReadonlyArray<{ ym: string; sen: number }>) => string | null;
 type PartOf = (column: string) => Readonly<Record<string, number>>;
 function cellsBy(columns: readonly string[], partOf: PartOf, textOf: PartsText): Record<string, string> | undefined {
@@ -92,6 +101,11 @@ export function standInCells(columns: readonly string[], partOf: PartOf): Record
   return cellsBy(columns, partOf, standInText);
 }
 
+/** The booth setup on orders' hover text per column (boothText). */
+export function boothCells(columns: readonly string[], partOf: PartOf): Record<string, string> | undefined {
+  return cellsBy(columns, partOf, boothText);
+}
+
 /** What an estimate's line behind a figure says. */
 export const estimateLineText = (ym: string): string =>
   `Estimate, not posted: nothing recorded for ${monthName(ym)} yet, so ${monthName(monthBefore(ym))}'s figure stands`;
@@ -102,6 +116,12 @@ export const releaseLineText = (ym: string, standIn: readonly string[]): string 
 
 /** The line an exported sheet carries when it shows estimates. */
 export const ESTIMATE_META = { label: 'Estimates', value: 'Includes monthly costs not recorded yet, at last month\'s amount, and commission still to be released, worked out from sales (not posted)' };
+
+/** The same, where the booth setup counts each fair at Project Overview's Setup. */
+export const BOOTH_ESTIMATE_META = {
+  label: ESTIMATE_META.label,
+  value: `${ESTIMATE_META.value}; the booth setup of a fair with no cost recorded yet at its typed Forecast, else at the last same fair's amount`,
+};
 
 /** The note under a statement that shows estimates. */
 export const ESTIMATE_NOTE = 'Shaded figures are estimates: a monthly cost with nothing recorded yet in last month or this month shows at the month before\'s amount (hover for which); commission released by sales shows the release still to post, a month with no commission bill yet at its orders\' Event Commission amounts. Nothing is posted; anything recorded replaces it. Payroll goes team by team: an advance or one team\'s pay leaves the other teams estimated.';

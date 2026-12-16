@@ -50,6 +50,7 @@ const SCM_TRANSIENT_KEYS = new Set(
  */
 export const BROWSER_STORAGE_KEY_REGISTRY: readonly StorageKeyRegistration[] = [
   { id: "auth-token", classification: "AUTH", storage: ["localStorage", "sessionStorage"], keyFamily: "auth:token", matches: exact("auth:token") },
+  { id: "threepl-token", classification: "AUTH", storage: ["sessionStorage"], keyFamily: "houzs.3pl.token (a 3PL company person's /3pl session, this tab only)", matches: exact("houzs.3pl.token") },
   { id: "auth-pass", classification: "AUTH", storage: ["localStorage", "sessionStorage"], keyFamily: "auth:pass (session pass, mirrors auth:token store)", matches: exact("auth:pass") },
   { id: "auth-local-suppression", classification: "AUTH", storage: ["sessionStorage"], keyFamily: "auth:local-token-suppressed", matches: exact("auth:local-token-suppressed") },
   { id: "active-company", classification: "AUTH", storage: ["localStorage", "sessionStorage"], keyFamily: "houzs.activeCompanyId.v2 (durable, keyed u<user>) + houzs.activeCompanyId.tab (this tab) + pre-v2 ownerless keys, cleanup only", matches: prefix("houzs.activeCompanyId") },
@@ -189,6 +190,7 @@ export const PRODUCTION_STORAGE_CALLERS = [
   "pages/MailCenter/mail-prefs.ts",
   "pages/Meetings/index.tsx",
   "pages/Projects.tsx",
+  "pages/threepl/api.ts",
   "pages/projects/projectOverviewView.ts",
   // Return scroll (return-scroll, owner 2026-10-21): where a page was scrolled
   // when an order was opened from it, so its Back lands on the same spot.

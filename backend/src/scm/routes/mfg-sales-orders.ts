@@ -8047,6 +8047,7 @@ export const postSoPaymentHandler = async (c: any) => {
   if (!paidAt) return c.json({ error: 'invalid_body', issues: [{ path: ['paidAt'], message: 'Required' }] }, 400);
   writesFromHere(c);
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
+    connect: c.env,
     docNo,
     paidAt,
     method:            p.method,

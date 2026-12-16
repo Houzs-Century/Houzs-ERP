@@ -41,7 +41,7 @@ const leg = (accountCode: string, day: string, debitSen: number, notes: string |
 const HOUZS = parsePlan({ departments: ['exhibition', 'operation', 'logistics', 'ga'], selling: 'exhibition', folds: { showroom: 'ga' } });
 const SHOP = parsePlan({ departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } });
 
-const BOOKED = { orders: null, merchandise: null, between: [], rebates: null, teams: null, moved: new Set<string>(), base: null } as const;
+const BOOKED = { orders: null, merchandise: null, between: [], rebates: null, booth: null, teams: null, moved: new Set<string>(), base: null } as const;
 
 function splitFromLegs(months: readonly string[], legs: readonly Leg[], chart: ReadonlyMap<string, DeptAccount>, payroll: ReadonlySet<string>, plan: DepartmentPlan): DeptMonthSplit[] {
   const mixed = new Set([...chart.values()].filter((a) => isMixedAccount(a, payroll)).map((a) => a.account_code));
@@ -611,7 +611,7 @@ describe("All (owner 2026-12-03): the Overall P&L's rows, a column per departmen
   const charges = chargesOf({ months, base: bookedSalesExService([sep, oct], new Set(['503-0000']), 'exhibition'), rates, payees: { ga: true, operation: true, logistics: true, setupDismantle: true }, basis: 'actual' });
   const between = betweenRows({ charges, rates, selling: 'exhibition', trips: new Map([['2026-09', 250]]) });
   const moved = new Set(['900-T031']);
-  const input = (dept: DeptColumn): DeptLinesInput => ({ dept, months, split: [sep, oct], moved, orders: null, merchandise: null, between, rebates: null, teams: null });
+  const input = (dept: DeptColumn): DeptLinesInput => ({ dept, months, split: [sep, oct], moved, orders: null, merchandise: null, between, rebates: null, booth: null, teams: null });
   const columns: DeptColumn[] = [...planColumns(HOUZS.departments, true), 'none'];
   const all: AllView = buildAllView({ columns, figures: [], lines: new Map(columns.map((k) => [k, deptLines(input(k))] as const)), between, stock, moved, layout, companyId: 1 });
   const accounts = (block: PnlBlock) => flat(all.blocks[block]).filter((n) => n.kind === 'account');
@@ -824,7 +824,7 @@ describe('income billed for setup and dismantle (owner 2026-12-08: 「放 Setup 
     }),
   }];
   const input = (dept: DeptColumn, moved: ReadonlySet<string>): DeptLinesInput =>
-    ({ dept, months: ['2026-11'], split: splitOf(HOUZS), moved, orders: null, merchandise: null, between: [], rebates: null, teams: null });
+    ({ dept, months: ['2026-11'], split: splitOf(HOUZS), moved, orders: null, merchandise: null, between: [], rebates: null, booth: null, teams: null });
   const allOf = (branch: boolean): AllView => {
     const moved = new Set(branch ? ['900-T031'] : []);
     const columns: DeptColumn[] = [...planColumns(HOUZS.departments, branch), 'none'];

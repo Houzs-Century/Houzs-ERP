@@ -53,7 +53,7 @@ import {
   type ReportTile,
 } from './reports/reportParts';
 import { monthColumns as statementMonths, monthName, monthsSpanned } from './reports/statementColumns';
-import { ESTIMATE_NOTE, deptEstimateText, estimateCells, standInCells } from './reports/pnlEstimates';
+import { ESTIMATE_NOTE, boothCells, deptEstimateText, estimateCells, standInCells } from './reports/pnlEstimates';
 import { CodesSwitch, LevelTool, useShowCodes } from './reports/statementTools';
 import { nameWithoutCode } from '../../vendor/scm/lib/report-layout';
 import { useReportRange } from './reports/useReportRange';
@@ -245,7 +245,7 @@ function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales
   if (apart) words.push(apart);
   if (p.dept === 'ga') words.push("The HQ teams' pay is on rows of its own under the payroll account.");
   if (p.dept === 'setupDismantle') words.push("Its expenses are the fair transport accounts, whichever department booked them; the booth setup stays the selling department's. Its other income is what is billed for setup and dismantle: a bill line naming both.");
-  words.push('Charges between departments: plus what it is paid, minus what it pays, each a rate of the selling department\'s sales excluding service. Nothing is spread: every amount counts in the month it is booked, as the company P&L takes it.');
+  words.push(`Charges between departments: plus what it is paid, minus what it pays, each a rate of the selling department's sales excluding service. Nothing is spread: every ${p.boothSetup ? 'other ' : ''}amount counts in the month it is booked, as the company P&L takes it.`);
   words.push(`Every % is of the column's ${at.hasSales ? 'sales' : 'sales excluding service'}. Click a figure for the lines behind it.`);
   return words.join(' ');
 }
@@ -282,6 +282,7 @@ function DeptView({ p, ticked, apart, mode, split, showPct, showCodes, period }:
     const standInOf = (key: string): string[] | null => (p.releaseEstimate && p.releaseEstimate.code === key ? p.releaseEstimate.standIn : null);
     const estimateOf: EstimateOf = (key) => {
       const partOf = (colKey: string) => monthsIn(f.estimated[key] ?? {}, scope(colKey));
+      if (p.boothSetup?.code === key) return boothCells(keys, partOf);
       return p.commissionStandIn?.code === key ? standInCells(keys, partOf) : estimateCells(keys, partOf, standInOf(key));
     };
     const group = (b: DeptBlock, label: string, totalLabel: string, cells: Record<string, number>): GridRow => ({
@@ -342,7 +343,7 @@ function DeptView({ p, ticked, apart, mode, split, showPct, showCodes, period }:
   const left = rooms && ticked ? othersLeftOut(rooms, ticked) : null;
   const picked = ticked ? `${ticked.map((u) => u.key).join(',')}|${split ? 1 : 0}` : '';
   const sheet = () => {
-    const sh = withEstimateMeta(gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Account', columns, rows, showPct }), f.anyEstimate);
+    const sh = withEstimateMeta(gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Account', columns, rows, showPct }), f.anyEstimate, p.boothSetup != null);
     return left ? { ...sh, meta: [...sh.meta, { label: 'Not in these figures', value: `Others: ${othersHold(left)}` }] } : sh;
   };
   return (
@@ -489,7 +490,7 @@ function OperationView({ p, mode, split, showPct, period }: { p: DepartmentsOper
     { key: 'net', label: 'Net after logistics & setup/dismantle', value: whole(total('net_after')), tone: total('net_after') < 0 ? 'late' : 'good', sub: `${pctText(total('net_after'), doValue)} of DO value` },
   ];
   const anyEstimate = p.lines.some((l) => l.src === 'estimate');
-  const sheet = () => withEstimateMeta(gridSheet({ title: 'Operation sheet · by DO and region', subtitle: `${period} · RM`, period, nameLabel: 'Category', columns, rows, showPct }), anyEstimate);
+  const sheet = () => withEstimateMeta(gridSheet({ title: 'Operation sheet · by DO and region', subtitle: `${period} · RM`, period, nameLabel: 'Category', columns, rows, showPct }), anyEstimate, false);
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-operation-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
