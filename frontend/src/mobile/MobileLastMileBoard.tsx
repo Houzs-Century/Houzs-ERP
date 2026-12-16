@@ -6,6 +6,7 @@ import { shiftIsoDate } from "../vendor/scm/lib/packing-list-model";
 import { decodePolyline, useRoadDay } from "../vendor/scm/lib/lorry-routes-queries";
 import { useVehiclePositions } from "../vendor/scm/lib/vehicle-positions";
 import type { MapFocus } from "../vendor/scm/lib/delivery-map-model";
+import type { AtRiskReason } from "../vendor/scm/lib/at-risk";
 import { DeliveryMapPanel } from "../components/scm-v2/DeliveryMapPanel";
 import { FleetDayStats } from "../pages/scm-v2/fleet-day/Stats";
 import { AttentionList, BoardPanel, FleetRing } from "../pages/scm-v2/fleet-day/Panels";
@@ -13,7 +14,7 @@ import { attentionRowsOf, departLineOf, fleetSplitOf } from "../pages/scm-v2/fle
 import { actualDepartOf, platekey, type FleetDocRow, type LorryRun } from "../pages/scm-v2/fleet-day/board-data";
 import { useLastMileDay, useLastMileGeo } from "../pages/scm-v2/fleet-day/useLastMileDay";
 
-const NO_AT_RISK: ReadonlyMap<string, never> = new Map();
+const NO_AT_RISK: ReadonlyMap<string, AtRiskReason> = new Map<string, AtRiskReason>();
 
 const STATUS_CLS: Record<LorryRun["status"], string> = {
   ON_THE_WAY: "bg-accent/10 text-accent",
