@@ -124,6 +124,8 @@ describe("owner decision B 2026-12-14: a high-risk action is finished only from 
     expect(AWAITING_APPROVAL_TTL_MS).toBe(24 * 60 * 60 * 1000);
     expect(seen[0].sql).toMatch(/SET expires_at = CASE WHEN outcome IS NULL THEN \? ELSE expires_at END/);
     expect(seen[0].args[0]).toBe("2026-12-18T02:00:00.000Z");
+    expect(seen[0].args[1]).toBe(now + AWAITING_APPROVAL_TTL_MS);
+    expect(seen[0].sql).toMatch(/jsonb_set\(payload_json::jsonb, '\{expiresAt\}'/);
     expect(seen[0].args.at(-1)).toBe("2026-12-17T02:00:00.000Z");
     expect(seen[0].sql).toMatch(/AND expires_at > \? AND \(outcome IS NULL OR outcome = 'awaiting_approval'\)/);
     expect(PENDING_TTL_MS).toBe(10 * 60 * 1000);
