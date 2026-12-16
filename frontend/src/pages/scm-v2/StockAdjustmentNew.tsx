@@ -71,7 +71,7 @@ import styles from './SalesOrderDetail.module.css';
 import lineStyles from './StockTransferNew.module.css';
 import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
 import { useColumnOrder, type ColumnOrder } from './useColumnOrder';
-import { SET_TONES, applySetValues, insertAfter, joinSet, nextSetName, setChecks, setGroupsOf, type SetValues } from './stock-adjustment-sets';
+import { SET_TONES, applySetValues, joinSet, spreadCodes, nextSetName, setChecks, setGroupsOf, type SetValues } from './stock-adjustment-sets';
 import { SkuMultiPick } from './SkuMultiPick';
 import { PageHeader } from '../../components/Layout';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
@@ -640,7 +640,7 @@ function SetVariantRow({
     <tr>
       <td colSpan={LINE_COLUMNS.length} className={lineStyles.detailCell}>
         <VariantBlock
-          title={`${group} variants · ${members.length} lines${codes.length ? ` · ${codes.join(', ')}` : ''}`}
+          title={`${group} variants · ${codes.length} line${codes.length === 1 ? '' : 's'}${codes.length ? ` · ${codes.join(', ')}` : ''}`}
           tone={tone}
           itemGroup="sofa"
           variants={first.variants}
@@ -724,7 +724,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
 
   const addLine = () => setLines((cur) => [...cur, dsLine()]);
   const setGroups = setGroupsOf(lines);
-  const setPcs = new Map(setGroups.map((g) => [g, lines.filter((l) => l.setGroup === g).reduce((n, l) => n + Math.max(0, l.qty), 0)]));
+  const setPcs = new Map(setGroups.map((g) => [g, lines.filter((l) => l.setGroup === g && l.itemCode.trim()).reduce((n, l) => n + Math.max(0, l.qty), 0)]));
   const newSetFor = (key: string) => setLines((cur) => { const g = nextSetName(cur); return cur.map((l) => (l._key === key ? { ...l, setGroup: g } : l)); });
   const addSet = () => setLines((cur) => { const g = nextSetName(cur); return [...cur, { ...dsLine(), setGroup: g }, { ...dsLine(), setGroup: g }]; });
   const addRekey = () => setLines((cur) => [...cur.filter((l) => l.itemCode.trim()), ...rekeyLines(null)]);
@@ -738,17 +738,15 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
       const sku = skus.find((p) => p.code === code);
       return { itemCode: code, productName: sku?.name ?? '', itemGroup: sku?.category ? sku.category.toLowerCase() : '' };
     };
-    const fillAnchor = !skus.some((p) => p.code === anchor.itemCode);
-    const rest = fillAnchor ? codes.slice(1) : codes;
-    const base = cur.map((l) => (fillAnchor && l._key === key ? {
-      ...l, ...skuFields(codes[0]!), variants: l.setGroup ? l.variants : {}, batchNo: '', variantKey: '',
-      pickedKey: NO_BUCKET_PICKED, origQty: 0, origBucketKey: NO_BUCKET_PICKED, storedKey: false,
-    } : l));
-    const added = rest.map((code) => ({
-      ...dsLine(), ...skuFields(code),
-      qty: anchor.qty > 0 ? anchor.qty : 1, reasonCode: anchor.reasonCode || dsLine().reasonCode, rackId: anchor.rackId, giveDs: anchor.giveDs,
-    }));
-    return insertAfter(base, key, added);
+    return spreadCodes(cur, key, codes, !skus.some((p) => p.code === anchor.itemCode),
+      (l, code) => ({
+        ...l, ...skuFields(code), variants: l.setGroup ? l.variants : {}, batchNo: '', variantKey: '',
+        pickedKey: NO_BUCKET_PICKED, origQty: 0, origBucketKey: NO_BUCKET_PICKED, storedKey: false,
+      }),
+      (code) => ({
+        ...dsLine(), ...skuFields(code),
+        qty: anchor.qty > 0 ? anchor.qty : 1, reasonCode: anchor.reasonCode || dsLine().reasonCode, rackId: anchor.rackId, giveDs: anchor.giveDs,
+      }));
   });
 
   useEffect(() => {

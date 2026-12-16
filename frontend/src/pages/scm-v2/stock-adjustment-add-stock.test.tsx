@@ -101,13 +101,15 @@ describe('Add stock: several SKUs at once', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  test('ticked from a sofa set row, the new lines join that set', () => {
+  test('ticked from a sofa set row, they fill the set\'s empty rows first and only the rest become new lines in the set', () => {
     draw();
     fireEvent.click(screen.getByText('Add sofa set'));
     tickThree(skuBoxes()[1]!);
-    expect(skuBoxes().map((b) => b.value)).toEqual(['', '9028-1A(LHF)', '9028-CNR', '9028-L(RHF)', '']);
+    expect(skuBoxes().map((b) => b.value)).toEqual(['', '9028-1A(LHF)', '9028-CNR', '9028-L(RHF)']);
     const sets = (screen.getAllByLabelText(/^Sofa set for /) as HTMLSelectElement[]).map((s) => s.value);
     expect(sets).toEqual(['Set A', 'Set A', 'Set A']);
+    expect(screen.getByText(/^Set A variants/).textContent).toBe('Set A variants · 3 lines · 9028-1A(LHF), 9028-CNR, 9028-L(RHF)');
+    expect(screen.getAllByText('Set A · 3 pcs')).toHaveLength(3);
   });
 });
 

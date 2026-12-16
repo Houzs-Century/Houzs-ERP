@@ -78,3 +78,19 @@ export function insertAfter<T extends SetValueLine>(lines: readonly T[], anchorK
   const placed = added.map((l) => ({ ...l, setGroup: anchor.setGroup, ...(set ?? {}) }));
   return [...lines.slice(0, at + 1), ...placed, ...lines.slice(at + 1)];
 }
+
+/** PURE. Ticked SKUs fill the anchor (when it has no SKU) and then its set's empty rows, in order; only the rest become new lines, after the last filled row (owner 2026-12-16). */
+export function spreadCodes<T extends SetValueLine & { itemCode: string }>(
+  lines: readonly T[], anchorKey: string, codes: readonly string[], anchorEmpty: boolean,
+  fill: (line: T, code: string) => T, make: (code: string) => T,
+): T[] {
+  const anchor = lines.find((l) => l._key === anchorKey);
+  if (!anchor) return [...lines];
+  const slots = [
+    ...(anchorEmpty ? [anchorKey] : []),
+    ...(anchor.setGroup ? lines.filter((l) => l._key !== anchorKey && l.setGroup === anchor.setGroup && !l.itemCode.trim()).map((l) => l._key) : []),
+  ].slice(0, codes.length);
+  const codeFor = new Map(slots.map((k, i) => [k, codes[i]!]));
+  const filled = lines.map((l) => (codeFor.has(l._key) ? fill(l, codeFor.get(l._key)!) : l));
+  return insertAfter(filled, slots.at(-1) ?? anchorKey, codes.slice(slots.length).map(make));
+}
