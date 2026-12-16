@@ -35,7 +35,7 @@ describe("Away? Let someone approve for you", () => {
     api.get.mockResolvedValue({ active: { id: "mcpd_aaaaaaaaaaaaaaaaaaaaaaaa", delegateId: 7, delegateName: "ZZTEST Mei", endsAt: "2026-12-20T16:00:00.000Z", note: "", startsAt: "" }, forOthers: [], decisions: [{ actionId: "mcpx_1", delegateName: "ZZTEST Mei", decision: "approve", ok: true, title: "Edit ZZTEST-SO-1", note: "", at: "2026-12-17T03:00:00Z" }] });
     api.post.mockResolvedValue({ ok: true });
     render(wrap(<AiConnectorApprovalsPanel viewer={{ allowed: true, isAdmin: false }} />));
-    expect(await screen.findByText("ZZTEST Mei approves for you until 20 Dec")).toBeTruthy();
+    expect(await screen.findByText("ZZTEST Mei approves for you until 2026/12/20")).toBeTruthy();
     expect(screen.getByText(/ZZTEST Mei approved: Edit ZZTEST-SO-1/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/delegation/mcpd_aaaaaaaaaaaaaaaaaaaaaaaa/stop"));
@@ -43,6 +43,6 @@ describe("Away? Let someone approve for you", () => {
 
   it("the last pickable day is 30 days ahead; endsAt shows as its own last day", () => {
     expect(dayRange(Date.parse("2026-12-17T02:00:00Z"))).toEqual({ min: "2026-12-17", max: "2027-01-16" });
-    expect(lastDayText("2026-12-17T16:00:00.000Z")).toBe("17 Dec");
+    expect(lastDayText("2026-12-17T16:00:00.000Z")).toBe("2026/12/17");
   });
 });

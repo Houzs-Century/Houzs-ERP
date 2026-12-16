@@ -1,6 +1,6 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
-import { HIDDEN_VALUE, neverShownField } from "./audit-modules";
+import { HIDDEN_VALUE, neverShownField, scrubShown } from "./audit-modules";
 import { moneyKeyHidden, type MoneySight } from "./mcp-access";
 import { approvalView, type ApprovalView } from "./mcp-approvals";
 import { matchRoute } from "./mcp-route-catalog";
@@ -85,6 +85,7 @@ export function notDelegableReason(payload: unknown): string {
   const path = s(p.path);
   if (!path) return "it has nothing to run";
   if (p.attach) return "a document sent with its PDF is approved by the person themselves";
+  if (p.upload !== undefined && p.upload !== null) return "attachments are approved by the person themselves";
   if (/payment-vouchers|pv-lines/i.test(path)) return "payment vouchers are never handed over";
   if (NEVER_DELEGATED_PATH.test(path)) return "payroll and pay changes are never handed over";
   const hit = matchRoute(s(p.method), path);
@@ -163,7 +164,9 @@ const maskRm = (t: string): string => t.replace(/RM\s?-?[\d,]+(?:\.\d+)?/gi, HID
  */
 export function viewForDelegate(v: ApprovalView, blocked: string, sight: MoneySight): Omit<DelegatedView, "forOwner" | "delegationId"> {
   if (blocked) return { ...v, title: maskRm(v.title), pairs: [], lines: [], blocked, valuesHidden: true };
-  const pairs = v.pairs.filter((p) => !neverShownField(p.field)).map((p) => (moneyKeyHidden(p.field.replace(/\s+/g, "_"), sight) ? { ...p, before: HIDDEN_VALUE, after: HIDDEN_VALUE } : p));
+  const pairs = v.pairs
+    .filter((p) => !neverShownField(p.field))
+    .map((p) => (moneyKeyHidden(p.field.replace(/\s+/g, "_"), sight) ? { ...p, before: HIDDEN_VALUE, after: HIDDEN_VALUE } : { ...p, before: scrubShown(p.before), after: scrubShown(p.after) }));
   return { ...v, title: sight.finance ? v.title : maskRm(v.title), pairs, lines: [], blocked: "", valuesHidden: pairs.some((p) => p.after === HIDDEN_VALUE) };
 }
 
@@ -231,7 +234,8 @@ export async function decideAsDelegate(deps: DecideDeps, me: AuthUser, id: strin
   }
   const taken = await deps.take(ownerId, id, decision === "approve" ? "approved" : "rejected");
   if (!taken) return { ok: false, status: 404, text: "This change is no longer waiting." };
-  const o = decision === "approve" ? await deps.run(taken, ownerId) : { ok: true, status: 200, text: "Rejected. Nothing was changed." };
+  const ran = decision === "approve" ? await deps.run(taken, ownerId) : { ok: true, status: 200, text: "Rejected. Nothing was changed." };
+  const o = !ran.ok && ran.status === 409 ? { ...ran, text: `${ran.text} The record may have changed, or you can't see some of its fields, so the ERP could not confirm it is unchanged. Nothing was changed: ask the person to propose it again and approve it themselves.` } : ran;
   const title = s(obj(payload).summary).split("\n")[0].slice(0, 300) || s(row.summary);
   await deps.db
     .prepare("INSERT INTO mcp_delegated_decisions (id, delegation_id, action_id, owner_id, delegate_id, decision, ok, status, title, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")

@@ -132,6 +132,7 @@ describe("what is never handed over", () => {
     expect(notDelegableReason(p("POST", "/api/scm/acc-events/commission/close"))).toMatch(/payroll/);
     expect(notDelegableReason(p("POST", "/api/hr/pay-rules"))).toMatch(/payroll/);
     expect(notDelegableReason(p("POST", "/api/assr/12/approve", { attach: { kind: "purchase_order", id: "1" } }))).toMatch(/PDF/);
+    expect(notDelegableReason(p("POST", "/api/assr/12/approve", { upload: { name: "zztest.pdf" } }))).toMatch(/attachments/);
     expect(notDelegableReason(p("POST", "/api/nowhere/zztest"))).toMatch(/not a change the AI Connector knows/);
     expect(notDelegableReason(null)).not.toBe("");
     expect(notDelegableReason(p("POST", "/api/assr/12/approve"))).toBe("");
@@ -178,6 +179,8 @@ describe("what the stand-in sees: the owner's change through their own access", 
     ]);
     expect(v.title).toContain(HIDDEN_VALUE);
     expect(v.lines).toEqual([]);
+    const nested = viewForDelegate(view({ pairs: [{ field: "cashier", before: "(new record)", after: JSON.stringify({ name: "ZZTEST", pin: "1234", bank: { account_number: "9" } }) }, { field: "pin", before: "", after: "1234" }] }), "", SEES_ALL);
+    expect(nested.pairs).toEqual([{ field: "cashier", before: "(new record)", after: '{"name":"ZZTEST"}' }]);
     const all = viewForDelegate(view(), "", SEES_ALL);
     expect(all.pairs.map((p) => p.field)).toEqual(["remark", "unit_cost"]);
     expect(all.pairs[1].after).toBe("50");
@@ -229,6 +232,18 @@ describe("the stand-in's Approve / Reject", () => {
     expect(o.ok).toBe(true);
     expect(calls).toEqual([`take ${OWNER} mcpx_a approved`, `run mcpx_a for ${OWNER}`]);
     expect(db.decisions[0]).toMatchObject({ owner_id: OWNER, delegate_id: ME, decision: "approve", ok: true });
+  });
+
+  it("a 409 (stale or a field the stand-in can't see) says so and to ask the person", async () => {
+    const db = fakeDb();
+    await handedOver(db);
+    db.actions.push(action("mcpx_a", ASSR()));
+    const { d } = deps(db);
+    d.run = async () => ({ ok: false, status: 409, text: "The record changed since it was proposed." });
+    const o = await decideAsDelegate(d, user(ME, ["service_cases.approve"]), "mcpx_a", "approve", NOW);
+    expect(o).toMatchObject({ ok: false, status: 409 });
+    expect(o.text).toMatch(/can't see some of its fields.*ask the person/);
+    expect(db.decisions[0]).toMatchObject({ ok: false });
   });
 
   it("the owner's Stop takes effect at once; a lapsed hand-over stops by itself", async () => {

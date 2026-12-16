@@ -4,6 +4,8 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
+import { fmtDate } from "../../../shared/src/vendor/shared/format";
+import { DateField } from "../vendor/scm/components/DateField";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
 import type { AiConnectorViewer } from "./AiConnectorSlots";
 import { whenText } from "./AiConnectorApprovals";
@@ -22,10 +24,10 @@ export function dayRange(now: number): { min: string; max: string } {
   return { min: myt(now), max: myt(now + MAX_DAYS * 86_400_000) };
 }
 
-/** "17 Dec" for the last day of a hand-over (endsAt is the next midnight, Malaysia time). */
+/** "2026/12/17" for the last day of a hand-over (endsAt is the next midnight, Malaysia time). */
 export function lastDayText(endsAt: string): string {
   const t = Date.parse(endsAt);
-  return Number.isNaN(t) ? "" : new Date(t - 1).toLocaleDateString("en-MY", { day: "numeric", month: "short", timeZone: "Asia/Kuala_Lumpur" });
+  return Number.isNaN(t) ? "" : fmtDate(t - 1);
 }
 
 function StartForm({ onDone }: { onDone: () => void }) {
@@ -72,10 +74,10 @@ function StartForm({ onDone }: { onDone: () => void }) {
         </div>
       )}
       <div className="flex flex-wrap gap-3">
-        <label className="text-xs font-medium text-ink-secondary">
-          Last day
-          <input type="date" className="mt-1 block rounded-md border border-border bg-surface px-2 py-1 text-sm" min={range.min} max={range.max} value={until} onChange={(e) => setUntil(e.target.value)} />
-        </label>
+        <div className="text-xs font-medium text-ink-secondary">
+          <span className="mb-1 block">Last day</span>
+          <DateField aria-label="Last day" min={range.min} max={range.max} value={until} onChange={setUntil} />
+        </div>
         <label className="min-w-[12rem] flex-1 text-xs font-medium text-ink-secondary">
           Note (optional)
           <input className="mt-1 block w-full rounded-md border border-border bg-surface px-2 py-1 text-sm" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
