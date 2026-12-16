@@ -45,7 +45,7 @@ const base: Props = {
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
   onFocus: () => {}, onOpenDoc: () => {}, onCrew: () => {}, onRunSheet: () => {}, onQr: () => {},
-  shorterKm: null, onSuggest: () => {}, replanCount: 0, onReplan: () => {},
+  shorterKm: null, onSuggest: () => {}, replanCount: 0, onReplan: () => {}, gpsLeftAt: null,
 };
 const renderCard = (over: Partial<Props> = {}) => render(<LorryCard {...base} {...over} />);
 const stopOrder = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-stop]')].map((el) => el.dataset.stop);
@@ -69,7 +69,7 @@ describe('stops stay in run order 1..n', () => {
     expect(stopOrder(container)).toEqual(['A', 'B', 'C']);
     const done = container.querySelector<HTMLElement>('[data-stop="B"]')!;
     expect(done.dataset.state).toBe('done');
-    expect(done.className).toContain('bg-[#f7f8f5]');
+    expect(done.className).toContain('bg-surface-2');
   });
 
   test('"Hide done" folds the done rows away and keeps the rest in order', () => {

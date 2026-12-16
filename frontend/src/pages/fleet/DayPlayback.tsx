@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { fmtTime } from "../../../../shared/src/vendor/shared/format";
 import { BTN_SEC } from "./FleetUi";
-import { BASE_STEP_MS, PLAY_SPEEDS, fmtStopped, playPlan, type PlaySpeed } from "./dayPlaybackModel";
+import { PLAY_SPEEDS, fmtStopped, playPlan, stepMs, type PlaySpeed } from "./dayPlaybackModel";
 
 type PlayFix = { lat: number; lng: number; recorded_at: string; speed_kmh: number | null };
 
@@ -16,13 +16,13 @@ export function useDayPlayback<F extends PlayFix>(fixes: F[], resetKey: string) 
   useEffect(() => {
     if (!playing) return;
     // eslint-disable-next-line houzs/no-imperative-timers -- playback animation step, not a poller; cleared in cleanup
-    const t = setInterval(() => setStep((i) => {
+    const t = setTimeout(() => setStep((i) => {
       const next = Math.min((i ?? -1) + 1, lastStep);
       if (next >= lastStep) setPlaying(false);
       return next;
-    }), BASE_STEP_MS / speed);
-    return () => clearInterval(t);
-  }, [playing, lastStep, speed]);
+    }), stepMs(fixes, steps, (step ?? -1) + 1) / speed);
+    return () => clearTimeout(t);
+  }, [playing, lastStep, speed, step, fixes, steps]);
   const at = step == null || steps.length === 0 ? null : Math.min(step, lastStep);
   const fixIdx = at == null ? null : steps[at]!;
   return {

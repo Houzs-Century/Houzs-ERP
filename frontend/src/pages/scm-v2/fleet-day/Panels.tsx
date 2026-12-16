@@ -1,0 +1,147 @@
+import type { ReactNode } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { cn } from '../../../lib/utils';
+import type { AttentionRow, Availability, FleetSplit } from './control-room';
+import type { FleetDocRow } from './board-data';
+
+/** One titled block of the Last Mile board: heading, optional count and right-side controls, then the body. */
+export function BoardPanel({
+  title, count, tone, right, children, className,
+}: {
+  title: string;
+  count: number | null;
+  tone: 'default' | 'warn' | 'err';
+  right: ReactNode | null;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={cn('rounded-lg border border-border bg-surface shadow-stone', className)}>
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-4 py-2.5">
+        <h2 className="flex items-center gap-2 text-[14px] font-bold text-ink">
+          <span className="h-3.5 w-[3px] rounded-full bg-accent" />
+          {title}
+          {count != null && (
+            <span
+              className={cn(
+                'rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums',
+                tone === 'err' && count > 0 ? 'bg-err-bg text-err'
+                  : tone === 'warn' && count > 0 ? 'bg-warning-bg text-warning-text'
+                    : 'bg-surface-2 text-ink-secondary',
+              )}
+            >
+              {count}
+            </span>
+          )}
+        </h2>
+        {right}
+      </header>
+      <div className="p-3">{children}</div>
+    </section>
+  );
+}
+
+const SPLIT: Array<{ key: keyof Omit<FleetSplit, 'total'>; label: string; stroke: string; dot: string }> = [
+  { key: 'onTheWay', label: 'On the way', stroke: 'stroke-accent', dot: 'bg-accent' },
+  { key: 'completed', label: 'Completed', stroke: 'stroke-synced', dot: 'bg-synced' },
+  { key: 'notDeparted', label: 'Not departed', stroke: 'stroke-ink-muted', dot: 'bg-ink-muted' },
+  { key: 'noJobs', label: 'No jobs', stroke: 'stroke-border', dot: 'bg-border' },
+];
+
+/** The fleet ring: how many of the day's lorries are out, done, waiting to leave, or carry no job. */
+export function FleetRing({ split }: { split: FleetSplit }) {
+  const working = split.total - split.noJobs;
+  let offset = 0;
+  return (
+    <div className="flex items-center gap-4">
+      <svg viewBox="0 0 42 42" className="h-[84px] w-[84px] shrink-0" role="img" aria-label={`${working} of ${split.total} lorries have jobs`}>
+        <circle cx="21" cy="21" r="15.9" fill="none" strokeWidth="5" className="stroke-surface-2" />
+        {split.total > 0 && SPLIT.map((s) => {
+          const pct = (split[s.key] / split.total) * 100;
+          const el = pct > 0 ? (
+            <circle
+              key={s.key} cx="21" cy="21" r="15.9" fill="none" strokeWidth="5" className={s.stroke}
+              strokeDasharray={`${pct} ${100 - pct}`} strokeDashoffset={-offset} transform="rotate(-90 21 21)" pathLength={100}
+            />
+          ) : null;
+          offset += pct;
+          return el;
+        })}
+        <text x="21" y="20.5" textAnchor="middle" className="fill-ink text-[8px] font-bold">{working}/{split.total}</text>
+        <text x="21" y="26.5" textAnchor="middle" className="fill-ink-muted text-[4px]">with jobs</text>
+      </svg>
+      <ul className="min-w-0 flex-1 space-y-1 text-[12px]">
+        {SPLIT.map((s) => (
+          <li key={s.key} className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-ink-secondary"><span className={cn('h-2 w-2 rounded-sm', s.dot)} />{s.label}</span>
+            <span className="font-bold tabular-nums text-ink">{split[s.key]}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Late and at-risk drops as one short list; a row opens the order drawer. */
+export function AttentionList({ rows, onOpen }: { rows: AttentionRow[]; onOpen: (doc: FleetDocRow) => void }) {
+  if (rows.length === 0) {
+    return <p className="p-2 text-center text-[12.5px] text-ink-muted">Nothing is late or at risk.</p>;
+  }
+  return (
+    <ul className="divide-y divide-border-subtle">
+      {rows.map((r) => (
+        <li key={r.doc.key}>
+          <button type="button" onClick={() => onOpen(r.doc)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded px-2 py-2 text-left hover:bg-surface-2">
+            <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold', r.kind === 'late' ? 'bg-err-bg text-err' : 'bg-warning-bg text-warning-text')}>
+              <AlertTriangle size={11} strokeWidth={2} />{r.kind === 'late' ? 'Late' : 'At risk'}
+            </span>
+            <span className="font-mono text-[12px] font-semibold text-ink">{r.doc.doNumber ?? r.doc.soDocNo}</span>
+            <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{r.doc.customer}</span>
+            <span className="text-[11.5px] text-ink-secondary">{[r.plate, r.doc.slotLabel].filter(Boolean).join(' · ')}</span>
+            <span className="w-full text-[11.5px] text-ink-muted sm:w-auto">{r.why}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Chips({ label, items, empty }: { label: string; items: string[]; empty: string }) {
+  return (
+    <div>
+      <div className="mb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted">{label} · {items.length}</div>
+      {items.length === 0 ? (
+        <p className="text-[12px] text-ink-muted">{empty}</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {items.map((t) => <span key={t} className="rounded-md border border-border bg-surface-2 px-2 py-1 text-[12px] font-semibold text-ink">{t}</span>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What is still free for the day: own lorries with no job, drivers on no trip, and the crew on leave. */
+export function AvailableList({ data }: { data: Availability }) {
+  return (
+    <div className="space-y-3.5 p-1">
+      <Chips label="Lorries with no job" items={data.idlePlates} empty="Every own lorry has a job." />
+      <Chips label="Drivers free" items={data.freeDrivers} empty="Every driver is on a trip." />
+      <div>
+        <div className="mb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted">On leave · {data.onLeave.length}</div>
+        {data.onLeave.length === 0 ? (
+          <p className="text-[12px] text-ink-muted">Nobody is on leave.</p>
+        ) : (
+          <ul className="space-y-1">
+            {data.onLeave.map((c) => (
+              <li key={c.key} className="flex items-center justify-between gap-2 text-[12px]">
+                <span className="text-ink">{c.name} <span className="text-ink-muted">· {c.role}</span></span>
+                <span className="text-warning-text">{c.note}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

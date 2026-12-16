@@ -14,7 +14,7 @@ import {
 function RunStatusPill({ run }: { run: LorryRun }) {
   const cls =
     run.status === 'COMPLETED' ? 'bg-synced-bg text-synced'
-      : run.status === 'ON_THE_WAY' ? 'bg-[#e7eef9] text-[#1f4a8a]'
+      : run.status === 'ON_THE_WAY' ? 'bg-[#e7eef9] text-[#1f4a8a] dark:bg-[#1b2c47] dark:text-[#a9c7f3]'
         : 'bg-surface-dim text-ink-muted';
   return <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold', cls)}>{RUN_STATUS_LABEL[run.status]}</span>;
 }
@@ -55,8 +55,8 @@ export function StopNo({ no, look }: { no: number | null; look: CircleLook }) {
 
 const PILL_CLASS: Record<RowState, string> = {
   scheduled: 'bg-surface-dim text-ink-muted',
-  active: 'bg-[#e7eef9] text-[#1f4a8a]',
-  arrived: 'bg-[#e7eef9] text-[#1f4a8a]',
+  active: 'bg-[#e7eef9] text-[#1f4a8a] dark:bg-[#1b2c47] dark:text-[#a9c7f3]',
+  arrived: 'bg-[#e7eef9] text-[#1f4a8a] dark:bg-[#1b2c47] dark:text-[#a9c7f3]',
   done: 'bg-synced-bg text-synced',
   overdue: 'bg-err-bg text-err',
 };
@@ -94,7 +94,7 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
       data-state={pill.state}
       className={cn(
         'grid w-full grid-cols-[28px_minmax(0,1fr)_104px] items-start gap-2.5 border-t border-border-subtle px-3.5 py-2.5 text-left hover:bg-surface-2',
-        done && 'bg-[#f7f8f5]',
+        done && 'bg-surface-2',
         selected && 'bg-primary-soft',
       )}
     >
@@ -130,11 +130,12 @@ function StopRow({ d, no, selected, hasRemark, leg, location, siteMin, plannedDe
 /** One lorry run as a card. `run` carries the full rollup (header); `visibleDocs`
  *  are the filter-row-narrowed drops the list shows, always in run order. */
 export function LorryCard({
-  run, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, atRisk, gpsArrivalByRef, mapNoByRef,
+  run, gpsLeftAt, visibleDocs, filtersActive, searchActive, actionable, focused, selectedKey, remarkKeys, road, legByRef, etaByRef, atRisk, gpsArrivalByRef, mapNoByRef,
   approxRefs, unlocatedRefs, clock, hideDone, onToggleHideDone,
   onFocus, onOpenDoc, onCrew, onRunSheet, onQr, shorterKm, onSuggest, replanCount, onReplan,
 }: {
   run: LorryRun;
+  gpsLeftAt: string | null;
   road: string | null;
   legByRef: ReadonlyMap<string, string>;
   etaByRef: ReadonlyMap<string, StopEta>;
@@ -175,7 +176,7 @@ export function LorryCard({
   const units = run.docs.reduce((n, d) => n + d.units, 0);
   const crewLine = [run.driver2Name ? `Driver 2: ${run.driver2Name}` : null, run.helpers.length ? `Helpers: ${run.helpers.join(', ')}` : null].filter(Boolean).join(' · ');
   const progress = [`${r.delivered}/${r.drops} done`, r.late > 0 ? `${r.late} late` : null, r.drops > 0 ? `${units} unit${units === 1 ? '' : 's'}` : null, fmtSen(r.totalSen)].filter(Boolean) as string[];
-  const departText = actualAt ? `Left ${clockMY(actualAt)}` : plannedAt ? `Plan ${clockMY(plannedAt)}` : null;
+  const departText = actualAt ? `Left ${clockMY(actualAt)}` : gpsLeftAt ? `GPS left ${clockMY(gpsLeftAt)} · no Depart tap` : plannedAt ? `Plan ${clockMY(plannedAt)}` : null;
   const atRiskCount = run.docs.filter((d) => atRisk.has(d.soDocNo)).length;
 
   const plate = (
@@ -227,7 +228,7 @@ export function LorryCard({
             ))}
           </span>
           <span className="ml-auto text-[11.5px] text-ink-muted">
-            {departText && <span className="text-ink-secondary">{departText}</span>}
+            {departText && <span className={!actualAt && gpsLeftAt ? 'font-semibold text-warning-text' : 'text-ink-secondary'}>{departText}</span>}
             {deltaMin != null && deltaMin !== 0 && (
               <span className={departLate ? 'font-semibold text-err' : undefined}> {deltaMin > 0 ? `+${deltaMin} min` : `${deltaMin} min`}</span>
             )}
