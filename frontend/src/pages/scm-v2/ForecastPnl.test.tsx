@@ -8,8 +8,9 @@
    and show; a purchase line splits by supplier and is then their sum; for a
    company that sells at fairs, Actual | Performance, Performance the fairs'
    forecasts with Finance's other lines, else their 3-month average, by
-   department. The server half is backend/tests/forecastPnl.test.ts,
-   forecastPerformance.test.ts and forecastDepartments.test.ts. */
+   department — here as someone who may not type sees it; typing over it is
+   ForecastPerformance.test.tsx. The server half is backend/tests/
+   forecastPnl.test.ts, forecastPerformance.test.ts and forecastDepartments.test.ts. */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -42,16 +43,23 @@ const DATA: ForecastResponse = {
 const mutate = vi.fn();
 const state = { data: DATA as ForecastResponse | undefined };
 const fairs = { data: undefined as ForecastFairsResponse | undefined, asked: [] as unknown[][] };
-const NO_DEPARTMENTS: ForecastDepartmentsResponse = { departments: null };
-const depts = { data: NO_DEPARTMENTS as ForecastDepartmentsResponse | undefined, asked: [] as unknown[][] };
+const NO_AVERAGES: ForecastDepartmentsResponse = {
+  departments: {
+    months: ['2026-09', '2026-10', '2026-11'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }], selling: 'exhibition', setupDismantle: null,
+    lines: {}, homes: { '900-S001': 'ga', '900-A001': 'ga' }, figures: [], between: [], salesShares: {},
+  },
+};
+const depts = { data: NO_AVERAGES as ForecastDepartmentsResponse | undefined, asked: [] as unknown[][] };
 vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal() as object), getActiveCompanyId: () => 2 }));
 vi.mock('../../vendor/scm/lib/forecast-queries', () => ({
   useForecast: () => ({ data: state.data, isLoading: false, isError: false, error: null }),
   useSaveForecast: () => ({ mutate, isPending: false }),
   useForecastFairs: (...a: unknown[]) => { fairs.asked.push(a); return { data: fairs.data, isLoading: false, isError: false, error: null }; },
   useForecastDepartments: (...a: unknown[]) => { depts.asked.push(a); return { data: depts.data, isLoading: false, isError: false, error: null }; },
+  useForecastTyped: () => ({ data: { months: {} }, isError: false, error: null }),
+  useTypeForecast: (saved: unknown) => ({ typed: saved, type: vi.fn() }),
 }));
-vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: () => true, pageAccess: () => 'full' }) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write', pageAccess: () => 'full' }) }));
 const xlsx = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 const { ForecastPnl } = await import('./ForecastPnl');
@@ -61,7 +69,7 @@ const percent = (m: string, code: string) => screen.getByLabelText(`${m} ${code}
 const key = (el: HTMLInputElement, value: string) => { fireEvent.focus(el); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
 const rowText = (id: string): string => String((document.querySelector(`[data-row="${id}"]`) as HTMLElement).textContent);
 
-beforeEach(() => { mutate.mockReset(); state.data = DATA; fairs.data = undefined; fairs.asked = []; depts.data = NO_DEPARTMENTS; depts.asked = []; });
+beforeEach(() => { mutate.mockReset(); state.data = DATA; fairs.data = undefined; fairs.asked = []; depts.data = NO_AVERAGES; depts.asked = []; });
 
 describe('the Forecast P&L page', () => {
   test('lays the accounts on the tree, reads the saved cells and the implied figures, and hides the empty lines', () => {
@@ -331,7 +339,7 @@ describe('Forecast Actual | Performance', () => {
     expect(fairs.asked).toEqual([]);
   });
 
-  test('Actual is the grid; pressing Performance opens the fairs\' view, read-only, and reads the fairs from this month a year ahead', () => {
+  test('Actual is the grid; pressing Performance opens the fairs\' view and reads the fairs from this month a year ahead', () => {
     state.data = PERF_DATA;
     fairs.data = FAIRS;
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
@@ -413,6 +421,7 @@ describe('Forecast Actual | Performance', () => {
         { id: 'charge:logistics', label: 'Logistics charge', payer: 'operation', payee: 'logistics', bp: 300, averageSen: 0 },
         { id: 'charge:trips', label: 'Fair trips', payer: 'exhibition', payee: 'logistics', bp: null, averageSen: 50_000 },
       ],
+      salesShares: {},
     },
   };
   const AVG_TITLE = 'Its monthly average over Sep 2026 – Nov 2026, not keyed on Actual.';

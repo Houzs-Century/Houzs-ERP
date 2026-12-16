@@ -332,6 +332,16 @@ export const FAIR_LINES: readonly FairLineDef[] = [
   { key: 'others', block: 'expenses', label: 'Other fair costs', standsIn: 'others' },
 ];
 
+/** The fairs' line a product group of the sales orders belongs to; null outside sales and cost. */
+export function fairLineOfGroup(block: ForecastBlockKey, group: string): FairLineKey | null {
+  if (block === 'tradingIncome') return group === 'service' ? 'service' : 'sales';
+  if (block !== 'costOfSales') return null;
+  if (group === 'mattress' || group === 'sofa') return 'cogs_matt_sofa';
+  if (group === 'bedframe') return 'cogs_bedframe';
+  if (group === 'accessory') return 'cogs_accessories';
+  return 'cogs_other';
+}
+
 /** A month's fairs: how many start in it, how many of those carry an estimate (a typed
     forecast or the last fair's actual on some line), and each line in sen. */
 export type FairMonth = { month: string; events: number; estimated: number; amounts: Partial<Record<FairLineKey, number>> };
@@ -350,7 +360,9 @@ export const NO_DEPARTMENT = 'none';
     selling one, and the one the fairs' setup & dismantle transport goes to (null: the selling one);
     per account a month's average in sen by column; per account the column a keyed line with no
     average goes to; the figures that are no account's, by column; the charges between departments,
-    each a rate of the month's sales excluding service (`bp`) or, with no rate, its average. */
+    each a rate of the month's sales excluding service (`bp`) or, with no rate, its average;
+    `salesShares`: the fairs' lines that move with the sales, each as a share in basis points of
+    the selling department's sales excluding service over those months. */
 export type ForecastDepartments = {
   months: string[];
   columns: Array<{ key: string; label: string }>;
@@ -360,6 +372,7 @@ export type ForecastDepartments = {
   homes: Record<string, string>;
   figures: Array<{ id: string; label: string; block: ForecastBlockKey; column: string; averageSen: number }>;
   between: Array<{ id: string; label: string; payer: string; payee: string; bp: number | null; averageSen: number }>;
+  salesShares: Partial<Record<FairLineKey, number>>;
 };
 /** The averages the company's view takes. */
 export type ForecastAverages = Pick<ForecastDepartments, 'lines' | 'figures'>;
@@ -441,6 +454,129 @@ export function splitByWeights(amountSen: number, weights: Record<string, number
   return Object.fromEntries(keys.map((k, i) => [k, sign * parts[i]!] as const).filter(([, v]) => v !== 0));
 }
 
+// ---------------------------------------------------------------------------
+// Typed over the Performance view (owner 2026-12-15: 「Forecast Performance 要可以手动
+// 更改，by amount or percentage (for department side那边也是）」, then 「做第 2 点」).
+// A typed figure is one department's, on one line, in one month: an amount, or a % of
+// the month's Performance sales (an income line takes an amount). It stands in place of
+// what the fairs, the grid or the average give that department. All departments stays
+// the departments added up, so a figure typed there is given out to them by the line's
+// usual shares (shareOut). A typed Sales moves the cost of goods, the commission and the
+// merchandise with it at the share of sales they had, unless they are typed too; a month
+// whose fairs have no sales takes the last 3 months' share. Stored apart from the grid
+// (scm.acc_forecast_performance): Actual, the Dashboard and the Cash Flow never read it.
+// ---------------------------------------------------------------------------
+
+/** A line's typed figures: department → the cell. */
+export type TypedLine = Record<string, ForecastCell>;
+/** A month's: line id (LINE_ID) → the line's. */
+export type TypedMonth = Record<string, TypedLine>;
+/** 'YYYY-MM' → the month's; a month with none is absent. */
+export type TypedGrid = Record<string, TypedMonth>;
+/** What is typed on a line in a month, by department; none is an empty line. */
+export const typedOn = (grid: TypedGrid, month: string, line: string): TypedLine => ownOf(ownOf(grid, month), line) ?? {};
+
+/** The name a typed figure's line goes by, the page's row id. */
+export const LINE_ID = {
+  fair: (key: FairLineKey): string => `fair:${key}`,
+  account: (code: string): string => `acc:${code}`,
+  figure: (id: string): string => `fig:${id}`,
+} as const;
+export type LineRef = { kind: 'fair'; line: FairLineDef } | { kind: 'account'; code: string } | { kind: 'figure'; id: string };
+/** The line an id names; null for one that names none. */
+export function lineOfId(id: string): LineRef | null {
+  const at = id.indexOf(':');
+  const rest = id.slice(at + 1);
+  if (at < 0 || rest === '') return null;
+  switch (id.slice(0, at)) {
+    case 'fair': { const line = FAIR_LINES.find((l) => l.key === rest); return line ? { kind: 'fair', line } : null; }
+    case 'acc': return { kind: 'account', code: rest };
+    case 'fig': return { kind: 'figure', id: rest };
+    default: return null;
+  }
+}
+
+/** The department a fairs' line belongs to: the only one it is typed for. */
+export const fairColumn = (d: Pick<ForecastDepartments, 'selling' | 'setupDismantle'>, key: FairLineKey): string =>
+  (key === 'transport_setup_dismantle' && d.setupDismantle ? d.setupDismantle : d.selling);
+
+const BP_PARTS = 10_000;
+const cleanBp = (bp: number): number => Math.round(bp * BP_PARTS) / BP_PARTS;
+
+/** A figure typed on All departments, given out by the line's usual shares: a fairs' line to its own
+    department, an account by its 3-month averages (none: to its own department), a figure that is no
+    account's by its own. Every department with a share is named, so the old figure is nowhere left.
+    A % keeps 4 decimals of a basis point, so its parts add up to it. */
+export function shareOut(d: ForecastDepartments, lineId: string, cell: ForecastCell): TypedLine {
+  const ref = lineOfId(lineId);
+  if (!ref) return {};
+  let weights: Record<string, number> = {};
+  let home = d.selling;
+  if (ref.kind === 'fair') home = fairColumn(d, ref.line.key);
+  else if (ref.kind === 'figure') weights = Object.fromEntries(d.figures.filter((f) => f.id === ref.id).map((f) => [f.column, f.averageSen]));
+  else { weights = ownOf(d.lines, ref.code) ?? {}; home = ownOf(d.homes, ref.code) ?? NO_DEPARTMENT; }
+  const shared = Object.keys(weights).filter((k) => weights[k] !== 0);
+  const parts = splitByWeights(isAmountCell(cell) ? cell.amtSen : Math.round(cell.bp * BP_PARTS), weights, home);
+  return Object.fromEntries((shared.length > 0 ? shared : [home]).map((k): [string, ForecastCell] => {
+    const part = ownOf(parts, k) ?? 0;
+    return [k, isAmountCell(cell) ? { amtSen: part } : { bp: part / BP_PARTS }];
+  }));
+}
+
+export type TypedAs = 'amount' | 'percent' | 'mixed';
+/** What was typed on a figure (null: nothing; 'mixed': some departments an amount, some a %), the
+    figure it goes back to once cleared, and its % of the month's sales in basis points (as typed,
+    where it was). */
+export type TypedMark = { typed: TypedAs | null; systemSen: number; bp: number | null };
+type Part = TypedMark & { sen: number };
+
+function partsOf(system: Record<string, number>, cells: TypedLine | undefined, salesSen: number): Map<string, Part> {
+  const out = new Map<string, Part>();
+  for (const [key, sen] of Object.entries(system)) {
+    if (sen !== 0) out.set(key, { sen, bp: salesSen !== 0 ? round((sen / salesSen) * 10000) : null, typed: null, systemSen: sen });
+  }
+  const shares: Part[] = [];
+  for (const [key, c] of Object.entries(cells ?? {})) {
+    const { amountSen, bp, keyed } = workOut(c, salesSen);
+    const part: Part = { sen: amountSen, bp, typed: keyed, systemSen: ownOf(system, key) ?? 0 };
+    out.set(key, part);
+    if (keyed === 'percent') shares.push(part);
+  }
+  if (shares.length > 1) {
+    const whole = round((salesSen * cleanBp(shares.reduce((s, p) => s + (p.bp ?? 0), 0))) / 10000);
+    const largest = shares.reduce((a, b) => (Math.abs(b.sen) > Math.abs(a.sen) ? b : a));
+    largest.sen += whole - shares.reduce((s, p) => s + p.sen, 0);
+  }
+  return out;
+}
+
+function wholeOf(parts: ReadonlyMap<string, Part>, systemSen: number, salesSen: number): Part {
+  const all = [...parts.values()];
+  const sen = all.reduce((s, p) => s + p.sen, 0);
+  const kinds = new Set(all.flatMap((p) => (p.typed ? [p.typed] : [])));
+  const typed: TypedAs | null = kinds.size === 0 ? null : kinds.size === 1 ? [...kinds][0]! : 'mixed';
+  const bp = all.length > 0 && all.every((p) => p.typed === 'percent') ? cleanBp(all.reduce((s, p) => s + (p.bp ?? 0), 0))
+    : salesSen !== 0 ? round((sen / salesSen) * 10000) : null;
+  return { sen, bp, typed, systemSen };
+}
+
+const followsSales = (l: FairLineDef): boolean => l.block === 'costOfSales' || l.key === 'commission' || l.key === 'merchandise';
+function fairsAsTyped(fair: FairMonth | null, d: ForecastDepartments, typed: TypedMonth): FairMonth {
+  const amounts = { ...fair?.amounts };
+  for (const l of FAIR_LINES) {
+    if (l.block !== 'tradingIncome') continue;
+    const c = ownOf(ownOf(typed, LINE_ID.fair(l.key)), fairColumn(d, l.key));
+    if (!c || !isAmountCell(c)) continue;
+    amounts[l.key] = c.amtSen;
+    if (l.key !== 'sales') continue;
+    const before = fair?.amounts.sales ?? 0;
+    for (const { key } of FAIR_LINES.filter(followsSales)) {
+      amounts[key] = before !== 0 ? (fair?.amounts[key] ?? 0) * (c.amtSen / before) : (c.amtSen * (ownOf(d.salesShares, key) ?? 0)) / 10000;
+    }
+  }
+  return { month: fair?.month ?? '', events: fair?.events ?? 0, estimated: fair?.estimated ?? 0, amounts };
+}
+
 /** A charge between departments in one department's month: + paid to it, - paid by it;
     `averaged`: its 3-month average, not a rate. */
 export type BetweenFigure = { id: string; label: string; amountSen: number; averaged: boolean };
@@ -449,57 +585,93 @@ export type DepartmentTotals = ForecastTotals & { betweenSen: number };
 /** One department's month: its fairs' lines (every line, zero where not its own), its part of
     every other line, its figures, the charges between departments and its totals. */
 export type DepartmentFigures = {
-  key: string; label: string; fairs: FairFigure[]; lines: ForecastLine[]; figures: AverageFigure[]; between: BetweenFigure[]; totals: DepartmentTotals;
+  key: string; label: string;
+  fairs: Array<FairFigure & TypedMark>; lines: Array<ForecastLine & TypedMark>; figures: Array<AverageFigure & TypedMark>;
+  between: BetweenFigure[]; totals: DepartmentTotals;
 };
-export type DepartmentMonth = { total: PerformanceFigures; departments: DepartmentFigures[] };
+/** The company's month: the departments added up, line by line. */
+export type CompanyMonth = Omit<PerformanceFigures, 'fairs' | 'lines' | 'figures'> & Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures'>;
+export type DepartmentMonth = { total: CompanyMonth; departments: DepartmentFigures[] };
 
-/** One month of the Performance view, the company's and each department's (in the columns'
-    order, any other a keyed line goes to after them). The departments add up to the
-    company's figure on every line; the charges between them come out even. */
+/** One month of the Performance view with what was typed over it, the company's and each
+    department's (in the columns' order, any other a line goes to after them). The departments
+    add up to the company's figure on every line (the % typed for several come to the sales' share
+    of them added up, the sen left over on the largest); the charges between them come out even. */
 export function departmentMonthFigures(
   lines: ForecastLines, suppliers: SupplierLines, accounts: ForecastAccount[], fair: FairMonth | null, replaced: ReadonlySet<string>,
-  d: ForecastDepartments,
+  d: ForecastDepartments, typed: TypedMonth,
 ): DepartmentMonth {
-  const total = performanceMonthFigures(lines, suppliers, accounts, fair, replaced, d);
+  const system = performanceMonthFigures(lines, suppliers, accounts, fairsAsTyped(fair, d, typed), replaced, d);
+  const { salesSen } = system;
   const labelOf = new Map(d.columns.map((c) => [c.key, c.label] as const));
   const by = new Map<string, Omit<DepartmentFigures, 'totals'>>();
   const at = (key: string): Omit<DepartmentFigures, 'totals'> => {
     const got = by.get(key);
     if (got) return got;
-    const made = { key, label: labelOf.get(key) ?? key, fairs: total.fairs.map((x) => ({ ...x, amountSen: 0 })), lines: [], figures: [], between: [] };
+    const fairs = system.fairs.map((x) => ({ ...x, amountSen: 0, typed: null, systemSen: 0, bp: null }));
+    const made = { key, label: labelOf.get(key) ?? key, fairs, lines: [], figures: [], between: [] };
     by.set(key, made);
     return made;
   };
   for (const c of d.columns) at(c.key);
-  const shareOf = (sen: number): number | null => (total.salesSen !== 0 ? round((sen / total.salesSen) * 10000) : null);
-  for (const x of total.fairs) {
-    if (x.amountSen === 0) continue;
-    const col = x.key === 'transport_setup_dismantle' && d.setupDismantle ? d.setupDismantle : d.selling;
-    at(col).fairs.find((y) => y.key === x.key)!.amountSen = x.amountSen;
+
+  const fairs = system.fairs.map((x, i) => {
+    const key = fairColumn(d, x.key);
+    const income = x.block === 'tradingIncome';
+    const own = income ? round(fair?.amounts[x.key] ?? 0) : x.amountSen;
+    const c = ownOf(ownOf(typed, LINE_ID.fair(x.key)), key);
+    const part = partsOf({ [key]: own }, c && (isAmountCell(c) || !income) ? { [key]: c } : undefined, salesSen).get(key);
+    const got = { ...x, amountSen: part?.sen ?? 0, typed: part?.typed ?? null, systemSen: own, bp: part?.bp ?? null };
+    if (part) at(key).fairs[i] = got;
+    return got;
+  });
+
+  const systemLine = new Map(system.lines.map((l) => [l.code, l] as const));
+  const allLines = accounts.flatMap((a): Array<ForecastLine & TypedMark> => {
+    const block = replaced.has(a.code) ? null : blockOfSection(a.section);
+    const cells = ownOf(typed, LINE_ID.account(a.code));
+    const l = systemLine.get(a.code);
+    if (!block || (!l && !cells)) return [];
+    const line: ForecastLine = l ?? { code: a.code, name: a.name, section: a.section, block, amountSen: 0, bp: null, basisSen: salesSen, keyed: 'average', bySupplier: [] };
+    const usual = ownOf(d.lines, a.code);
+    const parts = partsOf(line.keyed === 'average' ? usual ?? {} : splitByWeights(line.amountSen, usual, ownOf(d.homes, a.code) ?? NO_DEPARTMENT), cells, salesSen);
+    for (const [key, p] of parts) at(key).lines.push({ ...line, amountSen: p.sen, bp: p.bp, bySupplier: [], typed: p.typed, systemSen: p.systemSen });
+    if (!cells) return [{ ...line, typed: null, systemSen: line.amountSen }];
+    const whole = wholeOf(parts, line.amountSen, salesSen);
+    return [{ ...line, amountSen: whole.sen, bp: whole.bp, typed: whole.typed, systemSen: whole.systemSen }];
+  });
+
+  const averages = new Map<string, { label: string; block: ForecastBlockKey; by: Record<string, number> }>();
+  for (const f of d.figures) {
+    const cur = averages.get(f.id) ?? { label: f.label, block: f.block, by: {} };
+    cur.by[f.column] = (cur.by[f.column] ?? 0) + f.averageSen;
+    averages.set(f.id, cur);
   }
-  for (const l of total.lines) {
-    const parts = l.keyed === 'average' ? ownOf(d.lines, l.code) ?? {} : splitByWeights(l.amountSen, ownOf(d.lines, l.code), ownOf(d.homes, l.code) ?? NO_DEPARTMENT);
-    for (const [key, sen] of Object.entries(parts)) {
-      if (sen !== 0) at(key).lines.push({ ...l, amountSen: sen, bp: shareOf(sen), bySupplier: [] });
-    }
-  }
-  for (const f of d.figures) if (f.averageSen !== 0) at(f.column).figures.push({ id: f.id, label: f.label, block: f.block, amountSen: f.averageSen });
-  const base = total.fairs.find((x) => x.key === 'sales')?.amountSen ?? 0;
+  const figures = [...averages].flatMap(([id, f]): Array<AverageFigure & TypedMark> => {
+    const parts = partsOf(f.by, ownOf(typed, LINE_ID.figure(id)), salesSen);
+    const figure = (p: Part) => ({ id, label: f.label, block: f.block, amountSen: p.sen, typed: p.typed, systemSen: p.systemSen, bp: p.bp });
+    for (const [key, p] of parts) at(key).figures.push(figure(p));
+    const whole = wholeOf(parts, Object.values(f.by).reduce((s, v) => s + v, 0), salesSen);
+    return whole.sen !== 0 || whole.typed ? [figure(whole)] : [];
+  });
+
+  const base = fairs.find((x) => x.key === 'sales')?.amountSen ?? 0;
   for (const b of d.between) {
     const sen = b.bp !== null ? Math.round((base * b.bp) / 10_000) : b.averageSen;
     if (sen === 0 || b.payer === b.payee) continue;
     at(b.payee).between.push({ id: b.id, label: b.label, amountSen: sen, averaged: b.bp === null });
     at(b.payer).between.push({ id: b.id, label: b.label, amountSen: -sen, averaged: b.bp === null });
   }
+  const added = (x: Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures'>): ForecastTotals =>
+    totalsOf((key) => [...x.fairs, ...x.lines, ...x.figures].reduce((s, y) => (y.block === key ? s + y.amountSen : s), 0));
   const departments = [...by.values()].map((x): DepartmentFigures => {
-    const t = totalsOf((key) => x.lines.filter((l) => l.block === key).reduce((s, l) => s + l.amountSen, 0)
-      + x.fairs.filter((y) => y.block === key).reduce((s, y) => s + y.amountSen, 0)
-      + x.figures.filter((y) => y.block === key).reduce((s, y) => s + y.amountSen, 0));
+    const t = added(x);
     const betweenSen = x.between.reduce((s, b) => s + b.amountSen, 0);
     const profitBeforeTaxSen = t.profitBeforeTaxSen + betweenSen;
     return { ...x, totals: { ...t, betweenSen, profitBeforeTaxSen, netProfitSen: profitBeforeTaxSen - t.taxationSen } };
   });
-  return { total, departments };
+  const company = { fairs, lines: allLines, figures };
+  return { total: { ...system, ...company, totals: added(company) }, departments };
 }
 
 /** A new month starts from the previous month's percentages; its amounts — the sales above all — start blank. */
