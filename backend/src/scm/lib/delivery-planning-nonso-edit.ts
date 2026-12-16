@@ -3,7 +3,6 @@ import { dateOrNull } from './date-coerce';
 import { assrLegGuardSql, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, ASSR_STATUS_PICK_SOURCE, ASSR_ACTUAL_COL, ASSR_CANCELLED_COL } from './assr-board-scope';
 import { assrExtraMarkSql, assrExtraFieldSql, EXTRA_FIELD_COL } from './assr-extra-legs';
 import { logActivity, transitionStage } from '../../services/assr';
-import { sendCompletionSurvey } from '../../services/assrCompletionSurvey';
 import { signalServiceCase } from '../../services/assrConnectSignals';
 import { todayMyt } from './my-time';
 
@@ -168,7 +167,6 @@ export async function writeAssrLegStatus(
     if (closesCase && stage === 'pending_delivery_service') {
       const userId = Number(c.get('houzsUser')?.id) || 0;
       await transitionStage(c.env, caseId, 'completed', userId, 'Delivered on the board', undefined, c.get('sessionOrigin'));
-      await sendCompletionSurvey(c.env, caseId, c.get('sessionOrigin'));
     }
   } catch (e) {
     return { status: 500, body: { error: 'update_failed', reason: String((e as Error).message).slice(0, 200) } };
