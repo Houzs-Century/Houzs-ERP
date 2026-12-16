@@ -1,20 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { readMrpSnapshot } from './mrp-snapshot';
 
-/* What this pins: GET /api/scm/mrp serves the DEFAULT view from the stored
-   snapshot, and the snapshot BODY is the whole MRP plan. Reading that body out
-   of Supabase on every page open is what Cloudflare's rest-bytes counter
-   measured at 0.506 GB over 24h to 16 Dec 2026 across 3,560 calls (~142 KB a
-   call). The list snapshot already answers from R2 (no egress fee); these tests
-   say the page snapshot does too, and that a Supabase hit happens only when R2
-   cannot answer. */
+/* The page snapshot's egress, the way #6528 did the list snapshot's: measured
+   at 0.506 GB over 3,560 calls (~142 KB a call) by the rest-bytes counter in
+   src/lib/rest-egress.ts. `bytesRead` below is that same measure. */
 
 type Select = string;
 
 function fakeSb(row: { result: unknown; computed_at: string } | null) {
   const selects: Select[] = [];
-  /* The same measure rest-egress.ts logs: the UTF-8 size of what Supabase sent
-     back. These are the bytes the 0.506 GB was made of. */
   let bytes = 0;
   const sb = {
     from: () => ({
@@ -68,8 +62,6 @@ function fakeBucket(seed?: { key: string; body: unknown; computedAt: string }) {
   return { bucket, puts, store };
 }
 
-/* Stand-in for the real plan, which prod measured at ~142 KB. Only its size
-   relative to one computed_at matters here. */
 const PLAN = {
   rows: Array.from({ length: 200 }, (_, i) => ({ itemCode: `SOFA-${i}`, shortfall: i, eta: '2027-01-10', po: `PO-${i}` })),
   warehouses: ['BALAKONG', 'JB', 'PENANG'],
@@ -87,7 +79,6 @@ describe('the MRP page snapshot body', () => {
     expect(snap).toEqual({ result: PLAN, computedAt: AT });
     expect(selects).toEqual(['computed_at']);
     expect(selects.join(' ')).not.toContain('result');
-    /* The whole point: one timestamp off Supabase instead of the plan. */
     expect(bytesRead()).toBeLessThan(100);
   });
 
@@ -107,7 +98,6 @@ describe('the MRP page snapshot body', () => {
     const again = await readMrpSnapshot(second.sb, bucket as unknown as R2Bucket, 1);
     expect(again).toEqual({ result: PLAN, computedAt: AT });
     expect(second.selects).toEqual(['computed_at']);
-    /* A served read costs under a hundredth of what it cost before. */
     expect(second.bytesRead() * 100).toBeLessThan(missBytes);
   });
 
