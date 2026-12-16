@@ -80,6 +80,7 @@ const MobileChangeLog = lazy(() => import("./MobileChangeLog").then((m) => ({ de
 const MobileDriverProblems = lazy(() => import("./MobileDriverProblems").then((m) => ({ default: m.MobileDriverProblems })));
 const MobileItSupport = lazy(() => import("./MobileItSupport").then((m) => ({ default: m.MobileItSupport })));
 const MobileMeetings = lazy(() => import("./MobileMeetings").then((m) => ({ default: m.MobileMeetings })));
+const MobileAiApprovals = lazy(() => import("./MobileAiApprovals").then((m) => ({ default: m.MobileAiApprovals })));
 const ScmSalesOrderMaintenance = lazy(() => import("../pages/scm-v2/SalesOrderMaintenance").then((m) => ({ default: m.SalesOrderMaintenance })));
 const Scm2990Shell = lazy(() => import("../pages/scm-v2/Scm2990Shell"));
 import "./mobile.css";
@@ -143,6 +144,7 @@ type Screen =
   | { t: "inbox" }
   | { t: "it-support" }
   | { t: "meetings" }
+  | { t: "ai-approvals" }
   | { t: "locked"; label: string }
   | { t: "desktop-only"; path: string }
   | { t: "not-found"; path: string }
@@ -170,6 +172,7 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
   if (path === "/announcements") return { t: "announcements" };
   if (path === "/it-support") return { t: "it-support" };
   if (path === "/meetings") return { t: "meetings" };
+  if (path === "/ai-connector") return { t: "ai-approvals" };
   if (path === "/activity-inbox") return { t: "inbox" };
   if (path === "/roles") return { t: "roles" };
   if (path === "/titles") return { t: "titles" };
@@ -429,6 +432,7 @@ export const PROFILE_ORG_ITEMS: MobileMenuItem[] = [
   { to: "/announcements", label: "Announcements", alwaysShow: true },
   { to: "/it-support", label: "IT Support" },
   { to: "/meetings", label: "Meetings" },
+  { to: "/ai-connector", label: "AI Approvals" },
   { to: "/team?tab=directory", label: "Directory" },
   { to: "/team?tab=departments2", label: "Departments" },
   { to: "/roles", label: "Roles", gateVia: "/team?tab=hub" },
@@ -851,6 +855,7 @@ function MobileAppInner() {
   else if (screen.t === "announcements") overlay = <MobileAnnouncements onBack={back} />;
   else if (screen.t === "it-support") overlay = <MobileItSupport onBack={back} />;
   else if (screen.t === "meetings") overlay = <MobileMeetings onBack={back} />;
+  else if (screen.t === "ai-approvals") overlay = <MobileAiApprovals onBack={back} />;
   else if (screen.t === "inbox") overlay = <MobileInbox onBack={back} onOpen={(n) => { const doc = (n as { doc_no?: string }).doc_no; if (doc) setScreen({ t: "so-detail", docNo: doc }); }} />;
   else if (screen.t === "locked") overlay = <UrlLocked label={screen.label} onHome={leaveUrlDeadEnd} />;
   else if (screen.t === "desktop-only") overlay = <DesktopOnly path={screen.path} onHome={leaveUrlDeadEnd} />;

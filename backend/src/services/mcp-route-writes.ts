@@ -475,6 +475,7 @@ export function staleFields(was: Record<string, string>, now: Record<string, str
   return [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((k) => was[k] !== now[k]);
 }
 
+/** One proposed route write. minTier "high" lets a tool raise the call to high (in-app Approve and the module's high-risk switch); it never lowers one, and any other value is ignored. */
 export type RouteWriteRequest = {
   method: string;
   path: string;
@@ -482,6 +483,7 @@ export type RouteWriteRequest = {
   company: string | null;
   beforePath: string | null;
   title: string | null;
+  minTier?: "high";
 };
 
 export type RouteWriteDeps = {
@@ -540,7 +542,9 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
   const bad = bodyRefusal(route, req.body);
   if (bad) return fail(bad, 400, "body refused", target);
-  const call = tierFor(route, req.body);
+  const raised = (req.minTier as unknown) === "high";
+  const own = tierFor(route, req.body);
+  const call: CallTier = raised && own.tier === "normal" ? { tier: "high", reason: "high-risk by the tool that proposed it" } : own;
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules, call);
   if (off) return fail(off, 403, "switched off", target);
@@ -580,7 +584,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -600,10 +604,22 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   return { ok: false, text: `Not done: the ERP answered ${status}${detail ? ` (${detail})` : ""}.` };
 }
 
-/** Is this pending route write high tier (by the catalog and the body today, never by what the row says)? */
+/**
+ * Which tier a stored route write needs NOW (Hookka #1778, defence in depth): the higher of the tier stored at
+ * propose (`tier`, or `gateTier` for a change that reverses an earlier one) and the tier of the call worked out
+ * again from the catalog and the body that will be sent. A stored row can raise the tier, never lower it.
+ */
+export function switchTierOf(route: CatalogRoute, payload: Record<string, unknown>): CallTier {
+  const now = tierFor(route, payload.body);
+  if (now.tier === "high" || now.tier === "never") return now;
+  const stored = payload.gateTier ?? payload.tier;
+  return stored === "high" ? { tier: "high", reason: "high-risk when it was proposed" } : now;
+}
+
+/** Is this pending route write high tier (the catalog and the body today, or the tier it was proposed at if higher)? */
 export function needsErpApproval(row: PendingAction): boolean {
   const hit = matchRoute(String(row.payload.method ?? ""), String(row.payload.path ?? ""));
-  return !!hit && tierFor(hit.route, row.payload.body).tier === "high";
+  return !!hit && switchTierOf(hit.route, row.payload).tier === "high";
 }
 
 /**
@@ -632,7 +648,8 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
  * stale-record check, then the ONE armed call as the person and one audit row (actor = the person, via
  * ai-connector, only the before / after of the fields sent). Every refusal is audited too.
  */
-export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string): Promise<RouteOut> {
+export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string, approvedFor?: number): Promise<RouteOut> {
+  const forWhom = approvedFor !== undefined && approvedFor !== deps.user.id ? { approvedFor, approvedBy: deps.user.id } : {};
   const p = row.payload;
   const method = String(p.method ?? "");
   const path = String(p.path ?? "");
@@ -646,7 +663,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       entityType: hit?.route.module ?? "ai_connector",
       entityId: path.slice(0, 200),
       summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500),
-      meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status },
+      meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status, ...forWhom },
       actorId: deps.user.id,
       actorEmail: deps.user.email,
     });
@@ -656,7 +673,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const route = hit.route;
   const badBody = bodyRefusal(route, p.body);
   if (badBody) return refuse(badBody, 400, "body refused");
-  const call = tierFor(route, p.body);
+  const call = switchTierOf(route, p);
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules, call);
   if (off) return refuse(off, 403, "switched off");
@@ -713,6 +730,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       company,
       status: res.status,
       changes: fieldChanges(before, after, body),
+      ...forWhom,
     },
     actorId: deps.user.id,
     actorEmail: deps.user.email,

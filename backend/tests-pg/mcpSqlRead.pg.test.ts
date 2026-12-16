@@ -1,0 +1,70 @@
+import postgres, { type Sql } from 'postgres';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { SQL_READ_MAX_ROWS, sqlReadOnly } from '../src/services/mcp-sql-read';
+import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
+
+/* sqlRead for the proactive and quality slot tools (owner 2026-12-17): read-only is enforced by Postgres, not by
+ * a regex. SKIPPED without TEST_DATABASE_URL. */
+
+const url = process.env.TEST_DATABASE_URL ?? '';
+const describePg = url ? describe : describe.skip;
+const SCHEMA = 'mcp_sql_read_pg';
+
+let admin: Sql;
+let reader: Sql;
+
+describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolled back', () => {
+  beforeAll(async () => {
+    assertDisposableTestDatabase(url);
+    admin = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+    await admin.unsafe(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await admin.unsafe(`CREATE SCHEMA ${SCHEMA}`);
+    await admin.unsafe(`CREATE TABLE ${SCHEMA}.zz_docs (id int PRIMARY KEY, owner text)`);
+    await admin.unsafe(`INSERT INTO ${SCHEMA}.zz_docs VALUES (1, 'ZZTEST A'), (2, 'ZZTEST B')`);
+    await admin.unsafe(`CREATE SEQUENCE ${SCHEMA}.zz_seq`);
+    await admin.unsafe(`CREATE FUNCTION ${SCHEMA}.zz_write() RETURNS int LANGUAGE sql AS $$ INSERT INTO ${SCHEMA}.zz_docs VALUES (99, 'ZZTEST X') RETURNING id $$`);
+    reader = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connection: { search_path: SCHEMA } });
+  });
+
+  afterAll(async () => {
+    await reader?.end();
+    await admin?.unsafe(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await admin?.end();
+  });
+
+  const count = async (): Promise<number> => Number((await admin.unsafe(`SELECT count(*)::int AS n FROM ${SCHEMA}.zz_docs`))[0]?.n);
+
+  test('reads, with bound parameters', async () => {
+    expect(await sqlReadOnly(reader, 'SELECT id, owner FROM zz_docs WHERE id = $1', [2])).toEqual([{ id: 2, owner: 'ZZTEST B' }]);
+  });
+
+  test('INSERT, UPDATE and DELETE fail; nothing changes', async () => {
+    for (const q of ['INSERT INTO zz_docs VALUES (3, $1) RETURNING id', 'UPDATE zz_docs SET owner = $1 RETURNING id', 'DELETE FROM zz_docs WHERE owner <> $1 RETURNING id']) {
+      await expect(sqlReadOnly(reader, q, ['ZZTEST'])).rejects.toThrow();
+    }
+    await expect(sqlReadOnly(reader, 'SELECT zz_write()')).rejects.toThrow(/read-only transaction/);
+    await expect(sqlReadOnly(reader, "SELECT nextval('zz_seq')")).rejects.toThrow(/read-only transaction/);
+    expect(await count()).toBe(2);
+  });
+
+  test('a data-modifying CTE fails', async () => {
+    await expect(sqlReadOnly(reader, 'WITH d AS (DELETE FROM zz_docs RETURNING id) SELECT * FROM d')).rejects.toThrow();
+    expect(await count()).toBe(2);
+  });
+
+  test('SET TRANSACTION READ WRITE, a COMMIT or a second statement cannot get out of it', async () => {
+    await expect(sqlReadOnly(reader, 'SET TRANSACTION READ WRITE')).rejects.toThrow();
+    await expect(sqlReadOnly(reader, 'SELECT 1 AS x; COMMIT; INSERT INTO zz_docs VALUES (4, $1)', ['ZZTEST'])).rejects.toThrow();
+    await expect(sqlReadOnly(reader, 'SELECT 1 AS x) AS a; COMMIT; INSERT INTO zz_docs VALUES (5, 1); SELECT * FROM (SELECT 1')).rejects.toThrow();
+    expect(await count()).toBe(2);
+    expect((await reader.unsafe('SHOW transaction_read_only'))[0]?.transaction_read_only).toBe('off');
+  });
+
+  test('the statement timeout applies', async () => {
+    await expect(sqlReadOnly(reader, 'SELECT pg_sleep(2) AS s', [], 100)).rejects.toThrow(/statement timeout/);
+  });
+
+  test(`at most ${SQL_READ_MAX_ROWS} rows`, async () => {
+    expect(await sqlReadOnly(reader, 'SELECT g FROM generate_series(1, 2000) AS g')).toHaveLength(SQL_READ_MAX_ROWS);
+  });
+});

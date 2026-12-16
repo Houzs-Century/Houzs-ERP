@@ -1,5 +1,6 @@
 import type { AuthUser } from "./auth";
 import type { DocRead } from "./mcp-get-document";
+import type { SqlRead } from "./mcp-sql-read";
 import { proposeRouteChange, type RouteOut, type RouteWriteDeps, type RouteWriteRequest } from "./mcp-route-writes";
 
 type Obj = Record<string, unknown>;
@@ -8,6 +9,7 @@ type Obj = Record<string, unknown>;
  * What a slot tool gets from the connector: the person, their reads, and ONE way to change anything: propose(),
  * which is proposeRouteChange (catalog tier, switches, the person's permission, the before-read), so the change
  * still waits for the person's confirm or in-ERP Approve. No raw write, no pending-row access, never the raw request.
+ * sqlRead (read-only SQL, services/mcp-sql-read.ts) is set only for tools of the SQL_READ_AREAS; every other area gets undefined.
  */
 export type SlotDeps = {
   user: AuthUser;
@@ -17,7 +19,11 @@ export type SlotDeps = {
   now: number;
   read(path: string, query?: Obj): Promise<DocRead>;
   propose(req: RouteWriteRequest): Promise<RouteOut>;
+  sqlRead?: SqlRead;
 };
+
+/** The work areas whose tools may run read-only SQL (owner 2026-12-17: alerts need document owners and their own tables). */
+export const SQL_READ_AREAS: ReadonlySet<ToolArea> = new Set<ToolArea>(["proactive", "quality"]);
 
 /** One tool's answer, in the shape every connector tool logs. */
 export type SlotOut = { text: string; isError: boolean; status: number; note: string; target: string };
@@ -49,6 +55,7 @@ export type ToolRegistry = ToolServer & {
   tools: SlotToolDef[];
   runnerOf(name: string): SlotRun | undefined;
   areaOf(name: string): ToolArea | undefined;
+  isWrite(name: string): boolean;
   scoped(area: ToolArea): ToolServer;
 };
 
@@ -70,6 +77,7 @@ export function toolRegistry(builtIn: readonly string[] = []): ToolRegistry {
     tool: (def, run) => add(def, run),
     runnerOf: (name) => runs.get(name),
     areaOf: (name) => areas.get(name),
+    isWrite: (name) => tools.some((t) => t.name === name && t.annotations.readOnlyHint === false),
     scoped: (area) => ({ tool: (def, run) => add(def, run, area) }),
   };
 }
@@ -84,9 +92,10 @@ export function assertUniqueToolNames<T extends { name: string }>(tools: T[]): T
   return tools;
 }
 
-/** Builds a tool's SlotDeps field by field: the write pipeline is reachable only through proposeRouteChange. */
-export function slotDepsOf(base: Omit<SlotDeps, "propose">, route: RouteWriteDeps): SlotDeps {
+/** Builds a tool's SlotDeps field by field: the write pipeline is reachable only through proposeRouteChange; sqlRead only for SQL_READ_AREAS. */
+export function slotDepsOf(base: Omit<SlotDeps, "propose" | "sqlRead">, route: RouteWriteDeps, area?: ToolArea, sqlRead?: SqlRead): SlotDeps {
   return {
+    ...(area !== undefined && SQL_READ_AREAS.has(area) && sqlRead ? { sqlRead } : {}),
     user: base.user,
     company: base.company,
     origin: base.origin,

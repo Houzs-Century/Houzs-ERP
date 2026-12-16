@@ -49,7 +49,8 @@ import { creditNotePdf, deliveryOrderPdf, deliveryReturnPdf, grnPdf, paymentVouc
 import { MAX_TEXT_CHARS, runGetDocument, runGetFile, type GetDocumentDeps } from "../services/mcp-get-document";
 import { EXPORT_ROUTES, runGetExport } from "../services/mcp-get-export";
 import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
-import { docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, searchResults, singleMonth, summariseDelivery, summariseSales, type Window } from "../services/mcp-quick";
+import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
+import { METRIC_DEFINITION_TOOL, METRIC_RULE, metricDefinition, withMetricsResult } from "../services/mcp-metrics";
 import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
@@ -96,7 +97,9 @@ import { registerApprovalTools } from "../services/mcp-tools-approvals";
 import { registerProactiveTools } from "../services/mcp-tools-proactive";
 import { registerQualityTools } from "../services/mcp-tools-quality";
 import { registerWriteTools } from "../services/mcp-tools-write";
-import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps } from "../services/mcp-tool-slots";
+import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps, type ToolArea } from "../services/mcp-tool-slots";
+import { sqlReadOnly, type SqlRead } from "../services/mcp-sql-read";
+import { getSql, resolveDatabaseUrl } from "../db/pg";
 import { ROUTE_KIND } from "../services/mcp-inner";
 
 type HonoEnv = { Bindings: Env };
@@ -139,6 +142,24 @@ export const isMcpAdmin = (u: AuthUser): boolean => hasPermission(u.permissions_
 export function denyUnlessAdmin(c: Context<HonoEnv>): Response | null {
   return isMcpAdmin(c.get("user")) ? null : c.json({ error: "Only the AI Connector admin can do that." }, 403);
 }
+
+/** The person's own staff login: not an MCP token, not a session from another origin, not a view-as session (review 2026-12-15). */
+export function ordinarySession(c: Context<HonoEnv>): boolean {
+  return !c.get("sessionOrigin") && !c.get("user").impersonator;
+}
+
+/** ordinarySession as middleware: the AI's own permissions are set only from the admin's own login. */
+export const ownLoginOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (!ordinarySession(c)) return c.json({ error: "Change AI permissions signed in with your own staff account, not through the AI Connector or as another user." }, 403);
+  await next();
+};
+
+/** Super Admin only (owner rule 2026-12-17: the AI's permissions are set only by the `*` permission, not ai_connector.manage), from the person's own login: an AI token or a view-as session is refused. */
+export const superAdminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (!ordinarySession(c)) return c.json({ error: "Change AI permissions signed in with your own staff account, not through the AI Connector or as another user." }, 403);
+  if (!hasPermission(c.get("user").permissions_set, "*")) return c.json({ error: "Only a Super Admin can change what the AI may do." }, 403);
+  await next();
+};
 
 /** denyUnlessAdmin as middleware, for a whole slot router or one of its routes. */
 export const adminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
@@ -281,6 +302,7 @@ ANSWER FAST: use a quick answer first. It is one call and already summarised.
 - Sales (a month, quarter or year; vs the same days of the previous period; by showroom, brand, salesperson, state; daily; top models; trend): sales_summary {period: "YYYY-MM" | "YYYY-Qn" | "YYYY"} or {from, to}.
 - Deliveries (delivery orders and amount; vs the same days of the previous period; by region and lorry; daily; open process gaps such as delivery orders not closed or delivered but still owing): delivery_summary {period} or {from, to}.
 ${ROUND3_INSTRUCTIONS}
+${METRIC_RULE}
 - One document, customer or supplier by number or name, or the status of an order: search {query}, then fetch {id} for the full record.
 - The chain of a document (sales order -> delivery orders -> invoices -> payments, and purchase orders -> goods received -> purchase invoices, or backwards from any of them): document_flow {number_or_id}.
 - Who created or changed a document, when, and what changed (before -> after): change_history {number}.
@@ -514,6 +536,7 @@ const BUILT_IN_TOOLS = [
   ...ROUTE_TOOLS,
   ...READ_EXTRA_TOOLS,
   ...ROUND3_TOOLS,
+  METRIC_DEFINITION_TOOL,
   ...HOWTO_TOOLS,
   ...SCREEN_TOOLS,
   SHOW_ME_TOOL,
@@ -721,20 +744,13 @@ const valueOf = (r: ReadValue): unknown => (r.ok ? r.value : null);
 const BAD_WINDOW = "Give period as YYYY-MM, YYYY-Qn or YYYY (not in the future), or from and to as YYYY-MM-DD (from before to, at most 400 days).";
 
 async function salesSummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null): Promise<Outcome> {
-  const fair = (r: { from: string; to: string }) => readValue(c, token, "/api/scm/reports/fair-report", { stage: "so", date_from: r.from, date_to: r.to }, company);
-  const month = singleMonth(w);
-  const [cur, prev, analysis] = await Promise.all([fair(w), fair(w.prev), readValue(c, token, "/api/scm/sales-analysis", { period: month ?? w.to.slice(0, 7) }, company)]);
-  const a = valueOf(analysis);
-  const trendOnly = { monthly: (a as { monthly?: unknown } | null)?.monthly };
-  return quick(`sales:${w.from}..${w.to}`, cur, () => summariseSales(w, valueOf(cur), valueOf(prev), month ? a : trendOnly, w.to.slice(0, 7)));
+  const o = await salesSummaryReads((p, q) => readValue(c, token, p, q, company), w);
+  return quick(`sales:${w.from}..${w.to}`, o.main, o.body);
 }
 
 async function deliverySummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null, since: string): Promise<Outcome> {
-  const [cur, prev] = await Promise.all([
-    readValue(c, token, "/api/scm/logistic-overview", { from: w.from, to: w.to, gapsSince: since }, company),
-    readValue(c, token, "/api/scm/logistic-overview", { from: w.prev.from, to: w.prev.to }, company),
-  ]);
-  return quick(`delivery:${w.from}..${w.to}`, cur, () => summariseDelivery(w, valueOf(cur), valueOf(prev), since));
+  const o = await deliverySummaryReads((p, q) => readValue(c, token, p, q, company), w, since);
+  return quick(`delivery:${w.from}..${w.to}`, o.main, o.body);
 }
 
 async function searchTool(c: Context<HonoEnv>, token: string, query: string, company: string | null): Promise<Outcome> {
@@ -1139,7 +1155,7 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
   };
 }
 
-function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, now: number): SlotDeps {
+function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, now: number, area: ToolArea | undefined): SlotDeps {
   const base = {
     user: id.user,
     company,
@@ -1148,7 +1164,15 @@ function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: str
     now,
     read: (p: string, q?: Record<string, unknown>) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })),
   };
-  return slotDepsOf(base, routeDeps(c, id, token));
+  const sqlRead: SqlRead = async (text, params) => {
+    const sql = getSql(resolveDatabaseUrl(c.env));
+    try {
+      return await sqlReadOnly(sql, text, params);
+    } finally {
+      await sql.end({ timeout: 1 });
+    }
+  };
+  return slotDepsOf(base, routeDeps(c, id, token), area, sqlRead);
 }
 
 function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWriteDeps {
@@ -1162,13 +1186,14 @@ const APPROVAL_CLIENT_ID = "erp-approval";
  * action ONCE as that person, through a connector token minted for this click and revoked after it, with the
  * same switch, permission and stale-record checks as any confirm. The audit row says via ai-connector.
  */
-export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string): Promise<{ ok: boolean; status: number; text: string }> {
+export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<{ ok: boolean; status: number; text: string }> {
   const db = k.env.DB;
-  if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
+  const owner = forOwner ?? userId;
+  if ((await confirmedLastDay(db, owner)) > MAX_CONFIRMED_PER_DAY) {
     await finishPendingAction(db, row.id, "failed", "daily limit");
     return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
   }
-  if (!row.tokenId || !(await connectionLive(db, row.tokenId, userId))) {
+  if (!row.tokenId || !(await connectionLive(db, row.tokenId, owner))) {
     await finishPendingAction(db, row.id, "failed", "connection revoked");
     return { ok: false, status: 403, text: "Not done: the AI app that proposed this was disconnected. Nothing was changed." };
   }
@@ -1183,7 +1208,7 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
       await finishPendingAction(db, row.id, "failed", "no connector access");
       return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
     }
-    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment);
+    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment, forOwner);
     return { ok: !o.isError, status: o.status, text: o.text };
   } finally {
     await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
@@ -1251,7 +1276,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     } else if (isScreenTool(name)) {
       ({ result, status, note, target } = runScreenTool({ user: id.user, origin: originOf(c) }, name, args));
     } else if (isRound3Tool(name)) {
-      const run = () => runRound3Tool({ read: (p, q) => readValue(c, token, p, q, company), origin: originOf(c), userId: id.user.id, now: t0 }, name, args);
+      const run = async () => withMetricsResult(name, await runRound3Tool({ read: (p, q) => readValue(c, token, p, q, company), origin: originOf(c), userId: id.user.id, now: t0 }, name, args), t0);
       const o = cacheKey ? await cachedAnswer(cacheKey, t0, run, cacheTtlFor(name)) : await run();
       ({ result, status, note } = o);
       attached = o.attached ?? [];
@@ -1262,7 +1287,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
         result = text(BAD_WINDOW, true);
         status = 400;
       } else {
-        const o = await cachedAnswer(cacheKey, t0, () => (name === "sales_summary" ? salesSummary(c, token, w, company) : deliverySummary(c, token, w, company, gapsSinceArg(args))));
+        const o = await cachedAnswer(cacheKey, t0, async () => withMetricsResult(name, await (name === "sales_summary" ? salesSummary(c, token, w, company) : deliverySummary(c, token, w, company, gapsSinceArg(args))), t0));
         ({ result, status, note } = o);
         target = tag + o.target + ("cached" in o ? " (cached)" : "");
       }
@@ -1316,9 +1341,13 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       result = text(o.text, o.isError);
       ({ status, note } = o);
       target = tag + o.target;
+    } else if (name === "metric_definition") {
+      const o = metricDefinition(args);
+      result = text(JSON.stringify(o.body));
+      ({ note, target } = o);
     } else if (isReadExtraTool(name)) {
       const o = await runReadExtra((p, q) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })), name, args, myToday());
-      result = text(o.text, o.isError);
+      ({ result } = withMetricsResult(name, { result: text(o.text, o.isError) }, t0));
       ({ status, note } = o);
       target = tag + o.target;
     } else if (name === "confirm_action" || name === "cancel_action") {
@@ -1371,7 +1400,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       target = tag + r.target;
     } else if (TOOL_REGISTRY.runnerOf(name)) {
       const run = TOOL_REGISTRY.runnerOf(name) as NonNullable<ReturnType<typeof TOOL_REGISTRY.runnerOf>>;
-      const o = await run(slotDeps(c, id, token, company, t0), name, args);
+      const o = await run(slotDeps(c, id, token, company, t0, TOOL_REGISTRY.areaOf(name)), name, args);
       result = text(o.text, o.isError);
       ({ status, note } = o);
       target = tag + o.target;
@@ -1411,7 +1440,7 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
       {
         const sw = await actionSwitches(c.env.DB);
         const mods = await moduleSwitches(c.env.DB, WRITE_MODULES);
-        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
+        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw, TOOL_REGISTRY.isWrite).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
       }
     case "tools/call":
       return reply(await callTool(c, id, token, String(m.params?.name ?? ""), (m.params?.arguments as Record<string, unknown> | undefined) ?? {}));
