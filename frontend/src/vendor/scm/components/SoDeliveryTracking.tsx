@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { RefreshCw } from "lucide-react";
-import { Section } from "../../../components/DetailLayout";
 import { LORRY_ICON_PX, LORRY_OFF_COLOR, lorryTopIconUrl } from "../lib/lorry-icon";
 import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
 import {
@@ -16,7 +15,6 @@ const AMBER = "rgb(161,106,46)";
 const BLUE = "#2563eb";
 const DRIVEN = "#9aa0a6";
 
-type Variant = "desk" | "phone";
 type Road = { legSeconds: number[]; meters: number; path: MapPoint[]; at: number };
 
 const CHIP: Record<string, [string, string, string]> = {
@@ -47,13 +45,11 @@ function crewLine(d: TrackedDo): string {
   return parts.filter(Boolean).join(" · ");
 }
 
-function DoHead({ d, meta }: { d: TrackedDo; meta: boolean }) {
-  const line = crewLine(d);
+function DoHead({ d }: { d: TrackedDo }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-[14px] font-semibold underline" style={{ color: TEAL }}>{d.doNumber ?? "DO"}</span>
       <Chip k={chipOf(d)} />
-      {meta && line ? <span className="text-[12px] text-ink-muted">{line}</span> : null}
     </div>
   );
 }
@@ -170,9 +166,9 @@ function Legend({ earlier }: { earlier: boolean }) {
   );
 }
 
-function Status({ live, stale, road, nowMs, phone }: { live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number; phone: boolean }) {
+function Status({ live, stale, road, nowMs }: { live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number }) {
   const label = <div className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-ink-muted">Estimated arrival</div>;
-  const big = (t: string, muted = false) => <div className={`mt-0.5 font-bold ${phone ? "text-[24px]" : "text-[26px]"}`} style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{t}</div>;
+  const big = (t: string, muted = false) => <div className="mt-0.5 text-[24px] font-bold" style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{t}</div>;
   const posAge = live.position ? minutesSince(live.position.recordedAt, nowMs) : 0;
   if (stale) {
     return (
@@ -207,7 +203,7 @@ function Status({ live, stale, road, nowMs, phone }: { live: LiveDo; stale: bool
   );
 }
 
-function LiveBody({ d, live, nowMs, variant }: { d: TrackedDo; live: LiveDo; nowMs: number; variant: Variant }) {
+function LiveBody({ d, live, nowMs }: { d: TrackedDo; live: LiveDo; nowMs: number }) {
   const [failed, setFailed] = useState(false);
   const stale = !!live.position && minutesSince(live.position.recordedAt, nowMs) > STALE_AFTER_MIN;
   if (!live.position) {
@@ -220,21 +216,22 @@ function LiveBody({ d, live, nowMs, variant }: { d: TrackedDo; live: LiveDo; now
   if (!MAPS_KEY || failed) {
     return <div className="rounded-md border border-dashed border-border px-3 py-2.5 text-[13px] text-ink-muted">The map could not load. The lorry position is {minutesSince(live.position.recordedAt, nowMs)} min old.</div>;
   }
-  const phone = variant === "phone";
   return (
     <APIProvider apiKey={MAPS_KEY} onError={() => setFailed(true)}>
-      <LiveInner d={d} live={live} stale={stale} nowMs={nowMs} phone={phone} />
+      <LiveInner d={d} live={live} stale={stale} nowMs={nowMs} />
     </APIProvider>
   );
 }
 
-function LiveInner({ d, live, stale, nowMs, phone }: { d: TrackedDo; live: LiveDo; stale: boolean; nowMs: number; phone: boolean }) {
+function LiveInner({ d, live, stale, nowMs }: { d: TrackedDo; live: LiveDo; stale: boolean; nowMs: number }) {
   const road = useRoad(d, live, stale);
   const center = live.position ? { lat: live.position.lat, lng: live.position.lng } : { lat: 3.139, lng: 101.6869 };
-  const mapBox = (
-    <div className={phone ? "" : "w-[470px] shrink-0"}>
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Status live={live} stale={stale} road={road} nowMs={nowMs} />
+      <div>
       <div className="relative overflow-hidden rounded-md border border-border">
-        <Map defaultCenter={center} defaultZoom={12} gestureHandling="cooperative" disableDefaultUI style={{ width: "100%", height: phone ? 220 : 250 }}>
+        <Map defaultCenter={center} defaultZoom={12} gestureHandling="cooperative" disableDefaultUI style={{ width: "100%", height: 220 }}>
           <Overlay live={live} stale={stale} route={stale ? [] : road.data?.path ?? []} />
         </Map>
         {stale && live.position ? (
@@ -244,37 +241,33 @@ function LiveInner({ d, live, stale, nowMs, phone }: { d: TrackedDo; live: LiveD
         ) : null}
       </div>
       <Legend earlier={live.earlier.length > 0} />
+      </div>
     </div>
   );
-  const status = <Status live={live} stale={stale} road={road} nowMs={nowMs} phone={phone} />;
-  return phone
-    ? <div className="flex flex-col gap-2.5">{status}{mapBox}</div>
-    : <div className="flex gap-3.5">{mapBox}<div className="min-w-0 flex-1">{status}</div></div>;
 }
 
-function DoBlock({ d, nowMs, today, variant, first }: { d: TrackedDo; nowMs: number; today: string; variant: Variant; first: boolean }) {
-  const phone = variant === "phone";
+function DoBlock({ d, nowMs, today, first }: { d: TrackedDo; nowMs: number; today: string; first: boolean }) {
   const isLive = d.state === "live" && !!d.live;
   const open = isLive || d.state === "before";
   return (
-    <div className={first ? (phone ? "" : "p-3") : phone ? "mt-3 border-t border-border-subtle pt-3" : "border-t border-border-subtle p-3"}>
-      <DoHead d={d} meta={!phone} />
-      {phone && crewLine(d) ? <div className="mt-0.5 text-[12px] text-ink-muted">{crewLine(d)}</div> : null}
+    <div className={first ? "" : "mt-3 border-t border-border-subtle pt-3"}>
+      <DoHead d={d} />
+      {crewLine(d) ? <div className="mt-0.5 text-[12px] text-ink-muted">{crewLine(d)}</div> : null}
       {isLive
-        ? <div className="mt-2.5"><LiveBody d={d} live={d.live!} nowMs={nowMs} variant={variant} /></div>
+        ? <div className="mt-2.5"><LiveBody d={d} live={d.live!} nowMs={nowMs} /></div>
         : <div className="mt-1 text-[13px] text-ink-secondary">{closedLine(d, today)}</div>}
       {open ? <div className="mt-3"><Progress at={progressStep(d)} /></div> : null}
     </div>
   );
 }
 
-function Body({ docNo, variant }: { docNo: string; variant: Variant }) {
+function Body({ docNo }: { docNo: string }) {
   const q = useSoLiveLorries(docNo);
   const nowMs = q.data ? Date.parse(q.data.now) : 0;
-  if (q.isLoading) return <div className={variant === "desk" ? "p-3 text-[13px] text-ink-muted" : "text-[13px] text-ink-muted"}>Loading deliveries…</div>;
-  if (q.isError) return <div className={variant === "desk" ? "p-3 text-[13px] text-ink-muted" : "text-[13px] text-ink-muted"}>Delivery tracking could not load: {(q.error as Error).message}</div>;
+  if (q.isLoading) return <div className="text-[13px] text-ink-muted">Loading deliveries…</div>;
+  if (q.isError) return <div className="text-[13px] text-ink-muted">Delivery tracking could not load: {(q.error as Error).message}</div>;
   const today = todayMY();
-  return <>{q.data!.dos.map((d, i) => <DoBlock key={d.doId} d={d} nowMs={nowMs} today={today} variant={variant} first={i === 0} />)}</>;
+  return <>{q.data!.dos.map((d, i) => <DoBlock key={d.doId} d={d} nowMs={nowMs} today={today} first={i === 0} />)}</>;
 }
 
 function useHasDos(docNo: string): boolean {
@@ -282,21 +275,7 @@ function useHasDos(docNo: string): boolean {
   return !q.data || q.data.dos.length > 0;
 }
 
-/** Desktop SO page: the "Delivery tracking" section; hidden when the SO has no DO. */
-export function SoDeliveryTrackingSection({ docNo }: { docNo: string }) {
-  if (!useHasDos(docNo)) return null;
-  return (
-    <Section
-      title="Delivery tracking"
-      dense
-      actions={<span className="flex items-center gap-1.5 whitespace-nowrap text-[11px] text-ink-muted"><RefreshCw size={12} />Lorry deliveries of this SO · updates every 30 s</span>}
-    >
-      <Body docNo={docNo} variant="desk" />
-    </Section>
-  );
-}
-
-/** Mobile SO page: the same section as a card. */
+/** Mobile SO page: the "Delivery tracking" card; hidden when the SO has no DO. */
 export function SoDeliveryTrackingCard({ docNo }: { docNo: string }) {
   if (!useHasDos(docNo)) return null;
   return (
@@ -305,7 +284,7 @@ export function SoDeliveryTrackingCard({ docNo }: { docNo: string }) {
         <span className="card-t">Delivery tracking</span>
         <span className="flex items-center gap-1 text-[11px] text-ink-muted"><RefreshCw size={11} />every 30 s</span>
       </div>
-      <div className="card-b"><Body docNo={docNo} variant="phone" /></div>
+      <div className="card-b"><Body docNo={docNo} /></div>
     </div>
   );
 }
