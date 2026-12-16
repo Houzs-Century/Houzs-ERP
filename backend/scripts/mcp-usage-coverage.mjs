@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 const CATALOG = JSON.parse(readFileSync(new URL("../src/services/mcp-write-catalog.json", import.meta.url), "utf8"));
 
 export const HARD_RULE =
-  /(delete|hard-delete|sign-in|sign-out|session|password|\bpin\b|two-factor|token|public|portal|webhook|device|beacon|file upload|binary|ai agents|ai connector|who may do what|staff accounts|account invitation|payment details|\bbank\b|outside the company|sends? (an )?e-?mail|share link|machine-to-machine|mail server)/i;
+  /(delete|hard-delete|sign-in|sign-out|session|password|\bpin\b|two-factor|token|public|portal|webhook|device|beacon|file upload|binary|ai agents|ai connector|who may do what|staff accounts|account invitation|payment details|\bbank\b|outside the company|outside guests|sends? (an )?e-?mail|by e-?mail|notif|cashiers?|replaces .*(whole|wholesale|every)|share link|machine-to-machine|mail server)/i;
 
 /** A hard rule read from the route itself (method and path), so a reworded catalog reason cannot turn it into a candidate. */
 export const HARD_PATH =

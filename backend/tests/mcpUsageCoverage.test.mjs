@@ -59,7 +59,16 @@ test("a hard rule is told by method and path first, then by the reason", () => {
   expect(hardRule(r("POST", "/api/scm/autocount-outbox/push"))).toBe(false);
   for (const reason of ["the supplier's bank account", "sends a message or document outside the company", "sends email: only propose_email"]) expect(HARD_RULE.test(reason), reason).toBe(true);
   expect(HARD_PATH.test("/api/scm/mfg-sales-orders/:id")).toBe(false);
+  expect(hardRule({ method: "POST", path: "/api/meetings/meetings/:id/:act{cancel|start|end}", reason: "notifies outside guests by email (review 2026-12-15)" })).toBe(true);
+  expect(hardRule({ method: "PUT", path: "/api/pos-admin/events/:projectId", reason: "POS event setup: replaces the event's cashiers, items and prices (review 2026-12-15)" })).toBe(true);
   const rows = [{ resource: "suppliers", action: "update", n: 20 }];
   const routes = [{ method: "PATCH", path: "/api/scm/suppliers/:id/bank", module: "suppliers", tier: "never", reason: "reworded: a supplier field" }];
   expect(coverage(rows, { min: 5, routes }).openUp).toEqual([]);
+});
+
+test("on the real catalog, the meeting cancel / start / end and the POS event setup are never candidates", () => {
+  const r = coverage([{ resource: "meetings", action: "cancel", n: 50 }, { resource: "meetings", action: "start", n: 50 }, { resource: "pos-admin", action: "update", n: 50 }], { min: 5 });
+  const open = r.openUp.flatMap((e) => e.routes).join("\n");
+  expect(open).not.toContain("/api/meetings/meetings/:id/:act");
+  expect(open).not.toContain("PUT /api/pos-admin/events/:projectId");
 });
