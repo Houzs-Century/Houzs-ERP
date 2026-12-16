@@ -2,6 +2,7 @@ import { chunkIn, paginateAll } from './paginate-all';
 import { scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
 import { noteDegradedRead } from './read-failure';
 import { canonicalizeMyState } from './canonical-state';
+import { MAIN_CATEGORIES } from './so-readiness';
 
 export type Region = string;
 
@@ -115,7 +116,6 @@ export function stateToRegionsFromConfig(
 /** Virtual board bucket for dining orders, delivered by an outside logistics company (owner 2026-12-16). Not a region master row. */
 export const DINING_REGION: Region = 'DINING';
 const DINING_GROUP = 'dining';
-const MAIN_GROUPS: ReadonlySet<string> = new Set(['sofa', 'bedframe', 'mattress']);
 
 /** Board buckets of an SO from its state regions and its non-cancelled lines' item_group:
  *  no dining line -> the state regions; dining with only minor lines -> DINING only;
@@ -123,7 +123,7 @@ const MAIN_GROUPS: ReadonlySet<string> = new Set(['sofa', 'bedframe', 'mattress'
 export function regionsWithDining(stateRegions: readonly Region[], lineGroups: ReadonlyArray<string | null | undefined>): Region[] {
   const groups = lineGroups.map((g) => (g ?? '').trim().toLowerCase());
   if (!groups.includes(DINING_GROUP)) return [...stateRegions];
-  if (!groups.some((g) => MAIN_GROUPS.has(g))) return [DINING_REGION];
+  if (!groups.some((g) => MAIN_CATEGORIES.has(g.toUpperCase()))) return [DINING_REGION];
   return [...stateRegions.filter((r) => r !== DINING_REGION), DINING_REGION];
 }
 
@@ -159,7 +159,7 @@ export async function loadDiningGroupsByDoc(sb: any, c: CompanyScopeCtx, docNos:
   if (hits.length === 0) return out;
   const { data: mainRows, error: mainErr } = await chunkIn<{ doc_no: string | null; item_group: string | null }>(hits, (batch, from, to) =>
     scopeToAllowedCompanies(
-      sb.from('mfg_sales_order_items').select('doc_no, item_group').in('doc_no', batch).in('item_group', [...MAIN_GROUPS]).eq('cancelled', false).order('doc_no'),
+      sb.from('mfg_sales_order_items').select('doc_no, item_group').in('doc_no', batch).in('item_group', [...MAIN_CATEGORIES].map((g) => g.toLowerCase())).eq('cancelled', false).order('doc_no'),
       c,
     ).range(from, to),
   );
