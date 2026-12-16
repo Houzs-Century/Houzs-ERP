@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn(), del: vi.fn() } }));
@@ -77,12 +77,11 @@ afterEach(() => {
 });
 
 describe("AI Connector admin: AI actions switch", () => {
-  it("starts OFF, turns on with the admin's click, and lists actions under Recent lookups", async () => {
-    render(page());
+  it("starts OFF, turns on with the admin's click (older switches while the server has no switch plan)", async () => {
+    render(page("/ai-connector?tab=permissions"));
     const box = (await screen.findByRole("checkbox", { name: "Allow AI actions (meetings, email)" })) as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(screen.getByText("Off: connected AIs can only read.")).toBeTruthy();
-    expect(screen.getByText(/propose_email/)).toBeTruthy();
 
     fireEvent.click(box);
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/admin/actions", { enabled: true }));
@@ -91,7 +90,7 @@ describe("AI Connector admin: AI actions switch", () => {
   });
 
   it("each new action has its own switch, OFF by default", async () => {
-    render(page());
+    render(page("/ai-connector?tab=permissions"));
     const reply = (await screen.findByRole("checkbox", { name: "Reply to Mail Center emails" })) as HTMLInputElement;
     const note = screen.getByRole("checkbox", { name: "Add notes to service cases" }) as HTMLInputElement;
     expect(reply.checked).toBe(false);
@@ -125,7 +124,53 @@ describe("AI Connector: high-risk changes wait for the person's own Approve (own
 
   it("shows nothing when nothing waits and the link was not followed", async () => {
     render(page());
-    await screen.findByRole("checkbox", { name: "Allow AI actions (meetings, email)" });
+    await screen.findByText("Your connector address");
     expect(screen.queryByText("High-risk AI changes waiting for you")).toBeNull();
+  });
+});
+
+describe("AI Connector tabs (as in Hookka: Overview / Approvals / Activity / AI permissions / Alerts)", () => {
+  it("the admin sees all five tabs; Activity lists what the AI did", async () => {
+    render(page());
+    await screen.findByText("Your connector address");
+    expect(within(screen.getByRole("tablist", { name: "AI Connector sections" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Approvals", "Activity", "AI permissions", "Alerts"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    expect(await screen.findByText(/propose_email/)).toBeTruthy();
+  });
+
+  it("staff never get the AI permissions tab, even from a link", async () => {
+    api.get.mockImplementation(async (path: string) => {
+      if (path === "/api/mcp-admin/me") return { ...ME, isAdmin: false };
+      throw new Error(`unexpected ${path}`);
+    });
+    render(page("/ai-connector?tab=permissions"));
+    await screen.findByText("Your connector address");
+    expect(screen.queryByRole("tab", { name: "AI permissions" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected")).toBe("true");
+    expect(api.get).not.toHaveBeenCalledWith("/api/mcp-admin/admin/switch-plan", expect.anything());
+  });
+
+  it("AI permissions uses the switch plan: one call per change, Full access asks first", async () => {
+    const plan = {
+      main: false,
+      preset: "read",
+      rows: [
+        { module: "sales-orders", label: "Sales orders", group: "Sales", normal: 3, high: 1, hasHigh: true, level: "off", help: "3 normal · 1 high-risk changes" },
+        { module: "@notes", label: "Service-case notes", group: "Service", normal: 1, high: 0, hasHigh: false, level: "off", help: "Add a note to a service case." },
+      ],
+    };
+    const base = api.get.getMockImplementation();
+    api.get.mockImplementation(async (path: string, opts?: unknown) => (path === "/api/mcp-admin/admin/switch-plan" ? { data: plan } : base?.(path, opts)));
+    api.post.mockImplementation(async () => ({ data: { changed: 1, plan: { ...plan, main: true, preset: "custom" } } }));
+    render(page("/ai-connector?tab=permissions"));
+    expect(await screen.findByText(/The main switch is off\. Everyday and Full access also turn it/)).toBeTruthy();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Normal" }))[0]);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/admin/switch-plan", { switches: [{ module: "sales-orders", normal: true, high: false }] }));
+    expect(await screen.findByText(/^Sales orders: Normal\. The main switch is now on/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Full access/ }));
+    expect(api.post).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, turn on all" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/admin/switch-plan", { preset: "full" }));
+    expect(screen.queryByRole("checkbox", { name: "Allow AI actions (meetings, email)" })).toBeNull();
   });
 });
