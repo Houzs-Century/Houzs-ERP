@@ -357,12 +357,6 @@
    "clear": 1
   },
   {
-   "lotId": "4a01da75-564a-4efa-bc27-2fd1552084da",
-   "warehouse": "KL WAREHOUSE",
-   "item": "9028-2A(LHF)",
-   "clear": 1
-  },
-  {
    "lotId": "708e7668-2693-4d2a-a3f5-6f738f43316c",
    "warehouse": "KL WAREHOUSE",
    "item": "9028-2A(LHF)",
@@ -424,12 +418,6 @@
   },
   {
    "lotId": "660544a4-a414-49ce-9bc2-77b0ba77b662",
-   "warehouse": "KL WAREHOUSE",
-   "item": "9028-L(RHF)",
-   "clear": 1
-  },
-  {
-   "lotId": "6ca60c8c-e637-4063-a95a-cc0c55f6d654",
    "warehouse": "KL WAREHOUSE",
    "item": "9028-L(RHF)",
    "clear": 1
@@ -1263,5 +1251,5 @@
    "clear": 2
   }
  ],
- "excluded": "4 units held by live orders HC-SO-011660 (9058-1B(LHF), 9058-2A(RHF), 9058-CNR) and HC-SO-002311 (8030-2S), found by the plan run 49772233908. 9 units that match open orders by fabric are cleared: each came in on an AutoCount PO for a different order that is already DELIVERED (HC-PO-009652/HC-SO-012442, 009591/011960, 009262/010956, 001068/002115, 009628/008957, 007520/010130), and the matching orders have no processing date and no PO."
+ "excluded": "4 units held by live orders HC-SO-011660 (9058-1B(LHF), 9058-2A(RHF), 9058-CNR) and HC-SO-002311 (8030-2S), found by the plan run 49772233908. 9 units that match open orders by fabric are cleared: each came in on an AutoCount PO for a different order that is already DELIVERED (HC-PO-009652/HC-SO-012442, 009591/011960, 009262/010956, 001068/002115, 009628/008957, 007520/010130), and the matching orders have no processing date and no PO. Kept for a warehouse check: KL 9028-2A(LHF) and 9028-L(RHF) M2402-04 (batch HC-PO-009262, which only ever had the opposite hands, for HC-SO-010956 already shipped); they match HC-SO-012453 exactly."
 }
