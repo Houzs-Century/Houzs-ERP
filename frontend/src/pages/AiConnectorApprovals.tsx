@@ -23,6 +23,9 @@ export type ApprovalItem = {
   decidedAt: string;
   result: string;
   attach?: ApprovalAttach;
+  forOwner?: { id: number; name: string };
+  blocked?: string;
+  valuesHidden?: boolean;
 };
 
 /** The Approvals page filter. Done holds the approved ones the ERP refused too. */
@@ -189,6 +192,11 @@ export function ApprovalCard({ it, busy, onDecide, now }: { it: ApprovalItem; bu
               {it.module}
             </Badge>
           )}
+          {it.forOwner && (
+            <Badge tone="accent" size="xs" caseless>
+              For {it.forOwner.name}
+            </Badge>
+          )}
           {it.company && (
             <Badge size="xs" caseless>
               {it.company}
@@ -216,14 +224,17 @@ export function ApprovalCard({ it, busy, onDecide, now }: { it: ApprovalItem; bu
           </tbody>
         </table>
       )}
+      {it.blocked && <p className="text-xs text-ink-secondary">You can&apos;t approve this: the ERP requires {it.blocked}, which you don&apos;t hold. Its values are not shown to you. You can still reject it.</p>}
       {it.lines.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{it.lines.join("\n")}</pre>}
       {it.state === "waiting" ? (
         <>
           <p className="text-xs text-ink-muted">Expires in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</p>
           <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => onDecide("approve")}>
-              Approve
-            </Button>
+            {!it.blocked && (
+              <Button disabled={busy} onClick={() => onDecide("approve")}>
+                Approve
+              </Button>
+            )}
             <Button variant="secondary" disabled={busy} onClick={() => onDecide("reject")}>
               Reject
             </Button>
@@ -236,6 +247,50 @@ export function ApprovalCard({ it, busy, onDecide, now }: { it: ApprovalItem; bu
           {it.result ? ` · ${it.result}` : ""}
         </p>
       )}
+    </div>
+  );
+}
+
+const DELEGATED_KEY = [...KEY, "delegated"] as const;
+
+/** The waiting changes of the people who handed their approvals to me, and my Approve / Reject for them. */
+export function useDelegatedApprovals() {
+  const qc = useQueryClient();
+  const [done, setDone] = useState<string | null>(null);
+  const q = useQuery({
+    queryKey: DELEGATED_KEY,
+    queryFn: ({ signal }) => api.get<{ items: ApprovalItem[] }>("/api/mcp-admin/me/approvals/delegated", { signal }),
+    refetchInterval: 15_000,
+  });
+  const decide = useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: "approve" | "reject" }) => api.post<DecideAnswer>(`/api/mcp-admin/me/approvals/delegated/${encodeURIComponent(id)}/${decision}`),
+    onSuccess: (r) => setDone(r.message),
+    onError: writeFailedAs("That change was not decided"),
+    onSettled: () => void qc.invalidateQueries({ queryKey: KEY }),
+  });
+  return { q, items: q.data?.items ?? [], done, decide };
+}
+
+/** "Waiting for people you approve for": each item tagged with whose it is. Nothing when no one handed over to me. */
+export function DelegatedApprovals({ d }: { d: ReturnType<typeof useDelegatedApprovals> }) {
+  const { items, done, decide } = d;
+  if (items.length === 0 && !done) return null;
+  const now = Date.now();
+  return (
+    <div className="border-t border-border">
+      <h3 className="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-ink-muted sm:px-5">Waiting for people you approve for</h3>
+      {done && (
+        <p role="status" className="px-4 pt-2 text-sm text-ink sm:px-5">
+          {done}
+        </p>
+      )}
+      <ul className="divide-y divide-border">
+        {items.map((it) => (
+          <li key={it.id} className="px-4 py-3 sm:px-5">
+            <ApprovalCard it={it} now={now} busy={decide.isPending} onDecide={(decision) => decide.mutate({ id: it.id, decision })} />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -256,7 +311,8 @@ export function AiApprovals({ focus }: { focus: boolean }) {
   const { q, items, counts, done, decide, bulk } = useAiApprovals(filter);
   const waitingIds = filter === "waiting" ? items.filter((it) => it.state === "waiting").map((it) => it.id) : [];
   const busy = decide.isPending || bulk.isPending;
-  const any = counts.waiting + counts.done + counts.rejected + counts.expired > 0;
+  const delegated = useDelegatedApprovals();
+  const any = counts.waiting + counts.done + counts.rejected + counts.expired + delegated.items.length > 0;
   if (!focus && !any && !done) return null;
   const now = Date.now();
   return (
@@ -292,6 +348,7 @@ export function AiApprovals({ focus }: { focus: boolean }) {
           ))}
         </ul>
       )}
+      {filter === "waiting" && <DelegatedApprovals d={delegated} />}
     </section>
   );
 }

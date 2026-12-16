@@ -33,10 +33,12 @@ const LISTS: Record<string, ApprovalItem[]> = {
   rejected: [],
   expired: [],
 };
+let DELEGATED: ApprovalItem[] = [];
 const wrap = (n: ReactNode) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{n}</QueryClientProvider>;
 
 beforeEach(() => {
   api.get.mockImplementation(async (path: string) => {
+    if (path === "/api/mcp-admin/me/approvals/delegated") return { items: DELEGATED };
     const state = path.split("state=")[1];
     return { items: LISTS[state], counts: { waiting: 1, done: 1, rejected: 0, expired: 0 } };
   });
@@ -45,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  DELEGATED = [];
 });
 
 describe("Approvals page (desktop)", () => {
@@ -129,5 +132,24 @@ describe("bulk Approve / Reject", () => {
     render(wrap(<AiApprovals focus />));
     await screen.findByText("ZZTEST old");
     expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
+  });
+});
+
+describe("approving for someone who is away", () => {
+  it("their waiting change is tagged with their name; a blocked one shows no values and only Reject", async () => {
+    DELEGATED = [
+      item({ id: "mcpx_d1", title: "Edit ZZTEST-SO-9", forOwner: { id: 41, name: "ZZTEST Boss" }, pairs: [{ field: "unit_cost", before: "hidden (no access)", after: "hidden (no access)" }] }),
+      item({ id: "mcpx_d2", title: "Approve ZZTEST case", forOwner: { id: 41, name: "ZZTEST Boss" }, pairs: [], blocked: "requirePermission(service_cases.approve)", valuesHidden: true }),
+    ];
+    api.post.mockResolvedValue({ ok: true, done: true, message: "Done for ZZTEST Boss." });
+    render(wrap(<AiApprovals focus={false} />));
+    expect(await screen.findByText("Waiting for people you approve for")).toBeTruthy();
+    expect(screen.getAllByText("For ZZTEST Boss")).toHaveLength(2);
+    expect(screen.getAllByText("hidden (no access)")).toHaveLength(2);
+    expect(screen.getByText(/the ERP requires requirePermission\(service_cases\.approve\)/)).toBeTruthy();
+    const approves = screen.getAllByRole("button", { name: "Approve" });
+    expect(approves).toHaveLength(2);
+    fireEvent.click(approves[1]);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/delegated/mcpx_d1/approve"));
   });
 });

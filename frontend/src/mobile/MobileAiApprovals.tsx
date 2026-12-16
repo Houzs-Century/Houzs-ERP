@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ShieldAlert } from "lucide-react";
-import { APPROVAL_FILTERS, bulkText, leftText, useAiApprovals, whenText, type ApprovalFilter, type ApprovalItem } from "../pages/AiConnectorApprovals";
+import { APPROVAL_FILTERS, bulkText, leftText, useAiApprovals, useDelegatedApprovals, whenText, type ApprovalFilter, type ApprovalItem } from "../pages/AiConnectorApprovals";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
   waiting: { text: "Waiting", cls: "b-amber" },
@@ -28,6 +28,7 @@ function Card({ it, busy, onDecide, now }: { it: ApprovalItem; busy: boolean; on
           {it.tier === "high" && <span className="badge b-red">High-risk</span>}
           {it.module && <span className="badge b-grey">{it.module}</span>}
           {it.company && <span className="badge b-grey">{it.company}</span>}
+          {it.forOwner && <span className="badge b-brand">For {it.forOwner.name}</span>}
         </div>
         {it.pairs.map((p) => (
           <div key={p.field} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
@@ -36,14 +37,17 @@ function Card({ it, busy, onDecide, now }: { it: ApprovalItem; busy: boolean; on
             <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {p.after}</div>
           </div>
         ))}
+        {it.blocked && <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut)" }}>You can&apos;t approve this: the ERP requires {it.blocked}, which you don&apos;t hold. Its values are not shown to you. You can still reject it.</div>}
         {it.lines.length > 0 && <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{it.lines.join("\n")}</div>}
         {it.state === "waiting" ? (
           <>
             <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut2)" }}>Expires in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</div>
             <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-              <button type="button" className="btn" style={{ padding: 11 }} disabled={busy} onClick={() => onDecide("approve")}>
-                Approve
-              </button>
+              {!it.blocked && (
+                <button type="button" className="btn" style={{ padding: 11 }} disabled={busy} onClick={() => onDecide("approve")}>
+                  Approve
+                </button>
+              )}
               <button type="button" className="btn-danger" disabled={busy} onClick={() => onDecide("reject")}>
                 Reject
               </button>
@@ -66,6 +70,7 @@ export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
   const [filter, setFilter] = useState<ApprovalFilter>("waiting");
   const { q, items, counts, done, decide, bulk } = useAiApprovals(filter);
   const [asking, setAsking] = useState<"approve" | "reject" | null>(null);
+  const delegated = useDelegatedApprovals();
   const waitingIds = filter === "waiting" ? items.filter((it) => it.state === "waiting").map((it) => it.id) : [];
   const busy = decide.isPending || bulk.isPending;
   const now = Date.now();
@@ -139,6 +144,21 @@ export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
           </div>
         ) : (
           items.map((it) => <Card key={it.id} it={it} now={now} busy={busy} onDecide={(d) => decide.mutate({ id: it.id, decision: d, attach: it.attach })} />)
+        )}
+        {filter === "waiting" && delegated.items.length > 0 && (
+          <>
+            <div className="card-t" style={{ margin: "14px 0 8px" }}>
+              Waiting for people you approve for
+            </div>
+            {delegated.done && (
+              <div role="status" className="card" style={{ padding: 11, fontSize: 12.5, marginBottom: 10 }}>
+                {delegated.done}
+              </div>
+            )}
+            {delegated.items.map((it) => (
+              <Card key={it.id} it={it} now={now} busy={delegated.decide.isPending} onDecide={(d) => delegated.decide.mutate({ id: it.id, decision: d })} />
+            ))}
+          </>
         )}
       </div>
     </div>
