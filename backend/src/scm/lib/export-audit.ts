@@ -40,7 +40,6 @@ export function auditExport(docType: string): MiddlewareHandler<{ Bindings: Env;
       actorId: user?.id ?? null,
       actorEmail: user?.email ?? null,
       ip: c.req.header('CF-Connecting-IP') ?? null,
-      requestId: (c.get('requestId' as never) as string | undefined) ?? null,
     });
   };
 }
