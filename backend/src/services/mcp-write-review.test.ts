@@ -575,7 +575,7 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     }
   });
 
-  it("an employee record never links or unlinks a login through the AI: create takes no userId, edit keeps it as it is (round-2 review 2026-12-17)", () => {
+  it("an employee record never links or unlinks a login through the AI: create takes no userId, edit keeps it as it is, bulk-link and bulk-import are never (round-2 and round-3 reviews 2026-12-17)", () => {
     const create = routeOf("POST", "/api/hr/employees");
     expect(create.body).not.toContain("userId");
     expect(bodyRefusal(create, { name: "ZZTEST", userId: 21 })).toMatch(/does not read userId/);
@@ -586,6 +586,7 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     expect(droppedRows(edit, { id: 1, user_id: null }, { userId: 43 })).toMatch(/userId must stay as it is/);
     expect(droppedRows(edit, { id: 1, user_id: 42 }, { userId: null })).toMatch(/userId must stay as it is/);
     expect(tierOf("POST", "/api/hr/employees/bulk-link")).toBe("never");
+    expect(tierOf("POST", "/api/hr/employees/bulk-import")).toBe("never");
   });
 
   it("a resend is refused at propose and never reaches the ERP approval list", async () => {

@@ -7189,6 +7189,10 @@
   "PATCH /api/scm/staff/by-user/:userId/showroom": {
    "tier": "never",
    "reason": "which showroom's data a staff login sees: access, never through the AI (round-2 review 2026-12-17)"
+  },
+  "POST /api/hr/employees/bulk-import": {
+   "tier": "never",
+   "reason": "a bulk HR import is not an AI task, and its rows bind logins to employees (accountEmail or userId): never through the AI (round-3 review 2026-12-17)"
   }
  }
 }
