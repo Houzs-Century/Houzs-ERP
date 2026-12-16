@@ -435,7 +435,7 @@ export function FleetDay() {
           followVehicleKey={playback.playing ? replayLorryId : null}
           deliveredAtByRef={deliveredAtByRef}
           arrivalByRef={arrivalByRef}
-          belowMap={replayLorryId && replayFixes.length > 0 ? (
+          aboveMap={replayLorryId && replayFixes.length > 0 ? (
             <div className="space-y-1">
               <span className="text-[11.5px] font-semibold text-ink-secondary">Replay {replayPlate}</span>
               <PlaybackBar p={playback} count={replayFixes.length} />
