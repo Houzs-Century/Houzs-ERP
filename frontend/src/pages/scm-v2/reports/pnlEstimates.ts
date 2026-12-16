@@ -71,25 +71,25 @@ export function standInText(parts: ReadonlyArray<{ ym: string; sen: number }>): 
 }
 
 type PartsText = (parts: ReadonlyArray<{ ym: string; sen: number }>) => string | null;
-function cellsBy(byMonth: Readonly<Record<string, number>> | undefined, columns: readonly string[], monthsOf: (column: string) => readonly string[], textOf: PartsText): Record<string, string> | undefined {
-  if (!byMonth) return undefined;
+type PartOf = (column: string) => Readonly<Record<string, number>>;
+function cellsBy(columns: readonly string[], partOf: PartOf, textOf: PartsText): Record<string, string> | undefined {
   const out: Record<string, string> = {};
   for (const c of columns) {
-    const text = textOf(monthsOf(c).map((ym) => ({ ym, sen: byMonth[ym] ?? 0 })));
+    const text = textOf(Object.entries(partOf(c)).map(([ym, sen]) => ({ ym, sen })));
     if (text) out[c] = text;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** A Department P&L figure's hover text per column: each column's own months (the Total's, every month).
-    `standIn`: on the commission estimated by its release, the months standing in, else null. */
-export function estimateCells(byMonth: Readonly<Record<string, number>> | undefined, columns: readonly string[], monthsOf: (column: string) => readonly string[], standIn: readonly string[] | null): Record<string, string> | undefined {
-  return cellsBy(byMonth, columns, monthsOf, (parts) => (standIn ? releaseText(parts, standIn) : deptEstimateText(parts)));
+/** A Department P&L figure's hover text per column. `standIn`: on the commission estimated by its
+    release, the months standing in, else null. */
+export function estimateCells(columns: readonly string[], partOf: PartOf, standIn: readonly string[] | null): Record<string, string> | undefined {
+  return cellsBy(columns, partOf, (parts) => (standIn ? releaseText(parts, standIn) : deptEstimateText(parts)));
 }
 
 /** The commission figure on orders' hover text per column, its stand-in bills (standInText). */
-export function standInCells(byMonth: Readonly<Record<string, number>> | undefined, columns: readonly string[], monthsOf: (column: string) => readonly string[]): Record<string, string> | undefined {
-  return cellsBy(byMonth, columns, monthsOf, standInText);
+export function standInCells(columns: readonly string[], partOf: PartOf): Record<string, string> | undefined {
+  return cellsBy(columns, partOf, standInText);
 }
 
 /** What an estimate's line behind a figure says. */

@@ -43,7 +43,7 @@ import { resolveRoles, type AccountRole } from '../../acc/rules';
 import { bucketByWarehouse, foldStockByBucket, foldStockByItem, loadOwnedMovementsUpTo, type OwnedMovement } from '../../acc/stock-close';
 import { loadBooksOpening, type BooksOpening } from '../../acc/books-opening';
 import { codesUnder, type LaidNode, type ReportKey } from '../../acc/report-layout';
-import { PERFORMANCE_GROUPS, type PerfLine, type PerfOrder, type PerformanceSettings } from '../../acc/performance-pnl';
+import { PERFORMANCE_GROUPS, type PerfLine, type PerformanceSettings } from '../../acc/performance-pnl';
 import { monthFigures, sortedMonths, type ForecastAccount, type ForecastGrid, type SupplierGrid } from '../shared/forecast-pnl';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
@@ -51,7 +51,7 @@ import { buildBalanceSheet, buildPnl, loadAccounts, sectionResolver, sumGlRows, 
 import type { CardPayoutFacts } from '../../acc/card-in-bank';
 import type { OrderPaymentFacts } from '../../acc/order-payment-kind';
 import { buildReceiptsPayments, rpDbSources, supplierVouchersOf, type RpGlLine, type RpSources, type RpSplit, type RpTotals } from './accounting-rp';
-import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload } from './accounting-performance';
+import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload, type WindowOrder } from './accounting-performance';
 import type { CommissionFacts } from '../../acc/performance-commission';
 import { loadForecastAccounts, loadGrid } from './accounting-forecast';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
@@ -146,7 +146,7 @@ type Preload = {
   purchaseAccountsOf: Map<CostGroupKey, Set<string>>;
   categoryOfItem: Map<string, string | null>;
   compareAccounts: CompareAccounts;
-  perf: { settings: PerformanceSettings; orders: PerfOrder[]; lines: PerfLine[]; rateAccount: { code: string; name: string } | null; commission: CommissionFacts | null };
+  perf: { settings: PerformanceSettings; orders: WindowOrder[]; lines: PerfLine[]; rateAccount: { code: string; name: string } | null; commission: CommissionFacts | null };
   rp: { moneyAccounts: Array<{ code: string; name: string }>; splits: Map<string, RpSplit[]>; acquirerTransits: string[]; cardPayouts: CardPayoutFacts; orderPayments: OrderPaymentFacts };
 };
 
