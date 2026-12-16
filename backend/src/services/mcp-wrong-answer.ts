@@ -333,7 +333,7 @@ export async function reportWrongAnswer(deps: WrongAnswerDeps, args: Record<stri
   try {
     const res = await deps.fetch(req.url, { ...req.init, signal: AbortSignal.timeout(20_000) });
     hubStatus = res.status;
-    const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
+    const body = (await res.json()) as { code?: unknown } | null;
     if (res.ok && typeof body?.code === "string") code = body.code.slice(0, 40);
   } catch (e) {
     console.warn("[mcp] report_wrong_answer: hub unreachable:", scrubSecrets(e instanceof Error ? e.message : String(e), 200));
