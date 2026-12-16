@@ -8,7 +8,7 @@ import { isDsBatch, pieceNumberLabel, type DeadPiece, type DsTag } from '../../.
 
 const piece = (over: Partial<DeadPiece>): DeadPiece => ({
   key: 'k', warehouseId: 'W1', warehouseCode: 'BALAKONG', itemCode: 'CODY-(Q)', variantKey: '', productName: 'Cody', category: 'BEDFRAME',
-  batchNo: 'HC-PO-1', qty: 1, unitCostSen: 45000, receivedAt: null, idleDays: 120, racks: ['L8.2'], consignment: false, acOpening: false, noVariant: false,
+  batchNo: 'HC-PO-1', qty: 1, unitCostSen: 45000, receivedAt: null, idleDays: 120, racks: ['L8.2'], consignment: false, acOpening: false, noVariant: false, dsFirst: true,
   why: [], firstSeen: null, wanted: [], ...over,
 });
 

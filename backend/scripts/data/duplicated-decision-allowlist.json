@@ -2079,6 +2079,11 @@
       "check": "D2",
       "key": "DEPTH,DIVANHEIGHT,GAP,LEGHEIGHT,SEATHEIGHT,SEATSIZE,SOFALEGHEIGHT,TOTALHEIGHT ~ DIVANHEIGHT,GAP,LEGHEIGHT,SEATHEIGHT,SEATSIZE,SIZE,SOFALEGHEIGHT,TOTALHEIGHT",
       "why": "TWO QUESTIONS: variant-key-label.ts INCH_AXES is which axes print with an inch mark; ds-variant-rows.ts is the DS sticker's row list, which adds the mattress SIZE row and has no DEPTH row. Display only; a divergence drops an inch mark on a label."
+    },
+    {
+      "check": "D1",
+      "key": "CANCELLED,DRAFT,RECEIVED|backend/src/scm/lib/grn-scan-match.ts backend/src/scm/lib/unowned-incoming-cover.ts",
+      "why": "TWO QUESTIONS: grn-scan-match PO_STATUS_WHY is the wording a scan shows for a PO it will not receive against; unowned-incoming-cover LIVE_PO_DEAD mirrors MRP's PO_DEAD_OR_FULLY_RECEIVED_SQL (a PO that brings no more stock). Same three states today by coincidence; a divergence changes a message, not the MRP cover, which is pinned to MRP by mrp.free-supply-matrix tests."
     }
   ]
 }

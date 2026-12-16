@@ -3,7 +3,7 @@ import { loadShippedButOpenUnits, withoutShippedUnits } from './shipped-open-lot
 import { canonicalVariantKey } from '../shared';
 import { computeMrp, mrpStockAssignment, type MrpResult, type MrpStockBind } from '../routes/mrp';
 import { sofaSetKey } from '../shared/sofa-set-identity';
-import { isHardBoundLine } from './so-stock-allocation';
+import { isHardBoundLine, isOwnPoOnlyLine } from './so-stock-allocation';
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { distributeAssignedToLots } from './inventory-movements';
 import { fillStockAgainstDemand, locationKindOf } from './procurement-period';
@@ -53,6 +53,7 @@ export function shortagesFromMrp(mrp: MrpResult, includeUndated: boolean): { sku
   const rowInfo = new Map<string, SkuRowInfo>();
   for (const s of mrp.skus) {
     if (!s.warehouseId || (s.category ?? '').toUpperCase() === 'SOFA' || s.shortage <= 0) continue;
+    if (isOwnPoOnlyLine(HARD_BOUND_COMPANY_ID, s.category)) continue;
     const lines: ShortLine[] = s.lines
       .filter((l) => l.shortageQty > 0 && keep(l.deliveryDate))
       .map((l) => ({ soItemId: l.soItemId, soDocNo: l.soDocNo, deliveryDate: l.deliveryDate, shortageQty: l.shortageQty }));
