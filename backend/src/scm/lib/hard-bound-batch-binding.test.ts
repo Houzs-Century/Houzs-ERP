@@ -3,7 +3,7 @@ import { bindHardBoundBatches, batchColumnTarget, freeBatchKey, migratedReceipts
 
 const line = (id: string, over: Partial<BindLine> = {}): BindLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: 'fabriccode=red', warehouseId: 'W1',
-  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, migratedQty: 0, migratedBatch: null, ...over,
+  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, migratedQty: 0, migratedBatch: null, ownPoOnly: false, ...over,
 });
 const lot = (batchNo: string, qty: number, over: Partial<BatchLot> = {}): BatchLot => ({
   warehouseId: 'W1', itemCode: 'BF', variantKey: 'fabriccode=red', batchNo, qty, receivedAt: '2026-10-01', ...over,
@@ -90,6 +90,13 @@ describe('soft binding: stock-ins with no PO are pooled', () => {
   test('an un-batched adjustment lot with the line variant binds it, column null', () => {
     const out = bindHardBoundBatches({ lines: [line('a')], lots: [lot('', 1, { batchNo: null })], freeCap: new Map(), poBatches: new Set() });
     expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: null, via: 'free' });
+  });
+  test('Houzs dining (ownPoOnly) takes no pooled lot, only its own batch (owner 2026-12-16)', () => {
+    const out = bindHardBoundBatches({
+      lines: [line('d', { need: 2, ownBatches: ['PO-OWN'], ownPoOnly: true })],
+      lots: [lot('', 5, { batchNo: null }), lot('PO-OWN', 1)], freeCap: new Map(), poBatches: new Set(['PO-OWN']),
+    });
+    expect(out.get('d')).toEqual({ qtyReady: 1, batchNo: 'PO-OWN', via: 'own' });
   });
   test('the same lot with a blank variant does not', () => {
     const out = bindHardBoundBatches({ lines: [line('a', { variantKey: '' })], lots: [lot('', 1, { batchNo: null, variantKey: '' })], freeCap: new Map(), poBatches: new Set() });

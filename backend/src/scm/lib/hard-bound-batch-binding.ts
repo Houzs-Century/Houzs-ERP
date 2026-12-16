@@ -78,6 +78,8 @@ export type BindLine = {
   poQty: number;
   migratedQty: number;
   migratedBatch: string | null;
+  /** Houzs dining (isOwnPoOnlyLine): no pool at all, own batch only. */
+  ownPoOnly: boolean;
 };
 
 export type BatchLot = {
@@ -206,7 +208,7 @@ export function bindHardBoundBatches(input: {
     if (mig > 0) { got += mig; first ??= line.migratedBatch; }
     out.set(line.id, { qtyReady: got, batchNo: first, via: got > 0 ? 'own' : null });
     const blocked = Math.max(0, Number(line.poQty) || 0) + got;
-    poolLeft.set(line.id, Math.max(0, line.need - Math.min(blocked, line.need)));
+    poolLeft.set(line.id, line.ownPoOnly ? 0 : Math.max(0, line.need - Math.min(blocked, line.need)));
   }
 
   const drawPool = (line: BindLine, want: number, only: string | undefined): { took: number; first: string | null | undefined } => {

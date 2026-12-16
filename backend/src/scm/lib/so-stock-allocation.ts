@@ -136,6 +136,16 @@ export function isBoundLineForCompany(
   return false;
 }
 
+/** Owner ruling 2026-12-16: Houzs DINING is pure hard binding. It covers only
+ *  from its own PO line: never free on-hand stock, never a stock PO. The other
+ *  Houzs bound groups keep the soft binding; 2990 dining is unchanged. */
+export function isOwnPoOnlyLine(
+  companyId: number | null | undefined,
+  itemGroup: string | null | undefined,
+): boolean {
+  return companyId === HARD_BOUND_COMPANY_ID && (itemGroup ?? '').toLowerCase() === 'dining';
+}
+
 /* The company whose bound groups are EXCLUSIVELY PO-bound (owner, ruled three
    times — 2026-08-10, 2026-08-29, 2026-08-30 "他明明都没有 PO,怎么会 ready 呢
    …它一定是根据 PO…Company 1 跟 Company 2 机制是不一样的"): a company-1
@@ -690,6 +700,7 @@ async function runSoStockAllocation(
               poQty: inputs.poToArriveBySoItem.get(n.id) ?? 0,
               migratedQty: inputs.migratedBySoItem.get(n.id)?.qty ?? 0,
               migratedBatch: inputs.migratedBySoItem.get(n.id)?.poNumber ?? null,
+              ownPoOnly: isOwnPoOnlyLine(companyByDoc.get(n.doc_no), n.group),
             };
           }),
         lots: inputs.lots,

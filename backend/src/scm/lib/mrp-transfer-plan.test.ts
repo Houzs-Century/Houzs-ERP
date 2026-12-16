@@ -223,6 +223,15 @@ describe('shortagesFromMrp', () => {
     expect(sofa).toHaveLength(1);
     expect(sofa[0]).toMatchObject({ anchorBatch: 'HC-PO-X', modules: [{ soItemId: 'm2' }] });
   });
+
+  it('offers no transfer for a dining row: Houzs dining covers only from its own PO (owner 2026-12-16)', () => {
+    const mrp = fakeMrp({
+      skus: [{ warehouseId: 'SRW', itemCode: 'AN-DINING LEG', variantKey: '', category: 'DINING', shortage: 1, description: 'Leg', variantLabel: null,
+        lines: [{ soItemId: 'd', soDocNo: 'S3', deliveryDate: '2026-12-20', shortageQty: 1 }] }],
+      sofaSets: [],
+    });
+    expect(shortagesFromMrp(mrp, false).skus).toEqual([]);
+  });
 });
 
 describe('approve: re-checked server-side', () => {
