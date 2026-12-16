@@ -475,6 +475,7 @@ export function staleFields(was: Record<string, string>, now: Record<string, str
   return [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((k) => was[k] !== now[k]);
 }
 
+/** One proposed route write. minTier "high" lets a tool raise the call to high (in-app Approve and the module's high-risk switch); it never lowers one, and any other value is ignored. */
 export type RouteWriteRequest = {
   method: string;
   path: string;
@@ -482,7 +483,6 @@ export type RouteWriteRequest = {
   company: string | null;
   beforePath: string | null;
   title: string | null;
-  /** A tool may raise a call to high (in-app Approve and the module's high-risk switch); it can never lower one. Any other value is ignored. */
   minTier?: "high";
 };
 
