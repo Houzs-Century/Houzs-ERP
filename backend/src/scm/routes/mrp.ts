@@ -1640,7 +1640,7 @@ mrp.get('/', async (c) => {
       return [] as string[];
     });
     if (isDefaultMrpView(catFilter, whFilter, includeUndated)) {
-      const snap = await readMrpSnapshot(sb, companyId);
+      const snap = await readMrpSnapshot(sb, c.env.POD_BUCKET ?? null, companyId);
       if (snap) return c.json({ ...snap.result, holdSoDocNos, computedAt: snap.computedAt, stored: true });
     }
     const result = await computeMrp(sb, { catFilter, whFilter, includeUndated, companyId, leadBuffers: await loadLeadBuffers(c.env.DB), nettingCheck: c.req.query('nettingCheck') === '1' });
