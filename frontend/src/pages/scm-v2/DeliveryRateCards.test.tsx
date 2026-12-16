@@ -71,10 +71,10 @@ const mount = () => render(
 );
 
 describe('Carriers & Rates', () => {
-  it('names the list 3PL Companies, and New 3PL Company opens the 3PL Companies page instead of a drawer', async () => {
+  it('names the list 3PL Companies, and the 3PL Companies button opens the 3PL Companies page instead of a drawer', async () => {
     mount();
     expect(await screen.findByRole('complementary', { name: '3PL Companies' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'New 3PL Company' }));
+    fireEvent.click(screen.getByRole('button', { name: '3PL Companies' }));
     expect(await screen.findByText('3PL COMPANIES PAGE')).toBeTruthy();
   });
 
