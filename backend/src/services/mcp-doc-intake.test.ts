@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DocRead } from "./mcp-get-document";
 import type { RouteOut, RouteWriteRequest } from "./mcp-route-writes";
-import { draftFromDocument, grnRequest, proposeFromDocument, purchaseInvoiceRequest, toSen, ymd } from "./mcp-doc-intake";
+import { draftFromDocument, grnRequest, nameTokens, proposeFromDocument, purchaseInvoiceRequest, supplierMatches, toSen, ymd } from "./mcp-doc-intake";
 
 const PO = {
   purchaseOrder: { id: "po-uuid-1", po_number: "ZZTEST-PO-0001", supplier_id: "sup-1", supplier: { id: "sup-1", code: "ZZS01", name: "ZZTEST Foam Supplier" } },
@@ -30,6 +30,26 @@ describe("reading what was printed", () => {
     expect(toSen("RM 1,234.50")).toBe(123450);
     expect(toSen(-1)).toBeNull();
     expect(toSen("abc")).toBeNull();
+  });
+});
+
+describe("the printed supplier", () => {
+  const sup = { code: "ZZS01", name: "ZZTEST Foam Supplier Sdn. Bhd." };
+  it("matches the code, or the name as whole words, punctuation and Sdn Bhd ignored", () => {
+    expect(nameTokens("ZZTEST Foam Supplier Sdn. Bhd.")).toEqual(["zztest", "foam", "supplier"]);
+    expect(supplierMatches("zzs01", sup)).toBe(true);
+    expect(supplierMatches("ZZTEST FOAM SUPPLIER SDN BHD", sup)).toBe(true);
+    expect(supplierMatches("ZZTEST Foam", sup)).toBe(true);
+    expect(supplierMatches("ZZTEST Foam Supplier (M) Sdn Bhd, Johor", sup)).toBe(true);
+    expect(supplierMatches("ZZTEST Fabric Supplier", sup)).toBe(false);
+    expect(supplierMatches("ZZTEST Foam Supplier Sdn Bhd Johor", sup)).toBe(true);
+  });
+  it("never a stray substring or a short word", () => {
+    expect(supplierMatches("a", sup)).toBe(false);
+    expect(supplierMatches("oam", sup)).toBe(false);
+    expect(supplierMatches("Foa", sup)).toBe(false);
+    expect(supplierMatches("Sdn Bhd", sup)).toBe(false);
+    expect(supplierMatches("Supplierx", sup)).toBe(false);
   });
 });
 
@@ -133,6 +153,14 @@ describe("supplier DO -> DRAFT GRN", () => {
     expect(out.status).toBe(422);
     expect(JSON.parse(out.text).draft.unmatched).toEqual(["line 1: ZZ-FOAM-A: 7 delivered but only 6 still to receive on ZZTEST-PO-0001"]);
     expect(propose).not.toHaveBeenCalled();
+  });
+
+  it("PO prices hidden from the person: says so plainly instead of pricing the receipt at 0", async () => {
+    const hidden = { ...PO, items: PO.items.map(({ unit_price_sen: _p, ...rest }) => rest) };
+    const read = async (path: string): Promise<DocRead> => (path.endsWith("ZZTEST-PO-0001") ? { ok: true, status: 200, value: hidden } : { ok: false, status: 404, message: "", note: "" });
+    const d = await draftFromDocument(read, DO);
+    expect(d.ok && d.draft.ready).toBe(false);
+    expect(d.ok && d.draft.unmatched[0]).toBe("line 1: you can't see the prices on ZZTEST-PO-0001, so the receipt cannot be priced: ask someone who can see purchase prices to do this one");
   });
 
   it("a ready DO goes to propose as the GRN request", async () => {

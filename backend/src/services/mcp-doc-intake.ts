@@ -58,12 +58,28 @@ async function readPo(read: Read, poNo: string): Promise<{ po: Obj; supplier: Ob
   return { po, supplier: obj(po.supplier), items: arr(v.items) };
 }
 
-function supplierMatches(printed: string, sup: Obj): boolean {
-  const p = lc(printed);
-  if (!p) return false;
-  const code = lc(sup.code);
-  const name = lc(sup.name);
-  return p === code || p === name || (name.length >= 4 && (p.includes(name) || name.includes(p)));
+const COMPANY_WORDS = new Set(["sdn", "bhd", "berhad", "plt", "ltd", "co", "enterprise", "trading"]);
+
+/** A supplier name as words: lower case, punctuation dropped, company-form words (Sdn Bhd, Berhad, PLT...) left out. */
+export function nameTokens(v: unknown): string[] {
+  return lc(v)
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((t) => t && !COMPANY_WORDS.has(t));
+}
+
+const runIn = (needle: string[], hay: string[]): boolean => needle.length > 0 && hay.some((_, i) => needle.every((t, j) => hay[i + j] === t));
+
+/** Is the printed supplier the PO's supplier: its code exactly, or its name as whole words (at least 4 letters), never a stray substring. */
+export function supplierMatches(printed: string, sup: { code?: unknown; name?: unknown }): boolean {
+  if (!s(printed)) return false;
+  if (s(sup.code) && lc(printed) === lc(sup.code)) return true;
+  const p = nameTokens(printed);
+  const n = nameTokens(sup.name);
+  if (!p.length || !n.length) return false;
+  const shorter = p.length <= n.length ? p : n;
+  if (shorter.join(" ").length < 4) return false;
+  return runIn(p, n) || runIn(n, p);
 }
 
 function lineOnPo(items: Obj[], code: string, description: string): Obj | null {
@@ -120,7 +136,8 @@ export async function draftFromDocument(read: Read, args: Obj): Promise<{ ok: tr
       const left = hit ? Number(hit.qty ?? 0) - Number(hit.received_qty ?? 0) : 0;
       if (!hit) line.problem = `${code || description} is not a line on ${draft.po.matched.poNumber}`;
       else if (!isInvoice && qty > left) line.problem = `${s(hit.item_code)}: ${qty} delivered but only ${Math.max(0, left)} still to receive on ${draft.po.matched.poNumber}`;
-      else line.matched = { materialKind: s(hit.material_kind), itemCode: s(hit.item_code), materialName: s(hit.material_name) || s(hit.description), poItemId: s(hit.id), supplierSku: s(hit.supplier_sku), poUnitPriceSen: Number(hit.unit_price_sen ?? 0) };
+      else if (!isInvoice && (typeof hit.unit_price_sen !== "number" || !Number.isFinite(hit.unit_price_sen))) line.problem = `you can't see the prices on ${draft.po.matched.poNumber}, so the receipt cannot be priced: ask someone who can see purchase prices to do this one`;
+      else line.matched = { materialKind: s(hit.material_kind), itemCode: s(hit.item_code), materialName: s(hit.material_name) || s(hit.description), poItemId: s(hit.id), supplierSku: s(hit.supplier_sku), poUnitPriceSen: isInvoice ? 0 : Number(hit.unit_price_sen) };
     } else line.problem = "no purchase order to match against";
     if (line.problem) draft.unmatched.push(`line ${line.line}: ${line.problem}`);
     draft.lines.push(line);
