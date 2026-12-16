@@ -93,6 +93,10 @@ import { isReadExtraTool, READ_EXTRA_TOOLS, runReadExtra } from "../services/mcp
 import { gapsSinceArg, SINCE_PROP } from "../services/mcp-data-gaps";
 import { assrCustomerCopyPdf } from "../services/mcp-assr-pdf";
 import { ROUTE_KIND } from "../services/mcp-inner";
+import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANSWER_TOOL, type HubConfig } from "../services/mcp-wrong-answer";
+import { feedbackStore } from "../services/mcp-store";
+import { GLOSSARY } from "../services/mcp-howto-glossary";
+import { defaultCompanyCodeForHost } from "../middleware/companyContext";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -278,6 +282,7 @@ Two companies share the ERP: HOUZS (default) and 2990 (the 2990's POS). Pass com
 Money in the ERP is integer sen (RM x 100) unless a field says RM. Dates are Malaysia time.
 If a call says "not available to your role" or "You don't have permission", tell the person they do not have permission for that data.
 ACTIONS: every change goes propose -> the person confirms -> confirm_action, and runs as the signed-in person with exactly their ERP permissions, logged under their name. Meetings, email, Mail Center replies and service-case notes: propose_meeting, propose_email, propose_mail_reply, propose_note. Any other ERP change: a named tool when one fits (propose_so_update, propose_production_date, propose_customer_price, propose_service_case_update, propose_delivery_planning, propose_do_confirm, propose_po_supplier_date), else propose_change {method, path, body} with the route's real path and only the fields it reads. APPROVALS: pending_approvals lists what waits for the person's decision (SO / PO cancel requests and amendments, announcements, HR penalties, sales change requests, backdated payments, mail address requests); approve / reject {kind, id, reason} prepare one decision the same way. Show the person the summary word for word (every field before -> after) and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. A high-risk change (cancel, void, money, users and access, mass send) is not finished from the chat: confirm_action puts it on the person's approval list in the ERP, where they press Approve themselves. Nothing is ever deleted or removed through the connector. Sign-in, the connector's own settings, webhooks, public links and file uploads are never possible. If a tool says a change is switched off, tell them their admin has not turned it on.
+WRONG NUMBER: when the person says a number they see in the ERP disagrees with a number you gave, call report_wrong_answer {question, mcp_value, staff_value, metric_id?, call_id?, note?} once. It files an IT ticket (no confirmation needed, nothing in the ERP changes); tell them the ticket number it returns. If it says IT must set the hub key, tell them exactly that.
 ${HOWTO_INSTRUCTIONS}
 ${SCREEN_INSTRUCTIONS}`;
 
@@ -500,6 +505,7 @@ export const MCP_TOOLS = [
   ...HOWTO_TOOLS,
   ...SCREEN_TOOLS,
   SHOW_ME_TOOL,
+  WRONG_ANSWER_TOOL,
 ];
 
 /** Who an in-process read runs for: the Worker env, its execution context and the public origin links are built on. */
@@ -1193,6 +1199,8 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   let result: ToolResult;
   let image: ImageItem | null = null;
   let attached: Attached = [];
+  let question: string | null = null;
+  let metricIds: string[] | null = null;
   const company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
@@ -1282,6 +1290,12 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       result = text(o.text, o.isError);
       ({ status, note } = o);
       target = tag + o.target;
+    } else if (name === WRONG_ANSWER_TOOL.name) {
+      const o = await wrongAnswerTool(c, id, args, company);
+      result = o.structured && o.ok ? text(JSON.stringify({ message: o.text, ...o.structured })) : text(o.text, !o.ok);
+      ({ status, note, target } = o);
+      question = o.questionRedacted;
+      metricIds = o.metricIds;
     } else if (name === "confirm_action" || name === "cancel_action") {
       const o = name === "confirm_action" ? await confirmTool(c, id, token, String(args.confirmationId ?? "").trim()) : await cancelTool(c, id, String(args.confirmationId ?? "").trim());
       ({ result, status, note } = o);
@@ -1342,7 +1356,10 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   }
   if (status !== 429) await chargeExtraReads(c.env.DB, personSubject(id.user.id), t0, (innerReads.get(c) ?? 0) - readsBefore);
   result = withDataNotice(withStructured(name, result));
-  const done = logCall(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0 });
+  const done = logCall(c.env.DB, {
+    tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0,
+    questionRedacted: question ?? (questionOf(args) || null), metricIds, errorClass: errorClassOf(status, !result.isError, note), clientVersion: clientVersionOf(c.req.header("user-agent")),
+  });
   try {
     c.executionCtx.waitUntil(done);
   } catch {
@@ -1351,6 +1368,59 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   const extra: Attached = result.isError ? [] : [...(image ? [image] : []), ...attached];
   return extra.length ? { ...result, content: [...result.content, ...extra] } : result;
 }
+
+/** The company whose hub key files the person's tickets, picked the way middleware/companyContext.ts picks the active company for an inner call. */
+export async function reporterCompany(db: Env["DB"], userId: number, pick: string | null, host: string): Promise<string | null> {
+  const cos = (await db.prepare("SELECT id, code FROM companies WHERE is_active = 1 ORDER BY id").all<{ id: number | string; code: string }>()).results;
+  if (!cos.length) return null;
+  let allowed = cos;
+  if (cos.length > 1) {
+    const grants = (await db.prepare("SELECT company_id FROM user_companies WHERE user_id = ?").bind(userId).all<{ company_id: number | string }>()).results;
+    const ids = new Set(grants.map((g) => Number(g.company_id)));
+    allowed = cos.filter((co) => ids.has(Number(co.id)));
+  }
+  if (!allowed.length) return null;
+  const want = (pick ?? "").trim().toLowerCase();
+  const chosen =
+    (want ? allowed.find((co) => co.code.toLowerCase() === want || String(co.id) === want) : undefined) ??
+    allowed.find((co) => co.code === defaultCompanyCodeForHost(host)) ??
+    allowed[0];
+  return String(chosen.code);
+}
+
+/** The hub address and this company's hub key, resolved exactly as routes/itSupport.ts does; null while either is unset. */
+export function hubConfigFor(env: Env, companyCode: string | null): HubConfig | null {
+  const base = (env.IT_HUB_URL ?? "").trim().replace(/\/+$/, "");
+  const secret = companyCode && /^[A-Z0-9]{2,12}$/.test(companyCode) ? (env as unknown as Record<string, unknown>)[`IT_HUB_API_KEY_${companyCode}`] : undefined;
+  const key = typeof secret === "string" ? secret.trim() : "";
+  return base && key ? { base, key } : null;
+}
+
+const glossaryDefinition = (metricId: string): string | null => {
+  const k = metricId.trim().toLowerCase().replace(/[_.]+/g, " ");
+  const t = GLOSSARY.find((g) => g.term.toLowerCase() === k || g.aliases.some((a) => a.toLowerCase() === k));
+  return t ? t.definition.slice(0, 500) : null;
+};
+
+async function wrongAnswerTool(c: Context<HonoEnv>, id: Identity, args: Record<string, unknown>, company: string | null) {
+  const u = id.user;
+  const code = await reporterCompany(c.env.DB, u.id, company, new URL(originOf(c)).host);
+  return reportWrongAnswer(
+    {
+      reporter: { id: String(u.id), reporterId: String(u.id), name: u.name?.trim() || u.email, email: u.email, company: code ?? "", department: u.department_name ?? null },
+      hub: hubConfigFor(c.env, code),
+      store: feedbackStore(c.env.DB, code),
+      fetch: (input, init) => fetch(input, init),
+      now: new Date(),
+      mcpVersion: SERVER_INFO.version,
+      newId: () => `mcpf_${randomId()}`,
+      metricDefinition: glossaryDefinition,
+    },
+    args,
+  );
+}
+
+const randomId = (): string => crypto.randomUUID().replace(/-/g, "").slice(0, 20);
 
 async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: RpcReq): Promise<unknown> {
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: m.id ?? null, result });

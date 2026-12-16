@@ -43,6 +43,8 @@ import mcpAdminRoutes from "./routes/mcpAdmin";
 import mcpRecordReads from "./routes/mcpRecordReads";
 import { mcpBriefPublic } from "./routes/mcpBrief";
 import { runAlerts, runBriefs } from "./services/mcp-proactive-run";
+import { purgeOldQuestions } from "./services/mcp-store";
+import { QUESTION_RETENTION_DAYS } from "./services/mcp-wrong-answer";
 import meetings, { publicMeetings } from "./routes/meetings";
 import { MEETINGS_DIRECTORY_JOB, pushMeetingsDirectory } from "./services/meetingsDirectory";
 import { sendAiUsageToHub } from "./services/aiUsageHub";
@@ -736,6 +738,7 @@ export default {
           .then((r) => { if (r.sent || r.failed) console.log(`[cron mcp-alerts] ${JSON.stringify(r)}`); })
           .catch((e) => console.error("[cron mcp-alerts]", e))
       );
+      ctx.waitUntil(purgeOldQuestions(env.DB, QUESTION_RETENTION_DAYS, event.scheduledTime));
       ctx.waitUntil(
         track("hr-auto-clockout", () => runAutoClockOut(env))
           .then((r) => {

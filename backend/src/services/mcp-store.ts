@@ -7,6 +7,7 @@
 // Tokens are stored as SHA-256 hashes only.
 // ---------------------------------------------------------------------------
 import type { Env } from "../types";
+import type { FeedbackStore } from "./mcp-wrong-answer";
 
 type Db = Env["DB"];
 
@@ -309,15 +310,24 @@ export async function revokeUserTokens(db: Db, userId: number): Promise<number> 
 
 export async function logCall(
   db: Db,
-  c: { tokenId: string; userId: number; clientId: string; tool: string; target: string; status: number; ok: boolean; note: string; ms: number },
+  c: {
+    tokenId: string; userId: number; clientId: string; tool: string; target: string; status: number; ok: boolean; note: string; ms: number;
+    questionRedacted?: string | null; metricIds?: string[] | null; errorClass?: string | null; clientVersion?: string | null;
+  },
 ): Promise<void> {
   try {
+    const metrics = (c.metricIds ?? []).map((m) => m.replace(/,/g, "").slice(0, 80)).filter(Boolean).slice(0, 20);
     await db
       .prepare(
-        `INSERT INTO mcp_calls (id, token_id, user_id, client_id, tool, target, status, ok, note, ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO mcp_calls (id, token_id, user_id, client_id, tool, target, status, ok, note, ms, created_at,
+           question_redacted, metric_ids, error_class, client_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, string_to_array(?, ','), ?, ?)`,
       )
-      .bind(`mcpl_${randomToken(12)}`, c.tokenId, c.userId, c.clientId, c.tool, c.target.slice(0, 500), c.status, c.ok ? 1 : 0, c.note.slice(0, 300), c.ms, new Date().toISOString())
+      .bind(
+        `mcpl_${randomToken(12)}`, c.tokenId, c.userId, c.clientId, c.tool, c.target.slice(0, 500), c.status, c.ok ? 1 : 0, c.note.slice(0, 300), c.ms, new Date().toISOString(),
+        c.questionRedacted ? c.questionRedacted.slice(0, 300) : null, metrics.length ? metrics.join(",") : null,
+        c.errorClass ? c.errorClass.slice(0, 40) : null, c.clientVersion ? c.clientVersion.slice(0, 80) : null,
+      )
       .run();
   } catch (e) {
     console.warn("[mcp] call log failed:", e instanceof Error ? e.message : String(e));
@@ -530,4 +540,51 @@ export async function confirmedLastDay(db: Db, userId: number): Promise<number> 
     .bind(userId, new Date(Date.now() - 24 * 3600_000).toISOString())
     .first<Record<string, unknown>>();
   return Number(str(r ?? {}, "n") || 0);
+}
+
+
+/** Clears question_redacted on calls older than `days` (owner default 180). The call row stays. Bounded; never throws. */
+export async function purgeOldQuestions(db: Db, days: number, nowMs: number, limit = 5000): Promise<number> {
+  try {
+    const r = await db
+      .prepare(
+        `UPDATE mcp_calls SET question_redacted = NULL
+         WHERE id IN (SELECT id FROM mcp_calls WHERE question_redacted IS NOT NULL AND created_at < ? LIMIT ?) RETURNING id`,
+      )
+      .bind(new Date(nowMs - days * 86_400_000).toISOString(), limit)
+      .all();
+    return r.results.length;
+  } catch (e) {
+    console.warn("[mcp] question purge failed:", e instanceof Error ? e.message : String(e));
+    return 0;
+  }
+}
+
+/** mcp_feedback for services/mcp-wrong-answer.ts: count, an earlier filed report, insert. */
+export function feedbackStore(db: Db, companyCode: string | null): FeedbackStore {
+  return {
+    async countRecent(staffId) {
+      const r = await db
+        .prepare("SELECT COUNT(*) AS n FROM mcp_feedback WHERE staff_id = ? AND created_at > ?")
+        .bind(Number(staffId), new Date(Date.now() - 86_400_000).toISOString())
+        .first<Record<string, unknown>>();
+      return Number(r?.n ?? 0);
+    },
+    async findFiled(key) {
+      const r = await db
+        .prepare("SELECT hub_ticket_code FROM mcp_feedback WHERE idempotency_key = ? AND hub_ticket_code IS NOT NULL ORDER BY created_at DESC LIMIT 1")
+        .bind(key)
+        .first<Record<string, unknown>>();
+      return r ? { hubTicketCode: str(r, "hub_ticket_code") } : null;
+    },
+    async insert(f) {
+      await db
+        .prepare(
+          `INSERT INTO mcp_feedback (id, call_id, kind, metric_id, mcp_value, staff_value, staff_id, company_code, idempotency_key, hub_ticket_code, status, question_redacted, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(f.id, f.callId, f.kind, f.metricId, f.mcpValue, f.staffValue, Number(f.staffId), companyCode, f.idempotencyKey, f.hubTicketCode, f.status, f.questionRedacted || null, new Date().toISOString())
+        .run();
+    },
+  };
 }
