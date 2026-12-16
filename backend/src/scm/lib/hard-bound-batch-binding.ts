@@ -78,7 +78,6 @@ export type BindLine = {
   poQty: number;
   migratedQty: number;
   migratedBatch: string | null;
-  /** Houzs dining (isOwnPoOnlyLine): no pool at all, own batch only. */
   ownPoOnly: boolean;
 };
 

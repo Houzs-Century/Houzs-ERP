@@ -779,8 +779,8 @@ export async function computeMrp(
   const boundCodes = new Set(demandActive.filter((d) => boundLine(d)).map((d) => d.item_code));
   const stockPoCandidate = (r: PoLineRow): boolean =>
     houzsCompany && realPoRows.has(r) && !!r.id && !r.so_item_id && boundCodes.has(r.item_code)
-    && !!r.po && !PO_DEAD.has(r.po.status) && (r.qty ?? 0) - (r.received_qty ?? 0) > 0;
-  const sliceClaimed = houzsCompany && companyId != null
+    && !!r.po && !PO_DEAD.has(r.po.status) && r.qty - (r.received_qty ?? 0) > 0;
+  const sliceClaimed = companyId === HARD_BOUND_COMPANY_ID
     ? await loadSliceClaimedPoLines(sb, companyId, [...realPoRows].filter(stockPoCandidate).map((r) => String(r.id)))
     : new Set<string>();
   const poRaisedFor = new Map<string, Set<string>>();

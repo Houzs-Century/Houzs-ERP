@@ -103,7 +103,7 @@ export function coverUnownedFromStockPos(lines: readonly UnownedLine[], supply: 
     const pick = candidates
       .filter(fits)
       .map((po) => unit.flatMap((l) => byKey.get(matchKey(l.warehouseId, l.itemCode, l.variantKey)!) ?? []).filter((s) => s.poNumber === po).sort(byEta).at(-1)!)
-      .sort(byEta)[0];
+      .sort(byEta).at(0);
     if (!pick) continue;
     for (const l of unit) {
       let need = l.need;
