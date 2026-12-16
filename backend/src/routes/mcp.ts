@@ -1440,7 +1440,7 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
       {
         const sw = await actionSwitches(c.env.DB);
         const mods = await moduleSwitches(c.env.DB, WRITE_MODULES);
-        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
+        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw, TOOL_REGISTRY.isWrite).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
       }
     case "tools/call":
       return reply(await callTool(c, id, token, String(m.params?.name ?? ""), (m.params?.arguments as Record<string, unknown> | undefined) ?? {}));

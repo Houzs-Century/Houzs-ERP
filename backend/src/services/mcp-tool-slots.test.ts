@@ -117,3 +117,17 @@ describe("sqlRead only for the proactive and quality areas", () => {
     expect([...SQL_READ_AREAS].sort()).toEqual(["proactive", "quality"]);
   });
 });
+
+describe("a slot tool that writes is listed only while the master switch is on, as confirm_action is", () => {
+  it("master off hides it; master on lists it; a read-only slot tool is listed either way", async () => {
+    const { visibleTools } = await import("./mcp-round4c");
+    const reg = toolRegistry([]);
+    reg.scoped("write").tool({ name: "zztest_propose_thing", description: "ZZTEST", inputSchema: { type: "object" }, annotations: { readOnlyHint: false, openWorldHint: false } }, ok);
+    reg.scoped("quality").tool({ name: "zztest_read_thing", description: "ZZTEST", inputSchema: { type: "object" }, annotations: { readOnlyHint: true, openWorldHint: false } }, ok);
+    const user = { id: 9, permissions: ["*"], permissions_set: new Set(["*"]), page_access: {} } as unknown as Parameters<typeof visibleTools>[1];
+    const names = (master: boolean) => visibleTools(reg.tools, user, { master, mail_reply: false, note: false }, reg.isWrite).map((t) => t.name);
+    expect(names(false)).toEqual(["zztest_read_thing"]);
+    expect(names(true)).toEqual(["zztest_propose_thing", "zztest_read_thing"]);
+    expect(TOOL_REGISTRY.tools.filter((t) => t.annotations.readOnlyHint === false).every((t) => TOOL_REGISTRY.isWrite(t.name))).toBe(true);
+  });
+});
