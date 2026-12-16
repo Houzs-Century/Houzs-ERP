@@ -1,6 +1,6 @@
 const SWEEP_INERT_LINE_KEYS: ReadonlySet<string> = new Set([
   'unit_price_sen', 'discount_sen', 'unit_cost_sen', 'total_sen', 'total_inc_sen', 'balance_sen',
-  'line_cost_sen', 'line_margin_sen', 'cost_pct_bp', 'cost_day',
+  'line_cost_sen', 'line_margin_sen', 'cost_pct_bp', 'cost_typed_sen', 'cost_day',
   'divan_price_sen', 'leg_price_sen', 'special_order_price_sen', 'custom_specials',
   'description', 'description2', 'uom', 'remark',
 ]);

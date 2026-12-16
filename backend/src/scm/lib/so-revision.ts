@@ -60,7 +60,9 @@ import { activeCompanyId, isMirroredDocNo, houzsOwns2990 } from './companyScope'
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { mytDateOf, todayMyt } from './my-time';
 import { lineEditCostKind, qtyChangeLineCostSen, sidelessCode } from './so-line-cost-edit';
-import { isCostPctBp, lineCostAtPctSen, loadProductCostPctBp, pctAfterLineEdit, productCostPctBp, unitCostAtPctSen } from './so-line-cost-pct';
+import {
+  isCostPctBp, lineCostAtPctSen, loadProductCostPctBp, pctAfterLineEdit, pctLineCostSen, productCostPctBp, typedCostAfterLineEdit, typedCostSenOf, unitCostAtPctSen,
+} from './so-line-cost-pct';
 import { amendmentSubmissionKey, closeChangeWindow, isLaterChange, openChangeWindow, type ChangeWindow, type OrderDays } from './so-product-change-record';
 import { costChangedSofaSets, sofaModelOf } from './so-set-change-cost';
 import { dateOrNull } from './date-coerce';
@@ -637,8 +639,11 @@ export async function applySoAmendment(
       linePctBp, codeBefore: String(row.item_code ?? ''), codeAfter: itemCode, lineHasCost: lineHadCost,
       productPctBp: productMoved || (linePctBp == null && !lineHadCost) ? await loadProductCostPctBp(sb, itemCode, soCompanyId) : null,
     });
+    const typed = typedCostAfterLineEdit({
+      typedSen: typedCostSenOf(row.cost_typed_sen), codeBefore: String(row.item_code ?? ''), codeAfter: itemCode, qtyBefore: Number(row.qty) || 1, qtyAfter: qty,
+    });
     if (costPctBp != null) {
-      lineCost = lineCostAtPctSen(lineTotal, costPctBp);
+      lineCost = pctLineCostSen(typed.sen, lineTotal, costPctBp);
       unitCost = Math.round(lineCost / Math.max(1, qty));
       if (ruleTwo && productMoved) lineCostDay = changeDay;
     } else if (ruleTwo) {
@@ -717,6 +722,7 @@ export async function applySoAmendment(
       line_cost_sen:         lineCost,
       line_margin_sen:       lineTotal - lineCost,
       cost_pct_bp:           costPctBp,
+      ...typed.write,
       ...(lineCostDay ? { cost_day: lineCostDay } : {}),
       divan_price_sen:         rec.divan_price_sen,
       leg_price_sen:           rec.leg_price_sen,

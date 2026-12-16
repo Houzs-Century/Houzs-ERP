@@ -716,9 +716,9 @@
       "why": "A HARD-CODED FALLBACK used only when the maintenance table has not loaded; the live list comes from config. 2 homes: FALLBACK_MATTRESS_SIZES. A stale fallback shows a short picker, it does not decide anything."
     },
     {
-      "check": "D1",
-      "key": "LINE_COST_SEN,LINE_MARGIN_SEN,UNIT_COST_SEN|backend/src/scm/lib/finance-keys.ts backend/src/scm/routes/delivery-orders-mfg.ts",
-      "why": "THE MONEY-COLUMN KEY LIST for a document family. Each document type carries the columns it actually has (SO has deposit_sen, DO/SI have service_sen), so these are meant to differ; D2 reports the exact differences and they line up with the schema. 2 homes: SO_ITEM_FINANCE_KEYS, update."
+      "check": "D2",
+      "key": "COST_TYPED_SEN,LINE_COST_SEN,LINE_MARGIN_SEN,UNIT_COST_SEN ~ LINE_COST_SEN,LINE_MARGIN_SEN,UNIT_COST_SEN",
+      "why": "TWO DOCUMENTS: an order line also keeps the cost Finance typed (owner 2026-12-16); a delivery order line's cost is its received stock's, so it has no such column. A: SO_ITEM_FINANCE_KEYS. B: the DO's cost restamp, a write payload."
     },
     {
       "check": "D1",
