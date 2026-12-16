@@ -41,7 +41,7 @@ export const callBoardSchedule: ScheduleCall = async ({ env, companyId, soDocNo,
       return new Response(null, { status: s ?? 200 });
     },
   };
-  await scheduleDeliveryHandler(synthetic as never);
+  await scheduleDeliveryHandler(synthetic as unknown as Parameters<typeof scheduleDeliveryHandler>[0]);
   const res = captured as { body: unknown; status: number } | null;
   return res ?? { status: 500, body: { error: "no_response" } };
 };

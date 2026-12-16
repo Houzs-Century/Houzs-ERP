@@ -32,7 +32,7 @@ export function useThreeplMailForTests(deps: ThreeplMailDeps): () => void {
 }
 
 const esc = (s: string): string =>
-  String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** The message a 3PL person gets: an invite from staff, or the link they asked for with Forgot password. */
 export function threeplMailHtml(p: {
