@@ -97,7 +97,9 @@ import { registerApprovalTools } from "../services/mcp-tools-approvals";
 import { registerProactiveTools } from "../services/mcp-tools-proactive";
 import { registerQualityTools } from "../services/mcp-tools-quality";
 import { registerWriteTools } from "../services/mcp-tools-write";
-import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps } from "../services/mcp-tool-slots";
+import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps, type ToolArea } from "../services/mcp-tool-slots";
+import { sqlReadOnly, type SqlRead } from "../services/mcp-sql-read";
+import { getSql, resolveDatabaseUrl } from "../db/pg";
 import { ROUTE_KIND } from "../services/mcp-inner";
 
 type HonoEnv = { Bindings: Env };
@@ -140,6 +142,24 @@ export const isMcpAdmin = (u: AuthUser): boolean => hasPermission(u.permissions_
 export function denyUnlessAdmin(c: Context<HonoEnv>): Response | null {
   return isMcpAdmin(c.get("user")) ? null : c.json({ error: "Only the AI Connector admin can do that." }, 403);
 }
+
+/** The person's own staff login: not an MCP token, not a session from another origin, not a view-as session (review 2026-12-15). */
+export function ordinarySession(c: Context<HonoEnv>): boolean {
+  return !c.get("sessionOrigin") && !c.get("user").impersonator;
+}
+
+/** ordinarySession as middleware: the AI's own permissions are set only from the admin's own login. */
+export const ownLoginOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (!ordinarySession(c)) return c.json({ error: "Change AI permissions signed in with your own staff account, not through the AI Connector or as another user." }, 403);
+  await next();
+};
+
+/** Super Admin only (owner rule 2026-12-17: the AI's permissions are set only by the `*` permission, not ai_connector.manage), from the person's own login: an AI token or a view-as session is refused. */
+export const superAdminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (!ordinarySession(c)) return c.json({ error: "Change AI permissions signed in with your own staff account, not through the AI Connector or as another user." }, 403);
+  if (!hasPermission(c.get("user").permissions_set, "*")) return c.json({ error: "Only a Super Admin can change what the AI may do." }, 403);
+  await next();
+};
 
 /** denyUnlessAdmin as middleware, for a whole slot router or one of its routes. */
 export const adminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
@@ -1135,7 +1155,7 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
   };
 }
 
-function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, now: number): SlotDeps {
+function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, now: number, area: ToolArea | undefined): SlotDeps {
   const base = {
     user: id.user,
     company,
@@ -1144,7 +1164,15 @@ function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: str
     now,
     read: (p: string, q?: Record<string, unknown>) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })),
   };
-  return slotDepsOf(base, routeDeps(c, id, token));
+  const sqlRead: SqlRead = async (text, params) => {
+    const sql = getSql(resolveDatabaseUrl(c.env));
+    try {
+      return await sqlReadOnly(sql, text, params);
+    } finally {
+      await sql.end({ timeout: 1 });
+    }
+  };
+  return slotDepsOf(base, routeDeps(c, id, token), area, sqlRead);
 }
 
 function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWriteDeps {
@@ -1372,7 +1400,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       target = tag + r.target;
     } else if (TOOL_REGISTRY.runnerOf(name)) {
       const run = TOOL_REGISTRY.runnerOf(name) as NonNullable<ReturnType<typeof TOOL_REGISTRY.runnerOf>>;
-      const o = await run(slotDeps(c, id, token, company, t0), name, args);
+      const o = await run(slotDeps(c, id, token, company, t0, TOOL_REGISTRY.areaOf(name)), name, args);
       result = text(o.text, o.isError);
       ({ status, note } = o);
       target = tag + o.target;
@@ -1412,7 +1440,7 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
       {
         const sw = await actionSwitches(c.env.DB);
         const mods = await moduleSwitches(c.env.DB, WRITE_MODULES);
-        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
+        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw, TOOL_REGISTRY.isWrite).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
       }
     case "tools/call":
       return reply(await callTool(c, id, token, String(m.params?.name ?? ""), (m.params?.arguments as Record<string, unknown> | undefined) ?? {}));

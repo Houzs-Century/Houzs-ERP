@@ -12,6 +12,21 @@ import { AiConnector } from "./AiConnector";
 import type { ApprovalItem } from "./AiConnectorApprovals";
 
 let waiting: ApprovalItem[] = [];
+const item = (over: Partial<ApprovalItem>): ApprovalItem => ({
+  id: "mcpx_1",
+  state: "waiting",
+  title: "",
+  module: "assr",
+  tier: "high",
+  company: "HOUZS",
+  pairs: [],
+  lines: [],
+  createdAt: new Date().toISOString(),
+  expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+  decidedAt: "",
+  result: "",
+  ...over,
+});
 const page = (url = "/ai-connector") => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter initialEntries={[url]}>
@@ -41,7 +56,7 @@ beforeEach(() => {
   waiting = [];
   api.get.mockImplementation(async (path: string) => {
     if (path === "/api/mcp-admin/me") return ME;
-    if (path === "/api/mcp-admin/me/approvals") return { items: waiting };
+    if (path.startsWith("/api/mcp-admin/me/approvals/list?state=")) return { items: path.endsWith("=waiting") ? waiting : [], counts: { waiting: waiting.length, done: 0, rejected: 0, expired: 0 } };
     if (path === "/api/mcp-admin/admin/overview") return overview(on);
     if (path === "/api/mcp-admin/me/brief") return { allowed: true, email: "me@erp.test", prefs: { briefEnabled: false, time: "08:00", days: "weekdays", alertsEnabled: false }, lastBriefDay: null, schedule: { brief: "b", alerts: "a" } };
     throw new Error(`unexpected ${path}`);
@@ -90,17 +105,18 @@ describe("AI Connector admin: AI actions switch", () => {
 
 describe("AI Connector: high-risk changes wait for the person's own Approve (owner decision 2026-12-14)", () => {
   it("lists the waiting change with its before -> after, and Approve posts that one item", async () => {
-    waiting = [{ id: "mcpx_9", summary: "PATCH /api/assr/42/items/5\nChanges:\n- qty: 2 -> 3", expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(), createdAt: new Date().toISOString() }];
+    waiting = [item({ id: "mcpx_9", title: "PATCH /api/assr/42/items/5", pairs: [{ field: "qty", before: "2", after: "3" }] })];
     render(page("/ai-connector?approvals=1"));
     expect(await screen.findByText("High-risk AI changes waiting for you")).toBeTruthy();
-    expect(await screen.findByText(/qty: 2 -> 3/)).toBeTruthy();
+    expect(await screen.findByText("qty")).toBeTruthy();
+    expect(screen.getByText("High-risk")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_9/approve"));
     expect(await screen.findByText(/Done: the ERP saved the change/)).toBeTruthy();
   });
 
   it("a send to a supplier: Approve makes the PDF with the ERP's own code and posts it with the approval (owner 2026-12-15)", async () => {
-    waiting = [{ id: "mcpx_7", summary: "POST /api/scm/mfg-purchase-orders/po1/send-to-supplier", expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(), createdAt: new Date().toISOString(), attach: { kind: "purchase_order", id: "po1" } }];
+    waiting = [item({ id: "mcpx_7", title: "POST /api/scm/mfg-purchase-orders/po1/send-to-supplier", attach: { kind: "purchase_order", id: "po1" } })];
     render(page("/ai-connector?approvals=1"));
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_7/approve", { pdfBase64: "JVBERi0-made-by-the-erp" }));

@@ -110,6 +110,9 @@ describePg('AI Connector pending actions on Postgres', () => {
     expect(await markAwaitingApproval(d, id, 'tok_a', 7, filedAt + 60 * 60 * 1000)).toBe(true);
     const [again] = await admin.unsafe(`SELECT expires_at FROM mcp_pending_actions WHERE id = '${id}'`);
     expect(new Date(again!.expires_at as string).getTime()).toBe(filedAt + 24 * 60 * 60 * 1000);
+    const [pl] = await admin.unsafe(`SELECT payload_json FROM mcp_pending_actions WHERE id = '${id}'`);
+    expect(JSON.parse(String(pl!.payload_json)).summary).toBe('ZZTEST');
+    expect(JSON.parse(String(pl!.payload_json)).expiresAt).toBe(filedAt + 24 * 60 * 60 * 1000);
     expect((await listAwaitingApproval(d, 7)).map((i) => i.id)).toContain(id);
   });
 
