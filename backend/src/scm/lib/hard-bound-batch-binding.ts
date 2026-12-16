@@ -144,6 +144,12 @@ export function holdsSupply(holder: { dead: boolean; variantKey: string | null }
   return !holder.dead && !ownPoVariantMismatch(supplyVariantKey, holder.variantKey);
 }
 
+/** Part of THE "free supply" rule: of `qty` units, a holder keeps only what it
+ *  still needs (qty less delivered); the rest is free (a qty cut frees it). */
+export function heldUnits(holds: boolean, qty: number, stillNeeds: number): number {
+  return holds ? Math.max(0, Math.min(qty, stillNeeds)) : 0;
+}
+
 /** No variant recorded: empty, or only placeholder values. Pooled goods never
  *  bind on a blank key (docs/bugs/0572). */
 export const isBlankVariantKey = (vk: string | null | undefined): boolean => canonicalVariantKey(vk) === '';
@@ -428,7 +434,7 @@ export function classifyPoBatches(input: {
     if (r.soItemId) {
       const owner = input.owners.get(r.soItemId);
       if (!owner) continue;
-      const units = holds(owner, r) ? Math.min(got, owner.stillOwed) : 0;
+      const units = heldUnits(holds(owner, r), got, owner.stillOwed);
       if (holds(owner, r)) hold(r.soItemId, owner, r, units);
       add(freeReceived, k, got - units);
       continue;
@@ -439,7 +445,7 @@ export function classifyPoBatches(input: {
       const owner = input.owners.get(sid);
       if (!owner) { unseen = true; continue; }
       if (!holds(owner, r)) continue;
-      const units = Math.min(left, owner.stillOwed);
+      const units = heldUnits(true, left, owner.stillOwed);
       hold(sid, owner, r, units);
       left -= units;
     }

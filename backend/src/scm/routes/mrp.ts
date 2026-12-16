@@ -111,7 +111,7 @@ import { coverUnownedFromStockPos, loadSliceClaimedPoLines, type IncomingCover, 
 import { customerContacted } from '../lib/contacted-orders';
 import { isDsBatch, damagedDsLots } from '../lib/dead-stock-tags';
 
-import { bindHardBoundBatches, heldQtyOf, holdsSupply, isDeadSoLine, loadHardBoundBatchInputs, type BatchBind } from '../lib/hard-bound-batch-binding';
+import { bindHardBoundBatches, heldQtyOf, heldUnits, holdsSupply, isDeadSoLine, loadHardBoundBatchInputs, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
 import { sofaSetKey } from '../shared/sofa-set-identity';
 import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-selling-warehouse';
@@ -748,6 +748,7 @@ export async function computeMrp(
      So this is MRP catching up with the allocator, not a new rule — and it can
      take coverage away from no line the allocator currently lights. */
   const dedicatedOpenByLine = new Map<string, PoSupply[]>();
+  const dedicatedRowOf = new Map<PoSupply, { poWh: string | null; itemCode: string; variantKey: string }>();
   const houzsCompany = companyId === HARD_BOUND_COMPANY_ID;
   /* Owner decision 2026-12-08 (option A): 2990 DINING binds SO -> PO like
      Houzs, so the same dedicated supply and on-hand binding apply to it. */
@@ -812,8 +813,11 @@ export async function computeMrp(
       const soItemId = String(r.so_item_id);
       if (left > 0) {
         const open = dedicatedOpenByLine.get(soItemId) ?? [];
-        open.push({ poNumber: r.po.po_number, eta, qtyLeft: left, supplierId: r.po.supplier_id ?? null });
+        const entry: PoSupply = { poNumber: r.po.po_number, eta, qtyLeft: left, supplierId: r.po.supplier_id ?? null };
+        open.push(entry);
         dedicatedOpenByLine.set(soItemId, open);
+        const poWh = r.warehouse_id ?? r.po.purchase_location_id ?? null;
+        dedicatedRowOf.set(entry, { poWh, itemCode: r.item_code, variantKey: variantKeyOf(r.item_group, r.variants) });
         if (r.po.supplier_id) poSupplierIds.add(r.po.supplier_id);
       }
       continue;
@@ -829,6 +833,26 @@ export async function computeMrp(
         : null,
     });
     if (r.po.supplier_id) poSupplierIds.add(r.po.supplier_id);
+  }
+  const demandById = new Map(demand.map((d) => [String(d.id), d]));
+  for (const [soItemId, open] of dedicatedOpenByLine) {
+    const holder = demandById.get(soItemId);
+    if (!holder) continue;
+    let need = effQtyOf(holder);
+    open.sort((a, b) => byDateAsc(a.eta, b.eta));
+    for (const e of open) {
+      const held = heldUnits(true, e.qtyLeft, need);
+      need -= held;
+      const freed = e.qtyLeft - held;
+      const row = dedicatedRowOf.get(e);
+      if (freed <= 0 || !row || (whFilter && row.poWh !== whFilter)) continue;
+      e.qtyLeft = held;
+      poDrafts.push({
+        bucketKey: bucketOf(row.poWh, row.itemCode, row.variantKey), poNumber: e.poNumber, eta: e.eta, qtyLeft: freed, supplierId: e.supplierId,
+        stockPo: houzsCompany ? { warehouseId: row.poWh, itemCode: row.itemCode, variantKey: row.variantKey } : null,
+      });
+    }
+    dedicatedOpenByLine.set(soItemId, open.filter((e) => e.qtyLeft > 0));
   }
 
   /* ON-HAND, NOT RECEIVED (owner rulings 2026-12-01 / 12-02). A bound line's

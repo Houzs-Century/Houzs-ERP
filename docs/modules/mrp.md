@@ -79,8 +79,8 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   binding), then for the remainder any lot no live hard binding holds - freed
   batch, stock PO, no-PO stock-in - matched on a NON-BLANK equal variant (soft
   binding, by delivery date), own selling warehouse. FREE supply is one rule
-  (`holdsSupply`): a lot or open PO qty no live order holds (a link or slice to a
-  dead line or an unwanted variant holds nothing). A bound line with no live PO
+  (`holdsSupply`, `heldUnits`): a lot or open PO qty no live order holds (a dead
+  line, an unwanted variant or a qty cut frees it, on hand and incoming). A bound line with no live PO
   of its own may read `po` from free incoming PO qty, same item, warehouse and
   NON-BLANK canonical variant, by delivery date (a sofa set: one PO or none;
   `lib/unowned-incoming-cover.ts`); `/from-sos` caps it the same. Houzs DINING
