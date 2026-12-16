@@ -335,7 +335,8 @@ export async function logCall(
 }
 
 
-const ACTIONS_KEY = "mcp_actions_enabled";
+/** The app_settings key of the main "Allow AI actions" switch. */
+export const ACTIONS_KEY = "mcp_actions_enabled";
 
 /** "Allow AI actions (meetings, email)" — OFF unless an admin turned it on. A failed read is OFF. */
 export async function actionsEnabled(db: Db): Promise<boolean> {
@@ -488,17 +489,19 @@ export const AWAITING_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
  * confirm_action on a high-tier action: put it on the person's approval list in the ERP (runs nothing) and give it
- * AWAITING_APPROVAL_TTL_MS from now. Only the first filing sets the clock; asking again never extends it. True when it is on the list.
+ * AWAITING_APPROVAL_TTL_MS from now (the column and the payload's expiresAt). Only the first filing sets the clock; asking again never extends it. True when it is on the list.
  */
 export async function markAwaitingApproval(db: Db, id: string, tokenId: string, userId: number, now: number = Date.now()): Promise<boolean> {
   const r = await db
     .prepare(
       `UPDATE mcp_pending_actions
-          SET expires_at = CASE WHEN outcome IS NULL THEN ? ELSE expires_at END, outcome = '${AWAITING_APPROVAL}'
+          SET expires_at = CASE WHEN outcome IS NULL THEN ? ELSE expires_at END,
+              payload_json = CASE WHEN outcome IS NULL THEN jsonb_set(payload_json::jsonb, '{expiresAt}', to_jsonb(?::bigint))::text ELSE payload_json END,
+              outcome = '${AWAITING_APPROVAL}'
         WHERE id = ? AND token_id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ? AND (outcome IS NULL OR outcome = '${AWAITING_APPROVAL}')
         RETURNING id`,
     )
-    .bind(new Date(now + AWAITING_APPROVAL_TTL_MS).toISOString(), id, tokenId, userId, new Date(now).toISOString())
+    .bind(new Date(now + AWAITING_APPROVAL_TTL_MS).toISOString(), now + AWAITING_APPROVAL_TTL_MS, id, tokenId, userId, new Date(now).toISOString())
     .first<Record<string, unknown>>();
   return !!r;
 }

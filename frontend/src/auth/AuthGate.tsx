@@ -69,7 +69,7 @@ function AuthSplash() {
 export function AuthGate({ children }: { children: ReactNode }) {
   const { user, loading, hasUsers } = useAuth();
   const isMobile = useIsMobile();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   // The mobile build exists ONLY for HOUZS (the owner's phone design). 2990 (and
   // any other company) has no mobile UI, so on the 2990 host we fall back to the
   // desktop app even on phones — "2990 手机关闭".
@@ -137,7 +137,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </LazySlot>
     );
   }
-  if (mobileEnabled && pathname === "/ai-connector") {
+  if (mobileEnabled && pathname === "/ai-connector" && !new URLSearchParams(search).has("approvals")) {
     return (
       <LazySlot resetKey={slotKey("ai-connector-mobile")} fallback={<AuthSplash />}>
         <div className="min-h-screen bg-surface-dim">

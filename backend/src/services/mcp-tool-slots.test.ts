@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps } from "./mcp-tool-slots";
+import { assertUniqueToolNames, slotDepsOf, SQL_READ_AREAS, toolRegistry, type SlotDeps } from "./mcp-tool-slots";
 import { MCP_TOOLS, TOOL_REGISTRY } from "../routes/mcp";
 import mcpAdminRoutes from "../routes/mcpAdmin";
 import { approvalsRoutes } from "../routes/mcpAdmin-approvals";
@@ -101,5 +101,33 @@ describe("tools from the write and approvals areas are never marked read-only", 
     expect(reg.areaOf("zztest_change")).toBe("write");
     expect(reg.areaOf("zztest_check")).toBe("quality");
     expect(reg.areaOf("nope")).toBeUndefined();
+  });
+});
+
+describe("sqlRead only for the proactive and quality areas", () => {
+  it("approvals, write and an unknown area get undefined; proactive and quality get the reader", async () => {
+    const base = { user: {} as unknown as AuthUser, company: null, origin: "https://zztest.invalid", today: "2026-12-17", now: 0, read: async () => ({ ok: true as const, status: 200, value: {} }) };
+    const route = {} as unknown as RouteWriteDeps;
+    const reader = async () => [{ zz: 1 }];
+    expect(slotDepsOf(base, route, "approvals", reader).sqlRead).toBeUndefined();
+    expect(slotDepsOf(base, route, "write", reader).sqlRead).toBeUndefined();
+    expect(slotDepsOf(base, route, undefined, reader).sqlRead).toBeUndefined();
+    expect(await slotDepsOf(base, route, "proactive", reader).sqlRead?.("SELECT 1")).toEqual([{ zz: 1 }]);
+    expect(slotDepsOf(base, route, "quality", reader).sqlRead).toBe(reader);
+    expect([...SQL_READ_AREAS].sort()).toEqual(["proactive", "quality"]);
+  });
+});
+
+describe("a slot tool that writes is listed only while the master switch is on, as confirm_action is", () => {
+  it("master off hides it; master on lists it; a read-only slot tool is listed either way", async () => {
+    const { visibleTools } = await import("./mcp-round4c");
+    const reg = toolRegistry([]);
+    reg.scoped("write").tool({ name: "zztest_propose_thing", description: "ZZTEST", inputSchema: { type: "object" }, annotations: { readOnlyHint: false, openWorldHint: false } }, ok);
+    reg.scoped("quality").tool({ name: "zztest_read_thing", description: "ZZTEST", inputSchema: { type: "object" }, annotations: { readOnlyHint: true, openWorldHint: false } }, ok);
+    const user = { id: 9, permissions: ["*"], permissions_set: new Set(["*"]), page_access: {} } as unknown as Parameters<typeof visibleTools>[1];
+    const names = (master: boolean) => visibleTools(reg.tools, user, { master, mail_reply: false, note: false }, reg.isWrite).map((t) => t.name);
+    expect(names(false)).toEqual(["zztest_read_thing"]);
+    expect(names(true)).toEqual(["zztest_propose_thing", "zztest_read_thing"]);
+    expect(TOOL_REGISTRY.tools.filter((t) => t.annotations.readOnlyHint === false).every((t) => TOOL_REGISTRY.isWrite(t.name))).toBe(true);
   });
 });
