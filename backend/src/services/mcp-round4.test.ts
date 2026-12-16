@@ -23,7 +23,7 @@ const ok = (value: unknown): R3Read => ({ ok: true, status: 200, value, removed:
 const denied: R3Read = { ok: false, status: 403, message: "Not available to your role", note: "no permission", target: "" };
 
 type Route = (q: Record<string, unknown> | undefined) => R3Read;
-function fakeCtx(routes: Partial<Record<string, Route>>, sight: { finance: boolean; productCost: boolean } | null = null) {
+function fakeCtx(routes: Partial<Record<string, Route>>, sight: { finance: boolean; productCost: boolean; pay: boolean; priceRules: boolean } | null = null) {
   const calls: { path: string; q: Record<string, unknown> | undefined }[] = [];
   const ctx: R3Ctx = {
     read: async (path, q) => {
@@ -159,7 +159,7 @@ describe("round-4 summaries", () => {
     expect(s.outlets).toHaveLength(1);
     expect(s.outlets[0]).toMatchObject({ outlet: "PENANG WATERFRONT CONVENTION CENTRE", orders: 3, salesRm: 160 });
     expect(s.outlets[0].spelledAs).toHaveLength(3);
-    expect(s.outlets[0].url).not.toContain("venue=");
+    expect(s.outlets[0].url).toContain("venue=PENANG+WATERFRONT+CONVENTION+CENTRE");
   });
 
   it("pos_sales: comparison days are cut from one report by day; events active in the window", () => {
@@ -210,7 +210,7 @@ describe("round-4 permissions: a low-privilege role never gets more than its ERP
   });
 
   it("a Sales Executive's answers carry no cost, margin or profit (redactMoney applied to each read)", async () => {
-    const salesExec = { finance: false, productCost: false };
+    const salesExec = { finance: false, productCost: false, pay: false, priceRules: false };
     const routes: Partial<Record<string, Route>> = { ...FULL_ERP, "/api/scm/accounting/dashboard": () => denied, "/api/scm/accounting/ar-aging": () => denied, "/api/scm/accounting/ap-aging": () => denied, "/api/scm/unbilled-deliveries": () => denied };
     for (const name of PERMISSION_TOOLS) {
       const { ctx } = fakeCtx(routes, salesExec);
@@ -231,7 +231,7 @@ describe("round-4 permissions: a low-privilege role never gets more than its ERP
   });
 
   it("company_report for finance: P&L vs the previous month, at most six reads", async () => {
-    const { ctx, calls } = fakeCtx(FULL_ERP, { finance: true, productCost: true });
+    const { ctx, calls } = fakeCtx(FULL_ERP, { finance: true, productCost: true, pay: true, priceRules: true });
     const b = body(await runRound3Tool(ctx, "company_report", { period: "month" }));
     expect(calls).toHaveLength(6);
     expect(b.profitAndLoss).toMatchObject({ salesRm: 10, costOfSalesRm: 6, grossProfitRm: 4, grossMarginPct: 40 });

@@ -135,7 +135,7 @@ describe('findPaymentsForRow', () => {
 
 describe('confirmSettlementRow reads the chosen payments back, and trusts nothing from the screen', () => {
   const confirm = (sb: ReturnType<typeof world>, payments: Array<{ source: 'SOPAY' | 'SIPAY'; id: string; docNo: string | null; amountSen: number }>) =>
-    confirmSettlementRow(sb, { companyId: 2, rowId: 2, matchReason: 'manual', userName: 'Chew', payments });
+    confirmSettlementRow(sb, { companyId: 2, rowId: 2, matchReason: 'manual', userName: 'Chew', closedByBankLineId: null, payments });
 
   it('confirms the found sale — the fee posts, the payment is claimed, and its bank is stamped', async () => {
     const sb = world();

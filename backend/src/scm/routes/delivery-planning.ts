@@ -159,10 +159,8 @@ function daysBetween(fromISO: string, toISO: string | null | undefined): number 
                           (owner 2026-11-17: "Overdue = the date has come but the
                           stock is not complete"). That day is the customer's
                           amended date, else the Sales Exemption Expiry (the
-                          original promise), else the effective date. Not the
-                          current customer_delivery_date alone: the HC Delivery
-                          sheet's Overdue tab pushes it to today+3 every morning,
-                          so it never comes (41 of 49 Overdue rows on 2026-11-16).
+                          SO Delivery Date since owner 2026-12-15), else the
+                          effective date.
      · PENDING_DELIVERY — NOT ready and that day is still ahead.
 
    `salesExemptionExpiry` is the value the board's "Sales Exemption Expiry Date"
@@ -423,6 +421,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           })(),
           so_date: null,
           customer_delivery_date: leg.requested, sales_exemption_expiry: null,
+          customer_deliver_by_date: null,
           amend_date_from_customer: null,
           amended_delivery_date: leg.confirmed,
           amend_reason: a[ASSR_LEG_AMEND_REASON_COL[leg.jobKind]] ?? null, amend_reason_from_customer: null,
@@ -535,6 +534,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
         })(),
         so_date: null,
         customer_delivery_date: date, sales_exemption_expiry: null,
+        customer_deliver_by_date: null,
         amend_date_from_customer: null,
         amended_delivery_date: date,
         amend_reason: null, amend_reason_from_customer: null,
@@ -655,6 +655,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           })(),
           so_date: null,
           customer_delivery_date: leg.date, sales_exemption_expiry: null,
+          customer_deliver_by_date: null,
           amend_date_from_customer: null,
           amended_delivery_date: leg.date,
           amend_reason: null, amend_reason_from_customer: null,

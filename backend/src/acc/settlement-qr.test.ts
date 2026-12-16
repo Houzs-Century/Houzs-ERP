@@ -93,7 +93,7 @@ describe('loadPaymentCandidates — the Online pool a QR line is matched against
 describe('confirmSettlementRow — a QR line links its Online sale and books nothing', () => {
   it('links Jenny\'s Online payment: no entry, no bank stamped, the line confirmed', async () => {
     const sb = world();
-    const r = await confirmSettlementRow(sb, { companyId: 2, rowId: 857, payments: JENNY, matchReason: 'manual', userName: 'Chew' });
+    const r = await confirmSettlementRow(sb, { companyId: 2, rowId: 857, payments: JENNY, matchReason: 'manual', userName: 'Chew', closedByBankLineId: null });
     expect(r).toMatchObject({ ok: true, status: 'confirmed' });
     expect(sb.tables.journal_entries).toEqual([]);
     expect(sb.tables.journal_entry_lines).toEqual([]);
@@ -105,7 +105,7 @@ describe('confirmSettlementRow — a QR line links its Online sale and books not
 
   it('refuses a card payment, saying a QR sale is keyed Online', async () => {
     const sb = world();
-    const r = await confirmSettlementRow(sb, { companyId: 2, rowId: 857, payments: HOW, matchReason: 'manual', userName: 'Chew' });
+    const r = await confirmSettlementRow(sb, { companyId: 2, rowId: 857, payments: HOW, matchReason: 'manual', userName: 'Chew', closedByBankLineId: null });
     expect(r).toMatchObject({ ok: false, status: 'not_online_payment' });
     expect((r as { reason: string }).reason).toMatch(/2990-SO-2611-042/);
     expect((r as { reason: string }).reason).toMatch(/Online/);
@@ -115,14 +115,14 @@ describe('confirmSettlementRow — a QR line links its Online sale and books not
   it('a card line still refuses Online money', async () => {
     const sb = world();
     const r = await confirmSettlementRow(sb, {
-      companyId: 2, rowId: 853, payments: [{ source: 'SOPAY', id: 'jenny', docNo: '2990-SO-2611-041', amountSen: 324000 }], matchReason: 'manual', userName: 'Chew',
+      companyId: 2, rowId: 853, payments: [{ source: 'SOPAY', id: 'jenny', docNo: '2990-SO-2611-041', amountSen: 324000 }], matchReason: 'manual', userName: 'Chew', closedByBankLineId: null,
     });
     expect(r).toMatchObject({ ok: false, status: 'not_card_payment' });
   });
 
   it('taking the link back releases the payment and reverses nothing', async () => {
     const sb = world();
-    await confirmSettlementRow(sb, { companyId: 2, rowId: 857, payments: JENNY, matchReason: 'manual', userName: 'Chew' });
+    await confirmSettlementRow(sb, { companyId: 2, rowId: 857, payments: JENNY, matchReason: 'manual', userName: 'Chew', closedByBankLineId: null });
     const back = await unconfirmSettlementRow(sb, 2, 857);
     expect(back).toMatchObject({ ok: true, status: 'unconfirmed' });
     expect(sb.tables.acc_settlement_matches).toEqual([]);
@@ -135,7 +135,7 @@ describe('confirmSettlementGroup — QR lines together', () => {
   it('two QR lines paid by Online sales link together and book nothing', async () => {
     const sb = world();
     const r = await confirmSettlementGroup(sb, {
-      companyId: 2, rowIds: [857, 856], userName: 'Chew',
+      companyId: 2, rowIds: [857, 856], userName: 'Chew', closedByBankLineId: null,
       payments: [...JENNY, { source: 'SOPAY', id: 'small', docNo: '2990-SO-2611-051', amountSen: 10000 }],
     });
     expect(r).toMatchObject({ ok: true, status: 'confirmed' });
@@ -145,7 +145,7 @@ describe('confirmSettlementGroup — QR lines together', () => {
 
   it('a QR line is never matched together with a card line', async () => {
     const sb = world();
-    const r = await confirmSettlementGroup(sb, { companyId: 2, rowIds: [857, 853], userName: 'Chew', payments: JENNY });
+    const r = await confirmSettlementGroup(sb, { companyId: 2, rowIds: [857, 853], userName: 'Chew', closedByBankLineId: null, payments: JENNY });
     expect(r).toMatchObject({ ok: false, status: 'mixed_qr_and_card' });
     expect(sb.tables.acc_settlement_matches).toEqual([]);
   });
@@ -206,6 +206,11 @@ describe('a transfer already matched on the bank statement is never offered to a
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.payments.map((p) => p.id)).toEqual(['jenny']);
+  });
+
+  it("the report's own linked sale stays, so its finished line still says whose sale it was", async () => {
+    const r = await loadPaymentCandidates(world(BANKED), 2, { display_name: 'HLB', date_tolerance_days: 7 }, '2026-10-31', '2026-11-01', [], { online: true, linked: new Set(['SOPAY:small']) });
+    expect(r.ok && r.payments.map((p) => p.id).sort()).toEqual(['jenny', 'small']);
   });
 
   it('Find the sale on a QR line leaves it out too', async () => {

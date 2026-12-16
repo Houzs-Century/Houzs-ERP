@@ -108,10 +108,13 @@ export function singleMonth(w: Range): string | null {
 
 type Group = { name: string; orders: number; salesRm: number };
 
-function groupBy(rows: Obj[], key: string, blank: string, top: number): Group[] {
+const foldName = (v: string): string => v.replace(/\s+/g, " ").trim().toUpperCase();
+
+function groupBy(rows: Obj[], key: string, blank: string, top: number, fold: boolean): Group[] {
   const acc = new Map<string, { orders: number; sen: number }>();
   for (const r of rows) {
-    const k = label(r[key], blank);
+    const raw = label(r[key], blank);
+    const k = fold && raw !== blank ? foldName(raw) : raw;
     const g = acc.get(k) ?? { orders: 0, sen: 0 };
     g.orders += 1;
     g.sen += num(r.amount_sen);
@@ -170,10 +173,10 @@ export function summariseSales(w: Window, cur: unknown, prev: unknown, analysis:
     previousPeriod: Object.keys(ps).length
       ? { from: w.prev.from, to: w.prev.to, orders: num(ps.orders), salesRm: rm(prevSales), changePct: pctChange(sales, prevSales) }
       : null,
-    byShowroom: groupBy(rows, "venue", "(no showroom)", 10),
-    byBrand: groupBy(rows, "branding", "(no brand)", 10),
-    bySalesperson: groupBy(rows, "salesperson", "(no salesperson)", 10),
-    byState: groupBy(rows, "state", "(no state)", 6),
+    byShowroom: groupBy(rows, "venue", "(no showroom)", 10, true),
+    byBrand: groupBy(rows, "branding", "(no brand)", 10, false),
+    bySalesperson: groupBy(rows, "salesperson", "(no salesperson)", 10, false),
+    byState: groupBy(rows, "state", "(no state)", 6, false),
     daily: [...byDay.entries()].sort().map(([date, g]) => ({ date, orders: g.orders, salesRm: rm(g.sen) })),
     ...(models.length ? { topModels: models } : {}),
     ...(monthly.length
@@ -192,7 +195,7 @@ export function summariseSales(w: Window, cur: unknown, prev: unknown, analysis:
  * by DO date, the active company only) for the window and the same days one
  * period earlier.
  */
-export function summariseDelivery(w: Window, cur: unknown, prev: unknown) {
+export function summariseDelivery(w: Window, cur: unknown, prev: unknown, gapsSince: string | null) {
   const c = obj(cur);
   const per = obj(c.period);
   const pp = obj(obj(prev).period);
@@ -223,6 +226,7 @@ export function summariseDelivery(w: Window, cur: unknown, prev: unknown) {
       .filter((d) => num(d.orders) > 0)
       .map((d) => ({ date: label(d.date, ""), orders: num(d.orders), amountRm: rm(d.amountSen) })),
     gaps: {
+      ...(gapsSince ? { countsFrom: `Only documents from ${gapsSince} on (pass since for another day); older ones are data-migration leftovers.` } : {}),
       loadedOverAWeekNotClosed: { count: num(notClosed.count), amountRm: rm(notClosed.amountSen) },
       noCostLast90Days: { count: num(noCost.count), amountRm: rm(noCost.amountSen) },
       confirmedNotReleasedOver30Days: { count: num(unreleased.count), oldestDays: num(unreleased.oldestDays) },

@@ -169,6 +169,20 @@ export async function loadSoWarehouseMasters(
   };
 }
 
+/** Like loadSoWarehouseMasters, but a failed read throws: a caller that decides whether goods are held must never read "unknown" as "no warehouse". */
+export async function loadSoWarehouseMastersOrThrow(
+  sb: any,
+  scope: Scope,
+): Promise<SoWarehouseMasters> {
+  const [w, m] = await Promise.all([
+    scope(sb.from('warehouses').select('id, code, name')),
+    scope(sb.from('state_warehouse_mappings').select('state, warehouse_id')),
+  ]) as Array<{ data: unknown[] | null; error: { message: string } | null }>;
+  if (w!.error) throw new Error(`warehouses: ${w!.error.message}`);
+  if (m!.error) throw new Error(`state_warehouse_mappings: ${m!.error.message}`);
+  return { warehouses: (w!.data ?? []) as WarehouseRow[], stateMappings: (m!.data ?? []) as StateWarehouseMappingRow[] };
+}
+
 /** One-shot: the warehouse a NEW line of `docNo` should inherit. Used by the
  *  write paths that previously inserted warehouse_id NULL. Fail-soft — a
  *  missing header, master or company simply yields null, which is the

@@ -669,6 +669,7 @@ export async function transitionStage(
   userId: number,
   note?: string,
   sourceChannel: string = "app",
+  sessionOrigin?: string,
 ): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT stage, stage_entered_at, stage_target_days, priority, pickup_by FROM assr_cases WHERE id = ?`
@@ -759,7 +760,7 @@ export async function transitionStage(
     // A driver's Problem waiting on this case now counts as delivered and its
     // order's invoice follows (owner 2026-12-08). Never throws.
     const { onServiceCaseCompleted } = await import("../scm/lib/delivery-problem-actions");
-    await onServiceCaseCompleted(env, id);
+    await onServiceCaseCompleted(env, id, sessionOrigin);
   }
   return true;
 }

@@ -737,6 +737,7 @@ const COMMISSION_EXCLUDED_STATUS_FILTER = `(${COMMISSION_EXCLUDED_STATUSES.join(
 
 type OrderRow = {
   doc_no: string;
+  so_date: string | null;
   salesperson_id: string | null;
   mattress_sofa_sen: number | null;
   bedframe_sen: number | null;
@@ -883,7 +884,7 @@ async function buildCommissionLive(
 
   const ordRes = await paginateAll<OrderRow>((f, t) => sb
     .from('mfg_sales_orders')
-    .select('doc_no, salesperson_id, mattress_sofa_sen, bedframe_sen, accessories_sen, others_sen')
+    .select('doc_no, so_date, salesperson_id, mattress_sofa_sen, bedframe_sen, accessories_sen, others_sen')
     .gte('so_date', from)
     .lte('so_date', to)
     .not('status', 'in', COMMISSION_EXCLUDED_STATUS_FILTER)
@@ -897,10 +898,12 @@ async function buildCommissionLive(
 
   const personalGoods = new Map<string, number>();
   const docToSalesperson = new Map<string, string>();
+  const soDateByDoc = new Map<string, string | null>();
   for (const o of orders) {
     if (!o.salesperson_id) continue;
     personalGoods.set(o.salesperson_id, (personalGoods.get(o.salesperson_id) ?? 0) + goodsOf(o));
     docToSalesperson.set(o.doc_no, o.salesperson_id);
+    soDateByDoc.set(o.doc_no, o.so_date);
   }
 
   const itemKpiSen = new Map<string, number>();
@@ -909,7 +912,7 @@ async function buildCommissionLive(
   if (docToSalesperson.size > 0) {
     let kpi;
     try {
-      kpi = await loadKpiUnitsByDoc(sb, [...docToSalesperson.keys()], co.companyId);
+      kpi = await loadKpiUnitsByDoc(sb, soDateByDoc, co.companyId);
     } catch (e) {
       return { ok: false, res: c.json({ error: 'kpi_failed', reason: e instanceof Error ? e.message : String(e) }, 500) };
     }

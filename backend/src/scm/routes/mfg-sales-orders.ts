@@ -1,5 +1,6 @@
 
 import { canonJson, lineEditNeedsSweep } from '../lib/so-line-allocation-inputs';
+import { applyDsPieces, loadOrderDsPieces } from '../lib/ds-line-pieces';
 import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
@@ -39,7 +40,6 @@ import { soStatusAfterProcessingDateChange } from '../lib/so-proceed-status-chan
 import { recordSoTotalChange, snapshotSoTotals } from '../lib/so-total-changes';
 import { liveStatusForProcessingDate, processingDateOnConfirm } from '../shared/so-proceeded-status';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
-import { exemptionExpirySeed } from '../lib/so-exemption-expiry';
 import { soIsMigrated, withSoMigratedReadonly } from '../lib/migrated-so-readonly';
 import { readSoLineFreeze, soLineWriteRefusal, soBuildLineIds, soLineFrozen, SO_FULLY_FROZEN_REFUSAL, SO_LINE_FROZEN_REFUSAL } from '../lib/downstream-lock';
 import { SO_STATUS_RANK, soStatusTransitionError, soDiscardBlocked } from '../lib/so-lifecycle-guards';
@@ -641,7 +641,7 @@ const HEADER =
   'total_cost_sen, total_revenue_sen, total_margin_sen, margin_pct_basis, line_count, ' +
   'currency, status, remark2, remark3, remark4, note, sales_exemption_expiry, ' +
   'customer_id, customer_po_image_b64, customer_so_no, hub_id, hub_name, ' +
-  'customer_state, customer_country, customer_delivery_date, processing_date, linked_do_doc_no, ' +
+  'customer_state, customer_country, customer_delivery_date, customer_deliver_by_date, processing_date, linked_do_doc_no, ' +
   'ship_to_address, bill_to_address, install_to_address, subtotal_sen, overdue, ' +
   'email, customer_type, salesperson_id, city, postcode, building_type, ' +
   'emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, target_date, ' +
@@ -1405,7 +1405,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       (r) => r.item_group as string | null | undefined,
     ),
   );
-  const [remainingMap, deliveriesMap, shippedTraceMap, cov, nonSellingWh, freezeRes] = await Promise.all([
+  const [remainingMap, deliveriesMap, shippedTraceMap, cov, nonSellingWh, freezeRes, dsPiecesMap] = await Promise.all([
     soDeliveredCounts(sb, [docNo]),
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
@@ -1414,10 +1414,12 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
     // warehouses may not promise (owner ruling 2026-09-08).
     loadNonSellingWarehouses(sb),
     readSoLineFreeze(sb, docNo),
+    loadOrderDsPieces(sb, activeCompanyId(c) ?? null, itemRows as Array<{ id: string; item_code?: string | null; allocated_batch_no?: string | null; warehouse_id?: string | null }>),
   ]);
   const coverageMap = cov.coverage;
   const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
   const readyPosMap = await soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, itemRows as Array<{ id: string; item_group?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null }>);
+  applyDsPieces(readyPosMap, dsPiecesMap);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
     soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
@@ -1461,6 +1463,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       shipped_source_pos: shippedPos,
       shipped_source_adj: (shippedTrace?.adjQty ?? 0) > 0,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      ds_pieces: dsPiecesMap.get(it.id) ?? [],
       transfer_pending: awaitingTransfer.get(it.id) ?? null,
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},
@@ -3009,6 +3012,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     customer_birthday: dateOrNull(body.customerBirthday),
     customer_gender: (body.customerGender as string) ?? null,
     customer_delivery_date: dateOrNull(body.customerDeliveryDate),
+    customer_deliver_by_date: dateOrNull(body.customerDeliverByDate),
     sales_exemption_expiry: dateOrNull(body.customerDeliveryDate),
     /* PR #144 — Commander: "当我已经 create 好了这个 sales order 的时候，
        为什么我点进去 edit processing 的 delivery date 时，怎么没看到呢".
@@ -4330,6 +4334,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     ['customerSoNo', 'customer_so_no'],
     ['hubId', 'hub_id'], ['hubName', 'hub_name'],
     ['customerDeliveryDate', 'customer_delivery_date'],
+    ['customerDeliverByDate', 'customer_deliver_by_date'],
     ['processingDate', 'processing_date'],
     ['amendDateFromCustomer', 'amend_date_from_customer'],
     ['amendedDeliveryDate', 'amended_delivery_date'],
@@ -4432,10 +4437,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     delete updates[to];
     delete body[from];
   }
-  if ('customer_delivery_date' in updates) {
-    const stored = beforeRecord.status === 'DRAFT' ? null : beforeRecord.sales_exemption_expiry as string | null;
-    const seed = exemptionExpirySeed(stored, updates['customer_delivery_date'] as string | null);
-    if (seed) updates['sales_exemption_expiry'] = seed;
+  if ('customer_delivery_date' in updates && updates['customer_delivery_date']) {
+    updates['sales_exemption_expiry'] = updates['customer_delivery_date'];
   }
 
   const hasHeaderFieldChanges = Object.keys(updates).length > 0;
@@ -7924,7 +7927,7 @@ mfgSalesOrders.delete('/:docNo/items/:itemId/photos/:photoKey', async (c) => {
 registerPaymentsListRoutes(mfgSalesOrders);
 
 const paymentCreateSchema = z.object({
-  paidAt:             z.string().min(1),
+  paidAt:             z.preprocess((v) => v || undefined, z.string().min(1).optional()),
   method:             z.enum([...PAYMENT_METHOD_CODES, 'converted']), // + money moved from a cancelled order (docs/bugs/0927)
   convertedFromDocNo: z.string().trim().min(1).optional().nullable(),
   merchantProvider:   z.string().trim().min(1).optional().nullable(),
@@ -8030,10 +8033,12 @@ export const postSoPaymentHandler = async (c: any) => {
     if (!g.ok) return c.json({ error: g.error, message: g.message }, g.status);
     plan = g.plan;
   }
+  const paidAt = plan ? plan.paidAt : p.paidAt;
+  if (!paidAt) return c.json({ error: 'invalid_body', issues: [{ path: ['paidAt'], message: 'Required' }] }, 400);
   writesFromHere(c);
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
     docNo,
-    paidAt:            plan ? plan.paidAt : p.paidAt,
+    paidAt,
     method:            p.method,
     ...(plan ? { convertedFromDocNo: plan.fromDocNo } : {}),
     merchantProvider:  p.merchantProvider,

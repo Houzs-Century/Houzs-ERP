@@ -33,7 +33,6 @@ import { todayMyt } from "../vendor/scm/lib/dates";
 import { ADDRESS_LINE_MAX, addressLineProps } from "../lib/acColumnWidths";
 import { addressLineTwoView, hasLegacyLines } from "../vendor/shared/address-two-lines";
 import { deriveProcessingDate } from "../lib/processingDate";
-import { paymentMethodCodeForValue } from "../vendor/scm/lib/payment-methods";
 import { companyRequiresStockLocation } from "../vendor/scm/lib/so-form-validate";
 import { useBranding } from "../hooks/useBranding";
 import { newIdempotencyKey, idempotentInit, useIdempotencyKey } from "../lib/idempotency";
@@ -98,12 +97,12 @@ import { FabricField, MobileFabricPicker } from "./MobileFabricPicker";
    (MobileSODetail) renders. It was a local read-only copy, which is why
    entering "Edit Draft" REMOVED the pencil + trash the previous screen showed. */
 import { RecordedPaymentsList, type RecordedPayment } from "./RecordedPayments";
-import { slipDateProblem } from "../vendor/scm/components/PaymentsTable";
+import { draftMethodFields, labelToApi, slipDateProblem } from "../vendor/scm/components/PaymentsTable";
 import { PayCard, type Payment } from "./MobileSoPayCard";
 import { SLIP_REQUIRED_REASON, slipMissingProblem } from "../vendor/scm/lib/payment-slip-gate";
 import { askNewSoBackdateReason, isBackdateRequestRow, sendNewSoBackdateRequests } from "../vendor/scm/lib/new-so-backdate";
-/* Money moved from a cancelled order (docs/bugs/0933): the method option, its pick, the body, the seed. */
-import { convertedBody, rmInput, useMobileConvertSources, type MobileConvertPrefill } from "./MobileOrderMoney";
+/* Money moved from a cancelled order (docs/bugs/0933): the method option, its pick, the seed. */
+import { rmInput, useMobileConvertSources, type MobileConvertPrefill } from "./MobileOrderMoney";
 import { CONVERT_LABEL } from "../vendor/scm/lib/so-money-queries";
 import { useFabricLibrary } from "../vendor/scm/lib/queries";
 import { activeOptions, maintPickerValues, restrictPricedToPool, restrictStringsToPool } from "../../../shared/src/vendor/shared/maintenance-pools";
@@ -117,6 +116,7 @@ import { normalizePhone } from "../../../shared/src/vendor/shared/phone";
 import { PhoneInput } from "../vendor/scm/components/PhoneInput";
 import { fmtSen as fmtSharedSen } from "../../../shared/src/vendor/shared/format";
 import "./mobile.css"; import { FormTouchScope, useFormGuard } from "../hooks/useLeaveGuard";
+import { DELIVER_BEFORE_LABEL } from "../vendor/scm/lib/deliver-before";
 
 /* ---------------------------------------------------------------------------
  * MobileNewSO — mobile New / Edit Sales Order as ONE single scrolling form
@@ -188,6 +188,7 @@ type SoHeader = {
   postcode: string | null;
   processing_date: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   emergency_contact_name: string | null;
   emergency_contact_phone: string | null;
   emergency_contact_relationship: string | null;
@@ -448,11 +449,6 @@ function newPayment(collectedBy = ""): Payment {
   };
 }
 
-const planToMonths = (label: string): number | null => {
-  const m = /^(\d+)\s*month/i.exec(String(label).trim());
-  return m ? Number(m[1]) : null;
-};
-
 type VariantPools = {
   ready: boolean;
   /* Owner #1 scaling pain (2026-07-14): the fabric-colour library is NO LONGER
@@ -599,6 +595,7 @@ export function MobileNewSO({
      rename — see docs/modules/scan-to-so.md §2b. */
   const [procDate, setProcDate] = useState(scanPrefill?.slipDate ?? "");
   const [delivDate, setDelivDate] = useState(scanPrefill?.deliveryDate ?? "");
+  const [deliverBefore, setDeliverBefore] = useState("");
   const [note, setNote] = useState(scanPrefill?.note ?? "");
 
   const [ecName, setEcName] = useState("");
@@ -743,6 +740,7 @@ export function MobileNewSO({
         setOrigProcDate((h.processing_date ?? "").slice(0, 10));
         setDelivDate((h.customer_delivery_date ?? "").slice(0, 10));
         setOrigDelivDate((h.customer_delivery_date ?? "").slice(0, 10));
+        setDeliverBefore((h.customer_deliver_by_date ?? "").slice(0, 10));
         setNote(h.note ?? "");
         setEcName(h.emergency_contact_name ?? "");
         setEcRel(h.emergency_contact_relationship ?? "");
@@ -797,6 +795,7 @@ export function MobileNewSO({
           salesLocation: h.sales_location ?? "",
           procDate: (h.processing_date ?? "").slice(0, 10),
           delivDate: (h.customer_delivery_date ?? "").slice(0, 10),
+          deliverBefore: (h.customer_deliver_by_date ?? "").slice(0, 10),
           ecName: h.emergency_contact_name ?? "",
           ecPhone: toE164(h.emergency_contact_phone),
           ecRel: h.emergency_contact_relationship ?? "",
@@ -1339,24 +1338,21 @@ export function MobileNewSO({
     let firstError = "";
     const requests: Array<Record<string, unknown>> = [];
     for (const p of rows) {
-      const code = paymentMethodCodeForValue(p.method) ?? "cash";
-      const body: Record<string, unknown> = {
-        paidAt: p.date,
-        method: code,
-        amountSen: toSen(p.amount),
-        accountSheet: p.account.trim() || null,
-        approvalCode: p.approval.trim() || null,
-        collectedBy: p.collectedBy || null,
-        uploadSessionId: p.slipSession || null,
-      };
-      if (code === "merchant") { body.merchantProvider = p.bank || null; body.installmentMonths = planToMonths(p.plan); }
-      else if (code === "installment") { body.merchantProvider = p.bank || null; body.installmentMonths = planToMonths(p.plan); }
-      else if (code === "transfer") { body.onlineType = p.online || null; }
-      const posted = p.method === CONVERT_LABEL ? convertedBody(p.convertedFromDocNo ?? "", toSen(p.amount)) : body;
-      if (isBackdateRow(p)) { requests.push(body); continue; }
       try {
+        const { method } = labelToApi(p.method);
+        const body: Record<string, unknown> = {
+          paidAt: p.date,
+          method,
+          amountSen: toSen(p.amount),
+          accountSheet: p.account.trim() || null,
+          approvalCode: p.approval.trim() || null,
+          collectedBy: p.collectedBy || null,
+          uploadSessionId: p.slipSession || null,
+          ...draftMethodFields(method, { merchantProvider: p.bank, installmentMonthsLabel: p.plan, onlineType: p.online, convertedFromDocNo: p.convertedFromDocNo }),
+        };
+        if (isBackdateRow(p)) { requests.push(body); continue; }
         await authedFetch(`/mfg-sales-orders/${encodeURIComponent(createdDocNo)}/payments`,
-          idempotentInit(p.idempotencyKey, { method: "POST", body: JSON.stringify(posted) }));
+          idempotentInit(p.idempotencyKey, { method: "POST", body: JSON.stringify(body) }));
       } catch (e) {
         failed += 1;
         if (!firstError && e instanceof Error && e.message) firstError = e.message;
@@ -1576,7 +1572,7 @@ export function MobileNewSO({
       name, custRef, phone, email, custType, buildingType,
       venueId: outgoingVenueId, venueName: outgoingVenueName,
       note, addr1, addr2, addr3, addr4, state, city, postcode, salesLocation,
-      procDate: procOut, delivDate: delivOut,
+      procDate: procOut, delivDate: delivOut, deliverBefore,
       ecName, ecPhone, ecRel,
       salespersonId: outgoingSalespersonId,
     };
@@ -2016,6 +2012,15 @@ export function MobileNewSO({
                   {amendmentMode ? "Changing a date here submits an amendment request — it applies once approved." : "Set both dates together, or leave both empty to keep this a draft."}
                 </div>
                 <RequestProcessingDateRemoval docNo={docNo ?? ""} surface="mobile" show={!!(isEdit && docNo && origProcDate) && !procLocked && !procDateFrozen && !amendmentMode && !migratedLocked && !lineLocked && !canClearProcessingDate} />
+                <Field label={DELIVER_BEFORE_LABEL} onClear={deliverBefore ? () => setDeliverBefore("") : undefined}>
+                  <DateField
+                    fullWidth
+                    className="fld-i"
+                    value={deliverBefore}
+                    onChange={(iso) => setDeliverBefore(iso)}
+                    aria-label={DELIVER_BEFORE_LABEL}
+                  />
+                </Field>
                 <Field label="Note" scanned={scanned("note", note)}>
                   <input className="fld-i" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Internal notes — SO detail only" />
                 </Field>
@@ -2363,7 +2368,7 @@ type SoHeaderPatchInput = {
   venueId: string | null; venueName: string;
   note: string; addr1: string; addr2: string; addr3: string; addr4: string; state: string;
   city: string; postcode: string; salesLocation: string;
-  procDate: string; delivDate: string;
+  procDate: string; delivDate: string; deliverBefore: string;
   ecName: string; ecPhone: string; ecRel: string;
   salespersonId: string | null;
 };
@@ -2389,6 +2394,7 @@ function soHeaderPatchFrom(v: SoHeaderPatchInput): Record<string, unknown> {
     salesLocation: v.salesLocation || undefined,
     processingDate: v.procDate || null,
     customerDeliveryDate: v.delivDate || null,
+    customerDeliverByDate: v.deliverBefore || null,
     emergencyContactName: v.ecName.trim() || null,
     emergencyContactPhone: v.ecPhone.trim() || null,
     emergencyContactRelationship: v.ecRel || null,

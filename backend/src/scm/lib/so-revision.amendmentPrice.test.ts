@@ -761,14 +761,14 @@ describe('applySoAmendment — a changed code takes the new SKU\'s group', () =>
 /* ── HC-0122: the first delivery date may arrive through an amendment ───────
    SO ZNT5268 was confirmed with no Delivery Date; the amendment set one, and
    every later reschedule moved the Sales Exemption Expiry with it. */
-describe('applySoAmendment — Sales Exemption Expiry freezes on the first amended delivery date', () => {
+describe('applySoAmendment — Sales Exemption Expiry follows every amended delivery date (owner 2026-12-15)', () => {
   const amendDate = async (store: Record<string, Row[]>, date: string) => {
     store.so_amendments[0] = { ...store.so_amendments[0], status: 'SUPPLIER_PENDING', header_changes: { customerDeliveryDate: date } };
     await apply(store);
   };
   const so = (store: Record<string, Row[]>) => store.mfg_sales_orders[0];
 
-  it('seeds the expiry from the first date, then keeps it on the next reschedule', async () => {
+  it('sets the expiry to the first date, then moves it with the reschedule', async () => {
     const store = baseStore();
     Object.assign(so(store), { status: 'CONFIRMED', customer_delivery_date: null, sales_exemption_expiry: null });
 
@@ -778,7 +778,7 @@ describe('applySoAmendment — Sales Exemption Expiry freezes on the first amend
     Object.assign(so(store), { version: 3, edit_lease_token: 'lease-1', edit_lease_expires_at: '2099-01-01T00:00:00.000Z' });
     await amendDate(store, '2026-11-20');
     expect(so(store).customer_delivery_date).toBe('2026-11-20');
-    expect(so(store).sales_exemption_expiry).toBe('2026-11-10');
+    expect(so(store).sales_exemption_expiry).toBe('2026-11-20');
   });
 });
 

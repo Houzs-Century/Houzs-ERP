@@ -53,8 +53,9 @@ export const HANDLED_VARIANT_KEYS = [...COLOUR_ALIASES, "fabricId", "fabricLabel
 
 /* The shared carrier list knows where a COLOUR code is stored. A series rename
    also has to see the series ids, the KPI rules and the caches. `writer` marks
-   what a run rewrites; `retained` marks the superseded fabric_library rows,
-   which stay by rule (nothing is deleted) and are checked for being off. */
+   what a run rewrites; `retained` marks the superseded fabric_library rows
+   and their dated prices, which stay by rule (nothing is deleted); the series
+   are checked for being off. */
 const ARM_TABLES = new Set(ARMS.map((a) => a.t));
 const sharedWriter = (c) =>
   (c.kind === "variants" && c.col === "variants" && ARM_TABLES.has(c.table))
@@ -71,6 +72,7 @@ export const RENAME_CARRIERS = [
   { table: "scm.fabric_trackings", kind: "col", col: "id", live: true, writer: true, retained: false },
   { table: "scm.fabric_library", kind: "col", col: "id", live: true, writer: false, retained: true },
   { table: "scm.fabric_library", kind: "col", col: "label", live: true, writer: false, retained: true },
+  { table: "scm.upgrade_price_changes", kind: "col", col: "ref", live: true, writer: false, retained: true },
   { table: "scm.hr_item_kpi", kind: "col", col: "ref", live: true, writer: true, retained: false },
   { table: "scm.hr_item_kpi", kind: "col", col: "label", live: true, writer: true, retained: false },
   { table: "scm.product_fabrics", kind: "col", col: "fabric_id", live: true, writer: false, retained: false },
@@ -465,6 +467,14 @@ export async function applyFabricCodeRename(tx, { companyId, pairs, plan, carrie
       [co, plan.target.id, plan.target.label, plan.target.create.templateId]);
     expectRows(`series ${plan.target.id}`, r.count, 1);
     report.masters.seriesCreated = plan.target.id;
+    // The lines below move to the new code, so the price of each past day has to be
+    // under it too: the commission reads an order at the prices of its own day.
+    await tx.unsafe(
+      `INSERT INTO scm.upgrade_price_changes (company_id, kind, ref, starts_on, changes, applied_at, changed_by, changed_at)
+       SELECT company_id, kind, $2::text, starts_on, changes, applied_at, changed_by, changed_at
+         FROM scm.upgrade_price_changes WHERE company_id = $1 AND kind = 'series' AND ref = $3
+       ON CONFLICT (company_id, kind, ref, starts_on) DO UPDATE SET changes = EXCLUDED.changes`,
+      [co, plan.target.id, plan.target.create.templateId]);
   }
 
   if (plan.colourMoves.length) {

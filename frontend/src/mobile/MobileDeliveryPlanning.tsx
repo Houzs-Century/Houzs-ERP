@@ -1,3 +1,5 @@
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
+import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { withSavedCrew } from "../vendor/scm/lib/saved-crew";
@@ -84,6 +86,7 @@ type BoardRow = {
   customer_delivery_date: string | null;
   amended_delivery_date: string | null;
   effective_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   processing_date: string | null;
   trip_date?: string | null;
   trip_stop_no?: number | null;
@@ -885,6 +888,12 @@ function StopCard({
         ) : null}
         {htype && <MetaChip>{htype}</MetaChip>}
         {hasDisposal && <MetaChip>Disposal</MetaChip>}
+        {o.customer_deliver_by_date && (
+          <MetaChip>
+            {DELIVER_BEFORE_LABEL}{" "}
+            <MobileDeliverBefore text={dm(o.customer_deliver_by_date)} late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)} style={null} />
+          </MetaChip>
+        )}
       </div>
       {(addr || pc) && (
         <div
@@ -1573,6 +1582,13 @@ function StopDetail({
             ) : (
               eff
             ),
+            true,
+          )}
+          {pdRow(
+            DELIVER_BEFORE_LABEL,
+            order.customer_deliver_by_date
+              ? <MobileDeliverBefore text={dm(order.customer_deliver_by_date)} late={isAfterDeliverBefore(order.effective_delivery_date, order.customer_deliver_by_date)} style={null} />
+              : EM,
             true,
           )}
           {pdRow("House type", htype || EM, true)}

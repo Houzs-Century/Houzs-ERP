@@ -231,6 +231,22 @@ describe('onServiceCaseCompleted', () => {
     expect(patchDeliveryOrderStatusHandler).toHaveBeenCalledTimes(1);
     expect(runDeliveryInvoiceBestEffort).toHaveBeenCalledWith(serviceSb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null });
   });
+  it('carries an AI Connector session origin into the status writer, so the delivered WhatsApp is skipped (review 2026-12-15)', async () => {
+    serviceSb = fakeSb((q) => {
+      if (q.table === 'delivery_issues') return { data: [issue({ resolution: 'case_closed' })], error: null };
+      return { data: q.op === 'select' ? { status: 'DISPATCHED', customer_delivered_date: null } : null, error: null };
+    });
+    await onServiceCaseCompleted(env, 41, 'mcp');
+    const c = patchDeliveryOrderStatusHandler.mock.calls[0]![0] as { get: (k: string) => unknown };
+    expect(c.get('sessionOrigin')).toBe('mcp');
+    patchDeliveryOrderStatusHandler.mockClear();
+    const sb = fakeSb((q) => {
+      if (q.table === 'delivery_issues') return { data: q.op === 'update' ? issue({ resolution: 'counted' }) : issue(), error: null };
+      return { data: q.op === 'select' ? { status: 'DISPATCHED', customer_delivered_date: null } : null, error: null };
+    });
+    await countProblemDelivered(env, sb, { companyId: 2, id: 'iss-1', byUserId: 7, houzsUser: { id: 7 }, note: null, sessionOrigin: 'mcp' });
+    expect((patchDeliveryOrderStatusHandler.mock.calls[0]![0] as { get: (k: string) => unknown }).get('sessionOrigin')).toBe('mcp');
+  });
   it('never throws', async () => {
     serviceSb = fakeSb(() => ({ data: null, error: { message: 'down' } }));
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);

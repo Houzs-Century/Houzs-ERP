@@ -1,3 +1,4 @@
+import { isRouteTool } from "./mcp-route-tools";
 import type { AuthUser } from "./auth";
 import { hasPermission } from "./permissions";
 import { hasScmUmbrella } from "./scmUmbrella";
@@ -55,7 +56,7 @@ const ACTION_TOOL_KIND: Record<string, "meeting" | "email" | "mail_reply" | "not
 export function toolVisible(name: string, user: AuthUser, sw: ActionSwitches): boolean {
   const kind = Object.prototype.hasOwnProperty.call(ACTION_TOOL_KIND, name) ? ACTION_TOOL_KIND[name] : null;
   if (kind && !kindAllowed(kind, sw)) return false;
-  if ((name === "confirm_action" || name === "cancel_action") && !sw.master) return false;
+  if ((name === "confirm_action" || name === "cancel_action" || isRouteTool(name)) && !sw.master) return false;
   const gates = Object.prototype.hasOwnProperty.call(TOOL_GATES, name) ? TOOL_GATES[name] : null;
   return !gates || gates.some((g) => g(user));
 }

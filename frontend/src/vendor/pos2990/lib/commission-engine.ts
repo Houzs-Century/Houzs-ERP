@@ -43,7 +43,7 @@ import {
   carriedBaselines, carriedByStaff, carriedChanges,
   type CarriedChange, type CarriedTotals, type OrderBaseline,
 } from '@2990s/shared/hr-commission-carry';
-import { fabricTierAddon, type FabricTier, type FabricTierModelOverride } from '@2990s/shared/fabric-tier-addon';
+import { fabricTierAddon, type FabricTierModelOverride } from '@2990s/shared/fabric-tier-addon';
 import { resolveFabricTierOverride } from '@2990s/shared';
 import { buildSpecialsPoolFromAddons } from '@2990s/shared/mfg-pricing';
 import { authedFetch } from './apiClient';
@@ -59,10 +59,8 @@ import {
 } from './commission-api';
 import { useCommissionRevenue, type CommissionOrder } from './commission-revenue-queries';
 import { buildOrderRows, type CommissionOrderRow, type OrderRowInput } from './commission-order-rows';
-import {
-  useCompartmentFabricTierOverrides, useFabricLibrary, useFabricTierAddonConfig,
-  useMfgCatalog, useModelFabricTierOverrides, useSpecialAddons, type SpecialAddonRow,
-} from './queries';
+import { useMfgCatalog } from './queries';
+import { upgradePricesOn, useUpgradePrices, type DatedUpgradePrices } from './upgrade-prices';
 import { describeKpiRule } from './kpi-rule-targets';
 import { useKpiTargets } from './kpi-rule-targets-queries';
 
@@ -242,14 +240,9 @@ export function useCommissionReport(from: string, to: string) {
   const closedQ = usePayoutPeriod(from, to);
   const lockedQ = useLockedState();
 
-  // Catalogue + fabric-tier inputs. Only the fabric ones are conditional; the
-  // catalogue is already cached by the rest of the POS.
+  // The catalogue is already cached by the rest of the POS.
   const catalogQ = useMfgCatalog();
-  const fabricsQ = useFabricLibrary();
-  const addonCfgQ = useFabricTierAddonConfig();
-  const modelOvrQ = useModelFabricTierOverrides();
-  const compOvrQ = useCompartmentFabricTierOverrides();
-  const specialsQ = useSpecialAddons();
+  const pricesQ = useUpgradePrices();
   /* What to CALL each rule (EMBRACE, not EM) and whether its refs still exist.
      Display only: it never gates the payout, so it is not in isLoading — a
      report waits for money, not for names, and falls back to the stored label. */
@@ -298,8 +291,6 @@ export function useCommissionReport(from: string, to: string) {
     [orders, changedLocked],
   );
   const needLines = activeFlags.length > 0 && docNos.length > 0;
-  // A special rule takes off its add-on's price, read from the add-on list.
-  const needSpecials = needLines && activeFlags.some((f) => f.flagType === 'special');
   /* This period's chunks first and on their own: the changed locked orders
      arrive later and must not re-cut, and so re-read, the period's chunks. */
   const lineChunks = useMemo(() => {
@@ -317,7 +308,7 @@ export function useCommissionReport(from: string, to: string) {
     configQ.isLoading || profilesQ.isLoading || kpiQ.isLoading || levelsQ.isLoading
     || targetsQ.isLoading || revenueQ.isLoading || closedQ.isLoading || lockedQ.isLoading
     || (carryApplies && lockedRevenueQ.isLoading) || linesLoading
-    || (needSpecials && specialsQ.isLoading);
+    || (needLines && pricesQ.isLoading);
 
   /* A failed read of ANY input is an error, never a quiet zero: an empty KPI
      rule list and a failed KPI read must not produce the same payout. The lock
@@ -326,7 +317,7 @@ export function useCommissionReport(from: string, to: string) {
     configQ.error ?? profilesQ.error ?? kpiQ.error ?? levelsQ.error ?? targetsQ.error
     ?? revenueQ.error ?? closedQ.error ?? lockedQ.error
     ?? (carryApplies ? lockedRevenueQ.error : null) ?? linesError
-    ?? (needSpecials ? specialsQ.error : null) ?? null;
+    ?? (needLines ? pricesQ.error : null) ?? null;
 
   const report: CommissionReport | null = useMemo(() => {
     if (isLoading || error) return null;
@@ -339,15 +330,10 @@ export function useCommissionReport(from: string, to: string) {
       warnings.push('This range holds more orders than one read can cover, so the figures are incomplete. Narrow the range — a payout period is normally one month.');
     }
 
-    /* ── item-KPI pass ───────────────────────────────────────────────────── */
-    const ctx = makeUnitContext({
-      catalog: catalogQ.data ?? [],
-      fabrics: fabricsQ.data ?? [],
-      addonConfig: addonCfgQ.data ?? null,
-      modelOverrides: modelOvrQ.data ?? [],
-      compartmentOverrides: compOvrQ.data ?? [],
-      specialAddons: specialsQ.data ?? null,
-    });
+    /* ── item-KPI pass ─────────────────────────────────────────────────────
+       One context per stretch of days between two price changes. */
+    const contexts = (pricesQ.data?.prices ?? [])
+      .map((p) => ({ from: p.from, ctx: makeUnitContext(catalogQ.data ?? [], p) }));
 
     const bonusByStaff = new Map<string, number>();
     const excludedByStaff = new Map<string, number>();
@@ -371,11 +357,13 @@ export function useCommissionReport(from: string, to: string) {
       return k ? nameOf(k) : f.ref;
     };
 
-    /** One order as a lock records it, under the rules in force on its SO date. */
+    /** One order as a lock records it, under the rules and at the upgrade prices
+     *  in force on its SO date. */
     const figuresOf = (o: CommissionOrder): OrderBaseline => {
       const lines = linesOf.get(o.docNo);
+      const ctx = upgradePricesOn(contexts, o.soDate ?? to)?.ctx;
       const flags = flagsInForce(activeItems, o.soDate).map(toFlag);
-      if (!lines || flags.length === 0) {
+      if (!lines || !ctx || flags.length === 0) {
         return { docNo: o.docNo, staffId: o.salespersonId, goodsCenti: o.goodsCenti, excludedCenti: 0, kpiUnits: {} };
       }
       const { figures, unresolvedFabric } = orderFigures(o, lines, flags, ctx);
@@ -595,8 +583,7 @@ export function useCommissionReport(from: string, to: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isLoading, error, configQ.data, profilesQ.data, kpiQ.data, levelsQ.data, targetsQ.data,
-    revenueQ.data, catalogQ.data, fabricsQ.data, addonCfgQ.data, modelOvrQ.data,
-    compOvrQ.data, specialsQ.data, activeItems, activeFlags, orders, from, to,
+    revenueQ.data, catalogQ.data, pricesQ.data, activeItems, activeFlags, orders, from, to,
     targets.options, targets.ready, carryApplies, locked, lockedRevenueQ.data,
     lockedOrders, changedLocked, baselineOf,
   ]);
@@ -621,26 +608,19 @@ const toFlag = (k: CommissionKpiItem): ItemKpiFlag => ({
   countsAsRevenue: k.countsAsRevenue,
 });
 
-/* ── the fabric-tier add-on resolver ───────────────────────────────────────── */
+/* ── the upgrade-price resolver ────────────────────────────────────────────── */
 /* Reproduces the Δ the POS charged when it SOLD the item, using the same shared
    `fabricTierAddon` + the same override resolution the Configurator uses. That
-   is what keeps the reported add-on equal to the billed one.
-   ⚠️ It reads the CURRENT tier settings, so it is exact unless a tier price
-   changed between the sale and the payout. */
-export function makeUnitContext(src: {
-  catalog: Array<{ code: string; category: string; modelId: string | null }>;
-  fabrics: Array<{ id: string; sofaTier: string | null; bedframeTier: string | null }>;
-  addonConfig: { sofaTier2Delta: number; sofaTier3Delta: number; bedframeTier2Delta: number; bedframeTier3Delta: number } | null;
-  modelOverrides: Array<{ modelId: string; tier2Delta: number | null; tier3Delta: number | null }>;
-  compartmentOverrides: Array<{ compartmentId: string; tier2Delta: number | null; tier3Delta: number | null }>;
-  specialAddons: SpecialAddonRow[] | null;
-}): UnitContext {
-  const product = new Map(src.catalog.map((p) => [p.code, p]));
-  const fabric = new Map(src.fabrics.map((f) => [f.id, f]));
-  const modelOvr = new Map(src.modelOverrides.map((o) => [o.modelId, { tier2Delta: o.tier2Delta, tier3Delta: o.tier3Delta }]));
-  const compOvr = new Map<string, FabricTierModelOverride>(
-    src.compartmentOverrides.map((o) => [o.compartmentId, { tier2Delta: o.tier2Delta, tier3Delta: o.tier3Delta }]),
-  );
+   is what keeps the reported add-on equal to the billed one. `prices` is the
+   entry of the order's own day (lib/upgrade-prices.ts). */
+export function makeUnitContext(
+  catalog: Array<{ code: string; category: string; modelId: string | null }>,
+  prices: Omit<DatedUpgradePrices, 'from'>,
+): UnitContext {
+  const product = new Map(catalog.map((p) => [p.code, p]));
+  const fabric = new Map(prices.fabrics.map((f) => [f.id, f]));
+  const modelOvr = new Map(prices.modelOverrides.map((o) => [o.modelId, o]));
+  const compOvr = new Map<string, FabricTierModelOverride>(prices.compartmentOverrides.map((o) => [o.compartmentId, o]));
 
   return {
     /* The catalogue only carries POS-active SKUs, so a retired product resolves
@@ -651,22 +631,20 @@ export function makeUnitContext(src: {
 
     /* Sen and centi are the same unit. Same pricing the sale used: base or a
        matched compartment price, plus the picked choices' extras. */
-    specialPricesCenti: ({ codes, choices, compartments }) => src.specialAddons
-      ? Object.fromEntries(
-        buildSpecialsPoolFromAddons(src.specialAddons, codes, choices, compartments)
-          .map((p) => [p.value, p.sellingPriceSen ?? 0]),
-      )
-      : null,
+    specialPricesCenti: ({ codes, choices, compartments }) => Object.fromEntries(
+      buildSpecialsPoolFromAddons(prices.specialAddons, codes, choices, compartments)
+        .map((p) => [p.value, p.sellingPriceSen ?? 0]),
+    ),
 
     fabricAddonMyr: ({ itemCodes, category, fabricId, compartments }) => {
       // No config loaded is "cannot resolve", NOT "no add-on".
-      if (!src.addonConfig) return null;
+      if (!prices.addonConfig) return null;
       // The Δ only exists for these two categories; anything else genuinely
       // charges nothing, which is a real zero.
       if (category !== 'SOFA' && category !== 'BEDFRAME') return 0;
       const f = fabric.get(fabricId);
       if (!f) return null; // flagged fabric we cannot price — say so
-      const tier = (category === 'SOFA' ? f.sofaTier : f.bedframeTier) as FabricTier | null;
+      const tier = category === 'SOFA' ? f.sofaTier : f.bedframeTier;
 
       const modelId = itemCodes.map((c) => product.get(c)?.modelId).find((m) => !!m) ?? null;
       const override = resolveFabricTierOverride(
@@ -675,7 +653,7 @@ export function makeUnitContext(src: {
         compOvr,
       );
       // WHOLE RINGGIT — the caller converts, once, in myrToCenti.
-      return fabricTierAddon(category, tier, src.addonConfig, override);
+      return fabricTierAddon(category, tier, prices.addonConfig, override);
     },
   };
 }

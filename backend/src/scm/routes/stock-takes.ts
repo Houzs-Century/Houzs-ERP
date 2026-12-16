@@ -958,10 +958,14 @@ stockTakes.patch('/:id/cancel', async (c) => {
 // a new take). The previous counts are dropped: a reopen is a fresh count. Works
 // from either cancel path (OPEN→CANCELLED, or a reversed POSTED→CANCELLED whose
 // stock the reverse already put back).
+// keepCounts:true (owner 2026-12-15, required through the AI connector) keeps every
+// line and its count: only system_qty is re-snapshotted, and SKUs new to the scope
+// are added uncounted. The Reopen button sends no body and keeps the fresh count.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client / Hono context without generated types; same as every handler in this file
 export const reopenStockTakeHandler = async (c: any) => {
   const sb = c.get('supabase');
   const id = c.req.param('id');
+  const keepCounts = ((await c.req.json().catch(() => ({}))) as { keepCounts?: unknown }).keepCounts === true;
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
 
@@ -1004,6 +1008,22 @@ export const reopenStockTakeHandler = async (c: any) => {
   if (fErr) return c.json({ error: 'reopen_failed', reason: fErr.message }, 500);
   if (!flipped) return c.json({ error: 'not_cancelled', message: 'Only a cancelled stock take can be reopened.' }, 409);
 
+  if (keepCounts) {
+    const kept = await reopenKeepingCounts(sb, c, id, scoped.rows);
+    if (!kept.ok) {
+      await scopeToCompanyId(sb.from('stock_takes').update({ status: 'CANCELLED', cancelled_at: new Date().toISOString() }).eq('id', id), co.companyId);
+      return c.json({ error: 'reopen_lines_failed', reason: kept.reason }, 500);
+    }
+    const back = flipped as unknown as { take_no: string; company_id: number | null };
+    await recordEntityAudit(sb, {
+      entityType: 'STOCK_TAKE', entityId: id, entityDocNo: back.take_no, action: 'UPDATE',
+      actor: c.get('houzsUser'), companyId: back.company_id, statusSnapshot: 'OPEN',
+      note: `Reopened keeping the counts — ${kept.updated} line(s) re-snapshotted, ${kept.added} added`,
+      fieldChanges: statusChange('CANCELLED', 'OPEN'),
+    });
+    return c.json({ take: flipped, lineCount: kept.updated + kept.added, keptCounts: true });
+  }
+
   const { error: delErr } = await sb.from('stock_take_lines').delete().eq('stock_take_id', id);
   if (delErr) {
     await scopeToCompanyId(sb.from('stock_takes').update({ status: 'CANCELLED', cancelled_at: new Date().toISOString() }).eq('id', id), co.companyId);
@@ -1035,6 +1055,32 @@ export const reopenStockTakeHandler = async (c: any) => {
   return c.json({ take: flipped, lineCount: lineRows.length });
 };
 stockTakes.patch('/:id/reopen', reopenStockTakeHandler);
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client / Hono context without generated types; same as every handler in this file
+async function reopenKeepingCounts(sb: any, c: any, id: string, rows: ScopedSku[]): Promise<{ ok: true; updated: number; added: number } | { ok: false; reason: string }> {
+  const { data: lines, error } = await sb.from('stock_take_lines').select('id, item_code, variant_key').eq('stock_take_id', id);
+  if (error) return { ok: false, reason: error.message };
+  const keyOf = (code: string, variant: string | null) => `${code}\u0000${variant ?? ''}`;
+  const have = new Map<string, string>();
+  for (const l of (lines ?? []) as Array<{ id: string; item_code: string; variant_key: string | null }>) have.set(keyOf(l.item_code, l.variant_key), l.id);
+  let updated = 0;
+  const fresh: ScopedSku[] = [];
+  for (const r of rows) {
+    const lineId = have.get(keyOf(r.item_code, r.variant_key));
+    if (!lineId) { fresh.push(r); continue; }
+    const { error: upErr } = await sb.from('stock_take_lines').update({ system_qty: r.qty }).eq('id', lineId).eq('stock_take_id', id);
+    if (upErr) return { ok: false, reason: upErr.message };
+    updated++;
+  }
+  if (fresh.length) {
+    const { error: insErr } = await sb.from('stock_take_lines').insert(stampCompany(fresh.map((r) => ({
+      stock_take_id: id, item_code: r.item_code, product_name: r.product_name, variant_key: r.variant_key,
+      variant_label: r.variant_label, system_qty: r.qty, counted_qty: null,
+    })), c));
+    if (insErr) return { ok: false, reason: insErr.message };
+  }
+  return { ok: true, updated, added: fresh.length };
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono context, exported so the reverse guard is testable (same as postStockTakeHandler).
 export const reverseStockTakeHandler = async (c: any) => {

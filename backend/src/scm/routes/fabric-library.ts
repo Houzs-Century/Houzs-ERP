@@ -10,7 +10,9 @@ export const fabricLibrary = new Hono<{ Bindings: Env; Variables: Variables }>()
 fabricLibrary.use('*', supabaseAuth);
 
 const VALID_TIER_FIELDS = new Set(['sofaTier', 'bedframeTier']);
-const VALID_TIERS = new Set(['PRICE_1', 'PRICE_2', 'PRICE_3']);
+/** The levels a fabric is sold at. */
+export const SELLING_TIERS = ['PRICE_1', 'PRICE_2', 'PRICE_3'] as const;
+const VALID_TIERS = new Set<string>(SELLING_TIERS);
 const TIER_FIELD_TO_COL: Record<string, string> = { sofaTier: 'sofa_tier', bedframeTier: 'bedframe_tier' };
 
 fabricLibrary.get('/', async (c) => {

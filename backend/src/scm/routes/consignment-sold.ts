@@ -257,7 +257,7 @@ export async function clearCancelledMarks(sb: Sb, companyId: number, rowKeys: st
     if (pErr) return pErr.message;
     for (const p of (pis ?? []) as Array<{ id: string; status: string | null }>) if ((p.status ?? '').toUpperCase() !== 'CANCELLED') live.add(p.id);
   }
-  const dead = marks.filter((m) => !m.purchase_invoice_id || !live.has(m.purchase_invoice_id)).map((m) => m.id);
+  const dead = marks.filter((m) => m.purchase_invoice_id && !live.has(m.purchase_invoice_id)).map((m) => m.id);
   if (dead.length === 0) return null;
   const { error: dErr } = await scopeToCompanyId(sb.from(SUPPLIER_BILLING_TABLE).delete(), companyId).in('id', dead);
   return dErr ? dErr.message : null;
