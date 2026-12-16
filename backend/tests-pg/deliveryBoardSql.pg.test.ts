@@ -14,6 +14,7 @@
    Timestamps: the fixture writes '...Z' literals that the fake PostgREST hands
    back verbatim; Postgres (and so real PostgREST) answers '+00:00'. Both sides are
    compared as instants, nothing else is normalised. */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -28,6 +29,9 @@ import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';
+import { countPoolerBytes } from '../src/db/pooler-egress';
+import { d1Compat } from '../src/db/d1-compat';
+import { WORLD_DB_DDL, WORLD_DB_TABLES, deliveryBoardWorld, insertWorld } from './lib/delivery-board-world';
 
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
@@ -93,7 +97,7 @@ const DDL = `
   CREATE TABLE scm.purchase_orders (id text PRIMARY KEY, po_number text, status text, company_id bigint);
   CREATE TABLE scm.dp_test_balances (doc_no text, balance_sen_live integer);
   CREATE VIEW scm.mfg_sales_orders_with_payment_totals AS SELECT doc_no, balance_sen_live FROM scm.dp_test_balances;
-  CREATE TABLE public.sales_orders (doc_no text PRIMARY KEY, company_id bigint NOT NULL, expiry_date date);
+  CREATE TABLE public.sales_orders (doc_no text PRIMARY KEY, company_id bigint NOT NULL, expiry_date date, transfer_to text);
 `;
 
 /* fake-PostgREST table -> Postgres table; an object-valued key (an embed the fake
@@ -189,7 +193,11 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(FIXED_NOW);
     vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => { warnings.push(a.map(String).join(' ')); });
   });
-  afterAll(async () => { vi.useRealTimers(); vi.restoreAllMocks(); await client?.end(); });
+  afterAll(async () => {
+    vi.useRealTimers(); vi.restoreAllMocks();
+    await client?.unsafe(`DROP TABLE IF EXISTS ${Object.values(WORLD_DB_TABLES).join(', ')} CASCADE`);
+    await client?.end();
+  });
 
   test('every recorded fixture case is identical (whole board, OPEN, region, driver, counts, bands)', async () => {
     await seed(client, fixtureTables());
@@ -253,6 +261,53 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(whole.some((r) => r.debtor_name != null)).toBe(true);
     for (const r of narrow.filter((x) => x.status !== 'DELIVERED')) expect(r).toEqual(whole.find((w) => w.doc_no === r.doc_no));
   });
+
+  /* The five band reads the desktop board fires on every reload, on a production-size
+     world, with every Postgres result counted (db/pooler-egress.ts). The ceiling is the
+     whole point: BAND_BYTES is what the five reads together are allowed to pull. BAND_BODY
+     is the sha256 of each band's answer as it stood before the cut, so a byte saved that
+     changes one field of the board fails here instead of reaching the board. */
+  const BAND_BYTES = 1;
+  const BAND_BODY: Record<number, string> = {
+    1: '1ed0f1e8a350958263ce97bc504083ff96d01ed134aeed566a0fb825740ffce1',
+    2: 'bb693044464f7d091e812a94cb163a2bc273acad330c07c98dacf218cdba1883',
+    3: '31232b230a86839c1b971a91b283de3456e703407c9089d401cc012bafa68803',
+    4: '24414ce18f9b2c9f02f3a9498c96816aabe63248c867ab5a43e4c7f28808a0e1',
+    5: '75f71de1d517af9560cc8a640f6f71c85311589415e47fe8ba6504b17dfe8213',
+  };
+
+  test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
+    await seed(client, {});
+    await client.unsafe(WORLD_DB_DDL);
+    await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    const counted = countPoolerBytes(client);
+    const db = d1Compat(() => counted);
+    const byTable = new Map<string, number>();
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => {
+      const line = m as { msg?: string; table?: string; bytes?: number };
+      if (line?.msg === 'pooler-bytes') byTable.set(line.table!, (byTable.get(line.table!) ?? 0) + line.bytes!);
+    });
+    warnings.length = 0;
+    h.client = counted;
+    const bodies: Record<number, Body> = {};
+    try {
+      for (let band = 1; band <= 5; band += 1) {
+        const r = await runBoard(deliveryPlanningBoardHandler, 'office', `?band=${band}&page=0`, 'sql', deliveryBoardWorld(), undefined, db);
+        expect([band, r.status]).toEqual([band, 200]);
+        bodies[band] = r.body as Body;
+      }
+    } finally {
+      log.mockRestore();
+      h.client = client;
+    }
+    const total = [...byTable.values()].reduce((a, b) => a + b, 0);
+    const perTable = [...byTable.entries()].sort((a, b) => b[1] - a[1]).map(([t, b]) => `${t} ${Math.round(b / 1000)} kB`);
+    expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
+    const got = Object.fromEntries(Object.entries(bodies).map(([band, body]) =>
+      [band, createHash('sha256').update(JSON.stringify(instants(body))).digest('hex')]));
+    expect(got).toEqual(BAND_BODY);
+    expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
+  }, 300_000);
 
   test('shadow serves the old board and records a comparison with no differences', async () => {
     const tables = richTables();
