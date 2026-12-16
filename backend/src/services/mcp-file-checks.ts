@@ -1,7 +1,9 @@
+import { DOC_FILE_MIMES } from "../scm/lib/doc-files";
+
 /** The largest file the AI may attach. */
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
-/** The only file types the AI may attach. */
-export const ATTACHMENT_MIME = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
+/** The only file types the AI may attach: the ERP's own document-file types (one home, scm/lib/doc-files.ts). */
+export const ATTACHMENT_MIME: ReadonlySet<string> = DOC_FILE_MIMES;
 const EXT: Record<string, string[]> = { "image/jpeg": ["jpg", "jpeg"], "image/png": ["png"], "image/webp": ["webp"], "application/pdf": ["pdf"] };
 const EXECUTABLE_EXT = /\.(exe|dll|bat|cmd|com|scr|msi|ps1|sh|js|mjs|vbs|jar|apk|app|html?|svg|php|py|rb|pl|zip|7z|rar|docm|xlsm)$/i;
 
@@ -134,7 +136,7 @@ export function safeFileName(raw: unknown, mime: string): string {
 /** Every check on the file; the error a person reads, or null. Run at propose time and again in the write fence. */
 export function attachmentFileError(mime: unknown, b64: unknown, fileName: unknown, imagesOnly = false): string | null {
   const m = String(mime ?? "").toLowerCase().trim();
-  if (!(ATTACHMENT_MIME as readonly string[]).includes(m)) return `Only JPEG, PNG, WebP photos or PDF files can be attached (got ${m.slice(0, 40) || "no type"}).`;
+  if (!ATTACHMENT_MIME.has(m)) return `Only JPEG, PNG, WebP photos or PDF files can be attached (got ${m.slice(0, 40) || "no type"}).`;
   if (imagesOnly && !m.startsWith("image/")) return "This place takes photos only (JPEG, PNG or WebP).";
   if (EXECUTABLE_EXT.test(String(fileName ?? ""))) return "That file name is a program or script type; it cannot be attached.";
   const data = String(b64 ?? "").replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
