@@ -159,9 +159,8 @@ async function applyToPco(c: Ctx, companyId: number, pcoId: string, amd: Row, ol
   const itemRows = items as Row[];
   const plan = planOrderChanges({ oldLines, newLines, orderItems: itemRows.map(orderItem), orderNo: String(pco.pc_number) });
   if (!plan.ok) return plan.refusal;
-  const byId = new Map(itemRows.map((it) => [String(it.id), it]));
-  const adds = plan.ops.filter((op): op is Extract<OrderOp, { kind: 'add' }> => op.kind === 'add');
-  // Each write pushes the step that undoes it; a failed write runs them newest first, so the PC Order is not left half-changed.
+  const byId = new Map(itemRows.map((it) => [String(it.id), { ...it }]));
+  const adds =plan.ops.filter((op): op is Extract<OrderOp, { kind: 'add' }> => op.kind === 'add');
   const undo: Array<() => PromiseLike<unknown>> = [];
   const fail = async (message: string): Promise<Refusal> => {
     const lost: string[] = [];
@@ -301,7 +300,8 @@ export const approveProductRequestAmendmentHandler = async (c: Ctx): Promise<Res
     if ('refusal' in raised) refusal = raised.refusal; else poAmendment = raised;
   }
   if (refusal) {
-    await moveAmendment(c, co.companyId, { ...amd, status: 'APPROVED' }, 'REQUESTED', { decided_by: null, decided_at: null });
+    const back = await moveAmendment(c, co.companyId, { ...amd, status: 'APPROVED' }, 'REQUESTED', { decided_by: null, decided_at: null });
+    if ('resp' in back) return back.resp;
     return refuseWithoutWriting(c, refusal, 409);
   }
   const lineErr = await replaceRequestLines(c, co.companyId, String(r.id), oldLines, newLines);

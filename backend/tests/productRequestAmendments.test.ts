@@ -184,3 +184,30 @@ describe('rejecting and withdrawing', () => {
     expect(res.body.amendments).toHaveLength(1);
   });
 });
+
+describe('approving when a PC Order write fails part-way', () => {
+  test('the earlier writes on the PC Order are undone and the amendment waits again', async () => {
+    const { sb, id } = await raised('PCO_ISSUED', { requestId: 'pr-1', lines: [{ id: 'l-1', qty: 3, unitPriceSen: 100000 }, { id: 'l-2', qty: 2, unitPriceSen: 80000 }, { itemCode: '5530-2S', qty: 4, unitPriceSen: 70000 }] });
+    const from = sb.from.bind(sb);
+    let updates = 0;
+    (sb as unknown as { from: (t: string) => unknown }).from = (table: string) => {
+      const q = from(table) as { update: (v: Row) => unknown };
+      if (table !== 'purchase_consignment_order_items') return q;
+      const update = q.update.bind(q);
+      q.update = (values: Row) => {
+        updates += 1;
+        if (updates !== 2) return update(values);
+        const failed: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => ok({ error: { message: 'simulated write failure' } }) };
+        failed.eq = () => failed;
+        return failed;
+      };
+      return q;
+    };
+    const res = await as(sb, PURCHASER)(`/amendments/${id}/approve`, 'PATCH');
+    expect(res).toMatchObject({ status: 409, body: { error: 'save_failed' } });
+    expect(sb.tables.product_request_amendments[0].status).toBe('REQUESTED');
+    expect(sb.tables.purchase_consignment_order_items.find((i) => i.id === 'pi-1')).toMatchObject({ qty: 2, line_total_sen: 200000 });
+    expect(sb.tables.purchase_consignment_order_items.filter((i) => i.item_code === '5530-2S').map((i) => i.qty)).toEqual([1]);
+    expect(sb.tables.product_request_lines.find((l) => l.id === 'l-1')?.qty).toBe(2);
+  });
+});
