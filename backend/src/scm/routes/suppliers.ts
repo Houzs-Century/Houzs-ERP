@@ -907,6 +907,15 @@ export const patchSupplierBindingHandler = async (c: any) => {
   const supabase = c.get('supabase');
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  const supplierId = c.req.param('id');
+  const { data: ofSupplier, error: ofErr } = await scopeToCompanyId(supabase
+    .from('supplier_material_bindings')
+    .select('id')
+    .eq('id', bindingId)
+    .eq('supplier_id', supplierId), co.companyId)
+    .maybeSingle();
+  if (ofErr) return c.json({ error: 'load_failed', reason: ofErr.message }, 500);
+  if (!ofSupplier) return c.json(NOT_THIS_COMPANY, 404);
 
   if (body.priceMatrix !== undefined) {
     const { data: existing } = await scopeToCompanyId(supabase
@@ -961,7 +970,7 @@ export const patchSupplierBindingHandler = async (c: any) => {
     }
   }
 
-  const { data, error } = await scopeToCompanyId(supabase.from('supplier_material_bindings').update(updates).eq('id', bindingId), co.companyId).select(BINDING_COLS).maybeSingle();
+  const { data, error } = await scopeToCompanyId(supabase.from('supplier_material_bindings').update(updates).eq('id', bindingId).eq('supplier_id', supplierId), co.companyId).select(BINDING_COLS).maybeSingle();
   if (error) {
     if (error.code === '42501') return c.json({ error: 'forbidden', reason: error.message }, 403);
     if (error.code === '23505') return c.json({ error: 'duplicate_binding', message: DUPLICATE_BINDING_MESSAGE }, 409);

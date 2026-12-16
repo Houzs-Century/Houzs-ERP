@@ -66,7 +66,7 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, FLEET_LINE, LORRY_GLIDE, ghostFade, glideAt, glideMetres, glideRoute, parkedStacks, stackReachM, stopOrderChanged, type FleetTheme, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, FLEET_LINE, LORRY_COAST, LORRY_GLIDE, coastPath, coastShare, coasts, pathMetres, ghostFade, glideAt, glideMetres, glideRoute, parkedStacks, stackReachM, stopOrderChanged, type FleetTheme, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
 import { fleetMapStyles } from '../../vendor/scm/lib/fleet-map-view';
 import { useIsDarkTheme } from '../../lib/theme';
@@ -180,6 +180,7 @@ type LorryMark = {
   marker: google.maps.Marker; heard: google.maps.MapsEventListener[]; v: VehiclePosition; routeId: string | null;
   iconUrl: string; tagSig: string; hovering: boolean; stackId: string | null; stackOpen: boolean;
   at: MapLatLng; to: MapLatLng; heading: number | null; view: LorryBoxView | null; changedAt: number; ms: number;
+  coast: { pts: MapLatLng[]; totalM: number; start: number; kmh: number } | null;
 };
 
 function PanelOverlay({
@@ -216,7 +217,7 @@ function PanelOverlay({
   const roads = useRoadPaths(pathRequests);
   const objectsRef = useRef<Array<{ setMap: (m: google.maps.Map | null) => void }>>([]);
   const listenersRef = useRef<google.maps.MapsEventListener[]>([]);
-  const linesRef = useRef<Array<{ routeId: string; line: google.maps.Polyline; color: string; base: LineStyle; style: LineStyle; arrows: boolean; z: number; flows: boolean; under: Array<{ line: google.maps.Polyline; extra: number; opacity: number }> }>>([]);
+  const linesRef = useRef<Array<{ routeId: string; line: google.maps.Polyline; color: string; base: LineStyle; style: LineStyle; arrows: boolean; z: number; flows: boolean; toGo: boolean; under: Array<{ line: google.maps.Polyline; extra: number; opacity: number }> }>>([]);
   const orderRef = useRef<Map<string, string[]>>(new Map());
   const pathsRef = useRef<Map<string, google.maps.LatLngLiteral[][]>>(new Map());
   const flowSinceRef = useRef<Map<string, number>>(new Map());
@@ -292,7 +293,7 @@ function PanelOverlay({
     const standing = (v: VehiclePosition) => (lorryStateOf(v) === 'off' || (v.speedKmh ?? 0) < 3) && (pickedRouteId == null || routeOfVehicle(routesRef.current, v)?.id !== pickedRouteId);
     const reachM = stackReachM(map.getZoom() ?? 12, vehicles[0]?.lat ?? 3, LORRY_BOX_PX.w);
     const stacks = fleetTheme ? parkedStacks(vehicles.map((v) => ({ key: v.key, label: v.label, lat: v.lat, lng: v.lng, parked: standing(v) })), reachM) : new Map<string, never>();
-    const gliding: Array<{ mark: LorryMark; pts: MapLatLng[]; start: number; ms: number; shown: number | null; icon: (heading: number | null, view: LorryBoxView) => google.maps.Icon }> = [];
+    const gliding: Array<{ mark: LorryMark; pts: MapLatLng[] | null; start: number; ms: number; shown: number | null; hold: boolean; coastKmh: number | null; icon: (heading: number | null, view: LorryBoxView) => google.maps.Icon }> = [];
     for (const v of vehicles) {
       seen.add(v.key);
       const at = fmtTime(v.recordedAt);
@@ -305,11 +306,13 @@ function PanelOverlay({
       const ms = was == null ? LORRY_GLIDE.firstMs : retargeted ? Math.min(LORRY_GLIDE.maxMs, Math.max(LORRY_GLIDE.minMs, now - was.changedAt)) : was.ms;
       const from = was?.at ?? target;
       const hop = glideMetres(from, target);
-      const glides = fleetTheme != null && was != null && hop > LORRY_GLIDE.minMoveM && hop <= LORRY_GLIDE.maxJumpM;
-      const pts = glides ? glideRoute(actualRef.current?.get(routeId ?? '') ?? null, from, target) : null;
-      const heading = pts ? glideAt(pts, 0).heading ?? was?.heading ?? v.heading : was != null && hop <= LORRY_GLIDE.minMoveM ? was.heading ?? v.heading : v.heading;
+      const keepCoast = !retargeted && was.coast != null;
+      const settles = retargeted && was?.coast != null && hop <= LORRY_COAST.holdHeadingM;
+      const glides = fleetTheme != null && was != null && !keepCoast && hop > LORRY_GLIDE.minMoveM && hop <= LORRY_GLIDE.maxJumpM;
+      const pts = !glides ? null : settles ? [from, target] : glideRoute(actualRef.current?.get(routeId ?? '') ?? null, from, target);
+      const heading = keepCoast || settles ? was.heading ?? v.heading : pts ? glideAt(pts, 0).heading ?? was?.heading ?? v.heading : was != null && hop <= LORRY_GLIDE.minMoveM ? was.heading ?? v.heading : v.heading;
       const view = lorryBoxViewSticky(heading, was?.view ?? null, LORRY_GLIDE.viewSlackDeg);
-      const position = pts ? from : target;
+      const position = pts || keepCoast ? from : target;
       const state = lorryStateOf(v);
       const motion = lorryMotionOf(v);
       const late = routeId != null && lateRouteIds.includes(routeId);
@@ -335,7 +338,7 @@ function PanelOverlay({
       const iconSig = `${icon.url}|${shift}`;
       let mark = was;
       if (mark == null) {
-        const made: LorryMark = { marker: new google.maps.Marker({ position, map, icon }), heard: [], v, routeId, iconUrl: iconSig, tagSig: '', hovering: false, stackId: null, stackOpen: false, at: position, to: target, heading, view, changedAt: now, ms };
+        const made: LorryMark = { marker: new google.maps.Marker({ position, map, icon }), heard: [], v, routeId, iconUrl: iconSig, tagSig: '', hovering: false, stackId: null, stackOpen: false, at: position, to: target, heading, view, changedAt: now, ms, coast: null };
         made.heard.push(made.marker.addListener('click', () => (made.stackId != null && !made.stackOpen ? setOpenStack(made.stackId) : vehicleClickRef.current?.(made.v))));
         made.heard.push(made.marker.addListener('mouseover', () => { made.hovering = true; onHoverVehicle(made.v.key); onHoverRoute(made.routeId); }));
         made.heard.push(made.marker.addListener('mouseout', () => { made.hovering = false; onHoverVehicle(null); onHoverRoute(null); }));
@@ -354,7 +357,9 @@ function PanelOverlay({
         mark.marker.setLabel(showTag ? { text: tagText, color: tagColor, fontWeight: 'bold', fontSize: '11px', className: tagClass } : null);
         mark.tagSig = tagSig;
       }
-      if (pts) gliding.push({ mark, pts, start: now, ms, shown: null, icon: iconOf });
+      if (retargeted) mark.coast = null;
+      const coastKmh = fleetTheme != null && v.speedKmh != null && stack == null && !standing(v) && coasts({ speedKmh: v.speedKmh, ignition: v.ignition ?? null, recordedAt: v.recordedAt }, Date.now()) ? v.speedKmh : null;
+      if (pts || coastKmh != null) gliding.push({ mark, pts, start: now, ms, shown: null, hold: settles, coastKmh, icon: iconOf });
     }
     for (const [key, m] of marks) {
       if (seen.has(key)) continue;
@@ -367,8 +372,22 @@ function PanelOverlay({
     const tick = (t: number) => {
       let moving = false;
       for (const g of gliding) {
-        const k = Math.min(1, Math.max(0, (t - g.start) / g.ms));
-        const p = glideAt(g.pts, k);
+        const k = g.pts ? Math.min(1, Math.max(0, (t - g.start) / g.ms)) : 1;
+        let p: { lat: number; lng: number; heading: number | null } | null = g.pts && (k < 1 || g.coastKmh == null) ? glideAt(g.pts, k) : null;
+        if (p == null && g.coastKmh != null) {
+          if (g.mark.coast == null) {
+            const plan = linesRef.current.find((l) => l.toGo && l.routeId === g.mark.routeId)?.line.getPath().getArray().map((q) => ({ lat: q.lat(), lng: q.lng() })) ?? null;
+            const ahead = coastPath(plan, g.mark.to);
+            if (ahead == null) { g.coastKmh = null; continue; }
+            g.mark.coast = { pts: ahead, totalM: pathMetres(ahead), start: t, kmh: g.coastKmh };
+            g.hold = false;
+          }
+          const c = g.mark.coast;
+          const share = coastShare(c.totalM, c.kmh, t - c.start);
+          p = glideAt(c.pts, share);
+          if (share < 1 && t - c.start < LORRY_COAST.maxMs) moving = true;
+        }
+        if (p == null) continue;
         g.mark.at = { lat: p.lat, lng: p.lng };
         g.mark.marker.setPosition(g.mark.at);
         if (followRef.current === g.mark.v.key) {
@@ -382,7 +401,7 @@ function PanelOverlay({
             if (!inside) map.panTo(g.mark.at);
           }
         }
-        if (p.heading != null) {
+        if (p.heading != null && !g.hold) {
           const vw = lorryBoxViewSticky(p.heading, g.mark.view, LORRY_GLIDE.viewSlackDeg);
           const step = Math.round(p.heading / 10);
           if (vw !== g.mark.view || step !== g.shown) {
@@ -564,7 +583,7 @@ function PanelOverlay({
             zIndex: z,
           });
           objectsRef.current.push(line);
-          linesRef.current.push({ routeId: route.id, line, color: lineColor, base: ln.style, style: sized(ln.style), arrows: arrowsOn(ln.style), z, flows: fleet && !dimmed && ln.style === styleOf.toGo.style, under });
+          linesRef.current.push({ routeId: route.id, line, color: lineColor, base: ln.style, style: sized(ln.style), arrows: arrowsOn(ln.style), z, flows: fleet && !dimmed && ln.style === styleOf.toGo.style, toGo: ln.style === styleOf.toGo.style, under });
           if (onRouteClick) listenersRef.current.push(line.addListener('click', () => onRouteClick(route.id)));
           listenersRef.current.push(line.addListener('mouseover', () => onHoverRoute(route.id)));
           listenersRef.current.push(line.addListener('mouseout', () => onHoverRoute(null)));

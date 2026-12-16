@@ -14,9 +14,13 @@
 }
 .inlineIcon { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 .headerGrid > label > :nth-child(2) { height: 30px; box-sizing: border-box; }
-.aligned td :is(input, select) { height: 30px; box-sizing: border-box; }
+.aligned td :is(input:not([type='checkbox']), select),
+.aligned tr[data-cw-row] > td > input[type='checkbox'] { height: 30px; box-sizing: border-box; }
 .aligned td.textCell { padding-top: 12px; line-height: 18px; }
 .aligned td .actionCell { height: 30px; align-items: center; }
+.balanceHint { margin-top: 2px; font-family: var(--font-mono); font-size: var(--fs-11); line-height: 14px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .headCell[draggable='true'] { cursor: grab; }
 .headCell[data-col-dragging] { opacity: 0.5; }
+
+.aligned td.detailCell { padding: 0 var(--space-2) var(--space-2); background: var(--c-paper); }
