@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../types";
 import { audit } from "../services/audit";
 import { applySwitchList, presetSwitches, readPlan, validateSwitchList, type Preset, type SwitchSet } from "../services/mcp-switch-plan";
-import { adminOnly } from "./mcp";
+import { adminOnly, ownLoginOnly } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 
@@ -11,7 +11,7 @@ export const writeRoutes = new Hono<HonoEnv>();
 
 const PRESETS: readonly Preset[] = ["read", "everyday", "full"];
 
-writeRoutes.use("/admin/switch-plan", adminOnly);
+writeRoutes.use("/admin/switch-plan", ownLoginOnly, adminOnly);
 
 writeRoutes.get("/admin/switch-plan", async (c) => {
   return c.json({ success: true, data: await readPlan(c.env.DB) });

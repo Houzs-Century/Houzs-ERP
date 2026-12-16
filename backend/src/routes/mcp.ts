@@ -140,6 +140,17 @@ export function denyUnlessAdmin(c: Context<HonoEnv>): Response | null {
   return isMcpAdmin(c.get("user")) ? null : c.json({ error: "Only the AI Connector admin can do that." }, 403);
 }
 
+/** The person's own staff login: not an MCP token, not a session from another origin, not a view-as session (review 2026-12-15). */
+export function ordinarySession(c: Context<HonoEnv>): boolean {
+  return !c.get("sessionOrigin") && !c.get("user").impersonator;
+}
+
+/** ordinarySession as middleware: the AI's own permissions are set only from the admin's own login. */
+export const ownLoginOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (!ordinarySession(c)) return c.json({ error: "Change AI permissions signed in with your own staff account, not through the AI Connector or as another user." }, 403);
+  await next();
+};
+
 /** denyUnlessAdmin as middleware, for a whole slot router or one of its routes. */
 export const adminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
   const denied = denyUnlessAdmin(c);

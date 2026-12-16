@@ -4,8 +4,10 @@ import mcpAdminRoutes from "../routes/mcpAdmin";
 import { applySwitchList, catalogModules, currentPreset, planModules, presetSwitches, readPlan, validateSwitchList } from "./mcp-switch-plan";
 import { ACTION_SWITCH_KEYS, ACTIONS_KEY, moduleSwitchKey } from "./mcp-store";
 import { matchRoute } from "./mcp-route-catalog";
-import { switchTierOf } from "./mcp-route-writes";
+import { proposeRouteChange, switchTierOf } from "./mcp-route-writes";
+import { routeWritable } from "./mcp-route-catalog";
 import type { Env } from "../types";
+import type { AuthUser } from "./auth";
 
 type Stmt = { sql: string; args: unknown[] };
 
@@ -53,10 +55,11 @@ function settingsDb(initial: Record<string, string> = {}) {
 const admin = { id: 1, name: "ZZTEST Admin", email: "zztest-admin@houzs.test", status: "active", permissions: ["ai_connector.manage"], permissions_set: new Set(["ai_connector.manage"]) };
 const staff = { id: 9, name: "ZZTEST Staff", email: "zztest@houzs.test", status: "active", permissions: [], permissions_set: new Set<string>() };
 
-function appAs(user: Record<string, unknown>, db: Env["DB"]) {
+function appAs(user: Record<string, unknown>, db: Env["DB"], sessionOrigin?: string) {
   const app = new Hono();
   app.use("*", async (c, next) => {
     (c as unknown as { set(k: string, v: unknown): void }).set("user", user);
+    (c as unknown as { set(k: string, v: unknown): void }).set("sessionOrigin", sessionOrigin);
     await next();
   });
   app.route("/", mcpAdminRoutes);
@@ -138,5 +141,41 @@ describe("switchTierOf: a stored proposal can raise the tier, never lower it", (
     expect(switchTierOf(hit.route, { body: { notes: "ZZTEST" }, tier: "high" }).tier).toBe("high");
     expect(switchTierOf(hit.route, { body: { notes: "ZZTEST" }, tier: "normal", gateTier: "high" }).tier).toBe("high");
     expect(switchTierOf(hit.route, { body: { status: "CANCELLED" }, tier: "normal" }).tier).toBe("high");
+  });
+});
+
+describe("the switch plan is never reachable by the AI, and only from the admin's own login", () => {
+  it("an AI Connector session or a view-as session is refused and writes nothing", async () => {
+    const t = settingsDb();
+    expect((await appAs(admin, t.db, "mcp")("POST", "/admin/switch-plan", { preset: "full" })).status).toBe(403);
+    expect((await appAs({ ...admin, impersonator: { id: 2, email: "zztest-boss@houzs.test", name: "ZZTEST Boss" } }, t.db)("POST", "/admin/switch-plan", { preset: "full" })).status).toBe(403);
+    expect((await appAs(admin, t.db, "mcp")("GET", "/admin/switch-plan")).status).toBe(403);
+    expect(t.kv.size).toBe(0);
+    expect(t.audits).toEqual([]);
+  });
+
+  it("not a write route the connector can propose or arm", async () => {
+    expect(matchRoute("POST", "/api/mcp-admin/admin/switch-plan")).toBeNull();
+    expect(routeWritable("POST", "/api/mcp-admin/admin/switch-plan")).toBe(false);
+    const filed: unknown[] = [];
+    const out = await proposeRouteChange(
+      {
+        user: admin as unknown as AuthUser,
+        read: async () => ({ ok: true, status: 200, value: {} }),
+        switches: async () => ({ master: true, modules: {} }),
+        createPending: async (p) => {
+          filed.push(p);
+          return "mcpx_1";
+        },
+        finish: async () => undefined,
+        write: async () => ({ status: 500, body: null }),
+        audit: async () => undefined,
+        now: () => 0,
+        approvalsUrl: () => "https://zztest.invalid",
+      },
+      { method: "POST", path: "/api/mcp-admin/admin/switch-plan", body: { preset: "full" }, company: null, beforePath: null, title: null },
+    );
+    expect(out.isError).toBe(true);
+    expect(filed).toEqual([]);
   });
 });
