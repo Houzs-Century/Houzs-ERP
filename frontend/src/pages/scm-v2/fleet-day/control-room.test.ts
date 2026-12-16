@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { attentionRowsOf, availabilityOf, fleetSplitOf, gpsLeftAt } from './control-room';
+import { attentionRowsOf, availabilityOf, fleetSplitOf, gpsLeftAt, departLineOf } from './control-room';
 import type { FleetDocRow, LorryRun } from './board-data';
 
 const rollup = (drops: number) => ({ drops, delivered: 0, onTheWay: 0, late: 0, totalSen: 0, withPod: 0 });
@@ -70,4 +70,12 @@ describe('gpsLeftAt', () => {
     expect(gpsLeftAt([fix(3, '08:00'), fix(3.001, '09:00'), fix(3, '10:00')])).toBeNull();
     expect(gpsLeftAt([])).toBeNull();
   });
+});
+
+test('departLineOf prefers the Depart tap, then the GPS time flagged as no tap, then the plan', () => {
+  const at = '2026-12-15T00:35:00Z';
+  expect(departLineOf({ actualAt: at, gpsLeftAt: at, plannedAt: at })).toEqual({ text: 'Left 8:35 AM', noTap: false });
+  expect(departLineOf({ actualAt: null, gpsLeftAt: at, plannedAt: at })).toEqual({ text: 'GPS left 8:35 AM · no Depart tap', noTap: true });
+  expect(departLineOf({ actualAt: null, gpsLeftAt: null, plannedAt: at })).toEqual({ text: 'Plan 8:35 AM', noTap: false });
+  expect(departLineOf({ actualAt: null, gpsLeftAt: null, plannedAt: null })).toBeNull();
 });

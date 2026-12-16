@@ -72,7 +72,8 @@ import { RouteDecisionsTab } from './fleet-day/RouteDecisions';
 import { useRemarkFlags } from '../../vendor/scm/lib/delivery-remarks-queries';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { AttentionList, AvailableList, BoardPanel, FleetRing } from './fleet-day/Panels';
-import { attentionRowsOf, availabilityOf, fleetSplitOf, gpsLeftAt } from './fleet-day/control-room';
+import { attentionRowsOf, availabilityOf, fleetSplitOf } from './fleet-day/control-room';
+import { useLastMileDay, useLastMileGeo } from './fleet-day/useLastMileDay';
 
 type Tab = 'board' | 'all' | 'history' | 'decisions';
 const SIDE_TABS: readonly string[] = ['all', 'history', 'decisions'];
@@ -112,30 +113,15 @@ export function FleetDay() {
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
 
-  const query = useFleetDay({ date, warehouseId: warehouseId || null });
-  const trips = useMemo(() => query.data?.trips ?? [], [query.data]);
-  const board = useBandedBoard({ state: 'ALL', first: bandOfDay(date, todayMY()) });
+  const day = useLastMileDay(date, warehouseId);
+  const { query, trips, board, boardOrders, drivers, lorries, progressMap, clock, lorryRows, statusByRef, dayDocs, runs, stats, gpsLeftByLorry, runsByGps } = day;
   const boardRefresh = useBoardRefresh({ changeFeed: false, countsState: null });
-  const boardOrders = useMemo<PlanningOrder[]>(() => lastMileBoardOrders(board.orders), [board.orders]);
-  const { data: drivers = [] } = useDrivers();
   const { data: helpers = [] } = useHelpers();
-  const { data: lorries = [] } = useLorries();
   const leave = useDriverLeave();
   const staff = useStaffLookup();
-  const progressMap = useJobProgressMap(true);
   const remarkFlags = useRemarkFlags();
   const remarkKeys = useMemo(() => new Set((remarkFlags.data ?? []).map((f) => f.soDocNo)), [remarkFlags.data]);
 
-  const clock = useMemo(() => dayClockOf(date, new Date()), [date]);
-  const lorryRows = useMemo(() => lorryRowsOf(boardOrders, date), [boardOrders, date]);
-  const statusByRef = useMemo(() => lorryRowStatuses(lorryRows, progressMap, date, new Date()), [lorryRows, progressMap, date]);
-  const dayDocs = useMemo(() => dayDocsOf(lorryRows, statusByRef, clock, progressMap), [lorryRows, statusByRef, clock, progressMap]);
-  const driversById = useMemo(() => new Map(drivers.map((d) => [d.id, d])), [drivers]);
-  const colors = useMemo(() => assignRouteColors(trips.map((t) => t.id)), [trips]);
-  const runs = useMemo(
-    () => buildLorryCards(trips, dayDocs, lorries, driversById, (id) => routeColorFor(colors, id)),
-    [trips, dayDocs, lorries, driversById, colors],
-  );
   const runByTripId = useMemo(() => {
     const m = new Map<string, LorryRun>();
     for (const r of runs) if (r.trip) m.set(r.trip.id, r);
@@ -153,23 +139,6 @@ export function FleetDay() {
   }, [runByTripId, runByPlate]);
   const toArrangeOrders = useMemo(() => toArrangeOrdersOf(boardOrders, date), [boardOrders, date]);
 
-  const stats = useMemo(() => dayStatsOfRuns(runs), [runs]);
-  const silentLorryIds = useMemo(
-    () => (date <= todayMY() ? runs.flatMap((r) => (r.status === 'NOT_DEPARTED' && r.rollup.drops > 0 && r.lorryId ? [r.lorryId] : [])) : []),
-    [runs, date],
-  );
-  const silentTracks = useQueries({
-    queries: silentLorryIds.map((id) => ({ ...lorryTrackOnceQuery(id, date), refetchInterval: date === todayMY() ? 5 * 60_000 : (false as const) })),
-  });
-  const gpsLeftSig = silentLorryIds.map((id, i) => `${id}=${gpsLeftAt(silentTracks[i]?.data?.fixes ?? []) ?? ''}`).join('|');
-  const gpsLeftByLorry = useMemo(
-    () => new Map(gpsLeftSig.split('|').flatMap((e) => { const [id, at] = e.split('='); return id && at ? [[id, at] as const] : []; })),
-    [gpsLeftSig],
-  );
-  const runsByGps = useMemo(
-    () => runs.map((r) => (r.lorryId && gpsLeftByLorry.has(r.lorryId) ? { ...r, status: 'ON_THE_WAY' as const } : r)),
-    [runs, gpsLeftByLorry],
-  );
   const lateCount = useMemo(() => lateCountOf(dayDocs), [dayDocs]);
   const active = filtersActive(filters);
 
@@ -209,18 +178,7 @@ export function FleetDay() {
 
   const selectedRun = selected ? runForDoc(selected) : null;
 
-  const geo = useDeliveryGeo({ date, region: filters.region, enabled: mapOpen });
-  const geoPoints = useMemo(
-    () => (geo.data?.points ?? []).filter((p) => !isEastMalaysiaOrSingaporeStop({ region: p.region, state: p.state, country: p.country })),
-    [geo.data?.points],
-  );
-  // The lorries' NON-SO stops (service legs, setup / dismantle, supplier pickup,
-  // transfer, lorry service): /geo above locates SOs only, so these are located
-  // by their row keys (owner 2026-11-18: every stop gets a pin).
-  const jobRefs = useMemo(() => runs.flatMap((r) => r.docs).filter((d) => d.rowType !== 'so').map((d) => d.soDocNo), [runs]);
-  const jobGeo = useJobGeo(jobRefs, mapOpen);
-  const jobPoints = useMemo(() => jobGeo.data?.points ?? [], [jobGeo.data?.points]);
-  const mapPins = useMemo(() => [...pinsFromGeoPoints(geoPoints), ...pinsFromJobPoints(jobPoints)], [geoPoints, jobPoints]);
+  const { geo, geoPoints, jobRefs, jobGeo, jobPoints, mapPins, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, lorryRoutes } = useLastMileGeo({ date, region: filters.region, enabled: mapOpen, runs, tripCount: trips.length });
   const mapTotals = useMemo(() => geoTotals(geoPoints), [geoPoints]);
   const zonePoints = useMemo(() => {
     const regionOf = new Map(dayDocs.map((d) => [d.soDocNo, d.region] as const));
@@ -231,40 +189,6 @@ export function FleetDay() {
   }, [geoPoints, jobPoints, dayDocs]);
   const mapZones = useMemo(() => zoneSummary(zonePoints, regionTabs, filters.region), [zonePoints, regionTabs, filters.region]);
   const zoneFitRefs = useMemo(() => refsInZone(zonePoints, mapZone.key), [zonePoints, mapZone.key]);
-  const pointByRef = useMemo(() => {
-    const m = new Map<string, MapLatLng>();
-    for (const p of geoPoints) m.set(p.ref, { lat: p.lat, lng: p.lng });
-    for (const p of jobPoints) m.set(p.ref, { lat: p.lat, lng: p.lng });
-    return m;
-  }, [geoPoints, jobPoints]);
-  const approxRefs = useMemo(
-    () => new Set([...geoPoints, ...jobPoints].filter((p) => p.approximate === true).map((p) => p.ref)),
-    [geoPoints, jobPoints],
-  );
-  const reasonByRef = useMemo(
-    () => new Map([...(geo.data?.ungeocoded ?? []), ...(jobGeo.data?.ungeocoded ?? [])].map((u) => [u.ref, u.reason] as const)),
-    [geo.data?.ungeocoded, jobGeo.data?.ungeocoded],
-  );
-  const depotLL = useMemo<MapLatLng | null>(
-    () => (geo.data?.depot ? { lat: geo.data.depot.lat, lng: geo.data.depot.lng } : null),
-    [geo.data?.depot],
-  );
-  const lorryColors = useMemo(() => noTripLorryColors(runs, trips.length), [runs, trips.length]);
-  const colorForPlate = useCallback((k: string): string => {
-    const run = runByPlate.get(k);
-    return run?.trip ? run.color : routeColorFor(lorryColors, k);
-  }, [runByPlate, lorryColors]);
-  const homeOfPlate = useCallback((k: string): MapLatLng | null => {
-    const h = geo.data?.lorryDepots?.[k.replace(/[^A-Z0-9]/g, '')];
-    return h ? { lat: h.lat, lng: h.lng } : depotLL;
-  }, [geo.data?.lorryDepots, depotLL]);
-  // Per-LORRY numbered routes (owner 2026-11-04): the office board shows each
-  // lorry's run as its own numbered, coloured route — not the per-trip dots — and
-  // surfaces every drop it could not locate instead of silently dropping it.
-  const lorryRoutes = useMemo(
-    () => buildLorryRoutes(runs, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate),
-    [runs, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate],
-  );
   const suggestions = useMemo(() => (mapOpen ? suggestionsByPlate(runs, pointByRef, homeOfPlate) : new Map<string, PlateSuggestion>()), [mapOpen, runs, pointByRef, homeOfPlate]);
   /* Each lorry's run by road, from its home and back (owner 2026-11-08), worked out on
      the server for the whole day; the board's region filter does not change it. */

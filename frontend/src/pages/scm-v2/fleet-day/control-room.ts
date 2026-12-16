@@ -2,7 +2,7 @@ import { glideMetres } from '../../../vendor/scm/lib/last-mile-map-model';
 import { findCrewLeave, crewLeaveLabel, type CrewLeaveRow } from '../../../vendor/shared/crew-leave';
 import type { AtRiskReason } from '../../../vendor/scm/lib/at-risk';
 import { AT_RISK_REASON_TEXT } from '../../../vendor/scm/lib/at-risk';
-import type { FleetDocRow, LorryRun } from './board-data';
+import { clockMY, type FleetDocRow, type LorryRun } from './board-data';
 
 export type FleetSplit = { onTheWay: number; completed: number; notDeparted: number; noJobs: number; total: number };
 
@@ -82,4 +82,14 @@ export function gpsLeftAt(fixes: ReadonlyArray<{ lat: number; lng: number; recor
   const first = fixes.at(0);
   if (first === undefined) return null;
   return fixes.find((f) => glideMetres(first, f) > GPS_LEFT_M)?.recorded_at ?? null;
+}
+
+export type DepartLine = { text: string; noTap: boolean };
+
+/** When a lorry left, in words: the driver's Depart tap first, else the time its GPS left (flagged, no tap was made),
+ *  else the planned time; null when none is known. PURE. */
+export function departLineOf(times: { actualAt: string | null; gpsLeftAt: string | null; plannedAt: string | null }): DepartLine | null {
+  if (times.actualAt) return { text: `Left ${clockMY(times.actualAt)}`, noTap: false };
+  if (times.gpsLeftAt) return { text: `GPS left ${clockMY(times.gpsLeftAt)} · no Depart tap`, noTap: true };
+  return times.plannedAt ? { text: `Plan ${clockMY(times.plannedAt)}`, noTap: false } : null;
 }
