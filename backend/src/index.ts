@@ -99,6 +99,7 @@ import survey from "./routes/survey";
 import track from "./routes/track";
 import portal from "./routes/portal";
 import supplierPortal from "./routes/supplierPortal";
+import threeplPortal from "./routes/threeplPortal";
 import mailCenter from "./routes/mail-center";
 import mailInbound from "./routes/mail-inbound";
 import mailAcks from "./routes/mail-acks";
@@ -296,6 +297,7 @@ app.route("/api/portal", portal);
 
 app.use("/api/supplier-portal/*", supplierTrack);
 app.route("/api/supplier-portal", supplierPortal);
+app.route("/api/threepl", threeplPortal);
 
 app.route("/api/mail-center/inbound", mailInbound);
 app.route("/api/sync/so-mirror", soMirror);

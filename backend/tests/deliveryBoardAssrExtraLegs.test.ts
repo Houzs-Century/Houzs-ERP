@@ -8,6 +8,7 @@ import {
   synthExtraLegCase,
   assrExtraLegsSql,
   assrAddExtraLegSql,
+  assrNextLegSeqSql,
   assrExtraConfirmDateSql,
   assrExtraMarkSql,
   assrExtraLegDoneSql,
@@ -162,11 +163,15 @@ describe("extra-leg reads are company-scoped once; writes key a single row", () 
     }
   });
 
-  test("add-trip mints seq as MAX(seq)+1 within the same (assr_id, leg_type)", () => {
+  test("add-trip mints seq on its own SELECT, then plain-inserts (owner 2026-12-11: the subquery-in-VALUES form 500ed in production)", () => {
+    const seqSql = assrNextLegSeqSql();
+    expect(seqSql).toContain("COALESCE(MAX(seq), 1) + 1");
+    expect(seqSql).toContain("WHERE assr_id = ? AND leg_type = ?");
+
     const sql = assrAddExtraLegSql();
     expect(sql).toContain("INSERT INTO assr_case_legs");
-    expect(sql).toContain("COALESCE(MAX(seq), 1) + 1");
-    expect(sql).toContain("WHERE assr_id = ? AND leg_type = ?");
+    expect(sql.toLowerCase()).not.toContain("select");
+    expect((sql.match(/\?/g) ?? []).length).toBe(5);
   });
 
   test("the field-column map only exposes the four editable columns", () => {

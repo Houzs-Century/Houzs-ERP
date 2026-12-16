@@ -13,7 +13,7 @@ import { ASSR_BOARD_LEGS, assrLegDoneSql, type AssrBoardLeg } from '../lib/assr-
 import { parseLegKey, assrExtraLegDoneSql } from '../lib/assr-extra-legs';
 import { saveAttachment, logActivity, patchAssrCase, transitionStage } from '../../services/assr';
 import { setChecklistStatus, getUserPhasesOnProject } from '../../services/projects';
-import { sendCompletionSurvey } from '../../services/assrCompletionSurvey';
+import { signalServiceCase } from '../../services/assrConnectSignals';
 import { todayMyt } from '../lib/my-time';
 import { paginateAll } from '../lib/paginate-all';
 import { formatCaseAddress, type CaseAddressParts } from '../shared/assr-case-address';
@@ -398,6 +398,7 @@ async function advanceServiceCase(c: Ctx, caseId: number, leg: string, me: numbe
   if (seq > 1 && legId != null) {
     await c.env.DB.prepare(assrExtraLegDoneSql()).bind(day, legId, caseId).run();
     await logActivity(c.env, caseId, 'leg_delivered', null, day, `${jobKind} #${seq} leg delivered by the crew (POD)`, me, 'service');
+    await signalServiceCase(c.env, caseId, 'leg_completed');
     return;
   }
 
@@ -411,13 +412,13 @@ async function advanceServiceCase(c: Ctx, caseId: number, leg: string, me: numbe
   // company-scope: the case loadJob already admitted under the caller's company predicate
   await c.env.DB.prepare(assrLegDoneSql(jobKind as AssrBoardLeg['jobKind'])).bind(day, caseId).run();
   await logActivity(c.env, caseId, 'leg_delivered', null, day, `${jobKind} leg delivered by the crew (POD)`, me, 'service');
+  await signalServiceCase(c.env, caseId, 'leg_completed');
   if (jobKind === 'customer_pickup' && stage === 'pending_supplier_pickup' && sub === 'pending_customer_pickup') {
     await patchAssrCase(c.env, caseId, { sub_status: 'pending_supplier_pickup' }, by);
   } else if (jobKind === 'inspection' && stage === 'under_verification' && sub === 'pending_inspection') {
     await patchAssrCase(c.env, caseId, { sub_status: 'qc_issue_result' }, by);
   } else if (jobKind === 'delivery' && stage === 'pending_delivery_service') {
     await transitionStage(c.env, caseId, 'completed', by, 'Delivered by the crew (POD)', undefined, c.get('sessionOrigin'));
-    await sendCompletionSurvey(c.env, caseId, c.get('sessionOrigin'));
   }
 }
 
