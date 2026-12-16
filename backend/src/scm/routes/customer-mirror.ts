@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Env } from '../../types';
-import { C2990, createMirrorMapper, mirrorAuthed, upsert } from '../lib/mirror-map';
+import { C2990, createMirrorMapper, mirrorAuthed, only2990Rows, upsert } from '../lib/mirror-map';
 
 export const customerMirror = new Hono<{ Bindings: Env }>();
 
@@ -22,7 +22,7 @@ customerMirror.post('/', async (c) => {
     if (!body.customer) return c.json({ error: 'customer_required' }, 400);
 
     const map = await tableMap(DB, 'customers');
-    await upsert(DB, 'customers', applyMap(body.customer, map), 'id');
+    await upsert(DB, 'customers', applyMap(body.customer, map), 'id', only2990Rows('customers'));
 
     return c.json({ ok: true, customerId: id });
   } catch (e) {

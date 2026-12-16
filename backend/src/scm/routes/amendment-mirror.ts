@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Env } from '../../types';
-import { C2990, createMirrorMapper, mirrorAuthed, prefixDoc, upsert } from '../lib/mirror-map';
+import { C2990, createMirrorMapper, mirrorAuthed, prefixDoc, only2990Rows, upsert } from '../lib/mirror-map';
 
 export const amendmentMirror = new Hono<{ Bindings: Env }>();
 
@@ -46,10 +46,10 @@ amendmentMirror.post('/', async (c) => {
     const hMap = await tableMap(DB, 'so_amendments');
     const lMap = await tableMap(DB, 'so_amendment_lines');
 
-    await upsert(DB, 'so_amendments', applyMap(body.header, hMap), 'id');
+    await upsert(DB, 'so_amendments', applyMap(body.header, hMap), 'id', only2990Rows('so_amendments'));
 
     await DB.prepare(`DELETE FROM scm."so_amendment_lines" WHERE company_id=? AND amendment_id=?`).bind(C2990, id).run();
-    for (const l of body.lines ?? []) await upsert(DB, 'so_amendment_lines', applyMap(l, lMap), 'id');
+    for (const l of body.lines ?? []) await upsert(DB, 'so_amendment_lines', applyMap(l, lMap), 'id', only2990Rows('so_amendment_lines'));
 
     return c.json({ ok: true, amendmentId: id, lines: (body.lines ?? []).length });
   } catch (e) {

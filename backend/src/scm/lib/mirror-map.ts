@@ -5,6 +5,9 @@ import { timingSafeEqualStr } from '../../services/auth';
 /** The 2990 company. Mirrored rows are stamped with it on every table. */
 export const C2990 = 2;
 
+/** The UPDATE-arm guard for a 2990 mirror upsert: an id that already belongs to a Houzs row is left alone, never overwritten or moved to company 2 (security audit ERP-21). */
+export const only2990Rows = (table: string) => ({ where: `"${table}".company_id = ${C2990}` });
+
 /** `2990-` + value, idempotent (a re-delivered row must not double-prefix). */
 export function prefixDoc(v: unknown): unknown {
   return v == null || String(v).startsWith('2990-') ? v : `2990-${v}`;
