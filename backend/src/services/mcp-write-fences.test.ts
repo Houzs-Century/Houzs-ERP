@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bankRefusal, COMPANY_ACCOUNT_KEYS, companyAccountError, FUND_ACCOUNTS_PATH, isBankKey, isSettingsRoute, SETTINGS_ALLOWLIST, settingsRefusal } from "./mcp-write-fences";
+import { bankRefusal, COMPANY_ACCOUNT_KEYS, SETTINGS_ALSO, companyAccountError, FUND_ACCOUNTS_PATH, isBankKey, isSettingsRoute, SETTINGS_ALLOWLIST, settingsRefusal } from "./mcp-write-fences";
 import { matchRoute, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
 import { confirmRouteAction, proposeRouteChange, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import type { AuthUser } from "./auth";
@@ -14,7 +14,7 @@ const open = WRITE_CATALOG.filter((r) => r.tier !== "never");
 
 describe("bank fence (owner 2026-12-17, as Hookka)", () => {
   it("names bank details, not amounts or ledger codes", () => {
-    for (const k of ["bankAccount", "bankName", "bank_name", "bankAccountNo", "payToAccountNo", "payToBankName", "bankAccountName", "iban", "swiftCode", "bank_note", "bankRef", "bankCode", "accountNumber"]) expect(isBankKey(k), k).toBe(true);
+    for (const k of ["bankAccount", "bankName", "bank_name", "bankAccountNo", "payToAccountNo", "payToBankName", "bankAccountName", "iban", "swiftCode", "bank_note", "bankRef", "bankCode", "accountNumber", "payee_bank", "payeeBank", "acc_no", "accNo", "beneficiary_account", "beneficiaryAccountName"]) expect(isBankKey(k), k).toBe(true);
     for (const k of ["bankChargeSen", "amountSen", "accountCode", "creditAccountCode", "feeAccountCode", "transitAccountCode", "name"]) expect(isBankKey(k), k).toBe(false);
   });
 
@@ -157,5 +157,17 @@ describe("a wrong company account is refused again at the ERP Approve, before th
     expect(out.isError).toBe(true);
     expect(out.note).toBe("company account refused");
     expect(writes).toEqual([]);
+  });
+});
+
+describe("settings without \"settings\" in the path: the account roles and numbering are under the allowlist rule", () => {
+  it("default banks, customer deposits and numbering are refused; the bank defaults are not on the allowlist", () => {
+    for (const k of SETTINGS_ALSO) {
+      const [method, path] = k.split(" ");
+      const hit = matchRoute(method!, path!);
+      expect(hit, k).not.toBeNull();
+      expect(settingsRefusal(hit!.route, hit!.params), k).toMatch(/outside the AI allowlist/);
+    }
+    expect(Object.keys(SETTINGS_ALLOWLIST).filter((k) => /accounting\/roles\/BANK/.test(k))).toEqual([]);
   });
 });

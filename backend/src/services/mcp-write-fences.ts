@@ -2,7 +2,7 @@ import { VENUE_DIFFERS_BLOCKS_KEY } from "../scm/lib/fair-binding";
 import type { CatalogRoute } from "./mcp-route-catalog";
 import type { DocRead } from "./mcp-get-document";
 
-const BANK_KEY = /(^bank|bank_?(acc|account|name|details|info|no|code|branch|ref)|^iban$|^swift|account_?no$|account_?number$|acctno$|acct_?number$)/i;
+const BANK_KEY = /(^bank|bank_?(acc|account|name|details|info|no|code|branch|ref)|bank$|^iban$|^swift|account_?no$|account_?number$|acctno$|acct_?number$|acc_?no$|beneficiary_?account)/i;
 
 /** A key that names a bank account, bank name or bank reference (an amount in sen, like bankChargeSen, is not one). */
 export const isBankKey = (k: string): boolean => BANK_KEY.test(k) && !/_?sen$/i.test(k);
@@ -97,7 +97,10 @@ export const SETTINGS_ALLOWLIST: Readonly<Record<string, { keys?: readonly strin
 };
 
 /** Is this catalog route a settings or config route? */
-export const isSettingsRoute = (route: CatalogRoute): boolean => SETTINGS_PATH.test(route.path);
+/** Settings that do not say "settings" in their path (review 2026-12-17): the account roles (default banks, customer deposits) and document numbering. */
+export const SETTINGS_ALSO: ReadonlySet<string> = new Set(["PUT /api/scm/accounting/roles/BANK_DEFAULT", "PUT /api/scm/accounting/roles/BANK_PAY_DEFAULT", "PUT /api/scm/accounting/roles/CUSTOMER_DEPOSITS", "PUT /api/scm/accounting/numbering"]);
+
+export const isSettingsRoute = (route: CatalogRoute): boolean => SETTINGS_PATH.test(route.path) || SETTINGS_ALSO.has(`${route.method} ${route.path}`);
 
 /** The settings fence, at propose and again at confirm: only allowlisted settings routes, only allowlisted keys. */
 export function settingsRefusal(route: CatalogRoute, params: Record<string, string>): string | null {
