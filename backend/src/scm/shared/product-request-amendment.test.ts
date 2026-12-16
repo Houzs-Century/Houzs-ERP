@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { canAmend, nextAmendmentStatus, planOrderChanges, type AmendLine, type OrderItem } from './product-request-amendment';
+
+const LINE_NO: Record<string, number> = { a: 1, b: 2 };
+const line = (id: 'a' | 'b', item_code: string, qty: number, unit_price_sen: number | null = 1000): AmendLine =>
+  ({ id, line_no: LINE_NO[id], item_code, qty, unit_price_sen, remarks: null });
+const item = (id: string, item_code: string, qty: number, unit_price_sen = 1000): OrderItem => ({ id, item_code, qty, unit_price_sen });
+
+describe('canAmend', () => {
+  it('opens an approved or issued request only', () => {
+    expect(canAmend('APPROVED')).toBe(true);
+    expect(canAmend('PCO_ISSUED')).toBe(true);
+    expect(canAmend('PO_ISSUED')).toBe(true);
+    expect(canAmend('REQUESTED')).toBe(false);
+    expect(canAmend('REJECTED')).toBe(false);
+    expect(canAmend('CLOSED')).toBe(false);
+  });
+});
+
+describe('nextAmendmentStatus', () => {
+  it('moves a waiting amendment once', () => {
+    expect(nextAmendmentStatus('REQUESTED', 'approve')).toBe('APPROVED');
+    expect(nextAmendmentStatus('REQUESTED', 'reject')).toBe('REJECTED');
+    expect(nextAmendmentStatus('REQUESTED', 'withdraw')).toBe('WITHDRAWN');
+    expect(nextAmendmentStatus('APPROVED', 'reject')).toBeNull();
+    expect(nextAmendmentStatus('WITHDRAWN', 'approve')).toBeNull();
+  });
+});
+
+describe('planOrderChanges', () => {
+  const plan = (oldLines: AmendLine[], newLines: AmendLine[], orderItems: OrderItem[]) =>
+    planOrderChanges({ oldLines, newLines, orderItems, orderNo: 'PCO-2612-001' });
+
+  it('changes the qty of the matching order line', () => {
+    expect(plan([line('a', 'SOFA-1', 2)], [line('a', 'SOFA-1', 5)], [item('i1', 'SOFA-1', 2)]))
+      .toEqual({ ok: true, ops: [{ kind: 'update', itemId: 'i1', qty: 5, unitPriceSen: 1000 }] });
+  });
+
+  it('removes the order line of a removed request line', () => {
+    expect(plan([line('a', 'SOFA-1', 2), line('b', 'BED-1', 1)], [line('a', 'SOFA-1', 2)], [item('i1', 'SOFA-1', 2), item('i2', 'BED-1', 1)]))
+      .toEqual({ ok: true, ops: [{ kind: 'remove', itemId: 'i2' }] });
+  });
+
+  it('adds an order line for an added request line', () => {
+    const added: AmendLine = { id: null, line_no: null, item_code: 'CHAIR-9', qty: 3, unit_price_sen: null, remarks: 'grey' };
+    expect(plan([line('a', 'SOFA-1', 2)], [line('a', 'SOFA-1', 2), added], [item('i1', 'SOFA-1', 2)]))
+      .toEqual({ ok: true, ops: [{ kind: 'add', itemCode: 'CHAIR-9', qty: 3, unitPriceSen: 0, remarks: 'grey' }] });
+  });
+
+  it('matches the second line of a code to the second order line of that code', () => {
+    expect(plan(
+      [line('a', 'SOFA-1', 1), line('b', 'SOFA-1', 2)],
+      [line('a', 'SOFA-1', 1), line('b', 'SOFA-1', 4, 900)],
+      [item('i1', 'SOFA-1', 1), item('i2', 'SOFA-1', 2)],
+    )).toEqual({ ok: true, ops: [{ kind: 'update', itemId: 'i2', qty: 4, unitPriceSen: 900 }] });
+  });
+
+  it('refuses a changed line the order has no line for, naming the line', () => {
+    const r = plan([line('a', 'SOFA-1', 1), line('b', 'BED-1', 1)], [line('a', 'SOFA-1', 1), line('b', 'BED-1', 2)], [item('i1', 'SOFA-1', 1)]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.refusal.message).toBe('Line 2 of the product request has no matching line on PCO-2612-001 — amend PCO-2612-001 directly.');
+  });
+
+  it('leaves unchanged lines alone, even when the order has no line for them', () => {
+    expect(plan([line('a', 'SOFA-1', 1), line('b', 'BED-1', 1)], [line('a', 'SOFA-1', 1), line('b', 'BED-1', 1)], [item('i1', 'SOFA-1', 7, 50)]))
+      .toEqual({ ok: true, ops: [] });
+  });
+});
