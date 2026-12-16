@@ -26,6 +26,7 @@ export type CatalogRoute = {
   refuseValues?: Record<string, string[]>;
   refuseKeys?: string[];
   refuseKeysWhy?: string;
+  plainKeys?: Record<string, string>;
   review?: RouteReviewKind;
   opensKeys?: string[];
   inList?: { key: string; id?: string; param?: string; show: string[] };

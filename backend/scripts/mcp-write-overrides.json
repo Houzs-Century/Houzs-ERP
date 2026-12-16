@@ -7255,7 +7255,11 @@
     "cartLineKey"
    ],
    "refuseKeysWhy": "the ERP prices every line from the catalogue; a typed price, cost, discount, RM 0 line, extra add-on amount, promo or PWP redemption (and its cart line key) is set by the person on the draft in the ERP",
-   "prunesReviewed": "the only prune is the PWP promo cleanup, which deletes the caller's RESERVED promo codes for lines carrying variants.pwpCode and a cartLineKey; both keys are in refuseKeys, so it never runs for an AI create (review 2026-12-17)"
+   "prunesReviewed": "the only prune is the PWP promo cleanup, which deletes the caller's RESERVED promo codes for lines carrying variants.pwpCode and a cartLineKey; both keys are in refuseKeys, so it never runs for an AI create (review 2026-12-17)",
+   "plainKeys": {
+    "salespersonId": "Salesperson (gets the commission)",
+    "debtorCode": "Customer account (debtor code)"
+   }
   }
  }
 }
