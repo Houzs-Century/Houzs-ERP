@@ -1,7 +1,9 @@
 // The planner behind rekey-ac-own-po.mjs: blank AutoCount opening units go
 // back to the order lines whose own PO was received in AutoCount.
 import { describe, expect, it } from "vitest";
-import { planOwnPoRekey } from "../scripts/lib/rekey-ac-own-po-plan.mjs";
+import { planOwnPoRekey as planRaw } from "../scripts/lib/rekey-ac-own-po-plan.mjs";
+
+const planOwnPoRekey = (a) => planRaw({ found: false, ...a });
 
 const lot = (over = {}) => ({ sourceDocType: "AC_CUTOVER", variantKey: "", batchNo: null, qtyRemaining: 2, ...over });
 const line = (lineNo, over = {}) => ({ soItemId: `si-${lineNo}`, lineNo, qty: 1, live: true, delivered: false, ownLotQty: 0,
@@ -41,5 +43,21 @@ describe("planOwnPoRekey", () => {
   it("a line that already holds its own PO units takes nothing more", () => {
     const p = planOwnPoRekey({ target: { qty: 1 }, lot: lot(), lines: [line(1, { ownLotQty: 1 })], lotWanted: 1 });
     expect(p.status).toBe("NOTHING");
+  });
+
+  it("found stock (HC-SO-010797): no opening lot is taken, the line gets its unit under its PO", () => {
+    const p = planRaw({ target: { qty: 1 }, lot: null, lines: [line(2)], lotWanted: 0, found: true });
+    expect(p.status).toBe("REKEY");
+    expect(p.slices).toEqual([{ soItemId: "si-2", lineNo: 2, vk: 'fabriccode=pc151-01|gap=2"', qty: 1 }]);
+    expect(planRaw({ target: { qty: 1 }, lot: null, lines: [line(2, { ownLotQty: 1 })], lotWanted: 0, found: true }).status).toBe("NOTHING");
+  });
+
+  it("relabel (HC-SO-011745): a lot with the PO variant but no batch goes to the line; a different variant is refused", () => {
+    const vk = 'fabriccode=pc151-01|gap=3"';
+    const ok = planOwnPoRekey({ target: { qty: 1, relabel: true }, lot: lot({ sourceDocType: "ADJUSTMENT", variantKey: vk, qtyRemaining: 1 }), lines: [line(3)], lotWanted: 1 });
+    expect(ok.status).toBe("REKEY");
+    const bad = planOwnPoRekey({ target: { qty: 1, relabel: true }, lot: lot({ variantKey: vk }), lines: [line(4)], lotWanted: 1 });
+    expect(bad.status).toBe("SKIP");
+    expect(planOwnPoRekey({ target: { qty: 1, relabel: true }, lot: lot({ variantKey: vk, batchNo: "HC-PO-1" }), lines: [line(3)], lotWanted: 1 }).status).toBe("SKIP");
   });
 });
