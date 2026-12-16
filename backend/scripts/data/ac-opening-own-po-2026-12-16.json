@@ -1,0 +1,22 @@
+{
+  "approved": "owner 2026-12-16: 'ok' to re-spec and bind the blank AutoCount opening bedframe pieces to the orders whose own PO was received in AutoCount; 'follow SO -> PO' for the 3-line TRION (queue order by delivery date); HC-SO-000822 has no spec on the order, owner: the SO follows the PO.",
+  "targets": [
+    { "lotId": "c59ad43e-579a-4129-8919-f921f2e5bd71", "warehouse": "KL WAREHOUSE", "item": "CELENE (A)-(Q)", "so": "HC-SO-011850", "po": "HC-PO-008887", "qty": 1 },
+    { "lotId": "b0e275a5-ab95-4bcc-a10a-b610797a86ec", "warehouse": "KL WAREHOUSE", "item": "CELENE (A)-(SK)", "so": "HC-SO-012267", "po": "HC-PO-009196", "qty": 1 },
+    { "lotId": "be985c8c-2056-4832-84d2-814607282abf", "warehouse": "KL WAREHOUSE", "item": "CODY-(K)", "so": "HC-SO-000870", "po": "HC-PO-000290", "qty": 2 },
+    { "lotId": "66042cfb-a734-43f7-988a-e6f1e35121fa", "warehouse": "KL WAREHOUSE", "item": "CODY-(K)", "so": "HC-SO-005060", "po": "HC-PO-007073", "qty": 1 },
+    { "lotId": "f04de8d1-f3b3-475b-8d1d-9fb08d606bd1", "warehouse": "KL WAREHOUSE", "item": "CODY-(Q)", "so": "HC-SO-007004", "po": "HC-PO-006925", "qty": 1 },
+    { "lotId": "f04de8d1-f3b3-475b-8d1d-9fb08d606bd1", "warehouse": "KL WAREHOUSE", "item": "CODY-(Q)", "so": "HC-SO-003925", "po": "HC-PO-002762", "qty": 1 },
+    { "lotId": "81fb6dea-bbe8-496f-9895-50caa3b60d99", "warehouse": "KL WAREHOUSE", "item": "DIVAN ONLY-(Q)", "so": "HC-SO-006772", "po": "HC-PO-006690", "qty": 1 },
+    { "lotId": "8f8263d3-ba37-4034-8f23-b32ce50aa085", "warehouse": "KL WAREHOUSE", "item": "JAGER-(Q)", "so": "HC-SO-008586", "po": "HC-PO-005626", "qty": 1 },
+    { "lotId": "6c1fe212-d3cb-4549-af93-91bed4c24675", "warehouse": "KL WAREHOUSE", "item": "TRION (A) (HB STR)-(K)", "so": "HC-SO-011850", "po": "HC-PO-008887", "qty": 2 },
+    { "lotId": "daec5f0f-84e5-47ed-bb79-f83f6c246e6e", "warehouse": "PG WAREHOUSE", "item": "CASUAL-(K)", "so": "HC-SO-000816", "po": "HC-PO-000273", "qty": 1 },
+    { "lotId": "63e0cfcc-4448-4bef-95b6-b912ce3851ec", "warehouse": "PG WAREHOUSE", "item": "CELENE (A)-(K)", "so": "HC-SO-011581", "po": "HC-PO-009221", "qty": 1 },
+    { "lotId": "1071dcb5-e877-4356-857c-d8d14b1d9c20", "warehouse": "PG WAREHOUSE", "item": "CODY ADJUSTABLE BED (S+S)-(K)", "so": "HC-SO-013179", "po": "HC-PO-009912", "qty": 1 },
+    { "lotId": "f72981b5-2a80-4ed5-8091-59658642efae", "warehouse": "PG WAREHOUSE", "item": "DIVAN ONLY-(K)", "so": "HC-SO-000013", "po": "HC-PO-003423", "qty": 1 },
+    { "lotId": "6979c776-beca-4b2d-8efd-438270d06b6a", "warehouse": "PG WAREHOUSE", "item": "REGAL (A)-(Q)", "so": "HC-SO-009468", "po": "HC-PO-006590", "qty": 1 },
+    { "lotId": "876f5a13-329b-43bb-b978-1889c3c640ae", "warehouse": "PG WAREHOUSE", "item": "TIFANNY-(Q)", "so": "HC-SO-012239", "po": "HC-PO-009160", "qty": 1 },
+    { "lotId": "0b5cb5df-9f69-4559-848c-6c1a55135a68", "warehouse": "PG WAREHOUSE", "item": "TRION (A)-(K)", "so": "HC-SO-000524", "po": "HC-PO-000453", "qty": 1 },
+    { "lotId": "0b5cb5df-9f69-4559-848c-6c1a55135a68", "warehouse": "PG WAREHOUSE", "item": "TRION (A)-(K)", "so": "HC-SO-000822", "po": "HC-PO-000275", "qty": 1, "soFollowsPo": true }
+  ]
+}
