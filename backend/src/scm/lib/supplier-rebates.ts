@@ -166,7 +166,8 @@ export const bpWords = (bp: number): string => `${(bp / 100).toFixed(2).replace(
 export type RebateFigure = { id: string; label: string; cells: Record<string, number> };
 
 /** The kinds of line a rule adds: the sponsor rebate, the sales rebate, the display discount on the POs. */
-export type RebateKind = 'sponsor' | 'sales' | 'display';
+export const REBATE_KINDS = ['sponsor', 'sales', 'display'] as const;
+export type RebateKind = (typeof REBATE_KINDS)[number];
 
 /** The keys the lines go by — what a figure opened sends back. */
 export const rebateKey = (supplierCode: string, kind: RebateKind): string => `rebate:${supplierCode}:${kind}`;

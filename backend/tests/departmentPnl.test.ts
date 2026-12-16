@@ -1169,6 +1169,8 @@ describe("GET /accounting/forecast/departments — the Forecast's 3-month averag
     ]);
     expect([d.homes['900-D100'], d.homes['900-R005'], d.homes['900-U014'], d.homes['900-B003']]).toEqual(['ga', 'operation', 'none', undefined]);
     expect(d.figures).toEqual([]);
+    /* What a typed Sales brings along: the orders' bedframe cost and merchandise at its 2%, of the sales excluding service. */
+    expect(d.salesShares).toEqual({ cogs_bedframe: 4000, merchandise: 200 });
   });
 
   test("a company that sells in its showroom has no Performance view; the statements' right only", async () => {

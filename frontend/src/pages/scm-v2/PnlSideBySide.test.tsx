@@ -23,6 +23,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { LaidNode } from '../../vendor/scm/lib/report-layout';
 import type { PnlViewSide, PnlViewsPayload } from '../../vendor/scm/lib/pnl-views-queries';
 import type { ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
+import type { TypedGrid } from '../../vendor/shared/forecast-pnl';
 import departments from './DepartmentPnl.fixture.json';
 
 const { fetchMock, auth } = vi.hoisted(() => ({
@@ -236,10 +237,14 @@ describe('Performance beside the Forecast’s Performance', () => {
     from: '2026-09', to: '2026-10', sellsAtFairs: true, standIns: { sales: ['501-0000'], setup: ['900-B003'] },
     months: [{ month: '2026-09', events: 1, estimated: 0, amounts: { sales: 3_000_000, setup: 300_000 } }],
   };
-  const NO_AVERAGES: ForecastDepartmentsResponse = { departments: null };
-  const answer = (forecast: ForecastResponse, averages: ForecastDepartmentsResponse = NO_AVERAGES) => async (path: string): Promise<unknown> => {
+  const DEPARTMENTS = {
+    months: ['2026-08', '2026-09', '2026-10'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }], selling: 'exhibition', setupDismantle: null,
+    lines: {}, homes: {}, figures: [], between: [], salesShares: {},
+  };
+  const answer = (forecast: ForecastResponse, averages: ForecastDepartmentsResponse = { departments: DEPARTMENTS }, typed: TypedGrid = {}) => async (path: string): Promise<unknown> => {
     if (path === '/accounting/forecast') return forecast;
     if (path === '/accounting/forecast/departments') return averages;
+    if (path === '/accounting/forecast/performance') return { months: typed };
     if (path.startsWith('/accounting/forecast/fairs?')) return { ...FAIRS, months: path.includes('from=2026-09') ? FAIRS.months : [] };
     if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return departments.all;
     throw new Error(`unexpected read ${path}`);
@@ -255,7 +260,7 @@ describe('Performance beside the Forecast’s Performance', () => {
     const t = await table();
     expect(asked().sort()).toEqual([
       '/acc-events/departments/all?dbasis=performance&from=2026-09-01&to=2026-10-31', '/accounting/forecast', '/accounting/forecast/departments',
-      '/accounting/forecast/fairs?from=2026-09&to=2026-10',
+      '/accounting/forecast/fairs?from=2026-09&to=2026-10', '/accounting/forecast/performance',
     ]);
     for (const h of ['Performance', 'Forecast Performance', 'Performance − Forecast']) expect(heads(t).some((x) => x.startsWith(h))).toBe(true);
     const booth = rowText(t, 'Booth setup');
@@ -273,12 +278,7 @@ describe('Performance beside the Forecast’s Performance', () => {
 
   test('a line the forecast has not keyed takes its 3-month average', async () => {
     const withDirector: ForecastResponse = { ...FORECAST, accounts: [...FORECAST.accounts, { code: '900-D100', name: 'DIRECTOR REMUNERATION', section: 'EXPENSES', type: 'x' }] };
-    const averages: ForecastDepartmentsResponse = {
-      departments: {
-        months: ['2026-08', '2026-09', '2026-10'], columns: [{ key: 'ga', label: 'G&A' }], selling: 'exhibition', setupDismantle: null,
-        lines: { '900-D100': { ga: 200_000 } }, homes: { '900-D100': 'ga' }, figures: [], between: [],
-      },
-    };
+    const averages: ForecastDepartmentsResponse = { departments: { ...DEPARTMENTS, lines: { '900-D100': { ga: 200_000 } }, homes: { '900-D100': 'ga' } } };
     fetchMock.mockImplementation(answer(withDirector, averages));
     draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
     const t = await table();
@@ -287,6 +287,14 @@ describe('Performance beside the Forecast’s Performance', () => {
     expect(director).toContain('4,000.00');
     expect(director).toContain('100.00');
     expect(screen.getByText(/with Finance’s other lines, else their 3-month average/)).toBeTruthy();
+  });
+
+  test('what Finance typed over the Performance view is its figure here too', async () => {
+    fetchMock.mockImplementation(answer(FORECAST, undefined, { '2026-09': { 'fair:setup': { exhibition: { amtSen: 120_000 } } } }));
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    const booth = rowText(await table(), 'Booth setup');
+    expect(booth).toContain('1,200.00');
+    expect(booth).toContain('7,300.00');
   });
 
   test('a company that does not sell at fairs: said, and neither the fairs nor Performance read', async () => {
