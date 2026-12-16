@@ -43,7 +43,7 @@ describe('Last Mile board — render smoke', () => {
 
   test('stat tiles keep the day figures; the lorry count moved to the fleet ring', () => {
     const { getByText } = wrap(<FleetDayStats stats={ZERO_STATS} live={null} atRisk={null} />);
-    for (const label of ['Drops', 'On the way', 'Delivered', 'Late', 'Moving', 'On time', 'At risk', 'Total value', 'POD rate']) {
+    for (const label of ['Drops', 'Drops on the way', 'Delivered', 'Late', 'Moving', 'On time', 'At risk', 'Total value', 'POD rate']) {
       expect(getByText(label)).toBeTruthy();
     }
   });

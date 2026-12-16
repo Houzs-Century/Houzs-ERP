@@ -215,11 +215,12 @@ describe("mobile route drift gate", () => {
     // 47 since 2026-12-08: /scm/driver-problems in Logistics, so Operation
     // decides a driver's Problem away from a desk too.
     // 48 since 2026-12-15: /scm/dead-stock in Warehouse, the dead pieces and their DS numbers.
-    expect(MOBILE_MENU_GROUPS.flatMap((group) => group.items)).toHaveLength(48);
+    // 49 since 2026-12-16: /scm/fleet-day in Logistics, the read-only Last Mile Board (owner 2026-12-16).
+    expect(MOBILE_MENU_GROUPS.flatMap((group) => group.items)).toHaveLength(49);
     expect(PROFILE_ORG_ITEMS).toHaveLength(9);
-    expect(allMobile).toHaveLength(57);
-    expect(new Set(allMobile.map((item) => item.to)).size).toBe(57);
-    expect(new Set(allMobile.map((item) => item.to.split("?")[0])).size).toBe(55);
+    expect(allMobile).toHaveLength(58);
+    expect(new Set(allMobile.map((item) => item.to)).size).toBe(58);
+    expect(new Set(allMobile.map((item) => item.to.split("?")[0])).size).toBe(56);
   });
 
   it("maps every declared mobile row to a real screen, never a placeholder stub", () => {

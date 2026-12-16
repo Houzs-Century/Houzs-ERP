@@ -1,4 +1,5 @@
 import { Printer, Users, QrCode, Phone, Route, AlertTriangle } from 'lucide-react';
+import { departLineOf } from './control-room';
 import { cn } from '../../../lib/utils';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { RUN_STATUS_LABEL, progressPct, departureDeltaMin, isDepartLate } from '../../../vendor/scm/lib/fleet-day-cards';
@@ -11,7 +12,8 @@ import {
   stopMetaExtras, type CircleLook, type RowState, type StopLocation,
 } from './stop-row';
 
-function RunStatusPill({ run }: { run: LorryRun }) {
+/** The run's state as a small pill: not departed, on the way or completed. */
+export function RunStatusPill({ run }: { run: Pick<LorryRun, 'status'> }) {
   const cls =
     run.status === 'COMPLETED' ? 'bg-synced-bg text-synced'
       : run.status === 'ON_THE_WAY' ? 'bg-[#e7eef9] text-[#1f4a8a] dark:bg-[#1b2c47] dark:text-[#a9c7f3]'
@@ -176,7 +178,8 @@ export function LorryCard({
   const units = run.docs.reduce((n, d) => n + d.units, 0);
   const crewLine = [run.driver2Name ? `Driver 2: ${run.driver2Name}` : null, run.helpers.length ? `Helpers: ${run.helpers.join(', ')}` : null].filter(Boolean).join(' · ');
   const progress = [`${r.delivered}/${r.drops} done`, r.late > 0 ? `${r.late} late` : null, r.drops > 0 ? `${units} unit${units === 1 ? '' : 's'}` : null, fmtSen(r.totalSen)].filter(Boolean) as string[];
-  const departText = actualAt ? `Left ${clockMY(actualAt)}` : gpsLeftAt ? `GPS left ${clockMY(gpsLeftAt)} · no Depart tap` : plannedAt ? `Plan ${clockMY(plannedAt)}` : null;
+  const depart = departLineOf({ actualAt, gpsLeftAt, plannedAt });
+  const departText = depart?.text ?? null;
   const atRiskCount = run.docs.filter((d) => atRisk.has(d.soDocNo)).length;
 
   const plate = (
@@ -228,7 +231,7 @@ export function LorryCard({
             ))}
           </span>
           <span className="ml-auto text-[11.5px] text-ink-muted">
-            {departText && <span className={!actualAt && gpsLeftAt ? 'font-semibold text-warning-text' : 'text-ink-secondary'}>{departText}</span>}
+            {departText && <span className={depart?.noTap ? 'font-semibold text-warning-text' : 'text-ink-secondary'}>{departText}</span>}
             {deltaMin != null && deltaMin !== 0 && (
               <span className={departLate ? 'font-semibold text-err' : undefined}> {deltaMin > 0 ? `+${deltaMin} min` : `${deltaMin} min`}</span>
             )}

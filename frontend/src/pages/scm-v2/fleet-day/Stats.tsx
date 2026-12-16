@@ -13,7 +13,7 @@ const toneCls = (tone: Tone | undefined) => cn(
   (!tone || tone === 'default') && 'text-ink',
 );
 
-/** The day's numbers: four headline tiles (Drops / On the way / Delivered / Late), then the smaller live and
+/** The day's numbers: four headline tiles (Drops / Drops on the way / Delivered / Late), then the smaller live and
  *  money figures (the lorry count is on the fleet ring). A live count is a dash off today or with the map closed; At risk is a dash off today. */
 export function FleetDayStats({ stats, live, atRisk }: { stats: DayStats; live: LiveCounts | null; atRisk: number | null }) {
   const liveHint = live ? undefined : 'Live counts need today and the map open';
@@ -22,7 +22,7 @@ export function FleetDayStats({ stats, live, atRisk }: { stats: DayStats; live: 
       : 'Open drops still open when the next slot on the lorry starts. Open the map to add the live ETA check';
   const headline: Item[] = [
     { label: 'Drops', value: stats.drops },
-    { label: 'On the way', value: stats.onTheWay },
+    { label: 'Drops on the way', value: stats.onTheWay, hint: 'Stops the driver has started and not finished. The fleet ring counts lorries instead' },
     { label: 'Delivered', value: stats.delivered, tone: 'ok' },
     { label: 'Late', value: stats.late, tone: stats.late > 0 ? 'err' : 'default' },
   ];

@@ -841,3 +841,44 @@ describe('applySoAmendment — rule 2: a product change approved later is costed
     expect(store.so_product_changes ?? []).toEqual([]);
   });
 });
+
+/* Owner 2026-12-16 (point 6, the Order costs page): 「以后改单也不会盖掉你打的，换成
+   别的产品才重新算」. The approved road carries the cost Finance typed like the
+   direct edit does. */
+describe('applySoAmendment — the cost Finance typed on a % line', () => {
+  const onPct = (over: Partial<Row> = {}): Row => product({ base_price_sen: null, cost_price_sen: null, cost_pct_bp: 5500, ...over });
+  const typedStore = (line: Partial<Row> = {}) => {
+    const store = baseStore();
+    store.mfg_products = [onPct(), onPct({ code: 'ACC-2', cost_pct_bp: 4000 })];
+    store.mfg_sales_order_items = [soLine({ cost_pct_bp: 5500, cost_typed_sen: 4200, unit_cost_sen: 4200, line_cost_sen: 4200, ...line })];
+    return store;
+  };
+
+  it('stays through an approved price change', async () => {
+    const store = typedStore();
+    store.so_amendment_lines = [specLine({ new_unit_price_sen: 12000 })];
+    await apply(store);
+    expect(lineOf(store)).toMatchObject({ total_sen: 12000, line_cost_sen: 4200, line_margin_sen: 7800, cost_pct_bp: 5500, cost_typed_sen: 4200 });
+  });
+
+  it('follows an approved quantity by the piece', async () => {
+    const store = typedStore();
+    store.so_amendment_lines = [specLine({ change_type: 'QTY', new_qty: 2, new_unit_price_sen: CATALOGUE_SEN })];
+    await apply(store);
+    expect(lineOf(store)).toMatchObject({ qty: 2, line_cost_sen: 8400, unit_cost_sen: 4200, cost_typed_sen: 8400 });
+  });
+
+  it('goes when the line moves to another product, which costs its own %', async () => {
+    const store = typedStore();
+    store.so_amendment_lines = [specLine({ new_item_code: 'ACC-2', new_unit_price_sen: CATALOGUE_SEN })];
+    await apply(store);
+    expect(lineOf(store)).toMatchObject({ item_code: 'ACC-2', cost_pct_bp: 4000, cost_typed_sen: null, line_cost_sen: 4000 });
+  });
+
+  it('a line with none typed costs its % as before', async () => {
+    const store = typedStore({ cost_typed_sen: null, unit_cost_sen: 5500, line_cost_sen: 5500 });
+    store.so_amendment_lines = [specLine({ new_unit_price_sen: 12000 })];
+    await apply(store);
+    expect(lineOf(store)).toMatchObject({ line_cost_sen: 6600, cost_typed_sen: null });
+  });
+});
