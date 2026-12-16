@@ -1122,7 +1122,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     sections: ["Carriers"],
     tabs: [],
     actions: [
-      act("New 3PL Company", "button", "Registers a carrier.", DRV_EDIT),
+      act("3PL Companies", "button", "Opens the 3PL Companies page, where companies and their logins are set up.", DRV_EDIT),
       act("New Card", "button", "Creates a rate card.", DRV_EDIT),
       act("Create rate card", "button", "Creates the first card for a carrier.", DRV_EDIT),
       act("Edit settings", "button", "Edits the card's charging basis.", DRV_EDIT),

@@ -85,7 +85,7 @@ describe('loadOpenDemand', () => {
     const r = await loadOpenDemand(fakeSb(tables()), 1, (q) => q, () => true);
     if (!r.ok) throw new Error('load failed');
     const rows = [{ ...stock('M-1', 1, 'display'), category: 'MATTRESS' }, { ...stock('M-1', 1), category: 'MATTRESS' }, stock('JAGER-(Q)', 2)];
-    const d = deadStock(rows, '2026-12-02', r.demand, () => true, true);
+    const d = deadStock(rows, '2026-12-02', r.demand, () => true, true, null);
     expect(d.top.map((x) => [x.itemCode, x.qty, x.noVariant])).toEqual([['JAGER-(Q)', 2, true]]);
   });
 });

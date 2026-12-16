@@ -67,7 +67,6 @@ import { verificationFieldsError } from "../scm/shared/assr-verification-fields"
 import { getVerificationNotes, saveVerificationNotes, takeVerificationNotes } from "../services/assrVerificationNotes";
 import { getQcNotes, saveQcNotes, takeQcNotes } from "../services/assrQcNotes";
 import { caseAddressError, getCaseAddress, saveCaseAddress, takeCaseAddress } from "../services/assrCaseAddress";
-import { sendCompletionSurvey } from "../services/assrCompletionSurvey";
 import { sendServiceCaseReceivedAck } from "../services/assrConnectAck";
 import { overviewFilter, withOverviewFilter } from "./lib/assr-overview-filter";
 import { todayMyt } from "../scm/lib/my-time";
@@ -2367,7 +2366,6 @@ app.post("/:id/transition", requirePermission("service_cases.write"), async (c) 
     const ok = await transitionStage(c.env, id, body.stage as any, userId, body.note, undefined, c.get("sessionOrigin"));
     if (!ok) return c.json({ error: "Not found" }, 404);
 
-    if (body.stage === "completed") await sendCompletionSurvey(c.env, id, c.get("sessionOrigin"));
     return c.json({ ok: true });
   } catch (e: any) {
     return c.json({ error: e.message }, 400);
