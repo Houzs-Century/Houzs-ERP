@@ -1,6 +1,6 @@
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { SQL_READ_MAX_ROWS, SqlReadRefused, sqlReadOnly } from '../src/services/mcp-sql-read';
+import { SQL_READ_MAX_ROWS, SQL_READ_REFUSED, SqlReadRefused, sqlReadOnly } from '../src/services/mcp-sql-read';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 /* sqlRead for the proactive and quality slot tools (owner 2026-12-17): read-only is enforced by Postgres, not by
@@ -94,5 +94,27 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
     const held = await admin.unsafe("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'");
     expect(held[0]?.n).toBe(0);
     expect(await sqlReadOnly(reader, "SELECT owner AS u FROM zz_docs WHERE owner = $1", ['ZZTEST A'])).toEqual([{ u: 'ZZTEST A' }]);
+  });
+
+  test('round 2: ts_stat, ts_rewrite, logical messages and the extension functions that run text SQL are refused (review 2026-12-17)', async () => {
+    const bypasses = [
+      "SELECT * FROM ts_stat('select to_tsvector(''a''||(select pg_'||'advisory_lock(1))::text)')",
+      "SELECT numnode(ts_rewrite('a'::tsquery, 'select ''a''::tsquery, ''b''::tsquery from (select pg_'||'advisory_lock(2)) s'))",
+      "SELECT pg_logical_emit_message(false, 'x', 'y')",
+      "SELECT * FROM TS_STAT('select 1')",
+      "SELECT * FROM pg_catalog.ts_rewrite('a'::tsquery, 'select 1')",
+      "SELECT * FROM crosstab('select 1')",
+      "SELECT * FROM connectby('t', 'a', 'b', '1', 0)",
+      "SELECT http_get('x')",
+      "SELECT net.http_post('x')",
+      "SELECT http(('GET','x',null,null,null))",
+    ];
+    for (const q of bypasses) await expect(sqlReadOnly(reader, q), q).rejects.toBeInstanceOf(SqlReadRefused);
+    const held = await admin.unsafe("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'");
+    expect(held[0]?.n).toBe(0);
+    const spi = await admin.unsafe("SELECT DISTINCT p.proname FROM pg_proc p WHERE p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'internal') AND p.prosrc ~* '(spi|query_to|cursor_to|ts_stat|rewrite_query)'");
+    expect(spi.length).toBeGreaterThan(0);
+    for (const r of spi) expect(SQL_READ_REFUSED.test(`SELECT ${String(r.proname)}(1)`), String(r.proname)).toBe(true);
+    expect(SQL_READ_REFUSED.test("SELECT 1 FROM zz_docs WHERE owner LIKE 'http%'")).toBe(false);
   });
 });
