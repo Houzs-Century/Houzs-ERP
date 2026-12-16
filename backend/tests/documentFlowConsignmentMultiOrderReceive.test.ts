@@ -110,6 +110,52 @@ describe('PC Order map: a receive reaches every PC Order whose LINES it took', (
     expect(f.nodes[0]?.label).toBe('2990-PCR-2606-003');
   });
 
+  describe('owner 2026-12-16: a PC Return whose header names no receive is found through its lines', () => {
+    function lineOnly(): Record<string, Row[]> {
+      const t = family();
+      t.purchase_consignment_receives!.push({ id: 'pcr-5', company_id: CO, receive_number: '2990-PCR-2611-005', status: 'POSTED', purchase_consignment_order_id: 'pco-3' });
+      t.purchase_consignment_receive_items!.push({ id: 'ri-3b', company_id: CO, pc_receive_id: 'pcr-5', pc_order_item_id: 'i-3a', qty_accepted: 1 });
+      t.purchase_consignment_returns!.push(
+        { id: 'pcrn-5', company_id: CO, return_number: '2990-PCT-2612-005', status: 'POSTED', pc_receive_id: null, pc_order_id: null },
+        { id: 'pcrn-x', company_id: OTHER, return_number: 'HC-PCT-2612-001', status: 'POSTED', pc_receive_id: null, pc_order_id: null },
+      );
+      t.purchase_consignment_return_items!.push(
+        { id: 'rti-5a', company_id: CO, purchase_consignment_return_id: 'pcrn-5', pc_receive_item_id: 'ri-1b', qty_returned: 1 },
+        { id: 'rti-5b', company_id: CO, purchase_consignment_return_id: 'pcrn-5', pc_receive_item_id: 'ri-3b', qty_returned: 1 },
+        { id: 'rti-xa', company_id: OTHER, purchase_consignment_return_id: 'pcrn-x', pc_receive_item_id: 'ri-1b', qty_returned: 1 },
+      );
+      return t;
+    }
+
+    test('PCR anchor draws the return', async () => {
+      const f = await flow(harness(lineOnly()), '/document-flow/pcr/pcr-4');
+      expect(hasEdge(f, 'pcr:pcr-4', 'pcrn:pcrn-5')).toBe(true);
+      expect(f.nodes.find((n) => n.key === 'pcrn:pcrn-5')?.label).toBe('2990-PCT-2612-005');
+      expect(labels(f).some((l) => l.startsWith('HC-'))).toBe(false);
+    });
+
+    test('PCO anchor draws the return under every receive its lines came from', async () => {
+      const f = await flow(harness(lineOnly()), '/document-flow/pco/pco-3');
+      expect(hasEdge(f, 'pcr:pcr-4', 'pcrn:pcrn-5')).toBe(true);
+      expect(hasEdge(f, 'pcr:pcr-5', 'pcrn:pcrn-5')).toBe(true);
+      expect(f.edges.some((e) => e.to === 'pcrn:pcrn-5' && e.from.startsWith('pco:'))).toBe(false);
+    });
+
+    test('PC Return anchor reaches its receives and orders', async () => {
+      const f = await flow(harness(lineOnly()), '/document-flow/pcrn/pcrn-5');
+      expect(f.nodes.find((n) => n.isAnchor)?.label).toBe('2990-PCT-2612-005');
+      expect(hasEdge(f, 'pcr:pcr-4', 'pcrn:pcrn-5')).toBe(true);
+      expect(hasEdge(f, 'pcr:pcr-5', 'pcrn:pcrn-5')).toBe(true);
+      expect(hasEdge(f, 'pco:pco-1', 'pcr:pcr-4')).toBe(true);
+    });
+
+    test('another company\'s line-only return collapses to the bare anchor', async () => {
+      const f = await flow(harness(lineOnly()), '/document-flow/pcrn/pcrn-x');
+      expect(f.nodes.map((n) => n.key)).toEqual(['pcrn:pcrn-x']);
+      expect(f.edges).toEqual([]);
+    });
+  });
+
   test('single-order receive by header only (no line link) still draws its edge', async () => {
     const t = family();
     t.purchase_consignment_receive_items = [];
