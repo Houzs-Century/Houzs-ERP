@@ -54,6 +54,7 @@ export type ReportItem = {
   path: string;
   tab?: AccountingTab;
   inReports?: boolean;
+  everyDate?: boolean;
   navTo: string;
   gate?: ReportGate;
 };
@@ -119,8 +120,9 @@ export const REPORT_CATALOG: readonly ReportItem[] = [
   },
   // Every product the month sold, ranked by gross profit after its share of the gifts (owner 2026-10-05).
   tabItem('products', 'sales'),
-  // The orders of a product that costs a %: Finance types the real cost, line by line (owner 2026-12-16).
-  tabItem('ordercosts', 'sales'),
+  // The orders of a product that costs a %: Finance types the real cost, line by line (owner 2026-12-16). A list to
+  // work through, so it opens on every order whatever dates another report was left on.
+  { ...tabItem('ordercosts', 'sales'), everyDate: true },
   // Every product change on a sales order: did the selling change cover the cost change? By month (owner 2026-11-23).
   tabItem('changes', 'sales'),
   // The same changes added up P&L-style, by month and by salesperson (owner 2026-11-23: 类似 p&L).
@@ -266,12 +268,13 @@ export function reportOfAccountingTab(tab: AccountingTab, inReports: boolean): R
 export type ReportRange = { from: string; to: string };
 
 /** Where a report opens: its page, its tab, `in=reports` for a Books page, and
- *  the range in use — so the dates follow the reader from report to report. */
+ *  the range in use — so the dates follow the reader from report to report,
+ *  but for one that opens on every date. */
 export function reportHref(item: ReportItem, range?: ReportRange | null): string {
   const q = new URLSearchParams();
   if (item.tab) q.set('tab', item.tab);
   if (item.inReports) q.set('in', 'reports');
-  if (range && range.from && range.to) {
+  if (range && range.from && range.to && !item.everyDate) {
     q.set('from', range.from);
     q.set('to', range.to);
   }

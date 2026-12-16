@@ -10,7 +10,7 @@ import { useBooksToast } from './books/BooksToast';
 import { FinanceDocLink } from './finance/FinanceDocLink';
 import { OrderCostBox } from './OrderCostBox';
 import {
-  ORDER_COSTS_NOTES, orderCostsSheet, orderCostsSubtitle, pctBpText, pctOfSelling, poPriceText, shownPeriod, sourceText, totalsOf,
+  ORDER_COSTS_NOTES, orderCostsSheet, orderCostsSubtitle, pctBpText, pctOfSelling, poPriceCell, poPriceText, shownPeriod, sourceText, totalsOf,
 } from './order-costs-view';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTool, ReportToolbar, useReportSubtitle } from './reports/reportParts';
 import { useReportRange } from './reports/useReportRange';
@@ -21,7 +21,7 @@ const ALL_DATES = { from: '', to: '' };
 
 export const OrderCostsTab = () => {
   const r = useReportRange();
-  const allDates = r.source === 'default' || (r.from === '' && r.to === '');
+  const allDates = r.source !== 'url' || (r.from === '' && r.to === '');
   const picked = allDates ? ALL_DATES : { from: r.from, to: r.to };
   const readable = allDates || r.usable;
   const q = useOrderCosts(readable ? picked : null);
@@ -43,7 +43,7 @@ export const OrderCostsTab = () => {
 
   const columns: Column<OrderCostRow>[] = [
     {
-      key: 'doc_no', label: 'Order', width: '260px', getValue: (row) => row.docNo,
+      key: 'doc_no', label: 'Order', width: '210px', getValue: (row) => row.docNo,
       searchValue: (row) => `${row.docNo} ${row.remark ?? ''}`, exportValue: (row) => row.docNo,
       render: (row) => (
         <span className={s.stack}>
@@ -54,15 +54,16 @@ export const OrderCostsTab = () => {
         </span>
       ),
     },
-    { key: 'so_date', label: 'Date', width: '110px', getValue: (row) => row.soDate, exportValue: (row) => row.soDate, render: (row) => fmtDate(row.soDate) },
+    { key: 'so_date', label: 'Date', width: '104px', getValue: (row) => row.soDate, exportValue: (row) => row.soDate, render: (row) => fmtDate(row.soDate) },
     {
-      key: 'selling', label: 'Selling', align: 'right', width: '120px', getValue: (row) => row.sellingSen / 100, exportFormat: 'money',
+      key: 'selling', label: 'Selling', align: 'right', width: '116px', getValue: (row) => row.sellingSen / 100, exportFormat: 'money',
       render: (row) => <span className={s.num}>{fmtSenPlain(row.sellingSen)}</span>,
       total: (rows) => <span className={s.strong}>{fmtSenPlain(totalsOf(rows).sellingSen)}</span>,
     },
     {
-      key: 'po_price', label: 'PO price', align: 'right', width: '160px', description: "The supplier's price on the purchase order raised for this line",
-      getValue: (row) => (row.po ? row.po.priceSen / 100 : null), exportValue: (row) => (row.po ? poPriceText(row.po) : ''),
+      key: 'po_price', label: 'PO price', align: 'right', width: '156px', description: "The supplier's price on the purchase order raised for this line",
+      getValue: (row) => (row.po ? row.po.priceSen / 100 : null), exportFormat: 'money',
+      exportValue: (row) => { const v = poPriceCell(row.po); return typeof v === 'number' ? v / 100 : v; },
       render: (row) => row.po && (
         <span className={`${s.stack} ${s.right}`} title={row.po.numbers.join(', ')}>
           <span className={`${s.num} ${row.po.priceSen === 0 ? s.muted : ''}`}>{poPriceText(row.po)}</span>
@@ -71,24 +72,24 @@ export const OrderCostsTab = () => {
       ),
     },
     {
-      key: 'cost', label: 'Cost', align: 'right', width: '150px', getValue: (row) => row.costSen / 100, exportFormat: 'money',
+      key: 'cost', label: 'Cost', align: 'right', width: '146px', getValue: (row) => row.costSen / 100, exportFormat: 'money',
       render: (row) => (
         <OrderCostBox
           row={row}
-          onTyping={(costSen) => setTyping(costSen === null ? null : { itemId: row.itemId, costSen })}
+          onTyping={(costSen) => setTyping((now) => (costSen !== null ? { itemId: row.itemId, costSen } : now?.itemId === row.itemId ? null : now))}
           onSave={(costSen) => saveCost(row, costSen)}
         />
       ),
       total: (rows) => <span className={s.strong}>{fmtSenPlain(totalsOf(rows).costSen)}</span>,
     },
     {
-      key: 'pct_of_selling', label: '% of selling', align: 'right', width: '110px', getValue: (row) => pctOfSelling(row.costSen, row.sellingSen),
+      key: 'pct_of_selling', label: '% of selling', align: 'right', width: '120px', getValue: (row) => pctOfSelling(row.costSen, row.sellingSen),
       exportValue: (row) => fmtPct(pctOfSelling(row.costSen, row.sellingSen)),
       render: (row) => <span className={s.num}>{fmtPct(shownPct(row))}</span>,
       total: (rows) => <span className={s.strong}>{fmtPct(totalsOf(rows).pct)}</span>,
     },
     {
-      key: 'cost_from', label: 'From', width: '190px', description: "Typed by Finance, or the product's cost % in Product Maintenance",
+      key: 'cost_from', label: 'From', width: '206px', description: "Typed by Finance, or the product's cost % in Product Maintenance",
       getValue: sourceText,
       render: (row) => (row.source === 'typed' ? (
         <span className={s.from}>
@@ -123,6 +124,7 @@ export const OrderCostsTab = () => {
               tableId="order-costs"
               exportName="order-costs"
               exportXlsx
+              fixedColumnWidths
               freezeHeight="off"
               columns={columns}
               rows={d.rows}

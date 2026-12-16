@@ -43,6 +43,10 @@ export const poPriceText = (po: OrderCostPo | null): string => {
   return po.currency === 'MYR' ? fmtSenPlain(po.priceSen) : `${po.currency} ${fmtSenPlain(po.priceSen)}`;
 };
 
+/** The PO price in an export: a figure Excel can add when it is one in ringgit, else its words. */
+export const poPriceCell = (po: OrderCostPo | null): number | string | null =>
+  (!po ? null : po.currency === 'MYR' && po.priceSen > 0 ? po.priceSen : poPriceText(po));
+
 export const totalsOf = (rows: readonly OrderCostRow[]): { sellingSen: number; costSen: number; pct: number | null } => {
   const sellingSen = rows.reduce((a, r) => a + r.sellingSen, 0);
   const costSen = rows.reduce((a, r) => a + r.costSen, 0);
@@ -87,14 +91,14 @@ export function orderCostsSheet(d: OrderCostsData, period: string): ReportSheet 
     tables: [{
       labelHeader: 'Order',
       columns: [
-        TEXT('Date'), { ...TEXT('Item'), width: 34 }, AMOUNT_COLUMN('Selling'), { label: 'PO price', kind: 'text', align: 'right' }, { ...TEXT('PO'), width: 22 },
+        TEXT('Date'), { ...TEXT('Item'), width: 34 }, AMOUNT_COLUMN('Selling'), AMOUNT_COLUMN('PO price'), { ...TEXT('PO'), width: 22 },
         AMOUNT_COLUMN('Cost'), PCT_COLUMN('% of selling'), TEXT('From'),
       ],
       rows: [
         ...d.rows.map((r) => ({
           kind: 'row' as const, depth: 0, label: r.docNo,
           cells: [
-            fmtDate(r.soDate), r.remark ?? r.name, r.sellingSen, poPriceText(r.po), r.po?.numbers.join(', ') ?? '',
+            fmtDate(r.soDate), r.remark ?? r.name, r.sellingSen, poPriceCell(r.po), r.po?.numbers.join(' ') ?? '',
             r.costSen, pctOfSelling(r.costSen, r.sellingSen), sourceText(r),
           ],
         })),

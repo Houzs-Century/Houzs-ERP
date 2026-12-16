@@ -100,6 +100,8 @@ describe('the report catalog', () => {
     expect(reportHref(byId('departments'), { from: '2026-10-01', to: '2026-10-29' })).toBe('/scm/accounting?tab=departments&from=2026-10-01&to=2026-10-29');
     expect(reportHref(byId('gl'), null)).toBe('/scm/accounting?tab=gl&in=reports');
     expect(reportHref(byId('fair'), { from: '2026-10-01', to: '' })).toBe('/reports/fair-report');
+    /* Order costs is a list to work through: it opens on every order (owner 2026-12-16). */
+    expect(reportHref(byId('ordercosts'), { from: '2026-10-01', to: '2026-10-29' })).toBe('/scm/accounting?tab=ordercosts');
   });
 
   test('the reports’ date presets are the design’s seven, from the one presets module', () => {
