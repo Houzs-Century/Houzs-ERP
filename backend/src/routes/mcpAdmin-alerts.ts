@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { Context, MiddlewareHandler } from "hono";
+import type { Context } from "hono";
 import type { Env } from "../types";
 import { audit } from "../services/audit";
 import { timingSafeEqualStr } from "../services/auth";
@@ -9,7 +9,8 @@ import { ALERT_TYPES, ALERTS_CONFIG, alertRulesForDisplay, parseJsonOrNull, pars
 import { alertSwitches, dbRead, lastRuns, optOutsFor, setAlertSwitch, setMyAlert } from "../services/mcp-alerts-store";
 import { runOwnerAlerts } from "../services/mcp-alerts-run";
 import { latestReports, reportFor, runWeeklyReport } from "../services/mcp-proactive-weekly";
-import { isMcpAdmin } from "./mcp";
+import { hasPermission } from "../services/permissions";
+import { isMcpAdmin, ordinarySession, superAdminOnly } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 
@@ -23,17 +24,10 @@ export function viaAiToken(c: Context<HonoEnv>): boolean {
   return c.get("sessionOrigin") === MCP_SESSION_ORIGIN || u?.audit_via === AI_CONNECTOR_VIA;
 }
 
-/** Super Admin (owner rule 2026-12-17): the `*` permission on the person's own login (no AI token, no view-as), not `ai_connector.manage`. */
+/** Super Admin as a yes / no, for reads that show more to them: the same rule as routes/mcp.ts superAdminOnly (`*`, own login), and never an AI token. */
 export function isSuperAdmin(c: Context<HonoEnv>): boolean {
-  const u = c.get("user") as { permissions_set?: Set<string>; impersonator?: unknown } | undefined;
-  return !!u?.permissions_set?.has("*") && !c.get("sessionOrigin") && !u.impersonator && !viaAiToken(c);
+  return ordinarySession(c) && !viaAiToken(c) && hasPermission(c.get("user").permissions_set, "*");
 }
-
-/** isSuperAdmin as middleware. */
-export const superAdminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
-  if (!isSuperAdmin(c)) return c.json({ error: "Only the Super Admin can do that, signed in with their own login." }, 403);
-  await next();
-};
 
 /** System › AI Connector endpoints of the alerts work area, mounted at /api/mcp-admin by routes/mcpAdmin.ts. */
 export const alertsRoutes = new Hono<HonoEnv>();
