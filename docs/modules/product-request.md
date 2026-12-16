@@ -25,6 +25,21 @@ The PC Order is raised on PC Order New (`?fromProductRequest=<id>`), which seeds
 
 The Purchase Order is raised on PO New (`?fromProductRequest=<id>`) with the same seed, except each line remark goes on the PO line's own notes. The PO route is untouched: the PO is created first, then `POST /:id/link-po` claims the request. A refusal there leaves the PO standing, unlinked, and PO New says so. The PO carries no back-link column; the request's `po_id` is the only link.
 
+## Amendments (ticket 2990-0080)
+
+An `APPROVED`, `PCO_ISSUED` or `PO_ISSUED` request is changed by an amendment in `scm.product_request_amendments`, numbered `<request_no>/A<n>`: `REQUESTED -> APPROVED | REJECTED | WITHDRAWN`, one `REQUESTED` per request (`uq_pdr_amendment_open`). `old_lines` is the lines when it was raised, `new_lines` the whole new set (kept lines keep their id; an added line names an existing SKU). The modal changes qty and remark, removes a line or adds a SKU; price is not asked (owner 2026-10-15).
+
+| Method | Path | Who | Effect |
+|---|---|---|---|
+| GET | `/product-requests/amendments?requestId=` | anyone who may open the request | its amendments, newest first |
+| POST | `/product-requests/amendments` | the requester (own request) or the Purchaser | raise; refuses a status not amendable, nothing changed, an open one |
+| PATCH | `/product-requests/amendments/:id/approve` | `scm.product_request.approve` | replaces the request lines and moves the order (below) |
+| PATCH | `/:id/reject`, `/:id/withdraw` | Purchaser (note required) / the raiser or the Purchaser | the request is untouched |
+
+- On approve the order follows: `APPROVED` changes only the request lines; `PCO_ISSUED` edits the PC Order items in place (adds, then updates, then removes; totals recomputed; a `PC_ORDER` audit row), refused while the PC Order has a live Consignment Receive (`pco_has_downstream`); `PO_ISSUED` raises a PO amendment (`createPoAmendment`, reason `From <amendment_no>`) for the PO desk, so the approver also needs `scm.po_amendment.create`. Any refusal puts the amendment back to `REQUESTED` and changes nothing.
+- The k-th request line of a SKU is the k-th order line of that SKU (`planOrderChanges` in `shared/product-request-amendment.ts`); a changed or removed line with no such order line is refused by line number: amend the order directly.
+- If the PO desk later rejects the PO amendment, the request and the PO differ until someone raises another.
+
 ## Permissions
 
 - No area guard. `requireScmAccess` admits a Sales caller (position policy cohort `sales`, else position / department, `isSalesUser`) and either flat key for `/scm/product-requests` alone; the handlers check the real caller.
@@ -60,4 +75,5 @@ The Purchase Order is raised on PO New (`?fromProductRequest=<id>`) with the sam
 - `backend/src/db/migrations-pg/20261006T0741_scm_product_requests.sql` (header + `purchase_consignment_orders.source_product_request_id`), `20261015T0540_scm_product_request_lines.sql` (`scm.product_request_lines`, header columns dropped), `20261015T0930_scm_product_request_files.sql` (`scm.product_request_files`), `20261026T1000_scm_product_requests_po_link.sql` (`po_id`, `PO_ISSUED`).
 - `frontend/src/vendor/scm/lib/product-request-queries.ts` — hooks, status words, line helpers, `pcoNewFromRequestPath`, `poNewFromRequestPath`, `useLinkProductRequestPo`.
 - `frontend/src/pages/scm-v2/ProductRequests.tsx` (desktop), `frontend/src/mobile/MobileProductRequests.tsx` (phone), `PurchaseConsignmentOrderNew.tsx` and `PurchaseOrderNew.tsx` (`?fromProductRequest=` seed).
-- Tests: `backend/tests/productRequests.test.ts`, `backend/src/scm/shared/product-request.test.ts`, `frontend/src/pages/scm-v2/ProductRequests.test.tsx`.
+- Amendments: `backend/src/scm/routes/product-request-amendments.ts`, `backend/src/scm/shared/product-request-amendment.ts`, `20261216T1736_scm_product_request_amendments.sql`, `frontend/src/pages/scm-v2/ProductRequestAmendModal.tsx`.
+- Tests: `backend/tests/productRequests.test.ts`, `backend/tests/productRequestAmendments.test.ts`, `backend/src/scm/shared/product-request.test.ts`, `frontend/src/pages/scm-v2/ProductRequests.test.tsx`.
