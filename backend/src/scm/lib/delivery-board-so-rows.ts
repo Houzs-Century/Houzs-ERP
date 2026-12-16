@@ -6,7 +6,7 @@ import { effectiveSoDelivery } from '../shared';
 import { soExemptionExpiryOf } from './so-exemption-expiry';
 import { computeReleaseGate } from '../../services/agents/release-gate';
 import { pickDisplayCrew } from '../routes/delivery-planning-fields';
-import { stateToRegionsFromConfig, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from './delivery-board-regions';
+import { stateToRegionsFromConfig, regionsWithDining, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from './delivery-board-regions';
 import type { SoBoardMaps } from './delivery-board-maps';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
@@ -88,7 +88,10 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       storedOverride: stored, status, readiness, delivered, remaining, effectiveDD, amendedDD, salesExemptionExpiry, today: x.today,
     });
 
-    const stateRegions = stateToRegionsFromConfig(x.regionCfg, r.customer_state, r.customer_country);
+    const stateRegions = regionsWithDining(
+      stateToRegionsFromConfig(x.regionCfg, r.customer_state, r.customer_country),
+      (m.linesByDoc.get(docNo) ?? []).filter((l) => !l.cancelled).map((l) => l.item_group),
+    );
     const primaryRegion = stateRegions[0] ?? FALLBACK_DEFAULT_REGION;
     const regionSet = new Set<Region>(stateRegions);
 

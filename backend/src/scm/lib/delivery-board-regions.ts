@@ -1,4 +1,5 @@
-import { paginateAll } from './paginate-all';
+import { chunkIn, paginateAll } from './paginate-all';
+import { scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
 import { noteDegradedRead } from './read-failure';
 import { canonicalizeMyState } from './canonical-state';
 
@@ -109,4 +110,60 @@ export function stateToRegionsFromConfig(
     ? FALLBACK_DEFAULT_REGION
     : (cfg.regions[0]?.key ?? FALLBACK_DEFAULT_REGION);
   return [fallback];
+}
+
+/** Virtual board bucket for dining orders, delivered by an outside logistics company (owner 2026-12-16). Not a region master row. */
+export const DINING_REGION: Region = 'DINING';
+const DINING_GROUP = 'dining';
+const MAIN_GROUPS: ReadonlySet<string> = new Set(['sofa', 'bedframe', 'mattress']);
+
+/** Board buckets of an SO from its state regions and its non-cancelled lines' item_group:
+ *  no dining line -> the state regions; dining with only minor lines -> DINING only;
+ *  dining with a sofa / bedframe / mattress line -> the state regions and DINING. */
+export function regionsWithDining(stateRegions: readonly Region[], lineGroups: ReadonlyArray<string | null | undefined>): Region[] {
+  const groups = lineGroups.map((g) => (g ?? '').trim().toLowerCase());
+  if (!groups.includes(DINING_GROUP)) return [...stateRegions];
+  if (!groups.some((g) => MAIN_GROUPS.has(g))) return [DINING_REGION];
+  return [...stateRegions.filter((r) => r !== DINING_REGION), DINING_REGION];
+}
+
+/** The board's chip list with the DINING bucket right after Singapore (or last when there is no SG). */
+export function withDiningRegion(cfg: RegionConfig): RegionConfig {
+  if (cfg.validCodes.has(DINING_REGION)) return cfg;
+  const dining = { key: DINING_REGION, label: 'Dining' };
+  const sgAt = cfg.regions.findIndex((r) => r.key === 'SG');
+  const regions = sgAt >= 0
+    ? [...cfg.regions.slice(0, sgAt + 1), dining, ...cfg.regions.slice(sgAt + 1)]
+    : [...cfg.regions, dining];
+  return { regions, validCodes: new Set([...cfg.validCodes, DINING_REGION]), byState: cfg.byState };
+}
+
+/** The dining-relevant line groups (dining, sofa, bedframe, mattress; non-cancelled) of those docNos that carry a dining line, across the caller's companies. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client
+export async function loadDiningGroupsByDoc(sb: any, c: CompanyScopeCtx, docNos: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (docNos.length === 0) return out;
+  const wanted = new Set(docNos);
+  const { data: diningRows, error: diningErr } = await paginateAll<{ doc_no: string | null }>((from, to) =>
+    scopeToAllowedCompanies(
+      sb.from('mfg_sales_order_items').select('doc_no').eq('item_group', DINING_GROUP).eq('cancelled', false).order('doc_no'),
+      c,
+    ).range(from, to),
+  );
+  noteDegradedRead('so_lines_dining', diningErr);
+  for (const r of diningRows ?? []) {
+    const dn = String(r.doc_no ?? '');
+    if (wanted.has(dn)) out.set(dn, [DINING_GROUP]);
+  }
+  const hits = [...out.keys()];
+  if (hits.length === 0) return out;
+  const { data: mainRows, error: mainErr } = await chunkIn<{ doc_no: string | null; item_group: string | null }>(hits, (batch, from, to) =>
+    scopeToAllowedCompanies(
+      sb.from('mfg_sales_order_items').select('doc_no, item_group').in('doc_no', batch).in('item_group', [...MAIN_GROUPS]).eq('cancelled', false).order('doc_no'),
+      c,
+    ).range(from, to),
+  );
+  noteDegradedRead('so_lines_dining', mainErr);
+  for (const r of mainRows) out.get(String(r.doc_no ?? ''))?.push(String(r.item_group ?? ''));
+  return out;
 }

@@ -120,7 +120,7 @@ import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfSo, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { stepClock } from '../../lib/step-timing';
-import { loadRegionConfig, stateToRegionsFromConfig, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from '../lib/delivery-board-regions';
+import { loadRegionConfig, stateToRegionsFromConfig, regionsWithDining, withDiningRegion, loadDiningGroupsByDoc, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from '../lib/delivery-board-regions';
 import { assembleSoOrders } from '../lib/delivery-board-so-rows';
 import { formatCaseAddress } from '../shared/assr-case-address';
 import { fillDpRowsPostcode } from '../lib/postcode-from-address';
@@ -294,7 +294,8 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
 
   const head = await loadBoardHead(c, sb, source, { onlyDocs, band, today, countDeliveredOnly: countsDeliveredOnly(stateParam, countsOnly, scope), lap });
   if ('err' in head) return c.json(readFailure(head.stage, head.err), 500);
-  const { regionCfg, whRows, soRowsRaw } = head.ok;
+  const { whRows, soRowsRaw } = head.ok;
+  const regionCfg = withDiningRegion(head.ok.regionCfg);
   const whCode = new Map<string, string>();
   const whName = new Map<string, string>();
   for (const w of whRows) {
@@ -741,7 +742,9 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   counts.ALL = regionFiltered.length;
 
   const slice = boardSlice(regionFiltered, stateParam);
-  const regionsOfRow = (r: { customer_state: string | null; customer_country: string | null }) => stateToRegionsFromConfig(regionCfg, r.customer_state, r.customer_country);
+  const skippedDining = await loadDiningGroupsByDoc(sb, c, skippedDelivered.map((r) => String(r.doc_no ?? '')).filter(Boolean)); lap('dp-skipped-dining');
+  const regionsOfRow = (r: { doc_no: string | null; customer_state: string | null; customer_country: string | null }) =>
+    regionsWithDining(stateToRegionsFromConfig(regionCfg, r.customer_state, r.customer_country), skippedDining.get(String(r.doc_no ?? '')) ?? []);
   addSkippedDelivered(dateRange ? skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)) : skippedDelivered, regionsOfRow, regionParam, counts, slice.deliveredByRegion);
   if (countsOnly) return c.json({ counts_by_region: countsByRegion(scopedOrders.filter((o) => inBoardDateRange(o.effective_delivery_date, dateRange)), skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)), regionCfg.regions.map((r) => r.key), (o, k) => matchesRegion(o, k, regionCfg.validCodes), regionsOfRow, emptyCounts), regions: regionCfg.regions });
   return c.json({ orders: slice.orders, counts, regions: regionCfg.regions, ...(slice.deliveredByRegion ? { delivered_by_region: slice.deliveredByRegion } : {}), ...(band ? { band: { band: band.band, page: band.page, page_count: plan.pageCount } } : {}) });
@@ -787,7 +790,7 @@ deliveryPlanning.get('/geo', async (c) => {
   const regionParam = (c.req.query('region') ?? 'ALL').trim().toUpperCase();
   const configured = !!c.env.GOOGLE_MAPS_API_KEY;
 
-  const regionCfg = await loadRegionConfig(sb);
+  const regionCfg = withDiningRegion(await loadRegionConfig(sb));
 
   type GeoSoRow = {
     doc_no: string | null; docNo?: string | null;
@@ -811,15 +814,16 @@ deliveryPlanning.get('/geo', async (c) => {
   );
   if (soErr) return c.json({ error: 'load_failed', reason: soErr.message }, 500);
 
+  const diningByDoc = await loadDiningGroupsByDoc(sb, c, (soRowsRaw ?? []).map((r) => String(r.docNo ?? r.doc_no ?? '')).filter(Boolean));
   const regionsByDoc = new Map<string, Region[]>();
   const dayRows = (soRowsRaw ?? []).filter((r) => {
     const dn = String(r.docNo ?? r.doc_no ?? '');
     if (!dn) return false;
-    const regions = stateToRegionsFromConfig(
+    const regions = regionsWithDining(stateToRegionsFromConfig(
       regionCfg,
       r.customerState ?? r.customer_state ?? null,
       r.customerCountry ?? r.customer_country ?? null,
-    );
+    ), diningByDoc.get(dn) ?? []);
     regionsByDoc.set(dn, regions);
     return matchesRegion({ regions }, regionParam, regionCfg.validCodes);
   });
