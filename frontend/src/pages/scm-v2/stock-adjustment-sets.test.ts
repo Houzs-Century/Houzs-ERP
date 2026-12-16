@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextSetName, setChecks, type SetLine } from './stock-adjustment-sets';
+import { applySetValues, insertAfter, joinSet, nextSetName, setChecks, type SetLine } from './stock-adjustment-sets';
 
 const l = (o: Partial<SetLine>): SetLine => ({ _key: Math.random().toString(36), itemCode: '5119-1NA', itemGroup: 'sofa', qty: 1, giveDs: true, setGroup: 'Set A', variants: { fabricCode: 'CH141-01' }, ...o });
 
@@ -21,5 +21,31 @@ describe('Add stock sofa sets', () => {
     const w = setChecks([l({ itemCode: '5119-1NA' }), l({ itemCode: '8069-L', variants: { fabricCode: 'BO315-21' } })]).warnings.join();
     expect(w).toMatch(/mixes models/);
     expect(w).toMatch(/mixes fabrics/);
+  });
+});
+
+describe('Add stock set values follow the set (owner 2026-12-16, like SO)', () => {
+  type L = { _key: string; setGroup: string; variants: Record<string, unknown>; sourceBatchNo: string; storedKey: boolean };
+  const v = (key: string, setGroup: string, variants: Record<string, unknown> = {}, sourceBatchNo = ''): L => ({ _key: key, setGroup, variants, sourceBatchNo, storedKey: false });
+
+  it('one edit fills every line of the set and no other', () => {
+    const out = applySetValues([v('a', 'Set A'), v('b', 'Set A'), v('c', '', { fabricCode: 'X' })], 'Set A', { variants: { fabricCode: 'PC151-01' } });
+    expect(out.map((l) => l.variants.fabricCode)).toEqual(['PC151-01', 'PC151-01', 'X']);
+  });
+
+  it('a line that joins a set takes its values; joining an empty set gives it the joiner\'s', () => {
+    const lines = [v('a', 'Set A', { fabricCode: 'PC151-01' }, 'HC-PO-1'), v('b', 'Set A', { fabricCode: 'PC151-01' }, 'HC-PO-1'), v('c', '', { fabricCode: 'X' })];
+    expect(joinSet(lines, 'c', 'Set A')[2]).toMatchObject({ setGroup: 'Set A', variants: { fabricCode: 'PC151-01' }, sourceBatchNo: 'HC-PO-1' });
+    const blank = [v('a', 'Set A'), v('b', 'Set A'), v('c', '', { fabricCode: 'X' })];
+    expect(joinSet(blank, 'c', 'Set A').map((l) => l.variants.fabricCode)).toEqual(['X', 'X', 'X']);
+  });
+
+  it('lines added after a set row go right after it, in the set, with its values', () => {
+    const lines = [v('a', 'Set A', { fabricCode: 'PC151-01' }), v('z', '')];
+    const out = insertAfter(lines, 'a', [v('n1', '', {}), v('n2', '', {})]);
+    expect(out.map((l) => [l._key, l.setGroup, l.variants.fabricCode])).toEqual([
+      ['a', 'Set A', 'PC151-01'], ['n1', 'Set A', 'PC151-01'], ['n2', 'Set A', 'PC151-01'], ['z', '', undefined],
+    ]);
+    expect(insertAfter([v('p', '')], 'p', [v('n', '', { fabricCode: 'Y' })])[1]).toMatchObject({ setGroup: '', variants: { fabricCode: 'Y' } });
   });
 });

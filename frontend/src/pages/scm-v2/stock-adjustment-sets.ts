@@ -40,3 +40,41 @@ export function setChecks(lines: readonly SetLine[]): { errors: string[]; warnin
   }
   return { errors, warnings };
 }
+
+export type SetValues = { variants: Record<string, unknown>; sourceBatchNo: string };
+type SetValueLine = Pick<SetLine, '_key' | 'setGroup'> & SetValues & { storedKey: boolean };
+
+const hasValues = (v: SetValues): boolean =>
+  Object.values(v.variants).some((x) => (Array.isArray(x) ? x.length > 0 : x != null && String(x).trim() !== '')) || v.sourceBatchNo.trim() !== '';
+
+/** PURE. The variants and original batch a set's lines share, read from its first line other than `exceptKey`; null when it has none. */
+export function setValuesOf(lines: readonly SetValueLine[], group: string, exceptKey: string | null): SetValues | null {
+  const m = lines.find((l) => l.setGroup === group && l._key !== exceptKey);
+  return m ? { variants: m.variants, sourceBatchNo: m.sourceBatchNo } : null;
+}
+
+/** PURE. Every line of `group` takes `values`, like the sales order's sofa set: one edit fills the set (owner 2026-12-16). */
+export function applySetValues<T extends SetValueLine>(lines: readonly T[], group: string, values: Partial<SetValues>): T[] {
+  return lines.map((l) => (l.setGroup === group ? { ...l, ...values, storedKey: false } : l));
+}
+
+/** PURE. A line joins `group` and takes the set's values; when the set has none yet, the joiner's values become the set's. */
+export function joinSet<T extends SetValueLine>(lines: readonly T[], key: string, group: string): T[] {
+  const joiner = lines.find((l) => l._key === key);
+  if (!joiner) return [...lines];
+  const placed = lines.map((l) => (l._key === key ? { ...l, setGroup: group } : l));
+  if (!group) return placed;
+  const set = setValuesOf(lines, group, key);
+  if (!set) return placed;
+  return applySetValues(placed, group, hasValues(set) ? set : { variants: joiner.variants, sourceBatchNo: joiner.sourceBatchNo });
+}
+
+/** PURE. Lines picked together in the SKU dropdown go in right after `anchorKey`, in the anchor's set with the set's values. */
+export function insertAfter<T extends SetValueLine>(lines: readonly T[], anchorKey: string, added: readonly T[]): T[] {
+  const at = lines.findIndex((l) => l._key === anchorKey);
+  if (at < 0) return [...lines, ...added];
+  const anchor = lines[at]!;
+  const set = anchor.setGroup ? setValuesOf(lines, anchor.setGroup, null) : null;
+  const placed = added.map((l) => ({ ...l, setGroup: anchor.setGroup, ...(set ?? {}) }));
+  return [...lines.slice(0, at + 1), ...placed, ...lines.slice(at + 1)];
+}

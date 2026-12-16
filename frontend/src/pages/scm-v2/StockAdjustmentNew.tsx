@@ -39,7 +39,7 @@
 // ----------------------------------------------------------------------------
 
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { computeVariantKey, type VariantAttrs } from '../../vendor/shared/variant-key';
 import { fetchLastCost, type DsTag } from '../../vendor/scm/lib/dead-stock-queries';
@@ -64,14 +64,15 @@ import {
   type StockAdjustmentLine,
   type StockAdjustmentLineInput,
 } from '../../vendor/scm/lib/stock-queries';
-import { useMfgProducts, mfgCategoryLabel, type MaintenanceConfig, type SpecialAddonRow } from '../../vendor/scm/lib/mfg-products-queries';
+import { useMfgProducts, type MaintenanceConfig, type SpecialAddonRow } from '../../vendor/scm/lib/mfg-products-queries';
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { type FabricLite } from '../../vendor/scm/lib/fabric-queries';
 import styles from './SalesOrderDetail.module.css';
 import lineStyles from './StockTransferNew.module.css';
 import { useColumnWidths, type ColumnWidthSpec } from './finance/useColumnWidths';
 import { useColumnOrder, type ColumnOrder } from './useColumnOrder';
-import { SET_TONES, nextSetName, setChecks, setGroupsOf } from './stock-adjustment-sets';
+import { SET_TONES, applySetValues, insertAfter, joinSet, nextSetName, setChecks, setGroupsOf, type SetValues } from './stock-adjustment-sets';
+import { SkuMultiPick } from './SkuMultiPick';
 import { PageHeader } from '../../components/Layout';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -228,13 +229,83 @@ const LINE_WIDTHS: ColumnWidthSpec = {
   pad: 0,
 };
 
+const RED = 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))';
+
+const blockStyle = (tone: string | undefined): React.CSSProperties => ({
+  background: 'var(--c-cream)',
+  border: '1px solid var(--line)',
+  borderLeft: tone ? `4px solid ${tone}` : '1px solid var(--line)',
+  borderRadius: 'var(--radius-md)',
+  padding: 'var(--space-2) var(--space-3)',
+});
+
+const blockTitle: React.CSSProperties = {
+  fontFamily: 'var(--font-button)', fontSize: 'var(--fs-11)', fontWeight: 700,
+  letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--fg-muted)', marginBottom: 'var(--space-1)',
+};
+
+function VariantBlock({
+  title, tone, itemGroup, variants, onVariants, giveDs, batch, onBatch, maint, fabrics, specialsPools, codeLabel,
+}: {
+  title: string;
+  tone: string | undefined;
+  itemGroup: string;
+  variants: Record<string, unknown>;
+  onVariants: (v: Record<string, unknown>) => void;
+  giveDs: boolean;
+  batch: string;
+  onBatch: (v: string) => void;
+  maint: MaintenanceConfig;
+  fabrics: FabricLite[];
+  specialsPools: { bedframe: SpecialAddonRow[]; sofa: SpecialAddonRow[] };
+  codeLabel: string;
+}) {
+  const batchField = giveDs ? (
+    <label className={styles.field}>
+      <span className={styles.fieldLabel}>Original batch / PO</span>
+      <input
+        type="text"
+        value={batch}
+        onChange={(e) => onBatch(e.target.value)}
+        placeholder="e.g. HC-PO-009364 (optional)"
+        title='The PO or PCO these goods came from. The DS number replaces the batch; this is kept on the sticker and the DS page as "was ...".'
+        className={styles.fieldInput}
+        aria-label={`Original batch or PO for ${codeLabel}`}
+      />
+    </label>
+  ) : (
+    <label className={styles.field}>
+      <span className={styles.fieldLabel}>Batch Number{itemGroup === 'sofa' ? ' *' : ''}</span>
+      <input
+        type="text"
+        value={batch}
+        onChange={(e) => onBatch(e.target.value)}
+        placeholder="Lot / batch label"
+        title={itemGroup === 'sofa' ? "Required: sofa stock can't be allocated to an order without a batch." : 'Lot / batch label for this found stock'}
+        className={styles.fieldInput}
+        aria-label={`Batch number for ${codeLabel}`}
+      />
+    </label>
+  );
+  return (
+    <div style={blockStyle(tone)}>
+      <div style={blockTitle}>{title}</div>
+      <VariantAxisFields itemGroup={itemGroup} variants={variants} maint={maint} fabrics={fabrics} specialsPools={specialsPools}
+        onChange={onVariants} trailing={batchField} />
+    </div>
+  );
+}
+
 function AdjustmentLineRow({
   line, warehouseId, allSkus, maint, fabrics, specialsPools, setLine, removeLine, canRemove, reportState, canEnterCost, co, setGroups, setPcs, onNewSet,
+  onJoinSet, onPickMany,
 }: {
   co: ColumnOrder;
   setGroups: string[];
   setPcs: ReadonlyMap<string, number>;
   onNewSet: (key: string) => void;
+  onJoinSet: (key: string, group: string) => void;
+  onPickMany: (key: string, codes: string[]) => void;
   line: LineDraft;
   warehouseId: string;
   allSkus: Array<{ id: string | number; code: string; name: string; category?: string }>;
@@ -290,7 +361,7 @@ function AdjustmentLineRow({
       itemCode: code,
       productName: sku?.name ?? '',
       itemGroup: sku?.category ? sku.category.toLowerCase() : '',
-      variants: {},
+      variants: line.setGroup ? line.variants : {},
       batchNo: '',
       variantKey: '',
       pickedKey: NO_BUCKET_PICKED,
@@ -318,29 +389,25 @@ function AdjustmentLineRow({
     return b ? b.qty : null;
   }, [type, line.pickedKey, buckets]);
 
-  const showDetail = Boolean(line.itemCode);
   const canSet = line.giveDs && line.itemGroup === 'sofa' && line.qty > 0 && !line.storedKey;
   const setTone = line.setGroup ? SET_TONES[setGroups.indexOf(line.setGroup) % SET_TONES.length] : undefined;
+  const ownVariants = type === 'increase' && hasVariantGroup && Boolean(maint) && !line.setGroup;
+  const showDetail = Boolean(line.itemCode) && (ownVariants || type === 'decrease' || willGoNegative);
+  const codeLabel = line.itemCode || 'line';
 
   return (
     <>
       <tr data-cw-row="">
         {co.cells([
           <td>
-            <input
-              type="text"
-              list={`stock-adjustment-skus-${line._key}`}
+            <SkuMultiPick
               value={line.itemCode}
-              onChange={(e) => onPickSku(e.target.value)}
-              placeholder="Type or pick a SKU code…"
+              skus={allSkus}
+              onType={onPickSku}
+              onPickMany={(codes) => onPickMany(line._key, codes)}
               className={styles.fieldInput}
-              style={{ fontFamily: 'var(--font-mono)' }}
+              ariaLabel={`SKU for ${codeLabel}`}
             />
-            <datalist id={`stock-adjustment-skus-${line._key}`}>
-              {sortByText(allSkus).map((p) => (
-                <option key={p.id} value={p.code}>{p.name} · {mfgCategoryLabel(p.category)}</option>
-              ))}
-            </datalist>
           </td>,
           <td>
             <input
@@ -368,9 +435,24 @@ function AdjustmentLineRow({
               style={{
                 textAlign: 'right',
                 fontFamily: 'var(--font-mono)',
-                color: line.qty < 0 ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--c-ink)',
+                color: line.qty < 0 ? RED : 'var(--c-ink)',
               }}
             />
+            {warehouseId && line.itemCode && (
+              <div
+                className={lineStyles.balanceHint}
+                aria-label={`Balance for ${codeLabel}`}
+                title={line.origQty !== 0
+                  ? `Balance here now ${currentBalance ?? 0}, less ${line.origQty} this adjustment already moved, plus this line = after saving`
+                  : 'Balance in this warehouse now → after this line'}
+                style={{ color: willGoNegative ? RED : undefined }}
+              >
+                {breakdown.isLoading || currentBalance == null ? '…'
+                  : line.qty !== 0 && resultingBalance != null
+                    ? `${currentBalance.toLocaleString('en-MY')} → ${resultingBalance.toLocaleString('en-MY')}`
+                    : `Bal ${currentBalance.toLocaleString('en-MY')}`}
+              </div>
+            )}
           </td>,
           <td className={canEnterCost && line.qty > 0 ? styles.tableRight : `${styles.tableRight} ${lineStyles.textCell}`}>
             {canEnterCost && line.qty > 0 ? (
@@ -436,7 +518,7 @@ function AdjustmentLineRow({
               <div style={{ borderLeft: setTone ? `4px solid ${setTone}` : '4px solid transparent', paddingLeft: 6 }}>
                 <select
                   value={line.setGroup}
-                  onChange={(e) => (e.target.value === NEW_SET ? onNewSet(line._key) : setLine(line._key, { setGroup: e.target.value }))}
+                  onChange={(e) => (e.target.value === NEW_SET ? onNewSet(line._key) : onJoinSet(line._key, e.target.value))}
                   className={styles.fieldInput}
                   aria-label={`Sofa set for ${line.itemCode || 'line'}`}
                   title="Lines in one set share one DS number; stickers print 1/n"
@@ -471,94 +553,26 @@ function AdjustmentLineRow({
 
       {showDetail && (
         <tr>
-          <td colSpan={LINE_COLUMNS.length} style={{ background: 'var(--c-paper)', paddingTop: 0 }}>
-            <div style={{
-              background: 'var(--c-cream)',
-              border: '1px solid var(--line)',
-              borderRadius: 'var(--radius-md)',
-              padding: 'var(--space-2) var(--space-3)',
-              fontSize: 'var(--fs-13)',
-              color: 'var(--fg-muted)',
-              display: 'flex',
-              gap: 'var(--space-4)',
-              flexWrap: 'wrap',
-            }}>
-              {!warehouseId ? <span>Pick a warehouse to see the balance.</span> : (<>
-              <span>
-                Current balance:{' '}
-                <strong style={{ color: 'var(--c-ink)', fontFamily: 'var(--font-mono)' }}>
-                  {breakdown.isLoading ? '…' : (currentBalance ?? 0).toLocaleString('en-MY')} PCS
-                </strong>
-              </span>
-              {resultingBalance != null && line.qty !== 0 && (
-                <span>
-                  Resulting balance:{' '}
-                  <strong style={{
-                    color: willGoNegative ? 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))' : 'var(--c-ink)',
-                    fontFamily: 'var(--font-mono)',
-                  }}>
-                    {(currentBalance ?? 0).toLocaleString('en-MY')}
-                    {line.origQty !== 0 && <>{' '}{line.origQty > 0 ? '−' : '+'}{' '}{Math.abs(line.origQty).toLocaleString('en-MY')} saved</>}
-                    {' '}{line.qty >= 0 ? '+' : '−'}{' '}{magnitude.toLocaleString('en-MY')}
-                    {' = '}{resultingBalance.toLocaleString('en-MY')} PCS
-                  </strong>
-                </span>
-              )}
-              </>)}
-            </div>
-
-            {type === 'increase' && hasVariantGroup && maint && (
-              <div style={{
-                marginTop: 'var(--space-3)',
-                background: 'var(--c-cream)',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-md)',
-                padding: 'var(--space-3)',
-              }}>
-                <div style={{
-                  fontFamily: 'var(--font-button)', fontSize: 'var(--fs-11)', fontWeight: 700,
-                  letterSpacing: '0.16em', textTransform: 'uppercase', color: 'var(--fg-muted)',
-                  marginBottom: 'var(--space-2)',
-                }}>{line.itemGroup} Variants</div>
-                <VariantAxisFields itemGroup={line.itemGroup} variants={line.variants} maint={maint} fabrics={fabrics} specialsPools={specialsPools}
-                  onChange={(variants) => setLine(line._key, { storedKey: false, variants })} />
-                {line.giveDs ? (
-                  <label className={`${styles.field} ${styles.fieldFull}`} style={{ marginTop: 'var(--space-3)' }}>
-                    <span className={styles.fieldLabel}>Original batch / PO (optional)</span>
-                    <input
-                      type="text"
-                      value={line.sourceBatchNo}
-                      onChange={(e) => setLine(line._key, { sourceBatchNo: e.target.value })}
-                      placeholder="e.g. HC-PO-009364, the PO or PCO these goods came from"
-                      className={styles.fieldInput}
-                      aria-label={`Original batch or PO for ${line.itemCode || 'line'}`}
-                    />
-                    <span style={{ fontSize: 'var(--fs-11)', color: 'var(--fg-muted)' }}>
-                      The DS number replaces the batch; this is kept on the sticker and the DS page as "was ...".
-                    </span>
-                  </label>
-                ) : (
-                <label className={`${styles.field} ${styles.fieldFull}`} style={{ marginTop: 'var(--space-3)' }}>
-                  <span className={styles.fieldLabel}>Batch Number{line.itemGroup === 'sofa' ? ' *' : ''}</span>
-                  <input
-                    type="text"
-                    value={line.batchNo}
-                    onChange={(e) => setLine(line._key, { batchNo: e.target.value })}
-                    placeholder="Lot / batch label for this found stock"
-                    className={styles.fieldInput}
-                  />
-                  {line.itemGroup === 'sofa' && (
-                    <span style={{ fontSize: 'var(--fs-11)', color: 'var(--fg-muted)' }}>
-                      Required — sofa stock can't be allocated to an order without a batch.
-                    </span>
-                  )}
-                </label>
-                )}
-              </div>
+          <td colSpan={LINE_COLUMNS.length} className={lineStyles.detailCell}>
+            {ownVariants && maint && (
+              <VariantBlock
+                title={`${line.itemGroup} variants · ${codeLabel}`}
+                tone={undefined}
+                itemGroup={line.itemGroup}
+                variants={line.variants}
+                onVariants={(variants) => setLine(line._key, { storedKey: false, variants })}
+                giveDs={line.giveDs}
+                batch={line.giveDs ? line.sourceBatchNo : line.batchNo}
+                onBatch={(v) => setLine(line._key, line.giveDs ? { sourceBatchNo: v } : { batchNo: v })}
+                maint={maint}
+                fabrics={fabrics}
+                specialsPools={specialsPools}
+                codeLabel={codeLabel}
+              />
             )}
 
             {type === 'decrease' && (
-              <div style={{ marginTop: 'var(--space-3)', maxWidth: 480 }}>
+              <div style={{ maxWidth: 480 }}>
                 {bucketsQ.isLoading ? (
                   <span style={{ fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>Loading open stock…</span>
                 ) : buckets.length === 0 ? (
@@ -570,7 +584,7 @@ function AdjustmentLineRow({
                       value={line.pickedKey}
                       onChange={(e) => onPickBucket(e.target.value)}
                       className={styles.fieldInput}
-                      aria-label={`Take from for ${line.itemCode || 'line'}`}
+                      aria-label={`Take from for ${codeLabel}`}
                     >
                       <option value={NO_BUCKET_PICKED}>— Pick which batch / variant —</option>
                       {sortByText(buckets).map((b) => (
@@ -586,19 +600,18 @@ function AdjustmentLineRow({
 
             {willGoNegative && (
               <div style={{
-                marginTop: 'var(--space-3)',
-                padding: 'var(--space-3) var(--space-4)',
+                marginTop: ownVariants || type === 'decrease' ? 'var(--space-2)' : 0,
+                padding: 'var(--space-1) var(--space-3)',
                 background: 'rgba(184, 51, 31, 0.08)',
-                border: '1px solid var(--c-festive-b, #B8331F)',
+                border: `1px solid ${RED}`,
                 borderRadius: 'var(--radius-md)',
-                fontSize: 'var(--fs-13)',
-                color: 'var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))',
+                fontSize: 'var(--fs-12)',
+                color: RED,
                 display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
               }}>
-                <AlertTriangle size={16} strokeWidth={1.75} />
+                <AlertTriangle size={14} strokeWidth={1.75} />
                 <span>
-                  This will push the warehouse balance to <strong>{resultingBalance}</strong> (below zero).
-                  You'll be asked to confirm on Save — proceed at your discretion.
+                  This takes the warehouse balance to <strong>{resultingBalance}</strong> (below zero). You'll be asked to confirm on Save.
                 </span>
               </div>
             )}
@@ -606,6 +619,42 @@ function AdjustmentLineRow({
         </tr>
       )}
     </>
+  );
+}
+
+/** The one variant block of a sofa set, under its last line: every line of the set carries what is picked here (owner 2026-12-16, "like SO"). */
+function SetVariantRow({
+  group, members, tone, maint, fabrics, specialsPools, onSetValues,
+}: {
+  group: string;
+  members: LineDraft[];
+  tone: string | undefined;
+  maint: MaintenanceConfig;
+  fabrics: FabricLite[];
+  specialsPools: { bedframe: SpecialAddonRow[]; sofa: SpecialAddonRow[] };
+  onSetValues: (group: string, values: Partial<SetValues>) => void;
+}) {
+  const first = members[0]!;
+  const codes = members.map((m) => m.itemCode).filter(Boolean);
+  return (
+    <tr>
+      <td colSpan={LINE_COLUMNS.length} className={lineStyles.detailCell}>
+        <VariantBlock
+          title={`${group} variants · ${members.length} lines${codes.length ? ` · ${codes.join(', ')}` : ''}`}
+          tone={tone}
+          itemGroup="sofa"
+          variants={first.variants}
+          onVariants={(variants) => onSetValues(group, { variants })}
+          giveDs
+          batch={first.sourceBatchNo}
+          onBatch={(sourceBatchNo) => onSetValues(group, { sourceBatchNo })}
+          maint={maint}
+          fabrics={fabrics}
+          specialsPools={specialsPools}
+          codeLabel={group}
+        />
+      </td>
+    </tr>
   );
 }
 
@@ -679,6 +728,28 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   const newSetFor = (key: string) => setLines((cur) => { const g = nextSetName(cur); return cur.map((l) => (l._key === key ? { ...l, setGroup: g } : l)); });
   const addSet = () => setLines((cur) => { const g = nextSetName(cur); return [...cur, { ...dsLine(), setGroup: g }, { ...dsLine(), setGroup: g }]; });
   const addRekey = () => setLines((cur) => [...cur.filter((l) => l.itemCode.trim()), ...rekeyLines(null)]);
+  const joinSetFor = (key: string, group: string) => setLines((cur) => joinSet(cur, key, group));
+  const setSetValues = (group: string, values: Partial<SetValues>) => setLines((cur) => applySetValues(cur, group, values));
+  const pickMany = (key: string, codes: string[]) => setLines((cur) => {
+    const skus = allSkus.data ?? [];
+    const anchor = cur.find((l) => l._key === key);
+    if (!anchor || !codes.length) return cur;
+    const skuFields = (code: string) => {
+      const sku = skus.find((p) => p.code === code);
+      return { itemCode: code, productName: sku?.name ?? '', itemGroup: sku?.category ? sku.category.toLowerCase() : '' };
+    };
+    const fillAnchor = !skus.some((p) => p.code === anchor.itemCode);
+    const rest = fillAnchor ? codes.slice(1) : codes;
+    const base = cur.map((l) => (fillAnchor && l._key === key ? {
+      ...l, ...skuFields(codes[0]!), variants: l.setGroup ? l.variants : {}, batchNo: '', variantKey: '',
+      pickedKey: NO_BUCKET_PICKED, origQty: 0, origBucketKey: NO_BUCKET_PICKED, storedKey: false,
+    } : l));
+    const added = rest.map((code) => ({
+      ...dsLine(), ...skuFields(code),
+      qty: anchor.qty > 0 ? anchor.qty : 1, reasonCode: anchor.reasonCode || dsLine().reasonCode, rackId: anchor.rackId, giveDs: anchor.giveDs,
+    }));
+    return insertAfter(base, key, added);
+  });
 
   useEffect(() => {
     const skus = allSkus.data ?? [];
@@ -773,7 +844,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
     if (anyNegative) {
       const proceed = await askConfirm({
         title: 'This will push a balance below zero',
-        body: 'Check the "Resulting balance" line above — any line shown in red will go below zero. That usually means stock arrived without a Goods Received Note, or the wrong warehouse is selected.',
+        body: 'Check the balance under each Qty: a line shown in red goes below zero. That usually means stock arrived without a Goods Received Note, or the wrong warehouse is selected.',
         confirmLabel: 'Save anyway',
         danger: true,
       });
@@ -924,9 +995,9 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
               </tr>
             </thead>
             <tbody>
-              {lines.map((ln) => (
+              {lines.map((ln, idx) => (
+                <Fragment key={ln._key}>
                 <AdjustmentLineRow
-                  key={ln._key}
                   line={ln}
                   warehouseId={warehouseId}
                   allSkus={allSkus.data ?? []}
@@ -942,7 +1013,22 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
                   setGroups={setGroups}
                   setPcs={setPcs}
                   onNewSet={newSetFor}
+                  onJoinSet={joinSetFor}
+                  onPickMany={pickMany}
                 />
+                {ln.setGroup && maint && !lines.slice(idx + 1).some((l) => l.setGroup === ln.setGroup)
+                  && lines.some((l) => l.setGroup === ln.setGroup && l.itemGroup === 'sofa') && (
+                  <SetVariantRow
+                    group={ln.setGroup}
+                    members={lines.filter((l) => l.setGroup === ln.setGroup)}
+                    tone={SET_TONES[setGroups.indexOf(ln.setGroup) % SET_TONES.length]}
+                    maint={maint}
+                    fabrics={fabrics}
+                    specialsPools={specialsPools}
+                    onSetValues={setSetValues}
+                  />
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
