@@ -1,16 +1,20 @@
 import { describe, it, expect } from "vitest";
+import { Hono } from "hono";
+import type { Env } from "../types";
+import recordReads from "../routes/mcpRecordReads";
+import { MCP_INNER_HEADER, mcpInnerSecret } from "./mcp-inner";
 import type { AuthUser } from "./auth";
 import type { AuditInput } from "./audit";
 import type { DocRead } from "./mcp-get-document";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
 import { bodyRefusal, confirmRouteAction, droppedRows, proposeRouteChange, typeFits, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
-import { companyListOpen, mayRead, RECORD_READ_BASE, RECORD_READS, resolveRead, specProblems, writesReadBy } from "./mcp-record-reads";
+import { companyListOpen, mayRead, RECORD_READ_BASE, RECORD_READS, resolveRead, specProblems, writesReadBy, type ReadTarget } from "./mcp-record-reads";
 import { EXPORT_ROUTES, runGetExport } from "./mcp-get-export";
 import GAPS from "../../scripts/mcp-write-gaps.json";
 
-function staff(perms: string[], company = "HOUZS"): AuthUser {
-  return { id: 9, email: "zztest@houzs.test", name: "ZZTEST Staff", status: "active", permissions: perms, permissions_set: new Set(perms), page_access: {}, scm_l2_configured: false, company } as unknown as AuthUser;
+function staff(perms: string[], company = "HOUZS", over: Partial<AuthUser> = {}): AuthUser {
+  return { id: 9, email: "zztest@houzs.test", name: "ZZTEST Staff", status: "active", permissions: perms, permissions_set: new Set(perms), page_access: {}, scm_l2_configured: false, company, position_id: null, position_name: null, ...over } as unknown as AuthUser;
 }
 
 const ALL_ON: ModuleSwitches = Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: true }]));
@@ -159,6 +163,128 @@ describe("every opened route: propose writes nothing, a missing permission and a
     expect(calls.writes.length).toBe(1);
     expect(calls.writes[0]).toMatchObject({ method: r.method, path });
     expect(calls.audits.some((a) => a.action === "ai_connector.write" && (a.meta as { via?: string }).via !== undefined)).toBe(true);
+  });
+});
+
+const readable = (slug: string, u: AuthUser): boolean => {
+  const spec = RECORD_READS[slug];
+  const target: ReadTarget = "variants" in spec ? Object.values(spec.variants)[0] : spec;
+  const perm = [...(spec.perm ?? []), ...("variants" in spec ? target.perm ?? [] : [])];
+  return mayRead(u, slug, perm, target.check);
+};
+
+describe("a record read is no wider than the screens (review 2026-12-16)", () => {
+  it("a person with no permission opens no reader, except their own layouts and their own memos", () => {
+    const open = Object.keys(RECORD_READS).filter((slug) => readable(slug, staff([])));
+    for (const slug of open) {
+      const spec = RECORD_READS[slug] as ReadTarget;
+      expect(spec.scope === "owner" || spec.selfOr !== undefined, slug).toBe(true);
+    }
+  });
+
+  it("the checks the write handlers make in their own code are made by the reader too", () => {
+    const scm = ["scm.access"];
+    expect(readable("hr-leave-requests", staff(["hr.employees.read"]))).toBe(false);
+    expect(readable("hr-leave-requests", staff(["hr.leave.approve"]))).toBe(true);
+    expect(readable("hr-ot-claims", staff(["hr.leave.approve"]))).toBe(false);
+    expect(readable("hr-ot-claims", staff(["hr.ot.confirm"]))).toBe(true);
+    expect(readable("hr-punch-corrections", staff(["hr.ot.confirm"]))).toBe(false);
+    expect(readable("hr-punch-corrections", staff(["hr.punch.approve"]))).toBe(true);
+    for (const slug of ["hr-item-kpi", "hr-override-levels", "hr-salesperson-profiles"]) {
+      expect(readable(slug, staff(scm)), slug).toBe(false);
+      expect(readable(slug, staff([...scm, "scm.hr.read"])), slug).toBe(false);
+      expect(readable(slug, staff([...scm, "scm.hr.manage"])), slug).toBe(true);
+    }
+    expect(readable("announcements", staff([]))).toBe(false);
+    expect(readable("announcements", staff(["announcements.write"]))).toBe(true);
+    expect(readable("project-finance-lines", staff(["projects.write"], "HOUZS", { position_id: 4, position_name: "ZZTEST Clerk" }))).toBe(false);
+    expect(readable("project-finance-lines", staff(["projects.write", "projects.finance.view"], "HOUZS", { position_id: 4, position_name: "ZZTEST Clerk" }))).toBe(true);
+    expect(readable("accounts", staff([...scm, "scm.finance.accounting"]))).toBe(false);
+    expect(readable("currencies", staff(scm))).toBe(false);
+    expect(readable("currencies", staff([...scm, "scm.currency.manage"]))).toBe(true);
+  });
+
+  it("a gate the reader does not know refuses, unless the person holds everything", () => {
+    expect(readable("table-layouts-2", staff(["settings.manage"]))).toBe(false);
+    expect(readable("table-layouts-2", staff(["*"]))).toBe(true);
+  });
+
+  it("a key kept as before: it must be sent and must not change", () => {
+    const route = WRITE_CATALOG.find((r) => r.method === "PATCH" && r.path === "/api/hr/employees/:id") as CatalogRoute;
+    expect(route.keepAsBefore).toEqual({ userId: "user_id" });
+    expect(route.body).toContain("userId");
+    expect(droppedRows(route, { id: 1, user_id: 42 }, { userId: 42 })).toBeNull();
+    expect(droppedRows(route, { id: 1, user_id: 42 }, { userId: 43 })).toMatch(/userId must stay as it is/);
+    expect(droppedRows(route, { id: 1, user_id: 42 }, {})).toMatch(/userId must stay as it is/);
+    expect(droppedRows(route, { id: 1, user_id: null }, { userId: null })).toBeNull();
+    expect(droppedRows(route, { id: 1 }, { userId: null })).toMatch(/could not be read/);
+  });
+
+  it("no permission change, bank account or file unlink is offered", () => {
+    const keys = (m: string, p: string) => WRITE_CATALOG.find((r) => r.method === m && r.path === p)?.body ?? [];
+    expect(keys("PATCH", "/api/projects/checklist/:itemId")).not.toContain("required_perm");
+    expect(keys("PATCH", "/api/projects/checklist-templates/items/:itemId")).not.toContain("role_label");
+    expect(keys("POST", "/api/scm/payment-requests").filter((k) => /bank/i.test(k))).toEqual([]);
+    expect(keys("PATCH", "/api/fleet-maintenance/work-orders/:woId").filter((k) => /Refs$/.test(k))).toEqual([]);
+    const checklist = WRITE_CATALOG.find((r) => r.method === "PATCH" && r.path === "/api/projects/checklist/:itemId") as CatalogRoute;
+    expect(bodyRefusal({ ...checklist, body: [...(checklist.body ?? []), "required_perm"] }, { required_perm: "projects.manage" })).not.toBeNull();
+    for (const p of ["/api/scm/delivery-returns", "/api/scm/delivery-returns/:id/items"]) expect(WRITE_CATALOG.find((r) => r.method === "POST" && r.path === p)?.tier, p).toBe("high");
+  });
+});
+
+type FakeRow = Record<string, unknown>;
+function readApp(user: AuthUser, rows: FakeRow[]) {
+  const app = new Hono<{ Bindings: Env }>();
+  app.use("*", async (c, next) => {
+    c.set("user", user);
+    c.set("companyId", 1);
+    await next();
+  });
+  app.route("/api/record-reads", recordReads);
+  const sql: string[] = [];
+  const env = {
+    DB: {
+      prepare: (q: string) => {
+        sql.push(q);
+        return { bind: () => ({ all: async () => ({ results: rows }), first: async () => rows[0] ?? null }) };
+      },
+    },
+  };
+  return { get: (path: string, inner = true) => app.request(path, { headers: inner ? { [MCP_INNER_HEADER]: mcpInnerSecret() } : {} }, env), sql };
+}
+
+describe("GET /api/record-reads itself (review 2026-12-16)", () => {
+  const LINE = { id: 7, company_id: 1, description: "ZZTEST line", amount_sen: 1000, unit_cost_sen: 600, margin_sen: 400 };
+
+  it("answers only the AI Connector's own inner call, not a browser session", async () => {
+    const res = await readApp(staff(["*"]), [LINE]).get("/api/record-reads/project-finance-lines/7", false);
+    expect(res.status).toBe(403);
+  });
+
+  it("refuses a person with no permission, and one the finance screen hides money from", async () => {
+    expect((await readApp(staff([]), [LINE]).get("/api/record-reads/project-finance-lines/7")).status).toBe(403);
+    const hidden = staff(["projects.write"], "HOUZS", { position_id: 4, position_name: "ZZTEST Clerk" });
+    expect((await readApp(hidden, [LINE]).get("/api/record-reads/project-finance-lines/7")).status).toBe(403);
+  });
+
+  it("reads in the active company and strips cost and margin for someone who is not finance", async () => {
+    const a = readApp(staff(["projects.write"]), [LINE]);
+    const res = await a.get("/api/record-reads/project-finance-lines/7");
+    expect(res.status).toBe(200);
+    const row = (await res.json()) as FakeRow;
+    expect(row.description).toBe("ZZTEST line");
+    expect(row.unit_cost_sen).toBeUndefined();
+    expect(row.margin_sen).toBeUndefined();
+    expect(a.sql[0]).toMatch(/company_id = 1/);
+    const fin = await readApp(staff(["projects.write", "projects.finance.view"]), [LINE]).get("/api/record-reads/project-finance-lines/7");
+    expect(((await fin.json()) as FakeRow).margin_sen).toBe(400);
+  });
+
+  it("a memo opens only to its author or a memo manager", async () => {
+    const memo = { id: 3, created_by: 77, title: "ZZTEST memo" };
+    expect((await readApp(staff([]), [memo]).get("/api/record-reads/memos/3")).status).toBe(404);
+    expect((await readApp(staff([], "HOUZS", { id: 77 }), [memo]).get("/api/record-reads/memos/3")).status).toBe(200);
+    expect((await readApp(staff(["memos.manage"]), [memo]).get("/api/record-reads/memos/3")).status).toBe(200);
   });
 });
 

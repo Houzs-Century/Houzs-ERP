@@ -57,7 +57,10 @@
      ],
      "scope": "active"
     }
-   }
+   },
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "planning-job": {
    "variantParam": 0,
@@ -110,7 +113,11 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.write",
+    "scm.payment_voucher.post"
+   ]
   },
   "accounts": {
    "db": "sb",
@@ -118,7 +125,10 @@
    "cols": [
     "account_code"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-bank-statement-lines": {
    "db": "sb",
@@ -126,7 +136,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-bank-recognition-rules": {
    "db": "sb",
@@ -134,7 +147,10 @@
    "cols": [
     "id"
    ],
-   "scope": "none"
+   "scope": "none",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-daily-bank-receipts": {
    "db": "sb",
@@ -142,7 +158,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-daily-bank-starts": {
    "db": "sb",
@@ -150,7 +169,10 @@
    "cols": [
     "account_code"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-item-groups": {
    "db": "sb",
@@ -158,7 +180,10 @@
    "cols": [
     "code"
    ],
-   "scope": "none"
+   "scope": "none",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "purchase-invoices": {
    "db": "sb",
@@ -166,7 +191,10 @@
    "cols": [
     "invoice_number"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "sales-invoices": {
    "db": "sb",
@@ -174,7 +202,10 @@
    "cols": [
     "invoice_number"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-settlement-payout-batches": {
    "db": "sb",
@@ -183,7 +214,10 @@
     "payout_id",
     "settled_on"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-settlement-receipts": {
    "db": "sb",
@@ -191,7 +225,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-settlement-rows": {
    "db": "sb",
@@ -199,7 +236,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-company-acquirers": {
    "db": "sb",
@@ -207,7 +247,10 @@
    "cols": [
     "acquirer_code"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-todo-remarks": {
    "db": "sb",
@@ -215,7 +258,11 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.create",
+    "scm.payment_voucher.post"
+   ]
   },
   "acc-debtor-bills": {
    "db": "sb",
@@ -223,7 +270,11 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.write",
+    "scm.payment_voucher.cancel"
+   ]
   },
   "quotes": {
    "db": "sb",
@@ -266,7 +317,8 @@
     "id"
    ],
    "scope": "allowedList",
-   "companyCol": "target_company_ids"
+   "companyCol": "target_company_ids",
+   "check": "announcementsManager"
   },
   "assr-lead-time-profiles": {
    "db": "sql",
@@ -290,7 +342,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "hr.leave.approve"
+   ]
   },
   "hr-ot-claims": {
    "db": "sql",
@@ -298,7 +353,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "hr.ot.confirm"
+   ]
   },
   "hr-punch-corrections": {
    "db": "sql",
@@ -306,7 +364,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "hr.punch.approve"
+   ]
   },
   "document-types": {
    "db": "sql",
@@ -432,7 +493,13 @@
    "cols": [
     "id"
    ],
-   "scope": "none"
+   "scope": "none",
+   "selfOr": {
+    "col": "created_by",
+    "perm": [
+     "memos.manage"
+    ]
+   }
   },
   "pos-alerts": {
    "db": "sql",
@@ -540,7 +607,8 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "check": "financeViewer"
   },
   "project-organizers": {
    "db": "sql",
@@ -621,7 +689,8 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "check": "scmConfigWrite"
   },
   "currencies": {
    "db": "sb",
@@ -629,7 +698,10 @@
    "cols": [
     "code"
    ],
-   "scope": "none"
+   "scope": "none",
+   "perm": [
+    "scm.currency.manage"
+   ]
   },
   "delivery-amend-reasons": {
    "db": "sb",
@@ -669,7 +741,8 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "check": "deliveryProblemsSettle"
   },
   "delivery-rate-areas": {
    "db": "sb",
@@ -709,7 +782,8 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "check": "scmConfigWrite"
   },
   "fabric-trackings": {
    "db": "sb",
@@ -781,7 +855,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.hr.manage"
+   ]
   },
   "hr-override-levels": {
    "db": "sb",
@@ -789,7 +866,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.hr.manage"
+   ]
   },
   "hr-salesperson-profiles": {
    "db": "sb",
@@ -797,7 +877,10 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "perm": [
+    "scm.hr.manage"
+   ]
   },
   "warehouses": {
    "db": "sb",
@@ -813,7 +896,8 @@
    "cols": [
     "id"
    ],
-   "scope": "none"
+   "scope": "none",
+   "check": "scmConfigWrite"
   },
   "lorries": {
    "db": "sb",
@@ -877,7 +961,8 @@
    "cols": [
     "key"
    ],
-   "scope": "active"
+   "scope": "active",
+   "check": "scmConfigWrite"
   },
   "sofa-combo-presets": {
    "db": "sb",
@@ -885,7 +970,8 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "check": "scmConfigWrite"
   },
   "sofa-combo-pricing": {
    "db": "sb",
@@ -909,7 +995,8 @@
    "cols": [
     "state"
    ],
-   "scope": "active"
+   "scope": "active",
+   "check": "scmConfigWrite"
   },
   "threepl-companies": {
    "db": "sb",
@@ -926,6 +1013,17 @@
     "id"
    ],
    "scope": "active"
+  },
+  "order-cost-items": {
+   "db": "sb",
+   "table": "mfg_sales_order_items",
+   "cols": [
+    "id"
+   ],
+   "scope": "active",
+   "perm": [
+    "scm.payment_voucher.post"
+   ]
   }
  }
 }

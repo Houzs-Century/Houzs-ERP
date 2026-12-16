@@ -3,7 +3,7 @@
   "Reviewed overrides on top of the generated catalog (owner 2026-12-13: the heuristic tier is a first sort only).",
   "Key = METHOD path exactly as in mcp-write-catalog.json. Fields: tier, reason, body (keys the route reads), before (GET path), audit.",
   "Every never-tier override carries its reason; keep never as small as possible.",
-  "types: the JSON type of each body key (string, number, integer, boolean, array, object, null, joined by |). inputLists: arrays the handler only consumes as arguments, never child rows it replaces. requireKeys: a full-replace route, so every key must be sent."
+  "types: the JSON type of each body key (string, number, integer, boolean, array, object, null, joined by |). inputLists: arrays the handler only consumes as arguments, never child rows it replaces. requireKeys: a full-replace route, so every key must be sent. keepAsBefore: body key -> column of the before record; through the AI the key must be sent and must equal that column (the AI may not change it, and a full-replace route would otherwise clear it)."
  ],
  "routes": {
   "PATCH /api/scm/mfg-sales-orders/:docNo": {
@@ -3453,9 +3453,6 @@
   "POST /api/scm/payment-requests": {
    "body": [
     "amountSen",
-    "bankAccountName",
-    "bankAccountNo",
-    "bankName",
     "billDate",
     "billNo",
     "billTotalSen",
@@ -3471,9 +3468,6 @@
    ],
    "types": {
     "amountSen": "integer",
-    "bankAccountName": "string|null",
-    "bankAccountNo": "string|null",
-    "bankName": "string|null",
     "billDate": "string|null",
     "billNo": "string|null",
     "billTotalSen": "integer|null",
@@ -4395,7 +4389,7 @@
    "before": "/api/record-reads/announcements/:id"
   },
   "POST /api/announcements/:id/ack": {
-   "before": "/api/record-reads/announcements/:id"
+   "before": "/api/announcements"
   },
   "POST /api/assr": {
    "body": [
@@ -5199,7 +5193,10 @@
     "workPermitExpiry",
     "workingDaysPerMonth",
     "workingHoursPerDay"
-   ]
+   ],
+   "keepAsBefore": {
+    "userId": "user_id"
+   }
   },
   "POST /api/memos/:id/void": {
    "before": "/api/record-reads/memos/:id"
@@ -5407,9 +5404,7 @@
     "crew_visible",
     "description",
     "due_offset_days",
-    "required_perm",
     "requires_review",
-    "role_label",
     "section_id",
     "seq",
     "title"
@@ -5418,9 +5413,7 @@
     "crew_visible": "boolean",
     "description": "string|null",
     "due_offset_days": "integer|null",
-    "required_perm": "string|null",
     "requires_review": "boolean",
-    "role_label": "string|null",
     "section_id": "integer|null",
     "seq": "integer",
     "title": "string"
@@ -5438,8 +5431,6 @@
     "notes",
     "owner_user_id",
     "pill_value",
-    "required_perm",
-    "role_label",
     "section_id",
     "seq",
     "title"
@@ -5451,8 +5442,6 @@
     "notes": "string|null",
     "owner_user_id": "integer|null",
     "pill_value": "string|null",
-    "required_perm": "string|null",
-    "role_label": "string|null",
     "section_id": "integer|null",
     "seq": "integer",
     "title": "string"
@@ -5940,7 +5929,9 @@
    },
    "newLists": [
     "items"
-   ]
+   ],
+   "tier": "high",
+   "reason": "A return puts goods back into stock and changes what the customer is owed (refund and line value)."
   },
   "PATCH /api/scm/delivery-returns/:id": {
    "body": [
@@ -6042,7 +6033,9 @@
     "unitPriceSen": "number",
     "uom": "string|null",
     "variants": "object|null"
-   }
+   },
+   "tier": "high",
+   "reason": "A return puts goods back into stock and changes what the customer is owed (refund and line value)."
   },
   "PATCH /api/scm/delivery-returns/:id/items/:itemId": {
    "body": [
@@ -6378,14 +6371,11 @@
     "documentDate",
     "estComplete",
     "invoiceNo",
-    "invoiceRefs",
     "labourSen",
     "notes",
     "outsideServiceSen",
-    "photoRefs",
     "problem",
     "quotationNo",
-    "quoteRefs",
     "taxSen",
     "towingSen",
     "warrantyUntil",
@@ -6399,25 +6389,17 @@
     "documentDate": "string|null",
     "estComplete": "string|null",
     "invoiceNo": "string|null",
-    "invoiceRefs": "array|null",
     "labourSen": "number|null",
     "notes": "string|null",
     "outsideServiceSen": "number|null",
-    "photoRefs": "array|null",
     "problem": "string|null",
     "quotationNo": "string|null",
-    "quoteRefs": "array|null",
     "taxSen": "number|null",
     "towingSen": "number|null",
     "warrantyUntil": "string|null",
     "workshop": "string|null",
     "workshopId": "string|null"
    },
-   "inputLists": [
-    "invoiceRefs",
-    "photoRefs",
-    "quoteRefs"
-   ],
    "before": "/api/record-reads/lorry-work-orders/:woId"
   },
   "POST /api/fleet-maintenance/work-orders/:woId/parts": {
@@ -7160,6 +7142,15 @@
   },
   "PATCH /api/scm/warehouse/racks/:id": {
    "before": "/api/record-reads/warehouse-racks/:id"
+  },
+  "PUT /api/scm/accounting/order-costs/:itemId": {
+   "body": [
+    "costSen"
+   ],
+   "types": {
+    "costSen": "integer|null"
+   },
+   "before": "/api/record-reads/order-cost-items/:itemId"
   }
  }
 }

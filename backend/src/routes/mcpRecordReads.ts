@@ -2,7 +2,9 @@ import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import { getSupabaseService } from "../db/supabase";
 import { activeCompanySql, allowedCompaniesSql, allowedCompanyIds, scopeToAllowedCompanies, scopeToCompany } from "../scm/lib/companyScope";
-import { companyListOpen, mayRead, resolveRead, type ReadTarget } from "../services/mcp-record-reads";
+import { companyListOpen, mayRead, readSight, resolveRead, rowOpenTo, stripForSight, type ReadTarget } from "../services/mcp-record-reads";
+import { isMcpInner, MCP_INNER_HEADER } from "../services/mcp-inner";
+import { isCostingDisplayEnabled } from "../scm/lib/costing-enabled";
 
 /**
  * GET /api/record-reads/<slug>/<param>[/<param>]: the one record a catalogued write changes, read as the person
@@ -55,15 +57,16 @@ async function readSql(c: Ctx, t: ReadTarget, keys: string[], userId: number): P
 }
 
 async function read(c: Ctx) {
+  if (!isMcpInner(c.req.header(MCP_INNER_HEADER))) return c.json({ error: "forbidden", message: "This page is only read by the AI Connector." }, 403);
   const user = c.get("user");
   const slug = c.req.param("slug") ?? "";
   const values = [c.req.param("a"), c.req.param("b")].filter((v): v is string => typeof v === "string");
   const hit = resolveRead(slug, values);
   if (!hit) return c.json(NOT_FOUND, 404);
-  if (!mayRead(user, slug, hit.perm)) return c.json({ error: "forbidden", message: "You may not open this record." }, 403);
+  if (!mayRead(user, slug, hit.perm, hit.target.check)) return c.json({ error: "forbidden", message: "You may not open this record." }, 403);
   const rows = hit.target.db === "sb" ? await readSb(c, hit.target, hit.keys, user.id) : await readSql(c, hit.target, hit.keys, user.id);
-  if (rows.length !== 1) return c.json(NOT_FOUND, 404);
-  return c.json(rows[0]);
+  if (rows.length !== 1 || !rowOpenTo(user, hit.target.selfOr, rows[0])) return c.json(NOT_FOUND, 404);
+  return c.json(stripForSight(rows[0], readSight(user, isCostingDisplayEnabled(c.env))));
 }
 
 app.get("/:slug/:a", read);

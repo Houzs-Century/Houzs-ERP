@@ -1,8 +1,14 @@
 import SPEC_JSON from "./mcp-record-reads.json";
 import type { AuthUser } from "./auth";
 import { hasPermission } from "./permissions";
-import { routeClosed, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
+import { routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate } from "./mcp-route-catalog";
 import { gatesPass } from "./mcp-route-writes";
+import { financeHiddenForUser, isFinanceViewer, isProductCostViewer, isSalesDirectorUser } from "./pmsAccess";
+import { userCanWriteScmConfig } from "./positionPolicy";
+import { hasPositionCapability } from "./positionCapabilities";
+import { PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, redactMoney, type MoneySight } from "./mcp-access";
+import { PROBLEMS_CAPABILITY } from "../scm/lib/delivery-problems";
+import { APPROVE_PERMISSION } from "./announcementApproval";
 
 /** Where the before-readers live: GET /api/record-reads/<slug>/<param>[/<param>]. */
 export const RECORD_READ_BASE = "/api/record-reads";
@@ -18,9 +24,22 @@ export type ReadTarget = {
   ownerCol?: string;
   parent?: { table: string; fk: string };
   perm?: string[];
+  check?: ReadCheck;
+  selfOr?: { col: string; perm: string[] };
 };
 
 export type ReadSpec = ReadTarget | { variantParam: number; variants: Record<string, ReadTarget>; perm?: string[] };
+
+/** The checks some write handlers make in their own code, beyond a permission key, that the reader makes too. */
+export const READ_CHECKS = {
+  financeViewer: (u: AuthUser) => !financeHiddenForUser(u),
+  scmConfigWrite: (u: AuthUser) => userCanWriteScmConfig(u),
+  deliveryProblemsSettle: (u: AuthUser) => hasPositionCapability(u, PROBLEMS_CAPABILITY),
+  announcementsManager: (u: AuthUser) =>
+    ["*", "announcements.write", APPROVE_PERMISSION].some((p) => hasPermission(u.permissions_set, p)) || isSalesDirectorUser(u),
+} as const satisfies Record<string, (u: AuthUser) => boolean>;
+
+export type ReadCheck = keyof typeof READ_CHECKS;
 
 /** Every before-reader, by slug (owner 2026-12-16: close the MCP coverage gaps). */
 export const RECORD_READS: Readonly<Record<string, ReadSpec>> = (SPEC_JSON as { readers: Record<string, ReadSpec> }).readers;
@@ -48,19 +67,53 @@ export function writesReadBy(slug: string): CatalogRoute[] {
   return WRITE_CATALOG.filter((r) => !routeClosed(r) && typeof r.before === "string" && r.before.startsWith(prefix));
 }
 
-/** May this person read the record: they pass the gates of at least one write that reads it first, and any extra permission the handlers check themselves. */
-export function mayRead(user: AuthUser, slug: string, perm: readonly string[]): boolean {
-  if (perm.length && !hasPermission(user.permissions_set, "*") && !perm.some((p) => hasPermission(user.permissions_set, p))) return false;
-  return writesReadBy(slug).some((w) => gatesPass(user, w.gates, w.method).ok);
+const KNOWN_GATES: ReadonlySet<string> = new Set(["requirePermission", "requireHouzsPerm", "requireAnyPermission", "requirePageAccess", "requireHrRead", "requireScmAccess", "scmAreaGuard", "requirePermissionOrSalesDirector"]);
+
+/** The write's route gates, read strictly: a gate the reader does not know, or one with no permission named, refuses. */
+export function gatesPassStrictly(user: AuthUser, gates: readonly RouteGate[], method: string): boolean {
+  if (hasPermission(user.permissions_set, "*")) return true;
+  for (const g of gates) {
+    if (!KNOWN_GATES.has(g.kind)) return false;
+    if (g.kind !== "requireScmAccess" && g.kind !== "requireHrRead" && g.args.length === 0) return false;
+    if (g.kind === "requirePermissionOrSalesDirector" && !(hasPermission(user.permissions_set, g.args[0] ?? "") || isSalesDirectorUser(user))) return false;
+  }
+  return gatesPass(user, gates.filter((g) => g.kind !== "requirePermissionOrSalesDirector"), method).ok;
+}
+
+/** May this person read the record: the permission and in-handler check the writes make in their own code, then the route gates of at least one write that reads it first. */
+export function mayRead(user: AuthUser, slug: string, perm: readonly string[], check?: ReadCheck): boolean {
+  const all = hasPermission(user.permissions_set, "*");
+  if (perm.length && !all && !perm.some((p) => hasPermission(user.permissions_set, p))) return false;
+  if (check && !all && !READ_CHECKS[check](user)) return false;
+  return writesReadBy(slug).some((w) => gatesPassStrictly(user, w.gates, w.method));
+}
+
+/** A row only its own author (or a holder of one of the permissions) may open. */
+export function rowOpenTo(user: AuthUser, selfOr: ReadTarget["selfOr"], row: Record<string, unknown>): boolean {
+  if (!selfOr) return true;
+  if (["*", ...selfOr.perm].some((p) => hasPermission(user.permissions_set, p))) return true;
+  return row[selfOr.col] !== null && row[selfOr.col] !== undefined && Number(row[selfOr.col]) === user.id;
+}
+
+/** Which money, pay and price-rule fields this person may see in a record read (cost and margin only while costing is shown at all; product cost has its own cohort). */
+export function readSight(user: AuthUser, costingShown: boolean): MoneySight {
+  const has = (keys: readonly string[]) => keys.some((k) => hasPermission(user.permissions_set, k));
+  return { finance: costingShown && isFinanceViewer(user), productCost: isProductCostViewer(user), pay: has(PAY_PERMISSIONS), priceRules: has(PRICE_RULE_PERMISSIONS) };
+}
+
+/** The record with the money fields this person may not see taken out. */
+export function stripForSight(row: Record<string, unknown>, sight: MoneySight): Record<string, unknown> {
+  return redactMoney(row, sight).value as Record<string, unknown>;
 }
 
 /** Every table and column name in the specs is a plain identifier, so they can be spliced into SQL. */
 export function specProblems(): string[] {
   const out: string[] = [];
   const check = (slug: string, t: ReadTarget) => {
-    for (const n of [t.table, ...t.cols, t.companyCol, t.ownerCol, t.parent?.table, t.parent?.fk]) if (n !== undefined && !IDENT.test(n)) out.push(`${slug}: ${n}`);
+    for (const n of [t.table, ...t.cols, t.companyCol, t.ownerCol, t.parent?.table, t.parent?.fk, t.selfOr?.col]) if (n !== undefined && !IDENT.test(n)) out.push(`${slug}: ${n}`);
     if (t.scope === "owner" && !t.ownerCol) out.push(`${slug}: owner scope without ownerCol`);
     if (t.parent && t.db !== "sql") out.push(`${slug}: a parent check is only for sql readers`);
+    if (t.check && !Object.prototype.hasOwnProperty.call(READ_CHECKS, t.check)) out.push(`${slug}: unknown check ${t.check}`);
   };
   for (const [slug, s] of Object.entries(RECORD_READS)) {
     if ("variants" in s) for (const [k, t] of Object.entries(s.variants)) check(`${slug}:${k}`, t);
