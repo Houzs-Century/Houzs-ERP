@@ -1,6 +1,6 @@
 
 import { yymmFor } from '../../services/documentRefs';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { syncTripCrewToDos } from '../lib/trip-crew-sync';
 import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
@@ -18,7 +18,7 @@ import {
 import { loadRegionConfig } from '../lib/delivery-board-regions';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import {
-  scopeToAllowedCompanies, scopeToGrantedCompanies, scopeToCompany, companyCodeMap, companyShortLabel, withCompanyCode, activeCompanyId, requireActiveCompanyId, type CompanyScopeCtx,
+  scopeToAllowedCompanies, scopeToGrantedCompanies, scopeToCompany, companyCodeMap, companyShortLabel, withCompanyCode, activeCompanyId, allowedCompanyIds, requireActiveCompanyId, type CompanyScopeCtx,
 } from '../lib/companyScope';
 import { planStopMove, planStopReorder } from '../lib/move-stop';
 import { optimizeRoute, travelTimeMatrix, type LatLngPoint } from '../lib/maps';
@@ -34,6 +34,8 @@ import { resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment, type
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { reconcileStopsToBoard, reconcileFieldsFor, type ReconcileStop } from '../lib/tripReconcile';
 import { validatePing, shouldAcceptPing, latestPerDriver, PING_ACCEPTED_STATUSES, pingCallerAllowed } from '../lib/tripLocation';
+import { latestTripFixes } from '../lib/trip-location-latest';
+import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { dateOrNull } from '../lib/date-coerce';
 import { fillDpRowsPostcode, fillPostcodeFields, localitiesForPostcodes, postcodesToLookUp } from '../lib/postcode-from-address';
 import { DO_ARRIVED_STATES } from '../shared/do-shipped-states';
@@ -1573,7 +1575,14 @@ trips.post('/propose-schedule', async (c) => {
 });
 
 
-const LOCATION_COLS = 'trip_id, driver_id, lat, lng, accuracy_m, recorded_at, received_at';
+async function latestLocationsResponse(c: Context<{ Bindings: Env; Variables: Variables }>, tripIds: string[]) {
+  try {
+    const rows = await latestTripFixes(getSql(resolveDatabaseUrl(c.env)), tripIds, allowedCompanyIds(c));
+    return c.json({ locations: latestPerDriver(rows) });
+  } catch (e) {
+    return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
+  }
+}
 
 trips.post('/:id/location', async (c) => {
   const tripId = c.req.param('id');
@@ -1648,11 +1657,7 @@ trips.get('/:id/locations/latest', async (c) => {
     return c.json({ error: 'not_found' }, 404);
   }
 
-  const { data, error } = await sb.from('trip_locations')
-    .select(LOCATION_COLS).eq('trip_id', tripId)
-    .order('recorded_at', { ascending: false }).limit(200);
-  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  return c.json({ locations: latestPerDriver((data ?? []) as Array<Record<string, unknown>>) });
+  return latestLocationsResponse(c, [tripId]);
 });
 
 trips.get('/active/locations', async (c) => {
@@ -1671,11 +1676,7 @@ trips.get('/active/locations', async (c) => {
   const tripIds = visible.map((r) => dual<string>(r as Record<string, unknown>, 'id')).filter(Boolean);
   if (tripIds.length === 0) return c.json({ locations: [] });
 
-  const { data, error } = await sb.from('trip_locations')
-    .select(LOCATION_COLS).in('trip_id', tripIds)
-    .order('recorded_at', { ascending: false }).limit(1000);
-  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  return c.json({ locations: latestPerDriver((data ?? []) as Array<Record<string, unknown>>) });
+  return latestLocationsResponse(c, tripIds);
 });
 
 export default trips;
