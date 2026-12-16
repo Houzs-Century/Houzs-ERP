@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { attentionRowsOf, availabilityOf, fleetSplitOf, gpsLeftAt, departLineOf } from './control-room';
+import { attentionRowsOf, availabilityOf, fleetSplitOf, gpsLeftAt, departLineOf, progressRowsOf, boardMapHeight } from './control-room';
 import type { FleetDocRow, LorryRun } from './board-data';
 
 const rollup = (drops: number) => ({ drops, delivered: 0, onTheWay: 0, late: 0, totalSen: 0, withPod: 0 });
@@ -78,4 +78,19 @@ test('departLineOf prefers the Depart tap, then the GPS time flagged as no tap, 
   expect(departLineOf({ actualAt: null, gpsLeftAt: at, plannedAt: at })).toEqual({ text: 'GPS left 8:35 AM · no Depart tap', noTap: true });
   expect(departLineOf({ actualAt: null, gpsLeftAt: null, plannedAt: at })).toEqual({ text: 'Plan 8:35 AM', noTap: false });
   expect(departLineOf({ actualAt: null, gpsLeftAt: null, plannedAt: null })).toBeNull();
+});
+
+test('progressRowsOf lists only lorries with drops, late ones first and then the least finished', () => {
+  const run = (plate: string, delivered: number, drops: number, late: number) => ({
+    plate, status: 'ON_THE_WAY' as const, rollup: { drops, delivered, onTheWay: 0, late, totalSen: 0, withPod: 0 },
+  });
+  const rows = progressRowsOf([run('AAA 1', 4, 4, 0), run('BBB 2', 1, 4, 0), run('CCC 3', 3, 4, 1), run('DDD 4', 0, 0, 0)], (p) => p.replace(' ', ''), (k) => `#${k}`);
+  expect(rows.map((r) => [r.plateKey, r.pct, r.late, r.color])).toEqual([['CCC3', 75, 1, '#CCC3'], ['BBB2', 25, 0, '#BBB2'], ['AAA1', 100, 0, '#AAA1']]);
+});
+
+test('boardMapHeight follows the column beside the map, within its limits', () => {
+  expect(boardMapHeight(null)).toBe(520);
+  expect(boardMapHeight(400)).toBe(520);
+  expect(boardMapHeight(900)).toBe(864);
+  expect(boardMapHeight(2000)).toBe(960);
 });

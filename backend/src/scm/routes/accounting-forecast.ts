@@ -21,6 +21,8 @@
 //                                                  2026-12-11): the 3-month averages of what the
 //                                                  fairs do not carry, by department, and the
 //                                                  charges between departments
+//   GET, PUT /accounting/forecast/performance      what is typed over the Performance view:
+//                                                  accounting-forecast-performance.ts
 //
 // scm.acc_forecast_pnl is a planning table, one row per month per company;
 // nothing here posts. The rules — one of amount / percent, a sales line an
@@ -40,7 +42,7 @@ import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { fairStandIns, loadFairSetup, loadSellsAtFairs } from '../lib/forecast-fairs';
 import { fairForecastByMonth } from '../../services/fairForecastMonths';
-import { averageWindow, forecastAverages, forecastBetween } from '../lib/forecast-averages';
+import { averageWindow, forecastAverages, forecastBetween, salesShares } from '../lib/forecast-averages';
 import { performanceColumnsOver } from './acc-departments';
 import {
   FORECAST_MONTH_RE, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, sortedMonths, standInCodes, validateGrid, validateSuppliers,
@@ -51,11 +53,11 @@ type Ctx = any;
 type Sb = any;
 type Row = Record<string, unknown>;
 
-const READ_PERM = 'scm.payment_voucher.post';
-const WRITE_PERM = 'scm.payment_voucher.write';
-const NO_READ = { error: "You don't have permission to read the forecast." };
-const NO_WRITE = { error: "You don't have permission to change the forecast." };
-const who = (c: Ctx): string => String((c.get('houzsUser') as { name?: string } | undefined)?.name ?? (c.get('user') as { id?: string } | undefined)?.id ?? '');
+export const READ_PERM = 'scm.payment_voucher.post';
+export const WRITE_PERM = 'scm.payment_voucher.write';
+export const NO_READ = { error: "You don't have permission to read the forecast." };
+export const NO_WRITE = { error: "You don't have permission to change the forecast." };
+export const who = (c: Ctx): string => String((c.get('houzsUser') as { name?: string } | undefined)?.name ?? (c.get('user') as { id?: string } | undefined)?.id ?? '');
 
 /** The P&L's own accounts a forecast line may name: active leaves of the five
     blocks, sectioned as the statement sections them (the stored section, else
@@ -355,6 +357,7 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   if (!read.ok) return read.res;
   const p = read.read;
   const replaced = standInCodes(fairStandIns(accs.accounts, setup));
+  const selling = p.columns.find((x) => x.key === p.selling);
   const avg = forecastAverages({ months: p.months, columns: p.columns, carried: new Set(accs.accounts.map((a) => a.code)), replaced });
   const departments: ForecastDepartments = {
     months: p.months,
@@ -365,6 +368,7 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
     homes: Object.fromEntries(accs.accounts.filter((a) => !replaced.has(a.code)).map((a) => [a.code, p.homeOf(a.code)] as const)),
     figures: avg.figures,
     between: forecastBetween(p.rated, p.between, p.months),
+    salesShares: selling ? salesShares(p.months, selling) : {},
   };
   return c.json({ departments });
 };

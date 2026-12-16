@@ -818,7 +818,7 @@ export type DeliveryMapPanelProps = {
   deliveredAtByRef?: ReadonlyMap<string, string> | null;
   stopDurationByRef?: ReadonlyMap<string, string> | null;
   arrivalByRef?: ReadonlyMap<string, { estimate: string | null; actual: string | null; late: boolean }> | null;
-  belowMap?: ReactNode;
+  aboveMap?: ReactNode;
   className?: string;
   trafficToggle: boolean;
 };
@@ -864,7 +864,7 @@ export function DeliveryMapPanel({
   deliveredAtByRef = null,
   stopDurationByRef = null,
   arrivalByRef = null,
-  belowMap,
+  aboveMap,
   trafficToggle,
 }: DeliveryMapPanelProps) {
   const [colorBy, setColorBy] = useState<'status' | 'trip'>('status');
@@ -1053,6 +1053,7 @@ export function DeliveryMapPanel({
         </div>
       )}
 
+      {aboveMap && <div className="border-b border-border px-3 py-2">{aboveMap}</div>}
       <div className="relative">
         {!MAPS_KEY || failed ? (
           <div
@@ -1219,7 +1220,6 @@ export function DeliveryMapPanel({
           />
         )}
       </div>
-      {belowMap && <div className="border-b border-border px-3 py-2">{belowMap}</div>}
 
       {ringStops && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5 text-[11.5px] text-ink-secondary">
