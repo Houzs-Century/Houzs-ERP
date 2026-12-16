@@ -1,3 +1,5 @@
+import { doHasArrived } from '../../shared/do-shipped-states';
+
 /** Card facts sent by GET /mfg-sales-orders on each row (backend lib/so-card-facts.ts). */
 export type SoCardFacts = {
   goods_total: number;
@@ -29,7 +31,6 @@ export function soCardDay(value: string | null): string {
   return `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
-const DELIVERED_DO = new Set(['DELIVERED', 'SIGNED', 'INVOICED', 'COMPLETED']);
 
 /** The one status sentence of the card, or null when the card shows none (cancelled order, no facts yet). */
 export function soCardHeadline(input: {
@@ -59,7 +60,7 @@ export function soCardHeadline(input: {
   const since = soCardDay(input.deliveryDate);
 
   if (last) {
-    if (DELIVERED_DO.has(last.status)) {
+    if (doHasArrived(last.status)) {
       return delivered >= total
         ? line(`Delivered ${soCardDay(last.delivered_at)}`.trim(), 'green')
         : line(`Delivered ${delivered} of ${total} items, ${total - delivered} to go`, 'amber');
