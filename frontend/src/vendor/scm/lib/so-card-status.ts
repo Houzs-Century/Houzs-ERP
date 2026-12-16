@@ -56,7 +56,7 @@ export function soCardHeadline(input: {
   const ready = facts.goods_ready;
   const delivered = Math.min(input.deliveredQty ?? 0, total);
   const due = (input.deliveryDate ?? '').slice(0, 10);
-  const late = due !== '' && due < input.today && (!last || last.status === 'DRAFT') && ready < total;
+  const late = due !== '' && due <= input.today && (!last || last.status === 'DRAFT') && ready < total;
   const since = soCardDay(input.deliveryDate);
 
   if (last) {
@@ -81,7 +81,19 @@ export function soCardHeadline(input: {
   return line(`Waiting for goods${suffix}`, 'grey');
 }
 
-/** The customer-message line for a Delivery Planning message status, or null when the card hides that status. */
+const OTHER_MESSAGE: Partial<Record<string, SoCardLine>> = {
+  'To Send Driver Info': { text: 'Driver info not sent yet', tone: 'amber' },
+  'To Send Collect Balance': { text: 'Balance reminder not sent yet', tone: 'amber' },
+  'To Send Postage': { text: 'Postage details not sent yet', tone: 'amber' },
+  'Done Balance Collection': { text: 'Balance reminder sent', tone: 'grey' },
+  'Done Postage': { text: 'Postage details sent', tone: 'grey' },
+  'Done Amend': { text: 'Amended date sent', tone: 'grey' },
+  'Done Delivered': { text: 'Delivered message sent', tone: 'green' },
+  'Done Shipout': { text: 'Shipped out', tone: 'grey' },
+  'Pending Delivery (EM)': { text: 'Pending delivery (East Malaysia)', tone: 'amber' },
+};
+
+/** The customer-message line for a Delivery Planning message status; null only when the order has no status. */
 export function soCardCustomerMessage(status: string | null): SoCardLine | null {
   const m = (status ?? '').trim();
   if (!m) return null;
@@ -97,7 +109,8 @@ export function soCardCustomerMessage(status: string | null): SoCardLine | null 
   if (m === 'Done Driver Information') return { text: 'Driver info sent', tone: 'green' };
   if (/Reschedul|Postpone/.test(m)) return { text: 'Reschedule pending', tone: 'amber' };
   if (/^Not Sent|^Invalid Data|^CTM MIA/.test(m)) return { text: "Can't reach", tone: 'red' };
-  return null;
+  const fixed = OTHER_MESSAGE[m];
+  return fixed ?? { text: m, tone: 'grey' };
 }
 
 export type SoCardServiceKind = 'Transport' | 'Disposal' | 'Storage' | 'Repair' | 'Lift / carry' | 'Other';
@@ -135,4 +148,12 @@ export function soCardPayment(status: string | null, totalSen: number, paidSen: 
   if (paidSen >= totalSen) return { kind: 'paid' };
   if (paidSen <= 0) return { kind: 'unpaid' };
   return { kind: 'partial', ratio: paidSen / totalSen, paidSen, totalSen };
+}
+
+/** The Delivery Planning tag of the card: "Pending schedule" while the order sits in that planning state. */
+export function soCardPlanningTag(status: string | null, planningState: string | null, headlineText: string | null): string | null {
+  const s = (status ?? '').toLowerCase();
+  if (s === 'draft' || s === 'cancelled') return null;
+  if ((headlineText ?? '').toLowerCase().includes('pending schedule')) return null;
+  return (planningState ?? '').toUpperCase() === 'PENDING_SCHEDULE' ? 'Pending schedule' : null;
 }

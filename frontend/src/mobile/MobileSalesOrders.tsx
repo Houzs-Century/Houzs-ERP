@@ -29,8 +29,8 @@ import { soDatePresetRange, soTodayYmd } from "../vendor/shared/so-list-filter-m
 import { MobileSoFilterSheet } from "./MobileSoFilterSheet";
 import { shownDeliveryDate } from "../vendor/scm/lib/shown-delivery-date";
 import { todayMyt } from "../vendor/scm/lib/dates";
-import { soCardCustomerMessage, soCardHeadline, soCardPayment, soCardService, type SoCardFacts } from "../vendor/scm/lib/so-card-status";
-import { SoCardCustomerLine, SoCardHeadlineStrip, SoCardPaymentRow, SoCardServiceChips, soCardServicePillStyle } from "./MobileSoCardStatus";
+import { soCardCustomerMessage, soCardHeadline, soCardPayment, soCardPlanningTag, soCardService, type SoCardFacts } from "../vendor/scm/lib/so-card-status";
+import { SoCardCustomerLine, SoCardHeadlineStrip, SoCardPaymentRow, SoCardPlanningChip, SoCardServiceChips, soCardServicePillStyle } from "./MobileSoCardStatus";
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import "./mobile.css";
@@ -491,7 +491,8 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
               const service = soCardService(facts);
               const headline = service ? null : soCardHeadline({ status: r.status, facts, deliveredQty: r.shipped_qty ?? null, deliveryDate: shownDeliveryDate(r) ?? null, today });
               const message = cancelled ? null : soCardCustomerMessage(facts?.message_status ?? null);
-              const payment = soCardPayment(r.status, total(r), paid(r));
+              const planningTag = soCardPlanningTag(r.status, r.planning_state, headline?.text ?? null);
+                  const payment = soCardPayment(r.status, total(r), paid(r));
               return (
                 <div key={r.doc_no} onClick={() => onOpen(r.doc_no)} className={cancelled ? "card cancelled" : "card"} style={{ cursor: "pointer", padding: "12px 13px", ...(cancelled ? { opacity: .55, filter: "grayscale(.5)" } : null) }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
@@ -528,6 +529,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                     <>
                       {headline && <SoCardHeadlineStrip headline={headline} />}
                       {service && <SoCardServiceChips kinds={service.kinds} />}
+                      {planningTag && <SoCardPlanningChip label={planningTag} />}
                       {message && <SoCardCustomerLine message={message} />}
                     </>
                   ) : <FulfilChips row={r} />}

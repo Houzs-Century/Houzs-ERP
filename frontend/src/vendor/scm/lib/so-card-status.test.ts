@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { soCardCustomerMessage, soCardDay, soCardHeadline, soCardPayment, soCardService, type SoCardFacts } from './so-card-status';
+import { soCardCustomerMessage, soCardDay, soCardHeadline, soCardPayment, soCardPlanningTag, soCardService, type SoCardFacts } from './so-card-status';
 
 const facts = (over: Partial<SoCardFacts>): SoCardFacts => ({
   goods_total: 3, goods_ready: 0, last_do: null, last_do_cancelled: false, on_hold: false, hold_reason: null,
@@ -38,7 +38,8 @@ describe('soCardHeadline', () => {
     expect(said({ deliveryDate: '2026-12-05' })).toEqual(['Late, goods not in (0 of 3)', 'red']);
     expect(said({ facts: facts({ last_do: dord('DRAFT') }), deliveryDate: '2026-12-05' })).toEqual(['DO draft, late since 12/05', 'red']);
     expect(said({ deliveryDate: '2026-12-05', facts: facts({ last_do: dord('LOADED') }) })).toEqual(['DO confirmed, shipped', 'teal']);
-    expect(said({ deliveryDate: '2026-12-11' })).toEqual(['Waiting for goods', 'grey']);
+    expect(said({ deliveryDate: '2026-12-11' })).toEqual(['Late, goods not in (0 of 3)', 'red']);
+    expect(said({ deliveryDate: '2026-12-12' })).toEqual(['Waiting for goods', 'grey']);
     expect(said({ deliveryDate: '2026-12-05', facts: facts({ goods_ready: 3, last_do: dord('DRAFT') }) })).toEqual(['DO draft, not loaded yet', 'teal']);
   });
 
@@ -86,11 +87,21 @@ describe('soCardCustomerMessage', () => {
     ['Done Scheduling', 'Delivery date confirmed', 'green'],
     ['Customer Confirm Shipment', 'Shipment confirmed', 'green'],
     ['Done Driver Information', 'Driver info sent', 'green'],
+    ['To Send Driver Info', 'Driver info not sent yet', 'amber'],
+    ['To Send Collect Balance', 'Balance reminder not sent yet', 'amber'],
+    ['To Send Postage', 'Postage details not sent yet', 'amber'],
+    ['Done Balance Collection', 'Balance reminder sent', 'grey'],
+    ['Done Postage', 'Postage details sent', 'grey'],
+    ['Done Amend', 'Amended date sent', 'grey'],
+    ['Done Delivered', 'Delivered message sent', 'green'],
+    ['Done Shipout', 'Shipped out', 'grey'],
+    ['Pending Delivery (EM)', 'Pending delivery (East Malaysia)', 'amber'],
+    ['A status added later', 'A status added later', 'grey'],
   ])('%s', (status, text, tone) => {
     expect(soCardCustomerMessage(status)).toEqual({ text, tone });
   });
 
-  test.each(['To Send Driver Info', 'Done Balance Collection', 'Done Postage', 'Done Amend', 'Done Delivered', '', null])('hidden: %s', (status) => {
+  test.each(['', '  ', null])('hidden when there is no status: %s', (status) => {
     expect(soCardCustomerMessage(status)).toBeNull();
   });
 });
@@ -119,5 +130,22 @@ describe('soCardPayment', () => {
     expect(soCardPayment('CONFIRMED', 580000, 0)).toEqual({ kind: 'unpaid' });
     expect(soCardPayment('DELIVERED', 580000, 580000)).toEqual({ kind: 'paid' });
     expect(soCardPayment('DELIVERED', 580000, 174000)).toEqual({ kind: 'partial', ratio: 0.3, paidSen: 174000, totalSen: 580000 });
+  });
+});
+
+describe('soCardPlanningTag', () => {
+  test('shows Pending schedule for that planning state, in any letter case', () => {
+    expect(soCardPlanningTag('CONFIRMED', 'PENDING_SCHEDULE', 'Waiting for goods')).toBe('Pending schedule');
+    expect(soCardPlanningTag('confirmed', 'pending_schedule', null)).toBe('Pending schedule');
+  });
+  test('shows nothing for other planning states', () => {
+    for (const p of ['OVERDUE', 'DELIVERED', 'PENDING_DELIVERY', '', null]) expect(soCardPlanningTag('CONFIRMED', p, null)).toBeNull();
+  });
+  test('is not repeated when the status strip already says it', () => {
+    expect(soCardPlanningTag('CONFIRMED', 'PENDING_SCHEDULE', 'Ready, pending schedule')).toBeNull();
+  });
+  test('shows nothing on a draft or cancelled order', () => {
+    expect(soCardPlanningTag('DRAFT', 'PENDING_SCHEDULE', null)).toBeNull();
+    expect(soCardPlanningTag('CANCELLED', 'PENDING_SCHEDULE', null)).toBeNull();
   });
 });

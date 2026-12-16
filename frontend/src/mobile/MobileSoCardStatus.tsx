@@ -56,6 +56,15 @@ export function SoCardServiceChips({ kinds }: { kinds: SoCardServiceKind[] }) {
   );
 }
 
+/** The Delivery Planning tag under the status strip. */
+export function SoCardPlanningChip({ label }: { label: string }) {
+  return (
+    <div data-testid="so-card-planning" style={{ display: "flex", marginTop: 8 }}>
+      <span style={{ display: "inline-flex", alignItems: "center", fontSize: 10.5, fontWeight: 700, padding: "4px 10px", borderRadius: 20, background: TONE.amber.bg, color: TONE.amber.fg, whiteSpace: "nowrap" }}>{label}</span>
+    </div>
+  );
+}
+
 /** Payment under the total: Unpaid or Paid on the right, a bar with its caption only when partly paid. */
 export function SoCardPaymentRow({ payment }: { payment: SoCardPayment }) {
   if (payment.kind === "partial") {
