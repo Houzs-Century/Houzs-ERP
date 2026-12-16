@@ -103,9 +103,11 @@ describePg('the cost Finance types on an order line', () => {
   test('the column is empty on every line, runs twice, and needs the % beside it', async () => {
     await migrate();
     expect((await sql`SELECT count(*)::int AS n FROM scm.mfg_sales_order_items WHERE cost_typed_sen IS NOT NULL`)[0]!.n).toBe(0);
-    await expect(sql`UPDATE scm.mfg_sales_order_items SET cost_typed_sen = 100 WHERE id = ${FIXED}`).rejects.toThrow(/cost_typed_sen_check/);
-    await expect(sql`UPDATE scm.mfg_sales_order_items SET cost_typed_sen = -1 WHERE id = ${TOP}`).rejects.toThrow(/cost_typed_sen_check/);
-    await expect(sql`UPDATE scm.mfg_sales_order_items SET cost_typed_sen = 0 WHERE id = ${TOP}`).resolves.toBeDefined();
+    const type = (id: string, sen: number) => sql.begin((tx) => tx`UPDATE scm.mfg_sales_order_items SET cost_typed_sen = ${sen} WHERE id = ${id}`);
+    await expect(type(FIXED, 100)).rejects.toThrow(/cost_typed_sen_check/);
+    await expect(type(TOP, -1)).rejects.toThrow(/cost_typed_sen_check/);
+    await type(TOP, 0);
+    expect([(await line(FIXED)).cost_typed_sen, (await line(TOP)).cost_typed_sen]).toEqual([null, 0]);
   });
 
   test('typed, then the order re-summed by a later edit, then emptied', async () => {
