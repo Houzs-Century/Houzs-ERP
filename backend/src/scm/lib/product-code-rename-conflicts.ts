@@ -30,7 +30,7 @@ export async function findRenameBindingConflicts(
     companyId,
   );
   if (oldErr) return { ok: false, message: oldErr.message };
-  const supplierIds = [...new Set((oldRows ?? []).map((r) => String(r.supplier_id)))];
+  const supplierIds = [...new Set(oldRows.map((r) => String(r.supplier_id)))];
   if (supplierIds.length === 0) return { ok: true, conflicts: [] };
 
   const { data: newRows, error: newErr } = await scopeToCompanyId(
@@ -39,7 +39,7 @@ export async function findRenameBindingConflicts(
     companyId,
   );
   if (newErr) return { ok: false, message: newErr.message };
-  if (!newRows || newRows.length === 0) return { ok: true, conflicts: [] };
+  if (newRows.length === 0) return { ok: true, conflicts: [] };
 
   const ids = [...new Set(newRows.map((r) => String(r.supplier_id)))];
   const { data: sups, error: supErr } = await scopeToCompanyId(
@@ -47,7 +47,7 @@ export async function findRenameBindingConflicts(
     companyId,
   );
   if (supErr) return { ok: false, message: supErr.message };
-  const nameOf = new Map((sups ?? []).map((s) => [String(s.id), String(s.name ?? s.code ?? s.id)]));
+  const nameOf = new Map(sups.map((s) => [String(s.id), String(s.name ?? s.code ?? s.id)]));
   return {
     ok: true,
     conflicts: newRows.map((r) => ({
