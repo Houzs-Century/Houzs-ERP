@@ -76,4 +76,23 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
     expect(held[0]?.n).toBe(0);
     expect(await sqlReadOnly(reader, 'SELECT count(*)::int AS n FROM zz_docs WHERE owner LIKE $1', ['ZZTEST%'])).toEqual([{ n: 2 }]);
   });
+
+  test('the proven bypasses are refused: unicode-escaped names and SQL run from strings (review 2026-12-17)', async () => {
+    const bypasses = [
+      'SELECT U&"\\0070g_advisory_lock"(1) AS x',
+      'SELECT u&"\\0070g_advisory_lock"(1) AS x',
+      "SELECT U&'\\0070' AS x",
+      "SELECT query_to_xml('select pg_'||'advisory_lock(1)', true, false, '') AS x",
+      "SELECT query_to_xml_and_xmlschema('select 1', true, false, '') AS x",
+      "SELECT cursor_to_xml('c', 1, true, false, '') AS x",
+      "SELECT table_to_xml('zz_docs', true, false, '') AS x",
+      "SELECT schema_to_xml('public', true, false, '') AS x",
+      "SELECT database_to_xmlschema(true, false, '') AS x",
+      "SELECT query_to_json('x') AS x",
+    ];
+    for (const q of bypasses) await expect(sqlReadOnly(reader, q), q).rejects.toBeInstanceOf(SqlReadRefused);
+    const held = await admin.unsafe("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'");
+    expect(held[0]?.n).toBe(0);
+    expect(await sqlReadOnly(reader, "SELECT owner AS u FROM zz_docs WHERE owner = $1", ['ZZTEST A'])).toEqual([{ u: 'ZZTEST A' }]);
+  });
 });
