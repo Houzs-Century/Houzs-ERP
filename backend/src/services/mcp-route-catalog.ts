@@ -24,6 +24,8 @@ export type CatalogRoute = {
   contactLocked?: boolean;
   attachPdf?: "purchase_order" | "pc_order";
   refuseValues?: Record<string, string[]>;
+  refuseKeys?: string[];
+  refuseKeysWhy?: string;
   review?: RouteReviewKind;
   opensKeys?: string[];
   inList?: { key: string; id?: string; param?: string; show: string[] };

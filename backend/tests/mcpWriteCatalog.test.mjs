@@ -149,7 +149,7 @@ describe("newLists only where the handler inserts and prunes nothing (re-review 
     expect(declared.length).toBeGreaterThan(10);
     const reviewed = JSON.parse(fs.readFileSync(path.join(backendRoot, "scripts", "mcp-write-overrides.json"), "utf8")).routes;
     for (const x of declared) expect([x.inserts, x.prunes && !reviewed[`${x.method} ${x.path}`]?.prunesReviewed], `${x.method} ${x.path}`).toEqual([true, false]);
-    expect(Object.entries(reviewed).filter(([, v]) => v.prunesReviewed).map(([k]) => k).sort()).toEqual(["POST /api/scm/mfg-purchase-orders/from-sos", "POST /api/scm/mfg-sales-orders/:docNo/items"]);
+    expect(Object.entries(reviewed).filter(([, v]) => v.prunesReviewed).map(([k]) => k).sort()).toEqual(["POST /api/scm/mfg-purchase-orders/from-sos", "POST /api/scm/mfg-sales-orders", "POST /api/scm/mfg-sales-orders/:docNo/items"]);
     const reviewedRemoves = {
       "POST /api/scm/pwp-codes/reserve": "releases the caller's own surplus reserved codes",
       "POST /api/scm/mfg-sales-orders": "releases the caller's own reserved promo codes for the cart",

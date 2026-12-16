@@ -705,9 +705,9 @@ describe("review of #6516 at b04cc357e (2026-12-15)", () => {
 
   it("should-fix: url, webhook and callback keys are refused at any depth", () => {
     const so = routeOf("POST", "/api/scm/mfg-sales-orders");
-    expect(bodyRefusal(so, { items: [{ meta: { webhookUrl: "https://x.test" } }] })).toMatch(/webhookUrl cannot be set.*URL, webhook or callback/);
-    expect(bodyRefusal(so, { items: [{ callback_url: "https://x.test" }] })).toMatch(/callback_url cannot be set/);
-    expect(bodyRefusal(so, { items: [{ endpoint: "x" }] })).toMatch(/endpoint cannot be set/);
+    expect(bodyRefusal(so, { asDraft: true, items: [{ meta: { webhookUrl: "https://x.test" } }] })).toMatch(/webhookUrl cannot be set.*URL, webhook or callback/);
+    expect(bodyRefusal(so, { asDraft: true, items: [{ callback_url: "https://x.test" }] })).toMatch(/callback_url cannot be set/);
+    expect(bodyRefusal(so, { asDraft: true, items: [{ endpoint: "x" }] })).toMatch(/endpoint cannot be set/);
   });
 
   it("should-fix: an approve or reject route takes only a reason or note, by code rule", () => {
