@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the fake hub hands back parsed JSON bodies */
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import * as W from "./mcp-wrong-answer";
 import { hubConfigFor, MCP_TOOLS, MCP_INSTRUCTIONS, reporterCompany } from "../routes/mcp";
@@ -65,7 +64,7 @@ describe("report_wrong_answer (owner 2026-12-16, phase 2 track W)", () => {
       const store = fakeStore();
       const o = await W.reportWrongAnswer(deps({ fetch: hub.fetch, store }), ARGS);
       assert(o.ok && o.status === 200, "a report is filed");
-      assert(o.text.includes("HC-0042") && o.structured.ticket === "HC-0042", "the ticket code is returned");
+      assert(o.text.includes("HC-0042") && o.structured?.ticket === "HC-0042", "the ticket code is returned");
       assert(hub.calls.length === 1, "one hub call");
       const c = hub.calls[0];
       assert(c.url === "https://hub.example.test/api/v1/sys/tickets", "POST /api/v1/sys/tickets on the hub");
@@ -98,24 +97,24 @@ describe("report_wrong_answer (owner 2026-12-16, phase 2 track W)", () => {
     }
 
     {
-      const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+      const sha = async (s: string): Promise<string> => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), (b) => b.toString(16).padStart(2, "0")).join("");
       const q = "What is my reply SLA today?";
-      assert((await W.idempotencyKey(q, "p1", NOW)) === sha(`what is my reply sla today?|p1|2026-12-16`), "the key is sha256(question|person|day)");
-      assert((await W.idempotencyKey(q, "p1", new Date("2026-12-16T17:00:00Z"))) === sha(`what is my reply sla today?|p1|2026-12-17`), "the day is Malaysia's (UTC+8)");
+      assert((await W.idempotencyKey(q, "p1", NOW)) === (await sha(`what is my reply sla today?|p1|2026-12-16`)), "the key is sha256(question|person|day)");
+      assert((await W.idempotencyKey(q, "p1", new Date("2026-12-16T17:00:00Z"))) === (await sha(`what is my reply sla today?|p1|2026-12-17`)), "the day is Malaysia's (UTC+8)");
       assert((await W.idempotencyKey(q, "p1", NOW)) !== (await W.idempotencyKey(q, "p2", NOW)), "another person, another key");
 
       const hub = fakeHub();
       const store = fakeStore();
       const d = deps({ fetch: hub.fetch, store });
       await W.reportWrongAnswer(d, { ...ARGS, call_id: "mcpl_abc123" });
-      assert(hub.calls[0].body.idempotency_key === sha(`mcpl_abc123|${reporter.id}|2026-12-16`), "with call_id the key uses the call id");
+      assert(hub.calls[0].body.idempotency_key === (await sha(`mcpl_abc123|${reporter.id}|2026-12-16`)), "with call_id the key uses the call id");
       const again = await W.reportWrongAnswer(d, { ...ARGS, call_id: "mcpl_abc123", question: "asked differently" });
-      assert(again.ok && again.structured.duplicate === true && again.text.includes("HC-0042"), "the same report again returns the ticket already filed");
+      assert(again.ok && again.structured?.duplicate === true && again.text.includes("HC-0042"), "the same report again returns the ticket already filed");
       assert(hub.calls.length === 1 && store.rows.length === 1, "and calls the hub no second time");
 
       const hub200 = fakeHub(() => ({ status: 200, body: { code: "HC-0042", status: "open" } }));
       const o = await W.reportWrongAnswer(deps({ fetch: hub200.fetch }), ARGS);
-      assert(o.ok && o.structured.duplicate === true, "a hub 200 is the existing ticket");
+      assert(o.ok && o.structured?.duplicate === true, "a hub 200 is the existing ticket");
     }
 
     {
@@ -186,7 +185,7 @@ describe("report_wrong_answer (owner 2026-12-16, phase 2 track W)", () => {
       assert(W.errorClassOf(429, false) === "rate_limited" && W.errorClassOf(403, false) === "forbidden" && W.errorClassOf(500, false) === "tool_error", "error classes");
       assert(W.errorClassOf(200, true, "no-guide") === "no_guide", "a help miss is no_guide");
       assert(W.clientVersionOf("Claude-User/1.0 (+https://claude.ai)\r\n") === "Claude-User/1.0 (+https://claude.ai)", "client_version from the User-Agent");
-      assert(W.clientVersionOf("") === null && W.clientVersionOf("x".repeat(200)).length === 80, "client_version empty or capped");
+      assert(W.clientVersionOf("") === null && W.clientVersionOf("x".repeat(200))?.length === 80, "client_version empty or capped");
       expect(W.QUESTION_RETENTION_DAYS).toBe(180);
     }
 
