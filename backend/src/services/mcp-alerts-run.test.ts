@@ -30,13 +30,13 @@ describe("visibleFor (as the person)", () => {
   });
 });
 
-function fakeQ(tables: { switches: Row[]; so?: Row[] }) {
+function fakeQ(tables: { switches: Row[]; so?: Row[]; companies?: Row[]; grants?: Row[] }) {
   const seen: { text: string; params: unknown[] }[] = [];
   const q = async (text: string, params: unknown[]): Promise<Row[]> => {
     seen.push({ text, params });
     if (text.includes("FROM mcp_alert_types")) return tables.switches;
-    if (text.includes("FROM companies")) return [{ id: 1 }];
-    if (text.includes("FROM user_companies")) return [];
+    if (text.includes("FROM companies")) return tables.companies ?? [{ id: 1, code: "HOUZS" }];
+    if (text.includes("FROM user_companies")) return tables.grants ?? [];
     if (text.includes("scm.mfg_sales_orders")) return tables.so ?? [];
     return [];
   };
@@ -72,6 +72,18 @@ describe("my_alerts", () => {
     expect(so?.params.slice(-2)).toEqual([7, 1]);
   });
 
+  it("with no company, goes through every company the person works in (grants), never one they do not", async () => {
+    const { q, seen } = fakeQ({
+      switches: [{ alert_type: "so_overdue", enabled: true }],
+      companies: [{ id: 1, code: "HOUZS" }, { id: 2, code: "2990" }, { id: 3, code: "OTHER" }],
+      grants: [{ user_id: 7, company_id: 1 }, { user_id: 7, company_id: 2 }],
+    });
+    const out = JSON.parse((await myAlertsWith(q, deps(async () => ok))).text);
+    expect(out.companies.map((c: { company: string }) => c.company)).toEqual(["HOUZS", "2990"]);
+    const soParams = seen.filter((s) => s.text.includes("mfg_sales_orders")).map((s) => s.params.slice(-2));
+    expect(soParams).toEqual([[7, 1], [7, 2]]);
+  });
+
   it("is unavailable until the connector offers the read-only SQL hook, and numbers placeholders when it does", async () => {
     const base = { ...deps(async () => ok), propose: async () => OUT, proposeUpload: async () => OUT } as SlotDeps;
     expect((await myAlertsAnswer(base)).isError).toBe(true);
@@ -83,10 +95,10 @@ describe("my_alerts", () => {
 
 describe("alerts routes", () => {
   const env = (secret: string | undefined) => ({ DB: {} as Env["DB"], MCP_ALERTS_RUN_SECRET: secret }) as unknown as Env;
-  const app = (admin: boolean, origin: string | undefined) => {
+  const app = (admin: boolean | "manage", origin: string | undefined) => {
     const a = new Hono<{ Bindings: Env }>();
     a.use("*", async (c, next) => {
-      c.set("user", { id: 7, name: "ZZTEST", permissions_set: new Set(admin ? ["*"] : []), permissions: admin ? ["*"] : [] } as unknown as AuthUser);
+      c.set("user", { id: 7, name: "ZZTEST", permissions_set: new Set(admin === true ? ["*"] : admin ? ["ai_connector.manage"] : []), permissions: admin === true ? ["*"] : admin ? ["ai_connector.manage"] : [] } as unknown as AuthUser);
       if (origin) c.set("sessionOrigin", origin);
       await next();
     });
@@ -97,6 +109,7 @@ describe("alerts routes", () => {
 
   it("refuses a non-admin, an AI Connector token, a missing secret set-up and a wrong secret", async () => {
     expect((await run(app(false, undefined), env("0123456789abcdef0123"), "0123456789abcdef0123")).status).toBe(403);
+    expect((await run(app("manage", undefined), env("0123456789abcdef0123"), "0123456789abcdef0123")).status).toBe(403);
     expect((await run(app(true, "mcp"), env("0123456789abcdef0123"), "0123456789abcdef0123")).status).toBe(403);
     expect((await run(app(true, undefined), env(undefined), "x")).status).toBe(503);
     expect((await run(app(true, undefined), env("0123456789abcdef0123"), "0123456789abcdef0124")).status).toBe(403);
@@ -106,6 +119,7 @@ describe("alerts routes", () => {
   it("only the admin switches a type for the company, and nobody through the AI", async () => {
     const put = (a: Hono<{ Bindings: Env }>) => a.request("/admin/alerts", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "po_late", on: true }) }, env(undefined));
     expect((await put(app(false, undefined))).status).toBe(403);
+    expect((await put(app("manage", undefined))).status).toBe(403);
     expect((await put(app(true, "mcp"))).status).toBe(403);
     const me = await app(false, "mcp").request("/me/alerts", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "po_late", on: false }) }, env(undefined));
     expect(me.status).toBe(403);

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { Env } from "../types";
 import { audit } from "../services/audit";
 import { timingSafeEqualStr } from "../services/auth";
@@ -9,7 +9,7 @@ import { ALERT_TYPES, ALERTS_CONFIG, alertRulesForDisplay, parseJsonOrNull, pars
 import { alertSwitches, dbRead, lastRuns, optOutsFor, setAlertSwitch, setMyAlert } from "../services/mcp-alerts-store";
 import { runOwnerAlerts } from "../services/mcp-alerts-run";
 import { latestReports, reportFor, runWeeklyReport } from "../services/mcp-proactive-weekly";
-import { adminOnly, isMcpAdmin } from "./mcp";
+import { isMcpAdmin } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 
@@ -23,13 +23,25 @@ export function viaAiToken(c: Context<HonoEnv>): boolean {
   return c.get("sessionOrigin") === MCP_SESSION_ORIGIN || u?.audit_via === AI_CONNECTOR_VIA;
 }
 
+/** Super Admin (owner rule 2026-12-17): the `*` permission on the person's own login (no AI token, no view-as), not `ai_connector.manage`. */
+export function isSuperAdmin(c: Context<HonoEnv>): boolean {
+  const u = c.get("user") as { permissions_set?: Set<string>; impersonator?: unknown } | undefined;
+  return !!u?.permissions_set?.has("*") && !c.get("sessionOrigin") && !u.impersonator && !viaAiToken(c);
+}
+
+/** isSuperAdmin as middleware. */
+export const superAdminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (!isSuperAdmin(c)) return c.json({ error: "Only the Super Admin can do that, signed in with their own login." }, 403);
+  await next();
+};
+
 /** System › AI Connector endpoints of the alerts work area, mounted at /api/mcp-admin by routes/mcpAdmin.ts. */
 export const alertsRoutes = new Hono<HonoEnv>();
 
 alertsRoutes.get("/alerts", async (c) => {
   const u = c.get("user");
-  const admin = isMcpAdmin(u);
-  const [sw, mine, allowed] = await Promise.all([alertSwitches(dbRead(c.env.DB)), optOutsFor(dbRead(c.env.DB), u.id), hasMcpAccess(c.env.DB, u.id, admin)]);
+  const admin = isSuperAdmin(c);
+  const [sw, mine, allowed] = await Promise.all([alertSwitches(dbRead(c.env.DB)), optOutsFor(dbRead(c.env.DB), u.id), hasMcpAccess(c.env.DB, u.id, isMcpAdmin(u))]);
   return c.json({
     isAdmin: admin,
     allowed,
@@ -49,7 +61,7 @@ alertsRoutes.put("/me/alerts", async (c) => {
   return c.json({ type: p.type, mine: p.on });
 });
 
-alertsRoutes.put("/admin/alerts", adminOnly, async (c) => {
+alertsRoutes.put("/admin/alerts", superAdminOnly, async (c) => {
   if (viaAiToken(c)) return c.json({ error: "Change alerts in the ERP, not through the AI." }, 403);
   const u = c.get("user");
   const p = parseSwitchInput(parseJsonOrNull(await c.req.text()));
@@ -69,7 +81,7 @@ export function denyRun(c: Context<HonoEnv>): Response | null {
   return null;
 }
 
-alertsRoutes.post("/admin/alerts/run", adminOnly, async (c) => {
+alertsRoutes.post("/admin/alerts/run", superAdminOnly, async (c) => {
   const denied = denyRun(c);
   if (denied) return denied;
   const dryRun = c.req.query("dryRun") === "1";
@@ -85,12 +97,12 @@ alertsRoutes.post("/admin/alerts/run", adminOnly, async (c) => {
 });
 
 alertsRoutes.get("/me/weekly-report", async (c) => {
-  const admin = isMcpAdmin(c.get("user"));
+  const admin = isSuperAdmin(c);
   const rows = await latestReports(c.env.DB, admin ? 8 : 1);
   return c.json({ full: admin, reports: rows.map((r) => reportFor(r, admin)) });
 });
 
-alertsRoutes.post("/admin/weekly-report/run", adminOnly, async (c) => {
+alertsRoutes.post("/admin/weekly-report/run", superAdminOnly, async (c) => {
   const denied = denyRun(c);
   if (denied) return denied;
   const week = c.req.query("week") ?? null;
