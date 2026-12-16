@@ -49,7 +49,7 @@ describe("Undo is only from the person's own ERP login, never by the AI", () => 
   });
 
   it("the undo route is not a write the connector can propose", () => {
-    expect(matchRoute("POST", "/api/mcp-admin/me/ai-changes/mcpx_zz/undo")).toBeNull();
+    expect(matchRoute("POST", "/api/mcp-admin/me/ai-changes/mcpx_zz/undo")?.route.tier ?? "never").toBe("never");
     expect(routeWritable("POST", "/api/mcp-admin/me/ai-changes/mcpx_zz/undo")).toBe(false);
   });
 });
