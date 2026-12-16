@@ -228,7 +228,7 @@ export function LorryCard({
             ))}
           </span>
           <span className="ml-auto text-[11.5px] text-ink-muted">
-            {departText && <span className={!actualAt && gpsLeftAt ? 'font-semibold text-warning' : 'text-ink-secondary'}>{departText}</span>}
+            {departText && <span className={!actualAt && gpsLeftAt ? 'font-semibold text-warning-text' : 'text-ink-secondary'}>{departText}</span>}
             {deltaMin != null && deltaMin !== 0 && (
               <span className={departLate ? 'font-semibold text-err' : undefined}> {deltaMin > 0 ? `+${deltaMin} min` : `${deltaMin} min`}</span>
             )}
