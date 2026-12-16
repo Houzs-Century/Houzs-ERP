@@ -51,34 +51,47 @@ const text = (v: unknown): string | null => {
   return s === '' ? null : s;
 };
 
-/** The Showroom projects among `ids`, by id. One with no start date is left
- *  out: it has no first month. Throws on a failed read. */
-export async function loadShowrooms(db: D1Database, ids: readonly number[], companyId: number | null): Promise<Map<number, ShowroomProject>> {
-  const out = new Map<number, ShowroomProject>();
-  const unique = [...new Set(ids.filter((x) => Number.isInteger(x)))];
-  if (unique.length === 0) return out;
+async function readShowrooms(db: D1Database, where: string, binds: readonly number[]): Promise<Array<ShowroomProject & { live: boolean }>> {
   const res = await db.prepare(
-    `SELECT p.id AS id, p.company_id AS companyid, p.venue AS venue, p.start_date AS startdate, p.end_date AS enddate
+    `SELECT p.id AS id, p.company_id AS companyid, p.venue AS venue, p.start_date AS startdate, p.end_date AS enddate,
+            CASE WHEN p.archived_at IS NULL AND lower(coalesce(p.status, '')) <> 'cancelled' THEN 1 ELSE 0 END AS live
        FROM projects p
-      WHERE p.id IN (${unique.map(() => '?').join(', ')}) AND ${isShowroomSql('p')}${companyId != null ? ' AND p.company_id = ?' : ''}`,
-  ).bind(...unique, ...(companyId != null ? [companyId] : [])).all<Record<string, unknown>>();
-  const showrooms: ShowroomProject[] = [];
+      WHERE ${where} AND ${isShowroomSql('p')}`,
+  ).bind(...binds).all<Record<string, unknown>>();
+  const showrooms: Array<ShowroomProject & { live: boolean }> = [];
   for (const r of res.results) {
     const id = Number(r.id);
     const company = Number(r.companyid);
     const startDate = ymd(r.startdate);
     if (!Number.isInteger(id) || !Number.isInteger(company) || !startDate) continue;
     const venue = text(r.venue);
-    showrooms.push({ id, companyId: company, venue, venueNames: venue ? [venue] : [], startDate, endDate: ymd(r.enddate) });
+    showrooms.push({ id, companyId: company, venue, venueNames: venue ? [venue] : [], startDate, endDate: ymd(r.enddate), live: Number(r.live) === 1 });
   }
   const renames = await loadVenueRenames(db, showrooms.filter((s) => s.venue != null).map((s) => s.companyId));
   for (const s of showrooms) {
     for (const name of s.venue ? venueNamesOf(s.venue, renames.get(s.companyId) ?? NO_RENAMES) : []) {
       if (!s.venueNames.some((n) => venueKey(n) === venueKey(name))) s.venueNames.push(name);
     }
-    out.set(s.id, s);
   }
-  return out;
+  return showrooms;
+}
+
+/** The Showroom projects among `ids`, by id. One with no start date is left
+ *  out: it has no first month. Throws on a failed read. */
+export async function loadShowrooms(db: D1Database, ids: readonly number[], companyId: number | null): Promise<Map<number, ShowroomProject>> {
+  const unique = [...new Set(ids.filter((x) => Number.isInteger(x)))];
+  if (unique.length === 0) return new Map();
+  const found = await readShowrooms(
+    db, `p.id IN (${unique.map(() => '?').join(', ')})${companyId != null ? ' AND p.company_id = ?' : ''}`, [...unique, ...(companyId != null ? [companyId] : [])],
+  );
+  return new Map(found.map(({ live: _live, ...s }) => [s.id, s] as const));
+}
+
+/** Every Showroom project of a company, the first opened first (owner 2026-12-16:
+ *  its P&L by showroom). `live`: neither archived nor cancelled. Throws on a failed read. */
+export async function loadCompanyShowrooms(db: D1Database, companyId: number): Promise<Array<ShowroomProject & { live: boolean }>> {
+  const found = await readShowrooms(db, 'p.company_id = ?', [companyId]);
+  return found.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id);
 }
 
 /** SQL over scm.mfg_sales_orders (no alias): the orders linked to no project

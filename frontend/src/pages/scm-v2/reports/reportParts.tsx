@@ -165,6 +165,26 @@ export function Segmented<T extends string | number>({ options, value, onChange,
   );
 }
 
+/** Tick boxes: any of a few, each with its name. `ticked` keeps the options' order. */
+export function TickBoxes({ options, ticked, onChange, label }: {
+  options: ReadonlyArray<{ key: string; label: string }>;
+  ticked: readonly string[];
+  onChange: (ticked: string[]) => void;
+  label: string;
+}) {
+  const flip = (key: string, on: boolean) => onChange(options.map((o) => o.key).filter((k) => (k === key ? on : ticked.includes(k))));
+  return (
+    <div className={s.ticks} role="group" aria-label={label}>
+      {options.map((o) => (
+        <label key={o.key} className={s.tick}>
+          <input type="checkbox" checked={ticked.includes(o.key)} onChange={(e) => flip(o.key, e.target.checked)} />
+          {o.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 /** An on / off switch with its words beside it. */
 export function ReportSwitch({ on, onChange, children }: { on: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
   return (
