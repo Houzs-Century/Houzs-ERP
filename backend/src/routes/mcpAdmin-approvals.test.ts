@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { Hono } from "hono";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
+import { runApprovedRow, type InnerCaller } from "./mcp";
+import { UNDO_TOKEN_ID } from "../services/mcp-undo";
 import { approvalCounts, approvalState, approvalView, BULK_MAX, bulkDecide, bulkIds, type BulkDeps } from "../services/mcp-approvals";
 import type { PendingAction } from "../services/mcp-store";
 
@@ -247,5 +249,27 @@ describe("Everyone view routes: Super Admin, own login only", () => {
     }
     expect(seen).toEqual([]);
     expect((await call(superAdmin, undefined, "GET", "/me/approvals/everyone")).status).toBe(200);
+  });
+});
+
+describe("every Approve path runs an undo row as an undo (review of #6628, 2026-12-17)", () => {
+  const fakeDb = (sqls: string[]) => ({
+    prepare: (sql: string) => {
+      const step = { first: async () => (sqls.push(sql), null), all: async () => (sqls.push(sql), { results: [] }), run: async () => (sqls.push(sql), { meta: { changes: 0 } }) };
+      return { ...step, bind: () => step };
+    },
+  });
+  const pending = (tokenId: string): PendingAction => ({ id: "mcpx_zztest", tokenId, userId: 7, kind: "route", payload: { method: "PATCH", path: "/api/scm/mfg-sales-orders/ZZTEST-SO-1", body: { remark: "ZZTEST" }, undoOf: tokenId === UNDO_TOKEN_ID ? "mcpx_zzdone" : undefined }, summary: "ZZTEST", createdAt: 0, expiresAt: Date.now() + 3600_000, usedAt: null } as unknown as PendingAction);
+  const caller = (sqls: string[]): InnerCaller => ({ env: { DB: fakeDb(sqls) } as unknown as InnerCaller["env"], ctx: {}, origin: "https://erp.test" });
+
+  it("runApprovedRow: an undo row never takes the AI-connection check of a route write; any other row does", async () => {
+    const undoSql: string[] = [];
+    const undo = await runApprovedRow(caller(undoSql), 7, pending(UNDO_TOKEN_ID));
+    expect(undo.ok).toBe(false);
+    expect(undo.text).not.toMatch(/disconnected/);
+    expect(undoSql.some((q) => /mcp_oauth_clients/.test(q))).toBe(true);
+    const routeSql: string[] = [];
+    const route = await runApprovedRow(caller(routeSql), 7, pending("tok_zztest"));
+    expect(route.text).toMatch(/disconnected/);
   });
 });

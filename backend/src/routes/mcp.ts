@@ -102,7 +102,7 @@ import { sqlReadOnly, type SqlRead } from "../services/mcp-sql-read";
 import { getSql, resolveDatabaseUrl } from "../db/pg";
 import { UPLOAD_KIND, uploadBody, type UploadSpec, type UploadTarget } from "../services/mcp-upload-targets";
 import { ROUTE_KIND } from "../services/mcp-inner";
-import { proposeUndo, recordAiChange, type UndoOutcome } from "../services/mcp-undo";
+import { proposeUndo, recordAiChange, UNDO_TOKEN_ID, type UndoOutcome } from "../services/mcp-undo";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -1265,6 +1265,16 @@ export async function runApprovedUndo(k: InnerCaller, userId: number, row: Pendi
     const o = await confirmRouteAction(deps, row, APPROVAL_CLIENT_ID, true);
     return { ok: !o.isError, status: o.status, text: o.text };
   });
+}
+
+/**
+ * The one runner for a row taken off the ERP approval list: an undo row (token UNDO_TOKEN_ID) runs as an undo,
+ * every other row through runApprovedAction. Every Approve path calls this, never runApprovedAction directly:
+ * the single Approve, Approve all (routes/mcpAdmin-approvals.ts) and the delegate approve still to come (#6617),
+ * so an undo is never run as a plain route write. A delegate's forOwner does not apply to an undo row.
+ */
+export function runApprovedRow(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<{ ok: boolean; status: number; text: string }> {
+  return row.tokenId === UNDO_TOKEN_ID ? runApprovedUndo(k, userId, row) : runApprovedAction(k, userId, row, attachment, forOwner);
 }
 
 async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {

@@ -3,7 +3,7 @@ import type { Env } from "../types";
 import { audit } from "../services/audit";
 import { applySwitchList, presetSwitches, readPlan, validateSwitchList, type Preset, type SwitchSet } from "../services/mcp-switch-plan";
 import { listAiChanges } from "../services/mcp-undo";
-import { adminOnly, callerOf, ordinarySession, ownLoginOnly, proposeUndoAs, superAdminOnly } from "./mcp";
+import { callerOf, ordinarySession, proposeUndoAs, superAdminOnly } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 

@@ -16,6 +16,10 @@
 --                   undo_cid: the waiting undo's confirmation id.
 --                   undone_at / undone_by: when an undo of it ran, and its id.
 --
+-- Row level security is on with no policy (as for mcp_feedback): the anon and
+-- authenticated roles read and write nothing; the backend's own role and
+-- service_role are not affected.
+--
 -- Additive, idempotent, no data. RE-CHECK THE NUMBER AT MERGE.
 --
 -- REVERSAL:
@@ -40,3 +44,5 @@ CREATE TABLE IF NOT EXISTS public.mcp_ai_changes (
 );
 CREATE INDEX IF NOT EXISTS mcp_ai_changes_user_done_idx ON public.mcp_ai_changes (user_id, done_at);
 CREATE INDEX IF NOT EXISTS mcp_ai_changes_done_idx ON public.mcp_ai_changes (done_at);
+
+ALTER TABLE public.mcp_ai_changes ENABLE ROW LEVEL SECURITY;
