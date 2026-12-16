@@ -100,6 +100,7 @@ import { checkRateLimit, clientIp } from '../middleware/rateLimit';
 import { getSupabaseService } from '../db/supabase';
 import { SCM_SYSTEM_STAFF_ID } from '../scm/middleware/auth';
 import { scopeToCompanyId } from '../scm/lib/companyScope';
+import { chargeUnknownTokens } from '../scm/lib/do-scan-miss-guard';
 import {
   DO_SCAN_TOKEN_RE,
   resolveScanToken,
@@ -520,6 +521,8 @@ type BatchLine = {
   message?: string;
 };
 
+const UNKNOWN_IN_BATCH_REASON = 'Unknown or expired QR code. Ask the office for a freshly printed delivery order.';
+
 const TRIP_IN_BATCH_REASON =
   'This is a packing list, not a delivery order. Open it on its own to move the whole run at once.';
 
@@ -546,7 +549,7 @@ publicDoScan.post('/batch/lookup', async (c) => {
     if (found.status === 'unknown') {
       lines.push({
         token, doNumber: null, status: null, step: null,
-        blockReason: 'Unknown or expired QR code. Ask the office for a freshly printed delivery order.',
+        blockReason: UNKNOWN_IN_BATCH_REASON,
         outcome: 'UNKNOWN',
       });
       continue;
@@ -569,6 +572,8 @@ publicDoScan.post('/batch/lookup', async (c) => {
       blockReason: summary.blockReason,
     });
   }
+  const missRefused = await chargeUnknownTokens(c, lines.filter((l) => l.outcome === 'UNKNOWN' && l.blockReason === UNKNOWN_IN_BATCH_REASON).length);
+  if (missRefused) return missRefused;
   return c.json({ kind: 'batch', lines });
 });
 
