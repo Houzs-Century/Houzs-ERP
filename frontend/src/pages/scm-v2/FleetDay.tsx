@@ -12,7 +12,7 @@
 // gate (applied on the route) and the real Google-Maps panel.
 // ----------------------------------------------------------------------------
 import { decodePolyline, fmtDrive, fmtKm, legLabelsByRef, useRoadDay } from '../../vendor/scm/lib/lorry-routes-queries';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, Truck, Map as MapIcon, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -71,8 +71,8 @@ import { HistoryTab } from './fleet-day/History';
 import { RouteDecisionsTab } from './fleet-day/RouteDecisions';
 import { useRemarkFlags } from '../../vendor/scm/lib/delivery-remarks-queries';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
-import { AttentionList, AvailableList, BoardPanel, FleetRing } from './fleet-day/Panels';
-import { attentionRowsOf, availabilityOf, fleetSplitOf } from './fleet-day/control-room';
+import { AttentionList, AvailableList, BoardPanel, FleetRing, LorryProgressList } from './fleet-day/Panels';
+import { attentionRowsOf, availabilityOf, boardMapHeight, fleetSplitOf, progressRowsOf } from './fleet-day/control-room';
 import { useLastMileDay, useLastMileGeo } from './fleet-day/useLastMileDay';
 
 type Tab = 'board' | 'all' | 'history' | 'decisions';
@@ -110,6 +110,19 @@ export function FleetDay() {
   const [replanRun, setReplanRun] = useState<LorryRun | null>(null);
   const [mapOpen, setMapOpen] = useMapPanelOpen('last-mile');
   const mapBoxRef = useRef<HTMLDivElement | null>(null);
+  const sideRef = useRef<HTMLDivElement | null>(null);
+  const [sidePx, setSidePx] = useState<number | null>(null);
+  useEffect(() => {
+    const side = sideRef.current;
+    if (!side) return;
+    const measure = () => {
+      const beside = mapBoxRef.current != null && side.getBoundingClientRect().left > mapBoxRef.current.getBoundingClientRect().left;
+      setSidePx(beside ? side.getBoundingClientRect().height : null);
+    };
+    const seen = new ResizeObserver(measure);
+    seen.observe(side);
+    return () => seen.disconnect();
+  }, [mapOpen, tab]);
   const [hideDone, setHideDone] = useLocalStorage<boolean>('fleet-day.hide-done.v1', false, undefined, (v) => v === true);
   const [mapZone, setMapZone] = useState<{ key: string | null; n: number }>({ key: null, n: 0 });
 
@@ -178,7 +191,7 @@ export function FleetDay() {
 
   const selectedRun = selected ? runForDoc(selected) : null;
 
-  const { geo, geoPoints, jobRefs, jobGeo, jobPoints, mapPins, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, lorryRoutes } = useLastMileGeo({ date, region: filters.region, enabled: mapOpen, runs, tripCount: trips.length });
+  const { geo, geoPoints, jobRefs, jobGeo, jobPoints, mapPins, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate, lorryRoutes } = useLastMileGeo({ date, region: filters.region, enabled: mapOpen, runs, tripCount: trips.length });
   const mapTotals = useMemo(() => geoTotals(geoPoints), [geoPoints]);
   const zonePoints = useMemo(() => {
     const regionOf = new Map(dayDocs.map((d) => [d.soDocNo, d.region] as const));
@@ -358,6 +371,7 @@ export function FleetDay() {
 
   const fleetSplit = fleetSplitOf(runsByGps);
   const attention = attentionRowsOf(runs, atRisk);
+  const progressRows = progressRowsOf(runsByGps, platekey, colorForPlate);
   const availability = availabilityOf({ runs, trips, drivers, helpers, leave: leave.data, date });
 
   const lorryCards = query.isLoading ? (
@@ -413,14 +427,15 @@ export function FleetDay() {
           statusByRef={statusByRef}
           routeStopRings
           fleetLook
-          mapHeight={520}
+          lorryList={false}
+          mapHeight={boardMapHeight(sidePx)}
           vehicles={vehicles}
           onVehicleClick={(v) => { if (v.lorryId) navigate(`/fleet-health/${v.lorryId}`); }}
           actualPathByRoute={actualPathByRoute}
           followVehicleKey={playback.playing ? replayLorryId : null}
           deliveredAtByRef={deliveredAtByRef}
           arrivalByRef={arrivalByRef}
-          belowMap={replayLorryId && replayFixes.length > 0 ? (
+          aboveMap={replayLorryId && replayFixes.length > 0 ? (
             <div className="space-y-1">
               <span className="text-[11.5px] font-semibold text-ink-secondary">Replay {replayPlate}</span>
               <PlaybackBar p={playback} count={replayFixes.length} />
@@ -491,7 +506,7 @@ export function FleetDay() {
         <>
           <div className={cn('grid gap-4', mapOpen && 'lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start')}>
             {mapBlock}
-            <div className={cn('grid gap-4', !mapOpen && 'md:grid-cols-2')}>
+            <div ref={sideRef} className={cn('grid gap-4', !mapOpen && 'md:grid-cols-2')}>
               <BoardPanel
                 title="Today"
                 count={null}
@@ -502,6 +517,14 @@ export function FleetDay() {
               </BoardPanel>
               <BoardPanel title="Fleet status" count={null} tone="default" right={null}>
                 <FleetRing split={fleetSplit} />
+              </BoardPanel>
+              <BoardPanel title="Needs attention" count={attention.length} tone="err" right={null}>
+                <div className="max-h-[240px] overflow-y-auto">
+                  <AttentionList rows={attention} onOpen={(d) => { setSelected(d); mapBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
+                </div>
+              </BoardPanel>
+              <BoardPanel title="Lorry progress" count={progressRows.length} tone="default" right={null}>
+                <LorryProgressList rows={progressRows} focusedKey={focusedPlate} onPick={toggleFocus} />
               </BoardPanel>
             </div>
           </div>
@@ -529,10 +552,6 @@ export function FleetDay() {
               <AvailableList data={availability} />
             </BoardPanel>
           </div>
-
-          <BoardPanel title="Needs attention" count={attention.length} tone="err" right={null}>
-            <AttentionList rows={attention} onOpen={(d) => { setSelected(d); mapBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
-          </BoardPanel>
 
           <PackingListsSection
             date={date}
