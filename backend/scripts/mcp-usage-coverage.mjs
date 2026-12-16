@@ -10,9 +10,10 @@
 // and its tier, and three lists print:
 //
 //   1. used often, and the AI can do it (a normal / high route);
-//   2. used often, but every matching route is tier never and NOT for a hard rule (delete, sign-in,
-//      passwords, PINs, 2FA, tokens and public links, devices, file upload, the AI's own switches,
-//      who-may-do-what, staff accounts, payment details): candidates to open up, with the catalog's reason;
+//   2. used often, but every matching route is tier never and NOT for a hard rule, told first by the route's
+//      method and path (DELETE, sign-in, passwords, PINs, 2FA, tokens and public links, devices, uploads, the
+//      AI's own switches, roles and users, bank and payment details, sends and mail, share links), then by
+//      the catalog's reason: candidates to open up, with that reason;
 //   3. used, but no catalog route matches (a write made outside an API route, or a name the catalog does not use).
 //
 // Counts only: the output carries module names, actions and numbers, never a document, a person or an
@@ -23,7 +24,14 @@ import { fileURLToPath } from "node:url";
 const CATALOG = JSON.parse(readFileSync(new URL("../src/services/mcp-write-catalog.json", import.meta.url), "utf8"));
 
 export const HARD_RULE =
-  /(delete|hard-delete|sign-in|sign-out|session|password|\bpin\b|two-factor|token|public|portal|webhook|device|beacon|file upload|binary|ai agents|ai connector|who may do what|staff accounts|account invitation|payment details|share link|machine-to-machine|mail server)/i;
+  /(delete|hard-delete|sign-in|sign-out|session|password|\bpin\b|two-factor|token|public|portal|webhook|device|beacon|file upload|binary|ai agents|ai connector|who may do what|staff accounts|account invitation|payment details|\bbank\b|outside the company|outside guests|sends? (an )?e-?mail|by e-?mail|notif|cashiers?|replaces .*(whole|wholesale|every)|share link|machine-to-machine|mail server)/i;
+
+/** A hard rule read from the route itself (method and path), so a reworded catalog reason cannot turn it into a candidate. */
+export const HARD_PATH =
+  /\/(auth|login|logout|sign-?in|sign-?out|sessions?|password[\w-]*|pins?|2fa|totp|two-factor|tokens?|public|portal|webhooks?|devices?|pair[\w-]*|uploads?|attachments?|files?|mcp|mcp-admin|ai-connector|agents?|roles?|permissions|page-access|positions?|users|invite[\w-]*|branding|bank[\w-]*|send[\w-]*|e?mails?|share[\w-]*|links?)(\/|$)/i;
+
+/** Whether a catalog route is closed for good: DELETE, a hard-rule path, or a hard-rule reason. */
+export const hardRule = (r) => r.method === "DELETE" || HARD_PATH.test(r.path ?? "") || HARD_RULE.test(r.reason ?? "");
 
 const VERB_ALIAS = { created: "create", add: "create", added: "create", insert: "create", updated: "update", edit: "update", edited: "update", changed: "update", deleted: "delete", removed: "delete" };
 
@@ -102,7 +110,7 @@ export function coverage(rows, { min = 5, routes = CATALOG.routes } = {}) {
       aiCan.push({ ...entry, tier: best.tier, route: `${best.method} ${best.path}` });
       continue;
     }
-    const soft = found.filter((r) => !HARD_RULE.test(r.reason ?? ""));
+    const soft = found.filter((r) => !hardRule(r));
     if (soft.length) openUp.push({ ...entry, routes: soft.slice(0, 3).map((r) => `${r.method} ${r.path}: ${r.reason}`) });
   }
   return { min, aiCan, openUp, noRoute };
