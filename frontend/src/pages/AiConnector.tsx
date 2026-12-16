@@ -454,7 +454,8 @@ function Permissions({ ov, reload }: { ov: Overview; reload: () => void }) {
     try {
       const r = await api.post<{ data: { changed: number; plan: Plan } }>("/api/mcp-admin/admin/switch-plan", body);
       setPlan(r.data.plan);
-      setDone(`${what}${r.data.changed ? "" : " (no change)"}`);
+      const mainTurnedOn = !!plan && !plan.main && r.data.plan.main && body.main === undefined;
+      setDone(`${what}${r.data.changed ? "" : " (no change)"}${mainTurnedOn ? ". The main switch is now on: the AI may propose changes in the modules allowed." : ""}`);
       reload();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));

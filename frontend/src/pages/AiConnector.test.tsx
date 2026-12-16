@@ -163,9 +163,10 @@ describe("AI Connector tabs (as in Hookka: Overview / Approvals / Activity / AI 
     api.get.mockImplementation(async (path: string, opts?: unknown) => (path === "/api/mcp-admin/admin/switch-plan" ? { data: plan } : base?.(path, opts)));
     api.post.mockImplementation(async () => ({ data: { changed: 1, plan: { ...plan, main: true, preset: "custom" } } }));
     render(page("/ai-connector?tab=permissions"));
+    expect(await screen.findByText(/The main switch is off\. Everyday and Full access also turn it/)).toBeTruthy();
     fireEvent.click((await screen.findAllByRole("button", { name: "Normal" }))[0]);
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/admin/switch-plan", { switches: [{ module: "sales-orders", normal: true, high: false }] }));
-    expect(await screen.findByText("Sales orders: Normal")).toBeTruthy();
+    expect(await screen.findByText(/^Sales orders: Normal\. The main switch is now on/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Full access/ }));
     expect(api.post).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Yes, turn on all" }));

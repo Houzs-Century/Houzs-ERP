@@ -120,7 +120,12 @@ export function SwitchPlan({ plan, busy, onApply, onPreset, onMain }: { plan: Pl
     <div className="flex flex-col gap-4">
       <section className="rounded-xl border border-border bg-surface p-4 sm:p-5" aria-labelledby="ai-presets">
         <h2 id="ai-presets" className="text-base font-semibold text-ink">One-tap setup</h2>
-        <p className="mb-3 text-[13px] text-ink-secondary">Pick a level for every module at once. You can still fine-tune below. Everyday and Full access also turn the main switch on.</p>
+        <p className="mb-3 text-[13px] text-ink-secondary">Pick a level for every module at once. You can still fine-tune below.</p>
+        {!plan.main && (
+          <p role="note" className="mb-3 rounded-lg border border-border bg-surface-2 px-3 py-2 text-[13px] text-ink">
+            The main switch is off. Everyday and Full access also turn it <b>on</b>; Read-only leaves it as it is.
+          </p>
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {PRESETS.map((p) => {
             const sel = plan.preset === p.key;
