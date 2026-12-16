@@ -21,6 +21,7 @@ function diningTables() {
     so('SO-DIN-SOFA', 'CONFIRMED', '2026-11-22'),
     so('SO-DIN-CXL', 'CONFIRMED', '2026-11-23'),
     so('SO-DIN-DONE', 'DELIVERED', '2026-11-05'),
+    so('SO-DIN-CASE', 'DELIVERED', '2026-11-06'),
     so('SO-DIN-CO2', 'CONFIRMED', '2026-11-20', { company_id: 2 }),
   );
   t.mfg_sales_order_items!.push(
@@ -29,6 +30,7 @@ function diningTables() {
     groupLine('SO-DIN-SOFA', 1, 'dining'), groupLine('SO-DIN-SOFA', 2, 'sofa'),
     groupLine('SO-DIN-CXL', 1, 'dining', true), groupLine('SO-DIN-CXL', 2, 'sofa'),
     groupLine('SO-DIN-DONE', 1, 'dining'),
+    groupLine('SO-DIN-CASE', 1, 'Dining'), groupLine('SO-DIN-CASE', 2, 'Accessory'),
     groupLine('SO-DIN-CO2', 1, 'dining'),
   );
   return t;
@@ -54,7 +56,7 @@ describe('Delivery Planning DINING bucket (owner 2026-12-16)', () => {
 
   it('the DINING filter returns exactly the dining rows of the caller\'s companies and its counts match them', async () => {
     const b = await board('?region=DINING&state=ALL');
-    expect(b.orders.map((o) => o.so_doc_no).sort()).toEqual(['SO-DIN-DONE', 'SO-DIN-ONLY', 'SO-DIN-SOFA', 'SO-DIN-SVC']);
+    expect(b.orders.map((o) => o.so_doc_no).sort()).toEqual(['SO-DIN-CASE', 'SO-DIN-DONE', 'SO-DIN-ONLY', 'SO-DIN-SOFA', 'SO-DIN-SVC']);
     expect(b.counts.ALL).toBe(b.orders.length);
   });
 
@@ -68,7 +70,7 @@ describe('Delivery Planning DINING bucket (owner 2026-12-16)', () => {
     expect(new Set(soDocs).size).toBe(soDocs.length);
   });
 
-  it('a set-aside Delivered dining SO is counted under DINING, not its state chip', async () => {
+  it('a set-aside Delivered dining SO, any item_group spelling, is counted under DINING, not its state chip', async () => {
     const r = await runBoard(deliveryPlanningBoardHandler, 'office', '?counts_only=1&state=OPEN', null, diningTables());
     const byRegion = (r.body as unknown as Body).counts_by_region!;
     const full = await board('?region=DINING&state=DELIVERED');
