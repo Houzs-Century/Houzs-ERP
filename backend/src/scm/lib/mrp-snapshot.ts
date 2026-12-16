@@ -213,14 +213,17 @@ export async function touchListSnapshot(sb: Sb, bucket: R2Bucket | null, company
 
 export const MRP_CHANGE_GATE_KEY = 'cron-gate:mrp-snapshot:v2';
 
-/** The scm tables computeMrp's default view is built from (routes/mrp.ts, lib/mrp-delivered.ts,
-    lib/mrp-pco-incoming.ts), embeds included. A write to any other table leaves the result
-    as it was, so the gate does not count it. */
+/** The scm tables computeMrp's default view is built from (routes/mrp.ts and the loaders it calls in
+    lib/mrp-delivered.ts, lib/mrp-pco-incoming.ts, lib/unowned-incoming-cover.ts, lib/dead-stock-tags.ts,
+    lib/hard-bound-batch-binding.ts), embeds included. A write to any other table leaves the result as it
+    was, so the gate does not count it. */
 export const MRP_GATE_TABLES: readonly string[] = [
   'mfg_sales_orders', 'mfg_sales_order_items', 'delivery_orders', 'delivery_order_items',
-  'purchase_orders', 'purchase_order_items', 'purchase_consignment_orders', 'purchase_consignment_order_items',
-  'inventory_balances', 'mfg_products', 'suppliers', 'warehouses', 'state_warehouse_mappings',
-  'mrp_category_lead_times', 'mrp_supplier_category_lead_times', 'fabric_trackings',
+  'purchase_orders', 'purchase_order_items', 'purchase_order_item_allocations',
+  'purchase_consignment_orders', 'purchase_consignment_order_items',
+  'grns', 'grn_items', 'inventory_balances', 'inventory_lots',
+  'mfg_products', 'suppliers', 'warehouses', 'warehouse_racks', 'state_warehouse_mappings',
+  'mrp_category_lead_times', 'mrp_supplier_category_lead_times', 'fabric_trackings', 'dead_stock_tags',
 ];
 
 /**

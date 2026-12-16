@@ -131,17 +131,24 @@ describe('the planning crons count only the tables their report is built from', 
 
 /* The gate list is the promise that a kept copy is still right, so a read added
    to a job's path without its table on the list would serve a stale report for
-   up to CHANGE_GATE_MAX_SKIP_SECONDS. These files are the whole read path. */
+   up to CHANGE_GATE_MAX_SKIP_SECONDS. These files are the whole read path.
+   lib/so-stock-allocation.ts is left out on purpose: routes/mrp.ts imports only
+   its predicates (freeStockNeedsDs, isBoundLineForCompany, isOwnPoOnlyLine), and
+   counting the tables its other exports read would put the allocation lock and
+   the SO audit log — both written all day — back in the gate. */
 const READ_PATHS: Record<string, { tables: readonly string[]; files: readonly string[]; views: Record<string, readonly string[]> }> = {
   'mrp-snapshot': {
     tables: MRP_GATE_TABLES,
-    files: ['src/scm/routes/mrp.ts', 'src/scm/lib/mrp-delivered.ts', 'src/scm/lib/mrp-pco-incoming.ts'],
-    views: {},
+    files: [
+      'src/scm/routes/mrp.ts', 'src/scm/lib/mrp-delivered.ts', 'src/scm/lib/mrp-pco-incoming.ts',
+      'src/scm/lib/unowned-incoming-cover.ts', 'src/scm/lib/dead-stock-tags.ts', 'src/scm/lib/hard-bound-batch-binding.ts',
+    ],
+    views: { v_inventory_lots_open: ['inventory_lots', 'warehouses'] },
   },
   'procurement-overview': {
     tables: PROCOV_GATE_TABLES,
-    files: ['src/scm/routes/procurement-overview.ts', 'src/scm/lib/open-demand.ts', 'src/scm/lib/receipt-so-assignment.ts'],
-    views: { v_inventory_value: ['inventory_lots', 'warehouses'] },
+    files: ['src/scm/routes/procurement-overview.ts', 'src/scm/lib/open-demand.ts', 'src/scm/lib/receipt-so-assignment.ts', 'src/scm/lib/ds-held-goods.ts'],
+    views: { v_inventory_value: ['inventory_lots', 'warehouses'], v_inventory_lots_open: ['inventory_lots', 'warehouses'] },
   },
 };
 

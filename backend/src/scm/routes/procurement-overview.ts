@@ -71,16 +71,17 @@ export const scoreWindowFrom = (today: string) => new Date(Date.parse(`${today}T
 export const PROCOV_HARD_SECONDS = 2 * 60 * 60;
 export const PROCOV_CHANGE_GATE_KEY = 'cron-gate:procurement-overview:v2';
 
-/** The scm tables the report is built from (this file, lib/open-demand.ts, lib/receipt-so-assignment.ts),
-    embeds included and v_inventory_value as its own base tables. A write to any other table leaves the
-    report as it was, so the gate does not count it. dead_stock_seen is written by this job, not read into
-    the report, so counting it would make every run trigger the next. */
+/** The scm tables the report is built from (this file, lib/open-demand.ts, lib/receipt-so-assignment.ts,
+    lib/ds-held-goods.ts), embeds included and the inventory views as their own base tables. A write to any
+    other table leaves the report as it was, so the gate does not count it. dead_stock_seen is written by
+    this job, not read into the report, so counting it would make every run trigger the next. */
 export const PROCOV_GATE_TABLES: readonly string[] = [
-  'purchase_orders', 'purchase_order_items', 'purchase_invoices', 'purchase_invoice_items',
+  'purchase_orders', 'purchase_order_items', 'purchase_order_item_allocations',
+  'purchase_invoices', 'purchase_invoice_items',
   'grns', 'grn_items', 'po_receipt_so_assignments',
   'mfg_sales_orders', 'mfg_sales_order_items', 'delivery_orders', 'delivery_order_items',
   'inventory_movements', 'inventory_lots', 'warehouses', 'suppliers', 'mfg_products',
-  'mrp_category_lead_times',
+  'mrp_category_lead_times', 'dead_stock_tags',
 ];
 /** One company's stock movements as the cron last read them, kept with the table's change counter at that read (Supabase egress, 3 Dec 2026). */
 export const procurementMovesCacheKey = (companyId: number) => `cron-cache:procurement-overview:moves:v1:${companyId}`;
