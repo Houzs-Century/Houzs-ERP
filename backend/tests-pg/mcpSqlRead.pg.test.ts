@@ -134,13 +134,12 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
   test('round 3: a REPLICATION role cannot create, copy or drop a slot or a replication origin through sqlRead (review 2026-12-17)', async () => {
     const role = 'zztest_mcp_repl';
     await admin.unsafe(`DROP ROLE IF EXISTS ${role}`);
-    await admin.unsafe(`CREATE ROLE ${role} LOGIN REPLICATION NOSUPERUSER`);
+    await admin.unsafe(`CREATE ROLE ${role} NOLOGIN REPLICATION NOSUPERUSER`);
     await admin.unsafe(`GRANT USAGE ON SCHEMA ${SCHEMA} TO ${role}; GRANT SELECT ON ${SCHEMA}.zz_docs TO ${role}`);
-    const u = new URL(url);
-    u.username = role;
-    u.password = '';
-    const repl = postgres(u.toString(), { max: 1, prepare: false, onnotice: () => {}, connection: { search_path: SCHEMA } });
+    const repl = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connection: { search_path: SCHEMA } });
     try {
+      await repl.unsafe(`SET ROLE ${role}`);
+      expect((await repl.unsafe('SELECT current_user AS u, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS su, (SELECT rolreplication FROM pg_roles WHERE rolname = current_user) AS rep'))[0]).toEqual({ u: role, su: false, rep: true });
       for (const q of [
         "SELECT * FROM pg_create_physical_replication_slot('zztest_slot', true)",
         "SELECT * FROM pg_create_logical_replication_slot('zztest_slot_l', 'test_decoding')",
