@@ -1361,7 +1361,8 @@ deliveryPlanning.post('/assr/:id/legs', async (c) => {
   return c.json({ ok: true, leg: created }, 201);
 });
 
-deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
+/** The one door that moves a delivery: the board's schedule PATCH, also called by the 3PL pages (services/threepl/set-date.ts). */
+export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variables: Variables }, '/:type/:id/schedule'>) => {
   const type = c.req.param('type').toLowerCase();
   const id = c.req.param('id');
   if (type !== 'so' && type !== 'do' && type !== 'assr' && type !== 'dp') {
@@ -1549,7 +1550,8 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
     : { state: 'NOT_REQUESTED' };
 
   return c.json({ ok: true, [type]: data, ...tripFieldsFor(wiring) });
-});
+};
+deliveryPlanning.patch('/:type/:id/schedule', scheduleDeliveryHandler);
 
 export type TripWiring =
   | { state: 'WIRED'; trip: { id: string; trip_no: string }; stopCreated?: boolean; stopSkippedReason?: string }
