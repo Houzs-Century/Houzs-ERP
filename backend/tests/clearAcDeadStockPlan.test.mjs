@@ -36,13 +36,23 @@ describe("planClearBucket", () => {
     expect(p.n).toBe(0);
   });
 
-  it("keeps the kept piece: a kept opening lot taken first leaves the same count behind", () => {
+  it("refuses when FIFO would take a kept opening lot instead of the approved one", () => {
     const p = planClearBucket({
       lots: [lot("kept", 1, "2023-06-01"), lot("a", 1, "2024-01-01")],
       approved: [{ lotId: "a", clear: 1 }],
       alreadyCleared: false,
     });
-    expect(p).toMatchObject({ status: "CLEAR", n: 1, slices: [{ lotId: "kept", qty: 1 }] });
+    expect(p.status).toBe("SKIP");
+    expect(p.reasons[0]).toMatch(/lot kept, approved 0/);
+  });
+
+  it("refuses when FIFO would take more from an approved lot than approved", () => {
+    const p = planClearBucket({
+      lots: [lot("a", 3, "2023-06-01"), lot("b", 1, "2024-01-01")],
+      approved: [{ lotId: "a", clear: 1 }, { lotId: "b", clear: 1 }],
+      alreadyCleared: false,
+    });
+    expect(p.status).toBe("SKIP");
   });
 
   it("plans nothing on a re-run", () => {

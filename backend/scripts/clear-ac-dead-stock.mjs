@@ -127,7 +127,6 @@ async function applyWarehouse(sql, warehouseId, planned) {
       VALUES (${COMPANY}, ${docNo}, ${warehouseId}, ${notes}, NULL) RETURNING id`;
     const written = [];
     const skipped = [];
-    let lineNo = 0;
     for (const p of planned) {
       const b = live.find((x) => x.item === p.item && x.vk === p.vk);
       if (!b || b.plan.status !== "CLEAR" || b.plan.n !== p.plan.n || JSON.stringify(b.plan.slices) !== JSON.stringify(p.plan.slices)) {
@@ -144,7 +143,7 @@ async function applyWarehouse(sql, warehouseId, planned) {
               FROM scm.inventory_lots l LEFT JOIN scm.mfg_products p ON p.company_id = ${COMPANY} AND p.code = l.item_code
              WHERE l.id = ${b.plan.slices[0].lotId} AND l.company_id = ${COMPANY}`;
           const variants = meta?.variants && typeof meta.variants === "object" && !Array.isArray(meta.variants) ? meta.variants : null;
-          lineNo += 1;
+          const lineNo = written.length + 1;
           await sp`
             INSERT INTO scm.stock_adjustment_lines (stock_adjustment_id, company_id, line_no, item_code, product_name, item_group,
                                                     variants, description2, variant_key, batch_no, qty, unit_cost_sen, reason_code, notes)
@@ -164,7 +163,6 @@ async function applyWarehouse(sql, warehouseId, planned) {
         });
         written.push(b);
       } catch (e) {
-        lineNo -= 1;
         skipped.push({ p, why: e.message });
       }
     }

@@ -5,7 +5,8 @@
  * adjustment OUT of N units in that bucket, and the FIFO trigger consumes the
  * bucket's open lots by received_at, id. So the plan clears a bucket only when
  * the first N units in that order all sit in AutoCount opening lots
- * (AC_CUTOVER) that carry no DS number and no order pin. Anything else is SKIP
+ * (AC_CUTOVER) that carry no DS number and no order pin, and that are on the approved list
+ * (the owner approved lots, not just counts). Anything else is SKIP
  * for manual review, never a partial clear.
  *
  * @param {{ lots: Array<{ id: string, qtyRemaining: number, receivedAt: string, isAc: boolean, isDs: boolean, pinned: boolean }>,
@@ -32,7 +33,9 @@ export function planClearBucket(bucket) {
   if (taken < n) return none('SKIP', [`bucket holds ${taken} open units, plan needs ${n}`]);
   for (const s of slices) {
     const l = byId.get(s.lotId);
+    const ok = bucket.approved.find((a) => a.lotId === s.lotId);
     if (!l.isAc) reasons.push(`FIFO would take ${s.qty} from non-opening lot ${s.lotId}`);
+    else if (!ok || s.qty > ok.clear) reasons.push(`FIFO would take ${s.qty} from lot ${s.lotId}, approved ${ok ? ok.clear : 0}`);
     else if (l.isDs) reasons.push(`FIFO would take ${s.qty} from DS-numbered lot ${s.lotId}`);
     else if (l.pinned) reasons.push(`FIFO would take ${s.qty} from lot ${s.lotId} pinned to a live order`);
   }
