@@ -86,6 +86,7 @@ export const SCM_AREA_MOUNTS: ReadonlyArray<readonly [string, string]> = [
   ["/delivery-amend-reasons/*", "scm.transportation.drivers"],
   ["/delivery-problems/*", "scm.sales.delivery"],
   ["/threepl-companies/*", "scm.transportation.drivers"],
+  ["/threepl-logins/*", "scm.transportation.drivers"],
   ["/saved-locations/*", "scm.transportation.drivers"],
   ["/delivery-zones/*", "scm.transportation.drivers"],
   ["/delivery-rate-cards/*", "scm.transportation.drivers"],
