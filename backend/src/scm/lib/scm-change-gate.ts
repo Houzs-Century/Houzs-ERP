@@ -6,24 +6,19 @@ import type { Env } from '../../types';
 export const CHANGE_GATE_MAX_SKIP_SECONDS = 60 * 60;
 
 /**
- * scm tables whose writes never change an MRP or Procurement Overview result: the
- * tables those jobs write themselves, plus logs, queues and caches written around
- * the clock. GPS fixes and the WhatsApp log were written in every hour of 5 Dec 2026,
- * so with them counted the gate never skipped a run (Supabase egress, 6 Dec 2026).
+ * Inserts + updates + deletes so far on the tables a job's result is built from,
+ * or null when unreadable (the job then refreshes anyway). The list is the job's
+ * own read path, not the whole scm schema: a write to any other table cannot
+ * change the result, so counting it only cost a rebuild (Supabase egress,
+ * 16 Dec 2026). Each job's list is kept honest by tests/cronGateTables.test.ts.
  */
-export const CHANGE_GATE_IGNORED_TABLES = [
-  'mrp_snapshots', 'mrp_list_snapshots', 'stock_allocation_recompute_queue',
-  'lorry_positions', 'wa_message_log', 'geocode_cache', 'venture_portal_outbox', 'pending_slip_uploads',
-  'mrp_line_supplier_picks', 'consignment_supplier_billings',
-] as const;
-
-async function readScmChangeCounter(env: Env): Promise<string | null> {
+async function readScmChangeCounter(env: Env, tables: readonly string[]): Promise<string | null> {
   try {
     const row = await getDb(env).get<{ changes: string | null }>(sql`
       SELECT sum(n_tup_ins + n_tup_upd + n_tup_del)::text AS changes
       FROM pg_stat_user_tables
       WHERE schemaname = 'scm'
-        AND relname NOT IN (${sql.join(CHANGE_GATE_IGNORED_TABLES.map((t) => sql`${t}`), sql`, `)})`);
+        AND relname IN (${sql.join(tables.map((t) => sql`${t}`), sql`, `)})`);
     return row.changes;
   } catch (e) {
     console.warn('[scm-change-gate] counter read failed; refreshing anyway:', e instanceof Error ? e.message : e);
@@ -57,9 +52,9 @@ async function rememberInputs(kv: KVNamespace | undefined, key: string, fingerpr
 
 /**
  * Run a scheduled refresh, telling it whether its inputs are unchanged since its
- * last full run (same `extra` and same scm change counter, under the max skip age).
- * The counter is inserts + updates + deletes on every scm table except the ones
- * the refresh jobs write themselves, so a refresh does not trigger the next one.
+ * last full run (same `extra` and same change counter over `tables`, under the max
+ * skip age). `tables` are the scm tables the refresh reads; the tables it writes
+ * itself stay off the list, so a refresh does not trigger the next one.
  * `refresh` returns true when every part succeeded; only then is the fingerprint,
  * read BEFORE the refresh, stored, so a write during the refresh still triggers
  * the next one. No counter or no KV: `unchanged` is always false.
@@ -67,11 +62,12 @@ async function rememberInputs(kv: KVNamespace | undefined, key: string, fingerpr
 export async function refreshUnlessUnchanged(
   env: Env,
   key: string,
+  tables: readonly string[],
   extra: string,
   refresh: (unchanged: boolean) => Promise<boolean>,
 ): Promise<void> {
   const kv = env.SESSION_CACHE;
-  const counter = await readScmChangeCounter(env);
+  const counter = await readScmChangeCounter(env, tables);
   const fingerprint = counter === null ? null : `${counter}|${extra}`;
   const unchanged = await inputsUnchanged(kv, key, fingerprint);
   if (await refresh(unchanged) && !unchanged) await rememberInputs(kv, key, fingerprint);

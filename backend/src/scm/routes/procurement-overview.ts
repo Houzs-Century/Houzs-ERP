@@ -67,7 +67,19 @@ export const PROCOV_SOFT_SECONDS = (OFFICE_HOURS_REFRESH_MIN + 5) * 60;
 /** The supplier score's window, the same 90 days the page asks for (SupplierScorecard). */
 export const scoreWindowFrom = (today: string) => new Date(Date.parse(`${today}T00:00:00Z`) - 89 * 86400000).toISOString().slice(0, 10);
 export const PROCOV_HARD_SECONDS = 2 * 60 * 60;
-export const PROCOV_CHANGE_GATE_KEY = 'cron-gate:procurement-overview:v1';
+export const PROCOV_CHANGE_GATE_KEY = 'cron-gate:procurement-overview:v2';
+
+/** The scm tables the report is built from (this file, lib/open-demand.ts, lib/receipt-so-assignment.ts),
+    embeds included and v_inventory_value as its own base tables. A write to any other table leaves the
+    report as it was, so the gate does not count it. dead_stock_seen is written by this job, not read into
+    the report, so counting it would make every run trigger the next. */
+export const PROCOV_GATE_TABLES: readonly string[] = [
+  'purchase_orders', 'purchase_order_items', 'purchase_invoices', 'purchase_invoice_items',
+  'grns', 'grn_items', 'po_receipt_so_assignments',
+  'mfg_sales_orders', 'mfg_sales_order_items', 'delivery_orders', 'delivery_order_items',
+  'inventory_movements', 'inventory_lots', 'warehouses', 'suppliers', 'mfg_products',
+  'mrp_category_lead_times',
+];
 /** One company's stock movements as the cron last read them, kept with the table's change counter at that read (Supabase egress, 3 Dec 2026). */
 export const procurementMovesCacheKey = (companyId: number) => `cron-cache:procurement-overview:moves:v1:${companyId}`;
 const sharedReadKey = (key: string, to: string) => `${key}|${to}`;
@@ -135,7 +147,8 @@ procurementOverview.get('/stock-health', async (c) => {
  * supplier score: the last 90 days to today, owner 2026-11-01) for
  * each live company and store them, so a viewer is served without waiting.
  * One company / view at a time; a failure is logged and the stale copy stays.
- * When no scm row changed since the last full run (under an hour ago), each
+ * When no row of a table the report is built from (PROCOV_GATE_TABLES) changed since
+ * the last full run (under an hour ago), each
  * stored copy is re-stored as is instead of rebuilt (Supabase egress, 2 Dec 2026).
  * A rebuild re-reads stock movements only when that table changed since the kept copy.
  */
@@ -150,7 +163,7 @@ export async function refreshProcurementOverviewSnapshots(env: WorkerEnv, today:
     procurementOverviewParams((k) => (k === 'from' ? scoreWindowFrom(today) : k === 'to' || k === 'dueTo' ? today : undefined), today),
   ];
   const sb = getSupabaseService(env);
-  await refreshUnlessUnchanged(env, PROCOV_CHANGE_GATE_KEY, today, async (unchanged) => {
+  await refreshUnlessUnchanged(env, PROCOV_CHANGE_GATE_KEY, PROCOV_GATE_TABLES, today, async (unchanged) => {
     let allOk = true;
     const movesCounter = await readScmTableChangeCounter(env, 'inventory_movements');
     for (const companyId of MRP_REFRESH_COMPANY_IDS) {
