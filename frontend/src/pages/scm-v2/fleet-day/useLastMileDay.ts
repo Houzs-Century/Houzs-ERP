@@ -15,7 +15,7 @@ import { useDrivers } from '../../../vendor/scm/lib/drivers-queries';
 import { useLorries, lorryTrackOnceQuery } from '../../../vendor/scm/lib/lorries-queries';
 import { useJobProgressMap } from '../../../vendor/scm/lib/job-progress-queries';
 import { buildLorryCards, buildLorryRoutes, noTripLorryColors, platekey, type LorryRun } from './board-data';
-import { gpsLeftAt } from './control-room';
+import { gpsLeftAt, jobTitleOf } from './control-room';
 
 /** The day's lorry runs, drops and counts for Last Mile, from the same feeds on the desktop board and on a phone. */
 export function useLastMileDay(date: string, warehouseId: string) {
@@ -68,7 +68,10 @@ export function useLastMileGeo(input: { date: string; region: string; enabled: b
   const jobRefs = useMemo(() => runs.flatMap((r) => r.docs).filter((d) => d.rowType !== 'so').map((d) => d.soDocNo), [runs]);
   const jobGeo = useJobGeo(jobRefs, enabled);
   const jobPoints = useMemo(() => jobGeo.data?.points ?? [], [jobGeo.data?.points]);
-  const mapPins = useMemo(() => [...pinsFromGeoPoints(geoPoints), ...pinsFromJobPoints(jobPoints)], [geoPoints, jobPoints]);
+  const mapPins = useMemo(() => {
+    const titles = new Map(runs.flatMap((r) => r.docs).map((d) => [d.soDocNo, jobTitleOf(d)] as const));
+    return [...pinsFromGeoPoints(geoPoints), ...pinsFromJobPoints(jobPoints, (ref) => titles.get(ref) ?? null)];
+  }, [geoPoints, jobPoints, runs]);
   const pointByRef = useMemo(() => {
     const m = new Map<string, MapLatLng>();
     for (const p of geoPoints) m.set(p.ref, { lat: p.lat, lng: p.lng });
