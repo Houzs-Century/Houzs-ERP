@@ -29,6 +29,10 @@ export type CatalogRoute = {
   inList?: { key: string; id?: string; param?: string; show: string[] };
   newLists?: string[];
   requireAll?: Record<string, string[]>;
+  types?: Record<string, string>;
+  inputLists?: string[];
+  requireKeys?: string[];
+  keepAsBefore?: Record<string, string>;
 };
 
 /** The reviewed checks in mcp-route-reviews.ts a route runs at propose and again at confirm (owner 2026-12-15). */
