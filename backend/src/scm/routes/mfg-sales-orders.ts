@@ -114,7 +114,7 @@ import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
-import { isCostPctBp, lineCostAtPctSen, productCostPctBp, unitCostAtPctSen } from '../lib/so-line-cost-pct';
+import { isCostPctBp, lineCostAtPctSen, pctLineCostSen, productCostPctBp, typedCostSenOf, unitCostAtPctSen } from '../lib/so-line-cost-pct';
 import { openDirectChangeWindow, productChangeWindow } from '../lib/so-product-change-record';
 import { recostSofaSetsAfterWrite, sofaModelOf } from '../lib/so-set-change-cost';
 import { supabaseAuth } from '../middleware/auth';
@@ -5060,14 +5060,14 @@ mfgSalesOrders.patch('/:docNo', patchMfgSalesOrderHeaderHandler);
 
 export async function recomputeTotals(sb: any, docNo: string, c: any) {
   const { data: items, error: itemsErr } = await sb.from('mfg_sales_order_items')
-    .select('id, item_code, item_group, variants, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day, cost_pct_bp')
+    .select('id, item_code, item_group, variants, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day, cost_pct_bp, cost_typed_sen')
     .eq('doc_no', docNo).eq('cancelled', false);
   if (itemsErr) {
     /* eslint-disable-next-line no-console */
     console.error('[so-recompute] item read failed — header left unchanged:', docNo, itemsErr.message);
     return;
   }
-  type Row = { id: string; item_code: string; item_group: string; variants: Record<string, unknown> | null; qty: number; total_sen: number; line_cost_sen: number; line_margin_sen: number | null; set_cost_day?: string | null; cost_pct_bp?: number | null };
+  type Row = { id: string; item_code: string; item_group: string; variants: Record<string, unknown> | null; qty: number; total_sen: number; line_cost_sen: number; line_margin_sen: number | null; set_cost_day?: string | null; cost_pct_bp?: number | null; cost_typed_sen?: number | null };
   const rows = (items ?? []) as Row[];
 
   const ruleTwoSets = new Set(rows.filter((r) => r.set_cost_day).map((r) => sofaModelOf(r.item_code)));
@@ -5132,7 +5132,7 @@ export async function recomputeTotals(sb: any, docNo: string, c: any) {
 
   for (const it of rows) {
     if (!isCostPctBp(it.cost_pct_bp)) continue;
-    const pctLineCost = lineCostAtPctSen(it.total_sen || 0, it.cost_pct_bp);
+    const pctLineCost = pctLineCostSen(typedCostSenOf(it.cost_typed_sen), it.total_sen || 0, it.cost_pct_bp);
     if (Number(it.line_cost_sen) === pctLineCost) continue;
     const { error: pctErr } = await scopeToCompany(
       sb.from('mfg_sales_order_items').update({
@@ -5877,7 +5877,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeSoItemToDocument(
     sb.from('mfg_sales_order_items')
-      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled, warehouse_id, line_delivery_date, line_delivery_date_overridden'),
+      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, cost_typed_sen, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled, warehouse_id, line_delivery_date, line_delivery_date_overridden'),
     docNo,
     itemId,
   ).maybeSingle();
@@ -6075,7 +6075,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   /* The total floor that stood here (Loo 2026-06-11) is GONE — owner ruling,
      relayed 2026-08-18: a POS caller may lower a line. `posTablet` still gates
      the pricing_drift check below, which is a different rule and stays. */
-  const { unitCost, lineCost, costDay, later: laterChange, changeDay, costPctBp } = await priceLineEdit(sb, c, docNo, {
+  const { unitCost, lineCost, costDay, later: laterChange, changeDay, costPctBp, typedWrite } = await priceLineEdit(sb, c, docNo, {
     prev, explicitUnitCostSen: it.unitCostSen !== undefined ? Number(it.unitCostSen) : 0,
     newItemCode: it.itemCode !== undefined ? String(it.itemCode ?? '') : null,
     qty, unit, discount, itemCodeAfter, itemGroupAfter, variantsAfter: variantsAfter ?? null, recomputed: recomputedPatch,
@@ -6085,7 +6085,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const updates: Record<string, unknown> = {
     qty, unit_price_sen: unit, discount_sen: discount, unit_cost_sen: unitCost,
     total_sen: lineTotal, total_inc_sen: lineTotal, balance_sen: lineTotal,
-    line_cost_sen: lineCost, line_margin_sen: lineTotal - lineCost, cost_pct_bp: costPctBp,
+    line_cost_sen: lineCost, line_margin_sen: lineTotal - lineCost, cost_pct_bp: costPctBp, ...typedWrite,
     ...(costDay ? { cost_day: costDay } : {}),
   };
   if (recomputedPatch) {
@@ -6803,7 +6803,7 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
     unit_cost_sen: newCost,
     line_cost_sen: newLineCost,
     line_margin_sen: newTotal - newLineCost,
-    cost_pct_bp: swapPctBp,
+    cost_pct_bp: swapPctBp, cost_typed_sen: null,
     divan_price_sen: 0,
     leg_price_sen: 0,
     special_order_price_sen: 0,
