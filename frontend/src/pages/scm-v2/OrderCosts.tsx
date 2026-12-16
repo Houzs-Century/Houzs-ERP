@@ -56,7 +56,7 @@ export const OrderCostsTab = () => {
     },
     { key: 'so_date', label: 'Date', width: '104px', getValue: (row) => row.soDate, exportValue: (row) => row.soDate, render: (row) => fmtDate(row.soDate) },
     {
-      key: 'selling', label: 'Selling', align: 'right', width: '116px', getValue: (row) => row.sellingSen / 100, exportFormat: 'money',
+      key: 'selling_amount', label: 'Selling', align: 'right', width: '116px', getValue: (row) => row.sellingSen / 100, exportFormat: 'money',
       render: (row) => <span className={s.num}>{fmtSenPlain(row.sellingSen)}</span>,
       total: (rows) => <span className={s.strong}>{fmtSenPlain(totalsOf(rows).sellingSen)}</span>,
     },
@@ -83,7 +83,7 @@ export const OrderCostsTab = () => {
       total: (rows) => <span className={s.strong}>{fmtSenPlain(totalsOf(rows).costSen)}</span>,
     },
     {
-      key: 'pct_of_selling', label: '% of selling', align: 'right', width: '120px', getValue: (row) => pctOfSelling(row.costSen, row.sellingSen),
+      key: 'cost_pct_of_selling', label: '% of selling', align: 'right', width: '120px', getValue: (row) => pctOfSelling(row.costSen, row.sellingSen),
       exportValue: (row) => fmtPct(pctOfSelling(row.costSen, row.sellingSen)),
       render: (row) => <span className={s.num}>{fmtPct(shownPct(row))}</span>,
       total: (rows) => <span className={s.strong}>{fmtPct(totalsOf(rows).pct)}</span>,

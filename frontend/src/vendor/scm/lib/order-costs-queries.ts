@@ -43,7 +43,7 @@ export const useSaveOrderCost = () => {
         ...d, rows: d.rows.map((r) => (r.itemId === itemId ? { ...r, costSen, pctBp, source } : r)),
       });
       invalidateSoLists(qc);
-      for (const queryKey of [['mfg-sales-order-detail', docNo], ['mfg-sales-order-audit-log', docNo], ['product-profit'], ['product-changes']]) {
+      for (const queryKey of [['mfg-sales-order-detail', docNo], ['mfg-sales-order-audit-log', docNo], ['product-profit'], ['product-changes'], ['acc-events', 'departments']]) {
         void qc.invalidateQueries({ queryKey });
       }
     },
