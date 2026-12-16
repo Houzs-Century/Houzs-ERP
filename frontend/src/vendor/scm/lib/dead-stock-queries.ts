@@ -47,7 +47,8 @@ export type DeadWhy = { cause: string; docs: WhyDoc[] };
 export type WantedLine = { soItemId: string; soDocNo: string; warehouseId: string | null; deliveryDate: string | null; qty: number };
 export type DeadPiecesResult = { pieces: DeadPiece[]; ds: Record<string, { why: DeadWhy[]; wanted: WantedLine[] }> };
 
-const DS_KEY = ['dead-stock'] as const;
+/** Query key root of every Dead & Extra Stock read: invalidate it after a write that numbers or moves pieces. */
+export const DS_KEY = ['dead-stock'] as const;
 
 /** Every DS number of the company, or one document's (`docId`). */
 export function useDsTags(docId: string | null) {
