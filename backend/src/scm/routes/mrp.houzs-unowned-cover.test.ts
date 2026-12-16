@@ -146,11 +146,44 @@ describe('Houzs dining is pure hard binding', () => {
     expect(lineOf(res, 'd')).toMatchObject({ source: 'shortage', stockQty: 0, poNumber: null, shortageQty: 1 });
   });
 
-  test('a Houzs bedframe still takes the same free on-hand stock (soft binding stays)', async () => {
+  test('a Houzs bedframe still takes the same free on-hand stock once it carries a DS number (soft binding stays)', async () => {
     const res = await run(1, {
       so: [soLine('b', 'HC-SO-5', '2027-01-10')],
-      lots: [{ id: 'lot1', warehouse_id: 'KL', item_code: 'CODY-(Q)', variant_key: computeVariantKey('bedframe', RED), batch_no: null, qty_remaining: 3, received_at: '2026-11-01' }],
+      lots: [{ id: 'lot1', warehouse_id: 'KL', item_code: 'CODY-(Q)', variant_key: computeVariantKey('bedframe', RED), batch_no: 'HC-DS001', qty_remaining: 3, received_at: '2026-11-01' }],
     });
+    expect(lineOf(res, 'b')).toMatchObject({ source: 'stock', stockQty: 1, shortageQty: 0 });
+  });
+});
+
+describe('Houzs free on-hand stock covers only with a DS number (owner 2026-12-16)', () => {
+  const freeLot = (batch: string | null, wh = 'KL') => ({ id: `lot-${batch ?? 'none'}-${wh}`, warehouse_id: wh, item_code: 'CODY-(Q)', variant_key: computeVariantKey('bedframe', RED), batch_no: batch, qty_remaining: 1, received_at: '2026-11-01' });
+  test('Houzs free lot without a DS number (un-batched or a stock PO batch) is not cover', async () => {
+    for (const batch of [null, 'HC-PO-STK']) {
+      const res = await run(1, { so: [soLine('b', 'HC-SO-5', '2027-01-10')], lots: [freeLot(batch)] });
+      expect(lineOf(res, 'b')).toMatchObject({ source: 'shortage', stockQty: 0, shortageQty: 1 });
+    }
+  });
+  test('the same lot with a DS number is cover', async () => {
+    const res = await run(1, { so: [soLine('b', 'HC-SO-5', '2027-01-10')], lots: [freeLot('HC-DS007')] });
+    expect(lineOf(res, 'b')).toMatchObject({ source: 'stock', stockQty: 1, shortageQty: 0 });
+  });
+  test('a DS piece goes to the queue-first line of its warehouse only', async () => {
+    const res = await run(1, {
+      so: [soLine('late', 'HC-SO-7', '2027-02-10'), soLine('early', 'HC-SO-6', '2027-01-10')],
+      lots: [freeLot('HC-DS008')],
+    });
+    expect(lineOf(res, 'early')).toMatchObject({ source: 'stock', stockQty: 1 });
+    expect(lineOf(res, 'late')).toMatchObject({ source: 'shortage', stockQty: 0 });
+  });
+  test('a DS piece in another warehouse is not cover', async () => {
+    const res = await run(1, { so: [soLine('b', 'HC-SO-5', '2027-01-10')], lots: [freeLot('HC-DS009', 'BALAKONG')] });
+    expect(lineOf(res, 'b')).toMatchObject({ source: 'shortage', stockQty: 0, shortageQty: 1 });
+  });
+  test('2990: a free lot without a DS number still covers', async () => {
+    const w = world(2, { so: [soLine('b', '2990-SO-5', '2027-01-10')], lots: [freeLot(null)] });
+    const balances = fakeSb({ x: [{ company_id: 2, item_code: 'CODY-(Q)', warehouse_id: 'KL', variant_key: computeVariantKey('bedframe', RED), qty: 1 }] });
+    const sb = { from: (t: string) => (t === 'inventory_balances' ? balances.from('x') : w.from(t)) };
+    const res = await computeMrp(sb as unknown as SbArg, { catFilter: null, whFilter: null, includeUndated: true, companyId: 2, leadBuffers: NO_BUFFERS });
     expect(lineOf(res, 'b')).toMatchObject({ source: 'stock', stockQty: 1, shortageQty: 0 });
   });
 });
@@ -172,5 +205,19 @@ describe('(f) 2990 unchanged', () => {
       po: [poLine('stk', '2990-PO-STK', '2026-12-30', { group: 'dining', code: 'DINING CHAIR', variants: {} })],
     });
     expect(lineOf(res, 'd')).toMatchObject({ source: 'shortage', shortageQty: 1 });
+  });
+
+  test('2990 dining qty cut below its own PO: the open excess stays on that PO, MRP output unchanged (no Houzs qty-cut freeing)', async () => {
+    const dining = { group: 'dining', code: 'DINING CHAIR', variants: {} };
+    const res = await run(2, {
+      code: 'DINING CHAIR', category: 'DINING',
+      so: [soLine('d', '2990-SO-4', '2027-01-10', { ...dining, qty: 1 })],
+      po: [poLine('own', '2990-PO-OWN', '2026-12-30', { ...dining, qty: 3, soItemId: 'd' })],
+    });
+    expect(lineOf(res, 'd')).toMatchObject({ source: 'po', poNumber: '2990-PO-OWN', shortageQty: 0 });
+    const sku = res.skus.find((x) => x.lines.some((l) => l.soItemId === 'd'))!;
+    expect(JSON.stringify(sku)).not.toContain('stockPo');
+    expect(res.skus.flatMap((x) => x.lines).length).toBe(1);
+    expect(sku).toMatchObject({ poOutstanding: 3 });
   });
 });

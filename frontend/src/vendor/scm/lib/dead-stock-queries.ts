@@ -33,6 +33,8 @@ export type DeadPiece = {
   key: string; warehouseId: string; warehouseCode: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
   batchNo: string | null; qty: number; unitCostSen: number | null; receivedAt: string | null; idleDays: number | null;
   racks: string[]; consignment: boolean; acOpening: boolean; noVariant: boolean;
+  /** Houzs: free stock binds to an order only once it has a DS number (owner 2026-12-16). */
+  dsFirst: boolean;
   why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
 };
 

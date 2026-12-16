@@ -13,7 +13,8 @@ import {
   splitSofaCode, sofaHeightKey, effectiveSoDelivery,
   type SofaComboRow, type SofaPriceTier,
 } from '../shared';
-import { findSofaSetSupplierSplits } from '../shared/sofa-set-identity';
+import { findSofaSetSupplierSplits, sofaSetKey } from '../shared/sofa-set-identity';
+import { computeVariantKey, type VariantAttrs } from '../shared';
 import { computeMfgPoUnitCost, type MfgFabricTier, type MaintenanceConfig, type PoPriceMatrix } from '../shared/mfg-pricing';
 import { orderSofaModuleRowsWithinBuilds, sortLinesByStoredLineNo, sortSoLinesByGroupRank } from '../shared/so-line-display';
 import { inPoLineOrder, nextPoLineNo, sortBySourceSoLine, stampPoLineNos } from '../lib/po-line-order';
@@ -57,9 +58,8 @@ import {
 } from '../lib/lead-time';
 import { groupKeyFor } from '../lib/po-grouping';
 import { diningLineNote, diningPoHeaderNotes } from '../lib/po-dining-remark';
-import { coverageMrp } from '../lib/list-mrp-source';
 import { isOwnPoOnlyLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
-import { poCoverByLine, stockPoCoverRefusal, type CoverPick } from '../lib/unowned-incoming-cover';
+import { coverUnownedFromStockPos, loadLiveStockPoSupply, stockPoCoverRefusal, type CoverPick, type UnownedLine } from '../lib/unowned-incoming-cover';
 import { findOverConvertOffender, soLineHeadroom, soLineOverConvertRefusal, type OverConvertOffender, loadBoundOrderedQty, boundAwarePicked, isBoundForCompany } from '../lib/po-over-convert';
 import {
   planAllocationCreate,
@@ -1212,6 +1212,7 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
     for (const r of (rows ?? []) as unknown as SoItem[]) byId.set(r.id, { ...r, so: normSo(r) });
     const boundOrdered = await loadBoundOrderedQty(supabase, activeCompanyId(c) ?? null, [...byId.values()]);
     const coverPicks: CoverPick[] = [];
+    const coverLines: UnownedLine[] = [];
     for (const p of body.picks) {
       const row = byId.get(p.soItemId);
       if (!row) return c.json({ error: 'item_not_found', soItemId: p.soItemId }, 400);
@@ -1233,14 +1234,18 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
       if (activeCompanyId(c) === HARD_BOUND_COMPANY_ID && isBoundForCompany(HARD_BOUND_COMPANY_ID, row)
         && !isOwnPoOnlyLine(HARD_BOUND_COMPANY_ID, row.item_group) && (boundOrdered.get(row.id) ?? 0) <= 0) {
         coverPicks.push({ soItemId: row.id, docNo: row.doc_no, itemCode: row.item_code, qty: p.qty, remaining });
+        coverLines.push({
+          id: row.id, docNo: row.doc_no, deliveryDate: row.line_delivery_date ?? row.so?.customer_delivery_date ?? null, itemCode: row.item_code,
+          variantKey: computeVariantKey(row.item_group ?? null, (row.variants ?? null) as VariantAttrs | null), warehouseId: row.warehouse_id ?? null,
+          need: remaining, onHand: 0, setKey: (row.item_group ?? '').toLowerCase() === 'sofa' ? sofaSetKey(row.doc_no, row.item_code) : null,
+        });
       }
     }
     if (coverPicks.length > 0) {
-      let cover: ReturnType<typeof poCoverByLine>;
+      let cover: Map<string, { qty: number; poNumber: string }>;
       try {
-        const run = await coverageMrp(supabase, c, null, Date.now);
-        const ids = new Set(coverPicks.map((p) => p.soItemId));
-        cover = poCoverByLine([...run.skus.flatMap((k) => k.lines), ...run.sofaSets].filter((l) => ids.has(l.soItemId)));
+        const supply = await loadLiveStockPoSupply(supabase, HARD_BOUND_COMPANY_ID, coverLines.map((l) => l.itemCode));
+        cover = coverUnownedFromStockPos(coverLines, supply);
       } catch (e) {
         return c.json({ error: 'mrp_cover_check_failed', message: 'Could not check whether a stock PO already covers these lines, so no PO was raised. Try again.', reason: String((e as Error).message) }, 503);
       }

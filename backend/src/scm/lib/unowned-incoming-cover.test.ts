@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { coverUnownedFromStockPos, poCoverByLine, stockPoCoverRefusal, type StockPoSupply, type UnownedLine } from './unowned-incoming-cover';
+import { coverUnownedFromStockPos, loadLiveStockPoSupply, stockPoCoverRefusal, type StockPoSupply, type UnownedLine } from './unowned-incoming-cover';
+import { computeVariantKey } from '../shared';
 
 const line = (id: string, over: Partial<UnownedLine> = {}): UnownedLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2027-01-10', itemCode: 'CODY-1A', variantKey: 'fabriccode=red', warehouseId: 'KL', need: 1, onHand: 0, setKey: null, ...over,
@@ -42,19 +43,64 @@ describe('coverUnownedFromStockPos', () => {
   });
 });
 
-describe('POST /from-sos agrees with the stock-PO cover', () => {
-  const cover = poCoverByLine([
-    { soItemId: 'a', qty: 2, stockQty: 0, shortageQty: 1, poNumber: 'HC-PO-STK' },
-    { soItemId: 'short', qty: 1, stockQty: 0, shortageQty: 1, poNumber: null },
-  ]);
-  const pick = (soItemId: string, qty: number) => ({ soItemId, docNo: 'HC-SO-1', itemCode: 'CODY-(Q)', qty, remaining: 2 });
+type Row = Record<string, unknown>;
+const fakeSb = (tables: Record<string, Row[]>) => ({
+  from(table: string) {
+    let rows = [...(tables[table] ?? [])];
+    let win: [number, number] | null = null;
+    const q = {
+      select: () => q,
+      eq: (c: string, v: unknown) => { rows = rows.filter((r) => r[c] === v); return q; },
+      in: (c: string, vs: unknown[]) => { rows = rows.filter((r) => vs.includes(r[c])); return q; },
+      not: (c: string) => { rows = rows.filter((r) => r[c] != null); return q; },
+      order: () => q,
+      range: (f: number, t: number) => { win = [f, t]; return q; },
+      then: (ok: (v: { data: Row[]; error: null }) => unknown) => ok({ data: win ? rows.slice(win[0], win[1] + 1) : rows, error: null }),
+    };
+    return q;
+  },
+});
 
-  test('ordering beyond what the stock PO leaves is refused, naming the PO', () => {
-    expect(cover.get('a')).toEqual({ qty: 1, poNumber: 'HC-PO-STK' });
-    expect(stockPoCoverRefusal([pick('a', 2)], cover)).toMatchObject({ error: 'covered_by_stock_po', poNumber: 'HC-PO-STK', remaining: 1 });
+describe('POST /from-sos: a live, joint stock-PO cover check (owner 2026-12-16)', () => {
+  const RED = { fabricCode: 'RED' };
+  const poRow = (id: string, over: Row = {}): Row => ({
+    id, item_code: 'CODY-(Q)', item_group: 'bedframe', variants: RED, qty: 1, received_qty: 0, so_item_id: null, warehouse_id: 'KL', delivery_date: '2026-12-30', company_id: 1,
+    po: { po_number: `HC-PO-${id}`, status: 'SUBMITTED', expected_at: '2026-12-30', purchase_location_id: 'KL', supplier_id: null }, ...over,
+  });
+  const soRow = (id: string, over: Row = {}): Row => ({ id, cancelled: false, qty: 1, item_group: 'bedframe', variants: RED, so: { status: 'CONFIRMED' }, dos: [], company_id: 1, ...over });
+  const supplyOf = (t: Record<string, Row[]>) => loadLiveStockPoSupply(fakeSb(t), 1, ['CODY-(Q)']);
+  const vk = computeVariantKey('bedframe', RED);
+  const line = (id: string, due: string, need = 1): UnownedLine => ({ id, docNo: `HC-SO-${id}`, deliveryDate: due, itemCode: 'CODY-(Q)', variantKey: vk, warehouseId: 'KL', need, onHand: 0, setKey: null });
+  const pick = (soItemId: string, qty: number, remaining = 1) => ({ soItemId, docNo: `HC-SO-${soItemId}`, itemCode: 'CODY-(Q)', qty, remaining });
+
+  test('free supply by the one rule: unlinked, a dead link and a qty-cut excess count; a live holder and a live slice do not', async () => {
+    const supply = await supplyOf({
+      purchase_order_items: [
+        poRow('free'),
+        poRow('dead', { so_item_id: 'dead' }),
+        poRow('held', { so_item_id: 'live' }),
+        poRow('cut', { so_item_id: 'cut', qty: 3 }),
+        poRow('sliced'),
+      ],
+      mfg_sales_order_items: [soRow('dead', { cancelled: true }), soRow('live'), soRow('cut', { qty: 1 }), soRow('x')],
+      purchase_order_item_allocations: [{ id: 'al', purchase_order_item_id: 'sliced', so_item_id: 'x', company_id: 1 }],
+    });
+    expect(supply.map((s) => [s.poNumber, s.qtyLeft]).sort()).toEqual([['HC-PO-cut', 2], ['HC-PO-dead', 1], ['HC-PO-free', 1]]);
   });
 
-  test('the uncovered rest, and a line MRP leaves short, may be ordered', () => {
-    expect(stockPoCoverRefusal([pick('a', 1), pick('short', 1)], cover)).toBeNull();
+  test('two picks are checked together: one stock-PO unit covers the queue-first line only', async () => {
+    const supply = await supplyOf({ purchase_order_items: [poRow('free')], mfg_sales_order_items: [], purchase_order_item_allocations: [] });
+    const cover = coverUnownedFromStockPos([line('late', '2027-02-01'), line('early', '2027-01-01')], supply);
+    expect(cover.get('early')).toMatchObject({ qty: 1, poNumber: 'HC-PO-free' });
+    expect(cover.has('late')).toBe(false);
+    expect(stockPoCoverRefusal([pick('late', 1), pick('early', 1)], cover)).toMatchObject({ error: 'covered_by_stock_po', soItemId: 'early', poNumber: 'HC-PO-free', remaining: 0 });
+    expect(stockPoCoverRefusal([pick('late', 1)], cover)).toBeNull();
+  });
+
+  test('ordering only the uncovered rest is allowed', async () => {
+    const supply = await supplyOf({ purchase_order_items: [poRow('free')], mfg_sales_order_items: [], purchase_order_item_allocations: [] });
+    const cover = coverUnownedFromStockPos([line('a', '2027-01-01', 2)], supply);
+    expect(stockPoCoverRefusal([pick('a', 2, 2)], cover)).toMatchObject({ remaining: 1 });
+    expect(stockPoCoverRefusal([pick('a', 1, 2)], cover)).toBeNull();
   });
 });

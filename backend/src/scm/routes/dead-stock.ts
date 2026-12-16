@@ -51,6 +51,7 @@ import type { DeadWhy } from '../lib/dead-stock-why';
 import { locationKindOf } from '../lib/procurement-period';
 import { heldGoods, heldKey, type HeldGoods } from '../lib/ds-held-goods';
 import { loadDsLinePieces, dsItemKey, type DsLinePieces } from '../lib/ds-line-pieces';
+import { freeStockNeedsDs } from '../lib/so-stock-allocation';
 
 const SO_DONE: ReadonlySet<string> = new Set(SO_TERMINAL_STATES);
 
@@ -227,6 +228,7 @@ export type DeadPieceView = {
   key: string; warehouseId: string; warehouseCode: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
   batchNo: string | null; qty: number; unitCostSen: number | null; receivedAt: string | null; idleDays: number | null;
   racks: string[]; consignment: boolean; acOpening: boolean; noVariant: boolean;
+  dsFirst: boolean;
   why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
 };
 
@@ -296,6 +298,7 @@ deadStock.get('/pieces', async (c) => {
         idleDays: rec ? Math.round((today - Date.parse(`${rec}T00:00:00Z`)) / 86400000) : null,
         racks: rackLabels, consignment: isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no),
         acOpening: (l.source_doc_type ?? '').toUpperCase() === 'AC_CUTOVER', noVariant: d.noVariant === true,
+        dsFirst: freeStockNeedsDs(co.companyId),
       });
     }
   }

@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { bindHardBoundBatches, batchColumnTarget, holdsSupply, isDeadSoLine, freeBatchKey, migratedReceiptsOf, type BindLine, type BatchLot, type MigratedReceiptRow } from './hard-bound-batch-binding';
+import { bindHardBoundBatches, batchColumnTarget, heldUnits, holdsSupply, isDeadSoLine, splitHeldOpen, freeBatchKey, migratedReceiptsOf, type BindLine, type BatchLot, type MigratedReceiptRow } from './hard-bound-batch-binding';
 
 const line = (id: string, over: Partial<BindLine> = {}): BindLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: 'fabriccode=red', warehouseId: 'W1',
-  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, migratedQty: 0, migratedBatch: null, ownPoOnly: false, ...over,
+  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, migratedQty: 0, migratedBatch: null, ownPoOnly: false, freeNeedsDs: false, ...over,
 });
 const lot = (batchNo: string, qty: number, over: Partial<BatchLot> = {}): BatchLot => ({
   warehouseId: 'W1', itemCode: 'BF', variantKey: 'fabriccode=red', batchNo, qty, receivedAt: '2026-10-01', ...over,
@@ -214,10 +214,17 @@ describe('migratedReceiptsOf', () => {
 });
 
 describe('holdsSupply: the one "free supply" rule (owner 2026-12-16)', () => {
-  test('a cancelled line or a terminal order holds nothing', () => {
+  test('only a cancelled line or a CANCELLED / CLOSED order is dead; a finished order holds what it still needs; DRAFT is live', () => {
     expect(isDeadSoLine(true, 'IN_PRODUCTION')).toBe(true);
-    for (const st of ['CANCELLED', 'CLOSED', 'DELIVERED', 'SHIPPED', 'INVOICED', 'DRAFT']) expect(isDeadSoLine(false, st)).toBe(true);
-    expect(isDeadSoLine(false, 'IN_PRODUCTION')).toBe(false);
+    for (const st of ['CANCELLED', 'CLOSED', 'closed']) expect(isDeadSoLine(false, st)).toBe(true);
+    for (const st of ['DELIVERED', 'SHIPPED', 'INVOICED', 'DRAFT', 'IN_PRODUCTION']) expect(isDeadSoLine(false, st)).toBe(false);
+    expect(heldUnits(true, 3, 1)).toBe(1);
+    expect(heldUnits(true, 3, 0)).toBe(0);
+  });
+  test('splitHeldOpen: open PO entries, earliest first, keep up to the need; the rest is free', () => {
+    const open = [{ qtyLeft: 2 }, { qtyLeft: 1 }];
+    expect(splitHeldOpen(open, 2).map((x) => [x.held, x.free])).toEqual([[2, 0], [0, 1]]);
+    expect(splitHeldOpen(open, 0).map((x) => [x.held, x.free])).toEqual([[0, 2], [0, 1]]);
   });
   test('a live line holds its variant, not another; an unknown holder holds', () => {
     expect(holdsSupply({ dead: false, variantKey: 'fabriccode=red' }, 'fabriccode=RED')).toBe(true);

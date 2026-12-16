@@ -2,8 +2,9 @@ import type { Context } from 'hono';
 import { chunkIn } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
 import { isBoundLineForCompany } from './so-stock-allocation';
-import { isLiveReadyClaimStatus, readyBatchClaims } from './ready-batch-claims';
-import { linkedPoUnits } from './hard-bound-batch-binding';
+import { readyBatchClaims } from './ready-batch-claims';
+import { heldUnits, holdsSupply, linkedPoUnits, loadSupplyHolders } from './hard-bound-batch-binding';
+import { computeVariantKey, type VariantAttrs } from '../shared';
 import { isDsBatch } from './dead-stock-tags';
 import { loadDsLinePieces } from './ds-line-pieces';
 
@@ -37,7 +38,7 @@ export function heldByBatch(claims: readonly HeldClaim[]): HeldGoods {
 }
 
 type PoRow = { id: string; po_number: string; status: string | null };
-type PoItemRow = { id: string; purchase_order_id: string; item_code: string | null; qty: number | null; received_qty: number | null; so_item_id: string | null };
+type PoItemRow = { id: string; purchase_order_id: string; item_code: string | null; item_group: string | null; variants: unknown; qty: number | null; received_qty: number | null; so_item_id: string | null };
 type SliceRow = { purchase_order_item_id: string; so_item_id: string | null; qty: number | null };
 type SoLineRow = { id: string; doc_no: string; item_group: string | null; item_code: string | null; qty: number | null; cancelled: boolean | null };
 
@@ -57,7 +58,7 @@ export async function boundPoClaims(
   if (pos.error) throw new Error(`bound PO read failed: ${pos.error.message}`);
   const poById = new Map(pos.data.map((p) => [p.id, p]));
   if (!poById.size) return [];
-  const items = await chunkIn<PoItemRow>([...poById.keys()], (b, f, t) => scopeToCompanyId(sb.from('purchase_order_items').select('id, purchase_order_id, item_code, qty, received_qty, so_item_id'), companyId).in('purchase_order_id', b).order('id').range(f, t));
+  const items = await chunkIn<PoItemRow>([...poById.keys()], (b, f, t) => scopeToCompanyId(sb.from('purchase_order_items').select('id, purchase_order_id, item_code, item_group, variants, qty, received_qty, so_item_id'), companyId).in('purchase_order_id', b).order('id').range(f, t));
   if (items.error) throw new Error(`bound PO line read failed: ${items.error.message}`);
   const slices = await chunkIn<SliceRow>(items.data.map((i) => i.id), (b, f, t) => scopeToCompanyId(sb.from('purchase_order_item_allocations').select('purchase_order_item_id, so_item_id, qty'), companyId).in('purchase_order_item_id', b).order('id').range(f, t));
   if (slices.error) throw new Error(`bound PO slice read failed: ${slices.error.message}`);
@@ -68,20 +69,24 @@ export async function boundPoClaims(
     else if (it.so_item_id) links.push({ item: it, soItemId: it.so_item_id, cap: Infinity });
   }
   if (!links.length) return [];
-  const lines = await chunkIn<SoLineRow>([...new Set(links.map((l) => l.soItemId))], (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_group, item_code, qty, cancelled'), companyId).in('id', b).order('id').range(f, t));
+  const lineIds = [...new Set(links.map((l) => l.soItemId))];
+  const lines = await chunkIn<SoLineRow>(lineIds, (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_group, item_code, qty, cancelled'), companyId).in('id', b).order('id').range(f, t));
   if (lines.error) throw new Error(`bound order line read failed: ${lines.error.message}`);
-  const heads = await chunkIn<{ doc_no: string; status: string | null }>([...new Set(lines.data.map((l) => l.doc_no))], (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, status'), companyId).in('doc_no', b).order('doc_no').range(f, t));
-  if (heads.error) throw new Error(`bound order read failed: ${heads.error.message}`);
-  const live = new Set(heads.data.filter((h) => isLiveReadyClaimStatus(h.status)).map((h) => h.doc_no));
+  const holders = await loadSupplyHolders(sb, companyId, lineIds);
   const lineById = new Map(lines.data.map((l) => [l.id, l]));
+  const owedLeft = new Map<string, number>();
   const out: HeldClaim[] = [];
   for (const l of links) {
     const line = lineById.get(l.soItemId);
     const po = poById.get(l.item.purchase_order_id);
-    if (!line || !po || line.cancelled || !live.has(line.doc_no)) continue;
+    if (!line || !po) continue;
     if (!isBoundLineForCompany(companyId, line.item_group, line.item_code)) continue;
     if ((line.item_code ?? '').trim() !== (l.item.item_code ?? '').trim()) continue;
-    const qty = Math.min(l.cap, Number(l.item.received_qty ?? 0), linkedPoUnits(po.status, l.item.qty, l.item.received_qty), Math.max(0, Number(line.qty ?? 0)));
+    const holder = holders.get(line.id);
+    const poVk = computeVariantKey(l.item.item_group, (l.item.variants ?? null) as VariantAttrs | null);
+    const owed = owedLeft.get(line.id) ?? holder?.stillOwed ?? Math.max(0, Number(line.qty ?? 0));
+    const qty = heldUnits(holdsSupply(holder, poVk), Math.min(l.cap, Number(l.item.received_qty ?? 0), linkedPoUnits(po.status, l.item.qty, l.item.received_qty)), owed);
+    owedLeft.set(line.id, owed - qty);
     if (qty > 0) out.push({ soItemId: line.id, soDocNo: line.doc_no, batchNo: po.po_number, itemCode: line.item_code!.trim(), qty });
   }
   return out;

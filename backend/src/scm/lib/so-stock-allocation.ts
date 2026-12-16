@@ -146,6 +146,12 @@ export function isOwnPoOnlyLine(
   return companyId === HARD_BOUND_COMPANY_ID && (itemGroup ?? '').toLowerCase() === 'dining';
 }
 
+/** Owner ruling 2026-12-16: Houzs free on-hand stock covers an order only once
+ *  it carries a DS number (freeLotOffered). 2990 pools any free lot. */
+export function freeStockNeedsDs(companyId: number | null | undefined): boolean {
+  return companyId === HARD_BOUND_COMPANY_ID;
+}
+
 /* The company whose bound groups are EXCLUSIVELY PO-bound (owner, ruled three
    times — 2026-08-10, 2026-08-29, 2026-08-30 "他明明都没有 PO,怎么会 ready 呢
    …它一定是根据 PO…Company 1 跟 Company 2 机制是不一样的"): a company-1
@@ -701,6 +707,7 @@ async function runSoStockAllocation(
               migratedQty: inputs.migratedBySoItem.get(n.id)?.qty ?? 0,
               migratedBatch: inputs.migratedBySoItem.get(n.id)?.poNumber ?? null,
               ownPoOnly: isOwnPoOnlyLine(companyByDoc.get(n.doc_no), n.group),
+              freeNeedsDs: freeStockNeedsDs(companyByDoc.get(n.doc_no)),
             };
           }),
         lots: inputs.lots,

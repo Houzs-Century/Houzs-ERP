@@ -1,15 +1,17 @@
 /* Owner 2026-12-16: ONE "free supply" rule (holdsSupply / heldUnits in
  * lib/hard-bound-batch-binding.ts). Every situation that frees goods frees them
- * on hand AND incoming, and an unowned Houzs line with the same item, warehouse
- * and non-blank variant then takes them: on hand -> source stock, incoming ->
- * source po. One row per case; the case number is the PR's matrix.
+ * on hand AND incoming. Incoming: an unowned Houzs line with the same item,
+ * warehouse and non-blank variant takes the PO (source po). On hand: the goods
+ * may get a DS number (boundPoClaims holds nothing), are not offered before,
+ * and once numbered the line takes them (source stock). One row per case; the
+ * case number is the PR's matrix.
  */
 import { describe, expect, test } from 'vitest';
 import { computeMrp } from './mrp';
 import { NO_BUFFERS } from '../lib/lead-time';
 import { parsePgrestInList } from '../lib/pgrest-in-list';
 import { computeVariantKey } from '../shared';
-import { applyCommittedSupply, outstandingCommitments } from '../lib/ship-commitment';
+import { boundPoClaims } from '../lib/ds-held-goods';
 
 type Row = Record<string, unknown>;
 type SbArg = Parameters<typeof computeMrp>[0];
@@ -70,23 +72,32 @@ const lot = (batch: string | null, qty: number, variants: Row = RED): Row => ({
   batch_no: batch, qty_remaining: qty, received_at: '2026-11-01',
 });
 
-type World = { so: Row[]; po?: Row[]; lots?: Row[]; slices?: Row[] };
-const run = (w: World) => computeMrp(fakeSb(Object.fromEntries(Object.entries({
+type World = { so: Row[]; po?: Row[]; lots?: Row[]; slices?: Row[]; extra?: Record<string, Row[]> };
+const tablesOf = (w: World) => Object.fromEntries(Object.entries({
   warehouses: [{ id: 'KL', code: 'KL', name: 'KL WAREHOUSE', is_active: true }],
   mfg_products: [{ id: 'p1', code: CODE, name: 'Cody', category: 'BEDFRAME' }],
   mfg_sales_order_items: w.so,
+  mfg_sales_orders: w.so.map((l) => ({ doc_no: l.doc_no, status: (l.so as Row).status })),
   purchase_order_items: w.po ?? [],
-  purchase_orders: (w.po ?? []).map((p) => ({ id: p.purchase_order_id, po_number: (p.po as Row).po_number })),
+  purchase_orders: (w.po ?? []).map((p) => ({ id: p.purchase_order_id, po_number: (p.po as Row).po_number, status: (p.po as Row).status })),
   inventory_lots: w.lots ?? [],
   purchase_order_item_allocations: w.slices ?? [],
-}).map(([t, rows]) => [t, (rows as Row[]).map((r) => ({ company_id: 1, ...r }))]))) as unknown as SbArg,
-{ catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+  ...(w.extra ?? {}),
+}).map(([t, rows]) => [t, (rows as Row[]).map((r) => ({ company_id: 1, ...r }))]));
+const run = (w: World) => computeMrp(fakeSb(tablesOf(w)) as unknown as SbArg,
+  { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+const heldOnHand = async (w: World) => (await boundPoClaims(fakeSb(tablesOf(w)), 1, ['HC-PO-A'])).reduce((t, c) => t + c.qty, 0);
 
 const lineOf = (res: Awaited<ReturnType<typeof computeMrp>>, id: string) =>
   res.skus.flatMap((s) => s.lines).find((l) => l.soItemId === id)!;
 
 const UNOWNED = soLine('s', 'HC-SO-UNOWNED');
-const expectStock = async (w: World) => expect(lineOf(await run(w), 's')).toMatchObject({ source: 'stock', stockQty: 1, shortageQty: 0 });
+const withDs = (w: World): World => ({ ...w, lots: (w.lots ?? []).map((l) => ({ ...l, batch_no: 'HC-DS001' })) });
+const expectStock = async (w: World, held = 0) => {
+  if (w.po?.length) expect(await heldOnHand(w)).toBe(held);
+  expect(lineOf(await run(w), 's')).toMatchObject({ source: 'shortage', stockQty: 0 });
+  expect(lineOf(await run(withDs(w)), 's')).toMatchObject({ source: 'stock', stockQty: 1, shortageQty: 0 });
+};
 const expectPo = async (w: World, po: string) => expect(lineOf(await run(w), 's')).toMatchObject({ source: 'po', poNumber: po, shortageQty: 0 });
 
 const onHand = (holder: Row | null, o: PoOpt = {}, lots: Row[] = [lot('HC-PO-A', o.received ?? 1, o.variants ?? RED)]): World => ({
@@ -102,6 +113,7 @@ const incoming = (holder: Row | null, o: PoOpt = {}): World => ({
 describe('free supply matrix (Houzs): freed goods go to an unowned matching line', () => {
   test('control: a live holder keeps its goods (on hand and incoming)', async () => {
     const holder = soLine('h', 'HC-SO-H', { due: '2027-03-01' });
+    expect(await heldOnHand(onHand(holder))).toBe(1);
     expect(lineOf(await run(onHand(holder)), 's').shortageQty).toBe(1);
     expect(lineOf(await run(incoming(holder)), 's').shortageQty).toBe(1);
   });
@@ -122,12 +134,32 @@ describe('free supply matrix (Houzs): freed goods go to an unowned matching line
 
   test('(3) SO amendment cuts qty: the holder keeps qty - delivered, the excess is free', async () => {
     const holder = soLine('h', 'HC-SO-H', { qty: 1, due: '2027-03-01' });
+    expect(await heldOnHand(onHand(holder, { received: 2 }))).toBe(1);
     const stock = await run(onHand(holder, { received: 2 }));
-    expect(lineOf(stock, 's')).toMatchObject({ source: 'stock', stockQty: 1 });
     expect(lineOf(stock, 'h')).toMatchObject({ stockQty: 1, shortageQty: 0 });
+    expect(lineOf(stock, 's')).toMatchObject({ source: 'shortage', stockQty: 0 });
     const po = await run(incoming(holder, { qty: 2 }));
     expect(lineOf(po, 's')).toMatchObject({ source: 'po', poNumber: 'HC-PO-A', shortageQty: 0 });
     expect(lineOf(po, 'h')).toMatchObject({ poNumber: 'HC-PO-A', shortageQty: 0 });
+  });
+
+  test('(3b) PO 2 with 1 received, qty cut to 1: the received unit stays with the line, the open unit is free', async () => {
+    const holder = soLine('h', 'HC-SO-H', { qty: 1, due: '2027-03-01' });
+    const res = await run({ so: [UNOWNED, holder], po: [poLine('a', 'HC-PO-A', { qty: 2, received: 1, soItemId: 'h' })], lots: [lot('HC-PO-A', 1)] });
+    expect(lineOf(res, 'h')).toMatchObject({ stockQty: 1, shortageQty: 0 });
+    expect(lineOf(res, 's')).toMatchObject({ source: 'po', poNumber: 'HC-PO-A', shortageQty: 0 });
+  });
+
+  test('(3c) fully delivered line (remaining 0) frees its open PO qty', async () => {
+    const holder = soLine('h', 'HC-SO-H', { qty: 1, dos: [{ qty: 1, do: { status: 'DELIVERED' } }] });
+    await expectPo(incoming(holder, { qty: 2, received: 0 }), 'HC-PO-A');
+  });
+
+  test('(3d) freed open qty that a live allocation slice names is not offered as stock-PO cover', async () => {
+    const holder = soLine('h', 'HC-SO-H', { qty: 1, due: '2027-03-01' });
+    const other = soLine('x', 'HC-SO-X', { due: '2027-04-01' });
+    const res = await run({ ...incoming(holder, { qty: 2 }), so: [UNOWNED, holder, other], slices: [{ id: 'al1', purchase_order_item_id: 'a', so_item_id: 'x', qty: 1 }] });
+    expect(lineOf(res, 's')).toMatchObject({ source: 'shortage', shortageQty: 1 });
   });
 
   test('(4) SO amendment changes variant: the old-variant goods are free', async () => {
@@ -136,11 +168,18 @@ describe('free supply matrix (Houzs): freed goods go to an unowned matching line
     await expectPo(incoming(holder), 'HC-PO-A');
   });
 
-  test('(5) SO closed / terminal with goods left', async () => {
-    for (const status of ['CLOSED', 'DELIVERED']) {
-      const holder = soLine('h', 'HC-SO-H', { status });
+  test('(5) SO closed, or finished with nothing still owed', async () => {
+    for (const holder of [soLine('h', 'HC-SO-H', { status: 'CLOSED' }), soLine('h', 'HC-SO-H', { status: 'DELIVERED', dos: [{ qty: 1, do: { status: 'DELIVERED' } }] })]) {
       await expectStock(onHand(holder));
-      await expectPo(incoming(holder), 'HC-PO-A');
+      await expectPo(incoming(holder, { qty: 2 }), 'HC-PO-A');
+    }
+  });
+
+  test('(5b) a finished order still owing, or a DRAFT order, keeps what it needs', async () => {
+    for (const status of ['DELIVERED', 'DRAFT']) {
+      const holder = soLine('h', 'HC-SO-H', { status, due: '2027-03-01' });
+      expect(await heldOnHand(onHand(holder))).toBe(1);
+      expect(lineOf(await run(incoming(holder)), 's').shortageQty).toBe(1);
     }
   });
 
@@ -166,11 +205,17 @@ describe('free supply matrix (Houzs): freed goods go to an unowned matching line
     await expectStock(onHand(done));
   });
 
-  test('(9) a DO cancelled before shipping commits nothing: its PO batch stays free', () => {
-    const row = { bucketKey: 'b', warehouseId: 'KL', itemCode: CODE, variantKey: 'v', batchNo: 'HC-PO-A', outQty: 1, consumedQty: 0, headerDropship: false, lineCommitted: true };
-    expect(outstandingCommitments([{ ...row, cancelled: true }]).size).toBe(0);
-    const supply = applyCommittedSupply([{ bucketKey: 'b', poNumber: 'HC-PO-A', eta: null, qtyLeft: 1, supplierId: null }], outstandingCommitments([{ ...row, cancelled: true }]));
-    expect(supply.entries[0]!.qtyLeft).toBe(1);
-    expect(outstandingCommitments([{ ...row, cancelled: false }]).size).toBe(1);
+  test('(9) a DO cancelled before shipping commits nothing: its PO batch stays free (through MRP)', async () => {
+    const committedBy = (doStatus: string): World => ({
+      ...incoming(null),
+      extra: {
+        inventory_movements: [{ id: 'm1', warehouse_id: 'KL', item_code: CODE, variant_key: computeVariantKey('bedframe', RED), batch_no: 'HC-PO-A', qty: -1, source_doc_id: 'do1', movement_type: 'OUT', source_doc_type: 'DO' }],
+        delivery_orders: [{ id: 'do1', status: doStatus, is_dropship: false }],
+        delivery_order_items: [{ delivery_order_id: 'do1', item_code: CODE, committed_po_batch_no: 'HC-PO-A', committed_variant_key: computeVariantKey('bedframe', RED) }],
+        inventory_lot_consumptions: [],
+      },
+    });
+    await expectPo(committedBy('CANCELLED'), 'HC-PO-A');
+    expect(lineOf(await run(committedBy('DRAFT')), 's')).toMatchObject({ source: 'shortage', shortageQty: 1 });
   });
 });

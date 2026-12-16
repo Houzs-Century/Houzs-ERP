@@ -78,13 +78,10 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   (`lib/hard-bound-batch-binding.ts`): open lots of the own batch (hard
   binding), then for the remainder any lot no live hard binding holds - freed
   batch, stock PO, no-PO stock-in - matched on a NON-BLANK equal variant (soft
-  binding, by delivery date), own selling warehouse. FREE supply is one rule
-  (`holdsSupply`, `heldUnits`): a lot or open PO qty no live order holds (a dead
-  line, an unwanted variant or a qty cut frees it, on hand and incoming). A bound line with no live PO
-  of its own may read `po` from free incoming PO qty, same item, warehouse and
-  NON-BLANK canonical variant, by delivery date (a sofa set: one PO or none;
-  `lib/unowned-incoming-cover.ts`); `/from-sos` caps it the same. Houzs DINING
-  (`isOwnPoOnlyLine`) is own PO only: no free stock, stock PO or transfer. Received
+  binding, by delivery date), own selling warehouse. Houzs free ON-HAND stock needs a DS number first (`freeLotOffered`; the allocator then binds it itself); 2990 none.
+  FREE supply is one rule (`holdsSupply`, `heldUnits`; DS eligibility too): dead = cancelled line or CANCELLED / CLOSED order; otherwise a line holds only qty less delivered, of its variant.
+  An unowned bound line may read `po` from free incoming PO qty (same item, warehouse, NON-BLANK canonical variant, by date; a sofa set one PO or none; `lib/unowned-incoming-cover.ts`); `/from-sos` checks the picks together on a live read.
+  Houzs DINING (`isOwnPoOnlyLine`) is own PO only: no free stock, stock PO or transfer. Received
   but no longer on hand is not stock. Company 2 stays fully pooled/soft.
 - **A return is demand again** (owner 2026-12-01, 2026-12-04, both companies).
   A line's demand is ordered - delivered + returned (a non-cancelled delivery

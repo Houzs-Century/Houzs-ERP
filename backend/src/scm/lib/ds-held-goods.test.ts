@@ -24,11 +24,13 @@ function fakeDb(tables: Record<string, Row[]>) {
   };
 }
 
-const base = (over: { soStatus?: string; cancelled?: boolean; group?: string; received?: number; poStatus?: string } = {}) => fakeDb({
+const base = (over: { soStatus?: string; cancelled?: boolean; group?: string; received?: number; poStatus?: string; delivered?: number; lineVariants?: Row } = {}) => fakeDb({
   purchase_orders: [{ id: 'po1', po_number: 'HC-PO-2611-130', status: over.poStatus ?? 'RECEIVED', company_id: 1 }],
-  purchase_order_items: [{ id: 'pi1', purchase_order_id: 'po1', item_code: 'HILTON (A)-(Q)', qty: 1, received_qty: over.received ?? 1, so_item_id: 'line1', company_id: 1 }],
+  purchase_order_items: [{ id: 'pi1', purchase_order_id: 'po1', item_code: 'HILTON (A)-(Q)', item_group: 'bedframe', variants: { fabricCode: 'RED' }, qty: 1, received_qty: over.received ?? 1, so_item_id: 'line1', company_id: 1 }],
   purchase_order_item_allocations: [],
-  mfg_sales_order_items: [{ id: 'line1', doc_no: 'HC-SO-009613', item_group: over.group ?? 'bedframe', item_code: 'HILTON (A)-(Q)', qty: 1, cancelled: over.cancelled ?? false, company_id: 1 }],
+  mfg_sales_order_items: [{ id: 'line1', doc_no: 'HC-SO-009613', item_group: over.group ?? 'bedframe', item_code: 'HILTON (A)-(Q)', qty: 1, cancelled: over.cancelled ?? false, company_id: 1,
+    variants: over.lineVariants ?? { fabricCode: 'RED' }, so: { status: over.soStatus ?? 'READY_TO_SHIP' },
+    dos: over.delivered ? [{ qty: over.delivered, do: { status: 'DELIVERED' } }] : [] }],
   mfg_sales_orders: [{ doc_no: 'HC-SO-009613', status: over.soStatus ?? 'READY_TO_SHIP', company_id: 1 }],
 });
 
@@ -43,10 +45,18 @@ describe('goods an order stands on never get a DS number (owner 2026-12-16)', ()
   it('a free pile is not held: pooled group, cancelled line, finished order, nothing received, another company', async () => {
     expect(await boundPoClaims(base({ group: 'accessories' }), 1, ['HC-PO-2611-130'])).toEqual([]);
     expect(await boundPoClaims(base({ cancelled: true }), 1, ['HC-PO-2611-130'])).toEqual([]);
-    expect(await boundPoClaims(base({ soStatus: 'DELIVERED' }), 1, ['HC-PO-2611-130'])).toEqual([]);
+    expect(await boundPoClaims(base({ soStatus: 'DELIVERED', delivered: 1 }), 1, ['HC-PO-2611-130'])).toEqual([]);
+    expect(await boundPoClaims(base({ soStatus: 'CLOSED' }), 1, ['HC-PO-2611-130'])).toEqual([]);
+    expect(await boundPoClaims(base({ lineVariants: { fabricCode: 'BLUE' } }), 1, ['HC-PO-2611-130'])).toEqual([]);
     expect(await boundPoClaims(base({ received: 0, poStatus: 'SUBMITTED' }), 1, ['HC-PO-2611-130'])).toEqual([]);
     expect(await boundPoClaims(base(), 2, ['HC-PO-2611-130'])).toEqual([]);
     expect(heldOrderOf(heldByBatch([]), 'HILTON (A)-(Q)', ['HC-PO-2611-130', null])).toBeNull();
+  });
+
+  it('the one free-supply rule (owner 2026-12-16): a finished order still owing, or a DRAFT, keeps its goods', async () => {
+    for (const soStatus of ['DELIVERED', 'DRAFT']) {
+      expect((await boundPoClaims(base({ soStatus }), 1, ['HC-PO-2611-130'])).map((c) => c.qty)).toEqual([1]);
+    }
   });
 
   it('an allocation slice with no order line binds nothing and breaks no read', async () => {

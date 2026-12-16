@@ -73,9 +73,7 @@ export function DeadStockRowActions({ row, wanted, transfer, onGiveDs, onFill, s
   if (live && !ret.blocked(t)) items.push(item(Truck, 'Return to supplier', () => void ret.run(t), true));
   return (
     <span className={wrap}>
-      {st === 'allocate' && wanted
-        ? <Button variant="primary" size="sm" onClick={openAllocate}>Allocate</Button>
-        : live && <Button variant="secondary" size="sm" disabled={dsPrint.busy} onClick={printSet}>Print sticker</Button>}
+      {live && <Button variant="secondary" size="sm" disabled={dsPrint.busy} onClick={printSet}>Print sticker</Button>}
       <DsRowMenu items={items.length ? items : [item(Printer, 'Nothing to do on a shipped piece', () => undefined)]} title={`Actions for ${t.dsNo}`} />
       {modal === 'rack' && <ChangeRackModal tag={t} onClose={() => setModal(null)} />}
       {modal === 'allocate' && <AllocateModal tag={t} onClose={() => setModal(null)} />}

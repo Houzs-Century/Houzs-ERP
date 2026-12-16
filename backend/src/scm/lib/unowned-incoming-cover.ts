@@ -1,6 +1,6 @@
 // company-scope-file: the one read here is pinned to the caller's company (purchase_order_item_allocations, mfg_sales_order_items).
 import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
-import { compareBindPriority, holdsSupply, isDeadSoLine } from './hard-bound-batch-binding';
+import { compareBindPriority, heldUnits, holdsSupply, isDeadSoLine, loadSupplyHolders } from './hard-bound-batch-binding';
 import { chunkIn } from './paginate-all';
 
 /** A Houzs bound line with no live PO of its own, and what it still needs
@@ -165,14 +165,54 @@ export async function loadSliceClaimedPoLines(
 }
 
 /** One SO line of an MRP run, as `MrpLine` / `SofaSet` carry it. */
-export type CoverLine = { soItemId: string; qty: number; stockQty: number; shortageQty: number; poNumber: string | null };
+const LIVE_PO_DEAD: ReadonlySet<string> = new Set(['CANCELLED', 'DRAFT']);
 
-/** PURE. soItemId -> the units an MRP run covers from a PO, and that PO. */
-export function poCoverByLine(lines: Iterable<CoverLine>): Map<string, { qty: number; poNumber: string }> {
-  const out = new Map<string, { qty: number; poNumber: string }>();
-  for (const l of lines) {
-    const qty = l.qty - l.stockQty - l.shortageQty;
-    if (l.poNumber && qty > 0) out.set(l.soItemId, { qty, poNumber: l.poNumber });
+/** Live read for POST /from-sos (owner 2026-12-16): the open company-1 PO
+ *  lines of `itemCodes` that are free supply by THE rule (holdsSupply /
+ *  heldUnits, slices via loadSliceClaimedPoLines): unlinked, or linked to a
+ *  line that holds less than the PO brings (dead, other variant, qty cut). */
+export async function loadLiveStockPoSupply(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+  sb: any,
+  companyId: number,
+  itemCodes: readonly string[],
+): Promise<StockPoSupply[]> {
+  const codes = [...new Set(itemCodes.filter(Boolean))];
+  if (codes.length === 0) return [];
+  type Row = {
+    id: string; item_code: string; item_group: string | null; variants: unknown; qty: number; received_qty: number | null; so_item_id: string | null;
+    warehouse_id: string | null; delivery_date: string | null;
+    po: { po_number: string; status: string; expected_at: string | null; purchase_location_id: string | null; supplier_id: string | null } | null;
+  };
+  const { data, error } = await chunkIn<Row>(codes, (batch, from, to) => sb
+    .from('purchase_order_items')
+    .select('id, item_code, item_group, variants, qty, received_qty, so_item_id, warehouse_id, delivery_date, po:purchase_orders!inner(po_number, status, expected_at, purchase_location_id, supplier_id)')
+    .eq('company_id', companyId)
+    .in('item_code', batch).order('id').range(from, to));
+  if (error) throw new Error(`stock PO read failed: ${error.message}`);
+  const open = data.filter((r) => r.po && !LIVE_PO_DEAD.has(r.po.status) && r.qty - (r.received_qty ?? 0) > 0);
+  const vkOf = (r: Row): string => computeVariantKey(r.item_group, (r.variants ?? null) as VariantAttrs | null);
+  const holders = await loadSupplyHolders(sb, companyId, open.map((r) => r.so_item_id).filter((x): x is string => !!x));
+  const sliced = await loadSliceClaimedPoLines(sb, companyId, new Map(open.map((r): [string, string] => [String(r.id), vkOf(r)])));
+  const receivedBy = new Map<string, number>();
+  for (const r of data) if (r.so_item_id) receivedBy.set(r.so_item_id, (receivedBy.get(r.so_item_id) ?? 0) + Number(r.received_qty ?? 0));
+  const owedLeft = new Map<string, number>();
+  const out: StockPoSupply[] = [];
+  for (const r of open.sort((a, b) => String(a.delivery_date ?? a.po!.expected_at ?? '9999').localeCompare(String(b.delivery_date ?? b.po!.expected_at ?? '9999')))) {
+    if (sliced.has(String(r.id))) continue;
+    let left = r.qty - (r.received_qty ?? 0);
+    if (r.so_item_id) {
+      const h = holders.get(r.so_item_id);
+      const owed = owedLeft.get(r.so_item_id) ?? Math.max(0, (h?.stillOwed ?? Infinity) - (receivedBy.get(r.so_item_id) ?? 0));
+      const held = heldUnits(holdsSupply(h, vkOf(r)), left, owed);
+      owedLeft.set(r.so_item_id, owed - held);
+      left -= held;
+    }
+    if (left <= 0) continue;
+    out.push({
+      poNumber: r.po!.po_number, eta: r.delivery_date ?? r.po!.expected_at ?? null, qtyLeft: left, supplierId: r.po!.supplier_id,
+      warehouseId: r.warehouse_id ?? r.po!.purchase_location_id ?? null, itemCode: r.item_code, variantKey: vkOf(r),
+    });
   }
   return out;
 }
@@ -180,8 +220,9 @@ export function poCoverByLine(lines: Iterable<CoverLine>): Map<string, { qty: nu
 export type CoverPick = { soItemId: string; docNo: string; itemCode: string; qty: number; remaining: number };
 
 /** PURE. POST /from-sos agrees with MRP (owner 2026-12-16): a line with no PO
- *  of its own that MRP covers from a stock PO may be ordered only for what that
- *  cover leaves. `cover` holds only such lines. */
+ *  of its own that a free stock PO covers (coverUnownedFromStockPos over
+ *  loadLiveStockPoSupply, every pick at once) may be ordered only for what that
+ *  cover leaves. */
 export function stockPoCoverRefusal(picks: readonly CoverPick[], cover: ReadonlyMap<string, { qty: number; poNumber: string }>): Record<string, unknown> | null {
   for (const p of picks) {
     const c = cover.get(p.soItemId);

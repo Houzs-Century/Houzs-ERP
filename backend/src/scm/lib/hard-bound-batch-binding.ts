@@ -32,7 +32,7 @@
 //      longer lights the line, and a spec change after receipt does not either.
 //   2. then, for whatever its own batch does not cover, the POOL, as 2990
 //      pools: any open lot NOT held by a live hard binding. That is a freed
-//      batch (PO line of a cancelled line or a terminal order, isDeadSoLine), a
+//      batch (PO line of a cancelled line or a CANCELLED / CLOSED order), a
 //      stock PO (no sales line, and no allocation slice naming a live one), and
 //      every stock-in with no PO at all (adjustment, stock-take gain, opening
 //      stock, transfer in, goods back from a return). Matched on the canonical
@@ -58,11 +58,12 @@
 
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
-import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
+import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { chunkIn, paginateAll } from './paginate-all';
 import { loadAdjustmentPoCredits } from './adjustment-po-receipts';
 import { isDsBatch } from './dead-stock-tags';
+import { isDsSetBatch } from './ds-sofa-sets';
 
 export type BindLine = {
   id: string;
@@ -79,6 +80,7 @@ export type BindLine = {
   migratedQty: number;
   migratedBatch: string | null;
   ownPoOnly: boolean;
+  freeNeedsDs: boolean;
 };
 
 export type BatchLot = {
@@ -125,12 +127,43 @@ export function ownPoVariantMismatch(poVariantKey: string | null, lineVariantKey
   return po !== '' && line !== '' && po !== line;
 }
 
-const DEAD_SO_STATUSES: ReadonlySet<string> = new Set<string>(SO_TERMINAL_STATES);
-
 /** Part of THE "free supply" rule (owner 2026-12-16): a sales line that can
- *  hold nothing: cancelled, or its order is terminal (SO_TERMINAL_STATES). */
+ *  hold nothing: cancelled, or its order CANCELLED / CLOSED. A finished order
+ *  (shipped, delivered, invoiced) is not dead: it holds what it still needs
+ *  (heldUnits, qty less delivered). A DRAFT order is live. */
 export function isDeadSoLine(cancelled: boolean | null, soStatus: string | null): boolean {
-  return cancelled === true || DEAD_SO_STATUSES.has(String(soStatus ?? '').toUpperCase());
+  return cancelled === true || SO_LINK_DEAD_STATUSES.has(String(soStatus ?? '').toUpperCase());
+}
+
+/** PURE. A holder's open PO entries, earliest first, split into what it keeps
+ *  (up to `need`) and what is free (heldUnits). */
+export function splitHeldOpen<E extends { qtyLeft: number }>(open: readonly E[], need: number): Array<{ entry: E; held: number; free: number }> {
+  let left = need;
+  return open.map((entry) => {
+    const held = heldUnits(true, entry.qtyLeft, left);
+    left -= held;
+    return { entry, held, free: entry.qtyLeft - held };
+  });
+}
+
+/** soItemId -> holder (dead, still owed, current variant): the LinkedLine read
+ *  classifyPoBatches uses, for the open-PO side of the rule. */
+export async function loadSupplyHolders(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+  sb: any,
+  companyId: number,
+  soItemIds: readonly string[],
+): Promise<Map<string, BatchOwner>> {
+  const ids = [...new Set(soItemIds.filter(Boolean).map(String))];
+  if (ids.length === 0) return new Map();
+  const { data, error } = await chunkIn<LinkedLine>(ids, (batch, from, to) => sb
+    .from('mfg_sales_order_items').select('id, cancelled, qty, item_group, variants, so:mfg_sales_orders!inner(status), dos:delivery_order_items(qty, do:delivery_orders(status))')
+    .eq('company_id', companyId)
+    .in('id', batch).order('id').range(from, to));
+  if (error) throw new Error(`supply holder load failed: ${error.message}`);
+  return new Map(data.map((l) => [String(l.id), {
+    dead: isDead(l), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
+  }]));
 }
 
 /** THE "free supply" rule (owner 2026-12-16), the one place that decides it:
@@ -148,6 +181,13 @@ export function holdsSupply(holder: { dead: boolean; variantKey: string | null }
  *  still needs (qty less delivered); the rest is free (a qty cut frees it). */
 export function heldUnits(holds: boolean, qty: number, stillNeeds: number): number {
   return holds ? Math.max(0, Math.min(qty, stillNeeds)) : 0;
+}
+
+/** Owner 2026-12-16: Houzs free ON-HAND stock covers an order only once it
+ *  carries a DS number (its batch, or a DS sofa-set batch); `needsDs` comes
+ *  from freeStockNeedsDs (company 1 only; 2990 pools any free lot). */
+export function freeLotOffered(needsDs: boolean, batch: string | null): boolean {
+  return !needsDs || isDsBatch(batch) || isDsSetBatch(batch);
 }
 
 /** No variant recorded: empty, or only placeholder values. Pooled goods never
@@ -247,7 +287,7 @@ export function bindHardBoundBatches(input: {
       ? Math.min(onHand(b), freeCapLeft(cap, b, line.itemCode, line.variantKey))
       : onHand(b));
     const candidates = [...byBatch.keys()]
-      .filter((b) => (only === undefined || b === only) && avail(b) > 0)
+      .filter((b) => (only === undefined || b === only) && freeLotOffered(line.freeNeedsDs, b === '' ? null : b) && avail(b) > 0)
       .sort((a, b) => {
         if (a === line.currentBatch) return -1;
         if (b === line.currentBatch) return 1;
