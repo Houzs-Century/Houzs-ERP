@@ -321,7 +321,7 @@ export function useLorryPositions(enabled: boolean) {
     enabled,
     queryFn: () => authedFetch<{ positions: Array<Omit<LorryPosition, 'stops'> & { stops?: LorryStop[] }> }>('/lorries/positions/latest')
       .then((r) => r.positions.map((p) => ({ ...p, stops: p.stops ?? [] }))),
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
   });
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTUAL_STYLE, FLEET_LINE, PLAN_STYLE, ROUTE_LINE, ghostFade, stopOrderChanged, bearing, needsRefit, routeLines, cabColor, dashOf, headingAt, lineOnHover, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf, LORRY_GLIDE, glideAt, glideMetres, glideRoute, parkedStacks, stackReachM, PARKED_STACK_M } from './last-mile-map-model';
+import { LORRY_COAST, coasts, coastPath, coastShare, pathMetres, ACTUAL_STYLE, FLEET_LINE, PLAN_STYLE, ROUTE_LINE, ghostFade, stopOrderChanged, bearing, needsRefit, routeLines, cabColor, dashOf, headingAt, lineOnHover, routeOfVehicle, planPathOf, splitPlanAtVisited, stopLabelText, stopLook, vehiclesWithPlayhead, zoomBandOf, LORRY_GLIDE, glideAt, glideMetres, glideRoute, parkedStacks, stackReachM, PARKED_STACK_M } from './last-mile-map-model';
 import type { MapRoute } from './delivery-map-model';
 import type { VehiclePosition } from './vehicle-positions';
 
@@ -305,5 +305,37 @@ describe('parkedStacks', () => {
     expect(stackReachM(9, 3, 80)).toBeGreaterThan(10_000);
     expect(parkedStacks([at('a', 3, true), at('b', 3.05, true)], stackReachM(9, 3, 80)).size).toBe(2);
     expect(parkedStacks([at('a', 3, true), at('b', 3.05, true)], stackReachM(15, 3, 80)).size).toBe(0);
+  });
+});
+
+describe('moving a lorry on between two tracker fixes (owner 2026-12-16)', () => {
+  const now = Date.parse('2026-12-16T03:00:00Z');
+  const fix = (speedKmh: number | null, ageMs: number, ignition: boolean | null = true) => ({ speedKmh, ignition, recordedAt: new Date(now - ageMs).toISOString() });
+  const plan = [{ lat: 3, lng: 101 }, { lat: 3, lng: 101.01 }, { lat: 3, lng: 101.02 }];
+
+  it('only a driving lorry with a recent fix is moved on', () => {
+    expect(coasts(fix(40, 30_000), now)).toBe(true);
+    expect(coasts(fix(5, 30_000), now)).toBe(false);
+    expect(coasts(fix(null, 30_000), now)).toBe(false);
+    expect(coasts(fix(40, 30_000, false), now)).toBe(false);
+    expect(coasts(fix(40, LORRY_COAST.maxFixAgeMs + 1, true), now)).toBe(false);
+  });
+
+  it('follows the planned line from where the lorry is, and not at all when the lorry is off it', () => {
+    const at = { lat: 3.0005, lng: 101.0101 };
+    expect(coastPath(plan, at)).toEqual([at, plan[2]]);
+    expect(coastPath(plan, { lat: 3.05, lng: 101.01 })).toBeNull();
+    expect(coastPath(plan, plan[2]!)).toBeNull();
+    expect(coastPath(null, at)).toBeNull();
+  });
+
+  it('goes slower than the reported speed, stops at the time limit and at the end of the line', () => {
+    const total = pathMetres(plan);
+    expect(total).toBeGreaterThan(2200);
+    expect(total).toBeLessThan(2230);
+    expect(coastShare(1000, 36, 10_000)).toBeCloseTo(0.08, 5);
+    expect(coastShare(100_000, 36, 10 * LORRY_COAST.maxMs)).toBeCloseTo(coastShare(100_000, 36, LORRY_COAST.maxMs), 9);
+    expect(coastShare(10, 90, 60_000)).toBe(1);
+    expect(coastShare(0, 90, 1000)).toBe(1);
   });
 });
