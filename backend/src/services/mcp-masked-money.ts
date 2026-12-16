@@ -11,7 +11,7 @@ export type MoneyFamily = "cost" | "pay" | "priceRules";
 const FAMILY_KEY: Record<MoneyFamily, RegExp> = {
   pay: PAY_KEY,
   priceRules: PRICE_RULE_KEY,
-  cost: /(cost|cogs|margin|markup|profit|gross_?pct|gp_?pct)/i,
+  cost: /(cost|cogs|margin|markup|profit|gross_?pct|gp_?pct|^total_?value_?(sen|rm)$)/i,
 };
 
 /** Whether a read value is a money field masked for this person. */

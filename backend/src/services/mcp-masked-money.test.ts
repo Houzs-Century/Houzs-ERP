@@ -13,6 +13,13 @@ describe("money a person may not see prints hidden (no access), never 0", () => 
     expect([...removed].sort()).toEqual(["basic_salary", "marginSen", "unit_cost_sen"]);
   });
 
+  it("inventory stock value (total_value_sen, at cost) is cost: hidden without product-cost or finance sight", () => {
+    expect(redactMoney({ item_code: "ZZTEST-A", total_qty: 3, total_value_sen: 9000 }, NONE).value).toEqual({ item_code: "ZZTEST-A", total_qty: 3, total_value_sen: HIDDEN_MONEY });
+    expect(redactMoney({ total_value_sen: 9000 }, { ...NONE, productCost: true }).value).toEqual({ total_value_sen: 9000 });
+    expect(hiddenFamilies(["total_value_sen"])).toEqual(["cost"]);
+    expect(maskHiddenMoney({ totalValueRm: 90, totalQty: 3 }, ["cost"]).value).toMatchObject({ totalValueRm: HIDDEN_MONEY, totalQty: 3 });
+  });
+
   it("names the families behind the masked keys, credential keys name none", () => {
     expect(hiddenFamilies(["unit_cost_sen", "margin_pct"]).sort()).toEqual(["cost"]);
     expect(hiddenFamilies(["basic_salary"])).toEqual(["pay"]);
