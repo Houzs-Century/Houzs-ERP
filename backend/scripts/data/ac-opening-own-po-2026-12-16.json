@@ -1,5 +1,5 @@
 {
-  "approved": "owner 2026-12-16: 'ok' to re-spec and bind the blank AutoCount opening bedframe pieces to the orders whose own PO was received in AutoCount; 'follow SO -> PO' for the 3-line TRION (queue order by delivery date).",
+  "approved": "owner 2026-12-16: 'ok' to re-spec and bind the blank AutoCount opening bedframe pieces to the orders whose own PO was received in AutoCount; 'follow SO -> PO' for the 3-line TRION (queue order by delivery date); HC-SO-000822 has no spec on the order, owner: the SO follows the PO.",
   "targets": [
     { "lotId": "c59ad43e-579a-4129-8919-f921f2e5bd71", "warehouse": "KL WAREHOUSE", "item": "CELENE (A)-(Q)", "so": "HC-SO-011850", "po": "HC-PO-008887", "qty": 1 },
     { "lotId": "b0e275a5-ab95-4bcc-a10a-b610797a86ec", "warehouse": "KL WAREHOUSE", "item": "CELENE (A)-(SK)", "so": "HC-SO-012267", "po": "HC-PO-009196", "qty": 1 },
@@ -17,6 +17,6 @@
     { "lotId": "6979c776-beca-4b2d-8efd-438270d06b6a", "warehouse": "PG WAREHOUSE", "item": "REGAL (A)-(Q)", "so": "HC-SO-009468", "po": "HC-PO-006590", "qty": 1 },
     { "lotId": "876f5a13-329b-43bb-b978-1889c3c640ae", "warehouse": "PG WAREHOUSE", "item": "TIFANNY-(Q)", "so": "HC-SO-012239", "po": "HC-PO-009160", "qty": 1 },
     { "lotId": "0b5cb5df-9f69-4559-848c-6c1a55135a68", "warehouse": "PG WAREHOUSE", "item": "TRION (A)-(K)", "so": "HC-SO-000524", "po": "HC-PO-000453", "qty": 1 },
-    { "lotId": "0b5cb5df-9f69-4559-848c-6c1a55135a68", "warehouse": "PG WAREHOUSE", "item": "TRION (A)-(K)", "so": "HC-SO-000822", "po": "HC-PO-000275", "qty": 1 }
+    { "lotId": "0b5cb5df-9f69-4559-848c-6c1a55135a68", "warehouse": "PG WAREHOUSE", "item": "TRION (A)-(K)", "so": "HC-SO-000822", "po": "HC-PO-000275", "qty": 1, "soFollowsPo": true }
   ]
 }

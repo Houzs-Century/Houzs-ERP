@@ -10,7 +10,9 @@
 // which makes it the line's own hard-bound goods (docs/modules/mrp.md). Where
 // one lot serves several lines (TRION (A) (HB STR)-(K), HC-SO-011850 lines 4
 // and 5) the lines are filled in line order. The approved lots, orders and POs
-// are data/ac-opening-own-po-2026-12-16.json; nothing else is a target.
+// are data/ac-opening-own-po-2026-12-16.json; nothing else is a target. A
+// target marked soFollowsPo (HC-SO-000822: no spec on the order) also copies
+// the PO line's variants onto the order line, only while that line has none.
 //
 // ── WHAT IT WRITES ───────────────────────────────────────────────────────────
 // Per warehouse ONE stock adjustment (HC-SA-YYMM-NNN, reason COUNT), the same
@@ -98,13 +100,21 @@ async function planAll(tx) {
       live: !r.cancelled && LIVE.includes(r.so_status) && (!l || !r.so_wh || r.so_wh === l.warehouse_id),
       delivered: r.delivered, ownLotQty: r.own_lot_qty, poStatus: r.po_status,
       poVk: vkOf(r.po_group ?? r.item_group, r.po_variants), soVk: vkOf(r.item_group, r.so_variants), poVariants: r.po_variants,
+      soBlank: vkOf(r.item_group, r.so_variants) === "", soVariants: r.so_variants ?? null,
     }));
     const plan = planOwnPoRekey({
       target: t,
       lot: okLot ? { sourceDocType: l.source_doc_type, variantKey: l.vk, batchNo: l.batch_no, qtyRemaining: l.q } : null,
       lines, lotWanted: wanted.get(t.lotId) ?? 0,
     });
-    for (const s of plan.slices) s.variants = lines.find((x) => x.soItemId === s.soItemId)?.poVariants ?? null;
+    for (const s of plan.slices) {
+      const ln = lines.find((x) => x.soItemId === s.soItemId);
+      s.variants = ln?.poVariants ?? null;
+      s.soVariants = ln?.soVariants ?? null;
+    }
+    if (t.soFollowsPo && plan.status === "REKEY" && plan.slices.some((s) => !lines.find((x) => x.soItemId === s.soItemId)?.soBlank)) {
+      plan.status = "SKIP"; plan.reasons.push("soFollowsPo but the order line already has a spec");
+    }
     out.push({ t, lot: l, plan });
   }
   return out;
@@ -184,6 +194,14 @@ async function applyWarehouse(sql, warehouseId, planned) {
               VALUES ('ADJUSTMENT', ${warehouseId}, ${x.t.item}, ${s.vk}, ${variants === null ? null : sp.json(variants)}, NULL,
                       ${x.t.po}, ${meta?.product_name ?? null}, ${s.qty}, ${cost}, 'ADJUSTMENT', ${hdr.id}, ${docNo}, 'COUNT', ${notes}, NULL, ${COMPANY})`;
             wrote.push(s);
+            if (x.t.soFollowsPo) {
+              // eslint-disable-next-line no-await-in-loop -- one order line, owner-approved
+              const upd = await sp`
+                UPDATE scm.mfg_sales_order_items SET variants = ${sp.json(variants)}
+                 WHERE company_id = ${COMPANY} AND id = ${s.soItemId}
+                   AND variants IS NOT DISTINCT FROM ${s.soVariants === null ? null : sp.json(s.soVariants)}::jsonb RETURNING id`;
+              if (upd.length !== 1) throw new Error(`${x.t.so} line ${s.lineNo}: order line changed since the plan, not overwritten`);
+            }
           }
         });
         written.push(x);
@@ -204,7 +222,7 @@ try {
   console.log("\nPLAN\nwarehouse\titem\torder\tPO\tstatus\tunits -> line:variant\treason");
   for (const x of plans) {
     console.log([x.t.warehouse, x.t.item, x.t.so, x.t.po, x.plan.status,
-      x.plan.slices.map((s) => `${s.qty} -> line ${s.lineNo}: ${s.vk}`).join(" | ") || "-", x.plan.reasons.join("; ") || "-"].join("\t"));
+      (x.plan.slices.map((s) => `${s.qty} -> line ${s.lineNo}: ${s.vk}`).join(" | ") || "-") + (x.t.soFollowsPo ? " (order line takes the PO spec)" : ""), x.plan.reasons.join("; ") || "-"].join("\t"));
   }
   const todo = plans.filter((x) => x.plan.status === "REKEY");
   notice(`PLAN: ${todo.length} target(s), ${todo.reduce((a, x) => a + x.plan.slices.reduce((b, s) => b + s.qty, 0), 0)} unit(s) to re-key; ${plans.filter((x) => x.plan.status === "SKIP").length} skipped; ${plans.filter((x) => x.plan.status === "NOTHING").length} nothing to do`);
