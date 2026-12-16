@@ -47,13 +47,13 @@ export interface FakeRead {
    is taken whole, which is all its own select list can be modelled as here. */
 const ARROW_SPEC = /^(?:(\w+):)?(\w+)->>?(\w+)$/;
 
-/* owner 2026-12-16, the Supabase egress goal. A select naming a JSON member
-   (`build_key:variants->>buildKey`) is answered
-   with that member under its alias, not the whole column, so code reading the
-   alias sees what PostgREST would hand it. Everything else on the row is still
-   returned: the fake has never projected, and tightening that here would fail
-   suites that are arguing about something else. */
-const withArrowAliases = <T extends Row | null>(r: T, cols: string): T => {
+/** Answers a select naming a JSON member (`build_key:variants->buildKey`) with that
+ *  member under its alias, the way PostgREST answers it, so code reading the alias
+ *  sees what the server would hand it. Everything else on the row is still returned:
+ *  this fake has never projected, and tightening that here would fail suites that are
+ *  arguing about something else. Exported for the hand-rolled fakes in
+ *  downstream-lock.line-freeze.test.ts and tests/soComboCostOrderDate.test.ts. */
+export const withArrowAliases = <T extends Row | null>(r: T, cols: string): T => {
   if (!r || !cols.includes('->')) return r;
   const out: Row = { ...r };
   for (const spec of cols.split(',').map((s) => s.trim())) {

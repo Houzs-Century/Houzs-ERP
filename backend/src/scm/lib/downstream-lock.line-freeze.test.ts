@@ -3,22 +3,14 @@
    two shapes a route test does not reach. */
 import { describe, expect, test } from 'vitest';
 import { readSoLineFreeze, soBuildLineIds, soLineWriteRefusal } from './downstream-lock';
+import { withArrowAliases } from './fake-postgrest';
 
 type Row = Record<string, unknown>;
 function fakeSb(tables: Record<string, Row[]>) {
   const from = (table: string) => {
     const filters: Array<(r: Row) => boolean> = [];
-    /* `select('build_key:variants->buildKey')` is answered with that member under
-       its alias, the way PostgREST answers it, so these fixtures stay whole rows. */
     let cols = '';
-    const answer = (r: Row): Row => {
-      const out = { ...r };
-      for (const spec of cols.split(',').map((s) => s.trim())) {
-        const m = spec.match(/^(?:(\w+):)?(\w+)->>?(\w+)$/);
-        if (m) out[m[1] ?? m[3]!] = (r[m[2]!] as Row | null | undefined)?.[m[3]!];
-      }
-      return out;
-    };
+    const answer = (r: Row): Row => withArrowAliases(r, cols);
     const builder: Record<string, unknown> = {
       select(c?: string) { cols = c ?? ''; return builder; },
       range() { return builder; },
