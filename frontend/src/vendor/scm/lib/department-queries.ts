@@ -75,7 +75,8 @@ export type AllTotals = {
 /** All departments (owner 2026-12-03: 「all department 就和overall 一样…就是每个account的 detail」): the
     Overall P&L's rows, a column per department, then the Total (`total`), each node's figures in
     `cells` by column; the charges between departments are rows of their own that come out even.
-    In Actual the Total is the Overall P&L line by line. */
+    In Actual the Total is the Overall P&L line by line. `commissionBills`: the commission counts at its
+    bills in place of the release; false: as booked. */
 export type DepartmentsAll = DepartmentPlan & {
   from: string; to: string; basis: DeptBasis; months: string[];
   rates: ChargeRates;
@@ -90,6 +91,7 @@ export type DepartmentsAll = DepartmentPlan & {
   logisticsProblem: string | null;
   stock: { closingProvisional: boolean };
   releaseEstimate: ReleaseEstimate | null;
+  commissionBills: boolean;
   commissionStandIn: CommissionStandIn | null;
 };
 
@@ -174,6 +176,7 @@ export type DepartmentView = {
   estimated: Estimated;
   logisticsProblem: string | null;
   releaseEstimate: ReleaseEstimate | null;
+  commissionBills: boolean;
   commissionStandIn: CommissionStandIn | null;
   showrooms: ShowroomsView | null;
 };

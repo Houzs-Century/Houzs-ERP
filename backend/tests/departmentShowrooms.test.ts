@@ -86,13 +86,13 @@ const SHOWROOMS = [
   { id: 11, companyid: CO, venue: 'Store West', startdate: '2026-10-01', enddate: null, live: 1 },
 ];
 /** The projects the handlers read through env.DB: the showrooms, their former names, the fairs. */
-function projectsDb(showrooms: Row[] = SHOWROOMS) {
+function projectsDb(showrooms: Row[] = SHOWROOMS, fairEnds = '2026-10-05') {
   const asked: string[] = [];
   const all = async (sql: string, binds: unknown[]) => {
     asked.push(sql);
     if (sql.includes('project_venue_former_names')) return { results: [{ companyid: CO, former: 'Old East', current: 'Store East' }] };
     if (sql.includes('p.company_id = ?')) return { results: binds[0] === CO ? showrooms : [] };
-    if (sql.includes(`p.company_id = ${CO}`)) return { results: [{ id: 20, venue: 'Fair Hall', start_date: '2026-10-01', end_date: '2026-10-05', status: 'confirmed' }] };
+    if (sql.includes(`p.company_id = ${CO}`)) return { results: [{ id: 20, venue: 'Fair Hall', start_date: '2026-10-01', end_date: fairEnds, status: 'confirmed' }] };
     throw new Error(`not the company's: ${sql}`);
   };
   return { asked, prepare: (sql: string) => ({ bind: (...binds: unknown[]) => ({ all: () => all(sql, binds) }) }) };
@@ -172,7 +172,8 @@ describe('Performance, the showrooms told apart', () => {
 
   test('each order where it was sold, each cost where it is written; what names no place in Others', async () => {
     const h = harness(world());
-    const s = (await pageOf(h, 'showroom')).showrooms;
+    const shop = await pageOf(h, 'showroom');
+    const s = shop.showrooms;
     const sales = (unit: string) => s.perMonth.filter((m: any) => m.unit === unit).map((m: any) => m.salesSen);
     expect([sales('10'), sales('11'), sales('others')]).toEqual([[1_000_001, 2_000_000], [0, 750_000], [0, 40_000]]);
     expect(cellsOf(s.tree.expenses, '900-R001')).toEqual({ '10|2026-09': 450_000, '10|2026-10': 450_000 });
@@ -182,6 +183,7 @@ describe('Performance, the showrooms told apart', () => {
     expect(cellsOf(s.tree.expenses, '900-T009')).toEqual({ '10|2026-09': 910, '11|2026-10': 640, 'others|2026-10': 730 + 5_400 + 111 });
     expect(cellsOf(s.tree.otherIncome, '599-0000')).toEqual({ '10|2026-09': 2_000 });
     expect(s.accounts).toEqual([{ code: '900-R001', name: 'RENT - STORE EAST', showroom: '10' }]);
+    expect([shop.commissionBills, shop.merchandiseAccounts]).toEqual([false, []]);
 
     const fair = await pageOf(h, 'exhibition');
     expect([fair.label, fair.selling, fair.showrooms, fair.rebateRules, fair.commissionStandIn]).toEqual(['Exhibition', 'exhibition', null, null, null]);
@@ -256,10 +258,10 @@ describe('Performance, the showrooms told apart', () => {
     expect((await h.get(`/lines?view=dept&d=showroom&showrooms=99&block=expenses&keys=900-A001${RANGE}`)).body.error).toBe('bad_showroom');
   });
 
-  test("a cost not recorded yet stands at last month's amount where last month's lines were", async () => {
+  test("a cost not recorded yet stands at last month's amount where last month's lines were, a fair's while one is on", async () => {
     vi.setSystemTime(new Date('2026-11-10T04:00:00Z'));
     const books = { acc_company_settings: [{ company_id: CO, books_start_date: '2026-09-01' }] };
-    const h = harness(world(books));
+    const h = harness(world(books), projectsDb(SHOWROOMS, '2026-11-20'));
     const nov = '&from=2026-11-01&to=2026-11-30';
     const shop = await pageOf(h, 'showroom', nov);
     expect(cellsOf(shop.showrooms.tree.expenses, '900-R001')).toEqual({ '10|2026-11': 450_000 });
@@ -267,6 +269,9 @@ describe('Performance, the showrooms told apart', () => {
     expect(shop.showrooms.estimated['900-A001']).toEqual({ '11|2026-11': 7_000 });
     expect(shop.showrooms.estimated['900-T009']).toEqual({ '11|2026-11': 640, 'others|2026-11': 730 + 5_400 + 111 });
     expect((await pageOf(h, 'exhibition', nov)).estimated).toEqual({ '900-S100': { '2026-11': 15_000 }, '900-T009': { '2026-11': 820 } });
+    const over = harness(world(books));
+    expect((await pageOf(over, 'exhibition', nov)).estimated).toEqual({});
+    expect((await pageOf(over, 'showroom', nov)).showrooms.estimated).toMatchObject({ '900-S100': { 'others|2026-11': 15_000 }, '900-T009': { '11|2026-11': 640, 'others|2026-11': 730 + 5_400 + 111 + 820 } });
     expect((await h.get(`/all?dbasis=performance${nov}`)).body.totals.total).toEqual((await harness(world(books), projectsDb([])).get(`/all?dbasis=performance${nov}`)).body.totals.total);
   });
 

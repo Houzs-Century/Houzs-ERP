@@ -60,7 +60,7 @@ import { useReportRange } from './reports/useReportRange';
 import { gridSheet, pctOf } from './logisticsColumns';
 import { ALL_TOTAL, allLines, allLinesBy, isAllLaidOut } from './departmentPnlAllLines';
 import { monthsIn, namesOf, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam, type PageFigures } from './departmentPnlPage';
-import { BASIS_WORDS, MODES, datesOf, newestFirst, pctText, rateText, short, spanText, whole, withEstimateMeta, type Mode } from './departmentPnlParts';
+import { BASIS_WORDS, MODES, datesOf, newestFirst, notAsBooked, pctText, rateText, short, spanText, whole, withEstimateMeta, type Mode } from './departmentPnlParts';
 import s from './Logistics.module.css';
 
 type DeptChoice = { value: string; label: string; kind: 'all' | DeptViewKind };
@@ -186,9 +186,9 @@ function DepartmentPages({ plan, current, basis, picker }: {
   );
 }
 
-const leftOutWords = (left: { expensesSen: number; otherIncomeSen: number }): string => {
+const othersHold = (left: { expensesSen: number; otherIncomeSen: number }): string => {
   const parts = [left.expensesSen !== 0 ? `${fmtMoney(left.expensesSen)} of expenses` : null, left.otherIncomeSen !== 0 ? `${fmtMoney(left.otherIncomeSen)} of other income` : null].filter((w) => w !== null);
-  return `Others is not ticked: RM ${parts.join(' and RM ')} with no showroom written on them are not in these figures.`;
+  return `RM ${parts.join(' and RM ')} with no showroom written on them`;
 };
 const withNames = (label: string, ticked: readonly ShowroomUnit[] | null): string => (ticked && ticked.length > 0 ? `${label}: ${namesOf(ticked, ', ')}` : label);
 
@@ -233,7 +233,8 @@ function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales
   const words: string[] = [];
   if (at.orders) {
     words.push(`Sales and cost of sales are the Performance P&L's own: the sales orders dated in each month (not draft or cancelled), delivered or not, each line's own cost — ${at.orders.counted.toLocaleString('en-US')} orders, ${at.orders.notDelivered.toLocaleString('en-US')} not yet delivered.`);
-    words.push(`Expenses: what the ${p.label} department booked, by journal date, its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate) and merchandise at its rate in place of the terminal charges.`);
+    const other = notAsBooked(p);
+    words.push(`Expenses: what the ${p.label} department booked, by journal date${other ? `, ${other}` : ''}.`);
     if (p.tree.otherIncome.some((n) => n.id.startsWith('rebate:'))) {
       words.push("Other income adds each supplier rebate estimated from the month's bills from that supplier, and the display discount on the month's POs from it; the supplier's own credit notes are booked in Actual, not here.");
     }
@@ -340,12 +341,15 @@ function DeptView({ p, ticked, apart, mode, split, showPct, showCodes, period }:
   const title = `Department P&L · ${withNames(p.label, ticked)} · ${words.name}`;
   const left = rooms && ticked ? othersLeftOut(rooms, ticked) : null;
   const picked = ticked ? `${ticked.map((u) => u.key).join(',')}|${split ? 1 : 0}` : '';
-  const sheet = () => withEstimateMeta(gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Account', columns, rows, showPct }), f.anyEstimate);
+  const sheet = () => {
+    const sh = withEstimateMeta(gridSheet({ title, subtitle: `${period} · RM`, period, nameLabel: 'Account', columns, rows, showPct }), f.anyEstimate);
+    return left ? { ...sh, meta: [...sh.meta, { label: 'Not in these figures', value: `Others: ${othersHold(left)}` }] } : sh;
+  };
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-${p.dept}-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
       <ReportTiles tiles={tiles} label={`${f.name} totals`} />
-      {left && <ReportMessage>{leftOutWords(left)}</ReportMessage>}
+      {left && <ReportMessage>Others is not ticked: {othersHold(left)} are not in these figures.</ReportMessage>}
       <PageRates p={p} />
       {rooms && <ShowroomAccountsBox accounts={rooms.accounts} units={rooms.units} />}
       {p.basis === 'performance' && p.rebateRules != null && <SupplierRebatesBox rules={p.rebateRules} />}

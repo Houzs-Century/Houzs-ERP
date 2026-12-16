@@ -2,7 +2,7 @@ import { activeCompanySql } from './companyScope';
 import { loadAllFairs, type FairDb } from './fair-binding';
 import { chunkIn, paginateAll } from './paginate-all';
 import { loadCompanyShowrooms } from './showroom-project';
-import { feeOf, placeOfAll, placeOfOrder, placerOf, unitsOf, type OrderAt, type PlacedLeg, type ShowroomUnit } from './department-showrooms';
+import { fairOnIn, feeOf, placeOfAll, placeOfOrder, placerOf, unitsOf, type OrderAt, type PlacedLeg, type ShowroomUnit } from './department-showrooms';
 import type { Place, Placer } from './department-pnl';
 import { MONEY_AT_TABLE } from '../../acc/money-at-company-keys';
 
@@ -10,8 +10,8 @@ import { MONEY_AT_TABLE } from '../../acc/money-at-company-keys';
 type Db = any;
 type Row = Record<string, any>;
 
-/** The company's places: the showrooms its page names (Others last), and where an order was sold. */
-export type Showrooms = { units: ShowroomUnit[]; unitOf: ReadonlyMap<number, string>; placeOf: (o: OrderAt) => Place };
+/** The company's places: the showrooms its page names (Others last), the months its fairs are on, and where an order was sold. */
+export type Showrooms = { units: ShowroomUnit[]; unitOf: ReadonlyMap<number, string>; fairOn: (month: string) => boolean; placeOf: (o: OrderAt) => Place };
 
 const failed = (what: string, r: { error: { message: string } | null; truncated: boolean }): string | null =>
   (r.error ? `${what}: ${r.error.message}` : r.truncated ? `${what}: more rows than one read takes` : null);
@@ -26,7 +26,7 @@ export async function loadShowroomsOf(c: any, companyId: number): Promise<{ ok: 
     const { units, unitOf } = unitsOf(all);
     if (units.length === 1) return { ok: true, at: null };
     const showrooms = all.filter((s) => s.live);
-    return { ok: true, at: { units, unitOf, placeOf: (o) => placeOfOrder(o, { showrooms, unitOf, fairs }) } };
+    return { ok: true, at: { units, unitOf, fairOn: fairOnIn(fairs), placeOf: (o) => placeOfOrder(o, { showrooms, unitOf, fairs }) } };
   } catch (e) {
     return { ok: false, reason: String((e as Error | null)?.message ?? e) };
   }
@@ -85,6 +85,7 @@ export async function loadPlacer(
     ok: true,
     place: placerOf({
       unitOf: at.unitOf,
+      fairOn: at.fairOn,
       projectOfLine: new Map((tags.data ?? []).map((t) => [String(t.id), Number(t.project_id)] as const)),
       unitOfAccount: new Map([...accounts].flatMap(([code, id]) => { const unit = at.unitOf.get(id); return unit === undefined ? [] : [[code, unit] as const]; })),
       placeOfFee: fees.places,

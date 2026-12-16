@@ -1084,8 +1084,10 @@ describe("a monthly cost not recorded yet, at last month's amount (owner 2026-12
       expect(all.totals.exhibition.expensesSen).toBe(611_000 + 471_000 + 90_000);
       expect(all.estimated.total['900-C003']).toEqual({ '2026-12': 90_000 });
       expect(all.commissionStandIn).toEqual({ code: '900-C003', months: ['2026-12'] });
-      expect((await h.get(`/departments/dept?d=exhibition&dbasis=actual&${NOV_DEC}`)).body.commissionStandIn).toBeNull();
-      expect((await h.get(`/departments/dept?d=ga&dbasis=performance&${NOV_DEC}`)).body.commissionStandIn).toBeNull();
+      expect([d.commissionBills, all.commissionBills]).toEqual([true, true]);
+      for (const other of ['d=exhibition&dbasis=actual', 'd=ga&dbasis=performance']) {
+        expect((await h.get(`/departments/dept?${other}&${NOV_DEC}`)).body).toMatchObject({ commissionBills: false, commissionStandIn: null });
+      }
     } finally {
       releaseRead.now = null;
     }

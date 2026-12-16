@@ -8,7 +8,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  OTHERS, addCharges, buildShowroomsView, feeOf, parseShowroomAccounts, placeOfAll, placeOfOrder, placerOf, sellsInShowrooms, shareCharges,
+  OTHERS, addCharges, buildShowroomsView, fairOnIn, feeOf, parseShowroomAccounts, placeOfAll, placeOfOrder, placerOf, sellsInShowrooms, shareCharges,
   splitOfUnit, unitsOf, withExhibition,
 } from './department-showrooms';
 import { chargesOf } from './department-charges';
@@ -88,15 +88,27 @@ describe('where a ledger line counts', () => {
     projectOfLine: new Map([['east', 10], ['fair', 500], ['shut', 12], ['released', 10]]),
     unitOfAccount: new Map([['900-R001', '10']]),
     placeOfFee: new Map([['SETTLE-1', at('11')], ['SETTLE-2', EXHIBITION]]),
+    fairOn: fairOnIn([{ startDate: '2026-09-28', endDate: '2026-10-04' }, { startDate: '2026-12-24', endDate: null }, { startDate: null, endDate: null }]),
   });
-  const line = (lineId: string, over: { sourceType?: string; sourceDocNo?: string } = {}) => ({ lineId, ...over });
+  const line = (lineId: string, over: { day?: string; sourceType?: string; sourceDocNo?: string } = {}) => ({ lineId, day: '2026-10-15', ...over });
 
   test("the project written on it comes first, from a G&A account too; an estimate's line goes as the line it copies", () => {
     expect(place('900-A001', line('east'), 'showroom')).toEqual(at('10'));
     expect(place('900-P001', line('fair'), 'ga')).toEqual(EXHIBITION);
     expect(place('900-R001', line('fair'), 'showroom')).toEqual(EXHIBITION);
     expect(place('900-A001', line('shut'), 'showroom')).toEqual(at(OTHERS));
-    expect(place('900-A001', line('est:2026-11:east'), 'showroom')).toEqual(at('10'));
+    expect(place('900-A001', line('est:2026-11:east', { day: '2026-11-15' }), 'showroom')).toEqual(at('10'));
+  });
+
+  test('nothing is estimated for Exhibition in a month with no fair on; a bill that comes in then is still its own', () => {
+    for (const month of ['2026-10', '2026-12']) expect(place('900-A001', line(`est:${month}:fair`, { day: `${month}-15` }), 'showroom')).toEqual(EXHIBITION);
+    const november = { day: '2026-11-15' };
+    expect(place('900-A001', line('est:2026-11:fair', november), 'showroom')).toEqual(at(OTHERS));
+    expect(place('900-P001', line('est:2026-11:fair', november), 'ga')).toEqual({ dept: 'ga', unit: null });
+    expect(place('900-R001', line('est:2026-11:fair', november), 'showroom')).toEqual(at('10'));
+    expect(place('900-T009', line('est:2026-11:fee', { ...november, sourceDocNo: 'SETTLE-2' }), 'showroom')).toEqual(at(OTHERS));
+    expect(place('900-T009', line('est:2026-11:fee', { ...november, sourceDocNo: 'SETTLE-1' }), 'showroom')).toEqual(at('11'));
+    expect(place('900-A001', line('fair', november), 'showroom')).toEqual(EXHIBITION);
   });
 
   test("then the showroom its account is kept to, what no line explains too; then its department; then a card fee's order; else Others", () => {
@@ -145,8 +157,8 @@ describe('the Showroom split into its showrooms', () => {
   const acc = (account_code: string, account_name: string, department_row: string | null): DeptAccount =>
     ({ account_code, account_name, account_type: 'EXPENSE', is_active: true, logistics_row: null, department_row });
   const chart = new Map([acc('900-A001', 'ADVERTISEMENT', 'showroom'), acc('900-P001', 'PRINTING', 'ga'), acc('900-R001', 'RENT', 'showroom')].map((a) => [a.account_code, a] as const));
-  const leg = (accountCode: string, lineId: string, debitSen: number) => ({ accountCode, lineId, notes: null, debitSen, creditSen: 0 });
-  const place = placerOf({ unitOf, projectOfLine: new Map([['w', 11], ['f', 500], ['p', 10]]), unitOfAccount: new Map([['900-R001', '10']]), placeOfFee: new Map() });
+  const leg = (accountCode: string, lineId: string, debitSen: number) => ({ accountCode, lineId, day: '2026-10-15', notes: null, debitSen, creditSen: 0 });
+  const place = placerOf({ unitOf, projectOfLine: new Map([['w', 11], ['f', 500], ['p', 10]]), unitOfAccount: new Map([['900-R001', '10']]), placeOfFee: new Map(), fairOn: () => true });
   const october = new Map([
     ['900-A001', [leg('900-A001', 'w', 700), leg('900-A001', 'f', 200), leg('900-A001', 'x', 90)]],
     ['900-P001', [leg('900-P001', 'p', 30), leg('900-P001', 'g', 400)]],

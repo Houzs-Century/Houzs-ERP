@@ -38,7 +38,7 @@ export function accountsToSave(rows: readonly Picked[]): { ok: true; accounts: P
 
 type Row = Picked & { id: number };
 const row: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '6px 0' };
-const wide: React.CSSProperties = { width: 340, maxWidth: '100%' };
+const wide: React.CSSProperties = { width: 420, maxWidth: '100%' };
 const strong: React.CSSProperties = { fontWeight: 600, color: 'var(--fin-ink)' };
 
 function AccountsEditor({ accounts, showrooms, onClose }: { accounts: readonly ShowroomAccount[]; showrooms: readonly ShowroomUnit[]; onClose: () => void }) {
@@ -61,10 +61,10 @@ function AccountsEditor({ accounts, showrooms, onClose }: { accounts: readonly S
       {rows.map((r, i) => (
         <div key={r.id} style={row}>
           <div style={wide}>
-            <SearchCombo fill className={s.input} options={options} value={r.code} onChange={(code) => patch(r.id, { code })} disabled={!chart.data}
+            <SearchCombo fill className={`${s.input} ${s.inputText}`} options={options} value={r.code} onChange={(code) => patch(r.id, { code })} disabled={!chart.data}
               placeholder={chart.data ? '— type to search accounts —' : 'Reading the accounts…'} aria-label={`Account ${i + 1}`} />
           </div>
-          <select className={s.input} style={{ width: 190, textAlign: 'left' }} aria-label={`Showroom of account ${i + 1}`} value={r.showroom} onChange={(e) => patch(r.id, { showroom: e.target.value })}>
+          <select className={`${s.input} ${s.inputText}`} style={{ width: 190 }} aria-label={`Showroom of account ${i + 1}`} value={r.showroom} onChange={(e) => patch(r.id, { showroom: e.target.value })}>
             <option value="">— its showroom —</option>
             {showrooms.map((u) => <option key={u.key} value={u.key}>{u.label}</option>)}
           </select>

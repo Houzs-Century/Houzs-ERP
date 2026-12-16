@@ -574,11 +574,14 @@ function linesInput(ctx: Ctx, dept: DeptColumn, teams: GaTeams | null, unit: str
   };
 }
 const hasLines = (dl: DeptLines): boolean => Object.values(dl.blocks).some((b) => b.lines.length > 0 || b.figures.length > 0);
-function commissionStandIn(ctx: Ctx): { code: string; months: string[] } | null {
-  if (ctx.basis !== 'performance' || !ctx.perf) return null;
+type CommissionCounted = { commissionBills: boolean; commissionStandIn: { code: string; months: string[] } | null };
+const AS_BOOKED: CommissionCounted = { commissionBills: false, commissionStandIn: null };
+function commissionOf(ctx: Ctx): CommissionCounted {
+  if (ctx.basis !== 'performance' || !ctx.perf) return AS_BOOKED;
   const o = deptOrders(ctx.setup.plan.selling, ctx.perf, ctx.setup, ctx.est);
+  if (!o.commission) return AS_BOOKED;
   const months = o.months.filter((m) => (m.commission?.standInSen ?? 0) !== 0).map((m) => m.month);
-  return o.commission && months.length > 0 ? { code: o.commission.code, months } : null;
+  return { commissionBills: true, commissionStandIn: months.length > 0 ? { code: o.commission.code, months } : null };
 }
 export const departmentsPlanHandler = async (c: any): Promise<Response> => {
   if (!canRead(c)) return c.json(NO_PERM, 403);
@@ -668,7 +671,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
     logisticsProblem: trips.problem,
     stock: { closingProvisional },
     releaseEstimate: ctx.est.release,
-    commissionStandIn: commissionStandIn(ctx),
+    ...commissionOf(ctx),
   });
 };
 
@@ -789,7 +792,7 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
     teams: ga ? ga.teams : null,
     logisticsProblem: trips.problem,
     releaseEstimate: ctx.est.release,
-    commissionStandIn: selling ? commissionStandIn(ctx) : null,
+    ...(selling ? commissionOf(ctx) : AS_BOOKED),
     showrooms: showrooms ? { ...showrooms, accounts: showroomAccountsOf(setup, placed!.at) } : null,
   });
 };

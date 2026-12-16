@@ -1,6 +1,6 @@
 
 import { monthEnd } from '../../lib/dateRangePresets';
-import type { DeptBasis } from '../../vendor/scm/lib/department-queries';
+import type { ChargeRates, DeptBasis } from '../../vendor/scm/lib/department-queries';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { ESTIMATE_META } from './reports/pnlEstimates';
 import { monthName } from './reports/statementColumns';
@@ -32,3 +32,9 @@ export const newestFirst = (months: readonly string[]): string[] => [...months].
 
 /** An exported sheet that names the estimates it holds (owner 2026-12-02). */
 export const withEstimateMeta = (sheet: ReportSheet, estimates: boolean): ReportSheet => (estimates ? { ...sheet, meta: [...sheet.meta, ESTIMATE_META] } : sheet);
+/** What Performance counts at another figure than the booked one, as the note under the table says it: the
+    commission at its bills, merchandise at its rate. Empty for a company that has neither. */
+export const notAsBooked = (p: { commissionBills: boolean; rates: ChargeRates }): string => [
+  p.commissionBills ? "its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate)" : '',
+  p.rates.merchandiseBp > 0 ? 'merchandise at its rate in place of the terminal charges' : '',
+].filter((w) => w !== '').join(' and ');

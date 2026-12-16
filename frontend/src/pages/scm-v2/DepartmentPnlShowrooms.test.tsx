@@ -16,7 +16,8 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import fixture from './DepartmentPnlShowrooms.fixture.json';
 
-const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn(async (_path: string, _init?: RequestInit): Promise<unknown> => ({ ok: true })) }));
+const { fetchMock, xlsx } = vi.hoisted(() => ({ fetchMock: vi.fn(async (_path: string, _init?: RequestInit): Promise<unknown> => ({ ok: true })), xlsx: vi.fn() }));
+vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (path: string, init?: RequestInit) => fetchMock(path, init) }));
 vi.mock('./Reports', () => ({ PnLTab: ({ departmentPicker }: { departmentPicker: ReactNode }) => <section aria-label="The company's P&L">{departmentPicker}</section> }));
 
@@ -82,6 +83,7 @@ describe('the Showroom, showroom by showroom', () => {
     expect(within(table).queryByText('STAFF SALARIES & OVERTIME')).toBeNull();
     expect(screen.getByText(LEFT_OUT)).toBeTruthy();
     expect(screen.getByText(/A line with none of these stays in Others, spread to no showroom/)).toBeTruthy();
+    expect(screen.getByText(/Expenses: what the Showroom department booked, by journal date\. A showroom has/)).toBeTruthy();
   });
 
   test('one ticked: its own P&L, named, and its orders; the ticks go to the URL', async () => {
@@ -104,6 +106,25 @@ describe('the Showroom, showroom by showroom', () => {
     expect(figures(table, 'SHOWROOM PROFIT / (LOSS)')).toEqual(['3,479.90', '3,048.60', '(522.41)', '6,006.09']);
     expect(SHOWROOM.perMonth.reduce((t, m) => t + m.netSen, 0)).toBe(600_609);
     expect(screen.queryByText(/Others is not ticked/)).toBeNull();
+  });
+
+  test('the Excel has the same columns, names the showrooms and says what Others holds while it is not ticked', async () => {
+    const exported = async (search: string) => {
+      const shown = draw(search);
+      await theTable();
+      xlsx.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+      await waitFor(() => expect(xlsx).toHaveBeenCalled());
+      shown.unmount();
+      return xlsx.mock.calls[0]![0] as { title: string; meta: Array<{ label: string; value: string }>; tables: Array<{ columns: Array<{ label: string }> }> };
+    };
+    const two = await exported(PAGE);
+    expect(two.title).toBe('Department P&L · Showroom: Store East, Store West · Performance');
+    expect(two.tables[0]!.columns.map((c) => c.label)).toEqual(['Store East', 'Store West', 'Total']);
+    expect(two.meta).toContainEqual({ label: 'Not in these figures', value: 'Others: RM 690.41 of expenses with no showroom written on them' });
+    const all = await exported(`${PAGE}&dsr=10,11,others&dm=months&dsplit=1`);
+    expect(all.tables[0]!.columns.map((c) => c.label).slice(0, 5)).toEqual(['Sep 2026 – Oct 2026 Store East', 'Sep 2026 – Oct 2026 Store West', 'Sep 2026 – Oct 2026 Others', 'Sep 2026 – Oct 2026 Total', 'Oct 2026 Store East']);
+    expect(all.meta.map((m) => m.label)).not.toContain('Not in these figures');
   });
 
   test('a showroom with no sales yet still reads as one: nothing sold, its costs, its loss', async () => {

@@ -18,6 +18,8 @@
 //     4. a card fee goes with its order, when all its orders are at one place;
 //     5. else Others. Nothing is spread (owner 2026-12-09: 「如果没有挂到这个 showroom
 //        的费用，先不分摊吧」).
+//     Exhibition has no estimate in a month none of the company's fairs is on: the line
+//     goes by the other rules.
 //     The commission release goes by 3 and 5 alone: the bills that take its place on
 //     orders are the company's, and stand in Others.
 //   Each place pays the charges between departments on its own sales, adding up to what
@@ -69,6 +71,10 @@ export type FairAt = { venue: string | null; startDate: string | null; endDate: 
 export type OrderAt = { project_id: unknown; venue: unknown; so_date: unknown; company_id: unknown };
 const dayOf = (v: unknown): string => String(v ?? '').slice(0, 10);
 
+/** Whether one of the fairs is on in a month (YYYY-MM). */
+export const fairOnIn = (fairs: ReadonlyArray<Pick<FairAt, 'startDate' | 'endDate'>>) => (month: string): boolean =>
+  fairs.some((f) => f.startDate !== null && f.startDate.slice(0, 7) <= month && month <= (f.endDate ?? f.startDate).slice(0, 7));
+
 /** Where an order was sold. `showrooms`: those still open to new orders; `fairs`: the company's own. */
 export function placeOfOrder(o: OrderAt, at: {
   showrooms: readonly ShowroomProject[]; unitOf: ReadonlyMap<number, string>; fairs: readonly FairAt[];
@@ -95,22 +101,27 @@ export const placeOfAll = (places: readonly Place[]): Place =>
   (places.length > 0 && places.every((p) => p.dept === places[0]!.dept && p.unit === places[0]!.unit) ? places[0]! : IN_OTHERS);
 
 /** What a ledger line is placed by. */
-export type PlacedLeg = { lineId: string; sourceType?: string | null; sourceDocNo?: string | null };
+export type PlacedLeg = { lineId: string; day: string; sourceType?: string | null; sourceDocNo?: string | null };
 
 /** Rules 1 to 5 above over one company's books. `projectOfLine`: the project written on a ledger line;
-    `unitOfAccount`: the showroom an account is kept to; `placeOfFee`: a fee's place by its journal's source. */
+    `unitOfAccount`: the showroom an account is kept to; `placeOfFee`: a fee's place by its journal's source;
+    `fairOn`: whether one of the company's fairs is on in a month. */
 export function placerOf(at: {
   unitOf: ReadonlyMap<number, string>; projectOfLine: ReadonlyMap<string, number>;
-  unitOfAccount: ReadonlyMap<string, string>; placeOfFee: ReadonlyMap<string, Place>;
+  unitOfAccount: ReadonlyMap<string, string>; placeOfFee: ReadonlyMap<string, Place>; fairOn: (month: string) => boolean;
 }): Placer<PlacedLeg> {
   return (code, leg, natural) => {
     const own = !isRelease(leg?.sourceType);
-    const project = own && leg ? at.projectOfLine.get(copiedLineOf(leg.lineId) ?? leg.lineId) : undefined;
-    if (project !== undefined) return placeOfProject(project, at.unitOf);
+    const copied = leg ? copiedLineOf(leg.lineId) : null;
+    const stands = (p: Place | null | undefined): p is Place => p != null && (p.dept !== 'exhibition' || leg === null || copied === null || at.fairOn(leg.day.slice(0, 7)));
+    const project = own && leg ? at.projectOfLine.get(copied ?? leg.lineId) : undefined;
+    const written = project === undefined ? null : placeOfProject(project, at.unitOf);
+    if (stands(written)) return written;
     const unit = own ? at.unitOfAccount.get(code) : undefined;
     if (unit !== undefined) return { dept: 'showroom', unit };
     if (natural !== 'showroom') return { dept: natural, unit: null };
-    return at.placeOfFee.get(leg?.sourceDocNo ?? '') ?? IN_OTHERS;
+    const fee = at.placeOfFee.get(leg?.sourceDocNo ?? '');
+    return stands(fee) ? fee : IN_OTHERS;
   };
 }
 
