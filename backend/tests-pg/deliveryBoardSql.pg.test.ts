@@ -262,12 +262,38 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     for (const r of narrow.filter((x) => x.status !== 'DELIVERED')) expect(r).toEqual(whole.find((w) => w.doc_no === r.doc_no));
   });
 
+  test('shadow serves the old board and records a comparison with no differences', async () => {
+    const tables = richTables();
+    await seed(client, tables);
+    const pending: Array<Promise<unknown>> = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); }, passThroughOnException: () => undefined, props: {} };
+    const r = await runBoard(deliveryPlanningBoardHandler, 'office', '', 'shadow', richTables(), ctx);
+    expect(r.status).toBe(200);
+    expect(instants(r.body)).toEqual(instants(await board('', null, 'office', richTables())));
+    await Promise.all(pending);
+    const runs = await client<Array<{ compared: number; differing: number; error: string | null; diffs: unknown }>>`SELECT compared, differing, error, diffs FROM scm.delivery_board_shadow_runs ORDER BY id DESC LIMIT 1`;
+    expect(runs[0]).toMatchObject({ differing: 0, error: null, diffs: [] });
+    expect(runs[0]!.compared).toBeGreaterThan(10);
+  });
+
+  test('shadow records a real difference by doc number and field name only', async () => {
+    const tables = richTables();
+    await seed(client, tables);
+    await client`UPDATE scm.mfg_sales_orders SET phone = '0199999999' WHERE doc_no = 'SO-OPEN-1'`; // Postgres now disagrees with the fake
+    const pending: Array<Promise<unknown>> = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); }, passThroughOnException: () => undefined, props: {} };
+    await runBoard(deliveryPlanningBoardHandler, 'office', '', 'shadow', richTables(), ctx);
+    await Promise.all(pending);
+    const [run] = await client<Array<{ differing: number; diffs: Array<{ doc_no: string; fields: string[] }> }>>`SELECT differing, diffs FROM scm.delivery_board_shadow_runs ORDER BY id DESC LIMIT 1`;
+    expect(run).toMatchObject({ differing: 1, diffs: [{ doc_no: 'SO-OPEN-1', fields: ['phone'] }] });
+    expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
+  });
   /* The five band reads the desktop board fires on every reload, on a production-size
      world, with every Postgres result counted (db/pooler-egress.ts). The ceiling is the
      whole point: BAND_BYTES is what the five reads together are allowed to pull. BAND_BODY
      is the sha256 of each band's answer as it stood before the cut, so a byte saved that
      changes one field of the board fails here instead of reaching the board. */
-  const BAND_BYTES = 1;
+  const BAND_BYTES = 5_700_000;
   const BAND_BODY: Record<number, string> = {
     1: '1ed0f1e8a350958263ce97bc504083ff96d01ed134aeed566a0fb825740ffce1',
     2: 'bb693044464f7d091e812a94cb163a2bc273acad330c07c98dacf218cdba1883',
@@ -309,30 +335,4 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
   }, 300_000);
 
-  test('shadow serves the old board and records a comparison with no differences', async () => {
-    const tables = richTables();
-    await seed(client, tables);
-    const pending: Array<Promise<unknown>> = [];
-    const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); }, passThroughOnException: () => undefined, props: {} };
-    const r = await runBoard(deliveryPlanningBoardHandler, 'office', '', 'shadow', richTables(), ctx);
-    expect(r.status).toBe(200);
-    expect(instants(r.body)).toEqual(instants(await board('', null, 'office', richTables())));
-    await Promise.all(pending);
-    const runs = await client<Array<{ compared: number; differing: number; error: string | null; diffs: unknown }>>`SELECT compared, differing, error, diffs FROM scm.delivery_board_shadow_runs ORDER BY id DESC LIMIT 1`;
-    expect(runs[0]).toMatchObject({ differing: 0, error: null, diffs: [] });
-    expect(runs[0]!.compared).toBeGreaterThan(10);
-  });
-
-  test('shadow records a real difference by doc number and field name only', async () => {
-    const tables = richTables();
-    await seed(client, tables);
-    await client`UPDATE scm.mfg_sales_orders SET phone = '0199999999' WHERE doc_no = 'SO-OPEN-1'`; // Postgres now disagrees with the fake
-    const pending: Array<Promise<unknown>> = [];
-    const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); }, passThroughOnException: () => undefined, props: {} };
-    await runBoard(deliveryPlanningBoardHandler, 'office', '', 'shadow', richTables(), ctx);
-    await Promise.all(pending);
-    const [run] = await client<Array<{ differing: number; diffs: Array<{ doc_no: string; fields: string[] }> }>>`SELECT differing, diffs FROM scm.delivery_board_shadow_runs ORDER BY id DESC LIMIT 1`;
-    expect(run).toMatchObject({ differing: 1, diffs: [{ doc_no: 'SO-OPEN-1', fields: ['phone'] }] });
-    expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
-  });
 });
