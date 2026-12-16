@@ -36,6 +36,22 @@ export const APPROVAL_FILTERS: { key: ApprovalFilter; label: string }[] = [
 
 type ListAnswer = { items: ApprovalItem[]; counts: Record<ApprovalFilter, number> };
 type DecideAnswer = { ok: boolean; done: boolean; message: string };
+type BulkAnswer = { results: { id: string; ok: boolean; done: boolean; message: string }[]; done: number; total: number };
+
+/** The inline confirm of a bulk Approve / Reject: how many, and what happens. */
+export function bulkText(decision: "approve" | "reject", n: number): string {
+  const what = `${n} change${n === 1 ? "" : "s"}`;
+  return decision === "approve"
+    ? `Approve ${what} at once? They run one after another, as you, each with every check and each logged. One that attaches a PDF stays waiting: approve it on its own.`
+    : `Reject ${what}? Nothing will be changed. The AI can propose them again.`;
+}
+
+/** One line after a bulk decision: how many went through, and the first reason one did not. */
+export function bulkSummary(decision: "approve" | "reject", r: BulkAnswer): string {
+  const verb = decision === "approve" ? "Approved and done" : "Rejected";
+  const first = r.results.find((x) => !x.ok);
+  return `${verb}: ${r.done} of ${r.total}.${first ? ` Not done: ${r.total - r.done}, for example: ${first.message}` : ""}`;
+}
 
 const KEY = ["ai-connector", "approvals"] as const;
 
@@ -84,9 +100,15 @@ export function useAiApprovals(filter: ApprovalFilter) {
     onError: writeFailedAs("That AI change was not decided"),
     onSettled: () => void qc.invalidateQueries({ queryKey: KEY }),
   });
+  const bulk = useMutation({
+    mutationFn: ({ ids, decision }: { ids: string[]; decision: "approve" | "reject" }) => api.post<BulkAnswer>("/api/mcp-admin/me/approvals/bulk", { ids, decision }),
+    onSuccess: (r, v) => setDone(bulkSummary(v.decision, r)),
+    onError: writeFailedAs("Those AI changes were not decided"),
+    onSettled: () => void qc.invalidateQueries({ queryKey: KEY }),
+  });
   const items = q.data?.items ?? [];
   const counts = q.data?.counts ?? { waiting: 0, done: 0, rejected: 0, expired: 0 };
-  return { q, items, counts, done, decide };
+  return { q, items, counts, done, decide, bulk };
 }
 
 /** The filter chips with their counts. */
@@ -105,6 +127,43 @@ export function ApprovalFilters({ value, counts, onChange }: { value: ApprovalFi
           {f.label} ({counts[f.key]})
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Approve all / Reject all over the waiting items shown, each behind an inline confirm. */
+export function BulkBar({ ids, busy, onBulk }: { ids: string[]; busy: boolean; onBulk: (decision: "approve" | "reject") => void }) {
+  const [asking, setAsking] = useState<"approve" | "reject" | null>(null);
+  if (ids.length < 2) return null;
+  if (asking)
+    return (
+      <div role="alertdialog" aria-label="Confirm" className="space-y-2 rounded-lg border border-border bg-surface-dim p-3">
+        <p className="text-sm text-ink">{bulkText(asking, ids.length)}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant={asking === "approve" ? "primary" : "danger"}
+            disabled={busy}
+            onClick={() => {
+              onBulk(asking);
+              setAsking(null);
+            }}
+          >
+            {asking === "approve" ? `Yes, approve ${ids.length}` : `Yes, reject ${ids.length}`}
+          </Button>
+          <Button variant="secondary" onClick={() => setAsking(null)}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="secondary" disabled={busy} onClick={() => setAsking("approve")}>
+        Approve all ({ids.length})
+      </Button>
+      <Button variant="secondary" disabled={busy} onClick={() => setAsking("reject")}>
+        Reject all ({ids.length})
+      </Button>
     </div>
   );
 }
@@ -194,7 +253,9 @@ const EMPTY: Record<ApprovalFilter, string> = {
  */
 export function AiApprovals({ focus }: { focus: boolean }) {
   const [filter, setFilter] = useState<ApprovalFilter>("waiting");
-  const { q, items, counts, done, decide } = useAiApprovals(filter);
+  const { q, items, counts, done, decide, bulk } = useAiApprovals(filter);
+  const waitingIds = filter === "waiting" ? items.filter((it) => it.state === "waiting").map((it) => it.id) : [];
+  const busy = decide.isPending || bulk.isPending;
   const any = counts.waiting + counts.done + counts.rejected + counts.expired > 0;
   if (!focus && !any && !done) return null;
   const now = Date.now();
@@ -208,6 +269,7 @@ export function AiApprovals({ focus }: { focus: boolean }) {
           </h2>
         </div>
         <ApprovalFilters value={filter} counts={counts} onChange={setFilter} />
+        <BulkBar ids={waitingIds} busy={busy} onBulk={(decision) => bulk.mutate({ ids: waitingIds, decision })} />
       </div>
       {done && (
         <p role="status" className="border-b border-border px-4 py-3 text-sm text-ink sm:px-5">
@@ -225,7 +287,7 @@ export function AiApprovals({ focus }: { focus: boolean }) {
         <ul className="divide-y divide-border">
           {items.map((it) => (
             <li key={it.id} className="px-4 py-3 sm:px-5">
-              <ApprovalCard it={it} now={now} busy={decide.isPending} onDecide={(decision) => decide.mutate({ id: it.id, decision, attach: it.attach })} />
+              <ApprovalCard it={it} now={now} busy={busy} onDecide={(decision) => decide.mutate({ id: it.id, decision, attach: it.attach })} />
             </li>
           ))}
         </ul>

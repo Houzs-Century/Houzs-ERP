@@ -92,3 +92,42 @@ describe("Approvals page (phone)", () => {
     expect(await screen.findByText(/Done: the ERP saved/)).toBeTruthy();
   });
 });
+
+describe("bulk Approve / Reject", () => {
+  beforeEach(() => {
+    LISTS.waiting = [item({}), item({ id: "mcpx_3", title: "Edit ZZTEST-SO-3" })];
+  });
+  afterEach(() => {
+    LISTS.waiting = [item({})];
+  });
+
+  it("desktop: Approve all asks first, then posts every waiting id once and reports how many went through", async () => {
+    api.post.mockResolvedValue({ results: [{ id: "mcpx_1", ok: true, done: true, message: "Done." }, { id: "mcpx_3", ok: false, done: false, message: "Not done: the record changed." }], done: 1, total: 2 });
+    render(wrap(<AiApprovals focus />));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve all (2)" }));
+    expect(api.post).not.toHaveBeenCalled();
+    expect(screen.getByText(/Approve 2 changes at once\?/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, approve 2" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/bulk", { ids: ["mcpx_1", "mcpx_3"], decision: "approve" }));
+    expect(await screen.findByText(/Approved and done: 1 of 2\. Not done: 1, for example: Not done: the record changed\./)).toBeTruthy();
+  });
+
+  it("phone: Reject all, Cancel posts nothing", async () => {
+    api.post.mockResolvedValue({ results: [{ id: "mcpx_1", ok: true, done: false, message: "Rejected." }, { id: "mcpx_3", ok: true, done: false, message: "Rejected." }], done: 2, total: 2 });
+    render(wrap(<MobileAiApprovals onBack={() => undefined} />));
+    fireEvent.click(await screen.findByRole("button", { name: "Reject all (2)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Reject all (2)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, reject 2" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/bulk", { ids: ["mcpx_1", "mcpx_3"], decision: "reject" }));
+    expect(await screen.findByText("Rejected: 2 of 2.")).toBeTruthy();
+  });
+
+  it("one waiting item: no bulk buttons", async () => {
+    LISTS.waiting = [item({})];
+    render(wrap(<AiApprovals focus />));
+    await screen.findByText("ZZTEST old");
+    expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
+  });
+});

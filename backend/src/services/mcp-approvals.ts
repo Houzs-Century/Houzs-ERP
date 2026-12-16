@@ -1,4 +1,5 @@
 import type { DocRead } from "./mcp-get-document";
+import type { PendingAction } from "./mcp-store";
 import { proposeRouteChange, show, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
 
 type Obj = Record<string, unknown>;
@@ -245,4 +246,54 @@ export function approvalCounts(items: readonly ApprovalView[]): Record<"waiting"
   const n = { waiting: 0, done: 0, rejected: 0, expired: 0 };
   for (const it of items) n[it.state === "failed" ? "done" : it.state] += 1;
   return n;
+}
+
+/** The most items one bulk Approve / Reject takes. */
+export const BULK_MAX = 20;
+
+/** How one item of a bulk decision ended. */
+export type BulkResult = { id: string; ok: boolean; done: boolean; message: string };
+
+/** What bulkDecide needs: take one waiting item (single use), run an approved one as the person, and audit a rejection. */
+export type BulkDeps = {
+  attachOf(id: string): Promise<boolean>;
+  take(id: string, outcome: "approved" | "rejected"): Promise<PendingAction | null>;
+  run(row: PendingAction): Promise<{ ok: boolean; status: number; text: string }>;
+  rejected(id: string, summary: string): Promise<void>;
+};
+
+/** The ids of a bulk request: strings, no duplicates, at most BULK_MAX; null when the request is not that. */
+export function bulkIds(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > BULK_MAX) return null;
+  const ids = raw.map((x) => (typeof x === "string" ? x.trim() : ""));
+  if (ids.some((x) => !/^mcpx_[A-Za-z0-9_-]{1,64}$/.test(x))) return null;
+  return [...new Set(ids)];
+}
+
+/**
+ * Approve or Reject several of the person's waiting items, one after another, each exactly as its own click
+ * would: taken once, an approved one run as the person with every check again, each audited. A change whose PDF
+ * the ERP makes at Approve is left waiting: it is approved on its own.
+ */
+export async function bulkDecide(deps: BulkDeps, ids: readonly string[], decision: "approve" | "reject"): Promise<BulkResult[]> {
+  const out: BulkResult[] = [];
+  for (const id of ids) {
+    if (decision === "approve" && (await deps.attachOf(id))) {
+      out.push({ id, ok: false, done: false, message: "Not done: this one attaches a PDF the ERP makes when you Approve it. Approve it on its own." });
+      continue;
+    }
+    const row = await deps.take(id, decision === "approve" ? "approved" : "rejected");
+    if (!row) {
+      out.push({ id, ok: false, done: false, message: "No longer waiting: it expired, was already decided, or is not yours." });
+      continue;
+    }
+    if (decision === "reject") {
+      await deps.rejected(row.id, row.summary);
+      out.push({ id, ok: true, done: false, message: "Rejected. Nothing was changed." });
+      continue;
+    }
+    const r = await deps.run(row);
+    out.push({ id, ok: r.ok, done: r.ok, message: r.text });
+  }
+  return out;
 }

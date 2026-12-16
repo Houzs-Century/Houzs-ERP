@@ -1,7 +1,10 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env } from "../types";
-import { approvalCounts, approvalHistory } from "../services/mcp-approvals";
+import { audit } from "../services/audit";
+import { approvalCounts, approvalHistory, BULK_MAX, bulkDecide, bulkIds } from "../services/mcp-approvals";
+import { takeAwaitingApproval } from "../services/mcp-store";
+import { callerOf, runApprovedAction } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 
@@ -26,4 +29,29 @@ approvalsRoutes.get("/me/approvals/list", async (c) => {
   const all = await approvalHistory(c.env.DB, c.get("user").id, Date.now());
   const items = all.filter((it) => (raw === "done" ? it.state === "done" || it.state === "failed" : it.state === raw));
   return c.json({ items, counts: approvalCounts(all) });
+});
+
+approvalsRoutes.post("/me/approvals/bulk", async (c) => {
+  if (!ownLogin(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown; decision?: unknown };
+  const ids = bulkIds(body.ids);
+  if (!ids) return c.json({ error: `Send ids: 1 to ${BULK_MAX} changes from your approval list.` }, 400);
+  if (body.decision !== "approve" && body.decision !== "reject") return c.json({ error: "decision must be approve or reject" }, 400);
+  const u = c.get("user");
+  const db = c.env.DB;
+  const results = await bulkDecide(
+    {
+      attachOf: async (id) => {
+        const r = await db.prepare("SELECT payload_json FROM mcp_pending_actions WHERE id = ? AND user_id = ?").bind(id, u.id).first<Record<string, unknown>>();
+        return typeof r?.payload_json === "string" && /"attach"\s*:\s*\{/.test(r.payload_json);
+      },
+      take: (id, outcome) => takeAwaitingApproval(db, id, u.id, outcome),
+      run: (row) => runApprovedAction(callerOf(c), u.id, row),
+      rejected: (id, summary) =>
+        audit(c, { action: "ai_connector.write_rejected", entityType: "ai_connector", entityId: id, summary: `${u.name} rejected an AI change on the approval list (bulk): ${summary}`.slice(0, 500), meta: { via: "ai-connector", confirmationId: id, bulk: true } }),
+    },
+    ids,
+    body.decision,
+  );
+  return c.json({ results, done: results.filter((r) => r.ok).length, total: results.length });
 });
