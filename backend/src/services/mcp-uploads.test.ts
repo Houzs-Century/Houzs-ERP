@@ -22,7 +22,7 @@ const ZZ_TARGET: UploadTarget = {
   key: "zztest-photo",
   label: "ZZTEST photo on a service case",
   module: "service-cases",
-  permission: "service_cases.write",
+  route: "PUT /api/assr/:id/attachments",
   method: "PUT",
   pattern: /^\/api\/assr\/[^/]+\/attachments$/,
   path: (id) => `/api/assr/${encodeURIComponent(id)}/attachments`,
@@ -127,6 +127,29 @@ describe("upload extension point: propose, then only the person's ERP Approve ru
     expect((await proposeUpload(deps(user(["*"]), seen, false), req(PNG))).status).toBe(403);
     expect((await proposeUpload(deps(user(["service_cases.read"]), seen), req(PNG))).status).toBe(403);
     expect(seen.rows).toEqual([]);
+  });
+
+  it("the target's catalog route gates decide, page-access areas included: a PI edit area passes, view-only or no area is refused (W4, 2026-12-17)", async () => {
+    const pi: UploadTarget = { key: "zztest-pi-file", label: "ZZTEST file on a purchase invoice", module: "purchasing", route: "POST /api/scm/purchase-invoices/:id/files", method: "POST", pattern: /^\/api\/scm\/purchase-invoices\/[^/]+\/files$/, path: (id) => `/api/scm/purchase-invoices/${encodeURIComponent(id)}/files`, before: (id) => `/api/scm/purchase-invoices/${encodeURIComponent(id)}`, as: "json-b64" };
+    registerUploadTarget(pi);
+    const buyer = (level: string | null): AuthUser => ({ ...user([]), scm_l2_configured: true, page_access: level ? { "scm.procurement.pi": level } : { "scm.procurement.grn": "edit" } }) as unknown as AuthUser;
+    const piReq = { ...req(PNG), target: pi.key };
+    const ok = newSeen();
+    const passed = await proposeUpload(deps(buyer("edit"), ok), piReq);
+    expect(passed.isError, passed.text).toBe(false);
+    expect(ok.rows[0]?.payload.tier).toBe("high");
+    for (const level of ["view", null]) {
+      const seen = newSeen();
+      const out = await proposeUpload(deps(buyer(level), seen), piReq);
+      expect(out.status, String(level)).toBe(403);
+      expect(out.text).toMatch(/scmAreaGuard\(scm\.procurement\.pi\)/);
+      expect(seen.rows).toEqual([]);
+    }
+    const lost = newSeen();
+    expect((await proposeUpload(deps(user(["*"]), lost), { ...piReq })).isError).toBe(false);
+    const missing: UploadTarget = { ...pi, key: "zztest-no-route", route: "POST /api/zztest/none", pattern: /^\/api\/zztest\/none$/ };
+    registerUploadTarget(missing);
+    expect((await proposeUpload(deps(user(["*"]), newSeen()), { ...piReq, target: missing.key })).status).toBe(403);
   });
 
   it("files a high-tier proposal that needs the ERP Approve; confirm from the chat runs nothing; the Approve runs ONE upload, audited without the bytes", async () => {

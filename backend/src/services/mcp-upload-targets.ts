@@ -7,13 +7,15 @@ export type UploadSpec = { fileName: string; mime: string; b64: string };
 /**
  * One place a file may be attached through the AI (owner 2026-12-17, the upload extension point). The upload
  * routes stay NEVER in the write catalog; only a registered target's own path is admitted, for an upload this
- * server built, always high tier (the person's Approve in the ERP), with the module switch and `permission`.
+ * server built, always high tier (the person's Approve in the ERP), with the module switch and the gates of `route`:
+ * the catalog key ("POST /api/scm/purchase-invoices/:id/files") of the upload route, whose permission and page-access
+ * area gates (scmAreaGuard included) are checked with the same gatesPass as every proposal.
  */
 export type UploadTarget = {
   key: string;
   label: string;
   module: string;
-  permission: string;
+  route: string;
   method: "POST" | "PUT";
   pattern: RegExp;
   path(id: string): string;
