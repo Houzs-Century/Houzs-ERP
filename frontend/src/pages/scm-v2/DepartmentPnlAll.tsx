@@ -70,7 +70,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
     return (
       <Opened colSpan={colSpan}>
         <DeptLinesPanel title={l.label} sub={column && column.key !== ALL_TOTAL ? column.label : `Total · ${span}`} onClose={close}
-          ask={{ view: 'all', basis: p.basis, d: 'all', block: at.block, from: column?.from ?? p.from, to: column?.to ?? p.to, keys: at.keys }} />
+          ask={{ view: 'all', basis: p.basis, d: 'all', block: at.block, from: column?.from ?? p.from, to: column?.to ?? p.to, keys: at.keys, showrooms: null }} />
       </Opened>
     );
   };
@@ -106,10 +106,9 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period }: 
     meta: [{ label: 'Months', value: period }],
     tables: [statementColumnsTable(columns.map((c) => ({ key: c.key, label: c.label, pct: c.pct && showPct, edge: c.kind === 'total' })), linesWithCodes(shown, showCodes))],
   }, anyEstimate);
-  const selling = p.columns.find((c) => c.key === p.selling)?.label ?? 'selling';
   const note = p.basis === 'actual'
     ? 'Actual: the books by journal date, nothing spread.'
-    : `Performance: the ${selling} department on its sales orders by SO date — sales and cost of sales by product group, its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate), merchandise at its rate in place of the terminal charges; every other figure as booked, nothing spread. The charges between departments come out even, so the Total — the departments added up — carries none.`;
+    : `Performance: the company's sales orders by SO date — sales and cost of sales by product group, the commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate), merchandise at its rate in place of the terminal charges; every other figure as booked, nothing spread. The charges between departments come out even, so the Total — the departments added up — carries none.`;
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-all-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
