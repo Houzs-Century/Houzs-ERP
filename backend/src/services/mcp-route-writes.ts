@@ -11,6 +11,7 @@ import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
+import { bankRefusal, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 
 type Obj = Record<string, unknown>;
@@ -377,7 +378,7 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   if (wrong) return `${wrong} must be ${route.types?.[wrong]?.split("|").join(" or ")}.`;
   const left = (route.requireKeys ?? []).filter((k) => !(k in obj(body)));
   if (left.length) return `Through the AI this route needs every field, because a field left out is reset: missing ${left.join(", ")}. Read the current values first and send them all.`;
-  return null;
+  return bankRefusal(route, body);
 }
 
 /** Does a body value fit a catalogued type such as "string|null", "integer", "array"? */
@@ -538,6 +539,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (ambiguousTier(method, path)) return fail(`${method} ${path} matches routes of different risk, so the AI cannot tell which one runs. Do it in the ERP.`, 409, "ambiguous route", target);
   const badParam = paramRefusal(params);
   if (badParam) return fail(badParam, 400, "bad path param", target);
+  const setting = settingsRefusal(route, params);
+  if (setting) return fail(`The AI may never do this: ${setting}`, 403, "setting not allowlisted", target);
   if (routeClosed(route) && route.tier !== "never") return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
   const bad = bodyRefusal(route, req.body);
@@ -671,6 +674,8 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   };
   if (!hit || routeClosed(hit.route)) return refuse("That change cannot be done through the AI.", 400, "route not writable");
   const route = hit.route;
+  const setting = settingsRefusal(route, hit.params);
+  if (setting) return refuse(`Not done: ${setting}`, 403, "setting not allowlisted");
   const badBody = bodyRefusal(route, p.body);
   if (badBody) return refuse(badBody, 400, "body refused");
   const call = switchTierOf(route, p);
