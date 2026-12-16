@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
+import { useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../../components/Layout';
 import { DataTable } from '../../../components/DataTable';
 import type { Column, DataTableChildRow } from '../../../components/dataTableTypes';
@@ -13,7 +14,7 @@ import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-s
 import { useCreateStockTransfer } from '../../../vendor/scm/lib/stock-queries';
 import { authedFetch } from '../../../vendor/scm/lib/authed-fetch';
 import { todayMyt } from '../../../vendor/scm/lib/dates';
-import { useDeadPieces, useDsTags, useDsChangeRack, fmtSen, fmtCount, pieceNumberLabel, conditionLabel, type DeadPiece, type DsTag, type DeadWhy } from '../../../vendor/scm/lib/dead-stock-queries';
+import { useDeadPieces, useDsTags, useDsChangeRack, DS_KEY, fmtSen, fmtCount, pieceNumberLabel, conditionLabel, type DeadPiece, type DsTag, type DeadWhy } from '../../../vendor/scm/lib/dead-stock-queries';
 import { writeLineExportFile, type LineExportMatrix } from '../../../components/dataTableLineExport';
 import { useDsPrint } from '../../../vendor/scm/lib/ds-print';
 import { mrpViews, rowBelongsToView } from '../mrp-views';
@@ -177,6 +178,7 @@ export function DeadExtraStock() {
   const [fill, setFill] = useState<DeadPiece | null>(null);
   const [shown, setShown] = useState<Row[] | null>(null);
   const changeRack = useDsChangeRack();
+  const qc = useQueryClient();
 
   const all: DeadRow[] = useMemo(() => [
     ...(piecesQ.data?.pieces ?? []).map((p): DeadRow => ({ kind: 'piece', p })),
@@ -286,25 +288,24 @@ export function DeadExtraStock() {
   };
 
   const rackPlan = rackChangePlan(tickedDsRows, tickedPieceRows);
+  const rackReady = rackPlan.warehouses.length > 0 && rackPlan.warehouses.every((w) => bulkRack[w.warehouseId]);
   const saveBulkRack = async () => {
     setMovingRacks(true);
-    const failed: string[] = [];
     const made: string[] = [];
-    const numbered = rackPlan.giveDs.filter((p) => bulkRack[p.warehouseId]);
-    try {
-      for (const g of assignGroups(numbered, (k) => bulkRack[numbered.find((p) => p.key === k)?.warehouseId ?? ''] ?? null)) {
-        // eslint-disable-next-line no-await-in-loop -- one transfer per warehouse, in order, so a failure stops the rest
+    const errors: string[] = [];
+    for (const g of assignGroups(rackPlan.giveDs, (k) => bulkRack[rackPlan.giveDs.find((p) => p.key === k)?.warehouseId ?? ''] ?? null)) {
+      try {
+        // eslint-disable-next-line no-await-in-loop -- one transfer per warehouse, in order, each numbering its own pieces once
         const res = await createTransfer.mutateAsync({
           fromWarehouseId: g.warehouseId, toWarehouseId: g.warehouseId, transferDate: todayMyt(), needsDelivery: false,
           notes: 'DS numbers and rack from Dead & Extra Stock', items: g.items,
         });
         made.push(res.id);
+      } catch (e) {
+        errors.push(`DS numbers in ${rackPlan.warehouses.find((w) => w.warehouseId === g.warehouseId)?.warehouseCode ?? 'a warehouse'}: ${e instanceof Error ? e.message : 'not given'}`);
       }
-    } catch (e) {
-      setMovingRacks(false);
-      void notify({ title: 'DS numbers were not given', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
-      return;
     }
+    const failedDs: string[] = [];
     for (const t of rackPlan.moveDs) {
       const to = bulkRack[t.warehouseId as string] ?? null;
       if (!to || to === t.rackId) continue;
@@ -312,17 +313,19 @@ export function DeadExtraStock() {
         // eslint-disable-next-line no-await-in-loop -- one rack move per piece, in order, each written to the rack ledger
         await changeRack.mutateAsync({ dsNo: t.dsNo, seq: t.setSeq, rackId: to });
       } catch {
-        failed.push(t.dsNo);
+        failedDs.push(t.dsNo);
       }
     }
+    if (failedDs.length) errors.push(`Rack not changed: ${failedDs.join(', ')}`);
+    await qc.invalidateQueries({ queryKey: DS_KEY });
     setMovingRacks(false);
-    if (made.length) setTicked(new Set());
-    if (failed.length) { void notify({ title: 'Some racks were not changed', body: failed.join(', '), tone: 'error' }); return; }
+    setTicked(new Set());
     setRackOpen(false);
     if (made.length) {
       const tags = (await Promise.all(made.map((id) => authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(id)}`).then((r) => r.tags)))).flat();
       void dsPrint.print(tags);
     }
+    if (errors.length) void notify({ title: 'Some lines were not saved', body: `${errors.join('\n')}\nEverything else was saved. Tick the rest again and retry.`, tone: 'error' });
   };
   const whyText = (r: DeadRow) => whyTooltip(extraOf(r).why).replace(/\n/g, '; ');
   const exportView = () => void writeLineExportFile(exportMatrix((shown ?? rows).flatMap(leaves), whyText), 'Dead stock', `dead-extra-stock-${todayMyt()}.xlsx`,
@@ -576,7 +579,7 @@ export function DeadExtraStock() {
       {rackOpen && (
         <CenteredModal title={`Change rack of ${rackPlan.count} line${rackPlan.count === 1 ? '' : 's'}`} onClose={() => setRackOpen(false)} width="min(560px, 100%)">
           <p style={{ margin: 0, fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
-            Pick the new rack per warehouse. Each move is written to the rack ledger.
+            Pick the new rack for every warehouse. Each move is written to the rack ledger.
             {rackPlan.giveDs.length > 0 && ` ${rackPlan.giveDs.length} line${rackPlan.giveDs.length === 1 ? ' has' : 's have'} no DS number yet: saving gives ${rackPlan.giveDs.length === 1 ? 'it one' : 'them one'} and prints the stickers.`}
           </p>
           {rackPlan.noCost > 0 && (
@@ -592,7 +595,7 @@ export function DeadExtraStock() {
           ))}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
             <Button variant="ghost" size="md" onClick={() => setRackOpen(false)}>Cancel</Button>
-            <Button variant="primary" size="md" disabled={movingRacks || !Object.values(bulkRack).some(Boolean)} onClick={() => void saveBulkRack()}>
+            <Button variant="primary" size="md" disabled={movingRacks || !rackReady} onClick={() => void saveBulkRack()}>
               {movingRacks ? 'Saving...' : 'Save racks'}
             </Button>
           </div>
