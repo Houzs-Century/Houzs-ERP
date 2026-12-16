@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { bankRefusal, COMPANY_ACCOUNT_KEYS, isBankKey, isSettingsRoute, SETTINGS_ALLOWLIST, settingsRefusal } from "./mcp-write-fences";
+import { bankRefusal, COMPANY_ACCOUNT_KEYS, companyAccountError, FUND_ACCOUNTS_PATH, isBankKey, isSettingsRoute, SETTINGS_ALLOWLIST, settingsRefusal } from "./mcp-write-fences";
 import { matchRoute, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
-import { proposeRouteChange, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import { confirmRouteAction, proposeRouteChange, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import type { AuthUser } from "./auth";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 
@@ -101,5 +101,61 @@ describe("both fences run in the real propose path; nothing is filed", () => {
     expect(setting.isError).toBe(true);
     expect(setting.status).toBe(403);
     expect(rows).toEqual([]);
+  });
+});
+
+describe("company-account code: checked as the person against the company's money accounts, at propose and at confirm", () => {
+  const accounts = { accounts: [
+    { account_code: "310-0001", acc_money: true, is_active: true },
+    { account_code: "310-0009", acc_money: true, is_active: false },
+    { account_code: "500-0000", acc_money: false, is_active: true },
+  ] };
+  const reads: string[] = [];
+  const read = async (path: string) => {
+    reads.push(path);
+    return { ok: true as const, status: 200, value: accounts };
+  };
+  const receipts = route("POST", "/api/scm/receipts");
+
+  it("passes an active money account; refuses an inactive one, a non-money one and an unknown one", async () => {
+    expect(await companyAccountError(read, receipts, { bankAccountCode: "310-0001" }, "HOUZS")).toBeNull();
+    expect(await companyAccountError(read, receipts, { bankAccountCode: "310-0009" }, "HOUZS")).toMatch(/not one of this company/);
+    expect(await companyAccountError(read, receipts, { bankAccountCode: "500-0000" }, "HOUZS")).toMatch(/not one of this company/);
+    expect(await companyAccountError(read, receipts, { bankAccountCode: "999-ZZTEST" }, "HOUZS")).toMatch(/not one of this company/);
+    expect(reads.every((p) => p === FUND_ACCOUNTS_PATH)).toBe(true);
+  });
+
+  it("refuses when the person cannot read the chart; skips routes and bodies without the key", async () => {
+    const denied = async () => ({ ok: false as const, status: 403, message: "forbidden", note: "" });
+    expect(await companyAccountError(denied, receipts, { bankAccountCode: "310-0001" }, "HOUZS")).toMatch(/could not be checked/);
+    expect(await companyAccountError(denied, receipts, { payerName: "ZZTEST" }, "HOUZS")).toBeNull();
+    expect(await companyAccountError(denied, route("PUT", "/api/assr/settings"), { bankAccountCode: "310-0001" }, "HOUZS")).toBeNull();
+  });
+});
+
+describe("a wrong company account is refused again at the ERP Approve, before the write", () => {
+  it("a stored receipt whose account is no longer an active money account runs nothing", async () => {
+    const writes: string[] = [];
+    const user = { id: 9, email: "zztest@houzs.test", name: "ZZTEST Staff", status: "active", permissions: ["*"], permissions_set: new Set(["*"]), company: "HOUZS" } as unknown as AuthUser;
+    const ALL_ON: ModuleSwitches = Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: true }]));
+    const deps: RouteWriteDeps = {
+      user,
+      read: async () => ({ ok: true, status: 200, value: { accounts: [{ account_code: "310-0001", acc_money: true, is_active: false }] } }),
+      switches: async () => ({ master: true, modules: ALL_ON }),
+      createPending: async () => "mcpx_1",
+      finish: async () => undefined,
+      write: async (_id, _m, path) => {
+        writes.push(path);
+        return { status: 200, body: { ok: true } };
+      },
+      audit: async () => undefined,
+      now: () => 0,
+      approvalsUrl: () => "https://zztest.invalid",
+    };
+    const row: PendingAction = { id: "mcpx_1", kind: "route", summary: "ZZTEST receipt", payload: { method: "POST", path: "/api/scm/receipts", body: { bankAccountCode: "310-0001" }, company: "HOUZS", tier: "high", recipients: [] } };
+    const out = await confirmRouteAction(deps, row, "erp-approval", true);
+    expect(out.isError).toBe(true);
+    expect(out.note).toBe("company account refused");
+    expect(writes).toEqual([]);
   });
 });

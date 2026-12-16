@@ -135,7 +135,7 @@ describe("every opened route: propose writes nothing, a missing permission and a
     const calls = newCalls();
     const out = await proposeRouteChange(deps(staff(["*"]), calls), { method: r.method, path, body, company: "HOUZS", beforePath: null, title: null });
     if (out.isError) {
-      expect(out.note, `${r.method} ${r.path}: ${out.text}`).toMatch(/^(body refused|review refused|would drop rows|recipient unread|setting not allowlisted)$/);
+      expect(out.note, `${r.method} ${r.path}: ${out.text}`).toMatch(/^(body refused|review refused|would drop rows|recipient unread|setting not allowlisted|company account refused)$/);
       return;
     }
     expect(calls.writes).toEqual([]);

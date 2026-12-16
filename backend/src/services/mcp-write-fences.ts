@@ -1,5 +1,6 @@
 import { VENUE_DIFFERS_BLOCKS_KEY } from "../scm/lib/fair-binding";
 import type { CatalogRoute } from "./mcp-route-catalog";
+import type { DocRead } from "./mcp-get-document";
 
 const BANK_KEY = /(^bank|bank_?(acc|account|name|details|info|no|code|branch|ref)|^iban$|^swift|account_?no$|account_?number$|acctno$|acct_?number$)/i;
 
@@ -49,6 +50,28 @@ export function bankRefusal(route: CatalogRoute, body: unknown): string | null {
     const v = (body as Record<string, unknown>)[allow];
     if (typeof v !== "string" || !GL_CODE.test(v.trim())) return `${allow} is the code of one of the company's own bank or cash accounts in the chart of accounts (for example 310-0001), not a bank account number.`;
   }
+  return null;
+}
+
+/** Where the company's registered money (bank and cash) accounts are read, as the person. */
+export const FUND_ACCOUNTS_PATH = "/api/scm/accounting/accounts";
+
+/**
+ * The company-account check, at propose AND again before the write (as Hookka's companyAccountError): the code
+ * must be one of the company's active money accounts, read as the person, so a wrong one is refused before
+ * anyone is asked to approve. Null when the route has no company-account key or the body does not send it.
+ */
+export async function companyAccountError(read: (path: string, company: string | null) => Promise<DocRead>, route: CatalogRoute, body: unknown, company: string | null): Promise<string | null> {
+  const rk = `${route.method} ${route.path}`;
+  const key = Object.prototype.hasOwnProperty.call(COMPANY_ACCOUNT_KEYS, rk) ? COMPANY_ACCOUNT_KEYS[rk] : null;
+  if (!key || !body || typeof body !== "object" || !(key in body)) return null;
+  const code = String((body as Record<string, unknown>)[key] ?? "").trim();
+  const r = await read(FUND_ACCOUNTS_PATH, company);
+  if (!r.ok) return `${key} could not be checked against the company's bank and cash accounts (you may not open the chart of accounts). Do it in the ERP.`;
+  const list = (r.value && typeof r.value === "object" ? (r.value as { accounts?: unknown }).accounts : null) ?? [];
+  const rows = Array.isArray(list) ? (list as Record<string, unknown>[]) : [];
+  const hit = rows.find((a) => String(a.account_code ?? "") === code);
+  if (!hit || hit.acc_money !== true || hit.is_active !== true) return `${key} ${code.slice(0, 20)} is not one of this company's active bank or cash accounts. Pick one from the chart of accounts.`;
   return null;
 }
 

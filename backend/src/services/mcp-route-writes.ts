@@ -11,7 +11,7 @@ import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
-import { bankRefusal, settingsRefusal } from "./mcp-write-fences";
+import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 
 type Obj = Record<string, unknown>;
@@ -553,6 +553,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (off) return fail(off, 403, "switched off", target);
   const gate = gatesPass(deps.user, route.gates, method);
   if (!gate.ok) return fail(`Not available to your role: this change needs ${gate.gate} in the ERP.`, 403, "no permission", target);
+  const acct = await companyAccountError(deps.read, route, req.body, req.company);
+  if (acct) return fail(`Not proposed: ${acct}`, 400, "company account refused", target);
 
   const body = obj(req.body);
   const beforePath = req.beforePath ?? beforePathFor(route, params);
@@ -685,6 +687,8 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   if (call.tier === "high" && !approvedInErp) return refuse("Not done: a high-risk change runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
   const gate = gatesPass(deps.user, route.gates, method);
   if (!gate.ok) return refuse(`Not done: this change needs ${gate.gate} in the ERP.`, 403, "no permission");
+  const acct = await companyAccountError(deps.read, route, p.body, company);
+  if (acct) return refuse(`Not done: ${acct}`, 400, "company account refused");
   if (route.attachPdf && (!approvedInErp || typeof attachment !== "string" || !attachment)) return refuse("Not done: the document's PDF is attached only by your Approve click in the ERP. Approve it from the approval list.", 403, "no ERP-made attachment");
   const body = route.attachPdf ? { ...obj(p.body), pdfBase64: attachment } : obj(p.body);
   const beforePath = typeof p.beforePath === "string" ? p.beforePath : null;
