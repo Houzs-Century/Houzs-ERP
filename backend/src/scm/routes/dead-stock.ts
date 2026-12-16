@@ -273,7 +273,7 @@ deadStock.get('/pieces', async (c) => {
     const vk = canonicalVariantKey(String(d.variantKey ?? ''));
     const bucket = lots.data.filter((l) => l.warehouse_id === whId && l.item_code === d.itemCode && canonicalVariantKey(l.variant_key ?? '') === vk);
     const numbered = bucket.filter((l) => isDsBatch(l.batch_no)).reduce((n, l) => n + Number(l.qty_remaining), 0);
-    let left = Math.max(0, Number(d.qty ?? 0) - numbered);
+    let left = typeof d.plainDead === 'number' ? d.plainDead : Math.max(0, Number(d.qty ?? 0) - numbered);
     const mine = bucket.filter((l) => !isDsBatch(l.batch_no));
     const rackLabels = [...new Set(racks
       .filter((r) => r.item_code === d.itemCode && canonicalVariantKey(r.variant_key ?? '') === vk && rackById.get(r.rack_id)?.warehouse_id === whId)

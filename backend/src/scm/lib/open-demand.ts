@@ -22,7 +22,7 @@ const num = (v: unknown) => Number(v ?? 0) || 0;
 const day = (v: unknown) => (v == null ? null : String(v).slice(0, 10));
 
 export type OpenDemandResult =
-  | { ok: true; demand: Map<string, OpenDemand> }
+  | { ok: true; demand: Map<string, OpenDemand>; dsWant: Map<string, OpenDemand> }
   | { ok: false; what: string; error: { message: string } };
 
 /** PURE. What a company-1 hard-bound line still asks of stock (owner
@@ -39,7 +39,17 @@ export function boundLineDemand(remaining: number, held: number, ordered: number
   return Math.max(keep, remaining - Math.max(0, ordered));
 }
 
-/** `scope` applies the caller's company predicate to the order lines; their
+/** PURE. Company 1 (owner 2026-12-16): what a line still asks of a free DS
+ *  piece, beyond its own live POs and what it already holds. A bound line with
+ *  no variant asks nothing (docs/bugs/0572); any other line its whole remaining qty. */
+export function dsLineWant(bound: boolean, remaining: number, held: number, ordered: number, variantKey: string): number {
+  if (!bound) return remaining;
+  if (canonicalVariantKey(variantKey) === '') return 0;
+  return Math.max(0, remaining - Math.max(Math.max(0, ordered), Math.max(0, held)));
+}
+
+/** `dsWant` (company 1 only, else empty): dsLineWant by `warehouse id|item|variant`.
+ *  `scope` applies the caller's company predicate to the order lines; their
  *  delivery lines come embedded by so_item_id, so only open lines' deliveries
  *  are read. `companyId` is that same company: only company 1's hard-bound
  *  lines are narrowed (boundLineDemand). `keepCode` narrows to the item codes
@@ -52,7 +62,7 @@ export async function loadOpenDemand(
   keepCode: (itemCode: string) => boolean,
 ): Promise<OpenDemandResult> {
   const allDemand = await paginateAll<Row>((f, t) => scope(sb
-    .from('mfg_sales_order_items').select('id, item_code, item_group, variants, qty, line_delivery_date, stock_status, stock_qty_ready, so:mfg_sales_orders!inner(customer_delivery_date, delivery_message_status), dos:delivery_order_items(qty, do:delivery_orders(status))')
+    .from('mfg_sales_order_items').select('id, item_code, item_group, variants, qty, warehouse_id, line_delivery_date, stock_status, stock_qty_ready, so:mfg_sales_orders!inner(customer_delivery_date, delivery_message_status), dos:delivery_order_items(qty, do:delivery_orders(status))')
     .eq('cancelled', false).not('so.status', 'in', SO_TERMINAL_STATES_PGREST)).order('id').range(f, t));
   if (allDemand.error) return { ok: false, what: 'open order lines', error: allDemand.error };
   const soOf = (r: Row) => (Array.isArray(r.so) ? r.so[0] : r.so) as Row | null;
@@ -73,17 +83,23 @@ export async function loadOpenDemand(
   }
   const boundIds = new Set(bound.map((r) => String(r.id)));
   const demand = new Map<string, OpenDemand>();
+  const dsWant = new Map<string, OpenDemand>();
+  const add = (m: Map<string, OpenDemand>, k: string, qty: number, dated: boolean) => {
+    const g = m.get(k) ?? { scheduled: 0, unscheduled: 0 };
+    if (dated) g.scheduled += qty; else g.unscheduled += qty;
+    m.set(k, g);
+  };
   for (const r of openLines) {
     const remaining = Math.max(0, num(r.qty) - (shipped.get(String(r.id)) ?? 0));
     const vk = computeVariantKey(str(r.item_group), (r.variants ?? null) as VariantAttrs | null);
-    const left = boundIds.has(String(r.id))
-      ? boundLineDemand(remaining, heldQtyOf(str(r.stock_status), num(r.stock_qty_ready), companyId === HARD_BOUND_COMPANY_ID || customerContacted(companyId, str(soOf(r)?.delivery_message_status))), ordered.get(String(r.id)) ?? 0, vk)
-      : remaining;
-    if (left <= 0) continue;
-    const k = `${String(r.item_code)}|${vk}`;
-    const g = demand.get(k) ?? { scheduled: 0, unscheduled: 0 };
-    if (day(r.line_delivery_date) ?? day(soOf(r)?.customer_delivery_date)) g.scheduled += left; else g.unscheduled += left;
-    demand.set(k, g);
+    const isBound = boundIds.has(String(r.id));
+    const held = isBound ? heldQtyOf(str(r.stock_status), num(r.stock_qty_ready), companyId === HARD_BOUND_COMPANY_ID || customerContacted(companyId, str(soOf(r)?.delivery_message_status))) : 0;
+    const own = ordered.get(String(r.id)) ?? 0;
+    const left = isBound ? boundLineDemand(remaining, held, own, vk) : remaining;
+    const dated = !!(day(r.line_delivery_date) ?? day(soOf(r)?.customer_delivery_date));
+    if (left > 0) add(demand, `${String(r.item_code)}|${vk}`, left, dated);
+    const ds = companyId === HARD_BOUND_COMPANY_ID && r.warehouse_id ? dsLineWant(isBound, remaining, held, own, vk) : 0;
+    if (ds > 0) add(dsWant, `${String(r.warehouse_id)}|${String(r.item_code)}|${vk}`, ds, dated);
   }
-  return { ok: true, demand };
+  return { ok: true, demand, dsWant };
 }
