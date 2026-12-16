@@ -26,7 +26,7 @@ import { Paperclip, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { activeOptions, maintPickerValues } from '@2990s/shared';
 import {
-  APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
+  AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, amendLinesText, mayAmend, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, REQUEST_TYPE_LABEL, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
   mayClose, mayRaisePco, needsModel, pcoNewFromRequestPath, poNewFromRequestPath, productText, requesterMayChange, specText, totalQty,
   fetchProductRequestFileBlobUrl, useApproveProductRequest, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
   useProductRequest, useProductRequestFiles, useProductRequestSupplierOptions, useProductRequests, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
@@ -38,6 +38,7 @@ import { useFabricTrackings, fabricOptionLabel } from '../../vendor/scm/lib/fabr
 import { useWarehouses } from '../../vendor/scm/lib/inventory-queries';
 import { sortByNumeric, sortByText } from '../../vendor/scm/lib/sort-options';
 import { Modal } from '../../vendor/scm/components/Modal';
+import { ProductRequestAmendModal } from './ProductRequestAmendModal';
 import { DocFilesCard } from '../../vendor/scm/components/DocFilesCard';
 import { fileToBase64, PV_FILE_ACCEPT, type PvFilePayload } from '../../vendor/scm/lib/payment-voucher-queries';
 import { docFileMime } from '../../vendor/scm/lib/doc-file-mime';
@@ -98,6 +99,8 @@ export const ProductRequests = () => {
   const [openId, setOpenId] = useState<string | null>(null);
   const detailQ = useProductRequest(openId);
   const detail = detailQ.data?.request ?? null;
+  const amendmentsQ = useProductRequestAmendments(openId);
+  const [amendFor, setAmendFor] = useState<ProductRequest | null>(null);
   const [form, setForm] = useState<{ mode: 'new' } | { mode: 'edit'; req: ProductRequest } | null>(null);
   const [buildFor, setBuildFor] = useState<{ request: ProductRequest; line: ProductRequestLine; existing: boolean } | null>(null);
   const withdraw = useWithdrawProductRequest();
@@ -230,6 +233,9 @@ export const ProductRequests = () => {
               {approver && mayRaisePco(detail) && (
                 <Button variant="secondary" size="sm" onClick={() => navigate(poNewFromRequestPath(detail.id))}>Raise PO</Button>
               )}
+              {(approver || mine(detail)) && amendmentsQ.data && mayAmend(detail, amendmentsQ.data.amendments) && (
+                <Button variant="secondary" size="sm" onClick={() => setAmendFor(detail)}>Amend</Button>
+              )}
               {approver && mayClose(detail) && (
                 <Button variant="ghost" size="sm" onClick={() => void onClose(detail)} disabled={close.isPending}>Close request</Button>
               )}
@@ -271,9 +277,14 @@ export const ProductRequests = () => {
             request={detail}
             onBuild={approver && detail.status === 'APPROVED' ? (line, existing) => setBuildFor({ request: detail, line, existing }) : null}
           />
+          {(amendmentsQ.data?.amendments.length ?? 0) > 0 && (
+            <Amendments amendments={amendmentsQ.data?.amendments ?? []} approver={approver} me={me} />
+          )}
           <RequestFiles request={detail} canWrite={approver || mine(detail)} approver={approver} />
         </Modal>
       )}
+
+      {amendFor && <ProductRequestAmendModal request={amendFor} onClose={() => setAmendFor(null)} />}
 
       {buildFor && (
         <Modal title={`${buildFor.existing ? 'Existing SKU' : 'Create Model + SKU'} — ${buildFor.request.request_no} line ${buildFor.line.line_no}`} onClose={() => setBuildFor(null)} width="min(560px, 100%)"
@@ -320,6 +331,56 @@ function RequestFiles({ request, canWrite, approver }: { request: ProductRequest
       onRemove={(fileId) => remove.mutateAsync({ id: request.id, fileId })}
       openUrl={(fileId) => fetchProductRequestFileBlobUrl(request.id, fileId)}
     />
+  );
+}
+
+function Amendments({ amendments, approver, me }: { amendments: ProductRequestAmendment[]; approver: boolean; me: number }) {
+  const decide = useDecideProductRequestAmendment();
+  const askConfirm = useConfirm();
+  const askPrompt = usePrompt();
+  const notify = useNotify();
+  const onApprove = async (a: ProductRequestAmendment) => {
+    const ok = await askConfirm({ title: `Approve ${a.amendment_no}?`, body: `The request lines become: ${amendLinesText(a.new_lines)}. A PC Order follows at once; a Purchase Order gets a PO amendment for the PO desk.`, confirmLabel: 'Approve' });
+    if (!ok) return;
+    decide.mutate({ id: a.id, action: 'approve', note: null }, {
+      onSuccess: (res) => { if (res.poAmendmentNo) void notify({ title: 'Approved', body: `${res.poAmendmentNo} is waiting on the PO desk.` }); },
+    });
+  };
+  const onReject = async (a: ProductRequestAmendment) => {
+    const note = await askPrompt({ title: `Reject ${a.amendment_no}?`, body: 'The request stays as it is.', confirmLabel: 'Reject', input: { label: 'Why it is rejected', placeholder: 'e.g. the supplier cannot make 3 by then', required: true } });
+    if (!note) return;
+    decide.mutate({ id: a.id, action: 'reject', note });
+  };
+  const onWithdraw = async (a: ProductRequestAmendment) => {
+    const ok = await askConfirm({ title: `Withdraw ${a.amendment_no}?`, body: 'The request stays as it is.', confirmLabel: 'Withdraw', danger: true });
+    if (!ok) return;
+    decide.mutate({ id: a.id, action: 'withdraw', note: null });
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} aria-label="Amendments">
+      <div style={{ ...soft, textTransform: 'uppercase', letterSpacing: '0.04em', fontSize: 'var(--fs-11)' }}>Amendments</div>
+      {amendments.map((a) => (
+        <div key={a.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, fontSize: 'var(--fs-13)', padding: '6px 0', borderBottom: '1px solid var(--line, #ece9e2)' }}>
+          <span style={mono}>{a.amendment_no}</span>
+          <span style={{ fontSize: 'var(--fs-11)', fontWeight: 600, color: AMENDMENT_STATUS[a.status].tone }}>{AMENDMENT_STATUS[a.status].label}</span>
+          <span style={soft}>{a.requested_by_name ?? '—'} · {fmtDateOrDash(a.requested_at)}</span>
+          <span style={{ ...soft, ...mono, flexBasis: '100%' }}>{amendLinesText(a.old_lines)} → {amendLinesText(a.new_lines)}</span>
+          {a.reason && <span style={{ flexBasis: '100%' }}>{a.reason}</span>}
+          {a.decision_note && <span style={{ ...soft, flexBasis: '100%' }}>{a.decided_by ?? 'The Purchaser'}: {a.decision_note}</span>}
+          {a.po_amendment_no && <span style={soft}>PO amendment {a.po_amendment_no}</span>}
+          <span style={{ flex: 1 }} />
+          {a.status === 'REQUESTED' && approver && (
+            <Button variant="primary" size="sm" onClick={() => void onApprove(a)} disabled={decide.isPending}>Approve</Button>
+          )}
+          {a.status === 'REQUESTED' && approver && (
+            <Button variant="ghost" size="sm" onClick={() => void onReject(a)} disabled={decide.isPending}>Reject…</Button>
+          )}
+          {a.status === 'REQUESTED' && (approver || Number(a.requested_by) === me) && (
+            <Button variant="ghost" size="sm" onClick={() => void onWithdraw(a)} disabled={decide.isPending}>Withdraw</Button>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 
