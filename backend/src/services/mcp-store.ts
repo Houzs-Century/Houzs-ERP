@@ -325,7 +325,8 @@ export async function logCall(
 }
 
 
-const ACTIONS_KEY = "mcp_actions_enabled";
+/** The app_settings key of the main "Allow AI actions" switch. */
+export const ACTIONS_KEY = "mcp_actions_enabled";
 
 /** "Allow AI actions (meetings, email)" — OFF unless an admin turned it on. A failed read is OFF. */
 export async function actionsEnabled(db: Db): Promise<boolean> {

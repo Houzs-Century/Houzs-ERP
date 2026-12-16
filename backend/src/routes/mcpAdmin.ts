@@ -41,7 +41,7 @@ const MODULE_COUNTS: Record<string, { normal: number; high: number; never: numbe
 );
 import { ALERT_THRESHOLDS, BRIEF_SETTINGS, DEFAULT_PREFS, parseBriefPrefs } from "../services/mcp-proactive";
 import { cronOrigin, getSubscription, recentTestBrief, saveSubscription, sendBriefFor, type Subscription } from "../services/mcp-proactive-run";
-import { callerOf, denyUnlessAdmin, isMcpAdmin, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedAction } from "./mcp";
+import { callerOf, denyUnlessAdmin, isMcpAdmin, ordinarySession, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedAction } from "./mcp";
 import { alertsRoutes } from "./mcpAdmin-alerts";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
 import { qualityRoutes } from "./mcpAdmin-quality";
@@ -170,11 +170,6 @@ app.post("/me/brief/test", async (c) => {
   return c.json({ ok: true, sentTo: u.email, items: r.items });
 });
 
-
-/** The person's own staff login: not an MCP token, not a session from another origin, not a view-as session (review 2026-12-15). */
-export function ordinarySession(c: Context<HonoEnv>): boolean {
-  return !c.get("sessionOrigin") && !c.get("user").impersonator;
-}
 
 const OWN_LOGIN_ONLY = "Approve AI changes signed in with your own staff account, not through the AI Connector or as another user.";
 

@@ -600,10 +600,22 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   return { ok: false, text: `Not done: the ERP answered ${status}${detail ? ` (${detail})` : ""}.` };
 }
 
-/** Is this pending route write high tier (by the catalog and the body today, never by what the row says)? */
+/**
+ * Which tier a stored route write needs NOW (Hookka #1778, defence in depth): the higher of the tier stored at
+ * propose (`tier`, or `gateTier` for a change that reverses an earlier one) and the tier of the call worked out
+ * again from the catalog and the body that will be sent. A stored row can raise the tier, never lower it.
+ */
+export function switchTierOf(route: CatalogRoute, payload: Record<string, unknown>): CallTier {
+  const now = tierFor(route, payload.body);
+  if (now.tier === "high" || now.tier === "never") return now;
+  const stored = payload.gateTier ?? payload.tier;
+  return stored === "high" ? { tier: "high", reason: "high-risk when it was proposed" } : now;
+}
+
+/** Is this pending route write high tier (the catalog and the body today, or the tier it was proposed at if higher)? */
 export function needsErpApproval(row: PendingAction): boolean {
   const hit = matchRoute(String(row.payload.method ?? ""), String(row.payload.path ?? ""));
-  return !!hit && tierFor(hit.route, row.payload.body).tier === "high";
+  return !!hit && switchTierOf(hit.route, row.payload).tier === "high";
 }
 
 /**
@@ -657,7 +669,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const route = hit.route;
   const badBody = bodyRefusal(route, p.body);
   if (badBody) return refuse(badBody, 400, "body refused");
-  const call = tierFor(route, p.body);
+  const call = switchTierOf(route, p);
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules, call);
   if (off) return refuse(off, 403, "switched off");
