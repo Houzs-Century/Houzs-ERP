@@ -355,7 +355,7 @@ describe('GET /delivery-planning — the ASSR / DP / project sub-boards union on
   };
 
   it('shows one SO row plus an ASSR, a DP and a project row', async () => {
-    const res = await build().request('/delivery-planning', undefined, { DB: fakeD1 } as never);
+    const res = await build().request('/delivery-planning', undefined, { DB: fakeD1 } as unknown as Env);
     expect(res.status).toBe(200);
     type Crew = { driver_1_name: string | null; driver_1_contact: string | null; helper_1_name: string | null; helper_2_name: string | null; lorry_plate: string | null } | null;
     const body = (await res.json()) as { orders?: Array<{ row_type: string; so_doc_no: string; ref: string | null; dp_no: string | null; branding: string | null; delivery_state: string | null; customer_delivery_date: string | null; amended_delivery_date: string | null; delivery_message_status: string | null; crew: Crew }> };
@@ -419,8 +419,6 @@ describe('GET /delivery-planning — a parked Item-Ready case surfaces as needs-
     addr1: '1 Jln', addr2: null, addr3: null, addr4: null, so_state: 'Selangor', so_postcode: '40000', so_country: 'Malaysia',
   };
   const build = (fakeD1: unknown) => {
-    // An SO row keeps the handler past its "no docs" early return so the ASSR union
-    // runs; the assertions below read only the assr rows, never this SO.
     const sb = fakeSb({ warehouses: [], mfg_sales_orders: [so('HC-SO-2608-001', 1)], mfg_sales_order_items: [soLine('HC-SO-2608-001', 'li-1')], delivery_order_items: [], delivery_orders: [] });
     const app = new Hono<{ Bindings: Env; Variables: Variables }>();
     app.use('*', async (c, next) => {
@@ -432,7 +430,7 @@ describe('GET /delivery-planning — a parked Item-Ready case surfaces as needs-
       await next();
     });
     app.get('/delivery-planning', deliveryPlanningBoardHandler);
-    return app.request('/delivery-planning', undefined, { DB: fakeD1 } as never);
+    return app.request('/delivery-planning', undefined, { DB: fakeD1 } as unknown as Env);
   };
   type AssrOut = { row_type: string; ref: string | null; job_kind: string | null; delivery_state: string | null; arrangement_stage: string | null };
   const assrOrders = async (res: Response) => {
