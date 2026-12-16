@@ -106,14 +106,14 @@ describe("independent review of #6516 (2026-12-15)", () => {
     expect(tierFor(normal, { status: "closed" })).toMatchObject({ tier: "high" });
   });
 
-  it("6. access changes outside admin: mailbox scope and mailbox addresses are never (review 2026-12-17), a showroom move is high, and a grant is refused in every module", () => {
+  it("6. access changes outside admin: mailbox scope, mailbox addresses and a login's showroom are never (review 2026-12-17), and a grant is refused in every module", () => {
     for (const [m, p] of [
       ["PUT", "/api/mail-center/scope-departments"],
       ["PUT", "/api/mail-center/scope-level"],
       ["POST", "/api/mail-center/addresses"],
       ["PATCH", "/api/mail-center/addresses/:id"],
+      ["PATCH", "/api/scm/staff/by-user/:userId/showroom"],
     ] as const) expect(`${p} ${tierOf(m, p)}`).toBe(`${p} never`);
-    expect(tierOf("PATCH", "/api/scm/staff/by-user/:userId/showroom")).toBe("high");
     const thread = routeOf("PATCH", "/api/mail-center/threads/:id");
     expect(tierFor(thread, { assignedToUserId: 3 }).tier).toBe("normal");
     expect(tierFor({ ...thread, body: ["assignedUserId"] }, { assignedUserId: 3 }).tier).toBe("high");
@@ -573,6 +573,19 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     for (const [m, p] of [["POST", "/api/users/:id/reset-password"], ["POST", "/api/users/:id/require-password-change"], ["POST", "/api/users/:id/totp/disable"], ["POST", "/api/users/:id/impersonate"], ["POST", "/api/auth/accept-invite"], ["DELETE", "/api/users/:id"], ["DELETE", "/api/roles/:id"], ["DELETE", "/api/users/invitations/:id"]] as const) {
       expect(tierOf(m, p), p).toBe("never");
     }
+  });
+
+  it("an employee record never links or unlinks a login through the AI: create takes no userId, edit keeps it as it is (round-2 review 2026-12-17)", () => {
+    const create = routeOf("POST", "/api/hr/employees");
+    expect(create.body).not.toContain("userId");
+    expect(bodyRefusal(create, { name: "ZZTEST", userId: 21 })).toMatch(/does not read userId/);
+    const edit = routeOf("PATCH", "/api/hr/employees/:id");
+    expect(edit.keepAsBefore).toEqual({ userId: "user_id" });
+    expect(edit.requireKeys).toContain("userId");
+    expect(droppedRows(edit, { id: 1, user_id: 42 }, { userId: 43 })).toMatch(/userId must stay as it is/);
+    expect(droppedRows(edit, { id: 1, user_id: null }, { userId: 43 })).toMatch(/userId must stay as it is/);
+    expect(droppedRows(edit, { id: 1, user_id: 42 }, { userId: null })).toMatch(/userId must stay as it is/);
+    expect(tierOf("POST", "/api/hr/employees/bulk-link")).toBe("never");
   });
 
   it("a resend is refused at propose and never reaches the ERP approval list", async () => {

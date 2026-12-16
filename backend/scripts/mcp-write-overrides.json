@@ -7185,6 +7185,10 @@
   "POST /api/hr/employees/bulk-link": {
    "tier": "never",
    "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)"
+  },
+  "PATCH /api/scm/staff/by-user/:userId/showroom": {
+   "tier": "never",
+   "reason": "which showroom's data a staff login sees: access, never through the AI (round-2 review 2026-12-17)"
   }
  }
 }
