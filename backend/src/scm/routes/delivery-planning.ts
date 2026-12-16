@@ -94,7 +94,7 @@ import { coverageMrp } from '../lib/list-mrp-source';
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
 import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrLegBoardState, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
-import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
+import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, assrNextLegSeqSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
@@ -1349,7 +1349,9 @@ deliveryPlanning.post('/assr/:id/legs', async (c) => {
   const actor = c.get('user') as { name?: string; email?: string } | null;
   const by = actor?.name ?? actor?.email ?? 'logistics';
   try {
-    await c.env.DB.prepare(assrAddExtraLegSql()).bind(caseId, legType, caseId, legType, requestedDate, null).run();
+    const next = (await c.env.DB.prepare(assrNextLegSeqSql()).bind(caseId, legType).first()) as { seq: number } | null;
+    const seq = Number(next?.seq ?? 2);
+    await c.env.DB.prepare(assrAddExtraLegSql()).bind(caseId, legType, seq, requestedDate, null).run();
   } catch (e) {
     return c.json({ error: 'add_failed', reason: String((e as Error).message).slice(0, 200) }, 500);
   }
