@@ -74,4 +74,8 @@ describe('ticked SKUs fill a set\'s empty rows before adding lines (owner 2026-1
     const out = spreadCodes([r('a1', 'Set A'), r('a2', 'Set A', 'S1'), r('z', '')], 'a1', ['X-HB', 'Y', 'Z'], true, sofa, fill, make);
     expect(view(out)).toEqual(['a1:Set A:Y', 'new-Z:Set A:Z', 'a2:Set A:S1', 'new-X-HB::X-HB', 'z::']);
   });
+  it('only non-sofa picks on an empty set row: the typed search text is cleared, not left as a fake SKU', () => {
+    const out = spreadCodes([r('a1', 'Set A', '9028'), r('a2', 'Set A')], 'a1', ['X-HB'], true, sofa, fill, make);
+    expect(view(out)).toEqual(['a1:Set A:', 'a2:Set A:', 'new-X-HB::X-HB']);
+  });
 });

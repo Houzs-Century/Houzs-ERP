@@ -742,7 +742,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
     };
     return spreadCodes(cur, key, codes, !skus.some((p) => p.code === anchor.itemCode), (code) => skuFields(code).itemGroup === 'sofa',
       (l, code) => ({
-        ...l, ...skuFields(code), variants: l.setGroup ? l.variants : {}, batchNo: '', variantKey: '',
+        ...l, ...skuFields(code), qty: anchor.qty !== 0 ? anchor.qty : l.qty, variants: l.setGroup ? l.variants : {}, batchNo: '', variantKey: '',
         pickedKey: NO_BUCKET_PICKED, origQty: 0, origBucketKey: NO_BUCKET_PICKED, storedKey: false,
       }),
       (code) => ({

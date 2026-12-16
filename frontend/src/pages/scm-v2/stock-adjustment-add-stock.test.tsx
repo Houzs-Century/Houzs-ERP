@@ -133,6 +133,17 @@ describe('Add stock: multi-select keeps each line honest (review of #6571)', () 
     expect((screen.getAllByLabelText(/^Qty for 9028/) as HTMLInputElement[]).map((q) => q.value)).toEqual(['-2', '-2', '-2']);
   });
 
+  test('set rows filled from a write-off line take its minus sign too, so one set never adds and writes off at once', () => {
+    draw();
+    fireEvent.click(screen.getByText('Add sofa set'));
+    const qty = screen.getAllByLabelText('Qty for line')[1] as HTMLInputElement;
+    fireEvent.focus(qty);
+    fireEvent.change(qty, { target: { value: '-2' } });
+    fireEvent.blur(qty);
+    tick(skuBoxes()[1]!, '9028', ['9028-1A(LHF)', '9028-CNR', '9028-L(RHF)']);
+    expect((screen.getAllByLabelText(/^Qty for 9028/) as HTMLInputElement[]).map((q) => q.value)).toEqual(['-2', '-2', '-2']);
+  });
+
   test('in a sofa set only sofa SKUs join it; a bedframe pick becomes a plain line after the set', () => {
     draw();
     fireEvent.click(screen.getByText('Add sofa set'));

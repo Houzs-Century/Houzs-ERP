@@ -79,7 +79,7 @@ export function insertAfter<T extends SetValueLine>(lines: readonly T[], anchorK
   return [...lines.slice(0, at + 1), ...placed, ...lines.slice(at + 1)];
 }
 
-/** PURE. Ticked SKUs fill the anchor (when it has no SKU) and then its set's empty rows, in order; the rest become new lines after the last filled row. In a set only sofa SKUs join it; any other pick becomes a plain line after it (owner 2026-12-16). */
+/** PURE. Ticked SKUs fill the anchor (when it has no SKU) and then its set's empty rows, in order; the rest become new lines after the last filled row. An empty anchor no code lands in is cleared of its typed search text. In a set only sofa SKUs join it; any other pick becomes a plain line after it (owner 2026-12-16). */
 export function spreadCodes<T extends SetValueLine & { itemCode: string }>(
   lines: readonly T[], anchorKey: string, codes: readonly string[], anchorEmpty: boolean,
   joinsSet: (code: string) => boolean, fill: (line: T, code: string) => T, make: (code: string) => T,
@@ -94,6 +94,7 @@ export function spreadCodes<T extends SetValueLine & { itemCode: string }>(
     ...(inSet ? lines.filter((l) => l._key !== anchorKey && l.setGroup === anchor.setGroup && !l.itemCode.trim()).map((l) => l._key) : []),
   ].slice(0, setCodes.length);
   const codeFor = new Map(slots.map((k, i) => [k, setCodes[i]!]));
+  if (anchorEmpty && !codeFor.has(anchorKey)) codeFor.set(anchorKey, '');
   const filled = lines.map((l) => (codeFor.has(l._key) ? fill(l, codeFor.get(l._key)!) : l));
   const added = setCodes.slice(slots.length).map(make);
   const withSet = insertAfter(filled, slots.at(-1) ?? anchorKey, added);
