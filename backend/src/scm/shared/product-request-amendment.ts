@@ -24,11 +24,13 @@ export const nextAmendmentStatus = (s: PdrAmendmentStatus, a: PdrAmendmentAction
 export function matchOrderItems(oldLines: readonly AmendLine[], orderItems: readonly OrderItem[]): Map<string, OrderItem> {
   const claimed = new Set<string>();
   const matched = new Map<string, OrderItem>();
-  for (const l of oldLines) {
-    const code = l.item_code ?? '';
-    const free = orderItems.filter((it) => (it.item_code ?? '') === code && !claimed.has(it.id));
-    const hit = free.find((it) => it.qty === l.qty) ?? (free.length === 1 ? free[0] : undefined);
-    if (hit && l.id) { matched.set(l.id, hit); claimed.add(hit.id); }
+  for (const exact of [true, false]) {
+    for (const l of oldLines) {
+      if (!l.id || matched.has(l.id)) continue;
+      const free = orderItems.filter((it) => (it.item_code ?? "") === (l.item_code ?? "") && !claimed.has(it.id));
+      const hit = exact ? free.find((it) => it.qty === l.qty) : free.length === 1 ? free[0] : undefined;
+      if (hit) { matched.set(l.id, hit); claimed.add(hit.id); }
+    }
   }
   return matched;
 }

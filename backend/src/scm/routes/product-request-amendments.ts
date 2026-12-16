@@ -164,8 +164,12 @@ async function applyToPco(c: Ctx, companyId: number, pcoId: string, amd: Row, ol
   // Each write pushes the step that undoes it; a failed write runs them newest first, so the PC Order is not left half-changed.
   const undo: Array<() => PromiseLike<unknown>> = [];
   const fail = async (message: string): Promise<Refusal> => {
-    for (const step of undo.reverse()) await step();
-    return { error: 'save_failed', message };
+    const lost: string[] = [];
+    for (const step of undo.reverse()) {
+      const r = (await step()) as { error?: { message: string } | null } | undefined;
+      if (r?.error) lost.push(r.error.message);
+    }
+    return { error: "save_failed", message: lost.length ? `${message} Could not restore: ${lost.join("; ")}.` : message };
   };
   if (adds.length > 0) {
     const inactive = await poInactivePickRefusal(sb, companyId, adds.map((a) => ({ materialKind: 'mfg_product', itemCode: a.itemCode })));

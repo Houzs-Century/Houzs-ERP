@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import {
@@ -30,7 +30,8 @@ export function ProductRequestAmendModal({ request, onClose }: { request: Produc
   })));
   const [reason, setReason] = useState('');
   const setLine = (rid: string, patch: Partial<Draft>) => setLines((prev) => prev.map((l) => (l.rid === rid ? { ...l, ...patch } : l)));
-  const addLine = () => setLines((prev) => [...prev, { rid: `new-${prev.length}-${request.lines.length}`, id: null, itemCode: null, qty: 1, unitPriceSen: null, remarks: null }]);
+  const newRows = useRef(0);
+  const addLine = () => { newRows.current += 1; const rid = `new-${newRows.current}`; setLines((prev) => [...prev, { rid, id: null, itemCode: null, qty: 1, unitPriceSen: null, remarks: null }]); };
   const order = request.po ? `the Purchase Order ${request.po.poNumber}: a PO amendment is raised for the PO desk` : request.pco ? `the PC Order ${request.pco.pcNumber}` : null;
 
   const submit = async () => {

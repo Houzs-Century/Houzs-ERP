@@ -79,3 +79,15 @@ describe('planOrderChanges with duplicate SKUs', () => {
   });
 
 });
+
+describe('matchOrderItems fallback', () => {
+  it('gives an exact-quantity match priority over a lone-item fallback', () => {
+    const result = planOrderChanges({
+      oldLines: [line('a', 'A', 2), line('b', 'A', 3)],
+      newLines: [line('a', 'A', 4), line('b', 'A', 3)],
+      orderItems: [item('x', 'A', 3)],
+      orderNo: 'PC-1',
+    });
+    expect(result).toMatchObject({ ok: false, refusal: { error: 'order_line_unmatched' } });
+  });
+});
