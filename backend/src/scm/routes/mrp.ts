@@ -111,7 +111,7 @@ import { coverUnownedFromStockPos, loadSliceClaimedPoLines, type IncomingCover, 
 import { customerContacted } from '../lib/contacted-orders';
 import { isDsBatch, damagedDsLots } from '../lib/dead-stock-tags';
 
-import { bindHardBoundBatches, heldQtyOf, loadHardBoundBatchInputs, ownPoVariantMismatch, type BatchBind } from '../lib/hard-bound-batch-binding';
+import { bindHardBoundBatches, heldQtyOf, holdsSupply, isDeadSoLine, loadHardBoundBatchInputs, type BatchBind } from '../lib/hard-bound-batch-binding';
 import { bindHouzsSofaSets } from '../lib/houzs-sofa-set-binding';
 import { sofaSetKey } from '../shared/sofa-set-identity';
 import { loadNonSellingWarehouses, warehouseCanPromise } from '../lib/non-selling-warehouse';
@@ -313,10 +313,10 @@ const deliveryOf = (r: DemandRow): string | null => effectiveSoDelivery({
 
 type LinkedSoLine = { id: string; cancelled: boolean | null; so: { status: string | null } | Array<{ status: string | null }> | null };
 
-const isDeadSoLine = (l: LinkedSoLine | undefined): boolean => {
+const isDeadLinkedLine = (l: LinkedSoLine | undefined): boolean => {
   if (!l) return false;
   const so = Array.isArray(l.so) ? l.so[0] : l.so;
-  return l.cancelled === true || SO_DONE.has(String(so?.status ?? '').toUpperCase());
+  return isDeadSoLine(l.cancelled, so?.status ?? null);
 };
 
 async function loadDeadSoLinks(
@@ -346,7 +346,7 @@ async function loadDeadSoLinks(
     if (error) throw new Error(`mrp_load_failed: ${error.message}`);
     for (const l of data) known.set(String(l.id), l);
   }
-  return new Set([...linked].filter((id) => isDeadSoLine(known.get(id))));
+  return new Set([...linked].filter((id) => isDeadLinkedLine(known.get(id))));
 }
 
 function byDateAsc(a: string | null, b: string | null): number {
@@ -770,18 +770,19 @@ export async function computeMrp(
     ? await loadDeadSoLinks(sb, scoped, (poRaw ?? []) as unknown as PoLineRow[], (demandRaw ?? []) as unknown as DemandRow[])
     : new Set<string>();
   const demandVariantById = new Map(demandActive.map((d) => [String(d.id), variantKeyOf(d.item_group, d.variants)]));
+  const linkHolds = (r: PoLineRow): boolean => !!r.so_item_id && holdsSupply(
+    { dead: deadLinkIds.has(String(r.so_item_id)), variantKey: demandVariantById.get(String(r.so_item_id)) ?? null },
+    variantKeyOf(r.item_group, r.variants),
+  );
   const isDedicated = (r: PoLineRow): boolean =>
-    !!r.so_item_id
-    && !deadLinkIds.has(String(r.so_item_id))
-    && (boundLine(r) || demandBoundById.has(String(r.so_item_id)))
-    && !ownPoVariantMismatch(variantKeyOf(r.item_group, r.variants), demandVariantById.get(String(r.so_item_id)) ?? null);
+    linkHolds(r) && (boundLine(r) || demandBoundById.has(String(r.so_item_id)));
   const realPoRows = new Set((poRaw ?? []) as unknown as PoLineRow[]);
   const boundCodes = new Set(demandActive.filter((d) => boundLine(d)).map((d) => d.item_code));
   const stockPoCandidate = (r: PoLineRow): boolean =>
-    houzsCompany && realPoRows.has(r) && !!r.id && !r.so_item_id && boundCodes.has(r.item_code)
+    houzsCompany && realPoRows.has(r) && !!r.id && !linkHolds(r) && boundCodes.has(r.item_code)
     && !!r.po && !PO_DEAD.has(r.po.status) && r.qty - (r.received_qty ?? 0) > 0;
   const sliceClaimed = companyId === HARD_BOUND_COMPANY_ID
-    ? await loadSliceClaimedPoLines(sb, companyId, [...realPoRows].filter(stockPoCandidate).map((r) => String(r.id)))
+    ? await loadSliceClaimedPoLines(sb, companyId, new Map([...realPoRows].filter(stockPoCandidate).map((r): [string, string] => [String(r.id), variantKeyOf(r.item_group, r.variants)])))
     : new Set<string>();
   const poRaisedFor = new Map<string, Set<string>>();
   for (const r of [...(poRaw ?? []) as unknown as PoLineRow[], ...pcoIncomingRows(pcoRaw ?? [])]) {
@@ -944,6 +945,7 @@ export async function computeMrp(
         id: String(d.id), docNo: d.doc_no, deliveryDate: claimKeyOf(d), itemCode: d.item_code,
         variantKey: variantKeyOf(d.item_group, d.variants), warehouseId: d.warehouse_id ?? null,
         need: effQtyOf(d) - onHandOf(d.id),
+        onHand: onHandOf(d.id),
         setKey: setKeyOf(d),
       })), stockPoSupply)
     : new Map<string, IncomingCover>();

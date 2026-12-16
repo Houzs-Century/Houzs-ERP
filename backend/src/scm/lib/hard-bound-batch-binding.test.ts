@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { bindHardBoundBatches, batchColumnTarget, freeBatchKey, migratedReceiptsOf, type BindLine, type BatchLot, type MigratedReceiptRow } from './hard-bound-batch-binding';
+import { bindHardBoundBatches, batchColumnTarget, holdsSupply, isDeadSoLine, freeBatchKey, migratedReceiptsOf, type BindLine, type BatchLot, type MigratedReceiptRow } from './hard-bound-batch-binding';
 
 const line = (id: string, over: Partial<BindLine> = {}): BindLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: 'fabriccode=red', warehouseId: 'W1',
@@ -210,5 +210,19 @@ describe('migratedReceiptsOf', () => {
       row({ soItemId: 'L9' }),
     ], vk);
     expect(out.size).toBe(0);
+  });
+});
+
+describe('holdsSupply: the one "free supply" rule (owner 2026-12-16)', () => {
+  test('a cancelled line or a terminal order holds nothing', () => {
+    expect(isDeadSoLine(true, 'IN_PRODUCTION')).toBe(true);
+    for (const st of ['CANCELLED', 'CLOSED', 'DELIVERED', 'SHIPPED', 'INVOICED', 'DRAFT']) expect(isDeadSoLine(false, st)).toBe(true);
+    expect(isDeadSoLine(false, 'IN_PRODUCTION')).toBe(false);
+  });
+  test('a live line holds its variant, not another; an unknown holder holds', () => {
+    expect(holdsSupply({ dead: false, variantKey: 'fabriccode=red' }, 'fabriccode=RED')).toBe(true);
+    expect(holdsSupply({ dead: false, variantKey: 'fabriccode=red' }, 'fabriccode=blue')).toBe(false);
+    expect(holdsSupply({ dead: true, variantKey: 'fabriccode=red' }, 'fabriccode=red')).toBe(false);
+    expect(holdsSupply(undefined, 'fabriccode=red')).toBe(true);
   });
 });

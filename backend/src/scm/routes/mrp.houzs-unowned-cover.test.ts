@@ -107,6 +107,21 @@ describe('Houzs unowned bound line: an unclaimed stock PO covers it', () => {
     expect(res.skus.find((s) => s.itemCode === 'CODY-(Q)')!.shortage).toBe(1);
   });
 
+  test('a PO line still linked to a CANCELLED SO line is free cover for an unowned line', async () => {
+    const dead = { ...soLine('gone', 'HC-SO-8', '2027-01-01'), cancelled: true };
+    const res = await run(1, { so: [soLine('s', 'HC-SO-1', '2027-01-10'), dead], po: [poLine('freed', 'HC-PO-FREED', '2026-12-30', { soItemId: 'gone' })] });
+    expect(lineOf(res, 's')).toMatchObject({ source: 'po', poNumber: 'HC-PO-FREED', shortageQty: 0 });
+  });
+
+  test('a PO line linked to a live line that now wants another variant is free cover (one rule: holdsSupply)', async () => {
+    const res = await run(1, {
+      so: [soLine('s', 'HC-SO-1', '2027-01-10'), soLine('changed', 'HC-SO-7', '2027-03-01', { variants: BLUE })],
+      po: [poLine('old', 'HC-PO-OLD', '2026-12-30', { soItemId: 'changed' })],
+    });
+    expect(lineOf(res, 's')).toMatchObject({ source: 'po', poNumber: 'HC-PO-OLD', shortageQty: 0 });
+    expect(lineOf(res, 'changed')).toMatchObject({ source: 'shortage', shortageQty: 1 });
+  });
+
   test('a stock PO claimed by an allocation slice to a live line is not free', async () => {
     const sb = world(1, { so: [soLine('s', 'HC-SO-1', '2027-01-10'), soLine('owner', 'HC-SO-9', '2027-03-01', { code: 'OTHER' })], po: [poLine('stk', 'HC-PO-STK', '2026-12-30')] });
     const tables = sb as unknown as { from: (t: string) => unknown };

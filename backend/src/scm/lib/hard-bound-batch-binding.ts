@@ -32,7 +32,7 @@
 //      longer lights the line, and a spec change after receipt does not either.
 //   2. then, for whatever its own batch does not cover, the POOL, as 2990
 //      pools: any open lot NOT held by a live hard binding. That is a freed
-//      batch (PO line of a cancelled line or a CANCELLED / CLOSED order), a
+//      batch (PO line of a cancelled line or a terminal order, isDeadSoLine), a
 //      stock PO (no sales line, and no allocation slice naming a live one), and
 //      every stock-in with no PO at all (adjustment, stock-take gain, opening
 //      stock, transfer in, goods back from a return). Matched on the canonical
@@ -58,7 +58,7 @@
 
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
-import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
+import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { chunkIn, paginateAll } from './paginate-all';
 import { loadAdjustmentPoCredits } from './adjustment-po-receipts';
@@ -123,6 +123,25 @@ export function ownPoVariantMismatch(poVariantKey: string | null, lineVariantKey
   const po = canonicalVariantKey(poVariantKey);
   const line = canonicalVariantKey(lineVariantKey);
   return po !== '' && line !== '' && po !== line;
+}
+
+const DEAD_SO_STATUSES: ReadonlySet<string> = new Set<string>(SO_TERMINAL_STATES);
+
+/** Part of THE "free supply" rule (owner 2026-12-16): a sales line that can
+ *  hold nothing: cancelled, or its order is terminal (SO_TERMINAL_STATES). */
+export function isDeadSoLine(cancelled: boolean | null, soStatus: string | null): boolean {
+  return cancelled === true || DEAD_SO_STATUSES.has(String(soStatus ?? '').toUpperCase());
+}
+
+/** THE "free supply" rule (owner 2026-12-16), the one place that decides it:
+ *  an on-hand lot or open PO quantity is free unless a LIVE order holds it. A
+ *  link (`so_item_id`) or allocation slice holds supply only when its line is
+ *  not dead (isDeadSoLine) and still wants that variant (ownPoVariantMismatch).
+ *  An unknown holder (`undefined`) holds. Used by the on-hand pool
+ *  (classifyPoBatches), MRP's dedicated links and the incoming stock-PO cover. */
+export function holdsSupply(holder: { dead: boolean; variantKey: string | null } | undefined, supplyVariantKey: string | null): boolean {
+  if (!holder) return true;
+  return !holder.dead && !ownPoVariantMismatch(supplyVariantKey, holder.variantKey);
 }
 
 /** No variant recorded: empty, or only placeholder values. Pooled goods never
@@ -320,7 +339,7 @@ type LinkedLine = {
 const isDead = (l: LinkedLine | undefined): boolean => {
   if (!l) return false;
   const so = Array.isArray(l.so) ? l.so[0] : l.so;
-  return l.cancelled === true || SO_LINK_DEAD_STATUSES.has(String(so?.status ?? '').toUpperCase());
+  return isDeadSoLine(l.cancelled, so?.status ?? null);
 };
 
 /** Units a live line still needs: qty less what its delivered DOs carried.
@@ -371,7 +390,7 @@ export type BatchOwner = { dead: boolean; stillOwed: number; variantKey: string 
 /** PURE. Who holds the received units of company-1 PO batches: the free cap
  *  of each batch and every live line's own batches. Shared by
  *  loadHardBoundBatchInputs and the census, so both classify alike.
- *    · a dead line's (cancelled line, CANCELLED / CLOSED order) receipt is free;
+ *    · a dead line's (isDeadSoLine) receipt is free;
  *    · a live line holds its receipt up to what it still needs (qty less
  *      delivered); the rest is free (owner 2026-12-02, 2A: a qty cut frees it);
  *    · a live line whose PO line was raised for another variant
@@ -402,7 +421,7 @@ export function classifyPoBatches(input: {
     if (!own.includes(r.poNumber)) own.push(r.poNumber);
     ownBatchesBySoItem.set(sid, own);
   };
-  const holds = (owner: BatchOwner, r: ReceivedPoLine): boolean => !owner.dead && !ownPoVariantMismatch(r.poVariantKey, owner.variantKey);
+  const holds = (owner: BatchOwner, r: ReceivedPoLine): boolean => holdsSupply(owner, r.poVariantKey);
   for (const r of input.received) {
     const k = freeBatchKey(r.poNumber, r.itemCode);
     const got = Math.max(0, Number(r.receivedQty) || 0);
