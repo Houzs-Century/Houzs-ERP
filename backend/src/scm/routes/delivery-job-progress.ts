@@ -13,7 +13,6 @@ import { ASSR_BOARD_LEGS, assrLegDoneSql, type AssrBoardLeg } from '../lib/assr-
 import { parseLegKey, assrExtraLegDoneSql } from '../lib/assr-extra-legs';
 import { saveAttachment, logActivity, patchAssrCase, transitionStage } from '../../services/assr';
 import { setChecklistStatus, getUserPhasesOnProject } from '../../services/projects';
-import { sendCompletionSurvey } from '../../services/assrCompletionSurvey';
 import { todayMyt } from '../lib/my-time';
 import { paginateAll } from '../lib/paginate-all';
 import { formatCaseAddress, type CaseAddressParts } from '../shared/assr-case-address';
@@ -417,7 +416,6 @@ async function advanceServiceCase(c: Ctx, caseId: number, leg: string, me: numbe
     await patchAssrCase(c.env, caseId, { sub_status: 'qc_issue_result' }, by);
   } else if (jobKind === 'delivery' && stage === 'pending_delivery_service') {
     await transitionStage(c.env, caseId, 'completed', by, 'Delivered by the crew (POD)', undefined, c.get('sessionOrigin'));
-    await sendCompletionSurvey(c.env, caseId, c.get('sessionOrigin'));
   }
 }
 
