@@ -70,6 +70,7 @@ export function buildCatalog(backendRoot, locationsCsv) {
       reason: t.reason,
     };
     const entry = withoutBinaryKeys(applyOverride(base, overrides[key]));
+    if (entry.inputLists?.length && entry.tier !== "never" && facts.prunes) badNewLists.push(`${key} (inputLists on a handler that prunes rows${facts.pruneHit ? `: ${facts.pruneHit.trim()}` : ""})`);
     if (entry.newLists?.length && entry.tier !== "never" && (!facts.inserts || (facts.prunes && !overrides[key]?.prunesReviewed))) {
       badNewLists.push(`${key} (inserts ${facts.inserts}, prunes ${facts.prunes}${facts.pruneHit ? `: ${facts.pruneHit.trim()}` : ""})`);
     }
@@ -77,7 +78,7 @@ export function buildCatalog(backendRoot, locationsCsv) {
   }
   rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.method < b.method ? -1 : a.method > b.method ? 1 : 0));
   const routes = rows.map(({ line: _l, auth: _a, rawGates: _g, inserts: _i, prunes: _p, removes: _r, removeHit: _h, ...e }) => e);
-  if (badNewLists.length) throw new Error(`newLists is only for a handler that inserts new rows and prunes none:\n${badNewLists.join("\n")}`);
+  if (badNewLists.length) throw new Error(`newLists is only for a handler that inserts new rows and prunes none, inputLists for one that prunes none:\n${badNewLists.join("\n")}`);
   const unknownOverrides = Object.keys(overrides).filter((k) => !seen.has(k));
   if (unknownOverrides.length) throw new Error(`mcp-write-overrides.json names routes that do not exist:\n${unknownOverrides.join("\n")}`);
   return { catalog: { generatedBy: "backend/scripts/gen-mcp-write-catalog.mjs", routes }, rows };

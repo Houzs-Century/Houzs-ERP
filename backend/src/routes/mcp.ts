@@ -47,6 +47,7 @@ import {
 import { isFinanceViewer, isProductCostViewer } from "../services/pmsAccess";
 import { creditNotePdf, deliveryOrderPdf, deliveryReturnPdf, grnPdf, paymentVoucherPdf, PdfReadError, purchaseInvoicePdf, purchaseOrderPdf, salesInvoicePdf, salesOrderPdf, type PdfReader, type ServerPdf } from "../services/mcp-pdf";
 import { MAX_TEXT_CHARS, runGetDocument, runGetFile, type GetDocumentDeps } from "../services/mcp-get-document";
+import { EXPORT_ROUTES, runGetExport } from "../services/mcp-get-export";
 import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
 import { docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, searchResults, singleMonth, summariseDelivery, summariseSales, type Window } from "../services/mcp-quick";
 import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
@@ -268,6 +269,7 @@ ${ROUND3_INSTRUCTIONS}
 - Who created or changed a document, when, and what changed (before -> after): change_history {number}.
 - When a person asks for a document by number ("send me SO-2611-011"), or for a product's photos, a record's files or a staff picture, call get_document {number}: it returns the key data, the PDF, and the list of the record's files. For a file the person wants (the signed order, a POD photo, a scan), call get_file {id: fileId}; fetch only the files they ask for.
 - A document's PDF / printout by search id: get_pdf {type, id} (ids from search).
+- A CSV export or printout the ERP has a download button for (sales entries, service case list or timeline, a settlement batch, a memo or work-order file, a scan): get_export {path}.
 - FILES: every PDF, Excel file, printout and attachment comes back as the file itself in the reply, never as a link. A file over 10 MB comes in parts: the reply says parts N and the call for the next part (part: 2, 3 ...); a PDF is cut into whole PDFs by pages, anything else into pieces to join in order.
 - Staff lists (who works here, by role): erp_get /api/users (everyone, with role_name, department_ids, company_ids, brands), /api/fleet/staff (drivers, helpers, storekeepers), /api/scm/drivers and /api/scm/helpers (delivery crew), /api/scm/scan-so/salespeople (salesperson names). Each needs the same permission as the Users or Fleet page.
 - Last Mile Delivery / fleet-day numbers (per lorry done / drops, run status, day stats, late, to arrange): erp_get /api/scm/fleet-day/summary {date: YYYY-MM-DD}, not /api/scm/trips/day (that is raw trip stops only).
@@ -400,6 +402,18 @@ export const MCP_TOOLS = [
       type: "object",
       properties: { id: { type: "string", description: "A fileId exactly as get_document listed it" }, part: PART_PARAM, company: COMPANY_PARAM },
       required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: readOnly,
+  },
+  {
+    name: "get_export",
+    title: "One ERP download (CSV export or printout)",
+    description: `A download the ERP's own button makes, fetched as the signed-in person, returned as the file itself (10 MB parts). path is one of: ${EXPORT_ROUTES.map((r) => r.what).join("; ")}. Paths: /api/scm/accounting/settlement/batches/{id}/export, /api/assr/{id}/timeline.csv, /api/assr/export.csv, /api/assr-print/{id}, /api/projects-print/{id}, /api/fleet-breakdown-files/{caseId}/file, /api/fleet-work-order-files/{woId}/file, /api/memos/{id}/file, /api/sales/entries/export, /api/scm/scan-gr/check/{id}/file, /api/scm/scan-pi/check/{id}/file.`,
+    inputSchema: {
+      type: "object",
+      properties: { path: { type: "string" }, query: { type: "object", description: "The download's own filters, e.g. {status: \"OPEN\"}" }, part: PART_PARAM, company: COMPANY_PARAM },
+      required: ["path"],
       additionalProperties: false,
     },
     annotations: readOnly,
@@ -1239,6 +1253,15 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     } else if (name === "get_file") {
       const o = await getFileTool(c, id, token, String(args.id ?? "").trim(), args.part, company);
       ({ result, status, note } = o);
+      attached = o.attached;
+      target = tag + o.target;
+    } else if (name === "get_export") {
+      const o = await runGetExport(async (p) => {
+        const res = await innerGet(c, token, p, company);
+        return { status: res.status, contentType: res.headers.get("content-type") ?? "", disposition: res.headers.get("content-disposition"), body: res.ok ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array() };
+      }, String(args.path ?? "").trim(), args.query, args.part);
+      result = text(o.text, o.isError);
+      ({ status, note } = o);
       attached = o.attached;
       target = tag + o.target;
     } else if (name === "propose_meeting" || name === "propose_email") {

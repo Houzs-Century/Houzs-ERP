@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { AttentionRow, Availability, FleetSplit } from './control-room';
+import type { AttentionRow, Availability, FleetSplit, ProgressRow } from './control-room';
+import { RunStatusPill } from './LorryCard';
 import type { FleetDocRow } from './board-data';
 
 /** One titled block of the Last Mile board: heading, optional count and right-side controls, then the body. */
@@ -143,5 +144,35 @@ export function AvailableList({ data }: { data: Availability }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** Each working lorry as one line: plate, state, how many drops are done and how many are late; a line shows that lorry alone on the map. */
+export function LorryProgressList({ rows, focusedKey, onPick }: { rows: ProgressRow[]; focusedKey: string | null; onPick: (plateKey: string) => void }) {
+  if (rows.length === 0) {
+    return <p className="p-2 text-center text-[12.5px] text-ink-muted">No lorry has a job on this day.</p>;
+  }
+  return (
+    <ul className="space-y-0.5">
+      {rows.map((r) => (
+        <li key={r.plateKey}>
+          <button
+            type="button" onClick={() => onPick(r.plateKey)} aria-pressed={focusedKey === r.plateKey}
+            title={focusedKey === r.plateKey ? 'Show every lorry on the map' : 'Show only this lorry on the map'}
+            className={cn('w-full rounded px-2 py-1.5 text-left hover:bg-surface-2', focusedKey === r.plateKey && 'bg-accent/10')}
+          >
+            <span className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: r.color }} />
+              <span className="w-[74px] shrink-0 font-mono text-[12.5px] font-bold text-ink">{r.plate}</span>
+              <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-2">
+                <span className={cn('block h-full rounded-full', r.late > 0 ? 'bg-err' : 'bg-synced')} style={{ width: `${r.pct}%` }} />
+              </span>
+              <span className={cn('w-9 shrink-0 text-right text-[11.5px] font-semibold tabular-nums', r.late > 0 ? 'text-err' : 'text-ink-secondary')} title={r.late > 0 ? `${r.late} late` : undefined}>{r.delivered}/{r.drops}</span>
+              <RunStatusPill run={r} />
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

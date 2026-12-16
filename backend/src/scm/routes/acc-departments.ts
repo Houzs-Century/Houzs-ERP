@@ -73,7 +73,7 @@ import {
   type ChargeAccounts, type ChargeRates, type DeptBasis, type MonthCharges, type Payees,
 } from '../lib/department-charges';
 import {
-  displayPoLines, displayPoWorking, parseSupplierRebates, readSupplierRebateRules, rebateFigures, rebateKey, rebateMonths, rebateWorking,
+  REBATE_KINDS, displayPoLines, displayPoWorking, parseSupplierRebates, readSupplierRebateRules, rebateFigures, rebateKey, rebateMonths, rebateWorking,
   type RebateFigure, type RebateMonth, type RebatePoLine, type SupplierRebateRule,
 } from '../lib/supplier-rebates';
 import { loadRebateCreditJes, loadRebateInputs } from '../lib/supplier-rebates-load';
@@ -580,14 +580,14 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
 /** The Department P&L's Performance over whole months as All reads it, for the Forecast P&L's
     3-month averages (owner 2026-12-11, forecast-averages.ts): every column's own lines in All's
     order ('none' when it has lines), in each the codes its commission bills and merchandise sit
-    on (the fairs' lines stand in for them); the charges between departments as read and at a
-    nominal base (so every rated row is there); the selling column, whether Setup & dismantle is
-    one, each account's own column and the columns' labels. */
+    on (the fairs' lines stand in for them) and the line each is on; the charges between departments
+    as read and at a nominal base (so every rated row is there); the selling column, whether Setup &
+    dismantle is one, each account's own column and the columns' labels. */
 export type PerformanceColumns = {
   months: string[];
   selling: DeptKey;
   setupDismantle: boolean;
-  columns: Array<{ key: DeptColumn; label: string; lines: DeptLines; skip: Set<string> }>;
+  columns: Array<{ key: DeptColumn; label: string; lines: DeptLines; skip: Set<string>; commission: string | null; merchandise: string | null }>;
   between: BetweenRow[];
   rated: BetweenRow[];
   homeOf: (code: string) => DeptColumn;
@@ -602,13 +602,15 @@ export async function performanceColumnsOver(c: any, companyId: number, from: st
   if (!read.ok) return read;
   const { ctx } = read.read;
   const keys = columnsOf(setup);
-  const columns = keys.map((key) => {
+  const columns = keys.map((key): PerformanceColumns['columns'][number] => {
     const input = linesInput(ctx, key, null);
-    const skip = new Set<string>([...(input.orders?.commission ? [input.orders.commission.code] : []), ...(input.merchandise?.codes ?? [])]);
-    return { key, label: columnLabel(key), lines: deptLines(input), skip };
+    const commission = input.orders?.commission?.code ?? null;
+    const merchandise = [...(input.merchandise?.codes ?? [])].sort();
+    const skip = new Set<string>([...(commission ? [commission] : []), ...merchandise]);
+    return { key, label: columnLabel(key), lines: deptLines(input), skip, commission, merchandise: merchandise[0] ?? null };
   });
   const none = deptLines(linesInput(ctx, 'none', null));
-  if (hasLines(none)) columns.push({ key: 'none', label: columnLabel('none'), lines: none, skip: new Set() });
+  if (hasLines(none)) columns.push({ key: 'none', label: columnLabel('none'), lines: none, skip: new Set(), commission: null, merchandise: null });
   const nominal = chargesOf({ months: ['nominal'], base: new Map([['nominal', 10_000]]), rates: ratesOf(setup), payees: payeesOf(setup), basis: 'performance' });
   const { byCode } = chartOf(setup.chart);
   const moved = movedOf(setup);
@@ -620,6 +622,22 @@ export async function performanceColumnsOver(c: any, companyId: number, from: st
       homeOf: (code) => (moved.has(code) ? 'setupDismantle' : deptOfAccount(byCode.get(code), setup.plan) ?? 'none'),
       labels: [...keys, 'none' as const].map((key) => ({ key, label: columnLabel(key) })),
     },
+  };
+}
+
+/** What the Forecast's Performance view may be typed for: the columns, the selling one, the one the
+    fairs' setup & dismantle transport goes to (null: the selling one), and the estimates that are no account's. */
+export async function forecastColumns(sb: any, companyId: number): Promise<
+  { ok: true; keys: string[]; selling: string; setupDismantle: string | null; figures: string[] } | { ok: false; reason: string }
+> {
+  const setup = await loadSetup(sb, companyId);
+  if (!setup.ok) return { ok: false, reason: `${setup.what}: ${setup.reason}` };
+  return {
+    ok: true,
+    keys: [...columnsOf(setup), 'none'],
+    selling: setup.plan.selling,
+    setupDismantle: hasSetupDismantle(setup) ? 'setupDismantle' : null,
+    figures: setup.supplierRebates.flatMap((r) => REBATE_KINDS.map((kind) => rebateKey(r.supplierCode, kind))),
   };
 }
 

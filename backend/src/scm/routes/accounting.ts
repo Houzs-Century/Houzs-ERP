@@ -52,6 +52,7 @@ import { cashVoucherLink, cashVoucherUnlink, cashVouchersList } from './accounti
 import { customerDepositAccountPut, customerDepositUndo, customerDepositUse, customerDepositsList } from './accounting-customer-deposits';
 import { arAgingHandler, apAgingHandler } from './accounting-aging';
 import { productProfitHandler } from './accounting-product-profit';
+import { orderCostSaveHandler, orderCostsHandler } from './accounting-order-costs';
 import { productChangesHandler } from './accounting-product-changes';
 import { soBacklogCoverHandler } from './accounting-so-backlog-cover';
 import { bankConfigList, bankConfigSave } from './accounting-bank-config';
@@ -74,6 +75,7 @@ import { collectionReport } from './accounting-collection';
 import { merchantChargesReport } from './accounting-merchant-charges';
 import { performanceMonthsHandler, performanceReport, savePerformanceSettingsHandler } from './accounting-performance';
 import { forecastDepartmentsHandler, forecastFairsHandler, forecastFiguresHandler, forecastGetHandler, forecastPutHandler } from './accounting-forecast';
+import { forecastTypedGetHandler, forecastTypedPutHandler } from './accounting-forecast-performance';
 import { pnlViewsReport } from './accounting-pnl-views';
 import { dashboardForecastMonthHandler, dashboardHandler } from './accounting-dashboard';
 import { financeTodoHandler, financeTodoCountHandler } from './accounting-todo';
@@ -241,6 +243,10 @@ accounting.get('/reports/performance/months', performanceMonthsHandler);
    month sold, by model, with its own cost and its share of the gifts.
    accounting-product-profit.ts; acc/product-profit.ts. */
 accounting.get('/product-profit', productProfitHandler);
+/* Order costs (owner 2026-12-16): Finance types the real cost of one order line of a
+   product that costs a %; it replaces the % on that line. acc/order-costs.ts. */
+accounting.get('/order-costs', orderCostsHandler);
+accounting.put('/order-costs/:itemId', orderCostSaveHandler);
 /* The product change reports (owner 2026-11-23): every product change on a
    sales order with its selling and cost before and after, by the month of its
    change day. accounting-product-changes.ts; acc/product-changes.ts. */
@@ -255,6 +261,8 @@ accounting.put('/forecast', forecastPutHandler);
 accounting.get('/forecast/figures', forecastFiguresHandler);
 accounting.get('/forecast/fairs', forecastFairsHandler);
 accounting.get('/forecast/departments', forecastDepartmentsHandler);
+accounting.get('/forecast/performance', forecastTypedGetHandler);
+accounting.put('/forecast/performance', forecastTypedPutHandler);
 /* The Financial Dashboard (owner 2026-09-21): the statements per period, beside the forecast. */
 accounting.get('/dashboard', dashboardHandler);
 accounting.get('/dashboard/forecast-month', dashboardForecastMonthHandler);

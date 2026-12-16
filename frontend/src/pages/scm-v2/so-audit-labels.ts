@@ -35,7 +35,7 @@ const FIELDS: Record<string, string> = {
   itemCode: 'Item', itemGroup: 'Group', description: 'Description',
   description2: 'Description 2', uom: 'UOM', qty: 'Qty',
   unitPriceSen: 'Unit price', discountSen: 'Discount',
-  unitCostSen: 'Unit cost', totalSen: 'Line total',
+  unitCostSen: 'Unit cost', lineCostSen: 'Line cost', totalSen: 'Line total',
   lineCount: 'Lines', localTotalSen: 'Total', cancelled: 'Cancelled',
   remark: 'Remark', salespersonId: 'Salesperson', customerType: 'Customer type',
   collaboratorStaffIds: 'Shared with',
@@ -61,7 +61,7 @@ const FIELDS: Record<string, string> = {
 
 export const SO_AUDIT_MONEY_FIELDS = new Set([
   'unitPriceSen', 'discountSen', 'totalSen', 'depositSen',
-  'localTotalSen', 'unitCostSen', 'amountSen',
+  'localTotalSen', 'unitCostSen', 'lineCostSen', 'amountSen',
 ]);
 
 export const SO_AUDIT_LABELS: AuditLabelDictionary = {

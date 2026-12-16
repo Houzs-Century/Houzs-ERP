@@ -303,3 +303,40 @@ export function routeLines(
     { kind: 'back', path: ends ? ends.remainingPlan : [] },
   ] as const).filter((l) => l.path.length >= 2).map((l) => ({ kind: l.kind, path: l.path }));
 }
+
+/** Moving a lorry on between two tracker fixes (owner 2026-12-16): only a lorry driving at minKmh or more with a fix
+ *  no older than maxFixAgeMs, only along its planned line when the fix sits within snapM of it, at `pace` of the
+ *  reported speed so it seldom runs past the next fix, and for maxMs at most. */
+export const LORRY_COAST = { minKmh: 8, maxFixAgeMs: 180_000, maxMs: 120_000, snapM: 300, pace: 0.8, holdHeadingM: 250 } as const;
+
+/** Whether a fix is one to move the lorry on from. PURE. */
+export function coasts(fix: { speedKmh: number | null; ignition: boolean | null; recordedAt: string }, nowMs: number): boolean {
+  if (fix.ignition === false || fix.speedKmh == null || fix.speedKmh < LORRY_COAST.minKmh) return false;
+  const age = nowMs - Date.parse(fix.recordedAt);
+  return Number.isFinite(age) && age <= LORRY_COAST.maxFixAgeMs;
+}
+
+/** The planned line from where the lorry is to its end, or null when the lorry is not on that line. PURE. */
+export function coastPath(plan: readonly MapLatLng[] | null, at: MapLatLng): MapLatLng[] | null {
+  if (!plan || plan.length < 2) return null;
+  let best = 0;
+  let bestM = Infinity;
+  plan.forEach((p, i) => {
+    const m = glideMetres(at, p);
+    if (m < bestM) { bestM = m; best = i; }
+  });
+  if (bestM > LORRY_COAST.snapM || best >= plan.length - 1) return null;
+  return [at, ...plan.slice(best + 1)];
+}
+
+/** Length of a line in metres. PURE. */
+export function pathMetres(points: readonly MapLatLng[]): number {
+  return points.slice(1).reduce((sum, p, i) => sum + glideMetres(points[i]!, p), 0);
+}
+
+/** How far along its line (0 to 1) a coasting lorry is after elapsedMs at speedKmh. PURE. */
+export function coastShare(totalM: number, speedKmh: number, elapsedMs: number): number {
+  if (totalM <= 0) return 1;
+  const metres = (speedKmh / 3.6) * LORRY_COAST.pace * (Math.min(Math.max(0, elapsedMs), LORRY_COAST.maxMs) / 1000);
+  return Math.min(1, metres / totalM);
+}

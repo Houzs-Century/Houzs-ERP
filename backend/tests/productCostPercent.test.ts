@@ -3,15 +3,19 @@
 // 「它其实有很多种产品，所以这一个它只能设百分比」. The rules: a fixed cost OR a %,
 // never both, never a sofa; a line costs its selling amount after discount x
 // the %, keeps that % through later edits, and a later change of the product's
-// % moves no order already costed. Figures are made up.
+// % moves no order already costed. Finance can type one line's own cost (owner
+// 2026-12-16), which then stands in for the %. Figures are made up.
 import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { linePctBp, pctLineFill } from '../scripts/lib/so-line-unit-cost.mjs';
 import { batchImportMfgProductsHandler, patchMfgProductHandler } from '../src/scm/routes/mfg-products';
 import { recomputeTotals } from '../src/scm/routes/mfg-sales-orders';
 import {
-  hasFixedCost, isCostPctBp, lineCostAtPctSen, pctAfterLineEdit, productCostPctBp, unitCostAtPctSen,
+  hasFixedCost, isCostPctBp, lineCostAtPctSen, pctAfterLineEdit, pctLineCostSen, productCostPctBp, typedCostAfterLineEdit, typedCostSenOf, unitCostAtPctSen,
 } from '../src/scm/lib/so-line-cost-pct';
+import { AUDIT_FINANCE_FIELDS, SO_ITEM_FINANCE_KEYS } from '../src/scm/lib/finance-keys';
+import { soLineFieldChanges } from '../src/scm/lib/so-line-audit-diff';
+import { updateAffectsAllocation } from '../src/scm/lib/so-line-allocation-inputs';
 import { priceLineEdit } from '../src/scm/lib/so-line-edit-cost';
 import { SEEDED_ITEM_GROUPS } from '../src/scm/lib/fake-item-groups';
 
@@ -64,6 +68,37 @@ describe('the cost % rules', () => {
     // A side flip is the same product.
     expect(edit({ linePctBp: 5000, codeBefore: 'X-LHF', codeAfter: 'X-RHF', productPctBp: null })).toBe(5000);
   });
+
+  test('a typed cost stands in for the %, RM 0 included', () => {
+    expect([198000, 0, null, undefined, -1, 12.5, '198000'].map(typedCostSenOf)).toEqual([198000, 0, null, null, null, null, null]);
+    expect(pctLineCostSen(198000, 399000, 5500)).toBe(198000);
+    expect(pctLineCostSen(0, 399000, 5500)).toBe(0);
+    expect(pctLineCostSen(null, 399000, 5500)).toBe(219450);
+  });
+
+  test('a typed cost stays through an edit of the same product and goes with another', () => {
+    const edit = (over: Partial<Parameters<typeof typedCostAfterLineEdit>[0]>) => typedCostAfterLineEdit({
+      typedSen: 198000, codeBefore: 'DT-TOP', codeAfter: 'DT-TOP', qtyBefore: 1, qtyAfter: 1, ...over,
+    });
+    // Nothing to write: a cost typed meanwhile is not put back.
+    expect(edit({})).toEqual({ sen: 198000, write: {} });
+    expect(edit({ typedSen: null })).toEqual({ sen: null, write: {} });
+    expect(edit({ codeBefore: 'X-LHF', codeAfter: 'X-RHF' })).toEqual({ sen: 198000, write: {} });
+    // By the piece when the quantity moves.
+    expect(edit({ qtyAfter: 2 })).toEqual({ sen: 396000, write: { cost_typed_sen: 396000 } });
+    expect(edit({ qtyBefore: 3, qtyAfter: 1 })).toEqual({ sen: 66000, write: { cost_typed_sen: 66000 } });
+    expect(edit({ typedSen: 0, qtyAfter: 2 })).toEqual({ sen: 0, write: {} });
+    expect(edit({ codeAfter: 'DT-OTHER' })).toEqual({ sen: null, write: { cost_typed_sen: null } });
+    expect(edit({ typedSen: null, codeAfter: 'DT-OTHER' })).toEqual({ sen: null, write: { cost_typed_sen: null } });
+  });
+
+  test('a typed cost is hidden like every cost, recorded as the line\'s cost, and moves no stock', () => {
+    expect(SO_ITEM_FINANCE_KEYS).toContain('cost_typed_sen');
+    const moved = soLineFieldChanges({ cost_typed_sen: 198000, line_cost_sen: 198000 }, { cost_typed_sen: 396000, line_cost_sen: 396000 });
+    expect(moved).toEqual([{ field: 'lineCostSen', from: 198000, to: 396000 }]);
+    expect(AUDIT_FINANCE_FIELDS.has('lineCostSen')).toBe(true);
+    expect(updateAffectsAllocation(['cost_typed_sen', 'cost_pct_bp'])).toBe(false);
+  });
 });
 
 /* priceLineEdit on the order's opening day (no company in the context: no
@@ -85,7 +120,7 @@ function productsSb(rows: Array<Record<string, unknown>>) {
   };
 }
 const line = (over: Record<string, unknown>) => ({
-  item_code: 'DT-TOP', item_group: 'others', variants: null, qty: 1, unit_cost_sen: 200000, total_sen: 400000, cost_pct_bp: 5000, ...over,
+  item_code: 'DT-TOP', item_group: 'others', variants: null, qty: 1, unit_cost_sen: 200000, total_sen: 400000, cost_pct_bp: 5000, cost_typed_sen: null, ...over,
 }) as Parameters<typeof priceLineEdit>[3]['prev'];
 
 describe('a line edit costs a % line at its own %', () => {
@@ -132,6 +167,23 @@ describe('a line edit costs a % line at its own %', () => {
     const out = await priceLineEdit(sb, editCtx(), 'SO-1', args(line({ unit_cost_sen: 0, cost_pct_bp: null }), { explicitUnitCostSen: 0 }));
     expect(out).toMatchObject({ lineCost: 160000, costPctBp: 4000 });
   });
+
+  test('a cost typed by Finance stays through a new price and follows the quantity', async () => {
+    const typed = line({ unit_cost_sen: 180000, cost_typed_sen: 180000 });
+    expect(await priceLineEdit(sb, editCtx(), 'SO-1', args(typed, { unit: 450000 })))
+      .toMatchObject({ lineCost: 180000, unitCost: 180000, costPctBp: 5000, typedWrite: {} });
+    expect(await priceLineEdit(sb, editCtx(), 'SO-1', args(typed, { qty: 2 })))
+      .toMatchObject({ lineCost: 360000, unitCost: 180000, costPctBp: 5000, typedWrite: { cost_typed_sen: 360000 } });
+  });
+
+  test('a typed cost goes when the line moves to another product, a fixed cost included', async () => {
+    const typed = line({ item_code: 'DT-OLD', unit_cost_sen: 180000, cost_typed_sen: 180000 });
+    expect(await priceLineEdit(sb, editCtx(), 'SO-1', args(typed, { itemCodeAfter: 'DT-TOP', newItemCode: 'DT-TOP' })))
+      .toMatchObject({ lineCost: 160000, costPctBp: 4000, typedWrite: { cost_typed_sen: null } });
+    expect(await priceLineEdit(sb, editCtx(), 'SO-1', args(typed, {
+      itemCodeAfter: 'DT-FIXED', newItemCode: 'DT-FIXED', explicitUnitCostSen: 0, recomputed: { unit_cost_sen: 90000 } as never,
+    }))).toMatchObject({ lineCost: 90000, costPctBp: null, typedWrite: { cost_typed_sen: null } });
+  });
 });
 
 /* Chainable supabase stub, as in soMarginFields.test.ts. */
@@ -169,6 +221,21 @@ describe('every save keeps a % line at its own %', () => {
     expect(lineWrites).toEqual([{ id: 'top', unit_cost_sen: 210000, line_cost_sen: 210000, line_margin_sen: 210000 }]);
     const head = updates.find((u) => u.table === 'mfg_sales_orders' && 'total_cost_sen' in u.patch)?.patch;
     expect(head).toMatchObject({ total_cost_sen: 250000, total_margin_sen: 270000 });
+  });
+
+  test('a line with a typed cost keeps it, and the header sums the typed cost', async () => {
+    const top = { id: 'top', item_code: 'DT-TOP', item_group: 'others', variants: null, qty: 1, total_sen: 420000, cost_pct_bp: 5000 };
+    const moved = makeSb([{ ...top, line_cost_sen: 210000, line_margin_sen: 210000, cost_typed_sen: 198000 }]);
+    await recomputeTotals(moved.sb, 'SO-1', { get: () => undefined } as never);
+    expect(moved.updates.find((u) => u.table === 'mfg_sales_order_items')?.patch)
+      .toEqual({ unit_cost_sen: 198000, line_cost_sen: 198000, line_margin_sen: 222000 });
+    expect(moved.updates.find((u) => u.table === 'mfg_sales_orders' && 'total_cost_sen' in u.patch)?.patch)
+      .toMatchObject({ total_cost_sen: 198000, total_margin_sen: 222000 });
+
+    const free = makeSb([{ ...top, line_cost_sen: 210000, line_margin_sen: 210000, cost_typed_sen: 0 }]);
+    await recomputeTotals(free.sb, 'SO-1', { get: () => undefined } as never);
+    expect(free.updates.find((u) => u.table === 'mfg_sales_order_items')?.patch)
+      .toEqual({ unit_cost_sen: 0, line_cost_sen: 0, line_margin_sen: 420000 });
   });
 
   test('a % line already at its % is not written', async () => {

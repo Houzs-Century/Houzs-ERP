@@ -40,6 +40,7 @@ import pushDevices from "./routes/push";
 import itSupport from "./routes/itSupport";
 import mcpRoutes, { mcpWellKnown, setMcpApp } from "./routes/mcp";
 import mcpAdminRoutes from "./routes/mcpAdmin";
+import mcpRecordReads from "./routes/mcpRecordReads";
 import { mcpBriefPublic } from "./routes/mcpBrief";
 import { runAlerts, runBriefs } from "./services/mcp-proactive-run";
 import meetings, { publicMeetings } from "./routes/meetings";
@@ -395,6 +396,7 @@ setFleetDayDispatch((c, req) => {
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
 app.route("/api/mcp-admin", mcpAdminRoutes);
+app.route("/api/record-reads", mcpRecordReads);
 app.route("/api/meetings", meetings);
 app.route("/api/presence", presence);
 app.route("/api/projects/outstanding-tasks", projectsOutstanding);
@@ -530,6 +532,16 @@ export default {
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     env = withPgDb(env);
     const track = jobTracker(env);
+    if (event.cron === "* * * * *") {
+      ctx.waitUntil(
+        pollItrack(env)
+          .then((r) => {
+            if (!r.skipped && (r.stored ?? 0) > 0) console.log(`[cron itrack] ${JSON.stringify(r)}`);
+          })
+          .catch((e) => console.error("[cron itrack]", e instanceof Error ? e.message : e))
+      );
+      return;
+    }
     if (event.cron === "*/5 * * * *") {
       ctx.waitUntil(
         track("keepwarm", () => env.DB.prepare("SELECT 1 AS ok").first()).catch((e) => console.error("[cron keepwarm]", e))
@@ -584,14 +596,6 @@ export default {
         track("mail-sync-trigger", () => triggerMailSync(env))
           .then((r) => { if ("ok" in r && !r.ok) console.error(`[cron mail-sync-trigger] github ${r.status}`); })
           .catch((e) => console.error("[cron mail-sync-trigger]", e instanceof Error ? e.message : e))
-      );
-      // HC-0050: same, from iTrack (no-op until ITRACK_ACCOUNT + ITRACK_PASSWORD are set).
-      ctx.waitUntil(
-        pollItrack(env)
-          .then((r) => {
-            if (!r.skipped) console.log(`[cron itrack] ${JSON.stringify(r)}`);
-          })
-          .catch((e) => console.error("[cron itrack]", e instanceof Error ? e.message : e))
       );
       if (!isAutoCountSyncDisabled(env)) {
         ctx.waitUntil(
