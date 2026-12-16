@@ -73,6 +73,14 @@ describe('loadOpenDemand', () => {
     if (!r.ok) throw new Error('load failed');
     expect([...r.demand.values()]).toEqual([{ scheduled: 1, unscheduled: 0 }]);
   });
+  test('company 2 dining keeps its old netting: ready units on an arrived own PO are not counted as wanted', async () => {
+    const t = tables();
+    t.mfg_sales_order_items = [{ id: 'd', item_code: 'HL-DT-LONY', item_group: 'dining', variants: { colour: 'OAK' }, qty: 1, line_delivery_date: null, stock_status: 'READY', stock_qty_ready: 1, so: { customer_delivery_date: '2026-12-20', delivery_message_status: 'To Send Delivery Date' }, dos: [] }];
+    t.purchase_order_items = [{ id: 'p3', so_item_id: 'd', qty: 1, received_qty: 1, company_id: 2, po: { status: 'RECEIVED' } }];
+    const r = await loadOpenDemand(fakeSb(t), 2, (q) => q, () => true);
+    if (!r.ok) throw new Error('load failed');
+    expect([...r.demand.values()]).toEqual([]);
+  });
   test('company 1: B2 stays - 2 mattresses wanted take warehouse 1 + display 1; the blank bedframes are dead, marked No variant', async () => {
     const r = await loadOpenDemand(fakeSb(tables()), 1, (q) => q, () => true);
     if (!r.ok) throw new Error('load failed');
