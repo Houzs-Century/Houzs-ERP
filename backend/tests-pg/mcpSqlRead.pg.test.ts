@@ -1,6 +1,6 @@
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { SQL_READ_MAX_ROWS, sqlReadOnly } from '../src/services/mcp-sql-read';
+import { SQL_READ_MAX_ROWS, SqlReadRefused, sqlReadOnly } from '../src/services/mcp-sql-read';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 /* sqlRead for the proactive and quality slot tools (owner 2026-12-17): read-only is enforced by Postgres, not by
@@ -66,5 +66,14 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
 
   test(`at most ${SQL_READ_MAX_ROWS} rows`, async () => {
     expect(await sqlReadOnly(reader, 'SELECT g FROM generate_series(1, 2000) AS g')).toHaveLength(SQL_READ_MAX_ROWS);
+  });
+
+  test('functions that act outside the transaction are refused before they reach Postgres', async () => {
+    for (const q of ['SELECT pg_advisory_lock(42) AS x', 'SELECT pg_try_advisory_lock(1, 2) AS x', 'SELECT PG_TERMINATE_BACKEND(1) AS x', 'SELECT pg_cancel_backend(1) AS x', "SELECT pg_notify('zz', 'zztest') AS x", "SELECT set_config('search_path', 'x', false) AS x", "SELECT pg_read_file('x') AS x"]) {
+      await expect(sqlReadOnly(reader, q), q).rejects.toBeInstanceOf(SqlReadRefused);
+    }
+    const held = await admin.unsafe("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'");
+    expect(held[0]?.n).toBe(0);
+    expect(await sqlReadOnly(reader, 'SELECT count(*)::int AS n FROM zz_docs WHERE owner LIKE $1', ['ZZTEST%'])).toEqual([{ n: 2 }]);
   });
 });
