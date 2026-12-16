@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("../api/client", () => ({ api }));
+const { auth } = vi.hoisted(() => ({ auth: { perms: [] as string[] } }));
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ can: (p: string) => auth.perms.includes("*") || auth.perms.includes(p) }) }));
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -59,11 +61,19 @@ describe("Everyone view (Super Admin)", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("only a connector admin's panel asks for it", async () => {
+  it("only a Super Admin's panel asks for it (a plain connector admin never polls into a 403)", async () => {
     api.get.mockResolvedValue({ active: null, forOthers: [], decisions: [] });
-    render(wrap(<AiConnectorApprovalsPanel viewer={{ allowed: true, isAdmin: false }} />));
-    await screen.findByText("Away? Let someone approve for you");
-    expect(api.get.mock.calls.map((c) => c[0])).not.toContain("/api/mcp-admin/me/approvals/everyone");
+    for (const [perms, isAdmin] of [[[], false], [["ai_connector.manage"], true]] as const) {
+      auth.perms = [...perms];
+      render(wrap(<AiConnectorApprovalsPanel viewer={{ allowed: true, isAdmin }} />));
+      await screen.findByText("Away? Let someone approve for you");
+      expect(api.get.mock.calls.map((c) => c[0])).not.toContain("/api/mcp-admin/me/approvals/everyone");
+      cleanup();
+    }
+    auth.perms = ["*"];
+    render(wrap(<AiConnectorApprovalsPanel viewer={{ allowed: true, isAdmin: true }} />));
+    await waitFor(() => expect(api.get.mock.calls.map((c) => c[0])).toContain("/api/mcp-admin/me/approvals/everyone"));
+    auth.perms = [];
   });
 
   it("who decided", () => {

@@ -91,11 +91,11 @@ describe("Everyone view (Super Admin)", () => {
   });
 
   it("stripNeverShownView drops IC / bank / passport pairs and lines", () => {
-    const v = { pairs: [{ field: "ic_no", before: "1", after: "2" }, { field: "Passport", before: "", after: "A1" }, { field: "qty", before: "1", after: "2" }, { field: "cashier", before: "(new record)", after: JSON.stringify({ name: "ZZTEST", pin: "1234" }) }], lines: ["NRIC: 9", "Company: HOUZS"] } as unknown as ApprovalView;
+    const v = { pairs: [{ field: "ic_no", before: "1", after: "2" }, { field: "Passport", before: "", after: "A1" }, { field: "qty", before: "1", after: "2" }, { field: "cashier", before: "(new record)", after: JSON.stringify({ name: "ZZTEST", pin: "1234" }) }], lines: ["NRIC: 9", "Company: HOUZS", 'Supplier: {"name":"ZZ","acc_no":"5"}'] } as unknown as ApprovalView;
     const out = stripNeverShownView(v);
     expect(out.pairs.map((p) => p.field)).toEqual(["qty", "cashier"]);
     expect(out.pairs[1].after).toBe('{"name":"ZZTEST"}');
-    expect(out.lines).toEqual(["Company: HOUZS"]);
+    expect(out.lines).toEqual(["Company: HOUZS", "hidden (no access)"]);
   });
 });
 
