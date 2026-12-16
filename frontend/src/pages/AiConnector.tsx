@@ -430,7 +430,7 @@ const PRESET_DONE: Record<Preset, string> = { read: "Read-only set", everyday: "
 
 function Permissions({ ov, reload }: { ov: Overview; reload: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
-  const [state, setState] = useState<"loading" | "plan" | "legacy">("loading");
+  const [state, setState] = useState<"loading" | "plan" | "legacy" | "refused">("loading");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -442,8 +442,13 @@ function Permissions({ ov, reload }: { ov: Overview; reload: () => void }) {
         setPlan(r.data);
         setState("plan");
       })
-      .catch(() => {
-        if (!ctl.signal.aborted) setState("legacy");
+      .catch((e: unknown) => {
+        if (ctl.signal.aborted) return;
+        if ((e as { status?: number }).status === 404) setState("legacy");
+        else {
+          setErr(e instanceof Error ? e.message : String(e));
+          setState("refused");
+        }
       });
     return () => ctl.abort();
   }, []);
@@ -464,6 +469,7 @@ function Permissions({ ov, reload }: { ov: Overview; reload: () => void }) {
     }
   };
   if (state === "loading") return <p className="text-sm text-ink-muted">Loading…</p>;
+  if (state === "refused") return <ErrorBox err={err ?? "AI permissions could not be loaded."} />;
   if (state === "legacy" || !plan) return <LegacySwitches ov={ov} reload={reload} />;
   return (
     <>
@@ -563,26 +569,27 @@ function AdminActivity({ ov }: { ov: Overview }) {
   );
 }
 
-/** The page's tabs, as in Hookka's AI Connector: AI permissions is the admin's only. */
+/** The page's tabs, as in Hookka's AI Connector: AI permissions is the Super Admin's (`*`) only. */
 export type AiTab = "overview" | "approvals" | "activity" | "permissions" | "alerts";
-const TABS: { key: AiTab; label: string; adminOnly: boolean }[] = [
-  { key: "overview", label: "Overview", adminOnly: false },
-  { key: "approvals", label: "Approvals", adminOnly: false },
-  { key: "activity", label: "Activity", adminOnly: false },
-  { key: "permissions", label: "AI permissions", adminOnly: true },
-  { key: "alerts", label: "Alerts", adminOnly: false },
+const TABS: { key: AiTab; label: string; superOnly: boolean }[] = [
+  { key: "overview", label: "Overview", superOnly: false },
+  { key: "approvals", label: "Approvals", superOnly: false },
+  { key: "activity", label: "Activity", superOnly: false },
+  { key: "permissions", label: "AI permissions", superOnly: true },
+  { key: "alerts", label: "Alerts", superOnly: false },
 ];
 
 /** The tab the URL asks for (`?tab=`, or the older `?approvals=1`), never one this person may not open. */
-export function tabFrom(params: URLSearchParams, isAdmin: boolean): AiTab {
+export function tabFrom(params: URLSearchParams, isSuperAdmin: boolean): AiTab {
   const want = params.get("tab") ?? (params.get("approvals") === "1" ? "approvals" : "overview");
   const t = TABS.find((x) => x.key === want);
-  return t && (isAdmin || !t.adminOnly) ? t.key : "overview";
+  return t && (isSuperAdmin || !t.superOnly) ? t.key : "overview";
 }
 
 export function AiConnector() {
   const [me, setMe] = useState<Me | null>(null);
   const [ov, setOv] = useState<Overview | null>(null);
+  const [superAdmin, setSuperAdmin] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [requesting, setRequesting] = useState(false);
@@ -596,7 +603,10 @@ export function AiConnector() {
       try {
         const m = await api.get<Me>("/api/mcp-admin/me", { signal: ctl.signal });
         setMe(m);
-        if (m.isAdmin) setOv(await api.get<Overview>("/api/mcp-admin/admin/overview", { signal: ctl.signal }));
+        if (m.isAdmin) {
+          setOv(await api.get<Overview>("/api/mcp-admin/admin/overview", { signal: ctl.signal }));
+          setSuperAdmin(await api.get<{ isAdmin: boolean }>("/api/mcp-admin/alerts", { signal: ctl.signal }).then((a) => a.isAdmin === true, () => false));
+        }
       } catch (e) {
         if (!ctl.signal.aborted) setErr(e instanceof Error ? e.message : String(e));
       }
@@ -617,8 +627,9 @@ export function AiConnector() {
   };
 
   const isAdmin = me?.isAdmin === true;
-  const tab = tabFrom(params, isAdmin);
-  const tabs = TABS.filter((t) => isAdmin || !t.adminOnly);
+  const isSuper = isAdmin && superAdmin;
+  const tab = tabFrom(params, isSuper);
+  const tabs = TABS.filter((t) => isSuper || !t.superOnly);
   const pickTab = (t: AiTab) => {
     const next = new URLSearchParams(params);
     next.delete("approvals");
@@ -737,11 +748,11 @@ export function AiConnector() {
         <div role="tabpanel" id="ai-panel-activity" aria-labelledby="ai-tab-activity" className="flex flex-col gap-4">
           <AiConnectorWeeklyReport />
           {isAdmin && ov && <AdminActivity ov={ov} />}
-          {isAdmin && <AiConnectorSlot area="quality" viewer={me} />}
+          <AiConnectorSlot area="quality" viewer={me} />
         </div>
       )}
 
-      {me && tab === "permissions" && isAdmin && (
+      {me && tab === "permissions" && isSuper && (
         <div role="tabpanel" id="ai-panel-permissions" aria-labelledby="ai-tab-permissions" className="flex flex-col gap-4">
           {ov ? <Permissions ov={ov} reload={reload} /> : <p className="text-sm text-ink-muted">Loading…</p>}
           <AiConnectorSlot area="write" viewer={me} />

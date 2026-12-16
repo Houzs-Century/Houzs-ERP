@@ -8,6 +8,7 @@ import {
   allOptOuts,
   claimPerson,
   companyGrants,
+  allCompanies,
   companyIdOf,
   dbRead,
   dollarParams,
@@ -135,35 +136,55 @@ export async function myAlertsWith(q: SqlRead, deps: Pick<SlotDeps, "user" | "co
   const switchedOffForCompany = ALERT_TYPES.filter((t) => !sw[t.key]).map((t) => t.name);
   if (!enabled.size) return json({ alerts: [], switchedOffForCompany, note: "Alerts are switched off for the company (the AI Connector admin turns them on in System > AI Connector > Alerts)." });
   const me = deps.user.id;
-  const code = deps.company ?? "HOUZS";
-  const companyId = await companyIdOf(q, code);
-  if (!companyId) return json({ error: `Unknown company ${code}.` }, true, "unknown company");
   const grants = await companyGrants(q, [me]);
-  if (!inCompany(grants, me, companyId)) return json({ alerts: [], note: `You do not work in ${code}.` });
-  const { items, problems } = await loadAlertItems(q, enabled, deps.today, deps.now, { forUser: me, companyId });
-  const mine = items.filter((i) => i.to.includes(me) && i.companyId === companyId).sort((a, b) => b.days - a.days || a.ref.localeCompare(b.ref));
-  const shown: AlertItem[] = [];
-  let checked = 0;
-  for (const i of mine) {
-    if (checked >= ALERTS_CONFIG.myAlertsMax) break;
-    checked += 1;
-    const r = await deps.read(i.api);
-    if (r.ok) shown.push(i);
-  }
+  let companies: { id: number; code: string }[];
+  if (deps.company) {
+    const id = await companyIdOf(q, deps.company);
+    if (!id) return json({ error: `Unknown company ${deps.company}.` }, true, "unknown company");
+    companies = [{ id, code: deps.company }];
+  } else companies = await allCompanies(q);
+  const mineCompanies = companies.filter((co) => inCompany(grants, me, co.id));
+  if (!mineCompanies.length) return json({ alerts: [], note: deps.company ? `You do not work in ${deps.company}.` : "You do not work in any company." });
   const off = await optOutsFor(q, me);
   const ledger = await sentLedger(q, [me], deps.today);
+  const shown: (AlertItem & { companyCode: string })[] = [];
+  const perCompany: { company: string; found: number; shown: number }[] = [];
+  const problems: string[] = [];
+  let checked = 0;
+  let notChecked = 0;
+  for (const co of mineCompanies) {
+    const got = await loadAlertItems(q, enabled, deps.today, deps.now, { forUser: me, companyId: co.id });
+    problems.push(...got.problems);
+    const mine = got.items.filter((i) => i.to.includes(me) && i.companyId === co.id).sort((a, b) => b.days - a.days || a.ref.localeCompare(b.ref));
+    let here = 0;
+    for (const i of mine) {
+      if (checked >= ALERTS_CONFIG.myAlertsMax) {
+        notChecked += 1;
+        continue;
+      }
+      checked += 1;
+      const r = await deps.read(i.api);
+      if (r.ok) {
+        shown.push({ ...i, companyCode: co.code });
+        here += 1;
+      }
+    }
+    perCompany.push({ company: co.code, found: mine.length, shown: here });
+  }
   const byType: Record<string, number> = {};
   for (const a of shown) byType[a.type] = (byType[a.type] ?? 0) + 1;
+  const hiddenElsewhere = !deps.company && perCompany.some((p) => p.found > p.shown);
   return json({
     today: deps.today,
-    company: code,
+    companies: perCompany,
     count: shown.length,
     byType,
-    alerts: shown.map((a) => ({ type: a.type, title: alertText(a, deps.origin).title, party: a.party, detail: a.detail, url: `${deps.origin}${a.page}`, notified: ledger.last.has(`${me}|${a.type}|${a.id}`), ...(off.has(a.type) ? { youTurnedThisTypeOff: true } : {}) })),
-    ...(mine.length > checked ? { notChecked: mine.length - checked } : {}),
+    alerts: shown.map((a) => ({ type: a.type, company: a.companyCode, title: alertText(a, deps.origin).title, party: a.party, detail: a.detail, url: `${deps.origin}${a.page}`, notified: ledger.last.has(`${me}|${a.type}|${a.id}`), ...(off.has(a.type) ? { youTurnedThisTypeOff: true } : {}) })),
+    ...(notChecked ? { notChecked } : {}),
     switchedOffForCompany,
     ...(off.size ? { youTurnedOff: ALERT_TYPES.filter((t) => off.has(t.key)).map((t) => t.name), howToTurnOn: "System > AI Connector > Alerts > My alerts" } : {}),
     ...(problems.length ? { couldNotRead: problems.map((p) => p.split(":")[0]) } : {}),
-    note: "Only documents this person is responsible for and can open with their own login, in this company. No money is shown here.",
+    ...(hiddenElsewhere ? { tip: "Some documents did not open in your current company. Ask again with company set to that company to see them." } : {}),
+    note: "Only documents this person is responsible for and can open with their own login, in each company they work in. No money is shown here.",
   });
 }

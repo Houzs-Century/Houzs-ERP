@@ -50,7 +50,11 @@ const overview = (actionsEnabled: boolean) => ({
 
 let on = false;
 let replyOn = false;
+let superAdmin = true;
+let planStatus = 404;
 beforeEach(() => {
+  superAdmin = true;
+  planStatus = 404;
   on = false;
   replyOn = false;
   waiting = [];
@@ -58,6 +62,8 @@ beforeEach(() => {
     if (path === "/api/mcp-admin/me") return ME;
     if (path.startsWith("/api/mcp-admin/me/approvals/list?state=")) return { items: path.endsWith("=waiting") ? waiting : [], counts: { waiting: waiting.length, done: 0, rejected: 0, expired: 0 } };
     if (path === "/api/mcp-admin/admin/overview") return overview(on);
+    if (path === "/api/mcp-admin/alerts") return { isAdmin: superAdmin, allowed: true, types: [], rules: [], runs: [] };
+    if (path === "/api/mcp-admin/admin/switch-plan") throw Object.assign(new Error("Not found"), { status: planStatus });
     if (path === "/api/mcp-admin/me/brief") return { allowed: true, email: "me@erp.test", prefs: { briefEnabled: false, time: "08:00", days: "weekdays", alertsEnabled: false }, lastBriefDay: null, schedule: { brief: "b", alerts: "a" } };
     throw new Error(`unexpected ${path}`);
   });
@@ -148,6 +154,23 @@ describe("AI Connector tabs (as in Hookka: Overview / Approvals / Activity / AI 
     expect(screen.queryByRole("tab", { name: "AI permissions" })).toBeNull();
     expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected")).toBe("true");
     expect(api.get).not.toHaveBeenCalledWith("/api/mcp-admin/admin/switch-plan", expect.anything());
+  });
+
+  it("an AI Connector admin without the Super Admin `*` keeps Overview and Activity but never gets AI permissions", async () => {
+    superAdmin = false;
+    render(page("/ai-connector?tab=permissions"));
+    await screen.findByText("Your connector address");
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/mcp-admin/alerts", expect.anything()));
+    expect(screen.queryByRole("tab", { name: "AI permissions" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Activity" })).toBeTruthy();
+    expect(screen.getByText("Waiting for your approval")).toBeTruthy();
+  });
+
+  it("a refused switch plan (403) shows the error, never the older switches", async () => {
+    planStatus = 403;
+    render(page("/ai-connector?tab=permissions"));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Allow AI actions (meetings, email)" })).toBeNull();
   });
 
   it("AI permissions uses the switch plan: one call per change, Full access asks first", async () => {
