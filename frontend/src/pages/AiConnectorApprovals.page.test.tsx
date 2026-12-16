@@ -1,0 +1,92 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("../api/client", () => ({ api }));
+vi.mock("./aiApprovalPdf", () => ({ approvalPdf: vi.fn(async () => "pdf") }));
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { AiApprovals, leftText, type ApprovalItem } from "./AiConnectorApprovals";
+import { MobileAiApprovals } from "../mobile/MobileAiApprovals";
+import { destinationScreen } from "../mobile/MobileApp";
+
+const item = (over: Partial<ApprovalItem>): ApprovalItem => ({
+  id: "mcpx_1",
+  state: "waiting",
+  title: "Edit ZZTEST-SO-1",
+  module: "sales",
+  tier: "high",
+  company: "HOUZS",
+  pairs: [{ field: "remark", before: "ZZTEST old", after: "ZZTEST new" }],
+  lines: ["Company: HOUZS"],
+  createdAt: "2026-12-17T01:00:00Z",
+  expiresAt: new Date(Date.now() + 90 * 60_000).toISOString(),
+  decidedAt: "",
+  result: "",
+  ...over,
+});
+
+const LISTS: Record<string, ApprovalItem[]> = {
+  waiting: [item({})],
+  done: [item({ id: "mcpx_2", state: "failed", decidedAt: "2026-12-17T02:00:00Z", result: "HTTP 409" })],
+  rejected: [],
+  expired: [],
+};
+const wrap = (n: ReactNode) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{n}</QueryClientProvider>;
+
+beforeEach(() => {
+  api.get.mockImplementation(async (path: string) => {
+    const state = path.split("state=")[1];
+    return { items: LISTS[state], counts: { waiting: 1, done: 1, rejected: 0, expired: 0 } };
+  });
+  api.post.mockResolvedValue({ ok: true, done: false, message: "Rejected. Nothing was changed." });
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("Approvals page (desktop)", () => {
+  it("Waiting: before -> after per field, risk, module, company, time left, Approve / Reject", async () => {
+    render(wrap(<AiApprovals focus={false} />));
+    expect(await screen.findByText("ZZTEST old")).toBeTruthy();
+    expect(screen.getByText("ZZTEST new")).toBeTruthy();
+    expect(screen.getByText("High-risk")).toBeTruthy();
+    expect(screen.getByText("sales")).toBeTruthy();
+    expect(screen.getByText(/Expires in 1 h 30 min/)).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Waiting (1)" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_1/reject"));
+    expect(await screen.findByText("Rejected. Nothing was changed.")).toBeTruthy();
+  });
+
+  it("Done lists an approved change the ERP refused, with its result and no buttons", async () => {
+    render(wrap(<AiApprovals focus />));
+    fireEvent.click(await screen.findByRole("tab", { name: "Done (1)" }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/list?state=done", expect.anything()));
+    expect(await screen.findByText("Approved, the ERP refused it")).toBeTruthy();
+    expect(screen.getByText(/HTTP 409/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("time left in minutes, then hours", () => {
+    const now = Date.parse("2026-12-17T00:00:00Z");
+    expect(leftText("2026-12-17T00:09:30Z", now)).toBe("10 min");
+    expect(leftText("2026-12-17T03:00:00Z", now)).toBe("3 h");
+    expect(leftText("2026-12-17T23:59:00Z", now)).toBe("23 h 59 min");
+  });
+});
+
+describe("Approvals page (phone)", () => {
+  it("the /ai-connector row opens the phone page, which lists and decides the same items", async () => {
+    expect(destinationScreen("/ai-connector", "AI Approvals")).toEqual({ t: "ai-approvals" });
+    api.post.mockResolvedValue({ ok: true, done: true, message: "Done: the ERP saved the change under your name." });
+    render(wrap(<MobileAiApprovals onBack={() => undefined} />));
+    expect(await screen.findByText("Before: ZZTEST old")).toBeTruthy();
+    expect(screen.getByText("After: ZZTEST new")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_1/approve"));
+    expect(await screen.findByText(/Done: the ERP saved/)).toBeTruthy();
+  });
+});

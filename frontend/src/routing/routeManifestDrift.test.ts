@@ -217,10 +217,10 @@ describe("mobile route drift gate", () => {
     // 48 since 2026-12-15: /scm/dead-stock in Warehouse, the dead pieces and their DS numbers.
     // 49 since 2026-12-16: /scm/fleet-day in Logistics, the read-only Last Mile Board (owner 2026-12-16).
     expect(MOBILE_MENU_GROUPS.flatMap((group) => group.items)).toHaveLength(49);
-    expect(PROFILE_ORG_ITEMS).toHaveLength(9);
-    expect(allMobile).toHaveLength(58);
-    expect(new Set(allMobile.map((item) => item.to)).size).toBe(58);
-    expect(new Set(allMobile.map((item) => item.to.split("?")[0])).size).toBe(56);
+    expect(PROFILE_ORG_ITEMS).toHaveLength(10);
+    expect(allMobile).toHaveLength(59);
+    expect(new Set(allMobile.map((item) => item.to)).size).toBe(59);
+    expect(new Set(allMobile.map((item) => item.to.split("?")[0])).size).toBe(57);
   });
 
   it("maps every declared mobile row to a real screen, never a placeholder stub", () => {
