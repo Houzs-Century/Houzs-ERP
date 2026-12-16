@@ -51,6 +51,7 @@ import { EXPORT_ROUTES, runGetExport } from "../services/mcp-get-export";
 import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
 import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
 import { METRIC_DEFINITION_TOOL, METRIC_RULE, metricDefinition, withMetricsResult } from "../services/mcp-metrics";
+import { maskingReads } from "../services/mcp-masked-money";
 import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
@@ -744,13 +745,15 @@ const valueOf = (r: ReadValue): unknown => (r.ok ? r.value : null);
 const BAD_WINDOW = "Give period as YYYY-MM, YYYY-Qn or YYYY (not in the future), or from and to as YYYY-MM-DD (from before to, at most 400 days).";
 
 async function salesSummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null): Promise<Outcome> {
-  const o = await salesSummaryReads((p, q) => readValue(c, token, p, q, company), w);
-  return quick(`sales:${w.from}..${w.to}`, o.main, o.body);
+  const m = maskingReads((p: string, q: Record<string, unknown> | undefined) => readValue(c, token, p, q, company));
+  const o = await salesSummaryReads(m.read, w);
+  return quick(`sales:${w.from}..${w.to}`, o.main, () => m.mask(o.body()));
 }
 
 async function deliverySummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null, since: string): Promise<Outcome> {
-  const o = await deliverySummaryReads((p, q) => readValue(c, token, p, q, company), w, since);
-  return quick(`delivery:${w.from}..${w.to}`, o.main, o.body);
+  const m = maskingReads((p: string, q: Record<string, unknown> | undefined) => readValue(c, token, p, q, company));
+  const o = await deliverySummaryReads(m.read, w, since);
+  return quick(`delivery:${w.from}..${w.to}`, o.main, () => m.mask(o.body()));
 }
 
 async function searchTool(c: Context<HonoEnv>, token: string, query: string, company: string | null): Promise<Outcome> {
