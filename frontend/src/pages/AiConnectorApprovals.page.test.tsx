@@ -75,6 +75,8 @@ describe("Approvals page (desktop)", () => {
     expect(leftText("2026-12-17T00:09:30Z", now)).toBe("10 min");
     expect(leftText("2026-12-17T03:00:00Z", now)).toBe("3 h");
     expect(leftText("2026-12-17T23:59:00Z", now)).toBe("23 h 59 min");
+    expect(leftText("2026-12-18T00:00:00Z", now)).toBe("24 h");
+    expect(leftText("2026-12-16T23:00:00Z", now)).toBe("0 min");
   });
 });
 
