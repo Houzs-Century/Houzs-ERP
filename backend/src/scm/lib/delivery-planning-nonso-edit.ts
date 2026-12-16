@@ -3,6 +3,7 @@ import { dateOrNull } from './date-coerce';
 import { assrLegGuardSql, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, ASSR_STATUS_PICK_SOURCE, ASSR_ACTUAL_COL, ASSR_CANCELLED_COL } from './assr-board-scope';
 import { assrExtraMarkSql, assrExtraFieldSql, EXTRA_FIELD_COL } from './assr-extra-legs';
 import { logActivity, transitionStage } from '../../services/assr';
+import { signalServiceCase } from '../../services/assrConnectSignals';
 import { todayMyt } from './my-time';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono ctx / the untyped scm PostgREST client, as elsewhere in this route
@@ -162,6 +163,7 @@ export async function writeAssrLegStatus(
     if (!res.meta.changes) return { status: 404, body: { error: 'not_found' } };
     await logActivity(c.env, caseId, action, null, status === 'pending' ? null : today,
       `${jobKind} leg ${verb} on the Delivery Planning board by ${by}`, null, 'service');
+    if (status === 'delivered') await signalServiceCase(c.env, caseId, 'leg_completed');
     if (closesCase && stage === 'pending_delivery_service') {
       const userId = Number(c.get('houzsUser')?.id) || 0;
       await transitionStage(c.env, caseId, 'completed', userId, 'Delivered on the board', undefined, c.get('sessionOrigin'));
@@ -189,6 +191,7 @@ export async function writeAssrExtraLegStatus(
     if (!res.meta.changes) return { status: 404, body: { error: 'not_found' } };
     await logActivity(c.env, caseId, action, null, status === 'pending' ? null : today,
       `${legLabel} leg ${verb} on the Delivery Planning board by ${by}`, null, 'service');
+    if (status === 'delivered') await signalServiceCase(c.env, caseId, 'leg_completed');
   } catch (e) {
     return { status: 500, body: { error: 'update_failed', reason: String((e as Error).message).slice(0, 200) } };
   }

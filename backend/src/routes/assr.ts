@@ -24,6 +24,7 @@ import {
   setItemSupplierRemark,
   setItemQty,
   setItemCartonQty,
+  type CreateAssrInput,
 } from "../services/assr";
 import { normalizeSlaHours } from "../services/assrSla";
 import { assignServicePoNumber, nextManualCreditorCode } from "../services/assrNumbers";
@@ -47,7 +48,7 @@ import {
   companyCodeMap,
   type CompanyScopeCtx,
 } from "../scm/lib/companyScope";
-import { officeCreateFromDeliveryIssue } from "../scm/lib/delivery-issue";
+import { caseOpenedFrom, createCaseFromReport, reportCaseDraftRoute, reportPhotoRoute } from "./assrDeliveryIssue";
 import { hasPermission } from "../services/permissions";
 import { subtreeUserIds } from "../services/orgScope";
 import {
@@ -1180,6 +1181,9 @@ app.get("/so-cases/:docNo", requireServiceCaseAccess(), async (c) => {
   return c.json({ cases: rows.results ?? [] });
 });
 
+app.get("/delivery-issue/:issueId", requireServiceCaseAccess(["service_cases.create", "service_cases.write", "service_cases.manage"]), (c) => reportCaseDraftRoute(c));
+app.get("/delivery-issue/:issueId/photo/:n{[0-9]+}", requireServiceCaseAccess(["service_cases.create", "service_cases.write", "service_cases.manage"]), (c) => reportPhotoRoute(c));
+
 app.post("/resync-so/:docNo", requirePermission("service_cases.write"), async (c) => {
   const docNo = (c.req.param("docNo") ?? "").trim();
   if (!docNo) return c.json({ error: "docNo required" }, 400);
@@ -1283,7 +1287,7 @@ app.get("/:id{[0-9]+}", requireServiceCaseAccess(), async (c) => {
   if (isNaN(id)) return c.json({ error: "Invalid ID" }, 400);
   const detail = await getAssrDetail(c.env, id);
   if (!detail) return c.json({ error: "Not found" }, 404);
-  Object.assign((detail as { case: Record<string, unknown> }).case, await getVerificationNotes(c.env, id), await getQcNotes(c.env, id), await getCaseAddress(c.env, id));
+  Object.assign((detail as { case: Record<string, unknown> }).case, await getVerificationNotes(c.env, id), await getQcNotes(c.env, id), await getCaseAddress(c.env, id), await caseOpenedFrom(c.env, id));
   const allowedCo = assrCompanyIds(c);
   if (allowedCo) {
     const caseRow = (detail as { case?: Record<string, unknown> }).case ?? {};
@@ -1370,15 +1374,17 @@ app.post(
     customer_email?: string | null;
     service_category?: string | string[] | null;
     assigned_to?: number | null;
+    delivery_issue_id?: string | null;
   }>();
-  const fromIssue = await officeCreateFromDeliveryIssue(c, (body as Record<string, unknown>).delivery_issue_id, Number((c as any).get?.("userId")) || null);
-  if (fromIssue) return c.json(fromIssue.body, fromIssue.status);
+  const issueId = typeof body.delivery_issue_id === "string" ? body.delivery_issue_id.trim() : "";
 
   const hasCategory =
     typeof body.issue_category === "string" && body.issue_category.trim().length > 0;
   if (!body.doc_no || !body.complaint_issue || !hasCategory) {
     return c.json(
-      { error: "doc_no, complaint_issue and issue_category are required" },
+      issueId
+        ? { error: "case_form_required", reason: "No service case was opened. Refresh the page, press Open service case, check the form, then press Create Case." }
+        : { error: "doc_no, complaint_issue and issue_category are required" },
       400,
     );
   }
@@ -1464,7 +1470,7 @@ app.post(
     if (Number.isFinite(n) && n > 0) assignedTo = n;
   }
 
-  const result = await createAssrCase(c.env, {
+  const form: CreateAssrInput = {
     doc_no: body.doc_no,
     items,
     complaint_issue: body.complaint_issue,
@@ -1485,7 +1491,9 @@ app.post(
     // createAssrCase falls back to the Houzs default, else omits the column
     // (single-company safe).
     company_id: assrCreateCompanyId(c),
-  });
+  };
+  if (issueId) return createCaseFromReport(c, issueId, form, Number(userId) || null);
+  const result = await createAssrCase(c.env, form);
 
   // Notify the responsible person(s) + their recursive upline that a new case
   // landed (owner 2026-07-15). createAssrCase resolves the effective assignees

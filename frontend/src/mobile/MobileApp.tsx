@@ -103,7 +103,7 @@ type Screen =
   | { t: "autocount-sync" }
   | { t: "venture-portal-feed" }
   | { t: "change-log" }
-  | { t: "driver-problems" }
+  | { t: "driver-problems"; view?: "open" | "done" }
   | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill; loaner?: { kind: "cn" | "co"; key: string } }
   | { t: "scan" }
   | { t: "scan-pi" }
@@ -129,7 +129,7 @@ type Screen =
   /* 申请付款 (owner 2026-09-30) — a PIC asks Finance to pay a bill, photo and all. */
   | { t: "payment-requests" }
   | { t: "product-requests" }
-  | { t: "service"; startNew?: boolean }
+  | { t: "service"; startNew?: boolean; opened?: { id: number; backLabel: string; returnTo: Screen } }
   | { t: "delivery-planning"; completedDoNumber?: string | null }
   | { t: "delivery-planning-driver"; completedDoNumber: string | null }
   | { t: "overview"; kind: "logistic" | "procurement" }
@@ -536,14 +536,19 @@ function MobileAppInner() {
     setScreen({ t: "tab" });
   };
 
+  const openCaseFrom = (backLabel: string) => (id: number) =>
+    setScreen({ t: "service", opened: { id, backLabel, returnTo: screen } });
+
   const flowNav: FlowNav = {
     can: (nav: FlowDocNav) => {
       if (nav.kind === "so") return canOrders;
+      if (nav.kind === "case") return canService;
       const path = CONFIG_TO_ROUTE[nav.moduleKey];
       return !!path && !!MODULE_CONFIGS[nav.moduleKey] && allowed(path);
     },
     open: (nav: FlowDocNav) => {
       if (nav.kind === "so") { setScreen({ t: "so-detail", docNo: nav.docNo }); return; }
+      if (nav.kind === "case") { openCaseFrom(screen.t === "so-detail" ? "Sales Order" : "Delivery Order")(nav.id); return; }
       const cfg = MODULE_CONFIGS[nav.moduleKey];
       if (!cfg) return;
       setScreen({ t: "module-detail", key: nav.moduleKey, row: { id: nav.id }, title: cfg.title ?? nav.moduleKey });
@@ -656,7 +661,7 @@ function MobileAppInner() {
     const mayRead = can("*") || can("scm.venture_portal.read") || can("settings.manage");
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
-  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
+  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} onView={(view) => setScreen({ t: "driver-problems", view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
   else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;
@@ -817,7 +822,10 @@ function MobileAppInner() {
   else if (screen.t === "punch") overlay = <MobilePunch onBack={back} />;
   else if (screen.t === "last-mile-board") overlay = <MobileLastMileBoard onBack={back} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
   else if (screen.t === "overview") overlay = <MobileOverview kind={screen.kind} onBack={back} />;
-  else if (screen.t === "service") overlay = <MobileServiceCase onBack={back} startNew={screen.startNew} onRaiseExchangePo={raiseExchangePo} />;
+  else if (screen.t === "service") {
+    const { opened } = screen;
+    overlay = <MobileServiceCase onBack={opened ? () => setScreen(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
+  }
   else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
   else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
   else if (screen.t === "pms") overlay = (

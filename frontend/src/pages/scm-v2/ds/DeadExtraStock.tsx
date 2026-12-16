@@ -375,6 +375,7 @@ export function DeadExtraStock() {
       <span className="block leading-tight" title={w.map((x) => x.soDocNo).join(', ')}>
         <span className={`${oneLine} text-[11px] font-bold text-orange-700`}>WANTED</span>
         <span className={`${oneLine} font-mono text-[11px]`}>{w[0]!.soDocNo}{w.length > 1 ? ` +${w.length - 1}` : ''}{elsewhere ? ` (${whCode(w[0]!.warehouseId) ?? 'other wh'})` : ''}</span>
+        {f.kind === 'piece' && f.p.dsFirst && !elsewhere && <span className={`${oneLine} text-[10.5px] text-ink-muted`}>Give a DS number first</span>}
       </span>
     );
   };

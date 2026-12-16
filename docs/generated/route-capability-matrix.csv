@@ -142,6 +142,8 @@ POST,/api/assr/bulk/unarchive,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"re
 GET,/api/assr/by-creditor,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""service_cases.read"")",,NO,DECLARED_GATE,backend/src/routes/assr.ts
 POST,/api/assr/creditors/create,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""service_cases.write"")",,YES,DECLARED_GATE,backend/src/routes/assr.ts
 GET,/api/assr/creditors/search,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,requireServiceCaseAccess(),,NO,INHERITED_ONLY,backend/src/routes/assr.ts
+GET,/api/assr/delivery-issue/:issueId,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requireServiceCaseAccess([""service_cases.create"", ""service_cases.write"", ""service_cases.manage""])",,NO,INHERITED_ONLY,backend/src/routes/assr.ts
+GET,/api/assr/delivery-issue/:issueId/photo/:n{[0-9]+},AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requireServiceCaseAccess([""service_cases.create"", ""service_cases.write"", ""service_cases.manage""])",,NO,INHERITED_ONLY,backend/src/routes/assr.ts
 GET,/api/assr/export.csv,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,requireServiceCaseAccess(),,NO,INHERITED_ONLY,backend/src/routes/assr.ts
 GET,/api/assr/logistics/all,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""service_cases.read"")",,NO,DECLARED_GATE,backend/src/routes/assr.ts
 GET,/api/assr/lookup-items/:docNo,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,requireServiceCaseAccess(),,NO,INHERITED_ONLY,backend/src/routes/assr.ts
@@ -1984,6 +1986,10 @@ PATCH,/api/scm/threepl-do-charges/bill-lines/:id,AUTHENTICATED_MIDDLEWARE,COMPAN
 POST,/api/scm/threepl-do-charges/from-ap/:apInvoiceId/confirm,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/threepl-do-charges.ts
 POST,/api/scm/threepl-do-charges/from-ap/:apInvoiceId/read,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/threepl-do-charges.ts
 GET,/api/scm/threepl-do-charges/from-ap/invoices,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/threepl-do-charges.ts
+GET,/api/scm/threepl-logins/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/threepl-logins.ts
+POST,/api/scm/threepl-logins/:id/invite,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/threepl-logins.ts
+POST,/api/scm/threepl-logins/:id/people/:userId/link,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/threepl-logins.ts
+POST,/api/scm/threepl-logins/:id/people/:userId/status,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/threepl-logins.ts
 GET,/api/scm/trips,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"", { writeBypass: (c) => isTripLocationPing(c.req.method, c.req.path), })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/trips.ts
 POST,/api/scm/trips,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"", { writeBypass: (c) => isTripLocationPing(c.req.method, c.req.path), })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/trips.ts
 DELETE,/api/scm/trips/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.transportation.drivers"", { writeBypass: (c) => isTripLocationPing(c.req.method, c.req.path), })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/trips.ts
@@ -2078,6 +2084,15 @@ POST,/api/table-layouts/:tableKey/views,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT
 DELETE,/api/table-layouts/:tableKey/views/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 PATCH,/api/table-layouts/:tableKey/views/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 PUT,/api/table-layouts/:tableKey/views/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
+POST,/api/threepl/auth/forgot,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/threeplPortal.ts
+POST,/api/threepl/auth/link,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/threeplPortal.ts
+POST,/api/threepl/auth/link/use,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/threeplPortal.ts
+POST,/api/threepl/auth/login,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/threeplPortal.ts
+POST,/api/threepl/auth/logout,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/threeplPortal.ts
+GET,/api/threepl/auth/me,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/threeplPortal.ts
+POST,/api/threepl/auth/password,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/threeplPortal.ts
+GET,/api/threepl/deliveries,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/threeplPortal.ts
+POST,/api/threepl/deliveries/date,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/threeplPortal.ts
 POST,/api/totp/disable,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/totp.ts
 POST,/api/totp/enable,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/totp.ts
 POST,/api/totp/setup,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/totp.ts

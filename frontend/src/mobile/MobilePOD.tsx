@@ -392,7 +392,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
             </div>
 
             <div className="fld-l" style={{ margin: "18px 0 8px" }}>Problem with this delivery?</div>
-            <MobileDeliveryIssues issues={reportedIssues} canCreateCase={false} />
+            <MobileDeliveryIssues issues={reportedIssues} canCreateCase={false} onOpenCase={null} />
             {!cancelled && canComplete && (!flowOn || delivered) && !problemOpen && (
               !issueOn ? (
                 <button type="button" className="btn-ghost" onClick={() => setIssueOn(true)} style={{ width: "100%", color: "var(--red)", borderColor: "var(--red)" }}>
