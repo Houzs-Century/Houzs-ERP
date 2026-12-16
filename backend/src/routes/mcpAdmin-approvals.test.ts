@@ -219,3 +219,33 @@ describe("hand-over routes: never through an AI token or a view-as session", () 
     expect(seen).toEqual([]);
   });
 });
+
+describe("Everyone view routes: Super Admin, own login only", () => {
+  it("refuse an AI token, view-as, a connector admin without `*` and staff, before reading anything", async () => {
+    const seen: Seen[] = [];
+    const call = (user: Record<string, unknown>, origin: string | undefined, method: string, path: string) => {
+      const app = new Hono();
+      app.use("*", async (c, next) => {
+        (c as unknown as { set(k: string, v: unknown): void }).set("user", user);
+        (c as unknown as { set(k: string, v: unknown): void }).set("sessionOrigin", origin);
+        await next();
+      });
+      app.route("/", approvalsRoutes);
+      const DB = { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ first: async () => (seen.push({ sql, args }), null), all: async () => (seen.push({ sql, args }), { results: [] }), run: async () => (seen.push({ sql, args }), {}) }) }) };
+      return app.request(path, { method }, { DB });
+    };
+    const superAdmin = { ...person, permissions: ["*"], permissions_set: new Set(["*"]) };
+    const connectorAdmin = { ...person, permissions: ["ai_connector.manage"], permissions_set: new Set(["ai_connector.manage"]) };
+    for (const [m, p] of [
+      ["GET", "/me/approvals/everyone"],
+      ["POST", "/me/approvals/everyone/mcpx_a/stop"],
+    ] as const) {
+      expect((await call(superAdmin, "mcp", m, p)).status, `${m} ${p} AI token`).toBe(403);
+      expect((await call({ ...superAdmin, impersonator: { id: 1 } }, undefined, m, p)).status, `${m} ${p} view-as`).toBe(403);
+      expect((await call(connectorAdmin, undefined, m, p)).status, `${m} ${p} admin without *`).toBe(403);
+      expect((await call(person, undefined, m, p)).status, `${m} ${p} staff`).toBe(403);
+    }
+    expect(seen).toEqual([]);
+    expect((await call(superAdmin, undefined, "GET", "/me/approvals/everyone")).status).toBe(200);
+  });
+});
