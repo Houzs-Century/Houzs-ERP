@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
+import { LazySlot } from "../components/LazySlot";
 
 /** What every AI Connector area panel knows about the signed-in person. */
 export type AiConnectorViewer = { allowed: boolean; isAdmin: boolean };
@@ -13,12 +14,12 @@ const PANELS = {
   proactive: lazy(() => import("./AiConnectorProactivePanel").then((m) => ({ default: m.AiConnectorProactivePanel }))),
 };
 
-/** One work area's panel, loaded on demand; renders nothing until that area has one. */
+/** One work area's panel, loaded on demand inside its own crash boundary, so a failing panel never takes the page down. */
 export function AiConnectorSlot({ area, viewer }: { area: AiConnectorArea; viewer: AiConnectorViewer }) {
   const Panel = PANELS[area];
   return (
-    <Suspense fallback={null}>
+    <LazySlot resetKey={`ai-connector:${area}`} fallback={null}>
       <Panel viewer={viewer} />
-    </Suspense>
+    </LazySlot>
   );
 }
