@@ -1,12 +1,14 @@
 import { Hono } from 'hono';
 import type { Env, Variables } from '../env';
 import { allowedCompanyIds } from '../lib/companyScope';
+import { supabaseAuth } from '../middleware/auth';
 import { dbFor } from '../../services/threepl/db';
 import { LINK_HOURS } from '../../services/threepl/credentials';
 import { invitePerson, listPeople, newLink, setPersonStatus, threeplHead } from '../../services/threepl/logins';
 import { sendThreeplLink, threeplSetupUrl, type MailResult } from '../../services/threepl/mail';
 
 export const threeplLogins = new Hono<{ Bindings: Env; Variables: Variables }>();
+threeplLogins.use('*', supabaseAuth);
 
 const staffId = (u: unknown): string | null => {
   const id = (u as { id?: unknown } | null)?.id;
