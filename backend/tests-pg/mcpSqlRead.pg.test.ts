@@ -160,4 +160,13 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
     await admin.unsafe(`REVOKE ALL ON ${SCHEMA}.zz_docs FROM ${role}; REVOKE USAGE ON SCHEMA ${SCHEMA} FROM ${role}`);
     await admin.unsafe(`DROP ROLE IF EXISTS ${role}`);
   });
+
+  test('round 4: a quote inside a double-quoted name hides nothing (review 2026-12-17)', async () => {
+    for (const q of [
+      `SELECT 1 AS "a'", current_setting('server_version') AS "b'", txid_current() AS "c'"`,
+      `SELECT 1 AS "a'", pg_stat_reset() AS "b'"`,
+      `SELECT 1 AS "a'", pg_import_system_collations('pg_catalog') AS "b'"`,
+    ]) await expect(sqlReadOnly(reader, q), q).rejects.toBeInstanceOf(SqlReadRefused);
+    expect(await sqlReadOnly(reader, 'SELECT count(*)::int AS "n" FROM zz_docs')).toEqual([{ n: 2 }]);
+  });
 });

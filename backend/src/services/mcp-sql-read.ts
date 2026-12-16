@@ -34,7 +34,7 @@ export const SQL_READ_REFUSED = /\b(pg_(try_)?advisory\w*|pg_terminate_backend|p
  * parenthesis, type names with a length or precision, and plain aggregate, window, date, number, string, JSON and
  * array functions. Every other call is refused, so a function nobody listed (a replication slot, a string-SQL
  * runner, an extension) never runs, whatever its name. Quoted names must match exactly; schema-qualified calls,
- * comments, dollar quoting and E'' / U& escapes are refused.
+ * comments, dollar quoting, E'' / U& escapes and a quoted name that is not plain lowercase are refused.
  */
 export const SQL_READ_CALLS: ReadonlySet<string> = new Set([
   "select", "from", "where", "and", "or", "not", "in", "exists", "any", "all", "some", "as", "on", "using", "join", "lateral",
@@ -56,7 +56,11 @@ export const SQL_READ_CALLS: ReadonlySet<string> = new Set([
 
 const CALL = /(\.\s*)?("(?:[^"]|"")*"|[A-Za-z_][\w$]*)\s*\(/g;
 
-/** Why a sqlRead text is refused by the call allowlist, or null. String literals are skipped; nothing in them runs. */
+/**
+ * Why a sqlRead text is refused by the call allowlist, or null. One left-to-right pass: a double-quoted name is one
+ * token and must be a plain lowercase name (no quote, `""` or other character inside, round-4 review 2026-12-17),
+ * a string literal is skipped (nothing in it runs), and only then are calls read.
+ */
 export function sqlCallRefusal(text: string): string | null {
   let plain = "";
   for (let i = 0; i < text.length; i++) {
@@ -64,6 +68,15 @@ export function sqlCallRefusal(text: string): string | null {
     const next = text[i + 1] ?? "";
     if ((ch === "-" && next === "-") || (ch === "/" && next === "*")) return "a comment";
     if (ch === "$" && !/\d/.test(next)) return "dollar quoting";
+    if (ch === '"') {
+      const close = text.indexOf('"', i + 1);
+      if (close < 0) return "an unclosed quoted name";
+      const name = text.slice(i + 1, close);
+      if (!/^[a-z_][a-z0-9_]*$/.test(name)) return "a quoted name that is not a plain lowercase name";
+      plain += `"${name}"`;
+      i = close;
+      continue;
+    }
     if (ch === "'") {
       if (/[eEuUbBxXnN&]$/.test(plain) && !/[\w$][eEuUbBxXnN]$/.test(plain)) return "an escaped or prefixed string";
       let j = i + 1;
