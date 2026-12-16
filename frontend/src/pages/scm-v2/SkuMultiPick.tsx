@@ -19,9 +19,9 @@ export function skuHits(skus: readonly SkuOption[], text: string): SkuOption[] {
   });
 }
 
-/** The SKU box of a stock adjustment line: type to filter, click one to pick it, or tick several and add them as one line each (owner 2026-12-16). */
+/** The SKU box of a stock adjustment line: type to filter, click one to pick it, or (when `multi`) tick several and add them as one line each (owner 2026-12-16). */
 export function SkuMultiPick({
-  value, skus, onType, onPickMany, className, ariaLabel,
+  value, skus, onType, onPickMany, className, ariaLabel, multi,
 }: {
   value: string;
   skus: readonly SkuOption[];
@@ -29,6 +29,7 @@ export function SkuMultiPick({
   onPickMany: (codes: string[]) => void;
   className: string;
   ariaLabel: string;
+  multi: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [ticked, setTicked] = useState<string[]>([]);
@@ -100,7 +101,7 @@ export function SkuMultiPick({
           ref={panelRef}
           role="listbox"
           aria-label={`${ariaLabel} options`}
-          aria-multiselectable="true"
+          aria-multiselectable={multi}
           onMouseDown={(e) => { e.preventDefault(); }}
           style={{
             position: 'fixed', zIndex: 1000, left: pos.left, width: Math.max(pos.width, 360),
@@ -121,13 +122,13 @@ export function SkuMultiPick({
                   aria-selected={on}
                   onMouseEnter={() => setHighlight(i)}
                   onMouseDown={(e) => { e.preventDefault(); if (ticked.length) toggle(s.code); else pickOne(s.code); }}
-                  title={ticked.length ? 'Tick or untick' : 'Pick this one; tick boxes to add several lines'}
+                  title={ticked.length ? 'Tick or untick' : multi ? 'Pick this one; tick boxes to add several lines' : 'Pick this one'}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 8, padding: '5px 10px', cursor: 'pointer',
                     background: i === highlight ? 'var(--c-cream, #f5f1ea)' : 'transparent',
                   }}
                 >
-                  <input
+                  {multi && <input
                     type="checkbox"
                     checked={on}
                     readOnly
@@ -135,7 +136,7 @@ export function SkuMultiPick({
                     aria-label={`Tick ${s.code}`}
                     onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); toggle(s.code); }}
                     style={{ width: 14, height: 14, margin: 0, flex: '0 0 14px', accentColor: 'var(--c-orange)' }}
-                  />
+                  />}
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: s.code === value ? 600 : 400, whiteSpace: 'nowrap' }}>{s.code}</span>
                   <span style={{ color: 'var(--fg-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {s.name} · {mfgCategoryLabel(s.category)}

@@ -37,6 +37,7 @@ vi.mock('../../vendor/scm/lib/mfg-products-queries', async (importOriginal) => (
       { id: 2, code: '9028-CNR', name: '9028 CORNER', category: 'SOFA' },
       { id: 3, code: '9028-L(RHF)', name: '9028 L RHF', category: 'SOFA' },
       { id: 4, code: '5119-1NA', name: '5119 1 SEATER', category: 'SOFA' },
+      { id: 5, code: '9028-HB', name: '9028 HEADBOARD', category: 'BEDFRAME' },
     ],
     isLoading: false,
   }),
@@ -110,6 +111,47 @@ describe('Add stock: several SKUs at once', () => {
     expect(sets).toEqual(['Set A', 'Set A', 'Set A']);
     expect(screen.getByText(/^Set A variants/).textContent).toBe('Set A variants · 3 lines · 9028-1A(LHF), 9028-CNR, 9028-L(RHF)');
     expect(screen.getAllByText('Set A · 3 pcs')).toHaveLength(3);
+  });
+});
+
+const tick = (box: HTMLInputElement, text: string, codes: string[]) => {
+  fireEvent.focus(box);
+  fireEvent.change(box, { target: { value: text } });
+  const list = screen.getByRole('listbox');
+  for (const code of codes) fireEvent.mouseDown(within(list).getByLabelText(`Tick ${code}`));
+  fireEvent.click(within(list).getByText(`Add ${codes.length} line${codes.length === 1 ? '' : 's'}`));
+};
+
+describe('Add stock: multi-select keeps each line honest (review of #6571)', () => {
+  test('lines added from a write-off line keep its minus sign', () => {
+    draw();
+    const qty = screen.getByLabelText('Qty for line') as HTMLInputElement;
+    fireEvent.focus(qty);
+    fireEvent.change(qty, { target: { value: '-2' } });
+    fireEvent.blur(qty);
+    tick(skuBoxes()[0]!, '9028', ['9028-1A(LHF)', '9028-CNR', '9028-L(RHF)']);
+    expect((screen.getAllByLabelText(/^Qty for 9028/) as HTMLInputElement[]).map((q) => q.value)).toEqual(['-2', '-2', '-2']);
+  });
+
+  test('in a sofa set only sofa SKUs join it; a bedframe pick becomes a plain line after the set', () => {
+    draw();
+    fireEvent.click(screen.getByText('Add sofa set'));
+    tick(skuBoxes()[1]!, '9028', ['9028-1A(LHF)', '9028-HB', '9028-CNR']);
+    expect(skuBoxes().map((b) => b.value)).toEqual(['', '9028-1A(LHF)', '9028-CNR', '9028-HB']);
+    expect(screen.getByText(/^Set A variants/).textContent).toBe('Set A variants · 2 lines · 9028-1A(LHF), 9028-CNR');
+    expect(screen.queryByLabelText('Sofa set for 9028-HB')).toBeNull();
+  });
+
+  test('a re-key line offers single pick only, and its paired line follows the pick', () => {
+    draw();
+    fireEvent.click(screen.getByText('Re-key variant'));
+    const [out] = skuBoxes();
+    fireEvent.focus(out!);
+    fireEvent.change(out!, { target: { value: '9028' } });
+    const list = screen.getByRole('listbox');
+    expect(within(list).queryAllByRole('checkbox')).toHaveLength(0);
+    fireEvent.mouseDown(within(list).getByText('9028-CNR'));
+    expect(skuBoxes().map((b) => b.value)).toEqual(['9028-CNR', '9028-CNR']);
   });
 });
 

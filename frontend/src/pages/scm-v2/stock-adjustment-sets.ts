@@ -79,18 +79,26 @@ export function insertAfter<T extends SetValueLine>(lines: readonly T[], anchorK
   return [...lines.slice(0, at + 1), ...placed, ...lines.slice(at + 1)];
 }
 
-/** PURE. Ticked SKUs fill the anchor (when it has no SKU) and then its set's empty rows, in order; only the rest become new lines, after the last filled row (owner 2026-12-16). */
+/** PURE. Ticked SKUs fill the anchor (when it has no SKU) and then its set's empty rows, in order; the rest become new lines after the last filled row. In a set only sofa SKUs join it; any other pick becomes a plain line after it (owner 2026-12-16). */
 export function spreadCodes<T extends SetValueLine & { itemCode: string }>(
   lines: readonly T[], anchorKey: string, codes: readonly string[], anchorEmpty: boolean,
-  fill: (line: T, code: string) => T, make: (code: string) => T,
+  joinsSet: (code: string) => boolean, fill: (line: T, code: string) => T, make: (code: string) => T,
 ): T[] {
   const anchor = lines.find((l) => l._key === anchorKey);
   if (!anchor) return [...lines];
+  const inSet = Boolean(anchor.setGroup);
+  const setCodes = inSet ? codes.filter(joinsSet) : [...codes];
+  const plainCodes = inSet ? codes.filter((c) => !joinsSet(c)) : [];
   const slots = [
     ...(anchorEmpty ? [anchorKey] : []),
-    ...(anchor.setGroup ? lines.filter((l) => l._key !== anchorKey && l.setGroup === anchor.setGroup && !l.itemCode.trim()).map((l) => l._key) : []),
-  ].slice(0, codes.length);
-  const codeFor = new Map(slots.map((k, i) => [k, codes[i]!]));
+    ...(inSet ? lines.filter((l) => l._key !== anchorKey && l.setGroup === anchor.setGroup && !l.itemCode.trim()).map((l) => l._key) : []),
+  ].slice(0, setCodes.length);
+  const codeFor = new Map(slots.map((k, i) => [k, setCodes[i]!]));
   const filled = lines.map((l) => (codeFor.has(l._key) ? fill(l, codeFor.get(l._key)!) : l));
-  return insertAfter(filled, slots.at(-1) ?? anchorKey, codes.slice(slots.length).map(make));
+  const added = setCodes.slice(slots.length).map(make);
+  const withSet = insertAfter(filled, slots.at(-1) ?? anchorKey, added);
+  if (!plainCodes.length) return withSet;
+  const lastSetRow = withSet.reduce((at, l, i) => (l.setGroup === anchor.setGroup ? i : at), -1);
+  const plain = plainCodes.map((c) => ({ ...make(c), setGroup: '' }));
+  return [...withSet.slice(0, lastSetRow + 1), ...plain, ...withSet.slice(lastSetRow + 1)];
 }

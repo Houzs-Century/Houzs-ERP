@@ -298,7 +298,7 @@ function VariantBlock({
 
 function AdjustmentLineRow({
   line, warehouseId, allSkus, maint, fabrics, specialsPools, setLine, removeLine, canRemove, reportState, canEnterCost, co, setGroups, setPcs, onNewSet,
-  onJoinSet, onPickMany,
+  onJoinSet, onPickMany, multiPick,
 }: {
   co: ColumnOrder;
   setGroups: string[];
@@ -306,6 +306,7 @@ function AdjustmentLineRow({
   onNewSet: (key: string) => void;
   onJoinSet: (key: string, group: string) => void;
   onPickMany: (key: string, codes: string[]) => void;
+  multiPick: boolean;
   line: LineDraft;
   warehouseId: string;
   allSkus: Array<{ id: string | number; code: string; name: string; category?: string }>;
@@ -405,6 +406,7 @@ function AdjustmentLineRow({
               skus={allSkus}
               onType={onPickSku}
               onPickMany={(codes) => onPickMany(line._key, codes)}
+              multi={multiPick}
               className={styles.fieldInput}
               ariaLabel={`SKU for ${codeLabel}`}
             />
@@ -733,19 +735,19 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   const pickMany = (key: string, codes: string[]) => setLines((cur) => {
     const skus = allSkus.data ?? [];
     const anchor = cur.find((l) => l._key === key);
-    if (!anchor || !codes.length) return cur;
+    if (!anchor || !codes.length || anchor.rekeyOf || cur.some((l) => l.rekeyOf === key)) return cur;
     const skuFields = (code: string) => {
       const sku = skus.find((p) => p.code === code);
       return { itemCode: code, productName: sku?.name ?? '', itemGroup: sku?.category ? sku.category.toLowerCase() : '' };
     };
-    return spreadCodes(cur, key, codes, !skus.some((p) => p.code === anchor.itemCode),
+    return spreadCodes(cur, key, codes, !skus.some((p) => p.code === anchor.itemCode), (code) => skuFields(code).itemGroup === 'sofa',
       (l, code) => ({
         ...l, ...skuFields(code), variants: l.setGroup ? l.variants : {}, batchNo: '', variantKey: '',
         pickedKey: NO_BUCKET_PICKED, origQty: 0, origBucketKey: NO_BUCKET_PICKED, storedKey: false,
       }),
       (code) => ({
         ...dsLine(), ...skuFields(code),
-        qty: anchor.qty > 0 ? anchor.qty : 1, reasonCode: anchor.reasonCode || dsLine().reasonCode, rackId: anchor.rackId, giveDs: anchor.giveDs,
+        qty: anchor.qty !== 0 ? anchor.qty : 1, reasonCode: anchor.reasonCode || dsLine().reasonCode, rackId: anchor.rackId, giveDs: anchor.giveDs,
       }));
   });
 
@@ -1013,6 +1015,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
                   onNewSet={newSetFor}
                   onJoinSet={joinSetFor}
                   onPickMany={pickMany}
+                  multiPick={!ln.rekeyOf && !lines.some((l) => l.rekeyOf === ln._key)}
                 />
                 {ln.setGroup && maint && !lines.slice(idx + 1).some((l) => l.setGroup === ln.setGroup)
                   && lines.some((l) => l.setGroup === ln.setGroup && l.itemGroup === 'sofa') && (
