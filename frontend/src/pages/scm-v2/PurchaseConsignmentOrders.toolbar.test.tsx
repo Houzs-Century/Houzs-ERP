@@ -89,4 +89,17 @@ describe('Print all on the Purchase Consignment Order list', () => {
     fireEvent.click(await screen.findByRole('button', { name: /print now/i }));
     await waitFor(() => expect(h.combined).toEqual([{ count: 2, docTitle: PCO_PDF_TITLE, locations: ['WH-o1', 'WH-o2'] }]));
   });
+
+  it('View full PDF keeps the ticks and the preview, so Print now still works after it', async () => {
+    h.rows = [pco('o1', '2990-PCO-2612-001')];
+    mount();
+    const boxes = screen.getAllByRole('checkbox');
+    fireEvent.click(boxes[boxes.length - 1]!);
+    fireEvent.click(screen.getByText('Print all (1)'));
+    fireEvent.click(await screen.findByRole('button', { name: /view full pdf/i }));
+    await waitFor(() => expect(h.rendered).toEqual([{ doc: 'pco', key: 'o1', action: 'preview' }]));
+    fireEvent.click(await screen.findByRole('button', { name: /print now/i }));
+    await waitFor(() => expect(h.rendered).toHaveLength(2));
+    expect(h.rendered[1]).toEqual({ doc: 'pco', key: 'o1', action: 'print' });
+  });
 });

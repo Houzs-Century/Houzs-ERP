@@ -359,7 +359,6 @@ export const PurchaseConsignmentOrders = () => {
           fileName: `purchase-consignment-orders-${todayMyt()}.pdf`, docTitle: PCO_PDF_TITLE, action,
         });
       }
-      setSelectedIds(new Set());
     } catch (e) {
       void notify({ title: 'PDF generation failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     } finally {
