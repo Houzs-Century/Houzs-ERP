@@ -24,6 +24,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
+import { auditExport } from '../lib/export-audit';
 import { readPoListFilters } from '../lib/po-list-read';
 import { buildPoExportRows } from '../lib/po-line-export';
 import { buildPoFacets } from '../lib/po-list-facets';
@@ -48,5 +49,6 @@ export async function poFacetsHandler(c: Ctx) {
 
 export const purchaseOrderExports = new Hono<{ Bindings: Env; Variables: Variables }>();
 purchaseOrderExports.use('*', supabaseAuth);
+purchaseOrderExports.use('/export/rows', auditExport('purchase_order'));
 purchaseOrderExports.get('/export/rows', poExportRowsHandler);
 purchaseOrderExports.get('/facets', poFacetsHandler);
