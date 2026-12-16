@@ -28,6 +28,9 @@ import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';
+import { countPoolerBytes } from '../src/db/pooler-egress';
+import { d1Compat } from '../src/db/d1-compat';
+import { WORLD_DB_DDL, WORLD_DB_TABLES, deliveryBoardWorld, insertWorld } from './lib/delivery-board-world';
 
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
@@ -93,7 +96,7 @@ const DDL = `
   CREATE TABLE scm.purchase_orders (id text PRIMARY KEY, po_number text, status text, company_id bigint);
   CREATE TABLE scm.dp_test_balances (doc_no text, balance_sen_live integer);
   CREATE VIEW scm.mfg_sales_orders_with_payment_totals AS SELECT doc_no, balance_sen_live FROM scm.dp_test_balances;
-  CREATE TABLE public.sales_orders (doc_no text PRIMARY KEY, company_id bigint NOT NULL, expiry_date date);
+  CREATE TABLE public.sales_orders (doc_no text PRIMARY KEY, company_id bigint NOT NULL, expiry_date date, transfer_to text);
 `;
 
 /* fake-PostgREST table -> Postgres table; an object-valued key (an embed the fake
@@ -189,7 +192,11 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(FIXED_NOW);
     vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => { warnings.push(a.map(String).join(' ')); });
   });
-  afterAll(async () => { vi.useRealTimers(); vi.restoreAllMocks(); await client?.end(); });
+  afterAll(async () => {
+    vi.useRealTimers(); vi.restoreAllMocks();
+    await client?.unsafe(`DROP TABLE IF EXISTS ${Object.values(WORLD_DB_TABLES).join(', ')} CASCADE`);
+    await client?.end();
+  });
 
   test('every recorded fixture case is identical (whole board, OPEN, region, driver, counts, bands)', async () => {
     await seed(client, fixtureTables());
@@ -237,7 +244,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
   test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {
     await seed(client, fixtureTables());
     const head = async (flag: boolean) => {
-      const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag] as never[]))[0] as { so: unknown[][] }).so;
+      const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag, false] as never[]))[0] as { so: unknown[][] }).so;
       for (const r of wire) expect(r).toHaveLength(SO_LIST.length);
       return fromArrays<Record<string, unknown>>(SO_LIST, wire);
     };
@@ -280,4 +287,32 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(run).toMatchObject({ differing: 1, diffs: [{ doc_no: 'SO-OPEN-1', fields: ['phone'] }] });
     expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
   });
+
+  test('counts_only on a production-size board: the same counts as the board, from at most 830 kB of query results', async () => {
+    await seed(client, {});
+    await client.unsafe(WORLD_DB_DDL);
+    await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    const counted = countPoolerBytes(client);
+    const db = d1Compat(() => counted);
+    const bytes: number[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => { if ((m as { msg?: string })?.msg === 'pooler-bytes') bytes.push((m as { bytes: number }).bytes); });
+    warnings.length = 0;
+    h.client = counted;
+    let r: Awaited<ReturnType<typeof runBoard>>;
+    try {
+      r = await runBoard(deliveryPlanningBoardHandler, 'office', '?counts_only=1', 'sql', deliveryBoardWorld(), undefined, db);
+    } finally {
+      log.mockRestore();
+      h.client = client;
+    }
+    expect(r.status).toBe(200);
+    expect(warnings).toEqual([]);
+    const byRegion = (r.body as Body).counts_by_region!;
+    expect(byRegion.ALL).toEqual({ ALL: 3938, PENDING_DELIVERY: 453, PENDING_SCHEDULE: 770, OVERDUE: 225, DELIVERED: 2490 });
+    for (const region of Object.keys(byRegion)) {
+      const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
+      expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);
+    }
+    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(830_000);
+  }, 120_000);
 });

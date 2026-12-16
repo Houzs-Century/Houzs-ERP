@@ -116,15 +116,22 @@ const PROJECT_UNION_SQL =
         WHERE p.archived_at IS NULL
           AND (p.setup_start_at IS NOT NULL OR p.dismantle_start_at IS NOT NULL)`;
 
+const PROJECT_COUNT_SQL =
+  `SELECT p.id AS id, COALESCE(p.state, pv.state) AS state, p.setup_start_at AS setup_start_at, p.dismantle_start_at AS dismantle_start_at
+         FROM projects p
+         ${PROJECT_VENUE_JOIN}
+        WHERE p.archived_at IS NULL
+          AND (p.setup_start_at IS NOT NULL OR p.dismantle_start_at IS NOT NULL)`;
+
 /**
  * The board's project read, narrowed for bands 1-4 to projects with a leg date
  * (the text's first 10 characters, as the board slices it) inside the band's
  * ranges. A superset of what bandRows keeps: a leg string that is no valid date
  * still lands in band 5 there, so band 5 and the whole board read every project.
  */
-export function projectUnionSql(band: BandNo | null, today: string): { sql: string; binds: string[] } {
+export function projectUnionSql(band: BandNo | null, today: string, display: boolean): { sql: string; binds: string[] } {
   const ranges = band == null ? null : bandDateRanges(band, today).inside;
-  if (!ranges) return { sql: PROJECT_UNION_SQL, binds: [] };
+  if (!ranges) return { sql: display ? PROJECT_UNION_SQL : PROJECT_COUNT_SQL, binds: [] };
   const legIn = ranges.flatMap(() => ['substr(p.setup_start_at, 1, 10) BETWEEN ? AND ?', 'substr(p.dismantle_start_at, 1, 10) BETWEEN ? AND ?']);
   return {
     sql: `${PROJECT_UNION_SQL}\n          AND (${legIn.join(' OR ')})`,
@@ -142,6 +149,12 @@ export type ProjectBoardRow = ProjectCrewRow & {
   dismantle_driver_name: string | null; dismantle_lorry_plate: string | null;
 };
 
+const ASSR_COUNT_COLS = ['assr_no', 'status', 'stage', 'closed_at', 'archived_at',
+  'pickup_by', 'pickup_pic', 'customer_pickup_at', 'sched_pickup_date', 'actual_pickup_at', 'pickup_cancelled_at',
+  'inspection_by', 'inspection_visit_at', 'sched_inspection_date', 'actual_inspection_at', 'inspection_cancelled_at',
+  'delivery_by', 'do_date', 'sched_delivery_date', 'actual_delivery_at', 'delivery_cancelled_at',
+  'addr4', 'case_state', 'so_state', 'so_country'].join(', ');
+
 /** The sub-boards were deliberately not read (row refresh); not a failure to log. */
 export const SUB_BOARD_SKIPPED = new Error('sub-board skipped for a row refresh');
 
@@ -153,6 +166,7 @@ export function kickOffSubBoardReads(
   skip: boolean,
   band: BandNo | null,
   today: string,
+  display: boolean,
 ) {
   if (skip) {
     const none = Promise.resolve({ err: SUB_BOARD_SKIPPED } as const);
@@ -160,7 +174,8 @@ export function kickOffSubBoardReads(
   }
   const assrRowsP = (async () => {
     try {
-      return { ok: await c.env.DB.prepare(assrBoardUnionSql(c, recentClosedSince)).all<AssrBoardUnionRow>() } as const;
+      const sql = assrBoardUnionSql(c, recentClosedSince);
+      return { ok: await c.env.DB.prepare(display ? sql : `SELECT ${ASSR_COUNT_COLS} FROM (${sql}) cases`).all<AssrBoardUnionRow>() } as const;
     } catch (e) { return { err: e } as const; }
   })();
 
@@ -189,7 +204,7 @@ export function kickOffSubBoardReads(
 
   const projRowsP = (async () => {
     try {
-      const { sql, binds } = projectUnionSql(band, today);
+      const { sql, binds } = projectUnionSql(band, today, display);
       const stmt = c.env.DB.prepare(sql);
       return { ok: await (binds.length ? stmt.bind(...binds) : stmt).all<ProjectBoardRow>() } as const;
     } catch (e) { return { err: e } as const; }
