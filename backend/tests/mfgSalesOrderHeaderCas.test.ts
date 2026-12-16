@@ -735,3 +735,27 @@ describe('a venue edit re-detects the fair at once', () => {
     expect(row).toMatchObject({ venue: 'MID VALLEY', project_id: null, fair_match: 'PENDING' });
   });
 });
+
+describe('Deliver Before (customer_deliver_by_date) saves with the header', () => {
+  test('a date lands on the order, and an empty value clears it', async () => {
+    const { app, row, getCasArgs } = harness();
+
+    const set = await patchHeader(app, { customerDeliverByDate: '2026-12-31', version: 1 });
+    expect(set.status).toBe(200);
+    expect(row).toMatchObject({ customer_deliver_by_date: '2026-12-31', version: 2 });
+    expect(getCasArgs()?.p_apply_delivery_date).toBe(false);
+
+    const cleared = await patchHeader(app, { customerDeliverByDate: '', version: 2 });
+    expect(cleared.status).toBe(200);
+    expect(row).toMatchObject({ customer_deliver_by_date: null });
+  });
+
+  test('it does not touch the trip-driven Delivery Date', async () => {
+    const { app, row } = harness();
+    Object.assign(row, { customer_delivery_date: '2027-01-10' });
+
+    const res = await patchHeader(app, { customerDeliverByDate: '2027-01-05', version: 1 });
+    expect(res.status).toBe(200);
+    expect(row).toMatchObject({ customer_delivery_date: '2027-01-10', customer_deliver_by_date: '2027-01-05' });
+  });
+});

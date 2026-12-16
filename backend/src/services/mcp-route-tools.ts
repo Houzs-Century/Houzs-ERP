@@ -5,6 +5,7 @@ import { caseIdFrom, caseIdFromList } from "./mcp-write-actions";
 import { fieldValue, proposeRouteChange, type RouteOut, type RouteWriteDeps, type RouteWriteRequest } from "./mcp-route-writes";
 import { matchRoute } from "./mcp-route-catalog";
 import type { ModuleSwitches } from "./mcp-store";
+import { APPROVAL_SOURCES, pendingApprovals, proposeDecision } from "./mcp-approvals";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -16,6 +17,32 @@ const COMPANY = { type: "string", enum: ["HOUZS", "2990"], description: "Which c
 const RULE = "Nothing is written yet: it returns a summary of every field before -> after and a confirmationId. Show the summary to the person. Only call confirm_action after they explicitly say yes. A high-risk change is then finished only by the person's Approve click on the approval list in the ERP. Nothing is ever deleted or removed through the AI.";
 const FIELDS = { type: "object", additionalProperties: true };
 
+const KINDS = { type: "string", enum: APPROVAL_SOURCES.map((x) => x.kind), description: "kind from pending_approvals" };
+
+/** Approvals through the connector (audit 2026-12-15, like Hookka's): list what waits for the person, then approve / reject one. */
+export const APPROVAL_TOOLS = [
+  {
+    name: "pending_approvals",
+    title: "Waiting for my approval",
+    description: `Everything in the ERP waiting for THIS person's decision, in one call, read with their own permissions (a list they may not open is left out): SO and PO cancel requests, SO and PO amendments, announcements, HR penalties, sales change requests, backdated payments and mail address requests. Each item has kind + id for approve / reject.`,
+    inputSchema: { type: "object", properties: { company: COMPANY }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "approve",
+    title: "Propose approving one waiting item",
+    description: `Approve one item from pending_approvals (kind + id; reason is an optional note). An amendment approval lists every line it adds, changes or removes. ${RULE}`,
+    inputSchema: { type: "object", properties: { kind: KINDS, id: { type: "string" }, reason: { type: "string" }, company: COMPANY }, required: ["kind", "id"], additionalProperties: false },
+    annotations: proposeHint,
+  },
+  {
+    name: "reject",
+    title: "Propose rejecting one waiting item",
+    description: `Reject one item from pending_approvals (kind + id + reason; the reason is required for cancel requests, amendments, announcements and penalties). Rejecting never deletes the record. ${RULE}`,
+    inputSchema: { type: "object", properties: { kind: KINDS, id: { type: "string" }, reason: { type: "string" }, company: COMPANY }, required: ["kind", "id"], additionalProperties: false },
+    annotations: proposeHint,
+  },
+];
 /** The generic write tool and the named wrappers (owner 2026-12-13). Each one ends in proposeRouteChange. */
 export const ROUTE_TOOLS = [
   {
@@ -74,7 +101,9 @@ export const ROUTE_TOOLS = [
     inputSchema: { type: "object", properties: { number: { type: "string", description: "PO number" }, date: { type: "string", description: "YYYY-MM-DD" }, company: COMPANY }, required: ["number", "date"], additionalProperties: false },
     annotations: proposeHint,
   },
+  ...APPROVAL_TOOLS,
 ] as const;
+
 
 export const ROUTE_TOOL_NAMES = new Set<string>(ROUTE_TOOLS.map((t) => t.name));
 export const isRouteTool = (name: string): boolean => ROUTE_TOOL_NAMES.has(name);
@@ -93,7 +122,7 @@ const WRAPPER_MODULE: Record<string, string> = {
 export function routeToolVisible(name: string, master: boolean, mods: ModuleSwitches): boolean {
   if (!isRouteTool(name)) return true;
   if (!master) return false;
-  if (name === "propose_change") return Object.values(mods).some((m) => m.on);
+  if (name === "propose_change" || APPROVAL_TOOLS.some((t) => t.name === name)) return Object.values(mods).some((m) => m.on);
   const m = WRAPPER_MODULE[name];
   return Object.prototype.hasOwnProperty.call(mods, m) && mods[m].on;
 }
@@ -214,6 +243,11 @@ export async function wrapperRequest(deps: RouteWriteDeps, name: string, args: O
 
 /** Run a route tool: the wrapper builds the call, then the one propose pipeline. */
 export async function runRouteTool(deps: RouteWriteDeps, name: string, args: Obj, company: string | null): Promise<RouteOut> {
+  if (name === "pending_approvals") {
+    const items = await pendingApprovals(deps.read, company);
+    return { text: JSON.stringify({ count: items.length, items, next: "approve or reject {kind, id} prepares one decision; nothing is done until the person confirms (high-risk ones then wait for their Approve in the ERP)." }), isError: false, status: 200, note: "", target: "pending_approvals" };
+  }
+  if (name === "approve" || name === "reject") return proposeDecision(deps, name, args, company);
   const w = await wrapperRequest(deps, name, args, company);
   if (!w.ok) return w.out;
   if (name !== "propose_change" && !matchRoute(w.req.method, w.req.path)) return refuse("That record cannot be changed through the AI.", 400, name);

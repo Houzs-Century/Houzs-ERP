@@ -483,7 +483,7 @@ export async function markAwaitingApproval(db: Db, id: string, tokenId: string, 
   return !!r;
 }
 
-export type AwaitingItem = { id: string; summary: string; expiresAt: string; createdAt: string };
+export type AwaitingItem = { id: string; summary: string; expiresAt: string; createdAt: string; attach?: { kind: string; id: string } };
 
 /** The person's own approval list: unused, unexpired, waiting. An expired item is void and never listed. */
 export async function listAwaitingApproval(db: Db, userId: number): Promise<AwaitingItem[]> {
@@ -498,7 +498,9 @@ export async function listAwaitingApproval(db: Db, userId: number): Promise<Awai
   return r.results.map((row) => {
     const p = pendingFromRow(row);
     const full = p && typeof p.payload.summary === "string" ? p.payload.summary : str(row, "summary");
-    return { id: str(row, "id"), summary: full, expiresAt: iso(row.expires_at), createdAt: iso(row.created_at) };
+    const a = p?.payload.attach as { kind?: unknown; id?: unknown } | undefined;
+    const attach = a && typeof a.kind === "string" && typeof a.id === "string" ? { kind: a.kind, id: a.id } : undefined;
+    return { id: str(row, "id"), summary: full, expiresAt: iso(row.expires_at), createdAt: iso(row.created_at), ...(attach ? { attach } : {}) };
   });
 }
 

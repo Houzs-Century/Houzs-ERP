@@ -1,4 +1,5 @@
 
+import { isDsBatch, dsRackLabels } from '../lib/dead-stock-tags';
 import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
 import { deliverableSoLines } from '../lib/deliverable-so-lines';
 import { yymmFor } from '../../services/documentRefs';
@@ -64,6 +65,7 @@ import { maybeSendDeliveryOrderEmail } from '../lib/do-email';
 import { maybeSendPodDeliveredWhatsApp } from '../lib/pod-delivered-message';
 import { todayMyt } from '../lib/my-time';
 import { chunkIn } from '../lib/paginate-all';
+import { stampDeliverBeforeFromSo } from '../lib/so-deliver-before';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { deliverableDocNos } from '../lib/deliverable-docs-sql';
 import { eager } from '../lib/concurrency';
@@ -1720,6 +1722,7 @@ deliveryOrdersMfg.get('/', async (c) => {
   if (countError) return c.json({ error: 'status_counts_failed', reason: countError }, 500);
 
   const { rows: deliveryOrders, mrp } = await buildDoListRows(sb, c, (data ?? []) as unknown as Array<{ id: string } & Record<string, unknown>>, DO_LIST_ROW_DEPS, wantsListMrpRefresh(c));
+  await stampDeliverBeforeFromSo(sb, c, deliveryOrders as unknown as Array<Record<string, unknown>>);
   if (paginate) {
     const withLines = await attachDoLines(sb, c, deliveryOrders, { charges: canViewScmFinance(c) });
     if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
@@ -1765,7 +1768,7 @@ deliveryOrdersMfg.get('/so-source/:docNo', async (c) => {
   if (!docNo) return c.json({ error: 'doc_no_required' }, 400);
 
   const { data: row, error } = await scopeToAllowedCompanies(
-    sb.from('mfg_sales_orders').select(SO_CONVERT_HEADER).eq('doc_no', docNo),
+    sb.from('mfg_sales_orders').select(`${SO_CONVERT_HEADER}, customer_deliver_by_date`).eq('doc_no', docNo),
     c,
   ).maybeSingle();
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -1773,7 +1776,8 @@ deliveryOrdersMfg.get('/so-source/:docNo', async (c) => {
     return c.json({ error: 'so_not_found', docNo }, 404);
   }
   const source = soHeaderToDoSource(row as unknown as Record<string, unknown>);
-  return c.json({ source, missing: missingSourceFields(source) });
+  const customerDeliverByDate = ((row as { customer_deliver_by_date?: string | null }).customer_deliver_by_date ?? null);
+  return c.json({ source: { ...source, customerDeliverByDate }, missing: missingSourceFields(source) });
 });
 
 deliveryOrdersMfg.get('/:id', async (c) => {
@@ -1815,6 +1819,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
     lifecycle_state: lifecycleByDo.get(id) ?? 'shipped',
     crew: crew ?? null,
   };
+  await stampDeliverBeforeFromSo(sb, c, [deliveryOrder]);
   const rawItems = i.data as unknown as Array<{ id: string; so_item_id?: string | null } & Record<string, unknown>>;
   const headerWh = (h.data as { warehouse_id?: string | null }).warehouse_id ?? null;
   const chainLines = rawItems.map((it) => ({
@@ -1863,9 +1868,24 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       }
     }
   }
+  const dsBySoItem = new Map<string, string>();
+  const dsRack = new Map<string, string | null>();
+  const doCo = activeCompanyId(c);
+  if (lineSoItemIds.length > 0 && doCo != null) {
+    const { data: dsRows, error: dsErr } = await scopeToCompany(sb.from('mfg_sales_order_items').select('id, allocated_batch_no').in('id', lineSoItemIds), c);
+    if (dsErr) return c.json({ error: 'load_failed', reason: dsErr.message }, 500);
+    for (const r of (dsRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
+      if (r.allocated_batch_no && isDsBatch(r.allocated_batch_no)) dsBySoItem.set(r.id, r.allocated_batch_no);
+    }
+    for (const [k, v] of await dsRackLabels(sb, doCo, [...dsBySoItem.values()])) dsRack.set(k, v);
+  }
   const items = rawItems.map((it) => {
     const wid = lineWh.get(it.id) ?? null;
-    const src = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
+    const traced = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
+    const ds = it.so_item_id ? dsBySoItem.get(it.so_item_id as string) ?? null : null;
+    const src = ds && !traced.source_pos.some((p) => isDsBatch(p))
+      ? { ...traced, source_pos: [ds], racks: dsRack.get(ds) ? [dsRack.get(ds) as string] : traced.racks, rack_suggested: dsRack.get(ds) ? false : traced.rack_suggested }
+      : traced;
     return {
       ...it,
       warehouse_id: wid,

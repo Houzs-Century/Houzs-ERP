@@ -62,6 +62,7 @@ import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { chunkIn, paginateAll } from './paginate-all';
 import { loadAdjustmentPoCredits } from './adjustment-po-receipts';
+import { isDsBatch } from './dead-stock-tags';
 
 export type BindLine = {
   id: string;
@@ -227,6 +228,9 @@ export function bindHardBoundBatches(input: {
         const fullA = avail(a) >= want ? 0 : 1;
         const fullB = avail(b) >= want ? 0 : 1;
         if (fullA !== fullB) return fullA - fullB;
+        const dsA = isDsBatch(a) ? 0 : 1;
+        const dsB = isDsBatch(b) ? 0 : 1;
+        if (dsA !== dsB) return dsA - dsB;
         const ra = receivedAt.get(a) ?? '';
         const rb = receivedAt.get(b) ?? '';
         return ra !== rb ? ra.localeCompare(rb) : a.localeCompare(b, undefined, { numeric: true });
@@ -289,6 +293,7 @@ export function bindHardBoundBatches(input: {
  *  leave the column alone (a line on its own PO keeps whatever it carried). */
 export function batchColumnTarget(bind: BatchBind | undefined, line: Pick<BindLine, 'ownBatches' | 'currentBatch'>): string | null | undefined {
   if (bind?.via === 'free') return bind.batchNo;
+  if (bind?.via === 'own' && isDsBatch(bind.batchNo)) return bind.batchNo;
   if (line.currentBatch && !line.ownBatches.includes(line.currentBatch)) return null;
   return undefined;
 }
@@ -430,6 +435,54 @@ export function classifyPoBatches(input: {
  *  read: an empty answer would read as "nothing on hand" and un-READY every
  *  bound line. */
 export async function loadHardBoundBatchInputs(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+  sb: any,
+  companyId: number,
+  itemCodes: readonly string[],
+  sellingOnly: (warehouseId: string) => boolean,
+  lineVariantBySoItem: ReadonlyMap<string, string>,
+): Promise<HardBoundBatchInputs> {
+  const inputs = await loadHardBoundBatchInputsCore(sb, companyId, itemCodes, sellingOnly, lineVariantBySoItem);
+  const { hand, damaged } = await loadHandDsAllocations(sb, companyId);
+  applyHandDsAllocations(inputs, hand, lineVariantBySoItem);
+  for (const d of damaged) inputs.freeCap.set(freeBatchKey(d.dsNo, d.itemCode), 0);
+  const out = new Set(damaged.map((d) => d.dsNo));
+  inputs.lots = inputs.lots.filter((l) => !l.batchNo || !out.has(l.batchNo));
+  return inputs;
+}
+
+/** A DS piece staff allocated to one order line by hand (owner 2026-12-15). */
+export type HandDsAllocation = { dsNo: string; itemCode: string; soItemId: string };
+
+/** Every ACTIVE hand allocation of one company, and its DAMAGED pieces (never
+ *  bound to any order), in one read. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+export async function loadHandDsAllocations(sb: any, companyId: number): Promise<{ hand: HandDsAllocation[]; damaged: Array<{ dsNo: string; itemCode: string }> }> {
+  const { data, error } = await paginateAll<{ ds_no: string; item_code: string; so_item_id: string | null; condition: string | null }>((from, to) => sb
+    .from('dead_stock_tags').select('ds_no, item_code, so_item_id, condition')
+    .eq('company_id', companyId).eq('status', 'ACTIVE')
+    .order('ds_no').range(from, to));
+  if (error) throw new Error(`hand DS allocation load failed: ${error.message}`);
+  const rows = data ?? [];
+  return {
+    hand: rows.filter((r) => r.so_item_id && r.condition !== 'DAMAGED').map((r) => ({ dsNo: r.ds_no, itemCode: r.item_code, soItemId: r.so_item_id as string })),
+    damaged: rows.filter((r) => r.condition === 'DAMAGED').map((r) => ({ dsNo: r.ds_no, itemCode: r.item_code })),
+  };
+}
+
+/** PURE. A hand-allocated DS piece is its line's own batch (taken first, like
+ *  its own PO) and nobody else's pool: it joins poBatches with no free units. */
+export function applyHandDsAllocations(inputs: HardBoundBatchInputs, hand: readonly HandDsAllocation[], lineVariantBySoItem: ReadonlyMap<string, string>): void {
+  for (const h of hand) {
+    inputs.poBatches.add(h.dsNo);
+    inputs.freeCap.set(freeBatchKey(h.dsNo, h.itemCode), 0);
+    if (!lineVariantBySoItem.has(h.soItemId)) continue;
+    const own = inputs.ownBatchesBySoItem.get(h.soItemId) ?? [];
+    if (!own.includes(h.dsNo)) inputs.ownBatchesBySoItem.set(h.soItemId, [...own, h.dsNo]);
+  }
+}
+
+async function loadHardBoundBatchInputsCore(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
   companyId: number,

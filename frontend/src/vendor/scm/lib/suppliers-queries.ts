@@ -144,6 +144,7 @@ export type PoHeaderRow = PoHoldFields & {
   supplier_delivery_date_2?: string | null;
   supplier_delivery_date_3?: string | null;
   supplier_delivery_date_4?: string | null;
+  customer_deliver_by_date?: string | null;
   currency: Currency;
   subtotal_sen: number;
   tax_sen: number;
@@ -237,6 +238,7 @@ export type PoItemRow = {
       PDF's "For SO" provenance column (relabelled from "Transferred SO",
       owner 2026-08-07). Null for manual / MRP lines. */
   so_doc_no?: string | null;
+  so_deliver_by_date?: string | null;
   so_drift?: {
     specPo: string; specSo: string;
     itemPo: string; itemSo: string;
@@ -726,6 +728,7 @@ export type OutstandingSoItem = {
   soStatus:       string;
   soDate:         string;
   deliveryDate:   string | null;
+  customerDeliverByDate?: string | null;
   itemCode:       string;
   description:    string | null;
   itemGroup:      string;

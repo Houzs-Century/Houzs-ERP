@@ -515,6 +515,7 @@ export const NAV_TABS: NavTab[] = [
           // gate as Inventory (the rack overview / floor plan + stock I/O page).
           { to: "/scm/warehouses/racks", label: "Racks & Bins", icon: Boxes, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
           { to: "/scm/inventory", label: "Inventory", icon: Package, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
+          { to: "/scm/dead-stock", label: "Dead & Extra Stock", icon: Package, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
           // Stock ADJUSTMENT is its own permission now (owner 2026-07-18):
           // POST /inventory/adjustments is gated on scm.warehouse.adjustments by a
           // real area-guard sub-mount (scm/index.ts) — adjusting stock changes

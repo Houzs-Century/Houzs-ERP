@@ -28,6 +28,7 @@ import { scopeToCompany } from '../lib/companyScope';
 import { stampSoRefs } from '../lib/so-ref-lookup';
 import { buildVariantSummary } from '../shared';
 import { soLineGroupRank } from '../shared/so-line-display';
+import { stampDeliverBeforeFromSo } from '../lib/so-deliver-before';
 
 export const loadingList = new Hono<{ Bindings: Env; Variables: Variables }>();
 loadingList.use('*', supabaseAuth);
@@ -93,6 +94,7 @@ export const loadingListHandler = async (c: Context<{ Bindings: Env; Variables: 
   if (headers.length === 0) return c.json({ deliveryOrders: [] });
 
   await stampSoRefs(sb, headers, 'so_doc_no', (sq) => scopeToCompany(sq, c), 'loading-list');
+  await stampDeliverBeforeFromSo(sb, c, headers as unknown as Array<Record<string, unknown>>);
 
   const ids = headers.map((h) => h.id);
   const [lineRes, crewRes] = await Promise.all([

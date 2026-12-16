@@ -1,24 +1,14 @@
 
 import { type ItemKpiFlag, type KpiUnit } from '../shared/hr-commission';
-import {
-  fabricTierAddon,
-  type FabricAddonCategory,
-  type FabricTier,
-  type FabricTierModelOverride,
-} from '../shared/fabric-tier-addon';
+import { fabricTierAddon, type FabricAddonCategory } from '../shared/fabric-tier-addon';
 import { resolveFabricTierOverride } from '../shared/fabric-tier-override-resolve';
 import { splitSofaCode } from '../shared';
-import {
-  loadCompartmentFabricTierOverrides,
-  loadFabricSellingTiersByIds,
-  loadFabricTierAddonConfig,
-  loadModelFabricTierOverrides,
-  loadProductsByCodes,
-  loadSpecialAddons,
-} from './mfg-pricing-recompute';
+import { loadProductsByCodes } from './mfg-pricing-recompute';
 import { buildCompartmentsFromModuleLines } from './compartments-from-module-lines';
-import { buildSpecialsPoolFromAddons, type SpecialAddonDef } from '../shared/mfg-pricing';
+import { buildSpecialsPoolFromAddons } from '../shared/mfg-pricing';
+import { todayMyt } from './my-time';
 import { chunkIn, paginateAll } from './paginate-all';
+import { loadUpgradePrices, upgradePricesOn } from './upgrade-prices';
 
 const chunk = <T>(arr: T[], size: number): T[][] => {
   const out: T[][] = [];
@@ -39,7 +29,6 @@ type LineRow = {
   special_order_price_sen: number; item_group: string | null; variants: Record<string, unknown> | null;
 };
 type ProductLite = { category?: string | null; model_id?: string | null };
-type TierLite = { sofaTier: FabricTier | null; bedframeTier: FabricTier | null };
 
 const norm = (v: unknown) => String(v ?? '').trim();
 const fabricIdOf = (variants: Record<string, unknown> | null): string | null => norm((variants ?? {}).fabricId) || null;
@@ -75,9 +64,8 @@ const unitQtyOf = (group: LineRow[]): number => {
  * build by its buildKey, and the loose pieces of a sofa keyed in the ERP as one
  * sofa per model and fabric, as many sofas as the scarcest piece.
  *
- * Caveat (inherited from 2990, unchanged): the fabric-tier Δ is reproduced with
- * the CURRENT fabric-tier config — exact unless a tier price changes between
- * sale and payout (stable in practice).
+ * `soDateByDoc`: the orders and their SO dates. An order's add-ons are taken out
+ * at the upgrade prices in force on that day (upgrade-prices.ts).
  *
  * `given`: use these flags instead of reading scm.hr_item_kpi — the POS My
  * orders tile passes 2990's own rules for company 2 (2990-0075). With `given`,
@@ -86,13 +74,12 @@ const unitQtyOf = (group: LineRow[]): number => {
  */
 export async function loadKpiUnitsByDoc(
   sb: any,
-  docNos: string[],
+  soDateByDoc: ReadonlyMap<string, string | null>,
   companyId: number,
   given?: ItemKpiFlag[],
 ): Promise<KpiUnitsResult> {
-  const docs = [...new Set(docNos.map((d) => (d ?? '').trim()).filter(Boolean))];
-  if (docs.length === 0) return EMPTY;
-  if (given) return buildUnits(sb, docs, companyId, given, new Map(), true);
+  if (soDateByDoc.size === 0) return EMPTY;
+  if (given) return buildUnits(sb, soDateByDoc, companyId, given, new Map(), true);
 
   const flagsRes = await paginateAll<{ flag_type: string; ref: string; label: string | null; bonus_sen: number }>(
     (from, to) => sb
@@ -110,12 +97,12 @@ export async function loadKpiUnitsByDoc(
   const flagLabel = new Map<string, string>(
     flagRows.map((f: any) => [`${f.flag_type}:${f.ref}`, (f.label as string) ?? f.ref]),
   );
-  return buildUnits(sb, docs, companyId, flags, flagLabel, false);
+  return buildUnits(sb, soDateByDoc, companyId, flags, flagLabel, false);
 }
 
 async function buildUnits(
   sb: Parameters<typeof loadKpiUnitsByDoc>[0],
-  docs: string[],
+  soDateByDoc: ReadonlyMap<string, string | null>,
   companyId: number,
   flags: ItemKpiFlag[],
   flagLabel: Map<string, string>,
@@ -126,7 +113,7 @@ async function buildUnits(
   const hasCategoryFlag = flags.some((f) => f.flagType === 'category');
 
   const lineRes = await chunkIn<LineRow>(
-    docs,
+    [...soDateByDoc.keys()],
     (batch, from, to) => sb
       .from('mfg_sales_order_items')
       .select('doc_no, item_code, qty, total_sen, special_order_price_sen, item_group, variants')
@@ -159,10 +146,6 @@ async function buildUnits(
   });
   const uniqNonEmpty = (xs: string[]) => [...new Set(xs.map((x) => (x ?? '').trim()).filter(Boolean))];
   const productByCode = new Map<string, ProductLite>();
-  const tiersByFabricId = new Map<string, TierLite>();
-  const addonConfig = hasFabricFlag ? await loadFabricTierAddonConfig(sb, companyId) : null;
-  const modelOverrides = hasFabricFlag ? await loadModelFabricTierOverrides(sb) : new Map<string, FabricTierModelOverride>();
-  const compartmentOverrides = hasFabricFlag ? await loadCompartmentFabricTierOverrides(sb) : new Map<string, FabricTierModelOverride>();
   if (hasCategoryFlag) {
     for (const b of chunk(uniqNonEmpty(lines.map((l) => l.item_code)), 200))
       for (const [k, v] of await loadProductsByCodes(sb, b, companyId)) productByCode.set(k, v as ProductLite);
@@ -170,10 +153,15 @@ async function buildUnits(
   if (hasFabricFlag) {
     for (const b of chunk(uniqNonEmpty(fabricFlaggedLines.map((l) => l.item_code)), 200))
       for (const [k, v] of await loadProductsByCodes(sb, b, companyId)) productByCode.set(k, v as ProductLite);
-    for (const b of chunk(uniqNonEmpty(fabricFlaggedLines.map((l) => fabricIdOf(l.variants) ?? '')), 200))
-      for (const [k, v] of await loadFabricSellingTiersByIds(sb, b)) tiersByFabricId.set(k, v);
   }
-  const specialDefs: SpecialAddonDef[] = pricesSpecials ? await loadSpecialAddons(sb, companyId) : [];
+  const { prices } = hasFabricFlag || pricesSpecials ? await loadUpgradePrices(sb, companyId) : { prices: [] };
+  const dated = prices.map((p) => ({
+    ...p,
+    tierOf: new Map(p.fabrics.map((f) => [f.id, f])),
+    modelOverrideOf: new Map(p.modelOverrides.map((o) => [o.modelId, o])),
+    compartmentOverrideOf: new Map(p.compartmentOverrides.map((o) => [o.compartmentId, o])),
+  }));
+  const pricesOf = (docNo: string) => upgradePricesOn(dated, soDateByDoc.get(docNo) ?? todayMyt());
   const groups = new Map<string, LineRow[]>();
   lines.forEach((l, i) => {
     const key = `${l.doc_no}::${unitKeyOf(l, i)}`;
@@ -182,7 +170,8 @@ async function buildUnits(
   });
 
   const fabricAddonUnitSenOf = (l: LineRow, compartments: string[]): number => {
-    if (!hasFabricFlag || !addonConfig) return 0;
+    const day = pricesOf(l.doc_no);
+    if (!hasFabricFlag || !day?.addonConfig) return 0;
     const fid = fabricIdOf(l.variants);
     if (!fid || !fabricFlagRefs.has(fid)) return 0;
     const product = productByCode.get(norm(l.item_code));
@@ -193,11 +182,11 @@ async function buildUnits(
     }
     if (cat !== 'SOFA' && cat !== 'BEDFRAME') return 0;
     const category: FabricAddonCategory = cat;
-    const tiers = tiersByFabricId.get(fid);
+    const tiers = day.tierOf.get(fid);
     const tier = category === 'SOFA' ? tiers?.sofaTier : tiers?.bedframeTier;
-    const baseOverride = product?.model_id ? (modelOverrides.get(product.model_id) ?? null) : null;
-    const override = resolveFabricTierOverride(category === 'SOFA' ? compartments : [], baseOverride, compartmentOverrides);
-    return fabricTierAddon(category, tier ?? null, addonConfig, override) * 100;
+    const baseOverride = product?.model_id ? (day.modelOverrideOf.get(product.model_id) ?? null) : null;
+    const override = resolveFabricTierOverride(category === 'SOFA' ? compartments : [], baseOverride, day.compartmentOverrideOf);
+    return fabricTierAddon(category, tier ?? null, day.addonConfig, override) * 100;
   };
 
   const categoryOf = (l: LineRow): string | null => {
@@ -224,7 +213,7 @@ async function buildUnits(
     if (pricesSpecials && unit.specialCodes.length > 0) {
       const choices = Object.assign({}, ...group.map((l) => choicesOf(l.variants))) as Record<string, string[]>;
       unit.specialPriceUnitSen = Object.fromEntries(
-        buildSpecialsPoolFromAddons(specialDefs, unit.specialCodes, choices, compartments)
+        buildSpecialsPoolFromAddons(pricesOf(docNo)?.specialAddons, unit.specialCodes, choices, compartments)
           .map((p) => [p.value, p.sellingPriceSen ?? 0]),
       );
     }

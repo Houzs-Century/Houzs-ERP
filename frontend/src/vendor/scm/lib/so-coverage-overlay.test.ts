@@ -36,6 +36,12 @@ describe('overlaySoLineCoverage', () => {
     expect(r.ready_source_pos).toEqual(ready);
   });
 
+  it('carries every DS number a READY line stands on, so the take note names HC-DS403 and HC-DS404', () => {
+    const ds = [{ dsNo: 'HC-DS403', qty: 1 }, { dsNo: 'HC-DS404', qty: 1 }];
+    const [r] = overlaySoLineCoverage([line('a', { binding_ref: 'HC-DS403' })], [cov('a', { ds_pieces: ds })]);
+    expect(r.ds_pieces).toEqual(ds);
+  });
+
   it('leaves lines UNTOUCHED when no coverage has arrived — the fast first paint', () => {
     const src = [line('a', { coverage_po: 'STORED-PO' })];
     expect(overlaySoLineCoverage(src, undefined)).toBe(src);

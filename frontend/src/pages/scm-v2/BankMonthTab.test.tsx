@@ -271,6 +271,19 @@ describe('what is still to decide, on the month', () => {
     expect(screen.getByText(/carry a voucher's number/)).toBeTruthy();
   });
 
+  /* Every file's run looks at the whole company, so what it left comes back once per file (owner 2026-12-15). */
+  test('the QR lines that closed are said, and the same answer from two files only once', async () => {
+    setUp();
+    const left = ['line 4 (RM 150.00) of march.CSV: the sale is already linked'];
+    state.autoMatch
+      .mockResolvedValueOnce({ ok: true, matched: 0, jeNos: [], contraPairs: 0, qrLines: { closed: 0, left } })
+      .mockResolvedValueOnce({ ok: true, matched: 0, jeNos: [], contraPairs: 0, qrLines: { closed: 0, left } });
+    openMonth();
+    fireEvent.click(screen.getByText('Match the obvious ones now'));
+    await waitFor(() => expect(state.autoMatch).toHaveBeenCalledTimes(2));
+    expect(await screen.findAllByText(/Left for you on Merchant Recon: line 4/)).toHaveLength(1);
+  });
+
   test('a file the server refuses is named, and the others still run', async () => {
     setUp();
     state.autoMatch

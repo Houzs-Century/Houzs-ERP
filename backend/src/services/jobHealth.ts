@@ -23,6 +23,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "health-hub": 5,
   "ac-delivery-dates": 5,
   "so-allocation": 5,
+  "upgrade-prices": 5,
   "mcp-brief": 15,
   "vp-reconcile": 30,
   "mcp-alerts": 30,

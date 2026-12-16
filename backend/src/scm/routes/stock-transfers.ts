@@ -7,6 +7,7 @@ import type { Env, Variables } from '../env';
 import { reverseMovements } from '../lib/inventory-movements';
 import { reverseWouldGoNegative } from '../lib/stock-reverse-guard';
 import { buildTransferPayload } from '../lib/stock-transfer-atomic';
+import { planDsRelabel, mintDsNumbers, insertDsTags, voidDsTagsOf, reviveDsTagsOf, restoreDsSetSize, syncDsTagQty, dsNumbersPutBack, planDsSlots, isDsBatch, isBulkDsCategory, bulkBuckets, loadDsCategories, type DsSlot, type DsTagInsert } from '../lib/dead-stock-tags';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { activeCompanyId, companyDocPrefix, requireActiveCompanyId,
   NOT_THIS_COMPANY, type CompanyScopeCtx } from '../lib/companyScope';
@@ -30,7 +31,7 @@ const HEADER =
   'notes, posted_at, cancelled_at, created_at, created_by, ' +
   'ack_required, acknowledged_at, acknowledged_by, acknowledged_by_name, needs_delivery';
 const LINE =
-  'id, stock_transfer_id, item_code, product_name, variant_key, qty, notes, rack_id, created_at';
+  'id, stock_transfer_id, item_code, product_name, variant_key, qty, notes, rack_id, created_at, batch_no, relabel_batch_no';
 
 const VALID_STATUS = new Set(['POSTED', 'CANCELLED']);
 
@@ -67,6 +68,8 @@ export async function syncTransferRacks(
 
 const rackOf = (it: Record<string, unknown>): string | null => (typeof it.rackId === 'string' && it.rackId.trim() ? it.rackId.trim() : null);
 const batchOf = (it: Record<string, unknown>): string | null => (typeof it.batchNo === 'string' && it.batchNo.trim() ? it.batchNo.trim() : null);
+const givesDs = (it: Record<string, unknown>): boolean => it.giveDs === true;
+const takesDsOff = (it: Record<string, unknown>): boolean => it.unDs === true;
 
 async function transferRackRefusal(sb: unknown, companyId: number, toWarehouseId: string, rackIds: ReadonlyArray<string | null>): Promise<{ status: 400 | 500; body: { error: string; message: string } } | null> {
   const bad = await racksNotInWarehouse(sb, companyId, toWarehouseId, rackIds);
@@ -337,6 +340,27 @@ stockTransfers.get('/:id', async (c) => {
 
 export const TRANSFER_REVERSAL_LEASE_MS = 60_000;
 
+async function putDsBack(c: Context<{ Bindings: Env; Variables: Variables }>, companyId: number, id: string, transferNo: string): Promise<string | null> {
+  const db = scmDb(c);
+  const { data, error } = await db.from('stock_transfer_lines', CENTRALISED(
+    'the cancel handler read this transfer company-scoped before calling here, so its lines are ours',
+  )).select('item_code, batch_no, relabel_batch_no').eq('stock_transfer_id', id);
+  if (error) return error.message;
+  const lines = data as Array<{ item_code: string; batch_no: string | null; relabel_batch_no: string | null }>;
+  const res = await reviveDsTagsOf(db.unscoped('library hand-off: reviveDsTagsOf filters by the companyId passed beside it'), companyId, lines);
+  for (const t of res.revived) {
+    // eslint-disable-next-line no-await-in-loop -- one audit row per revived number, usually one
+    await recordEntityAudit(db.unscoped('library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId'), {
+      entityType: 'DS_NUMBER', entityId: t.id, entityDocNo: t.dsNo, action: 'UPDATE', actor: c.get('houzsUser'), companyId,
+      note: `${transferNo} cancelled: the piece is back on ${t.dsNo}`, fieldChanges: compactChanges([fieldChange('status', 'VOID', 'ACTIVE')]),
+    });
+  }
+  if (res.error) return res.error;
+  const sizeErr = await restoreDsSetSize(db.unscoped('library hand-off: restoreDsSetSize filters by the companyId passed beside it'), companyId, res.revived.map((t) => t.dsNo));
+  if (sizeErr) return sizeErr;
+  return await syncDsTagQty(db.unscoped('library hand-off: syncDsTagQty filters by the companyId passed beside it'), companyId, dsNumbersPutBack(lines));
+}
+
 async function claimTransferReversal(
   db: ReturnType<typeof scmDb>, companyId: number, id: string,
 ): Promise<{ ok: true } | { ok: false; status: 409 | 500; body: { error: string; message: string } }> {
@@ -388,18 +412,29 @@ stockTransfers.patch('/:id', async (c) => {
 
   const { data: beforeRow, error: beforeErr } = await db
     .from('stock_transfers', companyIdScope(co.companyId))
-    .select('transfer_no, notes, status, from_warehouse_id, to_warehouse_id, company_id')
+    .select('transfer_no, notes, status, from_warehouse_id, to_warehouse_id, company_id, ds_relabel')
     .eq('id', id)
     .maybeSingle();
   if (beforeErr) return c.json({ error: 'load_failed', reason: beforeErr.message }, 500);
   if (!beforeRow) return c.json(NOT_THIS_COMPANY, 404);
   const before = beforeRow as {
     transfer_no: string; notes: string | null; status: string;
-    from_warehouse_id: string; to_warehouse_id: string; company_id: number | null;
+    from_warehouse_id: string; to_warehouse_id: string; company_id: number | null; ds_relabel: boolean | null;
   };
 
   if (itemsInput && before.status !== 'POSTED') {
     return c.json({ error: 'not_posted', message: `Cannot edit items on a ${before.status} transfer.` }, 409);
+  }
+  if (itemsInput && before.ds_relabel === true) {
+    return c.json({ error: 'ds_transfer_locked', message: 'This transfer moves DS numbers (a relabel or a return to supplier), so its lines cannot be edited. Cancel it and make a new one.' }, 409);
+  }
+  if (itemsInput) {
+    const { count: dsLines, error: dsErr } = await db.from('dead_stock_tags', companyIdScope(co.companyId))
+      .select('id', { count: 'exact', head: true }).eq('source_doc_id', id);
+    if (dsErr) return c.json({ error: 'load_failed', reason: dsErr.message }, 500);
+    if ((dsLines ?? 0) > 0) {
+      return c.json({ error: 'ds_transfer_locked', message: 'This transfer gave DS numbers, so its lines cannot be edited. Cancel it (the DS numbers are voided and the stock goes back to its old batch) and make a new one.' }, 409);
+    }
   }
 
   let newLineRows: Array<{ item_code: string; product_name: string | null; variant_key: string; qty: number; notes: string | null; rack_id: string | null }> = [];
@@ -588,10 +623,11 @@ export async function writeTransferMovements(
     ))
     .select(cols)
     .eq('stock_transfer_id', header.id);
-  let { data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty, batch_no, strict_batch');
+  let { data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty, batch_no, strict_batch, relabel_batch_no');
+  if (linesErr?.code === '42703') ({ data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty, batch_no, strict_batch'));
   if (linesErr?.code === '42703') ({ data: lines, error: linesErr } = await readLines('item_code, product_name, variant_key, qty'));
   if (linesErr) return [unreadableMovementError(`the lines of transfer ${header.transfer_no}`, linesErr)];
-  const lineList = (lines as unknown as Array<{ item_code: string; product_name: string | null; variant_key: string | null; qty: number; batch_no?: string | null; strict_batch?: boolean | null }> | null) ?? [];
+  const lineList = (lines as unknown as Array<{ item_code: string; product_name: string | null; variant_key: string | null; qty: number; batch_no?: string | null; strict_batch?: boolean | null; relabel_batch_no?: string | null }> | null) ?? [];
 
   const batchByBucket = new Map<string, string | null>();
   try {
@@ -696,10 +732,14 @@ export async function createStockTransfer(
   const toWarehouseId   = body.toWarehouseId   as string | undefined;
   if (!fromWarehouseId) return { status: 400, body: { error: 'from_warehouse_required' } };
   if (!toWarehouseId)   return { status: 400, body: { error: 'to_warehouse_required' } };
-  if (fromWarehouseId === toWarehouseId) return { status: 400, body: { error: 'same_warehouse' } };
-
   const items = (body.items as Array<Record<string, unknown>> | undefined) ?? [];
   if (items.length === 0) return { status: 400, body: { error: 'items_required' } };
+  if (fromWarehouseId === toWarehouseId && !items.every((it) => givesDs(it) || takesDsOff(it))) {
+    return { status: 400, body: { error: 'same_warehouse', message: 'Pick a different warehouse to send to. Only lines that give DS numbers may stay in the same warehouse.' } };
+  }
+  if (fromWarehouseId !== toWarehouseId && items.some(takesDsOff)) {
+    return { status: 400, body: { error: 'ds_off_cross_warehouse', message: 'A DS number goes back to its batch inside one warehouse. Send it to another warehouse as a separate transfer.' } };
+  }
   const createCo = requireActiveCompanyId(c);
   if (!createCo.ok) return { status: 409, body: createCo.refusal };
 
@@ -710,12 +750,61 @@ export async function createStockTransfer(
   if ((ownWhs ?? []).length !== wanted.length) return { status: 404, body: NOT_THIS_COMPANY };
   const rackBad = await transferRackRefusal(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, toWarehouseId, items.map(rackOf));
   if (rackBad) return { status: rackBad.status, body: rackBad.body };
+  for (const it of items) {
+    const qty = Number(it.qty ?? 0);
+    if (!it.itemCode) return { status: 400, body: { error: 'invalid_line', message: 'Every line needs an item.' } };
+    if (!Number.isInteger(qty) || qty <= 0) return { status: 400, body: { error: 'invalid_line', message: `${String(it.itemCode)}: qty must be a whole number above 0.` } };
+  }
 
+  const offItems = items.filter(takesDsOff);
+  if (offItems.length > 0) {
+    const offNos = offItems.map((it) => batchOf(it) ?? '');
+    const { data: offTags, error: offErr } = await db.from('dead_stock_tags', companyScope(c)).select('ds_no, source_batch_no, status').in('ds_no', offNos);
+    if (offErr) return { status: 500, body: { error: 'ds_check_failed', reason: offErr.message } };
+    const byNo = new Map((offTags as Array<{ ds_no: string; source_batch_no: string | null; status: string }>).map((t) => [t.ds_no, t]));
+    const bad = offItems.find((it) => {
+      const t = byNo.get(batchOf(it) ?? '');
+      return !t || t.status !== 'ACTIVE' || !t.source_batch_no || t.source_batch_no !== it.relabelTo || Number(it.qty) !== 1;
+    });
+    if (bad) return { status: 400, body: { error: 'ds_off_invalid', message: `${String(batchOf(bad))}: a DS number can only go back to the batch it was given from, one piece at a time.` } };
+  }
+
+  const dsIndex = new Map<number, number>();
+  let ds: { sources: Array<Array<string | null>>; numbers: string[][]; slots: DsSlot[][]; bulk: boolean[] } | null = null;
+  const dsItems = items.map((it, i) => ({ it, i })).filter(({ it }) => givesDs(it));
+  if (dsItems.length > 0) {
+    dsItems.forEach(({ i }, k) => dsIndex.set(i, k));
+    const sb = db.unscoped('library hand-off: planDsRelabel and mintDsNumbers filter every read by the companyId passed beside it');
+    const plan = await planDsRelabel(sb, c, createCo.companyId, fromWarehouseId, dsItems.map(({ it }) => ({
+      item_code: String(it.itemCode), variant_key: (it.variantKey as string | undefined) ?? '', qty: Number(it.qty), batch_no: batchOf(it),
+      split: typeof it.splitFrom === 'string' && it.splitFrom === batchOf(it) && isDsBatch(batchOf(it)),
+    })));
+    if (!plan.ok) return plan.heldBy ? { status: 400, body: { error: 'ds_held_by_order', soDocNo: plan.heldBy, message: plan.message } } : { status: 409, body: { error: 'ds_source_short', message: plan.message } };
+    let cats: Map<string, string | null>;
+    try {
+      cats = await loadDsCategories(sb, createCo.companyId, dsItems.map(({ it }) => String(it.itemCode)));
+    } catch (e) {
+      return { status: 500, body: { error: 'ds_check_failed', reason: e instanceof Error ? e.message : String(e) } };
+    }
+    const bulk = dsItems.map(({ it }) => isBulkDsCategory(cats.get(String(it.itemCode))));
+    const slotSources = plan.sources.map((src, k) => (bulk[k] ? bulkBuckets(src).map((b) => b.batch) : src));
+    const slots = planDsSlots(dsItems.map(({ it }, k) => ({ group: !bulk[k] && typeof it.setGroup === 'string' && it.setGroup.trim() ? it.setGroup.trim() : null, key: String(it.itemCode), qty: slotSources[k]!.length })));
+    let minted: string[];
+    try {
+      minted = await mintDsNumbers(sb, createCo.companyId, companyDocPrefix(c), slots.count);
+    } catch (e) {
+      return { status: 500, body: { error: 'ds_number_failed', message: e instanceof Error ? e.message : String(e) } };
+    }
+    ds = { sources: plan.sources, slots: slots.units, numbers: slots.units.map((us) => us.map((u) => minted[u.slot]!)), bulk };
+  }
+
+  const relabelOnly = fromWarehouseId === toWarehouseId;
   const headerInsert: Record<string, unknown> = {
     status:             'POSTED',
     posted_at:          new Date().toISOString(),
-    ack_required:       true,
-    needs_delivery:     needsDeliveryInput(body.needsDelivery),
+    ack_required:       !relabelOnly,
+    needs_delivery:     relabelOnly ? false : needsDeliveryInput(body.needsDelivery),
+    ds_relabel:         relabelOnly,
     from_warehouse_id:  fromWarehouseId,
     to_warehouse_id:    toWarehouseId,
     notes:              (body.notes as string | undefined) ?? null,
@@ -742,29 +831,64 @@ export async function createStockTransfer(
   }
   const header = headerData as unknown as { id: string; transfer_no: string; from_warehouse_id: string; to_warehouse_id: string };
 
-  const lineRows = items.map((it) => {
-    const qty = Math.max(0, Math.floor(Number(it.qty ?? 0)));
-    if (qty <= 0) throw new Error('qty must be > 0');
-    if (!it.itemCode) throw new Error('itemCode required per line');
-    return {
+  const lineRows: Array<{
+    stock_transfer_id: string; item_code: string; product_name: string | null; variant_key: string; qty: number;
+    notes: string | null; rack_id: string | null; batch_no?: string | null; strict_batch?: boolean; relabel_batch_no?: string;
+  }> = [];
+  const dsTags: DsTagInsert[] = [];
+  items.forEach((it, i) => {
+    const base = {
       stock_transfer_id: header.id,
       item_code: String(it.itemCode),
       product_name: (it.productName as string | undefined) ?? null,
       variant_key: (it.variantKey as string | undefined) ?? '',
-      qty,
       notes: (it.notes as string | undefined) ?? null,
       rack_id: rackOf(it),
-      ...(batchOf(it) ? { batch_no: batchOf(it) } : {}),
-      ...(it.strictBatch === true ? { strict_batch: true } : {}),
     };
+    if (takesDsOff(it)) {
+      lineRows.push({ ...base, qty: 1, batch_no: batchOf(it), strict_batch: true, relabel_batch_no: String(it.relabelTo) });
+      return;
+    }
+    if (!givesDs(it)) {
+      lineRows.push({
+        ...base, qty: Math.max(0, Math.floor(Number(it.qty ?? 0))),
+        ...(batchOf(it) ? { batch_no: batchOf(it) } : {}),
+        ...(it.strictBatch === true ? { strict_batch: true } : {}),
+      });
+      return;
+    }
+    const k = dsIndex.get(i)!;
+    if (ds?.bulk[k]) {
+      bulkBuckets(ds.sources[k]!).forEach((bucket, u) => {
+        const dsNo = ds!.numbers[k]![u]!;
+        lineRows.push({ ...base, qty: bucket.qty, batch_no: bucket.batch, strict_batch: true, relabel_batch_no: dsNo });
+        dsTags.push({
+          company_id: createCo.companyId, ds_no: dsNo, item_code: base.item_code, variant_key: base.variant_key, product_name: base.product_name,
+          warehouse_id: toWarehouseId, rack_id: base.rack_id, source_batch_no: bucket.batch, set_key: bucket.batch, set_seq: 1, set_size: 1, qty: bucket.qty,
+          source_doc_type: 'STOCK_TRANSFER', source_doc_id: header.id, source_doc_no: header.transfer_no, created_by: user.id,
+        });
+      });
+      return;
+    }
+    (ds?.sources[k] ?? []).forEach((src, u) => {
+      const dsNo = ds!.numbers[k]![u]!;
+      const slot = ds!.slots[k]![u]!;
+      lineRows.push({ ...base, qty: 1, batch_no: src, strict_batch: true, relabel_batch_no: dsNo });
+      dsTags.push({
+        company_id: createCo.companyId, ds_no: dsNo, item_code: base.item_code, variant_key: base.variant_key, product_name: base.product_name,
+        warehouse_id: toWarehouseId, rack_id: base.rack_id, source_batch_no: src, set_key: src, set_seq: slot.seq, set_size: slot.size,
+        source_doc_type: 'STOCK_TRANSFER', source_doc_id: header.id, source_doc_no: header.transfer_no, created_by: user.id,
+      });
+    });
   });
   const { error: lErr } = await db
     .from('stock_transfer_lines', companyScope(c)).insert(lineRows);
-  if (lErr) {
+  const tagErr = lErr ? null : await insertDsTags(db.unscoped('library hand-off: every tag row carries company_id = the active company, stamped above'), dsTags);
+  if (lErr || tagErr) {
     await db.from('stock_transfers', CENTRALISED(
       'the ROLLBACK of the header this handler inserted seconds ago: the id was minted here, is not caller-supplied, and cannot name another company\'s document — while a predicate WOULD strand the row whenever the active company is unresolved',
     )).delete().eq('id', header.id);
-    return { status: 500, body: { error: 'lines_insert_failed', reason: lErr.message } };
+    return { status: 500, body: { error: lErr ? 'lines_insert_failed' : 'ds_tags_insert_failed', reason: lErr?.message ?? tagErr } };
   }
 
   const movementErrors = await writeTransferMovements(db, header, user.id, activeCompanyId(c) ?? null, c);
@@ -777,6 +901,7 @@ export async function createStockTransfer(
     fieldChange('totalQty', null, lineRows.reduce((s, l) => s + l.qty, 0)),
     fieldChange('notes', null, (body.notes as string | undefined) ?? null),
     fieldChange('needsDelivery', null, needsDeliveryInput(body.needsDelivery)),
+    ...(dsTags.length ? [fieldChange('dsNumbers', null, [...new Set(dsTags.map((t) => t.ds_no))].join(', '))] : []),
   ]);
 
   if (movementErrors.length) {
@@ -785,6 +910,7 @@ export async function createStockTransfer(
     ))
       .update({ status: 'CANCELLED', cancelled_at: new Date().toISOString() })
       .eq('id', header.id);
+    if (dsTags.length) await voidDsTagsOf(db.unscoped('library hand-off: voidDsTagsOf filters by the companyId passed beside it'), createCo.companyId, header.id, 'Stock transfer auto-cancelled: its stock moves failed');
     await recordEntityAudit(db.unscoped(
       'library hand-off: the audit writer takes the raw client and is told the company explicitly as companyId',
     ), {
@@ -822,9 +948,11 @@ export async function createStockTransfer(
 
   const rackErrors = await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, header, lineRows, user.id);
 
+  await syncDsTagQty(db.unscoped('library hand-off: syncDsTagQty filters by the companyId passed beside it'), createCo.companyId, dsNumbersPutBack(lineRows));
   return { status: 201, body: {
     id: header.id,
     transferNo: header.transfer_no,
+    dsNumbers: [...new Set(dsTags.map((t) => t.ds_no))],
     rackErrors: rackErrors.length ? rackErrors : undefined,
   } };
 }
@@ -880,6 +1008,10 @@ stockTransfers.patch('/:id/cancel', async (c) => {
       'library hand-off: reverseMovements resolves the rows to reverse from this document id, which the company-scoped read above already proved is ours',
     ), 'STOCK_TRANSFER', id, user.id);
     const stillShort = !again.ok || again.failed > 0;
+    if (!stillShort) {
+      await voidDsTagsOf(db.unscoped('library hand-off: voidDsTagsOf filters by the companyId passed beside it'), co.companyId, id, `Stock transfer ${beforeTransfer?.transfer_no ?? id} cancelled`);
+      await putDsBack(c, co.companyId, id, beforeTransfer?.transfer_no ?? id);
+    }
     const rackErrors = beforeTransfer?.from_warehouse_id && beforeTransfer.to_warehouse_id
       ? await syncTransferRacks(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), co.companyId, { transfer_no: beforeTransfer.transfer_no, from_warehouse_id: beforeTransfer.from_warehouse_id, to_warehouse_id: beforeTransfer.to_warehouse_id }, [], user.id)
       : [];
@@ -933,6 +1065,8 @@ stockTransfers.patch('/:id/cancel', async (c) => {
     ]),
   });
 
+  const dsVoidError = revIncomplete ? null : await voidDsTagsOf(db.unscoped('library hand-off: voidDsTagsOf filters by the companyId passed beside it'), co.companyId, id, `Stock transfer ${beforeTransfer?.transfer_no ?? id} cancelled`);
+  const dsBackError = revIncomplete ? null : await putDsBack(c, co.companyId, id, beforeTransfer?.transfer_no ?? id);
   try {
     const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
     await recomputeAllocationAfterSave(db.unscoped(
@@ -945,6 +1079,7 @@ stockTransfers.patch('/:id/cancel', async (c) => {
     reversal: { reversed: rev.reversed, skipped: rev.skipped, failed: rev.failed },
     reversalErrors: revIncomplete ? [rev.reason ?? 'partial reversal'] : undefined,
     rackErrors: rackErrors.length ? rackErrors : undefined,
+    dsVoidError: dsVoidError ?? dsBackError ?? undefined,
   });
 });
 
