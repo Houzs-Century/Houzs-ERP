@@ -19,7 +19,7 @@
 // ----------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Building2, Plus, Settings2, Trash2 } from 'lucide-react';
+import { Plus, Settings2, Trash2 } from 'lucide-react';
 import {
   useRateCards, useRateCard, useRateCardMeta,
   useCreateRateCard, useUpdateRateCard, useDeleteRateCard,
@@ -74,7 +74,7 @@ export const DeliveryRateCards = ({ embedded = false }: {
 
   const actions = tab === 'cards' ? (
     <div className="flex flex-wrap gap-2.5">
-      <button type="button" className={BTN_QUIET} onClick={onCreateCompany}><Building2 {...ICON} />3PL Companies</button>
+      <button type="button" className={BTN_QUIET} onClick={onCreateCompany}><Plus {...ICON} />New 3PL Company</button>
       <button type="button" className={BTN_PRI} onClick={() => setCreating({ carrierCompanyId: null, name: null })}><Plus {...ICON} />New Card</button>
     </div>
   ) : null;
@@ -527,7 +527,7 @@ const CreateCardDrawer = ({ initialCarrierCompanyId, initialName, onClose, onCre
             ))}
           </div>
           <span className={HINT}>
-            {form.carrierCompanyId ? 'The card takes the company name. One card per company.' : 'Register 3PL companies with the 3PL Companies button.'}
+            {form.carrierCompanyId ? 'The card takes the company name. One card per company.' : 'Register 3PL companies with New 3PL Company.'}
           </span>
         </div>
         {!form.carrierCompanyId && (
