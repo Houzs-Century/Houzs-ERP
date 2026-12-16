@@ -2084,6 +2084,11 @@
       "check": "D1",
       "key": "CANCELLED,DRAFT,RECEIVED|backend/src/scm/lib/grn-scan-match.ts backend/src/scm/lib/unowned-incoming-cover.ts",
       "why": "TWO QUESTIONS: grn-scan-match PO_STATUS_WHY is the wording a scan shows for a PO it will not receive against; unowned-incoming-cover LIVE_PO_DEAD mirrors MRP's PO_DEAD_OR_FULLY_RECEIVED_SQL (a PO that brings no more stock). Same three states today by coincidence; a divergence changes a message, not the MRP cover, which is pinned to MRP by mrp.free-supply-matrix tests."
+    },
+    {
+      "check": "D1",
+      "key": "APPROVED,REJECTED,REQUESTED,WITHDRAWN|backend/src/scm/shared/product-request-amendment.ts frontend/src/pages/scm-v2/BackdateRequestQuickView.tsx",
+      "why": "TWO DIFFERENT ENUMS that share four words: scm.product_request_amendments.status (ticket 2990-0080, mig 20261216T1736) and scm.so_payment_backdate_requests.status drawn by BackdateRequestQuickView STATUS_TONE. Different tables, different flows; divergence costs a pill colour, never money or stock."
     }
   ]
 }

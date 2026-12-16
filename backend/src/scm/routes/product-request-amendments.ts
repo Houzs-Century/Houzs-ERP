@@ -215,9 +215,9 @@ async function raisePoAmendment(c: Ctx, companyId: number, poId: string, amd: Ro
     return { purchaseOrderItemId: op.itemId, changeType: op.qty !== Number(byId.get(op.itemId)?.qty) ? 'QTY' : 'PRICE', newQty: op.qty, newUnitPriceSen: op.unitPriceSen, oldSnapshot: old(op.itemId) };
   });
   const res = await createPoAmendment(c, { poId, reason: `From ${amd.amendment_no}`, lines });
-  const answer = (await res.json().catch(() => null)) as { amendment?: { id: string; amendment_no: string }; message?: string; reason?: string; error?: string } | null;
-  if (!res.ok || !answer?.amendment) {
-    return { refusal: { error: answer?.error ?? 'po_amendment_failed', message: `${po.po_number} could not be amended, so nothing was saved. ${answer?.message ?? answer?.reason ?? `The server answered ${res.status}.`}` } };
+  const answer = (await res.json()) as { amendment?: { id: string; amendment_no: string }; message?: string; reason?: string; error?: string };
+  if (!res.ok || !answer.amendment) {
+    return { refusal: { error: answer.error ?? 'po_amendment_failed', message: `${po.po_number} could not be amended, so nothing was saved. ${answer.message ?? answer.reason ?? `The server answered ${res.status}.`}` } };
   }
   return { id: answer.amendment.id, no: answer.amendment.amendment_no };
 }
