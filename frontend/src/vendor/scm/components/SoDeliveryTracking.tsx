@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { ChevronDown, Map as MapIcon, RefreshCw, X } from "lucide-react";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { LORRY_ICON_PX, LORRY_OFF_COLOR, lorryTopIconUrl } from "../lib/lorry-icon";
 import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
@@ -15,6 +17,7 @@ const TEAL = "rgb(22,105,95)";
 const AMBER = "rgb(161,106,46)";
 const BLUE = "#2563eb";
 const DRIVEN = "#9aa0a6";
+const MAX_FIT_ZOOM = 16;
 
 type Road = { legSeconds: number[]; meters: number; path: MapPoint[]; at: number };
 
@@ -113,14 +116,13 @@ function circle(fill: string, scale: number): google.maps.Symbol {
 
 function Overlay({ live, stale, route }: { live: LiveDo; stale: boolean; route: MapPoint[] }) {
   const map = useMap();
-  const fitted = useRef(false);
+  const fitted = useRef<"none" | "lorry" | "route">("none");
   useEffect(() => {
     if (!map || typeof google === "undefined") return;
     const objs: Array<{ setMap: (m: google.maps.Map | null) => void }> = [];
     const bounds = new google.maps.LatLngBounds();
     if (live.driven.length >= 2) {
       objs.push(new google.maps.Polyline({ path: live.driven, map, strokeColor: DRIVEN, strokeOpacity: 0.9, strokeWeight: 4, zIndex: 1 }));
-      for (const p of live.driven) bounds.extend(p);
     }
     if (route.length >= 2) {
       objs.push(new google.maps.Polyline({ path: route, map, strokeColor: BLUE, strokeOpacity: 0.85, strokeWeight: 4, zIndex: 2 }));
@@ -147,9 +149,11 @@ function Overlay({ live, stale, route }: { live: LiveDo; stale: boolean; route: 
         },
       }));
     }
-    if (!fitted.current && !bounds.isEmpty()) {
-      map.fitBounds(bounds, 36);
-      fitted.current = true;
+    const want = route.length >= 2 ? "route" : "lorry";
+    if (fitted.current !== "route" && fitted.current !== want && !bounds.isEmpty()) {
+      map.fitBounds(bounds, 48);
+      google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > MAX_FIT_ZOOM) map.setZoom(MAX_FIT_ZOOM); });
+      fitted.current = want;
     }
     return () => { for (const o of objs) o.setMap(null); };
   }, [map, live, stale, route]);
@@ -167,7 +171,7 @@ function Legend({ earlier }: { earlier: boolean }) {
   );
 }
 
-function Status({ live, stale, road, nowMs }: { live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number }) {
+function Status({ live, stale, road, nowMs, short }: { live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number; short: boolean }) {
   const label = <div className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-ink-muted">Estimated arrival</div>;
   const big = (t: string, muted = false) => <div className="mt-0.5 text-[24px] font-bold" style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{t}</div>;
   const posAge = live.position ? minutesSince(live.position.recordedAt, nowMs) : 0;
@@ -196,7 +200,7 @@ function Status({ live, stale, road, nowMs }: { live: LiveDo; stale: boolean; ro
     <div>
       {label}{big(aboutDuration(mins))}
       <div className="text-[13px] font-semibold text-ink-secondary">Around {fmtTime(road.data.at + mins * 60_000)} · {sub}</div>
-      <div className="text-[13px] text-ink-secondary">{body}</div>
+      {short ? null : <div className="text-[13px] text-ink-secondary">{body}</div>}
       <div className="mt-2 text-[12px] text-ink-muted">
         Road route in normal traffic, updated {minutesSince(new Date(road.data.at).toISOString(), nowMs)} min ago. Lorry position {posAge} min ago.
       </div>
@@ -224,25 +228,83 @@ function LiveBody({ d, live, nowMs }: { d: TrackedDo; live: LiveDo; nowMs: numbe
   );
 }
 
+const MAP_PARAM = "map";
+
+function useFullMap(doId: string): [boolean, () => void, () => void] {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isOpen = params.get(MAP_PARAM) === doId;
+  const open = () => {
+    const next = new URLSearchParams(params);
+    next.set(MAP_PARAM, doId);
+    navigate({ search: next.toString() }, { state: { mapOpenedHere: true } });
+  };
+  const close = () => {
+    if ((location.state as { mapOpenedHere?: boolean } | null)?.mapOpenedHere) { navigate(-1); return; }
+    const next = new URLSearchParams(params);
+    next.delete(MAP_PARAM);
+    navigate({ search: next.toString() }, { replace: true });
+  };
+  return [isOpen, open, close];
+}
+
+function LiveMap({ live, plate, stale, road, nowMs }: { live: LiveDo; plate: string | null; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number }) {
+  const center = live.position ? { lat: live.position.lat, lng: live.position.lng } : { lat: 3.139, lng: 101.6869 };
+  const age = live.position ? minutesSince(live.position.recordedAt, nowMs) : 0;
+  return (
+    <div className="relative h-full w-full">
+      <Map defaultCenter={center} defaultZoom={12} gestureHandling="greedy" disableDefaultUI keyboardShortcuts={false} style={{ width: "100%", height: "100%" }}>
+        <Overlay live={live} stale={stale} route={stale ? [] : road.data?.path ?? []} />
+      </Map>
+      {live.position ? (
+        <span className="absolute left-3 top-3 rounded-full border bg-white px-2 py-0.5 text-[11px] font-semibold" style={{ color: stale ? "rgb(65,69,57)" : TEAL, borderColor: stale ? "rgb(208,212,204)" : "rgb(170,205,199)" }}>
+          {stale ? `${age} min ago` : [plate, `${age} min ago`].filter(Boolean).join(" · ")}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function FullMap({ d, live, stale, road, nowMs, onClose }: { d: TrackedDo; live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number; onClose: () => void }) {
+  const crew = [d.lorry?.plate ? `Lorry ${d.lorry.plate}` : null, d.lorry?.driver ? `Driver ${d.lorry.driver}` : null].filter(Boolean).join(" · ");
+  return createPortal(
+    <div role="dialog" aria-label={`Map for ${d.doNumber ?? "DO"}`} className="fixed inset-0 z-[1000] flex flex-col bg-white">
+      <div className="flex h-16 flex-none items-center gap-2.5 border-b border-border px-3">
+        <button type="button" aria-label="Close map" onClick={onClose} className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-border bg-white"><X size={18} /></button>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2"><span className="text-[15px] font-bold text-ink">{d.doNumber ?? "DO"}</span><Chip k={chipOf(d)} /></div>
+          {crew ? <div className="truncate text-[12px] text-ink-muted">{crew}</div> : null}
+        </div>
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <LiveMap live={live} plate={d.lorry?.plate ?? null} stale={stale} road={road} nowMs={nowMs} />
+      </div>
+      <div className="relative -mt-4 flex-none rounded-t-2xl bg-white px-4 pb-4 pt-2.5" style={{ boxShadow: "0 -2px 12px rgba(0,0,0,0.12)", paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
+        <div className="mx-auto mb-2.5 h-1 w-9 rounded bg-border" />
+        <Status live={live} stale={stale} road={road} nowMs={nowMs} short />
+        <Legend earlier={!stale && live.earlier.length > 0} />
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function LiveInner({ d, live, stale, nowMs }: { d: TrackedDo; live: LiveDo; stale: boolean; nowMs: number }) {
   const road = useRoad(d, live, stale);
-  const center = live.position ? { lat: live.position.lat, lng: live.position.lng } : { lat: 3.139, lng: 101.6869 };
+  const [isFull, openFull, closeFull] = useFullMap(d.doId);
   return (
     <div className="flex flex-col gap-2.5">
-      <Status live={live} stale={stale} road={road} nowMs={nowMs} />
-      <div>
-      <div className="relative overflow-hidden rounded-md border border-border">
-        <Map defaultCenter={center} defaultZoom={12} gestureHandling="cooperative" disableDefaultUI keyboardShortcuts={false} style={{ width: "100%", height: 220 }}>
-          <Overlay live={live} stale={stale} route={stale ? [] : road.data?.path ?? []} />
-        </Map>
-        {stale && live.position ? (
-          <span className="absolute left-2 top-2 rounded-full border border-border bg-white px-2 py-0.5 text-[11px] font-semibold text-ink-secondary">
-            {minutesSince(live.position.recordedAt, nowMs)} min ago
-          </span>
-        ) : null}
-      </div>
-      <Legend earlier={live.earlier.length > 0} />
-      </div>
+      <Status live={live} stale={stale} road={road} nowMs={nowMs} short={false} />
+      <button
+        type="button"
+        onClick={openFull}
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border bg-white text-[14px] font-semibold"
+        style={{ borderColor: TEAL, color: TEAL }}
+      >
+        <MapIcon size={16} />Show map
+      </button>
+      {isFull ? <FullMap d={d} live={live} stale={stale} road={road} nowMs={nowMs} onClose={closeFull} /> : null}
     </div>
   );
 }
