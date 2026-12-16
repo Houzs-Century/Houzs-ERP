@@ -123,3 +123,9 @@ export function boardMapHeight(sideColumnPx: number | null): number {
   if (sideColumnPx == null) return BOARD_MAP.minPx;
   return Math.min(BOARD_MAP.maxPx, Math.max(BOARD_MAP.minPx, Math.round(sideColumnPx - BOARD_MAP.chromePx)));
 }
+
+/** What a non-order stop is called on the map: its kind and its document number, e.g. "Transfer · DP-2612-031"; never the internal row key. PURE. */
+export function jobTitleOf(doc: Pick<FleetDocRow, 'jobLabel' | 'codeLine'>): string | null {
+  const title = [doc.jobLabel, doc.codeLine].filter(Boolean).join(' · ');
+  return title || null;
+}
