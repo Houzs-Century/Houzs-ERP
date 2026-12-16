@@ -29,6 +29,56 @@ const pick = (r: Row, col: string): unknown => {
   return dot < 0 ? r[col] : (r[col.slice(0, dot)] as Row | null | undefined)?.[col.slice(dot + 1)];
 };
 
+/** One PostgREST read, as the egress counter in lib/rest-egress.ts would see it. */
+export interface FakeRead {
+  table: string;
+  cols: string;
+  rows: number;
+  bytes: number;
+}
+
+/* PostgREST sends only the columns asked for, and the fake's `tables` carry
+   whole rows, so a byte count taken off what the fake RETURNS would be the same
+   whatever the select list says — it would score a narrowed read as no cheaper.
+   `project` applies the select list the way the server does, so `reads` is a
+   faithful model of the response body: a plain name, `alias:col->key` /
+   `alias:col->>key` for a JSON member, `*` for the lot. An embed (`a:t(...)`)
+   is taken whole, which is all its own select list can be modelled as here. */
+const ARROW_SPEC = /^(?:(\w+):)?(\w+)->>?(\w+)$/;
+
+/* A select naming a JSON member (`build_key:variants->>buildKey`) is answered
+   with that member under its alias, not the whole column, so code reading the
+   alias sees what PostgREST would hand it. Everything else on the row is still
+   returned: the fake has never projected, and tightening that here would fail
+   suites that are arguing about something else. */
+const withArrowAliases = <T extends Row | null>(r: T, cols: string): T => {
+  if (!r || !cols.includes('->')) return r;
+  const out: Row = { ...r };
+  for (const spec of cols.split(',').map((s) => s.trim())) {
+    const m = spec.match(ARROW_SPEC);
+    if (m) out[m[1] ?? m[3]!] = (r[m[2]!] as Row | null | undefined)?.[m[3]!];
+  }
+  return out as T;
+};
+
+const project = (r: Row, cols: string): Row => {
+  const specs = cols.split(',').map((s) => s.trim()).filter(Boolean);
+  if (specs.length === 0 || specs.includes('*')) return r;
+  const out: Row = {};
+  for (const spec of specs) {
+    if (spec.includes('(')) { const a = spec.split(':')[0]!.split('(')[0]!.trim(); out[a] = r[a]; continue; }
+    const arrow = spec.match(ARROW_SPEC);
+    if (arrow) {
+      const [, alias, col, key] = arrow;
+      out[alias ?? key!] = (r[col!] as Row | null | undefined)?.[key!];
+      continue;
+    }
+    const name = spec.includes(':') ? spec.split(':')[0]!.trim() : spec;
+    out[name] = r[spec.includes(':') ? spec.split(':')[1]!.trim() : spec];
+  }
+  return out;
+};
+
 export function fakeSb(
   tables: Record<string, Row[]>,
   missing: Record<string, string[]> = {},
@@ -42,6 +92,7 @@ export function fakeSb(
      (docs/bugs/0447): pass whichever value the test is arguing about. */
   maxRows: number | null = null,
 ) {
+  const reads: FakeRead[] = [];
   const from = (table: string) => {
     const mintId = (n: number): string | number => (numericIdTables.includes(table) ? n : `row-${n}`);
     tables[table] ??= [];
@@ -57,6 +108,7 @@ export function fakeSb(
     let wantCount = false;
     let headOnly = false;
     let selectCalled = false;
+    let selectCols = '';
     let lastInserted: Row | null = null;
     let rangeFrom: number | null = null;
     let rangeTo: number | null = null;
@@ -149,9 +201,17 @@ export function fakeSb(
         updated = touched;
         return { data: null, error: null };
       }
+      const read = rows();
+      reads.push({
+        table,
+        cols: selectCols,
+        rows: read.length,
+        bytes: JSON.stringify(read.map((r) => project(r, selectCols))).length,
+      });
+      const body = read.map((r) => withArrowAliases(r, selectCols));
       return wantCount
-        ? { data: rows(), count: matched().length, error: null }
-        : { data: rows(), error: null };
+        ? { data: body, count: matched().length, error: null }
+        : { data: body, error: null };
     };
     const builder: any = {
       select(cols?: string, opts?: { count?: string; head?: boolean }) {
@@ -164,6 +224,7 @@ export function fakeSb(
           if (fk) embeds.push({ alias: alias!, target: target!, fk, inner: inner === 'inner' });
         }
         selectCalled = true;
+        selectCols = cols ?? '';
         return builder;
       },
       insert(payload: Row | Row[]) {
@@ -280,12 +341,12 @@ export function fakeSb(
         const settled = settle();
         if (settled.error) return { data: null, error: settled.error };
         if (updated) return { data: updated[0] ?? null, error: null };
-        return { data: lastInserted ?? rows()[0] ?? null, error: null };
+        return { data: lastInserted ?? withArrowAliases(rows()[0] ?? null, selectCols), error: null };
       },
       single: async () => {
         const settled = settle();
         if (settled.error) return { data: null, error: settled.error };
-        const row = lastInserted ?? rows()[0] ?? null;
+        const row = lastInserted ?? withArrowAliases(rows()[0] ?? null, selectCols);
         if (!row) {
           return { data: null, error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' } };
         }
@@ -310,6 +371,8 @@ export function fakeSb(
   const api: {
     from: (t: string) => any;
     tables: Record<string, Row[]>;
+    /** Every read this client answered, so a test can pin the bytes a handler pulls. */
+    reads: FakeRead[];
     schema: (s: string) => any;
     schemaCalls: string[];
     rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
@@ -318,6 +381,7 @@ export function fakeSb(
   } = {
     from,
     tables,
+    reads,
     schema: (s: string) => { schemaCalls.push(s); return api; },
     schemaCalls,
     rpcCalls,
