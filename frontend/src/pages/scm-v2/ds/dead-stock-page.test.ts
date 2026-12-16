@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupSofaSets, assignGroups, exportMatrix, rowQty, rackChangePlan } from './DeadExtraStock';
+import { groupSofaSets, assignGroups, exportMatrix, rowQty, rackChangePlan, shownCatTabs } from './DeadExtraStock';
 import { groupByDsNo } from '../../../mobile/MobileDeadStock';
 import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-stock-why-label';
 import { fillVariantLines } from './FillVariantDialog';
@@ -13,6 +13,12 @@ const piece = (over: Partial<DeadPiece>): DeadPiece => ({
 });
 
 describe('Dead & Extra Stock', () => {
+  it('keeps every category tab while loading, then hides empty ones except the open tab', () => {
+    const tabs = [{ value: 'sofa', n: 0 }, { value: 'bedframe', n: 0 }, { value: 'mattress', n: 3 }];
+    expect(shownCatTabs(tabs, 'bedframe', true).map((t) => t.value)).toEqual(['sofa', 'bedframe', 'mattress']);
+    expect(shownCatTabs(tabs, 'bedframe', false).map((t) => t.value)).toEqual(['bedframe', 'mattress']);
+  });
+
   it('numbers ticked pieces with one same-warehouse transfer per warehouse', () => {
     const g = assignGroups([piece({ key: 'a' }), piece({ key: 'b', warehouseId: 'W2' }), piece({ key: 'c', qty: 2 })], (k) => (k === 'a' ? 'rack-1' : null));
     expect(g.map((x) => x.warehouseId)).toEqual(['W1', 'W2']);
