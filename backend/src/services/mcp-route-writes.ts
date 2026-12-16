@@ -618,7 +618,7 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
       done: false,
       approvalList: deps.approvalsUrl(),
       summary: String(row.payload.summary ?? row.summary),
-      next: "This is high-risk, so it is NOT done and cannot be finished from this chat. It is on the person's approval list in the ERP: tell them to open approvalList, check the before -> after and press Approve there (or Reject). It expires with the proposal (10 minutes). Do not call confirm_action for it again.",
+      next: "This is high-risk, so it is NOT done and cannot be finished from this chat. It is on the person's approval list in the ERP: tell them to open approvalList, check the before -> after and press Approve there (or Reject). It stays on that list for 24 hours. Do not call confirm_action for it again.",
     }),
     isError: false,
     status: 202,
