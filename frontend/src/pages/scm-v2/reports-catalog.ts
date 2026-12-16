@@ -40,7 +40,7 @@ export type ReportGroupId = 'statements' | 'owes' | 'sales' | 'events' | 'plan' 
 export type ReportId =
   | 'departments' | 'forecast' | 'pnlviews' | 'bs' | 'rp' | 'tb'
   | 'ar' | 'ap'
-  | 'collection' | 'fair' | 'products' | 'changes' | 'changesum' | 'sotodo'
+  | 'collection' | 'fair' | 'products' | 'ordercosts' | 'changes' | 'changesum' | 'sotodo'
   | 'events' | 'commission' | 'logistics'
   | 'dashboard'
   | 'je' | 'gl'
@@ -119,6 +119,8 @@ export const REPORT_CATALOG: readonly ReportItem[] = [
   },
   // Every product the month sold, ranked by gross profit after its share of the gifts (owner 2026-10-05).
   tabItem('products', 'sales'),
+  // The orders of a product that costs a %: Finance types the real cost, line by line (owner 2026-12-16).
+  tabItem('ordercosts', 'sales'),
   // Every product change on a sales order: did the selling change cover the cost change? By month (owner 2026-11-23).
   tabItem('changes', 'sales'),
   // The same changes added up P&L-style, by month and by salesperson (owner 2026-11-23: 类似 p&L).

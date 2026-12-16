@@ -66,7 +66,7 @@ describe('the report catalog', () => {
       'Statements', 'Who owes whom', 'Sales & collection', 'Events & logistics', 'Plan', 'Books', 'Audit',
     ]);
     expect(REPORT_CATALOG.map((r) => r.id)).toEqual([
-      'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'changes', 'changesum', 'sotodo',
+      'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'ordercosts', 'changes', 'changesum', 'sotodo',
       'events', 'commission', 'logistics', 'dashboard', 'je', 'gl', 'corrections',
     ]);
     /* One P&L, the Department P&L, with its three views (owner 2026-12-04: the Overall P&L moved under it, its Forecast with it). */

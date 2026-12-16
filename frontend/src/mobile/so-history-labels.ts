@@ -15,7 +15,7 @@ export const HIST_FIELD_LABEL: Record<string, string> = {
   itemCode: "Item", itemGroup: "Group", description: "Description",
   description2: "Description 2", uom: "UOM", qty: "Qty",
   unitPriceSen: "Unit price", discountSen: "Discount",
-  unitCostSen: "Unit cost", totalSen: "Line total", lineCount: "Lines",
+  unitCostSen: "Unit cost", lineCostSen: "Line cost", totalSen: "Line total", lineCount: "Lines",
   localTotalSen: "Total", amountSen: "Amount", paidAt: "Paid on",
   method: "Method", merchantProvider: "Bank", installmentMonths: "Installment months",
   onlineType: "Online type", approvalCode: "Approval code",

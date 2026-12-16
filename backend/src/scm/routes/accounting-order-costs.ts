@@ -165,7 +165,8 @@ export const orderCostSaveHandler = async (c: Ctx): Promise<Response> => {
   if (!co.ok) return c.json(co.refusal, 409);
   const itemId = c.req.param('itemId') ?? '';
   if (!UUID_RE.test(itemId)) return c.json({ error: 'not_found', message: 'Which order line?' }, 404);
-  const body = (await c.req.json().catch(() => null)) as { costSen?: unknown } | null;
+  let body: { costSen?: unknown } | null;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const typed = body?.costSen;
   const costSen = typed === null ? null : typedCostSenOf(typed);
   if (typed !== null && (costSen == null || costSen > MAX_COST_SEN)) {
