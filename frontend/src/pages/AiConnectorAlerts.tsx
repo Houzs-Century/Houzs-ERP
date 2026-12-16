@@ -115,3 +115,43 @@ export function AiConnectorAlerts() {
     </div>
   );
 }
+
+export type WeeklyReportView = { full: boolean; reports: { weekStart: string; createdAt: string; full: boolean; text: string }[] };
+
+/** The weekly AI report: the admin reads the full text (last 8 weeks), everyone else the numbers of the newest week. */
+export function AiConnectorWeeklyReport() {
+  const [data, setData] = useState<WeeklyReportView | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [pick, setPick] = useState(0);
+  useEffect(() => {
+    const ctl = new AbortController();
+    void api
+      .get<WeeklyReportView>("/api/mcp-admin/me/weekly-report", { signal: ctl.signal })
+      .then(setData)
+      .catch((e: unknown) => {
+        if (!ctl.signal.aborted) setErr(e instanceof Error ? e.message : String(e));
+      });
+    return () => ctl.abort();
+  }, []);
+  if (err) return <p className="text-sm text-err">Could not load the weekly report: {err}</p>;
+  if (!data) return null;
+  const r = data.reports.at(pick);
+  return (
+    <section className={CARD} aria-labelledby="ai-weekly-report">
+      <div className="flex flex-wrap items-center gap-3 px-4 pt-4 sm:px-5">
+        <h2 id="ai-weekly-report" className="text-sm font-semibold text-ink">Weekly AI report</h2>
+        {data.reports.length > 1 && (
+          <select aria-label="Week" className="h-8 rounded-lg border border-border bg-surface px-2 text-sm text-ink" value={pick} onChange={(e) => setPick(Number(e.target.value))}>
+            {data.reports.map((x, i) => (
+              <option key={x.weekStart} value={i}>
+                Week of {x.weekStart}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <p className="px-4 pb-2 text-[13px] text-ink-secondary sm:px-5">Built every Monday morning for the week before. Counts only: no question is kept. Never emailed.</p>
+      {r ? <pre className="whitespace-pre-wrap border-t border-border px-4 py-3 font-sans text-[13px] text-ink sm:px-5">{r.text}</pre> : <p className="border-t border-border px-4 py-3 text-[13px] text-ink-secondary sm:px-5">No report yet. The first one is built on the next Monday.</p>}
+    </section>
+  );
+}
