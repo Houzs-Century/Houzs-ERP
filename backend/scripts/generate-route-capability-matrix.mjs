@@ -362,6 +362,67 @@ if (!scmRootRegistration) throw new Error("Root SCM router registration was not 
 const scm = registrations(scmIndex, scmRootRegistration.prefix);
 const scmRootMountLine = scmRootRegistration.line;
 const allRegistrations = [...root.registrations, ...scm.registrations];
+
+/* A mounted route file that mounts another router of its own: `<router>.route("/x", imported)`
+   (routes/mcpAdmin.ts mounts its four work-area routers that way). Followed to any depth, so the
+   sub-router's routes are inventoried under the parent's prefix. */
+function subRegistrations(parent) {
+  const parsed = parseCached(parent.filePath);
+  const routerName = parent.exportName === "default" ? defaultExportName(parsed) : parent.exportName;
+  const imports = importMap(parsed);
+  const found = [];
+  const uses = [];
+  function collect(node) {
+    if (
+      ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "use" && ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === routerName
+    ) {
+      const first = node.arguments[0] && literalText(node.arguments[0]);
+      uses.push({
+        line: parsed.source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+        gate: gateFromArgs(first == null ? [...node.arguments] : node.arguments.slice(1), parsed.source),
+      });
+    }
+    ts.forEachChild(node, collect);
+  }
+  collect(parsed.source);
+  function visit(node) {
+    if (
+      ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "route" && ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === routerName
+    ) {
+      const first = node.arguments[0] && literalText(node.arguments[0]);
+      const router = node.arguments[1] && ts.isIdentifier(node.arguments[1]) ? node.arguments[1].text : null;
+      const imported = router ? imports.get(router) : null;
+      const line = parsed.source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+      if (first == null || !imported?.filePath) {
+        throw new Error(`Unresolved sub-router mount ${relativeFile(parsed.filePath)}:${line}: ${printCompact(node, parsed.source)}`);
+      }
+      found.push({
+        key: `${path.normalize(imported.filePath)}::${router}`,
+        filePath: path.normalize(imported.filePath),
+        importName: router,
+        exportName: imported.exportName,
+        prefix: normalizePath(parent.prefix, first),
+        line: parent.line,
+        inheritedGate: [parent.inheritedGate ?? "", ...uses.filter((u) => u.line < line).map((u) => u.gate)].filter(Boolean).join(" + "),
+        subRouter: true,
+      });
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(parsed.source);
+  return found;
+}
+for (let i = 0; i < allRegistrations.length; i++) {
+  const parent = allRegistrations[i];
+  if (!parent.filePath.includes(`${path.sep}routes${path.sep}`)) continue;
+  for (const child of subRegistrations(parent)) {
+    if (!allRegistrations.some((r) => r.key === child.key && r.prefix === child.prefix)) allRegistrations.push(child);
+  }
+}
 const registrationsByFile = new Map();
 for (const registration of allRegistrations) {
   const list = registrationsByFile.get(registration.filePath) ?? [];
@@ -457,6 +518,7 @@ function emitRows({ source, node, method, routePaths, router, registrationsForRo
       const inHandlerGuard = handlerGuard(node.arguments.at(-1), source.source);
       const appliesTo = (entry) => entry.prefix === "*" || pathHasPrefix(routePath, entry.prefix.replace(/\/\*$/, ""));
       const localGate = [
+        { gate: registration.inheritedGate ?? "" },
         ...fileUses.filter((entry) => entry.line < gateLine && entry.router === router && appliesTo(entry)),
         ...innerUses.filter(appliesTo),
       ]
@@ -658,7 +720,7 @@ if (unusedManualRoutes.length > 0) {
 
 const routeDirectoryMarker = `${path.sep}routes${path.sep}`;
 const uncoveredRegistrations = allRegistrations.filter((entry) =>
-  entry.filePath.includes(routeDirectoryMarker) && !coveredRegistrations.has(entry.key)
+  entry.filePath.includes(routeDirectoryMarker) && !coveredRegistrations.has(entry.key) && !entry.subRouter
 );
 if (uncoveredRegistrations.length > 0) {
   const details = uncoveredRegistrations
