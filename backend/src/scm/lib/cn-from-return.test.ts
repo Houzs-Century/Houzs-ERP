@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { checkReturnLines, creditNoteHold, isIssuedInvoice, lineCapSen, pickInvoice, priceReturnLines, returnCreditState, type InvoiceLineIn, type ReturnLineIn } from './cn-from-return';
+import {
+  checkReturnLines, creditNoteHold, isIssuedInvoice, lineCapSen, loadReturnCredit, pickInvoice, priceReturnLines, returnCreditState,
+  type InvoiceLineIn, type ReturnLineIn,
+} from './cn-from-return';
+import { fakeSb as fakeDb } from './fake-postgrest';
 
 const R1: ReturnLineIn = { id: 'r1', do_item_id: 'd1', item_code: 'BED-Q', description: 'Queen bed', qty_returned: 2 };
 const R2: ReturnLineIn = { id: 'r2', do_item_id: 'd2', item_code: 'PIL', description: 'Pillow', qty_returned: 1 };
@@ -120,5 +124,30 @@ describe('creditNoteHold', () => {
   });
   it('refuses when it cannot read, never reads a failure as nothing credited', async () => {
     expect((await creditNoteHold(fakeSb(tables, 'acc_credit_notes'), 7, [{ itemId: 'r1', qty: 0 }]))?.status).toBe(503);
+  });
+});
+
+describe('loadReturnCredit', () => {
+  const note = (id: string, status: string, over: Record<string, unknown> = {}) => ({ company_id: 7, id, note_number: `CN-${id}`, status, total_sen: 90000, ...over });
+  const tables = (notes: Array<Record<string, unknown>>) => ({
+    delivery_returns: [{ company_id: 7, id: 'dr-1', return_number: 'DR-1', status: 'RECEIVED', delivery_order_id: 'do-1', do_doc_no: 'DO-1', debtor_name: 'A' }],
+    delivery_return_items: [{ company_id: 7, delivery_return_id: 'dr-1', created_at: '2026-12-18T00:00:00Z', ...R1 }],
+    sales_invoice_items: [{ company_id: 7, id: 'sl-1', ...SI[0] }],
+    sales_invoices: [{ company_id: 7, id: 'si-a', invoice_number: 'SI-1', so_doc_no: 'SO-1', status: 'SENT' }],
+    acc_credit_note_lines: notes.map((n, i) => ({ company_id: n.company_id, id: `nl-${i}`, note_id: n.id, delivery_return_item_id: 'r1', qty: 1 })),
+    acc_credit_notes: notes,
+  });
+
+  it('names the notes someone cancelled apart from the live ones, whose units alone count', async () => {
+    const r = await loadReturnCredit(fakeDb(tables([note('n2', 'CANCELLED'), note('n1', 'CANCELLED'), note('n3', 'POSTED')])), 7, 'dr-1', null);
+    expect(r.ok && r.value).toMatchObject({
+      state: 'AWAITING', cancelledNotes: [{ id: 'n1', note_number: 'CN-n1' }, { id: 'n2', note_number: 'CN-n2' }],
+      notes: [{ id: 'n3', status: 'POSTED' }], lines: [{ creditedQty: 1, remainingQty: 1 }],
+    });
+  });
+
+  it('has none while nothing was cancelled, nor another company\'s', async () => {
+    const r = await loadReturnCredit(fakeDb(tables([note('n3', 'POSTED'), note('n8', 'CANCELLED', { company_id: 8 })])), 7, 'dr-1', null);
+    expect(r.ok && r.value.cancelledNotes).toEqual([]);
   });
 });
