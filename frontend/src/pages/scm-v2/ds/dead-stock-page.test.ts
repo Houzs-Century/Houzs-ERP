@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupSofaSets, assignGroups, exportMatrix, rowQty } from './DeadExtraStock';
+import { groupSofaSets, assignGroups, exportMatrix, rowQty, rackChangePlan } from './DeadExtraStock';
 import { groupByDsNo } from '../../../mobile/MobileDeadStock';
 import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-stock-why-label';
 import { fillVariantLines } from './FillVariantDialog';
@@ -18,6 +18,16 @@ describe('Dead & Extra Stock', () => {
     expect(g.map((x) => x.warehouseId)).toEqual(['W1', 'W2']);
     expect(g[0]!.items).toHaveLength(2);
     expect(g[0]!.items[0]).toMatchObject({ giveDs: true, batchNo: 'HC-PO-1', rackId: 'rack-1', qty: 1 });
+  });
+
+  it('Change rack takes ticked pieces with no DS number too: they get one in the same save, costless ones are left out', () => {
+    const tag = { dsNo: 'HC-DS001', setSeq: 1, warehouseId: 'W1', warehouseCode: 'BALAKONG', onHand: 1 } as unknown as DsTag;
+    const shipped = { dsNo: 'HC-DS002', setSeq: 1, warehouseId: 'W1', warehouseCode: 'BALAKONG', onHand: 0 } as unknown as DsTag;
+    const plan = rackChangePlan([tag, shipped], [piece({ key: 'a' }), piece({ key: 'b', warehouseId: 'W2', warehouseCode: 'PENANG' }), piece({ key: 'c', unitCostSen: 0 })]);
+    expect(plan.count).toBe(3);
+    expect(plan.noCost).toBe(1);
+    expect(plan.warehouses.map((w) => [w.warehouseCode, w.dsNos, w.pieces.map((p) => p.key)])).toEqual([['BALAKONG', ['HC-DS001'], ['a']], ['PENANG', [], ['b']]]);
+    expect(rackChangePlan([], []).count).toBe(0);
   });
 
   it('exports the rows on screen with values in ringgit', () => {
