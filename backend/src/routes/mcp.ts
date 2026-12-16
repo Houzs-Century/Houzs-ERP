@@ -1168,13 +1168,14 @@ const APPROVAL_CLIENT_ID = "erp-approval";
  * action ONCE as that person, through a connector token minted for this click and revoked after it, with the
  * same switch, permission and stale-record checks as any confirm. The audit row says via ai-connector.
  */
-export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string): Promise<{ ok: boolean; status: number; text: string }> {
+export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<{ ok: boolean; status: number; text: string }> {
   const db = k.env.DB;
-  if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
+  const owner = forOwner ?? userId;
+  if ((await confirmedLastDay(db, owner)) > MAX_CONFIRMED_PER_DAY) {
     await finishPendingAction(db, row.id, "failed", "daily limit");
     return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
   }
-  if (!row.tokenId || !(await connectionLive(db, row.tokenId, userId))) {
+  if (!row.tokenId || !(await connectionLive(db, row.tokenId, owner))) {
     await finishPendingAction(db, row.id, "failed", "connection revoked");
     return { ok: false, status: 403, text: "Not done: the AI app that proposed this was disconnected. Nothing was changed." };
   }
@@ -1189,7 +1190,7 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
       await finishPendingAction(db, row.id, "failed", "no connector access");
       return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
     }
-    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment);
+    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment, forOwner);
     return { ok: !o.isError, status: o.status, text: o.text };
   } finally {
     await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);

@@ -101,3 +101,28 @@ describe("the Approve click (review 2026-12-15, nits)", () => {
     expect(seen.some((s) => /UPDATE mcp_tokens SET revoked_at/.test(s.sql))).toBe(false);
   });
 });
+
+describe("the Approve click of a stand-in (forOwner)", () => {
+  const row: PendingAction = { id: "mcpx_2", kind: "route", payload: { method: "PATCH", path: "/api/assr/42", body: { priority: "high" } }, summary: "PATCH /api/assr/42", tokenId: "mcpt_owner" };
+  const caller = (db: unknown) => ({ env: { DB: db }, origin: "https://erp.example.com" }) as unknown as Parameters<typeof runApprovedAction>[0];
+
+  it("the daily cap and the live AI connection are the owner's; the click's token is the stand-in's", async () => {
+    const seen: Seen[] = [];
+    const db = fakeDb(seen, (sql) => (/COUNT\(\*\)/.test(sql) ? { n: 1 } : /SELECT id FROM mcp_tokens WHERE id = \?/.test(sql) ? { id: "mcpt_owner" } : null));
+    await runApprovedAction(caller(db), 7, row, undefined, 41).catch(() => undefined);
+    const cap = seen.find((s) => /COUNT\(\*\) AS n FROM mcp_pending_actions/.test(s.sql));
+    expect(cap?.args[0]).toBe(41);
+    const live = seen.find((s) => /FROM mcp_tokens WHERE id = \? AND user_id = \? AND revoked_at IS NULL/.test(s.sql));
+    expect(live?.args.slice(0, 2)).toEqual(["mcpt_owner", 41]);
+    const minted = seen.find((s) => /INSERT INTO mcp_tokens/.test(s.sql));
+    expect(minted?.args[1]).toBe(7);
+  });
+
+  it("without forOwner nothing changes: all three are the person's own", async () => {
+    const seen: Seen[] = [];
+    const db = fakeDb(seen, (sql) => (/COUNT\(\*\)/.test(sql) ? { n: 1 } : /SELECT id FROM mcp_tokens WHERE id = \?/.test(sql) ? { id: "mcpt_owner" } : null));
+    await runApprovedAction(caller(db), 7, row).catch(() => undefined);
+    expect(seen.find((s) => /COUNT\(\*\) AS n FROM mcp_pending_actions/.test(s.sql))?.args[0]).toBe(7);
+    expect(seen.find((s) => /FROM mcp_tokens WHERE id = \? AND user_id = \?/.test(s.sql))?.args[1]).toBe(7);
+  });
+});

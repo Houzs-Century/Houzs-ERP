@@ -3,7 +3,8 @@ import { classifyPath, DATA_NOTICE, decodedPath, moneyKeyHidden, redactMoney, ty
 import { actionOutcome, TOOL_FAILED } from "./mcp-actions";
 import { routeOutcomeText } from "./mcp-route-writes";
 import { writeOutcome } from "./mcp-write-actions";
-import { AWAITING_APPROVAL, claimPendingAction, listAwaitingApproval, markAwaitingApproval, pruneUnusedClients, takeAwaitingApproval, UNUSED_CLIENT_DAYS } from "./mcp-store";
+import { PENDING_TTL_MS } from "./mcp-actions";
+import { AWAITING_APPROVAL, AWAITING_APPROVAL_TTL_MS, claimPendingAction, listAwaitingApproval, markAwaitingApproval, pruneUnusedClients, takeAwaitingApproval, UNUSED_CLIENT_DAYS } from "./mcp-store";
 
 const NONE = { finance: false, productCost: false, pay: false, priceRules: false };
 
@@ -116,10 +117,22 @@ describe("owner decision B 2026-12-14: a high-risk action is finished only from 
     expect(await takeAwaitingApproval(fakeDb([], null), "mcpx_1", 10, "approved")).toBeNull();
   });
 
+  it("a filed high-tier item gets 24 hours from the moment it is filed; filing again never extends it", async () => {
+    const seen: Seen[] = [];
+    const now = Date.parse("2026-12-17T02:00:00Z");
+    expect(await markAwaitingApproval(fakeDb(seen, { id: "mcpx_1" }), "mcpx_1", "tok", 9, now)).toBe(true);
+    expect(AWAITING_APPROVAL_TTL_MS).toBe(24 * 60 * 60 * 1000);
+    expect(seen[0].sql).toMatch(/SET expires_at = CASE WHEN outcome IS NULL THEN \? ELSE expires_at END/);
+    expect(seen[0].args[0]).toBe("2026-12-18T02:00:00.000Z");
+    expect(seen[0].args.at(-1)).toBe("2026-12-17T02:00:00.000Z");
+    expect(seen[0].sql).toMatch(/AND expires_at > \? AND \(outcome IS NULL OR outcome = 'awaiting_approval'\)/);
+    expect(PENDING_TTL_MS).toBe(10 * 60 * 1000);
+  });
+
   it("confirm_action only files the item (marks it waiting) and the list hides expired items", async () => {
     const seen: Seen[] = [];
     expect(await markAwaitingApproval(fakeDb(seen, { id: "mcpx_1" }), "mcpx_1", "tok", 9)).toBe(true);
-    expect(seen[0].sql).toMatch(/SET outcome = 'awaiting_approval'/);
+    expect(seen[0].sql).toMatch(/outcome = 'awaiting_approval'/);
     expect(seen[0].sql).not.toMatch(/used_at = /);
     await listAwaitingApproval(fakeDb(seen, null), 9);
     expect(seen[1].sql).toMatch(/user_id = \? AND used_at IS NULL AND expires_at > \? AND outcome = 'awaiting_approval'/);
