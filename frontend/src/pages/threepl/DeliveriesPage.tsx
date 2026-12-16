@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { threeplApi, ThreeplApiError, type DeliveryItem, type DeliveryJob } from "./api";
 
 export type Tone = "success" | "warning" | "error" | "neutral" | "accent";
@@ -188,6 +188,17 @@ export function DeliveriesPage({ onExpired }: { onExpired: () => void }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; bad: boolean } | null>(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const [viewWidth, setViewWidth] = useState(0);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const measure = () => setViewWidth(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [rows]);
 
   const load = useCallback(() => {
     setError(null);
@@ -254,7 +265,7 @@ export function DeliveriesPage({ onExpired }: { onExpired: () => void }) {
       ) : !rows ? (
         <div className="p-4 text-[13px] text-ink-muted">Loading deliveries</div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-surface">
+        <div ref={scroller} className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-surface">
           <table className="w-full min-w-[1500px] border-separate border-spacing-0">
             <thead><tr>{COLS.map((c) => <th key={c} className={TH}>{c}</th>)}</tr></thead>
             <tbody>
@@ -280,7 +291,7 @@ export function DeliveriesPage({ onExpired }: { onExpired: () => void }) {
                     <td className={`${TD} whitespace-nowrap`}>{j.driver ?? ""}</td>
                     <td className={TD}><Badge b={lastMileBadge(j)} /></td>
                   </tr>
-                  {open === j.key && <tr><td colSpan={COLS.length} className="border-b border-border bg-bg/40"><Expansion job={j} /></td></tr>}
+                  {open === j.key && <tr><td colSpan={COLS.length} className="border-b border-border bg-bg/40 p-0"><div className="sticky left-0" style={viewWidth ? { width: viewWidth } : undefined}><Expansion job={j} /></div></td></tr>}
                 </Fragment>
               ))}
             </tbody>
