@@ -1,4 +1,4 @@
-import { HIDDEN_MONEY, PAY_KEY, PRICE_RULE_KEY } from "./mcp-access";
+import { HIDDEN_MONEY, PAY_KEY, PRICE_RULE_KEY, PRODUCT_COST_KEY } from "./mcp-access";
 
 export { HIDDEN_MONEY };
 export const HIDDEN_MONEY_NOTE = `Amounts you have no access to show as "${HIDDEN_MONEY}" and are left out of every total.`;
@@ -34,7 +34,10 @@ export function maskedKeysIn(v: unknown, into: Set<string>, depth = 0): Set<stri
 /** The money families behind the keys redactMoney masked (credential keys name no family). */
 export function hiddenFamilies(maskedKeys: Iterable<string>): MoneyFamily[] {
   const out = new Set<MoneyFamily>();
-  for (const k of maskedKeys) for (const f of ["pay", "priceRules", "cost"] as const) if (FAMILY_KEY[f].test(k)) { out.add(f); break; }
+  for (const k of maskedKeys) {
+    const f = (["pay", "priceRules", "cost"] as const).find((x) => FAMILY_KEY[x].test(k)) ?? (PRODUCT_COST_KEY.test(k) ? "cost" : undefined);
+    if (f) out.add(f);
+  }
   return [...out];
 }
 

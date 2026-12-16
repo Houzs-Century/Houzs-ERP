@@ -100,7 +100,7 @@ export function redactSecrets(v: unknown): { value: unknown; removed: Set<string
 }
 
 export const PROFIT_KEY = /(margin|profit|gross_?pct|gp_?pct|markup)/i;
-export const PRODUCT_COST_KEY = /(unit_?cost|cost_?price|landed_?cost|avg_?cost|average_?cost|cost_?per_?unit|^total_?value_?sen$)/i;
+export const PRODUCT_COST_KEY = /(unit_?cost|cost_?price|landed_?cost|avg_?cost|average_?cost|cost_?per_?unit|^(total_?|on_?hand_?|owned_?|held_?|remaining_?)?value_?sen$|cogs)/i;
 export const ANY_COST_KEY = /cost/i;
 
 /** Salary, pay and commission fields: only for people who may see pay (owner security review 2026-12-14). */

@@ -20,6 +20,23 @@ describe("money a person may not see prints hidden (no access), never 0", () => 
     expect(maskHiddenMoney({ totalValueRm: 90, totalQty: 3 }, ["cost"]).value).toMatchObject({ totalValueRm: HIDDEN_MONEY, totalQty: 3 });
   });
 
+  it("a warehouse user (no product-cost or finance sight) gets every per-line stock value and COGS hidden", () => {
+    const valuation = { rows: [{ item_code: "ZZTEST-A", qty: 4, value_sen: 12000 }], total_value_sen: 12000 };
+    const analytics = { onHandValueSen: 50000, ownedValueSen: 40000, heldValueSen: 10000, cogsSen: 9000, trailingCogsSen: 27000, abc: { summary: { A: { skus: 2, valueSen: 30000 } } } };
+    const warehouse = NONE;
+    expect(redactMoney(valuation, warehouse).value).toEqual({ rows: [{ item_code: "ZZTEST-A", qty: 4, value_sen: HIDDEN_MONEY }], total_value_sen: HIDDEN_MONEY });
+    expect(redactMoney(analytics, warehouse).value).toEqual({
+      onHandValueSen: HIDDEN_MONEY,
+      ownedValueSen: HIDDEN_MONEY,
+      heldValueSen: HIDDEN_MONEY,
+      cogsSen: HIDDEN_MONEY,
+      trailingCogsSen: HIDDEN_MONEY,
+      abc: { summary: { A: { skus: 2, valueSen: HIDDEN_MONEY } } },
+    });
+    expect(redactMoney(analytics, { ...NONE, productCost: true }).value).toEqual(analytics);
+    expect(hiddenFamilies(["onHandValueSen", "value_sen"])).toEqual(["cost"]);
+  });
+
   it("names the families behind the masked keys, credential keys name none", () => {
     expect(hiddenFamilies(["unit_cost_sen", "margin_pct"]).sort()).toEqual(["cost"]);
     expect(hiddenFamilies(["basic_salary"])).toEqual(["pay"]);
