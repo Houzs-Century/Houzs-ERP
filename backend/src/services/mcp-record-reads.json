@@ -282,7 +282,11 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "rowScope": {
+    "kind": "salesCreator",
+    "col": "created_by"
+   }
   },
   "scan-jobs": {
    "db": "sb",
@@ -356,7 +360,11 @@
    "scope": "active",
    "perm": [
     "hr.ot.confirm"
-   ]
+   ],
+   "rowScope": {
+    "kind": "confirmerEmployees",
+    "col": "employee_id"
+   }
   },
   "hr-punch-corrections": {
    "db": "sql",
@@ -555,7 +563,11 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "rowScope": {
+    "kind": "projectCrew",
+    "col": "project_id"
+   }
   },
   "project-checklist-attachments": {
    "db": "sql",
@@ -563,7 +575,15 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "rowScope": {
+    "kind": "projectCrew",
+    "col": "item_id",
+    "via": {
+     "table": "project_checklist",
+     "fk": "project_id"
+    }
+   }
   },
   "project-contractors": {
    "db": "sql",
@@ -591,6 +611,10 @@
    "parent": {
     "table": "projects",
     "fk": "project_id"
+   },
+   "rowScope": {
+    "kind": "projectCrew",
+    "col": "project_id"
    }
   },
   "project-event-types": {
@@ -608,7 +632,11 @@
     "id"
    ],
    "scope": "active",
-   "check": "financeViewer"
+   "check": "financeViewer",
+   "rowScope": {
+    "kind": "projectCrew",
+    "col": "project_id"
+   }
   },
   "project-organizers": {
    "db": "sql",
@@ -624,7 +652,11 @@
    "cols": [
     "id"
    ],
-   "scope": "active"
+   "scope": "active",
+   "rowScope": {
+    "kind": "projectCrew",
+    "col": "project_id"
+   }
   },
   "project-stock-transfers": {
    "db": "sql",
@@ -636,6 +668,10 @@
    "parent": {
     "table": "projects",
     "fk": "project_id"
+   },
+   "rowScope": {
+    "kind": "projectCrew",
+    "col": "project_id"
    }
   },
   "project-venues": {

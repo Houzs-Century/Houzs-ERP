@@ -3,7 +3,9 @@ import type { AuthUser } from "./auth";
 import { hasPermission } from "./permissions";
 import { routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate } from "./mcp-route-catalog";
 import { gatesPass } from "./mcp-route-writes";
-import { financeHiddenForUser, isFinanceViewer, isProductCostViewer, isSalesDirectorUser } from "./pmsAccess";
+import { financeHiddenForUser, isDirectorUser, isFinanceViewer, isProductCostViewer, isSalesDirectorUser } from "./pmsAccess";
+import { scopedEmployeeIds } from "../routes/lib/hr-confirmer-scope";
+import { isCrewScopedUser } from "./projectGates";
 import { userCanWriteScmConfig } from "./positionPolicy";
 import { hasPositionCapability } from "./positionCapabilities";
 import { PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, redactMoney, type MoneySight } from "./mcp-access";
@@ -26,6 +28,17 @@ export type ReadTarget = {
   perm?: string[];
   check?: ReadCheck;
   selfOr?: { col: string; perm: string[] };
+  rowScope?: RowScope;
+};
+
+/** A row filter the screen's own list applies: an approver pinned to some employees, a salesperson's team, a crew member's events. */
+export type RowScope = { kind: "confirmerEmployees" | "salesCreator" | "projectCrew"; col: string; via?: { table: string; fk: string } };
+
+/** What a row filter needs to look up; the route wires the database. */
+export type RowScopeDeps = {
+  salesScopeIds: () => Promise<string[] | null>;
+  projectVia: (via: { table: string; fk: string }, id: unknown) => Promise<unknown>;
+  crewedOn: (projectId: number) => Promise<boolean>;
 };
 
 export type ReadSpec = ReadTarget | { variantParam: number; variants: Record<string, ReadTarget>; perm?: string[] };
@@ -95,6 +108,28 @@ export function rowOpenTo(user: AuthUser, selfOr: ReadTarget["selfOr"], row: Rec
   return row[selfOr.col] !== null && row[selfOr.col] !== undefined && Number(row[selfOr.col]) === user.id;
 }
 
+/** Does the row pass the same row filter the screen's list applies for this person? */
+export async function rowInScope(user: AuthUser, scope: RowScope | undefined, row: Record<string, unknown>, deps: RowScopeDeps): Promise<boolean> {
+  if (!scope || hasPermission(user.permissions_set, "*")) return true;
+  const value = row[scope.col];
+  if (scope.kind === "confirmerEmployees") {
+    const pinned = scopedEmployeeIds(user.id);
+    return !pinned || pinned.has(Number(value));
+  }
+  if (scope.kind === "salesCreator") {
+    const ids = await deps.salesScopeIds();
+    return !ids || ids.includes(String(value));
+  }
+  if (!isCrewScopedUser(user)) return true;
+  const projectId = Number(scope.via ? await deps.projectVia(scope.via, value) : value);
+  return Number.isInteger(projectId) && projectId > 0 && (await deps.crewedOn(projectId));
+}
+
+/** May this person see every salesperson's documents (the screens' canViewAllSales, on the real caller)? */
+export function seesAllSales(user: AuthUser): boolean {
+  return hasPermission(user.permissions_set, "scm.so.view_all") || isDirectorUser(user);
+}
+
 /** Which money, pay and price-rule fields this person may see in a record read (cost and margin only while costing is shown at all; product cost has its own cohort). */
 export function readSight(user: AuthUser, costingShown: boolean): MoneySight {
   const has = (keys: readonly string[]) => keys.some((k) => hasPermission(user.permissions_set, k));
@@ -110,10 +145,12 @@ export function stripForSight(row: Record<string, unknown>, sight: MoneySight): 
 export function specProblems(): string[] {
   const out: string[] = [];
   const check = (slug: string, t: ReadTarget) => {
-    for (const n of [t.table, ...t.cols, t.companyCol, t.ownerCol, t.parent?.table, t.parent?.fk, t.selfOr?.col]) if (n !== undefined && !IDENT.test(n)) out.push(`${slug}: ${n}`);
+    for (const n of [t.table, ...t.cols, t.companyCol, t.ownerCol, t.parent?.table, t.parent?.fk, t.selfOr?.col, t.rowScope?.col, t.rowScope?.via?.table, t.rowScope?.via?.fk]) if (n !== undefined && !IDENT.test(n)) out.push(`${slug}: ${n}`);
     if (t.scope === "owner" && !t.ownerCol) out.push(`${slug}: owner scope without ownerCol`);
     if (t.parent && t.db !== "sql") out.push(`${slug}: a parent check is only for sql readers`);
     if (t.check && !Object.prototype.hasOwnProperty.call(READ_CHECKS, t.check)) out.push(`${slug}: unknown check ${t.check}`);
+    if (t.rowScope?.kind === "salesCreator" && t.db !== "sb") out.push(`${slug}: the sales scope is only for supabase readers`);
+    if (t.rowScope?.via && t.db !== "sql") out.push(`${slug}: a row scope via another table is only for sql readers`);
   };
   for (const [slug, s] of Object.entries(RECORD_READS)) {
     if ("variants" in s) for (const [k, t] of Object.entries(s.variants)) check(`${slug}:${k}`, t);

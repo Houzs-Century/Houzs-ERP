@@ -9,7 +9,7 @@ import type { DocRead } from "./mcp-get-document";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
 import { bodyRefusal, confirmRouteAction, droppedRows, proposeRouteChange, typeFits, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
-import { companyListOpen, mayRead, RECORD_READ_BASE, RECORD_READS, resolveRead, specProblems, writesReadBy, type ReadTarget } from "./mcp-record-reads";
+import { companyListOpen, mayRead, RECORD_READ_BASE, RECORD_READS, resolveRead, rowInScope, specProblems, writesReadBy, type ReadTarget, type RowScopeDeps } from "./mcp-record-reads";
 import { EXPORT_ROUTES, runGetExport } from "./mcp-get-export";
 import GAPS from "../../scripts/mcp-write-gaps.json";
 
@@ -285,6 +285,59 @@ describe("GET /api/record-reads itself (review 2026-12-16)", () => {
     expect((await readApp(staff([]), [memo]).get("/api/record-reads/memos/3")).status).toBe(404);
     expect((await readApp(staff([], "HOUZS", { id: 77 }), [memo]).get("/api/record-reads/memos/3")).status).toBe(200);
     expect((await readApp(staff(["memos.manage"]), [memo]).get("/api/record-reads/memos/3")).status).toBe(200);
+  });
+});
+
+describe("a record read keeps to the rows the screen's list shows (re-review 2026-12-16)", () => {
+  const deps = (over: Partial<RowScopeDeps> = {}): RowScopeDeps => ({
+    salesScopeIds: async () => null,
+    projectVia: async () => 5,
+    crewedOn: async () => false,
+    ...over,
+  });
+  const spec = (slug: string) => RECORD_READS[slug] as ReadTarget;
+
+  it("an overtime approver pinned to some employees reads only their claims", async () => {
+    const scope = spec("hr-ot-claims").rowScope;
+    expect(scope).toEqual({ kind: "confirmerEmployees", col: "employee_id" });
+    const pinned = staff(["hr.ot.confirm"], "HOUZS", { id: 82 });
+    expect(await rowInScope(pinned, scope, { employee_id: 6 }, deps())).toBe(true);
+    expect(await rowInScope(pinned, scope, { employee_id: 7 }, deps())).toBe(false);
+    expect(await rowInScope(staff(["hr.ot.confirm"]), scope, { employee_id: 7 }, deps())).toBe(true);
+  });
+
+  it("a salesperson reads only their team's quotes", async () => {
+    const scope = spec("quotes").rowScope;
+    expect(scope).toEqual({ kind: "salesCreator", col: "created_by" });
+    const team = deps({ salesScopeIds: async () => ["st-me"] });
+    expect(await rowInScope(staff(["scm.access"]), scope, { created_by: "st-me" }, team)).toBe(true);
+    expect(await rowInScope(staff(["scm.access"]), scope, { created_by: "st-other" }, team)).toBe(false);
+    expect(await rowInScope(staff(["scm.access"]), scope, { created_by: "st-other" }, deps())).toBe(true);
+    expect(await rowInScope(staff(["*"]), scope, { created_by: "st-other" }, team)).toBe(true);
+  });
+
+  it("a crew member reads only the events they are crewed on; others are not crew-scoped", async () => {
+    const crew = staff(["projects.checklist.tick"], "HOUZS", { position_name: "Helper" });
+    const item = spec("project-checklist").rowScope;
+    expect(await rowInScope(crew, item, { project_id: 5 }, deps({ crewedOn: async (p) => p === 5 }))).toBe(true);
+    expect(await rowInScope(crew, item, { project_id: 6 }, deps({ crewedOn: async (p) => p === 5 }))).toBe(false);
+    expect(await rowInScope(staff(["projects.write"], "HOUZS", { position_name: "Helper" }), item, { project_id: 6 }, deps())).toBe(true);
+    const att = spec("project-checklist-attachments").rowScope;
+    expect(att?.via).toEqual({ table: "project_checklist", fk: "project_id" });
+    expect(await rowInScope(crew, att, { item_id: 11 }, deps({ projectVia: async () => 5, crewedOn: async (p) => p === 5 }))).toBe(true);
+    expect(await rowInScope(crew, att, { item_id: 12 }, deps({ projectVia: async () => null, crewedOn: async () => true }))).toBe(false);
+  });
+
+  it("the route refuses an overtime claim outside a pinned approver's employees", async () => {
+    const pinned = staff(["hr.ot.confirm"], "HOUZS", { id: 82 });
+    expect((await readApp(pinned, [{ id: 1, company_id: 1, employee_id: 7 }]).get("/api/record-reads/hr-ot-claims/1")).status).toBe(404);
+    expect((await readApp(pinned, [{ id: 1, company_id: 1, employee_id: 6 }]).get("/api/record-reads/hr-ot-claims/1")).status).toBe(200);
+  });
+
+  it("a new employee is not linked to a login through the AI", () => {
+    const create = WRITE_CATALOG.find((r) => r.method === "POST" && r.path === "/api/hr/employees") as CatalogRoute;
+    expect(create.body).not.toContain("userId");
+    expect(bodyRefusal(create, { userId: 5 })).not.toBeNull();
   });
 });
 

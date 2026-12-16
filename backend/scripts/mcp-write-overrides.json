@@ -5040,7 +5040,6 @@
     "taxChildReliefSen",
     "taxResidency",
     "tripNames",
-    "userId",
     "workPermitExpiry",
     "workingDaysPerMonth",
     "workingHoursPerDay"
@@ -5074,7 +5073,6 @@
     "taxChildReliefSen": "integer|null",
     "taxResidency": "string|null",
     "tripNames": "string",
-    "userId": "integer|null",
     "workPermitExpiry": "string",
     "workingDaysPerMonth": "number",
     "workingHoursPerDay": "number"

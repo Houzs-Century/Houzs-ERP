@@ -2,7 +2,10 @@ import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import { getSupabaseService } from "../db/supabase";
 import { activeCompanySql, allowedCompaniesSql, allowedCompanyIds, scopeToAllowedCompanies, scopeToCompany } from "../scm/lib/companyScope";
-import { companyListOpen, mayRead, readSight, resolveRead, rowOpenTo, stripForSight, type ReadTarget } from "../services/mcp-record-reads";
+import { companyListOpen, mayRead, readSight, resolveRead, rowInScope, rowOpenTo, seesAllSales, stripForSight, type ReadTarget, type RowScopeDeps } from "../services/mcp-record-reads";
+import { resolveSalesScopeIds } from "../scm/lib/salesScope";
+import { getUserPhasesOnProject } from "../services/projects";
+import type { AuthUser } from "../services/auth";
 import { isMcpInner, MCP_INNER_HEADER } from "../services/mcp-inner";
 import { isCostingDisplayEnabled } from "../scm/lib/costing-enabled";
 
@@ -56,6 +59,14 @@ async function readSql(c: Ctx, t: ReadTarget, keys: string[], userId: number): P
   return rows;
 }
 
+function scopeDeps(c: Ctx, user: AuthUser): RowScopeDeps {
+  return {
+    salesScopeIds: () => resolveSalesScopeIds(getSupabaseService(c.env, user.id), c.env, user.id, seesAllSales(user)),
+    projectVia: async (via, id) => (await c.env.DB.prepare(`SELECT ${via.fk} AS pid FROM ${via.table} WHERE id = ?`).bind(id).first<{ pid: unknown }>())?.pid,
+    crewedOn: async (projectId) => (await getUserPhasesOnProject(c.env, projectId, user.id, user.name)).length > 0,
+  };
+}
+
 async function read(c: Ctx) {
   if (!isMcpInner(c.req.header(MCP_INNER_HEADER))) return c.json({ error: "forbidden", message: "This page is only read by the AI Connector." }, 403);
   const user = c.get("user");
@@ -66,6 +77,7 @@ async function read(c: Ctx) {
   if (!mayRead(user, slug, hit.perm, hit.target.check)) return c.json({ error: "forbidden", message: "You may not open this record." }, 403);
   const rows = hit.target.db === "sb" ? await readSb(c, hit.target, hit.keys, user.id) : await readSql(c, hit.target, hit.keys, user.id);
   if (rows.length !== 1 || !rowOpenTo(user, hit.target.selfOr, rows[0])) return c.json(NOT_FOUND, 404);
+  if (!(await rowInScope(user, hit.target.rowScope, rows[0], scopeDeps(c, user)))) return c.json(NOT_FOUND, 404);
   return c.json(stripForSight(rows[0], readSight(user, isCostingDisplayEnabled(c.env))));
 }
 
