@@ -188,3 +188,64 @@ describe("bulk Approve / Reject", () => {
     expect(seen).toEqual([]);
   });
 });
+
+describe("hand-over routes: never through an AI token or a view-as session", () => {
+  it("start, stop, list, colleagues, the stand-in's list and decisions all refuse before reading anything", async () => {
+    const seen: Seen[] = [];
+    const call = (user: Record<string, unknown>, origin: string | undefined, method: string, path: string) => {
+      const app = new Hono();
+      app.use("*", async (c, next) => {
+        (c as unknown as { set(k: string, v: unknown): void }).set("user", user);
+        (c as unknown as { set(k: string, v: unknown): void }).set("sessionOrigin", origin);
+        await next();
+      });
+      app.route("/", approvalsRoutes);
+      const DB = { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ first: async () => (seen.push({ sql, args }), null), all: async () => (seen.push({ sql, args }), { results: [] }), run: async () => (seen.push({ sql, args }), {}) }) }) };
+      return app.request(path, { method, headers: { "content-type": "application/json" }, body: method === "POST" ? JSON.stringify({ delegateId: 7, until: "2026-12-20" }) : undefined }, { DB });
+    };
+    const routes: [string, string][] = [
+      ["GET", "/me/delegation"],
+      ["GET", "/me/delegation/colleagues?q=zz"],
+      ["POST", "/me/delegation"],
+      ["POST", "/me/delegation/mcpd_000000000000000000000000/stop"],
+      ["GET", "/me/approvals/delegated"],
+      ["POST", "/me/approvals/delegated/mcpx_a/approve"],
+      ["POST", "/me/approvals/delegated/mcpx_a/reject"],
+    ];
+    for (const [m, p] of routes) {
+      expect((await call(person, "mcp", m, p)).status, `${m} ${p} AI token`).toBe(403);
+      expect((await call({ ...person, impersonator: { id: 1 } }, undefined, m, p)).status, `${m} ${p} view-as`).toBe(403);
+    }
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("Everyone view routes: Super Admin, own login only", () => {
+  it("refuse an AI token, view-as, a connector admin without `*` and staff, before reading anything", async () => {
+    const seen: Seen[] = [];
+    const call = (user: Record<string, unknown>, origin: string | undefined, method: string, path: string) => {
+      const app = new Hono();
+      app.use("*", async (c, next) => {
+        (c as unknown as { set(k: string, v: unknown): void }).set("user", user);
+        (c as unknown as { set(k: string, v: unknown): void }).set("sessionOrigin", origin);
+        await next();
+      });
+      app.route("/", approvalsRoutes);
+      const DB = { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ first: async () => (seen.push({ sql, args }), null), all: async () => (seen.push({ sql, args }), { results: [] }), run: async () => (seen.push({ sql, args }), {}) }) }) };
+      return app.request(path, { method }, { DB });
+    };
+    const superAdmin = { ...person, permissions: ["*"], permissions_set: new Set(["*"]) };
+    const connectorAdmin = { ...person, permissions: ["ai_connector.manage"], permissions_set: new Set(["ai_connector.manage"]) };
+    for (const [m, p] of [
+      ["GET", "/me/approvals/everyone"],
+      ["POST", "/me/approvals/everyone/mcpx_a/stop"],
+    ] as const) {
+      expect((await call(superAdmin, "mcp", m, p)).status, `${m} ${p} AI token`).toBe(403);
+      expect((await call({ ...superAdmin, impersonator: { id: 1 } }, undefined, m, p)).status, `${m} ${p} view-as`).toBe(403);
+      expect((await call(connectorAdmin, undefined, m, p)).status, `${m} ${p} admin without *`).toBe(403);
+      expect((await call(person, undefined, m, p)).status, `${m} ${p} staff`).toBe(403);
+    }
+    expect(seen).toEqual([]);
+    expect((await call(superAdmin, undefined, "GET", "/me/approvals/everyone")).status).toBe(200);
+  });
+});
