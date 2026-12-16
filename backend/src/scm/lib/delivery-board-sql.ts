@@ -27,8 +27,8 @@ const LINKED_LIST = ['id', 'so_item_id', 'qty', 'parent_status', 'has_parent'] a
 const PO_NOS_LIST = ['cid', 'doc_no', 'po_id', 'po_number', 'status'] as const;
 const CREW_LIST = ['do_id', 'driver_1_id', 'driver_2_id', 'helper_1_id', 'helper_2_id', 'driver_1_name', 'driver_1_ic', 'driver_1_contact', 'driver_2_name', 'helper_1_name', 'helper_2_name', 'lorry_plate'] as const;
 export const DELIVERED_KEEP = new Set(['doc_no', 'company_id', 'status', 'customer_state', 'customer_country', 'customer_delivery_date', 'processing_date']);
-/** The header columns counts_only reads: state, region, dates and the AutoCount link. */
-export const SO_COUNT_LIST = ['doc_no', 'status', 'delivery_state', 'customer_state', 'customer_country', 'customer_delivery_date', 'amended_delivery_date', 'sales_exemption_expiry', 'processing_date', 'linked_ac_docno'] as const;
+/** The header columns counts_only reads: company and doc (the dining lookup), state, region, dates and the AutoCount link. */
+export const SO_COUNT_LIST = ['doc_no', 'company_id', 'status', 'delivery_state', 'customer_state', 'customer_country', 'customer_delivery_date', 'amended_delivery_date', 'sales_exemption_expiry', 'processing_date', 'linked_ac_docno'] as const;
 
 const asArray = (cols: readonly string[], alias: string) => `json_build_array(${cols.map((c) => `${alias}.${c}`).join(', ')})`;
 

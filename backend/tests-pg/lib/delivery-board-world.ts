@@ -4,7 +4,8 @@ import type { Row } from '../../src/scm/lib/fake-postgrest';
 /* The Delivery Planning board at production size, deterministic. Sized from the
    live board read on 16 Dec 2026 (bands 1-5, one company): 2,584 SO rows of which
    1,432 are status DELIVERED, plus 260 with no date at all (a guess: the live
-   head was twice this world's), 1,860 DOs, ~1,050 project legs, ~110 service-case
+   head was twice this world's), dining lines on one order in 23 (and a first
+   dining line on another), 1,860 DOs, ~1,050 project legs, ~110 service-case
    legs, ~120 DP jobs; text values as wide as the live rows. Today is 2026-11-10,
    the bands fixture's clock. */
 
@@ -118,6 +119,10 @@ export function deliveryBoardWorld(): Record<string, Row[]> {
     }
   }
   t.mfg_products = [...products.values()];
+  for (const l of t.mfg_sales_order_items!) {
+    const i = Number(String(l.doc_no).slice(-4));
+    if (i % 23 === 0 || (i % 23 === 7 && l.line_no === 1)) l.item_group = 'DINING';
+  }
   for (let i = 0; i < 260; i += 1) {
     const base = t.mfg_sales_orders![(i * 13) % 2584]!;
     t.mfg_sales_orders!.push({ ...base, doc_no: `HC-SO-UNDATED-${String(i).padStart(4, '0')}`, status: i % 3 ? 'CONFIRMED' : 'DELIVERED', customer_delivery_date: null, amended_delivery_date: null, processing_date: null });
