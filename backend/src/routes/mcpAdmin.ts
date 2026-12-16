@@ -41,7 +41,11 @@ const MODULE_COUNTS: Record<string, { normal: number; high: number; never: numbe
 );
 import { ALERT_THRESHOLDS, BRIEF_SETTINGS, DEFAULT_PREFS, parseBriefPrefs } from "../services/mcp-proactive";
 import { cronOrigin, getSubscription, recentTestBrief, saveSubscription, sendBriefFor, type Subscription } from "../services/mcp-proactive-run";
-import { callerOf, isMcpAdmin, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedAction } from "./mcp";
+import { callerOf, denyUnlessAdmin, isMcpAdmin, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedAction } from "./mcp";
+import { alertsRoutes } from "./mcpAdmin-alerts";
+import { approvalsRoutes } from "./mcpAdmin-approvals";
+import { qualityRoutes } from "./mcpAdmin-quality";
+import { writeRoutes } from "./mcpAdmin-write";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -49,10 +53,6 @@ const app = new Hono<HonoEnv>();
 const num = (r: Record<string, unknown>, k: string): number => Number(r[k] ?? 0);
 const s = (r: Record<string, unknown>, k: string): string => (r[k] === null || r[k] === undefined ? "" : String(r[k]));
 const iso = (v: unknown): string | null => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString() : String(v));
-
-function denyUnlessAdmin(c: Context<HonoEnv>): Response | null {
-  return isMcpAdmin(c.get("user")) ? null : c.json({ error: "Only the AI Connector admin can do that." }, 403);
-}
 
 const connectorUrl = (c: Context<HonoEnv>): string =>
   `${publicOrigin(c.req.header("x-forwarded-host"), (c.env as Env & { MCP_PUBLIC_ORIGIN?: string }).MCP_PUBLIC_ORIGIN || new URL(c.req.url).origin)}/api/mcp`;
@@ -467,5 +467,10 @@ app.post("/admin/leak-check", async (c) => {
   if (offset === 0) await audit(c, { action: "ai_connector.leak_check", entityType: "ai_connector", entityId: userId, summary: `Leak check run as ${u.name} over ${paths.length} endpoints` });
   return c.json({ person: u.name, position: u.position_name, total: paths.length, offset, next: offset + page.length, done: offset + page.length >= paths.length, rows });
 });
+
+app.route("/", writeRoutes);
+app.route("/", approvalsRoutes);
+app.route("/", alertsRoutes);
+app.route("/", qualityRoutes);
 
 export default app;
