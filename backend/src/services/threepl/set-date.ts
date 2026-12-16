@@ -74,7 +74,7 @@ export async function setDeliveryDate(
   if (!key) return { ok: false, status: 400, error: "Choose the delivery." };
   const job = (await listDeliveries(db, who)).find((j) => j.key === key);
   if (!job || !job.soDocNo) return { ok: false, status: 404, error: "Delivery not found." };
-  if (job.done) return { ok: false, status: 409, error: "This delivery is already delivered." };
+  if (job.done) return { ok: false, status: 409, error: "This delivery is marked delivered, so its date cannot change here." };
   const actorLabel = `${who.name} (${who.threeplName}, 3PL)`;
   let res: { status: number; body: unknown };
   try {

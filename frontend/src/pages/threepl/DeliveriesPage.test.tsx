@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { formatDate } from "../../lib/utils";
 import { DeliveriesPage, fmtDay, goodsOf, inTab, incomingOf, lastMileBadge, money, stockBadge } from "./DeliveriesPage";
 import type { DeliveryItem, DeliveryJob } from "./api";
 
@@ -19,7 +20,7 @@ const job = (over: Partial<DeliveryJob> = {}): DeliveryJob => ({
 
 describe("3PL deliveries page", () => {
   it("formats days, money and the goods", () => {
-    expect(fmtDay("2026-12-05")).toBe("5 Dec 2026");
+    expect(fmtDay("2026-12-05")).toBe(formatDate("2026-12-05"));
     expect(fmtDay(null)).toBe("");
     expect(money(150000)).toBe("RM 1,500.00");
     expect(goodsOf(job())).toBe("1 x Mattress (Queen)");
@@ -28,8 +29,8 @@ describe("3PL deliveries page", () => {
   it("tells whether the goods are in and when the rest is due", () => {
     expect(stockBadge(job()).label).toBe("Ready to deliver");
     const waiting = job({ items: [item({ stock: "PENDING", poEta: "2026-12-22", incoming: [{ po: "PO-1", eta: "2026-12-22" }] })] });
-    expect(stockBadge(waiting).label).toBe("Goods due 22 Dec 2026");
-    expect(incomingOf(waiting)).toBe("PO-1 ETA 22 Dec 2026");
+    expect(stockBadge(waiting).label).toBe(`Goods due ${formatDate("2026-12-22")}`);
+    expect(incomingOf(waiting)).toBe(`PO-1 ETA ${formatDate("2026-12-22")}`);
     expect(stockBadge(job({ items: [item({ stock: "PENDING" })] })).label).toBe("Not in stock yet");
   });
 
@@ -50,8 +51,10 @@ describe("3PL deliveries page", () => {
     });
     render(<DeliveriesPage onExpired={() => undefined} />);
     expect(await screen.findByText("DO-1")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Delivery date for DO-1"), { target: { value: "2026-12-30" } });
-    await waitFor(() => expect(screen.getByText("DO-1: delivery date set to 30 Dec 2026")).toBeTruthy());
+    const box = screen.getByLabelText("Delivery date for DO-1");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "20261230" } });
+    await waitFor(() => expect(screen.getByText(`DO-1: delivery date set to ${formatDate("2026-12-30")}`)).toBeTruthy());
     expect(calls.at(-1)).toEqual({ url: expect.stringContaining("/api/threepl/deliveries/date"), body: { key: "do-1", date: "2026-12-30" } });
   });
 });

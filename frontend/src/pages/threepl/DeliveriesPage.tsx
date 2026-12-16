@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatDate } from "../../lib/utils";
+import { DateField } from "../../vendor/scm/components/DateField";
 import { threeplApi, ThreeplApiError, type DeliveryItem, type DeliveryJob } from "./api";
 
 export type Tone = "success" | "warning" | "error" | "neutral" | "accent";
@@ -13,12 +15,9 @@ const TONE: Record<Tone, string> = {
   accent: "bg-accent-soft text-accent-ink",
 };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "2026-12-18" as "18 Dec 2026"; empty for nothing. */
+/** A day in the ERP's own date format; empty for nothing. */
 export function fmtDay(iso: string | null | undefined): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
-  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
+  return iso ? formatDate(iso) : "";
 }
 
 export const money = (sen: number | null): string =>
@@ -89,17 +88,16 @@ function DateCell({ job, onSave }: { job: DeliveryJob; onSave: (date: string) =>
   const day = dayOf(job);
   if (job.done) return <span className="font-semibold">{fmtDay(day) || "Not set"}</span>;
   return (
-    <input
-      type="date" value={day ?? ""} min={todayMyt()} disabled={busy} aria-label={`Delivery date for ${job.doNo}`}
-      onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
-      onChange={(e) => {
-        const v = e.target.value;
-        if (!v || v === day) return;
-        setBusy(true);
-        void onSave(v).finally(() => setBusy(false));
-      }}
-      className="h-8 w-[140px] rounded-md border border-border bg-surface px-2 text-[12.5px] font-semibold text-ink outline-none focus:border-primary disabled:opacity-60"
-    />
+    <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} className="w-[150px]">
+      <DateField
+        value={day ?? ""} min={todayMyt()} disabled={busy} aria-label={`Delivery date for ${job.doNo}`}
+        onChange={(v) => {
+          if (!v || v === day) return;
+          setBusy(true);
+          void onSave(v).finally(() => setBusy(false));
+        }}
+      />
+    </div>
   );
 }
 
@@ -195,6 +193,10 @@ export function DeliveriesPage({ onExpired }: { onExpired: () => void }) {
     if (!el) return;
     const measure = () => setViewWidth(el.clientWidth);
     measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();

@@ -1,3 +1,4 @@
+import { DO_ARRIVED_STATES } from "../../scm/shared/do-shipped-states";
 import { buildVariantSummary } from "../../scm/shared/variant-summary";
 import { normCategory, summariseReadiness, type ReadinessLine } from "../../scm/lib/so-readiness";
 import { derivePlanningState, type DeliveryState } from "../../scm/routes/delivery-planning";
@@ -6,7 +7,6 @@ import { todayMyt } from "../../scm/lib/my-time";
 import { bool, str, strOrNull, type Db, type Row } from "./db";
 import type { ThreeplUser } from "./session";
 
-const ARRIVED = ["SIGNED", "DELIVERED", "INVOICED"] as const;
 
 export interface DeliveryItem {
   code: string;
@@ -161,7 +161,7 @@ export function toJob(r: Row): DeliveryJob {
     arrivedAt: strOrNull(r.arrived_at),
     deliveredAt: strOrNull(r.delivered_at),
     proof: bool(r.proof),
-    done: (ARRIVED as readonly string[]).includes(status),
+    done: (DO_ARRIVED_STATES as readonly string[]).includes(status),
     items: [],
   };
 }

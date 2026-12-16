@@ -1,3 +1,5 @@
+import { correlatedFetch } from "../../lib/requestCorrelation";
+
 export interface Me {
   user: { id: number; name: string; email: string };
   threepl: { id: string; name: string };
@@ -63,7 +65,7 @@ const apiBase = (): string =>
 
 async function call<T>(method: "GET" | "POST", path: string, body: unknown): Promise<T> {
   const token = threeplToken.get();
-  const res = await fetch(`${apiBase()}/api/threepl${path}`, {
+  const res = await correlatedFetch(`${apiBase()}/api/threepl${path}`, {
     method,
     headers: {
       ...(body === null ? {} : { "Content-Type": "application/json" }),

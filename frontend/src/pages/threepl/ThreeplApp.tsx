@@ -234,7 +234,7 @@ export function ThreeplApp() {
 
   const signedIn = (m: Me) => { setMe(m); setState("in"); navigate("/3pl", { replace: true }); };
   const signOut = async () => {
-    await threeplApi.signOut().catch(() => undefined);
+    await threeplApi.signOut().catch((e: unknown) => { console.warn("[3pl] sign out did not reach the server:", e instanceof Error ? e.message : e); });
     threeplToken.clear();
     setMe(null);
     setState("out");

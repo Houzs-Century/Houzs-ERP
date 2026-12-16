@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button } from '@2990s/design-system';
 import { KeyRound, Mail, Plus, Copy } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { formatDateTime } from '../../lib/utils';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
@@ -20,11 +21,7 @@ type LinkOut = { person: ThreeplPerson; expiresAt: string; setupUrl: string; mai
 const INPUT = 'h-9 w-full rounded-md border border-border bg-surface px-3 text-[12.5px] text-ink outline-none placeholder:text-ink-muted focus:border-primary';
 const ICON = { size: 13, strokeWidth: 2 } as const;
 
-const when = (iso: string | null): string => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? d.toLocaleString('en-MY', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-};
+const when = (iso: string | null): string => (iso ? formatDateTime(iso) : '');
 
 /** Who can sign in at /3pl for this 3PL company: invite, new link, disable or enable. */
 export function ThreeplLoginPanel({ threeplId, threeplName, defaultName, defaultEmail }: {
