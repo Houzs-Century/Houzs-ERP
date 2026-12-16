@@ -11,6 +11,8 @@
 // as RM (2 dp).
 // ---------------------------------------------------------------------------
 
+import { HIDDEN_MONEY } from "./mcp-access";
+
 type Obj = Record<string, unknown>;
 
 const num = (v: unknown): number => {
@@ -138,6 +140,7 @@ export function summariseSales(w: Window, cur: unknown, prev: unknown, analysis:
   const rows = arr(c.rows);
   const s = obj(c.summary);
   const sales = num(s.total_amount_sen);
+  const margin: number | typeof HIDDEN_MONEY | undefined = typeof s.margin_pct === "number" ? s.margin_pct : s.margin_pct === HIDDEN_MONEY ? HIDDEN_MONEY : undefined;
   const p = obj(prev);
   const ps = obj(p.summary);
   const prevSales = num(ps.total_amount_sen);
@@ -166,7 +169,7 @@ export function summariseSales(w: Window, cur: unknown, prev: unknown, analysis:
     salesRm: rm(sales),
     productSalesRm: rm(s.total_selling_sen),
     serviceRm: rm(s.total_service_rev_sen),
-    ...(typeof s.margin_pct === "number" ? { goodsMarginPct: s.margin_pct } : {}),
+    ...(margin === undefined ? {} : { goodsMarginPct: margin }),
     outstandingBalanceRm: rm(s.total_balance_sen),
     ordersBelowDeposit: num(s.below_deposit_count),
     depositsByTenderRm: { cash: rm(tender.Cash), merchant: rm(tender.Merchant), installment: rm(tender.Installment), online: rm(tender.Online) },

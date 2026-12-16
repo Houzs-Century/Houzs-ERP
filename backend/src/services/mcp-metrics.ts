@@ -290,9 +290,42 @@ const STOP = new Set([
 const terms = (s: string): string[] => [...new Set(s.toLowerCase().replace(/[^a-z0-9& ]+/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w)))];
 const stem = (w: string) => w.replace(/(ies|es|s)$/, "");
 
-/** Registered metrics a question names, best first (a match needs half of its meaningful words; rarer words weigh more); null = no meaningful words. */
+const ZH_TERMS: [RegExp, string][] = [
+  [/逾期采购订?单|过期采购订?单/g, " overdue purchase orders "],
+  [/逾期销售订?单|逾期订单/g, " overdue sales orders "],
+  [/采购订?单/g, " purchase orders "],
+  [/销售订?单/g, " sales orders "],
+  [/逾期|过期/g, " overdue "],
+  [/毛利率/g, " gross margin "],
+  [/毛利/g, " gross profit "],
+  [/净利润?|利润/g, " net profit "],
+  [/营业额|营收|销售额|销售|卖了/g, " sales "],
+  [/应收(账款|帐款)?|客户欠/g, " receivables "],
+  [/应付(账款|帐款)?|欠供应商/g, " payables "],
+  [/送货单|交货单/g, " delivery orders "],
+  [/送货|交货/g, " deliveries "],
+  [/库存/g, " stock "],
+  [/售后|投诉/g, " service cases "],
+];
+
+export type Unit = "count" | "money" | "percent";
+/** A metric's unit: RM (label "(RM)", id _rm), % (label "(%)", id _pct), else a count. */
+export const unitOf = (m: Metric): Unit => (/\(RM\)/.test(m.label) || /_rm$/.test(m.id) ? "money" : /\(%\)/.test(m.label) || /_pct$/.test(m.id) ? "percent" : "count");
+/** The units a question asks for, read before any word is dropped: how many / number / count; RM / value / amount; % / margin / rate. Empty = no unit asked. */
+export function questionUnits(question: string): Set<Unit> {
+  const u = new Set<Unit>();
+  if (/\bhow many\b|\bnumber of\b|\bno\. of\b|\bcount\b|多少个|几张|几个|几单|几位|几间|几次/i.test(question)) u.add("count");
+  if (/\brm\b|\bringgit\b|\bvalue\b|\bamount\b|\bhow much\b|金额|多少钱|的钱|销售额|营业额|营收/i.test(question)) u.add("money");
+  if (/%|\bpct\b|\bpercent(age)?\b|\bmargins?\b|\bratios?\b|率/i.test(question)) u.add("percent");
+  return u;
+}
+
+/** Registered metrics a question names, best first (a match needs half of its meaningful words; rarer words weigh more). A unit the question asks for (how many / RM / %) keeps only metrics in that unit; two units at once is no one figure. null = no meaningful words. */
 export function matchMetrics(question: string): Metric[] | null {
-  const q = terms(question).map(stem);
+  const en = ZH_TERMS.reduce((t, [re, w]) => t.replace(re, w), question);
+  const units = questionUnits(question);
+  if (units.size > 1) return [];
+  const q = terms(en).map(stem);
   if (!q.length) return null;
   const words = METRICS.map((m) => new Set(terms(`${m.label} ${m.id.replace(/[._]/g, " ")} ${(m.aliases ?? []).join(" ")}`).map(stem)));
   const weight = (w: string) => 1 / Math.max(1, words.filter((ws) => ws.has(w)).length);
@@ -300,6 +333,7 @@ export function matchMetrics(question: string): Metric[] | null {
     const hits = q.filter((w) => words[i].has(w));
     return { m, hit: hits.length, score: hits.reduce((s, w) => s + weight(w), 0) };
   })
+    .filter((x) => !units.size || units.has(unitOf(x.m)))
     .filter((x) => x.hit > 0 && x.hit / q.length >= 0.5)
     .sort((a, b) => b.score - a.score)
     .map((x) => x.m);
