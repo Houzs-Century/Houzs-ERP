@@ -748,7 +748,7 @@ export function AiConnector() {
         <div role="tabpanel" id="ai-panel-activity" aria-labelledby="ai-tab-activity" className="flex flex-col gap-4">
           <AiConnectorWeeklyReport />
           {isAdmin && ov && <AdminActivity ov={ov} />}
-          {isAdmin && <AiConnectorSlot area="quality" viewer={me} />}
+          <AiConnectorSlot area="quality" viewer={me} />
         </div>
       )}
 
