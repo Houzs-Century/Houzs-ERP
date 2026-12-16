@@ -94,6 +94,19 @@ describe('POST /from-sos: a live, joint stock-PO cover check (owner 2026-12-16)'
     expect(supply.map((s) => s.poNumber)).toEqual(['HC-PO-open']);
   });
 
+  test('a receipt on a PO raised for a variant the line no longer wants does not count against its new PO', async () => {
+    const BLUE = { fabricCode: 'BLUE' };
+    const supply = await supplyOf({
+      purchase_order_items: [
+        poRow('oldred', { so_item_id: 'chg', qty: 2, received_qty: 2, po: { po_number: 'HC-PO-oldred', status: 'RECEIVED', expected_at: null, purchase_location_id: 'KL', supplier_id: null } }),
+        poRow('newblue', { so_item_id: 'chg', qty: 2, variants: BLUE }),
+      ],
+      mfg_sales_order_items: [soRow('chg', { qty: 2, variants: BLUE })],
+      purchase_order_item_allocations: [],
+    });
+    expect(supply).toEqual([]);
+  });
+
   test('two picks are checked together: one stock-PO unit covers the queue-first line only', async () => {
     const supply = await supplyOf({ purchase_order_items: [poRow('free')], mfg_sales_order_items: [], purchase_order_item_allocations: [] });
     const cover = coverUnownedFromStockPos([line('late', '2027-02-01'), line('early', '2027-01-01')], supply);

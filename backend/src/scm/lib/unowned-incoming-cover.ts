@@ -1,6 +1,6 @@
 // company-scope-file: the one read here is pinned to the caller's company (purchase_order_item_allocations, mfg_sales_order_items).
 import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
-import { compareBindPriority, heldUnits, holdsSupply, incomingOwed, isDeadSoLine, loadSupplyHolders } from './hard-bound-batch-binding';
+import { compareBindPriority, heldUnits, holdsSupply, incomingOwed, isDeadSoLine, loadSupplyHolders, ownPoVariantMismatch } from './hard-bound-batch-binding';
 import { returnedBySoItemForMrp } from './mrp-returned';
 import { chunkIn } from './paginate-all';
 
@@ -197,7 +197,12 @@ export async function loadLiveStockPoSupply(
   const returned = await returnedBySoItemForMrp(sb, <Q>(q: Q): Q => (q as unknown as { eq: (c: string, v: number) => Q }).eq('company_id', companyId), new Set(linkedIds));
   const sliced = await loadSliceClaimedPoLines(sb, companyId, new Map(open.map((r): [string, string] => [String(r.id), vkOf(r)])));
   const receivedBy = new Map<string, number>();
-  for (const r of data) if (r.so_item_id) receivedBy.set(r.so_item_id, (receivedBy.get(r.so_item_id) ?? 0) + Number(r.received_qty ?? 0));
+  for (const r of data) {
+    if (!r.so_item_id || r.po?.status === 'CANCELLED') continue;
+    const h = holders.get(r.so_item_id);
+    if (h && ownPoVariantMismatch(vkOf(r), h.variantKey)) continue;
+    receivedBy.set(r.so_item_id, (receivedBy.get(r.so_item_id) ?? 0) + Number(r.received_qty ?? 0));
+  }
   const owedLeft = new Map<string, number>();
   const out: StockPoSupply[] = [];
   for (const r of open.sort((a, b) => String(a.delivery_date ?? a.po!.expected_at ?? '9999').localeCompare(String(b.delivery_date ?? b.po!.expected_at ?? '9999')))) {
