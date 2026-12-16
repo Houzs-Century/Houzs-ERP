@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { redactMoney } from "../src/services/mcp-access";
-import { metricDefinition, valueAt, withMetricsResult } from "../src/services/mcp-metrics";
+import { metricDefinition, withMetricsResult } from "../src/services/mcp-metrics";
 import { deliverySummaryReads, myToday, resolveWindow, salesSummaryReads } from "../src/services/mcp-quick";
 import { runRound3Tool, type R3Ctx, type R3Read } from "../src/services/mcp-round3";
 
@@ -81,6 +81,21 @@ export async function answerFor(c: Case): Promise<{ text: string; isError: boole
   }
   const o = withMetricsResult(c.tool, await runRound3Tool({ read, origin: "https://erp.zztest.invalid", userId: 900001, now }, c.tool, c.args), now);
   return { text: o.result.content[0].text, isError: !!o.result.isError, note: o.note };
+}
+
+const isPlainObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** The grader's own path walker (a.b.0.c, [key=value] picks an array item), so a change to production code cannot move the grading. */
+export function valueAt(body: unknown, path: string): unknown {
+  let cur: unknown = body;
+  for (const step of path.match(/\[[^\]]*\]|[^.]+/g) ?? []) {
+    if (cur === undefined || cur === null) return undefined;
+    const sel = /^\[(\w+)=(.*)\]$/.exec(step);
+    if (sel) cur = Array.isArray(cur) ? cur.find((x) => isPlainObj(x) && String(x[sel[1]]) === sel[2]) : undefined;
+    else if (/^\d+$/.test(step)) cur = Array.isArray(cur) ? cur[Number(step)] : undefined;
+    else cur = isPlainObj(cur) ? cur[step] : undefined;
+  }
+  return cur;
 }
 
 /** The value a check looks at: a path into the JSON answer, or the whole text for "$text". */

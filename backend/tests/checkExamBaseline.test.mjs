@@ -49,3 +49,10 @@ test("the baseline guard: lowering, changing or deleting a case, a seed value, a
   assert.equal(compareExam(gbase, { ...structuredClone(gbase), files: { "backend/tests/mcpGolden.ts": "a2", "backend/tests/mcpExam.test.ts": "b" } }).needsLabel.length, 1);
   assert.equal(compareExam(gbase, { ...structuredClone(gbase), files: { "backend/tests/mcpGolden.ts": "a" } }).needsLabel.length, 1);
 });
+
+test("the grader walks answer paths with its own code, not production's", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./mcpGolden.ts", import.meta.url), "utf8");
+  expect(src).toMatch(/export function valueAt\(/);
+  expect(src).not.toMatch(/import\s*\{[^}]*\bvalueAt\b[^}]*\}\s*from\s*"\.\.\/src\//);
+});
