@@ -5,6 +5,7 @@ import type { AuthUser } from "./auth";
 import { myAlertsAnswer, myAlertsWith, visibleFor } from "./mcp-alerts-run";
 import type { AlertItem } from "./mcp-alerts";
 import type { SlotDeps } from "./mcp-tool-slots";
+import type { ReadIn } from "./mcp-proactive-run";
 import { alertsRoutes, ALERTS_RUN_HEADER } from "../routes/mcpAdmin-alerts";
 
 type Row = Record<string, unknown>;
@@ -12,16 +13,17 @@ type Row = Record<string, unknown>;
 const item = (o: Partial<AlertItem> = {}): AlertItem => ({ type: "so_overdue", id: "ZZTEST-SO-1", companyId: 1, ref: "ZZTEST-SO-1", status: "CONFIRMED@2026-12-01", party: "ZZTEST Customer", days: 5, detail: "d", api: "/api/scm/mfg-sales-orders/ZZTEST-SO-1", page: "/scm/sales-orders/ZZTEST-SO-1", to: [7], ...o });
 const ok = { ok: true as const, status: 200, value: {} };
 const no = { ok: false as const, status: 404, message: "not found", note: "", target: "" };
+const OUT = { text: "", isError: false, status: 200, note: "", target: "" };
 
 describe("visibleFor (as the person)", () => {
   it("drops another company's documents without reading them, and any document that does not read as the person", async () => {
     const reads: string[] = [];
-    const read = async (p: string, _q: unknown, company: string | null) => {
+    const read: ReadIn = async (p, _q, company) => {
       reads.push(`${p}@${company}`);
-      return p.endsWith("HIDDEN") ? no : ok;
+      return p.endsWith("HIDDEN") ? no : { ...ok, removed: [], target: p };
     };
     const items = [item(), item({ id: "B", api: "/x/B", companyId: 2 }), item({ id: "C", api: "/x/HIDDEN" }), item({ id: "D", api: "/x/D" })];
-    const r = await visibleFor(7, items, 1, new Map([[7, new Set([1])]]), read as never);
+    const r = await visibleFor(7, items, 1, new Map([[7, new Set([1])]]), read);
     expect(r.send.map((i) => i.id)).toEqual(["ZZTEST-SO-1"]);
     expect(r).toMatchObject({ deferred: 1, hidden: 2 });
     expect(reads).toEqual(["/api/scm/mfg-sales-orders/ZZTEST-SO-1@1", "/x/HIDDEN@1", "/x/D@1"]);
@@ -71,7 +73,7 @@ describe("my_alerts", () => {
   });
 
   it("is unavailable until the connector offers the read-only SQL hook, and numbers placeholders when it does", async () => {
-    const base = { ...deps(async () => ok), propose: async () => ({}) as never, proposeUpload: async () => ({}) as never } as SlotDeps;
+    const base = { ...deps(async () => ok), propose: async () => OUT, proposeUpload: async () => OUT } as SlotDeps;
     expect((await myAlertsAnswer(base)).isError).toBe(true);
     const texts: string[] = [];
     await myAlertsAnswer({ ...base, sqlRead: async (t: string) => (texts.push(t), []) });
