@@ -1,7 +1,6 @@
 {
   "note": "Open (normal / high) write routes the AI cannot use yet, with why. Shrink it: catalogue the body in mcp-write-overrides.json and give the route a before-reader. tests/mcpWriteCatalog.test.mjs fails on a gap not listed here and on a listed route that is no longer a gap.",
   "routes": {
-    "PATCH /api/mail-center/addresses/:id": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
     "PATCH /api/mail-center/labels/:id": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
     "POST /api/mail-center/mail-host/:id/confirm": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
     "POST /api/mail-center/messages/:id/ack": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",

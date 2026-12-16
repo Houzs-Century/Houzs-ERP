@@ -106,12 +106,14 @@ describe("independent review of #6516 (2026-12-15)", () => {
     expect(tierFor(normal, { status: "closed" })).toMatchObject({ tier: "high" });
   });
 
-  it("6. access changes outside admin are high, and a grant is refused in every module", () => {
+  it("6. access changes outside admin: mailbox scope and mailbox addresses are never (review 2026-12-17), a showroom move is high, and a grant is refused in every module", () => {
     for (const [m, p] of [
       ["PUT", "/api/mail-center/scope-departments"],
+      ["PUT", "/api/mail-center/scope-level"],
+      ["POST", "/api/mail-center/addresses"],
       ["PATCH", "/api/mail-center/addresses/:id"],
-      ["PATCH", "/api/scm/staff/by-user/:userId/showroom"],
-    ] as const) expect(tierOf(m, p)).toBe("high");
+    ] as const) expect(`${p} ${tierOf(m, p)}`).toBe(`${p} never`);
+    expect(tierOf("PATCH", "/api/scm/staff/by-user/:userId/showroom")).toBe("high");
     const thread = routeOf("PATCH", "/api/mail-center/threads/:id");
     expect(tierFor(thread, { assignedToUserId: 3 }).tier).toBe("normal");
     expect(tierFor({ ...thread, body: ["assignedUserId"] }, { assignedUserId: 3 }).tier).toBe("high");
@@ -563,26 +565,25 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
   const base: Docs = { "/api/roles": ROLES, "/api/roles/page-access": PAGES, "/api/users": MEMBERS };
   const manager = () => admin(["users.manage", "users.read", "roles.read", "roles.manage", "scm.sales.read", "scm.procurement.read"], { page_access: { sales: "full", purchasing: "partial" } as AuthUser["page_access"], scope_to_pic: false });
 
-  it("roles, permissions and access are never (hard rule, review 2026-12-17); invite resends stay high; password, 2FA, sign-in, impersonation and every DELETE stay never", () => {
+  it("roles, permissions, access, invites and their resends are never (hard rule, review 2026-12-17); password, 2FA, sign-in, impersonation and every DELETE stay never", () => {
     for (const [m, p] of [["POST", "/api/users/invite"], ["PATCH", "/api/users/:id"], ["PUT", "/api/users/:id/brands"], ["PUT", "/api/users/:id/companies"], ["POST", "/api/roles"], ["PATCH", "/api/roles/:id"], ["PATCH", "/api/roles/:id/page-access"], ["POST", "/api/assr/:id{[0-9]+}/access"], ["POST", "/api/mail-center/access"]] as const) {
       expect(routeOf(m, p).tier, p).toBe("never");
     }
-    for (const [m, p] of [["POST", "/api/users/invitations/:id/resend"], ["POST", "/api/users/:id/resend-invite"]] as const) expect(routeOf(m, p).tier, p).toBe("high");
+    for (const [m, p] of [["POST", "/api/users/invitations/:id/resend"], ["POST", "/api/users/:id/resend-invite"], ["POST", "/api/projects/:id/team"], ["POST", "/api/hr/employees/bulk-link"], ["POST", "/api/pos-admin/cashiers"]] as const) expect(routeOf(m, p).tier, p).toBe("never");
     for (const [m, p] of [["POST", "/api/users/:id/reset-password"], ["POST", "/api/users/:id/require-password-change"], ["POST", "/api/users/:id/totp/disable"], ["POST", "/api/users/:id/impersonate"], ["POST", "/api/auth/accept-invite"], ["DELETE", "/api/users/:id"], ["DELETE", "/api/roles/:id"], ["DELETE", "/api/users/invitations/:id"]] as const) {
       expect(tierOf(m, p), p).toBe("never");
     }
   });
 
-  it("a resend names who gets the link; the approver's grants are checked at confirm too", async () => {
+  it("a resend is refused at propose and never reaches the ERP approval list", async () => {
     const docs: Docs = { ...base, "/api/users/invitations": { invitations: [{ id: 5, email: "pending@houzs.test", role_id: 2, invite_url: "https://erp/invite/SECRET" }] } };
     const rows: PendingAction[] = [];
-    expect((await propose(as(manager(), docs, rows), "POST", "/api/users/invitations/5/resend")).isError).toBe(false);
-    const summary = String(rows[0].payload.summary);
-    expect(summary).toMatch(/Emails the invitation link again to pending@houzs.test \(role Sales\)/);
-    expect(JSON.stringify(rows[0].payload)).not.toContain("SECRET");
-    expect((await propose(as(manager(), docs), "POST", "/api/users/21/resend-invite")).isError).toBe(false);
-    const weaker = admin(["users.manage", "users.read", "roles.read"]);
-    expect((await confirmRouteAction(as(weaker, docs), rows[0], "erp-approval", true)).text).toMatch(/access you do not hold/);
+    for (const path of ["/api/users/invitations/5/resend", "/api/users/21/resend-invite"]) {
+      const out = await propose(as(manager(), docs, rows), "POST", path);
+      expect(out.isError, path).toBe(true);
+      expect(out.text).not.toContain("SECRET");
+    }
+    expect(rows).toEqual([]);
   });
 
 });

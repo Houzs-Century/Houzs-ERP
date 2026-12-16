@@ -355,14 +355,18 @@
    "reason": "deletes the month's imported trip rows before inserting the new ones (review 2026-12-15)"
   },
   "PUT /api/mail-center/scope-departments": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "never",
+   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)"
   },
   "PATCH /api/pos-admin/cashiers/:id": {
    "tier": "never",
    "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
   },
   "POST /api/pos-admin/cashiers": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "never",
+   "reason": "a POS cashier is a login with a PIN: no account creation through the AI (review 2026-12-17)"
   },
   "PATCH /api/sales/entries/:id": {
    "replacesRows": true,
@@ -1858,15 +1862,15 @@
    ]
   },
   "POST /api/users/invitations/:id/resend": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "an account invite: no account creation or invites through the AI (owner rule, review 2026-12-17)",
    "body": [],
    "before": "/api/users/invitations",
    "review": "invite-resend"
   },
   "POST /api/users/:id/resend-invite": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "an account invite: no account creation or invites through the AI (owner rule, review 2026-12-17)",
    "body": [],
    "before": "/api/users",
    "review": "member-resend"
@@ -7161,6 +7165,26 @@
   "POST /api/mail-center/access": {
    "tier": "never",
    "reason": "grants a person a mailbox: access, never through the AI (hard rule, review 2026-12-17)"
+  },
+  "PUT /api/mail-center/scope-level": {
+   "tier": "never",
+   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)"
+  },
+  "POST /api/projects/:id/team": {
+   "tier": "never",
+   "reason": "adds a person to a project team: membership, never through the AI (review 2026-12-17)"
+  },
+  "POST /api/mail-center/addresses": {
+   "tier": "never",
+   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)"
+  },
+  "PATCH /api/mail-center/addresses/:id": {
+   "tier": "never",
+   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)"
+  },
+  "POST /api/hr/employees/bulk-link": {
+   "tier": "never",
+   "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)"
   }
  }
 }
