@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
 import { app } from "../src/index";
 import { drainEmailOutbox } from "../src/services/email";
 import { backfillOutboundMessageIds, threadingHeaders } from "../src/lib/mail-threading";
@@ -64,8 +65,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await env.SESSION_CACHE.delete(`sess:${token}`);
-  await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(token).run();
+  await env.SESSION_CACHE.delete(`sess:${await storedTokenKey(token)}`);
+  await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token))).run();
   await env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(userId).run();
   await env.DB.prepare(`DELETE FROM roles WHERE id = ?`).bind(roleId).run();
 });
