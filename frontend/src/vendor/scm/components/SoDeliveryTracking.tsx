@@ -82,25 +82,28 @@ function useRoad(d: TrackedDo, live: LiveDo, stale: boolean) {
   const dest = live.customer;
   const via = live.earlier.map((e) => e.point).filter((p): p is MapPoint => !!p);
   return useQuery<Road>({
-    queryKey: ["so-live-lorries", "directions", d.doId],
+    queryKey: ["so-live-lorries", "road", d.doId],
     enabled: !!routes && !!pos && !!dest && !stale,
     refetchInterval: DIRECTIONS_POLL_MS,
     staleTime: DIRECTIONS_POLL_MS,
     gcTime: 0,
     retry: 1,
     queryFn: async () => {
-      const r = await new routes!.DirectionsService().route({
+      const { routes: found } = await routes!.Route.computeRoutes({
         origin: { lat: pos!.lat, lng: pos!.lng },
         destination: dest!,
-        waypoints: via.map((p) => ({ location: p, stopover: true })),
-        travelMode: google.maps.TravelMode.DRIVING,
+        intermediates: via.map((p) => ({ location: p })),
+        travelMode: "DRIVING",
+        routingPreference: "TRAFFIC_UNAWARE",
         region: "my",
+        fields: ["legs", "distanceMeters", "path"],
       });
-      const legs = r.routes[0]?.legs ?? [];
+      const route = found?.[0];
+      const legs = route?.legs ?? [];
       return {
-        legSeconds: legs.map((l) => l.duration?.value ?? 0),
-        meters: legs.reduce((a, l) => a + (l.distance?.value ?? 0), 0),
-        path: (r.routes[0]?.overview_path ?? []).map((p) => ({ lat: p.lat(), lng: p.lng() })),
+        legSeconds: legs.map((l) => Math.round((l.durationMillis ?? 0) / 1000)),
+        meters: route?.distanceMeters ?? 0,
+        path: (route?.path ?? []).map((p) => ({ lat: p.lat, lng: p.lng })),
         at: Date.now(),
       };
     },
