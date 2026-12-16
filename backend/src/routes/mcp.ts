@@ -92,6 +92,11 @@ import { isRouteTool, ROUTE_TOOLS, routeToolVisible, runRouteTool } from "../ser
 import { isReadExtraTool, READ_EXTRA_TOOLS, runReadExtra } from "../services/mcp-read-extra";
 import { gapsSinceArg, SINCE_PROP } from "../services/mcp-data-gaps";
 import { assrCustomerCopyPdf } from "../services/mcp-assr-pdf";
+import { registerApprovalTools } from "../services/mcp-tools-approvals";
+import { registerProactiveTools } from "../services/mcp-tools-proactive";
+import { registerQualityTools } from "../services/mcp-tools-quality";
+import { registerWriteTools } from "../services/mcp-tools-write";
+import { toolRegistry, type SlotDeps } from "../services/mcp-tool-slots";
 import { ROUTE_KIND } from "../services/mcp-inner";
 
 type HonoEnv = { Bindings: Env };
@@ -292,6 +297,13 @@ const PERIOD_PROPS = {
   to: { type: "string", description: "YYYY-MM-DD; with from, instead of period." },
   company: COMPANY_PARAM,
 };
+
+/** The tools the four work areas register (services/mcp-tools-*.ts), listed after the built-in tools. */
+export const TOOL_REGISTRY = toolRegistry();
+registerQualityTools(TOOL_REGISTRY, { area: "quality" });
+registerWriteTools(TOOL_REGISTRY, { area: "write" });
+registerApprovalTools(TOOL_REGISTRY, { area: "approvals" });
+registerProactiveTools(TOOL_REGISTRY, { area: "proactive" });
 
 export const MCP_TOOLS = [
   {
@@ -500,6 +512,7 @@ export const MCP_TOOLS = [
   ...HOWTO_TOOLS,
   ...SCREEN_TOOLS,
   SHOW_ME_TOOL,
+  ...TOOL_REGISTRY.tools,
 ];
 
 /** Who an in-process read runs for: the Worker env, its execution context and the public origin links are built on. */
@@ -1112,6 +1125,18 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
   };
 }
 
+function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, now: number): SlotDeps {
+  return {
+    user: id.user,
+    company,
+    origin: originOf(c),
+    today: myToday(),
+    now,
+    read: (p, q) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })),
+    route: routeDeps(c, id, token),
+  };
+}
+
 function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWriteDeps {
   return routeDepsAs(callerOf(c), id, token, (p, q, company) => readValue(c, token, p, q, company));
 }
@@ -1330,6 +1355,12 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       status = r.status;
       note = r.note;
       target = tag + r.target;
+    } else if (TOOL_REGISTRY.runnerOf(name)) {
+      const run = TOOL_REGISTRY.runnerOf(name) as NonNullable<ReturnType<typeof TOOL_REGISTRY.runnerOf>>;
+      const o = await run(slotDeps(c, id, token, company, t0), name, args);
+      result = text(o.text, o.isError);
+      ({ status, note } = o);
+      target = tag + o.target;
     } else {
       result = text(`Unknown tool: ${name}`, true);
       status = 400;
