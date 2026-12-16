@@ -23,6 +23,7 @@ import { attachServiceTrips } from "./assrServiceTrips";
 import { caseAddressFromSo, fetchScmSoContext, soAddressForDoc } from "./assrSoContext";
 import { saveCaseAddress } from "./assrCaseAddress";
 import { CASE_ADDRESS_KEYS } from "../scm/shared/assr-case-address";
+import { signalServiceCase } from "./assrConnectSignals";
 
 
 export interface CreateAssrInput {
@@ -761,6 +762,9 @@ export async function transitionStage(
     // order's invoice follows (owner 2026-12-08). Never throws.
     const { onServiceCaseCompleted } = await import("../scm/lib/delivery-problem-actions");
     await onServiceCaseCompleted(env, id, sessionOrigin);
+  }
+  if ((newStage === "completed" || newStage === "voided") && row.stage !== newStage) {
+    await signalServiceCase(env, id, "case_closed");
   }
   return true;
 }
