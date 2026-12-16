@@ -1,6 +1,7 @@
+import type { EntityType } from "../scm/lib/entity-audit";
 /** Field names whose value is never shown on any approval or change view, to anyone: bank details, IC / passport numbers, PINs, secrets (baseline: Hookka #1788). */
 export const NEVER_SHOWN_KEY =
-  /(password|passwd|pwd|hash|salt|secret|token|totp|^otp|_otp|Otp|mfa|2fa|pin(code)?$|recovery|apikey|api_key|private|\bic\b|icno|ic_no|icnumber|ic_number|nric|mykad|passport|bankacc|bank_acc|bankaccount|bank_account|accountno|account_no|accountnumber|account_number|iban|swift|^bank$|bankdetails|bank_details|bankinfo|bank_info|bankname|bank_name|bankcode|bank_code|bankbranch|bank_branch)/i;
+  /(password|passwd|pwd|hash|salt|secret|token|totp|^otp|_otp|Otp|mfa|2fa|pin(code)?$|pin_?code|passcode|acc_?no|recovery|apikey|api_key|private|\bic\b|icno|ic_no|icnumber|ic_number|nric|mykad|passport|bankacc|bank_acc|bankaccount|bank_account|accountno|account_no|accountnumber|account_number|iban|swift|^bank$|bankdetails|bank_details|bankinfo|bank_info|bankname|bank_name|bankcode|bank_code|bankbranch|bank_branch)/i;
 
 /** The text shown in place of a value the viewer may not read. */
 export const HIDDEN_VALUE = "hidden (no access)";
@@ -85,39 +86,33 @@ export const EVENT_MODULES: Record<string, AuditModule> = {
   so_amendment: scm("sales-orders", "scm.sales.orders"),
 };
 
-/** scm.entity_audit_log.entity_type -> module (by the SCM area that lists it). Not listed = Super Admin only. */
-export const ENTITY_MODULES: Record<string, AuditModule> = {
-  SALES_ORDER: scm("sales-orders", "scm.sales.orders"),
-  DELIVERY_ORDER: scm("delivery", "scm.sales.delivery"),
-  SALES_INVOICE: scm("sales-invoices", "scm.sales.invoices"),
-  PURCHASE_ORDER: scm("purchasing", "scm.procurement.po"),
-  PURCHASE_RETURN: scm("purchasing", "scm.procurement.po"),
-  GRN: scm("purchasing", "scm.procurement.grn"),
-  PURCHASE_INVOICE: scm("purchasing", "scm.procurement.pi"),
-  PRODUCT_REQUEST: scm("products", "scm.procurement.products"),
-  STOCK_TAKE: scm("inventory", "scm.warehouse.stock_take"),
-  STOCK_TRANSFER: scm("inventory", "scm.warehouse.transfers"),
-  INVENTORY_ADJUSTMENT: scm("inventory", "scm.warehouse.adjustments"),
-  DS_NUMBER: scm("inventory", "scm.warehouse.inventory"),
-  CONSIGNMENT_ORDER: scm("consignment", "scm.consignment.orders"),
-  CONSIGNMENT_NOTE: scm("consignment", "scm.consignment.notes"),
-  CONSIGNMENT_RETURN: scm("consignment", "scm.consignment.returns"),
-  PC_ORDER: scm("consignment", "scm.consignment.po_orders"),
-  PC_RECEIVE: scm("consignment", "scm.consignment.po_receives"),
-  PC_RETURN: scm("consignment", "scm.consignment.po_returns"),
-  LORRY_OFF_ROAD: scm("fleet", "scm.transportation.drivers"),
-  PAYMENT_VOUCHER: scm("accounting", "scm.finance.accounting"),
-  PAYMENT_REQUEST: scm("accounting", "scm.finance.accounting"),
-  OPENING_BALANCE: scm("accounting", "scm.finance.accounting"),
-  GL_ACCOUNT: scm("accounting", "scm.finance.accounting"),
-  CREDIT_NOTE: scm("accounting", "scm.finance.accounting"),
-  DAILY_BANK_START: scm("accounting", "scm.finance.accounting"),
-  DAILY_BANK_RECEIPT: scm("accounting", "scm.finance.accounting"),
-  DAILY_BANK_SKIP: scm("accounting", "scm.finance.accounting"),
-  RECEIPT: scm("accounting", "scm.finance.accounting"),
-  DEBTOR_RECEIPT: scm("accounting", "scm.finance.accounting"),
-  COMMISSION_MONTH: scm("payroll", "scm.finance.accounting", true),
-};
+const ENTITY_GROUPS: [AuditModule, EntityType[]][] = [
+  [scm("delivery", "scm.sales.delivery"), ["DELIVERY_ORDER"]],
+  [scm("sales-invoices", "scm.sales.invoices"), ["SALES_INVOICE"]],
+  [scm("purchasing", "scm.procurement.po"), ["PURCHASE_ORDER", "PURCHASE_RETURN"]],
+  [scm("purchasing", "scm.procurement.grn"), ["GRN"]],
+  [scm("purchasing", "scm.procurement.pi"), ["PURCHASE_INVOICE"]],
+  [scm("products", "scm.procurement.products"), ["PRODUCT_REQUEST"]],
+  [scm("inventory", "scm.warehouse.stock_take"), ["STOCK_TAKE"]],
+  [scm("inventory", "scm.warehouse.transfers"), ["STOCK_TRANSFER"]],
+  [scm("inventory", "scm.warehouse.adjustments"), ["INVENTORY_ADJUSTMENT"]],
+  [scm("inventory", "scm.warehouse.inventory"), ["DS_NUMBER"]],
+  [scm("consignment", "scm.consignment.orders"), ["CONSIGNMENT_ORDER"]],
+  [scm("consignment", "scm.consignment.notes"), ["CONSIGNMENT_NOTE"]],
+  [scm("consignment", "scm.consignment.returns"), ["CONSIGNMENT_RETURN"]],
+  [scm("consignment", "scm.consignment.po_orders"), ["PC_ORDER"]],
+  [scm("consignment", "scm.consignment.po_receives"), ["PC_RECEIVE"]],
+  [scm("consignment", "scm.consignment.po_returns"), ["PC_RETURN"]],
+  [scm("fleet", "scm.transportation.drivers"), ["LORRY_OFF_ROAD"]],
+  [scm("accounting", "scm.finance.accounting"), ["PAYMENT_VOUCHER", "PAYMENT_REQUEST", "OPENING_BALANCE", "GL_ACCOUNT", "CREDIT_NOTE", "DAILY_BANK_START", "DAILY_BANK_RECEIPT", "DAILY_BANK_SKIP", "RECEIPT", "DEBTOR_RECEIPT"]],
+  [scm("payroll", "scm.finance.accounting", true), ["COMMISSION_MONTH"]],
+];
+
+/** scm.entity_audit_log.entity_type (scm/lib/entity-audit.ts ENTITY_TYPES, every one mapped: pinned by a test) -> module by the SCM area that lists it. */
+export const ENTITY_MODULES: ReadonlyMap<string, AuditModule> = new Map(ENTITY_GROUPS.flatMap(([m, types]) => types.map((t) => [t, m] as const)));
+
+/** The sales-order trail (scm.mfg_so_audit_log) is read with the Sales Orders area. */
+export const SALES_ORDER_MODULE: AuditModule = scm("sales-orders", "scm.sales.orders");
 
 /** The module of an audit_events row (by entity_type); unknown or security events are Super Admin only. */
 export function eventModuleOf(entityType: string | null | undefined): AuditModule {
@@ -128,7 +123,7 @@ export function eventModuleOf(entityType: string | null | undefined): AuditModul
 /** The module of an scm.entity_audit_log row; mfg_so_audit_log rows are SALES_ORDER. Unknown = Super Admin only. */
 export function entityModuleOf(entityType: string | null | undefined): AuditModule {
   const k = String(entityType ?? "").trim().toUpperCase();
-  return Object.prototype.hasOwnProperty.call(ENTITY_MODULES, k) ? ENTITY_MODULES[k] : SUPER;
+  return k === "SALES_ORDER" ? SALES_ORDER_MODULE : (ENTITY_MODULES.get(k) ?? SUPER);
 }
 
 /** The checks a gate needs, bound to one person (the routes pass the ERP's own predicates). */

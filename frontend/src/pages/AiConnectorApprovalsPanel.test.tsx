@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("../api/client", () => ({ api }));
+const { auth } = vi.hoisted(() => ({ auth: { perms: [] as string[] } }));
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ can: (p: string) => auth.perms.includes("*") || auth.perms.includes(p) }) }));
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";

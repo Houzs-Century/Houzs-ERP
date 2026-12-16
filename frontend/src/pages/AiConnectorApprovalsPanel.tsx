@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { UserCheck } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
+import { useAuth } from "../auth/AuthContext";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { fmtDate } from "../../../shared/src/vendor/shared/format";
@@ -99,6 +100,8 @@ function StartForm({ onDone }: { onDone: () => void }) {
  */
 export function AiConnectorApprovalsPanel({ viewer }: { viewer: AiConnectorViewer }) {
   const qc = useQueryClient();
+  const { can } = useAuth();
+  const superAdmin = viewer.isAdmin && can("*");
   const [open, setOpen] = useState(false);
   const q = useQuery({ queryKey: KEY, queryFn: ({ signal }) => api.get<Answer>("/api/mcp-admin/me/delegation", { signal }), enabled: viewer.allowed });
   const stop = useMutation({
@@ -107,7 +110,7 @@ export function AiConnectorApprovalsPanel({ viewer }: { viewer: AiConnectorViewe
     onSettled: () => void qc.invalidateQueries({ queryKey: ["ai-connector"] }),
   });
   if (!viewer.allowed || !q.data)
-    return viewer.isAdmin ? (
+    return superAdmin ? (
       <>
         <AiConnectorEveryone />
         <AiConnectorChanges />
@@ -171,7 +174,7 @@ export function AiConnectorApprovalsPanel({ viewer }: { viewer: AiConnectorViewe
   return (
     <>
       {panel}
-      {viewer.isAdmin && <AiConnectorEveryone />}
+      {superAdmin && <AiConnectorEveryone />}
       <AiConnectorChanges />
     </>
   );

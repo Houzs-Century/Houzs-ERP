@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env } from "../types";
 import type { AuthUser } from "../services/auth";
-import { ENTITY_MODULES, entityModuleOf, EVENT_MODULES, eventModuleOf, HIDDEN_VALUE, mayReadAudit, NEVER_SHOWN_KEY, scrubShown, stripNeverShown, type AuditModule, type AuditViewer } from "../services/audit-modules";
+import { ENTITY_MODULES, entityModuleOf, EVENT_MODULES, eventModuleOf, HIDDEN_VALUE, mayReadAudit, NEVER_SHOWN_KEY, SALES_ORDER_MODULE, scrubShown, stripNeverShown, type AuditModule, type AuditViewer } from "../services/audit-modules";
 import { moneyKeyHidden, redactMoney, redactSecrets, SECRET_KEY, type MoneySight } from "../services/mcp-access";
 import { isSuperAdmin } from "../services/mcp-approval-oversight";
 import { hasPermission } from "../services/permissions";
@@ -177,7 +177,7 @@ export async function readFeed(c: Context<HonoEnv>, opts: { hours: number; modul
       });
     }
   }
-  const so = entityModuleOf("SALES_ORDER");
+  const so = SALES_ORDER_MODULE;
   if (scope && wants(so)) {
     const r = await db
       .prepare(`SELECT id, so_doc_no, action, actor_name_snapshot, field_changes, status_snapshot, created_at FROM scm.mfg_so_audit_log WHERE created_at > ?${scope.sql} ORDER BY created_at DESC LIMIT ${PER_SOURCE}`)
@@ -207,7 +207,7 @@ export async function readFeed(c: Context<HonoEnv>, opts: { hours: number; modul
 }
 
 const EVENT_TYPES = Object.keys(EVENT_MODULES);
-const ENTITY_TYPES_SEEN = Object.keys(ENTITY_MODULES);
+const ENTITY_TYPES_SEEN = [...ENTITY_MODULES.keys()];
 
 /** GET /api/audit-feed: who changed what across the ERP, through the person's own module reads. Read-only. */
 export const auditFeedRoutes = new Hono<HonoEnv>();

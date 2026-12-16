@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { entityModuleOf, eventModuleOf, HIDDEN_VALUE, mayReadAudit, NEVER_SHOWN_KEY, neverShownField, scrubShown, stripNeverShown, type AuditViewer } from "./audit-modules";
+import { ENTITY_TYPES } from "../scm/lib/entity-audit";
+import { ENTITY_MODULES, entityModuleOf, eventModuleOf, HIDDEN_VALUE, mayReadAudit, NEVER_SHOWN_KEY, neverShownField, scrubShown, stripNeverShown, type AuditViewer } from "./audit-modules";
 
 const NEVER = [
   "pin",
   "PIN",
   "cashier_pin",
   "pinCode",
+  "pin_code",
+  "passcode",
+  "acc_no",
+  "accNo",
   "pin_hash",
   "password",
   "password_hash",
@@ -97,5 +102,15 @@ describe("audit resource -> module read", () => {
     expect(mayReadAudit(entityModuleOf("COMMISSION_MONTH"), viewer({ scmReadable: () => true }))).toBe(false);
     expect(mayReadAudit(entityModuleOf("COMMISSION_MONTH"), viewer({ scmReadable: () => true, pay: true }))).toBe(true);
     expect(mayReadAudit(eventModuleOf("announcement"), viewer({ has: (p) => p === "announcements.read" }))).toBe(true);
+  });
+});
+
+describe("every SCM audit entity type has a module (one home: scm/lib/entity-audit.ts)", () => {
+  it.each([...ENTITY_TYPES])("%s", (t) => {
+    expect(ENTITY_MODULES.has(t)).toBe(true);
+    expect(entityModuleOf(t).gate.kind).toBe("scm");
+  });
+  it("and nothing else", () => {
+    expect([...ENTITY_MODULES.keys()].filter((k) => !(ENTITY_TYPES as readonly string[]).includes(k))).toEqual([]);
   });
 });
