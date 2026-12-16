@@ -60,6 +60,15 @@ describe('deadStock, the KL FENRIR-(Q) piece of HC-PO-2612-230', () => {
     const r = deadStock([row('KL WAREHOUSE', 1)], '2026-12-16', new Map(), () => true, true, houzsOf({ 'KL WAREHOUSE': { held: 1, ds: 0 } }, {}));
     expect(r.top).toHaveLength(0);
   });
+  test('Houzs: two stock rows of one warehouse+item+variant share its held units and its demand once', () => {
+    const a = { ...row('KL WAREHOUSE', 2), name: 'FENRIR A' };
+    const b = { ...row('KL WAREHOUSE', 4), name: 'FENRIR B' };
+    const r = deadStock([a, b], '2026-12-16', new Map(), () => true, true, houzsOf({ 'KL WAREHOUSE': { held: 2, ds: 0 } }, {}));
+    expect(r.top.reduce((n, x) => n + x.qty, 0)).toBe(4);
+    const d = deadStock([a, b], '2026-12-16', new Map(), () => true, true,
+      houzsOf({ 'KL WAREHOUSE': { held: 0, ds: 2 } }, { [`KL WAREHOUSE|${FENRIR}|${VK}`]: { scheduled: 1, unscheduled: 0 } }));
+    expect(d.top.reduce((n, x) => n + x.qty, 0)).toBe(5);
+  });
   test('2990: the pooled rule is unchanged, a dated order elsewhere makes it needed', () => {
     const r = deadStock([row('KL', 1)], '2026-12-16', new Map([[`${FENRIR}|${VK}`, { scheduled: 1, unscheduled: 0 }]]), () => true, false, null);
     expect(r.top).toHaveLength(0);

@@ -282,8 +282,17 @@ export function deadStock(allRows: StockRow[], today: string, demand: Map<string
   const houzsUnits = new Map<StockRow, HouzsUnits>();
   for (const r of allRows) { const u = houzs && r.kind !== 'loan' ? houzs.unitsOf(r) : null; if (u) houzsUnits.set(r, u); }
   for (const [r, f] of fillStockAgainstDemand(allRows.filter((x) => !houzsUnits.has(x)), demand, idleOf)) { buffer.set(r, f.buffer); dead.set(r, f.dead); }
+  const left = new Map<string, { u: HouzsUnits; want: OpenDemand }>();
   for (const [r, u] of houzsUnits) {
-    const f = houzsRowFill(r.qty, u, houzs?.dsWant.get(`${r.warehouse}|${r.itemCode}|${r.variantKey}`));
+    const k = `${r.warehouse}|${r.itemCode}|${r.variantKey}`;
+    const want0 = houzs?.dsWant.get(k);
+    const l = left.get(k) ?? { u: { held: u.held, ds: u.ds }, want: { scheduled: want0?.scheduled ?? 0, unscheduled: want0?.unscheduled ?? 0 } };
+    left.set(k, l);
+    const f = houzsRowFill(r.qty, l.u, l.want);
+    const held = Math.min(Math.max(0, l.u.held), r.qty);
+    const ds = Math.min(Math.max(0, l.u.ds), r.qty - held);
+    l.u.held -= held; l.u.ds -= ds;
+    l.want.scheduled -= f.needed - held; l.want.unscheduled -= f.buffer;
     buffer.set(r, f.buffer); dead.set(r, f.dead); plainDead.set(r, f.plainDead);
   }
   const items = new Map<string, StockRow[]>();
