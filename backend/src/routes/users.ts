@@ -427,6 +427,8 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
 app.get("/:id/activity", requirePermission("users.read"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  const gate = await targetWithinActorCompanies(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
   const limit = Math.min(parseInt(c.req.query("limit") || "50", 10), 200);
 
   try {

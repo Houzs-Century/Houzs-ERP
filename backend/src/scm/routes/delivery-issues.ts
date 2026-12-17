@@ -3,6 +3,7 @@ import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { scopeToAllowedCompanies } from '../lib/companyScope';
 import { resolveDeliveryScope, scopeMatchesAssignment } from '../lib/deliveryScope';
+import { selfScopedSalesBlocked } from '../lib/so-self-scope';
 import { fetchDoCrewAssignment } from './delivery-pod-context';
 import { parseJob, loadJob } from './delivery-job-progress';
 import {
@@ -115,6 +116,7 @@ export const soDeliveryIssues = new Hono<{ Bindings: Env; Variables: Variables }
 soDeliveryIssues.use('*', supabaseAuth);
 
 soDeliveryIssues.get('/:docNo/delivery-issues', async (c) => {
+  if (await selfScopedSalesBlocked(c, c.req.param('docNo'))) return c.json({ error: 'not_found' }, 404);
   try {
     return c.json({ issues: await listDeliveryIssues(c, { soDocNos: [c.req.param('docNo')] }) });
   } catch (e) {

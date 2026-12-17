@@ -57,6 +57,7 @@ import { paymentRequests } from "./routes/payment-requests";
 import { productRequests } from "./routes/product-requests";
 import { receipts } from "./routes/receipts";
 import { entityAuditLog } from "./routes/entity-audit-log";
+import { FINANCE_AUDIT_ENTITY_TYPES } from "./lib/entity-audit";
 import { changeLog } from "./routes/change-log";
 import { autocountOutbox } from "./routes/autocount-outbox";
 import { venturePortalFeed } from "./routes/venture-portal-feed";
@@ -527,7 +528,7 @@ scm.route("/official-docs", officialDocs);
 // left and open invoices. Reads only; the record is edited through /suppliers.
 scm.use("/supplier-maintenance/*", scmAreaGuard("scm.finance.accounting"));
 scm.route("/supplier-maintenance", supplierMaintenance);
-scm.use("/payment-audit-log/*", scmAreaGuard("scm.finance.accounting"));
+for (const t of FINANCE_AUDIT_ENTITY_TYPES) scm.use(`/entity-audit-log/${t}/*`, scmAreaGuard("scm.finance.accounting"));
 scm.route("/entity-audit-log", entityAuditLog);
 scm.route("/change-log", changeLog);
 scm.route("/autocount-outbox", autocountOutbox);
