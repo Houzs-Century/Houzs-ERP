@@ -219,10 +219,15 @@ async function findCustomer(read: Read, printed: string, code: string): Promise<
   if (code) return { ...out, problem: `customer code ${code} is not on any sales order you can see` };
   const words = nameTokens(printed).join(" ");
   if (words.length < 4) return { ...out, problem: `"${printed}" is too short to find a customer by name; ${READ_CODE}` };
-  const got = await searchDebtors(read, words);
-  if ("problem" in got) return { ...out, problem: got.problem };
-  if (got.full) return { ...out, problem: `too many customers are named like "${printed}" to be sure which one; ${READ_CODE}` };
-  const hits = got.debtors.filter((d) => supplierMatches(printed, { name: d.debtor_name }));
+  const longest = nameTokens(printed).reduce((x, y) => (y.length > x.length ? y : x), "");
+  const found: Obj[] = [];
+  for (const q of [...new Set([words, longest])]) {
+    const got = await searchDebtors(read, q);
+    if ("problem" in got) return { ...out, problem: got.problem };
+    if (got.full) return { ...out, problem: `too many customers are named like "${printed}" to be sure which one; ${READ_CODE}` };
+    found.push(...got.debtors);
+  }
+  const hits = found.filter((d) => supplierMatches(printed, { name: d.debtor_name }));
   if (hits.some((d) => !s(d.debtor_code))) return { ...out, problem: `"${printed}" matches a customer with no customer code, so it cannot be told apart from others of the same name; a draft is made only for a customer with a code` };
   const byCode = new Map(hits.map((d) => [lc(d.debtor_code), d] as const));
   if (byCode.size === 0) return { ...out, problem: `"${printed}" is not a customer on any sales order you can see` };

@@ -94,6 +94,31 @@ describe("customer PO -> DRAFT sales order", () => {
     expect(fits.ok && fits.draft.customer.matched?.debtorCode).toBe("ZZD-T00");
   });
 
+  it("a same-name customer the phrase search misses (punctuation between the words) is still found by the longest word", async () => {
+    const list: Debtor[] = [
+      { debtor_code: "ZZD-TF01", debtor_name: "ZZTEST Tan Furniture", phone: "0120000301" },
+      { debtor_code: "ZZD-TF02", debtor_name: "ZZTEST Tan-Furniture Sdn. Bhd.", phone: "0120000302" },
+    ];
+    const { read, calls } = reader({ list });
+    const sent: RouteWriteRequest[] = [];
+    const propose = async (req: RouteWriteRequest): Promise<RouteOut> => {
+      sent.push(req);
+      return { text: "proposed", isError: false, status: 200, note: "pending", target: "SO" } as RouteOut;
+    };
+    const out = await proposeFromDocument({ read, propose, company: null }, { ...ARGS, party: "ZZTEST Tan Furniture" });
+    expect(calls.filter(([p]) => p === "/api/scm/mfg-sales-orders/debtors/search").map(([, q]) => (q as { q: string }).q)).toEqual(["ZZTEST Tan Furniture", "zztest tan furniture", "furniture"]);
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/more than one customer/);
+    expect(out.text).toMatch(/ZZD-TF02/);
+    expect(sent).toEqual([]);
+  });
+
+  it("a full page on the longest-word search is refused too", async () => {
+    const list: Debtor[] = [{ debtor_code: "ZZD-TF01", debtor_name: "ZZTEST Tan Furniture", phone: "0120000301" }, ...Array.from({ length: 30 }, (_, i) => ({ debtor_code: `ZZD-F${i}`, debtor_name: `ZZTEST Furniture Hub ${i}`, phone: "0120000303" }))];
+    const r = await draftFromCustomerPo(reader({ list }).read, { ...ARGS, party: "ZZTEST Tan Furniture" });
+    expect(r.ok && r.draft.unmatched.join(" ")).toMatch(/too many customers/);
+  });
+
   it("a customer without a code is never matched by name (walk-ins of the same name are merged by the search)", async () => {
     const list: Debtor[] = [{ debtor_code: "", debtor_name: "ZZTEST Tan Ah Kow", phone: "0120000200" }];
     const r = await draftFromCustomerPo(reader({ list }).read, { ...ARGS, party: "ZZTEST Tan Ah Kow" });
