@@ -261,7 +261,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry, companyCodeById } from '../lib/
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { soLineDeliveries, computeSoLifecycle, soCurrentDocNo, soLineShippedSources, resyncInventoryForDo, restampDoActualCost } from './delivery-orders-mfg';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
-import { soLineBoundPoNumbers } from '../lib/so-converted-po';
+import { boundSoLineIds, soLineBoundPoNumbers } from '../lib/so-converted-po';
 import { mrpLineCoverage, type MrpResult } from './mrp';
 import type { Env, Variables } from '../env';
 import { getSupabaseService } from '../../db/supabase';
@@ -1307,7 +1307,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
        so_item), so the "Incoming PO" chip names this order's PO, not the PO whose
        FIFO batch its goods happened to ship from (another order's PO on shared
        stock). Same cheap batched link, scoped to the company. */
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as Array<{ id: string; company_id?: number | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
     // Owner 2026-12-02: the document chain behind each line's goods (PO, adjustment, stock take, transfer, return).
@@ -1422,7 +1422,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
   applyDsPieces(readyPosMap, dsPiecesMap);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as Array<{ id: string; company_id?: number | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
