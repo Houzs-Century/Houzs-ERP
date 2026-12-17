@@ -9,6 +9,7 @@ function day(status: AttendanceDay["status"], lateMin: number, clock: string | n
     employeeId: 1,
     workDate: "2026-11-20",
     status,
+    halfLeave: null,
     in: clock ? ({ clock } as AttendanceDay["in"]) : null,
     out: null,
     open: false,

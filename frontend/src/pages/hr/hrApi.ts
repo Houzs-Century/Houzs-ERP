@@ -97,6 +97,7 @@ export type AttendanceDay = {
   employeeId: number;
   workDate: string;
   status: AttendanceStatus;
+  halfLeave: string | null;
   in: PunchSide | null;
   out: PunchSide | null;
   open: boolean;
@@ -140,6 +141,7 @@ export type WorkDay = {
   employeeId: number;
   workDate: string;
   status: AttendanceStatus;
+  halfLeave: string | null;
   clockIn: string | null;
   clockOut: string | null;
   outSource: "PHONE" | "MANUAL" | "AUTO" | null;
@@ -235,6 +237,7 @@ export type Payslip = {
 };
 export type PayrollResponse = {
   period: string;
+  cycle: { from: string; to: string };
   stored: boolean;
   projected: boolean;
   locked: boolean;

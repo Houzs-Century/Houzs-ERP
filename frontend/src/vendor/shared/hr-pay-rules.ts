@@ -34,6 +34,7 @@ export type PayRulesConfig = {
   sundayOtMultiplier: number;
   holidayOtMultiplier: number;
   absenceGraceWorkingDays: number;
+  variablePayCutoffDay: number;
   brokenPunchCreditsFullDay: boolean;
   epfEmployeePct: number;
   epfEmployerPct: number;
@@ -65,6 +66,7 @@ export const DEFAULT_PAY_RULES: PayRulesConfig = {
   sundayOtMultiplier: 2,
   holidayOtMultiplier: 3,
   absenceGraceWorkingDays: 2,
+  variablePayCutoffDay: 22,
   brokenPunchCreditsFullDay: true,
   epfEmployeePct: 11,
   epfEmployerPct: 13,
@@ -99,6 +101,7 @@ export function normalizePayRules(raw: unknown): PayRulesConfig {
     sundayOtMultiplier: num("sundayOtMultiplier"),
     holidayOtMultiplier: num("holidayOtMultiplier"),
     absenceGraceWorkingDays: num("absenceGraceWorkingDays"),
+    variablePayCutoffDay: Math.floor(num("variablePayCutoffDay")),
     brokenPunchCreditsFullDay: r.brokenPunchCreditsFullDay !== false,
     epfEmployeePct: num("epfEmployeePct"),
     epfEmployerPct: num("epfEmployerPct"),
@@ -115,6 +118,7 @@ export function payRulesProblem(rules: PayRulesConfig): string | null {
   if (rules.shiftEndMin <= rules.shiftStartMin) return "Shift end must be after shift start.";
   if (rules.shiftEndMin - rules.shiftStartMin <= rules.lunchMin) return "Lunch cannot take up the whole shift.";
   if (rules.epfEmployeePct > 100 || rules.epfEmployerPct > 100) return "EPF is a percentage: 0 to 100.";
+  if (!Number.isInteger(rules.variablePayCutoffDay) || rules.variablePayCutoffDay > 27) return "Pay cycle cut-off day must be 0 (calendar month) or a day from 1 to 27.";
   return null;
 }
 

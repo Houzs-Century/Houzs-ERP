@@ -7,6 +7,7 @@ const wd = (p: Partial<WorkDay>): WorkDay => ({
   employeeId: 1,
   workDate: "2026-11-01",
   status: "PRESENT",
+  halfLeave: null,
   clockIn: null,
   clockOut: null,
   outSource: null,
