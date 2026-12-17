@@ -85,8 +85,6 @@ function asMark(v: unknown): PunchMark | null {
   };
 }
 
-/** Parse the stored JSONB (untrusted shape) into clean segments; a bad shape or
- *  a segment without an in is dropped, so a stored garbage value never throws. */
 const sameMinute = (a: string, b: string): boolean => Math.floor(Date.parse(a) / 60_000) === Math.floor(Date.parse(b) / 60_000);
 
 /** An HR correction keys times to the minute. A side whose minute HR left alone
@@ -102,6 +100,8 @@ export function keepUnchangedMarks(stored: ReadonlyArray<Segment>, keyed: Readon
   });
 }
 
+/** Parse the stored JSONB (untrusted shape) into clean segments; a bad shape or
+ *  a segment without an in is dropped, so a stored garbage value never throws. */
 export function normalizeSegments(raw: unknown): Segment[] {
   if (!Array.isArray(raw)) return [];
   const out: Segment[] = [];

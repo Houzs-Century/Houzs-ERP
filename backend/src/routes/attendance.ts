@@ -24,6 +24,7 @@ import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { checkPunchLocation, instantOnWorkDate } from "../scm/shared/hr-attendance";
+import { employedOn } from "../scm/shared/hr-employee";
 import { attendanceView, forgottenCutoff, punchGateRefusal, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
 import { applyPunch, daySummary, MAX_PUNCH_PAIRS } from "./lib/hr-attendance-segments";
 import { loadSites, loadAttendanceSettings } from "./lib/hr-attendance-store";
@@ -51,12 +52,15 @@ const NOT_LINKED = {
 
 async function myEmployee(db: Db, companyId: number, userId: number) {
   const rows = await db
-    .select({ id: hr_employees.id, emp_no: hr_employees.emp_no, name: hr_employees.name, status: hr_employees.status })
+    .select({ id: hr_employees.id, emp_no: hr_employees.emp_no, name: hr_employees.name, status: hr_employees.status, resigned_on: hr_employees.resigned_on })
     .from(hr_employees)
     .where(and(eq(hr_employees.company_id, companyId), eq(hr_employees.user_id, userId)))
     .limit(1);
   return rows.at(0);
 }
+
+const NOT_EMPLOYED = { error: "not_active", message: "Your employee record is not active. Ask HR." } as const;
+const employedToday = (emp: { status: string; resigned_on: string | null }) => employedOn(emp.status, emp.resigned_on, todayMyt());
 
 async function reviewGate(c: Ctx, db: Db, companyId: number, employeeId: number | undefined): Promise<Response | null> {
   if (employeeId == null) return null;
@@ -102,7 +106,7 @@ attendance.get("/me", async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const db = getDb(c.env);
   const emp = await myEmployee(db, co.companyId, c.get("user").id);
-  if (!emp || emp.status !== "ACTIVE") return c.json({ linked: false });
+  if (!emp || !employedToday(emp)) return c.json({ linked: false });
   const now = new Date();
   await syncForgottenPunches(db, co.companyId, emp.id, now);
   const since = todayMyt(-13);
@@ -140,7 +144,7 @@ attendance.post("/punch", async (c) => {
   const userId = c.get("user").id;
   const emp = await myEmployee(db, co.companyId, userId);
   if (!emp) return c.json(NOT_LINKED, 403);
-  if (emp.status !== "ACTIVE") return c.json({ error: "not_active", message: "Your employee record is not active. Ask HR." }, 403);
+  if (!employedToday(emp)) return c.json(NOT_EMPLOYED, 403);
 
   let form: Awaited<ReturnType<typeof c.req.parseBody>>;
   try {
@@ -409,7 +413,7 @@ attendance.post("/ot", async (c: Ctx) => {
   const userId = c.get("user").id;
   const emp = await myEmployee(db, co.companyId, userId);
   if (!emp) return c.json(NOT_LINKED, 403);
-  if (emp.status !== "ACTIVE") return c.json({ error: "not_active", message: "Your employee record is not active. Ask HR." }, 403);
+  if (!employedToday(emp)) return c.json(NOT_EMPLOYED, 403);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const workDate = typeof body.workDate === "string" ? body.workDate : "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate)) return c.json({ error: "bad_date", message: "Pick the day the overtime was on." }, 400);
@@ -532,7 +536,7 @@ attendance.post("/punch-fix", async (c: Ctx) => {
   const userId = c.get("user").id;
   const emp = await myEmployee(db, co.companyId, userId);
   if (!emp) return c.json(NOT_LINKED, 403);
-  if (emp.status !== "ACTIVE") return c.json({ error: "not_active", message: "Your employee record is not active. Ask HR." }, 403);
+  if (!employedToday(emp)) return c.json(NOT_EMPLOYED, 403);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const workDate = typeof body.workDate === "string" ? body.workDate : "";
   const fix = parsePunchFix(workDate, String(body.clockIn ?? ""), String(body.clockOut ?? ""), todayMyt());
@@ -684,7 +688,7 @@ attendance.post("/leave", async (c: Ctx) => {
   const userId = c.get("user").id;
   const emp = await myEmployee(db, co.companyId, userId);
   if (!emp) return c.json(NOT_LINKED, 403);
-  if (emp.status !== "ACTIVE") return c.json({ error: "not_active", message: "Your employee record is not active. Ask HR." }, 403);
+  if (!employedToday(emp)) return c.json(NOT_EMPLOYED, 403);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const parsed = parseLeaveRequest(String(body.leaveType ?? ""), String(body.startDate ?? ""), String(body.endDate ?? ""));
   if (!parsed.ok) return c.json({ error: "bad_leave", message: parsed.message }, 400);
