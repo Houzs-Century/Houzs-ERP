@@ -66,6 +66,12 @@ describe('delivery-planning board: projects read over the pooler', () => {
     expect(projectReads()[0].sql).toMatch(/AND p\.status = 'confirmed'/);
   });
 
+  it('the tab counts read confirmed projects only, the same as the board they count', async () => {
+    await fx.runBoard(deliveryPlanningBoardHandler, 'office', '?counts_only=1');
+    expect(projectReads()).toHaveLength(1);
+    expect(projectReads()[0].sql).toMatch(/AND p\.status = 'confirmed'/);
+  });
+
   it('on Tuesday 10 Nov lists a setup up to Sunday 22 Nov, and not one the week after', async () => {
     crew = { setup_start_at: '2026-11-22' };
     expect(keys((await fx.runBoard(deliveryPlanningBoardHandler, 'office', '?region=ALL&state=ALL')).body)).toContain('PRJ:10#SETUP');
