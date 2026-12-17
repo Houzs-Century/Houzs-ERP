@@ -138,10 +138,9 @@ non-2xx"):
 
 ## Gotchas
 
-- `pg_cron` / `pg_net` are **not installed** on production and that
-  question is settled (measured empty on `pg_extension`) — do not
-  resurrect a `pg_cron`-based design; the Worker-side kick already delivers
-  seconds-level latency without either extension.
+- `pg_net` is not installed, and the feed does not use `pg_cron` (installed
+  2026-12-17 for the Google cache expiry only) — do not move the feed onto it;
+  the Worker-side kick already delivers seconds-level latency.
 - The kick is an **accelerator only**, not a backfill tool — it cannot see a
   change made outside a Worker request (a migration backfill, a repair
   script, a hand `UPDATE`). Only the trigger + `*/5` cron sweep collects

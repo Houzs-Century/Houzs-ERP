@@ -295,8 +295,8 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
      changes one field of the board fails here instead of reaching the board. */
   const BAND_BYTES = 5_700_000;
   const BAND_BODY: Record<number, string> = {
-    1: '1ed0f1e8a350958263ce97bc504083ff96d01ed134aeed566a0fb825740ffce1',
-    2: 'bb693044464f7d091e812a94cb163a2bc273acad330c07c98dacf218cdba1883',
+    1: '44a4b3171912d4f58c039458d6083242475a1d517a1e035ef78e3c534b7dd39f', // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
+    2: '508f319c07038e0964d93727241371fabdd0073eec4c6db5c719cdaec1362083', // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
     3: '31232b230a86839c1b971a91b283de3456e703407c9089d401cc012bafa68803',
     4: '24414ce18f9b2c9f02f3a9498c96816aabe63248c867ab5a43e4c7f28808a0e1',
     5: '75f71de1d517af9560cc8a640f6f71c85311589415e47fe8ba6504b17dfe8213',
