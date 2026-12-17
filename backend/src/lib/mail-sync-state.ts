@@ -73,7 +73,7 @@ export async function alertStaleMailSync(env: Env, now: Date): Promise<{ alerted
     const res = await env.DB.prepare(
       `SELECT account, last_success_at, last_error, alerted_at FROM mail_sync_state`,
     ).all<StateRow>();
-    const stale = staleMailAccounts(res.results ?? [], now);
+    const stale = staleMailAccounts(res.results, now);
     if (stale.length === 0) return { alerted: 0 };
     const { userIds } = await usersOnDeskFor(env, MAIL_MANAGE_PERM, { companyId: null });
     for (const row of stale) {
