@@ -29,6 +29,7 @@ import { punchPhotoKey, asDate, attendanceView, correctionTimes, rowSegments, se
 import { MAX_PUNCH_PAIRS, keepUnchangedMarks, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
 import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-attendance-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
+import { tripCrewOnOpenDays } from "./lib/hr-trip-crew-day";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
 import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
 
@@ -71,7 +72,7 @@ hrAttendance.get("/attendance", async (c) => {
   await syncForgottenPunches(db, co.companyId, null, now);
   const scope = scopedEmployeeIds(c.get("user").id);
   const scopeIds = scope ? [...scope] : null;
-  const [rows, employees, rulesFor, sites, shiftRes] = await Promise.all([
+  const [rows, employees, rulesFor, sites, shiftRes, onTrip] = await Promise.all([
     db.select().from(hr_attendance).where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.work_date, date), scopeIds ? inArray(hr_attendance.employee_id, scopeIds) : undefined)),
     db
       .select({
@@ -91,6 +92,7 @@ hrAttendance.get("/attendance", async (c) => {
     rulesResolver(db, co.companyId),
     loadSites(db, co.companyId),
     shiftRulesResolver(db, co.companyId, date, date),
+    tripCrewOnOpenDays(db, co.companyId, now),
   ]);
   const byEmployee = new Map(rows.map((r) => [r.employee_id, r]));
   const rules = rulesFor(date);
@@ -100,7 +102,7 @@ hrAttendance.get("/attendance", async (c) => {
       const r = byEmployee.get(e.id);
       return {
         employee: { id: e.id, empNo: e.emp_no, name: e.name, position: e.position ?? "", department: e.department ?? null, linked: e.user_id != null, status: e.status },
-        day: r ? attendanceView(r as AttendanceRow, shiftRes.rulesFor(date, e.id), sites.names, now) : null,
+        day: r ? attendanceView(r as AttendanceRow, shiftRes.rulesFor(date, e.id), sites.names, now, onTrip(date, e.id)) : null,
       };
     });
   return c.json({

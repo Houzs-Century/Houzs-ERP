@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
 import { advanceInstallmentForMonth } from "../../scm/shared/hr-advance-installment";
+import { variablePayWindow } from "../../scm/shared/hr-payroll";
 import { buildPayslip, onPayroll, penaltyPeriod, type PayslipEmployee } from "./hr-payslip";
+
+const cal = (period: string) => variablePayWindow(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0, "");
+const CONFIRMED = "9999-12-31";
 
 const emp: PayslipEmployee = {
   id: 1, empNo: "EMP-001", name: "Ali", departmentName: "Logistics", payMode: "MONTHLY", basicSalarySen: 260000, dailyRateSen: 0,
@@ -18,6 +22,50 @@ const fullMonth = () => {
   return days;
 };
 
+describe("buildPayslip for a leaver on the 23rd-to-22nd cycle", () => {
+  const days: { date: string; hours: number }[] = [];
+  for (let t = Date.parse("2026-11-23T00:00:00Z"); t <= Date.parse("2026-12-16T00:00:00Z"); t += 86400000) {
+    if (new Date(t).getUTCDay() !== 0) days.push({ date: new Date(t).toISOString().slice(0, 10), hours: 9 });
+  }
+  const slip = buildPayslip({
+    employee: { ...emp, resignedOn: "2026-12-16" },
+    period: "2026-12",
+    salaryHistory: [],
+    days,
+    holidays: new Set<string>(),
+    window: variablePayWindow(2026, 12, 22, "2026-12-16"),
+    absenceThrough: CONFIRMED,
+    shortHours: 0,
+    rulesOn: () => DEFAULT_PAY_RULES,
+    advances: [],
+    penaltySen: 0,
+    allowances: [
+      { kind: "LEADERSHIP", amountSen: 30000, note: null },
+      { kind: "ATTENDANCE", amountSen: 18000, note: "RM10.00/day x 18 days" },
+      { kind: "BACKPAY", amountSen: 5000, note: null },
+    ],
+    ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+    confirmedOtHoursByDate: null,
+    halfPaidLeave: null,
+    claims: [{ label: "Medical claim", amountSen: 4000, note: null }],
+  });
+
+  test("a fixed allowance is pro-rated by calendar days in the cycle; attendance, backpay and claims are not", () => {
+    expect(slip.allowanceLines.map((a) => [a.kind, a.amountSen, a.note])).toEqual([
+      ["LEADERSHIP", 24000, "Pro-rated 24/30 days"],
+      ["ATTENDANCE", 18000, "RM10.00/day x 18 days"],
+      ["BACKPAY", 5000, null],
+      ["CLAIM", 4000, null],
+    ]);
+  });
+
+  test("EPF is charged on the basic actually paid, not the full month's salary", () => {
+    expect(slip.pay.basicEarnedSen).toBe(130000);
+    expect(slip.statutory.epfEmployeeSen).toBe(14300);
+    expect(slip.statutory.epfEmployerSen).toBe(16900);
+  });
+});
+
 describe("buildPayslip", () => {
   test("a full month: gross, statutory, nil PCB at RM2,600, advance and penalty off net", () => {
     const s = buildPayslip({
@@ -26,7 +74,8 @@ describe("buildPayslip", () => {
       salaryHistory: [{ effectiveFrom: "2025-01-01", basicSalarySen: 260000 }],
       days: fullMonth(),
       holidays: new Set(["2026-09-16"]),
-      absenceThroughDay: 30,
+      window: cal("2026-09"),
+      absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [{ date: "2026-09-10", amountSen: 20000 }],
@@ -51,7 +100,8 @@ describe("buildPayslip", () => {
       salaryHistory: [],
       days: fullMonth(),
       holidays: new Set(),
-      absenceThroughDay: 30,
+      window: cal("2026-09"),
+      absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [],
@@ -70,7 +120,8 @@ describe("buildPayslip", () => {
       salaryHistory: [],
       days,
       holidays: new Set<string>(),
-      absenceThroughDay: 30,
+      window: cal("2026-09"),
+      absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [],
@@ -114,7 +165,8 @@ describe("buildPayslip", () => {
       salaryHistory: [],
       days: fullMonth(),
       holidays: new Set<string>(),
-      absenceThroughDay: 30,
+      window: cal("2026-09"),
+      absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [],
@@ -144,7 +196,8 @@ describe("buildPayslip", () => {
         salaryHistory: [{ effectiveFrom: "2025-01-01", basicSalarySen: 260000 }],
         days: fullMonth(),
         holidays: new Set<string>(),
-        absenceThroughDay: 30,
+        window: cal(period),
+        absenceThrough: CONFIRMED,
         shortHours: 0,
         rulesOn: () => DEFAULT_PAY_RULES,
         advances: sen > 0 ? [{ date: "2026-09-10", amountSen: sen }] : [],
@@ -168,7 +221,8 @@ describe("buildPayslip", () => {
       salaryHistory: [],
       days: fullMonth(),
       holidays: new Set<string>(),
-      absenceThroughDay: 30,
+      window: cal("2026-09"),
+      absenceThrough: CONFIRMED,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [],
