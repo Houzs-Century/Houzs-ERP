@@ -20,7 +20,9 @@
 --   2. A BEFORE INSERT trigger sets it from the line's sales order: true when the
 --      order is company 2 and its created_at is on or after the cutoff. The order's
 --      own creation time decides, never so_date, a line date, a PO date or an
---      amendment date. The column is not group-specific; the code gate
+--      amendment date. An order imported today with an older so_date (an AutoCount
+--      mirror or a bulk import, whose created_at defaults to now()) stays pooled.
+--      The column is not group-specific; the code gate
 --      (isBoundLineForCompany) reads it for bedframe and sofa only.
 --   3. Backfill: lines already on 2990 orders created on or after the cutoff. At
 --      write time there were 0 such orders on production.
@@ -44,6 +46,7 @@ BEGIN
      WHERE o.doc_no = NEW.doc_no
        AND o.company_id = 2
        AND o.created_at >= TIMESTAMPTZ '2026-12-16 16:00:00+00'
+       AND (o.so_date IS NULL OR o.so_date >= DATE '2026-12-17')
   );
   RETURN NEW;
 END;
@@ -60,4 +63,5 @@ UPDATE scm.mfg_sales_order_items i
  WHERE o.doc_no = i.doc_no
    AND o.company_id = 2
    AND o.created_at >= TIMESTAMPTZ '2026-12-16 16:00:00+00'
+   AND (o.so_date IS NULL OR o.so_date >= DATE '2026-12-17')
    AND i.c2_order_bound = false;
