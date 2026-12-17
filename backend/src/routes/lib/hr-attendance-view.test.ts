@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
 import { toAttendanceRules } from "../../scm/shared/hr-attendance";
-import { asDate, attendanceView, autoCloseAt, correctionTimes, isForgottenOpenPunch, planPunch, punchGateRefusal, type AttendanceRow } from "./hr-attendance-view";
+import { asDate, attendanceView, correctionTimes, forgottenCutoff, isForgottenOpenPunch, planPunch, punchDayState, punchPhotoKey, punchGateRefusal, type AttendanceRow } from "./hr-attendance-view";
 
 const rules = toAttendanceRules(DEFAULT_PAY_RULES);
 const at = (myt: string) => new Date(`${myt}+08:00`).toISOString();
 const row = (over: Partial<AttendanceRow>): AttendanceRow => ({
-  id: 1, employee_id: 7, work_date: "2026-10-22", status: "PRESENT",
+  id: 1, employee_id: 7, work_date: "2026-10-22", status: "PRESENT", half_leave_status: null, half_leave_period: null,
   clock_in_at: null, clock_out_at: null, in_source: "PHONE", out_source: "PHONE",
   in_lat: null, in_lng: null, in_accuracy_m: null, in_geo: "IN", in_site_id: 3, in_distance_m: 40, in_photo_key: "k",
   out_lat: null, out_lng: null, out_accuracy_m: null, out_geo: null, out_site_id: null, out_distance_m: null, out_photo_key: null,
@@ -74,9 +74,44 @@ describe("forgotten clock-out", () => {
     expect(isForgottenOpenPunch(inAt, new Date(at("2026-10-23T00:05:00")))).toBe(true);
     expect(isForgottenOpenPunch(inAt, new Date(at("2026-10-22T23:30:00")))).toBe(false);
   });
-  test("closed at the shift end; a clock-in after the shift end gets a standard day", () => {
-    expect(autoCloseAt("2026-10-22", new Date(at("2026-10-22T08:10:00")), rules).toISOString()).toBe(new Date(at("2026-10-22T18:00:00")).toISOString());
-    expect(autoCloseAt("2026-10-22", new Date(at("2026-10-22T19:00:00")), rules).toISOString()).toBe(new Date(at("2026-10-23T05:00:00")).toISOString());
+  test("a forgotten punch stays open: no clock-out time is filled in, and it is not the live shift", () => {
+    const v = attendanceView(row({ clock_in_at: at("2026-10-22T08:20:00") }), rules, sites, new Date(at("2026-10-23T09:00:00")));
+    expect(v.out).toBeNull();
+    expect(v).toMatchObject({ open: false, forgotOut: true, lateMin: 20, regularMin: 0, otMin: 0, shortfallMin: 0, spanMin: null });
+  });
+  test("the same punch before the cutoff is the live shift", () => {
+    const v = attendanceView(row({ clock_in_at: at("2026-10-22T08:20:00") }), rules, sites, new Date(at("2026-10-22T20:00:00")));
+    expect(v).toMatchObject({ open: true, forgotOut: false });
+  });
+  test("day state: a real clock-out closes it, an old auto clock-out still reads forgotten", () => {
+    const inAt = at("2026-10-22T08:00:00");
+    const later = new Date(at("2026-10-24T08:00:00"));
+    expect(punchDayState({ clock_in_at: null, clock_out_at: null, out_source: null }, later)).toBe("none");
+    expect(punchDayState({ clock_in_at: inAt, clock_out_at: null, out_source: null }, new Date(at("2026-10-22T12:00:00")))).toBe("open");
+    expect(punchDayState({ clock_in_at: inAt, clock_out_at: null, out_source: null }, later)).toBe("forgotten");
+    expect(punchDayState({ clock_in_at: inAt, clock_out_at: at("2026-10-22T18:00:00"), out_source: "AUTO" }, later)).toBe("forgotten");
+    expect(punchDayState({ clock_in_at: inAt, clock_out_at: at("2026-10-22T18:00:00"), out_source: "MANUAL" }, later)).toBe("closed");
+  });
+  test("the view carries the shift end, where overtime starts counting", () => {
+    const v = attendanceView(row({ clock_in_at: at("2026-10-22T08:00:00"), clock_out_at: at("2026-10-22T19:30:00") }), rules, sites, new Date());
+    expect(v.shiftEndMin).toBe(rules.endMin);
+  });
+  test("the cutoff is 16 hours before now", () => {
+    expect(forgottenCutoff(new Date(at("2026-10-23T00:00:00"))).toISOString()).toBe(new Date(at("2026-10-22T08:00:00")).toISOString());
+  });
+});
+
+describe("punchPhotoKey", () => {
+  const mark = (photoKey: string | null) => ({ at: at("2026-10-22T08:00:00"), source: "PHONE", lat: null, lng: null, accuracyM: null, geo: "IN", siteId: 3, distanceM: 5, photoKey });
+  const two = { in_photo_key: "in1", out_photo_key: "out2", segments: [{ in: mark("in1"), out: mark("out1") }, { in: mark("in2"), out: mark("out2") }] };
+  test("each clock pair has its own photos", () => {
+    expect(punchPhotoKey(two, "in", 1)).toBe("in2");
+    expect(punchPhotoKey(two, "out", 0)).toBe("out1");
+    expect(punchPhotoKey(two, "in", 3)).toBeNull();
+  });
+  test("no pair asked, or a day stored before clock pairs, reads the day's summary photos", () => {
+    expect(punchPhotoKey(two, "out", null)).toBe("out2");
+    expect(punchPhotoKey({ in_photo_key: "a", out_photo_key: "b", segments: null }, "in", 0)).toBe("a");
   });
 });
 

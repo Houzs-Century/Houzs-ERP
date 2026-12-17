@@ -97,9 +97,13 @@ export type AttendanceDay = {
   employeeId: number;
   workDate: string;
   status: AttendanceStatus;
+  halfLeave: string | null;
   in: PunchSide | null;
   out: PunchSide | null;
   open: boolean;
+  forgotOut: boolean;
+  shiftEndMin: number;
+  segments: { in: PunchSide; out: PunchSide | null }[];
   lateMin: number;
   regularMin: number;
   otMin: number;
@@ -137,6 +141,7 @@ export type WorkDay = {
   employeeId: number;
   workDate: string;
   status: AttendanceStatus;
+  halfLeave: string | null;
   clockIn: string | null;
   clockOut: string | null;
   outSource: "PHONE" | "MANUAL" | "AUTO" | null;

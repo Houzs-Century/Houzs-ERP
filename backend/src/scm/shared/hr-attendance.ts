@@ -14,19 +14,41 @@
  */
 import type { PayRulesConfig } from "./hr-pay-rules";
 
-export type AttendanceStatus = "PRESENT" | "ABSENT" | "HALF_DAY" | "MEDICAL_LEAVE" | "ANNUAL_LEAVE" | "REST_DAY" | "UNPAID_LEAVE";
+/** The leave types, in the HRIS's order with the HRIS's names and paid rule
+ *  (its leave_types table). Each one is also an attendance status, so an
+ *  approved leave day is stamped with its own type. */
+export const LEAVE_TYPES = [
+  { value: "ANNUAL_LEAVE", label: "Annual Leave", short: "AL", paid: true },
+  { value: "MEDICAL_LEAVE", label: "Medical Leave", short: "ML", paid: true },
+  { value: "HOSPITALISATION_LEAVE", label: "Hospitalisation Leave", short: "HL", paid: true },
+  { value: "COMPASSIONATE_LEAVE", label: "Compassionate Leave", short: "CL", paid: true },
+  { value: "BIRTHDAY_LEAVE", label: "Birthday Leave", short: "BL", paid: true },
+  { value: "EMERGENCY_LEAVE", label: "Emergency Leave", short: "EL", paid: true },
+  { value: "MARRIAGE_LEAVE", label: "Marriage Leave", short: "MR", paid: true },
+  { value: "MATERNITY_LEAVE", label: "Maternity Leave", short: "MT", paid: true },
+  { value: "PATERNITY_LEAVE", label: "Paternity Leave", short: "PT", paid: true },
+  { value: "UNPAID_LEAVE", label: "Unpaid Leave", short: "UL", paid: false },
+  { value: "OFF_IN_LIEU", label: "Off-in-lieu (replacement)", short: "OIL", paid: true },
+] as const;
+export type LeaveStatus = (typeof LEAVE_TYPES)[number]["value"];
+export type AttendanceStatus = "PRESENT" | "ABSENT" | "HALF_DAY" | "REST_DAY" | LeaveStatus;
 export const ATTENDANCE_STATUSES: ReadonlyArray<{ value: AttendanceStatus; label: string }> = [
   { value: "PRESENT", label: "Present" },
   { value: "ABSENT", label: "Absent" },
   { value: "HALF_DAY", label: "Half day" },
-  { value: "MEDICAL_LEAVE", label: "Medical leave" },
-  { value: "ANNUAL_LEAVE", label: "Annual leave" },
   { value: "REST_DAY", label: "Rest day" },
-  { value: "UNPAID_LEAVE", label: "Unpaid leave" },
+  ...LEAVE_TYPES.map((t) => ({ value: t.value, label: t.label })),
 ];
 
-export const PAID_LEAVE_STATUSES: ReadonlyArray<AttendanceStatus> = ["MEDICAL_LEAVE", "ANNUAL_LEAVE", "REST_DAY"];
-export const APPROVED_LEAVE_STATUSES: ReadonlyArray<AttendanceStatus> = [...PAID_LEAVE_STATUSES, "UNPAID_LEAVE"];
+export const LEAVE_STATUSES: ReadonlyArray<LeaveStatus> = LEAVE_TYPES.map((t) => t.value);
+export const PAID_LEAVE_STATUSES: ReadonlyArray<AttendanceStatus> = [...LEAVE_TYPES.filter((t) => t.paid).map((t) => t.value), "REST_DAY"];
+export const APPROVED_LEAVE_STATUSES: ReadonlyArray<AttendanceStatus> = [...LEAVE_STATUSES, "REST_DAY"];
+export const isPaidLeaveStatus = (status: string | null): boolean => LEAVE_TYPES.some((t) => t.value === status && t.paid);
+export const leaveTypeLabel = (status: string): string => LEAVE_TYPES.find((t) => t.value === status)?.label ?? status;
+
+/** Half-day leave: the morning or the afternoon of one day. */
+export type LeaveHalf = "AM" | "PM";
+export const halfLeaveLabel = (status: string | null, period: string | null): string | null => (status && period ? `${leaveTypeLabel(status)} - ${period}` : null);
 
 export type PunchSource = "PHONE" | "MANUAL" | "AUTO";
 export type GeoResult = "IN" | "OUT" | "NONE";
@@ -115,12 +137,9 @@ export function workClock(minutes: number): string {
   return day > 0 ? `${hhmm} (+${day})` : hhmm;
 }
 
-/** An open punch older than this is a forgotten clock-out, not a long shift. */
-export const AUTO_CLOSE_AFTER_HOURS = 16;
-
-export function autoCloseMinute(clockInMin: number, rules: AttendanceRules): number {
-  return clockInMin < rules.endMin ? rules.endMin : clockInMin + rules.standardWorkMin + rules.lunchMin;
-}
+/** An open punch older than this is a forgotten clock-out, not a long shift.
+ *  It stays open (owner 2026-12-17: no clock-out time is filled in for it). */
+export const FORGOTTEN_OUT_AFTER_HOURS = 16;
 
 export type PunchSite = { id: number; name: string; lat: number; lng: number; radiusM: number };
 

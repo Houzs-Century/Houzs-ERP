@@ -90,6 +90,7 @@ export type MonthlyPay = {
   absentDays: number;
   absentDates: string[];
   paidLeaveDates: string[];
+  halfAbsentDates: string[];
   otDays: { date: string; hours: number; kind: "WEEKDAY" | "SUNDAY" | "HOLIDAY" }[];
   otWeekdayHours: number;
   otSundayHours: number;
@@ -118,6 +119,7 @@ export function computeMonthlyPay(input: {
   shortHours: number;
   rulesOn: (ymd: string) => PayRulesConfig;
   paidLeave?: ReadonlySet<string>;
+  halfPaidLeave: ReadonlySet<string> | null;
   /** Confirmed overtime hours per date (HC-0125): when supplied, weekday OT is
    *  these worker-reported, supervisor-confirmed hours instead of the punch
    *  surplus over the standard day; null keeps the old punch-derived weekday OT. */
@@ -132,7 +134,8 @@ export function computeMonthlyPay(input: {
   const daily = e.payMode === "DAILY" && e.dailyRateSen > 0;
 
   const hoursByDate = new Map<string, number>();
-  for (const r of input.days) if (r.date.startsWith(prefix)) hoursByDate.set(r.date, (hoursByDate.get(r.date) ?? 0) + (Number(r.hours) || 0));
+  const employed = (ymd: string) => e.resignedOn === "" || ymd <= e.resignedOn;
+  for (const r of input.days) if (r.date.startsWith(prefix) && employed(r.date)) hoursByDate.set(r.date, (hoursByDate.get(r.date) ?? 0) + (Number(r.hours) || 0));
 
   const monthEnd = ymdOf(year, month, last);
   const cfgEnd = input.rulesOn(monthEnd);
@@ -155,7 +158,7 @@ export function computeMonthlyPay(input: {
   // OT. Its dates join the logged days so an OT claim still pays on a day with no
   // logged hours. A null map keeps the old punch surplus (h - standard day).
   const otDates = new Set<string>(hoursByDate.keys());
-  if (input.confirmedOtHoursByDate) for (const d of input.confirmedOtHoursByDate.keys()) if (d.startsWith(prefix)) otDates.add(d);
+  if (input.confirmedOtHoursByDate) for (const d of input.confirmedOtHoursByDate.keys()) if (d.startsWith(prefix) && employed(d)) otDates.add(d);
   for (const date of [...otDates].sort((a, b) => a.localeCompare(b))) {
     const h = hoursByDate.get(date) ?? 0;
     const sunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
@@ -186,17 +189,21 @@ export function computeMonthlyPay(input: {
   const through = Math.min(input.absenceThroughDay, last);
   const absentDates: string[] = [];
   const paidLeaveDates: string[] = [];
+  const halfAbsentDates: string[] = [];
   if (!daily) {
     for (let d = 1; d <= last; d++) {
       const ymd = ymdOf(year, month, d);
       if (!isWorkingDay(ymd, holidays) || (hoursByDate.get(ymd) ?? 0) > 0) continue;
-      const afterResign = e.resignedOn !== "" && ymd > e.resignedOn;
+      const afterResign = !employed(ymd);
       if (!afterResign && input.paidLeave?.has(ymd)) paidLeaveDates.push(ymd);
+      else if (!afterResign && input.halfPaidLeave?.has(ymd)) {
+        if (d <= through) halfAbsentDates.push(ymd);
+      }
       else if (d <= through || afterResign) absentDates.push(ymd);
     }
   }
   const absentDays = absentDates.length;
-  const absenceDeductionSen = daily ? 0 : Math.round(absentDays * dayRateSen);
+  const absenceDeductionSen = daily ? 0 : Math.round((absentDays + halfAbsentDates.length / 2) * dayRateSen);
   const shortHours = Math.max(0, input.shortHours || 0);
   const shortHourDeductionSen = Math.round(shortHours * hourRateSen);
   const basicEarnedSen = daily
@@ -211,6 +218,7 @@ export function computeMonthlyPay(input: {
     absentDays,
     absentDates,
     paidLeaveDates,
+    halfAbsentDates,
     otDays,
     otWeekdayHours: round2(otWeekdayHours),
     otSundayHours: round2(otSundayHours),

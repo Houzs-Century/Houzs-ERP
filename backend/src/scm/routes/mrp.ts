@@ -93,7 +93,7 @@ import { loadSofaBatchStock } from '../lib/sofa-set-coverage';
 import { loadDraftDoLineIds } from '../lib/draft-do-lines';
 import { planSofaSets, type SofaPlan, type SofaSetLine, type SofaSetPoSupply } from '../lib/sofa-set-plan';
 import { WH_NONE, composite, loadCommittedShipments } from '../lib/committed-shipments';
-import { paginateAll, chunkIn, type PagedResult } from '../lib/paginate-all';
+import { paginateAll, paginateAfter, chunkIn, PAGE, type PagedResult } from '../lib/paginate-all';
 import { isDocumentHeld } from '../lib/document-hold';
 import { returnedBySoItemForMrp } from '../lib/mrp-returned';
 import { MRP_DELIVERED_EMBED, compareDelivered, deliveredBySoItemFrom, readUnlinkedDoLines, type MrpDemandLine, type NettingCheck } from '../lib/mrp-delivered';
@@ -475,14 +475,17 @@ export async function computeMrp(
     .from('fabric_trackings')
     .select('fabric_code')
     .eq('series', NB_FABRIC_SERIES))));
-  const catRowsProm = eager(shared('cat', () => paginateAll<{ category: string | null }>((from, to) =>
-    scoped(sb.from('mfg_products').select('category')).order('id').range(from, to))));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js builder; the id filter goes on before .order(), whose builder takes no filters
+  const pageAfterId = (q: any, after: string | null) => (after ? q.gt('id', after) : q).order('id').range(0, PAGE - 1);
+  const idOf = (r: { id?: string | null }): string => r.id ?? '';
+  const catRowsProm = eager(shared('cat', () => paginateAfter<{ id: string; category: string | null }>((after) =>
+    pageAfterId(scoped(sb.from('mfg_products').select('id, category')), after), idOf)));
   const balancesProm = eager(shared(`bal|${whFilter ?? ''}`, () => paginateAll<BalanceRow>((from, to) => {
     let q = scoped(sb.from('inventory_balances').select('item_code, warehouse_id, variant_key, qty'));
     if (whFilter) q = q.eq('warehouse_id', whFilter);
     return q.order('item_code').order('warehouse_id').order('variant_key').order('company_id').range(from, to);
   })));
-  const poRawProm = eager(shared('po', () => paginateAll<PoLineRow>((from, to) => scoped(sb
+  const poRawProm = eager(shared('po', () => paginateAfter<PoLineRow>((after) => pageAfterId(scoped(sb
     .from('purchase_order_items')
     .select(`
       id, item_code, item_group, variants, qty, received_qty, delivery_date,
@@ -490,9 +493,7 @@ export async function computeMrp(
       warehouse_id, so_item_id,
       po:purchase_orders!inner ( po_number, status, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, purchase_location_id, supplier_id )
     `)
-    .not('po.status', 'in', PO_DEAD_OR_FULLY_RECEIVED_SQL))
-    .order('id')
-    .range(from, to))));
+    .not('po.status', 'in', PO_DEAD_OR_FULLY_RECEIVED_SQL)), after), idOf)));
   const pcoRawProm = eager(companyId === HARD_BOUND_COMPANY_ID
     ? readPcoIncoming(sb, scoped)
     : Promise.resolve({ data: [], error: null, truncated: false }));
@@ -517,7 +518,7 @@ export async function computeMrp(
       }).total,
     );
 
-  const readDemand = (embedDelivered: boolean) => paginateAll<DemandRow>((from, to) => scoped(sb
+  const readDemand = (embedDelivered: boolean) => paginateAfter<DemandRow>((after) => pageAfterId(scoped(sb
     .from('mfg_sales_order_items')
     .select(`
       id, doc_no, item_code, description, remark, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, allocated_batch_no, c2_order_bound, stock_status, stock_qty_ready,
@@ -525,9 +526,7 @@ export async function computeMrp(
     `)
     .eq('cancelled', false)
     .not('so.status', 'in', SO_DONE_SQL)
-    .not(`so.${SO_PROCESSING_DATE_COLUMN}`, 'is', null))
-    .order('id')
-    .range(from, to));
+    .not(`so.${SO_PROCESSING_DATE_COLUMN}`, 'is', null)), after), idOf);
   const { demandRes, deliveredEmbedded } = await shared('demand', async () => {
     const first = await readDemand(true);
     return first.error ? { demandRes: await readDemand(false), deliveredEmbedded: false } : { demandRes: first, deliveredEmbedded: true };
