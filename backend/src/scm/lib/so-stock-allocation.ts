@@ -51,7 +51,7 @@
 // ----------------------------------------------------------------------------
 
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
-import { C2_ORDER_BOUND_GROUPS, DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID, variantTrackedCompany } from './binding-mode';
+import { DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID, variantTrackedCompany } from './binding-mode';
 import { takeBoundFromSofaStock, withholdPooledHolds } from './c2-order-bound';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, stockClaimKey, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
 import { summariseReadiness } from './so-readiness';
@@ -126,8 +126,9 @@ export function isHardBoundLine(
 /** THE binding gate (owner decisions 2026-12-08 option A and 2026-12-17): does
  *  this company's line stand on its OWN purchase order (hard binding) rather
  *  than the pool? Company 1: every `isHardBoundLine` group. Company 2 (2990):
- *  DINING always; BEDFRAME and SOFA only when `c2OrderBound` (the line's
- *  `c2_order_bound` column) is true. Every engine that decides binding
+ *  DINING always; when `c2OrderBound` (the line's `c2_order_bound` column, an
+ *  order created from 2026-12-17) is true, every `isHardBoundLine` group, the
+ *  same as Houzs. Every engine that decides binding
  *  (allocator, MRP, batch binding, DO cost batch and return, availability,
  *  ordered caps) asks this, so they agree. */
 export function isBoundLineForCompany(
@@ -138,20 +139,24 @@ export function isBoundLineForCompany(
 ): boolean {
   if (companyId === HARD_BOUND_COMPANY_ID) return isHardBoundLine(itemGroup, itemCode);
   if (companyId === DINING_BOUND_COMPANY_ID) {
-    const g = (itemGroup ?? '').toLowerCase();
-    return g === 'dining' || (c2OrderBound === true && C2_ORDER_BOUND_GROUPS.has(g));
+    if ((itemGroup ?? '').toLowerCase() === 'dining') return true;
+    return c2OrderBound === true && isHardBoundLine(itemGroup, itemCode);
   }
   return false;
 }
 
 /** Owner ruling 2026-12-16: Houzs DINING is pure hard binding. It covers only
- *  from its own PO line: never free on-hand stock, never a stock PO. The other
- *  Houzs bound groups keep the soft binding; 2990 dining is unchanged. */
+ *  from its own PO line: never free on-hand stock, never a stock PO, never a
+ *  transfer. The other bound groups keep the soft binding. 2990 dining follows
+ *  the same rule on an order created from 2026-12-17 (`c2OrderBound`, owner
+ *  2026-12-17); an older 2990 dining order keeps its earlier rule. */
 export function isOwnPoOnlyLine(
   companyId: number | null | undefined,
   itemGroup: string | null | undefined,
+  c2OrderBound: boolean | null = null,
 ): boolean {
-  return companyId === HARD_BOUND_COMPANY_ID && (itemGroup ?? '').toLowerCase() === 'dining';
+  if ((itemGroup ?? '').toLowerCase() !== 'dining') return false;
+  return companyId === HARD_BOUND_COMPANY_ID || (companyId === DINING_BOUND_COMPANY_ID && c2OrderBound === true);
 }
 
 /** Owner ruling 2026-12-16: Houzs free on-hand stock covers an order only once
@@ -729,7 +734,7 @@ async function runSoStockAllocation(
               poQty: inputs.poToArriveBySoItem.get(n.id) ?? 0,
               migratedQty: inputs.migratedBySoItem.get(n.id)?.qty ?? 0,
               migratedBatch: inputs.migratedBySoItem.get(n.id)?.poNumber ?? null,
-              ownPoOnly: isOwnPoOnlyLine(companyByDoc.get(n.doc_no), n.group),
+              ownPoOnly: isOwnPoOnlyLine(companyByDoc.get(n.doc_no), n.group, n.c2Bound),
               freeNeedsDs: freeStockNeedsDs(companyByDoc.get(n.doc_no)),
             };
           }),

@@ -58,8 +58,9 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   still covering) keep their batch first. Unbatched on-hand never covers a
   sofa set — the same rule the stored allocator applies. Company-1 sofa sets
   take their STOCK from `lib/houzs-sofa-set-binding.ts` (the allocator's own
-  function). 2990 DINING (owner 2026-12-08), and 2990 BEDFRAME / SOFA on an
-  order CREATED from 2026-12-17 MYT (owner 2026-12-17; the line's
+  function). 2990 DINING (owner 2026-12-08), and every Houzs-bound group
+  (bedframe, sofa, Sofa Accessory, (SP) mattress) on a 2990 order CREATED from
+  2026-12-17 MYT (owner 2026-12-17; the line's
   `c2_order_bound`, stamped by the database from the order's created_at, never
   a PO, line or amendment date), plan like a Houzs bound line: a PO line linked
   to it is dedicated to it, a sofa set binds through the Houzs set function,
@@ -88,8 +89,9 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   binding, by delivery date), own selling warehouse. Houzs free ON-HAND stock needs a DS number first (`freeLotOffered`; the allocator then binds it itself); 2990 none.
   FREE supply is one rule (`holdsSupply`, `heldUnits`; DS eligibility too): dead = cancelled line or CANCELLED / CLOSED order; otherwise a line holds only qty less delivered, of its variant; of its OPEN PO qty only what is not yet received (`incomingOwed`). Houzs only: 2990 dining keeps its live-order rule.
   An unowned bound line may read `po` from free incoming PO qty (same item, warehouse, NON-BLANK canonical variant, by date; a sofa set one PO or none; `lib/unowned-incoming-cover.ts`); `/from-sos` checks the picks together on a live read.
-  Houzs DINING (`isOwnPoOnlyLine`) is own PO only: no free stock, stock PO or transfer. Received
-  but no longer on hand is not stock. Company 2 stays fully pooled/soft.
+  DINING (`isOwnPoOnlyLine`) is own PO only: no free stock, stock PO or transfer; Houzs always, 2990
+  on an order created from 2026-12-17 (older 2990 dining keeps its rule). Received
+  but no longer on hand is not stock. Older 2990 orders stay pooled/soft.
 - **A return is demand again** (owner 2026-12-01, 2026-12-04, both companies).
   A line's demand is ordered - delivered + returned (a non-cancelled delivery
   return of a shipped DO line, `lib/mrp-returned.ts`) in MRP and in the stored
@@ -138,9 +140,9 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   live only when that order was saved after it (`SO_COVERAGE_FROM_SNAPSHOT`).
 - The cron refreshes both snapshots every 30 min in office hours, hourly
   otherwise (`OFFICE_HOURS_REFRESH_MIN` in `lib/cron-cadence.ts`).
-- **Transfer instead of PO** (company 1 only; 2990 sees no column, no button,
-  no Proceed PO change; owner 2026-12-03). Each short row (and each short sofa
-  set) is offered the same item in other Houzs warehouse / showroom / display
+- **Transfer instead of PO** (both companies; owner 2026-12-03 Houzs,
+  2026-12-17 2990). Each short row (and each short sofa
+  set) is offered the same item in the company's other warehouse / showroom / display
   locations (never service or others): same code, same variant (pooled rows the
   exact key, hard-bound rows canonical and non-blank). A location spares on hand
   less MRP's own stock claim for its orders; for hard-bound codes the claim sits

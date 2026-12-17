@@ -106,7 +106,7 @@ import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
 import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
 import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mrp-snapshot';
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
-import { freeStockNeedsDs, isBoundLineForCompany, isOwnPoOnlyLine, C2_ORDER_BOUND_GROUPS, DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
+import { freeStockNeedsDs, isBoundLineForCompany, isOwnPoOnlyLine, DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
 import { takeBoundFromSofaStock, withholdPooledHolds } from '../lib/c2-order-bound';
 import { coverUnownedFromStockPos, loadSliceClaimedPoLines, type IncomingCover, type StockPoSupply } from '../lib/unowned-incoming-cover';
 import { customerContacted } from '../lib/contacted-orders';
@@ -762,8 +762,10 @@ export async function computeMrp(
   const c2BoundBySoItem = new Map(demandActive.map((d) => [String(d.id), d.c2_order_bound === true]));
   const boundPoLine = (r: PoLineRow): boolean =>
     isBoundLineForCompany(companyId, r.item_group, r.item_code, r.so_item_id ? c2BoundBySoItem.get(String(r.so_item_id)) ?? null : null);
+  /* A 2990 line on an order created from 2026-12-17 that binds: it follows the
+     Houzs rules (owner 2026-12-17). Older 2990 dining stays on its earlier rule. */
   const c2OrderBoundLine = (d: DemandRow): boolean =>
-    companyId === DINING_BOUND_COMPANY_ID && boundLine(d) && C2_ORDER_BOUND_GROUPS.has((d.item_group ?? '').toLowerCase());
+    companyId === DINING_BOUND_COMPANY_ID && d.c2_order_bound === true && boundLine(d);
   /* EITHER SIDE BEING BOUND DEDICATES THE LINK (2026-09-15, owner 「我们明明已经开了
      PO，可是它又显示着 shortage」). This read the PO line's group alone, while the
      stored allocator binds by the SALES line's group and never looks at the PO's.
@@ -928,7 +930,7 @@ export async function computeMrp(
           poQty: poQtyOf(d),
           migratedQty: hb.migratedBySoItem.get(String(d.id))?.qty ?? 0,
           migratedBatch: hb.migratedBySoItem.get(String(d.id))?.poNumber ?? null,
-          ownPoOnly: isOwnPoOnlyLine(companyId, d.item_group),
+          ownPoOnly: isOwnPoOnlyLine(companyId, d.item_group, d.c2_order_bound),
           freeNeedsDs: freeStockNeedsDs(companyId),
         })),
       lots: hbLots,
@@ -1008,17 +1010,18 @@ export async function computeMrp(
     if (e.stockPo) stockPoSupply.push(Object.assign(entry, e.stockPo));
   }
 
-  /* Owner ruling 2026-12-16 (Houzs only): a bound line with no live PO of its
-     own may be covered by an unclaimed stock PO of the same item, non-blank
-     equal variant and warehouse (lib/unowned-incoming-cover.ts). Dining never
-     (isOwnPoOnlyLine). Spent from the shared entries before the pooled walk. */
+  /* Owner ruling 2026-12-16 (Houzs, and 2990 from 2026-12-17 on a new order): a
+     bound line with no live PO of its own may be covered by an unclaimed stock PO
+     of the same item, non-blank equal variant and warehouse
+     (lib/unowned-incoming-cover.ts). Dining never (isOwnPoOnlyLine). Spent from
+     the shared entries before the pooled walk. */
   const ownsPo = (d: DemandRow): boolean => (hbPoQty.get(String(d.id)) ?? 0) > 0 || !!dedicatedOpenByLine.get(d.id)?.length;
   const setKeyOf = (d: DemandRow): string | null =>
     (isSofaDemand(d) ? `${d.warehouse_id ?? WH_NONE}|${sofaSetKey(d.doc_no, d.item_code)}` : null);
   const ownedSets = new Set(boundDemand.filter(ownsPo).map(setKeyOf).filter((k): k is string => k != null));
   const incomingByLine = stockPoSupply.length > 0
     ? coverUnownedFromStockPos(boundDemand
-      .filter((d) => (houzsCompany ? !isOwnPoOnlyLine(companyId, d.item_group) : c2OrderBoundLine(d)) && !ownsPo(d) && !ownedSets.has(setKeyOf(d) ?? ''))
+      .filter((d) => (houzsCompany || c2OrderBoundLine(d)) && !isOwnPoOnlyLine(companyId, d.item_group, d.c2_order_bound) && !ownsPo(d) && !ownedSets.has(setKeyOf(d) ?? ''))
       .map((d) => ({
         id: String(d.id), docNo: d.doc_no, deliveryDate: claimKeyOf(d), itemCode: d.item_code,
         variantKey: variantKeyOf(d.item_group, d.variants), warehouseId: d.warehouse_id ?? null,

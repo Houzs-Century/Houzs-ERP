@@ -15,16 +15,20 @@ export const HARD_BOUND_COMPANY_ID = 1;
 
 /** Company 2 (2990) binds its DINING lines SO -> PO exactly like Houzs (owner
  *  decision 2026-12-08, option A): a PO raised for a 2990 dining line serves
- *  only that line. Its sofa / bedframe lines bind on a newer order only
- *  (C2_ORDER_BOUND_GROUPS); Sofa Accessory pools. The
+ *  only that line. Its other Houzs-bound groups bind on a newer order only
+ *  (C2_ORDER_BOUND_GROUPS). The
  *  predicate is `isBoundLineForCompany` (so-stock-allocation.ts). */
 export const DINING_BOUND_COMPANY_ID = 2;
 
-/** 2990 groups that bind only on an order created on or after 2026-12-17 (owner
- *  2026-12-17): the line's `c2_order_bound` column, stamped from the sales
- *  order's own created_at by the database (migration
- *  20261217T1700_scm_c2_order_bound.sql). */
-export const C2_ORDER_BOUND_GROUPS: ReadonlySet<string> = new Set(['bedframe', 'sofa']);
+/** 2990 groups whose binding depends on the order's creation date (owner
+ *  2026-12-17): on an order created on or after 2026-12-17 (the line's
+ *  `c2_order_bound` column, stamped from the sales order's own created_at by the
+ *  database, migration 20261217T1700_scm_c2_order_bound.sql) a 2990 line binds
+ *  exactly like Houzs: bedframe, sofa, Sofa Accessory and (SP) mattress
+ *  (`isHardBoundLine` decides; a mattress binds only on an `(SP)` code). Older
+ *  2990 orders stay pooled (owner 2026-12-17, option A). This set only says
+ *  which lines a caller must read the flag for. */
+export const C2_ORDER_BOUND_GROUPS: ReadonlySet<string> = new Set(['bedframe', 'sofa', 'fabric_accessory', 'mattress']);
 
 /** True for a company whose stock is tracked and matched by variant. An
  *  unresolved company (null) keeps the legacy behaviour. */

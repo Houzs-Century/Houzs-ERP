@@ -28,9 +28,10 @@ export type TransferContext = {
   lots: PlannerLot[];
 };
 
-/** Is the active company the one with transfer suggestions? 2990 sees none. */
+/** Transfer suggestions: both companies (owner 2026-12-03 for Houzs, 2026-12-17
+ *  for 2990). An unresolved company sees none. */
 export const transferSuggestionsEnabled = (companyId: number | null | undefined): boolean =>
-  companyId === HARD_BOUND_COMPANY_ID;
+  companyId != null;
 
 export const skuShortageId = (warehouseId: string, itemCode: string, variantKey: string): string =>
   `sku|${warehouseId}|${itemCode}|${variantKey}`;
@@ -53,6 +54,8 @@ export function shortagesFromMrp(mrp: MrpResult, includeUndated: boolean): { sku
   const rowInfo = new Map<string, SkuRowInfo>();
   for (const s of mrp.skus) {
     if (!s.warehouseId || (s.category ?? '').toUpperCase() === 'SOFA' || s.shortage <= 0) continue;
+    /* Dining is never moved in either company: a Houzs or new 2990 dining line
+       is own-PO only, and an older 2990 dining order never had transfers. */
     if (isOwnPoOnlyLine(HARD_BOUND_COMPANY_ID, s.category)) continue;
     const lines: ShortLine[] = s.lines
       .filter((l) => l.shortageQty > 0 && keep(l.deliveryDate))
@@ -87,7 +90,7 @@ type LotRow = {
   source_doc_type?: string | null; source_doc_no?: string | null;
 };
 
-/** Everything the planner needs, for company 1. Throws on a failed read: a
+/** Everything the planner needs, for the active company. Throws on a failed read: a
  *  silent empty read would suggest nothing, or worse, suggest stock that is
  *  spoken for. */
 export async function loadTransferContext(
@@ -131,7 +134,7 @@ export async function loadTransferContext(
   ]);
   const od = await loadOpenDemand(sb, companyId, scoped, (code) => codes.includes(code));
   if (!od.ok) throw new Error(`transfer open demand read failed (${od.what}): ${od.error.message}`);
-  const hb = hardCodes.size > 0 ? await loadHardBoundBatchInputs(sb, HARD_BOUND_COMPANY_ID, [...hardCodes], () => true, new Map()) : null;
+  const hb = hardCodes.size > 0 ? await loadHardBoundBatchInputs(sb, companyId, [...hardCodes], () => true, new Map()) : null;
   const origins = await loadLotOrigins(sb, companyId, lotRows.map((l) => ({
     id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
     source_doc_type: l.source_doc_type ?? null, source_doc_id: null, source_doc_no: l.source_doc_no ?? null,

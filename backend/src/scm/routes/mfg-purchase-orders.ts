@@ -1233,8 +1233,11 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
       if ((!fromMrp || isBoundForCompany(activeCompanyId(c) ?? null, row)) && p.qty > remaining)
         return c.json({ error: 'qty_exceeds_remaining', soItemId: p.soItemId, requested: p.qty, remaining }, 409);
       pickedItems.push({ row, qty: p.qty, pickSupplierId: p.supplierId ?? null });
-      if (activeCompanyId(c) === HARD_BOUND_COMPANY_ID && isBoundForCompany(HARD_BOUND_COMPANY_ID, row)
-        && !isOwnPoOnlyLine(HARD_BOUND_COMPANY_ID, row.item_group) && (boundOrdered.get(row.id) ?? 0) <= 0) {
+      /* Houzs, and a 2990 line on an order created from 2026-12-17 (owner
+         2026-12-17): the same stock-PO cover check as MRP. */
+      const coCover = activeCompanyId(c) ?? null;
+      if ((coCover === HARD_BOUND_COMPANY_ID || row.c2_order_bound === true) && isBoundForCompany(coCover, row)
+        && !isOwnPoOnlyLine(coCover, row.item_group, row.c2_order_bound) && (boundOrdered.get(row.id) ?? 0) <= 0) {
         coverPicks.push({ soItemId: row.id, docNo: row.doc_no, itemCode: row.item_code, qty: p.qty, remaining });
         coverLines.push({
           id: row.id, docNo: row.doc_no, deliveryDate: row.line_delivery_date ?? row.so?.customer_delivery_date ?? null, itemCode: row.item_code,
@@ -1246,7 +1249,7 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
     if (coverPicks.length > 0) {
       let cover: Map<string, { qty: number; poNumber: string }>;
       try {
-        const supply = await loadLiveStockPoSupply(supabase, HARD_BOUND_COMPANY_ID, coverLines.map((l) => l.itemCode));
+        const supply = await loadLiveStockPoSupply(supabase, activeCompanyId(c) ?? HARD_BOUND_COMPANY_ID, coverLines.map((l) => l.itemCode));
         cover = coverUnownedFromStockPos(coverLines, supply);
       } catch (e) {
         return c.json({ error: 'mrp_cover_check_failed', message: 'Could not check whether a stock PO already covers these lines, so no PO was raised. Try again.', reason: String((e as Error).message) }, 503);
