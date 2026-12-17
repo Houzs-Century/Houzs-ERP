@@ -187,7 +187,7 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "delivery amount",
+        "delivery value",
         "delivered value",
         "deliveries value",
         "deliver"
@@ -321,7 +321,8 @@
       "version": 1,
       "aliases": [
         "receipts",
-        "bills"
+        "bills",
+        "booth receipts"
       ]
     },
     {
@@ -369,7 +370,6 @@
       "aliases": [
         "open cases",
         "service cases open",
-        "complaints open",
         "assr"
       ]
     },
@@ -556,7 +556,8 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "on leave"
+        "on leave",
+        "staff on leave"
       ]
     },
     {
@@ -575,7 +576,8 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "absent"
+        "absent",
+        "staff absent"
       ]
     },
     {
@@ -594,7 +596,8 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "late"
+        "late",
+        "staff late"
       ]
     },
     {
@@ -810,7 +813,10 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "units to receive"
+      ]
     },
     {
       "id": "erp.purchasing.pos_received",
@@ -888,7 +894,11 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "payables past due",
+        "payables overdue"
+      ]
     },
     {
       "id": "erp.ap.due_this_week_rm",
@@ -906,7 +916,10 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "payables due"
+      ]
     },
     {
       "id": "erp.ap.unapplied_rm",
@@ -966,7 +979,11 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "receivables past due",
+        "receivables overdue"
+      ]
     },
     {
       "id": "erp.ar.unbilled_dos",
@@ -1004,7 +1021,12 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "uninvoiced value",
+        "not invoiced value",
+        "unbilled value"
+      ]
     },
     {
       "id": "erp.stock.product_stock",

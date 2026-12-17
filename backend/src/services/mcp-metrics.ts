@@ -284,12 +284,12 @@ export function withMetricsResult<T extends { result: TextResult }>(name: string
 const STOP = new Set([
   "a", "an", "the", "of", "in", "on", "for", "to", "and", "or", "is", "are", "was", "were", "be", "how", "many", "much", "what", "whats",
   "which", "who", "our", "we", "us", "my", "me", "i", "do", "does", "did", "have", "has", "this", "that", "last", "next", "month", "year",
-  "quarter", "now", "people", "person", "yet", "total", "number", "count", "rm", "by", "per", "all", "company", "companies", "erp", "houzs", "figure",
+  "quarter", "now", "people", "person", "yet", "make", "made", "get", "got", "total", "number", "count", "rm", "by", "per", "all", "company", "companies", "erp", "houzs", "figure",
   "figures", "show", "give", "tell", "rate", "amount", "with", "from", "at", "it", "so", "far", "there", "currently", "right", "2990",
 ]);
 const terms = (s: string): string[] => [...new Set(s.toLowerCase().replace(/[^a-z0-9& ]+/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w)))];
 const WHEN = new Set(["today", "week"]);
-const stem = (w: string) => w.replace(/ies$/, "y").replace(/(es|s)$/, "");
+const stem = (w: string) => w.replace(/ies$/, "y").replace(/(x|z|ch|sh|ss)es$/, "$1").replace(/([^s])s$/, "$1");
 
 /** Chinese phrasing read into the registry's English words, longest first. */
 export const ZH_TERMS: [RegExp, string][] = [
@@ -370,10 +370,39 @@ export const ZH_TERMS: [RegExp, string][] = [
   [/这个星期|这星期|本星期|本周|这周|这礼拜/g, " week "],
 ];
 
-const EN_TERMS: [RegExp, string][] = [
+/** Everyday English read into the registry's words: abbreviations (SO, DO, PO, GRN, AR, AP), period words (MTD / YTD / so far), common typos, and "this customer" / "my". Case matters for SO / DO / PO, so "so far" and "do we" stay plain English. */
+export const EN_TERMS: [RegExp, string][] = [
+  [/\b(mtd|ytd|qtd|wtd|so far|to date|month to date|year to date|quarter to date)\b/gi, " "],
+  [/\b(employee|staff|people) (turnover|attrition)\b/gi, " attrition "],
+  [/\b(stock|inventory) value\b|\bvalue of (our |the )?(stock|inventory)\b|库存价值|存货价值/gi, " stock valuation "],
+  [/\bsal(se|es?)\b/gi, " sales "],
+  [/\bde(l|li)(i|e)?(v|ve)(a|e)?ry\b|\bdelivey\b|\bdilivery\b/gi, " delivery "],
+  [/\brec(ie|ei)vables?\b/gi, " receivables "],
+  [/\brec(ie|ei)ved\b/gi, " received "],
+  [/\b(porfit|proft|profti|prfit)\b/gi, " profit "],
+  [/\binv(io|oi)ces?\b/gi, " invoices "],
+  [/\binvent(o)?ry\b/gi, " stock "],
+  [/\bGRNs?\b|\bgoods received notes?\b/gi, " purchase orders received "],
+  [/\bSOs?\b/g, " sales orders "],
+  [/\bDOs?\b/g, " delivery orders "],
+  [/\bPOs\b|\bPO\b|\bpo\b|\bpos (?=(due|overdue|late|outstanding|received|still|awaiting|partly|worth|value))/g, " purchase orders "],
+  [/\bAR\b|\bar\b/g, " receivables "],
+  [/\bAP\b|\bap\b/g, " payables "],
+  [/\blate\s+(purchase orders|sales orders)\b/gi, " overdue $1 "],
+  [/\boutstanding\s+purchase orders\b/gi, " purchase orders still being received "],
+  [/\bworth\b/gi, " value "],
+  [/\b(who|what) owes? us\b|\bowe(s|d)? us\b|\bowed to us\b/gi, " receivables "],
+  [/\b(haven't|have not|hasn't|has not) paid enough\b|\bnot enough\b|\binsufficient\b/gi, " below "],
+  [/\buncategori[sz]ed\b/gi, " no category "],
+  [/\b(without|missing|lacking)\b|\b(aren't|are not|isn't|is not|not yet)\b(?= matched)/gi, " no "],
+  [/\babsentees?\b/gi, " absent "],
+  [/\bpartially\b/gi, " partly "],
+  [/\bapplications?\b/gi, " requests "],
+  [/\b(need to |have to )?approve\b/gi, " approval "],
   [/\b(this|that|one|a|each|single) customer'?s?\b/gi, " single customer "],
   [/\b(this|that|a|one) product\b/gi, " one product "],
-  [/\b(do i have|i have|my|mine)\b/gi, " your "],
+  [/\b(am i|i am|i'm) handling\b/gi, " your open "],
+  [/\b(do i have|do i need|i have|my|mine)\b/gi, " your "],
 ];
 
 export type Unit = "count" | "money" | "percent";
@@ -383,7 +412,7 @@ export const unitOf = (m: Metric): Unit => (/\(RM\)/.test(m.label) || /_rm$/.tes
 export function questionUnits(question: string): Set<Unit> {
   const u = new Set<Unit>();
   if (/\bhow many\b|\bnumber of\b|\bno\. of\b|\bcount\b|多少个|几张|几个|几单|几位|几间|几次/i.test(question)) u.add("count");
-  if (/\brm\b|\bringgit\b|\bvalue\b|\bamount\b|\bhow much\b(?! stock| inventory)|金额|多少钱|的钱|销售额|营业额|营收/i.test(question)) u.add("money");
+  if (/\brm\b|\bringgit\b|\bvalue\b|\bamount\b|\bhow much\b(?! stock| inventory)|金额|价值|多少钱|的钱|销售额|营业额|营收/i.test(question)) u.add("money");
   if (/%|\bpct\b|\bpercent(age)?\b|\bmargins?\b|\bratios?\b|率/i.test(question)) u.add("percent");
   return u;
 }

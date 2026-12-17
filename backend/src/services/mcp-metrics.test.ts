@@ -180,6 +180,89 @@ describe("everyday Chinese and English questions", () => {
   });
 });
 
+const STAFF_ENGLISH: [string, string[]][] = [
+  ["erp.sales.orders", ["how many SOs did we take this month", "orders today", "how many sales orders mtd"]],
+  ["erp.sales.amount_rm", ["what's our revenue this month", "sales so far", "how much have we sold ytd", "salse this month"]],
+  ["erp.sales.outstanding_balance_rm", ["how much unpaid balance is left on this month's SOs", "balance owing on orders this month"]],
+  ["erp.sales.orders_below_deposit", ["which orders haven't paid enough deposit", "how many SOs are below deposit"]],
+  ["erp.sales.so_overdue", ["how many overdue SOs", "late sales orders"]],
+  ["erp.sales.so_overdue_rm", ["value of overdue SOs", "how much are the late sales orders worth"]],
+  ["erp.delivery.orders", ["how many DOs did we deliver this month", "deliveries last month", "how many delivery orders were delivered qtd"]],
+  ["erp.delivery.amount_rm", ["how much did we deliver last month in rm", "delivered value this month", "delivary amount mtd"]],
+  ["erp.delivery.pod_closed", ["how many DOs have POD", "how many deliveries have proof of delivery"]],
+  ["erp.delivery.delivered_owing_rm", ["how much do customers still owe after delivery", "delivered but still owing"]],
+  ["erp.delivery.due_today", ["what deliveries are due today", "how many DOs due today"]],
+  ["erp.delivery.due_week", ["what's due for delivery this week", "how many DOs are due this week"]],
+  ["erp.delivery.so_without_do_week", ["SOs due this week with no DO", "which sales orders this week have no delivery order yet"]],
+  ["erp.pos.bills", ["how many POS bills today", "how many receipts did the booth issue"]],
+  ["erp.pos.net_rm", ["POS sales this month", "how much did we sell at the fair"]],
+  ["erp.service.open_cases", ["how many service cases are open", "open ASSR cases"]],
+  ["erp.service.pending_review", ["service cases waiting for review", "how many cases pending review"]],
+  ["erp.service.past_deadline", ["how many service cases breached SLA", "cases past deadline"]],
+  ["erp.service.stuck_in_stage", ["which service cases are stuck", "how many cases are stuck in a stage"]],
+  ["erp.service.avg_days_to_close", ["how long do we take to close a case on average", "average days to close a service case"]],
+  ["erp.service.cases_reported", ["how many complaints did we get last month", "new service cases this month"]],
+  ["erp.service.cases_still_open", ["how many reported cases are still open", "cases reported last month still not closed"]],
+  ["erp.service.my_open_cases", ["my open service cases", "how many cases am I handling"]],
+  ["erp.hr.staff_counted", ["what's our headcount today", "how many employees were counted in attendance"]],
+  ["erp.hr.on_leave_today", ["how many people are on leave today", "who's on leave"]],
+  ["erp.hr.absent_today", ["how many staff are absent today", "absentees today"]],
+  ["erp.hr.late_today", ["how many staff were late today", "who came in late"]],
+  ["erp.hr.no_record_yet", ["who hasn't clocked in yet", "how many staff have no attendance record yet"]],
+  ["erp.hr.leave_pending_approval", ["leave requests waiting for my approval", "how many leave applications do I need to approve"]],
+  ["erp.brief.my_so_due", ["my SOs due for delivery", "how many of my sales orders are due"]],
+  ["erp.brief.po_due", ["POs awaiting goods soon", "which purchase orders arrive soon"]],
+  ["erp.brief.unacknowledged_notices", ["announcements I haven't acknowledged", "how many unacknowledged notices"]],
+  ["erp.purchasing.po_overdue", ["late POs", "how many overdue purchase orders"]],
+  ["erp.purchasing.po_overdue_rm", ["value of overdue POs", "how much are the late POs worth"]],
+  ["erp.purchasing.po_awaiting", ["how many POs are still being received", "outstanding POs"]],
+  ["erp.purchasing.po_awaiting_rm", ["value of POs still being received", "how much are the outstanding POs worth"]],
+  ["erp.purchasing.po_partly_received", ["partly received POs", "how many purchase orders are partially received"]],
+  ["erp.purchasing.qty_remaining", ["how many units are still to be received", "units still to receive on POs"]],
+  ["erp.purchasing.pos_received", ["how many POs were received this month", "GRNs this month"]],
+  ["erp.purchasing.late_deliveries", ["how many supplier deliveries were late", "late suppliers this month"]],
+  ["erp.ap.total_rm", ["what do we owe suppliers", "total AP", "how much are our payables"]],
+  ["erp.ap.past_due_rm", ["AP past due", "how much supplier bills are overdue"]],
+  ["erp.ap.due_this_week_rm", ["AP due this week", "supplier bills due this week"]],
+  ["erp.ap.unapplied_rm", ["unapplied supplier payments amount", "how much AP payments are unapplied"]],
+  ["erp.ar.total_rm", ["who owes us", "total AR", "how much are our receivables", "recievables"]],
+  ["erp.ar.past_due_rm", ["AR past due", "how much customer invoices are overdue"]],
+  ["erp.ar.unbilled_dos", ["how many DOs are not invoiced", "uninvoiced deliveries"]],
+  ["erp.ar.unbilled_rm", ["value of uninvoiced deliveries", "how much is delivered but not billed"]],
+  ["erp.stock.product_stock", ["how much stock of this product", "is this product in stock", "inventory of one product"]],
+  ["erp.stock.skus_with_stock", ["how many SKUs have stock", "SKUs in stock"]],
+  ["erp.stock.short_skus", ["how many SKUs are short", "stock shortages"]],
+  ["erp.stock.negative_skus", ["SKUs with negative stock", "how many items have negative stock"]],
+  ["erp.stock.ledger_mismatch", ["SKUs where ledger and stock disagree", "stock ledger mismatch"]],
+  ["erp.customer.orders", ["how many orders has this customer placed", "this customer's SOs"]],
+  ["erp.customer.outstanding_rm", ["how much does this customer owe", "this customer's outstanding balance"]],
+  ["erp.service.customer_open_cases", ["open service cases for this customer", "how many cases does this customer have open"]],
+  ["erp.pnl.sales_rm", ["sales in the books this month", "booked sales ytd"]],
+  ["erp.pnl.gross_profit_rm", ["gross profit this month", "what's our GP ytd"]],
+  ["erp.pnl.gross_margin_pct", ["what's our gross margin", "margin % this month"]],
+  ["erp.pnl.net_profit_rm", ["how much profit did we make", "net profit ytd", "porfit this month"]],
+  ["erp.data.unapplied_supplier_payments", ["how many supplier payments aren't matched to a bill", "supplier payments not matched"]],
+  ["erp.data.so_no_delivery_date", ["SOs without a delivery date", "how many open orders have no delivery date"]],
+  ["erp.data.products_no_cost", ["products missing supplier cost", "how many products have no cost"]],
+  ["erp.data.products_no_price", ["products without a selling price", "how many products have no price"]],
+  ["erp.data.products_no_category", ["products without a category", "uncategorised products"]],
+  ["erp.data.customers_no_phone", ["customers without a phone number", "how many customers have no phone"]],
+];
+
+describe("staff English first", () => {
+  it("every metric is the first match for at least two everyday English questions: abbreviations, MTD / YTD, lowercase, typos", () => {
+    expect(new Set(STAFF_ENGLISH.map(([id]) => id))).toEqual(new Set(METRICS.map((m) => m.id)));
+    for (const [id, qs] of STAFF_ENGLISH) {
+      expect(qs.length, id).toBeGreaterThanOrEqual(2);
+      for (const q of qs) expect(matchMetrics(q)?.[0]?.id, q).toBe(id);
+    }
+  });
+
+  it("figures Houzs ERP does not register stay not defined", () => {
+    for (const q of ["stock value", "库存价值多少", "What is our employee turnover rate?", "What is our customer lifetime value?"]) expect(matchMetrics(q), q).toEqual([]);
+  });
+});
+
 describe("staleChecks", () => {
   it("last month posted, not posted, and unreadable", () => {
     const posted = { periods: [{ key: "2026-11", actual: { salesSen: 100 } }] };
