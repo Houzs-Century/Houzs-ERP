@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { OrderCostRow } from '../../vendor/scm/lib/order-costs-queries';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
-import { amountOfText, costToSave, isCostText, pctBpText } from './order-costs-view';
+import { amountOfText, costToSave, emptyCostText, isCostText } from './order-costs-view';
 import s from './OrderCosts.module.css';
 
 /** One line's cost. What is typed is saved on Enter or on leaving the box; Esc puts the saved cost back, and so does a
@@ -28,9 +28,9 @@ export function OrderCostBox({ row, onTyping, onSave }: {
 
   return (
     <input
-      type="text" inputMode="decimal" aria-label={`Cost of ${row.docNo}`} readOnly={saving} aria-busy={saving}
+      type="text" inputMode="decimal" aria-label={`Cost of ${row.docNo} ${row.itemCode}`.trim()} readOnly={saving} aria-busy={saving}
       className={`${s.box} ${row.source === 'typed' ? s.boxTyped : ''} ${saving ? s.boxSaving : ''}`}
-      value={text ?? fmtSenPlain(row.costSen)} placeholder={pctBpText(row.pctBp)}
+      value={text ?? fmtSenPlain(row.costSen)} placeholder={emptyCostText(row)}
       onClick={(e) => { if (text === null) e.currentTarget.select(); }}
       onChange={(e) => {
         if (!isCostText(e.target.value)) return;

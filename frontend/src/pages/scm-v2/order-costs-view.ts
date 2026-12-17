@@ -1,4 +1,4 @@
-import type { OrderCostPo, OrderCostRow, OrderCostsData } from '../../vendor/scm/lib/order-costs-queries';
+import type { OrderCostPart, OrderCostPo, OrderCostRow, OrderCostsData } from '../../vendor/scm/lib/order-costs-queries';
 import { AMOUNT_COLUMN, PCT_COLUMN, type ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { fmtDate, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { periodText } from './product-changes-view';
@@ -6,6 +6,29 @@ import { periodLabel } from './reports/statementColumns';
 
 /** 5500 as "55%". */
 export const pctBpText = (bp: number): string => `${Number((bp / 100).toFixed(2))}%`;
+
+/** What an empty cost box stands for: the line's %, or no cost. */
+export const emptyCostText = (r: Pick<OrderCostRow, 'pctBp'>): string => (r.pctBp == null ? 'No cost' : pctBpText(r.pctBp));
+
+/** The page's three parts (owner 2026-12-17, 「分开列出来」). */
+export const PART_LABELS: Record<OrderCostPart, string> = { pct: 'Cost % products', sold: 'Sold, no cost', free: 'Free, no cost' };
+export const ORDER_COST_PARTS: readonly OrderCostPart[] = ['pct', 'sold', 'free'];
+
+/** The part in the address, else the first. */
+export const partOf = (v: string | null): OrderCostPart => (v === 'sold' || v === 'free' ? v : 'pct');
+
+/** One part's lines: on the second and third, the ones marked No cost needed only with Show marked, and only them. */
+export const rowsOfPart = (rows: readonly OrderCostRow[], part: OrderCostPart, showMarked: boolean): OrderCostRow[] =>
+  rows.filter((r) => r.part === part && (part === 'pct' || (r.marked !== null) === showMarked));
+
+/** How many lines each part lists now, the marked ones left out. */
+export const partCounts = (rows: readonly OrderCostRow[]): Record<OrderCostPart, number> => ({
+  pct: rowsOfPart(rows, 'pct', false).length, sold: rowsOfPart(rows, 'sold', false).length, free: rowsOfPart(rows, 'free', false).length,
+});
+
+/** "No cost needed · Finance · 17/12/2026". */
+export const markText = (r: OrderCostRow): string =>
+  (r.marked ? ['No cost needed', r.marked.by, fmtDate(r.marked.at.slice(0, 10))].filter(Boolean).join(' · ') : '');
 
 export const pctOfSelling = (costSen: number, sellingSen: number): number | null =>
   (sellingSen === 0 ? null : (costSen / sellingSen) * 100);
@@ -21,7 +44,8 @@ export const amountOfText = (text: string): number | null => {
   return /\d/.test(digits) ? Math.round(Number(digits) * 100) : null;
 };
 
-/** What leaving a cost box saves: the amount typed, null for the product's cost % again, undefined when nothing changed. */
+/** What leaving a cost box saves: the amount typed, null to clear a typed cost (the line's % again, or no cost),
+ *  undefined when nothing changed. */
 export function costToSave(row: OrderCostRow, text: string): number | null | undefined {
   const typed = row.source === 'typed';
   if (digitsOf(text) === '') return typed ? null : undefined;
@@ -32,9 +56,10 @@ export function costToSave(row: OrderCostRow, text: string): number | null | und
 
 /** The From column's words. */
 export const sourceText = (r: OrderCostRow): string => {
+  if (r.marked) return markText(r);
   if (r.source === 'typed') return 'Typed';
-  if (r.source === 'pct') return `Product ${pctBpText(r.pctBp)}`;
-  return r.costSen === 0 ? 'No cost' : 'Fixed cost';
+  if (r.source === 'pct' && r.pctBp != null) return `Product ${pctBpText(r.pctBp)}`;
+  return r.source === 'fixed' && r.costSen !== 0 ? 'Fixed cost' : 'No cost';
 };
 
 export const poPriceText = (po: OrderCostPo | null): string => {
@@ -60,33 +85,51 @@ export function shownPeriod(range: { from: string; to: string }, rows: readonly 
   return days.length === 0 ? 'All dates' : periodText(days[0]!, days[days.length - 1]!);
 }
 
-/** The line under the title: "DINING TABLE TOP · product cost 55% · Nov 2026 – Dec 2026". */
-export function orderCostsSubtitle(d: OrderCostsData, period: string): string {
+/** The line under the title: "DINING TABLE TOP · product cost 55% · Nov 2026 – Dec 2026", or the part shown. */
+export function orderCostsSubtitle(d: OrderCostsData, period: string, part: OrderCostPart, showMarked: boolean): string {
+  if (part !== 'pct') return [`${PART_LABELS[part]}${showMarked ? ' · marked No cost needed' : ''}`, period].join(' · ');
   const products = d.products.length > 3
     ? [`${d.products.length} products on a cost %`]
     : d.products.map((p) => `${p.name} · product cost ${pctBpText(p.pctBp)}`);
   return [...products, period].join(' · ');
 }
 
-export const ORDER_COSTS_NOTES: readonly string[] = [
-  "A cost typed here replaces the product's cost % on that order line. Empty the box to go back to the %.",
-  'It stays when the order is edited. Changing the line to another product clears it.',
-  "PO price: the supplier's price on the purchase order raised for the line.",
-];
+export const ORDER_COSTS_NOTES: Record<OrderCostPart, readonly string[]> = {
+  pct: [
+    "A cost typed here replaces the product's cost % on that order line. Empty the box to go back to the %.",
+    'It stays when the order is edited. Changing the line to another product clears it.',
+    "PO price: the supplier's price on the purchase order raised for the line.",
+  ],
+  sold: [
+    'Order lines the customer paid for that carry no cost. Service lines are not listed.',
+    'Type the cost, or press No cost needed and the line leaves this list. Show marked lists those, with Undo.',
+    'A typed cost stays when the order is edited. Changing the line to another product clears it.',
+  ],
+  free: [
+    'Order lines given at RM 0 that carry no cost, such as chairs and legs that come with a table top.',
+    'Type the cost, or press No cost needed and the line leaves this list. Show marked lists those, with Undo.',
+    'A typed cost stays when the order is edited. Changing the line to another product clears it.',
+  ],
+};
 
 const TEXT = (label: string) => ({ label, kind: 'text' as const, align: 'left' as const });
 
-/** Excel, PDF and Print: the orders as listed, with their total. */
-export function orderCostsSheet(d: OrderCostsData, period: string): ReportSheet {
-  const t = totalsOf(d.rows);
-  const typed = d.rows.filter((r) => r.source === 'typed').length;
+/** The item as listed: the remark of a line on a % (one product stands for many), else the code and the remark. */
+export const itemText = (r: OrderCostRow): string =>
+  (r.part === 'pct' ? r.remark ?? r.name : [r.itemCode || r.name, r.remark].filter(Boolean).join(' · '));
+
+/** Excel, PDF and Print: the part as listed, with its total. */
+export function orderCostsSheet(d: OrderCostsData, period: string, part: OrderCostPart, showMarked: boolean): ReportSheet {
+  const rows = rowsOfPart(d.rows, part, showMarked);
+  const t = totalsOf(rows);
+  const typed = rows.filter((r) => r.source === 'typed').length;
   return {
-    title: 'Order costs',
-    subtitle: `${orderCostsSubtitle(d, period)} · RM`,
+    title: part === 'pct' ? 'Order costs' : `Order costs · ${PART_LABELS[part]}`,
+    subtitle: `${orderCostsSubtitle(d, period, part, showMarked)} · RM`,
     meta: [
       { label: 'Dates', value: period },
-      { label: 'Order lines', value: String(d.rows.length) },
-      { label: 'Cost typed', value: `${typed} of ${d.rows.length}` },
+      { label: 'Order lines', value: String(rows.length) },
+      { label: 'Cost typed', value: `${typed} of ${rows.length}` },
     ],
     tables: [{
       labelHeader: 'Order',
@@ -95,10 +138,10 @@ export function orderCostsSheet(d: OrderCostsData, period: string): ReportSheet 
         AMOUNT_COLUMN('Cost'), PCT_COLUMN('% of selling'), TEXT('From'),
       ],
       rows: [
-        ...d.rows.map((r) => ({
+        ...rows.map((r) => ({
           kind: 'row' as const, depth: 0, label: r.docNo,
           cells: [
-            fmtDate(r.soDate), r.remark ?? r.name, r.sellingSen, poPriceCell(r.po), r.po?.numbers.join(' ') ?? '',
+            fmtDate(r.soDate), itemText(r), r.sellingSen, poPriceCell(r.po), r.po?.numbers.join(' ') ?? '',
             r.costSen, pctOfSelling(r.costSen, r.sellingSen), sourceText(r),
           ],
         })),
