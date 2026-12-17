@@ -646,6 +646,9 @@ export async function applySoAmendment(
       lineCost = pctLineCostSen(typed.sen, lineTotal, costPctBp);
       unitCost = Math.round(lineCost / Math.max(1, qty));
       if (ruleTwo && productMoved) lineCostDay = changeDay;
+    } else if (typed.sen != null) {
+      lineCost = typed.sen;
+      unitCost = Math.round(lineCost / Math.max(1, qty));
     } else if (ruleTwo) {
       const prevUnitCost = Math.max(0, Math.round(Number(row.unit_cost_sen) || 0));
       const prevQty = Math.max(1, Number(row.qty) || 1);

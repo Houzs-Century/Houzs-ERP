@@ -22,7 +22,8 @@
    a line moved to another product, or one carrying no cost yet, takes that
    product's % when it has one. That comes before every step above.
    Owner 2026-12-16: the cost Finance typed on a % line (cost_typed_sen) stands in
-   for the % through all of it, and goes when the product does (`typedWrite`). */
+   for the % through all of it, and goes when the product does (`typedWrite`).
+   Owner 2026-12-17: a cost typed on a line with no % stands the same way. */
 
 import { canonicalizeVariants } from '../shared/so-variant-rule';
 import { activeCompanyId } from './companyScope';
@@ -81,6 +82,9 @@ export async function priceLineEdit(sb: Sb, c: Parameters<typeof openDirectChang
   if (pct != null) {
     const lineCost = pctLineCostSen(typed.sen, senOrZero((qty * unit) - a.discount), pct);
     return { unitCost: Math.round(lineCost / Math.max(1, qty)), lineCost, costDay: later && productChanged ? changeDay : null, later, changeDay, costPctBp: pct, typedWrite };
+  }
+  if (typed.sen != null) {
+    return { unitCost: Math.round(typed.sen / Math.max(1, qty)), lineCost: typed.sen, costDay: null, later, changeDay, costPctBp: null, typedWrite };
   }
   const todaysUnitCost = async (spec: { code: string; group: string; variants: MfgItemForRecompute['variants'] }, useRecomputed: boolean): Promise<number> => (
     useRecomputed && a.recomputed && a.recomputed.unit_cost_sen > 0

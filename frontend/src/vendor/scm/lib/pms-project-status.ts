@@ -7,6 +7,13 @@ export const PROJECT_STATUS_OPTIONS: Array<{ value: ProjectStatus; label: string
   { value: "cancelled", label: "Cancelled" },
 ];
 
+/** What New Project offers on desktop and mobile: a fair opens Pending or
+ *  already Confirmed; Cancelled is set later on the project itself. */
+export const NEW_PROJECT_STATUS_OPTIONS = PROJECT_STATUS_OPTIONS.filter(
+  (o) => o.value !== "cancelled",
+);
+export const NEW_PROJECT_DEFAULT_STATUS: ProjectStatus = "pending";
+
 /** Payment / deposit pill rows (mig 090) render as multi-state pills instead of
  *  the done/pending circle. `pill_value` is stored through the ordinary
  *  checklist PATCH; the row's status stays 'na' so it stays off the progress

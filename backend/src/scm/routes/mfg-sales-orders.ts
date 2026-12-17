@@ -115,7 +115,7 @@ import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
-import { isCostPctBp, lineCostAtPctSen, pctLineCostSen, productCostPctBp, typedCostSenOf, unitCostAtPctSen } from '../lib/so-line-cost-pct';
+import { heldLineCostSen, lineCostAtPctSen, productCostPctBp, unitCostAtPctSen } from '../lib/so-line-cost-pct';
 import { openDirectChangeWindow, productChangeWindow } from '../lib/so-product-change-record';
 import { recostSofaSetsAfterWrite, sofaModelOf } from '../lib/so-set-change-cost';
 import { supabaseAuth } from '../middleware/auth';
@@ -261,7 +261,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry, companyCodeById } from '../lib/
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { soLineDeliveries, computeSoLifecycle, soCurrentDocNo, soLineShippedSources, resyncInventoryForDo, restampDoActualCost } from './delivery-orders-mfg';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
-import { soLineBoundPoNumbers } from '../lib/so-converted-po';
+import { boundSoLineIds, soLineBoundPoNumbers } from '../lib/so-converted-po';
 import { mrpLineCoverage, type MrpResult } from './mrp';
 import type { Env, Variables } from '../env';
 import { getSupabaseService } from '../../db/supabase';
@@ -1307,7 +1307,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
        so_item), so the "Incoming PO" chip names this order's PO, not the PO whose
        FIFO batch its goods happened to ship from (another order's PO on shared
        stock). Same cheap batched link, scoped to the company. */
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as Array<{ id: string; company_id?: number | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
     // Owner 2026-12-02: the document chain behind each line's goods (PO, adjustment, stock take, transfer, return).
@@ -1422,7 +1422,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
   applyDsPieces(readyPosMap, dsPiecesMap);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as Array<{ id: string; company_id?: number | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
@@ -4137,9 +4137,11 @@ async function recomputeDeliveryFeeAttempt(
   sb: any, docNo: string, sourceDocNo: string | null, c: any,
 ): Promise<DeliveryFeeCoreResult | typeof STALE_DERIVATION> {
   const { data: lineRows } = await sb.from('mfg_sales_order_items')
-    .select('id, item_code, item_group, total_sen, unit_price_sen, discount_sen, qty, line_no, variants')
+    /* owner 2026-12-16, the Supabase egress goal. Only the build key is read off `variants` here; whole, the column was
+        11.7 KB of the 58.6 KB a one-line edit pulled (tests/soLineEditEgress.test.ts). */
+    .select('id, item_code, item_group, total_sen, unit_price_sen, discount_sen, qty, line_no, build_key:variants->buildKey')
     .eq('doc_no', docNo).eq('cancelled', false);
-  const lines = (lineRows ?? []) as Array<{ id: string; item_code: string; item_group: string | null; total_sen: number | null; unit_price_sen: number | null; discount_sen: number | null; qty: number | null; line_no: number | null; variants: Record<string, unknown> | null }>;
+  const lines = (lineRows ?? []) as Array<{ id: string; item_code: string; item_group: string | null; total_sen: number | null; unit_price_sen: number | null; discount_sen: number | null; qty: number | null; line_no: number | null; build_key: unknown }>;
   const deliveryLines = lines.filter((l) => isDeliveryFeeServiceCode(l.item_code));
   /* A fee line already on a DO / SI is frozen (owner 2026-09-15): the rebuild would rewrite it, so it does not run. */
   if (deliveryLines.length > 0) { const fr = await readSoLineFreeze(sb, docNo); if (!fr.ok || deliveryLines.some((l) => fr.freeze.unlinked || fr.freeze.frozenLineIds.has(l.id))) return null; }
@@ -4201,7 +4203,7 @@ async function recomputeDeliveryFeeAttempt(
           category: prod?.category ?? l.item_group ?? null,
           modelId: prod?.model_id ?? null,
           sizeCode: prod?.size_code ?? null,
-          buildKey: ((l.variants as { buildKey?: unknown } | null)?.buildKey as string | null) ?? null,
+          buildKey: (l.build_key as string | null) ?? null,
         };
       }),
     );
@@ -5064,7 +5066,11 @@ mfgSalesOrders.patch('/:docNo', patchMfgSalesOrderHeaderHandler);
 
 export async function recomputeTotals(sb: any, docNo: string, c: any) {
   const { data: items, error: itemsErr } = await sb.from('mfg_sales_order_items')
-    .select('id, item_code, item_group, variants, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day, cost_pct_bp, cost_typed_sen')
+    /* owner 2026-12-16, the Supabase egress goal. The set-cost spread reads three members of `variants` — the fabric code and
+        the height pair sofaHeightKey() folds — so only those are asked for, and
+        the object handed on carries exactly them. Whole, this read was 11.7 KB of
+        the 58.6 KB a one-line edit pulled (tests/soLineEditEgress.test.ts). */
+    .select('id, item_code, item_group, fabric_code:variants->fabricCode, depth:variants->depth, seat_height:variants->seatHeight, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day, cost_pct_bp, cost_typed_sen')
     .eq('doc_no', docNo).eq('cancelled', false);
   if (itemsErr) {
     /* eslint-disable-next-line no-console */
@@ -5072,7 +5078,11 @@ export async function recomputeTotals(sb: any, docNo: string, c: any) {
     return;
   }
   type Row = { id: string; item_code: string; item_group: string; variants: Record<string, unknown> | null; qty: number; total_sen: number; line_cost_sen: number; line_margin_sen: number | null; set_cost_day?: string | null; cost_pct_bp?: number | null; cost_typed_sen?: number | null };
-  const rows = (items ?? []) as Row[];
+  type SpecRow = Omit<Row, 'variants'> & { fabric_code: unknown; depth: unknown; seat_height: unknown };
+  const rows: Row[] = ((items ?? []) as SpecRow[]).map(({ fabric_code, depth, seat_height, ...r }) => ({
+    ...r,
+    variants: { fabricCode: fabric_code, depth, seatHeight: seat_height },
+  }));
 
   const ruleTwoSets = new Set(rows.filter((r) => r.set_cost_day).map((r) => sofaModelOf(r.item_code)));
   const sofaRows = rows.filter((r) => (r.item_group ?? '').toLowerCase() === 'sofa' && !ruleTwoSets.has(sofaModelOf(r.item_code)));
@@ -5135,9 +5145,8 @@ export async function recomputeTotals(sb: any, docNo: string, c: any) {
   }
 
   for (const it of rows) {
-    if (!isCostPctBp(it.cost_pct_bp)) continue;
-    const pctLineCost = pctLineCostSen(typedCostSenOf(it.cost_typed_sen), it.total_sen || 0, it.cost_pct_bp);
-    if (Number(it.line_cost_sen) === pctLineCost) continue;
+    const pctLineCost = heldLineCostSen(it);
+    if (pctLineCost === null || Number(it.line_cost_sen) === pctLineCost) continue;
     const { error: pctErr } = await scopeToCompany(
       sb.from('mfg_sales_order_items').update({
         unit_cost_sen: Math.round(pctLineCost / Math.max(1, it.qty || 1)),

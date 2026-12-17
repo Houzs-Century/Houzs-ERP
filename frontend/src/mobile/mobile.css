@@ -140,6 +140,7 @@
    a fixed height and have to match it exactly or a mixed row reads uneven. */
 .hz-m .btn { text-align: center; font-size: 15px; line-height: 20px; font-weight: 700; color: #fff; background: #16695f; padding: 14px; border-radius: 13px; cursor: pointer; border: none; width: 100%; font-family: inherit; }
 .hz-m .card { background: #fff; border: 1px solid #d6d9d2; border-radius: 14px; box-shadow: 0 1px 0 rgba(17,24,16,.04),0 4px 18px -8px rgba(17,24,16,.12); }
+.hz-m .so-cards > .card + .card { margin-top: 12px; }
 
 /* ---- bottom tab bar ---- */
 .hz-m .navwrap { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; padding: 0 12px calc(env(safe-area-inset-bottom) + 16px); background: linear-gradient(to top,#eef0ec 62%,rgba(238,240,236,0)); pointer-events: none; }
