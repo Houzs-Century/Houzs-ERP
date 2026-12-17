@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HIDDEN_MONEY, redactMoney } from "./mcp-access";
-import { HIDDEN_MONEY_NOTE, hiddenFamilies, maskedKeysIn, maskHiddenMoney } from "./mcp-masked-money";
-import { summariseSales, type Window } from "./mcp-quick";
+import { HIDDEN_MONEY_NOTE, hiddenFamilies, maskedKeysIn, maskHiddenMoney, maskingReads } from "./mcp-masked-money";
+import { deliverySummaryReads, resolveWindow, salesSummaryReads, summariseSales, type Window } from "./mcp-quick";
 import { runRound3Tool, type R3Read } from "./mcp-round3";
 
 const NONE = { finance: false, productCost: false, pay: false, priceRules: false };
@@ -86,5 +86,31 @@ describe("money a person may not see prints hidden (no access), never 0", () => 
     expect(text).not.toMatch(/"(costOfSales|grossProfit)Rm":\s*[-\d]/);
     expect(text).not.toMatch(/"grossMarginPct":\s*[-\d]/);
     expect(text).toContain(HIDDEN_MONEY);
+  });
+});
+
+describe("sales_summary and delivery_summary mask what a read hid", () => {
+  const w = resolveWindow({ period: "2026-11" }, "2026-12-17");
+  const fair = (marginPct: unknown) => ({ summary: { orders: 2, total_amount_sen: 300000, total_selling_sen: 280000, margin_pct: marginPct }, rows: [{ so_date: "2026-11-03", amount_sen: 300000, venue: "ZZTEST Showroom" }] });
+  type Read = { ok: true; value: unknown };
+
+  it("a sales person without cost sight: the margin reads hidden and the answer carries the note", async () => {
+    if (!w) throw new Error("window");
+    const m = maskingReads(async (path: string): Promise<Read> => ({ ok: true, value: redactMoney(path.includes("fair-report") ? fair(31.5) : {}, NONE).value }));
+    const o = await salesSummaryReads(m.read, w);
+    const body = m.mask(o.body()) as Record<string, unknown>;
+    expect(body.goodsMarginPct).toBe(HIDDEN_MONEY);
+    expect(body.salesRm).toBe(3000);
+    expect(body.moneyNote).toBe(HIDDEN_MONEY_NOTE);
+  });
+
+  it("nothing hidden, nothing changed", async () => {
+    if (!w) throw new Error("window");
+    const m = maskingReads(async (path: string): Promise<Read> => ({ ok: true, value: path.includes("fair-report") ? fair(31.5) : {} }));
+    const o = await salesSummaryReads(m.read, w);
+    expect(m.mask(o.body())).toEqual(o.body());
+    const d = maskingReads(async (): Promise<Read> => ({ ok: true, value: { period: { doCount: 1, doAmountSen: 50000 }, doNoCost: { count: 1, amountSen: 50000 } } }));
+    const od = await deliverySummaryReads(d.read, w, "2026-11-01");
+    expect(d.mask(od.body())).toEqual(od.body());
   });
 });

@@ -12,6 +12,7 @@ import type { AiConnectorViewer } from "./AiConnectorSlots";
 import { whenText } from "./AiConnectorApprovals";
 import { AiConnectorChanges } from "./AiConnectorChanges";
 import { AiConnectorEveryone } from "./AiConnectorEveryone";
+import { AiChanges } from "./AiConnectorUndo";
 
 type Active = { id: string; delegateId: number; delegateName: string; endsAt: string; note: string; startsAt: string };
 type ForOther = { ownerId: number; ownerName: string; endsAt: string; note: string };
@@ -93,12 +94,7 @@ function StartForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-/**
- * "Away? Let someone approve for you" (owner 2026-12-17): hand your waiting high-risk AI changes to one colleague
- * until a day at most 30 days ahead; the chip shows who and until when, with Stop. Payroll, pay and payment vouchers
- * always wait for you.
- */
-export function AiConnectorApprovalsPanel({ viewer }: { viewer: AiConnectorViewer }) {
+function Delegation({ viewer }: { viewer: AiConnectorViewer }) {
   const qc = useQueryClient();
   const { can } = useAuth();
   const superAdmin = viewer.isAdmin && can("*");
@@ -176,6 +172,21 @@ export function AiConnectorApprovalsPanel({ viewer }: { viewer: AiConnectorViewe
       {panel}
       {superAdmin && <AiConnectorEveryone />}
       <AiConnectorChanges />
+    </>
+  );
+}
+
+/**
+ * "Away? Let someone approve for you" (owner 2026-12-17): hand your waiting high-risk AI changes to one colleague
+ * until a day at most 30 days ahead; the chip shows who and until when, with Stop. Payroll, pay and payment vouchers
+ * always wait for you.
+ * Below it, the AI changes of the last 30 days, with Undo (#6628).
+ */
+export function AiConnectorApprovalsPanel({ viewer }: { viewer: AiConnectorViewer }) {
+  return (
+    <>
+      <Delegation viewer={viewer} />
+      {viewer.allowed && <AiChanges all={viewer.isAdmin} />}
     </>
   );
 }

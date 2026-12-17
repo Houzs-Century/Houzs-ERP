@@ -51,6 +51,7 @@ import { EXPORT_ROUTES, runGetExport } from "../services/mcp-get-export";
 import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
 import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
 import { METRIC_DEFINITION_TOOL, METRIC_RULE, metricDefinition, withMetricsResult } from "../services/mcp-metrics";
+import { maskingReads } from "../services/mcp-masked-money";
 import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
@@ -106,6 +107,7 @@ import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANS
 import { feedbackStore } from "../services/mcp-store";
 import { GLOSSARY } from "../services/mcp-howto-glossary";
 import { defaultCompanyCodeForHost } from "../middleware/companyContext";
+import { proposeUndo, recordAiChange, UNDO_TOKEN_ID, type UndoOutcome } from "../services/mcp-undo";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -756,13 +758,15 @@ const valueOf = (r: ReadValue): unknown => (r.ok ? r.value : null);
 const BAD_WINDOW = "Give period as YYYY-MM, YYYY-Qn or YYYY (not in the future), or from and to as YYYY-MM-DD (from before to, at most 400 days).";
 
 async function salesSummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null): Promise<Outcome> {
-  const o = await salesSummaryReads((p, q) => readValue(c, token, p, q, company), w);
-  return quick(`sales:${w.from}..${w.to}`, o.main, o.body);
+  const m = maskingReads((p: string, q: Record<string, unknown> | undefined) => readValue(c, token, p, q, company));
+  const o = await salesSummaryReads(m.read, w);
+  return quick(`sales:${w.from}..${w.to}`, o.main, () => m.mask(o.body()));
 }
 
 async function deliverySummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null, since: string): Promise<Outcome> {
-  const o = await deliverySummaryReads((p, q) => readValue(c, token, p, q, company), w, since);
-  return quick(`delivery:${w.from}..${w.to}`, o.main, o.body);
+  const m = maskingReads((p: string, q: Record<string, unknown> | undefined) => readValue(c, token, p, q, company));
+  const o = await deliverySummaryReads(m.read, w, since);
+  return quick(`delivery:${w.from}..${w.to}`, o.main, () => m.mask(o.body()));
 }
 
 async function searchTool(c: Context<HonoEnv>, token: string, query: string, company: string | null): Promise<Outcome> {
@@ -1164,6 +1168,7 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
     audit: (e) => writeAudit(k.env, e),
     now: () => Date.now(),
     approvalsUrl: () => `${k.origin}/ai-connector?approvals=1`,
+    recorded: (row, done) => recordAiChange(k.env.DB, id.user, row, done),
   };
 }
 
@@ -1225,6 +1230,60 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
   } finally {
     await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
   }
+}
+
+async function asClickToken<T>(k: InnerCaller, userId: number, refused: T, run: (deps: RouteWriteDeps) => Promise<T>): Promise<T> {
+  const db = k.env.DB;
+  await db
+    .prepare("INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, 'ERP approval list', '[]', ?) ON CONFLICT (client_id) DO NOTHING")
+    .bind(APPROVAL_CLIENT_ID, new Date().toISOString())
+    .run();
+  const tok = await issueTokens(db, userId, APPROVAL_CLIENT_ID);
+  try {
+    const id = await mcpIdentity(k.env, tok.accessToken);
+    if (!id) return refused;
+    return await run(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)));
+  } finally {
+    await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
+  }
+}
+
+const NO_CONNECTOR_ACCESS = "Not done: your AI Connector access is off or your account is inactive.";
+
+/**
+ * Undo of an AI change, from the person's own ERP session (owner 2026-12-17): reads and checks AS the person
+ * through a click token minted for this request and revoked after it, and files the reverse on their approval
+ * list. Nothing runs here.
+ */
+export async function proposeUndoAs(k: InnerCaller, userId: number, changeId: string): Promise<UndoOutcome> {
+  return asClickToken(k, userId, { ok: false, status: 403, text: NO_CONNECTOR_ACCESS }, (deps) => proposeUndo(k.env.DB, deps, changeId));
+}
+
+/**
+ * The person's Approve of an undo prepared in the ERP: as runApprovedAction, without an AI connection (none
+ * proposed it), with the same daily limit, switch, permission and stale-record checks.
+ */
+export async function runApprovedUndo(k: InnerCaller, userId: number, row: PendingAction): Promise<{ ok: boolean; status: number; text: string }> {
+  const db = k.env.DB;
+  if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
+    await finishPendingAction(db, row.id, "failed", "daily limit");
+    return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
+  }
+  const refused = { ok: false, status: 403, text: NO_CONNECTOR_ACCESS };
+  return asClickToken(k, userId, refused, async (deps) => {
+    const o = await confirmRouteAction(deps, row, APPROVAL_CLIENT_ID, true);
+    return { ok: !o.isError, status: o.status, text: o.text };
+  });
+}
+
+/**
+ * The one runner for a row taken off the ERP approval list: an undo row (token UNDO_TOKEN_ID) runs as an undo,
+ * every other row through runApprovedAction. Every Approve path calls this, never runApprovedAction directly:
+ * the single Approve, Approve all (routes/mcpAdmin-approvals.ts) and the delegate approve still to come (#6617),
+ * so an undo is never run as a plain route write. A delegate's forOwner does not apply to an undo row.
+ */
+export function runApprovedRow(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<{ ok: boolean; status: number; text: string }> {
+  return row.tokenId === UNDO_TOKEN_ID ? runApprovedUndo(k, userId, row) : runApprovedAction(k, userId, row, attachment, forOwner);
 }
 
 async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
