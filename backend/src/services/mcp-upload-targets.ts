@@ -7,18 +7,20 @@ export type UploadSpec = { fileName: string; mime: string; b64: string };
 /**
  * One place a file may be attached through the AI (owner 2026-12-17, the upload extension point). The upload
  * routes stay NEVER in the write catalog; only a registered target's own path is admitted, for an upload this
- * server built, always high tier (the person's Approve in the ERP), with the module switch and `permission`.
+ * server built, always high tier (the person's Approve in the ERP), with the module switch and the gates of `route`:
+ * the catalog key ("POST /api/scm/purchase-invoices/:id/files") of the upload route, whose permission and page-access
+ * area gates (scmAreaGuard included) are checked with the same gatesPass as every proposal.
  */
 export type UploadTarget = {
   key: string;
   label: string;
   module: string;
-  permission: string;
+  route: string;
   method: "POST" | "PUT";
   pattern: RegExp;
   path(id: string): string;
   before(id: string): string;
-  as: "json" | "multipart" | "raw";
+  as: "json" | "json-b64" | "multipart" | "raw";
   field?: string;
   imagesOnly?: boolean;
 };
@@ -40,8 +42,13 @@ export function uploadTargetOf(method: string, path: string): UploadTarget | nul
   return uploadTargets().find((t) => t.method === method.toUpperCase() && t.pattern.test(p)) ?? null;
 }
 
-/** The inner request body for one upload, in the shape its route reads. */
+/**
+ * The inner request body for one upload, in the shape its route reads. `json-b64` is the shape of the document file
+ * routes (scm/lib/doc-files.ts): `{ fileName, mime, dataBase64 }` (or `field`), pure base64 with no data: prefix,
+ * because the route decodes it with atob and refuses a missing mime with 400 bad_mime.
+ */
 export function uploadBody(t: UploadTarget, f: UploadSpec): { body: BodyInit; contentType: string | null } {
+  if (t.as === "json-b64") return { body: JSON.stringify({ fileName: f.fileName, mime: f.mime, [t.field ?? "dataBase64"]: f.b64.replace(/^data:[^;,]*;base64,/, "").replace(/\s+/g, "") }), contentType: "application/json" };
   if (t.as === "json") return { body: JSON.stringify({ [t.field ?? "file"]: `data:${f.mime};base64,${f.b64}`, fileName: f.fileName }), contentType: "application/json" };
   const bytes = Uint8Array.from(atob(f.b64), (ch) => ch.charCodeAt(0));
   if (t.as === "raw") return { body: bytes, contentType: f.mime };

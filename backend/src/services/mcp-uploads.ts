@@ -1,10 +1,10 @@
 import { AI_CONNECTOR_VIA } from "./audit-session";
-import { hasPermission } from "./permissions";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { attachmentFileError, safeFileName } from "./mcp-file-checks";
 import { uploadTarget, uploadTargetOf, type UploadSpec, type UploadTarget } from "./mcp-upload-targets";
 import type { PendingAction } from "./mcp-store";
-import { routeOutcomeText, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
+import { gatesPass, routeOutcomeText, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
+import { WRITE_CATALOG } from "./mcp-route-catalog";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -24,7 +24,10 @@ async function gateProblem(deps: RouteWriteDeps, t: UploadTarget): Promise<strin
   if (!sw.master) return "AI actions are switched off by your admin.";
   const m = Object.prototype.hasOwnProperty.call(sw.modules, t.module) ? sw.modules[t.module] : { on: false, high: false };
   if (!m.on || !m.high) return `Attaching files in ${t.module} through the AI is switched off by your admin (it needs the module's high-risk switch).`;
-  if (!hasPermission(deps.user.permissions_set, t.permission)) return `Not available to your role: this needs ${t.permission} in the ERP.`;
+  const route = WRITE_CATALOG.find((r) => `${r.method} ${r.path}` === t.route);
+  if (!route) return `The upload route ${t.route} is not in the write catalog, so its permissions cannot be checked.`;
+  const gate = gatesPass(deps.user, route.gates, route.method);
+  if (!gate.ok) return `Not available to your role: attaching here needs ${gate.gate} in the ERP (the same check as the ERP's own screen).`;
   return null;
 }
 
