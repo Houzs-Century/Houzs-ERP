@@ -1,22 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { ChevronDown, Map as MapIcon, RefreshCw, X } from "lucide-react";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
-import { LORRY_ICON_PX, LORRY_OFF_COLOR, lorryTopIconUrl } from "../lib/lorry-icon";
+import { LORRY_BOX_PX, lorryBoxUrl, lorryBoxView, lorryTagText } from "../lib/lorry-icon";
+import { FLEET_LINE, dashOf, type LineStyle } from "../lib/last-mile-map-model";
 import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
 import {
   DIRECTIONS_POLL_MS, STALE_AFTER_MIN, aboutDuration, arrivalMinutes, closedLine, minutesSince,
-  progressStep, stopsBefore, useSoLiveLorries, type LiveDo, type MapPoint, type TrackedDo,
+  inMiddle, progressStep, stopsBefore, useSoLiveLorries, type LiveDo, type MapPoint, type TrackedDo,
 } from "../lib/so-live-lorries";
 
 const MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? "";
 const TEAL = "rgb(22,105,95)";
 const AMBER = "rgb(161,106,46)";
 const BLUE = "#2563eb";
-const DRIVEN = "#9aa0a6";
 const MAX_FIT_ZOOM = 16;
 
 type Road = { legSeconds: number[]; meters: number; path: MapPoint[]; at: number };
@@ -114,59 +114,113 @@ function circle(fill: string, scale: number): google.maps.Symbol {
   return { path: google.maps.SymbolPath.CIRCLE, scale, fillColor: fill, fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 2 };
 }
 
-function Overlay({ live, stale, route }: { live: LiveDo; stale: boolean; route: MapPoint[] }) {
+const LORRY_COLORS = [BLUE, "#ea580c", "#7c3aed", "#0d9488"];
+const FADED_LINE = 0.1;
+const FADED_MARK = 0.35;
+const PAN_MIDDLE = 0.5;
+
+function fleetLine(map: google.maps.Map, path: MapPoint[], color: string, style: LineStyle, z: number, alpha: number): google.maps.Polyline[] {
+  const under = style.dashed ? [] : [
+    new google.maps.Polyline({ path, map, clickable: false, strokeColor: color, strokeOpacity: FLEET_LINE.glowOpacity.day * alpha, strokeWeight: style.weight + FLEET_LINE.glowExtra, zIndex: z - 2 }),
+    new google.maps.Polyline({ path, map, clickable: false, strokeColor: FLEET_LINE.casing.day, strokeOpacity: FLEET_LINE.casingOpacity * alpha, strokeWeight: style.weight + FLEET_LINE.casingExtra, zIndex: z - 1 }),
+  ];
+  const d = dashOf(style.weight);
+  const dash = { icon: { path: d.path, strokeColor: color, strokeOpacity: style.opacity * alpha, scale: d.scale }, offset: "0", repeat: `${d.repeatPx}px` };
+  const arrow = { icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 2.4, fillColor: style.dashed ? color : "#ffffff", fillOpacity: alpha, strokeColor: style.dashed ? "#ffffff" : color, strokeOpacity: alpha, strokeWeight: 1 }, offset: "30px", repeat: "90px" };
+  const line = new google.maps.Polyline({
+    path, map, clickable: false, zIndex: z, strokeColor: color, strokeOpacity: style.dashed ? 0 : style.opacity * alpha, strokeWeight: style.weight,
+    icons: [...(style.dashed ? [dash] : []), arrow],
+  });
+  return [...under, line];
+}
+
+type MapLorry = { d: TrackedDo; live: LiveDo; stale: boolean; color: string };
+
+function isStale(live: LiveDo, nowMs: number): boolean {
+  return !!live.position && minutesSince(live.position.recordedAt, nowMs) > STALE_AFTER_MIN;
+}
+
+function LorryLayer({ l, faded, onPick }: { l: MapLorry; faded: boolean; onPick: (() => void) | null }) {
   const map = useMap();
-  const fitted = useRef<"none" | "lorry" | "route">("none");
+  const road = useRoad(l.d, l.live, l.stale);
+  const route = l.stale ? null : road.data?.path ?? null;
+  const { live, color, stale } = l;
+  const plate = l.d.lorry?.plate ?? null;
   useEffect(() => {
     if (!map || typeof google === "undefined") return;
     const objs: Array<{ setMap: (m: google.maps.Map | null) => void }> = [];
-    const bounds = new google.maps.LatLngBounds();
-    if (live.driven.length >= 2) {
-      objs.push(new google.maps.Polyline({ path: live.driven, map, strokeColor: DRIVEN, strokeOpacity: 0.9, strokeWeight: 4, zIndex: 1 }));
-    }
-    if (route.length >= 2) {
-      objs.push(new google.maps.Polyline({ path: route, map, strokeColor: BLUE, strokeOpacity: 0.85, strokeWeight: 4, zIndex: 2 }));
-      for (const p of route) bounds.extend(p);
-    }
+    const heard: google.maps.MapsEventListener[] = [];
+    const alpha = faded ? FADED_LINE : 1;
+    const z = faded ? -50 : 0;
+    const markOpacity = faded ? FADED_MARK : 1;
+    if (live.driven.length >= 2) objs.push(...fleetLine(map, live.driven, color, FLEET_LINE.driven, 110 + z, alpha));
+    if (route && route.length >= 2) objs.push(...fleetLine(map, route, color, FLEET_LINE.toGo, 100 + z, alpha));
     live.earlier.forEach((e, i) => {
       if (!e.point) return;
-      bounds.extend(e.point);
-      objs.push(new google.maps.Marker({ position: e.point, map, zIndex: 900, title: "Stop before yours", icon: circle(DRIVEN, 10), label: { text: String(i + 1), color: "#ffffff", fontWeight: "bold", fontSize: "11px" } }));
+      objs.push(new google.maps.Marker({ position: e.point, map, opacity: markOpacity, zIndex: 900 + z, title: "Stop before yours", icon: { path: google.maps.SymbolPath.CIRCLE, scale: 10, fillColor: "#ffffff", fillOpacity: 1, strokeColor: color, strokeWeight: 3 }, label: { text: String(i + 1), color, fontWeight: "bold", fontSize: "11px" } }));
     });
-    if (live.customer) {
-      bounds.extend(live.customer);
-      objs.push(new google.maps.Marker({ position: live.customer, map, zIndex: 1000, title: "Customer", icon: circle(TEAL, 11) }));
-    }
+    if (live.customer) objs.push(new google.maps.Marker({ position: live.customer, map, zIndex: 1000, title: "Customer", icon: circle(TEAL, 11) }));
     if (live.position) {
-      const p = { lat: live.position.lat, lng: live.position.lng };
-      bounds.extend(p);
-      objs.push(new google.maps.Marker({
-        position: p, map, zIndex: 2000, title: "Lorry",
+      const off = stale || live.position.ignition === false;
+      const tag = lorryTagText(plate ?? "Lorry", live.position.recordedAt, off ? "off" : "live", Date.now());
+      const lorry = new google.maps.Marker({
+        position: { lat: live.position.lat, lng: live.position.lng }, map, opacity: markOpacity, zIndex: 2000 + z, title: tag, clickable: onPick != null,
+        label: { text: tag, color: off ? "#4b5563" : color, fontWeight: "600", fontSize: "11px", className: "map-halo-label" },
         icon: {
-          url: lorryTopIconUrl(stale ? LORRY_OFF_COLOR : "#1f2937", live.position.heading, stale || live.position.ignition === false ? "off" : "live"),
-          scaledSize: new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
-          anchor: new google.maps.Point(LORRY_ICON_PX / 2, LORRY_ICON_PX / 2),
+          url: lorryBoxUrl(color, live.position.heading, off ? "off" : "moving", lorryBoxView(live.position.heading), false),
+          scaledSize: new google.maps.Size(LORRY_BOX_PX.w, LORRY_BOX_PX.h),
+          anchor: new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h / 2),
+          labelOrigin: new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h + 6),
         },
-      }));
+      });
+      if (onPick) heard.push(lorry.addListener("click", onPick));
+      objs.push(lorry);
     }
-    const want = route.length >= 2 ? "route" : "lorry";
-    if (fitted.current !== "route" && fitted.current !== want && !bounds.isEmpty()) {
-      map.fitBounds(bounds, 48);
-      google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > MAX_FIT_ZOOM) map.setZoom(MAX_FIT_ZOOM); });
-      fitted.current = want;
-    }
-    return () => { for (const o of objs) o.setMap(null); };
-  }, [map, live, stale, route]);
+    return () => { for (const h of heard) h.remove(); for (const o of objs) o.setMap(null); };
+  }, [map, live, plate, color, stale, route, faded, onPick]);
   return null;
 }
 
-function Legend({ earlier }: { earlier: boolean }) {
+function FitAll({ lorries }: { lorries: MapLorry[] }) {
+  const map = useMap();
+  const fittedFor = useRef("");
+  const key = lorries.map((l) => l.d.doId).join("|");
+  useEffect(() => {
+    if (!map || typeof google === "undefined" || fittedFor.current === key) return;
+    const bounds = new google.maps.LatLngBounds();
+    for (const { live } of lorries) {
+      if (live.position) bounds.extend({ lat: live.position.lat, lng: live.position.lng });
+      if (live.customer) bounds.extend(live.customer);
+      for (const e of live.earlier) if (e.point) bounds.extend(e.point);
+    }
+    if (bounds.isEmpty()) return;
+    map.fitBounds(bounds, 56);
+    google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > MAX_FIT_ZOOM) map.setZoom(MAX_FIT_ZOOM); });
+    fittedFor.current = key;
+  }, [map, key, lorries]);
+  return null;
+}
+
+function PanToPicked({ at }: { at: MapPoint | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!map || !at || typeof google === "undefined") return;
+    const b = map.getBounds();
+    if (!b) return;
+    const ne = b.getNorthEast();
+    const sw = b.getSouthWest();
+    if (!inMiddle(at, { north: ne.lat(), east: ne.lng(), south: sw.lat(), west: sw.lng() }, PAN_MIDDLE)) map.panTo(at);
+  }, [map, at]);
+  return null;
+}
+
+function Legend({ earlier, color }: { earlier: boolean; color: string }) {
   const item = (swatch: ReactNode, text: string) => <span className="flex items-center gap-1.5">{swatch}{text}</span>;
   return (
     <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-muted">
-      {item(<span className="inline-block h-[3px] w-4 rounded" style={{ background: DRIVEN }} />, "Driven today")}
-      {item(<span className="inline-block h-[3px] w-4 rounded" style={{ background: BLUE }} />, "Planned route")}
-      {earlier ? item(<span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: DRIVEN }} />, "Stop before yours") : null}
+      {item(<span className="inline-block h-[4px] w-4 rounded" style={{ background: color }} />, "Driven today")}
+      {item(<span className="inline-block h-[3px] w-4" style={{ backgroundImage: `repeating-linear-gradient(90deg, ${color} 0 5px, transparent 5px 8px)` }} />, "Planned route")}
+      {earlier ? item(<span className="inline-block h-2.5 w-2.5 rounded-full border-2 bg-white" style={{ borderColor: color }} />, "Stop before yours") : null}
     </div>
   );
 }
@@ -208,9 +262,9 @@ function Status({ live, stale, road, nowMs, short }: { live: LiveDo; stale: bool
   );
 }
 
-function LiveBody({ d, live, nowMs }: { d: TrackedDo; live: LiveDo; nowMs: number }) {
+function LiveBody({ docNo, d, live, nowMs }: { docNo: string; d: TrackedDo; live: LiveDo; nowMs: number }) {
   const [failed, setFailed] = useState(false);
-  const stale = !!live.position && minutesSince(live.position.recordedAt, nowMs) > STALE_AFTER_MIN;
+  const stale = isStale(live, nowMs);
   if (!live.position) {
     return (
       <div className="rounded-md border px-3 py-2.5 text-[13px] text-ink-secondary" style={{ background: "rgb(246,241,233)", borderColor: "rgb(229,214,190)" }}>
@@ -223,22 +277,23 @@ function LiveBody({ d, live, nowMs }: { d: TrackedDo; live: LiveDo; nowMs: numbe
   }
   return (
     <APIProvider apiKey={MAPS_KEY} onError={() => setFailed(true)}>
-      <LiveInner d={d} live={live} stale={stale} nowMs={nowMs} />
+      <LiveInner docNo={docNo} d={d} live={live} stale={stale} nowMs={nowMs} />
     </APIProvider>
   );
 }
 
 const MAP_PARAM = "map";
+const MAP_VALUE = "lorries";
 
-function useFullMap(doId: string): [boolean, () => void, () => void] {
+function useFullMap(docNo: string): [boolean, () => void, () => void] {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const isOpen = params.get(MAP_PARAM) === doId;
+  const isOpen = params.get(MAP_PARAM) != null;
   const open = () => {
     const next = new URLSearchParams(params);
-    next.set(MAP_PARAM, doId);
-    navigate({ search: next.toString() }, { state: { mapOpenedHere: true } });
+    next.set(MAP_PARAM, MAP_VALUE);
+    navigate({ pathname: `/scm/sales-orders/${encodeURIComponent(docNo)}`, search: next.toString() }, { state: { mapOpenedHere: true } });
   };
   const close = () => {
     if ((location.state as { mapOpenedHere?: boolean } | null)?.mapOpenedHere) { navigate(-1); return; }
@@ -249,50 +304,86 @@ function useFullMap(doId: string): [boolean, () => void, () => void] {
   return [isOpen, open, close];
 }
 
-function LiveMap({ live, plate, stale, road, nowMs }: { live: LiveDo; plate: string | null; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number }) {
-  const center = live.position ? { lat: live.position.lat, lng: live.position.lng } : { lat: 3.139, lng: 101.6869 };
-  const age = live.position ? minutesSince(live.position.recordedAt, nowMs) : 0;
+function SheetRow({ l, many, nowMs, faded, picked, onPick }: { l: MapLorry; many: boolean; nowMs: number; faded: boolean; picked: boolean; onPick: (() => void) | null }) {
+  const road = useRoad(l.d, l.live, l.stale);
   return (
-    <div className="relative h-full w-full">
-      <Map defaultCenter={center} defaultZoom={12} gestureHandling="greedy" disableDefaultUI keyboardShortcuts={false} style={{ width: "100%", height: "100%" }}>
-        <Overlay live={live} stale={stale} route={stale ? [] : road.data?.path ?? []} />
-      </Map>
-      {live.position ? (
-        <span className="absolute left-3 top-3 rounded-full border bg-white px-2 py-0.5 text-[11px] font-semibold" style={{ color: stale ? "rgb(65,69,57)" : TEAL, borderColor: stale ? "rgb(208,212,204)" : "rgb(170,205,199)" }}>
-          {stale ? `${age} min ago` : [plate, `${age} min ago`].filter(Boolean).join(" · ")}
-        </span>
+    <div className={`${many ? "border-t border-border-subtle pt-2.5 first:border-t-0 first:pt-0" : ""} transition-opacity duration-200`} style={{ opacity: faded ? 0.45 : 1 }}>
+      {many ? (
+        <button
+          type="button"
+          aria-pressed={picked}
+          onClick={onPick ?? undefined}
+          className="mb-1 flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-[12px] font-semibold text-ink"
+          style={{ background: picked ? "rgb(241,245,249)" : undefined }}
+        >
+          <span className="inline-block h-2.5 w-2.5 flex-none rounded-full" style={{ background: l.color }} />
+          <span className="min-w-0 flex-1 truncate">{[l.d.doNumber ?? "DO", l.d.lorry?.plate ? `Lorry ${l.d.lorry.plate}` : null].filter(Boolean).join(" · ")}</span>
+          <span className="flex-none text-[11px] font-medium text-ink-muted">{picked ? "Show all" : "Show only this"}</span>
+        </button>
       ) : null}
+      <Status live={l.live} stale={l.stale} road={road} nowMs={nowMs} short />
     </div>
   );
 }
 
-function FullMap({ d, live, stale, road, nowMs, onClose }: { d: TrackedDo; live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number; onClose: () => void }) {
-  const crew = [d.lorry?.plate ? `Lorry ${d.lorry.plate}` : null, d.lorry?.driver ? `Driver ${d.lorry.driver}` : null].filter(Boolean).join(" · ");
+function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo[]; nowMs: number; onClose: () => void }) {
+  const tracked = useSoLiveLorries(docNo, true);
+  const lorries = useMemo<MapLorry[]>(() => dos
+    .filter((d) => d.state === "live" && !!d.live?.position)
+    .map((d, i) => {
+      const driven = tracked.data?.dos.find((x) => x.doId === d.doId)?.live?.driven;
+      const live = driven ? { ...d.live!, driven } : d.live!;
+      return { d, live, stale: isStale(live, nowMs), color: LORRY_COLORS[i % LORRY_COLORS.length] };
+    }), [dos, tracked.data, nowMs]);
+  const many = lorries.length > 1;
+  const one = lorries.length === 1 ? lorries[0] : null;
+  const [picked, setPicked] = useState<string | null>(null);
+  const pickers = useMemo(() => new globalThis.Map(lorries.map((l) => [l.d.doId, () => setPicked((p) => (p === l.d.doId ? null : l.d.doId))])), [lorries]);
+  const isFaded = (doId: string) => many && picked != null && picked !== doId;
+  const pickedPos = lorries.find((l) => l.d.doId === picked)?.live.position ?? null;
+  const panTarget = useMemo(() => (pickedPos ? { lat: pickedPos.lat, lng: pickedPos.lng } : null), [picked]); // eslint-disable-line react-hooks/exhaustive-deps -- pan once per pick, not on every 30 s position poll
+  const sub = one
+    ? [one.d.lorry?.plate ? `Lorry ${one.d.lorry.plate}` : null, one.d.lorry?.driver ? `Driver ${one.d.lorry.driver}` : null].filter(Boolean).join(" · ")
+    : `${lorries.length} lorries on the road`;
+  const first = lorries[0]?.live.position;
+  const center = first ? { lat: first.lat, lng: first.lng } : { lat: 3.139, lng: 101.6869 };
+  const age = one?.live.position ? minutesSince(one.live.position.recordedAt, nowMs) : 0;
   return createPortal(
-    <div role="dialog" aria-label={`Map for ${d.doNumber ?? "DO"}`} className="fixed inset-0 z-[1000] flex flex-col bg-white">
+    <div role="dialog" aria-label={`Map for ${docNo}`} className="fixed inset-0 z-[1000] flex flex-col bg-white">
       <div className="flex h-16 flex-none items-center gap-2.5 border-b border-border px-3">
         <button type="button" aria-label="Close map" onClick={onClose} className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-border bg-white"><X size={18} /></button>
         <div className="min-w-0">
-          <div className="flex items-center gap-2"><span className="text-[15px] font-bold text-ink">{d.doNumber ?? "DO"}</span><Chip k={chipOf(d)} /></div>
-          {crew ? <div className="truncate text-[12px] text-ink-muted">{crew}</div> : null}
+          <div className="flex items-center gap-2"><span className="text-[15px] font-bold text-ink">{docNo}</span>{one ? <Chip k={chipOf(one.d)} /> : null}</div>
+          {sub ? <div className="truncate text-[12px] text-ink-muted">{sub}</div> : null}
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
-        <LiveMap live={live} plate={d.lorry?.plate ?? null} stale={stale} road={road} nowMs={nowMs} />
+        <Map defaultCenter={center} defaultZoom={12} gestureHandling="greedy" disableDefaultUI keyboardShortcuts={false} style={{ width: "100%", height: "100%" }}>
+          {lorries.map((l) => <LorryLayer key={l.d.doId} l={l} faded={isFaded(l.d.doId)} onPick={many ? pickers.get(l.d.doId) ?? null : null} />)}
+          <FitAll lorries={lorries} />
+          <PanToPicked at={panTarget} />
+        </Map>
+        {one ? (
+          <span className="absolute left-3 top-3 rounded-full border bg-white px-2 py-0.5 text-[11px] font-semibold" style={{ color: one.stale ? "rgb(65,69,57)" : TEAL, borderColor: one.stale ? "rgb(208,212,204)" : "rgb(170,205,199)" }}>
+            {one.stale ? `${age} min ago` : [one.d.lorry?.plate ?? null, `${age} min ago`].filter(Boolean).join(" · ")}
+          </span>
+        ) : null}
       </div>
-      <div className="relative -mt-4 flex-none rounded-t-2xl bg-white px-4 pb-4 pt-2.5" style={{ boxShadow: "0 -2px 12px rgba(0,0,0,0.12)", paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
-        <div className="mx-auto mb-2.5 h-1 w-9 rounded bg-border" />
-        <Status live={live} stale={stale} road={road} nowMs={nowMs} short />
-        <Legend earlier={!stale && live.earlier.length > 0} />
+      <div className="relative -mt-4 flex max-h-[45%] flex-none flex-col rounded-t-2xl bg-white px-4 pb-4 pt-2.5" style={{ boxShadow: "0 -2px 12px rgba(0,0,0,0.12)", paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
+        <div className="mx-auto mb-2.5 h-1 w-9 flex-none rounded bg-border" />
+        <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden pr-2">
+          {lorries.map((l) => <SheetRow key={l.d.doId} l={l} many={many} nowMs={nowMs} faded={isFaded(l.d.doId)} picked={picked === l.d.doId} onPick={pickers.get(l.d.doId) ?? null} />)}
+        </div>
+        <Legend earlier={lorries.some((l) => !l.stale && l.live.earlier.length > 0)} color={one ? one.color : "#4b5563"} />
       </div>
     </div>,
     document.body,
   );
 }
 
-function LiveInner({ d, live, stale, nowMs }: { d: TrackedDo; live: LiveDo; stale: boolean; nowMs: number }) {
+function LiveInner({ docNo, d, live, stale, nowMs }: { docNo: string; d: TrackedDo; live: LiveDo; stale: boolean; nowMs: number }) {
   const road = useRoad(d, live, stale);
-  const [isFull, openFull, closeFull] = useFullMap(d.doId);
+  const [, openFull] = useFullMap(docNo);
   return (
     <div className="flex flex-col gap-2.5">
       <Status live={live} stale={stale} road={road} nowMs={nowMs} short={false} />
@@ -304,12 +395,22 @@ function LiveInner({ d, live, stale, nowMs }: { d: TrackedDo; live: LiveDo; stal
       >
         <MapIcon size={16} />Show map
       </button>
-      {isFull ? <FullMap d={d} live={live} stale={stale} road={road} nowMs={nowMs} onClose={closeFull} /> : null}
     </div>
   );
 }
 
-function DoBlock({ d, nowMs, today, first }: { d: TrackedDo; nowMs: number; today: string; first: boolean }) {
+function SoFullMap({ docNo, dos, nowMs }: { docNo: string; dos: TrackedDo[]; nowMs: number }) {
+  const [isOpen, , close] = useFullMap(docNo);
+  const [failed, setFailed] = useState(false);
+  if (!isOpen || !MAPS_KEY || failed) return null;
+  return (
+    <APIProvider apiKey={MAPS_KEY} onError={() => setFailed(true)}>
+      <FullMap docNo={docNo} dos={dos} nowMs={nowMs} onClose={close} />
+    </APIProvider>
+  );
+}
+
+function DoBlock({ docNo, d, nowMs, today, first }: { docNo: string; d: TrackedDo; nowMs: number; today: string; first: boolean }) {
   const isLive = d.state === "live" && !!d.live;
   const open = isLive || d.state === "before";
   return (
@@ -317,7 +418,7 @@ function DoBlock({ d, nowMs, today, first }: { d: TrackedDo; nowMs: number; toda
       <DoHead d={d} />
       {crewLine(d) ? <div className="mt-0.5 text-[12px] text-ink-muted">{crewLine(d)}</div> : null}
       {isLive
-        ? <div className="mt-2.5"><LiveBody d={d} live={d.live!} nowMs={nowMs} /></div>
+        ? <div className="mt-2.5"><LiveBody docNo={docNo} d={d} live={d.live!} nowMs={nowMs} /></div>
         : <div className="mt-1 text-[13px] text-ink-secondary">{closedLine(d, today)}</div>}
       {open ? <div className="mt-3"><Progress at={progressStep(d)} /></div> : null}
     </div>
@@ -325,16 +426,21 @@ function DoBlock({ d, nowMs, today, first }: { d: TrackedDo; nowMs: number; toda
 }
 
 function Body({ docNo }: { docNo: string }) {
-  const q = useSoLiveLorries(docNo);
+  const q = useSoLiveLorries(docNo, false);
   const nowMs = q.data ? Date.parse(q.data.now) : 0;
   if (q.isLoading) return <div className="text-[13px] text-ink-muted">Loading deliveries…</div>;
   if (q.isError) return <div className="text-[13px] text-ink-muted">Delivery tracking could not load: {(q.error as Error).message}</div>;
   const today = todayMY();
-  return <>{q.data!.dos.map((d, i) => <DoBlock key={d.doId} d={d} nowMs={nowMs} today={today} first={i === 0} />)}</>;
+  return (
+    <>
+      {q.data!.dos.map((d, i) => <DoBlock key={d.doId} docNo={docNo} d={d} nowMs={nowMs} today={today} first={i === 0} />)}
+      {q.data!.dos.some((d) => d.state === "live" && !!d.live?.position) ? <SoFullMap docNo={docNo} dos={q.data!.dos} nowMs={nowMs} /> : null}
+    </>
+  );
 }
 
 function useHasDos(docNo: string): boolean {
-  const q = useSoLiveLorries(docNo);
+  const q = useSoLiveLorries(docNo, false);
   return !q.data || q.data.dos.length > 0;
 }
 

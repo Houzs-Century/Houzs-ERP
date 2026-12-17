@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  aboutDuration, arrivalMinutes, closedLine, minutesSince, progressStep, stopsBefore, type TrackedDo,
+  aboutDuration, arrivalMinutes, inMiddle, closedLine, minutesSince, progressStep, stopsBefore, type TrackedDo,
 } from "./so-live-lorries";
 
 const base: TrackedDo = {
@@ -40,5 +40,18 @@ describe("so-live-lorries formatting", () => {
     expect(progressStep({ ...base, state: "live", live: { headingHere: true, position: null, driven: [], customer: null, earlier: [] } })).toBe(1);
     expect(progressStep({ ...base, state: "arrived" })).toBe(2);
     expect(progressStep({ ...base, state: "delivered" })).toBe(3);
+  });
+});
+
+describe("inMiddle: the map pans to a picked lorry only when it is off the middle half of the view", () => {
+  const view = { north: 4, east: 102, south: 3, west: 101 };
+  test("a lorry near the centre is in the middle", () => {
+    expect(inMiddle({ lat: 3.5, lng: 101.5 }, view, 0.5)).toBe(true);
+    expect(inMiddle({ lat: 3.74, lng: 101.26 }, view, 0.5)).toBe(true);
+  });
+  test("a lorry near an edge, or off the map, is not", () => {
+    expect(inMiddle({ lat: 3.9, lng: 101.5 }, view, 0.5)).toBe(false);
+    expect(inMiddle({ lat: 3.5, lng: 101.1 }, view, 0.5)).toBe(false);
+    expect(inMiddle({ lat: 5, lng: 101.5 }, view, 0.5)).toBe(false);
   });
 });

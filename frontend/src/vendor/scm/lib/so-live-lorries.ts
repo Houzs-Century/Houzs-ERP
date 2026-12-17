@@ -27,10 +27,11 @@ export const DIRECTIONS_POLL_MS = 5 * 60_000;
 /** A position older than this shows a grey lorry and no arrival time (three missed 5-min GPS polls). */
 export const STALE_AFTER_MIN = 15;
 
-export function useSoLiveLorries(docNo: string) {
+/** `withTrack`: also the lorry's driven road (Google Routes on the server), asked for only while the full map is open. */
+export function useSoLiveLorries(docNo: string, withTrack: boolean) {
   return useQuery({
-    queryKey: ['mfg-sales-orders', docNo, 'live-lorries'],
-    queryFn: () => authedFetch<SoLiveLorries>(`/mfg-sales-orders/${encodeURIComponent(docNo)}/live-lorries`),
+    queryKey: ['mfg-sales-orders', docNo, 'live-lorries', withTrack ? 'track' : 'plain'],
+    queryFn: () => authedFetch<SoLiveLorries>(`/mfg-sales-orders/${encodeURIComponent(docNo)}/live-lorries${withTrack ? '?track=1' : ''}`),
     refetchInterval: SECTION_POLL_MS,
     enabled: !!docNo,
   });
@@ -79,4 +80,11 @@ export function progressStep(d: TrackedDo): number {
   if (d.state === 'delivered') return 3;
   if (d.state === 'arrived') return 2;
   return d.state === 'live' && d.live?.headingHere ? 1 : 0;
+}
+
+/** Whether a point sits in the middle part of the visible map: `share` of the width and height, centred. Off the middle, the map pans to a lorry the user picks. */
+export function inMiddle(p: MapPoint, view: { north: number; east: number; south: number; west: number }, share: number): boolean {
+  const padLat = ((view.north - view.south) * (1 - share)) / 2;
+  const padLng = ((view.east - view.west) * (1 - share)) / 2;
+  return p.lat <= view.north - padLat && p.lat >= view.south + padLat && p.lng <= view.east - padLng && p.lng >= view.west + padLng;
 }

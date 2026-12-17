@@ -155,7 +155,7 @@ async function liveFor(
   if (fixes.error) throw new Error(`fixes: ${fixes.error.message}`);
   const one = oneTracker(fixes.data ?? []);
   const last = one.length ? one[one.length - 1] : null;
-  const track = one.length ? await roadTrack(c.env, one, edgeChunkCache(new URL(c.req.url).origin)) : { path: [] as Point[] };
+  const track = one.length && new URL(c.req.url).searchParams.get('track') === '1' ? await roadTrack(c.env, one, edgeChunkCache(new URL(c.req.url).origin)) : { path: [] as Point[] };
 
   const { data: run, error: runErr } = await sb.from('lorry_day_routes').select('legs').eq('lorry_id', lorryId).eq('route_date', today)
     .order('computed_at', { ascending: false }).limit(1).maybeSingle();
