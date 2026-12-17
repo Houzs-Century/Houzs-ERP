@@ -11,8 +11,8 @@ const s = (v: unknown): string => (v === undefined || v === null ? "" : String(v
 const lc = (v: unknown): string => s(v).toLowerCase();
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The document kinds the tool turns into drafts: a supplier invoice -> DRAFT purchase invoice, a supplier DO -> DRAFT GRN. Both always high tier. */
-export const DOC_KINDS = ["supplier_invoice", "supplier_do"] as const;
+/** The document kinds the tool turns into drafts: a supplier invoice -> DRAFT purchase invoice, a supplier DO -> DRAFT GRN, a customer PO -> DRAFT sales order. All always high tier. */
+export const DOC_KINDS = ["supplier_invoice", "supplier_do", "customer_po"] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
 
 /** Limits of one document. */
@@ -96,7 +96,7 @@ function lineOnPo(items: Obj[], code: string, description: string): Obj | null {
  */
 export async function draftFromDocument(read: Read, args: Obj): Promise<{ ok: true; draft: Draft } | { ok: false; error: string; status: number }> {
   const kind = s(args.kind);
-  if (!(DOC_KINDS as readonly string[]).includes(kind)) return { ok: false, error: `kind must be one of: ${DOC_KINDS.join(", ")}. A customer PO cannot be drafted through the AI yet.`, status: 400 };
+  if (!(DOC_KINDS as readonly string[]).includes(kind) || kind === "customer_po") return { ok: false, error: `kind must be one of: ${DOC_KINDS.filter((k) => k !== "customer_po").join(", ")}.`, status: 400 };
   const raw = arr(args.lines);
   if (!raw.length) return { ok: false, error: "Give the lines read from the document: lines [{code, description, qty, unit_price_rm}].", status: 400 };
   if (raw.length > INTAKE_CONFIG.maxLines) return { ok: false, error: `At most ${INTAKE_CONFIG.maxLines} lines; split the document.`, status: 400 };
@@ -173,9 +173,132 @@ export function grnRequest(d: Draft, company: string | null): RouteWriteRequest 
   return { method: "POST", path: "/api/scm/grns", body, company, beforePath: null, title, minTier: "high" };
 }
 
+/** One customer PO line as read, and the active product it named by its exact code. */
+export type SoDraftLine = { line: number; read: { code: string; description: string; qty: number | null }; matched: { itemCode: string; name: string; itemGroup: string } | null; problem?: string };
+
+/** What a customer PO became when read against the ERP as the person. Nothing here is written; no price is read or sent. */
+export type SoDraft = {
+  kind: "customer_po";
+  customer: { read: string; matched: { debtorCode: string; name: string; phone: string } | null; problem?: string };
+  documentNo: string;
+  date: string | null;
+  deliveryDate: string | null;
+  lines: SoDraftLine[];
+  unmatched: string[];
+  ready: boolean;
+};
+
+/** The most customers GET /api/scm/mfg-sales-orders/debtors/search returns: a full page may hide another customer of the same name. */
+export const DEBTOR_SEARCH_CAP = 25;
+
+const READ_CODE = "read the customer code off the PO and send it as customer_code";
+
+async function searchDebtors(read: Read, q: string): Promise<{ debtors: Obj[]; full: boolean } | { problem: string }> {
+  const r = await read("/api/scm/mfg-sales-orders/debtors/search", { q });
+  if (!r.ok) return { problem: r.status === 403 ? "you don't have access to sales orders" : `customers could not be read (${r.status})` };
+  const v = valueOf(r);
+  const debtors = arr(v.debtors);
+  return { debtors, full: debtors.length >= DEBTOR_SEARCH_CAP || v.truncated === true };
+}
+
+function matchedCustomer(out: SoDraft["customer"], d: Obj): SoDraft["customer"] {
+  const name = s(d.debtor_name) || s(d.debtor_code);
+  if (!s(d.phone)) return { ...out, problem: `${name} has no phone number on its sales orders, and a sales order needs one` };
+  return { ...out, matched: { debtorCode: s(d.debtor_code), name, phone: s(d.phone) } };
+}
+
+async function findCustomer(read: Read, printed: string, code: string): Promise<SoDraft["customer"]> {
+  const out: SoDraft["customer"] = { read: code || printed, matched: null };
+  if (!printed && !code) return { ...out, problem: "no customer name or code was read" };
+  for (const c of [...new Set([code, printed].filter(Boolean))]) {
+    const got = await searchDebtors(read, c);
+    if ("problem" in got) return { ...out, problem: got.problem };
+    const exact = new Map(got.debtors.filter((d) => s(d.debtor_code) && lc(d.debtor_code) === lc(c)).map((d) => [lc(d.debtor_code), d] as const));
+    if (exact.size === 1) return matchedCustomer(out, [...exact.values()][0] as Obj);
+  }
+  if (code) return { ...out, problem: `customer code ${code} is not on any sales order you can see` };
+  const words = nameTokens(printed).join(" ");
+  if (words.length < 4) return { ...out, problem: `"${printed}" is too short to find a customer by name; ${READ_CODE}` };
+  const got = await searchDebtors(read, words);
+  if ("problem" in got) return { ...out, problem: got.problem };
+  if (got.full) return { ...out, problem: `too many customers are named like "${printed}" to be sure which one; ${READ_CODE}` };
+  const hits = got.debtors.filter((d) => supplierMatches(printed, { name: d.debtor_name }));
+  if (hits.some((d) => !s(d.debtor_code))) return { ...out, problem: `"${printed}" matches a customer with no customer code, so it cannot be told apart from others of the same name; a draft is made only for a customer with a code` };
+  const byCode = new Map(hits.map((d) => [lc(d.debtor_code), d] as const));
+  if (byCode.size === 0) return { ...out, problem: `"${printed}" is not a customer on any sales order you can see` };
+  if (byCode.size > 1) return { ...out, problem: `"${printed}" matches more than one customer (${[...byCode.values()].slice(0, 5).map((d) => `${s(d.debtor_name)} ${s(d.debtor_code)}`).join(", ")}); ${READ_CODE}` };
+  return matchedCustomer(out, [...byCode.values()][0] as Obj);
+}
+
+async function findProduct(read: Read, code: string): Promise<{ hit: Obj | null; problem?: string }> {
+  const r = await read("/api/scm/mfg-products", { search: code });
+  if (!r.ok) return { hit: null, problem: r.status === 403 ? "you don't have access to products" : `products could not be read (${r.status})` };
+  const hits = arr(valueOf(r).products).filter((p) => lc(p.code) === lc(code));
+  if (hits.length !== 1) return { hit: null, problem: hits.length ? `${code} names more than one product` : `${code} is not an active product code` };
+  return { hit: hits[0] as Obj };
+}
+
+/**
+ * Reads what the AI app read off a customer PO against the ERP as the person: the customer (code, or name as whole
+ * words, exactly one) and every line's product by its exact code. Everything that did not match is listed;
+ * `ready` only when all of it did. Prices are never read off the PO: the ERP prices the draft from its catalogue.
+ */
+export async function draftFromCustomerPo(read: Read, args: Obj): Promise<{ ok: true; draft: SoDraft } | { ok: false; error: string; status: number }> {
+  const raw = arr(args.lines);
+  if (!raw.length) return { ok: false, error: "Give the lines read from the PO: lines [{code, description, qty}].", status: 400 };
+  if (raw.length > INTAKE_CONFIG.maxLines) return { ok: false, error: `At most ${INTAKE_CONFIG.maxLines} lines; split the document.`, status: 400 };
+  const date = s(args.date) ? ymd(args.date) : null;
+  if (s(args.date) && !date) return { ok: false, error: "Give date as YYYY-MM-DD.", status: 400 };
+  const deliveryDate = s(args.delivery_date) ? ymd(args.delivery_date) : null;
+  if (s(args.delivery_date) && !deliveryDate) return { ok: false, error: "Give delivery_date as YYYY-MM-DD.", status: 400 };
+  const printed = s(args.party).slice(0, 120);
+  const draft: SoDraft = { kind: "customer_po", customer: await findCustomer(read, printed, s(args.customer_code).slice(0, 60)), documentNo: s(args.document_no).slice(0, 60), date, deliveryDate, lines: [], unmatched: [], ready: false };
+  if (draft.customer.problem) draft.unmatched.push(`customer: ${draft.customer.problem}`);
+  if (!draft.documentNo) draft.unmatched.push("customer PO number: none was read");
+  for (const [i, it] of raw.entries()) {
+    const code = s(it.code).slice(0, 60);
+    const description = s(it.description).slice(0, 120);
+    const q = Number(it.qty);
+    const qty = Number.isInteger(q) && q > 0 && q <= INTAKE_CONFIG.maxQty ? q : null;
+    const line: SoDraftLine = { line: i + 1, read: { code, description, qty }, matched: null };
+    if (qty === null) line.problem = "no readable whole quantity";
+    else if (!code) line.problem = `no product code read${description ? ` for "${description}"` : ""}; a customer PO line is matched by our product code only`;
+    else {
+      const p = await findProduct(read, code);
+      if (p.problem || !p.hit) line.problem = p.problem ?? `${code} is not an active product code`;
+      else line.matched = { itemCode: s(p.hit.code), name: s(p.hit.name), itemGroup: lc(p.hit.category) || "others" };
+    }
+    if (line.problem) draft.unmatched.push(`line ${line.line}: ${line.problem}`);
+    draft.lines.push(line);
+  }
+  draft.ready = draft.unmatched.length === 0 && draft.lines.length > 0;
+  return { ok: true, draft };
+}
+
+/** The create request for a ready customer-PO draft: a DRAFT sales order (asDraft), always high tier, no price, discount or salesperson sent. */
+export function salesOrderRequest(d: SoDraft, company: string | null): RouteWriteRequest & { minTier: "high" } {
+  const items = d.lines.flatMap((l) => (l.matched && l.read.qty !== null ? [{ itemCode: l.matched.itemCode, itemGroup: l.matched.itemGroup, qty: l.read.qty }] : []));
+  const c = d.customer.matched;
+  const body: Obj = { asDraft: true, customerName: c?.name ?? "", phone: c?.phone ?? "", customerSoNo: d.documentNo, items, note: `Drafted from customer PO ${d.documentNo} by the AI Connector` };
+  if (c?.debtorCode) body.debtorCode = c.debtorCode;
+  if (d.date) body.soDate = d.date;
+  if (d.deliveryDate) body.customerDeliveryDate = d.deliveryDate;
+  const names = new Map(d.lines.flatMap((l) => (l.matched ? [[l.matched.itemCode, l.matched.name] as const] : [])));
+  const lines = items.map((x, i) => `${i + 1}. ${x.itemCode} ${names.get(x.itemCode) ?? ""} x ${x.qty}`);
+  const title = [`Create a DRAFT sales order from customer PO ${d.documentNo} of ${c?.name ?? ""}: ${items.length} line(s), priced by the ERP from its catalogue (no price was read off the PO). It stays a draft until someone confirms it in the ERP.`, ...lines].join("\n");
+  return { method: "POST", path: "/api/scm/mfg-sales-orders", body, company, beforePath: null, title, minTier: "high" };
+}
+
 /** propose_from_document: read the document as the person, list every mismatch, and propose the draft only when everything matched. */
 export async function proposeFromDocument(deps: Pick<SlotDeps, "read" | "propose" | "company">, args: Obj): Promise<SlotOut> {
   const target = `propose_from_document ${s(args.kind)} ${s(args.document_no)}`.slice(0, 200);
+  if (s(args.kind) === "customer_po") {
+    const so = await draftFromCustomerPo(deps.read, args);
+    if (!so.ok) return { text: so.error, isError: true, status: so.status, note: "bad input", target };
+    if (!so.draft.ready) return { text: JSON.stringify({ proposed: false, draft: so.draft, next: `Nothing was proposed. Tell the person what did not match: ${so.draft.unmatched.join("; ")}. Ask them to fix it (or correct what you read) and try again.` }), isError: true, status: 422, note: `unmatched ${so.draft.unmatched.length}`, target };
+    const out = await deps.propose(salesOrderRequest(so.draft, deps.company));
+    return { ...out, target: out.target || target };
+  }
   const d = await draftFromDocument(deps.read, args);
   if (!d.ok) return { text: d.error, isError: true, status: d.status, note: "bad input", target };
   const dr = d.draft;
@@ -187,24 +310,26 @@ export async function proposeFromDocument(deps: Pick<SlotDeps, "read" | "propose
 /** The propose_from_document tool definition. */
 export const PROPOSE_FROM_DOCUMENT_TOOL = {
   name: "propose_from_document",
-  title: "Turn a photo or PDF of a supplier invoice or DO into a DRAFT purchase invoice or GRN (needs the person's Approve)",
+  title: "Turn a photo or PDF of a supplier invoice, supplier DO or customer PO into a DRAFT purchase invoice, GRN or sales order (needs the person's Approve)",
   description:
-    "The person gave you a photo or PDF of a supplier invoice or a supplier delivery order. Read it yourself, then send what you read: kind (supplier_invoice -> a DRAFT purchase invoice; supplier_do -> a DRAFT goods receipt), party (the supplier as printed), document_no (the supplier's invoice or DO number), date (YYYY-MM-DD), po_number (OUR purchase order number printed on it) and lines [{code, description, qty, unit_price_rm (invoice only)}]. The ERP reads the purchase order as the person, checks the supplier is the one on it and matches every line to a PO line. Everything that did not match is listed and NOTHING is proposed until all of it matches. A DO line may not exceed what is still to receive on the PO. When everything matches, the DRAFT is proposed: show the summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes. Both kinds are high risk, so it is then done only after the person presses Approve in the ERP. Never posted, received or paid here. A customer PO cannot be drafted yet.",
+    "The person gave you a photo or PDF of a supplier invoice, a supplier delivery order or a customer's purchase order. Read it yourself, then send what you read: kind (supplier_invoice -> a DRAFT purchase invoice; supplier_do -> a DRAFT goods receipt; customer_po -> a DRAFT sales order), party (the supplier or customer as printed), document_no (the supplier's invoice or DO number, or the customer's PO number), date (YYYY-MM-DD), po_number (supplier documents only: OUR purchase order number printed on it), delivery_date (customer PO only, YYYY-MM-DD) and lines [{code, description, qty, unit_price_rm (supplier invoice only)}]. For a supplier document the ERP reads our purchase order as the person, checks the supplier is the one on it and matches every line to a PO line; a DO line may not exceed what is still to receive. For a customer PO it finds exactly one customer by customer_code (send it whenever it is printed) or by name (refused when the name fits more than one customer or a customer with no code), and every line's product by its exact code; prices are never taken from the PO, the ERP prices the draft from its catalogue. Everything that did not match is listed and NOTHING is proposed until all of it matches. When everything matches, the DRAFT is proposed: show the summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes. Every kind is high risk, so it is then done only after the person presses Approve in the ERP. Never posted, received, confirmed or paid here.",
   inputSchema: {
     type: "object",
     properties: {
       kind: { type: "string", enum: [...DOC_KINDS] },
-      company: { type: "string", enum: ["HOUZS", "2990"], description: "The company the invoice is billed to (default: the person's current company)" },
-      party: { type: "string", description: "The supplier name or code as printed" },
-      document_no: { type: "string", description: "The supplier's own invoice or DO number" },
+      company: { type: "string", enum: ["HOUZS", "2990"], description: "The company the document is for (default: the person's current company)" },
+      party: { type: "string", description: "The supplier or customer name or code as printed" },
+      document_no: { type: "string", description: "The supplier's own invoice or DO number, or the customer's PO number" },
       date: { type: "string", description: "The invoice or delivery date, YYYY-MM-DD" },
-      po_number: { type: "string", description: "Our PO number printed on the document" },
+      po_number: { type: "string", description: "Supplier documents: our PO number printed on the document" },
+      delivery_date: { type: "string", description: "Customer PO: the delivery date asked for, YYYY-MM-DD" },
+      customer_code: { type: "string", description: "Customer PO: our customer code for the customer, when printed or given by the person" },
       lines: {
         type: "array",
         items: { type: "object", properties: { code: { type: "string" }, description: { type: "string" }, qty: { type: "number" }, unit_price_rm: { type: "number" } }, additionalProperties: false },
       },
     },
-    required: ["kind", "party", "document_no", "po_number", "lines"],
+    required: ["kind", "party", "document_no", "lines"],
     additionalProperties: false,
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
