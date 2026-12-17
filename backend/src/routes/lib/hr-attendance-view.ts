@@ -4,9 +4,12 @@
  * correction resolves to. Tested without a database. */
 import {
   FORGOTTEN_OUT_AFTER_HOURS,
+  FORGOTTEN_OUT_NOT_BEFORE_MIN,
   computeAttendanceDay,
   distanceLabel,
+  instantOnWorkDate,
   minutesFromWorkDate,
+  mytDate,
   workClock,
   type AttendanceRules,
   type AttendanceStatus,
@@ -206,7 +209,7 @@ export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteN
 
 /** Is an open punch a forgotten clock-out rather than a long day? */
 export function isForgottenOpenPunch(clockInAt: Date, now: Date): boolean {
-  return now.getTime() - clockInAt.getTime() >= FORGOTTEN_OUT_AFTER_HOURS * 3600_000;
+  return clockInAt.getTime() < forgottenCutoff(now).getTime();
 }
 
 /** Where a punched day stands. "forgotten" has no real clock-out: still open past the
@@ -232,9 +235,12 @@ export function punchPhotoKey(
   return which === "out" ? seg.out?.photoKey ?? null : seg.in.photoKey;
 }
 
-/** The oldest clock-in instant an open punch may have and still be a live shift. */
+/** The oldest clock-in instant an open punch may have and still be a live shift:
+ *  within the hour limit, or on the calendar day that is still open until 02:00. */
 export function forgottenCutoff(now: Date): Date {
-  return new Date(now.getTime() - FORGOTTEN_OUT_AFTER_HOURS * 3600_000);
+  const byHours = now.getTime() - FORGOTTEN_OUT_AFTER_HOURS * 3600_000;
+  const openDay = mytDate(new Date(now.getTime() - FORGOTTEN_OUT_NOT_BEFORE_MIN * 60_000));
+  return new Date(Math.min(byHours, instantOnWorkDate(openDay, 0).getTime()));
 }
 
 export type PunchPlan =
