@@ -101,6 +101,7 @@ import "./mobile.css";
 import { isFocLine } from '../vendor/scm/lib/foc-line';
 import { soConfirmDateNote } from '../lib/soConfirmDateNote';
 import { addressLineTwoView } from '../vendor/shared/address-two-lines';
+import { SoDeliveryTrackingCard } from '../vendor/scm/components/SoDeliveryTracking';
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
 import { shownDeliveryDate } from "../vendor/scm/lib/shown-delivery-date";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
@@ -635,7 +636,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
         )}
 
         {!detail.isLoading && !detail.error && h && (
-          <div>
+          <div className="so-cards">
             {/* DRAFT banner — owner 2026-07-04: "根本不知道自己是在 Confirm 还是
                 Draft". An unmissable amber card sits FIRST, directly under the
                 header, whenever the SO is still a draft. Pairs with the amber
@@ -809,6 +810,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               <Kpi label="Balance" centi={bal} color="#b23a3a" unknown={balanceUnknown} />
             </div>
 
+            <SoDeliveryTrackingCard docNo={h.doc_no} />
             <div className="card"><div className="card-h"><span className="card-t">Customer</span></div><div className="card-b">
               <RoField label="Customer name" value={val(h.debtor_name)} />
               <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Phone" value={formatPhone(h.phone) || val(h.phone)} mono /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Email" value={val(h.email)} /></div></div>
