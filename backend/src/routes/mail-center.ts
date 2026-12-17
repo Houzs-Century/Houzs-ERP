@@ -24,6 +24,7 @@ import { deliveryStatus } from "../lib/mail-delivery";
 import { MY_READ_JOIN, MY_UNREAD_SQL, isThreadUnreadFor, setThreadRead, threadReaders } from "../lib/mail-reads";
 import { maskLoginLinks } from "./lib/mail-outbox-mask";
 import { acksForMessages, myOwedOnThread, requestAcks, staffRecipients } from "../lib/mail-acks";
+import { isUnassignedMailbox } from "../lib/mail-unassigned";
 
 const app = new Hono<{ Bindings: Env }>();
 const NO_STAFF_TO_ACK = "None of the To / Cc recipients is a staff member, so nobody can acknowledge it.";
@@ -316,7 +317,7 @@ export async function ingestInboundEmail(
   return { ok: true, threadId, messageId: msgId };
 }
 
-type ThreadRow = {
+export type ThreadRow = {
   id: string;
   mailbox_address: string | null;
   subject: string | null;
@@ -339,7 +340,7 @@ type ThreadRow = {
   last_inbound_at?: string | null;
 };
 
-function rowToThread(r: ThreadRow) {
+export function rowToThread(r: ThreadRow) {
   return {
     id: r.id,
     mailboxAddress: r.mailbox_address ?? "",
@@ -763,7 +764,8 @@ app.get("/threads/:id", async (c) => {
   if (!thread) return c.json({ error: "Thread not found" }, 404);
   if (
     !scope.isAdmin &&
-    !scope.addresses.includes((thread.mailbox_address ?? "").toLowerCase())
+    !scope.addresses.includes((thread.mailbox_address ?? "").toLowerCase()) &&
+    !(isMailAdmin(c.get("user")) && (await isUnassignedMailbox(c, thread.mailbox_address)))
   ) {
     return c.json({ error: "Thread not found" }, 404);
   }
@@ -843,7 +845,8 @@ app.get("/attachments/:id", async (c) => {
   if (!row || !row.storage_path) return c.json({ error: "Not found" }, 404);
   if (
     !scope.isAdmin &&
-    !scope.addresses.includes((row.mailbox_address ?? "").toLowerCase())
+    !scope.addresses.includes((row.mailbox_address ?? "").toLowerCase()) &&
+    !(isMailAdmin(c.get("user")) && (await isUnassignedMailbox(c, row.mailbox_address)))
   ) {
     return c.json({ error: "Not found" }, 404);
   }

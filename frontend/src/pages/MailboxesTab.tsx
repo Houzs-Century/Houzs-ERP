@@ -14,6 +14,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MailClaimRequests } from "./team/MailClaimRequests";
 import { MailHostPending } from "./team/MailHostPending";
 import { MailHostRemove } from "./team/MailHostRemove";
+import { MailInactiveWarning } from "./team/MailInactiveWarning";
+import { heldMailText, useUnassignedSummary, type UnassignedMailbox } from "./MailCenter/mail-unassigned";
 import {
   Plus,
   Mail,
@@ -70,6 +72,12 @@ export function MailboxesTab() {
   );
 
   const addresses = addressesQ.data ?? [];
+  const heldQ = useUnassignedSummary(true);
+  const heldById = useMemo(() => {
+    const map = new Map<string, UnassignedMailbox>();
+    for (const m of heldQ.data?.mailboxes ?? []) if (m.addressId) map.set(m.addressId, m);
+    return map;
+  }, [heldQ.data]);
   const users = useMemo(
     () =>
       (membersQ.data?.users ?? [])
@@ -95,6 +103,7 @@ export function MailboxesTab() {
 
   function reloadAddresses() {
     addressesQ.reload();
+    heldQ.reload();
   }
 
   return (
@@ -123,6 +132,7 @@ export function MailboxesTab() {
           <MailClaimRequests />
           <MailHostPending />
           <MailHostRemove />
+          <MailInactiveWarning mailboxes={heldQ.data?.mailboxes ?? []} />
         </div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="h-px w-5 bg-accent" />
@@ -184,7 +194,15 @@ export function MailboxesTab() {
               { key: "position", label: "Position", getValue: (a) => a.assignedPosition ?? "", render: (a) => a.assignedPosition || "—" },
               {
                 key: "status", label: "Status", getValue: (a) => (a.active ? "Active" : "Inactive"),
-                render: (a) => <Badge tone={a.active ? "success" : "neutral"} size="xs">{a.active ? "Active" : "Inactive"}</Badge>,
+                render: (a) => {
+                  const held = a.active ? undefined : heldById.get(a.id);
+                  return (
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <Badge tone={a.active ? "success" : "neutral"} size="xs">{a.active ? "Active" : "Inactive"}</Badge>
+                      {held && <span className="text-[11px] font-semibold text-warning-text">Holds {heldMailText(held)}</span>}
+                    </span>
+                  );
+                },
               },
               {
                 key: "actions", label: "", exportLabel: "Actions", align: "right",
@@ -236,6 +254,7 @@ export function MailboxesTab() {
       {editing && (
         <EditMailboxPanel
           address={editing}
+          held={heldById.get(editing.id) ?? null}
           users={users}
           departments={deptsQ.data?.departments ?? []}
           onClose={() => setEditing(null)}
@@ -498,12 +517,14 @@ function NewMailboxModal({
 
 function EditMailboxPanel({
   address,
+  held,
   users,
   departments,
   onClose,
   onSaved,
 }: {
   address: MailAddress;
+  held: UnassignedMailbox | null;
   users: TeamMember[];
   departments: Department[];
   onClose: () => void;
@@ -678,6 +699,11 @@ function EditMailboxPanel({
           Inactive mailboxes stop receiving + sending and disappear from members'
           scope. No hard delete.
         </div>
+        {held && !active && (
+          <div role="alert" className="rounded-md border border-accent bg-warning-bg px-3 py-2 text-[11.5px] leading-snug text-warning-text">
+            This mailbox still holds {heldMailText(held)}. Nobody can read that mail while it is inactive.
+          </div>
+        )}
       </PanelSection>
     </Panel>
   );

@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { useQuery } from "../hooks/useQuery";
 import { useToast } from "../hooks/useToast";
+import { MobileMailUnassigned } from "./MobileMailUnassigned";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useDebouncedValue } from "../vendor/scm/lib/hooks";
 import { formatDate } from "../lib/utils";
@@ -135,6 +136,7 @@ type Folder =
   | "sent"
   | "sentbyme"
   | "autosent"
+  | "unassigned"
   | "drafts"
   | "archive"
   | "trash";
@@ -237,7 +239,8 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
 
   const LIST_PAGE_SIZE = 50;
   const debouncedQ = useDebouncedValue(q, 300);
-  const usesThreadList = folder !== "drafts" && folder !== "autosent";
+  const usesThreadList = folder !== "drafts" && folder !== "autosent" && folder !== "unassigned";
+  const folders: [Folder, string][] = vis?.manage ? [...FOLDERS, ["unassigned", "Unassigned"]] : FOLDERS;
   const listQuery = useMemo(() => {
     const params = new URLSearchParams();
     if (folder === "inbox") params.set("status", "open");
@@ -454,7 +457,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
             </span>
           )}
         </div>
-        {folder !== "autosent" && (
+        {folder !== "autosent" && folder !== "unassigned" && (
           <SearchScopeHint
             scope="server"
             searching={searching}
@@ -466,7 +469,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
         )}
 
         <div className="chips" style={{ display: "flex", gap: 7, overflowX: "auto" }}>
-          {FOLDERS.map(([f, label]) => (
+          {folders.map(([f, label]) => (
             <button key={f} className={"chip" + (folder === f ? " on" : "")} onClick={() => setFolder(f)}>
               {label}
             </button>
@@ -504,6 +507,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
           </div>
         )}
         {folder === "autosent" && <OutboxList q={debouncedQ.trim()} />}
+        {folder === "unassigned" && <MobileMailUnassigned q={debouncedQ} onOpen={setOpenId} />}
         {usesThreadList && <MobilePendingAcks onOpen={setOpenId} />}
         {!listBusy && !error && usesThreadList && threads.length === 0 && (
           <div className="empty">
