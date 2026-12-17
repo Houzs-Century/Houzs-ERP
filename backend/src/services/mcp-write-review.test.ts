@@ -58,7 +58,8 @@ describe("independent review of #6516 (2026-12-15)", () => {
     ] as const) expect(`${m} ${p} ${tierOf(m, p)}`).toBe(`${m} ${p} never`);
     expect(routeWritable("PUT", "/api/scm/venture-portal-feed/connection")).toBe(false);
     const open = WRITE_CATALOG.filter((r) => r.tier !== "never" && /\/(venture-portal-feed|autocount-outbox)\/|\/(push|sync|resync|secret|connection|drain)(\/|$)/.test(r.path));
-    expect(open.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+    const ownerOpened = ["POST /api/pos-admin/events/:projectId/push", "POST /api/projects/:id/finance/resync", "POST /api/projects/:id/sales-reports/resync"];
+    expect(open.map((r) => `${r.method} ${r.path}`).sort(), "only the pulls and recomputes the owner opened, which stay inside the ERP (audit 2026-12-17)").toEqual(ownerOpened);
     expect(bodyRefusal(routeOf("PATCH", "/api/scm/mfg-sales-orders/:docNo"), { note: "x", companies: [1, 2] })).toMatch(/companies cannot be set/);
   });
 
@@ -232,7 +233,6 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
   it("should-fix 1 and 3: POS event and settings, off-road end, position capabilities and the AutoCount snapshot are never; quotes are high", () => {
     for (const [m, p] of [
       ["PUT", "/api/pos-admin/events/:projectId"],
-      ["PUT", "/api/pos-admin/settings/:group"],
       ["PATCH", "/api/fleet-maintenance/off-road/:windowId/end"],
       ["PUT", "/api/position-capabilities/:positionId"],
       ["POST", "/api/admin/health/autocount/snapshot"],
@@ -240,6 +240,7 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
       ["PUT", "/api/scm/lorry-capacity/lorries/:id/repair-days"],
     ] as const) expect(`${m} ${p} ${tierOf(m, p)}`).toBe(`${m} ${p} never`);
     expect(tierOf("PATCH", "/api/scm/quotes/:id")).toBe("high");
+    expect(tierOf("PUT", "/api/pos-admin/settings/:group"), "opened at high with a reviewed check (audit 2026-12-17)").toBe("high");
     expect(bodyRefusal({ ...so, body: ["capabilities"] }, { capabilities: ["x"] })).toMatch(/capabilities/);
   });
 
@@ -286,7 +287,7 @@ describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
     expect(bodyRefusal({ ...so, body: ["customer"] }, { customer: { customerEmail: "x@evil.example" } })).toMatch(/where a message goes/);
   });
 
-  it("must-fix 2: journal lines may only be kept or added; opening accounts are never", async () => {
+  it("must-fix 2: journal lines may only be kept or added; opening accounts are high and keep every account code (audit 2026-12-17)", async () => {
     const je = routeOf("PUT", "/api/scm/accounting/journal-entries/:id");
     expect(je.replacesRows).toBe(true);
     expect(je.before).toBe("/api/scm/accounting/journal-entries/:id");
@@ -296,7 +297,8 @@ describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
     expect(droppedRows(je, was, { lines: [...keep, { accountCode: "3000", debitSen: 1, creditSen: 0 }] })).toBeNull();
     expect(droppedRows(je, was, { lines: [keep[0]] })).toMatch(/would drop or change 1 existing entry/);
     expect(droppedRows(je, was, { lines: [{ ...keep[0], debitSen: 400 }, keep[1]] })).toMatch(/would drop or change/);
-    expect(tierOf("PUT", "/api/scm/accounting/opening/accounts")).toBe("never");
+    expect(tierOf("PUT", "/api/scm/accounting/opening/accounts")).toBe("high");
+    expect(routeOf("PUT", "/api/scm/accounting/opening/accounts").listKeys).toEqual({ lines: { from: "accounts", match: { code: "code" } } });
   });
 
   it("should-fix 1: lists nested in objects are checked too, and a guarded route without a list check refuses lists by name", () => {

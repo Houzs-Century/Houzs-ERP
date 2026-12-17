@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { classifyPath, MCP_BLOCKED_PREFIXES, MCP_BLOCKED_REASONS } from "./mcp-access";
+import { matchRoute, WRITE_CATALOG } from "./mcp-route-catalog";
+import { bodyRefusal, droppedRows } from "./mcp-route-writes";
+import { reviewRoute } from "./mcp-route-reviews";
+import type { AuthUser } from "./auth";
+
+const route = (m: string, p: string) => {
+  const hit = matchRoute(m, p);
+  if (!hit) throw new Error(`no route ${m} ${p}`);
+  return hit.route;
+};
+
+describe("audit of 405e09a34 (2026-12-17)", () => {
+  it("a * route matches its real paths; the 2990 commission writes are never", () => {
+    for (const m of ["POST", "PUT", "PATCH"]) expect(route(m, "/api/scm/hr/pos-2990/commission/config").tier, m).toBe("never");
+    expect(route("PATCH", "/api/scm/hr/pos-2990/commission/profiles/7").path).toBe("/api/scm/hr/pos-2990/commission/*");
+  });
+
+  it("reads: the to-do list, the agents' pages and the error summary open; mailboxes, assistant chats and the 2990 proxy stay closed, each with its reason", () => {
+    for (const p of ["/api/inbox", "/api/agents/status", "/api/agents/cs/brief", "/api/client-errors/summary"]) expect(classifyPath(p).ok, p).toBe(true);
+    for (const p of ["/api/client-errors", "/api/mail-center/threads", "/api/assistant/conversations", "/api/assistant/conversations/1/messages", "/api/scm/hr/pos-2990/commission/config"]) expect(classifyPath(p).ok, p).toBe(false);
+    for (const b of MCP_BLOCKED_PREFIXES) expect(MCP_BLOCKED_REASONS[b].length, b).toBeGreaterThan(5);
+  });
+
+  it("the forecast grids refuse a body that leaves out an existing month, account or supplier", () => {
+    const f = route("PUT", "/api/scm/accounting/forecast");
+    expect(f.tier).toBe("high");
+    const before = { months: { "2026-01": { "4000": 1, "5000": 2 }, "2026-02": {} }, suppliers: { "2026-01": { "5000": { s1: 1 } } } };
+    expect(droppedRows(f, before, { months: { "2026-01": { "4000": 9, "5000": 2 }, "2026-02": {}, "2026-03": {} } })).toBeNull();
+    expect(droppedRows(f, before, { months: { "2026-01": { "4000": 9, "5000": 2 } } })).toMatch(/months\.2026-02/);
+    expect(droppedRows(f, before, { months: { "2026-01": { "4000": 9 }, "2026-02": {} } })).toMatch(/months\.2026-01\.5000/);
+    expect(droppedRows(f, before, { months: before.months, suppliers: { "2026-01": { "5000": {} } } })).toMatch(/suppliers\.2026-01\.5000\.s1/);
+    expect(droppedRows(f, null, { months: {} })).toMatch(/could not be read/);
+    const i = route("PUT", "/api/scm/accounting/reports/cash-flow-forecast/inputs");
+    expect(droppedRows(i, { months: { "2026-01": { "1100": 5 } } }, { months: { "2026-01": {} } })).toMatch(/1100/);
+  });
+
+  it("opening accounts: an existing account code may not be left out; amounts may change", () => {
+    const o = route("PUT", "/api/scm/accounting/opening/accounts");
+    expect(o.tier).toBe("high");
+    const before = { accounts: [{ code: "1000", drSen: 100, crSen: 0 }, { code: "2000", drSen: 0, crSen: 100 }] };
+    expect(droppedRows(o, before, { lines: [{ code: "1000", drSen: 300, crSen: 0 }, { code: "2000", drSen: 0, crSen: 300 }] })).toBeNull();
+    expect(droppedRows(o, before, { lines: [{ code: "1000", drSen: 300, crSen: 0 }] })).not.toBeNull();
+  });
+
+  it("POS settings: the alert email stays as it is; other fields are shown", async () => {
+    const s = route("PUT", "/api/pos-admin/settings/general");
+    expect(s.tier).toBe("high");
+    const deps = { user: { id: 1 } as unknown as AuthUser, read: async () => ({ ok: false as const, status: 500, message: "unused", note: "unused" }) };
+    const before = { settings: { general: { alert_email: "it@houzs.test", idle_logout_minutes: 10 } } };
+    expect(await reviewRoute(deps, s, { group: "general" }, { value: { alert_email: "zztest@outside.test", idle_logout_minutes: 10 } }, before, null)).toMatchObject({ ok: false });
+    const ok = await reviewRoute(deps, s, { group: "general" }, { value: { alert_email: "it@houzs.test", idle_logout_minutes: 15 } }, before, null);
+    expect(ok.ok && ok.lines.join("\n")).toMatch(/idle_logout_minutes: 10 -> 15/);
+  });
+
+  it("bodies are usable and tiers are as decided", () => {
+    expect(bodyRefusal(route("POST", "/api/scm/payment-vouchers/1/reject"), { note: "ZZTEST wrong amount" })).toBeNull();
+    expect(route("POST", "/api/scm/payment-vouchers/line-accounts").tier).toBe("normal");
+    expect(bodyRefusal(route("POST", "/api/scm/payment-vouchers/line-accounts"), { payeeName: "ZZTEST", descriptions: ["ZZTEST line"] })).toBeNull();
+    const tiers: Array<[string, string, string]> = [
+      ["POST", "/api/scm/dead-stock/tags/DS1/condition", "normal"], ["POST", "/api/scm/dead-stock/tags/DS1/rack", "normal"], ["POST", "/api/scm/dead-stock/tags/printed", "normal"],
+      ["POST", "/api/scm/dead-stock/tags/DS1/allocate", "high"], ["POST", "/api/scm/dead-stock/tags/DS1/release", "high"], ["POST", "/api/scm/dead-stock/tags/DS1/return-to-supplier", "high"], ["POST", "/api/scm/dead-stock/tags/DS1/value", "high"],
+      ["POST", "/api/pos-admin/events/1/push", "high"], ["POST", "/api/projects/1/finance/resync", "normal"], ["POST", "/api/projects/1/sales-reports/resync", "normal"],
+      ["POST", "/api/assr/resync-so/SO-1", "normal"], ["POST", "/api/assr/sync-delivery-orders", "normal"],
+      ["PUT", "/api/pos-admin/events/1", "never"], ["POST", "/api/scm/delivery-zones/geoapify-plan", "never"], ["PATCH", "/api/meetings/rooms/1", "never"],
+      ["POST", "/api/admin/health/autocount/so-pull", "never"], ["POST", "/api/scm/mfg-sales-orders/SO-1/items/1/tbc-update", "never"],
+    ];
+    for (const [m, p, t] of tiers) expect(route(m, p).tier, `${m} ${p}`).toBe(t);
+    const agents = WRITE_CATALOG.filter((r) => r.path.startsWith("/api/agents"));
+    expect(agents.length).toBeGreaterThan(10);
+    for (const r of agents) expect(r.tier, `${r.method} ${r.path}`).toBe("never");
+  });
+});

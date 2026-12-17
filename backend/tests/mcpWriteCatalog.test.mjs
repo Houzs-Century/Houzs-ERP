@@ -17,6 +17,15 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect(r.status).toBe(0);
   }, 60_000);
 
+  it("an open route whose handler reads a body has a catalogued body: an empty list would make it look open while the AI can send nothing (audit 2026-12-17)", () => {
+    const r = spawnSync(process.execPath, [path.join(backendRoot, "scripts", "gen-mcp-write-catalog.mjs"), "--rows"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    expect(r.status, r.stderr).toBe(0);
+    const rows = JSON.parse(r.stdout);
+    expect(rows.filter((x) => x.readsBody).length).toBeGreaterThan(100);
+    const unusable = rows.filter((x) => x.tier !== "never" && x.readsBody && Array.isArray(x.body) && x.body.length === 0 && !(x.types && Object.keys(x.types).length)).map((x) => `${x.method} ${x.path}`);
+    expect(unusable).toEqual([]);
+  }, 60_000);
+
   it("the AI never creates, renames or deletes a department (review 2026-12-15): a department's name sets the access of every Title in it without a policy row", () => {
     for (const [method, path] of [["POST", "/api/departments"], ["PATCH", "/api/departments/7"], ["DELETE", "/api/departments/7"]]) {
       expect(matchRoute(method, path)?.route.tier, `${method} ${path}`).toBe("never");

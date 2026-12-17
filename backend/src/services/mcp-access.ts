@@ -12,11 +12,9 @@ export const MCP_BLOCKED_PREFIXES = [
   "/api/mail-access-log",
   "/api/mail-acks",
   "/api/mail-claim",
-  "/api/inbox",
   "/api/sync",
   "/api/client-errors",
   "/api/chat-callback",
-  "/api/agents",
   "/api/agent-console",
   "/api/assistant",
   "/api/pos-device",
@@ -27,7 +25,40 @@ export const MCP_BLOCKED_PREFIXES = [
   "/api/public",
   "/api/assr-form-intake",
   "/api/delivery-sheet",
-];
+  "/api/scm/hr/pos-2990",
+] as const;
+
+/** Why each blocked prefix stays closed to reads (audit of 405e09a34, owner decisions 2026-12-17). */
+export const MCP_BLOCKED_REASONS: Readonly<Record<(typeof MCP_BLOCKED_PREFIXES)[number], string>> = {
+  "/api/auth": "sign-in and sessions",
+  "/api/totp": "two-factor secrets",
+  "/api/field-pin": "field PINs",
+  "/api/push": "device push subscriptions",
+  "/api/mcp": "the connector itself",
+  "/api/mcp-admin": "connector administration (Super Admin in the app)",
+  "/api/mail-center": "private and shared mailboxes, reads and writes; propose_mail_reply covers replies",
+  "/api/mail-personal": "private mailboxes",
+  "/api/mail-access-log": "who read which mailbox",
+  "/api/mail-acks": "private mailboxes",
+  "/api/mail-claim": "private mailboxes",
+  "/api/sync": "device sync",
+  "/api/client-errors": "browser error reports; only GET /api/client-errors/summary is open (its route needs the system permission)",
+  "/api/chat-callback": "chat platform callbacks",
+  "/api/agent-console": "the agents' own console",
+  "/api/assistant": "a person's private chat with the in-app assistant (conversations and messages)",
+  "/api/pos-device": "POS device credentials",
+  "/api/survey": "public survey links",
+  "/api/track": "public tracking links",
+  "/api/portal": "the customer portal",
+  "/api/supplier-portal": "the supplier portal",
+  "/api/public": "public links",
+  "/api/assr-form-intake": "the public service-case form",
+  "/api/delivery-sheet": "public delivery sheets",
+  "/api/scm/hr/pos-2990": "a proxy that forwards the caller's bearer to 2990's API (api.2990shome.com): a connector token never leaves the ERP",
+};
+
+/** Exact paths open under a blocked prefix; the route's own gates still decide. */
+export const MCP_OPEN_UNDER_BLOCKED: readonly string[] = ["/api/client-errors/summary"];
 
 /** A path the AI typed itself (erp_get): no escapes at all; give ids as they are, the connector encodes nothing for it. */
 export function typedPathRefusal(raw: string): string | null {
@@ -68,7 +99,7 @@ export function classifyPath(raw: string): PathDecision {
   if (!p.startsWith("/api/")) return { ok: false, reason: "Paths start with /api/ — use list_modules / list_endpoints to find one." };
   const real = decodedPath(p);
   if (real === null || p.length > 300 || /\.\.|\/\/|\\/.test(real)) return { ok: false, reason: "Invalid path." };
-  if (MCP_BLOCKED_PREFIXES.some((b) => real === b || real.startsWith(b + "/"))) {
+  if (!MCP_OPEN_UNDER_BLOCKED.includes(real.replace(/\/+$/, "")) && MCP_BLOCKED_PREFIXES.some((b) => real === b || real.startsWith(b + "/"))) {
     return { ok: false, reason: "That part of the ERP is not available through the AI connector (sign-in, private mail and system sync are never shared)." };
   }
   return { ok: true, path: p.replace(/\/+$/, "") || p };

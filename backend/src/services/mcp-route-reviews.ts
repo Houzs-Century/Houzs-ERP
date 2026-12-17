@@ -469,6 +469,17 @@ async function reviewSalesChange(deps: ReviewDeps, route: CatalogRoute, params: 
   return { ok: true, lines: out, pin: pinOf({ route: route.path, row, wasItems, wasPays }) };
 }
 
+function reviewPosSettings(params: Record<string, string>, body: Obj, before: unknown): ReviewResult {
+  const group = String(params.group);
+  const was = obj(obj(obj(before).settings)[group]);
+  if (!Object.keys(was).length) return refuse(`the POS ${group} settings could not be read to compare`);
+  const value = obj(body.value);
+  if ("alert_email" in value && String(value.alert_email ?? "") !== String(was.alert_email ?? "")) return refuse("the POS alert email is changed only in the ERP");
+  const lines = Object.keys({ ...was, ...value }).sort().filter((k) => k in value && JSON.stringify(value[k]) !== JSON.stringify(was[k])).map((k) => `${k}: ${show(JSON.stringify(was[k] ?? null))} -> ${show(JSON.stringify(value[k]))}`);
+  const left = Object.keys(was).filter((k) => !(k in value));
+  return { ok: true, lines: [`POS ${group} settings`, ...(lines.length ? lines : ["no field changes"]), ...(left.length ? [`Not sent, so reset to the default: ${left.sort().join(", ")}`] : [])], pin: pinOf({ group, was }) };
+}
+
 /** Run a route's reviewed check: at propose for the summary and pin, and again at confirm with the person approving. */
 export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params: Record<string, string>, body: unknown, before: unknown, company: string | null): Promise<ReviewResult> {
   const b = obj(body);
@@ -494,6 +505,8 @@ export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params:
       return reviewInList(route, params, b, before);
     case "sales-change":
       return reviewSalesChange(deps, route, params, before, company);
+    case "pos-settings":
+      return reviewPosSettings(params, b, before);
     case undefined:
       return { ok: true, lines: [], pin: "" };
   }
