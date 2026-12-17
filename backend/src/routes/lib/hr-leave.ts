@@ -40,7 +40,7 @@ export const HRIS_CLAIM_CODE_TO_KIND: Readonly<Partial<Record<string, ClaimKind>
 
 const CODE_OF_STATUS = Object.fromEntries(Object.entries(HRIS_LEAVE_CODE_TO_STATUS).map(([code, status]) => [status, code]));
 const BUILTIN_GROUP: Partial<Record<LeaveStatus, string>> = { MEDICAL_LEAVE: "medical", ANNUAL_LEAVE: "annual", EMERGENCY_LEAVE: "annual", UNPAID_LEAVE: "unpaid" };
-const BUILTIN_HALF = new Set<LeaveStatus>(["ANNUAL_LEAVE", "EMERGENCY_LEAVE", "UNPAID_LEAVE"]);
+const builtinTakesHalfDay = (status: LeaveStatus): boolean => BUILTIN_GROUP[status] === "annual" || BUILTIN_GROUP[status] === "unpaid";
 
 /** The list ERP used before HRIS served it: the fallback when HRIS cannot be read. */
 export const BUILTIN_LEAVE_SETTINGS: LeaveSettings = {
@@ -54,7 +54,7 @@ export const BUILTIN_LEAVE_SETTINGS: LeaveSettings = {
     code: CODE_OF_STATUS[t.value],
     name: t.label,
     paid: t.paid,
-    half_day_allowed: BUILTIN_HALF.has(t.value),
+    half_day_allowed: builtinTakesHalfDay(t.value),
     attachment_required: t.value === "MEDICAL_LEAVE",
     group: BUILTIN_GROUP[t.value] ?? "other",
     order: (i + 1) * 10,
