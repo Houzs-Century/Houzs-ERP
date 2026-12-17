@@ -117,10 +117,10 @@ export function workClock(minutes: number): string {
 
 /** An open punch is a forgotten clock-out, not a long shift, once it is older than
  *  this AND the clock has passed FORGOTTEN_OUT_NOT_BEFORE_MIN on the day after the
- *  clock-in (owner 2026-12-17: a crew out since before dawn clocks out until 02:00).
+ *  clock-in (owner 2026-12-17: a crew out since before dawn clocks out until 03:00).
  *  It stays open: no clock-out time is filled in for it. */
 export const FORGOTTEN_OUT_AFTER_HOURS = 16;
-export const FORGOTTEN_OUT_NOT_BEFORE_MIN = 120;
+export const FORGOTTEN_OUT_NOT_BEFORE_MIN = 180;
 
 export type PunchSite = { id: number; name: string; lat: number; lng: number; radiusM: number };
 

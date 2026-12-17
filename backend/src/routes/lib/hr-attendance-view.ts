@@ -236,7 +236,7 @@ export function punchPhotoKey(
 }
 
 /** The oldest clock-in instant an open punch may have and still be a live shift:
- *  within the hour limit, or on the calendar day that is still open until 02:00. */
+ *  within the hour limit, or on the calendar day that is still open until 03:00. */
 export function forgottenCutoff(now: Date): Date {
   const byHours = now.getTime() - FORGOTTEN_OUT_AFTER_HOURS * 3600_000;
   const openDay = mytDate(new Date(now.getTime() - FORGOTTEN_OUT_NOT_BEFORE_MIN * 60_000));

@@ -69,11 +69,11 @@ describe("planPunch", () => {
 });
 
 describe("forgotten clock-out", () => {
-  test("an open punch is live until 02:00 the next morning, then forgotten", () => {
+  test("an open punch is live until 03:00 the next morning, then forgotten", () => {
     const inAt = new Date(at("2026-10-22T08:00:00"));
     expect(isForgottenOpenPunch(inAt, new Date(at("2026-10-22T23:30:00")))).toBe(false);
-    expect(isForgottenOpenPunch(inAt, new Date(at("2026-10-23T01:59:00")))).toBe(false);
-    expect(isForgottenOpenPunch(inAt, new Date(at("2026-10-23T02:00:00")))).toBe(true);
+    expect(isForgottenOpenPunch(inAt, new Date(at("2026-10-23T02:59:00")))).toBe(false);
+    expect(isForgottenOpenPunch(inAt, new Date(at("2026-10-23T03:00:00")))).toBe(true);
   });
   test("a crew out since before dawn can still clock out late that night", () => {
     const inAt = new Date(at("2026-12-17T04:57:00"));
@@ -81,7 +81,7 @@ describe("forgotten clock-out", () => {
     expect(isForgottenOpenPunch(inAt, new Date(at("2026-12-18T01:30:00")))).toBe(false);
     expect(isForgottenOpenPunch(inAt, new Date(at("2026-12-18T03:00:00")))).toBe(true);
   });
-  test("a night clock-in keeps its 16 hours past 02:00", () => {
+  test("a night clock-in keeps its 16 hours past 03:00", () => {
     const inAt = new Date(at("2026-10-22T20:00:00"));
     expect(isForgottenOpenPunch(inAt, new Date(at("2026-10-23T11:59:00")))).toBe(false);
     expect(isForgottenOpenPunch(inAt, new Date(at("2026-10-23T12:01:00")))).toBe(true);
@@ -111,10 +111,10 @@ describe("forgotten clock-out", () => {
     const v = attendanceView(row({ clock_in_at: at("2026-10-22T08:00:00"), clock_out_at: at("2026-10-22T19:30:00") }), rules, sites, new Date());
     expect(v.shiftEndMin).toBe(rules.endMin);
   });
-  test("the cutoff is the start of the day still open before 02:00, else 16 hours before now", () => {
+  test("the cutoff is the start of the day still open before 03:00, else 16 hours before now", () => {
     expect(forgottenCutoff(new Date(at("2026-10-23T00:00:00"))).toISOString()).toBe(new Date(at("2026-10-22T00:00:00")).toISOString());
-    expect(forgottenCutoff(new Date(at("2026-10-23T01:59:00"))).toISOString()).toBe(new Date(at("2026-10-22T00:00:00")).toISOString());
-    expect(forgottenCutoff(new Date(at("2026-10-23T02:00:00"))).toISOString()).toBe(new Date(at("2026-10-22T10:00:00")).toISOString());
+    expect(forgottenCutoff(new Date(at("2026-10-23T02:59:00"))).toISOString()).toBe(new Date(at("2026-10-22T00:00:00")).toISOString());
+    expect(forgottenCutoff(new Date(at("2026-10-23T03:00:00"))).toISOString()).toBe(new Date(at("2026-10-22T11:00:00")).toISOString());
     expect(forgottenCutoff(new Date(at("2026-10-23T20:00:00"))).toISOString()).toBe(new Date(at("2026-10-23T00:00:00")).toISOString());
   });
 });
