@@ -24,12 +24,13 @@ import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
 import { ATTENDANCE_STATUSES, instantOnWorkDate, type AttendanceStatus } from "../scm/shared/hr-attendance";
-import { asDate, attendanceView, correctionTimes, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
+import { employedOn } from "../scm/shared/hr-employee";
+import { punchPhotoKey, asDate, attendanceView, correctionTimes, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
 import { MAX_PUNCH_PAIRS, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
 import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-attendance-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
-import { applyDayDock, closeForgottenAndSync, syncDayFromPunch } from "./lib/hr-labor-store";
+import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -67,7 +68,7 @@ hrAttendance.get("/attendance", async (c) => {
   if (!YMD.test(date)) return c.json({ error: "bad_date", message: "Pick a date." }, 400);
   const db = getDb(c.env);
   const now = new Date();
-  await closeForgottenAndSync(db, co.companyId, null, now);
+  await syncForgottenPunches(db, co.companyId, null, now);
   const scope = scopedEmployeeIds(c.get("user").id);
   const scopeIds = scope ? [...scope] : null;
   const [rows, employees, rulesFor, sites, shiftRes] = await Promise.all([
@@ -79,6 +80,7 @@ hrAttendance.get("/attendance", async (c) => {
         name: hr_employees.name,
         position: hr_employees.position,
         status: hr_employees.status,
+        resigned_on: hr_employees.resigned_on,
         user_id: hr_employees.user_id,
         department: departments.name,
       })
@@ -93,7 +95,7 @@ hrAttendance.get("/attendance", async (c) => {
   const byEmployee = new Map(rows.map((r) => [r.employee_id, r]));
   const rules = rulesFor(date);
   const list = employees
-    .filter((e) => e.status === "ACTIVE" || byEmployee.has(e.id))
+    .filter((e) => employedOn(e.status, e.resigned_on, date) || byEmployee.has(e.id))
     .map((e) => {
       const r = byEmployee.get(e.id);
       return {
@@ -156,7 +158,7 @@ hrAttendance.put("/attendance", async (c) => {
     ? (await db.update(hr_attendance).set(values).where(eq(hr_attendance.id, existing.id)).returning({ id: hr_attendance.id }))[0].id
     : (await db.insert(hr_attendance).values({ ...values, company_id: co.companyId, employee_id: employeeId, work_date: date }).returning({ id: hr_attendance.id }))[0].id;
   if (cols.clock_in_at && cols.clock_out_at) {
-    await syncDayFromPunch(db, co.companyId, attendanceId);
+    await syncDayFromPunch(db, co.companyId, attendanceId, new Date());
   } else {
     await db.delete(hr_working_hours).where(and(eq(hr_working_hours.attendance_id, attendanceId), eq(hr_working_hours.source, "AUTO")));
     await applyDayDock(db, co.companyId, employeeId, date, 0, "");
@@ -194,12 +196,14 @@ hrAttendance.get("/attendance/:id/photo", async (c) => {
   if (!Number.isInteger(id) || id <= 0) return c.json({ error: "bad_id" }, 400);
   const row = (
     await getDb(c.env)
-      .select({ in_photo_key: hr_attendance.in_photo_key, out_photo_key: hr_attendance.out_photo_key })
+      .select({ in_photo_key: hr_attendance.in_photo_key, out_photo_key: hr_attendance.out_photo_key, segments: hr_attendance.segments })
       .from(hr_attendance)
       .where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.id, id)))
       .limit(1)
   ).at(0);
-  const key = (c.req.query("which") === "out" ? row?.out_photo_key : row?.in_photo_key) ?? null;
+  const pairRaw = c.req.query("pair");
+  const pair = pairRaw != null && /^[0-3]$/.test(pairRaw) ? Number(pairRaw) : null;
+  const key = row ? punchPhotoKey(row, c.req.query("which") === "out" ? "out" : "in", pair) : null;
   const obj = key ? await c.env.POD_BUCKET.get(key) : null;
   if (!obj) return c.json({ error: "not_found", message: "No photo for that punch." }, 404);
   return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "image/jpeg", "cache-control": "private, max-age=300" } });

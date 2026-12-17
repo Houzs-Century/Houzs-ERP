@@ -100,6 +100,9 @@ export type AttendanceDay = {
   in: PunchSide | null;
   out: PunchSide | null;
   open: boolean;
+  forgotOut: boolean;
+  shiftEndMin: number;
+  segments: { in: PunchSide; out: PunchSide | null }[];
   lateMin: number;
   regularMin: number;
   otMin: number;

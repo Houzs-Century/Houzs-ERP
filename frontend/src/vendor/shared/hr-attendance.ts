@@ -115,12 +115,9 @@ export function workClock(minutes: number): string {
   return day > 0 ? `${hhmm} (+${day})` : hhmm;
 }
 
-/** An open punch older than this is a forgotten clock-out, not a long shift. */
-export const AUTO_CLOSE_AFTER_HOURS = 16;
-
-export function autoCloseMinute(clockInMin: number, rules: AttendanceRules): number {
-  return clockInMin < rules.endMin ? rules.endMin : clockInMin + rules.standardWorkMin + rules.lunchMin;
-}
+/** An open punch older than this is a forgotten clock-out, not a long shift.
+ *  It stays open (owner 2026-12-17: no clock-out time is filled in for it). */
+export const FORGOTTEN_OUT_AFTER_HOURS = 16;
 
 export type PunchSite = { id: number; name: string; lat: number; lng: number; radiusM: number };
 
