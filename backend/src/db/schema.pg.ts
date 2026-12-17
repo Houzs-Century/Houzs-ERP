@@ -93,6 +93,7 @@ export const departments = pgTable("departments", {
   code: text("code"),
   lead_user_id: integer("lead_user_id"),
   headcount_target: integer("headcount_target"),
+  reads_all_mail: integer("reads_all_mail").notNull().default(0),
   created_at: text("created_at").default(nowText),
 });
 

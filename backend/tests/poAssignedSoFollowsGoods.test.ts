@@ -184,7 +184,7 @@ describe('Relationship Map: the PO reaches where its goods went', () => {
       c.set('supabase' as never, { from: (t: string) => db.from(t) } as never);
       c.set('companyId' as never, CO as never);
       c.set('user' as never, { id: SCM_SYSTEM_STAFF_ID } as never);
-      c.set('houzsUser' as never, { name: 'T', permissions_set: [] } as never);
+      c.set('houzsUser' as never, { name: 'T', permissions_set: new Set<string>() } as never);
       c.set('allowedCompanyIds' as never, [CO] as never);
       await next();
     });

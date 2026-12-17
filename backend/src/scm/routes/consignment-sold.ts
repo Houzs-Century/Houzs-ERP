@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { companyDocPrefix, requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { selfScopedSalesBlocked } from '../lib/so-self-scope';
 import { planConsignmentPi, type ReceiveItemPrice } from '../lib/consignment-pi-convert';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { normalizeCurrency, normalizeExchangeRate, masterRateForCurrency } from '../lib/fx';
@@ -238,6 +239,7 @@ soConsignmentSource.get('/:docNo/consignment-source', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const docNo = c.req.param('docNo');
+  if (await selfScopedSalesBlocked(c, docNo)) return c.json({ error: 'not_found' }, 404);
   const { data, error } = await scopeToCompanyId(c.get('supabase').from('delivery_orders').select('id').eq('so_doc_no', docNo), co.companyId);
   if (error) return c.json({ error: 'load_failed', message: error.message }, 500);
   const out = await sourceForDos(c, ((data as Array<{ id: string }> | null) ?? []).map((d) => d.id));

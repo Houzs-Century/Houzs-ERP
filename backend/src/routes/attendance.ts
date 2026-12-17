@@ -31,6 +31,7 @@ import { parseOtSegment } from "./lib/hr-ot";
 import { parsePunchFix } from "./lib/hr-punch";
 import { APPLICABLE_LEAVE_TYPES, parseLeaveRequest } from "./lib/hr-leave";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
+import { hrReviewRefusal } from "./lib/hr-review-guard";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
 import { applyDayDock, closeForgottenAndSync, syncDayFromPunch } from "./lib/hr-labor-store";
 import { computePeriod } from "./lib/hr-payroll-store";
@@ -56,6 +57,21 @@ async function myEmployee(db: Db, companyId: number, userId: number) {
     .limit(1);
   return rows.at(0);
 }
+
+async function reviewGate(c: Ctx, db: Db, companyId: number, employeeId: number | undefined): Promise<Response | null> {
+  if (employeeId == null) return null;
+  const user = c.get("user");
+  const own = await myEmployee(db, companyId, user.id);
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- tests build AuthUser without permissions_set
+  const wildcard = hasPermission(user.permissions_set ?? user.permissions, "*");
+  const refused = hrReviewRefusal({ userId: user.id, ownEmployeeId: own?.id ?? null, wildcard }, Number(employeeId));
+  return refused ? c.json(refused.body, refused.status) : null;
+}
+
+const scopedTo = (c: Ctx, col: Parameters<typeof inArray>[0]) => {
+  const scope = scopedEmployeeIds(c.get("user").id);
+  return scope ? inArray(col, [...scope]) : undefined;
+};
 
 async function openPunch(db: Db, companyId: number, employeeId: number) {
   const rows = await db
@@ -433,8 +449,12 @@ attendance.post("/ot/:id/review", async (c: Ctx) => {
   const decision = body.decision === "confirm" || body.decision === "reject" ? body.decision : null;
   if (!decision) return c.json({ error: "bad_decision", message: "Confirm or reject the overtime?" }, 400);
   const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) : "";
+  const otDb = getDb(c.env);
+  const otTarget = (await otDb.select({ employee_id: hr_ot_claims.employee_id }).from(hr_ot_claims).where(and(eq(hr_ot_claims.id, id), eq(hr_ot_claims.company_id, co.companyId))).limit(1)).at(0);
+  const otRefused = await reviewGate(c, otDb, co.companyId, otTarget?.employee_id);
+  if (otRefused) return otRefused;
   const at = new Date().toISOString();
-  const done = await getDb(c.env)
+  const done = await otDb
     .update(hr_ot_claims)
     .set({
       status: decision === "confirm" ? "CONFIRMED" : "REJECTED",
@@ -487,7 +507,7 @@ attendance.get("/punch-fix", async (c: Ctx) => {
       .select({ c: hr_punch_corrections, name: hr_employees.name, emp_no: hr_employees.emp_no })
       .from(hr_punch_corrections)
       .innerJoin(hr_employees, eq(hr_employees.id, hr_punch_corrections.employee_id))
-      .where(and(eq(hr_punch_corrections.company_id, co.companyId), eq(hr_punch_corrections.status, "PENDING")))
+      .where(and(eq(hr_punch_corrections.company_id, co.companyId), eq(hr_punch_corrections.status, "PENDING"), scopedTo(c, hr_punch_corrections.employee_id)))
       .orderBy(asc(hr_punch_corrections.work_date), asc(hr_punch_corrections.id));
     pending = rows.map((r) => ({ ...pcOut(r.c as PcRow), employeeName: r.name, empNo: r.emp_no }));
   }
@@ -544,6 +564,9 @@ attendance.post("/punch-fix/:id/review", async (c: Ctx) => {
   if (!decision) return c.json({ error: "bad_decision", message: "Approve or reject the make-up punch?" }, 400);
   const rejectReason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) : "";
   const db = getDb(c.env);
+  const pcTarget = (await db.select({ employee_id: hr_punch_corrections.employee_id }).from(hr_punch_corrections).where(and(eq(hr_punch_corrections.id, id), eq(hr_punch_corrections.company_id, co.companyId))).limit(1)).at(0);
+  const pcRefused = await reviewGate(c, db, co.companyId, pcTarget?.employee_id);
+  if (pcRefused) return pcRefused;
   const at = new Date().toISOString();
   const by = c.get("user").id;
   const claimed = await db
@@ -625,7 +648,7 @@ attendance.get("/leave", async (c: Ctx) => {
       .select({ c: hr_leave_requests, name: hr_employees.name, emp_no: hr_employees.emp_no })
       .from(hr_leave_requests)
       .innerJoin(hr_employees, eq(hr_employees.id, hr_leave_requests.employee_id))
-      .where(and(eq(hr_leave_requests.company_id, co.companyId), eq(hr_leave_requests.status, "PENDING")))
+      .where(and(eq(hr_leave_requests.company_id, co.companyId), eq(hr_leave_requests.status, "PENDING"), scopedTo(c, hr_leave_requests.employee_id)))
       .orderBy(asc(hr_leave_requests.start_date), asc(hr_leave_requests.id));
     pending = rows.map((r) => ({ ...lrOut(r.c as LrRow), employeeName: r.name, empNo: r.emp_no }));
   }
@@ -635,7 +658,7 @@ attendance.get("/leave", async (c: Ctx) => {
       .select({ c: hr_leave_requests, name: hr_employees.name, emp_no: hr_employees.emp_no })
       .from(hr_leave_requests)
       .innerJoin(hr_employees, eq(hr_employees.id, hr_leave_requests.employee_id))
-      .where(and(eq(hr_leave_requests.company_id, co.companyId), inArray(hr_leave_requests.status, ["APPROVED", "REJECTED"]), gte(hr_leave_requests.start_date, since)))
+      .where(and(eq(hr_leave_requests.company_id, co.companyId), inArray(hr_leave_requests.status, ["APPROVED", "REJECTED"]), gte(hr_leave_requests.start_date, since), scopedTo(c, hr_leave_requests.employee_id)))
       .orderBy(desc(hr_leave_requests.reviewed_at), desc(hr_leave_requests.id))
       .limit(200);
     teamHistory = rows.map((r) => ({ ...lrOut(r.c as LrRow), employeeName: r.name, empNo: r.emp_no }));
@@ -689,6 +712,9 @@ attendance.post("/leave/:id/review", async (c: Ctx) => {
   if (!decision) return c.json({ error: "bad_decision", message: "Approve or reject the leave?" }, 400);
   const rejectReason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) : "";
   const db = getDb(c.env);
+  const lrTarget = (await db.select({ employee_id: hr_leave_requests.employee_id }).from(hr_leave_requests).where(and(eq(hr_leave_requests.id, id), eq(hr_leave_requests.company_id, co.companyId))).limit(1)).at(0);
+  const lrRefused = await reviewGate(c, db, co.companyId, lrTarget?.employee_id);
+  if (lrRefused) return lrRefused;
   const at = new Date().toISOString();
   const by = c.get("user").id;
   const byName = (c.get("user").name ?? "").trim().slice(0, 120) || null;

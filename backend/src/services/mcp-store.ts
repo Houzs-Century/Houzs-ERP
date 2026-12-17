@@ -147,6 +147,11 @@ export function appLabel(clientName: string): string {
 
 export type AuthRequest = { id: string; clientId: string; redirectUri: string; state: string; codeChallenge: string };
 
+/** Remove sign-in requests that expired without being used (security audit ERP-29). */
+export async function pruneExpiredAuthRequests(db: Db, now: number): Promise<void> {
+  await db.prepare("DELETE FROM mcp_auth_requests WHERE expires_at < ?").bind(new Date(now).toISOString()).run();
+}
+
 export async function createAuthRequest(db: Db, a: Omit<AuthRequest, "id">): Promise<string> {
   const id = `mcpa_${randomToken(18)}`;
   await db

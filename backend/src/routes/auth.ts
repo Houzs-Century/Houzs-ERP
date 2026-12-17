@@ -28,7 +28,16 @@ import { defaultCompanyCodeForHost } from "../middleware/companyContext";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import { consumeBackupCode } from "../services/totp";
 import { acceptTotpCode } from "../services/totpCheck";
-import { checkRateLimit, clearRateLimit, clientIp } from "../middleware/rateLimit";
+import { checkRateLimit, clearRateLimit, clientIp, visitorIp } from "../middleware/rateLimit";
+import {
+  AUTH_ATTEMPT_LIMITS,
+  clearAuthAttempts,
+  loginEmailKey,
+  reserveAuthAttempt,
+  totpUserKey,
+  type AttemptVerdict,
+} from "../services/authAttempts";
+import { storedTokenKey, storedTokenPair } from "../services/storedToken";
 import { recordFailedLogin, recordRateLimitedOnce } from "../services/failedLogins";
 import { writeAudit } from "../services/audit";
 import { provisionPersonalMailbox } from "../lib/mail-provision";
@@ -106,11 +115,16 @@ app.post("/login", async (c) => {
   }
   const email = body.email.toLowerCase().trim();
 
-  const rlKey = `${email}:${clientIp(c)}`;
+  const rlKey = `${email}:${visitorIp(c)}`;
   const limited = await checkRateLimit(c, "login", rlKey);
   if (limited) {
     recordRateLimitedOnce(c, email, "rate_limited", rlKey, 900);
     return limited;
+  }
+  const emailGuard = await guardAttempt(c, loginEmailKey(email), AUTH_ATTEMPT_LIMITS.loginEmail);
+  if (emailGuard) {
+    recordRateLimitedOnce(c, email, "rate_limited", loginEmailKey(email), AUTH_ATTEMPT_LIMITS.loginEmail.windowSec);
+    return emailGuard;
   }
 
   const user = await c.env.DB.prepare(
@@ -147,6 +161,7 @@ app.post("/login", async (c) => {
   }
 
   await clearRateLimit(c, "login", rlKey);
+  await clearAuthAttempts(c.env.DB, loginEmailKey(email));
 
   if (user.totp_enabled) {
     const kv = c.env.SESSION_CACHE;
@@ -177,6 +192,25 @@ app.post("/login", async (c) => {
   const sessionPass = await mintSessionPass(c.env, token, Date.now());
   return c.json({ token, user_id: user.id, staffId: await lookupStaffId(c.env, user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
 });
+
+async function guardAttempt(
+  c: Context<{ Bindings: Env }>,
+  key: string,
+  limit: { max: number; windowSec: number },
+): Promise<Response | null> {
+  let verdict: AttemptVerdict;
+  try {
+    verdict = await reserveAuthAttempt(c.env.DB, key, limit, Math.floor(Date.now() / 1000));
+  } catch (e) {
+    console.error("[auth] attempt counter unavailable", e);
+    return c.json({ error: "Sign-in is temporarily unavailable. Try again shortly." }, 503);
+  }
+  if (verdict.allowed) return null;
+  return c.json(
+    { error: "Too many attempts. Please wait and try again, or use Forgot password.", retryAfterSec: verdict.retryAfterSec },
+    429,
+  );
+}
 
 async function auditLogin(c: Context<{ Bindings: Env }>, userId: number, email: string | null, how: string): Promise<void> {
   await writeAudit(c.env, {
@@ -227,6 +261,13 @@ app.post("/totp/login", async (c) => {
     recordFailedLogin(c, null, null, "totp_expired");
     return c.json({ error: "This sign-in attempt expired — start again." }, 401);
   }
+  const totpGuardKey = totpUserKey(parseInt(String(userIdRaw).split(":")[0], 10));
+  const totpGuarded = await guardAttempt(c, totpGuardKey, AUTH_ATTEMPT_LIMITS.totpUser);
+  if (totpGuarded) {
+    recordRateLimitedOnce(c, null, "totp_rate_limited", totpGuardKey, AUTH_ATTEMPT_LIMITS.totpUser.windowSec);
+    return totpGuarded;
+  }
+
   const [userIdPart, rememberPart, doorPart] = String(userIdRaw).split(":");
   const userId = parseInt(userIdPart, 10);
   const remember = rememberPart === "1";
@@ -269,6 +310,7 @@ app.post("/totp/login", async (c) => {
       401,
     );
   }
+  await clearAuthAttempts(c.env.DB, totpGuardKey);
 
   await kv.delete(`2fa:${challenge}`).catch(() => {});
   await clearRateLimit(c, "totp", challenge);
@@ -400,7 +442,7 @@ app.post("/forgot-password", async (c) => {
     `INSERT INTO password_resets (user_id, token, requested_by, expires_at)
      VALUES (?, ?, NULL, ?)`
   )
-    .bind(user.id, token, expiresAt)
+    .bind(user.id, await storedTokenKey(token), expiresAt)
     .run();
 
   const name = (user.name || user.email.split("@")[0]).split(" ")[0];
@@ -617,9 +659,9 @@ app.get("/reset/:token", async (c) => {
             u.email, u.name
        FROM password_resets pr
        JOIN users u ON u.id = pr.user_id
-      WHERE pr.token = ?`
+      WHERE pr.token IN (?, ?)`
   )
-    .bind(token)
+    .bind(...(await storedTokenPair(token)))
     .first<{
       id: number;
       user_id: number;
@@ -647,9 +689,9 @@ app.post("/reset/:token", async (c) => {
     `SELECT pr.id, pr.user_id, pr.expires_at, pr.consumed_at, u.email
        FROM password_resets pr
        JOIN users u ON u.id = pr.user_id
-      WHERE pr.token = ?`
+      WHERE pr.token IN (?, ?)`
   )
-    .bind(token)
+    .bind(...(await storedTokenPair(token)))
     .first<{
       id: number;
       user_id: number;
@@ -761,9 +803,9 @@ app.post("/me/password", async (c) => {
   }
   await bustUserSessions(c.env, auth.user.id, auth.token);
   await c.env.DB.prepare(
-    `DELETE FROM sessions WHERE user_id = ? AND token != ?`
+    `DELETE FROM sessions WHERE user_id = ? AND token NOT IN (?, ?)`
   )
-    .bind(auth.user.id, auth.token)
+    .bind(auth.user.id, ...(await storedTokenPair(auth.token)))
     .run();
   return c.json({ ok: true });
 });

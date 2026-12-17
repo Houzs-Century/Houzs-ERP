@@ -14,6 +14,7 @@ import {
   loadAllPositionPolicyRows,
   loadPositionPolicyRow,
 } from "../services/positionPolicyRows";
+import { bustMembersOf } from "../services/sessionCache";
 
 /* The Actions matrix on Roles & Permissions (owner 2026-08-22: "要界面可编辑"):
  * operational capabilities per Title → position_capabilities (mig 0322/150).
@@ -96,6 +97,7 @@ app.put("/:positionId", requirePermission("roles.manage"), async (c) => {
     ),
   ];
   await c.env.DB.batch(statements);
+  await bustMembersOf(c.env, "position_id", positionId);
 
   await audit(c, {
     action: "position.capabilities.update",

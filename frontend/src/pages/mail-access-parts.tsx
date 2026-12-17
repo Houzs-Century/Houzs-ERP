@@ -9,17 +9,15 @@ import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import type { Department, TeamMember } from "../types";
 import { fetchSyncStatus, type MailboxSync } from "./MailCenter/mail-actions";
 
-/** The Org Chart department whose members read every mailbox (owner 2026-11-21, A). */
-export const MANAGEMENT_DEPARTMENT = "management";
-
 export function departmentIdsOf(u: TeamMember): number[] {
   const ids = u.department_ids?.length ? u.department_ids : u.department_id != null ? [u.department_id] : [];
   return [...new Set(ids)];
 }
 
+/** True when one of the member's departments is flagged to read every mailbox (owner 2026-11-21, A; by flag, not name, since security audit ERP-10). */
 export function isManagement(u: TeamMember, departments: Department[]): boolean {
-  const mgmt = departments.find((d) => d.name.trim().toLowerCase() === MANAGEMENT_DEPARTMENT);
-  return !!mgmt && departmentIdsOf(u).includes(mgmt.id);
+  const mine = departmentIdsOf(u);
+  return departments.some((d) => d.reads_all_mail === 1 && mine.includes(d.id));
 }
 
 export function OrgChartCell({ u, departments }: { u: TeamMember; departments: Department[] }) {

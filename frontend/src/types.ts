@@ -527,6 +527,7 @@ export interface Department {
   code?: string | null;
   lead_user_id?: number | null;
   headcount_target?: number | null;
+  reads_all_mail?: number;
   created_at?: string;
 }
 

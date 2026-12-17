@@ -4,8 +4,10 @@ import type { Env } from "../types";
 
 const RL_PREFIX = "rl:";
 
+type HeaderSource = { req: { header: (name: string) => string | undefined } };
+
 /** Client IP from Cloudflare's edge headers. */
-export function clientIp(c: Context<{ Bindings: Env }>): string {
+export function clientIp(c: HeaderSource): string {
   return (
     c.req.header("CF-Connecting-IP") ||
     c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() ||
@@ -17,13 +19,14 @@ const WORKER_SUBREQUEST_IP = "2a06:98c0:3600::103";
 const PROXIED_CLIENT_IP_HEADER = "X-Houzs-Client-IP";
 
 /**
- * The visitor's own address on a no-login link. Behind the same-origin Pages
- * proxy (frontend/functions/api) Cloudflare reports one shared subrequest
- * address for every visitor, so the proxy's forwarded address is used there.
- * Another Cloudflare Worker can forge that header: use this only to limit
- * token-gated public reads, never a login or a secret-guess limiter.
+ * The visitor's own address. Behind the same-origin Pages proxy
+ * (frontend/functions/api) Cloudflare reports one shared subrequest address
+ * for every visitor, so the proxy's forwarded address is used there, and one
+ * visitor's limit no longer blocks everyone (security audit ERP-08). Another
+ * Cloudflare Worker can forge that header, so a secret-guess limiter keyed on
+ * it must also have an address-independent cap (services/authAttempts.ts).
  */
-export function visitorIp(c: Context<{ Bindings: Env }>): string {
+export function visitorIp(c: HeaderSource): string {
   const edge = clientIp(c);
   if (edge !== WORKER_SUBREQUEST_IP) return edge;
   return c.req.header(PROXIED_CLIENT_IP_HEADER)?.trim() || edge;
