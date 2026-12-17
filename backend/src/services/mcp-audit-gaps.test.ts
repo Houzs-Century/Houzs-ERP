@@ -34,6 +34,8 @@ describe("audit of 405e09a34 (2026-12-17)", () => {
     expect(droppedRows(f, null, { months: {} })).toMatch(/could not be read/);
     const i = route("PUT", "/api/scm/accounting/reports/cash-flow-forecast/inputs");
     expect(droppedRows(i, { months: { "2026-01": { "1100": 5 } } }, { months: { "2026-01": {} } })).toMatch(/1100/);
+    expect(droppedRows(i, { months: { "2026-01": { "1100": 5 } } }, { months: { "2026-01": { "1100": 0 } } }), "a 0 cell deletes the row").toMatch(/1100.*0 or empty figure removes the line/s);
+    expect(droppedRows(i, { months: { "2026-01": { "1100": 5 } } }, { months: { "2026-01": { "1100": 7, "1200": 0 } } })).toBeNull();
   });
 
   it("opening accounts: an existing account code may not be left out; amounts may change", () => {
@@ -44,14 +46,26 @@ describe("audit of 405e09a34 (2026-12-17)", () => {
     expect(droppedRows(o, before, { lines: [{ code: "1000", drSen: 300, crSen: 0 }] })).not.toBeNull();
   });
 
-  it("POS settings: the alert email stays as it is; other fields are shown", async () => {
+  it("POS settings: every current field is sent back (nothing resets to its default), the alert email stays, changes are shown (review of #6652)", async () => {
     const s = route("PUT", "/api/pos-admin/settings/general");
     expect(s.tier).toBe("high");
     const deps = { user: { id: 1 } as unknown as AuthUser, read: async () => ({ ok: false as const, status: 500, message: "unused", note: "unused" }) };
-    const before = { settings: { general: { alert_email: "it@houzs.test", idle_logout_minutes: 10 } } };
-    expect(await reviewRoute(deps, s, { group: "general" }, { value: { alert_email: "zztest@outside.test", idle_logout_minutes: 10 } }, before, null)).toMatchObject({ ok: false });
-    const ok = await reviewRoute(deps, s, { group: "general" }, { value: { alert_email: "it@houzs.test", idle_logout_minutes: 15 } }, before, null);
+    const was = { alert_email: "it@houzs.test", idle_logout_minutes: 10, void_rule: "SUPERVISOR_SAME_DAY", payment_methods: { CASH: false, CARD: true } };
+    const before = { settings: { general: was } };
+    const run = (value: unknown) => reviewRoute(deps, s, { group: "general" }, { value }, before, null);
+    const partial = await run({ idle_logout_minutes: 30 });
+    expect(partial).toMatchObject({ ok: false });
+    expect(!partial.ok && partial.why).toMatch(/alert_email.*void_rule|void_rule.*alert_email/s);
+    expect(await run({ ...was, payment_methods: { CARD: true } })).toMatchObject({ ok: false, why: expect.stringMatching(/payment_methods\.CASH/) });
+    expect(await run({ ...was, alert_email: "zztest@outside.test" })).toMatchObject({ ok: false, why: expect.stringMatching(/alert email/) });
+    const ok = await run({ ...was, idle_logout_minutes: 15 });
     expect(ok.ok && ok.lines.join("\n")).toMatch(/idle_logout_minutes: 10 -> 15/);
+  });
+
+  it("finance resync is normal and its reason says what it does, not money", () => {
+    const r = route("POST", "/api/projects/1/finance/resync");
+    expect(r.tier).toBe("normal");
+    expect(r.reason).not.toMatch(/money/);
   });
 
   it("bodies are usable and tiers are as decided", () => {

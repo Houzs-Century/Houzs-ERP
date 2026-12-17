@@ -7485,17 +7485,21 @@
    "before": "/api/pos-admin/events"
   },
   "POST /api/projects/:id/finance/resync": {
-   "tier": "normal"
+   "tier": "normal",
+   "reason": "recomputes the project's finance roll-up from the ERP's own rows; nothing is sent out (audit 2026-12-17)"
   },
   "POST /api/projects/:id/sales-reports/resync": {
-   "tier": "normal"
+   "tier": "normal",
+   "reason": "recomputes the project's sales total from its sales reports; nothing is sent out (audit 2026-12-17)"
   },
   "POST /api/assr/resync-so/:docNo": {
    "tier": "normal",
-   "before": "/api/assr/so-cases/:docNo"
+   "before": "/api/assr/so-cases/:docNo",
+   "reason": "re-reads one sales order from AutoCount into the service-case mirror; nothing is sent out (audit 2026-12-17)"
   },
   "POST /api/assr/sync-delivery-orders": {
-   "tier": "normal"
+   "tier": "normal",
+   "reason": "re-reads delivery orders from AutoCount into the service-case mirror; nothing is sent out (audit 2026-12-17)"
   },
   "POST /api/scm/delivery-zones/geoapify-plan": {
    "tier": "never",

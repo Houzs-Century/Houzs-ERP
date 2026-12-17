@@ -261,6 +261,7 @@ function keptKeyChanged(route: CatalogRoute, before: unknown, body: unknown): st
 function mapPaths(v: unknown, depth: number, at: string, out: string[]): void {
   if (depth === 0 || !v || typeof v !== "object" || Array.isArray(v)) return;
   for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (depth === 1 && (x === 0 || x === null)) continue;
     out.push(`${at}.${k}`);
     mapPaths(x, depth - 1, `${at}.${k}`, out);
   }
@@ -280,7 +281,7 @@ function droppedMapKey(route: CatalogRoute, before: unknown, body: unknown): str
     mapPaths(sent[key], depth, key, now);
     const sentSet = new Set(now);
     const gone = had.filter((k) => !sentSet.has(k));
-    if (gone.length) return `This would remove ${gone.slice(0, 6).join(", ")}${gone.length > 6 ? `, and ${gone.length - 6} more` : ""}: the AI must send every existing entry. Remove entries in the ERP.`;
+    if (gone.length) return `This would remove ${gone.slice(0, 6).join(", ")}${gone.length > 6 ? `, and ${gone.length - 6} more` : ""}: the AI must send every existing entry, and a 0 or empty figure removes the line. Remove entries in the ERP.`;
   }
   return null;
 }

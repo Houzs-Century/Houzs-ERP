@@ -608,29 +608,29 @@ Total: 2112 route registrations across 282 files.
 - L3279  PATCH  /:id/reopen
 
 ## backend/src/routes/users.ts  (23)
-- L108  GET    /
-- L259  GET    /:id/brands
-- L270  PUT    /:id/brands
-- L320  GET    /:id/companies
-- L395  PUT    /:id/companies
-- L426  GET    /:id/activity
-- L448  PUT    /me/profile-pic
-- L474  DELETE /me/profile-pic
-- L485  GET    /:id/profile-pic
-- L509  PUT    /:id/profile-pic
-- L530  POST   /invite
-- L890  POST   /:id/resend-invite
-- L957  PATCH  /:id
-- L1328  DELETE /:id
-- L1417  GET    /invitations
-- L1465  DELETE /invitations/:id
-- L1492  POST   /:id/impersonate
-- L1547  POST   /:id/reset-password
-- L1629  POST   /:id/totp/disable
-- L1661  POST   /:id/require-password-change
-- L1695  DELETE /:id/require-password-change
-- L1732  GET    /impersonation-enabled
-- L1738  POST   /:id/impersonate
+- L109  GET    /
+- L260  GET    /:id/brands
+- L271  PUT    /:id/brands
+- L321  GET    /:id/companies
+- L396  PUT    /:id/companies
+- L427  GET    /:id/activity
+- L449  PUT    /me/profile-pic
+- L475  DELETE /me/profile-pic
+- L486  GET    /:id/profile-pic
+- L510  PUT    /:id/profile-pic
+- L531  POST   /invite
+- L891  POST   /:id/resend-invite
+- L958  PATCH  /:id
+- L1329  DELETE /:id
+- L1418  GET    /invitations
+- L1466  DELETE /invitations/:id
+- L1493  POST   /:id/impersonate
+- L1548  POST   /:id/reset-password
+- L1630  POST   /:id/totp/disable
+- L1662  POST   /:id/require-password-change
+- L1696  DELETE /:id/require-password-change
+- L1733  GET    /impersonation-enabled
+- L1739  POST   /:id/impersonate
 
 ## backend/src/scm/routes/fleet-maintenance.ts  (23)
 - L527  GET    /dashboard
@@ -1154,20 +1154,20 @@ Total: 2112 route registrations across 282 files.
 - L436  POST   /alerts/override
 
 ## backend/src/routes/auth.ts  (14)
-- L55  GET    /status
-- L62  POST   /bootstrap
-- L96  POST   /login
-- L204  POST   /pin-login
-- L206  POST   /totp/login
-- L290  POST   /forgot-password
-- L429  GET    /invite/:token
-- L459  POST   /accept-invite
-- L534  POST   /logout
-- L541  GET    /me
-- L612  GET    /reset/:token
-- L639  POST   /reset/:token
-- L696  PATCH  /me
-- L719  POST   /me/password
+- L64  GET    /status
+- L71  POST   /bootstrap
+- L105  POST   /login
+- L238  POST   /pin-login
+- L240  POST   /totp/login
+- L332  POST   /forgot-password
+- L471  GET    /invite/:token
+- L501  POST   /accept-invite
+- L576  POST   /logout
+- L583  GET    /me
+- L654  GET    /reset/:token
+- L681  POST   /reset/:token
+- L738  PATCH  /me
+- L761  POST   /me/password
 
 ## backend/src/routes/hr-trip-pay.ts  (14)
 - L108  GET    /trip-pay
@@ -1740,9 +1740,9 @@ Total: 2112 route registrations across 282 files.
 - L24  GET    /
 - L55  POST   /
 - L107  PATCH  /:id
-- L161  DELETE /:id
-- L198  GET    /page-access
-- L233  PATCH  /:id/page-access
+- L162  DELETE /:id
+- L199  GET    /page-access
+- L234  PATCH  /:id/page-access
 
 ## backend/src/scm/routes/consignment-sold.ts  (7)
 - L55  GET    /
@@ -1932,11 +1932,11 @@ Total: 2112 route registrations across 282 files.
 - L213  POST   /mail-host/:id/confirm
 
 ## backend/src/routes/mcp.ts  (5)
-- L198  GET    /oauth-protected-resource
-- L199  GET    /oauth-protected-resource
-- L1609  POST   /
-- L1635  GET    /
-- L1636  DELETE /
+- L200  GET    /oauth-protected-resource
+- L201  GET    /oauth-protected-resource
+- L1611  POST   /
+- L1637  GET    /
+- L1638  DELETE /
 
 ## backend/src/routes/memos.ts  (5)
 - L136  GET    /
@@ -1946,11 +1946,11 @@ Total: 2112 route registrations across 282 files.
 - L280  POST   /:id/void
 
 ## backend/src/routes/positions.ts  (5)
-- L24  GET    /
-- L78  POST   /
-- L124  PATCH  /:id
-- L165  DELETE /:id
-- L199  GET    /:id/page-access
+- L25  GET    /
+- L79  POST   /
+- L125  PATCH  /:id
+- L167  DELETE /:id
+- L201  GET    /:id/page-access
 
 ## backend/src/routes/project-sales-bills.ts  (5)
 - L272  GET    /:projectId
@@ -2050,10 +2050,10 @@ Total: 2112 route registrations across 282 files.
 - L204  DELETE /conversations/:id
 
 ## backend/src/routes/departments.ts  (4)
-- L26  GET    /
-- L61  POST   /
-- L115  PATCH  /:id
-- L203  DELETE /:id
+- L27  GET    /
+- L62  POST   /
+- L116  PATCH  /:id
+- L205  DELETE /:id
 
 ## backend/src/routes/mail-access-log.ts  (4)
 - L11  GET    /access/changes
@@ -2199,9 +2199,9 @@ Total: 2112 route registrations across 282 files.
 - L154  DELETE /:userId
 
 ## backend/src/routes/position-policy.ts  (3)
-- L78  GET    /
-- L99  PUT    /:positionId
-- L155  DELETE /:positionId
+- L85  GET    /
+- L106  PUT    /:positionId
+- L162  DELETE /:positionId
 
 ## backend/src/routes/regionShare.ts  (3)
 - L11  GET    /
@@ -2371,8 +2371,8 @@ Total: 2112 route registrations across 282 files.
 - L85  GET    /:slug/:a/:b
 
 ## backend/src/routes/position-capabilities.ts  (2)
-- L30  GET    /
-- L56  PUT    /:positionId
+- L31  GET    /
+- L57  PUT    /:positionId
 
 ## backend/src/routes/presence.ts  (2)
 - L17  POST   /heartbeat

@@ -469,15 +469,20 @@ async function reviewSalesChange(deps: ReviewDeps, route: CatalogRoute, params: 
   return { ok: true, lines: out, pin: pinOf({ route: route.path, row, wasItems, wasPays }) };
 }
 
+const keyPaths = (v: unknown, at: string): string[] =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v as Obj).flatMap(([k, x]) => [`${at}${k}`, ...keyPaths(x, `${at}${k}.`)]) : [];
+
 function reviewPosSettings(params: Record<string, string>, body: Obj, before: unknown): ReviewResult {
   const group = String(params.group);
   const was = obj(obj(obj(before).settings)[group]);
   if (!Object.keys(was).length) return refuse(`the POS ${group} settings could not be read to compare`);
   const value = obj(body.value);
-  if ("alert_email" in value && String(value.alert_email ?? "") !== String(was.alert_email ?? "")) return refuse("the POS alert email is changed only in the ERP");
-  const lines = Object.keys({ ...was, ...value }).sort().filter((k) => k in value && JSON.stringify(value[k]) !== JSON.stringify(was[k])).map((k) => `${k}: ${show(JSON.stringify(was[k] ?? null))} -> ${show(JSON.stringify(value[k]))}`);
-  const left = Object.keys(was).filter((k) => !(k in value));
-  return { ok: true, lines: [`POS ${group} settings`, ...(lines.length ? lines : ["no field changes"]), ...(left.length ? [`Not sent, so reset to the default: ${left.sort().join(", ")}`] : [])], pin: pinOf({ group, was }) };
+  const sent = new Set(keyPaths(value, ""));
+  const left = keyPaths(was, "").filter((k) => !sent.has(k));
+  if (left.length) return refuse(`the POS ${group} settings are replaced as a whole, so every current field must be sent back, or it resets to its default; missing ${left.slice(0, 8).join(", ")}${left.length > 8 ? `, and ${left.length - 8} more` : ""}`);
+  if ("alert_email" in was && String(value.alert_email) !== String(was.alert_email)) return refuse("the POS alert email is changed only in the ERP");
+  const lines = Object.keys(value).sort().filter((k) => JSON.stringify(value[k]) !== JSON.stringify(was[k])).map((k) => `${k}: ${show(JSON.stringify(was[k] ?? null))} -> ${show(JSON.stringify(value[k]))}`);
+  return { ok: true, lines: [`POS ${group} settings`, ...(lines.length ? lines : ["no field changes"])], pin: pinOf({ group, was }) };
 }
 
 /** Run a route's reviewed check: at propose for the summary and pin, and again at confirm with the person approving. */
