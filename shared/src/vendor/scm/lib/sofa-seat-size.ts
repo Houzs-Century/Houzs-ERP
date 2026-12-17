@@ -1,3 +1,5 @@
+import { REQUIRED_VARIANT_AXES_BY_CATEGORY } from '@2990s/shared/so-variant-rule';
+
 /** Seat size printed on the PO sofa layout (owner 2026-12-17): inches as the
  *  order stores them and centimetres at the trade's 1" = 2.5 cm. */
 export const CM_PER_INCH = 2.5;
@@ -17,12 +19,15 @@ const numberIn = (raw: unknown): number | null => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/** The seat size (inches) a sofa line's variants carry: `seatSize`, its
- *  aliases `seatHeight` / `depth` (so-variant-rule.ts), else the POS summary's
+const SEAT_SIZE_KEYS: readonly string[] =
+  REQUIRED_VARIANT_AXES_BY_CATEGORY.sofa?.find((a) => a.key === 'seatHeight')?.aliases ?? ['seatHeight'];
+
+/** The seat size (inches) a sofa line's variants carry: the sofa Seat Size
+ *  axis and its aliases (so-variant-rule.ts), else the POS summary's
  *  `· 24"`. Null when the line carries none: never a default. */
 export function seatInchesOf(variants: Record<string, unknown> | null | undefined): number | null {
   if (!variants || typeof variants !== 'object') return null;
-  for (const key of ['seatSize', 'seatHeight', 'depth']) {
+  for (const key of SEAT_SIZE_KEYS) {
     const n = numberIn(variants[key]);
     if (n !== null) return n;
   }
