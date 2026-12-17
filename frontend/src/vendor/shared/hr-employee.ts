@@ -12,8 +12,14 @@ export type EmployeeStatus = "ACTIVE" | "INACTIVE" | "RESIGNED";
 export const EMPLOYEE_STATUSES: ReadonlyArray<{ value: EmployeeStatus; label: string }> = [
   { value: "ACTIVE", label: "Active" },
   { value: "INACTIVE", label: "Inactive" },
-  { value: "RESIGNED", label: "Resigned" },
+  { value: "RESIGNED", label: "Resigned / Terminated" },
 ];
+
+/** Still employed on a day: active, or left with that day on or before the termination date (the last working day). */
+export function employedOn(status: string, resignedOn: string | null, ymd: string): boolean {
+  if (status === "ACTIVE") return true;
+  return status === "RESIGNED" && !!resignedOn && ymd <= resignedOn;
+}
 
 export type PayMode = "MONTHLY" | "DAILY";
 export type PaymentMethod = "TRANSFER" | "CASH";
@@ -189,9 +195,9 @@ export function employeeInputProblem(e: EmployeeInput): string | null {
   if (e.joinDate && !YMD.test(e.joinDate)) return "Join date must be a date.";
   if (e.workPermitExpiry && !YMD.test(e.workPermitExpiry)) return "Work permit expiry must be a date.";
   if (e.confirmDueOn && !YMD.test(e.confirmDueOn)) return "Confirmation due date must be a date.";
-  if (e.status === "RESIGNED" && !YMD.test(e.resignedOn)) return "Pick the date they resigned.";
-  if (e.status !== "RESIGNED" && e.resignedOn) return "Only a resigned employee has a resigned date.";
-  if (e.status === "RESIGNED" && e.joinDate && e.resignedOn < e.joinDate) return "Resigned date is before the join date.";
+  if (e.status === "RESIGNED" && !YMD.test(e.resignedOn)) return "Pick the termination date (their last working day).";
+  if (e.status !== "RESIGNED" && e.resignedOn) return "Only a resigned or terminated employee has a termination date.";
+  if (e.status === "RESIGNED" && e.joinDate && e.resignedOn < e.joinDate) return "Termination date is before the join date.";
   const money = [e.basicSalarySen, e.dailyRateSen];
   if (money.some((v) => !Number.isInteger(v) || v < 0)) return "Salary and day rate must be RM 0.00 or more.";
   if (e.payMode === "DAILY" && e.dailyRateSen <= 0) return "A daily-paid employee needs a rate per day.";

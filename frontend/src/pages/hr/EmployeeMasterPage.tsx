@@ -53,7 +53,7 @@ function Today({ r, ready }: { r: Row; ready: boolean }) {
 }
 function StatusBadge({ s }: { s: Employee["status"] }) {
   if (s === "ACTIVE") return <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-synced">Active</span>;
-  const label = s === "RESIGNED" ? "Resigned" : "Inactive";
+  const label = s === "RESIGNED" ? "Left" : "Inactive";
   return <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">{label}</span>;
 }
 function Erp({ r }: { r: Row }) {
