@@ -112,7 +112,7 @@ describe("isDriverPosition", () => {
 });
 
 describe("a confirmed AUTO claim pays exactly like a reported claim of the same minutes", () => {
-  const monthly: PayEmployee = { payMode: "MONTHLY", salarySen: 260000, dailyRateSen: 0, workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, resignedOn: "" };
+  const monthly: PayEmployee = { payMode: "MONTHLY", salarySen: 260000, dailyRateSen: 0, workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, joinDate: "", resignedOn: "" };
   const r = toAttendanceRules(DEFAULT_PAY_RULES);
   test("same window minutes -> same weekday OT pay", () => {
     const otMin = punchOtMinutes(r.standardWorkMin + r.lunchMin + 90, r.standardWorkMin, r.lunchMin);
@@ -126,7 +126,8 @@ describe("a confirmed AUTO claim pays exactly like a reported claim of the same 
         month: 10,
         days: [{ date: "2026-10-22", hours: 9 }],
         holidays: new Set(),
-        absenceThroughDay: 0,
+        window: { from: "2026-10-01", to: "2026-10-31" },
+        absenceThrough: "",
         shortHours: 0,
         rulesOn: () => DEFAULT_PAY_RULES,
         confirmedOtHoursByDate: hoursByDate,

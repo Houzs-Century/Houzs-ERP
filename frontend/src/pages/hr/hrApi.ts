@@ -235,6 +235,7 @@ export type Payslip = {
 };
 export type PayrollResponse = {
   period: string;
+  cycle: { from: string; to: string };
   stored: boolean;
   projected: boolean;
   locked: boolean;

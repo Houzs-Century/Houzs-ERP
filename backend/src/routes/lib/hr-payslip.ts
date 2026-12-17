@@ -3,7 +3,7 @@
  * production pieces (efficiency allowance). Tested without a database.
  * Phase 5 adds the trip month's commission and trip allowances, the monthly
  * allowances and the backpay deduction. */
-import { computeMonthlyPay, effectiveSalaryForMonth, statutoryFor, type MonthlyPay } from "../../scm/shared/hr-payroll";
+import { computeMonthlyPay, daysInclusive, effectiveSalaryForMonth, statutoryFor, variablePayWindow, type MonthlyPay, type PayWindow } from "../../scm/shared/hr-payroll";
 import { resolvePcb, type PcbCategory, type PcbStatus } from "../../scm/shared/hr-pcb";
 import type { PayRulesConfig } from "../../scm/shared/hr-pay-rules";
 import type { TripPay } from "../../scm/shared/hr-trip-pay";
@@ -84,13 +84,23 @@ export function onPayroll(e: Pick<PayslipEmployee, "joinDate" | "resignedOn">, s
   return status === "RESIGNED" && e.resignedOn !== "" && e.resignedOn >= first;
 }
 
+const PRO_RATED_ON_LEAVING: ReadonlySet<AllowanceKind> = new Set<AllowanceKind>(["LEADERSHIP", "TRANSPORT", "OVERNIGHT", "KPI", "OTHER"]);
+
+/** A leaver's share of a fixed monthly allowance: calendar days employed in the cycle over the days of a full cycle. Null when nothing is pro-rated. */
+export function leaverAllowanceShare(e: Pick<PayslipEmployee, "joinDate" | "resignedOn">, window: PayWindow, fullCycle: PayWindow): { days: number; of: number } | null {
+  if (e.resignedOn === "" || e.resignedOn > window.to) return null;
+  const from = e.joinDate > window.from ? e.joinDate : window.from;
+  return { days: daysInclusive(from, e.resignedOn), of: daysInclusive(fullCycle.from, fullCycle.to) };
+}
+
 export function buildPayslip(input: {
   employee: PayslipEmployee;
   period: string;
   salaryHistory: ReadonlyArray<{ effectiveFrom: string; basicSalarySen: number }>;
   days: ReadonlyArray<{ date: string; hours: number }>;
   holidays: ReadonlySet<string>;
-  absenceThroughDay: number;
+  window: PayWindow;
+  absenceThrough: string;
   shortHours: number;
   rulesOn: (ymd: string) => PayRulesConfig;
   advances: ReadonlyArray<{ date: string; amountSen: number }>;
@@ -107,12 +117,13 @@ export function buildPayslip(input: {
   const monthly = e.payMode !== "DAILY";
   const salarySen = monthly ? effectiveSalaryForMonth(input.salaryHistory, e.basicSalarySen, year, month, input.holidays) : 0;
   const pay = computeMonthlyPay({
-    employee: { payMode: e.payMode, salarySen, dailyRateSen: e.dailyRateSen, workingDaysPerMonth: e.workingDaysPerMonth, workingHoursPerDay: e.workingHoursPerDay, otMultiplier: e.otMultiplier, resignedOn: e.resignedOn },
+    employee: { payMode: e.payMode, salarySen, dailyRateSen: e.dailyRateSen, workingDaysPerMonth: e.workingDaysPerMonth, workingHoursPerDay: e.workingHoursPerDay, otMultiplier: e.otMultiplier, joinDate: e.joinDate, resignedOn: e.resignedOn },
     year,
     month,
     days: input.days,
     holidays: input.holidays,
-    absenceThroughDay: input.absenceThroughDay,
+    window: input.window,
+    absenceThrough: input.absenceThrough,
     shortHours: input.shortHours,
     rulesOn: input.rulesOn,
     paidLeave: input.paidLeave,
@@ -121,12 +132,17 @@ export function buildPayslip(input: {
   const trip = input.trip ?? null;
   const commissionSen = trip?.commission.amountSen ?? 0;
   const tripAllowanceSen = trip?.allowanceSen ?? 0;
-  const allowanceLines: AllowanceLine[] = (input.allowances ?? []).map((a) => ({ kind: a.kind, label: ALLOWANCE_LABEL[a.kind], amountSen: a.amountSen, note: a.note }));
-  const allowancesSen = allowanceLines.filter((a) => a.kind !== "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
-  const backpaySen = allowanceLines.filter((a) => a.kind === "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const cfgEnd = input.rulesOn(`${period}-${String(lastDay).padStart(2, "0")}`);
-  const statutory = statutoryFor(salarySen + commissionSen, { epf: e.epf, socso: e.socso, eis: e.eis }, cfgEnd);
+  const share = leaverAllowanceShare(e, input.window, variablePayWindow(year, month, cfgEnd.variablePayCutoffDay, ""));
+  const allowanceLines: AllowanceLine[] = (input.allowances ?? []).map((a) => {
+    if (!share || !PRO_RATED_ON_LEAVING.has(a.kind)) return { kind: a.kind, label: ALLOWANCE_LABEL[a.kind], amountSen: a.amountSen, note: a.note };
+    const proRated = `Pro-rated ${share.days}/${share.of} days`;
+    return { kind: a.kind, label: ALLOWANCE_LABEL[a.kind], amountSen: Math.round((a.amountSen * share.days) / share.of), note: a.note ? `${a.note} — ${proRated}` : proRated };
+  });
+  const allowancesSen = allowanceLines.filter((a) => a.kind !== "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
+  const backpaySen = allowanceLines.filter((a) => a.kind === "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
+  const statutory = statutoryFor((monthly ? pay.basicEarnedSen : 0) + commissionSen, { epf: e.epf, socso: e.socso, eis: e.eis }, cfgEnd);
   const pcb = resolvePcb({
     pcbEnabled: e.pcb,
     year,
