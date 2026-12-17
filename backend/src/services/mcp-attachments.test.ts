@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AuthUser } from "./auth";
 import type { DocRead } from "./mcp-get-document";
 import { ATTACH_KINDS, proposeAttachment, recordIdOf, registerAttachmentTargets } from "./mcp-attachments";
-import { matchRoute } from "./mcp-route-catalog";
+import { matchRoute, WRITE_CATALOG } from "./mcp-route-catalog";
 import { WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { uploadBody, uploadTarget, uploadTargetOf } from "./mcp-upload-targets";
@@ -84,6 +84,23 @@ describe("propose_attachment targets", () => {
       expect(uploadTargetOf("POST", path)?.key).toBe(k.target.key);
       expect(k.target.pattern.test(`${path}/x`)).toBe(false);
     }
+  });
+
+  it("the three files routes stay NEVER in the write catalog, so only these targets reach them (and registration cannot be refused)", () => {
+    for (const k of Object.values(ATTACH_KINDS)) {
+      const route = WRITE_CATALOG.find((r) => `${r.method} ${r.path}` === k.target.route);
+      expect(route?.tier, k.target.route).toBe("never");
+    }
+  });
+
+  it("on this catalog the upload registry's own asserts accept every target: nothing is skipped", async () => {
+    vi.resetModules();
+    const fresh = await import("./mcp-attachments");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(fresh.registerAttachmentTargets()).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    vi.resetModules();
   });
 
   it("sends the body the document file routes read: fileName, mime and plain base64", () => {
