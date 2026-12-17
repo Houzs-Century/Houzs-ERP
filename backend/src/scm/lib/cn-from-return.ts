@@ -125,6 +125,7 @@ export type ReturnCredit = {
   invoice: { id: string; invoice_number: string; so_doc_no: string | null } | null;
   soDocNo: string | null;
   notes: Array<{ id: string; note_number: string; status: string; total_sen: number }>;
+  cancelledNotes: Array<{ id: string; note_number: string }>;
   state: ReturnCreditState;
 };
 
@@ -183,12 +184,14 @@ export async function loadReturnCredit(sb: any, companyId: number, returnId: str
   }
   const notes = [...live.values()].map((n) => ({ id: String(n.id), note_number: String(n.note_number), status: String(n.status), total_sen: Number(n.total_sen ?? 0) }))
     .sort((a, b) => a.note_number.localeCompare(b.note_number));
+  const cancelledNotes = notesRead.data.filter((n) => n.status === 'CANCELLED').map((n) => ({ id: String(n.id), note_number: String(n.note_number) }))
+    .sort((a, b) => a.note_number.localeCompare(b.note_number));
   return {
     ok: true,
     value: {
       ret, lines: priced,
       invoice: inv ? { id: String(inv.id), invoice_number: String(inv.invoice_number), so_doc_no: inv.so_doc_no ?? null } : null,
-      soDocNo, notes,
+      soDocNo, notes, cancelledNotes,
       state: returnCreditState(priced, notes.map((n) => n.status)),
     },
   };

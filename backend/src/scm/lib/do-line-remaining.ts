@@ -121,6 +121,7 @@ export type DoRemainingLine = {
   lineSuffix: string | null;
   specialOrderPriceSen: number;
   lineSeq: number;
+  cancelledInvoiceIds: string[];
 };
 
 /** The live Pending ledger, or the reason it could not be read. Never a Map
@@ -231,6 +232,7 @@ export async function doLineRemaining(
   const doItemIds = lines.map((l) => l.id);
 
   const invoicedByDoItem = new Map<string, number>();
+  const cancelledSisByDoItem = new Map<string, string[]>();
   {
     const { data: siLines, error: siErr } = await chunkIn<{ do_item_id: string | null; qty: number; sales_invoice_id: string }>(
       doItemIds, (batch, from, to) => sb
@@ -242,15 +244,20 @@ export async function doLineRemaining(
     const siRows = siLines;
     const siIds = [...new Set(siRows.map((l) => l.sales_invoice_id).filter(Boolean))];
     const activeSiIds = new Set<string>();
+    const cancelledSiIds = new Set<string>();
     if (siIds.length > 0) {
       const { data: sis, error: sErr } = await chunkIn<{ id: string; status: string | null }>(siIds, (batch, from, to) =>
         sb.from('sales_invoices').select('id, status').in('id', batch).range(from, to));
       if (sErr) return { ok: false, reason: `sales_invoices: ${sErr.message}` };
       for (const s of sis as Array<{ id: string; status: string | null }>) {
         if ((s.status ?? '').toUpperCase() !== 'CANCELLED') activeSiIds.add(s.id);
+        else cancelledSiIds.add(s.id);
       }
     }
     for (const l of siRows) {
+      if (l.do_item_id && cancelledSiIds.has(l.sales_invoice_id)) {
+        cancelledSisByDoItem.set(l.do_item_id, [...(cancelledSisByDoItem.get(l.do_item_id) ?? []), l.sales_invoice_id]);
+      }
       if (!l.do_item_id || !activeSiIds.has(l.sales_invoice_id)) continue;
       invoicedByDoItem.set(l.do_item_id, (invoicedByDoItem.get(l.do_item_id) ?? 0) + Number(l.qty ?? 0));
     }
@@ -320,6 +327,7 @@ export async function doLineRemaining(
       lineSuffix: (l.lineSuffix ?? l.line_suffix ?? null) as string | null,
       specialOrderPriceSen: Number(l.specialOrderPriceSen ?? l.special_order_price_sen ?? 0),
       lineSeq,
+      cancelledInvoiceIds: cancelledSisByDoItem.get(l.id) ?? [],
     });
   }
   return { ok: true, lines: out };
