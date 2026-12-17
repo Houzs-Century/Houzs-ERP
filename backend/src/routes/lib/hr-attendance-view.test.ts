@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
 import { toAttendanceRules } from "../../scm/shared/hr-attendance";
-import { asDate, attendanceView, correctionTimes, forgottenCutoff, isForgottenOpenPunch, planPunch, punchDayState, punchGateRefusal, type AttendanceRow } from "./hr-attendance-view";
+import { asDate, attendanceView, correctionTimes, forgottenCutoff, isForgottenOpenPunch, planPunch, punchDayState, punchPhotoKey, punchGateRefusal, type AttendanceRow } from "./hr-attendance-view";
 
 const rules = toAttendanceRules(DEFAULT_PAY_RULES);
 const at = (myt: string) => new Date(`${myt}+08:00`).toISOString();
@@ -92,8 +92,26 @@ describe("forgotten clock-out", () => {
     expect(punchDayState({ clock_in_at: inAt, clock_out_at: at("2026-10-22T18:00:00"), out_source: "AUTO" }, later)).toBe("forgotten");
     expect(punchDayState({ clock_in_at: inAt, clock_out_at: at("2026-10-22T18:00:00"), out_source: "MANUAL" }, later)).toBe("closed");
   });
+  test("the view carries the shift end, where overtime starts counting", () => {
+    const v = attendanceView(row({ clock_in_at: at("2026-10-22T08:00:00"), clock_out_at: at("2026-10-22T19:30:00") }), rules, sites, new Date());
+    expect(v.shiftEndMin).toBe(rules.endMin);
+  });
   test("the cutoff is 16 hours before now", () => {
     expect(forgottenCutoff(new Date(at("2026-10-23T00:00:00"))).toISOString()).toBe(new Date(at("2026-10-22T08:00:00")).toISOString());
+  });
+});
+
+describe("punchPhotoKey", () => {
+  const mark = (photoKey: string | null) => ({ at: at("2026-10-22T08:00:00"), source: "PHONE", lat: null, lng: null, accuracyM: null, geo: "IN", siteId: 3, distanceM: 5, photoKey });
+  const two = { in_photo_key: "in1", out_photo_key: "out2", segments: [{ in: mark("in1"), out: mark("out1") }, { in: mark("in2"), out: mark("out2") }] };
+  test("each clock pair has its own photos", () => {
+    expect(punchPhotoKey(two, "in", 1)).toBe("in2");
+    expect(punchPhotoKey(two, "out", 0)).toBe("out1");
+    expect(punchPhotoKey(two, "in", 3)).toBeNull();
+  });
+  test("no pair asked, or a day stored before clock pairs, reads the day's summary photos", () => {
+    expect(punchPhotoKey(two, "out", null)).toBe("out2");
+    expect(punchPhotoKey({ in_photo_key: "a", out_photo_key: "b", segments: null }, "in", 0)).toBe("a");
   });
 });
 
