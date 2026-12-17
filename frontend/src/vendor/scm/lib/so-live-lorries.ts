@@ -45,12 +45,18 @@ export function minutesSince(iso: string, nowMs: number): number {
 }
 
 /** "About 25 min" / "About 1 h 20 min". PURE. */
-export function aboutDuration(totalMin: number): string {
+/** Drive time without "About": "25 min", "1 h 20 min", "2 h". PURE. */
+export function shortDuration(totalMin: number): string {
   const m = Math.max(1, Math.round(totalMin));
-  if (m < 60) return `About ${m} min`;
+  if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
   const r = m % 60;
-  return r ? `About ${h} h ${r} min` : `About ${h} h`;
+  return r ? `${h} h ${r} min` : `${h} h`;
+}
+
+/** Drive time as a sentence: "About 1 h 20 min". PURE. */
+export function aboutDuration(totalMin: number): string {
+  return `About ${shortDuration(totalMin)}`;
 }
 
 /** Arrival from Google's drive legs (seconds) plus the unloading still to come at each earlier stop. PURE. */
@@ -72,6 +78,19 @@ export function closedLine(d: TrackedDo, today: string): string {
     case 'unassigned': return `${slot ? `${slot}. ` : ''}No lorry is assigned to this DO yet. The map opens when its lorry starts driving.`;
     case 'before': return `${slot ? `${slot}. ` : ''}${plate} has not started driving today. The map opens by itself when it does.`;
     default: return '';
+  }
+}
+
+/** One short line under the DO number in the card's list: the lorry when it is on the road, else the day or the time it ended. PURE. */
+export function rowLine(d: TrackedDo, today: string): string {
+  const slot = [d.date === today ? 'Today' : d.date ? fmtDate(d.date) : null, d.timeRange].filter(Boolean).join(' · ');
+  const plate = d.lorry?.plate ? `Lorry ${d.lorry.plate}` : null;
+  switch (d.state) {
+    case 'delivered': return d.deliveredAt ? `Delivered ${fmtDate(d.deliveredAt)} ${fmtTime(d.deliveredAt)}` : 'Delivered';
+    case 'arrived': return d.arrivedAt ? `Arrived ${fmtTime(d.arrivedAt)}` : 'Arrived';
+    case 'live': return plate ?? 'Lorry on the road';
+    case 'unassigned': return [slot, 'No lorry yet'].filter(Boolean).join(' · ');
+    default: return [slot, plate].filter(Boolean).join(' · ') || 'No date yet';
   }
 }
 

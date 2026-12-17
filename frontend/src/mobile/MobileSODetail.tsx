@@ -636,7 +636,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
         )}
 
         {!detail.isLoading && !detail.error && h && (
-          <div>
+          <div className="so-cards">
             {/* DRAFT banner — owner 2026-07-04: "根本不知道自己是在 Confirm 还是
                 Draft". An unmissable amber card sits FIRST, directly under the
                 header, whenever the SO is still a draft. Pairs with the amber

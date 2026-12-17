@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  aboutDuration, arrivalMinutes, inMiddle, closedLine, minutesSince, progressStep, stopsBefore, type TrackedDo,
+  aboutDuration, arrivalMinutes, inMiddle, closedLine, minutesSince, progressStep, rowLine, shortDuration, stopsBefore, type TrackedDo,
 } from "./so-live-lorries";
 
 const base: TrackedDo = {
@@ -16,6 +16,16 @@ describe("so-live-lorries formatting", () => {
     expect(aboutDuration(80)).toBe("About 1 h 20 min");
     expect(aboutDuration(25)).toBe("About 25 min");
     expect(aboutDuration(120)).toBe("About 2 h");
+    expect(shortDuration(16)).toBe("16 min");
+    expect(shortDuration(80)).toBe("1 h 20 min");
+  });
+  test("one short line per DO row in the card", () => {
+    const today = "2026-12-15";
+    expect(rowLine({ ...base, state: "live" }, today)).toBe("Lorry VQE 9058");
+    expect(rowLine(base, today)).toBe("Today · 2pm – 4pm · Lorry VQE 9058");
+    expect(rowLine({ ...base, state: "unassigned", lorry: null, date: null, timeRange: null }, today)).toBe("No lorry yet");
+    expect(rowLine({ ...base, state: "arrived", arrivedAt: "2026-12-15T04:35:00Z" }, today)).toBe("Arrived 12:35");
+    expect(rowLine({ ...base, state: "later", lorry: null, date: null, timeRange: null }, today)).toBe("No date yet");
   });
   test("times and days use the one date rule, in Malaysia time", () => {
     expect(closedLine({ ...base, state: "arrived", arrivedAt: "2026-12-15T04:35:00Z" }, "2026-12-15")).toContain("tapped Arrived at 12:35.");

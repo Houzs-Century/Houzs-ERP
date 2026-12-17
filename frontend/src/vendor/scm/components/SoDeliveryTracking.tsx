@@ -10,7 +10,7 @@ import { FLEET_LINE, dashOf, type LineStyle } from "../lib/last-mile-map-model";
 import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
 import {
   DIRECTIONS_POLL_MS, STALE_AFTER_MIN, aboutDuration, arrivalMinutes, closedLine, minutesSince,
-  inMiddle, progressStep, stopsBefore, useSoLiveLorries, type LiveDo, type MapPoint, type TrackedDo,
+  inMiddle, progressStep, rowLine, shortDuration, stopsBefore, useSoLiveLorries, type LiveDo, type MapPoint, type TrackedDo,
 } from "../lib/so-live-lorries";
 
 const MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? "";
@@ -47,15 +47,6 @@ function crewLine(d: TrackedDo): string {
   if (d.state === "live" && d.live?.headingHere && d.departedAt) parts.push(`left ${fmtTime(d.departedAt)}`);
   else if (d.state === "live" && d.lorry.startedAt) parts.push(`started driving ${fmtTime(d.lorry.startedAt)}`);
   return parts.filter(Boolean).join(" · ");
-}
-
-function DoHead({ d }: { d: TrackedDo }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-[14px] font-semibold underline" style={{ color: TEAL }}>{d.doNumber ?? "DO"}</span>
-      <Chip k={chipOf(d)} />
-    </div>
-  );
 }
 
 const STEPS = ["Scheduled", "On the way", "Arrived", "Delivered"];
@@ -225,9 +216,9 @@ function Legend({ earlier, color }: { earlier: boolean; color: string }) {
   );
 }
 
-function Status({ live, stale, road, nowMs, short }: { live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number; short: boolean }) {
-  const label = <div className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-ink-muted">Estimated arrival</div>;
-  const big = (t: string, muted = false) => <div className="mt-0.5 text-[24px] font-bold" style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{t}</div>;
+function Status({ live, stale, road, nowMs, short, head }: { live: LiveDo; stale: boolean; road: ReturnType<typeof useRoad>; nowMs: number; short: boolean; head: boolean }) {
+  const label = !head ? null : <div className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-ink-muted">Estimated arrival</div>;
+  const big = (t: string, muted = false) => !head ? null : <div className="mt-0.5 text-[24px] font-bold" style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{t}</div>;
   const posAge = live.position ? minutesSince(live.position.recordedAt, nowMs) : 0;
   if (stale) {
     return (
@@ -259,26 +250,6 @@ function Status({ live, stale, road, nowMs, short }: { live: LiveDo; stale: bool
         Road route in normal traffic, updated {minutesSince(new Date(road.data.at).toISOString(), nowMs)} min ago. Lorry position {posAge} min ago.
       </div>
     </div>
-  );
-}
-
-function LiveBody({ docNo, d, live, nowMs }: { docNo: string; d: TrackedDo; live: LiveDo; nowMs: number }) {
-  const [failed, setFailed] = useState(false);
-  const stale = isStale(live, nowMs);
-  if (!live.position) {
-    return (
-      <div className="rounded-md border px-3 py-2.5 text-[13px] text-ink-secondary" style={{ background: "rgb(246,241,233)", borderColor: "rgb(229,214,190)" }}>
-        <b className="font-semibold text-ink">Arriving soon.</b> The lorry’s live position is not available right now. This section updates by itself.
-      </div>
-    );
-  }
-  if (!MAPS_KEY || failed) {
-    return <div className="rounded-md border border-dashed border-border px-3 py-2.5 text-[13px] text-ink-muted">The map could not load. The lorry position is {minutesSince(live.position.recordedAt, nowMs)} min old.</div>;
-  }
-  return (
-    <APIProvider apiKey={MAPS_KEY} onError={() => setFailed(true)}>
-      <LiveInner docNo={docNo} d={d} live={live} stale={stale} nowMs={nowMs} />
-    </APIProvider>
   );
 }
 
@@ -321,15 +292,14 @@ function SheetRow({ l, many, nowMs, faded, picked, onPick }: { l: MapLorry; many
           <span className="flex-none text-[11px] font-medium text-ink-muted">{picked ? "Show all" : "Show only this"}</span>
         </button>
       ) : null}
-      <Status live={l.live} stale={l.stale} road={road} nowMs={nowMs} short />
+      <Status live={l.live} stale={l.stale} road={road} nowMs={nowMs} short head />
     </div>
   );
 }
 
 function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo[]; nowMs: number; onClose: () => void }) {
   const tracked = useSoLiveLorries(docNo, true);
-  const lorries = useMemo<MapLorry[]>(() => dos
-    .filter((d) => d.state === "live" && !!d.live?.position)
+  const lorries = useMemo<MapLorry[]>(() => onTheRoad(dos)
     .map((d, i) => {
       const driven = tracked.data?.dos.find((x) => x.doId === d.doId)?.live?.driven;
       const live = driven ? { ...d.live!, driven } : d.live!;
@@ -381,24 +351,6 @@ function FullMap({ docNo, dos, nowMs, onClose }: { docNo: string; dos: TrackedDo
   );
 }
 
-function LiveInner({ docNo, d, live, stale, nowMs }: { docNo: string; d: TrackedDo; live: LiveDo; stale: boolean; nowMs: number }) {
-  const road = useRoad(d, live, stale);
-  const [, openFull] = useFullMap(docNo);
-  return (
-    <div className="flex flex-col gap-2.5">
-      <Status live={live} stale={stale} road={road} nowMs={nowMs} short={false} />
-      <button
-        type="button"
-        onClick={openFull}
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border bg-white text-[14px] font-semibold"
-        style={{ borderColor: TEAL, color: TEAL }}
-      >
-        <MapIcon size={16} />Show map
-      </button>
-    </div>
-  );
-}
-
 function SoFullMap({ docNo, dos, nowMs }: { docNo: string; dos: TrackedDo[]; nowMs: number }) {
   const [isOpen, , close] = useFullMap(docNo);
   const [failed, setFailed] = useState(false);
@@ -410,59 +362,163 @@ function SoFullMap({ docNo, dos, nowMs }: { docNo: string; dos: TrackedDo[]; now
   );
 }
 
-function DoBlock({ docNo, d, nowMs, today, first }: { docNo: string; d: TrackedDo; nowMs: number; today: string; first: boolean }) {
-  const isLive = d.state === "live" && !!d.live;
-  const open = isLive || d.state === "before";
+function RowEta({ d, live, nowMs }: { d: TrackedDo; live: LiveDo; nowMs: number }) {
+  const stale = isStale(live, nowMs);
+  const road = useRoad(d, live, stale);
+  const posAge = live.position ? minutesSince(live.position.recordedAt, nowMs) : 0;
+  let big = "Soon";
+  let small: string | null = null;
+  let muted = true;
+  if (stale) small = `GPS ${posAge} min ago`;
+  else if (live.customer && road.data) {
+    const mins = arrivalMinutes(road.data.legSeconds, live.earlier.map((e) => e.unloadMin));
+    big = shortDuration(mins);
+    small = `~${fmtTime(road.data.at + mins * 60_000)}`;
+    muted = false;
+  } else if (live.customer && !road.isError) big = "…";
   return (
-    <div className={first ? "" : "mt-3 border-t border-border-subtle pt-3"}>
-      <DoHead d={d} />
-      {crewLine(d) ? <div className="mt-0.5 text-[12px] text-ink-muted">{crewLine(d)}</div> : null}
-      {isLive
-        ? <div className="mt-2.5"><LiveBody docNo={docNo} d={d} live={d.live!} nowMs={nowMs} /></div>
-        : <div className="mt-1 text-[13px] text-ink-secondary">{closedLine(d, today)}</div>}
-      {open ? <div className="mt-3"><Progress at={progressStep(d)} /></div> : null}
+    <div className="flex-none text-right">
+      <div className="text-[17px] font-bold leading-tight" style={{ color: muted ? "rgb(65,69,57)" : TEAL }}>{big}</div>
+      {small ? <div className="text-[11px] text-ink-muted">{small}</div> : null}
     </div>
+  );
+}
+
+function LiveDetail({ d, live, nowMs }: { d: TrackedDo; live: LiveDo; nowMs: number }) {
+  const stale = isStale(live, nowMs);
+  const road = useRoad(d, live, stale);
+  return <Status live={live} stale={stale} road={road} nowMs={nowMs} short={false} head={false} />;
+}
+
+function DoDetail({ d, nowMs, today, mapsOk }: { d: TrackedDo; nowMs: number; today: string; mapsOk: boolean }) {
+  const live = d.state === "live" ? d.live : null;
+  let body: ReactNode;
+  if (!live) body = <div className="text-[13px] text-ink-secondary">{closedLine(d, today)}</div>;
+  else if (!live.position) {
+    body = (
+      <div className="rounded-md border px-3 py-2.5 text-[13px] text-ink-secondary" style={{ background: "rgb(246,241,233)", borderColor: "rgb(229,214,190)" }}>
+        <b className="font-semibold text-ink">Arriving soon.</b> The lorry’s live position is not available right now. This section updates by itself.
+      </div>
+    );
+  } else if (!mapsOk) body = <div className="text-[13px] text-ink-muted">The arrival time could not load. The lorry position is {minutesSince(live.position.recordedAt, nowMs)} min old.</div>;
+  else body = <LiveDetail d={d} live={live} nowMs={nowMs} />;
+  return (
+    <div className="flex flex-col gap-3 pb-4">
+      {crewLine(d) ? <div className="text-[12px] text-ink-muted">{crewLine(d)}</div> : null}
+      {body}
+      {live || d.state === "before" ? <Progress at={progressStep(d)} /> : null}
+    </div>
+  );
+}
+
+function DoRow({ d, color, nowMs, today, mapsOk, first, expanded, onToggle }: {
+  d: TrackedDo; color: string | null; nowMs: number; today: string; mapsOk: boolean; first: boolean; expanded: boolean; onToggle: () => void;
+}) {
+  const live = d.state === "live" && d.live?.position ? d.live : null;
+  return (
+    <div className={first ? "" : "border-t border-border-subtle"}>
+      <button type="button" aria-expanded={expanded} onClick={onToggle} className="flex min-h-[60px] w-full cursor-pointer items-center gap-3 py-3.5 text-left">
+        {color ? <span className="inline-block h-2.5 w-2.5 flex-none rounded-full" style={{ background: color }} /> : null}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[14px] font-semibold" style={{ color: TEAL }}>{d.doNumber ?? "DO"}</span>
+            <Chip k={chipOf(d)} />
+          </div>
+          <div className="mt-1 truncate text-[12px] text-ink-muted">{rowLine(d, today)}</div>
+        </div>
+        {live && mapsOk ? <RowEta d={d} live={live} nowMs={nowMs} /> : null}
+        <ChevronDown size={16} className="flex-none text-ink-muted" style={{ transform: expanded ? "rotate(180deg)" : undefined, transition: "transform 150ms" }} />
+      </button>
+      {expanded ? <DoDetail d={d} nowMs={nowMs} today={today} mapsOk={mapsOk} /> : null}
+    </div>
+  );
+}
+
+function onTheRoad(dos: TrackedDo[]): TrackedDo[] {
+  return dos.filter((d) => d.state === "live" && !!d.live?.position);
+}
+
+function Rows({ docNo, dos, nowMs, mapsOk }: { docNo: string; dos: TrackedDo[]; nowMs: number; mapsOk: boolean }) {
+  const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
+  const today = todayMY();
+  const road = onTheRoad(dos);
+  const colorOf = (d: TrackedDo) => {
+    const i = road.indexOf(d);
+    return road.length > 1 && i >= 0 ? LORRY_COLORS[i % LORRY_COLORS.length] : null;
+  };
+  const toggle = (id: string) => setFlipped((f) => {
+    const next = new Set(f);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  return (
+    <>
+      {dos.map((d, i) => (
+        <DoRow
+          key={d.doId} d={d} color={colorOf(d)} nowMs={nowMs} today={today} mapsOk={mapsOk} first={i === 0}
+          expanded={(dos.length === 1) !== flipped.has(d.doId)} onToggle={() => toggle(d.doId)}
+        />
+      ))}
+      {road.length > 0 ? <SoFullMap docNo={docNo} dos={dos} nowMs={nowMs} /> : null}
+    </>
   );
 }
 
 function Body({ docNo }: { docNo: string }) {
   const q = useSoLiveLorries(docNo, false);
-  const nowMs = q.data ? Date.parse(q.data.now) : 0;
+  const [failed, setFailed] = useState(false);
   if (q.isLoading) return <div className="text-[13px] text-ink-muted">Loading deliveries…</div>;
   if (q.isError) return <div className="text-[13px] text-ink-muted">Delivery tracking could not load: {(q.error as Error).message}</div>;
-  const today = todayMY();
+  const nowMs = Date.parse(q.data!.now);
+  const mapsOk = !!MAPS_KEY && !failed;
+  const rows = <Rows docNo={docNo} dos={q.data!.dos} nowMs={nowMs} mapsOk={mapsOk} />;
+  return mapsOk ? <APIProvider apiKey={MAPS_KEY} onError={() => setFailed(true)}>{rows}</APIProvider> : rows;
+}
+
+function MapButton({ docNo }: { docNo: string }) {
+  const [, open] = useFullMap(docNo);
   return (
-    <>
-      {q.data!.dos.map((d, i) => <DoBlock key={d.doId} docNo={docNo} d={d} nowMs={nowMs} today={today} first={i === 0} />)}
-      {q.data!.dos.some((d) => d.state === "live" && !!d.live?.position) ? <SoFullMap docNo={docNo} dos={q.data!.dos} nowMs={nowMs} /> : null}
-    </>
+    <button
+      type="button"
+      aria-label="Show map"
+      onClick={open}
+      className="flex h-8 flex-none cursor-pointer items-center gap-1 rounded-full border bg-white px-2.5 text-[12px] font-semibold"
+      style={{ borderColor: TEAL, color: TEAL }}
+    >
+      <MapIcon size={13} />Map
+    </button>
   );
 }
 
-function useHasDos(docNo: string): boolean {
-  const q = useSoLiveLorries(docNo, false);
-  return !q.data || q.data.dos.length > 0;
-}
-
-/** Mobile SO page: the "Delivery tracking" card; hidden when the SO has no DO. */
+/** Mobile SO page: the "Delivery tracking" card; hidden when the SO has no DO. One Map button in the header opens every lorry of the SO on one map. */
 export function SoDeliveryTrackingCard({ docNo }: { docNo: string }) {
   const [open, setOpen] = useLocalStorage<boolean>("so-delivery-tracking-open", true, undefined, (v) => v !== false);
-  if (!useHasDos(docNo)) return null;
+  const q = useSoLiveLorries(docNo, false);
+  if (q.data && q.data.dos.length === 0) return null;
+  const hasMap = !!MAPS_KEY && onTheRoad(q.data?.dos ?? []).length > 0;
   return (
     <div className="card">
-      <button
-        type="button"
-        className="card-h w-full text-left"
-        style={{ justifyContent: "space-between" }}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="card-t">Delivery tracking</span>
-        <span className="flex items-center gap-2 text-[11px] text-ink-muted">
+      <div className="card-h" style={{ gap: 12 }}>
+        <button
+          type="button"
+          className="min-w-0 flex-1 cursor-pointer text-left"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <span className="card-t">Delivery tracking</span>
+        </button>
+        {hasMap ? <MapButton docNo={docNo} /> : null}
+        <button
+          type="button"
+          aria-label={open ? "Hide tracking" : "Show tracking"}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex flex-none cursor-pointer items-center gap-2 text-[11px] text-ink-muted"
+        >
           {open ? <span className="flex items-center gap-1"><RefreshCw size={11} />every 30 s</span> : "Show"}
           <ChevronDown size={16} style={{ transform: open ? "rotate(180deg)" : undefined, transition: "transform 150ms" }} />
-        </span>
-      </button>
+        </button>
+      </div>
       {open ? <div className="card-b"><Body docNo={docNo} /></div> : null}
     </div>
   );

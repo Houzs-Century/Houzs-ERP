@@ -64,14 +64,28 @@ describe("Delivery tracking: Show map opens a full-screen map (Penpot v3)", () =
     localStorage.clear();
     data = twoLorries;
     renderAt("/scm/sales-orders/HC-SO-7");
-    const buttons = screen.getAllByRole("button", { name: "Show map" });
-    expect(buttons).toHaveLength(2);
-    fireEvent.click(buttons[1]);
+    expect(screen.getAllByRole("button", { name: "Show map" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /HC-DO-7/ }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: /HC-DO-8/ }).getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Show map" }));
     const dialog = screen.getByRole("dialog", { name: "Map for HC-SO-7" });
     expect(dialog.textContent).toContain("2 lorries on the road");
     expect(dialog.textContent).toContain("HC-DO-7 · Lorry VQE 9058");
     expect(dialog.textContent).toContain("HC-DO-8 · Lorry VRH 1234");
     expect(screen.getAllByTestId("google-map")).toHaveLength(1);
+    data = oneLorry;
+  });
+
+  test("two DOs show as short rows; tapping a row opens its driver and steps", () => {
+    localStorage.clear();
+    data = twoLorries;
+    renderAt("/scm/sales-orders/HC-SO-7");
+    expect(screen.queryByText(/Driver Ahmad/)).toBeNull();
+    const row = screen.getByRole("button", { name: /HC-DO-7/ });
+    fireEvent.click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/Driver Ahmad/)).toBeTruthy();
+    expect(screen.queryByText(/Driver Ben/)).toBeNull();
     data = oneLorry;
   });
 
