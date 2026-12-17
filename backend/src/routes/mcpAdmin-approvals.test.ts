@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { Hono } from "hono";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
 import { runApprovedRow, type InnerCaller } from "./mcp";
@@ -95,6 +95,9 @@ function appAs(user: Record<string, unknown>, sessionOrigin: string | undefined,
 const person = { id: 9, name: "ZZTEST Staff", email: "zztest@houzs.test", permissions: [], permissions_set: new Set<string>() };
 
 describe("GET /me/approvals/list", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it("own staff login only: a view-as or AI-token session reads nothing", async () => {
     const seen: Seen[] = [];
     expect((await appAs({ ...person, impersonator: { id: 1 } }, undefined, [], seen)("/me/approvals/list")).status).toBe(403);
