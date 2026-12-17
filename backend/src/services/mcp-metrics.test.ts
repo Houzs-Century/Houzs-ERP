@@ -268,7 +268,7 @@ describe("staff English first", () => {
   });
 
   it("turnover of stock, staff, customers or suppliers and cash flow are not defined, not sales or POS; sales turnover stays sales", () => {
-    for (const q of ["stock turnover", "inventory turnover", "turnover of staff", "customer turnover", "supplier turnover", "cash flow this month", "现金流多少", "库存周转多少", "turnover rate", "库存总额", "平均每天送几单", "average deliveries per day"]) {
+    for (const q of ["stock turnover", "inventory turnover", "turnover of staff", "customer turnover", "supplier turnover", "cash flow this month", "现金流多少", "库存周转多少", "turnover rate", "库存总额", "平均每天送几单", "average deliveries per day", "本月采购了多少钱", "average order value", "sales per day"]) {
       const r = metricDefinition({ question: q });
       expect(r.note, q).toBe("no-guide");
       expect(r.body, q).toMatchObject({ matched: false });
@@ -280,6 +280,7 @@ describe("staff English first", () => {
   it("a question about one named or pointed-at customer, person or supplier is detail, never the company total", () => {
     for (const q of [
       "客户陈美玲欠多少", "司机阿明今天送了几单", "张三请假了吗", "阿明这个月卖了多少", "这个客户欠多少",
+      "陈美玲欠多少", "宜家欠多少", "林氏家具欠多少", "客户ABC家具欠多少", "王小明今天打卡了吗", "陈美玲的订单", "阿Ming卖了多少", "多多家具欠多少",
       "how much does customer Tan owe us", "how much did Ali sell this month", "how much did we sell to IKEA", "how much does this customer owe", "how many orders from Lim Furniture",
     ]) {
       expect(questionScope(q), q).toBe("detail");
@@ -292,6 +293,7 @@ describe("staff English first", () => {
       ["销售总额", "erp.sales.amount_rm"], ["订单总额", "erp.sales.amount_rm"], ["送货单总数", "erp.delivery.orders"], ["今天出勤人数", "erp.hr.staff_counted"], ["采购单逾期", "erp.purchasing.po_overdue"],
       ["本月全部销售额", "erp.sales.amount_rm"], ["上周全部送货单", "erp.delivery.orders"], ["全部应收", "erp.ar.total_rm"], ["告诉我这个月卖了多少", "erp.sales.amount_rm"],
       ["本月销售额统计", "erp.sales.amount_rm"], ["本月销售情况", "erp.sales.amount_rm"], ["大概卖了多少", "erp.sales.amount_rm"], ["哪个客户欠最多", "erp.ar.total_rm"],
+      ["帮忙看下今天送了几单", "erp.delivery.orders"], ["麻烦看一下库存", "erp.stock.product_stock"], ["最近一周送货情况", "erp.delivery.orders"],
     ]) {
       expect(questionScope(q), q).toBe("kpi");
       expect(matchMetrics(q)?.[0]?.id, q).toBe(id);
