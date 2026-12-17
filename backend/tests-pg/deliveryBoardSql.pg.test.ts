@@ -355,7 +355,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(r.status).toBe(200);
     expect(warnings).toEqual([]);
     const byRegion = (r.body as Body).counts_by_region!;
-    expect(byRegion.ALL).toEqual({ ALL: 3938, PENDING_DELIVERY: 455, PENDING_SCHEDULE: 768, OVERDUE: 225, DELIVERED: 2490 });
+    expect(byRegion.ALL).toEqual({ ALL: 3938, PENDING_DELIVERY: 455, PENDING_SCHEDULE: 815, OVERDUE: 178, DELIVERED: 2490 }); // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
     for (const region of Object.keys(byRegion)) {
       const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
       expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);
