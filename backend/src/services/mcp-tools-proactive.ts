@@ -1,6 +1,7 @@
 import type { ToolRegisterCtx, ToolServer } from "./mcp-tool-slots";
 import { myAlertsAnswer } from "./mcp-alerts-run";
 import { PROPOSE_FROM_DOCUMENT_TOOL, proposeFromDocument } from "./mcp-doc-intake";
+import { PROPOSE_ATTACHMENT_TOOL, proposeAttachment, registerAttachmentTargets } from "./mcp-attachments";
 
 /** The my_alerts tool definition (read-only). */
 export const MY_ALERTS_TOOL = {
@@ -16,4 +17,6 @@ export const MY_ALERTS_TOOL = {
 export function registerProactiveTools(server: ToolServer, _ctx: ToolRegisterCtx): void {
   server.tool(MY_ALERTS_TOOL, (deps) => myAlertsAnswer(deps));
   server.tool(PROPOSE_FROM_DOCUMENT_TOOL, (deps, _name, args) => proposeFromDocument(deps, args));
+  registerAttachmentTargets();
+  server.tool(PROPOSE_ATTACHMENT_TOOL, (deps, _name, args) => proposeAttachment(deps, args));
 }
