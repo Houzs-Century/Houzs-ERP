@@ -108,7 +108,7 @@ describe("runBulkChange", () => {
     expect(finished).toEqual(["mcpx_b done 2 of 3 rows changed"]);
   });
 
-  it("every row failing is not done", async () => {
+  it("when no row changes, the run reports not done", async () => {
     const o = await runBulkChange(fakeDeps([], []), stored(2), "c", true, async () => ({ text: "Not done: no.", isError: true, status: 403, note: "", target: "t" }));
     expect(o).toMatchObject({ isError: true, status: 403 });
     expect(o.text).toMatch(/^Not done: 0 of 2/);
