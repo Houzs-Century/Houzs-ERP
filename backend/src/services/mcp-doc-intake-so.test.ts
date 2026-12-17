@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DocRead } from "./mcp-get-document";
 import { matchRoute } from "./mcp-route-catalog";
 import { bodyRefusal, type RouteOut, type RouteWriteRequest } from "./mcp-route-writes";
-import { draftFromCustomerPo, proposeFromDocument, salesOrderRequest } from "./mcp-doc-intake";
+import { DEBTOR_SEARCH_CAP, draftFromCustomerPo, proposeFromDocument, salesOrderRequest } from "./mcp-doc-intake";
 
 const DEBTORS = [
   { debtor_code: "ZZD-001", debtor_name: "ZZTEST Living Sdn Bhd", phone: "0120000001" },
@@ -16,14 +16,16 @@ const PRODUCTS = [
   { code: "ZZ-BED-Q", name: "ZZTEST bed queen", category: "" },
 ];
 
-const reader = (opts: { debtors?: number; products?: number } = {}) => {
+type Debtor = { debtor_code: string; debtor_name: string; phone: string };
+const reader = (opts: { debtors?: number; products?: number; list?: Debtor[]; truncated?: boolean } = {}) => {
   const calls: Array<[string, unknown]> = [];
   const read = async (path: string, query?: Record<string, unknown>): Promise<DocRead> => {
     calls.push([path, query]);
     if (path === "/api/scm/mfg-sales-orders/debtors/search") {
       if (opts.debtors && opts.debtors !== 200) return { ok: false, status: opts.debtors, message: "no", note: "" };
       const q = String(query?.q ?? "").toLowerCase();
-      return { ok: true, status: 200, value: { debtors: DEBTORS.filter((d) => d.debtor_name.toLowerCase().includes(q) || d.debtor_code.toLowerCase().includes(q)) } };
+      const all = (opts.list ?? DEBTORS).filter((d) => d.debtor_name.toLowerCase().includes(q) || d.debtor_code.toLowerCase().includes(q));
+      return { ok: true, status: 200, value: { debtors: all.slice(0, DEBTOR_SEARCH_CAP), ...(opts.truncated ? { truncated: true } : {}) } };
     }
     if (path === "/api/scm/mfg-products") {
       if (opts.products && opts.products !== 200) return { ok: false, status: opts.products, message: "no", note: "" };
@@ -55,6 +57,10 @@ describe("customer PO -> DRAFT sales order", () => {
     const { read } = reader();
     const byCode = await draftFromCustomerPo(read, { ...ARGS, party: "zzd-002" });
     expect(byCode.ok && byCode.draft.customer.matched?.debtorCode).toBe("ZZD-002");
+    const sent = await draftFromCustomerPo(read, { ...ARGS, party: "ZZTEST", customer_code: "ZZD-001" });
+    expect(sent.ok && sent.draft.customer.matched?.debtorCode).toBe("ZZD-001");
+    const wrong = await draftFromCustomerPo(read, { ...ARGS, customer_code: "ZZD-404" });
+    expect(wrong.ok && wrong.draft.unmatched.join(" ")).toMatch(/customer code ZZD-404 is not on any sales order/);
     const two = await draftFromCustomerPo(read, { ...ARGS, party: "ZZTEST" });
     expect(two.ok && two.draft.ready).toBe(false);
     expect(two.ok && two.draft.unmatched.join(" ")).toMatch(/more than one customer/);
@@ -66,6 +72,32 @@ describe("customer PO -> DRAFT sales order", () => {
     expect(stray.ok && stray.draft.unmatched.join(" ")).toMatch(/is not a customer/);
     const nophone = await draftFromCustomerPo(read, { ...ARGS, party: "ZZTEST Nophone Home" });
     expect(nophone.ok && nophone.draft.unmatched.join(" ")).toMatch(/no phone number/);
+  });
+
+  it("a full search page is never taken as a unique name: same-name customers beyond the cap propose nothing", async () => {
+    const list: Debtor[] = [{ debtor_code: "ZZD-T00", debtor_name: "ZZTEST Tan Furniture", phone: "0120000100" }, ...Array.from({ length: DEBTOR_SEARCH_CAP + 5 }, (_, i) => ({ debtor_code: `ZZD-T${i + 1}`, debtor_name: `ZZTEST Tan Furnitures ${i + 1}`, phone: "0120000101" }))];
+    const sent: RouteWriteRequest[] = [];
+    const propose = async (req: RouteWriteRequest): Promise<RouteOut> => {
+      sent.push(req);
+      return { text: "proposed", isError: false, status: 200, note: "pending", target: "SO" } as RouteOut;
+    };
+    const out = await proposeFromDocument({ read: reader({ list }).read, propose, company: null }, { ...ARGS, party: "ZZTEST Tan Furniture" });
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/too many customers are named like/);
+    expect(sent).toEqual([]);
+    const truncated = await draftFromCustomerPo(reader({ list: list.slice(0, 1), truncated: true }).read, { ...ARGS, party: "ZZTEST Tan Furniture" });
+    expect(truncated.ok && truncated.draft.unmatched.join(" ")).toMatch(/too many customers/);
+    const fits = await draftFromCustomerPo(reader({ list: list.slice(0, 3) }).read, { ...ARGS, party: "ZZTEST Tan Furniture" });
+    expect(fits.ok && fits.draft.customer.matched?.debtorCode).toBe("ZZD-T00");
+  });
+
+  it("a customer without a code is never matched by name (walk-ins of the same name are merged by the search)", async () => {
+    const list: Debtor[] = [{ debtor_code: "", debtor_name: "ZZTEST Tan Ah Kow", phone: "0120000200" }];
+    const r = await draftFromCustomerPo(reader({ list }).read, { ...ARGS, party: "ZZTEST Tan Ah Kow" });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.draft.ready).toBe(false);
+    expect(r.draft.customer.matched).toBeNull();
+    expect(r.draft.unmatched.join(" ")).toMatch(/no customer code/);
   });
 
   it("lists every line that is not an exact active code, has no code, or no whole quantity", async () => {
