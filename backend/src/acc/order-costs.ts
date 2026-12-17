@@ -1,6 +1,8 @@
 import { SO_NOT_AN_ORDER } from '../scm/shared/so-deliverable-states';
 import { isServiceLine } from '../scm/shared/service-sku';
 import { isCostPctBp, typedCostSenOf } from '../scm/lib/so-line-cost-pct';
+import { combosStandingOn } from '../scm/lib/sofa-combo-cost-spread';
+import type { SofaComboRow } from '../scm/shared/sofa-combo-pricing';
 
 /** A product that costs a % of its selling price today (so-line-cost-pct.ts). */
 export type OrderCostProduct = { code: string; name: string; pctBp: number };
@@ -56,6 +58,34 @@ export function orderCostPartOf(l: OcLine, pctBp: number | null, category: strin
   return num(l.total_sen) > 0 ? 'sold' : 'free';
 }
 
+/** A live line of an order that carries a cost: the piece a combo's whole set price sits on. */
+export type OcCostedLine = { doc_no: string; item_code: string | null; line_cost_sen: number | null };
+
+const sofaModelOf = (code: string | null): string => String(code ?? '').split('-')[0]!.trim().toUpperCase();
+
+/** The sofa pieces sold on a combo price whose set cost sits on another piece of the same order (owner
+ *  2026-12-17, 「走combo price的就要exclude掉了哦」): a sofa line with no cost and none typed, whose model had a
+ *  master set price standing on the order date, beside a live piece of that model carrying a cost. A set
+ *  where no piece carries a cost is not one of them: its cost is missing. */
+export function comboSetPieceIds(w: {
+  orders: readonly OcOrder[]; lines: readonly OcLine[]; costed: readonly OcCostedLine[]; combos: readonly SofaComboRow[];
+}): Set<string> {
+  const dayOf = new Map(w.orders.map((o) => [o.doc_no, String(o.so_date).slice(0, 10)]));
+  const costedModels = new Set(w.costed.filter((l) => num(l.line_cost_sen) > 0).map((l) => `${l.doc_no}|${sofaModelOf(l.item_code)}`));
+  const out = new Set<string>();
+  for (const l of w.lines) {
+    const day = dayOf.get(l.doc_no);
+    const model = sofaModelOf(l.item_code);
+    if (!day || !model || String(l.item_group ?? '').toLowerCase() !== 'sofa') continue;
+    if (typedCostSenOf(l.cost_typed_sen) != null || num(l.line_cost_sen) !== 0) continue;
+    if (!costedModels.has(`${l.doc_no}|${model}`)) continue;
+    const standing = combosStandingOn(w.combos.filter((c) => c.baseModel.trim().toUpperCase() === model), day)
+      .some((c) => String(c.effectiveFrom).slice(0, 10) <= day);
+    if (standing) out.add(l.id);
+  }
+  return out;
+}
+
 const sourceOf = (l: OcLine, part: OrderCostPart): OrderCostSource => {
   if (typedCostSenOf(l.cost_typed_sen) != null) return 'typed';
   if (part !== 'pct') return 'none';
@@ -65,10 +95,11 @@ const sourceOf = (l: OcLine, part: OrderCostPart): OrderCostSource => {
 /** The Order costs page (owner 2026-12-15, point 6: 「我也要可以by订单手动自己放cost，然后就会replace
  *  product maintainence 的percentage」, and 2026-12-17: the lines with no cost, sold and free apart): every live order
  *  line in one of the three parts, newest order first, with its cost, where that comes from, and the supplier's price
- *  beside it. `categories` is the product category by code, for the service products. */
+ *  beside it. `categories` is the product category by code, for the service products; `comboPieces` the pieces
+ *  whose set cost sits on another piece (comboSetPieceIds), never listed as having no cost. */
 export function buildOrderCosts(w: {
   products: readonly OrderCostProduct[]; orders: readonly OcOrder[]; lines: readonly OcLine[]; poLines: readonly OcPoLine[];
-  categories: ReadonlyMap<string, string | null>;
+  categories: ReadonlyMap<string, string | null>; comboPieces: ReadonlySet<string>;
 }): OrderCostsReport {
   const orderOf = new Map(w.orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status))).map((o) => [o.doc_no, o]));
   const pctOf = new Map(w.products.map((p) => [p.code, p.pctBp]));
@@ -80,7 +111,7 @@ export function buildOrderCosts(w: {
     const code = String(l.item_code ?? '');
     const pctBp = isCostPctBp(l.cost_pct_bp) ? l.cost_pct_bp : pctOf.get(code) ?? null;
     const part = order && !seen.has(l.id) ? orderCostPartOf(l, pctBp, w.categories.get(code) ?? null) : null;
-    if (!order || part === null) return [];
+    if (!order || part === null || (part !== 'pct' && w.comboPieces.has(l.id))) return [];
     seen.add(l.id);
     const qty = Math.max(1, num(l.qty));
     return [{
