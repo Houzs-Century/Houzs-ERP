@@ -1,4 +1,4 @@
--- 190_auth_attempts -- D1 test mirror of migrations-pg/20261216T1100_auth_attempts.
+-- 190_auth_attempts -- D1 test mirror of migrations-pg/20261217T1400_auth_attempts.
 
 CREATE TABLE IF NOT EXISTS auth_attempts (
   key TEXT PRIMARY KEY,

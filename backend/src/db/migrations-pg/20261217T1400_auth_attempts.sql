@@ -1,4 +1,4 @@
--- 20261216T1100_auth_attempts.sql
+-- 20261217T1400_auth_attempts.sql
 -- REVERSAL:
 --   DROP TABLE IF EXISTS public.auth_attempts;
 --   Revert the code first: routes/auth.ts reserves a row here before every
