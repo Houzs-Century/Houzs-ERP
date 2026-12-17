@@ -100,19 +100,38 @@ export function parseChunkRoad(body: Body, chunk: readonly Point[]): Point[] | n
   return road.length >= 2 ? road : null;
 }
 
-async function chunkRoad(apiKey: string, chunk: Point[], cache: ChunkCache): Promise<Point[] | null> {
+export type ChunkResult = { road: Point[] | null; from: 'cache' | 'google' | 'failed' };
+
+async function chunkRoad(apiKey: string, chunk: Point[], cache: ChunkCache): Promise<ChunkResult> {
   const key = chunkKey(chunk);
   const kept = await cache.get(key);
-  if (kept !== undefined) return kept;
+  if (kept !== undefined) return { road: kept, from: 'cache' };
   const reply = await callRoutes(COMPUTE_ROUTES, apiKey, FIELDS, pathRequest(chunk, true));
-  if (!reply.ok) return null;
+  if (!reply.ok) return { road: null, from: 'failed' };
   try {
     const road = parseChunkRoad(reply.body as Body, chunk);
     await cache.put(key, road);
-    return road;
+    return { road, from: 'google' };
   } catch {
-    return null;
+    return { road: null, from: 'failed' };
   }
+}
+
+/** What one road-track call cost: chunks read from the edge cache vs sent to Google. Logged to Workers Logs. */
+export type RoadCacheLog = { msg: 'gps-road-cache'; chunks: number; cacheHits: number; googleCalls: number; googleFailed: number; skipped: number };
+
+/** Counts one call's chunk results. PURE. */
+export function roadCacheLog(chunks: number, results: readonly ChunkResult[]): RoadCacheLog {
+  const count = (from: ChunkResult['from']) => results.filter((r) => r.from === from).length;
+  const failed = count('failed');
+  return {
+    msg: 'gps-road-cache',
+    chunks,
+    cacheHits: count('cache'),
+    googleCalls: count('google') + failed,
+    googleFailed: failed,
+    skipped: chunks - results.length,
+  };
 }
 
 /** The day's path: Google's road where it has one, straight between fixes where it does not. */
@@ -121,12 +140,15 @@ export async function roadTrack(env: { GOOGLE_MAPS_API_KEY?: string }, fixes: re
   const chunks = chunkPoints(points);
   const apiKey = env.GOOGLE_MAPS_API_KEY;
   const roads: Array<Point[] | null> = chunks.map(() => null);
-  if (apiKey) {
+  if (apiKey && chunks.length) {
     const todo = chunks.slice(0, MAX_CHUNKS);
+    const results: ChunkResult[] = [];
     for (let i = 0; i < todo.length; i += PARALLEL) {
       const batch = await Promise.all(todo.slice(i, i + PARALLEL).map((c) => chunkRoad(apiKey, c, cache)));
-      batch.forEach((r, j) => { roads[i + j] = r; });
+      batch.forEach((r, j) => { roads[i + j] = r.road; });
+      results.push(...batch);
     }
+    console.log(roadCacheLog(chunks.length, results));
   }
   if (!chunks.length) return { path: points, chunks: 0, roadChunks: 0 };
   const path: Point[] = [];

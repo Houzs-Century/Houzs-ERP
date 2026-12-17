@@ -16,7 +16,7 @@ import type { Context } from 'hono';
 import { chunkIn, paginateAll } from './paginate-all';
 import { boardDeliverableByDoc } from './board-deliverable';
 import { scopeToAllowedCompanies } from './companyScope';
-import { assrBoardUnionSql, type AssrBoardUnionRow } from './assr-board-scope';
+import { assrBoardBandSql, assrBoardUnionSql, type AssrBoardUnionRow } from './assr-board-scope';
 import { assrExtraLegsSql, type AssrExtraLegRow } from './assr-extra-legs';
 import { PROJECT_VENUE_COLS, PROJECT_VENUE_JOIN } from './project-venue-join';
 import { bandDateRanges, type BandNo } from './delivery-board-window';
@@ -174,7 +174,9 @@ export function kickOffSubBoardReads(
   }
   const assrRowsP = (async () => {
     try {
-      return { ok: await c.env.DB.prepare(assrBoardUnionSql(c, recentClosedSince)).all<AssrBoardUnionRow>() } as const;
+      const { sql, binds } = assrBoardBandSql(assrBoardUnionSql(c, recentClosedSince), band, today);
+      const stmt = c.env.DB.prepare(sql);
+      return { ok: await (binds.length ? stmt.bind(...binds) : stmt).all<AssrBoardUnionRow>() } as const;
     } catch (e) { return { err: e } as const; }
   })();
 

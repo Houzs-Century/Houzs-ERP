@@ -10,9 +10,10 @@ const NONE = { finance: false, productCost: false, pay: false, priceRules: false
 
 describe("security 5: an escaped path cannot reach a blocked module", () => {
   it("decodes before the blocklist, and refuses escapes that hide letters, dots or slashes", () => {
-    expect(classifyPath("/api/%61gents").ok).toBe(false);
-    expect(classifyPath("/api/agents").ok).toBe(false);
-    expect(classifyPath("/api/agents/run").ok).toBe(false);
+    expect(classifyPath("/api/%6dail-center").ok).toBe(false);
+    expect(classifyPath("/api/mail-center").ok).toBe(false);
+    expect(classifyPath("/api/mail-center/threads").ok).toBe(false);
+    expect(classifyPath("/api/%61ssistant/conversations").ok).toBe(false);
     expect(classifyPath("/api/scm/%2e%2e/auth").ok).toBe(false);
     expect(classifyPath("/api/scm/sales-orders%").ok).toBe(false);
     expect(classifyPath("/api/scm/sales-orders/%25").ok).toBe(false);

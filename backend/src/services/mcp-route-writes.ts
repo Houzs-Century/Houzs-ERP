@@ -258,6 +258,34 @@ function keptKeyChanged(route: CatalogRoute, before: unknown, body: unknown): st
   return null;
 }
 
+function mapPaths(v: unknown, depth: number, at: string, out: string[]): void {
+  if (depth === 0 || !v || typeof v !== "object" || Array.isArray(v)) return;
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (depth === 1 && (x === 0 || x === null)) continue;
+    out.push(`${at}.${k}`);
+    mapPaths(x, depth - 1, `${at}.${k}`, out);
+  }
+}
+
+function droppedMapKey(route: CatalogRoute, before: unknown, body: unknown): string | null {
+  const keep = route.keepMapKeys;
+  if (!keep) return null;
+  const was = before && typeof before === "object" && !Array.isArray(before) ? (before as Record<string, unknown>) : null;
+  const sent = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  for (const [key, depth] of Object.entries(keep)) {
+    if (sent[key] === undefined) continue;
+    if (!was || !(key in was)) return `${key}: the current figures could not be read, so the AI cannot check that none is removed. Do it in the ERP.`;
+    const had: string[] = [];
+    const now: string[] = [];
+    mapPaths(was[key], depth, key, had);
+    mapPaths(sent[key], depth, key, now);
+    const sentSet = new Set(now);
+    const gone = had.filter((k) => !sentSet.has(k));
+    if (gone.length) return `This would remove ${gone.slice(0, 6).join(", ")}${gone.length > 6 ? `, and ${gone.length - 6} more` : ""}: the AI must send every existing entry, and a 0 or empty figure removes the line. Remove entries in the ERP.`;
+  }
+  return null;
+}
+
 /**
  * Whole-list replacement (review 2026-12-15): a route that replaces a record's child rows may not drop existing ones
  * through the AI. Every list in the body, at any depth, must be one the route's reviewed listKeys compares against the
@@ -266,6 +294,8 @@ function keptKeyChanged(route: CatalogRoute, before: unknown, body: unknown): st
 export function droppedRows(route: CatalogRoute, before: unknown, body: unknown, params: Record<string, string> = {}): string | null {
   const changed = keptKeyChanged(route, before, body);
   if (changed) return changed;
+  const lostKey = droppedMapKey(route, before, body);
+  if (lostKey) return lostKey;
   if (route.review && LIST_REVIEWS.has(route.review)) return null;
   const lists: Array<{ at: string; list: unknown[] }> = [];
   listsIn(body, "", lists);
@@ -566,7 +596,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const beforePath = req.beforePath ?? beforePathFor(route, params);
   const hasParams = Object.keys(params).length > 0;
   let before: unknown = null;
-  if (hasParams) {
+  if (hasParams || ((route.keepMapKeys || route.replacesRows) && beforePath)) {
     if (!beforePath) return fail(`This route has no page the AI can read first, so it cannot check the record is yours to change (${route.method} ${route.path}). Do it in the ERP.`, 409, "no before-reader", target);
     const r = await deps.read(beforePath, req.company);
     if (!r.ok) {
@@ -710,7 +740,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     before = r.value;
     const moved = staleFields(was, staleFingerprint(before, body));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
-  } else if ((route.replacesRows || route.review || route.keepAsBefore || sendsFor(route, body).length) && beforePath) {
+  } else if ((route.replacesRows || route.review || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length) && beforePath) {
     const r = await deps.read(beforePath, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;

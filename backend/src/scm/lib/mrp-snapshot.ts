@@ -23,17 +23,47 @@ export function isDefaultMrpView(
   return catFilter === null && whFilter === null && includeUndated === false;
 }
 
+/** The page snapshot's body in R2, tagged like the list one. Supabase egress,
+    Dec 2026: the MRP page downloaded this ~142 KB body 3,560 times a day. */
+export function mrpSnapshotR2Key(companyId: number): string {
+  return `mrp-snapshot/${companyId}.json`;
+}
+
+/**
+ * The stored page snapshot. Reads only `computed_at` from Supabase, then the
+ * body from R2 when R2 holds the body of that same row; otherwise the full row,
+ * which it then writes to R2 so the next reader pays nothing. The cron's
+ * unchanged-touch moves `computed_at` without moving the R2 tag, so the first
+ * read after a touch re-fills — one full read a touch, not one a request.
+ */
 export async function readMrpSnapshot(
   sb: Sb,
+  bucket: R2Bucket | null,
   companyId: number | null | undefined,
 ): Promise<{ result: MrpResult; computedAt: string } | null> {
   if (companyId == null) return null;
+  const key = mrpSnapshotR2Key(companyId);
+  const computedAt = await readMrpComputedAt(sb, companyId);
+  if (computedAt == null) return null;
+  const fromR2 = await readSnapshotBodyFromR2(bucket, key, computedAt);
+  if (fromR2) return { result: fromR2, computedAt };
   const { data, error } = await sb.from('mrp_snapshots')
     .select('result, computed_at')
     .eq('company_id', companyId)
     .maybeSingle();
   if (error || !data) return null;
-  return { result: data.result as MrpResult, computedAt: data.computed_at as string };
+  const row = { result: data.result as MrpResult, computedAt: data.computed_at as string };
+  await writeSnapshotBodyToR2(bucket, key, JSON.stringify(row.result), row.computedAt);
+  return row;
+}
+
+export async function readMrpComputedAt(sb: Sb, companyId: number): Promise<string | null> {
+  const { data, error } = await sb.from('mrp_snapshots')
+    .select('computed_at')
+    .eq('company_id', companyId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data.computed_at as string;
 }
 
 /**
@@ -68,10 +98,10 @@ export function listMrpSnapshotR2Key(companyId: number): string {
   return `mrp-list-snapshot/${companyId}.json`;
 }
 
-async function readListMrpBodyFromR2(bucket: R2Bucket | null, companyId: number, computedAt: string): Promise<MrpResult | null> {
+async function readSnapshotBodyFromR2(bucket: R2Bucket | null, key: string, computedAt: string): Promise<MrpResult | null> {
   if (!bucket) return null;
   try {
-    const obj = await bucket.get(listMrpSnapshotR2Key(companyId));
+    const obj = await bucket.get(key);
     const bodyAt = obj?.customMetadata?.computedAt;
     if (!obj || !bodyAt || Date.parse(bodyAt) !== Date.parse(computedAt)) return null;
     return await obj.json<MrpResult>();
@@ -80,13 +110,13 @@ async function readListMrpBodyFromR2(bucket: R2Bucket | null, companyId: number,
   }
 }
 
-async function writeListMrpBodyToR2(bucket: R2Bucket | null, companyId: number, body: string | ArrayBuffer, computedAtIso: string): Promise<void> {
+async function writeSnapshotBodyToR2(bucket: R2Bucket | null, key: string, body: string | ArrayBuffer, computedAtIso: string): Promise<void> {
   if (!bucket) return;
   try {
-    await bucket.put(listMrpSnapshotR2Key(companyId), body, { customMetadata: { computedAt: computedAtIso } });
+    await bucket.put(key, body, { customMetadata: { computedAt: computedAtIso } });
   } catch (e) {
     // eslint-disable-next-line no-console -- readers fall back to the Supabase body; the log says why
-    console.error(`[mrp-list-snapshot] r2 put company=${companyId}`, e);
+    console.error(`[mrp-snapshot] r2 put ${key}`, e);
   }
 }
 
@@ -107,7 +137,7 @@ export async function readListMrpSnapshot(
     computedAt = await readListMrpComputedAt(sb, companyId);
     if (computedAt == null) return null;
   }
-  const fromR2 = await readListMrpBodyFromR2(bucket, companyId, computedAt);
+  const fromR2 = await readSnapshotBodyFromR2(bucket, listMrpSnapshotR2Key(companyId), computedAt);
   if (fromR2) return { result: fromR2, computedAt };
   const { data, error } = await sb.from('mrp_list_snapshots')
     .select('result, computed_at')
@@ -138,7 +168,7 @@ export async function storeListMrpSnapshot(
     { onConflict: 'company_id' },
   );
   if (error) throw new Error(`mrp_list_snapshot upsert failed: ${error.message}`);
-  await writeListMrpBodyToR2(bucket, companyId, JSON.stringify(result), computedAtIso);
+  await writeSnapshotBodyToR2(bucket, listMrpSnapshotR2Key(companyId), JSON.stringify(result), computedAtIso);
 }
 
 export async function refreshListMrpSnapshot(
@@ -211,7 +241,20 @@ export async function touchListSnapshot(sb: Sb, bucket: R2Bucket | null, company
   return touchSnapshot(sb, 'mrp_list_snapshots', companyId, nowIso, copiedFrom);
 }
 
-export const MRP_CHANGE_GATE_KEY = 'cron-gate:mrp-snapshot:v1';
+export const MRP_CHANGE_GATE_KEY = 'cron-gate:mrp-snapshot:v2';
+
+/** The scm tables computeMrp's default view is built from (routes/mrp.ts and the loaders it calls in
+    lib/mrp-delivered.ts, lib/mrp-pco-incoming.ts, lib/unowned-incoming-cover.ts, lib/dead-stock-tags.ts,
+    lib/hard-bound-batch-binding.ts), embeds included. A write to any other table leaves the result as it
+    was, so the gate does not count it. */
+export const MRP_GATE_TABLES: readonly string[] = [
+  'mfg_sales_orders', 'mfg_sales_order_items', 'delivery_orders', 'delivery_order_items',
+  'purchase_orders', 'purchase_order_items', 'purchase_order_item_allocations',
+  'purchase_consignment_orders', 'purchase_consignment_order_items',
+  'grns', 'grn_items', 'inventory_balances', 'inventory_lots',
+  'mfg_products', 'suppliers', 'warehouses', 'warehouse_racks', 'state_warehouse_mappings',
+  'mrp_category_lead_times', 'mrp_supplier_category_lead_times', 'fabric_trackings', 'dead_stock_tags',
+];
 
 /**
  * Refresh every live company's two stored MRP snapshots (page + list) — the scheduled (cron-cadence.ts)
@@ -221,7 +264,8 @@ export const MRP_CHANGE_GATE_KEY = 'cron-gate:mrp-snapshot:v1';
  * whole job is fire-and-forget (`ctx.waitUntil`) so a slow run never stalls the
  * cron slot. `nowIso` is injected by the caller.
  *
- * When no scm row and no lead buffer changed since the last full run (and that
+ * When no row of a table the plan is built from (MRP_GATE_TABLES) and no lead
+ * buffer changed since the last full run (and that
  * run is under an hour old), the stored results are still right: only their
  * time moves to now, so the lists keep reading them (LIST_MRP_MAX_AGE_MS) with no MRP
  * reads. Supabase egress, 2 Dec 2026: this job read millions of rows a night.
@@ -242,7 +286,7 @@ export async function refreshAllMrpSnapshots(env: Env, nowIso: string, today: st
       refresh: (companyId: number, sharedReads: MrpSharedReads) => refreshListMrpSnapshot(sb, bucket, companyId, leadBuffers, nowIso, sharedReads),
     },
   ];
-  await refreshUnlessUnchanged(env, MRP_CHANGE_GATE_KEY, `${today}|${JSON.stringify(leadBuffers)}`, async (unchanged) => {
+  await refreshUnlessUnchanged(env, MRP_CHANGE_GATE_KEY, MRP_GATE_TABLES, `${today}|${JSON.stringify(leadBuffers)}`, async (unchanged) => {
     let allOk = true;
     for (const companyId of MRP_REFRESH_COMPANY_IDS) {
       const sharedReads: MrpSharedReads = new Map();

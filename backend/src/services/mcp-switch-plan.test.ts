@@ -69,12 +69,12 @@ function appAs(user: Record<string, unknown>, db: Env["DB"], sessionOrigin?: str
 }
 
 describe("AI permissions: one list of switches (switch plan)", () => {
-  it("lists every catalog module with changes plus the named-action rows; accounting has only high-risk changes", () => {
+  it("lists every catalog module with changes plus the named-action rows; accounting has only high-risk changes but the line-account suggestion", () => {
     const mods = catalogModules();
     expect(mods.length).toBeGreaterThan(5);
     expect(mods.every((m) => m.normal + m.high > 0)).toBe(true);
     const acc = mods.find((m) => m.module === "accounting");
-    expect(acc?.normal).toBe(0);
+    expect(acc?.normal, "only the line-account suggestion, which writes nothing (audit 2026-12-17)").toBe(1);
     expect(acc?.high).toBeGreaterThan(0);
     expect(planModules().map((m) => m.module)).toEqual(expect.arrayContaining(["@mail-reply", "@notes"]));
   });

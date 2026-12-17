@@ -7,11 +7,13 @@
      flight on this screen is left out: the edit's own row refresh lands its
      truth (Hookka ERP: a poll overwrote a value the user had just saved).
    - Every BOARD_FULL_REREAD_MS of visible time, re-read every loaded band. A
-     service case / DP job / project change (`others`) waits for that re-read.
+     service case / DP job / project change (`others`) re-reads it sooner, once
+     OTHERS_REREAD_MS has passed since the last full re-read (egress 2026-12-16:
+     the 5 min clock re-read ~575 boards a day, 4.1 GB).
    - Re-read every band when: the MYT date changes (days_left and Overdue count
      from today); the change feed answers `full`; the tab comes back after more
      than HIDDEN_REREAD_AFTER_MS hidden; the user presses Refresh.
-   - A re-read nobody on this tab asked for (the 5 min clock, the date change,
+   - A re-read nobody on this tab asked for (the clocks, the date change,
      `full`, a counts difference, another tab's write) waits a random 0 to
      FULL_REREAD_SPREAD_MS first. Those triggers reach every open tab within the
      same 30 s, and their reads used to land on the server together (production
@@ -35,8 +37,10 @@ import { loadedBoardCounts, runBoardRequest, COUNTS_PRIORITY } from './delivery-
 import type { PlanningCounts } from './delivery-planning-queries';
 
 export const CHANGE_POLL_MS = 30_000;
-/** The full re-read of every loaded band. One place to change it (3 or 2 minutes later). */
-export const BOARD_FULL_REREAD_MS = 5 * 60_000;
+/** The full re-read of every loaded band. One place to change it (5 * 60_000 was the schedule until 2026-12-16). */
+export const BOARD_FULL_REREAD_MS = 30 * 60_000;
+/** The soonest a service case / DP job / project change re-reads every band after the last full re-read. */
+export const OTHERS_REREAD_MS = 5 * 60_000;
 /** Hidden longer than this, the board re-reads in full when shown again. */
 export const HIDDEN_REREAD_AFTER_MS = 10 * 60_000;
 /** The counts_only safety net. */
@@ -87,6 +91,7 @@ export function createBoardRefresher(d: BoardRefreshDeps) {
   let nudgeAgain = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   let lastFullAt = d.now();
+  let othersSeen = false;
   let lastCountsAt = d.now();
   let day = d.today();
   let hiddenAt: number | null = null;
@@ -94,13 +99,13 @@ export function createBoardRefresher(d: BoardRefreshDeps) {
 
   const full = () => {
     if (spreadTimer) { clearTimeout(spreadTimer); spreadTimer = null; }
-    lastFullAt = d.now(); day = d.today(); d.fullReread();
+    lastFullAt = d.now(); day = d.today(); othersSeen = false; d.fullReread();
   };
   const spreadFull = () => {
     if (spreadTimer) return;
     const wait = d.spreadMs();
     if (wait <= 0) { full(); return; }
-    lastFullAt = d.now(); day = d.today();
+    lastFullAt = d.now(); day = d.today(); othersSeen = false;
     spreadTimer = setTimeout(() => {
       spreadTimer = null;
       if (!d.visible()) { lastFullAt = Number.NEGATIVE_INFINITY; return; }
@@ -116,7 +121,7 @@ export function createBoardRefresher(d: BoardRefreshDeps) {
       if (cursor == null) cursor = Math.max(0, ch.cursor - FIRST_CURSOR_OVERLAP);
       else {
         cursor = ch.cursor;
-        if (ch.full) spreadFull(); else d.feed.rows(ch);
+        if (ch.full) spreadFull(); else { d.feed.rows(ch); if (ch.others) othersSeen = true; }
       }
     } catch {
     } finally {
@@ -156,7 +161,8 @@ export function createBoardRefresher(d: BoardRefreshDeps) {
   const tick = () => {
     if (!d.visible()) return;
     const now = d.now();
-    if (d.today() !== day || now - lastFullAt >= BOARD_FULL_REREAD_MS) spreadFull();
+    const since = now - lastFullAt;
+    if (d.today() !== day || since >= BOARD_FULL_REREAD_MS || (othersSeen && since >= OTHERS_REREAD_MS)) spreadFull();
     else if (d.counts && now - lastCountsAt >= COUNTS_CHECK_MS) void runCounts();
     void runFeed();
   };
