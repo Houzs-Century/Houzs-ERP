@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { scmListReturnTo } from "../../lib/scmListReturn";
 import { siCreditNotesSen, siSettledSen, siOutstandingSen } from "../../vendor/scm/lib/si-outstanding";
+import { siCancelPrompt } from "../../vendor/scm/lib/sales-invoice-cancel";
 import {
   ArrowLeft,
   History,
@@ -667,14 +668,7 @@ export function SalesInvoiceDetailV2() {
   };
   const doCancel = async () => {
     if (!salesInvoice) return;
-    if (
-      await askConfirm({
-        title: `Cancel invoice ${salesInvoice.invoice_number}?`,
-        body: "This reverses any posted revenue via a contra JE. You can reopen it later.",
-        confirmLabel: "Cancel invoice",
-        danger: true,
-      })
-    ) {
+    if (await askConfirm({ ...siCancelPrompt(salesInvoice.invoice_number), danger: true })) {
       updateStatus.mutate({ id: salesInvoice.id, status: "CANCELLED" });
     }
   };

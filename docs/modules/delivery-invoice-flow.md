@@ -32,6 +32,7 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 - One decision per report; a second answers 409 `already_settled`. `resolution` is `counted`, `rescheduled` or `case_closed`, always with `resolved_at` (CHECK).
 - Count as delivered: the DO is marked DELIVERED through the one status writer (stock, SO sync, its refusals) and dated the day the driver reported (MYT); a DO the office already marked delivered keeps its status and its own day. Then the order's invoice runs. A cancelled DO is refused (use Reschedule). On an after-delivery report it only marks it handled.
 - Open service case: opens the New Service Case form filled from the report and writes nothing; only Create Case opens the case (`docs/modules/service-case.md`). The Problem stays held. Completing the case (`services/assr.ts` stage → completed) counts it delivered the same way, and the invoice is dated the completion day. Operation may still Count as delivered before that.
+- Undo delivered on a DO whose Problem was counted or case-closed clears that decision (`reopenCountedProblems`): the report waits for Operation again, so the next delivery neither counts without a photo nor takes the old case's date. A Problem whose case is already closed shows as to decide.
 - Reschedule: the DO is cancelled first through its own route (reason, stock back), then the report is marked rescheduled. No invoice; open a new DO from the order. Refused on an after-delivery report and on a DO not cancelled yet.
 
 ## The invoice rule (`scm/lib/delivery-invoice-flow.ts`, run by `delivery-invoice-run.ts`)
@@ -40,6 +41,7 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 - The order is invoiced when every live priced line (not cancelled, qty above 0, total above RM 0) is covered by counting deliveries, net of returns. RM 0 lines never hold it; an order free throughout needs every line.
 - One invoice per order, built from the counting deliveries not on an invoice yet (`si-from-do.ts`), dated the latest of their days, raised only when that day is on or after the start day. A delivery already on an invoice is never billed again (a gift sent later raises no RM 0 invoice).
 - Runs after every event that can complete an order: Delivered, photos added later, Count as delivered, a case completed, the order turning DELIVERED, and the daily catch-up (10:00 MYT, `sweepDeliveryInvoices`, deliveries since the start day). Best-effort: a delivery never fails because of its invoice; a failure is logged and the next event or the catch-up retries.
+- An invoice a person cancelled is not raised again by itself (`leftToFinance`, status `invoice_cancelled`): when a delivery to bill was on a cancelled invoice and the cancel came after the goods arrived (or after Operation settled its Problem), the order waits for Finance, who reopens the invoice or uses Transfer to Sales Invoice. It is raised again only when that delivery was undone and delivered again, or a new delivery brings a priced line (one invoice for both). The cancel time is the invoice's CANCEL row in `entity_audit_log`, its `updated_at` when that row is missing. Finance → Not yet billed tags such deliveries "Invoice cancelled" (`?age=cancelled`).
 
 ## Returns raise their credit note (`scm/lib/return-auto-credit.ts`)
 
@@ -47,6 +49,7 @@ The whole flow is behind a per-company switch with a start day, off until the ow
 - For a return dated on or after the start day, the goods it brings back that an issued invoice billed get a credit note at what that invoice charged (`cn-from-return.ts` pricing), dated the return day, posted and knocked off that invoice. What the invoice no longer owes stays with the customer for the order's next invoice.
 - Only units no live note credits yet: Finance may raise the note by hand earlier, and the run then has nothing left; a second run never stacks. Before the start day, or past the 60-day look-back, Finance raises it by hand as before ("Awaiting credit note" on the return).
 - The note then holds the return (`dr_credit_noted`): to cancel the return or cut a credited line, cancel the credit note first.
+- Once a credit note raised from a return is cancelled (by the run or by hand), the run leaves that return to Finance (status `note_cancelled`); the return and the cancel question say so.
 
 ## Gotchas
 
