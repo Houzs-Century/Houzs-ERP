@@ -52,7 +52,7 @@
 
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID, variantTrackedCompany } from './binding-mode';
-import { canonicalVariantKey, computeVariantKey, isServiceLine, stockClaimKey, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, isServiceLine, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
 import { summariseReadiness } from './so-readiness';
 import { loadSofaBatchStock, findCoveringBatch, claimSofaBatch, type SofaBatchStock } from './sofa-set-coverage';
 import { bindHouzsSofaSets, type SofaSetBind } from './houzs-sofa-set-binding';
@@ -71,7 +71,7 @@ import { pgrestIn } from './pgrest-in-list';
 import { timed } from '../../lib/step-timing';
 import { isDocumentHeld } from './document-hold';
 import { resolveLineWarehouseId, type SoWarehouseMasters } from './so-warehouse';
-import { customerContacted } from './contacted-orders';
+import { contactedClaimKey, contactedHoldsStock, queueDateOf } from './contacted-orders';
 import { bindHardBoundBatches, batchColumnTarget, heldQtyOf, loadHardBoundBatchInputs, type BatchBind, type HardBoundBatchInputs } from './hard-bound-batch-binding';
 import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
 import { loadDsAllocInfo } from './dead-stock-tags';
@@ -565,7 +565,7 @@ async function runSoStockAllocation(
     const draftDoLines = await loadDraftDoLineIds(sb, [...new Set(orders.map((o) => Number(o.company_id ?? 0)).filter((co) => co > 0))]);
     const rankDate = (docNo: string, lineIds: readonly string[]): string => {
       const o = orderByDoc.get(docNo);
-      return o ? stockClaimKey(o, jumpUntil, lineIds.some((id) => draftDoLines.has(id))) ?? '' : '';
+      return o ? contactedClaimKey(companyByDoc.get(docNo) ?? null, o, jumpUntil, lineIds.some((id) => draftDoLines.has(id))) ?? '' : '';
     };
     const stampKey = (v: unknown): string =>
       v instanceof Date ? v.toISOString() : String(v ?? '');
@@ -615,7 +615,7 @@ async function runSoStockAllocation(
     const hardBound = (n: { doc_no: string; group: string | null; item_code: string }): boolean =>
       isBoundLineForCompany(companyByDoc.get(n.doc_no) ?? null, n.group, n.item_code);
     const contactedDoc = (docNo: string): boolean =>
-      customerContacted(companyByDoc.get(docNo) ?? null, orderByDoc.get(docNo)?.delivery_message_status ?? null);
+      contactedHoldsStock(companyByDoc.get(docNo) ?? null, orderByDoc.get(docNo)?.delivery_message_status ?? null, queueDateOf(orderByDoc.get(docNo)), jumpUntil);
     const boundNeeds = needs.filter((n) => isHardBoundLine(n.group, n.item_code));
     const c2BoundIds = new Set([
       ...boundNeeds.filter((n) => !hardBound(n)).map((n) => n.id),
