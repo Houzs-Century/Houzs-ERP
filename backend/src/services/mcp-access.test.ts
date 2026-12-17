@@ -105,6 +105,14 @@ describe("money fields by the ERP's own cohorts", () => {
     expect([...removed].sort()).toEqual(["contractor_cost", "cost_notes", "marginPct", "unitCostSen"]);
   });
 
+  it("a delivery load plan's SO selling value (soValueSen) is not cost: a warehouse login still sees it", async () => {
+    const { redactMoney } = await import("./mcp-access");
+    const plan = { region: "ZZTEST", soValueSen: 300000, customers: [{ debtorName: "ZZTEST Customer", soValueSen: 300000, sos: [{ docNo: "ZZTEST-SO-1", soValueSen: 300000 }] }] };
+    const { value, removed } = redactMoney(plan, { finance: false, productCost: false, pay: false, priceRules: false });
+    expect(value).toEqual(plan);
+    expect(removed.size).toBe(0);
+  });
+
   it("Purchasing (product cost) sees unit cost but not margin or project cost", async () => {
     const { redactMoney, HIDDEN_MONEY } = await import("./mcp-access");
     const { value } = redactMoney({ unitCostSen: 60, costPriceSen: 50, grossProfitSen: 9, fin_total_cost: 3 }, { finance: false, productCost: true, pay: true, priceRules: true });

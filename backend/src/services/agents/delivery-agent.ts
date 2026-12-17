@@ -363,12 +363,12 @@ async function generateDeliveryProposalsCore(
         debtorName: group[0]!.debtorName,
         state: group[0]!.customerState,
         soCount: group.length,
-        valueSen: group.reduce((sum, x) => sum + x.localTotalSen, 0),
+        soValueSen: group.reduce((sum, x) => sum + x.localTotalSen, 0),
         sos: group.map((x) => ({
           docNo: x.docNo,
           effectiveDeliveryDate: x.effectiveDeliveryDate,
           daysLeft: x.daysLeft,
-          valueSen: x.localTotalSen,
+          soValueSen: x.localTotalSen,
         })),
       }))
       .sort((a, b) => {
@@ -387,7 +387,7 @@ async function generateDeliveryProposalsCore(
         date: snapshot.today,
         soCount: sos.length,
         customerCount: customers.length,
-        valueSen,
+        soValueSen: valueSen,
         customers,
       },
       summary:
