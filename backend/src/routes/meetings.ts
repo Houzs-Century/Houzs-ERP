@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import type { Env } from "../types";
 import type { AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
-import { checkRateLimit, clientIp } from "../middleware/rateLimit";
+import { checkRateLimit, visitorIp } from "../middleware/rateLimit";
 import { defaultCompanyCodeForHost } from "../middleware/companyContext";
 import { sendMeetingMail } from "../services/meetingMail";
 
@@ -295,7 +295,7 @@ function guestHub(c: Ctx): Hub | Response {
 }
 
 async function guestLimit(c: Ctx, bucket: string, max: number): Promise<Response | null> {
-  return checkRateLimit(c, `meetings-${bucket}`, clientIp(c), max, 900);
+  return checkRateLimit(c, `meetings-${bucket}`, visitorIp(c), max, 900);
 }
 
 publicMeetings.get("/links/:code", async (c) => {

@@ -23,7 +23,7 @@ export function QuickViewShell({
   ariaLabel: string;
   docNo: string;
   docLabel: string;
-  statusLabel: string;
+  statusLabel: string | null;
   statusTone: DrawerTone;
   onOpenFull: () => void;
   footer: ReactNode;
@@ -53,7 +53,7 @@ export function QuickViewShell({
             >
               Open full page <ExternalLink size={12} />
             </button>
-            <Badge tone={statusTone} variant="solid" size="xs">{statusLabel}</Badge>
+            {statusLabel !== null && <Badge tone={statusTone} variant="solid" size="xs">{statusLabel}</Badge>}
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-5">{children}</div>

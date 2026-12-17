@@ -12,6 +12,7 @@
 import { buildBrief, type BriefRead } from "./mcp-brief";
 import { FAQ_INSTRUCTIONS, FAQ_TOOL_NAMES, FAQ_TOOLS, runFaqTool } from "./mcp-faq";
 import { filePart, partArg, type FileItem } from "./mcp-file-parts";
+import { hiddenFamilies, maskedKeysIn, maskHiddenMoney } from "./mcp-masked-money";
 import { myToday } from "./mcp-quick";
 import { summariseAfterSales, summariseAttendance } from "./mcp-quick2";
 import { PERIOD_TOOL_SCHEMA, ROUND4_INSTRUCTIONS, ROUND4_TOOL_NAMES, ROUND4_TOOLS, runRound4Tool } from "./mcp-round4";
@@ -303,7 +304,30 @@ async function exportExcel(ctx: R3Ctx, args: Obj): Promise<R3Outcome> {
 }
 
 /** Run one round-3 tool. */
+/** A quick answer as the person sees it: a money field their role may not see prints "hidden (no access)" in the answer too, never 0 or a partial total. */
 export async function runRound3Tool(ctx: R3Ctx, name: string, args: Obj): Promise<R3Outcome> {
+  const masked = new Set<string>();
+  const read: R3Ctx["read"] = async (path, query) => {
+    const r = await ctx.read(path, query);
+    if (r.ok) maskedKeysIn(r.value, masked);
+    return r;
+  };
+  const o = await runRound3ToolAsIs({ ...ctx, read }, name, args);
+  const families = hiddenFamilies(masked);
+  const first = o.result.content[0] as { type: "text"; text: string } | undefined;
+  if (!families.length || o.result.isError || o.result.content.length !== 1 || !first) return o;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(first.text);
+  } catch {
+    return o;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return o;
+  const m = maskHiddenMoney(parsed as Obj, families);
+  return m.masked ? { ...o, result: { ...o.result, content: [{ ...first, text: JSON.stringify(m.value) }] } } : o;
+}
+
+async function runRound3ToolAsIs(ctx: R3Ctx, name: string, args: Obj): Promise<R3Outcome> {
   switch (name) {
     case "after_sales_summary":
       return afterSales(ctx);

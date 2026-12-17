@@ -1,4 +1,5 @@
 import { assrStageLabel } from "../scm/shared/assr-stage-labels";
+import { HIDDEN_MONEY } from "./mcp-access";
 import { DO_ARRIVED_STATES } from "../scm/shared/do-shipped-states";
 import { poDueDate } from "./mcp-brief";
 import { summariseAging, summariseUnbilled } from "./mcp-faq";
@@ -14,7 +15,7 @@ const num = (v: unknown): number => {
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
 const arr = (v: unknown): Obj[] => (Array.isArray(v) ? (v as unknown[]).map(obj) : []);
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v === null || v === undefined ? "" : String(v));
-const has = (o: Obj, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== null && o[k] !== undefined;
+const has = (o: Obj, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== null && o[k] !== undefined && o[k] !== HIDDEN_MONEY;
 const enc = encodeURIComponent;
 const trim = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const inRange = (d: string, r: Range): boolean => !!d && d >= r.from && d <= r.to;

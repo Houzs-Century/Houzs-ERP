@@ -246,11 +246,19 @@
   },
   "PUT /api/pos-admin/events/:projectId": {
    "tier": "never",
-   "reason": "POS event setup: replaces the event's cashiers, items and prices (review 2026-12-15)"
+   "reason": "POS event setup: its cashier list decides who may sign in to the tills with a PIN; cashier PIN logins stay in the ERP"
   },
   "PUT /api/pos-admin/settings/:group": {
-   "tier": "never",
-   "reason": "POS device and receipt settings (review 2026-12-15)"
+   "tier": "high",
+   "reason": "POS receipt, printer and general settings for every till (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "value"
+   ],
+   "types": {
+    "value": "object"
+   },
+   "before": "/api/pos-admin/settings",
+   "review": "pos-settings"
   },
   "PATCH /api/fleet-maintenance/off-road/:windowId/end": {
    "tier": "never",
@@ -355,14 +363,18 @@
    "reason": "deletes the month's imported trip rows before inserting the new ones (review 2026-12-15)"
   },
   "PUT /api/mail-center/scope-departments": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "never",
+   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)"
   },
   "PATCH /api/pos-admin/cashiers/:id": {
    "tier": "never",
    "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
   },
   "POST /api/pos-admin/cashiers": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "never",
+   "reason": "a POS cashier is a login with a PIN: no account creation through the AI (review 2026-12-17)"
   },
   "PATCH /api/sales/entries/:id": {
    "replacesRows": true,
@@ -469,14 +481,41 @@
    "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)"
   },
   "PUT /api/scm/accounting/forecast": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "high",
+   "reason": "money: the P&L forecast grid (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "months",
+    "suppliers"
+   ],
+   "types": {
+    "months": "object",
+    "suppliers": "object"
+   },
+   "before": "/api/scm/accounting/forecast",
+   "keepMapKeys": {
+    "months": 2,
+    "suppliers": 3
+   }
   },
   "PUT /api/scm/accounting/forecast/performance": {
    "tier": "never",
    "reason": "the handler hard-deletes on this body (a null cell takes the typed figure off): a delete under another name"
   },
   "PUT /api/scm/accounting/reports/cash-flow-forecast/inputs": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "high",
+   "reason": "money: the cash-flow forecast inputs (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "months"
+   ],
+   "types": {
+    "months": "object"
+   },
+   "before": "/api/scm/accounting/reports/cash-flow-forecast/inputs",
+   "keepMapKeys": {
+    "months": 2
+   }
   },
   "PUT /api/scm/accounting/reports/receipts-payments/opening-bills/place": {
    "replacesRows": true,
@@ -550,7 +589,13 @@
    "replacesRows": true,
    "newLists": [
     "photoKeys"
-   ]
+   ],
+   "refuseKeys": [
+    "photoKeys"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)",
+   "tier": "never",
+   "reason": "marking a delivery done is proof of delivery: a person does it in the app, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/scm/grns/:id/items/:itemId": {
    "replacesRows": true,
@@ -765,8 +810,24 @@
    }
   },
   "PUT /api/scm/accounting/opening/accounts": {
-   "tier": "never",
-   "reason": "replaces every opening-balance line people typed, with no reader to check none is dropped (re-review 2026-12-15)"
+   "tier": "high",
+   "reason": "money: re-posts the opening balances (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "lines"
+   ],
+   "types": {
+    "lines": "array"
+   },
+   "before": "/api/scm/accounting/opening",
+   "replacesRows": true,
+   "listKeys": {
+    "lines": {
+     "from": "accounts",
+     "match": {
+      "code": "code"
+     }
+    }
+   }
   },
   "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap-sofa": {
    "tier": "never",
@@ -1196,7 +1257,11 @@
     "note",
     "photoKeys",
     "reattemptDate"
-   ]
+   ],
+   "refuseKeys": [
+    "photoKeys"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "POST /api/scm/grns": {
    "body": [
@@ -1820,7 +1885,7 @@
   },
   "PATCH /api/meetings/rooms/:id": {
    "tier": "never",
-   "reason": "replaces the whole room: keys left out reset and every closed date is deleted, and there is no by-id reader to compare against"
+   "reason": "effectively a delete: it replaces the whole room, keys left out reset and every closed date is deleted, and no by-id reader can compare"
   },
   "POST /api/scm/po-amendments": {
    "body": [
@@ -1841,8 +1906,8 @@
    ]
   },
   "POST /api/users/invite": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "a new account with a role: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "department_id",
     "email",
@@ -1858,22 +1923,22 @@
    ]
   },
   "POST /api/users/invitations/:id/resend": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "an account invite: no account creation or invites through the AI (owner rule, review 2026-12-17)",
    "body": [],
    "before": "/api/users/invitations",
    "review": "invite-resend"
   },
   "POST /api/users/:id/resend-invite": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "an account invite: no account creation or invites through the AI (owner rule, review 2026-12-17)",
    "body": [],
    "before": "/api/users",
    "review": "member-resend"
   },
   "PATCH /api/users/:id": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes; role and status only",
+   "tier": "never",
+   "reason": "a person's role and account status: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "role_id",
     "status",
@@ -1887,8 +1952,8 @@
    ]
   },
   "PUT /api/users/:id/brands": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "which brands a person can see: access, never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "brands"
    ],
@@ -1896,8 +1961,8 @@
    "review": "user-brands"
   },
   "PUT /api/users/:id/companies": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes; sets only which companies the member may open, within your own",
+   "tier": "never",
+   "reason": "which companies a person can see: access, never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "companies"
    ],
@@ -1908,8 +1973,8 @@
    ]
   },
   "POST /api/roles": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "roles and their permissions: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "description",
     "name",
@@ -1922,8 +1987,8 @@
    ]
   },
   "PATCH /api/roles/:id": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "roles and their permissions: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "description",
     "name",
@@ -1937,8 +2002,8 @@
    ]
   },
   "PATCH /api/roles/:id/page-access": {
-   "tier": "high",
-   "reason": "staff accounts (owner 2026-12-15): high, no grant beyond the approving person's own, the summary lists what changes",
+   "tier": "never",
+   "reason": "a role's page access: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "entries"
    ],
@@ -2235,18 +2300,26 @@
   "POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/add-photos": {
    "newLists": [
     "photoKeys"
-   ]
+   ],
+   "tier": "never",
+   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
   },
   "POST /api/scm/delivery-orders-mfg/:id/pod-photos": {
    "newLists": [
     "photoKeys"
-   ]
+   ],
+   "tier": "never",
+   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
   },
   "POST /api/fleet-maintenance/vehicles/:id/breakdowns": {
    "newLists": [
     "mediaRefs",
     "notifyUserIds"
-   ]
+   ],
+   "refuseKeys": [
+    "mediaRefs"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "POST /api/scm/credit-notes/:id/apply": {
    "newLists": [
@@ -2408,32 +2481,51 @@
    ]
   },
   "POST /api/scm/dead-stock/tags/:dsNo/allocate": {
-   "tier": "never",
-   "reason": "hand allocation of a DS piece to an SO line; may split a set through a stock transfer. Stock binding stays in the ERP"
+   "tier": "high",
+   "reason": "binds a dead-stock piece to a sales order line, and may split a set through a stock transfer (audit of 405e09a34, 2026-12-17)",
+   "types": {
+    "soItemId": "string",
+    "qty": "number",
+    "split": "boolean"
+   }
   },
   "POST /api/scm/dead-stock/tags/:dsNo/condition": {
-   "tier": "never",
-   "reason": "DS piece condition; DAMAGED takes it out of allocation. Stock decisions stay in the ERP"
+   "tier": "normal",
+   "types": {
+    "condition": "string",
+    "note": "string"
+   }
   },
   "POST /api/scm/dead-stock/tags/:dsNo/rack": {
-   "tier": "never",
-   "reason": "moves a DS piece on the rack ledger; warehouse staff do this in the ERP"
+   "tier": "normal",
+   "types": {
+    "rackId": "string|null"
+   }
   },
   "POST /api/scm/dead-stock/tags/:dsNo/release": {
-   "tier": "never",
-   "reason": "releases a hand-allocated DS piece back to dead stock; stock binding stays in the ERP"
+   "tier": "high",
+   "reason": "releases a hand-allocated dead-stock piece (audit of 405e09a34, 2026-12-17)"
   },
   "POST /api/scm/dead-stock/tags/:dsNo/return-to-supplier": {
-   "tier": "never",
-   "reason": "takes the DS number off through a relabel stock transfer for a purchase return; stock moves stay in the ERP"
+   "tier": "high",
+   "reason": "a relabel stock transfer for a purchase return (audit of 405e09a34, 2026-12-17)"
   },
   "POST /api/scm/dead-stock/tags/:dsNo/value": {
-   "tier": "never",
-   "reason": "revalues stock (lot cost plus a valuation movement); money and stock value stay in the ERP"
+   "tier": "high",
+   "reason": "money: revalues stock (lot cost and a valuation movement) (audit of 405e09a34, 2026-12-17)",
+   "types": {
+    "unitCostSen": "number",
+    "reason": "string"
+   }
   },
   "POST /api/scm/dead-stock/tags/printed": {
-   "tier": "never",
-   "reason": "stamps DS stickers as printed; printing happens in the ERP"
+   "tier": "normal",
+   "types": {
+    "dsNos": "array"
+   },
+   "inputLists": [
+    "dsNos"
+   ]
   },
   "POST /api/scm/acc-events/commission/close": {
    "body": [
@@ -3051,7 +3143,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/ap-invoices/print-bundle": {
    "body": [
@@ -3116,7 +3210,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/credit-notes/scan/enqueue": {
    "tier": "never",
@@ -3144,7 +3240,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/grns/:id/files": {
    "body": [
@@ -3156,7 +3254,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/purchase-invoices/:id/files": {
    "body": [
@@ -3168,7 +3268,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/purchase-returns/:id/files": {
    "body": [
@@ -3180,7 +3282,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/mfg-purchase-orders/bulk-supplier-date": {
    "body": [
@@ -3496,7 +3600,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/payment-requests/read-bill": {
    "tier": "never",
@@ -3570,7 +3676,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "PATCH /api/scm/payment-vouchers/:id/text": {
    "body": [
@@ -3664,7 +3772,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "PATCH /api/scm/purchase-consignment-receives/:id/cancel": {
    "body": [
@@ -4283,7 +4393,11 @@
     "attachmentKey": "string|null",
     "note": "string|null",
     "ref": "string"
-   }
+   },
+   "refuseKeys": [
+    "attachmentKey"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "POST /api/scm/so-handover/apply": {
    "body": [
@@ -5490,7 +5604,11 @@
     "resolved_notes": "string|null",
     "size": "string|null"
    },
-   "before": "/api/record-reads/project-defects/:defectId"
+   "before": "/api/record-reads/project-defects/:defectId",
+   "refuseKeys": [
+    "photo_r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/projects/event-types/:id": {
    "before": "/api/record-reads/project-event-types/:id"
@@ -5521,7 +5639,11 @@
     "occurred_at": "string|null",
     "r2_key": "string|null"
    },
-   "before": "/api/record-reads/project-finance-lines/:lineId"
+   "before": "/api/record-reads/project-finance-lines/:lineId",
+   "refuseKeys": [
+    "r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/projects/organizers/:id": {
    "before": "/api/record-reads/project-organizers/:id"
@@ -6363,7 +6485,14 @@
     "invoiceRefs",
     "photoRefs",
     "quoteRefs"
-   ]
+   ],
+   "refuseKeys": [
+    "invoiceRefs",
+    "photoRefs",
+    "quoteRefs",
+    "scanFileKey"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/fleet-maintenance/work-orders/:woId": {
    "body": [
@@ -6840,7 +6969,12 @@
     "compartments",
     "fabrics",
     "sizes"
-   ]
+   ],
+   "refuseKeys": [
+    "imgKey",
+    "thumbKey"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/scm/pwp-rules/:id": {
    "before": "/api/record-reads/pwp-rules/:id"
@@ -7153,6 +7287,287 @@
     "costSen": "integer|null"
    },
    "before": "/api/record-reads/order-cost-items/:itemId"
+  },
+  "POST /api/assr/:id{[0-9]+}/access": {
+   "tier": "never",
+   "reason": "grants a person access to a case: access, never through the AI (hard rule, review 2026-12-17)"
+  },
+  "POST /api/mail-center/access": {
+   "tier": "never",
+   "reason": "grants a person a mailbox: access, never through the AI (hard rule, review 2026-12-17)"
+  },
+  "PUT /api/mail-center/scope-level": {
+   "tier": "never",
+   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)"
+  },
+  "POST /api/projects/:id/team": {
+   "tier": "never",
+   "reason": "adds a person to a project team: membership, never through the AI (review 2026-12-17)"
+  },
+  "POST /api/mail-center/addresses": {
+   "tier": "never",
+   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)"
+  },
+  "PATCH /api/mail-center/addresses/:id": {
+   "tier": "never",
+   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)"
+  },
+  "POST /api/hr/employees/bulk-link": {
+   "tier": "never",
+   "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)"
+  },
+  "PATCH /api/scm/staff/by-user/:userId/showroom": {
+   "tier": "never",
+   "reason": "which showroom's data a staff login sees: access, never through the AI (round-2 review 2026-12-17)"
+  },
+  "POST /api/hr/employees/bulk-import": {
+   "tier": "never",
+   "reason": "a bulk HR import is not an AI task, and its rows bind logins to employees (accountEmail or userId): never through the AI (round-3 review 2026-12-17)"
+  },
+  "POST /api/scm/mfg-sales-orders": {
+   "tier": "high",
+   "reason": "creates a sales order (customer, lines and money): high, and only as a DRAFT the person confirms in the ERP (review 2026-12-17)",
+   "body": [
+    "address",
+    "asDraft",
+    "billToAddress",
+    "branding",
+    "buildingType",
+    "city",
+    "customerCountry",
+    "customerDeliveryDate",
+    "customerName",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "email",
+    "items",
+    "note",
+    "phone",
+    "postcode",
+    "processingDate",
+    "ref",
+    "salesLocation",
+    "salespersonId",
+    "soDate",
+    "venue",
+    "venueId"
+   ],
+   "types": {
+    "asDraft": "boolean",
+    "items": "array",
+    "customerName": "string",
+    "phone": "string",
+    "note": "string|null",
+    "customerSoNo": "string|null",
+    "ref": "string|null",
+    "soDate": "string",
+    "processingDate": "string|null",
+    "customerDeliveryDate": "string|null"
+   },
+   "requireBody": {
+    "asDraft": true
+   },
+   "requireBodyWhy": "without it the create lands CONFIRMED and releases the order; the AI files a DRAFT and the person confirms it in the ERP, where the confirm gates (deposit, variants, dates) run",
+   "newLists": [
+    "items"
+   ],
+   "refuseKeys": [
+    "unitPriceSen",
+    "unitCostSen",
+    "discountSen",
+    "zeroPriceIntended",
+    "extraAddonAmountRM",
+    "pwpCode",
+    "freeGift",
+    "freeItem",
+    "cartLineKey"
+   ],
+   "refuseKeysWhy": "the ERP prices every line from the catalogue; a typed price, cost, discount, RM 0 line, extra add-on amount, promo or PWP redemption (and its cart line key) is set by the person on the draft in the ERP",
+   "prunesReviewed": "the only prune is the PWP promo cleanup, which deletes the caller's RESERVED promo codes for lines carrying variants.pwpCode and a cartLineKey; both keys are in refuseKeys, so it never runs for an AI create (review 2026-12-17)",
+   "plainKeys": {
+    "salespersonId": "Salesperson (gets the commission)",
+    "debtorCode": "Customer account (debtor code)"
+   }
+  },
+  "POST /api/scm/mfg-products/merge/plan": {
+   "tier": "never",
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+  },
+  "POST /api/scm/mfg-products/merge/apply": {
+   "tier": "never",
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+  },
+  "POST /api/scm/mfg-products/merge/models/plan": {
+   "tier": "never",
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+  },
+  "POST /api/scm/mfg-products/merge/models/apply": {
+   "tier": "never",
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+  },
+  "POST /api/projects/:id/phase-photos": {
+   "tier": "never",
+   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/defects": {
+   "refuseKeys": [
+    "photo_r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/finance/lines": {
+   "refuseKeys": [
+    "r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/payment": {
+   "refuseKeys": [
+    "proof_r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/sales-reports": {
+   "refuseKeys": [
+    "r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/stock-transfers": {
+   "refuseKeys": [
+    "record_r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/scm/payment-vouchers/:id/reject": {
+   "tier": "high",
+   "reason": "money: sends a payment voucher back to draft (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "note"
+   ],
+   "types": {
+    "note": "string"
+   }
+  },
+  "POST /api/scm/payment-vouchers/line-accounts": {
+   "tier": "normal",
+   "body": [
+    "descriptions",
+    "payeeName",
+    "supplierId"
+   ],
+   "types": {
+    "descriptions": "array",
+    "payeeName": "string",
+    "supplierId": "string"
+   },
+   "inputLists": [
+    "descriptions"
+   ]
+  },
+  "POST /api/scm/hr/pos-2990/commission/*": {
+   "tier": "never",
+   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+  },
+  "PUT /api/scm/hr/pos-2990/commission/*": {
+   "tier": "never",
+   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+  },
+  "PATCH /api/scm/hr/pos-2990/commission/*": {
+   "tier": "never",
+   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+  },
+  "POST /api/pos-admin/events/:projectId/push": {
+   "tier": "high",
+   "reason": "bumps the event's POS catalog version inside the ERP, so the tills reload it (audit of 405e09a34, 2026-12-17)",
+   "before": "/api/pos-admin/events"
+  },
+  "POST /api/projects/:id/finance/resync": {
+   "tier": "normal",
+   "reason": "recomputes the project's finance roll-up from the ERP's own rows; nothing is sent out (audit 2026-12-17)"
+  },
+  "POST /api/projects/:id/sales-reports/resync": {
+   "tier": "normal",
+   "reason": "recomputes the project's sales total from its sales reports; nothing is sent out (audit 2026-12-17)"
+  },
+  "POST /api/assr/resync-so/:docNo": {
+   "tier": "normal",
+   "before": "/api/assr/so-cases/:docNo",
+   "reason": "re-reads one sales order from AutoCount into the service-case mirror; nothing is sent out (audit 2026-12-17)"
+  },
+  "POST /api/assr/sync-delivery-orders": {
+   "tier": "normal",
+   "reason": "re-reads delivery orders from AutoCount into the service-case mirror; nothing is sent out (audit 2026-12-17)"
+  },
+  "POST /api/scm/delivery-zones/geoapify-plan": {
+   "tier": "never",
+   "reason": "spends the paid Geoapify route-planning quota (5 plans a day)"
+  },
+  "POST /api/agents/collection/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/config-proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/cs/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/delivery/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/document/findings/resolve": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/feedback": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/gate": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/kill-all": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/kill-scopes": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/of/findings/resolve": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/pause": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/pms/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/procurement/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/run-now": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/si/findings/resolve": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/projects/import/csv": {
+   "tier": "never",
+   "reason": "a CSV file import: its body is the file, not fields the AI can send or a person can review (audit 2026-12-17)"
   }
  }
 }

@@ -312,6 +312,13 @@ const MUST_GATE_MERGE = [
      A regression double-counts a unit, robs a line's own PO goods, binds blank
      -variant migrated stock (bug 0572), or makes MRP and the allocator disagree. */
   "src/scm/lib/hard-bound-binding-guarantees.test.ts",
+  /* AI connector metric layer (phase 2): every figure a quick answer gives is a
+     registered metric with as_of, and the golden exam's score may not drop below
+     backend/mcp/golden/baseline.json. A regression gives the AI a wrong or
+     undefined number with the deploy perfectly healthy. */
+  "tests/mcpContract.test.ts",
+  "tests/mcpExam.test.ts",
+  "tests/checkExamBaseline.test.mjs",
 ];
 
 test("every merge-gating suite is classified LIGHT, so a required job runs it", async () => {

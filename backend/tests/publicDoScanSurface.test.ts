@@ -257,7 +257,7 @@ describe('rate limiting', () => {
     expect(code).toContain('const READ_MAX = 300;');
     const survey = read('src/routes/survey.ts');
     const surveySubmit = Number(
-      /checkRateLimit\(c, "survey_submit", clientIp\(c\), (\d+), (\d+)\)/.exec(survey)?.[1],
+      /checkRateLimit\(c, "survey_submit", visitorIp\(c\), (\d+), (\d+)\)/.exec(survey)?.[1],
     );
     expect(Number.isFinite(surveySubmit)).toBe(true);
     expect(code).toContain(`const WRITE_MAX = ${surveySubmit};`);

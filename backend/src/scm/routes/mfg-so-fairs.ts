@@ -59,7 +59,8 @@ import {
   loadVenueBindingInputs,
   type VenueBindingSb,
 } from '../lib/venue-binding';
-import { resolveCallerStaffId } from '../lib/salesScope';
+import { applySoScope, resolveCallerStaffId } from '../lib/salesScope';
+import { salesRepScopeIds } from '../lib/so-self-scope';
 import type { Env, Variables } from '../env';
 
 export const mfgSoFairs = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -215,7 +216,8 @@ mfgSoFairs.get('/fair-pending', async (c) => {
   const limitRaw = Number(c.req.query('limit'));
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 500) : 200;
   try {
-    const scope = <Q>(q: Q): Q => scopeToCompany(q, c);
+    const repIds = await salesRepScopeIds(c);
+    const scope = <Q>(q: Q): Q => applySoScope(scopeToCompany(q, c), repIds);
     /* With the orders a person PUT ASIDE (owner 2026-10-21), for the page's
        folded group at the bottom. */
     const [res, aside] = await Promise.all([loadFairPending(sb, scope, limit), loadFairPutAside(sb, scope, limit)]);
@@ -270,10 +272,11 @@ mfgSoFairs.post('/:docNo/fair-put-aside', async (c) => {
  * an error, never 0: the badge then shows nothing rather than "all settled".
  */
 mfgSoFairs.get('/fair-pending/count', async (c) => {
-  const viaSql = await badgeCountViaSql(c, (sql, co) => countSql(sql, FAIR_PENDING_COUNT_SQL, co));
+  const repIds = await salesRepScopeIds(c);
+  const viaSql = repIds ? null : await badgeCountViaSql(c, (sql, co) => countSql(sql, FAIR_PENDING_COUNT_SQL, co));
   if (viaSql != null) return c.json({ count: viaSql });
   try {
-    const res = await countFairPending(c.get('supabase'), (q) => scopeToCompany(q, c));
+    const res = await countFairPending(c.get('supabase'), (q) => applySoScope(scopeToCompany(q, c), repIds));
     if (!res.ok) return c.json({ error: 'fair_pending_count_failed' }, 500);
     return c.json({ count: res.count });
   } catch {
@@ -291,11 +294,12 @@ mfgSoFairs.get('/fair-pending/count', async (c) => {
  * read is an error, never "nothing to check".
  */
 mfgSoFairs.get('/fair-checks', async (c) => {
+  const repIds = await salesRepScopeIds(c);
   const res = await loadFairChecks({
     sb: c.get('supabase'),
     db: c.env.DB as unknown as FairDb,
     companySql: activeCompanySql(c, 'p.company_id'),
-    scope: (q) => scopeToCompany(q, c),
+    scope: (q) => applySoScope(scopeToCompany(q, c), repIds),
   });
   if (!res.ok) return c.json({ error: 'fair_checks_read_failed', rows: [] }, 500);
   return c.json({ rows: res.rows });

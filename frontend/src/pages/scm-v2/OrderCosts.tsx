@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { DataTable, type Column } from '../../components/DataTable';
 import { DateRangeButton } from '../../components/DateRangeButton';
 import { REPORT_RANGE_PRESETS, type RangePresetKey } from '../../lib/dateRangePresets';
@@ -7,13 +8,14 @@ import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
 import { fmtPct } from '../../vendor/scm/lib/report-layout';
 import { fmtDate, fmtQty, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { useBooksToast } from './books/BooksToast';
-import { FinanceDocLink } from './finance/FinanceDocLink';
+import { FinanceDocPreviewLink } from './finance/FinanceDocLink';
 import { OrderCostBox } from './OrderCostBox';
 import {
   ORDER_COSTS_NOTES, orderCostsSheet, orderCostsSubtitle, pctBpText, pctOfSelling, poPriceCell, poPriceText, shownPeriod, sourceText, totalsOf,
 } from './order-costs-view';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTool, ReportToolbar, useReportSubtitle } from './reports/reportParts';
 import { useReportRange } from './reports/useReportRange';
+import { SalesOrderQuickViewByNumber } from './SalesOrderQuickView';
 import s from './OrderCosts.module.css';
 
 const PRESETS: readonly RangePresetKey[] = ['all', ...REPORT_RANGE_PRESETS];
@@ -28,8 +30,16 @@ export const OrderCostsTab = () => {
   const save = useSaveOrderCost();
   const toast = useBooksToast();
   const [typing, setTyping] = useState<{ itemId: string; costSen: number } | null>(null);
+  const [params, setParams] = useSearchParams();
 
   const d = readable ? q.data : undefined;
+  const beside = d?.rows.find((row) => row.docNo === params.get('order'))?.docNo ?? null;
+  const showBeside = (docNo: string | null) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (docNo === null) next.delete('order');
+    else next.set('order', docNo);
+    return next;
+  }, { replace: true });
   const period = shownPeriod(picked, d?.rows ?? []);
   useReportSubtitle(d ? orderCostsSubtitle(d, period) : null);
 
@@ -47,7 +57,7 @@ export const OrderCostsTab = () => {
       searchValue: (row) => `${row.docNo} ${row.remark ?? ''}`, exportValue: (row) => row.docNo,
       render: (row) => (
         <span className={s.stack}>
-          <FinanceDocLink to={`/scm/sales-orders/${encodeURIComponent(row.docNo)}`}>{row.docNo}</FinanceDocLink>
+          <FinanceDocPreviewLink to={`/scm/sales-orders/${encodeURIComponent(row.docNo)}`} onPreview={() => showBeside(row.docNo)}>{row.docNo}</FinanceDocPreviewLink>
           {(row.remark || row.qty > 1) && (
             <span className={s.small} title={row.remark ?? undefined}>{[row.qty > 1 ? `${fmtQty(row.qty)} pcs` : null, row.remark].filter(Boolean).join(' · ')}</span>
           )}
@@ -101,7 +111,7 @@ export const OrderCostsTab = () => {
   ];
 
   return (
-    <>
+    <div className={beside === null ? s.page : `${s.page} ${s.pageBeside}`}>
       <ReportHeaderActions>
         <ReportExports sheet={() => (d ? orderCostsSheet(d, period) : null)} fileBase="order-costs" />
       </ReportHeaderActions>
@@ -136,6 +146,7 @@ export const OrderCostsTab = () => {
         </>
       )}
       {toast.node}
-    </>
+      <SalesOrderQuickViewByNumber docNo={beside} onClose={() => showBeside(null)} />
+    </div>
   );
 };

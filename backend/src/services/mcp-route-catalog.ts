@@ -24,6 +24,9 @@ export type CatalogRoute = {
   contactLocked?: boolean;
   attachPdf?: "purchase_order" | "pc_order";
   refuseValues?: Record<string, string[]>;
+  refuseKeys?: string[];
+  refuseKeysWhy?: string;
+  plainKeys?: Record<string, string>;
   review?: RouteReviewKind;
   opensKeys?: string[];
   inList?: { key: string; id?: string; param?: string; show: string[] };
@@ -33,10 +36,11 @@ export type CatalogRoute = {
   inputLists?: string[];
   requireKeys?: string[];
   keepAsBefore?: Record<string, string>;
+  keepMapKeys?: Record<string, number>;
 };
 
 /** The reviewed checks in mcp-route-reviews.ts a route runs at propose and again at confirm (owner 2026-12-15). */
-export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list" | "sales-change";
+export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list" | "sales-change" | "pos-settings";
 
 type Compiled = { route: CatalogRoute; re: RegExp; names: string[]; literal: number };
 
@@ -44,6 +48,7 @@ function compile(route: CatalogRoute): Compiled {
   const names: string[] = [];
   let literal = 0;
   const parts = route.path.split("/").map((seg) => {
+    if (seg === "*") return ".+";
     const m = /^:([A-Za-z_][A-Za-z0-9_]*)(?:\{(.+)\})?$/.exec(seg);
     if (!m) {
       literal++;

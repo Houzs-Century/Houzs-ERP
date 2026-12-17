@@ -7,6 +7,7 @@ import { companyHeaderFor } from '../../../lib/activeCompany';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { serviceNotify } from './dialog-service';
 import { reportInBandFailure, type InBandFailure } from './mutation-error';
+import { invalidateDeliveryProblems } from './delivery-problem-queries';
 import { invalidateSoLists } from './sales-order-queries';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { withListMrpRefresh, type ListMrpMeta, type ListMrpStatus } from '../../../lib/listMrpStatus';
@@ -321,14 +322,15 @@ export const useRevertMfgDeliveryOrder = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, toStatus, reason }: { id: string; toStatus: 'DISPATCHED' | 'LOADED' | 'DRAFT'; reason: string }) =>
-      authedFetch(`/delivery-orders-mfg/${id}/revert`, {
+      authedFetch<{ warnings?: string[] }>(`/delivery-orders-mfg/${id}/revert`, {
         method: 'POST', body: JSON.stringify({ toStatus, reason }),
       }),
-    onSuccess: (_, vars) => {
-      void qc.invalidateQueries({ queryKey: ['mfg-delivery-orders'] });
-      void qc.invalidateQueries({ queryKey: ['mfg-delivery-order-detail', vars.id] });
-      void qc.invalidateQueries({ queryKey: ['inventory'] });
-      releaseSoSideQueries(qc);
+    onSuccess: (data, vars) => {
+      refreshAfterDoStatus(qc, vars.id);
+      void invalidateDeliveryProblems(qc);
+      if (data.warnings?.length) {
+        void serviceNotify({ title: 'The delivery order moved back, but not everything followed', body: data.warnings.join('\n'), tone: 'error' });
+      }
     },
     onError: (err) => {
       void serviceNotify({ title: 'Revert failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });
