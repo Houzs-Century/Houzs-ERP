@@ -31,7 +31,7 @@ Money is integer sen; dates are stored UTC and shown DD/MM/YYYY.
 - `canOperateDeliveryOrders` (`frontend/src/auth/salesAccess.ts`) gates operate controls on desktop and phone alike; sales staff get view + Print; controls they cannot use are absent, not disabled.
 - `scm.do.load` (position capability) — reach `PATCH /:id/status` → LOADED without delivery edit.
 - `scm.do.dispatch` — → DISPATCHED and the POD chain (IN_TRANSIT / SIGNED / DELIVERED). A driver let in this way completes only a DO already shipped and assigned to their own crew (`not_your_job`); any other target is 403 `capability_required`.
-- `scm.do.revert` — the revert route, Undo delivered included; the handler re-checks the capability (`*` passes). The detail page shows the button (`canRevertDelivery`); the phone has no revert control.
+- `scm.do.revert` — the revert route, Undo delivered included; the handler re-checks the capability. The detail page shows the button (`canRevertDelivery`); the phone has no revert control. Super Admin and Owner (`*`) pass both.
 - Finance visibility (`canViewScmFinance`) — without it `DO_FINANCE_KEYS` (cost, margin, per-category subtotals) are stripped from list and detail; `local_total_sen` stays visible.
 - `scm.warehouse.inventory` — the Loading List (`GET /api/scm/loading-list`), read-only.
 - `/api/public/do-scan/*` has no login: the token printed on the paper is the credential.
