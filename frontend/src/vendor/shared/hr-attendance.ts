@@ -121,6 +121,9 @@ export function workClock(minutes: number): string {
  *  It stays open: no clock-out time is filled in for it. */
 export const FORGOTTEN_OUT_AFTER_HOURS = 16;
 export const FORGOTTEN_OUT_NOT_BEFORE_MIN = 180;
+/** A lorry crew can be back after dawn: someone on a trip that day keeps the punch
+ *  open for this long after the clock-in (owner 2026-12-17). */
+export const FORGOTTEN_OUT_ON_TRIP_HOURS = 24;
 
 export type PunchSite = { id: number; name: string; lat: number; lng: number; radiusM: number };
 

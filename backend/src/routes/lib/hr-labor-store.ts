@@ -16,6 +16,7 @@ import { asDate, punchDayState } from "./hr-attendance-view";
 import type { AttendanceRules } from "../../scm/shared/hr-attendance";
 import { payRulesResolver, unsyncedForgottenPunchIds } from "./hr-attendance-store";
 import { shiftRulesResolver } from "./hr-shift-store";
+import { tripCrewOnOpenDays } from "./hr-trip-crew-day";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -104,7 +105,7 @@ async function syncAutoOtClaim(
 export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: number, now: Date): Promise<void> {
   const day = (await db.select().from(hr_attendance).where(and(eq(hr_attendance.company_id, companyId), eq(hr_attendance.id, attendanceId))).limit(1)).at(0);
   if (!day?.clock_in_at) return;
-  const state = punchDayState(day, now);
+  const state = punchDayState(day, now, day.clock_out_at ? false : (await tripCrewOnOpenDays(db, companyId, now))(day.work_date, day.employee_id));
   if (state !== "closed" && state !== "forgotten") return;
   const emp = (
     await db
@@ -213,6 +214,7 @@ export async function settlePeriod(db: Db, companyId: number, period: string, to
       .where(and(eq(hr_working_hours.company_id, companyId), eq(hr_working_hours.source, "MANUAL"), gte(hr_working_hours.work_date, first), lte(hr_working_hours.work_date, until))),
   ]);
   const holidaySet = new Set(holidays.map((h) => h.d));
+  const onTrip = await tripCrewOnOpenDays(db, companyId, now);
   const manualWh = new Set(manualWhRows.map((r) => `${r.employee_id}|${r.work_date}`));
   const logged = new Map(hours.map((h) => [`${h.employee_id}|${h.work_date}`, Number(h.hours)]));
   const punches = new Map(days.map((d) => [`${d.employee_id}|${d.work_date}`, d]));
@@ -234,7 +236,7 @@ export async function settlePeriod(db: Db, companyId: number, period: string, to
           ? punchShortfallHours(minutesFromWorkDate(ymd, asDate(p.clock_in_at)), minutesFromWorkDate(ymd, asDate(p.clock_out_at)), rules)
           : 0;
       const underLogged = Math.max(0, round2(rules.standardWorkMin / 60 - loggedHours));
-      const forgotten = !!p && punchDayState(p, now) === "forgotten";
+      const forgotten = !!p && punchDayState(p, now, onTrip(ymd, e.id)) === "forgotten";
       const forgottenDock = manualWh.has(`${e.id}|${ymd}`) ? 0 : noClockoutDockHours({ forgotten, workingDay: true, workDate: ymd, standardWorkMin: rules.standardWorkMin });
       const short = Math.max(punchShort, underLogged, forgottenDock);
       const noteReason =
