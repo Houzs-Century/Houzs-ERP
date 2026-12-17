@@ -35,6 +35,11 @@ export const SQL_READ_REFUSED = /\b(pg_(try_)?advisory\w*|pg_terminate_backend|p
  * array functions. Every other call is refused, so a function nobody listed (a replication slot, a string-SQL
  * runner, an extension) never runs, whatever its name. Quoted names must match exactly; schema-qualified calls,
  * comments, dollar quoting, E'' / U& escapes and a quoted name that is not plain lowercase are refused.
+ * Limitation (round-5 review 2026-12-17): attribute notation `t.fn` calls fn(t) with no parenthesis, so the scan
+ * cannot see it. It reaches only one-argument functions whose argument accepts a row (record, "any", anyelement,
+ * anynonarray, anycompatible); tests-pg/mcpSqlRead.pg.test.ts fails if any of those is volatile, and the READ ONLY
+ * transaction still refuses every write. The scan also assumes standard_conforming_strings = on, which sqlReadOnly
+ * checks before it runs the query.
  */
 export const SQL_READ_CALLS: ReadonlySet<string> = new Set([
   "select", "from", "where", "and", "or", "not", "in", "exists", "any", "all", "some", "as", "on", "using", "join", "lateral",
@@ -120,6 +125,8 @@ export async function sqlReadOnly(sql: Sql, text: string, params: readonly unkno
   try {
     await sql.begin("read only", async (tx) => {
       await tx.unsafe(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(timeoutMs))}`);
+      const scs = await tx.unsafe("SELECT current_setting('standard_conforming_strings') AS v");
+      if (String(scs[0]?.v ?? "") !== "on") throw new SqlReadRefused("sqlRead refuses to run: standard_conforming_strings is off, so a backslash in a string would end it early and the call scan would be wrong.");
       rows = [...(await tx.unsafe(wrapped, [...params, SQL_READ_MAX_ROWS] as unknown as Parameters<typeof tx.unsafe>[1]))] as SqlRow[];
       throw ROLLED_BACK;
     });
