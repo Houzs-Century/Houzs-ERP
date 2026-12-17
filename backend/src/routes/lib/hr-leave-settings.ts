@@ -77,7 +77,13 @@ export async function fetchHrisLeaveSettings(env: Env, fetchFn: typeof fetch): P
   if (res.status === 401) throw new SettingsError("unauthorized");
   if (res.status === 503) throw new SettingsError("not-configured");
   if (!res.ok) throw new SettingsError("error");
-  const parsed = parseHrisLeaveSettings(await res.json().catch(() => null));
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    throw new SettingsError("bad-reply");
+  }
+  const parsed = parseHrisLeaveSettings(body);
   if (!parsed) throw new SettingsError("bad-reply");
   return parsed;
 }
