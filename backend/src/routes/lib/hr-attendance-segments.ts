@@ -87,6 +87,21 @@ function asMark(v: unknown): PunchMark | null {
 
 /** Parse the stored JSONB (untrusted shape) into clean segments; a bad shape or
  *  a segment without an in is dropped, so a stored garbage value never throws. */
+const sameMinute = (a: string, b: string): boolean => Math.floor(Date.parse(a) / 60_000) === Math.floor(Date.parse(b) / 60_000);
+
+/** An HR correction keys times to the minute. A side whose minute HR left alone
+ *  keeps its stored mark (source, place, selfie); only a changed side is manual. */
+export function keepUnchangedMarks(stored: ReadonlyArray<Segment>, keyed: ReadonlyArray<Segment>): Segment[] {
+  return keyed.map((k, i) => {
+    const was = stored.at(i);
+    if (!was) return k;
+    return {
+      in: sameMinute(was.in.at, k.in.at) ? was.in : k.in,
+      out: k.out && was.out && sameMinute(was.out.at, k.out.at) ? was.out : k.out,
+    };
+  });
+}
+
 export function normalizeSegments(raw: unknown): Segment[] {
   if (!Array.isArray(raw)) return [];
   const out: Segment[] = [];
