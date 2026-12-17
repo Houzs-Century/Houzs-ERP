@@ -2088,7 +2088,7 @@
     {
       "check": "D1",
       "key": "APPROVED,REJECTED,REQUESTED,WITHDRAWN|backend/src/scm/shared/product-request-amendment.ts frontend/src/pages/scm-v2/BackdateRequestQuickView.tsx",
-      "why": "TWO DIFFERENT ENUMS that share four words: scm.product_request_amendments.status (ticket 2990-0080, mig 20261217T1500) and scm.so_payment_backdate_requests.status drawn by BackdateRequestQuickView STATUS_TONE. Different tables, different flows; divergence costs a pill colour, never money or stock."
+      "why": "TWO DIFFERENT ENUMS that share four words: scm.product_request_amendments.status (ticket 2990-0080, mig 20261217T1600) and scm.so_payment_backdate_requests.status drawn by BackdateRequestQuickView STATUS_TONE. Different tables, different flows; divergence costs a pill colour, never money or stock."
     },
     {
       "check": "D1",
