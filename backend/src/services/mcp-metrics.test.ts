@@ -268,7 +268,7 @@ describe("staff English first", () => {
   });
 
   it("turnover of stock, staff, customers or suppliers and cash flow are not defined, not sales or POS; sales turnover stays sales", () => {
-    for (const q of ["stock turnover", "inventory turnover", "turnover of staff", "customer turnover", "supplier turnover", "cash flow this month", "现金流多少", "库存周转多少"]) {
+    for (const q of ["stock turnover", "inventory turnover", "turnover of staff", "customer turnover", "supplier turnover", "cash flow this month", "现金流多少", "库存周转多少", "turnover rate", "库存总额"]) {
       const r = metricDefinition({ question: q });
       expect(r.note, q).toBe("no-guide");
       expect(r.body, q).toMatchObject({ matched: false });
@@ -286,6 +286,13 @@ describe("staff English first", () => {
       const r = metricDefinition({ question: q });
       expect(r.note, q).toBe("");
       expect(r.body, q).toMatchObject({ matched: false, detail: true, answer: DETAIL_ANSWER });
+    }
+    for (const [q, id] of [
+      ["应收账款总额", "erp.ar.total_rm"], ["应收总额", "erp.ar.total_rm"], ["应付账款总额", "erp.ap.total_rm"], ["客户欠款总额", "erp.ar.total_rm"], ["欠款总额", "erp.ar.total_rm"],
+      ["销售总额", "erp.sales.amount_rm"], ["订单总额", "erp.sales.amount_rm"], ["送货单总数", "erp.delivery.orders"], ["今天出勤人数", "erp.hr.staff_counted"], ["采购单逾期", "erp.purchasing.po_overdue"],
+    ]) {
+      expect(questionScope(q), q).toBe("kpi");
+      expect(matchMetrics(q)?.[0]?.id, q).toBe(id);
     }
     for (const q of ["sales this month", "上个月卖了多少钱", "how much did we sell in December", "how much does a customer still owe", "AR past due", "今天有几个人请假"]) expect(questionScope(q), q).toBe("kpi");
   });

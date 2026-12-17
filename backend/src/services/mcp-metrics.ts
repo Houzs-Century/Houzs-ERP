@@ -293,7 +293,7 @@ const stem = (w: string) => w.replace(/ies$/, "y").replace(/(x|z|ch|sh|ss)es$/, 
 
 /** Chinese phrasing read into the registry's English words, longest first. */
 export const ZH_TERMS: [RegExp, string][] = [
-  [/逾期采购订?单|过期采购订?单/g, " overdue purchase orders "],
+  [/逾期采购订?单|过期采购订?单|采购订?单(已经)?(逾期|过期)/g, " overdue purchase orders "],
   [/逾期销售订?单|逾期订单/g, " overdue sales orders "],
   [/采购订?单/g, " purchase orders "],
   [/销售订?单/g, " sales orders "],
@@ -316,7 +316,7 @@ export const ZH_TERMS: [RegExp, string][] = [
   [/供应商付款|给供应商的付款/g, " supplier payments "],
   [/没对上账单|没有对上账单|对不上账单/g, " not matched bill "],
   [/没对账|未对账|还没对账/g, " unapplied "],
-  [/应收(账款|帐款)?|客户欠/g, " receivables "],
+  [/应收(账款|帐款)?|客户欠款?|欠款/g, " receivables "],
   [/应付(账款|帐款)?|欠供应商/g, " payables "],
   [/要付/g, " due "],
   [/供应商/g, " supplier "],
@@ -342,6 +342,7 @@ export const ZH_TERMS: [RegExp, string][] = [
   [/营业额|营收|销售额|销售|卖了/g, " sales "],
   [/订金|定金|按金/g, " deposit "],
   [/未付余额|还欠余额|还没付的余额/g, " unpaid balance "],
+  [/订单(总额|总值)/g, " sales "],
   [/订单/g, " orders "],
   [/收银|收据/g, " receipts "],
   [/售后案件|售后个案|售后/g, " service cases "],
@@ -357,7 +358,7 @@ export const ZH_TERMS: [RegExp, string][] = [
   [/请假单|请假申请/g, " leave requests "],
   [/等我批|待我批|等我审批|要我批/g, " waiting your approval "],
   [/我手上|我的|我有/g, " your "],
-  [/考勤/g, " attendance "],
+  [/考勤|出勤/g, " attendance "],
   [/员工|职员/g, " staff "],
   [/请假|休假/g, " on leave "],
   [/缺勤|旷工/g, " absent "],
@@ -375,7 +376,7 @@ export const EN_TERMS: [RegExp, string][] = [
   [/\b(mtd|ytd|qtd|wtd|so far|to date|month to date|year to date|quarter to date)\b/gi, " "],
   [/\b(employee|staff|people) (turnover|attrition)\b/gi, " attrition "],
   [/\bhow much (money )?(did|do|have|has) (we|the company|houzs) (make|made|earn|earned)\b|\bearnings\b/gi, " net profit "],
-  [/\b(stock|inventory) value\b|\bvalue of (our |the )?(stock|inventory)\b|库存价值|存货价值/gi, " stock valuation "],
+  [/\b(stock|inventory) value\b|\bvalue of (our |the )?(stock|inventory)\b|(库存|存货)(价值|总额|总值)/gi, " stock valuation "],
   [/\bsal(se|es?)\b/gi, " sales "],
   [/\bde(l|li)(i|e)?(v|ve)(a|e)?ry\b|\bdelivey\b|\bdilivery\b/gi, " delivery "],
   [/\brec(ie|ei)vables?\b/gi, " receivables "],
@@ -412,8 +413,8 @@ export const unitOf = (m: Metric): Unit => (/\(RM\)/.test(m.label) || /_rm$/.tes
 /** The units a question asks for, read before any word is dropped: how many / number / count; RM / value / amount; % / margin / rate. Empty = no unit asked. */
 export function questionUnits(question: string): Set<Unit> {
   const u = new Set<Unit>();
-  if (/\bhow many\b|\bnumber of\b|\bno\. of\b|\bcount\b|多少个|几张|几个|几单|几位|几间|几次/i.test(question)) u.add("count");
-  if (/\brm\b|\bringgit\b|\bvalue\b|\bamount\b|\bhow much\b(?! stock| inventory)|金额|价值|多少钱|的钱|销售额|营业额|营收/i.test(question)) u.add("money");
+  if (/\bhow many\b|\bnumber of\b|\bno\. of\b|\bcount\b|多少个|几张|几个|几单|几位|几间|几次|总数|人数/i.test(question)) u.add("count");
+  if (/\brm\b|\bringgit\b|\bvalue\b|\bamount\b|\bhow much\b(?! stock| inventory)|金额|价值|总额|总值|多少钱|的钱|销售额|营业额|营收/i.test(question)) u.add("money");
   if (/%|\bpct\b|\bpercent(age)?\b|\bmargins?\b|\bratios?\b|率/i.test(question)) u.add("percent");
   return u;
 }
@@ -475,10 +476,10 @@ const full = (m: Metric) => ({ ...m, tools: toolsFor(m.id) });
 
 /** Company figures Houzs ERP does not register, though their words overlap registered ones ("cash flow" is not POS cash, "stock turnover" is not sales turnover): answered "not defined". */
 export const NOT_REGISTERED =
-  /\b(ebitda|ebit|oee|otif|dio|aov|cac|ltv|arpu|gmroi|cash ?flow|liquidity|budget|forecast|churn|nps|roe|roi|roa|dso|dpo|satisfaction|lifetime value)\b|\b(stock|inventory|asset|customer|supplier|staff|employee|people) turnover\b|\bturnover of (staff|employees?|people|stock|inventory|assets?|customers?|suppliers?)\b|\b(current|quick) ratio\b|现金流|库存周转|存货周转|员工流失|人员流失/i;
+  /\b(ebitda|ebit|oee|otif|dio|aov|cac|ltv|arpu|gmroi|cash ?flow|liquidity|budget|forecast|churn|nps|roe|roi|roa|dso|dpo|satisfaction|lifetime value)\b|\b(stock|inventory|asset|customer|supplier|staff|employee|people) turnover\b|\bturnover of (staff|employees?|people|stock|inventory|assets?|customers?|suppliers?)\b|\bturnover (rate|ratio)\b|\b(current|quick) ratio\b|现金流|库存周转|存货周转|员工流失|人员流失/i;
 
 const ZH_QUESTION_WORDS =
-  /多少钱|金额|钱|(多少|几)(个|位)?[张单件套笔人天次间宗]?|到期|不够|不足|货|值|算|接|开|这个月|本月|上个月|上月|下个月|今年|去年|本季度?|这季度?|上季度?|今天|昨天|明天|本周|这周|上周|下周|现在|目前|我们|公司|一共|总共|总|请问|是多少|是不是|是|的|了|还|也|都|吗|呢|吧|啊|有没有|有|没有|没|要|在|给|跟|和|到|从|被|把|让|个|位|单|件|共|月|年|天|周|季度|号|为什么|怎么|哪些|哪个|什么|欠|付|收|[，。？?！!、：:\s]/g;
+  /多少钱|总额|总数|人数|总值|合计|金额|额|数|钱|(多少|几)(个|位)?[张单件套笔人天次间宗]?|到期|不够|不足|货|值|算|接|开|这个月|本月|上个月|上月|下个月|今年|去年|本季度?|这季度?|上季度?|今天|昨天|明天|本周|这周|上周|下周|现在|目前|我们|公司|一共|总共|总|请问|是多少|是不是|是|的|了|还|也|都|吗|呢|吧|啊|有没有|有|没有|没|要|在|给|跟|和|到|从|被|把|让|个|位|单|件|共|月|年|天|周|季度|号|为什么|怎么|哪些|哪个|什么|欠|付|收|[，。？?！!、：:\s]/g;
 const ZH_DETAIL = /(这个|这位|那个|那位|该)(客户|人|员工|同事|司机|供应商|工人|业务员|销售员)|这张|那张|单号|发票号/;
 const EN_DETAIL = /\b(this|that|these|those) (customer|client|supplier|vendor|person|staff|employee|driver|worker|salesperson|salesman|agent)s?\b/i;
 const WORDS_BEFORE_A_NAME = new Set(["customer", "client", "supplier", "vendor", "driver", "worker", "staff", "employee", "salesperson", "salesman", "agent", "to", "from", "by", "for"]);
@@ -492,11 +493,11 @@ let knownMemo: Set<string> | null = null;
 const knownWords = (): Set<string> =>
   (knownMemo ??= new Set([...METRICS.flatMap((m) => terms(`${m.label} ${m.id.replace(/[._]/g, " ")} ${(m.aliases ?? []).join(" ")}`).map(stem)), ...TIME_AND_TALK_WORDS.map(stem), ...STOP]));
 
-/** Whether a question asks a company figure ("kpi") or about one document, customer, person or supplier ("detail"): a document number; "this customer" / 这个客户; a name (Chinese left over once the registry's words, time and question words are read; an unknown capitalised English word; an unknown word after customer / driver / staff / supplier / to / from / by / for). */
+/** Whether a question asks a company figure ("kpi") or about one document, customer, person or supplier ("detail"): a document number; "this customer" / 这个客户; a name (a run of 2 to 4 Chinese characters left over once the registry's words, time, aggregate and question words are read; an unknown capitalised English word; an unknown word after customer / driver / staff / supplier / to / from / by / for). */
 export function questionScope(question: string): "kpi" | "detail" {
   if (DOC_NUMBER.test(question) || ZH_DETAIL.test(question) || EN_DETAIL.test(question)) return "detail";
   const en = [...EN_TERMS, ...ZH_TERMS].reduce((t, [re, w]) => t.replace(re, w), question);
-  if (/[\u3400-\u9fff]/.test(en.replace(ZH_QUESTION_WORDS, ""))) return "detail";
+  if ((en.replace(ZH_QUESTION_WORDS, " ").match(/[\u3400-\u9fff]+/g) ?? []).some((run) => run.length >= 2 && run.length <= 4)) return "detail";
   const known = knownWords();
   const isKnown = (w: string) => /^\d+$/.test(w) || STOP.has(w.toLowerCase()) || known.has(stem(w.toLowerCase()));
   const words = en.replace(/[^A-Za-z0-9&' ]+/g, " ").replace(/'s?\b/g, "").split(/\s+/).filter(Boolean);
