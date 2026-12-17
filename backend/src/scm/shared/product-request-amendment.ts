@@ -20,7 +20,6 @@ const AMEND_TO: Record<PdrAmendmentAction, PdrAmendmentStatus> = { approve: 'APP
 export const nextAmendmentStatus = (s: PdrAmendmentStatus, a: PdrAmendmentAction): PdrAmendmentStatus | null =>
   s === 'REQUESTED' ? AMEND_TO[a] : null;
 
-/** `5576-L(RHF)` is a compartment line of `5576`: the request code, a dash, then the compartment. */
 const isCompartmentOf = (itemCode: string, code: string): boolean => code !== "" && itemCode.startsWith(`${code}-`);
 
 /** Old request line id -> the order items it stands for: same code and same qty first; a lone unclaimed item of that code next; then every unclaimed compartment line of that code. */
