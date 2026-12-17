@@ -165,7 +165,8 @@
       "aliases": [
         "deliveries",
         "delivered",
-        "how many deliveries"
+        "how many deliveries",
+        "deliver"
       ]
     },
     {
@@ -186,8 +187,10 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "delivery amount",
-        "delivered value"
+        "delivery value",
+        "delivered value",
+        "deliveries value",
+        "deliver"
       ]
     },
     {
@@ -318,7 +321,8 @@
       "version": 1,
       "aliases": [
         "receipts",
-        "bills"
+        "bills",
+        "booth receipts"
       ]
     },
     {
@@ -342,7 +346,8 @@
         "pos sales",
         "booth sales",
         "cash and carry",
-        "fair sales"
+        "fair sales",
+        "sell at the booth"
       ]
     },
     {
@@ -365,7 +370,6 @@
       "aliases": [
         "open cases",
         "service cases open",
-        "complaints open",
         "assr"
       ]
     },
@@ -552,7 +556,8 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "on leave"
+        "on leave",
+        "staff on leave"
       ]
     },
     {
@@ -571,7 +576,8 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "absent"
+        "absent",
+        "staff absent"
       ]
     },
     {
@@ -590,7 +596,8 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "late"
+        "late",
+        "staff late"
       ]
     },
     {
@@ -806,7 +813,10 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "units to receive"
+      ]
     },
     {
       "id": "erp.purchasing.pos_received",
@@ -884,7 +894,11 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "payables past due",
+        "payables overdue"
+      ]
     },
     {
       "id": "erp.ap.due_this_week_rm",
@@ -902,7 +916,10 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "payables due"
+      ]
     },
     {
       "id": "erp.ap.unapplied_rm",
@@ -962,7 +979,11 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "receivables past due",
+        "receivables overdue"
+      ]
     },
     {
       "id": "erp.ar.unbilled_dos",
@@ -982,7 +1003,8 @@
       "aliases": [
         "uninvoiced",
         "not invoiced",
-        "unbilled"
+        "unbilled",
+        "deliveries not invoiced"
       ]
     },
     {
@@ -999,7 +1021,12 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "uninvoiced value",
+        "not invoiced value",
+        "unbilled value"
+      ]
     },
     {
       "id": "erp.stock.product_stock",
@@ -1109,7 +1136,10 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "single customer orders"
+      ]
     },
     {
       "id": "erp.customer.outstanding_rm",
@@ -1129,7 +1159,8 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "customer owes"
+        "customer owes",
+        "single customer owe"
       ]
     },
     {
@@ -1148,7 +1179,10 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "single customer open cases"
+      ]
     },
     {
       "id": "erp.pnl.sales_rm",
