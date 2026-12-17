@@ -587,8 +587,8 @@ consignmentOrders.post('/', async (c) => {
     if (!itemCode) return null;
     const product = lineProducts[idx] ?? null;
     const [fabric, sellingTiers] = await Promise.all([
-      loadFabricByCode(sb, (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null),
-      loadFabricSellingTiers(sb, (it.variants as { fabricId?: string } | null)?.fabricId ?? null),
+      loadFabricByCode(sb, (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null, activeCompanyId(c)),
+      loadFabricSellingTiers(sb, (it.variants as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
     ]);
     const [sofaModulePrices, sofaModuleCostRows] = product?.category === 'SOFA'
       ? await Promise.all([
@@ -1253,9 +1253,9 @@ consignmentOrders.post('/:docNo/items', async (c) => {
   const [cachedConfig, productLite, fabricLite, sofaCombosLite, sellingTiersLite, fabricAddonConfigLite, specialAddonsLite, modelOverridesLite, compartmentOverridesLite] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, itemCodeStr, activeCompanyId(c)),
-    loadFabricByCode(sb, variantsObj?.fabricCode ?? null),
+    loadFabricByCode(sb, variantsObj?.fabricCode ?? null, activeCompanyId(c)),
     loadActiveSofaCombos(sb),
-    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null),
+    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelFabricTierOverrides(sb),
@@ -1409,9 +1409,9 @@ consignmentOrders.patch('/:docNo/items/:itemId', async (c) => {
     const [cfg, prodLite, fabLite, sofaCombosPatch, sellingTiersPatch, fabricAddonConfigPatch, specialAddonsPatch, modelOverridesPatch, compartmentOverridesPatch] = await Promise.all([
       loadMaintenanceConfig(sb, activeCompanyId(c)),
       loadProductByCode(sb, itemCodeAfter, activeCompanyId(c)),
-      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null),
+      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null, activeCompanyId(c)),
       loadActiveSofaCombos(sb),
-      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null),
+      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
       loadFabricTierAddonConfig(sb, activeCompanyId(c)),
       loadSpecialAddons(sb, activeCompanyId(c)),
       loadModelFabricTierOverrides(sb),
