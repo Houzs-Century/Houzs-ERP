@@ -56,7 +56,7 @@ async function planOne(tx, t) {
            f.doc_no AS from_so, f.item_code AS from_item,
            g.doc_no AS to_so, g.item_code AS to_item, g.cancelled AS to_cancelled, gs.status::text AS to_status,
            (SELECT count(*)::int FROM scm.purchase_order_items p2 JOIN scm.purchase_orders q2 ON q2.id = p2.purchase_order_id
-             WHERE p2.so_item_id = g.id AND p2.id <> pi.id AND q2.status::text NOT IN ('CANCELLED', 'DRAFT')) AS to_other_pos
+             WHERE p2.company_id = ${t.co} AND p2.so_item_id = g.id AND p2.id <> pi.id AND q2.status::text NOT IN ('CANCELLED', 'DRAFT')) AS to_other_pos
       FROM scm.purchase_order_items pi
       JOIN scm.purchase_orders po ON po.id = pi.purchase_order_id AND po.company_id = ${t.co}
       LEFT JOIN scm.mfg_sales_order_items f ON f.id = ${t.from} AND f.company_id = ${t.co}
@@ -115,7 +115,7 @@ try {
       // eslint-disable-next-line no-await-in-loop -- one read per applied target
       const [r] = await v`SELECT pi.so_item_id, coalesce(pi.received_qty, 0)::int AS rcv,
                                 (SELECT count(*)::int FROM scm.purchase_order_items x JOIN scm.purchase_orders q ON q.id = x.purchase_order_id
-                                  WHERE x.so_item_id = ${t.from} AND q.status::text NOT IN ('CANCELLED', 'DRAFT')) AS from_left
+                                  WHERE x.company_id = ${t.co} AND x.so_item_id = ${t.from} AND q.status::text NOT IN ('CANCELLED', 'DRAFT')) AS from_left
                            FROM scm.purchase_order_items pi WHERE pi.id = ${t.poLine} AND pi.company_id = ${t.co}`;
       const ok = r && r.so_item_id === t.to && r.from_left >= 1;
       console.log(`  ${t.po}: ${ok ? "ok (linked to its new line; the old line keeps its own PO)" : "SHAPE PROBLEM"}`);
