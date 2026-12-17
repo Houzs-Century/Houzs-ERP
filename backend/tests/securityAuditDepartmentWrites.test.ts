@@ -32,7 +32,7 @@ vi.mock('../src/db/client', () => {
 
 import departmentsApp from '../src/routes/departments';
 
-const env = { DB: { prepare: () => ({ bind: () => ({ run: async () => ({}) }) }) } };
+const env = { DB: { prepare: () => ({ bind: () => ({ run: async () => ({}), all: async () => ({ results: [] }) }) }) } };
 const send = (method: string, path: string, body?: unknown) =>
   departmentsApp.request(path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }, env);
 
