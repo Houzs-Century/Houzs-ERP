@@ -26,7 +26,7 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   canonically different) is not the line's: not its poQty, not its own batch,
   not its dedicated MRP queue (it is pooled supply of its own variant), and
   its receipt is free stock. The convert cap still counts it.
-- **Pooled lines float until DO.** Every other line (and all of 2990) is
+- **Pooled lines float until DO.** Every other line (and 2990 except the bound lines below) is
   matched by the floating allocator, recomputed on every read and pooled by
   `(warehouse, item_code, variant_key)`; its `so_item_id` is provenance only.
 - At DO creation the binding is committed (`committed_po_batch_no` on the DO
@@ -58,10 +58,17 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   still covering) keep their batch first. Unbatched on-hand never covers a
   sofa set — the same rule the stored allocator applies. Company-1 sofa sets
   take their STOCK from `lib/houzs-sofa-set-binding.ts` (the allocator's own
-  function). 2990 DINING plans like a Houzs bound line (owner 2026-12-08):
-  a PO line linked to it is dedicated to it and it reads no pooled supply.
-  Every other 2990 line keeps the pooled plan: lines draw from the
-  (warehouse, code, variant) bucket and sofa sets from the set walk above.
+  function). 2990 DINING (owner 2026-12-08), and 2990 BEDFRAME / SOFA on an
+  order CREATED from 2026-12-17 MYT (owner 2026-12-17; the line's
+  `c2_order_bound`, stamped by the database from the order's created_at, never
+  a PO, line or amendment date), plan like a Houzs bound line: a PO line linked
+  to it is dedicated to it, a sofa set binds through the Houzs set function,
+  and with no live PO of its own it may take free on-hand stock (no DS number)
+  and an unclaimed stock PO. Free stock an older pooled 2990 order is READY on
+  stays that order's (`lib/c2-order-bound.ts`), and goods a bound line stands
+  on are not pooled supply too. Every other 2990 line keeps the pooled plan:
+  lines draw from the (warehouse, code, variant) bucket and sofa sets from the
+  set walk above.
   `SofaSet.batchNo`
   names the batch. One model on two suppliers is refused (Sofa tab, and
   `POST /from-sos` `409 sofa_set_supplier_split`); so is a set that already

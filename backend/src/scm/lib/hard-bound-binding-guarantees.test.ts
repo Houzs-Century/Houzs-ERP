@@ -495,7 +495,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
       sets: [set('new', [sl('a')])],
       lots: [sofaLot('HC-PO-OTHER', SOFA_A, 3)],
       freeCap: new Map(),
-      poBatches: new Set(['HC-PO-OTHER']),
+      poBatches: new Set(['HC-PO-OTHER']), freeNeedsDs: true,
     });
     expect(out.get('a')).toEqual({ qtyReady: 0, batchNo: null, via: null });
   });
@@ -504,7 +504,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
     const out = bindHouzsSofaSets({
       sets: [set('blank', [sl('a', { variantKey: '' })])],
       lots: [sofaLot('FREE-1', SOFA_A, 1, { variantKey: '' })],
-      freeCap: new Map(), poBatches: new Set(),
+      freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
     });
     expect(out.get('a')?.qtyReady).toBe(0);
   });
@@ -514,7 +514,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
       sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],
       lots: [sofaLot('DS-SET:STK', SOFA_A, 1), sofaLot('DS-SET:STK', SOFA_B, 1)],
       freeCap: new Map([[freeBatchKey('DS-SET:STK', SOFA_A), 1], [freeBatchKey('DS-SET:STK', SOFA_B), 1]]),
-      poBatches: new Set(['DS-SET:STK']),
+      poBatches: new Set(['DS-SET:STK']), freeNeedsDs: true,
     });
     expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'DS-SET:STK', via: 'free' });
     expect(out.get('b')).toEqual({ qtyReady: 1, batchNo: 'DS-SET:STK', via: 'free' });
@@ -525,7 +525,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
       const out = bindHouzsSofaSets({
         sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],
         lots: [sofaLot(docBatch, SOFA_A, 1), sofaLot(docBatch, SOFA_B, 1)],
-        freeCap: new Map(), poBatches: new Set(),
+        freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
       });
       expect(out.get('a')).toEqual({ qtyReady: 0, batchNo: null, via: null });
       expect(out.get('b')).toEqual({ qtyReady: 0, batchNo: null, via: null });
@@ -536,7 +536,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
     const out = bindHouzsSofaSets({
       sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],
       lots: [sofaLot('FREE-1', SOFA_A, 1), sofaLot('FREE-2', SOFA_B, 1)],
-      freeCap: new Map(), poBatches: new Set(),
+      freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
     });
     expect(out.get('a')?.qtyReady).toBe(0);
     expect(out.get('b')?.qtyReady).toBe(0);
@@ -546,7 +546,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
     const out = bindHouzsSofaSets({
       sets: [set('s', [sl('a', { poQty: 1 }), sl('b', { itemCode: SOFA_B })])],
       lots: [sofaLot('FREE-1', SOFA_A, 1), sofaLot('FREE-1', SOFA_B, 1)],
-      freeCap: new Map(), poBatches: new Set(),
+      freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
     });
     expect(out.get('a')?.qtyReady).toBe(0);
     expect(out.get('b')?.qtyReady).toBe(0);
@@ -559,7 +559,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
         set('older', [sl('o')], { deliveryDate: '2026-11-01' }),
       ],
       lots: [sofaLot('DS-SET:FREE-1', SOFA_A, 1)],
-      freeCap: new Map(), poBatches: new Set(),
+      freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
     });
     expect(out.get('o')?.qtyReady).toBe(1);
     expect(out.get('h')?.qtyReady).toBe(0);
@@ -831,7 +831,7 @@ describe('12. own PO goods received but gone do not keep the line waiting (owner
     const out = bindHouzsSofaSets({
       sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B)])],
       lots: [sLot('DS-SET:STK', SOFA_A), sLot('DS-SET:STK', SOFA_B)],
-      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']),
+      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']), freeNeedsDs: true,
     });
     expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'DS-SET:STK', via: 'free' });
     expect(out.get('b')).toEqual({ qtyReady: 1, batchNo: 'DS-SET:STK', via: 'free' });
@@ -841,7 +841,7 @@ describe('12. own PO goods received but gone do not keep the line waiting (owner
     const out = bindHouzsSofaSets({
       sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B, { poQty: 1 })])],
       lots: [sLot('HC-PO-STK', SOFA_A), sLot('HC-PO-STK', SOFA_B)],
-      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']),
+      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']), freeNeedsDs: true,
     });
     expect(out.get('a')?.qtyReady).toBe(0);
     expect(out.get('b')?.qtyReady).toBe(0);
@@ -851,7 +851,7 @@ describe('12. own PO goods received but gone do not keep the line waiting (owner
     const out = bindHouzsSofaSets({
       sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B)])],
       lots: [sLot('HC-PO-OWN', SOFA_A)],
-      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']),
+      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']), freeNeedsDs: true,
     });
     expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-OWN', via: 'own' });
     expect(out.get('b')?.qtyReady).toBe(0);
@@ -861,7 +861,7 @@ describe('12. own PO goods received but gone do not keep the line waiting (owner
     const out = bindHouzsSofaSets({
       sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B)])],
       lots: [sLot('HC-PO-OWN', SOFA_A), sLot('DS-SET:STK', SOFA_A), sLot('DS-SET:STK', SOFA_B)],
-      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']),
+      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']), freeNeedsDs: true,
     });
     expect(out.get('a')?.batchNo).toBe('DS-SET:STK');
     expect(out.get('b')?.batchNo).toBe('DS-SET:STK');

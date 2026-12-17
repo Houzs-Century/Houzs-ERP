@@ -2,7 +2,8 @@
  * Trigger: 2990-PO-2612-042 was raised for 2990-SO-2611-158, but pooled MRP gave
  * its chairs to the earlier 2990-SO-2611-109, so -158 read short. A PO raised for
  * a 2990 dining line now serves only that line; only a line with no PO of its own
- * is short. 2990 sofa / bedframe / Sofa Accessory stay pooled; Houzs unchanged.
+ * is short. 2990 sofa / bedframe / Sofa Accessory stay pooled on an order created
+ * before 2026-12-17 (owner 2026-12-17, tests at the end); Houzs unchanged.
  */
 import { describe, expect, test } from 'vitest';
 import { recomputeSoStockAllocation, isBoundLineForCompany } from './so-stock-allocation';
@@ -119,16 +120,26 @@ const line = (sb: any, id: string) => sb.tables['mfg_sales_order_items'].find((l
 const dining = (over: Partial<World>): World => ({ group: 'dining', code: 'DINING CHAIR', company: 2, ownPo: null, lots: [], pooled: [], ...over });
 
 describe('isBoundLineForCompany — the one binding gate', () => {
-  test('2990 binds dining only; Houzs keeps every bound group', () => {
-    expect(isBoundLineForCompany(2, 'dining', 'DINING CHAIR')).toBe(true);
-    expect(isBoundLineForCompany(2, 'DINING', 'DINING TABLE TOP')).toBe(true);
+  test('2990 binds dining always; on an older order nothing else; Houzs keeps every bound group', () => {
+    expect(isBoundLineForCompany(2, 'dining', 'DINING CHAIR', false)).toBe(true);
+    expect(isBoundLineForCompany(2, 'DINING', 'DINING TABLE TOP', null)).toBe(true);
     for (const g of ['sofa', 'bedframe', 'fabric_accessory', 'mattress', 'accessory', 'others']) {
-      expect(isBoundLineForCompany(2, g, 'X (SP)')).toBe(false);
+      expect(isBoundLineForCompany(2, g, 'X (SP)', false)).toBe(false);
+      expect(isBoundLineForCompany(2, g, 'X (SP)', null)).toBe(false);
     }
-    for (const g of ['sofa', 'bedframe', 'fabric_accessory', 'dining']) expect(isBoundLineForCompany(1, g, 'X')).toBe(true);
-    expect(isBoundLineForCompany(1, 'mattress', 'AKEMI (SP)')).toBe(true);
-    expect(isBoundLineForCompany(1, 'mattress', 'AKEMI (K)')).toBe(false);
-    expect(isBoundLineForCompany(null, 'dining', 'DINING CHAIR')).toBe(false);
+    for (const g of ['sofa', 'bedframe', 'fabric_accessory', 'dining']) {
+      expect(isBoundLineForCompany(1, g, 'X', null)).toBe(true);
+      expect(isBoundLineForCompany(1, g, 'X', false)).toBe(true);
+    }
+    expect(isBoundLineForCompany(1, 'mattress', 'AKEMI (SP)', null)).toBe(true);
+    expect(isBoundLineForCompany(1, 'mattress', 'AKEMI (K)', true)).toBe(false);
+    expect(isBoundLineForCompany(null, 'dining', 'DINING CHAIR', true)).toBe(false);
+  });
+
+  test('2990 on an order created from 2026-12-17 (c2_order_bound): bedframe and sofa bind; mattress, accessory, Sofa Accessory pool', () => {
+    expect(isBoundLineForCompany(2, 'bedframe', 'NOVA-(Q)', true)).toBe(true);
+    expect(isBoundLineForCompany(2, 'SOFA', 'KOBE-2S', true)).toBe(true);
+    for (const g of ['fabric_accessory', 'mattress', 'accessory', 'others']) expect(isBoundLineForCompany(2, g, 'X (SP)', true)).toBe(false);
   });
 });
 
@@ -166,4 +177,94 @@ describe('guards: 2990 non-dining stays pooled', () => {
       expect(line(sb, 'line-158').stock_status).toBe('PENDING');
     });
   }
+});
+
+/* OWNER 2026-12-17: 2990 BEDFRAME / SOFA bind like Houzs, only on sales orders
+ * CREATED from 2026-12-17 (the line's c2_order_bound, stamped by the database
+ * from the order's created_at). Free stock still fills a bound line with no PO
+ * (no DS number in 2990); goods an older pooled order stands on stay its own. */
+const FABRIC = { fabricCode: 'KN-01' };
+const lotV = (batch: string | null, qty: number, code: string): Row => ({ ...lot(batch, qty, 2, code), variant_key: 'fabriccode=kn-01' });
+const balV = (qty: number, code: string): Row => ({ ...balance(qty, 2, code), variant_key: 'fabriccode=kn-01' });
+const bedframeWorld = (o: { ownPo: World['ownPo']; lots: Row[]; pooled: Row[]; newOrder: boolean; oldReady?: number }) => {
+  const sb = world({ group: 'bedframe', code: 'NOVA-(Q)', company: 2, ownPo: o.ownPo, lots: o.lots, pooled: o.pooled });
+  for (const l of sb.tables['mfg_sales_order_items'] as Row[]) {
+    l.variants = FABRIC;
+    l.c2_order_bound = l.id === 'line-158' ? o.newOrder : false;
+    if (l.id === 'line-109' && o.oldReady) { l.stock_status = 'READY'; l.stock_qty_ready = o.oldReady; }
+  }
+  for (const p of sb.tables['purchase_order_items'] as Row[]) p.variants = FABRIC;
+  return sb;
+};
+
+describe('2990 bedframe on an order created from 2026-12-17 binds SO -> PO', () => {
+  test('the new order is READY on its own PO; the older pooled order is not covered by it', async () => {
+    const sb = bedframeWorld({ ownPo: { status: 'RECEIVED', qty: 4, received: 4 }, lots: [lotV('PO-042', 4, 'NOVA-(Q)')], pooled: [balV(4, 'NOVA-(Q)')], newOrder: true });
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-158').stock_status).toBe('READY');
+    expect(line(sb, 'line-109').stock_status).toBe('PENDING');
+  });
+
+  test('an OLD order that got a PO raised today stays pooled: the earlier order still takes the stock', async () => {
+    const sb = bedframeWorld({ ownPo: { status: 'SUBMITTED', qty: 4, received: 0 }, lots: [lotV(null, 4, 'NOVA-(Q)')], pooled: [balV(4, 'NOVA-(Q)')], newOrder: false });
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-109').stock_status).toBe('READY');
+    expect(line(sb, 'line-158').stock_status).toBe('PENDING');
+  });
+
+  test('a new bound line with no PO is filled by free stock, no DS number needed', async () => {
+    const sb = bedframeWorld({ ownPo: null, lots: [lotV(null, 4, 'NOVA-(Q)')], pooled: [balV(4, 'NOVA-(Q)')], newOrder: true });
+    sb.tables['mfg_sales_order_items'] = (sb.tables['mfg_sales_order_items'] as Row[]).filter((l) => l.id === 'line-158');
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-158').stock_status).toBe('READY');
+    expect(line(sb, 'line-158').stock_qty_ready).toBe(4);
+  });
+
+  test('free stock an older pooled order is READY on stays with it; the new line takes only the rest', async () => {
+    const sb = bedframeWorld({ ownPo: null, lots: [lotV(null, 6, 'NOVA-(Q)')], pooled: [balV(6, 'NOVA-(Q)')], newOrder: true, oldReady: 4 });
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-109').stock_status).toBe('READY');
+    expect(line(sb, 'line-109').stock_qty_ready).toBe(4);
+    expect(line(sb, 'line-158').stock_status).toBe('PARTIAL');
+    expect(line(sb, 'line-158').stock_qty_ready).toBe(2);
+  });
+
+  test('a new bound line whose own PO is still open waits for it and does not take free stock', async () => {
+    const sb = bedframeWorld({ ownPo: { status: 'SUBMITTED', qty: 4, received: 0 }, lots: [lotV(null, 4, 'NOVA-(Q)')], pooled: [balV(4, 'NOVA-(Q)')], newOrder: true });
+    sb.tables['mfg_sales_order_items'] = (sb.tables['mfg_sales_order_items'] as Row[]).filter((l) => l.id === 'line-158');
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-158').stock_status).toBe('PENDING');
+  });
+});
+
+describe('2990 sofa on an order created from 2026-12-17 binds its set to its own PO', () => {
+  const sofaWorld = (newOrder: boolean) => {
+    const lots = [lotV('PO-042', 4, 'KOBE-2S')];
+    const sb = world({ group: 'sofa', code: 'KOBE-2S', company: 2, ownPo: { status: 'RECEIVED', qty: 4, received: 4 }, lots, pooled: [balV(4, 'KOBE-2S')] });
+    sb.tables['v_inventory_lots_open'] = lots.map((l) => ({ ...l }));
+    for (const l of sb.tables['mfg_sales_order_items'] as Row[]) { l.variants = FABRIC; l.c2_order_bound = l.id === 'line-158' ? newOrder : false; }
+    for (const p of sb.tables['purchase_order_items'] as Row[]) p.variants = FABRIC;
+    return sb;
+  };
+
+  test('new order: its own PO batch serves its set; the earlier pooled order does not take it', async () => {
+    const sb = sofaWorld(true);
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-158').stock_status).toBe('READY');
+    expect(line(sb, 'line-109').stock_status).toBe('PENDING');
+  });
+
+  test('old order: the set stays pooled, the earlier delivery takes the covering batch first', async () => {
+    const sb = sofaWorld(false);
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-109').stock_status).toBe('READY');
+    expect(line(sb, 'line-109').allocated_batch_no).toBe('PO-042');
+  });
+});
+
+describe('Houzs unchanged by the 2990 cutoff', () => {
+  test('a Houzs bedframe binds whatever c2_order_bound says', () => {
+    expect(isBoundLineForCompany(1, 'bedframe', 'NOVA-(Q)', false)).toBe(true);
+    expect(isBoundLineForCompany(1, 'mattress', 'AKEMI (K)', true)).toBe(false);
+  });
 });
