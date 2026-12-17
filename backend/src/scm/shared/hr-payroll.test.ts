@@ -76,6 +76,27 @@ describe("computeMonthlyPay", () => {
     expect(resigned.absentDates).toEqual(["2026-10-29", "2026-10-30", "2026-10-31"]);
   });
 
+  test("a leaver is paid up to and including the termination date, and nothing after it", () => {
+    const base = { year: 2026, month: 10, holidays: deepavali, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, absenceThroughDay: 31, halfPaidLeave: null };
+    const leaver = { ...monthly, resignedOn: "2026-10-15" };
+    const after = ["2026-10-16", "2026-10-17", "2026-10-19", "2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"];
+    const clean = computeMonthlyPay({ ...base, employee: leaver, days: october(after, {}), confirmedOtHoursByDate: new Map([["2026-10-15", 2]]) });
+    const stray = computeMonthlyPay({
+      ...base,
+      employee: leaver,
+      days: october([], { "2026-10-18": 5 }),
+      confirmedOtHoursByDate: new Map([["2026-10-15", 2], ["2026-10-16", 3]]),
+    });
+    expect(clean.daysWorked).toBe(13);
+    expect(clean.absentDates).toEqual(after);
+    expect(clean.basicEarnedSen).toBe(260000 - 13 * clean.dayRateSen);
+    expect(clean.otDays).toEqual([{ date: "2026-10-15", hours: 2, kind: "WEEKDAY" }]);
+    expect(stray).toEqual(clean);
+    const daily = computeMonthlyPay({ ...base, employee: { ...leaver, payMode: "DAILY", dailyRateSen: 8000 }, days: october([], {}), confirmedOtHoursByDate: null });
+    expect(daily.daysWorked).toBe(13);
+    expect(daily.basicEarnedSen).toBe(13 * 8000);
+  });
+
   test("weekday OT under 15 minutes earns nothing; a public holiday pays every hour x3", () => {
     const p = computeMonthlyPay({
       employee: monthly,
