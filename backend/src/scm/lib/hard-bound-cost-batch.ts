@@ -225,7 +225,7 @@ export async function resolveHardBoundCostBatches(
     c2OrderBound = await loadC2OrderBoundIds(sb, companyId, args.lines.filter((l) => c2OrderBoundCandidate(l.itemGroup)).map((l) => l.soItemId));
   } catch (e) {
     if (args.mode !== 'ship') throw e;
-    /* eslint-disable-next-line no-console */
+    // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
     console.warn('[hard-bound-cost] c2_order_bound read failed, shipping on plain FIFO:', args.deliveryOrderId, e instanceof Error ? e.message : e);
     return empty;
   }
@@ -276,7 +276,7 @@ export async function resolveHardBoundCostBatches(
         }
       }
     } catch (e) {
-      /* eslint-disable-next-line no-console */
+      // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
       console.warn('[hard-bound-cost] bound PO / lot read failed, shipping on plain FIFO:', args.deliveryOrderId, e instanceof Error ? e.message : e);
       readFailed = true;
     }

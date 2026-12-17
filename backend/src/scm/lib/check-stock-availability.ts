@@ -275,7 +275,7 @@ export async function dedicatedlyCoveredSoItemIds(
   try {
     c2Bound = await loadC2OrderBoundIds(sb, companyId, lines.filter((l) => c2OrderBoundCandidate(l.itemGroup)).map((l) => l.soItemId));
   } catch (e) {
-    /* eslint-disable-next-line no-console */
+    // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
     console.warn('[do-stock] c2_order_bound read failed, falling back to the pooled check:', e instanceof Error ? e.message : e);
     return new Set();
   }
@@ -290,7 +290,7 @@ export async function dedicatedlyCoveredSoItemIds(
     .select('so_item_id, received_qty, po:purchase_orders!inner(status)')
     .in('so_item_id', [...needBySoItem.keys()]);
   if (error) {
-    /* eslint-disable-next-line no-console */
+    // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
     console.warn('[do-stock] dedicated-cover read failed, falling back to the pooled check:', error.message);
     return new Set();
   }
@@ -310,7 +310,7 @@ export async function dedicatedlyCoveredSoItemIds(
     .from('inventory_balances')
     .select('item_code, warehouse_id, qty'), 'item_code', codes);
   if (balError) {
-    /* eslint-disable-next-line no-console */
+    // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
     console.warn('[do-stock] on-hand read failed, falling back to the pooled check:', balError.message);
     return covered;
   }
