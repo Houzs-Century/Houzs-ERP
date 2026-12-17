@@ -40,6 +40,7 @@ export type SoQuickViewRow = {
 type QuickViewLine = SoLineSourceFields & {
   id?: string; item_code?: string | null; description?: string | null; description2?: string | null;
   variants?: Record<string, unknown> | null; qty?: number | null; unit_price_sen?: number | null; total_sen?: number | null;
+  remark?: string | null;
 };
 
 const LINE_COLS = 'grid-cols-[minmax(0,1fr)_30px_92px_76px]';
@@ -146,7 +147,7 @@ export function SalesOrderQuickView({ docNo, row, problem, onClose, onOpenFull, 
               });
               return (
                 <DrawerLineRow key={l.id ?? i} cols={LINE_COLS}>
-                  <DrawerLineItem primary={primary} secondary={secondary} />
+                  <DrawerLineItem primary={primary} secondary={secondary} remark={l.remark} />
                   <span className="text-right font-money text-[12.5px] text-ink-secondary">{l.qty ?? 0}</span>
                   <span className="text-right font-money text-[12.5px] font-semibold text-ink">{fmtSen(amountOf(l))}</span>
                   <span className="min-w-0"><SoStockPill line={l} /></span>
