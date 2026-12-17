@@ -7260,6 +7260,22 @@
     "salespersonId": "Salesperson (gets the commission)",
     "debtorCode": "Customer account (debtor code)"
    }
+  },
+  "POST /api/scm/mfg-products/merge/plan": {
+   "tier": "never",
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+  },
+  "POST /api/scm/mfg-products/merge/apply": {
+   "tier": "never",
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+  },
+  "POST /api/scm/mfg-products/merge/models/plan": {
+   "tier": "never",
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+  },
+  "POST /api/scm/mfg-products/merge/models/apply": {
+   "tier": "never",
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
   }
  }
 }

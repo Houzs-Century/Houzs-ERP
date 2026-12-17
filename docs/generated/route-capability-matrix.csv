@@ -10,9 +10,15 @@ POST,/api/admin/health/autocount/po-pull,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEX
 GET,/api/admin/health/autocount/reconcile,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/systemHealth.ts
 POST,/api/admin/health/autocount/snapshot,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,YES,DECLARED_GATE,backend/src/routes/systemHealth.ts
 POST,/api/admin/health/autocount/so-pull,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,YES,DECLARED_GATE,backend/src/routes/systemHealth.ts
+GET,/api/admin/health/database,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthDatabase.ts
+GET,/api/admin/health/hub-report,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
+GET,/api/admin/health/jobs,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/ledger,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/systemHealth.ts
 GET,/api/admin/health/live,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealth.ts
+GET,/api/admin/health/logins,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthLogins.ts
+GET,/api/admin/health/queues,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/rest-page-ceiling,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/systemHealth.ts
+GET,/api/admin/health/services,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthServices.ts
 GET,/api/admin/ocr,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/ocrDashboard.ts
 GET,/api/agents/collection/brief,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"requirePermission(""*"")",,,NO,DECLARED_GATE,backend/src/routes/agent-console.ts
 GET,/api/agents/collection/proposals,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"requirePermission(""*"")",,,NO,DECLARED_GATE,backend/src/routes/agent-console.ts
@@ -423,21 +429,41 @@ POST,/api/mcp,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INH
 POST,/api/mcp-admin/admin/access,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 DELETE,/api/mcp-admin/admin/access/:userId,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/admin/actions,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+PUT,/api/mcp-admin/admin/alerts,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-alerts.ts
+POST,/api/mcp-admin/admin/alerts/run,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-alerts.ts
 POST,/api/mcp-admin/admin/leak-check,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/admin/modules,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 GET,/api/mcp-admin/admin/overview,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/admin/requests/:id/:decision,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/admin/revoke,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+GET,/api/mcp-admin/admin/switch-plan,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-write.ts
+POST,/api/mcp-admin/admin/switch-plan,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-write.ts
+POST,/api/mcp-admin/admin/weekly-report/run,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-alerts.ts
+GET,/api/mcp-admin/alerts,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-alerts.ts
 GET,/api/mcp-admin/consent/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/consent/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 GET,/api/mcp-admin/me,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+GET,/api/mcp-admin/me/ai-changes,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-write.ts
+POST,/api/mcp-admin/me/ai-changes/:id/undo,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-write.ts
+PUT,/api/mcp-admin/me/alerts,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-alerts.ts
 GET,/api/mcp-admin/me/approvals,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/me/approvals/:id/:decision{approve|reject},AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+POST,/api/mcp-admin/me/approvals/bulk,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
+GET,/api/mcp-admin/me/approvals/delegated,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
+POST,/api/mcp-admin/me/approvals/delegated/:id/:decision{approve|reject},AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
+GET,/api/mcp-admin/me/approvals/everyone,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
+POST,/api/mcp-admin/me/approvals/everyone/:id/stop,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
+GET,/api/mcp-admin/me/approvals/list,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
 GET,/api/mcp-admin/me/brief,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 PUT,/api/mcp-admin/me/brief,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/me/brief/test,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+GET,/api/mcp-admin/me/delegation,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
+POST,/api/mcp-admin/me/delegation,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
+POST,/api/mcp-admin/me/delegation/:id/stop,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
+GET,/api/mcp-admin/me/delegation/colleagues,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
 POST,/api/mcp-admin/me/request,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/me/revoke,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
+GET,/api/mcp-admin/me/weekly-report,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-alerts.ts
 GET,/api/mcp-admin/wrong-answers,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpWrongAnswers.ts
 GET,/api/mcp/brief/unsubscribe/:token,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/mcpBrief.ts
 POST,/api/mcp/brief/unsubscribe/:token,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpBrief.ts
@@ -1396,6 +1422,10 @@ GET,/api/scm/mfg-products/:id/suppliers,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT
 POST,/api/scm/mfg-products/batch-import,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/mfg-products.ts
 GET,/api/scm/mfg-products/bound-codes,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/mfg-products.ts
 GET,/api/scm/mfg-products/categories,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/mfg-products.ts
+POST,/api/scm/mfg-products/merge/apply,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth + requireHouzsPerm(MERGE_PERMISSION),,,YES,DECLARED_GATE,backend/src/scm/routes/mfg-product-merge.ts
+POST,/api/scm/mfg-products/merge/models/apply,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth + requireHouzsPerm(MERGE_PERMISSION),,,YES,DECLARED_GATE,backend/src/scm/routes/mfg-product-merge.ts
+POST,/api/scm/mfg-products/merge/models/plan,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth + requireHouzsPerm(MERGE_PERMISSION),,,YES,DECLARED_GATE,backend/src/scm/routes/mfg-product-merge.ts
+POST,/api/scm/mfg-products/merge/plan,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth + requireHouzsPerm(MERGE_PERMISSION),,,YES,DECLARED_GATE,backend/src/scm/routes/mfg-product-merge.ts
 GET,/api/scm/mfg-purchase-orders,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.po"", { openReadPaths: [CANCEL_REQUEST_OPEN_READ_PATH], writeBypass: cancelExecutionBypass(""PO""), })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/mfg-purchase-orders.ts
 POST,/api/scm/mfg-purchase-orders,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.po"", { openReadPaths: [CANCEL_REQUEST_OPEN_READ_PATH], writeBypass: cancelExecutionBypass(""PO""), })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/mfg-purchase-orders.ts
 GET,/api/scm/mfg-purchase-orders/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.po"", { openReadPaths: [CANCEL_REQUEST_OPEN_READ_PATH], writeBypass: cancelExecutionBypass(""PO""), })",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/mfg-purchase-orders.ts
