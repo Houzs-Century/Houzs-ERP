@@ -11,6 +11,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
  *   the oldest lot even when another live order's binding held it.
  * Fix (20261204T1200_scm_hard_bound_no_steal.sql): a company-1 lot gives a document only what no OTHER sales
  *   order's live hard binding (5 categories) still holds; company 2 and every non-DO movement are unchanged.
+ * Then (20261217T1710_scm_c2_bound_no_steal.sql, owner 2026-12-17): a company-2 lot is held the same way by
+ *   2990 dining lines and by 2990 bedframe / sofa lines with c2_order_bound; old pooled 2990 lines hold nothing.
  *
  * Runs the real migration against postgres:16 (`backend-postgres` -> `npm run test:pg`); skipped without
  * TEST_DATABASE_URL. */
@@ -77,7 +79,7 @@ async function resetFixture(sql: Sql): Promise<void> {
     CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, status text);
     CREATE TABLE scm.mfg_sales_order_items (
       id uuid PRIMARY KEY, doc_no text, company_id bigint, cancelled boolean DEFAULT false,
-      qty integer, item_group text, item_code text
+      qty integer, item_group text, item_code text, c2_order_bound boolean NOT NULL DEFAULT false
     );
     CREATE TABLE scm.purchase_orders (id uuid PRIMARY KEY, company_id bigint, po_number text);
     CREATE TABLE scm.purchase_order_items (
@@ -98,6 +100,7 @@ async function resetFixture(sql: Sql): Promise<void> {
   await sql.unsafe(await fileEndingWith('_scm_reversed_short_out_lot_qty.sql'));
   await sql.unsafe(await fileEndingWith('_scm_exact_cancel_reversal.sql'));
   await sql.unsafe(await fileEndingWith('_scm_hard_bound_no_steal.sql'));
+  await sql.unsafe(await fileEndingWith('_scm_c2_bound_no_steal.sql'));
   await sql.unsafe(`CREATE TRIGGER trg_inventory_movement_fifo AFTER INSERT ON scm.inventory_movements
     FOR EACH ROW EXECUTE FUNCTION scm.fn_inventory_movement_fifo()`);
 }
@@ -105,11 +108,11 @@ async function resetFixture(sql: Sql): Promise<void> {
 /** Sales order `doc` with one line of `group` / `code`, and a DO of it (status `doStatus`, `doQty` units). */
 async function salesOrder(sql: Sql, o: {
   doc: string; soi: string; doId: string; group?: string; code?: string; qty?: number;
-  soStatus?: string; cancelled?: boolean; doStatus?: string; doQty?: number; company?: number;
+  soStatus?: string; cancelled?: boolean; doStatus?: string; doQty?: number; company?: number; c2Bound?: boolean;
 }): Promise<void> {
   await sql`INSERT INTO scm.mfg_sales_orders (doc_no, status) VALUES (${o.doc}, ${o.soStatus ?? 'CONFIRMED'})`;
-  await sql`INSERT INTO scm.mfg_sales_order_items (id, doc_no, company_id, cancelled, qty, item_group, item_code)
-    VALUES (${o.soi}, ${o.doc}, ${o.company ?? 1}, ${o.cancelled ?? false}, ${o.qty ?? 1}, ${o.group ?? 'bedframe'}, ${o.code ?? ITEM})`;
+  await sql`INSERT INTO scm.mfg_sales_order_items (id, doc_no, company_id, cancelled, qty, item_group, item_code, c2_order_bound)
+    VALUES (${o.soi}, ${o.doc}, ${o.company ?? 1}, ${o.cancelled ?? false}, ${o.qty ?? 1}, ${o.group ?? 'bedframe'}, ${o.code ?? ITEM}, ${o.c2Bound ?? false})`;
   await sql`INSERT INTO scm.delivery_orders (id, so_doc_no, status) VALUES (${o.doId}, ${o.doc}, ${o.doStatus ?? 'DRAFT'})`;
   await sql`INSERT INTO scm.delivery_order_items (delivery_order_id, so_item_id, item_code, qty)
     VALUES (${o.doId}, ${o.soi}, ${o.code ?? ITEM}, ${o.doQty ?? o.qty ?? 1})`;
@@ -149,17 +152,17 @@ async function consumedBy(sql: Sql, movementId: string): Promise<number> {
   return Number(r!.q);
 }
 
-describePg('a hard-bound PO batch is never eaten by another sales order (company 1)', () => {
+describePg('a hard-bound PO batch is never eaten by another sales order (companies 1 and 2)', () => {
   beforeAll(() => { admin = postgres(url, { max: 1, onnotice: () => {} }); });
   afterAll(async () => { await admin?.end(); });
   beforeEach(async () => { await resetFixture(admin); });
 
   /* SO A shipped short; SO B's PO arrives. */
-  async function hcSo2610175Shape(sql: Sql, o: { company?: number; groupB?: string; codeB?: string; soStatusB?: string } = {}) {
+  async function hcSo2610175Shape(sql: Sql, o: { company?: number; groupB?: string; codeB?: string; soStatusB?: string; c2BoundB?: boolean } = {}) {
     const company = o.company ?? 1;
     const code = o.codeB ?? ITEM;
     await salesOrder(sql, { doc: 'SO-A', soi: SOI_A, doId: DO_A, doStatus: 'DELIVERED', company, code });
-    await salesOrder(sql, { doc: 'SO-B', soi: SOI_B, doId: DO_B, group: o.groupB, code, soStatus: o.soStatusB, company });
+    await salesOrder(sql, { doc: 'SO-B', soi: SOI_B, doId: DO_B, group: o.groupB, code, soStatus: o.soStatusB, company, c2Bound: o.c2BoundB });
     const outA = await move(sql, { type: 'OUT', qty: 1, docType: 'DO', docId: DO_A, company, code });
     expect(await consumedBy(sql, outA)).toBe(0);
     await poForB(sql, 1, company, code);
@@ -238,10 +241,43 @@ describePg('a hard-bound PO batch is never eaten by another sales order (company
     expect(await retroCover(admin)).toBe(1);
   });
 
-  test('company 2 is unchanged: retro-cover takes the PO lot as before', async () => {
+  test('2990 bedframe on an OLD order stays pooled: retro-cover takes the PO lot as before', async () => {
     await hcSo2610175Shape(admin, { company: 2 });
     expect(await retroCover(admin)).toBe(1);
     expect(await lotQty(admin, 'PO-B')).toBe(0);
+  });
+
+  test('2990 bound lines (owner 2026-12-17): a new-order bedframe, a new-order sofa and dining keep their PO lot', async () => {
+    const outA = await hcSo2610175Shape(admin, { company: 2, c2BoundB: true });
+    expect(await retroCover(admin)).toBe(0);
+    expect(await lotQty(admin, 'PO-B')).toBe(1);
+    expect(await consumedBy(admin, outA)).toBe(0);
+
+    await resetFixture(admin);
+    await hcSo2610175Shape(admin, { company: 2, groupB: 'sofa', c2BoundB: true });
+    expect(await retroCover(admin)).toBe(0);
+
+    await resetFixture(admin);
+    await hcSo2610175Shape(admin, { company: 2, groupB: 'dining' });
+    expect(await retroCover(admin)).toBe(0);
+
+    await resetFixture(admin);
+    await hcSo2610175Shape(admin, { company: 2, groupB: 'mattress', codeB: 'DREAM MATT (SP)', c2BoundB: true });
+    expect(await retroCover(admin, 'DREAM MATT (SP)')).toBe(1);
+  });
+
+  test("2990 ship: an old pooled order's DO skips a new bound order's PO lot, and takes a free lot", async () => {
+    await salesOrder(admin, { doc: 'SO-B', soi: SOI_B, doId: DO_B, company: 2, c2Bound: true });
+    await salesOrder(admin, { doc: 'SO-C', soi: SOI_C, doId: DO_C, company: 2, doStatus: 'DELIVERED' });
+    await poForB(admin, 1, 2);
+    await receive(admin, 1, 'PO-B', 50000, 2);
+    const outC = await move(admin, { type: 'OUT', qty: 1, docType: 'DO', docId: DO_C, company: 2 });
+    expect(await consumedBy(admin, outC)).toBe(0);
+    expect(await lotQty(admin, 'PO-B')).toBe(1);
+    await receive(admin, 1, null, 45000, 2);
+    const outC2 = await move(admin, { type: 'OUT', qty: 1, docType: 'DO', docId: DO_C, company: 2 });
+    expect(await consumedBy(admin, outC2)).toBe(1);
+    expect(await lotQty(admin, 'PO-B')).toBe(1);
   });
 
   test("ship: SO C's unbatched DO skips SO B's bound lot and ships short", async () => {
@@ -268,7 +304,7 @@ describePg('a hard-bound PO batch is never eaten by another sales order (company
     expect(await lotQty(admin, null)).toBe(0);
   });
 
-  test('ship: non-DO OUTs and company 2 DOs keep plain FIFO', async () => {
+  test('ship: non-DO OUTs, and company 2 DOs against an old pooled order, keep plain FIFO', async () => {
     await salesOrder(admin, { doc: 'SO-B', soi: SOI_B, doId: DO_B });
     await poForB(admin, 1);
     await receive(admin, 1, 'PO-B');
