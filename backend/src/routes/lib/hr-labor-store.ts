@@ -9,9 +9,10 @@ import { and, eq, gte, lte, or, sql } from "drizzle-orm";
 import type { Env } from "../../types";
 import { getDb } from "../../db/client";
 import { hr_attendance, hr_employees, hr_hour_deductions, hr_ot_claims, hr_public_holidays, hr_working_hours } from "../../db/schema";
-import { minutesFromWorkDate } from "../../scm/shared/hr-attendance";
+import { isPaidLeaveStatus, minutesFromWorkDate } from "../../scm/shared/hr-attendance";
 import { MIN_DOCK_HOURS, isWorkingDay, noClockoutDockHours, punchDayHours, punchShortfallHours, rulesForEmployeeHours } from "../../scm/shared/hr-labor";
 import { isDriverPosition, planAutoOtClaim, punchOtMinutes } from "./hr-ot";
+import { outstationEmployees } from "./hr-ot-outstation";
 import { asDate, punchDayState } from "./hr-attendance-view";
 import type { AttendanceRules } from "../../scm/shared/hr-attendance";
 import { payRulesResolver, unsyncedForgottenPunchIds } from "./hr-attendance-store";
@@ -21,6 +22,11 @@ import { tripCrewOnOpenDays } from "./hr-trip-crew-day";
 type Db = ReturnType<typeof getDb>;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** A paid half-day leave covers half the standard day, so only the shortfall beyond it docks. */
+export function afterHalfDayLeave(shortfallHours: number, halfLeaveStatus: string | null, standardWorkMin: number): number {
+  return isPaidLeaveStatus(halfLeaveStatus) ? Math.max(0, round2(shortfallHours - standardWorkMin / 120)) : shortfallHours;
+}
 
 export type DockReason = "applied" | "manual-exists" | "absent-day" | "no-shortfall";
 
@@ -72,6 +78,7 @@ async function syncAutoOtClaim(
   rules: AttendanceRules,
   otMin: number,
   isDriver: boolean,
+  outstationDay: boolean,
 ): Promise<void> {
   const claims = await db
     .select({ id: hr_ot_claims.id, status: hr_ot_claims.status, source: hr_ot_claims.source })
@@ -79,7 +86,7 @@ async function syncAutoOtClaim(
     .where(and(eq(hr_ot_claims.company_id, companyId), eq(hr_ot_claims.employee_id, employeeId), eq(hr_ot_claims.work_date, workDate)));
   const existingAuto = claims.find((r) => r.source === "AUTO") ?? null;
   const reportedOwnsDay = claims.some((r) => r.source === "REPORTED" && (r.status === "PENDING" || r.status === "CONFIRMED"));
-  const plan = planAutoOtClaim({ existingAuto, reportedOwnsDay, isDriver, shiftEndMin: rules.endMin, otMin });
+  const plan = planAutoOtClaim({ existingAuto, reportedOwnsDay, isDriver, outstationDay, shiftEndMin: rules.endMin, otMin });
   if (plan.kind === "none") return;
   if (plan.kind === "delete") {
     await db.delete(hr_ot_claims).where(and(eq(hr_ot_claims.id, plan.id), eq(hr_ot_claims.company_id, companyId)));
@@ -149,7 +156,7 @@ export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: 
   const workingDay = isWorkingDay(day.work_date, new Set(holiday.map((h) => h.d)));
   const hrCredited = rows.some((r) => r.source === "MANUAL");
   const forgottenDock = hrCredited ? 0 : noClockoutDockHours({ forgotten, workingDay, workDate: day.work_date, standardWorkMin: rules.standardWorkMin });
-  const short = !workingDay ? 0 : forgotten ? forgottenDock : broken ? 0 : punchShortfallHours(inMin, outMin, rules);
+  const short = !workingDay ? 0 : forgotten ? forgottenDock : broken ? 0 : afterHalfDayLeave(punchShortfallHours(inMin, outMin, rules), day.half_leave_status, rules.standardWorkMin);
   const late = Math.max(0, inMin - rules.startMin);
   const dockNote =
     forgotten && forgottenDock > 0
@@ -160,7 +167,8 @@ export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: 
   /* Overtime from the same punch (HC-0125 hybrid). A forgotten or broken punch,
      and Sunday / holiday work (all OT via the hours path), earn no weekday claim. */
   const otMin = forgotten || broken || !workingDay ? 0 : punchOtMinutes(outMin - inMin, rules.standardWorkMin, rules.lunchMin);
-  await syncAutoOtClaim(db, companyId, day.employee_id, day.work_date, rules, otMin, isDriverPosition(emp.position));
+  const outstationDay = otMin > 0 && (await outstationEmployees(db, companyId, day.work_date)).has(day.employee_id);
+  await syncAutoOtClaim(db, companyId, day.employee_id, day.work_date, rules, otMin, isDriverPosition(emp.position), outstationDay);
 }
 
 /** Put each forgotten open punch of a company (or one employee) on Working Hours with its
@@ -204,7 +212,7 @@ export async function settlePeriod(db: Db, companyId: number, period: string, to
       .where(and(eq(hr_working_hours.company_id, companyId), gte(hr_working_hours.work_date, first), lte(hr_working_hours.work_date, until)))
       .groupBy(hr_working_hours.employee_id, hr_working_hours.work_date),
     db
-      .select({ employee_id: hr_attendance.employee_id, work_date: hr_attendance.work_date, clock_in_at: hr_attendance.clock_in_at, clock_out_at: hr_attendance.clock_out_at, out_source: hr_attendance.out_source })
+      .select({ employee_id: hr_attendance.employee_id, work_date: hr_attendance.work_date, clock_in_at: hr_attendance.clock_in_at, clock_out_at: hr_attendance.clock_out_at, out_source: hr_attendance.out_source, half_leave_status: hr_attendance.half_leave_status })
       .from(hr_attendance)
       .where(and(eq(hr_attendance.company_id, companyId), gte(hr_attendance.work_date, first), lte(hr_attendance.work_date, until))),
     shiftRulesResolver(db, companyId, first, until),
@@ -238,7 +246,8 @@ export async function settlePeriod(db: Db, companyId: number, period: string, to
       const underLogged = Math.max(0, round2(rules.standardWorkMin / 60 - loggedHours));
       const forgotten = !!p && punchDayState(p, now, onTrip(ymd, e.id)) === "forgotten";
       const forgottenDock = manualWh.has(`${e.id}|${ymd}`) ? 0 : noClockoutDockHours({ forgotten, workingDay: true, workDate: ymd, standardWorkMin: rules.standardWorkMin });
-      const short = Math.max(punchShort, underLogged, forgottenDock);
+      const halfLeave = p?.half_leave_status ?? null;
+      const short = Math.max(afterHalfDayLeave(punchShort, halfLeave, rules.standardWorkMin), afterHalfDayLeave(underLogged, halfLeave, rules.standardWorkMin), forgottenDock);
       const noteReason =
         forgotten && forgottenDock > 0 && forgottenDock >= punchShort && forgottenDock >= underLogged
           ? `Auto: no punch-out - half day ${round2(short)}h (month settled ${today})`

@@ -24,8 +24,9 @@ import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
 import { ATTENDANCE_STATUSES, instantOnWorkDate, type AttendanceStatus } from "../scm/shared/hr-attendance";
-import { punchPhotoKey, asDate, attendanceView, correctionTimes, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
-import { MAX_PUNCH_PAIRS, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
+import { employedOn } from "../scm/shared/hr-employee";
+import { punchPhotoKey, asDate, attendanceView, correctionTimes, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
+import { MAX_PUNCH_PAIRS, keepUnchangedMarks, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
 import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-attendance-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
 import { tripCrewOnOpenDays } from "./lib/hr-trip-crew-day";
@@ -80,6 +81,7 @@ hrAttendance.get("/attendance", async (c) => {
         name: hr_employees.name,
         position: hr_employees.position,
         status: hr_employees.status,
+        resigned_on: hr_employees.resigned_on,
         user_id: hr_employees.user_id,
         department: departments.name,
       })
@@ -95,7 +97,7 @@ hrAttendance.get("/attendance", async (c) => {
   const byEmployee = new Map(rows.map((r) => [r.employee_id, r]));
   const rules = rulesFor(date);
   const list = employees
-    .filter((e) => e.status === "ACTIVE" || byEmployee.has(e.id))
+    .filter((e) => employedOn(e.status, e.resigned_on, date) || byEmployee.has(e.id))
     .map((e) => {
       const r = byEmployee.get(e.id);
       return {
@@ -149,7 +151,7 @@ hrAttendance.put("/attendance", async (c) => {
   ).at(0);
   const by = c.get("user").id;
   const now = new Date().toISOString();
-  const cols = segmentSummaryColumns(segments);
+  const cols = segmentSummaryColumns(existing ? keepUnchangedMarks(rowSegments(existing as AttendanceRow), segments) : segments);
   const sameInstant = (a: string | null, b: string | null) => (a && b ? asDate(a).getTime() === new Date(b).getTime() : a === b);
   const sentPairs = Array.isArray(body.pairs) && body.pairs.length > 0;
   const keepStored = !sentPairs && existing != null && sameInstant(existing.clock_in_at, cols.clock_in_at) && sameInstant(existing.clock_out_at, cols.clock_out_at);

@@ -24,12 +24,23 @@ import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { checkPunchLocation, instantOnWorkDate } from "../scm/shared/hr-attendance";
+import { employedOn } from "../scm/shared/hr-employee";
 import { attendanceView, tripCrewCutoff, isForgottenOpenPunch, asDate, punchGateRefusal, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
 import { applyPunch, daySummary, MAX_PUNCH_PAIRS } from "./lib/hr-attendance-segments";
 import { loadSites, loadAttendanceSettings } from "./lib/hr-attendance-store";
 import { parseOtSegment } from "./lib/hr-ot";
 import { parsePunchFix } from "./lib/hr-punch";
-import { APPLICABLE_LEAVE_TYPES, parseLeaveRequest } from "./lib/hr-leave";
+import {
+  LEAVE_FILE_TYPES,
+  LEAVE_OPTIONS,
+  claimPayrollPeriod,
+  isClaimKind,
+  leaveFilesRefusal,
+  leaveOptionValue,
+  normalizeLeaveAttachments,
+  parseLeaveRequest,
+  type LeaveAttachment,
+} from "./lib/hr-leave";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
 import { hrReviewRefusal } from "./lib/hr-review-guard";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
@@ -52,12 +63,15 @@ const NOT_LINKED = {
 
 async function myEmployee(db: Db, companyId: number, userId: number) {
   const rows = await db
-    .select({ id: hr_employees.id, emp_no: hr_employees.emp_no, name: hr_employees.name, status: hr_employees.status })
+    .select({ id: hr_employees.id, emp_no: hr_employees.emp_no, name: hr_employees.name, status: hr_employees.status, resigned_on: hr_employees.resigned_on })
     .from(hr_employees)
     .where(and(eq(hr_employees.company_id, companyId), eq(hr_employees.user_id, userId)))
     .limit(1);
   return rows.at(0);
 }
+
+const NOT_EMPLOYED = { error: "not_active", message: "Your employee record is not active. Ask HR." } as const;
+const employedToday = (emp: { status: string; resigned_on: string | null }) => employedOn(emp.status, emp.resigned_on, todayMyt());
 
 async function reviewGate(c: Ctx, db: Db, companyId: number, employeeId: number | undefined): Promise<Response | null> {
   if (employeeId == null) return null;
@@ -105,7 +119,7 @@ attendance.get("/me", async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const db = getDb(c.env);
   const emp = await myEmployee(db, co.companyId, c.get("user").id);
-  if (!emp || emp.status !== "ACTIVE") return c.json({ linked: false });
+  if (!emp || !employedToday(emp)) return c.json({ linked: false });
   const now = new Date();
   await syncForgottenPunches(db, co.companyId, emp.id, now);
   const since = todayMyt(-13);
@@ -144,7 +158,7 @@ attendance.post("/punch", async (c) => {
   const userId = c.get("user").id;
   const emp = await myEmployee(db, co.companyId, userId);
   if (!emp) return c.json(NOT_LINKED, 403);
-  if (emp.status !== "ACTIVE") return c.json({ error: "not_active", message: "Your employee record is not active. Ask HR." }, 403);
+  if (!employedToday(emp)) return c.json(NOT_EMPLOYED, 403);
 
   let form: Awaited<ReturnType<typeof c.req.parseBody>>;
   try {
@@ -414,7 +428,7 @@ attendance.post("/ot", async (c: Ctx) => {
   const userId = c.get("user").id;
   const emp = await myEmployee(db, co.companyId, userId);
   if (!emp) return c.json(NOT_LINKED, 403);
-  if (emp.status !== "ACTIVE") return c.json({ error: "not_active", message: "Your employee record is not active. Ask HR." }, 403);
+  if (!employedToday(emp)) return c.json(NOT_EMPLOYED, 403);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const workDate = typeof body.workDate === "string" ? body.workDate : "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate)) return c.json({ error: "bad_date", message: "Pick the day the overtime was on." }, 400);
@@ -537,7 +551,7 @@ attendance.post("/punch-fix", async (c: Ctx) => {
   const userId = c.get("user").id;
   const emp = await myEmployee(db, co.companyId, userId);
   if (!emp) return c.json(NOT_LINKED, 403);
-  if (emp.status !== "ACTIVE") return c.json({ error: "not_active", message: "Your employee record is not active. Ask HR." }, 403);
+  if (!employedToday(emp)) return c.json(NOT_EMPLOYED, 403);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const workDate = typeof body.workDate === "string" ? body.workDate : "";
   const fix = parsePunchFix(workDate, String(body.clockIn ?? ""), String(body.clockOut ?? ""), todayMyt());
@@ -626,21 +640,51 @@ attendance.post("/punch-fix/:id/review", async (c: Ctx) => {
   return c.json({ ok: true });
 });
 
-/* ── self-service leave (请假) ─────────────────────────────────────────────
-   A worker files a leave type (annual / medical / unpaid), a date range and a
-   reason; a supervisor with hr.leave.approve approves or rejects. An approval
-   stamps each day in the range onto hr_attendance with that leave status, which
-   payroll already prices — paid leave is not docked, unpaid is not paid. The
-   leave types ARE the attendance leave statuses, so there is no second list to
-   keep in step. Account-based like /punch; only the review is gated, in-handler. */
+/* Self-service leave. A worker files one choice from the leave picker (a leave
+   type, a half day of one, or a medical / dental claim), the dates, a reason and
+   any attachments; a supervisor with hr.leave.approve approves or rejects.
+   A full-day approval stamps each day onto hr_attendance with that leave type; a
+   half-day approval marks the day beside its punches; a claim approval sets the
+   payroll month that pays it. Account-based like /punch; only the review is
+   gated, in-handler. Owner decisions 2026-12-17. */
 const canApproveLeave = (c: Ctx): boolean => {
   const u = c.get("user");
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- tests build AuthUser without permissions_set
   return hasPermission(u.permissions_set ?? u.permissions, "hr.leave.approve");
 };
 
-type LrRow = { id: number; leave_status: string; start_date: string; end_date: string; reason: string; status: string; reject_reason: string | null; reviewed_by_name: string | null; reviewed_at: string | null };
-const lrOut = (r: LrRow) => ({ id: r.id, leaveStatus: r.leave_status, startDate: r.start_date, endDate: r.end_date, reason: r.reason, status: r.status, rejectReason: r.reject_reason, reviewedByName: r.reviewed_by_name, reviewedAt: r.reviewed_at });
+type LrRow = {
+  id: number;
+  employee_id: number;
+  leave_status: string;
+  half: string | null;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  status: string;
+  reject_reason: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  attachments: unknown;
+  claim_amount_sen: number | null;
+  payroll_period: string | null;
+};
+const lrOut = (r: LrRow) => ({
+  id: r.id,
+  leaveStatus: r.leave_status,
+  half: r.half,
+  option: leaveOptionValue(r.leave_status, r.half),
+  startDate: r.start_date,
+  endDate: r.end_date,
+  reason: r.reason,
+  status: r.status,
+  rejectReason: r.reject_reason,
+  reviewedByName: r.reviewed_by_name,
+  reviewedAt: r.reviewed_at,
+  attachments: normalizeLeaveAttachments(r.attachments).map((a) => ({ name: a.name, type: a.type })),
+  claimAmountSen: r.claim_amount_sen == null ? null : Number(r.claim_amount_sen),
+  payrollPeriod: r.payroll_period,
+});
 
 attendance.get("/leave", async (c: Ctx) => {
   const co = requireActiveCompanyId(c);
@@ -679,7 +723,7 @@ attendance.get("/leave", async (c: Ctx) => {
       .limit(200);
     teamHistory = rows.map((r) => ({ ...lrOut(r.c as LrRow), employeeName: r.name, empNo: r.emp_no }));
   }
-  return c.json({ types: APPLICABLE_LEAVE_TYPES, canApprove, mine, pending, teamHistory });
+  return c.json({ types: LEAVE_OPTIONS, canApprove, mine, pending, teamHistory });
 });
 
 attendance.post("/leave", async (c: Ctx) => {
@@ -689,16 +733,66 @@ attendance.post("/leave", async (c: Ctx) => {
   const userId = c.get("user").id;
   const emp = await myEmployee(db, co.companyId, userId);
   if (!emp) return c.json(NOT_LINKED, 403);
-  if (emp.status !== "ACTIVE") return c.json({ error: "not_active", message: "Your employee record is not active. Ask HR." }, 403);
-  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-  const parsed = parseLeaveRequest(String(body.leaveType ?? ""), String(body.startDate ?? ""), String(body.endDate ?? ""));
+  if (!employedToday(emp)) return c.json(NOT_EMPLOYED, 403);
+  const multipart = (c.req.header("content-type") ?? "").includes("multipart/form-data");
+  const body = (multipart ? await c.req.parseBody({ all: true }).catch(() => ({})) : await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const rawAmount = typeof body.amountSen === "number" ? body.amountSen : text(body.amountSen).trim() === "" ? null : Number(text(body.amountSen));
+  const parsed = parseLeaveRequest(text(body.leaveType), text(body.startDate), text(body.endDate), rawAmount);
   if (!parsed.ok) return c.json({ error: "bad_leave", message: parsed.message }, 400);
-  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+  const files = (Array.isArray(body.files) ? body.files : [body.files]).filter((f): f is File => f instanceof File && f.size > 0);
+  const refused = leaveFilesRefusal(parsed.option, files);
+  if (refused) return c.json({ error: "bad_attachment", message: refused }, 400);
+  const reason = text(body.reason).trim().slice(0, 500);
+  const attachments: LeaveAttachment[] = [];
+  for (const f of files) {
+    const key = `hr-leave/${co.companyId}/${emp.id}/${crypto.randomUUID()}.${LEAVE_FILE_TYPES[f.type]}`;
+    await c.env.POD_BUCKET.put(key, await f.arrayBuffer(), { httpMetadata: { contentType: f.type } });
+    attachments.push({ key, name: f.name.slice(0, 120) || "file", type: f.type, size: f.size });
+  }
   const [row] = await db
     .insert(hr_leave_requests)
-    .values({ company_id: co.companyId, employee_id: emp.id, leave_status: parsed.leaveStatus, start_date: parsed.days[0], end_date: parsed.days[parsed.days.length - 1], reason, status: "PENDING", created_by: userId })
+    .values({
+      company_id: co.companyId,
+      employee_id: emp.id,
+      leave_status: parsed.leaveStatus,
+      half: parsed.half,
+      start_date: parsed.days[0],
+      end_date: parsed.days[parsed.days.length - 1],
+      reason,
+      attachments,
+      claim_amount_sen: parsed.claimAmountSen,
+      status: "PENDING",
+      created_by: userId,
+    })
     .returning({ id: hr_leave_requests.id });
   return c.json({ id: row.id }, 201);
+});
+
+attendance.get("/leave/:id/attachment/:n", async (c: Ctx) => {
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const id = Number(c.req.param("id"));
+  const n = Number(c.req.param("n"));
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(n) || n < 0) return c.json({ error: "bad_id" }, 400);
+  const db = getDb(c.env);
+  const row = (
+    await db
+      .select({ employee_id: hr_leave_requests.employee_id, attachments: hr_leave_requests.attachments })
+      .from(hr_leave_requests)
+      .where(and(eq(hr_leave_requests.id, id), eq(hr_leave_requests.company_id, co.companyId)))
+      .limit(1)
+  ).at(0);
+  const missing = () => c.json({ error: "not_found", message: "That attachment is not there." }, 404);
+  if (!row) return missing();
+  const own = await myEmployee(db, co.companyId, c.get("user").id);
+  const scope = scopedEmployeeIds(c.get("user").id);
+  const mayReview = canApproveLeave(c) && (!scope || scope.has(row.employee_id));
+  if (own?.id !== row.employee_id && !mayReview) return missing();
+  const file = normalizeLeaveAttachments(row.attachments).at(n);
+  const obj = file ? await c.env.POD_BUCKET.get(file.key) : null;
+  if (!file || !obj) return missing();
+  return new Response(obj.body, { headers: { "content-type": file.type, "cache-control": "private, max-age=300", "x-content-type-options": "nosniff" } });
 });
 
 attendance.delete("/leave/:id", async (c: Ctx) => {
@@ -712,8 +806,9 @@ attendance.delete("/leave/:id", async (c: Ctx) => {
   const done = await db
     .delete(hr_leave_requests)
     .where(and(eq(hr_leave_requests.id, id), eq(hr_leave_requests.company_id, co.companyId), eq(hr_leave_requests.employee_id, emp.id), eq(hr_leave_requests.status, "PENDING")))
-    .returning({ id: hr_leave_requests.id });
+    .returning({ id: hr_leave_requests.id, attachments: hr_leave_requests.attachments });
   if (!done.length) return c.json({ error: "not_found", message: "That request is gone or already reviewed." }, 404);
+  for (const a of normalizeLeaveAttachments(done[0].attachments)) await c.env.POD_BUCKET.delete(a.key);
   return c.json({ ok: true });
 });
 
@@ -728,33 +823,61 @@ attendance.post("/leave/:id/review", async (c: Ctx) => {
   if (!decision) return c.json({ error: "bad_decision", message: "Approve or reject the leave?" }, 400);
   const rejectReason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) : "";
   const db = getDb(c.env);
-  const lrTarget = (await db.select({ employee_id: hr_leave_requests.employee_id }).from(hr_leave_requests).where(and(eq(hr_leave_requests.id, id), eq(hr_leave_requests.company_id, co.companyId))).limit(1)).at(0);
+  const lrTarget = (
+    await db
+      .select({ employee_id: hr_leave_requests.employee_id, leave_status: hr_leave_requests.leave_status })
+      .from(hr_leave_requests)
+      .where(and(eq(hr_leave_requests.id, id), eq(hr_leave_requests.company_id, co.companyId)))
+      .limit(1)
+  ).at(0);
   const lrRefused = await reviewGate(c, db, co.companyId, lrTarget?.employee_id);
   if (lrRefused) return lrRefused;
   const at = new Date().toISOString();
   const by = c.get("user").id;
   const byName = (c.get("user").name ?? "").trim().slice(0, 120) || null;
+  let payrollPeriod: string | null = null;
+  if (decision === "approve" && lrTarget && isClaimKind(lrTarget.leave_status)) {
+    const today = todayMyt();
+    const closed = await db
+      .select({ period: hr_payslips.period })
+      .from(hr_payslips)
+      .where(and(eq(hr_payslips.company_id, co.companyId), eq(hr_payslips.employee_id, lrTarget.employee_id), gte(hr_payslips.period, today.slice(0, 7)), inArray(hr_payslips.status, ["APPROVED", "PAID"])));
+    payrollPeriod = claimPayrollPeriod(today, new Set(closed.map((p) => p.period)));
+  }
   const claimed = await db
     .update(hr_leave_requests)
-    .set({ status: decision === "approve" ? "APPROVED" : "REJECTED", reject_reason: decision === "reject" ? rejectReason || null : null, reviewed_by: by, reviewed_by_name: byName, reviewed_at: at, updated_at: at })
+    .set({ status: decision === "approve" ? "APPROVED" : "REJECTED", reject_reason: decision === "reject" ? rejectReason || null : null, reviewed_by: by, reviewed_by_name: byName, reviewed_at: at, updated_at: at, payroll_period: payrollPeriod })
     .where(and(eq(hr_leave_requests.id, id), eq(hr_leave_requests.company_id, co.companyId), eq(hr_leave_requests.status, "PENDING")))
     .returning();
-  const lr = claimed.at(0) as (LrRow & { employee_id: number }) | undefined;
+  const lr = claimed.at(0) as LrRow | undefined;
   if (!lr) return c.json({ error: "not_found", message: "That request is gone or already reviewed." }, 404);
-  if (decision === "approve") {
-    const parsed = parseLeaveRequest(lr.leave_status, lr.start_date, lr.end_date);
-    const days = parsed.ok ? parsed.days : [];
-    for (const d of days) {
-      const existing = (
-        await db.select({ id: hr_attendance.id }).from(hr_attendance).where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.employee_id, lr.employee_id), eq(hr_attendance.work_date, d))).limit(1)
-      ).at(0);
-      const values = { status: lr.leave_status, clock_in_at: null, clock_out_at: null, in_source: null, out_source: null, updated_at: at, updated_by: by };
-      const attId = existing
-        ? (await db.update(hr_attendance).set(values).where(eq(hr_attendance.id, existing.id)).returning({ id: hr_attendance.id }))[0].id
-        : (await db.insert(hr_attendance).values({ ...values, company_id: co.companyId, employee_id: lr.employee_id, work_date: d }).returning({ id: hr_attendance.id }))[0].id;
-      await db.delete(hr_working_hours).where(and(eq(hr_working_hours.attendance_id, attId), eq(hr_working_hours.source, "AUTO")));
-      await applyDayDock(db, co.companyId, lr.employee_id, d, 0, "");
-    }
+  if (decision !== "approve" || isClaimKind(lr.leave_status)) return c.json({ ok: true, payrollPeriod });
+  const dayRow = async (d: string) =>
+    (
+      await db
+        .select({ id: hr_attendance.id })
+        .from(hr_attendance)
+        .where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.employee_id, lr.employee_id), eq(hr_attendance.work_date, d)))
+        .limit(1)
+    ).at(0);
+  if (lr.half) {
+    const existing = await dayRow(lr.start_date);
+    const mark = { half_leave_status: lr.leave_status, half_leave_period: lr.half, updated_at: at, updated_by: by };
+    const attId = existing
+      ? (await db.update(hr_attendance).set(mark).where(and(eq(hr_attendance.id, existing.id), eq(hr_attendance.company_id, co.companyId))).returning({ id: hr_attendance.id }))[0].id
+      : (await db.insert(hr_attendance).values({ ...mark, status: "HALF_DAY", company_id: co.companyId, employee_id: lr.employee_id, work_date: lr.start_date }).returning({ id: hr_attendance.id }))[0].id;
+    await syncDayFromPunch(db, co.companyId, attId, new Date());
+    return c.json({ ok: true, payrollPeriod });
   }
-  return c.json({ ok: true });
+  const parsed = parseLeaveRequest(lr.leave_status, lr.start_date, lr.end_date, null);
+  for (const d of parsed.ok ? parsed.days : []) {
+    const existing = await dayRow(d);
+    const values = { status: lr.leave_status, half_leave_status: null, half_leave_period: null, clock_in_at: null, clock_out_at: null, in_source: null, out_source: null, updated_at: at, updated_by: by };
+    const attId = existing
+      ? (await db.update(hr_attendance).set(values).where(and(eq(hr_attendance.id, existing.id), eq(hr_attendance.company_id, co.companyId))).returning({ id: hr_attendance.id }))[0].id
+      : (await db.insert(hr_attendance).values({ ...values, company_id: co.companyId, employee_id: lr.employee_id, work_date: d }).returning({ id: hr_attendance.id }))[0].id;
+    await db.delete(hr_working_hours).where(and(eq(hr_working_hours.attendance_id, attId), eq(hr_working_hours.source, "AUTO")));
+    await applyDayDock(db, co.companyId, lr.employee_id, d, 0, "");
+  }
+  return c.json({ ok: true, payrollPeriod });
 });

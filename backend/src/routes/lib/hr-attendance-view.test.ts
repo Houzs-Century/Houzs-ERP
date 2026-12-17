@@ -6,7 +6,7 @@ import { asDate, attendanceView, correctionTimes, forgottenCutoff, isForgottenOp
 const rules = toAttendanceRules(DEFAULT_PAY_RULES);
 const at = (myt: string) => new Date(`${myt}+08:00`).toISOString();
 const row = (over: Partial<AttendanceRow>): AttendanceRow => ({
-  id: 1, employee_id: 7, work_date: "2026-10-22", status: "PRESENT",
+  id: 1, employee_id: 7, work_date: "2026-10-22", status: "PRESENT", half_leave_status: null, half_leave_period: null,
   clock_in_at: null, clock_out_at: null, in_source: "PHONE", out_source: "PHONE",
   in_lat: null, in_lng: null, in_accuracy_m: null, in_geo: "IN", in_site_id: 3, in_distance_m: 40, in_photo_key: "k",
   out_lat: null, out_lng: null, out_accuracy_m: null, out_geo: null, out_site_id: null, out_distance_m: null, out_photo_key: null,
