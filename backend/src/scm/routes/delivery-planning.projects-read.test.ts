@@ -66,8 +66,7 @@ describe('delivery-planning board: projects read over the pooler', () => {
     expect(projectReads()[0].sql).toMatch(/AND p\.status = 'confirmed'/);
   });
 
-  // FIXED_NOW is Tuesday 10 Nov 2026: next week ends Sunday 22 Nov.
-  it('lists a setup in next week, and not one the week after', async () => {
+  it('on Tuesday 10 Nov lists a setup up to Sunday 22 Nov, and not one the week after', async () => {
     crew = { setup_start_at: '2026-11-22' };
     expect(keys((await fx.runBoard(deliveryPlanningBoardHandler, 'office', '?region=ALL&state=ALL')).body)).toContain('PRJ:10#SETUP');
     crew = { setup_start_at: '2026-11-23' };
