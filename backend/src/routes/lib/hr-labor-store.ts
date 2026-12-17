@@ -1,9 +1,9 @@
 /* Working Hours and short-hour docks from punches (HC-0125 phase 3), ported
  * from Hookka's punch-autofill.ts + attendance-deduct.ts + settle-period:
- *   syncDayFromPunch  a closed punch writes the day's AUTO hours and its dock
+ *   syncDayFromPunch  a closed or forgotten punch writes the day's AUTO hours and its dock
  *   applyDayDock      the one rule for an AUTO dock (Hookka maybeApplyAutoDayDock)
  *   settlePeriod      re-dock a month from the punches and the logged hours
- *   runAutoClockOut   the cron: close forgotten punches, then sync each day
+ *   runForgottenPunchSweep  the cron: put each forgotten open punch on Working Hours
  * An AUTO row is never written over a MANUAL one, hours or dock. */
 import { and, eq, gte, lte, or, sql } from "drizzle-orm";
 import type { Env } from "../../types";
@@ -12,9 +12,9 @@ import { hr_attendance, hr_employees, hr_hour_deductions, hr_ot_claims, hr_publi
 import { minutesFromWorkDate } from "../../scm/shared/hr-attendance";
 import { MIN_DOCK_HOURS, isWorkingDay, noClockoutDockHours, punchDayHours, punchShortfallHours, rulesForEmployeeHours } from "../../scm/shared/hr-labor";
 import { isDriverPosition, planAutoOtClaim, punchOtMinutes } from "./hr-ot";
-import { asDate } from "./hr-attendance-view";
+import { asDate, punchDayState } from "./hr-attendance-view";
 import type { AttendanceRules } from "../../scm/shared/hr-attendance";
-import { closeForgottenPunches, payRulesResolver } from "./hr-attendance-store";
+import { payRulesResolver, unsyncedForgottenPunchIds } from "./hr-attendance-store";
 import { shiftRulesResolver } from "./hr-shift-store";
 
 type Db = ReturnType<typeof getDb>;
@@ -101,9 +101,11 @@ async function syncAutoOtClaim(
   }
 }
 
-export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: number): Promise<void> {
+export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: number, now: Date): Promise<void> {
   const day = (await db.select().from(hr_attendance).where(and(eq(hr_attendance.company_id, companyId), eq(hr_attendance.id, attendanceId))).limit(1)).at(0);
-  if (!day?.clock_in_at || !day.clock_out_at) return;
+  if (!day?.clock_in_at) return;
+  const state = punchDayState(day, now);
+  if (state !== "closed" && state !== "forgotten") return;
   const emp = (
     await db
       .select({ department_id: hr_employees.department_id, hours: hr_employees.working_hours_per_day, position: hr_employees.position })
@@ -117,8 +119,8 @@ export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: 
   const base = shift.rulesFor(day.work_date, day.employee_id);
   const rules = shift.hasGroup(day.employee_id) ? base : rulesForEmployeeHours(base, Number(emp.hours));
   const inMin = minutesFromWorkDate(day.work_date, asDate(day.clock_in_at));
-  const outMin = minutesFromWorkDate(day.work_date, asDate(day.clock_out_at));
-  const forgotten = day.out_source === "AUTO";
+  const outMin = day.clock_out_at ? minutesFromWorkDate(day.work_date, asDate(day.clock_out_at)) : inMin;
+  const forgotten = state === "forgotten";
   const { hours, broken } = forgotten ? { hours: round2(rules.standardWorkMin / 60), broken: false } : punchDayHours(inMin, outMin, rules, cfg.brokenPunchCreditsFullDay);
   const note = forgotten ? "Auto from punch (no punch-out: standard shift)" : broken ? "Auto from punch (punched in and out at once: standard shift)" : "Auto from punch";
 
@@ -160,29 +162,30 @@ export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: 
   await syncAutoOtClaim(db, companyId, day.employee_id, day.work_date, rules, otMin, isDriverPosition(emp.position));
 }
 
-/** Close forgotten punches for a company (or one employee) and put each closed day on Working Hours. */
-export async function closeForgottenAndSync(db: Db, companyId: number, employeeId: number | null, now: Date): Promise<number> {
-  const ids = await closeForgottenPunches(db, companyId, employeeId, now);
-  for (const id of ids) await syncDayFromPunch(db, companyId, id);
+/** Put each forgotten open punch of a company (or one employee) on Working Hours with its
+ *  half-day dock. The punch itself is left open: HR keys the real clock-out. */
+export async function syncForgottenPunches(db: Db, companyId: number, employeeId: number | null, now: Date): Promise<number> {
+  const ids = await unsyncedForgottenPunchIds(db, companyId, employeeId, now);
+  for (const id of ids) await syncDayFromPunch(db, companyId, id, now);
   return ids.length;
 }
 
 /** The cron sweep: every company with an open punch. */
-export async function runAutoClockOut(env: Env): Promise<{ companies: number; closed: number }> {
+export async function runForgottenPunchSweep(env: Env): Promise<{ companies: number; flagged: number }> {
   const db = getDb(env);
   const companies = await db
     .selectDistinct({ company_id: hr_attendance.company_id })
     .from(hr_attendance)
     .where(sql`${hr_attendance.clock_in_at} IS NOT NULL AND ${hr_attendance.clock_out_at} IS NULL`);
-  let closed = 0;
+  let flagged = 0;
   const now = new Date();
-  for (const c of companies) closed += await closeForgottenAndSync(db, c.company_id, null, now);
-  return { companies: companies.length, closed };
+  for (const c of companies) flagged += await syncForgottenPunches(db, c.company_id, null, now);
+  return { companies: companies.length, flagged };
 }
 
 export type SettleResult = { period: string; employees: number; days: number; docked: number; cleared: number; manualKept: number };
 
-export async function settlePeriod(db: Db, companyId: number, period: string, today: string): Promise<SettleResult> {
+export async function settlePeriod(db: Db, companyId: number, period: string, today: string, now: Date): Promise<SettleResult> {
   const [y, m] = period.split("-").map(Number);
   const first = `${period}-01`;
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -231,7 +234,7 @@ export async function settlePeriod(db: Db, companyId: number, period: string, to
           ? punchShortfallHours(minutesFromWorkDate(ymd, asDate(p.clock_in_at)), minutesFromWorkDate(ymd, asDate(p.clock_out_at)), rules)
           : 0;
       const underLogged = Math.max(0, round2(rules.standardWorkMin / 60 - loggedHours));
-      const forgotten = !!(p?.clock_in_at && p.clock_out_at && p.out_source === "AUTO");
+      const forgotten = !!p && punchDayState(p, now) === "forgotten";
       const forgottenDock = manualWh.has(`${e.id}|${ymd}`) ? 0 : noClockoutDockHours({ forgotten, workingDay: true, workDate: ymd, standardWorkMin: rules.standardWorkMin });
       const short = Math.max(punchShort, underLogged, forgottenDock);
       const noteReason =
@@ -267,7 +270,7 @@ export async function loadDeductions(db: Db, companyId: number, first: string, l
 }
 
 /** Re-judge a day's dock after HR changed its hours (Hookka fired auto-from-punch on every save). */
-export async function redockDay(db: Db, companyId: number, employeeId: number, workDate: string): Promise<void> {
+export async function redockDay(db: Db, companyId: number, employeeId: number, workDate: string, now: Date): Promise<void> {
   const att = (
     await db
       .select({ id: hr_attendance.id })
@@ -275,5 +278,5 @@ export async function redockDay(db: Db, companyId: number, employeeId: number, w
       .where(and(eq(hr_attendance.company_id, companyId), eq(hr_attendance.employee_id, employeeId), eq(hr_attendance.work_date, workDate)))
       .limit(1)
   ).at(0);
-  if (att) await syncDayFromPunch(db, companyId, att.id);
+  if (att) await syncDayFromPunch(db, companyId, att.id, now);
 }

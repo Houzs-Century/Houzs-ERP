@@ -3,8 +3,7 @@
  * what a punch should do given what is already stored, and the times an HR
  * correction resolves to. Tested without a database. */
 import {
-  AUTO_CLOSE_AFTER_HOURS,
-  autoCloseMinute,
+  FORGOTTEN_OUT_AFTER_HOURS,
   computeAttendanceDay,
   distanceLabel,
   minutesFromWorkDate,
@@ -68,6 +67,7 @@ export type AttendanceView = {
   in: PunchSide | null;
   out: PunchSide | null;
   open: boolean;
+  forgotOut: boolean;
   lateMin: number;
   regularMin: number;
   otMin: number;
@@ -178,8 +178,11 @@ export function rowSegments(row: AttendanceRow): Segment[] {
 export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteNames: ReadonlyMap<number, string>, now: Date): AttendanceView {
   const inMin = row.clock_in_at ? minutesFromWorkDate(row.work_date, asDate(row.clock_in_at)) : null;
   const outMin = row.clock_out_at ? minutesFromWorkDate(row.work_date, asDate(row.clock_out_at)) : null;
-  const open = inMin != null && outMin == null;
-  const day = inMin != null ? computeAttendanceDay(inMin, outMin ?? minutesFromWorkDate(row.work_date, now), rules) : null;
+  const state = punchDayState(row, now);
+  const stale = state === "forgotten" && outMin == null;
+  const open = state === "open";
+  const forgotOut = state === "forgotten";
+  const day = inMin != null ? computeAttendanceDay(inMin, stale ? inMin : outMin ?? minutesFromWorkDate(row.work_date, now), rules) : null;
   return {
     id: row.id,
     employeeId: row.employee_id,
@@ -188,11 +191,12 @@ export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteN
     in: side(row, "in", siteNames),
     out: side(row, "out", siteNames),
     open,
+    forgotOut,
     lateMin: day?.lateMin ?? 0,
-    regularMin: day?.regularWorkMin ?? 0,
-    otMin: open ? 0 : day?.otMin ?? 0,
-    shortfallMin: open || !day ? 0 : day.shortfallMin,
-    spanMin: inMin != null ? Math.max(0, (outMin ?? minutesFromWorkDate(row.work_date, now)) - inMin) : null,
+    regularMin: stale ? 0 : day?.regularWorkMin ?? 0,
+    otMin: open || stale ? 0 : day?.otMin ?? 0,
+    shortfallMin: open || stale || !day ? 0 : day.shortfallMin,
+    spanMin: inMin != null && !stale ? Math.max(0, (outMin ?? minutesFromWorkDate(row.work_date, now)) - inMin) : null,
     notes: row.notes,
     segments: rowSegments(row).map((s) => ({ in: markSide(s.in, row.work_date, siteNames), out: s.out ? markSide(s.out, row.work_date, siteNames) : null })),
   };
@@ -200,14 +204,22 @@ export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteN
 
 /** Is an open punch a forgotten clock-out rather than a long day? */
 export function isForgottenOpenPunch(clockInAt: Date, now: Date): boolean {
-  return now.getTime() - clockInAt.getTime() >= AUTO_CLOSE_AFTER_HOURS * 3600_000;
+  return now.getTime() - clockInAt.getTime() >= FORGOTTEN_OUT_AFTER_HOURS * 3600_000;
 }
 
-/** Where a forgotten punch is closed, as an instant, never before its clock-in. */
-export function autoCloseAt(workDate: string, clockInAt: Date, rules: AttendanceRules): Date {
-  const inMin = minutesFromWorkDate(workDate, clockInAt);
-  const outMin = autoCloseMinute(inMin, rules);
-  return new Date(clockInAt.getTime() + (outMin - inMin) * 60000);
+/** Where a punched day stands. "forgotten" has no real clock-out: still open past the
+ *  cutoff (nothing is filled in for it), or closed by the retired auto clock-out. */
+export type PunchDayState = "none" | "open" | "forgotten" | "closed";
+
+export function punchDayState(p: { clock_in_at: string | null; clock_out_at: string | null; out_source: string | null }, now: Date): PunchDayState {
+  if (!p.clock_in_at) return "none";
+  if (p.clock_out_at) return p.out_source === "AUTO" ? "forgotten" : "closed";
+  return isForgottenOpenPunch(asDate(p.clock_in_at), now) ? "forgotten" : "open";
+}
+
+/** The oldest clock-in instant an open punch may have and still be a live shift. */
+export function forgottenCutoff(now: Date): Date {
+  return new Date(now.getTime() - FORGOTTEN_OUT_AFTER_HOURS * 3600_000);
 }
 
 export type PunchPlan =
@@ -221,7 +233,7 @@ export type PunchPlan =
 
 /* What a phone punch does. `today` is the employee's row for today's work
  * date; `open` is their newest row with a clock-in and no clock-out that is
- * NOT forgotten (forgotten ones are closed before this is asked).
+ * NOT forgotten (a forgotten one stays open for HR and is never acted on).
  *   CLOCK_IN : a second tap while clocked in is a no-op; a day already clocked
  *              out REOPENS (HC-0125 multi-punch, owner 2026-11-25) — a worker
  *              who clocked out and goes back on duty taps in again, so the day

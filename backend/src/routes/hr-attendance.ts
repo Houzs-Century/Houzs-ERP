@@ -29,7 +29,7 @@ import { MAX_PUNCH_PAIRS, type PunchMark, type Segment } from "./lib/hr-attendan
 import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-attendance-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
-import { applyDayDock, closeForgottenAndSync, syncDayFromPunch } from "./lib/hr-labor-store";
+import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -67,7 +67,7 @@ hrAttendance.get("/attendance", async (c) => {
   if (!YMD.test(date)) return c.json({ error: "bad_date", message: "Pick a date." }, 400);
   const db = getDb(c.env);
   const now = new Date();
-  await closeForgottenAndSync(db, co.companyId, null, now);
+  await syncForgottenPunches(db, co.companyId, null, now);
   const scope = scopedEmployeeIds(c.get("user").id);
   const scopeIds = scope ? [...scope] : null;
   const [rows, employees, rulesFor, sites, shiftRes] = await Promise.all([
@@ -156,7 +156,7 @@ hrAttendance.put("/attendance", async (c) => {
     ? (await db.update(hr_attendance).set(values).where(eq(hr_attendance.id, existing.id)).returning({ id: hr_attendance.id }))[0].id
     : (await db.insert(hr_attendance).values({ ...values, company_id: co.companyId, employee_id: employeeId, work_date: date }).returning({ id: hr_attendance.id }))[0].id;
   if (cols.clock_in_at && cols.clock_out_at) {
-    await syncDayFromPunch(db, co.companyId, attendanceId);
+    await syncDayFromPunch(db, co.companyId, attendanceId, new Date());
   } else {
     await db.delete(hr_working_hours).where(and(eq(hr_working_hours.attendance_id, attendanceId), eq(hr_working_hours.source, "AUTO")));
     await applyDayDock(db, co.companyId, employeeId, date, 0, "");
