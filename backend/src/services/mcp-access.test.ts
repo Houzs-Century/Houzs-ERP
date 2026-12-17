@@ -111,6 +111,17 @@ describe("money fields by the ERP's own cohorts", () => {
     expect(value).toEqual({ unitCostSen: 60, costPriceSen: 50, grossProfitSen: HIDDEN_MONEY, fin_total_cost: HIDDEN_MONEY });
   });
 
+  it("the delivery brief's SO selling values (soValueSen) are not cost: a warehouse login still sees them", async () => {
+    const { redactMoney } = await import("./mcp-access");
+    const brief = {
+      pendingPool: { readyByRegion: [{ region: "ZZTEST", label: "ZZTEST", count: 2, customers: 1, soValueSen: 300000 }], readyByState: [{ stateCode: "ZZ", count: 2, soValueSen: 300000 }] },
+      overdueToDeliver: { count: 1, rows: [{ docNo: "ZZTEST-SO-1", debtorName: "ZZTEST Customer", region: "ZZTEST", effectiveDeliveryDate: null, daysLeft: -2, soValueSen: 150000 }] },
+    };
+    const { value, removed } = redactMoney(brief, { finance: false, productCost: false, pay: false, priceRules: false });
+    expect(value).toEqual(brief);
+    expect(removed.size).toBe(0);
+  });
+
   it("the finance cohort sees everything unchanged", async () => {
     const { redactMoney } = await import("./mcp-access");
     const body = { unitCostSen: 60, marginPct: 40 };
