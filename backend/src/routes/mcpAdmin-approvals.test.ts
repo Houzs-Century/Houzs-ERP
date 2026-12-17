@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterAll, beforeAll, describe, it, expect, vi } from "vitest";
 import { Hono } from "hono";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
 import { runApprovedRow, type InnerCaller } from "./mcp";
@@ -9,6 +9,9 @@ import type { PendingAction } from "../services/mcp-store";
 const NOW = Date.parse("2026-12-17T08:00:00Z");
 const later = new Date(NOW + 3600_000).toISOString();
 const earlier = new Date(NOW - 3600_000).toISOString();
+
+beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
+afterAll(() => { vi.useRealTimers(); });
 
 const payload = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({
