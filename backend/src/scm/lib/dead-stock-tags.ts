@@ -394,6 +394,17 @@ export async function loadDsAllocInfo(sb: any): Promise<DsAllocInfo> {
   return info;
 }
 
+/** One company's ACTIVE DS numbers for sofa-set matching: each number's set key
+ *  and the numbers allocated to an order by hand (they keep their own batch). */
+export async function loadDsSetKeys(sb: any, companyId: number): Promise<{ setKeyByDs: Map<string, string | null>; hand: Set<string> }> {
+  const { data, error } = await paginateAll<{ ds_no: string; set_key: string | null; so_item_id: string | null }>((from, to) => scopeToCompanyId(
+    sb.from('dead_stock_tags').select('ds_no, set_key, so_item_id').eq('status', 'ACTIVE'), companyId,
+  ).order('ds_no').range(from, to));
+  if (error) throw new Error(`DS set keys could not be read: ${error.message}`);
+  const rows = data ?? [];
+  return { setKeyByDs: new Map(rows.map((r) => [r.ds_no, r.set_key])), hand: new Set(rows.filter((r) => r.so_item_id).map((r) => r.ds_no)) };
+}
+
 /** DS number -> its rack label, for the screens that show "DS014 · Rack L16.2"
  *  next to an order line. One company; numbers not found are left out. */
 export async function dsRackLabels(sb: any, companyId: number, dsNos: readonly string[]): Promise<Map<string, string | null>> {

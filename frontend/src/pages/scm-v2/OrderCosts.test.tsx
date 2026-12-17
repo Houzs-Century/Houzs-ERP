@@ -6,7 +6,7 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { OrderCostRow, OrderCostsData } from '../../vendor/scm/lib/order-costs-queries';
 
@@ -17,7 +17,10 @@ vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: (o: unkno
 const xlsx = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 vi.mock('../../vendor/scm/lib/report-sheet-pdf', () => ({ generateReportPdf: vi.fn() }));
+const print = vi.fn();
+vi.mock('../../components/scm-v2/PrintChainProvider', () => ({ usePrintDocument: () => print }));
 
+import { salesOrderPrintChain } from '../../lib/printChain';
 import { OrderCostsTab } from './OrderCosts';
 import { costToSave, isCostText, orderCostsSheet, poPriceText, sourceText } from './order-costs-view';
 import { ShellContext } from './reports/reportParts';
@@ -29,6 +32,27 @@ const row = (over: Partial<OrderCostRow> & { docNo: string }): OrderCostRow => (
 });
 const PO = (over: Partial<NonNullable<OrderCostRow['po']>> = {}) => ({ priceSen: 198_000, currency: 'MYR', numbers: ['PO-1'], ...over });
 
+const listRow = (docNo: string) => ({
+  doc_no: docNo, so_date: '2026-11-13', status: 'CONFIRMED', debtor_name: `Customer ${docNo}`, debtor_code: '300-C001',
+  agent: 'SALES ONE', salesperson_id: null, ref: 'OLD-REF', customer_so_no: 'REF-7', branding: null, first_item_branding: null,
+  first_item_category: 'DINING', warehouse_name: 'MAIN WAREHOUSE', sales_location: null, processing_date: '2026-11-14',
+  customer_delivery_date: '2026-12-27', payment_method: null, payment_methods_summary: 'Merchant', phone: null, email: null,
+  address1: '1 Test Road', address2: null, city: 'Test Town', postcode: '50000', customer_state: 'Selangor',
+  local_total_sen: 400_000, paid_total_sen: 150_000,
+});
+const lineOf = (docNo: string) => ({
+  id: `id-${docNo}`, item_code: 'DT-TOP', description: 'DINING TOP', item_group: 'dining', variants: null, qty: 1,
+  unit_price_sen: 400_000, total_sen: 400_000, stock_status: 'PENDING', stock_status_effective: 'PENDING', delivered_qty: 0, remaining_qty: 1,
+});
+let orders: (path: string) => Promise<unknown>;
+const ordersAnswer = (path: string): Promise<unknown> => {
+  if (path === '/staff') return Promise.resolve({ staff: [] });
+  if (path.endsWith('/coverage')) return Promise.resolve({ coverage: [] });
+  if (!path.includes('?')) return Promise.resolve({ salesOrder: {}, items: [lineOf(path.split('/').at(-1)!)] });
+  const asked = JSON.parse(new URLSearchParams(path.split('?')[1]).get('cols')!) as { erp_doc_no: string[] };
+  return Promise.resolve({ salesOrders: asked.erp_doc_no.map(listRow), total: 1, page: 0, pageSize: 1, statusCounts: {} });
+};
+
 let data: OrderCostsData;
 let saves: Array<{ path: string; costSen: number | null }>;
 let answer: (itemId: string, costSen: number | null) => Promise<unknown>;
@@ -38,7 +62,9 @@ beforeEach(() => {
   window.localStorage.clear();
   notify.mockClear();
   xlsx.mockClear();
+  print.mockClear();
   fetched.mockReset();
+  orders = ordersAnswer;
   saves = [];
   data = {
     products: [{ code: 'DT-TOP', name: 'DINING TOP', pctBp: 5500 }],
@@ -54,12 +80,15 @@ beforeEach(() => {
     return { ok: true, itemId, ...saved };
   };
   fetched.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
-    if (init?.method !== 'PUT') return Promise.resolve(data);
+    if (init?.method !== 'PUT') return path.startsWith('/accounting/') ? Promise.resolve(data) : orders(path);
     const { costSen } = JSON.parse(init.body ?? '{}') as { costSen: number | null };
     saves.push({ path, costSen });
     return answer(path.split('/').at(-1)!, costSen);
   });
 });
+
+const Address = () => { const at = useLocation(); return <i data-testid="address">{at.pathname}{at.search}</i>; };
+const address = () => screen.getByTestId('address').textContent;
 
 const draw = async (search = '') => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -67,6 +96,7 @@ const draw = async (search = '') => {
     <MemoryRouter initialEntries={[`/scm/accounting?tab=ordercosts${search}`]}>
       <QueryClientProvider client={qc}>
         <ShellContext.Provider value={null}><OrderCostsTab /></ShellContext.Provider>
+        <Address />
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -213,6 +243,114 @@ describe('typing a cost', () => {
     type(await box('SO-C'), '1980');
     shown.unmount();
     await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/id-SO-C', costSen: 198_000 }]));
+  });
+});
+
+describe('the order beside the list', () => {
+  const linkOf = async (docNo: string) => await screen.findByRole('link', { name: docNo });
+  const open = async (docNo: string) => {
+    fireEvent.click(await linkOf(docNo));
+    return within(await screen.findByRole('dialog', { name: `Sales order ${docNo}` }));
+  };
+  const asked = () => fetched.mock.calls.map((c) => String(c[0])).filter((path) => path.startsWith('/mfg-sales-orders'));
+
+  test('a click shows the order as the Sales Orders list shows it, and the page stays', async () => {
+    await draw();
+    await box('SO-B');
+    expect(asked()).toEqual([]);
+    const view = await open('SO-B');
+    expect((await view.findAllByText('Customer SO-B')).length).toBe(2);
+    expect(await view.findByText('DT-TOP')).toBeTruthy();
+    for (const shown of ['Submitted', 'SALES ONE', 'MAIN WAREHOUSE', 'REF-7', 'Merchant', 'PENDING', 'Outstanding']) expect(view.getByText(shown)).toBeTruthy();
+    expect(view.getByText('1 Test Road, Test Town, 50000, Selangor')).toBeTruthy();
+    expect(view.getByText('Paid').parentElement!.textContent).toContain('1,500.00');
+    expect(view.getByText('Outstanding').parentElement!.textContent).toContain('2,500.00');
+    expect(address()).toBe('/scm/accounting?tab=ordercosts&order=SO-B');
+    expect(table().getAllByRole('link')).toHaveLength(3);
+    fireEvent.click(view.getByRole('button', { name: 'Close details' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sales order SO-B' })).toBeNull());
+    expect(address()).toBe('/scm/accounting?tab=ordercosts');
+  });
+
+  test('a ctrl or cmd click is the browser\'s: the page of the order in a new tab', async () => {
+    await draw();
+    const link = await linkOf('SO-B');
+    expect(link.getAttribute('href')).toBe('/scm/sales-orders/SO-B');
+    for (const held of [{ ctrlKey: true }, { metaKey: true }]) expect(fireEvent.click(link, held)).toBe(true);
+    expect(asked()).toEqual([]);
+    expect(screen.queryByRole('dialog', { name: 'Sales order SO-B' })).toBeNull();
+  });
+
+  test('another number takes its place, and never under the order before it', async () => {
+    let answerC = () => {};
+    const atOnce = orders;
+    orders = (path) => (path.includes('?') && path.includes('SO-C') ? new Promise<void>((r) => { answerC = r; }).then(() => atOnce(path)) : atOnce(path));
+    await draw();
+    const first = await open('SO-B');
+    await first.findByText('REF-7');
+    const next = await open('SO-C');
+    expect(next.getByText('Loading order…')).toBeTruthy();
+    expect(next.queryByText('Customer SO-B')).toBeNull();
+    await act(async () => { answerC(); });
+    expect((await next.findAllByText('Customer SO-C')).length).toBe(2);
+    expect(address()).toBe('/scm/accounting?tab=ordercosts&order=SO-C');
+  });
+
+  test('Print, and Open full page or Edit on the order\'s own page; nothing that moves the order', async () => {
+    const shown = await draw();
+    const view = await open('SO-B');
+    await view.findByText('REF-7');
+    expect(view.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent!.trim())).toEqual(['Close details', 'Open full page', 'Edit', 'Print']);
+    fireEvent.click(view.getByRole('button', { name: 'Print' }));
+    expect(print).toHaveBeenCalledWith(salesOrderPrintChain({ doc_no: 'SO-B' }).own);
+    fireEvent.click(view.getByRole('button', { name: 'Open full page' }));
+    expect(address()).toBe('/scm/sales-orders/SO-B');
+    shown.unmount();
+    await draw();
+    fireEvent.click((await open('SO-A')).getByRole('button', { name: 'Edit' }));
+    expect(address()).toBe('/scm/sales-orders/SO-A?edit=1');
+  });
+
+  test('it opens from the address, for an order in the list only', async () => {
+    const first = await draw('&order=SO-A');
+    expect(await within(await screen.findByRole('dialog', { name: 'Sales order SO-A' })).findByText('REF-7')).toBeTruthy();
+    first.unmount();
+    fetched.mockClear();
+    await draw('&order=SO-ELSEWHERE');
+    await box('SO-A');
+    expect(screen.queryByRole('dialog', { name: /SO-ELSEWHERE/ })).toBeNull();
+    expect(asked()).toEqual([]);
+  });
+
+  test('an order or its lines that do not load say why', async () => {
+    const refuse = (message: string) => Promise.reject(Object.assign(new Error(message), { status: 403 }));
+    const all = orders;
+    orders = (path) => (path.includes('?') ? refuse('You may not open Sales Orders.') : all(path));
+    const first = await draw();
+    expect((await (await open('SO-B')).findByRole('alert')).textContent).toBe('Could not load this order. You may not open Sales Orders.');
+    first.unmount();
+    orders = (path) => (path.includes('?') ? Promise.resolve({ salesOrders: [], total: 0 }) : all(path));
+    const second = await draw();
+    expect((await (await open('SO-B')).findByRole('alert')).textContent).toBe('Could not load this order. It is not on the Sales Orders list.');
+    second.unmount();
+    orders = (path) => (path === '/mfg-sales-orders/SO-B' ? refuse('The lines did not load.') : all(path));
+    await draw();
+    const view = await open('SO-B');
+    expect(await view.findByText('The lines did not load.')).toBeTruthy();
+    expect(view.queryByText('No lines')).toBeNull();
+  });
+
+  test('what is being typed stays in its box, and is saved on leaving it', async () => {
+    await draw();
+    const b = await box('SO-C');
+    type(b, '1980');
+    await open('SO-A');
+    expect(b.value).toBe('1980');
+    expect(rowOf('SO-C').getByText('49.5%')).toBeTruthy();
+    fireEvent.blur(b);
+    await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/id-SO-C', costSen: 198_000 }]));
+    expect(await rowOf('SO-C').findByText('Typed')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Sales order SO-A' })).toBeTruthy();
   });
 });
 

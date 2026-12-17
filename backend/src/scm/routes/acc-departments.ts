@@ -33,7 +33,9 @@
 //
 // Nothing is spread (owner 2026-12-03): every amount counts in the month it is booked, as
 // the Overall P&L takes it; the Logistics cost report (GET /logistics/pnl) keeps its own
-// spreads and gives the in-house setup and dismantle trips. Every view shows the Overall
+// spreads and gives the in-house setup and dismantle trips. In Performance a company selling
+// at fairs reads its booth set up from Project Overview instead, each fair in the month it
+// starts (owner 2026-12-16; scm/lib/department-booth-setup.ts). Every view shows the Overall
 // P&L's estimates (owner 2026-12-02, PR #6196): a monthly cost not recorded yet at last
 // month's amount, split by the lines of the month it copies. Every read is a financial
 // statement: the statements' right (scm.payment_voucher.post), as the P&L. The PUT is
@@ -89,6 +91,8 @@ import {
   type RebateFigure, type RebateMonth, type RebatePoLine, type SupplierRebateRule,
 } from '../lib/supplier-rebates';
 import { loadRebateCreditJes, loadRebateInputs } from '../lib/supplier-rebates-load';
+import { FAIR_SOURCE, deptBoothSetup, type BoothSetupRead, type DeptBoothSetup } from '../lib/department-booth-setup';
+import { boothSetups } from '../../services/fairForecastMonths';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the acc layer */
 type Row = Record<string, any>;
@@ -266,6 +270,8 @@ const estimateLinesOn = (est: Est, codes: Iterable<string>): Leg[] => {
   const on = new Set(codes);
   return est.lines.filter((l) => on.has(l.accountCode));
 };
+const estimatesOff = (est: Est, codes: readonly string[]): Est =>
+  (codes.length === 0 ? est : { ...est, shown: est.shown.filter((e) => !codes.includes(e.code)), lines: est.lines.filter((l) => !codes.includes(l.accountCode)) });
 
 async function splitPeriod(
   sb: any, companyId: number, pnl: PnlReport, setup: { chart: DeptAccount[]; plan: DepartmentPlan }, legs: readonly Leg[] | null, estimates: readonly Estimate[],
@@ -328,23 +334,48 @@ const standsIn = (setup: Setup, jes: ReadonlySet<string>): ((l: Leg) => boolean)
   const income = otherIncomeCodes(setup);
   return (l) => jes.size > 0 && l.docNo != null && jes.has(l.docNo) && income.has(l.accountCode);
 };
-function otherIncomeLess(report: PnlReport, left: readonly Leg[]): PnlReport {
+function reportLess(report: PnlReport, left: readonly Leg[]): PnlReport {
   if (left.length === 0) return report;
   const by = new Map<string, number>();
-  for (const l of left) by.set(l.accountCode, (by.get(l.accountCode) ?? 0) + l.creditSen - l.debitSen);
-  return { ...report, otherIncome: report.otherIncome.map((x) => (by.has(x.code) ? { ...x, amountSen: x.amountSen - by.get(x.code)! } : x)) };
+  for (const l of left) by.set(l.accountCode, (by.get(l.accountCode) ?? 0) + l.debitSen - l.creditSen);
+  return {
+    ...report,
+    otherIncome: report.otherIncome.map((x) => ({ ...x, amountSen: x.amountSen + (by.get(x.code) ?? 0) })),
+    expenses: report.expenses.map((x) => ({ ...x, amountSen: x.amountSen - (by.get(x.code) ?? 0) })),
+  };
 }
 
-type SplitRead = { ok: true; split: DeptMonthSplit[]; legs: Leg[]; place: Placer<Leg> | null; closingProvisional: boolean };
+const boothAccounts = (setup: Setup, basis: DeptBasis): string[] => {
+  if (basis !== 'performance' || setup.plan.selling !== 'exhibition') return [];
+  const moved = movedOf(setup);
+  return setup.chart.filter((a) => a.pms_row === 'setup' && placedBlockOf(a) === 'expenses' && !moved.has(a.account_code)).map((a) => a.account_code).sort();
+};
+async function boothOf(c: any, companyId: number, accounts: readonly string[], r: Range): Promise<{ ok: true; booth: BoothSetupRead | null } | Failed> {
+  if (accounts.length === 0) return { ok: true, booth: null };
+  const read = await boothSetups(c.env, companyId, r.months[0]!, r.months[r.months.length - 1]!, todayMyt());
+  return read.ok ? { ok: true, booth: { accounts, fairs: read.fairs, counted: read.counted } } : { ok: false, what: "fairs' set up", reason: read.reason };
+}
+async function boothLines(sb: any, companyId: number, booth: BoothSetupRead | null, legs: readonly Leg[]): Promise<{ ok: true; ids: ReadonlySet<string> } | Failed> {
+  const on = booth ? legs.filter((l) => booth.accounts.includes(l.accountCode)).map((l) => l.lineId) : [];
+  const tags = await chunkIn<Row>(on, (b, lo, hi) => sb.from('journal_entry_lines').select('id, project_id')
+    .eq('company_id', companyId).in('id', b).order('id').range(lo, hi));
+  if (tags.error) return { ok: false, what: "set up bills' fairs", reason: tags.error.message };
+  return { ok: true, ids: new Set(tags.data.filter((t) => booth?.counted.has(Number(t.project_id))).map((t) => String(t.id))) };
+}
+
+type SplitRead = { ok: true; split: DeptMonthSplit[]; legs: Leg[]; place: Placer<Leg> | null; booth: DeptBoothSetup | null; closingProvisional: boolean };
 async function splitMonths(
-  sb: any, companyId: number, ids: number[], setup: Setup, r: Range, est: Est, leaveOut: ReadonlySet<string>, at: Showrooms | null,
+  sb: any, companyId: number, ids: number[], setup: Setup, r: Range, est: Est, leaveOut: ReadonlySet<string>, booth: BoothSetupRead | null, at: Showrooms | null,
 ): Promise<SplitRead | Failed> {
   const src = dbSources(sb, companyId, ids, null);
-  const { mixed } = chartOf(setup.chart);
-  const codes = [...new Set([...mixed, ...otherIncomeCodes(setup), ...(at ? placedCodes(setup) : [])])];
+  const { byCode, mixed } = chartOf(setup.chart);
+  const codes = [...new Set([...mixed, ...otherIncomeCodes(setup), ...(booth?.accounts ?? []), ...(at ? placedCodes(setup) : [])])];
   const legsRes = await readLegs(sb, companyId, codes, r.from, r.to);
   if (!legsRes.ok) return { ok: false, what: 'ledger', reason: legsRes.reason };
-  const out = standsIn(setup, leaveOut);
+  const billed = await boothLines(sb, companyId, booth, legsRes.legs);
+  if (!billed.ok) return billed;
+  const rebated = standsIn(setup, leaveOut);
+  const out = (l: Leg): boolean => rebated(l) || billed.ids.has(l.lineId);
   const read = [...legsRes.legs, ...estimateLinesOn(est, codes)];
   const left = read.filter(out);
   const legs = read.filter((l) => !out(l));
@@ -360,12 +391,17 @@ async function splitMonths(
     const mine = est.shown.filter((e) => e.ym === m);
     const p = await buildPnl(src, companyId, from, to, mine);
     if (!p.ok) return { ok: false, what: 'P&L', reason: `${m}: ${p.reason}` };
-    const sp = await splitPeriod(sb, companyId, otherIncomeLess(p.report, left.filter(inMonth)), setup, legs.filter(inMonth), mine, place);
+    const sp = await splitPeriod(sb, companyId, reportLess(p.report, left.filter(inMonth)), setup, legs.filter(inMonth), mine, place);
     if (!sp.ok) return { ok: false, what: 'ledger', reason: sp.reason };
     split.push({ month: m, blocks: sp.blocks });
     closingProvisional = p.report.stock.closingProvisional;
   }
-  return { ok: true, split, legs, place, closingProvisional };
+  const bookedSen = left.filter((l) => billed.ids.has(l.lineId)).reduce((x, l) => x + l.debitSen - l.creditSen, 0);
+  const onto = booth?.accounts[0] ?? null;
+  return {
+    ok: true, split, legs, place, closingProvisional,
+    booth: booth && onto ? deptBoothSetup(booth.fairs, { code: onto, name: byCode.get(onto)?.account_name ?? onto }, bookedSen) : null,
+  };
 }
 
 type PerformanceRead = { ok: true; months: PerformanceMonth[]; by: ReadonlyMap<string, PerformanceMonth[]> | null } | { ok: false; reason: string };
@@ -513,20 +549,25 @@ async function tripsOf(c: any, companyId: number, setup: Setup, r: Range): Promi
 type Placed = { at: Showrooms; place: Placer<Leg>; perf: ReadonlyMap<string, PerformanceMonth[]>; charges: ReadonlyMap<string, MonthCharges[]> };
 type Ctx = {
   setup: Setup; basis: DeptBasis; r: Range; split: DeptMonthSplit[]; legs: readonly Leg[]; perf: readonly PerformanceMonth[] | null;
-  charges: MonthCharges[]; between: BetweenRow[]; rebates: readonly RebateRead[] | null; est: Est; placed: Placed | null;
+  charges: MonthCharges[]; between: BetweenRow[]; rebates: readonly RebateRead[] | null; booth: DeptBoothSetup | null; est: Est; placed: Placed | null;
 };
 type Read = { ctx: Ctx; trips: Trips; closingProvisional: boolean };
 async function readColumns(
-  c: any, companyId: number, ids: number[], setup: Setup, r: Range, basis: DeptBasis, want: { rebates: boolean; trips: boolean; showrooms: Showrooms | null },
+  c: any, companyId: number, ids: number[], setup: Setup, r: Range, basis: DeptBasis, want: { rebates: boolean; trips: boolean; booth: boolean; showrooms: Showrooms | null },
 ): Promise<{ ok: true; read: Read } | { ok: false; res: Response }> {
   const sb = c.get('supabase');
-  const estR = await estimatesOf(sb, companyId, ids, setup, r, releaseSourceOf(c, companyId));
+  const onFairs = want.booth ? boothAccounts(setup, basis) : [];
+  const [estR, credits, fairs] = await Promise.all([
+    estimatesOf(sb, companyId, ids, setup, r, releaseSourceOf(c, companyId)),
+    basis === 'performance' ? loadRebateCreditJes(sb, companyId, setup.supplierRebates, r.from, r.to) : Promise.resolve({ ok: true as const, jes: new Set<string>() }),
+    boothOf(c, companyId, onFairs, r),
+  ]);
   if (!estR.ok) return { ok: false, res: fail(c, estR.what, estR.reason) };
-  const est = estR.est;
-  const credits = basis === 'performance' ? await loadRebateCreditJes(sb, companyId, setup.supplierRebates, r.from, r.to) : { ok: true as const, jes: new Set<string>() };
   if (!credits.ok) return { ok: false, res: fail(c, 'rebate credit notes', credits.reason) };
+  if (!fairs.ok) return { ok: false, res: fail(c, fairs.what, fairs.reason) };
+  const est = estimatesOff(estR.est, onFairs);
   const [split, perf, reb, tr] = await Promise.all([
-    splitMonths(sb, companyId, ids, setup, r, est, credits.jes, want.showrooms),
+    splitMonths(sb, companyId, ids, setup, r, est, credits.jes, fairs.booth, want.showrooms),
     basis === 'performance' ? performanceOf(sb, companyId, ids, r, want.showrooms) : Promise.resolve(null),
     want.rebates && wantsRebates(setup, setup.plan.selling, basis) ? rebatesOf(sb, companyId, setup, r) : Promise.resolve(null),
     want.trips ? tripsOf(c, companyId, setup, r) : Promise.resolve(null),
@@ -545,7 +586,7 @@ async function readColumns(
   return {
     ok: true,
     read: {
-      ctx: { setup, basis, r, split: split.split, legs: split.legs, perf: perfMonths, charges, between, rebates: reb?.ok ? reb.reads : null, est, placed },
+      ctx: { setup, basis, r, split: split.split, legs: split.legs, perf: perfMonths, charges, between, rebates: reb?.ok ? reb.reads : null, booth: split.booth, est, placed },
       trips, closingProvisional: split.closingProvisional,
     },
   };
@@ -566,6 +607,7 @@ function linesInput(ctx: Ctx, dept: DeptColumn, teams: GaTeams | null, unit: str
     dept, months: ctx.r.months, split: unit === null ? ctx.split : splitOfUnit(ctx.split, unit), moved: movedOf(setup),
     orders: (selling || own) && basis === 'performance' && perf ? (common ? deptOrders(setup.plan.selling, perf, setup, ctx.est) : ordersOnly(perf)) : null,
     merchandise: selling || own ? merchandiseOf(setup, basis, own ?? ctx.charges) : null,
+    booth: selling ? ctx.booth : null,
     between: own
       ? betweenRows({ charges: own, rates: ratesOf(setup), selling: selling ? setup.plan.selling : 'exhibition', trips: null }).filter((x) => x.payer === dept)
       : ctx.between,
@@ -574,6 +616,7 @@ function linesInput(ctx: Ctx, dept: DeptColumn, teams: GaTeams | null, unit: str
   };
 }
 const hasLines = (dl: DeptLines): boolean => Object.values(dl.blocks).some((b) => b.lines.length > 0 || b.figures.length > 0);
+const boothBody = (b: DeptBoothSetup | null): { code: string } | null => (b ? { code: b.code } : null);
 type CommissionCounted = { commissionBills: boolean; commissionStandIn: { code: string; months: string[] } | null };
 const AS_BOOKED: CommissionCounted = { commissionBills: false, commissionStandIn: null };
 function commissionOf(ctx: Ctx): CommissionCounted {
@@ -633,7 +676,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
   if (!laid.ok) return fail(c, 'P&L layout', laid.reason);
   const show = await showroomsFor(c, companyId, setup, basis);
   if (!show.ok) return show.res;
-  const read = await readColumns(c, companyId, ids, setup, r, basis, { rebates: true, trips: true, showrooms: show.at });
+  const read = await readColumns(c, companyId, ids, setup, r, basis, { rebates: true, trips: true, booth: true, showrooms: show.at });
   if (!read.ok) return read.res;
   const { ctx, trips } = read.read;
 
@@ -672,6 +715,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
     stock: { closingProvisional },
     releaseEstimate: ctx.est.release,
     ...commissionOf(ctx),
+    boothSetup: boothBody(ctx.booth),
   });
 };
 
@@ -696,7 +740,7 @@ export async function performanceColumnsOver(c: any, companyId: number, from: st
   const setup = await loadSetup(sb, companyId);
   if (!setup.ok) return { ok: false, res: fail(c, setup.what, setup.reason) };
   const r: Range = { from, to, months: monthsBetween(from, to) };
-  const read = await readColumns(c, companyId, allowedIds(c), setup, r, 'performance', { rebates: true, trips: true, showrooms: null });
+  const read = await readColumns(c, companyId, allowedIds(c), setup, r, 'performance', { rebates: true, trips: true, booth: false, showrooms: null });
   if (!read.ok) return read;
   const { ctx } = read.read;
   const keys = columnsOf(setup, null);
@@ -765,7 +809,7 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
   if (!dept) return c.json({ error: 'bad_department', message: `${d || '(none)'} is not one of this company's departments.` }, 400);
 
   const selling = dept === setup.plan.selling;
-  const read = await readColumns(c, companyId, ids, setup, r, b.basis, { rebates: selling, trips: dept === 'logistics' || dept === 'setupDismantle', showrooms: show.at });
+  const read = await readColumns(c, companyId, ids, setup, r, b.basis, { rebates: selling, trips: dept === 'logistics' || dept === 'setupDismantle', booth: true, showrooms: show.at });
   if (!read.ok) return read.res;
   const { ctx, trips } = read.read;
   const { placed } = ctx;
@@ -793,6 +837,7 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
     logisticsProblem: trips.problem,
     releaseEstimate: ctx.est.release,
     ...(selling ? commissionOf(ctx) : AS_BOOKED),
+    boothSetup: boothBody(input.booth),
     showrooms: showrooms ? { ...showrooms, accounts: showroomAccountsOf(setup, placed!.at) } : null,
   });
 };
@@ -840,16 +885,17 @@ export const SHOWROOM_ACCOUNTS_MAX = 200;
 
 /** One line behind a figure: a ledger line, the stock engine's opening or closing stock
     (the P&L's own, not a journal line), the commission on orders — a commission bill on
-    the prepayment, in the month it pays for — a month's merchandise at its rate, or an
+    the prepayment, in the month it pays for — a month's merchandise at its rate, an
     estimate of a monthly cost not recorded yet, one per account (team) and month (owner
-    2026-12-02). `sen` in the figure's sign. */
+    2026-12-02), or a fair's booth set up on the day it starts (its own figure, its typed
+    Forecast or the last same fair's). `sen` in the figure's sign. */
 export type DeptEntry = {
   id: string; month: string; day: string | null;
   accountCode: string; accountName: string | null;
   ref: string | null; text: string | null;
   dept: DeptColumn; team: GaTeam | null;
   sen: number;
-  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in';
+  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | (typeof FAIR_SOURCE)[keyof typeof FAIR_SOURCE];
 };
 const foldEstimates = (lines: DeptEntry[]): DeptEntry[] => {
   const out: DeptEntry[] = [];
@@ -882,8 +928,9 @@ const entrySource = (lineId: string): 'ledger' | 'estimate' => (isEstimateLine(l
  *              month read as the page reads it (its own opening and closing stock). The
  *              selling department in Performance has no lines behind its sales and cost
  *              of sales (they are the orders'), its commission account's are its bills,
- *              not the release, and its merchandise is each month's at its rate; the fair
- *              transport accounts are Setup & dismantle's alone, as booked;
+ *              not the release, its merchandise is each month's at its rate, and its booth set
+ *              up each fair's in the month it starts, beside what is booked for no such fair;
+ *              the fair transport accounts are Setup & dismantle's alone, as booked;
  *   view=ga    G&A's own page (d is G&A): as view=dept, but in its expenses a payroll line
  *              naming an HQ team is that team's (key team:<TEAM>), not its account's;
  *   view=all   a figure of All: as view=dept, `d` also none or all (the Total, Actual only:
@@ -910,7 +957,8 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
   if (!setup.ok) return fail(c, setup.what, setup.reason);
   const estR = await estimatesOf(sb, companyId, allowedIds(c), setup, r, releaseSourceOf(c, companyId));
   if (!estR.ok) return fail(c, estR.what, estR.reason);
-  const est = estR.est;
+  const onFairs = boothAccounts(setup, b.basis);
+  const est = estimatesOff(estR.est, onFairs);
   const { byCode, payroll, mixed } = chartOf(setup.chart);
   const nameOf = (code: string): string | null => byCode.get(code)?.account_name ?? null;
 
@@ -994,6 +1042,18 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     }
   }
 
+  const fairs = await boothOf(c, companyId, block === 'expenses' && onFairs.some((k) => accountKeys.includes(k)) ? onFairs : [], r);
+  if (!fairs.ok) return fail(c, fairs.what, fairs.reason);
+  const { booth } = fairs;
+  if (booth && selling && accountKeys.includes(booth.accounts[0])) {
+    for (const f of booth.fairs) {
+      rateLines.push({
+        id: `fair:${f.id}`, month: f.month, day: f.start, accountCode: booth.accounts[0], accountName: nameOf(booth.accounts[0]),
+        ref: null, text: f.name, dept, team: null, sen: f.sen, source: FAIR_SOURCE[f.source],
+      });
+    }
+  }
+
   let commission: { code: string; prepaid: string; bills: PrepaidLedgerLine[] } | null = null;
   if (onOrders && common && block === 'expenses') {
     const roles = await resolveRoles(sb, companyId);
@@ -1024,8 +1084,10 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
   const credits = b.basis === 'performance' && block === 'otherIncome'
     ? await loadRebateCreditJes(sb, companyId, setup.supplierRebates, r.from, r.to) : { ok: true as const, jes: new Set<string>() };
   if (!credits.ok) return fail(c, 'rebate credit notes', credits.reason);
-  const out = standsIn(setup, credits.jes);
-  const read = [...legsRes.legs, ...estimateLinesOn(est, ledgerCodes)].filter((l) => !out(l));
+  const ofFairs = await boothLines(sb, companyId, booth, legsRes.legs);
+  if (!ofFairs.ok) return fail(c, ofFairs.what, ofFairs.reason);
+  const rebated = standsIn(setup, credits.jes);
+  const read = [...legsRes.legs, ...estimateLinesOn(est, ledgerCodes)].filter((l) => !rebated(l) && !ofFairs.ids.has(l.lineId));
   const placer = show.at ? await loadPlacer(sb, companyId, show.at, setup.showroomAccounts, read) : null;
   if (placer && !placer.ok) return fail(c, "showrooms' costs", placer.reason);
 

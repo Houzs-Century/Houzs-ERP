@@ -15,6 +15,7 @@ vi.mock('./pod-photo-claim', async (orig) => ({ ...(await orig<Record<string, un
 
 import {
   parseDeliveryIssueBody, deliveryIssueComplaint, reportDeliveryIssue, createCaseForDeliveryIssue, listDeliveryIssues,
+  deliveryIssueCaseDraft, deliveryIssuePhotoKey,
   parseIssuePhotoKeys, withReasonLabels, deliveryIssueCategory, type DeliveryIssueRow, type DeliveryIssueTarget,
 } from './delivery-issue';
 import { DEFAULT_PROBLEM_REASONS } from './delivery-problem-reasons';
@@ -44,7 +45,12 @@ function fakeSb(results: { insert?: unknown; update?: unknown; select?: unknown[
   return { sb, calls };
 }
 
-function ctx(sb: unknown, opts: { allowed?: number[] | undefined; active?: number; reporterName?: string | null } = {}) {
+type CtxOpts = {
+  allowed?: number[] | undefined; active?: number; reporterName?: string | null;
+  order?: Record<string, unknown>; categories?: Array<{ slug: string; name: string }>;
+};
+
+function ctx(sb: unknown, opts: CtxOpts = {}) {
   const vars: Record<string, unknown> = {
     supabase: sb,
     user: { id: 'staff-1' },
@@ -52,8 +58,15 @@ function ctx(sb: unknown, opts: { allowed?: number[] | undefined; active?: numbe
     allowedCompanyIds: 'allowed' in opts ? opts.allowed : [1],
     companyId: opts.active,
   };
-  const first = async () => (opts.reporterName !== undefined ? { name: opts.reporterName } : null);
-  const DB = { prepare: () => ({ bind: () => ({ first }) }) };
+  const DB = {
+    prepare: (sql: string) => {
+      const first = async () => {
+        if (sql.includes('mfg_sales_orders')) return opts.order ?? null;
+        return opts.reporterName !== undefined ? { name: opts.reporterName } : null;
+      };
+      return { bind: () => ({ first }), all: async () => ({ results: opts.categories ?? [] }) };
+    },
+  };
   return { get: (k: string) => vars[k], env: { DB } } as unknown as Parameters<typeof listDeliveryIssues>[0];
 }
 
@@ -91,26 +104,37 @@ describe('parseDeliveryIssueBody', () => {
 });
 
 describe('deliveryIssueComplaint', () => {
-  it('names the delivery, the problems in words and the note', () => {
-    const t = deliveryIssueComplaint('HC-DO-1 (SO HC-SO-2)', ['damaged', 'missing_part'], 'Back panel cracked', 'Aimir', DEFAULT_PROBLEM_REASONS, 'delivered');
-    expect(t).toContain('(Aimir)');
-    expect(t).toContain('HC-DO-1 (SO HC-SO-2)');
-    expect(t).toContain('Problem: Damaged, Missing part.');
-    expect(t).toContain('Crew note: Back panel cracked');
-    expect(t).toContain('recorded as delivered');
+  const said = (over: Partial<Parameters<typeof deliveryIssueComplaint>[0]> = {}) => deliveryIssueComplaint({
+    where: 'HC-DO-1 (SO HC-SO-2)', kinds: ['damaged', 'missing_part'], note: 'Back panel cracked', reporter: 'Aimir',
+    reportedOn: '2026/11/16', reasons: DEFAULT_PROBLEM_REASONS, outcome: 'delivered', ...over,
+  });
+
+  it('says the problem first, then who reported it, when and on which delivery', () => {
+    expect(said().split('\n')).toEqual([
+      'Damaged, Missing part: Back panel cracked',
+      'Reported by the delivery crew (Aimir) on 2026/11/16, HC-DO-1 (SO HC-SO-2).',
+      'The delivery was recorded as delivered with this issue.',
+    ]);
+  });
+
+  it('leaves out what the report does not carry', () => {
+    expect(said({ note: null, reporter: null, reportedOn: null }).split('\n').slice(0, 2)).toEqual([
+      'Damaged, Missing part.',
+      'Reported by the delivery crew, HC-DO-1 (SO HC-SO-2).',
+    ]);
   });
 
   it('a held Problem says the delivery is not counted, and names a company reason', () => {
     const reasons = [...DEFAULT_PROBLEM_REASONS, { code: 'lift_broken', label: 'Lift broken', needsNote: false, active: true, sortOrder: 70 }];
-    const t = deliveryIssueComplaint('HC-DO-1', ['not_delivered', 'lift_broken'], null, null, reasons, 'held');
-    expect(t).toContain('Problem: Not delivered, goods back on lorry, Lift broken.');
+    const t = said({ kinds: ['not_delivered', 'lift_broken'], note: null, reasons, outcome: 'held' });
+    expect(t).toContain('Not delivered, goods back on lorry, Lift broken.');
     expect(t).toContain('not counted as delivered');
     expect(t).not.toContain('recorded as delivered');
   });
 
   it('a failed stop with the flow off says it did not go through', () => {
-    const t = deliveryIssueComplaint('HC-DO-1', ['customer_not_home'], null, null, DEFAULT_PROBLEM_REASONS, 'not_delivered');
-    expect(t).toContain('Problem: Customer not home.');
+    const t = said({ kinds: ['customer_not_home'], note: null, outcome: 'not_delivered' });
+    expect(t).toContain('Customer not home.');
     expect(t).toContain('recorded as not delivered');
   });
 });
@@ -189,40 +213,116 @@ describe('reportDeliveryIssue', () => {
   });
 });
 
+const CATEGORIES = [
+  { slug: 'incorrect_item_delivered', name: 'Incorrect Item (renamed)' },
+  { slug: 'installation__assembly_issue', name: 'Handling (renamed)' },
+  { slug: 'others', name: 'Others' },
+];
+
+describe('deliveryIssueCaseDraft', () => {
+  beforeEach(() => {
+    createAssrCase.mockReset(); saveAttachment.mockReset(); logActivity.mockReset();
+    notifyServiceCaseResponsible.mockClear();
+  });
+
+  it('fills the form from the report and its order, and opens nothing', async () => {
+    const { sb, calls } = fakeSb({ load: ISSUE_ROW });
+    const r = await deliveryIssueCaseDraft(sb, ctx(sb, {
+      reporterName: 'Aimir', categories: CATEGORIES,
+      order: { debtor_name: 'Test Customer', phone: '0100000000', customer_so_no: 'REF-1', company_id: 1 },
+    }), 'iss-1');
+    expect(r).toEqual({ ok: true, draft: {
+      id: 'iss-1', reported_on: 'HC-DO-000100', doc_no: 'HC-SO-000200',
+      customer_name: 'Test Customer', phone: '0100000000', ref_no: 'REF-1',
+      complaint_issue: 'Damaged: Back panel cracked\nReported by the delivery crew (Aimir) on 2026/11/16, HC-DO-000100 (SO HC-SO-000200).\nThe delivery was recorded as delivered with this issue.',
+      issue_category: 'Handling (renamed)', photo_count: 2, assr_case_id: null, assr_no: null,
+    } });
+    expect(calls.flat().some((x) => ['insert', 'update', 'delete'].includes(x.op))).toBe(false);
+    expect(createAssrCase).not.toHaveBeenCalled();
+    expect(saveAttachment).not.toHaveBeenCalled();
+    expect(notifyServiceCaseResponsible).not.toHaveBeenCalled();
+  });
+
+  it('a report on a job names the job, and an order it cannot read leaves the customer blank', async () => {
+    const { sb } = fakeSb({ load: { ...ISSUE_ROW, delivery_order_id: null, do_number: null, source_type: 'assr', source_id: '12', leg: 'inspection' } });
+    const r = await deliveryIssueCaseDraft(sb, ctx(sb), 'iss-1');
+    expect(r).toMatchObject({ ok: true, draft: { reported_on: 'inspection job', doc_no: 'HC-SO-000200', customer_name: null, ref_no: null } });
+    expect((r as { draft: { complaint_issue: string } }).draft.complaint_issue).toContain('2026/11/16, inspection job 12 (SO HC-SO-000200).');
+  });
+
+  it('names the case already opened for the report', async () => {
+    const { sb } = fakeSb({ load: { ...ISSUE_ROW, assr_case_id: 55, assr_no: 'ASSR/2611-009' } });
+    expect(await deliveryIssueCaseDraft(sb, ctx(sb), 'iss-1')).toMatchObject({ ok: true, draft: { assr_case_id: 55, assr_no: 'ASSR/2611-009' } });
+  });
+
+  it('404 when the report is not in the caller\'s companies, read inside them', async () => {
+    const { sb, calls } = fakeSb({ load: null });
+    expect(await deliveryIssueCaseDraft(sb, ctx(sb, { allowed: [2] }), 'iss-1')).toMatchObject({ ok: false, status: 404, error: 'not_found' });
+    expect(calls[0]!.find((x) => x.op === 'in')!.args).toEqual(['company_id', [2]]);
+  });
+});
+
+describe('deliveryIssuePhotoKey', () => {
+  it('gives the report\'s own photo, inside the caller\'s companies', async () => {
+    const { sb, calls } = fakeSb({ load: ISSUE_ROW });
+    expect(await deliveryIssuePhotoKey(sb, ctx(sb), 'iss-1', 1)).toEqual({ ok: true, key: 'slips/p2' });
+    expect(calls[0]!.find((x) => x.op === 'in')!.args).toEqual(['company_id', [1]]);
+  });
+  it('404 past the last photo, and for a report it cannot see', async () => {
+    const own = fakeSb({ load: ISSUE_ROW }).sb;
+    expect(await deliveryIssuePhotoKey(own, ctx(own), 'iss-1', 2)).toMatchObject({ ok: false, status: 404 });
+    const other = fakeSb({ load: null }).sb;
+    expect(await deliveryIssuePhotoKey(other, ctx(other), 'iss-1', 0)).toMatchObject({ ok: false, status: 404 });
+  });
+});
+
 describe('createCaseForDeliveryIssue', () => {
+  const FORM = {
+    doc_no: 'HC-SO-000200', complaint_issue: 'Back panel cracked, checked by the office', issue_category: 'Handling (renamed)',
+    items: [{ item_code: 'TABLE-TOP', item_description: 'Table top', qty: 1 }], ref_no: 'REF-1', company_id: 9,
+  };
   beforeEach(() => {
     createAssrCase.mockReset(); saveAttachment.mockReset(); logActivity.mockReset();
     notifyServiceCaseResponsible.mockClear();
     createAssrCase.mockResolvedValue({ id: 77, assr_no: 'ASSR/2611-001' });
   });
 
-  it('opens the case on the SO, files the POD photos, and links the report — company-scoped', async () => {
+  it('opens the case with what the office checked, files the POD photos, and links the report — company-scoped', async () => {
     const { sb, calls } = fakeSb({ load: ISSUE_ROW, update: { ...ISSUE_ROW, assr_case_id: 77, assr_no: 'ASSR/2611-001' } });
-    const r = await createCaseForDeliveryIssue(sb, ctx(sb, { reporterName: 'Aimir' }), 'iss-1', 99);
+    const r = await createCaseForDeliveryIssue(sb, ctx(sb), 'iss-1', FORM, 99);
     expect(r).toMatchObject({ ok: true, caseId: 77, assrNo: 'ASSR/2611-001', issue: { assr_no: 'ASSR/2611-001' } });
 
-    const input = createAssrCase.mock.calls[0]![1] as Record<string, unknown>;
-    expect(input).toMatchObject({
-      doc_no: 'HC-SO-000200', delivery_order: 'HC-DO-000100', issue_category: 'Handling damage(Transportation)',
-      company_id: 1, created_by: 99, items: [],
+    expect(createAssrCase.mock.calls[0]![1]).toEqual({
+      ...FORM, delivery_order: 'HC-DO-000100', company_id: 1, created_by: 99,
     });
-    expect(String(input.complaint_issue)).toContain('(Aimir)');
-    expect(String(input.complaint_issue)).toContain('HC-DO-000100 (SO HC-SO-000200)');
     expect(saveAttachment.mock.calls.map((a) => [a[1], a[2], a[5], a[6]])).toEqual([
       [77, 'slips/p1', 'complaint', 99], [77, 'slips/p2', 'complaint', 99],
     ]);
     expect(calls[0]!.find((x) => x.op === 'in')!.args).toEqual(['company_id', [1]]);
-    expect(calls[1]![0]!.table).toBe('delivery_problem_reasons');
     const link = calls.find((stmt) => stmt.some((x) => x.op === 'update'))!;
     expect(link.find((x) => x.op === 'update')!.args[0]).toEqual({ assr_case_id: 77, assr_no: 'ASSR/2611-001' });
     expect(link.find((x) => x.op === 'in')!.args).toEqual(['company_id', [1]]);
     expect(calls.flat().some((x) => x.table === 'delivery_orders')).toBe(false);
+  });
+
+  it('keeps the report\'s own order whatever the form says, and takes the form\'s when the report has none', async () => {
+    const own = fakeSb({ load: ISSUE_ROW, update: ISSUE_ROW }).sb;
+    await createCaseForDeliveryIssue(own, ctx(own), 'iss-1', { ...FORM, doc_no: 'HC-SO-999999' }, 99);
+    expect(createAssrCase.mock.calls[0]![1]).toMatchObject({ doc_no: 'HC-SO-000200' });
+    const none = fakeSb({ load: { ...ISSUE_ROW, so_doc_no: null }, update: ISSUE_ROW }).sb;
+    await createCaseForDeliveryIssue(none, ctx(none), 'iss-1', { ...FORM, doc_no: 'HC-SO-000300' }, 99);
+    expect(createAssrCase.mock.calls[1]![1]).toMatchObject({ doc_no: 'HC-SO-000300', delivery_order: 'HC-DO-000100' });
+  });
+
+  it('tells the people responsible, once the case is open', async () => {
+    const { sb } = fakeSb({ load: ISSUE_ROW, update: ISSUE_ROW });
+    await createCaseForDeliveryIssue(sb, ctx(sb, { reporterName: 'Aimir' }), 'iss-1', FORM, 99);
     expect(notifyServiceCaseResponsible).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a report that already has a case (no duplicate)', async () => {
     const { sb, calls } = fakeSb({ load: { ...ISSUE_ROW, assr_case_id: 55, assr_no: 'ASSR/2611-009' } });
-    const r = await createCaseForDeliveryIssue(sb, ctx(sb), 'iss-1', 99);
+    const r = await createCaseForDeliveryIssue(sb, ctx(sb), 'iss-1', FORM, 99);
     expect(r).toMatchObject({ ok: false, status: 409, error: 'already_linked' });
     expect(String((r as { reason: string }).reason)).toContain('ASSR/2611-009');
     expect(createAssrCase).not.toHaveBeenCalled();
@@ -231,7 +331,7 @@ describe('createCaseForDeliveryIssue', () => {
 
   it('404 when the report is not in the caller\'s companies', async () => {
     const { sb } = fakeSb({ load: null });
-    const r = await createCaseForDeliveryIssue(sb, ctx(sb, { allowed: [2] }), 'iss-1', 99);
+    const r = await createCaseForDeliveryIssue(sb, ctx(sb, { allowed: [2] }), 'iss-1', FORM, 99);
     expect(r).toMatchObject({ ok: false, status: 404, error: 'not_found' });
     expect(createAssrCase).not.toHaveBeenCalled();
   });
@@ -293,11 +393,21 @@ describe('withReasonLabels', () => {
 });
 
 describe('deliveryIssueCategory', () => {
-  it('names who most likely caused what the crew ticked', () => {
-    expect(deliveryIssueCategory(['missing_part', 'damaged'])).toBe('Handling damage(Transportation)');
-    expect(deliveryIssueCategory(['wrong_item'])).toBe('Incorrect Item Delivered(Warehouse)');
-    expect(deliveryIssueCategory(['missing_part'])).toBe('Missing / Short Items(Warehouse)');
-    expect(deliveryIssueCategory(['customer_refused'])).toBe('Others(Customer)');
-    expect(deliveryIssueCategory(['not_delivered', 'other'])).toBe('Others(Customer)');
+  it('names who most likely caused what the crew ticked, in the standard names while the list cannot be read', () => {
+    expect(deliveryIssueCategory(['missing_part', 'damaged'], [])).toBe('Handling damage(Transportation)');
+    expect(deliveryIssueCategory(['wrong_item'], [])).toBe('Incorrect Item Delivered(Warehouse)');
+    expect(deliveryIssueCategory(['missing_part'], [])).toBe('Missing / Short Items(Warehouse)');
+    expect(deliveryIssueCategory(['customer_refused'], [])).toBe('Others(Customer)');
+    expect(deliveryIssueCategory(['not_delivered', 'other'], [])).toBe('Others(Customer)');
+  });
+
+  it('takes the name Service Maintenance gives it, so the form can show it', () => {
+    expect(deliveryIssueCategory(['damaged'], CATEGORIES)).toBe('Handling (renamed)');
+    expect(deliveryIssueCategory(['customer_refused'], CATEGORIES)).toBe('Others');
+    expect(deliveryIssueCategory(['damaged'], [...CATEGORIES, { slug: 'x', name: 'handling damage(transportation)' }])).toBe('handling damage(transportation)');
+  });
+
+  it('leaves it for the office to pick when the list has no such entry', () => {
+    expect(deliveryIssueCategory(['missing_part'], CATEGORIES)).toBe('');
   });
 });

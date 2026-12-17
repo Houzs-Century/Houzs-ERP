@@ -45,6 +45,8 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
+import { applySoScope } from '../lib/salesScope';
+import { salesRepScopeIds, selfScopedSalesBlocked } from '../lib/so-self-scope';
 import { parseProvenanceNote } from '../shared/transfer-vocabulary';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import type { Env, Variables } from '../env';
@@ -55,6 +57,9 @@ import { tracePoGoods, type PoGoodsWhere } from '../lib/po-goods-trace';
 import { loadDoIdsFromGrnLots, loadDoIdsFromLots, loadStockPaths, type StockPath, type StockPathRead } from '../lib/doc-flow-stock-paths';
 import { loadNodeFacts } from '../lib/doc-flow-node-facts';
 import { loanerLinksForDoc, loanerLinksForSos, type LoanerLink } from '../lib/loaner-so-link';
+
+/** What a row-scoped sales rep may open the map from (security audit ERP-12): their own orders' sales side. */
+const SALES_REP_ANCHORS: ReadonlySet<NodeType> = new Set<NodeType>(['so', 'do', 'si', 'payment']);
 
 export const documentFlow = new Hono<{ Bindings: Env; Variables: Variables }>();
 documentFlow.use('*', supabaseAuth);
@@ -542,6 +547,7 @@ documentFlow.get('/candidate-pos/:soDocNo', async (c) => {
   const sb = c.get('supabase');
   const soDocNo = c.req.param('soDocNo');
   const cid = activeCompanyId(c);
+  if ((await salesRepScopeIds(c)) && (await selfScopedSalesBlocked(c, soDocNo))) return c.json({ candidates: [] });
 
   if (cid != null) {
     const { data: so } = await sb.from('mfg_sales_orders')
@@ -670,6 +676,8 @@ documentFlow.get('/:type/:id', async (c) => {
   if (!ALL_TYPES.includes(type)) {
     return c.json({ error: 'bad_type' }, 400);
   }
+  const repIds = await salesRepScopeIds(c);
+  if (repIds && !SALES_REP_ANCHORS.has(type)) return c.json({ error: 'not_found' }, 404);
 
   const cid = activeCompanyId(c);
 
@@ -776,6 +784,14 @@ documentFlow.get('/:type/:id', async (c) => {
       .in('doc_no', rootSos)
       .eq('company_id', cid);
     rootSos = uniq((owned ?? []).map((r: any) => r.doc_no));
+  }
+  if (repIds) {
+    if (cid == null || rootSos.length === 0) return c.json({ error: 'not_found' }, 404);
+    const { data: mine, error: mineErr } = await applySoScope(
+      sb.from('mfg_sales_orders').select('doc_no').in('doc_no', rootSos).eq('company_id', cid), repIds);
+    if (mineErr) return c.json({ error: 'load_failed', reason: mineErr.message }, 500);
+    rootSos = uniq(((mine ?? []) as Array<{ doc_no: string }>).map((r) => r.doc_no));
+    if (rootSos.length === 0) return c.json({ error: 'not_found' }, 404);
   }
 
   const anchorKey = keyOf(type, id);

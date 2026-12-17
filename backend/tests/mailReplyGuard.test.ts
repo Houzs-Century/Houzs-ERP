@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
 import { createOutboundFetchMock } from "./outboundFetchMock";
 import { app } from "../src/index";
 import type { Env } from "../src/types";
@@ -81,8 +82,8 @@ beforeAll(async () => {
 afterAll(async () => {
   outbound.assertDone();
   for (const t of tokens) {
-    await env.SESSION_CACHE.delete(`sess:${t}`);
-    await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(t).run();
+    await env.SESSION_CACHE.delete(`sess:${await storedTokenKey(t)}`);
+    await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(t))).run();
   }
   for (const t of ["email_messages", "email_threads", "email_addresses", "mail_thread_replying", "email_thread_reads", "email_outbox", "email_log"]) {
     await env.DB.exec(`DELETE FROM ${t}`);

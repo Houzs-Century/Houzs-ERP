@@ -74,41 +74,21 @@ async function syncFabricToSellingLibrary(
   sb: any,
   fabricCode: string,
   description: string | null,
-  companyId: number | null,
+  companyId: number,
 ): Promise<string | null> {
   const code = fabricCode.trim();
   if (!code) return null;
   const series = seriesOf(code);
-  const companyCol = companyId != null ? { company_id: companyId } : {};
-  // #6516 review: ignoreDuplicates makes both upserts insert-only (an existing series or colour is left as it is), so the AI catalog counts this as an insert, not an overwrite.
   const { error: serErr } = await sb.from('fabric_library').upsert(
-    { ...companyCol, id: series, label: series, tier: 'standard', default_surcharge: 0, active: true, sort_order: 0 },
-    { onConflict: 'id', ignoreDuplicates: true },
+    { company_id: companyId, id: series, label: series, tier: 'standard', default_surcharge: 0, active: true, sort_order: 0 },
+    { onConflict: 'company_id,id', ignoreDuplicates: true },
   );
   if (serErr) return `fabric_library: ${serErr.message}`;
-  if (companyId != null) {
-    const { data: owner, error: ownerErr } = await sb.from('fabric_library')
-      .select('company_id').eq('id', series).maybeSingle();
-    if (ownerErr) return `fabric_library: ${ownerErr.message}`;
-    const ownerCo = (owner as { company_id?: number | null } | null)?.company_id;
-    if (ownerCo != null && ownerCo !== companyId) {
-      return `fabric_library: series "${series}" already belongs to another organisation. Fabric series ids are global (the id IS the series), so this import needs a distinct series code.`;
-    }
-  }
   const { error: colErr } = await sb.from('fabric_colours').upsert(
-    { ...companyCol, fabric_id: series, colour_id: code, label: colourLabelOf(code, description), swatch_hex: null, active: true, sort_order: 0 },
-    { onConflict: 'fabric_id,colour_id', ignoreDuplicates: true },
+    { company_id: companyId, fabric_id: series, colour_id: code, label: colourLabelOf(code, description), swatch_hex: null, active: true, sort_order: 0 },
+    { onConflict: 'company_id,fabric_id,colour_id', ignoreDuplicates: true },
   );
   if (colErr) return `fabric_colours: ${colErr.message}`;
-  if (companyId != null) {
-    const { data: cOwner, error: cOwnerErr } = await sb.from('fabric_colours')
-      .select('company_id').eq('fabric_id', series).eq('colour_id', code).maybeSingle();
-    if (cOwnerErr) return `fabric_colours: ${cOwnerErr.message}`;
-    const cCo = (cOwner as { company_id?: number | null } | null)?.company_id;
-    if (cCo != null && cCo !== companyId) {
-      return `fabric_colours: colour "${code}" under series "${series}" already belongs to another organisation. This pair is a global key, so the import needs a distinct code.`;
-    }
-  }
   return null;
 }
 
@@ -159,7 +139,10 @@ fabricTracking.post('/', async (c) => {
     if (error.code === '42501') return c.json({ error: 'forbidden', reason: error.message }, 403);
     return c.json({ error: 'insert_failed', reason: error.message }, 500);
   }
-  const libraryWarning = await syncFabricToSellingLibrary(sb, fabricCode, (body.fabricDescription as string) ?? null, activeCompanyId(c) ?? null);
+  const syncCo = activeCompanyId(c);
+  const libraryWarning = syncCo == null
+    ? 'fabric_library: company not resolved, the picker was not updated'
+    : await syncFabricToSellingLibrary(sb, fabricCode, typeof body.fabricDescription === 'string' ? body.fabricDescription : null, syncCo);
 
   return c.json({ fabric: data, fabricSeries: seriesOf(fabricCode), libraryWarning }, 201);
 });
@@ -266,8 +249,8 @@ fabricTracking.post('/bulk-upsert', async (c) => {
       swatch_hex: null, active: true, sort_order: 0,
     };
   });
-  await sb.from('fabric_library').upsert(seriesRows, { onConflict: 'id', ignoreDuplicates: true });
-  await sb.from('fabric_colours').upsert(colourRows, { onConflict: 'fabric_id,colour_id', ignoreDuplicates: true });
+  await sb.from('fabric_library').upsert(seriesRows, { onConflict: 'company_id,id', ignoreDuplicates: true });
+  await sb.from('fabric_colours').upsert(colourRows, { onConflict: 'company_id,fabric_id,colour_id', ignoreDuplicates: true });
 
   return c.json({ upserted: dbRows.length, errors });
 });

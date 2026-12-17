@@ -1,5 +1,5 @@
 
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -18,7 +18,7 @@ const row = (n: number, age: number, unbilled: number, extra: Record<string, unk
   bucket: 'b', bucket_label: 'b', status: 'DELIVERED', so_doc_no: `HC-SO-26-00${n}`,
   debtor_code: `300-C00${n}`, debtor_name: `Customer ${n}`, phone: null, salesperson: 'Mei Ling',
   delivered_sen: unbilled * 2, invoiced_sen: unbilled, returned_sen: 0, unbilled_sen: unbilled,
-  lines_total: 5, lines_pending: 2, partly_invoiced: false, ...extra,
+  lines_total: 5, lines_pending: 2, partly_invoiced: false, invoice_cancelled: false, ...extra,
 });
 
 const ROWS = [
@@ -73,7 +73,7 @@ describe('Not yet billed', () => {
   test('the age chips count, Aged 31+ on by default', async () => {
     renderAt();
     await screen.findByRole('link', { name: 'HC-DO-26-001' });
-    expect(chipTexts()).toEqual(['All ages4', 'Aged 31+3', 'Over 90 days2', 'Over 12 months1']);
+    expect(chipTexts()).toEqual(['All ages4', 'Aged 31+3', 'Over 90 days2', 'Over 12 months1', 'Invoice cancelled0']);
     expect(screen.getByRole('button', { name: /^Aged 31\+/ }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('link', { name: 'HC-DO-26-004' })).toBeNull();
   });
@@ -81,7 +81,7 @@ describe('Not yet billed', () => {
   test('the counts follow the search; Over 12 months does not move', async () => {
     renderAt('/scm/unbilled-deliveries?q=Teresa');
     await screen.findByRole('link', { name: 'HC-DO-26-002' });
-    expect(chipTexts()).toEqual(['All ages1', 'Aged 31+1', 'Over 90 days1', 'Over 12 months0']);
+    expect(chipTexts()).toEqual(['All ages1', 'Aged 31+1', 'Over 90 days1', 'Over 12 months0', 'Invoice cancelled0']);
     expect(within(card('Over 12 months')).getByText('7')).toBeTruthy();
     expect(within(card('Not billed')).getByText('Scoped to the filter · 1 delivery')).toBeTruthy();
   });
@@ -94,6 +94,25 @@ describe('Not yet billed', () => {
     const tr = doLink.closest('tr') as HTMLTableRowElement;
     expect(within(tr).getByText('120 days')).toBeTruthy();
     expect(within(tr).getByText('2 of 5 lines')).toBeTruthy();
+  });
+
+  test('a delivery whose invoice was cancelled is marked, and its own filter finds it at any age', async () => {
+    fetchMock.mockResolvedValue({
+      as_of: todayMyt(), buckets: [],
+      rows: [...ROWS, row(5, 1, 70000, { invoice_cancelled: true })],
+      totals: { rows: 5, unbilled_sen: 180000, over_365: { rows: 1, unbilled_sen: 50000 }, partly_invoiced: { rows: 1, unbilled_sen: 30000 } },
+    });
+    renderAt('/scm/unbilled-deliveries?age=all');
+    const marked = (await screen.findByRole('link', { name: 'HC-DO-26-005' })).closest('tr') as HTMLTableRowElement;
+    expect(within(marked).getByText('Invoice cancelled')).toBeTruthy();
+    const plain = screen.getByRole('link', { name: 'HC-DO-26-004' }).closest('tr') as HTMLTableRowElement;
+    expect(within(plain).queryByText('Invoice cancelled')).toBeNull();
+
+    expect(chipTexts().at(-1)).toBe('Invoice cancelled1');
+    fireEvent.click(screen.getByRole('button', { name: /^Invoice cancelled/ }));
+    expect(screen.getByRole('link', { name: 'HC-DO-26-005' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'HC-DO-26-001' })).toBeNull();
+    expect(within(card('Not billed')).getByText('Scoped to the filter · 1 delivery')).toBeTruthy();
   });
 
   test('the design’s money columns show; Phone and DO Status wait in Columns', async () => {

@@ -24,6 +24,7 @@ Page `/scm/dead-stock` (Inventory), phone screen `dead-stock`. One DS number per
 - Racks are real `scm.warehouse_racks` rows; every rack change writes the rack ledger.
 - Why dead: from the piece's own documents only; "Unknown" when nothing proves a cause. A lot from the AutoCount cut-over (`AC_CUTOVER`) is "Opening stock from AutoCount (before the ERP)" and shows "AC opening" in the Number column.
 - New this week: `dead_stock_seen.first_seen`, one row per (warehouse, item, variant) of the dead list, inserted by the 15-minute Procurement Overview cron (and on a page read); never moved. The company's first stamping day is the baseline: a piece stamped that day was already dead and is never counted as new.
+- Dead, Houzs bound categories (owner 2026-12-16): a unit a live order holds (own PO, READY pin, DS by hand) is never dead; a free unit with no DS number is dead even if an order anywhere wants it; a free DS unit is needed/buffer only against open orders of its own warehouse. 2990 keeps one pool across locations (dated = needed, undated = buffer).
 - Now wanted: open SO lines (same rules as Allocate) for the same item and canonical variant.
 - Transfer button reuses MRP transfer suggestions (`/mrp/transfer-suggestions/approve`), company 1 only, same rules as MRP.
 

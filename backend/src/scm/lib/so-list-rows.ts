@@ -26,6 +26,7 @@ import { computeSoLifecycle, soCurrentDocNo, soLineShippedSources } from '../rou
 import { derivePlanningState } from '../routes/delivery-planning';
 import { soExemptionExpiryOf } from './so-exemption-expiry';
 import { soReopenable } from './so-reopen';
+import { loadSoCardFacts } from './so-card-facts';
 
 export type SoListRow = { doc_no?: string } & Record<string, unknown>;
 export type SoDeliverableMap = Awaited<ReturnType<typeof soDeliveredCounts>>;
@@ -99,6 +100,7 @@ export async function buildSoListRows(
       .order('created_at', { ascending: true })
       .range(from, to));
     const shippedTraceProm = soLineShippedSources(sb, itemRows.map((it) => it.id));
+    const cardFactsProm = loadSoCardFacts(sb, c, docNos, itemRows);
     const agg = new Map<string, Map<string, { total: number; ready: number }>>();
     const cats = new Map<string, Set<string>>();
     const firstWarehouseByDoc = new Map<string, string>();
@@ -210,6 +212,7 @@ export async function buildSoListRows(
     }
 
     const [lifecycleByDoc, currentByDoc] = await lifecycleProm;
+    const cardFactsByDoc = await cardFactsProm;
 
     const whName = new Map<string, string>();
     {
@@ -308,6 +311,7 @@ export async function buildSoListRows(
       (r as Record<string, unknown>).lifecycle_state = lifecycleByDoc.get(docNo) ?? 'none';
       (r as Record<string, unknown>).current_doc_no = currentByDoc.get(docNo) ?? (docNo || null);
       (r as Record<string, unknown>).do_nos = doNosBySo.get(docNo) ?? [];
+      (r as Record<string, unknown>).card_facts = cardFactsByDoc.get(docNo) ?? null;
       Object.assign(r as Record<string, unknown>, downRefsBySo.get(docNo) ?? NO_SO_DOWNSTREAM_REFS, migratedGate(docNo));
       (r as Record<string, unknown>).has_undelivered = hasUndelivered.has(docNo);
       const readiness = readinessByDoc.get(docNo);

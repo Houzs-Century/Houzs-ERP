@@ -1122,7 +1122,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     sections: ["Carriers"],
     tabs: [],
     actions: [
-      act("New 3PL Company", "button", "Registers a carrier.", DRV_EDIT),
+      act("3PL Companies", "button", "Opens the 3PL Companies page, where companies and their logins are set up.", DRV_EDIT),
       act("New Card", "button", "Creates a rate card.", DRV_EDIT),
       act("Create rate card", "button", "Creates the first card for a carrier.", DRV_EDIT),
       act("Edit settings", "button", "Edits the card's charging basis.", DRV_EDIT),
@@ -1241,7 +1241,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     actions: [
       act("Problem reasons", "link", "Opens Delivery to Invoice, where Operation keeps the reasons a driver ticks on pressing Problem.", "Operation and Purchasing edit the reasons (scm.config.write); others see them read-only"),
       act("Count as delivered", "button", "Marks the delivery delivered on the day the driver reported; the order's sales invoice follows.", PROBLEMS, "marks the delivery order delivered and may raise the order's sales invoice"),
-      act("Open service case", "button", "Opens a service case for the report; completing the case counts the delivery delivered.", "Service case create or write permission", "creates a service case"),
+      act("Open service case", "button", "Opens the New Service Case form filled from the report, to check and tick the item; the case exists only after Create Case, and completing it counts the delivery delivered.", "Service case create or write permission", "creates a service case once Create Case is pressed"),
       act("Reschedule", "button", "Cancels the delivery order (reason asked) and marks the report rescheduled; make the new delivery order from the sales order.", PROBLEMS, "cancels the delivery order and returns its stock"),
       act("Mark handled", "button", "Closes a report made after delivery without a service case.", PROBLEMS),
       act("Add photos", "button", "Adds photos to a delivery marked delivered without one, so its order can be invoiced.", "Delivery Orders edit access (scm.sales.delivery)", "uploads photos to the delivery order"),

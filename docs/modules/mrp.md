@@ -69,8 +69,8 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   first; `/from-sos` refuses it without `allowSofaSupplierSplit: true`
   (`409 sofa_set_suppliers_unconfirmed`).
 - Company-1 hard-bound categories (bedframe, sofa, Sofa Accessory /
-  `fabric_accessory`, `dining`, `(SP)` mattress) cover **only** from their own
-  dedicated PO line — never the pooled bucket, in either direction (a bound
+  `fabric_accessory`, `dining`, `(SP)` mattress) cover from their own
+  dedicated PO line first — never the pooled bucket, in either direction (a bound
   demand line never reads pooled stock; a bound PO line is dedicated and
   leaves the pool), unless its SO line is cancelled or its SO is terminal:
   then it is pooled supply again (also when the PO line's variant is no
@@ -78,9 +78,11 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   (`lib/hard-bound-batch-binding.ts`): open lots of the own batch (hard
   binding), then for the remainder any lot no live hard binding holds - freed
   batch, stock PO, no-PO stock-in - matched on a NON-BLANK equal variant (soft
-  binding, by delivery date), own selling warehouse. Open stock-PO qty is not cover for a
-  bound line (shown only in the SKU's poOutstanding). Received but no longer on
-  hand is not stock. Company 2 stays fully pooled/soft.
+  binding, by delivery date), own selling warehouse. Houzs free ON-HAND stock needs a DS number first (`freeLotOffered`; the allocator then binds it itself); 2990 none.
+  FREE supply is one rule (`holdsSupply`, `heldUnits`; DS eligibility too): dead = cancelled line or CANCELLED / CLOSED order; otherwise a line holds only qty less delivered, of its variant; of its OPEN PO qty only what is not yet received (`incomingOwed`). Houzs only: 2990 dining keeps its live-order rule.
+  An unowned bound line may read `po` from free incoming PO qty (same item, warehouse, NON-BLANK canonical variant, by date; a sofa set one PO or none; `lib/unowned-incoming-cover.ts`); `/from-sos` checks the picks together on a live read.
+  Houzs DINING (`isOwnPoOnlyLine`) is own PO only: no free stock, stock PO or transfer. Received
+  but no longer on hand is not stock. Company 2 stays fully pooled/soft.
 - **A return is demand again** (owner 2026-12-01, 2026-12-04, both companies).
   A line's demand is ordered - delivered + returned (a non-cancelled delivery
   return of a shipped DO line, `lib/mrp-returned.ts`) in MRP and in the stored

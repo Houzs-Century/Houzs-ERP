@@ -15,8 +15,9 @@ type UserRow = { id: number; password_hash: string | null; status: string; totp_
 
 function fakeEnv(user: UserRow | null, rateCount: string | null) {
   const stmt = { bind: () => stmt, first: async () => user, run: async () => ({}) };
+  const attempt = { bind: () => attempt, first: async () => ({ count: 1, window_start: 0 }), run: async () => ({}) };
   return {
-    DB: { prepare: () => stmt },
+    DB: { prepare: (sql: string) => (sql.includes("auth_attempts") ? attempt : stmt) },
     SESSION_CACHE: { get: async () => rateCount, put: async () => {}, delete: async () => {} },
   };
 }

@@ -24,10 +24,14 @@ collects/returns/QCs the item):
 not-warranty), parallel to `completed`, never a pipeline step — it has no row
 in the ordered stage table but is a legal value everywhere else. Both
 `completed` and `voided` stamp `closed_at`; only `completed` stamps
-`completion_date` and feeds the CSAT survey. Moving a case from either back onto a working
-stage clears both stamps (`closeStampsCleared`).
+`completion_date`. Moving a case from either back onto a working
+stage clears both stamps (`closeStampsCleared`). Completion sends the customer no
+email (the CSAT survey send was removed for everyone, owner 2026-12-11; this
+supersedes #6516's AI-only survey suppression). The `/survey/:token` portal still
+exists but is no longer linked from any completion email.
 
-A crew POD on the delivery run (scm/routes/delivery-job-progress.ts) attaches its photos as `completion`, stamps that leg's actual date (`assrLegDoneSql`: Delivered on the board, "Delivered <date>" on the case, `leg_delivered` on the timeline) and makes one move, only from the leg's own step: pickup -> Pending Supplier Pickup, inspection -> QC Issue Result, delivery (Delivery stage) -> completed with the survey (`services/assrCompletionSurvey.ts`, shared with the manual transition). The board's first-trip delivery leg marked Delivered closes the case the same way (`writeAssrLegStatus`, G5 owner 2026-12-10: completed + survey when still `pending_delivery_service`); every other board leg-mark (other legs, other statuses, other stages, extra trips) stays leg-only.
+A crew POD on the delivery run (scm/routes/delivery-job-progress.ts) attaches its photos as `completion`, stamps that leg's actual date (`assrLegDoneSql`: Delivered on the board, "Delivered <date>" on the case, `leg_delivered` on the timeline) and makes one move, only from the leg's own step: pickup -> Pending Supplier Pickup, inspection -> QC Issue Result, delivery (Delivery stage) -> completed (via `transitionStage`, shared with the manual close; no email). The board's first-trip delivery leg marked Delivered closes the case the same way (`writeAssrLegStatus`, G5 owner 2026-12-10: completed when still `pending_delivery_service`); every other board leg-mark (other legs, other statuses, other stages, extra trips) stays leg-only.
+Houzs Connect stage signals (`services/assrConnectSignals.ts`, no customer message): every leg marked done (crew POD or the board, trips 2..N included) fires `Service Leg Completed`; `transitionStage` into `completed` or `voided` fires `Service Case Closed`. Best-effort, phone required, silent without Connect.
 
 Sub-statuses exist inside two stages only: Under Verification
 (`pending_inspection` / `qc_issue_result`); Pickup/Return has **three** legs —
@@ -86,7 +90,8 @@ follows the new SLA at once.
   product. Create refuses a duplicate open case for the same
   `item_code`+`doc_no` (409 `duplicate_open_case`).
 - Completing a case opened from a driver's Problem (delivery-to-invoice switch on) counts that delivery as delivered and runs the order's invoice (`onServiceCaseCompleted`; it never blocks the completion); see `docs/modules/delivery-invoice-flow.md`.
-- A crew "Delivered with issue" report (POD / job stop) creates its case in `scm/lib/delivery-issue.ts` via `createAssrCase` (issue category from `deliveryIssueCategory`: damaged -> Handling damage, wrong item -> Incorrect Item Delivered, missing part -> Missing / Short Items, else Others(Customer); `delivery_order` = the DO, no items, photos as `complaint`), not through `POST /api/assr`: the delivery route has already proved company scope and the crew's own job. See `docs/modules/delivery-tms.md`.
+- A crew report (Problem, or "Delivered with issue" at POD / job stop) opens no case by itself. The office button on Delivery Problems, the DO and the SO (desktop and phone) and in the Last Mile drawer opens the New Service Case form filled from it: `GET /api/assr/delivery-issue/:id` reads only, and Cancel leaves nothing. Create Case posts that form to `POST /api/assr` with `delivery_issue_id`; `createCaseForDeliveryIssue` (`scm/lib/delivery-issue.ts`) keeps the report's own order, DO and company, links the case and files the photos as `complaint`. A `delivery_issue_id` without the form answers 400 `case_form_required`. The category is the active Service Maintenance entry that matches the report by name, then by slug (`deliveryIssueCategory`: damaged -> Handling damage, wrong item -> Incorrect Item Delivered, missing part -> Missing / Short Items, else Others).
+- Back on a case returns to the page it was opened from, named on the button ("Delivery Problems", "Delivery Order", "Sales Order"); opened any other way it goes to the case list. "Opened from <DO>" in its header is `opened_from` on the detail read.
 - `service_category` is an ARRAY join table — every save must send the
   complete list; `PATCH` rewrites the join rows from exactly what it is
   given, so a partial list silently deletes categories.

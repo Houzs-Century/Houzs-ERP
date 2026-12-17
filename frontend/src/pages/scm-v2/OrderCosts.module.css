@@ -1,5 +1,9 @@
 /* Finance › Reports › Order costs: the cost box, what it says it comes from, and the small lines under the order and the PO price. */
 
+/* The report steps left while an order is open beside it, by the same 540px as the Sales Orders list. */
+.page { display: flex; flex-direction: column; gap: 12px; min-width: 0; transition: padding-right 200ms; }
+@media (min-width: 768px) { .pageBeside { padding-right: 540px; } }
+
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .strong { font-weight: 600; font-variant-numeric: tabular-nums; }
 .muted { color: var(--fin-muted); }

@@ -1,6 +1,6 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   TrendingUp, Package, Plus, Pencil, Trash2, Star, X, Save, Search,
@@ -234,7 +234,8 @@ export const SupplierDetail = () => {
   const bindings = detail.data?.bindings ?? [];
   const score = scorecard.data;
 
-  const [activeTab, setActiveTab] = useState<SupplierDetailTab>('overview');
+  const [params] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<SupplierDetailTab>(() => (params.get('tab') === 'sku-pricing' ? 'sku-pricing' : 'overview'));
   const supplierCategory: SupplierCategory | null = deriveGatingCategory(supplier?.category);
   const showCombo  = supplierCategory == null || supplierCategory === 'SOFA' || supplierCategory === 'MIXED';
   const showFabric = supplierCategory == null || supplierCategory === 'SOFA' || supplierCategory === 'BEDFRAME' || supplierCategory === 'MIXED';

@@ -11,7 +11,8 @@
 //     selling department on orders (Performance): sales and cost of sales are the
 //     Performance P&L's own by product group, its commission the month's commission
 //     bills in place of the release (owner 2026-11-25), merchandise at its rate in
-//     place of the terminal charges, the supplier rebates under other income. The
+//     place of the terminal charges, its fairs' booth set up in the month each starts
+//     (department-booth-setup.ts), the supplier rebates under other income. The
 //     fair transport goes whole to Setup & dismantle; G&A shows its HQ teams.
 //
 //   ALL (department-all.ts) — every department's column side by side on the
@@ -47,6 +48,7 @@ import { layOutBlock, type LaidLine, type LaidNode, type LayoutItem } from '../.
 import type { DeptBasis, MonthCharges } from './department-charges';
 import { betweenCells, columnPart, type BetweenRow, type DeptColumn } from './department-columns';
 import { fmtMoneySen } from '../shared/format';
+import { boothSetupLabel, type DeptBoothSetup } from './department-booth-setup';
 import type { RebateFigure } from './supplier-rebates';
 import { isEstimateLine } from '../../acc/expense-estimates';
 import {
@@ -60,9 +62,10 @@ const monthOf = (day: string): string => day.slice(0, 7);
 /** A P&L line's figure per department of the company (and `none`), keyed by DeptKey. */
 export type DeptCells = Partial<Record<DeptKey, number>>;
 
-/** Per figure (an account, a team, a row) and month, the part of it that is an estimate: a monthly
-    cost nothing is recorded for yet, at last month's amount, never posted (owner 2026-12-02,
-    acc/expense-estimates.ts). Only figures holding one are named. */
+/** Per figure (an account, a team, a row) and month, the part of it that is an estimate, never
+    posted: a monthly cost nothing is recorded for yet, at last month's amount (owner 2026-12-02,
+    acc/expense-estimates.ts), or the booth set up of a fair with no figure of its own yet
+    (department-booth-setup.ts). Only figures holding one are named. */
 export type Estimated = Record<string, Record<string, number>>;
 const addEstimate = (into: Estimated, key: string, month: string, sen: number): void => {
   if (sen === 0) return;
@@ -601,14 +604,15 @@ export const figureNode = (id: string, label: string, cells: Record<string, numb
 });
 
 /** What makes one column's own P&L: the month-by-month split, the fair transport Setup & dismantle
-    carries (`moved`), on orders the selling department's orders and merchandise, the charges
-    between departments, the selling department's supplier rebates on orders, and on G&A's own
+    carries (`moved`), on orders the selling department's orders, merchandise and booth set up, the
+    charges between departments, the selling department's supplier rebates on orders, and on G&A's own
     page its HQ teams carved out of the payroll accounts (`teams`; All shows the accounts). */
 export type DeptLinesInput = {
   dept: DeptColumn; months: readonly string[]; split: readonly DeptMonthSplit[];
   moved: ReadonlySet<string>;
   orders: DeptOrders | null;
   merchandise: DeptMerchandise | null;
+  booth: DeptBoothSetup | null;
   between: readonly BetweenRow[];
   rebates: readonly RebateFigure[] | null;
   teams: Pick<GaTeams, 'onTree' | 'parts'> | null;
@@ -626,8 +630,9 @@ export type DeptLines = {
 /** One column's own P&L month by month (the Exhibition P&L, G&A, Operation …): each block's
     lines as the column took them — the books split as All splits them. By order, sales and
     cost of sales are the product groups' from the orders and the commission account reads
-    its bills; merchandise stands where the terminal charges stood; the supplier rebates
-    estimated from purchases (lib/supplier-rebates.ts) are added under other income. */
+    its bills; merchandise stands where the terminal charges stood; the fairs' booth set up is added
+    to what is left booked on its account; the supplier rebates estimated from purchases
+    (lib/supplier-rebates.ts) are added under other income. */
 export function deptLines(input: DeptLinesInput): DeptLines {
   const orders = input.orders;
   const estimated: Estimated = {};
@@ -685,6 +690,13 @@ export function deptLines(input: DeptLinesInput): DeptLines {
       for (const m of merch.months) if (m.merchandise !== 0) add(first, 'Merchandise', m.month, m.merchandise);
       const cur = byCode.get(first);
       if (cur) cur.label = `Merchandise — ${pctWords(merch.bp)} of sales excluding service, in place of ${named || 'the terminal charges'} (${fmtMoneySen(bookedSen)} booked)`;
+    }
+    const booth = block === 'expenses' ? input.booth : null;
+    if (booth) {
+      for (const [month, sen] of Object.entries(booth.cells)) add(booth.code, booth.name, month, sen);
+      for (const [month, sen] of Object.entries(booth.estimated)) addEstimate(estimated, booth.code, month, sen);
+      const cur = byCode.get(booth.code);
+      if (cur) cur.label = boothSetupLabel(booth);
     }
     const nonZero = (cells: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(cells).filter(([, v]) => v !== 0));
     const sum = (cells: Record<string, number>): number => Object.values(cells).reduce((a, b) => a + b, 0);

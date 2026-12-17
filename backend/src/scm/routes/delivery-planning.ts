@@ -93,8 +93,8 @@ import { coverageMrp } from '../lib/list-mrp-source';
 /* Service-Case rows on this board are company-scoped (owner ruling 2026-08-21).
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
-import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrLegBoardState, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
-import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
+import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
+import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, assrNextLegSeqSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
@@ -383,10 +383,8 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
         // A CLOSED case's leg only shows when it is recent (owner 2026-10-21: last
         // 90 days); older done service work stays off the board.
         if (leg.state === 'DELIVERED' && (legDate ?? '').slice(0, 10) < recentClosedSince) continue;
-        // A leg whose scheduled date has passed and is not done turns OVERDUE (red),
-        // the same signal an SO gets (owner 2026-12-08) — see assrLegBoardState.
         const legDaysLeft = daysBetween(today, legDate);
-        const legState = assrLegBoardState(leg, legDaysLeft);
+        const legState = leg.state;
         const rowKey = seq > 1 ? `${assrNo}#${leg.jobKind}#${seq}` : `${assrNo}#${leg.jobKind}`;
         assrLegIdByKey.set(rowKey, legId);
         assrOrders.push({
@@ -404,8 +402,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           branding: null,
           status: a.status ?? '',
           // Closed case's dated leg = done → Delivered; an open dated leg surfaces
-          // under Pending Delivery until it's scheduled out (owner 2026-10-21), or
-          // Overdue once its date has passed (owner 2026-12-08).
+          // under Pending Delivery until it's scheduled out (owner 2026-10-21).
           delivery_state: legState,
           delivery_state_override: null,
           balance_sen: 0,
@@ -1349,7 +1346,9 @@ deliveryPlanning.post('/assr/:id/legs', async (c) => {
   const actor = c.get('user') as { name?: string; email?: string } | null;
   const by = actor?.name ?? actor?.email ?? 'logistics';
   try {
-    await c.env.DB.prepare(assrAddExtraLegSql()).bind(caseId, legType, caseId, legType, requestedDate, null).run();
+    const next = (await c.env.DB.prepare(assrNextLegSeqSql()).bind(caseId, legType).first()) as { seq: number } | null;
+    const seq = Number(next?.seq ?? 2);
+    await c.env.DB.prepare(assrAddExtraLegSql()).bind(caseId, legType, seq, requestedDate, null).run();
   } catch (e) {
     return c.json({ error: 'add_failed', reason: String((e as Error).message).slice(0, 200) }, 500);
   }
@@ -1361,7 +1360,8 @@ deliveryPlanning.post('/assr/:id/legs', async (c) => {
   return c.json({ ok: true, leg: created }, 201);
 });
 
-deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
+/** The one door that moves a delivery: the board's schedule PATCH, also called by the 3PL pages (services/threepl/set-date.ts). */
+export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variables: Variables }, '/:type/:id/schedule'>) => {
   const type = c.req.param('type').toLowerCase();
   const id = c.req.param('id');
   if (type !== 'so' && type !== 'do' && type !== 'assr' && type !== 'dp') {
@@ -1549,7 +1549,8 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
     : { state: 'NOT_REQUESTED' };
 
   return c.json({ ok: true, [type]: data, ...tripFieldsFor(wiring) });
-});
+};
+deliveryPlanning.patch('/:type/:id/schedule', scheduleDeliveryHandler);
 
 export type TripWiring =
   | { state: 'WIRED'; trip: { id: string; trip_no: string }; stopCreated?: boolean; stopSkippedReason?: string }
