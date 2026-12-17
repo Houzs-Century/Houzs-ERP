@@ -195,8 +195,11 @@ describe('company 2 (2990) pools exactly as before', () => {
     expect(consumedLots(db)).toEqual(['lot-a']);
   });
 
-  test('the resolver reads nothing and adds nothing for a 2990 non-dining line', async () => {
-    const sb = { from: () => { throw new Error('company 2 must not read'); } };
+  test('the resolver reads only the line\'s c2_order_bound and adds nothing for a 2990 bedframe on an older order', async () => {
+    const q: Record<string, unknown> = {};
+    for (const m of ['select', 'eq', 'in', 'order']) q[m] = () => q;
+    q.range = async () => ({ data: [], error: null });
+    const sb = { from: (t: string) => { if (t !== 'mfg_sales_order_items') throw new Error(`company 2 must not read ${t}`); return q; } };
     for (const mode of ['ship', 'resync', 'restamp'] as const) {
       const r = await resolveHardBoundCostBatches(sb, {
         companyId: 2, deliveryOrderId: 'do-1', already: new Map(), mode,
@@ -220,18 +223,27 @@ describe('2990 dining is costed from its own PO, like Houzs (owner decision 2026
 
   test('pickHardBoundCostBatches binds a 2990 dining line and leaves a 2990 bedframe line pooled', () => {
     const pick = (itemGroup: string) => pickHardBoundCostBatches({
-      companyId: 2, already: new Map(), stamped: null, allowDecide: true,
+      companyId: 2, already: new Map(), stamped: null, allowDecide: true, c2OrderBound: new Set<string>(),
       boundPos: new Map([['s1', [{ itemCode: 'X', poNumber: 'P1' }]]]), openQty: new Map([['w::X::v::P1', 2]]),
       lines: [{ soItemId: 's1', itemCode: 'X', itemGroup, variantKey: 'v', warehouseId: 'w', qty: 2 }],
     });
     expect(pick('dining').batchBySoItem.get('s1')).toBe('P1');
     expect(pick('bedframe').batchBySoItem.size).toBe(0);
   });
+
+  test('pickHardBoundCostBatches binds a 2990 bedframe line on an order created from 2026-12-17 (c2_order_bound)', () => {
+    const r = pickHardBoundCostBatches({
+      companyId: 2, already: new Map(), stamped: null, allowDecide: true, c2OrderBound: new Set(['s1']),
+      boundPos: new Map([['s1', [{ itemCode: 'X', poNumber: 'P1' }]]]), openQty: new Map([['w::X::v::P1', 2]]),
+      lines: [{ soItemId: 's1', itemCode: 'X', itemGroup: 'bedframe', variantKey: 'v', warehouseId: 'w', qty: 2 }],
+    });
+    expect(r.batchBySoItem.get('s1')).toBe('P1');
+  });
 });
 
 describe('pickHardBoundCostBatches', () => {
   const line = { soItemId: 's1', itemCode: 'X', itemGroup: 'bedframe', variantKey: 'v', warehouseId: 'w', qty: 2 };
-  const base = { companyId: 1, already: new Map<string, string>(), stamped: null, allowDecide: true,
+  const base = { companyId: 1, already: new Map<string, string>(), stamped: null, allowDecide: true, c2OrderBound: new Set<string>(),
     boundPos: new Map([['s1', [{ itemCode: 'X', poNumber: 'P1' }]]]), openQty: new Map([['w::X::v::P1', 2]]) };
 
   test('pooled categories are never bound', () => {
