@@ -281,6 +281,7 @@ describe("staff English first", () => {
     for (const q of [
       "客户陈美玲欠多少", "司机阿明今天送了几单", "张三请假了吗", "阿明这个月卖了多少", "这个客户欠多少",
       "陈美玲欠多少", "宜家欠多少", "林氏家具欠多少", "客户ABC家具欠多少", "王小明今天打卡了吗", "陈美玲的订单", "阿Ming卖了多少", "多多家具欠多少",
+      "司机小陈今天送了几单", "这个月阿明卖了多少", "今天阿明送了几单", "上个月李四卖了多少", "我想看陈美玲的应收",
       "how much does customer Tan owe us", "how much did Ali sell this month", "how much did we sell to IKEA", "how much does this customer owe", "how many orders from Lim Furniture",
     ]) {
       expect(questionScope(q), q).toBe("detail");
@@ -294,6 +295,7 @@ describe("staff English first", () => {
       ["本月全部销售额", "erp.sales.amount_rm"], ["上周全部送货单", "erp.delivery.orders"], ["全部应收", "erp.ar.total_rm"], ["告诉我这个月卖了多少", "erp.sales.amount_rm"],
       ["本月销售额统计", "erp.sales.amount_rm"], ["本月销售情况", "erp.sales.amount_rm"], ["大概卖了多少", "erp.sales.amount_rm"], ["哪个客户欠最多", "erp.ar.total_rm"],
       ["帮忙看下今天送了几单", "erp.delivery.orders"], ["麻烦看一下库存", "erp.stock.product_stock"], ["最近一周送货情况", "erp.delivery.orders"],
+      ["门市卖了多少", "erp.sales.amount_rm"], ["门店今天卖了多少", "erp.sales.amount_rm"], ["展厅这个月卖了多少", "erp.sales.amount_rm"], ["业务员这个月卖了多少", "erp.sales.amount_rm"], ["仓库收了几单", "erp.purchasing.pos_received"], ["司机今天送了几单", "erp.delivery.orders"], ["大家今天打卡了吗", "erp.hr.staff_counted"], ["同事们今天请假几个", "erp.hr.on_leave_today"],
     ]) {
       expect(questionScope(q), q).toBe("kpi");
       expect(matchMetrics(q)?.[0]?.id, q).toBe(id);

@@ -364,6 +364,7 @@ export const ZH_TERMS: [RegExp, string][] = [
   [/缺勤|旷工/g, " absent "],
   [/迟到/g, " late "],
   [/没打卡|未打卡/g, " not clocked in "],
+  [/打卡/g, " attendance "],
   [/公告|通知/g, " announcements "],
   [/没确认|未确认/g, " not acknowledged "],
   [/几件/g, " units "],
@@ -480,10 +481,13 @@ export const NOT_REGISTERED =
 
 const ZH_QUESTION_WORDS =
   /到目前为止|告诉我|帮我|一下|统计|情况|大概|大约|最多|最少|哪个|哪些|哪位|排名|前几|平均|每天|每月|想知道|查查|看看|给我|全部|所有|多少钱|总额|总数|人数|总值|合计|金额|额|数|钱|(多少|几)(个|位)?[张单件套笔人天次间宗]?|到期|不够|不足|货|值|算|接|开|这个月|本月|上个月|上月|下个月|今年|去年|本季度?|这季度?|上季度?|今天|昨天|明天|本周|这周|上周|下周|现在|目前|我们|公司|一共|总共|总|请问|是多少|是不是|是|的|了|还|也|都|吗|呢|吧|啊|有没有|有|没有|没|要|在|给|跟|和|到|从|被|把|让|个|位|单|件|共|月|年|天|周|季度|号|为什么|怎么|哪些|哪个|什么|欠|付|收|[，。？?！!、：:\s]/g;
-const ZH_POLITE_START = /^(请问|我想知道|想知道|帮我|帮忙|麻烦你?|你好|告诉我|查查|查一下|看看|看下|看一下|给我|请)+/;
+const ZH_POLITE_OR_TIME_START =
+  /^(请问|我想知道|想知道|我想看|想看|帮我|帮忙|麻烦你?|你好|告诉我|查查|查一下|看看|看下|看一下|给我|请|今天|昨天|前天|今年|去年|这个月|本月|上个月|上月|这周|本周|上周|这个星期|上个星期|这季度|本季度?|上季度|最近一周|最近|[，, ])+/;
+const ZH_COMMON_SUBJECT = new Set("门市 门店 展厅 分店 仓库 工厂 司机 业务员 销售员 员工 工人 同事 大家 客户 供应商 部门 各部门 销售部 我们 公司 全部 所有人 师傅".split(" "));
+const ZH_ROLE_THEN_NAME = /^(客户|司机|员工|工人|供应商|业务员|销售员|师傅|老板)[\u3400-\u9fff]{2,3}$/;
 const ZH_ROLE_BEFORE = /(客户|司机|员工|工人|供应商|业务员|销售员|师傅|老板)$/;
 const ZH_PERSON_VERB_AFTER = /^(今天|昨天|今年|去年|这个月|本月|上个月|上月|这周|本周|上周|最近|也|都|还|一共|总共)*(欠|卖|送|请假|打卡|做|下单|买|付|收)/;
-const ZH_DOCUMENT_AFTER = /^的(订单|送货单|发票|单)/;
+const ZH_DOCUMENT_AFTER = /^的(订单|送货单|发票|单|应收|应付|欠款|销售|业绩)/;
 const ZH_FUNCTION_CHARS = /[的了吗呢吧啊我们你他她这那个些有是在和跟给把被让多少几么什]/g;
 const ZH_DETAIL = /(这个|这位|那个|那位|该)(客户|人|员工|同事|司机|供应商|工人|业务员|销售员)|这张|那张|单号|发票号/;
 const EN_DETAIL = /\b(this|that|these|those) (customer|client|supplier|vendor|person|staff|employee|driver|worker|salesperson|salesman|agent)s?\b/i;
@@ -498,20 +502,21 @@ let knownMemo: Set<string> | null = null;
 const knownWords = (): Set<string> =>
   (knownMemo ??= new Set([...METRICS.flatMap((m) => terms(`${m.label} ${m.id.replace(/[._]/g, " ")} ${(m.aliases ?? []).join(" ")}`).map(stem)), ...TIME_AND_TALK_WORDS.map(stem), ...STOP]));
 
-/** Whether a question asks a company figure ("kpi") or about one document, customer, person or supplier ("detail"): a document number; "this customer" / 这个客户; a name (a run of 2 to 4 Chinese characters left over once the registry's words and question words are read, counted only by its place: after a role word (客户 / 司机 / 员工 ...), as the subject followed by a person verb (欠 / 卖 / 送 / 请假 / 打卡 ...), or before 的 + a document word; Chinese written against an unknown Latin word (阿Ming, ABC家具); an unknown capitalised English word; an unknown word after customer / driver / staff / supplier / to / from / by / for). */
+/** Whether a question asks a company figure ("kpi") or about one document, customer, person or supplier ("detail"): a document number; "this customer" / 这个客户; a name (a run of 2 to 4 Chinese characters left over once the registry's words and question words are read, counted only by its place: after a role word (客户 / 司机 / 员工 ...), as the subject (after any polite or time opening, and not a common subject such as 门市 / 仓库 / 大家 / 业务员) followed by a person verb (欠 / 卖 / 送 / 请假 / 打卡 ...), or before 的 + a document word; Chinese written against an unknown Latin word (阿Ming, ABC家具); an unknown capitalised English word; an unknown word after customer / driver / staff / supplier / to / from / by / for). */
 export function questionScope(question: string): "kpi" | "detail" {
   if (DOC_NUMBER.test(question) || ZH_DETAIL.test(question) || EN_DETAIL.test(question)) return "detail";
   const en = [...EN_TERMS, ...ZH_TERMS].reduce((t, [re, w]) => t.replace(re, w), question);
   const known = knownWords();
   const isKnown = (w: string) => /^\d+$/.test(w) || STOP.has(w.toLowerCase()) || known.has(stem(w.toLowerCase()));
   if ([...question.matchAll(/[\u3400-\u9fff]([A-Za-z]{2,})|([A-Za-z]{2,})[\u3400-\u9fff]/g)].some((m) => !isKnown(m.slice(1).find(Boolean) ?? ""))) return "detail";
-  const asked = question.replace(ZH_POLITE_START, "");
-  const runs = (en.replace(ZH_QUESTION_WORDS, " ").match(/[\u3400-\u9fff]+/g) ?? []).filter((run) => run.length >= 2 && run.length <= 4 && run.replace(ZH_FUNCTION_CHARS, "").length > 0);
+  const asked = question.replace(ZH_POLITE_OR_TIME_START, "");
+  const runs = ([...EN_TERMS, ...ZH_TERMS].reduce((t, [re, w]) => t.replace(re, w), asked).replace(ZH_QUESTION_WORDS, " ").match(/[\u3400-\u9fff]+/g) ?? []).filter((run) => run.length >= 2 && run.length <= 4 && run.replace(ZH_FUNCTION_CHARS, "").length > 0);
   for (const run of runs) {
     const at = asked.indexOf(run);
     if (at < 0) continue;
     const after = asked.slice(at + run.length);
-    if (ZH_ROLE_BEFORE.test(asked.slice(0, at)) || (at === 0 && ZH_PERSON_VERB_AFTER.test(after)) || ZH_DOCUMENT_AFTER.test(after)) return "detail";
+    const subject = at === 0 && !ZH_COMMON_SUBJECT.has(run.replace(/们$/, "")) && ZH_PERSON_VERB_AFTER.test(after);
+    if (ZH_ROLE_BEFORE.test(asked.slice(0, at)) || ZH_ROLE_THEN_NAME.test(run) || subject || ZH_DOCUMENT_AFTER.test(after)) return "detail";
   }
   const words = en.replace(/[^A-Za-z0-9&' ]+/g, " ").replace(/'s?\b/g, "").split(/\s+/).filter(Boolean);
   for (let i = 0; i < words.length; i++) {
