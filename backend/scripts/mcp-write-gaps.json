@@ -4,7 +4,7 @@
     "PATCH /api/mail-center/labels/:id": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
     "POST /api/mail-center/mail-host/:id/confirm": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
     "POST /api/mail-center/messages/:id/ack": "the shared and personal mailboxes stay outside the connector (mail-center reads are blocked in services/mcp-access.ts); an owner decision is needed to open them",
-    "PUT /api/udf/:table/values/:rowKey": "body not catalogued: the fields are defined per table at run time, so no fixed list can be reviewed",
+    "PUT /api/udf/:table/values/:rowKey": "kept closed (owner 2026-12-17): user-defined fields are defined per table at run time, so no fixed body list can be reviewed",
     "PATCH /api/scm/product-requests/amendments/:id/approve": "a product-request amendment approve/reject/withdraw moves a PC Order or PO (2990-0080); the connector stays out of that write until an owner decision on AI approvals",
     "PATCH /api/scm/product-requests/amendments/:id/reject": "a product-request amendment approve/reject/withdraw moves a PC Order or PO (2990-0080); the connector stays out of that write until an owner decision on AI approvals",
     "PATCH /api/scm/product-requests/amendments/:id/withdraw": "a product-request amendment approve/reject/withdraw moves a PC Order or PO (2990-0080); the connector stays out of that write until an owner decision on AI approvals"
