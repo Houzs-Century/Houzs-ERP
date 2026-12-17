@@ -295,11 +295,11 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
      changes one field of the board fails here instead of reaching the board. */
   const BAND_BYTES = 5_700_000;
   const BAND_BODY: Record<number, string> = {
-    1: '44a4b3171912d4f58c039458d6083242475a1d517a1e035ef78e3c534b7dd39f', // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
-    2: '508f319c07038e0964d93727241371fabdd0073eec4c6db5c719cdaec1362083', // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
-    3: '31232b230a86839c1b971a91b283de3456e703407c9089d401cc012bafa68803',
-    4: '24414ce18f9b2c9f02f3a9498c96816aabe63248c867ab5a43e4c7f28808a0e1',
-    5: '75f71de1d517af9560cc8a640f6f71c85311589415e47fe8ba6504b17dfe8213',
+    1: 'cbbe2f8fcce134775f86531ddcb6474a5ade3878880b456e9a6be9edaaed57c4', // HC-0295: only a contacted SO shows the Pending Schedule stamp; delivery_state_override only
+    2: '03841885e3330b2c876f3afede1574a07760546b99f3433ebd9ef740634df13e', // HC-0295: only a contacted SO shows the Pending Schedule stamp; delivery_state_override only
+    3: '06b8461bf6f2c0b00145faa1a58b73ac56358a4febadda2cae6c9b43a7fafdb3', // HC-0295: only a contacted SO shows the Pending Schedule stamp; delivery_state_override only
+    4: 'a08a0e9c233f61c75058c420a61d7864aa209d583bb8d571f953aa00a6e93682', // HC-0295: only a contacted SO shows the Pending Schedule stamp; delivery_state_override only
+    5: 'c9e362418f6f391fa493b8904d5aadb9dfd8caeb4669b659222988ba30b36db5', // HC-0295: only a contacted SO shows the Pending Schedule stamp; delivery_state_override only
   };
 
   test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
