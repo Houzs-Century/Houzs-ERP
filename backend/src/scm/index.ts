@@ -137,6 +137,7 @@ import { deliveryPlanning } from "./routes/delivery-planning";
 import { crewStopPhotos } from "./routes/crew-stop-photos";
 import { deliveryJobProgress } from "./routes/delivery-job-progress";
 import { doDeliveryIssues, soDeliveryIssues, jobDeliveryIssues, lastMileDeliveryIssues } from "./routes/delivery-issues";
+import { soLiveLorries } from "./routes/so-live-lorries";
 import { deliveryPlanningRegions } from "./routes/delivery-planning-regions";
 import { deliveryPlanningRowMarks } from "./routes/delivery-planning-row-marks";
 import { deliveryRemarks } from "./routes/delivery-remarks";
@@ -367,6 +368,7 @@ scm.route("/mfg-sales-orders", mfgSoVpBrand);
 // is matched before its `/:docNo/amendments`. routes/so-amendment-lane-preview.ts.
 scm.route("/mfg-sales-orders", soAmendmentLanePreview);
 scm.route("/mfg-sales-orders", soDeliveryIssues);
+scm.route("/mfg-sales-orders", soLiveLorries);
 scm.route("/mfg-sales-orders", mfgSalesOrders);
 scm.use("/so-amendments/*", scmAreaGuard("scm.sales.orders"));
 scm.use("/so-amendments/*", migratedSoAmendmentReadonly());
