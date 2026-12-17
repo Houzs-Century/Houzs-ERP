@@ -126,6 +126,12 @@ export function userPhasesOfProject(row: ProjectCrewRow, userId: number, userNam
 }
 
 
+export const PROJECT_STATUSES = ["confirmed", "pending", "cancelled"] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+export function isProjectStatus(v: unknown): v is ProjectStatus {
+  return (PROJECT_STATUSES as readonly unknown[]).includes(v);
+}
+
 export interface CreateProjectInput {
   name: string;
   event_type_id?: number | null;
@@ -135,6 +141,8 @@ export interface CreateProjectInput {
   venue?: string | null;
   state?: string | null;
   organizer?: string | null;
+  contractor: string | null;
+  status: ProjectStatus | null;
   notion_url?: string | null;
   pic_id?: number | null;
   created_by: number;
@@ -189,15 +197,16 @@ export async function createProject(env: Env, input: CreateProjectInput) {
   const stampCo = input.company_id != null;
   const r = await env.DB.prepare(
     `INSERT INTO projects (
-      code, name, stage,
+      code, name, stage, status,
       event_type_id, brand,
-      start_date, end_date, venue, state, organizer, notion_url,
+      start_date, end_date, venue, state, organizer, contractor, notion_url,
       pic_id, created_by${stampCo ? ", company_id" : ""}
-    ) VALUES (?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${stampCo ? ", ?" : ""})`
+    ) VALUES (?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${stampCo ? ", ?" : ""})`
   )
     .bind(
       code,
       name,
+      input.status ?? "pending",
       input.event_type_id ?? null,
       input.brand ?? null,
       input.start_date ?? null,
@@ -205,6 +214,7 @@ export async function createProject(env: Env, input: CreateProjectInput) {
       input.venue ?? null,
       input.state ?? null,
       input.organizer ?? null,
+      input.contractor ?? null,
       input.notion_url ?? null,
       picId,
       input.created_by,
@@ -224,6 +234,10 @@ export async function createProject(env: Env, input: CreateProjectInput) {
   }
 
   await logProjectActivity(env, projectId, "created", null, code, null, input.created_by);
+
+  if (input.status === "confirmed") {
+    await applyProjectFleetDates(env, projectId);
+  }
 
   return { id: projectId, code };
 }
