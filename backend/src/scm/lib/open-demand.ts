@@ -14,7 +14,6 @@ import { heldQtyOf } from './hard-bound-batch-binding';
 import { loadBoundOrderedQty } from './bound-line-ordered';
 import { canonicalVariantKey } from '../shared';
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
-import { customerContacted } from './contacted-orders';
 
 type Row = Record<string, unknown>;
 const str = (v: unknown) => (v == null ? null : String(v));
@@ -93,7 +92,7 @@ export async function loadOpenDemand(
     const remaining = Math.max(0, num(r.qty) - (shipped.get(String(r.id)) ?? 0));
     const vk = computeVariantKey(str(r.item_group), (r.variants ?? null) as VariantAttrs | null);
     const isBound = boundIds.has(String(r.id));
-    const held = isBound ? heldQtyOf(str(r.stock_status), num(r.stock_qty_ready), companyId === HARD_BOUND_COMPANY_ID || customerContacted(companyId, str(soOf(r)?.delivery_message_status))) : 0;
+    const held = isBound ? heldQtyOf(str(r.stock_status), num(r.stock_qty_ready), companyId === HARD_BOUND_COMPANY_ID) : 0;
     const own = ordered.get(String(r.id)) ?? 0;
     const left = isBound ? boundLineDemand(remaining, held, own, vk) : remaining;
     const dated = !!(day(r.line_delivery_date) ?? day(soOf(r)?.customer_delivery_date));
