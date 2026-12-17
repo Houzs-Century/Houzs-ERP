@@ -50,9 +50,17 @@ function fakeSb(tables: Record<string, Row[]>) {
     }
     not() { return this; }
     is(col: string, val: unknown) { this.rows = this.rows.filter((r) => (r[col] ?? null) === val); return this; }
-    gt(col: string, val: number) { this.rows = this.rows.filter((r) => Number(r[col] ?? 0) > val); return this; }
+    gt(col: string, val: number | string) {
+      this.rows = typeof val === 'string'
+        ? this.rows.filter((r) => String(r[col]) > val)
+        : this.rows.filter((r) => Number(r[col] ?? 0) > val);
+      return this;
+    }
     limit(n: number) { this.rows = this.rows.slice(0, n); return this; }
-    order() { return this; }
+    order(col?: string) {
+      if (col) this.rows = [...this.rows].sort((x, y) => (String(x[col]) < String(y[col]) ? -1 : String(x[col]) > String(y[col]) ? 1 : 0));
+      return this;
+    }
     range(from: number, to: number) { this.window = [from, to]; return this; }
     private result() {
       const windowed = this.window ? this.rows.slice(this.window[0], this.window[1] + 1) : this.rows;
@@ -730,7 +738,7 @@ describe('computeMrp — every multi-row read is paged past PostgREST\'s 1000-ro
 
   test('PO supply: 1,500 open PO lines all count as supply', async () => {
     const poFlood: Row[] = Array.from({ length: 1500 }, (_, i) =>
-      poLine(`PO-${i}`, 1, { fabricCode: 'RED' }, '2026-11-01'));
+      ({ ...poLine(`PO-${i}`, 1, { fabricCode: 'RED' }, '2026-11-01'), id: `pi-${String(i).padStart(5, '0')}` }));
     const sb = fakeSb({
       ...BASE_TABLES,
       mfg_sales_order_items: [demandRed(1500)],
@@ -784,9 +792,9 @@ describe('computeMrp — every multi-row read is paged past PostgREST\'s 1000-ro
 
   test('product master: a category owned only by a row past the cap still lists', async () => {
     const products: Row[] = Array.from({ length: 1300 }, (_, i) => ({
-      code: `P-${String(i).padStart(5, '0')}`, name: `P${i}`, category: 'BEDFRAME',
+      id: `p-${String(i).padStart(5, '0')}`, code: `P-${String(i).padStart(5, '0')}`, name: `P${i}`, category: 'BEDFRAME',
     }));
-    products.push({ code: 'ZZ-LAST', name: 'Last', category: 'ACCESSORY' });
+    products.push({ id: 'zz-last', code: 'ZZ-LAST', name: 'Last', category: 'ACCESSORY' });
     const sb = fakeSb({ ...BASE_TABLES, mfg_products: products });
 
     const res = await computeMrp(asSb(sb), opts);
