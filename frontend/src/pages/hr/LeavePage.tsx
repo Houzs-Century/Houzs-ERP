@@ -17,22 +17,24 @@ import { formatDate } from "../../lib/utils";
 import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { Field, Pill, dangerBtn, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
+import { LEAVE_TYPES } from "../../vendor/shared/hr-attendance";
+import { fmtRm } from "./hrApi";
+import { LEAVE_URL, LeaveAttachmentLinks, LeaveFilePicker, leaveDays, leaveDraftProblem, leaveGroups, leaveLabel, submitLeave, type LeaveItem, type LeaveOption } from "./leaveShared";
 import { HrPageHeader, hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { LeaveCalendar, type CalEntry } from "./LeaveCalendar";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
-type LeaveType = { value: string; label: string; paid: boolean };
-type LeaveRow = { id: number; leaveStatus: string; startDate: string; endDate: string; reason: string; status: string; rejectReason: string | null; reviewedByName: string | null; reviewedAt: string | null };
+type LeaveType = LeaveOption;
+type LeaveRow = LeaveItem;
 type PendingRow = LeaveRow & { employeeName: string; empNo: string };
 type LeaveData = { types: LeaveType[]; canApprove: boolean; mine: LeaveRow[]; pending: PendingRow[]; teamHistory: PendingRow[] };
 
-const LEAVE_URL = "/api/attendance/leave";
 const useLeave = () => useQuery(LEAVE_URL, () => api.get<LeaveData>(LEAVE_URL), [], { refetchOnMount: "always", staleTime: 0 });
 
-const TYPE_LABEL = new Map<string, string>([["ANNUAL_LEAVE", "Annual leave"], ["MEDICAL_LEAVE", "Medical leave"], ["UNPAID_LEAVE", "Unpaid leave"]]);
-const typeLabel = (s: string, types: LeaveType[]) => types.find((t) => t.value === s)?.label ?? TYPE_LABEL.get(s) ?? s;
-const dayCount = (start: string, end: string) => Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1;
+const typeLabel = (r: LeaveRow, types: LeaveType[]) => leaveLabel(r, types);
+const daysText = (r: LeaveRow) => (r.claimAmountSen != null ? fmtRm(r.claimAmountSen) : String(leaveDays(r)));
+const dateRange = (r: LeaveRow) => (r.startDate === r.endDate ? formatDate(r.startDate) : `${formatDate(r.startDate)} to ${formatDate(r.endDate)}`);
 
 function StatusPill({ status }: { status: string }) {
   if (status === "APPROVED") return <Pill tone="ok">Approved</Pill>;
@@ -76,15 +78,15 @@ export function LeavePage() {
   );
 
   const filteredMine = useMemo(
-    () => mine.filter((r) => (statusFilter === "ALL" || r.status === statusFilter) && (typeFilter === "ALL" || r.leaveStatus === typeFilter)),
+    () => mine.filter((r) => (statusFilter === "ALL" || r.status === statusFilter) && (typeFilter === "ALL" || r.option === typeFilter)),
     [mine, statusFilter, typeFilter],
   );
 
   const calEntries: CalEntry[] = useMemo(() => {
     const seen = new Set<number>();
     const out: CalEntry[] = [];
-    const add = (r: { id: number; leaveStatus: string; startDate: string; endDate: string; status: string }, name: string) => {
-      if (seen.has(r.id)) return;
+    const add = (r: LeaveRow, name: string) => {
+      if (seen.has(r.id) || r.claimAmountSen != null) return;
       seen.add(r.id);
       out.push({ id: r.id, name, type: r.leaveStatus, startDate: r.startDate, endDate: r.endDate, status: r.status });
     };
@@ -95,7 +97,7 @@ export function LeavePage() {
   }, [teamHistory, pending, mine]);
 
   async function cancelMine(row: LeaveRow) {
-    const ok = await dialog.confirm({ title: "Cancel this leave request?", message: `${typeLabel(row.leaveStatus, types)} · ${formatDate(row.startDate)} to ${formatDate(row.endDate)}. Only a pending request can be cancelled.`, confirmLabel: "Cancel request", tone: "danger" });
+    const ok = await dialog.confirm({ title: "Cancel this leave request?", message: `${typeLabel(row, types)} · ${dateRange(row)}. Only a pending request can be cancelled.`, confirmLabel: "Cancel request", tone: "danger" });
     if (!ok) return;
     try {
       await api.del(`${LEAVE_URL}/${row.id}`);
@@ -107,7 +109,8 @@ export function LeavePage() {
   }
 
   async function approve(row: PendingRow) {
-    const ok = await dialog.confirm({ title: `Approve ${row.employeeName}'s leave?`, message: `${typeLabel(row.leaveStatus, types)} · ${formatDate(row.startDate)} to ${formatDate(row.endDate)} (${dayCount(row.startDate, row.endDate)} days). Each day is marked on attendance; paid leave is not docked.`, confirmLabel: "Approve", tone: "default" });
+    const effect = row.claimAmountSen != null ? `${fmtRm(row.claimAmountSen)} is added to the next open payslip.` : `${leaveDays(row)} day${leaveDays(row) === 1 ? "" : "s"}, marked on attendance; paid leave is not docked.`;
+    const ok = await dialog.confirm({ title: `Approve ${row.employeeName}'s request?`, message: `${typeLabel(row, types)} · ${dateRange(row)}. ${effect}`, confirmLabel: "Approve", tone: "default" });
     if (!ok) return;
     try {
       await api.post(`${LEAVE_URL}/${row.id}/review`, { decision: "approve", reason: "" });
@@ -119,9 +122,9 @@ export function LeavePage() {
   }
 
   const exportCsv = () => {
-    const head = ["Leave Type", "Start", "End", "Days", "Backdated", "Status", "Reason"].join(",");
+    const head = ["Leave Type", "Start", "End", "Days", "Claim (RM)", "Backdated", "Status", "Reason"].join(",");
     const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
-    const lines = filteredMine.map((r) => [esc(typeLabel(r.leaveStatus, types)), r.startDate, r.endDate, String(dayCount(r.startDate, r.endDate)), r.startDate < today ? "Yes" : "No", r.status, esc(r.reason)].join(","));
+    const lines = filteredMine.map((r) => [esc(typeLabel(r, types)), r.startDate, r.endDate, String(leaveDays(r)), r.claimAmountSen != null ? (r.claimAmountSen / 100).toFixed(2) : "", r.startDate < today ? "Yes" : "No", r.status, esc(r.reason)].join(","));
     const blob = new Blob([[head, ...lines].join("\n")], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -170,18 +173,19 @@ export function LeavePage() {
                   <table className="w-full text-[12px]">
                     <thead>
                       <tr className="border-b border-border-subtle text-left text-[10px] font-bold uppercase tracking-wide text-ink-muted">
-                        <Th>Employee</Th><Th>Leave Type</Th><Th>Start</Th><Th>End</Th><Th>Days</Th><Th>Reason</Th><Th right>Actions</Th>
+                        <Th>Employee</Th><Th>Leave Type</Th><Th>Start</Th><Th>End</Th><Th>Days / Amount</Th><Th>Reason</Th><Th>Attachments</Th><Th right>Actions</Th>
                       </tr>
                     </thead>
                     <tbody>
                       {pending.map((r) => (
                         <tr key={r.id} className="border-b border-border-subtle last:border-0 hover:bg-row-hover">
                           <Td><span className="font-semibold text-ink">{r.employeeName}</span><span className="ml-1 font-mono text-[10px] text-accent">{r.empNo}</span></Td>
-                          <Td>{typeLabel(r.leaveStatus, types)}</Td>
+                          <Td>{typeLabel(r, types)}</Td>
                           <Td>{formatDate(r.startDate)}{r.startDate < today && <span className="ml-1 text-[9px] text-ink-muted">(backdated)</span>}</Td>
                           <Td>{formatDate(r.endDate)}</Td>
-                          <Td>{dayCount(r.startDate, r.endDate)}</Td>
+                          <Td>{daysText(r)}</Td>
                           <Td><span className="line-clamp-2 max-w-[220px] text-ink-secondary">{r.reason || <span className="text-ink-muted">--</span>}</span></Td>
+                          <Td><LeaveAttachmentLinks item={r} className={ghostBtn} onError={toast.error} /></Td>
                           <Td right>
                             <span className="inline-flex gap-1.5">
                               <button type="button" className={primaryBtn} onClick={() => void approve(r)}>Approve</button>
@@ -213,27 +217,28 @@ export function LeavePage() {
                 <table className="w-full text-[12px]">
                   <thead>
                     <tr className="border-b border-border-subtle text-left text-[10px] font-bold uppercase tracking-wide text-ink-muted">
-                      <Th>Leave Type</Th><Th>Start</Th><Th>End</Th><Th>Days</Th><Th>Backdated</Th><Th>Reason</Th><Th>Status</Th><Th>Reviewed by</Th><Th right>Actions</Th>
+                      <Th>Leave Type</Th><Th>Start</Th><Th>End</Th><Th>Days / Amount</Th><Th>Backdated</Th><Th>Reason</Th><Th>Attachments</Th><Th>Status</Th><Th>Reviewed by</Th><Th right>Actions</Th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredMine.map((r) => (
                       <tr key={r.id} className="border-b border-border-subtle last:border-0 hover:bg-row-hover">
-                        <Td>{typeLabel(r.leaveStatus, types)}</Td>
+                        <Td>{typeLabel(r, types)}</Td>
                         <Td>{formatDate(r.startDate)}</Td>
                         <Td>{formatDate(r.endDate)}</Td>
-                        <Td>{dayCount(r.startDate, r.endDate)}</Td>
+                        <Td>{daysText(r)}</Td>
                         <Td>{r.startDate < today ? "Yes" : "No"}</Td>
                         <Td>
                           <span className="line-clamp-2 max-w-[220px] text-ink-secondary">{r.reason || <span className="text-ink-muted">--</span>}</span>
                           {r.status === "REJECTED" && r.rejectReason && <span className="mt-0.5 block text-[10px] text-err">Rejected: {r.rejectReason}</span>}
                         </Td>
-                        <Td><StatusPill status={r.status} /></Td>
+                        <Td><LeaveAttachmentLinks item={r} className={ghostBtn} onError={toast.error} /></Td>
+                        <Td><StatusPill status={r.status} />{r.status === "APPROVED" && r.payrollPeriod && <span className="mt-0.5 block text-[10px] text-ink-muted">Paid with {r.payrollPeriod} salary</span>}</Td>
                         <Td>{r.status !== "PENDING" && r.reviewedByName ? r.reviewedByName : <span className="text-ink-muted">--</span>}</Td>
                         <Td right>{r.status === "PENDING" && <button type="button" className={ghostBtn} onClick={() => void cancelMine(r)}>Cancel</button>}</Td>
                       </tr>
                     ))}
-                    {filteredMine.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-[12px] text-ink-muted">{mine.length === 0 ? "No leave requests yet. Use “Apply for leave”." : "No requests match the filters."}</td></tr>}
+                    {filteredMine.length === 0 && <tr><td colSpan={10} className="px-4 py-10 text-center text-[12px] text-ink-muted">{mine.length === 0 ? "No leave requests yet. Use “Apply for leave”." : "No requests match the filters."}</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -249,17 +254,18 @@ export function LeavePage() {
                   <table className="w-full text-[12px]">
                     <thead>
                       <tr className="border-b border-border-subtle text-left text-[10px] font-bold uppercase tracking-wide text-ink-muted">
-                        <Th>Employee</Th><Th>Leave Type</Th><Th>Start</Th><Th>End</Th><Th>Days</Th><Th>Status</Th><Th>Reviewed by</Th><Th>Reviewed on</Th>
+                        <Th>Employee</Th><Th>Leave Type</Th><Th>Start</Th><Th>End</Th><Th>Days / Amount</Th><Th>Attachments</Th><Th>Status</Th><Th>Reviewed by</Th><Th>Reviewed on</Th>
                       </tr>
                     </thead>
                     <tbody>
                       {teamHistory.map((r) => (
                         <tr key={r.id} className="border-b border-border-subtle last:border-0 hover:bg-row-hover">
                           <Td><span className="font-semibold text-ink">{r.employeeName}</span><span className="ml-1 font-mono text-[10px] text-accent">{r.empNo}</span></Td>
-                          <Td>{typeLabel(r.leaveStatus, types)}</Td>
+                          <Td>{typeLabel(r, types)}</Td>
                           <Td>{formatDate(r.startDate)}</Td>
                           <Td>{formatDate(r.endDate)}</Td>
-                          <Td>{dayCount(r.startDate, r.endDate)}</Td>
+                          <Td>{daysText(r)}</Td>
+                          <Td><LeaveAttachmentLinks item={r} className={ghostBtn} onError={toast.error} /></Td>
                           <Td><StatusPill status={r.status} />{r.status === "REJECTED" && r.rejectReason && <span className="mt-0.5 block text-[10px] text-err">{r.rejectReason}</span>}</Td>
                           <Td>{r.reviewedByName ?? <span className="text-ink-muted">--</span>}</Td>
                           <Td>{r.reviewedAt ? formatDate(r.reviewedAt.slice(0, 10)) : <span className="text-ink-muted">--</span>}</Td>
@@ -273,7 +279,7 @@ export function LeavePage() {
           </>
         )}
 
-        {data && view === "calendar" && <LeaveCalendar entries={calEntries} types={types} />}
+        {data && view === "calendar" && <LeaveCalendar entries={calEntries} types={LEAVE_TYPES} />}
       </div>
 
       {apply && <ApplyModal types={types} onClose={() => setApply(false)} onSaved={() => { setApply(false); q.reload(); }} />}
@@ -303,22 +309,27 @@ function Td({ children, right }: { children?: React.ReactNode; right?: boolean }
 
 function ApplyModal({ types, onClose, onSaved }: { types: LeaveType[]; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const [leaveType, setLeaveType] = useState(types[0]?.value ?? "ANNUAL_LEAVE");
+  const [value, setValue] = useState(types.find((t) => t.value === "ANNUAL_LEAVE")?.value ?? types.at(0)?.value ?? "");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [reason, setReason] = useState("");
+  const [amountRm, setAmountRm] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const option = types.find((t) => t.value === value) ?? null;
+  const oneDay = !!option && (option.half != null || option.claim);
 
   async function save() {
-    if (!start || !end) { toast.error("Pick the first and last day."); return; }
-    if (end < start) { toast.error("The last day is before the first day."); return; }
+    const draft = { option, start, end: oneDay ? start : end, reason, amountRm, files };
+    const problem = leaveDraftProblem(draft);
+    if (problem) { toast.error(problem); return; }
     setBusy(true);
     try {
-      await api.post(LEAVE_URL, { leaveType, startDate: start, endDate: end, reason });
-      toast.success("Leave applied");
+      await submitLeave(draft);
+      toast.success(option?.claim ? "Claim sent" : "Leave applied");
       onSaved();
     } catch (e) {
-      toast.error(errText(e, "Could not apply for leave."));
+      toast.error(errText(e, "Could not send the request."));
     } finally {
       setBusy(false);
     }
@@ -333,19 +344,35 @@ function ApplyModal({ types, onClose, onSaved }: { types: LeaveType[]; onClose: 
         </div>
         <div className="flex flex-col gap-3 px-5 py-4">
           <Field label="Leave type">
-            <select className={inputCls} value={leaveType} onChange={(e) => setLeaveType(e.target.value)}>
-              {types.map((t) => <option key={t.value} value={t.value}>{t.label}{t.paid ? "" : " (unpaid)"}</option>)}
+            <select className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} aria-label="Leave type">
+              {leaveGroups(types).map((g) => (
+                <optgroup key={g.group} label={g.group}>
+                  {g.options.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </optgroup>
+              ))}
             </select>
           </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="First day"><DateField fullWidth value={start} onChange={(iso) => { setStart(iso); if (!end) setEnd(iso); }} aria-label="First day" /></Field>
-            <Field label="Last day"><DateField fullWidth value={end} onChange={setEnd} aria-label="Last day" /></Field>
-          </div>
+          {oneDay ? (
+            <Field label={option.claim ? "Receipt date" : "Day"}><DateField fullWidth value={start} onChange={setStart} aria-label={option.claim ? "Receipt date" : "Day"} /></Field>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="First day"><DateField fullWidth value={start} onChange={(iso) => { setStart(iso); if (!end) setEnd(iso); }} aria-label="First day" /></Field>
+              <Field label="Last day"><DateField fullWidth value={end} onChange={setEnd} aria-label="Last day" /></Field>
+            </div>
+          )}
+          {option?.claim && (
+            <Field label="Amount (RM)" hint="The amount on the receipt. Once approved it is added to your payslip.">
+              <input className={inputCls} inputMode="decimal" value={amountRm} onChange={(e) => setAmountRm(e.target.value)} placeholder="0.00" aria-label="Amount (RM)" />
+            </Field>
+          )}
           <Field label="Reason"><textarea className={cx(inputCls, "h-16 py-1")} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. family trip, fever" /></Field>
+          <Field label={option?.needsAttachment ? "Attachments (required)" : "Attachments"}>
+            <LeaveFilePicker compactRow={false} files={files} onChange={setFiles} buttonClassName={ghostBtn} hint={option?.needsAttachment ? (option.claim ? "Attach the receipt." : "Attach the medical certificate.") : "Photos or PDF, up to 5 files."} />
+          </Field>
         </div>
         <div className="flex justify-end gap-2 border-t border-border-subtle px-5 py-3">
           <button type="button" className={ghostBtn} onClick={onClose}>Cancel</button>
-          <button type="button" className={primaryBtn} disabled={busy} onClick={() => void save()}>{busy ? "Applying…" : "Apply"}</button>
+          <button type="button" className={primaryBtn} disabled={busy} onClick={() => void save()}>{busy ? "Sending…" : "Apply"}</button>
         </div>
       </div>
     </div>
@@ -375,7 +402,7 @@ function RejectModal({ row, types, onClose, onSaved }: { row: PendingRow; types:
       <div className="my-10 w-full max-w-[440px] rounded-2xl bg-surface shadow-[0_24px_64px_-16px_rgba(17,20,15,.35)]" onMouseDown={(e) => e.stopPropagation()}>
         <div className="border-b border-border-subtle px-5 py-3">
           <h3 className="text-[15px] font-bold text-ink">Reject leave</h3>
-          <p className="text-[11.5px] text-ink-muted">{row.employeeName} · {typeLabel(row.leaveStatus, types)} · {formatDate(row.startDate)} to {formatDate(row.endDate)}</p>
+          <p className="text-[11.5px] text-ink-muted">{row.employeeName} · {typeLabel(row, types)} · {dateRange(row)}</p>
         </div>
         <div className="flex flex-col gap-3 px-5 py-4">
           <Field label="Reason (optional)" hint="Shown to the employee on their request."><textarea className={cx(inputCls, "h-16 py-1")} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. short-staffed that week" /></Field>

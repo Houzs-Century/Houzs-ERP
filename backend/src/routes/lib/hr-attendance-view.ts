@@ -6,6 +6,7 @@ import {
   FORGOTTEN_OUT_AFTER_HOURS,
   computeAttendanceDay,
   distanceLabel,
+  halfLeaveLabel,
   minutesFromWorkDate,
   workClock,
   type AttendanceRules,
@@ -21,6 +22,8 @@ export type AttendanceRow = {
   employee_id: number;
   work_date: string;
   status: string;
+  half_leave_status: string | null;
+  half_leave_period: string | null;
   clock_in_at: string | null;
   clock_out_at: string | null;
   in_source: string | null;
@@ -64,6 +67,7 @@ export type AttendanceView = {
   employeeId: number;
   workDate: string;
   status: AttendanceStatus;
+  halfLeave: string | null;
   in: PunchSide | null;
   out: PunchSide | null;
   open: boolean;
@@ -189,6 +193,7 @@ export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteN
     employeeId: row.employee_id,
     workDate: row.work_date,
     status: row.status as AttendanceStatus,
+    halfLeave: halfLeaveLabel(row.half_leave_status, row.half_leave_period),
     in: side(row, "in", siteNames),
     out: side(row, "out", siteNames),
     open,

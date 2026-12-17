@@ -48,6 +48,7 @@ export const leaveTypeLabel = (status: string): string => LEAVE_TYPES.find((t) =
 
 /** Half-day leave: the morning or the afternoon of one day. */
 export type LeaveHalf = "AM" | "PM";
+export const halfLeaveLabel = (status: string | null, period: string | null): string | null => (status && period ? `${leaveTypeLabel(status)} - ${period}` : null);
 
 export type PunchSource = "PHONE" | "MANUAL" | "AUTO";
 export type GeoResult = "IN" | "OUT" | "NONE";

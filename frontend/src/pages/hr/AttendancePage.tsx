@@ -12,19 +12,12 @@ import { HR, useAttendance, useWorkingHours, type WorkDay } from "./hrApi";
 import { cellOf, monthBounds, pad2, type Cell } from "./attendanceMonth";
 import { AttendanceDayPunches } from "./AttendanceDayPunches";
 import { todayMY } from "../../../../shared/src/vendor/shared/format";
+import { ATTENDANCE_STATUSES } from "../../vendor/shared/hr-attendance";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const WD = ["S", "M", "T", "W", "T", "F", "S"];
 
-const STATUSES: { value: string; label: string }[] = [
-  { value: "PRESENT", label: "Present" },
-  { value: "HALF_DAY", label: "Half day" },
-  { value: "ABSENT", label: "Absent" },
-  { value: "ANNUAL_LEAVE", label: "Annual leave" },
-  { value: "MEDICAL_LEAVE", label: "Medical leave" },
-  { value: "UNPAID_LEAVE", label: "Unpaid leave" },
-  { value: "REST_DAY", label: "Rest day" },
-];
+const STATUSES: ReadonlyArray<{ value: string; label: string }> = ATTENDANCE_STATUSES;
 const hasTimes = (s: string) => s === "PRESENT" || s === "HALF_DAY";
 
 const weekdayLetter = (y: number, m: number, day: number) => WD[new Date(Date.UTC(y, m - 1, day)).getUTCDay()];

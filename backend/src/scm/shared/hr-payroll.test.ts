@@ -52,6 +52,17 @@ describe("computeMonthlyPay", () => {
     expect(p.grossSen).toBe(248750);
   });
 
+  test("a paid half-day leave with no hours logged docks the other half day only", () => {
+    const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, absenceThroughDay: 31, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, confirmedOtHoursByDate: null };
+    const p = computeMonthlyPay({ ...base, days: october(["2026-10-05"], {}), halfPaidLeave: new Set(["2026-10-05"]) });
+    expect(p.absentDays).toBe(0);
+    expect(p.halfAbsentDates).toEqual(["2026-10-05"]);
+    expect(p.absenceDeductionSen).toBe(5000);
+    const worked = computeMonthlyPay({ ...base, days: october([], {}), halfPaidLeave: new Set(["2026-10-05"]) });
+    expect(worked.halfAbsentDates).toEqual([]);
+    expect(worked.absenceDeductionSen).toBe(0);
+  });
+
   test("absences wait for the cutoff; days after resigning dock at once", () => {
     const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, confirmedOtHoursByDate: null, halfPaidLeave: null };
     const early = computeMonthlyPay({ ...base, days: october(["2026-10-21"], {}), absenceThroughDay: 19 });

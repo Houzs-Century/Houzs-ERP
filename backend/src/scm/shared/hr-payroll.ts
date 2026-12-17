@@ -119,7 +119,6 @@ export function computeMonthlyPay(input: {
   shortHours: number;
   rulesOn: (ymd: string) => PayRulesConfig;
   paidLeave?: ReadonlySet<string>;
-  /** Dates with an approved paid half-day leave: with no hours logged, half the day is leave and half is absent. */
   halfPaidLeave: ReadonlySet<string> | null;
   /** Confirmed overtime hours per date (HC-0125): when supplied, weekday OT is
    *  these worker-reported, supervisor-confirmed hours instead of the punch

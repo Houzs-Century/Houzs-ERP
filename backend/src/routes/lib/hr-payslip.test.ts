@@ -107,6 +107,31 @@ describe("buildPayslip", () => {
     expect(buildPayslip(base).pay.absentDays).toBe(2);
   });
 
+  test("an approved medical claim is reimbursed on top: gross and net rise, EPF and PCB do not", () => {
+    const base = {
+      employee: emp,
+      period: "2026-09",
+      salaryHistory: [],
+      days: fullMonth(),
+      holidays: new Set<string>(),
+      absenceThroughDay: 30,
+      shortHours: 0,
+      rulesOn: () => DEFAULT_PAY_RULES,
+      advances: [],
+      penaltySen: 0,
+      ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+      confirmedOtHoursByDate: null,
+      halfPaidLeave: null,
+    };
+    const plain = buildPayslip({ ...base, claims: [] });
+    const paid = buildPayslip({ ...base, claims: [{ label: "Medical Claim Only", amountSen: 8550, note: "Receipt dated 2026-09-03" }] });
+    expect(paid.grossSen).toBe(plain.grossSen + 8550);
+    expect(paid.netSen).toBe(plain.netSen + 8550);
+    expect(paid.statutory).toEqual(plain.statutory);
+    expect(paid.pcbSen).toBe(plain.pcbSen);
+    expect(paid.allowanceLines).toEqual([{ kind: "CLAIM", label: "Medical Claim Only", amountSen: 8550, note: "Receipt dated 2026-09-03" }]);
+  });
+
   test("an installment advance deducts the per-month amount, not the full advance", () => {
     const advanceMonth = "2026-09";
     const amountSen = 60000;
