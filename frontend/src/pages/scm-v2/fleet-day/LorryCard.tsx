@@ -176,7 +176,7 @@ export function LorryCard({
   const departLate = isDepartLate(deltaMin);
   const r = run.rollup;
   const units = run.docs.reduce((n, d) => n + d.units, 0);
-  const relief = run.reliefDrivers ?? [];
+  const relief = run.reliefDrivers;
   const reliefLine = relief.length
     ? `${relief.length === 1 ? 'Relief driver' : 'Relief drivers'}: ${relief.map((d) => `${d.name} (${d.drops} drop${d.drops === 1 ? '' : 's'})`).join(', ')}`
     : null;
