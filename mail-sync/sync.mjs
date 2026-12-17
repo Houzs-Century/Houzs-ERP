@@ -52,6 +52,7 @@
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { deliveredToList } from "./envelope.mjs";
+import { maskAddress, redactAddresses, attachmentLabel } from "./log-safe.mjs";
 
 const MAIL_INBOUND_URL =
   (process.env.MAIL_INBOUND_URL || "").trim() ||
@@ -75,11 +76,10 @@ function resolveAccounts() {
     let parsed;
     try {
       parsed = JSON.parse(raw);
-    } catch (e) {
+    } catch {
       console.error(
         "FATAL: IMAP_ACCOUNTS is not valid JSON. Expected an array like " +
-          '[{"user":"hello@houzscentury.com","password":"app-pw"}]. ' +
-          ((e && e.message) || e),
+          '[{"user":"hello@houzscentury.com","password":"app-pw"}].',
       );
       process.exit(1);
     }
@@ -184,13 +184,13 @@ function toAttachments(parsed) {
     const filename = (att && att.filename) || "attachment";
     if (buf.length > MAX_ATTACHMENT_BYTES) {
       console.warn(
-        `  SKIP attachment "${filename}" — ${buf.length} bytes > ${MAX_ATTACHMENT_BYTES} cap`,
+        `  SKIP attachment (${attachmentLabel(filename)}) — ${buf.length} bytes > ${MAX_ATTACHMENT_BYTES} cap`,
       );
       continue;
     }
     if (total + buf.length > MAX_TOTAL_ATTACHMENT_BYTES) {
       console.warn(
-        `  SKIP attachment "${filename}" — message total would exceed ${MAX_TOTAL_ATTACHMENT_BYTES} cap`,
+        `  SKIP attachment (${attachmentLabel(filename)}) — message total would exceed ${MAX_TOTAL_ATTACHMENT_BYTES} cap`,
       );
       continue;
     }
@@ -325,7 +325,7 @@ async function syncMailbox(account) {
             else added++;
           } catch (e) {
             failed++;
-            console.error(`  msg fail:`, (e && e.message) || e);
+            console.error(`  msg fail:`, redactAddresses((e && e.message) || e));
           }
         }
       }
@@ -336,7 +336,7 @@ async function syncMailbox(account) {
     await client.logout().catch(() => {});
   }
   console.log(
-    `${imapUser}: ${total} seen, ${added} new, ${deduped} dup, ${failed} failed`,
+    `${maskAddress(imapUser)}: ${total} seen, ${added} new, ${deduped} dup, ${failed} failed`,
   );
 }
 
@@ -346,14 +346,14 @@ async function syncMailbox(account) {
 // GitHub Actions run is flagged red.
 let anyHardFail = false;
 console.log(
-  `Syncing ${ACCOUNTS.length} mailbox${ACCOUNTS.length === 1 ? "" : "es"}: ${ACCOUNTS.map((a) => a.user).join(", ")}`,
+  `Syncing ${ACCOUNTS.length} mailbox${ACCOUNTS.length === 1 ? "" : "es"}: ${ACCOUNTS.map((a) => maskAddress(a.user)).join(", ")}`,
 );
 for (const account of ACCOUNTS) {
   try {
     await syncMailbox(account);
   } catch (e) {
     anyHardFail = true;
-    console.error(`MAILBOX ${account.user} FAILED:`, (e && e.message) || e);
+    console.error(`MAILBOX ${maskAddress(account.user)} FAILED:`, redactAddresses((e && e.message) || e));
   }
 }
 console.log(
