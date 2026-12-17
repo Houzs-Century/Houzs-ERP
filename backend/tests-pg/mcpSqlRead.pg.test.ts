@@ -1,6 +1,6 @@
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { SQL_READ_MAX_ROWS, sqlReadOnly } from '../src/services/mcp-sql-read';
+import { SQL_READ_CALLS, SQL_READ_MAX_ROWS, SQL_READ_REFUSED, SqlReadRefused, sqlCallRefusal, sqlReadOnly } from '../src/services/mcp-sql-read';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 /* sqlRead for the proactive and quality slot tools (owner 2026-12-17): read-only is enforced by Postgres, not by
@@ -23,6 +23,8 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
     await admin.unsafe(`INSERT INTO ${SCHEMA}.zz_docs VALUES (1, 'ZZTEST A'), (2, 'ZZTEST B')`);
     await admin.unsafe(`CREATE SEQUENCE ${SCHEMA}.zz_seq`);
     await admin.unsafe(`CREATE FUNCTION ${SCHEMA}.zz_write() RETURNS int LANGUAGE sql AS $$ INSERT INTO ${SCHEMA}.zz_docs VALUES (99, 'ZZTEST X') RETURNING id $$`);
+    await admin.unsafe(`CREATE VIEW ${SCHEMA}.zz_writes AS SELECT ${SCHEMA}.zz_write() AS id`);
+    await admin.unsafe(`CREATE VIEW ${SCHEMA}.zz_next AS SELECT nextval('${SCHEMA}.zz_seq') AS n`);
     reader = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connection: { search_path: SCHEMA } });
   });
 
@@ -42,8 +44,10 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
     for (const q of ['INSERT INTO zz_docs VALUES (3, $1) RETURNING id', 'UPDATE zz_docs SET owner = $1 RETURNING id', 'DELETE FROM zz_docs WHERE owner <> $1 RETURNING id']) {
       await expect(sqlReadOnly(reader, q, ['ZZTEST'])).rejects.toThrow();
     }
-    await expect(sqlReadOnly(reader, 'SELECT zz_write()')).rejects.toThrow(/read-only transaction/);
-    await expect(sqlReadOnly(reader, "SELECT nextval('zz_seq')")).rejects.toThrow(/read-only transaction/);
+    await expect(sqlReadOnly(reader, 'SELECT zz_write()')).rejects.toBeInstanceOf(SqlReadRefused);
+    await expect(sqlReadOnly(reader, 'SELECT id FROM zz_writes')).rejects.toThrow(/read-only transaction/);
+    await expect(sqlReadOnly(reader, "SELECT nextval('zz_seq')")).rejects.toBeInstanceOf(SqlReadRefused);
+    await expect(sqlReadOnly(reader, 'SELECT n FROM zz_next')).rejects.toThrow(/read-only transaction/);
     expect(await count()).toBe(2);
   });
 
@@ -61,10 +65,108 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
   });
 
   test('the statement timeout applies', async () => {
-    await expect(sqlReadOnly(reader, 'SELECT pg_sleep(2) AS s', [], 100)).rejects.toThrow(/statement timeout/);
+    await expect(sqlReadOnly(reader, 'SELECT pg_sleep(2) AS s', [], 100)).rejects.toBeInstanceOf(SqlReadRefused);
+    await expect(sqlReadOnly(reader, 'SELECT count(*) AS n FROM generate_series(1, 500000000) AS g', [], 100)).rejects.toThrow(/statement timeout/);
   });
 
   test(`at most ${SQL_READ_MAX_ROWS} rows`, async () => {
     expect(await sqlReadOnly(reader, 'SELECT g FROM generate_series(1, 2000) AS g')).toHaveLength(SQL_READ_MAX_ROWS);
+  });
+
+  test('functions that act outside the transaction are refused before they reach Postgres', async () => {
+    for (const q of ['SELECT pg_advisory_lock(42) AS x', 'SELECT pg_try_advisory_lock(1, 2) AS x', 'SELECT PG_TERMINATE_BACKEND(1) AS x', 'SELECT pg_cancel_backend(1) AS x', "SELECT pg_notify('zz', 'zztest') AS x", "SELECT set_config('search_path', 'x', false) AS x", "SELECT pg_read_file('x') AS x"]) {
+      await expect(sqlReadOnly(reader, q), q).rejects.toBeInstanceOf(SqlReadRefused);
+    }
+    const held = await admin.unsafe("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'");
+    expect(held[0]?.n).toBe(0);
+    expect(await sqlReadOnly(reader, 'SELECT count(*)::int AS n FROM zz_docs WHERE owner LIKE $1', ['ZZTEST%'])).toEqual([{ n: 2 }]);
+  });
+
+  test('the proven bypasses are refused: unicode-escaped names and SQL run from strings (review 2026-12-17)', async () => {
+    const bypasses = [
+      'SELECT U&"\\0070g_advisory_lock"(1) AS x',
+      'SELECT u&"\\0070g_advisory_lock"(1) AS x',
+      "SELECT U&'\\0070' AS x",
+      "SELECT query_to_xml('select pg_'||'advisory_lock(1)', true, false, '') AS x",
+      "SELECT query_to_xml_and_xmlschema('select 1', true, false, '') AS x",
+      "SELECT cursor_to_xml('c', 1, true, false, '') AS x",
+      "SELECT table_to_xml('zz_docs', true, false, '') AS x",
+      "SELECT schema_to_xml('public', true, false, '') AS x",
+      "SELECT database_to_xmlschema(true, false, '') AS x",
+      "SELECT query_to_json('x') AS x",
+    ];
+    for (const q of bypasses) await expect(sqlReadOnly(reader, q), q).rejects.toBeInstanceOf(SqlReadRefused);
+    const held = await admin.unsafe("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'");
+    expect(held[0]?.n).toBe(0);
+    expect(await sqlReadOnly(reader, "SELECT owner AS u FROM zz_docs WHERE owner = $1", ['ZZTEST A'])).toEqual([{ u: 'ZZTEST A' }]);
+  });
+
+  test('round 2: ts_stat, ts_rewrite, logical messages and the extension functions that run text SQL are refused by name too (review 2026-12-17)', async () => {
+    const bypasses = [
+      "SELECT * FROM ts_stat('select to_tsvector(''a''||(select pg_'||'advisory_lock(1))::text)')",
+      "SELECT numnode(ts_rewrite('a'::tsquery, 'select ''a''::tsquery, ''b''::tsquery from (select pg_'||'advisory_lock(2)) s'))",
+      "SELECT pg_logical_emit_message(false, 'x', 'y')",
+      "SELECT * FROM TS_STAT('select 1')",
+      "SELECT * FROM pg_catalog.ts_rewrite('a'::tsquery, 'select 1')",
+      "SELECT * FROM crosstab('select 1')",
+      "SELECT * FROM connectby('t', 'a', 'b', '1', 0)",
+      "SELECT http_get('x')",
+      "SELECT net.http_post('x')",
+      "SELECT http(('GET','x',null,null,null))",
+    ];
+    for (const q of bypasses) await expect(sqlReadOnly(reader, q), q).rejects.toBeInstanceOf(SqlReadRefused);
+    const held = await admin.unsafe("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'");
+    expect(held[0]?.n).toBe(0);
+    expect(SQL_READ_REFUSED.test("SELECT 1 FROM zz_docs WHERE owner LIKE 'http%'")).toBe(false);
+  });
+
+  test('round 3: every function in this database that is not in SQL_READ_CALLS is refused by name (review 2026-12-17)', async () => {
+    const names = (await admin.unsafe('SELECT DISTINCT proname FROM pg_proc')).map((r) => String(r.proname));
+    expect(names.length).toBeGreaterThan(1000);
+    const passed = names.filter((n) => sqlCallRefusal(`SELECT ${n}(1)`) === null);
+    expect(passed.every((n) => SQL_READ_CALLS.has(n))).toBe(true);
+    for (const n of ['pg_create_physical_replication_slot', 'pg_create_logical_replication_slot', 'pg_drop_replication_slot', 'pg_copy_physical_replication_slot', 'pg_replication_origin_create', 'ts_stat', 'query_to_xml']) {
+      expect(names, n).toContain(n);
+      expect(passed, n).not.toContain(n);
+    }
+  });
+
+  test('round 3: a REPLICATION role cannot create, copy or drop a slot or a replication origin through sqlRead (review 2026-12-17)', async () => {
+    const role = 'zztest_mcp_repl';
+    await admin.unsafe(`DROP ROLE IF EXISTS ${role}`);
+    await admin.unsafe(`CREATE ROLE ${role} NOLOGIN REPLICATION NOSUPERUSER`);
+    await admin.unsafe(`GRANT USAGE ON SCHEMA ${SCHEMA} TO ${role}; GRANT SELECT ON ${SCHEMA}.zz_docs TO ${role}`);
+    const repl = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connection: { search_path: SCHEMA } });
+    try {
+      await repl.unsafe(`SET ROLE ${role}`);
+      expect((await repl.unsafe('SELECT current_user AS u, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS su, (SELECT rolreplication FROM pg_roles WHERE rolname = current_user) AS rep'))[0]).toEqual({ u: role, su: false, rep: true });
+      for (const q of [
+        "SELECT * FROM pg_create_physical_replication_slot('zztest_slot', true)",
+        "SELECT * FROM pg_create_logical_replication_slot('zztest_slot_l', 'test_decoding')",
+        "SELECT * FROM pg_copy_physical_replication_slot('zztest_slot', 'zztest_slot_2')",
+        "SELECT pg_drop_replication_slot('zztest_slot')",
+        "SELECT pg_replication_origin_create('zztest_origin')",
+        "SELECT pg_replication_origin_session_setup('zztest_origin')",
+        'SELECT * FROM "pg_create_physical_replication_slot"(\'zztest_slot\')',
+      ]) await expect(sqlReadOnly(repl, q), q).rejects.toBeInstanceOf(SqlReadRefused);
+      expect(await sqlReadOnly(repl, 'SELECT count(*)::int AS n FROM zz_docs')).toEqual([{ n: 2 }]);
+    } finally {
+      await repl.end();
+    }
+    const slots = await admin.unsafe("SELECT count(*)::int AS n FROM pg_replication_slots WHERE slot_name LIKE 'zztest%'");
+    expect(slots[0]?.n).toBe(0);
+    const origins = await admin.unsafe("SELECT count(*)::int AS n FROM pg_replication_origin WHERE roname LIKE 'zztest%'");
+    expect(origins[0]?.n).toBe(0);
+    await admin.unsafe(`REVOKE ALL ON ${SCHEMA}.zz_docs FROM ${role}; REVOKE USAGE ON SCHEMA ${SCHEMA} FROM ${role}`);
+    await admin.unsafe(`DROP ROLE IF EXISTS ${role}`);
+  });
+
+  test('round 4: a quote inside a double-quoted name hides nothing (review 2026-12-17)', async () => {
+    for (const q of [
+      `SELECT 1 AS "a'", current_setting('server_version') AS "b'", txid_current() AS "c'"`,
+      `SELECT 1 AS "a'", pg_stat_reset() AS "b'"`,
+      `SELECT 1 AS "a'", pg_import_system_collations('pg_catalog') AS "b'"`,
+    ]) await expect(sqlReadOnly(reader, q), q).rejects.toBeInstanceOf(SqlReadRefused);
+    expect(await sqlReadOnly(reader, 'SELECT count(*)::int AS "n" FROM zz_docs')).toEqual([{ n: 2 }]);
   });
 });
