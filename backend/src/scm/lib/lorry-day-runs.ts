@@ -17,6 +17,7 @@
    company most of its orders belong to. */
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { chunkIn } from './paginate-all';
+import { googleCacheCutoff, isPastGoogleWindow } from './google-cache-expiry';
 import { composeAddress, geocodeAddressCached, normalizeAddress } from './geocode';
 import { loadLorryDepots } from './lorry-depots';
 import { normalizePlate } from './plate-normalize';
@@ -236,8 +237,9 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
 async function locate(sb: SupabaseClient, env: Env, addrByDoc: Map<string, string>): Promise<Map<string, Point>> {
   const keys = [...new Set([...addrByDoc.values()].map(normalizeAddress).filter(Boolean))];
   const cached = new Map<string, Point>();
+  const cutoff = googleCacheCutoff(new Date());
   for (let i = 0; i < keys.length; i += 200) {
-    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').in('normalized_address', keys.slice(i, i + 200));
+    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').in('normalized_address', keys.slice(i, i + 200)).gte('geocoded_at', cutoff);
     if (error) throw new Error(`geocode cache: ${error.message}`);
     for (const h of data as Array<Record<string, unknown>>) {
       const lat = Number(h.lat); const lng = Number(h.lng);
@@ -274,6 +276,7 @@ export type DayRouteOutcome = { plate: string; lorryId: string | null; stops: nu
 /** Work out every lorry's run for the day and keep it; Google is asked only when a run
  *  changed (stop_key). A lorry that no longer runs that day loses its kept figure. */
 export async function computeDayRoutes(sb: SupabaseClient, env: Env, date: string): Promise<DayRouteOutcome[]> {
+  if (isPastGoogleWindow(date, new Date())) return [];
   const { runs, homes, warehousePoints } = await loadDayRuns(sb, env, date);
   const { data: keptRows, error: kErr } = await sb.from('lorry_day_routes').select('id, company_id, lorry_id, stop_key, legs').eq('route_date', date);
   if (kErr) throw new Error(`kept routes: ${kErr.message}`);
