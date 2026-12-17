@@ -321,7 +321,7 @@ export const ZH_TERMS: [RegExp, string][] = [
   [/要付/g, " due "],
   [/供应商/g, " supplier "],
   [/发票/g, " invoices "],
-  [/这个客户|这位客户|该客户|某个客户|一个客户/g, " single customer "],
+  [/某个客户|一个客户/g, " single customer "],
   [/下了|下单/g, " sales orders "],
   [/没有成本|无成本|没成本/g, " no supplier cost "],
   [/没有售价|无售价|没售价/g, " no selling price "],
@@ -374,6 +374,7 @@ export const ZH_TERMS: [RegExp, string][] = [
 export const EN_TERMS: [RegExp, string][] = [
   [/\b(mtd|ytd|qtd|wtd|so far|to date|month to date|year to date|quarter to date)\b/gi, " "],
   [/\b(employee|staff|people) (turnover|attrition)\b/gi, " attrition "],
+  [/\bhow much (money )?(did|do|have|has) (we|the company|houzs) (make|made|earn|earned)\b|\bearnings\b/gi, " net profit "],
   [/\b(stock|inventory) value\b|\bvalue of (our |the )?(stock|inventory)\b|库存价值|存货价值/gi, " stock valuation "],
   [/\bsal(se|es?)\b/gi, " sales "],
   [/\bde(l|li)(i|e)?(v|ve)(a|e)?ry\b|\bdelivey\b|\bdilivery\b/gi, " delivery "],
@@ -399,7 +400,7 @@ export const EN_TERMS: [RegExp, string][] = [
   [/\bpartially\b/gi, " partly "],
   [/\bapplications?\b/gi, " requests "],
   [/\b(need to |have to )?approve\b/gi, " approval "],
-  [/\b(this|that|one|a|each|single) customer'?s?\b/gi, " single customer "],
+  [/\b(one|a|each|single|any) customer'?s?\b/gi, " single customer "],
   [/\b(this|that|a|one) product\b/gi, " one product "],
   [/\b(am i|i am|i'm) handling\b/gi, " your open "],
   [/\b(do i have|do i need|i have|my|mine)\b/gi, " your "],
@@ -458,7 +459,7 @@ export const NOT_DEFINED = `not defined in ${SYSTEM_NAME}`;
 export const METRIC_DEFINITION_TOOL = {
   name: "metric_definition",
   title: "What a figure means",
-  description: `The Houzs ERP metric registry: what each figure the quick answers give means (definition, source, formula, grain, data owner, freshness). No arguments = the list; id = one metric; question = which metric answers it. If a number question maps to no metric it answers "${NOT_DEFINED}" and logs the question for IT. A question about one document (a number such as HC-SO-013402) is detail, not a metric: use search, then fetch or erp_get. Chinese questions work too. Read-only.`,
+  description: `The Houzs ERP metric registry: what each figure the quick answers give means (definition, source, formula, grain, data owner, freshness). No arguments = the list; id = one metric; question = which metric answers it. If a number question maps to no metric it answers "${NOT_DEFINED}" and logs the question for IT. A question about one document, customer, person or supplier (HC-SO-013402, this customer, customer Tan, 张三) is detail, not a metric: use search, then fetch or erp_get. Chinese questions work too. Read-only.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -471,6 +472,41 @@ export const METRIC_DEFINITION_TOOL = {
 };
 
 const full = (m: Metric) => ({ ...m, tools: toolsFor(m.id) });
+
+/** Company figures Houzs ERP does not register, though their words overlap registered ones ("cash flow" is not POS cash, "stock turnover" is not sales turnover): answered "not defined". */
+export const NOT_REGISTERED =
+  /\b(ebitda|ebit|oee|otif|dio|aov|cac|ltv|arpu|gmroi|cash ?flow|liquidity|budget|forecast|churn|nps|roe|roi|roa|dso|dpo|satisfaction|lifetime value)\b|\b(stock|inventory|asset|customer|supplier|staff|employee|people) turnover\b|\bturnover of (staff|employees?|people|stock|inventory|assets?|customers?|suppliers?)\b|\b(current|quick) ratio\b|现金流|库存周转|存货周转|员工流失|人员流失/i;
+
+const ZH_QUESTION_WORDS =
+  /多少钱|金额|钱|(多少|几)(个|位)?[张单件套笔人天次间宗]?|到期|不够|不足|货|值|算|接|开|这个月|本月|上个月|上月|下个月|今年|去年|本季度?|这季度?|上季度?|今天|昨天|明天|本周|这周|上周|下周|现在|目前|我们|公司|一共|总共|总|请问|是多少|是不是|是|的|了|还|也|都|吗|呢|吧|啊|有没有|有|没有|没|要|在|给|跟|和|到|从|被|把|让|个|位|单|件|共|月|年|天|周|季度|号|为什么|怎么|哪些|哪个|什么|欠|付|收|[，。？?！!、：:\s]/g;
+const ZH_DETAIL = /(这个|这位|那个|那位|该)(客户|人|员工|同事|司机|供应商|工人|业务员|销售员)|这张|那张|单号|发票号/;
+const EN_DETAIL = /\b(this|that|these|those) (customer|client|supplier|vendor|person|staff|employee|driver|worker|salesperson|salesman|agent)s?\b/i;
+const WORDS_BEFORE_A_NAME = new Set(["customer", "client", "supplier", "vendor", "driver", "worker", "staff", "employee", "salesperson", "salesman", "agent", "to", "from", "by", "for"]);
+const TIME_AND_TALK_WORDS = (
+  "today yesterday tomorrow week weeks month months year years quarter daily weekly monthly yearly end start beginning date " +
+  "january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec " +
+  "monday tuesday wednesday thursday friday saturday sunday please can could would you any anything still been being sell sold owe owes owed " +
+  "place placed open need waiting handle handling right each every single one them they their customers suppliers staff people team outlets outlet"
+).split(" ");
+let knownMemo: Set<string> | null = null;
+const knownWords = (): Set<string> =>
+  (knownMemo ??= new Set([...METRICS.flatMap((m) => terms(`${m.label} ${m.id.replace(/[._]/g, " ")} ${(m.aliases ?? []).join(" ")}`).map(stem)), ...TIME_AND_TALK_WORDS.map(stem), ...STOP]));
+
+/** Whether a question asks a company figure ("kpi") or about one document, customer, person or supplier ("detail"): a document number; "this customer" / 这个客户; a name (Chinese left over once the registry's words, time and question words are read; an unknown capitalised English word; an unknown word after customer / driver / staff / supplier / to / from / by / for). */
+export function questionScope(question: string): "kpi" | "detail" {
+  if (DOC_NUMBER.test(question) || ZH_DETAIL.test(question) || EN_DETAIL.test(question)) return "detail";
+  const en = [...EN_TERMS, ...ZH_TERMS].reduce((t, [re, w]) => t.replace(re, w), question);
+  if (/[\u3400-\u9fff]/.test(en.replace(ZH_QUESTION_WORDS, ""))) return "detail";
+  const known = knownWords();
+  const isKnown = (w: string) => /^\d+$/.test(w) || STOP.has(w.toLowerCase()) || known.has(stem(w.toLowerCase()));
+  const words = en.replace(/[^A-Za-z0-9&' ]+/g, " ").replace(/'s?\b/g, "").split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (/[A-Z]/.test(w) && (i > 0 || (w.length > 1 && w === w.toUpperCase())) && !isKnown(w)) return "detail";
+    if (i > 0 && WORDS_BEFORE_A_NAME.has(stem(words[i - 1].toLowerCase())) && !isKnown(w)) return "detail";
+  }
+  return "kpi";
+}
 
 /** A document number (HC-SO-013402, PO-2612-0001, 2990-DO-00012): the question is about one record, not a company figure. */
 export const DOC_NUMBER = /\b(?=[A-Z0-9-]*[A-Z])[A-Z0-9]{2,}(?:-[A-Z0-9]+)*-\d{3,}\b/i;
@@ -486,7 +522,18 @@ export function metricDefinition(args: Record<string, unknown>): { body: Obj; no
     if (m) return { body: { system: SYSTEM_NAME, metric: full(m) }, note: "", target: `metric:${id}` };
     return { body: { system: SYSTEM_NAME, matched: false, answer: `"${id.slice(0, 60)}" is ${NOT_DEFINED}.`, known: METRICS.map((x) => x.id) }, note: NO_GUIDE_NOTE, target: `metric:${redactQuestion(id)}` };
   }
-  if (DOC_NUMBER.test(question)) {
+  const notDefined = () => ({
+    body: {
+      system: SYSTEM_NAME,
+      matched: false,
+      answer: `That figure is ${NOT_DEFINED}. Say so to the person; do not work it out from other numbers. The question was logged for IT.`,
+      known: METRICS.map((x) => ({ id: x.id, label: x.label })),
+    },
+    note: NO_GUIDE_NOTE,
+    target: redactQuestion(question),
+  });
+  if (question && NOT_REGISTERED.test(question)) return notDefined();
+  if (question && questionScope(question) === "detail") {
     return {
       body: { system: SYSTEM_NAME, matched: false, detail: true, answer: DETAIL_ANSWER, next: "search, then fetch or erp_get" },
       note: "",
@@ -496,16 +543,7 @@ export function metricDefinition(args: Record<string, unknown>): { body: Obj; no
   const hits = question ? matchMetrics(question) : null;
   if (hits) {
     if (hits.length) return { body: { system: SYSTEM_NAME, matched: true, metrics: hits.slice(0, 5).map(full) }, note: "", target: `metric?${redactQuestion(question)}` };
-    return {
-      body: {
-        system: SYSTEM_NAME,
-        matched: false,
-        answer: `That figure is ${NOT_DEFINED}. Say so to the person; do not work it out from other numbers. The question was logged for IT.`,
-        known: METRICS.map((x) => ({ id: x.id, label: x.label })),
-      },
-      note: NO_GUIDE_NOTE,
-      target: redactQuestion(question),
-    };
+    return notDefined();
   }
   return {
     body: {

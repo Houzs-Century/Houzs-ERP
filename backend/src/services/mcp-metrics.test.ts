@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { booksFreshness, DETAIL_ANSWER, ZH_TERMS, matchMetrics, metricById, metricDefinition, METRICS, myIso, NOT_DEFINED, staleChecks, valueAt, withMetric, withMetricsResult } from "./mcp-metrics";
+import { booksFreshness, DETAIL_ANSWER, ZH_TERMS, matchMetrics, metricById, metricDefinition, METRICS, myIso, NOT_DEFINED, questionScope, staleChecks, valueAt, withMetric, withMetricsResult } from "./mcp-metrics";
 
 const NOW = Date.parse("2026-12-20T02:00:00Z");
 
@@ -128,9 +128,9 @@ const EVERYDAY: [string, string, string][] = [
   ["erp.stock.short_skus", "有几个SKU缺货", "how many SKUs are short"],
   ["erp.stock.negative_skus", "有几个SKU负库存", "how many SKUs have negative stock"],
   ["erp.stock.ledger_mismatch", "有几个SKU账和库存对不上", "how many SKUs have ledger and stock that disagree"],
-  ["erp.customer.orders", "这个客户下了几张单", "how many sales orders has this customer placed"],
-  ["erp.customer.outstanding_rm", "这个客户还欠多少钱", "how much does this customer still owe"],
-  ["erp.service.customer_open_cases", "这个客户有几个售后案件没结", "how many open service cases does this customer have"],
+  ["erp.customer.orders", "一个客户下了几张单", "how many sales orders has a customer placed"],
+  ["erp.customer.outstanding_rm", "一个客户还欠多少钱", "how much does a customer still owe"],
+  ["erp.service.customer_open_cases", "一个客户有几个售后案件没结", "how many open service cases does a customer have"],
   ["erp.pnl.sales_rm", "账上的销售额多少", "what are the sales in the books"],
   ["erp.pnl.gross_profit_rm", "上个月毛利多少钱", "how much gross profit did we make last month"],
   ["erp.pnl.gross_margin_pct", "毛利率多少", "what is our gross margin"],
@@ -147,8 +147,10 @@ describe("everyday Chinese and English questions", () => {
   it("every registered metric is the first match for one Chinese and one English everyday question", () => {
     expect(new Set(EVERYDAY.map(([id]) => id))).toEqual(new Set(METRICS.map((m) => m.id)));
     for (const [id, zh, en] of EVERYDAY) {
-      expect(matchMetrics(zh)?.[0]?.id, zh).toBe(id);
-      expect(matchMetrics(en)?.[0]?.id, en).toBe(id);
+      for (const q of [zh, en]) {
+        expect(matchMetrics(q)?.[0]?.id, q).toBe(id);
+        expect(questionScope(q), q).toBe("kpi");
+      }
     }
   });
 
@@ -234,9 +236,9 @@ const STAFF_ENGLISH: [string, string[]][] = [
   ["erp.stock.short_skus", ["how many SKUs are short", "stock shortages"]],
   ["erp.stock.negative_skus", ["SKUs with negative stock", "how many items have negative stock"]],
   ["erp.stock.ledger_mismatch", ["SKUs where ledger and stock disagree", "stock ledger mismatch"]],
-  ["erp.customer.orders", ["how many orders has this customer placed", "this customer's SOs"]],
-  ["erp.customer.outstanding_rm", ["how much does this customer owe", "this customer's outstanding balance"]],
-  ["erp.service.customer_open_cases", ["open service cases for this customer", "how many cases does this customer have open"]],
+  ["erp.customer.orders", ["how many orders has a customer placed", "a customer's SOs"]],
+  ["erp.customer.outstanding_rm", ["how much does one customer owe", "a customer's outstanding balance"]],
+  ["erp.service.customer_open_cases", ["open service cases for a customer", "how many cases does a customer have open"]],
   ["erp.pnl.sales_rm", ["sales in the books this month", "booked sales ytd"]],
   ["erp.pnl.gross_profit_rm", ["gross profit this month", "what's our GP ytd"]],
   ["erp.pnl.gross_margin_pct", ["what's our gross margin", "margin % this month"]],
@@ -254,12 +256,38 @@ describe("staff English first", () => {
     expect(new Set(STAFF_ENGLISH.map(([id]) => id))).toEqual(new Set(METRICS.map((m) => m.id)));
     for (const [id, qs] of STAFF_ENGLISH) {
       expect(qs.length, id).toBeGreaterThanOrEqual(2);
-      for (const q of qs) expect(matchMetrics(q)?.[0]?.id, q).toBe(id);
+      for (const q of qs) {
+        expect(matchMetrics(q)?.[0]?.id, q).toBe(id);
+        expect(questionScope(q), q).toBe("kpi");
+      }
     }
   });
 
   it("figures Houzs ERP does not register stay not defined", () => {
     for (const q of ["stock value", "库存价值多少", "What is our employee turnover rate?", "What is our customer lifetime value?"]) expect(matchMetrics(q), q).toEqual([]);
+  });
+
+  it("turnover of stock, staff, customers or suppliers and cash flow are not defined, not sales or POS; sales turnover stays sales", () => {
+    for (const q of ["stock turnover", "inventory turnover", "turnover of staff", "customer turnover", "supplier turnover", "cash flow this month", "现金流多少", "库存周转多少"]) {
+      const r = metricDefinition({ question: q });
+      expect(r.note, q).toBe("no-guide");
+      expect(r.body, q).toMatchObject({ matched: false });
+    }
+    expect(matchMetrics("sales turnover this month")?.[0]?.id).toBe("erp.sales.amount_rm");
+    expect(matchMetrics("how much did we make this month")?.[0]?.id).toBe("erp.pnl.net_profit_rm");
+  });
+
+  it("a question about one named or pointed-at customer, person or supplier is detail, never the company total", () => {
+    for (const q of [
+      "客户陈美玲欠多少", "司机阿明今天送了几单", "张三请假了吗", "阿明这个月卖了多少", "这个客户欠多少",
+      "how much does customer Tan owe us", "how much did Ali sell this month", "how much did we sell to IKEA", "how much does this customer owe", "how many orders from Lim Furniture",
+    ]) {
+      expect(questionScope(q), q).toBe("detail");
+      const r = metricDefinition({ question: q });
+      expect(r.note, q).toBe("");
+      expect(r.body, q).toMatchObject({ matched: false, detail: true, answer: DETAIL_ANSWER });
+    }
+    for (const q of ["sales this month", "上个月卖了多少钱", "how much did we sell in December", "how much does a customer still owe", "AR past due", "今天有几个人请假"]) expect(questionScope(q), q).toBe("kpi");
   });
 });
 
