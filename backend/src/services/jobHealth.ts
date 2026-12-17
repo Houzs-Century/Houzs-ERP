@@ -72,7 +72,11 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "print-preview-sweep": DAY,
   "scan-so-distill": 7 * DAY,
   "assr-weekly-status": 7 * DAY,
+  "google-cache-expiry": DAY,
 };
+
+/** Jobs the database runs itself (pg_cron) that write their own job_runs row (owner 2026-12-17). */
+export const DB_CRON_JOBS = ["google-cache-expiry"] as const;
 
 /** Sub-daily: 2.5 cadences. Daily or longer: the cadence plus 2 hours (26h for
  *  a daily job). */
