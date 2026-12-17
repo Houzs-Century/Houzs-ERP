@@ -114,7 +114,21 @@ const PROJECT_UNION_SQL =
          LEFT JOIN users   dd ON dd.id = p.dismantle_driver_user_id
          LEFT JOIN lorries dl ON dl.id = p.dismantle_lorry_id
         WHERE p.archived_at IS NULL
+          AND p.status = 'confirmed'
           AND (p.setup_start_at IS NOT NULL OR p.dismantle_start_at IS NOT NULL)`;
+
+/**
+ * Whether a project leg is on the board yet: from the Monday of the week before
+ * the leg's own week (Monday to Sunday), and for good once it is past. A setup
+ * on Friday 18 Dec is listed from Monday 7 Dec.
+ */
+export function projectLegOnBoard(legDate: string, today: string): boolean {
+  const t = Date.parse(`${today}T00:00:00Z`);
+  if (!Number.isFinite(t)) return true;
+  const daysToSunday = (7 - new Date(t).getUTCDay()) % 7;
+  const endOfNextWeek = new Date(t + (daysToSunday + 7) * 86_400_000).toISOString().slice(0, 10);
+  return legDate <= endOfNextWeek;
+}
 
 /**
  * The board's project read, narrowed for bands 1-4 to projects with a leg date

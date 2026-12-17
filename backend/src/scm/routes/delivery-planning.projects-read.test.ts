@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deliveryPlanningBoardHandler } from './delivery-planning';
+import { projectLegOnBoard } from '../lib/delivery-planning-board-reads';
 import * as fx from './delivery-planning.bands.fixture';
 
 type Prepared = { sql: string; binds: unknown[] };
@@ -58,6 +59,29 @@ describe('delivery-planning board: projects read over the pooler', () => {
   it('band 2 binds both sides of today', async () => {
     await fx.runBoard(deliveryPlanningBoardHandler, 'office', '?band=2&page=0');
     expect(projectReads()[0].binds).toEqual(['2026-10-11', '2026-10-25', '2026-10-11', '2026-10-25', '2026-11-26', '2026-12-10', '2026-11-26', '2026-12-10']);
+  });
+
+  it('reads confirmed projects only, so a pending or cancelled event has no row', async () => {
+    await fx.runBoard(deliveryPlanningBoardHandler, 'office', '?region=ALL&state=ALL');
+    expect(projectReads()[0].sql).toMatch(/AND p\.status = 'confirmed'/);
+  });
+
+  // FIXED_NOW is Tuesday 10 Nov 2026: next week ends Sunday 22 Nov.
+  it('lists a setup in next week, and not one the week after', async () => {
+    crew = { setup_start_at: '2026-11-22' };
+    expect(keys((await fx.runBoard(deliveryPlanningBoardHandler, 'office', '?region=ALL&state=ALL')).body)).toContain('PRJ:10#SETUP');
+    crew = { setup_start_at: '2026-11-23' };
+    const later = keys((await fx.runBoard(deliveryPlanningBoardHandler, 'office', '?region=ALL&state=ALL')).body);
+    expect(later).not.toContain('PRJ:10#SETUP');
+    expect(later).toContain('PRJ:10#DISMANTLE');
+  });
+
+  it('a setup on Friday 18 Dec is on the board from Monday 7 Dec', () => {
+    expect(projectLegOnBoard('2026-12-18', '2026-12-06')).toBe(false);
+    for (const leg of ['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-20']) expect(projectLegOnBoard(leg, '2026-12-07')).toBe(true);
+    expect(projectLegOnBoard('2026-12-21', '2026-12-13')).toBe(false);
+    expect(projectLegOnBoard('2026-12-21', '2026-12-14')).toBe(true);
+    expect(projectLegOnBoard('2026-08-01', '2026-12-07')).toBe(true);
   });
 
   it.each(['?band=5&page=0', '?region=ALL&state=ALL', '?counts_only=1'])('%s still reads every project', async (qs) => {

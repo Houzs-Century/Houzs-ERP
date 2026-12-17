@@ -82,7 +82,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { summariseReadiness, normCategory } from '../lib/so-readiness';
 import { effectiveSoDelivery } from '../shared';
 import { NO_STOCK_ROW } from '../lib/so-readiness-row';
-import { kickOffSubBoardReads, flattenProjectCrew, SUB_BOARD_SKIPPED } from '../lib/delivery-planning-board-reads';
+import { kickOffSubBoardReads, flattenProjectCrew, projectLegOnBoard, SUB_BOARD_SKIPPED } from '../lib/delivery-planning-board-reads';
 import type { ProjectCrewRow } from '../../services/projects';
 import { readFailure, noteDegradedRead } from '../lib/read-failure';
 import { soProcessingLocked } from './mfg-sales-orders';
@@ -616,6 +616,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
       if (p.dismantle_start_at) legs.push({ jobType: 'DISMANTLE', date: String(p.dismantle_start_at).slice(0, 10), driver: p.dismantle_driver_name, lorry: p.dismantle_lorry_plate });
 
       for (const leg of legs) {
+        if (!projectLegOnBoard(leg.date, today)) continue;
         const rowKey = `PRJ:${String(p.id)}#${leg.jobType}`;
         const fc = flattenProjectCrew(leg.jobType === 'SETUP' ? p.setup_crew : p.dismantle_crew);
         const d1 = fc.drivers[0] ?? null;
