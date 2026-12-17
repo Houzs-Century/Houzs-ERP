@@ -3,6 +3,7 @@ import { classifyPath, MCP_BLOCKED_PREFIXES, MCP_BLOCKED_REASONS } from "./mcp-a
 import { matchRoute, WRITE_CATALOG } from "./mcp-route-catalog";
 import { bodyRefusal, droppedRows } from "./mcp-route-writes";
 import { reviewRoute } from "./mcp-route-reviews";
+import { normalizePosSettingsGroup } from "../scm/shared/pos-settings";
 import type { AuthUser } from "./auth";
 
 const route = (m: string, p: string) => {
@@ -50,13 +51,19 @@ describe("audit of 405e09a34 (2026-12-17)", () => {
     const s = route("PUT", "/api/pos-admin/settings/general");
     expect(s.tier).toBe("high");
     const deps = { user: { id: 1 } as unknown as AuthUser, read: async () => ({ ok: false as const, status: 500, message: "unused", note: "unused" }) };
-    const was = { alert_email: "it@houzs.test", idle_logout_minutes: 10, void_rule: "SUPERVISOR_SAME_DAY", payment_methods: { CASH: false, CARD: true } };
+    const was = normalizePosSettingsGroup("general", { alert_email: "it@houzs.test", idle_logout_minutes: 10, void_rule: "SUPERVISOR_SAME_DAY", booth_brands: ["ZZTEST A", "ZZTEST B"] }) as unknown as Record<string, unknown>;
     const before = { settings: { general: was } };
     const run = (value: unknown) => reviewRoute(deps, s, { group: "general" }, { value }, before, null);
     const partial = await run({ idle_logout_minutes: 30 });
     expect(partial).toMatchObject({ ok: false });
-    expect(!partial.ok && partial.why).toMatch(/alert_email.*void_rule|void_rule.*alert_email/s);
-    expect(await run({ ...was, payment_methods: { CARD: true } })).toMatchObject({ ok: false, why: expect.stringMatching(/payment_methods\.CASH/) });
+    expect(!partial.ok && partial.why).toMatch(/every current field must be sent back.*alert_email/s);
+    const methods = was.payment_methods as Record<string, boolean>;
+    const oneMethod = Object.keys(methods)[0];
+    const { [oneMethod]: _gone, ...fewer } = methods;
+    expect(await run({ ...was, payment_methods: fewer })).toMatchObject({ ok: false, why: expect.stringContaining(`payment_methods.${oneMethod}`) });
+    expect(await run({ ...was, alert_email: ["it@houzs.test"] }), "an array email would be dropped and reset").toMatchObject({ ok: false, why: expect.stringMatching(/alert email/) });
+    expect(await run({ ...was, void_rule: 123 }), "a wrong-type value falls back to the default").toMatchObject({ ok: false, why: expect.stringMatching(/would not be stored as sent/) });
+    expect(await run({ ...was, booth_brands: ["ZZTEST A"] }), "a shorter list removes entries").toMatchObject({ ok: false, why: expect.stringMatching(/removes entries from booth_brands/) });
     expect(await run({ ...was, alert_email: "zztest@outside.test" })).toMatchObject({ ok: false, why: expect.stringMatching(/alert email/) });
     const ok = await run({ ...was, idle_logout_minutes: 15 });
     expect(ok.ok && ok.lines.join("\n")).toMatch(/idle_logout_minutes: 10 -> 15/);
