@@ -32,7 +32,7 @@ describe("buildPayslip", () => {
       advances: [{ date: "2026-09-10", amountSen: 20000 }],
       penaltySen: 5000,
       ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
     });
     expect(s.grossSen).toBe(260000 + s.pay.otPaySen);
     expect(s.pay.otHolidayHours).toBe(9);
@@ -57,7 +57,7 @@ describe("buildPayslip", () => {
       advances: [],
       penaltySen: 0,
       ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
     });
     expect(s).toMatchObject({ bankName: null, bankAccount: null, pcbStatus: "UNKNOWN", pcbSen: 0 });
   });
@@ -76,7 +76,7 @@ describe("buildPayslip", () => {
       advances: [],
       penaltySen: 0,
       ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
     };
     const trip = {
       employeeId: 1,
@@ -125,7 +125,7 @@ describe("buildPayslip", () => {
         advances: sen > 0 ? [{ date: "2026-09-10", amountSen: sen }] : [],
         penaltySen: 0,
         ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-        confirmedOtHoursByDate: null,
+        confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
       });
     };
     expect(forMonth("2026-09").advanceSen).toBe(20000);
@@ -149,7 +149,7 @@ describe("buildPayslip", () => {
       advances: [],
       penaltySen: 0,
       ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
       trip: {
         employeeId: 1,
         drove: true,

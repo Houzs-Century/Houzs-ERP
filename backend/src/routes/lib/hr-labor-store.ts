@@ -9,7 +9,7 @@ import { and, eq, gte, lte, or, sql } from "drizzle-orm";
 import type { Env } from "../../types";
 import { getDb } from "../../db/client";
 import { hr_attendance, hr_employees, hr_hour_deductions, hr_ot_claims, hr_public_holidays, hr_working_hours } from "../../db/schema";
-import { minutesFromWorkDate } from "../../scm/shared/hr-attendance";
+import { isPaidLeaveStatus, minutesFromWorkDate } from "../../scm/shared/hr-attendance";
 import { MIN_DOCK_HOURS, isWorkingDay, noClockoutDockHours, punchDayHours, punchShortfallHours, rulesForEmployeeHours } from "../../scm/shared/hr-labor";
 import { isDriverPosition, planAutoOtClaim, punchOtMinutes } from "./hr-ot";
 import { asDate, punchDayState } from "./hr-attendance-view";
@@ -20,6 +20,11 @@ import { shiftRulesResolver } from "./hr-shift-store";
 type Db = ReturnType<typeof getDb>;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** A paid half-day leave covers half the standard day, so only the shortfall beyond it docks. */
+export function afterHalfDayLeave(shortfallHours: number, halfLeaveStatus: string | null, standardWorkMin: number): number {
+  return isPaidLeaveStatus(halfLeaveStatus) ? Math.max(0, round2(shortfallHours - standardWorkMin / 120)) : shortfallHours;
+}
 
 export type DockReason = "applied" | "manual-exists" | "absent-day" | "no-shortfall";
 
@@ -148,7 +153,7 @@ export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: 
   const workingDay = isWorkingDay(day.work_date, new Set(holiday.map((h) => h.d)));
   const hrCredited = rows.some((r) => r.source === "MANUAL");
   const forgottenDock = hrCredited ? 0 : noClockoutDockHours({ forgotten, workingDay, workDate: day.work_date, standardWorkMin: rules.standardWorkMin });
-  const short = !workingDay ? 0 : forgotten ? forgottenDock : broken ? 0 : punchShortfallHours(inMin, outMin, rules);
+  const short = !workingDay ? 0 : forgotten ? forgottenDock : broken ? 0 : afterHalfDayLeave(punchShortfallHours(inMin, outMin, rules), day.half_leave_status, rules.standardWorkMin);
   const late = Math.max(0, inMin - rules.startMin);
   const dockNote =
     forgotten && forgottenDock > 0
@@ -203,7 +208,7 @@ export async function settlePeriod(db: Db, companyId: number, period: string, to
       .where(and(eq(hr_working_hours.company_id, companyId), gte(hr_working_hours.work_date, first), lte(hr_working_hours.work_date, until)))
       .groupBy(hr_working_hours.employee_id, hr_working_hours.work_date),
     db
-      .select({ employee_id: hr_attendance.employee_id, work_date: hr_attendance.work_date, clock_in_at: hr_attendance.clock_in_at, clock_out_at: hr_attendance.clock_out_at, out_source: hr_attendance.out_source })
+      .select({ employee_id: hr_attendance.employee_id, work_date: hr_attendance.work_date, clock_in_at: hr_attendance.clock_in_at, clock_out_at: hr_attendance.clock_out_at, out_source: hr_attendance.out_source, half_leave_status: hr_attendance.half_leave_status })
       .from(hr_attendance)
       .where(and(eq(hr_attendance.company_id, companyId), gte(hr_attendance.work_date, first), lte(hr_attendance.work_date, until))),
     shiftRulesResolver(db, companyId, first, until),
@@ -236,7 +241,8 @@ export async function settlePeriod(db: Db, companyId: number, period: string, to
       const underLogged = Math.max(0, round2(rules.standardWorkMin / 60 - loggedHours));
       const forgotten = !!p && punchDayState(p, now) === "forgotten";
       const forgottenDock = manualWh.has(`${e.id}|${ymd}`) ? 0 : noClockoutDockHours({ forgotten, workingDay: true, workDate: ymd, standardWorkMin: rules.standardWorkMin });
-      const short = Math.max(punchShort, underLogged, forgottenDock);
+      const halfLeave = p?.half_leave_status ?? null;
+      const short = Math.max(afterHalfDayLeave(punchShort, halfLeave, rules.standardWorkMin), afterHalfDayLeave(underLogged, halfLeave, rules.standardWorkMin), forgottenDock);
       const noteReason =
         forgotten && forgottenDock > 0 && forgottenDock >= punchShort && forgottenDock >= underLogged
           ? `Auto: no punch-out - half day ${round2(short)}h (month settled ${today})`

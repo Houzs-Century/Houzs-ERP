@@ -19,7 +19,7 @@ export const ALLOWANCE_LABEL: Record<AllowanceKind, string> = {
   OTHER: "Allowance",
   BACKPAY: "Backpay (company advance)",
 };
-export type AllowanceLine = { kind: AllowanceKind; label: string; amountSen: number; note: string | null };
+export type AllowanceLine = { kind: AllowanceKind | "CLAIM"; label: string; amountSen: number; note: string | null };
 
 export type PayslipEmployee = {
   id: number;
@@ -96,6 +96,9 @@ export function buildPayslip(input: {
   advances: ReadonlyArray<{ date: string; amountSen: number }>;
   penaltySen: number;
   paidLeave?: ReadonlySet<string>;
+  halfPaidLeave: ReadonlySet<string> | null;
+  /** Approved medical / dental claims paid this month: reimbursements, added like an allowance (no EPF, no PCB). */
+  claims: ReadonlyArray<{ label: string; amountSen: number; note: string | null }>;
   trip?: TripPay | null;
   allowances?: ReadonlyArray<{ kind: AllowanceKind; amountSen: number; note: string | null }>;
   ytd: { remunerationSen: number; epfSen: number; pcbSen: number };
@@ -116,12 +119,16 @@ export function buildPayslip(input: {
     shortHours: input.shortHours,
     rulesOn: input.rulesOn,
     paidLeave: input.paidLeave,
+    halfPaidLeave: input.halfPaidLeave,
     confirmedOtHoursByDate: input.confirmedOtHoursByDate,
   });
   const trip = input.trip ?? null;
   const commissionSen = trip?.commission.amountSen ?? 0;
   const tripAllowanceSen = trip?.allowanceSen ?? 0;
-  const allowanceLines: AllowanceLine[] = (input.allowances ?? []).map((a) => ({ kind: a.kind, label: ALLOWANCE_LABEL[a.kind], amountSen: a.amountSen, note: a.note }));
+  const allowanceLines: AllowanceLine[] = [
+    ...(input.allowances ?? []).map((a) => ({ kind: a.kind, label: ALLOWANCE_LABEL[a.kind], amountSen: a.amountSen, note: a.note })),
+    ...input.claims.map((c) => ({ kind: "CLAIM" as const, label: c.label, amountSen: c.amountSen, note: c.note })),
+  ];
   const allowancesSen = allowanceLines.filter((a) => a.kind !== "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
   const backpaySen = allowanceLines.filter((a) => a.kind === "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
