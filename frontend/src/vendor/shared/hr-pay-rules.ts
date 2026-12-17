@@ -34,7 +34,6 @@ export type PayRulesConfig = {
   sundayOtMultiplier: number;
   holidayOtMultiplier: number;
   absenceGraceWorkingDays: number;
-  /** Last day of the cycle that overtime, allowances, absences and docks are counted over (22 = the 23rd of last month to the 22nd); 0 = the calendar month. Basic salary is always the calendar month. */
   variablePayCutoffDay: number;
   brokenPunchCreditsFullDay: boolean;
   epfEmployeePct: number;
