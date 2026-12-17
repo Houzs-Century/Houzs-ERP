@@ -42,8 +42,8 @@ export async function proposeBulkChange(deps: RouteWriteDeps, args: Obj, company
       },
     };
     const out = await proposeOne(dry, { method: str(one.method), path: str(one.path), body: one.body ?? {}, company: str(one.company) || company, beforePath: null, title: null });
+    if (out.isError || caught.length === 0) return refuse(`Row ${i + 1}: ${out.isError ? out.text : "could not be prepared."}`, out.isError ? out.status : 400, out.note || "row refused");
     const row = caught[0];
-    if (out.isError || !row) return refuse(`Row ${i + 1}: ${out.isError ? out.text : "could not be prepared."}`, out.isError ? out.status : 400, out.note || "row refused");
     if (!isPlain(row.payload.fingerprint)) return refuse(`Row ${i + 1}: a bulk change edits existing records only. Create records one by one with propose_change.`, 400, "not an existing record");
     const keys = [`path:${str(row.payload.path)}`, ...(str(row.payload.beforePath) ? [`read:${str(row.payload.beforePath)}`] : [])];
     if (keys.some((k) => seen.has(k))) return refuse(`Row ${i + 1}: ${str(row.payload.path)} is already in this bulk change. One row per record: put all its fields in one row.`, 400, "duplicate record");
