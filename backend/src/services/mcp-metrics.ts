@@ -284,28 +284,128 @@ export function withMetricsResult<T extends { result: TextResult }>(name: string
 const STOP = new Set([
   "a", "an", "the", "of", "in", "on", "for", "to", "and", "or", "is", "are", "was", "were", "be", "how", "many", "much", "what", "whats",
   "which", "who", "our", "we", "us", "my", "me", "i", "do", "does", "did", "have", "has", "this", "that", "last", "next", "month", "year",
-  "week", "quarter", "today", "now", "total", "number", "count", "rm", "by", "per", "all", "company", "companies", "erp", "houzs", "figure",
+  "quarter", "now", "people", "person", "yet", "make", "made", "get", "got", "total", "number", "count", "rm", "by", "per", "all", "company", "companies", "erp", "houzs", "figure",
   "figures", "show", "give", "tell", "rate", "amount", "with", "from", "at", "it", "so", "far", "there", "currently", "right", "2990",
 ]);
 const terms = (s: string): string[] => [...new Set(s.toLowerCase().replace(/[^a-z0-9& ]+/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w)))];
-const stem = (w: string) => w.replace(/(ies|es|s)$/, "");
+const WHEN = new Set(["today", "week"]);
+const stem = (w: string) => w.replace(/ies$/, "y").replace(/(x|z|ch|sh|ss)es$/, "$1").replace(/([^s])s$/, "$1");
 
-const ZH_TERMS: [RegExp, string][] = [
-  [/逾期采购订?单|过期采购订?单/g, " overdue purchase orders "],
+/** Chinese phrasing read into the registry's English words, longest first. */
+export const ZH_TERMS: [RegExp, string][] = [
+  [/逾期采购订?单|过期采购订?单|采购订?单(已经)?(逾期|过期)/g, " overdue purchase orders "],
   [/逾期销售订?单|逾期订单/g, " overdue sales orders "],
   [/采购订?单/g, " purchase orders "],
   [/销售订?单/g, " sales orders "],
-  [/逾期|过期/g, " overdue "],
+  [/送了货还欠|送货后还欠|送了还欠|送完还欠/g, " owing after delivery "],
+  [/没有送货日期|没送货日期|无送货日期/g, " no delivery date "],
+  [/没开送货单|没有送货单|未开送货单/g, " no delivery order "],
+  [/还没开发票|没开发票|未开发票|还没开票|没开票|未开票/g, " not invoiced "],
+  [/送货单|交货单|出货单/g, " delivery orders "],
+  [/已经签收|已签收|签收/g, " closed proof of delivery "],
+  [/今天要送|今日要送/g, " today due deliveries "],
+  [/要送货|要送/g, " due delivery "],
+  [/送了|送出|发货|出货|送货|交货/g, " deliveries "],
+  [/快到货|即将到货|快到/g, " awaiting goods soon "],
+  [/没收完货|没收完|未收完|还在收货/g, " still being received "],
+  [/只收了一部分|收了一部分|部分收货/g, " partly received "],
+  [/没收到|未收到|还没到货/g, " still to be received "],
+  [/收了/g, " received "],
+  [/迟交|晚交|延迟交货|交货迟/g, " late supplier deliveries "],
+  [/供应商账单|供应商的账单/g, " supplier bills "],
+  [/供应商付款|给供应商的付款/g, " supplier payments "],
+  [/没对上账单|没有对上账单|对不上账单/g, " not matched bill "],
+  [/没对账|未对账|还没对账/g, " unapplied "],
+  [/应收(账款|帐款)?|客户欠款?|欠款/g, " receivables "],
+  [/应付(账款|帐款)?|欠供应商/g, " payables "],
+  [/要付/g, " due "],
+  [/供应商/g, " supplier "],
+  [/发票/g, " invoices "],
+  [/某个客户|一个客户/g, " single customer "],
+  [/下了|下单/g, " sales orders "],
+  [/没有成本|无成本|没成本/g, " no supplier cost "],
+  [/没有售价|无售价|没售价/g, " no selling price "],
+  [/没有分类|无分类|没分类/g, " no category "],
+  [/没有电话|无电话|没电话/g, " no phone "],
+  [/这个产品|这款产品|一个产品/g, " one product "],
+  [/产品/g, " products "],
+  [/客户/g, " customers "],
+  [/负库存/g, " negative stock "],
+  [/账和库存对不上|账对不上|对不上/g, " ledger disagree "],
+  [/缺货/g, " short "],
+  [/库存/g, " stock "],
+  [/逾期|过期/g, " overdue past due "],
   [/毛利率/g, " gross margin "],
   [/毛利/g, " gross profit "],
-  [/净利润?|利润/g, " net profit "],
+  [/净利润?|利润|赚了/g, " net profit "],
+  [/账上|账面|入账/g, " books "],
   [/营业额|营收|销售额|销售|卖了/g, " sales "],
-  [/应收(账款|帐款)?|客户欠/g, " receivables "],
-  [/应付(账款|帐款)?|欠供应商/g, " payables "],
-  [/送货单|交货单/g, " delivery orders "],
-  [/送货|交货/g, " deliveries "],
-  [/库存/g, " stock "],
-  [/售后|投诉/g, " service cases "],
+  [/订金|定金|按金/g, " deposit "],
+  [/未付余额|还欠余额|还没付的余额/g, " unpaid balance "],
+  [/订单(总额|总值)/g, " sales "],
+  [/订单/g, " orders "],
+  [/收银|收据/g, " receipts "],
+  [/售后案件|售后个案|售后/g, " service cases "],
+  [/案件|个案/g, " cases "],
+  [/投诉/g, " new complaints "],
+  [/没结|未结|没有结案|还没结案/g, " open "],
+  [/等审核|待审核|审核/g, " pending review "],
+  [/过了期限|超过期限|超期/g, " past deadline "],
+  [/卡住/g, " stuck "],
+  [/平均/g, " average days "],
+  [/结案/g, " close "],
+  [/报的|报了|新报/g, " reported "],
+  [/请假单|请假申请/g, " leave requests "],
+  [/等我批|待我批|等我审批|要我批/g, " waiting your approval "],
+  [/我手上|我的|我有/g, " your "],
+  [/考勤|出勤/g, " attendance "],
+  [/员工|职员/g, " staff "],
+  [/请假|休假/g, " on leave "],
+  [/缺勤|旷工/g, " absent "],
+  [/迟到/g, " late "],
+  [/没打卡|未打卡/g, " not clocked in "],
+  [/打卡/g, " attendance "],
+  [/公告|通知/g, " announcements "],
+  [/没确认|未确认/g, " not acknowledged "],
+  [/几件/g, " units "],
+  [/今天|今日/g, " today "],
+  [/这个星期|这星期|本星期|本周|这周|这礼拜/g, " week "],
+];
+
+/** Everyday English read into the registry's words: abbreviations (SO, DO, PO, GRN, AR, AP), period words (MTD / YTD / so far), common typos, and "this customer" / "my". Case matters for SO / DO / PO, so "so far" and "do we" stay plain English. */
+export const EN_TERMS: [RegExp, string][] = [
+  [/\b(mtd|ytd|qtd|wtd|so far|to date|month to date|year to date|quarter to date)\b/gi, " "],
+  [/\b(employee|staff|people) (turnover|attrition)\b/gi, " attrition "],
+  [/\bhow much (money )?(did|do|have|has) (we|the company|houzs) (make|made|earn|earned)\b|\bearnings\b/gi, " net profit "],
+  [/\b(stock|inventory) value\b|\bvalue of (our |the )?(stock|inventory)\b|(库存|存货)(价值|总额|总值)/gi, " stock valuation "],
+  [/\bsal(se|es?)\b/gi, " sales "],
+  [/\bde(l|li)(i|e)?(v|ve)(a|e)?ry\b|\bdelivey\b|\bdilivery\b/gi, " delivery "],
+  [/\brec(ie|ei)vables?\b/gi, " receivables "],
+  [/\brec(ie|ei)ved\b/gi, " received "],
+  [/\b(porfit|proft|profti|prfit)\b/gi, " profit "],
+  [/\binv(io|oi)ces?\b/gi, " invoices "],
+  [/\binvent(o)?ry\b/gi, " stock "],
+  [/\bGRNs?\b|\bgoods received notes?\b/gi, " purchase orders received "],
+  [/\bSOs?\b/g, " sales orders "],
+  [/\bDOs?\b/g, " delivery orders "],
+  [/\bPOs\b|\bPO\b|\bpo\b|\bpos (?=(due|overdue|late|outstanding|received|still|awaiting|partly|worth|value))/g, " purchase orders "],
+  [/\bAR\b|\bar\b/g, " receivables "],
+  [/\bAP\b|\bap\b/g, " payables "],
+  [/\blate\s+(purchase orders|sales orders)\b/gi, " overdue $1 "],
+  [/\boutstanding\s+purchase orders\b/gi, " purchase orders still being received "],
+  [/\bworth\b/gi, " value "],
+  [/\b(who|what) owes? us\b|\bowe(s|d)? us\b|\bowed to us\b/gi, " receivables "],
+  [/\b(haven't|have not|hasn't|has not) paid enough\b|\bnot enough\b|\binsufficient\b/gi, " below "],
+  [/\buncategori[sz]ed\b/gi, " no category "],
+  [/\b(without|missing|lacking)\b|\b(aren't|are not|isn't|is not|not yet)\b(?= matched)/gi, " no "],
+  [/\babsentees?\b/gi, " absent "],
+  [/\bpartially\b/gi, " partly "],
+  [/\bapplications?\b/gi, " requests "],
+  [/\b(need to |have to )?approve\b/gi, " approval "],
+  [/\b(one|a|each|single|any) customer'?s?\b/gi, " single customer "],
+  [/\b(this|that|a|one) product\b/gi, " one product "],
+  [/\b(am i|i am|i'm) handling\b/gi, " your open "],
+  [/\b(do i have|do i need|i have|my|mine)\b/gi, " your "],
 ];
 
 export type Unit = "count" | "money" | "percent";
@@ -314,28 +414,40 @@ export const unitOf = (m: Metric): Unit => (/\(RM\)/.test(m.label) || /_rm$/.tes
 /** The units a question asks for, read before any word is dropped: how many / number / count; RM / value / amount; % / margin / rate. Empty = no unit asked. */
 export function questionUnits(question: string): Set<Unit> {
   const u = new Set<Unit>();
-  if (/\bhow many\b|\bnumber of\b|\bno\. of\b|\bcount\b|多少个|几张|几个|几单|几位|几间|几次/i.test(question)) u.add("count");
-  if (/\brm\b|\bringgit\b|\bvalue\b|\bamount\b|\bhow much\b|金额|多少钱|的钱|销售额|营业额|营收/i.test(question)) u.add("money");
+  if (/\bhow many\b|\bnumber of\b|\bno\. of\b|\bcount\b|多少个|几张|几个|几单|几位|几间|几次|总数|人数/i.test(question)) u.add("count");
+  if (/\brm\b|\bringgit\b|\bvalue\b|\bamount\b|\bhow much\b(?! stock| inventory)|金额|价值|总额|总值|多少钱|的钱|销售额|营业额|营收/i.test(question)) u.add("money");
   if (/%|\bpct\b|\bpercent(age)?\b|\bmargins?\b|\bratios?\b|率/i.test(question)) u.add("percent");
   return u;
 }
 
-/** Registered metrics a question names, best first (a match needs half of its meaningful words; rarer words weigh more). A unit the question asks for (how many / RM / %) keeps only metrics in that unit; two units at once is no one figure. null = no meaningful words. */
+/** Registered metrics a question names, best first (a match needs half of its meaningful words; rarer words weigh more; ties go to the metric with an alias that is exactly the question, then to the one whose own label the words cover most, then to the one named for the day or week asked). A unit the question asks for (how many / RM / %) keeps only metrics in that unit; two units at once is no one figure. null = no meaningful words. */
 export function matchMetrics(question: string): Metric[] | null {
-  const en = ZH_TERMS.reduce((t, [re, w]) => t.replace(re, w), question);
+  const en = [...EN_TERMS, ...ZH_TERMS].reduce((t, [re, w]) => t.replace(re, w), question);
   const units = questionUnits(question);
   if (units.size > 1) return [];
-  const q = terms(en).map(stem);
-  if (!q.length) return null;
+  const all = terms(en).filter((w) => !/^\d+$/.test(w)).map(stem);
+  if (!all.length) return null;
+  const core = all.filter((w) => !WHEN.has(w));
+  const q = core.length ? core : all;
   const words = METRICS.map((m) => new Set(terms(`${m.label} ${m.id.replace(/[._]/g, " ")} ${(m.aliases ?? []).join(" ")}`).map(stem)));
+  const named = METRICS.map((m) => new Set(terms(`${m.label} ${m.id.replace(/[._]/g, " ")}`).map(stem)));
   const weight = (w: string) => 1 / Math.max(1, words.filter((ws) => ws.has(w)).length);
+  const asked = [...new Set(q)].sort().join(" ");
+  const aliasIs = (m: Metric) => (m.aliases ?? []).some((a) => [...new Set(terms(a).map(stem))].sort().join(" ") === asked);
   return METRICS.map((m, i) => {
     const hits = q.filter((w) => words[i].has(w));
-    return { m, hit: hits.length, score: hits.reduce((s, w) => s + weight(w), 0) };
+    return {
+      m,
+      hit: hits.length,
+      score: hits.reduce((s, w) => s + weight(w), 0),
+      alias: aliasIs(m) ? 1 : 0,
+      cover: q.filter((w) => named[i].has(w)).length / named[i].size,
+      when: all.filter((w) => WHEN.has(w) && words[i].has(w)).length,
+    };
   })
     .filter((x) => !units.size || units.has(unitOf(x.m)))
     .filter((x) => x.hit > 0 && x.hit / q.length >= 0.5)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.score - a.score || b.alias - a.alias || b.cover - a.cover || b.when - a.when)
     .map((x) => x.m);
 }
 
@@ -349,7 +461,7 @@ export const NOT_DEFINED = `not defined in ${SYSTEM_NAME}`;
 export const METRIC_DEFINITION_TOOL = {
   name: "metric_definition",
   title: "What a figure means",
-  description: `The Houzs ERP metric registry: what each figure the quick answers give means (definition, source, formula, grain, data owner, freshness). No arguments = the list; id = one metric; question = which metric answers it. If a number question maps to no metric it answers "${NOT_DEFINED}" and logs the question for IT. Read-only.`,
+  description: `The Houzs ERP metric registry: what each figure the quick answers give means (definition, source, formula, grain, data owner, freshness). No arguments = the list; id = one metric; question = which metric answers it. If a number question maps to no metric it answers "${NOT_DEFINED}" and logs the question for IT. A question about one document, customer, person or supplier (HC-SO-013402, this customer, customer Tan, 张三) is detail, not a metric: use search, then fetch or erp_get. Chinese questions work too. Read-only.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -363,6 +475,63 @@ export const METRIC_DEFINITION_TOOL = {
 
 const full = (m: Metric) => ({ ...m, tools: toolsFor(m.id) });
 
+/** Company figures Houzs ERP does not register, though their words overlap registered ones ("cash flow" is not POS cash, "stock turnover" is not sales turnover): answered "not defined". */
+export const NOT_REGISTERED =
+  /\b(ebitda|ebit|oee|otif|dio|aov|cac|ltv|arpu|gmroi|cash ?flow|liquidity|budget|forecast|churn|nps|roe|roi|roa|dso|dpo|satisfaction|lifetime value)\b|\b(stock|inventory|asset|customer|supplier|staff|employee|people) turnover\b|\bturnover of (staff|employees?|people|stock|inventory|assets?|customers?|suppliers?)\b|\bturnover (rate|ratio)\b|\b(current|quick) ratio\b|平均每天|每天平均|平均每日|每日平均|平均每月|每月平均|\b(average|avg)\b[^.?]{0,40}\b(per|a|each) (day|month)\b|\bdaily average\b|\baverage order value\b|采购(了|的)?(多少钱|金额|总额)|\bpurchase (spend|amount|total)\b|\bhow much did we (buy|purchase)\b|\b(sales|revenue|orders|deliveries) per (day|week)\b|现金流|库存周转|存货周转|员工流失|人员流失/i;
+
+const ZH_QUESTION_WORDS =
+  /到目前为止|告诉我|帮我|一下|统计|情况|大概|大约|最多|最少|哪个|哪些|哪位|排名|前几|平均|每天|每月|想知道|查查|看看|给我|全部|所有|多少钱|总额|总数|人数|总值|合计|金额|额|数|钱|(多少|几)(个|位)?[张单件套笔人天次间宗]?|到期|不够|不足|货|值|算|接|开|这个月|本月|上个月|上月|下个月|今年|去年|本季度?|这季度?|上季度?|今天|昨天|明天|本周|这周|上周|下周|现在|目前|我们|公司|一共|总共|总|请问|是多少|是不是|是|的|了|还|也|都|吗|呢|吧|啊|有没有|有|没有|没|要|在|给|跟|和|到|从|被|把|让|个|位|单|件|共|月|年|天|周|季度|号|为什么|怎么|哪些|哪个|什么|欠|付|收|[，。？?！!、：:\s]/g;
+const ZH_POLITE_OR_TIME_START =
+  /^(请问|我想知道|想知道|我想看|想看|帮我|帮忙|麻烦你?|你好|告诉我|查查|查一下|看看|看下|看一下|给我|请|今天|昨天|前天|今年|去年|这个月|本月|上个月|上月|这周|本周|上周|这个星期|上个星期|这季度|本季度?|上季度|最近一周|最近|[，, ])+/;
+const ZH_COMMON_SUBJECT = new Set("门市 门店 展厅 分店 仓库 工厂 司机 业务员 销售员 员工 工人 同事 大家 客户 供应商 部门 各部门 销售部 我们 公司 全部 所有人 师傅".split(" "));
+const ZH_ROLE_THEN_NAME = /^(客户|司机|员工|工人|供应商|业务员|销售员|师傅|老板)[\u3400-\u9fff]{2,3}$/;
+const ZH_ROLE_BEFORE = /(客户|司机|员工|工人|供应商|业务员|销售员|师傅|老板)$/;
+const ZH_PERSON_VERB_AFTER = /^(今天|昨天|今年|去年|这个月|本月|上个月|上月|这周|本周|上周|最近|也|都|还|一共|总共)*(欠|卖|送|请假|打卡|做|下单|买|付|收)/;
+const ZH_DOCUMENT_AFTER = /^的(订单|送货单|发票|单|应收|应付|欠款|销售|业绩)/;
+const ZH_FUNCTION_CHARS = /[的了吗呢吧啊我们你他她这那个些有是在和跟给把被让多少几么什]/g;
+const ZH_DETAIL = /(这个|这位|那个|那位|该)(客户|人|员工|同事|司机|供应商|工人|业务员|销售员)|这张|那张|单号|发票号/;
+const EN_DETAIL = /\b(this|that|these|those) (customer|client|supplier|vendor|person|staff|employee|driver|worker|salesperson|salesman|agent)s?\b/i;
+const WORDS_BEFORE_A_NAME = new Set(["customer", "client", "supplier", "vendor", "driver", "worker", "staff", "employee", "salesperson", "salesman", "agent", "to", "from", "by", "for"]);
+const TIME_AND_TALK_WORDS = (
+  "today yesterday tomorrow week weeks month months year years quarter daily weekly monthly yearly end start beginning date " +
+  "january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec " +
+  "monday tuesday wednesday thursday friday saturday sunday please can could would you any anything still been being sell sold owe owes owed " +
+  "place placed open need waiting handle handling right each every single one them they their customers suppliers staff people team outlets outlet"
+).split(" ");
+let knownMemo: Set<string> | null = null;
+const knownWords = (): Set<string> =>
+  (knownMemo ??= new Set([...METRICS.flatMap((m) => terms(`${m.label} ${m.id.replace(/[._]/g, " ")} ${(m.aliases ?? []).join(" ")}`).map(stem)), ...TIME_AND_TALK_WORDS.map(stem), ...STOP]));
+
+/** Whether a question asks a company figure ("kpi") or about one document, customer, person or supplier ("detail"): a document number; "this customer" / 这个客户; a name (a run of 2 to 4 Chinese characters left over once the registry's words and question words are read, counted only by its place: after a role word (客户 / 司机 / 员工 ...), as the subject (after any polite or time opening, and not a common subject such as 门市 / 仓库 / 大家 / 业务员) followed by a person verb (欠 / 卖 / 送 / 请假 / 打卡 ...), or before 的 + a document word; Chinese written against an unknown Latin word (阿Ming, ABC家具); an unknown capitalised English word; an unknown word after customer / driver / staff / supplier / to / from / by / for). */
+export function questionScope(question: string): "kpi" | "detail" {
+  if (DOC_NUMBER.test(question) || ZH_DETAIL.test(question) || EN_DETAIL.test(question)) return "detail";
+  const en = [...EN_TERMS, ...ZH_TERMS].reduce((t, [re, w]) => t.replace(re, w), question);
+  const known = knownWords();
+  const isKnown = (w: string) => /^\d+$/.test(w) || STOP.has(w.toLowerCase()) || known.has(stem(w.toLowerCase()));
+  if ([...question.matchAll(/[\u3400-\u9fff]([A-Za-z]{2,})|([A-Za-z]{2,})[\u3400-\u9fff]/g)].some((m) => !isKnown(m.slice(1).find(Boolean) ?? ""))) return "detail";
+  const asked = question.replace(ZH_POLITE_OR_TIME_START, "");
+  const runs = ([...EN_TERMS, ...ZH_TERMS].reduce((t, [re, w]) => t.replace(re, w), asked).replace(ZH_QUESTION_WORDS, " ").match(/[\u3400-\u9fff]+/g) ?? []).filter((run) => run.length >= 2 && run.length <= 4 && run.replace(ZH_FUNCTION_CHARS, "").length > 0);
+  for (const run of runs) {
+    const at = asked.indexOf(run);
+    if (at < 0) continue;
+    const after = asked.slice(at + run.length);
+    const subject = at === 0 && !ZH_COMMON_SUBJECT.has(run.replace(/们$/, "")) && ZH_PERSON_VERB_AFTER.test(after);
+    if (ZH_ROLE_BEFORE.test(asked.slice(0, at)) || ZH_ROLE_THEN_NAME.test(run) || subject || ZH_DOCUMENT_AFTER.test(after)) return "detail";
+  }
+  const words = en.replace(/[^A-Za-z0-9&' ]+/g, " ").replace(/'s?\b/g, "").split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (/[A-Z]/.test(w) && (i > 0 || (w.length > 1 && w === w.toUpperCase())) && !isKnown(w)) return "detail";
+    if (i > 0 && WORDS_BEFORE_A_NAME.has(stem(words[i - 1].toLowerCase())) && !isKnown(w)) return "detail";
+  }
+  return "kpi";
+}
+
+/** A document number (HC-SO-013402, PO-2612-0001, 2990-DO-00012): the question is about one record, not a company figure. */
+export const DOC_NUMBER = /\b(?=[A-Z0-9-]*[A-Z])[A-Z0-9]{2,}(?:-[A-Z0-9]+)*-\d{3,}\b/i;
+/** metric_definition's answer for a question about one record. */
+export const DETAIL_ANSWER = "That asks about one record, not a company figure: look it up with search, then fetch or erp_get. It is not a metric.";
+
 /** metric_definition's answer, the log note (no-guide = unanswered) and the logged target. */
 export function metricDefinition(args: Record<string, unknown>): { body: Obj; note: string; target: string } {
   const id = typeof args.id === "string" ? args.id.trim() : "";
@@ -372,19 +541,28 @@ export function metricDefinition(args: Record<string, unknown>): { body: Obj; no
     if (m) return { body: { system: SYSTEM_NAME, metric: full(m) }, note: "", target: `metric:${id}` };
     return { body: { system: SYSTEM_NAME, matched: false, answer: `"${id.slice(0, 60)}" is ${NOT_DEFINED}.`, known: METRICS.map((x) => x.id) }, note: NO_GUIDE_NOTE, target: `metric:${redactQuestion(id)}` };
   }
+  const notDefined = () => ({
+    body: {
+      system: SYSTEM_NAME,
+      matched: false,
+      answer: `That figure is ${NOT_DEFINED}. Say so to the person; do not work it out from other numbers. The question was logged for IT.`,
+      known: METRICS.map((x) => ({ id: x.id, label: x.label })),
+    },
+    note: NO_GUIDE_NOTE,
+    target: redactQuestion(question),
+  });
+  if (question && NOT_REGISTERED.test(question)) return notDefined();
+  if (question && questionScope(question) === "detail") {
+    return {
+      body: { system: SYSTEM_NAME, matched: false, detail: true, answer: DETAIL_ANSWER, next: "search, then fetch or erp_get" },
+      note: "",
+      target: `metric?detail`,
+    };
+  }
   const hits = question ? matchMetrics(question) : null;
   if (hits) {
     if (hits.length) return { body: { system: SYSTEM_NAME, matched: true, metrics: hits.slice(0, 5).map(full) }, note: "", target: `metric?${redactQuestion(question)}` };
-    return {
-      body: {
-        system: SYSTEM_NAME,
-        matched: false,
-        answer: `That figure is ${NOT_DEFINED}. Say so to the person; do not work it out from other numbers. The question was logged for IT.`,
-        known: METRICS.map((x) => ({ id: x.id, label: x.label })),
-      },
-      note: NO_GUIDE_NOTE,
-      target: redactQuestion(question),
-    };
+    return notDefined();
   }
   return {
     body: {

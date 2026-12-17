@@ -39,6 +39,7 @@ import { ASSR_TERMINAL_STAGES } from '../../services/assrStages';
 import { PAST_PICKUP_STAGES } from '../../lib/delivery-sheet-assr-feed';
 import type { CompanyScopeCtx } from './companyScope';
 import { canonicalizeMyState, isCanonicalMyState } from './canonical-state';
+import { bandDateRanges, type BandNo } from './delivery-board-window';
 
 /** The board's Service-Case (ASSR) union — cases carrying a driving date
  *  (customer pickup, own-team inspection visit, or delivery-back), restricted to
@@ -66,6 +67,13 @@ export const ASSR_AWAITING_DATE_STAGES = ['pending_supplier_pickup', 'pending_de
  *  date"), shown back on the case. Service's own date on the case is the request. */
 export const ASSR_CONFIRMED_COL = {
   customer_pickup: 'sched_pickup_date', inspection: 'sched_inspection_date', delivery: 'sched_delivery_date',
+} as const;
+
+/** Service's own date per leg — the REQUEST that ASSR_CONFIRMED_COL confirms.
+ *  assrBoardLegs passes this pair as `requested` / `confirmed`, and the board bands
+ *  a leg by confirmed ?? requested (delivery-planning.ts legDate). */
+export const ASSR_REQUESTED_COL = {
+  customer_pickup: 'customer_pickup_at', inspection: 'inspection_visit_at', delivery: 'do_date',
 } as const;
 
 /** The date Logistics stamps when it marks a leg DELIVERED on the board (owner
@@ -313,6 +321,34 @@ export function assrBoardUnionSql(c: CompanyScopeCtx, recentClosedSince: string)
           AND ((assr_cases.closed_at IS NULL AND assr_cases.archived_at IS NULL)
                OR GREATEST(COALESCE(assr_cases.customer_pickup_at, ''), COALESCE(assr_cases.do_date, ''),
                            COALESCE(CASE WHEN assr_cases.inspection_by = 'own' THEN assr_cases.inspection_visit_at END, '')) >= '${recentClosedSince}')${assrCompanySql(c)}`;
+}
+
+/**
+ * The board's Service-Case union narrowed to one date band, the counterpart of
+ * projectUnionSql's project narrowing: a case is kept when ANY of its three legs
+ * is banded there, by confirmed ?? requested, the field the row carries as
+ * effective_delivery_date. A leg with neither date exists only at an
+ * ASSR_AWAITING_DATE_STAGES stage (assrBoardLegs), and lands in band 5, so band 5
+ * keeps those cases by stage. A superset of what bandRows keeps, never a subset:
+ * before this, every band's page 0 read the whole union and threw away the four
+ * fifths belonging to the other bands.
+ */
+export function assrBoardBandSql(union: string, band: BandNo | null, today: string): { sql: string; binds: string[] } {
+  if (band == null) return { sql: union, binds: [] };
+  const legDate = ASSR_BOARD_LEGS.map((leg) =>
+    `substr(COALESCE(assr_cases.${ASSR_CONFIRMED_COL[leg]}, assr_cases.${ASSR_REQUESTED_COL[leg]}), 1, 10)`);
+  const { inside, outside } = bandDateRanges(band, today);
+  if (inside) {
+    return {
+      sql: `${union}\n          AND (${inside.flatMap(() => legDate.map((d) => `${d} BETWEEN ? AND ?`)).join(' OR ')})`,
+      binds: inside.flatMap(([lo, hi]) => legDate.flatMap(() => [lo, hi])),
+    };
+  }
+  const awaiting = ASSR_AWAITING_DATE_STAGES.map((s) => `'${s}'`).join(', ');
+  return {
+    sql: `${union}\n          AND (assr_cases.stage IN (${awaiting}) OR ${legDate.map((d) => `${d} NOT BETWEEN ? AND ?`).join(' OR ')})`,
+    binds: legDate.flatMap(() => outside!),
+  };
 }
 
 /** The State + Postcode a Service-Case board row shows, and the value its region
