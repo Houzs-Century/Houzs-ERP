@@ -67,7 +67,6 @@ export type AttendanceView = {
   in: PunchSide | null;
   out: PunchSide | null;
   open: boolean;
-  /** The day has no real clock-out: left open past the forgotten cutoff, or closed by the old auto clock-out. */
   forgotOut: boolean;
   lateMin: number;
   regularMin: number;
