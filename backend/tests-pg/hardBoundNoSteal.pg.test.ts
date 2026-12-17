@@ -101,6 +101,7 @@ async function resetFixture(sql: Sql): Promise<void> {
   await sql.unsafe(await fileEndingWith('_scm_exact_cancel_reversal.sql'));
   await sql.unsafe(await fileEndingWith('_scm_hard_bound_no_steal.sql'));
   await sql.unsafe(await fileEndingWith('_scm_c2_bound_no_steal.sql'));
+  await sql.unsafe(await fileEndingWith('_scm_c2_bound_no_steal_all_groups.sql'));
   await sql.unsafe(`CREATE TRIGGER trg_inventory_movement_fifo AFTER INSERT ON scm.inventory_movements
     FOR EACH ROW EXECUTE FUNCTION scm.fn_inventory_movement_fifo()`);
 }
