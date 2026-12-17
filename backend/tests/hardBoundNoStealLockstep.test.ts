@@ -81,17 +81,21 @@ describe('hard-bound no-steal: SQL in lockstep with hard-bound-lot-hold.ts', () 
     expect(free).toContain('RETURN LEAST(v_lot.qty_remaining, GREATEST(0, v_onhand - v_held));');
   });
 
-  test('company 2 holds what isBoundLineForCompany binds: dining, and bedframe / sofa with c2_order_bound', () => {
+  test('company 2 holds what isBoundLineForCompany binds: dining, and with c2_order_bound every Houzs-bound group', () => {
     const held = newest('fn_hard_bound_held_qty');
     const c2 = held.slice(held.indexOf('OR (p_company_id = 2'));
     expect(c2).toContain("LOWER(COALESCE(s.item_group::text, '')) = 'dining'");
     const m = /COALESCE\(s\.c2_order_bound, FALSE\) AND LOWER\(COALESCE\(s\.item_group::text, ''\)\) IN \(([^)]*)\)/.exec(c2);
     expect(m, 'c2_order_bound IN-list not found').not.toBeNull();
-    expect(m![1]!.split(',').map((g) => g.trim().replace(/^'|'$/g, '')).sort()).toEqual([...C2_ORDER_BOUND_GROUPS].sort());
+    expect(m![1]!.split(',').map((g) => g.trim().replace(/^'|'$/g, '')).sort()).toEqual([...HARD_BOUND_GROUPS].sort());
+    expect(c2).toContain("COALESCE(s.c2_order_bound, FALSE) AND LOWER(COALESCE(s.item_group::text, '')) = 'mattress' AND COALESCE(s.item_code, '') ~* '\\(SP\\)\\s*$'");
+    expect([...C2_ORDER_BOUND_GROUPS].sort()).toEqual([...HARD_BOUND_GROUPS, 'mattress'].sort());
     expect(isBoundLineForCompany(2, 'dining', 'X', false)).toBe(true);
     expect(isBoundLineForCompany(2, 'bedframe', 'X', true)).toBe(true);
     expect(isBoundLineForCompany(2, 'bedframe', 'X', false)).toBe(false);
-    expect(isBoundLineForCompany(2, 'mattress', 'X (SP)', true)).toBe(false);
+    expect(isBoundLineForCompany(2, 'fabric_accessory', 'X', true)).toBe(true);
+    expect(isBoundLineForCompany(2, 'mattress', 'X (SP)', true)).toBe(true);
+    expect(isBoundLineForCompany(2, 'mattress', 'X (Q)', true)).toBe(false);
   });
 
   test('retro-cover takes a lot only up to its free qty', () => {

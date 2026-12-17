@@ -54,8 +54,6 @@ export function shortagesFromMrp(mrp: MrpResult, includeUndated: boolean): { sku
   const rowInfo = new Map<string, SkuRowInfo>();
   for (const s of mrp.skus) {
     if (!s.warehouseId || (s.category ?? '').toUpperCase() === 'SOFA' || s.shortage <= 0) continue;
-    /* Dining is never moved in either company: a Houzs or new 2990 dining line
-       is own-PO only, and an older 2990 dining order never had transfers. */
     if (isOwnPoOnlyLine(HARD_BOUND_COMPANY_ID, s.category)) continue;
     const lines: ShortLine[] = s.lines
       .filter((l) => l.shortageQty > 0 && keep(l.deliveryDate))

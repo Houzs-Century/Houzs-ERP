@@ -247,7 +247,7 @@ describePg('a hard-bound PO batch is never eaten by another sales order (compani
     expect(await lotQty(admin, 'PO-B')).toBe(0);
   });
 
-  test('2990 bound lines (owner 2026-12-17): a new-order bedframe, a new-order sofa and dining keep their PO lot', async () => {
+  test('2990 bound lines (owner 2026-12-17): on a new order every Houzs-bound group keeps its PO lot, and dining always', async () => {
     const outA = await hcSo2610175Shape(admin, { company: 2, c2BoundB: true });
     expect(await retroCover(admin)).toBe(0);
     expect(await lotQty(admin, 'PO-B')).toBe(1);
@@ -263,7 +263,15 @@ describePg('a hard-bound PO batch is never eaten by another sales order (compani
 
     await resetFixture(admin);
     await hcSo2610175Shape(admin, { company: 2, groupB: 'mattress', codeB: 'DREAM MATT (SP)', c2BoundB: true });
-    expect(await retroCover(admin, 'DREAM MATT (SP)')).toBe(1);
+    expect(await retroCover(admin, 'DREAM MATT (SP)')).toBe(0);
+
+    await resetFixture(admin);
+    await hcSo2610175Shape(admin, { company: 2, groupB: 'fabric_accessory', c2BoundB: true });
+    expect(await retroCover(admin)).toBe(0);
+
+    await resetFixture(admin);
+    await hcSo2610175Shape(admin, { company: 2, groupB: 'mattress', codeB: 'DREAM MATT (Q)', c2BoundB: true });
+    expect(await retroCover(admin, 'DREAM MATT (Q)')).toBe(1);
   });
 
   test("2990 ship: an old pooled order's DO skips a new bound order's PO lot, and takes a free lot", async () => {

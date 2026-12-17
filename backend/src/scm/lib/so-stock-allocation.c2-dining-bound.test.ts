@@ -288,11 +288,6 @@ describe('2990 sofa on an order created from 2026-12-17 binds its set to its own
   });
 });
 
-/* OWNER 2026-12-17: every Houzs-bound group binds the same on a 2990 order
- * created from 2026-12-17, and 2990 dining on such an order is own-PO only like
- * Houzs dining. Older 2990 orders keep their rule (option A). */
-/* Mattress and dining carry no variant attributes (their key is always blank),
- * Sofa Accessory carries the fabric. */
 const BLANK_VARIANT_GROUPS = new Set(['mattress', 'dining']);
 const groupWorld = (group: string, code: string, o: { ownPo: World['ownPo']; lots: Row[]; pooled: Row[]; newOrder: boolean; only158?: boolean }) => {
   const sb = world({ group, code, company: 2, ownPo: o.ownPo, lots: o.lots, pooled: o.pooled });
