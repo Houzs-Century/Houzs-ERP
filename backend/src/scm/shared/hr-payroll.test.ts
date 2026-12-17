@@ -39,7 +39,7 @@ describe("computeMonthlyPay", () => {
       absenceThroughDay: 31,
       shortHours: 1.5,
       rulesOn: () => DEFAULT_PAY_RULES,
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null,
     });
     expect(p.dayRateSen).toBe(10000);
     expect(p.hourRateSen).toBe(1000);
@@ -52,8 +52,19 @@ describe("computeMonthlyPay", () => {
     expect(p.grossSen).toBe(248750);
   });
 
+  test("a paid half-day leave with no hours logged docks the other half day only", () => {
+    const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, absenceThroughDay: 31, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, confirmedOtHoursByDate: null };
+    const p = computeMonthlyPay({ ...base, days: october(["2026-10-05"], {}), halfPaidLeave: new Set(["2026-10-05"]) });
+    expect(p.absentDays).toBe(0);
+    expect(p.halfAbsentDates).toEqual(["2026-10-05"]);
+    expect(p.absenceDeductionSen).toBe(5000);
+    const worked = computeMonthlyPay({ ...base, days: october([], {}), halfPaidLeave: new Set(["2026-10-05"]) });
+    expect(worked.halfAbsentDates).toEqual([]);
+    expect(worked.absenceDeductionSen).toBe(0);
+  });
+
   test("absences wait for the cutoff; days after resigning dock at once", () => {
-    const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, confirmedOtHoursByDate: null };
+    const base = { employee: monthly, year: 2026, month: 10, holidays: deepavali, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, confirmedOtHoursByDate: null, halfPaidLeave: null };
     const early = computeMonthlyPay({ ...base, days: october(["2026-10-21"], {}), absenceThroughDay: 19 });
     expect(early.absentDays).toBe(0);
     const resigned = computeMonthlyPay({
@@ -66,7 +77,7 @@ describe("computeMonthlyPay", () => {
   });
 
   test("a leaver is paid up to and including the termination date, and nothing after it", () => {
-    const base = { year: 2026, month: 10, holidays: deepavali, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, absenceThroughDay: 31 };
+    const base = { year: 2026, month: 10, holidays: deepavali, shortHours: 0, rulesOn: () => DEFAULT_PAY_RULES, absenceThroughDay: 31, halfPaidLeave: null };
     const leaver = { ...monthly, resignedOn: "2026-10-15" };
     const after = ["2026-10-16", "2026-10-17", "2026-10-19", "2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"];
     const clean = computeMonthlyPay({ ...base, employee: leaver, days: october(after, {}), confirmedOtHoursByDate: new Map([["2026-10-15", 2]]) });
@@ -96,7 +107,7 @@ describe("computeMonthlyPay", () => {
       absenceThroughDay: 0,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null,
     });
     expect(p.otWeekdayHours).toBe(0);
     expect(p.otHolidayPaySen).toBe(5 * 1000 * 3);
@@ -113,7 +124,7 @@ describe("computeMonthlyPay", () => {
       absenceThroughDay: 31,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null,
     });
     expect(p).toMatchObject({ absentDays: 0, basicEarnedSen: 24000, fullSalarySen: 0 });
   });
@@ -128,7 +139,7 @@ describe("computeMonthlyPay", () => {
       absenceThroughDay: 0,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
-      confirmedOtHoursByDate: new Map([["2026-10-23", 2]]),
+      confirmedOtHoursByDate: new Map([["2026-10-23", 2]]), halfPaidLeave: null,
     });
     expect(p.otWeekdayHours).toBe(2);
     expect(p.otWeekdayPaySen).toBe(2 * 1000 * 1.5);
@@ -145,7 +156,7 @@ describe("computeMonthlyPay", () => {
       absenceThroughDay: 0,
       shortHours: 0,
       rulesOn: () => DEFAULT_PAY_RULES,
-      confirmedOtHoursByDate: new Map([["2026-10-22", 1]]),
+      confirmedOtHoursByDate: new Map([["2026-10-22", 1]]), halfPaidLeave: null,
     });
     expect(p.otWeekdayHours).toBe(1);
     expect(p.otWeekdayPaySen).toBe(1 * 1000 * 1.5);

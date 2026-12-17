@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { Tag } from "./HrTablePage";
 import { avatarColor, initials } from "./hrAvatar";
-import { workClock } from "../../vendor/shared/hr-attendance";
+import { leaveTypeLabel, workClock } from "../../vendor/shared/hr-attendance";
 import { clockPairs, outStateOf, punchPlace } from "./attendanceToday";
 import { HR, useAttendance, type AttendanceDay, type PunchSide } from "./hrApi";
 
@@ -107,7 +107,8 @@ export function AttendanceDayPunches({ date, today, onDate, onFix }: { date: str
                           <Side day={day} side={p.in} which="in" pair={i} name={e.name} />
                         </span>
                       ))}
-                      {pairs.length === 0 && <span className="text-ink-muted">{day ? day.status.replace(/_/g, " ").toLowerCase() : "Not in"}</span>}
+                      {pairs.length === 0 && <span className="text-ink-muted">{day ? leaveTypeLabel(day.status).replace(/_/g, " ").toLowerCase() : "Not in"}</span>}
+                      {day?.halfLeave && <span className="block text-[10px] text-ink-muted">{day.halfLeave}</span>}
                     </td>
                     <td className={td}>
                       {day && pairs.map((p, i) => (

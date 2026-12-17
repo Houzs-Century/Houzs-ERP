@@ -90,6 +90,7 @@ export type MonthlyPay = {
   absentDays: number;
   absentDates: string[];
   paidLeaveDates: string[];
+  halfAbsentDates: string[];
   otDays: { date: string; hours: number; kind: "WEEKDAY" | "SUNDAY" | "HOLIDAY" }[];
   otWeekdayHours: number;
   otSundayHours: number;
@@ -118,6 +119,7 @@ export function computeMonthlyPay(input: {
   shortHours: number;
   rulesOn: (ymd: string) => PayRulesConfig;
   paidLeave?: ReadonlySet<string>;
+  halfPaidLeave: ReadonlySet<string> | null;
   /** Confirmed overtime hours per date (HC-0125): when supplied, weekday OT is
    *  these worker-reported, supervisor-confirmed hours instead of the punch
    *  surplus over the standard day; null keeps the old punch-derived weekday OT. */
@@ -187,17 +189,21 @@ export function computeMonthlyPay(input: {
   const through = Math.min(input.absenceThroughDay, last);
   const absentDates: string[] = [];
   const paidLeaveDates: string[] = [];
+  const halfAbsentDates: string[] = [];
   if (!daily) {
     for (let d = 1; d <= last; d++) {
       const ymd = ymdOf(year, month, d);
       if (!isWorkingDay(ymd, holidays) || (hoursByDate.get(ymd) ?? 0) > 0) continue;
       const afterResign = !employed(ymd);
       if (!afterResign && input.paidLeave?.has(ymd)) paidLeaveDates.push(ymd);
+      else if (!afterResign && input.halfPaidLeave?.has(ymd)) {
+        if (d <= through) halfAbsentDates.push(ymd);
+      }
       else if (d <= through || afterResign) absentDates.push(ymd);
     }
   }
   const absentDays = absentDates.length;
-  const absenceDeductionSen = daily ? 0 : Math.round(absentDays * dayRateSen);
+  const absenceDeductionSen = daily ? 0 : Math.round((absentDays + halfAbsentDates.length / 2) * dayRateSen);
   const shortHours = Math.max(0, input.shortHours || 0);
   const shortHourDeductionSen = Math.round(shortHours * hourRateSen);
   const basicEarnedSen = daily
@@ -212,6 +218,7 @@ export function computeMonthlyPay(input: {
     absentDays,
     absentDates,
     paidLeaveDates,
+    halfAbsentDates,
     otDays,
     otWeekdayHours: round2(otWeekdayHours),
     otSundayHours: round2(otSundayHours),

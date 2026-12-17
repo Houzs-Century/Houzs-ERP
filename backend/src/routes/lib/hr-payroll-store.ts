@@ -12,6 +12,7 @@ import {
   hr_employees,
   hr_attendance,
   hr_hour_deductions,
+  hr_leave_requests,
   hr_ot_claims,
   hr_payslips,
   hr_penalties,
@@ -21,7 +22,8 @@ import {
 } from "../../db/schema";
 import { absenceCutoffDay } from "../../scm/shared/hr-payroll";
 import { advanceInstallmentForMonth } from "../../scm/shared/hr-advance-installment";
-import { PAID_LEAVE_STATUSES, computeAttendanceDay, minutesFromWorkDate, type AttendanceStatus } from "../../scm/shared/hr-attendance";
+import { PAID_LEAVE_STATUSES, computeAttendanceDay, isPaidLeaveStatus, minutesFromWorkDate, type AttendanceStatus } from "../../scm/shared/hr-attendance";
+import { isClaimKind, leaveOptionLabel } from "./hr-leave";
 import type { PcbCategory } from "../../scm/shared/hr-pcb";
 import { payRulesResolver } from "./hr-attendance-store";
 import { shiftRulesResolver } from "./hr-shift-store";
@@ -45,7 +47,7 @@ export async function lockedPeriods(db: Db, companyId: number): Promise<Set<stri
 export async function computePeriod(db: Db, companyId: number, period: string, today: string, onlyEmployeeId: number | null = null): Promise<PayslipFigures[]> {
   const { first, last, year, month } = periodBounds(period);
   const empWhere = onlyEmployeeId != null ? and(eq(hr_employees.company_id, companyId), eq(hr_employees.id, onlyEmployeeId)) : eq(hr_employees.company_id, companyId);
-  const [employees, holidays, hours, docks, advances, penalties, ytd, rulesOn, allowances, paidLeave, trip, attendance, otClaims] = await Promise.all([
+  const [employees, holidays, hours, docks, advances, penalties, ytd, rulesOn, allowances, paidLeave, trip, attendance, otClaims, leaveClaims] = await Promise.all([
     db
       .select({ e: hr_employees, department: departments.name })
       .from(hr_employees)
@@ -114,6 +116,7 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
         employee_id: hr_attendance.employee_id,
         date: hr_attendance.work_date,
         status: hr_attendance.status,
+        half_leave_status: hr_attendance.half_leave_status,
         clock_in_at: hr_attendance.clock_in_at,
         clock_out_at: hr_attendance.clock_out_at,
       })
@@ -125,6 +128,11 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
       .select({ employee_id: hr_ot_claims.employee_id, date: hr_ot_claims.work_date, start_min: hr_ot_claims.start_min, end_min: hr_ot_claims.end_min })
       .from(hr_ot_claims)
       .where(and(eq(hr_ot_claims.company_id, companyId), eq(hr_ot_claims.status, "CONFIRMED"), gte(hr_ot_claims.work_date, first), lte(hr_ot_claims.work_date, last))),
+    db
+      .select({ employee_id: hr_leave_requests.employee_id, kind: hr_leave_requests.leave_status, amount: hr_leave_requests.claim_amount_sen, date: hr_leave_requests.start_date })
+      .from(hr_leave_requests)
+      .where(and(eq(hr_leave_requests.company_id, companyId), eq(hr_leave_requests.status, "APPROVED"), eq(hr_leave_requests.payroll_period, period)))
+      .orderBy(asc(hr_leave_requests.id)),
   ]);
   const ids = employees.map((r) => r.e.id);
   const history = ids.length
@@ -147,6 +155,7 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
   const histBy = by(history);
   const attBy = by(attendance);
   const otClaimsBy = by(otClaims);
+  const claimsBy = by(leaveClaims.filter((r) => isClaimKind(r.kind) && Number(r.amount) > 0));
   /* Confirmed OT hours per date for one employee (HC-0125) — the weekday OT that
      payroll pays. Empty when nobody reported OT, so a late punch pays no OT. */
   const confirmedOtHoursFor = (empId: number): Map<string, number> => {
@@ -165,7 +174,7 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
         const outMin = r.clock_out_at ? minutesFromWorkDate(r.date, new Date(r.clock_out_at)) : inMin;
         isLate = computeAttendanceDay(inMin, outMin, rules).isLate;
       }
-      return { status, isLate, fraction: attendanceDayFraction(status) };
+      return { status, isLate, fraction: attendanceDayFraction(status, r.half_leave_status != null), unpaidHalfDay: r.half_leave_status === "UNPAID_LEAVE" };
     });
   const dockBy = new Map(docks.map((d) => [d.employee_id, Number(d.hours)]));
   const penBy = new Map(penalties.map((p) => [p.employee_id, Number(p.amount)]));
@@ -211,6 +220,8 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
           .filter((a) => a.amountSen > 0),
         penaltySen: penBy.get(e.id) ?? 0,
         paidLeave: new Set((leaveBy.get(e.id) ?? []).map((l) => l.date)),
+        halfPaidLeave: new Set((attBy.get(e.id) ?? []).filter((r) => isPaidLeaveStatus(r.half_leave_status)).map((r) => r.date)),
+        claims: (claimsBy.get(e.id) ?? []).map((r) => ({ label: leaveOptionLabel(r.kind, null), amountSen: Number(r.amount), note: `Receipt dated ${r.date}` })),
         trip: trip.pay.get(e.id) ?? null,
         allowances: (allowBy.get(e.id) ?? []).map((a) => {
           if (a.kind === "ATTENDANCE") {
@@ -276,6 +287,7 @@ export function payslipRow(companyId: number, period: string, s: PayslipFigures,
     detail: {
       absentDates: p.absentDates,
       paidLeaveDates: p.paidLeaveDates,
+      halfAbsentDates: p.halfAbsentDates,
       otDays: p.otDays,
       advanceDates: s.advanceDates,
       pcbNote: s.pcbNote,

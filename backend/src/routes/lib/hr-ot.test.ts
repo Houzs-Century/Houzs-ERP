@@ -135,6 +135,7 @@ describe("a confirmed AUTO claim pays exactly like a reported claim of the same 
         shortHours: 0,
         rulesOn: () => DEFAULT_PAY_RULES,
         confirmedOtHoursByDate: hoursByDate,
+        halfPaidLeave: null,
       }).otWeekdayPaySen;
     expect(pay(new Map([["2026-10-22", autoHours]]))).toBe(pay(new Map([["2026-10-22", 1.5]])));
   });
