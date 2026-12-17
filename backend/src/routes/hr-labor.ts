@@ -26,7 +26,7 @@ import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
-import { minutesFromWorkDate, workClock } from "../scm/shared/hr-attendance";
+import { halfLeaveLabel, minutesFromWorkDate, workClock } from "../scm/shared/hr-attendance";
 import { punchDayHours, punchLateMinutes, rulesForEmployeeHours } from "../scm/shared/hr-labor";
 import { asDate } from "./lib/hr-attendance-view";
 import { payRulesResolver } from "./lib/hr-attendance-store";
@@ -132,6 +132,7 @@ hrLabor.get("/working-hours", async (c) => {
         employeeId: d.employee_id,
         workDate: d.work_date,
         status: d.status,
+        halfLeave: halfLeaveLabel(d.half_leave_status, d.half_leave_period),
         clockIn: inMin != null ? workClock(inMin) : null,
         clockOut: outMin != null ? workClock(outMin) : null,
         outSource: d.out_source,

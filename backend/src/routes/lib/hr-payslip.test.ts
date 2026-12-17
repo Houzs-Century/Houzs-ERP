@@ -46,13 +46,16 @@ describe("buildPayslip for a leaver on the 23rd-to-22nd cycle", () => {
     ],
     ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
     confirmedOtHoursByDate: null,
+    halfPaidLeave: null,
+    claims: [{ label: "Medical claim", amountSen: 4000, note: null }],
   });
 
-  test("a fixed allowance is pro-rated by calendar days in the cycle; attendance and backpay are not", () => {
+  test("a fixed allowance is pro-rated by calendar days in the cycle; attendance, backpay and claims are not", () => {
     expect(slip.allowanceLines.map((a) => [a.kind, a.amountSen, a.note])).toEqual([
       ["LEADERSHIP", 24000, "Pro-rated 24/30 days"],
       ["ATTENDANCE", 18000, "RM10.00/day x 18 days"],
       ["BACKPAY", 5000, null],
+      ["CLAIM", 4000, null],
     ]);
   });
 
@@ -78,7 +81,7 @@ describe("buildPayslip", () => {
       advances: [{ date: "2026-09-10", amountSen: 20000 }],
       penaltySen: 5000,
       ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
     });
     expect(s.grossSen).toBe(260000 + s.pay.otPaySen);
     expect(s.pay.otHolidayHours).toBe(9);
@@ -104,7 +107,7 @@ describe("buildPayslip", () => {
       advances: [],
       penaltySen: 0,
       ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
     });
     expect(s).toMatchObject({ bankName: null, bankAccount: null, pcbStatus: "UNKNOWN", pcbSen: 0 });
   });
@@ -124,7 +127,7 @@ describe("buildPayslip", () => {
       advances: [],
       penaltySen: 0,
       ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
     };
     const trip = {
       employeeId: 1,
@@ -155,6 +158,32 @@ describe("buildPayslip", () => {
     expect(buildPayslip(base).pay.absentDays).toBe(2);
   });
 
+  test("an approved medical claim is reimbursed on top: gross and net rise, EPF and PCB do not", () => {
+    const base = {
+      employee: emp,
+      period: "2026-09",
+      salaryHistory: [],
+      days: fullMonth(),
+      holidays: new Set<string>(),
+      window: cal("2026-09"),
+      absenceThrough: CONFIRMED,
+      shortHours: 0,
+      rulesOn: () => DEFAULT_PAY_RULES,
+      advances: [],
+      penaltySen: 0,
+      ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+      confirmedOtHoursByDate: null,
+      halfPaidLeave: null,
+    };
+    const plain = buildPayslip({ ...base, claims: [] });
+    const paid = buildPayslip({ ...base, claims: [{ label: "Medical Claim Only", amountSen: 8550, note: "Receipt dated 2026-09-03" }] });
+    expect(paid.grossSen).toBe(plain.grossSen + 8550);
+    expect(paid.netSen).toBe(plain.netSen + 8550);
+    expect(paid.statutory).toEqual(plain.statutory);
+    expect(paid.pcbSen).toBe(plain.pcbSen);
+    expect(paid.allowanceLines).toEqual([{ kind: "CLAIM", label: "Medical Claim Only", amountSen: 8550, note: "Receipt dated 2026-09-03" }]);
+  });
+
   test("an installment advance deducts the per-month amount, not the full advance", () => {
     const advanceMonth = "2026-09";
     const amountSen = 60000;
@@ -174,7 +203,7 @@ describe("buildPayslip", () => {
         advances: sen > 0 ? [{ date: "2026-09-10", amountSen: sen }] : [],
         penaltySen: 0,
         ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-        confirmedOtHoursByDate: null,
+        confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
       });
     };
     expect(forMonth("2026-09").advanceSen).toBe(20000);
@@ -199,7 +228,7 @@ describe("buildPayslip", () => {
       advances: [],
       penaltySen: 0,
       ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-      confirmedOtHoursByDate: null,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
       trip: {
         employeeId: 1,
         drove: true,

@@ -187,6 +187,7 @@ POST,/api/assr/sync-delivery-orders,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,aut
 GET,/api/attendance/leave,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/attendance.ts
 POST,/api/attendance/leave,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/attendance.ts
 DELETE,/api/attendance/leave/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/attendance.ts
+GET,/api/attendance/leave/:id/attachment/:n,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/attendance.ts
 POST,/api/attendance/leave/:id/review,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/attendance.ts
 GET,/api/attendance/me,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/attendance.ts
 GET,/api/attendance/me/pay,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/attendance.ts

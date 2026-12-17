@@ -19,7 +19,7 @@ export const ALLOWANCE_LABEL: Record<AllowanceKind, string> = {
   OTHER: "Allowance",
   BACKPAY: "Backpay (company advance)",
 };
-export type AllowanceLine = { kind: AllowanceKind; label: string; amountSen: number; note: string | null };
+export type AllowanceLine = { kind: AllowanceKind | "CLAIM"; label: string; amountSen: number; note: string | null };
 
 export type PayslipEmployee = {
   id: number;
@@ -106,6 +106,8 @@ export function buildPayslip(input: {
   advances: ReadonlyArray<{ date: string; amountSen: number }>;
   penaltySen: number;
   paidLeave?: ReadonlySet<string>;
+  halfPaidLeave: ReadonlySet<string> | null;
+  claims: ReadonlyArray<{ label: string; amountSen: number; note: string | null }>;
   trip?: TripPay | null;
   allowances?: ReadonlyArray<{ kind: AllowanceKind; amountSen: number; note: string | null }>;
   ytd: { remunerationSen: number; epfSen: number; pcbSen: number };
@@ -127,6 +129,7 @@ export function buildPayslip(input: {
     shortHours: input.shortHours,
     rulesOn: input.rulesOn,
     paidLeave: input.paidLeave,
+    halfPaidLeave: input.halfPaidLeave,
     confirmedOtHoursByDate: input.confirmedOtHoursByDate,
   });
   const trip = input.trip ?? null;
@@ -135,11 +138,12 @@ export function buildPayslip(input: {
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const cfgEnd = input.rulesOn(`${period}-${String(lastDay).padStart(2, "0")}`);
   const share = leaverAllowanceShare(e, input.window, variablePayWindow(year, month, cfgEnd.variablePayCutoffDay, ""));
-  const allowanceLines: AllowanceLine[] = (input.allowances ?? []).map((a) => {
+  const monthlyAllowances: AllowanceLine[] = (input.allowances ?? []).map((a) => {
     if (!share || !PRO_RATED_ON_LEAVING.has(a.kind)) return { kind: a.kind, label: ALLOWANCE_LABEL[a.kind], amountSen: a.amountSen, note: a.note };
     const proRated = `Pro-rated ${share.days}/${share.of} days`;
     return { kind: a.kind, label: ALLOWANCE_LABEL[a.kind], amountSen: Math.round((a.amountSen * share.days) / share.of), note: a.note ? `${a.note} — ${proRated}` : proRated };
   });
+  const allowanceLines: AllowanceLine[] = [...monthlyAllowances, ...input.claims.map((c) => ({ kind: "CLAIM" as const, label: c.label, amountSen: c.amountSen, note: c.note }))];
   const allowancesSen = allowanceLines.filter((a) => a.kind !== "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
   const backpaySen = allowanceLines.filter((a) => a.kind === "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
   const statutory = statutoryFor((monthly ? pay.basicEarnedSen : 0) + commissionSen, { epf: e.epf, socso: e.socso, eis: e.eis }, cfgEnd);

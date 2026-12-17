@@ -113,6 +113,7 @@ export type MonthlyPay = {
   absentDays: number;
   absentDates: string[];
   paidLeaveDates: string[];
+  halfAbsentDates: string[];
   otDays: { date: string; hours: number; kind: "WEEKDAY" | "SUNDAY" | "HOLIDAY" }[];
   otWeekdayHours: number;
   otSundayHours: number;
@@ -142,6 +143,7 @@ export function computeMonthlyPay(input: {
   shortHours: number;
   rulesOn: (ymd: string) => PayRulesConfig;
   paidLeave?: ReadonlySet<string>;
+  halfPaidLeave: ReadonlySet<string> | null;
   /** Confirmed overtime hours per date (HC-0125): when supplied, weekday OT is
    *  these worker-reported, supervisor-confirmed hours instead of the punch
    *  surplus over the standard day; null keeps the old punch-derived weekday OT. */
@@ -211,6 +213,7 @@ export function computeMonthlyPay(input: {
 
   const absentDates: string[] = [];
   const paidLeaveDates: string[] = [];
+  const halfAbsentDates: string[] = [];
   if (!daily) {
     for (let d = 1; d <= last; d++) {
       const ymd = ymdOf(year, month, d);
@@ -219,12 +222,14 @@ export function computeMonthlyPay(input: {
     for (let ymd = from; ymd <= to; ymd = addDays(ymd, 1)) {
       if (!isWorkingDay(ymd, holidays) || !employed(ymd) || (hoursByDate.get(ymd) ?? 0) > 0) continue;
       if (input.paidLeave?.has(ymd)) paidLeaveDates.push(ymd);
-      else if (ymd <= input.absenceThrough) absentDates.push(ymd);
+      else if (ymd > input.absenceThrough) continue;
+      else if (input.halfPaidLeave?.has(ymd)) halfAbsentDates.push(ymd);
+      else absentDates.push(ymd);
     }
     absentDates.sort((a, b) => a.localeCompare(b));
   }
   const absentDays = absentDates.length;
-  const absenceDeductionSen = daily ? 0 : Math.round(absentDays * dayRateSen);
+  const absenceDeductionSen = daily ? 0 : Math.round((absentDays + halfAbsentDates.length / 2) * dayRateSen);
   const shortHours = Math.max(0, input.shortHours || 0);
   const shortHourDeductionSen = Math.round(shortHours * hourRateSen);
   const basicEarnedSen = daily
@@ -239,6 +244,7 @@ export function computeMonthlyPay(input: {
     absentDays,
     absentDates,
     paidLeaveDates,
+    halfAbsentDates,
     otDays,
     otWeekdayHours: round2(otWeekdayHours),
     otSundayHours: round2(otSundayHours),

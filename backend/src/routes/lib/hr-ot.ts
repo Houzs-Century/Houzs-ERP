@@ -77,13 +77,14 @@ export function planAutoOtClaim(input: {
   existingAuto: { id: number; status: string } | null;
   reportedOwnsDay: boolean;
   isDriver: boolean;
+  outstationDay: boolean;
   shiftEndMin: number;
   otMin: number;
 }): AutoOtPlan {
-  const { existingAuto, reportedOwnsDay, isDriver, shiftEndMin, otMin } = input;
+  const { existingAuto, reportedOwnsDay, isDriver, outstationDay, shiftEndMin, otMin } = input;
   const pendingAuto = existingAuto && existingAuto.status === "PENDING" ? existingAuto : null;
   if (existingAuto && existingAuto.status !== "PENDING") return { kind: "none" };
-  if (reportedOwnsDay || isDriver || otMin < MIN_AUTO_OT_MIN) return pendingAuto ? { kind: "delete", id: pendingAuto.id } : { kind: "none" };
+  if (reportedOwnsDay || isDriver || outstationDay || otMin < MIN_AUTO_OT_MIN) return pendingAuto ? { kind: "delete", id: pendingAuto.id } : { kind: "none" };
   const { startMin, endMin } = autoOtWindow(shiftEndMin, otMin);
   return pendingAuto ? { kind: "update", id: pendingAuto.id, startMin, endMin } : { kind: "insert", startMin, endMin };
 }
