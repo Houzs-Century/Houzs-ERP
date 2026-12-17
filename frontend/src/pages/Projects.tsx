@@ -131,7 +131,7 @@ import { todayMY } from "../../../shared/src/vendor/shared/format";
 import { salesOrderProjectLabel, shownProjectName, shownOrganizer, isSoloMasked, maskSoloOrganizer, SOLO_ORGANIZER_MASK, type SoloMaskProject } from "./projects/soloOrganizerMask";
 import { SoloSafeName, useCanSeeSoloOrganizer } from "./projects/SoloSafeName";
 import { STATUS_OPTIONS, ProjectStatusSelect } from "./projects/projectStatus";
-import { OrganizerPicker, VenuePicker } from "./projects/ProjectPickers";
+import { ContractorPicker, OrganizerPicker, VenuePicker } from "./projects/ProjectPickers";
 import { CreateProjectPanel } from "./projects/CreateProjectPanel";
 import { ProjectSalesOrdersBlock, useProjectSalesOrders } from "./projects/ProjectSalesOrdersBlock";
 import { ProjectPosSalesSection } from "./projects/ProjectPosSalesSection";
@@ -278,74 +278,6 @@ interface ChecklistComment {
   body: string | null;
   user_name: string | null;
   created_at: string;
-}
-
-function ContractorPicker({
-  value,
-  onChange,
-  className,
-}: {
-  value: string | null | undefined;
-  onChange: (next: string | null) => void;
-  className?: string;
-}) {
-  const dialog = useDialog();
-  const toast = useToast();
-  const q = useQuery<{ data: { id: number; name: string }[] }>("/api/projects/contractors",
-    () => api.get("/api/projects/contractors"),
-    []
-  );
-  const options = q.data?.data ?? [];
-
-  async function addNew() {
-    const name = await dialog.prompt({
-      title: "Add contractor",
-      message: "Add a new contractor to the picker. Subsequent projects will see it too.",
-      placeholder: "e.g. DREAM ART (M) SDN BHD",
-      required: true,
-      confirmLabel: "Add",
-    });
-    if (!name) return;
-    try {
-      await api.post("/api/projects/contractors", { name });
-      await q.reload();
-      onChange(name);
-      toast.success(`Added ${name}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to add");
-    }
-  }
-
-  const SENTINEL_NEW = "__add_new__";
-
-  return (
-    <select
-      value={value || ""}
-      onChange={(e) => {
-        const v = e.target.value;
-        if (v === SENTINEL_NEW) {
-          void addNew();
-          return;
-        }
-        onChange(v || null);
-      }}
-      className={
-        className ??
-        "w-full appearance-none rounded-md border border-border bg-surface px-3 py-2 text-[13px]"
-      }
-    >
-      <option value="">— select contractor —</option>
-      {value && !options.some((o) => o.name === value) && (
-        <option value={value}>{value}</option>
-      )}
-      {options.map((o) => (
-        <option key={o.id} value={o.name}>
-          {o.name}
-        </option>
-      ))}
-      <option value={SENTINEL_NEW}>+ Add new contractor…</option>
-    </select>
-  );
 }
 
 // Owner 2026-08-04: in the project EXPORT only (not the on-screen table), these

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { composeDefaultProjectName } from "../lib/projectName";
 import { DateField } from "../vendor/scm/components/DateField";
+import { NEW_PROJECT_DEFAULT_STATUS, NEW_PROJECT_STATUS_OPTIONS, type ProjectStatus } from "../vendor/scm/lib/pms-project-status";
 import "./mobile.css";
 
 type NotifyFn = (o: { title: string; body?: string; tone?: "info" | "error" }) => Promise<void>;
@@ -34,6 +35,8 @@ export function NewProjectSheet({
   const [brand, setBrand] = useState("");
   const [venueName, setVenueName] = useState("");
   const [organizer, setOrganizer] = useState("");
+  const [contractor, setContractor] = useState("");
+  const [status, setStatus] = useState<ProjectStatus>(NEW_PROJECT_DEFAULT_STATUS);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [saving, setSaving] = useState(false);
@@ -56,6 +59,12 @@ export function NewProjectSheet({
   const organizersQ = useQuery({
     queryKey: ["pms-organizers"],
     queryFn: () => api.get<{ data: { id: number; name: string }[] }>("/api/projects/organizers"),
+    staleTime: 5 * 60_000,
+  });
+
+  const contractorsQ = useQuery({
+    queryKey: ["pms-contractors"],
+    queryFn: () => api.get<{ data: { id: number; name: string }[] }>("/api/projects/contractors"),
     staleTime: 5 * 60_000,
   });
 
@@ -86,6 +95,8 @@ export function NewProjectSheet({
         venue: venueName.trim() || undefined,
         state: stateName.trim() || undefined,
         organizer: isSolo ? undefined : (organizer || undefined),
+        contractor: contractor || undefined,
+        status,
       });
       onCreated(res.id);
     } catch (e) {
@@ -152,6 +163,19 @@ export function NewProjectSheet({
               </select>
             </div>
           )}
+          <div>
+            <label style={labelStyle}>Contractor</label>
+            <select style={fieldStyle} aria-label="Contractor" value={contractor} onChange={(e) => setContractor(e.target.value)}>
+              <option value="">— select —</option>
+              {(contractorsQ.data?.data ?? []).map((o) => <option key={o.id} value={o.name}>{o.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={labelStyle}>Fair status</label>
+            <select style={fieldStyle} aria-label="Fair status" value={status} onChange={(e) => setStatus(e.target.value as ProjectStatus)}>
+              {NEW_PROJECT_STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
           <div style={{ display: "flex", gap: 9 }}>
             <div style={{ flex: 1 }}>
               <label style={labelStyle}>Start date</label>
