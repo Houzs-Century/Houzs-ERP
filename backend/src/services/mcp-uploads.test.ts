@@ -3,8 +3,8 @@ import { attachmentFileError } from "./mcp-file-checks";
 import { registerUploadTarget, UPLOAD_KIND, uploadBody, uploadTargetOf, type UploadTarget } from "./mcp-upload-targets";
 import { decodeBase64, DOC_FILE_MIMES } from "../scm/lib/doc-files";
 import { proposeUpload } from "./mcp-uploads";
-import { confirmRouteAction, needsErpApproval, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
-import { routeWritable } from "./mcp-route-catalog";
+import { bodyRefusal, confirmRouteAction, needsErpApproval, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import { matchRoute, routeWritable, WRITE_CATALOG } from "./mcp-route-catalog";
 import { admitMcpWrite, armAction, ROUTE_KIND } from "./mcp-inner";
 import type { AuthUser } from "./auth";
 import type { AuditInput } from "./audit";
@@ -148,8 +148,7 @@ describe("upload extension point: propose, then only the person's ERP Approve ru
     const lost = newSeen();
     expect((await proposeUpload(deps(user(["*"]), lost), { ...piReq })).isError).toBe(false);
     const missing: UploadTarget = { ...pi, key: "zztest-no-route", route: "POST /api/zztest/none", pattern: /^\/api\/zztest\/none$/ };
-    registerUploadTarget(missing);
-    expect((await proposeUpload(deps(user(["*"]), newSeen()), { ...piReq, target: missing.key })).status).toBe(403);
+    expect(() => registerUploadTarget(missing)).toThrow(/not POST \/api\/zztest\/none/);
   });
 
   it("files a high-tier proposal that needs the ERP Approve; confirm from the chat runs nothing; the Approve runs ONE upload, audited without the bytes", async () => {
@@ -179,3 +178,53 @@ describe("upload extension point: propose, then only the person's ERP Approve ru
     expect(seen.writes).toEqual([]);
   });
 });
+
+describe("registerUploadTarget refuses a target the catalog does not back as never (round-5 review 2026-12-17)", () => {
+  const base: UploadTarget = { key: "zztest-grn-file", label: "ZZTEST file on a GRN", module: "purchasing", route: "POST /api/scm/grns/:id/files", method: "POST", pattern: /^\/api\/scm\/grns\/[^/]+\/files$/, path: (id) => `/api/scm/grns/${encodeURIComponent(id)}/files`, before: (id) => `/api/scm/grns/${encodeURIComponent(id)}`, as: "json-b64" };
+
+  it("every document /:id/files upload route is never in the catalog, so propose_change cannot reach it", () => {
+    for (const doc of ["ap-invoices", "credit-notes", "delivery-returns", "grns", "payment-requests", "payment-vouchers", "product-requests", "purchase-invoices", "purchase-returns"]) {
+      expect(matchRoute("POST", `/api/scm/${doc}/1/files`)?.route.tier, doc).toBe("never");
+    }
+  });
+
+  it("a route key that is not the one its path matches throws", () => {
+    expect(() => registerUploadTarget({ ...base, key: "zztest-wrong-route", route: "POST /api/scm/purchase-invoices/:id/files" })).toThrow(/matches catalog route POST \/api\/scm\/grns\/:id\/files/);
+  });
+
+  it("a route that is not never throws", () => {
+    const normal = WRITE_CATALOG.find((r) => r.method === "POST" && r.tier === "normal" && /^\/api\/[a-z-]+$/.test(r.path));
+    expect(normal).toBeDefined();
+    const path = String(normal?.path);
+    expect(() => registerUploadTarget({ ...base, key: "zztest-normal-route", route: `POST ${path}`, pattern: new RegExp(`^${path}$`), path: () => path })).toThrow(/must be never/);
+  });
+
+  it("a pattern that misses its own path throws; a correct never target registers", () => {
+    expect(() => registerUploadTarget({ ...base, key: "zztest-bad-pattern", pattern: /^\/api\/zztest$/ })).toThrow(/pattern/);
+    expect(() => registerUploadTarget(base)).not.toThrow();
+  });
+});
+
+describe("no AI write can name an existing stored file (round-5 review 2026-12-17)", () => {
+  const STORAGE_KEY = /(r2_?key|photo_?keys?|file_?keys?|attachment_?keys?|storage_?(path|key)|img_?key|thumb_?key|media_?refs|photo_?refs|invoice_?refs|quote_?refs)$/i;
+
+  it("every normal or high route whose body takes a storage key refuses that key", () => {
+    const open = WRITE_CATALOG.filter((r) => r.tier !== "never").flatMap((r) => (r.body ?? []).filter((k) => STORAGE_KEY.test(k) && !(r.refuseKeys ?? []).includes(k)).map((k) => `${r.method} ${r.path} ${k}`));
+    expect(open).toEqual([]);
+  });
+
+  it("photo evidence and delivery completion routes are never", () => {
+    for (const [m, p] of [["POST", "/api/projects/1/phase-photos"], ["POST", "/api/scm/delivery-orders-mfg/1/pod-photos"], ["POST", "/api/scm/delivery-jobs/do/1/1/add-photos"], ["POST", "/api/scm/delivery-jobs/do/1/1/complete"]]) {
+      expect(matchRoute(m, p)?.route.tier, p).toBe("never");
+    }
+  });
+
+  it("a storage key in the body is refused; the same write without it is not refused for that", () => {
+    const wo = matchRoute("POST", "/api/scm/delivery-orders-mfg/1/delivery-issue")?.route;
+    expect(wo).toBeDefined();
+    if (!wo) return;
+    expect(bodyRefusal(wo, { kinds: ["damaged"], note: "ZZTEST", photoKeys: ["zztest/other-do.jpg"] })).toMatch(/photoKeys cannot be sent through the AI/);
+    expect(String(bodyRefusal(wo, { kinds: ["damaged"], note: "ZZTEST" }))).not.toMatch(/photoKeys/);
+  });
+});
+

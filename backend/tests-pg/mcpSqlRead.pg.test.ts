@@ -9,6 +9,12 @@ import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
 const SCHEMA = 'mcp_sql_read_pg';
+/**
+ * Functions `t.fn` attribute notation can call: at most one required argument, the first taking a row (a
+ * polymorphic or record type, a table row type, or a domain). This sees only the database it runs on;
+ * IT runs the same query with `AND p.provolatile = 'v'` on production.
+ */
+export const T_FN_REACHABLE = `SELECT p.oid::regprocedure::text AS proname, p.provolatile::text AS v FROM pg_proc p JOIN pg_type t ON t.oid = p.proargtypes[0] WHERE p.prokind <> 'p' AND p.pronargs >= 1 AND p.pronargs - p.pronargdefaults <= 1 AND (t.typname IN ('record', 'any', 'anyelement', 'anynonarray', 'anycompatible', 'anycompatiblenonarray') OR t.typtype IN ('c', 'd'))`;
 
 let admin: Sql;
 let reader: Sql;
@@ -22,6 +28,7 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
     await admin.unsafe(`CREATE TABLE ${SCHEMA}.zz_docs (id int PRIMARY KEY, owner text)`);
     await admin.unsafe(`INSERT INTO ${SCHEMA}.zz_docs VALUES (1, 'ZZTEST A'), (2, 'ZZTEST B')`);
     await admin.unsafe(`CREATE SEQUENCE ${SCHEMA}.zz_seq`);
+    await admin.unsafe(`CREATE FUNCTION ${SCHEMA}.zz_doc_label(d ${SCHEMA}.zz_docs) RETURNS text LANGUAGE sql STABLE AS $$ SELECT d.owner $$`);
     await admin.unsafe(`CREATE FUNCTION ${SCHEMA}.zz_write() RETURNS int LANGUAGE sql AS $$ INSERT INTO ${SCHEMA}.zz_docs VALUES (99, 'ZZTEST X') RETURNING id $$`);
     await admin.unsafe(`CREATE VIEW ${SCHEMA}.zz_writes AS SELECT ${SCHEMA}.zz_write() AS id`);
     await admin.unsafe(`CREATE VIEW ${SCHEMA}.zz_next AS SELECT nextval('${SCHEMA}.zz_seq') AS n`);
@@ -168,5 +175,30 @@ describePg('sqlRead: a READ ONLY transaction, a timeout, a row cap, always rolle
       `SELECT 1 AS "a'", pg_import_system_collations('pg_catalog') AS "b'"`,
     ]) await expect(sqlReadOnly(reader, q), q).rejects.toBeInstanceOf(SqlReadRefused);
     expect(await sqlReadOnly(reader, 'SELECT count(*)::int AS "n" FROM zz_docs')).toEqual([{ n: 2 }]);
+  });
+
+  test('round 5: attribute notation (CI database only; IT runs T_FN_REACHABLE on production) t.fn reaches only row-taking one-argument functions, and none is volatile (review 2026-12-17)', async () => {
+    const rows = await admin.unsafe(T_FN_REACHABLE);
+    expect(rows.length).toBeGreaterThan(5);
+    expect(rows.some((r) => String(r.proname).startsWith(`${SCHEMA}.zz_doc_label(`)), 'a computed field over a table row is in the set').toBe(true);
+    const volatile = rows.filter((r) => r.v === 'v').map((r) => String(r.proname));
+    expect(volatile).toEqual([]);
+    expect(await sqlReadOnly(reader, 'SELECT t.pg_typeof AS ty FROM zz_docs AS t WHERE t.id = $1', [1])).toEqual([{ ty: 'zz_docs' }]);
+    await admin.unsafe(`CREATE FUNCTION ${SCHEMA}.zz_doc_touch(d ${SCHEMA}.zz_docs) RETURNS int LANGUAGE sql VOLATILE AS $$ SELECT d.id $$`);
+    try {
+      const caught = (await admin.unsafe(T_FN_REACHABLE)).filter((r) => r.v === 'v').map((r) => String(r.proname));
+      expect(caught).toEqual([`${SCHEMA}.zz_doc_touch(${SCHEMA}.zz_docs)`]);
+    } finally {
+      await admin.unsafe(`DROP FUNCTION ${SCHEMA}.zz_doc_touch(${SCHEMA}.zz_docs)`);
+    }
+  });
+
+  test('round 5: sqlRead refuses to run when standard_conforming_strings is off', async () => {
+    const off = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connection: { search_path: SCHEMA, standard_conforming_strings: 'off' } as Record<string, string> });
+    try {
+      await expect(sqlReadOnly(off, 'SELECT count(*) AS n FROM zz_docs')).rejects.toBeInstanceOf(SqlReadRefused);
+    } finally {
+      await off.end();
+    }
   });
 });

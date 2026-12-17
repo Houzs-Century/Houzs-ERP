@@ -1,3 +1,5 @@
+import { matchRoute } from "./mcp-route-catalog";
+
 /** The armed-call kind of an upload (services/mcp-inner.ts admits it only for a registered target's path). */
 export const UPLOAD_KIND = "upload";
 
@@ -27,9 +29,18 @@ export type UploadTarget = {
 
 const TARGETS = new Map<string, UploadTarget>();
 
-/** Adds an attachment place (a work area does this while registering its tools). A key used twice throws. */
+/**
+ * Adds an attachment place (a work area does this while registering its tools). Throws on a key used twice, on a
+ * `route` that is not the catalog route its own path matches, and on a route whose catalog tier is not never, so
+ * propose_change can never reach an upload route (round-5 review 2026-12-17).
+ */
 export function registerUploadTarget(t: UploadTarget): void {
   if (TARGETS.has(t.key)) throw new Error(`upload target registered twice: ${t.key}`);
+  const hit = matchRoute(t.method, t.path("1"));
+  const key = hit ? `${hit.route.method} ${hit.route.path}` : "none";
+  if (key !== t.route) throw new Error(`upload target ${t.key}: its path matches catalog route ${key}, not ${t.route}`);
+  if (hit?.route.tier !== "never") throw new Error(`upload target ${t.key}: catalog route ${key} must be never, so only the upload target reaches it`);
+  if (!t.pattern.test(t.path("1"))) throw new Error(`upload target ${t.key}: its pattern does not match its own path`);
   TARGETS.set(t.key, t);
 }
 

@@ -554,7 +554,13 @@
    "replacesRows": true,
    "newLists": [
     "photoKeys"
-   ]
+   ],
+   "refuseKeys": [
+    "photoKeys"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)",
+   "tier": "never",
+   "reason": "marking a delivery done is proof of delivery: a person does it in the app, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/scm/grns/:id/items/:itemId": {
    "replacesRows": true,
@@ -1200,7 +1206,11 @@
     "note",
     "photoKeys",
     "reattemptDate"
-   ]
+   ],
+   "refuseKeys": [
+    "photoKeys"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "POST /api/scm/grns": {
    "body": [
@@ -2239,18 +2249,26 @@
   "POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/add-photos": {
    "newLists": [
     "photoKeys"
-   ]
+   ],
+   "tier": "never",
+   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
   },
   "POST /api/scm/delivery-orders-mfg/:id/pod-photos": {
    "newLists": [
     "photoKeys"
-   ]
+   ],
+   "tier": "never",
+   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
   },
   "POST /api/fleet-maintenance/vehicles/:id/breakdowns": {
    "newLists": [
     "mediaRefs",
     "notifyUserIds"
-   ]
+   ],
+   "refuseKeys": [
+    "mediaRefs"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "POST /api/scm/credit-notes/:id/apply": {
    "newLists": [
@@ -3055,7 +3073,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/ap-invoices/print-bundle": {
    "body": [
@@ -3120,7 +3140,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/credit-notes/scan/enqueue": {
    "tier": "never",
@@ -3148,7 +3170,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/grns/:id/files": {
    "body": [
@@ -3160,7 +3184,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/purchase-invoices/:id/files": {
    "body": [
@@ -3172,7 +3198,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/purchase-returns/:id/files": {
    "body": [
@@ -3184,7 +3212,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/mfg-purchase-orders/bulk-supplier-date": {
    "body": [
@@ -3500,7 +3530,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "POST /api/scm/payment-requests/read-bill": {
    "tier": "never",
@@ -3574,7 +3606,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "PATCH /api/scm/payment-vouchers/:id/text": {
    "body": [
@@ -3668,7 +3702,9 @@
     "dataBase64": "string",
     "fileName": "string",
     "mime": "string"
-   }
+   },
+   "tier": "never",
+   "reason": "file upload: only through a registered upload target (mcp-uploads, high, the person's Approve), never propose_change (round-5 review 2026-12-17)"
   },
   "PATCH /api/scm/purchase-consignment-receives/:id/cancel": {
    "body": [
@@ -4287,7 +4323,11 @@
     "attachmentKey": "string|null",
     "note": "string|null",
     "ref": "string"
-   }
+   },
+   "refuseKeys": [
+    "attachmentKey"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "POST /api/scm/so-handover/apply": {
    "body": [
@@ -5494,7 +5534,11 @@
     "resolved_notes": "string|null",
     "size": "string|null"
    },
-   "before": "/api/record-reads/project-defects/:defectId"
+   "before": "/api/record-reads/project-defects/:defectId",
+   "refuseKeys": [
+    "photo_r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/projects/event-types/:id": {
    "before": "/api/record-reads/project-event-types/:id"
@@ -5525,7 +5569,11 @@
     "occurred_at": "string|null",
     "r2_key": "string|null"
    },
-   "before": "/api/record-reads/project-finance-lines/:lineId"
+   "before": "/api/record-reads/project-finance-lines/:lineId",
+   "refuseKeys": [
+    "r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/projects/organizers/:id": {
    "before": "/api/record-reads/project-organizers/:id"
@@ -6367,7 +6415,14 @@
     "invoiceRefs",
     "photoRefs",
     "quoteRefs"
-   ]
+   ],
+   "refuseKeys": [
+    "invoiceRefs",
+    "photoRefs",
+    "quoteRefs",
+    "scanFileKey"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/fleet-maintenance/work-orders/:woId": {
    "body": [
@@ -6844,7 +6899,12 @@
     "compartments",
     "fabrics",
     "sizes"
-   ]
+   ],
+   "refuseKeys": [
+    "imgKey",
+    "thumbKey"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   },
   "PATCH /api/scm/pwp-rules/:id": {
    "before": "/api/record-reads/pwp-rules/:id"
@@ -7276,6 +7336,40 @@
   "POST /api/scm/mfg-products/merge/models/apply": {
    "tier": "never",
    "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+  },
+  "POST /api/projects/:id/phase-photos": {
+   "tier": "never",
+   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/defects": {
+   "refuseKeys": [
+    "photo_r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/finance/lines": {
+   "refuseKeys": [
+    "r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/payment": {
+   "refuseKeys": [
+    "proof_r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/sales-reports": {
+   "refuseKeys": [
+    "r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/projects/:id/stock-transfers": {
+   "refuseKeys": [
+    "record_r2_key"
+   ],
+   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
   }
  }
 }
