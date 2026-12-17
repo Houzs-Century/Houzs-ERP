@@ -68,6 +68,7 @@ export type AttendanceView = {
   out: PunchSide | null;
   open: boolean;
   forgotOut: boolean;
+  shiftEndMin: number;
   lateMin: number;
   regularMin: number;
   otMin: number;
@@ -192,6 +193,7 @@ export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteN
     out: side(row, "out", siteNames),
     open,
     forgotOut,
+    shiftEndMin: rules.endMin,
     lateMin: day?.lateMin ?? 0,
     regularMin: stale ? 0 : day?.regularWorkMin ?? 0,
     otMin: open || stale ? 0 : day?.otMin ?? 0,
@@ -215,6 +217,19 @@ export function punchDayState(p: { clock_in_at: string | null; clock_out_at: str
   if (!p.clock_in_at) return "none";
   if (p.clock_out_at) return p.out_source === "AUTO" ? "forgotten" : "closed";
   return isForgottenOpenPunch(asDate(p.clock_in_at), now) ? "forgotten" : "open";
+}
+
+/** The photo of one clock pair's side; a day stored before clock pairs has only its summary photos. */
+export function punchPhotoKey(
+  row: { in_photo_key: string | null; out_photo_key: string | null; segments: unknown },
+  which: "in" | "out",
+  pair: number | null,
+): string | null {
+  const stored = normalizeSegments(row.segments);
+  if (pair == null || stored.length === 0) return which === "out" ? row.out_photo_key : row.in_photo_key;
+  const seg = stored.at(pair);
+  if (!seg) return null;
+  return which === "out" ? seg.out?.photoKey ?? null : seg.in.photoKey;
 }
 
 /** The oldest clock-in instant an open punch may have and still be a live shift. */
