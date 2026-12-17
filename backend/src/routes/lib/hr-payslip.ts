@@ -97,7 +97,6 @@ export function buildPayslip(input: {
   penaltySen: number;
   paidLeave?: ReadonlySet<string>;
   halfPaidLeave: ReadonlySet<string> | null;
-  /** Approved medical / dental claims paid this month: reimbursements, added like an allowance (no EPF, no PCB). */
   claims: ReadonlyArray<{ label: string; amountSen: number; note: string | null }>;
   trip?: TripPay | null;
   allowances?: ReadonlyArray<{ kind: AllowanceKind; amountSen: number; note: string | null }>;

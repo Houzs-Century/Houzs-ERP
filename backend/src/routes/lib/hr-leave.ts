@@ -17,10 +17,10 @@ export type LeaveOption = {
 };
 
 const CLAIM_LABEL: Record<ClaimKind, string> = { MEDICAL_CLAIM: "Medical Claim Only", DENTAL_CLAIM: "Dental Claim Only" };
-const HALF_DAY_KINDS: ReadonlyArray<LeaveStatus> = ["ANNUAL_LEAVE", "EMERGENCY_LEAVE", "UNPAID_LEAVE"];
 const GROUP_OF: Partial<Record<LeaveStatus, LeaveGroup>> = { MEDICAL_LEAVE: "Medical", ANNUAL_LEAVE: "Annual", EMERGENCY_LEAVE: "Annual", UNPAID_LEAVE: "Unpaid" };
 const NEEDS_ATTACHMENT = new Set<LeaveKind>(["MEDICAL_LEAVE", "MEDICAL_CLAIM", "DENTAL_CLAIM"]);
 const GROUP_ORDER: ReadonlyArray<LeaveGroup> = ["Medical", "Annual", "Unpaid", "Other"];
+const takesHalfDay = (kind: LeaveStatus): boolean => GROUP_OF[kind] === "Annual" || GROUP_OF[kind] === "Unpaid";
 
 const leaveOption = (kind: LeaveStatus, half: LeaveHalf | null): LeaveOption => {
   const type = LEAVE_TYPES.find((t) => t.value === kind);
@@ -39,7 +39,7 @@ const claimOption = (kind: ClaimKind): LeaveOption => ({ value: kind, label: CLA
 
 /** Every choice in the leave picker, grouped Medical / Annual / Unpaid / Other. */
 export const LEAVE_OPTIONS: ReadonlyArray<LeaveOption> = [
-  ...LEAVE_TYPES.flatMap((t) => [leaveOption(t.value, null), ...(HALF_DAY_KINDS.includes(t.value) ? [leaveOption(t.value, "AM"), leaveOption(t.value, "PM")] : [])]),
+  ...LEAVE_TYPES.flatMap((t) => [leaveOption(t.value, null), ...(takesHalfDay(t.value) ? [leaveOption(t.value, "AM"), leaveOption(t.value, "PM")] : [])]),
   claimOption("MEDICAL_CLAIM"),
   claimOption("DENTAL_CLAIM"),
 ].sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));

@@ -8,7 +8,7 @@
 -- No seed here. Existing rows keep their values: ANNUAL_LEAVE, MEDICAL_LEAVE and
 -- UNPAID_LEAVE stay valid in both checks.
 --
--- REVERSAL (only while no row uses a new value):
+-- REVERSAL: (only while no row uses a new value)
 --   ALTER TABLE public.hr_attendance DROP COLUMN IF EXISTS half_leave_status, DROP COLUMN IF EXISTS half_leave_period;
 --   ALTER TABLE public.hr_leave_requests DROP COLUMN IF EXISTS half, DROP COLUMN IF EXISTS attachments,
 --     DROP COLUMN IF EXISTS claim_amount_sen, DROP COLUMN IF EXISTS payroll_period;

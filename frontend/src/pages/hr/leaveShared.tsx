@@ -6,7 +6,6 @@ import { leaveTypeLabel } from "../../vendor/shared/hr-attendance";
 export const LEAVE_URL = "/api/attendance/leave";
 export const LEAVE_FILE_MAX_COUNT = 5;
 export const LEAVE_FILE_MAX_BYTES = 5 * 1024 * 1024;
-const LEAVE_FILE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 
 export type LeaveOption = { value: string; label: string; group: string; kind: string; half: string | null; paid: boolean; claim: boolean; needsAttachment: boolean };
 export type LeaveItem = {
@@ -57,7 +56,7 @@ export function leaveDraftProblem(d: LeaveDraft): string | null {
   if (d.option.claim && !(sen(d.amountRm) > 0)) return "Enter the amount on the receipt.";
   if (d.option.needsAttachment && d.files.length === 0) return `${d.option.label} needs a photo or file of the ${d.option.claim ? "receipt" : "medical certificate"}.`;
   if (d.files.length > LEAVE_FILE_MAX_COUNT) return `Attach at most ${LEAVE_FILE_MAX_COUNT} files.`;
-  if (d.files.some((f) => !LEAVE_FILE_TYPES.has(f.type))) return "Attach photos (JPEG, PNG, WebP) or PDF files only.";
+  if (d.files.some((f) => !f.type.startsWith("image/") && f.type !== "application/pdf")) return "Attach photos (JPEG, PNG, WebP) or PDF files only.";
   return null;
 }
 
