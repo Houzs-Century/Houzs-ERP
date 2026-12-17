@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  chunkKey, chunkPoints, decodePolyline, drivenPoints, parseChunkRoad, roadTrack, type ChunkCache, type Point,
+  chunkKey, chunkPoints, decodePolyline, drivenPoints, MAX_CHUNKS, parseChunkRoad, roadCacheLog, roadTrack, type ChunkCache, type Point,
 } from '../src/scm/lib/gps-road-track';
 
 const fix = (lat: number, lng: number, min: number) => ({ lat, lng, recorded_at: new Date(Date.UTC(2026, 10, 9, 1, min)).toISOString() });
@@ -111,5 +111,44 @@ describe('the driven path along the roads', () => {
     const r = await roadTrack({ GOOGLE_MAPS_API_KEY: 'K' }, [fix(3, 101, 0), fix(3.01, 101, 5)], cache);
     expect(r).toEqual({ path: [{ lat: 3, lng: 101 }, { lat: 3.01, lng: 101 }], chunks: 1, roadChunks: 0 });
     expect(cache.store.size).toBe(0);
+  });
+});
+
+describe('the road cache log: how many stretches came from the cache and how many went to Google', () => {
+  const road = '_}hQ_qmgRg^gEg^fE';
+  const fixes = [fix(3, 101, 0), fix(3.01, 101, 5)];
+
+  it('first view asks Google once, the next view reads the cache', async () => {
+    vi.stubGlobal('fetch', reply(200, okBody(road, 1300)));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const cache = memCache();
+    await roadTrack({ GOOGLE_MAPS_API_KEY: 'K' }, fixes, cache);
+    await roadTrack({ GOOGLE_MAPS_API_KEY: 'K' }, fixes, cache);
+    expect(log.mock.calls.map((c) => c[0])).toEqual([
+      { msg: 'gps-road-cache', chunks: 1, cacheHits: 0, googleCalls: 1, googleFailed: 0, skipped: 0 },
+      { msg: 'gps-road-cache', chunks: 1, cacheHits: 1, googleCalls: 0, googleFailed: 0, skipped: 0 },
+    ]);
+    log.mockRestore();
+  });
+
+  it('a refused or failed Google call counts as a call and as failed', async () => {
+    vi.stubGlobal('fetch', reply(429, { error: { code: 429 } }));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    await roadTrack({ GOOGLE_MAPS_API_KEY: 'K' }, fixes, memCache());
+    expect(log).toHaveBeenCalledWith({ msg: 'gps-road-cache', chunks: 1, cacheHits: 0, googleCalls: 1, googleFailed: 1, skipped: 0 });
+    log.mockRestore();
+  });
+
+  it('no Google key or no drive: nothing is logged', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    await roadTrack({}, fixes, memCache());
+    await roadTrack({ GOOGLE_MAPS_API_KEY: 'K' }, [], memCache());
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it('stretches past the per-call limit are counted as skipped', () => {
+    const asked = Array.from({ length: MAX_CHUNKS }, () => ({ road: null, from: 'cache' as const }));
+    expect(roadCacheLog(MAX_CHUNKS + 3, asked)).toEqual({ msg: 'gps-road-cache', chunks: MAX_CHUNKS + 3, cacheHits: MAX_CHUNKS, googleCalls: 0, googleFailed: 0, skipped: 3 });
   });
 });
