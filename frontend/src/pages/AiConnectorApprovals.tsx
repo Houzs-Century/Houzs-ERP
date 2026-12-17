@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { cn } from "../lib/utils";
+import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
 import { approvalPdf, type ApprovalAttach } from "./aiApprovalPdf";
 
@@ -63,12 +64,6 @@ const KEY = ["ai-connector", "approvals"] as const;
 export function minutesLeft(expiresAt: string, now: number): number {
   const t = Date.parse(expiresAt);
   return Number.isNaN(t) ? 0 : Math.max(0, Math.ceil((t - now) / 60_000));
-}
-
-/** "18:35" in Malaysia time. */
-export function clockText(iso: string): string {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? "" : new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(t));
 }
 
 /** "45 min" / "3 h 20 min" left. */
@@ -249,7 +244,7 @@ export function ApprovalCard({ it, busy, onDecide, now }: { it: ApprovalItem; bu
               Requested by: {it.requestedBy.name} ({it.requestedBy.login})
             </p>
           )}
-          <p className="text-xs text-ink-muted">Expires {clockText(it.expiresAt)} (Malaysia time), in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</p>
+          <p className="text-xs text-ink-muted">Expires {fmtDateTime(it.expiresAt)}, in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</p>
           <div className="flex flex-wrap gap-2">
             {!it.blocked && (
               <Button disabled={busy} onClick={() => onDecide("approve")}>

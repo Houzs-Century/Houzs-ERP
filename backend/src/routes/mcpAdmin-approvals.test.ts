@@ -131,7 +131,7 @@ describe("whyNotWaiting", () => {
     expect(whyNotWaiting({ ...base, outcome: "rejected" }, 9, NOW)).toMatch(/Rejected earlier/);
     expect(whyNotWaiting({ ...base, outcome: "cancelled" }, 9, NOW)).toMatch(/Stopped earlier/);
     expect(whyNotWaiting({ ...base, outcome: null }, 9, NOW)).toMatch(/Not confirmed in the chat/);
-    expect(whyNotWaiting({ ...base, expires_at: earlier }, 9, NOW)).toMatch(/Expired at 17 Dec, 15:00 \(Malaysia time\)/);
+    expect(whyNotWaiting({ ...base, expires_at: earlier }, 9, NOW)).toMatch(/Expired at 2026\/12\/17 15:00 \(Malaysia time\)/);
   });
 });
 

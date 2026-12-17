@@ -1,5 +1,6 @@
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
+import { fmtDateTime } from "../scm/shared/format";
 import { proposeRouteChange, show, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
 
 type Obj = Record<string, unknown>;
@@ -248,8 +249,7 @@ export function approvalCounts(items: readonly ApprovalView[]): Record<"waiting"
   return n;
 }
 
-const myClock = (iso: string): string =>
-  new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+const myClock = (iso: string): string => fmtDateTime(iso);
 
 /** Why a change could not be approved, in words the person can act on; row is the stored row by id, whoever owns it. */
 export function whyNotWaiting(row: Obj | null, userId: number, now: number): string {

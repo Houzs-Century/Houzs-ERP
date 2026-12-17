@@ -57,7 +57,7 @@ describe("Approvals page (desktop)", () => {
     expect(screen.getByText("ZZTEST new")).toBeTruthy();
     expect(screen.getByText("High-risk")).toBeTruthy();
     expect(screen.getByText("sales")).toBeTruthy();
-    expect(screen.getByText(/Expires \d\d:\d\d \(Malaysia time\), in 1 h 30 min/)).toBeTruthy();
+    expect(screen.getByText(/Expires \d{4}\/\d\d\/\d\d \d\d:\d\d, in 1 h 30 min/)).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Waiting (1)" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_1/reject"));
