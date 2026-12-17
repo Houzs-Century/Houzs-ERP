@@ -142,7 +142,7 @@ fabricTracking.post('/', async (c) => {
   const syncCo = activeCompanyId(c);
   const libraryWarning = syncCo == null
     ? 'fabric_library: company not resolved, the picker was not updated'
-    : await syncFabricToSellingLibrary(sb, fabricCode, (body.fabricDescription as string) ?? null, syncCo);
+    : await syncFabricToSellingLibrary(sb, fabricCode, typeof body.fabricDescription === 'string' ? body.fabricDescription : null, syncCo);
 
   return c.json({ fabric: data, fabricSeries: seriesOf(fabricCode), libraryWarning }, 201);
 });
