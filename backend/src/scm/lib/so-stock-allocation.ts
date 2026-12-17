@@ -51,7 +51,7 @@
 // ----------------------------------------------------------------------------
 
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
-import { DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID, variantTrackedCompany } from './binding-mode';
+import { DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID, HARD_BOUND_GROUPS, variantTrackedCompany } from './binding-mode';
 import { takeBoundFromSofaStock, withholdPooledHolds } from './c2-order-bound';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, stockClaimKey, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
 import { summariseReadiness } from './so-readiness';
@@ -111,7 +111,7 @@ import { labelPooledDs } from './ds-pool-label';
    for another. Owner 2026-12-07: every dining line binds, migrated ones too;
    lines that still carry `others` from before the DINING category existed are
    restamped by scripts/recategorise-dining.mjs. */
-export const HARD_BOUND_GROUPS: ReadonlySet<string> = new Set(['bedframe', 'sofa', 'fabric_accessory', 'dining']);
+export { HARD_BOUND_GROUPS };
 
 export function isHardBoundLine(
   itemGroup: string | null | undefined,

@@ -20,6 +20,10 @@ export const HARD_BOUND_COMPANY_ID = 1;
  *  predicate is `isBoundLineForCompany` (so-stock-allocation.ts). */
 export const DINING_BOUND_COMPANY_ID = 2;
 
+/** The groups Houzs binds SO -> PO (with `(SP)` mattress codes, see
+ *  `isHardBoundLine` in so-stock-allocation.ts, which owns the rule). */
+export const HARD_BOUND_GROUPS: ReadonlySet<string> = new Set(['bedframe', 'sofa', 'fabric_accessory', 'dining']);
+
 /** 2990 groups whose binding depends on the order's creation date (owner
  *  2026-12-17): on an order created on or after 2026-12-17 (the line's
  *  `c2_order_bound` column, stamped from the sales order's own created_at by the
@@ -28,7 +32,7 @@ export const DINING_BOUND_COMPANY_ID = 2;
  *  (`isHardBoundLine` decides; a mattress binds only on an `(SP)` code). Older
  *  2990 orders stay pooled (owner 2026-12-17, option A). This set only says
  *  which lines a caller must read the flag for. */
-export const C2_ORDER_BOUND_GROUPS: ReadonlySet<string> = new Set(['bedframe', 'sofa', 'fabric_accessory', 'mattress']);
+export const C2_ORDER_BOUND_GROUPS: ReadonlySet<string> = new Set([...HARD_BOUND_GROUPS, 'mattress']);
 
 /** True for a company whose stock is tracked and matched by variant. An
  *  unresolved company (null) keeps the legacy behaviour. */
