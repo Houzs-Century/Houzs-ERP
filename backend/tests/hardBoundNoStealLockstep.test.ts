@@ -76,7 +76,7 @@ describe('hard-bound no-steal: SQL in lockstep with hard-bound-lot-hold.ts', () 
     expect(held).toContain('s.company_id = p_company_id');
     const free = newest('fn_hard_bound_lot_free_qty');
     expect(free).toContain('IF v_lot.company_id IS NULL OR v_lot.company_id NOT IN (1, 2) OR v_lot.batch_no IS NULL THEN');
-    expect(free).toContain('v_held := fn_hard_bound_held_qty(v_lot.batch_no, v_lot.item_code, p_exclude_do_id, v_lot.company_id);');
+    expect(free).toContain('v_held := fn_hard_bound_held_qty(v_lot.batch_no, v_lot.item_code, p_exclude_do_id, v_lot.company_id::integer);');
     expect(free).toContain('AND l.company_id = v_lot.company_id');
     expect(free).toContain('RETURN LEAST(v_lot.qty_remaining, GREATEST(0, v_onhand - v_held));');
   });

@@ -113,7 +113,7 @@ BEGIN
   IF v_lot.company_id IS NULL OR v_lot.company_id NOT IN (1, 2) OR v_lot.batch_no IS NULL THEN
     RETURN v_lot.qty_remaining;
   END IF;
-  v_held := fn_hard_bound_held_qty(v_lot.batch_no, v_lot.item_code, p_exclude_do_id, v_lot.company_id);
+  v_held := fn_hard_bound_held_qty(v_lot.batch_no, v_lot.item_code, p_exclude_do_id, v_lot.company_id::integer);
   IF v_held <= 0 THEN
     RETURN v_lot.qty_remaining;
   END IF;
