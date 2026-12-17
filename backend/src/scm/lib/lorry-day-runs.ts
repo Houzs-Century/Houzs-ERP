@@ -17,7 +17,7 @@
    company most of its orders belong to. */
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { chunkIn } from './paginate-all';
-import { composeAddress, geocodeAddressCached, normalizeAddress } from './geocode';
+import { composeAddress, geocodeAddressCached, geocodeCacheCutoff, normalizeAddress } from './geocode';
 import { loadLorryDepots } from './lorry-depots';
 import { normalizePlate } from './plate-normalize';
 import { MAX_STOPS, roadRoute, stopKey, type Point, type RoadLeg } from './road-route';
@@ -237,7 +237,7 @@ async function locate(sb: SupabaseClient, env: Env, addrByDoc: Map<string, strin
   const keys = [...new Set([...addrByDoc.values()].map(normalizeAddress).filter(Boolean))];
   const cached = new Map<string, Point>();
   for (let i = 0; i < keys.length; i += 200) {
-    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').in('normalized_address', keys.slice(i, i + 200));
+    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').gte('geocoded_at', geocodeCacheCutoff()).in('normalized_address', keys.slice(i, i + 200));
     if (error) throw new Error(`geocode cache: ${error.message}`);
     for (const h of data as Array<Record<string, unknown>>) {
       const lat = Number(h.lat); const lng = Number(h.lng);

@@ -97,6 +97,11 @@ export function parseGeocode(body: GeocodeBody): GeocodeHit | null {
   };
 }
 
+/** Oldest `geocoded_at` scm.geocode_cache may serve. Google Maps Platform Service Specific Terms 6.3.1 allow Geocoding lat/lng to be cached for 30 days. */
+export function geocodeCacheCutoff(): string {
+  return new Date(Date.now() - 30 * 86_400_000).toISOString();
+}
+
 const MISS_TTL_MS = 6 * 60 * 60 * 1000;
 const MISS_MAX = 5000;
 const recentMisses = new Map<string, number>();
@@ -144,6 +149,7 @@ export async function geocodeAddressCached(
     const { data } = await sb
       .from('geocode_cache')
       .select('lat, lng, formatted_address, location_type')
+      .gte('geocoded_at', geocodeCacheCutoff())
       .eq('normalized_address', key)
       .maybeSingle();
     if (data) {
@@ -176,7 +182,7 @@ export async function geocodeAddressCached(
   if (!hit) { rememberMiss(key, Date.now()); return null; }
 
   try {
-    await sb.from('geocode_cache').upsert(
+    const { error } = await sb.from('geocode_cache').upsert(
       {
         normalized_address: key,
         raw_address: raw,
@@ -184,9 +190,11 @@ export async function geocodeAddressCached(
         lat: hit.lat,
         lng: hit.lng,
         location_type: hit.locationType,
+        geocoded_at: new Date().toISOString(),
       },
-      { onConflict: 'normalized_address', ignoreDuplicates: true },
+      { onConflict: 'normalized_address' },
     );
+    if (error) console.warn(`[geocode] cache write failed: ${error.message.slice(0, 120)}`);
   } catch { }
 
   return hit;
