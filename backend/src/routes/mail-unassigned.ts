@@ -58,7 +58,7 @@ app.get("/unassigned/threads", async (c) => {
   )
     .bind(c.get("userId") ?? 0, ...binds, pageSize, offset)
     .all<ThreadRow>();
-  const threads = await withThreadAttachments(c.env.DB, (res.results ?? []).map(rowToThread), activeCompanySql(c, "m.company_id"));
+  const threads = await withThreadAttachments(c.env.DB, res.results.map(rowToThread), activeCompanySql(c, "m.company_id"));
   return c.json({ threads, total, hasMore: offset + threads.length < total, page, pageSize });
 });
 

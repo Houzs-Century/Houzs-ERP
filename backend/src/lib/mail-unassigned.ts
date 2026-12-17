@@ -45,13 +45,13 @@ export async function unassignedMailboxes(c: Ctx): Promise<UnassignedMailbox[]> 
       WHERE t.trashed_at IS NULL${activeCompanySql(c, "t.company_id")} AND ${unassignedThreadSql(c)}
       GROUP BY lower(COALESCE(t.mailbox_address, ''))`,
   ).all<{ address: string; threads: number | string; unread: number | string | null; last_message_at: string | null }>();
-  const rows = counts.results ?? [];
+  const rows = counts.results;
   if (rows.length === 0) return [];
 
   const inactive = await c.env.DB.prepare(
     `SELECT id, address, label FROM email_addresses WHERE active = 0${activeCompanySql(c)}`,
   ).all<{ id: string; address: string; label: string | null }>();
-  const byAddress = new Map((inactive.results ?? []).map((r) => [r.address.toLowerCase(), r]));
+  const byAddress = new Map(inactive.results.map((r) => [r.address.toLowerCase(), r]));
 
   return rows
     .map((r): UnassignedMailbox => {
@@ -61,7 +61,7 @@ export async function unassignedMailboxes(c: Ctx): Promise<UnassignedMailbox[]> 
         addressId: known?.id ?? null,
         label: known?.label ?? "",
         state: known ? "inactive" : "unregistered",
-        threads: Number(r.threads ?? 0),
+        threads: Number(r.threads),
         unread: Number(r.unread ?? 0),
         lastMessageAt: r.last_message_at ?? "",
       };
