@@ -245,7 +245,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
   test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {
     await seed(client, fixtureTables());
     const head = async (flag: boolean) => {
-      const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag] as never[]))[0] as { so: unknown[][] }).so;
+      const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag, false] as never[]))[0] as { so: unknown[][] }).so;
       for (const r of wire) expect(r).toHaveLength(SO_LIST.length);
       return fromArrays<Record<string, unknown>>(SO_LIST, wire);
     };
@@ -338,4 +338,31 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
   }, 300_000);
 
+  test('counts_only on a production-size board: the same counts as the board, from at most 830 kB of query results', async () => {
+    await seed(client, {});
+    await client.unsafe(WORLD_DB_DDL);
+    await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    const counted = countPoolerBytes(client);
+    const db = d1Compat(() => counted);
+    const bytes: number[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => { if ((m as { msg?: string })?.msg === 'pooler-bytes') bytes.push((m as { bytes: number }).bytes); });
+    warnings.length = 0;
+    h.client = counted;
+    let r: Awaited<ReturnType<typeof runBoard>>;
+    try {
+      r = await runBoard(deliveryPlanningBoardHandler, 'office', '?counts_only=1', 'sql', deliveryBoardWorld(), undefined, db);
+    } finally {
+      log.mockRestore();
+      h.client = client;
+    }
+    expect(r.status).toBe(200);
+    expect(warnings).toEqual([]);
+    const byRegion = (r.body as Body).counts_by_region!;
+    expect(byRegion.ALL).toEqual({ ALL: 3938, PENDING_DELIVERY: 455, PENDING_SCHEDULE: 815, OVERDUE: 178, DELIVERED: 2490 }); // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
+    for (const region of Object.keys(byRegion)) {
+      const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
+      expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);
+    }
+    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(830_000);
+  }, 120_000);
 });
