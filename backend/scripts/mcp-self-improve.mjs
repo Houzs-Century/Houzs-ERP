@@ -9,19 +9,24 @@
 //      (IT hub GET /api/v1/sys/tickets?source_kind=mcp_error&since=) and, when
 //      IT has issued its dedicated read-only token, the question log's
 //      "no guide" questions (GET /api/mcp-admin/admin/overview).
-//   2. Ask Claude to draft metric aliases, new golden-exam questions for
-//      metric_definition, and glossary entries.
-//   3. Keep only the drafts that pass the checks below. Aliases and exam
-//      questions are applied; glossary entries are suggestions in the PR body.
+//   2. Ask Claude to draft metric aliases and new golden-exam questions for
+//      metric_definition. (No glossary text: free text cannot be checked well
+//      enough for a public repository.)
+//   3. Keep only the drafts that pass the checks below and apply them.
 //   4. Only when the exam score does not drop and tsc + the light tests pass,
 //      open a DRAFT PR for human review.
 //
 // The repository is PUBLIC: nothing from a ticket is committed, logged or put
 // in the PR body as is. An exam question or alias is made only of words the
-// metric registry and the glossary already use (names become ZZTEST); a
-// glossary suggestion may not carry a figure, an email, a link or a word from a
-// ticket; logs print counts only. Claude sees each ticket's question, metric id
-// and the two values, never who reported it.
+// metric registry and the glossary already use (a name is the bare word
+// ZZTEST, nothing glued to it); no figure, email, link, @mention or #number;
+// logs print counts and error classes only. Claude sees each ticket's
+// question, metric id and the two values, never who reported it.
+//
+// minimalEnv is not isolation: the child processes (exam, tsc, tests, git) run
+// as the same user on the same runner and could read the parent's
+// /proc/<pid>/environ or the runner's files. It only keeps secrets out of
+// their environment and logs; the code they run is this repository's own.
 //
 // Until IT sets the secrets the run prints "not available yet" and exits 0:
 //   ANTHROPIC_API_KEY, IT_HUB_URL, IT_HUB_API_KEY   required
@@ -41,7 +46,6 @@ export const LABELS = ["mcp-self-improve", "needs-human-review"];
 export const SYSTEM = "HOUZS_ERP";
 const MAX_CASES = 15;
 const MAX_ALIASES = 20;
-const MAX_GLOSSARY = 8;
 const BACKEND = fileURLToPath(new URL("..", import.meta.url));
 const P = (rel) => join(BACKEND, rel);
 const FILES = ["mcp/metrics.json", "mcp/golden/cases.jsonl", "mcp/golden/baseline.json"];
@@ -75,7 +79,8 @@ export function extractNoGuide(body) {
     .filter((g) => g.question);
 }
 
-const BAD_TEXT = /\d{3,}|RM\s?\d|[^\s@]+@[^\s@]+\.[^\s@]+|https?:\/\/|www\./i;
+const BAD_TEXT = /\d{3,}|RM\s?\d|@|#\d|\]\(|\/\/|https?:|www\./i;
+const ZZTEST = /\bzztest(?![-\w])/gi;
 const EN_WORD = /[a-z][a-z'-]*/g;
 const CJK_RUN = /[㐀-鿿]+/g;
 const STOP_EN = "a an and are as at by can compare compared current did do does far for from give how in is it last many me mean means much my number of on or our per rate show so tell than that the this to today total vs was we were what which with year month quarter week day days so-far average count".split(" ");
@@ -84,30 +89,33 @@ const STOP_ZH = ["这个月", "上个月", "本月", "上月", "今年", "去年
 /** Every word the registry, the metric matcher (its Chinese terms) and the glossary already use: the only words a drafted question or alias may carry. */
 export function vocabulary(registry, glossaryText, metricsText = "") {
   const text = `${JSON.stringify(registry)} ${glossaryText} ${metricsText}`.toLowerCase();
-  return { en: new Set([...(text.match(EN_WORD) ?? []), ...STOP_EN]), zh: text.match(CJK_RUN)?.join("|") ?? "" };
+  return { en: new Set([...(text.match(EN_WORD) ?? []), ...STOP_EN]), zh: new Set((text.match(CJK_RUN) ?? []).filter((r) => r.length >= 2)) };
 }
 
-/** A drafted question or alias is safe for a public repo when, with ZZTEST placeholders taken out, every word is registry / glossary vocabulary. No figure, no email, no link. */
+/** Whether a Chinese run splits into whole registry / glossary runs (two characters or more each, so a name does not assemble from single characters). */
+export function zhKnown(run, zh) {
+  const ok = [true];
+  for (let i = 1; i <= run.length; i++) {
+    ok[i] = false;
+    for (let j = Math.max(0, i - 12); j < i && !ok[i]; j++) if (ok[j] && zh.has(run.slice(j, i))) ok[i] = true;
+  }
+  return ok[run.length];
+}
+
+/** A drafted question or alias is safe for a public repo when, with the bare word ZZTEST taken out, every word is registry / glossary vocabulary. No figure, email, link, @mention or #number. */
 export function safeText(q, vocab) {
   const s = short(q, 200);
   if (!s || BAD_TEXT.test(s)) return false;
-  let rest = s.replace(/\bZZTEST[\w-]*/g, " ").toLowerCase();
+  let rest = s.replace(ZZTEST, " ").toLowerCase();
   for (const w of STOP_ZH) rest = rest.split(w).join(" ");
   if (!/[a-z㐀-鿿]/.test(rest)) return false;
   if ((rest.match(EN_WORD) ?? []).some((w) => !vocab.en.has(w))) return false;
-  return (rest.match(CJK_RUN) ?? []).every((run) => vocab.zh.includes(run));
-}
-
-/** Capitalised words and long tokens a ticket used: none may reach a glossary suggestion. */
-export function ticketWords(tickets) {
-  const out = new Set();
-  for (const t of tickets) for (const w of `${t.question} ${t.ai_value} ${t.staff_value}`.match(/[A-Za-z][A-Za-z0-9-]{2,}/g) ?? []) if (/^[A-Z]/.test(w) || w.length > 12) out.add(w.toLowerCase());
-  return out;
+  return (rest.match(CJK_RUN) ?? []).every((run) => zhKnown(run, vocab.zh));
 }
 
 /** Keep the drafts that pass the checks; the reasons for the rest (reasons only, never the text). */
 export function validateProposal(p, ctx) {
-  const { metricIds, existingQuestions, vocab, glossaryTerms, ticketVocab } = ctx;
+  const { metricIds, existingQuestions, vocab } = ctx;
   const dropped = [];
   const seen = new Set([...existingQuestions].map((q) => q.toLowerCase()));
   const cases = [];
@@ -129,20 +137,7 @@ export function validateProposal(p, ctx) {
     aliases.push({ metric_id: obj(a).metric_id, alias });
     if (aliases.length >= MAX_ALIASES) break;
   }
-  const glossary = [];
-  for (const g of arr(obj(p).glossary).slice(0, MAX_GLOSSARY * 2)) {
-    const term = short(obj(g).term, 40);
-    const definition = short(obj(g).definition, 600);
-    const keywords = arr(obj(g).keywords).map((k) => short(k, 40)).filter(Boolean).slice(0, 8);
-    const all = `${term} ${definition} ${keywords.join(" ")}`;
-    const words = (all.match(/[A-Za-z][A-Za-z0-9-]{2,}/g) ?? []).map((w) => w.toLowerCase());
-    if (!term || glossaryTerms.has(term.toLowerCase())) { dropped.push("glossary: empty or already a term"); continue; }
-    if (definition.length < 40 || BAD_TEXT.test(all)) { dropped.push("glossary: too short or a figure / email / link"); continue; }
-    if (words.some((w) => ticketVocab.has(w) && !vocab.en.has(w))) { dropped.push("glossary: carries a word from a ticket"); continue; }
-    glossary.push({ term, keywords, definition });
-    if (glossary.length >= MAX_GLOSSARY) break;
-  }
-  return { cases, aliases, glossary, dropped };
+  return { cases, aliases, dropped };
 }
 
 /** Exam cases for the kept questions, numbered after the last erp-N case (ids never change). */
@@ -196,15 +191,14 @@ export function minimalEnv(src = process.env, extra = {}) {
 export const PROPOSAL_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["aliases", "cases", "glossary"],
+  required: ["aliases", "cases"],
   properties: {
     aliases: { type: "array", items: { type: "object", additionalProperties: false, required: ["metric_id", "alias", "why"], properties: { metric_id: { type: "string" }, alias: { type: "string" }, why: { type: "string" } } } },
     cases: { type: "array", items: { type: "object", additionalProperties: false, required: ["question", "expect", "metric_id", "why"], properties: { question: { type: "string" }, expect: { type: "string", enum: ["metric", "not_defined"] }, metric_id: { type: ["string", "null"] }, why: { type: "string" } } } },
-    glossary: { type: "array", items: { type: "object", additionalProperties: false, required: ["term", "keywords", "definition", "why"], properties: { term: { type: "string" }, keywords: { type: "array", items: { type: "string" } }, definition: { type: "string" }, why: { type: "string" } } } },
   },
 };
 
-/** The PR body: counts, the kept aliases / questions (registry vocabulary only) and the glossary suggestions. */
+/** The PR body: counts and the kept aliases / questions (registry vocabulary only). */
 export function prBody({ tickets, noGuide, since, model, before, after, oldTotal, total, added, kept, newCases }) {
   const failingNew = Math.max(0, newCases.length - (after - before));
   return [
@@ -216,8 +210,6 @@ export function prBody({ tickets, noGuide, since, model, before, after, oldTotal
     ...kept.aliases.map((a) => `  - \`${a.metric_id}\`: "${a.alias}"`),
     `- New exam questions (backend/mcp/golden/cases.jsonl): ${newCases.length}`,
     ...newCases.map((c) => `  - ${c.id}: "${c.question}" (${c.expect[1].equals ?? "not defined"})`),
-    `- Glossary suggestions (not applied; add to backend/src/services/mcp-howto-glossary.ts if right): ${kept.glossary.length}`,
-    ...kept.glossary.map((g) => `  - **${g.term}** (${g.keywords.join(", ")}): ${g.definition}`),
     "",
     "Nothing from a report is copied here: questions and aliases use registry vocabulary only.",
     "",
@@ -261,7 +253,7 @@ export async function main(env = process.env) {
   try {
     tickets = extractTickets(await getJson(`${hub}/api/v1/sys/tickets?source_kind=mcp_error&since=${encodeURIComponent(since)}`, env.IT_HUB_API_KEY.trim()));
   } catch (e) {
-    summary(`mcp-self-improve: could not read the wrong-answer tickets (${e.message}). Nothing changed.`);
+    summary(`mcp-self-improve: could not read the wrong-answer tickets (${e?.constructor?.name ?? "error"}). Nothing changed.`);
     return 0;
   }
   let noGuide = [];
@@ -269,7 +261,7 @@ export async function main(env = process.env) {
     try {
       noGuide = extractNoGuide(await getJson(`${env.HOUZS_API_URL.trim().replace(/\/+$/, "")}/api/mcp-admin/admin/overview`, env.HOUZS_QUESTION_LOG_TOKEN.trim()));
     } catch (e) {
-      summary(`mcp-self-improve: question log not read (${e.message}); wrong-answer tickets only.`);
+      summary(`mcp-self-improve: question log not read (${e?.constructor?.name ?? "error"}); wrong-answer tickets only.`);
     }
   } else summary("mcp-self-improve: question log not available yet (IT has not issued its read-only token); wrong-answer tickets only.");
   summary(`mcp-self-improve: ${tickets.length} wrong-answer ticket(s), ${noGuide.length} no-guide question(s) since ${since.slice(0, 10)}.`);
@@ -287,8 +279,8 @@ export async function main(env = process.env) {
 
   const prompt = [
     "You improve the Houzs ERP AI connector so it answers people's number questions correctly. Below are its metric registry, how metric_definition routes a question, its glossary terms, and this week's wrong-answer reports and unanswered questions.",
-    "Draft: (1) at most 20 aliases (short phrases people use) for existing metric ids; (2) at most 15 new exam questions for metric_definition, each with what it must return: a metric id, or not_defined (a company KPI Houzs ERP does not register); (3) at most 8 glossary entries (term, keywords, a plain definition) for ERP words people asked about that the glossary lacks.",
-    "Rules: the repository is public. Never copy a name, customer, supplier, person, document number, figure or email from a report. Write exam questions and aliases only with words the registry already uses (English or Chinese); where a name matters write ZZTEST instead. Only use metric ids from the registry. Leave a list empty when you have nothing solid.",
+    "Draft: (1) at most 20 aliases (short phrases people use) for existing metric ids; (2) at most 15 new exam questions for metric_definition, each with what it must return: a metric id, or not_defined (a company KPI Houzs ERP does not register).",
+    "Rules: the repository is public. Never copy a name, customer, supplier, person, document number, figure or email from a report. Write exam questions and aliases only with words the registry already uses (English or Chinese); where a name matters write the bare word ZZTEST instead, with nothing attached. Only use metric ids from the registry. Leave a list empty when you have nothing solid.",
     `METRICS:\n${JSON.stringify(registry.metrics.map((m) => ({ id: m.id, label: m.label, aliases: m.aliases ?? [] })))}`,
     `GLOSSARY TERMS:\n${JSON.stringify([...glossaryTermsOf(glossaryText)])}`,
     `WRONG-ANSWER REPORTS:\n${JSON.stringify(tickets.slice(0, 200))}`,
@@ -320,11 +312,9 @@ export async function main(env = process.env) {
     metricIds: new Set(registry.metrics.map((m) => m.id)),
     existingQuestions: new Set(cases.map((c) => String(c.question ?? obj(c.args).question ?? "")).filter(Boolean)),
     vocab,
-    glossaryTerms: glossaryTermsOf(glossaryText),
-    ticketVocab: ticketWords(tickets),
   });
-  summary(`mcp-self-improve: kept ${kept.cases.length} case(s), ${kept.aliases.length} alias(es), ${kept.glossary.length} glossary suggestion(s); dropped ${kept.dropped.length}.`);
-  if (!kept.cases.length && !kept.aliases.length && !kept.glossary.length) {
+  summary(`mcp-self-improve: kept ${kept.cases.length} case(s), ${kept.aliases.length} alias(es); dropped ${kept.dropped.length}.`);
+  if (!kept.cases.length && !kept.aliases.length) {
     summary("mcp-self-improve: no draft passed the checks. Nothing changed.");
     return 0;
   }

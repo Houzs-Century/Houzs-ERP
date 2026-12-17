@@ -7,14 +7,13 @@ import {
   DEFAULT_MODEL,
   extractNoGuide,
   extractTickets,
-  glossaryTermsOf,
+  zhKnown,
   main,
   minimalEnv,
   missingSecrets,
   modelOf,
   prBody,
   safeText,
-  ticketWords,
   validateProposal,
   vocabulary,
 } from "../scripts/mcp-self-improve.mjs";
@@ -66,8 +65,21 @@ test("a question or alias carries registry / glossary words only: no names, figu
   expect(safeText("ZZTEST", vocab)).toBe(false);
 });
 
-test("validateProposal keeps safe drafts and drops the rest, with reasons only", () => {
-  const tickets = [{ question: "What did Wonderbed Sdn Bhd owe?", ai_value: "1", staff_value: "2", metric_id: "" }];
+test("ZZTEST is a bare word only; names, Chinese names, @mentions, #numbers and markdown links are refused", () => {
+  expect(safeText("sales for zztest this month", vocab)).toBe(true);
+  expect(safeText("sales for ZZTEST-tan-ah-kow this month", vocab)).toBe(false);
+  expect(safeText("sales for ZZTEST_tan this month", vocab)).toBe(false);
+  expect(safeText("sales for ZZTESTName this month", vocab)).toBe(false);
+  expect(safeText("陈大文 销售额", vocab)).toBe(false);
+  expect(safeText("sales for @someone", vocab)).toBe(false);
+  expect(safeText("sales for #12", vocab)).toBe(false);
+  expect(safeText("[sales](x)", vocab)).toBe(false);
+  expect(safeText("sales //", vocab)).toBe(false);
+  expect(zhKnown("毛利率", vocab.zh)).toBe(true);
+  expect(zhKnown("陈大文", vocab.zh)).toBe(false);
+});
+
+test("validateProposal keeps safe drafts and drops the rest, with reasons only; no glossary text is kept", () => {
   const kept = validateProposal(
     {
       cases: [
@@ -77,21 +89,16 @@ test("validateProposal keeps safe drafts and drops the rest, with reasons only",
         { question: "sales this month", expect: "metric", metric_id: "erp.nope" },
         { question: "sales this month", expect: "erp_get", metric_id: null },
       ],
-      aliases: [{ metric_id: "erp.sales.amount_rm", alias: "Sales Amount" }, { metric_id: "erp.nope", alias: "sales" }, { metric_id: "erp.sales.amount_rm", alias: "Wonderbed sales" }],
-      glossary: [
-        { term: "Lorry occupancy", keywords: ["lorry load"], definition: "How full a lorry is on a delivery run, from the delivery orders loaded on it against its capacity." },
-        { term: "SO", keywords: [], definition: "Already a glossary term, so it is dropped before anything else is checked." },
-        { term: "Wonderbed", keywords: [], definition: "A customer name copied from a ticket must never reach the public repository." },
-        { term: "Deposit", keywords: [], definition: "Too short" },
-      ],
+      aliases: [{ metric_id: "erp.sales.amount_rm", alias: "Sales Amount" }, { metric_id: "erp.nope", alias: "sales" }, { metric_id: "erp.sales.amount_rm", alias: "ZZTEST-wonderbed sales" }, { metric_id: "erp.sales.amount_rm", alias: "@team sales" }],
+      glossary: [{ term: "anything", keywords: [], definition: "free text never reaches the repository" }],
     },
-    { metricIds: new Set(ids), existingQuestions: new Set(["What is our customer lifetime value?"]), vocab, glossaryTerms: glossaryTermsOf(glossaryText), ticketVocab: ticketWords(tickets) },
+    { metricIds: new Set(ids), existingQuestions: new Set(["What is our customer lifetime value?"]), vocab },
   );
   expect(kept.cases).toEqual([{ question: "How much did we sell this month?", expect: "metric", metric_id: "erp.sales.amount_rm" }]);
   expect(kept.aliases).toEqual([{ metric_id: "erp.sales.amount_rm", alias: "sales amount" }]);
-  expect(kept.glossary.map((g) => g.term)).toEqual(["Lorry occupancy"]);
-  expect(kept.dropped.length).toBe(9);
-  expect(kept.dropped.join(" ")).not.toMatch(/Wonderbed/);
+  expect(kept).not.toHaveProperty("glossary");
+  expect(kept.dropped.length).toBe(7);
+  expect(kept.dropped.join(" ")).not.toMatch(/Wonderbed|wonderbed|team/);
 });
 
 test("new cases number after the last erp-N, in the exam's own shape", () => {
@@ -117,8 +124,9 @@ test("child processes get no secret; the branch is unique per run; the PR body i
   const env = minimalEnv({ PATH: "/bin", HOME: "/h", ANTHROPIC_API_KEY: "k", IT_HUB_API_KEY: "h", HOUZS_QUESTION_LOG_TOKEN: "t", MCP_SELF_IMPROVE_PR_TOKEN: "p", GH_TOKEN: "g" });
   expect(env).toEqual({ PATH: "/bin", HOME: "/h", HUSKY: "0" });
   expect(branchName("2026-12-17", { GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2" })).toBe("auto/mcp-self-improve-2026-12-17-123-2");
-  const body = prBody({ tickets: 2, noGuide: 0, since: "2026-12-10", model: "claude-sonnet-5-5", before: 190, after: 191, oldTotal: 190, total: 192, added: 1, kept: { aliases: [{ metric_id: "erp.sales.amount_rm", alias: "sales amount" }], glossary: [] }, newCases: buildCases([{ question: "sales this month", expect: "metric", metric_id: "erp.sales.amount_rm" }, { question: "churn rate", expect: "not_defined", metric_id: null }], [{ id: "erp-190" }]) });
+  const body = prBody({ tickets: 2, noGuide: 0, since: "2026-12-10", model: "claude-sonnet-5-5", before: 190, after: 191, oldTotal: 190, total: 192, added: 1, kept: { aliases: [{ metric_id: "erp.sales.amount_rm", alias: "sales amount" }] }, newCases: buildCases([{ question: "sales this month", expect: "metric", metric_id: "erp.sales.amount_rm" }, { question: "churn rate", expect: "not_defined", metric_id: null }], [{ id: "erp-190" }]) });
   expect(body).toMatch(/Never auto-merge/);
+  expect(body).not.toMatch(/[Gg]lossary/);
   expect(body).toMatch(/1 new case\(s\) fail today/);
   expect(body).toMatch(/erp-192: "churn rate" \(not defined\)/);
   expect(body.trim().endsWith("🤖 Generated with [Claude Code](https://claude.com/claude-code)")).toBe(true);
