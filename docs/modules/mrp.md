@@ -98,11 +98,11 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   allocator alike.
 - **Pooled and soft-bound goods go strictly by delivery date** (owner
   2026-12-03): no line keeps a unit from an older order; only hard binding is
-  exempt, and a Houzs order whose customer Delivery Planning already messaged
-  (Delivery Status past "To Send Delivery Date", `lib/contacted-orders.ts`)
-  keeps the READY units it holds (owner 2026-12-04). The date is the line's override when set, else the order's (MRP both
-  companies, stored allocator company 1; 2990's allocator ranks on the order
-  date).
+  exempt, and an order (both companies) Delivery Planning already messaged (Delivery Status past "To Send Delivery Date", `lib/contacted-orders.ts`)
+  keeps the READY units it holds once its queue date is within 5 days. Dated later (D), it ranks at D minus 5 days, first on
+  that day: only an order due before then takes its units (owner 2026-12-17). 2990 sofa sets rank this way but have no outright hold. The queue date is the order's
+  (Delivery Date, else Sales Exemption), in MRP and the stored allocator, both
+  companies; a hand-set line date does not rank.
 - **No Processing Date, no demand** (owner 2026-09-15, BUG-39). A line whose
   SO has no `processing_date` is not in the allocation at all: no stock
   claim, no PO coverage, no shortage, on every consumer. Unlike
