@@ -2,13 +2,12 @@ import { LEAVE_TYPES, type LeaveHalf, type LeaveStatus } from "../../scm/shared/
 
 export type ClaimKind = "MEDICAL_CLAIM" | "DENTAL_CLAIM";
 export type LeaveKind = LeaveStatus | ClaimKind;
-export type LeaveGroup = "Medical" | "Annual" | "Unpaid" | "Other";
 
 /** One row of the leave picker. `value` is what the form sends back. */
 export type LeaveOption = {
   value: string;
   label: string;
-  group: LeaveGroup;
+  group: string;
   kind: LeaveKind;
   half: LeaveHalf | null;
   paid: boolean;
@@ -16,33 +15,79 @@ export type LeaveOption = {
   needsAttachment: boolean;
 };
 
-const CLAIM_LABEL: Record<ClaimKind, string> = { MEDICAL_CLAIM: "Medical Claim Only", DENTAL_CLAIM: "Dental Claim Only" };
-const GROUP_OF: Partial<Record<LeaveStatus, LeaveGroup>> = { MEDICAL_LEAVE: "Medical", ANNUAL_LEAVE: "Annual", EMERGENCY_LEAVE: "Annual", UNPAID_LEAVE: "Unpaid" };
-const NEEDS_ATTACHMENT = new Set<LeaveKind>(["MEDICAL_LEAVE", "MEDICAL_CLAIM", "DENTAL_CLAIM"]);
-const GROUP_ORDER: ReadonlyArray<LeaveGroup> = ["Medical", "Annual", "Unpaid", "Other"];
-const takesHalfDay = (kind: LeaveStatus): boolean => GROUP_OF[kind] === "Annual" || GROUP_OF[kind] === "Unpaid";
-
-const leaveOption = (kind: LeaveStatus, half: LeaveHalf | null): LeaveOption => {
-  const type = LEAVE_TYPES.find((t) => t.value === kind);
-  return {
-    value: half ? `${kind}:${half}` : kind,
-    label: `${type?.label ?? kind}${half ? ` - ${half}` : ""}`,
-    group: GROUP_OF[kind] ?? "Other",
-    kind,
-    half,
-    paid: type?.paid ?? false,
-    claim: false,
-    needsAttachment: NEEDS_ATTACHMENT.has(kind),
-  };
+/** The leave settings in the shape HRIS serves them (Houzs-HRIS docs/erp-leave-settings.md). */
+export type LeaveSettings = {
+  groups: ReadonlyArray<{ key: string; label: string }>;
+  leave_types: ReadonlyArray<{ code: string; name: string; paid: boolean; half_day_allowed: boolean; attachment_required: boolean; group: string; order: number }>;
+  claim_choices: ReadonlyArray<{ code: string; name: string; group: string; receipt_required: boolean }>;
 };
-const claimOption = (kind: ClaimKind): LeaveOption => ({ value: kind, label: CLAIM_LABEL[kind], group: "Medical", kind, half: null, paid: true, claim: true, needsAttachment: true });
 
-/** Every choice in the leave picker, grouped Medical / Annual / Unpaid / Other. */
-export const LEAVE_OPTIONS: ReadonlyArray<LeaveOption> = [
-  ...LEAVE_TYPES.flatMap((t) => [leaveOption(t.value, null), ...(takesHalfDay(t.value) ? [leaveOption(t.value, "AM"), leaveOption(t.value, "PM")] : [])]),
-  claimOption("MEDICAL_CLAIM"),
-  claimOption("DENTAL_CLAIM"),
-].sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));
+/** HRIS code to the ERP status stored on a leave request. The status is behind a database CHECK, so a code missing here cannot be offered. */
+export const HRIS_LEAVE_CODE_TO_STATUS: Readonly<Record<string, LeaveStatus>> = {
+  annual: "ANNUAL_LEAVE",
+  medical: "MEDICAL_LEAVE",
+  hospitalisation: "HOSPITALISATION_LEAVE",
+  compassionate: "COMPASSIONATE_LEAVE",
+  birthday: "BIRTHDAY_LEAVE",
+  emergency: "EMERGENCY_LEAVE",
+  marriage: "MARRIAGE_LEAVE",
+  maternity: "MATERNITY_LEAVE",
+  paternity: "PATERNITY_LEAVE",
+  unpaid: "UNPAID_LEAVE",
+  oil: "OFF_IN_LIEU",
+};
+export const HRIS_CLAIM_CODE_TO_KIND: Readonly<Record<string, ClaimKind>> = { medical: "MEDICAL_CLAIM", dental: "DENTAL_CLAIM" };
+
+const CODE_OF_STATUS = Object.fromEntries(Object.entries(HRIS_LEAVE_CODE_TO_STATUS).map(([code, status]) => [status, code]));
+const BUILTIN_GROUP: Partial<Record<LeaveStatus, string>> = { MEDICAL_LEAVE: "medical", ANNUAL_LEAVE: "annual", EMERGENCY_LEAVE: "annual", UNPAID_LEAVE: "unpaid" };
+const BUILTIN_HALF = new Set<LeaveStatus>(["ANNUAL_LEAVE", "EMERGENCY_LEAVE", "UNPAID_LEAVE"]);
+
+/** The list ERP used before HRIS served it: the fallback when HRIS cannot be read. */
+export const BUILTIN_LEAVE_SETTINGS: LeaveSettings = {
+  groups: [
+    { key: "medical", label: "Medical" },
+    { key: "annual", label: "Annual" },
+    { key: "unpaid", label: "Unpaid" },
+    { key: "other", label: "Other" },
+  ],
+  leave_types: LEAVE_TYPES.map((t, i) => ({
+    code: CODE_OF_STATUS[t.value],
+    name: t.label,
+    paid: t.paid,
+    half_day_allowed: BUILTIN_HALF.has(t.value),
+    attachment_required: t.value === "MEDICAL_LEAVE",
+    group: BUILTIN_GROUP[t.value] ?? "other",
+    order: (i + 1) * 10,
+  })),
+  claim_choices: [
+    { code: "medical", name: "Medical Claim Only", group: "medical", receipt_required: true },
+    { code: "dental", name: "Dental Claim Only", group: "medical", receipt_required: true },
+  ],
+};
+
+/** Every picker choice for a settings list: group by group in the given order, each leave type
+ *  (then its AM and PM when a half day is allowed) by `order`, then the group's claim choices.
+ *  A code ERP has no status for is left out; the caller reports it. */
+export function buildLeaveOptions(settings: LeaveSettings): LeaveOption[] {
+  const out: LeaveOption[] = [];
+  for (const g of settings.groups) {
+    const types = settings.leave_types.filter((t) => t.group === g.key && HRIS_LEAVE_CODE_TO_STATUS[t.code]).sort((a, b) => a.order - b.order);
+    for (const t of types) {
+      const kind = HRIS_LEAVE_CODE_TO_STATUS[t.code];
+      const base = { group: g.label, kind, paid: t.paid, claim: false, needsAttachment: t.attachment_required };
+      out.push({ ...base, value: kind, label: t.name, half: null });
+      if (t.half_day_allowed) for (const half of ["AM", "PM"] as const) out.push({ ...base, value: `${kind}:${half}`, label: `${t.name} - ${half}`, half });
+    }
+    for (const c of settings.claim_choices.filter((x) => x.group === g.key && HRIS_CLAIM_CODE_TO_KIND[x.code])) {
+      const kind = HRIS_CLAIM_CODE_TO_KIND[c.code];
+      out.push({ value: kind, label: c.name, group: g.label, kind, half: null, paid: true, claim: true, needsAttachment: c.receipt_required });
+    }
+  }
+  return out;
+}
+
+/** The built-in picker. */
+export const LEAVE_OPTIONS: ReadonlyArray<LeaveOption> = buildLeaveOptions(BUILTIN_LEAVE_SETTINGS);
 
 export const isClaimKind = (kind: string): kind is ClaimKind => kind === "MEDICAL_CLAIM" || kind === "DENTAL_CLAIM";
 export const leaveOptionValue = (kind: string, half: string | null): string => (half ? `${kind}:${half}` : kind);
@@ -60,8 +105,8 @@ export type LeaveParse =
 /** Validate a leave request and expand it to the inclusive list of ISO dates it
  *  covers. Leave can be filed for a past day, so there is no future-only rule.
  *  A half day and a claim sit on one date; a claim carries its amount. */
-export function parseLeaveRequest(leaveType: string, startDate: string, endDate: string, amountSen: number | null): LeaveParse {
-  const option = LEAVE_OPTIONS.find((o) => o.value === leaveType);
+export function parseLeaveRequest(options: ReadonlyArray<LeaveOption>, leaveType: string, startDate: string, endDate: string, amountSen: number | null): LeaveParse {
+  const option = options.find((o) => o.value === leaveType);
   if (!option) return { ok: false, message: "Pick the kind of leave." };
   if (!YMD.test(startDate) || !YMD.test(endDate)) return { ok: false, message: "Pick the first and last day." };
   if (endDate < startDate) return { ok: false, message: "The last day is before the first day." };
