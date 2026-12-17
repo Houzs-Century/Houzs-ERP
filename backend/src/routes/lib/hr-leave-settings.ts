@@ -90,6 +90,7 @@ export function resetLeaveSettingsCache(): void {
   lastFailure = null;
 }
 
+const currentFailure = (): SettingsFailure => (lastFailure as { failure: SettingsFailure } | null)?.failure ?? "error";
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** The leave picker to use now. HRIS is read at most every five minutes and, after a failure, retried after one: the leave
@@ -106,7 +107,7 @@ export async function loadLeaveOptions(env: Env, nowMs: number, fetchFn: typeof 
       lastFailure = { failure: e instanceof SettingsError ? e.failure : "error", at: nowMs };
     }
   }
-  const failure = lastFailure?.failure ?? "error";
+  const failure = currentFailure();
   if (lastGood) return fromSettings(lastGood.settings, "hris-stale", failure, lastGood.at);
   return fromSettings(BUILTIN_LEAVE_SETTINGS, "builtin", failure, null);
 }

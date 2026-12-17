@@ -23,7 +23,7 @@ export type LeaveSettings = {
 };
 
 /** HRIS code to the ERP status stored on a leave request. The status is behind a database CHECK, so a code missing here cannot be offered. */
-export const HRIS_LEAVE_CODE_TO_STATUS: Readonly<Record<string, LeaveStatus>> = {
+export const HRIS_LEAVE_CODE_TO_STATUS: Readonly<Partial<Record<string, LeaveStatus>>> = {
   annual: "ANNUAL_LEAVE",
   medical: "MEDICAL_LEAVE",
   hospitalisation: "HOSPITALISATION_LEAVE",
@@ -36,7 +36,7 @@ export const HRIS_LEAVE_CODE_TO_STATUS: Readonly<Record<string, LeaveStatus>> = 
   unpaid: "UNPAID_LEAVE",
   oil: "OFF_IN_LIEU",
 };
-export const HRIS_CLAIM_CODE_TO_KIND: Readonly<Record<string, ClaimKind>> = { medical: "MEDICAL_CLAIM", dental: "DENTAL_CLAIM" };
+export const HRIS_CLAIM_CODE_TO_KIND: Readonly<Partial<Record<string, ClaimKind>>> = { medical: "MEDICAL_CLAIM", dental: "DENTAL_CLAIM" };
 
 const CODE_OF_STATUS = Object.fromEntries(Object.entries(HRIS_LEAVE_CODE_TO_STATUS).map(([code, status]) => [status, code]));
 const BUILTIN_GROUP: Partial<Record<LeaveStatus, string>> = { MEDICAL_LEAVE: "medical", ANNUAL_LEAVE: "annual", EMERGENCY_LEAVE: "annual", UNPAID_LEAVE: "unpaid" };
@@ -71,15 +71,17 @@ export const BUILTIN_LEAVE_SETTINGS: LeaveSettings = {
 export function buildLeaveOptions(settings: LeaveSettings): LeaveOption[] {
   const out: LeaveOption[] = [];
   for (const g of settings.groups) {
-    const types = settings.leave_types.filter((t) => t.group === g.key && HRIS_LEAVE_CODE_TO_STATUS[t.code]).sort((a, b) => a.order - b.order);
+    const types = settings.leave_types.filter((t) => t.group === g.key).sort((a, b) => a.order - b.order);
     for (const t of types) {
       const kind = HRIS_LEAVE_CODE_TO_STATUS[t.code];
+      if (!kind) continue;
       const base = { group: g.label, kind, paid: t.paid, claim: false, needsAttachment: t.attachment_required };
       out.push({ ...base, value: kind, label: t.name, half: null });
       if (t.half_day_allowed) for (const half of ["AM", "PM"] as const) out.push({ ...base, value: `${kind}:${half}`, label: `${t.name} - ${half}`, half });
     }
-    for (const c of settings.claim_choices.filter((x) => x.group === g.key && HRIS_CLAIM_CODE_TO_KIND[x.code])) {
+    for (const c of settings.claim_choices.filter((x) => x.group === g.key)) {
       const kind = HRIS_CLAIM_CODE_TO_KIND[c.code];
+      if (!kind) continue;
       out.push({ value: kind, label: c.name, group: g.label, kind, half: null, paid: true, claim: true, needsAttachment: c.receipt_required });
     }
   }
