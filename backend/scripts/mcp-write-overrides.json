@@ -246,11 +246,19 @@
   },
   "PUT /api/pos-admin/events/:projectId": {
    "tier": "never",
-   "reason": "POS event setup: replaces the event's cashiers, items and prices (review 2026-12-15)"
+   "reason": "POS event setup: its cashier list decides who may sign in to the tills with a PIN; cashier PIN logins stay in the ERP"
   },
   "PUT /api/pos-admin/settings/:group": {
-   "tier": "never",
-   "reason": "POS device and receipt settings (review 2026-12-15)"
+   "tier": "high",
+   "reason": "POS receipt, printer and general settings for every till (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "value"
+   ],
+   "types": {
+    "value": "object"
+   },
+   "before": "/api/pos-admin/settings",
+   "review": "pos-settings"
   },
   "PATCH /api/fleet-maintenance/off-road/:windowId/end": {
    "tier": "never",
@@ -473,14 +481,41 @@
    "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)"
   },
   "PUT /api/scm/accounting/forecast": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "high",
+   "reason": "money: the P&L forecast grid (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "months",
+    "suppliers"
+   ],
+   "types": {
+    "months": "object",
+    "suppliers": "object"
+   },
+   "before": "/api/scm/accounting/forecast",
+   "keepMapKeys": {
+    "months": 2,
+    "suppliers": 3
+   }
   },
   "PUT /api/scm/accounting/forecast/performance": {
    "tier": "never",
    "reason": "the handler hard-deletes on this body (a null cell takes the typed figure off): a delete under another name"
   },
   "PUT /api/scm/accounting/reports/cash-flow-forecast/inputs": {
-   "replacesRows": true
+   "replacesRows": true,
+   "tier": "high",
+   "reason": "money: the cash-flow forecast inputs (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "months"
+   ],
+   "types": {
+    "months": "object"
+   },
+   "before": "/api/scm/accounting/reports/cash-flow-forecast/inputs",
+   "keepMapKeys": {
+    "months": 2
+   }
   },
   "PUT /api/scm/accounting/reports/receipts-payments/opening-bills/place": {
    "replacesRows": true,
@@ -775,8 +810,24 @@
    }
   },
   "PUT /api/scm/accounting/opening/accounts": {
-   "tier": "never",
-   "reason": "replaces every opening-balance line people typed, with no reader to check none is dropped (re-review 2026-12-15)"
+   "tier": "high",
+   "reason": "money: re-posts the opening balances (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "lines"
+   ],
+   "types": {
+    "lines": "array"
+   },
+   "before": "/api/scm/accounting/opening",
+   "replacesRows": true,
+   "listKeys": {
+    "lines": {
+     "from": "accounts",
+     "match": {
+      "code": "code"
+     }
+    }
+   }
   },
   "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap-sofa": {
    "tier": "never",
@@ -1834,7 +1885,7 @@
   },
   "PATCH /api/meetings/rooms/:id": {
    "tier": "never",
-   "reason": "replaces the whole room: keys left out reset and every closed date is deleted, and there is no by-id reader to compare against"
+   "reason": "effectively a delete: it replaces the whole room, keys left out reset and every closed date is deleted, and no by-id reader can compare"
   },
   "POST /api/scm/po-amendments": {
    "body": [
@@ -2430,32 +2481,51 @@
    ]
   },
   "POST /api/scm/dead-stock/tags/:dsNo/allocate": {
-   "tier": "never",
-   "reason": "hand allocation of a DS piece to an SO line; may split a set through a stock transfer. Stock binding stays in the ERP"
+   "tier": "high",
+   "reason": "binds a dead-stock piece to a sales order line, and may split a set through a stock transfer (audit of 405e09a34, 2026-12-17)",
+   "types": {
+    "soItemId": "string",
+    "qty": "number",
+    "split": "boolean"
+   }
   },
   "POST /api/scm/dead-stock/tags/:dsNo/condition": {
-   "tier": "never",
-   "reason": "DS piece condition; DAMAGED takes it out of allocation. Stock decisions stay in the ERP"
+   "tier": "normal",
+   "types": {
+    "condition": "string",
+    "note": "string"
+   }
   },
   "POST /api/scm/dead-stock/tags/:dsNo/rack": {
-   "tier": "never",
-   "reason": "moves a DS piece on the rack ledger; warehouse staff do this in the ERP"
+   "tier": "normal",
+   "types": {
+    "rackId": "string|null"
+   }
   },
   "POST /api/scm/dead-stock/tags/:dsNo/release": {
-   "tier": "never",
-   "reason": "releases a hand-allocated DS piece back to dead stock; stock binding stays in the ERP"
+   "tier": "high",
+   "reason": "releases a hand-allocated dead-stock piece (audit of 405e09a34, 2026-12-17)"
   },
   "POST /api/scm/dead-stock/tags/:dsNo/return-to-supplier": {
-   "tier": "never",
-   "reason": "takes the DS number off through a relabel stock transfer for a purchase return; stock moves stay in the ERP"
+   "tier": "high",
+   "reason": "a relabel stock transfer for a purchase return (audit of 405e09a34, 2026-12-17)"
   },
   "POST /api/scm/dead-stock/tags/:dsNo/value": {
-   "tier": "never",
-   "reason": "revalues stock (lot cost plus a valuation movement); money and stock value stay in the ERP"
+   "tier": "high",
+   "reason": "money: revalues stock (lot cost and a valuation movement) (audit of 405e09a34, 2026-12-17)",
+   "types": {
+    "unitCostSen": "number",
+    "reason": "string"
+   }
   },
   "POST /api/scm/dead-stock/tags/printed": {
-   "tier": "never",
-   "reason": "stamps DS stickers as printed; printing happens in the ERP"
+   "tier": "normal",
+   "types": {
+    "dsNos": "array"
+   },
+   "inputLists": [
+    "dsNos"
+   ]
   },
   "POST /api/scm/acc-events/commission/close": {
    "body": [
@@ -7218,6 +7288,15 @@
    },
    "before": "/api/record-reads/order-cost-items/:itemId"
   },
+  "PUT /api/scm/accounting/order-costs/:itemId/no-cost": {
+   "body": [
+    "marked"
+   ],
+   "types": {
+    "marked": "boolean"
+   },
+   "before": "/api/record-reads/order-cost-items/:itemId"
+  },
   "POST /api/assr/:id{[0-9]+}/access": {
    "tier": "never",
    "reason": "grants a person access to a case: access, never through the AI (hard rule, review 2026-12-17)"
@@ -7370,6 +7449,134 @@
     "record_r2_key"
    ],
    "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+  },
+  "POST /api/scm/payment-vouchers/:id/reject": {
+   "tier": "high",
+   "reason": "money: sends a payment voucher back to draft (audit of 405e09a34, 2026-12-17)",
+   "body": [
+    "note"
+   ],
+   "types": {
+    "note": "string"
+   }
+  },
+  "POST /api/scm/payment-vouchers/line-accounts": {
+   "tier": "normal",
+   "body": [
+    "descriptions",
+    "payeeName",
+    "supplierId"
+   ],
+   "types": {
+    "descriptions": "array",
+    "payeeName": "string",
+    "supplierId": "string"
+   },
+   "inputLists": [
+    "descriptions"
+   ]
+  },
+  "POST /api/scm/hr/pos-2990/commission/*": {
+   "tier": "never",
+   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+  },
+  "PUT /api/scm/hr/pos-2990/commission/*": {
+   "tier": "never",
+   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+  },
+  "PATCH /api/scm/hr/pos-2990/commission/*": {
+   "tier": "never",
+   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+  },
+  "POST /api/pos-admin/events/:projectId/push": {
+   "tier": "high",
+   "reason": "bumps the event's POS catalog version inside the ERP, so the tills reload it (audit of 405e09a34, 2026-12-17)",
+   "before": "/api/pos-admin/events"
+  },
+  "POST /api/projects/:id/finance/resync": {
+   "tier": "normal",
+   "reason": "recomputes the project's finance roll-up from the ERP's own rows; nothing is sent out (audit 2026-12-17)"
+  },
+  "POST /api/projects/:id/sales-reports/resync": {
+   "tier": "normal",
+   "reason": "recomputes the project's sales total from its sales reports; nothing is sent out (audit 2026-12-17)"
+  },
+  "POST /api/assr/resync-so/:docNo": {
+   "tier": "normal",
+   "before": "/api/assr/so-cases/:docNo",
+   "reason": "re-reads one sales order from AutoCount into the service-case mirror; nothing is sent out (audit 2026-12-17)"
+  },
+  "POST /api/assr/sync-delivery-orders": {
+   "tier": "normal",
+   "reason": "re-reads delivery orders from AutoCount into the service-case mirror; nothing is sent out (audit 2026-12-17)"
+  },
+  "POST /api/scm/delivery-zones/geoapify-plan": {
+   "tier": "never",
+   "reason": "spends the paid Geoapify route-planning quota (5 plans a day)"
+  },
+  "POST /api/agents/collection/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/config-proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/cs/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/delivery/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/document/findings/resolve": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/feedback": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/gate": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/kill-all": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/kill-scopes": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/of/findings/resolve": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/pause": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/pms/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/procurement/proposals/decide": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/run-now": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/agents/si/findings/resolve": {
+   "tier": "never",
+   "reason": "AI automation stays with Super Admin in the app: an AI does not steer, pause, run or teach the ERP's other AI agents"
+  },
+  "POST /api/projects/import/csv": {
+   "tier": "never",
+   "reason": "a CSV file import: its body is the file, not fields the AI can send or a person can review (audit 2026-12-17)"
   }
  }
 }
