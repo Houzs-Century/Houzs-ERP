@@ -20,6 +20,7 @@ import {
   MAIL_ATTACH_MAX_COUNT,
   MAIL_ATTACH_MAX_TOTAL_BYTES,
 } from "./mail-attachments";
+import { skippedAttachmentNote, type SkippedAttachment } from "./mail-skipped-attachments";
 import {
   pickMailAttachments,
   attachmentPayload,
@@ -107,6 +108,7 @@ type MailMessage = {
   createdAt: string;
   deliveryStatus?: DeliveryStatus;
   attachments?: MailAttachment[];
+  skippedAttachments?: SkippedAttachment[];
   acks?: AckState[];
   ackRequestId?: string | null;
   sentByName?: string;
@@ -781,6 +783,11 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
                             ))}
                           </div>
                         </div>
+                      )}
+                      {skippedAttachmentNote(m.skippedAttachments) && (
+                        <p className="mt-3 border-t border-border/60 pt-2 text-[11.5px] text-warning-text" data-testid="skipped-attachments-note">
+                          {skippedAttachmentNote(m.skippedAttachments)}
+                        </p>
                       )}
                       <MessageAcks acks={m.acks} ackRequestId={m.ackRequestId} onAcked={reload} />
                     </div>
