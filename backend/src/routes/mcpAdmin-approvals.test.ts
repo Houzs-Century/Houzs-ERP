@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { Hono } from "hono";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
 import { runApprovedRow, type InnerCaller } from "./mcp";
@@ -9,9 +9,6 @@ import type { PendingAction } from "../services/mcp-store";
 const NOW = Date.parse("2026-12-17T08:00:00Z");
 const later = new Date(NOW + 3600_000).toISOString();
 const earlier = new Date(NOW - 3600_000).toISOString();
-
-beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
-afterAll(() => { vi.useRealTimers(); });
 
 const payload = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({
@@ -98,6 +95,9 @@ function appAs(user: Record<string, unknown>, sessionOrigin: string | undefined,
 const person = { id: 9, name: "ZZTEST Staff", email: "zztest@houzs.test", permissions: [], permissions_set: new Set<string>() };
 
 describe("GET /me/approvals/list", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it("own staff login only: a view-as or AI-token session reads nothing", async () => {
     const seen: Seen[] = [];
     expect((await appAs({ ...person, impersonator: { id: 1 } }, undefined, [], seen)("/me/approvals/list")).status).toBe(403);
