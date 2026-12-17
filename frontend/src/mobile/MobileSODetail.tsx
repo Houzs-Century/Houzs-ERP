@@ -1022,7 +1022,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               )}
               <OrderMoneyPanel docNo={docNo} onOpenNewOrder={(copyFrom, picks) => onConvert?.({ copyFrom, picks })} />
             </div>
-            <MobileSoDeliveryIssues docNo={docNo} />
+            <MobileSoDeliveryIssues docNo={docNo} nav={flowNav} />
             <div className="mx-3 my-3"><ConsignmentSourceCard kind="so" id={docNo} /></div>
             <div className="mx-3 my-3"><LoanerOutCard docNo={docNo} /></div>
 

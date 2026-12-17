@@ -23,7 +23,10 @@
      • the department switch lives in the URL;
      • a figure holding an estimate (owner 2026-12-02: 像hookka这样) is shaded and says so on
        hover, on every view, and its lines say what the estimate is; on orders a month with no
-       commission bill keyed yet stands in at its orders' Event Commission (2026-12-08). */
+       commission bill keyed yet stands in at its orders' Event Commission (2026-12-08);
+     • on orders the booth setup of a company selling at fairs is each fair's, in the month it
+       starts (owner 2026-12-16): said in the note, on hover where a fair has no cost yet, and
+       line by line behind the figure. */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -67,7 +70,7 @@ const LINES: Record<string, ReturnType<typeof reply>> = {
 };
 fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
   if (init?.method === 'PUT') return { ok: true };
-  if (path === '/acc-events/departments/plan') return fixture.plan;
+  if (path.startsWith('/acc-events/departments/plan?dbasis=')) return { ...fixture.plan, showrooms: null };
   if (path.startsWith('/acc-events/departments/lines?')) return LINES[new URLSearchParams(path.split('?')[1]).get('keys') ?? ''] ?? reply([]);
   if (path.startsWith('/acc-events/departments/all?dbasis=actual&')) return fixture.allActual;
   if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return fixture.all;
@@ -388,9 +391,9 @@ describe("an older server's reply, while a deploy finishes", () => {
 describe('departmentChoices', () => {
   test("All, the company's own departments, Setup & dismantle after Logistics; nothing but All before the plan", () => {
     expect(departmentChoices(undefined).map((c) => c.value)).toEqual(['all']);
-    expect(departmentChoices(fixture.plan as DepartmentPlan).map((c) => `${c.value}:${c.kind}`))
+    expect(departmentChoices({ ...fixture.plan, showrooms: null } as DepartmentPlan).map((c) => `${c.value}:${c.kind}`))
       .toEqual(['all:all', 'exhibition:dept', 'operation:operation', 'logistics:logistics', 'setupDismantle:setupDismantle', 'ga:ga']);
-    expect(departmentChoices({ departments: [{ key: 'showroom', label: 'Showroom', view: 'dept' }, { key: 'ga', label: 'G&A', view: 'ga' }], selling: 'showroom', branches: [] })
+    expect(departmentChoices({ departments: [{ key: 'showroom', label: 'Showroom', view: 'dept' }, { key: 'ga', label: 'G&A', view: 'ga' }], selling: 'showroom', branches: [], showrooms: null })
       .map((c) => `${c.value}:${c.kind}`)).toEqual(['all:all', 'showroom:dept', 'ga:ga']);
   });
 });
@@ -546,8 +549,8 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
       if (path.startsWith('/acc-events/departments/lines?') && path.includes('keys=900-B003')) {
         return { ...reply([{ id: 'standin:2026-10', month: '2026-10', day: null, accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: null, text: LINE, dept: 'exhibition', team: null, sen: 450_000, source: 'stand_in' }]), releaseEstimate: null };
       }
-      if (path.startsWith('/acc-events/departments/dept?d=exhibition&')) return { ...fixture.exhibition, estimated: BOOTH_OCT, commissionStandIn: standIn };
-      if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return { ...fixture.all, estimated: { exhibition: BOOTH_OCT, total: BOOTH_OCT }, commissionStandIn: standIn };
+      if (path.startsWith('/acc-events/departments/dept?d=exhibition&')) return { ...fixture.exhibition, estimated: BOOTH_OCT, commissionBills: true, commissionStandIn: standIn };
+      if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return { ...fixture.all, estimated: { exhibition: BOOTH_OCT, total: BOOTH_OCT }, commissionBills: true, commissionStandIn: standIn };
       return before(path, init);
     });
     try {
@@ -555,6 +558,7 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
       const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
       const booth = shaded(rowOf(table, 'BOOTH SET UP'));
       expect(booth.map((td) => td.getAttribute('title'))).toEqual([STOOD_IN, STOOD_IN]);
+      expect(screen.getByText(/by journal date, its commission at the month's commission bills \(.*an estimate\) and merchandise at its rate in place of the terminal charges\./)).toBeTruthy();
       fireEvent.click(within(booth[1]!).getByRole('button', { name: '4,500.00' }));
       const panel = await screen.findByRole('region', { name: 'Lines of 900-B003 · BOOTH SET UP' });
       expect(await within(panel).findByText(LINE)).toBeTruthy();
@@ -563,29 +567,75 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
       draw('&dbasis=performance');
       const all = await screen.findByRole('table', { name: ALL });
       expect(shaded(rowOf(all, 'BOOTH SET UP')).map((td) => td.getAttribute('title'))).toEqual([STOOD_IN]);
+      expect(screen.getByText(/by product group, its commission at the month's commission bills .* and merchandise at its rate in place of the terminal charges; every other figure as booked, nothing spread\./)).toBeTruthy();
     } finally {
       fetchMock.mockImplementation(before);
     }
   });
 
+  test("owner 2026-12-16 (booth set up 可能要拿project overview的): on orders, each fair's Setup in the month it starts — in the note, on hover, on All, line by line", async () => {
+    const FAIR_EST = "Includes an estimate, not posted: a fair with no setup cost recorded yet counts at its typed Forecast, else at the last same fair's amount (Oct 2026: 4,500.00).";
+    const NOTE = "its booth setup at Project Overview's Setup, each fair in the month it starts (one with no cost recorded yet at its typed Forecast, else at the last same fair's amount, an estimate)";
+    const fair = (id: number, day: string, text: string, sen: number, source: string): Entry =>
+      ({ id: `fair:${id}`, month: day.slice(0, 7), day, accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: null, text, dept: 'exhibition', team: null, sen, source });
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/acc-events/departments/lines?') && path.includes('keys=900-B003')) {
+        return { ...reply([
+          fair(1, '2026-10-02', 'FAIR ONE', 100_000, 'fair'), fair(2, '2026-10-09', 'FAIR TWO', 200_000, 'fair_forecast'), fair(3, '2026-10-16', 'FAIR THREE', 130_000, 'fair_last_event'),
+          ledger('g99', '2026-10-20', '900-B003', 'BOOTH SET UP', 'SIGNBOARD, NO FAIR', 'exhibition', 20_000),
+        ]), releaseEstimate: null };
+      }
+      if (path.startsWith('/acc-events/departments/dept?d=exhibition&')) return { ...fixture.exhibition, estimated: BOOTH_OCT, boothSetup: { code: '900-B003' } };
+      if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return { ...fixture.all, estimated: { exhibition: BOOTH_OCT, total: BOOTH_OCT }, boothSetup: { code: '900-B003' } };
+      return before(path, init);
+    });
+    try {
+      const shown = draw('&dbasis=performance&dv=exhibition&dm=months');
+      const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+      const booth = shaded(rowOf(table, 'BOOTH SET UP'));
+      expect(booth.map((td) => td.getAttribute('title'))).toEqual([FAIR_EST, FAIR_EST]);
+      const note = screen.getByText(/Shaded figures are estimates/).textContent!;
+      expect(note).toContain(`merchandise at its rate in place of the terminal charges and ${NOTE}.`);
+      expect(note).toContain('Nothing is spread: every other amount counts in the month it is booked');
+      fireEvent.click(within(booth[1]!).getByRole('button', { name: '4,500.00' }));
+      const panel = await screen.findByRole('region', { name: 'Lines of 900-B003 · BOOTH SET UP' });
+      const said = async (text: string) => (await within(panel).findByText(text)).closest('tr')!.textContent;
+      expect(await said('FAIR ONE')).toContain("Project Overview's Setup, in the month the fair starts");
+      expect(await said('FAIR TWO')).toContain('Estimate: its typed Forecast, no setup cost recorded yet');
+      expect(await said('FAIR THREE')).toContain("Estimate: the last same fair's amount, no setup cost recorded yet");
+      expect(await said('SIGNBOARD, NO FAIR')).not.toContain('Setup');
+      shown.unmount();
+      draw('&dbasis=performance');
+      const all = await screen.findByRole('table', { name: ALL });
+      expect(shaded(rowOf(all, 'BOOTH SET UP')).map((td) => td.getAttribute('title'))).toEqual([FAIR_EST]);
+      expect(screen.getByText(/every other figure as booked, nothing spread\./).textContent).toContain(NOTE);
+    } finally {
+      fetchMock.mockImplementation(before);
+    }
+  });
+
+  const inColumns = (of: Record<string, Record<string, number>>) => (column: string) => of[column] ?? {};
+  const NOV_DEC = { '2026-11': 2_000, '2026-12': 3_000 };
+
   test('owner 2026-12-08: a Total over two months standing in names both', () => {
-    expect(standInCells({ '2026-11': 2_000, '2026-12': 3_000 }, ['T', '2026-12'], (k) => (k === 'T' ? ['2026-11', '2026-12'] : [k]))).toEqual({
+    expect(standInCells(['T', '2026-12'], inColumns({ T: NOV_DEC, '2026-12': { '2026-12': 3_000 } }))).toEqual({
       T: "Includes an estimate, not posted: no commission bill is keyed for Nov 2026 and Dec 2026 yet, so the orders' Event Commission amounts stand in (Nov 2026: 20.00; Dec 2026: 30.00).",
       '2026-12': "Includes an estimate, not posted: no commission bill is keyed for Dec 2026 yet, so the orders' Event Commission amounts stand in (Dec 2026: 30.00).",
     });
-    expect(standInCells(undefined, ['T'], () => ['2026-11'])).toBeUndefined();
+    expect(standInCells(['T'], inColumns({ T: { '2026-11': 0 } }))).toBeUndefined();
   });
 
   test('a Total over two estimated months names each', () => {
-    expect(estimateCells({ '2026-11': 2_000, '2026-12': 3_000 }, ['T', '2026-11', '2026-10'], (k) => (k === 'T' ? ['2026-10', '2026-11', '2026-12'] : [k]), null)).toEqual({
+    expect(estimateCells(['T', '2026-11', '2026-10'], inColumns({ T: { '2026-10': 0, ...NOV_DEC }, '2026-11': { '2026-11': 2_000 }, '2026-10': { '2026-10': 0 } }), null)).toEqual({
       T: "Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Nov 2026: 20.00, Oct 2026's amount; Dec 2026: 30.00, Nov 2026's amount).",
       '2026-11': "Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Nov 2026: 20.00, Oct 2026's amount).",
     });
-    expect(estimateCells(undefined, ['T'], () => ['2026-11'], null)).toBeUndefined();
+    expect(estimateCells(['T'], inColumns({}), null)).toBeUndefined();
   });
 
   test('owner 2026-12-07 (只显示估算): the commission release names the months standing in up to each column', () => {
-    expect(estimateCells({ '2026-11': 2_000, '2026-12': 3_000 }, ['T', '2026-11'], (k) => (k === 'T' ? ['2026-11', '2026-12'] : [k]), ['2026-11', '2026-12'])).toEqual({
+    expect(estimateCells(['T', '2026-11'], inColumns({ T: NOV_DEC, '2026-11': { '2026-11': 2_000 } }), ['2026-11', '2026-12'])).toEqual({
       T: 'Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far, orders of Nov 2026 and Dec 2026 at their Event Commission amounts while no commission bill is keyed for them (Nov 2026: 20.00; Dec 2026: 30.00).',
       '2026-11': 'Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far, orders of Nov 2026 at their Event Commission amounts while no commission bill is keyed for them (Nov 2026: 20.00).',
     });

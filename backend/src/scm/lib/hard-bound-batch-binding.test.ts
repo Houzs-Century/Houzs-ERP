@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { bindHardBoundBatches, batchColumnTarget, freeBatchKey, migratedReceiptsOf, type BindLine, type BatchLot, type MigratedReceiptRow } from './hard-bound-batch-binding';
+import { bindHardBoundBatches, batchColumnTarget, heldUnits, holdsSupply, isDeadSoLine, splitHeldOpen, freeBatchKey, migratedReceiptsOf, type BindLine, type BatchLot, type MigratedReceiptRow } from './hard-bound-batch-binding';
 
 const line = (id: string, over: Partial<BindLine> = {}): BindLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2026-12-01', itemCode: 'BF', variantKey: 'fabriccode=red', warehouseId: 'W1',
-  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, migratedQty: 0, migratedBatch: null, ...over,
+  need: 1, ownBatches: [], currentBatch: null, heldQty: 0, poQty: 0, migratedQty: 0, migratedBatch: null, ownPoOnly: false, freeNeedsDs: false, ...over,
 });
 const lot = (batchNo: string, qty: number, over: Partial<BatchLot> = {}): BatchLot => ({
   warehouseId: 'W1', itemCode: 'BF', variantKey: 'fabriccode=red', batchNo, qty, receivedAt: '2026-10-01', ...over,
@@ -90,6 +90,13 @@ describe('soft binding: stock-ins with no PO are pooled', () => {
   test('an un-batched adjustment lot with the line variant binds it, column null', () => {
     const out = bindHardBoundBatches({ lines: [line('a')], lots: [lot('', 1, { batchNo: null })], freeCap: new Map(), poBatches: new Set() });
     expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: null, via: 'free' });
+  });
+  test('Houzs dining (ownPoOnly) takes no pooled lot, only its own batch (owner 2026-12-16)', () => {
+    const out = bindHardBoundBatches({
+      lines: [line('d', { need: 2, ownBatches: ['PO-OWN'], ownPoOnly: true })],
+      lots: [lot('', 5, { batchNo: null }), lot('PO-OWN', 1)], freeCap: new Map(), poBatches: new Set(['PO-OWN']),
+    });
+    expect(out.get('d')).toEqual({ qtyReady: 1, batchNo: 'PO-OWN', via: 'own' });
   });
   test('the same lot with a blank variant does not', () => {
     const out = bindHardBoundBatches({ lines: [line('a', { variantKey: '' })], lots: [lot('', 1, { batchNo: null, variantKey: '' })], freeCap: new Map(), poBatches: new Set() });
@@ -203,5 +210,26 @@ describe('migratedReceiptsOf', () => {
       row({ soItemId: 'L9' }),
     ], vk);
     expect(out.size).toBe(0);
+  });
+});
+
+describe('holdsSupply: the one "free supply" rule (owner 2026-12-16)', () => {
+  test('only a cancelled line or a CANCELLED / CLOSED order is dead; a finished order holds what it still needs; DRAFT is live', () => {
+    expect(isDeadSoLine(true, 'IN_PRODUCTION')).toBe(true);
+    for (const st of ['CANCELLED', 'CLOSED', 'closed']) expect(isDeadSoLine(false, st)).toBe(true);
+    for (const st of ['DELIVERED', 'SHIPPED', 'INVOICED', 'DRAFT', 'IN_PRODUCTION']) expect(isDeadSoLine(false, st)).toBe(false);
+    expect(heldUnits(true, 3, 1)).toBe(1);
+    expect(heldUnits(true, 3, 0)).toBe(0);
+  });
+  test('splitHeldOpen: open PO entries, earliest first, keep up to the need; the rest is free', () => {
+    const open = [{ qtyLeft: 2 }, { qtyLeft: 1 }];
+    expect(splitHeldOpen(open, 2).map((x) => [x.held, x.free])).toEqual([[2, 0], [0, 1]]);
+    expect(splitHeldOpen(open, 0).map((x) => [x.held, x.free])).toEqual([[0, 2], [0, 1]]);
+  });
+  test('a live line holds its variant, not another; an unknown holder holds', () => {
+    expect(holdsSupply({ dead: false, variantKey: 'fabriccode=red' }, 'fabriccode=RED')).toBe(true);
+    expect(holdsSupply({ dead: false, variantKey: 'fabriccode=red' }, 'fabriccode=blue')).toBe(false);
+    expect(holdsSupply({ dead: true, variantKey: 'fabriccode=red' }, 'fabriccode=red')).toBe(false);
+    expect(holdsSupply(undefined, 'fabriccode=red')).toBe(true);
   });
 });

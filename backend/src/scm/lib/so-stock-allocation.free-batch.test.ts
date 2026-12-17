@@ -137,13 +137,27 @@ const world = (o: Opts = {}) => {
 const line = (sb: any, id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
 
 describe('rule A: a cancelled order\'s received batch is free and a live hard-bound line binds it', () => {
-  test('SO-B, same item + variant and no PO of its own, is READY on the freed batch', async () => {
+  test('SO-B, same item + variant and no PO of its own, waits while the freed unit has no DS number (owner 2026-12-16)', async () => {
     const sb = world();
+    const res = await recomputeSoStockAllocation(sb);
+    expect(res.ok).toBe(true);
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
+    expect(line(sb, 'line-B').allocated_batch_no).toBeNull();
+  });
+
+  test('once the freed unit gets a DS number, SO-B binds it automatically (owner 2026-12-16)', async () => {
+    const sb = world({ lots: [lot('HC-DS001', RED)] });
     const res = await recomputeSoStockAllocation(sb);
     expect(res.ok).toBe(true);
     expect(line(sb, 'line-B').stock_status).toBe('READY');
     expect(line(sb, 'line-B').stock_qty_ready).toBe(1);
-    expect(line(sb, 'line-B').allocated_batch_no).toBe('HC-PO-1');
+    expect(line(sb, 'line-B').allocated_batch_no).toBe('HC-DS001');
+  });
+
+  test('a DS piece in another warehouse is not bound', async () => {
+    const sb = world({ lots: [lot('HC-DS001', RED, SHOWROOM)] });
+    await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
   });
 
   test('a different variant does not bind it', async () => {
@@ -153,15 +167,16 @@ describe('rule A: a cancelled order\'s received batch is free and a live hard-bo
     expect(line(sb, 'line-B').allocated_batch_no).toBeNull();
   });
 
-  test('one freed unit serves one line: the earlier delivery date wins', async () => {
+  test('one DS piece serves one line: the queue-first (earlier delivery date) wins', async () => {
     const sb = world({
+      lots: [lot('HC-DS001', RED)],
       extraOrders: [{ doc_no: 'SO-C', status: 'CONFIRMED', created_at: '2026-10-05T00:00:00Z', customer_delivery_date: '2026-11-20', company_id: 1, processing_date: '2026-10-06' }],
       extraLines: [{ id: 'line-C', doc_no: 'SO-C', item_code: CODE, item_group: 'bedframe', variants: RED, qty: 1, warehouse_id: WH,
         stock_status: 'PENDING', stock_qty_ready: 0, cancelled: false, allocated_batch_no: null, company_id: 1, so: { status: 'CONFIRMED' }, po_items: [] }],
     });
     await recomputeSoStockAllocation(sb);
     expect(line(sb, 'line-C').stock_status).toBe('READY');
-    expect(line(sb, 'line-C').allocated_batch_no).toBe('HC-PO-1');
+    expect(line(sb, 'line-C').allocated_batch_no).toBe('HC-DS001');
     expect(line(sb, 'line-B').stock_status).toBe('PENDING');
   });
 
@@ -208,11 +223,11 @@ describe('rule 7: a spec change after receipt', () => {
     expect(line(sb, 'line-B').stock_status).toBe('PENDING');
   });
 
-  test('but it may bind a freed batch of the new spec', async () => {
-    const sb = world({ ownPoOfB: true, bVariants: BLUE, lots: [lot('HC-PO-2', RED), lot('HC-PO-1', BLUE)] });
+  test('but it may bind a DS piece of the new spec', async () => {
+    const sb = world({ ownPoOfB: true, bVariants: BLUE, lots: [lot('HC-PO-2', RED), lot('HC-DS001', BLUE)] });
     await recomputeSoStockAllocation(sb);
     expect(line(sb, 'line-B').stock_status).toBe('READY');
-    expect(line(sb, 'line-B').allocated_batch_no).toBe('HC-PO-1');
+    expect(line(sb, 'line-B').allocated_batch_no).toBe('HC-DS001');
   });
 });
 
@@ -257,12 +272,19 @@ const stockPo = (sb: any, batch: string, opts: { slicedTo?: string } = {}) => {
 };
 
 describe('soft binding: a stock PO received for stock serves a live line of the same variant', () => {
-  test('stock PO bedframe with variant V, live line V with no PO: READY, allocated_batch_no = that PO', async () => {
+  test('stock PO bedframe with variant V received, no DS number yet: the live V line is NOT READY (owner 2026-12-16)', async () => {
     const sb = world({ lots: [lot('HC-PO-STK', RED)] });
     stockPo(sb, 'HC-PO-STK');
     await recomputeSoStockAllocation(sb);
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
+  });
+
+  test('the same stock PO unit given a DS number: READY, allocated_batch_no = the DS number', async () => {
+    const sb = world({ lots: [lot('HC-DS002', RED)] });
+    stockPo(sb, 'HC-PO-STK');
+    await recomputeSoStockAllocation(sb);
     expect(line(sb, 'line-B').stock_status).toBe('READY');
-    expect(line(sb, 'line-B').allocated_batch_no).toBe('HC-PO-STK');
+    expect(line(sb, 'line-B').allocated_batch_no).toBe('HC-DS002');
   });
 
   test('blank variant on the lot: NOT READY', async () => {
@@ -296,8 +318,8 @@ describe('soft binding: a stock PO received for stock serves a live line of the 
     expect(line(sb, 'line-B').stock_status).toBe('PENDING');
   });
 
-  test('a line with its own PO keeps its own batch; stock is used only for the remainder', async () => {
-    const sb = world({ ownPoOfB: true, lots: [lot('HC-PO-2', RED), lot('HC-PO-STK', RED)] });
+  test('a line with its own PO keeps its own batch; DS stock is used only for the remainder', async () => {
+    const sb = world({ ownPoOfB: true, lots: [lot('HC-PO-2', RED), lot('HC-DS002', RED)] });
     line(sb, 'line-B').qty = 2;
     stockPo(sb, 'HC-PO-STK');
     await recomputeSoStockAllocation(sb);
@@ -316,11 +338,10 @@ describe('soft binding: a stock PO received for stock serves a live line of the 
 
 describe('soft binding: a stock-in with no PO (adjustment, stock take) is pooled', () => {
   const noPoLot = (v: Row): Row => ({ ...lot('x', v), id: 'lot-adj', batch_no: null });
-  test('an adjustment lot with variant V lights a live line with V; the column stays null', async () => {
+  test('an adjustment lot with variant V and no DS number does not light a live line (owner 2026-12-16)', async () => {
     const sb = world({ lots: [noPoLot(RED)] });
     await recomputeSoStockAllocation(sb);
-    expect(line(sb, 'line-B').stock_status).toBe('READY');
-    expect(line(sb, 'line-B').allocated_batch_no).toBeNull();
+    expect(line(sb, 'line-B').stock_status).toBe('PENDING');
   });
   test('the same lot with a blank variant does not', async () => {
     const sb = world({ bVariants: {}, lots: [noPoLot({})] });

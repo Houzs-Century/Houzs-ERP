@@ -68,7 +68,7 @@ export function FillVariantDialog({ piece, onClose }: { piece: DeadPiece; onClos
             {piece.warehouseCode} · {pieceNumberLabel(piece)} · {piece.qty} pcs at {fmtSen(piece.unitCostSen)}. Saves one stock adjustment: the pieces leave the blank variant and come back in the variant you pick, at the same cost.
           </p>
           {axis.maint ? (
-            <VariantAxisFields itemGroup={itemGroup} variants={variants} maint={axis.maint} fabrics={axis.fabrics} specialsPools={axis.specialsPools} onChange={setVariants} />
+            <VariantAxisFields itemGroup={itemGroup} variants={variants} maint={axis.maint} fabrics={axis.fabrics} specialsPools={axis.specialsPools} onChange={setVariants} trailing={null} />
           ) : <p>Loading the variant options...</p>}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)', alignItems: 'end' }}>
             <label className={fieldStyles.field}>

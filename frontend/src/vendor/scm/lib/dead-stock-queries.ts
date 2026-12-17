@@ -16,6 +16,8 @@ export type DsTag = {
   setSeq: number; setSize: number; setCodes: string[];
   /** Bulk DS (owner 2026-12-16): one number carrying `qty` pieces; orders take part of it. */
   bulk: boolean; qty: number; matchedQty: number; freeQty: number;
+  /** Houzs: a free DS piece binds by queue on its own (owner 2026-12-16), so no inline Allocate. */
+  dsFirst: boolean;
 };
 
 export const DS_CONDITIONS = ['GOOD', 'MINOR_DEFECT', 'DAMAGED'] as const;
@@ -33,6 +35,8 @@ export type DeadPiece = {
   key: string; warehouseId: string; warehouseCode: string; itemCode: string; variantKey: string; productName: string | null; category: string | null;
   batchNo: string | null; qty: number; unitCostSen: number | null; receivedAt: string | null; idleDays: number | null;
   racks: string[]; consignment: boolean; acOpening: boolean; noVariant: boolean;
+  /** Houzs: free stock binds to an order only once it has a DS number (owner 2026-12-16). */
+  dsFirst: boolean;
   why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
 };
 
@@ -47,7 +51,8 @@ export type DeadWhy = { cause: string; docs: WhyDoc[] };
 export type WantedLine = { soItemId: string; soDocNo: string; warehouseId: string | null; deliveryDate: string | null; qty: number };
 export type DeadPiecesResult = { pieces: DeadPiece[]; ds: Record<string, { why: DeadWhy[]; wanted: WantedLine[] }> };
 
-const DS_KEY = ['dead-stock'] as const;
+/** Query key root of every Dead & Extra Stock read: invalidate it after a write that numbers or moves pieces. */
+export const DS_KEY = ['dead-stock'] as const;
 
 /** Every DS number of the company, or one document's (`docId`). */
 export function useDsTags(docId: string | null) {

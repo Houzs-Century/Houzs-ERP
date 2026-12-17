@@ -167,7 +167,7 @@ function explainError(args: Record<string, unknown>): HowtoOutcome {
   const pasted = str(args.text);
   if (!pasted) return { result: text("Paste the error message text (exactly as the ERP shows it).", true), status: 400, note: "", target: "explain_error" };
   const hits = matchErrors(pasted);
-  if (!hits.length) return answer({ matched: false, message: "This message is not in the error guide yet. Read it to the person in plain words, and if it blocks them ask them to send a screenshot to IT Support." }, redactQuestion(pasted), NO_GUIDE_NOTE);
+  if (!hits.length) return answer({ matched: false, message: "This message is not in the error guide yet. Read it to the person in plain words, and if it blocks them ask them to send a screenshot to IT Support.", alsoTry: "If the problem is that a number the AI gave disagrees with the number the person sees in the ERP, call report_wrong_answer {question, mcp_value, staff_value}: it files an IT ticket with both numbers." }, redactQuestion(pasted), NO_GUIDE_NOTE);
   return answer({ errors: hits.map(({ id, module, meaning, cause, fix }) => ({ id, module, meaning, cause, fix })) }, `explain_error ${hits.map((e) => e.id).join(",")}`);
 }
 

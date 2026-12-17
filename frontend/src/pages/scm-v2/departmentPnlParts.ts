@@ -1,9 +1,8 @@
 
 import { monthEnd } from '../../lib/dateRangePresets';
-import type { DeptBasis } from '../../vendor/scm/lib/department-queries';
+import type { BoothSetup, ChargeRates, DeptBasis } from '../../vendor/scm/lib/department-queries';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
-import type { GridColumn } from './reports/FinanceGrid';
-import { ESTIMATE_META } from './reports/pnlEstimates';
+import { BOOTH_ESTIMATE_META, ESTIMATE_META } from './reports/pnlEstimates';
 import { monthName } from './reports/statementColumns';
 
 export type Mode = 'single' | 'months';
@@ -31,12 +30,16 @@ export const BASIS_WORDS: Record<DeptBasis, { name: string; sales: string }> = {
 /** The months as their columns stand: the newest leftmost, as the company P&L shows them (owner 2026-12-07). */
 export const newestFirst = (months: readonly string[]): string[] => [...months].sort((a, b) => b.localeCompare(a));
 
-/** Whole range = a Total; By month = a Total, then one column per month, the newest first. */
-export function monthColumns(months: readonly string[], mode: Mode, showPct: boolean): GridColumn[] {
-  const total: GridColumn = { key: 'T', label: 'Total', sub: spanText(months), kind: 'money', width: showPct ? 172 : 130, total: true, edge: mode === 'months' };
-  return mode === 'single' ? [total] : [total, ...newestFirst(months).map((m) => ({ key: m, label: short(m), kind: 'money' as const, width: showPct ? 172 : 120 }))];
-}
-/** A column's months: the Total's every month, a month's its own. */
-export const scopeOf = (months: readonly string[]) => (key: string): string[] => (key === 'T' ? [...months] : [key]);
-/** An exported sheet that names the estimates it holds (owner 2026-12-02). */
-export const withEstimateMeta = (sheet: ReportSheet, estimates: boolean): ReportSheet => (estimates ? { ...sheet, meta: [...sheet.meta, ESTIMATE_META] } : sheet);
+/** An exported sheet that names the estimates it holds (owner 2026-12-02). `booth`: its booth setup is each fair's. */
+export const withEstimateMeta = (sheet: ReportSheet, estimates: boolean, booth: boolean): ReportSheet =>
+  (estimates ? { ...sheet, meta: [...sheet.meta, booth ? BOOTH_ESTIMATE_META : ESTIMATE_META] } : sheet);
+/** What Performance counts at another figure than the booked one, as the note under the table says it: the
+    commission at its bills, merchandise at its rate, the booth setup at each fair's. Empty for a company that has none. */
+export const notAsBooked = (p: { commissionBills: boolean; rates: ChargeRates; boothSetup: BoothSetup | null }): string => {
+  const words = [
+    p.commissionBills ? "its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate)" : '',
+    p.rates.merchandiseBp > 0 ? 'merchandise at its rate in place of the terminal charges' : '',
+    p.boothSetup ? "its booth setup at Project Overview's Setup, each fair in the month it starts (one with no cost recorded yet at its typed Forecast, else at the last same fair's amount, an estimate)" : '',
+  ].filter((w) => w !== '');
+  return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+};

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupSofaSets, assignGroups, exportMatrix, rowQty } from './DeadExtraStock';
+import { groupSofaSets, assignGroups, exportMatrix, rowQty, rackChangePlan, shownCatTabs } from './DeadExtraStock';
 import { groupByDsNo } from '../../../mobile/MobileDeadStock';
 import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-stock-why-label';
 import { fillVariantLines } from './FillVariantDialog';
@@ -8,16 +8,32 @@ import { isDsBatch, pieceNumberLabel, type DeadPiece, type DsTag } from '../../.
 
 const piece = (over: Partial<DeadPiece>): DeadPiece => ({
   key: 'k', warehouseId: 'W1', warehouseCode: 'BALAKONG', itemCode: 'CODY-(Q)', variantKey: '', productName: 'Cody', category: 'BEDFRAME',
-  batchNo: 'HC-PO-1', qty: 1, unitCostSen: 45000, receivedAt: null, idleDays: 120, racks: ['L8.2'], consignment: false, acOpening: false, noVariant: false,
+  batchNo: 'HC-PO-1', qty: 1, unitCostSen: 45000, receivedAt: null, idleDays: 120, racks: ['L8.2'], consignment: false, acOpening: false, noVariant: false, dsFirst: true,
   why: [], firstSeen: null, wanted: [], ...over,
 });
 
 describe('Dead & Extra Stock', () => {
+  it('keeps every category tab while loading, then hides empty ones except the open tab', () => {
+    const tabs = [{ value: 'sofa', n: 0 }, { value: 'bedframe', n: 0 }, { value: 'mattress', n: 3 }];
+    expect(shownCatTabs(tabs, 'bedframe', true).map((t) => t.value)).toEqual(['sofa', 'bedframe', 'mattress']);
+    expect(shownCatTabs(tabs, 'bedframe', false).map((t) => t.value)).toEqual(['bedframe', 'mattress']);
+  });
+
   it('numbers ticked pieces with one same-warehouse transfer per warehouse', () => {
     const g = assignGroups([piece({ key: 'a' }), piece({ key: 'b', warehouseId: 'W2' }), piece({ key: 'c', qty: 2 })], (k) => (k === 'a' ? 'rack-1' : null));
     expect(g.map((x) => x.warehouseId)).toEqual(['W1', 'W2']);
     expect(g[0]!.items).toHaveLength(2);
     expect(g[0]!.items[0]).toMatchObject({ giveDs: true, batchNo: 'HC-PO-1', rackId: 'rack-1', qty: 1 });
+  });
+
+  it('Change rack takes ticked pieces with no DS number too: they get one in the same save, costless ones are left out', () => {
+    const tag = { dsNo: 'HC-DS001', setSeq: 1, warehouseId: 'W1', warehouseCode: 'BALAKONG', onHand: 1 } as unknown as DsTag;
+    const shipped = { dsNo: 'HC-DS002', setSeq: 1, warehouseId: 'W1', warehouseCode: 'BALAKONG', onHand: 0 } as unknown as DsTag;
+    const plan = rackChangePlan([tag, shipped], [piece({ key: 'a' }), piece({ key: 'b', warehouseId: 'W2', warehouseCode: 'PENANG' }), piece({ key: 'c', unitCostSen: 0 })]);
+    expect(plan.count).toBe(3);
+    expect(plan.noCost).toBe(1);
+    expect(plan.warehouses.map((w) => [w.warehouseCode, w.dsNos, w.pieces.map((p) => p.key)])).toEqual([['BALAKONG', ['HC-DS001'], ['a']], ['PENANG', [], ['b']]]);
+    expect(rackChangePlan([], []).count).toBe(0);
   });
 
   it('exports the rows on screen with values in ringgit', () => {

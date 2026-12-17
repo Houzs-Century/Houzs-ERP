@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@2990s/design-system';
+import { useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../../components/Layout';
 import { DataTable } from '../../../components/DataTable';
 import type { Column, DataTableChildRow } from '../../../components/dataTableTypes';
@@ -13,7 +14,7 @@ import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-s
 import { useCreateStockTransfer } from '../../../vendor/scm/lib/stock-queries';
 import { authedFetch } from '../../../vendor/scm/lib/authed-fetch';
 import { todayMyt } from '../../../vendor/scm/lib/dates';
-import { useDeadPieces, useDsTags, useDsChangeRack, fmtSen, fmtCount, pieceNumberLabel, conditionLabel, type DeadPiece, type DsTag, type DeadWhy } from '../../../vendor/scm/lib/dead-stock-queries';
+import { useDeadPieces, useDsTags, useDsChangeRack, DS_KEY, fmtSen, fmtCount, pieceNumberLabel, conditionLabel, type DeadPiece, type DsTag, type DeadWhy } from '../../../vendor/scm/lib/dead-stock-queries';
 import { writeLineExportFile, type LineExportMatrix } from '../../../components/dataTableLineExport';
 import { useDsPrint } from '../../../vendor/scm/lib/ds-print';
 import { mrpViews, rowBelongsToView } from '../mrp-views';
@@ -109,6 +110,23 @@ export function assignGroups(pieces: readonly DeadPiece[], rackOf: (key: string)
   });
 }
 
+/** PURE. The Change rack plan: one rack pick per warehouse, covering the ticked DS pieces on hand and
+ *  the ticked pieces with no DS number yet, which get their DS number in the same save (owner 2026-12-16).
+ *  A piece with no cost cannot be numbered, so it is counted apart. */
+export function rackChangePlan(dsRows: readonly DsTag[], pieces: readonly DeadPiece[]) {
+  const moveDs = dsRows.filter((t) => t.onHand > 0 && t.warehouseId);
+  const giveDs = pieces.filter((p) => (p.unitCostSen ?? 0) > 0);
+  const codeOf = new Map<string, string>();
+  for (const t of moveDs) codeOf.set(t.warehouseId as string, t.warehouseCode ?? 'Warehouse');
+  for (const p of giveDs) if (!codeOf.has(p.warehouseId)) codeOf.set(p.warehouseId, p.warehouseCode);
+  const warehouses = [...codeOf].map(([warehouseId, warehouseCode]) => ({
+    warehouseId, warehouseCode,
+    dsNos: moveDs.filter((t) => t.warehouseId === warehouseId).map((t) => t.dsNo),
+    pieces: giveDs.filter((p) => p.warehouseId === warehouseId),
+  }));
+  return { moveDs, giveDs, noCost: pieces.length - giveDs.length, warehouses, count: moveDs.length + giveDs.length };
+}
+
 /** PURE. The rows on screen as a spreadsheet, values in ringgit. */
 export function exportMatrix(rows: readonly DeadRow[], whyOf: (r: DeadRow) => string): LineExportMatrix {
   return {
@@ -125,6 +143,11 @@ export function exportMatrix(rows: readonly DeadRow[], whyOf: (r: DeadRow) => st
 
 const muted = 'block truncate text-[11px] leading-tight text-ink-muted';
 const oneLine = 'block truncate';
+
+/** PURE. Category tabs to paint: every tab while the data is still loading (a 0 there is not known yet), then only tabs with pieces plus the open one. */
+export function shownCatTabs<T extends { value: string; n: number }>(tabs: readonly T[], cat: string, loading: boolean): T[] {
+  return tabs.filter((t) => loading || t.n > 0 || t.value === cat);
+}
 
 /** Dead & Extra Stock (owner 2026-12-15): every dead piece, numbered or not, in one table. */
 export function DeadExtraStock() {
@@ -160,6 +183,7 @@ export function DeadExtraStock() {
   const [fill, setFill] = useState<DeadPiece | null>(null);
   const [shown, setShown] = useState<Row[] | null>(null);
   const changeRack = useDsChangeRack();
+  const qc = useQueryClient();
 
   const all: DeadRow[] = useMemo(() => [
     ...(piecesQ.data?.pieces ?? []).map((p): DeadRow => ({ kind: 'piece', p })),
@@ -215,9 +239,10 @@ export function DeadExtraStock() {
   const rows = groupSofaSets(leafRows);
 
   const pcs = (rs: readonly DeadRow[]) => rs.reduce((n, r) => n + oneQty(r), 0);
+  const loading = piecesQ.isLoading || tagsQ.isLoading;
   const catTabs = [
     { value: 'all', label: 'All', n: pcs(searched) },
-    ...views.map((v) => ({ value: v.value, label: v.label, n: pcs(searched.filter((r) => rowBelongsToView(v, rowCategory(r)))) })).filter((t) => t.n > 0 || t.value === cat),
+    ...shownCatTabs(views.map((v) => ({ value: v.value, label: v.label, n: pcs(searched.filter((r) => rowBelongsToView(v, rowCategory(r)))) })), cat, loading),
   ];
   const none = catRows.filter((r) => r.kind === 'piece');
   const free = catRows.filter((r) => r.kind === 'ds' && r.t.status === 'FREE');
@@ -262,30 +287,56 @@ export function DeadExtraStock() {
       const tags = (await Promise.all(made.map((id) => authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(id)}`).then((r) => r.tags)))).flat();
       void dsPrint.print(tags);
     } catch (e) {
-      void notify({ title: 'DS numbers were not given', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
+      void notify({ title: made.length ? 'Some DS numbers were not given' : 'DS numbers were not given', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     } finally {
       setAssigning(false);
+      if (made.length) {
+        setAssignOpen(null);
+        setTicked(new Set());
+        await qc.invalidateQueries({ queryKey: DS_KEY });
+      }
     }
   };
 
-  const movable = tickedDsRows.filter((t) => t.onHand > 0 && t.warehouseId);
-  const rackGroups = [...new Set(movable.map((t) => t.warehouseId as string))];
+  const rackPlan = rackChangePlan(tickedDsRows, tickedPieceRows);
+  const rackReady = rackPlan.warehouses.some((w) => bulkRack[w.warehouseId]);
   const saveBulkRack = async () => {
     setMovingRacks(true);
-    const failed: string[] = [];
-    for (const t of movable) {
+    const made: string[] = [];
+    const errors: string[] = [];
+    for (const g of assignGroups(rackPlan.giveDs.filter((p) => bulkRack[p.warehouseId]), (k) => bulkRack[rackPlan.giveDs.find((p) => p.key === k)?.warehouseId ?? ''] ?? null)) {
+      try {
+        // eslint-disable-next-line no-await-in-loop -- one transfer per warehouse, in order, each numbering its own pieces once
+        const res = await createTransfer.mutateAsync({
+          fromWarehouseId: g.warehouseId, toWarehouseId: g.warehouseId, transferDate: todayMyt(), needsDelivery: false,
+          notes: 'DS numbers and rack from Dead & Extra Stock', items: g.items,
+        });
+        made.push(res.id);
+      } catch (e) {
+        errors.push(`DS numbers in ${rackPlan.warehouses.find((w) => w.warehouseId === g.warehouseId)?.warehouseCode ?? 'a warehouse'}: ${e instanceof Error ? e.message : 'not given'}`);
+      }
+    }
+    const failedDs: string[] = [];
+    for (const t of rackPlan.moveDs) {
       const to = bulkRack[t.warehouseId as string] ?? null;
       if (!to || to === t.rackId) continue;
       try {
         // eslint-disable-next-line no-await-in-loop -- one rack move per piece, in order, each written to the rack ledger
         await changeRack.mutateAsync({ dsNo: t.dsNo, seq: t.setSeq, rackId: to });
       } catch {
-        failed.push(t.dsNo);
+        failedDs.push(t.dsNo);
       }
     }
+    if (failedDs.length) errors.push(`Rack not changed: ${failedDs.join(', ')}`);
+    await qc.invalidateQueries({ queryKey: DS_KEY });
     setMovingRacks(false);
-    if (failed.length) { void notify({ title: 'Some racks were not changed', body: failed.join(', '), tone: 'error' }); return; }
+    setTicked(new Set());
     setRackOpen(false);
+    if (made.length) {
+      const tags = (await Promise.all(made.map((id) => authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(id)}`).then((r) => r.tags)))).flat();
+      void dsPrint.print(tags);
+    }
+    if (errors.length) void notify({ title: 'Some lines were not saved', body: `${errors.join('\n')}\nEverything else was saved. Tick the rest again and retry.`, tone: 'error' });
   };
   const whyText = (r: DeadRow) => whyTooltip(extraOf(r).why).replace(/\n/g, '; ');
   const exportView = () => void writeLineExportFile(exportMatrix((shown ?? rows).flatMap(leaves), whyText), 'Dead stock', `dead-extra-stock-${todayMyt()}.xlsx`,
@@ -335,6 +386,7 @@ export function DeadExtraStock() {
       <span className="block leading-tight" title={w.map((x) => x.soDocNo).join(', ')}>
         <span className={`${oneLine} text-[11px] font-bold text-orange-700`}>WANTED</span>
         <span className={`${oneLine} font-mono text-[11px]`}>{w[0]!.soDocNo}{w.length > 1 ? ` +${w.length - 1}` : ''}{elsewhere ? ` (${whCode(w[0]!.warehouseId) ?? 'other wh'})` : ''}</span>
+        {f.kind === 'piece' && f.p.dsFirst && !elsewhere && <span className={`${oneLine} text-[10.5px] text-ink-muted`}>Give a DS number first</span>}
       </span>
     );
   };
@@ -470,7 +522,7 @@ export function DeadExtraStock() {
         {catTabs.map((t) => (
           <button key={t.value} type="button" role="tab" aria-selected={cat === t.value} className={tabCls(cat === t.value)} onClick={() => setParam('cat', t.value)}>
             {t.label}
-            <span className={`rounded-full px-1.5 text-[10.5px] font-semibold ${cat === t.value ? 'bg-primary-soft text-primary' : 'bg-bg text-ink-muted'}`}>{fmtCount(t.n)}</span>
+            <span className={`rounded-full px-1.5 text-[10.5px] font-semibold ${cat === t.value ? 'bg-primary-soft text-primary' : 'bg-bg text-ink-muted'}`}>{loading ? '...' : fmtCount(t.n)}</span>
           </button>
         ))}
       </div>
@@ -479,8 +531,8 @@ export function DeadExtraStock() {
         {kpis.map(([k, v, sub]) => (
           <div key={k} className={styles.card} style={{ padding: 'var(--space-3)', minWidth: 0 }}>
             <div style={{ fontSize: 'var(--fs-11)', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--fg-muted)' }}>{k}</div>
-            <div style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{v}</div>
-            {sub && <div style={{ fontSize: 'var(--fs-12, 12px)', color: 'var(--fg-muted)' }}>{sub}</div>}
+            <div style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{loading ? 'Loading...' : v}</div>
+            {sub && !loading && <div style={{ fontSize: 'var(--fs-12, 12px)', color: 'var(--fg-muted)' }}>{sub}</div>}
           </div>
         ))}
       </div>
@@ -524,8 +576,8 @@ export function DeadExtraStock() {
         expandable={{ childRows, rowKey: (r) => (r.kind === 'set' ? rowKey(r) : '') }}
         toolbarExtra={(
           <>
-            <Button variant="ghost" size="sm" disabled={!movable.length} onClick={() => { setBulkRack({}); setRackOpen(true); }}>
-              Change rack{movable.length ? ` (${movable.length})` : ''}
+            <Button variant="ghost" size="sm" disabled={!rackPlan.count} onClick={() => { setBulkRack({}); setRackOpen(true); }}>
+              Change rack{rackPlan.count ? ` (${rackPlan.count})` : ''}
             </Button>
             <Button variant="ghost" size="sm" disabled={!tickedDsRows.length || dsPrint.busy} onClick={() => void dsPrint.print(tickedDsRows)}>
               Print stickers{tickedDsRows.length ? ` (${tickedDsRows.length})` : ''}
@@ -537,21 +589,27 @@ export function DeadExtraStock() {
       {fill && <FillVariantDialog piece={fill} onClose={() => setFill(null)} />}
 
       {rackOpen && (
-        <CenteredModal title={`Change rack of ${movable.length} DS piece${movable.length === 1 ? '' : 's'}`} onClose={() => setRackOpen(false)} width="min(560px, 100%)">
-          <p style={{ margin: 0, fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>Pick the new rack per warehouse. Each move is written to the rack ledger.</p>
-          {rackGroups.map((wh) => {
-            const ts = movable.filter((t) => t.warehouseId === wh);
-            return (
-              <div key={wh} style={{ display: 'grid', gap: 4 }}>
-                <strong>{ts[0]?.warehouseCode ?? 'Warehouse'}: {ts.map((t) => t.dsNo).join(', ')}</strong>
-                <LineRackSelect warehouseId={wh} value={bulkRack[wh] ?? null} onChange={(id) => setBulkRack((m) => ({ ...m, [wh]: id }))} ariaLabel={`New rack in ${ts[0]?.warehouseCode ?? 'warehouse'}`} />
-              </div>
-            );
-          })}
+        <CenteredModal title={`Change rack of ${rackPlan.count} line${rackPlan.count === 1 ? '' : 's'}`} onClose={() => setRackOpen(false)} width="min(560px, 100%)">
+          <p style={{ margin: 0, fontSize: 'var(--fs-13)', color: 'var(--fg-muted)' }}>
+            Pick the new rack per warehouse. A warehouse with no rack picked is left as it is. Each move is written to the rack ledger.
+            {rackPlan.giveDs.length > 0 && ` ${rackPlan.giveDs.length} line${rackPlan.giveDs.length === 1 ? ' has' : 's have'} no DS number yet: saving gives ${rackPlan.giveDs.length === 1 ? 'it one' : 'them one'} and prints the stickers.`}
+          </p>
+          {rackPlan.noCost > 0 && (
+            <p style={{ margin: 0, fontSize: 'var(--fs-13)', color: 'var(--warning-text)', fontWeight: 600 }}>
+              {rackPlan.noCost} ticked line{rackPlan.noCost === 1 ? ' has' : 's have'} no cost and {rackPlan.noCost === 1 ? 'is' : 'are'} left out. Set a value first.
+            </p>
+          )}
+          {rackPlan.warehouses.map((w) => (
+            <div key={w.warehouseId} style={{ display: 'grid', gap: 4 }}>
+              <strong>{w.warehouseCode}: {[...w.dsNos, ...w.pieces.map((p) => `${p.itemCode} (new DS)`)].join(', ')}</strong>
+              <LineRackSelect warehouseId={w.warehouseId} value={bulkRack[w.warehouseId] ?? null} onChange={(id) => setBulkRack((m) => ({ ...m, [w.warehouseId]: id }))} ariaLabel={`New rack in ${w.warehouseCode}`} />
+              {!bulkRack[w.warehouseId] && <span style={{ fontSize: 'var(--fs-12)', color: 'var(--fg-muted)' }}>Not saved: no rack picked{w.pieces.length ? ', so no DS number either' : ''}.</span>}
+            </div>
+          ))}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
             <Button variant="ghost" size="md" onClick={() => setRackOpen(false)}>Cancel</Button>
-            <Button variant="primary" size="md" disabled={movingRacks || !Object.values(bulkRack).some(Boolean)} onClick={() => void saveBulkRack()}>
-              {movingRacks ? 'Moving...' : 'Save racks'}
+            <Button variant="primary" size="md" disabled={movingRacks || !rackReady} onClick={() => void saveBulkRack()}>
+              {movingRacks ? 'Saving...' : 'Save racks'}
             </Button>
           </div>
         </CenteredModal>

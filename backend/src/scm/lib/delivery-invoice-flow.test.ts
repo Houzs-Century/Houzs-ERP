@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  doReadyDay, flowActiveOn, flowSwitchedOn, orderReadyToInvoice, planOrderInvoice,
+  doReadyDay, flowActiveOn, flowSwitchedOn, leftToFinance, linesToBill, orderReadyToInvoice, planOrderInvoice,
   type DoForInvoice, type SoLineForInvoice,
 } from './delivery-invoice-flow';
 
@@ -139,5 +139,38 @@ describe('the plan for one order', () => {
       doLines: [{ doId: 'do-1', soItemId: 'a', qty: 1 }], returnLines: [],
     });
     expect(plan).toEqual({ invoice: false, why: 'nothing_new' });
+  });
+});
+
+describe('the lines an invoice is for', () => {
+  it('are the priced live lines, or every live line of an order free throughout', () => {
+    expect(linesToBill([line('a', 100), line('gift', 0), line('x', 50, 1, true), line('none', 50, 0)]).map((l) => l.id)).toEqual(['a']);
+    expect(linesToBill([line('swap', 0), line('leg', 0)]).map((l) => l.id)).toEqual(['swap', 'leg']);
+  });
+});
+
+describe('an invoice someone cancelled', () => {
+  const d = (countedAt: string | null, cancelledAt: string | null, bringsPriced = true) => ({ countedAt, cancelledAt, bringsPriced });
+  const at = (day: number): string => `2026-12-${day}T03:00:00Z`;
+
+  it('stays with Finance while the goods were not delivered again', () => {
+    expect(leftToFinance([d(at(18), at(19))])).toBe(true);
+    expect(leftToFinance([d(at(18), null)])).toBe(false);
+    expect(leftToFinance([d(at(20), at(19))])).toBe(false);
+  });
+
+  it('reads a cancel with no delivery time, or at the same moment, as after the delivery', () => {
+    expect(leftToFinance([d(null, at(19))])).toBe(true);
+    expect(leftToFinance([d(at(19), at(19))])).toBe(true);
+  });
+
+  it('compares moments, not their spelling', () => {
+    expect(leftToFinance([d('2026-12-20T07:00:00+08:00', '2026-12-19T23:30:00+00:00')])).toBe(true);
+  });
+
+  it('comes back only with a delivery that brings a priced line', () => {
+    expect(leftToFinance([d(at(18), at(19)), d(at(20), null)])).toBe(false);
+    expect(leftToFinance([d(at(18), at(19)), d(at(20), null, false)])).toBe(true);
+    expect(leftToFinance([d(at(18), at(19)), d(at(18), at(19))])).toBe(true);
   });
 });

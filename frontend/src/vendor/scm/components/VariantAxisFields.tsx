@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { activeOptions, maintPickerValues, REQUIRED_VARIANT_AXES_BY_CATEGORY } from '@2990s/shared';
 import { byText } from '../lib/sort-options';
@@ -67,9 +67,9 @@ export function variantComplete(itemGroup: string, variants: Record<string, unkn
   return axes.every((a) => String(variants[a.key] ?? '').trim() !== '');
 }
 
-/** The sofa / bedframe variant axes in the sales order form's order, and Special Orders open, the inputs the stock adjustment form uses. */
+/** The sofa / bedframe variant axes in the sales order form's order, then Special Orders, collapsed until opened (owner 2026-12-16). `trailing` fills the grid's next cell. */
 export function VariantAxisFields({
-  itemGroup, variants, maint, fabrics, specialsPools, onChange,
+  itemGroup, variants, maint, fabrics, specialsPools, onChange, trailing,
 }: {
   itemGroup: string;
   variants: Record<string, unknown>;
@@ -77,8 +77,9 @@ export function VariantAxisFields({
   fabrics: FabricLite[];
   specialsPools: { bedframe: SpecialAddonRow[]; sofa: SpecialAddonRow[] };
   onChange: (next: Record<string, unknown>) => void;
+  trailing: ReactNode;
 }) {
-  const [specialsOpen, setSpecialsOpen] = useState(true);
+  const [specialsOpen, setSpecialsOpen] = useState(false);
   const val = (k: string) => String(variants[k] ?? '');
   const set = (key: string, value: string) => {
     const next: Record<string, unknown> = { ...variants, [key]: value };
@@ -93,15 +94,17 @@ export function VariantAxisFields({
           <VariantSelect label="Gap" placeholder="Select…" options={maintPickerValues(maint.gaps, val('gap')).map((g) => ({ value: g, priceSen: 0 }))} value={val('gap')} onChange={(v) => set('gap', v)} />
           <VariantSelect label="Divan Height" placeholder="Select…" options={activeOptions(maint.divanHeights, val('divanHeight'))} value={val('divanHeight')} onChange={(v) => set('divanHeight', v)} />
           <VariantSelect label="Leg Height" placeholder="Select…" options={activeOptions(maint.legHeights, val('legHeight'))} value={val('legHeight')} onChange={(v) => set('legHeight', v)} />
+          {trailing}
         </div>
       ) : (
         <div className={styles.formGrid4}>
           <FabricSelect fabrics={fabrics} value={val('fabricCode')} onChange={(v) => set('fabricCode', v)} />
           <VariantSelect label="Seat Size" placeholder="Select…" options={maintPickerValues(maint.sofaSizes, val('seatHeight')).map((s) => ({ value: s, priceSen: 0 }))} value={val('seatHeight')} onChange={(v) => set('seatHeight', v)} />
           <VariantSelect label="Leg Height" placeholder="Select…" options={activeOptions(maint.sofaLegHeights, val('legHeight'))} value={val('legHeight')} onChange={(v) => set('legHeight', v)} />
+          {trailing}
         </div>
       )}
-      <div style={{ marginTop: 'var(--space-3)' }}>
+      <div style={{ marginTop: 'var(--space-2)' }}>
         <SpecialOrders options={itemGroup === 'bedframe' ? specialsPools.bedframe : specialsPools.sofa} variants={variants}
           onPatch={(patch) => onChange({ ...variants, ...patch })} showPrices={false} open={specialsOpen} onToggle={() => setSpecialsOpen((o) => !o)} />
       </div>

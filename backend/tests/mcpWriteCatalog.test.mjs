@@ -149,7 +149,7 @@ describe("newLists only where the handler inserts and prunes nothing (re-review 
     expect(declared.length).toBeGreaterThan(10);
     const reviewed = JSON.parse(fs.readFileSync(path.join(backendRoot, "scripts", "mcp-write-overrides.json"), "utf8")).routes;
     for (const x of declared) expect([x.inserts, x.prunes && !reviewed[`${x.method} ${x.path}`]?.prunesReviewed], `${x.method} ${x.path}`).toEqual([true, false]);
-    expect(Object.entries(reviewed).filter(([, v]) => v.prunesReviewed).map(([k]) => k).sort()).toEqual(["POST /api/scm/mfg-purchase-orders/from-sos", "POST /api/scm/mfg-sales-orders/:docNo/items"]);
+    expect(Object.entries(reviewed).filter(([, v]) => v.prunesReviewed).map(([k]) => k).sort()).toEqual(["POST /api/scm/mfg-purchase-orders/from-sos", "POST /api/scm/mfg-sales-orders", "POST /api/scm/mfg-sales-orders/:docNo/items"]);
     const reviewedRemoves = {
       "POST /api/scm/pwp-codes/reserve": "releases the caller's own surplus reserved codes",
       "POST /api/scm/mfg-sales-orders": "releases the caller's own reserved promo codes for the cart",
@@ -157,7 +157,6 @@ describe("newLists only where the handler inserts and prunes nothing (re-review 
       "POST /api/scm/accounting/previous-payments/undo": "an undo (reversal), high",
       "POST /api/scm/lorry-routes/day": "recomputes derived day routes and drops the stale computed ones",
       "POST /api/scm/purchase-invoices/from-consignment-sold": "drops billing marks whose invoice was cancelled",
-      "POST /api/users/invite": "the sales-rep sync archives a rep only when the user leaves Sales",
     };
     const removing = rows.filter((y) => y.tier !== "never" && y.method === "POST" && !y.path.includes(":") && y.removes).map((y) => `${y.method} ${y.path}`);
     expect(removing.sort()).toEqual(Object.keys(reviewedRemoves).sort());

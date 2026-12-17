@@ -61,6 +61,7 @@ const NEVER_PATH = [
   [/\/(webhook|webhooks|cron|internal)(\/|$)/, "webhook, cron or internal route"],
   [/\/impersonate(\/|$)/, "log in as another person: creates a sign-in session"],
   [/\/(reset-password|resend-invite|require-password-change|invite|invitations)(\/|$)/, "account invitation or password"],
+  [/\/threepl-logins(\/|$)/, "a 3PL company's sign-in: invitation, password link or access"],
   [/\/totp(\/|$)/, "two-factor sign-in"],
   [/\/(tokens?|api-keys?|scan-token|share-token)(\/|$)/, "creates or changes an access token"],
   [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: binary files are a separate track"],
@@ -519,7 +520,7 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   const hard = hardNever(out);
   if (hard) {

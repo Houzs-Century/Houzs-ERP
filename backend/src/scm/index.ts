@@ -145,6 +145,7 @@ import { deliveryResidenceRules } from "./routes/delivery-residence-rules";
 import { deliveryAmendReasons } from "./routes/delivery-amend-reasons";
 import { deliveryProblems } from "./routes/delivery-problems";
 import { threeplCompanies } from "./routes/threepl-companies";
+import { threeplLogins } from "./routes/threepl-logins";
 import { savedLocations } from "./routes/saved-locations";
 import { deliveryZones } from "./routes/delivery-zones";
 import { deliveryRateCards } from "./routes/delivery-rate-cards";
@@ -628,6 +629,8 @@ scm.use("/delivery-problems/*", scmAreaGuard("scm.sales.delivery", {
 scm.route("/delivery-problems", deliveryProblems);
 scm.use("/threepl-companies/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/threepl-companies", threeplCompanies);
+scm.use("/threepl-logins/*", scmAreaGuard("scm.transportation.drivers"));
+scm.route("/threepl-logins", threeplLogins);
 
 scm.use("/saved-locations/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/saved-locations", savedLocations);

@@ -5,7 +5,7 @@ import type { DeadPiece } from '../../../vendor/scm/lib/dead-stock-queries';
 const piece = (o: Partial<DeadPiece>): DeadPiece => ({
   key: o.key ?? Math.random().toString(36), warehouseId: 'w1', warehouseCode: 'KL WAREHOUSE', itemCode: 'X', variantKey: '', productName: null,
   category: 'SOFA', batchNo: null, qty: 1, unitCostSen: 10000, receivedAt: null, idleDays: null, racks: [], consignment: false,
-  acOpening: false, noVariant: false, why: [], firstSeen: null, wanted: [], ...o,
+  acOpening: false, noVariant: false, dsFirst: true, why: [], firstSeen: null, wanted: [], ...o,
 });
 
 describe('planAssign', () => {

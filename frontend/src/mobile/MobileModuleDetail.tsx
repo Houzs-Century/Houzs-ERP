@@ -7,6 +7,7 @@ import { ConsignmentSoAction } from "../vendor/scm/components/ConsignmentSoActio
 import type { LoanerSourceKind } from "../lib/consignmentToSo";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { siCreditNotesSen, siDepositAppliedSen, siOutstandingSen } from "../vendor/scm/lib/si-outstanding";
+import { siCancelPrompt } from "../vendor/scm/lib/sales-invoice-cancel";
 import { offersRecordPayment, piPaymentHint } from "./doc-payment";
 import { visibleFields, canOperateDeliveryOrders, canOperateSalesInvoices, canPostGoodsReceipts, canAcknowledgeTransfers } from "../auth/salesAccess";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -618,7 +619,7 @@ const DOC_MODULES: Record<string, DocMap> = {
       ["Inspected", dmy(h.inspected_at)],
       ["Refunded", dmy(h.refunded_at)],
       ["Ref No.", firstOf(h.ref)],
-      ["Credit note", returnCreditLabel(h.credit_note_state) || "—"],
+      ["Credit note", [returnCreditLabel(h.credit_note_state), returnCreditLeftText(h.credit_note_state, h.credit_notes_cancelled)].filter(Boolean).join(". ") || "—"],
     ],
     stats: (h) => [
       ["Total", money(h.local_total_sen), "var(--ink)"],
@@ -964,16 +965,17 @@ function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate
 
     case "sales-invoices": {
       const path = `/sales-invoices/${enc}/status`;
+      const cancelSi = { ...cancel(path, "invoice"), confirm: siCancelPrompt(s(header?.invoice_number) || null) };
       if (st === "DRAFT") {
         out.push({ key: "confirm", label: "Confirm Invoice", variant: "solid", request: { path, method: "PATCH", body: { status: "SENT" } } });
-        out.push(cancel(path, "invoice"));
+        out.push(cancelSi);
         return out;
       }
       if (st === "CANCELLED") {
         out.push({ key: "reopen", label: "Reopen", variant: "outline", request: { path, method: "PATCH", body: { status: "SENT" } } });
         return out;
       }
-      out.push(cancel(path, "invoice"));
+      out.push(cancelSi);
       return out;
     }
 
@@ -1459,7 +1461,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
         )}
         {!!id && filesKind && <div style={{ marginTop: 13 }}><FlowDocFilesCard kind={filesKind} docId={id} status={s(header?.status) || null} /></div>}
       </div>
-      {moduleKey === "delivery-orders-mfg" && id && <MobileDoDeliveryIssues doId={id} />}
+      {moduleKey === "delivery-orders-mfg" && id && <MobileDoDeliveryIssues doId={id} nav={flowNav} />}
       {moduleKey === "delivery-orders-mfg" && id && <div className="mx-3 my-3"><ConsignmentSourceCard kind="do" id={id} /></div>}
       {(moduleKey === "consignment-notes" || moduleKey === "consignment-orders") && id && (
         <div className="mx-3 my-3 flex flex-col gap-3">
@@ -1708,5 +1710,5 @@ import { MobileCollectedOnOrder } from "./MobileCollectedOnOrder";
 import { MobileDoDeliveryIssues } from "./DeliveryIssueForm";
 import { DoEarlierPodAttempts } from "../components/scm-v2/DoEarlierPodAttempts";
 import { poDriftMode } from "../vendor/scm/lib/po-drift";
-import { returnCreditLabel } from "../vendor/scm/lib/return-credit-state";
+import { returnCreditLabel, returnCreditLeftText } from "../vendor/scm/lib/return-credit-state";
 import { rackHeading, shortRackLabels } from "../vendor/scm/lib/rack-label";

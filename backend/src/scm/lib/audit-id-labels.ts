@@ -55,7 +55,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHUNK = 200;
 
 function idsIn(v: unknown): string[] {
-  if (typeof v === 'string') return UUID.test(v) ? [v] : [];
+  if (typeof v === 'string') {
+    const parts = v.split(',').map((x) => x.trim()).filter(Boolean);
+    return parts.length > 0 && parts.every((x) => UUID.test(x)) ? parts : [];
+  }
   if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string' && UUID.test(x));
   return [];
 }

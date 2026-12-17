@@ -94,7 +94,7 @@ import { coverageMrp } from '../lib/list-mrp-source';
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
 import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrLegBoardState, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
-import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
+import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, assrNextLegSeqSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
@@ -120,7 +120,7 @@ import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfSo, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { stepClock } from '../../lib/step-timing';
-import { loadRegionConfig, stateToRegionsFromConfig, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from '../lib/delivery-board-regions';
+import { loadRegionConfig, stateToRegionsFromConfig, regionsWithDining, withDiningRegion, loadDiningGroupsByDoc, diningDocKey, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from '../lib/delivery-board-regions';
 import { assembleSoOrders } from '../lib/delivery-board-so-rows';
 import { formatCaseAddress } from '../shared/assr-case-address';
 import { fillDpRowsPostcode } from '../lib/postcode-from-address';
@@ -294,7 +294,8 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
 
   const head = await loadBoardHead(c, sb, source, { onlyDocs, band, today, countDeliveredOnly: countsDeliveredOnly(stateParam, countsOnly, scope), lap });
   if ('err' in head) return c.json(readFailure(head.stage, head.err), 500);
-  const { regionCfg, whRows, soRowsRaw } = head.ok;
+  const { whRows, soRowsRaw } = head.ok;
+  const regionCfg = withDiningRegion(head.ok.regionCfg);
   const whCode = new Map<string, string>();
   const whName = new Map<string, string>();
   for (const w of whRows) {
@@ -741,7 +742,9 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   counts.ALL = regionFiltered.length;
 
   const slice = boardSlice(regionFiltered, stateParam);
-  const regionsOfRow = (r: { customer_state: string | null; customer_country: string | null }) => stateToRegionsFromConfig(regionCfg, r.customer_state, r.customer_country);
+  const skippedDining = await loadDiningGroupsByDoc(sb, c, skippedDelivered); lap('dp-skipped-dining');
+  const regionsOfRow = (r: { doc_no: string | null; company_id: number | null; customer_state: string | null; customer_country: string | null }) =>
+    regionsWithDining(stateToRegionsFromConfig(regionCfg, r.customer_state, r.customer_country), skippedDining.get(diningDocKey(r.company_id, r.doc_no)) ?? []);
   addSkippedDelivered(dateRange ? skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)) : skippedDelivered, regionsOfRow, regionParam, counts, slice.deliveredByRegion);
   if (countsOnly) return c.json({ counts_by_region: countsByRegion(scopedOrders.filter((o) => inBoardDateRange(o.effective_delivery_date, dateRange)), skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)), regionCfg.regions.map((r) => r.key), (o, k) => matchesRegion(o, k, regionCfg.validCodes), regionsOfRow, emptyCounts), regions: regionCfg.regions });
   return c.json({ orders: slice.orders, counts, regions: regionCfg.regions, ...(slice.deliveredByRegion ? { delivered_by_region: slice.deliveredByRegion } : {}), ...(band ? { band: { band: band.band, page: band.page, page_count: plan.pageCount } } : {}) });
@@ -787,10 +790,10 @@ deliveryPlanning.get('/geo', async (c) => {
   const regionParam = (c.req.query('region') ?? 'ALL').trim().toUpperCase();
   const configured = !!c.env.GOOGLE_MAPS_API_KEY;
 
-  const regionCfg = await loadRegionConfig(sb);
+  const regionCfg = withDiningRegion(await loadRegionConfig(sb));
 
   type GeoSoRow = {
-    doc_no: string | null; docNo?: string | null;
+    doc_no: string | null; docNo?: string | null; company_id: number | null; companyId?: number | null;
     debtor_name: string | null; debtorName?: string | null;
     customer_state: string | null; customerState?: string | null;
     customer_country: string | null; customerCountry?: string | null;
@@ -801,7 +804,7 @@ deliveryPlanning.get('/geo', async (c) => {
   const { data: soRowsRaw, error: soErr } = await paginateAll<GeoSoRow>((from, to) =>
     scopeToAllowedCompanies(
       sb.from('mfg_sales_orders')
-        .select('doc_no, debtor_name, customer_state, customer_country, address1, address2, postcode, local_total_sen')
+        .select('doc_no, company_id, debtor_name, customer_state, customer_country, address1, address2, postcode, local_total_sen')
         .neq('status', 'DRAFT')
         .neq('status', 'CANCELLED')
         .or(`amended_delivery_date.eq.${date},and(amended_delivery_date.is.null,customer_delivery_date.eq.${date})`)
@@ -811,15 +814,16 @@ deliveryPlanning.get('/geo', async (c) => {
   );
   if (soErr) return c.json({ error: 'load_failed', reason: soErr.message }, 500);
 
+  const diningByDoc = await loadDiningGroupsByDoc(sb, c, (soRowsRaw ?? []).map((r) => ({ doc_no: r.docNo ?? r.doc_no, company_id: r.companyId ?? r.company_id })));
   const regionsByDoc = new Map<string, Region[]>();
   const dayRows = (soRowsRaw ?? []).filter((r) => {
     const dn = String(r.docNo ?? r.doc_no ?? '');
     if (!dn) return false;
-    const regions = stateToRegionsFromConfig(
+    const regions = regionsWithDining(stateToRegionsFromConfig(
       regionCfg,
       r.customerState ?? r.customer_state ?? null,
       r.customerCountry ?? r.customer_country ?? null,
-    );
+    ), diningByDoc.get(diningDocKey(r.companyId ?? r.company_id, dn)) ?? []);
     regionsByDoc.set(dn, regions);
     return matchesRegion({ regions }, regionParam, regionCfg.validCodes);
   });
@@ -1345,7 +1349,9 @@ deliveryPlanning.post('/assr/:id/legs', async (c) => {
   const actor = c.get('user') as { name?: string; email?: string } | null;
   const by = actor?.name ?? actor?.email ?? 'logistics';
   try {
-    await c.env.DB.prepare(assrAddExtraLegSql()).bind(caseId, legType, caseId, legType, requestedDate, null).run();
+    const next = (await c.env.DB.prepare(assrNextLegSeqSql()).bind(caseId, legType).first()) as { seq: number } | null;
+    const seq = Number(next?.seq ?? 2);
+    await c.env.DB.prepare(assrAddExtraLegSql()).bind(caseId, legType, seq, requestedDate, null).run();
   } catch (e) {
     return c.json({ error: 'add_failed', reason: String((e as Error).message).slice(0, 200) }, 500);
   }
@@ -1357,7 +1363,8 @@ deliveryPlanning.post('/assr/:id/legs', async (c) => {
   return c.json({ ok: true, leg: created }, 201);
 });
 
-deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
+/** The one door that moves a delivery: the board's schedule PATCH, also called by the 3PL pages (services/threepl/set-date.ts). */
+export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variables: Variables }, '/:type/:id/schedule'>) => {
   const type = c.req.param('type').toLowerCase();
   const id = c.req.param('id');
   if (type !== 'so' && type !== 'do' && type !== 'assr' && type !== 'dp') {
@@ -1545,7 +1552,8 @@ deliveryPlanning.patch('/:type/:id/schedule', async (c) => {
     : { state: 'NOT_REQUESTED' };
 
   return c.json({ ok: true, [type]: data, ...tripFieldsFor(wiring) });
-});
+};
+deliveryPlanning.patch('/:type/:id/schedule', scheduleDeliveryHandler);
 
 export type TripWiring =
   | { state: 'WIRED'; trip: { id: string; trip_no: string }; stopCreated?: boolean; stopSkippedReason?: string }

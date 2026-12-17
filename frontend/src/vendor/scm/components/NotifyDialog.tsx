@@ -29,6 +29,7 @@ const card: CSSProperties = {
   background: 'var(--c-paper)', border: '1px solid var(--line-strong)',
   borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-3)',
   width: 'min(440px, 95vw)', padding: 'var(--space-5)',
+  maxHeight: 'calc(100vh - 2 * var(--space-4))', display: 'flex', flexDirection: 'column',
 };
 const titleStyle: CSSProperties = {
   fontFamily: 'var(--font-title)', fontWeight: 700, fontSize: 'var(--fs-18, 18px)',
@@ -38,6 +39,7 @@ const titleErrStyle: CSSProperties = { ...titleStyle, color: 'var(--c-danger, #c
 const bodyStyle: CSSProperties = {
   fontFamily: 'var(--font-sans)', fontSize: 'var(--fs-13)', color: 'var(--c-ink)',
   margin: '0 0 var(--space-4)', whiteSpace: 'pre-wrap', lineHeight: 1.5,
+  overflowY: 'auto', minHeight: 0,
 };
 const actions: CSSProperties = { display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' };
 const btnBase: CSSProperties = {
