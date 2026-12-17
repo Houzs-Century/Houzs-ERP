@@ -24,7 +24,7 @@ import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
 import { ATTENDANCE_STATUSES, instantOnWorkDate, type AttendanceStatus } from "../scm/shared/hr-attendance";
-import { asDate, attendanceView, correctionTimes, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
+import { punchPhotoKey, asDate, attendanceView, correctionTimes, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
 import { MAX_PUNCH_PAIRS, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
 import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-attendance-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
@@ -194,12 +194,14 @@ hrAttendance.get("/attendance/:id/photo", async (c) => {
   if (!Number.isInteger(id) || id <= 0) return c.json({ error: "bad_id" }, 400);
   const row = (
     await getDb(c.env)
-      .select({ in_photo_key: hr_attendance.in_photo_key, out_photo_key: hr_attendance.out_photo_key })
+      .select({ in_photo_key: hr_attendance.in_photo_key, out_photo_key: hr_attendance.out_photo_key, segments: hr_attendance.segments })
       .from(hr_attendance)
       .where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.id, id)))
       .limit(1)
   ).at(0);
-  const key = (c.req.query("which") === "out" ? row?.out_photo_key : row?.in_photo_key) ?? null;
+  const pairRaw = c.req.query("pair");
+  const pair = pairRaw != null && /^[0-3]$/.test(pairRaw) ? Number(pairRaw) : null;
+  const key = row ? punchPhotoKey(row, c.req.query("which") === "out" ? "out" : "in", pair) : null;
   const obj = key ? await c.env.POD_BUCKET.get(key) : null;
   if (!obj) return c.json({ error: "not_found", message: "No photo for that punch." }, 404);
   return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "image/jpeg", "cache-control": "private, max-age=300" } });

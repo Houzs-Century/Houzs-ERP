@@ -4,7 +4,7 @@ import type { AttendanceDay, AttendanceResponse, PunchSide } from "./hrApi";
 
 const side = (over: Partial<PunchSide>): PunchSide => ({ at: "", clock: "08:00", source: "PHONE", geo: "IN", siteName: "KL Warehouse", distanceM: 20, lat: 3, lng: 101, accuracyM: 10, hasPhoto: false, ...over });
 const day = (id: number, over: Partial<AttendanceDay>): AttendanceDay => ({
-  id, employeeId: id, workDate: "2026-12-16", status: "PRESENT", in: side({}), out: null, open: false, forgotOut: false,
+  id, employeeId: id, workDate: "2026-12-16", status: "PRESENT", in: side({}), out: null, open: false, forgotOut: false, shiftEndMin: 1080, segments: [],
   lateMin: 0, regularMin: 0, otMin: 0, shortfallMin: 0, spanMin: null, notes: null, ...over,
 });
 const emp = (id: number, name: string) => ({ id, empNo: `HC00${id}`, name, position: "", department: null, linked: true, status: "ACTIVE" });
@@ -18,6 +18,7 @@ const ATT: AttendanceResponse = {
     { employee: emp(2, "Far Away"), day: day(2, { in: side({ geo: "OUT", distanceM: 5200 }), out: side({ clock: "18:05", geo: "NONE", siteName: null, distanceM: null }), otMin: 0 }) },
     { employee: emp(3, "Still Working"), day: day(3, { open: true }) },
     { employee: emp(4, "Not Here"), day: null },
+    { employee: emp(5, "Back Again"), day: day(5, { out: side({ clock: "21:10" }), otMin: 180, shiftEndMin: 1050, segments: [{ in: side({ clock: "08:00" }), out: side({ clock: "12:02" }) }, { in: side({ clock: "13:31" }), out: side({ clock: "21:10" }) }] }) },
   ],
   sitesConfigured: 1,
   canManage: true,
@@ -50,6 +51,17 @@ describe("Attendance day punches", () => {
     render(<AttendanceDayPunches date="2026-12-16" today="2026-12-17" onDate={vi.fn()} onFix={null} />);
     expect(screen.getByText("On shift")).toBeTruthy();
     expect(screen.getByText("Not in")).toBeTruthy();
+  });
+
+  it("every clock pair of a day is listed, not just the first in and last out", () => {
+    render(<AttendanceDayPunches date="2026-12-16" today="2026-12-17" onDate={vi.fn()} onFix={null} />);
+    for (const t of ["12:02", "13:31", "21:10"]) expect(screen.getByText(t)).toBeTruthy();
+  });
+
+  it("overtime shows the time it starts counting from, per employee shift", () => {
+    render(<AttendanceDayPunches date="2026-12-16" today="2026-12-17" onDate={vi.fn()} onFix={null} />);
+    expect(screen.getByText("counts from 17:30")).toBeTruthy();
+    expect(screen.getAllByText("counts from 18:00").length).toBe(3);
   });
 
   it("Edit hands the employee to the page when HR may manage", () => {

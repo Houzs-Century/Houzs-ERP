@@ -32,6 +32,14 @@ export function outStateOf(day: AttendanceDay | null): OutState {
   return day.out ? "done" : "on-shift";
 }
 
+export type ClockPair = { in: PunchSide; out: PunchSide | null };
+
+/** Every clock pair of the day, oldest first; a day without stored pairs is its one in/out. */
+export function clockPairs(day: AttendanceDay | null): ClockPair[] {
+  if (!day?.in) return [];
+  return day.segments.length > 0 ? day.segments : [{ in: day.in, out: day.out }];
+}
+
 export function dayByEmployee(res: AttendanceResponse | null): Map<number, AttendanceDay | null> {
   const m = new Map<number, AttendanceDay | null>();
   for (const row of res?.rows ?? []) m.set(row.employee.id, row.day);
