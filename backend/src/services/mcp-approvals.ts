@@ -256,9 +256,9 @@ export function whyNotWaiting(row: Obj | null, userId: number, now: number): str
   if (!row) return "Not found: it is older than 30 days or the link is wrong. Ask the AI to prepare it again.";
   if (Number(row.user_id) !== userId) return "This change is someone else's: only the person whose AI connection asked for it can approve it.";
   const outcome = s(row.outcome);
-  if (outcome === "approved" || outcome === "done" || outcome === "failed") return "Already approved: nothing more to do.";
-  if (outcome === "rejected") return "Already rejected: nothing was changed.";
-  if (outcome === "cancelled") return "Already stopped: nothing was changed.";
+  if (outcome === "approved" || outcome === "done" || outcome === "failed") return "Approved earlier and run.";
+  if (outcome === "rejected") return "Rejected earlier: nothing was changed.";
+  if (outcome === "cancelled") return "Stopped earlier: nothing was changed.";
   if (outcome !== "awaiting_approval") return "Not confirmed in the chat yet: tell the AI yes there first, then it appears here.";
   const exp = isoOf(row.expires_at);
   if (Date.parse(exp) <= now) return `Expired at ${myClock(exp)} (Malaysia time). Nothing was changed. Ask the AI to prepare it again.`;

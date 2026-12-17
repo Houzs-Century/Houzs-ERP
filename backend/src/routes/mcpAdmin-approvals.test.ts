@@ -127,9 +127,9 @@ describe("whyNotWaiting", () => {
   it("says who, what state, or when it expired, in Malaysia time", () => {
     expect(whyNotWaiting(null, 9, NOW)).toMatch(/Not found/);
     expect(whyNotWaiting({ ...base, user_id: 4 }, 9, NOW)).toMatch(/someone else's/);
-    expect(whyNotWaiting({ ...base, outcome: "done" }, 9, NOW)).toMatch(/Already approved/);
-    expect(whyNotWaiting({ ...base, outcome: "rejected" }, 9, NOW)).toMatch(/Already rejected/);
-    expect(whyNotWaiting({ ...base, outcome: "cancelled" }, 9, NOW)).toMatch(/Already stopped/);
+    expect(whyNotWaiting({ ...base, outcome: "done" }, 9, NOW)).toMatch(/Approved earlier/);
+    expect(whyNotWaiting({ ...base, outcome: "rejected" }, 9, NOW)).toMatch(/Rejected earlier/);
+    expect(whyNotWaiting({ ...base, outcome: "cancelled" }, 9, NOW)).toMatch(/Stopped earlier/);
     expect(whyNotWaiting({ ...base, outcome: null }, 9, NOW)).toMatch(/Not confirmed in the chat/);
     expect(whyNotWaiting({ ...base, expires_at: earlier }, 9, NOW)).toMatch(/Expired at 17 Dec, 15:00 \(Malaysia time\)/);
   });
