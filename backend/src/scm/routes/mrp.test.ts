@@ -50,7 +50,6 @@ function fakeSb(tables: Record<string, Row[]>) {
     }
     not() { return this; }
     is(col: string, val: unknown) { this.rows = this.rows.filter((r) => (r[col] ?? null) === val); return this; }
-    /* A string is the key of a paged read (paginateAfter): the rows after it. */
     gt(col: string, val: number | string) {
       this.rows = typeof val === 'string'
         ? this.rows.filter((r) => String(r[col]) > val)
@@ -58,7 +57,6 @@ function fakeSb(tables: Record<string, Row[]>) {
       return this;
     }
     limit(n: number) { this.rows = this.rows.slice(0, n); return this; }
-    /* Sorted as Postgres sorts, so a read that pages by its key gets its pages in key order. */
     order(col?: string) {
       if (col) this.rows = [...this.rows].sort((x, y) => (String(x[col]) < String(y[col]) ? -1 : String(x[col]) > String(y[col]) ? 1 : 0));
       return this;

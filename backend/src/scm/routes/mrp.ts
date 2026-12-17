@@ -473,13 +473,9 @@ export async function computeMrp(
     .from('fabric_trackings')
     .select('fabric_code')
     .eq('series', NB_FABRIC_SERIES))));
-  /* One page of an id-ordered read, after the last id of the page before
-     (paginateAfter). The filter goes on before .order(): the builder .order()
-     returns takes no more filters. .range(0, PAGE - 1) is LIMIT PAGE with no
-     offset. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js builder
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js builder; the id filter goes on before .order(), whose builder takes no filters
   const pageAfterId = (q: any, after: string | null) => (after ? q.gt('id', after) : q).order('id').range(0, PAGE - 1);
-  const idOf = (r: { id: string }): string => (r.id == null ? '' : String(r.id));
+  const idOf = (r: { id?: string | null }): string => r.id ?? '';
   const catRowsProm = eager(shared('cat', () => paginateAfter<{ id: string; category: string | null }>((after) =>
     pageAfterId(scoped(sb.from('mfg_products').select('id, category')), after), idOf)));
   const balancesProm = eager(shared(`bal|${whFilter ?? ''}`, () => paginateAll<BalanceRow>((from, to) => {

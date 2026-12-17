@@ -58,7 +58,7 @@ export async function paginateAfter<T = Record<string, unknown>>(
     }
     after = last;
   }
-  // eslint-disable-next-line no-console
+  // eslint-disable-next-line no-console -- a truncated read has to be visible in the Worker log
   console.warn(`[paginateAfter] stopped at ${MAX_PAGES} pages (${all.length} rows); result truncated`);
   return { data: all, error: null, truncated: true };
 }
