@@ -80,6 +80,44 @@ describe('planOrderChanges with duplicate SKUs', () => {
 
 });
 
+describe('planOrderChanges with compartment lines', () => {
+  const plan = (oldLines: AmendLine[], newLines: AmendLine[], orderItems: OrderItem[]) => planOrderChanges({ oldLines, newLines, orderItems, orderNo: 'PCO-2611-015' });
+
+  it('removes every compartment line of a removed request line', () => {
+    expect(plan(
+      [line('a', '5576', 2)],
+      [],
+      [item('i1', '5576-L(RHF)', 1), item('i2', '5576-2A(LHF)', 1)],
+    )).toEqual({ ok: true, ops: [{ kind: 'remove', itemId: 'i1' }, { kind: 'remove', itemId: 'i2' }] });
+  });
+
+  it('still pairs an exact code and leaves its compartment lines alone', () => {
+    expect(plan(
+      [line('a', '5576', 2)],
+      [line('a', '5576', 3)],
+      [item('i1', '5576', 2), item('i2', '5576-L(RHF)', 1)],
+    )).toEqual({ ok: true, ops: [{ kind: 'update', itemId: 'i1', qty: 3, unitPriceSen: 1000 }] });
+  });
+
+  it('does not pair a longer code that starts with the same digits', () => {
+    expect(plan([line('a', '5576', 2)], [line('a', '5576', 3)], [item('i1', '55761', 1)]))
+      .toMatchObject({ ok: false, refusal: { error: 'order_line_unmatched' } });
+  });
+
+  it('does not pair a different product in the same family', () => {
+    expect(plan([line('a', '5576', 2)], [line('a', '5576', 3)], [item('i1', '5577-L', 1)]))
+      .toMatchObject({ ok: false, refusal: { error: 'order_line_unmatched' } });
+  });
+
+  it('refuses a qty change on a line that spans compartments, rather than guessing the split', () => {
+    expect(plan(
+      [line('a', '5576', 2)],
+      [line('a', '5576', 3)],
+      [item('i1', '5576-L(RHF)', 1), item('i2', '5576-2A(LHF)', 1)],
+    )).toMatchObject({ ok: false, refusal: { error: 'order_line_unmatched' } });
+  });
+});
+
 describe('matchOrderItems fallback', () => {
   it('gives an exact-quantity match priority over a lone-item fallback', () => {
     const result = planOrderChanges({
