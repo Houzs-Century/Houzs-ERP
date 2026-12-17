@@ -4,7 +4,7 @@ import type { AttendanceDay, AttendanceResponse, PunchSide } from "./hrApi";
 
 const side = (over: Partial<PunchSide>): PunchSide => ({ at: "", clock: "08:00", source: "PHONE", geo: "IN", siteName: "KL Warehouse", distanceM: 20, lat: 3, lng: 101, accuracyM: 10, hasPhoto: false, ...over });
 const day = (id: number, over: Partial<AttendanceDay>): AttendanceDay => ({
-  id, employeeId: id, workDate: "2026-12-16", status: "PRESENT", in: side({}), out: null, open: false, forgotOut: false, shiftEndMin: 1080, segments: [],
+  id, employeeId: id, workDate: "2026-12-16", status: "PRESENT", halfLeave: null, in: side({}), out: null, open: false, forgotOut: false, shiftEndMin: 1080, segments: [],
   lateMin: 0, regularMin: 0, otMin: 0, shortfallMin: 0, spanMin: null, notes: null, ...over,
 });
 const emp = (id: number, name: string) => ({ id, empNo: `HC00${id}`, name, position: "", department: null, linked: true, status: "ACTIVE" });

@@ -27,6 +27,7 @@ const draftOf = (c: PayRulesConfig): Draft => ({
   sundayOtMultiplier: String(c.sundayOtMultiplier),
   holidayOtMultiplier: String(c.holidayOtMultiplier),
   absenceGraceWorkingDays: String(c.absenceGraceWorkingDays),
+  variablePayCutoffDay: String(c.variablePayCutoffDay),
   brokenPunchCreditsFullDay: c.brokenPunchCreditsFullDay ? "true" : "false",
   epfEmployeePct: String(c.epfEmployeePct),
   epfEmployerPct: String(c.epfEmployerPct),
@@ -51,6 +52,7 @@ const rulesOf = (d: Draft): PayRulesConfig =>
     sundayOtMultiplier: d.sundayOtMultiplier,
     holidayOtMultiplier: d.holidayOtMultiplier,
     absenceGraceWorkingDays: d.absenceGraceWorkingDays,
+    variablePayCutoffDay: d.variablePayCutoffDay,
     brokenPunchCreditsFullDay: d.brokenPunchCreditsFullDay !== "false",
     epfEmployeePct: d.epfEmployeePct,
     epfEmployerPct: d.epfEmployerPct,
@@ -295,6 +297,7 @@ export function PayRulesTab() {
                   {num("sundayOtMultiplier", "Sunday OT x")}
                   {num("holidayOtMultiplier", "Holiday OT x")}
                   {num("absenceGraceWorkingDays", "Absence grace (working days)")}
+                  {num("variablePayCutoffDay", "OT / allowance cycle ends on day (0 = month end)")}
                 </div>
                 <Toggle
                   checked={draft.brokenPunchCreditsFullDay !== "false"}

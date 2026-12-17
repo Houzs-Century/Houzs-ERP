@@ -14,6 +14,7 @@ const day = (employeeId: number, workDate: string, status: string, lateMin: numb
   employeeId,
   workDate,
   status: status as WorkDay["status"],
+  halfLeave: null,
   clockIn: status === "PRESENT" ? "08:00" : null,
   clockOut: status === "PRESENT" ? "18:00" : null,
   outSource: "PHONE",

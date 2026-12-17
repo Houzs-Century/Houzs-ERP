@@ -24,10 +24,12 @@ import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
 import { ATTENDANCE_STATUSES, instantOnWorkDate, type AttendanceStatus } from "../scm/shared/hr-attendance";
-import { punchPhotoKey, asDate, attendanceView, correctionTimes, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
-import { MAX_PUNCH_PAIRS, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
+import { employedOn } from "../scm/shared/hr-employee";
+import { punchPhotoKey, asDate, attendanceView, correctionTimes, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
+import { MAX_PUNCH_PAIRS, keepUnchangedMarks, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
 import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-attendance-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
+import { tripCrewOnOpenDays } from "./lib/hr-trip-crew-day";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
 import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
 
@@ -70,7 +72,7 @@ hrAttendance.get("/attendance", async (c) => {
   await syncForgottenPunches(db, co.companyId, null, now);
   const scope = scopedEmployeeIds(c.get("user").id);
   const scopeIds = scope ? [...scope] : null;
-  const [rows, employees, rulesFor, sites, shiftRes] = await Promise.all([
+  const [rows, employees, rulesFor, sites, shiftRes, onTrip] = await Promise.all([
     db.select().from(hr_attendance).where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.work_date, date), scopeIds ? inArray(hr_attendance.employee_id, scopeIds) : undefined)),
     db
       .select({
@@ -79,6 +81,7 @@ hrAttendance.get("/attendance", async (c) => {
         name: hr_employees.name,
         position: hr_employees.position,
         status: hr_employees.status,
+        resigned_on: hr_employees.resigned_on,
         user_id: hr_employees.user_id,
         department: departments.name,
       })
@@ -89,16 +92,17 @@ hrAttendance.get("/attendance", async (c) => {
     rulesResolver(db, co.companyId),
     loadSites(db, co.companyId),
     shiftRulesResolver(db, co.companyId, date, date),
+    tripCrewOnOpenDays(db, co.companyId, now),
   ]);
   const byEmployee = new Map(rows.map((r) => [r.employee_id, r]));
   const rules = rulesFor(date);
   const list = employees
-    .filter((e) => e.status === "ACTIVE" || byEmployee.has(e.id))
+    .filter((e) => employedOn(e.status, e.resigned_on, date) || byEmployee.has(e.id))
     .map((e) => {
       const r = byEmployee.get(e.id);
       return {
         employee: { id: e.id, empNo: e.emp_no, name: e.name, position: e.position ?? "", department: e.department ?? null, linked: e.user_id != null, status: e.status },
-        day: r ? attendanceView(r as AttendanceRow, shiftRes.rulesFor(date, e.id), sites.names, now) : null,
+        day: r ? attendanceView(r as AttendanceRow, shiftRes.rulesFor(date, e.id), sites.names, now, onTrip(date, e.id)) : null,
       };
     });
   return c.json({
@@ -147,7 +151,7 @@ hrAttendance.put("/attendance", async (c) => {
   ).at(0);
   const by = c.get("user").id;
   const now = new Date().toISOString();
-  const cols = segmentSummaryColumns(segments);
+  const cols = segmentSummaryColumns(existing ? keepUnchangedMarks(rowSegments(existing as AttendanceRow), segments) : segments);
   const sameInstant = (a: string | null, b: string | null) => (a && b ? asDate(a).getTime() === new Date(b).getTime() : a === b);
   const sentPairs = Array.isArray(body.pairs) && body.pairs.length > 0;
   const keepStored = !sentPairs && existing != null && sameInstant(existing.clock_in_at, cols.clock_in_at) && sameInstant(existing.clock_out_at, cols.clock_out_at);
