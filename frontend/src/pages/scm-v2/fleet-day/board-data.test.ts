@@ -116,6 +116,25 @@ describe('buildRuns — grouping + driver join + sort', () => {
   const drivers = new Map<string, DriverRow>([
     ['d1', { id: 'd1', driver_code: 'DRV-1', name: 'Shamsul', phone: '019-9', ic_number: '900101-10-1', vehicle: null, active: true, created_at: '' }],
   ]);
+  test('a driver who took the lorry over part-way is listed as a relief driver', () => {
+    const crewOf = (name: string | null) => ({ driver_1_name: name } as PlanningOrder['crew']);
+    const docs: FleetDocRow[] = [
+      toFleetDocRow(order({ so_doc_no: 'S1', trip_stop_no: 1, crew: crewOf('Shamsul') }), 'done', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'S2', trip_stop_no: 2, crew: crewOf('Umar Farhan') }), 'done', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'S3', trip_stop_no: 3, crew: crewOf(' umar  farhan ') }), 'done', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'S4', trip_stop_no: 4, crew: crewOf(null) }), 'done', CLOCK, null),
+    ];
+    const r = buildRuns([trip()], docs, drivers, () => '#2563eb')[0]!;
+    expect(r.driverName).toBe('Shamsul');
+    expect(r.reliefDrivers).toEqual([{ name: 'Umar Farhan', drops: 2 }]);
+  });
+  test('one driver all day means no relief driver', () => {
+    const docs: FleetDocRow[] = [
+      toFleetDocRow(order({ so_doc_no: 'S1', trip_stop_no: 1, crew: { driver_1_name: 'SHAMSUL' } as PlanningOrder['crew'] }), 'done', CLOCK, null),
+      toFleetDocRow(order({ so_doc_no: 'S2', trip_stop_no: 2 }), 'done', CLOCK, null),
+    ];
+    expect(buildRuns([trip()], docs, drivers, () => '#2563eb')[0]!.reliefDrivers).toEqual([]);
+  });
   test('a run carries its drops sorted by stop, with crew joined', () => {
     const docs: FleetDocRow[] = [
       toFleetDocRow(order({ so_doc_no: 'S2', trip_stop_no: 3 }), 'done', CLOCK, null),
