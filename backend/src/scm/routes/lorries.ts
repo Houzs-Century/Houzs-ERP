@@ -11,7 +11,8 @@ import { loadDrops } from '../lib/lorry-drops';
 import { daysInRange, kmForDay, KM_MAX_DAYS } from '../lib/lorry-km-range';
 import { mapBounded } from '../lib/concurrency';
 import { paginateAll } from '../lib/paginate-all';
-import { roadTrack, type ChunkCache, type Point } from '../lib/gps-road-track';
+import { roadTrack } from '../lib/gps-road-track';
+import { edgeChunkCache } from '../lib/gps-road-cache';
 import { stopsFromFixes, type LorryStop } from '../../../../shared/src/vendor/scm/lib/gps-stops';
 
 export const lorries = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -427,28 +428,6 @@ lorries.get('/:id/track', async (c) => {
 // The same day's fixes drawn along the roads (owner 2026-11-10), for the live map and
 // the lorry page. Each chunk's road is kept in the edge cache by its own points, so the
 // 5-min poll asks Google only for a chunk it has not seen. Unified fleet like /:id/track.
-const ROAD_CACHE_DAYS = 30;
-function edgeChunkCache(origin: string): ChunkCache {
-  const url = (key: string) => `${origin}/__gps-road-cache/v1?${encodeURIComponent(key)}`;
-  return {
-    async get(key) {
-      try {
-        const hit = await caches.default.match(url(key));
-        return hit ? ((await hit.json()) as Point[] | null) : undefined;
-      } catch {
-        return undefined;
-      }
-    },
-    async put(key, road) {
-      try {
-        await caches.default.put(url(key), new Response(JSON.stringify(road), {
-          headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ROAD_CACHE_DAYS * 86_400}` },
-        }));
-      } catch { }
-    },
-  };
-}
-
 lorries.get('/:id/track/road', async (c) => {
   // company-scope: UNIFIED FLEET — one shared fleet across all companies (lorries.ts:132), same as /:id/track.
   const date = c.req.query('date') ?? new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
