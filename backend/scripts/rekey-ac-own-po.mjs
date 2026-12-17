@@ -90,7 +90,10 @@ async function planAll(tx) {
              pi.item_group AS po_group, pi.variants AS po_variants, po.status::text AS po_status, pi.unit_cost_sen AS po_cost,
              (po.status::text = 'PARTIALLY_RECEIVED' AND coalesce(pi.received_qty, 0) >= pi.qty) AS po_line_full,
              EXISTS (SELECT 1 FROM scm.delivery_order_items di JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
-                      WHERE di.so_item_id = si.id AND d.status::text NOT IN ('CANCELLED', 'DRAFT')) AS delivered,
+                      WHERE di.so_item_id = si.id AND d.status::text NOT IN ('CANCELLED', 'DRAFT')
+                        AND di.qty > (SELECT coalesce(sum(ri.qty_returned), 0) FROM scm.delivery_return_items ri
+                                        JOIN scm.delivery_returns r ON r.id = ri.delivery_return_id
+                                       WHERE ri.do_item_id = di.id AND r.status::text NOT IN ('CANCELLED', 'DRAFT'))) AS delivered,
              (SELECT coalesce(sum(x.qty_remaining), 0)::int FROM scm.inventory_lots x
                WHERE x.company_id = ${COMPANY} AND x.item_code = si.item_code AND x.batch_no = po.po_number AND x.qty_remaining > 0) AS own_lot_qty
         FROM scm.mfg_sales_order_items si
