@@ -10,6 +10,7 @@ import { avatarColor, initials } from "./hrAvatar";
 import { punchOf, type PunchState } from "./attendanceToday";
 import { HR, useAttendance, useWorkingHours, type WorkDay } from "./hrApi";
 import { cellOf, monthBounds, pad2, type Cell } from "./attendanceMonth";
+import { AttendanceDayPunches } from "./AttendanceDayPunches";
 import { todayMY } from "../../../../shared/src/vendor/shared/format";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -59,8 +60,13 @@ type EditInit = { employeeId: number | null; date: string; status: string; clock
 export function AttendancePage() {
   const today = todayMY().slice(0, 10);
   const [params, setParams] = useSearchParams();
-  const month = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : today.slice(0, 7);
-  const setMonth = (next: string) => setParams((p) => { const n = new URLSearchParams(p); n.set("month", next); return n; }, { replace: true });
+  const dayView = params.get("view") === "day";
+  const dayParam = params.get("date") ?? "";
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(dayParam) && dayParam <= today ? dayParam : today;
+  const monthParam = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : today.slice(0, 7);
+  const month = dayView ? date.slice(0, 7) : monthParam;
+  const setParam = (set: Record<string, string>) => setParams((p) => { const n = new URLSearchParams(p); for (const [k, v] of Object.entries(set)) n.set(k, v); return n; }, { replace: true });
+  const setMonth = (next: string) => setParam({ month: next });
 
   const { y, m, days } = monthBounds(month);
   const first = `${month}-01`;
@@ -154,7 +160,18 @@ export function AttendancePage() {
           })}
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="flex gap-1 self-start rounded-lg border border-border bg-surface p-0.5 text-[12px] font-semibold">
+          <button type="button" aria-pressed={!dayView} onClick={() => setParam({ view: "month" })} className={cx("rounded-md px-3 py-1", !dayView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Month</button>
+          <button type="button" aria-pressed={dayView} onClick={() => setParam({ view: "day", date })} className={cx("rounded-md px-3 py-1", dayView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Day punches</button>
+        </div>
+
+        {dayView && (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+            <AttendanceDayPunches date={date} today={today} onDate={(iso) => setParam({ date: iso })} onFix={canManage && grid.data ? (empId) => openCell(empId, Number(date.slice(8, 10))) : null} />
+          </div>
+        )}
+
+        {!dayView && <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
           <div className="flex flex-wrap items-center gap-3 border-b border-border-subtle px-3 py-2.5">
             <div className="flex items-center gap-1">
               <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} className="flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2">‹</button>
@@ -225,7 +242,7 @@ export function AttendancePage() {
               </table>
             )}
           </div>
-        </div>
+        </div>}
       </div>
       {edit && grid.data && (
         <RecordModal

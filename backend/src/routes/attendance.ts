@@ -24,7 +24,7 @@ import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { checkPunchLocation, instantOnWorkDate } from "../scm/shared/hr-attendance";
-import { attendanceView, punchGateRefusal, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
+import { attendanceView, forgottenCutoff, punchGateRefusal, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
 import { applyPunch, daySummary, MAX_PUNCH_PAIRS } from "./lib/hr-attendance-segments";
 import { loadSites, loadAttendanceSettings } from "./lib/hr-attendance-store";
 import { parseOtSegment } from "./lib/hr-ot";
@@ -33,7 +33,7 @@ import { APPLICABLE_LEAVE_TYPES, parseLeaveRequest } from "./lib/hr-leave";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
 import { hrReviewRefusal } from "./lib/hr-review-guard";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
-import { applyDayDock, closeForgottenAndSync, syncDayFromPunch } from "./lib/hr-labor-store";
+import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
 import { computePeriod } from "./lib/hr-payroll-store";
 import { slipOut, type SlipRow } from "./hr-payroll";
 
@@ -73,11 +73,19 @@ const scopedTo = (c: Ctx, col: Parameters<typeof inArray>[0]) => {
   return scope ? inArray(col, [...scope]) : undefined;
 };
 
-async function openPunch(db: Db, companyId: number, employeeId: number) {
+async function openPunch(db: Db, companyId: number, employeeId: number, now: Date) {
   const rows = await db
     .select()
     .from(hr_attendance)
-    .where(and(eq(hr_attendance.company_id, companyId), eq(hr_attendance.employee_id, employeeId), isNotNull(hr_attendance.clock_in_at), isNull(hr_attendance.clock_out_at)))
+    .where(
+      and(
+        eq(hr_attendance.company_id, companyId),
+        eq(hr_attendance.employee_id, employeeId),
+        isNotNull(hr_attendance.clock_in_at),
+        isNull(hr_attendance.clock_out_at),
+        gte(hr_attendance.clock_in_at, forgottenCutoff(now).toISOString()),
+      ),
+    )
     .orderBy(desc(hr_attendance.clock_in_at))
     .limit(1);
   return rows.at(0);
@@ -96,7 +104,7 @@ attendance.get("/me", async (c) => {
   const emp = await myEmployee(db, co.companyId, c.get("user").id);
   if (!emp || emp.status !== "ACTIVE") return c.json({ linked: false });
   const now = new Date();
-  await closeForgottenAndSync(db, co.companyId, emp.id, now);
+  await syncForgottenPunches(db, co.companyId, emp.id, now);
   const since = todayMyt(-13);
   const [rows, shiftRes, sites] = await Promise.all([
     db
@@ -153,7 +161,7 @@ attendance.post("/punch", async (c) => {
 
   const now = new Date();
   const today = todayMyt();
-  await closeForgottenAndSync(db, co.companyId, emp.id, now);
+  await syncForgottenPunches(db, co.companyId, emp.id, now);
   const [todayRow, open] = await Promise.all([
     db
       .select()
@@ -161,8 +169,11 @@ attendance.post("/punch", async (c) => {
       .where(and(eq(hr_attendance.company_id, co.companyId), eq(hr_attendance.employee_id, emp.id), eq(hr_attendance.work_date, today)))
       .limit(1)
       .then((r) => r.at(0)),
-    openPunch(db, co.companyId, emp.id),
+    openPunch(db, co.companyId, emp.id, now),
   ]);
+  if (!open && todayRow?.clock_in_at && !todayRow.clock_out_at) {
+    return c.json({ error: "punch_left_open", message: "Your earlier clock-in today has no clock-out. Send a make-up punch or ask HR to fix it, then clock in again." }, 409);
+  }
   const [sites, settings] = await Promise.all([loadSites(db, co.companyId), loadAttendanceSettings(db, co.companyId)]);
   const loc = checkPunchLocation(hasGps ? lat : null, hasGps ? lng : null, sites.active);
   const at = now.toISOString();
@@ -212,14 +223,14 @@ attendance.post("/punch", async (c) => {
       .update(hr_attendance)
       .set({ status: "PRESENT", ...segmentSummaryColumns(segments), updated_at: at, updated_by: userId })
       .where(eq(hr_attendance.id, actingRow.id));
-    if (action === "CLOCK_OUT" && closed) await syncDayFromPunch(db, co.companyId, actingRow.id);
+    if (action === "CLOCK_OUT" && closed) await syncDayFromPunch(db, co.companyId, actingRow.id, now);
   } else {
     try {
       const inserted = await db
         .insert(hr_attendance)
         .values({ company_id: co.companyId, employee_id: emp.id, work_date: today, status: "PRESENT", ...segmentSummaryColumns(segments), updated_by: userId })
         .returning({ id: hr_attendance.id });
-      if (action === "CLOCK_OUT" && closed && inserted[0]) await syncDayFromPunch(db, co.companyId, inserted[0].id);
+      if (action === "CLOCK_OUT" && closed && inserted[0]) await syncDayFromPunch(db, co.companyId, inserted[0].id, now);
     } catch (e) {
       if ((e as { code?: string } | null)?.code !== "23505" && !String((e as Error | null)?.message ?? "").includes("duplicate key")) throw e;
     }
@@ -605,7 +616,7 @@ attendance.post("/punch-fix/:id/review", async (c: Ctx) => {
     const attendanceId = existing
       ? (await db.update(hr_attendance).set(values).where(eq(hr_attendance.id, existing.id)).returning({ id: hr_attendance.id }))[0].id
       : (await db.insert(hr_attendance).values({ ...values, company_id: co.companyId, employee_id: pc.employee_id, work_date: pc.work_date }).returning({ id: hr_attendance.id }))[0].id;
-    if (inAt && outAt) await syncDayFromPunch(db, co.companyId, attendanceId);
+    if (inAt && outAt) await syncDayFromPunch(db, co.companyId, attendanceId, new Date());
   }
   return c.json({ ok: true });
 });

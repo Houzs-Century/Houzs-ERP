@@ -68,7 +68,7 @@ import { hrShifts } from "./routes/hr-shifts";
 import { runNightlyTripSync } from "./routes/lib/hr-trip-sync";
 import { runHrisAttendancePush } from "./routes/lib/hr-hris-push";
 import { attendance } from "./routes/attendance";
-import { runAutoClockOut } from "./routes/lib/hr-labor-store";
+import { runForgottenPunchSweep } from "./routes/lib/hr-labor-store";
 import { posDevice } from "./routes/pos-device";
 import projectsOutstanding from "./routes/projectsOutstanding";
 import projectsDefectList from "./routes/projectsDefectList";
@@ -746,9 +746,9 @@ export default {
       );
       ctx.waitUntil(purgeOldQuestions(env.DB, QUESTION_RETENTION_DAYS, event.scheduledTime));
       ctx.waitUntil(
-        track("hr-auto-clockout", () => runAutoClockOut(env))
+        track("hr-auto-clockout", () => runForgottenPunchSweep(env))
           .then((r) => {
-            if (r.closed) console.log(`[cron hr-auto-clockout] closed=${r.closed}`);
+            if (r.flagged) console.log(`[cron hr-auto-clockout] flagged=${r.flagged}`);
           })
           .catch((e) => console.error("[cron hr-auto-clockout]", e))
       );
