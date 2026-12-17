@@ -8,8 +8,8 @@ import { reachTagOf } from "./MailCenter/mail-sidebar";
 import type { Department, TeamMember } from "../types";
 import type { MailAddress } from "./MailCenter/mail-actions";
 
-const dept = (id: number, name: string) => ({ id, name }) as Department;
-const DEPTS = [dept(1, "Sales"), dept(2, "Operation"), dept(20, " Management ")];
+const dept = (id: number, name: string, readsAllMail = 0) => ({ id, name, reads_all_mail: readsAllMail }) as Department;
+const DEPTS = [dept(1, "Sales"), dept(2, "Operation"), dept(20, " Management ", 1)];
 const member = (department_id: number | null, department_ids?: number[]) => ({ id: 9, department_id, department_ids }) as TeamMember;
 const box = (departmentId: number | null) => ({ id: "b", address: "x@houzscentury.com", label: "", active: true, departmentId }) as MailAddress;
 
@@ -23,6 +23,11 @@ describe("mail access on the Org Chart", () => {
   it("a Management member always reads the whole company", () => {
     expect(isManagement(member(20), DEPTS)).toBe(true);
     expect(isManagement(member(1), DEPTS)).toBe(false);
+  });
+
+  it("a department only NAMED Management reads nothing more (security audit ERP-10)", () => {
+    expect(isManagement(member(21), [dept(1, "Sales"), dept(21, "Management")])).toBe(false);
+    expect(isManagement(member(1, [1, 20]), DEPTS)).toBe(true);
   });
 
   it("three levels; the older own-only setting shows as L1", () => {

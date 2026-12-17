@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
 import posRoutes from "../src/routes/pos";
 import { soRouterSource } from "./lib/so-router-source";
 import { auth } from "../src/middleware/auth";
@@ -55,8 +56,7 @@ async function mint(origin?: typeof SESSION_ORIGIN_POS): Promise<string> {
 }
 
 async function originOf(token: string): Promise<string | null> {
-  const row = await env.DB.prepare(`SELECT origin FROM sessions WHERE token = ?`)
-    .bind(token)
+  const row = await env.DB.prepare(`SELECT origin FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token)))
     .first<{ origin: string | null }>();
   expect(row, `no session row for ${token}`).not.toBeNull();
   return row!.origin ?? null;
@@ -115,8 +115,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   for (const t of mintedTokens) {
-    await env.SESSION_CACHE.delete(`sess:${t}`);
-    await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(t).run();
+    await env.SESSION_CACHE.delete(`sess:${await storedTokenKey(t)}`);
+    await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(t))).run();
   }
   mintedTokens.length = 0;
   if (userId) await env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(userId).run();
