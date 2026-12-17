@@ -23,6 +23,7 @@
     { "found": true, "warehouse": "PG WAREHOUSE", "item": "CROWN (SS+S)", "so": "HC-SO-010073", "po": "HC-PO-007322", "qty": 1 },
     { "found": true, "warehouse": "PG WAREHOUSE", "item": "SQUARE PILLOW", "so": "HC-SO-000814", "po": "HC-PO-000425", "qty": 2 },
     { "found": true, "warehouse": "KL WAREHOUSE", "item": "8050-2S", "so": "HC-SO-011571", "po": "HC-PO-008944", "qty": 2 },
+    { "relabel": true, "lotId": "de33a29d-7b64-4ed3-bd8f-ed19a421cc23", "warehouse": "PG WAREHOUSE", "item": "CROWN (SS+S)", "so": "HC-SO-004928", "po": "HC-PO-2609-032", "qty": 1 },
     { "found": true, "warehouse": "PG WAREHOUSE", "item": "REGAL (A)-(Q)", "so": "HC-SO-009468", "po": "HC-PO-006590", "qty": 1 },
     { "found": true, "warehouse": "KL WAREHOUSE", "item": "CELENE (A)-(Q)", "so": "HC-SO-011850", "po": "HC-PO-008887", "qty": 1 },
     { "found": true, "warehouse": "KL WAREHOUSE", "item": "TRION (A) (HB STR)-(K)", "so": "HC-SO-010797", "po": "HC-PO-008094", "qty": 1 },

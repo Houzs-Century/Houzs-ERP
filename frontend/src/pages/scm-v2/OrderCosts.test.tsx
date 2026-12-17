@@ -1,8 +1,10 @@
-/* Order costs (owner 2026-12-16: 「我也要可以by订单手动自己放cost，然后就会replace product maintainence 的percentage」).
+/* Order costs (owner 2026-12-16: 「我也要可以by订单手动自己放cost，然后就会replace product maintainence 的percentage」;
+   2026-12-17: the lines with no cost 「分开列出来」, and the Sales report's panel beside the list).
    Pinned: it opens on every order of the products that cost a %, whatever dates another report was left on; a cost
    typed is saved on Enter or on leaving the box and reads Typed; emptying it, or Back to 55%, puts the line on the %
    again; nothing is sent when nothing changed; a refused save puts the saved cost back and says why; a box whose row
-   goes away while typing is saved; the total follows; Excel draws the list as shown. */
+   goes away while typing is saved; the total follows; Excel draws the part as shown; Sold, no cost and Free, no cost
+   list their lines apart, each with No cost needed, and Show marked lists the marked ones with Undo. */
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -17,10 +19,7 @@ vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: (o: unkno
 const xlsx = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 vi.mock('../../vendor/scm/lib/report-sheet-pdf', () => ({ generateReportPdf: vi.fn() }));
-const print = vi.fn();
-vi.mock('../../components/scm-v2/PrintChainProvider', () => ({ usePrintDocument: () => print }));
 
-import { salesOrderPrintChain } from '../../lib/printChain';
 import { OrderCostsTab } from './OrderCosts';
 import { costToSave, isCostText, orderCostsSheet, poPriceText, sourceText } from './order-costs-view';
 import { ShellContext } from './reports/reportParts';
@@ -28,33 +27,33 @@ import { SO_AUDIT_LABELS } from './so-audit-labels';
 
 const row = (over: Partial<OrderCostRow> & { docNo: string }): OrderCostRow => ({
   itemId: `id-${over.docNo}`, soDate: '2026-11-13', itemCode: 'DT-TOP', name: 'DINING TOP', remark: null, qty: 1,
-  sellingSen: 400_000, costSen: 220_000, pctBp: 5500, source: 'pct', po: null, ...over,
+  sellingSen: 400_000, costSen: 220_000, pctBp: 5500, part: 'pct', source: 'pct', marked: null, po: null, ...over,
+});
+const bare = (over: Partial<OrderCostRow> & { docNo: string; itemId: string }): OrderCostRow => row({
+  itemCode: 'DC-1', name: 'DINING CHAIR', sellingSen: 0, costSen: 0, pctBp: null, part: 'free', source: 'none', ...over,
 });
 const PO = (over: Partial<NonNullable<OrderCostRow['po']>> = {}) => ({ priceSen: 198_000, currency: 'MYR', numbers: ['PO-1'], ...over });
 
-const listRow = (docNo: string) => ({
-  doc_no: docNo, so_date: '2026-11-13', status: 'CONFIRMED', debtor_name: `Customer ${docNo}`, debtor_code: '300-C001',
-  agent: 'SALES ONE', salesperson_id: null, ref: 'OLD-REF', customer_so_no: 'REF-7', branding: null, first_item_branding: null,
-  first_item_category: 'DINING', warehouse_name: 'MAIN WAREHOUSE', sales_location: null, processing_date: '2026-11-14',
-  customer_delivery_date: '2026-12-27', payment_method: null, payment_methods_summary: 'Merchant', phone: null, email: null,
-  address1: '1 Test Road', address2: null, city: 'Test Town', postcode: '50000', customer_state: 'Selangor',
-  local_total_sen: 400_000, paid_total_sen: 150_000,
-});
-const lineOf = (docNo: string) => ({
-  id: `id-${docNo}`, item_code: 'DT-TOP', description: 'DINING TOP', item_group: 'dining', variants: null, qty: 1,
-  unit_price_sen: 400_000, total_sen: 400_000, stock_status: 'PENDING', stock_status_effective: 'PENDING', delivered_qty: 0, remaining_qty: 1,
+const detailOf = (docNo: string) => ({
+  so_no: docNo, order_form: 'OF-7', so_date: '2026-11-13', branding: '2990', venue: 'MIDVALLEY', salesperson: 'SALES ONE', project: 'FAIR 9',
+  state: 'Selangor', amount_sen: 400_000, selling_sen: 400_000, service_rev_sen: 0, total_so_cost_sen: 220_000, margin_pct: 45,
+  balance_sen: 250_000, deposit_sen: 150_000, paid_total_sen: 150_000, below_deposit: false, payment_methods: ['Merchant'],
+  deposit_by_tender: {}, payments: [],
+  cost_by_category: { mattress_sofa_cost_sen: 0, bedframe_cost_sen: 0, accessories_cost_sen: 0, others_cost_sen: 220_000, service_cost_sen: 0 },
+  lines: [
+    { item_group: 'dining', item_code: 'DT-TOP', description: 'DINING TOP', description2: null, variants: null, remark: 'DT-3011 (5ft)', qty: 1,
+      unit_price_sen: 400_000, amount_sen: 400_000, unit_cost_sen: 220_000, line_cost_sen: 220_000, cancelled: false },
+    { item_group: 'dining', item_code: 'DC-1', description: 'DINING CHAIR', description2: null, variants: null, remark: null, qty: 4,
+      unit_price_sen: 0, amount_sen: 0, unit_cost_sen: 0, line_cost_sen: 0, cancelled: false },
+  ],
+  linkage: { so_no: docNo, do_nos: ['DO-1'], invoice_nos: [] },
+  meta: { access_tier: 'none' },
 });
 let orders: (path: string) => Promise<unknown>;
-const ordersAnswer = (path: string): Promise<unknown> => {
-  if (path === '/staff') return Promise.resolve({ staff: [] });
-  if (path.endsWith('/coverage')) return Promise.resolve({ coverage: [] });
-  if (!path.includes('?')) return Promise.resolve({ salesOrder: {}, items: [lineOf(path.split('/').at(-1)!)] });
-  const asked = JSON.parse(new URLSearchParams(path.split('?')[1]).get('cols')!) as { erp_doc_no: string[] };
-  return Promise.resolve({ salesOrders: asked.erp_doc_no.map(listRow), total: 1, page: 0, pageSize: 1, statusCounts: {} });
-};
+const ordersAnswer = (path: string): Promise<unknown> => Promise.resolve(detailOf(decodeURIComponent(path.split('/').at(-1)!)));
 
 let data: OrderCostsData;
-let saves: Array<{ path: string; costSen: number | null }>;
+let saves: Array<{ path: string; costSen?: number | null; marked?: boolean }>;
 let answer: (itemId: string, costSen: number | null) => Promise<unknown>;
 
 beforeEach(() => {
@@ -62,7 +61,6 @@ beforeEach(() => {
   window.localStorage.clear();
   notify.mockClear();
   xlsx.mockClear();
-  print.mockClear();
   fetched.mockReset();
   orders = ordersAnswer;
   saves = [];
@@ -80,7 +78,15 @@ beforeEach(() => {
     return { ok: true, itemId, ...saved };
   };
   fetched.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
-    if (init?.method !== 'PUT') return path.startsWith('/accounting/') ? Promise.resolve(data) : orders(path);
+    if (init?.method !== 'PUT') return path.startsWith('/accounting/order-costs/orders/') ? orders(path) : Promise.resolve(data);
+    if (path.endsWith('/no-cost')) {
+      const { marked } = JSON.parse(init.body ?? '{}') as { marked: boolean };
+      saves.push({ path, marked });
+      const itemId = path.split('/').at(-2)!;
+      const mark = marked ? { at: '2026-12-17T06:00:00.000Z', by: 'Finance' } : null;
+      data = { ...data, rows: data.rows.map((r) => (r.itemId === itemId ? { ...r, marked: mark } : r)) };
+      return Promise.resolve({ ok: true, itemId, marked: mark });
+    }
     const { costSen } = JSON.parse(init.body ?? '{}') as { costSen: number | null };
     saves.push({ path, costSen });
     return answer(path.split('/').at(-1)!, costSen);
@@ -103,8 +109,8 @@ const draw = async (search = '') => {
   await waitFor(() => expect(fetched).toHaveBeenCalled());
   return shown;
 };
-const box = async (docNo: string) => await screen.findByLabelText<HTMLInputElement>(`Cost of ${docNo}`);
-const rowOf = (docNo: string) => within(screen.getByLabelText(`Cost of ${docNo}`).closest('tr')!);
+const box = async (docNo: string, code = 'DT-TOP') => await screen.findByLabelText<HTMLInputElement>(`Cost of ${docNo} ${code}`);
+const rowOf = (docNo: string, code = 'DT-TOP') => within(screen.getByLabelText(`Cost of ${docNo} ${code}`).closest('tr')!);
 const type = (el: HTMLInputElement, value: string) => { act(() => el.focus()); fireEvent.change(el, { target: { value } }); };
 const enter = (el: HTMLInputElement) => fireEvent.keyDown(el, { key: 'Enter' });
 const table = () => within(within(screen.getByRole('region', { name: 'Order costs' })).getAllByRole('table')[0]!);
@@ -246,30 +252,32 @@ describe('typing a cost', () => {
   });
 });
 
-describe('the order beside the list', () => {
+describe('the order beside the list: the Sales report\'s panel (owner 2026-12-17)', () => {
   const linkOf = async (docNo: string) => await screen.findByRole('link', { name: docNo });
+  const panel = () => screen.getByRole('dialog', { name: 'Order quick view' });
   const open = async (docNo: string) => {
     fireEvent.click(await linkOf(docNo));
-    return within(await screen.findByRole('dialog', { name: `Sales order ${docNo}` }));
+    await waitFor(() => expect(within(panel()).getAllByText(docNo).length).toBeGreaterThan(0));
+    return within(panel());
   };
-  const asked = () => fetched.mock.calls.map((c) => String(c[0])).filter((path) => path.startsWith('/mfg-sales-orders'));
+  const asked = () => fetched.mock.calls.map((c) => String(c[0])).filter((path) => path.startsWith('/accounting/order-costs/orders/'));
 
-  test('a click shows the order as the Sales Orders list shows it, and the page stays', async () => {
+  test('a click shows the order\'s lines with selling and cost, its cost by category and its chain, under Finance\'s own key', async () => {
     await draw();
     await box('SO-B');
     expect(asked()).toEqual([]);
     const view = await open('SO-B');
-    expect((await view.findAllByText('Customer SO-B')).length).toBe(2);
     expect(await view.findByText('DT-TOP')).toBeTruthy();
-    for (const shown of ['Submitted', 'SALES ONE', 'MAIN WAREHOUSE', 'REF-7', 'Merchant', 'PENDING', 'Outstanding']) expect(view.getByText(shown)).toBeTruthy();
-    expect(view.getByText('1 Test Road, Test Town, 50000, Selangor')).toBeTruthy();
-    expect(view.getByText('Paid').parentElement!.textContent).toContain('1,500.00');
-    expect(view.getByText('Outstanding').parentElement!.textContent).toContain('2,500.00');
+    expect(asked()).toEqual(['/accounting/order-costs/orders/SO-B']);
+    expect(view.getByText('DT-3011 (5ft)')).toBeTruthy();
+    for (const shown of ['Order lines · selling & cost', 'Cost by category', 'Total SO Cost', 'DO-1', 'Not invoiced', 'SALES ONE', 'OF-7']) {
+      expect(view.getAllByText(shown).length).toBeGreaterThan(0);
+    }
+    expect(view.getByText('Total SO Cost').parentElement!.textContent).toContain('2,200.00');
     expect(address()).toBe('/scm/accounting?tab=ordercosts&order=SO-B');
     expect(table().getAllByRole('link')).toHaveLength(3);
-    fireEvent.click(view.getByRole('button', { name: 'Close details' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sales order SO-B' })).toBeNull());
-    expect(address()).toBe('/scm/accounting?tab=ordercosts');
+    fireEvent.click(view.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(address()).toBe('/scm/accounting?tab=ordercosts'));
   });
 
   test('a ctrl or cmd click is the browser\'s: the page of the order in a new tab', async () => {
@@ -278,66 +286,53 @@ describe('the order beside the list', () => {
     expect(link.getAttribute('href')).toBe('/scm/sales-orders/SO-B');
     for (const held of [{ ctrlKey: true }, { metaKey: true }]) expect(fireEvent.click(link, held)).toBe(true);
     expect(asked()).toEqual([]);
-    expect(screen.queryByRole('dialog', { name: 'Sales order SO-B' })).toBeNull();
+    expect(address()).toBe('/scm/accounting?tab=ordercosts');
   });
 
   test('another number takes its place, and never under the order before it', async () => {
     let answerC = () => {};
     const atOnce = orders;
-    orders = (path) => (path.includes('?') && path.includes('SO-C') ? new Promise<void>((r) => { answerC = r; }).then(() => atOnce(path)) : atOnce(path));
+    orders = (path) => (path.endsWith('SO-C') ? new Promise<void>((r) => { answerC = r; }).then(() => atOnce(path)) : atOnce(path));
     await draw();
-    const first = await open('SO-B');
-    await first.findByText('REF-7');
-    const next = await open('SO-C');
-    expect(next.getByText('Loading order…')).toBeTruthy();
-    expect(next.queryByText('Customer SO-B')).toBeNull();
+    await open('SO-B');
+    fireEvent.click(await linkOf('SO-C'));
+    await waitFor(() => expect(within(panel()).getByText('Loading…')).toBeTruthy());
+    expect(within(panel()).queryByText('DT-TOP')).toBeNull();
     await act(async () => { answerC(); });
-    expect((await next.findAllByText('Customer SO-C')).length).toBe(2);
+    expect(await within(panel()).findByText('DT-TOP')).toBeTruthy();
     expect(address()).toBe('/scm/accounting?tab=ordercosts&order=SO-C');
   });
 
-  test('Print, and Open full page or Edit on the order\'s own page; nothing that moves the order', async () => {
-    const shown = await draw();
-    const view = await open('SO-B');
-    await view.findByText('REF-7');
-    expect(view.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent!.trim())).toEqual(['Close details', 'Open full page', 'Edit', 'Print']);
-    fireEvent.click(view.getByRole('button', { name: 'Print' }));
-    expect(print).toHaveBeenCalledWith(salesOrderPrintChain({ doc_no: 'SO-B' }).own);
-    fireEvent.click(view.getByRole('button', { name: 'Open full page' }));
-    expect(address()).toBe('/scm/sales-orders/SO-B');
-    shown.unmount();
+  test('Open the order goes to the order\'s own page', async () => {
     await draw();
-    fireEvent.click((await open('SO-A')).getByRole('button', { name: 'Edit' }));
-    expect(address()).toBe('/scm/sales-orders/SO-A?edit=1');
+    const view = await open('SO-B');
+    fireEvent.click(view.getByRole('button', { name: 'Open the order' }));
+    expect(address()).toBe('/scm/sales-orders/SO-B');
   });
 
   test('it opens from the address, for an order in the list only', async () => {
     const first = await draw('&order=SO-A');
-    expect(await within(await screen.findByRole('dialog', { name: 'Sales order SO-A' })).findByText('REF-7')).toBeTruthy();
+    expect(await within(panel()).findByText('DT-3011 (5ft)')).toBeTruthy();
     first.unmount();
     fetched.mockClear();
     await draw('&order=SO-ELSEWHERE');
     await box('SO-A');
-    expect(screen.queryByRole('dialog', { name: /SO-ELSEWHERE/ })).toBeNull();
     expect(asked()).toEqual([]);
   });
 
-  test('an order or its lines that do not load say why', async () => {
-    const refuse = (message: string) => Promise.reject(Object.assign(new Error(message), { status: 403 }));
-    const all = orders;
-    orders = (path) => (path.includes('?') ? refuse('You may not open Sales Orders.') : all(path));
-    const first = await draw();
-    expect((await (await open('SO-B')).findByRole('alert')).textContent).toBe('Could not load this order. You may not open Sales Orders.');
-    first.unmount();
-    orders = (path) => (path.includes('?') ? Promise.resolve({ salesOrders: [], total: 0 }) : all(path));
-    const second = await draw();
-    expect((await (await open('SO-B')).findByRole('alert')).textContent).toBe('Could not load this order. It is not on the Sales Orders list.');
-    second.unmount();
-    orders = (path) => (path === '/mfg-sales-orders/SO-B' ? refuse('The lines did not load.') : all(path));
+  test('an order that does not load says so', async () => {
+    orders = () => Promise.reject(Object.assign(new Error('No.'), { status: 403 }));
     await draw();
-    const view = await open('SO-B');
-    expect(await view.findByText('The lines did not load.')).toBeTruthy();
-    expect(view.queryByText('No lines')).toBeNull();
+    fireEvent.click(await linkOf('SO-B'));
+    expect(await within(panel()).findByText('Could not load this order.')).toBeTruthy();
+  });
+
+  test('the page steps aside by the panel\'s own width, and the panel keeps the width dragged', async () => {
+    window.localStorage.setItem('panel-sales-report-drawer.v1', '760');
+    await draw('&order=SO-B');
+    await waitFor(() => expect(panel().style.getPropertyValue('--hz-sales-drawer-w')).toBe('760px'));
+    const page = screen.getByRole('region', { name: 'Order costs' }).parentElement!;
+    expect(page.style.getPropertyValue('--oc-beside')).toBe('760px');
   });
 
   test('what is being typed stays in its box, and is saved on leaving it', async () => {
@@ -350,7 +345,79 @@ describe('the order beside the list', () => {
     fireEvent.blur(b);
     await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/id-SO-C', costSen: 198_000 }]));
     expect(await rowOf('SO-C').findByText('Typed')).toBeTruthy();
-    expect(screen.getByRole('dialog', { name: 'Sales order SO-A' })).toBeTruthy();
+  });
+});
+
+describe('the lines with no cost, sold and free apart (owner 2026-12-17)', () => {
+  beforeEach(() => {
+    data = {
+      ...data,
+      rows: [
+        ...data.rows,
+        bare({ docNo: 'SO-F', itemId: 'chair', remark: 'DC-120', qty: 4 }),
+        bare({ docNo: 'SO-F', itemId: 'leg', itemCode: 'DL-1', name: 'TABLE LEG' }),
+        bare({ docNo: 'SO-S', itemId: 'lamp', itemCode: 'LAMP-1', name: 'LAMP', sellingSen: 30_000, part: 'sold' }),
+        bare({ docNo: 'SO-S', itemId: 'typed', itemCode: 'RUG-1', name: 'RUG', sellingSen: 50_000, costSen: 20_000, part: 'sold', source: 'typed' }),
+        bare({ docNo: 'SO-M', itemId: 'gone', itemCode: 'DC-2', marked: { at: '2026-12-16T02:00:00.000Z', by: 'Finance' } }),
+      ],
+    };
+  });
+  const partButton = (name: RegExp) => screen.getByRole('button', { name });
+
+  test('each part counts its lines, the marked ones left out, and the part rides the address', async () => {
+    await draw();
+    await box('SO-C');
+    expect(screen.getByRole('group', { name: 'Lines' }).textContent).toBe('Cost % products (3)Sold, no cost (2)Free, no cost (2)');
+    fireEvent.click(partButton(/^Free, no cost/));
+    expect(address()).toBe('/scm/accounting?tab=ordercosts&part=free');
+    expect(table().getAllByRole('link').map((a) => a.textContent)).toEqual(['SO-F', 'SO-F']);
+    expect(rowOf('SO-F', 'DC-1').getByText('DINING CHAIR')).toBeTruthy();
+    expect(table().getByText('4 pcs · DC-120')).toBeTruthy();
+    expect(table().getAllByRole('button', { name: 'No cost needed' })).toHaveLength(2);
+    expect(screen.queryByText('Product 55%')).toBeNull();
+  });
+
+  test('No cost needed takes the line off the list; Show marked lists it with Undo, which puts it back', async () => {
+    await draw('&part=free');
+    await screen.findAllByRole('button', { name: 'No cost needed' });
+    fireEvent.click(table().getAllByRole('button', { name: 'No cost needed' })[0]!);
+    await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/chair/no-cost', marked: true }]));
+    await waitFor(() => expect(table().getAllByRole('button', { name: 'No cost needed' })).toHaveLength(1));
+    expect(screen.getByRole('status').textContent).toBe('SO-F: DC-1 marked No cost needed');
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Show marked' }));
+    expect(address()).toBe('/scm/accounting?tab=ordercosts&part=free&marked=1');
+    await waitFor(() => expect(table().getAllByRole('button', { name: 'Undo' })).toHaveLength(2));
+    expect(table().getByText('No cost needed · Finance · 2026/12/17')).toBeTruthy();
+    fireEvent.click(table().getAllByRole('button', { name: 'Undo' })[0]!);
+    await waitFor(() => expect(saves.at(-1)).toMatchObject({ marked: false }));
+    await waitFor(() => expect(table().getAllByRole('button', { name: 'Undo' })).toHaveLength(1));
+  });
+
+  test('a cost typed on a sold line stays in its part as Typed, and Clear takes it off', async () => {
+    await draw('&part=sold');
+    expect((await box('SO-S', 'LAMP-1')).placeholder).toBe('No cost');
+    expect(table().getByText('Typed')).toBeTruthy();
+    expect(table().getAllByRole('button', { name: 'No cost needed' })).toHaveLength(1);
+    fireEvent.click(table().getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/typed', costSen: null }]));
+  });
+
+  test('a part with nothing in it says so', async () => {
+    data = { ...data, rows: data.rows.filter((r) => r.part !== 'sold') };
+    await draw('&part=sold');
+    expect(await screen.findByText('No line sold with no cost in these dates.')).toBeTruthy();
+  });
+
+  test('Excel, PDF and Print carry the part shown', () => {
+    const sheet = orderCostsSheet(data, 'All dates', 'free', false);
+    expect(sheet.title).toBe('Order costs · Free, no cost');
+    expect(sheet.subtitle).toBe('Free, no cost · All dates · RM');
+    expect(sheet.tables[0]!.rows.map((r) => [r.label, r.cells[1], r.cells.at(-1)])).toEqual([
+      ['SO-F', 'DC-1 · DC-120', 'No cost'], ['SO-F', 'DL-1', 'No cost'], ['Total', '', ''],
+    ]);
+    const marked = orderCostsSheet(data, 'All dates', 'free', true);
+    expect(marked.tables[0]!.rows.map((r) => r.cells.at(-1))).toEqual(['No cost needed · Finance · 2026/12/16', '']);
   });
 });
 
@@ -378,7 +445,7 @@ describe('its words and figures', () => {
   });
 
   test('Excel and PDF: the orders as listed, with their total', () => {
-    const sheet = orderCostsSheet(data, 'Nov 2026 – Dec 2026');
+    const sheet = orderCostsSheet(data, 'Nov 2026 – Dec 2026', 'pct', false);
     expect(sheet.subtitle).toBe('DINING TOP · product cost 55% · Nov 2026 – Dec 2026 · RM');
     expect(sheet.meta).toContainEqual({ label: 'Cost typed', value: '1 of 3' });
     const [t] = sheet.tables;
@@ -393,5 +460,6 @@ describe('its words and figures', () => {
   test('the order\'s history names the cost, as money', () => {
     expect(SO_AUDIT_LABELS.fields.lineCostSen).toBe('Line cost');
     expect(SO_AUDIT_LABELS.moneyFields?.has('lineCostSen')).toBe(true);
+    expect(SO_AUDIT_LABELS.fields.noCostNeeded).toBe('No cost needed');
   });
 });
