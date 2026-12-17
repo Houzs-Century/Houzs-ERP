@@ -350,6 +350,9 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
     const hit = firstKey(body, (k, v) => k === key && refused.includes(String(v ?? "").trim().toUpperCase()));
     if (hit) return `${hit} cannot be ${refused.join(" or ")} through the AI: ${DELETE_REASON}. Do it in the ERP.`;
   }
+  const refusedKeys = new Set((route.refuseKeys ?? []).map((k) => k.toLowerCase()));
+  const refusedKey = refusedKeys.size ? firstKey(body, (k) => refusedKeys.has(k.toLowerCase())) : null;
+  if (refusedKey) return `${refusedKey} cannot be sent through the AI on this route: ${route.refuseKeysWhy ?? "it is set only by the person in the ERP"}.`;
   if (route.refuseValues?.changeType) {
     const zero = firstKey(body, (k, v) => /^new_?qty$/i.test(k) && v !== null && v !== undefined && String(v).trim() !== "" && Number(v) <= 0);
     if (zero) return `${zero} cannot be 0 or less through the AI: a line at no quantity is a removal (re-review of #6543). Do it in the ERP.`;
@@ -587,6 +590,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     `Company: ${req.company ?? "your current company"}${hasParams ? "" : " (a new record is created in this company)"}`,
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
+    ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : show(String(body[k]))}`),
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
     ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
   ];

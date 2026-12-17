@@ -7193,6 +7193,73 @@
   "POST /api/hr/employees/bulk-import": {
    "tier": "never",
    "reason": "a bulk HR import is not an AI task, and its rows bind logins to employees (accountEmail or userId): never through the AI (round-3 review 2026-12-17)"
+  },
+  "POST /api/scm/mfg-sales-orders": {
+   "tier": "high",
+   "reason": "creates a sales order (customer, lines and money): high, and only as a DRAFT the person confirms in the ERP (review 2026-12-17)",
+   "body": [
+    "address",
+    "asDraft",
+    "billToAddress",
+    "branding",
+    "buildingType",
+    "city",
+    "customerCountry",
+    "customerDeliveryDate",
+    "customerName",
+    "customerSoNo",
+    "customerState",
+    "customerType",
+    "debtorCode",
+    "email",
+    "items",
+    "note",
+    "phone",
+    "postcode",
+    "processingDate",
+    "ref",
+    "salesLocation",
+    "salespersonId",
+    "soDate",
+    "venue",
+    "venueId"
+   ],
+   "types": {
+    "asDraft": "boolean",
+    "items": "array",
+    "customerName": "string",
+    "phone": "string",
+    "note": "string|null",
+    "customerSoNo": "string|null",
+    "ref": "string|null",
+    "soDate": "string",
+    "processingDate": "string|null",
+    "customerDeliveryDate": "string|null"
+   },
+   "requireBody": {
+    "asDraft": true
+   },
+   "requireBodyWhy": "without it the create lands CONFIRMED and releases the order; the AI files a DRAFT and the person confirms it in the ERP, where the confirm gates (deposit, variants, dates) run",
+   "newLists": [
+    "items"
+   ],
+   "refuseKeys": [
+    "unitPriceSen",
+    "unitCostSen",
+    "discountSen",
+    "zeroPriceIntended",
+    "extraAddonAmountRM",
+    "pwpCode",
+    "freeGift",
+    "freeItem",
+    "cartLineKey"
+   ],
+   "refuseKeysWhy": "the ERP prices every line from the catalogue; a typed price, cost, discount, RM 0 line, extra add-on amount, promo or PWP redemption (and its cart line key) is set by the person on the draft in the ERP",
+   "prunesReviewed": "the only prune is the PWP promo cleanup, which deletes the caller's RESERVED promo codes for lines carrying variants.pwpCode and a cartLineKey; both keys are in refuseKeys, so it never runs for an AI create (review 2026-12-17)",
+   "plainKeys": {
+    "salespersonId": "Salesperson (gets the commission)",
+    "debtorCode": "Customer account (debtor code)"
+   }
   }
  }
 }
