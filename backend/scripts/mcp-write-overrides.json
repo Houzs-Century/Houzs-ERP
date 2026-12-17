@@ -7288,6 +7288,15 @@
    },
    "before": "/api/record-reads/order-cost-items/:itemId"
   },
+  "PUT /api/scm/accounting/order-costs/:itemId/no-cost": {
+   "body": [
+    "marked"
+   ],
+   "types": {
+    "marked": "boolean"
+   },
+   "before": "/api/record-reads/order-cost-items/:itemId"
+  },
   "POST /api/assr/:id{[0-9]+}/access": {
    "tier": "never",
    "reason": "grants a person access to a case: access, never through the AI (hard rule, review 2026-12-17)"

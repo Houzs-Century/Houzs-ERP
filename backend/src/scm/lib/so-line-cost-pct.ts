@@ -13,7 +13,10 @@
    - a line moved to another product takes that product's rule on the change day;
    - Finance can type one line's cost (owner 2026-12-16, the Order costs page:
      「打了就用你的数，不再跟 55%；清空就回到 55%」): mfg_sales_order_items.cost_typed_sen,
-     the LINE cost, stands in for the % while the line stays the same product.
+     the LINE cost, stands in for the % while the line stays the same product;
+   - a line with no cost at all takes a typed cost too (owner 2026-12-17, the
+     page's Sold, no cost and Free, no cost parts): the typed amount is its
+     cost while it stays the same product, as on a % line.
 
    Percentages are basis points: 5000 = 50%. */
 
@@ -59,6 +62,13 @@ export const typedCostSenOf = (v: unknown): number | null =>
 /** What a line on a % costs: the cost Finance typed for it, else its % of the selling amount. */
 export const pctLineCostSen = (typedSen: number | null, lineTotalSen: number, pctBp: number): number =>
   typedSen ?? lineCostAtPctSen(lineTotalSen, pctBp);
+
+/** The cost a line holds by Finance's hand, or null when it follows its product: a line on a % costs its typed cost or
+ *  its %; a line with no % costs what was typed on it (owner 2026-12-17). recomputeTotals keeps every line at this. */
+export function heldLineCostSen(line: { cost_pct_bp?: number | null; cost_typed_sen?: number | null; total_sen?: number | null }): number | null {
+  const typed = typedCostSenOf(line.cost_typed_sen);
+  return isCostPctBp(line.cost_pct_bp) ? pctLineCostSen(typed, Number(line.total_sen) || 0, line.cost_pct_bp) : typed;
+}
 
 /** The typed cost after an edit (owner 2026-12-16: 「以后改单也不会盖掉你打的，换成别的
  *  产品才重新算」): the same product keeps it, by the piece when the quantity moves;

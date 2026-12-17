@@ -115,7 +115,7 @@ import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
-import { isCostPctBp, lineCostAtPctSen, pctLineCostSen, productCostPctBp, typedCostSenOf, unitCostAtPctSen } from '../lib/so-line-cost-pct';
+import { heldLineCostSen, lineCostAtPctSen, productCostPctBp, unitCostAtPctSen } from '../lib/so-line-cost-pct';
 import { openDirectChangeWindow, productChangeWindow } from '../lib/so-product-change-record';
 import { recostSofaSetsAfterWrite, sofaModelOf } from '../lib/so-set-change-cost';
 import { supabaseAuth } from '../middleware/auth';
@@ -5135,9 +5135,8 @@ export async function recomputeTotals(sb: any, docNo: string, c: any) {
   }
 
   for (const it of rows) {
-    if (!isCostPctBp(it.cost_pct_bp)) continue;
-    const pctLineCost = pctLineCostSen(typedCostSenOf(it.cost_typed_sen), it.total_sen || 0, it.cost_pct_bp);
-    if (Number(it.line_cost_sen) === pctLineCost) continue;
+    const pctLineCost = heldLineCostSen(it);
+    if (pctLineCost === null || Number(it.line_cost_sen) === pctLineCost) continue;
     const { error: pctErr } = await scopeToCompany(
       sb.from('mfg_sales_order_items').update({
         unit_cost_sen: Math.round(pctLineCost / Math.max(1, it.qty || 1)),
