@@ -24,6 +24,7 @@ import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
 import { ATTENDANCE_STATUSES, instantOnWorkDate, type AttendanceStatus } from "../scm/shared/hr-attendance";
+import { employedOn } from "../scm/shared/hr-employee";
 import { punchPhotoKey, asDate, attendanceView, correctionTimes, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
 import { MAX_PUNCH_PAIRS, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
 import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-attendance-store";
@@ -79,6 +80,7 @@ hrAttendance.get("/attendance", async (c) => {
         name: hr_employees.name,
         position: hr_employees.position,
         status: hr_employees.status,
+        resigned_on: hr_employees.resigned_on,
         user_id: hr_employees.user_id,
         department: departments.name,
       })
@@ -93,7 +95,7 @@ hrAttendance.get("/attendance", async (c) => {
   const byEmployee = new Map(rows.map((r) => [r.employee_id, r]));
   const rules = rulesFor(date);
   const list = employees
-    .filter((e) => e.status === "ACTIVE" || byEmployee.has(e.id))
+    .filter((e) => employedOn(e.status, e.resigned_on, date) || byEmployee.has(e.id))
     .map((e) => {
       const r = byEmployee.get(e.id);
       return {
