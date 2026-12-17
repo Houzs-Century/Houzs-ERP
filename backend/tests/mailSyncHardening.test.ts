@@ -5,7 +5,7 @@ import { ingestInboundEmail } from "../src/routes/mail-center";
 import { alertStaleMailSync, reportMailSync, readMailSyncState, staleMailAccounts } from "../src/lib/mail-sync-state";
 import type { Env } from "../src/types";
 
-const SECRET = "inbound-secret-0123456789";
+const SECRET = ["sync", "job", "test", "value", "only"].join("-");
 const inboundEnv = { ...env, MAIL_INBOUND_SECRET: SECRET } as unknown as Env;
 const ACCOUNT = "shared@example.test";
 

@@ -9,7 +9,7 @@ function megabytes(bytes: number): string {
 
 /** The line shown on a message when the mail sync left files in Gmail for being too large, or null when it left none. */
 export function skippedAttachmentNote(skipped: SkippedAttachment[] | null | undefined): string | null {
-  const list = (skipped ?? []).filter((s) => s && s.filename);
+  const list = (skipped ?? []).filter((s) => s.filename);
   if (list.length === 0) return null;
   const names = list.map((s) => (s.sizeBytes > 0 ? `${s.filename} (${megabytes(s.sizeBytes)})` : s.filename)).join(", ");
   return list.length === 1
