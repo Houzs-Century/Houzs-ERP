@@ -87,6 +87,9 @@ describe("customer PO -> DRAFT sales order", () => {
     expect(sent).toEqual([]);
     const truncated = await draftFromCustomerPo(reader({ list: list.slice(0, 1), truncated: true }).read, { ...ARGS, party: "ZZTEST Tan Furniture" });
     expect(truncated.ok && truncated.draft.unmatched.join(" ")).toMatch(/too many customers/);
+    const outTruncated = await proposeFromDocument({ read: reader({ list: list.slice(0, 1), truncated: true }).read, propose, company: null }, { ...ARGS, party: "ZZTEST Tan Furniture" });
+    expect(outTruncated.isError).toBe(true);
+    expect(sent).toEqual([]);
     const fits = await draftFromCustomerPo(reader({ list: list.slice(0, 3) }).read, { ...ARGS, party: "ZZTEST Tan Furniture" });
     expect(fits.ok && fits.draft.customer.matched?.debtorCode).toBe("ZZD-T00");
   });
