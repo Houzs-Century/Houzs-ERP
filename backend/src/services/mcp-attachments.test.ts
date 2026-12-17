@@ -1,0 +1,128 @@
+import { describe, expect, it, vi } from "vitest";
+import type { AuthUser } from "./auth";
+import type { DocRead } from "./mcp-get-document";
+import { ATTACH_KINDS, proposeAttachment, recordIdOf, registerAttachmentTargets } from "./mcp-attachments";
+import { matchRoute } from "./mcp-route-catalog";
+import { WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import type { ModuleSwitches, PendingAction } from "./mcp-store";
+import { uploadBody, uploadTarget, uploadTargetOf } from "./mcp-upload-targets";
+import { proposeUpload, type UploadRequest } from "./mcp-uploads";
+
+const ascii = (t: string): number[] => [...t].map((ch) => ch.charCodeAt(0));
+const b64 = (bytes: number[]): string => btoa(String.fromCharCode(...bytes));
+const chunk = (type: string, data: number[]): number[] => [(data.length >>> 24) & 255, (data.length >>> 16) & 255, (data.length >>> 8) & 255, data.length & 255, ...ascii(type), ...data, 0, 0, 0, 0];
+const PNG = b64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]), ...chunk("IDAT", [1, 2, 3]), ...chunk("IEND", [])]);
+const EXE = b64([...ascii("MZ"), ...new Array<number>(60).fill(4)]);
+
+const PI_ID = "11111111-2222-4333-8444-555555555555";
+const LISTS: Partial<Record<string, Obj>> = {
+  "/api/scm/purchase-invoices": { purchaseInvoices: [{ id: PI_ID, invoice_number: "ZZTEST-PI-0001" }, { id: "other", invoice_number: "ZZTEST-PI-00011" }] },
+  "/api/scm/grns": { grns: [{ id: "g1", grn_number: "ZZTEST-GRN-1" }, { id: "g2", grn_number: "zztest-grn-1" }] },
+  "/api/scm/payment-vouchers": { paymentVouchers: [] },
+};
+type Obj = Record<string, unknown>;
+const reader = (status = 200) => {
+  const calls: Array<[string, Obj | undefined]> = [];
+  const read = async (path: string, query?: Obj): Promise<DocRead> => {
+    calls.push([path, query]);
+    if (status !== 200) return { ok: false, status, message: "no", note: "" };
+    const v = LISTS[path];
+    return v ? { ok: true, status: 200, value: v } : { ok: true, status: 200, value: { id: PI_ID } };
+  };
+  return { read, calls };
+};
+
+const user = { id: 9, email: "zztest@houzs.test", name: "ZZTEST Staff", status: "active", permissions: ["*"], permissions_set: new Set(["*"]), page_access: {}, company: "HOUZS" } as unknown as AuthUser;
+function routeDeps(rows: PendingAction[]): RouteWriteDeps {
+  return {
+    user,
+    read: async () => ({ ok: true, status: 200, value: { id: PI_ID } }),
+    switches: async () => ({ master: true, modules: Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: true }])) as ModuleSwitches }),
+    createPending: async (payload, summary) => {
+      rows.push({ id: `mcpx_${rows.length + 1}`, kind: "route", payload, summary });
+      return `mcpx_${rows.length}`;
+    },
+    finish: async () => undefined,
+    write: async () => ({ status: 200, body: { ok: true } }),
+    audit: async () => undefined,
+    now: () => Date.parse("2026-12-17T00:00:00Z"),
+    approvalsUrl: () => "https://zztest.invalid/ai-connector?approvals=1",
+  };
+}
+const slot = (rows: PendingAction[], read = reader().read) => ({ read, company: "HOUZS", proposeUpload: (req: UploadRequest) => proposeUpload(routeDeps(rows), req) });
+
+describe("loading never fails on a refused target", () => {
+  it("a target the upload registry refuses is logged and left out, and the others still register", async () => {
+    vi.resetModules();
+    const fresh = await import("./mcp-attachments");
+    const freshTargets = await import("./mcp-upload-targets");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const skipped = fresh.registerAttachmentTargets((t) => {
+      if (t.key === "grn") throw new Error("POST /api/scm/grns/:id/files is not never in the write catalog");
+      freshTargets.registerUploadTarget(t);
+    });
+    expect(skipped).toEqual(["grn"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/attachment target grn left out/), expect.stringMatching(/not never/));
+    expect(freshTargets.uploadTarget("grn")).toBeUndefined();
+    expect(freshTargets.uploadTarget("purchase_invoice")).toBeDefined();
+    warn.mockRestore();
+    vi.resetModules();
+  });
+});
+
+describe("propose_attachment targets", () => {
+  it("register once, and each is the document's own catalogued files route", () => {
+    registerAttachmentTargets();
+    registerAttachmentTargets();
+    for (const k of Object.values(ATTACH_KINDS)) {
+      const t = uploadTarget(k.target.key);
+      expect(t).toBe(k.target);
+      const path = k.target.path("1");
+      expect(k.target.pattern.test(path)).toBe(true);
+      const hit = matchRoute(k.target.method, path);
+      expect(hit && `${hit.route.method} ${hit.route.path}`).toBe(k.target.route);
+      expect(uploadTargetOf("POST", path)?.key).toBe(k.target.key);
+      expect(k.target.pattern.test(`${path}/x`)).toBe(false);
+    }
+  });
+
+  it("sends the body the document file routes read: fileName, mime and plain base64", () => {
+    const t = ATTACH_KINDS.purchase_invoice.target;
+    const out = uploadBody(t, { fileName: "zztest.png", mime: "image/png", b64: PNG });
+    expect(JSON.parse(String(out.body))).toEqual({ fileName: "zztest.png", mime: "image/png", dataBase64: PNG });
+  });
+});
+
+describe("finding the document by its number, as the person", () => {
+  it("exactly one record with that number", async () => {
+    const kinds = ATTACH_KINDS;
+    const { read, calls } = reader();
+    expect(await recordIdOf(read, kinds.purchase_invoice, "zztest-pi-0001")).toEqual({ id: PI_ID });
+    expect(calls[0]).toEqual(["/api/scm/purchase-invoices", { q: "zztest-pi-0001", page: "1", pageSize: "50" }]);
+    expect(await recordIdOf(read, kinds.grn, "ZZTEST-GRN-1")).toMatchObject({ status: 409 });
+    expect(await recordIdOf(read, kinds.payment_voucher, "ZZTEST-PV-1")).toMatchObject({ status: 404 });
+    expect(await recordIdOf(reader(403).read, kinds.grn, "ZZTEST-GRN-1")).toMatchObject({ status: 403, problem: expect.stringMatching(/don't have access/) });
+  });
+});
+
+describe("propose_attachment", () => {
+  it("proposes ONE file on the record, always high tier, needing the ERP Approve", async () => {
+    const rows: PendingAction[] = [];
+    const out = await proposeAttachment(slot(rows), { target: "purchase_invoice", number: "ZZTEST-PI-0001", file_name: "zztest.png", mime: "image/png", base64: PNG });
+    expect(out.isError, out.text).toBe(false);
+    expect(JSON.parse(out.text).tier).toBe("high");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.payload.path).toBe(`/api/scm/purchase-invoices/${PI_ID}/files`);
+    expect(rows[0]?.payload.tier).toBe("high");
+    expect(rows[0]?.payload.upload).toMatchObject({ target: "purchase_invoice", id: PI_ID, mime: "image/png" });
+  });
+
+  it("proposes nothing for an unknown number, an unknown target, a missing file or a program", async () => {
+    const rows: PendingAction[] = [];
+    expect((await proposeAttachment(slot(rows), { target: "payment_voucher", number: "ZZTEST-PV-1", file_name: "a.png", mime: "image/png", base64: PNG })).status).toBe(404);
+    expect((await proposeAttachment(slot(rows), { target: "sales_order", number: "X", file_name: "a.png", mime: "image/png", base64: PNG })).status).toBe(400);
+    expect((await proposeAttachment(slot(rows), { target: "grn", number: "ZZTEST-GRN-1", file_name: "a.png", mime: "image/png", base64: "" })).status).toBe(400);
+    expect((await proposeAttachment(slot(rows), { target: "purchase_invoice", number: "ZZTEST-PI-0001", file_name: "a.png", mime: "image/png", base64: EXE })).status).toBe(400);
+    expect(rows).toEqual([]);
+  });
+});
