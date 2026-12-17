@@ -12,6 +12,7 @@ import { hr_attendance, hr_employees, hr_hour_deductions, hr_ot_claims, hr_publi
 import { minutesFromWorkDate } from "../../scm/shared/hr-attendance";
 import { MIN_DOCK_HOURS, isWorkingDay, noClockoutDockHours, punchDayHours, punchShortfallHours, rulesForEmployeeHours } from "../../scm/shared/hr-labor";
 import { isDriverPosition, planAutoOtClaim, punchOtMinutes } from "./hr-ot";
+import { outstationEmployees } from "./hr-ot-outstation";
 import { asDate, punchDayState } from "./hr-attendance-view";
 import type { AttendanceRules } from "../../scm/shared/hr-attendance";
 import { payRulesResolver, unsyncedForgottenPunchIds } from "./hr-attendance-store";
@@ -71,6 +72,7 @@ async function syncAutoOtClaim(
   rules: AttendanceRules,
   otMin: number,
   isDriver: boolean,
+  outstationDay: boolean,
 ): Promise<void> {
   const claims = await db
     .select({ id: hr_ot_claims.id, status: hr_ot_claims.status, source: hr_ot_claims.source })
@@ -78,7 +80,7 @@ async function syncAutoOtClaim(
     .where(and(eq(hr_ot_claims.company_id, companyId), eq(hr_ot_claims.employee_id, employeeId), eq(hr_ot_claims.work_date, workDate)));
   const existingAuto = claims.find((r) => r.source === "AUTO") ?? null;
   const reportedOwnsDay = claims.some((r) => r.source === "REPORTED" && (r.status === "PENDING" || r.status === "CONFIRMED"));
-  const plan = planAutoOtClaim({ existingAuto, reportedOwnsDay, isDriver, shiftEndMin: rules.endMin, otMin });
+  const plan = planAutoOtClaim({ existingAuto, reportedOwnsDay, isDriver, outstationDay, shiftEndMin: rules.endMin, otMin });
   if (plan.kind === "none") return;
   if (plan.kind === "delete") {
     await db.delete(hr_ot_claims).where(and(eq(hr_ot_claims.id, plan.id), eq(hr_ot_claims.company_id, companyId)));
@@ -159,7 +161,8 @@ export async function syncDayFromPunch(db: Db, companyId: number, attendanceId: 
   /* Overtime from the same punch (HC-0125 hybrid). A forgotten or broken punch,
      and Sunday / holiday work (all OT via the hours path), earn no weekday claim. */
   const otMin = forgotten || broken || !workingDay ? 0 : punchOtMinutes(outMin - inMin, rules.standardWorkMin, rules.lunchMin);
-  await syncAutoOtClaim(db, companyId, day.employee_id, day.work_date, rules, otMin, isDriverPosition(emp.position));
+  const outstationDay = otMin > 0 && (await outstationEmployees(db, companyId, day.work_date)).has(day.employee_id);
+  await syncAutoOtClaim(db, companyId, day.employee_id, day.work_date, rules, otMin, isDriverPosition(emp.position), outstationDay);
 }
 
 /** Put each forgotten open punch of a company (or one employee) on Working Hours with its
