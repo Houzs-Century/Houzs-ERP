@@ -165,7 +165,8 @@
       "aliases": [
         "deliveries",
         "delivered",
-        "how many deliveries"
+        "how many deliveries",
+        "deliver"
       ]
     },
     {
@@ -187,7 +188,9 @@
       "version": 1,
       "aliases": [
         "delivery amount",
-        "delivered value"
+        "delivered value",
+        "deliveries value",
+        "deliver"
       ]
     },
     {
@@ -342,7 +345,8 @@
         "pos sales",
         "booth sales",
         "cash and carry",
-        "fair sales"
+        "fair sales",
+        "sell at the booth"
       ]
     },
     {
@@ -982,7 +986,8 @@
       "aliases": [
         "uninvoiced",
         "not invoiced",
-        "unbilled"
+        "unbilled",
+        "deliveries not invoiced"
       ]
     },
     {
@@ -1109,7 +1114,10 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "single customer orders"
+      ]
     },
     {
       "id": "erp.customer.outstanding_rm",
@@ -1129,7 +1137,8 @@
       "stale_after": null,
       "version": 1,
       "aliases": [
-        "customer owes"
+        "customer owes",
+        "single customer owe"
       ]
     },
     {
@@ -1148,7 +1157,10 @@
         "how": "Read live from the ERP when the question is asked, as the signed-in person."
       },
       "stale_after": null,
-      "version": 1
+      "version": 1,
+      "aliases": [
+        "single customer open cases"
+      ]
     },
     {
       "id": "erp.pnl.sales_rm",
