@@ -36,9 +36,19 @@ export const ATTACH_KINDS: Record<"purchase_invoice" | "grn" | "payment_voucher"
   payment_voucher: { target: docFiles("payment_voucher", "file on a payment voucher", "accounting", "/api/scm/payment-vouchers"), noun: "payment voucher", list: "/api/scm/payment-vouchers", listKey: "paymentVouchers", numberKey: "pv_number" },
 };
 
-/** Registers the attachment places once per process (a second call is a no-op). */
-export function registerAttachmentTargets(): void {
-  for (const k of Object.values(ATTACH_KINDS)) if (!uploadTarget(k.target.key)) registerUploadTarget(k.target);
+/** Registers the attachment places once per process (a second call is a no-op). A place the upload registry refuses is logged and left out, never stopping the connector from loading; the keys left out are returned. */
+export function registerAttachmentTargets(register: (t: UploadTarget) => void = registerUploadTarget): string[] {
+  const skipped: string[] = [];
+  for (const k of Object.values(ATTACH_KINDS)) {
+    if (uploadTarget(k.target.key)) continue;
+    try {
+      register(k.target);
+    } catch (e) {
+      skipped.push(k.target.key);
+      console.warn(`[mcp] attachment target ${k.target.key} left out:`, e instanceof Error ? e.message : String(e));
+    }
+  }
+  return skipped;
 }
 
 /** The record's id for a printed document number, read as the person: exactly one record with that number, or the reason there is none. */
@@ -77,13 +87,13 @@ export const PROPOSE_ATTACHMENT_TOOL = {
   name: "propose_attachment",
   title: "Attach a photo or PDF to a purchase invoice, goods receipt or payment voucher (needs the person's Approve)",
   description:
-    "The person gave you ONE photo or PDF and asked you to attach it to ONE document. Send target (purchase_invoice, grn or payment_voucher), number (the document's number as the ERP shows it, e.g. the PI, GRN or PV number), file_name, mime and base64 (the file's content). The ERP finds the document by its number as the person and checks the file (an allowed type, content that matches it, nothing executable, at most 5 MB). Then the attachment is proposed: show the summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes. Attaching a file is high risk, so it is then done only after the person presses Approve in the ERP. Nothing is replaced or removed.",
+    "The person gave you ONE photo or PDF and asked you to attach it to ONE document. Send target (purchase_invoice, grn or payment_voucher), number (the document's number as the ERP shows it: for purchase_invoice the ERP's own PI number, NOT the supplier's invoice reference; for grn the GRN number; for payment_voucher the PV number), file_name, mime and base64 (the file's content). The ERP finds the document by its number as the person and checks the file (an allowed type, content that matches it, nothing executable, at most 5 MB). Then the attachment is proposed: show the summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes. Attaching a file is high risk, so it is then done only after the person presses Approve in the ERP. Nothing is replaced or removed.",
   inputSchema: {
     type: "object",
     properties: {
       target: { type: "string", enum: Object.keys(ATTACH_KINDS) },
       company: { type: "string", enum: ["HOUZS", "2990"], description: "The company the document belongs to (default: the person's current company)" },
-      number: { type: "string", description: "The document number, e.g. a PI, GRN or PV number" },
+      number: { type: "string", description: "The ERP's own document number: the PI number (not the supplier's invoice reference), the GRN number or the PV number" },
       file_name: { type: "string", description: "The file's name, e.g. invoice.pdf" },
       mime: { type: "string", enum: [...ATTACHMENT_MIME] },
       base64: { type: "string", description: "The file's content, base64 (a data: URL prefix is accepted)" },

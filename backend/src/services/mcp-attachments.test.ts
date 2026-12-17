@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AuthUser } from "./auth";
 import type { DocRead } from "./mcp-get-document";
 import { ATTACH_KINDS, proposeAttachment, recordIdOf, registerAttachmentTargets } from "./mcp-attachments";
@@ -50,6 +50,25 @@ function routeDeps(rows: PendingAction[]): RouteWriteDeps {
   };
 }
 const slot = (rows: PendingAction[], read = reader().read) => ({ read, company: "HOUZS", proposeUpload: (req: UploadRequest) => proposeUpload(routeDeps(rows), req) });
+
+describe("loading never fails on a refused target", () => {
+  it("a target the upload registry refuses is logged and left out, and the others still register", async () => {
+    vi.resetModules();
+    const fresh = await import("./mcp-attachments");
+    const freshTargets = await import("./mcp-upload-targets");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const skipped = fresh.registerAttachmentTargets((t) => {
+      if (t.key === "grn") throw new Error("POST /api/scm/grns/:id/files is not never in the write catalog");
+      freshTargets.registerUploadTarget(t);
+    });
+    expect(skipped).toEqual(["grn"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/attachment target grn left out/), expect.stringMatching(/not never/));
+    expect(freshTargets.uploadTarget("grn")).toBeUndefined();
+    expect(freshTargets.uploadTarget("purchase_invoice")).toBeDefined();
+    warn.mockRestore();
+    vi.resetModules();
+  });
+});
 
 describe("propose_attachment targets", () => {
   it("register once, and each is the document's own catalogued files route", () => {
