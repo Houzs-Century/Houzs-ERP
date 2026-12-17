@@ -282,6 +282,74 @@ export const useCloseProductRequest = () => {
   });
 };
 
+/** One line of an amendment: a kept line names its id; an added line names its SKU. */
+export type AmendLineInput = { id: string | null; itemCode: string | null; qty: number; unitPriceSen: number | null; remarks: string | null };
+export type AmendmentLine = { id: string | null; line_no: number | null; item_code: string | null; qty: number; unit_price_sen: number | null; remarks: string | null };
+export type ProductRequestAmendmentStatus = 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+export type ProductRequestAmendment = {
+  id: string;
+  amendment_no: string;
+  status: ProductRequestAmendmentStatus;
+  reason: string | null;
+  old_lines: AmendmentLine[];
+  new_lines: AmendmentLine[];
+  requested_by: number;
+  requested_by_name: string | null;
+  requested_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  po_amendment_no: string | null;
+};
+
+/** Ticket 2990-0080: an approved request, or one with its order, is changed by an amendment. */
+export const mayAmend = (r: Pick<ProductRequest, 'status'>, amendments: readonly Pick<ProductRequestAmendment, 'status'>[]): boolean =>
+  (r.status === 'APPROVED' || orderIssued(r)) && !amendments.some((a) => a.status === 'REQUESTED');
+
+export const AMENDMENT_STATUS: Record<ProductRequestAmendmentStatus, { label: string; tone: string }> = {
+  REQUESTED: { label: 'Waiting for approval', tone: 'var(--c-orange)' },
+  APPROVED: { label: 'Approved', tone: 'var(--c-green, #2f7d32)' },
+  REJECTED: { label: 'Rejected', tone: 'var(--c-festive-b, #B8331F)' },
+  WITHDRAWN: { label: 'Withdrawn', tone: 'var(--fg-muted)' },
+};
+
+/** The lines of an amendment, in one line: each SKU and its qty. */
+export const amendLinesText = (lines: readonly AmendmentLine[]): string => lines.map((l) => `${l.item_code ?? '?'} x${l.qty}`).join('; ');
+
+export const useProductRequestAmendments = (requestId: string | null) => useQuery({
+  queryKey: ['product-request-amendments', requestId],
+  queryFn: () => authedFetch<{ amendments: ProductRequestAmendment[] }>(`/product-requests/amendments?requestId=${encodeURIComponent(requestId ?? '')}`),
+  enabled: !!requestId,
+});
+
+const invalidateAmendments = (qc: ReturnType<typeof useQueryClient>) => {
+  invalidate(qc);
+  void qc.invalidateQueries({ queryKey: ['product-request-amendments'] });
+};
+
+export const useRaiseProductRequestAmendment = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { requestId: string; reason: string | null; lines: AmendLineInput[] }) =>
+      authedFetch<{ ok: true; amendment: ProductRequestAmendment }>('/product-requests/amendments', { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => invalidateAmendments(qc),
+    onError: writeFailedAs('The amendment was not sent'),
+  });
+};
+
+export const useDecideProductRequestAmendment = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, note }: { id: string; action: 'approve' | 'reject' | 'withdraw'; note: string | null }) =>
+      authedFetch<{ ok: true; poAmendmentNo?: string | null }>(`/product-requests/amendments/${id}/${action}`, { method: 'PATCH', body: JSON.stringify({ note }) }),
+    onSuccess: () => {
+      invalidateAmendments(qc);
+      void qc.invalidateQueries({ queryKey: ['po-amendments'] });
+    },
+    onError: writeFailedAs('The amendment was not changed'),
+  });
+};
+
 /* The request's files (owner 2026-10-15: 需要可以 attach 文件功能) — the same
    factory the payment request's bill rides (doc-files.ts): quotation, photos,
    a drawing. Attach on the request after it exists; the form uploads what was

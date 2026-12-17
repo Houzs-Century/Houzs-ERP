@@ -2087,6 +2087,11 @@
     },
     {
       "check": "D1",
+      "key": "APPROVED,REJECTED,REQUESTED,WITHDRAWN|backend/src/scm/shared/product-request-amendment.ts frontend/src/pages/scm-v2/BackdateRequestQuickView.tsx",
+      "why": "TWO DIFFERENT ENUMS that share four words: scm.product_request_amendments.status (ticket 2990-0080, mig 20261217T1600) and scm.so_payment_backdate_requests.status drawn by BackdateRequestQuickView STATUS_TONE. Different tables, different flows; divergence costs a pill colour, never money or stock."
+    },
+    {
+      "check": "D1",
       "key": "ACCOUNTING_PNL,FLEET_SUMMARY,HR_LEAVE,PROJECTS_OVERVIEW|backend/src/services/mcp-metrics.ts backend/src/services/mcp-read-extra.ts",
       "why": "TWO DIFFERENT QUESTIONS over the AI connector's read tools: mcp-read-extra.ts READ_SECTIONS says which ERP reads each of these tools makes; mcp-metrics.ts NOT_NUMBER_TOOLS says why each gives no registered metric. Same tool names, different facts; a divergence leaves a tool without a 'why no metric' line, never a wrong number."
     },

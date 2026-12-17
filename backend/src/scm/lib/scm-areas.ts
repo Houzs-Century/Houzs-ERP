@@ -140,6 +140,7 @@ export const SCM_UNGUARDED_PREFIXES: readonly string[] = [
      key (own requests) or scm.payment_voucher.create (Finance) inside the route. */
   "/payment-requests",
   "/product-requests",
+  "/product-requests/amendments",
   "/hr",
   /* owner 2026-12-09: 2990's commission scheme. Its writes land in 2990's POS
      database, not this one, and the route gates on scm.hr.read / scm.hr.manage. */
