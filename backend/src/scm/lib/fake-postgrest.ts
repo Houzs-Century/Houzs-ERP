@@ -22,6 +22,9 @@ const EMBED_FK: Record<string, string> = {
   'purchase_order_items>mfg_sales_order_items': 'so_item_id',
   'purchase_order_items>purchase_orders': 'purchase_order_id',
   'delivery_order_items>mfg_sales_order_items': 'so_item_id',
+  'acc_bank_statement_lines>acc_bank_statements': 'statement_id',
+  'acc_payment_requests>ap_invoices': 'ap_invoice_id',
+  'acc_payment_requests>payment_vouchers': 'pv_id',
 };
 
 const pick = (r: Row, col: string): unknown => {
