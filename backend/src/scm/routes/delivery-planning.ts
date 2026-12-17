@@ -82,7 +82,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { summariseReadiness, normCategory } from '../lib/so-readiness';
 import { effectiveSoDelivery } from '../shared';
 import { NO_STOCK_ROW } from '../lib/so-readiness-row';
-import { kickOffSubBoardReads, flattenProjectCrew, SUB_BOARD_SKIPPED } from '../lib/delivery-planning-board-reads';
+import { kickOffSubBoardReads, flattenProjectCrew, projectLegOnBoard, SUB_BOARD_SKIPPED } from '../lib/delivery-planning-board-reads';
 import type { ProjectCrewRow } from '../../services/projects';
 import { readFailure, noteDegradedRead } from '../lib/read-failure';
 import { soProcessingLocked } from './mfg-sales-orders';
@@ -292,7 +292,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   if (dateRange === 'invalid') return c.json({ error: 'bad_request', reason: 'from / to / date must be YYYY-MM-DD, from not after to.' }, 400);
   const countsOnly = c.req.query('counts_only') === '1' && scope.mode === 'all' && !onlyDocs && !band;
 
-  const head = await loadBoardHead(c, sb, source, { onlyDocs, band, today, countDeliveredOnly: countsDeliveredOnly(stateParam, countsOnly, scope), lap });
+  const head = await loadBoardHead(c, sb, source, { onlyDocs, band, today, countDeliveredOnly: countsDeliveredOnly(stateParam, countsOnly, scope), countsOnly, lap });
   if ('err' in head) return c.json(readFailure(head.stage, head.err), 500);
   const { whRows, soRowsRaw } = head.ok;
   const regionCfg = withDiningRegion(head.ok.regionCfg);
@@ -319,7 +319,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   // A closed service case's done legs stay on the Delivered tab 30 days, then drop off; open
   // cases are never time-bound (owner 2026-11-06: 90 -> 30). Separate from the SO 90-day rule.
   const recentClosedSince = new Date(new Date(`${today}T00:00:00Z`).getTime() - 30 * 86400000).toISOString().slice(0, 10);
-  const { assrRowsP, assrExtraP, dpResP, projRowsP } = kickOffSubBoardReads(c, sb, recentClosedSince, onlyDocs !== null || (band !== null && band.page > 0), band?.band ?? null, today);
+  const { assrRowsP, assrExtraP, dpResP, projRowsP } = kickOffSubBoardReads(c, sb, recentClosedSince, onlyDocs !== null || (band !== null && band.page > 0), band?.band ?? null, today, !countsOnly);
 
   const mapsRes = await loadBoardMaps(c, sb, source, { docNos, soRows, display: !countsOnly, rest: restReads, lap });
   if ('err' in mapsRes) return c.json(readFailure(mapsRes.stage, mapsRes.err), 500);
@@ -349,13 +349,13 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
 
     const columnRows = assrRows.results ?? [];
     for (const a of columnRows) a.company_code = codeMap.get(Number(a.company_id)) ?? null;
-    await attachDeliveryOrders(c.env, columnRows as unknown as Record<string, unknown>[]);
+    if (!countsOnly) await attachDeliveryOrders(c.env, columnRows as unknown as Record<string, unknown>[]);
 
     const extraR = await assrExtraP;
     const extraRaw = 'ok' in extraR && extraR.ok ? (extraR.ok.results ?? []) : [];
     const extraRows = extraRaw.map(synthExtraLegCase);
     for (const a of extraRows) a.company_code = codeMap.get(Number(a.company_id)) ?? null;
-    if (extraRows.length) await attachDeliveryOrders(c.env, extraRows as unknown as Record<string, unknown>[]);
+    if (extraRows.length && !countsOnly) await attachDeliveryOrders(c.env, extraRows as unknown as Record<string, unknown>[]);
 
     const legCases: Array<{ a: AssrBoardUnionRow; seq: number; legId: number | null }> = [
       ...columnRows.map((a) => ({ a, seq: 1, legId: null })),
@@ -483,7 +483,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   /* An ASSR leg on a trip shows that run's crew — driver, lorry and helpers
      (owner 2026-10-29) — resolved from the leg's trip_stop. Best-effort. */
   const assrShown = bandRows(assrOrders, band, today);
-  const assrEchoP = (async () => {
+  const assrEchoP = countsOnly ? Promise.resolve() : (async () => {
     await echoAssrCrew(sb, assrShown, assrLegIdByKey).catch((e: Error) => console.warn(`[delivery-planning] ASSR crew echo skipped: ${e.message.slice(0, 120)}`)); lap('dp-assr-crew');
     await overlayAssrChatState(sb, assrShown); // HC-0171: the customer's WhatsApp answer on ASSR rows
   })();
@@ -592,7 +592,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   } catch (e) {
     if (e !== SUB_BOARD_SKIPPED) console.warn(`[delivery-planning] DP-order union skipped: ${String((e as Error).message).slice(0, 120)}`);
   }
-  await Promise.all([echoTripCrew(sb, bandRows(dpBoardRows, band, today)).catch((e: Error) => console.warn(`[delivery-planning] DP crew echo skipped: ${e.message.slice(0, 120)}`)), assrEchoP]); lap('dp-crew-echo');
+  await Promise.all([countsOnly ? null : echoTripCrew(sb, bandRows(dpBoardRows, band, today)).catch((e: Error) => console.warn(`[delivery-planning] DP crew echo skipped: ${e.message.slice(0, 120)}`)), assrEchoP]); lap('dp-crew-echo');
 
   const projectOrders: BoardRow[] = [];
   const projectCrewById = new Map<number, ProjectCrewRow>();
@@ -616,6 +616,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
       if (p.dismantle_start_at) legs.push({ jobType: 'DISMANTLE', date: String(p.dismantle_start_at).slice(0, 10), driver: p.dismantle_driver_name, lorry: p.dismantle_lorry_plate });
 
       for (const leg of legs) {
+        if (!projectLegOnBoard(leg.date, today)) continue;
         const rowKey = `PRJ:${String(p.id)}#${leg.jobType}`;
         const fc = flattenProjectCrew(leg.jobType === 'SETUP' ? p.setup_crew : p.dismantle_crew);
         const d1 = fc.drivers[0] ?? null;
@@ -732,7 +733,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
     const stamped = new Set(entering);
     for (const o of allOrders) if (stamped.has(o.so_doc_no) && o.row_type === 'so') o.delivery_state_override = 'PENDING_SCHEDULE';
   }
-  if (source === 'shadow') scheduleBoardShadow(c, { query: new URL(c.req.url).search, served: structuredClone(soServed), docNos, display: !countsOnly, onlyDocs, band, restMs: Date.now() - t0, ctx: rowCtx });
+  if (source === 'shadow' && !countsOnly) scheduleBoardShadow(c, { query: new URL(c.req.url).search, served: structuredClone(soServed), docNos, onlyDocs, band, restMs: Date.now() - t0, ctx: rowCtx });
   const regionFiltered = scopedOrders.filter((o) => matchesRegion(o, regionParam, regionCfg.validCodes) && inBoardDateRange(o.effective_delivery_date, dateRange));
   const counts = emptyCounts();
   for (const o of regionFiltered) counts[o.delivery_state] += 1;

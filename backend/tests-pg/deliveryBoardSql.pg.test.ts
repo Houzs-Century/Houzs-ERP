@@ -245,7 +245,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
   test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {
     await seed(client, fixtureTables());
     const head = async (flag: boolean) => {
-      const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag] as never[]))[0] as { so: unknown[][] }).so;
+      const wire = ((await client.unsafe(BOARD_HEAD_SQL, [null, null, null, null, null, flag, false] as never[]))[0] as { so: unknown[][] }).so;
       for (const r of wire) expect(r).toHaveLength(SO_LIST.length);
       return fromArrays<Record<string, unknown>>(SO_LIST, wire);
     };
@@ -295,11 +295,11 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
      changes one field of the board fails here instead of reaching the board. */
   const BAND_BYTES = 5_700_000;
   const BAND_BODY: Record<number, string> = {
-    1: '44a4b3171912d4f58c039458d6083242475a1d517a1e035ef78e3c534b7dd39f', // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
-    2: '508f319c07038e0964d93727241371fabdd0073eec4c6db5c719cdaec1362083', // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
-    3: '31232b230a86839c1b971a91b283de3456e703407c9089d401cc012bafa68803',
-    4: '24414ce18f9b2c9f02f3a9498c96816aabe63248c867ab5a43e4c7f28808a0e1',
-    5: '75f71de1d517af9560cc8a640f6f71c85311589415e47fe8ba6504b17dfe8213',
+    1: 'c21216d0a6fdd597791135f5f61d3ec39f93c77035390db5ce016f9aa03abee3',
+    2: '179973c2b2009c8c9654eb1f58bc4e29f1a6be81adb049bcd1d8ac43de2768e9',
+    3: 'feef7407c7d624bc17821450341cad51b72ed547b65181cd1a004dbd5dcda667',
+    4: 'dba01658ae8ca0c50fe73e381888c036e1f4c18c1008988b11a898ad1e80645d',
+    5: 'a6090efaaf783165ab2a8b09e641d0ec58e2ec61eeee88575ed82bd44d92ddda',
   };
 
   test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
@@ -331,8 +331,38 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
     const got = Object.fromEntries(Object.entries(bodies).map(([band, body]) =>
       [band, createHash('sha256').update(JSON.stringify(instants(body))).digest('hex')]));
+    const fairRefs = Object.values(bodies).flatMap((body) => body.orders.filter((o) => o.row_type === 'project').map((o) => String(o.ref)));
+    expect(fairRefs.length).toBeGreaterThan(0);
+    expect(fairRefs.filter((ref) => ref.endsWith('0'))).toEqual([]);
     expect(got).toEqual(BAND_BODY);
     expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
   }, 300_000);
 
+  test('counts_only on a production-size board: the same counts as the board, from at most 830 kB of query results', async () => {
+    await seed(client, {});
+    await client.unsafe(WORLD_DB_DDL);
+    await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    const counted = countPoolerBytes(client);
+    const db = d1Compat(() => counted);
+    const bytes: number[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => { if ((m as { msg?: string })?.msg === 'pooler-bytes') bytes.push((m as { bytes: number }).bytes); });
+    warnings.length = 0;
+    h.client = counted;
+    let r: Awaited<ReturnType<typeof runBoard>>;
+    try {
+      r = await runBoard(deliveryPlanningBoardHandler, 'office', '?counts_only=1', 'sql', deliveryBoardWorld(), undefined, db);
+    } finally {
+      log.mockRestore();
+      h.client = client;
+    }
+    expect(r.status).toBe(200);
+    expect(warnings).toEqual([]);
+    const byRegion = (r.body as Body).counts_by_region!;
+    expect(byRegion.ALL).toEqual({ ALL: 3938, PENDING_DELIVERY: 455, PENDING_SCHEDULE: 815, OVERDUE: 178, DELIVERED: 2490 }); // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
+    for (const region of Object.keys(byRegion)) {
+      const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
+      expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);
+    }
+    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(830_000);
+  }, 120_000);
 });
