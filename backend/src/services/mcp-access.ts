@@ -100,7 +100,7 @@ export function redactSecrets(v: unknown): { value: unknown; removed: Set<string
 }
 
 export const PROFIT_KEY = /(margin|profit|gross_?pct|gp_?pct|markup)/i;
-export const PRODUCT_COST_KEY = /(unit_?cost|cost_?price|landed_?cost|avg_?cost|average_?cost|cost_?per_?unit)/i;
+export const PRODUCT_COST_KEY = /(unit_?cost|cost_?price|landed_?cost|avg_?cost|average_?cost|cost_?per_?unit|^(total_?|on_?hand_?|owned_?|held_?|remaining_?)?value_?sen$|cogs)/i;
 export const ANY_COST_KEY = /cost/i;
 
 /** Salary, pay and commission fields: only for people who may see pay (owner security review 2026-12-14). */
@@ -124,7 +124,10 @@ export function moneyKeyHidden(key: string, sight: MoneySight): boolean {
   return false;
 }
 
-/** Strip the money keys this person may not see (any depth). */
+/** What a money field this person may not see prints instead of its value: never 0, never left out so a reader takes it for 0. */
+export const HIDDEN_MONEY = "hidden (no access)" as const;
+
+/** Mask the money keys this person may not see (any depth): the key stays, its value becomes HIDDEN_MONEY; removed names the keys masked. */
 export function redactMoney(v: unknown, sight: MoneySight): { value: unknown; removed: Set<string> } {
   const removed = new Set<string>();
   if (sight.finance && sight.productCost && sight.pay && sight.priceRules) return { value: v, removed };
@@ -136,6 +139,7 @@ export function redactMoney(v: unknown, sight: MoneySight): { value: unknown; re
       for (const [k, val] of Object.entries(x as Record<string, unknown>)) {
         if (moneyKeyHidden(k, sight)) {
           removed.add(k);
+          out[k] = val === null || val === undefined ? val : HIDDEN_MONEY;
           continue;
         }
         out[k] = walk(val, depth + 1);

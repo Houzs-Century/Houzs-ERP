@@ -272,7 +272,7 @@ describe("data_gaps", () => {
     const body = JSON.parse(o.result.content[0].text);
     expect(body.gaps).toEqual([]);
     expect(body.notAvailable).toHaveLength(4);
-    expect([...new Set(paths)].sort()).toEqual(["/api/scm/accounting/ap-aging", "/api/scm/mfg-products", "/api/scm/mfg-sales-orders", "/api/scm/mfg-sales-orders/customers"]);
+    expect([...new Set(paths)].sort()).toEqual(["/api/scm/accounting/ap-aging", "/api/scm/accounting/dashboard", "/api/scm/mfg-products", "/api/scm/mfg-sales-orders", "/api/scm/mfg-sales-orders/customers"]);
   });
 
   it("money keys the person's cohort may not see stay stripped", async () => {

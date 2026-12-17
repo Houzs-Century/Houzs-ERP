@@ -1,4 +1,4 @@
--- 20261216T1736_scm_product_request_amendments.sql
+-- 20261217T1500_scm_product_request_amendments.sql
 -- REVERSAL: DROP TABLE IF EXISTS scm.product_request_amendments;
 --   Revert the code first (routes/product-request-amendments.ts and its mount).
 --   The request lines, PC Order items and PO amendments an approved amendment

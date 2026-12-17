@@ -7,6 +7,7 @@
 // Tokens are stored as SHA-256 hashes only.
 // ---------------------------------------------------------------------------
 import type { Env } from "../types";
+import type { FeedbackStore } from "./mcp-wrong-answer";
 
 type Db = Env["DB"];
 
@@ -145,6 +146,11 @@ export function appLabel(clientName: string): string {
 
 
 export type AuthRequest = { id: string; clientId: string; redirectUri: string; state: string; codeChallenge: string };
+
+/** Remove sign-in requests that expired without being used (security audit ERP-29). */
+export async function pruneExpiredAuthRequests(db: Db, now: number): Promise<void> {
+  await db.prepare("DELETE FROM mcp_auth_requests WHERE expires_at < ?").bind(new Date(now).toISOString()).run();
+}
 
 export async function createAuthRequest(db: Db, a: Omit<AuthRequest, "id">): Promise<string> {
   const id = `mcpa_${randomToken(18)}`;
@@ -309,15 +315,24 @@ export async function revokeUserTokens(db: Db, userId: number): Promise<number> 
 
 export async function logCall(
   db: Db,
-  c: { tokenId: string; userId: number; clientId: string; tool: string; target: string; status: number; ok: boolean; note: string; ms: number },
+  c: {
+    tokenId: string; userId: number; clientId: string; tool: string; target: string; status: number; ok: boolean; note: string; ms: number;
+    questionRedacted?: string | null; metricIds?: string[] | null; errorClass?: string | null; clientVersion?: string | null;
+  },
 ): Promise<void> {
   try {
+    const metrics = (c.metricIds ?? []).map((m) => m.replace(/,/g, "").slice(0, 80)).filter(Boolean).slice(0, 20);
     await db
       .prepare(
-        `INSERT INTO mcp_calls (id, token_id, user_id, client_id, tool, target, status, ok, note, ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO mcp_calls (id, token_id, user_id, client_id, tool, target, status, ok, note, ms, created_at,
+           question_redacted, metric_ids, error_class, client_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, string_to_array(?, ','), ?, ?)`,
       )
-      .bind(`mcpl_${randomToken(12)}`, c.tokenId, c.userId, c.clientId, c.tool, c.target.slice(0, 500), c.status, c.ok ? 1 : 0, c.note.slice(0, 300), c.ms, new Date().toISOString())
+      .bind(
+        `mcpl_${randomToken(12)}`, c.tokenId, c.userId, c.clientId, c.tool, c.target.slice(0, 500), c.status, c.ok ? 1 : 0, c.note.slice(0, 300), c.ms, new Date().toISOString(),
+        c.questionRedacted ? c.questionRedacted.slice(0, 300) : null, metrics.length ? metrics.join(",") : null,
+        c.errorClass ? c.errorClass.slice(0, 40) : null, c.clientVersion ? c.clientVersion.slice(0, 80) : null,
+      )
       .run();
   } catch (e) {
     console.warn("[mcp] call log failed:", e instanceof Error ? e.message : String(e));
@@ -325,7 +340,8 @@ export async function logCall(
 }
 
 
-const ACTIONS_KEY = "mcp_actions_enabled";
+/** The app_settings key of the main "Allow AI actions" switch. */
+export const ACTIONS_KEY = "mcp_actions_enabled";
 
 /** "Allow AI actions (meetings, email)" — OFF unless an admin turned it on. A failed read is OFF. */
 export async function actionsEnabled(db: Db): Promise<boolean> {
@@ -470,15 +486,27 @@ export async function peekPendingAction(db: Db, id: string, tokenId: string, use
 /** Outcome of a high-tier action waiting on the person's own click in the ERP. */
 export const AWAITING_APPROVAL = "awaiting_approval";
 
-/** confirm_action on a high-tier action: put it on the person's approval list in the ERP (runs nothing). True when it is on the list. */
-export async function markAwaitingApproval(db: Db, id: string, tokenId: string, userId: number): Promise<boolean> {
+/**
+ * How long a high-tier item stays on the approval list once the person said yes in the chat (owner 2026-12-17,
+ * as Hookka: a day, so the person, or a stand-in, has time to Approve). An unconfirmed proposal keeps PENDING_TTL_MS.
+ */
+export const AWAITING_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * confirm_action on a high-tier action: put it on the person's approval list in the ERP (runs nothing) and give it
+ * AWAITING_APPROVAL_TTL_MS from now (the column and the payload's expiresAt). Only the first filing sets the clock; asking again never extends it. True when it is on the list.
+ */
+export async function markAwaitingApproval(db: Db, id: string, tokenId: string, userId: number, now: number = Date.now()): Promise<boolean> {
   const r = await db
     .prepare(
-      `UPDATE mcp_pending_actions SET outcome = '${AWAITING_APPROVAL}'
+      `UPDATE mcp_pending_actions
+          SET expires_at = CASE WHEN outcome IS NULL THEN ? ELSE expires_at END,
+              payload_json = CASE WHEN outcome IS NULL THEN jsonb_set(payload_json::jsonb, '{expiresAt}', to_jsonb(?::bigint))::text ELSE payload_json END,
+              outcome = '${AWAITING_APPROVAL}'
         WHERE id = ? AND token_id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ? AND (outcome IS NULL OR outcome = '${AWAITING_APPROVAL}')
         RETURNING id`,
     )
-    .bind(id, tokenId, userId, new Date().toISOString())
+    .bind(new Date(now + AWAITING_APPROVAL_TTL_MS).toISOString(), now + AWAITING_APPROVAL_TTL_MS, id, tokenId, userId, new Date(now).toISOString())
     .first<Record<string, unknown>>();
   return !!r;
 }
@@ -530,4 +558,103 @@ export async function confirmedLastDay(db: Db, userId: number): Promise<number> 
     .bind(userId, new Date(Date.now() - 24 * 3600_000).toISOString())
     .first<Record<string, unknown>>();
   return Number(str(r ?? {}, "n") || 0);
+}
+
+
+/** Clears question_redacted on calls older than `days` (owner default 180). The call row stays. Bounded; never throws. */
+export async function purgeOldQuestions(db: Db, days: number, nowMs: number, limit = 5000): Promise<number> {
+  try {
+    const r = await db
+      .prepare(
+        `UPDATE mcp_calls SET question_redacted = NULL
+         WHERE id IN (SELECT id FROM mcp_calls WHERE question_redacted IS NOT NULL AND created_at < ? LIMIT ?) RETURNING id`,
+      )
+      .bind(new Date(nowMs - days * 86_400_000).toISOString(), limit)
+      .all();
+    const f = await db
+      .prepare(
+        `UPDATE mcp_feedback SET question_redacted = NULL, mcp_value = NULL, staff_value = NULL
+         WHERE id IN (SELECT id FROM mcp_feedback WHERE (question_redacted IS NOT NULL OR mcp_value IS NOT NULL OR staff_value IS NOT NULL) AND created_at < ? LIMIT ?) RETURNING id`,
+      )
+      .bind(new Date(nowMs - days * 86_400_000).toISOString(), limit)
+      .all();
+    return r.results.length + f.results.length;
+  } catch (e) {
+    console.warn("[mcp] question purge failed:", e instanceof Error ? e.message : String(e));
+    return 0;
+  }
+}
+
+/** mcp_feedback for services/mcp-wrong-answer.ts: count, an earlier filed report, insert. */
+export function feedbackStore(db: Db, companyCode: string | null): FeedbackStore {
+  return {
+    async countRecent(staffId) {
+      const r = await db
+        .prepare("SELECT COUNT(*) AS n FROM mcp_feedback WHERE staff_id = ? AND created_at > ?")
+        .bind(Number(staffId), new Date(Date.now() - 86_400_000).toISOString())
+        .first<Record<string, unknown>>();
+      return Number(r?.n ?? 0);
+    },
+    async findFiled(key) {
+      const r = await db
+        .prepare("SELECT hub_ticket_code FROM mcp_feedback WHERE idempotency_key = ? AND hub_ticket_code IS NOT NULL ORDER BY created_at DESC LIMIT 1")
+        .bind(key)
+        .first<Record<string, unknown>>();
+      return r ? { hubTicketCode: str(r, "hub_ticket_code") } : null;
+    },
+    async insert(f) {
+      await db
+        .prepare(
+          `INSERT INTO mcp_feedback (id, call_id, kind, metric_id, mcp_value, staff_value, staff_id, company_code, idempotency_key, hub_ticket_code, status, question_redacted, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(f.id, f.callId, f.kind, f.metricId, f.mcpValue, f.staffValue, Number(f.staffId), companyCode, f.idempotencyKey, f.hubTicketCode, f.status, f.questionRedacted || null, new Date().toISOString())
+        .run();
+    },
+  };
+}
+
+export type WrongAnswerRow = { id: string; at: string; staffId: string; name: string; kind: string; metricId: string; question: string; mcpValue: string; staffValue: string; status: string; ticket: string };
+
+/** Activity > Wrong answers: report_wrong_answer rows, newest first; staffId null = everyone's. */
+export async function listWrongAnswers(db: Db, staffId: number | null, limit = 100, companyCodes: string[] | null = null): Promise<WrongAnswerRow[]> {
+  if (companyCodes?.length === 0) return [];
+  const conds: string[] = [];
+  const args: unknown[] = [];
+  if (staffId !== null) {
+    conds.push("f.staff_id = ?");
+    args.push(staffId);
+  }
+  if (companyCodes) {
+    conds.push(`f.company_code IN (${companyCodes.map(() => "?").join(", ")})`);
+    args.push(...companyCodes);
+  }
+  const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
+  const stmt = db.prepare(
+    `SELECT f.id, f.created_at, f.staff_id, f.kind, f.metric_id, f.question_redacted, f.mcp_value, f.staff_value, f.status, f.hub_ticket_code, u.name AS user_name, u.email AS user_email
+       FROM mcp_feedback f LEFT JOIN users u ON u.id = f.staff_id
+       ${where}
+      ORDER BY f.created_at DESC LIMIT ${Math.max(1, Math.min(200, Math.floor(limit)))}`,
+  );
+  const res = await (args.length ? stmt.bind(...args) : stmt).all<Record<string, unknown>>();
+  const t = (r: Record<string, unknown>, ...k: string[]) => {
+    for (const key of k) {
+      const v = r[key];
+      if (v !== undefined && v !== null && v !== "") return v instanceof Date ? v.toISOString() : String(v);
+    }
+    return "";
+  };
+  return res.results.map((r) => ({
+    id: t(r, "id"),
+    at: t(r, "created_at"),
+    staffId: t(r, "staff_id"),
+    name: t(r, "user_name", "user_email"),
+    kind: t(r, "kind"),
+    metricId: t(r, "metric_id"),
+    question: t(r, "question_redacted"),
+    mcpValue: t(r, "mcp_value"),
+    staffValue: t(r, "staff_value"),
+    status: t(r, "status"),
+    ticket: t(r, "hub_ticket_code"),
+  }));
 }

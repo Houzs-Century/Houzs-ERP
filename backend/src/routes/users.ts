@@ -4,6 +4,7 @@ import type { Env } from "../types";
 import { createSession, generateToken, hashPassword, isoIn } from "../services/auth";
 import { bustUserSessions } from "../services/sessionCache";
 import { bustBannerForUser } from "../services/configCache";
+import { storedTokenKey } from "../services/storedToken";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import {
   requirePermission,
@@ -426,6 +427,8 @@ app.put("/:id/companies", requirePermission("users.manage"), async (c) => {
 app.get("/:id/activity", requirePermission("users.read"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
+  const gate = await targetWithinActorCompanies(c, id);
+  if (!gate.ok) return c.json(gate.body, 403);
   const limit = Math.min(parseInt(c.req.query("limit") || "50", 10), 200);
 
   try {
@@ -1279,7 +1282,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
     await closePersonalMailOnDisable(c.env.DB, id);
-  } else if (set.role_id != null || "can_create_projects" in set) {
+  } else if (set.role_id != null || "can_create_projects" in set || "position_id" in set || "department_id" in set) {
     await bustUserSessions(c.env, id);
   }
   if (body.status === "active" && current[0].status === "disabled") {
@@ -1514,7 +1517,7 @@ app.post("/:id/impersonate", requirePermission("users.manage"), async (c) => {
   await c.env.DB.prepare(
     `INSERT INTO sessions (token, user_id, expires_at, impersonator_user_id) VALUES (?, ?, ?, ?)`
   )
-    .bind(token, id, expires, me?.id ?? null)
+    .bind(await storedTokenKey(token), id, expires, me?.id ?? null)
     .run();
 
   await audit(c, {
@@ -1584,7 +1587,7 @@ app.post("/:id/reset-password", requirePermission("users.manage"), async (c) => 
   const expiresAt = isoIn(RESET_TTL_SECONDS);
   await db.insert(password_resets).values({
     user_id: id,
-    token,
+    token: await storedTokenKey(token),
     requested_by: me?.id || null,
     expires_at: expiresAt,
   });

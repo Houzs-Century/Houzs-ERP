@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { storedTokenKey } from "../src/services/storedToken";
 import { createOutboundFetchMock } from "./outboundFetchMock";
 import { app } from "../src/index";
 import { getUserBySession } from "../src/services/auth";
@@ -130,8 +131,8 @@ afterAll(async () => {
   // Replaces fetchMock.assertNoPendingInterceptors(): fails if a registered
   // Resend reply was never consumed, and restores globalThis.fetch either way.
   outbound.assertDone();
-  await env.SESSION_CACHE.delete(`sess:${token}`);
-  await env.SESSION_CACHE.delete(`sess:${otherToken}`);
+  await env.SESSION_CACHE.delete(`sess:${await storedTokenKey(token)}`);
+  await env.SESSION_CACHE.delete(`sess:${await storedTokenKey(otherToken)}`);
   await env.DB.exec(`DELETE FROM email_messages`);
   await env.DB.exec(`DELETE FROM email_threads`);
   await env.DB.exec(`DELETE FROM email_outbox`);
@@ -142,8 +143,8 @@ afterAll(async () => {
   await env.DB.prepare(`DELETE FROM email_addresses WHERE assigned_user_id IN (?, ?) OR address LIKE 'alias-%@houzscentury.com'`)
     .bind(userId, otherUserId)
     .run();
-  await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`)
-    .bind(token, otherToken)
+  await env.DB.prepare(`DELETE FROM sessions WHERE user_id IN (?, ?)`)
+    .bind(userId, otherUserId)
     .run();
   await env.DB.prepare(`DELETE FROM users WHERE id IN (?, ?)`)
     .bind(userId, otherUserId)

@@ -2088,7 +2088,17 @@
     {
       "check": "D1",
       "key": "APPROVED,REJECTED,REQUESTED,WITHDRAWN|backend/src/scm/shared/product-request-amendment.ts frontend/src/pages/scm-v2/BackdateRequestQuickView.tsx",
-      "why": "TWO DIFFERENT ENUMS that share four words: scm.product_request_amendments.status (ticket 2990-0080, mig 20261216T1736) and scm.so_payment_backdate_requests.status drawn by BackdateRequestQuickView STATUS_TONE. Different tables, different flows; divergence costs a pill colour, never money or stock."
+      "why": "TWO DIFFERENT ENUMS that share four words: scm.product_request_amendments.status (ticket 2990-0080, mig 20261217T1500) and scm.so_payment_backdate_requests.status drawn by BackdateRequestQuickView STATUS_TONE. Different tables, different flows; divergence costs a pill colour, never money or stock."
+    },
+    {
+      "check": "D1",
+      "key": "ACCOUNTING_PNL,FLEET_SUMMARY,HR_LEAVE,PROJECTS_OVERVIEW|backend/src/services/mcp-metrics.ts backend/src/services/mcp-read-extra.ts",
+      "why": "TWO DIFFERENT QUESTIONS over the AI connector's read tools: mcp-read-extra.ts READ_SECTIONS says which ERP reads each of these tools makes; mcp-metrics.ts NOT_NUMBER_TOOLS says why each gives no registered metric. Same tool names, different facts; a divergence leaves a tool without a 'why no metric' line, never a wrong number."
+    },
+    {
+      "check": "D1",
+      "key": "AFTER_SALES_SLA,AFTER_SALES_SUMMARY,ATTENDANCE_TODAY,COMPANY_REPORT,CUSTOMER_OVERVIEW,DAILY_BRIEF,DATA_GAPS,DELIVERIES_DUE,DELIVERY_SUMMARY,INVENTORY_SUMMARY,OUTLET_SALES,PAYABLES_SUMMARY,POS_SALES,PO_AWAITING_RECEIPT,PO_OVERDUE,RECEIVABLES_SUMMARY,SALES_SUMMARY,SERVICE_CASES,SO_OVERDUE,STOCK_CHECK,SUPPLIER_LATENESS,UNINVOICED_DELIVERIES|backend/src/services/mcp-metrics.ts backend/src/services/mcp-round4c.ts",
+      "why": "TWO DIFFERENT QUESTIONS keyed by the AI connector's quick-answer tools: mcp-round4c.ts OUTPUT_KEYS lists each answer's output fields (the contract test); mcp-metrics.ts TOOL_METRICS binds each answer's figures to a registered metric. tests/mcpContract.test.ts pins the two together (every bound path exists in the answer)."
     }
   ]
 }

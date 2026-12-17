@@ -28,7 +28,7 @@ const run: LorryRun = {
   lorryId: 'l1', isInternal: true,
   plate: 'VQE9058', tripNo: 'TRIP-1', color: '#2563eb',
   driverName: 'Shamsul', driverIc: '900101-10-1', driverPhone: '019-9',
-  driver2Name: null, helpers: ['Ali'], status: 'ON_THE_WAY',
+  driver2Name: null, reliefDrivers: [], helpers: ['Ali'], status: 'ON_THE_WAY',
   rollup: { drops: 3, delivered: 1, onTheWay: 0, late: 1, totalSen: 75000, withPod: 1 },
   docs: [
     doc({ soDocNo: 'A', customer: 'First Stop', status: 'overdue', late: true, lateReason: 'Past its 12:00 PM slot', stopNo: 1 }),
@@ -51,6 +51,15 @@ const renderCard = (over: Partial<Props> = {}) => render(<LorryCard {...base} {.
 const stopOrder = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-stop]')].map((el) => el.dataset.stop);
 
 describe('LorryCard header', () => {
+  test('a relief driver who took over part-way shows under the driver, with their drops', () => {
+    renderCard({ run: { ...run, reliefDrivers: [{ name: 'Umar Farhan', drops: 6 }] } });
+    expect(screen.getByText('Shamsul')).toBeTruthy();
+    expect(screen.getByTestId('card-relief-driver').textContent).toBe('Relief driver: Umar Farhan (6 drops)');
+  });
+  test('no relief line when one driver ran the whole day', () => {
+    renderCard();
+    expect(screen.queryByTestId('card-relief-driver')).toBeNull();
+  });
   test('plate + status, driver + phone, helpers, then the progress line', () => {
     renderCard({ road: '86.4 km · 3 h 10 min' });
     expect(screen.getByText('VQE9058')).toBeTruthy();

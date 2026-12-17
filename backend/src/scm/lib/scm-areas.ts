@@ -64,7 +64,6 @@ export const SCM_AREA_MOUNTS: ReadonlyArray<readonly [string, string]> = [
   ["/acc-events/*", "scm.finance.accounting"],
   ["/official-docs/*", "scm.finance.accounting"],
   ["/supplier-maintenance/*", "scm.finance.accounting"],
-  ["/payment-audit-log/*", "scm.finance.accounting"],
   ["/mrp/transfer-suggestions/*", "scm.procurement.mrp"],
   ["/mrp/*", "scm.procurement.mrp"],
   ["/mrp-lead-times/*", "scm.procurement.mrp"],
@@ -141,6 +140,9 @@ export const SCM_UNGUARDED_PREFIXES: readonly string[] = [
      key (own requests) or scm.payment_voucher.create (Finance) inside the route. */
   "/payment-requests",
   "/product-requests",
+  /* ticket 2990-0080: the amendment routes gate each write in the handler
+     (areaRefusal on the PC Order or PO area), not on a scmAreaGuard mount. */
+  "/product-requests/amendments",
   "/hr",
   /* owner 2026-12-09: 2990's commission scheme. Its writes land in 2990's POS
      database, not this one, and the route gates on scm.hr.read / scm.hr.manage. */

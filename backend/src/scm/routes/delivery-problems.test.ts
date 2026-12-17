@@ -29,6 +29,7 @@ type Caller = { perms?: string[]; capabilities?: string[] };
 let tables: Record<string, Array<Record<string, unknown>>>;
 
 const NAMES: Record<number, string> = { 7: 'Driver Ali', 9: 'Ops Mei' };
+const CASE_STAGE: Record<number, string> = { 32: 'completed' };
 const env = {
   DB: {
     prepare: (sql: string) => ({
@@ -36,7 +37,7 @@ const env = {
         all: async () => ({
           results: sql.includes('FROM users')
             ? ids.map((id) => ({ id, name: NAMES[id] ?? null }))
-            : ids.map((id) => ({ id, stage: 'In progress' })),
+            : ids.map((id) => ({ id, stage: CASE_STAGE[id] ?? 'In progress' })),
         }),
       }),
     }),
@@ -180,6 +181,13 @@ describe('GET / — the list Operation decides from', () => {
     expect(body.problems.find((p) => p.id === 'after')).toMatchObject({ labels: ['Not delivered, goods back on lorry'], customer: 'Tan' });
     expect(body.canSettle).toBe(true);
     expect(body.noPhoto).toEqual([{ doId: 'do-3', doNumber: 'HC-DO-003', soDocNo: 'HC-SO-003', customer: 'Lim', deliveredDay: '2026-12-16' }]);
+  });
+
+  it('a Problem whose service case is closed waits for Operation again, not for the case', async () => {
+    tables.delivery_issues = [issue({ id: 'case-closed', assr_case_id: 32, assr_no: 'ASSR/2612-002' })];
+    const body = await (await call(OPS, '?state=open')).json() as { problems: Array<Record<string, unknown>> };
+    expect(body.problems).toHaveLength(1);
+    expect(body.problems[0]).toMatchObject({ id: 'case-closed', state: 'decide', caseStage: 'completed' });
   });
 
   it('a delivery Operation already counted is not asked for a photo again', async () => {
