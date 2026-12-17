@@ -12,5 +12,10 @@ const DEFAULT_API_ORIGIN = "https://autocount-sync-api.houzs-erp.workers.dev";
 export const onRequest = async ({ request, env }: PagesContext): Promise<Response> => {
   const url = new URL(request.url);
   const origin = env.API_ORIGIN || DEFAULT_API_ORIGIN;
-  return fetch(`${origin}${url.pathname}${url.search}`, request);
+  const fwd = new Request(`${origin}${url.pathname}${url.search}`, request);
+  fwd.headers.set("X-Forwarded-Host", url.host);
+  const visitor = request.headers.get("CF-Connecting-IP");
+  if (visitor) fwd.headers.set("X-Houzs-Client-IP", visitor);
+  else fwd.headers.delete("X-Houzs-Client-IP");
+  return fetch(fwd);
 };

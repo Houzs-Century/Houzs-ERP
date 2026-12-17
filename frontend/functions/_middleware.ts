@@ -44,6 +44,10 @@ const CSP_REPORT_ONLY = [
   "form-action 'self'",
 ].join("; ");
 
+/** Enforced on every HTML document now (security audit ERP-25): no framing, no <base> or plugin injection. script-src stays report-only above because index.html carries an inline script. */
+export const CSP_ENFORCED = ["frame-ancestors 'none'", "base-uri 'self'", "object-src 'none'"].join("; ");
+export const HSTS = "max-age=31536000; includeSubDomains";
+
 export const onRequest = async ({ next }: PagesContext): Promise<Response> => {
   const response = await next();
   const contentType = response.headers.get("Content-Type") || "";
@@ -52,6 +56,12 @@ export const onRequest = async ({ next }: PagesContext): Promise<Response> => {
   if (!contentType.includes("text/html")) return response;
   const headers = new Headers(response.headers);
   headers.set("Content-Security-Policy-Report-Only", CSP_REPORT_ONLY);
+  headers.set("Content-Security-Policy", CSP_ENFORCED);
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Strict-Transport-Security", HSTS);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.delete("Access-Control-Allow-Origin");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

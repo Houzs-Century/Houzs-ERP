@@ -12,6 +12,7 @@ import { hasScmUmbrella } from "../services/scmUmbrella";
 import { canViewItPages } from "../services/itAccess";
 import { isSalesDirectorUser, isSalesUser, isDirectorUser } from "../services/pmsAccess";
 import { FIELD_SESSION_REFUSAL, fieldSessionAllowsPath, isFieldPinEligible } from "../services/fieldPin";
+import { serviceKeyRefusal, type ServiceKey } from "./serviceKeyScope";
 import {
   fullAccessMap,
   meetsLevel,
@@ -189,10 +190,13 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
     return;
   }
 
-  if (
-    (c.env.DASHBOARD_API_KEY && timingSafeEqualStr(token, c.env.DASHBOARD_API_KEY)) ||
-    (c.env.CONNECT_SERVICE_TOKEN && timingSafeEqualStr(token, c.env.CONNECT_SERVICE_TOKEN))
-  ) {
+  const serviceKey: ServiceKey | null =
+    c.env.DASHBOARD_API_KEY && timingSafeEqualStr(token, c.env.DASHBOARD_API_KEY) ? "dashboard"
+      : c.env.CONNECT_SERVICE_TOKEN && timingSafeEqualStr(token, c.env.CONNECT_SERVICE_TOKEN) ? "connect"
+        : null;
+  if (serviceKey) {
+    const scoped = serviceKeyRefusal(c.env, serviceKey, c.req.method, path);
+    if (scoped) return c.json(scoped.body, scoped.status);
     c.set("user", SERVICE_USER);
     c.set("userId", (SERVICE_USER as any).id ?? null);
     await next();

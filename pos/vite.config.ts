@@ -56,6 +56,6 @@ export default defineConfig(({ mode }) => {
       proxy: { "/api": { target, changeOrigin: true, secure: true } },
     },
     build: { sourcemap: false, target: "es2020" },
-    test: { environment: "node", include: ["src/**/*.test.ts"] },
+    test: { environment: "node", include: ["src/**/*.test.ts", "functions/**/*.test.ts"] },
   };
 });

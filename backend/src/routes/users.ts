@@ -15,6 +15,7 @@ import { hasPermission } from "../services/permissions";
 import { checkRateLimit } from "../middleware/rateLimit";
 import { normalizePhone } from "../scm/shared/phone";
 import { avatarCacheControl } from "../lib/avatar-cache";
+import { rasterImageType, servePhotoType } from "../lib/raster-image-type";
 import type { Context } from "hono";
 import {
   sendEmail,
@@ -452,8 +453,8 @@ app.put("/me/profile-pic", async (c) => {
   const user = c.get("user");
   if (!user) return c.json({ error: "Your session has expired. Please sign in again." }, 401);
   const filename = c.req.query("name") || `profile-${Date.now()}.bin`;
-  const contentType =
-    c.req.header("content-type") || "application/octet-stream";
+  const contentType = rasterImageType(c.req.header("content-type"));
+  if (!contentType) return c.json({ error: "Upload a JPEG, PNG or WebP picture." }, 415);
   const buf = await c.req.arrayBuffer();
   if (!buf.byteLength) return c.json({ error: "Empty body" }, 400);
   if (buf.byteLength > 5 * 1024 * 1024) {
@@ -500,12 +501,12 @@ app.get("/:id/profile-pic", async (c) => {
   if (!obj) return c.json({ error: "Image missing" }, 404);
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
+  servePhotoType(headers);
 
   headers.set(
     "cache-control",
     avatarCacheControl(c.req.query("k"), row.profile_pic_r2_key),
   );
-  headers.set("X-Content-Type-Options", "nosniff");
   return new Response(obj.body, { headers });
 });
 
@@ -513,7 +514,8 @@ app.put("/:id/profile-pic", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!Number.isFinite(id)) return c.json({ error: "Invalid ID." }, 400);
   const filename = c.req.query("name") || `profile-${Date.now()}.bin`;
-  const contentType = c.req.header("content-type") || "application/octet-stream";
+  const contentType = rasterImageType(c.req.header("content-type"));
+  if (!contentType) return c.json({ error: "Upload a JPEG, PNG or WebP picture." }, 415);
   const buf = await c.req.arrayBuffer();
   if (!buf.byteLength) return c.json({ error: "Empty body" }, 400);
   if (buf.byteLength > 5 * 1024 * 1024) {

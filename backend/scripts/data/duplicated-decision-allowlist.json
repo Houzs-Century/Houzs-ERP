@@ -1,6 +1,11 @@
 {
   "reviewed": [
     {
+      "check": "D2",
+      "key": "IMAGE/AVIF,IMAGE/GIF,IMAGE/HEIC,IMAGE/HEIF,IMAGE/JPEG,IMAGE/JPG,IMAGE/PNG,IMAGE/WEBP ~ IMAGE/AVIF,IMAGE/HEIC,IMAGE/HEIF,IMAGE/JPEG,IMAGE/JPG,IMAGE/PNG,IMAGE/WEBP",
+      "why": "TWO DIFFERENT QUESTIONS (security audit ERP-26, 2026-12-16). backend raster-image-type RASTER_IMAGE_TYPES is which photo types the server STORES (anything script-capable such as SVG or HTML is refused); frontend imagePipeline DECODABLE is which types the browser can re-encode before upload. A GIF is stored as sent because the pipeline cannot decode it. Divergence costs a refused upload, never an executed one."
+    },
+    {
       "check": "D1",
       "key": "BEDFRAME,DINING,MATTRESS,SOFA|backend/src/scm/lib/dead-stock-tags.ts frontend/src/pages/scm-v2/ds/AutoAssignDsDialog.tsx",
       "why": "ONE ANSWER, ONE PREVIEW: dead-stock-tags.ts PER_PIECE_DS_CATEGORIES decides which categories get a DS number per piece (owner 2026-12-16, bulk option A) when the numbers are minted; AutoAssignDsDialog only previews how many numbers a click will give. A divergence mis-states a preview count, never mints a wrong number."
