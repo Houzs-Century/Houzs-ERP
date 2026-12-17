@@ -63,7 +63,7 @@
 
 import { todayMyt } from '../lib/my-time';
 import { Hono } from 'hono';
-import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceLine, splitSofaCode, effectiveDelivery, effectiveSoDelivery, stockClaimKey, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceLine, splitSofaCode, effectiveDelivery, effectiveSoDelivery, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { activeCompanyId } from '../lib/companyScope';
@@ -108,7 +108,7 @@ import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mr
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
 import { freeStockNeedsDs, isBoundLineForCompany, isOwnPoOnlyLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
 import { coverUnownedFromStockPos, loadSliceClaimedPoLines, type IncomingCover, type StockPoSupply } from '../lib/unowned-incoming-cover';
-import { customerContacted } from '../lib/contacted-orders';
+import { contactedClaimKey, contactedHoldsStock, queueDateOf } from '../lib/contacted-orders';
 import { isDsBatch, damagedDsLots, loadDsSetKeys } from '../lib/dead-stock-tags';
 import { concreteDsFor, isDsSetBatch, virtualizeDsLots } from '../lib/ds-sofa-sets';
 
@@ -436,7 +436,7 @@ export async function computeMrp(
   const { catFilter, whFilter, includeUndated, companyId, leadBuffers } = opts;
   const jumpUntil = todayMyt(DELIVERY_DATE_JUMP_DAYS);
   const draftDoLines = await loadDraftDoLineIds(sb, companyId != null ? [companyId] : []);
-  const claimKeyOf = (r: DemandRow): string | null => (r.so ? stockClaimKey(r.so, jumpUntil, draftDoLines.has(String(r.id))) : null);
+  const claimKeyOf = (r: DemandRow): string | null => (r.so ? contactedClaimKey(companyId ?? null, r.so, jumpUntil, draftDoLines.has(String(r.id))) : null);
 
   const shared = <T>(input: string, read: () => Promise<T>): Promise<T> => {
     const reads = opts.sharedReads;
@@ -592,7 +592,7 @@ export async function computeMrp(
      (soDeliverableRemaining's number), the same need the stored allocator
      uses, for both companies. */
   const returned = await returnedBySoItemForMrp(sb, scoped, new Set(demandActive.map((d) => String(d.id))));
-  const contactedLine = (r: DemandRow): boolean => customerContacted(companyId ?? null, r.so?.delivery_message_status ?? null);
+  const contactedLine = (r: DemandRow): boolean => contactedHoldsStock(companyId ?? null, r.so?.delivery_message_status ?? null, queueDateOf(r.so), jumpUntil);
   const effQtyOf = (r: DemandRow): number => Math.max(0, r.qty - deliveredOf(r.id) + (returned.get(String(r.id)) ?? 0));
   const demand = demandActive.filter((r) => effQtyOf(r) > 0);
 
@@ -1010,7 +1010,7 @@ export async function computeMrp(
       ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null,
     remainingQty: effQtyOf(d),
   })));
-  if (houzsCompany) {
+  {
     for (const d of demand) {
       if (boundLine(d) || batchClaims.qtyByLine.has(d.id)) continue;
       const held = Math.min(heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null, contactedLine(d)), effQtyOf(d));
