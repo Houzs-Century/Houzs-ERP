@@ -23,17 +23,47 @@ export function isDefaultMrpView(
   return catFilter === null && whFilter === null && includeUndated === false;
 }
 
+/** The page snapshot's body in R2, tagged like the list one. Supabase egress,
+    Dec 2026: the MRP page downloaded this ~142 KB body 3,560 times a day. */
+export function mrpSnapshotR2Key(companyId: number): string {
+  return `mrp-snapshot/${companyId}.json`;
+}
+
+/**
+ * The stored page snapshot. Reads only `computed_at` from Supabase, then the
+ * body from R2 when R2 holds the body of that same row; otherwise the full row,
+ * which it then writes to R2 so the next reader pays nothing. The cron's
+ * unchanged-touch moves `computed_at` without moving the R2 tag, so the first
+ * read after a touch re-fills — one full read a touch, not one a request.
+ */
 export async function readMrpSnapshot(
   sb: Sb,
+  bucket: R2Bucket | null,
   companyId: number | null | undefined,
 ): Promise<{ result: MrpResult; computedAt: string } | null> {
   if (companyId == null) return null;
+  const key = mrpSnapshotR2Key(companyId);
+  const computedAt = await readMrpComputedAt(sb, companyId);
+  if (computedAt == null) return null;
+  const fromR2 = await readSnapshotBodyFromR2(bucket, key, computedAt);
+  if (fromR2) return { result: fromR2, computedAt };
   const { data, error } = await sb.from('mrp_snapshots')
     .select('result, computed_at')
     .eq('company_id', companyId)
     .maybeSingle();
   if (error || !data) return null;
-  return { result: data.result as MrpResult, computedAt: data.computed_at as string };
+  const row = { result: data.result as MrpResult, computedAt: data.computed_at as string };
+  await writeSnapshotBodyToR2(bucket, key, JSON.stringify(row.result), row.computedAt);
+  return row;
+}
+
+export async function readMrpComputedAt(sb: Sb, companyId: number): Promise<string | null> {
+  const { data, error } = await sb.from('mrp_snapshots')
+    .select('computed_at')
+    .eq('company_id', companyId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data.computed_at as string;
 }
 
 /**
@@ -68,10 +98,10 @@ export function listMrpSnapshotR2Key(companyId: number): string {
   return `mrp-list-snapshot/${companyId}.json`;
 }
 
-async function readListMrpBodyFromR2(bucket: R2Bucket | null, companyId: number, computedAt: string): Promise<MrpResult | null> {
+async function readSnapshotBodyFromR2(bucket: R2Bucket | null, key: string, computedAt: string): Promise<MrpResult | null> {
   if (!bucket) return null;
   try {
-    const obj = await bucket.get(listMrpSnapshotR2Key(companyId));
+    const obj = await bucket.get(key);
     const bodyAt = obj?.customMetadata?.computedAt;
     if (!obj || !bodyAt || Date.parse(bodyAt) !== Date.parse(computedAt)) return null;
     return await obj.json<MrpResult>();
@@ -80,13 +110,13 @@ async function readListMrpBodyFromR2(bucket: R2Bucket | null, companyId: number,
   }
 }
 
-async function writeListMrpBodyToR2(bucket: R2Bucket | null, companyId: number, body: string | ArrayBuffer, computedAtIso: string): Promise<void> {
+async function writeSnapshotBodyToR2(bucket: R2Bucket | null, key: string, body: string | ArrayBuffer, computedAtIso: string): Promise<void> {
   if (!bucket) return;
   try {
-    await bucket.put(listMrpSnapshotR2Key(companyId), body, { customMetadata: { computedAt: computedAtIso } });
+    await bucket.put(key, body, { customMetadata: { computedAt: computedAtIso } });
   } catch (e) {
     // eslint-disable-next-line no-console -- readers fall back to the Supabase body; the log says why
-    console.error(`[mrp-list-snapshot] r2 put company=${companyId}`, e);
+    console.error(`[mrp-snapshot] r2 put ${key}`, e);
   }
 }
 
@@ -107,7 +137,7 @@ export async function readListMrpSnapshot(
     computedAt = await readListMrpComputedAt(sb, companyId);
     if (computedAt == null) return null;
   }
-  const fromR2 = await readListMrpBodyFromR2(bucket, companyId, computedAt);
+  const fromR2 = await readSnapshotBodyFromR2(bucket, listMrpSnapshotR2Key(companyId), computedAt);
   if (fromR2) return { result: fromR2, computedAt };
   const { data, error } = await sb.from('mrp_list_snapshots')
     .select('result, computed_at')
@@ -138,7 +168,7 @@ export async function storeListMrpSnapshot(
     { onConflict: 'company_id' },
   );
   if (error) throw new Error(`mrp_list_snapshot upsert failed: ${error.message}`);
-  await writeListMrpBodyToR2(bucket, companyId, JSON.stringify(result), computedAtIso);
+  await writeSnapshotBodyToR2(bucket, listMrpSnapshotR2Key(companyId), JSON.stringify(result), computedAtIso);
 }
 
 export async function refreshListMrpSnapshot(
