@@ -295,11 +295,11 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
      changes one field of the board fails here instead of reaching the board. */
   const BAND_BYTES = 5_700_000;
   const BAND_BODY: Record<number, string> = {
-    1: '1ed0f1e8a350958263ce97bc504083ff96d01ed134aeed566a0fb825740ffce1',
-    2: 'bb693044464f7d091e812a94cb163a2bc273acad330c07c98dacf218cdba1883',
-    3: '31232b230a86839c1b971a91b283de3456e703407c9089d401cc012bafa68803',
-    4: '24414ce18f9b2c9f02f3a9498c96816aabe63248c867ab5a43e4c7f28808a0e1',
-    5: '75f71de1d517af9560cc8a640f6f71c85311589415e47fe8ba6504b17dfe8213',
+    1: 'c21216d0a6fdd597791135f5f61d3ec39f93c77035390db5ce016f9aa03abee3',
+    2: '179973c2b2009c8c9654eb1f58bc4e29f1a6be81adb049bcd1d8ac43de2768e9',
+    3: 'feef7407c7d624bc17821450341cad51b72ed547b65181cd1a004dbd5dcda667',
+    4: 'dba01658ae8ca0c50fe73e381888c036e1f4c18c1008988b11a898ad1e80645d',
+    5: 'a6090efaaf783165ab2a8b09e641d0ec58e2ec61eeee88575ed82bd44d92ddda',
   };
 
   test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
@@ -331,6 +331,9 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
     const got = Object.fromEntries(Object.entries(bodies).map(([band, body]) =>
       [band, createHash('sha256').update(JSON.stringify(instants(body))).digest('hex')]));
+    const fairRefs = Object.values(bodies).flatMap((body) => body.orders.filter((o) => o.row_type === 'project').map((o) => String(o.ref)));
+    expect(fairRefs.length).toBeGreaterThan(0);
+    expect(fairRefs.filter((ref) => ref.endsWith('0'))).toEqual([]);
     expect(got).toEqual(BAND_BODY);
     expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
   }, 300_000);
