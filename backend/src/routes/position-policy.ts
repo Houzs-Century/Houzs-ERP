@@ -16,6 +16,7 @@ import {
   validatePolicyRow,
   type PositionPolicyRow,
 } from "../services/positionPolicyRows";
+import { bustMembersOf } from "../services/sessionCache";
 
 /* Roles & Permissions › Titles (owner 2026-09-16, part B of the review): the
  * per-Title policy row — cohort, profile, money / config / fleet — that
@@ -24,6 +25,12 @@ import {
  * are audited. The whitelists a profile names stay code. */
 
 const app = new Hono<{ Bindings: Env }>();
+
+app.on(["PUT", "DELETE"], "/:positionId", async (c, next) => {
+  await next();
+  const positionId = parseInt(c.req.param("positionId"), 10);
+  if (c.res.ok && Number.isFinite(positionId) && positionId > 0) await bustMembersOf(c.env, "position_id", positionId);
+});
 
 type PositionRow = { id: number; name: string; slug: string; department_name: string | null; active: number };
 
