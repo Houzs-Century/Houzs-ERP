@@ -1,0 +1,1 @@
+{"score": 462, "total": 462, "note": "Golden exam stage A: every case in cases.jsonl run against seed.json (ZZTEST data). Raise freely; lowering it, or changing / deleting a case, a seed value, a principal or the grading code, needs a reviewed PR with the exam-baseline-lowered label (backend/scripts/check-exam-baseline.mjs)."}

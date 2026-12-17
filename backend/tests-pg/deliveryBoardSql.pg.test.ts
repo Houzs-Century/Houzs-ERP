@@ -14,6 +14,7 @@
    Timestamps: the fixture writes '...Z' literals that the fake PostgREST hands
    back verbatim; Postgres (and so real PostgREST) answers '+00:00'. Both sides are
    compared as instants, nothing else is normalised. */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -287,6 +288,52 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(run).toMatchObject({ differing: 1, diffs: [{ doc_no: 'SO-OPEN-1', fields: ['phone'] }] });
     expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
   });
+  /* The five band reads the desktop board fires on every reload, on a production-size
+     world, with every Postgres result counted (db/pooler-egress.ts). The ceiling is the
+     whole point: BAND_BYTES is what the five reads together are allowed to pull. BAND_BODY
+     is the sha256 of each band's answer as it stood before the cut, so a byte saved that
+     changes one field of the board fails here instead of reaching the board. */
+  const BAND_BYTES = 5_700_000;
+  const BAND_BODY: Record<number, string> = {
+    1: '44a4b3171912d4f58c039458d6083242475a1d517a1e035ef78e3c534b7dd39f', // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
+    2: '508f319c07038e0964d93727241371fabdd0073eec4c6db5c719cdaec1362083', // #6649: a Service Case leg is never Overdue (Pending Schedule instead)
+    3: '31232b230a86839c1b971a91b283de3456e703407c9089d401cc012bafa68803',
+    4: '24414ce18f9b2c9f02f3a9498c96816aabe63248c867ab5a43e4c7f28808a0e1',
+    5: '75f71de1d517af9560cc8a640f6f71c85311589415e47fe8ba6504b17dfe8213',
+  };
+
+  test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
+    await seed(client, {});
+    await client.unsafe(WORLD_DB_DDL);
+    await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    const counted = countPoolerBytes(client);
+    const db = d1Compat(() => counted);
+    const byTable = new Map<string, number>();
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => {
+      const line = m as { msg?: string; table?: string; bytes?: number };
+      if (line?.msg === 'pooler-bytes') byTable.set(line.table!, (byTable.get(line.table!) ?? 0) + line.bytes!);
+    });
+    warnings.length = 0;
+    h.client = counted;
+    const bodies: Record<number, Body> = {};
+    try {
+      for (let band = 1; band <= 5; band += 1) {
+        const r = await runBoard(deliveryPlanningBoardHandler, 'office', `?band=${band}&page=0`, 'sql', deliveryBoardWorld(), undefined, db);
+        expect([band, r.status]).toEqual([band, 200]);
+        bodies[band] = r.body as Body;
+      }
+    } finally {
+      log.mockRestore();
+      h.client = client;
+    }
+    const total = [...byTable.values()].reduce((a, b) => a + b, 0);
+    const perTable = [...byTable.entries()].sort((a, b) => b[1] - a[1]).map(([t, b]) => `${t} ${Math.round(b / 1000)} kB`);
+    expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
+    const got = Object.fromEntries(Object.entries(bodies).map(([band, body]) =>
+      [band, createHash('sha256').update(JSON.stringify(instants(body))).digest('hex')]));
+    expect(got).toEqual(BAND_BODY);
+    expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
+  }, 300_000);
 
   test('counts_only on a production-size board: the same counts as the board, from at most 830 kB of query results', async () => {
     await seed(client, {});

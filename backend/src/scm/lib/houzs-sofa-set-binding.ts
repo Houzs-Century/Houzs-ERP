@@ -40,7 +40,7 @@
 
 import { docBatchKind } from './stock-source-doc';
 import { canonicalVariantKey } from '../shared';
-import { compareBindPriority, freeBatchKey, freeCapLeft, isBlankVariantKey, spendFreeCap, type BatchLot } from './hard-bound-batch-binding';
+import { compareBindPriority, freeBatchKey, freeCapLeft, freeLotOffered, isBlankVariantKey, spendFreeCap, type BatchLot } from './hard-bound-batch-binding';
 
 export type SofaSetBindLine = {
   id: string;
@@ -113,7 +113,7 @@ export function bindHouzsSofaSets(input: {
   const covers = (set: SofaSetBindSet, batch: string): boolean => {
     const wh = set.warehouseId;
     if (!wh || set.lines.length === 0) return false;
-    if (provesNoDyeLot(batch)) return false;
+    if (provesNoDyeLot(batch) || !freeLotOffered(true, batch)) return false;
     const byPool = new Map<string, number>();
     const byCode = new Map<string, number>();
     const capped = input.poBatches.has(batch);

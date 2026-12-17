@@ -135,7 +135,7 @@ describe("every opened route: propose writes nothing, a missing permission and a
     const calls = newCalls();
     const out = await proposeRouteChange(deps(staff(["*"]), calls), { method: r.method, path, body, company: "HOUZS", beforePath: null, title: null });
     if (out.isError) {
-      expect(out.note, `${r.method} ${r.path}: ${out.text}`).toMatch(/^(body refused|review refused|would drop rows|recipient unread)$/);
+      expect(out.note, `${r.method} ${r.path}: ${out.text}`).toMatch(/^(body refused|review refused|would drop rows|recipient unread|setting not allowlisted|company account refused)$/);
       return;
     }
     expect(calls.writes).toEqual([]);
@@ -273,8 +273,8 @@ describe("GET /api/record-reads itself (review 2026-12-16)", () => {
     expect(res.status).toBe(200);
     const row = (await res.json()) as FakeRow;
     expect(row.description).toBe("ZZTEST line");
-    expect(row.unit_cost_sen).toBeUndefined();
-    expect(row.margin_sen).toBeUndefined();
+    expect(row.unit_cost_sen).toBe("hidden (no access)");
+    expect(row.margin_sen).toBe("hidden (no access)");
     expect(a.sql[0]).toMatch(/company_id = 1/);
     const fin = await readApp(staff(["projects.write", "projects.finance.view"]), [LINE]).get("/api/record-reads/project-finance-lines/7");
     expect(((await fin.json()) as FakeRow).margin_sen).toBe(400);

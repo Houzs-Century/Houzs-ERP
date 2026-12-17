@@ -253,8 +253,8 @@ export type PoSupplyEntry = {
   supplierId: string | null;
 };
 
-export type CommittedSupplyResult = {
-  entries: PoSupplyEntry[];
+export type CommittedSupplyResult<E extends PoSupplyEntry = PoSupplyEntry> = {
+  entries: E[];
   stockAddBack: Map<string, number>;
   unmatched: OutstandingCommitment[];
 };
@@ -277,14 +277,14 @@ export type CommittedSupplyResult = {
  *  Add-back and deduction are always the SAME number in the SAME bucket, so the
  *  pairing cannot drift. A commitment whose PO has no open units left is
  *  reported in `unmatched` and changes nothing. */
-export function applyCommittedSupply(
-  entries: PoSupplyEntry[],
+export function applyCommittedSupply<E extends PoSupplyEntry>(
+  entries: E[],
   committed: Map<string, OutstandingCommitment>,
-): CommittedSupplyResult {
+): CommittedSupplyResult<E> {
   const pool = new Map<string, OutstandingCommitment>();
   for (const [k, v] of committed) pool.set(k, { ...v });
   const stockAddBack = new Map<string, number>();
-  const out: PoSupplyEntry[] = [];
+  const out: E[] = [];
 
   for (const e of entries) {
     const k = commitmentKey(e.bucketKey, e.poNumber);

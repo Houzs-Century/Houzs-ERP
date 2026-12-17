@@ -57,6 +57,12 @@ export const ENTITY_TYPES = [
 ] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 
+/** Trails of the books' own documents: read behind the accounting area, like the documents themselves (security audit ERP-22). */
+export const FINANCE_AUDIT_ENTITY_TYPES: readonly EntityType[] = [
+  'PAYMENT_VOUCHER', 'CREDIT_NOTE', 'COMMISSION_MONTH', 'OPENING_BALANCE', 'GL_ACCOUNT',
+  'DAILY_BANK_START', 'DAILY_BANK_RECEIPT', 'DAILY_BANK_SKIP',
+];
+
 export function isEntityType(v: unknown): v is EntityType {
   return (ENTITY_TYPES as readonly string[]).includes(String(v));
 }

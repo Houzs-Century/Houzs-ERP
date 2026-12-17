@@ -11,7 +11,10 @@ import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
+import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
+import { confirmUpload, isUploadRow } from "./mcp-uploads";
+import type { UploadSpec, UploadTarget } from "./mcp-upload-targets";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -255,6 +258,34 @@ function keptKeyChanged(route: CatalogRoute, before: unknown, body: unknown): st
   return null;
 }
 
+function mapPaths(v: unknown, depth: number, at: string, out: string[]): void {
+  if (depth === 0 || !v || typeof v !== "object" || Array.isArray(v)) return;
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (depth === 1 && (x === 0 || x === null)) continue;
+    out.push(`${at}.${k}`);
+    mapPaths(x, depth - 1, `${at}.${k}`, out);
+  }
+}
+
+function droppedMapKey(route: CatalogRoute, before: unknown, body: unknown): string | null {
+  const keep = route.keepMapKeys;
+  if (!keep) return null;
+  const was = before && typeof before === "object" && !Array.isArray(before) ? (before as Record<string, unknown>) : null;
+  const sent = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  for (const [key, depth] of Object.entries(keep)) {
+    if (sent[key] === undefined) continue;
+    if (!was || !(key in was)) return `${key}: the current figures could not be read, so the AI cannot check that none is removed. Do it in the ERP.`;
+    const had: string[] = [];
+    const now: string[] = [];
+    mapPaths(was[key], depth, key, had);
+    mapPaths(sent[key], depth, key, now);
+    const sentSet = new Set(now);
+    const gone = had.filter((k) => !sentSet.has(k));
+    if (gone.length) return `This would remove ${gone.slice(0, 6).join(", ")}${gone.length > 6 ? `, and ${gone.length - 6} more` : ""}: the AI must send every existing entry, and a 0 or empty figure removes the line. Remove entries in the ERP.`;
+  }
+  return null;
+}
+
 /**
  * Whole-list replacement (review 2026-12-15): a route that replaces a record's child rows may not drop existing ones
  * through the AI. Every list in the body, at any depth, must be one the route's reviewed listKeys compares against the
@@ -263,6 +294,8 @@ function keptKeyChanged(route: CatalogRoute, before: unknown, body: unknown): st
 export function droppedRows(route: CatalogRoute, before: unknown, body: unknown, params: Record<string, string> = {}): string | null {
   const changed = keptKeyChanged(route, before, body);
   if (changed) return changed;
+  const lostKey = droppedMapKey(route, before, body);
+  if (lostKey) return lostKey;
   if (route.review && LIST_REVIEWS.has(route.review)) return null;
   const lists: Array<{ at: string; list: unknown[] }> = [];
   listsIn(body, "", lists);
@@ -347,6 +380,9 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
     const hit = firstKey(body, (k, v) => k === key && refused.includes(String(v ?? "").trim().toUpperCase()));
     if (hit) return `${hit} cannot be ${refused.join(" or ")} through the AI: ${DELETE_REASON}. Do it in the ERP.`;
   }
+  const refusedKeys = new Set((route.refuseKeys ?? []).map((k) => k.toLowerCase()));
+  const refusedKey = refusedKeys.size ? firstKey(body, (k) => refusedKeys.has(k.toLowerCase())) : null;
+  if (refusedKey) return `${refusedKey} cannot be sent through the AI on this route: ${route.refuseKeysWhy ?? "it is set only by the person in the ERP"}.`;
   if (route.refuseValues?.changeType) {
     const zero = firstKey(body, (k, v) => /^new_?qty$/i.test(k) && v !== null && v !== undefined && String(v).trim() !== "" && Number(v) <= 0);
     if (zero) return `${zero} cannot be 0 or less through the AI: a line at no quantity is a removal (re-review of #6543). Do it in the ERP.`;
@@ -377,7 +413,7 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
   if (wrong) return `${wrong} must be ${route.types?.[wrong]?.split("|").join(" or ")}.`;
   const left = (route.requireKeys ?? []).filter((k) => !(k in obj(body)));
   if (left.length) return `Through the AI this route needs every field, because a field left out is reset: missing ${left.join(", ")}. Read the current values first and send them all.`;
-  return null;
+  return bankRefusal(route, body);
 }
 
 /** Does a body value fit a catalogued type such as "string|null", "integer", "array"? */
@@ -475,6 +511,7 @@ export function staleFields(was: Record<string, string>, now: Record<string, str
   return [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((k) => was[k] !== now[k]);
 }
 
+/** One proposed route write. minTier "high" lets a tool raise the call to high (in-app Approve and the module's high-risk switch); it never lowers one, and any other value is ignored. */
 export type RouteWriteRequest = {
   method: string;
   path: string;
@@ -482,6 +519,7 @@ export type RouteWriteRequest = {
   company: string | null;
   beforePath: string | null;
   title: string | null;
+  minTier?: "high";
 };
 
 export type RouteWriteDeps = {
@@ -490,10 +528,11 @@ export type RouteWriteDeps = {
   switches(): Promise<{ master: boolean; modules: ModuleSwitches }>;
   createPending(payload: Obj, summary: string, ttlMs: number): Promise<string>;
   finish(id: string, outcome: "done" | "failed" | "escalated", note: string): Promise<void>;
-  write(actionId: string, method: string, path: string, body: unknown, company: string | null): Promise<{ status: number; body: unknown }>;
+  write(actionId: string, method: string, path: string, body: unknown, company: string | null, upload?: { target: UploadTarget; file: UploadSpec }): Promise<{ status: number; body: unknown }>;
   audit(e: AuditInput): Promise<void>;
   now(): number;
   approvalsUrl(): string;
+  recorded?(row: PendingAction, done: { route: CatalogRoute; tier: string; company: string | null; before: unknown; after: unknown; body: Obj }): Promise<void>;
 };
 
 const NEXT = "Show this summary to the person and ask them to confirm. Only call confirm_action after they explicitly say yes.";
@@ -536,22 +575,28 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (ambiguousTier(method, path)) return fail(`${method} ${path} matches routes of different risk, so the AI cannot tell which one runs. Do it in the ERP.`, 409, "ambiguous route", target);
   const badParam = paramRefusal(params);
   if (badParam) return fail(badParam, 400, "bad path param", target);
+  const setting = settingsRefusal(route, params);
+  if (setting) return fail(`The AI may never do this: ${setting}`, 403, "setting not allowlisted", target);
   if (routeClosed(route) && route.tier !== "never") return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
   const bad = bodyRefusal(route, req.body);
   if (bad) return fail(bad, 400, "body refused", target);
-  const call = tierFor(route, req.body);
+  const raised = (req.minTier as unknown) === "high";
+  const own = tierFor(route, req.body);
+  const call: CallTier = raised && own.tier === "normal" ? { tier: "high", reason: "high-risk by the tool that proposed it" } : own;
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules, call);
   if (off) return fail(off, 403, "switched off", target);
   const gate = gatesPass(deps.user, route.gates, method);
   if (!gate.ok) return fail(`Not available to your role: this change needs ${gate.gate} in the ERP.`, 403, "no permission", target);
+  const acct = await companyAccountError(deps.read, route, req.body, req.company);
+  if (acct) return fail(`Not proposed: ${acct}`, 400, "company account refused", target);
 
   const body = obj(req.body);
   const beforePath = req.beforePath ?? beforePathFor(route, params);
   const hasParams = Object.keys(params).length > 0;
   let before: unknown = null;
-  if (hasParams) {
+  if (hasParams || ((route.keepMapKeys || route.replacesRows) && beforePath)) {
     if (!beforePath) return fail(`This route has no page the AI can read first, so it cannot check the record is yours to change (${route.method} ${route.path}). Do it in the ERP.`, 409, "no before-reader", target);
     const r = await deps.read(beforePath, req.company);
     if (!r.ok) {
@@ -575,12 +620,13 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     `Company: ${req.company ?? "your current company"}${hasParams ? "" : " (a new record is created in this company)"}`,
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
+    ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : show(String(body[k]))}`),
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
     ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -600,10 +646,23 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   return { ok: false, text: `Not done: the ERP answered ${status}${detail ? ` (${detail})` : ""}.` };
 }
 
-/** Is this pending route write high tier (by the catalog and the body today, never by what the row says)? */
+/**
+ * Which tier a stored route write needs NOW (Hookka #1778, defence in depth): the higher of the tier stored at
+ * propose (`tier`, or `gateTier` for a change that reverses an earlier one) and the tier of the call worked out
+ * again from the catalog and the body that will be sent. A stored row can raise the tier, never lower it.
+ */
+export function switchTierOf(route: CatalogRoute, payload: Record<string, unknown>): CallTier {
+  const now = tierFor(route, payload.body);
+  if (now.tier === "high" || now.tier === "never") return now;
+  const stored = payload.gateTier ?? payload.tier;
+  return stored === "high" ? { tier: "high", reason: "high-risk when it was proposed" } : now;
+}
+
+/** Is this pending route write high tier (the catalog and the body today, or the tier it was proposed at if higher)? */
 export function needsErpApproval(row: PendingAction): boolean {
+  if (isUploadRow(row)) return true;
   const hit = matchRoute(String(row.payload.method ?? ""), String(row.payload.path ?? ""));
-  return !!hit && tierFor(hit.route, row.payload.body).tier === "high";
+  return !!hit && switchTierOf(hit.route, row.payload).tier === "high";
 }
 
 /**
@@ -618,7 +677,7 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
       done: false,
       approvalList: deps.approvalsUrl(),
       summary: String(row.payload.summary ?? row.summary),
-      next: "This is high-risk, so it is NOT done and cannot be finished from this chat. It is on the person's approval list in the ERP: tell them to open approvalList, check the before -> after and press Approve there (or Reject). It expires with the proposal (10 minutes). Do not call confirm_action for it again.",
+      next: "This is high-risk, so it is NOT done and cannot be finished from this chat. It is on the person's approval list in the ERP: tell them to open approvalList, check the before -> after and press Approve there (or Reject). It stays on that list for 24 hours. Do not call confirm_action for it again.",
     }),
     isError: false,
     status: 202,
@@ -632,7 +691,9 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
  * stale-record check, then the ONE armed call as the person and one audit row (actor = the person, via
  * ai-connector, only the before / after of the fields sent). Every refusal is audited too.
  */
-export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string): Promise<RouteOut> {
+export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string, approvedFor?: number): Promise<RouteOut> {
+  const forWhom = approvedFor !== undefined && approvedFor !== deps.user.id ? { approvedFor, approvedBy: deps.user.id } : {};
+  if (isUploadRow(row)) return confirmUpload(deps, row, clientId, approvedInErp);
   const p = row.payload;
   const method = String(p.method ?? "");
   const path = String(p.path ?? "");
@@ -646,7 +707,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       entityType: hit?.route.module ?? "ai_connector",
       entityId: path.slice(0, 200),
       summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500),
-      meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status },
+      meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status, ...forWhom },
       actorId: deps.user.id,
       actorEmail: deps.user.email,
     });
@@ -654,15 +715,20 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   };
   if (!hit || routeClosed(hit.route)) return refuse("That change cannot be done through the AI.", 400, "route not writable");
   const route = hit.route;
+  const setting = settingsRefusal(route, hit.params);
+  if (setting) return refuse(`Not done: ${setting}`, 403, "setting not allowlisted");
+  if (typeof p.undoOf === "string" && p.undoOf && !approvedInErp) return refuse("Not done: an undo runs only from your Approve click on the approval list in the ERP.", 403, "undo outside the ERP approval");
   const badBody = bodyRefusal(route, p.body);
   if (badBody) return refuse(badBody, 400, "body refused");
-  const call = tierFor(route, p.body);
+  const call = switchTierOf(route, p);
   const sw = await deps.switches();
   const off = switchRefusal(route, sw.master, sw.modules, call);
   if (off) return refuse(off, 403, "switched off");
   if (call.tier === "high" && !approvedInErp) return refuse("Not done: a high-risk change runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
   const gate = gatesPass(deps.user, route.gates, method);
   if (!gate.ok) return refuse(`Not done: this change needs ${gate.gate} in the ERP.`, 403, "no permission");
+  const acct = await companyAccountError(deps.read, route, p.body, company);
+  if (acct) return refuse(`Not done: ${acct}`, 400, "company account refused");
   if (route.attachPdf && (!approvedInErp || typeof attachment !== "string" || !attachment)) return refuse("Not done: the document's PDF is attached only by your Approve click in the ERP. Approve it from the approval list.", 403, "no ERP-made attachment");
   const body = route.attachPdf ? { ...obj(p.body), pdfBase64: attachment } : obj(p.body);
   const beforePath = typeof p.beforePath === "string" ? p.beforePath : null;
@@ -674,7 +740,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     before = r.value;
     const moved = staleFields(was, staleFingerprint(before, body));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
-  } else if ((route.replacesRows || route.review || route.keepAsBefore || sendsFor(route, body).length) && beforePath) {
+  } else if ((route.replacesRows || route.review || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length) && beforePath) {
     const r = await deps.read(beforePath, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
@@ -713,10 +779,12 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       company,
       status: res.status,
       changes: fieldChanges(before, after, body),
+      ...forWhom,
     },
     actorId: deps.user.id,
     actorEmail: deps.user.email,
   });
+  await deps.recorded?.(row, { route, tier: call.tier, company, before, after, body });
   return { text: out.text, isError: false, status: res.status, note: "", target };
 }
 

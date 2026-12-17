@@ -19,8 +19,9 @@
 // services/mcp-route-writes.ts). Off unless an admin turns it on.
 // ---------------------------------------------------------------------------
 import { Hono } from "hono";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { Env } from "../types";
+import { visitorIp } from "../middleware/rateLimit";
 import { getUserById, type AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
 import { actionRoute, armAction, disarmAction, MCP_ACTION_HEADER, MCP_INNER_HEADER, mcpInnerSecret, recallVerified, rememberVerified } from "../services/mcp-inner";
@@ -49,7 +50,9 @@ import { creditNotePdf, deliveryOrderPdf, deliveryReturnPdf, grnPdf, paymentVouc
 import { MAX_TEXT_CHARS, runGetDocument, runGetFile, type GetDocumentDeps } from "../services/mcp-get-document";
 import { EXPORT_ROUTES, runGetExport } from "../services/mcp-get-export";
 import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
-import { docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, searchResults, singleMonth, summariseDelivery, summariseSales, type Window } from "../services/mcp-quick";
+import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
+import { METRIC_DEFINITION_TOOL, METRIC_RULE, metricDefinition, withMetricsResult } from "../services/mcp-metrics";
+import { maskingReads } from "../services/mcp-masked-money";
 import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
 import {
   claimPendingAction,
@@ -60,6 +63,7 @@ import {
   dropClickTokens,
   consumeCode,
   createAuthRequest,
+  pruneExpiredAuthRequests,
   createPendingAction,
   finishPendingAction,
   getClient,
@@ -92,7 +96,20 @@ import { isRouteTool, ROUTE_TOOLS, routeToolVisible, runRouteTool } from "../ser
 import { isReadExtraTool, READ_EXTRA_TOOLS, runReadExtra } from "../services/mcp-read-extra";
 import { gapsSinceArg, SINCE_PROP } from "../services/mcp-data-gaps";
 import { assrCustomerCopyPdf } from "../services/mcp-assr-pdf";
+import { registerApprovalTools } from "../services/mcp-tools-approvals";
+import { registerProactiveTools } from "../services/mcp-tools-proactive";
+import { registerQualityTools } from "../services/mcp-tools-quality";
+import { registerWriteTools } from "../services/mcp-tools-write";
+import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps, type ToolArea } from "../services/mcp-tool-slots";
+import { sqlReadOnly, type SqlRead } from "../services/mcp-sql-read";
+import { getSql, resolveDatabaseUrl } from "../db/pg";
+import { UPLOAD_KIND, uploadBody, type UploadSpec, type UploadTarget } from "../services/mcp-upload-targets";
 import { ROUTE_KIND } from "../services/mcp-inner";
+import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANSWER_TOOL, type HubConfig } from "../services/mcp-wrong-answer";
+import { feedbackStore } from "../services/mcp-store";
+import { GLOSSARY } from "../services/mcp-howto-glossary";
+import { defaultCompanyCodeForHost } from "../middleware/companyContext";
+import { proposeUndo, recordAiChange, UNDO_TOKEN_ID, type UndoOutcome } from "../services/mcp-undo";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -130,6 +147,36 @@ const originOf = (c: Context<HonoEnv>): string =>
 
 export const isMcpAdmin = (u: AuthUser): boolean => hasPermission(u.permissions_set, MCP_ADMIN_PERMISSION);
 
+/** The AI Connector admin check every /api/mcp-admin admin endpoint uses: null when allowed, else the 403 to return. */
+export function denyUnlessAdmin(c: Context<HonoEnv>): Response | null {
+  return isMcpAdmin(c.get("user")) ? null : c.json({ error: "Only the AI Connector admin can do that." }, 403);
+}
+
+/** The person's own staff login: not an MCP token, not a session from another origin, not a view-as session (review 2026-12-15). */
+export function ordinarySession(c: Context<HonoEnv>): boolean {
+  return !c.get("sessionOrigin") && !c.get("user").impersonator;
+}
+
+/** ordinarySession as middleware: the AI's own permissions are set only from the admin's own login. */
+export const ownLoginOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (!ordinarySession(c)) return c.json({ error: "Change AI permissions signed in with your own staff account, not through the AI Connector or as another user." }, 403);
+  await next();
+};
+
+/** Super Admin only (owner rule 2026-12-17: the AI's permissions are set only by the `*` permission, not ai_connector.manage), from the person's own login: an AI token or a view-as session is refused. */
+export const superAdminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  if (!ordinarySession(c)) return c.json({ error: "Change AI permissions signed in with your own staff account, not through the AI Connector or as another user." }, 403);
+  if (!hasPermission(c.get("user").permissions_set, "*")) return c.json({ error: "Only a Super Admin can change what the AI may do." }, 403);
+  await next();
+};
+
+/** denyUnlessAdmin as middleware, for a whole slot router or one of its routes. */
+export const adminOnly: MiddlewareHandler<HonoEnv> = async (c, next) => {
+  const denied = denyUnlessAdmin(c);
+  if (denied) return denied;
+  await next();
+};
+
 
 export function protectedResourceMetadata(origin: string) {
   return { resource: `${origin}/api/mcp`, authorization_servers: [origin], bearer_methods_supported: ["header"], scopes_supported: ["erp.read"], resource_name: "Houzs ERP" };
@@ -156,11 +203,10 @@ mcpWellKnown.get("/oauth-authorization-server", (c) => c.json(authorizationServe
 mcpWellKnown.get("/oauth-authorization-server/*", (c) => c.json(authorizationServerMetadata(originOf(c))));
 
 
-const clientIp = (c: Context<HonoEnv>): string => c.req.header("cf-connecting-ip") ?? c.req.header("x-real-ip") ?? "";
 const TOO_MANY_OAUTH = "Too many requests from this address. Wait a minute and try again.";
 
 app.post("/oauth/register", async (c) => {
-  if (await oauthThrottled(c.env.DB, "register", clientIp(c), Date.now())) return c.json({ error: "slow_down", error_description: TOO_MANY_OAUTH }, 429);
+  if (await oauthThrottled(c.env.DB, "register", visitorIp(c), Date.now())) return c.json({ error: "slow_down", error_description: TOO_MANY_OAUTH }, 429);
   c.executionCtx.waitUntil(pruneUnusedClients(c.env.DB, Date.now()).catch((e: unknown) => console.warn("[mcp] client prune failed:", e instanceof Error ? e.message : String(e))));
   let body: { client_name?: unknown; redirect_uris?: unknown };
   try {
@@ -191,7 +237,7 @@ const plain = (msg: string, status: 400 | 403 = 400) =>
   new Response(`${msg}\n`, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
 app.get("/oauth/authorize", async (c) => {
-  if (await oauthThrottled(c.env.DB, "authorize", clientIp(c), Date.now())) return new Response(`${TOO_MANY_OAUTH}\n`, { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  if (await oauthThrottled(c.env.DB, "authorize", visitorIp(c), Date.now())) return new Response(`${TOO_MANY_OAUTH}\n`, { status: 429, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   const q = (k: string) => c.req.query(k) ?? "";
   const clientId = q("client_id");
   const redirectUri = q("redirect_uri");
@@ -201,6 +247,7 @@ app.get("/oauth/authorize", async (c) => {
   if (!cl.redirectUris.includes(redirectUri) || !validRedirectUri(redirectUri)) return plain("Invalid request: the return address does not match this app.");
   if (q("response_type") !== "code") return plain("Only response_type=code is supported.");
   if (!q("code_challenge") || q("code_challenge_method") !== "S256") return plain("This app must use PKCE (S256).");
+  c.executionCtx.waitUntil(pruneExpiredAuthRequests(c.env.DB, Date.now()).catch((e: unknown) => console.warn("[mcp] auth request prune failed:", e instanceof Error ? e.message : String(e))));
   const id = await createAuthRequest(c.env.DB, { clientId, redirectUri, state: q("state"), codeChallenge: q("code_challenge") });
   return c.redirect(`${originOf(c)}/ai-connect?request=${encodeURIComponent(id)}`, 302);
 });
@@ -264,6 +311,7 @@ ANSWER FAST: use a quick answer first. It is one call and already summarised.
 - Sales (a month, quarter or year; vs the same days of the previous period; by showroom, brand, salesperson, state; daily; top models; trend): sales_summary {period: "YYYY-MM" | "YYYY-Qn" | "YYYY"} or {from, to}.
 - Deliveries (delivery orders and amount; vs the same days of the previous period; by region and lorry; daily; open process gaps such as delivery orders not closed or delivered but still owing): delivery_summary {period} or {from, to}.
 ${ROUND3_INSTRUCTIONS}
+${METRIC_RULE}
 - One document, customer or supplier by number or name, or the status of an order: search {query}, then fetch {id} for the full record.
 - The chain of a document (sales order -> delivery orders -> invoices -> payments, and purchase orders -> goods received -> purchase invoices, or backwards from any of them): document_flow {number_or_id}.
 - Who created or changed a document, when, and what changed (before -> after): change_history {number}.
@@ -278,6 +326,7 @@ Two companies share the ERP: HOUZS (default) and 2990 (the 2990's POS). Pass com
 Money in the ERP is integer sen (RM x 100) unless a field says RM. Dates are Malaysia time.
 If a call says "not available to your role" or "You don't have permission", tell the person they do not have permission for that data.
 ACTIONS: every change goes propose -> the person confirms -> confirm_action, and runs as the signed-in person with exactly their ERP permissions, logged under their name. Meetings, email, Mail Center replies and service-case notes: propose_meeting, propose_email, propose_mail_reply, propose_note. Any other ERP change: a named tool when one fits (propose_so_update, propose_production_date, propose_customer_price, propose_service_case_update, propose_delivery_planning, propose_do_confirm, propose_po_supplier_date), else propose_change {method, path, body} with the route's real path and only the fields it reads. APPROVALS: pending_approvals lists what waits for the person's decision (SO / PO cancel requests and amendments, announcements, HR penalties, sales change requests, backdated payments, mail address requests); approve / reject {kind, id, reason} prepare one decision the same way. Show the person the summary word for word (every field before -> after) and ask them to confirm. Only call confirm_action after they explicitly say yes in their own reply. A high-risk change (cancel, void, money, users and access, mass send) is not finished from the chat: confirm_action puts it on the person's approval list in the ERP, where they press Approve themselves. Nothing is ever deleted or removed through the connector. Sign-in, the connector's own settings, webhooks, public links and file uploads are never possible. If a tool says a change is switched off, tell them their admin has not turned it on.
+WRONG NUMBER: when the person says a number they see in the ERP disagrees with a number you gave, call report_wrong_answer {question, mcp_value, staff_value, metric_id?, call_id?, note?} once. It files an IT ticket (no confirmation needed, nothing in the ERP changes); tell them the ticket number it returns. If it says IT must set the hub key, tell them exactly that.
 ${HOWTO_INSTRUCTIONS}
 ${SCREEN_INSTRUCTIONS}`;
 
@@ -293,7 +342,7 @@ const PERIOD_PROPS = {
   company: COMPANY_PARAM,
 };
 
-export const MCP_TOOLS = [
+const BUILT_IN_TOOLS = [
   {
     name: "sales_summary",
     title: "Sales summary (quick answer)",
@@ -497,10 +546,22 @@ export const MCP_TOOLS = [
   ...ROUTE_TOOLS,
   ...READ_EXTRA_TOOLS,
   ...ROUND3_TOOLS,
+  METRIC_DEFINITION_TOOL,
   ...HOWTO_TOOLS,
   ...SCREEN_TOOLS,
   SHOW_ME_TOOL,
+  WRONG_ANSWER_TOOL,
 ];
+
+/** The tools the four work areas register (services/mcp-tools-*.ts); a name already taken by a built-in tool throws here. */
+export const TOOL_REGISTRY = toolRegistry(BUILT_IN_TOOLS.map((t) => t.name));
+registerQualityTools(TOOL_REGISTRY.scoped("quality"), { area: "quality" });
+registerWriteTools(TOOL_REGISTRY.scoped("write"), { area: "write" });
+registerApprovalTools(TOOL_REGISTRY.scoped("approvals"), { area: "approvals" });
+registerProactiveTools(TOOL_REGISTRY.scoped("proactive"), { area: "proactive" });
+
+/** Every tool tools/list shows: the built-in tools, then the registered ones. Names are unique (checked at load). */
+export const MCP_TOOLS = assertUniqueToolNames([...BUILT_IN_TOOLS, ...TOOL_REGISTRY.tools]);
 
 /** Who an in-process read runs for: the Worker env, its execution context and the public origin links are built on. */
 export type InnerCaller = { env: Env; ctx: unknown; origin: string };
@@ -519,12 +580,17 @@ const innerReads = new WeakMap<Context<HonoEnv>, number>();
 async function innerCall(c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown } | null): Promise<Response> {
   return innerCallAs(callerOf(c), token, pathWithQuery, company, write);
 }
-async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown } | null): Promise<Response> {
+async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown; upload?: { target: UploadTarget; file: UploadSpec } } | null): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), accept: "application/json" };
   if (company) headers["X-Company-Id"] = company;
   if (!write) return appRef.fetch(new Request(k.origin + pathWithQuery, { method: "GET", headers }), k.env, k.ctx);
   headers[MCP_ACTION_HEADER] = write.actionId;
+  if (write.upload) {
+    const u = uploadBody(write.upload.target, write.upload.file);
+    if (u.contentType) headers["content-type"] = u.contentType;
+    return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: u.body }), k.env, k.ctx);
+  }
   headers["content-type"] = "application/json";
   return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: JSON.stringify(write.body) }), k.env, k.ctx);
 }
@@ -694,20 +760,15 @@ const valueOf = (r: ReadValue): unknown => (r.ok ? r.value : null);
 const BAD_WINDOW = "Give period as YYYY-MM, YYYY-Qn or YYYY (not in the future), or from and to as YYYY-MM-DD (from before to, at most 400 days).";
 
 async function salesSummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null): Promise<Outcome> {
-  const fair = (r: { from: string; to: string }) => readValue(c, token, "/api/scm/reports/fair-report", { stage: "so", date_from: r.from, date_to: r.to }, company);
-  const month = singleMonth(w);
-  const [cur, prev, analysis] = await Promise.all([fair(w), fair(w.prev), readValue(c, token, "/api/scm/sales-analysis", { period: month ?? w.to.slice(0, 7) }, company)]);
-  const a = valueOf(analysis);
-  const trendOnly = { monthly: (a as { monthly?: unknown } | null)?.monthly };
-  return quick(`sales:${w.from}..${w.to}`, cur, () => summariseSales(w, valueOf(cur), valueOf(prev), month ? a : trendOnly, w.to.slice(0, 7)));
+  const m = maskingReads((p: string, q: Record<string, unknown> | undefined) => readValue(c, token, p, q, company));
+  const o = await salesSummaryReads(m.read, w);
+  return quick(`sales:${w.from}..${w.to}`, o.main, () => m.mask(o.body()));
 }
 
 async function deliverySummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null, since: string): Promise<Outcome> {
-  const [cur, prev] = await Promise.all([
-    readValue(c, token, "/api/scm/logistic-overview", { from: w.from, to: w.to, gapsSince: since }, company),
-    readValue(c, token, "/api/scm/logistic-overview", { from: w.prev.from, to: w.prev.to }, company),
-  ]);
-  return quick(`delivery:${w.from}..${w.to}`, cur, () => summariseDelivery(w, valueOf(cur), valueOf(prev), since));
+  const m = maskingReads((p: string, q: Record<string, unknown> | undefined) => readValue(c, token, p, q, company));
+  const o = await deliverySummaryReads(m.read, w, since);
+  return quick(`delivery:${w.from}..${w.to}`, o.main, () => m.mask(o.body()));
 }
 
 async function searchTool(c: Context<HonoEnv>, token: string, query: string, company: string | null): Promise<Outcome> {
@@ -1096,11 +1157,11 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
     switches: async () => ({ master: (await actionSwitches(k.env.DB)).master, modules: await moduleSwitches(k.env.DB, WRITE_MODULES) }),
     createPending: (payload, summary, ttlMs) => createPendingAction(k.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind: ROUTE_ACTION_KIND, payload, summary, ttlMs }),
     finish: (rowId, outcome, note) => finishPendingAction(k.env.DB, rowId, outcome, note),
-    write: async (actionId, method, path, body, company) => {
-      armAction(actionId, ROUTE_KIND, id.tokenId, method, path, Date.now());
+    write: async (actionId, method, path, body, company, upload) => {
+      armAction(actionId, upload ? UPLOAD_KIND : ROUTE_KIND, id.tokenId, method, path, Date.now());
       let res: Response;
       try {
-        res = await innerCallAs(k, token, path, company, { actionId, method, body });
+        res = await innerCallAs(k, token, path, company, { actionId, method, body, upload });
       } finally {
         disarmAction(actionId);
       }
@@ -1109,7 +1170,28 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
     audit: (e) => writeAudit(k.env, e),
     now: () => Date.now(),
     approvalsUrl: () => `${k.origin}/ai-connector?approvals=1`,
+    recorded: (row, done) => recordAiChange(k.env.DB, id.user, row, done),
   };
+}
+
+function slotDeps(c: Context<HonoEnv>, id: Identity, token: string, company: string | null, now: number, area: ToolArea | undefined): SlotDeps {
+  const base = {
+    user: id.user,
+    company,
+    origin: originOf(c),
+    today: myToday(),
+    now,
+    read: (p: string, q?: Record<string, unknown>) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })),
+  };
+  const sqlRead: SqlRead = async (text, params) => {
+    const sql = getSql(resolveDatabaseUrl(c.env));
+    try {
+      return await sqlReadOnly(sql, text, params);
+    } finally {
+      await sql.end({ timeout: 1 });
+    }
+  };
+  return slotDepsOf(base, routeDeps(c, id, token), area, sqlRead);
 }
 
 function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWriteDeps {
@@ -1123,13 +1205,14 @@ const APPROVAL_CLIENT_ID = "erp-approval";
  * action ONCE as that person, through a connector token minted for this click and revoked after it, with the
  * same switch, permission and stale-record checks as any confirm. The audit row says via ai-connector.
  */
-export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string): Promise<{ ok: boolean; status: number; text: string }> {
+export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<{ ok: boolean; status: number; text: string }> {
   const db = k.env.DB;
-  if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
+  const owner = forOwner ?? userId;
+  if ((await confirmedLastDay(db, owner)) > MAX_CONFIRMED_PER_DAY) {
     await finishPendingAction(db, row.id, "failed", "daily limit");
     return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
   }
-  if (!row.tokenId || !(await connectionLive(db, row.tokenId, userId))) {
+  if (!row.tokenId || !(await connectionLive(db, row.tokenId, owner))) {
     await finishPendingAction(db, row.id, "failed", "connection revoked");
     return { ok: false, status: 403, text: "Not done: the AI app that proposed this was disconnected. Nothing was changed." };
   }
@@ -1144,11 +1227,65 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
       await finishPendingAction(db, row.id, "failed", "no connector access");
       return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
     }
-    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment);
+    const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment, forOwner);
     return { ok: !o.isError, status: o.status, text: o.text };
   } finally {
     await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
   }
+}
+
+async function asClickToken<T>(k: InnerCaller, userId: number, refused: T, run: (deps: RouteWriteDeps) => Promise<T>): Promise<T> {
+  const db = k.env.DB;
+  await db
+    .prepare("INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, 'ERP approval list', '[]', ?) ON CONFLICT (client_id) DO NOTHING")
+    .bind(APPROVAL_CLIENT_ID, new Date().toISOString())
+    .run();
+  const tok = await issueTokens(db, userId, APPROVAL_CLIENT_ID);
+  try {
+    const id = await mcpIdentity(k.env, tok.accessToken);
+    if (!id) return refused;
+    return await run(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)));
+  } finally {
+    await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
+  }
+}
+
+const NO_CONNECTOR_ACCESS = "Not done: your AI Connector access is off or your account is inactive.";
+
+/**
+ * Undo of an AI change, from the person's own ERP session (owner 2026-12-17): reads and checks AS the person
+ * through a click token minted for this request and revoked after it, and files the reverse on their approval
+ * list. Nothing runs here.
+ */
+export async function proposeUndoAs(k: InnerCaller, userId: number, changeId: string): Promise<UndoOutcome> {
+  return asClickToken(k, userId, { ok: false, status: 403, text: NO_CONNECTOR_ACCESS }, (deps) => proposeUndo(k.env.DB, deps, changeId));
+}
+
+/**
+ * The person's Approve of an undo prepared in the ERP: as runApprovedAction, without an AI connection (none
+ * proposed it), with the same daily limit, switch, permission and stale-record checks.
+ */
+export async function runApprovedUndo(k: InnerCaller, userId: number, row: PendingAction): Promise<{ ok: boolean; status: number; text: string }> {
+  const db = k.env.DB;
+  if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
+    await finishPendingAction(db, row.id, "failed", "daily limit");
+    return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
+  }
+  const refused = { ok: false, status: 403, text: NO_CONNECTOR_ACCESS };
+  return asClickToken(k, userId, refused, async (deps) => {
+    const o = await confirmRouteAction(deps, row, APPROVAL_CLIENT_ID, true);
+    return { ok: !o.isError, status: o.status, text: o.text };
+  });
+}
+
+/**
+ * The one runner for a row taken off the ERP approval list: an undo row (token UNDO_TOKEN_ID) runs as an undo,
+ * every other row through runApprovedAction. Every Approve path calls this, never runApprovedAction directly:
+ * the single Approve, Approve all (routes/mcpAdmin-approvals.ts) and the delegate approve still to come (#6617),
+ * so an undo is never run as a plain route write. A delegate's forOwner does not apply to an undo row.
+ */
+export function runApprovedRow(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<{ ok: boolean; status: number; text: string }> {
+  return row.tokenId === UNDO_TOKEN_ID ? runApprovedUndo(k, userId, row) : runApprovedAction(k, userId, row, attachment, forOwner);
 }
 
 async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
@@ -1193,6 +1330,8 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   let result: ToolResult;
   let image: ImageItem | null = null;
   let attached: Attached = [];
+  let question: string | null = null;
+  let metricIds: string[] | null = null;
   const company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
@@ -1212,7 +1351,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     } else if (isScreenTool(name)) {
       ({ result, status, note, target } = runScreenTool({ user: id.user, origin: originOf(c) }, name, args));
     } else if (isRound3Tool(name)) {
-      const run = () => runRound3Tool({ read: (p, q) => readValue(c, token, p, q, company), origin: originOf(c), userId: id.user.id, now: t0 }, name, args);
+      const run = async () => withMetricsResult(name, await runRound3Tool({ read: (p, q) => readValue(c, token, p, q, company), origin: originOf(c), userId: id.user.id, now: t0 }, name, args), t0);
       const o = cacheKey ? await cachedAnswer(cacheKey, t0, run, cacheTtlFor(name)) : await run();
       ({ result, status, note } = o);
       attached = o.attached ?? [];
@@ -1223,7 +1362,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
         result = text(BAD_WINDOW, true);
         status = 400;
       } else {
-        const o = await cachedAnswer(cacheKey, t0, () => (name === "sales_summary" ? salesSummary(c, token, w, company) : deliverySummary(c, token, w, company, gapsSinceArg(args))));
+        const o = await cachedAnswer(cacheKey, t0, async () => withMetricsResult(name, await (name === "sales_summary" ? salesSummary(c, token, w, company) : deliverySummary(c, token, w, company, gapsSinceArg(args))), t0));
         ({ result, status, note } = o);
         target = tag + o.target + ("cached" in o ? " (cached)" : "");
       }
@@ -1277,11 +1416,21 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       result = text(o.text, o.isError);
       ({ status, note } = o);
       target = tag + o.target;
+    } else if (name === "metric_definition") {
+      const o = metricDefinition(args);
+      result = text(JSON.stringify(o.body));
+      ({ note, target } = o);
     } else if (isReadExtraTool(name)) {
       const o = await runReadExtra((p, q) => readValue(c, token, p, q, company).then((r) => (r.ok ? { ok: true as const, status: r.status, value: r.value } : { ok: false as const, status: r.status, message: r.message, note: r.note })), name, args, myToday());
-      result = text(o.text, o.isError);
+      ({ result } = withMetricsResult(name, { result: text(o.text, o.isError) }, t0));
       ({ status, note } = o);
       target = tag + o.target;
+    } else if (name === WRONG_ANSWER_TOOL.name) {
+      const o = await wrongAnswerTool(c, id, args, company);
+      result = o.structured && o.ok ? text(JSON.stringify({ message: o.text, ...o.structured })) : text(o.text, !o.ok);
+      ({ status, note, target } = o);
+      question = o.questionRedacted;
+      metricIds = o.metricIds;
     } else if (name === "confirm_action" || name === "cancel_action") {
       const o = name === "confirm_action" ? await confirmTool(c, id, token, String(args.confirmationId ?? "").trim()) : await cancelTool(c, id, String(args.confirmationId ?? "").trim());
       ({ result, status, note } = o);
@@ -1330,6 +1479,12 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       status = r.status;
       note = r.note;
       target = tag + r.target;
+    } else if (TOOL_REGISTRY.runnerOf(name)) {
+      const run = TOOL_REGISTRY.runnerOf(name) as NonNullable<ReturnType<typeof TOOL_REGISTRY.runnerOf>>;
+      const o = await run(slotDeps(c, id, token, company, t0, TOOL_REGISTRY.areaOf(name)), name, args);
+      result = text(o.text, o.isError);
+      ({ status, note } = o);
+      target = tag + o.target;
     } else {
       result = text(`Unknown tool: ${name}`, true);
       status = 400;
@@ -1342,7 +1497,10 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   }
   if (status !== 429) await chargeExtraReads(c.env.DB, personSubject(id.user.id), t0, (innerReads.get(c) ?? 0) - readsBefore);
   result = withDataNotice(withStructured(name, result));
-  const done = logCall(c.env.DB, { tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0 });
+  const done = logCall(c.env.DB, {
+    tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0,
+    questionRedacted: question ?? (questionOf(args) || null), metricIds, errorClass: errorClassOf(status, !result.isError, note), clientVersion: clientVersionOf(c.req.header("user-agent")),
+  });
   try {
     c.executionCtx.waitUntil(done);
   } catch {
@@ -1351,6 +1509,59 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   const extra: Attached = result.isError ? [] : [...(image ? [image] : []), ...attached];
   return extra.length ? { ...result, content: [...result.content, ...extra] } : result;
 }
+
+/** The company whose hub key files the person's tickets, picked the way middleware/companyContext.ts picks the active company for an inner call. */
+export async function reporterCompany(db: Env["DB"], userId: number, pick: string | null, host: string): Promise<string | null> {
+  const cos = (await db.prepare("SELECT id, code FROM companies WHERE is_active = 1 ORDER BY id").all<{ id: number | string; code: string }>()).results;
+  if (!cos.length) return null;
+  let allowed = cos;
+  if (cos.length > 1) {
+    const grants = (await db.prepare("SELECT company_id FROM user_companies WHERE user_id = ?").bind(userId).all<{ company_id: number | string }>()).results;
+    const ids = new Set(grants.map((g) => Number(g.company_id)));
+    allowed = cos.filter((co) => ids.has(Number(co.id)));
+  }
+  if (!allowed.length) return null;
+  const want = (pick ?? "").trim().toLowerCase();
+  const chosen =
+    (want ? allowed.find((co) => co.code.toLowerCase() === want || String(co.id) === want) : undefined) ??
+    allowed.find((co) => co.code === defaultCompanyCodeForHost(host)) ??
+    allowed[0];
+  return String(chosen.code);
+}
+
+/** The hub address and this company's hub key, resolved exactly as routes/itSupport.ts does; null while either is unset. */
+export function hubConfigFor(env: Env, companyCode: string | null): HubConfig | null {
+  const base = (env.IT_HUB_URL ?? "").trim().replace(/\/+$/, "");
+  const secret = companyCode && /^[A-Z0-9]{2,12}$/.test(companyCode) ? (env as unknown as Record<string, unknown>)[`IT_HUB_API_KEY_${companyCode}`] : undefined;
+  const key = typeof secret === "string" ? secret.trim() : "";
+  return base && key ? { base, key } : null;
+}
+
+const glossaryDefinition = (metricId: string): string | null => {
+  const k = metricId.trim().toLowerCase().replace(/[_.]+/g, " ");
+  const t = GLOSSARY.find((g) => g.term.toLowerCase() === k || g.aliases.some((a) => a.toLowerCase() === k));
+  return t ? t.definition.slice(0, 500) : null;
+};
+
+async function wrongAnswerTool(c: Context<HonoEnv>, id: Identity, args: Record<string, unknown>, company: string | null) {
+  const u = id.user;
+  const code = await reporterCompany(c.env.DB, u.id, company, new URL(originOf(c)).host);
+  return reportWrongAnswer(
+    {
+      reporter: { id: String(u.id), reporterId: String(u.id), name: u.name?.trim() || u.email, email: u.email, company: code ?? "", department: u.department_name ?? null },
+      hub: hubConfigFor(c.env, code),
+      store: feedbackStore(c.env.DB, code),
+      fetch: (input, init) => fetch(input, init),
+      now: new Date(),
+      mcpVersion: SERVER_INFO.version,
+      newId: () => `mcpf_${randomId()}`,
+      metricDefinition: glossaryDefinition,
+    },
+    args,
+  );
+}
+
+const randomId = (): string => crypto.randomUUID().replace(/-/g, "").slice(0, 20);
 
 async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: RpcReq): Promise<unknown> {
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: m.id ?? null, result });
@@ -1366,7 +1577,7 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
       {
         const sw = await actionSwitches(c.env.DB);
         const mods = await moduleSwitches(c.env.DB, WRITE_MODULES);
-        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
+        return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw, TOOL_REGISTRY.isWrite).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
       }
     case "tools/call":
       return reply(await callTool(c, id, token, String(m.params?.name ?? ""), (m.params?.arguments as Record<string, unknown> | undefined) ?? {}));

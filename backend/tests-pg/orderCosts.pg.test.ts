@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 import { pgTransactionSupabase, settleScmStatements } from '../src/scm/lib/pg-supabase-transaction';
 import { recomputeTotals } from '../src/scm/routes/mfg-sales-orders';
-import { saveOrderCost } from '../src/scm/routes/accounting-order-costs';
+import { markNoCost, saveOrderCost } from '../src/scm/routes/accounting-order-costs';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 /* owner 2026-12-16: Finance types one order line's cost and nothing changes it back. The column comes from
@@ -21,6 +21,7 @@ const CO = 2;
 const TOP = '00000000-0000-4000-8000-0000000000a1';
 const CHAIR = '00000000-0000-4000-8000-0000000000a2';
 const FIXED = '00000000-0000-4000-8000-0000000000a3';
+const LEG = '00000000-0000-4000-8000-0000000000a4';
 const ctx = {
   get: (k: string) => (k === 'companyId' ? CO : k === 'user' ? { id: '00000000-0000-4000-8000-0000000000ff', user_metadata: { name: 'Finance' } } : undefined),
   json: (body: unknown, status = 200) => new Response(JSON.stringify(body), { status }),
@@ -51,19 +52,24 @@ const TABLES = `
   CREATE TABLE scm.so_total_changes (
     id bigserial PRIMARY KEY, company_id bigint, so_doc_no text, before_goods_sen integer, after_goods_sen integer, before_total_sen integer, after_total_sen integer, source text, changed_by text);`;
 const ORDERS = `
-  INSERT INTO scm.mfg_products VALUES (${CO}, 'DT-TOP', 'DINING', 5500, NULL, NULL, NULL), (${CO}, 'DC-1', 'DINING', NULL, 12000, NULL, NULL);
+  INSERT INTO scm.mfg_products VALUES (${CO}, 'DT-TOP', 'DINING', 5500, NULL, NULL, NULL), (${CO}, 'DC-1', 'DINING', NULL, 12000, NULL, NULL),
+    (${CO}, 'DL-1', 'DINING', NULL, NULL, NULL, NULL);
   INSERT INTO scm.mfg_sales_orders (doc_no, company_id, others_sen, others_cost_sen, local_total_sen, balance_sen, total_revenue_sen, total_cost_sen, total_margin_sen, margin_pct_basis, line_count)
     VALUES ('SO-1', ${CO}, 450000, 232000, 450000, 450000, 450000, 232000, 218000, 4844, 2), ('SO-2', ${CO}, 100000, 30000, 100000, 100000, 100000, 30000, 70000, 7000, 1);
   INSERT INTO scm.mfg_sales_order_items (id, company_id, doc_no, item_code, total_sen, unit_cost_sen, line_cost_sen, line_margin_sen, cost_pct_bp) VALUES
     ('${TOP}', ${CO}, 'SO-1', 'DT-TOP', 400000, 220000, 220000, 180000, 5500), ('${CHAIR}', ${CO}, 'SO-1', 'DC-1', 50000, 12000, 12000, 38000, NULL),
-    ('${FIXED}', ${CO}, 'SO-2', 'DT-TOP', 100000, 30000, 30000, 70000, NULL);`;
+    ('${FIXED}', ${CO}, 'SO-2', 'DT-TOP', 100000, 30000, 30000, 70000, NULL), ('${LEG}', ${CO}, 'SO-1', 'DL-1', 0, 0, 0, 0, NULL);`;
 
 let sql: Sql;
 
 const statements = async (): Promise<string[]> => {
-  const files = (await readdir(migrationsDir)).filter((f) => f.endsWith('_scm_so_line_typed_cost.sql'));
-  if (files.length !== 1) throw new Error(`expected one *_scm_so_line_typed_cost.sql, found ${files.length}`);
-  return splitSqlStatements(await readFile(join(migrationsDir, files[0]!), 'utf8')) as string[];
+  const out: string[] = [];
+  for (const name of ['_scm_so_line_typed_cost.sql', '_scm_so_line_no_cost_mark.sql']) {
+    const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(name));
+    if (files.length !== 1) throw new Error(`expected one *${name}, found ${files.length}`);
+    out.push(...splitSqlStatements(await readFile(join(migrationsDir, files[0]!), 'utf8')) as string[]);
+  }
+  return out;
 };
 const migrate = async () => {
   const stmts = await statements();
@@ -71,16 +77,19 @@ const migrate = async () => {
 };
 
 /** runScmPgCommand's own shape: one transaction, and a refused answer rolls it back. */
-const save = async (itemId: string, costSen: number | null): Promise<{ status: number; body: Record<string, unknown> }> => {
+type Run = (tx: ReturnType<typeof pgTransactionSupabase>) => Promise<Response>;
+const command = async (run: Run): Promise<{ status: number; body: Record<string, unknown> }> => {
   let refused: Response | null = null;
   const answer = await sql.begin(async (tx) => {
-    const res = await saveOrderCost(ctx, pgTransactionSupabase(tx as unknown as Sql), CO, itemId, costSen);
+    const res = await run(pgTransactionSupabase(tx as unknown as Sql));
     await settleScmStatements(tx as unknown as Sql);
     if (!res.ok) { refused = res; throw new Error('refused'); }
     return res;
   }).catch((e: unknown) => { if (refused) return refused; throw e; });
   return { status: answer.status, body: await answer.json() as Record<string, unknown> };
 };
+const save = (itemId: string, costSen: number | null) => command((tx) => saveOrderCost(ctx, tx, CO, itemId, costSen));
+const mark = (itemId: string, marked: boolean) => command((tx) => markNoCost(ctx, tx, CO, itemId, marked));
 const line = async (id: string) => ({ ...(await sql`SELECT cost_typed_sen, cost_pct_bp, unit_cost_sen, line_cost_sen, line_margin_sen FROM scm.mfg_sales_order_items WHERE id = ${id}`)[0]! });
 const order = async (doc: string) => ({ ...(await sql`
   SELECT others_cost_sen, total_cost_sen, total_margin_sen, margin_pct_basis, local_total_sen, total_revenue_sen FROM scm.mfg_sales_orders WHERE doc_no = ${doc}`)[0]! });
@@ -100,14 +109,38 @@ describePg('the cost Finance types on an order line', () => {
     await sql.end({ timeout: 5 });
   });
 
-  test('the column is empty on every line, runs twice, and needs the % beside it', async () => {
+  test('the columns are empty on every line, run twice, and hold a typed cost of 0 or more on any line', async () => {
     await migrate();
-    expect((await sql`SELECT count(*)::int AS n FROM scm.mfg_sales_order_items WHERE cost_typed_sen IS NOT NULL`)[0]!.n).toBe(0);
+    expect((await sql`SELECT count(*)::int AS n FROM scm.mfg_sales_order_items WHERE cost_typed_sen IS NOT NULL OR no_cost_marked_at IS NOT NULL`)[0]!.n).toBe(0);
     const type = (id: string, sen: number) => sql.begin((tx) => tx`UPDATE scm.mfg_sales_order_items SET cost_typed_sen = ${sen} WHERE id = ${id}`);
-    await expect(type(FIXED, 100)).rejects.toThrow(/cost_typed_sen_check/);
     await expect(type(TOP, -1)).rejects.toThrow(/cost_typed_sen_check/);
     await type(TOP, 0);
-    expect([(await line(FIXED)).cost_typed_sen, (await line(TOP)).cost_typed_sen]).toEqual([null, 0]);
+    await type(FIXED, 100);
+    expect([(await line(FIXED)).cost_typed_sen, (await line(TOP)).cost_typed_sen]).toEqual([100, 0]);
+    await expect(sql.begin((tx) => tx`UPDATE scm.mfg_sales_order_items SET no_cost_marked_by_name = 'Finance' WHERE id = ${LEG}`)).rejects.toThrow(/no_cost_mark_check/);
+  });
+
+  test('a free line with no cost: typed, kept through a re-sum, emptied back to none; marked and taken back (owner 2026-12-17)', async () => {
+    expect((await save(LEG, 15000)).body).toMatchObject({ costSen: 15000, pctBp: null, source: 'typed' });
+    expect(await line(LEG)).toEqual({ cost_typed_sen: 15000, cost_pct_bp: null, unit_cost_sen: 15000, line_cost_sen: 15000, line_margin_sen: -15000 });
+    expect((await order('SO-1')).total_cost_sen).toBe(247000);
+    await sql.begin(async (tx) => {
+      await recomputeTotals(pgTransactionSupabase(tx as unknown as Sql), 'SO-1', ctx);
+      await settleScmStatements(tx as unknown as Sql);
+    });
+    expect((await line(LEG)).line_cost_sen).toBe(15000);
+    expect((await save(LEG, null)).body).toMatchObject({ costSen: 0, source: 'none' });
+    expect(await line(LEG)).toEqual({ cost_typed_sen: null, cost_pct_bp: null, unit_cost_sen: 0, line_cost_sen: 0, line_margin_sen: 0 });
+    expect((await order('SO-1')).total_cost_sen).toBe(232000);
+
+    expect((await mark(LEG, true)).body).toMatchObject({ ok: true, marked: { by: 'Finance' } });
+    expect({ ...(await sql`SELECT no_cost_marked_by::text AS by, no_cost_marked_by_name AS name, no_cost_marked_at IS NOT NULL AS at FROM scm.mfg_sales_order_items WHERE id = ${LEG}`)[0]! })
+      .toEqual({ by: '00000000-0000-4000-8000-0000000000ff', name: 'Finance', at: true });
+    expect(await mark(TOP, true)).toMatchObject({ status: 409, body: { error: 'has_cost_rule' } });
+    expect((await mark(LEG, false)).body).toMatchObject({ ok: true, marked: null });
+    expect((await history()).map((h) => h.note)).toEqual([
+      'Order costs: cost typed by Finance', 'Order costs: typed cost cleared', 'Order costs: no cost needed', 'Order costs: no cost needed taken back',
+    ]);
   });
 
   test('typed, then the order re-summed by a later edit, then emptied', async () => {

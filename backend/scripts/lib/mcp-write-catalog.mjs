@@ -61,6 +61,7 @@ const NEVER_PATH = [
   [/\/(webhook|webhooks|cron|internal)(\/|$)/, "webhook, cron or internal route"],
   [/\/impersonate(\/|$)/, "log in as another person: creates a sign-in session"],
   [/\/(reset-password|resend-invite|require-password-change|invite|invitations)(\/|$)/, "account invitation or password"],
+  [/\/threepl-logins(\/|$)/, "a 3PL company's sign-in: invitation, password link or access"],
   [/\/totp(\/|$)/, "two-factor sign-in"],
   [/\/(tokens?|api-keys?|scan-token|share-token)(\/|$)/, "creates or changes an access token"],
   [/\/(upload|uploads|upload-url|upload-thumb|presign)(\/|$)/, "file upload: binary files are a separate track"],
@@ -73,7 +74,7 @@ const NEVER_PATH = [
   [/^\/api\/meetings\/(links(\/|$)|meet-link$)/, "a public meeting or booking link: outsiders join or book through it"],
   [/^(?!\/api\/scm\/(mfg-purchase-orders|purchase-consignment-orders)\/:id\/send-to-supplier$).*\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "sends a message or document outside the company: only the named mail tools (a PO or PC Order to its own supplier excepted, owner 2026-12-15)"],
   [/\/(device|devices)\/(register|pair)|\/(pairing|pair|register-device)(\/|$)/, "registers or pairs a device: its answer is a device credential"],
-  [/^\/api\/admin\/health\/autocount\//, "pulls from or pushes to AutoCount"],
+  [/^\/api\/admin\/health\/autocount\//, "pulls from or pushes to AutoCount by hand: IT only, from the admin health page"],
   [/^\/api\/scm\/sofa-combos\/retire$/, "soft-deletes sofa combos: a delete under another name"],
   [/geoapify/, "spends the paid route-planning quota (5 plans a day)"],
   [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply)$/, "sends email: only propose_email / propose_mail_reply, which keep recipients to the thread or company domain, send no bcc or attachments and have their own switch"],
@@ -113,13 +114,25 @@ export const OWNER_OPENED_ACCOUNT_ROUTES = {
   "PUT /api/users/:id/companies": "companies",
 };
 
+/**
+ * Pulls and recomputes the owner opened (audit of 405e09a34, 2026-12-17): each reads AutoCount or the ERP's own rows
+ * and writes only inside the ERP; nothing is sent out. Their path says sync or push, so the path rule would close them.
+ */
+export const OWNER_OPENED_INTERNAL_SYNC = {
+  "POST /api/projects/:id/finance/resync": "a manual push or sync to another system",
+  "POST /api/projects/:id/sales-reports/resync": "a manual push or sync to another system",
+  "POST /api/assr/resync-so/:docNo": "a manual push or sync to another system",
+  "POST /api/assr/sync-delivery-orders": "a manual push or sync to another system",
+  "POST /api/pos-admin/events/:projectId/push": "a manual push or sync to another system",
+};
+
 /** The never rules no reviewed override can lift: deletes, integrations and pushes, mail sends and notes outside their named tools. */
 export function hardNever(route) {
   const { method, path } = route;
   if (isDeleteAction(method, path)) return DELETE_REASON;
   const seg = (/^\/api\/scm\/([^/]+)/.exec(path) ?? /^\/api\/([^/]+)/.exec(path))?.[1] ?? "";
   if (HARD_NEVER_SEGMENTS[seg]) return HARD_NEVER_SEGMENTS[seg];
-  const opened = OWNER_OPENED_ACCOUNT_ROUTES[`${method} ${path}`];
+  const opened = OWNER_OPENED_ACCOUNT_ROUTES[`${method} ${path}`] ?? OWNER_OPENED_INTERNAL_SYNC[`${method} ${path}`];
   for (const [re, why] of NEVER_PATH) if (re.test(path) && why !== opened) return why;
   const body = Array.isArray(route.body) ? route.body : [];
   if (body.some((k) => SEND_KEYS.test(k))) return "sends to recipients the AI would pick (cc, bcc or from): only the named mail tools";
@@ -321,6 +334,7 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
     ts.forEachChild(n, visit);
   });
   const all = [own, ...helperNodes.map((f) => nodeText(f, sf))].join("\n");
+  facts.readsBody = JSON_READ.test(all) || /c\.req\s*\.\s*text\b/.test(all);
   if (/c\.req\s*\.\s*(formData|parseBody|arrayBuffer|blob)\b|c\.req\.raw\.body|\breadForm\s*\(/.test(own)) facts.binary = true;
   const reach = writeReach(handler, sf, decls, openImport);
   facts.inserts = INSERTS_ROWS.test(reach);
@@ -519,7 +533,7 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["sends", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   const hard = hardNever(out);
   if (hard) {

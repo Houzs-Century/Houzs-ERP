@@ -57,6 +57,7 @@ import { paymentRequests } from "./routes/payment-requests";
 import { productRequests } from "./routes/product-requests";
 import { receipts } from "./routes/receipts";
 import { entityAuditLog } from "./routes/entity-audit-log";
+import { FINANCE_AUDIT_ENTITY_TYPES } from "./lib/entity-audit";
 import { changeLog } from "./routes/change-log";
 import { autocountOutbox } from "./routes/autocount-outbox";
 import { venturePortalFeed } from "./routes/venture-portal-feed";
@@ -144,6 +145,7 @@ import { deliveryResidenceRules } from "./routes/delivery-residence-rules";
 import { deliveryAmendReasons } from "./routes/delivery-amend-reasons";
 import { deliveryProblems } from "./routes/delivery-problems";
 import { threeplCompanies } from "./routes/threepl-companies";
+import { threeplLogins } from "./routes/threepl-logins";
 import { savedLocations } from "./routes/saved-locations";
 import { deliveryZones } from "./routes/delivery-zones";
 import { deliveryRateCards } from "./routes/delivery-rate-cards";
@@ -526,7 +528,7 @@ scm.route("/official-docs", officialDocs);
 // left and open invoices. Reads only; the record is edited through /suppliers.
 scm.use("/supplier-maintenance/*", scmAreaGuard("scm.finance.accounting"));
 scm.route("/supplier-maintenance", supplierMaintenance);
-scm.use("/payment-audit-log/*", scmAreaGuard("scm.finance.accounting"));
+for (const t of FINANCE_AUDIT_ENTITY_TYPES) scm.use(`/entity-audit-log/${t}/*`, scmAreaGuard("scm.finance.accounting"));
 scm.route("/entity-audit-log", entityAuditLog);
 scm.route("/change-log", changeLog);
 scm.route("/autocount-outbox", autocountOutbox);
@@ -626,6 +628,8 @@ scm.use("/delivery-problems/*", scmAreaGuard("scm.sales.delivery", {
 scm.route("/delivery-problems", deliveryProblems);
 scm.use("/threepl-companies/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/threepl-companies", threeplCompanies);
+scm.use("/threepl-logins/*", scmAreaGuard("scm.transportation.drivers"));
+scm.route("/threepl-logins", threeplLogins);
 
 scm.use("/saved-locations/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/saved-locations", savedLocations);

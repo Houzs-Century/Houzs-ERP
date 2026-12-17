@@ -1,3 +1,4 @@
+import { SYSTEM_CHANGES_TOOL } from "./mcp-tools-approvals";
 import { HOWTO_TOOLS } from "./mcp-howto";
 import { SCREEN_TOOLS } from "./mcp-screen";
 import { describe, it, expect } from "vitest";
@@ -20,7 +21,7 @@ import {
   summariseSales,
 } from "./mcp-quick";
 import { recallVerified, rememberVerified, VERIFIED_TTL_MS } from "./mcp-inner";
-import { MAX_RESULT_CHARS, MCP_INSTRUCTIONS, MCP_TOOLS } from "../routes/mcp";
+import { MAX_RESULT_CHARS, MCP_INSTRUCTIONS, MCP_TOOLS, TOOL_REGISTRY } from "../routes/mcp";
 import { ROUND3_TOOLS } from "./mcp-round3";
 import { ROUTE_TOOLS } from "./mcp-route-tools";
 import { READ_EXTRA_TOOLS } from "./mcp-read-extra";
@@ -144,10 +145,18 @@ describe("AI Connector quick answers", () => {
     expect(recallVerified("hzmcp_never", 1_000)).toBeNull();
   });
 
+  const READ_ONLY_SLOT_TOOLS = [SYSTEM_CHANGES_TOOL];
+  for (const n of READ_ONLY_SLOT_TOOLS) it(`${n} is a read in the approvals slot: read-only, never a write`, () => expect(TOOL_REGISTRY.tools.find((t) => t.name === n)?.annotations.readOnlyHint).toBe(true));
+
   it("the tool list: quick answers first, reads read-only, only the action tools write, the instructions point at them", () => {
-    expect(MCP_TOOLS.map((t) => t.name)).toEqual(["sales_summary", "delivery_summary", "search", "fetch", "whoami", "list_modules", "list_endpoints", "erp_get", "document_flow", "change_history", "get_document", "get_file", "get_export", "get_pdf", "propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", ...ROUTE_TOOLS.map((t) => t.name), ...READ_EXTRA_TOOLS.map((t) => t.name), ...ROUND3_TOOLS.map((t) => t.name), ...HOWTO_TOOLS.map((t) => t.name), ...SCREEN_TOOLS.map((t) => t.name), "show_me"]);
-    const writers = ["propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", ...ROUTE_TOOLS.map((t) => t.name).filter((n) => n !== "pending_approvals")];
-    for (const t of MCP_TOOLS) expect(t.annotations.readOnlyHint).toBe(!writers.includes(t.name));
+    const slotTools = TOOL_REGISTRY.tools;
+    expect(MCP_TOOLS.map((t) => t.name)).toEqual(["sales_summary", "delivery_summary", "search", "fetch", "whoami", "list_modules", "list_endpoints", "erp_get", "document_flow", "change_history", "get_document", "get_file", "get_export", "get_pdf", "propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", ...ROUTE_TOOLS.map((t) => t.name), ...READ_EXTRA_TOOLS.map((t) => t.name), ...ROUND3_TOOLS.map((t) => t.name), "metric_definition", ...HOWTO_TOOLS.map((t) => t.name), ...SCREEN_TOOLS.map((t) => t.name), "show_me", "report_wrong_answer", ...slotTools.map((t) => t.name)]);
+    const writers = ["propose_meeting", "propose_email", "propose_mail_reply", "propose_note", "confirm_action", "cancel_action", "report_wrong_answer", ...ROUTE_TOOLS.map((t) => t.name).filter((n) => n !== "pending_approvals")];
+    for (const t of MCP_TOOLS.filter((x) => !slotTools.some((t) => t.name === x.name))) expect(t.annotations.readOnlyHint).toBe(!writers.includes(t.name));
+    for (const t of slotTools) {
+      const area = TOOL_REGISTRY.areaOf(t.name);
+      if ((area === "write" || area === "approvals") && !READ_ONLY_SLOT_TOOLS.includes(t.name)) expect(t.annotations.readOnlyHint, `${t.name} (${area}) is not read-only`).toBe(false);
+    }
     for (const t of MCP_TOOLS.filter((x) => x.name.startsWith("propose_"))) {
       expect(t.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
       expect(t.description).toContain("Only call confirm_action after they explicitly say yes.");

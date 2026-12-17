@@ -115,7 +115,7 @@ import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
-import { isCostPctBp, lineCostAtPctSen, pctLineCostSen, productCostPctBp, typedCostSenOf, unitCostAtPctSen } from '../lib/so-line-cost-pct';
+import { heldLineCostSen, lineCostAtPctSen, productCostPctBp, unitCostAtPctSen } from '../lib/so-line-cost-pct';
 import { openDirectChangeWindow, productChangeWindow } from '../lib/so-product-change-record';
 import { recostSofaSetsAfterWrite, sofaModelOf } from '../lib/so-set-change-cost';
 import { supabaseAuth } from '../middleware/auth';
@@ -261,7 +261,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry, companyCodeById } from '../lib/
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { soLineDeliveries, computeSoLifecycle, soCurrentDocNo, soLineShippedSources, resyncInventoryForDo, restampDoActualCost } from './delivery-orders-mfg';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
-import { soLineBoundPoNumbers } from '../lib/so-converted-po';
+import { boundSoLineIds, soLineBoundPoNumbers } from '../lib/so-converted-po';
 import { mrpLineCoverage, type MrpResult } from './mrp';
 import type { Env, Variables } from '../env';
 import { getSupabaseService } from '../../db/supabase';
@@ -1307,7 +1307,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
        so_item), so the "Incoming PO" chip names this order's PO, not the PO whose
        FIFO batch its goods happened to ship from (another order's PO on shared
        stock). Same cheap batched link, scoped to the company. */
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as Array<{ id: string; company_id?: number | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
     // Owner 2026-12-02: the document chain behind each line's goods (PO, adjustment, stock take, transfer, return).
@@ -1422,7 +1422,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
   applyDsPieces(readyPosMap, dsPiecesMap);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as Array<{ id: string; company_id?: number | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
@@ -2209,9 +2209,9 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
   }
 
   const fabricRowByCode = await loadFabricsByCodes(
-    sb, items.map((it) => (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null));
+    sb, items.map((it) => (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null), activeCompanyId(c));
   const sellingTiersByFabricId = await loadFabricSellingTiersByIds(
-    sb, items.map((it) => (it.variants as { fabricId?: string } | null)?.fabricId ?? null));
+    sb, items.map((it) => (it.variants as { fabricId?: string } | null)?.fabricId ?? null), activeCompanyId(c));
   const sofaModulePricesMemo = new Map<string, Promise<Record<string, number> | null>>();
   const sofaModuleCostRowsMemo = new Map<string, Promise<SofaModuleCostRowLite[] | null>>();
   const createPosTablet = await isPosTabletCaller(c);
@@ -5135,9 +5135,8 @@ export async function recomputeTotals(sb: any, docNo: string, c: any) {
   }
 
   for (const it of rows) {
-    if (!isCostPctBp(it.cost_pct_bp)) continue;
-    const pctLineCost = pctLineCostSen(typedCostSenOf(it.cost_typed_sen), it.total_sen || 0, it.cost_pct_bp);
-    if (Number(it.line_cost_sen) === pctLineCost) continue;
+    const pctLineCost = heldLineCostSen(it);
+    if (pctLineCost === null || Number(it.line_cost_sen) === pctLineCost) continue;
     const { error: pctErr } = await scopeToCompany(
       sb.from('mfg_sales_order_items').update({
         unit_cost_sen: Math.round(pctLineCost / Math.max(1, it.qty || 1)),
@@ -5399,9 +5398,9 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
   const [cachedConfig, productLite, fabricLite, sofaCombosLite, sellingTiersLite, fabricAddonConfigLite, specialAddonsLite, modelOverridesLite, compartmentOverridesLite] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, itemCodeStr, activeCompanyId(c)),
-    loadFabricByCode(sb, variantsObj?.fabricCode ?? null),
+    loadFabricByCode(sb, variantsObj?.fabricCode ?? null, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
-    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null),
+    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelFabricTierOverrides(sb),
@@ -6005,9 +6004,9 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     const [cfg, prodLite, fabLite, sofaCombosPatch, sellingTiersPatch, fabricAddonConfigPatch, specialAddonsPatch, modelOverridesPatch, compartmentOverridesPatch] = await Promise.all([
       loadMaintenanceConfig(sb, activeCompanyId(c)),
       loadProductByCode(sb, itemCodeAfter, activeCompanyId(c)),
-      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null),
+      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null, activeCompanyId(c)),
       loadSellingSofaCombos(sb, c),
-      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null),
+      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
       loadFabricTierAddonConfig(sb, activeCompanyId(c)),
       loadSpecialAddons(sb, activeCompanyId(c)),
       loadModelFabricTierOverrides(sb),
@@ -6422,10 +6421,10 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
   const [cfg, prodLite, fabPrev, fabNext, tiersPrev, tiersNext, addonCfg, specialDefs, modelOverrides, compartmentOverrides] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, prev.item_code, activeCompanyId(c)),
-    loadFabricByCode(sb, (prevVariants.fabricCode as string | undefined) ?? null),
-    loadFabricByCode(sb, (nextVariants.fabricCode as string | undefined) ?? null),
-    loadFabricSellingTiers(sb, (prevVariants.fabricId as string | undefined) ?? null),
-    loadFabricSellingTiers(sb, (nextVariants.fabricId as string | undefined) ?? null),
+    loadFabricByCode(sb, (prevVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+    loadFabricByCode(sb, (nextVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+    loadFabricSellingTiers(sb, (prevVariants.fabricId as string | undefined) ?? null, activeCompanyId(c)),
+    loadFabricSellingTiers(sb, (nextVariants.fabricId as string | undefined) ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelFabricTierOverrides(sb),
@@ -6857,8 +6856,8 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
       delete v.pwp; delete v.pwpCode; delete v.pwpTriggerLabel;
       const [rp, rfab, rtiers] = await Promise.all([
         loadProductByCode(sb, line.item_code, activeCompanyId(c)),
-        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null),
-        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null),
+        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null, activeCompanyId(c)),
       ]);
       const rec = recomputeFromSnapshot(
         { itemCode: line.item_code, itemGroup: String(line.item_group ?? 'others'), qty: Number(line.qty), unitPriceSen: 0, variants: v as MfgItemForRecompute['variants'] },
@@ -7034,9 +7033,9 @@ async function planSofaRewardRevert(
   const [cfg, prodLite, fabLite, combos, sellingTiers, addonCfg, specialDefs, modulePrices, modelOverridesLead, compartmentOverridesLead] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, lead.item_code, activeCompanyId(c)),
-    loadFabricByCode(sb, (leadV.fabricCode as string | undefined) ?? null),
+    loadFabricByCode(sb, (leadV.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
-    loadFabricSellingTiers(sb, (leadV.fabricId as string | undefined) ?? null),
+    loadFabricSellingTiers(sb, (leadV.fabricId as string | undefined) ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelSofaModulePrices(sb, splitSofaCode(lead.item_code).baseModel, depth, activeCompanyId(c)),
@@ -7185,9 +7184,9 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
   const depth = String((newVariants as { depth?: unknown; seatHeight?: unknown }).depth ?? (newVariants as { seatHeight?: unknown }).seatHeight ?? '24');
   const [cfg, fabLite, combos, sellingTiers, fabricAddonCfg, specialDefs, modulePrices, moduleCostRows, modelOverridesSwap, compartmentOverridesSwap] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
-    loadFabricByCode(sb, (newVariants.fabricCode as string | undefined) ?? null),
+    loadFabricByCode(sb, (newVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
-    loadFabricSellingTiers(sb, (newVariants.fabricId as string | undefined) ?? null),
+    loadFabricSellingTiers(sb, (newVariants.fabricId as string | undefined) ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelSofaModulePrices(sb, prodLite.base_model, depth, activeCompanyId(c)),
@@ -7536,8 +7535,8 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
       delete v.pwp; delete v.pwpCode; delete v.pwpTriggerLabel;
       const [rp, rfab, rtiers] = await Promise.all([
         loadProductByCode(sb, line.item_code, activeCompanyId(c)),
-        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null),
-        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null),
+        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null, activeCompanyId(c)),
       ]);
       const rec = recomputeFromSnapshot(
         { itemCode: line.item_code, itemGroup: String(line.item_group ?? 'others'), qty: Number(line.qty), unitPriceSen: 0, variants: v as MfgItemForRecompute['variants'] },
@@ -8037,6 +8036,7 @@ export const postSoPaymentHandler = async (c: any) => {
   if (!paidAt) return c.json({ error: 'invalid_body', issues: [{ path: ['paidAt'], message: 'Required' }] }, 400);
   writesFromHere(c);
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
+    connect: c.env,
     docNo,
     paidAt,
     method:            p.method,

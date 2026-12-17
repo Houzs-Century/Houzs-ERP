@@ -176,6 +176,10 @@ export function LorryCard({
   const departLate = isDepartLate(deltaMin);
   const r = run.rollup;
   const units = run.docs.reduce((n, d) => n + d.units, 0);
+  const relief = run.reliefDrivers;
+  const reliefLine = relief.length
+    ? `${relief.length === 1 ? 'Relief driver' : 'Relief drivers'}: ${relief.map((d) => `${d.name} (${d.drops} drop${d.drops === 1 ? '' : 's'})`).join(', ')}`
+    : null;
   const crewLine = [run.driver2Name ? `Driver 2: ${run.driver2Name}` : null, run.helpers.length ? `Helpers: ${run.helpers.join(', ')}` : null].filter(Boolean).join(' · ');
   const progress = [`${r.delivered}/${r.drops} done`, r.late > 0 ? `${r.late} late` : null, r.drops > 0 ? `${units} unit${units === 1 ? '' : 's'}` : null, fmtSen(r.totalSen)].filter(Boolean) as string[];
   const depart = departLineOf({ actualAt, gpsLeftAt, plannedAt });
@@ -220,6 +224,11 @@ export function LorryCard({
             </a>
           )}
         </div>
+        {reliefLine && (
+          <div data-testid="card-relief-driver" className="truncate text-[12px] font-semibold text-ink" title={`${reliefLine}. Took over this lorry part-way: these drops carry a different driver from the one above.`}>
+            {reliefLine}
+          </div>
+        )}
         {crewLine && <div className="truncate text-[12px] text-ink-secondary" title={crewLine}>{crewLine}</div>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-1 text-[12px]">
           <span className="text-ink-secondary">

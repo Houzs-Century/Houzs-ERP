@@ -1,6 +1,6 @@
 import { companiesWithFlowOn, loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
 import {
-  flowSwitchedOn, planOrderInvoice,
+  flowSwitchedOn, leftToFinance, linesToBill, planOrderInvoice,
   type DoForInvoice, type DoLineForInvoice, type HoldResolution, type ReturnLineForInvoice, type SoLineForInvoice,
 } from './delivery-invoice-flow';
 import { doLineRemaining } from './do-line-remaining';
@@ -16,7 +16,7 @@ import { DO_ARRIVED_STATES, doCountsAsInvoiceable } from '../shared/do-shipped-s
 type Db = any;
 
 export type DeliveryInvoiceRunResult =
-  | { ok: true; status: 'flow_off' | 'no_order' | 'nothing_new' | 'not_all_delivered' | 'held' | 'free_only' }
+  | { ok: true; status: 'flow_off' | 'no_order' | 'nothing_new' | 'not_all_delivered' | 'held' | 'free_only' | 'invoice_cancelled' }
   | { ok: true; status: 'invoiced'; invoiceNumber: string; invoiceDate: string; doIds: string[]; lines: number; revenue: string }
   | { ok: false; status: 'read_failed' | 'refused'; reason: string };
 
@@ -40,17 +40,39 @@ const deliveredDayOf = (d: DoRow): string | null => {
   return d.delivered_at ? mytDateOf(d.delivered_at) : null;
 };
 
+const lastSettledOf = (issues: readonly IssueRow[]): IssueRow | null => issues
+  .filter((i) => i.holds_invoice === true && (i.resolution === 'counted' || i.resolution === 'case_closed') && i.resolved_at)
+  .sort((a, b) => String(b.resolved_at).localeCompare(String(a.resolved_at)))[0] ?? null;
+
 /** One delivery's holds, as the rule reads them: any unsettled Problem holds
  *  it; the latest settling (counted / case closed) says how it counts. */
 export function holdStateOf(issues: readonly IssueRow[]): { openHold: boolean; settledBy: HoldResolution | null; settledDay: string | null } {
-  const holding = issues.filter((i) => i.holds_invoice === true);
-  const openHold = holding.some((i) => i.resolution == null);
-  const settled = holding
-    .filter((i) => (i.resolution === 'counted' || i.resolution === 'case_closed') && i.resolved_at)
-    .sort((a, b) => String(b.resolved_at).localeCompare(String(a.resolved_at)));
-  if (settled.length === 0) return { openHold, settledBy: null, settledDay: null };
-  const last = settled[0];
+  const openHold = issues.some((i) => i.holds_invoice === true && i.resolution == null);
+  const last = lastSettledOf(issues);
+  if (!last) return { openHold, settledBy: null, settledDay: null };
   return { openHold, settledBy: last.resolution as HoldResolution, settledDay: mytDateOf(String(last.resolved_at)) };
+}
+
+const latestOf = (...times: Array<string | null | undefined>): string | null =>
+  times.filter((t): t is string => !!t).reduce<string | null>((a, b) => (a == null || Date.parse(b) > Date.parse(a) ? b : a), null);
+
+async function cancelTimesOf(sb: Db, companyId: number, invoiceIds: string[]):
+  Promise<{ ok: true; at: Map<string, string> } | { ok: false; reason: string }> {
+  const { data: sis, error: siErr } = await sb.from('sales_invoices')
+    .select('id, updated_at').eq('company_id', companyId).in('id', invoiceIds);
+  if (siErr) return { ok: false, reason: siErr.message };
+  const { data: audit, error: auditErr } = await sb.from('entity_audit_log')
+    .select('entity_id, created_at').eq('entity_type', 'SALES_INVOICE').eq('action', 'CANCEL')
+    .eq('company_id', companyId).in('entity_id', invoiceIds);
+  if (auditErr) return { ok: false, reason: auditErr.message };
+  const cancelled = new Map<string, string>();
+  for (const a of (audit ?? []) as Array<{ entity_id: string; created_at: string }>) {
+    cancelled.set(a.entity_id, latestOf(cancelled.get(a.entity_id), a.created_at) as string);
+  }
+  // shortcut: updated_at also moves with any later recompute, so it only stands in for a cancel whose history row was not written; a cancelled_at column on sales_invoices would replace both reads.
+  const at = new Map(((sis ?? []) as Array<{ id: string; updated_at: string }>).map((s) => [s.id, cancelled.get(s.id) ?? s.updated_at]));
+  if (at.size < invoiceIds.length) return { ok: false, reason: 'one of them could not be found' };
+  return { ok: true, at };
 }
 
 /**
@@ -122,10 +144,11 @@ export async function runDeliveryInvoiceForOrder(
 
   const rem = await doLineRemaining(sb, doIds, 'invoiceable');
   if (!rem.ok) return { ok: false, status: 'read_failed', reason: `remaining: ${rem.reason}` };
-  const remainingByDo = new Map<string, Array<{ doItemId: string; qty: number }>>();
+  const remainingByDo = new Map<string, Array<{ doItemId: string; qty: number; cancelledInvoiceIds: string[] }>>();
   for (const l of rem.lines.values()) {
     if (l.remaining <= 0) continue;
-    remainingByDo.set(l.deliveryOrderId, [...(remainingByDo.get(l.deliveryOrderId) ?? []), { doItemId: l.doItemId, qty: l.remaining }]);
+    remainingByDo.set(l.deliveryOrderId, [...(remainingByDo.get(l.deliveryOrderId) ?? []),
+      { doItemId: l.doItemId, qty: l.remaining, cancelledInvoiceIds: l.cancelledInvoiceIds }]);
   }
 
   const forInvoice: DoForInvoice[] = dos.map((d) => ({
@@ -139,8 +162,22 @@ export async function runDeliveryInvoiceForOrder(
   const plan = planOrderInvoice({ settings: flow.settings, dos: forInvoice, soLines, doLines, returnLines });
   if (!plan.invoice) return { ok: true, status: plan.why };
 
-  const picks = plan.doIds.flatMap((id) => remainingByDo.get(id) ?? []);
+  const billing = plan.doIds.map((id) => ({ doId: id, lines: remainingByDo.get(id) ?? [] }));
+  const picks = billing.flatMap((b) => b.lines.map((l) => ({ doItemId: l.doItemId, qty: l.qty })));
   if (picks.length === 0) return { ok: true, status: 'nothing_new' };
+
+  const cancelledIds = [...new Set(billing.flatMap((b) => b.lines.flatMap((l) => l.cancelledInvoiceIds)))];
+  if (cancelledIds.length > 0) {
+    const cancels = await cancelTimesOf(sb, p.companyId, cancelledIds);
+    if (!cancels.ok) return { ok: false, status: 'read_failed', reason: `cancelled invoices: ${cancels.reason}` };
+    const toBill = new Set(linesToBill(soLines).map((l) => l.id));
+    const left = leftToFinance(billing.map((b) => ({
+      countedAt: latestOf(dos.find((d) => d.id === b.doId)?.delivered_at, lastSettledOf(issuesByDo.get(b.doId) ?? [])?.resolved_at),
+      cancelledAt: latestOf(...b.lines.flatMap((l) => l.cancelledInvoiceIds.map((id) => cancels.at.get(id)))),
+      bringsPriced: b.lines.some((l) => toBill.has(soItemOfDoItem.get(l.doItemId) ?? '')),
+    })));
+    if (left) return { ok: true, status: 'invoice_cancelled' };
+  }
 
   const priced = new Set(soLines.filter((l) => !l.cancelled && l.totalSen > 0).map((l) => l.id));
   const anyPriced = picks.some((k) => priced.has(soItemOfDoItem.get(k.doItemId) ?? ''));

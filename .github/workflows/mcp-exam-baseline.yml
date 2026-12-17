@@ -1,0 +1,50 @@
+# AI connector golden exam, stage A. The exam itself runs in backend-typecheck
+# (tests/mcpExam.test.ts and tests/checkExamBaseline.test.mjs are in
+# MUST_GATE_MERGE), so a score below backend/mcp/golden/baseline.json already
+# blocks the merge. This job stops the yardstick from being bent without review
+# (backend/scripts/check-exam-baseline.mjs): lowering the baseline, changing or
+# deleting an existing case, changing a seed.json value or principal, or changing
+# the grading code needs a reviewed PR with the label "exam-baseline-lowered".
+# New cases, new principals and new seed routes are free.
+# Stage B (the model's own tool choice) needs an org Anthropic API key; not here.
+name: MCP exam baseline
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - backend/mcp/golden/**
+      - backend/scripts/check-exam-baseline.mjs
+      - backend/tests/mcpGolden.ts
+      - backend/tests/mcpExam.test.ts
+      - .github/workflows/mcp-exam-baseline.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-exam-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mcp-exam-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Exam yardstick unchanged, or the exam-baseline-lowered label
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          LOWER_OK: ${{ contains(github.event.pull_request.labels.*.name, 'exam-baseline-lowered') }}
+        # The base branch's copy of the guard judges the PR (a PR cannot relax it); the PR's copy only when the base has none yet.
+        run: |
+          set -eu
+          if git show "origin/${BASE_REF}:backend/scripts/check-exam-baseline.mjs" > "${RUNNER_TEMP}/check-exam-baseline.mjs" 2>/dev/null; then
+            node "${RUNNER_TEMP}/check-exam-baseline.mjs"
+          else
+            node backend/scripts/check-exam-baseline.mjs
+          fi

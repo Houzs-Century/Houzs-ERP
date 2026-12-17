@@ -20,6 +20,7 @@ import { resolveSellPriceSenAsOf, resolvePendingSellPriceAfter } from '../lib/pr
 import type { Env, Variables } from '../env';
 import { categorySwapAllowed } from '../shared/category-swap';
 import { PRODUCT_CODE_CASCADE } from '../lib/product-code-rename';
+import { findRenameBindingConflicts, renameConflictReason, renameTakenReason } from '../lib/product-code-rename-conflicts';
 import { moveModelCategory, planModelCategoryMoves, type ImportModelMove } from '../lib/model-category-move';
 import { ensureModelForSku, modelCodeForSku } from '../lib/ensure-model-for-sku';
 import { newSkuPosActive } from '../lib/new-sku-pos-active';
@@ -830,7 +831,25 @@ export const patchMfgProductHandler = async (c: AppContext) => {
         }, 409);
       }
       if (dup.length > 0) {
-        return c.json({ error: 'duplicate_code', reason: 'Another SKU already uses that code.' }, 409);
+        return c.json({
+          error: 'duplicate_code',
+          reason: 'Another SKU already uses that code.',
+          existingSku: { id: String(dup[0].id), code: newCode },
+        }, 409);
+      }
+      const clash = await findRenameBindingConflicts(supabase, co.companyId, oldCode, newCode);
+      if (!clash.ok) {
+        return c.json({
+          error: 'duplicate_check_failed',
+          reason: `Could not check the supplier prices under the new code, so the rename is refused — try again (${clash.message}).`,
+        }, 409);
+      }
+      if (clash.conflicts.length > 0) {
+        return c.json({
+          error: 'rename_binding_conflict',
+          reason: renameConflictReason(newCode, clash.conflicts),
+          conflicts: clash.conflicts,
+        }, 409);
       }
       for (const t of PRODUCT_CODE_CASCADE) {
         let q = scopeToCompanyId(
@@ -843,6 +862,9 @@ export const patchMfgProductHandler = async (c: AppContext) => {
         const { error: cErr, count } = await q;
         if (cErr) {
           if (/does not exist/i.test(cErr.message)) continue;
+          if (cErr.code === '23505') {
+            return c.json({ error: 'rename_code_taken', reason: renameTakenReason(newCode, t.table), table: t.table }, 409);
+          }
           return c.json({
             error: 'rename_cascade_failed',
             reason: `${t.table}.${t.col}: ${cErr.message}. Nothing is lost — the SKU still has its old code; retry the rename.`,

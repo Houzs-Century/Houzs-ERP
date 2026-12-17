@@ -55,11 +55,36 @@ export type LorryRun = {
   driverIc: string | null;
   driverPhone: string | null;
   driver2Name: string | null;
+  /** Drivers named on this lorry's delivery orders who are NOT the header driver:
+   *  someone took the lorry over part-way (the first driver went home). In drop
+   *  order, each with how many of the day's drops carry their name. */
+  reliefDrivers: ReliefDriver[];
   helpers: string[];
   status: RunStatus;
   rollup: RunRollup;
   docs: FleetDocRow[];
 };
+
+export type ReliefDriver = { name: string; drops: number };
+
+const nameKey = (n: string | null | undefined): string => (n ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Who else drove this lorry today. Crew is kept per delivery order, so a lorry
+ *  whose driver was replaced mid-day has two names across its drops while the card
+ *  header shows one. Lists every other name, in drop order. PURE. */
+export function reliefDriversOf(headerDriver: string | null, docs: readonly FleetDocRow[]): ReliefDriver[] {
+  const header = nameKey(headerDriver);
+  const byKey = new Map<string, ReliefDriver>();
+  for (const d of docs) {
+    const name = (d.order.crew?.driver_1_name ?? d.order.crew?.driver ?? '').trim();
+    const key = nameKey(name);
+    if (!key || key === header) continue;
+    const seen = byKey.get(key);
+    if (seen) seen.drops += 1;
+    else byKey.set(key, { name, drops: 1 });
+  }
+  return [...byKey.values()];
+}
 
 /** A lorry master row — the subset buildLorryCards needs to pin in-house
  *  lorries and classify in-house vs outsourced. */
@@ -167,6 +192,7 @@ function makeLorryRun(args: {
     )];
   const statuses = docs.map((d) => d.status);
   const totalSen = docs.reduce((n, d) => n + d.amountSen, 0);
+  const driverName = trip?.driver?.name ?? crew?.driver_1_name ?? crew?.driver ?? null;
   const withPod = docs.filter((d) => d.status === 'done' && d.hasPod).length;
   return {
     trip,
@@ -175,10 +201,11 @@ function makeLorryRun(args: {
     plate,
     tripNo: trip?.trip_no ?? null,
     color,
-    driverName: trip?.driver?.name ?? crew?.driver_1_name ?? crew?.driver ?? null,
+    driverName,
     driverIc: master?.ic_number ?? crew?.driver_1_ic ?? null,
     driverPhone: master?.phone ?? crew?.driver_1_contact ?? null,
     driver2Name,
+    reliefDrivers: reliefDriversOf(driverName, docs),
     helpers,
     status: runStatusOf(statuses),
     rollup: rollupRun(statuses, totalSen, withPod),

@@ -80,3 +80,19 @@ describe('labelAuditIds — the History drawer names a record instead of printin
     expect(sb.calls).toEqual([]);
   });
 });
+
+describe('labelAuditIds: an id list stored as one comma-joined string', () => {
+  it('names every staff member on a "Sales order shared" row (so-handover writes ids joined by ", ")', async () => {
+    const entries = [{ field_changes: [{ field: 'collaboratorStaffIds', from: S1, to: `${S1}, ${S2}` }] }];
+    const sb = stub({ staff: [{ id: S1, name: 'Ali' }, { id: S2, name: 'Mei' }] });
+    expect(await labelAuditIds(sb, entries)).toEqual([]);
+    expect(entries[0].field_changes[0]).toMatchObject({ from_label: 'Ali', to_label: 'Ali, Mei' });
+  });
+
+  it('leaves a free-text value with a comma alone', async () => {
+    const entries = [{ field_changes: [{ field: 'collaboratorStaffIds', to: `${S1}, not-an-id` }] }];
+    const sb = stub({ staff: [{ id: S1, name: 'Ali' }] });
+    await labelAuditIds(sb, entries);
+    expect(entries[0].field_changes[0]).not.toHaveProperty('to_label');
+  });
+});

@@ -37,6 +37,7 @@ type UnbilledRow = {
   lines_total: number;
   lines_pending: number;
   partly_invoiced: boolean;
+  invoice_cancelled: boolean;
 } & SoRefStamp;
 
 type UnbilledResponse = {
@@ -56,15 +57,17 @@ const ICON = { size: 14, strokeWidth: 1.75 } as const;
 const ageTag = (days: number) => ({ text: `${days.toLocaleString("en-MY")} days`, tone: unbilledAgeTone(days) });
 const deliveriesWord = (n: number): string => (n === 1 ? "1 delivery" : `${n.toLocaleString("en-MY")} deliveries`);
 
-type AgeTab = "all" | "aged" | "over90" | "over365";
-const AGE_TABS: Array<{ value: AgeTab; label: string; minAge: number }> = [
-  { value: "all",     label: "All ages",       minAge: 0 },
-  { value: "aged",    label: "Aged 31+",       minAge: 31 },
-  { value: "over90",  label: "Over 90 days",   minAge: 91 },
-  { value: "over365", label: "Over 12 months", minAge: 366 },
+const CANCELLED_TAG = { text: "Invoice cancelled", tone: "late" } as const;
+
+type AgeTab = "all" | "aged" | "over90" | "over365" | "cancelled";
+const AGE_TABS: Array<{ value: AgeTab; label: string; shows: (r: UnbilledRow) => boolean }> = [
+  { value: "all",       label: "All ages",         shows: () => true },
+  { value: "aged",      label: "Aged 31+",         shows: (r) => r.age_days >= 31 },
+  { value: "over90",    label: "Over 90 days",     shows: (r) => r.age_days >= 91 },
+  { value: "over365",   label: "Over 12 months",   shows: (r) => r.age_days >= 366 },
+  { value: "cancelled", label: CANCELLED_TAG.text, shows: (r) => r.invoice_cancelled },
 ];
 const DEFAULT_AGE_TAB: AgeTab = "aged";
-const minAgeOf = (t: AgeTab): number => AGE_TABS.find((x) => x.value === t)?.minAge ?? 0;
 
 const VIEW_OPTIONS: Array<{ value: "table" | "cards"; label: string; icon: ReactNode }> = [
   { value: "table", label: "Table", icon: <TableIcon size={13} aria-hidden /> },
@@ -111,8 +114,9 @@ function CardsGrid({ rows, onOpen, loading, failed }: {
             </div>
           )}
           <div className="mt-3.5 flex items-end justify-between border-t border-border-subtle pt-3">
-            <div>
+            <div className="flex flex-wrap gap-1">
               {r.partly_invoiced && <StatusTag tag={{ text: "Partly billed", tone: "warn" }} />}
+              {r.invoice_cancelled && <StatusTag tag={CANCELLED_TAG} />}
             </div>
             <div className="text-right">
               <div className="text-[11px] font-semibold text-ink-muted">Not billed</div>
@@ -153,8 +157,8 @@ export function UnbilledDeliveriesV2() {
   }, [allRows, search]);
 
   const filtered = useMemo(() => {
-    const min = minAgeOf(age);
-    return min <= 0 ? searched : searched.filter((r) => r.age_days >= min);
+    const tab = AGE_TABS.find((t) => t.value === age);
+    return tab ? searched.filter(tab.shows) : searched;
   }, [searched, age]);
 
   const stats = useMemo(() => {
@@ -173,8 +177,8 @@ export function UnbilledDeliveriesV2() {
   }, [filtered, data]);
 
   const ageCounts = useMemo(() => {
-    const acc: Record<AgeTab, number> = { all: 0, aged: 0, over90: 0, over365: 0 };
-    for (const t of AGE_TABS) acc[t.value] = searched.filter((r) => r.age_days >= t.minAge).length;
+    const acc: Record<AgeTab, number> = { all: 0, aged: 0, over90: 0, over365: 0, cancelled: 0 };
+    for (const t of AGE_TABS) acc[t.value] = searched.filter(t.shows).length;
     return acc;
   }, [searched]);
 
@@ -205,7 +209,7 @@ export function UnbilledDeliveriesV2() {
   const moneyColumn = (key: "unbilled_sen" | "delivered_sen" | "invoiced_sen", label: string, muted: boolean): Column<UnbilledRow> => ({
     key,
     label,
-    width: key === "unbilled_sen" ? "120px" : key === "delivered_sen" ? "132px" : "124px",
+    width: key === "unbilled_sen" ? "140px" : key === "delivered_sen" ? "132px" : "124px",
     align: "right",
     getValue: (r) => r[key],
     exportValue: (r) => r[key] / 100,
@@ -215,6 +219,7 @@ export function UnbilledDeliveriesV2() {
       <div className="flex flex-col items-end gap-1">
         <span className={s.strong}>{fmtSen(r.unbilled_sen)}</span>
         {r.partly_invoiced && <StatusTag tag={{ text: `${r.lines_pending} of ${r.lines_total} lines`, tone: "warn" }} />}
+        {r.invoice_cancelled && <StatusTag tag={CANCELLED_TAG} />}
       </div>
     ) : (
       <span className={muted ? s.muted : undefined}>{fmtSen(r[key])}</span>

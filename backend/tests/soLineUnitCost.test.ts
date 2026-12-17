@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { costHeight, linesOutsideChangedSets, masterSetRows, ownCostOn, productAsOf, recostSetOrder, setCostsOnDay, unitCostSen, usualHeights, wholeSetCosts } from '../scripts/lib/so-line-unit-cost.mjs';
+import { costHeight, heldByFinance, linesOutsideChangedSets, masterSetRows, ownCostOn, productAsOf, recostSetOrder, setCostsOnDay, unitCostSen, usualHeights, wholeSetCosts } from '../scripts/lib/so-line-unit-cost.mjs';
 
 const grid = (...rows: Array<[string, number]>) => rows.flatMap(([height, priceSen]) => [
   { tier: 'PRICE_2', height, priceSen }, { tier: 'PRICE_3', height, priceSen: priceSen + 5000 },
@@ -261,5 +261,14 @@ describe('linesOutsideChangedSets', () => {
     ];
     expect(linesOutsideChangedSets(lines).map((l) => l.id)).toEqual(['c', 'd']);
     expect(linesOutsideChangedSets(lines.slice(1))).toHaveLength(3);
+  });
+});
+
+describe('heldByFinance: lines the nightly fill never writes (owner 2026-12-17)', () => {
+  test('a % or a typed cost holds the line, even at RM 0; a line with neither is filled', () => {
+    expect(heldByFinance({ cost_pct_bp: 5500, cost_typed_sen: null })).toBe(true);
+    expect(heldByFinance({ cost_pct_bp: null, cost_typed_sen: 45_000 })).toBe(true);
+    expect(heldByFinance({ cost_pct_bp: null, cost_typed_sen: 0 })).toBe(true);
+    expect(heldByFinance({ cost_pct_bp: null, cost_typed_sen: null })).toBe(false);
   });
 });

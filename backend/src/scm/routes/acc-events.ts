@@ -32,6 +32,7 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { activeCompanySql, requireActiveCompanyId, scopeToCompany } from '../lib/companyScope';
 import { hasHouzsPerm } from '../lib/houzs-perms';
+import { commissionWriteGate } from '../lib/commission-write-gate';
 import { chunkIn } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { dateOrNull } from '../lib/date-coerce';
@@ -130,6 +131,7 @@ export const eventCostsHandler = async (c: any): Promise<Response> => {
   });
 };
 accEvents.get('/costs', eventCostsHandler);
+accEvents.use('/commission/*', commissionWriteGate);
 accEvents.get('/commission', eventCommissionHandler);
 accEvents.post('/commission/close', closeCommissionMonthHandler);
 accEvents.post('/commission/reopen', reopenCommissionMonthHandler);

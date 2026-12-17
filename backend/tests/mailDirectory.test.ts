@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
 import { app } from "../src/index";
 import type { Env } from "../src/types";
 
@@ -110,8 +111,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const t of sessions) {
-    await env.SESSION_CACHE.delete(`sess:${t}`);
-    await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(t).run();
+    await env.SESSION_CACHE.delete(`sess:${await storedTokenKey(t)}`);
+    await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(t))).run();
   }
   await env.DB.exec(`DELETE FROM email_addresses WHERE address LIKE 'p4%'`);
   for (const id of made.reverse()) {

@@ -97,12 +97,36 @@ export function serviceCaseHref(i: Pick<DeliveryIssue, 'assr_case_id'>): string 
  *  Service Cases page). */
 export const SERVICE_CASE_CREATE_PERMS = ['service_cases.create', 'service_cases.write', 'service_cases.manage'] as const;
 
-/** The office opens the Service Case for an unlinked delivery report. The
- *  backend builds the case from the report row and files the POD photos onto
- *  it (backend/src/scm/lib/delivery-issue.ts createCaseForDeliveryIssue). */
-export function createServiceCaseForIssue(issueId: string): Promise<{ id: number; assr_no: string }> {
-  return api.post<{ id: number; assr_no: string }>('/api/assr', { delivery_issue_id: issueId });
+/** The New Service Case form as a delivery report fills it
+ *  (backend/src/scm/lib/delivery-issue.ts deliveryIssueCaseDraft). Reading it
+ *  opens nothing: the case exists only once the form is sent. */
+export type ServiceCaseDraft = {
+  id: string;
+  reported_on: string;
+  doc_no: string | null;
+  customer_name: string | null;
+  phone: string | null;
+  ref_no: string | null;
+  complaint_issue: string;
+  issue_category: string;
+  photo_count: number;
+  assr_case_id: number | null;
+  assr_no: string | null;
+};
+
+/** Read once each time the form opens: what is typed over it is never replaced. */
+export function useServiceCaseDraft(issueId: string) {
+  return useQuery({
+    queryKey: ['service-case-draft', issueId],
+    queryFn: () => api.get<{ draft: ServiceCaseDraft }>(`/api/assr/delivery-issue/${encodeURIComponent(issueId)}`).then((r) => r.draft),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
 }
+
+/** The crew's photos of a report, shown on the form before any case exists. */
+export const reportPhotoPaths = (d: Pick<ServiceCaseDraft, 'id' | 'photo_count'>): string[] =>
+  Array.from({ length: d.photo_count }, (_, n) => `/api/assr/delivery-issue/${encodeURIComponent(d.id)}/photo/${n}`);
 
 async function send(path: string, d: DeliveryIssueDraft, reasons: readonly ProblemReasonView[] | null): Promise<DeliveryIssue> {
   const err = deliveryIssueDraftError(d, reasons);

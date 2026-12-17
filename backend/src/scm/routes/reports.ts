@@ -1208,9 +1208,14 @@ reports.get('/fair-report', fairReportHandler);
 export const fairReportDetailHandler = async (c: FairCtx) => {
   const access = fairReportAccess('so', fairCaller(c));
   if (!access.allowed) return c.json({ error: access.error }, 403);
+  return fairOrderDetail(c, c.req.param('docNo') ?? '');
+};
 
+/** One order as the Sales report's side panel shows it. The caller checks who may read it: the Sales report's
+ *  readers here, Finance on Order costs (owner 2026-12-17: the fuller panel opens there too). */
+export async function fairOrderDetail(c: FairCtx, docNo: string): Promise<Response> {
+  const access = fairReportAccess('so', fairCaller(c));
   const sb = c.get('supabase');
-  const docNo = c.req.param('docNo');
 
   const { data: headerData, error: hErr } = await scopeToCompany(sb
     .from('mfg_sales_orders').select(FAIR_SO_COLS).eq('doc_no', docNo), c).maybeSingle();
@@ -1232,13 +1237,13 @@ export const fairReportDetailHandler = async (c: FairCtx) => {
     // Fair Report's "Order lines · selling & cost" line reads the same
     // "code / SEAT / LEG / fabric" subtitle every other order-line surface shows
     // (owner 2026-07-24: the variant must appear consistently system-wide).
-    .select('item_group, item_code, description, description2, variants, qty, unit_price_sen, total_sen, unit_cost_sen, line_cost_sen, cancelled')
+    .select('item_group, item_code, description, description2, variants, remark, qty, unit_price_sen, total_sen, unit_cost_sen, line_cost_sen, cancelled')
     .eq('doc_no', docNo), c)
     .range(pFrom, pTo));
   if (iErr) return c.json({ error: 'load_failed', reason: iErr.message }, 500);
   const lines = ((itemData ?? []) as Array<Record<string, unknown>>).map((r) => ({
     item_group: r.item_group, item_code: r.item_code, description: r.description,
-    description2: r.description2, variants: r.variants, qty: r.qty,
+    description2: r.description2, variants: r.variants, remark: r.remark, qty: r.qty,
     unit_price_sen: r.unit_price_sen, amount_sen: r.total_sen,
     unit_cost_sen: r.unit_cost_sen, line_cost_sen: r.line_cost_sen,
     cancelled: r.cancelled,
@@ -1291,5 +1296,5 @@ export const fairReportDetailHandler = async (c: FairCtx) => {
     },
     meta: { access_tier: access.tier },
   });
-};
+}
 reports.get('/fair-report/:docNo', fairReportDetailHandler);

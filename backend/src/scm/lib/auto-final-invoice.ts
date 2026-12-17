@@ -30,7 +30,7 @@ import { todayMyt } from './my-time';
 type Db = any;
 
 export type AutoFinalInvoiceResult =
-  | { ok: true; status: 'switched_off' | 'no_company' | 'already_invoiced' | 'nothing_to_invoice' | 'delivery_flow_waiting' }
+  | { ok: true; status: 'switched_off' | 'no_company' | 'already_invoiced' | 'nothing_to_invoice' | 'delivery_flow_waiting' | 'invoice_cancelled' }
   | { ok: true; status: 'invoiced'; invoiceNumber: string; revenue: string; lines: number }
   | { ok: false; status: 'read_failed' | 'refused'; reason: string; body?: Record<string, unknown> };
 
@@ -54,7 +54,7 @@ export async function autoFinalInvoiceForOrder(
     const run = await runDeliveryInvoiceForOrder(sb, { docNo: p.docNo, companyId: p.companyId, actorId: p.actorId });
     if (!run.ok) return { ok: false, status: run.status, reason: run.reason };
     if (run.status === 'invoiced') return { ok: true, status: 'invoiced', invoiceNumber: run.invoiceNumber, revenue: run.revenue, lines: run.lines };
-    return { ok: true, status: 'delivery_flow_waiting' };
+    return { ok: true, status: run.status === 'invoice_cancelled' ? 'invoice_cancelled' : 'delivery_flow_waiting' };
   }
   const st = await loadDepositInvoiceSettings(sb, p.companyId);
   if (!st.ok) return { ok: false, status: 'read_failed', reason: `settings: ${st.reason}` };

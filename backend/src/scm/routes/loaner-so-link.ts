@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import { requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { selfScopedSalesBlocked } from '../lib/so-self-scope';
 import { loanerDocLines, loanerLinksForSos, soLineCandidates } from '../lib/loaner-so-link';
 import type { Env, Variables } from '../env';
 import { soLinesAlreadyShipped } from '../lib/loan-warehouse';
@@ -85,6 +86,7 @@ soLoaners.use('*', supabaseAuth);
 soLoaners.get('/:docNo/loaners', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  if (await selfScopedSalesBlocked(c, c.req.param('docNo'))) return c.json({ error: 'not_found' }, 404);
   const res = await loanerLinksForSos(c.get('supabase'), co.companyId, [c.req.param('docNo')]);
   if (!res.ok) return c.json({ error: 'load_failed', message: res.message }, 500);
   return c.json({ links: res.rows });

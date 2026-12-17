@@ -216,6 +216,7 @@ app.post('/', async (c) => {
   if (!dateVerdict.ok) return settle('needs_manual', { slipKey, reason: dateVerdict.reason });
 
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
+    connect:           c.env,
     docNo:             match.docNo,
     paidAt:            p.paid_at,
     method:            methodCode,
