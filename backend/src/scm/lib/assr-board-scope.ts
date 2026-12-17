@@ -207,8 +207,8 @@ export type AssrBoardLeg = {
  *    -> Pending Delivery, and that date shows back on the case.
  *  - a leg the case has moved past (picked up, inspected, case closed) is done:
  *    Delivered, never left in Pending Delivery.
- *  - a leg is never Overdue, however old its date: it keeps the state above
- *    (owner 2026-12-17). */
+ *  - a leg is never Overdue. A live leg whose date has passed is back in Pending
+ *    Schedule, confirmed or not: it needs a new date (owner 2026-12-17). */
 export function assrBoardLegs(a: AssrBoardCase, caseClosed: boolean, today = ''): AssrBoardLeg[] {
   const legs: AssrBoardLeg[] = [];
   // `cancelled` drops the leg off the board entirely (owner 2026-11-06): a cancelled
@@ -217,7 +217,8 @@ export function assrBoardLegs(a: AssrBoardCase, caseClosed: boolean, today = '')
     if (cancelled) return;
     const requested = req ?? null; const confirmed = conf ?? null;
     if (done) { if (requested || confirmed) legs.push({ jobKind, requested, confirmed, state: 'DELIVERED' }); return; }
-    legs.push({ jobKind, requested, confirmed, state: confirmed ? 'PENDING_DELIVERY' : 'PENDING_SCHEDULE' });
+    const confirmedLive = Boolean(confirmed) && !(today && (confirmed ?? '').slice(0, 10) < today);
+    legs.push({ jobKind, requested, confirmed, state: confirmedLive ? 'PENDING_DELIVERY' : 'PENDING_SCHEDULE' });
   };
   const pickupDated = Boolean(a.customer_pickup_at || a.sched_pickup_date);
   const pickupOwn = a.pickup_by === 'customer' || (a.pickup_by == null && (pickupDated || a.pickup_pic === 'Logistic'));

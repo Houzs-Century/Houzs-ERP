@@ -59,20 +59,29 @@ describe("Service Case legs on Delivery Planning", () => {
 
 /* 2026-10-26: 56 old cases with status "Closed" but no closed_at stamp showed as
    pending deliveries once the confirmed date was read. */
-/* Owner 2026-12-17: a Service-Case leg never goes to Overdue. A date that has
-   passed leaves it where it was: Pending Schedule (Service asked, Logistics has
-   not confirmed) or Pending Delivery (Logistics confirmed). */
-describe("assrBoardLegs — a passed date never makes a leg Overdue", () => {
+/* Owner 2026-12-17: a Service-Case leg never goes to Overdue. A live leg whose
+   date has passed sits in Pending Schedule, confirmed by Logistics or not: it
+   needs a new date. */
+describe("assrBoardLegs — a passed date puts a live leg in Pending Schedule, never Overdue", () => {
   const today = "2026-12-17";
+  const own = { ...blank, stage: "pending_delivery_service", delivery_by: "own", do_date: "2026-10-17" };
+  const states = (a: AssrBoardCase) => assrBoardLegs(a, false, today).map((l) => l.state);
 
   test("a requested date long past, never confirmed, stays Pending Schedule", () => {
-    const legs = assrBoardLegs({ ...blank, stage: "pending_delivery_service", delivery_by: "own", do_date: "2026-10-17" }, false, today);
-    expect(legs.map((l) => l.state)).toEqual(["PENDING_SCHEDULE"]);
+    expect(states(own)).toEqual(["PENDING_SCHEDULE"]);
   });
 
-  test("a confirmed date long past stays Pending Delivery", () => {
-    const legs = assrBoardLegs({ ...blank, stage: "pending_delivery_service", delivery_by: "own", do_date: "2026-10-17", sched_delivery_date: "2026-10-27" }, false, today);
-    expect(legs.map((l) => l.state)).toEqual(["PENDING_DELIVERY"]);
+  test("a confirmed date that has passed goes back to Pending Schedule", () => {
+    expect(states({ ...own, sched_delivery_date: "2026-12-16" })).toEqual(["PENDING_SCHEDULE"]);
+  });
+
+  test("a confirmed date of today or later stays Pending Delivery", () => {
+    expect(states({ ...own, sched_delivery_date: "2026-12-17" })).toEqual(["PENDING_DELIVERY"]);
+    expect(states({ ...own, sched_delivery_date: "2026-12-20" })).toEqual(["PENDING_DELIVERY"]);
+  });
+
+  test("a delivered leg with an old confirmed date stays Delivered", () => {
+    expect(states({ ...own, sched_delivery_date: "2026-10-27", actual_delivery_at: "2026-10-27T03:00:00Z" })).toEqual(["DELIVERED"]);
   });
 });
 
