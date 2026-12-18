@@ -5,8 +5,10 @@
    the two parts beneath, and the total; the hero says it in one line; nothing
    owed, nothing shown; a list that could not be read says so. The list and its states come from the server
    (backend/tests/dailyBankTfDues.test.ts). Both Accounts pages, the original and the
-   cash book, list the same as their last block with the total (owner 2026-12-18:
-   这里我要看到未来tf的还款; 这里最下面就是会显示未来到期还款的tf); neither closing moves. */
+   cash book, list the same as their last block (owner 2026-12-18: 这里我要看到未来tf的还款;
+   这里最下面就是会显示未来到期还款的tf): each line's amount, each due month's subtotal in its
+   own column (一个column detail 和每个月subtotal), the total, and the closing less it
+   (也要显示现有的closing 减掉这个trade finance to repay); neither closing moves. */
 
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -87,19 +89,33 @@ describe('both Accounts pages: trade finance to repay as the last block', () => 
   const rows = (list: HTMLElement) => [...list.querySelectorAll('[class*="listRow"]')].map((r) => r.textContent);
   const lastBlock = () => { const all = document.querySelectorAll('section'); return all[all.length - 1]; };
 
-  test.each(['ledger', 'cashbook'] as const)('%s: at the bottom, each line\'s date (overdue and due this day marked), who and which voucher, what the bank takes; then the total', (book) => {
+  const cells = (list: HTMLElement) => [...list.querySelectorAll('[class*="listRow"]')].map((r) => [...r.children].map((c) => c.textContent));
+
+  test.each(['ledger', 'cashbook'] as const)('%s: at the bottom, each line\'s date (overdue and due this day marked), who and which voucher, what the bank takes; each month\'s subtotal in its own column; the total; the closing less it', (book) => {
     drawAccounts(board({ ...OWED, book }));
     const list = screen.getByLabelText('Trade finance to repay');
     expect(lastBlock()).toBe(list);
     expect(screen.getByLabelText('Closing · all bank & cash').nextElementSibling).toBe(list);
-    expect(rows(list)).toEqual([
-      '2026/12/26Overdue 3 daysDUNLOPILLO · HC-MBPV-2611-91432,000.00',
-      '2026/12/29Due this dayDIGLANT · HC-MBPV-2611-90942,882.50',
-      '2027/01/08EADECO · HC-MBPV-2611-90368,510.00',
-      'Total143,392.50',
+    expect(cells(list)).toEqual([
+      ['Due date', 'Supplier · voucher', 'Detail', 'Month subtotal'],
+      ['2026/12/26Overdue 3 days', 'DUNLOPILLO · HC-MBPV-2611-914', '32,000.00', ''],
+      ['2026/12/29Due this day', 'DIGLANT · HC-MBPV-2611-909', '42,882.50', '74,882.50'],
+      ['2027/01/08', 'EADECO · HC-MBPV-2611-903', '68,510.00', '68,510.00'],
+      ['Total', '143,392.50'],
+      ['Closing less trade finance to repay 9,042.00 − 143,392.50', '(134,350.50)'],
     ]);
+    expect(rows(list)).toContain('Total143,392.50');
     expect(within(list).getByText('42,882.50').getAttribute('title')).toBe('Principal RM 42,500.00 · Interest RM 382.50');
+    expect(within(list).getByText('74,882.50').getAttribute('title')).toBe('Dec 2026 subtotal');
+    expect(within(list).getByText('74,882.50').getAttribute('data-month')).toBe('Dec 2026');
+    expect(within(list).getByText('(134,350.50)').className).toMatch(/negative/);
     expect(within(list).getByText('HC-MBPV-2611-914').getAttribute('href')).toBe('/scm/payment-vouchers/pv-o');
+  });
+
+  test('a closing larger than what is owed reads plain, not red', () => {
+    drawAccounts(board({ ...OWED, totalClosingSen: 20_000_000 }));
+    const after = within(screen.getByLabelText('Trade finance to repay')).getByText('56,607.50');
+    expect(after.className).not.toMatch(/negative/);
   });
 
   test('below what is not tied to a bank, too', () => {
@@ -120,8 +136,10 @@ describe('both Accounts pages: trade finance to repay as the last block', () => 
     expect(withList).toContain('9,042.00');
   });
 
-  test('a list that could not be read says so', () => {
+  test('a list that could not be read says so, with no total and no closing less it', () => {
     drawAccounts(board({ ...OWED, tfDues: [], tfDueSen: 0, tfDuesError: 'payment vouchers: timeout' }));
     expect(screen.getByRole('alert').textContent).toBe('The trade finance list could not be read: payment vouchers: timeout');
+    expect(screen.queryByText('Month subtotal')).toBeNull();
+    expect(screen.queryByText(/Closing less trade finance/)).toBeNull();
   });
 });
