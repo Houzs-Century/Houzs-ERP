@@ -33,13 +33,13 @@ function world() {
       { company_id: 2, account_code: '310-0010', account_name: 'CASH AT BANK - MAYBANK', account_type: 'ASSET', acc_money: true },
     ],
     v_gl_entries: [
-      { line_id: 1, company_id: 1, je_no: 'JE-PAID', entry_date: '2026-12-24', account_code: '460-0009', debit_sen: 3_094_410, credit_sen: 0, posted: true, reversed: false, reversed_by_je: null },
+      { line_id: 1, company_id: 1, je_no: 'JE-PAID', entry_date: '2026-12-24', account_code: '460-0009', debit_sen: 2_900_000, credit_sen: 0, posted: true, reversed: false, reversed_by_je: null },
     ],
     payment_vouchers: [
-      pv(1, 'HC-MBPV-2611-009', { total_sen: 4_102_100, tf_due_date: TODAY }),
-      pv(1, 'HC-MBPV-2611-014', { payee_name: 'DUNLOPILLO', total_sen: 3_051_200, tf_due_date: '2026-12-26' }),
-      pv(1, 'HC-MTPV-2611-006', { total_sen: 3_094_410, tf_due_date: '2026-12-24' }),
-      pv(1, 'HC-MBPV-2611-003', { total_sen: 7_097_480, tf_due_date: '2027-01-08' }),
+      pv(1, 'HC-MBPV-2611-909', { total_sen: 4_250_000, tf_due_date: TODAY }),
+      pv(1, 'HC-MBPV-2611-914', { payee_name: 'DUNLOPILLO', total_sen: 3_200_000, tf_due_date: '2026-12-26' }),
+      pv(1, 'HC-MTPV-2611-906', { total_sen: 2_900_000, tf_due_date: '2026-12-24' }),
+      pv(1, 'HC-MBPV-2611-903', { total_sen: 6_800_000, tf_due_date: '2027-01-08' }),
       pv(2, '2990-PV-1', { total_sen: 5_000_00, tf_due_date: '2027-03-01' }),
     ],
     payment_voucher_lines: [],
@@ -63,9 +63,9 @@ describe('runTfDueReminders', () => {
     expect(holders).toHaveBeenCalledWith(env, 'scm.payment_voucher.create', { companyId: 1 });
     expect(posted).toEqual([{
       userIds: [4, 11], category: 'GENERAL', expiresDays: 7,
-      title: 'Trade finance to repay: 1 due today, 1 overdue · RM 71,533.00',
-      body: 'Overdue since 2026/12/26 · DUNLOPILLO · HC-MBPV-2611-014 · RM 30,512.00\n'
-        + 'Due today · DIGLANT · HC-MBPV-2611-009 · RM 41,021.00\n'
+      title: 'Trade finance to repay: 1 due today, 1 overdue · RM 74,500.00',
+      body: 'Overdue since 2026/12/26 · DUNLOPILLO · HC-MBPV-2611-914 · RM 32,000.00\n'
+        + 'Due today · DIGLANT · HC-MBPV-2611-909 · RM 42,500.00\n'
         + 'Make the repayment payment voucher (debit the trade finance account). Each line leaves Daily Bank once its voucher is made.',
       source: 'tf_due:1',
     }]);

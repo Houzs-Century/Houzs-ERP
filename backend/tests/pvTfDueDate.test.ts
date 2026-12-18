@@ -33,8 +33,8 @@ const noEvents = {
 };
 
 const voucher = (over: Row): Row => ({
-  company_id: CO, pv_number: 'HC-MBPV-2611-009', voucher_date: '2026-11-20', payee_name: 'DIGLANT', supplier_id: null,
-  credit_account_code: '310-0100', currency: 'MYR', exchange_rate: 1, purpose: 'SUPPLIER_PAYMENT', notes: null, total_sen: 4_102_100,
+  company_id: CO, pv_number: 'HC-MBPV-2611-909', voucher_date: '2026-11-20', payee_name: 'DIGLANT', supplier_id: null,
+  credit_account_code: '310-0100', currency: 'MYR', exchange_rate: 1, purpose: 'SUPPLIER_PAYMENT', notes: null, total_sen: 4_250_000,
   status: 'POSTED', submitted_at: '2026-11-20T01:00:00Z', checked_at: '2026-11-20T02:00:00Z', approved_at: '2026-11-21T03:00:00Z',
   bank_charge_sen: 0, tf_due_date: null, updated_at: '2026-11-21T03:00:00Z', ...over,
 });
@@ -50,7 +50,7 @@ function world() {
     acc_account_roles: [],
     payment_vouchers: [
       voucher({ id: 'pv-posted' }),
-      voucher({ id: 'pv-cancelled', pv_number: 'HC-MBPV-2611-010', status: 'CANCELLED' }),
+      voucher({ id: 'pv-cancelled', pv_number: 'HC-MBPV-2611-910', status: 'CANCELLED' }),
       voucher({ id: 'pv-refund', pv_number: 'HC-PV-2611-099', purpose: 'CUSTOMER_REFUND' }),
       voucher({ id: 'pv-other', company_id: OTHER, pv_number: 'ZZ-PV-1' }),
     ],
@@ -87,7 +87,7 @@ function as(sb: ReturnType<typeof world>, who: { id: number; name: string; perms
 
 const newVoucher = (over: Row = {}) => ({
   payeeName: 'TENAGA NASIONAL BERHAD', creditAccountCode: '310-0100', voucherDate: '2026-12-08', purpose: 'OTHER',
-  lines: [{ debitAccountCode: '900-X001', description: 'Electricity', amountSen: 3_075_400 }], ...over,
+  lines: [{ debitAccountCode: '900-X001', description: 'Electricity', amountSen: 3_150_000 }], ...over,
 });
 
 const row = (sb: ReturnType<typeof world>, id: string) => sb.tables.payment_vouchers!.find((v) => v.id === id)!;

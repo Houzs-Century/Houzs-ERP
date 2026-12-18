@@ -7,26 +7,26 @@ import { describe, expect, it } from 'vitest';
 import { daysBetween, openTfDues, tfDuesToRepayNow, type TfDue } from './tf-due';
 
 const due = (over: Partial<TfDue>): TfDue => ({
-  pvId: 'pv-1', pvNumber: 'HC-MBPV-2611-009', payee: 'DIGLANT', paidFrom: '310-0100',
-  voucherDate: '2026-11-20', dueDate: '2026-12-29', amountSen: 4_102_100, ...over,
+  pvId: 'pv-1', pvNumber: 'HC-MBPV-2611-909', payee: 'DIGLANT', paidFrom: '310-0100',
+  voucherDate: '2026-11-20', dueDate: '2026-12-29', amountSen: 4_250_000, ...over,
 });
 
 describe('openTfDues', () => {
   it('a debit of the same amount after the payment repays it; another amount does not', () => {
-    expect(openTfDues([due({})], [{ date: '2026-12-29', amountSen: 4_102_100, ref: 'HC-MBPV-2612-020' }], '2026-12-30')).toEqual([]);
-    const open = openTfDues([due({})], [{ date: '2026-12-29', amountSen: 4_102_000, ref: 'HC-MBPV-2612-020' }], '2026-12-30');
-    expect(open.map((d) => d.pvNumber)).toEqual(['HC-MBPV-2611-009']);
+    expect(openTfDues([due({})], [{ date: '2026-12-29', amountSen: 4_250_000, ref: 'HC-MBPV-2612-920' }], '2026-12-30')).toEqual([]);
+    const open = openTfDues([due({})], [{ date: '2026-12-29', amountSen: 4_249_900, ref: 'HC-MBPV-2612-920' }], '2026-12-30');
+    expect(open.map((d) => d.pvNumber)).toEqual(['HC-MBPV-2611-909']);
   });
 
   it('a debit dated before the payment repaid something else', () => {
-    const open = openTfDues([due({})], [{ date: '2026-11-19', amountSen: 4_102_100, ref: 'JE-OLD' }], '2026-12-01');
+    const open = openTfDues([due({})], [{ date: '2026-11-19', amountSen: 4_250_000, ref: 'JE-OLD' }], '2026-12-01');
     expect(open).toHaveLength(1);
   });
 
   it('one debit repays one payment: of two with the same amount, the one due nearest the debit is repaid', () => {
     const older = due({ pvId: 'pv-a', pvNumber: 'HC-PV-A', voucherDate: '2026-09-01', dueDate: '2026-10-01' });
     const newer = due({ pvId: 'pv-b', pvNumber: 'HC-PV-B', voucherDate: '2026-11-01', dueDate: '2026-12-01' });
-    const open = openTfDues([older, newer], [{ date: '2026-12-01', amountSen: 4_102_100, ref: 'HC-PV-PAY' }], '2026-12-02');
+    const open = openTfDues([older, newer], [{ date: '2026-12-01', amountSen: 4_250_000, ref: 'HC-PV-PAY' }], '2026-12-02');
     expect(open.map((d) => [d.pvNumber, d.state, d.daysLeft])).toEqual([['HC-PV-A', 'overdue', -62]]);
   });
 
@@ -42,8 +42,8 @@ describe('openTfDues', () => {
 
   it('a past day sees only what was owed then: a later payment is not listed and a later repayment has not happened', () => {
     const later = due({ pvId: 'late', pvNumber: 'LATE', voucherDate: '2026-12-20' });
-    const repaid = due({ pvId: 'r', pvNumber: 'R', amountSen: 3_075_400 });
-    const repayment = [{ date: '2026-12-29', amountSen: 3_075_400, ref: 'PAY' }];
+    const repaid = due({ pvId: 'r', pvNumber: 'R', amountSen: 3_150_000 });
+    const repayment = [{ date: '2026-12-29', amountSen: 3_150_000, ref: 'PAY' }];
     expect(openTfDues([later, repaid], repayment, '2026-12-10').map((d) => d.pvNumber)).toEqual(['R']);
     expect(openTfDues([later, repaid], repayment, '2026-12-29').map((d) => d.pvNumber)).toEqual(['LATE']);
   });

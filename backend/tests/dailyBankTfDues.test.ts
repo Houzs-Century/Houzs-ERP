@@ -45,28 +45,28 @@ function tables(): Record<string, Row[]> {
     v_gl_entries: [
       gl('JE-OPEN', '2026-11-01', '310-0100', 50_000_00, 0, { source_type: 'OPENING' }),
       /* The bank repaid for pv-repaid: same amount, on its due date. */
-      gl('JE-PAID', '2026-12-24', '460-0009', 3_094_410, 0),
+      gl('JE-PAID', '2026-12-24', '460-0009', 2_900_000, 0),
       /* A debit that was reversed: it repays nothing. */
       gl('JE-UNDONE', '2026-12-28', '460-0009', 2_000_00, 0, { reversed: true, reversed_by_je: 'JE-CONTRA' }),
       /* Another company's repayment of the same amount as pv-today. */
-      gl('JE-ELSEWHERE', '2026-12-29', '460-0009', 4_102_100, 0, { company_id: OTHER }),
+      gl('JE-ELSEWHERE', '2026-12-29', '460-0009', 4_250_000, 0, { company_id: OTHER }),
     ],
     acc_acquirers: [],
     acc_account_roles: [],
     payment_vouchers: [
-      pv('pv-today', { pv_number: 'HC-MBPV-2611-009', total_sen: 4_102_100, tf_due_date: '2026-12-29' }),
-      pv('pv-late', { pv_number: 'HC-MBPV-2611-003', payee_name: 'EADECO', total_sen: 7_097_480, tf_due_date: '2027-01-08' }),
-      pv('pv-overdue', { pv_number: 'HC-MBPV-2611-014', payee_name: 'DUNLOPILLO', total_sen: 2_000_00, tf_due_date: '2026-12-26' }),
-      pv('pv-repaid', { pv_number: 'HC-MTPV-2611-006', total_sen: 3_094_410, tf_due_date: '2026-12-24' }),
-      pv('pv-drafted', { pv_number: 'HC-MBPV-2612-002', payee_name: 'NB FURNITURE', total_sen: 3_075_400, tf_due_date: '2027-01-13', voucher_date: '2026-12-08' }),
+      pv('pv-today', { pv_number: 'HC-MBPV-2611-909', total_sen: 4_250_000, tf_due_date: '2026-12-29' }),
+      pv('pv-late', { pv_number: 'HC-MBPV-2611-903', payee_name: 'EADECO', total_sen: 6_800_000, tf_due_date: '2027-01-08' }),
+      pv('pv-overdue', { pv_number: 'HC-MBPV-2611-914', payee_name: 'DUNLOPILLO', total_sen: 2_000_00, tf_due_date: '2026-12-26' }),
+      pv('pv-repaid', { pv_number: 'HC-MTPV-2611-906', total_sen: 2_900_000, tf_due_date: '2026-12-24' }),
+      pv('pv-drafted', { pv_number: 'HC-MBPV-2612-902', payee_name: 'NB FURNITURE', total_sen: 3_150_000, tf_due_date: '2027-01-13', voucher_date: '2026-12-08' }),
       /* The repayment voucher for pv-drafted: saved, not approved. */
-      pv('pv-settle', { pv_number: 'HC-Draft-2612-001', purpose: 'OTHER', status: 'DRAFT', total_sen: 3_100_000, voucher_date: '2026-12-28', submitted_at: null, checked_at: null, approved_at: null }),
-      pv('pv-cancelled', { pv_number: 'HC-MBPV-2611-010', total_sen: 5_000_00, tf_due_date: '2026-12-30', status: 'CANCELLED' }),
-      pv('pv-future', { pv_number: 'HC-MBPV-2612-030', total_sen: 6_000_00, tf_due_date: '2027-02-01', voucher_date: '2026-12-30' }),
+      pv('pv-settle', { pv_number: 'HC-Draft-2612-001', purpose: 'OTHER', status: 'DRAFT', total_sen: 3_174_600, voucher_date: '2026-12-28', submitted_at: null, checked_at: null, approved_at: null }),
+      pv('pv-cancelled', { pv_number: 'HC-MBPV-2611-910', total_sen: 5_000_00, tf_due_date: '2026-12-30', status: 'CANCELLED' }),
+      pv('pv-future', { pv_number: 'HC-MBPV-2612-930', total_sen: 6_000_00, tf_due_date: '2027-02-01', voucher_date: '2026-12-30' }),
       pv('pv-other', { company_id: OTHER, pv_number: 'ZZ-PV-1', total_sen: 7_000_00, tf_due_date: '2026-12-29' }),
     ],
     payment_voucher_lines: [
-      { id: 'l-1', company_id: CO, pv_id: 'pv-settle', line_no: 1, debit_account_code: '460-0009', amount_sen: 3_075_400 },
+      { id: 'l-1', company_id: CO, pv_id: 'pv-settle', line_no: 1, debit_account_code: '460-0009', amount_sen: 3_150_000 },
       { id: 'l-2', company_id: CO, pv_id: 'pv-settle', line_no: 2, debit_account_code: '900-L004', amount_sen: 24_600 },
     ],
     acc_daily_bank_starts: [],
@@ -102,11 +102,11 @@ describe('Trade finance to repay on Daily Bank', () => {
     for (const path of [`/daily-bank?date=${DAY}`, `/cashbook?date=${DAY}`]) {
       const board = await get(path);
       expect((board.tfDues as Row[]).map((d) => [d.pvNumber, d.state, d.daysLeft, d.amountSen, d.payee])).toEqual([
-        ['HC-MBPV-2611-014', 'overdue', -3, 2_000_00, 'DUNLOPILLO'],
-        ['HC-MBPV-2611-009', 'today', 0, 4_102_100, 'DIGLANT'],
-        ['HC-MBPV-2611-003', 'upcoming', 10, 7_097_480, 'EADECO'],
+        ['HC-MBPV-2611-914', 'overdue', -3, 2_000_00, 'DUNLOPILLO'],
+        ['HC-MBPV-2611-909', 'today', 0, 4_250_000, 'DIGLANT'],
+        ['HC-MBPV-2611-903', 'upcoming', 10, 6_800_000, 'EADECO'],
       ]);
-      expect(board.tfDueSen).toBe(2_000_00 + 4_102_100 + 7_097_480);
+      expect(board.tfDueSen).toBe(2_000_00 + 4_250_000 + 6_800_000);
       expect(board.tfDuesError).toBeNull();
     }
   });
@@ -114,7 +114,7 @@ describe('Trade finance to repay on Daily Bank', () => {
   test('an earlier day lists what was owed then', async () => {
     const board = await harness(tables())('/daily-bank?date=2026-12-10');
     expect((board.tfDues as Row[]).map((d) => d.pvNumber)).toEqual([
-      'HC-MTPV-2611-006', 'HC-MBPV-2611-014', 'HC-MBPV-2611-009', 'HC-MBPV-2611-003', 'HC-MBPV-2612-002',
+      'HC-MTPV-2611-906', 'HC-MBPV-2611-914', 'HC-MBPV-2611-909', 'HC-MBPV-2611-903', 'HC-MBPV-2612-902',
     ]);
   });
 
