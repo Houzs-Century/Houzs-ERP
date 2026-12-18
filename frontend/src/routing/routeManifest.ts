@@ -132,6 +132,7 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/suppliers/:id",
   "/scm/logistic-overview",
   "/scm/procurement-overview",
+  "/scm/order-costs",
   "/scm/delivery-planning",
   "/scm/delivery-planning-driver",
   "/scm/dp-orders",

@@ -28,6 +28,8 @@ const TAKE = "scm.warehouse.stock_take";
 const DRV = "scm.transportation.drivers";
 
 const PO_VIEW = view("Purchase Orders", PO);
+const OC_GATE: HowtoGate = { kind: "perm", any: ["scm.payment_voucher.post", "scm.order_costs.fill"] };
+const OC_WHO = "Fill order costs (scm.order_costs.fill) or Post payment voucher (scm.payment_voucher.post)";
 const PO_EDIT = edit("Purchase Orders", PO);
 const GRN_VIEW = view("Goods Receipt", GRN);
 const GRN_EDIT = edit("Goods Receipt", GRN);
@@ -118,6 +120,23 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
       act("All categories", "field", "Filters every panel to one product category.", PO_VIEW),
       act("All suppliers", "field", "Filters every panel to one supplier.", PO_VIEW),
       act("Breakdown", "button", "Opens the row-level list behind a figure (the POs or lines that make it up).", PO_VIEW),
+    ],
+    detail: "basic",
+  },
+  {
+    path: "/scm/order-costs",
+    title: "Order costs",
+    purpose: "Order lines that need a real cost typed in: products that cost a % of their selling price, and lines sold or given free with no cost. The supplier's PO price shows beside each line. A typed cost replaces the % or the zero and the line moves to the bottom of its part; Clear puts it back. Purchasers and the roles given Fill order costs type here; a salesperson sees only their own orders; only Finance marks a line No cost needed.",
+    sidebar: `${SB_PROC} > Order costs`,
+    gate: OC_GATE,
+    keywords: ["order costs", "order cost", "line cost", "FOC cost", "订单成本", "填成本", "kos pesanan"],
+    sections: ["Cost % products", "Sold, no cost", "Free, no cost"],
+    tabs: [],
+    actions: [
+      act("Lines", "field", "Switches between the three parts.", OC_WHO),
+      act("Show marked", "toggle", "Lists the lines Finance marked No cost needed.", OC_WHO),
+      act("Clear", "button", "Takes a typed cost off the line; it goes back to its % or to no cost.", OC_WHO, "re-sums the order's cost and margin"),
+      act("No cost needed", "button", "Takes a line with no cost off the list. Finance only.", "Post payment voucher (scm.payment_voucher.post)", "marks the order line; Undo takes the mark back"),
     ],
     detail: "basic",
   },
