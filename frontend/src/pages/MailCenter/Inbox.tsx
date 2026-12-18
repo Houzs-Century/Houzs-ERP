@@ -22,6 +22,8 @@ import { ThreadFileChips, type ThreadFilePreview } from "./ThreadFileChips";
 import { EMAIL_FRAME_SANDBOX, emailSrcDoc } from "./mail-email-frame";
 import { PendingAcks } from "./mail-acks";
 import { FolderItem, MyMailboxNav, ReachTag, VisibilityPanel } from "./mail-sidebar";
+import { UnassignedPanel } from "./UnassignedPanel";
+import { useUnassignedSummary } from "./mail-unassigned";
 import {
   subscribe as subscribeLocal,
   getSnapshot as getLocalSnapshot,
@@ -171,6 +173,7 @@ type Folder =
   | "sent"
   | "sentbyme"
   | "autosent"
+  | "unassigned"
   | "archive"
   | "drafts"
   | "trash"
@@ -940,7 +943,8 @@ export function MailInbox() {
     getActiveCompanySnapshot,
     getActiveCompanySnapshot,
   );
-  const usesThreadList = folder !== "drafts" && folder !== "autosent";
+  const usesThreadList = folder !== "drafts" && folder !== "autosent" && folder !== "unassigned";
+  const unassigned = useUnassignedSummary(isAdmin);
 
   const listQueryStr = useMemo(() => {
     const p = new URLSearchParams();
@@ -1442,6 +1446,10 @@ export function MailInbox() {
               onClick={() => { setFolder("trash"); setLabelFilter(null); }} />
             <FolderItem icon={Layers} label="All mail" active={folder === "all"}
               onClick={() => { setFolder("all"); setLabelFilter(null); }} />
+            {isAdmin && (
+              <FolderItem icon={MailWarning} label="Unassigned" active={folder === "unassigned"} badge={unassigned.data?.unread ?? 0}
+                onClick={() => { setFolder("unassigned"); setLabelFilter(null); }} />
+            )}
           </nav>
           <PendingAcks onOpen={setSelectedId} />
 
@@ -1545,6 +1553,10 @@ export function MailInbox() {
         {folder === "autosent" ? (
           <div className={cn("min-w-0", splitView && "lg:col-span-2")}>
             <OutboxPanel q={q} />
+          </div>
+        ) : folder === "unassigned" ? (
+          <div className={cn("min-w-0", splitView && "lg:col-span-2")}>
+            <UnassignedPanel q={debouncedQ} onChanged={() => { unassigned.reload(); reloadCounts(); }} />
           </div>
         ) : (
           <>
