@@ -484,6 +484,13 @@
     "kind": "scm",
     "area": "scm.finance.accounting"
   },
+  "/scm/order-costs": {
+    "kind": "perm",
+    "any": [
+      "scm.payment_voucher.post",
+      "scm.order_costs.fill"
+    ]
+  },
   "/scm/other-debtors": {
     "kind": "scm",
     "area": "scm.finance.accounting"

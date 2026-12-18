@@ -10,6 +10,8 @@ import { markNoCost, orderCostMarkHandler, orderCostOrderHandler, orderCostSaveH
 
 const CO = 2;
 const PERM = 'scm.payment_voucher.post';
+const FILL = 'scm.order_costs.fill';
+const NO_DOWNLINE = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } };
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 describe('the supplier price beside a line', () => {
@@ -157,7 +159,7 @@ const copies = (q: any): any => new Proxy(q, {
   },
 });
 
-function harness(perms: readonly string[] = [PERM], companyId: number | null = CO) {
+function harness(perms: readonly string[] = [PERM], companyId: number | null = CO, who: Row = { name: 'Finance' }) {
   const tables = book();
   const fake = fakeSb(tables);
   const sb = { from: (t: string) => copies(fake.from(t)) };
@@ -166,7 +168,7 @@ function harness(perms: readonly string[] = [PERM], companyId: number | null = C
     c.set('supabase' as never, sb as never);
     c.set('companyId' as never, companyId as never);
     c.set('user' as never, { id: uuid(99), user_metadata: { name: 'Finance' } } as never);
-    c.set('houzsUser' as never, { name: 'Finance', permissions_set: new Set(perms) } as never);
+    c.set('houzsUser' as never, { ...who, permissions_set: new Set(perms) } as never);
     await next();
   });
   app.get('/order-costs', orderCostsHandler as never);
@@ -178,7 +180,7 @@ function harness(perms: readonly string[] = [PERM], companyId: number | null = C
   app.put('/save/:itemId', (async (c: { req: { param: (k: string) => string; json: () => Promise<{ costSen: number | null }> } }) =>
     saveOrderCost(c as never, sb as never, CO, c.req.param('itemId'), (await c.req.json()).costSen)) as never);
   const send = async (method: string, path: string, body?: unknown) => {
-    const res = await app.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+    const res = await app.request(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { 'content-type': 'application/json' } }, NO_DOWNLINE);
     return { status: res.status, body: await res.json() as any };
   };
   const of = (table: string, key: string, value: string) => tables[table]!.find((r) => r[key] === value)!;
@@ -416,5 +418,41 @@ describe('GET /accounting/order-costs/orders/:docNo', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ so_no: 'SO-1', linkage: { so_no: 'SO-1', do_nos: [], invoice_nos: [] } });
     expect(r.body.lines.map((l: any) => [l.item_code, l.remark, l.line_cost_sen])).toEqual([['DT-TOP', 'OAK', 220_000], ['DC-1', null, 0]]);
+  });
+});
+
+describe('filled from Procurement (owner 2026-12-18: purchasing, and salespeople for now)', () => {
+  const REP = { id: 7, name: 'Rep', position_name: 'Sales Executive', department_name: 'Sales Department' };
+  const mine = (h: ReturnType<typeof harness>) => {
+    h.tables.staff = [{ id: uuid(70), user_id: 7 }];
+    for (const o of h.tables.mfg_sales_orders!) Object.assign(o, { salesperson_id: uuid(71), access_staff_ids: [uuid(71)], open_to_all: false });
+    Object.assign(h.order('SO-2'), { salesperson_id: uuid(70), access_staff_ids: [uuid(70)] });
+    return h;
+  };
+
+  test('a purchaser with Fill order costs sees every order, types a cost, and may not mark', async () => {
+    const h = harness([FILL], CO, { id: 8, name: 'Purchaser', position_name: 'Operation Executive', department_name: 'Operation Department' });
+    const r = await h.send('GET', '/order-costs');
+    expect(r.status).toBe(200);
+    expect(r.body.canMark).toBe(false);
+    expect([...new Set(r.body.rows.map((x: any) => x.docNo))].sort()).toEqual(['SO-1', 'SO-2', 'SO-H']);
+    expect((await h.send('PUT', `/order-costs/${CHAIR}/no-cost`, { marked: true })).status).toBe(403);
+    expect((await harness().send('GET', '/order-costs')).body.canMark).toBe(true);
+  });
+
+  test('a salesperson sees and fills only their own orders', async () => {
+    const h = mine(harness([FILL], CO, REP));
+    const r = await h.send('GET', '/order-costs');
+    expect(r.status).toBe(200);
+    expect([...new Set(r.body.rows.map((x: any) => x.docNo))]).toEqual(['SO-2']);
+    expect((await h.send('PUT', `/order-costs/${TOP}`, { costSen: 100 })).status).toBe(404);
+    expect(h.line(TOP).cost_typed_sen).toBeNull();
+    expect((await h.send('GET', '/order-costs/orders/SO-1')).status).toBe(404);
+    const other = mine(harness([PERM], CO, REP));
+    expect([...new Set((await other.send('GET', '/order-costs')).body.rows.map((x: any) => x.docNo))].sort()).toEqual(['SO-1', 'SO-2', 'SO-H']);
+  });
+
+  test('a salesperson without the key is refused', async () => {
+    expect((await mine(harness(['scm.so.view_all'], CO, REP)).send('GET', '/order-costs')).status).toBe(403);
   });
 });

@@ -52,7 +52,6 @@ import { cashVoucherLink, cashVoucherUnlink, cashVouchersList } from './accounti
 import { customerDepositAccountPut, customerDepositUndo, customerDepositUse, customerDepositsList } from './accounting-customer-deposits';
 import { arAgingHandler, apAgingHandler } from './accounting-aging';
 import { productProfitHandler } from './accounting-product-profit';
-import { orderCostMarkHandler, orderCostOrderHandler, orderCostSaveHandler, orderCostsHandler } from './accounting-order-costs';
 import { productChangesHandler } from './accounting-product-changes';
 import { soBacklogCoverHandler } from './accounting-so-backlog-cover';
 import { bankConfigList, bankConfigSave } from './accounting-bank-config';
@@ -243,13 +242,6 @@ accounting.get('/reports/performance/months', performanceMonthsHandler);
    month sold, by model, with its own cost and its share of the gifts.
    accounting-product-profit.ts; acc/product-profit.ts. */
 accounting.get('/product-profit', productProfitHandler);
-/* Order costs (owner 2026-12-16 / 2026-12-17): Finance types the real cost of one order line of a
-   product that costs a %, or of a line with no cost, or marks the latter No cost needed; the order
-   opens beside the page as the Sales report shows it. acc/order-costs.ts. */
-accounting.get('/order-costs', orderCostsHandler);
-accounting.get('/order-costs/orders/:docNo', orderCostOrderHandler);
-accounting.put('/order-costs/:itemId', orderCostSaveHandler);
-accounting.put('/order-costs/:itemId/no-cost', orderCostMarkHandler);
 /* The product change reports (owner 2026-11-23): every product change on a
    sales order with its selling and cost before and after, by the month of its
    change day. accounting-product-changes.ts; acc/product-changes.ts. */
