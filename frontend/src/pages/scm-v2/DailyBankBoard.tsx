@@ -1,9 +1,9 @@
 
 import { Link } from 'react-router-dom';
-import { ArrowRight, Hourglass } from 'lucide-react';
+import { ArrowRight, CalendarClock, Hourglass } from 'lucide-react';
 import { fmtDate, fmtSen } from '../../../../shared/src/vendor/shared/format';
 import styles from './DailyBank.module.css';
-import type { DailyBankBlock, DailyBankBoard, DailyBankMovement, DailyBankPending } from './accounting-phase1-queries';
+import type { DailyBankBlock, DailyBankBoard, DailyBankMovement, DailyBankPending, DailyBankTfDue } from './accounting-phase1-queries';
 
 const sum = (xs: number[]): number => xs.reduce((n, x) => n + x, 0);
 
@@ -35,6 +35,53 @@ const lineWho = (m: DailyBankMovement): string => m.party ?? (m.sourceType === '
 
 /** Every voucher checked and awaiting approval: per bank, then those paying from an account the board does not carry. */
 export const awaitingVouchers = (b: DailyBankBoard): DailyBankPending[] => [...b.blocks.flatMap((x) => x.pending), ...b.unassignedPending];
+
+/** A trade finance line's tag: overdue, due on the board's day, or how many days are left. */
+export function tfDueTag(d: DailyBankTfDue): { label: string; tone: 'overdue' | 'today' | 'upcoming' } {
+  if (d.state === 'overdue') return { label: `Overdue ${-d.daysLeft} day${d.daysLeft === -1 ? '' : 's'}`, tone: 'overdue' };
+  if (d.state === 'today') return { label: 'Due this day', tone: 'today' };
+  return { label: `In ${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'}`, tone: 'upcoming' };
+}
+
+/** The hero's one line on the trade finance still owed: the total and the next due date. */
+export function tfDueHeroLine(b: DailyBankBoard): string | null {
+  const dues = b.tfDues ?? [];
+  if (dues.length === 0) return null;
+  const overdue = dues.filter((d) => d.state === 'overdue').length;
+  const next = dues.find((d) => d.state !== 'overdue');
+  const when = [
+    overdue > 0 ? `${overdue} overdue` : null,
+    next ? `next due ${fmtDate(next.dueDate)}` : null,
+  ].filter((w): w is string => w !== null).join(', ');
+  return `${fmtSen(b.tfDueSen ?? dues.reduce((n, d) => n + d.amountSen, 0))} of trade finance to repay (${when}). Not taken off any bank until the repayment voucher is made.`;
+}
+
+function TfDueCard({ board }: { board: DailyBankBoard }) {
+  const dues = board.tfDues ?? [];
+  if (dues.length === 0 && !board.tfDuesError) return null;
+  const tone = { overdue: styles.tfOverdue, today: styles.tfToday, upcoming: styles.tfUpcoming };
+  return (
+    <section className={`${styles.listCard} ${styles.listWide}`} aria-label="Trade finance to repay">
+      <div className={styles.listTitleRow}>
+        <span className={styles.listTitle}>Trade finance to repay</span>
+        {dues.length > 0 && <span className={styles.listAmount}>{fmtSen(board.tfDueSen ?? dues.reduce((n, d) => n + d.amountSen, 0))}</span>}
+      </div>
+      {board.tfDuesError && <div className={styles.problem} role="alert">The trade finance list could not be read: {board.tfDuesError}</div>}
+      {dues.map((d) => {
+        const tag = tfDueTag(d);
+        return (
+          <div key={d.pvId} className={styles.listRow}>
+            <span className={styles.tfWhen}>{fmtDate(d.dueDate)}</span>
+            <span className={`${styles.srcTag} ${tone[tag.tone]}`}>{tag.label}</span>
+            <span className={styles.listDetail}><b>{d.payee || 'Supplier'}</b> · paid {fmtDate(d.voucherDate)} by <Link to={`/scm/payment-vouchers/${d.pvId}`} className={styles.listLink}>{d.pvNumber}</Link></span>
+            <span className={styles.listAmount}>{fmtSen(d.amountSen)}</span>
+          </div>
+        );
+      })}
+      {dues.length > 0 && <div className={styles.muted}>Shown only, taken off no bank. A line leaves once its repayment voucher is made (a payment voucher debiting the trade finance account, same amount).</div>}
+    </section>
+  );
+}
 
 function AccountCard({ block, onOpen }: { block: DailyBankBlock; onOpen: (accountCode: string) => void }) {
   const lines = [
@@ -72,6 +119,7 @@ export function DailyBankBoardView({ board, onOpenAccount, cashbook }: {
   const top = Math.max(1, ...bridge.map((r) => r.sen));
   const awaiting = awaitingVouchers(board);
   const transit = [...board.transit].sort((a, b) => b.balanceSen - a.balanceSen);
+  const tfLine = tfDueHeroLine(board);
   return (
     <div className={styles.board}>
       <div className={styles.boardTop}>
@@ -86,6 +134,12 @@ export function DailyBankBoardView({ board, onOpenAccount, cashbook }: {
             <Hourglass size={14} />
             <span><b>{fmtSen(board.totalTransitSen)}</b> is on its way from card machines. Not spendable until it lands.</span>
           </div>
+          {tfLine && (
+            <div className={styles.heroTransit}>
+              <CalendarClock size={14} />
+              <span>{tfLine}</span>
+            </div>
+          )}
         </section>
 
         <section className={styles.bridge} aria-label="How the day got here">
@@ -136,6 +190,8 @@ export function DailyBankBoardView({ board, onOpenAccount, cashbook }: {
             </div>
           ))}
         </section>
+
+        <TfDueCard board={board} />
       </div>
 
       <div className={styles.footnote}>{board.book === 'cashbook'

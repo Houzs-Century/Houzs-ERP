@@ -12,6 +12,7 @@ import { canWriteCashbook } from './accounting-daily-bank-cashbook';
 import { describeVouchers } from './payment-vouchers-describe';
 import { resolveRoles } from '../../acc/rules';
 import { withoutReversalPairs } from '../../acc/reversal-pairs';
+import { loadOpenTfDues } from '../lib/tf-due-reads';
 
 export const readBankLines = (sb: SupabaseClient, companyId: number, allCodes: string[], date: string, withNames: boolean) => {
   const columns: string = withNames
@@ -292,15 +293,24 @@ export async function loadCashbook(
 
 /** GET /daily-bank (the original board) and GET /daily-bank/cashbook/board (the
     owner's cash book, 2026-11-23): the same handler, a different book. The cash
-    book's also says whether the caller may tick a voucher off it. */
+    book's also says whether the caller may tick a voucher off it. Both list the
+    trade finance still to repay (owner 2026-12-17: 今天会显示未来需要还的 trade
+    finance 的钱), shown beside the banks and taken off none of them; a failed
+    read of that list leaves the board itself standing. */
 const boardHandler = (book: 'ledger' | 'cashbook') => async (c: any) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const dateQ = c.req.query('date') ?? todayMyt();
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dateQ) ? dateQ : todayMyt();
-  const r = await loadDailyBankBoard(c.get('supabase'), co.companyId, date, { withNames: true, book });
+  const [r, tf] = await Promise.all([
+    loadDailyBankBoard(c.get('supabase'), co.companyId, date, { withNames: true, book }),
+    loadOpenTfDues(c.get('supabase'), co.companyId, date),
+  ]);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
-  return c.json(book === 'cashbook' ? { ...r.board, canWrite: canWriteCashbook(c) } : r.board);
+  const tfDues = tf.ok
+    ? { tfDues: tf.dues, tfDueSen: tf.dues.reduce((n, d) => n + d.amountSen, 0), tfDuesError: null }
+    : { tfDues: [], tfDueSen: 0, tfDuesError: tf.reason };
+  return c.json(book === 'cashbook' ? { ...r.board, ...tfDues, canWrite: canWriteCashbook(c) } : { ...r.board, ...tfDues });
 };
 export const dailyBankHandler = boardHandler('ledger');
 export const cashbookBoardHandler = boardHandler('cashbook');

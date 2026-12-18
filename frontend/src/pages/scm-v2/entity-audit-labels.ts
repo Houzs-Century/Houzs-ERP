@@ -26,6 +26,7 @@ const PV_FIELDS: Record<string, string> = {
   exchangeRateRetained: 'Exchange rate retained',
   rateSourcePv: 'Rate taken from voucher',
   appliedSen: 'Applied to invoice',
+  tfDueDate: 'Trade finance due date',
 };
 
 export const PAYMENT_VOUCHER_AUDIT_LABELS: AuditLabelDictionary = {
