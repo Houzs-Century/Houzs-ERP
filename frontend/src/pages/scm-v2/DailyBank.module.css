@@ -107,6 +107,18 @@
 .tfRow .listDetail { flex: 1 1 160px; }
 .tfDateCell { flex: none; width: 200px; display: inline-flex; align-items: baseline; gap: 8px; }
 .tfTotalRow { font-weight: 700; color: var(--fin-ink); border-top: 1px solid var(--hz-c-border); }
+.tfAmt { flex: none; width: 112px; text-align: right; font-weight: 600; }
+.tfSub { flex: none; width: 132px; margin-left: auto; text-align: right; font-weight: 700; color: var(--fin-ink); }
+.tfHeadRow { padding: 4px 0; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fin-muted); }
+.tfHeadRow .tfAmt, .tfHeadRow .tfSub { font-weight: 700; color: var(--fin-muted); }
+.tfAfterRow { font-weight: 700; color: var(--fin-ink); }
+.tfAfterRow .muted { margin-left: 8px; font-weight: 400; }
+@media (max-width: 720px) {
+  .tfHeadRow { display: none; }
+  .tfRow > .tfSub:empty { display: none; }
+  .tfSub { width: auto; }
+  .tfSub[data-month]::before { content: attr(data-month) ' subtotal'; margin-right: 8px; font-weight: 400; color: var(--fin-muted); }
+}
 .tfOverdue { background: var(--hz-dk-err-bg, #fbeeee); color: var(--fin-red); }
 .tfToday { background: var(--hz-c-accent-soft); color: var(--hz-c-accent-ink); }
 .tfUpcoming { background: var(--fin-rule); color: var(--fin-detail); }

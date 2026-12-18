@@ -22,6 +22,7 @@ import type { AuditLabelDictionary } from '../../components/audit/audit-labels';
 import { EntityHistoryPanel } from './EntityHistoryPanel';
 import styles from './DailyBank.module.css';
 import { sinceLabel, tfDueParts, tfDueTag } from './DailyBankBoard';
+import { tfRepayRows, tfRepayTotalSen } from './daily-bank-report';
 import type { DailyBankBlock, DailyBankBoard, DailyBankMovement, DailyBankNotDeducted } from './accounting-phase1-queries';
 import { useSkipCashbookVoucher, useUnskipCashbookVoucher } from './daily-bank-cashbook-queries';
 
@@ -211,13 +212,16 @@ const TF_TONE = { overdue: styles.tfOverdue, today: styles.tfToday, upcoming: ''
 
 /**
  * The trade finance still to repay, the last block of both Accounts pages (owner 2026-12-18: 这里我要看到未来tf的还款;
- * 这里最下面就是会显示未来到期还款的tf): the Board's list, each line at what the bank takes on the day
- * (principal + interest; the parts on hover), overdue and due-this-day marked, then the total.
- * Shown only: no closing moves, and the prints leave it out.
+ * 这里最下面就是会显示未来到期还款的tf): each line at what the bank takes on the day (principal + interest; the parts
+ * on hover), overdue and due-this-day marked; each due month's subtotal in its own column (一个column detail 和每个月
+ * subtotal); the total; and the closing less it (也要显示现有的closing 减掉这个trade finance to repay).
+ * Shown only: no closing moves.
  */
 export function AccountsTfRepayments({ board }: { board: DailyBankBoard }) {
   const dues = board.tfDues ?? [];
   if (dues.length === 0 && !board.tfDuesError) return null;
+  const total = tfRepayTotalSen(board);
+  const after = board.totalClosingSen - total;
   return (
     <section className={styles.listCard} aria-label="Trade finance to repay">
       <div className={styles.listTitleRow}>
@@ -225,7 +229,15 @@ export function AccountsTfRepayments({ board }: { board: DailyBankBoard }) {
         <span className={styles.muted}>Shown only, not taken off the closing</span>
       </div>
       {board.tfDuesError && <div className={styles.problem} role="alert">The trade finance list could not be read: {board.tfDuesError}</div>}
-      {dues.map((d) => {
+      {dues.length > 0 && (
+        <div className={`${styles.listRow} ${styles.tfRow} ${styles.tfHeadRow}`}>
+          <span className={styles.tfDateCell}>Due date</span>
+          <span className={styles.listDetail}>Supplier · voucher</span>
+          <span className={styles.tfAmt}>Detail</span>
+          <span className={styles.tfSub}>Month subtotal</span>
+        </div>
+      )}
+      {tfRepayRows(dues).map(({ due: d, month, monthSubtotalSen }) => {
         const tag = tfDueTag(d);
         return (
           <div key={d.pvId} className={`${styles.listRow} ${styles.tfRow}`}>
@@ -234,15 +246,24 @@ export function AccountsTfRepayments({ board }: { board: DailyBankBoard }) {
               {tag.tone !== 'upcoming' && <span className={`${styles.srcTag} ${TF_TONE[tag.tone]}`}>{tag.label}</span>}
             </span>
             <span className={styles.listDetail}><b>{d.payee || 'Supplier'}</b> · <Link to={`/scm/payment-vouchers/${d.pvId}`} className={styles.listLink}>{d.pvNumber}</Link></span>
-            <span className={styles.listAmount} title={tfDueParts(d)}>{money(d.repaySen)}</span>
+            <span className={styles.tfAmt} title={tfDueParts(d)}>{money(d.repaySen)}</span>
+            {monthSubtotalSen === null
+              ? <span className={styles.tfSub} />
+              : <span className={styles.tfSub} data-month={month} title={`${month} subtotal`}>{money(monthSubtotalSen)}</span>}
           </div>
         );
       })}
       {dues.length > 0 && (
-        <div className={`${styles.listRow} ${styles.tfTotalRow}`}>
-          <span className={styles.listDetail}>Total</span>
-          <span className={styles.listAmount}>{money(board.tfDueSen ?? sum(dues.map((d) => d.repaySen)))}</span>
-        </div>
+        <>
+          <div className={`${styles.listRow} ${styles.tfRow} ${styles.tfTotalRow}`}>
+            <span className={styles.listDetail}>Total</span>
+            <span className={styles.tfSub}>{money(total)}</span>
+          </div>
+          <div className={`${styles.listRow} ${styles.tfRow} ${styles.tfAfterRow}`}>
+            <span className={styles.listDetail}>Closing less trade finance to repay <span className={styles.muted}>{money(board.totalClosingSen)} − {money(total)}</span></span>
+            <span className={`${styles.tfSub} ${after < 0 ? styles.negative : ''}`}>{money(after)}</span>
+          </div>
+        </>
       )}
     </section>
   );
