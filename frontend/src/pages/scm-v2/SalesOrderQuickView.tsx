@@ -12,7 +12,7 @@ import { useStaffLookup } from '../../hooks/useStaffLookup';
 import { useOpenDocInTab } from '../../lib/openDocInTab';
 import { salesOrderPrintChain } from '../../lib/printChain';
 import { useMfgSalesOrderDetail, useMfgSalesOrdersPaged, useSoLineCoverage } from '../../vendor/scm/lib/sales-order-queries';
-import { shownDeliveryDate } from '../../vendor/scm/lib/shown-delivery-date';
+import { splitDeliveryDates } from '../../vendor/scm/lib/shown-delivery-date';
 import { overlaySoLineCoverage } from '../../vendor/scm/lib/so-coverage-overlay';
 import { soListPaidSen } from '../../vendor/scm/lib/so-list-balance';
 import {
@@ -70,6 +70,7 @@ export function SalesOrderQuickView({ docNo, row, problem, onClose, onOpenFull, 
   const coverageQ = useSoLineCoverage(docNo);
   const lines = overlaySoLineCoverage((detailQ.data?.items ?? []) as QuickViewLine[], coverageQ.data?.coverage);
   const status = row ? statusFor(row.status) : null;
+  const dates = row ? splitDeliveryDates(row) : { customer: null, scheduled: null };
   const totalSen = lines.length > 0 ? lines.reduce((sum, l) => sum + amountOf(l), 0) : row?.local_total_sen ?? 0;
   const paidSen = soListPaidSen(row);
   const owedSen = totalSen - paidSen;
@@ -115,7 +116,8 @@ export function SalesOrderQuickView({ docNo, row, problem, onClose, onOpenFull, 
             <DrawerMeta k="Branding" v={brandOf(row)} />
             <DrawerMeta k="Order date" v={fmtDate(row.so_date)} />
             <DrawerMeta k="Processing" v={fmtDate(row.processing_date)} />
-            <DrawerMeta k="Delivery" v={fmtDate(shownDeliveryDate(row))} />
+            <DrawerMeta k="Customer date" v={fmtDate(dates.customer)} />
+            <DrawerMeta k="Scheduled" v={fmtDate(dates.scheduled)} />
             <DrawerMeta k="Payment" v={row.payment_methods_summary || row.payment_method || '—'} />
           </DrawerMetaGrid>
 
