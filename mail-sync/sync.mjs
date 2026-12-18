@@ -51,7 +51,8 @@
 
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
-import { deliveredToList } from "./envelope.mjs";
+import { maskAddress, redactAddresses, attachmentLabel } from "./log-safe.mjs";
+import { addrList, recipientsOf, sinceDaysFor, uidsToDownload, splitAttachments } from "./plan.mjs";
 
 const MAIL_INBOUND_URL =
   (process.env.MAIL_INBOUND_URL || "").trim() ||
@@ -62,6 +63,9 @@ const IMAP_PORT = Number(process.env.IMAP_PORT || 993) || 993;
 const IMAP_MAILBOX = (process.env.IMAP_MAILBOX || "").trim() || "INBOX";
 const BACKFILL = /^(1|true|yes)$/i.test(process.env.BACKFILL || "");
 const SINCE_DAYS = Number(process.env.SINCE_DAYS || 3) || 3;
+const MAX_CATCH_UP_DAYS = 60;
+const KNOWN_BATCH = 200;
+const ATTEMPTS_PER_MAILBOX = 2;
 
 // Resolve the account list. DEFAULT path is the single shared hello@ mailbox
 // (IMAP_USER / IMAP_PASSWORD) — enough for the free-alias model. The optional
@@ -75,11 +79,10 @@ function resolveAccounts() {
     let parsed;
     try {
       parsed = JSON.parse(raw);
-    } catch (e) {
+    } catch {
       console.error(
         "FATAL: IMAP_ACCOUNTS is not valid JSON. Expected an array like " +
-          '[{"user":"hello@houzscentury.com","password":"app-pw"}]. ' +
-          ((e && e.message) || e),
+          '[{"user":"hello@houzscentury.com","password":"app-pw"}].',
       );
       process.exit(1);
     }
@@ -133,20 +136,6 @@ if (ACCOUNTS.length === 0) {
   process.exit(1);
 }
 
-// Flatten mailparser address objects (from/to/cc) to bare "user@host" strings.
-// mailparser returns { value: [{ address, name }], text, html } for each.
-function addrList(field) {
-  if (!field) return [];
-  const value = Array.isArray(field) ? field : field.value;
-  if (!Array.isArray(value)) return [];
-  const out = [];
-  for (const a of value) {
-    if (a && a.address) out.push(String(a.address).trim());
-    if (a && a.group) out.push(...addrList({ value: a.group }));
-  }
-  return out.filter(Boolean);
-}
-
 function firstAddress(field) {
   const list = addrList(field);
   return list.length ? list[0] : "";
@@ -162,48 +151,8 @@ function firstName(field) {
   return undefined;
 }
 
-// Per-attachment and per-message size caps. We base64-encode attachment bytes
-// into the JSON POST, so we cap individual files at ~8 MB and the TOTAL across
-// one message at ~15 MB to keep the request body sane. Anything over is dropped
-// (logged) — the ERP stores the email regardless; only the oversized file is
-// skipped.
 const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-
-// Build the ERP attachments payload from mailparser's parsed.attachments.
-// Each item: { filename, contentType, contentId, contentBase64 }. Drops files
-// over MAX_ATTACHMENT_BYTES or once the running total exceeds the message cap.
-function toAttachments(parsed) {
-  const list = Array.isArray(parsed.attachments) ? parsed.attachments : [];
-  if (list.length === 0) return undefined;
-  const out = [];
-  let total = 0;
-  for (const att of list) {
-    const buf = att && att.content;
-    if (!buf || !Buffer.isBuffer(buf) || buf.length === 0) continue;
-    const filename = (att && att.filename) || "attachment";
-    if (buf.length > MAX_ATTACHMENT_BYTES) {
-      console.warn(
-        `  SKIP attachment "${filename}" — ${buf.length} bytes > ${MAX_ATTACHMENT_BYTES} cap`,
-      );
-      continue;
-    }
-    if (total + buf.length > MAX_TOTAL_ATTACHMENT_BYTES) {
-      console.warn(
-        `  SKIP attachment "${filename}" — message total would exceed ${MAX_TOTAL_ATTACHMENT_BYTES} cap`,
-      );
-      continue;
-    }
-    total += buf.length;
-    out.push({
-      filename,
-      contentType: (att && att.contentType) || "application/octet-stream",
-      contentId: (att && att.contentId) || undefined,
-      contentBase64: buf.toString("base64"),
-    });
-  }
-  return out.length ? out : undefined;
-}
 
 async function postToErp(payload) {
   const res = await fetch(MAIL_INBOUND_URL, {
@@ -220,25 +169,36 @@ async function postToErp(payload) {
   return res.json().catch(() => ({}));
 }
 
-// Build the ERP InboundEmailPayload. We forward `to` (the header recipients) AND
-// `deliveredTo` (the envelope recipients). Under the FREE-ALIAS model every dept
-// mailbox is an alias of the single hello@ account we pull from, so the alias the
-// sender actually used (sales@, finance@, …) lives in Delivered-To, NOT in To:.
-// The ERP prefers Delivered-To when matching one of our registered addresses, so
-// we must NOT inject the source mailbox into `to` (that would force hello@ to win
-// the match and collapse every dept's mail onto the general inbox).
+/** Calls one of the ERP's sync helper endpoints. Returns null when the ERP cannot answer, so the pull carries on without it. */
+async function erpControl(path, body) {
+  try {
+    const res = await fetch(`${MAIL_INBOUND_URL.replace(/\/+$/, "")}/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-mail-secret": SECRET },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function knownMessageIds(heads) {
+  const known = new Set();
+  const withId = heads.filter((h) => h.messageId);
+  for (let i = 0; i < withId.length; i += KNOWN_BATCH) {
+    const items = withId.slice(i, i + KNOWN_BATCH).map((h) => ({ messageId: h.messageId, recipients: h.recipients }));
+    const r = await erpControl("known", { items });
+    for (const id of (r && Array.isArray(r.known) ? r.known : [])) known.add(id);
+  }
+  return known;
+}
+
 function toPayload(parsed, sourceMailbox) {
   const from = firstAddress(parsed.from);
   const fromName = firstName(parsed.from);
-  const to = addrList(parsed.to);
-  const cc = addrList(parsed.cc);
-  // Envelope recipients (Delivered-To / X-Original-To). Fall back to the mailbox
-  // we fetched from when no such header exists, so routing still has a signal.
-  let deliveredTo = deliveredToList(parsed);
-  if (deliveredTo.length === 0 && sourceMailbox) {
-    deliveredTo = [sourceMailbox];
-  }
-  // mailparser exposes references as string | string[]; normalise to string[].
+  const { to, cc, deliveredTo } = recipientsOf(parsed, sourceMailbox);
   let references;
   if (Array.isArray(parsed.references)) {
     references = parsed.references.map((s) => String(s).trim()).filter(Boolean);
@@ -252,11 +212,13 @@ function toPayload(parsed, sourceMailbox) {
     parsed.date instanceof Date
       ? parsed.date.toISOString()
       : parsed.date || undefined;
+  const { send, skipped } = splitAttachments(parsed.attachments, MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES);
+  for (const s of skipped) {
+    console.warn(`  SKIP attachment (${attachmentLabel(s.filename)}) — ${s.sizeBytes} bytes is over the cap`);
+  }
   return {
     from,
     fromName,
-    // `to` falls back to deliveredTo so the stored header recipient is never
-    // empty when the original To: was absent (BCC-only / list mail).
     to: to.length ? to : deliveredTo,
     deliveredTo: deliveredTo.length ? deliveredTo : undefined,
     cc: cc.length ? cc : undefined,
@@ -267,12 +229,15 @@ function toPayload(parsed, sourceMailbox) {
     inReplyTo: parsed.inReplyTo || undefined,
     references: references && references.length ? references : undefined,
     date,
-    attachments: toAttachments(parsed),
+    attachments: send.length ? send : undefined,
+    skippedAttachments: skipped.length ? skipped : undefined,
   };
 }
 
 async function syncMailbox(account) {
   const { user: imapUser, password: imapPassword } = account;
+  const state = BACKFILL ? null : await erpControl("sync-state", { account: imapUser });
+  const sinceDays = sinceDaysFor(state && state.lastSuccessAt, new Date(), SINCE_DAYS, MAX_CATCH_UP_DAYS);
   const client = new ImapFlow({
     host: IMAP_HOST,
     port: IMAP_PORT,
@@ -286,29 +251,26 @@ async function syncMailbox(account) {
   let failed = 0;
   await client.connect();
   try {
-    // readOnly (EXAMINE) + source uses BODY.PEEK[] — two layers of guarantee
-    // that we never flip \Seen on the humans' mailbox.
     const lock = await client.getMailboxLock(IMAP_MAILBOX, { readOnly: true });
     try {
-      let range = null;
-      let useUid = false;
-      if (BACKFILL) {
-        range = "1:*"; // every message, one-time history import (sequence range)
-      } else {
-        const since = new Date(Date.now() - SINCE_DAYS * 86_400_000);
-        const uids = await client.search({ since }, { uid: true });
-        if (uids && uids.length) {
-          range = uids;
-          useUid = true;
+      const query = BACKFILL ? { all: true } : { since: new Date(Date.now() - sinceDays * 86_400_000) };
+      const uids = (await client.search(query, { uid: true })) || [];
+      const heads = [];
+      if (uids.length) {
+        for await (const msg of client.fetch(uids, { uid: true, headers: true }, { uid: true })) {
+          const parsed = msg.headers ? await simpleParser(msg.headers) : {};
+          heads.push({
+            uid: msg.uid,
+            messageId: parsed.messageId || "",
+            recipients: recipientsOf(parsed, imapUser).all,
+          });
         }
       }
-      if (range) {
-        for await (const msg of client.fetch(
-          range,
-          { source: true },
-          useUid ? { uid: true } : {},
-        )) {
-          total++;
+      total = heads.length;
+      const todo = uidsToDownload(heads, await knownMessageIds(heads));
+      deduped = total - todo.length;
+      if (todo.length) {
+        for await (const msg of client.fetch(todo, { source: true }, { uid: true })) {
           try {
             if (!msg.source) {
               failed++;
@@ -325,7 +287,7 @@ async function syncMailbox(account) {
             else added++;
           } catch (e) {
             failed++;
-            console.error(`  msg fail:`, (e && e.message) || e);
+            console.error(`  msg fail:`, redactAddresses((e && e.message) || e));
           }
         }
       }
@@ -336,25 +298,28 @@ async function syncMailbox(account) {
     await client.logout().catch(() => {});
   }
   console.log(
-    `${imapUser}: ${total} seen, ${added} new, ${deduped} dup, ${failed} failed`,
+    `${maskAddress(imapUser)}: ${total} seen, ${added} new, ${deduped} already stored, ${failed} failed (window ${BACKFILL ? "all" : `${sinceDays}d`})`,
   );
 }
 
-// Sync every configured account in sequence. One account's failure (bad app
-// password, IMAP disabled, transient network) is isolated — it's logged and the
-// run continues to the next mailbox, and the process exits non-zero so the
-// GitHub Actions run is flagged red.
 let anyHardFail = false;
 console.log(
-  `Syncing ${ACCOUNTS.length} mailbox${ACCOUNTS.length === 1 ? "" : "es"}: ${ACCOUNTS.map((a) => a.user).join(", ")}`,
+  `Syncing ${ACCOUNTS.length} mailbox${ACCOUNTS.length === 1 ? "" : "es"}: ${ACCOUNTS.map((a) => maskAddress(a.user)).join(", ")}`,
 );
 for (const account of ACCOUNTS) {
-  try {
-    await syncMailbox(account);
-  } catch (e) {
-    anyHardFail = true;
-    console.error(`MAILBOX ${account.user} FAILED:`, (e && e.message) || e);
+  let lastError = null;
+  for (let attempt = 1; attempt <= ATTEMPTS_PER_MAILBOX; attempt++) {
+    try {
+      await syncMailbox(account);
+      lastError = null;
+      break;
+    } catch (e) {
+      lastError = redactAddresses((e && e.message) || e);
+      console.error(`MAILBOX ${maskAddress(account.user)} FAILED (attempt ${attempt} of ${ATTEMPTS_PER_MAILBOX}):`, lastError);
+    }
   }
+  if (lastError) anyHardFail = true;
+  await erpControl("sync-report", { account: account.user, ok: !lastError, error: lastError });
 }
 console.log(
   `Done. mode=${BACKFILL ? "BACKFILL(all)" : `incremental(${SINCE_DAYS}d)`} -> ${MAIL_INBOUND_URL}`,

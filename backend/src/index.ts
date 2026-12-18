@@ -169,6 +169,7 @@ import { DELIVERY_REFRESH_LIMIT, refreshOutboundDelivery } from "./lib/mail-deli
 import { pollVelocity } from "./scm/lib/velocity-poll";
 import { pollItrack } from "./scm/lib/itrack-poll";
 import { triggerMailSync } from "./lib/mail-sync-trigger";
+import { alertStaleMailSync } from "./lib/mail-sync-state";
 import { runMailAckEscalation } from "./lib/mail-acks";
 import { runClientErrorDigest } from "./services/clientErrors";
 import { runSlaEscalation } from "./services/assrEscalation";
@@ -609,6 +610,11 @@ export default {
         track("mail-sync-trigger", () => triggerMailSync(env))
           .then((r) => { if ("ok" in r && !r.ok) console.error(`[cron mail-sync-trigger] github ${r.status}`); })
           .catch((e) => console.error("[cron mail-sync-trigger]", e instanceof Error ? e.message : e))
+      );
+      ctx.waitUntil(
+        track("mail-sync-stale", () => alertStaleMailSync(env, new Date(event.scheduledTime)))
+          .then((r) => { if (r.alerted > 0) console.log(`[cron mail-sync-stale] flagged ${r.alerted} mailbox account(s)`); })
+          .catch((e) => console.error("[cron mail-sync-stale]", e instanceof Error ? e.message : e))
       );
       if (!isAutoCountSyncDisabled(env)) {
         ctx.waitUntil(
