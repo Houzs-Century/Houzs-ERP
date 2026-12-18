@@ -43,7 +43,6 @@ import {
   createLabel,
   updateLabel,
   deleteLabel,
-  createDeptMailbox,
   fetchOutbox,
   fetchOutboxDetail,
   type OutboxRow,
@@ -51,7 +50,8 @@ import {
   type OutboxDetail,
 } from "./mail-actions";
 import { flipThreadRow } from "./mail-row-flip";
-import { UNASSIGNED_DEPT, mailboxDept, mailboxOrder } from "./mail-groups";
+import { ALL_TAB, OTHER_TAB, OVERVIEW_TAB, mailboxChipLabel, tabMailboxAddresses } from "./mail-dept-tabs";
+import { DeptOverview, DeptTabStrip, useDeptTabParam, useDeptTabs } from "./MailDeptTabs";
 import {
   type MailLabel,
   LABEL_PALETTE,
@@ -136,6 +136,7 @@ type MailAddress = {
   assignedDept: string | null;
   assignedUserName: string | null;
   departmentId?: number | null;
+  departmentName?: string | null;
   ownerDepartmentId?: number | null;
   ownerDepartmentName?: string | null;
   active: boolean;
@@ -160,12 +161,7 @@ function useDebouncedValue<T>(value: T, ms: number): T {
 
 type MailboxFilter =
   | { kind: "all" }
-  | { kind: "dept"; value: string }
   | { kind: "mailbox"; value: string };
-
-type MailboxEntry =
-  | { kind: "real"; address: MailAddress }
-  | { kind: "missing"; address: string; dept: string };
 
 type Folder =
   | "inbox"
@@ -178,22 +174,6 @@ type Folder =
   | "drafts"
   | "trash"
   | "all";
-
-const DEPT_PRIORITY = ["Operation", "Sales", "Marketing", "Finance", "HR"];
-
-function deptRank(dept: string): number {
-  const i = DEPT_PRIORITY.indexOf(dept);
-  if (i !== -1) return i;
-  if (dept === UNASSIGNED_DEPT) return DEPT_PRIORITY.length + 1;
-  return DEPT_PRIORITY.length;
-}
-
-function sortDepts(a: string, b: string): number {
-  const ra = deptRank(a);
-  const rb = deptRank(b);
-  if (ra !== rb) return ra - rb;
-  return a.localeCompare(b);
-}
 
 function fmtTime(iso: string | number | null | undefined): string {
   if (!iso) return "";
@@ -541,6 +521,7 @@ function CompactRow({
           >
             {senderLabel(t)}
           </span>
+          {t.mailboxAddress && <MailboxChip address={t.mailboxAddress} />}
           {chips.length > 0 && (
             <span className="flex shrink-0 items-center gap-0.5">
               {chips.slice(0, 3).map((l) => (
@@ -578,6 +559,14 @@ function CompactRow({
         <RowActions t={t} folder={folder} onRowAction={onRowAction} />
       </div>
     </li>
+  );
+}
+
+function MailboxChip({ address }: { address: string }) {
+  return (
+    <span title={address} className="max-w-[110px] shrink-0 truncate rounded-full bg-surface-dim px-1.5 py-0.5 text-[10px] text-ink-secondary">
+      {mailboxChipLabel(address)}
+    </span>
   );
 }
 
@@ -662,11 +651,7 @@ function ComfortableRow({
             )}
           </div>
           <div className="ml-1 flex shrink-0 flex-col items-end gap-1">
-            {t.mailboxAddress && (
-              <span className="max-w-[150px] truncate rounded-full bg-surface-dim px-1.5 py-0.5 text-[10px] text-ink-secondary">
-                {t.mailboxAddress}
-              </span>
-            )}
+            {t.mailboxAddress && <MailboxChip address={t.mailboxAddress} />}
             {t.status === "closed" && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-200">
                 <Check className="h-3 w-3" />
@@ -889,50 +874,26 @@ export function MailInbox() {
     [addresses],
   );
 
-  const deptGroups = useMemo(() => {
-    const byDept = new Map<string, MailAddress[]>();
-    for (const a of activeAddresses) {
-      const dept = mailboxDept(a, activeAddresses);
-      const arr = byDept.get(dept);
-      if (arr) arr.push(a);
-      else byDept.set(dept, [a]);
-    }
-    return Array.from(byDept.entries())
-      .map(([dept, mailboxes]) => ({
-        dept,
-        mailboxes: mailboxes.slice().sort(mailboxOrder),
-      }))
-      .sort((a, b) => sortDepts(a.dept, b.dept));
-  }, [activeAddresses]);
+  const deptView = useDeptTabs(activeAddresses);
+  const [deptTab, selectDeptTab] = useDeptTabParam(deptView.tabs, deptView.companyScope, deptView.myDepartmentIds);
+  const shownTab =
+    filter.kind === "mailbox"
+      ? deptView.tabs.find((t) => t.mailboxes.some((m) => m.address === filter.value))?.id ?? deptTab
+      : deptTab;
+  const openDeptTab = (id: string) => {
+    setFilter({ kind: "all" });
+    selectDeptTab(id);
+  };
 
-  const addressesByDept = useMemo(() => {
-    const m = new Map<string, Set<string>>();
-    for (const g of deptGroups) {
-      m.set(g.dept, new Set(g.mailboxes.map((a) => a.address)));
-    }
-    return m;
-  }, [deptGroups]);
+  const deptGroups = useMemo(
+    () => deptView.tabs.map((t) => ({ id: t.id, dept: t.name, mailboxes: t.mailboxes })),
+    [deptView.tabs],
+  );
 
-  const departmentGroups = useMemo(() => {
-    const real = new Map<string, MailAddress[]>();
-    for (const g of deptGroups) {
-      if (g.dept === UNASSIGNED_DEPT) continue;
-      real.set(g.dept, g.mailboxes);
-    }
-    const deptNames = new Set<string>(real.keys());
-    for (const c of DEPT_PRIORITY) deptNames.add(c);
-
-    const groups: { dept: string; entries: MailboxEntry[] }[] = [];
-    for (const dept of Array.from(deptNames).sort(sortDepts)) {
-      const existing = real.get(dept) ?? [];
-      const entries: MailboxEntry[] = existing.map((address) => ({ kind: "real", address }));
-      groups.push({ dept, entries });
-    }
-    return groups;
-  }, [deptGroups]);
+  const departmentGroups = useMemo(() => deptGroups.filter((g) => g.id !== OTHER_TAB), [deptGroups]);
 
   const personalMailboxes = useMemo(() => {
-    const other = deptGroups.find((g) => g.dept === UNASSIGNED_DEPT);
+    const other = deptGroups.find((g) => g.id === OTHER_TAB);
     return other?.mailboxes ?? [];
   }, [deptGroups]);
 
@@ -945,6 +906,7 @@ export function MailInbox() {
   );
   const usesThreadList = folder !== "drafts" && folder !== "autosent" && folder !== "unassigned";
   const unassigned = useUnassignedSummary(isAdmin);
+  const onOverview = usesThreadList && shownTab === OVERVIEW_TAB;
 
   const listQueryStr = useMemo(() => {
     const p = new URLSearchParams();
@@ -953,18 +915,15 @@ export function MailInbox() {
     if (folder === "sent") p.set("sent", "1");
     if (folder === "sentbyme") p.set("sentBy", "me");
     if (filter.kind === "mailbox") p.set("mailbox", filter.value);
-    if (filter.kind === "dept") {
-      const addrs = addressesByDept.get(filter.value);
-      p.set(
-        "mailboxes",
-        addrs && addrs.size ? Array.from(addrs).join(",") : "__none__",
-      );
+    else {
+      const addrs = tabMailboxAddresses(deptTab, deptView.tabs);
+      if (addrs) p.set("mailboxes", addrs.length ? addrs.join(",") : "__none__");
     }
     if (labelFilter) p.set("label", labelFilter);
     const needle = debouncedQ.trim();
     if (needle) p.set("q", needle);
     return p.toString();
-  }, [apiStatus, folder, filter, addressesByDept, labelFilter, debouncedQ]);
+  }, [apiStatus, folder, filter, deptTab, deptView.tabs, labelFilter, debouncedQ]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -1127,7 +1086,7 @@ export function MailInbox() {
     for (const g of deptGroups) {
       let n = 0;
       for (const a of g.mailboxes) n += unreadByMailbox.get(a.address) ?? 0;
-      m.set(g.dept, n);
+      m.set(g.id, n);
     }
     return m;
   }, [deptGroups, unreadByMailbox]);
@@ -1314,22 +1273,6 @@ export function MailInbox() {
     reloadAll();
   }
 
-  async function setupDeptMailbox(address: string, dept: string) {
-    const confirmed = await dialog.confirm({
-      title: `Set up ${address}?`,
-      message: `Creates the shared ${dept} mailbox so the team can receive and reply from it. You can grant people access in User Management.`,
-      confirmLabel: "Set up mailbox",
-    });
-    if (!confirmed) return;
-    const id = await createDeptMailbox(address, dept, `${dept} Team`);
-    if (id !== null) {
-      toast.success(`${address} is ready.`);
-      setFilter({ kind: "mailbox", value: address });
-    } else {
-      toast.error("Couldn't set up the mailbox. Please try again.");
-    }
-  }
-
   const composeDisabled = activeAddresses.length === 0;
   const allVisibleSelected = interactiveVisible.length > 0 && selectedCount >= interactiveVisible.length;
 
@@ -1504,26 +1447,25 @@ export function MailInbox() {
             </p>
             <MailboxItem
               label="All mailboxes"
-              active={filter.kind === "all"}
+              active={filter.kind === "all" && shownTab === ALL_TAB}
               unread={unreadCount}
-              onClick={() => setFilter({ kind: "all" })}
+              onClick={() => openDeptTab(ALL_TAB)}
             />
             <p className="flex items-center gap-1.5 px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70">
               <Building2 className="h-3 w-3" />
               Departments
             </p>
-            {departmentGroups.filter((g) => isAdmin || g.entries.length > 0).map((g) => (
+            {departmentGroups.map((g) => (
               <DeptGroup
-                key={g.dept}
+                key={g.id}
                 dept={g.dept}
-                entries={g.entries}
+                mailboxes={g.mailboxes}
                 filter={filter}
-                isAdmin={isAdmin}
+                deptActive={filter.kind === "all" && shownTab === g.id}
                 unreadByMailbox={unreadByMailbox}
-                unreadForDept={unreadByDept.get(g.dept) ?? 0}
-                onSelectDept={() => setFilter({ kind: "dept", value: g.dept })}
+                unreadForDept={unreadByDept.get(g.id) ?? 0}
+                onSelectDept={() => openDeptTab(g.id)}
                 onSelectMailbox={(address) => setFilter({ kind: "mailbox", value: address })}
-                onSetupMailbox={setupDeptMailbox}
               />
             ))}
             {personalMailboxes.length > 0 && (
@@ -1561,11 +1503,14 @@ export function MailInbox() {
         ) : (
           <>
         <div className="overflow-hidden rounded-xl border border-border bg-surface">
-          {prefs.categoryTabs && folder !== "drafts" && (
+          {folder !== "drafts" && (
+            <DeptTabStrip tabs={deptView.tabs} current={shownTab} companyScope={deptView.companyScope} onSelect={openDeptTab} />
+          )}
+          {prefs.categoryTabs && folder !== "drafts" && !onOverview && (
             <CategoryTabs active={category} counts={categoryCounts} onSelect={setCategory} />
           )}
 
-          {!listBusy && folder !== "drafts" && interactiveVisible.length > 0 && (
+          {!listBusy && folder !== "drafts" && !onOverview && interactiveVisible.length > 0 && (
             <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-dim/30 px-3 py-1.5">
               <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
                 <input
@@ -1583,7 +1528,7 @@ export function MailInbox() {
             </div>
           )}
 
-          {!listBusy && selectedCount > 0 && folder !== "drafts" && (
+          {!listBusy && selectedCount > 0 && folder !== "drafts" && !onOverview && (
             <BulkBar
               count={selectedCount}
               folder={folder}
@@ -1598,7 +1543,9 @@ export function MailInbox() {
             />
           )}
 
-          {folder === "drafts" ? (
+          {onOverview ? (
+            <DeptOverview tabs={deptView.tabs} now={Date.now()} error={deptView.summaryError} onOpen={openDeptTab} />
+          ) : folder === "drafts" ? (
             <DraftsList
               drafts={drafts}
               legacyFound={hasQuarantinedLegacyDrafts()}
@@ -2428,28 +2375,25 @@ function MailboxItem({
 
 function DeptGroup({
   dept,
-  entries,
+  mailboxes,
   filter,
-  isAdmin,
+  deptActive,
   unreadByMailbox,
   unreadForDept,
   onSelectDept,
   onSelectMailbox,
-  onSetupMailbox,
 }: {
   dept: string;
-  entries: MailboxEntry[];
+  mailboxes: MailAddress[];
   filter: MailboxFilter;
-  isAdmin: boolean;
+  deptActive: boolean;
   unreadByMailbox: Map<string, number>;
   unreadForDept: number;
   onSelectDept: () => void;
   onSelectMailbox: (address: string) => void;
-  onSetupMailbox: (address: string, dept: string) => void;
 }) {
   const [expanded, setExpanded] = useState(true);
-  const deptActive = filter.kind === "dept" && filter.value === dept;
-  const realCount = entries.filter((e) => e.kind === "real").length;
+  const realCount = mailboxes.length;
 
   return (
     <div>
@@ -2493,21 +2437,7 @@ function DeptGroup({
 
       {expanded && (
         <div className="ml-3 space-y-0.5 border-l border-border/60 pl-2">
-          {entries.length === 0 && (
-            <p className="px-2 py-1.5 text-[11px] italic text-ink-muted/50">No mailbox yet</p>
-          )}
-          {entries.map((e) => {
-            if (e.kind === "missing") {
-              return (
-                <MissingMailboxItem
-                  key={e.address}
-                  address={e.address}
-                  canSetup={isAdmin}
-                  onSetup={() => onSetupMailbox(e.address, e.dept)}
-                />
-              );
-            }
-            const a = e.address;
+          {mailboxes.map((a) => {
             const mailboxActive = filter.kind === "mailbox" && filter.value === a.address;
             const shared = !(a.assignedUserName ?? "").trim();
             return (
@@ -2525,44 +2455,6 @@ function DeptGroup({
         </div>
       )}
     </div>
-  );
-}
-
-function MissingMailboxItem({
-  address,
-  canSetup,
-  onSetup,
-}: {
-  address: string;
-  canSetup: boolean;
-  onSetup: () => void;
-}) {
-  if (!canSetup) {
-    return (
-      <div
-        title={`${address} — not set up yet`}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-ink-muted/50"
-      >
-        <Mail className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">{address}</span>
-        <span className="ml-auto shrink-0 text-[10px] italic">not set up</span>
-      </div>
-    );
-  }
-  return (
-    <button
-      type="button"
-      onClick={onSetup}
-      title={`Set up the shared mailbox ${address}`}
-      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-ink-muted/70 transition hover:bg-surface-dim hover:text-ink"
-    >
-      <Mail className="h-3.5 w-3.5 shrink-0" />
-      <span className="truncate">{address}</span>
-      <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] font-medium text-primary">
-        <Plus className="h-2.5 w-2.5" />
-        Set up
-      </span>
-    </button>
   );
 }
 

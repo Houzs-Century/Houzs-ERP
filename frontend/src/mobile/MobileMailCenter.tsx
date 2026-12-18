@@ -10,6 +10,9 @@ import { formatDate } from "../lib/utils";
 import { SearchScopeHint } from "../components/SearchScopeHint";
 import { useAuth } from "../auth/AuthContext";
 import { pickDefaultFromAddress } from "../pages/MailCenter/mail-from-default";
+import { OVERVIEW_TAB, mailboxChipLabel, resolveDeptTab, tabMailboxAddresses } from "../pages/MailCenter/mail-dept-tabs";
+import { useDeptTabs } from "../pages/MailCenter/MailDeptTabs";
+import { MobileDeptChips, MobileDeptOverview } from "./MobileMailDeptTabs";
 import { deliveryLabel, deliveryTone, sentToast, type DeliveryStatus, type DeliveryTone } from "../pages/MailCenter/mail-delivery";
 
 const DELIVERY_TONE_COLORS: Record<DeliveryTone, string> = { bad: "#b42318", waiting: "#b54708", good: "#067647" };
@@ -130,6 +133,12 @@ type MailAddress = {
   label: string;
   active: boolean;
   assignedUserId?: string | number | null;
+  assignedUserName?: string | null;
+  assignedDept?: string | null;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  ownerDepartmentId?: number | null;
+  ownerDepartmentName?: string | null;
 };
 
 type Folder =
@@ -232,6 +241,15 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
     return list;
   }, [addresses, ownAlias, user?.id]);
 
+  const realAddresses = useMemo(() => (addresses ?? []).filter((a) => a.active), [addresses]);
+  const deptView = useDeptTabs(realAddresses);
+  const [deptPick, setDeptPick] = useState<string | null>(null);
+  const deptTab = resolveDeptTab(deptPick, deptView.tabs, deptView.companyScope, deptView.myDepartmentIds);
+  const pickDept = (id: string) => {
+    setMailbox("all");
+    setDeptPick(id);
+  };
+
   const userDefaultFrom = useMemo(
     () => ownAlias || pickDefaultFromAddress(activeAddresses, user),
     [activeAddresses, user, ownAlias],
@@ -252,11 +270,16 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
     else if (folder === "sentbyme") params.set("sentBy", "me");
     else if (folder === "trash") params.set("status", "trashed");
     if (mailbox !== "all") params.set("mailbox", mailbox);
+    else {
+      const addrs = tabMailboxAddresses(deptTab, deptView.tabs);
+      if (addrs) params.set("mailboxes", addrs.length ? addrs.join(",") : "__none__");
+    }
     if (labelFilter) params.set("label", labelFilter);
     const needle = debouncedQ.trim();
     if (needle) params.set("q", needle);
     return params.toString();
-  }, [folder, mailbox, labelFilter, debouncedQ]);
+  }, [folder, mailbox, deptTab, deptView.tabs, labelFilter, debouncedQ]);
+  const onOverview = usesThreadList && mailbox === "all" && deptTab === OVERVIEW_TAB;
 
   const [threads, setThreads] = useState<Thread[]>([]);
   const [threadsQuery, setThreadsQuery] = useState("");
@@ -470,6 +493,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
           />
         )}
 
+        <MobileDeptChips tabs={deptView.tabs} current={mailbox === "all" ? deptTab : ""} companyScope={deptView.companyScope} onSelect={pickDept} />
         <div className="chips" style={{ display: "flex", gap: 7, overflowX: "auto" }}>
           {folders.map(([f, label]) => (
             <button key={f} className={"chip" + (folder === f ? " on" : "")} onClick={() => setFolder(f)}>
@@ -500,8 +524,8 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
       </header>
 
       <div className="scroll hz-scroll" style={{ padding: "11px 12px" }}>
-        {listBusy && <Muted>{searching ? `Searching for “${q.trim()}”…` : "Loading…"}</Muted>}
-        {!listBusy && error && <Muted tone="error">Couldn't load mail. {error}</Muted>}
+        {!onOverview && listBusy && <Muted>{searching ? `Searching for “${q.trim()}”…` : "Loading…"}</Muted>}
+        {!onOverview && !listBusy && error && <Muted tone="error">Couldn't load mail. {error}</Muted>}
         {!listBusy && !error && folder === "drafts" && (
           <div className="empty">
             <div className="empty-t">No drafts here</div>
@@ -511,13 +535,14 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
         {folder === "autosent" && <OutboxList q={debouncedQ.trim()} />}
         {folder === "unassigned" && <MobileMailUnassigned q={debouncedQ} onOpen={setOpenId} />}
         {usesThreadList && <MobilePendingAcks onOpen={setOpenId} />}
-        {!listBusy && !error && usesThreadList && threads.length === 0 && (
+        {onOverview && <MobileDeptOverview tabs={deptView.tabs} now={Date.now()} error={deptView.summaryError} onOpen={pickDept} />}
+        {!onOverview && !listBusy && !error && usesThreadList && threads.length === 0 && (
           <div className="empty">
             <div className="empty-t">No messages</div>
             <div className="empty-s">{folder === "trash" ? "Trash is empty." : `Nothing in ${folder}.`}</div>
           </div>
         )}
-        {!listBusy && !error && usesThreadList && threads.length > 0 && (
+        {!onOverview && !listBusy && !error && usesThreadList && threads.length > 0 && (
           <>
             <MobileVirtualList
               items={threads}
@@ -585,6 +610,11 @@ function ThreadRow({ t, colorMap, onOpen }: { t: Thread; colorMap: Map<string, s
             </svg>
           )}
           {t.hasAttachment && <Paperclip role="img" aria-label="Has attachment" size={12} style={{ flex: "none", color: "var(--hz-c-ink-muted)" }} />}
+          {t.mailboxAddress && (
+            <span title={t.mailboxAddress} style={{ flex: "none", maxWidth: 90, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 10, color: "var(--hz-c-ink-muted)", background: "var(--hz-c-surface-dim, #f1f3ef)", borderRadius: 999, padding: "1px 7px" }}>
+              {mailboxChipLabel(t.mailboxAddress)}
+            </span>
+          )}
           <span className="money" style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", flex: "none", whiteSpace: "nowrap" }}>{fmtTime(t.lastMessageAt)}</span>
         </div>
         <div style={{ fontSize: 12.5, fontWeight: t.unread ? 700 : 500, color: "var(--hz-c-ink)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
