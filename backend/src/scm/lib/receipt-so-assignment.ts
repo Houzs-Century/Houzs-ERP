@@ -10,6 +10,10 @@
    - allocateReceipts: the same rule, pure, also used to ESTIMATE receipts that
      arrived before the table existed (routes/procurement-overview.ts).
 
+   A receipt serves only an order line of the same spec (owner 2026-12-18:
+   HC-PO-2612-060's PC151-14 / divan 10" bed was put against HC-SO-009778's
+   PC151-03 / divan 8" line); a side with no spec recorded matches any.
+
    An order line bought for its own customer (a PO line carries it) is not
    stock demand and is left out; a line already delivered before the receipt,
    or already given to an earlier receipt, is not open. */
@@ -17,10 +21,11 @@ import { scopeToCompanyId } from './companyScope';
 import { chunkIn, inList, paginateAll } from './paginate-all';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { SO_TERMINAL_STATES, SO_TERMINAL_STATES_PGREST } from '../shared/so-terminal-states';
+import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
 
-export interface StockReceipt { key: string; grnId: string; poItemId: string; itemCode: string; qty: number; receivedAt: string }
+export interface StockReceipt { key: string; grnId: string; poItemId: string; itemCode: string; variantKey: string; qty: number; receivedAt: string }
 export interface DemandLine {
-  soItemId: string; soDocNo: string; itemCode: string; soDate: string; needDate: string | null; qty: number;
+  soItemId: string; soDocNo: string; itemCode: string; variantKey: string; soDate: string; needDate: string | null; qty: number;
   delivered: Array<{ date: string; qty: number }>;
   assigned: number;
 }
@@ -30,8 +35,18 @@ export interface Assignment { key: string; grnId: string; poItemId: string; soIt
  *  due within this many days (or already overdue), not one due months away. */
 export const RECEIPT_HORIZON_DAYS = 60;
 
+/** The canonical spec key of a line, '' when no spec is recorded. */
+export function receiptVariantKey(itemGroup: unknown, variants: unknown): string {
+  return canonicalVariantKey(computeVariantKey(itemGroup == null ? null : String(itemGroup), (variants ?? null) as VariantAttrs | null));
+}
+
+/** Same spec, or a side with no spec recorded (legacy lines carry none). */
+export function sameSpec(a: string, b: string): boolean {
+  return a === '' || b === '' || a === b;
+}
+
 /** MRP's rule over receipts in date order: each takes the open order lines of
- *  its item that existed on its day and have a delivery date no further than
+ *  its item and spec that existed on its day and have a delivery date no further than
  *  the horizon, earliest delivery date first. An order with no delivery date
  *  gives no customer date and is not assigned. */
 export function allocateReceipts(receipts: StockReceipt[], demand: DemandLine[]): Assignment[] {
@@ -45,6 +60,7 @@ export function allocateReceipts(receipts: StockReceipt[], demand: DemandLine[])
     let left = r.qty;
     for (const d of byItem.get(r.itemCode) ?? []) {
       if (left <= 0) break;
+      if (!sameSpec(r.variantKey, d.variantKey)) continue;
       if (d.soDate > r.receivedAt || !d.needDate || d.needDate > plus(r.receivedAt, RECEIPT_HORIZON_DAYS)) continue;
       const shipped = d.delivered.filter((x) => x.date < r.receivedAt).reduce((a, x) => a + x.qty, 0);
       const open = d.qty - shipped - (taken.get(d.soItemId) ?? 0);
@@ -70,7 +86,7 @@ export async function loadStockDemand(sb: any, companyId: number, itemCodes: str
   if (!itemCodes.length) return [];
   const terminal = history ? inList(['CANCELLED', 'DRAFT']) : SO_TERMINAL_STATES_PGREST;
   const lines = await chunkIn<Row>(itemCodes, (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_order_items')
-    .select('id, doc_no, item_code, qty, so:mfg_sales_orders!inner(status, so_date, customer_delivery_date, amended_delivery_date), dos:delivery_order_items(qty, do:delivery_orders(status, do_date))')
+    .select('id, doc_no, item_code, item_group, variants, qty, so:mfg_sales_orders!inner(status, so_date, customer_delivery_date, amended_delivery_date), dos:delivery_order_items(qty, do:delivery_orders(status, do_date))')
     .filter('item_code', 'in', inList(b)).eq('cancelled', false).not('so.status', 'in', terminal).lte('so.so_date', asOf), companyId).order('id').range(f, t));
   if (lines.error) throw new Error(`order lines: ${lines.error.message}`);
   const soOf = (r: Row) => (Array.isArray(r.so) ? r.so[0] : r.so) as Row | null;
@@ -104,7 +120,7 @@ export async function loadStockDemand(sb: any, companyId: number, itemCodes: str
     const dos = deliveredOf.get(String(r.id)) ?? [];
     const delivered = dos.length || !closed.has(String(so.status)) ? dos : [{ date: needDate ?? (day(so.so_date) as string), qty: num(r.qty) }];
     return {
-      soItemId: String(r.id), soDocNo: String(r.doc_no), itemCode: String(r.item_code), soDate: day(so.so_date) as string,
+      soItemId: String(r.id), soDocNo: String(r.doc_no), itemCode: String(r.item_code), variantKey: receiptVariantKey(r.item_group, r.variants), soDate: day(so.so_date) as string,
       needDate, qty: num(r.qty), delivered, assigned: assignedOf.get(String(r.id)) ?? 0,
     };
   });
@@ -114,7 +130,7 @@ export async function loadStockDemand(sb: any, companyId: number, itemCodes: str
 export async function recordReceiptAssignments(sb: any, grnId: string, companyId: number): Promise<number> {
   const { data: grn, error: gErr } = await scopeToCompanyId(sb.from('grns').select('id, received_at').eq('id', grnId), companyId).maybeSingle();
   if (gErr || !grn) throw new Error(`goods receipt: ${gErr?.message ?? 'not found'}`);
-  const { data: items, error: iErr } = await scopeToCompanyId(sb.from('grn_items').select('purchase_order_item_id, item_code, qty_accepted').eq('grn_id', grnId), companyId);
+  const { data: items, error: iErr } = await scopeToCompanyId(sb.from('grn_items').select('purchase_order_item_id, item_code, item_group, variants, qty_accepted').eq('grn_id', grnId), companyId);
   if (iErr) throw new Error(`goods receipt lines: ${iErr.message}`);
   const poItemIds = [...new Set(((items ?? []) as Row[]).map((r) => r.purchase_order_item_id).filter(Boolean).map(String))];
   if (!poItemIds.length) return 0;
@@ -124,7 +140,7 @@ export async function recordReceiptAssignments(sb: any, grnId: string, companyId
   const receivedAt = day(grn.received_at) as string;
   const receipts: StockReceipt[] = ((items ?? []) as Row[])
     .filter((r) => r.purchase_order_item_id && stockPo.has(String(r.purchase_order_item_id)) && r.item_code && num(r.qty_accepted) > 0)
-    .map((r) => ({ key: `${grnId}|${String(r.purchase_order_item_id)}`, grnId, poItemId: String(r.purchase_order_item_id), itemCode: String(r.item_code), qty: num(r.qty_accepted), receivedAt }));
+    .map((r) => ({ key: `${grnId}|${String(r.purchase_order_item_id)}`, grnId, poItemId: String(r.purchase_order_item_id), itemCode: String(r.item_code), variantKey: receiptVariantKey(r.item_group, r.variants), qty: num(r.qty_accepted), receivedAt }));
   if (!receipts.length) return 0;
   const demand = await loadStockDemand(sb, companyId, [...new Set(receipts.map((r) => r.itemCode))], receivedAt, false);
   const rows = allocateReceipts(receipts, demand).map((a) => ({
