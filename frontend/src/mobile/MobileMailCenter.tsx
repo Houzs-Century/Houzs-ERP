@@ -428,7 +428,7 @@ export function MobileMailCenter({ onBack }: { onBack?: () => void }) {
   }
 
   return (
-    <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", position: "relative", background: "var(--app-bg)" }}>
+    <div className="hz-m hz-mail" style={{ display: "flex", flexDirection: "column", height: "100%", position: "relative", background: "var(--app-bg)" }}>
       <header className="hdr">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 9 }}>
           {onBack ? (

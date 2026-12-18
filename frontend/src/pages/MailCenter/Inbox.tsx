@@ -70,6 +70,7 @@ import {
   setDensity,
   setReadingPane,
   setCategoryTabs,
+  setLayout,
 } from "./mail-prefs";
 import {
   Mail,
@@ -102,6 +103,8 @@ import {
   Rows3,
   Rows4,
   PanelRight,
+  PanelLeft,
+  Columns2,
   Square,
   Paperclip,
 } from "lucide-react";
@@ -819,6 +822,11 @@ export function MailInbox() {
   const local = useLocalMail();
   const prefs = useMailPrefs();
   const splitView = prefs.readingPane === "split";
+  const twoCol = prefs.layout === "two";
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  useEffect(() => {
+    if (!twoCol) setFoldersOpen(false);
+  }, [twoCol]);
   const [category, setCategory] = useState<MailCategory>("all");
   const isAdmin = can("mail_center.manage");
 
@@ -1278,7 +1286,7 @@ export function MailInbox() {
   const allVisibleSelected = interactiveVisible.length > 0 && selectedCount >= interactiveVisible.length;
 
   return (
-    <div className="space-y-4">
+    <div className="hz-mail space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Mail className="h-6 w-6 text-accent" />
@@ -1299,6 +1307,35 @@ export function MailInbox() {
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             Refresh
           </button>
+          {twoCol && (
+            <>
+              <button
+                onClick={() => setFoldersOpen((v) => !v)}
+                title="Folders and mailboxes"
+                aria-expanded={foldersOpen}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-ink-secondary hover:text-ink"
+              >
+                <PanelLeft className="h-4 w-4" />
+                Folders
+              </button>
+              <button
+                onClick={() => {
+                  setResumeDraft(null);
+                  setComposeOpen(true);
+                }}
+                disabled={composeDisabled}
+                title={
+                  composeDisabled
+                    ? "No mailbox assigned — ask an admin to assign an address"
+                    : "Write a new email"
+                }
+                className="inline-flex items-center gap-1.5 rounded-md border border-primary bg-primary px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-primary-ink disabled:opacity-50"
+              >
+                <PenSquare className="h-4 w-4" />
+                New email
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1333,32 +1370,48 @@ export function MailInbox() {
 
       <div
         className={cn(
-          "grid grid-cols-1 gap-4 md:grid-cols-[210px_minmax(0,1fr)]",
-          splitView && "lg:grid-cols-[230px_minmax(360px,400px)_minmax(0,1fr)]",
+          "grid grid-cols-1 gap-4",
+          !twoCol && "md:grid-cols-[210px_minmax(0,1fr)]",
+          !twoCol && splitView && "lg:grid-cols-[230px_minmax(360px,400px)_minmax(0,1fr)]",
+          twoCol && splitView && "lg:grid-cols-[minmax(360px,460px)_minmax(0,1fr)]",
         )}
       >
-        <aside className="space-y-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5.5rem)] md:self-start md:overflow-y-auto md:overscroll-contain md:pr-1">
-          <button
-            onClick={() => {
-              setResumeDraft(null);
-              setComposeOpen(true);
-            }}
-            disabled={composeDisabled}
-            title={
-              composeDisabled
-                ? "No mailbox assigned — ask an admin to assign an address"
-                : "Write a new email"
-            }
-            className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-primary bg-primary py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-ink disabled:opacity-50"
-          >
-            <PenSquare className="h-4 w-4" />
-            New email
-          </button>
-          {composeDisabled && (
-            <p className="text-[11px] leading-snug text-ink-muted">
-              No mailbox assigned yet — "New email" unlocks once an admin assigns
-              you an address.
-            </p>
+        <aside
+          className={cn(
+            "space-y-3",
+            twoCol
+              ? cn(
+                  "fixed inset-y-0 left-0 z-50 w-72 overflow-y-auto border-r border-border bg-surface p-3 shadow-xl transition-transform duration-200 lg:w-80",
+                  foldersOpen ? "translate-x-0" : "-translate-x-full",
+                )
+              : "md:sticky md:top-16 md:max-h-[calc(100dvh-5.5rem)] md:self-start md:overflow-y-auto md:overscroll-contain md:pr-1",
+          )}
+        >
+          {!twoCol && (
+            <>
+              <button
+                onClick={() => {
+                  setResumeDraft(null);
+                  setComposeOpen(true);
+                }}
+                disabled={composeDisabled}
+                title={
+                  composeDisabled
+                    ? "No mailbox assigned — ask an admin to assign an address"
+                    : "Write a new email"
+                }
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-primary bg-primary py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-ink disabled:opacity-50"
+              >
+                <PenSquare className="h-4 w-4" />
+                New email
+              </button>
+              {composeDisabled && (
+                <p className="text-[11px] leading-snug text-ink-muted">
+                  No mailbox assigned yet — "New email" unlocks once an admin assigns
+                  you an address.
+                </p>
+              )}
+            </>
           )}
 
           <MyMailboxNav
@@ -1492,6 +1545,13 @@ export function MailInbox() {
           </div>
           <VisibilityPanel />
         </aside>
+        {twoCol && foldersOpen && (
+          <div
+            className="fixed inset-0 z-40 bg-black/30"
+            onClick={() => setFoldersOpen(false)}
+            aria-hidden="true"
+          />
+        )}
 
         {folder === "autosent" ? (
           <div className={cn("min-w-0", splitView && "lg:col-span-2")}>
@@ -1503,7 +1563,7 @@ export function MailInbox() {
           </div>
         ) : (
           <>
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
           {folder !== "drafts" && (
             <DeptTabStrip tabs={deptView.tabs} current={shownTab} companyScope={deptView.companyScope} onSelect={openDeptTab} />
           )}
@@ -1599,7 +1659,7 @@ export function MailInbox() {
         {splitView && (
           <div className="hidden min-w-0 lg:sticky lg:top-16 lg:block lg:max-h-[calc(100dvh-5.5rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain">
             {selectedId ? (
-              <div className="min-w-0 rounded-xl border border-border bg-surface p-4">
+              <div className="min-w-0 rounded-2xl border border-border bg-surface p-4 shadow-sm">
                 <MailThread key={selectedId} id={selectedId} embedded />
               </div>
             ) : (
@@ -2110,6 +2170,11 @@ function ViewSettingsMenu({ prefs }: { prefs: MailViewPrefs }) {
           <div className="mb-3 grid grid-cols-2 gap-1">
             <SegButton icon={Rows4} label="Compact" active={prefs.density === "compact"} onClick={() => setDensity("compact")} />
             <SegButton icon={Rows3} label="Comfortable" active={prefs.density === "comfortable"} onClick={() => setDensity("comfortable")} />
+          </div>
+          <p className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70">Layout</p>
+          <div className="mb-3 grid grid-cols-2 gap-1">
+            <SegButton icon={PanelLeft} label="Three columns" active={prefs.layout === "three"} onClick={() => setLayout("three")} />
+            <SegButton icon={Columns2} label="Two columns" active={prefs.layout === "two"} onClick={() => setLayout("two")} />
           </div>
           <p className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70">Reading pane</p>
           <div className="mb-3 grid grid-cols-2 gap-1">
