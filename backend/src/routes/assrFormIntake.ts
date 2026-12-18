@@ -10,6 +10,7 @@ import { summariseReadiness } from "../scm/lib/so-readiness";
 import { soStreetTail, soTownLines } from "../services/autocount-address-fit";
 import { caseAddressFourLines } from "../scm/shared/assr-case-address";
 import { reopenedLegSets } from "../scm/shared/assr-leg-reopen";
+import { CHANGE_GATE_MAX_SKIP_SECONDS, readChangeCounter } from "../scm/lib/scm-change-gate";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -325,6 +326,17 @@ function sheetDetailStatus(
   return undefined;
 }
 
+const STATUS_EXPORT_TABLES = ["assr_cases", "assr_case_address", "assr_items"] as const;
+
+/** The sheet's status export as last built while the ASSR tables' change counter stood at the one in `key`; built and kept otherwise. A null key always builds (Supabase egress, 18 Dec 2026). */
+export async function keptOrBuilt(kv: KVNamespace | undefined, key: string | null, build: () => Promise<string>): Promise<string> {
+  const kept = kv && key ? await kv.get(key).catch(() => null) : null;
+  if (kept != null) return kept;
+  const body = await build();
+  if (kv && key) await kv.put(key, body, { expirationTtl: CHANGE_GATE_MAX_SKIP_SECONDS }).catch(() => undefined);
+  return body;
+}
+
 app.get("/status-export", async (c) => {
   const keyCompanyCode = intakeKeyCompanyCode(c);
   if (!keyCompanyCode) {
@@ -346,70 +358,75 @@ app.get("/status-export", async (c) => {
   }
   const coSql = keyCo.id != null ? ` AND company_id = ${keyCo.id}` : "";
 
-  const rows = await c.env.DB.prepare(
-    `SELECT assr_no, doc_no, ref_no, complained_date, stage, sub_status, inspection_by, pickup_by, delivery_by, completion_date, closed_at,
-            customer_name, phone, location, sales_agent, po_no, complaint_issue,
-            addr1, addr2, addr3, addr4, ca.postcode, ca.city, ca.state,
-            (SELECT group_concat(i.item_code, ', ')
-               FROM assr_items i
-              WHERE i.assr_id = assr_cases.id
-                AND i.item_code IS NOT NULL AND i.item_code != '') as items_codes
-       FROM assr_cases LEFT JOIN assr_case_address ca ON ca.assr_id = assr_cases.id
-      WHERE archived_at IS NULL${coSql}`
-  ).all<{
-    assr_no: string;
-    doc_no: string | null;
-    ref_no: string | null;
-    complained_date: string | null;
-    stage: string;
-    sub_status: string | null;
-    inspection_by: string | null;
-    pickup_by: string | null;
-    delivery_by: string | null;
-    completion_date: string | null;
-    closed_at: string | null;
-    customer_name: string | null;
-    phone: string | null;
-    location: string | null;
-    sales_agent: string | null;
-    po_no: string | null;
-    complaint_issue: string | null;
-    addr1: string | null;
-    addr2: string | null;
-    addr3: string | null;
-    addr4: string | null;
-    postcode: string | null;
-    city: string | null;
-    state: string | null;
-    items_codes: string | null;
-  }>();
+  const counter = await readChangeCounter(c.env, "public", STATUS_EXPORT_TABLES);
+  const key = counter === null ? null : `assr-status-export:v1:${keyCo.id ?? "all"}:${counter}`;
+  const body = await keptOrBuilt(c.env.SESSION_CACHE, key, async () => {
+    const rows = await c.env.DB.prepare(
+      `SELECT assr_no, doc_no, ref_no, complained_date, stage, sub_status, inspection_by, pickup_by, delivery_by, completion_date, closed_at,
+              customer_name, phone, location, sales_agent, po_no, complaint_issue,
+              addr1, addr2, addr3, addr4, ca.postcode, ca.city, ca.state,
+              (SELECT group_concat(i.item_code, ', ')
+                 FROM assr_items i
+                WHERE i.assr_id = assr_cases.id
+                  AND i.item_code IS NOT NULL AND i.item_code != '') as items_codes
+         FROM assr_cases LEFT JOIN assr_case_address ca ON ca.assr_id = assr_cases.id
+        WHERE archived_at IS NULL${coSql}`
+    ).all<{
+      assr_no: string;
+      doc_no: string | null;
+      ref_no: string | null;
+      complained_date: string | null;
+      stage: string;
+      sub_status: string | null;
+      inspection_by: string | null;
+      pickup_by: string | null;
+      delivery_by: string | null;
+      completion_date: string | null;
+      closed_at: string | null;
+      customer_name: string | null;
+      phone: string | null;
+      location: string | null;
+      sales_agent: string | null;
+      po_no: string | null;
+      complaint_issue: string | null;
+      addr1: string | null;
+      addr2: string | null;
+      addr3: string | null;
+      addr4: string | null;
+      postcode: string | null;
+      city: string | null;
+      state: string | null;
+      items_codes: string | null;
+    }>();
 
-  // Address 1-4 in the SO's shape: lines, "<postcode> <city>", state (owner 2026-11-17).
-  const cases = (rows.results ?? []).map((r) => ({ r, a: caseAddressFourLines(r) })).map(({ r, a }) => ({
-    assr_no: r.assr_no,
-    so_no: r.doc_no,
-    ref_no: r.ref_no,
-    complained_date: r.complained_date,
-    status:
-      sheetDetailStatus(r.stage, r.sub_status, r.inspection_by, r.pickup_by, r.delivery_by) ??
-      ASSR_SHEET_STATUS[r.stage] ??
-      r.stage.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()),
-    completed_date: r.completion_date ?? r.closed_at ?? null,
-    customer_name: r.customer_name,
-    phone: r.phone,
-    location: r.location,
-    sales_agent: r.sales_agent,
-    po_no: r.po_no,
-    complaint_issue: r.complaint_issue,
-    addr1: a[0],
-    addr2: a[1],
-    addr3: a[2],
-    addr4: a[3],
-    item_codes: r.items_codes,
-    item_code: r.items_codes,
-  }));
+    // Address 1-4 in the SO's shape: lines, "<postcode> <city>", state (owner 2026-11-17).
+    const cases = (rows.results ?? []).map((r) => ({ r, a: caseAddressFourLines(r) })).map(({ r, a }) => ({
+      assr_no: r.assr_no,
+      so_no: r.doc_no,
+      ref_no: r.ref_no,
+      complained_date: r.complained_date,
+      status:
+        sheetDetailStatus(r.stage, r.sub_status, r.inspection_by, r.pickup_by, r.delivery_by) ??
+        ASSR_SHEET_STATUS[r.stage] ??
+        r.stage.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()),
+      completed_date: r.completion_date ?? r.closed_at ?? null,
+      customer_name: r.customer_name,
+      phone: r.phone,
+      location: r.location,
+      sales_agent: r.sales_agent,
+      po_no: r.po_no,
+      complaint_issue: r.complaint_issue,
+      addr1: a[0],
+      addr2: a[1],
+      addr3: a[2],
+      addr4: a[3],
+      item_codes: r.items_codes,
+      item_code: r.items_codes,
+    }));
 
-  return c.json({ count: cases.length, cases });
+    return JSON.stringify({ count: cases.length, cases });
+  });
+  return c.body(body, 200, { "Content-Type": "application/json" });
 });
 
 
