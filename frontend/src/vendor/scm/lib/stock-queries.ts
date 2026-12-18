@@ -487,6 +487,35 @@ export function useCancelStockTransfer() {
   });
 }
 
+export type TransferReopenShortage = { itemCode: string; variantKey: string; batchNo: string | null; requested: number; available: number };
+
+/** PATCH /stock-transfers/:id/reopen. A refusal throws with the server's JSON in `body`; read it with transferReopenRefusal. */
+export function useReopenStockTransfer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      authedFetch<{ transfer: { id: string; status: string }; rackErrors?: string[] }>(`/stock-transfers/${id}/reopen`, {
+        method: 'PATCH', body: JSON.stringify({ reason }),
+      }),
+    onSuccess: (_data, { id }) => {
+      void qc.invalidateQueries({ queryKey: ['stock-transfers'] });
+      void qc.invalidateQueries({ queryKey: ['stock-transfers', id] });
+      void qc.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
+/** The stock the sending warehouse is missing, when the server refused a reopen for it; null for any other failure. */
+export function transferReopenRefusal(err: unknown): { warehouse: string; shortages: TransferReopenShortage[] } | null {
+  const raw = (err as { body?: unknown } | null)?.body;
+  if (typeof raw !== 'string') return null;
+  try {
+    const j = JSON.parse(raw) as { error?: string; warehouse?: string; shortages?: TransferReopenShortage[] };
+    if (j.error !== 'insufficient_stock' || !Array.isArray(j.shortages)) return null;
+    return { warehouse: j.warehouse ?? 'The sending warehouse', shortages: j.shortages };
+  } catch { return null; }
+}
+
 export function useDeleteStockTransfer() {
   const qc = useQueryClient();
   return useMutation({

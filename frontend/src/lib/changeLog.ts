@@ -117,6 +117,7 @@ const CL_ACTION_LABEL: Record<string, string> = {
   DELETE_PAYMENT: "Removed a payment",
   POST: "Posted",
   CANCEL: "Cancelled",
+  REOPEN: "Reopened",
   REVERSE: "Reversed",
   DELETE: "Deleted",
   SEND: "Sent to the supplier",

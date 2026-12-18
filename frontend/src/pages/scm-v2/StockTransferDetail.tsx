@@ -3,9 +3,10 @@ import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { LazySlot } from '../../components/LazySlot';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
-import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2, PackageCheck } from 'lucide-react';
+import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2, PackageCheck, RotateCcw } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { StockTransferPodSection } from './StockTransferPodSection';
+import { useReopenTransferFlow } from './StockTransferReopen';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -209,6 +210,7 @@ export const StockTransferDetail = () => {
 
   const detail = useStockTransferDetail(id ?? null);
   const cancel = useCancelStockTransfer();
+  const reopenFlow = useReopenTransferFlow(detail.data, () => { void detail.refetch(); });
   const updateNotes = useUpdateStockTransferNotes();
   const acknowledge = useAcknowledgeStockTransfer();
   const { user } = useAuth();
@@ -431,6 +433,11 @@ export const StockTransferDetail = () => {
               {isPosted && !editing && (
                 <Button variant="ghost" size="md" onClick={onCancel} disabled={cancel.isPending}>
                   <Ban {...ICON} /> {cancel.isPending ? 'Cancelling…' : 'Cancel'}
+                </Button>
+              )}
+              {status === 'CANCELLED' && !detail.data.stockNotBack && !editing && (
+                <Button variant="ghost" size="md" onClick={() => { void reopenFlow.start(); }} disabled={reopenFlow.pending}>
+                  <RotateCcw {...ICON} /> {reopenFlow.pending ? 'Reopening…' : 'Reopen'}
                 </Button>
               )}
               {status === 'CANCELLED' && detail.data.stockNotBack && (
