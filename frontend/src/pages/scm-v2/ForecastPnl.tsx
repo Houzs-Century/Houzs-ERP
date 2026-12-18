@@ -31,6 +31,15 @@
 // by department, typed over on its own. `fbasis` in the address names the view,
 // as `dbasis` does on the Department P&L; `fdept` the Performance department.
 //
+// Worked out by itself (owner 2026-12-18: 我希望他是自动算的, every rule
+// confirmed, then 做): from this month on, a month the server works out shows
+// its figures in grey italics under what is typed (vendor/shared/forecast-auto.ts,
+// the server's copy byte for byte): the sales from the orders, part by part in
+// "How sales are worked out" above the grid, every other line from the last 3
+// finished months. New orders, the deposit % and the no-delivery-date % are
+// typed over there like any line; Auto on a month's head switches it off (a
+// month typed by hand before this reads off).
+//
 // In the owner's Claude Design (batch 6 §5.10, step 15), inside the report
 // shell: the months it covers as the grey line; the bar — Add month (the six
 // after the last, or Other…), "A new month inherits the % of the month
@@ -49,9 +58,10 @@ import {
   OTHER_SUPPLIER, inheritMonth, inheritSuppliers, isAmountCell, isPurchaseAccount, isSalesAccount, monthFigures, nextMonth, sortedMonths,
   type ForecastAccount, type ForecastBlockKey, type ForecastCell, type ForecastFigures, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines,
 } from '../../vendor/shared/forecast-pnl';
+import { NO_DRIVERS, effectiveForecast, salesTyped, type AutoRevenueMonth, type DriverGrid, type ForecastDrivers } from '../../vendor/shared/forecast-auto';
 import { forecastBlocks, type ForecastBlock as Block, type ForecastRow as Row } from './forecastRows';
 import { AMOUNT_COLUMN, type ReportSheet, type SheetRow } from '../../vendor/scm/lib/report-sheet';
-import { useForecast, useSaveForecast, type ForecastSupplier } from '../../vendor/scm/lib/forecast-queries';
+import { useForecast, useSaveForecast, type ForecastSave, type ForecastSupplier } from '../../vendor/scm/lib/forecast-queries';
 import { useBooksToast } from './books/BooksToast';
 import { ReportExports, ReportHeaderActions, ReportMessage, Segmented, useReportSubtitle } from './reports/reportParts';
 import { ForecastPerformance } from './ForecastPerformance';
@@ -79,7 +89,7 @@ export const monthsToAdd = (last: string | undefined, today: string): string[] =
 const OTHER = 'other';
 
 
-const AmountBox = ({ valueSen, impliedSen, onCommit, label, cellKey }: { valueSen: number | null; impliedSen: number | null; onCommit: (sen: number | null) => void; label: string; cellKey: string }) => {
+const AmountBox = ({ valueSen, impliedSen, onCommit, label, cellKey, auto }: { valueSen: number | null; impliedSen: number | null; onCommit: (sen: number | null) => void; label: string; cellKey: string; auto: boolean }) => {
   const [draft, setDraft] = useState(fmtMoneyAtRest(valueSen));
   const [focused, setFocused] = useState(false);
   useEffect(() => { if (!focused) setDraft(fmtMoneyAtRest(valueSen)); }, [valueSen, focused]);
@@ -94,7 +104,7 @@ const AmountBox = ({ valueSen, impliedSen, onCommit, label, cellKey }: { valueSe
   };
   return (
     <input
-      type="text" inputMode="decimal" className={`${f.box} ${valueSen != null ? f.boxTyped : ''}`} value={draft} data-cell={cellKey} aria-label={label}
+      type="text" inputMode="decimal" className={`${f.box} ${valueSen != null ? f.boxTyped : auto ? f.autoBox : ''}`} value={draft} data-cell={cellKey} aria-label={label}
       placeholder={impliedSen == null ? '' : fmtMoneyAtRest(impliedSen)}
       onFocus={() => { setFocused(true); setDraft(valueSen == null ? '' : (valueSen / 100).toFixed(2)); }}
       onChange={(e) => setDraft(e.target.value)}
@@ -104,7 +114,7 @@ const AmountBox = ({ valueSen, impliedSen, onCommit, label, cellKey }: { valueSe
   );
 };
 
-const PercentBox = ({ bp, impliedBp, onCommit, label, cellKey, title }: { bp: number | null; impliedBp: number | null; onCommit: (bp: number | null) => void; label: string; cellKey: string; title?: string }) => {
+const PercentBox = ({ bp, impliedBp, onCommit, label, cellKey, title, auto }: { bp: number | null; impliedBp: number | null; onCommit: (bp: number | null) => void; label: string; cellKey: string; title?: string; auto: boolean }) => {
   const [draft, setDraft] = useState(bp == null ? '' : fmtBp(bp));
   const [focused, setFocused] = useState(false);
   useEffect(() => { if (!focused) setDraft(bp == null ? '' : fmtBp(bp)); }, [bp, focused]);
@@ -119,7 +129,7 @@ const PercentBox = ({ bp, impliedBp, onCommit, label, cellKey, title }: { bp: nu
   };
   return (
     <input
-      type="text" inputMode="decimal" className={`${f.box} ${f.pctBox} ${bp != null ? f.boxTyped : ''}`} value={draft} data-cell={cellKey} aria-label={label} title={title}
+      type="text" inputMode="decimal" className={`${f.box} ${f.pctBox} ${bp != null ? f.boxTyped : auto ? f.autoBox : ''}`} value={draft} data-cell={cellKey} aria-label={label} title={title}
       placeholder={impliedBp == null ? '' : fmtBp(impliedBp)}
       onFocus={() => setFocused(true)}
       onChange={(e) => setDraft(e.target.value)}
@@ -152,9 +162,29 @@ export function refusalOf(e: unknown): { cell: string | null; message: string } 
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : x));
-const sameGrid = (a: ForecastGrid | SupplierGrid, b: ForecastGrid | SupplierGrid): boolean => canon(a) === canon(b);
+const sameGrid = (a: ForecastGrid | SupplierGrid | DriverGrid | Record<string, boolean>, b: ForecastGrid | SupplierGrid | DriverGrid | Record<string, boolean>): boolean => canon(a) === canon(b);
+const own = <T,>(o: Readonly<Record<string, T>>, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const hasAnyCell = (g: ForecastGrid, s: SupplierGrid): boolean =>
   Object.values(g).some((lines) => Object.keys(lines).length > 0) || Object.values(s).some((byAccount) => Object.keys(byAccount).length > 0);
+
+/** The typed drivers with one set or cleared; a month left with none goes. */
+export function withDriver(g: DriverGrid, m: string, key: keyof ForecastDrivers, value: number | null): DriverGrid {
+  const month: ForecastDrivers = { newOrdersSen: null, depositBp: null, undatedBp: null, ...(own(g, m) ? g[m] : {}), [key]: value };
+  const next: DriverGrid = { ...g };
+  if (month.newOrdersSen === null && month.depositBp === null && month.undatedBp === null) delete next[m]; else next[m] = month;
+  return next;
+}
+
+/** What Save sends: every month with something typed (a line, a supplier, a driver) or switched off, each with its switch. */
+export function forecastToSave(grid: ForecastGrid, sup: SupplierGrid, drivers: DriverGrid, autoFill: Readonly<Record<string, boolean>>): ForecastSave {
+  const sent = [...new Set([...Object.keys(grid), ...Object.keys(sup), ...Object.keys(drivers), ...Object.keys(autoFill).filter((m) => autoFill[m] === false)])].sort();
+  return {
+    months: Object.fromEntries(sent.map((m) => [m, own(grid, m) ? grid[m]! : {}])),
+    suppliers: sup,
+    drivers,
+    autoFill: Object.fromEntries(sent.map((m) => [m, autoFill[m] !== false])),
+  };
+}
 
 /** A month's supplier figures with one cell set or cleared; an account or a month left empty goes. */
 export function withSupplierCell(g: SupplierGrid, m: string, code: string, id: string, cell: ForecastCell | null): SupplierGrid {
@@ -194,12 +224,21 @@ export const ForecastPnl = () => (
   </ReportShell>
 );
 
-const NOTE = 'Sales lines take an amount; every other line takes a % of that month’s sales — a purchase line, of its own group’s sales — or an amount. '
+const NOTE = 'From this month on, every month is worked out by itself, in grey italics: its sales from the orders (How sales are worked out, above), '
+  + 'the cost of goods, commission and merchandise at their share of the sales over the last 3 finished months, every other line at its 3-month average. '
+  + 'Whatever is typed wins, a line or a driver; untick Auto on a month to keep it to what is typed. '
+  + 'Sales lines take an amount; every other line takes a % of that month’s sales — a purchase line, of its own group’s sales — or an amount. '
   + 'Type in either box: the one you typed is kept and the other shows what it implies, in grey. '
   + 'A purchase line can be split by supplier (▸): each supplier takes RM or % like the line, and while any supplier has a figure that month the line is their sum. '
   + 'Subtotals, gross profit, profit before tax and net profit follow the P&L’s layout. '
   + 'Nothing here posts to the books.';
 const SUM_TITLE = 'The sum of its suppliers this month. Clear the suppliers to type the line itself.';
+const NEW_ORDERS_TITLE = {
+  performance: "The month's new orders: the Performance view's sales (the fairs' forecasts, or what is typed there). Type to replace.",
+  average: "The month's new orders: the average of the last 3 finished months' orders. Type to replace.",
+} as const;
+const TYPED_SALES_TITLE = 'The sales typed on the lines below stand for this month.';
+const AUTO_TITLE = 'Worked out by itself under what is typed. Untick to keep the month to what is typed.';
 
 export type ForecastBasis = 'actual' | 'performance';
 /** The address names the view: `fbasis=performance`, else Actual. Performance only for a company that sells at fairs. */
@@ -223,6 +262,10 @@ function ForecastGridPage() {
   const [saved, setSaved] = useState<ForecastGrid | null>(null);
   const [sup, setSup] = useState<SupplierGrid>({});
   const [savedSup, setSavedSup] = useState<SupplierGrid>({});
+  const [drivers, setDrivers] = useState<DriverGrid>({});
+  const [savedDrivers, setSavedDrivers] = useState<DriverGrid>({});
+  const [autoFill, setAutoFill] = useState<Record<string, boolean>>({});
+  const [savedAutoFill, setSavedAutoFill] = useState<Record<string, boolean>>({});
   const [hideEmpty, setHideEmpty] = useState(true);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [openLines, setOpenLines] = useState<Record<string, boolean>>({});
@@ -243,33 +286,45 @@ function ForecastGridPage() {
 
   useEffect(() => {
     if (!q.data) return;
-    if (grid && saved && (!sameGrid(grid, saved) || !sameGrid(sup, savedSup))) return;
+    if (grid && saved && (!sameGrid(grid, saved) || !sameGrid(sup, savedSup) || !sameGrid(drivers, savedDrivers) || !sameGrid(autoFill, savedAutoFill))) return;
     const serverSup = q.data.suppliers ?? {};
+    const serverDrivers = q.data.drivers ?? {};
+    const serverAuto = q.data.autoFill ?? {};
     setGrid(q.data.months);
     setSaved(q.data.months);
     setSup(serverSup);
     setSavedSup(serverSup);
-    setHideEmpty(hasAnyCell(q.data.months, serverSup));
+    setDrivers(serverDrivers);
+    setSavedDrivers(serverDrivers);
+    setAutoFill(serverAuto);
+    setSavedAutoFill(serverAuto);
+    setHideEmpty(hasAnyCell(q.data.months, serverSup) || q.data.auto?.ok === true);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the server's grid is adopted only when nothing typed stands in the way; grid/saved/sup are the guard, not a trigger
   }, [q.data]);
 
   const accounts = useMemo(() => q.data?.accounts ?? [], [q.data]);
+  const inputs = q.data?.auto?.ok === true ? q.data.auto.inputs : null;
+  const horizon = useMemo(() => new Set(inputs?.horizon ?? []), [inputs]);
+  const counted = useMemo(() => effectiveForecast(grid ?? {}, autoFill, drivers, inputs, accounts), [grid, autoFill, drivers, inputs, accounts]);
+  const autoMonths = useMemo(() => new Set(counted.autoMonths), [counted]);
+  const revenueOf = (m: string): AutoRevenueMonth | null => (autoMonths.has(m) ? counted.revenue?.months.find((x) => x.month === m) ?? null : null);
   const blocks = useMemo<Block[]>(() => forecastBlocks(accounts, q.data?.layout.blocks ?? {}, companyId), [accounts, q.data, companyId]);
 
-  const months = useMemo(() => (grid ? sortedMonths(grid) : []), [grid]);
+  const months = useMemo(() => (grid ? [...new Set([...sortedMonths(grid), ...Object.keys(sup), ...horizon])].sort() : []), [grid, sup, horizon]);
   const lastMonth = months.length > 0 ? months[months.length - 1] : undefined;
   const firstMonth = months.length > 0 ? months[0] : undefined;
   const choices = monthsToAdd(lastMonth, mytMonth());
   const picked = pick && (pick === OTHER || choices.includes(pick)) ? pick : (choices[0] ?? '');
   const addTarget = picked === OTHER ? otherMonth : picked;
   const supOf = (m: string): Partial<SupplierLines> => (Object.prototype.hasOwnProperty.call(sup, m) ? sup[m]! : {});
-  const figures = useMemo<Record<string, ForecastFigures | undefined>>(() => Object.fromEntries(months.map((m) => [m, monthFigures(grid?.[m] ?? {}, Object.prototype.hasOwnProperty.call(sup, m) ? sup[m]! : {}, accounts)])), [months, grid, sup, accounts]);
+  const figures = useMemo<Record<string, ForecastFigures | undefined>>(() => Object.fromEntries(months.map((m) => [m, monthFigures(own(counted.grid, m) ? counted.grid[m]! : {}, own(sup, m) ? sup[m]! : {}, accounts)])), [months, counted, sup, accounts]);
   const lineOf = (m: string, code: string) => figures[m]?.lines.find((l) => l.code === code);
   const amountOf = (m: string, codes: string[]): number => codes.reduce((s, c) => s + (lineOf(m, c)?.amountSen ?? 0), 0);
   const cellOf = (m: string, code: string): ForecastCell | null => {
     const lines: ForecastLines | undefined = grid?.[m];
     return lines && Object.prototype.hasOwnProperty.call(lines, code) ? lines[code]! : null;
   };
+  const autoHas = (m: string, code: string): boolean => autoMonths.has(m) && cellOf(m, code) == null && own(counted.grid[m] ?? {}, code);
   const supplierCellOf = (m: string, code: string, id: string): ForecastCell | null => {
     const cells: Partial<Record<string, ForecastCell>> = supOf(m)[code] ?? {};
     return cells[id] ?? null;
@@ -279,14 +334,14 @@ function ForecastGridPage() {
     for (const m of months) for (const id of Object.keys(supOf(m)[code] ?? {})) ids.add(id);
     return ids;
   };
-  const keyed = (code: string): boolean => months.some((m) => cellOf(m, code) != null) || keyedSuppliers(code).size > 0;
+  const keyed = (code: string): boolean => months.some((m) => cellOf(m, code) != null || autoHas(m, code)) || keyedSuppliers(code).size > 0;
   const supplierList = useMemo(() => q.data?.supplierList ?? [], [q.data]);
 
   useReportSubtitle(basis === 'performance' ? performanceSubtitle : firstMonth && lastMonth
     ? `${monthLabel(firstMonth)} – ${monthLabel(lastMonth)} · ${months.length} ${months.length === 1 ? 'month' : 'months'} · targets per account on the P&L’s layout`
     : 'No month yet');
 
-  const dirty = grid != null && saved != null && (!sameGrid(grid, saved) || !sameGrid(sup, savedSup));
+  const dirty = grid != null && saved != null && (!sameGrid(grid, saved) || !sameGrid(sup, savedSup) || !sameGrid(drivers, savedDrivers) || !sameGrid(autoFill, savedAutoFill));
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
@@ -305,9 +360,18 @@ function ForecastGridPage() {
   const setSupplierCell = (m: string, code: string, id: string, cell: ForecastCell | null) => {
     setSup((g) => withSupplierCell(g, m, code, id, cell));
   };
+  const driverOf = (m: string): ForecastDrivers => (own(drivers, m) ? drivers[m] : NO_DRIVERS);
+  const setDriver = (m: string, key: keyof ForecastDrivers, value: number | null) => setDrivers((d) => withDriver(d, m, key, value));
+  const setAuto = (m: string, on: boolean) => setAutoFill((a) => {
+    const next = { ...a };
+    if (on && !own(savedAutoFill, m)) delete next[m]; else next[m] = on;
+    return next;
+  });
   const removeMonth = (m: string) => {
     setGrid((g) => { if (!g) return g; const next = { ...g }; delete next[m]; return next; });
     setSup((g) => { const next = { ...g }; delete next[m]; return next; });
+    setDrivers((g) => { const next = { ...g }; delete next[m]; return next; });
+    if (!horizon.has(m)) setAutoFill((g) => { const next = { ...g }; delete next[m]; return next; });
   };
   const add = () => {
     const m = addTarget.trim();
@@ -332,11 +396,16 @@ function ForecastGridPage() {
     if (!dirty) { toast.say('Nothing to save'); return; }
     setRefusal(null);
     const sentSup = sup;
-    save.mutate({ months: grid, suppliers: sentSup }, {
+    const sentDrivers = drivers;
+    const sentAuto = autoFill;
+    const body = forecastToSave(grid, sup, drivers, autoFill);
+    save.mutate(body, {
       onSuccess: () => {
-        const n = sortedMonths(grid).length;
+        const n = Object.keys(body.months).length;
         setSaved(grid);
         setSavedSup(sentSup);
+        setSavedDrivers(sentDrivers);
+        setSavedAutoFill(sentAuto);
         toast.say(`Forecast saved · ${n} ${n === 1 ? 'month' : 'months'}`);
       },
       onError: (e) => {
@@ -389,6 +458,17 @@ function ForecastGridPage() {
   const sheet = (): ReportSheet | null => {
     if (!grid || !firstMonth || !lastMonth) return null;
     const rows: SheetRow[] = [];
+    if (inputs) {
+      const at = (pick: (r: AutoRevenueMonth) => number): number[] => months.map((m) => { const r = revenueOf(m); return r ? pick(r) : 0; });
+      rows.push({ kind: 'block', depth: 0, label: 'How sales are worked out', cells: [] });
+      rows.push({ kind: 'row', depth: 1, label: 'New orders', cells: at((r) => r.newOrdersSen) });
+      rows.push({ kind: 'row', depth: 1, label: 'Deposits', cells: at((r) => r.depositSen) });
+      rows.push({ kind: 'row', depth: 1, label: 'Booked this month so far', cells: at((r) => r.bookedSen) });
+      rows.push({ kind: 'row', depth: 1, label: 'Orders due this month', cells: at((r) => r.datedSen) });
+      rows.push({ kind: 'row', depth: 1, label: 'No delivery date', cells: at((r) => r.undatedSen) });
+      rows.push({ kind: 'row', depth: 1, label: "New orders' balances", cells: at((r) => r.newOrdersBalanceSen) });
+      rows.push({ kind: 'total', depth: 0, label: 'SALES WORKED OUT', cells: at((r) => r.revenueSen) });
+    }
     for (const b of blocks) {
       rows.push({ kind: 'block', depth: 0, label: b.title, cells: [] });
       for (const r of visibleRows(b)) {
@@ -471,19 +551,20 @@ function ForecastGridPage() {
             );
           }
           const cell = cellOf(m, a.code);
+          const auto = autoHas(m, a.code);
           const amount = cell && isAmountCell(cell) ? cell.amtSen : null;
           const bp = cell && !isAmountCell(cell) ? cell.bp : null;
           return (
             <Fragment key={m}>
               <td className={f.cell}>
-                <AmountBox valueSen={amount} impliedSen={bp != null ? (line?.amountSen ?? 0) : null} label={`${m} ${a.code} amount`} cellKey={`${m} ${a.code} amount`}
-                  onCommit={(sen) => setCell(m, a.code, sen == null ? null : { amtSen: sen })} />
+                <AmountBox valueSen={amount} impliedSen={bp != null || auto ? (line?.amountSen ?? 0) : null} label={`${m} ${a.code} amount`} cellKey={`${m} ${a.code} amount`}
+                  auto={auto} onCommit={(sen) => setCell(m, a.code, sen == null ? null : { amtSen: sen })} />
               </td>
               <td className={f.pctCell}>
                 {isSalesAccount(a)
-                  ? <span>{cell ? pctOfSales(line?.amountSen ?? 0, figures[m]?.salesSen ?? 0) : ''}</span>
-                  : <PercentBox bp={bp} impliedBp={amount != null ? line?.bp ?? null : null} label={`${m} ${a.code} percent`} cellKey={`${m} ${a.code} percent`}
-                      title={basisTitle(a)}
+                  ? <span className={auto ? f.avgCell : undefined}>{cell || auto ? pctOfSales(line?.amountSen ?? 0, figures[m]?.salesSen ?? 0) : ''}</span>
+                  : <PercentBox bp={bp} impliedBp={amount != null || auto ? line?.bp ?? null : null} label={`${m} ${a.code} percent`} cellKey={`${m} ${a.code} percent`}
+                      title={basisTitle(a)} auto={auto}
                       onCommit={(next) => setCell(m, a.code, next == null ? null : { bp: next })} />}
               </td>
             </Fragment>
@@ -511,11 +592,11 @@ function ForecastGridPage() {
             <Fragment key={m}>
               <td className={f.cell}>
                 <AmountBox valueSen={amount} impliedSen={bp != null ? (fig?.amountSen ?? 0) : null} label={`${m} ${a.code} ${s.name} amount`} cellKey={`${m} ${a.code} ${s.id} amount`}
-                  onCommit={(sen) => setSupplierCell(m, a.code, s.id, sen == null ? null : { amtSen: sen })} />
+                  auto={false} onCommit={(sen) => setSupplierCell(m, a.code, s.id, sen == null ? null : { amtSen: sen })} />
               </td>
               <td className={f.pctCell}>
                 <PercentBox bp={bp} impliedBp={amount != null ? fig?.bp ?? null : null} label={`${m} ${a.code} ${s.name} percent`} cellKey={`${m} ${a.code} ${s.id} percent`}
-                  title={basisTitle(a)} onCommit={(next) => setSupplierCell(m, a.code, s.id, next == null ? null : { bp: next })} />
+                  title={basisTitle(a)} auto={false} onCommit={(next) => setSupplierCell(m, a.code, s.id, next == null ? null : { bp: next })} />
               </td>
             </Fragment>
           );
@@ -539,6 +620,72 @@ function ForecastGridPage() {
     }
     return out;
   };
+
+  const autoCells = (cells: (m: string, r: AutoRevenueMonth) => ReactElement): ReactElement[] => months.map((m) => {
+    const r = revenueOf(m);
+    return <Fragment key={m}>{r ? cells(m, r) : <><td className={f.cell} /><td className={f.pctCell} /></>}</Fragment>;
+  });
+  const autoFigure = (sen: number): ReactElement => <td className={`${f.cell} ${f.avgCell}`}>{sen !== 0 ? fmtSenPlain(sen) : ''}</td>;
+  const autoRow = (id: string, label: string, title: string, sen: (r: AutoRevenueMonth) => number): ReactElement => (
+    <tr key={id} data-row={id} className={f.driverRow}>
+      <td className={f.name} style={{ paddingLeft: 30 }} title={title}>{label}</td>
+      {autoCells((_m, r) => <>{autoFigure(sen(r))}<td className={f.pctCell} /></>)}
+    </tr>
+  );
+  const autoRows = (): ReactElement[] => (!inputs ? [] : [
+    <tr key="block:auto" data-row="block:auto" className={f.blockRow}><td colSpan={colSpan} className={f.name}>How sales are worked out</td></tr>,
+    <tr key="auto:new-orders" data-row="auto:new-orders" className={f.driverRow}>
+      <td className={f.name} style={{ paddingLeft: 30 }} title={NEW_ORDERS_TITLE[inputs.newOrdersFrom]}>New orders</td>
+      {autoCells((m, r) => (
+        <>
+          <td className={f.cell}>
+            <AmountBox valueSen={driverOf(m).newOrdersSen} impliedSen={r.newOrdersSen} label={`${m} new orders amount`} cellKey={`${m} New orders`} auto
+              onCommit={(sen) => setDriver(m, 'newOrdersSen', sen == null ? null : Math.max(sen, 0))} />
+          </td>
+          <td className={f.pctCell} />
+        </>
+      ))}
+    </tr>,
+    <tr key="auto:deposits" data-row="auto:deposits" className={f.driverRow}>
+      <td className={f.name} style={{ paddingLeft: 30 }} title="Paid when the order is taken: the month's new orders times the deposit %, measured over the last 3 finished months.">Deposits</td>
+      {autoCells((m, r) => (
+        <>
+          {autoFigure(r.depositSen)}
+          <td className={f.pctCell}>
+            <PercentBox bp={driverOf(m).depositBp} impliedBp={r.depositBp} label={`${m} deposit percent`} cellKey={`${m} Deposit %`} auto
+              title="% of the month's new orders paid as a deposit" onCommit={(bp) => setDriver(m, 'depositBp', bp == null ? null : Math.min(bp, 10_000))} />
+          </td>
+        </>
+      ))}
+    </tr>,
+    autoRow('auto:booked', 'Booked this month so far', 'What the books already took this month from orders taken before it.', (r) => r.bookedSen),
+    autoRow('auto:due', 'Orders due this month', "The balances of the open orders whose delivery date is in the month (a date passed without delivery counts this month).", (r) => r.datedSen),
+    <tr key="auto:undated" data-row="auto:undated" className={f.driverRow}>
+      <td className={f.name} style={{ paddingLeft: 30 }} title="Each month, a share of what the orders with no delivery date owe, measured over the last 3 finished months.">No delivery date</td>
+      {autoCells((m, r) => (
+        <>
+          {autoFigure(r.undatedSen)}
+          <td className={f.pctCell}>
+            <PercentBox bp={driverOf(m).undatedBp} impliedBp={r.undatedBp} label={`${m} no delivery date percent`} cellKey={`${m} No delivery date %`} auto
+              title="% of what the orders with no delivery date owe that comes in this month" onCommit={(bp) => setDriver(m, 'undatedBp', bp == null ? null : Math.min(bp, 10_000))} />
+          </td>
+        </>
+      ))}
+    </tr>,
+    autoRow('auto:new-balances', "New orders' balances", "The rest of the forecast's own new orders, by the usual time from order to delivery.", (r) => r.newOrdersBalanceSen),
+    <tr key="auto:sales" data-row="auto:sales" className={f.totalRow}>
+      <td className={f.name}>Sales worked out</td>
+      {autoCells((m, r) => {
+        const typedSales = salesTyped(grid[m] ?? {}, accounts);
+        return (
+          <>
+            <td className={`${f.cell} ${typedSales ? f.avgCell : ''}`} title={typedSales ? TYPED_SALES_TITLE : undefined}>{fmtSenPlain(r.revenueSen)}</td>
+            <td className={f.pctCell} />
+          </>
+        );
+      })}
+    </tr>,
+  ]);
 
   const basisBar = sellsAtFairs ? (
     <div className={f.bar} role="toolbar" aria-label="Forecast view">
@@ -580,6 +727,7 @@ function ForecastGridPage() {
         <button type="button" className={`${f.save} ${dirty ? '' : f.saveIdle}`} onClick={doSave} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>
       </div>
       {refusal && <p role="alert" className={f.alert}>{refusal.message}</p>}
+      {q.data.auto && !q.data.auto.ok && <p className={f.empty}>The months could not be worked out ({q.data.auto.reason}). Only what is typed shows.</p>}
       {months.length === 0 && <p className={f.empty}>No month yet — pick one above and press Add month.</p>}
       {months.length > 0 && (
         <div className={f.card}>
@@ -588,16 +736,29 @@ function ForecastGridPage() {
               <thead>
                 <tr>
                   <th className={`${f.name} ${f.nameHead}`} rowSpan={2}>Account</th>
-                  {months.map((m) => (
-                    <th key={m} colSpan={2} className={f.th}>
-                      <span className={f.monthHead}>
-                        <span>{monthLabel(m)}</span>
-                        <button type="button" className={f.remove} onClick={() => removeMonth(m)} aria-label={`Remove ${monthLabel(m)}`} title="Remove this month (on Save)">
-                          <X size={10} strokeWidth={2.5} aria-hidden />
-                        </button>
-                      </span>
-                    </th>
-                  ))}
+                  {months.map((m) => {
+                    const worked = horizon.has(m);
+                    const typedHere = own(grid, m) || own(sup, m) || own(drivers, m);
+                    return (
+                      <th key={m} colSpan={2} className={f.th}>
+                        <span className={f.monthHead}>
+                          <span>{monthLabel(m)}</span>
+                          {worked && (
+                            <label className={f.autoTick} title={AUTO_TITLE}>
+                              <input type="checkbox" checked={autoFill[m] !== false} onChange={(e) => setAuto(m, e.target.checked)} aria-label={`Work out ${monthLabel(m)}`} />
+                              Auto
+                            </label>
+                          )}
+                          {typedHere && (
+                            <button type="button" className={f.remove} onClick={() => removeMonth(m)} aria-label={`${worked ? 'Clear' : 'Remove'} ${monthLabel(m)}`}
+                              title={worked ? 'Clear what is typed in this month (on Save)' : 'Remove this month (on Save)'}>
+                              <X size={10} strokeWidth={2.5} aria-hidden />
+                            </button>
+                          )}
+                        </span>
+                      </th>
+                    );
+                  })}
                 </tr>
                 <tr>
                   {months.map((m) => (
@@ -609,6 +770,7 @@ function ForecastGridPage() {
                 </tr>
               </thead>
               <tbody>
+                {autoRows()}
                 {blocks.map((b) => (
                   <Fragment key={b.key}>
                     <tr data-row={`block:${b.key}`} className={f.blockRow}><td colSpan={colSpan} className={f.name}>{b.title}</td></tr>

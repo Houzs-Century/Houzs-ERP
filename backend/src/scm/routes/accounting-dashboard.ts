@@ -53,7 +53,7 @@ import type { OrderPaymentFacts } from '../../acc/order-payment-kind';
 import { buildReceiptsPayments, rpDbSources, supplierVouchersOf, type RpGlLine, type RpSources, type RpSplit, type RpTotals } from './accounting-rp';
 import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload, type WindowOrder } from './accounting-performance';
 import type { CommissionFacts } from '../../acc/performance-commission';
-import { loadForecastAccounts, loadGrid } from './accounting-forecast';
+import { loadCountedForecast, loadForecastAccounts } from './accounting-forecast';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
 import { monthSumsOf, teamBillsOf, teamSumsOf } from '../../acc/expense-estimates';
 import {
@@ -419,9 +419,9 @@ export function balanceSummaryOf(
 }
 
 
-export async function buildDashboard(sb: Sb, companyId: number, layoutIds: number[], q: DashboardQuery, today: string, release: ReleaseSource | null): Promise<{ ok: true; payload: DashboardPayload } | Fail> {
-  const grid = await loadGrid(sb, companyId);
-  if (!grid.ok) return { ok: false, reason: `forecast: ${grid.reason}` };
+export async function buildDashboard(sb: Sb, companyId: number, layoutIds: number[], q: DashboardQuery, today: string, release: ReleaseSource | null, env: Env | null): Promise<{ ok: true; payload: DashboardPayload } | Fail> {
+  const grid = await loadCountedForecast(env, sb, companyId, today);
+  if (!grid.ok) return { ok: false, reason: grid.reason };
   const forecastMonths = sortedMonths(grid.grid);
   const wide = periodsFor({ granularity: q.granularity, periods: q.periods, from: q.from, to: q.to, today, forecastMonths });
   const windowStart = wide[0]!.from;
@@ -478,7 +478,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
   }
   const currentMonth = today.slice(0, 7);
   const reaches = out.some((p) => (p.months.at(-1) ?? '') >= currentMonth);
-  const fbs = reaches ? await buildBalanceSheetForecast(sb, companyId, layoutIds, today) : null;
+  const fbs = reaches ? await buildBalanceSheetForecast(env, sb, companyId, layoutIds, today) : null;
   const sheetOf = new Map(fbs?.ok ? fbs.payload.months.map((m) => [m.month, balanceSummaryOf(m.report, fbs.payload.stockTotalSen)]) : []);
   for (const p of out) {
     p.forecastBalanceSheet = sheetOf.get(p.months.at(-1) ?? '') ?? null;
@@ -518,7 +518,7 @@ export const dashboardHandler = async (c: Ctx): Promise<Response> => {
   const key = [co.companyId, ids.join('.'), parsed.query.granularity, parsed.query.periods, parsed.query.from ?? '', parsed.query.to ?? '', today].join('|');
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildDashboard(c.get('supabase'), co.companyId, ids, parsed.query, today, releaseSourceOf(c, co.companyId));
+  const r = await buildDashboard(c.get('supabase'), co.companyId, ids, parsed.query, today, releaseSourceOf(c, co.companyId), c.env);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(key, { at: Date.now(), payload: r.payload });
@@ -534,16 +534,16 @@ export type DashboardForecastMonth = { month: string; balanceSheet: BalanceSumma
     months before it, its own Forecast P&L — and the six ratios off it and that
     month's Forecast P&L, by the same functions as the actual ones. A month
     with no Forecast P&L row has none: only its bills would move the sheet. */
-export async function buildForecastMonth(sb: Sb, companyId: number, layoutIds: number[], month: string): Promise<{ ok: true; payload: DashboardForecastMonth } | Fail> {
-  const [grid, accs, pnl] = await Promise.all([loadGrid(sb, companyId), loadForecastAccounts(sb, companyId), resolveLayout(sb, layoutIds, 'pnl')]);
-  if (!grid.ok) return { ok: false, reason: `forecast: ${grid.reason}` };
-  if (!accs.ok) return { ok: false, reason: `forecast accounts: ${accs.reason}` };
+export async function buildForecastMonth(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], month: string, today: string): Promise<{ ok: true; payload: DashboardForecastMonth } | Fail> {
+  const [grid, pnl] = await Promise.all([loadCountedForecast(env, sb, companyId, today), resolveLayout(sb, layoutIds, 'pnl')]);
+  if (!grid.ok) return { ok: false, reason: grid.reason };
+  const accs = { accounts: grid.accounts };
   if (!pnl.ok) return { ok: false, reason: pnl.reason };
   if (!Object.prototype.hasOwnProperty.call(grid.grid, month)) return { ok: true, payload: { month, balanceSheet: null, ratios: null } };
   const staffCodes = new Set(codesUnder(pnl.layout.blocks.expenses ?? [], STAFF_COST_CATEGORY_ID));
   const f = monthFigures(grid.grid[month] ?? {}, grid.suppliers[month] ?? {}, accs.accounts);
   const figures = figuresOf(f.totals, f.lines.filter((l) => staffCodes.has(l.code)).reduce((s, l) => s + l.amountSen, 0));
-  const fbs = await buildBalanceSheetForecast(sb, companyId, layoutIds, `${month}-01`);
+  const fbs = await buildBalanceSheetForecast(env, sb, companyId, layoutIds, `${month}-01`);
   if (!fbs.ok) return { ok: false, reason: `forecast balance sheet: ${fbs.reason}` };
   const sheet = fbs.payload.months.find((m) => m.month === month);
   const balanceSheet = sheet ? balanceSummaryOf(sheet.report, fbs.payload.stockTotalSen) : null;
@@ -563,7 +563,7 @@ export const dashboardForecastMonthHandler = async (c: Ctx): Promise<Response> =
   const key = [co.companyId, ids.join('.'), month, todayMyt()].join('|');
   const hit = monthCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildForecastMonth(c.get('supabase'), co.companyId, ids, month);
+  const r = await buildForecastMonth(c.env, c.get('supabase'), co.companyId, ids, month, todayMyt());
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (monthCache.size >= CACHE_MAX) monthCache.delete(monthCache.keys().next().value as string);
   monthCache.set(key, { at: Date.now(), payload: r.payload });
