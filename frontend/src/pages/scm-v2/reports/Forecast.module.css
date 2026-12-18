@@ -134,3 +134,30 @@
 .dueBill { background: var(--fin-info-bg); }
 .dueForecast { background: var(--fin-warn-bg); }
 .dueOff { opacity: 0.45; }
+
+/* The Forecast P&L's own grid, both views (owner 2026-12-18: 要显示得比较清楚一点，它的字体，以及它的 header 要可以
+   movable，像其他的pNL一样): its figures dark and upright at the other P&Ls' size, the header darker and bolder, each
+   head's right edge dragged like theirs (forecastColumns.tsx). A typed figure stays bold in its box, a worked-out one
+   reads as any P&L figure, an average or what a typed box implies in dark grey. */
+.grid { width: max-content; min-width: 100%; font-size: 13px; color: var(--fin-ink); }
+.grid .th { position: relative; font-weight: 700; color: var(--fin-ink); }
+.grid .nameHead { font-weight: 700; color: var(--fin-ink); }
+.grid .cell { font-size: 13px; }
+.grid .pctCell { font-size: 12px; color: var(--fin-detail); }
+.grid .box { width: 100%; min-width: 108px; font-size: 13px; }
+.grid .pctBox { width: 58px; min-width: 0; font-size: 12px; }
+.grid .box::placeholder { color: var(--fin-detail); }
+.grid .autoBox::placeholder { font-style: normal; color: var(--fin-ink); }
+.grid .avgCell, .grid .box.avgCell { font-style: normal; color: var(--fin-detail); }
+.grid .autoCell { color: var(--fin-ink); }
+.grid .driverRow .name, .grid .supRow .name { font-size: 13px; color: var(--fin-ink); }
+.gridSized .name { min-width: 0; white-space: normal; }
+.handle { position: absolute; top: 0; bottom: 0; right: -5px; width: 10px; z-index: 3; cursor: col-resize; }
+.handle:hover { background: rgba(22, 105, 95, 0.14); }
+.gridFoot { display: flex; align-items: baseline; gap: 16px; }
+.gridFoot > span { flex: 1; min-width: 0; }
+.resetLink {
+  flex: none; padding: 0; border: 0; background: none; font: 600 12px 'IBM Plex Sans', system-ui, sans-serif; color: var(--fin-petrol);
+  cursor: pointer; white-space: nowrap;
+}
+.resetLink:hover { text-decoration: underline; }
