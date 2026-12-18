@@ -70,4 +70,9 @@ describe("copyOrDownloadPng", () => {
     stubClipboard(() => Promise.reject(new Error("no")));
     expect(await copyOrDownloadPng(Promise.reject(new Error("tainted")), "a-crop.png")).toBe("failed");
   });
+
+  it("does not say copied when the clipboard accepted a picture that was never made", async () => {
+    stubClipboard(() => Promise.resolve());
+    expect(await copyOrDownloadPng(Promise.reject(new Error("tainted")), "a-crop.png")).toBe("failed");
+  });
 });

@@ -120,7 +120,10 @@ export async function copyOrDownloadPng(
   png: Promise<Blob>,
   filename: string,
 ): Promise<CopyOutcome> {
-  png.catch(() => undefined);
+  const made = png.then(
+    () => true,
+    () => false,
+  );
   if (canCopyImages()) {
     const copied = await navigator.clipboard
       .write([new ClipboardItem({ "image/png": png })])
@@ -128,7 +131,7 @@ export async function copyOrDownloadPng(
         () => true,
         () => false,
       );
-    if (copied) return "copied";
+    if (copied) return (await made) ? "copied" : "failed";
   }
   try {
     downloadBlob(await png, filename);

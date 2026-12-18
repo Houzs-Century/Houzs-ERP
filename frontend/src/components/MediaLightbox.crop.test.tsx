@@ -71,6 +71,8 @@ describe("MediaLightbox Crop & copy", () => {
   });
 
   it("copies the whole photo and tells the user how to paste it", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: () => {} } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => { done(new Blob(["x"], { type: "image/png" })); });
     const write = vi.fn(() => Promise.resolve());
     stubClipboard(write);
     await open();
