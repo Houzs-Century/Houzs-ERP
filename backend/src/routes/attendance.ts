@@ -32,7 +32,6 @@ import { parseOtSegment } from "./lib/hr-ot";
 import { parsePunchFix } from "./lib/hr-punch";
 import {
   LEAVE_FILE_TYPES,
-  LEAVE_OPTIONS,
   claimPayrollPeriod,
   isClaimKind,
   leaveFilesRefusal,
@@ -40,7 +39,9 @@ import {
   normalizeLeaveAttachments,
   parseLeaveRequest,
   type LeaveAttachment,
+  LEAVE_OPTIONS,
 } from "./lib/hr-leave";
+import { loadLeaveOptions } from "./lib/hr-leave-settings";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
 import { hrReviewRefusal } from "./lib/hr-review-guard";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
@@ -723,7 +724,9 @@ attendance.get("/leave", async (c: Ctx) => {
       .limit(200);
     teamHistory = rows.map((r) => ({ ...lrOut(r.c as LrRow), employeeName: r.name, empNo: r.emp_no }));
   }
-  return c.json({ types: LEAVE_OPTIONS, canApprove, mine, pending, teamHistory });
+  const picker = await loadLeaveOptions(c.env, Date.now(), fetch);
+  const settings = canApprove ? { source: picker.source, failure: picker.failure, fetchedAt: picker.fetchedAt, notices: picker.notices } : null;
+  return c.json({ types: picker.options, settings, canApprove, mine, pending, teamHistory });
 });
 
 attendance.post("/leave", async (c: Ctx) => {
@@ -738,7 +741,7 @@ attendance.post("/leave", async (c: Ctx) => {
   const body = (multipart ? await c.req.parseBody({ all: true }).catch(() => ({})) : await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const text = (v: unknown) => (typeof v === "string" ? v : "");
   const rawAmount = typeof body.amountSen === "number" ? body.amountSen : text(body.amountSen).trim() === "" ? null : Number(text(body.amountSen));
-  const parsed = parseLeaveRequest(text(body.leaveType), text(body.startDate), text(body.endDate), rawAmount);
+  const parsed = parseLeaveRequest((await loadLeaveOptions(c.env, Date.now(), fetch)).options, text(body.leaveType), text(body.startDate), text(body.endDate), rawAmount);
   if (!parsed.ok) return c.json({ error: "bad_leave", message: parsed.message }, 400);
   const files = (Array.isArray(body.files) ? body.files : [body.files]).filter((f): f is File => f instanceof File && f.size > 0);
   const refused = leaveFilesRefusal(parsed.option, files);
@@ -869,7 +872,7 @@ attendance.post("/leave/:id/review", async (c: Ctx) => {
     await syncDayFromPunch(db, co.companyId, attId, new Date());
     return c.json({ ok: true, payrollPeriod });
   }
-  const parsed = parseLeaveRequest(lr.leave_status, lr.start_date, lr.end_date, null);
+  const parsed = parseLeaveRequest(LEAVE_OPTIONS, lr.leave_status, lr.start_date, lr.end_date, null);
   for (const d of parsed.ok ? parsed.days : []) {
     const existing = await dayRow(d);
     const values = { status: lr.leave_status, half_leave_status: null, half_leave_period: null, clock_in_at: null, clock_out_at: null, in_source: null, out_source: null, updated_at: at, updated_by: by };
