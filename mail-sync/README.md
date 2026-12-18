@@ -108,8 +108,18 @@ After that, leave it — the cron keeps pulling new mail every 5 minutes.
 
 - **Read-only**: opens the folder with EXAMINE and fetches with `BODY.PEEK[]`,
   so unread counts in Gmail are never touched.
-- **Incremental window**: each cron run fetches the last `SINCE_DAYS` (default 3)
-  and relies on Message-ID dedup — robust against missed ticks / downtime.
+- **New mail only**: each run reads the headers of the last `SINCE_DAYS` (default 3),
+  asks the ERP which Message-IDs it already has (`/inbound/known`) and downloads the
+  full source only for the rest.
+- **Catch-up after an outage**: the ERP remembers each account's last finished pull
+  (`/inbound/sync-state`); the window widens to cover the gap, up to 60 days.
+- **Failure notice**: each account's result is reported (`/inbound/sync-report`). An
+  account with no finished pull for 20 minutes raises one notice to the Mail Center
+  admins. A dropped connection is retried once in the same run.
+- **Oversized attachments** (over 8 MB each or 15 MB per mail) stay in Gmail; the
+  message in the ERP names them.
+- **Run log is public**: mailboxes are printed as two initials and attachments by
+  extension only (`log-safe.mjs`).
 - **INBOX only** for now (incoming mail). To mirror mail sent from Gmail webmail,
   point `IMAP_MAILBOX` at `[Gmail]/Sent Mail` in a second job later.
 - This handles **receive**. Sending from the ERP is a separate path (the Mail
