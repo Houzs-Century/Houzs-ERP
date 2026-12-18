@@ -197,6 +197,12 @@ export function approvalPairs(payload: Obj): ApprovalPair[] {
   }));
 }
 
+/** One bulk change's rows as before -> after pairs, the field named by its row and record. */
+export function bulkPairs(payload: Obj): ApprovalPair[] {
+  const rows = Array.isArray(payload.rows) ? payload.rows.map(obj) : [];
+  return rows.flatMap((r, i) => approvalPairs(r).map((p) => ({ ...p, field: `Row ${i + 1} ${s(r.path).split("/").filter(Boolean).pop() ?? ""}: ${p.field}` })));
+}
+
 /** A stored row as the page shows it; null when it never reached the approval list (normal tier, or not a route write). */
 export function approvalView(r: Obj, now: number): ApprovalView | null {
   if (s(r.kind) !== "route") return null;
@@ -214,8 +220,8 @@ export function approvalView(r: Obj, now: number): ApprovalView | null {
     module: s(payload.module),
     tier: "high",
     company: s(payload.company),
-    pairs: approvalPairs(payload),
-    lines: rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
+    pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
+    lines: payload.bulk === true ? [] : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
     createdAt: isoOf(r.created_at),
     expiresAt: isoOf(r.expires_at),
     decidedAt: state === "waiting" || state === "expired" ? "" : isoOf(r.used_at),
