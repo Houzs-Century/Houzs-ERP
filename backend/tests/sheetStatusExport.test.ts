@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, test, beforeAll, beforeEach } from "vitest";
-import intake from "../src/routes/assrFormIntake";
+import intake, { keptOrBuilt } from "../src/routes/assrFormIntake";
 
 // Sheet status export (Nick 2026-07-14) — the HC Delivery sheet's Apps
 // Script pulls this every 10 minutes to rewrite its ASSR STATUS column.
@@ -195,5 +195,39 @@ describe("POST /delivery-dates", () => {
     expect(row.sched_pickup_date).toBe("2026-08-20");
     expect(row.pickup_cancelled_at).toBeNull();
     expect(row.delivery_cancelled_at).toBe("2026-08-01");
+  });
+});
+
+describe("keptOrBuilt (status export kept while the ASSR tables are unchanged)", () => {
+  const fakeKv = () => {
+    const m = new Map<string, string>();
+    return { m, kv: { get: async (k: string) => m.get(k) ?? null, put: async (k: string, v: string) => { m.set(k, v); } } as unknown as KVNamespace };
+  };
+
+  test("the same counter serves the kept export without reading the tables again", async () => {
+    const { kv } = fakeKv();
+    let builds = 0;
+    const build = async () => `{"count":${++builds}}`;
+    expect(await keptOrBuilt(kv, "assr-status-export:v1:1:500", build)).toBe('{"count":1}');
+    expect(await keptOrBuilt(kv, "assr-status-export:v1:1:500", build)).toBe('{"count":1}');
+    expect(builds).toBe(1);
+  });
+
+  test("a moved counter builds afresh", async () => {
+    const { kv } = fakeKv();
+    let builds = 0;
+    const build = async () => `{"count":${++builds}}`;
+    await keptOrBuilt(kv, "assr-status-export:v1:1:500", build);
+    expect(await keptOrBuilt(kv, "assr-status-export:v1:1:501", build)).toBe('{"count":2}');
+  });
+
+  test("no counter (null key) always builds and keeps nothing", async () => {
+    const { kv, m } = fakeKv();
+    let builds = 0;
+    const build = async () => `{"count":${++builds}}`;
+    await keptOrBuilt(kv, null, build);
+    await keptOrBuilt(kv, null, build);
+    expect(builds).toBe(2);
+    expect(m.size).toBe(0);
   });
 });
