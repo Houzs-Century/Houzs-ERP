@@ -1,11 +1,18 @@
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { GeoapifyPlanCard } from './Trips';
 
 const lorries = [{ id: 'lorry-1', plate: 'VBA 1234' }];
 const noop = () => {};
 
 describe('GeoapifyPlanCard', () => {
+  it('scrolls itself into view when it appears, since it renders under the whole order table', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(<GeoapifyPlanCard date="2026-12-16" asked={[]} lorries={lorries} onClose={noop} reply={{ configured: false, ok: false }} />);
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+  });
+
   it('tells the office to plan by hand when the daily quota is used up', () => {
     render(<GeoapifyPlanCard date="2026-12-16" asked={[]} lorries={lorries} onClose={noop}
       reply={{ configured: true, ok: false, reason: 'daily free plan limit reached, plan by hand' }} />);
