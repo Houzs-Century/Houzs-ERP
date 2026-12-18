@@ -93,6 +93,7 @@ export const departments = pgTable("departments", {
   code: text("code"),
   lead_user_id: integer("lead_user_id"),
   headcount_target: integer("headcount_target"),
+  reads_all_mail: integer("reads_all_mail").notNull().default(0),
   created_at: text("created_at").default(nowText),
 });
 
@@ -1062,6 +1063,10 @@ export const hr_leave_requests = pgTable(
     start_date: date("start_date", { mode: "string" }).notNull(),
     end_date: date("end_date", { mode: "string" }).notNull(),
     reason: text("reason").notNull().default(""),
+    half: text("half"),
+    attachments: jsonb("attachments").notNull().default([]),
+    claim_amount_sen: bigint("claim_amount_sen", { mode: "number" }),
+    payroll_period: text("payroll_period"),
     status: text("status").notNull().default("PENDING"),
     reject_reason: text("reject_reason"),
     reviewed_by: integer("reviewed_by"),
@@ -1108,6 +1113,8 @@ export const hr_attendance = pgTable(
     // the FIRST in and LAST out, so existing readers are unchanged; segments is
     // the detail. NULL on old rows = the single clock_in/out pair.
     segments: jsonb("segments"),
+    half_leave_status: text("half_leave_status"),
+    half_leave_period: text("half_leave_period"),
     notes: text("notes"),
     created_at: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
     updated_at: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),

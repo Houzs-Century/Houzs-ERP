@@ -20,6 +20,7 @@ import {
   MAIL_ATTACH_MAX_COUNT,
   MAIL_ATTACH_MAX_TOTAL_BYTES,
 } from "./mail-attachments";
+import { skippedAttachmentNote, type SkippedAttachment } from "./mail-skipped-attachments";
 import {
   pickMailAttachments,
   attachmentPayload,
@@ -55,6 +56,7 @@ import {
   type ReplyingPerson,
 } from "./mail-reply-parts";
 import { PickedAttachmentChip } from "./PickedAttachmentChip";
+import { ThreadAttachmentChip, type MailAttachment } from "./ThreadAttachmentChip";
 import { EMAIL_FRAME_SANDBOX_MEASURABLE, emailSrcDoc } from "./mail-email-frame";
 import {
   ArrowLeft,
@@ -84,14 +86,6 @@ type UserOption = {
   name: string | null;
 };
 
-type MailAttachment = {
-  id: string;
-  filename: string;
-  contentType: string;
-  sizeBytes: number;
-  contentId?: string;
-};
-
 type MailMessage = {
   id: string;
   direction: string;
@@ -107,6 +101,7 @@ type MailMessage = {
   createdAt: string;
   deliveryStatus?: DeliveryStatus;
   attachments?: MailAttachment[];
+  skippedAttachments?: SkippedAttachment[];
   acks?: AckState[];
   ackRequestId?: string | null;
   sentByName?: string;
@@ -142,19 +137,6 @@ type MailAddress = {
 };
 
 const fmtFull = fmtDateTime;
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes < 0) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${Math.round(kb)} KB`;
-  const mb = kb / 1024;
-  return `${mb.toFixed(mb < 10 ? 1 : 0)} MB`;
-}
-
-function isImageAttachment(a: MailAttachment): boolean {
-  return /^image\//i.test(a.contentType || "");
-}
 
 function htmlToText(html: string): string {
   return html
@@ -777,10 +759,15 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
                           </div>
                           <div className="flex flex-wrap gap-2">
                             {m.attachments!.map((a) => (
-                              <AttachmentChip key={a.id} att={a} />
+                              <ThreadAttachmentChip key={a.id} att={a} />
                             ))}
                           </div>
                         </div>
+                      )}
+                      {skippedAttachmentNote(m.skippedAttachments) && (
+                        <p className="mt-3 border-t border-border/60 pt-2 text-[11.5px] text-warning-text" data-testid="skipped-attachments-note">
+                          {skippedAttachmentNote(m.skippedAttachments)}
+                        </p>
                       )}
                       <MessageAcks acks={m.acks} ackRequestId={m.ackRequestId} onAcked={reload} />
                     </div>
@@ -987,89 +974,6 @@ function ToolbarButton({
     >
       {children}
     </button>
-  );
-}
-
-function AttachmentChip({ att }: { att: MailAttachment }) {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let revoked = false;
-    let made = "";
-    api
-      .fetchBlobUrl(`/api/mail-center/attachments/${att.id}`)
-      .then((u) => {
-        if (revoked) {
-          URL.revokeObjectURL(u);
-          return;
-        }
-        made = u;
-        setBlobUrl(u);
-      })
-      .catch(() => setFailed(true));
-    return () => {
-      revoked = true;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [att.id]);
-
-  const sizeHint = att.sizeBytes > 0 ? ` (${formatBytes(att.sizeBytes)})` : "";
-
-  if (failed || (!blobUrl && false)) {
-    return (
-      <span
-        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-surface-dim/60 px-2.5 py-1 text-xs text-ink-muted"
-        title={`${att.filename} (unavailable)`}
-      >
-        <Paperclip className="h-3 w-3 shrink-0" />
-        <span className="truncate">{att.filename}</span>
-        {att.sizeBytes > 0 && (
-          <span className="shrink-0 text-[10px]">({formatBytes(att.sizeBytes)})</span>
-        )}
-      </span>
-    );
-  }
-
-  if (isImageAttachment(att) && blobUrl) {
-    return (
-      <a
-        href={blobUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={`${att.filename}${sizeHint}`}
-        className="group relative block overflow-hidden rounded-md border border-border bg-surface"
-      >
-        <img
-          src={blobUrl}
-          alt={att.filename}
-          loading="lazy"
-          className="h-20 w-20 object-cover transition-opacity group-hover:opacity-90"
-        />
-        <span className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-1 py-0.5 text-[10px] text-white">
-          {att.filename}
-        </span>
-      </a>
-    );
-  }
-
-  return (
-    <a
-      href={blobUrl ?? undefined}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-surface-dim/40 px-2.5 py-1 text-xs text-ink/90 transition-colors hover:bg-surface-dim",
-        !blobUrl && "pointer-events-none opacity-60",
-      )}
-      title={att.filename}
-    >
-      <Paperclip className="h-3 w-3 shrink-0 text-ink-muted" />
-      <span className="truncate">{att.filename}</span>
-      {att.sizeBytes > 0 && (
-        <span className="shrink-0 text-[10px] text-ink-muted">({formatBytes(att.sizeBytes)})</span>
-      )}
-    </a>
   );
 }
 

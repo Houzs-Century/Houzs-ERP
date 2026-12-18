@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueries } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { useEscapeLayer } from "../../lib/escapeStack";
 
 /* One way to look at proof-of-delivery photos everywhere they show (DO page,
    job panel, Stock Transfer, work order, phone): a thumbnail grid, and a
@@ -32,11 +33,11 @@ export function PodPhotoAlbum({ paths, fileStem, title, emptyText }: {
   const total = paths.length;
   const step = useCallback((d: number) => setOpen((i) => (i == null ? i : (i + d + total) % total)), [total]);
 
+  useEscapeLayer(() => setOpen(null), open != null);
   useEffect(() => {
     if (open == null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(null);
-      else if (e.key === "ArrowRight") step(1);
+      if (e.key === "ArrowRight") step(1);
       else if (e.key === "ArrowLeft") step(-1);
     };
     window.addEventListener("keydown", onKey);

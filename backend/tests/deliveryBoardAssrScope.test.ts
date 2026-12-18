@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { assrBoardUnionSql, assrLegGuardSql, assrBoardLegs, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, assrConfirmDateSql } from "../src/scm/lib/assr-board-scope";
+import { assrBoardBandSql, assrBoardUnionSql, assrLegGuardSql, assrBoardLegs, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, assrConfirmDateSql } from "../src/scm/lib/assr-board-scope";
 import { assrCompanySql } from "../src/routes/assr";
 
 /* THE DELIVERY PLANNING BOARD MUST NOT SHOW ANOTHER COMPANY'S SERVICE CASE.
@@ -271,5 +271,44 @@ describe("Delivery Planning board — a run opened by a pickup backfill is born 
   test("not a backfill: the new run starts PLANNED with no clock-out", () => {
     expect(newAssrRunStatus(null)).toEqual({ status: "PLANNED", clock_out_at: null });
     expect(newAssrRunStatus("  ")).toEqual({ status: "PLANNED", clock_out_at: null });
+  });
+});
+
+/* The band narrowing is what keeps a band read off the other four bands' service
+   cases. It must be a SUPERSET of bandRows: a case whose leg bandRows would keep
+   has to survive the predicate, or that leg silently vanishes from the board. */
+describe("Delivery Planning board — a band read asks only for its own band's cases", () => {
+  const today = "2026-11-10";
+  test("no band (the whole board) adds nothing", () => {
+    expect(assrBoardBandSql("UNION", null, today)).toEqual({ sql: "UNION", binds: [] });
+  });
+
+  test("band 1 asks for all three legs on both sides of today, by confirmed ?? requested", () => {
+    const { sql, binds } = assrBoardBandSql("UNION", 1, today);
+    for (const [confirmed, requested] of [["sched_pickup_date", "customer_pickup_at"], ["sched_inspection_date", "inspection_visit_at"], ["sched_delivery_date", "do_date"]]) {
+      expect(sql).toContain(`substr(COALESCE(assr_cases.${confirmed}, assr_cases.${requested}), 1, 10) BETWEEN ? AND ?`);
+    }
+    expect(binds).toEqual(["2026-10-26", "2026-11-25", "2026-10-26", "2026-11-25", "2026-10-26", "2026-11-25"]);
+  });
+
+  test("band 2 carries both of its ranges, the overdue side and the upcoming side", () => {
+    expect(assrBoardBandSql("UNION", 2, today).binds).toEqual([
+      "2026-10-11", "2026-10-25", "2026-10-11", "2026-10-25", "2026-10-11", "2026-10-25",
+      "2026-11-26", "2026-12-10", "2026-11-26", "2026-12-10", "2026-11-26", "2026-12-10",
+    ]);
+  });
+
+  test("band 5 is the complement, plus the dateless legs it is the only band to hold", () => {
+    const { sql, binds } = assrBoardBandSql("UNION", 5, today);
+    expect(sql).toContain("assr_cases.stage IN ('pending_supplier_pickup', 'pending_delivery_service')");
+    expect(sql).toContain("NOT BETWEEN ? AND ?");
+    expect(binds).toEqual(["2026-08-12", "2027-02-08", "2026-08-12", "2027-02-08", "2026-08-12", "2027-02-08"]);
+  });
+
+  test("every band's ? count matches its bind count", () => {
+    for (const band of [1, 2, 3, 4, 5] as const) {
+      const { sql, binds } = assrBoardBandSql("UNION", band, today);
+      expect([band, (sql.match(/\?/g) ?? []).length]).toEqual([band, binds.length]);
+    }
   });
 });

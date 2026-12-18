@@ -1,5 +1,6 @@
 import { SELF, env } from "cloudflare:test";
 import { describe, expect, test } from "vitest";
+import { storedTokenKey } from "../src/services/storedToken";
 import { createSession, hashPassword } from "../src/services/auth";
 
 /* Required password change (docs/staging-dump-artifact-exposure-coe.md: staff
@@ -122,7 +123,7 @@ describe("required password change", () => {
     expect(await flagOf(m.id)).toBeNull();
 
     const left = await sessionsOf(m.id);
-    expect(left).toEqual([{ token: out.token, origin: null }]);
+    expect(left).toEqual([{ token: await storedTokenKey(out.token!), origin: null }]);
     expect(left.some((s) => s.token === stale || s.token === token)).toBe(false);
 
     expect((await authed(out.token!, PROTECTED)).status).toBe(PASSED_AUTH);

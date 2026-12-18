@@ -394,9 +394,16 @@ deliveryReturns.get('/:id', async (c) => {
   const co = requireActiveCompanyId(c);
   const credit = co.ok ? await loadReturnCredit(sb, co.companyId, id, null) : null;
   const creditNote = credit?.ok
-    ? { state: credit.value.state, notes: credit.value.notes.map((n) => ({ id: n.id, number: n.note_number, status: n.status })) }
-    : { state: 'UNKNOWN', notes: [] };
-  return c.json({ deliveryReturn: { ...(h.data as unknown as Record<string, unknown>), credit_note_state: creditNote.state }, items, creditNote });
+    ? {
+        state: credit.value.state,
+        notes: credit.value.notes.map((n) => ({ id: n.id, number: n.note_number, status: n.status })),
+        cancelled: credit.value.cancelledNotes.map((n) => n.note_number),
+      }
+    : { state: 'UNKNOWN', notes: [], cancelled: [] };
+  return c.json({
+    deliveryReturn: { ...(h.data as unknown as Record<string, unknown>), credit_note_state: creditNote.state, credit_notes_cancelled: creditNote.cancelled },
+    items, creditNote,
+  });
 });
 
 async function insertHeader(sb: any, userId: string, body: Record<string, unknown>, c: any) {

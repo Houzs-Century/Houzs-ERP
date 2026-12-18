@@ -1,6 +1,7 @@
 import { myToday, rm } from "./mcp-quick";
 import { pagedRows, SO_OPEN_TABS } from "./mcp-faq";
 import type { R3Ctx, R3Outcome, R3Read } from "./mcp-round3";
+import { booksCheckMonth, gapOwner, staleChecks } from "./mcp-metrics";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -97,7 +98,7 @@ export function gapCustomersNoPhone(body: unknown, origin: string, since: string
   };
 }
 
-export type GapInputs = { apAging: GapRead; salesOrders: { ok: true; rows: Obj[]; truncated: boolean } | { ok: false; r: GapRead }; products: GapRead; customers: GapRead };
+export type GapInputs = { apAging: GapRead; salesOrders: { ok: true; rows: Obj[]; truncated: boolean } | { ok: false; r: GapRead }; products: GapRead; customers: GapRead; books?: GapRead };
 
 /** The data-gaps list: every section the person may read, gaps first; what they cannot read is a plain line. */
 export function buildDataGaps(inp: GapInputs, today: string, origin: string, since: string) {
@@ -113,14 +114,18 @@ export function buildDataGaps(inp: GapInputs, today: string, origin: string, sin
   } else notAvailable.push(missing(inp.products, "the product list"));
   if (inp.customers.ok) sections.push(gapCustomersNoPhone(inp.customers.value, origin, since));
   else notAvailable.push(missing(inp.customers, "customers"));
-  const open = sections.filter((s) => s.count > 0);
+  const owned = sections.map((s) => ({ ...s, owner_role: gapOwner(s.title) }));
+  const open = owned.filter((s) => s.count > 0);
+  const books = inp.books;
   return {
     today,
     since,
     note: `Records missing something the ERP needs, counting sales orders and customers from ${since} on (pass since for another day). Products and unapplied supplier payments are not dated. Only what this person can see. Each section: the count and the first 5, with the ERP link; a section with "cut" was not read in full.`,
     gaps: open,
     ...(open.some((s) => s.cut) ? { listsCut: open.filter((s) => s.cut).map((s) => s.title) } : {}),
-    clean: sections.filter((s) => s.count === 0).map((s) => s.title),
+    clean: owned.filter((s) => s.count === 0).map((s) => s.title),
+    byCheck: owned.map((s) => ({ check: s.title, count: s.count, owner_role: s.owner_role })),
+    ...(books ? { staleData: staleChecks(books.ok ? { value: books.value } : { unavailable: missing(books, "the finance dashboard") }, today) } : {}),
     ...(notAvailable.length ? { notAvailable } : {}),
   };
 }
@@ -143,7 +148,7 @@ export const DATA_GAPS_TOOL = {
   name: "data_gaps",
   title: "Records with missing data (quick answer)",
   description:
-    "What is incomplete in the ERP, in ONE call: supplier payments not matched to a bill (unapplied, RM), open sales orders with no delivery date, products with no supplier cost / no selling price / no category, and customers with no phone. Each with a count and the first 5 with links. Only what the person may see.",
+    "What is incomplete in the ERP, in ONE call: supplier payments not matched to a bill (unapplied, RM), open sales orders with no delivery date, products with no supplier cost / no selling price / no category, and customers with no phone. Each with a count, who fixes it (owner_role) and the first 5 with links; staleData says whether last month is posted in the books yet. Only what the person may see.",
   inputSchema: { type: "object", properties: { since: SINCE_PROP, company: { type: "string", description: "Which company's data, as for the other tools: HOUZS (default) or 2990" } }, additionalProperties: false },
   annotations: { readOnlyHint: true, openWorldHint: false },
 };
@@ -155,12 +160,14 @@ export async function dataGaps(ctx: R3Ctx, args: Record<string, unknown>): Promi
   const today = myToday(new Date(ctx.now));
   const since = gapsSinceArg(args);
   const target = `data-gaps:${today}:since ${since}`;
-  const [apAging, salesOrders, products, customers] = await Promise.all([
+  const month = booksCheckMonth(today);
+  const [apAging, salesOrders, products, customers, books] = await Promise.all([
     ctx.read("/api/scm/accounting/ap-aging", { buckets: "day", basis: "invoice", asOf: today }),
     openSalesOrderRows(ctx, since),
     ctx.read("/api/scm/mfg-products", { anchorState: 1 }),
     ctx.read("/api/scm/mfg-sales-orders/customers", undefined),
+    ctx.read("/api/scm/accounting/dashboard", { granularity: "month", from: month, to: month }),
   ]);
-  const out = buildDataGaps({ apAging: asGap(apAging), salesOrders, products: asGap(products), customers: asGap(customers) }, today, ctx.origin, since);
+  const out = buildDataGaps({ apAging: asGap(apAging), salesOrders, products: asGap(products), customers: asGap(customers), books: asGap(books) }, today, ctx.origin, since);
   return { result: { content: [{ type: "text", text: JSON.stringify(out) }] }, status: 200, note: "", target };
 }

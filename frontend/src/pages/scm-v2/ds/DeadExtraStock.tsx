@@ -144,6 +144,11 @@ export function exportMatrix(rows: readonly DeadRow[], whyOf: (r: DeadRow) => st
 const muted = 'block truncate text-[11px] leading-tight text-ink-muted';
 const oneLine = 'block truncate';
 
+/** PURE. Category tabs to paint: every tab while the data is still loading (a 0 there is not known yet), then only tabs with pieces plus the open one. */
+export function shownCatTabs<T extends { value: string; n: number }>(tabs: readonly T[], cat: string, loading: boolean): T[] {
+  return tabs.filter((t) => loading || t.n > 0 || t.value === cat);
+}
+
 /** Dead & Extra Stock (owner 2026-12-15): every dead piece, numbered or not, in one table. */
 export function DeadExtraStock() {
   const navigate = useNavigate();
@@ -234,9 +239,10 @@ export function DeadExtraStock() {
   const rows = groupSofaSets(leafRows);
 
   const pcs = (rs: readonly DeadRow[]) => rs.reduce((n, r) => n + oneQty(r), 0);
+  const loading = piecesQ.isLoading || tagsQ.isLoading;
   const catTabs = [
     { value: 'all', label: 'All', n: pcs(searched) },
-    ...views.map((v) => ({ value: v.value, label: v.label, n: pcs(searched.filter((r) => rowBelongsToView(v, rowCategory(r)))) })).filter((t) => t.n > 0 || t.value === cat),
+    ...shownCatTabs(views.map((v) => ({ value: v.value, label: v.label, n: pcs(searched.filter((r) => rowBelongsToView(v, rowCategory(r)))) })), cat, loading),
   ];
   const none = catRows.filter((r) => r.kind === 'piece');
   const free = catRows.filter((r) => r.kind === 'ds' && r.t.status === 'FREE');
@@ -281,9 +287,14 @@ export function DeadExtraStock() {
       const tags = (await Promise.all(made.map((id) => authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(id)}`).then((r) => r.tags)))).flat();
       void dsPrint.print(tags);
     } catch (e) {
-      void notify({ title: 'DS numbers were not given', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
+      void notify({ title: made.length ? 'Some DS numbers were not given' : 'DS numbers were not given', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     } finally {
       setAssigning(false);
+      if (made.length) {
+        setAssignOpen(null);
+        setTicked(new Set());
+        await qc.invalidateQueries({ queryKey: DS_KEY });
+      }
     }
   };
 
@@ -375,6 +386,7 @@ export function DeadExtraStock() {
       <span className="block leading-tight" title={w.map((x) => x.soDocNo).join(', ')}>
         <span className={`${oneLine} text-[11px] font-bold text-orange-700`}>WANTED</span>
         <span className={`${oneLine} font-mono text-[11px]`}>{w[0]!.soDocNo}{w.length > 1 ? ` +${w.length - 1}` : ''}{elsewhere ? ` (${whCode(w[0]!.warehouseId) ?? 'other wh'})` : ''}</span>
+        {f.kind === 'piece' && f.p.dsFirst && !elsewhere && <span className={`${oneLine} text-[10.5px] text-ink-muted`}>Give a DS number first</span>}
       </span>
     );
   };
@@ -510,7 +522,7 @@ export function DeadExtraStock() {
         {catTabs.map((t) => (
           <button key={t.value} type="button" role="tab" aria-selected={cat === t.value} className={tabCls(cat === t.value)} onClick={() => setParam('cat', t.value)}>
             {t.label}
-            <span className={`rounded-full px-1.5 text-[10.5px] font-semibold ${cat === t.value ? 'bg-primary-soft text-primary' : 'bg-bg text-ink-muted'}`}>{fmtCount(t.n)}</span>
+            <span className={`rounded-full px-1.5 text-[10.5px] font-semibold ${cat === t.value ? 'bg-primary-soft text-primary' : 'bg-bg text-ink-muted'}`}>{loading ? '...' : fmtCount(t.n)}</span>
           </button>
         ))}
       </div>
@@ -519,8 +531,8 @@ export function DeadExtraStock() {
         {kpis.map(([k, v, sub]) => (
           <div key={k} className={styles.card} style={{ padding: 'var(--space-3)', minWidth: 0 }}>
             <div style={{ fontSize: 'var(--fs-11)', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--fg-muted)' }}>{k}</div>
-            <div style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{v}</div>
-            {sub && <div style={{ fontSize: 'var(--fs-12, 12px)', color: 'var(--fg-muted)' }}>{sub}</div>}
+            <div style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{loading ? 'Loading...' : v}</div>
+            {sub && !loading && <div style={{ fontSize: 'var(--fs-12, 12px)', color: 'var(--fg-muted)' }}>{sub}</div>}
           </div>
         ))}
       </div>

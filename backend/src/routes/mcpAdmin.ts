@@ -41,7 +41,11 @@ const MODULE_COUNTS: Record<string, { normal: number; high: number; never: numbe
 );
 import { ALERT_THRESHOLDS, BRIEF_SETTINGS, DEFAULT_PREFS, parseBriefPrefs } from "../services/mcp-proactive";
 import { cronOrigin, getSubscription, recentTestBrief, saveSubscription, sendBriefFor, type Subscription } from "../services/mcp-proactive-run";
-import { callerOf, isMcpAdmin, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedAction } from "./mcp";
+import { callerOf, denyUnlessAdmin, isMcpAdmin, ordinarySession, mcpAppRoutes, publicOrigin, readEndpoint, runApprovedRow, superAdminOnly } from "./mcp";
+import { alertsRoutes } from "./mcpAdmin-alerts";
+import { approvalsRoutes } from "./mcpAdmin-approvals";
+import { qualityRoutes } from "./mcpAdmin-quality";
+import { writeRoutes } from "./mcpAdmin-write";
 
 type HonoEnv = { Bindings: Env };
 const app = new Hono<HonoEnv>();
@@ -49,10 +53,6 @@ const app = new Hono<HonoEnv>();
 const num = (r: Record<string, unknown>, k: string): number => Number(r[k] ?? 0);
 const s = (r: Record<string, unknown>, k: string): string => (r[k] === null || r[k] === undefined ? "" : String(r[k]));
 const iso = (v: unknown): string | null => (v === null || v === undefined ? null : v instanceof Date ? v.toISOString() : String(v));
-
-function denyUnlessAdmin(c: Context<HonoEnv>): Response | null {
-  return isMcpAdmin(c.get("user")) ? null : c.json({ error: "Only the AI Connector admin can do that." }, 403);
-}
 
 const connectorUrl = (c: Context<HonoEnv>): string =>
   `${publicOrigin(c.req.header("x-forwarded-host"), (c.env as Env & { MCP_PUBLIC_ORIGIN?: string }).MCP_PUBLIC_ORIGIN || new URL(c.req.url).origin)}/api/mcp`;
@@ -171,11 +171,6 @@ app.post("/me/brief/test", async (c) => {
 });
 
 
-/** The person's own staff login: not an MCP token, not a session from another origin, not a view-as session (review 2026-12-15). */
-export function ordinarySession(c: Context<HonoEnv>): boolean {
-  return !c.get("sessionOrigin") && !c.get("user").impersonator;
-}
-
 const OWN_LOGIN_ONLY = "Approve AI changes signed in with your own staff account, not through the AI Connector or as another user.";
 
 app.get("/me/approvals", async (c) => {
@@ -194,7 +189,7 @@ app.post("/me/approvals/:id/:decision{approve|reject}", async (c) => {
     return c.json({ ok: true, done: false, message: "Rejected. Nothing was changed." });
   }
   const sent = (await c.req.json().catch(() => ({}))) as { pdfBase64?: unknown };
-  const r = await runApprovedAction(callerOf(c), u.id, row, typeof sent.pdfBase64 === "string" ? sent.pdfBase64 : undefined);
+  const r = await runApprovedRow(callerOf(c), u.id, row, typeof sent.pdfBase64 === "string" ? sent.pdfBase64 : undefined);
   return c.json(r.ok ? { ok: true, done: true, message: r.text } : { error: r.text }, r.ok ? 200 : r.status >= 400 && r.status < 600 ? (r.status as 400) : 400);
 });
 
@@ -383,9 +378,7 @@ app.post("/admin/revoke", async (c) => {
   return c.json({ ok: true, revoked: n });
 });
 
-app.post("/admin/modules", async (c) => {
-  const denied = denyUnlessAdmin(c);
-  if (denied) return denied;
+app.post("/admin/modules", superAdminOnly, async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { module?: unknown; high?: unknown; enabled?: unknown };
   if (typeof body.enabled !== "boolean" || typeof body.high !== "boolean") return c.json({ error: "enabled and high must be true or false" }, 400);
   if (typeof body.module !== "string" || !WRITE_MODULES.includes(body.module)) return c.json({ error: `module must be one of: ${WRITE_MODULES.join(", ")}` }, 400);
@@ -394,9 +387,7 @@ app.post("/admin/modules", async (c) => {
   return c.json({ ok: true, module: body.module, high: body.high, enabled: body.enabled });
 });
 
-app.post("/admin/actions", async (c) => {
-  const denied = denyUnlessAdmin(c);
-  if (denied) return denied;
+app.post("/admin/actions", superAdminOnly, async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { enabled?: unknown; kind?: unknown };
   if (typeof body.enabled !== "boolean") return c.json({ error: "enabled must be true or false" }, 400);
   if (body.kind === "mail_reply" || body.kind === "note") {
@@ -467,5 +458,10 @@ app.post("/admin/leak-check", async (c) => {
   if (offset === 0) await audit(c, { action: "ai_connector.leak_check", entityType: "ai_connector", entityId: userId, summary: `Leak check run as ${u.name} over ${paths.length} endpoints` });
   return c.json({ person: u.name, position: u.position_name, total: paths.length, offset, next: offset + page.length, done: offset + page.length >= paths.length, rows });
 });
+
+app.route("/", writeRoutes);
+app.route("/", approvalsRoutes);
+app.route("/", alertsRoutes);
+app.route("/", qualityRoutes);
 
 export default app;

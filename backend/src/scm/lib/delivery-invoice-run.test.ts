@@ -13,7 +13,7 @@ import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
 
 type Q = { table: string; filters: Array<[string, string, unknown]> };
 
-function fakeSb(rows: Record<string, unknown>) {
+function fakeSb(rows: Record<string, unknown>, failing: string | null = null) {
   const queries: Q[] = [];
   return {
     queries,
@@ -23,7 +23,7 @@ function fakeSb(rows: Record<string, unknown>) {
       const b: Record<string, unknown> = {};
       const keep = (name: string) => (...args: unknown[]) => { if (['eq', 'neq', 'in', 'gte'].includes(name)) q.filters.push([name, String(args[0]), args[1]]); return b; };
       for (const m of ['select', 'eq', 'neq', 'in', 'gte', 'order', 'limit']) b[m] = keep(m);
-      const answer = () => ({ data: rows[table] ?? null, error: null });
+      const answer = () => (table === failing ? { data: null, error: { message: 'timeout' } } : { data: rows[table] ?? null, error: null });
       b.maybeSingle = async () => { const a = answer(); return { ...a, data: Array.isArray(a.data) ? a.data[0] ?? null : a.data }; };
       b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(answer()).then(res, rej);
       return b;
@@ -47,7 +47,8 @@ const order = (over: Record<string, unknown> = {}) => ({
   sales_invoices: [],
   ...over,
 });
-const remaining = (lines: Array<{ doItemId: string; deliveryOrderId: string; remaining: number }>) => ({ ok: true, lines: new Map(lines.map((l) => [l.doItemId, l])) });
+const remaining = (lines: Array<{ doItemId: string; deliveryOrderId: string; remaining: number; cancelledInvoiceIds?: string[] }>) =>
+  ({ ok: true, lines: new Map(lines.map((l) => [l.doItemId, { cancelledInvoiceIds: [], ...l }])) });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -84,6 +85,7 @@ describe('runDeliveryInvoiceForOrder', () => {
       companyId: 2, picks: [{ doItemId: 'di-a', qty: 1 }], asDraft: false, createdBy: SCM_SYSTEM_STAFF_ID, invoiceDate: '2026-12-18',
     }));
     for (const q of sb.queries) expect(q.filters).toContainEqual(['eq', 'company_id', 2]);
+    expect(sb.queries.map((q) => q.table)).not.toContain('entity_audit_log');
   });
 
   it('waits while a delivery has no photo', async () => {
@@ -138,6 +140,92 @@ describe('runDeliveryInvoiceForOrder', () => {
     createSalesInvoiceFromDoLines.mockResolvedValue({ ok: false, status: 409, body: { error: 'month_locked' } });
     const sb = fakeSb(order());
     expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: false, status: 'refused', reason: 'month_locked' });
+  });
+});
+
+describe('an invoice of the order was cancelled', () => {
+  const ORDER = { docNo: '2990-SO-2612-001', companyId: 2, actorId: null };
+  const cancelledAt = (at: string, updatedAt = at) => ({
+    sales_invoices: [{ id: 'si-9', status: 'CANCELLED', updated_at: updatedAt }],
+    entity_audit_log: [{ entity_id: 'si-9', created_at: at }],
+  });
+  const delivered = (id: string, day: string) => ({
+    id, status: 'DELIVERED', delivered_at: `${day}T03:00:00Z`, customer_delivered_date: day, pod_r2_key: `p/${id}.jpg`, pod_photo_keys: [`p/${id}.jpg`],
+  });
+  beforeEach(() => {
+    doLineRemaining.mockResolvedValue(remaining([{ doItemId: 'di-a', deliveryOrderId: 'do-1', remaining: 1, cancelledInvoiceIds: ['si-9'] }]));
+  });
+
+  it('is not raised again by the next run: Finance bills the goods', async () => {
+    const sb = fakeSb(order(cancelledAt('2026-12-18T09:00:00Z')));
+    expect(await runDeliveryInvoiceForOrder(sb, ORDER)).toEqual({ ok: true, status: 'invoice_cancelled' });
+    expect(createSalesInvoiceFromDoLines).not.toHaveBeenCalled();
+    for (const q of sb.queries) expect(q.filters).toContainEqual(['eq', 'company_id', 2]);
+    expect(sb.queries.find((q) => q.table === 'entity_audit_log')!.filters).toEqual([
+      ['eq', 'entity_type', 'SALES_INVOICE'], ['eq', 'action', 'CANCEL'], ['eq', 'company_id', 2], ['in', 'entity_id', ['si-9']],
+    ]);
+  });
+
+  it('is raised once the delivery was undone and delivered again, whatever touched the invoice since', async () => {
+    const sb = fakeSb(order({ delivery_orders: [delivered('do-1', '2026-12-20')], ...cancelledAt('2026-12-19T09:00:00Z', '2026-12-25T00:00:00Z') }));
+    expect(await runDeliveryInvoiceForOrder(sb, ORDER)).toMatchObject({ ok: true, status: 'invoiced', invoiceDate: '2026-12-20' });
+  });
+
+  it('counts the last of several cancels', async () => {
+    const sb = fakeSb(order({
+      delivery_orders: [delivered('do-1', '2026-12-20')], sales_invoices: cancelledAt('2026-12-21T09:00:00Z').sales_invoices,
+      entity_audit_log: [{ entity_id: 'si-9', created_at: '2026-12-21T09:00:00Z' }, { entity_id: 'si-9', created_at: '2026-12-19T09:00:00Z' }],
+    }));
+    expect(await runDeliveryInvoiceForOrder(sb, ORDER)).toEqual({ ok: true, status: 'invoice_cancelled' });
+  });
+
+  it('goes by the invoice itself when its cancel is not in the history', async () => {
+    const after = fakeSb(order({ ...cancelledAt('2026-12-18T09:00:00Z'), entity_audit_log: [] }));
+    expect(await runDeliveryInvoiceForOrder(after, ORDER)).toEqual({ ok: true, status: 'invoice_cancelled' });
+    const before = fakeSb(order({ ...cancelledAt('2026-12-17T09:00:00Z'), entity_audit_log: [] }));
+    expect(await runDeliveryInvoiceForOrder(before, ORDER)).toMatchObject({ ok: true, status: 'invoiced' });
+  });
+
+  it('is raised when Operation settled the delivery\'s Problem after the cancel', async () => {
+    const settled = { delivery_issues: [{ delivery_order_id: 'do-1', holds_invoice: true, resolution: 'counted', resolved_at: '2026-12-19T02:00:00Z' }] };
+    const sb = fakeSb(order({ ...settled, ...cancelledAt('2026-12-18T09:00:00Z') }));
+    expect(await runDeliveryInvoiceForOrder(sb, ORDER)).toMatchObject({ ok: true, status: 'invoiced' });
+  });
+
+  it('a new delivery with a priced line raises one invoice for both', async () => {
+    doLineRemaining.mockResolvedValue(remaining([
+      { doItemId: 'di-a', deliveryOrderId: 'do-1', remaining: 1, cancelledInvoiceIds: ['si-9'] },
+      { doItemId: 'di-b', deliveryOrderId: 'do-2', remaining: 1 },
+    ]));
+    const sb = fakeSb(order({
+      mfg_sales_order_items: [{ id: 'so-a', qty: 1, total_sen: 100000, cancelled: false }, { id: 'so-b', qty: 1, total_sen: 50000, cancelled: false }],
+      delivery_orders: [delivered('do-1', '2026-12-18'), delivered('do-2', '2026-12-20')],
+      delivery_order_items: [{ id: 'di-a', delivery_order_id: 'do-1', so_item_id: 'so-a', qty: 1 }, { id: 'di-b', delivery_order_id: 'do-2', so_item_id: 'so-b', qty: 1 }],
+      ...cancelledAt('2026-12-19T09:00:00Z'),
+    }));
+    expect(await runDeliveryInvoiceForOrder(sb, ORDER)).toMatchObject({ ok: true, status: 'invoiced', doIds: ['do-1', 'do-2'], lines: 2, invoiceDate: '2026-12-20' });
+  });
+
+  it('a free gift delivered later does not bring it back', async () => {
+    doLineRemaining.mockResolvedValue(remaining([
+      { doItemId: 'di-a', deliveryOrderId: 'do-1', remaining: 1, cancelledInvoiceIds: ['si-9'] },
+      { doItemId: 'di-g', deliveryOrderId: 'do-2', remaining: 1 },
+    ]));
+    const sb = fakeSb(order({
+      delivery_orders: [delivered('do-1', '2026-12-18'), delivered('do-2', '2026-12-20')],
+      delivery_order_items: [{ id: 'di-a', delivery_order_id: 'do-1', so_item_id: 'so-a', qty: 1 }, { id: 'di-g', delivery_order_id: 'do-2', so_item_id: 'so-gift', qty: 1 }],
+      ...cancelledAt('2026-12-19T09:00:00Z'),
+    }));
+    expect(await runDeliveryInvoiceForOrder(sb, ORDER)).toEqual({ ok: true, status: 'invoice_cancelled' });
+    expect(createSalesInvoiceFromDoLines).not.toHaveBeenCalled();
+  });
+
+  it('raises nothing when the cancel cannot be read or the invoice is not the company\'s', async () => {
+    const unread = fakeSb(order(cancelledAt('2026-12-18T09:00:00Z')), 'entity_audit_log');
+    expect(await runDeliveryInvoiceForOrder(unread, ORDER)).toEqual({ ok: false, status: 'read_failed', reason: 'cancelled invoices: timeout' });
+    const elsewhere = fakeSb(order({ sales_invoices: [], entity_audit_log: [] }));
+    expect(await runDeliveryInvoiceForOrder(elsewhere, ORDER)).toMatchObject({ ok: false, status: 'read_failed' });
+    expect(createSalesInvoiceFromDoLines).not.toHaveBeenCalled();
   });
 });
 

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { verifyAndIssueCustomerToken } from "../services/caseTracking";
-import { checkRateLimit, clientIp } from "../middleware/rateLimit";
+import { checkRateLimit, visitorIp } from "../middleware/rateLimit";
 
 
 const app = new Hono<{ Bindings: Env }>();
@@ -11,7 +11,7 @@ async function bruteGuard() {
 }
 
 app.post("/", async (c) => {
-  const limited = await checkRateLimit(c, "track", clientIp(c), 20, 900);
+  const limited = await checkRateLimit(c, "track", visitorIp(c), 20, 900);
   if (limited) return limited;
 
   const body = await c.req

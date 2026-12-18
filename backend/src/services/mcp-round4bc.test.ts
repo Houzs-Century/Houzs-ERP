@@ -5,7 +5,7 @@ import { cacheTtlFor, HEAVY_CACHE_TTL_MS, ANSWER_CACHE_TTL_MS, TtlCache } from "
 import { ALL_OFF, type ActionSwitches } from "./mcp-store";
 import { caseIdFrom, caseIdFromList, kindAllowed, kindOffText, pickThread, proposeMailReply, proposeNote, WRITE_TOOLS, writeOutcome } from "./mcp-write-actions";
 import { outputSchemaFor, ROLE_PROMPTS, rolePromptText, toolVisible, visibleRolePrompts, visibleTools, withOutputSchemas, withStructured } from "./mcp-round4c";
-import { MCP_TOOLS } from "../routes/mcp";
+import { MCP_TOOLS, TOOL_REGISTRY } from "../routes/mcp";
 
 const ON: ActionSwitches = { master: true, mail_reply: true, note: true };
 
@@ -122,7 +122,7 @@ describe("round 4b: switches, route fence and outcomes", () => {
 });
 
 describe("round 4c: role-aware tools/list", () => {
-  const names = (u: AuthUser, sw: ActionSwitches) => visibleTools(MCP_TOOLS, u, sw).map((t) => t.name);
+  const names = (u: AuthUser, sw: ActionSwitches) => visibleTools(MCP_TOOLS, u, sw, TOOL_REGISTRY.isWrite).map((t) => t.name);
 
   it("a low-privilege salesperson does not see finance, HR, POS or inventory tools; the generic readers stay", () => {
     const rep = user(["service_cases.read"], { "scm.sales.orders": "view" });

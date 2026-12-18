@@ -18,6 +18,13 @@ export const CONNECT_SERVICE_CASE_AUTOMATION = 'Service Case Received';
  *  (params full_name + assr_no + case_status). */
 export const CONNECT_SERVICE_CASE_STATUS_AUTOMATION = 'Service Case Status Update';
 
+/** Connect stage signals, matched BY NAME: flows that send the customer nothing
+ *  and only move the conversation's stage tag (Connect PR #284,
+ *  automation/flows/stageSignals.ts). The names must equal Connect's exactly. */
+export const CONNECT_SERVICE_LEG_COMPLETED_AUTOMATION = 'Service Leg Completed';
+export const CONNECT_SERVICE_CASE_CLOSED_AUTOMATION = 'Service Case Closed';
+export const CONNECT_BALANCE_PAID_AUTOMATION = 'Balance Paid';
+
 /** A sentinel automation name that matches NO enabled Connect automation. The
  *  "Sync to Connect" action POSTs the contact's full field set under this name:
  *  handleErpWebhook upserts the attributes BEFORE it matches automations, and
@@ -249,6 +256,26 @@ export function buildServiceCaseStatus(
     automation: CONNECT_SERVICE_CASE_STATUS_AUTOMATION,
     attributes: { full_name: name, assr_no: assrNo, case_status: status },
   };
+}
+
+/** Build the /api/webhooks/erp body for a stage signal about a Service Case: the
+ *  case number only, so the contact's other fields stay as the last real send left them. */
+export function buildServiceCaseSignal(
+  phone: string,
+  name: string,
+  assrNo: string,
+  automation: typeof CONNECT_SERVICE_LEG_COMPLETED_AUTOMATION | typeof CONNECT_SERVICE_CASE_CLOSED_AUTOMATION,
+): ConnectContact {
+  return { phone, name, automation, attributes: { assr_no: assrNo } };
+}
+
+/** Build the /api/webhooks/erp body for the Balance Paid stage signal. `amount`
+ *  goes empty so a later message cannot print the settled balance; company_code
+ *  routes the signal to the order's own Connect company. */
+export function buildBalancePaid(phone: string, name: string, companyCode: string | null): ConnectContact {
+  const attributes: Record<string, string> = { amount: '' };
+  if (companyCode) attributes.company_code = companyCode;
+  return { phone, name, automation: CONNECT_BALANCE_PAID_AUTOMATION, attributes };
 }
 
 /** The SO-header columns the contact-info sync reads for the single-value

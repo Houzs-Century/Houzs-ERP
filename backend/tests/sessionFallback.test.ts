@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
 import { getUserBySession } from "../src/services/auth";
 import {
   rememberSessionLiveness,
@@ -38,7 +39,7 @@ let roleId = 0;
 let userId = 0;
 let token = "";
 
-const sessionKey = () => `sess:${token}`;
+const sessionKey = async () => `sess:${await storedTokenKey(token)}`;
 
 async function seedSession(): Promise<void> {
   token = `session-fallback-${crypto.randomUUID()}`;
@@ -125,9 +126,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   __resetSessionLivenessForTest();
-  await env.SESSION_CACHE.delete(sessionKey());
+  await env.SESSION_CACHE.delete(await sessionKey());
   if (token) {
-    await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(token).run();
+    await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token))).run();
   }
   if (userId) {
     await env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(userId).run();
@@ -240,7 +241,7 @@ describe("bounded short-TTL session-revocation fallback (switch ON)", () => {
     // Admin revokes by deleting the session row directly — the same raw DELETE a
     // password reset / disable performs, and (like a revoke handled on another
     // isolate) it does NOT touch this isolate's in-memory fallback.
-    await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(token).run();
+    await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token))).run();
 
     // 1) During an outage, a FRESH fallback still serves it — the accepted
     //    <= TTL availability window the owner signed off on.

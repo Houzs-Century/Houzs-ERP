@@ -40,7 +40,7 @@
 
 import { docBatchKind } from './stock-source-doc';
 import { canonicalVariantKey } from '../shared';
-import { compareBindPriority, freeBatchKey, freeCapLeft, isBlankVariantKey, spendFreeCap, type BatchLot } from './hard-bound-batch-binding';
+import { compareBindPriority, freeBatchKey, freeCapLeft, freeLotOffered, isBlankVariantKey, spendFreeCap, type BatchLot } from './hard-bound-batch-binding';
 
 export type SofaSetBindLine = {
   id: string;
@@ -72,14 +72,16 @@ export const setIsHardBound = (set: Pick<SofaSetBindSet, 'lines'>): boolean =>
  *  or stock take's own number (stamped on no-PO stock, owner 2026-12-02) proves none. */
 export const provesNoDyeLot = (batch: string): boolean => docBatchKind(batch) != null;
 
-/** The pure decision. `lots` must be company 1's open lots in SELLING
- *  warehouses; `freeCap` and `poBatches` as for bindHardBoundBatches. Every
+/** The pure decision. `lots` must be the company's open lots in SELLING
+ *  warehouses; `freeCap` and `poBatches` as for bindHardBoundBatches;
+ *  `freeNeedsDs` is freeStockNeedsDs(company) (Houzs true, 2990 false). Every
  *  line of every set gets an entry. */
 export function bindHouzsSofaSets(input: {
   sets: readonly SofaSetBindSet[];
   lots: readonly BatchLot[];
   freeCap: ReadonlyMap<string, number>;
   poBatches: ReadonlySet<string>;
+  freeNeedsDs: boolean;
 }): Map<string, SofaSetBind> {
   const exactKey = (wh: string, batch: string, code: string, vk: string): string => `${wh}|${batch}|${code}|${vk}`;
   const poolKey = (wh: string, batch: string, code: string, vk: string): string => `${wh}|${batch}|${code}|${canonicalVariantKey(vk)}`;
@@ -113,7 +115,7 @@ export function bindHouzsSofaSets(input: {
   const covers = (set: SofaSetBindSet, batch: string): boolean => {
     const wh = set.warehouseId;
     if (!wh || set.lines.length === 0) return false;
-    if (provesNoDyeLot(batch)) return false;
+    if (provesNoDyeLot(batch) || !freeLotOffered(input.freeNeedsDs, batch)) return false;
     const byPool = new Map<string, number>();
     const byCode = new Map<string, number>();
     const capped = input.poBatches.has(batch);

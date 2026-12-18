@@ -336,6 +336,7 @@ paymentBackdateInbox.post('/:id/approve', async (c: AnyCtx) => {
   const sb = c.get('supabase');
   const user = c.get('user');
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
+    connect: c.env,
     docNo: r.so_doc_no,
     paidAt: String(r.paid_at).slice(0, 10),
     method: r.method as 'merchant' | 'transfer' | 'cash' | 'installment' | 'voucher',

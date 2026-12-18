@@ -16,7 +16,7 @@ import type { Context } from 'hono';
 import { chunkIn, paginateAll } from './paginate-all';
 import { boardDeliverableByDoc } from './board-deliverable';
 import { scopeToAllowedCompanies } from './companyScope';
-import { assrBoardUnionSql, type AssrBoardUnionRow } from './assr-board-scope';
+import { assrBoardBandSql, assrBoardUnionSql, type AssrBoardUnionRow } from './assr-board-scope';
 import { assrExtraLegsSql, type AssrExtraLegRow } from './assr-extra-legs';
 import { PROJECT_VENUE_COLS, PROJECT_VENUE_JOIN } from './project-venue-join';
 import { bandDateRanges, type BandNo } from './delivery-board-window';
@@ -94,6 +94,11 @@ export function flattenProjectCrew(json: string | null): {
   return { drivers, helpers, plates };
 }
 
+const PROJECT_ON_BOARD_WHERE =
+  `WHERE p.archived_at IS NULL
+          AND p.status = 'confirmed'
+          AND (p.setup_start_at IS NOT NULL OR p.dismantle_start_at IS NOT NULL)`;
+
 const PROJECT_UNION_SQL =
   `SELECT p.id AS id, p.code AS code, p.name AS name, p.brand AS brand, p.company_id AS company_id,
               p.venue AS venue, p.venue_address AS venue_address, p.state AS state,
@@ -113,8 +118,26 @@ const PROJECT_UNION_SQL =
          LEFT JOIN lorries sl ON sl.id = p.setup_lorry_id
          LEFT JOIN users   dd ON dd.id = p.dismantle_driver_user_id
          LEFT JOIN lorries dl ON dl.id = p.dismantle_lorry_id
-        WHERE p.archived_at IS NULL
-          AND (p.setup_start_at IS NOT NULL OR p.dismantle_start_at IS NOT NULL)`;
+        ${PROJECT_ON_BOARD_WHERE}`;
+
+const PROJECT_COUNT_SQL =
+  `SELECT p.id AS id, COALESCE(p.state, pv.state) AS state, p.setup_start_at AS setup_start_at, p.dismantle_start_at AS dismantle_start_at
+         FROM projects p
+         ${PROJECT_VENUE_JOIN}
+        ${PROJECT_ON_BOARD_WHERE}`;
+
+/**
+ * Whether a project leg is on the board yet: from the Monday of the week before
+ * the leg's own week (Monday to Sunday), and for good once it is past. A setup
+ * on Friday 18 Dec is listed from Monday 7 Dec.
+ */
+export function projectLegOnBoard(legDate: string, today: string): boolean {
+  const t = Date.parse(`${today}T00:00:00Z`);
+  if (!Number.isFinite(t)) return true;
+  const daysToSunday = (7 - new Date(t).getUTCDay()) % 7;
+  const endOfNextWeek = new Date(t + (daysToSunday + 7) * 86_400_000).toISOString().slice(0, 10);
+  return legDate <= endOfNextWeek;
+}
 
 /**
  * The board's project read, narrowed for bands 1-4 to projects with a leg date
@@ -122,9 +145,9 @@ const PROJECT_UNION_SQL =
  * ranges. A superset of what bandRows keeps: a leg string that is no valid date
  * still lands in band 5 there, so band 5 and the whole board read every project.
  */
-export function projectUnionSql(band: BandNo | null, today: string): { sql: string; binds: string[] } {
+export function projectUnionSql(band: BandNo | null, today: string, display: boolean): { sql: string; binds: string[] } {
   const ranges = band == null ? null : bandDateRanges(band, today).inside;
-  if (!ranges) return { sql: PROJECT_UNION_SQL, binds: [] };
+  if (!ranges) return { sql: display ? PROJECT_UNION_SQL : PROJECT_COUNT_SQL, binds: [] };
   const legIn = ranges.flatMap(() => ['substr(p.setup_start_at, 1, 10) BETWEEN ? AND ?', 'substr(p.dismantle_start_at, 1, 10) BETWEEN ? AND ?']);
   return {
     sql: `${PROJECT_UNION_SQL}\n          AND (${legIn.join(' OR ')})`,
@@ -142,6 +165,12 @@ export type ProjectBoardRow = ProjectCrewRow & {
   dismantle_driver_name: string | null; dismantle_lorry_plate: string | null;
 };
 
+const ASSR_COUNT_COLS = ['assr_no', 'status', 'stage', 'closed_at', 'archived_at',
+  'pickup_by', 'pickup_pic', 'customer_pickup_at', 'sched_pickup_date', 'actual_pickup_at', 'pickup_cancelled_at',
+  'inspection_by', 'inspection_visit_at', 'sched_inspection_date', 'actual_inspection_at', 'inspection_cancelled_at',
+  'delivery_by', 'do_date', 'sched_delivery_date', 'actual_delivery_at', 'delivery_cancelled_at',
+  'addr4', 'case_state', 'so_state', 'so_country'].join(', ');
+
 /** The sub-boards were deliberately not read (row refresh); not a failure to log. */
 export const SUB_BOARD_SKIPPED = new Error('sub-board skipped for a row refresh');
 
@@ -153,6 +182,7 @@ export function kickOffSubBoardReads(
   skip: boolean,
   band: BandNo | null,
   today: string,
+  display: boolean,
 ) {
   if (skip) {
     const none = Promise.resolve({ err: SUB_BOARD_SKIPPED } as const);
@@ -160,7 +190,10 @@ export function kickOffSubBoardReads(
   }
   const assrRowsP = (async () => {
     try {
-      return { ok: await c.env.DB.prepare(assrBoardUnionSql(c, recentClosedSince)).all<AssrBoardUnionRow>() } as const;
+      const { sql, binds } = assrBoardBandSql(assrBoardUnionSql(c, recentClosedSince), band, today);
+      const text = display ? sql : `SELECT ${ASSR_COUNT_COLS} FROM (${sql}) cases`;
+      const stmt = c.env.DB.prepare(text);
+      return { ok: await (binds.length ? stmt.bind(...binds) : stmt).all<AssrBoardUnionRow>() } as const;
     } catch (e) { return { err: e } as const; }
   })();
 
@@ -189,7 +222,7 @@ export function kickOffSubBoardReads(
 
   const projRowsP = (async () => {
     try {
-      const { sql, binds } = projectUnionSql(band, today);
+      const { sql, binds } = projectUnionSql(band, today, display);
       const stmt = c.env.DB.prepare(sql);
       return { ok: await (binds.length ? stmt.bind(...binds) : stmt).all<ProjectBoardRow>() } as const;
     } catch (e) { return { err: e } as const; }

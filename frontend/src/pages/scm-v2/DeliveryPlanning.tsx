@@ -34,6 +34,7 @@ import { RowColorModal } from './RowColorModal';
 import { ViewsBar, type ViewsPageFilters } from '../../components/ViewsBar';
 import { publishViewHandle } from '../../components/viewHandleStore';
 import { DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
+import { itDetailOf } from '../../vendor/scm/lib/authed-fetch';
 import { useDeliveryRowMarks, type RowMarkColour } from '../../vendor/scm/lib/delivery-row-mark';
 import { useBandedBoard, useBoardCounts, sumDelivered } from '../../vendor/scm/lib/delivery-board-bands';
 import { BoardLoadStatus, stillLoadingMessage } from '../../vendor/scm/components/BoardLoadStatus';
@@ -202,7 +203,7 @@ export const DeliveryPlanning = () => {
         }),
         onError: (err) => notify({
           title: 'Could not add the trip',
-          body: err instanceof Error ? err.message : 'Something went wrong.',
+          body: err instanceof Error ? `${err.message}${itDetailOf(err)}` : 'Something went wrong.',
           tone: 'error',
         }),
       },

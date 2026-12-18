@@ -102,7 +102,7 @@ export function PayrollTab() {
     <>
       <HrTablePage<PRow>
         title="Payroll"
-        subtitle={d?.projected ? `${period} · estimate from the hours so far — nothing is stored until you Generate` : `${period} payroll run`}
+        subtitle={`${d?.projected ? `${period} · estimate from the hours so far — nothing is stored until you Generate` : `${period} payroll run`}${d ? ` · overtime, allowances, absences and docks from ${d.cycle.from.replaceAll("-", "/")} to ${d.cycle.to.replaceAll("-", "/")}` : ""}`}
         actions={actions}
         stats={stats}
         rows={rows}

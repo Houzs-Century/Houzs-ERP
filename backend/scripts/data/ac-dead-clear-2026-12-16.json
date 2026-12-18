@@ -1,0 +1,1255 @@
+{
+ "approved": "owner 2026-12-16",
+ "list": "tasks/bedframe-sofa-dead-clear-2026-12-16.xlsx",
+ "lots": [
+  {
+   "lotId": "669e9e0b-00a8-4616-acc1-f48cd61d86d7",
+   "warehouse": "KL SERVICE",
+   "item": "HIPSTER (A)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "25dad73e-960e-44d1-896f-10e5782d64ae",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5119-1A(P)(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "3ba0256f-2bf6-43e2-a7ca-19e731dcce77",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5119-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "dc359ae1-ba09-41fc-b78a-663c633acf58",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5119-L(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "41a0868a-13c0-4a3d-9d8e-e42c65edf15f",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "4b9bdbc2-b54f-4977-974d-a9b5bad9b2bf",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "3b8dba70-aebc-46b8-8d5c-547560461207",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "2b101a61-969f-4d81-9ec5-8af714f7029d",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-2A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "5254872b-d00c-4b31-8f3a-8c284331d2c2",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "89f67bc0-6ef0-4adf-9599-41cfa96341bb",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "8c360127-283b-4400-a5a8-349ec5975a32",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "bf7c131d-ff4f-47ab-9923-b054fc1333c0",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-CNR",
+   "clear": 1
+  },
+  {
+   "lotId": "deb10345-44a9-4439-880b-c6f27c32d988",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-CNR",
+   "clear": 1
+  },
+  {
+   "lotId": "a3943b19-be2b-44e5-ae13-8bf8cc0a4936",
+   "warehouse": "KL WAREHOUSE",
+   "item": "5535-L(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "6b47d749-a768-4085-93c8-f57ed5d3f76c",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "bc74e81e-9d16-4af1-8c9d-b01f137a5114",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "18d52de7-ce27-4a92-8725-d170e10d8675",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "f3019257-cbbc-4689-a6f5-098f08a1de02",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-1B(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "2afc9be6-2af9-42ad-9365-d7eaf18f25b2",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "6f7e3356-bf97-4cf2-8779-3841f1ff3008",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "89572c32-93cf-467e-94d4-da138597f82e",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "bb3e35d2-8f17-4d60-8cde-94c711337dab",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "f734dfe5-3074-4158-8b2b-d332ed0ebd9b",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "5c526047-e74f-443f-8b7f-b3a17f6c68cd",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-CNR",
+   "clear": 1
+  },
+  {
+   "lotId": "8ef07112-619f-499b-beb0-e2dff62d83d8",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-CNR",
+   "clear": 1
+  },
+  {
+   "lotId": "bb7544ad-10b6-476f-8cb9-3bbd49a12187",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-Console",
+   "clear": 1
+  },
+  {
+   "lotId": "032705f0-6a0d-41bc-93f6-1439a1405130",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-L(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "4c0f0e96-4789-40dc-af19-46517890b82b",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-L(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "526382d4-079b-4416-b866-ebad87d56e60",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8030-L(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "554b6e60-9137-4fe8-a870-cd52f118d3fd",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8050-1A(R)(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "ddd7df07-3bdb-432c-8b06-c6ee626b1c5d",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8050-1A(R)(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "466c0df2-bd38-480f-8207-6271242d4276",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8051-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "8d5a9ba5-c19f-40ea-9456-cf869460ce30",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8051-1A(P)(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "d6c9db8c-7728-4c90-b368-ba399452091e",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8051-1A(R)(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "04bba607-4f56-4e35-a4cb-13471cd5eee0",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8051-1A(R)(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "a28c1b09-4c09-44ae-b084-c7f5cbd8b359",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8051-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "b36aee4d-f195-4a85-84a6-24503ea87374",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8051-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "d9c8983b-bb69-4f56-8ff5-4528c50600c9",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8051-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "14d1162c-9221-4084-83af-48f28f674062",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8051-2A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "4284bd72-0092-482a-8219-d8400883a4bd",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8051-2A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "682e6232-d6ce-4fc9-92cf-d3a444492b39",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8069-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "23013b33-a2d6-4105-b64b-8984d7399440",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8069-1B(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "8899589c-e424-4ccb-ba89-ca4804b4b87e",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8069-1B(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "9784bac6-910d-43e5-8530-8e5026ffa158",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8069-1B(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "0fd2a021-4f9c-4e59-bc03-156a3ad3a70e",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8069-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "7b58a37b-4777-4351-8a8e-422bc7600e85",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8069-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "925b1483-3bd7-4331-9549-3d576a63fff0",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8069-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "b2b4e858-68f8-49db-bde5-8434f3e8cbb4",
+   "warehouse": "KL WAREHOUSE",
+   "item": "8069-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "cddb7bc0-a0db-42a6-9526-7647e6fce327",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "e2ac6af7-08cc-4e47-816d-ef32753ca9b2",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "f1b22d9a-629e-44d0-a030-a308526504aa",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "02da1398-d043-426b-bdc2-65f2a14d26e2",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "13b6cd61-26c5-456f-89b0-1a2ea9b3f234",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "46ad80d1-466d-4088-940d-68fbc7935ad7",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "f0c7fbc9-7aa6-4b69-b878-2df382b9bdfb",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "ff03a410-5651-48e2-864a-1309f0dd4c22",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "a9196a37-3e46-4b69-b5a7-d091d343dff7",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-1S",
+   "clear": 1
+  },
+  {
+   "lotId": "23b1b56e-8a3b-470a-8aba-e1a9c27df4f4",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-2A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "3898cf88-15bd-4676-ad1d-e47a65cddc11",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-2A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "708e7668-2693-4d2a-a3f5-6f738f43316c",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-2A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "13dccfd7-3557-4f57-b1b1-1e23ef300cc0",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "329f8655-f4df-49e8-aa4f-57cbf5957cb1",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "59c4fabe-5b94-45b9-8b44-91b84455434a",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-2S",
+   "clear": 1
+  },
+  {
+   "lotId": "8004cc0e-e5b3-4c65-b3e1-266dba98e8b4",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-2S",
+   "clear": 1
+  },
+  {
+   "lotId": "a32e9515-3fd7-4f3a-a87a-32270f65b437",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-2S",
+   "clear": 1
+  },
+  {
+   "lotId": "2c6a3b90-38d1-49b0-a72e-ae1e74cc152c",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-L(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "cd5872c7-140b-4c0e-921d-852b254bfb6e",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-L(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "547ebbcb-6d8d-473b-8f03-e0644f5b304e",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-L(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "607da8eb-bddf-451f-9b33-376f6bbb9e97",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-L(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "660544a4-a414-49ce-9bc2-77b0ba77b662",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-L(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "9c149613-8134-4d6d-a32e-57020d614dd3",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-L(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "d1cd517d-212c-4f04-8d40-adf7db978a3f",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-L(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "f9afeefd-4480-47f5-a184-a809bc7bb38d",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9028-L(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "7ac00ec7-c368-492a-8146-0efab1208c93",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9050-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "22f5a789-e824-4ced-ad78-7e02a427bf99",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9050-L(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "63d5415f-621f-458a-a9d8-358e5ed197fa",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "ca9ba173-7b3d-4324-bb6e-d1a475ec3059",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "ac6057d3-50d1-4777-84bb-b62a343d5696",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "b2769361-a7e2-4147-b174-ac2574aae953",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "25f4060a-3c16-473d-a185-aac9fb8bb943",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "a947b26a-2faf-4dc3-a645-44b62cf28df9",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "7abbf364-0453-424a-a489-098bd22905f4",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-2A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "1f3f3be2-eb55-4e29-9002-cff14bc19b35",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-CNR",
+   "clear": 1
+  },
+  {
+   "lotId": "b7c15482-a730-481a-8aa2-f4a4c900c1ff",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-CNR",
+   "clear": 1
+  },
+  {
+   "lotId": "4d7bd932-f8ce-47da-a0aa-7bfc6187631f",
+   "warehouse": "KL WAREHOUSE",
+   "item": "9058-L(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "f7094238-a16f-475c-9104-22364e5d5468",
+   "warehouse": "KL WAREHOUSE",
+   "item": "CANVAS (A)-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "c699114f-9e3b-4f8f-89dc-dfc6758365c1",
+   "warehouse": "KL WAREHOUSE",
+   "item": "CASUAL-(SS)",
+   "clear": 1
+  },
+  {
+   "lotId": "e1ddd5d5-39ca-4fbe-9e6b-5bcaf3956ca8",
+   "warehouse": "KL WAREHOUSE",
+   "item": "CODY 2.0 (F)-(SS)",
+   "clear": 1
+  },
+  {
+   "lotId": "f04de8d1-f3b3-475b-8d1d-9fb08d606bd1",
+   "warehouse": "KL WAREHOUSE",
+   "item": "CODY-(Q)",
+   "clear": 2
+  },
+  {
+   "lotId": "63f54974-7e56-4c5e-95fa-4e5f242de968",
+   "warehouse": "KL WAREHOUSE",
+   "item": "CODY-(SS)",
+   "clear": 3
+  },
+  {
+   "lotId": "d14fdffd-fdca-4e54-8677-d768cbec3c27",
+   "warehouse": "KL WAREHOUSE",
+   "item": "CODYS-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "ed2b00b1-781e-4abf-94f1-3152e3bd74e3",
+   "warehouse": "KL WAREHOUSE",
+   "item": "DIVAN ONLY-(K)",
+   "clear": 3
+  },
+  {
+   "lotId": "81fb6dea-bbe8-496f-9895-50caa3b60d99",
+   "warehouse": "KL WAREHOUSE",
+   "item": "DIVAN ONLY-(Q)",
+   "clear": 2
+  },
+  {
+   "lotId": "3ae2edb6-63b3-4460-974f-6287e2ea8b9f",
+   "warehouse": "KL WAREHOUSE",
+   "item": "ELEPAHNE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "c3d6db9c-3d05-4769-8807-91dcaba72790",
+   "warehouse": "KL WAREHOUSE",
+   "item": "FENRIR-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "152f9e0a-be20-4bbc-8937-6f89094f4639",
+   "warehouse": "KL WAREHOUSE",
+   "item": "FENRIR-(Q)",
+   "clear": 2
+  },
+  {
+   "lotId": "ef70e1b5-ca56-4a20-be70-e05393797634",
+   "warehouse": "KL WAREHOUSE",
+   "item": "FENRIR-(SS)",
+   "clear": 2
+  },
+  {
+   "lotId": "4776ecec-7188-4dca-8721-5837e5567bf7",
+   "warehouse": "KL WAREHOUSE",
+   "item": "HEADBOARD ONLY-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "55b60a1b-bfb2-458e-a63d-089f0416d728",
+   "warehouse": "KL WAREHOUSE",
+   "item": "HEADBOARD ONLY-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "c1f108de-6bf5-41b5-8a73-33ffe77935a5",
+   "warehouse": "KL WAREHOUSE",
+   "item": "HEADBOARD ONLY-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "c0dbffd3-8b68-42fc-9280-4ce975f08a50",
+   "warehouse": "KL WAREHOUSE",
+   "item": "HEADBOARD ONLY-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "ae2d5dbd-d29d-48d2-a0b3-4056f0eaff6b",
+   "warehouse": "KL WAREHOUSE",
+   "item": "HEADBOARD ONLY-(SS)",
+   "clear": 1
+  },
+  {
+   "lotId": "f1875640-189b-48b9-ac17-37472cc6fcd5",
+   "warehouse": "KL WAREHOUSE",
+   "item": "HILTON 2.0 (A)(F)-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "8f8263d3-ba37-4034-8f23-b32ce50aa085",
+   "warehouse": "KL WAREHOUSE",
+   "item": "JAGER-(Q)",
+   "clear": 4
+  },
+  {
+   "lotId": "9e4e266a-2245-4ec9-844b-12735830251b",
+   "warehouse": "KL WAREHOUSE",
+   "item": "REGAL (A)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "e7f870c9-3173-4242-b5ee-475d4d706664",
+   "warehouse": "KL WAREHOUSE",
+   "item": "STAR-(SS)",
+   "clear": 1
+  },
+  {
+   "lotId": "3a8b55c3-06e4-4013-9bef-371bebdcd1b7",
+   "warehouse": "KL WAREHOUSE",
+   "item": "TRION (A)-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "de378db1-4b53-4959-97b6-debaeabfbc0a",
+   "warehouse": "KL WAREHOUSE",
+   "item": "TRION (A)-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "749457fc-c016-4bb0-8c83-7fdbdaf2b778",
+   "warehouse": "KL WAREHOUSE",
+   "item": "VALKYRIE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "f5c10898-c373-4aa9-b237-7990c0b58898",
+   "warehouse": "KL WAREHOUSE",
+   "item": "VALKYRIE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "9ffd0eb4-b92a-45de-9a48-7e46e7c361a1",
+   "warehouse": "KL WAREHOUSE",
+   "item": "VICTORIA-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "e0d547f9-3bfd-49ee-ba12-576dbedabb9a",
+   "warehouse": "KL WAREHOUSE",
+   "item": "VICTORIA-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "6813be5b-a780-4fd2-b027-63ccb368576c",
+   "warehouse": "KL WAREHOUSE",
+   "item": "Y09-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "9a975e04-30da-4ab1-8dd7-306d85e102a4",
+   "warehouse": "KL WAREHOUSE",
+   "item": "Y09-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "28b873ca-3aa2-4af4-a1ee-5282b30c8dd4",
+   "warehouse": "KL WAREHOUSE",
+   "item": "Y41-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "d3b5c222-a856-4f29-8f4a-09f1e5f2a41e",
+   "warehouse": "KL WAREHOUSE",
+   "item": "Y41-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "5ce22da7-def9-4951-9064-76433c2118d7",
+   "warehouse": "PG WAREHOUSE",
+   "item": "1025-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "d160f3ec-984a-4c35-ad11-5e09e7fca197",
+   "warehouse": "PG WAREHOUSE",
+   "item": "2379-2S",
+   "clear": 1
+  },
+  {
+   "lotId": "c8b877dc-ff29-4be5-a7ba-59896625cae8",
+   "warehouse": "PG WAREHOUSE",
+   "item": "3068-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "99e7a43c-0c8c-40ef-be1d-16d07b121ab5",
+   "warehouse": "PG WAREHOUSE",
+   "item": "3068-2A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "75ca152c-d61f-4826-aedf-e4eb57291f50",
+   "warehouse": "PG WAREHOUSE",
+   "item": "5527-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "d936f361-7812-4ee1-b440-0a9c15bb6fad",
+   "warehouse": "PG WAREHOUSE",
+   "item": "5527-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "559f0c94-59f3-447d-a3ff-7dcb8271db45",
+   "warehouse": "PG WAREHOUSE",
+   "item": "5527-Console",
+   "clear": 1
+  },
+  {
+   "lotId": "1c77a9f9-b5f2-411c-9d76-0238a6f11409",
+   "warehouse": "PG WAREHOUSE",
+   "item": "8030-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "f879999f-3d7c-4cb1-8f4e-d62a8cdcc4d2",
+   "warehouse": "PG WAREHOUSE",
+   "item": "8030-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "f9137776-8103-4133-976b-b75e59da04d7",
+   "warehouse": "PG WAREHOUSE",
+   "item": "8030-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "ebd80764-c7a8-460f-ba91-f95a5d984b3e",
+   "warehouse": "PG WAREHOUSE",
+   "item": "8030-2A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "c612f90b-8e0a-4e9b-b219-4d953fbc09af",
+   "warehouse": "PG WAREHOUSE",
+   "item": "8050-1S(R)",
+   "clear": 1
+  },
+  {
+   "lotId": "74edb8b9-1bbe-40f1-a632-fb585cb140e5",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9028-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "ea01ec6f-3644-4010-995b-cc1ed74c4b00",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9028-2A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "b4259c1b-c944-4d13-92f5-83979fc265b0",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9028-L(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "f2246fce-1441-406b-b417-69a43e7aed77",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9050-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "da344dcc-d76d-4259-ad1a-28d402c5e3a6",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9050-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "5c3c8289-532f-46b4-946e-0badc12dd851",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9058-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "773a00b2-0157-44ff-a12a-d8990f7c9d2b",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9058-1A(LHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "69f7006a-8f16-4726-8f9f-54fdc1996558",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9058-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "b4f5fe43-cb1d-408f-8d0a-af3beb113627",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9058-1A(RHF)",
+   "clear": 1
+  },
+  {
+   "lotId": "6f4c5b25-98cd-450e-a739-49b23b84c394",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9058-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "b7372aae-7d79-407d-a283-8d9d18818b0c",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9058-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "fd737270-c2e8-41be-9ab2-3711e2d7f1e8",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9058-1NA",
+   "clear": 1
+  },
+  {
+   "lotId": "1bb5b202-0668-428e-aeef-5c1e41b6543e",
+   "warehouse": "PG WAREHOUSE",
+   "item": "9058-CNR",
+   "clear": 1
+  },
+  {
+   "lotId": "d03fbdd3-a221-4d97-b37b-20014922f8c9",
+   "warehouse": "PG WAREHOUSE",
+   "item": "ARTI-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "60b2caf0-147f-462b-966e-2cf4d47f5e72",
+   "warehouse": "PG WAREHOUSE",
+   "item": "ARUNI-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "efdb140b-2f69-4610-a5bd-7179462d3ce3",
+   "warehouse": "PG WAREHOUSE",
+   "item": "ARUNI-(Q)",
+   "clear": 2
+  },
+  {
+   "lotId": "7c6c9ac3-f2a2-4822-b573-706524160b9a",
+   "warehouse": "PG WAREHOUSE",
+   "item": "ARUNI-(S)",
+   "clear": 1
+  },
+  {
+   "lotId": "68c9ac7b-e2b1-4b23-a52e-2107811f6452",
+   "warehouse": "PG WAREHOUSE",
+   "item": "BREEVA (W)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "daec5f0f-84e5-47ed-bb79-f83f6c246e6e",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CASUAL-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "8f1d404b-647c-456b-a938-326584ba1530",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CASUAL-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "4246f7ad-65ea-4436-a0c8-c40b32aa9ece",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CASUAL-(SS)",
+   "clear": 1
+  },
+  {
+   "lotId": "b159a44e-da69-4196-8aab-0cbb99d9c2fd",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CASUAL-(SS)",
+   "clear": 1
+  },
+  {
+   "lotId": "63e0cfcc-4448-4bef-95b6-b912ce3851ec",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CELENE (A)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "c6773f27-9370-4689-b25b-ec41ccd55730",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CELENE (A)-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "6326c8fb-cd05-4d08-8fb1-30dd7bdc5404",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CELENE 2.0 (A)(F)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "279a1362-5be0-45bf-ad06-b2fce83c542c",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CODY-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "c98dbc19-2b37-4b17-b306-3c5bf8d0acb5",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CODY-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "44f4f2c5-ed43-4e8c-a7f2-b6c41134f17e",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CODY-(SS)",
+   "clear": 1
+  },
+  {
+   "lotId": "932210ae-91bf-4685-b4e9-f3e4c89c8e38",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CROWN (SS+S)",
+   "clear": 1
+  },
+  {
+   "lotId": "9bf4b222-35a9-493a-a139-f9aa38d84830",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CROWN (SS+S)",
+   "clear": 1
+  },
+  {
+   "lotId": "ab1f87c3-af65-42fc-ab7e-9add219f5926",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CROWN (SS+S)",
+   "clear": 1
+  },
+  {
+   "lotId": "bc312d3e-10f8-4aa4-af17-e6f9220ad5cb",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CROWN (SS+S)",
+   "clear": 1
+  },
+  {
+   "lotId": "f0558f77-12f3-4187-8e4e-9ae84dc0a127",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CROWN DEMO",
+   "clear": 2
+  },
+  {
+   "lotId": "06a18d6c-fc61-4a2b-a0d9-1c4c8472c266",
+   "warehouse": "PG WAREHOUSE",
+   "item": "CROWN-(SS)",
+   "clear": 1
+  },
+  {
+   "lotId": "9f85cdda-744b-43d3-a183-c02d66d0f303",
+   "warehouse": "PG WAREHOUSE",
+   "item": "DIVAN ONLY",
+   "clear": 1
+  },
+  {
+   "lotId": "f72981b5-2a80-4ed5-8091-59658642efae",
+   "warehouse": "PG WAREHOUSE",
+   "item": "DIVAN ONLY-(K)",
+   "clear": 2
+  },
+  {
+   "lotId": "72578544-6be8-4c25-8de9-d83e18715b83",
+   "warehouse": "PG WAREHOUSE",
+   "item": "DIVAN ONLY-(Q)",
+   "clear": 2
+  },
+  {
+   "lotId": "2e3f0d61-f01c-49b7-b9c6-a832b258f2d6",
+   "warehouse": "PG WAREHOUSE",
+   "item": "ELEGANT (A)-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "99e6e2f4-6f8c-42d7-b4c1-99be3b8876a7",
+   "warehouse": "PG WAREHOUSE",
+   "item": "ELEGANT (A)-(Q)",
+   "clear": 3
+  },
+  {
+   "lotId": "f1daac4e-4db2-4fca-a768-e6252858c57d",
+   "warehouse": "PG WAREHOUSE",
+   "item": "ELEPAHNE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "00fc51c7-9a07-4f09-8aad-af11f41508b6",
+   "warehouse": "PG WAREHOUSE",
+   "item": "FENRIR-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "a04f5d42-4f79-42e5-9e5a-60a21395d1e9",
+   "warehouse": "PG WAREHOUSE",
+   "item": "FENRIRS-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "87cb1af1-4498-4acc-b75f-4f0fc1929656",
+   "warehouse": "PG WAREHOUSE",
+   "item": "HEADBOARD ONLY-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "ae3596cf-e49c-4df8-9e0b-7a00ab324799",
+   "warehouse": "PG WAREHOUSE",
+   "item": "HEADBOARD ONLY-(S)",
+   "clear": 1
+  },
+  {
+   "lotId": "85b1611a-81e6-4480-b3a2-5ee5b9164c4d",
+   "warehouse": "PG WAREHOUSE",
+   "item": "HILTON (A)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "89bf3461-fbf1-4aeb-99e3-37d49a9b6236",
+   "warehouse": "PG WAREHOUSE",
+   "item": "HILTON (A)-(Q)",
+   "clear": 3
+  },
+  {
+   "lotId": "a6ea29c0-c0a5-44d4-88ed-9d860d4ae647",
+   "warehouse": "PG WAREHOUSE",
+   "item": "HILTON (A)-(SS)",
+   "clear": 1
+  },
+  {
+   "lotId": "7dbb217a-9b0a-48ce-bb56-25dbab94a589",
+   "warehouse": "PG WAREHOUSE",
+   "item": "HIPSTER (A)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "481c34ae-37e1-442f-aa62-caae522935c1",
+   "warehouse": "PG WAREHOUSE",
+   "item": "JAGER-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "54aa8f97-9691-4842-bb89-88b2762ac75d",
+   "warehouse": "PG WAREHOUSE",
+   "item": "KHL(C)-00-(S)",
+   "clear": 2
+  },
+  {
+   "lotId": "7913aa09-7372-4985-a8f7-a7671c338c70",
+   "warehouse": "PG WAREHOUSE",
+   "item": "KHL(C)-00-(S)",
+   "clear": 2
+  },
+  {
+   "lotId": "2910bd6a-e1e3-4d17-b4ef-57c9af1dcaed",
+   "warehouse": "PG WAREHOUSE",
+   "item": "KINGDOM-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "bf7aafff-0727-41b9-a425-5ac35778178e",
+   "warehouse": "PG WAREHOUSE",
+   "item": "MACRO (A)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "51de4e51-6ff4-4a00-8cda-1ae0f03eeabf",
+   "warehouse": "PG WAREHOUSE",
+   "item": "MARVIS-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "7a70b3b0-6847-4a3b-b1eb-d1add2faa252",
+   "warehouse": "PG WAREHOUSE",
+   "item": "MARVIS-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "053719d6-c083-4c26-948f-49f182aae381",
+   "warehouse": "PG WAREHOUSE",
+   "item": "MINI-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "9ad1f272-2c74-4a39-b44a-ab52940d5d31",
+   "warehouse": "PG WAREHOUSE",
+   "item": "MINI-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "b0a44b42-29d7-40b6-b775-b22189996361",
+   "warehouse": "PG WAREHOUSE",
+   "item": "MINI-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "e56e40ca-db52-4c3d-94c3-d1a74500c7c7",
+   "warehouse": "PG WAREHOUSE",
+   "item": "MONDEO-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "301b5237-693b-4184-8631-b424b41917e8",
+   "warehouse": "PG WAREHOUSE",
+   "item": "REGAL (A)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "5d269583-39f3-4e55-b5f7-32f685db1211",
+   "warehouse": "PG WAREHOUSE",
+   "item": "RICARDO-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "6a14cd62-02f3-4af5-a48a-91c597e3ed2c",
+   "warehouse": "PG WAREHOUSE",
+   "item": "RICARDO-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "3c1f4886-39ee-4bf8-9a49-2427a97244c5",
+   "warehouse": "PG WAREHOUSE",
+   "item": "TRION (A) (HB STR)-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "0b5cb5df-9f69-4559-848c-6c1a55135a68",
+   "warehouse": "PG WAREHOUSE",
+   "item": "TRION (A)-(K)",
+   "clear": 10
+  },
+  {
+   "lotId": "7f76ca07-452a-4f1e-9d61-a8d7126ed297",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VALKYRIE-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "da320954-03c0-402d-931e-17f97589cabb",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VALKYRIE-(K)",
+   "clear": 1
+  },
+  {
+   "lotId": "13ff2525-d7d3-4f2b-94a6-a778c4d4d8f5",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VALKYRIE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "23b9715f-e54b-4fa8-8f92-e95af534babb",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VALKYRIE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "23e99efe-46b2-40ee-9da0-e72d6367a45a",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VALKYRIE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "a201bdd5-9acd-4cdc-ae9c-508e1ffbfd5b",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VALKYRIE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "d2e7eb60-9b49-4f22-9d09-c86ba2be9f09",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VALKYRIE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "ec929d34-1d59-4497-9044-1ef5de867c1a",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VALKYRIE-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "11df41e9-1b8f-4ff9-83de-4c3317dedca0",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VICTORIA-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "9672bcdb-d5dc-42f0-8246-313b6a9397c2",
+   "warehouse": "PG WAREHOUSE",
+   "item": "VICTORIA-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "a1c5279e-30de-4ebb-b031-f0c9a9431e19",
+   "warehouse": "PG WAREHOUSE",
+   "item": "Y09-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "43a64301-7991-4da6-a8ca-c5a48998f40a",
+   "warehouse": "PG WAREHOUSE",
+   "item": "Y41-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "25bc7dd4-f1b0-4c93-b7aa-0110e716ebd4",
+   "warehouse": "PG WAREHOUSE",
+   "item": "Y78-(Q)",
+   "clear": 1
+  },
+  {
+   "lotId": "fe234e72-cd4d-4e4f-9eac-62d351bc1e85",
+   "warehouse": "SBH WAREHOUSE",
+   "item": "CODY-(S)",
+   "clear": 1
+  },
+  {
+   "lotId": "a120852f-3541-484d-92ae-7b520401597e",
+   "warehouse": "SRW WAREHOUSE",
+   "item": "CODY-(SK)",
+   "clear": 1
+  },
+  {
+   "lotId": "42e47139-cd0a-425c-95f2-0cf8ecfe1a7d",
+   "warehouse": "SRW WAREHOUSE",
+   "item": "FENRIR-(Q)",
+   "clear": 2
+  }
+ ],
+ "excluded": "4 units held by live orders HC-SO-011660 (9058-1B(LHF), 9058-2A(RHF), 9058-CNR) and HC-SO-002311 (8030-2S), found by the plan run 49772233908. 9 units that match open orders by fabric are cleared: each came in on an AutoCount PO for a different order that is already DELIVERED (HC-PO-009652/HC-SO-012442, 009591/011960, 009262/010956, 001068/002115, 009628/008957, 007520/010130), and the matching orders have no processing date and no PO. Kept for a warehouse check: KL 9028-2A(LHF) and 9028-L(RHF) M2402-04 (batch HC-PO-009262, which only ever had the opposite hands, for HC-SO-010956 already shipped); they match HC-SO-012453 exactly."
+}

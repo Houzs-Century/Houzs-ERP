@@ -161,10 +161,10 @@ describe('Proceed PO deduction (owner 3A)', () => {
   });
 });
 
-describe('2990 (company 2) is untouched', () => {
-  it('only company 1 has transfer suggestions', () => {
+describe('transfer suggestions, both companies (owner 2026-12-17)', () => {
+  it('Houzs and 2990 have transfer suggestions; an unresolved company has none', () => {
     expect(transferSuggestionsEnabled(1)).toBe(true);
-    expect(transferSuggestionsEnabled(2)).toBe(false);
+    expect(transferSuggestionsEnabled(2)).toBe(true);
     expect(transferSuggestionsEnabled(null)).toBe(false);
     expect(transferSuggestionsEnabled(undefined)).toBe(false);
   });
@@ -222,6 +222,15 @@ describe('shortagesFromMrp', () => {
     expect(skus[0]!.lines.map((l) => l.soItemId)).toEqual(['b']);
     expect(sofa).toHaveLength(1);
     expect(sofa[0]).toMatchObject({ anchorBatch: 'HC-PO-X', modules: [{ soItemId: 'm2' }] });
+  });
+
+  it('offers no transfer for a dining row: Houzs dining covers only from its own PO (owner 2026-12-16)', () => {
+    const mrp = fakeMrp({
+      skus: [{ warehouseId: 'SRW', itemCode: 'AN-DINING LEG', variantKey: '', category: 'DINING', shortage: 1, description: 'Leg', variantLabel: null,
+        lines: [{ soItemId: 'd', soDocNo: 'S3', deliveryDate: '2026-12-20', shortageQty: 1 }] }],
+      sofaSets: [],
+    });
+    expect(shortagesFromMrp(mrp, false).skus).toEqual([]);
   });
 });
 

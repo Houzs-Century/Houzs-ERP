@@ -8,15 +8,18 @@ import { runScmPgCommand } from '../lib/pg-supabase-transaction';
 import { recordSoAudit } from '../lib/so-audit';
 import { isCostPctBp, loadProductCostPctBp, pctLineCostSen, productCostPctBp, typedCostSenOf, type CostPctProduct } from '../lib/so-line-cost-pct';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
-import { buildOrderCosts, type OcLine, type OcOrder, type OcPoLine, type OrderCostProduct, type OrderCostsReport } from '../../acc/order-costs';
+import { loadMasterSofaComboCostsOf } from '../lib/pos-sofa-combos';
+import { buildOrderCosts, comboSetPieceIds, orderCostPartOf, type OcCostedLine, type OcLine, type OcOrder, type OcPoLine, type OrderCostMark, type OrderCostProduct, type OrderCostsReport } from '../../acc/order-costs';
 import { recomputeTotals } from './mfg-sales-orders';
+import { fairOrderDetail } from './reports';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 type Db = Variables['supabase'];
 type Tx = Parameters<Parameters<typeof runScmPgCommand>[1]>[0];
 
 const PERM = 'scm.payment_voucher.post';
-const LINE = 'id, doc_no, item_code, description, remark, qty, total_sen, line_cost_sen, cost_pct_bp, cost_typed_sen';
+const LINE = 'id, doc_no, item_code, item_group, description, remark, qty, total_sen, line_cost_sen, cost_pct_bp, cost_typed_sen, no_cost_marked_at, no_cost_marked_by_name';
+const NO_COST = 'line_cost_sen.eq.0,line_cost_sen.is.null,cost_typed_sen.not.is.null';
 const MAX_COST_SEN = 2_147_483_647;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -51,7 +54,27 @@ async function loadPoLines(sb: Db, companyId: number, soItemIds: string[]): Prom
   }));
 }
 
-/** One company's order lines of the products that cost a %, dated `from` to `to` (either end open). */
+async function loadCategories(sb: Db, companyId: number, codes: string[]): Promise<Map<string, string | null>> {
+  const got = rowsOf('mfg_products', await chunkIn<{ code: string; category: string | null }>(
+    [...new Set(codes.filter(Boolean))],
+    (batch, f, t) => scopeToCompanyId(sb.from('mfg_products').select('code, category'), companyId).filter('code', 'in', inList(batch)).order('code').range(f, t),
+  ));
+  return new Map(got.map((p) => [p.code, p.category]));
+}
+
+/** One company's order lines in the page's three parts (owner 2026-12-16 / 2026-12-17), dated `from` to `to`
+ *  (either end open): the lines of the products that cost a %, and the lines that carry no cost or one typed here. */
+async function loadComboPieces(sb: Db, companyId: number, orders: readonly OcOrder[], live: readonly OcLine[]): Promise<Set<string>> {
+  const sofa = live.filter((l) => l.cost_pct_bp == null && String(l.item_group ?? '').toLowerCase() === 'sofa');
+  if (sofa.length === 0) return new Set();
+  const combos = await loadMasterSofaComboCostsOf(sb, companyId);
+  if (combos.error) throw new DbFailed(combos.error);
+  const costed = rowsOf('mfg_sales_order_items', await chunkIn<OcCostedLine>([...new Set(sofa.map((l) => l.doc_no))], (batch, f, t) =>
+    scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code, line_cost_sen'), companyId)
+      .eq('cancelled', false).in('doc_no', batch).gt('line_cost_sen', 0).order('id').range(f, t)));
+  return comboSetPieceIds({ orders, lines: sofa, costed, combos: combos.rows });
+}
+
 export async function loadOrderCosts(sb: Db, companyId: number, range: { from: string | null; to: string | null }): Promise<OrderCostsReport> {
   const onPct = rowsOf('mfg_products', await paginateAll<CostPctProduct & { code: string; name: string | null }>((f, t) =>
     scopeToCompanyId(sb.from('mfg_products').select('code, name, category, cost_pct_bp, base_price_sen, price1_sen, cost_price_sen'), companyId)
@@ -65,7 +88,8 @@ export async function loadOrderCosts(sb: Db, companyId: number, range: { from: s
   const held = rowsOf('mfg_sales_order_items', await chunkIn<OcLine>(
     products.map((p) => p.code), (batch, f, t) => lines().is('cost_pct_bp', null).filter('item_code', 'in', inList(batch)).order('id').range(f, t),
   ));
-  const all = [...ownPct, ...held];
+  const noCost = rowsOf('mfg_sales_order_items', await paginateAll<OcLine>((f, t) => lines().is('cost_pct_bp', null).or(NO_COST).order('id').range(f, t)));
+  const all = [...new Map([...ownPct, ...held, ...noCost].map((l) => [l.id, l])).values()];
   const orders = rowsOf('mfg_sales_orders', await chunkIn<OcOrder>([...new Set(all.map((l) => l.doc_no))], (batch, f, t) => {
     let q = scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, so_date, status'), companyId).in('doc_no', batch);
     if (range.from) q = q.gte('so_date', range.from);
@@ -73,8 +97,12 @@ export async function loadOrderCosts(sb: Db, companyId: number, range: { from: s
     return q.order('doc_no').range(f, t);
   }));
   const shown = new Set(orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status))).map((o) => o.doc_no));
-  const kept = all.filter((l) => shown.has(l.doc_no));
-  return buildOrderCosts({ products, orders, lines: kept, poLines: await loadPoLines(sb, companyId, kept.map((l) => l.id)) });
+  const live = all.filter((l) => shown.has(l.doc_no));
+  const categories = await loadCategories(sb, companyId, live.filter((l) => l.cost_pct_bp == null).map((l) => String(l.item_code ?? '')));
+  const comboPieces = await loadComboPieces(sb, companyId, orders, live);
+  const draft = buildOrderCosts({ products, orders, lines: live, poLines: [], categories, comboPieces });
+  const listed = new Set(draft.rows.map((r) => r.itemId));
+  return buildOrderCosts({ products, orders, lines: live, poLines: await loadPoLines(sb, companyId, [...listed]), categories, comboPieces });
 }
 
 const dayOf = (v: string | undefined): string | null | undefined => (!v ? null : DAY_RE.test(v) ? v : undefined);
@@ -96,81 +124,170 @@ export const orderCostsHandler = async (c: Ctx): Promise<Response> => {
 };
 
 type SavedLine = {
-  item_code: string | null; total_sen: number | null; line_cost_sen: number | null; cancelled: boolean | null;
-  cost_pct_bp: number | null; cost_typed_sen: number | null;
+  doc_no: string; item_code: string | null; item_group: string | null; total_sen: number | null; line_cost_sen: number | null;
+  cancelled: boolean | null; cost_pct_bp: number | null; cost_typed_sen: number | null; no_cost_marked_at: string | null;
+};
+const SAVED = 'doc_no, item_code, item_group, total_sen, line_cost_sen, cancelled, cost_pct_bp, cost_typed_sen, no_cost_marked_at';
+
+const actorOf = (c: Ctx): { id: string | null; name: string | null } => {
+  const user = c.get('user') as { id?: string; user_metadata?: { name?: string } } | undefined;
+  return { id: user?.id ?? null, name: user?.user_metadata?.name ?? null };
 };
 
-/** Finance's own cost for one order line, or null for its % again (owner 2026-12-16: 「打了就用你的数…清空就回到 55%」),
- *  all or nothing. The order's row is written before the line is read, so an order edit already writing that row
- *  finishes first and is added up here. recomputeTotals re-sums the whole order and only logs a read that failed, so
- *  the result is read back: the line costs what it should, the order's cost is the sum of its lines, and what the
- *  customer owes has not moved. Anything else rolls the save back. */
-export async function saveOrderCost(c: Ctx, tx: Tx, companyId: number, itemId: string, costSen: number | null): Promise<Response> {
-  const at = await scopeToCompanyId(tx.from('mfg_sales_order_items').select('doc_no'), companyId).eq('id', itemId).maybeSingle();
-  if (at.error) throw new DbFailed(at.error.message);
-  const docNo = (at.data as { doc_no: string } | null)?.doc_no;
-  if (!docNo) return c.json({ error: 'not_found', message: 'That order line is not in the company you are working in.' }, 404);
+async function readSavedLine(tx: Tx, companyId: number, itemId: string): Promise<SavedLine | null> {
+  const got = await scopeToCompanyId(tx.from('mfg_sales_order_items').select(SAVED), companyId).eq('id', itemId).maybeSingle();
+  if (got.error) throw new DbFailed(got.error.message);
+  return got.data as SavedLine | null;
+}
+
+async function lockOrderThenReadLiveLine(c: Ctx, tx: Tx, companyId: number, itemId: string): Promise<
+  { ok: true; docNo: string; status: string; localTotalSen: number | null; line: SavedLine } | { ok: false; refusal: Response }
+> {
+  const at = await readSavedLine(tx, companyId, itemId);
+  if (!at) return { ok: false, refusal: c.json({ error: 'not_found', message: 'That order line is not in the company you are working in.' }, 404) };
   const head = await scopeToCompanyId(tx.from('mfg_sales_orders').update({ updated_at: new Date().toISOString() }), companyId)
-    .eq('doc_no', docNo).select('status, local_total_sen');
+    .eq('doc_no', at.doc_no).select('status, local_total_sen');
   if (head.error) throw new DbFailed(head.error.message);
   const before = (head.data as Array<{ status: string; local_total_sen: number | null }> | null)?.[0] ?? null;
-
-  const readLine = async (): Promise<SavedLine | null> => {
-    const got = await scopeToCompanyId(
-      tx.from('mfg_sales_order_items').select('item_code, total_sen, line_cost_sen, cancelled, cost_pct_bp, cost_typed_sen'), companyId,
-    ).eq('id', itemId).maybeSingle();
-    if (got.error) throw new DbFailed(got.error.message);
-    return got.data as SavedLine | null;
-  };
-  const line = await readLine();
+  const line = await readSavedLine(tx, companyId, itemId);
   if (!line || line.cancelled || !before || SO_NOT_AN_ORDER.has(before.status)) {
-    return c.json({ error: 'not_a_live_order', message: `${docNo} is cancelled or still a draft, so it takes no cost.` }, 409);
+    return { ok: false, refusal: c.json({ error: 'not_a_live_order', message: `${at.doc_no} is cancelled or still a draft, so it takes no cost.` }, 409) };
   }
+  return { ok: true, docNo: at.doc_no, status: before.status, localTotalSen: before.local_total_sen, line };
+}
+
+async function isNoCostLine(tx: Tx, companyId: number, line: SavedLine): Promise<boolean> {
+  const code = String(line.item_code ?? '');
+  const product = code ? await scopeToCompanyId(tx.from('mfg_products').select('category'), companyId).eq('code', code).maybeSingle() : { data: null, error: null };
+  if (product.error) throw new DbFailed(product.error.message);
+  const category = (product.data as { category: string | null } | null)?.category ?? null;
+  return orderCostPartOf({ ...line, id: '', description: null, remark: null, qty: null, no_cost_marked_at: null, no_cost_marked_by_name: null }, null, category) !== null;
+}
+
+/** Finance's own cost for one order line, or null for its own rule again, all or nothing. A line on a % (owner
+ *  2026-12-16: 「打了就用你的数…清空就回到 55%」) goes back to its %; a line that had no cost (owner 2026-12-17) goes
+ *  back to none, and typing one takes back a No cost needed mark. recomputeTotals re-sums the whole order and only
+ *  logs a read that failed, so the result is read back: the line costs what it should, the order's cost is the sum
+ *  of its lines, and what the customer owes has not moved. Anything else rolls the save back. */
+export async function saveOrderCost(c: Ctx, tx: Tx, companyId: number, itemId: string, costSen: number | null): Promise<Response> {
+  const locked = await lockOrderThenReadLiveLine(c, tx, companyId, itemId);
+  if (!locked.ok) return locked.refusal;
+  const { docNo, line } = locked;
   const code = String(line.item_code ?? '');
   const pctBp = isCostPctBp(line.cost_pct_bp) ? line.cost_pct_bp : await loadProductCostPctBp(tx, code, companyId);
-  if (pctBp == null) {
-    return c.json({ error: 'no_cost_pct', message: `${code || 'This product'} has no cost % now, so its cost is set in Product Maintenance.` }, 409);
+  if (pctBp == null && !(await isNoCostLine(tx, companyId, line))) {
+    return c.json({ error: 'no_cost_pct', message: `${code || 'This product'} takes its cost from Product Maintenance, so its cost is set there.` }, 409);
   }
-  const { error: writeErr } = await scopeToCompanyId(
-    tx.from('mfg_sales_order_items').update({ cost_typed_sen: costSen, cost_pct_bp: pctBp }), companyId,
-  ).eq('id', itemId);
+  const unmark = costSen !== null && line.no_cost_marked_at ? { no_cost_marked_at: null, no_cost_marked_by: null, no_cost_marked_by_name: null } : {};
+  const totalSen = Number(line.total_sen) || 0;
+  const write = pctBp != null
+    ? { cost_typed_sen: costSen, cost_pct_bp: pctBp }
+    : costSen === null ? { cost_typed_sen: null, unit_cost_sen: 0, line_cost_sen: 0, line_margin_sen: totalSen } : { cost_typed_sen: costSen, ...unmark };
+  const { error: writeErr } = await scopeToCompanyId(tx.from('mfg_sales_order_items').update(write), companyId).eq('id', itemId);
   if (writeErr) throw new DbFailed(writeErr.message);
   await recomputeTotals(tx, docNo, c);
 
-  const now = await readLine();
+  const now = await readSavedLine(tx, companyId, itemId);
   const live = await scopeToCompanyId(tx.from('mfg_sales_order_items').select('line_cost_sen'), companyId).eq('doc_no', docNo).eq('cancelled', false);
   const total = await scopeToCompanyId(tx.from('mfg_sales_orders').select('total_cost_sen, local_total_sen'), companyId).eq('doc_no', docNo).maybeSingle();
   if (live.error || total.error) throw new DbFailed((live.error ?? total.error)!.message);
   const after = total.data as { total_cost_sen: number | null; local_total_sen: number | null } | null;
-  const want = pctLineCostSen(costSen, Number(now?.total_sen) || 0, pctBp);
+  const want = pctBp != null ? pctLineCostSen(costSen, Number(now?.total_sen) || 0, pctBp) : costSen ?? 0;
   const sum = (live.data as Array<{ line_cost_sen: number | null }>).reduce((a, l) => a + (Number(l.line_cost_sen) || 0), 0);
-  if (Number(now?.line_cost_sen) !== want || Number(after?.total_cost_sen) !== sum || Number(after?.local_total_sen) !== Number(before.local_total_sen)) {
+  if (Number(now?.line_cost_sen) !== want || Number(after?.total_cost_sen) !== sum || Number(after?.local_total_sen) !== Number(locked.localTotalSen)) {
     return c.json({ error: 'order_not_added_up', message: `${docNo} does not add up from its lines, so the cost was not saved.` }, 409);
   }
+  const back = pctBp != null ? 'Order costs: back to the cost %' : 'Order costs: typed cost cleared';
   if (Number(line.line_cost_sen) !== want || typedCostSenOf(line.cost_typed_sen) !== costSen) {
-    const user = c.get('user') as { id?: string; user_metadata?: { name?: string } } | undefined;
+    const actor = actorOf(c);
     await recordSoAudit(tx as unknown as Db, {
-      docNo, action: 'UPDATE_LINE', actorId: user?.id ?? null, actorName: user?.user_metadata?.name ?? null, statusSnapshot: before.status,
-      fieldChanges: [{ field: 'itemCode', to: code }, { field: 'lineCostSen', from: line.line_cost_sen, to: want }],
-      note: costSen == null ? 'Order costs: back to the cost %' : 'Order costs: cost typed by Finance',
+      docNo, action: 'UPDATE_LINE', actorId: actor.id, actorName: actor.name, statusSnapshot: locked.status,
+      fieldChanges: [
+        { field: 'itemCode', to: code }, { field: 'lineCostSen', from: line.line_cost_sen, to: want },
+        ...(Object.keys(unmark).length > 0 ? [{ field: 'noCostNeeded', from: 'Yes', to: 'No' }] : []),
+      ],
+      note: costSen == null ? back : 'Order costs: cost typed by Finance',
     });
   }
-  return c.json({ ok: true, itemId, costSen: want, pctBp, source: costSen == null ? 'pct' : 'typed' });
+  const source = costSen != null ? 'typed' : pctBp != null ? 'pct' : 'none';
+  return c.json({ ok: true, itemId, costSen: want, pctBp, source, marked: null });
 }
+
+/** Marks one line with no cost "No cost needed" (owner 2026-12-17: free of charge or another reason), or takes the
+ *  mark back. Who and when are kept on the line and written in the order's history. Only a line in the page's
+ *  Sold, no cost or Free, no cost parts with no cost typed takes one; a mark moves no money. */
+export async function markNoCost(c: Ctx, tx: Tx, companyId: number, itemId: string, marked: boolean): Promise<Response> {
+  const locked = await lockOrderThenReadLiveLine(c, tx, companyId, itemId);
+  if (!locked.ok) return locked.refusal;
+  const { docNo, line } = locked;
+  const code = String(line.item_code ?? '');
+  const pctBp = isCostPctBp(line.cost_pct_bp) ? line.cost_pct_bp : await loadProductCostPctBp(tx, code, companyId);
+  if (pctBp != null || !(await isNoCostLine(tx, companyId, line))) {
+    return c.json({ error: 'has_cost_rule', message: `${code || 'This product'} has a cost rule, so it is not marked.` }, 409);
+  }
+  if (marked && typedCostSenOf(line.cost_typed_sen) != null) {
+    return c.json({ error: 'cost_typed', message: `${docNo}: a cost is typed on this line. Clear it first.` }, 409);
+  }
+  const actor = actorOf(c);
+  const was = line.no_cost_marked_at != null;
+  const mark: OrderCostMark | null = marked ? { at: new Date().toISOString(), by: actor.name } : null;
+  if (was !== marked) {
+    const { error } = await scopeToCompanyId(tx.from('mfg_sales_order_items').update({
+      no_cost_marked_at: mark?.at ?? null, no_cost_marked_by: marked ? actor.id : null, no_cost_marked_by_name: mark?.by ?? null,
+    }), companyId).eq('id', itemId);
+    if (error) throw new DbFailed(error.message);
+    await recordSoAudit(tx as unknown as Db, {
+      docNo, action: 'UPDATE_LINE', actorId: actor.id, actorName: actor.name, statusSnapshot: locked.status,
+      fieldChanges: [{ field: 'itemCode', to: code }, { field: 'noCostNeeded', from: was ? 'Yes' : 'No', to: marked ? 'Yes' : 'No' }],
+      note: marked ? 'Order costs: no cost needed' : 'Order costs: no cost needed taken back',
+    });
+  }
+  const now = await readSavedLine(tx, companyId, itemId);
+  if ((now?.no_cost_marked_at != null) !== marked) {
+    return c.json({ error: 'not_marked', message: `${docNo}: the mark did not save.` }, 409);
+  }
+  return c.json({ ok: true, itemId, marked: marked ? { at: now!.no_cost_marked_at!, by: mark?.by ?? null } : null });
+}
+
+const guarded = (c: Ctx, verb: string): { ok: true; companyId: number; itemId: string } | { ok: false; refusal: Response } => {
+  if (!hasHouzsPerm(c, PERM)) return { ok: false, refusal: c.json({ error: `You don't have permission to ${verb}.` }, 403) };
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return { ok: false, refusal: c.json(co.refusal, 409) };
+  const itemId = c.req.param('itemId') ?? '';
+  if (!UUID_RE.test(itemId)) return { ok: false, refusal: c.json({ error: 'not_found', message: 'Which order line?' }, 404) };
+  return { ok: true, companyId: co.companyId, itemId };
+};
+
+/** PUT /accounting/order-costs/:itemId/no-cost { marked: boolean } */
+export const orderCostMarkHandler = async (c: Ctx): Promise<Response> => {
+  const g = guarded(c, 'mark order lines');
+  if (!g.ok) return g.refusal;
+  let body: { marked?: unknown } | null;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  if (typeof body?.marked !== 'boolean') return c.json({ error: 'bad_mark', message: 'Mark it or take the mark back: marked true or false.' }, 400);
+  const marked = body.marked;
+  return runScmPgCommand(c, (tx) => markNoCost(c, tx, g.companyId, g.itemId, marked));
+};
+
+/** GET /accounting/order-costs/orders/:docNo — the order beside the page, as the Sales report shows it
+ *  (owner 2026-12-17), for whoever may open Order costs. */
+export const orderCostOrderHandler = async (c: Ctx): Promise<Response> => {
+  if (!hasHouzsPerm(c, PERM)) return c.json({ error: "You don't have permission to see order costs." }, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  return fairOrderDetail(c, c.req.param('docNo') ?? '');
+};
 
 /** PUT /accounting/order-costs/:itemId { costSen: number | null } */
 export const orderCostSaveHandler = async (c: Ctx): Promise<Response> => {
-  if (!hasHouzsPerm(c, PERM)) return c.json({ error: "You don't have permission to change order costs." }, 403);
-  const co = requireActiveCompanyId(c);
-  if (!co.ok) return c.json(co.refusal, 409);
-  const itemId = c.req.param('itemId') ?? '';
-  if (!UUID_RE.test(itemId)) return c.json({ error: 'not_found', message: 'Which order line?' }, 404);
+  const g = guarded(c, 'change order costs');
+  if (!g.ok) return g.refusal;
   let body: { costSen?: unknown } | null;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const typed = body?.costSen;
   const costSen = typed === null ? null : typedCostSenOf(typed);
   if (typed !== null && (costSen == null || costSen > MAX_COST_SEN)) {
-    return c.json({ error: 'bad_cost', message: 'Enter a cost of 0 or more, or leave it empty for the product’s cost %.' }, 400);
+    return c.json({ error: 'bad_cost', message: 'Enter a cost of 0 or more, or leave it empty to clear it.' }, 400);
   }
-  return runScmPgCommand(c, (tx) => saveOrderCost(c, tx, co.companyId, itemId, costSen));
+  return runScmPgCommand(c, (tx) => saveOrderCost(c, tx, g.companyId, g.itemId, costSen));
 };

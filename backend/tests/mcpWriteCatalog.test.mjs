@@ -17,6 +17,15 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect(r.status).toBe(0);
   }, 60_000);
 
+  it("an open route whose handler reads a body has a catalogued body: an empty list would make it look open while the AI can send nothing (audit 2026-12-17)", () => {
+    const r = spawnSync(process.execPath, [path.join(backendRoot, "scripts", "gen-mcp-write-catalog.mjs"), "--rows"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    expect(r.status, r.stderr).toBe(0);
+    const rows = JSON.parse(r.stdout);
+    expect(rows.filter((x) => x.readsBody).length).toBeGreaterThan(100);
+    const unusable = rows.filter((x) => x.tier !== "never" && x.readsBody && Array.isArray(x.body) && x.body.length === 0 && !(x.types && Object.keys(x.types).length)).map((x) => `${x.method} ${x.path}`);
+    expect(unusable).toEqual([]);
+  }, 60_000);
+
   it("the AI never creates, renames or deletes a department (review 2026-12-15): a department's name sets the access of every Title in it without a policy row", () => {
     for (const [method, path] of [["POST", "/api/departments"], ["PATCH", "/api/departments/7"], ["DELETE", "/api/departments/7"]]) {
       expect(matchRoute(method, path)?.route.tier, `${method} ${path}`).toBe("never");
@@ -149,7 +158,7 @@ describe("newLists only where the handler inserts and prunes nothing (re-review 
     expect(declared.length).toBeGreaterThan(10);
     const reviewed = JSON.parse(fs.readFileSync(path.join(backendRoot, "scripts", "mcp-write-overrides.json"), "utf8")).routes;
     for (const x of declared) expect([x.inserts, x.prunes && !reviewed[`${x.method} ${x.path}`]?.prunesReviewed], `${x.method} ${x.path}`).toEqual([true, false]);
-    expect(Object.entries(reviewed).filter(([, v]) => v.prunesReviewed).map(([k]) => k).sort()).toEqual(["POST /api/scm/mfg-purchase-orders/from-sos", "POST /api/scm/mfg-sales-orders/:docNo/items"]);
+    expect(Object.entries(reviewed).filter(([, v]) => v.prunesReviewed).map(([k]) => k).sort()).toEqual(["POST /api/scm/mfg-purchase-orders/from-sos", "POST /api/scm/mfg-sales-orders", "POST /api/scm/mfg-sales-orders/:docNo/items"]);
     const reviewedRemoves = {
       "POST /api/scm/pwp-codes/reserve": "releases the caller's own surplus reserved codes",
       "POST /api/scm/mfg-sales-orders": "releases the caller's own reserved promo codes for the cart",
@@ -157,7 +166,6 @@ describe("newLists only where the handler inserts and prunes nothing (re-review 
       "POST /api/scm/accounting/previous-payments/undo": "an undo (reversal), high",
       "POST /api/scm/lorry-routes/day": "recomputes derived day routes and drops the stale computed ones",
       "POST /api/scm/purchase-invoices/from-consignment-sold": "drops billing marks whose invoice was cancelled",
-      "POST /api/users/invite": "the sales-rep sync archives a rep only when the user leaves Sales",
     };
     const removing = rows.filter((y) => y.tier !== "never" && y.method === "POST" && !y.path.includes(":") && y.removes).map((y) => `${y.method} ${y.path}`);
     expect(removing.sort()).toEqual(Object.keys(reviewedRemoves).sort());

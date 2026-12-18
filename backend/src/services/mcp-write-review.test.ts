@@ -58,7 +58,8 @@ describe("independent review of #6516 (2026-12-15)", () => {
     ] as const) expect(`${m} ${p} ${tierOf(m, p)}`).toBe(`${m} ${p} never`);
     expect(routeWritable("PUT", "/api/scm/venture-portal-feed/connection")).toBe(false);
     const open = WRITE_CATALOG.filter((r) => r.tier !== "never" && /\/(venture-portal-feed|autocount-outbox)\/|\/(push|sync|resync|secret|connection|drain)(\/|$)/.test(r.path));
-    expect(open.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+    const ownerOpened = ["POST /api/pos-admin/events/:projectId/push", "POST /api/projects/:id/finance/resync", "POST /api/projects/:id/sales-reports/resync"];
+    expect(open.map((r) => `${r.method} ${r.path}`).sort(), "only the pulls and recomputes the owner opened, which stay inside the ERP (audit 2026-12-17)").toEqual(ownerOpened);
     expect(bodyRefusal(routeOf("PATCH", "/api/scm/mfg-sales-orders/:docNo"), { note: "x", companies: [1, 2] })).toMatch(/companies cannot be set/);
   });
 
@@ -106,12 +107,14 @@ describe("independent review of #6516 (2026-12-15)", () => {
     expect(tierFor(normal, { status: "closed" })).toMatchObject({ tier: "high" });
   });
 
-  it("6. access changes outside admin are high, and a grant is refused in every module", () => {
+  it("6. access changes outside admin: mailbox scope, mailbox addresses and a login's showroom are never (review 2026-12-17), and a grant is refused in every module", () => {
     for (const [m, p] of [
       ["PUT", "/api/mail-center/scope-departments"],
+      ["PUT", "/api/mail-center/scope-level"],
+      ["POST", "/api/mail-center/addresses"],
       ["PATCH", "/api/mail-center/addresses/:id"],
       ["PATCH", "/api/scm/staff/by-user/:userId/showroom"],
-    ] as const) expect(tierOf(m, p)).toBe("high");
+    ] as const) expect(`${p} ${tierOf(m, p)}`).toBe(`${p} never`);
     const thread = routeOf("PATCH", "/api/mail-center/threads/:id");
     expect(tierFor(thread, { assignedToUserId: 3 }).tier).toBe("normal");
     expect(tierFor({ ...thread, body: ["assignedUserId"] }, { assignedUserId: 3 }).tier).toBe("high");
@@ -230,7 +233,6 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
   it("should-fix 1 and 3: POS event and settings, off-road end, position capabilities and the AutoCount snapshot are never; quotes are high", () => {
     for (const [m, p] of [
       ["PUT", "/api/pos-admin/events/:projectId"],
-      ["PUT", "/api/pos-admin/settings/:group"],
       ["PATCH", "/api/fleet-maintenance/off-road/:windowId/end"],
       ["PUT", "/api/position-capabilities/:positionId"],
       ["POST", "/api/admin/health/autocount/snapshot"],
@@ -238,6 +240,7 @@ describe("re-review of #6516 at 4f8b7c864 (2026-12-15)", () => {
       ["PUT", "/api/scm/lorry-capacity/lorries/:id/repair-days"],
     ] as const) expect(`${m} ${p} ${tierOf(m, p)}`).toBe(`${m} ${p} never`);
     expect(tierOf("PATCH", "/api/scm/quotes/:id")).toBe("high");
+    expect(tierOf("PUT", "/api/pos-admin/settings/:group"), "opened at high with a reviewed check (audit 2026-12-17)").toBe("high");
     expect(bodyRefusal({ ...so, body: ["capabilities"] }, { capabilities: ["x"] })).toMatch(/capabilities/);
   });
 
@@ -284,7 +287,7 @@ describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
     expect(bodyRefusal({ ...so, body: ["customer"] }, { customer: { customerEmail: "x@evil.example" } })).toMatch(/where a message goes/);
   });
 
-  it("must-fix 2: journal lines may only be kept or added; opening accounts are never", async () => {
+  it("must-fix 2: journal lines may only be kept or added; opening accounts are high and keep every account code (audit 2026-12-17)", async () => {
     const je = routeOf("PUT", "/api/scm/accounting/journal-entries/:id");
     expect(je.replacesRows).toBe(true);
     expect(je.before).toBe("/api/scm/accounting/journal-entries/:id");
@@ -294,7 +297,8 @@ describe("re-review of #6516 at 0d5b08c66 (2026-12-15)", () => {
     expect(droppedRows(je, was, { lines: [...keep, { accountCode: "3000", debitSen: 1, creditSen: 0 }] })).toBeNull();
     expect(droppedRows(je, was, { lines: [keep[0]] })).toMatch(/would drop or change 1 existing entry/);
     expect(droppedRows(je, was, { lines: [{ ...keep[0], debitSen: 400 }, keep[1]] })).toMatch(/would drop or change/);
-    expect(tierOf("PUT", "/api/scm/accounting/opening/accounts")).toBe("never");
+    expect(tierOf("PUT", "/api/scm/accounting/opening/accounts")).toBe("high");
+    expect(routeOf("PUT", "/api/scm/accounting/opening/accounts").listKeys).toEqual({ lines: { from: "accounts", match: { code: "code" } } });
   });
 
   it("should-fix 1: lists nested in objects are checked too, and a guarded route without a list check refuses lists by name", () => {
@@ -563,93 +567,41 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
   const base: Docs = { "/api/roles": ROLES, "/api/roles/page-access": PAGES, "/api/users": MEMBERS };
   const manager = () => admin(["users.manage", "users.read", "roles.read", "roles.manage", "scm.sales.read", "scm.procurement.read"], { page_access: { sales: "full", purchasing: "partial" } as AuthUser["page_access"], scope_to_pic: false });
 
-  it("staff routes open at high; password, 2FA, sign-in, impersonation, accept-invite and every DELETE stay never", () => {
-    for (const [m, p] of [["POST", "/api/users/invite"], ["POST", "/api/users/invitations/:id/resend"], ["POST", "/api/users/:id/resend-invite"], ["PATCH", "/api/users/:id"], ["PUT", "/api/users/:id/brands"], ["PUT", "/api/users/:id/companies"], ["POST", "/api/roles"], ["PATCH", "/api/roles/:id"], ["PATCH", "/api/roles/:id/page-access"]] as const) {
-      expect(routeOf(m, p).tier, p).toBe("high");
-      expect(routeOf(m, p).review, p).toBeTruthy();
+  it("roles, permissions, access, invites and their resends are never (hard rule, review 2026-12-17); password, 2FA, sign-in, impersonation and every DELETE stay never", () => {
+    for (const [m, p] of [["POST", "/api/users/invite"], ["PATCH", "/api/users/:id"], ["PUT", "/api/users/:id/brands"], ["PUT", "/api/users/:id/companies"], ["POST", "/api/roles"], ["PATCH", "/api/roles/:id"], ["PATCH", "/api/roles/:id/page-access"], ["POST", "/api/assr/:id{[0-9]+}/access"], ["POST", "/api/mail-center/access"]] as const) {
+      expect(routeOf(m, p).tier, p).toBe("never");
     }
+    for (const [m, p] of [["POST", "/api/users/invitations/:id/resend"], ["POST", "/api/users/:id/resend-invite"], ["POST", "/api/projects/:id/team"], ["POST", "/api/hr/employees/bulk-link"], ["POST", "/api/pos-admin/cashiers"]] as const) expect(routeOf(m, p).tier, p).toBe("never");
     for (const [m, p] of [["POST", "/api/users/:id/reset-password"], ["POST", "/api/users/:id/require-password-change"], ["POST", "/api/users/:id/totp/disable"], ["POST", "/api/users/:id/impersonate"], ["POST", "/api/auth/accept-invite"], ["DELETE", "/api/users/:id"], ["DELETE", "/api/roles/:id"], ["DELETE", "/api/users/invitations/:id"]] as const) {
       expect(tierOf(m, p), p).toBe("never");
     }
-    const patch = routeOf("PATCH", "/api/users/:id");
-    for (const k of ["password", "email", "email_alias", "name", "company_ids"]) expect(bodyRefusal(patch, { [k]: "x" }), k).not.toBeNull();
-    expect(bodyRefusal(patch, { role_id: 4, status: "disabled", status_reason: "left" })).toBeNull();
-    expect(bodyRefusal(routeOf("POST", "/api/users/invite"), { email: "a@b.test", role_id: 2, password: "Secret123!" })).toMatch(/passwords/);
-    expect(bodyRefusal(routeOf("POST", "/api/roles"), { name: "X", permissions: ["a"], role_id: 1 })).toMatch(/role_id cannot be set/);
   });
 
-  it("an invitation names the email and role, and is refused for a role beyond the approver's own", async () => {
-    const rows: PendingAction[] = [];
-    const ok = await propose(as(manager(), base, rows), "POST", "/api/users/invite", { email: "New@Houzs.test", name: "New", role_id: 2 });
-    expect(ok.isError).toBe(false);
-    expect(String(rows[0].payload.summary)).toMatch(/Invites new@houzs.test \(New\) as role Sales \(#2\)/);
-    expect(String(rows[0].payload.summary)).toMatch(/Role Sales permissions: scm.sales.read/);
-    const owner = await propose(as(manager(), base), "POST", "/api/users/invite", { email: "x@houzs.test", role_id: 3 });
-    expect(owner.text).toMatch(/permission \*/);
-    const pageBeyond = await propose(as(manager(), base), "POST", "/api/users/invite", { email: "x@houzs.test", role_id: 4 });
-    expect(pageBeyond.text).toMatch(/scm.procurement.write.*page purchasing at full/);
-    const changed = structuredClone(base);
-    (changed["/api/roles"] as typeof ROLES).roles[0].permissions.push("scm.sales.write");
-    const writes: Array<{ path: string; body: unknown }> = [];
-    expect((await confirmRouteAction(as(manager(), changed, [], writes), rows[0], "erp-approval", true)).isError).toBe(true);
-    expect(writes).toEqual([]);
-    expect((await confirmRouteAction(as(manager(), base, [], writes), rows[0], "erp-approval", true)).isError).toBe(false);
+  it("an employee record never links or unlinks a login through the AI: create takes no userId, edit keeps it as it is, bulk-link and bulk-import are never (round-2 and round-3 reviews 2026-12-17)", () => {
+    const create = routeOf("POST", "/api/hr/employees");
+    expect(create.body).not.toContain("userId");
+    expect(bodyRefusal(create, { name: "ZZTEST", userId: 21 })).toMatch(/does not read userId/);
+    const edit = routeOf("PATCH", "/api/hr/employees/:id");
+    expect(edit.keepAsBefore).toEqual({ userId: "user_id" });
+    expect(edit.requireKeys).toContain("userId");
+    expect(droppedRows(edit, { id: 1, user_id: 42 }, { userId: 43 })).toMatch(/userId must stay as it is/);
+    expect(droppedRows(edit, { id: 1, user_id: null }, { userId: 43 })).toMatch(/userId must stay as it is/);
+    expect(droppedRows(edit, { id: 1, user_id: 42 }, { userId: null })).toMatch(/userId must stay as it is/);
+    expect(tierOf("POST", "/api/hr/employees/bulk-link")).toBe("never");
+    expect(tierOf("POST", "/api/hr/employees/bulk-import")).toBe("never");
   });
 
-  it("a resend names who gets the link; the approver's grants are checked at confirm too", async () => {
+  it("a resend is refused at propose and never reaches the ERP approval list", async () => {
     const docs: Docs = { ...base, "/api/users/invitations": { invitations: [{ id: 5, email: "pending@houzs.test", role_id: 2, invite_url: "https://erp/invite/SECRET" }] } };
     const rows: PendingAction[] = [];
-    expect((await propose(as(manager(), docs, rows), "POST", "/api/users/invitations/5/resend")).isError).toBe(false);
-    const summary = String(rows[0].payload.summary);
-    expect(summary).toMatch(/Emails the invitation link again to pending@houzs.test \(role Sales\)/);
-    expect(JSON.stringify(rows[0].payload)).not.toContain("SECRET");
-    expect((await propose(as(manager(), docs), "POST", "/api/users/21/resend-invite")).isError).toBe(false);
-    const weaker = admin(["users.manage", "users.read", "roles.read"]);
-    expect((await confirmRouteAction(as(weaker, docs), rows[0], "erp-approval", true)).text).toMatch(/access you do not hold/);
+    for (const path of ["/api/users/invitations/5/resend", "/api/users/21/resend-invite"]) {
+      const out = await propose(as(manager(), docs, rows), "POST", path);
+      expect(out.isError, path).toBe(true);
+      expect(out.text).not.toContain("SECRET");
+    }
+    expect(rows).toEqual([]);
   });
 
-  it("a role or status change lists every permission added and removed; no self-change; reactivating checks the member's role", async () => {
-    const rows: PendingAction[] = [];
-    expect((await propose(as(admin(["*"]), base, rows), "PATCH", "/api/users/21", { role_id: 4 })).isError).toBe(false);
-    const s = String(rows[0].payload.summary);
-    expect(s).toMatch(/Role: Sales \(#2\) -> Purchaser \(#4\)/);
-    expect(s).toMatch(/Permissions added: scm.procurement.read, scm.procurement.write/);
-    expect(s).toMatch(/Permissions removed: scm.sales.read/);
-    expect((await propose(as(manager(), base), "PATCH", "/api/users/21", { role_id: 4 })).text).toMatch(/scm.procurement.write/);
-    expect((await propose(as(manager(), base), "PATCH", "/api/users/22", { status: "active" })).text).toMatch(/access you do not hold/);
-    expect((await propose(as(manager(), base), "PATCH", "/api/users/21", { status: "disabled", status_reason: "left" })).isError).toBe(false);
-    expect((await propose(as(admin(["*"], { id: 21 } as Partial<AuthUser>), base), "PATCH", "/api/users/21", { status: "disabled" })).text).toMatch(/your own role or status/);
-  });
-
-  it("roles and page access: added and removed listed, no permission or page level beyond the approver's", async () => {
-    const rows: PendingAction[] = [];
-    expect((await propose(as(manager(), base), "PATCH", "/api/roles/4", { permissions: ["scm.procurement.read", "scm.sales.read"] })).text).toMatch(/Role Purchaser already gives access you do not hold yourself \(permission scm.procurement.write\)/);
-    const buyer = admin(["users.manage", "users.read", "roles.read", "roles.manage", "scm.sales.read", "scm.procurement.read", "scm.procurement.write"], { page_access: { sales: "full", purchasing: "full" } as AuthUser["page_access"], scope_to_pic: false });
-    expect((await propose(as(buyer, base, rows), "PATCH", "/api/roles/4", { permissions: ["scm.procurement.read", "scm.sales.read"] })).isError).toBe(false);
-    expect(String(rows[0].payload.summary)).toMatch(/Permissions added: scm.sales.read\nPermissions removed: scm.procurement.write/);
-    expect((await propose(as(manager(), base), "POST", "/api/roles", { name: "Boss", permissions: ["finance.write"] })).text).toMatch(/permission finance.write/);
-    expect((await propose(as(admin(["roles.manage", "roles.read", "scm.sales.read"], { scope_to_pic: true } as Partial<AuthUser>), base), "PATCH", "/api/roles/2", { scope_to_pic: false })).text).toMatch(/seeing every person's records/);
-    const pr: PendingAction[] = [];
-    expect((await propose(as(manager(), base, pr), "PATCH", "/api/roles/2/page-access", { entries: [{ pageKey: "sales", level: "partial" }] })).isError).toBe(false);
-    expect(String(pr[0].payload.summary)).toMatch(/- sales: full -> partial/);
-    expect((await propose(as(manager(), base), "PATCH", "/api/roles/2/page-access", { entries: [{ pageKey: "sales", level: "full" }, { pageKey: "purchasing", level: "full" }] })).text).toMatch(/page purchasing at full/);
-  });
-
-  it("brands and companies: only within the approver's own, and an empty brand list (every brand) only for an unrestricted approver", async () => {
-    const docs: Docs = { "/api/users/21/brands": { brands: ["AKEMI"] }, "/api/users/9/brands": { brands: ["AKEMI", "ZANOTTI"] }, "/api/users/21/companies": { companies: [1] }, "/api/users/9/companies": { companies: [1, 2] } };
-    const m = admin(["users.manage", "users.read"]);
-    const rows: PendingAction[] = [];
-    expect((await propose(as(m, docs, rows), "PUT", "/api/users/21/brands", { brands: ["AKEMI", "ZANOTTI"] })).isError).toBe(false);
-    expect(String(rows[0].payload.summary)).toMatch(/Brands added: ZANOTTI/);
-    expect((await propose(as(m, docs), "PUT", "/api/users/21/brands", { brands: ["ERGOTEX"] })).text).toMatch(/brand ERGOTEX/);
-    expect((await propose(as(m, docs), "PUT", "/api/users/21/brands", { brands: [] })).text).toMatch(/every brand/);
-    const cr: PendingAction[] = [];
-    expect(bodyRefusal(routeOf("PUT", "/api/users/:id/companies"), { companies: [1, 2] })).toBeNull();
-    expect((await propose(as(m, docs, cr), "PUT", "/api/users/21/companies", { companies: [1, 2] })).isError).toBe(false);
-    expect(String(cr[0].payload.summary)).toMatch(/Companies added \(ids\): 2/);
-    expect((await propose(as(m, docs), "PUT", "/api/users/21/companies", { companies: [3] })).text).toMatch(/company #3/);
-    expect((await propose(as(m, { ...docs, "/api/users/21/companies": { companies: [1, 3] } }), "PUT", "/api/users/21/companies", { companies: [1] })).text).toMatch(/would drop them/);
-  });
 });
 
 describe("approvals through MCP (audit 2026-12-15): pending_approvals, approve, reject", () => {
@@ -755,9 +707,9 @@ describe("review of #6516 at b04cc357e (2026-12-15)", () => {
 
   it("should-fix: url, webhook and callback keys are refused at any depth", () => {
     const so = routeOf("POST", "/api/scm/mfg-sales-orders");
-    expect(bodyRefusal(so, { items: [{ meta: { webhookUrl: "https://x.test" } }] })).toMatch(/webhookUrl cannot be set.*URL, webhook or callback/);
-    expect(bodyRefusal(so, { items: [{ callback_url: "https://x.test" }] })).toMatch(/callback_url cannot be set/);
-    expect(bodyRefusal(so, { items: [{ endpoint: "x" }] })).toMatch(/endpoint cannot be set/);
+    expect(bodyRefusal(so, { asDraft: true, items: [{ meta: { webhookUrl: "https://x.test" } }] })).toMatch(/webhookUrl cannot be set.*URL, webhook or callback/);
+    expect(bodyRefusal(so, { asDraft: true, items: [{ callback_url: "https://x.test" }] })).toMatch(/callback_url cannot be set/);
+    expect(bodyRefusal(so, { asDraft: true, items: [{ endpoint: "x" }] })).toMatch(/endpoint cannot be set/);
   });
 
   it("should-fix: an approve or reject route takes only a reason or note, by code rule", () => {
@@ -831,7 +783,6 @@ describe("coverage routes after the re-review of #6516 at aa67ff3b6 (2026-12-15)
     expect(droppedRows(routeOf("POST", "/api/scm/po-amendments"), null, { poId: "po1", reason: "x", lines: [{ changeType: "ADD" }] })).toBeNull();
     expect(droppedRows(routeOf("POST", "/api/scm/grns"), null, { items: [{ qty: 1 }] })).toBeNull();
     expect(droppedRows(routeOf("POST", "/api/meetings/meetings"), null, { title: "x", attendees: [1] })).toMatch(/attendees: the AI may send a list only/);
-    expect(droppedRows(routeOf("PUT", "/api/users/:id/brands"), { brands: ["A"] }, { brands: [] })).toBeNull();
   });
 });
 
@@ -845,5 +796,40 @@ describe("round 3 of the #6516 review, applied on the coverage branch (2026-12-1
     expect(bodyRefusal(po, { items: [{ imageData: "iVBORw0KGgo+/".repeat(20) + "==" }] })).toMatch(/imageData cannot be sent/);
     expect(bodyRefusal(po, { items: [{ remark: "x".repeat(300) }] })).toBeNull();
     expect(bodyRefusal(po, { items: [{ remark: "A".repeat(150) }] })).toBeNull();
+  });
+});
+
+describe("a stand-in approves for the owner (W3 delegation hook)", () => {
+  const DO = "/api/scm/delivery-orders-mfg/d1";
+  const docs: Record<string, unknown> = { [DO]: { deliveryOrder: { id: "d1", status: "DRAFT", debtor_name: "ZZTEST Ali", email: "zztest@example.com", so_doc_no: "HC-SO-2612-001" }, items: [] } };
+  const withAudits = (audits: AuditInput[], rows: PendingAction[] = []): RouteWriteDeps => ({
+    ...deps(audits, rows),
+    read: async (path: string): Promise<DocRead> => (path in docs ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "not found", note: "not found" }),
+  });
+
+  it("the audit row names both: approvedFor the owner, approvedBy the person who clicked; an own approval adds neither", async () => {
+    const rows: PendingAction[] = [];
+    await proposeRouteChange(withAudits([], rows), { method: "PATCH", path: `${DO}/status`, body: { status: "LOADED" }, company: null, beforePath: null, title: null });
+    const forOwner: AuditInput[] = [];
+    const o = await confirmRouteAction(withAudits(forOwner), rows[0], "erp-approval", true, undefined, 41);
+    expect(o.isError).toBe(false);
+    expect(forOwner.at(-1)).toMatchObject({ action: "ai_connector.write", actorId: 9 });
+    expect(forOwner.at(-1)?.meta).toMatchObject({ approvedFor: 41, approvedBy: 9 });
+    const own: AuditInput[] = [];
+    await confirmRouteAction(withAudits(own), rows[0], "erp-approval", true);
+    expect(own.at(-1)?.meta).not.toHaveProperty("approvedFor");
+    const self: AuditInput[] = [];
+    await confirmRouteAction(withAudits(self), rows[0], "erp-approval", true, undefined, 9);
+    expect(self.at(-1)?.meta).not.toHaveProperty("approvedBy");
+  });
+
+  it("a refusal for the owner names both too", async () => {
+    const rows: PendingAction[] = [];
+    await proposeRouteChange(withAudits([], rows), { method: "PATCH", path: `${DO}/status`, body: { status: "LOADED" }, company: null, beforePath: null, title: null });
+    const audits: AuditInput[] = [];
+    const o = await confirmRouteAction(withAudits(audits), rows[0], "client-1", false, undefined, 41);
+    expect(o.isError).toBe(true);
+    expect(audits.at(-1)).toMatchObject({ action: "ai_connector.write_refused" });
+    expect(audits.at(-1)?.meta).toMatchObject({ approvedFor: 41, approvedBy: 9 });
   });
 });

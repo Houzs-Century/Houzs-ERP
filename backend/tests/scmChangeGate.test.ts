@@ -15,8 +15,8 @@ vi.mock('../src/db/client', () => ({ getDb: () => ({ get: async (q: unknown) => 
 
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
-import { CHANGE_GATE_IGNORED_TABLES, CHANGE_GATE_MAX_SKIP_SECONDS, refreshUnlessUnchanged } from '../src/scm/lib/scm-change-gate';
-import { refreshAllMrpSnapshots, MRP_CHANGE_GATE_KEY } from '../src/scm/lib/mrp-snapshot';
+import { CHANGE_GATE_MAX_SKIP_SECONDS, refreshUnlessUnchanged } from '../src/scm/lib/scm-change-gate';
+import { refreshAllMrpSnapshots, MRP_CHANGE_GATE_KEY, MRP_GATE_TABLES } from '../src/scm/lib/mrp-snapshot';
 import { refreshProcurementOverviewSnapshots, procurementOverviewParams, procurementOverviewKey, scoreWindowFrom, PROCOV_CHANGE_GATE_KEY } from '../src/scm/routes/procurement-overview';
 import { writeSwr } from '../src/scm/lib/kv-swr';
 
@@ -80,7 +80,7 @@ function fakeR2() {
 describe('refreshUnlessUnchanged', () => {
   const run = async (env: never, ok = true) => {
     let seen: boolean | null = null;
-    await refreshUnlessUnchanged(env, 'k', 'd', async (u) => { seen = u; return ok; });
+    await refreshUnlessUnchanged(env, 'k', ['mfg_sales_order_items'], 'd', async (u) => { seen = u; return ok; });
     return seen;
   };
 
@@ -113,15 +113,17 @@ describe('refreshUnlessUnchanged', () => {
     expect(await run({} as never)).toBe(false);
   });
 
-  it('leaves GPS fixes, the WhatsApp log and other round-the-clock writes out of the counter, but not the planning inputs', async () => {
+  it('counts only the tables it was given, leaving GPS fixes, the WhatsApp log and the job own snapshots out', async () => {
     counterQueries.length = 0;
     await run({} as never);
     const { sql, params } = new PgDialect().sqlToQuery(counterQueries[0] as SQL);
-    expect(sql).toContain('NOT IN');
-    expect(params).toEqual([...CHANGE_GATE_IGNORED_TABLES]);
-    expect(params).toEqual(expect.arrayContaining(['lorry_positions', 'wa_message_log', 'mrp_snapshots']));
-    for (const input of ['mfg_sales_order_items', 'purchase_order_items', 'inventory_movements', 'inventory_balances', 'mfg_sales_orders']) {
-      expect(params).not.toContain(input);
+    expect(sql).not.toContain('NOT IN');
+    expect(params).toEqual(['mfg_sales_order_items']);
+    for (const noise of ['lorry_positions', 'wa_message_log', 'mrp_snapshots', 'mrp_list_snapshots']) {
+      expect(MRP_GATE_TABLES).not.toContain(noise);
+    }
+    for (const input of ['mfg_sales_order_items', 'purchase_order_items', 'inventory_balances', 'mfg_sales_orders']) {
+      expect(MRP_GATE_TABLES).toContain(input);
     }
   });
 });

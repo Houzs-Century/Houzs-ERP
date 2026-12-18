@@ -25,7 +25,7 @@ function fakeSb(tables: Record<string, Row[]>) {
   return { from } as any;
 }
 
-const bf = (id: string, over: Row = {}): Row & { id: string } => ({ id, company_id: 1, item_group: 'bedframe', item_code: 'JAGER-(Q)', stock_status: 'READY', allocated_batch_no: null, ...over });
+const bf = (id: string, over: Row = {}): Row & { id: string; c2_order_bound: boolean | null } => ({ id, company_id: 1, item_group: 'bedframe', item_code: 'JAGER-(Q)', stock_status: 'READY', allocated_batch_no: null, c2_order_bound: null, ...over });
 
 describe('bindingKindOf', () => {
   test('company 1: own received PO = po; foreign batch = stock; neither = stock with no batch', () => {

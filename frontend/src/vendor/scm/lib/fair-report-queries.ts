@@ -347,6 +347,8 @@ export type FairDetailLine = {
      → the fabric renders "BF-01 (PC151-01)". */
   description2: string | null;
   variants: Record<string, unknown> | null;
+  /** The line's own remark (owner 2026-12-17: shown under the variant, e.g. which table top). */
+  remark: string | null;
   qty: number | null;
   unit_price_sen: number | null;
   amount_sen: number | null;

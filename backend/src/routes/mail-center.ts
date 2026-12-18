@@ -90,6 +90,50 @@ export interface InboundEmailPayload {
   references?: string[] | string;
   date?: string;
   attachments?: InboundAttachmentPayload[];
+  skippedAttachments?: SkippedAttachment[];
+}
+
+export type SkippedAttachment = { filename: string; sizeBytes: number };
+
+function cleanSkippedAttachments(raw: unknown): SkippedAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 50).map((it) => {
+    const o = (it ?? {}) as { filename?: unknown; sizeBytes?: unknown };
+    return {
+      filename: (typeof o.filename === "string" && o.filename.trim() ? o.filename.trim() : "attachment").slice(0, 200),
+      sizeBytes: Math.max(0, Math.round(Number(o.sizeBytes) || 0)),
+    };
+  });
+}
+
+function parseSkippedAttachments(s: string | null | undefined): SkippedAttachment[] {
+  if (!s) return [];
+  try {
+    return cleanSkippedAttachments(JSON.parse(s));
+  } catch {
+    return [];
+  }
+}
+
+/** Which of these Message-IDs are already stored as inbound mail for the company their recipients route to. */
+export async function knownInboundMessageIds(
+  db: D1Database,
+  items: Array<{ messageId: string; recipients: string[] }>,
+): Promise<string[]> {
+  const companyByCode = new Map<string, number | null>();
+  const known: string[] = [];
+  for (const it of items) {
+    const code = companyCodeForRecipient(it.recipients);
+    if (!companyByCode.has(code)) companyByCode.set(code, await companyIdForCode(db, code));
+    const companyId = companyByCode.get(code) ?? null;
+    // company-scope: INBOUND (no session). Same predicate as the de-duplication in ingestInboundEmail: the company the recipients route to, when it resolves.
+    const hit = await db
+      .prepare(`SELECT id FROM email_messages WHERE message_id = ? AND direction = 'inbound'${companyId != null ? " AND company_id = ?" : ""} LIMIT 1`)
+      .bind(it.messageId, ...(companyId != null ? [companyId] : []))
+      .first<{ id: string }>();
+    if (hit?.id) known.push(it.messageId);
+  }
+  return known;
 }
 
 export type IngestResult =
@@ -248,11 +292,13 @@ export async function ingestInboundEmail(
   ) as string[];
   const co = stampCo ? companyId : null;
   let threadId = (await threadForReferences(db, refs, co)) ?? "";
+  let openedThread = false;
   if (!threadId && refs.length && env && (await backfillOutboundMessageIds(db, env, co, 10)) > 0) {
     threadId = (await threadForReferences(db, refs, co)) ?? "";
   }
 
   if (!threadId) {
+    openedThread = true;
     threadId = crypto.randomUUID();
     await db
       .prepare(
@@ -283,13 +329,16 @@ export async function ingestInboundEmail(
   await db.prepare(`UPDATE email_addresses SET mail_host_status = 'live', mail_host_confirmed_at = ? WHERE lower(address) = ? AND mail_host_status = 'pending'`).bind(now, mailbox.toLowerCase()).run();
 
   const msgId = crypto.randomUUID();
+  const skipped = cleanSkippedAttachments(payload.skippedAttachments);
+  const noteSkipped = skipped.length > 0;
+  try {
   await db
     .prepare(
       `INSERT INTO email_messages
          (id, thread_id, direction, message_id, in_reply_to,
           reference_ids, from_address, from_name, to_addresses, cc_addresses,
-          subject, text_body, html_body, sent_at, received_at, created_at${stampCo ? ", company_id" : ""})
-       VALUES (?, ?, 'inbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${stampCo ? ", ?" : ""})`,
+          subject, text_body, html_body, sent_at, received_at, created_at${stampCo ? ", company_id" : ""}${noteSkipped ? ", skipped_attachments" : ""})
+       VALUES (?, ?, 'inbound', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${stampCo ? ", ?" : ""}${noteSkipped ? ", ?" : ""})`,
     )
     .bind(
       msgId,
@@ -308,8 +357,24 @@ export async function ingestInboundEmail(
       now,
       now,
       ...(stampCo ? [companyId] : []),
+      ...(noteSkipped ? [JSON.stringify(skipped)] : []),
     )
     .run();
+  } catch (err) {
+    const raced = payload.messageId
+      ? await db
+          .prepare(`SELECT id, thread_id FROM email_messages WHERE message_id = ? AND direction = 'inbound'${stampCo ? " AND company_id = ?" : ""} LIMIT 1`)
+          .bind(payload.messageId, ...(stampCo ? [companyId] : []))
+          .first<{ id: string; thread_id?: string }>()
+      : null;
+    if (!raced?.id) throw err;
+    // company-scope: threadId was opened or matched for this mail's company a few lines above.
+    await db
+      .prepare(openedThread ? `DELETE FROM email_threads WHERE id = ?` : `UPDATE email_threads SET message_count = message_count - 1 WHERE id = ?`)
+      .bind(threadId)
+      .run();
+    return { ok: true, threadId: raced.thread_id ?? "", messageId: raced.id, deduped: true };
+  }
 
   await storeAttachments(db, env, msgId, payload.attachments);
 
@@ -382,6 +447,7 @@ type MessageRow = {
   created_at: string | null;
   outbox_status?: string | null;
   delivery_status?: string | null;
+  skipped_attachments?: string | null;
 };
 
 function parseJsonArray(s: string | null): string[] {
@@ -414,6 +480,7 @@ function rowToMessage(r: MessageRow) {
     sentByName: r.sent_by_name ?? undefined,
     createdAt: r.created_at ?? "",
     deliveryStatus: deliveryStatus(r.outbox_status ?? null, r.delivery_status ?? null),
+    skippedAttachments: parseSkippedAttachments(r.skipped_attachments),
   };
 }
 
@@ -770,7 +837,7 @@ app.get("/threads/:id", async (c) => {
 
   const msgs = await c.env.DB.prepare(
     `SELECT m.id, m.thread_id, m.direction, m.message_id, m.in_reply_to, m.from_address, m.from_name, m.to_addresses, m.cc_addresses,
-            m.subject, m.text_body, m.html_body, m.sent_at, m.received_at, m.sent_by_user_id, m.sent_by_name, m.created_at, m.delivery_status,
+            m.subject, m.text_body, m.html_body, m.sent_at, m.received_at, m.sent_by_user_id, m.sent_by_name, m.created_at, m.delivery_status, m.skipped_attachments,
             o.status AS outbox_status FROM email_messages m
        LEFT JOIN email_outbox o ON o.id = m.outbox_id
       WHERE m.thread_id = ?${activeCompanySql(c, "m.company_id")} ORDER BY m.created_at ASC`,

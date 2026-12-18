@@ -34,6 +34,7 @@
 
 import { effectiveDelivery } from '../shared/effective-delivery';
 import { chunkIn } from './paginate-all';
+import { isBoundLineForCompany } from './so-stock-allocation';
 
 async function readIn<T>(
   ids: string[],
@@ -86,6 +87,19 @@ type DateCols = {
   supplier_delivery_date_4: string | null;
 };
 const REVISED = 'supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4';
+
+/** Owner 2026-12-17: an SO line names only the PO its goods come from. A pooled
+ *  line's PO link is bookkeeping (another order may draw that PO first), so only
+ *  bound lines get their linked PO chips; pooled lines show the allocation trace. */
+export function boundSoLineIds(
+  rows: ReadonlyArray<{ id: string; company_id?: number | null; item_group?: unknown; item_code?: unknown; c2_order_bound: boolean | null }>,
+  companyId: number | null,
+): string[] {
+  return rows
+    .filter((r) => isBoundLineForCompany(r.company_id ?? companyId,
+      typeof r.item_group === 'string' ? r.item_group : null, typeof r.item_code === 'string' ? r.item_code : null, r.c2_order_bound))
+    .map((r) => r.id);
+}
 
 export async function soLineBoundPoNumbers(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client

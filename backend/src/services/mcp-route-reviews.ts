@@ -8,6 +8,7 @@ import { policyRowFromDb } from "./positionPolicyRows";
 import { applySalesJdOverride } from "./salesJdAccess";
 import { hasPermission } from "./permissions";
 import { show } from "./mcp-route-writes";
+import { normalizePosSettingsGroup, POS_SETTINGS_GROUPS, type PosSettingsGroup } from "../scm/shared/pos-settings";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -469,6 +470,27 @@ async function reviewSalesChange(deps: ReviewDeps, route: CatalogRoute, params: 
   return { ok: true, lines: out, pin: pinOf({ route: route.path, row, wasItems, wasPays }) };
 }
 
+const keyPaths = (v: unknown, at: string): string[] =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v as Obj).flatMap(([k, x]) => [`${at}${k}`, ...keyPaths(x, `${at}${k}.`)]) : [];
+
+function reviewPosSettings(params: Record<string, string>, body: Obj, before: unknown): ReviewResult {
+  const group = String(params.group);
+  const was = obj(obj(obj(before).settings)[group]);
+  if (!Object.keys(was).length) return refuse(`the POS ${group} settings could not be read to compare`);
+  const value = obj(body.value);
+  const sent = new Set(keyPaths(value, ""));
+  const left = keyPaths(was, "").filter((k) => !sent.has(k));
+  if (left.length) return refuse(`the POS ${group} settings are replaced as a whole, so every current field must be sent back, or it resets to its default; missing ${left.join(", ")}`);
+  if ("alert_email" in was && (typeof value.alert_email !== "string" || value.alert_email !== was.alert_email)) return refuse("the POS alert email is changed only in the ERP");
+  if (!(POS_SETTINGS_GROUPS as readonly string[]).includes(group)) return refuse(`${group} is not a POS settings group`);
+  const stored = normalizePosSettingsGroup(group as PosSettingsGroup, value);
+  if (pinOf(stored) !== pinOf(value)) return refuse(`the POS ${group} settings would not be stored as sent (a value of the wrong type or shape, or a field the group does not have, falls back to the default); send each field in the type it has now`);
+  const shorter = Object.keys(was).filter((k) => Array.isArray(was[k]) && Array.isArray(value[k]) && (value[k] as unknown[]).length < (was[k] as unknown[]).length);
+  if (shorter.length) return refuse(`this removes entries from ${shorter.sort().join(", ")}: remove list entries in the ERP`);
+  const lines = Object.keys(value).sort().filter((k) => JSON.stringify(value[k]) !== JSON.stringify(was[k])).map((k) => `${k}: ${show(JSON.stringify(was[k] ?? null))} -> ${show(JSON.stringify(value[k]))}`);
+  return { ok: true, lines: [`POS ${group} settings`, ...(lines.length ? lines : ["no field changes"])], pin: pinOf({ group, was }) };
+}
+
 /** Run a route's reviewed check: at propose for the summary and pin, and again at confirm with the person approving. */
 export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params: Record<string, string>, body: unknown, before: unknown, company: string | null): Promise<ReviewResult> {
   const b = obj(body);
@@ -494,6 +516,8 @@ export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params:
       return reviewInList(route, params, b, before);
     case "sales-change":
       return reviewSalesChange(deps, route, params, before, company);
+    case "pos-settings":
+      return reviewPosSettings(params, b, before);
     case undefined:
       return { ok: true, lines: [], pin: "" };
   }

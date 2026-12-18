@@ -38,6 +38,7 @@ import { useEventLabels } from '../../vendor/scm/lib/event-queries';
 import { PvLineEventCell } from './PvLineEventCell';
 import { AdvanceKnockOff } from './AdvanceKnockOff';
 import { PvTextEdit } from './PvTextEdit';
+import { PvTfDueCell } from './PvTfDueCell';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
@@ -628,6 +629,10 @@ export const PaymentVoucherDetail = () => {
               )}
               <InfoCell label="Paid From" value={accountLabel(pv.credit_account_code)} />
               <InfoCell label="Voucher Date" value={pv.voucher_date ? fmtDateOrDash(pv.voucher_date) : null} />
+              {!isRefundPv && (
+                <PvTfDueCell pvId={String(pv.id)} dueDate={typeof pv.tf_due_date === 'string' ? pv.tf_due_date : null}
+                  voucherDate={typeof pv.voucher_date === 'string' ? pv.voucher_date : null} canChange={canWrite && pv.status !== 'CANCELLED'} />
+              )}
               <InfoCell label="Journal" value={pv.je_no ? String(pv.je_no) : pvStage(pv) === 'Cancelled' ? 'Never posted' : 'Written at approval'} />
               <InfoCell label="Currency" value={viewCurrency} />
               {viewCurrency !== 'MYR' && <InfoCell label="Exchange Rate" value={`${pv.exchange_rate} (MYR per 1 ${viewCurrency})`} />}
