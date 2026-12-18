@@ -97,6 +97,7 @@ import { provenanceNote } from '../shared/transfer-vocabulary';
 import type { Env, Variables } from '../env';
 import { skuCategoryResolver, lineIdentityFields } from '../lib/sku-category';
 import { firstSoLinkCategoryMismatch, soLinkCategoryMismatch, hardBoundUnlinkRefusal, hardBoundSplitRefusal, editedLineGroup } from '../lib/hard-bound-po-line';
+import { loadC2OrderBoundIds } from '../lib/c2-order-bound';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { withPoSearchIds } from '../lib/po-item-code-search';
 import { releaseRequestFromCancelledPo } from '../lib/product-request-link';
@@ -890,8 +891,8 @@ export const createMfgPurchaseOrderHandler = async (c: any) => {
       .map((it) => it.soItemId as string | undefined)
       .filter((x): x is string => !!x);
     if (lineSoItemIds.length > 0) {
-      const { data: lineSoRows } = await scopeToCompany(supabase.from('mfg_sales_order_items').select('id, doc_no, item_code, item_group, qty, po_qty_picked'), c).in('id', lineSoItemIds);
-      const boundOrdered = await loadBoundOrderedQty(supabase, activeCompanyId(c) ?? null, (lineSoRows ?? []) as Array<SoSourceLine & { item_group: string | null }>);
+      const { data: lineSoRows } = await scopeToCompany(supabase.from('mfg_sales_order_items').select('id, doc_no, item_code, item_group, qty, po_qty_picked, c2_order_bound'), c).in('id', lineSoItemIds);
+      const boundOrdered = await loadBoundOrderedQty(supabase, activeCompanyId(c) ?? null, (lineSoRows ?? []) as Array<SoSourceLine & { item_group: string | null; c2_order_bound: boolean | null }>);
       const soRows = ((lineSoRows ?? []) as Array<SoSourceLine & { item_group: string | null }>).map((r) => ({ ...r, po_qty_picked: boundAwarePicked(r, boundOrdered) }));
       const foreignSoItemId = lineSoItemIds.find((id) => !new Set(soRows.map((r) => r.id)).has(id));
       if (foreignSoItemId) return c.json({ error: 'so_line_not_found', reason: 'That Sales Order line does not exist on this company.', soItemId: foreignSoItemId }, 404);
@@ -1184,6 +1185,7 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
     line_no: number | null; qty: number; po_qty_picked: number; unit_price_sen: number;
     line_delivery_date: string | null;
     item_group: string | null;
+    c2_order_bound: boolean | null;
     variants: Record<string, unknown> | null;
     warehouse_id: string | null;
     /* Owner 2026-08-10 (migration 0274) — the SO line's photos ride along to the
@@ -1192,7 +1194,7 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
     so: { sales_location: string | null; customer_delivery_date: string | null; note: string | null } | null;
   };
   const SO_ITEM_SELECT =
-    'id, doc_no, line_no, item_code, description, item_group, variants, qty, po_qty_picked, unit_price_sen, line_delivery_date, warehouse_id, photo_urls, cancelled, remark, ' +
+    'id, doc_no, line_no, item_code, description, item_group, c2_order_bound, variants, qty, po_qty_picked, unit_price_sen, line_delivery_date, warehouse_id, photo_urls, cancelled, remark, ' +
     'so:mfg_sales_orders!inner ( sales_location, customer_delivery_date, note )';
   const normSo = (r: { so: unknown }): SoItem['so'] => {
     const raw = (r as { so: unknown }).so;
@@ -1231,8 +1233,11 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
       if ((!fromMrp || isBoundForCompany(activeCompanyId(c) ?? null, row)) && p.qty > remaining)
         return c.json({ error: 'qty_exceeds_remaining', soItemId: p.soItemId, requested: p.qty, remaining }, 409);
       pickedItems.push({ row, qty: p.qty, pickSupplierId: p.supplierId ?? null });
-      if (activeCompanyId(c) === HARD_BOUND_COMPANY_ID && isBoundForCompany(HARD_BOUND_COMPANY_ID, row)
-        && !isOwnPoOnlyLine(HARD_BOUND_COMPANY_ID, row.item_group) && (boundOrdered.get(row.id) ?? 0) <= 0) {
+      /* Houzs, and a 2990 line on an order created from 2026-12-17 (owner
+         2026-12-17): the same stock-PO cover check as MRP. */
+      const coCover = activeCompanyId(c) ?? null;
+      if ((coCover === HARD_BOUND_COMPANY_ID || row.c2_order_bound === true) && isBoundForCompany(coCover, row)
+        && !isOwnPoOnlyLine(coCover, row.item_group, row.c2_order_bound) && (boundOrdered.get(row.id) ?? 0) <= 0) {
         coverPicks.push({ soItemId: row.id, docNo: row.doc_no, itemCode: row.item_code, qty: p.qty, remaining });
         coverLines.push({
           id: row.id, docNo: row.doc_no, deliveryDate: row.line_delivery_date ?? row.so?.customer_delivery_date ?? null, itemCode: row.item_code,
@@ -1244,7 +1249,7 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
     if (coverPicks.length > 0) {
       let cover: Map<string, { qty: number; poNumber: string }>;
       try {
-        const supply = await loadLiveStockPoSupply(supabase, HARD_BOUND_COMPANY_ID, coverLines.map((l) => l.itemCode));
+        const supply = await loadLiveStockPoSupply(supabase, activeCompanyId(c) ?? HARD_BOUND_COMPANY_ID, coverLines.map((l) => l.itemCode));
         cover = coverUnownedFromStockPos(coverLines, supply);
       } catch (e) {
         return c.json({ error: 'mrp_cover_check_failed', message: 'Could not check whether a stock PO already covers these lines, so no PO was raised. Try again.', reason: String((e as Error).message) }, 503);
@@ -1271,7 +1276,7 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
         row: row ?? {
           id: '', doc_no: it.soDocNo, line_no: null, item_code: it.itemCode, description: it.itemName,
           qty: it.qty, po_qty_picked: 0, unit_price_sen: 0,
-          line_delivery_date: null, item_group: null, variants: null, remark: null,
+          line_delivery_date: null, item_group: null, c2_order_bound: null, variants: null, remark: null,
           warehouse_id: null, photo_urls: null, so: null,
         },
         qty: it.qty,
@@ -2369,7 +2374,8 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
     if (refusal) return c.json(refusal.body, refusal.status);
     if (soItemKeySent) updates['so_item_id'] = nextSoItemId;
   }
-  const lineRefusal = hardBoundUnlinkRefusal(co.companyId ?? null, { item_group: effGroup, item_code: effCode }, prevSoItemId, nextSoItemId) ?? (effCode !== String(prev.item_code ?? '') ? await poInactivePickRefusal(sb, co.companyId ?? null, [{ materialKind: prev.material_kind, itemCode: effCode, soItemId: nextSoItemId }]) : null);
+  const prevC2OrderBound = (await loadC2OrderBoundIds(sb, co.companyId ?? null, [prevSoItemId])).has(prevSoItemId ?? '');
+  const lineRefusal = hardBoundUnlinkRefusal(co.companyId ?? null, { item_group: effGroup, item_code: effCode }, prevSoItemId, nextSoItemId, prevC2OrderBound) ?? (effCode !== String(prev.item_code ?? '') ? await poInactivePickRefusal(sb, co.companyId ?? null, [{ materialKind: prev.material_kind, itemCode: effCode, soItemId: nextSoItemId }]) : null);
   if (lineRefusal) return c.json(lineRefusal, 409);
 
   if (it.confirmOverConvert !== true) {
@@ -2500,7 +2506,7 @@ async function resolveAllocationParent(
   poId: string,
   itemId: string,
 ): Promise<
-  | { ok: true; item: { id: string; qty: number; item_code: string; item_group: string | null; variants: Record<string, unknown> | null }; poNumber: string | null; companyId: number }
+  | { ok: true; item: { id: string; qty: number; item_code: string; item_group: string | null; variants: Record<string, unknown> | null; so_item_id: string | null }; poNumber: string | null; companyId: number }
   | { ok: false; body: Record<string, unknown>; status: 404 | 409 }
 > {
   const co = requireActiveCompanyId(c);
@@ -2518,14 +2524,14 @@ async function resolveAllocationParent(
     };
   }
   const { data: item } = await sb.from('purchase_order_items')
-    .select('id, qty, item_code, item_group, variants, purchase_order_id')
+    .select('id, qty, item_code, item_group, variants, purchase_order_id, so_item_id')
     .eq('id', itemId)
     .maybeSingle();
-  const itemRow = item as { id: string; qty: number; item_code: string; item_group: string | null; variants: Record<string, unknown> | null; purchase_order_id: string } | null;
+  const itemRow = item as { id: string; qty: number; item_code: string; item_group: string | null; variants: Record<string, unknown> | null; purchase_order_id: string; so_item_id: string | null } | null;
   if (!itemRow || itemRow.purchase_order_id !== poId) {
     return { ok: false, body: { error: 'line_not_found', message: 'That line is not on this purchase order.' }, status: 404 };
   }
-  return { ok: true, item: { id: itemRow.id, qty: itemRow.qty, item_code: itemRow.item_code, item_group: itemRow.item_group ?? null, variants: itemRow.variants ?? null }, poNumber: poRow.po_number, companyId: co.companyId };
+  return { ok: true, item: { id: itemRow.id, qty: itemRow.qty, item_code: itemRow.item_code, item_group: itemRow.item_group ?? null, variants: itemRow.variants ?? null, so_item_id: itemRow.so_item_id ?? null }, poNumber: poRow.po_number, companyId: co.companyId };
 }
 
 async function currentAllocations(sb: any, itemId: string): Promise<AllocationRow[]> {
@@ -2574,7 +2580,7 @@ mfgPurchaseOrders.post('/:id/items/:itemId/allocations', async (c) => {
   const user = c.get('user');
   const parent = await resolveAllocationParent(sb, c, poId, itemId);
   if (!parent.ok) return c.json(parent.body, parent.status);
-  const splitRefusal = hardBoundSplitRefusal(parent.companyId, parent.item);
+  const splitRefusal = hardBoundSplitRefusal(parent.companyId, parent.item, (await loadC2OrderBoundIds(sb, parent.companyId, [parent.item.so_item_id])).has(parent.item.so_item_id ?? ''));
   if (splitRefusal) return c.json(splitRefusal, 409);
 
   const soItemId = (((body.soItemId ?? body.so_item_id) as string | null | undefined) || null);
@@ -2622,7 +2628,7 @@ mfgPurchaseOrders.patch('/:id/items/:itemId/allocations/:allocationId', async (c
   const sb = c.get('supabase');
   const parent = await resolveAllocationParent(sb, c, poId, itemId);
   if (!parent.ok) return c.json(parent.body, parent.status);
-  const splitRefusal = hardBoundSplitRefusal(parent.companyId, parent.item);
+  const splitRefusal = hardBoundSplitRefusal(parent.companyId, parent.item, (await loadC2OrderBoundIds(sb, parent.companyId, [parent.item.so_item_id])).has(parent.item.so_item_id ?? ''));
   if (splitRefusal) return c.json(splitRefusal, 409);
 
   const existing = await currentAllocations(sb, itemId);

@@ -25,6 +25,44 @@ export async function paginateAll<T = Record<string, unknown>>(
   return { data: all, error: null, truncated: true };
 }
 
+/**
+ * paginateAll for a read ordered by ONE unique key: each page asks for the rows
+ * after the last key it was given, instead of an OFFSET.
+ *
+ * An OFFSET page makes Postgres produce and throw away every row before it, so
+ * page N costs N pages of work. Measured on production 2026-12-17 for the MRP
+ * demand read (4,650 open lines, 5 pages): the last OFFSET page touched 50,698
+ * buffers and took 116 ms; the same page asked for by key touched about 17,000.
+ * A row inserted or deleted between two pages also cannot shift the window,
+ * which is how an OFFSET read skips or repeats a row.
+ *
+ * `makeQuery(after)` must filter `key > after` (when given), order by that key
+ * ascending and limit to PAGE. A page that does not move past its key is
+ * reported as an error rather than looped on or silently repeated.
+ */
+export async function paginateAfter<T = Record<string, unknown>>(
+  makeQuery: (after: string | null) => PromiseLike<PageResult<T>>,
+  keyOf: (row: T) => string,
+): Promise<PagedResult<T>> {
+  const all: T[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { data, error } = await makeQuery(after);
+    if (error) return { data: null, error, truncated: false };
+    const rows = data ?? [];
+    all.push(...rows);
+    if (rows.length < PAGE) return { data: all, error: null, truncated: false };
+    const last = keyOf(rows[rows.length - 1]);
+    if (!last || last === after) {
+      return { data: null, error: { message: 'paginateAfter: a page did not move past its key' }, truncated: false };
+    }
+    after = last;
+  }
+  // eslint-disable-next-line no-console -- a truncated read has to be visible in the Worker log
+  console.warn(`[paginateAfter] stopped at ${MAX_PAGES} pages (${all.length} rows); result truncated`);
+  return { data: all, error: null, truncated: true };
+}
+
 /** 8,800 lets a uuid batch reach the 200 cap (~7.8KB of list), the size that ran in production before #2382; ~19.5KB was refused. Each PostgREST request is one billed Supabase log row (egress review, 2026-12-02). */
 export const URL_QUERY_BUDGET = 8800;
 

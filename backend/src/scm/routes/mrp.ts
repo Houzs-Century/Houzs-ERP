@@ -63,7 +63,7 @@
 
 import { todayMyt } from '../lib/my-time';
 import { Hono } from 'hono';
-import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceLine, splitSofaCode, effectiveDelivery, effectiveSoDelivery, stockClaimKey, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, buildVariantSummary, isServiceLine, splitSofaCode, effectiveDelivery, effectiveSoDelivery, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
 import { supabaseAuth } from '../middleware/auth';
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { activeCompanyId } from '../lib/companyScope';
@@ -93,7 +93,7 @@ import { loadSofaBatchStock } from '../lib/sofa-set-coverage';
 import { loadDraftDoLineIds } from '../lib/draft-do-lines';
 import { planSofaSets, type SofaPlan, type SofaSetLine, type SofaSetPoSupply } from '../lib/sofa-set-plan';
 import { WH_NONE, composite, loadCommittedShipments } from '../lib/committed-shipments';
-import { paginateAll, chunkIn, type PagedResult } from '../lib/paginate-all';
+import { paginateAll, paginateAfter, chunkIn, PAGE, type PagedResult } from '../lib/paginate-all';
 import { isDocumentHeld } from '../lib/document-hold';
 import { returnedBySoItemForMrp } from '../lib/mrp-returned';
 import { MRP_DELIVERED_EMBED, compareDelivered, deliveredBySoItemFrom, readUnlinkedDoLines, type MrpDemandLine, type NettingCheck } from '../lib/mrp-delivered';
@@ -106,9 +106,10 @@ import { SO_TERMINAL_STATES } from '../shared/so-terminal-states';
 import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
 import { isDefaultMrpView, readMrpSnapshot, refreshMrpSnapshot } from '../lib/mrp-snapshot';
 import { allocSourceOf, allocSourceCoveringPo, type AllocSource } from '../shared/mrp-alloc-source';
-import { freeStockNeedsDs, isBoundLineForCompany, isOwnPoOnlyLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
+import { freeStockNeedsDs, isBoundLineForCompany, isOwnPoOnlyLine, DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
+import { takeBoundFromSofaStock, withholdPooledHolds } from '../lib/c2-order-bound';
 import { coverUnownedFromStockPos, loadSliceClaimedPoLines, type IncomingCover, type StockPoSupply } from '../lib/unowned-incoming-cover';
-import { customerContacted } from '../lib/contacted-orders';
+import { contactedClaimKey, contactedHoldsStock, queueDateOf } from '../lib/contacted-orders';
 import { isDsBatch, damagedDsLots, loadDsSetKeys } from '../lib/dead-stock-tags';
 import { concreteDsFor, isDsSetBatch, virtualizeDsLots } from '../lib/ds-sofa-sets';
 
@@ -149,6 +150,7 @@ type DemandRow = {
   line_no: number | null;
   created_at: string | null;
   allocated_batch_no: string | null;
+  c2_order_bound: boolean | null;
   stock_status?: string | null;
   stock_qty_ready?: number | null;
   so: {
@@ -436,7 +438,7 @@ export async function computeMrp(
   const { catFilter, whFilter, includeUndated, companyId, leadBuffers } = opts;
   const jumpUntil = todayMyt(DELIVERY_DATE_JUMP_DAYS);
   const draftDoLines = await loadDraftDoLineIds(sb, companyId != null ? [companyId] : []);
-  const claimKeyOf = (r: DemandRow): string | null => (r.so ? stockClaimKey(r.so, jumpUntil, draftDoLines.has(String(r.id))) : null);
+  const claimKeyOf = (r: DemandRow): string | null => (r.so ? contactedClaimKey(companyId ?? null, r.so, jumpUntil, draftDoLines.has(String(r.id))) : null);
 
   const shared = <T>(input: string, read: () => Promise<T>): Promise<T> => {
     const reads = opts.sharedReads;
@@ -473,14 +475,17 @@ export async function computeMrp(
     .from('fabric_trackings')
     .select('fabric_code')
     .eq('series', NB_FABRIC_SERIES))));
-  const catRowsProm = eager(shared('cat', () => paginateAll<{ category: string | null }>((from, to) =>
-    scoped(sb.from('mfg_products').select('category')).order('id').range(from, to))));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js builder; the id filter goes on before .order(), whose builder takes no filters
+  const pageAfterId = (q: any, after: string | null) => (after ? q.gt('id', after) : q).order('id').range(0, PAGE - 1);
+  const idOf = (r: { id?: string | null }): string => r.id ?? '';
+  const catRowsProm = eager(shared('cat', () => paginateAfter<{ id: string; category: string | null }>((after) =>
+    pageAfterId(scoped(sb.from('mfg_products').select('id, category')), after), idOf)));
   const balancesProm = eager(shared(`bal|${whFilter ?? ''}`, () => paginateAll<BalanceRow>((from, to) => {
     let q = scoped(sb.from('inventory_balances').select('item_code, warehouse_id, variant_key, qty'));
     if (whFilter) q = q.eq('warehouse_id', whFilter);
     return q.order('item_code').order('warehouse_id').order('variant_key').order('company_id').range(from, to);
   })));
-  const poRawProm = eager(shared('po', () => paginateAll<PoLineRow>((from, to) => scoped(sb
+  const poRawProm = eager(shared('po', () => paginateAfter<PoLineRow>((after) => pageAfterId(scoped(sb
     .from('purchase_order_items')
     .select(`
       id, item_code, item_group, variants, qty, received_qty, delivery_date,
@@ -488,9 +493,7 @@ export async function computeMrp(
       warehouse_id, so_item_id,
       po:purchase_orders!inner ( po_number, status, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, purchase_location_id, supplier_id )
     `)
-    .not('po.status', 'in', PO_DEAD_OR_FULLY_RECEIVED_SQL))
-    .order('id')
-    .range(from, to))));
+    .not('po.status', 'in', PO_DEAD_OR_FULLY_RECEIVED_SQL)), after), idOf)));
   const pcoRawProm = eager(companyId === HARD_BOUND_COMPANY_ID
     ? readPcoIncoming(sb, scoped)
     : Promise.resolve({ data: [], error: null, truncated: false }));
@@ -515,17 +518,15 @@ export async function computeMrp(
       }).total,
     );
 
-  const readDemand = (embedDelivered: boolean) => paginateAll<DemandRow>((from, to) => scoped(sb
+  const readDemand = (embedDelivered: boolean) => paginateAfter<DemandRow>((after) => pageAfterId(scoped(sb
     .from('mfg_sales_order_items')
     .select(`
-      id, doc_no, item_code, description, remark, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, allocated_batch_no, stock_status, stock_qty_ready,
+      id, doc_no, item_code, description, remark, item_group, variants, qty, warehouse_id, line_delivery_date, line_delivery_date_overridden, line_no, created_at, allocated_batch_no, c2_order_bound, stock_status, stock_qty_ready,
       so:mfg_sales_orders!inner ( debtor_name, status, on_hold, so_date, customer_delivery_date, amended_delivery_date, sales_exemption_expiry, delivery_message_status, processing_date, customer_state, sales_location )${embedDelivered ? `, ${MRP_DELIVERED_EMBED}` : ''}
     `)
     .eq('cancelled', false)
     .not('so.status', 'in', SO_DONE_SQL)
-    .not(`so.${SO_PROCESSING_DATE_COLUMN}`, 'is', null))
-    .order('id')
-    .range(from, to));
+    .not(`so.${SO_PROCESSING_DATE_COLUMN}`, 'is', null)), after), idOf);
   const { demandRes, deliveredEmbedded } = await shared('demand', async () => {
     const first = await readDemand(true);
     return first.error ? { demandRes: await readDemand(false), deliveredEmbedded: false } : { demandRes: first, deliveredEmbedded: true };
@@ -593,7 +594,7 @@ export async function computeMrp(
      (soDeliverableRemaining's number), the same need the stored allocator
      uses, for both companies. */
   const returned = await returnedBySoItemForMrp(sb, scoped, new Set(demandActive.map((d) => String(d.id))));
-  const contactedLine = (r: DemandRow): boolean => customerContacted(companyId ?? null, r.so?.delivery_message_status ?? null);
+  const contactedLine = (r: DemandRow): boolean => contactedHoldsStock(companyId ?? null, r.so?.delivery_message_status ?? null, queueDateOf(r.so), jumpUntil);
   const effQtyOf = (r: DemandRow): number => Math.max(0, r.qty - deliveredOf(r.id) + (returned.get(String(r.id)) ?? 0));
   const demand = demandActive.filter((r) => effQtyOf(r) > 0);
 
@@ -753,8 +754,17 @@ export async function computeMrp(
   const houzsCompany = companyId === HARD_BOUND_COMPANY_ID;
   /* Owner decision 2026-12-08 (option A): 2990 DINING binds SO -> PO like
      Houzs, so the same dedicated supply and on-hand binding apply to it. */
-  const boundLine = (r: { item_group: string | null; item_code: string }): boolean =>
-    isBoundLineForCompany(companyId, r.item_group, r.item_code);
+  const boundLine = (r: { item_group: string | null; item_code: string; c2_order_bound: boolean | null }): boolean =>
+    isBoundLineForCompany(companyId, r.item_group, r.item_code, r.c2_order_bound);
+  /* A PO line has no order date of its own: it reads its sales line's
+     c2_order_bound (owner 2026-12-17), from the demand rows. */
+  const c2BoundBySoItem = new Map(demandActive.map((d) => [String(d.id), d.c2_order_bound === true]));
+  const boundPoLine = (r: PoLineRow): boolean =>
+    isBoundLineForCompany(companyId, r.item_group, r.item_code, r.so_item_id ? c2BoundBySoItem.get(String(r.so_item_id)) ?? null : null);
+  /* A 2990 line on an order created from 2026-12-17 that binds: it follows the
+     Houzs rules (owner 2026-12-17). Older 2990 dining stays on its earlier rule. */
+  const c2OrderBoundLine = (d: DemandRow): boolean =>
+    companyId === DINING_BOUND_COMPANY_ID && d.c2_order_bound === true && boundLine(d);
   /* EITHER SIDE BEING BOUND DEDICATES THE LINK (2026-09-15, owner 「我们明明已经开了
      PO，可是它又显示着 shortage」). This read the PO line's group alone, while the
      stored allocator binds by the SALES line's group and never looks at the PO's.
@@ -767,7 +777,7 @@ export async function computeMrp(
   const demandBoundById = new Set(
     demandActive.filter((d) => boundLine(d)).map((d) => d.id),
   );
-  const anyBound = demandBoundById.size > 0 || ((poRaw ?? []) as unknown as PoLineRow[]).some((r) => !!r.so_item_id && boundLine(r));
+  const anyBound = demandBoundById.size > 0 || ((poRaw ?? []) as unknown as PoLineRow[]).some((r) => !!r.so_item_id && boundPoLine(r));
   const deadLinkIds = anyBound
     ? await loadDeadSoLinks(sb, scoped, (poRaw ?? []) as unknown as PoLineRow[], (demandRaw ?? []) as unknown as DemandRow[])
     : new Set<string>();
@@ -783,13 +793,13 @@ export async function computeMrp(
     variantKeyOf(r.item_group, r.variants),
   );
   const isDedicated = (r: PoLineRow): boolean =>
-    linkHolds(r) && (boundLine(r) || demandBoundById.has(String(r.so_item_id)));
+    linkHolds(r) && (boundPoLine(r) || demandBoundById.has(String(r.so_item_id)));
   const realPoRows = new Set((poRaw ?? []) as unknown as PoLineRow[]);
-  const boundCodes = new Set(demandActive.filter((d) => boundLine(d)).map((d) => d.item_code));
+  const boundCodes = new Set(demandActive.filter((d) => (houzsCompany ? boundLine(d) : c2OrderBoundLine(d))).map((d) => d.item_code));
   const houzsOpenRow = (r: PoLineRow): boolean =>
-    houzsCompany && realPoRows.has(r) && !!r.id && boundCodes.has(r.item_code) && isOpenPoRow(r);
+    realPoRows.has(r) && !!r.id && boundCodes.has(r.item_code) && isOpenPoRow(r);
   const stockPoCandidate = (r: PoLineRow): boolean => houzsOpenRow(r) && !linkHolds(r);
-  const sliceClaimed = companyId === HARD_BOUND_COMPANY_ID
+  const sliceClaimed = companyId != null && boundCodes.size > 0
     ? await loadSliceClaimedPoLines(sb, companyId, new Map([...realPoRows].filter(houzsOpenRow).map((r): [string, string] => [String(r.id), variantKeyOf(r.item_group, r.variants)])))
     : new Set<string>();
   const poRaisedFor = new Map<string, Set<string>>();
@@ -870,12 +880,17 @@ export async function computeMrp(
        the stored allocator runs (lib/houzs-sofa-set-binding.ts). */
     const sets = new Map<string, DemandRow[]>();
     for (const d of boundDemand) {
-      if (!houzsCompany || !isSofaDemand(d)) continue;
+      if (!isSofaDemand(d)) continue;
       const k = `${d.warehouse_id ?? WH_NONE}|${sofaSetKey(d.doc_no, d.item_code)}`;
       sets.set(k, [...(sets.get(k) ?? []), d]);
     }
-    const dsKeys = houzsCompany && sets.size > 0 ? await loadDsSetKeys(sb, companyId) : null;
-    const sofaLots = dsKeys ? virtualizeDsLots(hb.lots, dsKeys.setKeyByDs, dsKeys.hand) : { lots: hb.lots, members: new Map() };
+    const hbLots = houzsCompany ? hb.lots : withholdPooledHolds(hb.lots, demand.filter((d) => !boundLine(d)).map((d) => ({
+      warehouseId: d.warehouse_id ?? null, itemCode: d.item_code, variantKey: variantKeyOf(d.item_group, d.variants),
+      batchNo: isSofaDemand(d) ? d.allocated_batch_no ?? null : null,
+      qty: (isSofaDemand(d) && !d.allocated_batch_no) ? 0 : Math.min(heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null, true), effQtyOf(d)),
+    })), new Set([...hb.ownBatchesBySoItem.values()].flat()));
+    const dsKeys = sets.size > 0 ? await loadDsSetKeys(sb, companyId) : null;
+    const sofaLots = dsKeys ? virtualizeDsLots(hbLots, dsKeys.setKeyByDs, dsKeys.hand) : { lots: hbLots, members: new Map() };
     const setBinds = bindHouzsSofaSets({
       sets: [...sets.entries()].map(([key, g]) => ({
         key, docNo: g[0]!.doc_no, deliveryDate: deliveryDateOf(g[0]!), warehouseId: g[0]!.warehouse_id ?? null,
@@ -889,6 +904,7 @@ export async function computeMrp(
       lots: sofaLots.lots,
       freeCap: hb.freeCap,
       poBatches: hb.poBatches,
+      freeNeedsDs: freeStockNeedsDs(companyId),
     });
     const dsUsed = new Map<string, number>();
     const sofaById = new Map(boundDemand.map((d) => [String(d.id), d]));
@@ -902,7 +918,7 @@ export async function computeMrp(
     }
     const binds = bindHardBoundBatches({
       lines: boundDemand
-        .filter((d) => !(houzsCompany && isSofaDemand(d)))
+        .filter((d) => !isSofaDemand(d))
         .map((d) => ({
           id: String(d.id), docNo: d.doc_no,
           deliveryDate: deliveryDateOf(d),
@@ -913,16 +929,25 @@ export async function computeMrp(
           poQty: poQtyOf(d),
           migratedQty: hb.migratedBySoItem.get(String(d.id))?.qty ?? 0,
           migratedBatch: hb.migratedBySoItem.get(String(d.id))?.poNumber ?? null,
-          ownPoOnly: isOwnPoOnlyLine(companyId, d.item_group),
+          ownPoOnly: isOwnPoOnlyLine(companyId, d.item_group, d.c2_order_bound),
           freeNeedsDs: freeStockNeedsDs(companyId),
         })),
-      lots: hb.lots,
+      lots: hbLots,
       freeCap: hb.freeCap,
       poBatches: hb.poBatches,
     });
     for (const [id, b] of binds) bindByLine.set(id, b);
   }
   const onHandOf = (soItemId: string): number => bindByLine.get(soItemId)?.qtyReady ?? 0;
+  /* 2990 (owner 2026-12-17): goods a bound line stands on are not also pooled
+     supply for an older pooled order in the same bucket. */
+  const c2BoundTaken = new Map<string, number>();
+  if (!houzsCompany) {
+    for (const d of boundDemand) {
+      const k = bucketOf(d.warehouse_id ?? null, d.item_code, variantKeyOf(d.item_group, d.variants));
+      c2BoundTaken.set(k, (c2BoundTaken.get(k) ?? 0) + onHandOf(d.id));
+    }
+  }
 
   /* Owner 2026-12-16 (Houzs only): a holder keeps open PO qty only up to what it
      still needs less what it already received (heldUnits); the rest is free. */
@@ -984,17 +1009,18 @@ export async function computeMrp(
     if (e.stockPo) stockPoSupply.push(Object.assign(entry, e.stockPo));
   }
 
-  /* Owner ruling 2026-12-16 (Houzs only): a bound line with no live PO of its
-     own may be covered by an unclaimed stock PO of the same item, non-blank
-     equal variant and warehouse (lib/unowned-incoming-cover.ts). Dining never
-     (isOwnPoOnlyLine). Spent from the shared entries before the pooled walk. */
+  /* Owner ruling 2026-12-16 (Houzs, and 2990 from 2026-12-17 on a new order): a
+     bound line with no live PO of its own may be covered by an unclaimed stock PO
+     of the same item, non-blank equal variant and warehouse
+     (lib/unowned-incoming-cover.ts). Dining never (isOwnPoOnlyLine). Spent from
+     the shared entries before the pooled walk. */
   const ownsPo = (d: DemandRow): boolean => (hbPoQty.get(String(d.id)) ?? 0) > 0 || !!dedicatedOpenByLine.get(d.id)?.length;
   const setKeyOf = (d: DemandRow): string | null =>
     (isSofaDemand(d) ? `${d.warehouse_id ?? WH_NONE}|${sofaSetKey(d.doc_no, d.item_code)}` : null);
   const ownedSets = new Set(boundDemand.filter(ownsPo).map(setKeyOf).filter((k): k is string => k != null));
-  const incomingByLine = houzsCompany && stockPoSupply.length > 0
+  const incomingByLine = stockPoSupply.length > 0
     ? coverUnownedFromStockPos(boundDemand
-      .filter((d) => !isOwnPoOnlyLine(companyId, d.item_group) && !ownsPo(d) && !ownedSets.has(setKeyOf(d) ?? ''))
+      .filter((d) => (houzsCompany || c2OrderBoundLine(d)) && !isOwnPoOnlyLine(companyId, d.item_group, d.c2_order_bound) && !ownsPo(d) && !ownedSets.has(setKeyOf(d) ?? ''))
       .map((d) => ({
         id: String(d.id), docNo: d.doc_no, deliveryDate: claimKeyOf(d), itemCode: d.item_code,
         variantKey: variantKeyOf(d.item_group, d.variants), warehouseId: d.warehouse_id ?? null,
@@ -1011,7 +1037,7 @@ export async function computeMrp(
       ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null,
     remainingQty: effQtyOf(d),
   })));
-  if (houzsCompany) {
+  {
     for (const d of demand) {
       if (boundLine(d) || batchClaims.qtyByLine.has(d.id)) continue;
       const held = Math.min(heldQtyOf(d.stock_status ?? null, d.stock_qty_ready ?? null, contactedLine(d)), effQtyOf(d));
@@ -1131,7 +1157,7 @@ export async function computeMrp(
     const dedicatedOpen = rows.reduce((acc, r) =>
       acc + (dedicatedOpenByLine.get(r.id) ?? []).reduce((s, q) => s + q.qtyLeft, 0), 0);
 
-    const bucketStock = openBucketStock(stockByKey.get(k) ?? 0, batchClaims.qtyByBucket.get(k) ?? 0);
+    const bucketStock = openBucketStock(Math.max(0, (stockByKey.get(k) ?? 0) - (c2BoundTaken.get(k) ?? 0)), batchClaims.qtyByBucket.get(k) ?? 0);
     /* Clone PO supply so the greedy walk can mutate qtyLeft without touching the
        shared map. SUPPLY IS THIS BUCKET'S OWN PO LINES AND NOTHING ELSE.
 
@@ -1375,9 +1401,11 @@ export async function computeMrp(
   const lockOf = (d: DemandRow): string | null =>
     d.allocated_batch_no ?? (d as unknown as Record<string, string | null>).allocatedBatchNo ?? null;
 
-  if (houzsCompany) {
+  const sofaBound = (d: DemandRow): boolean => houzsCompany || boundLine(d);
+  {
     for (const bucket of sofaByKey.values()) {
       for (const d of bucket.rows) {
+        if (!sofaBound(d)) continue;
         let need = effQtyOf(d);
         const fromStock = Math.min(need, onHandOf(d.id));
         need -= fromStock;
@@ -1403,7 +1431,8 @@ export async function computeMrp(
         sofaPlanByLine.set(d.id, { fromStock, need, poNumber, poEta, poSupplierId, batchNo: bound && bound.qtyReady > 0 ? bound.batchNo : poNumber });
       }
     }
-  } else if (sofaByKey.size > 0) {
+  }
+  if (!houzsCompany && sofaByKey.size > 0) {
     /* THE SET WALK — company 2's pooled sofa model, planned the way it SHIPS:
        one batch (= one PO) covers the whole set or nothing does. Owner
        2026-10-05 on 2990-SO-2610-005: 「不能跨批次 1PO = 1batch 不能分开」. The
@@ -1412,6 +1441,7 @@ export async function computeMrp(
     const setLines: SofaSetLine[] = [];
     for (const [k, bucket] of sofaByKey) {
       for (const d of bucket.rows) {
+        if (sofaBound(d)) continue;
         setLines.push({
           soItemId: d.id, docNo: d.doc_no, bucketKey: k, whId: bucket.whId, code: bucket.code, vkey: bucket.vkey,
           need: effQtyOf(d), lockedBatchNo: lockOf(d), delivery: claimKeyOf(d),
@@ -1419,6 +1449,12 @@ export async function computeMrp(
       }
     }
     const lots = await loadSofaBatchStock(sb, [...new Set(setLines.map((l) => l.code))]);
+    for (const bucket of sofaByKey.values()) {
+      for (const d of bucket.rows) {
+        const b = sofaBound(d) ? bindByLine.get(d.id) : undefined;
+        if (b && b.qtyReady > 0) takeBoundFromSofaStock(lots, d.warehouse_id ?? null, b.batchNo, d.item_code, variantKeyOf(d.item_group, d.variants), Math.min(b.qtyReady, effQtyOf(d)));
+      }
+    }
     /* A bucket's OWN PO lines only (no '' fallback — owner 2026-08-16), cloned
        so the walk's decrements never touch the shared map. */
     const poByBucket = new Map<string, SofaSetPoSupply[]>();

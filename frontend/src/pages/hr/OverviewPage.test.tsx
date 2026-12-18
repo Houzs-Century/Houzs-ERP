@@ -24,6 +24,7 @@ const wday = (employeeId: number, status: string, lateMin: number): WorkDay => (
   employeeId,
   workDate: `${PERIOD}-01`,
   status: status as WorkDay["status"],
+  halfLeave: null,
   clockIn: null,
   clockOut: null,
   outSource: "PHONE",

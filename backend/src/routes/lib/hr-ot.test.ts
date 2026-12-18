@@ -65,39 +65,44 @@ describe("autoOtWindow", () => {
 });
 
 describe("planAutoOtClaim", () => {
+  test("an outstation trip day earns no auto claim, and withdraws a pending one", () => {
+    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, outstationDay: true, shiftEndMin: 1140, otMin: 444 })).toEqual({ kind: "none" });
+    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: false, isDriver: false, outstationDay: true, shiftEndMin: 1140, otMin: 444 })).toEqual({ kind: "delete", id: 7 });
+    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "CONFIRMED" }, reportedOwnsDay: false, isDriver: false, outstationDay: true, shiftEndMin: 1140, otMin: 444 })).toEqual({ kind: "none" });
+  });
   const SHIFT_END = 1080;
   test("inserts a fresh claim when overtime appears and none exists", () => {
-    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, shiftEndMin: SHIFT_END, otMin: 90 })).toEqual({ kind: "insert", startMin: 1080, endMin: 1170 });
+    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 90 })).toEqual({ kind: "insert", startMin: 1080, endMin: 1170 });
   });
   test("refreshes a still-pending auto claim", () => {
-    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: false, isDriver: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "update", id: 7, startMin: 1080, endMin: 1200 });
+    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: false, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "update", id: 7, startMin: 1080, endMin: 1200 });
   });
   test("removes a pending auto claim once the punch no longer earns any", () => {
-    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: false, isDriver: false, shiftEndMin: SHIFT_END, otMin: 0 })).toEqual({ kind: "delete", id: 7 });
+    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: false, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 0 })).toEqual({ kind: "delete", id: 7 });
   });
   test("does nothing when there is no overtime and no auto claim", () => {
-    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, shiftEndMin: SHIFT_END, otMin: 0 })).toEqual({ kind: "none" });
+    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 0 })).toEqual({ kind: "none" });
   });
   test("ignores sub-30-minute overtime: no claim created, a pending one removed", () => {
-    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, shiftEndMin: SHIFT_END, otMin: 20 })).toEqual({ kind: "none" });
-    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, shiftEndMin: SHIFT_END, otMin: 29 })).toEqual({ kind: "none" });
-    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: false, isDriver: false, shiftEndMin: SHIFT_END, otMin: 20 })).toEqual({ kind: "delete", id: 7 });
+    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 20 })).toEqual({ kind: "none" });
+    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 29 })).toEqual({ kind: "none" });
+    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: false, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 20 })).toEqual({ kind: "delete", id: 7 });
   });
   test("counts overtime from exactly 30 minutes", () => {
-    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, shiftEndMin: SHIFT_END, otMin: 30 })).toEqual({ kind: "insert", startMin: 1080, endMin: 1110 });
+    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 30 })).toEqual({ kind: "insert", startMin: 1080, endMin: 1110 });
   });
   test("never re-raises or overwrites a supervisor's confirm or reject", () => {
     for (const status of ["CONFIRMED", "REJECTED"]) {
-      expect(planAutoOtClaim({ existingAuto: { id: 7, status }, reportedOwnsDay: false, isDriver: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "none" });
+      expect(planAutoOtClaim({ existingAuto: { id: 7, status }, reportedOwnsDay: false, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "none" });
     }
   });
   test("steps aside when a human reported the day: a pending auto claim is removed, none is created", () => {
-    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: true, isDriver: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "delete", id: 7 });
-    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: true, isDriver: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "none" });
+    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: true, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "delete", id: 7 });
+    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: true, isDriver: false, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "none" });
   });
   test("a driver earns no auto overtime: none created, a pending one removed", () => {
-    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: true, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "none" });
-    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: false, isDriver: true, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "delete", id: 7 });
+    expect(planAutoOtClaim({ existingAuto: null, reportedOwnsDay: false, isDriver: true, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "none" });
+    expect(planAutoOtClaim({ existingAuto: { id: 7, status: "PENDING" }, reportedOwnsDay: false, isDriver: true, outstationDay: false, shiftEndMin: SHIFT_END, otMin: 120 })).toEqual({ kind: "delete", id: 7 });
   });
 });
 
@@ -112,7 +117,7 @@ describe("isDriverPosition", () => {
 });
 
 describe("a confirmed AUTO claim pays exactly like a reported claim of the same minutes", () => {
-  const monthly: PayEmployee = { payMode: "MONTHLY", salarySen: 260000, dailyRateSen: 0, workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, resignedOn: "" };
+  const monthly: PayEmployee = { payMode: "MONTHLY", salarySen: 260000, dailyRateSen: 0, workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, joinDate: "", resignedOn: "" };
   const r = toAttendanceRules(DEFAULT_PAY_RULES);
   test("same window minutes -> same weekday OT pay", () => {
     const otMin = punchOtMinutes(r.standardWorkMin + r.lunchMin + 90, r.standardWorkMin, r.lunchMin);
@@ -126,10 +131,12 @@ describe("a confirmed AUTO claim pays exactly like a reported claim of the same 
         month: 10,
         days: [{ date: "2026-10-22", hours: 9 }],
         holidays: new Set(),
-        absenceThroughDay: 0,
+        window: { from: "2026-10-01", to: "2026-10-31" },
+        absenceThrough: "",
         shortHours: 0,
         rulesOn: () => DEFAULT_PAY_RULES,
         confirmedOtHoursByDate: hoursByDate,
+        halfPaidLeave: null,
       }).otWeekdayPaySen;
     expect(pay(new Map([["2026-10-22", autoHours]]))).toBe(pay(new Map([["2026-10-22", 1.5]])));
   });
