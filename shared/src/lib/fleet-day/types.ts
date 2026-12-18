@@ -8,7 +8,11 @@ export type RegionCode = string;
 export type RegionKey = 'ALL' | RegionCode;
 
 export type PlanningRowType = 'so' | 'assr' | 'dp' | 'project';
-export type AssrJobKind = 'customer_pickup' | 'delivery' | 'inspection';
+/** `item_ready` is a display-only board row (owner 2026-12-08, G4): a Service Case
+ *  parked at the Item-Ready stage with no factory-trip date, surfaced as needs-a-date.
+ *  It is never scheduled from the board (no writable leg exists for it), so the board
+ *  renders it read-only; the factory-trip dates are set on the case. */
+export type AssrJobKind = 'customer_pickup' | 'delivery' | 'inspection' | 'item_ready';
 
 /** One row of GET /api/scm/delivery-planning: an SO, a service-case leg, a DP job or a project leg. */
 export type PlanningOrder = {

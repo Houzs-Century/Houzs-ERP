@@ -355,7 +355,7 @@ describe('GET /delivery-planning — the ASSR / DP / project sub-boards union on
   };
 
   it('shows one SO row plus an ASSR, a DP and a project row', async () => {
-    const res = await build().request('/delivery-planning', undefined, { DB: fakeD1 } as never);
+    const res = await build().request('/delivery-planning', undefined, { DB: fakeD1 } as unknown as Env);
     expect(res.status).toBe(200);
     type Crew = { driver_1_name: string | null; driver_1_contact: string | null; helper_1_name: string | null; helper_2_name: string | null; lorry_plate: string | null } | null;
     const body = (await res.json()) as { orders?: Array<{ row_type: string; so_doc_no: string; ref: string | null; dp_no: string | null; branding: string | null; delivery_state: string | null; customer_delivery_date: string | null; amended_delivery_date: string | null; delivery_message_status: string | null; crew: Crew }> };
@@ -396,6 +396,61 @@ describe('GET /delivery-planning — the ASSR / DP / project sub-boards union on
     // it when there is no WhatsApp reply to supersede it).
     expect(byType('dp')[0]?.delivery_message_status).toBe('To Send Delivery Date');
     expect(byType('assr')[0]?.delivery_message_status).toBe('Pending Customer Reply (D)');
+  });
+});
+
+/* G4 (owner 2026-12-08): a Service Case parked at the Item-Ready stage with no
+   factory-trip date on either side (supplier_pickup_at / items_ready_at both null)
+   hid from the board — it matched none of the date arms and is not a fleet leg. It
+   now surfaces as a display-only `item_ready` row in Pending Schedule, stamped
+   arrangement_stage PENDING_DATE so it counts in the per-tab needs-a-date figure
+   like a no-date delivery leg. A case with EITHER date (the round-trip is on the
+   ERP) still produces no such row. */
+describe('GET /delivery-planning — a parked Item-Ready case surfaces as needs-a-date (G4)', () => {
+  const assrRows = (rows: Record<string, unknown>[]) => ({
+    prepare: (sql: string) => ({
+      all: async () => ({ results: /\bprojects\b/i.test(sql) ? [] : rows }),
+    }),
+  });
+  const base = {
+    id: 1, company_id: 1, status: 'OPEN', customer_name: 'A Customer', phone: '011', location: 'KL',
+    customer_pickup_at: null, inspection_visit_at: null, inspection_by: null, do_date: null,
+    addr1: '1 Jln', addr2: null, addr3: null, addr4: null, so_state: 'Selangor', so_postcode: '40000', so_country: 'Malaysia',
+  };
+  const build = (fakeD1: unknown) => {
+    const sb = fakeSb({ warehouses: [], mfg_sales_orders: [so('HC-SO-2608-001', 1)], mfg_sales_order_items: [soLine('HC-SO-2608-001', 'li-1')], delivery_order_items: [], delivery_orders: [] });
+    const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+    app.use('*', async (c, next) => {
+      c.set('supabase', sb as unknown as Variables['supabase']);
+      c.set('companyId', 1 as Variables['companyId']);
+      c.set('allowedCompanyIds', [1] as Variables['allowedCompanyIds']);
+      c.set('user', { id: 'u1' } as unknown as Variables['user']);
+      c.set('houzsUser', { id: 9, name: 'Tester', permissions_set: new Set(['*']) } as unknown as Variables['houzsUser']);
+      await next();
+    });
+    app.get('/delivery-planning', deliveryPlanningBoardHandler);
+    return app.request('/delivery-planning', undefined, { DB: fakeD1 } as unknown as Env);
+  };
+  type AssrOut = { row_type: string; ref: string | null; job_kind: string | null; delivery_state: string | null; arrangement_stage: string | null };
+  const assrOrders = async (res: Response) => {
+    const body = (await res.json()) as { orders?: AssrOut[] };
+    return (body.orders ?? []).filter((o) => o.row_type === 'assr');
+  };
+
+  it('parked (both dates null) → one item_ready row, Pending Schedule + PENDING_DATE', async () => {
+    const res = await build(assrRows([{ ...base, assr_no: 'ASSR-IR-A', doc_no: null, stage: 'pending_item_ready', supplier_pickup_at: null, items_ready_at: null }]));
+    expect(res.status).toBe(200);
+    const rows = await assrOrders(res);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.job_kind).toBe('item_ready');
+    expect(rows[0]?.delivery_state).toBe('PENDING_SCHEDULE');
+    expect(rows[0]?.arrangement_stage).toBe('PENDING_DATE');
+  });
+
+  it('sent to supplier (a date on one side) → no item_ready row', async () => {
+    const res = await build(assrRows([{ ...base, assr_no: 'ASSR-IR-B', doc_no: null, stage: 'pending_item_ready', supplier_pickup_at: '2026-12-01', items_ready_at: null }]));
+    expect(res.status).toBe(200);
+    expect(await assrOrders(res)).toHaveLength(0);
   });
 });
 
