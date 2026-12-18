@@ -4,9 +4,9 @@
    takes (principal + interest, owner 2026-12-18: 重要的是利息罢了; no fee) with
    the two parts beneath, and the total; the hero says it in one line; nothing
    owed, nothing shown; a list that could not be read says so. The list and its states come from the server
-   (backend/tests/dailyBankTfDues.test.ts). The cash book's Accounts page lists the
-   same under its closing with the total (owner 2026-12-18: 这里我要看到未来tf的还款);
-   the original's Accounts page does not, and neither closing moves. */
+   (backend/tests/dailyBankTfDues.test.ts). Both Accounts pages, the original and the
+   cash book, list the same as their last block with the total (owner 2026-12-18:
+   这里我要看到未来tf的还款; 这里最下面就是会显示未来到期还款的tf); neither closing moves. */
 
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -79,17 +79,20 @@ describe('Trade finance to repay', () => {
   });
 });
 
-describe('the cash book Accounts page: trade finance to repay under the closing', () => {
+describe('both Accounts pages: trade finance to repay as the last block', () => {
   const drawAccounts = (b: DailyBankBoard) => render(
     <MemoryRouter><DailyBankAccounts board={b} focus={null} future={false} /></MemoryRouter>,
   );
-  const CASHBOOK = { book: 'cashbook' as const, totalClosingSen: 9_042_00, tfDues: DUES, tfDueSen: 14_339_250, tfDuesError: null };
+  const OWED = { totalClosingSen: 9_042_00, tfDues: DUES, tfDueSen: 14_339_250, tfDuesError: null };
+  const rows = (list: HTMLElement) => [...list.querySelectorAll('[class*="listRow"]')].map((r) => r.textContent);
+  const lastBlock = () => { const all = document.querySelectorAll('section'); return all[all.length - 1]; };
 
-  test('right under the closing: each line\'s date (overdue and due this day marked), who and which voucher, what the bank takes; then the total', () => {
-    drawAccounts(board(CASHBOOK));
+  test.each(['ledger', 'cashbook'] as const)('%s: at the bottom, each line\'s date (overdue and due this day marked), who and which voucher, what the bank takes; then the total', (book) => {
+    drawAccounts(board({ ...OWED, book }));
     const list = screen.getByLabelText('Trade finance to repay');
+    expect(lastBlock()).toBe(list);
     expect(screen.getByLabelText('Closing · all bank & cash').nextElementSibling).toBe(list);
-    expect([...list.querySelectorAll('[class*="listRow"]')].map((r) => r.textContent)).toEqual([
+    expect(rows(list)).toEqual([
       '2026/12/26Overdue 3 daysDUNLOPILLO · HC-MBPV-2611-91432,000.00',
       '2026/12/29Due this dayDIGLANT · HC-MBPV-2611-90942,882.50',
       '2027/01/08EADECO · HC-MBPV-2611-90368,510.00',
@@ -99,23 +102,26 @@ describe('the cash book Accounts page: trade finance to repay under the closing'
     expect(within(list).getByText('HC-MBPV-2611-914').getAttribute('href')).toBe('/scm/payment-vouchers/pv-o');
   });
 
-  test('the closing does not move', () => {
-    drawAccounts(board(CASHBOOK));
+  test('below what is not tied to a bank, too', () => {
+    const pending = { id: 'pv-p', pvNumber: 'HC-PV-2612-901', payee: 'TNB', description: 'Electricity', voucherDate: '2026-12-29', accountCode: null, amountSen: 1_000_00 };
+    drawAccounts(board({ ...OWED, unassignedPending: [pending] }));
+    const list = screen.getByLabelText('Trade finance to repay');
+    expect(screen.getByLabelText('Not tied to a bank').nextElementSibling).toBe(list);
+    expect(lastBlock()).toBe(list);
+  });
+
+  test.each(['ledger', 'cashbook'] as const)('%s: the closing does not move; nothing owed, nothing shown', (book) => {
+    drawAccounts(board({ ...OWED, book }));
     const withList = screen.getByLabelText('Closing · all bank & cash').textContent;
     cleanup();
-    drawAccounts(board({ ...CASHBOOK, tfDues: [], tfDueSen: 0 }));
+    drawAccounts(board({ ...OWED, book, tfDues: [], tfDueSen: 0 }));
+    expect(screen.queryByLabelText('Trade finance to repay')).toBeNull();
     expect(screen.getByLabelText('Closing · all bank & cash').textContent).toBe(withList);
     expect(withList).toContain('9,042.00');
   });
 
-  test('the original Daily Bank\'s Accounts page stays as it was; nothing owed, nothing shown; a list that could not be read says so', () => {
-    drawAccounts(board({ ...CASHBOOK, book: 'ledger' }));
-    expect(screen.queryByLabelText('Trade finance to repay')).toBeNull();
-    cleanup();
-    drawAccounts(board({ ...CASHBOOK, tfDues: [], tfDueSen: 0 }));
-    expect(screen.queryByLabelText('Trade finance to repay')).toBeNull();
-    cleanup();
-    drawAccounts(board({ ...CASHBOOK, tfDues: [], tfDueSen: 0, tfDuesError: 'payment vouchers: timeout' }));
+  test('a list that could not be read says so', () => {
+    drawAccounts(board({ ...OWED, tfDues: [], tfDueSen: 0, tfDuesError: 'payment vouchers: timeout' }));
     expect(screen.getByRole('alert').textContent).toBe('The trade finance list could not be read: payment vouchers: timeout');
   });
 });

@@ -210,12 +210,12 @@ function AccountBlock({ block, date, focused, ruled, ticks }: {
 const TF_TONE = { overdue: styles.tfOverdue, today: styles.tfToday, upcoming: '' };
 
 /**
- * The cash book's trade finance still to repay, under its closing (owner 2026-12-18: 这里我要看到未来tf的还款, like
- * Finance's own list of upcoming payments): the Board's list, each line at what the bank takes on the day
+ * The trade finance still to repay, the last block of both Accounts pages (owner 2026-12-18: 这里我要看到未来tf的还款;
+ * 这里最下面就是会显示未来到期还款的tf): the Board's list, each line at what the bank takes on the day
  * (principal + interest; the parts on hover), overdue and due-this-day marked, then the total.
- * Shown only: the closing does not move.
+ * Shown only: no closing moves, and the prints leave it out.
  */
-export function CashbookTfRepayments({ board }: { board: DailyBankBoard }) {
+export function AccountsTfRepayments({ board }: { board: DailyBankBoard }) {
   const dues = board.tfDues ?? [];
   if (dues.length === 0 && !board.tfDuesError) return null;
   return (
@@ -266,7 +266,6 @@ export function DailyBankAccounts({ board, focus, future }: { board: DailyBankBo
         <span className={styles.allSum}>Opening {money(opening)} + In {money(inSen)} − Out {money(outSen)} · {movements} movement{movements === 1 ? '' : 's'}</span>
         <b className={board.totalClosingSen < 0 ? styles.negative : ''}>{money(board.totalClosingSen)}</b>
       </section>
-      {board.book === 'cashbook' && <CashbookTfRepayments board={board} />}
       {loose.length > 0 && (
         <section className={styles.listCard} aria-label="Not tied to a bank">
           <div className={styles.listTitle}>Not tied to a bank</div>
@@ -275,6 +274,7 @@ export function DailyBankAccounts({ board, focus, future }: { board: DailyBankBo
           ))}
         </section>
       )}
+      <AccountsTfRepayments board={board} />
       <div className={styles.footnote}>
         {board.book === 'cashbook'
           ? `Your cash book; the original Daily Bank is unchanged. ${board.note}`
