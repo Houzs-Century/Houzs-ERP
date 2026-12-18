@@ -100,14 +100,16 @@ export function computeAttendanceDay(clockInMin: number, clockOutMin: number, ru
   const regularEnd = Math.min(clockOutMin, rules.endMin);
   const lunchOverlap = Math.min(rules.lunchMin, Math.max(0, Math.min(regularEnd, rules.lunchEndMin) - Math.max(effectiveIn, rules.lunchStartMin)));
   const regularWorkMin = Math.max(0, regularEnd - effectiveIn - lunchOverlap);
+  const otStart = Math.max(rules.endMin, effectiveIn);
   let otMin = 0;
-  if (clockOutMin > rules.endMin) {
+  if (clockOutMin > otStart) {
     const block = rules.otBlockMin;
     const roundedOut = Math.floor(clockOutMin / 60) * 60 + Math.floor((clockOutMin % 60) / block) * block;
-    otMin = Math.max(0, roundedOut - rules.endMin);
+    otMin = Math.max(0, roundedOut - otStart);
     if (otMin < block) otMin = 0;
   }
-  const shortfallMin = Math.max(0, rules.standardWorkMin - regularWorkMin - otMin);
+  const startedAfterShiftEnd = effectiveIn >= rules.endMin;
+  const shortfallMin = startedAfterShiftEnd ? 0 : Math.max(0, rules.standardWorkMin - regularWorkMin - otMin);
   return { lateMin, isLate, regularWorkMin, shortfallMin, otMin };
 }
 

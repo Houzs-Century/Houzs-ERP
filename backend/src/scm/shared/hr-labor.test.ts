@@ -33,6 +33,9 @@ describe("a punch on Working Hours", () => {
     expect(r.standardWorkMin).toBe(450);
     expect(punchDayHours(480, 1080, r, true).hours).toBe(9);
   });
+  test("a night shift across midnight counts only the 4h46m worked, not a full day from the shift end", () => {
+    expect(punchDayHours(22 * 60 + 44, 24 * 60 + 3 * 60 + 30, rules, false)).toEqual({ hours: 4.77, broken: false });
+  });
 });
 
 describe("a punch's dock", () => {
@@ -43,6 +46,9 @@ describe("a punch's dock", () => {
   });
   test("a broken punch never docks", () => {
     expect(punchShortfallHours(1081, 1082, rules)).toBe(0);
+  });
+  test("a shift worked wholly after the shift end is not docked a shortfall", () => {
+    expect(punchShortfallHours(22 * 60 + 44, 24 * 60 + 3 * 60 + 30, rules)).toBe(0);
   });
 });
 
