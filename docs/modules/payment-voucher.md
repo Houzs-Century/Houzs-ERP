@@ -26,8 +26,10 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
 - **Trade finance due date** (`tf_due_date`, owner 2026-12-17): optional on any voucher but a refund,
   never before the voucher date. Typed on the new voucher, or set/changed/cleared on its details at any
   stage but cancelled (`PATCH /:id/tf-due`, `scm.payment_voucher.write`; not money, so approval does not
-  lock it), on the trail. Daily Bank lists the repayment and a 10:00 MYT bell reminds the voucher makers
-  (accounting.md, Daily Bank).
+  lock it), on the trail. Beside it the interest and fee repaid with the principal on that day, typed from
+  the bank's notice (`tf_interest_sen` / `tf_fee_sen`, owner 2026-12-18; empty = not typed; zero or more;
+  only with a date, cleared with it; a PATCH that leaves one out keeps it). Daily Bank lists the repayment
+  and a 10:00 MYT bell reminds the voucher makers (accounting.md, Daily Bank).
 - **Payment listing** (`/scm/payment-listing`, `GET /payment-vouchers/listing?from=&to=&stages=`): by
   default Prepared + Checked dated up to today, oldest first, whole (paged); Purpose = the payment
   requests by number and purpose, else the lines; payee and Pay from narrow it on the page.

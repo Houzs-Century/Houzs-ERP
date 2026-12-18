@@ -131,6 +131,8 @@ export const PaymentVoucherNew = () => {
   const [payTo, setPayTo]                         = useState<PayTo>(NO_PAY_TO);
   const [bankChargeSen, setBankChargeSen]         = useState<number>(0);
   const [tfDueDate, setTfDueDate]                 = useState<string>('');
+  const [tfInterestSen, setTfInterestSen]         = useState<number | null>(null);
+  const [tfFeeSen, setTfFeeSen]                   = useState<number | null>(null);
   /* The bill's own number and date (owner 2026-10-01: 同一张单 — the same pair on
      another request, voucher or AP invoice is said out loud, never refused). */
   const [billRef, setBillRef]                     = useState<string>('');
@@ -652,7 +654,7 @@ export const PaymentVoucherNew = () => {
         notes:             notes || undefined,
         ...(transferMode ? {} : payToBody(payTo)),
         bankChargeSen,
-        ...(!isRefund && !transferMode && tfDueDate ? { tfDueDate } : {}),
+        ...(!isRefund && !transferMode && tfDueDate ? { tfDueDate, tfInterestSen, tfFeeSen } : {}),
         currency,
         exchangeRate:      isForeign
           ? resolveFxRate(exchangeRate)
@@ -821,6 +823,21 @@ export const PaymentVoucherNew = () => {
                 <DateField fullWidth value={tfDueDate} onChange={(iso) => setTfDueDate(iso)} min={voucherDate || undefined}
                   className={styles.fieldInput} aria-label="Trade finance due date" />
               </label>
+            )}
+            {!isRefund && !transferMode && tfDueDate !== '' && (
+              <>
+                {/* Repaid with the principal on that day, as on the bank's notice (owner 2026-12-18: 会有手续费和利息, 照银行单打). */}
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Trade finance interest (MYR, repaid on the due date)</span>
+                  <MoneyInput bare allowBlank valueSen={tfInterestSen} aria-label="Trade finance interest"
+                    onCommit={setTfInterestSen} inputClassName={styles.fieldInput} selectOnFocus />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Trade finance fee (MYR, repaid on the due date)</span>
+                  <MoneyInput bare allowBlank valueSen={tfFeeSen} aria-label="Trade finance fee"
+                    onCommit={setTfFeeSen} inputClassName={styles.fieldInput} selectOnFocus />
+                </label>
+              </>
             )}
             <label className={styles.field}>
               {/* The Remark (owner 2026-11-09): the Description is what the lines say is paid for. */}

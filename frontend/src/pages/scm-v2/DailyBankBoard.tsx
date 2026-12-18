@@ -43,6 +43,14 @@ export function tfDueTag(d: DailyBankTfDue): { label: string; tone: 'overdue' | 
   return { label: `In ${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'}`, tone: 'upcoming' };
 }
 
+const typedSen = (sen: number | null): string => (sen === null ? 'not typed' : fmtSen(sen));
+
+/** A line's three parts, as the bank takes them on the day (owner 2026-12-18: 会有手续费和利息). */
+export const tfDueParts = (d: DailyBankTfDue): string =>
+  `Principal ${fmtSen(d.amountSen)} · Interest ${typedSen(d.interestSen)} · Fee ${typedSen(d.feeSen)}`;
+
+const tfDueTotal = (b: DailyBankBoard): number => b.tfDueSen ?? (b.tfDues ?? []).reduce((n, d) => n + d.repaySen, 0);
+
 /** The hero's one line on the trade finance still owed: the total and the next due date. */
 export function tfDueHeroLine(b: DailyBankBoard): string | null {
   const dues = b.tfDues ?? [];
@@ -53,7 +61,7 @@ export function tfDueHeroLine(b: DailyBankBoard): string | null {
     overdue > 0 ? `${overdue} overdue` : null,
     next ? `next due ${fmtDate(next.dueDate)}` : null,
   ].filter((w): w is string => w !== null).join(', ');
-  return `${fmtSen(b.tfDueSen ?? dues.reduce((n, d) => n + d.amountSen, 0))} of trade finance to repay (${when}). Not taken off any bank until the repayment voucher is made.`;
+  return `${fmtSen(tfDueTotal(b))} of trade finance to repay (${when}). Not taken off any bank until the repayment voucher is made.`;
 }
 
 function TfDueCard({ board }: { board: DailyBankBoard }) {
@@ -64,7 +72,7 @@ function TfDueCard({ board }: { board: DailyBankBoard }) {
     <section className={`${styles.listCard} ${styles.listWide}`} aria-label="Trade finance to repay">
       <div className={styles.listTitleRow}>
         <span className={styles.listTitle}>Trade finance to repay</span>
-        {dues.length > 0 && <span className={styles.listAmount}>{fmtSen(board.tfDueSen ?? dues.reduce((n, d) => n + d.amountSen, 0))}</span>}
+        {dues.length > 0 && <span className={styles.listAmount}>{fmtSen(tfDueTotal(board))}</span>}
       </div>
       {board.tfDuesError && <div className={styles.problem} role="alert">The trade finance list could not be read: {board.tfDuesError}</div>}
       {dues.map((d) => {
@@ -73,12 +81,15 @@ function TfDueCard({ board }: { board: DailyBankBoard }) {
           <div key={d.pvId} className={styles.listRow}>
             <span className={styles.tfWhen}>{fmtDate(d.dueDate)}</span>
             <span className={`${styles.srcTag} ${tone[tag.tone]}`}>{tag.label}</span>
-            <span className={styles.listDetail}><b>{d.payee || 'Supplier'}</b> · paid {fmtDate(d.voucherDate)} by <Link to={`/scm/payment-vouchers/${d.pvId}`} className={styles.listLink}>{d.pvNumber}</Link></span>
-            <span className={styles.listAmount}>{fmtSen(d.amountSen)}</span>
+            <span className={styles.listDetail}>
+              <b>{d.payee || 'Supplier'}</b> · paid {fmtDate(d.voucherDate)} by <Link to={`/scm/payment-vouchers/${d.pvId}`} className={styles.listLink}>{d.pvNumber}</Link>
+              <span className={styles.tfParts}>{tfDueParts(d)}</span>
+            </span>
+            <span className={styles.listAmount}>{fmtSen(d.repaySen)}</span>
           </div>
         );
       })}
-      {dues.length > 0 && <div className={styles.muted}>Shown only, taken off no bank. A line leaves once its repayment voucher is made (a payment voucher debiting the trade finance account, same amount).</div>}
+      {dues.length > 0 && <div className={styles.muted}>Shown only, taken off no bank. Each amount is what the bank takes on the day: principal + interest + fee, as typed on the payment. A line leaves once its repayment voucher is made (a payment voucher debiting the principal to the trade finance account).</div>}
     </section>
   );
 }

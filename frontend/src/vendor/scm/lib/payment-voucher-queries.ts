@@ -55,6 +55,8 @@ export type PaymentVoucherRow = Record<string, unknown> & {
   approved_at?: string | null;
   approved_by?: string | null;
   tf_due_date?: string | null;
+  tf_interest_sen?: number | null;
+  tf_fee_sen?: number | null;
   advance_remaining_sen?: number | null;
   je_no?: string | null;
 };
@@ -164,12 +166,16 @@ export const useUpdatePvText = () => {
   });
 };
 
-/** Set, change or clear a payment's trade finance due date, at any stage but cancelled (owner 2026-12-17: 做 Payment 的时候可以放 Due Date). Daily Bank's list follows it. */
+/**
+ * Set, change or clear a payment's trade finance due date, with the interest and fee repaid
+ * with it, at any stage but cancelled (owner 2026-12-17: 做 Payment 的时候可以放 Due Date;
+ * 2026-12-18: 会有手续费和利息). Daily Bank's list follows it.
+ */
 export const useSetPvTfDue = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, tfDueDate }: { id: string; tfDueDate: string | null }) =>
-      authedFetch<{ paymentVoucher: Record<string, unknown> }>(`/payment-vouchers/${id}/tf-due`, { method: 'PATCH', body: JSON.stringify({ tfDueDate }) }),
+    mutationFn: ({ id, tfDueDate, tfInterestSen, tfFeeSen }: { id: string; tfDueDate: string | null; tfInterestSen: number | null; tfFeeSen: number | null }) =>
+      authedFetch<{ paymentVoucher: Record<string, unknown> }>(`/payment-vouchers/${id}/tf-due`, { method: 'PATCH', body: JSON.stringify({ tfDueDate, tfInterestSen, tfFeeSen }) }),
     onSuccess: (_d, vars) => {
       for (const key of [['payment-voucher-detail', vars.id], ['payment-vouchers'], ['daily-bank'], ['daily-bank-cashbook-board']]) {
         void qc.invalidateQueries({ queryKey: key });

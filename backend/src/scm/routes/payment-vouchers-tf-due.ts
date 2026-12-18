@@ -7,6 +7,10 @@
 // trade finance can take theirs. Daily Bank lists each repayment still owed
 // (lib/tf-due-reads.ts) and the people who make vouchers are reminded on the day
 // (lib/tf-due-reminder.ts). Every change is on the voucher's trail.
+//
+// Beside the date, the interest and fee repaid with the principal, typed from
+// the bank's notice (owner 2026-12-18: 会有手续费和利息; his pick 照银行单打).
+// Only a voucher with a due date carries them; clearing the date clears both.
 // ----------------------------------------------------------------------------
 
 import { requireActiveCompanyId, scopeToCompanyId } from '../lib/companyScope';
@@ -36,8 +40,35 @@ export function parseTfDueDate(raw: unknown, purpose: string | null, voucherDate
   return { ok: true, date: s };
 }
 
+export type TfExtraParse = { ok: true; interestSen: number | null; feeSen: number | null } | { ok: false; error: string; message: string };
+
+const extraSen = (raw: unknown): number | null | 'bad' => {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : 'bad';
+};
+
+/**
+ * The interest and fee repaid with a trade finance payment's principal, in MYR sen as
+ * on the bank's notice: empty = not typed; a whole number of sen, zero or more; only
+ * beside a due date (`dueDate` is the date the voucher will carry).
+ */
+export function parseTfExtras(interestRaw: unknown, feeRaw: unknown, dueDate: string | null): TfExtraParse {
+  const interestSen = extraSen(interestRaw);
+  const feeSen = extraSen(feeRaw);
+  if (interestSen === 'bad' || feeSen === 'bad') {
+    return { ok: false, error: 'tf_extra_invalid', message: 'Type the trade finance interest and fee as amounts of zero or more, e.g. 652.85.' };
+  }
+  if (dueDate === null && (interestSen !== null || feeSen !== null)) {
+    return { ok: false, error: 'tf_extra_without_due', message: 'Type the trade finance due date first: interest and fee are repaid with the principal on that day.' };
+  }
+  return { ok: true, interestSen, feeSen };
+}
+
+const senOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
 /* eslint-disable @typescript-eslint/no-explicit-any -- Hono context and PostgREST client, untyped in this router family */
-/** PATCH /payment-vouchers/:id/tf-due { tfDueDate: 'YYYY-MM-DD' | null } */
+/** PATCH /payment-vouchers/:id/tf-due { tfDueDate: 'YYYY-MM-DD' | null, tfInterestSen?: number | null, tfFeeSen?: number | null }: an amount left out keeps its value. */
 export const setPaymentVoucherTfDueHandler = async (c: any) => {
   if (!hasHouzsPerm(c, 'scm.payment_voucher.write')) {
     return c.json({ error: "You don't have permission to do that." }, 403);
@@ -61,14 +92,21 @@ export const setPaymentVoucherTfDueHandler = async (c: any) => {
   }
   const parsed = parseTfDueDate(body.tfDueDate, (before.purpose as string | null) ?? null, (before.voucher_date as string | null) ?? null);
   if (!parsed.ok) return c.json({ error: parsed.error, message: parsed.message }, 400);
-  const was = (before.tf_due_date as string | null) ?? null;
-  if (was === parsed.date) return c.json({ paymentVoucher: cur });
+  const was = { date: (before.tf_due_date as string | null) ?? null, interestSen: senOrNull(before.tf_interest_sen), feeSen: senOrNull(before.tf_fee_sen) };
+  const extras = parseTfExtras(
+    'tfInterestSen' in body ? body.tfInterestSen : parsed.date === null ? null : was.interestSen,
+    'tfFeeSen' in body ? body.tfFeeSen : parsed.date === null ? null : was.feeSen,
+    parsed.date,
+  );
+  if (!extras.ok) return c.json({ error: extras.error, message: extras.message }, 400);
+  const next = { date: parsed.date, interestSen: extras.interestSen, feeSen: extras.feeSen };
+  if (was.date === next.date && was.interestSen === next.interestSen && was.feeSen === next.feeSen) return c.json({ paymentVoucher: cur });
 
   const pf = await assertAuditWritable(sb, { entityType: 'PAYMENT_VOUCHER', entityId: id, action: 'UPDATE', companyId: co.companyId });
   if (!pf.ok) return c.json(auditUnavailableBody(), 409);
 
   const { data: saved, error: saveErr } = await scopeToCompanyId(sb.from('payment_vouchers')
-    .update({ tf_due_date: parsed.date, updated_at: new Date().toISOString() })
+    .update({ tf_due_date: next.date, tf_interest_sen: next.interestSen, tf_fee_sen: next.feeSen, updated_at: new Date().toISOString() })
     .eq('id', id).neq('status', 'CANCELLED'), co.companyId).select(HEADER).maybeSingle();
   if (saveErr) return c.json({ error: 'save_failed', reason: saveErr.message }, 500);
   if (!saved) return c.json({ error: 'voucher_moved', message: 'This voucher changed a moment ago. Open it again.' }, 409);
@@ -77,7 +115,11 @@ export const setPaymentVoucherTfDueHandler = async (c: any) => {
     entityType: 'PAYMENT_VOUCHER', entityId: id, entityDocNo: (before.pv_number as string | null) ?? null,
     action: 'UPDATE', actor: c.get('houzsUser'), companyId: co.companyId,
     statusSnapshot: (before.status as string | null) ?? null,
-    fieldChanges: compactChanges([fieldChange('tfDueDate', was, parsed.date)]),
+    fieldChanges: compactChanges([
+      fieldChange('tfDueDate', was.date, next.date),
+      fieldChange('tfInterestSen', was.interestSen, next.interestSen),
+      fieldChange('tfFeeSen', was.feeSen, next.feeSen),
+    ]),
   });
   return c.json({ paymentVoucher: saved });
 };

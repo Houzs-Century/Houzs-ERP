@@ -75,7 +75,7 @@ import { describeVouchers, payToFields, payToUpdates, PAY_TO_AUDIT_FIELDS } from
 import { paymentListingHandler } from './payment-vouchers-listing';
 import { remindApproverHandler } from './payment-vouchers-remind';
 import { updatePaymentVoucherTextHandler } from './payment-vouchers-text';
-import { parseTfDueDate, setPaymentVoucherTfDueHandler } from './payment-vouchers-tf-due';
+import { parseTfDueDate, parseTfExtras, setPaymentVoucherTfDueHandler } from './payment-vouchers-tf-due';
 export { listPaymentVouchersHandler };
 import { parseEventId, pvLineEventRefusal } from '../lib/event-tags';
 import { paymentRequestsLinkGuard, linkPaymentRequests } from '../lib/payment-request';
@@ -102,6 +102,8 @@ const PV_AUDIT_FIELDS: Array<[string, string]> = [
   ['billDate', 'bill_date'],
   ['bankChargeSen', 'bank_charge_sen'],
   ['tfDueDate', 'tf_due_date'],
+  ['tfInterestSen', 'tf_interest_sen'],
+  ['tfFeeSen', 'tf_fee_sen'],
   ...PAY_TO_AUDIT_FIELDS,
 ];
 
@@ -606,6 +608,8 @@ export const createPaymentVoucherCore = async (c: any, body: Record<string, unkn
   const voucherDate = dateOrNull(body.voucherDate) ?? todayMyt();
   const tfDue = parseTfDueDate(body.tfDueDate, purpose, voucherDate);
   if (!tfDue.ok) return c.json({ error: tfDue.error, message: tfDue.message }, 400);
+  const tfExtras = parseTfExtras(body.tfInterestSen, body.tfFeeSen, tfDue.date);
+  if (!tfExtras.ok) return c.json({ error: tfExtras.error, message: tfExtras.message }, 400);
   const { data: header, error: hErr } = await insertWithDocNoRetry<{ id: string; pv_number: string }>(
     () => nextPvDraftNo(sb, c, voucherDate),
     (pvNumber) => sb.from('payment_vouchers').insert({
@@ -623,6 +627,8 @@ export const createPaymentVoucherCore = async (c: any, body: Record<string, unkn
       total_sen:         built.total,
       bank_charge_sen:     bankChargeSen,
       tf_due_date:         tfDue.date,
+      tf_interest_sen:     tfExtras.interestSen,
+      tf_fee_sen:          tfExtras.feeSen,
       status:              'DRAFT',
       created_by:          user.id,
       ...(refund && refund.ok ? refund.fields : {}),
@@ -671,6 +677,8 @@ export const createPaymentVoucherCore = async (c: any, body: Record<string, unkn
       fieldChange('lineCount', null, built.rows.length),
       fieldChange('allocatedSen', null, allocBuilt.total),
       fieldChange('tfDueDate', null, tfDue.date),
+      fieldChange('tfInterestSen', null, tfExtras.interestSen),
+      fieldChange('tfFeeSen', null, tfExtras.feeSen),
       ...(refund && refund.ok ? [fieldChange('refundSourceDocNo', null, String(refund.fields.refund_source_doc_no))] : []),
     ]),
   });

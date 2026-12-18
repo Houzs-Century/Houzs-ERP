@@ -3,10 +3,11 @@
    handlers over fake PostgREST:
      • both boards, the original and the cash book, list every payment with a
        trade finance due date still owed on the day, soonest due first, with its
-       state and the total;
-     • a payment repaid by a posted debit of the same amount on the trade
-       finance account, or by a repayment voucher saved but not approved yet,
-       leaves the list; a reversed debit repays nothing; a cancelled payment,
+       state, principal, interest, fee and what is repaid (the three together,
+       owner 2026-12-18: 会有手续费和利息), and the total repaid;
+     • a payment repaid by a posted debit of its principal on the trade
+       finance account, or by a repayment voucher saved but not approved yet
+       (its interest on a line of its own), leaves the list; a reversed debit repays nothing; a cancelled payment,
        another company's and one dated after the day are never listed;
      • the list is shown only: no bank figure and no "Can move today" moves;
      • a list that cannot be read is said on the board, which still loads. */
@@ -29,7 +30,7 @@ const gl = (jeNo: string, date: string, code: string, dr: number, cr: number, ov
 
 const pv = (id: string, over: Row): Row => ({
   id, company_id: CO, pv_number: id.toUpperCase(), payee_name: 'DIGLANT', credit_account_code: '310-0100', voucher_date: '2026-11-20',
-  tf_due_date: null, total_sen: 1_000_00, currency: 'MYR', exchange_rate: 1, purpose: 'SUPPLIER_PAYMENT', notes: null, bank_charge_sen: 0,
+  tf_due_date: null, tf_interest_sen: null, tf_fee_sen: null, total_sen: 1_000_00, currency: 'MYR', exchange_rate: 1, purpose: 'SUPPLIER_PAYMENT', notes: null, bank_charge_sen: 0,
   status: 'POSTED', submitted_at: '2026-11-20T01:00:00Z', checked_at: '2026-11-20T02:00:00Z', approved_at: '2026-11-20T03:00:00Z', ...over,
 });
 
@@ -54,11 +55,11 @@ function tables(): Record<string, Row[]> {
     acc_acquirers: [],
     acc_account_roles: [],
     payment_vouchers: [
-      pv('pv-today', { pv_number: 'HC-MBPV-2611-909', total_sen: 4_250_000, tf_due_date: '2026-12-29' }),
+      pv('pv-today', { pv_number: 'HC-MBPV-2611-909', total_sen: 4_250_000, tf_due_date: '2026-12-29', tf_interest_sen: 38_250, tf_fee_sen: 5_000 }),
       pv('pv-late', { pv_number: 'HC-MBPV-2611-903', payee_name: 'EADECO', total_sen: 6_800_000, tf_due_date: '2027-01-08' }),
       pv('pv-overdue', { pv_number: 'HC-MBPV-2611-914', payee_name: 'DUNLOPILLO', total_sen: 2_000_00, tf_due_date: '2026-12-26' }),
       pv('pv-repaid', { pv_number: 'HC-MTPV-2611-906', total_sen: 2_900_000, tf_due_date: '2026-12-24' }),
-      pv('pv-drafted', { pv_number: 'HC-MBPV-2612-902', payee_name: 'NB FURNITURE', total_sen: 3_150_000, tf_due_date: '2027-01-13', voucher_date: '2026-12-08' }),
+      pv('pv-drafted', { pv_number: 'HC-MBPV-2612-902', payee_name: 'NB FURNITURE', total_sen: 3_150_000, tf_due_date: '2027-01-13', voucher_date: '2026-12-08', tf_interest_sen: 24_600 }),
       /* The repayment voucher for pv-drafted: saved, not approved. */
       pv('pv-settle', { pv_number: 'HC-Draft-2612-001', purpose: 'OTHER', status: 'DRAFT', total_sen: 3_174_600, voucher_date: '2026-12-28', submitted_at: null, checked_at: null, approved_at: null }),
       pv('pv-cancelled', { pv_number: 'HC-MBPV-2611-910', total_sen: 5_000_00, tf_due_date: '2026-12-30', status: 'CANCELLED' }),
@@ -97,18 +98,25 @@ function harness(t: Record<string, Row[]>, missing: Record<string, string[]> = {
 }
 
 describe('Trade finance to repay on Daily Bank', () => {
-  test('both boards list what is still owed on the day, soonest first, with the total', async () => {
+  test('both boards list what is still owed on the day, soonest first, each with its parts, and the total repaid', async () => {
     const get = harness(tables());
     for (const path of [`/daily-bank?date=${DAY}`, `/cashbook?date=${DAY}`]) {
       const board = await get(path);
-      expect((board.tfDues as Row[]).map((d) => [d.pvNumber, d.state, d.daysLeft, d.amountSen, d.payee])).toEqual([
-        ['HC-MBPV-2611-914', 'overdue', -3, 2_000_00, 'DUNLOPILLO'],
-        ['HC-MBPV-2611-909', 'today', 0, 4_250_000, 'DIGLANT'],
-        ['HC-MBPV-2611-903', 'upcoming', 10, 6_800_000, 'EADECO'],
+      expect((board.tfDues as Row[]).map((d) => [d.pvNumber, d.state, d.daysLeft, d.amountSen, d.interestSen, d.feeSen, d.repaySen, d.payee])).toEqual([
+        ['HC-MBPV-2611-914', 'overdue', -3, 2_000_00, null, null, 2_000_00, 'DUNLOPILLO'],
+        ['HC-MBPV-2611-909', 'today', 0, 4_250_000, 38_250, 5_000, 4_293_250, 'DIGLANT'],
+        ['HC-MBPV-2611-903', 'upcoming', 10, 6_800_000, null, null, 6_800_000, 'EADECO'],
       ]);
-      expect(board.tfDueSen).toBe(2_000_00 + 4_250_000 + 6_800_000);
+      expect(board.tfDueSen).toBe(2_000_00 + 4_293_250 + 6_800_000);
       expect(board.tfDuesError).toBeNull();
     }
+  });
+
+  test('a repayment voucher of the principal clears a payment with interest typed (the interest sits on its own line)', async () => {
+    const board = await harness(tables())('/daily-bank?date=2026-12-28');
+    expect((board.tfDues as Row[]).map((d) => d.pvNumber)).not.toContain('HC-MBPV-2612-902');
+    const before = await harness(tables())('/daily-bank?date=2026-12-27');
+    expect((before.tfDues as Row[]).find((d) => d.pvNumber === 'HC-MBPV-2612-902')).toMatchObject({ amountSen: 3_150_000, interestSen: 24_600, repaySen: 3_174_600 });
   });
 
   test('an earlier day lists what was owed then', async () => {

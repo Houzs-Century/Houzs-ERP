@@ -631,6 +631,7 @@ export const PaymentVoucherDetail = () => {
               <InfoCell label="Voucher Date" value={pv.voucher_date ? fmtDateOrDash(pv.voucher_date) : null} />
               {!isRefundPv && (
                 <PvTfDueCell pvId={String(pv.id)} dueDate={typeof pv.tf_due_date === 'string' ? pv.tf_due_date : null}
+                  interestSen={pv.tf_interest_sen == null ? null : Number(pv.tf_interest_sen)} feeSen={pv.tf_fee_sen == null ? null : Number(pv.tf_fee_sen)}
                   voucherDate={typeof pv.voucher_date === 'string' ? pv.voucher_date : null} canChange={canWrite && pv.status !== 'CANCELLED'} />
               )}
               <InfoCell label="Journal" value={pv.je_no ? String(pv.je_no) : pvStage(pv) === 'Cancelled' ? 'Never posted' : 'Written at approval'} />

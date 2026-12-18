@@ -387,7 +387,7 @@ describe('Applies to: each invoice opens and its Back returns to the voucher', (
 /* Owner 2026-12-17 (做 Payment 的时候可以放 Due Date): the trade finance due date on the
    details, changeable after approval too (it moves no money); a refund has none. */
 describe('the trade finance due date on the details', () => {
-  afterEach(() => { Object.assign(DETAIL.paymentVoucher, { status: 'DRAFT', purpose: 'SUPPLIER_PAYMENT', tf_due_date: undefined }); setTfDueMutate.mockClear(); });
+  afterEach(() => { Object.assign(DETAIL.paymentVoucher, { status: 'DRAFT', purpose: 'SUPPLIER_PAYMENT', tf_due_date: undefined, tf_interest_sen: undefined, tf_fee_sen: undefined }); setTfDueMutate.mockClear(); });
   const at = (over: Record<string, unknown>) => {
     Object.assign(DETAIL.paymentVoucher, over);
     return render(
@@ -397,14 +397,15 @@ describe('the trade finance due date on the details', () => {
     );
   };
 
-  test('a posted voucher shows its day and the pencil changes it for this voucher', () => {
-    at({ status: 'POSTED', tf_due_date: '2026-12-29' });
+  test('a posted voucher shows its day, interest and fee, and the pencil changes them for this voucher', () => {
+    at({ status: 'POSTED', tf_due_date: '2026-12-29', tf_interest_sen: 38_250, tf_fee_sen: null });
     expect(screen.getByText('Trade finance due date')).toBeTruthy();
     expect(screen.getByText('2026/12/29')).toBeTruthy();
+    expect(screen.getByText(/Interest RM\s?382\.50 · Fee —/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Change the trade finance due date'));
     fireEvent.change(screen.getByLabelText('Trade finance due date'), { target: { value: '2027/01/05' } });
     fireEvent.click(screen.getByText('Save'));
-    expect(setTfDueMutate.mock.calls[0]![0]).toEqual({ id: 'pv-9', tfDueDate: '2027-01-05' });
+    expect(setTfDueMutate.mock.calls[0]![0]).toEqual({ id: 'pv-9', tfDueDate: '2027-01-05', tfInterestSen: 38_250, tfFeeSen: null });
   });
 
   test('a cancelled voucher shows the day with no pencil; a refund has no such field', () => {
