@@ -15,6 +15,7 @@ import { MailClaimRequests } from "./team/MailClaimRequests";
 import { MailHostPending } from "./team/MailHostPending";
 import { MailHostRemove } from "./team/MailHostRemove";
 import { MailInactiveWarning } from "./team/MailInactiveWarning";
+import { MailboxAliases } from "./team/MailboxAliases";
 import { heldMailText, useUnassignedSummary, type UnassignedMailbox } from "./MailCenter/mail-unassigned";
 import {
   Plus,
@@ -255,6 +256,7 @@ export function MailboxesTab() {
         <EditMailboxPanel
           address={editing}
           held={heldById.get(editing.id) ?? null}
+          onAliasChanged={() => heldQ.reload()}
           users={users}
           departments={deptsQ.data?.departments ?? []}
           onClose={() => setEditing(null)}
@@ -518,6 +520,7 @@ function NewMailboxModal({
 function EditMailboxPanel({
   address,
   held,
+  onAliasChanged,
   users,
   departments,
   onClose,
@@ -525,6 +528,7 @@ function EditMailboxPanel({
 }: {
   address: MailAddress;
   held: UnassignedMailbox | null;
+  onAliasChanged: () => void;
   users: TeamMember[];
   departments: Department[];
   onClose: () => void;
@@ -682,6 +686,10 @@ function EditMailboxPanel({
             className={inputCls}
           />
         </div>
+      </PanelSection>
+
+      <PanelSection title="Alias addresses">
+        <MailboxAliases addressId={address.id} mailbox={address.address} onChanged={onAliasChanged} />
       </PanelSection>
 
       <PanelSection title="Status">

@@ -25,6 +25,7 @@ import { MY_READ_JOIN, MY_UNREAD_SQL, isThreadUnreadFor, setThreadRead, threadRe
 import { maskLoginLinks } from "./lib/mail-outbox-mask";
 import { acksForMessages, myOwedOnThread, requestAcks, staffRecipients } from "../lib/mail-acks";
 import { isUnassignedMailbox } from "../lib/mail-unassigned";
+import { aliasTargets, mailboxOf, withAliases, type AliasTargets } from "../lib/mail-aliases";
 
 const app = new Hono<{ Bindings: Env }>();
 const NO_STAFF_TO_ACK = "None of the To / Cc recipients is a staff member, so nobody can acknowledge it.";
@@ -513,7 +514,22 @@ export function isMailAdmin(user: AuthUser | undefined): boolean {
   );
 }
 
+/** The person's mail scope. `addresses` are the mailboxes they hold (and may send from); `readable` adds the
+ *  alias addresses of those mailboxes, so mail stored under an alias is read by exactly the mailbox's people. */
 export async function getMailScope(c: Context<{ Bindings: Env }>): Promise<{
+  isAdmin: boolean;
+  userId: number | null;
+  addresses: string[];
+  level: string;
+  readable: string[];
+  aliasOf: AliasTargets;
+}> {
+  const scope = await heldMailScope(c);
+  const aliasOf: AliasTargets = scope.addresses.length > 0 ? await aliasTargets(c) : new Map();
+  return { ...scope, readable: withAliases(aliasOf, scope.addresses), aliasOf };
+}
+
+async function heldMailScope(c: Context<{ Bindings: Env }>): Promise<{
   isAdmin: boolean;
   userId: number | null;
   addresses: string[];
@@ -649,19 +665,20 @@ app.get("/threads", async (c) => {
     binds.push(companyId);
   }
   if (!scope.isAdmin) {
-    const ph = scope.addresses.map(() => "?").join(", ");
+    const ph = scope.readable.map(() => "?").join(", ");
     where.push(`LOWER(mailbox_address) IN (${ph})`);
-    binds.push(...scope.addresses);
+    binds.push(...scope.readable);
   }
   if (mailbox) {
-    where.push("mailbox_address = ?");
-    binds.push(mailbox);
+    const under = withAliases(scope.aliasOf, [mailbox]);
+    where.push(`LOWER(mailbox_address) IN (${under.map(() => "?").join(", ")})`);
+    binds.push(...under);
   }
   if (mailboxesCsv != null) {
-    const list = mailboxesCsv
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
+    const list = withAliases(
+      scope.aliasOf,
+      mailboxesCsv.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+    );
     if (list.length) {
       const ph = list.map(() => "?").join(", ");
       where.push(`LOWER(mailbox_address) IN (${ph})`);
@@ -704,6 +721,7 @@ app.get("/threads", async (c) => {
     binds.push(like, like, like, like);
   }
 
+  const underMailbox = (r: ThreadRow) => rowToThread({ ...r, mailbox_address: mailboxOf(scope.aliasOf, r.mailbox_address) });
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const selectSql = `SELECT t.*,
        EXISTS (
@@ -736,7 +754,7 @@ app.get("/threads", async (c) => {
     )
       .bind(...selectBinds, pageSize, offset)
       .all<ThreadRow>();
-    const threadsPage = await withThreadAttachments(c.env.DB, (res.results ?? []).map(rowToThread), activeCompanySql(c, "m.company_id"));
+    const threadsPage = await withThreadAttachments(c.env.DB, (res.results ?? []).map(underMailbox), activeCompanySql(c, "m.company_id"));
     return c.json({
       threads: threadsPage,
       total,
@@ -749,7 +767,7 @@ app.get("/threads", async (c) => {
   const res = await c.env.DB.prepare(selectSql + orderSql + " LIMIT 300")
     .bind(...selectBinds)
     .all<ThreadRow>();
-  return c.json(await withThreadAttachments(c.env.DB, (res.results ?? []).map(rowToThread), activeCompanySql(c, "m.company_id")));
+  return c.json(await withThreadAttachments(c.env.DB, (res.results ?? []).map(underMailbox), activeCompanySql(c, "m.company_id")));
 });
 
 app.get("/threads/:id", async (c) => {
@@ -764,7 +782,7 @@ app.get("/threads/:id", async (c) => {
   if (!thread) return c.json({ error: "Thread not found" }, 404);
   if (
     !scope.isAdmin &&
-    !scope.addresses.includes((thread.mailbox_address ?? "").toLowerCase()) &&
+    !scope.readable.includes((thread.mailbox_address ?? "").toLowerCase()) &&
     !(isMailAdmin(c.get("user")) && (await isUnassignedMailbox(c, thread.mailbox_address)))
   ) {
     return c.json({ error: "Thread not found" }, 404);
@@ -806,14 +824,15 @@ app.get("/threads/:id", async (c) => {
     console.error("[mail-center] loading attachments failed:", e);
   }
 
+  const shown = { ...thread, mailbox_address: mailboxOf(scope.aliasOf, thread.mailbox_address) };
   const me = scope.userId;
   if (me != null) await setThreadRead(c.env.DB, id, me, true).catch((e) => console.error("[mail-center] mark read:", e));
   const acks = await acksForMessages(c.env.DB, mappedMsgs.map((m) => m.id));
   const owed = me != null ? await myOwedOnThread(c.env.DB, me, mappedMsgs) : new Map<string, string>();
 
   return c.json({
-    thread: { ...rowToThread(thread), unread: false },
-    readers: await threadReaders(c.env.DB, thread, activeCompanyId(c) ?? null),
+    thread: { ...rowToThread(shown), unread: false },
+    readers: await threadReaders(c.env.DB, shown, activeCompanyId(c) ?? null),
     replying: await replyingOn(c.env.DB, id, me),
     messages: mappedMsgs.map((m) => ({
       ...m,
@@ -845,7 +864,7 @@ app.get("/attachments/:id", async (c) => {
   if (!row || !row.storage_path) return c.json({ error: "Not found" }, 404);
   if (
     !scope.isAdmin &&
-    !scope.addresses.includes((row.mailbox_address ?? "").toLowerCase()) &&
+    !scope.readable.includes((row.mailbox_address ?? "").toLowerCase()) &&
     !(isMailAdmin(c.get("user")) && (await isUnassignedMailbox(c, row.mailbox_address)))
   ) {
     return c.json({ error: "Not found" }, 404);
@@ -1278,6 +1297,16 @@ async function resolveMailboxDepartment(
   return { departmentId: rows.length === 1 ? Number(rows[0].id) : null, assignedDept: name };
 }
 
+async function isAliasAddress(db: D1Database, address: string): Promise<boolean> {
+  try {
+    // company-scope: an address is the inbound routing key and is unique across companies, so the clash is looked for in every company.
+    return !!(await db.prepare(`SELECT 1 AS hit FROM email_address_aliases WHERE lower(alias) = ? LIMIT 1`).bind(address).first());
+  } catch (e) {
+    if (/no such table|does not exist/i.test(e instanceof Error ? e.message : String(e))) return false;
+    throw e;
+  }
+}
+
 app.post("/addresses", async (c) => {
   if (!isMailAdmin(c.get("user"))) {
     return c.json({ error: "You do not have permission to manage the Mail Center." }, 403);
@@ -1310,6 +1339,10 @@ app.post("/addresses", async (c) => {
   }
   if (!address.endsWith(`@${domain}`)) {
     return c.json({ error: `address must end with @${domain}` }, 400);
+  }
+
+  if (await isAliasAddress(c.env.DB, address)) {
+    return c.json({ error: "That address is an alias of a mailbox. Remove the alias first." }, 409);
   }
 
   const owned = body.assignedUserId != null;
@@ -1630,14 +1663,14 @@ app.post("/threads/:id/reply", async (c) => {
   if (!thread) return c.json({ error: "Thread not found" }, 404);
   if (
     !scope.isAdmin &&
-    !scope.addresses.includes((thread.mailbox_address ?? "").toLowerCase())
+    !scope.readable.includes((thread.mailbox_address ?? "").toLowerCase())
   ) {
     return c.json({ error: "Thread not found" }, 404);
   }
 
   const clash = body.force ? null : await replyConflict(c.env.DB, id, body.afterMessageId ?? null, scope.userId);
   if (clash) return c.json({ code: "already_replied", ...clash, error: `${clash.by} already replied.` }, 409);
-  const mailbox = (thread.mailbox_address ?? "").trim();
+  const mailbox = mailboxOf(scope.aliasOf, thread.mailbox_address).trim();
 
   /* WHO THE REPLY GOES TO.
   
@@ -1919,7 +1952,7 @@ app.patch("/threads/:id", async (c) => {
   if (!owned) return c.json({ error: "Thread not found" }, 404);
   if (
     !scope.isAdmin &&
-    !scope.addresses.includes((owned.mailbox_address ?? "").toLowerCase())
+    !scope.readable.includes((owned.mailbox_address ?? "").toLowerCase())
   ) {
     return c.json({ error: "Thread not found" }, 404);
   }

@@ -1,12 +1,13 @@
 import type { Context } from "hono";
 import type { Env } from "../types";
 import { activeCompanySql } from "../scm/lib/companyScope";
+import { aliasTargets, aliasedThreadSql } from "./mail-aliases";
 
 type Ctx = Context<{ Bindings: Env }>;
 
 /** True for a thread aliased `t` whose mailbox has no active address row in the active company, so no mail scope reaches it. */
 export function unassignedThreadSql(c: Ctx): string {
-  return `NOT EXISTS (SELECT 1 FROM email_addresses ua WHERE lower(ua.address) = lower(COALESCE(t.mailbox_address, '')) AND ua.active = 1${activeCompanySql(c, "ua.company_id")})`;
+  return `NOT EXISTS (SELECT 1 FROM email_addresses ua WHERE lower(ua.address) = lower(COALESCE(t.mailbox_address, '')) AND ua.active = 1${activeCompanySql(c, "ua.company_id")}) AND NOT ${aliasedThreadSql(c)}`;
 }
 
 /** True for a thread aliased `t` that no person has opened since its newest inbound mail. */
@@ -22,7 +23,8 @@ export async function isUnassignedMailbox(c: Ctx, address: string | null): Promi
   )
     .bind(address ?? "")
     .first<{ hit: number }>();
-  return !hit;
+  if (hit) return false;
+  return !(await aliasTargets(c)).has((address ?? "").toLowerCase());
 }
 
 export type UnassignedMailbox = {
