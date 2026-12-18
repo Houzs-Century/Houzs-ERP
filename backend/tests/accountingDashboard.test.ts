@@ -24,6 +24,7 @@ import { balanceSheetReport, pnlReport } from '../src/scm/routes/accounting-repo
 import { receiptsPaymentsReport } from '../src/scm/routes/accounting-rp';
 import { performanceReport } from '../src/scm/routes/accounting-performance';
 import { forecastFiguresHandler } from '../src/scm/routes/accounting-forecast';
+import { ORDERS_WITH_PAID } from '../src/scm/routes/accounting-cashflow-forecast';
 
 const CO = 2;
 const TODAY = '2026-09-21';
@@ -394,10 +395,12 @@ describe('buildDashboard — reads', () => {
     const count = (table: string) => reads.filter((n) => n === table).length;
     /* Each count is the window's own read plus, when the periods reach the
        current month, the Forecast Balance Sheet's (step 7 of the forecast
-       port), built once for the whole answer: its open orders, its grid, the
+       port), built once for the whole answer: its open orders (from the Sales
+       Orders list's own relation since owner 2026-12-18), its grid, the
        start sheet's stock settings, and its ledger reads (the start sheet,
        the supplier aging then and now, the trade-finance facility). */
-    expect(count('mfg_sales_orders')).toBe(1 + 1);
+    expect(count('mfg_sales_orders')).toBe(1);
+    expect(count(ORDERS_WITH_PAID)).toBe(1);
     expect(count('mfg_sales_order_items')).toBe(1);
     /* The Performance P&L's rate and the books' opening (acc/books-opening.ts), then the forecast's start sheet. */
     expect(count('acc_company_settings')).toBe(2 + 1);
