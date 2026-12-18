@@ -360,8 +360,13 @@ export const PaymentVoucherNew = () => {
     setPayeeName(pre.payeeName);
     setNotes(pre.notes);
     setPayTo(pre.payTo);
-    setLines(pre.lines.map((l) => ({ ...newLine(), ...l })));
-    setScanNote(`Answering ${manyQ.requests.length} payment requests, ${fmtRm(pre.totalSen)} in all — one line each; every request's bill is attached to this voucher when you save.${pre.payeeName ? '' : ' They name different payees: type the payee yourself.'}${pre.banksDiffer ? ' They name different banks: type the bank yourself.' : ''} Pick each line's account.`);
+    /* Each line's account from the payee's past bills, as one request's lines get
+       (owner 2026-12-18: merge 两张 request 去一张 PV 时，它的 account 不会带过去);
+       with different payees, once Finance types the payee. */
+    const drafts = pre.lines.map((l) => ({ ...newLine(), ...l }));
+    setLines(drafts);
+    accountSuggest.filled(drafts.map((l) => l.rid));
+    setScanNote(`Answering ${manyQ.requests.length} payment requests, ${fmtRm(pre.totalSen)} in all — one line each; every request's bill is attached to this voucher when you save.${pre.payeeName ? '' : ' They name different payees: type the payee yourself.'}${pre.banksDiffer ? ' They name different banks: type the bank yourself.' : ''} Each line's account follows the payee's past bills where they show one — check every line.`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manyQ.requests]);
 
