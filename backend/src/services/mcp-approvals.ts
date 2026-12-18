@@ -1,5 +1,6 @@
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
+import { fmtDateTime } from "../scm/shared/format";
 import { proposeRouteChange, show, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
 
 type Obj = Record<string, unknown>;
@@ -248,6 +249,22 @@ export function approvalCounts(items: readonly ApprovalView[]): Record<"waiting"
   return n;
 }
 
+const myClock = (iso: string): string => fmtDateTime(iso);
+
+/** Why a change could not be approved, in words the person can act on; row is the stored row by id, whoever owns it. */
+export function whyNotWaiting(row: Obj | null, userId: number, now: number): string {
+  if (!row) return "Not found: it is older than 30 days or the link is wrong. Ask the AI to prepare it again.";
+  if (Number(row.user_id) !== userId) return "This change is someone else's: only the person whose AI connection asked for it can approve it.";
+  const outcome = s(row.outcome);
+  if (outcome === "approved" || outcome === "done" || outcome === "failed") return "Approved earlier and run.";
+  if (outcome === "rejected") return "Rejected earlier: nothing was changed.";
+  if (outcome === "cancelled") return "Stopped earlier: nothing was changed.";
+  if (outcome !== "awaiting_approval") return "Not confirmed in the chat yet: tell the AI yes there first, then it appears here.";
+  const exp = isoOf(row.expires_at);
+  if (Date.parse(exp) <= now) return `Expired at ${myClock(exp)} (Malaysia time). Nothing was changed. Ask the AI to prepare it again.`;
+  return "No longer waiting: it was decided just now.";
+}
+
 /** The most items one bulk Approve / Reject takes. */
 export const BULK_MAX = 20;
 
@@ -258,6 +275,7 @@ export type BulkResult = { id: string; ok: boolean; done: boolean; message: stri
 export type BulkDeps = {
   attachOf(id: string): Promise<boolean>;
   take(id: string, outcome: "approved" | "rejected"): Promise<PendingAction | null>;
+  why(id: string): Promise<string>;
   run(row: PendingAction): Promise<{ ok: boolean; status: number; text: string }>;
   rejected(id: string, summary: string): Promise<void>;
 };
@@ -284,7 +302,7 @@ export async function bulkDecide(deps: BulkDeps, ids: readonly string[], decisio
     }
     const row = await deps.take(id, decision === "approve" ? "approved" : "rejected");
     if (!row) {
-      out.push({ id, ok: false, done: false, message: "No longer waiting: it expired, was already decided, or is not yours." });
+      out.push({ id, ok: false, done: false, message: await deps.why(id) });
       continue;
     }
     if (decision === "reject") {

@@ -98,7 +98,7 @@ export function AiConnect() {
           <>
             <h1 className="mb-2 text-xl font-semibold text-ink">{data.app} wants to read Houzs ERP as you</h1>
             <p className="mb-4 text-sm text-ink-secondary">
-              Signed in as <b className="text-ink">{data.user.name}</b>
+              Signed in as <b className="text-ink">{data.user.name}</b> ({data.user.email}). Everything {data.app} does runs as this account, and its changes wait on this account&apos;s Approve. If that is not you, sign out of Houzs first.
             </p>
             {data.unverified && (
               <p role="alert" className="mb-4 rounded-md bg-warning-bg p-3 text-sm text-warning-text">
