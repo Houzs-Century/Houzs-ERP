@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dayByEmployee, outStateOf, punchOf, punchPlace } from "./attendanceToday";
+import { clockPairs, dayByEmployee, outStateOf, punchOf, punchPlace } from "./attendanceToday";
 import type { AttendanceDay, AttendanceResponse } from "./hrApi";
 
 function day(status: AttendanceDay["status"], lateMin: number, clock: string | null): AttendanceDay {
@@ -9,10 +9,13 @@ function day(status: AttendanceDay["status"], lateMin: number, clock: string | n
     employeeId: 1,
     workDate: "2026-11-20",
     status,
+    halfLeave: null,
     in: clock ? ({ clock } as AttendanceDay["in"]) : null,
     out: null,
     open: false,
     forgotOut: false,
+    shiftEndMin: 1080,
+    segments: [],
     lateMin,
     regularMin: 0,
     otMin: 0,
@@ -33,6 +36,17 @@ describe("punchPlace", () => {
   });
   it("a time HR keyed has no place", () => {
     expect(punchPlace(side({ source: "MANUAL", geo: null })).label).toBe("Keyed by HR");
+  });
+});
+
+describe("clockPairs", () => {
+  it("lists every stored pair, and falls back to the day's one in/out", () => {
+    const one = day("PRESENT", 0, "08:00");
+    expect(clockPairs(one)).toEqual([{ in: one.in, out: null }]);
+    const a = { in: { clock: "08:00" }, out: { clock: "12:00" } } as AttendanceDay["segments"][number];
+    const b = { in: { clock: "13:00" }, out: null } as AttendanceDay["segments"][number];
+    expect(clockPairs({ ...one, segments: [a, b] })).toEqual([a, b]);
+    expect(clockPairs(null)).toEqual([]);
   });
 });
 

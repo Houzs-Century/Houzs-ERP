@@ -94,6 +94,11 @@ export function flattenProjectCrew(json: string | null): {
   return { drivers, helpers, plates };
 }
 
+const PROJECT_ON_BOARD_WHERE =
+  `WHERE p.archived_at IS NULL
+          AND p.status = 'confirmed'
+          AND (p.setup_start_at IS NOT NULL OR p.dismantle_start_at IS NOT NULL)`;
+
 const PROJECT_UNION_SQL =
   `SELECT p.id AS id, p.code AS code, p.name AS name, p.brand AS brand, p.company_id AS company_id,
               p.venue AS venue, p.venue_address AS venue_address, p.state AS state,
@@ -113,16 +118,13 @@ const PROJECT_UNION_SQL =
          LEFT JOIN lorries sl ON sl.id = p.setup_lorry_id
          LEFT JOIN users   dd ON dd.id = p.dismantle_driver_user_id
          LEFT JOIN lorries dl ON dl.id = p.dismantle_lorry_id
-        WHERE p.archived_at IS NULL
-          AND p.status = 'confirmed'
-          AND (p.setup_start_at IS NOT NULL OR p.dismantle_start_at IS NOT NULL)`;
+        ${PROJECT_ON_BOARD_WHERE}`;
 
 const PROJECT_COUNT_SQL =
   `SELECT p.id AS id, COALESCE(p.state, pv.state) AS state, p.setup_start_at AS setup_start_at, p.dismantle_start_at AS dismantle_start_at
          FROM projects p
          ${PROJECT_VENUE_JOIN}
-        WHERE p.archived_at IS NULL
-          AND (p.setup_start_at IS NOT NULL OR p.dismantle_start_at IS NOT NULL)`;
+        ${PROJECT_ON_BOARD_WHERE}`;
 
 /**
  * Whether a project leg is on the board yet: from the Monday of the week before

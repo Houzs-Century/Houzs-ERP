@@ -3,7 +3,8 @@ import { getDb } from "../../db/client";
 import { hr_attendance, hr_attendance_settings, hr_pay_rule_versions, hr_punch_sites, hr_working_hours } from "../../db/schema";
 import { resolvePayRulesAsOf, normalizePayRules, type PayRulesConfig } from "../../scm/shared/hr-pay-rules";
 import { toAttendanceRules, type AttendanceRules, type PunchSite } from "../../scm/shared/hr-attendance";
-import { forgottenCutoff } from "./hr-attendance-view";
+import { asDate, forgottenCutoff, isForgottenOpenPunch } from "./hr-attendance-view";
+import { tripCrewOnOpenDays } from "./hr-trip-crew-day";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -59,7 +60,7 @@ export async function loadAttendanceSettings(db: Db, companyId: number): Promise
  *  Working Hours yet. Nothing is written to the punch: it stays open for HR. */
 export async function unsyncedForgottenPunchIds(db: Db, companyId: number, employeeId: number | null, now: Date): Promise<number[]> {
   const rows = await db
-    .select({ id: hr_attendance.id })
+    .select({ id: hr_attendance.id, employee_id: hr_attendance.employee_id, work_date: hr_attendance.work_date, clock_in_at: hr_attendance.clock_in_at })
     .from(hr_attendance)
     .where(
       and(
@@ -71,5 +72,7 @@ export async function unsyncedForgottenPunchIds(db: Db, companyId: number, emplo
         notExists(db.select({ one: sql`1` }).from(hr_working_hours).where(eq(hr_working_hours.attendance_id, hr_attendance.id))),
       ),
     );
-  return rows.map((r) => r.id);
+  if (rows.length === 0) return [];
+  const onTrip = await tripCrewOnOpenDays(db, companyId, now);
+  return rows.filter((r) => !!r.clock_in_at && isForgottenOpenPunch(asDate(r.clock_in_at), now, onTrip(r.work_date, r.employee_id))).map((r) => r.id);
 }

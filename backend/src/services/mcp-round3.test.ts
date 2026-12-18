@@ -196,7 +196,7 @@ describe("round-3 quick answers", () => {
       ],
     });
     expect(s).toMatchObject({ present: 1, onLeaveCount: 1, absentCount: 1, lateCount: 1, noRecordYetCount: 1 });
-    expect(s.onLeave[0]).toEqual({ name: "Ali", department: "Sales", leave: "Annual leave" });
+    expect(s.onLeave[0]).toEqual({ name: "Ali", department: "Sales", leave: "Annual Leave" });
   });
 });
 

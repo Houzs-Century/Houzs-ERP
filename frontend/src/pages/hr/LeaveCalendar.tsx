@@ -1,19 +1,20 @@
 import { useMemo, useState } from "react";
 import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { DAY_NAMES } from "../../lib/meetings";
+import { LEAVE_TYPES } from "../../vendor/shared/hr-attendance";
 
 export type CalEntry = { id: number; name: string; type: string; startDate: string; endDate: string; status: string };
-type LeaveType = { value: string; label: string; paid: boolean };
+type LeaveType = { value: string; label: string };
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-const TONE = new Map<string, string>([["ANNUAL_LEAVE", "bg-synced"], ["MEDICAL_LEAVE", "bg-time"], ["UNPAID_LEAVE", "bg-ink-muted"]]);
-const SHORT = new Map<string, string>([["ANNUAL_LEAVE", "AL"], ["MEDICAL_LEAVE", "ML"], ["UNPAID_LEAVE", "UL"]]);
-const toneOf = (t: string) => TONE.get(t) ?? "bg-ink-muted";
+const TONE = new Map<string, string>([["ANNUAL_LEAVE", "bg-synced"], ["EMERGENCY_LEAVE", "bg-synced"], ["MEDICAL_LEAVE", "bg-time"], ["HOSPITALISATION_LEAVE", "bg-time"], ["UNPAID_LEAVE", "bg-ink-muted"]]);
+const SHORT = new Map<string, string>(LEAVE_TYPES.map((t) => [t.value, t.short]));
+const toneOf = (t: string) => TONE.get(t) ?? "bg-accent";
 const shortOf = (t: string) => SHORT.get(t) ?? t;
 
-export function LeaveCalendar({ entries, types }: { entries: CalEntry[]; types: LeaveType[] }) {
+export function LeaveCalendar({ entries, types }: { entries: CalEntry[]; types: ReadonlyArray<LeaveType> }) {
   const today = todayMY().slice(0, 10);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [y, m] = month.split("-").map(Number);

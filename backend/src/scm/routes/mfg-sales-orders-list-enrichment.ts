@@ -192,7 +192,7 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
   const docNo = c.req.param('docNo');
   const [h, i, nonSellingWh] = await Promise.all([
     scopeToCompany(sb.from('mfg_sales_orders').select('doc_no, salesperson_id, access_staff_ids, processing_date, open_to_all, updated_at').eq('doc_no', docNo), c).maybeSingle(),
-    sb.from('mfg_sales_order_items').select('id, item_group, item_code, qty, stock_status, allocated_batch_no, warehouse_id').eq('doc_no', docNo)
+    sb.from('mfg_sales_order_items').select('id, item_group, item_code, qty, stock_status, allocated_batch_no, warehouse_id, c2_order_bound').eq('doc_no', docNo)
       .order('line_no', { ascending: true, nullsFirst: false })
       .order('created_at'),
     /* Display / showroom / service warehouses (owner ruling 2026-09-08). THIS
@@ -209,7 +209,7 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
       return c.json({ error: 'not_found' }, 404);
     }
   }
-  const lineRows = (i.data ?? []) as Array<{ id: string; item_group?: string | null; item_code?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null; warehouse_id?: string | null }>;
+  const lineRows = (i.data ?? []) as Array<{ id: string; item_group?: string | null; item_code?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null; warehouse_id?: string | null; c2_order_bound: boolean | null }>;
   /* Coverage from the SAME allocation engine the MRP page uses (Wei Siang
      2026-05-31): stock first → earliest-ETA outstanding PO → shortage. The MRP
      allocation is GLOBAL by design and cannot be narrowed to one order; a failed

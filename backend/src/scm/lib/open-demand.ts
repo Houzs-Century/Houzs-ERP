@@ -14,7 +14,6 @@ import { heldQtyOf } from './hard-bound-batch-binding';
 import { loadBoundOrderedQty } from './bound-line-ordered';
 import { canonicalVariantKey } from '../shared';
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
-import { customerContacted } from './contacted-orders';
 
 type Row = Record<string, unknown>;
 const str = (v: unknown) => (v == null ? null : String(v));
@@ -62,7 +61,7 @@ export async function loadOpenDemand(
   keepCode: (itemCode: string) => boolean,
 ): Promise<OpenDemandResult> {
   const allDemand = await paginateAll<Row>((f, t) => scope(sb
-    .from('mfg_sales_order_items').select('id, item_code, item_group, variants, qty, warehouse_id, line_delivery_date, stock_status, stock_qty_ready, so:mfg_sales_orders!inner(customer_delivery_date, delivery_message_status), dos:delivery_order_items(qty, do:delivery_orders(status))')
+    .from('mfg_sales_order_items').select('id, item_code, item_group, c2_order_bound, variants, qty, warehouse_id, line_delivery_date, stock_status, stock_qty_ready, so:mfg_sales_orders!inner(customer_delivery_date, delivery_message_status), dos:delivery_order_items(qty, do:delivery_orders(status))')
     .eq('cancelled', false).not('so.status', 'in', SO_TERMINAL_STATES_PGREST)).order('id').range(f, t));
   if (allDemand.error) return { ok: false, what: 'open order lines', error: allDemand.error };
   const soOf = (r: Row) => (Array.isArray(r.so) ? r.so[0] : r.so) as Row | null;
@@ -74,10 +73,10 @@ export async function loadOpenDemand(
       if (d && doCountsAsDelivered(str(d.status))) shipped.set(String(r.id), (shipped.get(String(r.id)) ?? 0) + num(l.qty));
     }
   }
-  const bound = openLines.filter((r) => isBoundLineForCompany(companyId, str(r.item_group), str(r.item_code)));
+  const bound = openLines.filter((r) => isBoundLineForCompany(companyId, str(r.item_group), str(r.item_code), r.c2_order_bound === true));
   let ordered = new Map<string, number>();
   try {
-    ordered = await loadBoundOrderedQty(sb, companyId, bound.map((r) => ({ id: String(r.id), item_group: str(r.item_group), item_code: str(r.item_code) })));
+    ordered = await loadBoundOrderedQty(sb, companyId, bound.map((r) => ({ id: String(r.id), item_group: str(r.item_group), item_code: str(r.item_code), c2_order_bound: r.c2_order_bound === true })));
   } catch (e) {
     return { ok: false, what: 'bound purchase-order lines', error: { message: e instanceof Error ? e.message : String(e) } };
   }
@@ -93,7 +92,7 @@ export async function loadOpenDemand(
     const remaining = Math.max(0, num(r.qty) - (shipped.get(String(r.id)) ?? 0));
     const vk = computeVariantKey(str(r.item_group), (r.variants ?? null) as VariantAttrs | null);
     const isBound = boundIds.has(String(r.id));
-    const held = isBound ? heldQtyOf(str(r.stock_status), num(r.stock_qty_ready), companyId === HARD_BOUND_COMPANY_ID || customerContacted(companyId, str(soOf(r)?.delivery_message_status))) : 0;
+    const held = isBound ? heldQtyOf(str(r.stock_status), num(r.stock_qty_ready), companyId === HARD_BOUND_COMPANY_ID) : 0;
     const own = ordered.get(String(r.id)) ?? 0;
     const left = isBound ? boundLineDemand(remaining, held, own, vk) : remaining;
     const dated = !!(day(r.line_delivery_date) ?? day(soOf(r)?.customer_delivery_date));

@@ -3,6 +3,7 @@ import type { Env } from "../../types";
 import { getDb } from "../../db/client";
 import { companies, hr_employees, hr_trip_rows, hr_trip_sync_state } from "../../db/schema";
 import { tripMonthBounds, tripMonthOf } from "../../scm/shared/hr-trip-pay";
+import { dropOutstationAutoOt } from "./hr-ot-outstation";
 import { changedSourceDays, planningRows, rowHrEdited, tripMonthLocked, tripPaySisterCompanies, type Person, type SourceRow } from "./hr-trip-store";
 
 type Db = ReturnType<typeof getDb>;
@@ -184,10 +185,11 @@ export async function runNightlyTripSync(env: Env, scheduledTime: number): Promi
       const state = (await db.select().from(hr_trip_sync_state).where(eq(hr_trip_sync_state.company_id, companyId)).limit(1)).at(0);
       const out: SyncResult[] = [];
       for (const month of nightlyMonths(yesterday)) out.push(await syncTripMonth(db, companyId, month, { mode: "nightly", yesterday, since: state?.watermark ?? null, by: null }));
+      const withdrawn = await dropOutstationAutoOt(db, companyId, yesterday);
       const summary = out.map((r) => (r.skipped ? `${r.month} ${r.skipped}` : `${r.month} ${r.days}d +${r.added} ~${r.updated} !${r.flagged}`)).join("; ");
       const set = { watermark: startedAt, last_run_at: startedAt, last_summary: summary, updated_at: startedAt };
       await db.insert(hr_trip_sync_state).values({ company_id: companyId, ...set }).onConflictDoUpdate({ target: hr_trip_sync_state.company_id, set });
-      results.push(`${companyId}: ${summary}`);
+      results.push(`${companyId}: ${summary}${withdrawn ? `; outstation OT withdrawn ${withdrawn}` : ""}`);
     } catch (e) {
       results.push(`${companyId}: failed ${String((e as Error).message).slice(0, 160)}`);
     }

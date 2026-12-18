@@ -4,9 +4,14 @@
  * correction resolves to. Tested without a database. */
 import {
   FORGOTTEN_OUT_AFTER_HOURS,
+  FORGOTTEN_OUT_NOT_BEFORE_MIN,
+  FORGOTTEN_OUT_ON_TRIP_HOURS,
   computeAttendanceDay,
   distanceLabel,
+  halfLeaveLabel,
+  instantOnWorkDate,
   minutesFromWorkDate,
+  mytDate,
   workClock,
   type AttendanceRules,
   type AttendanceStatus,
@@ -21,6 +26,8 @@ export type AttendanceRow = {
   employee_id: number;
   work_date: string;
   status: string;
+  half_leave_status: string | null;
+  half_leave_period: string | null;
   clock_in_at: string | null;
   clock_out_at: string | null;
   in_source: string | null;
@@ -64,10 +71,12 @@ export type AttendanceView = {
   employeeId: number;
   workDate: string;
   status: AttendanceStatus;
+  halfLeave: string | null;
   in: PunchSide | null;
   out: PunchSide | null;
   open: boolean;
   forgotOut: boolean;
+  shiftEndMin: number;
   lateMin: number;
   regularMin: number;
   otMin: number;
@@ -175,10 +184,10 @@ export function rowSegments(row: AttendanceRow): Segment[] {
   return [{ in: inMark, out: outMark }];
 }
 
-export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteNames: ReadonlyMap<number, string>, now: Date): AttendanceView {
+export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteNames: ReadonlyMap<number, string>, now: Date, onTrip: boolean): AttendanceView {
   const inMin = row.clock_in_at ? minutesFromWorkDate(row.work_date, asDate(row.clock_in_at)) : null;
   const outMin = row.clock_out_at ? minutesFromWorkDate(row.work_date, asDate(row.clock_out_at)) : null;
-  const state = punchDayState(row, now);
+  const state = punchDayState(row, now, onTrip);
   const stale = state === "forgotten" && outMin == null;
   const open = state === "open";
   const forgotOut = state === "forgotten";
@@ -188,10 +197,12 @@ export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteN
     employeeId: row.employee_id,
     workDate: row.work_date,
     status: row.status as AttendanceStatus,
+    halfLeave: halfLeaveLabel(row.half_leave_status, row.half_leave_period),
     in: side(row, "in", siteNames),
     out: side(row, "out", siteNames),
     open,
     forgotOut,
+    shiftEndMin: rules.endMin,
     lateMin: day?.lateMin ?? 0,
     regularMin: stale ? 0 : day?.regularWorkMin ?? 0,
     otMin: open || stale ? 0 : day?.otMin ?? 0,
@@ -203,23 +214,44 @@ export function attendanceView(row: AttendanceRow, rules: AttendanceRules, siteN
 }
 
 /** Is an open punch a forgotten clock-out rather than a long day? */
-export function isForgottenOpenPunch(clockInAt: Date, now: Date): boolean {
-  return now.getTime() - clockInAt.getTime() >= FORGOTTEN_OUT_AFTER_HOURS * 3600_000;
+export function isForgottenOpenPunch(clockInAt: Date, now: Date, onTrip: boolean): boolean {
+  return clockInAt.getTime() < (onTrip ? tripCrewCutoff(now) : forgottenCutoff(now)).getTime();
 }
 
 /** Where a punched day stands. "forgotten" has no real clock-out: still open past the
  *  cutoff (nothing is filled in for it), or closed by the retired auto clock-out. */
 export type PunchDayState = "none" | "open" | "forgotten" | "closed";
 
-export function punchDayState(p: { clock_in_at: string | null; clock_out_at: string | null; out_source: string | null }, now: Date): PunchDayState {
+export function punchDayState(p: { clock_in_at: string | null; clock_out_at: string | null; out_source: string | null }, now: Date, onTrip: boolean): PunchDayState {
   if (!p.clock_in_at) return "none";
   if (p.clock_out_at) return p.out_source === "AUTO" ? "forgotten" : "closed";
-  return isForgottenOpenPunch(asDate(p.clock_in_at), now) ? "forgotten" : "open";
+  return isForgottenOpenPunch(asDate(p.clock_in_at), now, onTrip) ? "forgotten" : "open";
 }
 
-/** The oldest clock-in instant an open punch may have and still be a live shift. */
+/** The photo of one clock pair's side; a day stored before clock pairs has only its summary photos. */
+export function punchPhotoKey(
+  row: { in_photo_key: string | null; out_photo_key: string | null; segments: unknown },
+  which: "in" | "out",
+  pair: number | null,
+): string | null {
+  const stored = normalizeSegments(row.segments);
+  if (pair == null || stored.length === 0) return which === "out" ? row.out_photo_key : row.in_photo_key;
+  const seg = stored.at(pair);
+  if (!seg) return null;
+  return which === "out" ? seg.out?.photoKey ?? null : seg.in.photoKey;
+}
+
+/** The oldest clock-in instant an open punch may have and still be a live shift:
+ *  within the hour limit, or on the calendar day that is still open until 03:00. */
 export function forgottenCutoff(now: Date): Date {
-  return new Date(now.getTime() - FORGOTTEN_OUT_AFTER_HOURS * 3600_000);
+  const byHours = now.getTime() - FORGOTTEN_OUT_AFTER_HOURS * 3600_000;
+  const openDay = mytDate(new Date(now.getTime() - FORGOTTEN_OUT_NOT_BEFORE_MIN * 60_000));
+  return new Date(Math.min(byHours, instantOnWorkDate(openDay, 0).getTime()));
+}
+
+/** The same for someone on a lorry trip that day: never earlier than the plain cutoff allows. */
+export function tripCrewCutoff(now: Date): Date {
+  return new Date(Math.min(forgottenCutoff(now).getTime(), now.getTime() - FORGOTTEN_OUT_ON_TRIP_HOURS * 3600_000));
 }
 
 export type PunchPlan =
