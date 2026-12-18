@@ -33,7 +33,7 @@
 //
 // Worked out by itself (owner 2026-12-18: 我希望他是自动算的, every rule
 // confirmed, then 做): from this month on, a month the server works out shows
-// its figures in grey italics under what is typed (vendor/shared/forecast-auto.ts,
+// its figures under what is typed (vendor/shared/forecast-auto.ts,
 // the server's copy byte for byte): the sales from the orders, part by part in
 // "How sales are worked out" above the grid, every other line from the last 3
 // finished months. New orders, the deposit % and the no-delivery-date % are
@@ -66,6 +66,7 @@ import { useBooksToast } from './books/BooksToast';
 import { ReportExports, ReportHeaderActions, ReportMessage, Segmented, useReportSubtitle } from './reports/reportParts';
 import { ForecastPerformance } from './ForecastPerformance';
 import { monthName } from './reports/statementColumns';
+import { useForecastColumns } from './forecastColumns';
 import f from './reports/Forecast.module.css';
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'That was not accepted.');
@@ -224,7 +225,7 @@ export const ForecastPnl = () => (
   </ReportShell>
 );
 
-const NOTE = 'From this month on, every month is worked out by itself, in grey italics: its sales from the orders (How sales are worked out, above), '
+const NOTE = 'From this month on, every month is worked out by itself: its sales from the orders (How sales are worked out, above), '
   + 'the cost of goods, commission and merchandise at their share of the sales over the last 3 finished months, every other line at its 3-month average. '
   + 'Whatever is typed wins, a line or a driver; untick Auto on a month to keep it to what is typed. '
   + 'Sales lines take an amount; every other line takes a % of that month’s sales — a purchase line, of its own group’s sales — or an amount. '
@@ -277,6 +278,7 @@ function ForecastGridPage() {
   const [performanceSubtitle, setPerformanceSubtitle] = useState<string | null>(null);
   const sellsAtFairs = q.data?.sellsAtFairs === true;
   const basis = forecastBasisOf(params, sellsAtFairs);
+  const cols = useForecastColumns(basis === 'performance' ? 'forecast:performance' : 'forecast:actual');
   const setBasis = (b: ForecastBasis) => setParams((cur) => {
     const next = new URLSearchParams(cur);
     if (b === 'performance') next.set('fbasis', 'performance');
@@ -625,7 +627,7 @@ function ForecastGridPage() {
     const r = revenueOf(m);
     return <Fragment key={m}>{r ? cells(m, r) : <><td className={f.cell} /><td className={f.pctCell} /></>}</Fragment>;
   });
-  const autoFigure = (sen: number): ReactElement => <td className={`${f.cell} ${f.avgCell}`}>{sen !== 0 ? fmtSenPlain(sen) : ''}</td>;
+  const autoFigure = (sen: number): ReactElement => <td className={`${f.cell} ${f.autoCell}`}>{sen !== 0 ? fmtSenPlain(sen) : ''}</td>;
   const autoRow = (id: string, label: string, title: string, sen: (r: AutoRevenueMonth) => number): ReactElement => (
     <tr key={id} data-row={id} className={f.driverRow}>
       <td className={f.name} style={{ paddingLeft: 30 }} title={title}>{label}</td>
@@ -698,7 +700,7 @@ function ForecastGridPage() {
     return (
       <>
         {basisBar}
-        <ForecastPerformance grid={grid} sup={sup} accounts={accounts} blocks={blocks} today={mytMonth()} onSubtitle={setPerformanceSubtitle} />
+        <ForecastPerformance grid={grid} sup={sup} accounts={accounts} blocks={blocks} today={mytMonth()} onSubtitle={setPerformanceSubtitle} cols={cols} />
       </>
     );
   }
@@ -732,10 +734,11 @@ function ForecastGridPage() {
       {months.length > 0 && (
         <div className={f.card}>
           <div className={f.scroll}>
-            <table className={f.table}>
+            <table className={cols.tableClass}>
+              {cols.colgroup(months)}
               <thead>
                 <tr>
-                  <th className={`${f.name} ${f.nameHead}`} rowSpan={2}>Account</th>
+                  <th className={`${f.name} ${f.nameHead}`} rowSpan={2}>Account{cols.handle('acc')}</th>
                   {months.map((m) => {
                     const worked = horizon.has(m);
                     const typedHere = own(grid, m) || own(sup, m) || own(drivers, m);
@@ -756,6 +759,7 @@ function ForecastGridPage() {
                             </button>
                           )}
                         </span>
+                        {cols.handle('period')}
                       </th>
                     );
                   })}
@@ -803,7 +807,7 @@ function ForecastGridPage() {
               </tbody>
             </table>
           </div>
-          <div className={f.note}>{NOTE}</div>
+          <div className={`${f.note} ${f.gridFoot}`}><span>{NOTE}</span>{cols.reset}</div>
         </div>
       )}
     </>

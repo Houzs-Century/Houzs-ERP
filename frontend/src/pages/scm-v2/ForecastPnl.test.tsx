@@ -204,6 +204,66 @@ describe('the Forecast P&L page', () => {
 /* Owner 2026-12-18 (「我希望他是自动算的」): from this month on, a month works itself out under what is typed. Made-up
    figures: half of a month's orders paid as a deposit, the rest a month later; cost of goods at 60% of the sales, the
    salary at its average. */
+/* Owner 2026-12-18 (要显示得比较清楚一点，它的字体，以及它的 header 要可以 movable，像其他的pNL一样; performance forecast 也是一样). */
+describe('read and dragged like the other P&Ls', () => {
+  const COLW = 'fin-reports-colw-v2';
+  const drag = (edge: HTMLElement, from: number, to: number) => {
+    fireEvent.mouseDown(edge, { clientX: from });
+    fireEvent.mouseMove(document, { clientX: to });
+    fireEvent.mouseUp(document);
+  };
+  const rmColumn = (m: string) => document.querySelector(`col[data-col="${m} RM"]`) as HTMLElement;
+  beforeEach(() => { window.localStorage.removeItem(COLW); });
+
+  test("Actual: the Account and month heads' edges drag, kept for the view; a double-click puts one back, Reset all of them", () => {
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'Reset column widths' })).toBeNull();
+    const [accEdge, monthEdge] = within(document.querySelector('thead') as HTMLElement).getAllByRole('separator');
+    expect(accEdge!.getAttribute('title')).toBe('Drag to resize · double-click to reset');
+    drag(accEdge!, 100, 360);
+    drag(monthEdge!, 0, 250);
+    expect(JSON.parse(window.localStorage.getItem(COLW)!)).toEqual({ 'forecast:actual': { acc: 260, period: 250 } });
+    expect(rmColumn('2026-09').style.width).toBe('178px');
+    expect(screen.getByRole('table').className).toContain('gridSized');
+    fireEvent.doubleClick(monthEdge!);
+    expect(JSON.parse(window.localStorage.getItem(COLW)!)).toEqual({ 'forecast:actual': { acc: 260 } });
+    expect(rmColumn('2026-09').style.width).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset column widths' }));
+    expect(window.localStorage.getItem(COLW)).toBeNull();
+    expect(screen.getByRole('table').className).not.toContain('gridSized');
+  });
+
+  test('Performance drags its own, and going back to Actual keeps both', () => {
+    state.data = { ...DATA, sellsAtFairs: true };
+    fairs.data = { from: '2026-12', to: '2027-11', sellsAtFairs: true, standIns: {}, months: [{ month: '2026-12', events: 1, estimated: 0, amounts: { sales: 5_000_000 } }] };
+    render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
+    const perf = screen.getByRole('table', { name: 'Forecast P&L, Performance' });
+    drag(within(perf).getAllByRole('separator')[0]!, 0, 300);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Forecast view' })).getByRole('button', { name: 'Actual' }));
+    drag(within(document.querySelector('thead') as HTMLElement).getAllByRole('separator')[1]!, 0, 240);
+    expect(JSON.parse(window.localStorage.getItem(COLW)!)).toEqual({ 'forecast:performance': { acc: 300 }, 'forecast:actual': { period: 240 } });
+  });
+
+  test('a worked-out figure is the dark P&L figure, not the grey of what a typed box implies', () => {
+    state.data = {
+      ...DATA,
+      months: {},
+      auto: { ok: true, inputs: {
+        current: '2026-12', remainingFraction: 0.5, window: ['2026-09', '2026-10', '2026-11'], horizon: ['2026-12'],
+        history: { revenueByOrderMonth: [{ month: '2026-09', orderMonth: '2026-09', sen: 5_000_000 }], ordersByMonth: { '2026-09': 10_000_000 }, poolOwedAtStart: {}, lagSen: { '1': 1 }, openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 } },
+        newOrders: { '2026-12': 10_000_000 }, newOrdersFrom: 'average',
+        profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 } },
+      } },
+    };
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    const deposits = (document.querySelector('[data-row="auto:deposits"]') as HTMLElement).querySelector('td:nth-child(2)') as HTMLElement;
+    expect(deposits.className).toContain('autoCell');
+    expect(deposits.className).not.toContain('avgCell');
+    expect(screen.getByRole('table').className).toContain('grid');
+    expect(screen.queryByText(/grey italics/)).toBeNull();
+  });
+});
+
 describe('a month worked out by itself', () => {
   const INPUTS: AutoInputs = {
     current: '2026-12', remainingFraction: 0.5, window: ['2026-09', '2026-10', '2026-11'], horizon: ['2026-12', '2027-01'],
@@ -519,7 +579,7 @@ describe('Forecast Actual | Performance', () => {
     render(<MemoryRouter initialEntries={[path]}><ForecastPnl /></MemoryRouter>);
   };
 
-  test("a line not keyed takes its 3-month average, in italics with its months on hover; a figure no account carries has its own row; the company is the departments added up", () => {
+  test("a line not keyed takes its 3-month average, in grey with its months on hover; a figure no account carries has its own row; the company is the departments added up", () => {
     withDepartments();
     expect(screen.getByRole('table', { name: 'Forecast P&L, Performance' })).toBeTruthy();
     expect(amounts('acc:900-W001')).toEqual(['8,000.00', '8,000.00']);

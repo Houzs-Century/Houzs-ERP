@@ -9,7 +9,7 @@
 // them up, services/fairForecastMonths.ts). Every other line is Finance's, as
 // keyed on the grid (a % line of the month's Performance sales), else its
 // 3-month average — the Department P&L's Performance over the 3 whole months
-// before this one (owner 2026-12-11, his A), in italics; the accounts a fairs'
+// before this one (owner 2026-12-11, his A), in grey; the accounts a fairs'
 // line stands in for drop out (each fairs' line names them on hover).
 // By department (owner 2026-12-11: 「是不是可以用这数据算回forecast performance 的
 // 每个department的pnl？」, then 「做」): All departments is the company, the
@@ -45,6 +45,7 @@ import {
   type BoxKind, type MonthView, type ShownFigure,
 } from './forecastPerformanceView';
 import { ForecastTypedBox, type TypeFigure } from './ForecastTypedBox';
+import type { ForecastColumns } from './forecastColumns';
 import f from './reports/Forecast.module.css';
 
 const MONTHS_AHEAD = 11;
@@ -85,7 +86,7 @@ const noteOf = (avgWindow: string | null, selling: string | null): string =>
   "Performance: the fairs' own forecasts stand in for the sales, the cost of goods and the fair costs — each fair's typed forecast, "
   + 'else the actual of the last fair with the same organiser, venue and brand — counted in the month the fair starts, as Project Overview counts them. '
   + "Every other line is Finance's as keyed on Actual (a line keyed as a % is of the month's Performance sales), "
-  + `else its monthly average over ${avgWindow ?? 'the 3 whole months before this one'} in the Department P&L's Performance, shown in italics. `
+  + `else its monthly average over ${avgWindow ?? 'the 3 whole months before this one'} in the Department P&L's Performance, shown in grey. `
   + "The accounts a fairs' line stands in for are left out (hover a fairs' line to see them). The fairs' transport fee is no line: "
   + "delivery is Operation's and Logistics' own cost, in their averages. "
   + `By department: the fairs' lines are ${selling ?? 'the selling department'}'s, their setup and dismantle transport Setup & dismantle's; `
@@ -102,9 +103,10 @@ type Props = {
   blocks: ForecastBlock[];
   today: string;
   onSubtitle: (text: string | null) => void;
+  cols: ForecastColumns;
 };
 
-export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubtitle }: Props) {
+export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubtitle, cols }: Props) {
   const gridMonths = useMemo(() => sortedMonths(grid), [grid]);
   const range = useMemo(() => performanceRange(gridMonths, today), [gridMonths, today]);
   const q = useForecastFairs(range.from, range.to, true);
@@ -330,11 +332,12 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
       {months.length > 0 && (
         <div className={f.card}>
           <div className={`${f.scroll} ${canType ? f.typing : ''}`}>
-            <table className={f.table} aria-label={deptLabel ? `Forecast P&L, Performance, ${deptLabel}` : 'Forecast P&L, Performance'}>
+            <table className={cols.tableClass} aria-label={deptLabel ? `Forecast P&L, Performance, ${deptLabel}` : 'Forecast P&L, Performance'}>
+              {cols.colgroup(months)}
               <thead>
                 <tr>
-                  <th className={`${f.name} ${f.nameHead}`} rowSpan={2}>Account</th>
-                  {months.map((m) => <th key={m} colSpan={2} className={f.th}>{monthName(m)}</th>)}
+                  <th className={`${f.name} ${f.nameHead}`} rowSpan={2}>Account{cols.handle('acc')}</th>
+                  {months.map((m) => <th key={m} colSpan={2} className={f.th}>{monthName(m)}{cols.handle('period')}</th>)}
                 </tr>
                 <tr>
                   {months.map((m) => (
@@ -416,7 +419,7 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
               </tbody>
             </table>
           </div>
-          <div className={f.note}>{note}</div>
+          <div className={`${f.note} ${f.gridFoot}`}><span>{note}</span>{cols.reset}</div>
         </div>
       )}
     </>

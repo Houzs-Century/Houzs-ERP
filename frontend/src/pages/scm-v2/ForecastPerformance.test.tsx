@@ -13,6 +13,7 @@
      • someone who may not write sees the typed figures and no box.
    What each box's text means is forecastPerformanceView.test.ts; the arithmetic backend/tests/forecastTyped.test.ts. */
 
+import type { ComponentProps } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -28,8 +29,14 @@ const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
 
 import { ForecastPerformance } from './ForecastPerformance';
+import { useForecastColumns } from './forecastColumns';
 import { forecastBlocks } from './forecastRows';
 import f from './reports/Forecast.module.css';
+
+const Performance = (p: Omit<ComponentProps<typeof ForecastPerformance>, 'cols'>) => {
+  const cols = useForecastColumns('forecast:performance');
+  return <ForecastPerformance {...p} cols={cols} />;
+};
 
 const ACCOUNTS: ForecastAccount[] = [
   { code: '500-0003', name: 'SALES OF SOFA', section: 'SALES', type: 'INCOME' },
@@ -90,7 +97,7 @@ const draw = async (search = '', grid: ForecastGrid = {}) => {
   render(
     <MemoryRouter initialEntries={[`/scm/forecast?fbasis=performance${search}`]}>
       <QueryClientProvider client={qc}>
-        <ForecastPerformance grid={grid} sup={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
+        <Performance grid={grid} sup={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -285,7 +292,7 @@ describe('typing over the Performance view', () => {
     render(
       <MemoryRouter>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <ForecastPerformance grid={{}} sup={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
+          <Performance grid={{}} sup={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
         </QueryClientProvider>
       </MemoryRouter>,
     );
