@@ -8,8 +8,6 @@ const UPLOAD_TIMEOUT_MS = 15_000;
 /** The largest file the server parks (backend routes/printPreview.ts). */
 export const NAMED_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
 
-/** Kinds the server parks. It decides from the bytes, so a blob with no type
- *  is offered too. */
 const PARKABLE_TYPES = new Set(["", "application/octet-stream", "application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 export function isParkable(blob: Blob): boolean {
