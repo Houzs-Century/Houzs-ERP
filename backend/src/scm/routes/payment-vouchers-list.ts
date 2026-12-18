@@ -20,7 +20,7 @@ import { paginateAll } from '../lib/paginate-all';
 import { describeVouchers } from './payment-vouchers-describe';
 
 export const HEADER =
-  'id, pv_number, voucher_date, payee_name, supplier_id, credit_account_code, currency, exchange_rate, purpose, notes, total_sen, status, posted_at, created_at, created_by, updated_at, company_id, submitted_at, submitted_by, checked_at, checked_by, approved_at, approved_by, refund_source_type, refund_source_doc_no, customer_id, debtor_code, bill_ref, bill_date, official_doc, official_doc_note, official_doc_at, official_doc_by, bank_charge_sen, pay_to_bank_name, pay_to_account_no, pay_to_account_name, tf_due_date, tf_interest_sen, tf_fee_sen';
+  'id, pv_number, voucher_date, payee_name, supplier_id, credit_account_code, currency, exchange_rate, purpose, notes, total_sen, status, posted_at, created_at, created_by, updated_at, company_id, submitted_at, submitted_by, checked_at, checked_by, approved_at, approved_by, refund_source_type, refund_source_doc_no, customer_id, debtor_code, bill_ref, bill_date, official_doc, official_doc_note, official_doc_at, official_doc_by, bank_charge_sen, pay_to_bank_name, pay_to_account_no, pay_to_account_name, tf_due_date, tf_interest_sen';
 export const SUPPLIER_EMBED = 'supplier:suppliers(id, code, name, bank_name, bank_account_no, bank_account_name)';
 
 const LIST_CAP = 500;

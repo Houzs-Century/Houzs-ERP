@@ -1,6 +1,6 @@
 /**
  * A payment made with trade finance (owner 2026-12-17: 用 Trade Finance 还 Supplier 的情况下，我需要做 Payment 的时候可以放 Due Date) and the day the bank must be repaid.
- * `amountSen` is the principal, the voucher's total in MYR. `interestSen` / `feeSen` are repaid with it, as typed from the bank's notice (owner 2026-12-18: 会有手续费和利息); null = not typed.
+ * `amountSen` is the principal, the voucher's total in MYR. `interestSen` is repaid with it, as typed from the bank's notice (owner 2026-12-18: 重要的是利息罢了); null = not typed.
  */
 export type TfDue = {
   pvId: string;
@@ -11,7 +11,6 @@ export type TfDue = {
   dueDate: string;
   amountSen: number;
   interestSen: number | null;
-  feeSen: number | null;
 };
 
 /** A debit on a trade finance account, in MYR: the bank repaid, by a posted entry or a payment voucher not approved yet. */
@@ -19,11 +18,11 @@ export type TfRepayment = { date: string; amountSen: number; ref: string };
 
 export type TfDueState = 'overdue' | 'today' | 'upcoming';
 
-/** A repayment still owed on `asOf`; `daysLeft` is negative once the due date has passed; `repaySen` = principal + interest + fee. */
+/** A repayment still owed on `asOf`; `daysLeft` is negative once the due date has passed; `repaySen` = principal + interest. */
 export type OpenTfDue = TfDue & { state: TfDueState; daysLeft: number; repaySen: number };
 
-/** What the bank takes on the due date: the principal plus the interest and fee typed beside it. */
-export const tfRepaySen = (d: Pick<TfDue, 'amountSen' | 'interestSen' | 'feeSen'>): number => d.amountSen + (d.interestSen ?? 0) + (d.feeSen ?? 0);
+/** What the bank takes on the due date: the principal plus the interest typed beside it. */
+export const tfRepaySen = (d: Pick<TfDue, 'amountSen' | 'interestSen'>): number => d.amountSen + (d.interestSen ?? 0);
 
 const DAY_MS = 86_400_000;
 

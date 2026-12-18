@@ -15,11 +15,11 @@ const LISTED = 12;
 
 const typedSen = (sen: number | null): string => (sen === null ? 'not typed' : fmtSen(sen));
 
-/** One repayment's amount: what the bank takes, then its three parts (owner 2026-12-18: 会有手续费和利息). */
+/** One repayment's amount: what the bank takes, then its two parts (owner 2026-12-18: 重要的是利息罢了). */
 export const tfRepayParts = (d: OpenTfDue): string =>
-  `${fmtSen(d.repaySen)} (principal ${fmtSen(d.amountSen)}, interest ${typedSen(d.interestSen)}, fee ${typedSen(d.feeSen)})`;
+  `${fmtSen(d.repaySen)} (principal ${fmtSen(d.amountSen)}, interest ${typedSen(d.interestSen)})`;
 
-/** What the reminder says: one note per company listing the repayments due today and those overdue, each with principal, interest and fee. */
+/** What the reminder says: one note per company listing the repayments due today and those overdue, each with principal and interest. */
 export function tfDueNotice(companyId: number, dues: OpenTfDue[]): { title: string; body: string; source: string } {
   const dueToday = dues.filter((d) => d.state === 'today').length;
   const overdue = dues.filter((d) => d.state === 'overdue').length;
@@ -30,7 +30,7 @@ export function tfDueNotice(companyId: number, dues: OpenTfDue[]): { title: stri
   if (dues.length > LISTED) lines.push(`...and ${dues.length - LISTED} more`);
   return {
     title: `Trade finance to repay: ${counts.join(', ')} · ${fmtSen(total)}`,
-    body: `${lines.join('\n')}\nMake the repayment payment voucher: the principal debits the trade finance account, the interest and fee their own lines. Each line leaves Daily Bank once its voucher is made.`,
+    body: `${lines.join('\n')}\nMake the repayment payment voucher: the principal debits the trade finance account, the interest its own line. Each line leaves Daily Bank once its voucher is made.`,
     source: `${TF_DUE_SOURCE}:${companyId}`,
   };
 }

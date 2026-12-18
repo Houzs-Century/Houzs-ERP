@@ -7,9 +7,10 @@
        an approved voucher included, with from -> to on the trail;
      • only the voucher write key changes it, a refund never carries one, and
        another company's voucher is not found;
-     • the interest and fee repaid with it (owner 2026-12-18: 会有手续费和利息,
-       照银行单打) go beside the date only: typed on the new voucher or with the
-       pencil, zero or more, cleared with the date, an amount left out kept.
+     • the interest repaid with it (owner 2026-12-18: 照银行单打; 手续费现在好像
+       已经有了，重要的是利息罢了) goes beside the date only: typed on the new
+       voucher or with the pencil, zero or more, cleared with the date, kept when
+       left out. There is no fee: the bank's charge has its own box.
    Same harness as tests/paymentRequestBill.test.ts. */
 
 import { Hono } from 'hono';
@@ -17,7 +18,7 @@ import { describe, expect, test } from 'vitest';
 import { SCM_SYSTEM_STAFF_ID } from '../src/scm/middleware/auth';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { paymentVouchers } from '../src/scm/routes/payment-vouchers';
-import { parseTfDueDate, parseTfExtras } from '../src/scm/routes/payment-vouchers-tf-due';
+import { parseTfDueDate, parseTfInterest } from '../src/scm/routes/payment-vouchers-tf-due';
 
 const CO = 2;
 const OTHER = 1;
@@ -39,7 +40,7 @@ const voucher = (over: Row): Row => ({
   company_id: CO, pv_number: 'HC-MBPV-2611-909', voucher_date: '2026-11-20', payee_name: 'DIGLANT', supplier_id: null,
   credit_account_code: '310-0100', currency: 'MYR', exchange_rate: 1, purpose: 'SUPPLIER_PAYMENT', notes: null, total_sen: 4_250_000,
   status: 'POSTED', submitted_at: '2026-11-20T01:00:00Z', checked_at: '2026-11-20T02:00:00Z', approved_at: '2026-11-21T03:00:00Z',
-  bank_charge_sen: 0, tf_due_date: null, tf_interest_sen: null, tf_fee_sen: null, updated_at: '2026-11-21T03:00:00Z', ...over,
+  bank_charge_sen: 0, tf_due_date: null, tf_interest_sen: null, updated_at: '2026-11-21T03:00:00Z', ...over,
 });
 
 function world() {
@@ -125,25 +126,24 @@ describe('a new voucher takes its trade finance due date', () => {
   });
 });
 
-describe('a new voucher takes the interest and fee beside its due date', () => {
-  test('stored and on the trail', async () => {
+describe('a new voucher takes the interest beside its due date', () => {
+  test('stored and on the trail; a fee sent is not a trade finance field and is not written', async () => {
     const sb = world();
     const r = await as(sb, FINANCE)('/payment-vouchers', 'POST', newVoucher({ tfDueDate: '2027-01-13', tfInterestSen: 38_250, tfFeeSen: 5_000 }));
     expect(r.status).toBe(201);
     const id = String(r.body.id);
-    expect(row(sb, id)).toMatchObject({ tf_due_date: '2027-01-13', tf_interest_sen: 38_250, tf_fee_sen: 5_000 });
-    expect(trail(sb, id)[0]!.field_changes).toEqual(expect.arrayContaining([
-      { field: 'tfInterestSen', from: null, to: 38_250 },
-      { field: 'tfFeeSen', from: null, to: 5_000 },
-    ]));
+    expect(row(sb, id)).toMatchObject({ tf_due_date: '2027-01-13', tf_interest_sen: 38_250 });
+    expect(row(sb, id)).not.toHaveProperty('tf_fee_sen');
+    expect(trail(sb, id)[0]!.field_changes).toEqual(expect.arrayContaining([{ field: 'tfInterestSen', from: null, to: 38_250 }]));
+    expect(trail(sb, id)[0]!.field_changes.map((f: { field: string }) => f.field)).not.toContain('tfFeeSen');
   });
 
   test('without a due date, below zero or part of a sen, refused and nothing is saved', async () => {
     const sb = world();
     const fin = as(sb, FINANCE);
-    expect((await fin('/payment-vouchers', 'POST', newVoucher({ tfInterestSen: 38_250 }))).body).toMatchObject({ error: 'tf_extra_without_due' });
-    expect((await fin('/payment-vouchers', 'POST', newVoucher({ tfDueDate: '2027-01-13', tfFeeSen: -100 }))).body).toMatchObject({ error: 'tf_extra_invalid' });
-    expect((await fin('/payment-vouchers', 'POST', newVoucher({ tfDueDate: '2027-01-13', tfInterestSen: 12.5 }))).body).toMatchObject({ error: 'tf_extra_invalid' });
+    expect((await fin('/payment-vouchers', 'POST', newVoucher({ tfInterestSen: 38_250 }))).body).toMatchObject({ error: 'tf_interest_without_due' });
+    expect((await fin('/payment-vouchers', 'POST', newVoucher({ tfDueDate: '2027-01-13', tfInterestSen: -100 }))).body).toMatchObject({ error: 'tf_interest_invalid' });
+    expect((await fin('/payment-vouchers', 'POST', newVoucher({ tfDueDate: '2027-01-13', tfInterestSen: 12.5 }))).body).toMatchObject({ error: 'tf_interest_invalid' });
     expect(sb.tables.payment_vouchers).toHaveLength(4);
   });
 });
@@ -187,41 +187,41 @@ describe('PATCH /payment-vouchers/:id/tf-due', () => {
     expect(sb.tables.entity_audit_log).toEqual([]);
   });
 
-  test('the pencil sets interest and fee with the date, changes one, and clearing the date clears both, each on the trail', async () => {
+  test('the pencil sets the interest with the date, changes it, and clearing the date clears it, each on the trail', async () => {
     const sb = world();
     const fin = as(sb, FINANCE);
-    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: '2026-12-29', tfInterestSen: 38_250, tfFeeSen: null })).status).toBe(200);
-    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: '2026-12-29', tf_interest_sen: 38_250, tf_fee_sen: null });
-    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: '2026-12-29', tfInterestSen: 38_250, tfFeeSen: 5_000 })).status).toBe(200);
-    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: null, tfInterestSen: null, tfFeeSen: null })).status).toBe(200);
-    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: null, tf_interest_sen: null, tf_fee_sen: null });
+    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: '2026-12-29', tfInterestSen: 38_250 })).status).toBe(200);
+    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: '2026-12-29', tf_interest_sen: 38_250 });
+    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: '2026-12-29', tfInterestSen: 41_000, tfFeeSen: 5_000 })).status).toBe(200);
+    expect(row(sb, 'pv-posted')).not.toHaveProperty('tf_fee_sen');
+    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: null, tfInterestSen: null })).status).toBe(200);
+    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: null, tf_interest_sen: null });
     expect(trail(sb, 'pv-posted').map((a) => a.field_changes)).toEqual([
       [{ field: 'tfDueDate', from: null, to: '2026-12-29' }, { field: 'tfInterestSen', from: null, to: 38_250 }],
-      [{ field: 'tfFeeSen', from: null, to: 5_000 }],
+      [{ field: 'tfInterestSen', from: 38_250, to: 41_000 }],
       [
         { field: 'tfDueDate', from: '2026-12-29', to: null },
-        { field: 'tfInterestSen', from: 38_250, to: null },
-        { field: 'tfFeeSen', from: 5_000, to: null },
+        { field: 'tfInterestSen', from: 41_000, to: null },
       ],
     ]);
   });
 
-  test('an amount left out keeps its value; a cleared date clears the amounts even when left out', async () => {
+  test('interest left out keeps its value; a cleared date clears it even when left out', async () => {
     const sb = world();
-    Object.assign(row(sb, 'pv-posted'), { tf_due_date: '2026-12-29', tf_interest_sen: 38_250, tf_fee_sen: 5_000 });
+    Object.assign(row(sb, 'pv-posted'), { tf_due_date: '2026-12-29', tf_interest_sen: 38_250 });
     const fin = as(sb, FINANCE);
     expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: '2027-01-08' })).status).toBe(200);
-    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: '2027-01-08', tf_interest_sen: 38_250, tf_fee_sen: 5_000 });
+    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: '2027-01-08', tf_interest_sen: 38_250 });
     expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: null })).status).toBe(200);
-    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: null, tf_interest_sen: null, tf_fee_sen: null });
+    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: null, tf_interest_sen: null });
   });
 
   test('interest without a date, or below zero, is refused and nothing changes', async () => {
     const sb = world();
     const fin = as(sb, FINANCE);
-    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: null, tfInterestSen: 38_250 })).body).toMatchObject({ error: 'tf_extra_without_due' });
-    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: '2026-12-29', tfFeeSen: -1 })).body).toMatchObject({ error: 'tf_extra_invalid' });
-    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: null, tf_interest_sen: null, tf_fee_sen: null });
+    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: null, tfInterestSen: 38_250 })).body).toMatchObject({ error: 'tf_interest_without_due' });
+    expect((await fin('/payment-vouchers/pv-posted/tf-due', 'PATCH', { tfDueDate: '2026-12-29', tfInterestSen: -1 })).body).toMatchObject({ error: 'tf_interest_invalid' });
+    expect(row(sb, 'pv-posted')).toMatchObject({ tf_due_date: null, tf_interest_sen: null });
     expect(sb.tables.entity_audit_log).toEqual([]);
   });
 
@@ -233,13 +233,15 @@ describe('PATCH /payment-vouchers/:id/tf-due', () => {
   });
 });
 
-describe('parseTfExtras', () => {
+describe('parseTfInterest', () => {
   test('empty is not typed, zero is typed, text digits are read; only beside a date', () => {
-    expect(parseTfExtras(undefined, '', '2026-12-29')).toEqual({ ok: true, interestSen: null, feeSen: null });
-    expect(parseTfExtras(0, '5000', '2026-12-29')).toEqual({ ok: true, interestSen: 0, feeSen: 5_000 });
-    expect(parseTfExtras(null, null, null)).toEqual({ ok: true, interestSen: null, feeSen: null });
-    expect(parseTfExtras(0, null, null)).toMatchObject({ ok: false, error: 'tf_extra_without_due' });
-    expect(parseTfExtras('abc', null, '2026-12-29')).toMatchObject({ ok: false, error: 'tf_extra_invalid' });
+    expect(parseTfInterest(undefined, '2026-12-29')).toEqual({ ok: true, interestSen: null });
+    expect(parseTfInterest('', '2026-12-29')).toEqual({ ok: true, interestSen: null });
+    expect(parseTfInterest(0, '2026-12-29')).toEqual({ ok: true, interestSen: 0 });
+    expect(parseTfInterest('5000', '2026-12-29')).toEqual({ ok: true, interestSen: 5_000 });
+    expect(parseTfInterest(null, null)).toEqual({ ok: true, interestSen: null });
+    expect(parseTfInterest(0, null)).toMatchObject({ ok: false, error: 'tf_interest_without_due' });
+    expect(parseTfInterest('abc', '2026-12-29')).toMatchObject({ ok: false, error: 'tf_interest_invalid' });
   });
 });
 

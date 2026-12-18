@@ -45,9 +45,9 @@ export function tfDueTag(d: DailyBankTfDue): { label: string; tone: 'overdue' | 
 
 const typedSen = (sen: number | null): string => (sen === null ? 'not typed' : fmtSen(sen));
 
-/** A line's three parts, as the bank takes them on the day (owner 2026-12-18: 会有手续费和利息). */
+/** A line's two parts, as the bank takes them on the day (owner 2026-12-18: 重要的是利息罢了). */
 export const tfDueParts = (d: DailyBankTfDue): string =>
-  `Principal ${fmtSen(d.amountSen)} · Interest ${typedSen(d.interestSen)} · Fee ${typedSen(d.feeSen)}`;
+  `Principal ${fmtSen(d.amountSen)} · Interest ${typedSen(d.interestSen)}`;
 
 const tfDueTotal = (b: DailyBankBoard): number => b.tfDueSen ?? (b.tfDues ?? []).reduce((n, d) => n + d.repaySen, 0);
 
@@ -89,7 +89,7 @@ function TfDueCard({ board }: { board: DailyBankBoard }) {
           </div>
         );
       })}
-      {dues.length > 0 && <div className={styles.muted}>Shown only, taken off no bank. Each amount is what the bank takes on the day: principal + interest + fee, as typed on the payment. A line leaves once its repayment voucher is made (a payment voucher debiting the principal to the trade finance account).</div>}
+      {dues.length > 0 && <div className={styles.muted}>Shown only, taken off no bank. Each amount is what the bank takes on the day: principal + interest, as typed on the payment. A line leaves once its repayment voucher is made (a payment voucher debiting the principal to the trade finance account).</div>}
     </section>
   );
 }

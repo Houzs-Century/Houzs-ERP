@@ -212,7 +212,7 @@ const TF_TONE = { overdue: styles.tfOverdue, today: styles.tfToday, upcoming: ''
 /**
  * The cash book's trade finance still to repay, under its closing (owner 2026-12-18: 这里我要看到未来tf的还款, like
  * Finance's own list of upcoming payments): the Board's list, each line at what the bank takes on the day
- * (principal + interest + fee; the parts on hover), overdue and due-this-day marked, then the total.
+ * (principal + interest; the parts on hover), overdue and due-this-day marked, then the total.
  * Shown only: the closing does not move.
  */
 export function CashbookTfRepayments({ board }: { board: DailyBankBoard }) {

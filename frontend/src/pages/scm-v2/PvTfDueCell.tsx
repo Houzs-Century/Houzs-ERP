@@ -1,9 +1,9 @@
 // ----------------------------------------------------------------------------
 // PvTfDueCell — a payment's trade finance due date on its details (owner
 // 2026-12-17: 用 Trade Finance 还 Supplier 的情况下，我需要做 Payment 的时候可以放
-// Due Date，然后它也会 reflect 在我的 Daily Bank 那边), with the interest and fee
-// the bank takes with the principal on that day, typed from its notice (owner
-// 2026-12-18: 会有手续费和利息; his pick 照银行单打). Not money moved, so approval
+// Due Date，然后它也会 reflect 在我的 Daily Bank 那边), with the interest the bank
+// takes with the principal on that day, typed from its notice (owner 2026-12-18:
+// 照银行单打; 重要的是利息罢了 — the bank's charge has its own box). Not money moved, so approval
 // does not lock it: Finance sets, changes or clears it at any stage but
 // cancelled (PATCH /payment-vouchers/:id/tf-due), and Daily Bank lists the
 // repayment until a voucher repays it.
@@ -24,20 +24,18 @@ const MONEY = { width: 110, padding: '4px 6px', border: '1px solid var(--hz-c-bo
 
 const typed = (sen: number | null): string => (sen === null ? '—' : fmtSen(sen));
 
-type Saved = { tfDueDate: string | null; tfInterestSen: number | null; tfFeeSen: number | null };
+type Saved = { tfDueDate: string | null; tfInterestSen: number | null };
 
-export function PvTfDueCell({ pvId, dueDate, interestSen, feeSen, voucherDate, canChange }: {
+export function PvTfDueCell({ pvId, dueDate, interestSen, voucherDate, canChange }: {
   pvId: string;
   dueDate: string | null;
   interestSen: number | null;
-  feeSen: number | null;
   voucherDate: string | null;
   canChange: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [draftInterest, setDraftInterest] = useState<number | null>(null);
-  const [draftFee, setDraftFee] = useState<number | null>(null);
   const setTfDue = useSetPvTfDue();
   const notify = useNotify();
 
@@ -58,21 +56,19 @@ export function PvTfDueCell({ pvId, dueDate, interestSen, feeSen, voucherDate, c
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 6 }}>
           <span style={{ color: 'var(--fg-muted)' }}>Interest</span>
           <MoneyInput bare allowBlank valueSen={draftInterest} onCommit={setDraftInterest} aria-label="Trade finance interest" style={MONEY} disabled={setTfDue.isPending} />
-          <span style={{ color: 'var(--fg-muted)' }}>Fee</span>
-          <MoneyInput bare allowBlank valueSen={draftFee} onCommit={setDraftFee} aria-label="Trade finance fee" style={MONEY} disabled={setTfDue.isPending} />
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 6 }}>
           <Button variant="primary" size="sm" disabled={setTfDue.isPending || draft === ''}
-            onClick={() => save({ tfDueDate: draft, tfInterestSen: draftInterest, tfFeeSen: draftFee })}>
+            onClick={() => save({ tfDueDate: draft, tfInterestSen: draftInterest })}>
             {setTfDue.isPending ? 'Saving...' : 'Save'}
           </Button>
           {dueDate && (
-            <Button variant="ghost" size="sm" disabled={setTfDue.isPending} onClick={() => save({ tfDueDate: null, tfInterestSen: null, tfFeeSen: null })}>Clear</Button>
+            <Button variant="ghost" size="sm" disabled={setTfDue.isPending} onClick={() => save({ tfDueDate: null, tfInterestSen: null })}>Clear</Button>
           )}
           <Button variant="ghost" size="sm" disabled={setTfDue.isPending} onClick={() => setEditing(false)}>Cancel</Button>
         </div>
         <div style={NOTE}>
-          Only when this payment was made with trade finance. Interest and fee: what the bank takes with the principal on the due date, as on its notice; leave blank until known. Daily Bank lists the total to repay, and voucher makers are reminded on the day.
+          Only when this payment was made with trade finance. Interest: what the bank takes with the principal on the due date, as on its notice; leave blank until known. Daily Bank lists the total to repay, and voucher makers are reminded on the day.
         </div>
       </div>
     );
@@ -83,15 +79,15 @@ export function PvTfDueCell({ pvId, dueDate, interestSen, feeSen, voucherDate, c
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
         <span style={{ color: dueDate ? 'var(--fg)' : 'var(--fg-muted)' }}>{dueDate ? fmtDateOrDash(dueDate) : '—'}</span>
         {canChange && (
-          <button type="button" onClick={() => { setDraft(dueDate ?? ''); setDraftInterest(interestSen); setDraftFee(feeSen); setEditing(true); }}
-            title={dueDate ? 'Change or clear the trade finance due date, interest and fee' : 'Set the trade finance due date'}
+          <button type="button" onClick={() => { setDraft(dueDate ?? ''); setDraftInterest(interestSen); setEditing(true); }}
+            title={dueDate ? 'Change or clear the trade finance due date and interest' : 'Set the trade finance due date'}
             aria-label={dueDate ? 'Change the trade finance due date' : 'Set the trade finance due date'}
             style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--c-orange)', padding: 2, display: 'inline-flex' }}>
             <Pencil size={12} strokeWidth={1.75} />
           </button>
         )}
       </div>
-      {dueDate && <div style={NOTE}>Interest {typed(interestSen)} · Fee {typed(feeSen)}</div>}
+      {dueDate && <div style={NOTE}>Interest {typed(interestSen)}</div>}
     </div>
   );
 }
