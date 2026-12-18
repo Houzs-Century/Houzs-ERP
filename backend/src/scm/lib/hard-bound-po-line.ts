@@ -77,8 +77,8 @@ export function firstSoLinkCategoryMismatch(
   return null;
 }
 
-const bound = (companyId: number | null, line: { item_group: string | null; item_code: string | null }) =>
-  isBoundLineForCompany(companyId, line.item_group, line.item_code);
+const bound = (companyId: number | null, line: { item_group: string | null; item_code: string | null }, c2OrderBound: boolean | null) =>
+  isBoundLineForCompany(companyId, line.item_group, line.item_code, c2OrderBound);
 
 /**
  * Refuse clearing the link on a company-1 bound purchase line. Re-pointing it at
@@ -91,8 +91,9 @@ export function hardBoundUnlinkRefusal(
   line: { item_group: string | null; item_code: string | null },
   prevSoItemId: string | null,
   nextSoItemId: string | null,
+  prevC2OrderBound: boolean | null,
 ): { error: 'hard_bound_unlink_refused'; message: string } | null {
-  if (!prevSoItemId || nextSoItemId || !bound(companyId, line)) return null;
+  if (!prevSoItemId || nextSoItemId || !bound(companyId, line, prevC2OrderBound)) return null;
   return {
     error: 'hard_bound_unlink_refused',
     message: 'This line is ordered for a customer\'s sales order and would count for no order unlinked. Pick the sales order line it is for, or remove the line.',
@@ -104,8 +105,9 @@ export function hardBoundUnlinkRefusal(
 export function hardBoundSplitRefusal(
   companyId: number | null,
   line: { item_group: string | null; item_code: string | null },
+  c2OrderBound: boolean | null,
 ): { error: 'hard_bound_line_not_splittable'; message: string } | null {
-  if (!bound(companyId, line)) return null;
+  if (!bound(companyId, line, c2OrderBound)) return null;
   return {
     error: 'hard_bound_line_not_splittable',
     message: 'A sofa, bedframe or Sofa Accessory line is bought for one sales order line and cannot be split. Add a line for each order instead.',

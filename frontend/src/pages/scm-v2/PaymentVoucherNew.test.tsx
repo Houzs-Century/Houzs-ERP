@@ -7,7 +7,7 @@
    The server-side halves (money-account refusal, the roles window) are
    backend/src/scm/routes/accountRoles.test.ts. */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -963,5 +963,37 @@ describe('the Customer Refund (?type=refund, §14)', () => {
     expect(payload.notes).toBe('Customer want cancel this bill');
     expect(payload).toMatchObject({ payToBankName: 'Maybank', payToAccountNo: '5123 4567 8901', payToAccountName: 'NG WAN JUN' });
     requestDetail = undefined; refundSource = undefined;
+  });
+});
+
+/* Owner 2026-12-17 (我需要做 Payment 的时候可以放 Due Date): the day the bank is repaid
+   when the payment was made with trade finance; the server's rules are
+   backend/tests/pvTfDueDate.test.ts. */
+describe('the trade finance due date', () => {
+  test('a typed day goes with the save; none typed, none sent; a refund has no such field', async () => {
+    mutateAsync.mockClear();
+    draw('/scm/payment-vouchers/new?type=ap');
+    fireEvent.focus(screen.getByLabelText(/Supplier \*/));
+    fireEvent.mouseDown(screen.getByText('S001 · Foshan Chairs'));
+    fireEvent.click(screen.getByLabelText('Pay 2990-PI-2609-001 in full'));
+    fireEvent.change(screen.getByLabelText('Trade finance due date'), { target: { value: '2027/01/13' } });
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0]![0].tfDueDate).toBe('2027-01-13');
+
+    cleanup();
+    mutateAsync.mockClear();
+    draw('/scm/payment-vouchers/new?type=ap');
+    fireEvent.focus(screen.getByLabelText(/Supplier \*/));
+    fireEvent.mouseDown(screen.getByText('S001 · Foshan Chairs'));
+    fireEvent.click(screen.getByLabelText('Pay 2990-PI-2609-001 in full'));
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect('tfDueDate' in mutateAsync.mock.calls[0]![0]).toBe(false);
+
+    cleanup();
+    draw('/scm/payment-vouchers/new?type=refund');
+    expect(screen.getByText('New customer refund')).toBeTruthy();
+    expect(screen.queryByLabelText('Trade finance due date')).toBeNull();
   });
 });

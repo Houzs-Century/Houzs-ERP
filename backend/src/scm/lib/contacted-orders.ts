@@ -1,12 +1,60 @@
-import { HARD_BOUND_COMPANY_ID } from './binding-mode';
+import { DELIVERY_DATE_JUMP_DAYS, stockClaimKey, type StockClaimOrder } from '../shared';
 
 const NOT_YET_CONTACTED = new Set(['To Send Delivery Date', 'Not Sent (D)', 'Not Sent (A)', 'Invalid Data']);
 
-/** Owner 2026-12-04: goods go by delivery date, except a Houzs order whose
- *  customer Delivery Planning has already messaged (its Delivery Status has
- *  moved past "To Send Delivery Date") keeps the units it holds. */
-export function customerContacted(companyId: number | null, deliveryMessageStatus: string | null): boolean {
-  if (companyId !== HARD_BOUND_COMPANY_ID) return false;
+function dayOf(v: string | Date | null | undefined): string | null {
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  const s = (v ?? '').trim();
+  return s.length >= 10 ? s.slice(0, 10) : null;
+}
+
+function minusDays(day: string, n: number): string {
+  const t = Date.parse(`${day}T00:00:00Z`) - n * 86_400_000;
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+/** True when Delivery Planning has messaged the order's customer (its Delivery
+ *  Status has moved past "To Send Delivery Date"). Both companies (owner
+ *  2026-12-17); an order with no resolved company is never held. */
+export function customerMessaged(companyId: number | null, deliveryMessageStatus: string | null): boolean {
+  if (companyId == null) return false;
   const s = (deliveryMessageStatus ?? '').trim();
   return s !== '' && !NOT_YET_CONTACTED.has(s);
+}
+
+/** The date an order queues by: its Delivery Date, else its Sales Exemption
+ *  (else the customer delivery date), as `stockClaimKey` ranks it. */
+export function queueDateOf(o: StockClaimOrder | null | undefined): string | null {
+  if (!o) return null;
+  return dayOf(o.amended_delivery_date) ?? dayOf(o.sales_exemption_expiry) ?? dayOf(o.customer_delivery_date);
+}
+
+/** Owner 2026-12-04, narrowed 2026-12-17: a messaged order keeps the
+ *  units it holds outright once its queue date is inside the 5-day window. */
+export function contactedHoldsStock(
+  companyId: number | null,
+  deliveryMessageStatus: string | null,
+  queueDate: string | null,
+  jumpUntil: string,
+): boolean {
+  if (!customerMessaged(companyId, deliveryMessageStatus)) return false;
+  return queueDate !== null && queueDate <= jumpUntil;
+}
+
+/** Owner 2026-12-17: a messaged order dated D, still outside the 5-day
+ *  window, ranks at D minus 5 days, ahead of every order on that day. Only an
+ *  order due before then (it ships before D enters the window) may take its
+ *  units; one due between D-5 and D may not, so the units never swing back. */
+export function contactedClaimKey(
+  companyId: number | null,
+  o: StockClaimOrder & { delivery_message_status?: string | null },
+  jumpUntil: string,
+  onDraftDo: boolean,
+): string | null {
+  const base = stockClaimKey(o, jumpUntil, onDraftDo);
+  if (onDraftDo || !customerMessaged(companyId, o.delivery_message_status ?? null)) return base;
+  const d = queueDateOf(o);
+  if (d === null || d <= jumpUntil) return base;
+  const from = minusDays(d, DELIVERY_DATE_JUMP_DAYS);
+  return `${from <= jumpUntil ? 1 : 2}|${from}|0000-00-00`;
 }

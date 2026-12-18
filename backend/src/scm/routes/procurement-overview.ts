@@ -421,7 +421,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   }
   let houzs: HouzsDeadInput | null = null;
   if (activeCompanyId(ctx) === HARD_BOUND_COMPANY_ID) {
-    const bound = (code: string) => isBoundLineForCompany(HARD_BOUND_COMPANY_ID, (prodCat.get(code) ?? '').toLowerCase(), code);
+    const bound = (code: string) => isBoundLineForCompany(HARD_BOUND_COMPANY_ID, (prodCat.get(code) ?? '').toLowerCase(), code, null);
     const boundLots = (lots.data ?? []).filter((l) => bound(String(l.item_code)));
     const damaged = await once('damagedDs', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('dead_stock_tags').select('ds_no').eq('status', 'ACTIVE').eq('condition', 'DAMAGED'), ctx).order('ds_no').range(f, t)));
     if (damaged.error) return fail('damaged DS numbers', damaged.error);

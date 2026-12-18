@@ -133,6 +133,7 @@ import { deliveryDateSweep } from "./scm/lib/autocount-delivery-date-sweep";
 import { refreshAllMrpSnapshots } from "./scm/lib/mrp-snapshot";
 import { planningRefreshDue } from "./scm/lib/cron-cadence";
 import { deliverDueShippedOrders } from "./scm/lib/deliver-due-shipped";
+import { runTfDueReminders } from "./scm/lib/tf-due-reminder";
 import { sweepDeliveryInvoices } from "./scm/lib/delivery-invoice-run";
 import { sweepReturnCredits } from "./scm/lib/return-auto-credit";
 import { refreshProcurementOverviewSnapshots } from "./scm/routes/procurement-overview";
@@ -971,6 +972,20 @@ export default {
             .catch((e) => console.error("[cron ac-snapshot]", e))
         );
       }
+      // Trade finance repayments due today or overdue (owner 2026-12-17: 日期到的时候会跳提醒，
+      // 要去做 PV): one bell note per company to whoever makes payment vouchers.
+      ctx.waitUntil(
+        track("tf-due-reminders", async () => {
+          const sb = getSupabaseService(env);
+          const { data, error } = await sb.schema("public").from("companies").select("id");
+          if (error) throw new Error(`companies: ${error.message}`);
+          const ids = (data as Array<{ id: number }>).map((r) => Number(r.id));
+          const outcomes = await runTfDueReminders(env, sb, ids, todayMyt());
+          console.log(`[cron tf-due-reminders] ${outcomes.map((o) => `company ${o.companyId}: ${o.due} due, ${o.recipients} told`).join("; ") || "no company"}`);
+          const failed = outcomes.filter((o) => o.error !== null);
+          if (failed.length > 0) throw new Error(failed.map((o) => `company ${o.companyId}: ${o.error}`).join("; "));
+        }).catch((e) => console.error("[cron tf-due-reminders]", e)),
+      );
       ctx.waitUntil(
         track("assr-digest", () => runAssrDailyDigest(env))
           .then((r) => console.log(`[cron assr-digest] sent=${r.recipients} cases=${r.cases}`))

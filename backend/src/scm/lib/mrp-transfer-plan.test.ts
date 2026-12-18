@@ -161,10 +161,10 @@ describe('Proceed PO deduction (owner 3A)', () => {
   });
 });
 
-describe('2990 (company 2) is untouched', () => {
-  it('only company 1 has transfer suggestions', () => {
+describe('transfer suggestions, both companies (owner 2026-12-17)', () => {
+  it('Houzs and 2990 have transfer suggestions; an unresolved company has none', () => {
     expect(transferSuggestionsEnabled(1)).toBe(true);
-    expect(transferSuggestionsEnabled(2)).toBe(false);
+    expect(transferSuggestionsEnabled(2)).toBe(true);
     expect(transferSuggestionsEnabled(null)).toBe(false);
     expect(transferSuggestionsEnabled(undefined)).toBe(false);
   });

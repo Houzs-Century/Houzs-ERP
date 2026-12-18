@@ -23,6 +23,11 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   money is for); the bank it pays into has its own `pay_to_bank_name/_account_no/_account_name`,
   filled from the supplier or the payment request, editable until Checked (`pvCanEdit`). A voucher
   made before them reads its request's bank, else its supplier's (`payment-vouchers-describe.ts`).
+- **Trade finance due date** (`tf_due_date`, owner 2026-12-17): optional on any voucher but a refund,
+  never before the voucher date. Typed on the new voucher, or set/changed/cleared on its details at any
+  stage but cancelled (`PATCH /:id/tf-due`, `scm.payment_voucher.write`; not money, so approval does not
+  lock it), on the trail. Daily Bank lists the repayment and a 10:00 MYT bell reminds the voucher makers
+  (accounting.md, Daily Bank).
 - **Payment listing** (`/scm/payment-listing`, `GET /payment-vouchers/listing?from=&to=&stages=`): by
   default Prepared + Checked dated up to today, oldest first, whole (paged); Purpose = the payment
   requests by number and purpose, else the lines; payee and Pay from narrow it on the page.

@@ -32,7 +32,7 @@
 import { isBoundLineForCompany } from './so-stock-allocation';
 import { loadLinkedPoQty } from './hard-bound-batch-binding';
 
-type BoundCandidate = { id: string; item_group: string | null; item_code: string | null };
+type BoundCandidate = { id: string; item_group: string | null; item_code: string | null; c2_order_bound: boolean | null };
 
 /**
  * `soItemId -> units live purchase orders hold`, for the bound lines among
@@ -57,9 +57,9 @@ export async function loadBoundOrderedQty(
 
 /** Does every convert — MRP-origin included — cap this line? The company's
  *  bound lines only (isBoundLineForCompany: company 1's bound groups, 2990's
- *  dining); everything else keeps the pooled model's caps unchanged. */
+ *  dining, and bedframe / sofa on an order created from 2026-12-17); everything else keeps the pooled model's caps unchanged. */
 export function isBoundForCompany(companyId: number | null, row: Omit<BoundCandidate, 'id'>): boolean {
-  return isBoundLineForCompany(companyId, row.item_group, row.item_code);
+  return isBoundLineForCompany(companyId, row.item_group, row.item_code, row.c2_order_bound);
 }
 
 /** The pick count a cap should use: the recorded `po_qty_picked`, raised to

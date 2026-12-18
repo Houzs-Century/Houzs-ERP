@@ -15,12 +15,12 @@
  *  12. own PO goods received but gone do not keep the line waiting (1A);
  *  13. a qty cut or a variant change frees own-PO goods (2A).
  */
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   bindHardBoundBatches, classifyPoBatches, freeBatchKey, freeCapLeft, linkedPoSupply, linkedPoUnitsToArrive, ownPoVariantMismatch,
   type BatchOwner, type BindLine, type BatchLot, type LinkedPoRow, type ReceivedPoLine,
 } from './hard-bound-batch-binding';
-import { customerContacted } from './contacted-orders';
+import { contactedClaimKey, contactedHoldsStock, queueDateOf } from './contacted-orders';
 import { bindHouzsSofaSets, type SofaSetBindLine, type SofaSetBindSet } from './houzs-sofa-set-binding';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 import { computeMrp } from '../routes/mrp';
@@ -97,14 +97,39 @@ describe('2a. a contacted Houzs order keeps its goods (owner 2026-12-04)', () =>
     expect(out.get('held')?.qtyReady).toBe(1);
     expect(out.get('older')?.qtyReady).toBe(0);
   });
-  test('customerContacted: past "To Send Delivery Date" on a Houzs order only', () => {
-    expect(customerContacted(1, 'Done Send')).toBe(true);
-    expect(customerContacted(1, 'To Send Driver Info')).toBe(true);
-    expect(customerContacted(1, 'To Send Delivery Date')).toBe(false);
-    expect(customerContacted(1, 'Not Sent (D)')).toBe(false);
-    expect(customerContacted(1, null)).toBe(false);
-    expect(customerContacted(1, '  ')).toBe(false);
-    expect(customerContacted(2, 'Done Send')).toBe(false);
+  test('contactedHoldsStock: a messaged order holds only inside the 5-day window, both companies (owner 2026-12-17)', () => {
+    const J = '2026-12-22';
+    expect(contactedHoldsStock(1, 'Done Send', '2026-12-21', J)).toBe(true);
+    expect(contactedHoldsStock(1, 'To Send Driver Info', '2026-12-22', J)).toBe(true);
+    expect(contactedHoldsStock(1, 'Done Scheduling', '2027-01-02', J)).toBe(false);
+    expect(contactedHoldsStock(1, 'Done Scheduling', null, J)).toBe(false);
+    expect(contactedHoldsStock(1, 'To Send Delivery Date', '2026-12-20', J)).toBe(false);
+    expect(contactedHoldsStock(1, 'Not Sent (D)', '2026-12-20', J)).toBe(false);
+    expect(contactedHoldsStock(1, null, '2026-12-20', J)).toBe(false);
+    expect(contactedHoldsStock(1, '  ', '2026-12-20', J)).toBe(false);
+    expect(contactedHoldsStock(2, 'Done Send', '2026-12-20', J)).toBe(true);
+    expect(contactedHoldsStock(2, 'Done Scheduling', '2027-01-02', J)).toBe(false);
+    expect(contactedHoldsStock(2, 'To Send Delivery Date', '2026-12-20', J)).toBe(false);
+    expect(contactedHoldsStock(null, 'Done Send', '2026-12-20', J)).toBe(false);
+  });
+
+  test('contactedClaimKey: a messaged order outside the window ranks at its date minus 5 days, first on that day', () => {
+    const J = '2026-12-22';
+    const held = { amended_delivery_date: '2027-01-02', sales_exemption_expiry: '2026-12-03', processing_date: '2026-11-03', delivery_message_status: 'Done Scheduling' };
+    expect(contactedClaimKey(1, held, J, false)).toBe('2|2026-12-28|0000-00-00');
+    expect(contactedClaimKey(1, { ...held, amended_delivery_date: '2026-12-26' }, J, false)).toBe('1|2026-12-21|0000-00-00');
+    expect(contactedClaimKey(1, { ...held, amended_delivery_date: '2026-12-21' }, J, false)).toBe('1|2026-12-21|2026-11-03');
+    expect(contactedClaimKey(1, { ...held, delivery_message_status: 'To Send Delivery Date' }, J, false)).toBe('2|2027-01-02|2026-11-03');
+    expect(contactedClaimKey(2, held, J, false)).toBe('2|2026-12-28|0000-00-00');
+    expect(contactedClaimKey(null, held, J, false)).toBe('2|2027-01-02|2026-11-03');
+    expect(contactedClaimKey(1, held, J, true)).toBe('0|2027-01-02|2026-11-03');
+  });
+
+  test('queueDateOf: Delivery Date, else Sales Exemption, else customer delivery date', () => {
+    expect(queueDateOf({ amended_delivery_date: '2027-01-02', sales_exemption_expiry: '2026-12-03', customer_delivery_date: '2026-12-01' })).toBe('2027-01-02');
+    expect(queueDateOf({ amended_delivery_date: null, sales_exemption_expiry: '2026-12-03', customer_delivery_date: '2026-12-01' })).toBe('2026-12-03');
+    expect(queueDateOf({ amended_delivery_date: null, sales_exemption_expiry: null, customer_delivery_date: '2026-12-01' })).toBe('2026-12-01');
+    expect(queueDateOf(null)).toBe(null);
   });
 });
 
@@ -279,13 +304,13 @@ describe('2b. by date in the pooled walk (2990 as before #6194)', () => {
 });
 
 const SOFT = 'SOFT MATT (Q)';
-const softWorld = (orders: Row[], lines: Row[], qty: number) => {
-  const sb = sharedWorld(1, {
+const softWorld = (orders: Row[], lines: Row[], qty: number, co = 1) => {
+  const sb = sharedWorld(co, {
     orders,
     lines: lines.map((l) => ({ ...l, item_code: SOFT, description: SOFT, item_group: 'mattress', variants: null })),
-    balances: [{ warehouse_id: 'WH', item_code: SOFT, variant_key: '', qty, company_id: 1 }],
+    balances: [{ warehouse_id: 'WH', item_code: SOFT, variant_key: '', qty, company_id: co }],
   });
-  sb.tables['mfg_products'].push({ id: 'p2', code: SOFT, name: SOFT, category: 'MATTRESS', company_id: 1 });
+  sb.tables['mfg_products'].push({ id: 'p2', code: SOFT, name: SOFT, category: 'MATTRESS', company_id: co });
   return sb;
 };
 
@@ -305,19 +330,78 @@ describe('2c. MRP and the allocator rank pooled lines on the same date (HC-SO-00
     expect(planned('line-held').shortageQty).toBe(1);
   });
 
-  test('company 1: once Delivery Planning messaged the customer, the READY line keeps its unit in both engines', async () => {
-    const held = { ...so('SO-HELD', '2026-12-20', 1), delivery_message_status: 'Done Send' };
-    const older = so('SO-OLDER', '2026-11-01', 1);
-    const sb = softWorld([held, older], [soLine('line-held', held, {}, 'READY'), soLine('line-older', older, {})], 1);
-    const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
-    await recomputeSoStockAllocation(sb);
-    const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
-    expect(byId('line-held').stock_status).toBe('READY');
-    expect(byId('line-older').stock_status).toBe('PENDING');
-    const planned = (id: string) => mrp.skus.flatMap((x) => x.lines).find((l) => l.soItemId === id)!;
-    expect(planned('line-held').stockQty).toBe(1);
-    expect(planned('line-older').stockQty).toBe(0);
-    expect(planned('line-older').shortageQty).toBe(1);
+  test('company 1: a messaged order inside the 5-day window keeps its unit in both engines', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-12-17T04:00:00Z'));
+    try {
+      const held = { ...so('SO-HELD', '2026-12-20', 1), amended_delivery_date: '2026-12-20', delivery_message_status: 'Done Send' };
+      const older = so('SO-OLDER', '2026-11-01', 1);
+      const sb = softWorld([held, older], [soLine('line-held', held, {}, 'READY'), soLine('line-older', older, {})], 1);
+      const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+      await recomputeSoStockAllocation(sb);
+      const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+      expect(byId('line-held').stock_status).toBe('READY');
+      expect(byId('line-older').stock_status).toBe('PENDING');
+      const planned = (id: string) => mrp.skus.flatMap((x) => x.lines).find((l) => l.soItemId === id)!;
+      expect(planned('line-held').stockQty).toBe(1);
+      expect(planned('line-older').stockQty).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test('company 1: a messaged order dated past the 5-day window queues by its date, so an earlier order takes the unit (owner 2026-12-17, HC-SO-013307)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-12-17T04:00:00Z'));
+    try {
+      const held = { ...so('SO-HELD', '2026-12-03', 1), amended_delivery_date: '2027-01-02', sales_exemption_expiry: '2026-12-03', delivery_message_status: 'Done Scheduling' };
+      const earlier = { ...so('SO-EARLIER', '2026-12-21', 1), sales_exemption_expiry: '2026-12-21' };
+      const sb = softWorld([held, earlier], [soLine('line-held', held, {}, 'READY'), soLine('line-earlier', earlier, {})], 1);
+      const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+      await recomputeSoStockAllocation(sb);
+      const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+      expect(byId('line-earlier').stock_status).toBe('READY');
+      expect(byId('line-held').stock_status).toBe('PENDING');
+      const planned = (id: string) => mrp.skus.flatMap((x) => x.lines).find((l) => l.soItemId === id)!;
+      expect(planned('line-earlier').stockQty).toBe(1);
+      expect(planned('line-held').stockQty).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test('company 1: a messaged order dated 2027-01-02 keeps its unit against an order due 2026-12-29, inside its 5 days (owner 2026-12-17)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-12-17T04:00:00Z'));
+    try {
+      const held = { ...so('SO-HELD', '2026-12-03', 1), amended_delivery_date: '2027-01-02', sales_exemption_expiry: '2026-12-03', delivery_message_status: 'Done Scheduling' };
+      const earlier = { ...so('SO-EARLIER', '2026-12-29', 1), sales_exemption_expiry: '2026-12-29' };
+      const sb = softWorld([held, earlier], [soLine('line-held', held, {}, 'READY'), soLine('line-earlier', earlier, {})], 1);
+      const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 1, leadBuffers: NO_BUFFERS });
+      await recomputeSoStockAllocation(sb);
+      const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+      expect(byId('line-held').stock_status).toBe('READY');
+      expect(byId('line-earlier').stock_status).toBe('PENDING');
+      const planned = (id: string) => mrp.skus.flatMap((x) => x.lines).find((l) => l.soItemId === id)!;
+      expect(planned('line-held').stockQty).toBe(1);
+      expect(planned('line-earlier').stockQty).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test.each([
+    ['inside the 5-day window it keeps its unit from an older order', '2026-12-20', 'Done Send', '2026-11-01', 'held'],
+    ['dated 2027-01-02 it gives the unit to an order due 2026-12-21', '2027-01-02', 'Done Scheduling', '2026-12-21', 'other'],
+    ['dated 2027-01-02 it keeps the unit against an order due 2026-12-29', '2027-01-02', 'Done Scheduling', '2026-12-29', 'held'],
+    ['not messaged yet it queues by its date alone', '2027-01-02', 'To Send Delivery Date', '2026-12-29', 'other'],
+  ] as const)('company 2 (2990), a messaged order: %s, in both engines (owner 2026-12-17)', async (_name, heldDate, status, otherDate, winner) => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-12-17T04:00:00Z'));
+    try {
+      const held = { ...so('SO-HELD', '2026-12-03', 2), amended_delivery_date: heldDate, sales_exemption_expiry: '2026-12-03', delivery_message_status: status };
+      const other = { ...so('SO-OTHER', otherDate, 2), sales_exemption_expiry: otherDate };
+      const sb = softWorld([held, other], [soLine('line-held', held, {}, 'READY'), soLine('line-other', other, {})], 1, 2);
+      const mrp = await computeMrp(sb, { catFilter: null, whFilter: null, includeUndated: true, companyId: 2, leadBuffers: NO_BUFFERS });
+      await recomputeSoStockAllocation(sb);
+      const byId = (id: string) => sb.tables['mfg_sales_order_items'].find((l: Row) => l.id === id);
+      const planned = (id: string) => mrp.skus.flatMap((x) => x.lines).find((l) => l.soItemId === id)!;
+      const [win, lose] = winner === 'held' ? ['line-held', 'line-other'] : ['line-other', 'line-held'];
+      expect(byId(win).stock_status).toBe('READY');
+      expect(byId(lose).stock_status).toBe('PENDING');
+      expect(planned(win).stockQty).toBe(1);
+      expect(planned(lose).stockQty).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 
   test('company 1: "To Send Delivery Date" is not contacted yet, so the older order takes the unit', async () => {
@@ -495,7 +579,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
       sets: [set('new', [sl('a')])],
       lots: [sofaLot('HC-PO-OTHER', SOFA_A, 3)],
       freeCap: new Map(),
-      poBatches: new Set(['HC-PO-OTHER']),
+      poBatches: new Set(['HC-PO-OTHER']), freeNeedsDs: true,
     });
     expect(out.get('a')).toEqual({ qtyReady: 0, batchNo: null, via: null });
   });
@@ -504,7 +588,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
     const out = bindHouzsSofaSets({
       sets: [set('blank', [sl('a', { variantKey: '' })])],
       lots: [sofaLot('FREE-1', SOFA_A, 1, { variantKey: '' })],
-      freeCap: new Map(), poBatches: new Set(),
+      freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
     });
     expect(out.get('a')?.qtyReady).toBe(0);
   });
@@ -514,7 +598,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
       sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],
       lots: [sofaLot('DS-SET:STK', SOFA_A, 1), sofaLot('DS-SET:STK', SOFA_B, 1)],
       freeCap: new Map([[freeBatchKey('DS-SET:STK', SOFA_A), 1], [freeBatchKey('DS-SET:STK', SOFA_B), 1]]),
-      poBatches: new Set(['DS-SET:STK']),
+      poBatches: new Set(['DS-SET:STK']), freeNeedsDs: true,
     });
     expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'DS-SET:STK', via: 'free' });
     expect(out.get('b')).toEqual({ qtyReady: 1, batchNo: 'DS-SET:STK', via: 'free' });
@@ -525,7 +609,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
       const out = bindHouzsSofaSets({
         sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],
         lots: [sofaLot(docBatch, SOFA_A, 1), sofaLot(docBatch, SOFA_B, 1)],
-        freeCap: new Map(), poBatches: new Set(),
+        freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
       });
       expect(out.get('a')).toEqual({ qtyReady: 0, batchNo: null, via: null });
       expect(out.get('b')).toEqual({ qtyReady: 0, batchNo: null, via: null });
@@ -536,7 +620,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
     const out = bindHouzsSofaSets({
       sets: [set('s', [sl('a'), sl('b', { itemCode: SOFA_B })])],
       lots: [sofaLot('FREE-1', SOFA_A, 1), sofaLot('FREE-2', SOFA_B, 1)],
-      freeCap: new Map(), poBatches: new Set(),
+      freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
     });
     expect(out.get('a')?.qtyReady).toBe(0);
     expect(out.get('b')?.qtyReady).toBe(0);
@@ -546,7 +630,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
     const out = bindHouzsSofaSets({
       sets: [set('s', [sl('a', { poQty: 1 }), sl('b', { itemCode: SOFA_B })])],
       lots: [sofaLot('FREE-1', SOFA_A, 1), sofaLot('FREE-1', SOFA_B, 1)],
-      freeCap: new Map(), poBatches: new Set(),
+      freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
     });
     expect(out.get('a')?.qtyReady).toBe(0);
     expect(out.get('b')?.qtyReady).toBe(0);
@@ -559,7 +643,7 @@ describe('7. a Houzs sofa set binds as a set (owner 2026-12-02, 1A)', () => {
         set('older', [sl('o')], { deliveryDate: '2026-11-01' }),
       ],
       lots: [sofaLot('DS-SET:FREE-1', SOFA_A, 1)],
-      freeCap: new Map(), poBatches: new Set(),
+      freeCap: new Map(), poBatches: new Set(), freeNeedsDs: true,
     });
     expect(out.get('o')?.qtyReady).toBe(1);
     expect(out.get('h')?.qtyReady).toBe(0);
@@ -831,7 +915,7 @@ describe('12. own PO goods received but gone do not keep the line waiting (owner
     const out = bindHouzsSofaSets({
       sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B)])],
       lots: [sLot('DS-SET:STK', SOFA_A), sLot('DS-SET:STK', SOFA_B)],
-      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']),
+      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']), freeNeedsDs: true,
     });
     expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'DS-SET:STK', via: 'free' });
     expect(out.get('b')).toEqual({ qtyReady: 1, batchNo: 'DS-SET:STK', via: 'free' });
@@ -841,7 +925,7 @@ describe('12. own PO goods received but gone do not keep the line waiting (owner
     const out = bindHouzsSofaSets({
       sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B, { poQty: 1 })])],
       lots: [sLot('HC-PO-STK', SOFA_A), sLot('HC-PO-STK', SOFA_B)],
-      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']),
+      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']), freeNeedsDs: true,
     });
     expect(out.get('a')?.qtyReady).toBe(0);
     expect(out.get('b')?.qtyReady).toBe(0);
@@ -851,7 +935,7 @@ describe('12. own PO goods received but gone do not keep the line waiting (owner
     const out = bindHouzsSofaSets({
       sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B)])],
       lots: [sLot('HC-PO-OWN', SOFA_A)],
-      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']),
+      freeCap: new Map(), poBatches: new Set(['HC-PO-OWN']), freeNeedsDs: true,
     });
     expect(out.get('a')).toEqual({ qtyReady: 1, batchNo: 'HC-PO-OWN', via: 'own' });
     expect(out.get('b')?.qtyReady).toBe(0);
@@ -861,7 +945,7 @@ describe('12. own PO goods received but gone do not keep the line waiting (owner
     const out = bindHouzsSofaSets({
       sets: [sofaSet('s', [sofa('a', SOFA_A), sofa('b', SOFA_B)])],
       lots: [sLot('HC-PO-OWN', SOFA_A), sLot('DS-SET:STK', SOFA_A), sLot('DS-SET:STK', SOFA_B)],
-      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']),
+      freeCap: stkCap, poBatches: new Set(['HC-PO-OWN', 'HC-PO-STK']), freeNeedsDs: true,
     });
     expect(out.get('a')?.batchNo).toBe('DS-SET:STK');
     expect(out.get('b')?.batchNo).toBe('DS-SET:STK');

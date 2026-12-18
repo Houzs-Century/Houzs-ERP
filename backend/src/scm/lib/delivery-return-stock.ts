@@ -4,6 +4,7 @@ import { withReversalRefs } from './reversal-pairing';
 import { traceDoShipmentSources } from './source-po-trace';
 import { shippedBatchOf } from './return-line-batch';
 import { isBoundLineForCompany } from './so-stock-allocation';
+import { c2OrderBoundCandidate, loadC2OrderBoundIds } from './c2-order-bound';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from './stock-bucket-key';
 import { hasUnreadableLines, LINES_UNREADABLE, linesUnreadableMessage, ReadFailedError, unreadableMovementError } from './failed-read-refusal';
 import { scopeToCompanyIdOrOpen } from './companyScope';
@@ -114,7 +115,9 @@ export async function resolveDrLineBatches(
      returned unit re-enters that PO's lot. Only a batch the OUT was actually
      stamped with counts, so a DO shipped before the change still returns
      un-batched, as before, and a DR resync keys the same bucket its IN did. */
-  const hbItems = items.filter((it) => !out.has(it.id) && it.item_code && !isSofa(it) && isBoundLineForCompany(companyId, it.item_group ?? null, it.item_code));
+  const soOf = (it: { do_item_id?: string | null }): string | undefined => (it.do_item_id ? soByDoLine.get(it.do_item_id) : undefined);
+  const c2Bound = await loadC2OrderBoundIds(sb, companyId, items.filter((it) => c2OrderBoundCandidate(it.item_group)).map(soOf));
+  const hbItems = items.filter((it) => !out.has(it.id) && it.item_code && !isSofa(it) && isBoundLineForCompany(companyId, it.item_group ?? null, it.item_code, c2Bound.has(soOf(it) ?? '')));
   const hbDoIds = [...new Set(hbItems.map((it) => (it.do_item_id ? doByDoLine.get(it.do_item_id) : undefined)).filter((x): x is string => !!x))];
   if (hbDoIds.length > 0) {
     const { data: outs, error: outsErr } = await sb.from('inventory_movements')

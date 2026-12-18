@@ -13,6 +13,11 @@ describe("systemNoticeLink", () => {
     expect(systemNoticeLink("pv_approval:2")).toEqual({ to: "/scm/payment-vouchers?status=CHECKED", companyId: 2 });
   });
 
+  it("a trade finance repayment reminder opens a new payment voucher in its company", () => {
+    expect(systemNoticeLink("tf_due:1")).toEqual({ to: "/scm/payment-vouchers/new", companyId: 1 });
+    expect(inItsCompany(systemNoticeLink("tf_due:2")!)).toBe("/scm/payment-vouchers/new?company=2");
+  });
+
   it("every other notice carries no place, and a mangled id opens nothing", () => {
     expect(systemNoticeLink("service_case")).toBeNull();
     expect(systemNoticeLink("pos_alert:42")).toBeNull();

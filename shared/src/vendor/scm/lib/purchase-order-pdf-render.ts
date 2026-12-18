@@ -8,6 +8,7 @@ import {
   sortSoLinesByGroupRank,
 } from '@2990s/shared/so-line-display';
 import { drawSofaLayout, layoutDepth } from './sofa-layout-pdf';
+import { CM_PER_INCH, seatInchesOf, seatLabelOf, seatSizeRows, type SeatOfModule } from './sofa-seat-size';
 import { COMPANY, amountInWordsMyr, docPageLabel, drawInfoColumns, ensurePdfCjkFont, fmtDocDate, fmtDocStamp } from './pdf-core';
 import { supplierBlock } from './pdf-party-blocks';
 import { poDisplayNumber } from './po-status';
@@ -548,14 +549,14 @@ export async function drawPurchaseOrderInto(
   // both: a POS sofa's lines all carry geometry (never enter the fallback map)
   // and a backend sofa's lines never carry geometry — and we additionally drop
   // any reconstructed group whose (SO, base model) already drew from geometry.
-  type DistinctSofa = { cells: Cell[]; depth: Depth; model: string; soNo: string };
+  type DistinctSofa = { cells: Cell[]; depth: Depth; model: string; soNo: string; seats: SeatOfModule[] };
   const sofaGroups = new Map<
     string,
-    { parts: Array<{ cell: Cell; idx: number }>; depths: unknown[]; model: string; soNo: string }
+    { parts: Array<{ cell: Cell; idx: number; inches: number | null }>; depths: unknown[]; model: string; soNo: string }
   >();
   const fallbackGroups = new Map<
     string,
-    { modules: Array<{ moduleId: string; attachTo: string | null }>; depth: Depth; model: string; soNo: string }
+    { modules: Array<{ moduleId: string; attachTo: string | null; inches: number | null }>; depth: Depth; model: string; soNo: string }
   >();
   const geometryKeys = new Set<string>();
   const baseModelKey = (soNo: string, baseModel: string): string => `${soNo}|${baseModel.toUpperCase()}`;
@@ -573,7 +574,7 @@ export async function drawPurchaseOrderInto(
         g = { parts: [], depths: part.depths, model, soNo };
         sofaGroups.set(gk, g);
       }
-      g.parts.push({ cell: part.cell, idx: part.idx });
+      g.parts.push({ cell: part.cell, idx: part.idx, inches: seatInchesOf(it.variants) });
       const bm = sofaModuleFromLine(it.item_code, it.material_name ?? it.description);
       if (bm) geometryKeys.add(baseModelKey(soNo, bm.baseModel));
       continue;
@@ -593,15 +594,18 @@ export async function drawPurchaseOrderInto(
     const pieces = Math.max(1, Math.min(20, Math.round(Number(it.qty) || 1)));
     const attachRaw = (it.variants as Record<string, unknown> | null)?.[CONSOLE_ATTACH_KEY];
     const attachTo = typeof attachRaw === 'string' ? attachRaw : null;
-    for (let i = 0; i < pieces; i++) fg.modules.push({ moduleId: mod.moduleId, attachTo });
+    const inches = seatInchesOf(it.variants);
+    for (let i = 0; i < pieces; i++) fg.modules.push({ moduleId: mod.moduleId, attachTo, inches });
   }
 
   const distinctSofas: DistinctSofa[] = [];
   for (const g of sofaGroups.values()) {
-    const cells = g.parts.sort((a, b) => a.idx - b.idx).map((p) => p.cell);
+    const parts = g.parts.sort((a, b) => a.idx - b.idx);
+    const cells = parts.map((p) => p.cell);
     if (cells.length === 0) continue;
     const caption = cells.map((c) => c.moduleId).filter(Boolean).join(' + ') || g.model;
-    distinctSofas.push({ cells, depth: layoutDepth(cells, g.depths), model: caption, soNo: g.soNo });
+    const seats = parts.map((p) => ({ moduleId: p.cell.moduleId, inches: p.inches }));
+    distinctSofas.push({ cells, depth: layoutDepth(cells, g.depths), model: caption, soNo: g.soNo, seats });
   }
   for (const [fk, g] of fallbackGroups) {
     if (geometryKeys.has(fk)) continue;
@@ -609,7 +613,8 @@ export async function drawPurchaseOrderInto(
       const cells = buildDefaultSofaCells(pieces, g.depth);
       if (cells.length === 0) continue;
       const caption = cells.map((c) => c.moduleId).join(' + ') || g.model;
-      distinctSofas.push({ cells, depth: g.depth, model: caption, soNo: g.soNo });
+      const seats = pieces.map((m) => ({ moduleId: m.moduleId, inches: m.inches }));
+      distinctSofas.push({ cells, depth: g.depth, model: caption, soNo: g.soNo, seats });
     }
   }
 
@@ -620,7 +625,8 @@ export async function drawPurchaseOrderInto(
     const DIAGRAM_H = 34;
     const CAP_H = 4;
     const GAP_X = 6;
-    const ROW_H = DIAGRAM_H + CAP_H + 6;
+    const SEAT_H = distinctSofas.some((s2) => seatLabelOf(s2.seats)) ? 4 : 0;
+    const ROW_H = DIAGRAM_H + CAP_H + 6 + SEAT_H;
     const perRow = Math.max(1, Math.floor((contentW + GAP_X) / (DIAGRAM_W + GAP_X)));
 
     const TITLE_H = 8;
@@ -677,11 +683,17 @@ export async function drawPurchaseOrderInto(
         rowTop += 6;
       }
       const dx = margin + col * (DIAGRAM_W + GAP_X);
-      const drawn = drawSofaLayout(doc, sofa.cells, sofa.depth, dx, rowTop, DIAGRAM_W, DIAGRAM_H, sofaArt);
+      const seatLabel = seatLabelOf(sofa.seats);
+      if (seatLabel) {
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(0);
+        doc.text(seatLabel, dx + DIAGRAM_W / 2, rowTop + 2.5, { align: 'center' });
+      }
+      const drawTop = rowTop + SEAT_H;
+      const drawn = drawSofaLayout(doc, sofa.cells, sofa.depth, dx, drawTop, DIAGRAM_W, DIAGRAM_H, sofaArt);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(80);
       const capParts = [sofa.model, sofa.soNo].filter(Boolean);
       const capLines = doc.splitTextToSize(capParts.join(' · ') || 'Sofa', DIAGRAM_W) as string[];
-      const capY = rowTop + Math.max(drawn, DIAGRAM_H) + 2.5;
+      const capY = drawTop + Math.max(drawn, DIAGRAM_H) + 2.5;
       doc.text(capLines, dx + DIAGRAM_W / 2, capY, { align: 'center' });
       doc.setTextColor(0);
       col += 1;
@@ -691,6 +703,50 @@ export async function drawPurchaseOrderInto(
       photoSide = { x: sideX, y: rowTop, w: pageW - margin - sideX, bottom: rowTop + ROW_H };
     }
     lastY = rowTop + ROW_H;
+
+    const seatRows = seatSizeRows(distinctSofas);
+    if (seatRows.length > 0) {
+      const inSide = photoSide !== null && photoSide.w >= 60;
+      const tx = inSide ? photoSide!.x : margin;
+      const tw = inSide ? Math.min(photoSide!.w, 110) : Math.min(contentW, 110);
+      const multiSo = new Set(seatRows.map((r) => r.soNo)).size > 1;
+      const labelOf = (r: (typeof seatRows)[number]): string => (multiSo && r.soNo ? `${r.modules} · ${r.soNo}` : r.modules);
+      const labelW = tw - 36;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7);
+      const rowLines = seatRows.map((r) => doc.splitTextToSize(labelOf(r), labelW) as string[]);
+      const tableH = 5 + rowLines.reduce((sum, l) => sum + l.length * 3 + 1.5, 0) + 4;
+      let ty = inSide ? photoSide!.y : lastY;
+      if (!inSide && ty + tableH > 285) { doc.addPage(); ty = 20; }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(0);
+      doc.text('Seat size', tx, ty + 3);
+      ty += 5;
+      doc.setDrawColor(200); doc.setLineWidth(0.2);
+      seatRows.forEach((r, i) => {
+        const lines = rowLines[i]!;
+        const h = lines.length * 3 + 1.5;
+        doc.line(tx, ty, tx + tw, ty);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(0);
+        doc.text(lines, tx, ty + 2.8);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`${Number.isInteger(r.inches) ? r.inches : r.inches.toFixed(1)}"`, tx + tw - 18, ty + 2.8, { align: 'right' });
+        doc.setFont('helvetica', 'normal');
+        doc.text(`= ${r.cm} cm`, tx + tw, ty + 2.8, { align: 'right' });
+        ty += h;
+      });
+      doc.line(tx, ty, tx + tw, ty);
+      doc.setFontSize(6); doc.setTextColor(110);
+      doc.text(`1" = ${CM_PER_INCH} cm`, tx, ty + 3);
+      doc.setTextColor(0);
+      const tableBottom = ty + 4;
+      if (inSide) {
+        photoSide = tableBottom + 20 < photoSide!.bottom
+          ? { ...photoSide!, y: tableBottom + 2 }
+          : null;
+        lastY = Math.max(lastY, tableBottom + 2);
+      } else {
+        lastY = tableBottom + 2;
+      }
+    }
   }
 
   if (photoImages.size > 0) {

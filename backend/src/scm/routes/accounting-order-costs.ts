@@ -8,7 +8,8 @@ import { runScmPgCommand } from '../lib/pg-supabase-transaction';
 import { recordSoAudit } from '../lib/so-audit';
 import { isCostPctBp, loadProductCostPctBp, pctLineCostSen, productCostPctBp, typedCostSenOf, type CostPctProduct } from '../lib/so-line-cost-pct';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
-import { buildOrderCosts, orderCostPartOf, type OcLine, type OcOrder, type OcPoLine, type OrderCostMark, type OrderCostProduct, type OrderCostsReport } from '../../acc/order-costs';
+import { loadMasterSofaComboCostsOf } from '../lib/pos-sofa-combos';
+import { buildOrderCosts, comboSetPieceIds, orderCostPartOf, type OcCostedLine, type OcLine, type OcOrder, type OcPoLine, type OrderCostMark, type OrderCostProduct, type OrderCostsReport } from '../../acc/order-costs';
 import { recomputeTotals } from './mfg-sales-orders';
 import { fairOrderDetail } from './reports';
 
@@ -63,6 +64,17 @@ async function loadCategories(sb: Db, companyId: number, codes: string[]): Promi
 
 /** One company's order lines in the page's three parts (owner 2026-12-16 / 2026-12-17), dated `from` to `to`
  *  (either end open): the lines of the products that cost a %, and the lines that carry no cost or one typed here. */
+async function loadComboPieces(sb: Db, companyId: number, orders: readonly OcOrder[], live: readonly OcLine[]): Promise<Set<string>> {
+  const sofa = live.filter((l) => l.cost_pct_bp == null && String(l.item_group ?? '').toLowerCase() === 'sofa');
+  if (sofa.length === 0) return new Set();
+  const combos = await loadMasterSofaComboCostsOf(sb, companyId);
+  if (combos.error) throw new DbFailed(combos.error);
+  const costed = rowsOf('mfg_sales_order_items', await chunkIn<OcCostedLine>([...new Set(sofa.map((l) => l.doc_no))], (batch, f, t) =>
+    scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code, line_cost_sen'), companyId)
+      .eq('cancelled', false).in('doc_no', batch).gt('line_cost_sen', 0).order('id').range(f, t)));
+  return comboSetPieceIds({ orders, lines: sofa, costed, combos: combos.rows });
+}
+
 export async function loadOrderCosts(sb: Db, companyId: number, range: { from: string | null; to: string | null }): Promise<OrderCostsReport> {
   const onPct = rowsOf('mfg_products', await paginateAll<CostPctProduct & { code: string; name: string | null }>((f, t) =>
     scopeToCompanyId(sb.from('mfg_products').select('code, name, category, cost_pct_bp, base_price_sen, price1_sen, cost_price_sen'), companyId)
@@ -87,9 +99,10 @@ export async function loadOrderCosts(sb: Db, companyId: number, range: { from: s
   const shown = new Set(orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status))).map((o) => o.doc_no));
   const live = all.filter((l) => shown.has(l.doc_no));
   const categories = await loadCategories(sb, companyId, live.filter((l) => l.cost_pct_bp == null).map((l) => String(l.item_code ?? '')));
-  const draft = buildOrderCosts({ products, orders, lines: live, poLines: [], categories });
+  const comboPieces = await loadComboPieces(sb, companyId, orders, live);
+  const draft = buildOrderCosts({ products, orders, lines: live, poLines: [], categories, comboPieces });
   const listed = new Set(draft.rows.map((r) => r.itemId));
-  return buildOrderCosts({ products, orders, lines: live, poLines: await loadPoLines(sb, companyId, [...listed]), categories });
+  return buildOrderCosts({ products, orders, lines: live, poLines: await loadPoLines(sb, companyId, [...listed]), categories, comboPieces });
 }
 
 const dayOf = (v: string | undefined): string | null | undefined => (!v ? null : DAY_RE.test(v) ? v : undefined);
