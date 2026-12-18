@@ -125,6 +125,7 @@ export const SCM_SEGMENT_LABELS: Record<string, SegmentLabel> = {
   "lorry-live-map": "Lorry Live Map",
   "logistic-overview": "Logistic Overview",
   "procurement-overview": "Procurement Overview",
+  "order-costs": "Order costs",
   "consignment-orders": ["Consignment Orders", "Consignment Order"],
   "consignment-notes": ["Consignment Notes", "Consignment Note"],
   "consignment-returns": ["Consignment Returns", "Consignment Return"],
