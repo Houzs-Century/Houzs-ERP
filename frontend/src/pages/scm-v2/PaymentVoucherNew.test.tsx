@@ -736,6 +736,33 @@ describe('answering several payment requests with ONE voucher (?fromRequests=)',
     ]);
     manyRequests = {};
   });
+
+  /* Owner 2026-12-18 (merge 两张 request 去一张 PV 时，它的 account 不会带过去). */
+  test("each line's account follows the payee's past bills; one account typed two ways still fills the bank", async () => {
+    mutateAsync.mockClear();
+    lineAccountAsks.length = 0;
+    lineAccountAnswer = ['900-A002', '900-A002'];
+    manyRequests = {
+      a: { ...req('a', 'PRQ-A', 'TEST PAYEE', 'Paper cups', 2700), bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'EXAMPLE BANK' },
+      b: { ...req('b', 'PRQ-B', 'TEST PAYEE', 'Hex key set', 790), bank_name: 'EXAMPLE BANK', bank_account_no: '1234567890', bank_account_name: 'TEST PAYEE' },
+    };
+    try {
+      draw('/scm/payment-vouchers/new?fromRequests=a,b');
+      await waitFor(() => expect(lineAccountAsks).toHaveLength(1));
+      expect(lineAccountAsks[0]).toEqual({ supplierId: null, payeeName: 'TEST PAYEE', descriptions: ['PRQ-A Paper cups', 'PRQ-B Hex key set'] });
+      await waitFor(() => expect(screen.getAllByLabelText('Account (debit) *').map((el) => (el as HTMLInputElement).value))
+        .toEqual(['900-A002 · Advertisement', '900-A002 · Advertisement']));
+      expect(screen.queryByText(/They name different banks/)).toBeNull();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F3', cancelable: true, bubbles: true }));
+      await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+      const payload = mutateAsync.mock.calls[0]![0];
+      expect(payload).toMatchObject({ payToBankName: 'EXAMPLE BANK', payToAccountNo: '1234567890', payToAccountName: 'TEST PAYEE' });
+      expect((payload.lines as Array<{ debitAccountCode: string }>).map((l) => l.debitAccountCode)).toEqual(['900-A002', '900-A002']);
+    } finally {
+      lineAccountAnswer = null;
+      manyRequests = {};
+    }
+  });
 });
 
 describe('answering a payment request (?fromRequest=, 申请付款)', () => {
