@@ -25,6 +25,7 @@
 import { fmtDate, fmtSen, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import type { DailyBankBoard, DailyBankTfDue } from './accounting-phase1-queries';
 import { tfDueTag } from './DailyBankBoard';
+import { monthName } from './reports/statementColumns';
 
 export type DailyBankRowKind =
   | 'bf' | 'receivedHead' | 'received' | 'paidHead' | 'paid' | 'pendingHead' | 'pending'
@@ -92,11 +93,6 @@ export function dailyBankSections(board: DailyBankBoard): DailyBankSection[] {
     (owner 2026-12-18: 分成两个column 一个column detail 和每个月subtotal): the line, and on the
     last line of its due month that month's subtotal. */
 export type TfRepayRow = { due: DailyBankTfDue; month: string; monthSubtotalSen: number | null };
-
-const monthName = (ym: string): string => {
-  const d = new Date(`${ym}-01T12:00:00`);
-  return Number.isNaN(d.getTime()) ? ym : d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
-};
 
 export function tfRepayRows(dues: DailyBankTfDue[]): TfRepayRow[] {
   const monthOf = (d: DailyBankTfDue): string => d.dueDate.slice(0, 7);
