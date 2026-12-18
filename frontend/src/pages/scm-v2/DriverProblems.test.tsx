@@ -2,10 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeliveryProblem, DeliveryProblemList } from '../../vendor/scm/lib/delivery-problem-queries';
+import type { DeliveryProblem, DeliveryProblemConfig, DeliveryProblemList } from '../../vendor/scm/lib/delivery-problem-queries';
 
 const h = vi.hoisted(() => ({
   list: null as DeliveryProblemList | null,
+  config: undefined as DeliveryProblemConfig | undefined,
   views: [] as string[],
   count: vi.fn(),
   rescheduled: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('../../components/scm-v2/DoPodUpload', () => ({
 vi.mock('../../vendor/scm/lib/delivery-problem-queries', async (orig) => ({
   ...(await orig<typeof import('../../vendor/scm/lib/delivery-problem-queries')>()),
   useDeliveryProblems: (view: string) => { h.views.push(view); return { data: h.list, isError: false, isLoading: false }; },
+  useDeliveryProblemConfig: () => ({ data: h.config }),
   useCountProblemDelivered: () => ({ mutate: h.count, isPending: false }),
   useMarkProblemRescheduled: () => ({ mutate: h.rescheduled, isPending: false }),
 }));
@@ -62,6 +64,7 @@ function renderPage(url = '/scm/driver-problems') {
 
 beforeEach(() => {
   h.list = listOf([problem()]);
+  h.config = undefined;
   h.views = [];
   h.cancelDo.mockResolvedValue(true);
   h.confirm.mockResolvedValue(true);
@@ -81,6 +84,26 @@ describe('Delivery Problems', () => {
     expect(screen.getByText(/by Driver Ali · 2 photos/)).toBeTruthy();
     expect(screen.getByText('Waiting for Operation')).toBeTruthy();
     expect(h.views).toContain('open');
+  });
+
+  it('groups the reports by what happened, then by problem in the Problem list order, with counts', () => {
+    const reason = (code: string, label: string, sortOrder: number) => ({ code, label, needsNote: false, active: true, sortOrder });
+    h.config = { reasons: [reason('damaged', 'Damaged', 10), reason('missing_part', 'Missing part', 20), reason('wrong_item', 'Wrong item or colour', 30)] } as DeliveryProblemConfig;
+    h.list = listOf([
+      problem(),
+      problem({ id: 'p2', doNumber: 'HC-DO-002', holdsInvoice: false, notDelivered: false, kinds: ['wrong_item', 'missing_part'], labels: ['Wrong item or colour', 'Missing part'] }),
+      problem({ id: 'p3', doNumber: 'HC-DO-003', holdsInvoice: false, notDelivered: false, kinds: ['damaged'], labels: ['Damaged'] }),
+      problem({ id: 'p4', doNumber: 'HC-DO-004', holdsInvoice: false, notDelivered: false, kinds: ['missing_part'], labels: ['Missing part'] }),
+    ]);
+    renderPage();
+    expect(screen.getAllByRole('heading').map((x) => x.textContent)).toEqual([
+      'Delivery Problems',
+      'Not delivered (1)', 'Gate shut (1)',
+      'Reported after delivery (3)', 'Damaged (1)', 'Missing part (2)',
+    ]);
+    expect(screen.getAllByTestId('driver-problem').map((x) => x.textContent.match(/HC-DO-\d+/)?.[0])).toEqual(['HC-DO-001', 'HC-DO-003', 'HC-DO-002', 'HC-DO-004']);
+    expect(screen.getByText('Wrong item or colour, Missing part')).toBeTruthy();
+    expect(screen.getByText('The delivery did not go through.')).toBeTruthy();
   });
 
   it('the Decided tab reads the decided list', () => {
@@ -194,7 +217,7 @@ describe('Delivery Problems', () => {
   it('a delivery marked without a photo takes its photos here', () => {
     h.list = listOf([], { noPhoto: [{ doId: 'do-3', doNumber: 'HC-DO-003', soDocNo: 'HC-SO-003', customer: 'Lim', deliveredDay: '2026-12-16' }] });
     renderPage();
-    expect(screen.getByText('Delivered without a photo')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Delivered without a photo (1)' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add photos' }));
     expect(screen.getByTestId('pod-upload').textContent).toBe('do-3 DELIVERED');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
