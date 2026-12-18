@@ -22,10 +22,10 @@ export function ViewOriginalScan({ kind, documentId }: { kind: ScanKind; documen
   }, [kind, documentId]);
   if (files.length === 0) return null;
 
-  const open = async (id: string) => {
+  const open = async (id: string, name: string) => {
     setErr(null);
     try {
-      await openLoadedTab(async () => (await fetchDocFileBlobUrl(`/scan-files/${kind}/${id}/content`)).url, 60_000);
+      await openLoadedTab(async () => (await fetchDocFileBlobUrl(`/scan-files/${kind}/${id}/content`)).url, 60_000, name);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'The scan could not be opened.');
     }
@@ -34,7 +34,7 @@ export function ViewOriginalScan({ kind, documentId }: { kind: ScanKind; documen
   return (
     <span className="inline-flex flex-wrap items-center gap-2 text-[12px]">
       {files.map((f, i) => (
-        <button key={f.id} type="button" onClick={() => void open(f.id)} className="text-primary underline-offset-2 hover:underline">
+        <button key={f.id} type="button" onClick={() => void open(f.id, files.length > 1 ? `Original scan ${i + 1}` : 'Original scan')} className="text-primary underline-offset-2 hover:underline">
           {files.length > 1 ? `View original scan ${i + 1}` : 'View original scan'}
         </button>
       ))}

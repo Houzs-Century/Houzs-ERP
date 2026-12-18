@@ -9,17 +9,28 @@ import {
   PRINT_PREVIEW_TTL_MS,
   printPreviewUpload,
   publicPrintPreview,
+  previewKindOf,
   sanitizePdfFilename,
+  sanitizePreviewFilename,
   sweepExpiredPrintPreviews,
 } from "../src/routes/printPreview";
 
-type Stored = { bytes: Uint8Array; uploaded: Date; customMetadata: Record<string, string> };
+type Stored = {
+  bytes: Uint8Array;
+  uploaded: Date;
+  customMetadata: Record<string, string>;
+  httpMetadata: { contentType?: string };
+};
 let store: Map<string, Stored>;
 
 function fakeBucket() {
   return {
-    async put(key: string, bytes: Uint8Array, opts: { customMetadata: Record<string, string> }) {
-      store.set(key, { bytes, uploaded: new Date(), customMetadata: opts.customMetadata });
+    async put(
+      key: string,
+      bytes: Uint8Array,
+      opts: { customMetadata: Record<string, string>; httpMetadata: { contentType?: string } },
+    ) {
+      store.set(key, { bytes, uploaded: new Date(), customMetadata: opts.customMetadata, httpMetadata: opts.httpMetadata });
     },
     async get(key: string) {
       const o = store.get(key);
@@ -29,6 +40,7 @@ function fakeBucket() {
         size: o.bytes.byteLength,
         uploaded: o.uploaded,
         customMetadata: o.customMetadata,
+        httpMetadata: o.httpMetadata,
       };
     },
     async list({ prefix }: { prefix: string }) {
@@ -153,5 +165,39 @@ describe("sanitizePdfFilename", () => {
     expect(served.headers.get("content-disposition")).toBe(
       `inline; filename="__ Q1.pdf"; filename*=UTF-8''${encodeURIComponent("报价 Q1.pdf")}`,
     );
+  });
+});
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46]);
+const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+
+describe("an attachment image parks under its own name too", () => {
+  test.each([
+    [PNG, "delivery-photo.png", "image/png", "delivery-photo.png"],
+    [JPEG, "IMG_2041.JPEG", "image/jpeg", "IMG_2041.jpeg"],
+    [JPEG, "scan", "image/jpeg", "scan.jpg"],
+    [WEBP, "slip.webp", "image/webp", "slip.webp"],
+  ])("%#: %s served as %s named %s", async (bytes, name, mime, served) => {
+    const res = await upload(bytes, name);
+    expect(res.status).toBe(201);
+    const { path } = (await res.json()) as { path: string };
+    expect(path.endsWith(`/${encodeURIComponent(served)}`)).toBe(true);
+    const got = await publicPrintPreview.request(path.replace("/api/public/print-preview", ""), {}, env());
+    expect(got.headers.get("content-type")).toBe(mime);
+    expect(got.headers.get("content-disposition")).toContain(`filename="${served}"`);
+    expect(got.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  test("HTML and SVG never park, whatever they are called", async () => {
+    expect((await upload("<svg xmlns='http://www.w3.org/2000/svg'/>", "logo.svg")).status).toBe(400);
+    expect((await upload("<html><script>1</script></html>", "x.png")).status).toBe(400);
+    expect(store.size).toBe(0);
+  });
+
+  test("the kind comes from the bytes, not the name", () => {
+    expect(previewKindOf(PNG)?.mime).toBe("image/png");
+    expect(previewKindOf(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x41, 0x56, 0x49, 0x20]))).toBeNull();
+    expect(sanitizePreviewFilename("../a/b.webp", "webp")).toBe("b.webp");
   });
 });

@@ -46,7 +46,7 @@ export function WorkOrderFiles({ wo, onChanged }: {
   };
 
   const open = async (key: string) => {
-    try { await openLoadedTab(() => api.fetchBlobUrl(`${base}/file?key=${encodeURIComponent(key)}`), 60_000); }
+    try { await openLoadedTab(() => api.fetchBlobUrl(`${base}/file?key=${encodeURIComponent(key)}`), 60_000, fileLabel(key)); }
     catch (e) { setErr(errText(e)); }
   };
 

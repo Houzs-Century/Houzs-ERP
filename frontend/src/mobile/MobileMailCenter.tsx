@@ -1091,7 +1091,7 @@ function AttachmentChip({ a }: { a: Attachment }) {
   const toast = useToast();
   const open = async () => {
     try {
-      await openLoadedTab(() => api.fetchBlobUrl(a.url), 60_000);
+      await openLoadedTab(() => api.fetchBlobUrl(a.url), 60_000, a.filename);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't open attachment.");
     }
