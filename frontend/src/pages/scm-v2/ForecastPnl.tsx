@@ -249,7 +249,7 @@ const BASIS_OPTIONS: ReadonlyArray<{ value: ForecastBasis; label: string }> = [
   { value: 'performance', label: 'Performance' },
 ];
 const BASIS_HINT: Record<ForecastBasis, string> = {
-  actual: "Finance's figures, typed per account.",
+  actual: "Worked out from the orders and the last 3 months; a figure Finance types wins.",
   performance: "The fairs' forecasts, with Finance's other lines, else their 3-month average. By department.",
 };
 

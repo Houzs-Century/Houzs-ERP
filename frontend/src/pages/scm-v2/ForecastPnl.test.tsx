@@ -260,6 +260,16 @@ describe('a month worked out by itself', () => {
     });
   });
 
+  test('Excel carries how the sales are worked out above the lines', async () => {
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(xlsx).toHaveBeenCalled());
+    const [sheet] = xlsx.mock.calls[xlsx.mock.calls.length - 1]! as [{ tables: Array<{ rows: Array<{ label: string; cells: unknown[] }> }> }];
+    const rows = sheet.tables[0]!.rows;
+    expect(rows.slice(0, 3).map((r) => r.label)).toEqual(['How sales are worked out', 'New orders', 'Deposits']);
+    expect(rows.find((r) => r.label === 'SALES WORKED OUT')!.cells).toEqual([5_000_000, 10_000_000]);
+  });
+
   test('a month typed by hand before reads switched off and keeps only what is typed; a failed read says so', () => {
     state.data = { ...AUTO, months: { '2026-12': { '500-0003': { amtSen: 7_000_000 } } }, autoFill: { '2026-12': false } };
     const { unmount } = render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
