@@ -58,7 +58,7 @@ export function MobileMailUnassigned({ q, onOpen }: { q: string; onOpen: (thread
       {!mail.summaryLoading && !mail.summaryError && mail.mailboxes.length === 0 && (
         <div className="empty">
           <div className="empty-t">Nothing here</div>
-          <div className="empty-s">Every address that has received mail belongs to an active mailbox.</div>
+          <div className="empty-s">No mail was found at an address without an active mailbox.</div>
         </div>
       )}
 

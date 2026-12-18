@@ -65,7 +65,7 @@ export function UnassignedPanel({ q, onChanged }: { q: string; onChanged: () => 
       {mail.summaryError && <p className="m-0 text-[12px] text-err">Could not load the mailboxes. {mail.summaryError}</p>}
       {!mail.summaryLoading && !mail.summaryError && mail.mailboxes.length === 0 && (
         <div className="rounded-xl border border-border bg-surface px-4 py-10 text-center text-[13px] text-ink-muted">
-          Nothing here. Every address that has received mail belongs to an active mailbox.
+          Nothing here. No mail was found at an address without an active mailbox.
         </div>
       )}
 
