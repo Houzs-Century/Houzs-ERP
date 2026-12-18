@@ -6,7 +6,8 @@ import { DoPodUpload } from '../../components/scm-v2/DoPodUpload';
 import { ReportCaseForm } from '../../components/assr/ReportCaseForm';
 import { markDocLinkOpen } from '../../lib/openDocInTab';
 import {
-  problemChip, problemOutcome, useDeliveryProblems, type DeliveryProblem, type NoPhotoDelivery,
+  groupDeliveryProblems, problemChip, problemOutcome, useDeliveryProblemConfig, useDeliveryProblems,
+  type DeliveryProblem, type NoPhotoDelivery,
 } from '../../vendor/scm/lib/delivery-problem-queries';
 import { useProblemDecisions } from './use-problem-decisions';
 import { cn } from '../../lib/utils';
@@ -21,6 +22,7 @@ export const DriverProblems = () => {
   const view: View = params.get('view') === 'done' ? 'done' : 'open';
   const list = useDeliveryProblems(view);
   const data = list.data;
+  const reasons = useDeliveryProblemConfig(true).data?.reasons ?? null;
   const [caseFor, setCaseFor] = useState<string | null>(null);
   return (
     <div className="space-y-4">
@@ -46,11 +48,20 @@ export const DriverProblems = () => {
       {data && data.problems.length === 0 && (
         <p className="text-[13px] text-ink-muted">{view === 'open' ? 'Nothing to decide.' : 'No decided reports yet.'}</p>
       )}
-      {data && (
-        <div className="space-y-2">
-          {data.problems.map((p) => <ProblemRow key={p.id} p={p} canSettle={data.canSettle} onOpenCase={() => setCaseFor(p.id)} />)}
-        </div>
-      )}
+      {data && groupDeliveryProblems(data.problems, reasons).map((g) => (
+        <section key={g.key} data-testid="problem-group" className="space-y-2">
+          <div>
+            <h2 className="text-[14px] font-semibold text-ink">{`${g.title} (${g.count})`}</h2>
+            <p className="text-[12.5px] text-ink-muted">{g.hint}</p>
+          </div>
+          {g.byProblem.map((b) => (
+            <div key={b.code} className="space-y-2">
+              <h3 className="border-l-2 border-primary pl-2 text-[12.5px] font-semibold text-ink-secondary">{`${b.label} (${b.problems.length})`}</h3>
+              {b.problems.map((p) => <ProblemRow key={p.id} p={p} canSettle={data.canSettle} onOpenCase={() => setCaseFor(p.id)} />)}
+            </div>
+          ))}
+        </section>
+      ))}
       {data && view === 'open' && data.noPhoto.length > 0 && <NoPhotoList rows={data.noPhoto} />}
       {caseFor && <ReportCaseForm issueId={caseFor} onClose={() => setCaseFor(null)} />}
     </div>
@@ -100,7 +111,7 @@ function NoPhotoList({ rows }: { rows: NoPhotoDelivery[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
   return (
     <section className="space-y-2">
-      <h2 className="text-[14px] font-semibold text-ink">Delivered without a photo</h2>
+      <h2 className="text-[14px] font-semibold text-ink">{`Delivered without a photo (${rows.length})`}</h2>
       <p className="text-[12.5px] text-ink-muted">These are marked delivered but have no photo, so their orders are not invoiced. Add a photo and the invoice follows.</p>
       {rows.map((d) => (
         <div key={d.doId} data-testid="no-photo-delivery" className="rounded-xl border border-border bg-surface px-4 py-3">

@@ -181,6 +181,58 @@ export function problemActions(p: Pick<DeliveryProblem, 'state' | 'holdsInvoice'
   };
 }
 
+/** The first way Delivery Problems is grouped: what happened to the delivery. */
+export type ProblemSituation = 'not_delivered' | 'after_delivery' | 'waiting_case';
+
+/** The groups of Delivery Problems in their order, desktop and phone (owner 2026-12-18: by what happened, then by problem). */
+export const PROBLEM_SITUATIONS: ReadonlyArray<{ key: ProblemSituation; title: string; hint: string }> = [
+  { key: 'not_delivered', title: 'Not delivered', hint: 'The delivery did not go through.' },
+  { key: 'after_delivery', title: 'Reported after delivery', hint: 'The goods were delivered, then a problem was reported.' },
+  { key: 'waiting_case', title: 'Waiting for service case', hint: 'A service case is open. When it is completed, the report moves to Decided by itself.' },
+];
+
+/** Which group a report sits in. */
+export function problemSituation(p: Pick<DeliveryProblem, 'state' | 'holdsInvoice' | 'notDelivered'>): ProblemSituation {
+  if (p.state === 'waiting_case') return 'waiting_case';
+  return p.holdsInvoice || p.notDelivered ? 'not_delivered' : 'after_delivery';
+}
+
+/** One group of Delivery Problems: a situation, then its reports by problem. */
+export type ProblemGroup = {
+  key: ProblemSituation;
+  title: string;
+  hint: string;
+  count: number;
+  byProblem: Array<{ code: string; label: string; problems: DeliveryProblem[] }>;
+};
+
+/** The list grouped by what happened, then by problem in the Problem list's order. A report with
+ *  several problems sits once, under the first of them in that order, and its card names them all.
+ *  `reasons` null (the list not read yet) keeps the order the reports came in. */
+export function groupDeliveryProblems(problems: readonly DeliveryProblem[], reasons: readonly ProblemReasonView[] | null): ProblemGroup[] {
+  const rank = new Map((reasons ?? []).map((r) => [r.code, r.sortOrder] as const));
+  const rankOf = (code: string) => rank.get(code) ?? Number.MAX_SAFE_INTEGER;
+  const firstProblem = (p: DeliveryProblem): { code: string; label: string } => {
+    if (p.kinds.length === 0) return { code: '', label: 'No problem picked' };
+    const [first] = p.kinds
+      .map((code, i) => ({ code, label: p.labels[i] ?? code, i }))
+      .sort((a, b) => rankOf(a.code) - rankOf(b.code) || a.i - b.i);
+    return { code: first.code, label: first.label };
+  };
+  return PROBLEM_SITUATIONS.flatMap((s) => {
+    const mine = problems.filter((p) => problemSituation(p) === s.key);
+    if (!mine.length) return [];
+    const subs = new Map<string, { code: string; label: string; problems: DeliveryProblem[] }>();
+    for (const p of mine) {
+      const first = firstProblem(p);
+      const sub = subs.get(first.code);
+      if (sub) sub.problems.push(p);
+      else subs.set(first.code, { ...first, problems: [p] });
+    }
+    return [{ ...s, count: mine.length, byProblem: [...subs.values()].sort((a, b) => rankOf(a.code) - rankOf(b.code)) }];
+  });
+}
+
 /** What a report says happened, for the list and the history. */
 export function problemOutcome(p: Pick<DeliveryProblem, 'resolution' | 'state' | 'caseNo' | 'invoiceNumbers'>): string {
   if (p.resolution === 'counted') return p.invoiceNumbers.length ? `Counted as delivered, invoiced on ${p.invoiceNumbers.join(', ')}` : 'Counted as delivered';
