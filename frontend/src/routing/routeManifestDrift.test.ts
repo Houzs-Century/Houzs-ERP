@@ -139,8 +139,8 @@ describe("executable route contract", () => {
     // 200 since 2026-12-08: /scm/purchase-invoices/from-pc-receive — bill a PC Receive's sold units (#6394).
     // 201 since 2026-12-08: /scm/driver-problems — Operation decides the drivers' Problem reports.
     // 202 since 2026-12-09: /scm/delivery-to-invoice — the switch and Problem reasons, under Transportation.
-    // 204 since 2026-12-15: /scm/dead-stock and /scm/ds/:dsNo, Dead & Extra Stock and one DS number.
-    expect(STAFF_ROUTE_PATTERNS).toHaveLength(204);
+    // 205 since 2026-12-18: /scm/order-costs, Order costs in Procurement.
+    expect(STAFF_ROUTE_PATTERNS).toHaveLength(205);
     expect(new Set(STAFF_ROUTE_PATTERNS).size).toBe(STAFF_ROUTE_PATTERNS.length);
     expect([...STAFF_ROUTE_PATTERNS].sort()).toEqual([...appPages].sort());
   });
@@ -161,7 +161,7 @@ describe("executable route contract", () => {
       .filter((path) => path !== "*");
     expect([...new Set(["/survey/:token", ...mountedPublic])].sort())
       .toEqual([...PUBLIC_ROUTE_PATTERNS].sort());
-    expect(ROUTE_CONTRACT).toHaveLength(215);
+    expect(ROUTE_CONTRACT).toHaveLength(216);
   });
 
   it("keeps every desktop nav destination on a live staff route", () => {
