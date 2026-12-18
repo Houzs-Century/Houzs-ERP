@@ -17,9 +17,11 @@ export const ORDER_COST_PARTS: readonly OrderCostPart[] = ['pct', 'sold', 'free'
 /** The part in the address, else the first. */
 export const partOf = (v: string | null): OrderCostPart => (v === 'sold' || v === 'free' ? v : 'pct');
 
-/** One part's lines: on the second and third, the ones marked No cost needed only with Show marked, and only them. */
+/** One part's lines: on the second and third, the ones marked No cost needed only with Show marked, and only them.
+ *  A line with a typed cost goes below the ones still to fill, and back up when it is cleared (owner 2026-12-18). */
 export const rowsOfPart = (rows: readonly OrderCostRow[], part: OrderCostPart, showMarked: boolean): OrderCostRow[] =>
-  rows.filter((r) => r.part === part && (part === 'pct' || (r.marked !== null) === showMarked));
+  rows.filter((r) => r.part === part && (part === 'pct' || (r.marked !== null) === showMarked))
+    .sort((a, b) => Number(a.source === 'typed') - Number(b.source === 'typed'));
 
 /** How many lines each part lists now, the marked ones left out. */
 export const partCounts = (rows: readonly OrderCostRow[]): Record<OrderCostPart, number> => ({
@@ -96,19 +98,19 @@ export function orderCostsSubtitle(d: OrderCostsData, period: string, part: Orde
 
 export const ORDER_COSTS_NOTES: Record<OrderCostPart, readonly string[]> = {
   pct: [
-    "A cost typed here replaces the product's cost % on that order line. Empty the box to go back to the %.",
+    "A cost typed here replaces the product's cost % on that order line and goes to the bottom of the list. Empty the box to go back to the %.",
     'It stays when the order is edited. Changing the line to another product clears it.',
     "PO price: the supplier's price on the purchase order raised for the line.",
   ],
   sold: [
     'Order lines the customer paid for that carry no cost. Service lines are not listed.',
-    'Type the cost, or press No cost needed and the line leaves this list. Show marked lists those, with Undo.',
-    'A typed cost stays when the order is edited. Changing the line to another product clears it.',
+    'Type the cost, or Finance presses No cost needed and the line leaves this list. Show marked lists those, with Undo.',
+    'A typed cost goes to the bottom of the list and stays when the order is edited. Changing the line to another product clears it.',
   ],
   free: [
     'Order lines given at RM 0 that carry no cost, such as chairs and legs that come with a table top.',
-    'Type the cost, or press No cost needed and the line leaves this list. Show marked lists those, with Undo.',
-    'A typed cost stays when the order is edited. Changing the line to another product clears it.',
+    'Type the cost, or Finance presses No cost needed and the line leaves this list. Show marked lists those, with Undo.',
+    'A typed cost goes to the bottom of the list and stays when the order is edited. Changing the line to another product clears it.',
   ],
 };
 

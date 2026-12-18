@@ -21,6 +21,7 @@ export type OrderCostRow = {
 export type OrderCostsData = {
   products: Array<{ code: string; name: string; pctBp: number }>;
   rows: OrderCostRow[];
+  canMark: boolean;
 };
 type Saved = { itemId: string; costSen: number; pctBp: number | null; source: OrderCostSource; marked: null };
 
@@ -30,7 +31,7 @@ const KEY = 'order-costs';
 export const useOrderCosts = (range: { from: string; to: string } | null) => useQuery({
   queryKey: [KEY, range?.from ?? '', range?.to ?? ''],
   queryFn: () => authedFetch<OrderCostsData>(
-    `/accounting/order-costs?from=${encodeURIComponent(range?.from ?? '')}&to=${encodeURIComponent(range?.to ?? '')}`,
+    `/order-costs?from=${encodeURIComponent(range?.from ?? '')}&to=${encodeURIComponent(range?.to ?? '')}`,
   ),
   enabled: range !== null,
   staleTime: 30_000,
@@ -58,7 +59,7 @@ export const useSaveOrderCost = () => {
   return useMutation({
     scope: { id: KEY },
     mutationFn: ({ itemId, costSen }: { itemId: string; docNo: string; costSen: number | null }) =>
-      authedFetch<Saved>(`/accounting/order-costs/${encodeURIComponent(itemId)}`, { method: 'PUT', body: JSON.stringify({ costSen }) }),
+      authedFetch<Saved>(`/order-costs/${encodeURIComponent(itemId)}`, { method: 'PUT', body: JSON.stringify({ costSen }) }),
     onSuccess: ({ itemId, costSen, pctBp, source, marked }, { docNo }) => afterLineSaved(qc, itemId, docNo, { costSen, pctBp, source, marked }),
   });
 };
@@ -70,7 +71,7 @@ export const useMarkNoCost = () => {
     scope: { id: KEY },
     mutationFn: ({ itemId, marked }: { itemId: string; docNo: string; marked: boolean }) =>
       authedFetch<{ itemId: string; marked: OrderCostMark | null }>(
-        `/accounting/order-costs/${encodeURIComponent(itemId)}/no-cost`, { method: 'PUT', body: JSON.stringify({ marked }) },
+        `/order-costs/${encodeURIComponent(itemId)}/no-cost`, { method: 'PUT', body: JSON.stringify({ marked }) },
       ),
     onSuccess: ({ itemId, marked }, { docNo }) => afterLineSaved(qc, itemId, docNo, { marked }),
   });
@@ -80,7 +81,7 @@ export const useMarkNoCost = () => {
  *  own key so everyone who may open Order costs sees it. null = no order open. */
 export const useOrderCostOrder = (docNo: string | null) => useQuery({
   queryKey: ['order-cost-order', docNo],
-  queryFn: () => authedFetch<FairDetailResponse>(`/accounting/order-costs/orders/${encodeURIComponent(docNo ?? '')}`),
+  queryFn: () => authedFetch<FairDetailResponse>(`/order-costs/orders/${encodeURIComponent(docNo ?? '')}`),
   enabled: docNo !== null,
   staleTime: 30_000,
   retry: retryUnlessClientError,

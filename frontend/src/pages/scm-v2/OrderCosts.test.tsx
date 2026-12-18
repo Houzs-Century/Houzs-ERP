@@ -65,6 +65,7 @@ beforeEach(() => {
   orders = ordersAnswer;
   saves = [];
   data = {
+    canMark: true,
     products: [{ code: 'DT-TOP', name: 'DINING TOP', pctBp: 5500 }],
     rows: [
       row({ docNo: 'SO-C', soDate: '2026-12-07', remark: 'ROUND 5FT', po: PO() }),
@@ -78,7 +79,7 @@ beforeEach(() => {
     return { ok: true, itemId, ...saved };
   };
   fetched.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
-    if (init?.method !== 'PUT') return path.startsWith('/accounting/order-costs/orders/') ? orders(path) : Promise.resolve(data);
+    if (init?.method !== 'PUT') return path.startsWith('/order-costs/orders/') ? orders(path) : Promise.resolve(data);
     if (path.endsWith('/no-cost')) {
       const { marked } = JSON.parse(init.body ?? '{}') as { marked: boolean };
       saves.push({ path, marked });
@@ -119,8 +120,8 @@ describe('the list', () => {
   test('every order, with its PO price, its cost, the % and where the cost comes from', async () => {
     await draw();
     expect((await box('SO-C')).value).toBe('2,200.00');
-    expect(fetched.mock.calls[0]![0]).toBe('/accounting/order-costs?from=&to=');
-    expect(table().getAllByRole('link').map((a) => a.textContent)).toEqual(['SO-C', 'SO-B', 'SO-A']);
+    expect(fetched.mock.calls[0]![0]).toBe('/order-costs?from=&to=');
+    expect(table().getAllByRole('link').map((a) => a.textContent)).toEqual(['SO-C', 'SO-A', 'SO-B']);
     expect(rowOf('SO-C').getByText('ROUND 5FT')).toBeTruthy();
     expect(rowOf('SO-C').getByText('PO-1')).toBeTruthy();
     expect(rowOf('SO-C').getByText('Product 55%')).toBeTruthy();
@@ -137,11 +138,11 @@ describe('the list', () => {
   test('dates another report was left on are not used; dates in the address are', async () => {
     window.sessionStorage.setItem('fin-report-range', JSON.stringify({ from: '2025-01-01', to: '2025-12-31' }));
     const first = await draw();
-    expect(fetched.mock.calls[0]![0]).toBe('/accounting/order-costs?from=&to=');
+    expect(fetched.mock.calls[0]![0]).toBe('/order-costs?from=&to=');
     first.unmount();
     fetched.mockClear();
     await draw('&from=2026-12-01&to=2026-12-31');
-    expect(fetched.mock.calls[0]![0]).toBe('/accounting/order-costs?from=2026-12-01&to=2026-12-31');
+    expect(fetched.mock.calls[0]![0]).toBe('/order-costs?from=2026-12-01&to=2026-12-31');
   });
 
   test('no order in the dates, and no product on a %, each say so', async () => {
@@ -149,7 +150,7 @@ describe('the list', () => {
     const first = await draw('&from=2026-12-01&to=2026-12-31');
     expect(await screen.findByText('No order of DINING TOP in these dates.')).toBeTruthy();
     first.unmount();
-    data = { products: [], rows: [] };
+    data = { products: [], rows: [], canMark: true };
     await draw();
     expect(await screen.findByText(/No product costs a % of its selling price/)).toBeTruthy();
   });
@@ -162,8 +163,9 @@ describe('typing a cost', () => {
     type(b, '2,000.5');
     expect(rowOf('SO-C').getByText('50.0%')).toBeTruthy();
     enter(b);
-    await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/id-SO-C', costSen: 200_050 }]));
+    await waitFor(() => expect(saves).toEqual([{ path: '/order-costs/id-SO-C', costSen: 200_050 }]));
     expect(await rowOf('SO-C').findByText('Typed')).toBeTruthy();
+    expect(table().getAllByRole('link').map((a) => a.textContent)).toEqual(['SO-A', 'SO-C', 'SO-B']);
     await waitFor(() => expect(b.value).toBe('2,000.50'));
     expect(table().getByText('6,180.50')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('SO-C: cost 2,000.50 saved');
@@ -194,13 +196,14 @@ describe('typing a cost', () => {
     type(b, '');
     expect(b.placeholder).toBe('55%');
     enter(b);
-    await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/id-SO-B', costSen: null }]));
+    await waitFor(() => expect(saves).toEqual([{ path: '/order-costs/id-SO-B', costSen: null }]));
     expect(await rowOf('SO-B').findByText('Product 55%')).toBeTruthy();
+    expect(table().getAllByRole('link').map((a) => a.textContent)).toEqual(['SO-C', 'SO-B', 'SO-A']);
     const c = await box('SO-C');
     type(c, '1500');
     enter(c);
     fireEvent.click(await rowOf('SO-C').findByRole('button', { name: 'Back to 55%' }));
-    await waitFor(() => expect(saves.at(-1)).toEqual({ path: '/accounting/order-costs/id-SO-C', costSen: null }));
+    await waitFor(() => expect(saves.at(-1)).toEqual({ path: '/order-costs/id-SO-C', costSen: null }));
     expect(await rowOf('SO-C').findByText('Product 55%')).toBeTruthy();
   });
 
@@ -248,7 +251,7 @@ describe('typing a cost', () => {
     const shown = await draw();
     type(await box('SO-C'), '1980');
     shown.unmount();
-    await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/id-SO-C', costSen: 198_000 }]));
+    await waitFor(() => expect(saves).toEqual([{ path: '/order-costs/id-SO-C', costSen: 198_000 }]));
   });
 });
 
@@ -260,7 +263,7 @@ describe('the order beside the list: the Sales report\'s panel (owner 2026-12-17
     await waitFor(() => expect(within(panel()).getAllByText(docNo).length).toBeGreaterThan(0));
     return within(panel());
   };
-  const asked = () => fetched.mock.calls.map((c) => String(c[0])).filter((path) => path.startsWith('/accounting/order-costs/orders/'));
+  const asked = () => fetched.mock.calls.map((c) => String(c[0])).filter((path) => path.startsWith('/order-costs/orders/'));
 
   test('a click shows the order\'s lines with selling and cost, its cost by category and its chain, under Finance\'s own key', async () => {
     await draw();
@@ -268,7 +271,7 @@ describe('the order beside the list: the Sales report\'s panel (owner 2026-12-17
     expect(asked()).toEqual([]);
     const view = await open('SO-B');
     expect(await view.findByText('DT-TOP')).toBeTruthy();
-    expect(asked()).toEqual(['/accounting/order-costs/orders/SO-B']);
+    expect(asked()).toEqual(['/order-costs/orders/SO-B']);
     expect(view.getByText('DT-3011 (5ft)')).toBeTruthy();
     for (const shown of ['Order lines · selling & cost', 'Cost by category', 'Total SO Cost', 'DO-1', 'Not invoiced', 'SALES ONE', 'OF-7']) {
       expect(view.getAllByText(shown).length).toBeGreaterThan(0);
@@ -343,7 +346,7 @@ describe('the order beside the list: the Sales report\'s panel (owner 2026-12-17
     expect(b.value).toBe('1980');
     expect(rowOf('SO-C').getByText('49.5%')).toBeTruthy();
     fireEvent.blur(b);
-    await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/id-SO-C', costSen: 198_000 }]));
+    await waitFor(() => expect(saves).toEqual([{ path: '/order-costs/id-SO-C', costSen: 198_000 }]));
     expect(await rowOf('SO-C').findByText('Typed')).toBeTruthy();
   });
 });
@@ -381,7 +384,7 @@ describe('the lines with no cost, sold and free apart (owner 2026-12-17)', () =>
     await draw('&part=free');
     await screen.findAllByRole('button', { name: 'No cost needed' });
     fireEvent.click(table().getAllByRole('button', { name: 'No cost needed' })[0]!);
-    await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/chair/no-cost', marked: true }]));
+    await waitFor(() => expect(saves).toEqual([{ path: '/order-costs/chair/no-cost', marked: true }]));
     await waitFor(() => expect(table().getAllByRole('button', { name: 'No cost needed' })).toHaveLength(1));
     expect(screen.getByRole('status').textContent).toBe('SO-F: DC-1 marked No cost needed');
 
@@ -400,7 +403,22 @@ describe('the lines with no cost, sold and free apart (owner 2026-12-17)', () =>
     expect(table().getByText('Typed')).toBeTruthy();
     expect(table().getAllByRole('button', { name: 'No cost needed' })).toHaveLength(1);
     fireEvent.click(table().getByRole('button', { name: 'Clear' }));
-    await waitFor(() => expect(saves).toEqual([{ path: '/accounting/order-costs/typed', costSen: null }]));
+    await waitFor(() => expect(saves).toEqual([{ path: '/order-costs/typed', costSen: null }]));
+  });
+
+  test('without Finance\'s key the lines are typed, never marked', async () => {
+    data = { ...data, canMark: false };
+    const first = await draw('&part=sold');
+    await box('SO-S', 'LAMP-1');
+    expect(table().queryByRole('button', { name: 'No cost needed' })).toBeNull();
+    expect(table().getByRole('button', { name: 'Clear' })).toBeTruthy();
+    first.unmount();
+    await draw('&part=free');
+    await box('SO-F', 'DC-1');
+    expect(table().queryByRole('button', { name: 'No cost needed' })).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Show marked' }));
+    await waitFor(() => expect(table().getByText(/^No cost needed · Finance/)).toBeTruthy());
+    expect(table().queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   test('a part with nothing in it says so', async () => {
@@ -451,8 +469,8 @@ describe('its words and figures', () => {
     const [t] = sheet.tables;
     expect(t!.rows.map((r) => [r.label, ...r.cells])).toEqual([
       ['SO-C', '2026/12/07', 'ROUND 5FT', 400_000, 198_000, 'PO-1', 220_000, expect.closeTo(55, 5), 'Product 55%'],
-      ['SO-B', '2026/11/13', 'DINING TOP', 400_000, 198_000, 'PO-3 PO-2', 198_000, expect.closeTo(49.5, 5), 'Typed'],
       ['SO-A', '2026/11/04', 'DINING TOP', 400_000, 'No price', 'PO-1', 220_000, expect.closeTo(55, 5), 'Product 55%'],
+      ['SO-B', '2026/11/13', 'DINING TOP', 400_000, 198_000, 'PO-3 PO-2', 198_000, expect.closeTo(49.5, 5), 'Typed'],
       ['Total', '', '', 1_200_000, '', '', 638_000, expect.closeTo(53.17, 2), ''],
     ]);
   });

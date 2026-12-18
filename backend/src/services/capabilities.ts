@@ -60,6 +60,7 @@ import {
 } from "./pmsAccess";
 import { moneyWriteDenial, resolvePositionPolicy, type MoneyWriteCaller } from "./positionPolicy";
 import { fairReportAccess, FAIR_STAGES } from "../scm/lib/fair-report";
+import { canOpenOrderCosts } from "./orderCostAccess";
 
 /**
  * The caller shape a capability predicate may read. Structurally satisfied by
@@ -128,6 +129,8 @@ const PREDICATES = {
 
   "scm.sales.viewAll": (u: CapabilityCaller): boolean =>
     hasPermission(granted(u), "scm.so.view_all") || isDirectorUser(asAuthUser(u)),
+
+  "scm.orderCosts.open": (u: CapabilityCaller): boolean => canOpenOrderCosts(granted(u)),
 
   "scm.money.move": (u: CapabilityCaller): boolean =>
     moneyWriteDenial(asMoneyCaller(u), "scm.finance.accounting", "POST") === null,
