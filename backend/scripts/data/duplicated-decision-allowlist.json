@@ -76,6 +76,16 @@
       "why": "The same shared file on both sides: the server refuses an order with no transport fee and the New SO forms show the Transport fee box from it. Pinned byte-identical by frontend/src/vendor/shared/so-transport-fee.canonical.test.ts."
     },
     {
+      "check": "D1",
+      "key": "0,1,2,3,4,NONE|backend/src/scm/shared/forecast-auto.ts frontend/src/vendor/shared/forecast-auto.ts",
+      "why": "The same shared file on both sides: the worked-out Forecast P&L (owner 2026-12-18) spreads orders by months to delivery on the server and again on the page as Finance types. Pinned byte-identical by frontend/src/vendor/shared/forecast-auto.canonical.test.ts; the books read imports LAG_KEYS from it."
+    },
+    {
+      "check": "D1",
+      "key": "DEPOSITBP,NEWORDERSSEN,UNDATEDBP|backend/src/scm/shared/forecast-auto.ts frontend/src/vendor/shared/forecast-auto.ts",
+      "why": "The same shared file on both sides: the drivers Finance may type over in the worked-out Forecast P&L, refused by the PUT and offered by the page from one module. Pinned byte-identical by frontend/src/vendor/shared/forecast-auto.canonical.test.ts."
+    },
+    {
       "check": "D2",
       "key": "ASSR_CASE,CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,CUSTOMER,DELIVERY_ORDER,DELIVERY_RETURN,DS_NUMBER,GRN,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT,PROJECT,PURCHASE_INVOICE,PURCHASE_ORDER,RECEIPT,SALES_INVOICE,SALES_ORDER,SUPPLIER,USER ~ CONSIGNMENT_NOTE,CONSIGNMENT_ORDER,CONSIGNMENT_RETURN,CREDIT_NOTE,CUSTOMER,DELIVERY_ORDER,DELIVERY_RETURN,DS_NUMBER,GRN,PAYMENT_VOUCHER,PC_ORDER,PC_RECEIVE,PC_RETURN,PRODUCT,PURCHASE_INVOICE,PURCHASE_ORDER,RECEIPT,SALES_INVOICE,SALES_ORDER,SUPPLIER",
       "why": "TWO DIFFERENT QUESTIONS about the global-search hit types, differing by ASSR_CASE / PROJECT / USER on purpose: routes/search.ts SCM_SOURCE_TYPES is the subset read through the SCM PostgREST client (marked degraded together when that client cannot be built); the three public-schema sources run through env.DB and fail the request instead. The frontend maps are the PRESENTATION of every hit type. Divergence costs a missing name in the degraded notice, never a wrong result."

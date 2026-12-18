@@ -15,6 +15,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
+import type { AutoInputs } from '../../vendor/shared/forecast-auto';
 
 const DATA: ForecastResponse = {
   months: {
@@ -144,7 +145,7 @@ describe('the Forecast P&L page', () => {
     fireEvent.click(screen.getByLabelText('Remove Sep 2026'));
     expect(screen.getByText('No month yet — pick one above and press Add month.')).toBeTruthy();
     fireEvent.click(screen.getByText('Save'));
-    expect(mutate.mock.calls[1]![0]).toEqual({ months: {}, suppliers: {} });
+    expect(mutate.mock.calls[1]![0]).toEqual({ months: {}, suppliers: {}, drivers: {}, autoFill: {} });
   });
 
   test('the bar: the months covered as the grey line, the six after the last or Other…, Nothing to save, and Excel of the grid as shown', async () => {
@@ -197,6 +198,90 @@ describe('the Forecast P&L page', () => {
     expect(amount('2026-09', '601-0003').placeholder).toBe('60,000.00');
     expect(amount('2026-09', '900-S001').placeholder).toBe('20,000.00');
     expect(rowText('gross-profit')).toContain('130,000.00');
+  });
+});
+
+/* Owner 2026-12-18 (「我希望他是自动算的」): from this month on, a month works itself out under what is typed. Made-up
+   figures: half of a month's orders paid as a deposit, the rest a month later; cost of goods at 60% of the sales, the
+   salary at its average. */
+describe('a month worked out by itself', () => {
+  const INPUTS: AutoInputs = {
+    current: '2026-12', remainingFraction: 0.5, window: ['2026-09', '2026-10', '2026-11'], horizon: ['2026-12', '2027-01'],
+    history: {
+      revenueByOrderMonth: [{ month: '2026-09', orderMonth: '2026-09', sen: 5_000_000 }],
+      ordersByMonth: { '2026-09': 10_000_000 },
+      poolOwedAtStart: {},
+      lagSen: { '1': 1 },
+      openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
+    },
+    newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 },
+    newOrdersFrom: 'average',
+    profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 } },
+  };
+  const AUTO: ForecastResponse = { ...DATA, months: {}, auto: { ok: true, inputs: INPUTS } };
+  beforeEach(() => { state.data = AUTO; });
+
+  test('the worked-out figures sit in the empty boxes, the sales part by part above the grid; each month can be switched off', () => {
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    expect((screen.getByLabelText('Work out Dec 2026') as HTMLInputElement).checked).toBe(true);
+    expect(amount('2026-12', '500-0003').value).toBe('');
+    expect(amount('2026-12', '500-0003').placeholder).toBe('50,000.00');
+    expect(amount('2026-12', '601-0003').placeholder).toBe('30,000.00');
+    expect(percent('2026-12', '601-0003').placeholder).toBe('60');
+    expect(amount('2026-12', '900-S001').placeholder).toBe('10,000.00');
+    expect(amount('2026-12', '900-S001').className).toContain('autoBox');
+    expect(rowText('auto:deposits')).toContain('50,000.00');
+    expect(rowText('auto:sales')).toContain('50,000.00');
+    expect(rowText('auto:sales')).toContain('100,000.00');
+    expect(rowText('net-profit')).toContain('10,000.00');
+    expect(screen.queryByText('900-A001 · ADVERT')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Work out Jan 2027'));
+    expect(amount('2027-01', '500-0003').placeholder).toBe('');
+    expect(rowText('auto:sales')).not.toContain('100,000.00');
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+  });
+
+  test('a typed driver or line wins; Save sends them with each month\'s switch', () => {
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    key(screen.getByLabelText('2026-12 deposit percent') as HTMLInputElement, '60');
+    expect(amount('2026-12', '500-0003').placeholder).toBe('60,000.00');
+    expect(rowText('auto:sales')).toContain('90,000.00');
+    key(screen.getByLabelText('2027-01 new orders amount') as HTMLInputElement, '200000');
+    expect(rowText('auto:sales')).toContain('140,000.00');
+    key(amount('2026-12', '900-S001'), '12000');
+    expect(amount('2026-12', '900-S001').value).toBe('12,000.00');
+    fireEvent.click(screen.getByLabelText('Work out Jan 2027'));
+    fireEvent.click(screen.getByText('Save'));
+    expect(mutate.mock.calls[0]![0]).toEqual({
+      months: { '2026-12': { '900-S001': { amtSen: 1_200_000 } }, '2027-01': {} },
+      suppliers: {},
+      drivers: { '2026-12': { newOrdersSen: null, depositBp: 6000, undatedBp: null }, '2027-01': { newOrdersSen: 20_000_000, depositBp: null, undatedBp: null } },
+      autoFill: { '2026-12': true, '2027-01': false },
+    });
+  });
+
+  test('Excel carries how the sales are worked out above the lines', async () => {
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(xlsx).toHaveBeenCalled());
+    const [sheet] = xlsx.mock.calls[xlsx.mock.calls.length - 1]! as [{ tables: Array<{ rows: Array<{ label: string; cells: unknown[] }> }> }];
+    const rows = sheet.tables[0]!.rows;
+    expect(rows.slice(0, 3).map((r) => r.label)).toEqual(['How sales are worked out', 'New orders', 'Deposits']);
+    expect(rows.find((r) => r.label === 'SALES WORKED OUT')!.cells).toEqual([5_000_000, 10_000_000]);
+  });
+
+  test('a month typed by hand before reads switched off and keeps only what is typed; a failed read says so', () => {
+    state.data = { ...AUTO, months: { '2026-12': { '500-0003': { amtSen: 7_000_000 } } }, autoFill: { '2026-12': false } };
+    const { unmount } = render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    expect((screen.getByLabelText('Work out Dec 2026') as HTMLInputElement).checked).toBe(false);
+    expect(amount('2026-12', '500-0003').value).toBe('70,000.00');
+    expect(amount('2026-12', '601-0003').placeholder).toBe('');
+    expect(amount('2027-01', '601-0003').placeholder).toBe('60,000.00');
+    unmount();
+    state.data = { ...DATA, auto: { ok: false, reason: 'the books: timeout' } };
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    expect(screen.getByText('The months could not be worked out (the books: timeout). Only what is typed shows.')).toBeTruthy();
+    expect(screen.queryByText('How sales are worked out')).toBeNull();
   });
 });
 
@@ -254,7 +339,7 @@ describe('a purchase line split by supplier', () => {
     expect(percent('2026-09', '601-0003').value).toBe('60');
     expect(amount('2026-09', '601-0003').placeholder).toBe('60,000.00');
     fireEvent.click(screen.getByText('Save'));
-    expect(mutate.mock.calls[0]![0]).toEqual({ months: DATA.months, suppliers: {} });
+    expect(mutate.mock.calls[0]![0]).toEqual({ months: DATA.months, suppliers: {}, drivers: {}, autoFill: { '2026-09': true } });
   });
 
   test('Add month carries each supplier\'s % and none of the amounts; Excel shows the suppliers under their line', async () => {

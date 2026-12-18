@@ -73,7 +73,7 @@ import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { buildBalanceSheet, dbSources, type BalanceSheetReport } from './accounting-reports';
 import { FC_PROFIT, bsDeltas, capReceipts, cumulate, forecastSheet, type Accrual, type BsMove, type Side, type StartSheet } from '../../acc/forecast-balance-sheet';
 import { cashFlowLines, type RpEntry, type RpRow } from './accounting-rp';
-import { loadForecastAccounts, loadGrid, loadSupplierBills, loadSupplierMaster, netBilledBySupplier, type SupplierMasterRow } from './accounting-forecast';
+import { loadCountedForecast, loadSupplierBills, loadSupplierMaster, netBilledBySupplier, type SupplierMasterRow } from './accounting-forecast';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 type Sb = Parameters<typeof resolveRoles>[0];
@@ -520,11 +520,10 @@ type Basis = {
   inputLegs: CashLeg[]; currentMonth: string; controls: string[]; supplierTermOf: (code: string | null) => TermInfo; purchaseCodes: Set<string>;
 };
 
-async function forecastBasis(sb: Sb, companyId: number, layoutIds: number[], today: string): Promise<({ ok: true } & Basis) | Fail> {
+async function forecastBasis(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], today: string): Promise<({ ok: true } & Basis) | Fail> {
   const win = measuredWindow(today);
-  const [accs, grid, rpLayout, pnlLayout, roles, master, bills, receipts, chart, inputs] = await Promise.all([
-    loadForecastAccounts(sb, companyId),
-    loadGrid(sb, companyId),
+  const [grid, rpLayout, pnlLayout, roles, master, bills, receipts, chart, inputs] = await Promise.all([
+    loadCountedForecast(env, sb, companyId, todayMyt()),
     resolveLayout(sb, layoutIds, 'rp'),
     resolveLayout(sb, layoutIds, 'pnl'),
     resolveRoles(sb, companyId),
@@ -534,8 +533,8 @@ async function forecastBasis(sb: Sb, companyId: number, layoutIds: number[], tod
     loadChartLeaves(sb, companyId),
     loadForecastInputs(sb, companyId),
   ]);
-  if (!accs.ok) return { ok: false, reason: `forecast accounts: ${accs.reason}` };
-  if (!grid.ok) return { ok: false, reason: `forecast: ${grid.reason}` };
+  if (!grid.ok) return { ok: false, reason: grid.reason };
+  const accs = { accounts: grid.accounts };
   if (!rpLayout.ok) return { ok: false, reason: rpLayout.reason };
   if (!pnlLayout.ok) return { ok: false, reason: pnlLayout.reason };
   if (!master.ok) return { ok: false, reason: master.reason };
@@ -568,7 +567,7 @@ async function forecastBasis(sb: Sb, companyId: number, layoutIds: number[], tod
   };
   const salaryCodes = new Set(codesUnder(blockOf(pnlLayout.layout.blocks, 'expenses'), STAFF_COST_CATEGORY_ID));
   const built = buildPnlCashLegs({
-    grid: grid.grid, suppliers: grid.suppliers, accounts: accs.accounts, arCode: roles.AR,
+    grid: grid.grid, suppliers: grid.suppliers, timedSales: grid.timedSales, accounts: accs.accounts, arCode: roles.AR,
     receiptMix: receipts.mix, purchaseMix,
     supplierTerm: (id) => termOf(byId.get(id)),
     supplierName: (id) => String(byId.get(id)?.name ?? `Unknown supplier (${id})`),
@@ -587,8 +586,8 @@ async function forecastBasis(sb: Sb, companyId: number, layoutIds: number[], tod
   };
 }
 
-export async function buildCashFlowForecast(sb: Sb, companyId: number, layoutIds: number[], from: string, to: string, today: string): Promise<{ ok: true; payload: CashFlowForecastPayload } | Fail> {
-  const b = await forecastBasis(sb, companyId, layoutIds, today);
+export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], from: string, to: string, today: string): Promise<{ ok: true; payload: CashFlowForecastPayload } | Fail> {
+  const b = await forecastBasis(env, sb, companyId, layoutIds, today);
   if (!b.ok) return b;
   const { win, roles, master, chart, byId, flaggedIds, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf, rpLayout, purchaseCodes } = b;
   const accs = { accounts: b.accounts };
@@ -665,7 +664,7 @@ export const cashFlowForecastHandler = async (c: Ctx): Promise<Response> => {
   const key = [co.companyId, ids.join('.'), from, to, today].join('|');
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildCashFlowForecast(c.get('supabase'), co.companyId, ids, from, to, today);
+  const r = await buildCashFlowForecast(c.env, c.get('supabase'), co.companyId, ids, from, to, today);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(key, { at: Date.now(), payload: r.payload });
@@ -766,13 +765,13 @@ export const tfGetHandler = async (c: Ctx): Promise<Response> => {
   const sb = c.get('supabase');
   const today = todayMyt();
   const currentMonth = today.slice(0, 7);
-  const [chart, master, accs, grid, roles] = await Promise.all([
-    loadChartLeaves(sb, co.companyId), loadSupplierMaster(sb, co.companyId), loadForecastAccounts(sb, co.companyId), loadGrid(sb, co.companyId), resolveRoles(sb, co.companyId),
+  const [chart, master, grid, roles] = await Promise.all([
+    loadChartLeaves(sb, co.companyId), loadSupplierMaster(sb, co.companyId), loadCountedForecast(c.env, sb, co.companyId, today), resolveRoles(sb, co.companyId),
   ]);
   if (!chart.ok) return c.json({ error: 'load_failed', reason: chart.reason }, 500);
   if (!master.ok) return c.json({ error: 'load_failed', reason: master.reason }, 500);
-  if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
   if (!grid.ok) return c.json({ error: 'load_failed', reason: grid.reason }, 500);
+  const accs = { accounts: grid.accounts };
   const byCode = new Map(master.rows.map((s) => [String(s.code), s]));
   const nameOf = (code: string): string => chart.names.get(code) ?? code;
   let nowBills: DueBill[] = [];
@@ -861,8 +860,8 @@ const SALARY_ACCRUAL = /ACCRU\w*\W*SALAR/i;
 const STOCK_LINE = /\bSTOCKS?\b/i;
 const ACCUMULATED = /ACCUM/i;
 
-export async function buildBalanceSheetForecast(sb: Sb, companyId: number, layoutIds: number[], today: string): Promise<{ ok: true; payload: BsForecastPayload } | Fail> {
-  const b = await forecastBasis(sb, companyId, layoutIds, today);
+export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], today: string): Promise<{ ok: true; payload: BsForecastPayload } | Fail> {
+  const b = await forecastBasis(env, sb, companyId, layoutIds, today);
   if (!b.ok) return b;
   const { currentMonth, chart, roles } = b;
   const start = monthEnd(addMonthsYm(currentMonth, -1));
@@ -981,7 +980,7 @@ export const balanceSheetForecastHandler = async (c: Ctx): Promise<Response> => 
   const key = [co.companyId, 'bs', ids.join('.'), today].join('|');
   const hit = bsCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildBalanceSheetForecast(c.get('supabase'), co.companyId, ids, today);
+  const r = await buildBalanceSheetForecast(c.env, c.get('supabase'), co.companyId, ids, today);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (bsCache.size >= CACHE_MAX) bsCache.delete(bsCache.keys().next().value as string);
   bsCache.set(key, { at: Date.now(), payload: r.payload });

@@ -8,7 +8,9 @@
    it is open: they are many reads on the server; so are its departments and
    3-month averages (owner 2026-12-11), the Department P&L over 3 months. What
    Finance types over that view (owner 2026-12-15) is read and saved on its own,
-   a line of a month at a time (accounting-forecast-performance.ts). */
+   a line of a month at a time (accounting-forecast-performance.ts); its sales are
+   the worked-out Actual months' new orders (owner 2026-12-18), so a save there
+   refreshes the grid and what reads it. */
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
@@ -19,13 +21,20 @@ import {
   type TypedGrid, type TypedLine,
 } from '../../shared/forecast-pnl';
 import type { LayoutItem } from './report-layout';
+import type { AutoInputs, DriverGrid } from '../../shared/forecast-auto';
 
 /** A supplier of the active company: `recent` — the purchase accounts its bills landed on lately. */
 export type ForecastSupplier = { id: string; code: string; name: string; active: boolean; recent: string[] };
 
+/** What the worked-out months are made from (owner 2026-12-18), or why it could not be read. */
+export type ForecastAuto = { ok: true; inputs: AutoInputs } | { ok: false; reason: string };
+
 export type ForecastResponse = {
   months: ForecastGrid;
   suppliers?: SupplierGrid;
+  drivers?: DriverGrid;
+  autoFill?: Record<string, boolean>;
+  auto?: ForecastAuto;
   accounts: ForecastAccount[];
   layout: { stored: boolean; blocks: Record<string, LayoutItem[]> };
   supplierList?: ForecastSupplier[];
@@ -38,8 +47,8 @@ export type ForecastFairsResponse = { from: string; to: string; sellsAtFairs: bo
 /** The Performance view's departments and 3-month averages; null for a company that does not sell at fairs. */
 export type ForecastDepartmentsResponse = { departments: ForecastDepartments | null };
 
-/** What Save sends: the whole grid and its supplier figures. */
-export type ForecastSave = { months: ForecastGrid; suppliers: SupplierGrid };
+/** What Save sends: the whole grid, its supplier figures, its typed drivers and each month's switch. */
+export type ForecastSave = { months: ForecastGrid; suppliers: SupplierGrid; drivers: DriverGrid; autoFill: Record<string, boolean> };
 
 const KEY = 'forecast-pnl';
 
@@ -56,7 +65,7 @@ export const useSaveForecast = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: ForecastSave) =>
-      authedFetch<{ ok: boolean; months: ForecastGrid; suppliers: SupplierGrid; removed: string[] }>('/accounting/forecast', { method: 'PUT', body: JSON.stringify(body) }),
+      authedFetch<{ ok: boolean; months: ForecastGrid; suppliers: SupplierGrid; drivers: DriverGrid; autoFill: Record<string, boolean>; removed: string[] }>('/accounting/forecast', { method: 'PUT', body: JSON.stringify(body) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [KEY] });
       void qc.invalidateQueries({ queryKey: ['finance-dashboard'] });
@@ -128,6 +137,9 @@ export function useTypeForecast(saved: TypedGrid | undefined): { typed: TypedGri
         const gone = Object.fromEntries(Object.keys(typedOn(d.months, month, line)).map((k) => [k, null] as const));
         return { months: withTyping(d.months, { month, line, cells: { ...gone, ...cells } }) };
       });
+      void qc.invalidateQueries({ queryKey: [KEY] });
+      void qc.invalidateQueries({ queryKey: ['finance-dashboard'] });
+      void qc.invalidateQueries({ queryKey: ['report-rp-forecast'] });
     },
   });
   const type = useCallback(async (change: ForecastTyping) => {
