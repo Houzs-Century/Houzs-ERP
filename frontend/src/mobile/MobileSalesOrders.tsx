@@ -27,7 +27,7 @@ import { useDebouncedSearchTerm, useSearchResultTransition } from "../hooks/useS
 import { appendSoListFilterParams, useSoListFilters } from "../vendor/scm/lib/so-list-filter-state";
 import { soDatePresetRange, soTodayYmd } from "../vendor/shared/so-list-filter-model";
 import { MobileSoFilterSheet } from "./MobileSoFilterSheet";
-import { shownDeliveryDate } from "../vendor/scm/lib/shown-delivery-date";
+import { shownDeliveryDate, splitDeliveryDates } from "../vendor/scm/lib/shown-delivery-date";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { soCardCustomerMessage, soCardHeadline, soCardPayment, soCardPlanningTag, soCardService, type SoCardFacts } from "../vendor/scm/lib/so-card-status";
 import { SoCardCustomerLine, SoCardHeadlineStrip, SoCardPaymentRow, SoCardPlanningChip, SoCardServiceChips, soCardServicePillStyle } from "./MobileSoCardStatus";
@@ -489,6 +489,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
               const facts = r.card_facts ?? null;
               const today = todayMyt();
               const service = soCardService(facts);
+              const { customer, scheduled } = splitDeliveryDates(r);
               const headline = service ? null : soCardHeadline({ status: r.status, facts, deliveredQty: r.shipped_qty ?? null, deliveryDate: shownDeliveryDate(r) ?? null, today });
               const message = cancelled ? null : soCardCustomerMessage(facts?.message_status ?? null);
               const planningTag = soCardPlanningTag(r.status, r.planning_state, headline?.text ?? null);
@@ -516,9 +517,15 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
                     <span style={{ color: "var(--mut2)", fontWeight: 600 }}>Processing</span>
                     <span className="money" style={{ fontWeight: 600 }}>{dm(r.processing_date)}</span>
                     <span style={{ color: "#c2c6bd" }}>&rarr;</span>
-                    <span style={{ color: "var(--mut2)", fontWeight: 600 }}>Delivery</span>
+                    <span style={{ color: "var(--mut2)", fontWeight: 600 }}>{scheduled === null ? "Delivery" : "Scheduled"}</span>
                     <span className="money" style={{ fontWeight: 600 }}>{dm(shownDeliveryDate(r))}</span>
                   </div>
+                  {scheduled !== null && customer !== scheduled && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, fontSize: 11, color: "var(--ink2)" }}>
+                      <span style={{ color: "var(--mut2)", fontWeight: 600 }}>Customer date</span>
+                      <span className="money" style={{ fontWeight: 600 }}>{dm(customer)}</span>
+                    </div>
+                  )}
                   {r.customer_deliver_by_date && (
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, fontSize: 11, color: "var(--ink2)" }}>
                       <span style={{ color: "var(--mut2)", fontWeight: 600 }}>{DELIVER_BEFORE_LABEL}</span>
