@@ -29,13 +29,12 @@ function earlier(a: string | null, b: string | null): string | null {
   return a < b ? a : b;
 }
 
-/** Per-mailbox inbox figures for the Mail Center department tabs and the Management overview. */
 app.get("/dept-summary", async (c) => {
   c.header("Cache-Control", "no-store");
   const scope = await getMailScope(c);
   const user = c.get("user");
   const userId = scope.userId;
-  const myDepartmentIds = userId == null ? [] : await departmentIdsOf(c.env.DB, userId, user?.department_id ?? null);
+  const myDepartmentIds = userId == null ? [] : await departmentIdsOf(c.env.DB, userId, user.department_id ?? null);
   const companyScope = scope.level === "company" || isMailAdmin(user);
   if (scope.readable.length === 0) return c.json({ companyScope, myDepartmentIds, mailboxes: [] });
 
@@ -55,7 +54,7 @@ app.get("/dept-summary", async (c) => {
     .all<SummaryRow>();
 
   const byMailbox = new Map<string, MailboxSummary>();
-  for (const r of res.results ?? []) {
+  for (const r of res.results) {
     const address = mailboxOf(scope.aliasOf, r.mailbox_address).toLowerCase();
     if (!address) continue;
     const prev = byMailbox.get(address) ?? { address, unread: 0, open: 0, oldestUnansweredAt: null };
