@@ -841,6 +841,12 @@ export function MailInbox() {
           ? "trashed"
           : "all";
 
+  const activeCompanyId = useSyncExternalStore(
+    subscribeActiveCompany,
+    getActiveCompanySnapshot,
+    getActiveCompanySnapshot,
+  );
+
   const countsParams = new URLSearchParams();
   if (apiStatus !== "all") countsParams.set("status", apiStatus);
   if (filter.kind === "mailbox") countsParams.set("mailbox", filter.value);
@@ -850,23 +856,23 @@ export function MailInbox() {
     loading: countsLoading,
     error: countsError,
     reload: reloadCounts,
-  } = useQuery<MailThreadRow[]>("mail-center-counts", () => api.get(countsUrl), [countsUrl], {
+  } = useQuery<MailThreadRow[]>("mail-center-counts", () => api.get(countsUrl), [countsUrl, activeCompanyId], {
     keepPreviousData: true,
   });
   const { data: addresses } = useQuery<MailAddress[]>("/api/mail-center/addresses",
     () => api.get("/api/mail-center/addresses"),
-    [],
+    [activeCompanyId],
   );
   const { data: labelCatalog } = useQuery<MailLabel[]>("/api/mail-center/labels",
     () => api.get("/api/mail-center/labels"),
-    [],
+    [activeCompanyId],
   );
   const trashCountUrl = `/api/mail-center/threads?status=trashed${
     filter.kind === "mailbox" ? `&mailbox=${encodeURIComponent(filter.value)}` : ""
   }`;
   const { data: trashedThreads } = useQuery<MailThreadRow[]>("mail-center-trash-count",
     () => api.get(trashCountUrl),
-    [trashCountUrl],
+    [trashCountUrl, activeCompanyId],
   );
 
   const activeAddresses = useMemo(
@@ -899,11 +905,6 @@ export function MailInbox() {
 
   const LIST_PAGE_SIZE = 50;
   const debouncedQ = useDebouncedValue(q, 300);
-  const activeCompanyId = useSyncExternalStore(
-    subscribeActiveCompany,
-    getActiveCompanySnapshot,
-    getActiveCompanySnapshot,
-  );
   const usesThreadList = folder !== "drafts" && folder !== "autosent" && folder !== "unassigned";
   const unassigned = useUnassignedSummary(isAdmin);
   const onOverview = usesThreadList && shownTab === OVERVIEW_TAB;
