@@ -40,6 +40,7 @@ const updateAsync = vi.fn(async (_b: Req) => ({ ok: true, request: base({}) }));
 const withdrawMutate = vi.fn();
 const approveMutate = vi.fn();
 const rejectMutate = vi.fn();
+const bulkApproveAsync = vi.fn(async (list: Array<{ request_no: string }>) => ({ approved: list.map((r) => r.request_no), failed: [] as Array<{ requestNo: string; message: string }>, pendingModels: 0 }));
 const buildAsync = vi.fn(async (_b: Req) => ({ ok: true, model: { id: 'm1', modelCode: 'AURORA', created: true }, sku: { id: 's1', code: 'AURORA-2S' }, lineId: 'l1', request: base({ status: 'APPROVED', lines: [line({ item_code: 'AURORA-2S' })] }) }));
 const closeMutate = vi.fn();
 let files: Array<Record<string, unknown>> = [];
@@ -56,6 +57,7 @@ vi.mock('../../vendor/scm/lib/product-request-queries', async (importOriginal) =
   useWithdrawProductRequest: () => ({ mutate: withdrawMutate, isPending: false }),
   useApproveProductRequest: () => ({ mutate: approveMutate, isPending: false }),
   useRejectProductRequest: () => ({ mutate: rejectMutate, isPending: false }),
+  useBulkApproveProductRequests: () => ({ mutateAsync: bulkApproveAsync, isPending: false }),
   useCreateModelFromRequest: () => ({ mutateAsync: buildAsync, isPending: false }),
   useCloseProductRequest: () => ({ mutate: closeMutate, isPending: false }),
   useProductRequestFiles: (id: string | null) => ({ data: id ? { files } : undefined, isLoading: false }),
@@ -294,5 +296,33 @@ describe('Product Requests — the Purchaser', () => {
     expect(link.getAttribute('href')).toBe('/scm/product-models/m1');
     expect(within(dialog).queryByRole('link', { name: 'Nimbus (new)' })).toBeNull();
     expect(within(dialog).getAllByText('Nimbus (new)', { exact: false }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Product Requests — bulk approve (owner 2026-12-18)', () => {
+  test('the Purchaser ticks several waiting requests and approves them in one go; a request past waiting cannot be ticked', async () => {
+    requests = [
+      base({ id: 'r1', requested_by: 99 }),
+      base({ id: 'r2', request_no: 'HC-PDR-2610-002', requested_by: 99 }),
+      base({ id: 'r3', request_no: 'HC-PDR-2610-003', requested_by: 99, status: 'APPROVED' }),
+    ];
+    approver = true; bulkApproveAsync.mockClear(); confirmFn.mockClear();
+    draw();
+    expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull();
+    expect((screen.getByRole('checkbox', { name: 'HC-PDR-2610-003' }) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-001' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-002' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 2 selected' }));
+    await waitFor(() => expect(bulkApproveAsync).toHaveBeenCalledTimes(1));
+    expect((confirmFn.mock.calls[0][0] as { title: string }).title).toBe('Approve 2 requests?');
+    expect(bulkApproveAsync.mock.calls[0][0].map((r) => r.request_no)).toEqual(['HC-PDR-2610-001', 'HC-PDR-2610-002']);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull());
+  });
+
+  test('a requester sees no tick boxes', () => {
+    requests = [base({ id: 'r1' })];
+    approver = false;
+    draw();
+    expect(screen.queryByRole('checkbox', { name: 'HC-PDR-2610-001' })).toBeNull();
   });
 });
