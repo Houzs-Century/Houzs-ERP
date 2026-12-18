@@ -59,37 +59,37 @@ describe("LEAVE_OPTIONS", () => {
 
 describe("parseLeaveRequest", () => {
   it("expands a multi-day range inclusively", () => {
-    const r = parseLeaveRequest("ANNUAL_LEAVE", "2026-11-23", "2026-11-25", null);
+    const r = parseLeaveRequest(LEAVE_OPTIONS, "ANNUAL_LEAVE", "2026-11-23", "2026-11-25", null);
     expect(r).toMatchObject({ ok: true, leaveStatus: "ANNUAL_LEAVE", half: null, days: ["2026-11-23", "2026-11-24", "2026-11-25"], claimAmountSen: null });
   });
 
   it("crosses a month boundary", () => {
-    const r = parseLeaveRequest("ANNUAL_LEAVE", "2026-11-29", "2026-12-02", null);
+    const r = parseLeaveRequest(LEAVE_OPTIONS, "ANNUAL_LEAVE", "2026-11-29", "2026-12-02", null);
     expect(r.ok && r.days).toEqual(["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02"]);
   });
 
   it("takes a half day on one date only", () => {
-    expect(parseLeaveRequest("UNPAID_LEAVE:AM", "2026-11-23", "2026-11-23", null)).toMatchObject({ ok: true, leaveStatus: "UNPAID_LEAVE", half: "AM" });
-    expect(parseLeaveRequest("ANNUAL_LEAVE:PM", "2026-11-23", "2026-11-24", null).ok).toBe(false);
-    expect(parseLeaveRequest("MEDICAL_LEAVE:AM", "2026-11-23", "2026-11-23", null).ok).toBe(false);
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "UNPAID_LEAVE:AM", "2026-11-23", "2026-11-23", null)).toMatchObject({ ok: true, leaveStatus: "UNPAID_LEAVE", half: "AM" });
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "ANNUAL_LEAVE:PM", "2026-11-23", "2026-11-24", null).ok).toBe(false);
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "MEDICAL_LEAVE:AM", "2026-11-23", "2026-11-23", null).ok).toBe(false);
   });
 
   it("takes a claim with a whole-sen amount on one date", () => {
-    expect(parseLeaveRequest("MEDICAL_CLAIM", "2026-11-23", "2026-11-23", 8550)).toMatchObject({ ok: true, leaveStatus: "MEDICAL_CLAIM", claimAmountSen: 8550 });
-    expect(parseLeaveRequest("DENTAL_CLAIM", "2026-11-23", "2026-11-23", null).ok).toBe(false);
-    expect(parseLeaveRequest("DENTAL_CLAIM", "2026-11-23", "2026-11-23", 0).ok).toBe(false);
-    expect(parseLeaveRequest("DENTAL_CLAIM", "2026-11-23", "2026-11-24", 5000).ok).toBe(false);
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "MEDICAL_CLAIM", "2026-11-23", "2026-11-23", 8550)).toMatchObject({ ok: true, leaveStatus: "MEDICAL_CLAIM", claimAmountSen: 8550 });
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "DENTAL_CLAIM", "2026-11-23", "2026-11-23", null).ok).toBe(false);
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "DENTAL_CLAIM", "2026-11-23", "2026-11-23", 0).ok).toBe(false);
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "DENTAL_CLAIM", "2026-11-23", "2026-11-24", 5000).ok).toBe(false);
   });
 
   it("ignores an amount sent with a leave", () => {
-    expect(parseLeaveRequest("ANNUAL_LEAVE", "2026-11-23", "2026-11-23", 5000)).toMatchObject({ ok: true, claimAmountSen: null });
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "ANNUAL_LEAVE", "2026-11-23", "2026-11-23", 5000)).toMatchObject({ ok: true, claimAmountSen: null });
   });
 
   it("rejects an unknown type, a reversed range and an over-long range", () => {
-    expect(parseLeaveRequest("PRESENT", "2026-11-23", "2026-11-23", null).ok).toBe(false);
-    expect(parseLeaveRequest("ANNUAL_LEAVE", "2026-11-25", "2026-11-23", null).ok).toBe(false);
-    expect(parseLeaveRequest("UNPAID_LEAVE", "2026-01-01", "2026-12-31", null).ok).toBe(false);
-    expect(parseLeaveRequest("MATERNITY_LEAVE", "2026-01-01", "2026-04-08", null).ok).toBe(true);
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "PRESENT", "2026-11-23", "2026-11-23", null).ok).toBe(false);
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "ANNUAL_LEAVE", "2026-11-25", "2026-11-23", null).ok).toBe(false);
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "UNPAID_LEAVE", "2026-01-01", "2026-12-31", null).ok).toBe(false);
+    expect(parseLeaveRequest(LEAVE_OPTIONS, "MATERNITY_LEAVE", "2026-01-01", "2026-04-08", null).ok).toBe(true);
   });
 });
 

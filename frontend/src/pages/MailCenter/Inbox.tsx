@@ -50,6 +50,7 @@ import {
   type OutboxCounts,
   type OutboxDetail,
 } from "./mail-actions";
+import { flipThreadRow } from "./mail-row-flip";
 import { UNASSIGNED_DEPT, mailboxDept, mailboxOrder } from "./mail-groups";
 import {
   type MailLabel,
@@ -1185,26 +1186,26 @@ export function MailInbox() {
   async function onRowAction(action: RowAction, t: MailThreadRow) {
     switch (action) {
       case "star": {
-        const ok = await patchThreadStarred(t.id, true);
-        if (ok) reloadAll();
+        const ok = await flipThreadRow(t, "starred", true, setListRows, () => patchThreadStarred(t.id, true));
+        if (ok) reloadCounts();
         else toast.error("Couldn't star. Please try again.");
         break;
       }
       case "unstar": {
-        const ok = await patchThreadStarred(t.id, false);
-        if (ok) reloadAll();
+        const ok = await flipThreadRow(t, "starred", false, setListRows, () => patchThreadStarred(t.id, false));
+        if (ok) reloadCounts();
         else toast.error("Couldn't unstar. Please try again.");
         break;
       }
       case "read": {
-        const ok = await patchThreadUnread(t.id, false);
-        if (ok) reloadAll();
+        const ok = await flipThreadRow(t, "unread", false, setListRows, () => patchThreadUnread(t.id, false));
+        if (ok) reloadCounts();
         else toast.error("Couldn't update. Please try again.");
         break;
       }
       case "unread": {
-        const ok = await patchThreadUnread(t.id, true);
-        if (ok) reloadAll();
+        const ok = await flipThreadRow(t, "unread", true, setListRows, () => patchThreadUnread(t.id, true));
+        if (ok) reloadCounts();
         toast[ok ? "success" : "error"](
           ok ? "Marked as unread." : "Couldn't update. Please try again.",
         );

@@ -6,6 +6,7 @@ import { fieldValue, proposeRouteChange, type RouteOut, type RouteWriteDeps, typ
 import { matchRoute } from "./mcp-route-catalog";
 import type { ModuleSwitches } from "./mcp-store";
 import { APPROVAL_SOURCES, pendingApprovals, proposeDecision } from "./mcp-approvals";
+import { BULK_MAX, BULK_TOOL, proposeBulkChange } from "./mcp-bulk";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -50,6 +51,22 @@ export const ROUTE_TOOLS = [
     title: "Propose any ERP change (the person confirms)",
     description: `Prepare one ERP write exactly as the ERP page would send it: method (POST / PUT / PATCH; deletes and removals are never offered), the API path with real ids, and body (only the fields that route reads). It runs as the signed-in person, with their permissions, only after they confirm, and is logged under their name. ${RULE} Prefer the named propose_* tools when one fits.`,
     inputSchema: { type: "object", properties: { method: { type: "string", enum: WRITE_METHODS.filter((m) => m !== "DELETE") }, path: { type: "string", description: "e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001" }, body: FIELDS, company: COMPANY }, required: ["method", "path"], additionalProperties: false },
+    annotations: proposeHint,
+  },
+  {
+    name: BULK_TOOL,
+    title: "Propose one change to many records (the person approves)",
+    description: `Prepare the same kind of change on up to ${BULK_MAX} EXISTING records at once. changes is a list of {method, path, body}: each row exactly as propose_change would take it, one row per record, no creates. Every row is checked like propose_change. The whole proposal is always high-risk: after the person's yes it waits for their own Approve on the ERP approval list, which shows every row before -> after. Each row then runs on its own: a record that changed since is skipped, the rest still run, and every row is logged. ${RULE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short name for the whole change, e.g. Move 12 sales orders to 5 Jan" },
+        changes: { type: "array", maxItems: BULK_MAX, items: { type: "object", properties: { method: { type: "string", enum: WRITE_METHODS.filter((m) => m !== "DELETE") }, path: { type: "string" }, body: { type: "object", additionalProperties: true }, company: COMPANY }, required: ["method", "path", "body"], additionalProperties: false } },
+        company: COMPANY,
+      },
+      required: ["changes"],
+      additionalProperties: false,
+    },
     annotations: proposeHint,
   },
   {
@@ -122,7 +139,7 @@ const WRAPPER_MODULE: Record<string, string> = {
 export function routeToolVisible(name: string, master: boolean, mods: ModuleSwitches): boolean {
   if (!isRouteTool(name)) return true;
   if (!master) return false;
-  if (name === "propose_change" || APPROVAL_TOOLS.some((t) => t.name === name)) return Object.values(mods).some((m) => m.on);
+  if (name === "propose_change" || name === BULK_TOOL || APPROVAL_TOOLS.some((t) => t.name === name)) return Object.values(mods).some((m) => m.on);
   const m = WRAPPER_MODULE[name];
   return Object.prototype.hasOwnProperty.call(mods, m) && mods[m].on;
 }
@@ -248,6 +265,7 @@ export async function runRouteTool(deps: RouteWriteDeps, name: string, args: Obj
     return { text: JSON.stringify({ count: items.length, items, next: "approve or reject {kind, id} prepares one decision; nothing is done until the person confirms (high-risk ones then wait for their Approve in the ERP)." }), isError: false, status: 200, note: "", target: "pending_approvals" };
   }
   if (name === "approve" || name === "reject") return proposeDecision(deps, name, args, company);
+  if (name === BULK_TOOL) return proposeBulkChange(deps, args, company, proposeRouteChange);
   const w = await wrapperRequest(deps, name, args, company);
   if (!w.ok) return w.out;
   if (name !== "propose_change" && !matchRoute(w.req.method, w.req.path)) return refuse("That record cannot be changed through the AI.", 400, name);

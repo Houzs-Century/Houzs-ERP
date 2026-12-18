@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
 import { runApprovedRow, type InnerCaller } from "./mcp";
 import { UNDO_TOKEN_ID } from "../services/mcp-undo";
-import { approvalCounts, approvalState, approvalView, BULK_MAX, bulkDecide, bulkIds, type BulkDeps } from "../services/mcp-approvals";
+import { approvalCounts, approvalState, approvalView, BULK_MAX, bulkDecide, bulkIds, whyNotWaiting, type BulkDeps } from "../services/mcp-approvals";
 import type { PendingAction } from "../services/mcp-store";
 
 const NOW = Date.parse("2026-12-17T08:00:00Z");
@@ -114,9 +114,24 @@ describe("GET /me/approvals/list", () => {
     const body = (await res.json()) as { items: { id: string }[]; counts: Record<string, number> };
     expect(body.items.map((i) => i.id)).toEqual(["b", "c"]);
     expect(body.counts).toMatchObject({ waiting: 1, done: 2 });
+    expect((body.items[0] as { requestedBy?: unknown }).requestedBy).toEqual({ name: "ZZTEST Staff", login: "zztest@houzs.test" });
     expect(seen[0].sql).toMatch(/WHERE user_id = \? AND kind = 'route'/);
     expect(seen[0].args[0]).toBe(9);
     expect((await get("/me/approvals/list?state=bogus")).status).toBe(400);
+  });
+});
+
+describe("whyNotWaiting", () => {
+  const base = { user_id: 9, outcome: "awaiting_approval", expires_at: later };
+
+  it("says who, what state, or when it expired, in Malaysia time", () => {
+    expect(whyNotWaiting(null, 9, NOW)).toMatch(/Not found/);
+    expect(whyNotWaiting({ ...base, user_id: 4 }, 9, NOW)).toMatch(/someone else's/);
+    expect(whyNotWaiting({ ...base, outcome: "done" }, 9, NOW)).toMatch(/Approved earlier/);
+    expect(whyNotWaiting({ ...base, outcome: "rejected" }, 9, NOW)).toMatch(/Rejected earlier/);
+    expect(whyNotWaiting({ ...base, outcome: "cancelled" }, 9, NOW)).toMatch(/Stopped earlier/);
+    expect(whyNotWaiting({ ...base, outcome: null }, 9, NOW)).toMatch(/Not confirmed in the chat/);
+    expect(whyNotWaiting({ ...base, expires_at: earlier }, 9, NOW)).toMatch(/Expired at 2026\/12\/17 15:00 \(Malaysia time\)/);
   });
 });
 
@@ -131,6 +146,7 @@ describe("bulk Approve / Reject", () => {
         calls.push(`take ${id} ${outcome}`);
         return id === "mcpx_gone" ? null : pending(id);
       },
+      why: async () => "why",
       run: async (row) => {
         calls.push(`run ${row.id}`);
         return row.id === "mcpx_bad" ? { ok: false, status: 409, text: "Not done: the record changed." } : { ok: true, status: 200, text: "Done." };

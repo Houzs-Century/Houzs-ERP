@@ -42,7 +42,7 @@ export function heldByBatch(claims: readonly HeldClaim[]): HeldGoods {
 type PoRow = { id: string; po_number: string; status: string | null };
 type PoItemRow = { id: string; purchase_order_id: string; item_code: string | null; item_group: string | null; variants: unknown; qty: number | null; received_qty: number | null; so_item_id: string | null };
 type SliceRow = { purchase_order_item_id: string; so_item_id: string | null; qty: number | null };
-type SoLineRow = { id: string; doc_no: string; item_group: string | null; item_code: string | null; qty: number | null; cancelled: boolean | null };
+type SoLineRow = { id: string; doc_no: string; item_group: string | null; item_code: string | null; qty: number | null; cancelled: boolean | null; c2_order_bound: boolean | null };
 
 /** Live company-bound order lines (isBoundLineForCompany) whose own PO is one
  *  of `batchNos`: each holds what its PO line brought in, capped at the line's
@@ -72,7 +72,7 @@ export async function boundPoClaims(
   }
   if (!links.length) return [];
   const lineIds = [...new Set(links.map((l) => l.soItemId))];
-  const lines = await chunkIn<SoLineRow>(lineIds, (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_group, item_code, qty, cancelled'), companyId).in('id', b).order('id').range(f, t));
+  const lines = await chunkIn<SoLineRow>(lineIds, (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_group, item_code, qty, cancelled, c2_order_bound'), companyId).in('id', b).order('id').range(f, t));
   if (lines.error) throw new Error(`bound order line read failed: ${lines.error.message}`);
   const houzs = companyId === HARD_BOUND_COMPANY_ID;
   const holders = houzs ? await loadSupplyHolders(sb, companyId, lineIds) : new Map();
@@ -89,7 +89,7 @@ export async function boundPoClaims(
     const line = lineById.get(l.soItemId);
     const po = poById.get(l.item.purchase_order_id);
     if (!line || !po) continue;
-    if (!isBoundLineForCompany(companyId, line.item_group, line.item_code)) continue;
+    if (!isBoundLineForCompany(companyId, line.item_group, line.item_code, line.c2_order_bound)) continue;
     if ((line.item_code ?? '').trim() !== (l.item.item_code ?? '').trim()) continue;
     if (live) {
       if (line.cancelled || !live.has(line.doc_no)) continue;

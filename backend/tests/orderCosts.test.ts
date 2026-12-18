@@ -3,7 +3,8 @@
    save. Figures are made up; the all-or-nothing half runs on Postgres in tests-pg/orderCosts.pg.test.ts. */
 import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
-import { buildOrderCosts, poPriceOf, type OcLine, type OcPoLine } from '../src/acc/order-costs';
+import { buildOrderCosts, comboSetPieceIds, poPriceOf, type OcLine, type OcPoLine } from '../src/acc/order-costs';
+import type { SofaComboRow } from '../src/scm/shared/sofa-combo-pricing';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { markNoCost, orderCostMarkHandler, orderCostOrderHandler, orderCostSaveHandler, orderCostsHandler, saveOrderCost } from '../src/scm/routes/accounting-order-costs';
 
@@ -43,7 +44,7 @@ describe('the lines of the page', () => {
       { doc_no: 'SO-1', so_date: '2026-11-05', status: 'CONFIRMED' }, { doc_no: 'SO-2', so_date: '2026-12-01', status: 'DELIVERED' },
       { doc_no: 'SO-D', so_date: '2026-12-02', status: 'DRAFT' }, { doc_no: 'SO-X', so_date: '2026-12-02', status: 'CANCELLED' },
     ],
-    lines, poLines: [], categories: new Map([['MISC', 'SERVICE'], ['DC-1', 'DINING']]),
+    lines, poLines: [], categories: new Map([['MISC', 'SERVICE'], ['DC-1', 'DINING']]), comboPieces: new Set(['combo']),
   }).rows;
 
   test('newest order first; no draft, no cancelled order', () => {
@@ -84,6 +85,14 @@ describe('the lines of the page', () => {
     ]);
     expect(rows.find((r) => r.itemId === 'typed')).toMatchObject({ part: 'free', source: 'typed', costSen: 12_000, marked: null });
     expect(rows.find((r) => r.itemId === 'marked')).toMatchObject({ part: 'free', marked: { at: '2026-12-17T06:00:00Z', by: 'Finance' } });
+  });
+
+  test('a piece whose combo set cost sits on another piece is never listed as having no cost', () => {
+    const rows = build([
+      line({ id: 'combo', item_code: 'KAB-L', item_group: 'sofa', cost_pct_bp: null, line_cost_sen: 0, total_sen: 0 }),
+      line({ id: 'alone', item_code: 'KAB-L', item_group: 'sofa', cost_pct_bp: null, line_cost_sen: 0, total_sen: 0 }),
+    ]);
+    expect(rows.map((r) => r.itemId)).toEqual(['alone']);
   });
 
   test('a line listed twice is shown once', () => {
@@ -176,6 +185,38 @@ function harness(perms: readonly string[] = [PERM], companyId: number | null = C
   return { send, tables, line: (id: string) => of('mfg_sales_order_items', 'id', id), order: (doc: string) => of('mfg_sales_orders', 'doc_no', doc) };
 }
 
+describe('the combo pieces left out (owner 2026-12-17, 「走combo price的就要exclude掉了哦」)', () => {
+  const combo = (over: Partial<SofaComboRow> = {}): SofaComboRow => ({
+    id: 'c1', baseModel: 'KAB', modules: [], tier: null, customerId: null, pricesByHeight: {},
+    effectiveFrom: '2026-10-01', createdAt: '2026-10-01T02:00:00Z', deletedAt: null, ...over,
+  });
+  const piece = (id: string, doc: string, over: Partial<OcLine> = {}): OcLine => ({
+    id, doc_no: doc, item_code: 'KAB-L(RHF)', item_group: 'SOFA', description: null, remark: null, qty: 1,
+    total_sen: 0, line_cost_sen: 0, cost_pct_bp: null, cost_typed_sen: null, no_cost_marked_at: null, no_cost_marked_by_name: null, ...over,
+  });
+  const orders = [{ doc_no: 'SO-A', so_date: '2026-12-05', status: 'CONFIRMED' }, { doc_no: 'SO-B', so_date: '2026-09-05', status: 'CONFIRMED' },
+    { doc_no: 'SO-C', so_date: '2026-12-06', status: 'CONFIRMED' }];
+  const costed = [{ doc_no: 'SO-A', item_code: 'kab-2A', line_cost_sen: 198_000 }, { doc_no: 'SO-B', item_code: 'KAB-2A', line_cost_sen: 150_000 }];
+  const ids = (lines: OcLine[], combos: SofaComboRow[] = [combo()]) => [...comboSetPieceIds({ orders, lines, costed, combos })];
+
+  test('a sofa piece with no cost beside a piece of its set carrying the cost, on a combo standing that day', () => {
+    expect(ids([piece('a', 'SO-A'), piece('sold', 'SO-A', { total_sen: 50_000 })])).toEqual(['a', 'sold']);
+  });
+
+  test('kept: no piece of the set carries a cost, another model, a typed cost, not a sofa', () => {
+    expect(ids([piece('a', 'SO-C'), piece('b', 'SO-A', { item_code: 'BOAAT-1A' }), piece('c', 'SO-A', { cost_typed_sen: 0 }),
+      piece('d', 'SO-A', { item_group: 'dining' }), piece('e', 'SO-A', { line_cost_sen: 5_000 })])).toEqual([]);
+  });
+
+  test('kept: the combo had not started, was created later, or was deleted by the order date', () => {
+    expect(ids([piece('b', 'SO-B')])).toEqual([]);
+    expect(ids([piece('a', 'SO-A')], [combo({ effectiveFrom: '2026-12-10' })])).toEqual([]);
+    expect(ids([piece('a', 'SO-A')], [combo({ createdAt: '2026-12-10T02:00:00Z' })])).toEqual([]);
+    expect(ids([piece('a', 'SO-A')], [combo({ deletedAt: '2026-12-01T02:00:00Z' })])).toEqual([]);
+    expect(ids([piece('a', 'SO-A')], [combo({ deletedAt: '2026-12-08T02:00:00Z' })])).toEqual(['a']);
+  });
+});
+
 describe('GET /accounting/order-costs', () => {
   test('needs the Finance key and a company', async () => {
     expect((await harness([]).send('GET', '/order-costs')).status).toBe(403);
@@ -200,6 +241,23 @@ describe('GET /accounting/order-costs', () => {
     expect(r.body.rows.filter((x: any) => x.part !== 'pct').map((x: any) => [x.itemId, x.docNo, x.part, x.sellingSen, x.costSen])).toEqual([
       [SOLD, 'SO-2', 'sold', 40_000, 0], [CHAIR, 'SO-1', 'free', 0, 0],
     ]);
+  });
+
+  test('a combo piece whose set cost sits on another piece is left out; a set with no cost stays', async () => {
+    const h = harness();
+    const sofa = (id: string, doc: string, code: string, cost: number): Row => ({
+      ...h.line(SOLD), id, doc_no: doc, item_code: code, item_group: 'sofa', description: code, remark: null, total_sen: 0, line_cost_sen: cost,
+    });
+    h.tables.mfg_sales_orders!.push({ ...h.order('SO-2'), doc_no: 'SO-K', so_date: '2026-12-05' }, { ...h.order('SO-2'), doc_no: 'SO-Z', so_date: '2026-12-06' });
+    h.tables.mfg_sales_order_items!.push(sofa(uuid(31), 'SO-K', 'KAB-2A', 198_000), sofa(uuid(32), 'SO-K', 'KAB-L', 0),
+      sofa(uuid(33), 'SO-Z', 'KAB-2A', 0), sofa(uuid(34), 'SO-Z', 'KAB-L', 0));
+    h.tables.sofa_combo_pricing = [{ id: 'c1', company_id: CO, base_model: 'KAB', modules: [], tier: null, customer_id: null, supplier_id: null,
+      prices_by_height: {}, label: null, effective_from: '2026-10-01', created_at: '2026-10-01T02:00:00Z', deleted_at: null },
+    { id: 'c2', company_id: 1, base_model: 'KAB', modules: [], tier: null, customer_id: null, supplier_id: null,
+      prices_by_height: {}, label: null, effective_from: '2026-10-01', created_at: '2026-10-01T02:00:00Z', deleted_at: null }];
+    const r = await h.send('GET', '/order-costs');
+    expect(r.status).toBe(200);
+    expect(r.body.rows.filter((x: any) => x.docNo === 'SO-K' || x.docNo === 'SO-Z').map((x: any) => x.itemId).sort()).toEqual([uuid(33), uuid(34)]);
   });
 
   test('the dates are the order\'s own date, either end open', async () => {

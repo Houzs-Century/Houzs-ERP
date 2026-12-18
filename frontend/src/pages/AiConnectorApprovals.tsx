@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { cn } from "../lib/utils";
+import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
 import { approvalPdf, type ApprovalAttach } from "./aiApprovalPdf";
 
@@ -24,6 +25,7 @@ export type ApprovalItem = {
   result: string;
   attach?: ApprovalAttach;
   forOwner?: { id: number; name: string };
+  requestedBy?: { name: string; login: string };
   blocked?: string;
   valuesHidden?: boolean;
 };
@@ -237,7 +239,12 @@ export function ApprovalCard({ it, busy, onDecide, now }: { it: ApprovalItem; bu
       <ApprovalBody it={it} />
       {it.state === "waiting" ? (
         <>
-          <p className="text-xs text-ink-muted">Expires in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</p>
+          {it.requestedBy && (
+            <p className="text-xs text-ink-secondary">
+              Requested by: {it.requestedBy.name} ({it.requestedBy.login})
+            </p>
+          )}
+          <p className="text-xs text-ink-muted">Expires {fmtDateTime(it.expiresAt)}, in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</p>
           <div className="flex flex-wrap gap-2">
             {!it.blocked && (
               <Button disabled={busy} onClick={() => onDecide("approve")}>
