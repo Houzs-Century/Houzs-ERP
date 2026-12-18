@@ -4,8 +4,6 @@ import { useQuery } from "../../hooks/useQuery";
 import { getActiveCompanySnapshot, subscribeActiveCompany } from "../../lib/activeCompany";
 import { createAddress, patchAddress } from "./mail-actions";
 
-/** The active company, as the sidebar sees it — company-scoped mail queries
- *  re-key on this so their counts follow the top-right company selector. */
 function useActiveCompanyId(): number | null {
   return useSyncExternalStore(subscribeActiveCompany, getActiveCompanySnapshot, getActiveCompanySnapshot);
 }

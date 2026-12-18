@@ -856,10 +856,6 @@ export function MailInbox() {
           ? "trashed"
           : "all";
 
-  // Mail is scoped to the active company on the server (via the company
-  // header), so every company-scoped query below must re-key on it — otherwise
-  // the sidebar counts keep the previous company's numbers after a switch while
-  // the thread list reloads, showing a stale badge next to an empty list.
   const activeCompanyId = useSyncExternalStore(
     subscribeActiveCompany,
     getActiveCompanySnapshot,
