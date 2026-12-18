@@ -967,8 +967,9 @@ describe('the Customer Refund (?type=refund, §14)', () => {
 });
 
 /* Owner 2026-12-17 (我需要做 Payment 的时候可以放 Due Date): the day the bank is repaid
-   when the payment was made with trade finance; the server's rules are
-   backend/tests/pvTfDueDate.test.ts. */
+   when the payment was made with trade finance, and beside it once a day is typed
+   the interest repaid with it (owner 2026-12-18: 照银行单打; 重要的是利息罢了, no fee box);
+   the server's rules are backend/tests/pvTfDueDate.test.ts. */
 describe('the trade finance due date', () => {
   test('a typed day goes with the save; none typed, none sent; a refund has no such field', async () => {
     mutateAsync.mockClear();
@@ -976,10 +977,17 @@ describe('the trade finance due date', () => {
     fireEvent.focus(screen.getByLabelText(/Supplier \*/));
     fireEvent.mouseDown(screen.getByText('S001 · Foshan Chairs'));
     fireEvent.click(screen.getByLabelText('Pay 2990-PI-2609-001 in full'));
+    expect(screen.queryByLabelText('Trade finance interest')).toBeNull();
     fireEvent.change(screen.getByLabelText('Trade finance due date'), { target: { value: '2027/01/13' } });
+    expect(screen.queryByLabelText('Trade finance fee')).toBeNull();
+    const interest = screen.getByLabelText('Trade finance interest');
+    fireEvent.focus(interest);
+    fireEvent.change(interest, { target: { value: '382.50' } });
+    fireEvent.blur(interest);
     fireEvent.click(screen.getByText('Save draft'));
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
-    expect(mutateAsync.mock.calls[0]![0].tfDueDate).toBe('2027-01-13');
+    expect(mutateAsync.mock.calls[0]![0]).toMatchObject({ tfDueDate: '2027-01-13', tfInterestSen: 38_250 });
+    expect(mutateAsync.mock.calls[0]![0]).not.toHaveProperty('tfFeeSen');
 
     cleanup();
     mutateAsync.mockClear();
@@ -990,6 +998,7 @@ describe('the trade finance due date', () => {
     fireEvent.click(screen.getByText('Save draft'));
     await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
     expect('tfDueDate' in mutateAsync.mock.calls[0]![0]).toBe(false);
+    expect('tfInterestSen' in mutateAsync.mock.calls[0]![0]).toBe(false);
 
     cleanup();
     draw('/scm/payment-vouchers/new?type=refund');

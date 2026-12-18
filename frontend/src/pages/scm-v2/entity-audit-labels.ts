@@ -27,12 +27,13 @@ const PV_FIELDS: Record<string, string> = {
   rateSourcePv: 'Rate taken from voucher',
   appliedSen: 'Applied to invoice',
   tfDueDate: 'Trade finance due date',
+  tfInterestSen: 'Trade finance interest',
 };
 
 export const PAYMENT_VOUCHER_AUDIT_LABELS: AuditLabelDictionary = {
   actions: PV_ACTIONS,
   fields: PV_FIELDS,
-  moneyFields: new Set(['totalSen', 'allocatedSen', 'postedTotalSen', 'appliedSen', 'bankChargeSen']),
+  moneyFields: new Set(['totalSen', 'allocatedSen', 'postedTotalSen', 'appliedSen', 'bankChargeSen', 'tfInterestSen']),
 };
 
 

@@ -13,18 +13,24 @@ export const TF_DUE_REMIND_KEY = 'scm.payment_voucher.create';
 
 const LISTED = 12;
 
-/** What the reminder says: one note per company listing the repayments due today and those overdue. */
+const typedSen = (sen: number | null): string => (sen === null ? 'not typed' : fmtSen(sen));
+
+/** One repayment's amount: what the bank takes, then its two parts (owner 2026-12-18: 重要的是利息罢了). */
+export const tfRepayParts = (d: OpenTfDue): string =>
+  `${fmtSen(d.repaySen)} (principal ${fmtSen(d.amountSen)}, interest ${typedSen(d.interestSen)})`;
+
+/** What the reminder says: one note per company listing the repayments due today and those overdue, each with principal and interest. */
 export function tfDueNotice(companyId: number, dues: OpenTfDue[]): { title: string; body: string; source: string } {
   const dueToday = dues.filter((d) => d.state === 'today').length;
   const overdue = dues.filter((d) => d.state === 'overdue').length;
-  const total = dues.reduce((n, d) => n + d.amountSen, 0);
+  const total = dues.reduce((n, d) => n + d.repaySen, 0);
   const counts = [dueToday > 0 ? `${dueToday} due today` : '', overdue > 0 ? `${overdue} overdue` : ''].filter((p) => p !== '');
   const lines = dues.slice(0, LISTED).map((d) =>
-    `${d.state === 'overdue' ? `Overdue since ${fmtDate(d.dueDate)}` : 'Due today'} · ${d.payee || 'Supplier'} · ${d.pvNumber} · ${fmtSen(d.amountSen)}`);
+    `${d.state === 'overdue' ? `Overdue since ${fmtDate(d.dueDate)}` : 'Due today'} · ${d.payee || 'Supplier'} · ${d.pvNumber} · ${tfRepayParts(d)}`);
   if (dues.length > LISTED) lines.push(`...and ${dues.length - LISTED} more`);
   return {
     title: `Trade finance to repay: ${counts.join(', ')} · ${fmtSen(total)}`,
-    body: `${lines.join('\n')}\nMake the repayment payment voucher (debit the trade finance account). Each line leaves Daily Bank once its voucher is made.`,
+    body: `${lines.join('\n')}\nMake the repayment payment voucher: the principal debits the trade finance account, the interest its own line. Each line leaves Daily Bank once its voucher is made.`,
     source: `${TF_DUE_SOURCE}:${companyId}`,
   };
 }

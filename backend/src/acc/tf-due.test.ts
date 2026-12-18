@@ -2,13 +2,16 @@
    的钱; 日期到的时候会跳提醒，要去做 PV). A payment with a due date is owed until a
    debit of the same amount on the trade finance account, dated on or after the
    payment, repays it; one debit repays one payment, the pair nearest the due
-   date first. */
+   date first. The interest typed beside the date (owner 2026-12-18: 重要的是
+   利息罢了) is repaid with the principal but never changes the pairing:
+   the repayment voucher debits the principal to the trade finance account and
+   the interest to its own line. */
 import { describe, expect, it } from 'vitest';
-import { daysBetween, openTfDues, tfDuesToRepayNow, type TfDue } from './tf-due';
+import { daysBetween, openTfDues, tfDuesToRepayNow, tfRepaySen, type TfDue } from './tf-due';
 
 const due = (over: Partial<TfDue>): TfDue => ({
   pvId: 'pv-1', pvNumber: 'HC-MBPV-2611-909', payee: 'DIGLANT', paidFrom: '310-0100',
-  voucherDate: '2026-11-20', dueDate: '2026-12-29', amountSen: 4_250_000, ...over,
+  voucherDate: '2026-11-20', dueDate: '2026-12-29', amountSen: 4_250_000, interestSen: null, ...over,
 });
 
 describe('openTfDues', () => {
@@ -46,6 +49,25 @@ describe('openTfDues', () => {
     const repayment = [{ date: '2026-12-29', amountSen: 3_150_000, ref: 'PAY' }];
     expect(openTfDues([later, repaid], repayment, '2026-12-10').map((d) => d.pvNumber)).toEqual(['R']);
     expect(openTfDues([later, repaid], repayment, '2026-12-29').map((d) => d.pvNumber)).toEqual(['LATE']);
+  });
+
+  it('what the bank takes on the day is the principal plus the interest typed; nothing typed adds nothing', () => {
+    const open = openTfDues([
+      due({ pvId: 'typed', pvNumber: 'TYPED', interestSen: 38_250 }),
+      due({ pvId: 'blank', pvNumber: 'BLANK', amountSen: 1_000_000, dueDate: '2027-01-05' }),
+    ], [], '2026-12-17');
+    expect(open.map((d) => [d.pvNumber, d.amountSen, d.interestSen, d.repaySen])).toEqual([
+      ['TYPED', 4_250_000, 38_250, 4_288_250],
+      ['BLANK', 1_000_000, null, 1_000_000],
+    ]);
+    expect(tfRepaySen({ amountSen: 100, interestSen: 0 })).toBe(100);
+    expect(tfRepaySen({ amountSen: 100, interestSen: 7 })).toBe(107);
+  });
+
+  it('a repayment of the principal alone still repays a payment with interest typed', () => {
+    const withInterest = due({ interestSen: 38_250 });
+    expect(openTfDues([withInterest], [{ date: '2026-12-29', amountSen: 4_250_000, ref: 'HC-MBPV-2612-920' }], '2026-12-30')).toEqual([]);
+    expect(openTfDues([withInterest], [{ date: '2026-12-29', amountSen: 4_288_250, ref: 'WHOLE' }], '2026-12-30')).toHaveLength(1);
   });
 
   it('counts whole days across months and years', () => {

@@ -3,7 +3,9 @@
    stubbed:
      • per company, ONE bell note listing the repayments due today and those
        overdue and still owed, to whoever may make a payment voucher there; the
-       ones due later and the ones already repaid are not in it;
+       ones due later and the ones already repaid are not in it; each line and
+       the total say what is repaid, principal + interest, with the two parts
+       (owner 2026-12-18: 重要的是利息罢了; no fee);
      • a company with nothing due gets no note and asks nobody;
      • a company where nobody may make a voucher is reported, not skipped quietly. */
 
@@ -23,7 +25,7 @@ const env = {} as Env;
 
 const pv = (company: number, id: string, over: Row): Row => ({
   id, company_id: company, pv_number: id, payee_name: 'DIGLANT', credit_account_code: '310-0100', voucher_date: '2026-11-20',
-  tf_due_date: null, total_sen: 1_000_00, exchange_rate: 1, status: 'POSTED', ...over,
+  tf_due_date: null, tf_interest_sen: null, total_sen: 1_000_00, exchange_rate: 1, status: 'POSTED', ...over,
 });
 
 function world() {
@@ -36,7 +38,7 @@ function world() {
       { line_id: 1, company_id: 1, je_no: 'JE-PAID', entry_date: '2026-12-24', account_code: '460-0009', debit_sen: 2_900_000, credit_sen: 0, posted: true, reversed: false, reversed_by_je: null },
     ],
     payment_vouchers: [
-      pv(1, 'HC-MBPV-2611-909', { total_sen: 4_250_000, tf_due_date: TODAY }),
+      pv(1, 'HC-MBPV-2611-909', { total_sen: 4_250_000, tf_due_date: TODAY, tf_interest_sen: 38_250 }),
       pv(1, 'HC-MBPV-2611-914', { payee_name: 'DUNLOPILLO', total_sen: 3_200_000, tf_due_date: '2026-12-26' }),
       pv(1, 'HC-MTPV-2611-906', { total_sen: 2_900_000, tf_due_date: '2026-12-24' }),
       pv(1, 'HC-MBPV-2611-903', { total_sen: 6_800_000, tf_due_date: '2027-01-08' }),
@@ -63,10 +65,10 @@ describe('runTfDueReminders', () => {
     expect(holders).toHaveBeenCalledWith(env, 'scm.payment_voucher.create', { companyId: 1 });
     expect(posted).toEqual([{
       userIds: [4, 11], category: 'GENERAL', expiresDays: 7,
-      title: 'Trade finance to repay: 1 due today, 1 overdue · RM 74,500.00',
-      body: 'Overdue since 2026/12/26 · DUNLOPILLO · HC-MBPV-2611-914 · RM 32,000.00\n'
-        + 'Due today · DIGLANT · HC-MBPV-2611-909 · RM 42,500.00\n'
-        + 'Make the repayment payment voucher (debit the trade finance account). Each line leaves Daily Bank once its voucher is made.',
+      title: 'Trade finance to repay: 1 due today, 1 overdue · RM 74,882.50',
+      body: 'Overdue since 2026/12/26 · DUNLOPILLO · HC-MBPV-2611-914 · RM 32,000.00 (principal RM 32,000.00, interest not typed)\n'
+        + 'Due today · DIGLANT · HC-MBPV-2611-909 · RM 42,882.50 (principal RM 42,500.00, interest RM 382.50)\n'
+        + 'Make the repayment payment voucher: the principal debits the trade finance account, the interest its own line. Each line leaves Daily Bank once its voucher is made.',
       source: 'tf_due:1',
     }]);
   });
@@ -90,12 +92,12 @@ describe('tfDueNotice', () => {
   test('a long list is cut with a count of the rest', () => {
     const dues = Array.from({ length: 14 }, (_, i) => ({
       pvId: `p${i}`, pvNumber: `PV-${i}`, payee: '', paidFrom: '310-0100', voucherDate: '2026-11-01', dueDate: TODAY,
-      amountSen: 100, state: 'today' as const, daysLeft: 0,
+      amountSen: 100, interestSen: 10, repaySen: 110, state: 'today' as const, daysLeft: 0,
     }));
     const note = tfDueNotice(2, dues);
-    expect(note.title).toBe('Trade finance to repay: 14 due today · RM 14.00');
+    expect(note.title).toBe('Trade finance to repay: 14 due today · RM 15.40');
     expect(note.body.split('\n')).toHaveLength(14);
-    expect(note.body).toContain('Due today · Supplier · PV-0 · RM 1.00');
+    expect(note.body).toContain('Due today · Supplier · PV-0 · RM 1.10 (principal RM 1.00, interest RM 0.10)');
     expect(note.body).toContain('...and 2 more');
     expect(note.source).toBe('tf_due:2');
   });

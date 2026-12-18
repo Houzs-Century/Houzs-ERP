@@ -2,8 +2,10 @@ import { useState } from "react";
 import { fmtDateTime } from "@2990s/shared";
 
 import {
+  groupDeliveryProblems,
   problemChip,
   problemOutcome,
+  useDeliveryProblemConfig,
   useDeliveryProblems,
   type DeliveryProblem,
   type ProblemTone,
@@ -94,6 +96,7 @@ export function MobileDriverProblems({ view, onView, onBack, onOpenSo, onOpenCas
   const [caseFor, setCaseFor] = useState<string | null>(null);
   const list = useDeliveryProblems(view);
   const data = list.data;
+  const reasons = useDeliveryProblemConfig(true).data?.reasons ?? null;
   return (
     <div className="hz-m" style={{ position: "relative", display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
       <header className="hdr">
@@ -126,7 +129,20 @@ export function MobileDriverProblems({ view, onView, onBack, onOpenSo, onOpenCas
         {data && data.problems.length === 0 && (
           <div style={{ fontSize: 12, color: "var(--mut)" }}>{view === "open" ? "Nothing to decide." : "No decided reports yet."}</div>
         )}
-        {data?.problems.map((p) => <ProblemCard key={p.id} p={p} canSettle={data.canSettle} onOpenSo={onOpenSo} onOpenCase={onOpenCase} onNewCase={() => setCaseFor(p.id)} />)}
+        {data && groupDeliveryProblems(data.problems, reasons).map((g) => (
+          <section key={g.key} data-testid="m-problem-group" style={{ marginBottom: 16 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 800 }}>{`${g.title} (${g.count})`}</div>
+            <div style={{ fontSize: 11.5, color: "var(--mut)", marginBottom: 8 }}>{g.hint}</div>
+            {g.byProblem.map((b) => (
+              <div key={b.code}>
+                <div style={{ borderLeft: "2px solid var(--teal)", paddingLeft: 7, margin: "2px 0 8px", fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-ink-secondary, #4b5563)" }}>
+                  {`${b.label} (${b.problems.length})`}
+                </div>
+                {b.problems.map((p) => <ProblemCard key={p.id} p={p} canSettle={data.canSettle} onOpenSo={onOpenSo} onOpenCase={onOpenCase} onNewCase={() => setCaseFor(p.id)} />)}
+              </div>
+            ))}
+          </section>
+        ))}
         {data && view === "open" && data.noPhoto.length > 0 && (
           <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 11, fontSize: 12, marginTop: 6, background: "var(--card)" }}>
             {data.noPhoto.length} deliver{data.noPhoto.length === 1 ? "y is" : "ies are"} marked delivered without a photo, so not invoiced. Add the photos on the desktop Delivery Problems page.
