@@ -308,7 +308,7 @@ const boardHandler = (book: 'ledger' | 'cashbook') => async (c: any) => {
   ]);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   const tfDues = tf.ok
-    ? { tfDues: tf.dues, tfDueSen: tf.dues.reduce((n, d) => n + d.amountSen, 0), tfDuesError: null }
+    ? { tfDues: tf.dues, tfDueSen: tf.dues.reduce((n, d) => n + d.repaySen, 0), tfDuesError: null }
     : { tfDues: [], tfDueSen: 0, tfDuesError: tf.reason };
   return c.json(book === 'cashbook' ? { ...r.board, ...tfDues, canWrite: canWriteCashbook(c) } : { ...r.board, ...tfDues });
 };

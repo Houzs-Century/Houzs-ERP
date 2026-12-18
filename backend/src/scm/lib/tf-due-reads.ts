@@ -17,6 +17,8 @@ const inMyr = (sen: unknown, rate: unknown): number => {
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+const senOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Math.round(Number(v)));
+
 /** The company's trade finance accounts (acc/trade-finance-forecast isFacilityAccount): a debit on one is the bank being repaid. */
 export async function readFacilityCodes(sb: TfDueClient, companyId: number): Promise<{ ok: true; codes: string[] } | { ok: false; reason: string }> {
   const { data, error } = await scopeToCompanyId(
@@ -32,7 +34,7 @@ export async function readFacilityCodes(sb: TfDueClient, companyId: number): Pro
 async function readDues(sb: TfDueClient, companyId: number, asOf: string): Promise<{ ok: true; dues: TfDue[] } | { ok: false; reason: string }> {
   const r = await paginateAll<Row>((from, to) => scopeToCompanyId(
     sb.from('payment_vouchers')
-      .select<string, Row>('id, pv_number, payee_name, credit_account_code, voucher_date, tf_due_date, total_sen, exchange_rate'),
+      .select<string, Row>('id, pv_number, payee_name, credit_account_code, voucher_date, tf_due_date, tf_interest_sen, total_sen, exchange_rate'),
     companyId,
   ).not('tf_due_date', 'is', null).neq('status', 'CANCELLED').lte('voucher_date', asOf).order('id').range(from, to));
   if (r.error) return { ok: false, reason: `payment vouchers: ${r.error.message}` };
@@ -46,6 +48,7 @@ async function readDues(sb: TfDueClient, companyId: number, asOf: string): Promi
       voucherDate: text(v.voucher_date),
       dueDate: text(v.tf_due_date),
       amountSen: inMyr(v.total_sen, v.exchange_rate),
+      interestSen: senOrNull(v.tf_interest_sen),
     })),
   };
 }
