@@ -281,8 +281,8 @@ async function main() {
     note("=== DELETING DB ROWS (one transaction, child-before-parent) ===");
     const deleted = {};
     await sql.begin(async (tx) => {
-      for (const step of deletePlan()) {
-        const res = await tx.unsafe(step.text, params);
+      for (const step of deletePlan({ companyId, mailboxAddress, addressId: box.id })) {
+        const res = await tx.unsafe(step.text, step.params);
         deleted[step.table] = res.count ?? 0;
         note(`  ${String(deleted[step.table]).padStart(4)}  ${step.table} — ${step.label}`);
       }

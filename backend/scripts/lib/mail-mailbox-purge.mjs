@@ -54,63 +54,79 @@ export const MESSAGE_SELECT = `SELECT id FROM public.email_messages WHERE thread
 
 /**
  * The ordered delete plan — children first, parents last. Each step is a whole,
- * self-scoped statement: run any one of them alone and it still only touches
- * this company's rows for this one mailbox, because the scope lives in the
- * statement, never in the order.
+ * self-scoped statement carrying its OWN params, numbered $1.. with no gaps:
+ * run any one of them alone and it still only touches this company's rows for
+ * this one mailbox, because the scope lives in the statement, never in the order.
  *
- * @returns {Array<{ table: string, label: string, text: string }>}
+ * Per-step params, not one shared array, ON PURPOSE. Postgres' extended protocol
+ * cannot infer the type of a parameter the statement never references, so a
+ * mailbox-scoped DELETE handed a trailing address-id it does not use fails with
+ * "could not determine data type of parameter $N". Each step is given exactly
+ * the values its own placeholders name.
+ *
+ * @returns {Array<{ table: string, label: string, text: string, params: unknown[] }>}
  */
-export function deletePlan() {
+export function deletePlan({ companyId, mailboxAddress, addressId }) {
+  const box = [companyId, mailboxAddress]; // $1 company_id, $2 mailbox address
   return [
     {
       table: "email_message_acks",
       label: "acknowledgement rows (one per staff recipient owed an ack)",
       text: `DELETE FROM public.email_message_acks WHERE message_id IN (${MESSAGE_SELECT})`,
+      params: box,
     },
     {
       table: "email_attachments",
       label: "attachment index rows (the R2 objects are deleted separately — see captureStoragePathsSql)",
       text: `DELETE FROM public.email_attachments WHERE message_id IN (${MESSAGE_SELECT})`,
+      params: box,
     },
     {
       table: "email_thread_reads",
       label: "per-person read marks",
       text: `DELETE FROM public.email_thread_reads WHERE thread_id IN (${THREAD_SELECT})`,
+      params: box,
     },
     {
       table: "mail_thread_replying",
       label: "short-lived \"is writing a reply\" rows",
       text: `DELETE FROM public.mail_thread_replying WHERE thread_id IN (${THREAD_SELECT})`,
+      params: box,
     },
     {
       table: "email_messages",
       label: "the messages themselves",
       text: `DELETE FROM public.email_messages WHERE company_id = $1 AND thread_id IN (${THREAD_SELECT})`,
+      params: box,
     },
     {
       table: "email_threads",
       label: "the conversations",
       text: THREAD_SELECT.replace(/^SELECT id FROM/, "DELETE FROM"),
+      params: box,
     },
     {
       table: "email_address_aliases",
       label: "read-time aliases of this address (also ON DELETE CASCADE)",
-      text: "DELETE FROM public.email_address_aliases WHERE address_id = $3",
+      text: "DELETE FROM public.email_address_aliases WHERE address_id = $1",
+      params: [addressId],
     },
     {
       table: "email_address_access",
       label: "shared-mailbox access grants",
-      text: "DELETE FROM public.email_address_access WHERE address_id = $3",
+      text: "DELETE FROM public.email_address_access WHERE address_id = $1",
+      params: [addressId],
     },
     {
       table: "email_addresses",
       label: "the mailbox address row itself",
-      text: "DELETE FROM public.email_addresses WHERE id = $3 AND company_id = $1",
+      text: "DELETE FROM public.email_addresses WHERE id = $1 AND company_id = $2",
+      params: [addressId, companyId],
     },
   ];
 }
 
-/** The three bind values every step and count takes, in order. */
+/** The three bind values the census / shape re-read take, in order. */
 export function purgeParams({ companyId, mailboxAddress, addressId }) {
   return [companyId, mailboxAddress, addressId];
 }

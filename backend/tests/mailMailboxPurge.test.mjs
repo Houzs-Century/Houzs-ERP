@@ -15,7 +15,7 @@ import {
   r2ObjectUrl,
 } from "../scripts/lib/mail-mailbox-purge.mjs";
 
-const plan = deletePlan();
+const plan = deletePlan({ companyId: 1, mailboxAddress: "ops@example.test", addressId: "uuid-1" });
 const pos = (table) => plan.findIndex((s) => s.table === table);
 
 test("every step deletes from a public mail-center table and nothing else", () => {
@@ -35,14 +35,26 @@ test("every step deletes from a public mail-center table and nothing else", () =
 
 test("every step is scoped to the company + mailbox, or to the address id", () => {
   const threadScope = /company_id = \$1 AND lower\(mailbox_address\) = lower\(\$2\)/;
-  const addrScope = /address_id = \$3|id = \$3 AND company_id = \$1/;
+  const addrScope = /address_id = \$1|id = \$1 AND company_id = \$2/;
   for (const step of plan) {
     const scoped = threadScope.test(step.text) || addrScope.test(step.text);
     assert.ok(scoped, `step ${step.table} is not bound to the company+mailbox or the address id: ${step.text}`);
-    // No value is ever interpolated — only $1/$2/$3 placeholders reach SQL.
+    // No value is ever interpolated — only $N placeholders reach SQL.
     assert.doesNotMatch(step.text, /\$\{|\bhr@|houzscentury/i, `step ${step.table} interpolates a value`);
-    for (const m of step.text.match(/\$\d+/g) ?? []) {
-      assert.ok(["$1", "$2", "$3"].includes(m), `step ${step.table} uses unexpected placeholder ${m}`);
+  }
+});
+
+test("each step's params match the placeholders it uses, with no gap and nothing extra", () => {
+  // The bug this pins: a mailbox-scoped DELETE handed a trailing address-id it
+  // never references fails with "could not determine data type of parameter $N".
+  for (const step of plan) {
+    const nums = [...(step.text.match(/\$(\d+)/g) ?? [])].map((m) => Number(m.slice(1)));
+    const max = nums.length ? Math.max(...nums) : 0;
+    assert.equal(max, step.params.length,
+      `step ${step.table}: highest placeholder $${max} but ${step.params.length} param(s)`);
+    for (let n = 1; n <= max; n++) {
+      assert.ok(nums.includes(n), `step ${step.table}: placeholders skip $${n}`);
+      assert.notEqual(step.params[n - 1], undefined, `step ${step.table}: $${n} has no value`);
     }
   }
 });
