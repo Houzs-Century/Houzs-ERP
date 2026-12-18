@@ -58,3 +58,37 @@ export function splitAttachments(list, maxEach, maxTotal) {
   }
   return { send, skipped };
 }
+
+/** Folder names from a comma-separated setting, blanks dropped. */
+export function parseFolderList(raw) {
+  return String(raw ?? "")
+    .split(",")
+    .map((f) => f.trim())
+    .filter(Boolean);
+}
+
+/** The primary folder, then each extra folder the account actually has (matched case-insensitively, server spelling kept), each once. */
+export function foldersToRead(primary, extras, listedPaths) {
+  const byLower = new Map(listedPaths.map((p) => [String(p).toLowerCase(), String(p)]));
+  const out = [primary];
+  const seen = new Set([primary.toLowerCase()]);
+  for (const want of extras) {
+    const key = want.toLowerCase();
+    const real = byLower.get(key);
+    if (!real || seen.has(key)) continue;
+    seen.add(key);
+    out.push(real);
+  }
+  return out;
+}
+
+/** Headers not already taken from an earlier folder in this run; a header with no Message-ID is always kept. */
+export function notYetSeen(heads, seenIds) {
+  const keep = [];
+  for (const h of heads) {
+    if (h.messageId && seenIds.has(h.messageId)) continue;
+    if (h.messageId) seenIds.add(h.messageId);
+    keep.push(h);
+  }
+  return keep;
+}
