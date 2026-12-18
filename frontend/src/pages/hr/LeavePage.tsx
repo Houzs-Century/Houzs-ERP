@@ -19,7 +19,7 @@ import { DateField } from "../../vendor/scm/components/DateField";
 import { Field, Pill, dangerBtn, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { LEAVE_TYPES } from "../../vendor/shared/hr-attendance";
 import { fmtRm } from "./hrApi";
-import { LEAVE_URL, LeaveAttachmentLinks, LeaveFilePicker, leaveDays, leaveDraftProblem, leaveGroups, leaveLabel, submitLeave, type LeaveItem, type LeaveOption } from "./leaveShared";
+import { LEAVE_URL, LeaveAttachmentLinks, LeaveFilePicker, leaveDays, leaveDraftProblem, leaveGroups, leaveLabel, leaveSettingsLine, submitLeave, type LeaveItem, type LeaveSettingsInfo, type LeaveOption } from "./leaveShared";
 import { HrPageHeader, hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { LeaveCalendar, type CalEntry } from "./LeaveCalendar";
 
@@ -28,7 +28,7 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 type LeaveType = LeaveOption;
 type LeaveRow = LeaveItem;
 type PendingRow = LeaveRow & { employeeName: string; empNo: string };
-type LeaveData = { types: LeaveType[]; canApprove: boolean; mine: LeaveRow[]; pending: PendingRow[]; teamHistory: PendingRow[] };
+type LeaveData = { types: LeaveType[]; settings: LeaveSettingsInfo | null; canApprove: boolean; mine: LeaveRow[]; pending: PendingRow[]; teamHistory: PendingRow[] };
 
 const useLeave = () => useQuery(LEAVE_URL, () => api.get<LeaveData>(LEAVE_URL), [], { refetchOnMount: "always", staleTime: 0 });
 
@@ -153,6 +153,15 @@ export function LeavePage() {
       <div className="flex flex-col gap-4 px-6 py-4">
         {q.loading && !data && <div className="py-10 text-center text-[12px] text-ink-muted">Loading…</div>}
         {q.error && <div className="py-10 text-center text-[12px] text-err">{q.error}</div>}
+
+        {data?.settings && (
+          <div className={cx("rounded-md border px-3 py-2 text-[12px]", leaveSettingsLine(data.settings).tone === "ok" ? "border-border bg-surface text-ink-secondary" : "border-time bg-surface text-ink")}>
+            <div>{leaveSettingsLine(data.settings).text}</div>
+            {data.settings.notices.map((n) => (
+              <div key={n} className="mt-1 text-ink-muted">{n}</div>
+            ))}
+          </div>
+        )}
 
         {data && view === "list" && (
           <>

@@ -4,7 +4,7 @@ const { postForm } = vi.hoisted(() => ({ postForm: vi.fn((_path: string, _form: 
 vi.mock("../../api/client", () => ({ api: { postForm } }));
 vi.mock("../../lib/imagePipeline", () => ({ prepareImageForUpload: (file: File) => Promise.resolve({ file }) }));
 
-import { leaveDays, leaveDraftProblem, leaveGroups, leaveLabel, submitLeave, type LeaveOption } from "./leaveShared";
+import { leaveDays, leaveDraftProblem, leaveGroups, leaveLabel, leaveSettingsLine, submitLeave, type LeaveOption } from "./leaveShared";
 
 const opt = (value: string, label: string, group: string, over: Partial<LeaveOption>): LeaveOption => ({ value, label, group, kind: value, half: null, paid: true, claim: false, needsAttachment: false, ...over });
 const ANNUAL = opt("ANNUAL_LEAVE", "Annual Leave", "Annual", {});
@@ -43,5 +43,19 @@ describe("leave form", () => {
     expect(postForm.mock.calls[0][0]).toBe("/api/attendance/leave");
     expect([form.get("leaveType"), form.get("startDate"), form.get("endDate"), form.get("amountSen")]).toEqual(["DENTAL_CLAIM", "2026-12-01", "2026-12-01", "12050"]);
     expect(form.getAll("files")).toHaveLength(1);
+  });
+});
+
+describe("leave settings line for HR", () => {
+  const info = (source: "hris" | "hris-stale" | "builtin", failure: string | null) => ({ source, failure, fetchedAt: null, notices: [] });
+  it("says HRIS is the source when it answered", () => {
+    expect(leaveSettingsLine(info("hris", null))).toEqual({ tone: "ok", text: expect.stringContaining("come from HRIS") });
+  });
+  it("says why the built-in list is in use", () => {
+    expect(leaveSettingsLine(info("builtin", "not-configured"))).toEqual({ tone: "warn", text: expect.stringMatching(/no key set up.*built-in/) });
+    expect(leaveSettingsLine(info("builtin", "unauthorized")).text).toMatch(/refused the key/);
+  });
+  it("says the list is the last one read when HRIS fails later", () => {
+    expect(leaveSettingsLine(info("hris-stale", "timeout")).text).toMatch(/did not answer.*last leave types/);
   });
 });
