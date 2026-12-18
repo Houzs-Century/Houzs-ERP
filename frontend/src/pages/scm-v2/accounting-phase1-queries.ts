@@ -264,10 +264,14 @@ export type DailyBankNotDeducted = {
   pvId: string; pvNumber: string; party: string | null; note: string; amountSen: number;
   tickedBy: string | null; tickedAt: string | null;
 };
-/** A trade finance repayment still owed on the board's day (owner 2026-12-17): listed beside the banks, taken off none of them. */
+/**
+ * A trade finance repayment still owed on the board's day (owner 2026-12-17): listed beside the banks, taken off none of them.
+ * `amountSen` is the principal; `interestSen` as typed on the payment (null = not typed); `repaySen` = the two together.
+ */
 export type DailyBankTfDue = {
   pvId: string; pvNumber: string; payee: string; paidFrom: string;
   voucherDate: string; dueDate: string; amountSen: number;
+  interestSen: number | null; repaySen: number;
   state: 'overdue' | 'today' | 'upcoming'; daysLeft: number;
 };
 export type DailyBankBoard = {

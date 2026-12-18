@@ -37,6 +37,7 @@ import {
   MAIL_ATTACH_MAX_COUNT,
   MAIL_ATTACH_MAX_TOTAL_BYTES,
 } from "../pages/MailCenter/mail-attachments";
+import { skippedAttachmentNote, type SkippedAttachment } from "../pages/MailCenter/mail-skipped-attachments";
 import { parseRecipients, firstInvalid, addRecipients } from "../pages/MailCenter/mail-recipients";
 import { RecipientPicker } from "../pages/MailCenter/RecipientPicker";
 import { RecipientSuggestInput } from "../pages/MailCenter/RecipientSuggestInput";
@@ -112,6 +113,7 @@ type Message = {
   createdAt: string;
   deliveryStatus?: DeliveryStatus;
   attachments?: Attachment[];
+  skippedAttachments?: SkippedAttachment[];
   acks?: AckState[];
   ackRequestId?: string | null;
   sentByName?: string;
@@ -1011,6 +1013,11 @@ function MessageBubble({ m, onAcked }: { m: Message; onAcked: () => void }) {
             {atts.map((a) => (
               <AttachmentChip key={a.id} a={a} />
             ))}
+          </div>
+        )}
+        {skippedAttachmentNote(m.skippedAttachments) && (
+          <div data-testid="skipped-attachments-note" style={{ fontSize: 11.5, lineHeight: 1.5, color: "var(--hz-c-warning-text)", marginTop: 8 }}>
+            {skippedAttachmentNote(m.skippedAttachments)}
           </div>
         )}
         <MobileMessageAcks acks={m.acks} ackRequestId={m.ackRequestId} onAcked={onAcked} />
