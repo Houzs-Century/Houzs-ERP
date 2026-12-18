@@ -282,6 +282,10 @@
   background: #0c3f39;
   border-color: #0c3f39;
 }
+.chipPart {
+  border-color: var(--hz-c-primary);
+  background: var(--hz-c-primary-soft);
+}
 
 /* ── SKU table ──────────────────────────────────────────────────────── */
 .skuTable {
