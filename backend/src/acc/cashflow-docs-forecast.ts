@@ -82,6 +82,38 @@ export const LATE_ORDERS_ROW = 'Past delivery date, not paid';
 export const LATE_BILLS_ROW = 'Supplier bills past due';
 const SETTLEMENT = { id: 'BAL' as const, label: 'Settlement' };
 
+/** A bill paid in `ym`: one past its time on the creditor control's own row; otherwise on the accounts
+    it was bought on, as an actual supplier payment reads (the control when it names none). */
+/** Each forecast cost less the bills already counted on its account that month (owner 2026-11-24): a bill laid on
+    its own account pays that much of the month's figure; money in and a bill on a control row are left as they are. */
+export function lessBillsCounted(costs: readonly CashLeg[], counted: readonly CashLeg[]): CashLeg[] {
+  const billed = new Map<string, number>();
+  for (const l of counted) if (l.source === 'bill' && l.key === l.code) billed.set(`${l.ym}|${l.code}`, (billed.get(`${l.ym}|${l.code}`) ?? 0) + l.sen);
+  const out: CashLeg[] = [];
+  for (const c of costs) {
+    let sen = c.sen;
+    let note = c.note;
+    const k = `${c.ym}|${c.code}`;
+    const b = billed.get(k) ?? 0;
+    if (c.flow === 'out' && b > 0 && sen > 0) {
+      const take = Math.min(b, sen);
+      sen -= take;
+      billed.set(k, b - take);
+      note += ' · less the bills already counted';
+    }
+    if (sen !== 0) out.push({ ...c, sen, note });
+  }
+  return out;
+}
+
+export function billCashLegs(ym: string, b: DueBill, late: boolean, ap: { code: string; name: string }): CashLeg[] {
+  const when = billMonth(b);
+  const base = { ym, fromYm: b.date.slice(0, 7), ref: b.docNo, source: 'bill' as const, flow: 'out' as const, party: b.supplier, note: `${when.how}${late ? ' · past due' : ''}` };
+  if (late) return [{ ...base, code: ap.code, key: `${ap.code}:LATE`, name: LATE_BILLS_ROW, sen: b.sen }];
+  if (b.parts.length === 0) return [{ ...base, code: ap.code, key: ap.code, name: ap.name, sen: b.sen }];
+  return spreadSen(b.sen, b.parts.map((p) => ({ ...p, weight: p.sen }))).map((p) => ({ ...base, code: p.code, key: p.code, name: p.name, sen: p.sen }));
+}
+
 export type DocsForecastInput = {
   currentYm: string;
   lastYm: string;
@@ -114,10 +146,7 @@ export function buildDocsLegs(input: DocsForecastInput): DocsForecast {
   const billLegs = (ym: string, b: DueBill, late: boolean): CashLeg[] => {
     const when = billMonth(b);
     if (when.byTerm && b.term.flagged) flagged.add(b.supplier);
-    const base = { ym, fromYm: b.date.slice(0, 7), ref: b.docNo, source: 'bill' as const, flow: 'out' as const, party: b.supplier, note: `${when.how}${late ? ' · past due' : ''}` };
-    if (late) return [{ ...base, code: ap.code, key: `${ap.code}:LATE`, name: LATE_BILLS_ROW, sen: b.sen }];
-    if (b.parts.length === 0) return [{ ...base, code: ap.code, key: ap.code, name: ap.name, sen: b.sen }];
-    return spreadSen(b.sen, b.parts.map((p) => ({ ...p, weight: p.sen }))).map((p) => ({ ...base, code: p.code, key: p.code, name: p.name, sen: p.sen }));
+    return billCashLegs(ym, b, late, ap);
   };
 
   for (const o of input.baseline.orders) {
@@ -159,22 +188,7 @@ export function buildDocsLegs(input: DocsForecastInput): DocsForecast {
   for (let ym = addMonthsYm(currentYm, 1); ym <= horizon; ym = addMonthsYm(ym, 1)) months.push(ym);
   const shown = new Set(months);
 
-  const billed = new Map<string, number>();
-  for (const l of legs) if (l.source === 'bill' && l.key === l.code) billed.set(`${l.ym}|${l.code}`, (billed.get(`${l.ym}|${l.code}`) ?? 0) + l.sen);
-  for (const c of input.costs) {
-    if (!shown.has(c.ym)) continue;
-    let sen = c.sen;
-    let note = c.note;
-    const k = `${c.ym}|${c.code}`;
-    const b = billed.get(k) ?? 0;
-    if (c.flow === 'out' && b > 0 && sen > 0) {
-      const take = Math.min(b, sen);
-      sen -= take;
-      billed.set(k, b - take);
-      note += ' · less the bills already counted';
-    }
-    if (sen !== 0) legs.push({ ...c, sen, note });
-  }
+  legs.push(...lessBillsCounted(input.costs.filter((c) => shown.has(c.ym)), legs));
   for (const l of input.inputs) if (shown.has(l.ym)) legs.push(l);
 
   return {

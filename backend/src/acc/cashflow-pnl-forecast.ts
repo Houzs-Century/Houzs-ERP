@@ -125,7 +125,7 @@ export type CashLeg = {
   ym: string;
   fromYm: string;
   ref: string | null;
-  source: 'pnl' | 'input' | 'order' | 'bill' | 'tf';
+  source: 'pnl' | 'input' | 'order' | 'bill' | 'tf' | 'books';
   flow: 'in' | 'out';
   code: string;
   key: string;
@@ -154,7 +154,8 @@ export type PnlCashInput = {
 };
 
 const monthWords = (n: number): string => (n === 0 ? 'the same month' : n === 1 ? 'a month later' : `${n} months later`);
-const monthTitle = (ym: string): string =>
+/** "2026-11" → "Nov 2026". */
+export const monthTitle = (ym: string): string =>
   new Date(`${ym}-01T00:00:00Z`).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** Every stored forecast month as cash legs, with the lines left out as

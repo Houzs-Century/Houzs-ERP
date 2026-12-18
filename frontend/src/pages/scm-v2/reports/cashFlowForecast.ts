@@ -86,7 +86,7 @@ function docsNote(d: NonNullable<CashFlowForecast['docs']>): string[] {
   const parts = [
     `Orders & bills: the money already in hand. An open order's unpaid balance comes in its delivery month; one whose delivery date had passed is in ${month} on its own row.`,
     `A supplier is paid what the books say it is owed — its newest bills — each on its planned day, else its due date, else its payment term; a bill already past that is in ${month} on its own row.`,
-    `Salaries and the other Forecast P&L costs as in the P&L forecast, less the bills already counted; Capex & financing as keyed. ${month} is as it stood on its 1st; a later month is from today's orders and bills.`,
+    `Last month's payroll as the books hold it; later salaries and the other Forecast P&L costs as in the P&L forecast, less the bills already counted. Capex & financing as keyed, and each loan, hire-purchase and tax instalment where nothing is keyed. ${month} is as it stood on its 1st; a later month is from today's orders and bills.`,
   ];
   if (d.undated.length > 0) {
     const n = d.undated.reduce((s, u) => s + u.orders, 0);
@@ -96,6 +96,17 @@ function docsNote(d: NonNullable<CashFlowForecast['docs']>): string[] {
   if (orders > 0) parts.push(`Delivery after the last month shown: ${orders} open order${orders === 1 ? '' : 's'}, ${rm(orderSen)}.`);
   if (bills > 0) parts.push(`Due after the last month shown: ${bills} bill${bills === 1 ? '' : 's'}, ${rm(billSen)}.`);
   if (d.flagged.length > 0) parts.push(`Bills timed a month later for want of a payment term (${d.flagged.length}): ${named(d.flagged)}.`);
+  return parts;
+}
+
+function booksNote(b: NonNullable<CashFlowForecast['books']>, measured: CashFlowForecast['measured']): string[] {
+  const month = monthName(b.asAt);
+  const parts = [
+    `From the books: the supplier bills owed when ${month} began (${b.bills}, ${rm(b.billSen)}), each on its planned day, else its due date, else its payment term, one already past that in ${month} on its own row, a month's other costs less the bills already counted on the same account; ${monthName(`${b.payrollMonth}-01`)}'s payroll (${rm(b.payrollSen)}) in ${month}.`,
+  ];
+  if (b.instalments > 0) {
+    parts.push(`Loan, hire-purchase and tax instalments (${b.instalments} account${b.instalments === 1 ? '' : 's'}, ${rm(b.instalmentSen)} a month): a third of what the bank paid from ${monthName(measured.from)} to ${monthName(measured.to)}, in every month Capex & financing keys nothing for them.`);
+  }
   return parts;
 }
 
@@ -117,6 +128,7 @@ export function forecastNote(forecast: CashFlowForecast): string {
     `P&L forecast: the Forecast P&L as cash. Sales come in as the customers paid from ${monthName(forecast.measured.from)} to ${monthName(forecast.measured.to)}: ${mix}.`,
     'A purchase line split by supplier is paid after each supplier’s payment term; Other, and a supplier without a term, a month later; a purchase line keyed whole by its recent suppliers’ terms.',
     'Salaries are paid the month after; every other line in its month. Capex & financing keyed on this page is in its month, on its own account.',
+    ...(forecast.books ? booksNote(forecast.books, forecast.measured) : []),
     'A month after this one shows the forecasts alone; its Balance b/f runs on from the month before.',
     ...(forecast.tf ? tfNote(forecast.tf) : []),
   ];
