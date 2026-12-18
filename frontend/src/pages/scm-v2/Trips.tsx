@@ -32,7 +32,7 @@
 // rest order IN_PROGRESS -> PLANNED -> COMPLETED.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { JobDetailPanel, panelTargetOf, rowDocumentPath, type JobPanelTarget } from '../../components/scm-v2/JobDetailPanel';
 import { useNavigate } from 'react-router-dom';
 import { Route as RouteIcon, MapPin, CalendarClock, CalendarCheck, Wand2, Map as MapIcon } from 'lucide-react';
@@ -308,8 +308,8 @@ export function Trips() {
       });
       setGeoResult({ date: g.date, asked: selectedDocNos, reply });
       void notify(reply.ok
-        ? { title: 'Lorry plan ready', body: 'See the lorry plan below the order list. Nothing was saved.' }
-        : { title: 'No lorry plan made', body: 'See the note below the order list.', tone: 'error' });
+        ? { title: 'Lorry plan ready', body: 'Scrolled down to the lorry plan under the order list. Nothing was saved.' }
+        : { title: 'No lorry plan made', body: 'Scrolled down to the note under the order list.', tone: 'error' });
     } catch (e) {
       void notify({ title: 'Lorry plan failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     }
@@ -917,8 +917,10 @@ export const GeoapifyPlanCard = ({ date, asked, reply, lorries, onClose }: {
         { label: 'Left out (no confirmed date, no zone, or not found)', refs: asked.filter((r) => !inReply.has(r)) },
       ].filter((g) => g.refs.length > 0)
     : [];
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);
   return (
-    <div role="status" style={{ padding: '12px 16px', borderRadius: 10, border: `1px solid ${reply.ok ? 'var(--border, rgba(0,0,0,0.12))' : 'rgba(217,119,6,0.4)'}`, fontSize: 'var(--fs-12)' }}>
+    <div ref={cardRef} role="status" style={{ padding: '12px 16px', borderRadius: 10, border: `1px solid ${reply.ok ? 'var(--border, rgba(0,0,0,0.12))' : 'rgba(217,119,6,0.4)'}`, fontSize: 'var(--fs-12)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <strong style={{ fontSize: 'var(--fs-14)' }}>Lorry plan for {date}</strong>
         <span style={{ color: 'var(--fg-muted)' }}>Geoapify · nothing saved</span>
