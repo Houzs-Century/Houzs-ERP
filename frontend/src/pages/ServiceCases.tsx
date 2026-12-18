@@ -7329,7 +7329,7 @@ function AttachmentThumb({ att, onClick, onVisibilityChange, onArchive }: {
 
   async function openPdf(): Promise<void> {
     try {
-      await openAssrAttachment(att.r2_key, att.content_type);
+      await openAssrAttachment(att.r2_key, att.content_type, att.file_name ?? null);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Could not open the file");
     }

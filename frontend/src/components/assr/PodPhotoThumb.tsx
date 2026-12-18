@@ -17,7 +17,7 @@ export function PodPhotoThumb({ photoKey, size, onError }: { photoKey: string; s
       data-testid="case-pod-photo"
       aria-label="View POD photo"
       onClick={() => {
-        openAssrAttachment(photoKey, "image/jpeg").catch((e: unknown) => onError(e instanceof Error ? e.message : "Could not open the photo"));
+        openAssrAttachment(photoKey, "image/jpeg", null).catch((e: unknown) => onError(e instanceof Error ? e.message : "Could not open the photo"));
       }}
       style={{ width: size, height: size, flex: "none", padding: 0, borderRadius: 8, overflow: "hidden", border: "1px solid #e3e6e0", background: "#f4f6f3", cursor: "pointer" }}
     >

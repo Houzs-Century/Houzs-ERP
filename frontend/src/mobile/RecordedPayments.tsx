@@ -149,7 +149,7 @@ function SlipLink({ docNo, paymentId }: { docNo: string; paymentId: string }) {
     if (busy) return;
     setBusy(true);
     try {
-      await openLoadedTab(async () => url ?? (await fetchPaymentSlipUrl(docNo, paymentId)).url, null);
+      await openLoadedTab(async () => url ?? (await fetchPaymentSlipUrl(docNo, paymentId)).url, null, `${docNo} payment slip`);
     } catch (e) {
       void notify({ title: "Couldn't open slip", body: e instanceof Error ? e.message : "Something went wrong.", tone: "error" });
     } finally {
