@@ -130,6 +130,7 @@ export const PaymentVoucherNew = () => {
   /* The bank it pays into, in fields of its own (owner 2026-11-08; pv-pay-to.ts). */
   const [payTo, setPayTo]                         = useState<PayTo>(NO_PAY_TO);
   const [bankChargeSen, setBankChargeSen]         = useState<number>(0);
+  const [tfDueDate, setTfDueDate]                 = useState<string>('');
   /* The bill's own number and date (owner 2026-10-01: 同一张单 — the same pair on
      another request, voucher or AP invoice is said out loud, never refused). */
   const [billRef, setBillRef]                     = useState<string>('');
@@ -651,6 +652,7 @@ export const PaymentVoucherNew = () => {
         notes:             notes || undefined,
         ...(transferMode ? {} : payToBody(payTo)),
         bankChargeSen,
+        ...(!isRefund && !transferMode && tfDueDate ? { tfDueDate } : {}),
         currency,
         exchangeRate:      isForeign
           ? resolveFxRate(exchangeRate)
@@ -812,6 +814,14 @@ export const PaymentVoucherNew = () => {
                 onCommit={(sen) => setBankChargeSen(Math.max(0, sen ?? 0))}
                 inputClassName={styles.fieldInput} selectOnFocus />
             </label>
+            {!isRefund && !transferMode && (
+              <label className={styles.field}>
+                {/* The day the bank is repaid, when paid with trade finance (owner 2026-12-17: 做 Payment 的时候可以放 Due Date). */}
+                <span className={styles.fieldLabel}>Trade finance due date (only if paid with trade finance)</span>
+                <DateField fullWidth value={tfDueDate} onChange={(iso) => setTfDueDate(iso)} min={voucherDate || undefined}
+                  className={styles.fieldInput} aria-label="Trade finance due date" />
+              </label>
+            )}
             <label className={styles.field}>
               {/* The Remark (owner 2026-11-09): the Description is what the lines say is paid for. */}
               <span className={styles.fieldLabel}>Remark</span>

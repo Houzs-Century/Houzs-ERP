@@ -100,6 +100,11 @@
 .acq { flex: none; min-width: 44px; font-weight: 700; }
 .listDetail { flex: 1; min-width: 0; color: var(--fin-text); }
 .listAmount { flex: none; font-weight: 600; }
+.listWide { grid-column: 1 / -1; }
+.tfWhen { flex: none; min-width: 78px; font-weight: 600; color: var(--fin-ink); }
+.tfOverdue { background: var(--hz-dk-err-bg, #fbeeee); color: var(--fin-red); }
+.tfToday { background: var(--hz-c-accent-soft); color: var(--hz-c-accent-ink); }
+.tfUpcoming { background: var(--fin-rule); color: var(--fin-detail); }
 
 .footnote { font-size: 12px; color: var(--fin-muted); }
 .muted { color: var(--fin-muted); font-size: 12px; }
