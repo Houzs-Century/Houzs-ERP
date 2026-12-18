@@ -1,12 +1,13 @@
-import { useMemo, useState } from "react";
-import { Download, Printer } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Download, Printer } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
-import { cn } from "../../lib/utils";
+import { POS_RECEIPT_STATUS_PILL } from "../../lib/projectPosSales";
+import { cn, formatDateTime } from "../../lib/utils";
 import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { reportHtml, reportRows, rmCell, type ReportTotals } from "../../vendor/shared/pos-report";
 import { POS_PAYMENT_METHODS, posMethodLabel } from "../../vendor/shared/pos-vocabulary";
 import { DateField } from "../../vendor/scm/components/DateField";
-import { useAdminEvents, useSalesReport, type ReportFilter, type ReportResponse } from "./posAdminApi";
+import { useAdminEvents, useSalesReport, type ReportBill, type ReportFilter, type ReportResponse } from "./posAdminApi";
 import { Empty, Field, Table, errText, ghostBtn, inputCls, td, th } from "./posAdminUi";
 
 const EMPTY: ReportFilter = { project_id: null, from: "", to: "", terminal: "", salesman: "", status: "" };
@@ -34,6 +35,41 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub?: string
       <div className="text-[18px] font-semibold leading-tight">{value}</div>
       {sub && <div className="text-[10.5px] text-ink-muted">{sub}</div>}
     </div>
+  );
+}
+
+function Bills({ bills }: { bills: ReportBill[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <Table minWidth={820} head={<><th className={th}>Receipt no</th><th className={th}>Date / time</th><th className={th}>Terminal</th><th className={th}>Cashier</th><th className={th}>Salesman</th><th className={th}>Paid by</th><th className={th}>Status</th><th className={cn(th, "text-right")}>Total</th></>}>
+      {bills.map((b) => (
+        <Fragment key={b.uuid}>
+          <tr className="cursor-pointer border-t border-border-subtle hover:bg-surface-2" onClick={() => setOpen(open === b.uuid ? null : b.uuid)}>
+            <td className={cn(td, "font-mono font-semibold text-accent")}>
+              <button type="button" className="inline-flex items-center gap-1" aria-expanded={open === b.uuid} aria-label={`Items of ${b.receipt_no}`}>
+                {open === b.uuid ? <ChevronDown size={11} /> : <ChevronRight size={11} />}{b.receipt_no}
+              </button>
+            </td>
+            <td className={cn(td, "text-[10.5px]")}>{formatDateTime(b.sold_at)}</td>
+            <td className={cn(td, "font-mono")}>{b.terminal_code}</td>
+            <td className={td}>{b.cashier_name ?? "--"}</td>
+            <td className={td}>{b.salesman_name ?? "Booth"}</td>
+            <td className={cn(td, "text-[10.5px]")}>{b.payments.length ? b.payments.map((p) => `${posMethodLabel(p.method)} ${fmtSen(Math.abs(p.amount_sen))}`).join(", ") : "--"}</td>
+            <td className={td}><span className={cn("inline-flex rounded-full px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider", POS_RECEIPT_STATUS_PILL[b.status])}>{b.status}</span></td>
+            <td className={cn(td, "text-right font-mono font-semibold", b.status === "VOID" && "line-through opacity-60")}>{fmtSen(b.total_sen)}</td>
+          </tr>
+          {open === b.uuid && b.lines.map((l, i) => (
+            <tr key={`${b.uuid}-${i}`} className="bg-surface-2/50">
+              <td className={td} />
+              <td className={cn(td, "font-mono text-[10.5px]")} colSpan={2}>{l.item_code}</td>
+              <td className={cn(td, "text-[10.5px]")} colSpan={3}>{l.description}</td>
+              <td className={cn(td, "text-[10.5px]")}>{l.qty} unit{l.qty === 1 ? "" : "s"}{l.is_foc ? " · FOC" : ""}</td>
+              <td className={cn(td, "text-right font-mono text-[10.5px]")}>{rmCell(l.amount_sen)}</td>
+            </tr>
+          ))}
+        </Fragment>
+      ))}
+    </Table>
   );
 }
 
@@ -147,6 +183,8 @@ export function PosReportTab() {
               );
             })}
           </Table>
+          <h3 className="mb-1 mt-3 text-[11px] font-semibold uppercase tracking-brand text-ink-secondary">Bills ({d.bills.length}) <span className="font-normal normal-case tracking-normal text-ink-muted">the receipt number is the one printed on the customer's receipt; click a row for its items</span></h3>
+          {d.bills.length === 0 ? <Empty>No bill in this range.</Empty> : <Bills bills={d.bills} />}
         </>
       )}
     </div>
