@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_PAY_RULES } from "./hr-pay-rules";
+import { DEFAULT_PAY_RULES, normalizePayRules } from "./hr-pay-rules";
 import { toAttendanceRules } from "./hr-attendance";
 import { NO_CLOCKOUT_HALF_DAY_FROM, countWorkingDays, dayEntryCostsSen, dayTypedOt, isWorkingDay, noClockoutDockHours, punchDayHours, punchLateMinutes, punchShortfallHours, rulesForEmployeeHours, type CostEmployee } from "./hr-labor";
 
@@ -81,7 +81,7 @@ describe("a punch's lateness", () => {
 });
 
 describe("day-typed OT", () => {
-  const cfg = { sundayOtMultiplier: 2, holidayOtMultiplier: 3 };
+  const cfg = normalizePayRules({ sundayOtMultiplier: 2, holidayOtMultiplier: 3 });
   test("weekday: hours above the standard day at the employee's multiplier", () => {
     expect(dayTypedOt("2026-10-22", none, 10.5, 9, 1.5, cfg)).toEqual({ otHours: 1.5, multiplier: 1.5, kind: "WEEKDAY" });
   });
@@ -89,11 +89,15 @@ describe("day-typed OT", () => {
     expect(dayTypedOt("2026-10-25", none, 6, 9, 1.5, cfg)).toEqual({ otHours: 6, multiplier: 2, kind: "SUNDAY" });
     expect(dayTypedOt("2026-10-20", new Set(["2026-10-20"]), 6, 9, 1.5, cfg)).toEqual({ otHours: 6, multiplier: 3, kind: "HOLIDAY" });
   });
+  test("under the banded rules (owner 2026-12-19) the multiplier is the day's band average", () => {
+    expect(dayTypedOt("2026-10-25", none, 6, 9, 1.5, DEFAULT_PAY_RULES)).toEqual({ otHours: 6, multiplier: 7 / 6, kind: "SUNDAY" });
+    expect(dayTypedOt("2026-10-20", new Set(["2026-10-20"]), 10, 9, 1.5, DEFAULT_PAY_RULES)).toEqual({ otHours: 10, multiplier: 2.2, kind: "HOLIDAY" });
+  });
 });
 
 describe("what a day costs", () => {
   const monthly: CostEmployee = { payMode: "MONTHLY", dailyRateSen: 0, workingHoursPerDay: 9, workingDaysPerMonth: 26, otMultiplier: 1.5, resignedOn: "" };
-  const cfg = { sundayOtMultiplier: 2, holidayOtMultiplier: 3 };
+  const cfg = normalizePayRules({ sundayOtMultiplier: 2, holidayOtMultiplier: 3 });
   test("a normal day: regular hours at salary / month working days / 9", () => {
     const r = dayEntryCostsSen({ employee: monthly, salarySen: 270000, ymd: "2026-10-22", entryHours: [9], monthWorkingDays: 27, holidays: none, cfg });
     expect(Math.round(r.costs[0])).toBe(10000);
