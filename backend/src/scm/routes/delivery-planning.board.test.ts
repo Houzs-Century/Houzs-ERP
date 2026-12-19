@@ -569,9 +569,35 @@ describe('GET /delivery-planning — not ready past the due day is Overdue, read
    order the first time it reaches Pending Schedule, so a later stock move cannot
    drop it back to Pending Delivery / Overdue on its own. */
 describe('GET /delivery-planning — an order that reaches Pending Schedule stays there', () => {
-  it('stamps the override on a ready order, and only for the office view', async () => {
+  const boardApp = (sb: ReturnType<typeof fakeSb>) => {
+    const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+    app.use('*', async (c, next) => {
+      c.set('supabase', sb as unknown as Variables['supabase']);
+      c.set('companyId', 1 as Variables['companyId']);
+      c.set('user', { id: 'u1' } as unknown as Variables['user']);
+      c.set('houzsUser', { id: 9, name: 'Tester', permissions_set: new Set(['*']) } as unknown as Variables['houzsUser']);
+      await next();
+    });
+    app.get('/delivery-planning', deliveryPlanningBoardHandler);
+    return app;
+  };
+
+  /* HC-0295 (owner 2026-12-15): an order nobody has contacted is shown in Pending
+     Schedule while it is ready, but is not locked there. */
+  it('does not stamp a ready order whose customer was never contacted', async () => {
+    const rows = { warehouses: [], mfg_sales_orders: [{ ...so('HC-SO-2608-001', 1), customer_delivery_date: '2099-01-01', delivery_message_status: null }], mfg_sales_order_items: [soLine('HC-SO-2608-001', 'li-1')], delivery_order_items: [], delivery_orders: [] };
+    const sb = fakeSb(rows, {});
+    const body = (await (await boardApp(sb).request('/delivery-planning')).json()) as { orders: Array<{ so_doc_no: string; delivery_state: string; delivery_state_override: string | null }> };
+    const row = body.orders.find((o) => o.so_doc_no === 'HC-SO-2608-001')!;
+    expect(row.delivery_state).toBe('PENDING_SCHEDULE');
+    expect(row.delivery_state_override).toBeNull();
+    const stored = await sb.from('mfg_sales_orders').select('doc_no, delivery_state').eq('doc_no', 'HC-SO-2608-001');
+    expect((stored.data as Array<{ delivery_state: string | null }>)[0]?.delivery_state).toBeNull();
+  });
+
+  it('stamps the override on a ready, contacted order, and only for the office view', async () => {
     // A delivery date far ahead: past the Sales Exemption Expiry the order is Overdue instead (owner 2026-11-13).
-    const rows = { warehouses: [], mfg_sales_orders: [{ ...so('HC-SO-2608-001', 1), customer_delivery_date: '2099-01-01' }], mfg_sales_order_items: [soLine('HC-SO-2608-001', 'li-1')], delivery_order_items: [], delivery_orders: [] };
+    const rows = { warehouses: [], mfg_sales_orders: [{ ...so('HC-SO-2608-001', 1), customer_delivery_date: '2099-01-01', delivery_message_status: 'Done Scheduling' }], mfg_sales_order_items: [soLine('HC-SO-2608-001', 'li-1')], delivery_order_items: [], delivery_orders: [] };
     const sb = fakeSb(rows, {});
     const app = new Hono<{ Bindings: Env; Variables: Variables }>();
     app.use('*', async (c, next) => {
@@ -591,12 +617,32 @@ describe('GET /delivery-planning — an order that reaches Pending Schedule stay
   });
 
   it('only stamps SO rows that are in Pending Schedule without an override', () => {
+    const contacted = { delivery_message_status: 'Done Scheduling', amended_delivery_date: null };
     expect(docsEnteringPendingSchedule([
-      { row_type: 'so', so_doc_no: 'A', delivery_state: 'PENDING_SCHEDULE', delivery_state_override: null },
-      { row_type: 'so', so_doc_no: 'B', delivery_state: 'PENDING_DELIVERY', delivery_state_override: null },
-      { row_type: 'so', so_doc_no: 'C', delivery_state: 'PENDING_SCHEDULE', delivery_state_override: 'PENDING_SCHEDULE' },
-      { row_type: 'assr', so_doc_no: 'D#delivery', delivery_state: 'PENDING_SCHEDULE', delivery_state_override: null },
+      { row_type: 'so', so_doc_no: 'A', delivery_state: 'PENDING_SCHEDULE', delivery_state_override: null, ...contacted },
+      { row_type: 'so', so_doc_no: 'B', delivery_state: 'PENDING_DELIVERY', delivery_state_override: null, ...contacted },
+      { row_type: 'so', so_doc_no: 'C', delivery_state: 'PENDING_SCHEDULE', delivery_state_override: 'PENDING_SCHEDULE', ...contacted },
+      { row_type: 'assr', so_doc_no: 'D#delivery', delivery_state: 'PENDING_SCHEDULE', delivery_state_override: null, ...contacted },
     ])).toEqual(['A']);
+  });
+
+  it('stamps only an order whose customer was contacted: a Delivery Status past "To Send", or a confirmed date (HC-0295)', () => {
+    const ps = (doc: string, status: string | null, amended: string | null) => ({
+      row_type: 'so', so_doc_no: doc, delivery_state: 'PENDING_SCHEDULE', delivery_state_override: null,
+      delivery_message_status: status, amended_delivery_date: amended,
+    });
+    expect(docsEnteringPendingSchedule([
+      ps('BLANK', null, null),
+      ps('SPACES', '  ', null),
+      ps('TO-SEND', 'To Send Delivery Date', null),
+      ps('NOT-SENT-D', 'Not Sent (D)', null),
+      ps('NOT-SENT-A', 'Not Sent (A)', null),
+      ps('INVALID', 'Invalid Data', null),
+      ps('DONE', 'Done Scheduling', null),
+      ps('RESCHEDULE', 'Pending Reschedule (D)', null),
+      ps('DATE-ONLY', null, '2027-01-16'),
+      ps('TO-SEND-WITH-DATE', 'To Send Delivery Date', '2026-12-23'),
+    ])).toEqual(['DONE', 'RESCHEDULE', 'DATE-ONLY', 'TO-SEND-WITH-DATE']);
   });
 });
 
