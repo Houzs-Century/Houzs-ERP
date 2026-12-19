@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../../types";
 import { LEAVE_OPTIONS, parseLeaveRequest } from "./hr-leave";
-import { SETTINGS_FRESH_MS, SETTINGS_RETRY_MS, loadLeaveOptions, resetLeaveSettingsCache } from "./hr-leave-settings";
+import { HRIS_LEAVE_TYPES_URL, SETTINGS_FRESH_MS, SETTINGS_RETRY_MS, loadLeaveOptions, resetLeaveSettingsCache } from "./hr-leave-settings";
 
 const env = { HRIS_SETTINGS_KEY: "k".repeat(32) } as unknown as Env;
 const noKeyEnv = {} as unknown as Env;
@@ -144,6 +144,12 @@ describe("a type HRIS has that ERP cannot store", () => {
 
   it("warns when HRIS paid flag differs from the payroll rule", async () => {
     const r = await loadLeaveOptions(env, 0, ok(reply({ leave_types: [type("unpaid", "Unpaid Leave", "annual", 10, { paid: true })] })) as unknown as typeof fetch);
-    expect(r.notices).toEqual(['"Unpaid Leave" is paid in HRIS, but ERP payroll still treats it as unpaid.']);
+    expect(r.notices).toEqual(['"Unpaid Leave" is paid in HRMS, but ERP payroll still treats it as unpaid.']);
+  });
+});
+
+describe("default address", () => {
+  it("is the HRMS API, so the picker still reads it once HRIS_SETTINGS_URL is unset (Houzs-HRMS #153)", () => {
+    expect(HRIS_LEAVE_TYPES_URL).toBe("https://api.hrms.houzscentury.com/integrations/erp/leave-types");
   });
 });

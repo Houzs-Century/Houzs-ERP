@@ -9,7 +9,7 @@ import {
   type LeaveSettings,
 } from "./hr-leave";
 
-export const HRIS_LEAVE_TYPES_URL = "https://api.hris.houzscentury.com/integrations/erp/leave-types";
+export const HRIS_LEAVE_TYPES_URL = "https://api.hrms.houzscentury.com/integrations/erp/leave-types";
 export const HRIS_SETTINGS_MIN_KEY_LENGTH = 32;
 export const SETTINGS_FRESH_MS = 5 * 60_000;
 export const SETTINGS_RETRY_MS = 60_000;
@@ -56,8 +56,8 @@ export function settingsNotices(settings: LeaveSettings): string[] {
   const out: string[] = [];
   for (const t of settings.leave_types) {
     const status = HRIS_LEAVE_CODE_TO_STATUS[t.code];
-    if (!status) out.push(`HRIS leave type "${t.name}" (code ${t.code}) is not offered in ERP yet: ERP cannot store it.`);
-    else if (isPaidLeaveStatus(status) !== t.paid) out.push(`"${t.name}" is ${t.paid ? "paid" : "unpaid"} in HRIS, but ERP payroll still treats it as ${t.paid ? "unpaid" : "paid"}.`);
+    if (!status) out.push(`HRMS leave type "${t.name}" (code ${t.code}) is not offered in ERP yet: ERP cannot store it.`);
+    else if (isPaidLeaveStatus(status) !== t.paid) out.push(`"${t.name}" is ${t.paid ? "paid" : "unpaid"} in HRMS, but ERP payroll still treats it as ${t.paid ? "unpaid" : "paid"}.`);
   }
   for (const c of settings.claim_choices) if (!HRIS_CLAIM_CODE_TO_KIND[c.code]) out.push(`HRIS claim choice "${c.name}" (code ${c.code}) is not offered in ERP yet: ERP cannot store it.`);
   return out;

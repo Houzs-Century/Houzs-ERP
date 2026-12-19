@@ -11,20 +11,20 @@ export type LeaveOption = { value: string; label: string; group: string; kind: s
 export type LeaveSettingsInfo = { source: "hris" | "hris-stale" | "builtin"; failure: string | null; fetchedAt: string | null; notices: string[] };
 
 const FAILURE_TEXT: Record<string, string> = {
-  "no-key": "HRIS is not connected yet (no key set in ERP).",
-  unauthorized: "HRIS refused the key: it does not match the one in HRIS.",
-  "not-configured": "HRIS has no key set up yet.",
-  timeout: "HRIS did not answer in time.",
-  "bad-reply": "HRIS sent an answer ERP could not read.",
-  error: "HRIS could not be reached.",
+  "no-key": "HRMS is not connected yet (no key set in ERP).",
+  unauthorized: "HRMS refused the key: it does not match the one in HRMS.",
+  "not-configured": "HRMS has no key set up yet.",
+  timeout: "HRMS did not answer in time.",
+  "bad-reply": "HRMS sent an answer ERP could not read.",
+  error: "HRMS could not be reached.",
 };
 
 /** The line HR sees above the leave list: which list the leave picker is using, and why. */
 export function leaveSettingsLine(s: LeaveSettingsInfo): { tone: "ok" | "warn"; text: string } {
-  if (s.source === "hris") return { tone: "ok", text: "Leave types come from HRIS (Leave > Leave types). Change them there." };
+  if (s.source === "hris") return { tone: "ok", text: "Leave types come from HRMS (Leave > Leave types). Change them there." };
   const why = FAILURE_TEXT[s.failure ?? "error"] ?? FAILURE_TEXT.error;
-  if (s.source === "hris-stale") return { tone: "warn", text: `${why} Showing the last leave types read from HRIS.` };
-  return { tone: "warn", text: `${why} Using ERP's built-in leave types, which HRIS changes do not reach.` };
+  if (s.source === "hris-stale") return { tone: "warn", text: `${why} Showing the last leave types read from HRMS.` };
+  return { tone: "warn", text: `${why} Using ERP's built-in leave types, which HRMS changes do not reach.` };
 }
 
 export type LeaveItem = {

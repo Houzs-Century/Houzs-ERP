@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Env } from "../../types";
-import { buildHrisRecords, hrisWindowStart, runHrisAttendancePush, type HrisSourceRow } from "./hr-hris-push";
+import { HRIS_ATTENDANCE_URL, buildHrisRecords, hrisWindowStart, runHrisAttendancePush, type HrisSourceRow } from "./hr-hris-push";
 
 const mark = (at: string) => ({ at, source: "PHONE", lat: null, lng: null, accuracyM: null, geo: null, siteId: null, distanceM: null, photoKey: null });
 const row = (over: Partial<HrisSourceRow>): HrisSourceRow => ({ company_id: 1, emp_no: "ZZ0001", clock_in_at: null, clock_out_at: null, segments: null, ...over });
@@ -62,5 +62,11 @@ describe("runHrisAttendancePush", () => {
       expect(r.state).toBe("off");
     }
     expect(calls).toBe(0);
+  });
+});
+
+describe("default address", () => {
+  test("is the HRMS API, so the push still works once HRIS_ATTENDANCE_URL is unset (Houzs-HRMS #153)", () => {
+    expect(HRIS_ATTENDANCE_URL).toBe("https://api.hrms.houzscentury.com/integrations/erp/attendance");
   });
 });
