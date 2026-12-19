@@ -81,6 +81,7 @@ import {
   ArrowUpRight,
   PenSquare,
   ChevronRight,
+  ChevronDown,
   Users,
   User as UserIcon,
   Check,
@@ -824,6 +825,7 @@ export function MailInbox() {
   const twoCol = prefs.layout === "two";
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [mailboxesOpen, setMailboxesOpen] = useState(false);
+  const [foldersMoreOpen, setFoldersMoreOpen] = useState(false);
   useEffect(() => {
     if (!twoCol) setFoldersOpen(false);
   }, [twoCol]);
@@ -1426,7 +1428,6 @@ export function MailInbox() {
             folder={folder}
             mailbox={filter.kind === "mailbox" ? filter.value : null}
             unread={(a) => unreadByMailbox.get(a) ?? 0}
-            drafts={drafts.length}
             onPick={(pick, address) => {
               setLabelFilter(null);
               setFolder(pick);
@@ -1441,19 +1442,40 @@ export function MailInbox() {
               onClick={() => { setFolder("starred"); setLabelFilter(null); }} />
             <FolderItem icon={Send} label="Sent" active={folder === "sent"}
               onClick={() => { setFolder("sent"); setLabelFilter(null); }} />
-            <FolderItem icon={Bell} label="Auto-sent" active={folder === "autosent"}
-              onClick={() => { setFolder("autosent"); setLabelFilter(null); }} />
-            <FolderItem icon={Archive} label="Archive" active={folder === "archive"}
-              onClick={() => { setFolder("archive"); setLabelFilter(null); }} />
             <FolderItem icon={FileText} label="Drafts" active={folder === "drafts"} badge={drafts.length} badgeTone="muted"
               onClick={() => { setFolder("drafts"); setLabelFilter(null); }} />
+            <FolderItem icon={Archive} label="Archive" active={folder === "archive"}
+              onClick={() => { setFolder("archive"); setLabelFilter(null); }} />
             <FolderItem icon={Trash2} label="Trash" active={folder === "trash"} badge={folderCounts.trash} badgeTone="muted"
               onClick={() => { setFolder("trash"); setLabelFilter(null); }} />
-            <FolderItem icon={Layers} label="All mail" active={folder === "all"}
-              onClick={() => { setFolder("all"); setLabelFilter(null); }} />
-            {isAdmin && (
-              <FolderItem icon={MailWarning} label="Unassigned" active={folder === "unassigned"} badge={unassigned.data?.unread ?? 0}
-                onClick={() => { setFolder("unassigned"); setLabelFilter(null); }} />
+            {foldersMoreOpen || folder === "autosent" || folder === "all" || folder === "unassigned" ? (
+              <>
+                <FolderItem icon={Bell} label="Auto-sent" active={folder === "autosent"}
+                  onClick={() => { setFolder("autosent"); setLabelFilter(null); }} />
+                <FolderItem icon={Layers} label="All mail" active={folder === "all"}
+                  onClick={() => { setFolder("all"); setLabelFilter(null); }} />
+                {isAdmin && (
+                  <FolderItem icon={MailWarning} label="Unassigned" active={folder === "unassigned"} badge={unassigned.data?.unread ?? 0}
+                    onClick={() => { setFolder("unassigned"); setLabelFilter(null); }} />
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFoldersMoreOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-[12px] text-ink-muted/70 transition hover:bg-surface-dim hover:text-ink"
+                >
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  Less
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setFoldersMoreOpen(true)}
+                className="flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-[12px] text-ink-muted/70 transition hover:bg-surface-dim hover:text-ink"
+              >
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                More
+              </button>
             )}
           </nav>
           <PendingAcks onOpen={setSelectedId} />
