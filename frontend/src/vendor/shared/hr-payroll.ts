@@ -4,9 +4,10 @@
  *
  *   basic earned  = salary - absent days x day rate - docked hours x hour rate
  *                   (daily-paid: days worked x day rate - docked hours)
- *   OT            = per day, on that day's pay rules: Sunday every hour x2,
- *                   public holiday every hour x3, weekday hours above the
- *                   standard day x the employee's multiplier (15 min minimum)
+ *   OT            = per day, on that day's pay rules: Sunday and public holiday
+ *                   hours in the rules' bands (restDayOtUnits), weekday hours
+ *                   above the standard day x the employee's multiplier (15 min
+ *                   minimum)
  *   gross         = basic earned + OT
  *   statutory     = EPF % of the basic actually paid, SOCSO / EIS flat (Pay Rules),
  *                   each only when the employee's toggle is on
@@ -24,7 +25,7 @@
  * (check-shared-mirrors.mjs).
  */
 import type { PayRulesConfig } from "./hr-pay-rules";
-import { payrollDayRateSen, payrollHourRateSen } from "./hr-pay-rules";
+import { payrollDayRateSen, payrollHourRateSen, restDayOtUnits } from "./hr-pay-rules";
 import { countWorkingDays, isWorkingDay } from "./hr-labor";
 
 /** Weekday OT shorter than this earns nothing. */
@@ -145,8 +146,9 @@ export function computeMonthlyPay(input: {
   paidLeave?: ReadonlySet<string>;
   halfPaidLeave: ReadonlySet<string> | null;
   /** Confirmed overtime hours per date (HC-0125): when supplied, weekday OT is
-   *  these worker-reported, supervisor-confirmed hours instead of the punch
-   *  surplus over the standard day; null keeps the old punch-derived weekday OT. */
+   *  these supervisor-confirmed hours instead of the punch surplus over the
+   *  standard day, and so is Sunday / holiday OT on a date whose rules need
+   *  approval; null keeps the old punch-derived OT. */
   confirmedOtHoursByDate: ReadonlyMap<string, number> | null;
 }): MonthlyPay {
   const { employee: e, year, month, holidays } = input;
@@ -191,16 +193,18 @@ export function computeMonthlyPay(input: {
     if (!sunday && !holiday && h > 0) daysWorked++;
     const cfg = input.rulesOn(date);
     const base = hourRateOn(cfg);
-    if (sunday) {
-      if (h <= 0) continue;
-      otSundayHours += h;
-      sun += h * base * cfg.sundayOtMultiplier;
-      otDays.push({ date, hours: round2(h), kind: "SUNDAY" });
-    } else if (holiday) {
-      if (h <= 0) continue;
-      otHolidayHours += h;
-      hol += h * base * cfg.holidayOtMultiplier;
-      otDays.push({ date, hours: round2(h), kind: "HOLIDAY" });
+    if (sunday || holiday) {
+      const rh = cfg.restDayOtNeedsApproval && input.confirmedOtHoursByDate ? round2(input.confirmedOtHoursByDate.get(date) ?? 0) : h;
+      if (rh <= 0) continue;
+      const pay = restDayOtUnits(rh, sunday ? "SUNDAY" : "HOLIDAY", cfg) * base;
+      if (sunday) {
+        otSundayHours += rh;
+        sun += pay;
+      } else {
+        otHolidayHours += rh;
+        hol += pay;
+      }
+      otDays.push({ date, hours: round2(rh), kind: sunday ? "SUNDAY" : "HOLIDAY" });
     } else if (std > 0) {
       const ot = input.confirmedOtHoursByDate ? round2(input.confirmedOtHoursByDate.get(date) ?? 0) : countableOt(h - std);
       if (ot > 0) {
