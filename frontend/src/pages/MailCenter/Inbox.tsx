@@ -96,7 +96,6 @@ import {
   X,
   CheckCheck,
   Plus,
-  Building2,
   Settings2,
   SlidersHorizontal,
   Bell,
@@ -824,6 +823,7 @@ export function MailInbox() {
   const splitView = prefs.readingPane === "split";
   const twoCol = prefs.layout === "two";
   const [foldersOpen, setFoldersOpen] = useState(false);
+  const [mailboxesOpen, setMailboxesOpen] = useState(false);
   useEffect(() => {
     if (!twoCol) setFoldersOpen(false);
   }, [twoCol]);
@@ -910,6 +910,24 @@ export function MailInbox() {
     const other = deptGroups.find((g) => g.id === OTHER_TAB);
     return other?.mailboxes ?? [];
   }, [deptGroups]);
+
+  const allMailboxes = useMemo(() => {
+    const seen = new Set<string>();
+    const out: MailAddress[] = [];
+    for (const g of departmentGroups) {
+      for (const a of g.mailboxes) {
+        if (seen.has(a.address)) continue;
+        seen.add(a.address);
+        out.push(a);
+      }
+    }
+    for (const a of personalMailboxes) {
+      if (seen.has(a.address)) continue;
+      seen.add(a.address);
+      out.push(a);
+    }
+    return out;
+  }, [departmentGroups, personalMailboxes]);
 
   const LIST_PAGE_SIZE = 50;
   const debouncedQ = useDebouncedValue(q, 300);
@@ -1089,16 +1107,6 @@ export function MailInbox() {
     }
     return m;
   }, [liveThreads]);
-
-  const unreadByDept = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const g of deptGroups) {
-      let n = 0;
-      for (const a of g.mailboxes) n += unreadByMailbox.get(a.address) ?? 0;
-      m.set(g.id, n);
-    }
-    return m;
-  }, [deptGroups, unreadByMailbox]);
 
   const colorMap = useMemo(() => labelColorMap(labelCatalog ?? []), [labelCatalog]);
 
@@ -1505,41 +1513,33 @@ export function MailInbox() {
               unread={unreadCount}
               onClick={() => openDeptTab(ALL_TAB)}
             />
-            <p className="flex items-center gap-1.5 px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70">
-              <Building2 className="h-3 w-3" />
-              Departments
-            </p>
-            {departmentGroups.map((g) => (
-              <DeptGroup
-                key={g.id}
-                dept={g.dept}
-                mailboxes={g.mailboxes}
-                filter={filter}
-                deptActive={filter.kind === "all" && shownTab === g.id}
-                unreadByMailbox={unreadByMailbox}
-                unreadForDept={unreadByDept.get(g.id) ?? 0}
-                onSelectDept={() => openDeptTab(g.id)}
-                onSelectMailbox={(address) => setFilter({ kind: "mailbox", value: address })}
-              />
-            ))}
-            {personalMailboxes.length > 0 && (
+            {allMailboxes.length > 0 && (
               <>
-                <p className="flex items-center gap-1.5 px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70">
-                  <UserIcon className="h-3 w-3" />
-                  Other
-                </p>
-                <div className="space-y-0.5">
-                  {personalMailboxes.map((a) => (
-                    <PersonItem
-                      key={a.id}
-                      label={a.assignedUserName || a.address}
-                      title={a.address}
-                      active={filter.kind === "mailbox" && filter.value === a.address}
-                      unread={unreadByMailbox.get(a.address) ?? 0}
-                      onClick={() => setFilter({ kind: "mailbox", value: a.address })}
-                    />
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setMailboxesOpen((v) => !v)}
+                  aria-expanded={mailboxesOpen}
+                  className="flex w-full items-center gap-1.5 rounded-md px-3 py-1.5 text-left text-[11px] font-medium text-ink-muted/80 transition hover:bg-surface-dim hover:text-ink"
+                >
+                  <ChevronRight className={cn("h-3.5 w-3.5 shrink-0 transition-transform", mailboxesOpen && "rotate-90")} />
+                  <span className="truncate">By mailbox</span>
+                  <span className="ml-auto shrink-0 text-ink-muted/60">{allMailboxes.length}</span>
+                </button>
+                {mailboxesOpen && (
+                  <div className="space-y-0.5">
+                    {allMailboxes.map((a) => (
+                      <PersonItem
+                        key={a.id}
+                        label={a.assignedUserName || a.address}
+                        title={a.address}
+                        shared={!(a.assignedUserName ?? "").trim()}
+                        active={filter.kind === "mailbox" && filter.value === a.address}
+                        unread={unreadByMailbox.get(a.address) ?? 0}
+                        onClick={() => setFilter({ kind: "mailbox", value: a.address })}
+                      />
+                    ))}
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -2436,91 +2436,6 @@ function MailboxItem({
         </span>
       )}
     </button>
-  );
-}
-
-function DeptGroup({
-  dept,
-  mailboxes,
-  filter,
-  deptActive,
-  unreadByMailbox,
-  unreadForDept,
-  onSelectDept,
-  onSelectMailbox,
-}: {
-  dept: string;
-  mailboxes: MailAddress[];
-  filter: MailboxFilter;
-  deptActive: boolean;
-  unreadByMailbox: Map<string, number>;
-  unreadForDept: number;
-  onSelectDept: () => void;
-  onSelectMailbox: (address: string) => void;
-}) {
-  const [expanded, setExpanded] = useState(true);
-  const realCount = mailboxes.length;
-
-  return (
-    <div>
-      <div
-        className={cn(
-          "flex w-full items-center gap-1 rounded-md pr-2 text-sm transition",
-          deptActive ? "bg-accent-soft font-medium text-primary-ink" : "text-ink/80 hover:bg-surface-dim",
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          aria-label={expanded ? `Collapse ${dept}` : `Expand ${dept}`}
-          aria-expanded={expanded}
-          className="flex shrink-0 items-center justify-center rounded p-1 text-ink-muted/70 hover:text-ink"
-        >
-          <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-90")} />
-        </button>
-        <button
-          type="button"
-          onClick={onSelectDept}
-          className="flex min-w-0 flex-1 items-center justify-between gap-2 py-2 text-left"
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <Users className={cn("h-4 w-4 shrink-0", deptActive ? "text-primary" : "text-ink-muted/60")} />
-            <span className="truncate font-medium">{dept}</span>
-            <span className="shrink-0 text-[11px] font-normal text-ink-muted/70">{realCount}</span>
-          </span>
-          {unreadForDept > 0 && (
-            <span
-              className={cn(
-                "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                deptActive ? "bg-primary/20 text-primary-ink" : "bg-surface-dim text-ink-muted",
-              )}
-            >
-              {unreadForDept}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {expanded && (
-        <div className="ml-3 space-y-0.5 border-l border-border/60 pl-2">
-          {mailboxes.map((a) => {
-            const mailboxActive = filter.kind === "mailbox" && filter.value === a.address;
-            const shared = !(a.assignedUserName ?? "").trim();
-            return (
-              <PersonItem
-                key={a.id}
-                label={a.assignedUserName || a.address}
-                title={a.address}
-                active={mailboxActive}
-                shared={shared}
-                unread={unreadByMailbox.get(a.address) ?? 0}
-                onClick={() => onSelectMailbox(a.address)}
-              />
-            );
-          })}
-        </div>
-      )}
-    </div>
   );
 }
 
