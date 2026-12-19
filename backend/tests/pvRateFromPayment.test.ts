@@ -5,6 +5,7 @@
 //   · posting a voucher WRITES the rate onto the un-rated invoice;
 //   · the GRN behind that invoice is genuinely RE-COSTED at the adopted rate — the
 //     FIFO lot's unit_cost_sen moves off the raw foreign figure;
+//   · the invoice's own ledger entry moves to that rate with it;
 //   · the change is recorded on the INVOICE's own history, naming the voucher;
 //   · a costing failure cannot fail a payment whose journal entry is already
 //     committed and whose money has already left the bank;
@@ -271,6 +272,70 @@ describe('the knock-off fills an UN-RATED foreign invoice and re-costs its GRN',
     expect(res.status).toBe(200);
     expect(pi(t).exchange_rate).toBe(RMB_RATE);
     expect(lot(t).unit_cost_sen).toBe(FACE_SEN); // untouched — nothing linked it
+  });
+});
+
+describe('the invoice\'s ledger entry moves to the rate the payment gave it', () => {
+  const SOFA = '601-0003';
+  const AP = '400-0000';
+  const INVOICE_DAY = '2026-06-08';
+  const DOC = '2990-PI-2607-004';
+
+  /** The invoice as it was booked before anybody knew the rate: the yuan figure, written down as ringgit. */
+  const bookedAtOne = (over: Parameters<typeof world>[0] = {}, group: string | null = 'sofa') => {
+    const t = world(over);
+    Object.assign(pi(t), { invoice_date: INVOICE_DAY, supplier_id: 'sup-1', suppliers: { code: '400-T001', name: 'Shenzhen Vendor' }, migrated_no_stock: false });
+    Object.assign(t.purchase_invoice_items[0]!, { item_group: group, line_total_sen: FACE_SEN });
+    Object.assign(t.payment_voucher_lines[0]!, { debit_account_code: AP });
+    t.acc_item_group_accounts = [{ company_id: CO, group_code: 'SOFA', purchase_account: SOFA }];
+    t.journal_entries = [{
+      id: 'je-pi', je_no: 'JE-2606-0001', entry_date: INVOICE_DAY, source_type: 'PI', source_doc_no: DOC, company_id: CO,
+      posted: true, reversed: false, total_debit_sen: FACE_SEN, total_credit_sen: FACE_SEN,
+    }];
+    t.journal_entry_lines = [
+      { id: 'jl-1', journal_entry_id: 'je-pi', account_code: SOFA, party_code: null, debit_sen: FACE_SEN, credit_sen: 0 },
+      { id: 'jl-2', journal_entry_id: 'je-pi', account_code: AP, party_code: '400-T001', debit_sen: 0, credit_sen: FACE_SEN },
+    ];
+    return t;
+  };
+  const standing = (t: Record<string, Row[]>) => t.journal_entries!.filter((e) => e.source_type === 'PI' && !e.reversed);
+  const net = (t: Record<string, Row[]>, account: string) =>
+    t.journal_entry_lines!.filter((l) => l.account_code === account).reduce((s, l) => s + Number(l.debit_sen) - Number(l.credit_sen), 0);
+
+  test('purchases stand at the paid rate on the invoice\'s own day, and nothing is left owing', async () => {
+    const t = bookedAtOne();
+    const res = await post(harness(t));
+    expect(res.status).toBe(200);
+    expect((await res.json() as Row).ledgerErrors).toBeUndefined();
+
+    expect(standing(t)).toHaveLength(1);
+    expect(standing(t)[0]).toMatchObject({ entry_date: INVOICE_DAY, total_debit_sen: EXPECTED_LOT_SEN });
+    expect(t.journal_entries!.filter((e) => e.source_type === 'PI_REVERSAL').map((e) => e.entry_date)).toEqual([INVOICE_DAY]);
+    expect(net(t, SOFA)).toBe(EXPECTED_LOT_SEN);
+    expect(net(t, AP)).toBe(0);
+  });
+
+  test('a ledger that refuses keeps the old entry and the payment, and the answer says so', async () => {
+    const t = bookedAtOne({}, null);
+    const res = await post(harness(t));
+    expect(res.status).toBe(200);
+    const body = await res.json() as Row;
+    expect(pi(t).exchange_rate).toBe(RMB_RATE);
+    expect(pi(t).status).toBe('PAID');
+    expect(body.settleErrors).toBeUndefined();
+    expect(body.ledgerErrors).toEqual([expect.stringMatching(/^Purchase invoice 2990-PI-2607-004 .*still shows it at the old one: .*no product group/)]);
+    expect(standing(t).map((e) => e.id)).toEqual(['je-pi']);
+  });
+
+  test.each([
+    ['an invoice that keeps its own rate', { piRate: 0.62 }],
+    ['an all-ringgit invoice', { pvCurrency: 'MYR', pvRate: 1, piCurrency: 'MYR' }],
+  ])('%s: its entry is not touched', async (_what, over) => {
+    const t = bookedAtOne(over);
+    const res = await post(harness(t));
+    expect((await res.json() as Row).ledgerErrors).toBeUndefined();
+    expect(standing(t).map((e) => e.id)).toEqual(['je-pi']);
+    expect(t.journal_entries!.filter((e) => e.source_type === 'PI_REVERSAL')).toHaveLength(0);
   });
 });
 

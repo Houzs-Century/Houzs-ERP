@@ -20,8 +20,9 @@ import {
   orderSofaModuleRowsWithinBuilds,
   sortSoLinesByGroupRank,
 } from '../shared/so-line-display';
-import { postPiAccounting, reversePiAccounting, resyncPiAccounting } from './accounting';
-import { piLedgerOutcome, resyncLedgerGap, type PiLedgerGap } from '../lib/pi-ledger-outcome';
+import { postPiAccounting, reversePiAccounting } from './accounting';
+import { piLedgerOutcome } from '../lib/pi-ledger-outcome';
+import { ledgerFollowsPi } from '../lib/pi-ledger-follow';
 import { storeBlankPiLineGroups, type PiDraftLine } from '../lib/pi-line-groups';
 import { fillBlankItemGroups } from '../lib/sku-category';
 import { storedDay } from '../../acc/engine';
@@ -68,21 +69,6 @@ async function queueAcPiEdit(c: any, id: string, retire: AcRetiredLine[] = [], n
     retire, newLineIds,
     createdBy: c.get('houzsUser')?.id ?? null,
   });
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
-async function ledgerFollowsPi(sb: any, invoiceNumber: string | null | undefined): Promise<PiLedgerGap | undefined> {
-  if (!invoiceNumber) return undefined;
-  try {
-    const r = await resyncPiAccounting(sb, invoiceNumber);
-    // eslint-disable-next-line no-console -- the save stands; the answer's `ledger` tells the user
-    if (!r.ok) console.error('[pi-accounting] ledger does not follow the change:', invoiceNumber, r.status, r.reason);
-    return resyncLedgerGap(r);
-  } catch (e) {
-    // eslint-disable-next-line no-console -- the save stands; the answer's `ledger` tells the user
-    console.error('[pi-accounting] resync failed:', invoiceNumber, e);
-    return { posted: false, status: 'resync_failed', reason: e instanceof Error ? e.message : null, stale: true };
-  }
 }
 
 export const purchaseInvoices = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -988,9 +974,11 @@ export const createPurchaseInvoicesFromGrnItemsHandler = async (c: Context<{ Bin
     await recomputeGrnInvoiced(sb, draft.grnItemIds);
     await reallocatePiCharges(sb, draft.id, undefined, activeCompanyId(c));
     for (const grnId of draft.grnIds) await recostFromGrn(sb, grnId);
+    const ledger = await ledgerFollowsPi(sb, draft.invoiceNumber);
     created.push({
       id: draft.id, invoiceNumber: draft.invoiceNumber,
       supplierId: draft.supplierId, grnCount: draft.grnIds.length, lineCount: draft.lineCount,
+      ...(ledger ? { ledger } : {}),
       ...(bucketAc?.problems.length ? { acNotSent: bucketAc.problems } : {}),
     });
   }
@@ -1129,6 +1117,7 @@ export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
 
   await reallocatePiCharges(sb, h.id, undefined, activeCompanyId(c));
   await recostFromGrn(sb, g.id);
+  const ledger = await ledgerFollowsPi(sb, h.invoice_number);
 
   const { problems: acNotSent } = await enqueueConvert(sb, {
     companyId: activeCompanyId(c),
@@ -1141,7 +1130,7 @@ export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
     createdBy: c.get('houzsUser')?.id ?? null,
   });
 
-  return c.json({ id: h.id, invoiceNumber: h.invoice_number, ...(acNotSent.length ? { acNotSent } : {}) }, 201);
+  return c.json({ id: h.id, invoiceNumber: h.invoice_number, ledger, ...(acNotSent.length ? { acNotSent } : {}) }, 201);
 };
 purchaseInvoices.post('/from-grn', createPurchaseInvoiceFromGrnHandler);
 purchaseInvoices.post('/from-consignment-sold', createPiFromConsignmentSoldHandler);

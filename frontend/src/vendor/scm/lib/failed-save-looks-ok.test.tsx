@@ -85,6 +85,15 @@ describe("2 · a GRN whose PO recount failed does not say 'PO received qty updat
     expect(inBandFailureText({})).toBeNull();
   });
 
+  test("a payment whose invoice the ledger refused says the payment stands, on the desktop and the phone", () => {
+    const res = { ledgerErrors: ["Purchase invoice PI-1 is not in the ledger: a line has no product group"] };
+    const t = inBandFailureText(res)!;
+    expect(t).toContain("PI-1 is not in the ledger");
+    expect(t).toContain("The payment is recorded");
+    expect(t).not.toContain("press the same button again");
+    expect(actionDoneNotice("Approve", res)).toMatchObject({ tone: "error", body: t });
+  });
+
   test("a rack ledger failure says the document and stock ARE saved and how to retry", () => {
     const t = inBandFailureText({ rackErrors: ["Racks of HC-SA-1 not updated: timeout"] })!;
     expect(t).toContain("Racks of HC-SA-1 not updated: timeout");

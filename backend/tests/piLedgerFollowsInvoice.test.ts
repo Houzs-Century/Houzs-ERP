@@ -284,3 +284,35 @@ describe('confirming a draft', () => {
     expect(sb.tables.journal_entries).toHaveLength(0);
   });
 });
+
+describe('an invoice saved as Posted straight from a goods receipt', () => {
+  const receipt = (group: string | null) => {
+    const grn = { id: 'g1', grn_number: '2990-GRN-9999-001', company_id: CO, status: 'POSTED', supplier_id: 'sup1', purchase_order_id: null, currency: 'MYR', exchange_rate: 1, migrated_no_stock: false };
+    return world({
+      purchase_invoices: [], purchase_invoice_items: [], grns: [grn],
+      grn_items: [{
+        id: 'gi1', grn_id: 'g1', grn, company_id: CO, material_kind: 'mfg_product', item_code: 'A', material_name: 'a', item_group: group,
+        qty_accepted: 1, invoiced_qty: 0, returned_qty: 0, unit_price_sen: 1000, line_total_sen: 1000, discount_sen: 0, purchase_order_item_id: null,
+      }],
+    });
+  };
+
+  test.each([
+    ['/from-grn', { grnId: 'g1' }],
+    ['/from-grn-items', { picks: [{ grnItemId: 'gi1', qty: 1 }] }],
+  ])('POST %s books it, and says so when the ledger refuses', async (path, body) => {
+    const create = (sb: World) => app(sb).request(`/purchase-invoices${path}`, {
+      method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' },
+    });
+    const sb = receipt('sofa');
+    const res = await create(sb);
+    expect([res.status, await res.text()]).toEqual([201, expect.not.stringContaining('"ledger"')]);
+    expect(invoice(sb).status).toBe('POSTED');
+    expect(standing(sb).map((e) => e.source_doc_no)).toEqual([invoice(sb).invoice_number]);
+
+    const refused = receipt(null);
+    const answer = await create(refused);
+    expect([answer.status, await answer.text()]).toEqual([201, expect.stringContaining('line_ungrouped')]);
+    expect(standing(refused)).toHaveLength(0);
+  });
+});
