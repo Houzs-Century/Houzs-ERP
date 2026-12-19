@@ -51,6 +51,10 @@ describe("1 · a DO shipped with its stock OUT refused says so", () => {
 
   test("the phone's footer action says it too, not 'Done'", () => {
     expect(actionDoneNotice("Confirm", { movementErrors: ["OUT DO-1: refused"] })).toMatchObject({ title: "Confirm saved, but not everything was recorded", tone: "error" });
+    expect(actionDoneNotice("Post", { purchaseInvoice: {}, ledger: { posted: false, status: "line_ungrouped", reason: null } })).toMatchObject({
+      title: "Post saved, but not everything was recorded", tone: "error", body: expect.stringMatching(/^The AP liability is NOT in the ledger yet/),
+    });
+    expect(actionDoneNotice("Post", { purchaseInvoice: {}, ledger: { posted: true, status: "posted", jeNo: "JE-1" } })).toEqual({ title: "Done" });
     expect(actionDoneNotice("Confirm", { deliveryOrder: {} })).toEqual({ title: "Done" });
     expect(actionDoneNotice("Confirm", undefined)).toEqual({ title: "Done" });
   });
@@ -79,6 +83,15 @@ describe("2 · a GRN whose PO recount failed does not say 'PO received qty updat
     expect(t).toContain("IN GRN-1: x\n\nThe document is saved. Stock was NOT adjusted");
     expect(t).toContain("NOT updated (y)");
     expect(inBandFailureText({})).toBeNull();
+  });
+
+  test("a payment whose invoice the ledger refused says the payment stands, on the desktop and the phone", () => {
+    const res = { ledgerErrors: ["Purchase invoice PI-1 is not in the ledger: a line has no product group"] };
+    const t = inBandFailureText(res)!;
+    expect(t).toContain("PI-1 is not in the ledger");
+    expect(t).toContain("The payment is recorded");
+    expect(t).not.toContain("press the same button again");
+    expect(actionDoneNotice("Approve", res)).toMatchObject({ tone: "error", body: t });
   });
 
   test("a rack ledger failure says the document and stock ARE saved and how to retry", () => {

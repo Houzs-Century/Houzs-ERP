@@ -64,7 +64,9 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   lets two vouchers each pay their "share" and double-pay the invoice.
 - FX rate adoption (`planPvRateAdoption`) only ADOPTS when the PI's stored
   rate is exactly 1 (never-set marker); any other stored rate is left
-  UNCHANGED (`report_mismatch`) — never overwrite a real rate.
+  UNCHANGED (`report_mismatch`) — never overwrite a real rate. An adopted rate
+  also re-posts the PI's ledger entry at it, on the PI's own date
+  (`ledgerFollowsPi`); a refusal comes back in `ledgerErrors`, the payment stands.
 - The rate/recost step must never throw — the money already left the bank;
   every failure is logged and stepped over.
 - A negative or fractional amount is refused (400), never silently clamped to

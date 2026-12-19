@@ -257,7 +257,8 @@ export type ReverseJournalResult =
   | { ok: true; status: 'already_reversed' | 'nothing_to_reverse' }
   | { ok: false; status: 'reversal_read_failed' | 'reversal_insert_failed' | 'reversal_lines_failed' | 'reversal_post_failed' | 'reversal_flag_failed'; reason?: string };
 
-const storedDay = (v: unknown): string =>
+/** A stored entry's date as YYYY-MM-DD, whichever client read it. */
+export const storedDay = (v: unknown): string =>
   v instanceof Date ? (Number.isNaN(v.getTime()) ? '' : v.toISOString().slice(0, 10)) : String(v ?? '').slice(0, 10);
 
 export async function reverseJournal(sb: any, input: ReverseJournalInput): Promise<ReverseJournalResult> {
