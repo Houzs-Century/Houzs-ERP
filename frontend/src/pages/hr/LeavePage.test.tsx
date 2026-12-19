@@ -13,7 +13,7 @@ const DATA = {
     opt("ANNUAL_LEAVE:AM", "Annual Leave - AM", "Annual", { kind: "ANNUAL_LEAVE", half: "AM" }),
     opt("UNPAID_LEAVE", "Unpaid Leave", "Unpaid", { paid: false }),
   ],
-  settings: { source: "builtin", failure: "not-configured", fetchedAt: null, notices: ["HRIS leave type \"Study Leave\" (code study) is not offered in ERP yet: ERP cannot store it."] },
+  settings: { source: "builtin", failure: "not-configured", fetchedAt: null, notices: ["HRMS leave type \"Study Leave\" (code study) is not offered in ERP yet: ERP cannot store it."] },
   canApprove: true,
   mine: [
     row(1, "ANNUAL_LEAVE", "2026-11-20", "2026-11-21", "family trip", "APPROVED", { reviewedByName: "Sana Khan", reviewedAt: "2026-11-19T10:00:00Z" }),

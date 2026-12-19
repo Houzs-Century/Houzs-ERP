@@ -5,7 +5,7 @@ import { hr_attendance, hr_employees } from "../../db/schema";
 import { asDate } from "./hr-attendance-view";
 import { normalizeSegments } from "./hr-attendance-segments";
 
-export const HRIS_ATTENDANCE_URL = "https://api.hris.houzscentury.com/integrations/erp/attendance";
+export const HRIS_ATTENDANCE_URL = "https://api.hrms.houzscentury.com/integrations/erp/attendance";
 export const HRIS_MIN_KEY_LENGTH = 32;
 export const HRIS_BATCH = 100;
 export const HRIS_WINDOW_DAYS = 2;
@@ -97,7 +97,7 @@ export async function runHrisAttendancePush(env: Env, now: Date, fetchFn: typeof
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify({ records: records.slice(i, i + HRIS_BATCH) }),
     });
-    if (!res.ok) throw new Error(`HRIS answered HTTP ${res.status}${res.status === 401 ? " (the key does not match HRIS)" : res.status === 503 ? " (HRIS has no key set)" : ""}`);
+    if (!res.ok) throw new Error(`HRMS answered HTTP ${res.status}${res.status === 401 ? " (the key does not match HRMS)" : res.status === 503 ? " (HRMS has no key set)" : ""}`);
     const reply: HrisReply = await res.json();
     result.saved += Number(reply.saved ?? 0);
     result.updated += Number(reply.updated ?? 0);

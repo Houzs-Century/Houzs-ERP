@@ -398,7 +398,7 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
     title: "Request leave",
     module: "HR",
     keywords: ["leave", "apply leave", "annual leave", "medical leave", "MC", "unpaid leave", "emergency leave", "half day", "medical claim", "dental claim", "请假", "年假", "病假", "休假", "cuti", "mohon cuti", "cuti sakit"],
-    purpose: `Applies for leave (the same leave types as the HRIS, with AM / PM half days for annual, emergency and unpaid leave) or files a medical or dental claim with its receipt; a supervisor approves it. Approved days are stamped on attendance, which payroll already prices; an approved claim is added to that month's payslip. Staff apply on the phone (Punch In / Out > Leave); HR and approvers also have a desktop Leave page.`,
+    purpose: `Applies for leave (the same leave types as the HRMS, with AM / PM half days for annual, emergency and unpaid leave) or files a medical or dental claim with its receipt; a supervisor approves it. Approved days are stamped on attendance, which payroll already prices; an approved claim is added to that month's payslip. Staff apply on the phone (Punch In / Out > Leave); HR and approvers also have a desktop Leave page.`,
     prerequisites: [
       "Your ERP account is linked to your employee record and the record is active.",
       "The first and last day of leave (one request covers at most 60 days; past days are allowed for a sick day).",

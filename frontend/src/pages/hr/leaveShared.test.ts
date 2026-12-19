@@ -49,7 +49,7 @@ describe("leave form", () => {
 describe("leave settings line for HR", () => {
   const info = (source: "hris" | "hris-stale" | "builtin", failure: string | null) => ({ source, failure, fetchedAt: null, notices: [] });
   it("says HRIS is the source when it answered", () => {
-    expect(leaveSettingsLine(info("hris", null))).toEqual({ tone: "ok", text: expect.stringContaining("come from HRIS") });
+    expect(leaveSettingsLine(info("hris", null))).toEqual({ tone: "ok", text: expect.stringContaining("come from HRMS") });
   });
   it("says why the built-in list is in use", () => {
     expect(leaveSettingsLine(info("builtin", "not-configured"))).toEqual({ tone: "warn", text: expect.stringMatching(/no key set up.*built-in/) });
