@@ -129,7 +129,7 @@ async function readBalances(db, control) {
 function printPlan(state, plan, balances) {
   say('\n=== payments that move ===');
   for (const m of plan.moves) {
-    say(`  ${m.pvNumber} ${m.voucherDate} ${rm(m.totalSen)}  journal ${m.jeNo} (${m.journalLines.length} lines), ${m.voucherLines.length} voucher line(s)`);
+    say(`  ${m.pvNumber} of ${m.voucherDate}, journal ${m.jeNo} (${m.journalLines.length} lines), ${m.voucherLines.length} voucher line(s): ${rm(m.totalSen)}`);
   }
   if (plan.already.length) say(`  already on ${TO}: ${plan.already.join(', ')}`);
   say('\n=== what each supplier is owed ===');
