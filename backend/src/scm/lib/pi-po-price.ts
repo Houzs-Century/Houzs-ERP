@@ -47,6 +47,7 @@
 
 import { poRefByPiLine, poRefByPoItemId } from './line-po-ref';
 import { piPriceDifferenceSummary } from './pi-po-price-rule';
+import { fillBlankItemGroups } from './sku-category';
 
 export { comparePiLinePrice, defaultPiUnitPriceSen, piPriceDifferenceSummary, type PiLinePriceComparison } from './pi-po-price-rule';
 
@@ -113,14 +114,17 @@ export async function stampPoPriceSnapshot(sb: MinimalPgrest, rows: Array<Record
   rows.forEach((r, i) => { r.po_unit_price_sen = byLine.get(String(i)) ?? null; });
 }
 
-/** The one-line form every insert site uses: stamp the trail, then run the
- *  site's own insert. A failed stamp comes back in the insert's error shape, so
- *  each site's existing failure handling (rollback, 500) applies unchanged.
+/** The one-line form every insert site uses: stamp the trail, give a line with no
+ *  product group its product's own (one blank line keeps the whole bill out of the
+ *  books, acc/item-group-split), then run the site's own insert. A failed stamp comes
+ *  back in the insert's error shape, so each site's existing failure handling
+ *  (rollback, 500) applies unchanged.
  *  `sb` is `unknown` because the route's real client type is too deep for the
  *  structural one (TS2589) — the same reason the detail route casts. */
-export async function withPoPriceSnapshot<R extends { error: { message: string } | null }>(
+export async function withPiLineStamps<R extends { error: { message: string } | null }>(
   sb: unknown,
   rows: Array<Record<string, unknown>>,
+  companyId: number | null,
   insert: () => PromiseLike<R>,
 ): Promise<R | { data: null; error: { message: string } }> {
   try {
@@ -128,6 +132,7 @@ export async function withPoPriceSnapshot<R extends { error: { message: string }
   } catch (e) {
     return { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
   }
+  await fillBlankItemGroups(sb, rows, companyId);
   return insert();
 }
 

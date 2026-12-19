@@ -51,6 +51,10 @@ describe("1 · a DO shipped with its stock OUT refused says so", () => {
 
   test("the phone's footer action says it too, not 'Done'", () => {
     expect(actionDoneNotice("Confirm", { movementErrors: ["OUT DO-1: refused"] })).toMatchObject({ title: "Confirm saved, but not everything was recorded", tone: "error" });
+    expect(actionDoneNotice("Post", { purchaseInvoice: {}, ledger: { posted: false, status: "line_ungrouped", reason: null } })).toMatchObject({
+      title: "Post saved, but not everything was recorded", tone: "error", body: expect.stringMatching(/^The AP liability is NOT in the ledger yet/),
+    });
+    expect(actionDoneNotice("Post", { purchaseInvoice: {}, ledger: { posted: true, status: "posted", jeNo: "JE-1" } })).toEqual({ title: "Done" });
     expect(actionDoneNotice("Confirm", { deliveryOrder: {} })).toEqual({ title: "Done" });
     expect(actionDoneNotice("Confirm", undefined)).toEqual({ title: "Done" });
   });

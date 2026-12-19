@@ -6,13 +6,13 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 const { authedFetch, serviceNotify } = vi.hoisted(() => ({ authedFetch: vi.fn(), serviceNotify: vi.fn() }));
 vi.mock('./authed-fetch', () => ({ authedFetch }));
 vi.mock('./dialog-service', () => ({ serviceNotify }));
-const { usePostPurchaseInvoice } = await import('./purchase-invoice-queries');
+const { useDeletePurchaseInvoiceItem, usePostPurchaseInvoice } = await import('./purchase-invoice-queries');
 
-function post() {
-  const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
-  return renderHook(() => usePostPurchaseInvoice(), { wrapper }).result.current.mutateAsync('pi-1');
+function wrapper({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>{children}</QueryClientProvider>;
 }
+const post = () => renderHook(() => usePostPurchaseInvoice(), { wrapper }).result.current.mutateAsync('pi-1');
+const removeLine = () => renderHook(() => useDeletePurchaseInvoiceItem(), { wrapper }).result.current.mutateAsync({ id: 'pi-1', itemId: 'l-1' });
 
 beforeEach(() => { authedFetch.mockReset(); serviceNotify.mockReset().mockResolvedValue(undefined); });
 
@@ -36,6 +36,22 @@ describe('posting a purchase invoice', () => {
   test('migrated paperwork raises nothing', async () => {
     authedFetch.mockResolvedValue({ purchaseInvoice: {}, ledger: { posted: false, status: 'migrated_source', reason: null } });
     await post();
+    expect(serviceNotify).not.toHaveBeenCalled();
+  });
+});
+
+describe('removing a purchase invoice line', () => {
+  test('a ledger that could not follow is said', async () => {
+    authedFetch.mockResolvedValue({ ok: true, ledger: { posted: false, status: 'line_ungrouped', reason: null, stale: true } });
+    await removeLine();
+    expect(serviceNotify).toHaveBeenCalledTimes(1);
+    expect((serviceNotify.mock.calls[0][0] as { body: string }).body).toMatch(/^The ledger still shows this invoice as it was before this change/);
+  });
+
+  test('an answer with nothing to say stays quiet, the old empty 204 included', async () => {
+    authedFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(undefined);
+    await removeLine();
+    await removeLine();
     expect(serviceNotify).not.toHaveBeenCalled();
   });
 });

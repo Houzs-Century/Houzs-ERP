@@ -15,7 +15,7 @@ Journal entries
 
 Auto-posting source types (reversal = `<TYPE>_REVERSAL`)
 - `SI` sales invoice: Dr AR (customer party) / Cr each item group's sales account; posts at create/confirm, resync voids and re-posts after post-issue edits.
-- `PI` purchase invoice: Dr each item group's purchase account / Cr the supplier's AP control (400 or 405). `API` AP invoice: Dr each line's account / Cr AP control.
+- `PI` purchase invoice: Dr each item group's purchase account / Cr the supplier's AP control (400 or 405); posts at confirm, resync voids and re-posts after later edits (date, supplier, rate, lines). `API` AP invoice: Dr each line's account / Cr AP control.
 - `PV` payment voucher: posts at approve, reverses at cancel.
 - `SOPAY` / `SIPAY` customer payment: Dr cash, default bank or the acquirer's clearing account / Cr AR. `SOCONV` money moved off a cancelled order: Dr AR (old customer) / Cr AR (new customer).
 - `CASHUP` daily-close cash over/short (946-0000; corrected by JV). `STOCKADJ` month-end stock pair: Dr 330-0000 / Cr 620-0000 on the last day, mirror dated the 1st.
@@ -81,7 +81,7 @@ Engine and chart
 - One definition per code across companies: rename via `scm.acc_rename_account` (one transaction, collision refuses), updates hit every company, delete only a never-used code, tick OFF cascades to children, tick ON brings the parent chain.
 - `section` decides the account type (`scm/lib/account-sections.ts`); moving a header moves its subtree, a child refuses (`section_child`); a reparent onto, or a new sub-account under, an account with postings refuses (`parent_has_postings`; a new one is judged in each company it lands in); parent shares the type; no cycles.
 - 405-x suppliers book to AP_OTHER (405-0000), all others to AP (400-0000) — `apControlRole` only; an AP payment on the other control refuses `wrong_ap_control`.
-- Lines post per item group (`acc/item-group-split.ts`): ungrouped (`line_ungrouped`) or unbound (`group_unbound`) refuses by name, never a default account. Groups are born only via `scm.acc_register_item_group`; discounts stay company-level.
+- Lines post per item group (`acc/item-group-split.ts`): ungrouped (`line_ungrouped`) or unbound (`group_unbound`) refuses by name, never a default account; a purchase invoice's blank line takes its product's group when the line is written, not here. Groups are born only via `scm.acc_register_item_group`; discounts stay company-level.
 - PI posts periodic: documents never touch 330-0000; stock value reaches the GL only through STOCKADJ, replayed on `inventory_movements.movement_date`.
 - Migrated documents (`migrated_no_stock`) and `imported`-method payments book nothing — AutoCount already carries them.
 
