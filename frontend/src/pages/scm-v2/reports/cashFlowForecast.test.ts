@@ -78,6 +78,7 @@ describe('the P&L forecast beside the months', () => {
       flagged: many,
     }));
     expect(note).toContain('as the customers paid from Aug 2026 to Oct 2026: 55.5% as deposits in the order month, 44.5% as settlements 2 months after.');
+    expect(note).toContain('Each supplier’s part of a purchase line is paid after its payment term; Other, a supplier without a term and a line no supplier billed lately, a month later.');
     expect(note).toContain('Left out as moving no cash: 900-D001 DEPRECIATION.');
     expect(note).toContain('(14): Supplier 00,');
     expect(note).toContain('Supplier 11 and 2 more.');

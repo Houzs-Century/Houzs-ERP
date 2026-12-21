@@ -33,6 +33,7 @@ import { todayMyt } from '../../vendor/scm/lib/dates';
 import {
   FAIR_LINES, LINE_ID, fairColumn, nextMonth, ownOf, standInCodes, typedOn,
   type DepartmentGrid, type FairForecast, type FairLineDef, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type ForecastGrid, type SupplierGrid,
+  type SupplierPurchases,
 } from '../../vendor/shared/forecast-pnl';
 import { useForecastDepartments, useForecastFairs, useForecastTyped, useTypeForecast } from '../../vendor/scm/lib/forecast-queries';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
@@ -114,13 +115,14 @@ type Props = {
   sup: SupplierGrid;
   departments: DepartmentGrid;
   accounts: ForecastAccount[];
+  purchases: SupplierPurchases;
   blocks: ForecastBlock[];
   tools: ForecastTools;
   unread: ReturnType<typeof useUnread>;
   say: (text: string) => void;
 };
 
-export function ForecastPerformance({ grid, sup, departments, accounts, blocks, tools, unread, say }: Props) {
+export function ForecastPerformance({ grid, sup, departments, accounts, purchases, blocks, tools, unread, say }: Props) {
   const today = todayMyt().slice(0, 7);
   const gridMonths = useMemo(() => [...new Set([...Object.keys(grid), ...Object.keys(departments)])].sort(), [grid, departments]);
   const range = useMemo(() => performanceRange(gridMonths, today), [gridMonths, today]);
@@ -136,8 +138,8 @@ export function ForecastPerformance({ grid, sup, departments, accounts, blocks, 
   const replaced = useMemo(() => standInCodes(standIns), [standIns]);
   const months = useMemo(() => performanceMonths([...gridMonths, ...Object.keys(typed ?? {})], q.data?.months ?? [], range), [gridMonths, typed, q.data, range]);
   const byMonth = useMemo(
-    () => (depts && typed ? departmentMonths(months, grid, sup, departments, accounts, q.data?.months ?? [], replaced, depts, typed) : {}),
-    [months, grid, sup, departments, accounts, q.data, replaced, depts, typed],
+    () => (depts && typed ? departmentMonths(months, grid, sup, departments, accounts, purchases, q.data?.months ?? [], replaced, depts, typed) : {}),
+    [months, grid, sup, departments, accounts, purchases, q.data, replaced, depts, typed],
   );
   const choices = useMemo(() => departmentChoices(Object.values(byMonth)), [byMonth]);
   const { dept, label: deptLabel, choose } = useForecastDepartment(choices);

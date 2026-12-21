@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ReportShell } from './reports/ReportShell';
 import { getActiveCompanyId } from '../../lib/activeCompany';
 import { useForecast, useForecastActualDepartments } from '../../vendor/scm/lib/forecast-queries';
+import { NO_PURCHASES } from '../../vendor/shared/forecast-pnl';
 import { useBooksToast } from './books/BooksToast';
 import { ReportMessage, Segmented } from './reports/reportParts';
 import { ForecastActual } from './ForecastActual';
@@ -65,7 +66,7 @@ function ForecastViews() {
       )}
       {toast.node}
       {basis === 'performance'
-        ? <ForecastPerformance grid={typed.grid} sup={typed.sup} departments={typed.departments} accounts={accounts} blocks={blocks} tools={tools} unread={unread} say={toast.say} />
+        ? <ForecastPerformance grid={typed.grid} sup={typed.sup} departments={typed.departments} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} blocks={blocks} tools={tools} unread={unread} say={toast.say} />
         : <ForecastActual read={q.data} typed={typed} grid={grid} blocks={blocks} split={split} tools={tools} unread={unread} say={toast.say} />}
     </>
   );

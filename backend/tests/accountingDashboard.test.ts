@@ -17,7 +17,7 @@
        a minute.
    Real handlers, fake PostgREST (fakeSb). */
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { buildDashboard, clearDashboardCache, dashboardForecastMonthHandler, dashboardHandler, parseDashboardQuery, type DashboardForecastMonth, type DashboardPayload } from '../src/scm/routes/accounting-dashboard';
 import { balanceSheetReport, pnlReport } from '../src/scm/routes/accounting-reports';
@@ -202,6 +202,37 @@ describe('a purchase line split by supplier', () => {
     expect(fig.months[0]!.totals).toMatchObject({ costOfSalesSen: nov.forecast!.costOfSalesSen, grossProfitSen: nov.forecast!.grossProfitSen, netProfitSen: nov.forecast!.netProfitSen });
     /* September carries no supplier figure: its 60% stands, as before. */
     expect(r.payload.periods[1]!.forecast).toMatchObject({ costOfSalesSen: 72_000 });
+  });
+
+  /* Owner 2026-12-21, 「要，自动填」: the suppliers nobody typed keep their part of the line. */
+  describe('with bills to share the line out by', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${TODAY}T04:00:00Z`)); });
+    afterEach(() => { vi.useRealTimers(); });
+    const SUPPLIERS: Row[] = [
+      { id: 'sup-a', company_id: CO, code: '400-A001', name: 'Alpha Trading', status: 'ACTIVE' },
+      { id: 'sup-b', company_id: CO, code: '400-B001', name: 'Beta Supplies', status: 'ACTIVE' },
+    ];
+    const billed = (date: string, supplier: string, sen: number): Row[] =>
+      je(date, 'PI', [['601-0003', sen, 0], ['400-0000', 0, sen]]).map((l) => (l.account_code === '400-0000' ? { ...l, party_type: 'SUPPLIER', party_code: supplier } : l));
+    const run = async (suppliers: Record<string, unknown>) => {
+      clearDashboardCache();
+      const rows = FORECAST.map((r) => (r.month === '2026-11' ? { ...r, suppliers } : r));
+      const { sb, app } = harness(undefined, { acc_forecast_pnl: rows, suppliers: SUPPLIERS, v_gl_entries: [...GL, ...billed('2026-08-05', '400-A001', 3_000), ...billed('2026-08-30', '400-B001', 1_000)] });
+      app.get('/accounting/forecast/figures', forecastFiguresHandler as never);
+      const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 2, from: null, to: null }, TODAY, null, null);
+      if (!r.ok) throw new Error(r.reason);
+      const month = await json<{ month: string; ratios: { grossMarginPct: number } }>(await app.request('/accounting/dashboard/forecast-month?month=2026-11'));
+      const fig = await json<{ months: Array<{ totals: { costOfSalesSen: number } }> }>(await app.request('/accounting/forecast/figures?from=2026-11&to=2026-11'));
+      return { nov: r.payload.periods[3]!.forecast!, door: fig.months[0]!.totals, month };
+    };
+
+    test('nothing typed: the line as it was; one supplier typed: the others keep their part here as on the Forecast P&L', async () => {
+      const plain = await run({});
+      expect([plain.nov.costOfSalesSen, plain.door.costOfSalesSen, plain.month.ratios.grossMarginPct]).toEqual([90_000, 90_000, 40]);
+      /* 900.00 of sofa: Alpha's three quarters 675.00, Beta's 225.00; Alpha typed at 700.00. */
+      const typed = await run({ '601-0003': { 'sup-a': { amtSen: 70_000 } } });
+      expect([typed.nov.costOfSalesSen, typed.door.costOfSalesSen, typed.month.ratios.grossMarginPct]).toEqual([92_500, 92_500, 38.3]);
+    });
   });
 });
 
