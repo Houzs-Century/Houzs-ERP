@@ -132,6 +132,7 @@ import { reconcilePendingFairs } from "./scm/lib/fair-reconcile";
 import { claimReportedOrders } from "./scm/lib/fair-claim";
 import { autoReadBills } from "./scm/lib/threepl-bill-import";
 import { relinkHeldBackSweep } from "./scm/lib/autocount-relink-sweep";
+import { attachOldScans } from "./scm/lib/old-scan-attach";
 import { deliveryDateSweep } from "./scm/lib/autocount-delivery-date-sweep";
 import { refreshAllMrpSnapshots } from "./scm/lib/mrp-snapshot";
 import { planningRefreshDue } from "./scm/lib/cron-cadence";
@@ -607,6 +608,11 @@ export default {
             if (!r.skipped) console.log(`[cron velocity] ${JSON.stringify(r)}`);
           })
           .catch((e) => console.error("[cron velocity]", e instanceof Error ? e.message : e))
+      );
+      ctx.waitUntil(
+        attachOldScans(env)
+          .then((r) => { if (r.done > 0) console.log(`[cron old-scans] attached a batch of ${r.done}, ${r.left} left`); })
+          .catch((e) => console.error("[cron old-scans]", e instanceof Error ? e.message : e))
       );
       ctx.waitUntil(
         track("mail-sync-trigger", () => triggerMailSync(env))
