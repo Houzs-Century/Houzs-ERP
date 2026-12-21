@@ -100,6 +100,7 @@ export const NOT_INVOICED_WHY: Record<string, string> = {
   left_to_person: 'it is cancelled, or an invoice of it is still a draft',
   invoice_drafted: 'an invoice of it is still a draft',
   invoice_cancelled: 'its invoice was cancelled',
+  delivery_not_marked: 'a delivery of it is not marked delivered',
   before_books: 'delivered before the books start',
 };
 

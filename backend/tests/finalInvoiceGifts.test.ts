@@ -294,7 +294,7 @@ describe('has it arrived', () => {
     }
   });
 
-  test('one delivery marked turns the order delivered, not the other: that one still needs its own mark, or a driver and its day', async () => {
+  test('one delivery marked turns the order delivered, not the other: that one still needs its own mark, or a driver and its day, and Finance sees it waiting', async () => {
     const other = (order: Row, over: Row) => harness({
       order: { status: 'DELIVERED', total_revenue_sen: 400_000, local_total_sen: 400_000, ...order },
       soLines: [soLine('so-main'), soLine('so-two', { item_code: 'MAT-S', unit_price_sen: 100_000, total_sen: 100_000 })],
@@ -302,8 +302,10 @@ describe('has it arrived', () => {
       doLines: [doLine('di-main', 'do-1', 'so-main'), doLine('di-two', 'do-2', 'so-two', { item_code: 'MAT-S', unit_price_sen: 100_000 })],
     });
     for (const [order, over] of [[{ customer_state: 'Sabah' }, {}], [{}, { driver_id: null }]] as const) {
+      expect(await waiting(other(order, { ...over, customer_delivery_date: '2999-01-01' }))).toEqual([]);
       const sb = other(order, over);
-      expect(await daily(sb)).toMatchObject({ waiting: 0, invoiced: [] });
+      expect(await daily(sb)).toMatchObject({ waiting: 1, invoiced: [], failed: 0 });
+      expect(await waiting(sb)).toEqual([expect.objectContaining({ docNo: SO, deliveredSen: 400_000, leftToPerson: 'delivery_not_marked' })]);
       Object.assign((sb.tables.delivery_orders as Row[])[0]!, { status: 'DELIVERED', customer_delivered_date: '2026-12-20' });
       expect(await daily(sb)).toMatchObject({ waiting: 1, failed: 0 });
       expect(invoicesOf(sb)).toEqual([expect.objectContaining({ total_sen: 400_000, invoice_date: '2026-12-20' })]);
@@ -436,6 +438,22 @@ describe('anything charged that has no invoice yet is billed', () => {
     expect(await waiting(credited('POSTED', 300_000, freeOfCharge))).toEqual(asked);
     const soldByAutoCount = sentAgain({ dos: [doRow('do-1', { do_date: '2026-08-20', status: 'DELIVERED', migrated_no_stock: true }), doRow('do-2', { do_date: '2026-12-17' })], invoices: [], siItems: [] });
     expect(await raise(soldByAutoCount)).toEqual({ ok: true, status: 'before_books' });
+  });
+
+  test('two mattresses invoiced, one credited for good, the other exchanged without a credit note: closing the order does not bill the replacement', async () => {
+    const sb = harness({
+      order: { status: 'CLOSED', total_revenue_sen: 600_000, local_total_sen: 600_000 }, soLines: [soLine('so-main', { qty: 2, total_sen: 600_000 })],
+      dos: [doRow('do-1', { local_total_sen: 600_000 }), doRow('do-2', { do_date: '2026-12-17' })],
+      doLines: [doLine('di-main', 'do-1', 'so-main', { qty: 2 }), doLine('di-again', 'do-2', 'so-main')],
+      invoices: [paper('si-1', { total_sen: 600_000 })],
+      siItems: [{ id: 'sii-1', company_id: CO, sales_invoice_id: 'si-1', do_item_id: 'di-main', so_item_id: null, qty: 2, line_total_sen: 600_000, to_follow: false }],
+      returns: [{ id: 'dr-1', company_id: CO, status: 'RECEIVED' }, { id: 'dr-2', company_id: CO, status: 'RECEIVED' }],
+      returnLines: ['1', '2'].map((n) => ({ id: `dri-${n}`, company_id: CO, delivery_return_id: `dr-${n}`, do_item_id: 'di-main', qty_returned: 1 })),
+      notes: [{ id: 'cn-1', company_id: CO, status: 'POSTED', so_doc_no: SO, delivery_return_id: 'dr-1' }],
+      noteLines: [{ id: 'cnl-1', company_id: CO, note_id: 'cn-1', delivery_return_item_id: 'dri-1', qty: 1, amount_sen: 300_000 }],
+    });
+    expect(await daily(sb)).toMatchObject({ waiting: 1, invoiced: [], failed: 0 });
+    expect(await waiting(sb)).toEqual([expect.objectContaining({ docNo: SO, leftToPerson: 'delivery_price_differs_from_order' })]);
   });
 
   test('a cancelled invoice typed without its delivery holds the order for a person, until the goods are marked delivered after it', async () => {

@@ -8,7 +8,7 @@ import type { SoLineForInvoice } from './delivery-invoice-flow';
 const soLine = (id: string, totalSen: number, itemGroup: string, over: Partial<SoLineForInvoice> = {}): SoLineForInvoice =>
   ({ id, qty: 1, totalSen, cancelled: false, itemGroup, itemCode: id, ...over });
 const delivery = (id: string, over: Partial<BillingDelivery> = {}): BillingDelivery =>
-  ({ id, ours: true, arrived: true, markedAt: null, day: '2026-12-04', beforeBooks: false, ...over });
+  ({ id, ours: true, arrived: true, dayPassed: over.arrived ?? true, markedAt: null, day: '2026-12-04', beforeBooks: false, ...over });
 const line = (deliveryId: string, soItemId: string | null, sen: number, over: Partial<BillingLine> = {}): BillingLine => {
   const qty = over.qty ?? 1;
   const invoiced = over.invoiced ?? 0;
@@ -179,6 +179,23 @@ describe('an order that has an invoice already', () => {
     expect(due(replaced({ sold: 0, soldSen: 0, creditedSen: 280_000 })).leftToPerson).toBe('delivery_price_differs_from_order');
   });
 
+  it('of several pieces, only those the customer holds and was not sold are charged by itself: one exchanged without a credit note is not', () => {
+    const closedAfter = (qty: number, lines: BillingLine[], invoicedSen: number) => mattressArrivedPillowOwed({
+      status: 'CLOSED', orderSen: qty * 300_000, invoices: billed(invoicedSen), soLines: [soLine('main', qty * 300_000, 'mattress', { qty })],
+      deliveries: [delivery('do-1'), delivery('do-2', { day: '2026-12-17' })], lines,
+    });
+    const asked = 'delivery_price_differs_from_order';
+    const bothBackOneCredited = line('do-1', 'main', 600_000, { qty: 2, invoiced: 2, returned: 2, sold: 1, soldSen: 300_000, creditedSen: 300_000 });
+    expect(due(closedAfter(2, [bothBackOneCredited, line('do-2', 'main', 300_000)], 600_000)).leftToPerson).toBe(asked);
+    const exchanged = line('do-1', 'main', 300_000, { invoiced: 1, returned: 1 });
+    expect(due(closedAfter(2, [exchanged, line('do-2', 'main', 300_000)], 300_000)).leftToPerson).toBe(asked);
+    expect(due(closedAfter(3, [exchanged, line('do-2', 'main', 600_000, { qty: 2 })], 300_000)).leftToPerson).toBe(asked);
+    const kept = line('do-1', 'main', 300_000, { invoiced: 1 });
+    expect(due(closedAfter(2, [kept, line('do-2', 'main', 300_000)], 300_000))).toMatchObject({ sen: 300_000, leftToPerson: null });
+    const againAtNothing = line('do-2', 'main', 0, { charged: true });
+    expect(due(closedAfter(2, [exchanged, againAtNothing, line('do-2', 'main', 300_000)], 300_000))).toMatchObject({ sen: 300_000, leftToPerson: null });
+  });
+
   it('a bed frame is not hidden by a mattress whose delivery says more than the order, nor billed together with a replacement', () => {
     const withFrame = (deliveries: BillingDelivery[], lines: BillingLine[], over: Partial<OrderBilling> = {}) => mattressArrivedPillowOwed({
       status: 'DELIVERED', orderSen: 300_000, soLines: [soLine('main', 200_000, 'mattress'), soLine('frame', 100_000, 'bedframe')], deliveries, lines, ...over,
@@ -234,6 +251,27 @@ describe('left to a person', () => {
 
   it('an order that is a draft or cancelled is not billed', () => {
     for (const status of ['DRAFT', 'CANCELLED']) expect(finalInvoicePlan(mattressArrivedPillowOwed({ status })), status).toEqual({ due: false, why: 'left_to_person' });
+  });
+
+  it('a delivered order that only waits for a delivery nobody marked, once that one\'s day is over; not while the order is on its way, nor for a replacement', () => {
+    const mattressAndFrame = [soLine('main', 200_000, 'mattress'), soLine('frame', 100_000, 'bedframe')];
+    const unmarked = (over: Partial<OrderBilling> = {}, frame: Partial<BillingDelivery> = {}) => mattressArrivedPillowOwed({
+      status: 'DELIVERED', soLines: mattressAndFrame, deliveries: [delivery('do-1'), delivery('do-2', { arrived: false, dayPassed: true, day: '2026-12-15', ...frame })],
+      lines: [line('do-1', 'main', 200_000), line('do-2', 'frame', 100_000)], ...over,
+    });
+    for (const status of ['DELIVERED', 'CLOSED']) expect(due(unmarked({ status }))).toMatchObject({ sen: 300_000, leftToPerson: 'delivery_not_marked' });
+    expect(finalInvoicePlan(unmarked({}, { dayPassed: false }))).toEqual({ due: false, why: 'not_all_delivered' });
+    expect(finalInvoicePlan(unmarked({ status: 'SHIPPED' }))).toEqual({ due: false, why: 'not_all_delivered' });
+    const billedFirst = [line('do-1', 'main', 200_000, { invoiced: 1 }), line('do-2', 'frame', 100_000)];
+    expect(due(unmarked({ lines: billedFirst, invoices: [{ status: 'SENT', sen: 200_000 }] }))).toMatchObject({ sen: 100_000, leftToPerson: 'delivery_not_marked' });
+    const soldByAutoCount = [line('do-1', 'main', 200_000, { sold: 1, soldSen: 200_000 }), line('do-2', 'frame', 100_000)];
+    expect(due(unmarked({ lines: soldByAutoCount, deliveries: [delivery('do-1', { ours: false, day: '2026-08-20', beforeBooks: true }), delivery('do-2', { arrived: false, dayPassed: true })] })))
+      .toMatchObject({ sen: 100_000, leftToPerson: 'delivery_not_marked' });
+    const replacement = unmarked({
+      orderSen: 200_000, soLines: [soLine('main', 200_000, 'mattress')], invoices: [{ status: 'SENT', sen: 200_000 }],
+      lines: [line('do-1', 'main', 200_000, { invoiced: 1, returned: 1 }), line('do-2', 'main', 200_000)],
+    });
+    expect(finalInvoicePlan(replacement)).toEqual({ due: false, why: 'already_invoiced' });
   });
 
   it('says when the amounts disagree: the deliveries against the order, or the invoices together above it', () => {

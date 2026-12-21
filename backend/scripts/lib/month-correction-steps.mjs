@@ -173,6 +173,7 @@ const LEFT_TO_PERSON = {
   invoice_drafted: 'an invoice of it is still a draft',
   invoice_cancelled: 'a person cancelled its invoice',
   delivery_price_differs_from_order: 'its deliveries charge another amount than the order',
+  delivery_not_marked: 'a delivery of it was never marked delivered',
 };
 
 async function readSalesInvoices(ctx) {

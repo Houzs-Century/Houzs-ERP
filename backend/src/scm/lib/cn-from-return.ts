@@ -246,14 +246,15 @@ export async function creditedForReturns(sb: any, companyId: number, doItemIds: 
 > {
   const items = await chunkIn<{ id: string; do_item_id: string }>([...new Set(doItemIds)], (batch, from, to) => sb.from('delivery_return_items')
     .select('id, do_item_id').eq('company_id', companyId).in('do_item_id', batch).order('id').range(from, to));
-  if (items.error) return { ok: false, reason: `delivery_return_items: ${items.error.message}` };
+  const cut = 'more rows than one read can take';
+  if (items.error || items.truncated) return { ok: false, reason: `delivery_return_items: ${items.error?.message ?? cut}` };
   const lines = await chunkIn<{ note_id: string; delivery_return_item_id: string; qty: number | null; amount_sen: number }>(items.data.map((i) => i.id), (batch, from, to) =>
     sb.from('acc_credit_note_lines').select('note_id, delivery_return_item_id, qty, amount_sen')
       .eq('company_id', companyId).in('delivery_return_item_id', batch).order('id').range(from, to));
-  if (lines.error) return { ok: false, reason: `acc_credit_note_lines: ${lines.error.message}` };
+  if (lines.error || lines.truncated) return { ok: false, reason: `acc_credit_note_lines: ${lines.error?.message ?? cut}` };
   const notes = await chunkIn<{ id: string }>([...new Set(lines.data.map((l) => l.note_id))], (batch, from, to) => sb.from('acc_credit_notes')
     .select('id').eq('company_id', companyId).eq('status', 'POSTED').in('id', batch).order('id').range(from, to));
-  if (notes.error) return { ok: false, reason: `acc_credit_notes: ${notes.error.message}` };
+  if (notes.error || notes.truncated) return { ok: false, reason: `acc_credit_notes: ${notes.error?.message ?? cut}` };
   const posted = new Set(notes.data.map((n) => n.id));
   const doItemOf = new Map(items.data.map((i) => [i.id, i.do_item_id]));
   const byDoItem = new Map<string, { pieces: number; sen: number }>();
