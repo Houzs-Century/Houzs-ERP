@@ -456,7 +456,7 @@ describe('anything charged that has no invoice yet is billed', () => {
     expect(await waiting(sb)).toEqual([expect.objectContaining({ docNo: SO, leftToPerson: 'delivery_price_differs_from_order' })]);
   });
 
-  test('a cancelled invoice typed without its delivery holds the order for a person, until the goods are marked delivered after it', async () => {
+  test('a cancelled invoice typed without its delivery holds the order for a person, until the goods are marked delivered after it; a delivered date still to come is no such mark', async () => {
     const typed = (over: Row, do_item_id: string | null = null) => harness({
       dos: [doRow('do-1', over)], invoices: [paper('si-0', { status: 'CANCELLED', total_sen: 300_000, updated_at: '2026-12-10T08:00:00Z' })],
       siItems: [{ id: 'sii-0', company_id: CO, sales_invoice_id: 'si-0', do_item_id, so_item_id: null, qty: 1, line_total_sen: 300_000, to_follow: false }],
@@ -465,6 +465,7 @@ describe('anything charged that has no invoice yet is billed', () => {
     expect(await raise(sb)).toEqual({ ok: true, status: 'invoice_cancelled' });
     expect(await waiting(sb)).toEqual([expect.objectContaining({ docNo: SO, leftToPerson: 'invoice_cancelled' })]);
     expect(await raise(typed({ status: 'DELIVERED', delivered_at: '2026-12-12T03:00:00Z' }))).toMatchObject({ status: 'invoiced' });
+    expect(await raise(typed({ customer_delivered_date: '2099-01-05' }))).toEqual({ ok: true, status: 'invoice_cancelled' });
     expect(await raise(typed({}, 'di-of-a-cancelled-delivery'))).toMatchObject({ status: 'invoiced' });
   });
 

@@ -8,7 +8,7 @@ import type { SoLineForInvoice } from './delivery-invoice-flow';
 const soLine = (id: string, totalSen: number, itemGroup: string, over: Partial<SoLineForInvoice> = {}): SoLineForInvoice =>
   ({ id, qty: 1, totalSen, cancelled: false, itemGroup, itemCode: id, ...over });
 const delivery = (id: string, over: Partial<BillingDelivery> = {}): BillingDelivery =>
-  ({ id, ours: true, arrived: true, dayPassed: over.arrived ?? true, markedAt: null, day: '2026-12-04', beforeBooks: false, ...over });
+  ({ id, ours: true, arrived: true, dayPassed: over.arrived ?? true, countedAt: '2026-12-04T00:00:00+08:00', day: '2026-12-04', beforeBooks: false, ...over });
 const line = (deliveryId: string, soItemId: string | null, sen: number, over: Partial<BillingLine> = {}): BillingLine => {
   const qty = over.qty ?? 1;
   const invoiced = over.invoiced ?? 0;
@@ -286,8 +286,9 @@ describe('left to a person', () => {
       status: 'DELIVERED', invoices: [{ status: 'CANCELLED', sen: 300_000 }], lines: [line('do-1', 'main', 300_000, { cancelledAt })], ...over,
     })).leftToPerson;
     expect(cancelled({})).toBe('invoice_cancelled');
-    expect(cancelled({ deliveries: [delivery('do-1', { markedAt: '2026-12-04T03:00:00Z' })] })).toBe('invoice_cancelled');
-    expect(cancelled({ deliveries: [delivery('do-1', { markedAt: '2026-12-18T03:00:00Z' })] })).toBeNull();
+    expect(cancelled({ deliveries: [delivery('do-1', { countedAt: '2026-12-04T03:00:00Z' })] })).toBe('invoice_cancelled');
+    expect(cancelled({ deliveries: [delivery('do-1', { countedAt: null })] })).toBe('invoice_cancelled');
+    expect(cancelled({ deliveries: [delivery('do-1', { countedAt: '2026-12-18T03:00:00Z' })] })).toBeNull();
     const since = (soItemId: string, sen: number) => ({
       orderSen: 300_000 + sen, soLines: [soLine('main', 300_000, 'mattress'), soLine(soItemId, sen, 'accessory')],
       deliveries: [delivery('do-1'), delivery('do-2')], lines: [line('do-1', 'main', 300_000, { cancelledAt }), line('do-2', soItemId, sen)],

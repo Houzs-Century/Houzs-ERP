@@ -21,7 +21,7 @@
 import { loadBooksOpening } from '../../acc/books-opening';
 import { chunkIn, inList } from './paginate-all';
 import {
-  deliveriesWithDriver, deliveryBookDay, isLocalDeliveryGeography, isShippedOrderDeliveredNow, markedDelivered, plannedDayOf,
+  deliveredDayOf, deliveriesWithDriver, deliveryBookDay, isLocalDeliveryGeography, isShippedOrderDeliveredNow, markedDelivered, plannedDayOf,
   type DeliveryDates,
 } from './delivery-arrival';
 import {
@@ -41,11 +41,12 @@ import { soDisplayTotalSen, soPaidInputsOf } from '../shared/so-outstanding';
 type Db = any;
 
 /** One live delivery. `ours`: made in the ERP, not carried over from AutoCount.
- *  `dayPassed`: the day it was planned for is over. `markedAt`: the moment it
- *  was marked delivered, null = not known. `day`: the day it counts on in the
- *  books. `beforeBooks`: that day is before the company's books start. */
+ *  `dayPassed`: the day it was planned for is over. `countedAt`: the moment it
+ *  came to count, when it was marked or its day began; null = not known, or that
+ *  day is still to come. `day`: the day it counts on in the books.
+ *  `beforeBooks`: that day is before the company's books start. */
 export type BillingDelivery = {
-  id: string; ours: boolean; arrived: boolean; dayPassed: boolean; markedAt: string | null; day: string | null; beforeBooks: boolean;
+  id: string; ours: boolean; arrived: boolean; dayPassed: boolean; countedAt: string | null; day: string | null; beforeBooks: boolean;
 };
 
 /** One line of a live delivery. `charged`: it, or its order line, costs money.
@@ -91,7 +92,6 @@ export type FinalInvoicePlan =
     };
 
 const sum = (ns: readonly number[]): number => ns.reduce((a, b) => a + b, 0);
-const startOf = (day: string | null): string | null => day && `${day}T00:00:00+08:00`;
 const add = (m: Map<string, number>, key: string, n: number): void => { m.set(key, (m.get(key) ?? 0) + n); };
 const grouped = <T>(rows: readonly T[], keyOf: (r: T) => string): Map<string, T[]> => {
   const out = new Map<string, T[]>();
@@ -187,7 +187,7 @@ function planByWhatArrived(o: OrderBilling): FinalInvoicePlan {
   const toBill = billable.filter((d) => leftOf.has(d.id)).map((d) => {
     const lines = leftOf.get(d.id)!;
     const charged = lines.some((l) => l.charged);
-    return { day: d.day, charged, bringsPriced: charged, countedAt: d.markedAt ?? startOf(d.day), cancelledAt: latestOf(...lines.map((l) => l.cancelledAt)) };
+    return { day: d.day, charged, bringsPriced: charged, countedAt: d.countedAt, cancelledAt: latestOf(...lines.map((l) => l.cancelledAt)) };
   });
   const amountsDiffer = chargedLeft.some((l) => l.leftSen > 0 && replaced.has(l.soItemId ?? '')) || soldSen + leftSen !== o.orderSen || issuedSen + leftSen > o.orderSen;
   return {
@@ -362,6 +362,10 @@ export async function loadOrderBilling(
     return !isServiceLine(goods) && (l.charged || !isSmallGoods(goods));
   });
   const stillToCome = (d: DeliveryRow): boolean => (plannedDayOf(d) ?? '') >= today;
+  const cameToCount = (d: DeliveryRow): string | null => {
+    const day = deliveredDayOf(d) ?? plannedDayOf(d);
+    return d.delivered_at ?? (day && day <= today ? `${day}T00:00:00+08:00` : null);
+  };
   const hasArrived = (d: DeliveryRow): boolean => arrivedByItsHeader(d)
     || (orderSaysDelivered(d) || (ofDeliveredOrder(d) && !needsDriver(d))
       ? !stillToCome(d)
@@ -384,7 +388,7 @@ export async function loadOrderBilling(
         })),
         deliveries: own.map((d) => ({
           id: d.id, ours: d.migrated_no_stock !== true, arrived: hasArrived(d), dayPassed: !stillToCome(d),
-          markedAt: d.delivered_at ?? startOf(d.customer_delivered_date), day: dayOf.get(d.id) ?? null, beforeBooks: beforeBooks(d.id),
+          countedAt: cameToCount(d), day: dayOf.get(d.id) ?? null, beforeBooks: beforeBooks(d.id),
         })),
         lines: own.flatMap((d) => linesByDelivery.get(d.id) ?? []),
         invoices: (invoicesByOrder.get(o.doc_no) ?? []).map((i) => ({ status: upper(i.status), sen: Number(i.total_sen ?? 0) })),
