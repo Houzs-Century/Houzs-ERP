@@ -164,9 +164,10 @@ export function keyedUnderAnother(method: string, provider: string | null | unde
 
 /**
  * Which of these payments are already ON THE BANK STATEMENT: their live entry
- * (SOPAY / SIPAY, posted, not reversed) is held by a POSTED bank line — through
- * a match row, or as the line's own posted entry. A match row left on an OPEN
- * line is an older undo's leftover (docs/bugs/0802) and holds nothing.
+ * (SOPAY / SIPAY, or a QR line's own SETTLEFOR when it is another company's;
+ * posted, not reversed) is held by a POSTED bank line — through a match row, or
+ * as the line's own posted entry. A match row left on an OPEN line is an older
+ * undo's leftover (docs/bugs/0802) and holds nothing.
  *
  * Owner 2026-11-09, on Find the sale for a QR line listing 73 Online payments,
  * 61 of them long matched on the bank statement: 「已经match 的就不应该出现」.
@@ -180,9 +181,10 @@ export async function bankHeldPayments(
   if (payments.length === 0) return { ok: true, keys };
   const wanted = new Set(payments.map((p) => `${p.source}:${p.id}`));
   const ids = [...new Set(payments.map((p) => p.id))];
+  const sources = [...new Set(payments.map((p) => p.source))];
   const jes = await chunkIn<{ je_no: string; source_type: string; source_doc_no: string; reversed: boolean | null }>(ids, (batch, f, t) => sb
     .from('journal_entries').select('je_no, source_type, source_doc_no, reversed')
-    .eq('company_id', companyId).in('source_type', ['SOPAY', 'SIPAY']).in('source_doc_no', batch).eq('posted', true)
+    .eq('company_id', companyId).in('source_type', sources).in('source_doc_no', batch).eq('posted', true)
     .order('je_no').range(f, t));
   if (jes.error) return { ok: false, reason: `the payments' entries: ${jes.error.message}` };
   const live = jes.data.filter((e) => e.reversed !== true && wanted.has(`${String(e.source_type)}:${String(e.source_doc_no)}`));
