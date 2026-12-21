@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from './fake-postgrest';
 import { loadLines } from '../routes/accounting-rp';
-import { readGl } from '../routes/accounting-dashboard';
 import { readBankLines } from '../routes/accounting-daily-bank';
-import { loadMonthSums, loadSums, sumGlRows } from '../routes/accounting-reports';
+import { loadMonthSums, loadSums, monthSumsFor, type SumRow } from '../routes/accounting-reports';
 import { foldStockByBucket, loadOwnedMovementsUpTo } from '../../acc/stock-close';
 import { monthSumsOf, teamBillsOf, teamSumsOf } from '../../acc/expense-estimates';
+import { ledgerMonthSums, sumsOfWholeMonths } from '../../acc/ledger-reads';
 import { countsInTheBooks, isReversalPair } from '../../acc/reversal-pairs';
 
 const CO = 1;
@@ -65,24 +65,33 @@ const OLD_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, a
 const fetchedPairs = (seen: Array<{ returned: Row[] }>) => seen.flatMap((s) => s.returned).filter((r) => r.reversed === true || r.reversed_by_je != null);
 const split = (cols: string) => cols.split(',').map((c) => c.trim());
 
+const foldLines = (rows: Row[]): SumRow[] => {
+  const at = new Map<string, SumRow>();
+  for (const r of rows.filter((x) => countsInTheBooks(x))) {
+    const cur = at.get(r.account_code) ?? { code: r.account_code, name: r.account_name, type: r.account_type, drSen: 0, crSen: 0 };
+    cur.drSen += r.debit_sen;
+    cur.crSen += r.credit_sen;
+    at.set(r.account_code, cur);
+  }
+  return [...at.values()].sort((a, b) => a.code.localeCompare(b.code));
+};
+
 describe('P&L sums read (loadSums)', () => {
-  test('same per-account totals as the old select + JS filter, and the pair is never fetched', async () => {
+  test('same per-account totals as the old select + JS filter, and no line is fetched', async () => {
     const old = projecting({ v_gl_entries: ROWS.map((r) => ({ ...r })) });
     const oldRows = (await old.sb.from('v_gl_entries').select('account_code, account_name, account_type, debit_sen, credit_sen, posted, reversed, reversed_by_je').eq('company_id', CO).gte('entry_date', '2026-11-01').lte('entry_date', '2026-11-30')).data;
-    const control = sumGlRows(oldRows);
+    const control = foldLines(oldRows);
     expect(control.find((s) => s.code === '100')!.drSen).toBe(740);
 
     const { sb, seen } = projecting({ v_gl_entries: ROWS.map((r) => ({ ...r })) });
     const got = await loadSums(sb, CO, '2026-11-01', '2026-11-30');
     expect(got).toEqual({ ok: true, sums: control });
-    expect(split(seen[0]!.select)).not.toContain('reversed');
-    expect(split(seen[0]!.select)).not.toContain('reversed_by_je');
-    expect(fetchedPairs(seen)).toEqual([]);
+    expect(seen).toEqual([]);
   });
 });
 
 describe('P&L estimates read (loadMonthSums)', () => {
-  test('same month, team and bill folds; line_id not selected; the pair is never fetched', async () => {
+  test('same month, team and bill folds; only a payroll account sends its lines; the pair is never fetched', async () => {
     const teamOf = (code: string, notes: string | null) => (code === '600' ? (notes ?? 'none') : null);
     const old = projecting({ v_gl_entries: ROWS.map((r) => ({ ...r })) });
     const oldRows = (await old.sb.from('v_gl_entries').select('line_id, je_no, account_code, entry_date, debit_sen, credit_sen, notes, posted, reversed, reversed_by_je').eq('company_id', CO).gte('entry_date', '2026-10-01').lte('entry_date', '2026-12-31').filter('account_code', 'in', '("100","600")')).data as Row[];
@@ -90,6 +99,7 @@ describe('P&L estimates read (loadMonthSums)', () => {
     const { sb, seen } = projecting({ v_gl_entries: ROWS.map((r) => ({ ...r })) });
     const got = await loadMonthSums(sb, CO, '2026-10-01', '2026-12-31', ['100', '600'], teamOf);
     expect(got).toEqual({ ok: true, sums: monthSumsOf(oldRows), teams: teamSumsOf(oldRows, teamOf), bills: teamBillsOf(oldRows, teamOf) });
+    expect(seen.flatMap((s) => s.returned).map((r) => r.account_code)).toEqual(['600', '600']);
     expect(split(seen[0]!.select)).not.toContain('line_id');
     expect(split(seen[0]!.select)).not.toContain('reversed');
     expect(fetchedPairs(seen)).toEqual([]);
@@ -99,42 +109,41 @@ describe('P&L estimates read (loadMonthSums)', () => {
 describe('Receipts and payments read (loadLines)', () => {
   const opening = (lines: Row[], from: string) => lines.filter((l) => l.entry_date < from || String(l.source_type).replace(/_REVERSAL$/, '') === 'OPENING').reduce((s, l) => s + Number(l.debit_sen) - Number(l.credit_sen), 0);
 
-  test('opening, takings and transit equal the old read; no party_type; money and clearing carry five columns; the pair is never fetched', async () => {
+  test('opening and transit equal the old read; the period is the journals that touch money, whole; no line is paged', async () => {
     const old = projecting({ v_gl_entries: ROWS.map((r) => ({ ...r })) });
     const q = () => old.sb.from('v_gl_entries').select(OLD_COLS).eq('company_id', CO);
-    const oldMoney = ((await q().in('account_code', ['100']).lte('entry_date', '2026-11-30')).data as Row[]).filter(countsInTheBooks);
-    const oldClearing = ((await q().in('account_code', ['200']).lte('entry_date', '2026-11-30')).data as Row[]).filter(countsInTheBooks);
+    const sideOf = async (code: string) => ((await q().in('account_code', [code]).lte('entry_date', '2026-11-30')).data as Row[]).filter(countsInTheBooks);
     const oldPeriod = ((await q().gte('entry_date', '2026-11-01').lte('entry_date', '2026-11-30')).data as Row[]).filter(countsInTheBooks);
+    const touching = new Set(oldPeriod.filter((l) => ['100', '200'].includes(l.account_code)).map((l) => l.je_no));
 
     const { sb, seen } = projecting({ v_gl_entries: ROWS.map((r) => ({ ...r })) });
-    const got = await loadLines(sb, CO, ['100'], ['200'], '2026-11-01', '2026-11-30');
+    const got = await loadLines(sb, CO, ['100', '200'], '2026-11-01', '2026-11-30');
     if (!got.ok) throw new Error(got.reason);
-    expect(opening(got.money as unknown as Row[], '2026-11-01')).toBe(opening(oldMoney, '2026-11-01'));
-    expect(opening(got.clearing as unknown as Row[], '2026-11-01')).toBe(opening(oldClearing, '2026-11-01'));
-    expect(got.clearing.reduce((s, l) => s + l.debit_sen - l.credit_sen, 0)).toBe(oldClearing.reduce((s, l) => s + l.debit_sen - l.credit_sen, 0));
-    expect(got.money.map((l) => l.entry_date)).toEqual(oldMoney.map((l) => l.entry_date));
-    expect(got.period.map((l) => l.je_no)).toEqual(oldPeriod.map((l) => l.je_no));
-    for (const s of seen) expect(split(s.select)).not.toContain('party_type');
-    expect(split(seen[0]!.select)).toEqual(['entry_date', 'source_type', 'account_code', 'debit_sen', 'credit_sen', 'posted']);
-    expect(split(seen[2]!.select)).toEqual(['entry_date', 'source_type', 'account_code', 'debit_sen', 'credit_sen', 'posted']);
-    expect(fetchedPairs(seen)).toEqual([]);
+    for (const code of ['100', '200']) {
+      const mine = got.period.filter((l) => l.account_code === code) as unknown as Row[];
+      expect((got.before.get(code) ?? 0) + opening(mine, '2026-11-01')).toBe(opening(await sideOf(code), '2026-11-01'));
+      expect((got.before.get(code) ?? 0) + mine.reduce((s, l) => s + l.debit_sen - l.credit_sen, 0)).toBe((await sideOf(code)).reduce((s, l) => s + l.debit_sen - l.credit_sen, 0));
+    }
+    expect(got.period.map((l) => l.je_no)).toEqual(oldPeriod.filter((l) => touching.has(l.je_no)).map((l) => l.je_no));
+    expect(got.period.some((l) => l.account_code === '600')).toBe(false);
+    expect(seen).toEqual([]);
   });
 });
 
-describe('Dashboard ledger read (readGl)', () => {
-  test('the counted rows and every fold over them equal the old read', async () => {
+describe('Dashboard ledger read (ledgerMonthSums)', () => {
+  test('every fold over the months equals the one over the old lines, and no line is fetched', async () => {
     const old = projecting({ v_gl_entries: ROWS.map((r) => ({ ...r })) });
-    const oldGl = ((await old.sb.from('v_gl_entries').select('je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_code, party_name, notes, posted, reversed, reversed_by_je').eq('company_id', CO).lte('entry_date', '2026-12-31').order('line_id')).data as Row[]).filter(countsInTheBooks);
+    const oldGl = ((await old.sb.from('v_gl_entries').select(`${OLD_COLS}, account_type`).eq('company_id', CO).order('line_id')).data as Row[]).filter(countsInTheBooks);
+    const inside = (from: string, to: string) => oldGl.filter((r) => r.entry_date >= from && r.entry_date <= to);
 
     const { sb, seen } = projecting({ v_gl_entries: ROWS.map((r) => ({ ...r })) });
-    const res = await readGl(sb, CO, '2026-12-31');
-    const rows = (res.data as Row[]).filter(countsInTheBooks);
-    expect(rows.map((r) => r.je_no)).toEqual(oldGl.map((r) => r.je_no));
-    expect(sumGlRows(rows)).toEqual(sumGlRows(oldGl));
-    expect(monthSumsOf(rows)).toEqual(monthSumsOf(oldGl));
-    expect(split(seen[0]!.select)).not.toContain('reversed');
-    expect(split(seen[0]!.select)).not.toContain('reversed_by_je');
-    expect(fetchedPairs(seen)).toEqual([]);
+    const months = await ledgerMonthSums(sb, CO, null, null);
+    if (!months.ok) throw new Error(months.reason);
+    expect(sumsOfWholeMonths(months.sums, null, null)).toEqual({ ok: true, sums: foldLines(oldGl) });
+    expect(sumsOfWholeMonths(months.sums, '2026-11-01', '2026-11-30')).toEqual({ ok: true, sums: foldLines(inside('2026-11-01', '2026-11-30')) });
+    expect(monthSumsFor(months.sums, ['100', '200', '600'], '2026-10-01', '2026-12-31')).toEqual(monthSumsOf(inside('2026-10-01', '2026-12-31')));
+    expect(monthSumsFor(months.sums, ['600'], '2026-10-01', '2026-11-30')).toEqual(monthSumsOf(inside('2026-10-01', '2026-11-30').filter((r) => r.account_code === '600')));
+    expect(seen).toEqual([]);
   });
 });
 

@@ -27,6 +27,7 @@ import { fmtSen } from '../shared/format';
 import { compactChanges, fieldChange, recordEntityAudit } from '../lib/entity-audit';
 import { postJournal, reverseJournal } from '../../acc/engine';
 import { CONTROL_ROLES, STOCK_BUCKET_ROLES, apControlRole, resolveRoles, type AccountRole } from '../../acc/rules';
+import { wholeRead } from '../../acc/ledger-reads';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { loadBooksOpening, type BooksOpening } from '../../acc/books-opening';
 import {
@@ -125,8 +126,8 @@ async function refusedAccounts(sb: any, companyId: number, roles: Record<Account
 }
 
 async function clearingBalance(sb: any, companyId: number): Promise<{ ok: true; sen: number } | { ok: false; reason: string }> {
-  const { data, error } = await paginateAll<Row>((f, t) => sb.from('v_gl_entries').select('debit_sen, credit_sen, posted, reversed, reversed_by_je')
-    .eq('company_id', companyId).eq('account_code', OPENING_CLEARING).order('line_id').range(f, t));
+  const { data, error } = await wholeRead(paginateAll<Row>((f, t) => sb.from('v_gl_entries').select('debit_sen, credit_sen, posted, reversed, reversed_by_je')
+    .eq('company_id', companyId).eq('account_code', OPENING_CLEARING).order('line_id').range(f, t)));
   if (error) return { ok: false, reason: `clearing: ${(error as { message?: string }).message ?? error}` };
   return { ok: true, sen: ((data ?? []) as Row[]).filter((r) => countsInTheBooks(r)).reduce((s, r) => s + Number(r.debit_sen ?? 0) - Number(r.credit_sen ?? 0), 0) };
 }

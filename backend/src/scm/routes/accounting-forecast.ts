@@ -53,6 +53,7 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { defaultSectionFor } from '../lib/account-sections';
 import { paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
+import { wholeRead } from '../../acc/ledger-reads';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { fairStandIns, loadFairSetup, loadSellsAtFairs } from '../lib/forecast-fairs';
@@ -302,14 +303,14 @@ export async function loadSupplierMaster(sb: Sb, companyId: number): Promise<{ o
 
 /** The active company's supplier bills dated from `from` (and up to `to`, when one is named), as ledger lines. */
 export async function loadSupplierBills(sb: Sb, companyId: number, from: string, to: string | null): Promise<{ ok: true; rows: SupplierBillLine[] } | { ok: false; reason: string }> {
-  const { data, error } = await paginateAll<SupplierBillLine>((f: number, t: number) => {
+  const { data, error } = await wholeRead(paginateAll<SupplierBillLine>((f: number, t: number) => {
     const q = sb.from('v_gl_entries')
       .select('je_no, entry_date, account_code, debit_sen, credit_sen, party_type, party_code, posted, reversed, reversed_by_je')
       .eq('company_id', companyId)
       .in('source_type', ['PI', 'API'])
       .gte('entry_date', from);
     return (to ? q.lte('entry_date', to) : q).order('line_id').range(f, t);
-  });
+  }));
   if (error) return { ok: false, reason: `supplier bills: ${failed(error)}` };
   return { ok: true, rows: (data ?? []) as SupplierBillLine[] };
 }
