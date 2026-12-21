@@ -26,9 +26,9 @@
 // month's arithmetic is scm/shared/forecast-pnl.ts departmentMonthFigures.
 // ----------------------------------------------------------------------------
 
-import type { DeptLines } from './department-pnl';
+import { gaTeamRow, type DeptLines, type GaTeams } from './department-pnl';
 import type { BetweenRow, DeptColumn } from './department-columns';
-import { fairLineOfGroup, type FairLineKey, type ForecastDepartments } from '../shared/forecast-pnl';
+import { fairLineOfGroup, type FairLineKey, type ForecastDepartments, type ForecastTeam } from '../shared/forecast-pnl';
 
 const roundSen = (v: number): number => Math.sign(v) * Math.round(Math.abs(v));
 
@@ -96,6 +96,21 @@ export function salesShares(months: readonly string[], selling: Pick<AveragedCol
   const { sales = 0, service: _service, ...moving } = sums;
   if (sales <= 0) return {};
   return Object.fromEntries(Object.entries(moving).flatMap(([key, sen]) => (sen ? [[key, Math.round((sen / sales) * 1e8) / 1e4]] : [])));
+}
+
+/** The HQ teams' month-average of each payroll account G&A carries for them, over the window (`parts`: gaTeams'). */
+export function teamAverages(parts: GaTeams['parts'], months: readonly string[]): ForecastTeam[] {
+  const sums = new Map<string, ForecastTeam>();
+  for (const p of parts) {
+    if (!months.includes(p.month)) continue;
+    const row = gaTeamRow(p.team);
+    const at = `${row.key}|${p.code}`;
+    const cur = sums.get(at) ?? { ...row, code: p.code, averageSen: 0 };
+    cur.averageSen += p.sen;
+    sums.set(at, cur);
+  }
+  return [...sums.values()].map((t) => ({ ...t, averageSen: roundSen(t.averageSen / months.length) })).filter((t) => t.averageSen !== 0)
+    .sort((a, b) => a.key.localeCompare(b.key) || a.code.localeCompare(b.code));
 }
 
 /** The charges between departments for the forecast: every rated row (`rated`, read at a

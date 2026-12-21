@@ -738,6 +738,11 @@ export type PerformanceColumns = {
   rated: BetweenRow[];
   homeOf: (code: string) => DeptColumn;
   labels: Array<{ key: DeptColumn; label: string }>;
+  teams: GaTeams['parts'];
+};
+const teamPartsOf = (ctx: Ctx): GaTeams['parts'] => {
+  const { byCode, payroll } = chartOf(ctx.setup.chart);
+  return gaTeams({ months: ctx.r.months, legs: ctx.legs, chart: byCode, payroll, plan: ctx.setup.plan, layout: [] }).parts;
 };
 export async function performanceColumnsOver(c: any, companyId: number, from: string, to: string): Promise<{ ok: true; read: PerformanceColumns } | { ok: false; res: Response }> {
   const sb = c.get('supabase');
@@ -766,6 +771,7 @@ export async function performanceColumnsOver(c: any, companyId: number, from: st
       rated: ratedRows(setup, 'performance'),
       homeOf: (code) => (moved.has(code) ? 'setupDismantle' : deptOfAccount(byCode.get(code), setup.plan) ?? 'none'),
       labels: [...keys, 'none' as const].map((key) => ({ key, label: columnLabel(key) })),
+      teams: teamPartsOf(ctx),
     },
   };
 }
@@ -783,6 +789,7 @@ export type ActualColumns = {
   homeOf: (code: string, block: PnlBlock) => DeptColumn;
   labels: Array<{ key: DeptColumn; label: string }>;
   service: string[];
+  teams: GaTeams['parts'];
 };
 export async function actualColumnsOver(sb: any, companyId: number, from: string, to: string): Promise<{ ok: true; read: ActualColumns } | { ok: false; reason: string }> {
   const setup = await loadSetup(sb, companyId);
@@ -811,6 +818,7 @@ export async function actualColumnsOver(sb: any, companyId: number, from: string
         : deptOfAccount(byCode.get(code), setup.plan) ?? resolveDept(PNL_BLOCKS.find((b) => b.block === block)!.fallback, setup.plan)),
       labels: keys.map((key) => ({ key, label: columnLabel(key) })),
       service: [...setup.service].sort(),
+      teams: teamPartsOf(ctx),
     },
   };
 }

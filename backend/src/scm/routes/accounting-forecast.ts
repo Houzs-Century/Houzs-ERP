@@ -54,7 +54,7 @@ import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { fairStandIns, loadFairSetup, loadSellsAtFairs } from '../lib/forecast-fairs';
 import { fairForecastByMonth } from '../../services/fairForecastMonths';
-import { averageWindow, forecastAverages, forecastBetween, salesShares } from '../lib/forecast-averages';
+import { averageWindow, forecastAverages, forecastBetween, salesShares, teamAverages } from '../lib/forecast-averages';
 import { actualColumnsOver, forecastColumns, performanceColumnsOver, tripChargesOver, type ActualColumns } from './acc-departments';
 import { keptFor, loadAutoInputs } from '../lib/forecast-auto';
 import type { Env } from '../../types';
@@ -462,14 +462,15 @@ export const forecastFairsHandler = async (c: Ctx): Promise<Response> => {
   ]);
   if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
   if (!fairs.ok) return c.json({ error: 'load_failed', reason: fairs.reason }, 500);
-  return c.json({ from, to, sellsAtFairs: true, standIns: fairStandIns(accs.accounts, setup), months: fairs.months });
+  return c.json({ from, to, sellsAtFairs: true, standIns: fairStandIns(accs.accounts, setup), months: fairs.months, fairs: fairs.fairs });
 };
 
 /** The Performance view's departments (owner 2026-12-11: 「是不是可以用这数据算回forecast performance
     的每个department的pnl？」, his A, then 「做」): the Department P&L's Performance over the 3 whole
     months before this one (MYT), each department's month-average of every line the fairs do not
     carry, where a keyed line with no average goes, and the charges between departments
-    (lib/forecast-averages.ts). A company that does not sell at fairs has no Performance view: null. */
+    (lib/forecast-averages.ts), and G&A's HQ teams at theirs. A company that does not sell at fairs has no Performance
+    view: null. */
 export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_READ, 403);
   const co = requireActiveCompanyId(c);
@@ -498,12 +499,12 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
     between: forecastBetween(p.rated, p.between, p.months),
     salesShares: selling ? salesShares(p.months, selling) : {},
   };
-  return c.json({ departments });
+  return c.json({ departments, teams: teamAverages(p.teams, p.months) });
 };
 
 /** The Actual view's departments (owner 2026-12-21: 「然后actual P&L 也要有department P&L」), either company's: how each line
     is split, from the Department P&L's Actual over the 3 whole months before this one (MYT), and the charges between
-    departments, the in-house trips at their average. */
+    departments, the in-house trips at their average, and G&A's HQ teams at theirs. */
 export const forecastActualDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_READ, 403);
   const co = requireActiveCompanyId(c);
@@ -519,5 +520,5 @@ export const forecastActualDepartmentsHandler = async (c: Ctx): Promise<Response
   if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
   if (!cols.ok) return c.json({ error: 'load_failed', reason: cols.reason }, 500);
   if (!trips.ok) return trips.res;
-  return c.json({ departments: departmentSharesOf(cols.read, accs.accounts, trips.rows) });
+  return c.json({ departments: departmentSharesOf(cols.read, accs.accounts, trips.rows), teams: teamAverages(cols.read.teams, cols.read.months) });
 };

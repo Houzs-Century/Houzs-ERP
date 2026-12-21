@@ -20,8 +20,8 @@ import { authedFetch } from './authed-fetch';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import {
   FORECAST_MONTH_RE, nextMonth, typedOn,
-  type DepartmentGrid, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastCell, type ForecastDepartments, type ForecastGrid, type SupplierGrid,
-  type TypedGrid, type TypedLine,
+  type DepartmentGrid, type FairForecast, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastCell, type ForecastDepartments, type ForecastGrid,
+  type ForecastTeam, type SupplierGrid, type TypedGrid, type TypedLine,
 } from '../../shared/forecast-pnl';
 import type { DepartmentShares } from '../../shared/forecast-departments';
 import type { LayoutItem } from './report-layout';
@@ -46,14 +46,15 @@ export type ForecastResponse = {
   sellsAtFairs?: boolean;
 };
 
-/** The Performance view's fairs: each month's fairs by the month they start, and the accounts each fairs' line stands in for. */
-export type ForecastFairsResponse = { from: string; to: string; sellsAtFairs: boolean; standIns: FairStandIns; months: FairMonth[] };
+/** The Performance view's fairs: each month's by the month they start, each fair on its own, and the accounts each fairs'
+    line stands in for. */
+export type ForecastFairsResponse = { from: string; to: string; sellsAtFairs: boolean; standIns: FairStandIns; months: FairMonth[]; fairs?: FairForecast[] };
 
 /** The Performance view's departments and 3-month averages; null for a company that does not sell at fairs. */
-export type ForecastDepartmentsResponse = { departments: ForecastDepartments | null };
+export type ForecastDepartmentsResponse = { departments: ForecastDepartments | null; teams?: ForecastTeam[] };
 
-/** How Actual is split by department: the Department P&L's Actual over the last 3 whole months. */
-export type ForecastActualDepartmentsResponse = { departments: DepartmentShares };
+/** How Actual is split by department: the Department P&L's Actual over the last 3 whole months, and G&A's HQ teams' part of its payroll. */
+export type ForecastActualDepartmentsResponse = { departments: DepartmentShares; teams?: ForecastTeam[] };
 
 /** What Save sends: the whole grid, its supplier figures, what is typed for one department, its typed drivers and each month's switch. */
 export type ForecastSave = { months: ForecastGrid; suppliers: SupplierGrid; departments: DepartmentGrid; drivers: DriverGrid; autoFill: Record<string, boolean> };
