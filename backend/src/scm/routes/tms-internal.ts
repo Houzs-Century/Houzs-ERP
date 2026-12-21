@@ -5,11 +5,8 @@ import { timingSafeEqualStr } from '../../services/auth';
 
 /** What every /internal/tms handler knows about the call. */
 export type TmsInternalVars = {
-  /** companies.id from X-Company-Id; every read and write is limited to it. */
   companyId: number;
-  /** The user the TMS acted for (session sub), or system:webhook / system:cron. */
   actingUser: string;
-  /** The history label: "done by TMS" plus the user passed along (D12). */
   actor: string;
 };
 
