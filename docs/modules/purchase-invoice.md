@@ -85,3 +85,5 @@ is `createDraftPiFromGrnItems`: DRAFT only, from posted GRN lines, at the suppli
 is left to bill. A printed price that differs is shown on the row. `duplicateOf` = a non-cancelled PI of the
 supplier with that `supplier_invoice_ref`. Codes confirmed are saved in `supplier_scan_codes`, shared with
 the delivery-order scanner. Mobile (`MobileScanInvoice`) still uses `/enqueue`.
+The scanned file is copied into the Files of every invoice the scan creates, desktop and mobile (`lib/scan-attach.ts`);
+when it cannot be, the invoice stands and the operator is told to attach it by hand.

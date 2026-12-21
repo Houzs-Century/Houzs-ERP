@@ -76,7 +76,7 @@ export type PiCheckDoc = {
 };
 export type BillLine = { grnItemId: string; grnNumber: string; supplierId: string | null; poNumber: string | null; itemCode: string; supplierSku: string | null; description: string | null; remaining: number; unitPriceSen: number };
 export type PiPending = { documents: PiCheckDoc[]; suppliers: CheckSupplier[]; billLines: BillLine[] };
-export type PiCreateResult = { id: string; ok: boolean; docNumbers?: string[]; reason?: string };
+export type PiCreateResult = { id: string; ok: boolean; docNumbers?: string[]; reason?: string; fileNote?: string | null };
 
 export const PI_PENDING_KEY = ['scan-pi-check', 'pending'] as const;
 const json = { 'content-type': 'application/json' };
