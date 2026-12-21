@@ -71,6 +71,7 @@ import {
 } from '../shared/so-field-policy';
 import { paymentMayChange, SLIP_DATE_OVERRIDE_NOTE, SO_PAYMENT_AMEND, SO_PAYMENT_BACKDATE } from '../../acc/payment-reconciled';
 import { AMEND_SOURCE, ledgerFieldChange } from '../../acc/payment-corrections';
+import { issueDepositInvoicesOnceLive } from '../../acc/deposit-invoices';
 import { paymentReasonRule } from '../lib/so-payment-reason';
 import { paymentVersionGuard, soCasGrace, soCasGraceOpen } from '../lib/so-cas';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
@@ -3913,6 +3914,7 @@ export const patchMfgSalesOrderStatusHandler = async (c: any) => {
       createdBy: c.get('houzsUser')?.id ?? null,
     });
   }
+  await issueDepositInvoicesOnceLive(sb, { companyId: co.companyId, soDocNo: docNo, fromStatus: fromNorm, toStatus });
 
   if (toStatus === 'CANCELLED' && fromNorm !== 'CANCELLED' && fromNorm !== 'DRAFT') {
     try {
