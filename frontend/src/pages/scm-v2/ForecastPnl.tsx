@@ -29,7 +29,18 @@
 // fairs: Actual, this grid, and Performance (ForecastPerformance.tsx), the
 // fairs' own forecasts with Finance's other lines, else their 3-month average,
 // by department, typed over on its own. `fbasis` in the address names the view,
-// as `dbasis` does on the Department P&L; `fdept` the Performance department.
+// as `dbasis` does on the Department P&L; `fdept` the department of either.
+//
+// By department (owner 2026-12-21: 然后actual P&L 也要有department P&L，总之
+// forecast performance P&L有的actual这里也要有哦), for both companies: All
+// departments, the departments added up, or one department's part of every line
+// with the charges between departments, split as the Department P&L's Actual
+// split the last 3 finished months (forecastActualView.ts). A figure typed on a
+// department is that department's and counts in the company's, so in every report
+// that reads the forecast; typed on All departments it is the company's, in
+// place of theirs on that line. The suppliers, Auto and how the sales are worked
+// out are the whole company's: shown on a department, changed on All
+// departments. Someone who may not write sees the figures and no box.
 //
 // Worked out by itself (owner 2026-12-18: 我希望他是自动算的, every rule
 // confirmed, then 做): from this month on, a month the server works out shows
@@ -47,24 +58,32 @@
 // Finance dress with each month's RM and % sales; toasts for an added month
 // and a save; Excel / PDF / Print of the grid as shown.
 // ----------------------------------------------------------------------------
-import { Fragment, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, X } from 'lucide-react';
+import { useAuth } from '../../auth/AuthContext';
 import { ReportShell } from './reports/ReportShell';
 import { getActiveCompanyId } from '../../lib/activeCompany';
 import { fmtMoneyAtRest } from '../../vendor/scm/components/MoneyInput';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import {
-  OTHER_SUPPLIER, inheritMonth, inheritSuppliers, isAmountCell, isPurchaseAccount, isSalesAccount, monthFigures, nextMonth, sortedMonths,
-  type ForecastAccount, type ForecastBlockKey, type ForecastCell, type ForecastFigures, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines,
+  OTHER_SUPPLIER, isAmountCell, isPurchaseAccount, isSalesAccount, nextMonth, ownOf,
+  type ForecastAccount, type ForecastBlockKey, type ForecastCell,
 } from '../../vendor/shared/forecast-pnl';
-import { NO_DRIVERS, effectiveForecast, salesTyped, type AutoRevenueMonth, type DriverGrid, type ForecastDrivers } from '../../vendor/shared/forecast-auto';
+import { NO_DRIVERS, effectiveForecast, type AutoRevenueMonth, type ForecastDrivers } from '../../vendor/shared/forecast-auto';
 import { forecastBlocks, type ForecastBlock as Block, type ForecastRow as Row } from './forecastRows';
 import { AMOUNT_COLUMN, type ReportSheet, type SheetRow } from '../../vendor/scm/lib/report-sheet';
-import { useForecast, useSaveForecast, type ForecastSave, type ForecastSupplier } from '../../vendor/scm/lib/forecast-queries';
+import { useForecast, useForecastActualDepartments, useSaveForecast, type ForecastSupplier } from '../../vendor/scm/lib/forecast-queries';
 import { useBooksToast } from './books/BooksToast';
 import { ReportExports, ReportHeaderActions, ReportMessage, Segmented, useReportSubtitle } from './reports/reportParts';
 import { ForecastPerformance } from './ForecastPerformance';
+import { ForecastBetween, ForecastDepartmentBar, ForecastFigures, useForecastDepartment } from './ForecastDepartmentParts';
+import { ForecastGridBox } from './ForecastGridBox';
+import { actualByDepartment, companyAlone, fmtBp, lineBoxes, lineTitle, windowName, workedOut, type ActualLine, type ActualMonth } from './forecastActualView';
+import {
+  draftOf, draftToSave, hasFigures, onGrid, sameDraft, typedIn, withAuto, withCellUnder, withDriver, withLineTyped, withMonthAdded, withoutMonth, type ForecastDraft,
+} from './forecastDraft';
+import { ALL_DEPARTMENTS, ASK_A_NUMBER, betweenSheet, departmentChoices, departmentHint, pctOfSales, viewOf, type BoxKind } from './forecastPerformanceView';
 import { monthName } from './reports/statementColumns';
 import { useForecastColumns } from './forecastColumns';
 import f from './reports/Forecast.module.css';
@@ -74,8 +93,6 @@ const errText = (e: unknown): string => (e instanceof Error && e.message ? e.mes
 const monthLabel = (m: string): string => monthName(m);
 const monthFull = (m: string): string =>
   new Date(`${m}-01T00:00:00Z`).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const fmtBp = (bp: number): string => (bp / 100).toFixed(2).replace(/\.?0+$/, '');
-const pctOfSales = (sen: number, salesSen: number): string => (salesSen !== 0 ? `${((sen / salesSen) * 100).toFixed(1)}%` : '—');
 const basisTitle = (a: ForecastAccount): string =>
   (a.basis && a.basis.length > 0 ? `% of this line's own sales: ${a.basis.join(' + ')}` : "% of the month's sales");
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -88,58 +105,6 @@ export const monthsToAdd = (last: string | undefined, today: string): string[] =
   return out;
 };
 const OTHER = 'other';
-
-
-const AmountBox = ({ valueSen, impliedSen, onCommit, label, cellKey, auto }: { valueSen: number | null; impliedSen: number | null; onCommit: (sen: number | null) => void; label: string; cellKey: string; auto: boolean }) => {
-  const [draft, setDraft] = useState(fmtMoneyAtRest(valueSen));
-  const [focused, setFocused] = useState(false);
-  useEffect(() => { if (!focused) setDraft(fmtMoneyAtRest(valueSen)); }, [valueSen, focused]);
-  const commit = () => {
-    const t = draft.trim().replace(/[,\s]/g, '');
-    if (t === '' || t === '-') { if (valueSen != null) onCommit(null); setDraft(''); return; }
-    const n = Number(t);
-    if (!/^-?\d+(\.\d{1,2})?$/.test(t) || !Number.isFinite(n)) { setDraft(fmtMoneyAtRest(valueSen)); return; }
-    const sen = Math.round(n * 100);
-    if (sen !== valueSen) onCommit(sen);
-    setDraft(fmtMoneyAtRest(sen));
-  };
-  return (
-    <input
-      type="text" inputMode="decimal" className={`${f.box} ${valueSen != null ? f.boxTyped : auto ? f.autoBox : ''}`} value={draft} data-cell={cellKey} aria-label={label}
-      placeholder={impliedSen == null ? '' : fmtMoneyAtRest(impliedSen)}
-      onFocus={() => { setFocused(true); setDraft(valueSen == null ? '' : (valueSen / 100).toFixed(2)); }}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => { setFocused(false); commit(); }}
-      onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); } else if (e.key === 'Escape') { setDraft(fmtMoneyAtRest(valueSen)); e.currentTarget.blur(); } }}
-    />
-  );
-};
-
-const PercentBox = ({ bp, impliedBp, onCommit, label, cellKey, title, auto }: { bp: number | null; impliedBp: number | null; onCommit: (bp: number | null) => void; label: string; cellKey: string; title?: string; auto: boolean }) => {
-  const [draft, setDraft] = useState(bp == null ? '' : fmtBp(bp));
-  const [focused, setFocused] = useState(false);
-  useEffect(() => { if (!focused) setDraft(bp == null ? '' : fmtBp(bp)); }, [bp, focused]);
-  const commit = () => {
-    const t = draft.trim().replace(/%/g, '');
-    if (t === '') { if (bp != null) onCommit(null); return; }
-    const n = Number(t);
-    if (!/^\d+(\.\d{1,2})?$/.test(t) || !Number.isFinite(n)) { setDraft(bp == null ? '' : fmtBp(bp)); return; }
-    const next = Math.round(n * 100);
-    if (next !== bp) onCommit(next);
-    setDraft(fmtBp(next));
-  };
-  return (
-    <input
-      type="text" inputMode="decimal" className={`${f.box} ${f.pctBox} ${bp != null ? f.boxTyped : auto ? f.autoBox : ''}`} value={draft} data-cell={cellKey} aria-label={label} title={title}
-      placeholder={impliedBp == null ? '' : fmtBp(impliedBp)}
-      onFocus={() => setFocused(true)}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => { setFocused(false); commit(); }}
-      onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); } else if (e.key === 'Escape') { setDraft(bp == null ? '' : fmtBp(bp)); e.currentTarget.blur(); } }}
-    />
-  );
-};
-
 
 const CELL_RE = /^(\d{4}-\d{2}(?: [^\s:]+){0,2}?(?: amount| percent)?)(?=:|$)/;
 /** The server names the cell ("2026-10 900-T003 amount") and says why; the
@@ -160,44 +125,7 @@ export function refusalOf(e: unknown): { cell: string | null; message: string } 
   return { cell: m ? m[1]! : null, message };
 }
 
-const canon = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x)
-  ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-  : x));
-const sameGrid = (a: ForecastGrid | SupplierGrid | DriverGrid | Record<string, boolean>, b: ForecastGrid | SupplierGrid | DriverGrid | Record<string, boolean>): boolean => canon(a) === canon(b);
-const own = <T,>(o: Readonly<Record<string, T>>, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
-const hasAnyCell = (g: ForecastGrid, s: SupplierGrid): boolean =>
-  Object.values(g).some((lines) => Object.keys(lines).length > 0) || Object.values(s).some((byAccount) => Object.keys(byAccount).length > 0);
-
-/** The typed drivers with one set or cleared; a month left with none goes. */
-export function withDriver(g: DriverGrid, m: string, key: keyof ForecastDrivers, value: number | null): DriverGrid {
-  const month: ForecastDrivers = { newOrdersSen: null, depositBp: null, undatedBp: null, ...(own(g, m) ? g[m] : {}), [key]: value };
-  const next: DriverGrid = { ...g };
-  if (month.newOrdersSen === null && month.depositBp === null && month.undatedBp === null) delete next[m]; else next[m] = month;
-  return next;
-}
-
-/** What Save sends: every month with something typed (a line, a supplier, a driver) or switched off, each with its switch. */
-export function forecastToSave(grid: ForecastGrid, sup: SupplierGrid, drivers: DriverGrid, autoFill: Readonly<Record<string, boolean>>): ForecastSave {
-  const sent = [...new Set([...Object.keys(grid), ...Object.keys(sup), ...Object.keys(drivers), ...Object.keys(autoFill).filter((m) => autoFill[m] === false)])].sort();
-  return {
-    months: Object.fromEntries(sent.map((m) => [m, own(grid, m) ? grid[m]! : {}])),
-    suppliers: sup,
-    drivers,
-    autoFill: Object.fromEntries(sent.map((m) => [m, autoFill[m] !== false])),
-  };
-}
-
-/** A month's supplier figures with one cell set or cleared; an account or a month left empty goes. */
-export function withSupplierCell(g: SupplierGrid, m: string, code: string, id: string, cell: ForecastCell | null): SupplierGrid {
-  const month: SupplierLines = { ...(g[m] ?? {}) };
-  const cells: Record<string, ForecastCell> = { ...(month[code] ?? {}) };
-  if (cell) cells[id] = cell; else delete cells[id];
-  if (Object.keys(cells).length > 0) month[code] = cells; else delete month[code];
-  const next: SupplierGrid = { ...g };
-  if (Object.keys(month).length > 0) next[m] = month; else delete next[m];
-  return next;
-}
-
+const NOTHING_TYPED: ForecastDraft = { grid: {}, sup: {}, departments: {}, drivers: {}, autoFill: {} };
 type SupplierRow = { id: string; name: string };
 const OTHER_ROW: SupplierRow = { id: OTHER_SUPPLIER, name: 'Other (new suppliers)' };
 const byName = (a: SupplierRow, b: SupplierRow): number => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
@@ -217,7 +145,6 @@ export function supplierRowsFor(code: string, open: boolean, list: ForecastSuppl
   return open || keyedIds.has(OTHER_SUPPLIER) ? [...rows, OTHER_ROW] : rows;
 }
 
-
 /** In the Finance report shell (batch 6 §4.3), under Reports › Plan. */
 export const ForecastPnl = () => (
   <ReportShell report="forecast">
@@ -225,15 +152,19 @@ export const ForecastPnl = () => (
   </ReportShell>
 );
 
-const NOTE = 'From this month on, every month is worked out by itself: its sales from the orders (How sales are worked out, above), '
+const noteOf = (window: readonly string[]): string => 'From this month on, every month is worked out by itself: its sales from the orders (How sales are worked out, above), '
   + 'the cost of goods, commission and merchandise at their share of the sales over the last 3 finished months, every other line at its 3-month average. '
   + 'Whatever is typed wins, a line or a driver; untick Auto on a month to keep it to what is typed. '
   + 'Sales lines take an amount; every other line takes a % of that month’s sales — a purchase line, of its own group’s sales — or an amount. '
   + 'Type in either box: the one you typed is kept and the other shows what it implies, in grey. '
   + 'A purchase line can be split by supplier (▸): each supplier takes RM or % like the line, and while any supplier has a figure that month the line is their sum. '
+  + `By department: every line is split as the Department P&L’s Actual split it over ${windowName(window)}, and the departments charge each other at its rates. `
+  + 'A figure typed on a department is that department’s and counts in the company’s; typed on All departments it is shared out, in place of what single departments have typed on the line. '
   + 'Subtotals, gross profit, profit before tax and net profit follow the P&L’s layout. '
   + 'Nothing here posts to the books.';
 const SUM_TITLE = 'The sum of its suppliers this month. Clear the suppliers to type the line itself.';
+const SUM_PART_TITLE = 'Its part of the suppliers’ sum this month. The suppliers are typed on All departments.';
+const COMPANY_HINT = 'Months, suppliers and how the sales are worked out are the whole company’s: change them on All departments.';
 const NEW_ORDERS_TITLE = {
   performance: "The month's new orders: the Performance view's sales (the fairs' forecasts, or what is typed there). Type to replace.",
   average: "The month's new orders: the average of the last 3 finished months' orders. Type to replace.",
@@ -250,8 +181,16 @@ const BASIS_OPTIONS: ReadonlyArray<{ value: ForecastBasis; label: string }> = [
   { value: 'performance', label: 'Performance' },
 ];
 const BASIS_HINT: Record<ForecastBasis, string> = {
-  actual: "Worked out from the orders and the last 3 months; a figure Finance types wins.",
+  actual: 'Worked out from the orders and the last 3 months; a figure Finance types wins. By department.',
   performance: "The fairs' forecasts, with Finance's other lines, else their 3-month average. By department.",
+};
+
+type LinesAt = ReadonlyMap<string, ReadonlyMap<string, ActualLine>>;
+const linesOf = (months: readonly string[], lines: (m: string) => readonly ActualLine[]): LinesAt =>
+  new Map(months.map((m) => [m, new Map(lines(m).map((l) => [l.code, l]))]));
+const goTo = (el: HTMLInputElement | null) => {
+  if (typeof el?.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', inline: 'center' });
+  el?.focus();
 };
 
 function ForecastGridPage() {
@@ -259,14 +198,9 @@ function ForecastGridPage() {
   const save = useSaveForecast();
   const toast = useBooksToast();
   const companyId = getActiveCompanyId();
-  const [grid, setGrid] = useState<ForecastGrid | null>(null);
-  const [saved, setSaved] = useState<ForecastGrid | null>(null);
-  const [sup, setSup] = useState<SupplierGrid>({});
-  const [savedSup, setSavedSup] = useState<SupplierGrid>({});
-  const [drivers, setDrivers] = useState<DriverGrid>({});
-  const [savedDrivers, setSavedDrivers] = useState<DriverGrid>({});
-  const [autoFill, setAutoFill] = useState<Record<string, boolean>>({});
-  const [savedAutoFill, setSavedAutoFill] = useState<Record<string, boolean>>({});
+  const canType = useAuth().can('scm.payment_voucher.write');
+  const [draft, setDraft] = useState<ForecastDraft | null>(null);
+  const [saved, setSaved] = useState<ForecastDraft | null>(null);
   const [hideEmpty, setHideEmpty] = useState(true);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [openLines, setOpenLines] = useState<Record<string, boolean>>({});
@@ -279,71 +213,22 @@ function ForecastGridPage() {
   const sellsAtFairs = q.data?.sellsAtFairs === true;
   const basis = forecastBasisOf(params, sellsAtFairs);
   const cols = useForecastColumns(basis === 'performance' ? 'forecast:performance' : 'forecast:actual');
+  const sq = useForecastActualDepartments(basis === 'actual' && (q.data !== undefined || params.get('fbasis') !== 'performance'));
   const setBasis = (b: ForecastBasis) => setParams((cur) => {
     const next = new URLSearchParams(cur);
-    if (b === 'performance') next.set('fbasis', 'performance');
-    else { next.delete('fbasis'); next.delete('fdept'); }
+    if (b === 'performance') next.set('fbasis', 'performance'); else next.delete('fbasis');
     return next;
   }, { replace: true });
 
+  const dirty = useMemo(() => draft !== null && saved !== null && !sameDraft(draft, saved), [draft, saved]);
   useEffect(() => {
-    if (!q.data) return;
-    if (grid && saved && (!sameGrid(grid, saved) || !sameGrid(sup, savedSup) || !sameGrid(drivers, savedDrivers) || !sameGrid(autoFill, savedAutoFill))) return;
-    const serverSup = q.data.suppliers ?? {};
-    const serverDrivers = q.data.drivers ?? {};
-    const serverAuto = q.data.autoFill ?? {};
-    setGrid(q.data.months);
-    setSaved(q.data.months);
-    setSup(serverSup);
-    setSavedSup(serverSup);
-    setDrivers(serverDrivers);
-    setSavedDrivers(serverDrivers);
-    setAutoFill(serverAuto);
-    setSavedAutoFill(serverAuto);
-    setHideEmpty(hasAnyCell(q.data.months, serverSup) || q.data.auto?.ok === true);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the server's grid is adopted only when nothing typed stands in the way; grid/saved/sup are the guard, not a trigger
+    if (!q.data || dirty) return;
+    const next = draftOf(q.data);
+    setDraft(next);
+    setSaved(next);
+    setHideEmpty(hasFigures(next) || q.data.auto?.ok === true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the server's grid is adopted only when nothing typed stands in the way; `dirty` is the guard, not a trigger
   }, [q.data]);
-
-  const accounts = useMemo(() => q.data?.accounts ?? [], [q.data]);
-  const inputs = q.data?.auto?.ok === true ? q.data.auto.inputs : null;
-  const horizon = useMemo(() => new Set(inputs?.horizon ?? []), [inputs]);
-  const counted = useMemo(() => effectiveForecast(grid ?? {}, autoFill, drivers, inputs, accounts), [grid, autoFill, drivers, inputs, accounts]);
-  const autoMonths = useMemo(() => new Set(counted.autoMonths), [counted]);
-  const revenueOf = (m: string): AutoRevenueMonth | null => (autoMonths.has(m) ? counted.revenue?.months.find((x) => x.month === m) ?? null : null);
-  const blocks = useMemo<Block[]>(() => forecastBlocks(accounts, q.data?.layout.blocks ?? {}, companyId), [accounts, q.data, companyId]);
-
-  const months = useMemo(() => (grid ? [...new Set([...sortedMonths(grid), ...Object.keys(sup), ...horizon])].sort() : []), [grid, sup, horizon]);
-  const lastMonth = months.length > 0 ? months[months.length - 1] : undefined;
-  const firstMonth = months.length > 0 ? months[0] : undefined;
-  const choices = monthsToAdd(lastMonth, mytMonth());
-  const picked = pick && (pick === OTHER || choices.includes(pick)) ? pick : (choices[0] ?? '');
-  const addTarget = picked === OTHER ? otherMonth : picked;
-  const supOf = (m: string): Partial<SupplierLines> => (Object.prototype.hasOwnProperty.call(sup, m) ? sup[m]! : {});
-  const figures = useMemo<Record<string, ForecastFigures | undefined>>(() => Object.fromEntries(months.map((m) => [m, monthFigures(own(counted.grid, m) ? counted.grid[m]! : {}, own(sup, m) ? sup[m]! : {}, accounts)])), [months, counted, sup, accounts]);
-  const lineOf = (m: string, code: string) => figures[m]?.lines.find((l) => l.code === code);
-  const amountOf = (m: string, codes: string[]): number => codes.reduce((s, c) => s + (lineOf(m, c)?.amountSen ?? 0), 0);
-  const cellOf = (m: string, code: string): ForecastCell | null => {
-    const lines: ForecastLines | undefined = grid?.[m];
-    return lines && Object.prototype.hasOwnProperty.call(lines, code) ? lines[code]! : null;
-  };
-  const autoHas = (m: string, code: string): boolean => autoMonths.has(m) && cellOf(m, code) == null && own(counted.grid[m] ?? {}, code);
-  const supplierCellOf = (m: string, code: string, id: string): ForecastCell | null => {
-    const cells: Partial<Record<string, ForecastCell>> = supOf(m)[code] ?? {};
-    return cells[id] ?? null;
-  };
-  const keyedSuppliers = (code: string): Set<string> => {
-    const ids = new Set<string>();
-    for (const m of months) for (const id of Object.keys(supOf(m)[code] ?? {})) ids.add(id);
-    return ids;
-  };
-  const keyed = (code: string): boolean => months.some((m) => cellOf(m, code) != null || autoHas(m, code)) || keyedSuppliers(code).size > 0;
-  const supplierList = useMemo(() => q.data?.supplierList ?? [], [q.data]);
-
-  useReportSubtitle(basis === 'performance' ? performanceSubtitle : firstMonth && lastMonth
-    ? `${monthLabel(firstMonth)} – ${monthLabel(lastMonth)} · ${months.length} ${months.length === 1 ? 'month' : 'months'} · targets per account on the P&L’s layout`
-    : 'No month yet');
-
-  const dirty = grid != null && saved != null && (!sameGrid(grid, saved) || !sameGrid(sup, savedSup) || !sameGrid(drivers, savedDrivers) || !sameGrid(autoFill, savedAutoFill));
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
@@ -351,73 +236,84 @@ function ForecastGridPage() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  const setCell = (m: string, code: string, cell: ForecastCell | null) => {
-    setGrid((g) => {
-      if (!g) return g;
-      const lines: ForecastLines = { ...(g[m] ?? {}) };
-      if (cell) lines[code] = cell; else delete lines[code];
-      return { ...g, [m]: lines };
-    });
-  };
-  const setSupplierCell = (m: string, code: string, id: string, cell: ForecastCell | null) => {
-    setSup((g) => withSupplierCell(g, m, code, id, cell));
-  };
-  const driverOf = (m: string): ForecastDrivers => (own(drivers, m) ? drivers[m] : NO_DRIVERS);
-  const setDriver = (m: string, key: keyof ForecastDrivers, value: number | null) => setDrivers((d) => withDriver(d, m, key, value));
-  const setAuto = (m: string, on: boolean) => setAutoFill((a) => {
-    const next = { ...a };
-    if (on && !own(savedAutoFill, m)) delete next[m]; else next[m] = on;
-    return next;
-  });
-  const removeMonth = (m: string) => {
-    setGrid((g) => { if (!g) return g; const next = { ...g }; delete next[m]; return next; });
-    setSup((g) => { const next = { ...g }; delete next[m]; return next; });
-    setDrivers((g) => { const next = { ...g }; delete next[m]; return next; });
-    if (!horizon.has(m)) setAutoFill((g) => { const next = { ...g }; delete next[m]; return next; });
-  };
+  const typed = draft ?? NOTHING_TYPED;
+  const accounts = useMemo(() => q.data?.accounts ?? [], [q.data]);
+  const inputs = q.data?.auto?.ok === true ? q.data.auto.inputs : null;
+  const horizon = useMemo(() => new Set(inputs?.horizon ?? []), [inputs]);
+  const base = useMemo(() => effectiveForecast(typed.grid, typed.autoFill, typed.drivers, inputs, accounts), [typed, inputs, accounts]);
+  const blocks = useMemo<Block[]>(() => forecastBlocks(accounts, q.data?.layout.blocks ?? {}, companyId), [accounts, q.data, companyId]);
+  const months = useMemo(() => [...new Set([typed.grid, typed.sup, typed.departments].flatMap((g) => Object.keys(g)).concat([...horizon]))].sort(), [typed, horizon]);
+
+  const shares = sq.data?.departments ?? null;
+  const split = useMemo(() => (shares ? actualByDepartment(months, base, typed, inputs, accounts, shares) : null), [months, base, typed, inputs, accounts, shares]);
+  const choices = useMemo(() => departmentChoices(Object.values(split?.months ?? {})), [split]);
+  const { dept, label: deptLabel, asked: deptAsked, choose: setDept } = useForecastDepartment(choices);
+  const all = dept === ALL_DEPARTMENTS;
+  const editable = canType && all;
+  const waiting = !shares && (deptAsked || Object.keys(typed.departments).length > 0);
+  const views = useMemo<Record<string, ActualMonth | undefined>>(
+    () => Object.fromEntries(months.map((m) => [m, split ? viewOf(split.months[m], dept) : companyAlone(m, base, typed, accounts)])),
+    [months, split, dept, base, typed, accounts],
+  );
+  const linesAt = useMemo(() => linesOf(months, (m) => views[m]?.lines ?? []), [months, views]);
+  const companyAt = useMemo(() => (split ? linesOf(months, (m) => split.months[m].total.lines) : linesAt), [months, split, linesAt]);
+  const autoMonths = useMemo(() => new Map(base.autoMonths.flatMap((m) => base.revenue?.months.filter((r) => r.month === m).map((r) => [m, r] as const) ?? [])), [base]);
+  const timedSales = split?.timedSales ?? base.timedSales;
+  const workedAt = useMemo(
+    () => new Map(inputs ? [...autoMonths].map(([m, r]) => [m, workedOut(r.revenueSen, views[m]?.salesSen ?? 0, inputs.profile, inputs.window, accounts)] as const) : []),
+    [inputs, autoMonths, views, accounts],
+  );
+
+  const firstMonth = months.at(0);
+  const lastMonth = months.at(-1);
+  const monthChoices = monthsToAdd(lastMonth, mytMonth());
+  const picked = pick && (pick === OTHER || monthChoices.includes(pick)) ? pick : (monthChoices[0] ?? '');
+  const addTarget = picked === OTHER ? otherMonth : picked;
+  const lineOf = (m: string, code: string): ActualLine | undefined => linesAt.get(m)?.get(code);
+  const salesOf = (m: string): number => views[m]?.salesSen ?? 0;
+  const amountOf = (m: string, codes: readonly string[]): number => codes.reduce((s, c) => s + (lineOf(m, c)?.amountSen ?? 0), 0);
+  const suppliersOf = (code: string): Set<string> => new Set(months.flatMap((m) => lineOf(m, code)?.bySupplier.map((s) => s.supplierId) ?? []));
+  const hasLine = (code: string): boolean => months.some((m) => lineOf(m, code) !== undefined);
+  const supplierList = useMemo(() => q.data?.supplierList ?? [], [q.data]);
+
+  const covered = firstMonth && lastMonth ? `${monthLabel(firstMonth)} – ${monthLabel(lastMonth)}` : null;
+  useReportSubtitle(basis === 'performance' ? performanceSubtitle : covered
+    ? `${covered} · ${months.length} ${months.length === 1 ? 'month' : 'months'} · targets per account on the P&L’s layout${deptLabel ? ` · ${deptLabel}` : ''}`
+    : 'No month yet');
+
+  const change = (to: (d: ForecastDraft) => ForecastDraft) => setDraft((d) => d && to(d));
+  const onBad = () => toast.say(ASK_A_NUMBER);
   const add = () => {
     const m = addTarget.trim();
-    if (!MONTH_RE.test(m) || !grid) return;
-    if (Object.prototype.hasOwnProperty.call(grid, m)) { setRefusal({ cell: null, message: `${monthFull(m)} is already on the grid.` }); return; }
-    const before = months.filter((x) => x < m);
-    const prev = before.length > 0 ? before[before.length - 1] : lastMonth;
-    setGrid({ ...grid, [m]: inheritMonth(prev ? grid[prev] : undefined) });
-    const carried = inheritSuppliers(prev ? sup[prev] : undefined);
-    if (Object.keys(carried).length > 0) setSup({ ...sup, [m]: carried });
+    if (!MONTH_RE.test(m)) return;
+    if (onGrid(typed, m)) { setRefusal({ cell: null, message: `${monthFull(m)} is already on the grid.` }); return; }
+    const before = months.filter((x) => x < m).at(-1) ?? lastMonth;
+    change((d) => withMonthAdded(d, m, before));
     setRefusal(null);
     setPick('');
     toast.say(`${monthFull(m)} added · type its sales; every other line kept its %`);
   };
   const addSupplier = (code: string, id: string) => {
     if (!id) return;
-    setAdded((a) => ({ ...a, [code]: [...(a[code] ?? []).filter((x) => x !== id), id] }));
+    setAdded((a) => ({ ...a, [code]: [...(ownOf(a, code) ?? []).filter((x) => x !== id), id] }));
     setOpenLines((o) => ({ ...o, [code]: true }));
   };
   const doSave = () => {
-    if (!grid) return;
-    if (!dirty) { toast.say('Nothing to save'); return; }
+    const unread = document.querySelector<HTMLInputElement>('table input[aria-invalid="true"]');
+    if (unread) { onBad(); goTo(unread); return; }
+    if (!draft || !dirty) { toast.say('Nothing to save'); return; }
     setRefusal(null);
-    const sentSup = sup;
-    const sentDrivers = drivers;
-    const sentAuto = autoFill;
-    const body = forecastToSave(grid, sup, drivers, autoFill);
+    const body = draftToSave(draft);
     save.mutate(body, {
       onSuccess: () => {
         const n = Object.keys(body.months).length;
-        setSaved(grid);
-        setSavedSup(sentSup);
-        setSavedDrivers(sentDrivers);
-        setSavedAutoFill(sentAuto);
+        setSaved(draft);
         toast.say(`Forecast saved · ${n} ${n === 1 ? 'month' : 'months'}`);
       },
       onError: (e) => {
         const r = refusalOf(e);
         setRefusal(r);
-        if (r.cell) {
-          const el = document.querySelector<HTMLInputElement>(`[data-cell="${r.cell}"]`);
-          if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', inline: 'center' });
-          el?.focus();
-        }
+        if (r.cell) goTo(document.querySelector<HTMLInputElement>(`[data-cell="${r.cell}"]`));
       },
     });
   };
@@ -429,10 +325,10 @@ function ForecastGridPage() {
       if (closedAt != null && r.depth > closedAt) continue;
       closedAt = null;
       if (r.kind === 'account') {
-        if (hideEmpty && !keyed(r.account.code)) continue;
+        if (hideEmpty && !hasLine(r.account.code)) continue;
         out.push(r);
       } else {
-        if (hideEmpty && !r.codes.some(keyed)) continue;
+        if (hideEmpty && !r.codes.some(hasLine)) continue;
         out.push(r);
         if (closed[r.id]) closedAt = r.depth;
       }
@@ -440,7 +336,7 @@ function ForecastGridPage() {
     return out;
   };
   const blockTotal = (key: ForecastBlockKey, m: string): number => {
-    const t = figures[m]?.totals;
+    const t = views[m]?.totals;
     if (!t) return 0;
     switch (key) {
       case 'tradingIncome': return t.tradingIncomeSen;
@@ -451,18 +347,20 @@ function ForecastGridPage() {
     }
   };
   const afterOf = (key: ForecastBlockKey): { id: string; label: string; sen: (m: string) => number } | null => {
-    if (key === 'costOfSales') return { id: 'gross-profit', label: 'GROSS PROFIT', sen: (m) => figures[m]?.totals.grossProfitSen ?? 0 };
-    if (key === 'expenses') return { id: 'profit-before-tax', label: 'PROFIT BEFORE TAX', sen: (m) => figures[m]?.totals.profitBeforeTaxSen ?? 0 };
-    if (key === 'taxation') return { id: 'net-profit', label: 'NET PROFIT', sen: (m) => figures[m]?.totals.netProfitSen ?? 0 };
+    if (key === 'costOfSales') return { id: 'gross-profit', label: 'GROSS PROFIT', sen: (m) => views[m]?.totals.grossProfitSen ?? 0 };
+    if (key === 'expenses') return { id: 'profit-before-tax', label: 'PROFIT BEFORE TAX', sen: (m) => views[m]?.totals.profitBeforeTaxSen ?? 0 };
+    if (key === 'taxation') return { id: 'net-profit', label: 'NET PROFIT', sen: (m) => views[m]?.totals.netProfitSen ?? 0 };
     return null;
   };
+  const salesTitle = all ? 'How sales are worked out' : 'How sales are worked out (whole company)';
+  const note = noteOf(shares?.months ?? inputs?.window ?? []);
 
   const sheet = (): ReportSheet | null => {
-    if (!grid || !firstMonth || !lastMonth) return null;
+    if (!covered || waiting) return null;
     const rows: SheetRow[] = [];
     if (inputs) {
-      const at = (pick: (r: AutoRevenueMonth) => number): number[] => months.map((m) => { const r = revenueOf(m); return r ? pick(r) : 0; });
-      rows.push({ kind: 'block', depth: 0, label: 'How sales are worked out', cells: [] });
+      const at = (part: (r: AutoRevenueMonth) => number): number[] => months.map((m) => { const r = autoMonths.get(m); return r ? part(r) : 0; });
+      rows.push({ kind: 'block', depth: 0, label: salesTitle, cells: [] });
       rows.push({ kind: 'row', depth: 1, label: 'New orders', cells: at((r) => r.newOrdersSen) });
       rows.push({ kind: 'row', depth: 1, label: 'Deposits', cells: at((r) => r.depositSen) });
       rows.push({ kind: 'row', depth: 1, label: 'Booked this month so far', cells: at((r) => r.bookedSen) });
@@ -481,50 +379,75 @@ function ForecastGridPage() {
         const code = r.account.code;
         rows.push({ kind: 'row', depth: r.depth, label: `${code} · ${r.account.name}`, cells: months.map((m) => lineOf(m, code)?.amountSen ?? 0) });
         if (!isPurchaseAccount(r.account)) continue;
-        for (const s of supplierRowsFor(code, false, supplierList, keyedSuppliers(code), [])) {
+        for (const s of supplierRowsFor(code, false, supplierList, suppliersOf(code), [])) {
           rows.push({ kind: 'row', depth: r.depth + 1, label: s.name, cells: months.map((m) => lineOf(m, code)?.bySupplier.find((x) => x.supplierId === s.id)?.amountSen ?? 0) });
         }
       }
       rows.push({ kind: 'total', depth: 0, label: `TOTAL ${b.title.toUpperCase()}`, cells: months.map((m) => blockTotal(b.key, m)) });
+      if (b.key === 'expenses') rows.push(...betweenSheet(months.map((m) => views[m])));
       const after = afterOf(b.key);
       if (after) rows.push({ kind: 'net', depth: 0, label: after.label, cells: months.map(after.sen) });
     }
     return {
-      title: 'Forecast P&L',
-      subtitle: `${monthLabel(firstMonth)} – ${monthLabel(lastMonth)} · targets per account on the P&L’s layout`,
-      meta: [{ label: 'Period', value: `${monthLabel(firstMonth)} – ${monthLabel(lastMonth)}` }, { label: 'Rows', value: 'Targets per account · amounts' }],
+      title: deptLabel ? `Forecast P&L · ${deptLabel}` : 'Forecast P&L',
+      subtitle: `${covered} · targets per account on the P&L’s layout`,
+      meta: [
+        { label: 'Period', value: covered }, { label: 'Rows', value: 'Targets per account · amounts' },
+        ...(sellsAtFairs ? [{ label: 'View', value: 'Actual' }] : []), { label: 'Department', value: deptLabel ?? 'All departments' },
+      ],
       tables: [{ columns: months.map((m) => AMOUNT_COLUMN(monthLabel(m))), rows }],
-      notes: [NOTE],
+      notes: [note],
     };
   };
 
   if (q.isError) return <ReportMessage tone="error">{errText(q.error)}</ReportMessage>;
-  if (!grid || !q.data) return <ReportMessage>Loading…</ReportMessage>;
+  if (!draft || !q.data) return <ReportMessage>Loading…</ReportMessage>;
 
   const colSpan = 1 + months.length * 2;
-  const TotalRow = ({ label, sen, strong = false, id }: { label: string; sen: (m: string) => number; strong?: boolean; id: string }) => (
-    <tr data-row={id} className={strong ? f.strongRow : f.totalRow}>
-      <td className={f.name}>{label}</td>
-      {months.map((m) => {
-        const v = sen(m);
-        return (
-          <Fragment key={m}>
-            <td className={`${f.cell} ${v < 0 && strong ? f.loss : ''}`}>{fmtSenPlain(v)}</td>
-            <td className={f.pctCell}>{pctOfSales(v, figures[m]?.salesSen ?? 0)}</td>
-          </Fragment>
-        );
-      })}
-    </tr>
+  const figures = (sen: (m: string) => number, strong: boolean): ReactElement => <ForecastFigures months={months} sen={sen} salesOf={salesOf} strong={strong} averaged={null} />;
+  const pair = (m: string, amount: ReactNode, percent: ReactNode, look: { amount?: string; percent?: string; amountTitle?: string; percentTitle?: string } = {}): ReactElement => (
+    <Fragment key={m}>
+      <td className={`${f.cell} ${look.amount ?? ''}`} data-month={monthLabel(m)} title={look.amountTitle}>{amount}</td>
+      <td className={`${f.pctCell} ${look.percent ?? ''}`} data-month={monthLabel(m)} title={look.percentTitle}>{percent}</td>
+    </Fragment>
   );
-  const after = (key: ForecastBlockKey): ReactElement | null => {
-    const a = afterOf(key);
-    return a ? <TotalRow id={a.id} label={a.label} strong sen={a.sen} /> : null;
+  const sumBoxes = (m: string, code: string, line: ActualLine, title: string): ReactElement => {
+    const box = (kind: BoxKind, value: string) => (
+      <input type="text" readOnly tabIndex={-1} className={`${f.box} ${kind === 'percent' ? f.pctBox : ''} ${f.sumBox}`} value={value} title={title}
+        aria-label={`${m} ${code} ${kind}`} data-cell={`${m} ${code} ${kind}`} />
+    );
+    return pair(m, box('amount', fmtMoneyAtRest(line.amountSen)), box('percent', line.bp === null ? '' : fmtBp(line.bp)));
   };
 
   const accountRow = (r: Extract<Row, { kind: 'account' }>): ReactElement => {
     const a = r.account;
-    const purchase = isPurchaseAccount(a);
+    const purchase = editable && isPurchaseAccount(a);
     const open = openLines[a.code] === true;
+    const cellsOf = (m: string): ReactElement => {
+      const line = lineOf(m, a.code);
+      const bySupplier = line?.keyed === 'suppliers';
+      const sumTitle = all ? SUM_TITLE : SUM_PART_TITLE;
+      if (bySupplier && canType) return sumBoxes(m, a.code, line, sumTitle);
+      const cell = all ? ownOf(ownOf(typed.grid, m), a.code) ?? null : null;
+      const x = lineBoxes(line, bySupplier ? null : cell);
+      const says = bySupplier ? sumTitle : lineTitle({
+        line, account: a, dept, cell, cells: ownOf(ownOf(typed.departments, m), a.code) ?? {}, companySen: companyAt.get(m)?.get(a.code)?.systemSen ?? 0,
+        worked: workedAt.get(m)?.(a) ?? null, shares, canType,
+      });
+      const income = isSalesAccount(a);
+      const salesShare = <span className={x.typed ? undefined : f.avgCell}>{line ? pctOfSales(line.amountSen, salesOf(m)) : ''}</span>;
+      const pctTitle = income ? undefined : [basisTitle(a), says].filter(Boolean).join('. ');
+      if (!canType) {
+        return pair(m, line ? fmtSenPlain(line.amountSen) : '', income ? salesShare : line && line.bp !== null ? `${fmtBp(line.bp)}%` : '',
+          { amount: x.typed ? f.typedCell : '', amountTitle: says ?? undefined, percentTitle: pctTitle });
+      }
+      const box = (kind: BoxKind) => (
+        <ForecastGridBox kind={kind} typed={kind === 'amount' ? x.amountSen : x.bp} shows={kind === 'amount' ? x.shownSen : x.shownBp} counts={x.typed === null} amountOnly={income}
+          label={`${m} ${a.code} ${kind}`} cellKey={all ? `${m} ${a.code} ${kind}` : `${m} ${a.code} ${dept} ${kind}`} title={kind === 'amount' ? says : pctTitle ?? null}
+          onType={(c) => change((d) => withLineTyped(d, m, a.code, dept, c))} onBad={onBad} />
+      );
+      return pair(m, box('amount'), income ? salesShare : box('percent'), { amount: f.typeCell, percent: income ? '' : f.typeCell });
+    };
     return (
       <tr key={r.id} data-row={r.id} className={f.row}>
         {/* One line, `code · name`, the report trees' own label (owner 2026-09-22:
@@ -536,42 +459,7 @@ function ForecastGridPage() {
           )}
           {a.code} · {a.name}
         </td>
-        {months.map((m) => {
-          const line = lineOf(m, a.code);
-          if (line?.keyed === 'suppliers') {
-            return (
-              <Fragment key={m}>
-                <td className={f.cell}>
-                  <input type="text" readOnly tabIndex={-1} className={`${f.box} ${f.sumBox}`} value={fmtMoneyAtRest(line.amountSen)} title={SUM_TITLE}
-                    aria-label={`${m} ${a.code} amount`} data-cell={`${m} ${a.code} amount`} />
-                </td>
-                <td className={f.pctCell}>
-                  <input type="text" readOnly tabIndex={-1} className={`${f.box} ${f.pctBox} ${f.sumBox}`} value={line.bp == null ? '' : fmtBp(line.bp)} title={SUM_TITLE}
-                    aria-label={`${m} ${a.code} percent`} data-cell={`${m} ${a.code} percent`} />
-                </td>
-              </Fragment>
-            );
-          }
-          const cell = cellOf(m, a.code);
-          const auto = autoHas(m, a.code);
-          const amount = cell && isAmountCell(cell) ? cell.amtSen : null;
-          const bp = cell && !isAmountCell(cell) ? cell.bp : null;
-          return (
-            <Fragment key={m}>
-              <td className={f.cell}>
-                <AmountBox valueSen={amount} impliedSen={bp != null || auto ? (line?.amountSen ?? 0) : null} label={`${m} ${a.code} amount`} cellKey={`${m} ${a.code} amount`}
-                  auto={auto} onCommit={(sen) => setCell(m, a.code, sen == null ? null : { amtSen: sen })} />
-              </td>
-              <td className={f.pctCell}>
-                {isSalesAccount(a)
-                  ? <span className={auto ? f.avgCell : undefined}>{cell || auto ? pctOfSales(line?.amountSen ?? 0, figures[m]?.salesSen ?? 0) : ''}</span>
-                  : <PercentBox bp={bp} impliedBp={amount != null || auto ? line?.bp ?? null : null} label={`${m} ${a.code} percent`} cellKey={`${m} ${a.code} percent`}
-                      title={basisTitle(a)} auto={auto}
-                      onCommit={(next) => setCell(m, a.code, next == null ? null : { bp: next })} />}
-              </td>
-            </Fragment>
-          );
-        })}
+        {months.map(cellsOf)}
       </tr>
     );
   };
@@ -579,29 +467,21 @@ function ForecastGridPage() {
   const supplierRows = (r: Extract<Row, { kind: 'account' }>): ReactElement[] => {
     const a = r.account;
     if (!isPurchaseAccount(a)) return [];
-    const open = openLines[a.code] === true;
-    const rows = supplierRowsFor(a.code, open, supplierList, keyedSuppliers(a.code), added[a.code] ?? []);
+    const open = editable && openLines[a.code] === true;
+    const rows = supplierRowsFor(a.code, open, supplierList, suppliersOf(a.code), ownOf(added, a.code) ?? []);
     const pad = 12 + (r.depth - 1) * 18 + 36;
     const out = rows.map((s) => (
       <tr key={`${r.id}:sup:${s.id}`} data-row={`sup:${a.code}:${s.id}`} className={f.supRow}>
         <td className={f.name} style={{ paddingLeft: pad }}>{s.name}</td>
         {months.map((m) => {
-          const cell = supplierCellOf(m, a.code, s.id);
           const fig = lineOf(m, a.code)?.bySupplier.find((x) => x.supplierId === s.id);
-          const amount = cell && isAmountCell(cell) ? cell.amtSen : null;
-          const bp = cell && !isAmountCell(cell) ? cell.bp : null;
-          return (
-            <Fragment key={m}>
-              <td className={f.cell}>
-                <AmountBox valueSen={amount} impliedSen={bp != null ? (fig?.amountSen ?? 0) : null} label={`${m} ${a.code} ${s.name} amount`} cellKey={`${m} ${a.code} ${s.id} amount`}
-                  auto={false} onCommit={(sen) => setSupplierCell(m, a.code, s.id, sen == null ? null : { amtSen: sen })} />
-              </td>
-              <td className={f.pctCell}>
-                <PercentBox bp={bp} impliedBp={amount != null ? fig?.bp ?? null : null} label={`${m} ${a.code} ${s.name} percent`} cellKey={`${m} ${a.code} ${s.id} percent`}
-                  title={basisTitle(a)} auto={false} onCommit={(next) => setSupplierCell(m, a.code, s.id, next == null ? null : { bp: next })} />
-              </td>
-            </Fragment>
+          if (!editable) return pair(m, fig ? fmtSenPlain(fig.amountSen) : '', fig && fig.bp !== null ? `${fmtBp(fig.bp)}%` : '', { percentTitle: basisTitle(a) });
+          const box = (kind: BoxKind, value: number | null) => (
+            <ForecastGridBox kind={kind} typed={fig?.keyed === kind ? value : null} shows={value} counts={false} amountOnly={false}
+              label={`${m} ${a.code} ${s.name} ${kind}`} cellKey={`${m} ${a.code} ${s.id} ${kind}`} title={kind === 'percent' ? basisTitle(a) : null}
+              onType={(c) => change((d) => ({ ...d, sup: withCellUnder(d.sup, m, a.code, s.id, c) }))} onBad={onBad} />
           );
+          return pair(m, box('amount', fig?.amountSen ?? null), box('percent', fig?.bp ?? null), { amount: f.typeCell, percent: f.typeCell });
         })}
       </tr>
     ));
@@ -623,68 +503,45 @@ function ForecastGridPage() {
     return out;
   };
 
-  const autoCells = (cells: (m: string, r: AutoRevenueMonth) => ReactElement): ReactElement[] => months.map((m) => {
-    const r = revenueOf(m);
-    return <Fragment key={m}>{r ? cells(m, r) : <><td className={f.cell} /><td className={f.pctCell} /></>}</Fragment>;
-  });
-  const autoFigure = (sen: number): ReactElement => <td className={`${f.cell} ${f.autoCell}`}>{sen !== 0 ? fmtSenPlain(sen) : ''}</td>;
-  const autoRow = (id: string, label: string, title: string, sen: (r: AutoRevenueMonth) => number): ReactElement => (
+  const driverBox = (m: string, key: keyof ForecastDrivers, worked: number, label: string, cell: string, title: string | null): ReactNode => {
+    const kind: BoxKind = key === 'newOrdersSen' ? 'amount' : 'percent';
+    const own = (ownOf(typed.drivers, m) ?? NO_DRIVERS)[key];
+    if (!editable) return <span className={own === null ? undefined : f.typedCell} title={title ?? undefined}>{kind === 'amount' ? fmtSenPlain(worked) : `${fmtBp(worked)}%`}</span>;
+    const taken = (c: ForecastCell | null): number | null => (c === null ? null : isAmountCell(c) ? Math.max(c.amtSen, 0) : Math.min(c.bp, 10_000));
+    return (
+      <ForecastGridBox kind={kind} typed={own} shows={worked} counts amountOnly={kind === 'amount'} label={`${m} ${label}`} cellKey={`${m} ${cell}`} title={title}
+        onType={(c) => change((d) => ({ ...d, drivers: withDriver(d.drivers, m, key, taken(c)) }))} onBad={onBad} />
+    );
+  };
+  const autoRow = (id: string, label: string, title: string, sen: ((r: AutoRevenueMonth) => number) | null, box: ((m: string, r: AutoRevenueMonth) => ReactNode) | null): ReactElement => (
     <tr key={id} data-row={id} className={f.driverRow}>
       <td className={f.name} style={{ paddingLeft: 30 }} title={title}>{label}</td>
-      {autoCells((_m, r) => <>{autoFigure(sen(r))}<td className={f.pctCell} /></>)}
+      {months.map((m) => {
+        const r = autoMonths.get(m);
+        if (!r) return pair(m, '', '');
+        const typing = box && editable ? f.typeCell : '';
+        const worked = sen?.(r) ?? 0;
+        return sen ? pair(m, worked !== 0 ? fmtSenPlain(worked) : '', box?.(m, r) ?? '', { amount: f.autoCell, percent: typing }) : pair(m, box?.(m, r) ?? '', '', { amount: typing });
+      })}
     </tr>
   );
   const autoRows = (): ReactElement[] => (!inputs ? [] : [
-    <tr key="block:auto" data-row="block:auto" className={f.blockRow}><td colSpan={colSpan} className={f.name}>How sales are worked out</td></tr>,
-    <tr key="auto:new-orders" data-row="auto:new-orders" className={f.driverRow}>
-      <td className={f.name} style={{ paddingLeft: 30 }} title={NEW_ORDERS_TITLE[inputs.newOrdersFrom]}>New orders</td>
-      {autoCells((m, r) => (
-        <>
-          <td className={f.cell}>
-            <AmountBox valueSen={driverOf(m).newOrdersSen} impliedSen={r.newOrdersSen} label={`${m} new orders amount`} cellKey={`${m} New orders`} auto
-              onCommit={(sen) => setDriver(m, 'newOrdersSen', sen == null ? null : Math.max(sen, 0))} />
-          </td>
-          <td className={f.pctCell} />
-        </>
-      ))}
-    </tr>,
-    <tr key="auto:deposits" data-row="auto:deposits" className={f.driverRow}>
-      <td className={f.name} style={{ paddingLeft: 30 }} title="Paid when the order is taken: the month's new orders times the deposit %, measured over the last 3 finished months.">Deposits</td>
-      {autoCells((m, r) => (
-        <>
-          {autoFigure(r.depositSen)}
-          <td className={f.pctCell}>
-            <PercentBox bp={driverOf(m).depositBp} impliedBp={r.depositBp} label={`${m} deposit percent`} cellKey={`${m} Deposit %`} auto
-              title="% of the month's new orders paid as a deposit" onCommit={(bp) => setDriver(m, 'depositBp', bp == null ? null : Math.min(bp, 10_000))} />
-          </td>
-        </>
-      ))}
-    </tr>,
-    autoRow('auto:booked', 'Booked this month so far', 'What the books already took this month from orders taken before it.', (r) => r.bookedSen),
-    autoRow('auto:due', 'Orders due this month', "The balances of the open orders whose delivery date is in the month (a date passed without delivery counts this month).", (r) => r.datedSen),
-    <tr key="auto:undated" data-row="auto:undated" className={f.driverRow}>
-      <td className={f.name} style={{ paddingLeft: 30 }} title="Each month, a share of what the orders with no delivery date owe, measured over the last 3 finished months.">No delivery date</td>
-      {autoCells((m, r) => (
-        <>
-          {autoFigure(r.undatedSen)}
-          <td className={f.pctCell}>
-            <PercentBox bp={driverOf(m).undatedBp} impliedBp={r.undatedBp} label={`${m} no delivery date percent`} cellKey={`${m} No delivery date %`} auto
-              title="% of what the orders with no delivery date owe that comes in this month" onCommit={(bp) => setDriver(m, 'undatedBp', bp == null ? null : Math.min(bp, 10_000))} />
-          </td>
-        </>
-      ))}
-    </tr>,
-    autoRow('auto:new-balances', "New orders' balances", "The rest of the forecast's own new orders, by the usual time from order to delivery.", (r) => r.newOrdersBalanceSen),
+    <tr key="block:auto" data-row="block:auto" className={f.blockRow}><td colSpan={colSpan} className={f.name}>{salesTitle}</td></tr>,
+    autoRow('auto:new-orders', 'New orders', NEW_ORDERS_TITLE[inputs.newOrdersFrom], null, (m, r) => driverBox(m, 'newOrdersSen', r.newOrdersSen, 'new orders amount', 'New orders', null)),
+    autoRow('auto:deposits', 'Deposits', "Paid when the order is taken: the month's new orders times the deposit %, measured over the last 3 finished months.", (r) => r.depositSen,
+      (m, r) => driverBox(m, 'depositBp', r.depositBp, 'deposit percent', 'Deposit %', "% of the month's new orders paid as a deposit")),
+    autoRow('auto:booked', 'Booked this month so far', 'What the books already took this month from orders taken before it.', (r) => r.bookedSen, null),
+    autoRow('auto:due', 'Orders due this month', "The balances of the open orders whose delivery date is in the month (a date passed without delivery counts this month).", (r) => r.datedSen, null),
+    autoRow('auto:undated', 'No delivery date', 'Each month, a share of what the orders with no delivery date owe, measured over the last 3 finished months.', (r) => r.undatedSen,
+      (m, r) => driverBox(m, 'undatedBp', r.undatedBp, 'no delivery date percent', 'No delivery date %', '% of what the orders with no delivery date owe that comes in this month')),
+    autoRow('auto:new-balances', "New orders' balances", "The rest of the forecast's own new orders, by the usual time from order to delivery.", (r) => r.newOrdersBalanceSen, null),
     <tr key="auto:sales" data-row="auto:sales" className={f.totalRow}>
       <td className={f.name}>Sales worked out</td>
-      {autoCells((m, r) => {
-        const typedSales = salesTyped(grid[m] ?? {}, accounts);
-        return (
-          <>
-            <td className={`${f.cell} ${typedSales ? f.avgCell : ''}`} title={typedSales ? TYPED_SALES_TITLE : undefined}>{fmtSenPlain(r.revenueSen)}</td>
-            <td className={f.pctCell} />
-          </>
-        );
+      {months.map((m) => {
+        const r = autoMonths.get(m);
+        if (!r) return pair(m, '', '');
+        const replaced = !(m in timedSales);
+        return pair(m, fmtSenPlain(r.revenueSen), '', { amount: replaced ? f.avgCell : '', amountTitle: replaced ? TYPED_SALES_TITLE : undefined });
       })}
     </tr>,
   ]);
@@ -700,116 +557,130 @@ function ForecastGridPage() {
     return (
       <>
         {basisBar}
-        <ForecastPerformance grid={grid} sup={sup} accounts={accounts} blocks={blocks} today={mytMonth()} onSubtitle={setPerformanceSubtitle} cols={cols} />
+        <ForecastPerformance grid={typed.grid} sup={typed.sup} departments={typed.departments} accounts={accounts} blocks={blocks} today={mytMonth()} onSubtitle={setPerformanceSubtitle} cols={cols} />
       </>
     );
   }
 
+  const unsplit = sq.isError ? `The departments could not be read: ${errText(sq.error)}` : 'Reading the last 3 months’ P&L for the departments…';
+  const hint = shares ? [departmentHint(dept, canType), canType && !all ? 'It counts in All departments and in every report that reads this forecast.' : ''].filter(Boolean).join(' ') : unsplit;
+  const table = (
+    <div className={f.card}>
+      <div className={`${f.scroll} ${canType ? f.typing : ''}`}>
+        <table className={cols.tableClass} aria-label={deptLabel ? `Forecast P&L, Actual, ${deptLabel}` : 'Forecast P&L, Actual'}>
+          {cols.colgroup(months)}
+          <thead>
+            <tr>
+              <th className={`${f.name} ${f.nameHead}`} rowSpan={2}>Account{cols.handle('acc')}</th>
+              {months.map((m) => {
+                const worked = horizon.has(m);
+                return (
+                  <th key={m} colSpan={2} className={f.th}>
+                    <span className={f.monthHead}>
+                      <span>{monthLabel(m)}</span>
+                      {worked && (
+                        <label className={f.autoTick} title={AUTO_TITLE}>
+                          <input type="checkbox" checked={typed.autoFill[m] !== false} disabled={!editable} aria-label={`Work out ${monthLabel(m)}`}
+                            onChange={(e) => { const on = e.target.checked; change((d) => withAuto(d, m, on, m in (saved?.autoFill ?? {}))); }} />
+                          Auto
+                        </label>
+                      )}
+                      {editable && typedIn(typed, m) && (
+                        <button type="button" className={f.remove} onClick={() => change((d) => withoutMonth(d, m, worked))} aria-label={`${worked ? 'Clear' : 'Remove'} ${monthLabel(m)}`}
+                          title={worked ? 'Clear what is typed in this month (on Save)' : 'Remove this month (on Save)'}>
+                          <X size={10} strokeWidth={2.5} aria-hidden />
+                        </button>
+                      )}
+                    </span>
+                    {cols.handle('period')}
+                  </th>
+                );
+              })}
+            </tr>
+            <tr>
+              {months.map((m) => (
+                <Fragment key={m}>
+                  <th className={f.sub}>RM</th>
+                  <th className={f.sub}>% sales</th>
+                </Fragment>
+              ))}
+            </tr>
+          </thead>
+          <tbody key={dept}>
+            {autoRows()}
+            {blocks.map((b) => {
+              const after = afterOf(b.key);
+              return (
+                <Fragment key={b.key}>
+                  <tr data-row={`block:${b.key}`} className={f.blockRow}><td colSpan={colSpan} className={f.name}>{b.title}</td></tr>
+                  {visibleRows(b).map((r) => r.kind === 'category' ? (
+                    <tr key={r.id} data-row={r.id} className={f.catRow}>
+                      <td className={f.name} style={{ paddingLeft: 12 + (r.depth - 1) * 18 }}>
+                        <button type="button" onClick={() => setClosed((c) => ({ ...c, [r.id]: !c[r.id] }))} aria-label={`${closed[r.id] ? 'Open' : 'Close'} ${r.label}`} className={f.chevron}>{closed[r.id] ? '▸' : '▾'}</button>
+                        {r.label}
+                      </td>
+                      {figures((m) => amountOf(m, r.codes), false)}
+                    </tr>
+                  ) : (
+                    <Fragment key={r.id}>
+                      {accountRow(r)}
+                      {supplierRows(r)}
+                    </Fragment>
+                  ))}
+                  <tr data-row={`total:${b.key}`} className={f.totalRow}>
+                    <td className={f.name}>{`TOTAL ${b.title.toUpperCase()}`}</td>
+                    {figures((m) => blockTotal(b.key, m), false)}
+                  </tr>
+                  {b.key === 'expenses' && <ForecastBetween months={months} views={views} averaged={`Its monthly average over ${windowName(shares?.months ?? [])}.`} />}
+                  {after && (
+                    <tr data-row={after.id} className={f.strongRow}>
+                      <td className={f.name}>{after.label}</td>
+                      {figures(after.sen, true)}
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className={`${f.note} ${f.gridFoot}`}><span>{note}</span>{cols.reset}</div>
+    </div>
+  );
+
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={sheet} fileBase={firstMonth && lastMonth ? `forecast-pnl-${firstMonth}-to-${lastMonth}` : 'forecast-pnl'} />
+        <ReportExports sheet={sheet} fileBase={`forecast-pnl${firstMonth && lastMonth ? `-${firstMonth}-to-${lastMonth}` : ''}${all ? '' : `-${dept}`}`} />
       </ReportHeaderActions>
       {basisBar}
       {toast.node}
+      {months.length > 0 && <ForecastDepartmentBar dept={dept} choices={choices} onChange={setDept} hint={hint} ownLine={canType && shares !== null} />}
       <div className={f.bar} role="toolbar" aria-label="Forecast tools">
-        <span className={f.barLabel}>Add month</span>
-        <select className={f.select} value={picked} onChange={(e) => setPick(e.target.value)} aria-label="Month to add">
-          {choices.map((m) => <option key={m} value={m}>{monthFull(m)}</option>)}
-          <option value={OTHER}>Other…</option>
-        </select>
-        {picked === OTHER && (
-          <input type="month" className={f.monthInput} value={otherMonth} onChange={(e) => setOtherMonth(e.target.value)} aria-label="Other month to add" />
+        {editable && (
+          <>
+            <span className={f.barLabel}>Add month</span>
+            <select className={f.select} value={picked} onChange={(e) => setPick(e.target.value)} aria-label="Month to add">
+              {monthChoices.map((m) => <option key={m} value={m}>{monthFull(m)}</option>)}
+              <option value={OTHER}>Other…</option>
+            </select>
+            {picked === OTHER && (
+              <input type="month" className={f.monthInput} value={otherMonth} onChange={(e) => setOtherMonth(e.target.value)} aria-label="Other month to add" />
+            )}
+            <button type="button" className={f.btn} onClick={add}><Plus size={13} strokeWidth={2.5} aria-hidden />Add month</button>
+            <span className={f.hint}>A new month inherits the % of the month before.</span>
+          </>
         )}
-        <button type="button" className={f.btn} onClick={add}><Plus size={13} strokeWidth={2.5} aria-hidden />Add month</button>
-        <span className={f.hint}>A new month inherits the % of the month before.</span>
+        {canType && !all && <span className={f.hint}>{COMPANY_HINT}</span>}
         <span className={f.grow} />
         <button type="button" className={f.toggle} onClick={() => setHideEmpty((h) => !h)}>{hideEmpty ? 'Show empty lines' : 'Hide empty lines'}</button>
         {dirty && <span className={f.unsaved}>Unsaved changes</span>}
-        <button type="button" className={`${f.save} ${dirty ? '' : f.saveIdle}`} onClick={doSave} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>
+        {canType && <button type="button" className={`${f.save} ${dirty ? '' : f.saveIdle}`} onClick={doSave} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>}
       </div>
       {refusal && <p role="alert" className={f.alert}>{refusal.message}</p>}
       {q.data.auto && !q.data.auto.ok && <p className={f.empty}>The months could not be worked out ({q.data.auto.reason}). Only what is typed shows.</p>}
-      {months.length === 0 && <p className={f.empty}>No month yet — pick one above and press Add month.</p>}
-      {months.length > 0 && (
-        <div className={f.card}>
-          <div className={f.scroll}>
-            <table className={cols.tableClass}>
-              {cols.colgroup(months)}
-              <thead>
-                <tr>
-                  <th className={`${f.name} ${f.nameHead}`} rowSpan={2}>Account{cols.handle('acc')}</th>
-                  {months.map((m) => {
-                    const worked = horizon.has(m);
-                    const typedHere = own(grid, m) || own(sup, m) || own(drivers, m);
-                    return (
-                      <th key={m} colSpan={2} className={f.th}>
-                        <span className={f.monthHead}>
-                          <span>{monthLabel(m)}</span>
-                          {worked && (
-                            <label className={f.autoTick} title={AUTO_TITLE}>
-                              <input type="checkbox" checked={autoFill[m] !== false} onChange={(e) => setAuto(m, e.target.checked)} aria-label={`Work out ${monthLabel(m)}`} />
-                              Auto
-                            </label>
-                          )}
-                          {typedHere && (
-                            <button type="button" className={f.remove} onClick={() => removeMonth(m)} aria-label={`${worked ? 'Clear' : 'Remove'} ${monthLabel(m)}`}
-                              title={worked ? 'Clear what is typed in this month (on Save)' : 'Remove this month (on Save)'}>
-                              <X size={10} strokeWidth={2.5} aria-hidden />
-                            </button>
-                          )}
-                        </span>
-                        {cols.handle('period')}
-                      </th>
-                    );
-                  })}
-                </tr>
-                <tr>
-                  {months.map((m) => (
-                    <Fragment key={m}>
-                      <th className={f.sub}>RM</th>
-                      <th className={f.sub}>% sales</th>
-                    </Fragment>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {autoRows()}
-                {blocks.map((b) => (
-                  <Fragment key={b.key}>
-                    <tr data-row={`block:${b.key}`} className={f.blockRow}><td colSpan={colSpan} className={f.name}>{b.title}</td></tr>
-                    {visibleRows(b).map((r) => r.kind === 'category' ? (
-                      <tr key={r.id} data-row={r.id} className={f.catRow}>
-                        <td className={f.name} style={{ paddingLeft: 12 + (r.depth - 1) * 18 }}>
-                          <button type="button" onClick={() => setClosed((c) => ({ ...c, [r.id]: !c[r.id] }))} aria-label={`${closed[r.id] ? 'Open' : 'Close'} ${r.label}`} className={f.chevron}>{closed[r.id] ? '▸' : '▾'}</button>
-                          {r.label}
-                        </td>
-                        {months.map((m) => {
-                          const v = amountOf(m, r.codes);
-                          return (
-                            <Fragment key={m}>
-                              <td className={f.cell}>{fmtSenPlain(v)}</td>
-                              <td className={f.pctCell}>{pctOfSales(v, figures[m]?.salesSen ?? 0)}</td>
-                            </Fragment>
-                          );
-                        })}
-                      </tr>
-                    ) : (
-                      <Fragment key={r.id}>
-                        {accountRow(r)}
-                        {supplierRows(r)}
-                      </Fragment>
-                    ))}
-                    <TotalRow id={`total:${b.key}`} label={`TOTAL ${b.title.toUpperCase()}`} sen={(m) => blockTotal(b.key, m)} />
-                    {after(b.key)}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className={`${f.note} ${f.gridFoot}`}><span>{NOTE}</span>{cols.reset}</div>
-        </div>
-      )}
+      {months.length === 0 && <p className={f.empty}>{canType ? 'No month yet — pick one above and press Add month.' : 'No month yet.'}</p>}
+      {months.length > 0 && (waiting ? <ReportMessage tone={sq.isError ? 'error' : 'calm'}>{unsplit}</ReportMessage> : table)}
     </>
   );
 }

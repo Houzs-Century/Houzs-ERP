@@ -47,7 +47,7 @@ export function usePerfVsForecast(periods: ReadonlyArray<{ key: string | null; f
     return periods.map((p, i) => ({
       period: p.key,
       perf: all.data[i]!,
-      forecast: forecastSideOf(monthsIn(p.from, p.to), f.months, f.suppliers ?? {}, f.accounts, fair.months, replaced, d, typedOver),
+      forecast: forecastSideOf(monthsIn(p.from, p.to), f.months, f.suppliers ?? {}, f.departments ?? {}, f.accounts, fair.months, replaced, d, typedOver),
     }));
   }, [on, fc.data, fairs.data, depts.data, typed.data, all.complete, all.data, periods]);
   const lines = useMemo(() => {

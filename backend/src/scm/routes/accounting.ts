@@ -73,7 +73,7 @@ import { cashFlowForecastHandler, forecastInputsGetHandler, forecastInputsPutHan
 import { collectionReport } from './accounting-collection';
 import { merchantChargesReport } from './accounting-merchant-charges';
 import { performanceMonthsHandler, performanceReport, savePerformanceSettingsHandler } from './accounting-performance';
-import { forecastDepartmentsHandler, forecastFairsHandler, forecastFiguresHandler, forecastGetHandler, forecastPutHandler } from './accounting-forecast';
+import { forecastActualDepartmentsHandler, forecastDepartmentsHandler, forecastFairsHandler, forecastFiguresHandler, forecastGetHandler, forecastPutHandler } from './accounting-forecast';
 import { forecastTypedGetHandler, forecastTypedPutHandler } from './accounting-forecast-performance';
 import { pnlViewsReport } from './accounting-pnl-views';
 import { dashboardForecastMonthHandler, dashboardHandler } from './accounting-dashboard';
@@ -257,6 +257,7 @@ accounting.put('/forecast', forecastPutHandler);
 accounting.get('/forecast/figures', forecastFiguresHandler);
 accounting.get('/forecast/fairs', forecastFairsHandler);
 accounting.get('/forecast/departments', forecastDepartmentsHandler);
+accounting.get('/forecast/actual-departments', forecastActualDepartmentsHandler);
 accounting.get('/forecast/performance', forecastTypedGetHandler);
 accounting.put('/forecast/performance', forecastTypedPutHandler);
 /* The Financial Dashboard (owner 2026-09-21): the statements per period, beside the forecast. */

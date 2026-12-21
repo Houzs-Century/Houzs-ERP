@@ -10,16 +10,20 @@
    Finance types over that view (owner 2026-12-15) is read and saved on its own,
    a line of a month at a time (accounting-forecast-performance.ts); its sales are
    the worked-out Actual months' new orders (owner 2026-12-18), so a save there
-   refreshes the grid and what reads it. */
+   refreshes the grid and what reads it. Actual by department (owner 2026-12-21):
+   what is typed for one department is in the grid's read and write; how the
+   company's lines are split is a read of its own, the Department P&L's Actual
+   over 3 months. */
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import {
   FORECAST_MONTH_RE, nextMonth, typedOn,
-  type FairMonth, type FairStandIns, type ForecastAccount, type ForecastCell, type ForecastDepartments, type ForecastGrid, type SupplierGrid,
+  type DepartmentGrid, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastCell, type ForecastDepartments, type ForecastGrid, type SupplierGrid,
   type TypedGrid, type TypedLine,
 } from '../../shared/forecast-pnl';
+import type { DepartmentShares } from '../../shared/forecast-departments';
 import type { LayoutItem } from './report-layout';
 import type { AutoInputs, DriverGrid } from '../../shared/forecast-auto';
 
@@ -32,6 +36,7 @@ export type ForecastAuto = { ok: true; inputs: AutoInputs } | { ok: false; reaso
 export type ForecastResponse = {
   months: ForecastGrid;
   suppliers?: SupplierGrid;
+  departments?: DepartmentGrid;
   drivers?: DriverGrid;
   autoFill?: Record<string, boolean>;
   auto?: ForecastAuto;
@@ -47,8 +52,11 @@ export type ForecastFairsResponse = { from: string; to: string; sellsAtFairs: bo
 /** The Performance view's departments and 3-month averages; null for a company that does not sell at fairs. */
 export type ForecastDepartmentsResponse = { departments: ForecastDepartments | null };
 
-/** What Save sends: the whole grid, its supplier figures, its typed drivers and each month's switch. */
-export type ForecastSave = { months: ForecastGrid; suppliers: SupplierGrid; drivers: DriverGrid; autoFill: Record<string, boolean> };
+/** How Actual is split by department: the Department P&L's Actual over the last 3 whole months. */
+export type ForecastActualDepartmentsResponse = { departments: DepartmentShares };
+
+/** What Save sends: the whole grid, its supplier figures, what is typed for one department, its typed drivers and each month's switch. */
+export type ForecastSave = { months: ForecastGrid; suppliers: SupplierGrid; departments: DepartmentGrid; drivers: DriverGrid; autoFill: Record<string, boolean> };
 
 const KEY = 'forecast-pnl';
 
@@ -60,12 +68,12 @@ export const useForecast = (enabled: boolean) => useQuery({
   enabled,
 });
 
-/** PUT the whole grid: every month sent is kept as sent, with its supplier figures; every month absent is removed. */
+/** PUT the whole grid: every month sent is kept as sent, with its supplier and department figures; every month absent is removed. */
 export const useSaveForecast = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: ForecastSave) =>
-      authedFetch<{ ok: boolean; months: ForecastGrid; suppliers: SupplierGrid; drivers: DriverGrid; autoFill: Record<string, boolean>; removed: string[] }>('/accounting/forecast', { method: 'PUT', body: JSON.stringify(body) }),
+      authedFetch<ForecastSave & { ok: boolean; removed: string[] }>('/accounting/forecast', { method: 'PUT', body: JSON.stringify(body) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [KEY] });
       void qc.invalidateQueries({ queryKey: ['finance-dashboard'] });
@@ -91,6 +99,16 @@ export const useForecastFairs = (from: string, to: string, enabled: boolean) => 
 export const useForecastDepartments = (enabled: boolean) => useQuery({
   queryKey: ['forecast-pnl-departments'],
   queryFn: () => authedFetch<ForecastDepartmentsResponse>('/accounting/forecast/departments'),
+  enabled,
+  staleTime: 5 * 60_000,
+  retry: retryUnlessClientError,
+});
+
+/** How Actual is split by department (GET /accounting/forecast/actual-departments), for either company, read while Actual
+    is open. Not under the grid's key: a save does not change it. */
+export const useForecastActualDepartments = (enabled: boolean) => useQuery({
+  queryKey: ['forecast-pnl-actual-departments'],
+  queryFn: () => authedFetch<ForecastActualDepartmentsResponse>('/accounting/forecast/actual-departments'),
   enabled,
   staleTime: 5 * 60_000,
   retry: retryUnlessClientError,

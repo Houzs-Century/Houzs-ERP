@@ -23,8 +23,8 @@
 
 import {
   FAIR_LINES, fairLineOfGroup, nextMonth,
-  type FairLineDef, type FairLineKey, type FairMonth, type FairStandIn, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type ForecastDepartments,
-  type ForecastGrid, type ForecastTotals, type SupplierGrid, type TypedGrid,
+  type DepartmentGrid, type FairLineDef, type FairLineKey, type FairMonth, type FairStandIn, type FairStandIns, type ForecastAccount, type ForecastBlockKey,
+  type ForecastDepartments, type ForecastGrid, type ForecastTotals, type SupplierGrid, type TypedGrid,
 } from '../../vendor/shared/forecast-pnl';
 import type { AllTotals, DepartmentsAll, DeptNode } from '../../vendor/scm/lib/department-queries';
 import type { MonthlyCell, MonthlyLine } from '../../vendor/scm/lib/report-monthly';
@@ -61,14 +61,14 @@ const NO_TOTALS: ForecastTotals = {
 /** The Forecast Performance of a period's months; null when none of them has a fair starting,
     a month on the grid or a figure typed over the view — no forecast. */
 export function forecastSideOf(
-  months: readonly string[], grid: ForecastGrid, sup: SupplierGrid, accounts: ForecastAccount[], fairs: readonly FairMonth[], replaced: ReadonlySet<string>,
-  depts: ForecastDepartments, typed: TypedGrid,
+  months: readonly string[], grid: ForecastGrid, sup: SupplierGrid, own: DepartmentGrid, accounts: ForecastAccount[], fairs: readonly FairMonth[],
+  replaced: ReadonlySet<string>, depts: ForecastDepartments, typed: TypedGrid,
 ): ForecastSide | null {
   const withFair = new Set(fairs.filter((m) => m.events > 0).map((m) => m.month));
   const counted = months.filter((m) => m in grid || m in typed || withFair.has(m));
   if (counted.length === 0) return null;
   const out: ForecastSide = { fairs: {}, lines: {}, figures: {}, totals: { ...NO_TOTALS } };
-  for (const { total: f } of Object.values(departmentMonths(counted, grid, sup, accounts, fairs, replaced, depts, typed))) {
+  for (const { total: f } of Object.values(departmentMonths(counted, grid, sup, own, accounts, fairs, replaced, depts, typed))) {
     for (const x of f.fairs) if (x.amountSen !== 0) out.fairs[x.key] = (out.fairs[x.key] ?? 0) + x.amountSen;
     for (const l of f.lines) if (l.amountSen !== 0) out.lines[l.code] = (out.lines[l.code] ?? 0) + l.amountSen;
     for (const x of f.figures) out.figures[x.id] = { label: x.label, block: x.block, sen: (out.figures[x.id]?.sen ?? 0) + x.amountSen };

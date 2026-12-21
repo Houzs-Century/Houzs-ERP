@@ -13,6 +13,7 @@ import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { ORDERS_WITH_PAID, cashFlowForecastHandler, clearCashFlowForecastCache, forecastInputsGetHandler, forecastInputsPutHandler, tfGetHandler, tfPutHandler, balanceSheetForecastHandler, type BsForecastPayload, type CashFlowForecastPayload, type ForecastInputsPayload, type TfPayload } from '../src/scm/routes/accounting-cashflow-forecast';
+import { clearAutoCache } from '../src/scm/lib/forecast-auto';
 import type { LaidNode } from '../src/acc/report-layout';
 
 const CO = 1;
@@ -578,4 +579,37 @@ describe('the Orders & bills column', () => {
     expect(dec!.liabilities.find((l) => l.code === '460-0009')?.amountSen).toBe(900_000);
     expect(nov!.assets.find((l) => (l as { key?: string }).key === 'FC-CASH')).toMatchObject({ name: 'Forecast cash in / out (since the start)' });
   });
+});
+
+/* A figure typed on a department's page of the Forecast P&L (owner 2026-12-21: 「然后actual P&L 也要有department P&L」)
+   is the company's money too: the Cash Flow forecast and the Forecast Balance Sheet read the same as if the company's
+   lines had been typed at what the departments add up to. Made-up figures. */
+describe('a figure typed for one department on the Forecast P&L', () => {
+  const PLAN = { departments: ['exhibition', 'operation', 'logistics', 'ga'], selling: 'exhibition', folds: { showroom: 'ga' } };
+  const with_ = (month: string, over: (lines: Record<string, unknown>) => Row) => ({
+    acc_department_settings: [{ company_id: CO, plan: PLAN }],
+    acc_forecast_pnl: FORECAST.map((r) => (r.company_id === CO && r.month === month ? { ...r, ...over(r.lines as Record<string, unknown>) } : { ...r })),
+  });
+  /* The rent was typed at 5,000.00 with no department of its own yet; G&A types 2,000.00 beside it. The sales are the
+     Exhibition's, typed again there at 60,000.00 in place of the 80,000.00. */
+  const cases: Array<[string, Record<string, Row[]>, Record<string, Row[]>]> = [
+    ['an expense', with_('2026-11', () => ({ departments: { '900-R001': { ga: { amtSen: 200_000 } } } })), with_('2026-11', (l) => ({ lines: { ...l, '900-R001': { amtSen: 700_000 } } }))],
+    ['the sales', with_('2026-12', () => ({ departments: { '500-0003': { exhibition: { amtSen: 6_000_000 } } } })), with_('2026-12', (l) => ({ lines: { ...l, '500-0003': { amtSen: 6_000_000 } } }))],
+  ];
+  const read = async (extra: Record<string, Row[]>) => {
+    clearCashFlowForecastCache();
+    clearAutoCache();
+    const { app } = harness(undefined, [], extra);
+    const bs = await app.request('/accounting/reports/balance-sheet-forecast');
+    expect(bs.status, await bs.clone().text()).toBe(200);
+    return { cash: (await get(app, 'from=2026-11&to=2026-12')).months, sheet: ((await bs.json()) as BsForecastPayload).months };
+  };
+
+  for (const [what, typed, asCompany] of cases) {
+    test(`${what}: the money and the month-ends are the company's own, as if typed on All departments`, async () => {
+      const got = await read(typed);
+      expect(got).toEqual(await read(asCompany));
+      expect(got).not.toEqual(await read({}));
+    });
+  }
 });

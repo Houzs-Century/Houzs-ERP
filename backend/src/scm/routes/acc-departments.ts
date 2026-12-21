@@ -55,7 +55,7 @@ import { commissionLabel, monthWord } from '../../acc/performance-pnl';
 import { RELEASE_SOURCE, isRelease, loadPrepaidLines, type PrepaidLedgerLine } from '../../acc/commission-bills';
 import { resolveRoles } from '../../acc/rules';
 import type { LayoutItem } from '../../acc/report-layout';
-import { buildPnl, dbSources, estimatesOn, estimateTeamOf, pnlStockLines, type PnlReport } from './accounting-reports';
+import { buildPnl, dbSources, estimatesOn, estimateTeamOf, pnlStockLines, type PnlReport, type ReportSources } from './accounting-reports';
 import { copiedMonthOf, estimateLines, estimatesByAccount, isEstimateLine, lastDayOf, monthsShownIn, type Estimate } from '../../acc/expense-estimates';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { releaseSourceOf } from './acc-commission-estimate';
@@ -73,13 +73,14 @@ import {
   PNL_BLOCKS, addUpParts, bookedSalesExService, buildDeptView, buildOperationPnl, deptLines, gaTeamOf, gaTeams, operationRows, orderFigureId, splitEstimates,
   splitPnlLineParts, splitPnlLines, unassignedOf,
   type DeptLines, type DeptLinesInput, type DeptMerchandise, type DeptMonthSplit, type DeptOrders, type GaTeams, type LogisticsMonthIn,
-  type OperationPnl, type Placer,
+  type OperationPnl, type Placer, type PnlBlock,
 } from '../lib/department-pnl';
 import {
   OTHERS, addCharges, buildShowroomsView, parseShowroomAccounts, sellsInShowrooms, shareCharges, splitOfUnit, withExhibition,
 } from '../lib/department-showrooms';
 import { loadPlacer, loadShowroomsOf, type Showrooms } from '../lib/department-showrooms-load';
 import { defaultSectionFor } from '../lib/account-sections';
+import { STOCK_BUCKETS, type StockBucket } from '../lib/stock-bucket';
 import { betweenRows, partColumn, planColumns, type BetweenRow, type DeptColumn } from '../lib/department-columns';
 import { buildAllView, type RangeStock } from '../lib/department-all';
 import {
@@ -208,6 +209,10 @@ const chargesFor = (setup: Setup, basis: DeptBasis, months: readonly string[], s
       ? new Map((perf ?? []).map((m) => [m.month, m.salesExServiceSen] as const))
       : bookedSalesExService(split ?? [], setup.service, setup.plan.selling),
   });
+const ratedRows = (setup: Setup, basis: DeptBasis): BetweenRow[] => betweenRows({
+  charges: chargesOf({ months: ['nominal'], base: new Map([['nominal', 10_000]]), rates: ratesOf(setup), payees: payeesOf(setup), basis }),
+  rates: ratesOf(setup), selling: setup.plan.selling, trips: null,
+});
 const baseMap = (charges: readonly MonthCharges[]): Map<string, number> => new Map(charges.map((m) => [m.month, m.baseSen] as const));
 const movedOf = (setup: Setup): ReadonlySet<string> => new Set(hasSetupDismantle(setup) ? setup.chargeAccounts.setupDismantle : []);
 /** In Performance, merchandise at its rate in place of the terminal charges (「merchant charge … 以percentage算」). */
@@ -365,9 +370,8 @@ async function boothLines(sb: any, companyId: number, booth: BoothSetupRead | nu
 
 type SplitRead = { ok: true; split: DeptMonthSplit[]; legs: Leg[]; place: Placer<Leg> | null; booth: DeptBoothSetup | null; closingProvisional: boolean };
 async function splitMonths(
-  sb: any, companyId: number, ids: number[], setup: Setup, r: Range, est: Est, leaveOut: ReadonlySet<string>, booth: BoothSetupRead | null, at: Showrooms | null,
+  sb: any, companyId: number, src: ReportSources, setup: Setup, r: Range, est: Est, leaveOut: ReadonlySet<string>, booth: BoothSetupRead | null, at: Showrooms | null,
 ): Promise<SplitRead | Failed> {
-  const src = dbSources(sb, companyId, ids, null);
   const { byCode, mixed } = chartOf(setup.chart);
   const codes = [...new Set([...mixed, ...otherIncomeCodes(setup), ...(booth?.accounts ?? []), ...(at ? placedCodes(setup) : [])])];
   const legsRes = await readLegs(sb, companyId, codes, r.from, r.to);
@@ -567,7 +571,7 @@ async function readColumns(
   if (!fairs.ok) return { ok: false, res: fail(c, fairs.what, fairs.reason) };
   const est = estimatesOff(estR.est, onFairs);
   const [split, perf, reb, tr] = await Promise.all([
-    splitMonths(sb, companyId, ids, setup, r, est, credits.jes, fairs.booth, want.showrooms),
+    splitMonths(sb, companyId, dbSources(sb, companyId, ids, null), setup, r, est, credits.jes, fairs.booth, want.showrooms),
     basis === 'performance' ? performanceOf(sb, companyId, ids, r, want.showrooms) : Promise.resolve(null),
     want.rebates && wantsRebates(setup, setup.plan.selling, basis) ? rebatesOf(sb, companyId, setup, r) : Promise.resolve(null),
     want.trips ? tripsOf(c, companyId, setup, r) : Promise.resolve(null),
@@ -753,18 +757,71 @@ export async function performanceColumnsOver(c: any, companyId: number, from: st
   });
   const none = deptLines(linesInput(ctx, 'none', null, null));
   if (hasLines(none)) columns.push({ key: 'none', label: columnLabel('none'), lines: none, skip: new Set(), commission: null, merchandise: null });
-  const nominal = chargesOf({ months: ['nominal'], base: new Map([['nominal', 10_000]]), rates: ratesOf(setup), payees: payeesOf(setup), basis: 'performance' });
   const { byCode } = chartOf(setup.chart);
   const moved = movedOf(setup);
   return {
     ok: true,
     read: {
       months: r.months, selling: setup.plan.selling, setupDismantle: hasSetupDismantle(setup), columns, between: ctx.between,
-      rated: betweenRows({ charges: nominal, rates: ratesOf(setup), selling: setup.plan.selling, trips: null }),
+      rated: ratedRows(setup, 'performance'),
       homeOf: (code) => (moved.has(code) ? 'setupDismantle' : deptOfAccount(byCode.get(code), setup.plan) ?? 'none'),
       labels: [...keys, 'none' as const].map((key) => ({ key, label: columnLabel(key) })),
     },
   };
+}
+
+/** The Department P&L's Actual over whole months as All reads it, for the Forecast P&L's Actual by department (owner
+    2026-12-21, scm/shared/forecast-departments.ts): every column's own lines in All's order ('none' among them), the
+    rates of the charges between departments at a nominal base, each account's own column, the columns' labels and the
+    service's sales accounts. The stock counts read as nothing: they are the selling department's whole, and each is a
+    replay of every movement. */
+export type ActualColumns = {
+  months: string[];
+  selling: DeptKey;
+  columns: Array<{ key: DeptColumn; lines: DeptLines }>;
+  rated: BetweenRow[];
+  homeOf: (code: string, block: PnlBlock) => DeptColumn;
+  labels: Array<{ key: DeptColumn; label: string }>;
+  service: string[];
+};
+export async function actualColumnsOver(sb: any, companyId: number, from: string, to: string): Promise<{ ok: true; read: ActualColumns } | { ok: false; reason: string }> {
+  const setup = await loadSetup(sb, companyId);
+  if (!setup.ok) return { ok: false, reason: `${setup.what}: ${setup.reason}` };
+  const r: Range = { from, to, months: monthsBetween(from, to) };
+  const est = await estimatesOf(sb, companyId, [companyId], setup, r, null);
+  if (!est.ok) return { ok: false, reason: `${est.what}: ${est.reason}` };
+  const src: ReportSources = {
+    ...dbSources(sb, companyId, [companyId], null),
+    stockByBucket: async () => ({ ok: true, buckets: Object.fromEntries(STOCK_BUCKETS.map((b) => [b, 0])) as Record<StockBucket, number>, totalSen: 0 }),
+  };
+  const split = await splitMonths(sb, companyId, src, setup, r, est.est, new Set(), null, null);
+  if (!split.ok) return { ok: false, reason: `${split.what}: ${split.reason}` };
+  const ctx: Ctx = {
+    setup, basis: 'actual', r, split: split.split, legs: split.legs, perf: null, charges: [], between: [], rebates: null, booth: null, est: est.est, placed: null,
+  };
+  const keys: DeptColumn[] = [...columnsOf(setup, null), 'none'];
+  const { byCode } = chartOf(setup.chart);
+  const moved = movedOf(setup);
+  return {
+    ok: true,
+    read: {
+      months: r.months, selling: setup.plan.selling, columns: keys.map((key) => ({ key, lines: deptLines(linesInput(ctx, key, null, null)) })),
+      rated: ratedRows(setup, 'actual'),
+      homeOf: (code, block) => (block === 'expenses' && moved.has(code) ? 'setupDismantle'
+        : deptOfAccount(byCode.get(code), setup.plan) ?? resolveDept(PNL_BLOCKS.find((b) => b.block === block)!.fallback, setup.plan)),
+      labels: keys.map((key) => ({ key, label: columnLabel(key) })),
+      service: [...setup.service].sort(),
+    },
+  };
+}
+
+/** The in-house setup and dismantle trips Setup & dismantle pays Logistics for, month by month: the one charge between
+    departments with no rate. */
+export async function tripChargesOver(c: any, companyId: number, from: string, to: string): Promise<{ ok: true; rows: BetweenRow[] } | { ok: false; res: Response }> {
+  const setup = await loadSetup(c.get('supabase'), companyId);
+  if (!setup.ok) return { ok: false, res: fail(c, setup.what, setup.reason) };
+  const read = await tripsOf(c, companyId, setup, { from, to, months: monthsBetween(from, to) });
+  return read.ok ? { ok: true, rows: betweenRows({ charges: [], rates: ratesOf(setup), selling: setup.plan.selling, trips: read.trips.months }) } : read;
 }
 
 /** What the Forecast's Performance view may be typed for: the columns, the selling one, the one the
