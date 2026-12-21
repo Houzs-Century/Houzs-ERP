@@ -10,6 +10,10 @@
    override already wins in derivePlanningState, and Delivered still beats it.
    Leaving is manual only: "Back to Pending Delivery" clears the stamp.
 
+   Only an order whose customer was contacted is stamped (owner 2026-12-15,
+   HC-0295; `contactedForPendingSchedule`). An order nobody has messaged and with
+   no confirmed date follows its live stock, in and out of Pending Schedule.
+
    The write never holds a board read: it runs after the response, and only on a
    request without a band (counts_only, the whole board, a ?docs row refresh). The
    five band reads of one board open used to each run it inside the GET, where an
@@ -17,12 +21,17 @@
    returns still show the stamp, so the output is the same. */
 import type { Context } from 'hono';
 import { scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
+import { contactedForPendingSchedule } from './contacted-orders';
 
 export function docsEnteringPendingSchedule(
-  rows: Array<{ row_type: string; so_doc_no: string; delivery_state: string; delivery_state_override: string | null }>,
+  rows: Array<{
+    row_type: string; so_doc_no: string; delivery_state: string; delivery_state_override: string | null;
+    delivery_message_status: string | null; amended_delivery_date: string | null;
+  }>,
 ): string[] {
   return rows
     .filter((o) => o.row_type === 'so' && o.delivery_state === 'PENDING_SCHEDULE' && o.delivery_state_override == null)
+    .filter((o) => contactedForPendingSchedule(o.delivery_message_status, o.amended_delivery_date))
     .map((o) => o.so_doc_no);
 }
 
