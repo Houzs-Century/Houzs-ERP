@@ -26,7 +26,7 @@ function Rows({ title, rows, style }: { title: string; rows: Array<{ key: string
       {shown.map((r) => (
         <span key={r.key} style={row}><span>{r.label}</span><span style={{ fontFamily: 'var(--font-mono)' }}>{r.value}</span></span>
       ))}
-      {rows.length > shown.length && <span style={{ ...row, ...muted }}>{rows.length - shown.length} more lines</span>}
+      {rows.length > shown.length && <span style={{ ...row, ...muted }}>{rows.length - shown.length} more {rows.length - shown.length === 1 ? 'line' : 'lines'}</span>}
     </span>
   );
 }
@@ -90,6 +90,10 @@ export function useAdjustmentCancelFlows(doc: StockAdjustmentDoc | undefined, wa
       });
     } catch (err) {
       failed('This adjustment can\'t be cancelled')(err);
+      return;
+    }
+    if (preview.refusal) {
+      void notify({ title: 'This adjustment can\'t be cancelled', body: `${preview.refusal} Nothing was changed.`, tone: 'error' });
       return;
     }
     const reason = await prompt({

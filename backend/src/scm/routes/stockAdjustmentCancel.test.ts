@@ -129,6 +129,14 @@ describe('stock adjustment cancel (HC-0294)', () => {
     expect(body.moves).toEqual([{ itemCode: 'SKU-W', batchNo: null, qty: 2 }, { itemCode: 'SKU-F', batchNo: SA, qty: -5 }]);
     expect(body.soLosing).toEqual([{ soDocNo: 'HC-SO-2612-014', itemCode: 'SKU-F', qty: 2 }]);
   });
+
+  it('says up front when the cancel would be refused, before staff type a reason', async () => {
+    sb = makeSb({ fLeft: 1 });
+    const body = await (await call('GET', '/sa-1/cancel-preview')).json() as { refusal: string | null };
+    expect(body.refusal).toContain(SA);
+    sb = makeSb();
+    expect((await (await call('GET', '/sa-1/cancel-preview')).json() as { refusal: string | null }).refusal).toBeNull();
+  });
 });
 
 describe('stock adjustment reopen (HC-0294)', () => {

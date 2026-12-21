@@ -218,6 +218,7 @@ export type AdjustmentCancelPreview = {
   warehouse: string;
   moves: Array<{ itemCode: string; batchNo: string | null; qty: number }>;
   soLosing: Array<{ soDocNo: string; itemCode: string; qty: number }>;
+  refusal: string | null;
 };
 
 export function useAdjustmentCancelPreview(id: string | null) {

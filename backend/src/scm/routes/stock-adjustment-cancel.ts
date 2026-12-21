@@ -92,7 +92,11 @@ export async function cancelPreviewHandler(c: Ctx) {
   const rows = adjustmentUndoRows(moves);
   const held = await heldSoLines(c, h.head.warehouse_id, rows);
   if (held instanceof Error) return c.json({ error: 'load_failed', reason: held.message }, 500);
-  return c.json({ warehouse: await warehouseName(c, h.head.warehouse_id), moves: undoSummary(rows), soLosing: soLinesLosingStock(rows, held) });
+  const negative = h.head.status === 'CANCELLED' ? null : await reverseWouldGoNegative(scmDb(c).unscoped(
+    'library hand-off: reverseWouldGoNegative filters every read by the companyId passed beside it',
+  ), { sourceDocTypes: ['ADJUSTMENT'], docId: id, docNo: h.head.adjustment_no, companyId: co.companyId });
+  const refusal = negative ? String((negative.body as { message?: string }).message ?? 'This adjustment cannot be cancelled now.') : null;
+  return c.json({ warehouse: await warehouseName(c, h.head.warehouse_id), moves: undoSummary(rows), soLosing: soLinesLosingStock(rows, held), refusal });
 }
 
 /** POST /inventory/adjustments/:id/cancel: every unit goes back exactly where it came from; the document stays on record as CANCELLED. */
@@ -126,7 +130,7 @@ export async function cancelAdjustmentHandler(c: Ctx) {
   const performedBy = await performerStaffId(c);
   const now = new Date().toISOString();
   const { data: won, error: wonErr } = await db.from('stock_adjustments', companyScope(c))
-    .update({ status: 'CANCELLED', cancelled_at: now, cancelled_by: performedBy, cancel_reason: r.reason, updated_at: now })
+    .update({ status: 'CANCELLED', cancelled_at: now, cancelled_by: performedBy, cancel_reason: r.reason })
     .eq('id', id).eq('status', 'POSTED').select('id').maybeSingle();
   if (wonErr) return c.json({ error: 'cancel_failed', reason: wonErr.message }, 500);
   if (!won) return c.json({ error: 'cancel_conflict', message: 'Someone else changed this adjustment just now. Open it again and check its status.' }, 409);
@@ -221,7 +225,7 @@ export async function reopenAdjustmentHandler(c: Ctx) {
 
   const performedBy = await performerStaffId(c);
   const claim = db.from('stock_adjustments', companyScope(c))
-    .update({ status: 'POSTED', cancelled_at: null, cancelled_by: null, cancel_reason: null, updated_at: new Date().toISOString() })
+    .update({ status: 'POSTED', cancelled_at: null, cancelled_by: null, cancel_reason: null })
     .eq('id', id).eq('status', 'CANCELLED');
   const { data: won, error: wonErr } = await (head.cancelled_at ? claim.eq('cancelled_at', head.cancelled_at) : claim.is('cancelled_at', null))
     .select('id').maybeSingle();
