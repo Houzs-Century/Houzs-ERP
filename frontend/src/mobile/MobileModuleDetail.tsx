@@ -20,6 +20,7 @@ import { CommittedBatchRowMobile, PairedSoRowsMobile, SourcePosRowMobile, Substi
 import { MobileRelationshipMap } from "./MobileRelationshipMap";
 import { piPoNumbers } from "../vendor/scm/lib/pi-header-pos";
 import { MobileLineRemark } from "./MobileLineRemark";
+import { doHeaderRemarks, doLineScreenText } from "../../../shared/src/lib/do-line-facts";
 import { useGrnZeroCostRemedy } from "./MobileGrnZeroCost"; import { MobileGrnLineRack } from "./MobileGrnLineRack";
 import { MobileTransferLineRack } from "./MobileTransferLineRack";
 import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
@@ -328,6 +329,7 @@ const DOC_MODULES: Record<string, DocMap> = {
       ["Ref No.", firstOf(h.ref, h.po_doc_no)],
       ["Salesperson", firstOf(h.agent)],
     ],
+    notice: (h) => doHeaderRemarks(h).join("\n") || null,
     /* Owner 2026-07-17: Cost + Margin stat tiles removed from the mobile DO
        document view for EVERYONE (desktop parity — the DO detail Totals·Margin
        card was removed too). Costing moves to the separate Finance module. */
@@ -337,6 +339,7 @@ const DOC_MODULES: Record<string, DocMap> = {
     line: (it) => ({
       name: lineIdentity({ code: it.item_code, description: it.description }).primary,
       sub: join(it.warehouse_code, dmy(it.line_delivery_date) !== "—" ? dmy(it.line_delivery_date) : ""),
+      remark: doLineScreenText(it),
       qty: it.qty,
       unitSen: it.unit_price_sen,
       amountSen: it.line_total_sen,
@@ -1420,6 +1423,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
                   fontWeight: 600,
                   lineHeight: 1.45,
                   marginBottom: 13,
+                  whiteSpace: "pre-wrap",
                 }}>
                   {notice}
                 </div>

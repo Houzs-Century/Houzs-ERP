@@ -106,6 +106,7 @@ Desktop / mobile parity
 - Mutations that move SO remaining call `releaseSoSideQueries`; status changes also invalidate `['inventory']`; the DO payments query key is never persisted to localStorage.
 
 Forms and display
+- Printed, desktop and phone DO show the customer's Ref No. (both companies, owner 2026-12-21), each line's SO remark and DO note, the header `note` and `notes`, and, while the goods name no source yet, the supplier PO of the line's SO line as `PO:` under the description, never as Source (`shared/src/lib/do-line-facts.ts`; read at print time from the SO, not stored on the DO).
 - The DO letterhead (owner-approved, PR #6305) is the header of EVERY printed document, both companies: `shared/src/vendor/scm/lib/doc-letterhead.ts` `drawDocLetterhead`, reached through `drawHeader` (title, `docNo` or null, right-hand lines). The company name stays on one line (shrinks, never wraps); a long title wraps. A new PDF generator must use it (`doc-letterhead.test.ts` lists every generator). Exempt: the packing list (own multi-company head), photo sheets, rack labels.
 - A DO opened from an SO takes its DO date, customer delivery date and every line date from the SO's `customer_delivery_date` (today when blank), plus branding; `/from-sos` does the same server-side. A blank DO opens on today.
 - Changing the header customer delivery date moves every line not overridden (`cascadeLineDeliveryDate`), on the desktop form and the phone header edit.
