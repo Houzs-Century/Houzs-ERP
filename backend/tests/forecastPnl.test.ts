@@ -8,7 +8,7 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
-import { billedAccountsBySupplier, forecastFiguresHandler, forecastGetHandler, forecastPutHandler, recentFrom } from '../src/scm/routes/accounting-forecast';
+import { billedBySupplier, forecastFiguresHandler, forecastGetHandler, forecastPutHandler, recentFrom, supplierPurchases } from '../src/scm/routes/accounting-forecast';
 import { FORECAST_BLOCKS } from '../src/scm/shared/forecast-pnl';
 import { REPORT_BLOCKS } from '../src/acc/report-layout';
 
@@ -253,7 +253,9 @@ describe('GET /accounting/forecast/figures', () => {
    figures round-trip beside the lines; only the active company's suppliers
    (or Other) are taken; a page that sends no suppliers keeps the stored ones;
    the figures door reads a split line as the sum of its suppliers; each
-   supplier comes with the purchase accounts its bills landed on lately.
+   supplier comes with the purchase accounts its bills landed on lately, and
+   (owner 2026-12-21, 「要，自动填」) what was bought from it over the 3 whole
+   months before this one, by which the line is shared out to them.
    Made-up suppliers and figures. */
 describe('a purchase account split by supplier', () => {
   const SUPPLIERS: Row[] = [
@@ -277,6 +279,8 @@ describe('a purchase account split by supplier', () => {
     ...bill('PI-3', '2026-11-03', 'PI', '601-0003', '400-C001', 300_000, { reversed: true }),    // a reversed bill counts nowhere
     ...bill('PI-0', '2026-07-31', 'PI', '601-0003', '400-C001', 100_000),                         // before the window
     ...bill('PI-9', '2026-10-05', 'PI', '601-0003', '400-X001', 100_000, { company_id: 1 }),      // another company's bill
+    ...bill('PI-10', '2026-11-05', 'PI', '601-0003', '400-A001', 9_000_000),                      // this month's, not a whole month yet: a supplier of the line, no weight in its parts
+    ...bill('PI-11', '2026-10-20', 'PI', '601-0003', '400-C001', 40_000),                         // an inactive supplier's: nothing more is forecast to be bought from it
   ];
   const world = (rows: Row[] = []) => harness(undefined, rows, [], { suppliers: SUPPLIERS, v_gl_entries: LEDGER });
 
@@ -289,30 +293,44 @@ describe('a purchase account split by supplier', () => {
       suppliers: Record<string, unknown>;
       accounts: Array<{ code: string; purchase?: boolean }>;
       supplierList: Array<{ id: string; code: string; name: string; active: boolean; recent: string[] }>;
+      purchases: unknown;
     };
     expect(b.accounts.filter((a) => a.purchase).map((a) => a.code)).toEqual(['601-0003']);
     expect(b.suppliers).toEqual({});
     expect(b.supplierList).toEqual([
       { id: 'sup-a', code: '400-A001', name: 'Alpha Trading', active: true, recent: ['601-0003'] },
       { id: 'sup-b', code: '400-B001', name: 'beta Supplies', active: true, recent: ['601-0003'] },
-      { id: 'sup-c', code: '400-C001', name: 'Gamma Works', active: false, recent: [] },
+      { id: 'sup-c', code: '400-C001', name: 'Gamma Works', active: false, recent: ['601-0003'] },
     ]);
+    expect(b.purchases).toEqual({ months: ['2026-08', '2026-09', '2026-10'], lines: { '601-0003': { 'sup-a': { '2026-10': 500_000 }, 'sup-b': { '2026-08': 80_000 } } } });
   });
 
-  test('the window starts on the first day of the month three months back; a bill nets per supplier and account', () => {
+  test('the window starts on the first day of the month three months back; a bill nets per supplier, account and month', () => {
     expect(recentFrom('2026-11-24')).toBe('2026-08-01');
     expect(recentFrom('2026-02-10')).toBe('2025-11-01');
     expect(recentFrom('2026-03-01')).toBe('2025-12-01');
-    const billed = billedAccountsBySupplier([
-      { je_no: 'J1', account_code: '601-0003', debit_sen: 100, credit_sen: 0, party_type: null, party_code: null, posted: true },
-      { je_no: 'J1', account_code: '400-0000', debit_sen: 0, credit_sen: 100, party_type: 'SUPPLIER', party_code: 'S1', posted: true },
-      { je_no: 'J2', account_code: '601-0001', debit_sen: 0, credit_sen: 40, party_type: null, party_code: null, posted: true },     // a bill that nets to a credit is not a purchase
-      { je_no: 'J2', account_code: '400-0000', debit_sen: 40, credit_sen: 0, party_type: 'SUPPLIER', party_code: 'S1', posted: true },
-      { je_no: 'J3', account_code: '601-0001', debit_sen: 70, credit_sen: 0, party_type: null, party_code: null, posted: true },     // no supplier on the journal: nobody's
-      { je_no: 'J4', account_code: '601-0001', debit_sen: 90, credit_sen: 0, party_type: null, party_code: null, posted: false },    // a draft is not in the books
-      { je_no: 'J4', account_code: '400-0000', debit_sen: 0, credit_sen: 90, party_type: 'SUPPLIER', party_code: 'S2', posted: false },
-    ], new Set(['601-0003', '601-0001']));
-    expect([...billed].map(([s, codes]) => [s, [...codes]])).toEqual([['S1', ['601-0003']]]);
+    const day = { entry_date: '2026-10-05', party_type: null, party_code: null, posted: true };
+    const by = (code: string) => ({ party_type: 'SUPPLIER', party_code: code });
+    const rows = [
+      { ...day, je_no: 'J1', account_code: '601-0003', debit_sen: 100, credit_sen: 0 },
+      { ...day, je_no: 'J1', account_code: '400-0000', debit_sen: 0, credit_sen: 100, ...by('S1') },
+      { ...day, je_no: 'J2', account_code: '601-0001', debit_sen: 0, credit_sen: 40 },     // a bill that nets to a credit is not a purchase
+      { ...day, je_no: 'J2', account_code: '400-0000', debit_sen: 40, credit_sen: 0, ...by('S1') },
+      { ...day, je_no: 'J3', account_code: '601-0001', debit_sen: 70, credit_sen: 0 },     // no supplier on the journal: nobody's
+      { ...day, je_no: 'J4', account_code: '601-0001', debit_sen: 90, credit_sen: 0, posted: false },    // a draft is not in the books
+      { ...day, je_no: 'J4', account_code: '400-0000', debit_sen: 0, credit_sen: 90, ...by('S2'), posted: false },
+      { ...day, je_no: 'J5', entry_date: '2026-09-30', account_code: '601-0003', debit_sen: 0, credit_sen: 30 },    // a credit note in another month
+      { ...day, je_no: 'J5', entry_date: '2026-09-30', account_code: '400-0000', debit_sen: 30, credit_sen: 0, ...by('S1') },
+    ];
+    const codes = new Set(['601-0003', '601-0001']);
+    expect([...billedBySupplier(rows, codes)].map(([s, on]) => [s, [...on]])).toEqual([['S1', [['601-0003', { '2026-10': 100, '2026-09': -30 }]]]]);
+
+    const master = [{ id: 'one', code: 'S1', name: 'One', status: 'ACTIVE', payment_terms: null }];
+    const accounts = [{ code: '601-0003', name: 'PURCHASE OF SOFA', section: 'COST OF GOODS SOLD', type: 'EXPENSE', purchase: true }];
+    expect(supplierPurchases(master, rows, accounts, ['2026-09', '2026-10'])).toEqual({ months: ['2026-09', '2026-10'], lines: { '601-0003': { one: { '2026-10': 100, '2026-09': -30 } } } });
+    /* Over September alone it gave back more than it sold: no part. */
+    expect(supplierPurchases(master, rows, accounts, ['2026-09']).lines).toEqual({});
+    expect(supplierPurchases([{ ...master[0]!, status: 'INACTIVE' }], rows, accounts, ['2026-09', '2026-10']).lines).toEqual({});
   });
 
   test('PUT stores the supplier figures beside the lines; GET and the figures read them back; the split line is the sum of its suppliers', async () => {
@@ -330,15 +348,20 @@ describe('a purchase account split by supplier', () => {
     expect(read.suppliers).toEqual(SUP);
     expect(read.months).toEqual({ '2026-10': OCT, '2026-11': NOV });
 
-    const fig = await (await app.request('/accounting/forecast/figures?from=2026-10&to=2026-11')).json() as { months: Array<{ month: string; lines: Array<{ code: string; amountSen: number; keyed: string; bySupplier: Array<{ supplierId: string; amountSen: number }> }>; totals: { costOfSalesSen: number; grossProfitSen: number } }> };
+    const fig = await (await app.request('/accounting/forecast/figures?from=2026-10&to=2026-11')).json() as { months: Array<{ month: string; lines: Array<{ code: string; amountSen: number; keyed: string; bySupplier: Array<{ supplierId: string; amountSen: number; keyed: string }> }>; totals: { costOfSalesSen: number; grossProfitSen: number } }> };
     const oct = fig.months[0]!;
-    /* Sales 100,000.00: Alpha 30,000.00 + Gamma 10% = 10,000.00 + Other 2,000.00 = 42,000.00, not the account's own 55,000.00. */
-    expect(oct.lines.find((l) => l.code === '601-0003')).toMatchObject({ amountSen: 4_200_000, keyed: 'suppliers' });
-    expect(oct.lines.find((l) => l.code === '601-0003')!.bySupplier.map((x) => [x.supplierId, x.amountSen])).toEqual([['sup-a', 3_000_000], ['sup-c', 1_000_000], ['other', 200_000]]);
-    expect(oct.totals.costOfSalesSen).toBe(4_200_000 + 100_000);
-    expect(oct.totals.grossProfitSen).toBe(10_000_000 - 4_300_000);
-    /* November has no supplier figure: its own 55% stands. */
-    expect(fig.months[1]!.lines.find((l) => l.code === '601-0003')).toMatchObject({ amountSen: 4_950_000, keyed: 'percent' });
+    /* Sales 100,000.00, the account's own 55% 55,000.00: Alpha typed 30,000.00, Gamma 10% = 10,000.00, Other 2,000.00; beta, not typed, keeps its part,
+       80,000 of the 580,000 bought of both over the 3 months: 7,586.21. */
+    expect(oct.lines.find((l) => l.code === '601-0003')).toMatchObject({ amountSen: 4_958_621, keyed: 'suppliers' });
+    expect(oct.lines.find((l) => l.code === '601-0003')!.bySupplier.map((x) => [x.supplierId, x.amountSen, x.keyed])).toEqual([
+      ['sup-a', 3_000_000, 'amount'], ['sup-b', 758_621, 'share'], ['sup-c', 1_000_000, 'percent'], ['other', 200_000, 'amount'],
+    ]);
+    expect(oct.totals.costOfSalesSen).toBe(4_958_621 + 100_000);
+    expect(oct.totals.grossProfitSen).toBe(10_000_000 - 5_058_621);
+    /* November has nothing typed for a supplier: its own 55% stands, shared out to the two of them. */
+    const nov = fig.months[1]!.lines.find((l) => l.code === '601-0003')!;
+    expect(nov).toMatchObject({ amountSen: 4_950_000, keyed: 'percent' });
+    expect(nov.bySupplier.map((x) => [x.supplierId, x.amountSen, x.keyed])).toEqual([['sup-a', 4_267_241, 'share'], ['sup-b', 682_759, 'share']]);
   });
 
   test('PUT refuses by name a supplier of another company, an unknown one, a line that is not a purchase account, a month off the grid — and keeps nothing', async () => {

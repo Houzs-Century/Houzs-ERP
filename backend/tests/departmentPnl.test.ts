@@ -1267,7 +1267,7 @@ describe("GET /accounting/forecast/actual-departments — the Forecast's Actual 
       const lines = Object.fromEntries(BLOCKS.flatMap((b) => overall[b].map((l: any) => [l.code, { amtSen: third(l.amountSen) }] as const)).filter(([, x]) => x.amtSen !== 0));
       expect((await h.putAt('/forecast', { months: { '2026-12': lines }, autoFill: { '2026-12': false } })).status).toBe(200);
       const [page, shares] = [(await h.get('/forecast')).body, (await h.get('/forecast/actual-departments')).body.departments];
-      const got = actualDepartmentMonth(page.months['2026-12'], {}, {}, {}, page.accounts, shares);
+      const got = actualDepartmentMonth(page.months['2026-12'], {}, {}, {}, page.accounts, page.purchases, shares);
       expect(got.departments.map((x) => x.key)).toEqual(keys);
       for (const x of got.departments) {
         const was = all.totals[x.key] ?? { tradingIncomeSen: 0, costOfSalesSen: 0, otherIncomeSen: 0, expensesSen: 0, betweenSen: 0, profitBeforeTaxSen: 0, netProfitSen: 0 };
@@ -1326,7 +1326,7 @@ describe("GET /accounting/forecast/actual-departments — the Forecast's Actual 
     const [page, shares] = [(await h.get('/forecast')).body, (await h.get('/forecast/actual-departments')).body.departments];
     expect(page.departments).toEqual(departments);
     const counted = withDepartments({ grid: page.months, revenue: null, autoMonths: [], timedSales: {} }, page.months, page.departments, {}, null, page.accounts, shares);
-    const got = actualDepartmentMonth(counted.grid['2026-12']!, {}, departments['2026-12'], counted.usual['2026-12']!, page.accounts, shares);
+    const got = actualDepartmentMonth(counted.grid['2026-12']!, {}, departments['2026-12'], counted.usual['2026-12']!, page.accounts, page.purchases, shares);
     expect(after[0].totals).toEqual(got.total.totals);
     for (const k of TOTAL_KEYS) expect(got.departments.reduce((n, x) => n + x.totals[k], 0), k).toBe(after[0].totals[k]);
     const of = (code: string, key: string) => got.departments.find((x) => x.key === key)!.lines.find((l) => l.code === code)?.amountSen;

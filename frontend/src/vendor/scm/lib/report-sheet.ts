@@ -24,6 +24,7 @@ export type SheetColumn = {
   /** The 累计 column — a rule after it, as on the screen. */
   edge?: boolean;
   group?: string;
+  printTogether?: string;
   /** Read left to right — a name, a date, a note: heading and cells flush left (the
       Event Commission's order lists, owner 2026-11-13: 「export 出来…做好看一点」).
       Right when absent, as every figure. */
@@ -181,11 +182,11 @@ export function monthlyTable(columns: MonthColumn[], shown: MonthlyLine[], showP
     Deposit), and a line's figure running across columns on the screen runs across
     the same cells here. */
 export function statementColumnsTable(
-  columns: ReadonlyArray<{ key: string; label: string; pct: boolean; edge?: boolean; group?: string }>,
+  columns: ReadonlyArray<{ key: string; label: string; pct: boolean; edge?: boolean; group?: string; printTogether?: string }>,
   shown: MonthlyLine[],
 ): SheetTable {
   const cols: SheetColumn[] = columns.flatMap((c): SheetColumn[] => {
-    const group = c.group ? { group: c.group } : {};
+    const group = { ...(c.group ? { group: c.group } : {}), ...(c.printTogether ? { printTogether: c.printTogether } : {}) };
     return c.pct
       ? [{ label: c.label, kind: 'amount', ...group }, { label: '%', kind: 'pct', beside: true, edge: c.edge, ...group }]
       : [{ label: c.label, kind: 'amount', edge: c.edge, ...group }];

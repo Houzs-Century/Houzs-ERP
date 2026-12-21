@@ -3,7 +3,7 @@ import { readMrpSnapshot } from './mrp-snapshot';
 
 /* The page snapshot's egress, the way #6528 did the list snapshot's: measured
    at 0.506 GB over 3,560 calls (~142 KB a call) by the rest-bytes counter in
-   src/lib/rest-egress.ts. `bytesRead` below is that same measure. */
+   @houzs-it/egress-tracking. `bytesRead` below is that same measure. */
 
 type Select = string;
 
