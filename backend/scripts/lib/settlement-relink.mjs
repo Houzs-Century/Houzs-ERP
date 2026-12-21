@@ -34,7 +34,7 @@ export function planSettlementRelink(s) {
   if (!line.confirmed_at) refusals.push('the line is not confirmed: the app matches an open line again, confirm it on Merchant Recon');
   if (line.bucket !== 'MATCHED') refusals.push(`the line is ${line.bucket}, not MATCHED`);
   if (line.channel === QR_CHANNEL) refusals.push('a DuitNow QR line settles Online money; this repairs a card line only');
-  if (line.sold_by_company_id != null) refusals.push('the line is another company\'s sale, which is never linked to a payment here');
+  if (line.sold_by_company_id != null || line.sold_by_account_code != null) refusals.push('the line is another company\'s sale, which is never linked to a payment here');
   const je = s.journal;
   if (!line.posted_je_no || !je) refusals.push('the line names no fee entry');
   else if (!je.posted || je.reversed) refusals.push(`the fee entry ${je.je_no} is not live`);

@@ -23,6 +23,8 @@
 //              debtor's, a journal, card payments the credit took in) has no
 //              Online sale to link, so the line is set aside with a note naming
 //              the entry.
+// The journal of a line already booked as another company's (SETTLEFOR, owner
+// 2026-12-21) counts toward the credit and answers no other line.
 // A credit matched to anything else stays a person's: a QR credit booked as a
 // card payout has put the money in the books twice, and a closed line would hide
 // it. So do a line somebody set aside, a sale somebody said is not the line's,
@@ -38,6 +40,7 @@ import { fmtDate, fmtSen } from '../scm/shared/format';
 import { loadRecognitionRules } from './bank';
 import { coversTradingDay, recogniseAcquirer, type BankRecognitionRule } from './bank-match';
 import { loadSettledKeysFor } from './settled-keys';
+import { SOLD_BY_SOURCE } from './sold-by-keys';
 import { QR_CHANNEL, confirmSettlementGroup, confirmSettlementRow, notThisOf, type ConfirmInput } from './settlement';
 
 type Sb = Parameters<typeof confirmSettlementRow>[0];
@@ -160,7 +163,7 @@ export async function closeQrLinesHeldByBank(sb: Sb, companyId: number, actor: s
   for (const { report, credit } of tied) {
     const money = held.byLine.get(credit.lineId);
     if (!money || report.open.some((l) => halfDone.has(l.rowId))) continue;
-    if (sumOf(money.sales.map((p) => p.amountSen)) + money.apartSen !== credit.amountSen) continue;
+    if (sumOf(money.sales.map((p) => p.amountSen)) + money.apartSen + money.soldByOtherSen !== credit.amountSen) continue;
     const plan = linesToClose(report.open, money.sales.filter((p) => !held.linked.has(keyOf(p))), money.apartSen - report.asideSen);
     if (!plan) continue;
     const named = (rowIds: number[]): string => report.open.filter((l) => rowIds.includes(l.rowId))
@@ -186,7 +189,7 @@ export async function closeQrLinesHeldByBank(sb: Sb, companyId: number, actor: s
   return done;
 }
 
-type HeldMoney = { sales: Payment[]; apartSen: number; apartNames: string[] };
+type HeldMoney = { sales: Payment[]; apartSen: number; apartNames: string[]; soldByOtherSen: number };
 
 async function loadHeldMoney(
   sb: Sb, companyId: number, lineIds: number[],
@@ -225,11 +228,12 @@ async function loadHeldMoney(
   const byLine = new Map<number, HeldMoney>();
   for (const lineId of lineIds) {
     const mine = matches.data.filter((m) => Number(m.bank_line_id) === lineId);
-    const money: HeldMoney = { sales: [], apartSen: 0, apartNames: [] };
+    const money: HeldMoney = { sales: [], apartSen: 0, apartNames: [], soldByOtherSen: 0 };
     const read = mine.every((m) => {
       const e = entryOf.get(String(m.je_no));
       const sale = e && saleOf.get(`${String(e.source_type)}:${String(e.source_doc_no)}`);
       if (sale) money.sales.push(sale);
+      else if (e?.source_type === SOLD_BY_SOURCE) money.soldByOtherSen += Number(m.amount_sen);
       else if (e && RECORDED_APART.has(String(e.source_type))) {
         money.apartSen += Number(m.amount_sen);
         money.apartNames.push(e.source_type === 'SETTLECARD' || !e.source_doc_no ? String(m.je_no) : `${String(e.source_doc_no)} (${String(m.je_no)})`);
