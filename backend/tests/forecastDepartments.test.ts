@@ -18,7 +18,7 @@
    own harness is in departmentPnl.test.ts. */
 import { describe, expect, test } from 'vitest';
 import {
-  FAIR_LINES, departmentMonthFigures, performanceMonthFigures, splitByWeights,
+  FAIR_LINES, NO_PURCHASES, departmentMonthFigures, performanceMonthFigures, splitByWeights,
   type FairMonth, type ForecastAccount, type ForecastDepartments, type ForecastLines,
 } from '../src/scm/shared/forecast-pnl';
 import { averageWindow, forecastAverages, forecastBetween, salesShares, teamAverages } from '../src/scm/lib/forecast-averages';
@@ -72,7 +72,7 @@ const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'oth
 
 describe('the company\'s Performance view takes the 3-month averages', () => {
   test('a line not keyed is at its average, a keyed one as keyed; a rebate counts at its average', () => {
-    const p = performanceMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, DEPTS);
+    const p = performanceMonthFigures(LINES, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, DEPTS);
     expect(p.salesSen).toBe(10_200_000);
     expect(p.lines.map((l) => [l.code, l.keyed, l.amountSen])).toEqual([
       ['590-0000', 'average', 30_000], ['900-S001', 'amount', 1_100_000], ['900-A001', 'average', 120_000],
@@ -86,7 +86,7 @@ describe('the company\'s Performance view takes the 3-month averages', () => {
   });
 
   test('with no averages only the keyed lines count, as before', () => {
-    const p = performanceMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, null);
+    const p = performanceMonthFigures(LINES, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, null);
     expect(p.lines.map((l) => l.code)).toEqual(['900-S001', '900-N001', '950-0000']);
     expect(p.figures).toEqual([]);
   });
@@ -97,7 +97,7 @@ describe('the company\'s Performance view takes the 3-month averages', () => {
 });
 
 describe('by department', () => {
-  const got = departmentMonthFigures(LINES, {}, {}, ACCS, FAIR, REPLACED, DEPTS, {});
+  const got = departmentMonthFigures(LINES, {}, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, DEPTS, {});
   const dept = (key: string) => got.departments.find((d) => d.key === key)!;
   const fairsOf = (key: string) => Object.fromEntries(dept(key).fairs.filter((x) => x.amountSen !== 0).map((x) => [x.key, x.amountSen]));
   const linesOf = (key: string) => dept(key).lines.map((l) => [l.code, l.keyed, l.amountSen]);
@@ -144,7 +144,7 @@ describe('by department', () => {
   });
 
   test('a keyed line on an account its department has no column for yet opens one', () => {
-    const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, {}, ACCS, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } }, {});
+    const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, {}, ACCS, NO_PURCHASES, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } }, {});
     expect(lone.departments.find((d) => d.key === 'hire')?.lines.map((l) => [l.code, l.amountSen])).toEqual([['900-N001', 9_000]]);
     expect(lone.departments.find((d) => d.key === 'hire')?.totals.netProfitSen).toBe(-9_000);
   });

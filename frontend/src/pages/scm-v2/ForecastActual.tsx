@@ -13,11 +13,13 @@
 // the screen: a refused save names the cell and goes to it, and nothing is kept.
 // Nothing here touches the books.
 //
-// A purchase line splits by supplier (2026-11-24, step 1 of the Hookka forecast
-// port): its arrow opens the company's suppliers that billed that line lately,
-// any supplier keyed under it, an Add supplier picker and Other; each takes RM
-// or % like the line itself. A line with any supplier figure that month IS their
-// sum. Closed (the default), a line still shows the suppliers that carry one.
+// A purchase line is shared out to its suppliers by what was bought from each
+// over the last 3 finished months (owner 2026-12-21: 要，自动填): its arrow opens
+// them, adding up to the line. Where they are typed (All departments), it opens
+// every supplier that billed the line lately, an Add supplier picker and Other
+// too; RM or % typed for one, like the line itself, stands in place of its part,
+// the others keep theirs, and the line is their sum that month. Closed by
+// default; a line with a supplier typed stands open.
 //
 // Worked out by itself (owner 2026-12-18: 我希望他是自动算的, every rule
 // confirmed, then 做): from this month on, a month the server works out shows
@@ -49,15 +51,17 @@ import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useSaveForecast, type ForecastResponse, type ForecastSupplier, type useForecastActualDepartments } from '../../vendor/scm/lib/forecast-queries';
 import {
-  OTHER_SUPPLIER, isAmountCell, isPurchaseAccount, isSalesAccount, nextMonth, ownOf,
-  type ForecastAccount, type ForecastCell,
+  NO_PURCHASES, OTHER_SUPPLIER, isAmountCell, isPurchaseAccount, isSalesAccount, nextMonth, ownOf,
+  type ForecastAccount, type ForecastCell, type SupplierFigure,
 } from '../../vendor/shared/forecast-pnl';
 import { NO_DRIVERS, effectiveForecast, type AutoRevenueMonth, type ForecastDrivers } from '../../vendor/shared/forecast-auto';
 import { ForecastGridBox } from './ForecastGridBox';
 import { ForecastSheet } from './ForecastSheet';
 import { SourcePanel, linesBehind, sourceRow, tableSources } from './ForecastSource';
 import { useForecastDepartment, type ForecastTools, type useUnread } from './ForecastTools';
-import { actualByDepartment, companyAlone, fmtBp, lineBoxes, lineTitle, windowName, workedOut, type ActualLine } from './forecastActualView';
+import {
+  actualByDepartment, companyAlone, fmtBp, lineBoxes, lineTitle, supplierHow, supplierTitle, windowName, workedOut, type ActualLine,
+} from './forecastActualView';
 import { draftToSave, onGrid, typedIn, withAuto, withCellUnder, withDriver, withLineTyped, withMonthAdded, withoutMonth, type ForecastDraft } from './forecastDraft';
 import { ALL_DEPARTMENTS, ASK_A_NUMBER, departmentChoices, departmentHint, pctOfSales, viewOf, type BoxKind, type MonthView } from './forecastPerformanceView';
 import type { ForecastBlock } from './forecastRows';
@@ -105,34 +109,33 @@ type SupplierRow = { id: string; name: string };
 const OTHER_ROW: SupplierRow = { id: OTHER_SUPPLIER, name: 'Other (new suppliers)' };
 const byName = (a: SupplierRow, b: SupplierRow): number => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
 
-/** The supplier rows under a purchase line. Open: the active suppliers that
-    billed the line lately, any supplier keyed under it in some month (kept
-    whatever its status; one the list no longer knows is named as such), the
-    ones added here, by name, then Other. Closed: the keyed ones alone. */
-export function supplierRowsFor(code: string, open: boolean, list: readonly ForecastSupplier[], keyedIds: ReadonlySet<string>, addedIds: readonly string[]): SupplierRow[] {
+/** The supplier rows open under a purchase line, by name, then Other: the ones
+    with a figure in a month shown (kept whatever their status; one the list no
+    longer knows is named as such) and, where they are typed, the active
+    suppliers that billed the line lately, the ones added here (`added`, null
+    where nothing is typed) and Other. */
+export function supplierRowsFor(code: string, list: readonly ForecastSupplier[], withFigure: ReadonlySet<string>, added: readonly string[] | null): SupplierRow[] {
   const byId = new Map(list.map((s) => [s.id, s]));
-  const ids = new Set([...keyedIds].filter((id) => id !== OTHER_SUPPLIER));
-  if (open) {
-    for (const s of list) if (s.active && s.recent.includes(code)) ids.add(s.id);
-    for (const id of addedIds) ids.add(id);
-  }
-  const rows = [...ids].map((id) => ({ id, name: byId.get(id)?.name ?? `Unknown supplier (${id})` })).sort(byName);
-  return open || keyedIds.has(OTHER_SUPPLIER) ? [...rows, OTHER_ROW] : rows;
+  const toType = added ? [...list.filter((s) => s.active && s.recent.includes(code)).map((s) => s.id), ...added] : [];
+  const ids = [...new Set([...withFigure, ...toType])].filter((id) => id !== OTHER_SUPPLIER);
+  const rows = ids.map((id) => ({ id, name: byId.get(id)?.name ?? `Unknown supplier (${id})` })).sort(byName);
+  return added || withFigure.has(OTHER_SUPPLIER) ? [...rows, OTHER_ROW] : rows;
 }
 
-const noteOf = (window: readonly string[]): string => 'From this month on, every month is worked out by itself: its sales from the orders (How sales are worked out), '
+const noteOf = (window: readonly string[], bought: readonly string[]): string => 'From this month on, every month is worked out by itself: its sales from the orders (How sales are worked out), '
   + 'the cost of goods, commission and merchandise at their share of the sales over the last 3 finished months, every other line at its 3-month average. '
   + 'Whatever is typed wins, a line or a driver; untick Auto on a month to keep it to what is typed. '
   + 'Sales lines take an amount; every other line takes a % of that month’s sales — a purchase line, of its own group’s sales — or an amount. '
   + 'Type in either box: the one you typed is kept and the other shows what it implies, in grey. '
-  + 'A purchase line can be split by supplier (the arrow in front of it): each supplier takes RM or % like the line, and while any supplier has a figure that month the line is their sum. '
+  + `A purchase line is shared out to its suppliers by what was bought from each over ${windowName(bought)} (the arrow in front of it opens them), and the Cash Flow pays each after its payment term. `
+  + 'RM or % typed for a supplier stands in place of its part, the others keep theirs, and the line is their sum that month. '
   + `By department: every line is split as the Department P&L’s Actual split it over ${windowName(window)}, and the departments charge each other at its rates. `
   + 'A figure typed on a department is that department’s and counts in the company’s; typed on All departments it is shared out, in place of what single departments have typed on the line. '
   + 'Subtotals, gross profit and net profit follow the P&L’s layout. Click a figure, or the i beside a box, for where it comes from. '
   + 'Nothing here posts to the books.';
 const WORDS = 'targets per account on the P&L’s layout';
 const SUM_TITLE = 'The sum of its suppliers this month.';
-const SUM_BOX_TITLE = `${SUM_TITLE} Clear the suppliers to type the line itself.`;
+const SUM_BOX_TITLE = `${SUM_TITLE} Empty what is typed for a supplier to type the line itself.`;
 const SUM_PART_TITLE = 'Its part of the suppliers’ sum this month. The suppliers are typed on All departments.';
 const COMPANY_HINT = 'Months, suppliers and how the sales are worked out are the whole company’s: change them on All departments.';
 const WHOLE_HINT = 'Whole range only shows: pick By month to type.';
@@ -194,6 +197,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   const [refusal, setRefusal] = useState<{ message: string; unread: string | null } | null>(null);
   const [goal, setGoal] = useState<{ box: string; month: string; dept: string } | null>(null);
   const { accounts } = read;
+  const purchases = read.purchases ?? NO_PURCHASES;
   const { change } = grid;
 
   const inputs = read.auto?.ok === true ? read.auto.inputs : null;
@@ -202,15 +206,15 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   const months = useMemo(() => [...new Set([typed.grid, typed.sup, typed.departments].flatMap((g) => Object.keys(g)).concat([...horizon]))].sort(), [typed, horizon]);
 
   const shares = splitRead.data?.departments ?? null;
-  const byDept = useMemo(() => (shares ? actualByDepartment(months, base, typed, inputs, accounts, shares) : null), [months, base, typed, inputs, accounts, shares]);
+  const byDept = useMemo(() => (shares ? actualByDepartment(months, base, typed, inputs, accounts, purchases, shares) : null), [months, base, typed, inputs, accounts, purchases, shares]);
   const choices = useMemo(() => departmentChoices(Object.values(byDept?.months ?? {})), [byDept]);
   const { dept, label: deptLabel, asked, choose } = useForecastDepartment(choices);
   const all = dept === ALL_DEPARTMENTS;
   const editable = canType && all;
   const waiting = !shares && (asked || Object.keys(typed.departments).length > 0);
   const views = useMemo<Record<string, MonthView | undefined>>(
-    () => Object.fromEntries(months.map((m) => [m, byDept ? viewOf(byDept.months[m]!, dept) : companyAlone(m, base, typed, accounts)])),
-    [months, byDept, dept, base, typed, accounts],
+    () => Object.fromEntries(months.map((m) => [m, byDept ? viewOf(byDept.months[m]!, dept) : companyAlone(m, base, typed, accounts, purchases)])),
+    [months, byDept, dept, base, typed, accounts, purchases],
   );
   const linesAt = useMemo(() => linesOf(months, (m) => views[m]?.lines ?? []), [months, views]);
   const companyAt = useMemo(() => (byDept ? linesOf(months, (m) => byDept.months[m]!.total.lines) : linesAt), [months, byDept, linesAt]);
@@ -363,32 +367,44 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     });
   };
 
+  const suppliersOpen = (code: string): boolean => ownOf(grid.openLines, code) ?? shown.some((m) => bySuppliers(m, code));
+  const suppliersAt = (m: string, code: string): SupplierFigure[] => lineOf(m, code)?.bySupplier ?? [];
   const supplierRows = (a: ForecastAccount): GridRow[] => {
-    const open = editable && ownOf(grid.openLines, a.code) === true;
-    const keyed = new Set(shown.flatMap((m) => lineOf(m, a.code)?.bySupplier.map((s) => s.supplierId) ?? []));
-    const suppliers = supplierRowsFor(a.code, open, supplierList, keyed, ownOf(grid.added, a.code) ?? []);
+    const withFigure = new Set(shown.flatMap((m) => suppliersAt(m, a.code).map((s) => s.supplierId)));
+    const suppliers = supplierRowsFor(a.code, supplierList, withFigure, editable ? ownOf(grid.added, a.code) ?? [] : null);
     const rows = suppliers.map((s): GridRow => {
-      const at = (m: string) => lineOf(m, a.code)?.bySupplier.find((x) => x.supplierId === s.id);
+      const at = (m: string) => suppliersAt(m, a.code).find((x) => x.supplierId === s.id);
       return {
-        id: `sup:${a.code}:${s.id}`, label: s.name,
+        id: `sup:${a.code}:${s.id}`, label: s.name, screenOnly: !withFigure.has(s.id),
         ...lineCells(scopes, (m) => at(m)?.amountSen ?? 0, (m) => basisOf(m, a), (m) => {
           const fig = at(m);
           const sen = fig?.amountSen ?? null;
-          const title = rateTitle(a, fig?.bp ?? null);
-          if (!editable) return { sen, look: null, title: fig ? title : null, boxes: null };
+          const own = fig !== undefined && fig.keyed !== 'share';
+          const look = own ? 'typed' as const : null;
+          const says = supplierTitle({ figure: fig, code: a.code, purchases, all, canType: editable });
+          const pctTitle = [rateTitle(a, fig?.bp ?? null), says].filter(Boolean).join('. ');
+          if (!editable) return { sen, look, title: fig ? pctTitle : null, boxes: null };
           const box = (kind: BoxKind, value: number | null) => {
             const name = `${m} ${a.code} ${s.id} ${kind}`;
             return (
-              <ForecastGridBox kind={kind} typed={fig?.keyed === kind ? value : null} shows={value} counts={false} amountOnly={false}
-                label={`${m} ${a.code} ${s.name} ${kind}`} cellKey={name} title={kind === 'percent' ? title : null} unread={ownOf(unread.unread, name) ?? null}
-                onType={(c) => change((d) => ({ ...d, sup: withCellUnder(d.sup, m, a.code, s.id, c) }))} onUnread={unread.keep} />
+              <ForecastGridBox kind={kind} typed={fig?.keyed === kind ? value : null} shows={value} counts={!own} amountOnly={false}
+                label={`${m} ${a.code} ${s.name} ${kind}`} cellKey={name} title={kind === 'percent' ? pctTitle : says} unread={ownOf(unread.unread, name) ?? null}
+                onType={(c) => { grid.openSuppliers(a.code, true); change((d) => ({ ...d, sup: withCellUnder(d.sup, m, a.code, s.id, c) })); }} onUnread={unread.keep} />
             );
           };
-          return { sen, look: null, title: null, boxes: <>{box('amount', fig?.amountSen ?? null)}{tools.showPct && box('percent', fig?.bp ?? null)}</> };
+          return { sen, look, title: null, boxes: <>{box('amount', fig?.amountSen ?? null)}{tools.showPct && box('percent', fig?.bp ?? null)}</> };
         }),
+        zeroShows: shown.some((m) => at(m)?.amountSen === 0),
+        detail: (key, close) => {
+          const own = (scopes.get(key) ?? []).flatMap((m) => { const fig = at(m); return fig ? [{ m, fig }] : []; });
+          return own.length === 0 ? null : (
+            <SourcePanel title={`${s.name} · ${a.code}`} sub={sources.sub(key)} ask={null} onClose={close} rows={() => own.map(({ m, fig }) =>
+              sourceRow({ id: m, month: m, sen: fig.amountSen, account: `${a.code} · ${a.name}`, text: s.name, how: supplierHow({ figure: fig, code: a.code, purchases, all }) }))} />
+          );
+        },
       };
     });
-    if (!open) return rows;
+    if (!editable) return rows;
     const listed = new Set(suppliers.map((s) => s.id));
     const more = supplierList.filter((s) => s.active && !listed.has(s.id));
     return [...rows, {
@@ -412,23 +428,23 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
         rows={() => own.flatMap(({ m, line }) => (all && line.keyed === 'suppliers'
           ? line.bySupplier.map((s) => sourceRow({
             id: `${m}:${s.supplierId}`, month: m, sen: s.amountSen, account: name, text: s.supplierId === OTHER_SUPPLIER ? OTHER_ROW.name : supplierList.find((x) => x.id === s.supplierId)?.name ?? s.supplierId,
-            how: s.keyed === 'percent' && s.bp !== null ? `Typed as ${fmtBp(s.bp)}%.` : 'Typed.',
+            how: supplierHow({ figure: s, code: a.code, purchases, all }),
           }))
           : [sourceRow({ id: m, month: m, sen: line.amountSen, account: name, how: saysOf(m, a, false) ?? 'Typed.' })]))} />
     );
   };
   const lineRow = (a: ForecastAccount): Omit<GridRow, 'id' | 'label'> => {
-    const purchase = isPurchaseAccount(a);
-    const open = ownOf(grid.openLines, a.code) === true;
+    const splits = isPurchaseAccount(a) && (editable || shown.some((m) => suppliersAt(m, a.code).length > 0));
+    const open = splits && suppliersOpen(a.code);
     return {
       ...lineCells(scopes, (m) => lineOf(m, a.code)?.amountSen ?? 0, (m) => basisOf(m, a), (m) => lineAt(m, a)),
       zeroShows: shown.some((m) => lineOf(m, a.code)?.amountSen === 0),
       detail: lineSource(a),
-      ...(purchase ? { under: supplierRows(a) } : {}),
-      ...(purchase && editable ? {
+      ...(open ? { under: supplierRows(a) } : {}),
+      ...(splits ? {
         lead: (
           <button type="button" className={f.chevron} aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} the suppliers of ${a.code}`}
-            title={open ? 'Hide the suppliers' : 'Split by supplier'} onClick={() => grid.openSuppliers(a.code, !open)}>{open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}</button>
+            title={open ? 'Hide the suppliers' : 'Show the suppliers'} onClick={() => grid.openSuppliers(a.code, !open)}>{open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}</button>
         ),
       } : {}),
     };
@@ -499,7 +515,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     <ForecastSheet
       title="Forecast P&L" view={read.sellsAtFairs ? 'Actual' : null} words={WORDS} fileBase="forecast-pnl" salesSub="forecast, by sales invoices" tools={tools}
       department={{ dept, label: deptLabel, choices, choose, hint: shares ? [departmentHint(dept, canType), canType && !all ? 'It counts in All departments and in every report that reads this forecast.' : ''].filter(Boolean).join(' ') : unsplit }}
-      every={months} months={shown} views={views} columns={columns} rows={rows} split={shares} note={noteOf(averagedOver)}
+      every={months} months={shown} views={views} columns={columns} rows={rows} split={shares} note={noteOf(averagedOver, purchases.months)}
       extra={<button type="button" className={f.toggle} onClick={() => grid.setHideEmpty((h) => !h)}>{grid.hideEmpty ? 'Show empty lines' : 'Hide empty lines'}</button>}
       bar={(
         <>

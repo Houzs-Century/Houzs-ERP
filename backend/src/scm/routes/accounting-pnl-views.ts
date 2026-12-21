@@ -76,7 +76,7 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
     buildPnl(reportSrc, companyId, from, to, todayMyt()),
     buildPerformance(companyId, from, to, perfDbSources(sb, companyId, ids)),
     reportSrc.layout('pnl'),
-    loadCountedForecast(c.env, sb, companyId, todayMyt()),
+    loadCountedForecast(c.env, sb, companyId, todayMyt(), { at: todayMyt(), need: 'totals' }),
     sb.from('acc_item_group_accounts').select('group_code, sales_account').eq('company_id', companyId),
   ]);
   if (!actual.ok) return c.json({ error: 'load_failed', reason: actual.reason }, 500);
@@ -93,7 +93,7 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
     actual: { layout: actual.report.layout, taxation: actual.report.taxation, totals: actual.report.totals },
     estimates: actual.report.estimates,
     performance: performanceOnPnl(perf.report, laid.layout, companyId, salesAccountOfGroup(bindings.data ?? []), nameOf),
-    forecast: forecastOnPnl(forecastMonths.map((m) => monthFigures(counted.grid[m] ?? {}, counted.suppliers[m] ?? {}, counted.accounts)), laid.layout, companyId),
+    forecast: forecastOnPnl(forecastMonths.map((m) => monthFigures(counted.grid[m] ?? {}, counted.suppliers[m] ?? {}, counted.accounts, counted.purchases)), laid.layout, companyId),
   };
   return c.json(payload);
 };

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addMonthsYm, buildPnlCashLegs, forecastMonths, measuredWindow, monthsBetween, parseTermMonths, receiptMixOf, spreadSen, termMixOf,
+  addMonthsYm, buildPnlCashLegs, forecastMonths, measuredWindow, monthsBetween, parseTermMonths, receiptMixOf, spreadSen,
   type CashLeg, type PnlCashInput,
 } from './cashflow-pnl-forecast';
-import type { ForecastAccount } from '../scm/shared/forecast-pnl';
+import { NO_PURCHASES, type ForecastAccount, type SupplierPurchases } from '../scm/shared/forecast-pnl';
 import { PAYMENT_TERMS } from '../scm/shared/pick-lists';
 
 describe('payment terms', () => {
@@ -40,12 +40,6 @@ describe('months and mixes', () => {
     expect(measuredWindow('2027-02-03')).toEqual({ from: '2026-11-01', to: '2027-01-31' });
   });
 
-  it('a term mix adds the amounts per delay, shortest first; nothing to go by is a month later', () => {
-    expect(termMixOf([{ months: 2, sen: 300 }, { months: 0, sen: 100 }, { months: 2, sen: 100 }, { months: 1, sen: 0 }, { months: -1, sen: 50 }]))
-      .toEqual([{ months: 0, weight: 100 }, { months: 2, weight: 400 }]);
-    expect(termMixOf([])).toEqual([{ months: 1, weight: 1 }]);
-  });
-
   it('a receipts mix keeps Deposit and Settlement apart; money before the order month counts in it; nothing to go by is all a deposit in the order month', () => {
     expect(receiptMixOf([
       { kind: 'DEP', months: 0, sen: 600 }, { kind: 'BAL', months: 1, sen: 300 }, { kind: 'BAL', months: 0, sen: 50 }, { kind: 'DEP', months: -1, sen: 50 }, { kind: 'BAL', months: 2, sen: 0 },
@@ -76,9 +70,8 @@ const ACC: ForecastAccount[] = [
 ];
 const TERMS: Record<string, string | null> = { 'sup-a': 'NET 30', 'sup-b': null, 'sup-c': 'COD', 'sup-d': 'NET 60' };
 const input = (o: Partial<PnlCashInput> = {}): PnlCashInput => ({
-  grid: {}, suppliers: {}, timedSales: {}, accounts: ACC, arCode: '300-0000',
+  grid: {}, suppliers: {}, purchases: NO_PURCHASES, timedSales: {}, accounts: ACC, arCode: '300-0000',
   receiptMix: [{ kind: 'DEP', months: 0, weight: 60 }, { kind: 'BAL', months: 1, weight: 40 }],
-  purchaseMix: () => [{ months: 0, weight: 1 }, { months: 2, weight: 1 }],
   supplierTerm: (id) => parseTermMonths(TERMS[id] ?? null),
   supplierName: (id) => `Supplier ${id.slice(4).toUpperCase()}`,
   supplierCode: (id) => `400-${id.slice(4).toUpperCase()}001`,
@@ -129,16 +122,43 @@ describe('the Forecast P&L as cash', () => {
     expect(out.map((l) => l.who)).toEqual([...['400-A001', '400-B001', '400-C001', '400-D001'].map((code) => ({ kind: 'supplier', code })), { kind: 'supplier', code: 'NEW' }]);
     expect(out.reduce((s, l) => s + l.sen, 0)).toBe(4_800_000);
     expect(r.flagged).toEqual(['sup-b']);
-    expect(out[1]!.note).toContain('no payment term set');
+    expect(out[0]!.note).toBe('Dec 2026 Forecast P&L · paid a month later');
+    expect(out[1]!.note).toBe('Dec 2026 Forecast P&L · paid a month later (no payment term set)');
+    expect(out[3]!.note).toBe('Dec 2026 Forecast P&L · paid 2 months later');
   });
 
-  it("a purchase keyed whole pays by its own recent suppliers' terms", () => {
+  /* Owner 2026-12-21: 「要，自动填」. */
+  const BOUGHT: SupplierPurchases = {
+    months: ['2026-09', '2026-10', '2026-11'],
+    lines: { '601-0001': { 'sup-b': { '2026-10': 100 }, 'sup-c': { '2026-09': 50, '2026-11': 50 }, 'sup-d': { '2026-11': 200 } } },
+  };
+
+  it('a purchase nobody split pays each supplier its part, by what was bought from each lately, after its own term; the parts are the line', () => {
+    const r = buildPnlCashLegs(input({ grid: { '2026-12': { '601-0001': { amtSen: 1_000_001 } } }, purchases: BOUGHT }));
+    expect(r.legs.map((l) => [l.ym, l.key, l.sen, l.party, l.who?.code])).toEqual([
+      ['2027-01', '601-0001', 250_000, 'Supplier B', '400-B001'],
+      ['2026-12', '601-0001', 250_000, 'Supplier C', '400-C001'],
+      ['2027-02', '601-0001', 500_001, 'Supplier D', '400-D001'],
+    ]);
+    expect(r.legs.map((l) => l.note)).toEqual([
+      'Dec 2026 Forecast P&L · its part by the last 3 months of purchases · paid a month later (no payment term set)',
+      'Dec 2026 Forecast P&L · its part by the last 3 months of purchases · paid the same month',
+      'Dec 2026 Forecast P&L · its part by the last 3 months of purchases · paid 2 months later',
+    ]);
+    expect(r.flagged).toEqual(['sup-b']);
+  });
+
+  it('one supplier typed on it pays what is typed, the others their part', () => {
     const r = buildPnlCashLegs(input({
-      grid: { '2026-12': { '601-0001': { amtSen: 1_000_001 } } },
-      purchaseMix: (code) => (code === '601-0001' ? [{ months: 0, weight: 1 }, { months: 2, weight: 1 }] : [{ months: 1, weight: 1 }]),
+      grid: { '2026-12': { '601-0001': { amtSen: 1_000_000 } } }, purchases: BOUGHT, suppliers: { '2026-12': { '601-0001': { 'sup-d': { amtSen: 700_000 } } } },
     }));
-    expect(brief(r.legs)).toEqual([['2026-12', 'out', '601-0001', 500_001], ['2027-02', 'out', '601-0001', 500_000]]);
-    expect(r.legs.map((l) => l.who)).toEqual([null, null]);
+    expect(r.legs.map((l) => [l.ym, l.party, l.sen])).toEqual([['2027-01', 'Supplier B', 250_000], ['2026-12', 'Supplier C', 250_000], ['2027-02', 'Supplier D', 700_000]]);
+  });
+
+  it('a purchase line nobody billed lately is paid a month later, no one\'s', () => {
+    const r = buildPnlCashLegs(input({ grid: { '2026-12': { '601-0003': { amtSen: 90_000 } } }, purchases: BOUGHT }));
+    expect(r.legs).toMatchObject([{ ym: '2027-01', key: '601-0003', sen: 90_000, party: 'PURCHASE OF SOFA', who: null, note: 'Dec 2026 Forecast P&L · paid a month later (no supplier billed it in the last 3 months)' }]);
+    expect(r.flagged).toEqual([]);
   });
 
   it('salaries the month after; other income in, carriage, rent and tax out in their month; depreciation and stock left out and named', () => {

@@ -518,7 +518,7 @@ describe('the P&L forecast', () => {
     months: [
       fc('2026-05', [], 0, 0), fc('2026-06', [], 0, 0),
       fc('2026-07', tree(30000, 25000), 30000, 25000, [
-        { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST', sourceDocNo: '2026-06', narration: 'Jun 2026 Forecast P&L · the supplier pays a month later (no payment term set)', party: 'Sample Sofa Works', side: 'P', rowKey: '601-0003', column: 'FORECAST', sen: 25000 },
+        { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST', sourceDocNo: '2026-06', narration: 'Jun 2026 Forecast P&L · paid a month later (no payment term set)', party: 'Sample Sofa Works', side: 'P', rowKey: '601-0003', column: 'FORECAST', sen: 25000 },
       ]),
       fc('2026-08', tree(10000, 5000), 10000, 5000),
     ],
