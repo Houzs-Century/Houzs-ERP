@@ -20,6 +20,8 @@
 // 2026-12-09: an ASSR delivery leg gains method_unset (true here — ASSR-001 has no
 // method chosen; ASSR-only, so SO/DP/project rows are unchanged). Nothing else moved.
 // 2026-12-15: every row gains customer_deliver_by_date (null here; Deliver Before). Nothing else moved.
+// 2026-12-17 (HC-0295): only a contacted SO is stamped. No fixture SO has a Delivery Status, so every
+// delivery_state_override goes to null except SO-AMEND-NEAR (confirmed date). States and counts did not move.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import before from './__fixtures__/dp-board-before.json';
@@ -142,14 +144,16 @@ describe('board GETs in bands never write', () => {
     expect(stampedIn(tables)).toEqual(before);
     const ps = shown.filter((o) => o.row_type === 'so' && o.delivery_state === 'PENDING_SCHEDULE');
     expect(ps.length).toBeGreaterThan(0);
-    for (const o of ps) expect(o.delivery_state_override).toBe('PENDING_SCHEDULE');
+    const contacted = new Set(['SO-AMEND-NEAR']);
+    for (const o of ps) expect(o.delivery_state_override).toBe(contacted.has(o.so_doc_no) ? 'PENDING_SCHEDULE' : null);
   });
 
   it('counts_only (fired with band 1) writes the stamp for every band', async () => {
     const tables = fixtureTables();
     expect((await runBoard(deliveryPlanningBoardHandler, 'office', '?counts_only=1', null, tables)).status).toBe(200);
     const expected = old.office_all!.orders
-      .filter((o) => o.row_type === 'so' && o.delivery_state === 'PENDING_SCHEDULE').map((o) => o.so_doc_no).sort();
+      .filter((o) => o.row_type === 'so' && o.delivery_state_override === 'PENDING_SCHEDULE').map((o) => o.so_doc_no).sort();
+    expect(expected).toEqual(['SO-AMEND-NEAR']);
     expect(stampedIn(tables)).toEqual(expected);
   });
 });
