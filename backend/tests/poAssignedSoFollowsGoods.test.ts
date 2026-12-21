@@ -388,3 +388,25 @@ describe('ownPoReadyClaims / mergeReadyClaims', () => {
     expect(mergeReadyClaims(pinned, ownPoReadyClaims(links, [line()], live, 1))).toEqual(pinned);
   });
 });
+
+/* Ticket 2990-0077, PO 2990-PO-2612-057 (prod, read 21 Dec): the lines link
+ * to SO-055; the header note says "Transfer from Sales Order: SO-024". Here
+ * SO_B stands in for SO-055 and SO_C for SO-024. Through the real resolver,
+ * the note's SO must not join the answer. */
+describe('PO-057 shape through the resolver (ticket 2990-0077)', () => {
+  beforeEach(() => forgetLiveMrp());
+
+  test('lines link SO-055, header note names SO-024: SO-024 is not an answer', async () => {
+    const f = fixture();
+    f.purchase_orders = [{ id: PO_ID, po_number: PO, notes: `Transfer from Sales Order: ${SO_C}`, status: 'CONFIRMED', company_id: CO }];
+    f.purchase_order_items = [{ ...f.purchase_order_items![0]!, so_item_id: 'si-b', received_qty: 0 }];
+    f.inventory_lot_consumptions = [];
+    f.delivery_orders = []; f.delivery_order_items = [];
+    const db = makeFakePostgrest(f, RELATIONSHIPS);
+    const out = await resolvePoSoCoveragePerSkuForPos({ from: (t: string) => db.from(t) }, ctx(), [PO_ID], null);
+    const origin = out.get(PO_ID)?.find((o) => o.itemCode === SKU);
+    const docs = [...(origin?.assignments ?? []), ...(origin?.provenance ?? [])].map((a) => a.soDocNo);
+    expect(docs).toContain(SO_B);
+    expect(docs).not.toContain(SO_C);
+  });
+});
