@@ -21,7 +21,7 @@ describe("egress-tracking wiring", () => {
     );
 
     expect(data).toEqual(JSON.parse(body));
-    const lines = log.mock.calls.map((c) => c[0] as { msg?: string }).filter((l) => l?.msg === "rest-bytes");
+    const lines = log.mock.calls.map((c) => c[0] as { msg?: string }).filter((l) => l.msg === "rest-bytes");
     expect(lines).toEqual([
       { msg: "rest-bytes", table: "mfg_sales_orders", caller: "GET /api/scm/so/:id", method: "GET", bytes: new TextEncoder().encode(body).byteLength },
     ]);
