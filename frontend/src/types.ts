@@ -479,6 +479,7 @@ export interface AuthUser {
   department_id?: number | null;
   department_name?: string | null;
   position_capabilities?: string[];
+  position_policy?: { cohort?: string | null; can_move_money?: number | boolean | null } | null;
   /** The member page's "Can open projects" tick (owner 2026-12-10). Absent
    *  reads as no: auth/salesAccess canCreateEvent. */
   can_create_projects?: boolean;
