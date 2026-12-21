@@ -107,7 +107,7 @@ Desktop / mobile parity
 
 Forms and display
 - The DO letterhead (owner-approved, PR #6305) is the header of EVERY printed document, both companies: `shared/src/vendor/scm/lib/doc-letterhead.ts` `drawDocLetterhead`, reached through `drawHeader` (title, `docNo` or null, right-hand lines). The company name stays on one line (shrinks, never wraps); a long title wraps. A new PDF generator must use it (`doc-letterhead.test.ts` lists every generator). Exempt: the packing list (own multi-company head), photo sheets, rack labels.
-- A DO opened from an SO takes its DO date, customer delivery date and every line date from the SO's `customer_delivery_date` (today when blank), plus branding; `/from-sos` does the same server-side. A blank DO opens on today.
+- A DO opened from an SO is dated the day it is opened; its customer delivery date, expected date and every line date come from the date on Delivery Planning, else the SO's `customer_delivery_date` (`soPlannedDeliveryDate`; today when both are blank), plus branding; `/from-sos` does the same server-side. A blank DO opens on today. Whether a delivery is due is read on the planned day (`plannedDayOf`), never on the DO date alone.
 - Changing the header customer delivery date moves every line not overridden (`cascadeLineDeliveryDate`), on the desktop form and the phone header edit.
 - Line payloads use `lineDeliveryDate` and `lineDeliveryDateOverridden`.
 - Variants seed from line 1 when a line is added, with no live cascade afterwards (categories `null`).

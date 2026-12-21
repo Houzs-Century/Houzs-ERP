@@ -8,14 +8,14 @@ import type { SoLineForInvoice } from './delivery-invoice-flow';
 const soLine = (id: string, totalSen: number, itemGroup: string, over: Partial<SoLineForInvoice> = {}): SoLineForInvoice =>
   ({ id, qty: 1, totalSen, cancelled: false, itemGroup, itemCode: id, ...over });
 const delivery = (id: string, over: Partial<BillingDelivery> = {}): BillingDelivery =>
-  ({ id, ours: true, arrived: true, day: '2026-12-04', beforeBooks: false, ...over });
+  ({ id, ours: true, arrived: true, markedAt: null, day: '2026-12-04', beforeBooks: false, ...over });
 const line = (deliveryId: string, soItemId: string | null, sen: number, over: Partial<BillingLine> = {}): BillingLine => {
   const qty = over.qty ?? 1;
   const invoiced = over.invoiced ?? 0;
   const returned = over.returned ?? 0;
   const left = qty - invoiced - returned;
   return {
-    deliveryId, soItemId, charged: sen > 0, qty, invoiced, returned, left, leftSen: left > 0 ? sen : 0, soldSen: invoiced > 0 ? sen : 0, onCancelledInvoice: false, ...over,
+    deliveryId, soItemId, charged: sen > 0, qty, invoiced, returned, left, leftSen: left > 0 ? sen : 0, soldSen: invoiced > 0 ? sen : 0, cancelledAt: null, ...over,
   };
 };
 
@@ -36,7 +36,7 @@ describe('the goods the order charges for have arrived', () => {
   it('the invoice is due that day, with the pillow still owed on it as to follow', () => {
     expect(finalInvoicePlan(mattressArrivedPillowOwed())).toEqual({
       due: true, deliveryIds: ['do-1'], gifts: [{ soItemId: 'gift', qty: 2 }],
-      day: '2026-12-04', sen: 300_000, priceDiffers: false, invoiceCancelled: false,
+      day: '2026-12-04', sen: 300_000, leftToPerson: null,
     });
   });
 
@@ -112,7 +112,7 @@ describe('the goods the order charges for have arrived', () => {
   it('an order that charges nothing waits until it is delivered throughout', () => {
     const free = mattressArrivedPillowOwed({ orderSen: 0, soLines: [soLine('main', 0, 'mattress'), soLine('gift', 0, 'accessory')], deliveries: [delivery('do-1')], lines: [line('do-1', 'main', 0)] });
     expect(finalInvoicePlan(free)).toEqual({ due: false, why: 'nothing_to_invoice' });
-    expect(due({ ...free, status: 'DELIVERED' })).toMatchObject({ sen: 0, priceDiffers: false });
+    expect(due({ ...free, status: 'DELIVERED' })).toMatchObject({ sen: 0, leftToPerson: null });
   });
 });
 
@@ -135,7 +135,7 @@ describe('an order that has an invoice already', () => {
       lines: [line('do-1', 'main', 300_000), line('do-2', 'gift', 0, { qty: 2, invoiced: 2 })],
     });
     for (const status of ['SHIPPED', 'DELIVERED']) {
-      expect(due(giftFirst(status)), status).toMatchObject({ sen: 300_000, day: '2026-12-04', gifts: [], priceDiffers: false });
+      expect(due(giftFirst(status)), status).toMatchObject({ sen: 300_000, day: '2026-12-04', gifts: [], leftToPerson: null });
     }
   });
 
@@ -146,7 +146,7 @@ describe('an order that has an invoice already', () => {
       deliveries: [delivery('do-1'), delivery('do-2', { day: '2026-12-10' })],
       lines: [line('do-1', 'main', 300_000, { invoiced: 1 }), line('do-2', 'fee', 15_000)],
     });
-    expect(due(missed)).toMatchObject({ sen: 15_000, day: '2026-12-10', priceDiffers: false, invoiceCancelled: false });
+    expect(due(missed)).toMatchObject({ sen: 15_000, day: '2026-12-10', leftToPerson: null });
   });
 
   it('what AutoCount delivered is not billed again beside it', () => {
@@ -158,14 +158,14 @@ describe('an order that has an invoice already', () => {
     expect(finalInvoicePlan(theirs)).toEqual({ due: false, why: 'already_invoiced' });
   });
 
-  it('a replacement sent at RM 0 for goods that came back needs none; one whose price is missing is said to differ', () => {
-    const replaced = (over: Partial<OrderBilling>) => mattressArrivedPillowOwed({
-      status: 'DELIVERED', invoices: billed(300_000), soLines: [soLine('main', 300_000, 'mattress')],
+  it('a replacement for goods that came back after their invoice needs none, at RM 0 or at the full price; one whose price is missing is left to a person', () => {
+    const replaced = (sen: number, orderSen: number) => mattressArrivedPillowOwed({
+      status: 'DELIVERED', orderSen, invoices: billed(300_000), soLines: [soLine('main', 300_000, 'mattress')],
       deliveries: [delivery('do-1'), delivery('do-2', { day: '2026-12-17' })],
-      lines: [line('do-1', 'main', 300_000, { invoiced: 1, returned: 1 }), line('do-2', 'main', 0, { charged: true })], ...over,
+      lines: [line('do-1', 'main', 300_000, { invoiced: 1, returned: 1 }), line('do-2', 'main', sen, { charged: true })],
     });
-    expect(finalInvoicePlan(replaced({}))).toEqual({ due: false, why: 'already_invoiced' });
-    expect(due(replaced({ orderSen: 400_000 }))).toMatchObject({ sen: 0, priceDiffers: true });
+    for (const sen of [0, 300_000]) expect(finalInvoicePlan(replaced(sen, 300_000)), String(sen)).toEqual({ due: false, why: 'already_invoiced' });
+    expect(due(replaced(0, 400_000))).toMatchObject({ sen: 0, leftToPerson: 'delivery_price_differs_from_order' });
   });
 
   it('goods that came back before their invoice are billed on the delivery that sent them again at their price; at RM 0 a person looks', () => {
@@ -174,8 +174,8 @@ describe('an order that has an invoice already', () => {
       deliveries: [delivery('do-1'), delivery('do-2', { day: '2026-12-17' })],
       lines: [line('do-1', 'main', 300_000, { returned: 1 }), line('do-2', 'main', sen, { charged: true })],
     });
-    expect(due(sentAgainAt(300_000))).toMatchObject({ sen: 300_000, day: '2026-12-17', priceDiffers: false });
-    expect(due(sentAgainAt(0))).toMatchObject({ sen: 0, priceDiffers: true });
+    expect(due(sentAgainAt(300_000))).toMatchObject({ sen: 300_000, day: '2026-12-17', leftToPerson: null });
+    expect(due(sentAgainAt(0))).toMatchObject({ sen: 0, leftToPerson: 'delivery_price_differs_from_order' });
   });
 
   it('nor does its gift, when the goods are on an invoice under another order\'s number', () => {
@@ -189,10 +189,14 @@ describe('an order that has an invoice already', () => {
 });
 
 describe('left to a person', () => {
-  it('while an invoice is being drafted, delivered or not', () => {
-    for (const status of ['READY_TO_SHIP', 'DELIVERED']) {
-      expect(finalInvoicePlan(mattressArrivedPillowOwed({ status, invoices: [{ status: 'DRAFT', sen: 0 }] })), status).toEqual({ due: false, why: 'left_to_person' });
-    }
+  it('while an invoice is being drafted; once the order is delivered the draft is named, whatever is on it', () => {
+    const drafted = (status: string, onDraft: number, issued = 0) => mattressArrivedPillowOwed({
+      status, invoices: [{ status: 'DRAFT', sen: 300_000 }, ...(issued > 0 ? [{ status: 'SENT', sen: issued }] : [])],
+      lines: [line('do-1', 'main', 300_000, { invoiced: onDraft })],
+    });
+    expect(finalInvoicePlan(drafted('READY_TO_SHIP', 0))).toEqual({ due: false, why: 'left_to_person' });
+    for (const onDraft of [0, 1]) expect(due(drafted('DELIVERED', onDraft)).leftToPerson, String(onDraft)).toBe('invoice_drafted');
+    expect(finalInvoicePlan(drafted('DELIVERED', 1, 300_000))).toEqual({ due: false, why: 'already_invoiced' });
   });
 
   it('an order that is a draft or cancelled is not billed', () => {
@@ -200,21 +204,41 @@ describe('left to a person', () => {
   });
 
   it('says when the amounts disagree: the deliveries against the order, or the invoices together above it', () => {
-    expect(due(mattressArrivedPillowOwed({ orderSen: 290_000 })).priceDiffers).toBe(true);
+    expect(due(mattressArrivedPillowOwed({ orderSen: 290_000 })).leftToPerson).toBe('delivery_price_differs_from_order');
     const twice = mattressArrivedPillowOwed({ status: 'DELIVERED', invoices: [{ status: 'SENT', sen: 100_000 }] });
-    expect(due(twice)).toMatchObject({ sen: 300_000, priceDiffers: true });
+    expect(due(twice)).toMatchObject({ sen: 300_000, leftToPerson: 'delivery_price_differs_from_order' });
   });
 
-  it('says when the goods were on an invoice somebody cancelled; another line\'s cancelled invoice does not count', () => {
-    expect(due(mattressArrivedPillowOwed({ invoices: [{ status: 'CANCELLED', sen: 300_000 }] })).invoiceCancelled).toBe(true);
-    const beside = (onCancelledInvoice: boolean) => mattressArrivedPillowOwed({
+  it('goods whose invoice somebody cancelled, until they are delivered again or another delivery charges something (owner 2026-12-17)', () => {
+    const cancelledAt = '2026-12-10T08:00:00Z';
+    const cancelled = (over: Partial<OrderBilling>) => due(mattressArrivedPillowOwed({
+      status: 'DELIVERED', invoices: [{ status: 'CANCELLED', sen: 300_000 }], lines: [line('do-1', 'main', 300_000, { cancelledAt })], ...over,
+    })).leftToPerson;
+    expect(cancelled({})).toBe('invoice_cancelled');
+    expect(cancelled({ deliveries: [delivery('do-1', { markedAt: '2026-12-04T03:00:00Z' })] })).toBe('invoice_cancelled');
+    expect(cancelled({ deliveries: [delivery('do-1', { markedAt: '2026-12-18T03:00:00Z' })] })).toBeNull();
+    const since = (soItemId: string, sen: number) => ({
+      orderSen: 300_000 + sen, soLines: [soLine('main', 300_000, 'mattress'), soLine(soItemId, sen, 'accessory')],
+      deliveries: [delivery('do-1'), delivery('do-2')], lines: [line('do-1', 'main', 300_000, { cancelledAt }), line('do-2', soItemId, sen)],
+    });
+    expect(cancelled(since('gift', 0))).toBe('invoice_cancelled');
+    expect(cancelled(since('extra', 20_000))).toBeNull();
+  });
+
+  it('what else was on the cancelled invoice does not count: the pillow alone, or a line that is billed since', () => {
+    const cancelledAt = '2026-12-10T08:00:00Z';
+    const pillowOnly = mattressArrivedPillowOwed({
+      invoices: [{ status: 'CANCELLED', sen: 0 }], deliveries: [delivery('do-1'), delivery('do-2')],
+      lines: [line('do-1', 'main', 300_000), line('do-2', 'gift', 0, { qty: 2, cancelledAt })],
+    });
+    expect(due(pillowOnly)).toMatchObject({ deliveryIds: ['do-1', 'do-2'], sen: 300_000, leftToPerson: null });
+    const beside = (onFee: string | null, onMain: string | null) => due(mattressArrivedPillowOwed({
       orderSen: 315_000, invoices: [{ status: 'SENT', sen: 300_000 }, { status: 'CANCELLED', sen: 15_000 }],
       soLines: [soLine('main', 300_000, 'mattress'), soLine('fee', 15_000, 'service')],
-      deliveries: [delivery('do-1')],
-      lines: [line('do-1', 'main', 300_000, { invoiced: 1 }), line('do-1', 'fee', 15_000, { onCancelledInvoice })],
-    });
-    expect(due(beside(true)).invoiceCancelled).toBe(true);
-    expect(due(beside(false)).invoiceCancelled).toBe(false);
+      lines: [line('do-1', 'main', 300_000, { invoiced: 1, cancelledAt: onMain }), line('do-1', 'fee', 15_000, { cancelledAt: onFee })],
+    })).leftToPerson;
+    expect(beside(cancelledAt, null)).toBe('invoice_cancelled');
+    expect(beside(null, cancelledAt)).toBeNull();
   });
 });
 
@@ -226,7 +250,7 @@ describe('a delivered order with no invoice', () => {
       deliveries: [delivery('do-0', { ours: false, day: '2026-06-01' }), delivery('do-1')],
       lines: [line('do-0', 'old', 200_000), line('do-1', 'main', 300_000)],
     }));
-    expect(plan).toMatchObject({ deliveryIds: ['do-0', 'do-1'], sen: 500_000, priceDiffers: false, day: '2026-12-04' });
+    expect(plan).toMatchObject({ deliveryIds: ['do-0', 'do-1'], sen: 500_000, leftToPerson: null, day: '2026-12-04' });
   });
 
   it('is not billed for what left before the books start, whoever delivered it', () => {
@@ -237,7 +261,7 @@ describe('a delivered order with no invoice', () => {
       });
       const main = soLine('main', 300_000, 'mattress');
       const fee = early(delivery('do-1'), line('do-1', 'fee', 15_000), 315_000, [main, soLine('fee', 15_000, 'service')]);
-      expect(due(fee), String(ours)).toMatchObject({ deliveryIds: ['do-1'], sen: 15_000, day: '2026-12-04', priceDiffers: false });
+      expect(due(fee), String(ours)).toMatchObject({ deliveryIds: ['do-1'], sen: 15_000, day: '2026-12-04', leftToPerson: null });
       const pillow = early(delivery('do-2'), line('do-2', 'gift', 0, { qty: 2 }), 300_000, [main, soLine('gift', 0, 'accessory', { qty: 2 })]);
       expect(finalInvoicePlan(pillow), String(ours)).toEqual({ due: false, why: 'before_books' });
     }
@@ -245,6 +269,6 @@ describe('a delivered order with no invoice', () => {
 
   it('that charges money while its deliveries charge none is said to differ, not billed at RM 0', () => {
     const giftOnly = mattressArrivedPillowOwed({ status: 'DELIVERED', deliveries: [delivery('do-2')], lines: [line('do-2', 'gift', 0, { qty: 2 })] });
-    expect(due(giftOnly)).toMatchObject({ sen: 0, priceDiffers: true });
+    expect(due(giftOnly)).toMatchObject({ sen: 0, leftToPerson: 'delivery_price_differs_from_order' });
   });
 });

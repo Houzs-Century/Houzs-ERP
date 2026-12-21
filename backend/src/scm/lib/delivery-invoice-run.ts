@@ -11,6 +11,7 @@ import { absorbsOrderDeposit } from './si-order-deposit';
 import { companyCodeById } from './doc-no';
 import { docPrefixForCode } from './companyScope';
 import { mytDateOf } from './my-time';
+import { chunkIn } from './paginate-all';
 import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
 import { DO_ARRIVED_STATES, doCountsAsInvoiceable } from '../shared/do-shipped-states';
 
@@ -49,24 +50,26 @@ export function holdStateOf(issues: readonly IssueRow[]): { openHold: boolean; s
   return { openHold, settledBy: last.resolution as HoldResolution, settledDay: mytDateOf(String(last.resolved_at)) };
 }
 
-const latestOf = (...times: Array<string | null | undefined>): string | null =>
+/** The latest of these moments; the ones that are missing do not count. */
+export const latestOf = (...times: Array<string | null | undefined>): string | null =>
   times.filter((t): t is string => !!t).reduce<string | null>((a, b) => (a == null || Date.parse(b) > Date.parse(a) ? b : a), null);
 
-async function cancelTimesOf(sb: Db, companyId: number, invoiceIds: string[]):
+/** When each of these cancelled sales invoices of the company was cancelled. */
+export async function cancelTimesOf(sb: Db, companyId: number, invoiceIds: string[]):
   Promise<{ ok: true; at: Map<string, string> } | { ok: false; reason: string }> {
-  const { data: sis, error: siErr } = await sb.from('sales_invoices')
-    .select('id, updated_at').eq('company_id', companyId).in('id', invoiceIds);
-  if (siErr) return { ok: false, reason: siErr.message };
-  const { data: audit, error: auditErr } = await sb.from('entity_audit_log')
-    .select('entity_id, created_at').eq('entity_type', 'SALES_INVOICE').eq('action', 'CANCEL')
-    .eq('company_id', companyId).in('entity_id', invoiceIds);
-  if (auditErr) return { ok: false, reason: auditErr.message };
+  const [sis, audit] = await Promise.all([
+    chunkIn<{ id: string; updated_at: string }>(invoiceIds, (part, from, to) => sb.from('sales_invoices')
+      .select('id, updated_at').eq('company_id', companyId).in('id', part).order('id').range(from, to)),
+    chunkIn<{ entity_id: string; created_at: string }>(invoiceIds, (part, from, to) => sb.from('entity_audit_log')
+      .select('entity_id, created_at').eq('entity_type', 'SALES_INVOICE').eq('action', 'CANCEL')
+      .eq('company_id', companyId).in('entity_id', part).order('id').range(from, to)),
+  ]);
+  if (sis.error) return { ok: false, reason: sis.error.message };
+  if (audit.error) return { ok: false, reason: audit.error.message };
   const cancelled = new Map<string, string>();
-  for (const a of (audit ?? []) as Array<{ entity_id: string; created_at: string }>) {
-    cancelled.set(a.entity_id, latestOf(cancelled.get(a.entity_id), a.created_at) as string);
-  }
+  for (const a of audit.data) cancelled.set(a.entity_id, latestOf(cancelled.get(a.entity_id), a.created_at) as string);
   // shortcut: updated_at also moves with any later recompute, so it only stands in for a cancel whose history row was not written; a cancelled_at column on sales_invoices would replace both reads.
-  const at = new Map(((sis ?? []) as Array<{ id: string; updated_at: string }>).map((s) => [s.id, cancelled.get(s.id) ?? s.updated_at]));
+  const at = new Map(sis.data.map((s) => [s.id, cancelled.get(s.id) ?? s.updated_at]));
   if (at.size < invoiceIds.length) return { ok: false, reason: 'one of them could not be found' };
   return { ok: true, at };
 }

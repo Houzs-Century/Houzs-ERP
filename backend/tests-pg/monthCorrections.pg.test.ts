@@ -282,8 +282,10 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
   }, 90_000);
 
   test('a delivered order gets its invoice on the day of the goods it charges for; one a person cancelled, or priced unlike its delivery, does not', async () => {
-    await sql.unsafe(`INSERT INTO scm.sales_invoices (company_id, invoice_number, so_doc_no, debtor_name, invoice_date, status, total_sen, created_by)
-      VALUES (1, 'HC-SI-OLD', 'SO-LATE', 'Customer', '2026-11-20', 'CANCELLED', 300000, '${SYSTEM}')`);
+    await sql.unsafe(`WITH si AS (INSERT INTO scm.sales_invoices (company_id, invoice_number, so_doc_no, debtor_name, invoice_date, status, total_sen, created_by)
+        VALUES (1, 'HC-SI-OLD', 'SO-LATE', 'Customer', '2026-11-20', 'CANCELLED', 300000, '${SYSTEM}') RETURNING id)
+      INSERT INTO scm.sales_invoice_items (company_id, sales_invoice_id, do_item_id, item_code, item_group, qty, unit_price_sen, line_total_sen)
+        SELECT 1, id, '${uid(201)}', 'SOFA-1', 'sofa', 1, 300000, 300000 FROM si`);
     const plan = await correct('sales-invoices');
     expect(lists(plan.out, 'LEFT')).toEqual(['SO-PRICE: its deliveries charge another amount than the order', 'SO-LATE: a person cancelled its invoice']);
     const wrong = await correct('sales-invoices', { MODE: 'apply', CONFIRM: PHRASE, PLAN_ID: '0123456789ab' });

@@ -169,6 +169,12 @@ async function finishInvoice({ sb }, i) {
   return r.ok ? { done: { siNo: i.siNo, soDocNo: i.soDocNo, day: i.day, totalSen: i.totalSen } } : { refused: `${r.status}${r.reason ? `: ${r.reason}` : ''}` };
 }
 
+const LEFT_TO_PERSON = {
+  invoice_drafted: 'an invoice of it is still a draft',
+  invoice_cancelled: 'a person cancelled its invoice',
+  delivery_price_differs_from_order: 'its deliveries charge another amount than the order',
+};
+
 async function readSalesInvoices(ctx) {
   const backlog = await deliveredUninvoiced(ctx.sb, ctx.companyId);
   if (!backlog.ok) throw new Error(backlog.reason);
@@ -177,8 +183,7 @@ async function readSalesInvoices(ctx) {
   const items = await readHalfDone(ctx);
   const left = [];
   for (const o of backlog.orders) {
-    if (o.invoiceCancelled) left.push({ doc: o.docNo, why: 'a person cancelled its invoice' });
-    else if (o.priceDiffers) left.push({ doc: o.docNo, why: 'its deliveries charge another amount than the order' });
+    if (o.leftToPerson) left.push({ doc: o.docNo, why: LEFT_TO_PERSON[o.leftToPerson] });
     else if (!o.deliveredOn) left.push({ doc: o.docNo, why: 'its deliveries carry no day' });
     else {
       items.push({

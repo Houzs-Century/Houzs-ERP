@@ -6,8 +6,12 @@
 // 到日子 + 有 DO + 有司机 = 已送达). The one-day lag (a delivery on day D reads
 // delivered from D+1) is intended: "今天以前的日期 = 已送货".
 //
+// "Its day" is the day it is planned for (plannedDayOf), never do_date alone:
+// since 2026-11-27 (owner, PR #6126) do_date is the day the delivery order was
+// opened, often the day before the lorry goes.
+//
 // East Malaysia (Sabah / Sarawak / Labuan) and Singapore count only when marked:
-// their do_date is a ship-out date and their real delivered signal is the HC
+// their dates are ship-out dates and their real delivered signal is the HC
 // Delivery sheet ("Done Delivered"), synced separately.
 //
 // Read by the daily delivered sweep (deliver-due-shipped.ts), which moves the
@@ -18,7 +22,7 @@ import { doHasArrived } from '../shared/do-shipped-states';
 import { mytDateOf } from './my-time';
 import { chunkIn } from './paginate-all';
 
-/** East Malaysia + Singapore are excluded: do_date is their ship-out date, not a
+/** East Malaysia + Singapore are excluded: their dates are ship-out dates, not a
  *  delivery; their delivered signal is the HC Delivery sheet. Everything else is
  *  LOCAL and read on the date + driver rule. */
 export function isLocalDeliveryGeography(state: string | null, country: string | null): boolean {
@@ -27,27 +31,30 @@ export function isLocalDeliveryGeography(state: string | null, country: string |
   return !(s === 'sabah' || s === 'sarawak' || s === 'labuan');
 }
 
-/** A SHIPPED order is DELIVERED once its DO's delivery date has PASSED (strictly
- *  before today, Malaysia) AND a driver is on it — 到日子 + 有司机. */
-export function isShippedOrderDeliveredNow(input: {
-  doDate: string | null;
-  today: string;
-  hasDriver: boolean;
-}): boolean {
-  const d = (input.doDate ?? '').slice(0, 10);
-  return !!d && d < input.today && input.hasDriver;
-}
-
-/** Did somebody mark this delivery delivered: the driver, the office, or the sheet? */
-export const markedDelivered = (d: { status: string | null; customer_delivered_date: string | null }): boolean =>
-  doHasArrived(d.status) || !!d.customer_delivered_date;
-
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A delivery's four dates, as `delivery_orders` carries them. */
 export type DeliveryDates = {
   do_date: string | null; customer_delivery_date: string | null; delivered_at: string | null; customer_delivered_date: string | null;
 };
+
+/** The day a delivery is planned for: the later of its delivery-order date and the date promised to the customer. */
+export const plannedDayOf = (d: Pick<DeliveryDates, 'do_date' | 'customer_delivery_date'>): string | null =>
+  [d.do_date, d.customer_delivery_date].map((v) => String(v ?? '').slice(0, 10)).filter((v) => DAY_RE.test(v)).sort().at(-1) ?? null;
+
+/** A SHIPPED order is DELIVERED once the day its delivery is planned for has
+ *  PASSED (strictly before today, Malaysia) AND a driver is on it — 到日子 + 有司机. */
+export function isShippedOrderDeliveredNow(input: {
+  plannedDay: string | null;
+  today: string;
+  hasDriver: boolean;
+}): boolean {
+  return !!input.plannedDay && input.plannedDay < input.today && input.hasDriver;
+}
+
+/** Did somebody mark this delivery delivered: the driver, the office, or the sheet? */
+export const markedDelivered = (d: { status: string | null; customer_delivered_date: string | null }): boolean =>
+  doHasArrived(d.status) || !!d.customer_delivered_date;
 
 /** The day a delivery was marked delivered: the day its driver or the office gave, else the day it was marked. */
 export const deliveredDayOf = (d: Pick<DeliveryDates, 'delivered_at' | 'customer_delivered_date'>): string | null => {
@@ -56,12 +63,10 @@ export const deliveredDayOf = (d: Pick<DeliveryDates, 'delivered_at' | 'customer
   return d.delivered_at ? mytDateOf(d.delivered_at) : null;
 };
 
-/** The day a delivery counts on in the books: the day it was marked delivered;
-    one nobody marked takes the later of its delivery-order date and the date
-    promised to the customer. Never a day still to come. */
+/** The day a delivery counts on in the books: the day it was marked delivered,
+    else the day it was planned for. Never a day still to come. */
 export const deliveryBookDay = (d: DeliveryDates, today: string): string | null => {
-  const planned = [d.do_date, d.customer_delivery_date].map((v) => String(v ?? '').slice(0, 10)).filter((v) => DAY_RE.test(v)).sort();
-  const day = deliveredDayOf(d) ?? planned.at(-1) ?? null;
+  const day = deliveredDayOf(d) ?? plannedDayOf(d);
   return day && day > today ? today : day;
 };
 

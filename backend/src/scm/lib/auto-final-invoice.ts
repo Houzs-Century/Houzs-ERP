@@ -27,7 +27,7 @@ import { docPrefixForCode } from './companyScope';
 import { absorbsOrderDeposit } from './si-order-deposit';
 import { doLineRemaining } from './do-line-remaining';
 import { createSalesInvoiceFromDoLines } from './si-from-do';
-import { finalInvoicePlan, loadOrderBilling } from './final-invoice-plan';
+import { finalInvoicePlan, loadOrderBilling, type LeftToPerson } from './final-invoice-plan';
 import { DO_NOT_INVOICEABLE_IN_LIST } from '../shared/do-shipped-states';
 import { chunkIn, inList, paginateAll } from './paginate-all';
 import { loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
@@ -40,7 +40,7 @@ import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
 type Db = any;
 
 export type AutoFinalInvoiceResult =
-  | { ok: true; status: 'switched_off' | 'no_company' | 'already_invoiced' | 'nothing_to_invoice' | 'not_all_delivered' | 'left_to_person' | 'before_books' | 'delivery_flow_waiting' | 'invoice_cancelled' }
+  | { ok: true; status: 'switched_off' | 'no_company' | 'already_invoiced' | 'nothing_to_invoice' | 'not_all_delivered' | 'left_to_person' | 'before_books' | 'delivery_flow_waiting' | LeftToPerson }
   | { ok: true; status: 'invoiced'; invoiceNumber: string; revenue: string; lines: number }
   | { ok: false; status: 'read_failed' | 'refused'; reason: string; body?: Record<string, unknown> };
 
@@ -48,9 +48,8 @@ export type AutoFinalInvoiceResult =
  * Invoice one order if its final invoice is due (final-invoice-plan.ts) and
  * the company's switch is on, dated the day the last of the goods it charges
  * for was delivered. Idempotent: a second call finds nothing charged left to
- * bill. Whoever calls, an order whose amounts disagree, or whose invoice
- * somebody cancelled, is left to a person. With no user to name (the daily job)
- * the invoice is the system's.
+ * bill. Whoever calls, an order the plan leaves to a person is not invoiced.
+ * With no user to name (the daily job) the invoice is the system's.
  */
 export async function autoFinalInvoiceForOrder(
   sb: Db,
@@ -79,8 +78,7 @@ export async function autoFinalInvoiceForOrder(
   const plan = read.orders[0] ? finalInvoicePlan(read.orders[0]) : null;
   if (!plan) return { ok: true, status: 'nothing_to_invoice' };
   if (!plan.due) return { ok: true, status: plan.why };
-  if (plan.invoiceCancelled) return { ok: true, status: 'invoice_cancelled' };
-  if (plan.priceDiffers) return { ok: true, status: 'left_to_person' };
+  if (plan.leftToPerson) return { ok: true, status: plan.leftToPerson };
 
   const code = await companyCodeById(sb, p.companyId);
   if (!code) return { ok: false, status: 'read_failed', reason: `company ${p.companyId} has no code to number under` };
@@ -124,9 +122,8 @@ export async function autoFinalInvoiceBestEffort(
   }
 }
 
-/** `invoiceCancelled`: somebody cancelled the sales invoice of the goods still to bill.
-    `deliveredSen`: what the invoice will charge; `priceDiffers`: the order charges another amount than its deliveries. */
-export type DeliveredUninvoiced = { docNo: string; deliveredOn: string | null; invoiceCancelled: boolean; deliveredSen: number; priceDiffers: boolean };
+/** `deliveredSen`: what the invoice will charge; `leftToPerson`: why no run raises it, null = it is raised. */
+export type DeliveredUninvoiced = { docNo: string; deliveredOn: string | null; deliveredSen: number; leftToPerson: LeftToPerson | null };
 
 /**
  * The company's orders whose final invoice is due (final-invoice-plan.ts),
@@ -172,7 +169,7 @@ export async function deliveredUninvoiced(
     .flatMap((o): DeliveredUninvoiced[] => {
       const plan = finalInvoicePlan(o);
       if (!plan.due) return [];
-      return [{ docNo: o.docNo, deliveredOn: plan.day, invoiceCancelled: plan.invoiceCancelled, deliveredSen: plan.sen, priceDiffers: plan.priceDiffers }];
+      return [{ docNo: o.docNo, deliveredOn: plan.day, deliveredSen: plan.sen, leftToPerson: plan.leftToPerson }];
     })
     .sort((a, b) => (a.deliveredOn ?? '9999').localeCompare(b.deliveredOn ?? '9999') || a.docNo.localeCompare(b.docNo));
   return { ok: true, orders };
@@ -197,9 +194,8 @@ async function invoiceEach(
   for (const o of orders) {
     if (Date.now() >= limit.stopAt || out.raised >= limit.orders) break;
     out.left -= 1;
-    const leftToPerson = o.invoiceCancelled ? 'invoice_cancelled' : o.priceDiffers ? 'delivery_price_differs_from_order' : null;
-    if (leftToPerson) {
-      out.notDue.push({ docNo: o.docNo, why: leftToPerson });
+    if (o.leftToPerson) {
+      out.notDue.push({ docNo: o.docNo, why: o.leftToPerson });
       continue;
     }
     // eslint-disable-next-line no-await-in-loop -- one invoice at a time, so the numbers follow the delivery days
@@ -218,9 +214,8 @@ async function invoiceEach(
 /** Invoice every order whose final invoice is due — each dated the day its goods
     were delivered — oldest delivery first. Each order answers for itself; one
     refusal does not stop the rest. The switch must be on (the per-order gate
-    says so). An order whose deliveries charge another amount than it does, and
-    one whose invoice somebody cancelled, are skipped: a person puts the price
-    right, or bills it by hand. `left`: the orders the limit did not let it reach. */
+    says so). An order left to a person is skipped, with the reason. `left`: the
+    orders the limit did not let it reach. */
 export async function invoiceDeliveredOrders(
   sb: Db,
   companyId: number,
@@ -237,11 +232,11 @@ export async function invoiceDeliveredOrders(
  * The daily catch-up, right after the delivered sweep (deliver-due-shipped.ts):
  * an order that is due and has no invoice — only a gift is still owed, a charged
  * line was missed, a run was cut off, a refusal has been put right — is invoiced
- * the next morning. An order whose invoice a person cancelled is left to that
- * person, one whose deliveries charge another amount than it does to whoever
- * puts the price right, and a company on the delivery-to-invoice flow has its
- * own catch-up (sweepDeliveryInvoices). `limit` holds for the companies together:
- * its `orders` are the invoices one run raises, the rest go tomorrow.
+ * the next morning. An order whose invoice a person cancelled does not count as
+ * waiting here, the others left to a person are named in the log, and a company
+ * on the delivery-to-invoice flow has its own catch-up (sweepDeliveryInvoices).
+ * `limit` holds for the companies together: its `orders` are the invoices one
+ * run raises, the rest go tomorrow.
  */
 export async function sweepDeliveredInvoices(sb: Db, today: string, limit: RunLimit): Promise<{ companies: number; waiting: number; invoiced: string[]; failed: number }> {
   const { data, error } = await sb.from('acc_company_settings').select('company_id').eq('deposit_invoice_enabled', true).order('company_id');
@@ -255,7 +250,7 @@ export async function sweepDeliveredInvoices(sb: Db, today: string, limit: RunLi
     if (flowActiveOn(flow.settings, today)) continue;
     const backlog = await deliveredUninvoiced(sb, companyId);
     if (!backlog.ok) throw new Error(`backlog of company ${companyId}: ${backlog.reason}`);
-    const orders = backlog.orders.filter((o) => !o.invoiceCancelled);
+    const orders = backlog.orders.filter((o) => o.leftToPerson !== 'invoice_cancelled');
     const run = await invoiceEach(sb, companyId, orders, null, { stopAt: limit.stopAt, orders: room });
     room -= run.raised;
     out.companies += 1;

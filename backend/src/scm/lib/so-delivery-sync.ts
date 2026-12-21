@@ -274,7 +274,7 @@ export async function syncSoDeliveredFromDo(
       // Decide the reconciled status. No-op when it already matches (idempotent).
       // Goods out (a covering non-DRAFT/CANCELLED DO) = SHIPPED, NOT delivered.
       // DELIVERED is set only once the delivery actually happens — the daily
-      // local sweep (deliverDueShippedOrders: do_date passed + a driver) or the
+      // local sweep (deliverDueShippedOrders: planned day passed + a driver) or the
       // EM sheet sync. owner 2026-10-27: 到日子 + 有 DO + 有司机 = 已送达;
       // 东马按 Google 表的 "Done Delivered"。
       // Actually delivered? A covering DO that is SIGNED / DELIVERED (a POD was

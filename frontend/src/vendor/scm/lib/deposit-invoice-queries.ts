@@ -97,7 +97,8 @@ export const useIssueMissingDepositInvoices = () => {
 /** Why an order was not invoiced, in words; anything else is shown as the server says it. */
 export const NOT_INVOICED_WHY: Record<string, string> = {
   delivery_price_differs_from_order: 'its deliveries and the order charge different amounts',
-  left_to_person: 'its amounts differ, or an invoice of it is still a draft',
+  left_to_person: 'it is cancelled, or an invoice of it is still a draft',
+  invoice_drafted: 'an invoice of it is still a draft',
   invoice_cancelled: 'its invoice was cancelled',
   before_books: 'delivered before the books start',
 };

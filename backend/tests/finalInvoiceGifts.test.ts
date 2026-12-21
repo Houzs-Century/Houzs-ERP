@@ -87,6 +87,7 @@ const invoicedWithGiftOwed = async (): Promise<Sb> => {
   expect(await raise(sb)).toMatchObject({ ok: true, status: 'invoiced' });
   return sb;
 };
+const cancelFirst = (sb: Sb) => Object.assign(invoicesOf(sb)[0]!, { status: 'CANCELLED', updated_at: '2026-12-10T08:00:00Z' });
 const sendTheGift = (sb: Sb, over: Row = {}) => {
   (sb.tables.delivery_orders as Row[]).push(giftDo(over));
   (sb.tables.delivery_order_items as Row[]).push(giftDoLine());
@@ -95,7 +96,7 @@ const sendTheGift = (sb: Sb, over: Row = {}) => {
 describe('the goods the order charges for have arrived and a free pillow is still owed', () => {
   test('one invoice, dated the day they arrived: the goods at their price, the pillow at RM 0 as to follow, the order untouched', async () => {
     const sb = harness();
-    expect(await waiting(sb)).toEqual([{ docNo: SO, deliveredOn: '2026-12-04', invoiceCancelled: false, deliveredSen: 300_000, priceDiffers: false }]);
+    expect(await waiting(sb)).toEqual([{ docNo: SO, deliveredOn: '2026-12-04', deliveredSen: 300_000, leftToPerson: null }]);
     expect(await sweepDeliveredInvoices(sb, '2026-12-21', NO_LIMIT)).toMatchObject({ waiting: 1, failed: 0, invoiced: [expect.stringMatching(/^HC-SI-/)] });
 
     expect(invoicesOf(sb)).toHaveLength(1);
@@ -146,16 +147,35 @@ describe('the goods the order charges for have arrived and a free pillow is stil
 
   test('once that invoice is cancelled the order is left to a person, delivering the pillow included, and the pillow can go on the next one', async () => {
     const sb = await invoicedWithGiftOwed();
-    invoicesOf(sb)[0]!.status = 'CANCELLED';
+    cancelFirst(sb);
     sendTheGift(sb, { status: 'DELIVERED', customer_delivered_date: '2026-12-17' });
     expect(await syncStatus(sb)).toBe('DELIVERED');
-    expect(await waiting(sb)).toEqual([expect.objectContaining({ docNo: SO, invoiceCancelled: true })]);
+    expect(await waiting(sb)).toEqual([expect.objectContaining({ docNo: SO, leftToPerson: 'invoice_cancelled' })]);
     expect(await daily(sb)).toMatchObject({ waiting: 0, invoiced: [] });
     expect(await invoiceDeliveredOrders(sb, CO, 'u-9', NO_LIMIT)).toMatchObject({ invoiced: [], skipped: [{ docNo: SO, why: 'invoice_cancelled' }] });
     expect(invoicesOf(sb)).toHaveLength(1);
     const rem = await doLineRemaining(sb, ['do-2'], 'invoiceable');
     if (!rem.ok) throw new Error('not read');
     expect(rem.lines.get('di-gift')).toMatchObject({ remaining: 2 });
+  });
+
+  test('delivered again after that, on the same delivery order or on a new one, the goods get a new invoice', async () => {
+    const again = { status: 'DELIVERED', delivered_at: '2026-12-18T05:00:00Z', customer_delivered_date: '2026-12-18' };
+    const same = await invoicedWithGiftOwed();
+    cancelFirst(same);
+    Object.assign((same.tables.delivery_orders as Row[])[0]!, again);
+    expect(await syncStatus(same)).toBe('READY_TO_SHIP');
+    const anew = await invoicedWithGiftOwed();
+    cancelFirst(anew);
+    (anew.tables.delivery_orders as Row[])[0]!.status = 'CANCELLED';
+    expect(await waiting(anew)).toEqual([]);
+    (anew.tables.delivery_orders as Row[]).push(doRow('do-9', again));
+    (anew.tables.delivery_order_items as Row[]).push(doLine('di-again', 'do-9', 'so-main'));
+    expect(await daily(anew)).toMatchObject({ waiting: 1, failed: 0 });
+    for (const sb of [same, anew]) {
+      expect(invoicesOf(sb).map((s) => [s.status, s.invoice_date, s.total_sen])).toEqual([['CANCELLED', '2026-12-04', 300_000], ['SENT', '2026-12-18', 300_000]]);
+      expect(linesOf(sb, invoicesOf(sb)[1]!.id).map((l) => l.to_follow)).toEqual([false, true]);
+    }
   });
 
   test('a pillow sent after an older invoice that never listed it needs none either, once the order\'s charges are all invoiced', async () => {
@@ -212,13 +232,13 @@ describe('a delivery is marked delivered while something is still owed', () => {
     const { sb, status } = await synced({
       order: { total_revenue_sen: 400_000, local_total_sen: 400_000 },
       soLines: [soLine('so-main'), soLine('so-bed', { item_group: 'mattress', item_code: 'MAT-S', unit_price_sen: 100_000, total_sen: 100_000 })],
-      dos: [doRow('do-1', { do_date: '2999-01-01' }), doRow('do-2', { ...delivered, local_total_sen: 100_000 })],
+      dos: [doRow('do-1', { customer_delivery_date: '2999-01-01' }), doRow('do-2', { ...delivered, local_total_sen: 100_000 })],
       doLines: [doLine('di-main', 'do-1', 'so-main'), doLine('di-bed', 'do-2', 'so-bed', { item_code: 'MAT-S', unit_price_sen: 100_000 })],
     });
     expect(status).toBe('DELIVERED');
     expect(await daily(sb)).toMatchObject({ waiting: 0, invoiced: [] });
     expect(invoicesOf(sb)).toHaveLength(0);
-    (sb.tables.delivery_orders as Row[])[0]!.do_date = '2026-12-12';
+    (sb.tables.delivery_orders as Row[])[0]!.customer_delivery_date = '2026-12-12';
     expect(await daily(sb)).toMatchObject({ waiting: 1, failed: 0 });
     expect(invoicesOf(sb)).toEqual([expect.objectContaining({ total_sen: 400_000, invoice_date: '2026-12-12' })]);
   });
@@ -228,10 +248,11 @@ describe('a delivery is marked delivered while something is still owed', () => {
     const dearer = await synced({ ...only, order: { total_revenue_sen: 310_000, local_total_sen: 310_000 } });
     expect(dearer.status).toBe('DELIVERED');
     expect(invoicesOf(dearer.sb)).toHaveLength(0);
-    expect(await waiting(dearer.sb)).toEqual([expect.objectContaining({ docNo: SO, priceDiffers: true })]);
+    expect(await waiting(dearer.sb)).toEqual([expect.objectContaining({ docNo: SO, leftToPerson: 'delivery_price_differs_from_order' })]);
     const drafted = await synced({ ...only, invoices: [{ id: 'si-0', company_id: CO, invoice_number: 'HC-SI-2612-001', so_doc_no: SO, status: 'DRAFT', total_sen: 300_000, paid_sen: 0 }] });
     expect(drafted.status).toBe('DELIVERED');
-    expect(await waiting(drafted.sb)).toEqual([]);
+    expect(await waiting(drafted.sb)).toEqual([expect.objectContaining({ docNo: SO, leftToPerson: 'invoice_drafted' })]);
+    expect(await invoiceDeliveredOrders(drafted.sb, CO, 'u-9', NO_LIMIT)).toMatchObject({ invoiced: [], skipped: [{ docNo: SO, why: 'invoice_drafted' }] });
     expect(invoicesOf(drafted.sb)).toHaveLength(1);
   });
 
@@ -251,6 +272,15 @@ describe('has it arrived', () => {
     expect(await raise(only({ driver_id: null, status: 'DELIVERED' }))).toMatchObject({ status: 'invoiced' });
     expect(await raise(only({ driver_id: null, customer_delivered_date: '2026-12-05' }))).toMatchObject({ status: 'invoiced' });
     expect(await raise(only({ do_date: '2999-01-01' }))).toEqual({ ok: true, status: 'nothing_to_invoice' });
+  });
+
+  test('a delivery order opened before the day the delivery is planned for: the invoice waits for that day and carries it', async () => {
+    const sb = harness({ dos: [doRow('do-1', { customer_delivery_date: '2999-01-01' })] });
+    expect(await raise(sb)).toEqual({ ok: true, status: 'nothing_to_invoice' });
+    expect(await daily(sb)).toMatchObject({ waiting: 0, invoiced: [] });
+    (sb.tables.delivery_orders as Row[])[0]!.customer_delivery_date = '2026-12-06';
+    expect(await daily(sb)).toMatchObject({ waiting: 1, failed: 0 });
+    expect(invoicesOf(sb)).toEqual([expect.objectContaining({ invoice_date: '2026-12-06', total_sen: 300_000 })]);
   });
 
   test('East Malaysia and Singapore: only once it is marked, whatever its date and driver say', async () => {
@@ -278,12 +308,16 @@ describe('has it arrived', () => {
 describe('anything charged that has no invoice yet is billed', () => {
   const paper = (id: string, over: Row = {}): Row => ({ id, company_id: CO, invoice_number: `HC-SI-2612-9${id.slice(-1)}`, so_doc_no: SO, status: 'SENT', total_sen: 0, paid_sen: 0, ...over });
 
-  test('the pillow was invoiced first, at RM 0: the goods still get theirs', async () => {
-    const sb = harness({
+  test('the pillow was invoiced first, at RM 0: the goods still get theirs, and so they do when that invoice was cancelled', async () => {
+    const pillowFirst = (over: Row = {}) => harness({
       order: { status: 'SHIPPED' }, dos: [doRow('do-1'), giftDo()], doLines: [doLine('di-main', 'do-1', 'so-main'), giftDoLine()],
-      invoices: [paper('si-0')], siItems: [{ id: 'sii-0', company_id: CO, sales_invoice_id: 'si-0', do_item_id: 'di-gift', so_item_id: null, qty: 2, line_total_sen: 0, to_follow: false }],
+      invoices: [paper('si-0', over)], siItems: [{ id: 'sii-0', company_id: CO, sales_invoice_id: 'si-0', do_item_id: 'di-gift', so_item_id: null, qty: 2, line_total_sen: 0, to_follow: false }],
     });
-    expect(await waiting(sb)).toEqual([{ docNo: SO, deliveredOn: '2026-12-04', invoiceCancelled: false, deliveredSen: 300_000, priceDiffers: false }]);
+    const undone = pillowFirst({ status: 'CANCELLED', updated_at: '2026-12-18T08:00:00Z' });
+    expect(await raise(undone)).toMatchObject({ status: 'invoiced', lines: 2 });
+    expect(invoicesOf(undone)[1]).toMatchObject({ total_sen: 300_000, invoice_date: '2026-12-04' });
+    const sb = pillowFirst();
+    expect(await waiting(sb)).toEqual([{ docNo: SO, deliveredOn: '2026-12-04', deliveredSen: 300_000, leftToPerson: null }]);
     expect(await sweepDeliveredInvoices(sb, '2026-12-21', NO_LIMIT)).toMatchObject({ waiting: 1, failed: 0, invoiced: [expect.any(String)] });
     const raised = invoicesOf(sb)[1]!;
     expect(raised).toMatchObject({ total_sen: 300_000, invoice_date: '2026-12-04', line_count: 1 });
@@ -300,13 +334,13 @@ describe('anything charged that has no invoice yet is billed', () => {
       siItems: [{ id: 'sii-1', company_id: CO, sales_invoice_id: 'si-1', do_item_id: 'di-main', so_item_id: null, qty: 1, line_total_sen: 300_000, to_follow: false }],
     });
     const sb = missed();
-    expect(await waiting(sb)).toEqual([{ docNo: SO, deliveredOn: '2026-12-10', invoiceCancelled: false, deliveredSen: 15_000, priceDiffers: false }]);
+    expect(await waiting(sb)).toEqual([{ docNo: SO, deliveredOn: '2026-12-10', deliveredSen: 15_000, leftToPerson: null }]);
     expect(await raise(sb)).toMatchObject({ status: 'invoiced', lines: 1 });
     expect(invoicesOf(sb)[1]).toMatchObject({ total_sen: 15_000, invoice_date: '2026-12-10' });
 
     const repriced = missed({ total_revenue_sen: 305_000, local_total_sen: 305_000 });
-    expect(await raise(repriced)).toEqual({ ok: true, status: 'left_to_person' });
-    expect(await waiting(repriced)).toEqual([expect.objectContaining({ docNo: SO, priceDiffers: true })]);
+    expect(await raise(repriced)).toEqual({ ok: true, status: 'delivery_price_differs_from_order' });
+    expect(await waiting(repriced)).toEqual([expect.objectContaining({ docNo: SO, leftToPerson: 'delivery_price_differs_from_order' })]);
     expect(await sweepDeliveredInvoices(repriced, '2026-12-21', NO_LIMIT)).toMatchObject({ waiting: 1, invoiced: [], failed: 0 });
   });
 

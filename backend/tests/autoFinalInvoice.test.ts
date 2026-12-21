@@ -127,7 +127,7 @@ describe('the final invoice at delivery', () => {
     await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: 'u-1' });
     expect(await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: 'u-1' })).toEqual({ ok: true, status: 'already_invoiced' });
     expect(sis(sb)).toHaveLength(1);
-    sis(sb)[0]!.status = 'CANCELLED';
+    Object.assign(sis(sb)[0]!, { status: 'CANCELLED', updated_at: '2026-09-02T02:00:00Z' });
     expect(await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: 'u-1' })).toEqual({ ok: true, status: 'invoice_cancelled' });
     expect(await invoiceDeliveredOrders(sb, CO, 'u-9', NO_LIMIT)).toEqual({ ok: true, invoiced: [], skipped: [{ docNo: SO, why: 'invoice_cancelled' }], left: 0 });
     expect(sis(sb)).toHaveLength(1);
@@ -166,7 +166,7 @@ describe('the final invoice at delivery', () => {
   test('the backlog: a delivered order with no invoice is invoiced on the day its goods left; an invoiced one is not in it; the switch off skips (docs/bugs/0832)', async () => {
     const sb = harness({ settings: [ON] });
     const backlog = await deliveredUninvoiced(sb, CO);
-    expect(backlog).toEqual({ ok: true, orders: [{ docNo: SO, deliveredOn: '2026-08-20', invoiceCancelled: false, deliveredSen: 300_000, priceDiffers: false }] });
+    expect(backlog).toEqual({ ok: true, orders: [{ docNo: SO, deliveredOn: '2026-08-20', deliveredSen: 300_000, leftToPerson: null }] });
     const r = await invoiceDeliveredOrders(sb, CO, 'u-9', NO_LIMIT);
     expect(r).toEqual({ ok: true, invoiced: [`2990-SI-${yymm()}-001`], skipped: [], left: 0 });
     expect(sis(sb)[0]).toMatchObject({ invoice_date: '2026-08-20', created_by: 'u-9', status: 'SENT' });
@@ -220,7 +220,7 @@ describe('the final invoice at delivery', () => {
       settings: [ON], doOver: { delivered_at: '2026-11-14T03:00:00Z' }, extraDos: [gift],
       extraLines: [doLine('doi-9', { delivery_order_id: 'do-2', item_code: 'MP-K', item_group: 'accessory', unit_price_sen: 0, unit_cost_sen: 0, line_no: 1 })],
     });
-    expect(await deliveredUninvoiced(sb, CO)).toEqual({ ok: true, orders: [{ docNo: SO, deliveredOn: '2026-11-14', invoiceCancelled: false, deliveredSen: 300_000, priceDiffers: false }] });
+    expect(await deliveredUninvoiced(sb, CO)).toEqual({ ok: true, orders: [{ docNo: SO, deliveredOn: '2026-11-14', deliveredSen: 300_000, leftToPerson: null }] });
     expect(await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: null })).toMatchObject({ ok: true, status: 'invoiced', lines: 3 });
     expect(sis(sb)[0]).toMatchObject({ invoice_date: '2026-11-14', total_sen: 300_000, line_count: 3 });
   });
@@ -243,19 +243,19 @@ describe('the final invoice at delivery', () => {
     ], extraLines: [doLine('doi-8', { delivery_order_id: 'do-8', unit_price_sen: 0 })] });
     (sb.tables.mfg_sales_orders as Row[]).push({ doc_no: '2990-SO-2609-008', company_id: CO, status: 'DELIVERED' });
     expect(await deliveredUninvoiced(sb, CO)).toEqual({ ok: true, orders: [
-      { docNo: '2990-SO-2609-008', deliveredOn: '2026-10-03', invoiceCancelled: false, deliveredSen: 0, priceDiffers: false },
-      { docNo: SO, deliveredOn: '2026-10-20', invoiceCancelled: false, deliveredSen: 300_000, priceDiffers: false },
+      { docNo: '2990-SO-2609-008', deliveredOn: '2026-10-03', deliveredSen: 0, leftToPerson: null },
+      { docNo: SO, deliveredOn: '2026-10-20', deliveredSen: 300_000, leftToPerson: null },
     ] });
   });
 
   test('an order whose deliveries charge another amount than it does is listed as such; AutoCount\'s own deliveries count toward the amount', async () => {
     const listed = async (sb: ReturnType<typeof harness>) => (await deliveredUninvoiced(sb, CO) as { orders: unknown[] }).orders;
-    const at = { docNo: SO, deliveredOn: '2026-08-20', invoiceCancelled: false, deliveredSen: 300_000 };
-    expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 0, local_total_sen: 0 } }))).toEqual([{ ...at, priceDiffers: true }]);
-    expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 290_000, local_total_sen: 290_000 } }))).toEqual([{ ...at, priceDiffers: true }]);
+    const at = { docNo: SO, deliveredOn: '2026-08-20', deliveredSen: 300_000, leftToPerson: 'delivery_price_differs_from_order' };
+    expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 0, local_total_sen: 0 } }))).toEqual([at]);
+    expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 290_000, local_total_sen: 290_000 } }))).toEqual([at]);
     const theirs = { id: 'do-0', company_id: CO, so_doc_no: SO, status: 'DELIVERED', migrated_no_stock: true, do_date: '2026-06-01', customer_delivery_date: null, delivered_at: null, customer_delivered_date: null, local_total_sen: 200_000 };
     const theirLines = [doLine('doi-0', { delivery_order_id: 'do-0' })];
-    expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 500_000, local_total_sen: 500_000 }, extraDos: [theirs], extraLines: theirLines }))).toEqual([{ ...at, deliveredSen: 500_000, priceDiffers: false }]);
+    expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 500_000, local_total_sen: 500_000 }, extraDos: [theirs], extraLines: theirLines }))).toEqual([{ ...at, deliveredSen: 500_000, leftToPerson: null }]);
   });
 
   test('Invoice them now skips an order whose deliveries charge another amount than it does, and says why', async () => {
@@ -275,7 +275,11 @@ describe('the final invoice at delivery', () => {
     });
 
     test('leaves an order whose invoice a person cancelled, a company not on deposit invoices, and one on the delivery flow', async () => {
-      const cancelled = harness({ settings: [ON], invoices: [{ id: 'si-0', company_id: CO, invoice_number: '2990-SI-2610-001', so_doc_no: SO, status: 'CANCELLED', total_sen: 300_000, paid_sen: 0 }] });
+      const cancelled = harness({
+        settings: [ON],
+        invoices: [{ id: 'si-0', company_id: CO, invoice_number: '2990-SI-2610-001', so_doc_no: SO, status: 'CANCELLED', total_sen: 300_000, paid_sen: 0, updated_at: '2026-10-02T02:00:00Z' }],
+        siItems: [{ id: 'sii-0', sales_invoice_id: 'si-0', do_item_id: 'doi-1', qty: 1, line_total_sen: 200_000 }, { id: 'sii-1', sales_invoice_id: 'si-0', do_item_id: 'doi-2', qty: 2, line_total_sen: 100_000 }],
+      });
       expect(await sweepDeliveredInvoices(cancelled, NOW, NO_LIMIT)).toEqual({ companies: 1, waiting: 0, invoiced: [], failed: 0 });
       expect(await sweepDeliveredInvoices(harness(), NOW, NO_LIMIT)).toEqual({ companies: 0, waiting: 0, invoiced: [], failed: 0 });
       const onFlow = harness({ settings: [{ ...ON, delivery_invoice_flow_enabled: true, delivery_invoice_flow_from: '2026-12-01' }] });

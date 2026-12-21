@@ -209,7 +209,7 @@ describe('deliveredUninvoiced', () => {
       if (!notInvoiced) tables.sales_invoices.push({ id: `si-${n}`, so_doc_no: `SO-${n}`, company_id: 2, status: 'POSTED', total_sen: 5000 });
     }
     const r = await deliveredUninvoiced(capped(tables), 2);
-    expect(r).toEqual({ ok: true, orders: [{ docNo: 'SO-01150', deliveredOn: '2026-10-05', invoiceCancelled: false, deliveredSen: 5000, priceDiffers: false }] });
+    expect(r).toEqual({ ok: true, orders: [{ docNo: 'SO-01150', deliveredOn: '2026-10-05', deliveredSen: 5000, leftToPerson: null }] });
   });
 });
 
