@@ -299,6 +299,9 @@ jobs:
       # encrypted before upload (docs/staging-dump-artifact-exposure-coe.md).
       - run: node ../scripts/check-workflow-dump-artifacts.mjs
       - run: node --test ../scripts/check-workflow-dump-artifacts.test.mjs
+      # Houzs-TMS D2: the TMS owns the courier_* columns of scm.delivery_orders; the ERP never writes or migrates them.
+      - run: node ../scripts/check-no-courier-writes.mjs
+      - run: node --test ../scripts/check-no-courier-writes.test.mjs
 
       # One word per concept. The registry drives the guard AND the glossary, so
       # a concept is registered once instead of needing a fourth hand-written
