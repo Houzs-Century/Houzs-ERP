@@ -91,14 +91,13 @@ const STOCK_TRANSFER_ACTIONS: Record<string, string> = {
   UPDATE:  'Updated details',
   POST:    'Posted transfer',
   CANCEL:  'Cancelled transfer',
-  REOPEN:  'Reopened transfer',
   REVERSE: 'Reversed transfer',
   DELETE:  'Deleted transfer',
 };
 
 const STOCK_TRANSFER_FIELDS: Record<string, string> = {
   status: 'Status', fromWarehouseId: 'From warehouse', toWarehouseId: 'To warehouse',
-  transferDate: 'Transfer date', lineCount: 'Lines', totalQty: 'Total qty', acknowledgedAt: 'Receipt acknowledged',
+  transferDate: 'Transfer date', lineCount: 'Lines', totalQty: 'Total qty',
   notes: 'Notes', movementsReversed: 'Movements reversed',
   movementsSkipped: 'Movements skipped', movementsFailed: 'Movements failed',
   acknowledgedBy: 'Acknowledged by',

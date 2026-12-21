@@ -2114,16 +2114,6 @@
       "check": "D2",
       "key": "CANCELLED,CONFIRMED,OPEN,PENDING ~ CANCELLED,CONFIRMED,PENDING",
       "why": "UNRELATED LISTS that share three words: mcp-screen-map-supply.ts is a search-keyword list for the stock count screen; services/projects.ts PROJECT_STATUSES is the project (fair) status the create route validates against. No shared rule; a divergence changes nothing in either."
-    },
-    {
-      "check": "D2",
-      "key": "CANCEL,CREATE,DELETE,POST,REOPEN,REVERSE,UPDATE ~ CANCEL,CREATE,DELETE,POST,REVERSE,UPDATE",
-      "why": "ONE vocabulary, one PRESENTATION per document: each *_ACTIONS map labels the audit actions that document really records. Stock transfers and stock adjustments add REOPEN (HC-0294) because only they can be reopened after a cancel; PO adds SEND because only a PO is sent. A label missing from a map shows the raw action word in History, never a wrong number."
-    },
-    {
-      "check": "D2",
-      "key": "CANCEL,CREATE,DELETE,POST,REOPEN,REVERSE,UPDATE ~ CANCEL,CREATE,DELETE,POST,REVERSE,SEND,UPDATE",
-      "why": "ONE vocabulary, one PRESENTATION per document: each *_ACTIONS map labels the audit actions that document really records. Stock transfers and stock adjustments add REOPEN (HC-0294) because only they can be reopened after a cancel; PO adds SEND because only a PO is sent. A label missing from a map shows the raw action word in History, never a wrong number."
     }
   ]
 }
