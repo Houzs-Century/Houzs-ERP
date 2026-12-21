@@ -3,7 +3,7 @@ import { PageHeader } from "../components/Layout";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
 import { HubGrid, type HubCard } from "../components/HubGrid";
 import { useAuth } from "../auth/AuthContext";
-import { collapsedEntryTo } from "../components/navFilter";
+import { collapsedEntryTo, navPermsFor, type NavFilterCtx } from "../components/navFilter";
 
 /**
  * Card copy per module — Nick 2026-07-09 "加上description". Keyed by
@@ -78,54 +78,8 @@ export function ScmSubgroupHub({
   description: string;
 }) {
   const navigate = useNavigate();
-  const { can, pageAccess } = useAuth();
-
-  const visible = (t: NavTab): boolean => {
-    if (t.perm && !can(t.perm)) return false;
-    if (t.anyPerm || t.anyAccess) {
-      const permOk = t.anyPerm ? t.anyPerm.some((p) => can(p)) : false;
-      const accessOk = t.anyAccess
-        ? t.anyAccess.some((k) => pageAccess(k) !== "none")
-        : false;
-      if (!permOk && !accessOk) return false;
-    }
-    if (t.hidePerm && can(t.hidePerm)) return false;
-    if (t.pageAccess && pageAccess(t.pageAccess) === "none") return false;
-    if (t.pageAccessFull && pageAccess(t.pageAccessFull) !== "full") return false;
-    return true;
-  };
-
-  /* Search the WHOLE registry, not just Supply Chain's children. Finance was
-     lifted to a root nav group (owner 2026-07-18: "finance and HR is not under
-     supply chain") and a lookup anchored to `scm.children` silently turned
-     /scm/finance — a live, bookmarkable URL — into "Not found". The sub-group
-     hubs are keyed by groupId, so where that group SITS in the tree is not this
-     component's business. */
-  const findGroup = (tabs: readonly NavTab[]): NavTab | undefined => {
-    for (const t of tabs) {
-      if (t.groupId === groupId) return t;
-      const hit = t.children && findGroup(t.children);
-      if (hit) return hit;
-    }
-    return undefined;
-  };
-  const group = findGroup(NAV_TABS);
-  const openable = (tabs: readonly NavTab[]): NavTab[] =>
-    tabs.filter(visible).flatMap((k): NavTab[] => {
-      if (!k.children) return k.to ? [k] : [];
-      const inner = openable(k.children);
-      if (k.collapsed) {
-        const to = collapsedEntryTo(inner, null);
-        return to ? [{ ...k, to }] : [];
-      }
-      return k.to ? [k] : inner;
-    });
-  const seen = new Set<string>();
-  const kids = openable(group?.children ?? []).filter((k) => {
-    if (!k.to || seen.has(k.to)) return false;
-    seen.add(k.to);
-    return true;
-  });
+  const { user, can, pageAccess } = useAuth();
+  const { group, kids } = subgroupHubEntries(groupId, { user, can, pageAccess });
 
   if (!group) {
     return (
@@ -158,11 +112,64 @@ export function ScmSubgroupHub({
       />
       {cards.length === 0 ? (
         <div className="rounded-lg border border-border bg-surface p-8 text-center text-[12px] text-ink-muted shadow-stone">
-          You don't have access to any {group.label.toLowerCase()} modules yet.
+          {emptyHubText(groupId, group.label)}
         </div>
       ) : (
         <HubGrid cards={cards} />
       )}
     </div>
   );
+}
+
+/** What an empty hub says. */
+export function emptyHubText(groupId: string, label: string): string {
+  return groupId === "scm-finance" ? "No Finance pages" : `You don't have access to any ${label.toLowerCase()} modules yet.`;
+}
+
+/**
+ * The group and the pages its hub lists. `scm.access` counts exactly as it does
+ * in the sidebar (navPermsFor), so a Finance card the sidebar hides is not
+ * offered here either (HC-0305).
+ */
+export function subgroupHubEntries(groupId: string, ctx: NavFilterCtx): { group: NavTab | undefined; kids: NavTab[] } {
+  const { user, can, pageAccess } = ctx;
+  const visible = (t: NavTab): boolean => {
+    if (t.perm && !can(t.perm)) return false;
+    if (t.anyPerm || t.anyAccess) {
+      const perms = navPermsFor(user, t);
+      const permOk = perms ? perms.some((p) => can(p)) : false;
+      const accessOk = t.anyAccess ? t.anyAccess.some((k) => pageAccess(k) !== "none") : false;
+      if (!permOk && !accessOk) return false;
+    }
+    if (t.hidePerm && can(t.hidePerm)) return false;
+    if (t.pageAccess && pageAccess(t.pageAccess) === "none") return false;
+    if (t.pageAccessFull && pageAccess(t.pageAccessFull) !== "full") return false;
+    return true;
+  };
+  const findGroup = (tabs: readonly NavTab[]): NavTab | undefined => {
+    for (const t of tabs) {
+      if (t.groupId === groupId) return t;
+      const hit = t.children && findGroup(t.children);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  const group = findGroup(NAV_TABS);
+  const openable = (tabs: readonly NavTab[]): NavTab[] =>
+    tabs.filter(visible).flatMap((k): NavTab[] => {
+      if (!k.children) return k.to ? [k] : [];
+      const inner = openable(k.children);
+      if (k.collapsed) {
+        const to = collapsedEntryTo(inner, null);
+        return to ? [{ ...k, to }] : [];
+      }
+      return k.to ? [k] : inner;
+    });
+  const seen = new Set<string>();
+  const kids = openable(group?.children ?? []).filter((k) => {
+    if (!k.to || seen.has(k.to)) return false;
+    seen.add(k.to);
+    return true;
+  });
+  return { group, kids };
 }

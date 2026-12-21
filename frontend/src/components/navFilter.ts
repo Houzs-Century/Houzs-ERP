@@ -48,6 +48,18 @@ export interface NavFilterCtx {
  * (it used to hand-copy a SUBSET that omitted pageAccessFull / hidePerm /
  * requireFinanceViewer and short-circuited the sales bypass before them).
  */
+/**
+ * The permission keys that still open a nav entry for this user: `scm.access`
+ * stops counting once the role's matrix decides every area the entry names
+ * (HC-0305). Shared by the sidebar and the sub-group hubs.
+ */
+export function navPermsFor(user: AuthUser | null, t: Pick<NavTab, "anyPerm" | "anyAccess">): string[] | undefined {
+  const umbrellaOff =
+    !!user?.scm_l2_configured ||
+    (!!t.anyAccess?.length && t.anyAccess.every((k) => scmAreaEnforced(user, k)));
+  return umbrellaOff && t.anyPerm ? t.anyPerm.filter((p) => p !== "scm.access") : t.anyPerm;
+}
+
 export function makeNavVisible({ user, can, pageAccess }: NavFilterCtx) {
   return function navVisible(t: NavTab): boolean {
     if (t.hideForSales && isSalesStaff(user)) return false;
@@ -64,13 +76,7 @@ export function makeNavVisible({ user, can, pageAccess }: NavFilterCtx) {
     if (!salesBypass) {
       if (t.perm && !can(t.perm)) return false;
       if (t.anyPerm || t.anyAccess) {
-        const umbrellaOff =
-          !!user?.scm_l2_configured ||
-          (!!t.anyAccess?.length && t.anyAccess.every((k) => scmAreaEnforced(user, k)));
-        const navPerms =
-          umbrellaOff && t.anyPerm
-            ? t.anyPerm.filter((p) => p !== "scm.access")
-            : t.anyPerm;
+        const navPerms = navPermsFor(user, t);
         const permOk = navPerms ? navPerms.some((p) => can(p)) : false;
         const accessOk = t.anyAccess
           ? t.anyAccess.some((k) => pageAccess(k) !== "none")
