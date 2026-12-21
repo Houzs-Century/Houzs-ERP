@@ -430,7 +430,8 @@ describe('a sales invoice, read from Sales', () => {
     expect(within(notes).getByText('Scratched headboard')).toBeTruthy();
     expect(within(notes).getByRole('link', { name: 'HC-CN-2609-011' }).getAttribute('href')).toBe('/scm/credit-notes/cn-1');
     expect(within(screen.getByRole('region', { name: 'Lines' })).getByText('Bedroom set')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Lines' })).getByText('Latex pillow · To follow')).toBeTruthy();
+    const toFollow = within(screen.getByRole('region', { name: 'Lines' })).getAllByText('To follow');
+    expect(toFollow.map((el) => el.closest('tr')!.textContent)).toEqual([expect.stringContaining('PILLOW-L')]);
     await waitFor(() => expect(screen.getByTitle('Sales invoice HC-SI-2609-001 as printed').getAttribute('src')).toBe('blob:paper'));
     expect(siBlob.mock.calls[0]).toEqual([SI_DETAIL.salesInvoice, SI_DETAIL.items]);
     fireEvent.click(screen.getByRole('button', { name: /Print/ }));
