@@ -840,7 +840,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     actions: [
       act("New Transfer", "button", "Opens the New stock transfer form.", TRF_EDIT),
       act("Edit notes", "button", "Edits a transfer's notes.", TRF_EDIT),
-      act("Cancel transfer", "button", "Cancels a transfer.", TRF_EDIT, "Movements reversed."),
+      act("Cancel", "button", "Cancels a transfer.", TRF_EDIT, "Movements reversed."),
     ],
     detail: "basic",
   },
@@ -872,7 +872,8 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     tabs: [],
     actions: [
       act("Edit", "button", "Edits lines and notes; the warehouse pair is fixed.", TRF_EDIT, "Reverses and re-applies the transfer."),
-      act("Cancel transfer", "button", "Cancels the transfer.", TRF_EDIT, "Movements reversed."),
+      act("Cancel", "button", "Cancels the transfer.", TRF_EDIT, "Movements reversed."),
+      act("Reopen", "button", "Reopens a cancelled transfer with a reason; refused if the sending warehouse no longer holds the goods.", TRF_EDIT, "Goods move again under the same number."),
       act("Print PDF", "button", "Prints the transfer sheet (quantities only).", PRINT),
       act("History", "button", "Opens the audit history.", view("Transfers", TRF)),
     ],

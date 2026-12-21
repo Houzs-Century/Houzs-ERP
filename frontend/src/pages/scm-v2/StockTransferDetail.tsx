@@ -353,7 +353,8 @@ export const StockTransferDetail = () => {
     const proceed = await askConfirm({
       title: 'Cancel this transfer?',
       body: 'The paired stock movements (out of the source warehouse, into the destination) will be reversed automatically — the stock returns to where it started.',
-      confirmLabel: 'Cancel transfer',
+      confirmLabel: 'Cancel',
+      cancelLabel: 'Keep it',
       danger: true,
     });
     if (!proceed) return;

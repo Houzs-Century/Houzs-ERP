@@ -75,7 +75,7 @@ export function useReopenTransferFlow(detail: StockTransferDetail | undefined, o
       placeholder: 'e.g. Cancelled by mistake',
       multiline: true,
       cancelLabel: 'Keep cancelled',
-      confirmLabel: 'Reopen transfer',
+      confirmLabel: 'Reopen',
       validate: (v) => (v.trim() ? null : 'Type why this transfer is being reopened.'),
     });
     if (reason == null) return;
