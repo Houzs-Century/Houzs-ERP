@@ -27,6 +27,7 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { dateOrNull } from '../lib/date-coerce';
+import { wholeRead } from '../../acc/ledger-reads';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { delivererOf, monthOf, regionOfDo, type LogisticsDo, type RegionCode } from '../lib/logistics-cost';
 import {
@@ -114,10 +115,10 @@ export async function loadLogisticsPnl(c: any, companyId: number, from: string, 
   const rates = new Map(((rateRes.data ?? []) as Row[]).map((r) => [String(r.area), r.rate_sen == null ? null : Number(r.rate_sen)] as const));
 
   const spreadFrom = spread ? `${addMonths(monthOf(wholeFrom), -(MAX_SPREAD - 1))}-01` : wholeFrom;
-  const legsRes = await chunkIn<Row>(accounts.all, (b, lo, hi) => sb.from('v_gl_entries')
+  const legsRes = await wholeRead(chunkIn<Row>(accounts.all, (b, lo, hi) => sb.from('v_gl_entries')
     .select('line_id, account_code, account_name, entry_date, debit_sen, credit_sen, posted, reversed, reversed_by_je, opening, notes, je_no, source_type, source_doc_no, party_name')
     .eq('company_id', companyId).in('account_code', b).gte('entry_date', spreadFrom).lte('entry_date', wholeTo)
-    .order('line_id').range(lo, hi));
+    .order('line_id').range(lo, hi)));
   if (legsRes.error) return no(fail(c, 'ledger', legsRes.error.message));
   const legs: Leg[] = legsRes.data.filter((l) => l.opening !== true && countsInTheBooks(l)).map((l) => ({
     lineId: String(l.line_id), accountCode: String(l.account_code), accountName: l.account_name == null ? null : String(l.account_name),

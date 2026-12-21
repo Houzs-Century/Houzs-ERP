@@ -1,6 +1,6 @@
 # Frontend staging E2E — smoke proofs
 
-Playwright suite that runs three real browser proofs against the **staging**
+Playwright suite that runs four real proofs against the **staging**
 stack after every staging deploy. It exists to close a specific gap: a deploy
 can be green and every endpoint can answer `200`/`401` while the app is still
 broken for a user. "Shipped" is not "working" — these tests prove *working*.
@@ -10,13 +10,14 @@ Targets (defaults, override via env):
 - Frontend: `https://houzs-erp-staging.pages.dev`
 - API: `https://autocount-sync-api-staging.houzs-erp.workers.dev`
 
-## The three proofs
+## The four proofs
 
 | Spec | Proves |
 |---|---|
 | `auth.spec.ts` | A wrong password shows the exact message `Email or password is incorrect.`; a valid login reaches the authed app shell. |
 | `so-list.spec.ts` | `/scm/sales-orders` renders at least one row **or** the explicit empty state (never a crash / white screen), with no uncaught errors. |
 | `company-isolation.spec.ts` | Switching the active company refetches the product catalog **fresh** carrying the new `X-Company-Id` (no cache-only hit); when staging is multi-company, SO document-number prefixes are disjoint across companies. |
+| `finance-reports.spec.ts` | For each company the Dashboard, P&L, Balance Sheet, Trial Balance, Cash Flow and General Ledger answer through the real API, and the figures they share agree. It prints times and sizes, never a figure. |
 
 ### Two assertions are intentionally ahead of the deploy
 
