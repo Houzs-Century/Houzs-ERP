@@ -6,7 +6,7 @@
     "dev": "wrangler dev",
     "predeploy": "npm run typecheck && npm test",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit -p .",
     "lint": "node ../scripts/lint-ratchet.mjs",
     "lint:update": "node ../scripts/lint-ratchet.mjs --update",
     "test": "vitest run --config vitest.light.config.mts && vitest run",
