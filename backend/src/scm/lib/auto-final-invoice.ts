@@ -130,7 +130,9 @@ export type DeliveredUninvoiced = { docNo: string; deliveredOn: string | null; d
  * oldest delivery first (owner 2026-09-12: 已送货的根据程序走; 2026-12-21: 主货
  * 送到就开，漏开的补开). Each carries the day its invoice will carry. Left out:
  * an order whose deliveries were all AutoCount's own (billed by hand, if at
- * all), and one delivered before the company's books start.
+ * all), and one delivered before the company's books start. One whose invoices
+ * already make what its deliveries charge is not looked at, unless goods that
+ * came back were credited.
  */
 export async function deliveredUninvoiced(
   sb: Db,
@@ -152,16 +154,23 @@ export async function deliveredUninvoiced(
     if (d.migrated_no_stock !== true) ours.add(d.so_doc_no);
   }
 
-  const sis = await chunkIn<{ so_doc_no: string; status: string | null; total_sen: number | null }>([...ours], (part, from, to) =>
-    sb.from('sales_invoices').select('so_doc_no, status, total_sen').eq('company_id', companyId)
-      .filter('so_doc_no', 'in', inList(part)).order('id').range(from, to));
+  const [sis, credits] = await Promise.all([
+    chunkIn<{ so_doc_no: string; status: string | null; total_sen: number | null }>([...ours], (part, from, to) =>
+      sb.from('sales_invoices').select('so_doc_no, status, total_sen').eq('company_id', companyId)
+        .filter('so_doc_no', 'in', inList(part)).order('id').range(from, to)),
+    paginateAll<{ so_doc_no: string | null }>((from, to) => sb.from('acc_credit_notes').select('so_doc_no')
+      .eq('company_id', companyId).eq('status', 'POSTED').not('delivery_return_id', 'is', null).order('id').range(from, to)),
+  ]);
   if (sis.error) return { ok: false, reason: `order invoices: ${sis.error.message}` };
   if (sis.truncated) return { ok: false, reason: 'order invoices: more rows than one read can take' };
+  if (credits.error) return { ok: false, reason: `credit notes: ${credits.error.message}` };
+  if (credits.truncated) return { ok: false, reason: 'credit notes: more rows than one read can take' };
   const billedSen = new Map<string, number>();
   for (const r of sis.data) {
     if (absorbsOrderDeposit(r.status)) billedSen.set(r.so_doc_no, (billedSen.get(r.so_doc_no) ?? 0) + Number(r.total_sen ?? 0));
   }
-  const allChargesInvoiced = (docNo: string): boolean => billedSen.has(docNo) && billedSen.get(docNo)! >= (deliveredSen.get(docNo) ?? 0);
+  const credited = new Set((credits.data ?? []).map((n) => n.so_doc_no));
+  const allChargesInvoiced = (docNo: string): boolean => !credited.has(docNo) && billedSen.has(docNo) && billedSen.get(docNo)! >= (deliveredSen.get(docNo) ?? 0);
   const read = await loadOrderBilling(sb, companyId, [...ours].filter((docNo) => !allChargesInvoiced(docNo)), todayMyt());
   if (!read.ok) return read;
 

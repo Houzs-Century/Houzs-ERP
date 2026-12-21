@@ -7,7 +7,9 @@
 //     is on the invoice at RM 0, marked to follow, and its own delivery later
 //     needs no invoice. A free mattress, bed frame or sofa is waited for.
 //   - "Already invoiced" means no charged line is left. An order whose first
-//     invoice was for its gift alone, or missed a line, gets the rest.
+//     invoice was for its gift alone, or missed a line, gets the rest. Goods
+//     sent again for ones that came back are charged again only once those are
+//     credited.
 //   - What left before the company's books start was AutoCount's sale.
 //   - Where a person may have meant it, the order is left to that person: the
 //     amounts disagree, an invoice was cancelled, or one is being drafted.
@@ -25,6 +27,7 @@ import {
 import {
   giftsToFollow, invoiceDayOf, isSmallGoods, leftToFinance, linesToWaitFor, type GiftToFollow, type SoLineForInvoice,
 } from './delivery-invoice-flow';
+import { creditedForReturns } from './cn-from-return';
 import { cancelTimesOf, latestOf } from './delivery-invoice-run';
 import { doLineConsumed, siTransferRefusal } from './do-line-remaining';
 import { toFollowOnInvoices } from './gifts-to-follow';
@@ -38,7 +41,7 @@ import { soDisplayTotalSen, soPaidInputsOf } from '../shared/so-outstanding';
 type Db = any;
 
 /** One live delivery. `ours`: made in the ERP, not carried over from AutoCount.
- *  `markedAt`: when somebody marked it delivered, null = nobody did. `day`: the
+ *  `markedAt`: the moment it was marked delivered, null = not known. `day`: the
  *  day it counts on in the books. `beforeBooks`: that day is before the
  *  company's books start. */
 export type BillingDelivery = {
@@ -47,12 +50,14 @@ export type BillingDelivery = {
 
 /** One line of a live delivery. `charged`: it, or its order line, costs money.
  *  `left`: pieces on no invoice and not returned; `leftSen`: what those charge.
- *  `soldSen`: what its pieces on an invoice charge, or, from before the books
- *  start, all those the customer kept. `cancelledAt`: when an invoice it was on
- *  was last cancelled, null = never. */
+ *  `sold`: pieces billed and not credited, whether or not they came back: those
+ *  on an invoice, or all of a delivery from before the books start; `soldSen`:
+ *  what those charge; `creditedSen`: what credit notes gave back for those that
+ *  came back. `cancelledAt`: when an invoice it was on, or one typed for the
+ *  order without a delivery, was last cancelled, null = never. */
 export type BillingLine = {
   deliveryId: string; soItemId: string | null; charged: boolean; qty: number; invoiced: number; returned: number;
-  left: number; leftSen: number; soldSen: number; cancelledAt: string | null;
+  left: number; leftSen: number; sold: number; soldSen: number; creditedSen: number; cancelledAt: string | null;
 };
 
 /** An order as its invoice sees it. `toFollow`: pieces of each order line an
@@ -92,14 +97,25 @@ const grouped = <T>(rows: readonly T[], keyOf: (r: T) => string): Map<string, T[
   return out;
 };
 
-function piecesArrivedOrInvoiced(o: OrderBilling): Map<string, number> {
+/** Pieces of each order line the customer kept: those that arrived, and, when
+ *  `orInvoiced`, those an invoice already carries. */
+function piecesKept(o: OrderBilling, orInvoiced: boolean): Map<string, number> {
   const arrived = new Set(o.deliveries.filter((d) => d.arrived).map((d) => d.id));
   const pieces = new Map<string, number>();
   for (const l of o.lines) {
     const kept = l.qty - l.returned;
-    if (l.soItemId) add(pieces, l.soItemId, arrived.has(l.deliveryId) ? kept : Math.min(kept, l.invoiced));
+    if (l.soItemId) add(pieces, l.soItemId, arrived.has(l.deliveryId) ? kept : orInvoiced ? Math.min(kept, l.invoiced) : 0);
   }
   return pieces;
+}
+
+/** The order lines of which every piece is sold already: what still goes out
+ *  for one replaces goods that came back. */
+function soldOut(o: OrderBilling): Set<string> {
+  const sold = new Map<string, number>();
+  for (const l of o.lines) if (l.soItemId) add(sold, l.soItemId, l.sold);
+  const ordered = new Map(o.soLines.map((l) => [l.id, l.qty]));
+  return new Set([...sold].filter(([id, pieces]) => pieces > 0 && pieces >= (ordered.get(id) ?? 0)).map(([id]) => id));
 }
 
 /**
@@ -107,29 +123,37 @@ function piecesArrivedOrInvoiced(o: OrderBilling): Map<string, number> {
  * number may carry this order's goods. AutoCount's deliveries are billed with
  * ours while nothing is billed yet; once something is, by hand.
  *
- * Once what is billed makes the order's total, nothing more is billed by
- * itself. Short of it, what is billed and what this invoice charges must make
- * that total. They do not when a delivery charges another price, and not when
- * goods came back before their invoice and were sent again at RM 0.
+ * A replacement for goods that came back and were not credited is never charged
+ * by itself: with nothing else left, and the order's total billed, the order is
+ * done. Otherwise what is billed and not credited, and what this invoice
+ * charges, must make that total. They do not when a delivery charges another
+ * price, nor when goods came back before their invoice and were sent again at
+ * RM 0.
  *
- * A delivered order whose invoice is still a draft is due, and left to the
- * person drafting it, so that a forgotten draft is seen.
+ * An order whose goods have arrived while its invoice is still a draft is due,
+ * and left to the person drafting it, so that a forgotten draft is seen.
  */
 export function finalInvoicePlan(o: OrderBilling): FinalInvoicePlan {
   const delivered = SO_DELIVERED_OR_BEYOND.has(o.status);
   const issued = o.invoices.filter((i) => absorbsOrderDeposit(i.status));
-  const issuedSen = sum(issued.map((i) => i.sen));
+  const issuedSen = sum(issued.map((i) => i.sen)) - sum(o.lines.map((l) => l.creditedSen));
   const drafted = o.invoices.some((i) => i.status === 'DRAFT');
   const billedBefore = issued.length > 0 || o.lines.some((l) => l.charged && l.invoiced > 0);
   const billable = o.deliveries.filter((d) => d.arrived && !d.beforeBooks && (d.ours || !billedBefore));
   const billableIds = new Set(billable.map((d) => d.id));
   const left = o.lines.filter((l) => billableIds.has(l.deliveryId) && l.left > 0);
   const chargedLeft = left.filter((l) => l.charged);
+  const allSold = soldOut(o);
+  const replacing = chargedLeft.filter((l) => allSold.has(l.soItemId ?? ''));
   const leftSen = sum(left.map((l) => l.leftSen));
   const soldSen = sum(o.lines.map((l) => l.soldSen));
 
-  const awaitsItsDraft = drafted && delivered && issuedSen < o.orderSen;
-  if (!awaitsItsDraft && (chargedLeft.length === 0 || (soldSen > 0 && soldSen >= o.orderSen))) {
+  const unmatched = o.lines.some((l) => !l.soItemId);
+  const waitedFor = linesToWaitFor(o.soLines);
+  const allOf = (pieces: ReadonlyMap<string, number>): boolean => !unmatched && waitedFor.every((l) => (pieces.get(l.id) ?? 0) >= l.qty);
+  const awaitsItsDraft = drafted && issuedSen < o.orderSen && (delivered || (waitedFor.length > 0 && allOf(piecesKept(o, false))));
+  const nothingToCharge = chargedLeft.length === 0 || (replacing.length === chargedLeft.length && soldSen >= o.orderSen);
+  if (!awaitsItsDraft && nothingToCharge) {
     if (billedBefore) return { due: false, why: 'already_invoiced' };
     const soldBefore = new Set(o.deliveries.filter((d) => d.beforeBooks).map((d) => d.id));
     if (o.lines.some((l) => l.charged && soldBefore.has(l.deliveryId))) return { due: false, why: 'before_books' };
@@ -137,11 +161,8 @@ export function finalInvoicePlan(o: OrderBilling): FinalInvoicePlan {
   }
   if (SO_NOT_AN_ORDER.has(o.status) || (drafted && !awaitsItsDraft)) return { due: false, why: 'left_to_person' };
 
-  const have = piecesArrivedOrInvoiced(o);
-  const unmatched = o.lines.some((l) => !l.soItemId);
-  const allDelivered = (delivered && o.deliveries.every((d) => d.arrived))
-    || (!unmatched && linesToWaitFor(o.soLines).every((l) => (have.get(l.id) ?? 0) >= l.qty));
-  if (!allDelivered) return { due: false, why: 'not_all_delivered' };
+  const have = piecesKept(o, true);
+  if (!(delivered && o.deliveries.every((d) => d.arrived)) && !allOf(have)) return { due: false, why: 'not_all_delivered' };
 
   const listed = new Map(o.toFollow);
   for (const [soItemId, pieces] of have) add(listed, soItemId, pieces);
@@ -149,9 +170,9 @@ export function finalInvoicePlan(o: OrderBilling): FinalInvoicePlan {
   const toBill = billable.filter((d) => leftOf.has(d.id)).map((d) => {
     const lines = leftOf.get(d.id)!;
     const charged = lines.some((l) => l.charged);
-    return { day: d.day, charged, bringsPriced: charged, countedAt: d.markedAt, cancelledAt: latestOf(...lines.map((l) => l.cancelledAt)) };
+    return { day: d.day, charged, bringsPriced: charged, countedAt: d.markedAt ?? (d.day && `${d.day}T00:00:00+08:00`), cancelledAt: latestOf(...lines.map((l) => l.cancelledAt)) };
   });
-  const amountsDiffer = soldSen + leftSen !== o.orderSen || issuedSen + leftSen > o.orderSen;
+  const amountsDiffer = replacing.some((l) => l.leftSen > 0) || soldSen + leftSen !== o.orderSen || issuedSen + leftSen > o.orderSen;
   return {
     due: true,
     deliveryIds: billable.map((d) => d.id),
@@ -180,7 +201,7 @@ type DeliveryLineRow = {
   id: string; delivery_order_id: string; so_item_id: string | null; item_group: string | null; item_code: string | null;
   qty: number | null; unit_price_sen: number | null; discount_sen: number | null;
 };
-type InvoiceRow = { so_doc_no: string; status: string | null; total_sen: number | null };
+type InvoiceRow = { id: string; so_doc_no: string; status: string | null; total_sen: number | null };
 
 const upper = (v: string | null | undefined): string => String(v ?? '').trim().toUpperCase();
 
@@ -192,6 +213,16 @@ const failedRead = (reads: Record<string, { error: { message: string } | null; t
   return null;
 };
 
+/** Which of these cancelled invoices were typed by hand: no line of theirs names a delivery. */
+async function typedWithoutDelivery(sb: Db, companyId: number, invoiceIds: string[]): Promise<{ ok: true; ids: Set<string> } | { ok: false; reason: string }> {
+  const lines = await chunkIn<{ sales_invoice_id: string; do_item_id: string | null }>(invoiceIds, (part, from, to) => sb.from('sales_invoice_items')
+    .select('sales_invoice_id, do_item_id').eq('company_id', companyId).in('sales_invoice_id', part).order('id').range(from, to));
+  const failed = failedRead({ 'cancelled invoice lines': lines });
+  if (failed) return failed;
+  const linked = new Set(lines.data.filter((l) => l.do_item_id).map((l) => l.sales_invoice_id));
+  return { ok: true, ids: new Set(invoiceIds.filter((id) => !linked.has(id))) };
+}
+
 /**
  * Read what finalInvoicePlan needs for these orders of the company. The lines
  * are read only for orders with a delivery that may have arrived; the others
@@ -202,8 +233,9 @@ const failedRead = (reads: Record<string, { error: { message: string } | null; t
  * has passed with a driver on it. Nobody drives a transport charge, and the
  * office puts no driver on a delivery of free pillows: for those the day passing
  * is enough, and so it is for every delivery of an order that is itself
- * delivered. One of them planned for today or later is still to come: marking
- * any delivery delivered turns the whole order DELIVERED (so-delivery-sync.ts).
+ * delivered. One planned for today or later is still to come. And when one of
+ * the order's deliveries was marked, the order's own status says nothing about
+ * the others: that mark is what turned it DELIVERED (so-delivery-sync.ts).
  */
 export async function loadOrderBilling(
   sb: Db,
@@ -233,6 +265,8 @@ export async function loadOrderBilling(
     return isLocalDeliveryGeography(o.customer_state, o.customer_country)
       && isShippedOrderDeliveredNow({ plannedDay: plannedDayOf(d), today, hasDriver: true });
   };
+  const oneMarked = new Set(live.filter(markedDelivered).map((d) => d.so_doc_no));
+  const orderSaysDelivered = (d: DeliveryRow): boolean => ofDeliveredOrder(d) && !oneMarked.has(d.so_doc_no);
   const reached = new Set(live
     .filter((d) => ofDeliveredOrder(d) || arrivedByItsHeader(d) || localDayPassed(d))
     .map((d) => d.so_doc_no));
@@ -247,9 +281,9 @@ export async function loadOrderBilling(
       .select('id, delivery_order_id, so_item_id, item_group, item_code, qty, unit_price_sen, discount_sen')
       .eq('company_id', companyId).in('delivery_order_id', part).order('id').range(from, to)),
     chunkIn<InvoiceRow>(reachedNos, (part, from, to) => sb.from('sales_invoices')
-      .select('so_doc_no, status, total_sen')
+      .select('id, so_doc_no, status, total_sen')
       .eq('company_id', companyId).filter('so_doc_no', 'in', inList(part)).order('id').range(from, to)),
-    deliveriesWithDriver(sb, companyId, reachedDos.filter((d) => !ofDeliveredOrder(d) && !arrivedByItsHeader(d) && localDayPassed(d))),
+    deliveriesWithDriver(sb, companyId, reachedDos.filter((d) => !orderSaysDelivered(d) && !arrivedByItsHeader(d) && localDayPassed(d))),
   ]);
   const lineFailed = failedRead({ 'order lines': soLines, 'delivery lines': doLines, 'order invoices': invoices });
   if (lineFailed) return lineFailed;
@@ -261,8 +295,20 @@ export async function loadOrderBilling(
   if (!used.ok) return used;
   if (!listed.ok) return listed;
   const leftOnLine = (l: DeliveryLineRow): number => Number(l.qty ?? 0) - (used.invoiced.get(l.id) ?? 0) - (used.returned.get(l.id) ?? 0);
-  const cancelledInvoiceIds = new Set(doLines.data.filter((l) => leftOnLine(l) > 0).flatMap((l) => used.cancelledInvoiceIds.get(l.id) ?? []));
-  const cancels = await cancelTimesOf(sb, companyId, [...cancelledInvoiceIds]);
+  const onDeliveryLines = new Set([...used.cancelledInvoiceIds.values()].flat());
+  const [credits, typed] = await Promise.all([
+    creditedForReturns(sb, companyId, doLines.data.filter((l) => used.invoiced.has(l.id) && used.returned.has(l.id)).map((l) => l.id)),
+    typedWithoutDelivery(sb, companyId, invoices.data.filter((i) => upper(i.status) === 'CANCELLED' && !onDeliveryLines.has(i.id)).map((i) => i.id)),
+  ]);
+  if (!credits.ok) return credits;
+  if (!typed.ok) return typed;
+  const typedOf = grouped(invoices.data.filter((i) => typed.ids.has(i.id)), (i) => i.so_doc_no);
+  const orderOfDelivery = new Map(live.map((d) => [d.id, d.so_doc_no]));
+  const cancelledFor = (l: DeliveryLineRow): string[] => (leftOnLine(l) <= 0 ? [] : [
+    ...(used.cancelledInvoiceIds.get(l.id) ?? []),
+    ...(typedOf.get(orderOfDelivery.get(l.delivery_order_id)!) ?? []).map((i) => i.id),
+  ]);
+  const cancels = await cancelTimesOf(sb, companyId, [...new Set(doLines.data.flatMap(cancelledFor))]);
   if (!cancels.ok) return { ok: false, reason: `cancelled invoices: ${cancels.reason}` };
 
   const booksStart = books.opening?.booksStart ?? null;
@@ -279,6 +325,8 @@ export async function loadOrderBilling(
     const invoiced = used.invoiced.get(l.id) ?? 0;
     const returned = used.returned.get(l.id) ?? 0;
     const left = leftOnLine(l);
+    const credited = credits.byDoItem.get(l.id) ?? { pieces: 0, sen: 0 };
+    const sold = Math.max(0, (beforeBooks(l.delivery_order_id) ? Math.max(invoiced, qty) : invoiced) - credited.pieces);
     const senOf = (pieces: number, before: number): number =>
       (pieces > 0 ? Math.max(0, pieces * price - lineDiscountShare(discount, qty, before, pieces)) : 0);
     return {
@@ -286,8 +334,10 @@ export async function loadOrderBilling(
       charged: qty * price > discount || (orderLineSen.get(l.so_item_id ?? '') ?? 0) > 0,
       qty, invoiced, returned, left,
       leftSen: senOf(left, qty - left),
-      soldSen: senOf(beforeBooks(l.delivery_order_id) ? Math.max(invoiced, qty - returned) : invoiced, 0),
-      cancelledAt: latestOf(...(used.cancelledInvoiceIds.get(l.id) ?? []).map((id) => cancels.at.get(id))),
+      sold,
+      soldSen: senOf(sold, 0),
+      creditedSen: credited.sen,
+      cancelledAt: latestOf(...cancelledFor(l).map((id) => cancels.at.get(id))),
     };
   };
   const linesByDelivery = grouped(doLines.data.map(billingLine), (l) => l.deliveryId);
@@ -297,7 +347,9 @@ export async function loadOrderBilling(
   });
   const stillToCome = (d: DeliveryRow): boolean => (plannedDayOf(d) ?? '') >= today;
   const hasArrived = (d: DeliveryRow): boolean => arrivedByItsHeader(d)
-    || (ofDeliveredOrder(d) ? !stillToCome(d) : localDayPassed(d) && (driven.ids.has(d.id) || !needsDriver(d)));
+    || (orderSaysDelivered(d) || (ofDeliveredOrder(d) && !needsDriver(d))
+      ? !stillToCome(d)
+      : localDayPassed(d) && (driven.ids.has(d.id) || !needsDriver(d)));
 
   const soLinesByOrder = grouped(soLines.data, (l) => l.doc_no);
   const dosByOrder = grouped(live, (d) => d.so_doc_no);

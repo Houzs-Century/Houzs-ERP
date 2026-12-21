@@ -238,3 +238,29 @@ export async function creditNoteHold(
   }
   return null;
 }
+
+/** What posted credit notes have given back for goods that came back: pieces and
+    money per delivery line. A draft note has given nothing back yet. */
+export async function creditedForReturns(sb: any, companyId: number, doItemIds: readonly string[]): Promise<
+  { ok: true; byDoItem: Map<string, { pieces: number; sen: number }> } | { ok: false; reason: string }
+> {
+  const items = await chunkIn<{ id: string; do_item_id: string }>([...new Set(doItemIds)], (batch, from, to) => sb.from('delivery_return_items')
+    .select('id, do_item_id').eq('company_id', companyId).in('do_item_id', batch).order('id').range(from, to));
+  if (items.error) return { ok: false, reason: `delivery_return_items: ${items.error.message}` };
+  const lines = await chunkIn<{ note_id: string; delivery_return_item_id: string; qty: number | null; amount_sen: number }>(items.data.map((i) => i.id), (batch, from, to) =>
+    sb.from('acc_credit_note_lines').select('note_id, delivery_return_item_id, qty, amount_sen')
+      .eq('company_id', companyId).in('delivery_return_item_id', batch).order('id').range(from, to));
+  if (lines.error) return { ok: false, reason: `acc_credit_note_lines: ${lines.error.message}` };
+  const notes = await chunkIn<{ id: string }>([...new Set(lines.data.map((l) => l.note_id))], (batch, from, to) => sb.from('acc_credit_notes')
+    .select('id').eq('company_id', companyId).eq('status', 'POSTED').in('id', batch).order('id').range(from, to));
+  if (notes.error) return { ok: false, reason: `acc_credit_notes: ${notes.error.message}` };
+  const posted = new Set(notes.data.map((n) => n.id));
+  const doItemOf = new Map(items.data.map((i) => [i.id, i.do_item_id]));
+  const byDoItem = new Map<string, { pieces: number; sen: number }>();
+  for (const l of lines.data.filter((x) => posted.has(x.note_id))) {
+    const doItemId = doItemOf.get(l.delivery_return_item_id)!;
+    const before = byDoItem.get(doItemId) ?? { pieces: 0, sen: 0 };
+    byDoItem.set(doItemId, { pieces: before.pieces + Number(l.qty ?? 0), sen: before.sen + Number(l.amount_sen) });
+  }
+  return { ok: true, byDoItem };
+}
