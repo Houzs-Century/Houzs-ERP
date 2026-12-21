@@ -1,7 +1,7 @@
 
 import { shownDeliveryDate } from "../../vendor/scm/lib/shown-delivery-date";
 import type { SourceChain } from "../../lib/sourceChain";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { shippedProgressColumn, ShippedProgressPill } from "./so-list-shipped-column";
 import { SO_STATUS_TABS, statusFor, type StatusTab } from "./so-list-status";
 import { SoListStatusCell } from "./SoListStatusCell";
@@ -11,7 +11,8 @@ import { useProjectBrands } from "../../vendor/scm/lib/product-models-queries";
 import { useSoListFilters } from "../../vendor/scm/lib/so-list-filter-state";
 import { salesOrderRowMenu, soOffersReopen, SO_REOPEN_FINAL_HINT, CONVERT_TO_DO_DRAFT_LABEL } from "./row-menus";
 import { useConvertSoToDoDraft } from "../../vendor/scm/lib/delivery-order-queries";
-import { brandingToneForCategory, type BrandTone } from "../../lib/brandingTone";
+import { SalesOrderQuickView } from "./SalesOrderQuickView";
+import { LocationText, brandOf, brandTone, refOf } from "./so-row-facts";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { CancelledMoneyActions } from "./CancelledMoneyActions";
 import {
@@ -21,9 +22,6 @@ import {
   Wrench,
   LayoutGrid,
   Table as TableIcon,
-  X as XIcon,
-  ExternalLink,
-  Edit3,
   Printer,
   CheckCircle2,
   Truck,
@@ -64,8 +62,7 @@ import { ListErrorPanel, SearchPendingPanel, SearchProgress } from "../../compon
 import { SearchScopeHint } from "../../components/SearchScopeHint";
 import { useStaffLookup } from "../../hooks/useStaffLookup";
 import { useBranding } from "../../hooks/useBranding";
-import { shortCompanyName, getBrandingCompanyCode } from "../../lib/branding";
-import { brandingLabel, isPlaceholderBrandText } from "../../vendor/shared/so-branding-label";
+import { shortCompanyName } from "../../lib/branding";
 import { soOffersTransferToDo } from "../../lib/so-transfer-to-do";
 import { useDebouncedSearchTerm, useSearchResultTransition } from "../../hooks/useServerSearch";
 import { useMfgSalesOrdersPaged, useMfgCustomers, useUpdateMfgSalesOrderStatus, useMfgSalesOrderDetail, useEnrichedSoListRows, useSoLineCoverage, useSoFunnelValues } from "../../vendor/scm/lib/sales-order-queries";
@@ -85,7 +82,8 @@ import { cn } from "../../lib/utils";
 import { convertToLink, transferToLabel } from "../../lib/convertScope";
 import { isCancelledDocStatus } from "../../lib/scm";
 import { OVERDUE_CLASS, OWING_CLASS, isDeliveredOwing, isPastDue } from "../../lib/tableHighlight";
-import { ResizableDetailDrawer } from "../../components/ResizableDetailDrawer";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { ItemGroupPill } from "../../vendor/scm/lib/category-badges";
 import { resolveSoLocation } from "../../lib/soLocation";
 import { poCellChips } from "../../lib/soPoChips";
@@ -95,8 +93,6 @@ import { capability } from "../../auth/capabilities";
 import { buildVariantSummary, fmtSen, fmtDate, orderLineIdentity } from "@2990s/shared";
 import { soExemptionExpiryOf } from "../../lib/so-exemption-expiry";
 import { formatPhone } from "@2990s/shared/phone";
-import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
-import { soStreetTail } from '../../../../shared/src/vendor/scm/lib/order-address';
 import { todayMyt } from "../../vendor/scm/lib/dates";
 import { soListBalanceSen, soListPaidSen } from "../../vendor/scm/lib/so-list-balance";
 import { myStateLabel } from "../../vendor/scm/lib/canonical-state";
@@ -158,6 +154,7 @@ type SoRow = HoldFields & {
   source_po_adj?: boolean;
   processing_date: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   amended_delivery_date?: string | null;
   ac_sales_exemption_expiry?: string | null;
   mattress_sofa_sen?: number;
@@ -189,25 +186,14 @@ const SO_AUTOCOUNT_KEYS = [
   "balance", "processing_date", "sales_exemption_expiry", "item_group", "item_code", "detail_description",
   "detail_description_2", "uom", "unit_price", "qty", "venue",
 ];
+const SO_HOUZS_DEFAULT_KEYS = SO_AUTOCOUNT_KEYS.flatMap((k) => (k === "sales_exemption_expiry" ? [k, "customer_deliver_by_date"] : [k]));
 
-const refOf = (r: SoRow): string => salesOrderRefOf(r) || "—";
 const soAwaitingDelivery = (r: SoRow): boolean =>
   r.delivery_state !== "full" &&
   !["delivered", "invoiced", "returned"].includes(r.lifecycle_state ?? "") &&
   !isCancelledDocStatus(r.status) &&
   r.status.toUpperCase() !== "CLOSED";
 
-// Branding badge tone. Spec: 2990 SOFA = success (green), AKEMI = neutral,
-// BEDFRAME = accent, other brands = warning (amber). brandOf's old `|| "—"`
-// dashed every sofa; the one shared rule cannot return blank (owner 2026-08-17).
-/* The header wins ONLY when it carries a real brand. The book's free-text
-   branding field is often a placeholder — "NONE" on 170 imported orders —
-   and a placeholder that out-ranks the derived label printed NONE on a
-   TRION bedframe (owner 2026-08-31, HC-SO-013402). isPlaceholderBrandText
-   is the shared rule; the mobile twin below uses the same one. */
-const brandOf = (r: SoRow): string => (isPlaceholderBrandText(r.branding) ? "" : (r.branding ?? "").trim())
-  || brandingLabel(r.first_item_category, r.first_item_branding, getBrandingCompanyCode());
-const brandTone = (r: SoRow): BrandTone => brandingToneForCategory(r.first_item_category);
 
 
 
@@ -374,25 +360,16 @@ function CardsGrid({ rows, onOpen }: { rows: SoRow[]; onOpen: (r: SoRow) => void
 }
 
 
-function DetailDrawer({
+function OrderActions({
   row,
-  onClose,
-  onOpenFull,
-  onEdit,
-  onPrint,
   onConfirm,
   onDiscard,
   onDeliver,
   onConvertDraft,
   onReopen,
   canDeliver,
-  salespersonName,
 }: {
-  row: SoRow | null;
-  onClose: () => void;
-  onOpenFull: () => void;
-  onEdit: () => void;
-  onPrint: () => void;
+  row: SoRow;
   onConfirm: () => void;
   onDiscard: () => void;
   onDeliver: () => void;
@@ -403,376 +380,59 @@ function DetailDrawer({
    *  scm.sales.delivery with no Sales bypass, so rendering it only ever led a
    *  salesperson to <Forbidden>. */
   canDeliver: boolean;
-  salespersonName: string;
 }) {
-  const detailQ = useMfgSalesOrderDetail(row?.doc_no ?? null);
-  // API (GET /mfg-sales-orders/:docNo) returns raw item columns: description,
-  // item_code, qty, unit_price_sen, discount_sen, total_sen. Read those
-  // exact names (matches SalesOrderDetailV2). The old product_name/item_code/
-  // amount_sen names never existed → "—" for every SO, and for mirrored 2990
-  // POS lines (money in total_sen, unit_price_sen≈0) the qty×unit fallback
-  // rendered RM 0.00. Prefer the authoritative total_sen.
-  // Owner 2026-07-15 — the quick-view line must read like the customer doc:
-  // "order line must show description, colour, divan etc." The detail response
-  // already carries item_group / description2 / variants for every line (they
-  // were simply not read here), so widen the local type and render the LIVE
-  // variant summary (shared buildVariantSummary, same helper the SO full page +
-  // mobile use) under the item name.
-  /* Per-line stock readiness rides the SAME detail payload — DrillItem (the twin
-     type below) already names the fields. The quick view is the TWIN of the
-     SoLinesExpansion drill-down, so it uses the IDENTICAL data path: the base
-     detail payload defers MRP (stock_state null), and GET /:docNo/coverage heals
-     the effective verdict the Stock pill reads (so-coverage-overlay). Sharing
-     one path is why the two surfaces can never hold two opinions for the same
-     order — owner 2026-09-20: the quick view showed only item/qty/amount. */
-  const coverageQ = useSoLineCoverage(row?.doc_no ?? null);
-  const items = overlaySoLineCoverage(
-    ((detailQ.data as { items?: unknown[] } | undefined)?.items as DrillItem[]) ?? [],
-    coverageQ.data?.coverage,
-  );
-
-  const open = !!row;
-  const st = row ? statusFor(row.status) : null;
-
-  const subtotalSen =
-    items.length > 0
-      ? items.reduce((sum, l) => sum + (l.total_sen ?? (l.qty ?? 0) * (l.unit_price_sen ?? 0)), 0)
-      : row?.local_total_sen ?? 0;
-  const totalSen = subtotalSen;
-  const paidSen = soListPaidSen(row);
-  const outstandingSen = totalSen - paidSen;
-
-  return (
-    <ResizableDetailDrawer
-      open={open}
-      onClose={onClose}
-      ariaLabel={row ? `Sales order ${row.doc_no}` : "Sales order details"}
-    >
-        {row && st && (
-          <>
-            <div className="flex h-[60px] shrink-0 items-center gap-3 bg-sidebar px-5 text-sidebar-ink">
-              <button
-                type="button"
-                onClick={onClose}
-                className="text-sidebar-ink-muted hover:text-sidebar-ink"
-                aria-label="Close details"
-              >
-                <XIcon size={18} />
-              </button>
-              <div className="min-w-0 flex-1">
-                <div className="font-mono text-[14px] font-bold tracking-wide">
-                  {row.doc_no}
-                </div>
-                <div className="mt-0.5 text-[11px] text-sidebar-ink-muted">Sales Order</div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenFull}
-                className="inline-flex items-center gap-1.5 rounded-md border border-accent-bright/40 px-2.5 py-1.5 text-[11.5px] font-semibold text-accent-bright hover:bg-accent-bright/10"
-              >
-                Open full page <ExternalLink size={12} />
-              </button>
-              <Badge tone={st.tone} variant="solid" size="xs">
-                {st.label}
-              </Badge>
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-5 py-5">
-              <div className="text-[19px] font-bold text-ink">{row.debtor_name || "—"}</div>
-              <div className="mt-1.5 flex items-center gap-2.5">
-                <Badge tone={brandTone(row)} variant="soft" size="xs">
-                  {brandOf(row)}
-                </Badge>
-                <span className="text-[12.5px] text-ink-muted">
-                  Ordered {fmtDate(row.so_date)}
-                </span>
-              </div>
-
-              <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-border bg-surface-2 px-4 py-4">
-                <MetaItem k="Salesperson" v={salespersonName} />
-                <MetaItem k="Location" v={<LocationText row={row} />} />
-                <MetaItem k="Ref No." v={refOf(row)} mono />
-                <MetaItem k="Branding" v={brandOf(row)} />
-                <MetaItem k="Order date" v={fmtDate(row.so_date)} />
-                {/* Owner 2026-07-24 — the quick view showed only the order
-                    date; operators need Processing (processing_date, the one
-                    true user date) and Delivery at a glance. Both already ride
-                    the list payload (HEADER). */}
-                <MetaItem k="Processing" v={fmtDate(row.processing_date)} />
-                <MetaItem k="Delivery" v={fmtDate(shownDeliveryDate(row))} />
-                <MetaItem
-                  k="Payment"
-                  v={row.payment_methods_summary || row.payment_method || "—"}
-                />
-              </dl>
-
-              <SectionHeading>Customer &amp; delivery</SectionHeading>
-              <div className="overflow-hidden rounded-lg border border-border bg-surface">
-                <div className="flex items-center gap-3 border-b border-border-subtle px-4 py-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[13px] font-bold text-accent-ink">
-                    {(row.debtor_name || "C")
-                      .split(/\s+/)
-                      .filter(Boolean)
-                      .slice(0, 2)
-                      .map((w) => w[0]?.toUpperCase())
-                      .join("") || "C"}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[14px] font-bold text-ink">{row.debtor_name}</div>
-                    {row.debtor_code && (
-                      <div className="mt-0.5 font-mono text-[11.5px] text-ink-muted">
-                        {row.debtor_code}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <RowKV k="Phone" v={formatPhone(row.phone) || "—"} />
-                <RowKV k="Email" v={row.email || "—"} />
-                <RowKV
-                  k="Address"
-                  v={
-                    [row.address1, row.address2, ...soStreetTail(row), row.city, row.postcode, row.customer_state]
-                      .filter(Boolean)
-                      .join(", ") || "—"
-                  }
-                />
-              </div>
-
-              <SectionHeading>Order lines</SectionHeading>
-              <div className="overflow-hidden rounded-lg border border-border">
-                <div className="grid grid-cols-[minmax(0,1fr)_30px_92px_76px] gap-2 border-b border-border-subtle bg-surface-2 px-4 py-2 font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-muted">
-                  <span>Item</span>
-                  <span className="text-right">Qty</span>
-                  <span className="text-right">Amount</span>
-                  <span>Stock</span>
-                </div>
-                {detailQ.isLoading && (
-                  <div className="px-4 py-8 text-center text-[12px] text-ink-muted">
-                    Loading lines…
-                  </div>
-                )}
-                {!detailQ.isLoading && items.length === 0 && (
-                  <div className="px-4 py-8 text-center text-[12px] text-ink-muted">
-                    No lines
-                  </div>
-                )}
-                {items.map((l, i) => {
-                  const amt = l.total_sen ?? (l.qty ?? 0) * (l.unit_price_sen ?? 0);
-                  /* Item CODE first, then the variant subtitle; description
-                     dropped (owner 2026-07-24) — the shared order-line rule
-                     (vendor/shared/line-identity.ts). Live variant summary wins
-                     over the stored description2, which can be stale on older
-                     rows with no variants blob. */
-                  const { primary, secondary } = orderLineIdentity({
-                    code: l.item_code,
-                    description: l.description,
-                    variant:
-                      buildVariantSummary(l.item_group ?? "", l.variants ?? null) ||
-                      (l.description2 ?? ""),
-                  });
-                  return (
-                    <div
-                      key={i}
-                      className="grid grid-cols-[minmax(0,1fr)_30px_92px_76px] items-start gap-2 border-b border-border-subtle px-4 py-3 last:border-b-0"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-medium leading-snug text-ink">
-                          {primary || "—"}
-                        </div>
-                        {secondary && (
-                          <div className="mt-0.5 text-[11.5px] leading-snug text-ink-secondary">
-                            {secondary}
-                          </div>
-                        )}
-                      </div>
-                      <span className="text-right font-money text-[12.5px] text-ink-secondary">
-                        {l.qty ?? 0}
-                      </span>
-                      <span className="text-right font-money text-[12.5px] font-semibold text-ink">
-                        {fmtRm(amt)}
-                      </span>
-                      <span className="min-w-0">
-                        <SoStockPill line={l} />
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="mt-4 rounded-lg border border-border bg-surface px-5 py-4">
-                <TotalRow k="Subtotal" v={fmtRm(subtotalSen)} />
-                <TotalRow k="Total" v={fmtRm(totalSen)} strong />
-                {paidSen > 0 ? (
-                  <TotalRow k="Paid" v={fmtRm(paidSen)} tone="success" />
-                ) : null}
-                {outstandingSen !== 0 ? (
-                  <TotalRow k={outstandingSen < 0 ? "Over-collected" : "Outstanding"} v={fmtRm(outstandingSen)} tone="error" />
-                ) : null}
-              </div>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-2 border-t border-border bg-surface px-5 py-3">
-              <Button variant="ghost" icon={<Edit3 size={14} />} onClick={onEdit}>
-                Edit
-              </Button>
-              <Button variant="ghost" icon={<Printer size={14} />} onClick={onPrint}>
-                Print
-              </Button>
-              <div className="flex-1" />
-              {(() => {
-                const s = (row.status || "").toLowerCase();
-                if (s === "draft") {
-                  /* Discard beside Confirm (owner 2026-10-13: 「这个draft - discard
-                     不到」 — the drawer offered no way to delete a junk draft).
-                     Ghost + red so it never competes with Confirm. */
-                  return (
-                    <>
-                      <Button
-                        variant="ghost"
-                        icon={<Trash2 size={14} />}
-                        onClick={onDiscard}
-                        style={{ color: "var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))" }}
-                      >
-                        {DISCARD_DRAFT_LABEL}
-                      </Button>
-                      <Button
-                        variant="primary"
-                        icon={<CheckCircle2 size={14} />}
-                        onClick={onConfirm}
-                      >
-                        Confirm
-                      </Button>
-                    </>
-                  );
-                }
-                if (soOffersTransferToDo(row)) {
-                  if (!canDeliver) return null;
-                  return (
-                    <>
-                      <Button variant="secondary" onClick={onConvertDraft}>{CONVERT_TO_DO_DRAFT_LABEL}</Button>
-                      <Button variant="primary" icon={<Truck size={14} />} onClick={onDeliver}>{transferToLabel('do')}</Button>
-                    </>
-                  );
-                }
-                if (s === "cancelled" || s === "cancel") {
-                  const reopenable = soOffersReopen(row);
-                  return (
-                    <>
-                      {!reopenable && <span className="text-xs text-ink-muted">{SO_REOPEN_FINAL_HINT}</span>}
-                      <Button
-                        variant="primary"
-                        icon={<RotateCcw size={14} />}
-                        onClick={onReopen}
-                        disabled={!reopenable}
-                        title={reopenable ? undefined : SO_REOPEN_FINAL_HINT}
-                      >
-                        Reopen
-                      </Button>
-                    </>
-                  );
-                }
-                return null;
-              })()}
-            </div>
-          </>
-        )}
-    </ResizableDetailDrawer>
-  );
-}
-
-
-function LocationText({ row, className }: { row: SoRow; className?: string }) {
-  const { label, isWarehouse } = resolveSoLocation(row);
-  if (!label) return <span className={cn("text-ink-secondary", className)}>—</span>;
-  if (isWarehouse)
-    return <span className={cn("text-ink-secondary", className)}>{label}</span>;
-  return (
-    <span
-      className={cn("italic text-ink-muted", className)}
-      title="Unverified location text from this order's header — no warehouse is set on its lines."
-    >
-      {label}
-    </span>
-  );
-}
-
-function MetaItem({ k, v, mono }: { k: string; v: ReactNode; mono?: boolean }) {
-  return (
-    <div>
-      <dt className="font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-muted">
-        {k}
-      </dt>
-      <dd
-        className={cn(
-          "mt-0.5 text-[13px] font-semibold text-ink",
-          mono && "font-mono"
-        )}
-      >
-        {v}
-      </dd>
-    </div>
-  );
-}
-
-function SectionHeading({ children }: { children: ReactNode }) {
-  return (
-    <div className="mb-2.5 mt-6 font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-muted">
-      {children}
-    </div>
-  );
-}
-
-function RowKV({ k, v }: { k: string; v: ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 border-b border-border-subtle px-4 py-2.5 last:border-b-0">
-      <span className="w-20 shrink-0 font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-muted">
-        {k}
-      </span>
-      <span className="flex-1 text-[13px] font-semibold leading-relaxed text-ink">
-        {v}
-      </span>
-    </div>
-  );
-}
-
-function TotalRow({
-  k,
-  v,
-  strong,
-  tone,
-}: {
-  k: string;
-  v: string;
-  strong?: boolean;
-  tone?: "success" | "error";
-}) {
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-between py-1.5",
-        strong && "border-t border-border-subtle pt-2.5 mt-1"
-      )}
-    >
-      <span
-        className={cn(
-          "text-[12px] text-ink-muted",
-          strong && "text-[13px] font-semibold text-ink"
-        )}
-      >
-        {k}
-      </span>
-      <span
-        className={cn(
-          "font-money text-[13px] font-semibold",
-          strong && "text-[15px] font-bold text-ink",
-          tone === "success" && "text-synced",
-          tone === "error" && "text-err"
-        )}
-      >
-        {v}
-      </span>
-    </div>
-  );
+  const s = (row.status || "").toLowerCase();
+  if (s === "draft") {
+    /* Discard beside Confirm (owner 2026-10-13: 「这个draft - discard
+       不到」 — the drawer offered no way to delete a junk draft).
+       Ghost + red so it never competes with Confirm. */
+    return (
+      <>
+        <Button
+          variant="ghost"
+          icon={<Trash2 size={14} />}
+          onClick={onDiscard}
+          style={{ color: "var(--c-festive-b, var(--hz-dk-festive-b, #B8331F))" }}
+        >
+          {DISCARD_DRAFT_LABEL}
+        </Button>
+        <Button
+          variant="primary"
+          icon={<CheckCircle2 size={14} />}
+          onClick={onConfirm}
+        >
+          Confirm
+        </Button>
+      </>
+    );
+  }
+  if (soOffersTransferToDo(row)) {
+    if (!canDeliver) return null;
+    return (
+      <>
+        <Button variant="secondary" onClick={onConvertDraft}>{CONVERT_TO_DO_DRAFT_LABEL}</Button>
+        <Button variant="primary" icon={<Truck size={14} />} onClick={onDeliver}>{transferToLabel('do')}</Button>
+      </>
+    );
+  }
+  if (s === "cancelled" || s === "cancel") {
+    const reopenable = soOffersReopen(row);
+    return (
+      <>
+        {!reopenable && <span className="text-xs text-ink-muted">{SO_REOPEN_FINAL_HINT}</span>}
+        <Button
+          variant="primary"
+          icon={<RotateCcw size={14} />}
+          onClick={onReopen}
+          disabled={!reopenable}
+          title={reopenable ? undefined : SO_REOPEN_FINAL_HINT}
+        >
+          Reopen
+        </Button>
+      </>
+    );
+  }
+  return null;
 }
 
 const SORT_COL_MAP: Record<string, string> = {
@@ -865,7 +525,7 @@ function SoLinesExpansion({ docNo }: { docNo: string }) {
           /* Item CODE first, then the variant subtitle; description dropped
              (owner 2026-07-24) — the shared order-line rule
              (vendor/shared/line-identity.ts). This drill-down row is the TWIN
-             of the quick-view drawer above in this same file. */
+             of the quick view's (SalesOrderQuickView.tsx). */
           const { primary, secondary } = orderLineIdentity({
             code: l.item_code,
             description: l.description,
@@ -1629,6 +1289,23 @@ export function MfgSalesOrdersListV2() {
       },
     },
     {
+      key: "customer_deliver_by_date",
+      group: "Logistics",
+      label: DELIVER_BEFORE_LABEL,
+      width: "140px",
+      disableSort: true,
+      exportFormat: "date",
+      getValue: (r) => r.customer_deliver_by_date ?? "",
+      render: (r) => (
+        <DeliverBeforeText
+          value={r.customer_deliver_by_date}
+          late={isAfterDeliverBefore(shownDeliveryDate(r), r.customer_deliver_by_date)}
+          className="text-[12.5px]"
+          toneClassName="text-ink-secondary"
+        />
+      ),
+    },
+    {
       key: "note",
       group: "Basic",
       label: SO_LABELS.note,
@@ -1720,6 +1397,7 @@ export function MfgSalesOrdersListV2() {
           "po_doc_no",
           "processing_date",
           "customer_delivery_date",
+          "customer_deliver_by_date",
         ],
       },
       /* Owner 2026-09-15: the Houzs default is AutoCount's layout "SALES ORDER
@@ -1731,7 +1409,7 @@ export function MfgSalesOrdersListV2() {
         hint: "AutoCount: SALES ORDER DETAILS-SALES",
         companyCode: "HOUZS",
         isDefault: !is2990,
-        columns: SO_AUTOCOUNT_KEYS,
+        columns: SO_HOUZS_DEFAULT_KEYS,
       },
       { id: "so-autocount", label: "AutoCount: SALES ORDER DETAILS-SALES", hint: "One row per line in the Export", columns: SO_AUTOCOUNT_KEYS },
     ];
@@ -2052,23 +1730,25 @@ export function MfgSalesOrdersListV2() {
       </div>
       </div>
 
-      <DetailDrawer
+      <SalesOrderQuickView
+        docNo={selected?.doc_no ?? null}
         row={selected}
+        problem={null}
         onClose={() => setSelected(null)}
         onOpenFull={() => selected && goFullPage(selected)}
         onEdit={() => selected && goEdit(selected)}
         onPrint={() => selected && printDocument(salesOrderPrintChain(selected).own)}
-        onConfirm={() => selected && void doConfirm(selected)}
-        onDiscard={() => selected && void doDiscard(selected)}
-        onDeliver={() => selected && doDeliver(selected)}
-        onConvertDraft={() => selected && void doConvertDraft(selected)}
-        onReopen={() => selected && void doReopen(selected)}
-        canDeliver={canDeliver}
-        salespersonName={
-          selected
-            ? salespersonNameOf(selected.agent, selected.salesperson_id)
-            : "—"
-        }
+        actions={selected && (
+          <OrderActions
+            row={selected}
+            onConfirm={() => void doConfirm(selected)}
+            onDiscard={() => void doDiscard(selected)}
+            onDeliver={() => doDeliver(selected)}
+            onConvertDraft={() => void doConvertDraft(selected)}
+            onReopen={() => void doReopen(selected)}
+            canDeliver={canDeliver}
+          />
+        )}
       />
 
       {showScan && <ScanOrderModal onClose={() => setShowScan(false)} />}

@@ -25,6 +25,7 @@ import type { PiScanExtract } from '../lib/pi-scan-extract';
 import { PI_REVIEW_VERSION, billBlocked, billCodesToTeach, billPicks, cleanPiReview, duplicatePi, extractOfReview, mergeRebuiltLines, repeatedPis, staleSuggestions, staleTie, type BillableLine, type ExistingPi, type PiReview } from '../lib/pi-scan-check';
 import { aiSkuMatcher, type AiSkuMatcher } from '../lib/pi-scan-ai-match';
 import { refVariants } from '../lib/grn-scan-check';
+import { attachScanToDocs } from '../lib/scan-attach';
 import { callerId, goldSamples, handleDiscard, handleFile, handleGold, handleRetry, handleUpload, idsOf, jsonBody, ownRows, svcOf, waitingRows, type CheckRow } from './scan-check-shared';
 import { reapStalePiScanJobs, runPiJobFromRow } from './scan-pi';
 
@@ -127,7 +128,7 @@ scanPiCheck.post('/create', async (c) => {
   const houzsUserId = callerId(c);
   const userId = (await resolveCallerStaffId(svc, houzsUserId)) ?? c.get('user').id;
   const itemOfLine = new Map(((await loadBillableLines(svc, companyId)) ?? []).map((l) => [l.grnItemId, l.itemCode]));
-  const results: Array<{ id: string; ok: boolean; docNumbers?: string[]; reason?: string }> = [];
+  const results: Array<{ id: string; ok: boolean; docNumbers?: string[]; reason?: string; fileNote?: string | null }> = [];
   for (const r of rows) {
     const review = r.review as PiReview;
     const picks = billPicks(review);
@@ -150,7 +151,8 @@ scanPiCheck.post('/create', async (c) => {
     }
     await svc.from('scan_jobs').update({ review_state: 'created', linked_doc_no: docNumbers.join(', '), updated_at: new Date().toISOString() })
       .eq('id', r.id).eq('company_id', companyId);
-    results.push({ id: r.id, ok: true, docNumbers });
+    const fileNote = await attachScanToDocs(c.env, svc, { kind: 'PI', jobId: r.id, companyId, docs: res.created.map((d) => ({ id: d.id, docNo: d.invoiceNumber })), createdBy: userId });
+    results.push({ id: r.id, ok: true, docNumbers, fileNote });
   }
   return c.json({ success: true, data: { results } });
 });

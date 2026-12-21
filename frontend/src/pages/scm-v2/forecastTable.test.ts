@@ -1,0 +1,140 @@
+/* How the Forecast P&L's table is laid, for both its views (owner 2026-12-21), with made-up figures. Pinned: the months
+   the dates keep, and the columns they make; a department the others pay has what they pay it on top and one that sells
+   under its expenses, as its page on the Department P&L; All departments as the company P&L; a group of one line says its
+   total once; G&A's teams are under the payroll they are part of, not added to it again, and add up to it exactly. */
+import { describe, expect, test } from 'vitest';
+import type { ForecastAccount, ForecastTeam } from '../../vendor/shared/forecast-pnl';
+import type { MonthView } from './forecastPerformanceView';
+import { forecastBlocks } from './forecastRows';
+import { figuresOver, forecastColumns, forecastTableRows, groupsOver, levelsOf, monthsWithin, teamParts, type ForecastTablePart } from './forecastTable';
+import type { GridRow } from './reports/FinanceGrid';
+
+const MONTHS = ['2026-12', '2027-01', '2027-02'];
+const ACCOUNTS: ForecastAccount[] = [
+  { code: '500-0003', name: 'SALES OF SOFA', section: 'SALES', type: 'INCOME' },
+  { code: '601-0003', name: 'PURCHASE OF SOFA', section: 'COST OF GOODS SOLD', type: 'EXPENSE' },
+  { code: '599-0001', name: 'RENT RECEIVED', section: 'OTHER INCOMES', type: 'INCOME' },
+  { code: '900-E001', name: 'EPF', section: 'EXPENSES', type: 'EXPENSE' },
+  { code: '900-S001', name: 'SALARY', section: 'EXPENSES', type: 'EXPENSE' },
+  { code: '900-W001', name: 'WATER', section: 'EXPENSES', type: 'EXPENSE' },
+  { code: '950-0000', name: 'TAXATION', section: 'TAXATION', type: 'EXPENSE' },
+];
+const placed = (...codes: string[]) => codes.map((code) => ({ kind: 'account' as const, code }));
+const BLOCKS = forecastBlocks(ACCOUNTS, {
+  tradingIncome: placed('500-0003'), costOfSales: placed('601-0003'), otherIncome: placed('599-0001'), taxation: placed('950-0000'),
+  expenses: [{ kind: 'category', id: 'pay', label: 'Pay', children: placed('900-S001', '900-E001') }, { kind: 'category', id: 'office', label: 'Office', children: placed('900-W001') }],
+}, 1);
+const BLOCK_OF: Record<string, MonthView['lines'][number]['block']> = {
+  '500-0003': 'tradingIncome', '601-0003': 'costOfSales', '599-0001': 'otherIncome', '900-E001': 'expenses', '900-S001': 'expenses', '900-W001': 'expenses', '950-0000': 'taxation',
+};
+const viewWith = (amounts: Record<string, number>, betweenSen: number): MonthView => {
+  const of = (block: string) => Object.entries(amounts).reduce((sum, [code, sen]) => (BLOCK_OF[code] === block ? sum + sen : sum), 0);
+  const gross = of('tradingIncome') - of('costOfSales');
+  const before = gross + of('otherIncome') - of('expenses') + betweenSen;
+  return {
+    salesSen: 100_000, baseSen: 100_000, events: 0, estimated: 0, fairs: [], figures: [],
+    lines: Object.entries(amounts).map(([code, amountSen]) => ({
+      code, name: code, section: '', block: BLOCK_OF[code]!, amountSen, bp: null, basisSen: 100_000, keyed: 'amount' as const, bySupplier: [], typed: null, systemSen: amountSen,
+    })),
+    between: betweenSen === 0 ? [] : [{ id: 'charge:ga', label: 'G&A share', amountSen: betweenSen, averaged: false }],
+    totals: {
+      tradingIncomeSen: of('tradingIncome'), costOfSalesSen: of('costOfSales'), grossProfitSen: gross, otherIncomeSen: of('otherIncome'), expensesSen: of('expenses'), betweenSen,
+      profitBeforeTaxSen: before, taxationSen: of('taxation'), netProfitSen: before - of('taxation'),
+    },
+  };
+};
+const rowsOf = (at: Partial<ForecastTablePart> & Pick<ForecastTablePart, 'views'>): GridRow[] => {
+  const { scopes } = forecastColumns({ months: Object.keys(at.views), mode: 'months', showPct: true, typing: false, tools: () => null });
+  const has = (code: string) => Object.values(at.views).some((v) => v?.lines.some((l) => l.code === code));
+  const sen = (code: string) => (m: string) => at.views[m]?.lines.find((l) => l.code === code)?.amountSen ?? 0;
+  return forecastTableRows({
+    dept: null, scopes, blocks: BLOCKS, showCodes: false, shows: has, line: (a) => figuresOver(scopes, sen(a.code), () => 100_000), apart: () => ({ first: [], last: [] }),
+    teams: { list: [], usual: () => 0, detail: () => () => null }, source: { id: 'source', label: 'Where the sales come from', cells: {} }, averaged: 'an average',
+    groupDetail: () => () => null, chargeDetail: () => () => null, ...at,
+  });
+};
+const flat = (rows: readonly GridRow[], depth = 0): string[] => rows.flatMap((r) => [`${'  '.repeat(depth)}${r.label}`, ...flat(r.kids ?? [], depth + 1), ...(r.kids && r.totalLabel !== null ? [`${'  '.repeat(depth)}= ${r.totalLabel ?? `Total ${r.label}`}`] : [])]);
+
+describe('the columns', () => {
+  test('whole months inside the dates, an end left open', () => {
+    expect([monthsWithin(MONTHS, '', ''), monthsWithin(MONTHS, '2027-01-15', ''), monthsWithin(MONTHS, '', '2027-01-01'), monthsWithin(MONTHS, '2028-01-01', '2028-12-31')])
+      .toEqual([MONTHS, ['2027-01', '2027-02'], ['2026-12', '2027-01'], []]);
+  });
+
+  test('the Total, then the months the nearest first; the whole range is the Total alone; one month is its own', () => {
+    const at = (months: readonly string[], mode: 'single' | 'months') => forecastColumns({ months, mode, showPct: true, typing: true, tools: (m) => `tools ${m}` });
+    const { columns, scopes } = at(MONTHS, 'months');
+    expect(columns.map((c) => [c.key, c.label, c.sub ?? '', c.tools ?? ''])).toEqual([
+      ['T', 'Total', 'Dec 2026 – Feb 2027', ''], ['2026-12', 'Dec 2026', '', 'tools 2026-12'], ['2027-01', 'Jan 2027', '', 'tools 2027-01'], ['2027-02', 'Feb 2027', '', 'tools 2027-02'],
+    ]);
+    expect(Object.fromEntries(scopes)).toEqual({ T: MONTHS, '2026-12': ['2026-12'], '2027-01': ['2027-01'], '2027-02': ['2027-02'] });
+    expect(at(MONTHS, 'single').columns.map((c) => c.key)).toEqual(['T']);
+    for (const mode of ['single', 'months'] as const) expect(at(['2027-01'], mode).columns.map((c) => c.key), mode).toEqual(['2027-01']);
+  });
+
+  test('a figure and its % over every column, the % of what stands beside it over the same months', () => {
+    const { scopes } = forecastColumns({ months: MONTHS, mode: 'months', showPct: true, typing: false, tools: () => null });
+    expect(figuresOver(scopes, (m) => (m === '2026-12' ? 100 : 50), (m) => (m === '2027-02' ? 0 : 1_000)))
+      .toEqual({ cells: { T: 200, '2026-12': 100, '2027-01': 50, '2027-02': 50 }, pct: { T: 10, '2026-12': 10, '2027-01': 5, '2027-02': null } });
+  });
+});
+
+describe('the rows', () => {
+  const GA = viewWith({ '599-0001': 1_000, '900-S001': 9_000, '900-E001': 1_000, '900-W001': 500 }, 6_000);
+  const SELLS = viewWith({ '500-0003': 100_000, '601-0003': 60_000, '900-W001': 500 }, -6_000);
+
+  test('a department the others pay: what they pay it, its other income, its expenses, its profit; then where the sales come from', () => {
+    const rows = rowsOf({ views: { '2026-12': GA }, dept: { name: 'G&A', selling: false } });
+    expect(flat(rows)).toEqual([
+      'CHARGES BETWEEN DEPARTMENTS', '  G&A share', '= Total charges between departments', 'OTHER INCOME', '  RENT RECEIVED', '= Total other income',
+      'G&A EXPENSES', '  Pay', '    SALARY', '    EPF', '  = Total Pay', '  Office', '    WATER', '= Total G&A expenses', 'G&A PROFIT / (LOSS)', 'Where the sales come from',
+    ]);
+    expect(rows.at(-2)!.cells).toEqual({ '2026-12': -3_500 });
+    expect(levelsOf(rows)).toBe(2);
+  });
+
+  test('whoever sells: where the sales come from, its sales, cost and gross profit, its expenses, then what it pays the others', () => {
+    expect(rowsOf({ views: { '2026-12': SELLS }, dept: { name: 'Exhibition', selling: true } }).map((r) => r.label))
+      .toEqual(['Where the sales come from', 'SALES', 'COST OF SALES', 'GROSS PROFIT', 'EXHIBITION EXPENSES', 'CHARGES BETWEEN DEPARTMENTS', 'EXHIBITION PROFIT / (LOSS)']);
+  });
+
+  test('All departments as the company P&L, a profit before tax only where there is tax; codes when asked for', () => {
+    const views = { '2026-12': viewWith({ '500-0003': 100_000, '601-0003': 60_000, '900-W001': 500 }, 0) };
+    expect(rowsOf({ views }).map((r) => r.label)).toEqual(['Where the sales come from', 'Trading income', 'Cost of sales', 'GROSS PROFIT', 'Expenses', 'NET PROFIT']);
+    const taxed = rowsOf({ views: { '2026-12': viewWith({ '500-0003': 100_000, '950-0000': 700 }, 0) }, showCodes: true });
+    expect(taxed.map((r) => r.label)).toEqual(['Where the sales come from', 'Trading income', 'GROSS PROFIT', 'PROFIT BEFORE TAX', 'Taxation', 'NET PROFIT']);
+    expect(flat(taxed)).toContain('  500-0003 · SALES OF SOFA');
+  });
+
+  test('what stands open for a line to show', () => {
+    expect([groupsOver(BLOCKS, '900-E001'), groupsOver(BLOCKS, '500-0003'), groupsOver(BLOCKS, '999-9999')]).toEqual([['expenses', 'expenses:pay'], ['tradingIncome'], []]);
+  });
+});
+
+describe('G&A’s payroll by HQ team', () => {
+  const team = (key: string, code: string, averageSen: number): ForecastTeam => ({ key: `team:${key}`, label: `${key} team · salary, EPF`, code, averageSen });
+  const LIST = [team('Finance', '900-S001', 3_333), team('HR', '900-S001', 3_333), team('Director', '900-S001', 3_333), team('Finance', '900-E001', 100), team('HR', '900-E001', 200)];
+  const usual = (code: string) => ({ '900-S001': 10_000, '900-E001': 300 })[code] ?? 0;
+  const VIEW = viewWith({ '900-S001': 20_000, '900-E001': 600, '900-W001': 500 }, 0);
+
+  test('every payroll account shared by the teams’ own averages; a sen of rounding is nobody’s part, so they add up exactly', () => {
+    const parts = teamParts(LIST, usual, VIEW);
+    expect(Object.values(parts).reduce((a, b) => a + b, 0)).toBe(20_600);
+    expect(parts['team:HR']! - parts['team:Finance']!).toBe(200);
+  });
+
+  test('pay no team is named on is left out of the teams, and said by none', () => {
+    const parts = teamParts([team('Finance', '900-S001', 4_000)], usual, VIEW);
+    expect(parts).toEqual({ 'team:Finance': 8_000, '': 12_000 });
+  });
+
+  test('their rows stand under the payroll group’s lines, with their own names, and its total counts them once', () => {
+    const rows = rowsOf({ views: { '2026-12': VIEW }, dept: { name: 'G&A', selling: false }, teams: { list: LIST, usual, detail: () => () => null }, source: null });
+    expect(flat(rows)).toEqual([
+      'G&A EXPENSES', '  Pay', '    SALARY', '    EPF', '    of which Finance team', '    of which HR team', '    of which Director team', '  = Total Pay', '  Office', '    WATER', '= Total G&A expenses', 'G&A PROFIT / (LOSS)',
+    ]);
+    const pay = rows[0]!.kids![0]!;
+    expect(pay.cells).toEqual({ '2026-12': 20_600 });
+    expect(pay.kids!.filter((r) => r.kind === 'ratio').map((r) => r.id)).toEqual(['team:Finance', 'team:HR', 'team:Director']);
+  });
+});

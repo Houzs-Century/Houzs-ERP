@@ -79,6 +79,37 @@ export const decodeBase64 = (b64: string): Uint8Array | null => {
   } catch { return null; }
 };
 
+/** One file onto one document: the bytes under the document's own key, then its
+ *  index row, last in attach order. The caller has checked the document, the
+ *  type and the size. */
+export async function storeDocFile(
+  bucket: { put(k: string, v: ArrayBuffer, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown> },
+  sb: any,
+  spec: Pick<DocFilesSpec, 'table' | 'fkColumn' | 'keyPrefix'>,
+  f: { companyId: number; docId: string; fileName: string; mime: string; bytes: ArrayBuffer; createdBy: string },
+): Promise<{ file: Row } | { error: 'load_failed' | 'save_failed'; reason: string }> {
+  const { data: existing, error: exErr } = await sb.from(spec.table)
+    .select('sort_no').eq('company_id', f.companyId).eq(spec.fkColumn, f.docId);
+  if (exErr) return { error: 'load_failed', reason: exErr.message };
+  const sortNo = ((existing ?? []) as Row[]).reduce((m, r) => Math.max(m, Number(r.sort_no ?? 0)), 0) + 1;
+
+  const fileKey = `${spec.keyPrefix}/${f.companyId}/${f.docId}/${crypto.randomUUID()}.${EXT[f.mime] ?? OFFICE_FILE_EXT[f.mime]}`;
+  await bucket.put(fileKey, f.bytes, { httpMetadata: { contentType: f.mime } });
+
+  const { data: row, error: insErr } = await sb.from(spec.table).insert({
+    company_id: f.companyId,
+    [spec.fkColumn]: f.docId,
+    file_key: fileKey,
+    file_name: f.fileName,
+    mime: f.mime,
+    size_bytes: f.bytes.byteLength,
+    sort_no: sortNo,
+    created_by: f.createdBy,
+  }).select('id, file_name, mime, size_bytes, sort_no').single();
+  if (insErr || !row) return { error: 'save_failed', reason: insErr?.message ?? 'insert returned nothing' };
+  return { file: row as Row };
+}
+
 export function makeDocFileHandlers(spec: DocFilesSpec) {
   const canWrite = (c: any): boolean => (spec.mayWrite ? spec.mayWrite(c) : spec.writePerms.some((k) => hasHouzsPerm(c, k)));
   const noPerm = (c: any): Response => c.json({ error: "You don't have permission to do that." }, 403);
@@ -113,29 +144,14 @@ export function makeDocFileHandlers(spec: DocFilesSpec) {
     if (!co.ok) return c.json({ error: 'no_company' }, 409);
     const sb = c.get('supabase');
 
-    const { data: existing, error: exErr } = await sb.from(spec.table)
-      .select('sort_no').eq('company_id', co.companyId).eq(spec.fkColumn, found.doc.id);
-    if (exErr) return c.json({ error: 'load_failed', reason: exErr.message }, 500);
-    const sortNo = ((existing ?? []) as Row[]).reduce((m, r) => Math.max(m, Number(r.sort_no ?? 0)), 0) + 1;
-
-    const fileKey = `${spec.keyPrefix}/${co.companyId}/${found.doc.id}/${crypto.randomUUID()}.${office ? OFFICE_FILE_EXT[mime] : EXT[mime]}`;
-    await bucket.put(fileKey, bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: mime } });
-
-    const { data: row, error: insErr } = await sb.from(spec.table).insert({
-      company_id: co.companyId,
-      [spec.fkColumn]: found.doc.id,
-      file_key: fileKey,
-      file_name: fileName,
-      mime,
-      size_bytes: bytes.byteLength,
-      sort_no: sortNo,
-      created_by: String(c.get('user')?.id ?? ''),
-    }).select('id, file_name, mime, size_bytes, sort_no').single();
-    if (insErr || !row) return c.json({ error: 'save_failed', reason: insErr?.message ?? 'insert returned nothing' }, 500);
+    const saved = await storeDocFile(bucket, sb, spec, {
+      companyId: co.companyId, docId: found.doc.id, fileName, mime, bytes: bytes.buffer as ArrayBuffer, createdBy: String(c.get('user')?.id ?? ''),
+    });
+    if ('error' in saved) return c.json(saved, 500);
     if (spec.scanKind && !office) {
       await linkScanFiles(sb, { companyId: co.companyId, kind: spec.scanKind, documentId: found.doc.id, keys: [], sha256: await sha256Hex(bytes.buffer as ArrayBuffer) });
     }
-    return c.json({ ok: true, file: row }, 201);
+    return c.json({ ok: true, file: saved.file }, 201);
   };
 
   const list = async (c: any): Promise<Response> => {

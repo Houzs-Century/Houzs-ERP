@@ -171,7 +171,7 @@ export const TAB_LABEL: Record<ReportTab, string> = {
 
 export const TAB_HINT: Record<ReportTab, string> = {
   'to-confirm': 'Matched by approval code. Confirm them all with the button, or open a line.',
-  'to-choose': 'More than one sale could fit, or one swipe may cover several orders.',
+  'to-choose': 'More than one sale could fit, one swipe may cover several orders, or the sale was keyed under another bank.',
   'no-sale': 'No card payment in the ERP fits yet.',
   done: 'Fee posted. Undo stays open until the payout is recorded.',
   'set-aside': 'Kept on the report, left out of the books.',

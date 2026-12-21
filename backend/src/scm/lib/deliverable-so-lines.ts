@@ -1,7 +1,8 @@
 import type { Sql } from 'postgres';
 import { activeCompanyId, allowedCompanyIds, scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
 import { eager } from './concurrency';
-import { chunkRank, fromArrays } from './delivery-board-sql';
+import { chunkRank } from './delivery-board-sql';
+import { fromArrays } from './list-sql';
 import { findNotReadySoLines, notReadyLines, type NotReadyLine, type SoLineReadinessRow } from './do-not-ready-lines';
 import type { UnlinkedDoLine } from './do-unlinked-coverage';
 import type { BindingKind } from './hard-bound-batch-binding';
@@ -59,7 +60,7 @@ const ITEM_LIST = [
   'unit_price_sen', 'unit_cost_sen', 'discount_sen', 'variants',
   'gap_inches', 'divan_height_inches', 'divan_price_sen', 'leg_height_inches', 'leg_price_sen',
   'custom_specials', 'line_suffix', 'special_order_price_sen',
-  'company_id', 'stock_status', 'warehouse_id', 'allocated_batch_no', 'in_active',
+  'company_id', 'stock_status', 'warehouse_id', 'allocated_batch_no', 'c2_order_bound', 'in_active',
 ] as const;
 const ITEM_COLS = ITEM_LIST.filter((c) => c !== 'in_active').map((c) => `i.${c}`).join(', ');
 const ITEM_ARRAY = `json_build_array(${ITEM_LIST.map((c) => `t.${c}`).join(', ')})`;

@@ -13,6 +13,10 @@
 // merchandise sit on. An account the forecast carries no line for is left out
 // too, so the departments add up to the forecast's own lines.
 //
+// What moves with the sales (salesShares): the selling department's cost of goods by
+// product group, its commission and its merchandise over the same months, as a share of
+// its sales excluding service — for a Sales typed in a month whose fairs have none.
+//
 // The charges between departments: each rate as the Department P&L charges it
 // (from `rated`, the rows at a nominal base); the in-house setup and dismantle
 // trips Setup & dismantle pays Logistics, which have no rate, at their average
@@ -22,9 +26,9 @@
 // month's arithmetic is scm/shared/forecast-pnl.ts departmentMonthFigures.
 // ----------------------------------------------------------------------------
 
-import type { DeptLines } from './department-pnl';
+import { gaTeamRow, type DeptLines, type GaTeams } from './department-pnl';
 import type { BetweenRow, DeptColumn } from './department-columns';
-import type { ForecastDepartments } from '../shared/forecast-pnl';
+import { fairLineOfGroup, type FairLineKey, type ForecastDepartments, type ForecastTeam } from '../shared/forecast-pnl';
 
 const roundSen = (v: number): number => Math.sign(v) * Math.round(Math.abs(v));
 
@@ -75,6 +79,38 @@ export function forecastAverages(input: {
     }
   }
   return { lines, figures };
+}
+
+/** The selling department's cost of goods (by the fairs' line its product group belongs to), commission and
+    merchandise over the window, each in basis points of its sales excluding service; none without sales. */
+export function salesShares(months: readonly string[], selling: Pick<AveragedColumn, 'lines'> & { commission: string | null; merchandise: string | null }): ForecastDepartments['salesShares'] {
+  const inWindow = new Set(months);
+  const sums: Partial<Record<FairLineKey, number>> = {};
+  const add = (key: FairLineKey | null, cells: Record<string, number> | undefined) => {
+    if (key) sums[key] = Object.entries(cells ?? {}).reduce((s, [m, v]) => (inWindow.has(m) ? s + v : s), sums[key] ?? 0);
+  };
+  const { tradingIncome, costOfSales, expenses } = selling.lines.blocks;
+  for (const f of tradingIncome.figures) if (f.id.startsWith('order:')) add(fairLineOfGroup('tradingIncome', f.id.slice('order:'.length)), f.cells);
+  for (const f of costOfSales.figures) if (f.id.startsWith('order:')) add(fairLineOfGroup('costOfSales', f.id.slice('order:'.length)), f.cells);
+  for (const l of expenses.lines) add(l.code === selling.commission ? 'commission' : l.code === selling.merchandise ? 'merchandise' : null, l.cells);
+  const { sales = 0, service: _service, ...moving } = sums;
+  if (sales <= 0) return {};
+  return Object.fromEntries(Object.entries(moving).flatMap(([key, sen]) => (sen ? [[key, Math.round((sen / sales) * 1e8) / 1e4]] : [])));
+}
+
+/** The HQ teams' month-average of each payroll account G&A carries for them, over the window (`parts`: gaTeams'). */
+export function teamAverages(parts: GaTeams['parts'], months: readonly string[]): ForecastTeam[] {
+  const sums = new Map<string, ForecastTeam>();
+  for (const p of parts) {
+    if (!months.includes(p.month)) continue;
+    const row = gaTeamRow(p.team);
+    const at = `${row.key}|${p.code}`;
+    const cur = sums.get(at) ?? { ...row, code: p.code, averageSen: 0 };
+    cur.averageSen += p.sen;
+    sums.set(at, cur);
+  }
+  return [...sums.values()].map((t) => ({ ...t, averageSen: roundSen(t.averageSen / months.length) })).filter((t) => t.averageSen !== 0)
+    .sort((a, b) => a.key.localeCompare(b.key) || a.code.localeCompare(b.code));
 }
 
 /** The charges between departments for the forecast: every rated row (`rated`, read at a

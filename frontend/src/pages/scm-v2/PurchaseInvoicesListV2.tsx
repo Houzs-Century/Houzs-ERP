@@ -60,6 +60,7 @@ import {
   useCancelPurchaseInvoice,
   usePostPurchaseInvoice,
 } from "../../vendor/scm/lib/purchase-invoice-queries";
+import { piLedgerReason, type PiLedgerOutcome } from "../../vendor/scm/lib/pi-ledger-outcome";
 import { useAuth as useHouzsAuth } from "../../auth/AuthContext";
 import { apPaymentHrefFor, canOpenApPayment, piAwaitsPayment } from "../../vendor/scm/lib/pi-payment-path";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
@@ -642,6 +643,7 @@ export function PurchaseInvoicesListV2() {
     pathOf: (r) => `/purchase-invoices/${r.id}/post`,
     docOf: (r) => r.invoice_number,
     problemOf: () => null,
+    ledgerGapOf: (res) => piLedgerReason((res as { ledger?: PiLedgerOutcome } | undefined)?.ledger),
     refresh: [["purchase-invoices"], ["purchase-invoices-paged"]],
     onDone: () => setSelectedIds(new Set()),
   });

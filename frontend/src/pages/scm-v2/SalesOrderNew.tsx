@@ -122,6 +122,7 @@ import { DateField } from "../../vendor/scm/components/DateField";
 import { isSofaGroup, pieceShareSen, SOFA_PIECES_SPLIT_NOTICE, splitSofaPieceLines } from '../../vendor/scm/lib/sofa-piece-lines';
 import { FormTouchScope } from '../../components/FormTouchScope';
 import { useFormTouched, useLeaveGuard } from '../../hooks/useLeaveGuard';
+import { DELIVER_BEFORE_LABEL } from '../../vendor/scm/lib/deliver-before';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -213,6 +214,7 @@ export const SalesOrderNew = () => {
      `venueId` (FK) so the API persists the master link. */
   const [processingDate, setProcessingDate] = useState('');
   const [deliveryDate,   setDeliveryDate]   = useState('');
+  const [deliverBefore,  setDeliverBefore]  = useState('');
   const [note,           setNote]           = useState('');
 
   const [fillAddressLater, setFillAddressLater] = useState(false);
@@ -1241,6 +1243,7 @@ export const SalesOrderNew = () => {
         emergencyContactPhone:        emergencyPhone || undefined,
         processingDate:   processingDate || undefined,
         customerDeliveryDate: deliveryDate   || undefined,
+        customerDeliverByDate: deliverBefore || undefined,
         note: note || undefined,
         slipImageKey: scanSlipImageKey || undefined,
         receiptImageKey: scanReceiptImageKey || undefined,
@@ -1570,6 +1573,16 @@ export const SalesOrderNew = () => {
                 min={today}
                 onChange={(iso) => setDeliveryDate(iso)}
                 style={datesXor && !deliveryDate ? { borderColor: 'var(--c-festive-b, #B8331F)' } : undefined}
+              />
+            </label>
+            <label className={styles.field} style={{ gridColumn: 'span 2' }}>
+              <span className={styles.fieldLabel}>{DELIVER_BEFORE_LABEL}</span>
+              <DateField
+                fullWidth
+                className={styles.fieldInput}
+                value={deliverBefore}
+                onChange={(iso) => setDeliverBefore(iso)}
+                aria-label={DELIVER_BEFORE_LABEL}
               />
             </label>
             <label className={styles.field} style={{ gridColumn: 'span 4' }}>

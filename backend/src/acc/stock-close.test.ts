@@ -1,7 +1,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../scm/lib/fake-postgrest';
-import { closeStockMonth, loadOwnedMovementsUpTo, monthEdges, stockValueAsOf, stockValueByBucketAsOf, sweepMonths } from './stock-close';
+import { closeStockMonth, loadOwnedMovementsUpTo, signedCost, monthEdges, stockValueAsOf, stockValueByBucketAsOf, sweepMonths } from './stock-close';
 import { postJournal } from './engine';
 
 const CO = 2;
@@ -84,7 +84,7 @@ describe('the movement reads page past the PostgREST row ceiling (docs/bugs/0447
 
   test('1,072 dateless rows all count, not the first 1,000', async () => {
     expect(await stockValueAsOf(ceiled(dateless(1072)), CO, '2026-08-31')).toEqual({ ok: true, valueSen: 107_200 });
-    const loaded = await loadOwnedMovementsUpTo(ceiled(dateless(1072)), CO, '2026-08-31');
+    const loaded = await loadOwnedMovementsUpTo(ceiled(dateless(1072)), CO, '2026-08-31', true);
     expect(loaded.ok && loaded.rows.length).toBe(1072);
   });
 
@@ -297,5 +297,35 @@ describe('the closing stocks by bucket (owner 2026-09-21: customer / display / s
     expect(lineOf(sb, activeAdj(sb).id, '330-0001')).toMatchObject({ debit_sen: 100_000 });
     expect(lineOf(sb, activeRev(sb).id, '600-0001')).toMatchObject({ debit_sen: 100_000 });
     expect(sb.tables.journal_entries.filter((j) => j.reversed)).toHaveLength(2);
+  });
+});
+
+describe('a qty-0 ADJUSTMENT is a revaluation (DS Edit value, owner 2026-12-16)', () => {
+  test('a write-down lowers the stock value and a write-up raises it', () => {
+    expect(signedCost({ movement_type: 'ADJUSTMENT', qty: 0, total_cost_sen: -12000 })).toBe(-12000);
+    expect(signedCost({ movement_type: 'ADJUSTMENT', qty: 0, total_cost_sen: 5000 })).toBe(5000);
+  });
+  test('quantity adjustments keep their qty sign', () => {
+    expect(signedCost({ movement_type: 'ADJUSTMENT', qty: -2, total_cost_sen: 3000 })).toBe(-3000);
+    expect(signedCost({ movement_type: 'ADJUSTMENT', qty: 2, total_cost_sen: -3000 })).toBe(3000);
+  });
+});
+
+describe('a DS value edit then a full ship leaves nothing behind (owner 2026-12-16)', () => {
+  test('in at RM500, written down to RM200, shipped at RM200: the replay ends at 0', () => {
+    const moves = [
+      { movement_type: 'IN', qty: 1, total_cost_sen: 50000 },
+      { movement_type: 'ADJUSTMENT', qty: 0, total_cost_sen: -30000 },
+      { movement_type: 'OUT', qty: 1, total_cost_sen: 20000 },
+    ];
+    expect(moves.reduce((n, m) => n + signedCost(m), 0)).toBe(0);
+  });
+  test('a bulk line: 475 in at RM0, valued RM1 each, 120 shipped, the rest still holds 355 x RM1', () => {
+    const moves = [
+      { movement_type: 'IN', qty: 475, total_cost_sen: 0 },
+      { movement_type: 'ADJUSTMENT', qty: 0, total_cost_sen: 47500 },
+      { movement_type: 'OUT', qty: 120, total_cost_sen: 12000 },
+    ];
+    expect(moves.reduce((n, m) => n + signedCost(m), 0)).toBe(35500);
   });
 });

@@ -31,6 +31,7 @@ import type { AuthUser } from '../../services/auth';
 import { stateOrTerms } from '../lib/state-filter';
 import { myStateLabel } from '../lib/canonical-state';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
+import { venueMatch } from '../lib/venue-match';
 
 const gateReportFinance = (
   c: Parameters<typeof canViewScmFinance>[0],
@@ -79,7 +80,7 @@ reports.get('/sales-order-detail-listing', async (c) => {
           mattress_sofa_sen, bedframe_sen, accessories_sen, others_sen, service_sen,
           mattress_sofa_cost_sen, bedframe_cost_sen, accessories_cost_sen, others_cost_sen, service_cost_sen,
           total_cost_sen, total_margin_sen, margin_pct_basis,
-          customer_delivery_date, processing_date, target_date,
+          customer_delivery_date, customer_deliver_by_date, processing_date, target_date,
           customer_state, customer_country, customer_so_no,
           hub_name
         )
@@ -610,7 +611,7 @@ async function fetchFairSos(
        out. */
     let q = sb.from('mfg_sales_orders').select(FAIR_SO_COLS).not('status', 'in', '(DRAFT,CANCELLED)');
     if (filters.project != null) q = q.eq('project_id', filters.project);
-    if (filters.venue)       q = q.eq('venue', filters.venue);
+    if (filters.venue)       q = q.ilike('venue', venueMatch(filters.venue));
     if (filters.state)       q = q.or(stateOrTerms('customer_state', filters.state, 'is').join(','));
     if (filters.salesperson) q = q.eq('salesperson_id', filters.salesperson);
     if (batch) q = q.in('doc_no', batch);
@@ -1207,9 +1208,14 @@ reports.get('/fair-report', fairReportHandler);
 export const fairReportDetailHandler = async (c: FairCtx) => {
   const access = fairReportAccess('so', fairCaller(c));
   if (!access.allowed) return c.json({ error: access.error }, 403);
+  return fairOrderDetail(c, c.req.param('docNo') ?? '');
+};
 
+/** One order as the Sales report's side panel shows it. The caller checks who may read it: the Sales report's
+ *  readers here, Finance on Order costs (owner 2026-12-17: the fuller panel opens there too). */
+export async function fairOrderDetail(c: FairCtx, docNo: string): Promise<Response> {
+  const access = fairReportAccess('so', fairCaller(c));
   const sb = c.get('supabase');
-  const docNo = c.req.param('docNo');
 
   const { data: headerData, error: hErr } = await scopeToCompany(sb
     .from('mfg_sales_orders').select(FAIR_SO_COLS).eq('doc_no', docNo), c).maybeSingle();
@@ -1231,13 +1237,13 @@ export const fairReportDetailHandler = async (c: FairCtx) => {
     // Fair Report's "Order lines · selling & cost" line reads the same
     // "code / SEAT / LEG / fabric" subtitle every other order-line surface shows
     // (owner 2026-07-24: the variant must appear consistently system-wide).
-    .select('item_group, item_code, description, description2, variants, qty, unit_price_sen, total_sen, unit_cost_sen, line_cost_sen, cancelled')
+    .select('item_group, item_code, description, description2, variants, remark, qty, unit_price_sen, total_sen, unit_cost_sen, line_cost_sen, cancelled')
     .eq('doc_no', docNo), c)
     .range(pFrom, pTo));
   if (iErr) return c.json({ error: 'load_failed', reason: iErr.message }, 500);
   const lines = ((itemData ?? []) as Array<Record<string, unknown>>).map((r) => ({
     item_group: r.item_group, item_code: r.item_code, description: r.description,
-    description2: r.description2, variants: r.variants, qty: r.qty,
+    description2: r.description2, variants: r.variants, remark: r.remark, qty: r.qty,
     unit_price_sen: r.unit_price_sen, amount_sen: r.total_sen,
     unit_cost_sen: r.unit_cost_sen, line_cost_sen: r.line_cost_sen,
     cancelled: r.cancelled,
@@ -1290,5 +1296,5 @@ export const fairReportDetailHandler = async (c: FairCtx) => {
     },
     meta: { access_tier: access.tier },
   });
-};
+}
 reports.get('/fair-report/:docNo', fairReportDetailHandler);

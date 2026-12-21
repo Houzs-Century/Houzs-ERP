@@ -395,7 +395,7 @@ export const FINANCE_SCREENS: ScreenPage[] = [
   {
     path: "/scm/unbilled-deliveries",
     title: "Not yet billed",
-    purpose: "Delivered orders with no final invoice yet, by age (over 12 months, partly billed, oldest). Click a delivery to open it.",
+    purpose: "Delivered orders with no final invoice yet, by age (over 12 months, partly billed, oldest) or by a cancelled invoice (the system does not raise it again by itself). Click a delivery to open it.",
     sidebar: "Finance > Money in > Not yet billed",
     gate: OUT,
     keywords: ["not yet billed", "unbilled delivery", "uninvoiced DO", "未开票", "belum dibil"],

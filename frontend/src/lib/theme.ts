@@ -72,6 +72,19 @@ function subscribe(cb: () => void): () => void {
   return () => listeners.delete(cb);
 }
 
+const themeAttr = (): boolean => typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark";
+
+function subscribeAttr(cb: () => void): () => void {
+  const seen = new MutationObserver(cb);
+  seen.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  return () => seen.disconnect();
+}
+
+/** True while the page is drawn in the dark theme (reads <html data-theme>, so it follows a System preference too). */
+export function useIsDarkTheme(): boolean {
+  return useSyncExternalStore(subscribeAttr, themeAttr, () => false);
+}
+
 export function useThemePreference(): [ThemePreference, (p: ThemePreference) => void] {
   const pref = useSyncExternalStore(subscribe, getThemePreference, () => "light" as ThemePreference);
   return [pref, setThemePreference];

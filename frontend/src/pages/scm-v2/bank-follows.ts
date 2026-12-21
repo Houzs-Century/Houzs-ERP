@@ -17,3 +17,22 @@ export const bankFollowsText = (b: BankFollows | undefined): string | null => {
   ].filter(Boolean);
   return said.length > 0 ? said.join(' ') : null;
 };
+
+/* The merchant side of a bank match, the other way round (owner 2026-12-15): a
+   DuitNow QR line on Merchant Recon closes by itself once the bank's credit for it
+   is matched (server acc/qr-lines-follow-bank). */
+
+/** The QR lines that closed, why any was left for a person, or that the merchant
+    side could not be read. Null: the match could not have closed any. */
+export type MerchantFollows = { closed: number; left: string[] } | { error: string };
+
+/** The merchant side of a match or an upload, said in a line — null when there is nothing to say. */
+export const merchantFollowsText = (m: MerchantFollows | null | undefined): string | null => {
+  if (!m) return null;
+  if ('error' in m) return `The QR lines on Merchant Recon could not be checked (${m.error}). The next match or upload tries again.`;
+  const said = [
+    m.closed > 0 ? `${m.closed} QR line${m.closed === 1 ? '' : 's'} on Merchant Recon closed with the bank's credit.` : null,
+    m.left.length > 0 ? `Left for you on Merchant Recon: ${m.left.join('; ')}.` : null,
+  ].filter(Boolean);
+  return said.length > 0 ? said.join(' ') : null;
+};

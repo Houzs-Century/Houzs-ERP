@@ -91,6 +91,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.22.0",
     "@cloudflare/vitest-pool-workers": "^0.18.6",
     "@cloudflare/workers-types": "^5.20260719.1",
     "@vitest/coverage-istanbul": "^4.1.10",

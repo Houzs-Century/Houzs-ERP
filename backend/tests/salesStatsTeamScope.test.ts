@@ -33,7 +33,8 @@ describe('sales-stats — Team card', () => {
   test('the team figures go through the same aggregate and KPI pass as the other cards', () => {
     expect(POS).toMatch(/aggSql\(teamWhere\)/);
     expect(POS).toMatch(/docSql\(teamWhere\)/);
-    expect(POS).toMatch(/\.\.\.personalDocNos, \.\.\.teamDocNos/);
+    expect(POS).toMatch(/const soDateByDoc = new Map\(\s*\[\.\.\.showroomDocs\.results, \.\.\.personalDocs\.results, \.\.\.teamDocs\]/);
+    expect(POS).toMatch(/loadKpiUnitsByDoc\(\s*getSupabaseService\(c\.env\),\s*soDateByDoc,/);
   });
 
   test('no team => no team fields (absent, not 0)', () => {

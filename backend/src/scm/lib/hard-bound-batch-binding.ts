@@ -62,6 +62,8 @@ import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { chunkIn, paginateAll } from './paginate-all';
 import { loadAdjustmentPoCredits } from './adjustment-po-receipts';
+import { isDsBatch } from './dead-stock-tags';
+import { isDsSetBatch } from './ds-sofa-sets';
 
 export type BindLine = {
   id: string;
@@ -77,6 +79,8 @@ export type BindLine = {
   poQty: number;
   migratedQty: number;
   migratedBatch: string | null;
+  ownPoOnly: boolean;
+  freeNeedsDs: boolean;
 };
 
 export type BatchLot = {
@@ -121,6 +125,69 @@ export function ownPoVariantMismatch(poVariantKey: string | null, lineVariantKey
   const po = canonicalVariantKey(poVariantKey);
   const line = canonicalVariantKey(lineVariantKey);
   return po !== '' && line !== '' && po !== line;
+}
+
+/** Part of THE "free supply" rule (owner 2026-12-16): a sales line that can
+ *  hold nothing: cancelled, or its order CANCELLED / CLOSED. A finished order
+ *  (shipped, delivered, invoiced) is not dead: it holds what it still needs
+ *  (heldUnits, qty less delivered). A DRAFT order is live. */
+export function isDeadSoLine(cancelled: boolean | null, soStatus: string | null): boolean {
+  return cancelled === true || SO_LINK_DEAD_STATUSES.has(String(soStatus ?? '').toUpperCase());
+}
+
+/** PURE. A holder's open PO entries, earliest first, split into what it keeps
+ *  (up to `need`) and what is free (heldUnits). */
+export function splitHeldOpen<E extends { qtyLeft: number }>(open: readonly E[], need: number): Array<{ entry: E; held: number; free: number }> {
+  let left = need;
+  return open.map((entry) => {
+    const held = heldUnits(true, entry.qtyLeft, left);
+    left -= held;
+    return { entry, held, free: entry.qtyLeft - held };
+  });
+}
+
+/** soItemId -> holder (dead, still owed, current variant): the LinkedLine read
+ *  classifyPoBatches uses, for the open-PO side of the rule. */
+export async function loadSupplyHolders(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+  sb: any,
+  companyId: number,
+  soItemIds: readonly string[],
+): Promise<Map<string, BatchOwner>> {
+  const ids = [...new Set(soItemIds.filter(Boolean).map(String))];
+  if (ids.length === 0) return new Map();
+  const { data, error } = await chunkIn<LinkedLine>(ids, (batch, from, to) => sb
+    .from('mfg_sales_order_items').select('id, cancelled, qty, item_group, variants, so:mfg_sales_orders!inner(status), dos:delivery_order_items(qty, do:delivery_orders(status))')
+    .eq('company_id', companyId)
+    .in('id', batch).order('id').range(from, to));
+  if (error) throw new Error(`supply holder load failed: ${error.message}`);
+  return new Map(data.map((l) => [String(l.id), {
+    dead: isDead(l), ordered: Math.max(0, Number(l.qty ?? 0)), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
+  }]));
+}
+
+/** THE "free supply" rule (owner 2026-12-16), the one place that decides it:
+ *  an on-hand lot or open PO quantity is free unless a LIVE order holds it. A
+ *  link (`so_item_id`) or allocation slice holds supply only when its line is
+ *  not dead (isDeadSoLine) and still wants that variant (ownPoVariantMismatch).
+ *  An unknown holder (`undefined`) holds. Used by the on-hand pool
+ *  (classifyPoBatches), MRP's dedicated links and the incoming stock-PO cover. */
+export function holdsSupply(holder: { dead: boolean; variantKey: string | null } | undefined, supplyVariantKey: string | null): boolean {
+  if (!holder) return true;
+  return !holder.dead && !ownPoVariantMismatch(supplyVariantKey, holder.variantKey);
+}
+
+/** Part of THE "free supply" rule: of `qty` units, a holder keeps only what it
+ *  still needs (qty less delivered); the rest is free (a qty cut frees it). */
+export function heldUnits(holds: boolean, qty: number, stillNeeds: number): number {
+  return holds ? Math.max(0, Math.min(qty, stillNeeds)) : 0;
+}
+
+/** Owner 2026-12-16: Houzs free ON-HAND stock covers an order only once it
+ *  carries a DS number (its batch, or a DS sofa-set batch); `needsDs` comes
+ *  from freeStockNeedsDs (company 1 only; 2990 pools any free lot). */
+export function freeLotOffered(needsDs: boolean, batch: string | null): boolean {
+  return !needsDs || isDsBatch(batch) || isDsSetBatch(batch);
 }
 
 /** No variant recorded: empty, or only placeholder values. Pooled goods never
@@ -205,7 +272,7 @@ export function bindHardBoundBatches(input: {
     if (mig > 0) { got += mig; first ??= line.migratedBatch; }
     out.set(line.id, { qtyReady: got, batchNo: first, via: got > 0 ? 'own' : null });
     const blocked = Math.max(0, Number(line.poQty) || 0) + got;
-    poolLeft.set(line.id, Math.max(0, line.need - Math.min(blocked, line.need)));
+    poolLeft.set(line.id, line.ownPoOnly ? 0 : Math.max(0, line.need - Math.min(blocked, line.need)));
   }
 
   const drawPool = (line: BindLine, want: number, only: string | undefined): { took: number; first: string | null | undefined } => {
@@ -220,13 +287,16 @@ export function bindHardBoundBatches(input: {
       ? Math.min(onHand(b), freeCapLeft(cap, b, line.itemCode, line.variantKey))
       : onHand(b));
     const candidates = [...byBatch.keys()]
-      .filter((b) => (only === undefined || b === only) && avail(b) > 0)
+      .filter((b) => (only === undefined || b === only) && freeLotOffered(line.freeNeedsDs, b === '' ? null : b) && avail(b) > 0)
       .sort((a, b) => {
         if (a === line.currentBatch) return -1;
         if (b === line.currentBatch) return 1;
         const fullA = avail(a) >= want ? 0 : 1;
         const fullB = avail(b) >= want ? 0 : 1;
         if (fullA !== fullB) return fullA - fullB;
+        const dsA = isDsBatch(a) ? 0 : 1;
+        const dsB = isDsBatch(b) ? 0 : 1;
+        if (dsA !== dsB) return dsA - dsB;
         const ra = receivedAt.get(a) ?? '';
         const rb = receivedAt.get(b) ?? '';
         return ra !== rb ? ra.localeCompare(rb) : a.localeCompare(b, undefined, { numeric: true });
@@ -289,6 +359,7 @@ export function bindHardBoundBatches(input: {
  *  leave the column alone (a line on its own PO keeps whatever it carried). */
 export function batchColumnTarget(bind: BatchBind | undefined, line: Pick<BindLine, 'ownBatches' | 'currentBatch'>): string | null | undefined {
   if (bind?.via === 'free') return bind.batchNo;
+  if (bind?.via === 'own' && isDsBatch(bind.batchNo)) return bind.batchNo;
   if (line.currentBatch && !line.ownBatches.includes(line.currentBatch)) return null;
   return undefined;
 }
@@ -314,7 +385,7 @@ type LinkedLine = {
 const isDead = (l: LinkedLine | undefined): boolean => {
   if (!l) return false;
   const so = Array.isArray(l.so) ? l.so[0] : l.so;
-  return l.cancelled === true || SO_LINK_DEAD_STATUSES.has(String(so?.status ?? '').toUpperCase());
+  return isDeadSoLine(l.cancelled, so?.status ?? null);
 };
 
 /** Units a live line still needs: qty less what its delivered DOs carried.
@@ -360,12 +431,19 @@ export function capFreeBatches(
 export type ReceivedPoLine = {
   poItemId: string; poNumber: string; itemCode: string; soItemId: string | null; receivedQty: number; poVariantKey: string;
 };
-export type BatchOwner = { dead: boolean; stillOwed: number; variantKey: string };
+export type BatchOwner = { dead: boolean; ordered: number; stillOwed: number; variantKey: string };
+
+/** Units a live line still waits for from its own POs: what it still owes the
+ *  customer (ordered - delivered + returned), capped by what its POs have not
+ *  brought yet (ordered + returned - received). A delivered unit already left
+ *  `received`, so it is not subtracted twice. */
+export const incomingOwed = (o: Pick<BatchOwner, 'ordered' | 'stillOwed'>, received: number, returned: number): number =>
+  Math.max(0, Math.min(o.stillOwed + returned, o.ordered + returned - received));
 
 /** PURE. Who holds the received units of company-1 PO batches: the free cap
  *  of each batch and every live line's own batches. Shared by
  *  loadHardBoundBatchInputs and the census, so both classify alike.
- *    · a dead line's (cancelled line, CANCELLED / CLOSED order) receipt is free;
+ *    · a dead line's (isDeadSoLine) receipt is free;
  *    · a live line holds its receipt up to what it still needs (qty less
  *      delivered); the rest is free (owner 2026-12-02, 2A: a qty cut frees it);
  *    · a live line whose PO line was raised for another variant
@@ -396,14 +474,14 @@ export function classifyPoBatches(input: {
     if (!own.includes(r.poNumber)) own.push(r.poNumber);
     ownBatchesBySoItem.set(sid, own);
   };
-  const holds = (owner: BatchOwner, r: ReceivedPoLine): boolean => !owner.dead && !ownPoVariantMismatch(r.poVariantKey, owner.variantKey);
+  const holds = (owner: BatchOwner, r: ReceivedPoLine): boolean => holdsSupply(owner, r.poVariantKey);
   for (const r of input.received) {
     const k = freeBatchKey(r.poNumber, r.itemCode);
     const got = Math.max(0, Number(r.receivedQty) || 0);
     if (r.soItemId) {
       const owner = input.owners.get(r.soItemId);
       if (!owner) continue;
-      const units = holds(owner, r) ? Math.min(got, owner.stillOwed) : 0;
+      const units = heldUnits(holds(owner, r), got, owner.stillOwed);
       if (holds(owner, r)) hold(r.soItemId, owner, r, units);
       add(freeReceived, k, got - units);
       continue;
@@ -414,7 +492,7 @@ export function classifyPoBatches(input: {
       const owner = input.owners.get(sid);
       if (!owner) { unseen = true; continue; }
       if (!holds(owner, r)) continue;
-      const units = Math.min(left, owner.stillOwed);
+      const units = heldUnits(true, left, owner.stillOwed);
       hold(sid, owner, r, units);
       left -= units;
     }
@@ -430,6 +508,54 @@ export function classifyPoBatches(input: {
  *  read: an empty answer would read as "nothing on hand" and un-READY every
  *  bound line. */
 export async function loadHardBoundBatchInputs(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+  sb: any,
+  companyId: number,
+  itemCodes: readonly string[],
+  sellingOnly: (warehouseId: string) => boolean,
+  lineVariantBySoItem: ReadonlyMap<string, string>,
+): Promise<HardBoundBatchInputs> {
+  const inputs = await loadHardBoundBatchInputsCore(sb, companyId, itemCodes, sellingOnly, lineVariantBySoItem);
+  const { hand, damaged } = await loadHandDsAllocations(sb, companyId);
+  applyHandDsAllocations(inputs, hand, lineVariantBySoItem);
+  for (const d of damaged) inputs.freeCap.set(freeBatchKey(d.dsNo, d.itemCode), 0);
+  const out = new Set(damaged.map((d) => d.dsNo));
+  inputs.lots = inputs.lots.filter((l) => !l.batchNo || !out.has(l.batchNo));
+  return inputs;
+}
+
+/** A DS piece staff allocated to one order line by hand (owner 2026-12-15). */
+export type HandDsAllocation = { dsNo: string; itemCode: string; soItemId: string };
+
+/** Every ACTIVE hand allocation of one company, and its DAMAGED pieces (never
+ *  bound to any order), in one read. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+export async function loadHandDsAllocations(sb: any, companyId: number): Promise<{ hand: HandDsAllocation[]; damaged: Array<{ dsNo: string; itemCode: string }> }> {
+  const { data, error } = await paginateAll<{ ds_no: string; item_code: string; so_item_id: string | null; condition: string | null }>((from, to) => sb
+    .from('dead_stock_tags').select('ds_no, item_code, so_item_id, condition')
+    .eq('company_id', companyId).eq('status', 'ACTIVE')
+    .order('ds_no').range(from, to));
+  if (error) throw new Error(`hand DS allocation load failed: ${error.message}`);
+  const rows = data ?? [];
+  return {
+    hand: rows.filter((r) => r.so_item_id && r.condition !== 'DAMAGED').map((r) => ({ dsNo: r.ds_no, itemCode: r.item_code, soItemId: r.so_item_id as string })),
+    damaged: rows.filter((r) => r.condition === 'DAMAGED').map((r) => ({ dsNo: r.ds_no, itemCode: r.item_code })),
+  };
+}
+
+/** PURE. A hand-allocated DS piece is its line's own batch (taken first, like
+ *  its own PO) and nobody else's pool: it joins poBatches with no free units. */
+export function applyHandDsAllocations(inputs: HardBoundBatchInputs, hand: readonly HandDsAllocation[], lineVariantBySoItem: ReadonlyMap<string, string>): void {
+  for (const h of hand) {
+    inputs.poBatches.add(h.dsNo);
+    inputs.freeCap.set(freeBatchKey(h.dsNo, h.itemCode), 0);
+    if (!lineVariantBySoItem.has(h.soItemId)) continue;
+    const own = inputs.ownBatchesBySoItem.get(h.soItemId) ?? [];
+    if (!own.includes(h.dsNo)) inputs.ownBatchesBySoItem.set(h.soItemId, [...own, h.dsNo]);
+  }
+}
+
+async function loadHardBoundBatchInputsCore(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
   companyId: number,
@@ -513,7 +639,7 @@ export async function loadHardBoundBatchInputs(
     .in('id', batch).order('id').range(from, to));
   if (soErr) throw new Error(`hard-bound SO line load failed: ${soErr.message}`);
   const owners = new Map<string, BatchOwner>(soRows.map((l) => [String(l.id), {
-    dead: isDead(l), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
+    dead: isDead(l), ordered: Math.max(0, Number(l.qty ?? 0)), stillOwed: stillOwedOf(l), variantKey: computeVariantKey(l.item_group ?? null, (l.variants ?? null) as VariantAttrs | null),
   }]));
   const { freeCap, ownBatchesBySoItem } = classifyPoBatches({
     received: received.map((r) => ({

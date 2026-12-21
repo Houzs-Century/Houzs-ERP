@@ -38,12 +38,12 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import type { StockBucket } from '../lib/stock-bucket';
-import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { countsInTheBooks, withoutReversalPairs } from '../../acc/reversal-pairs';
 import { resolveRoles, type AccountRole } from '../../acc/rules';
 import { bucketByWarehouse, foldStockByBucket, foldStockByItem, loadOwnedMovementsUpTo, type OwnedMovement } from '../../acc/stock-close';
 import { loadBooksOpening, type BooksOpening } from '../../acc/books-opening';
 import { codesUnder, type LaidNode, type ReportKey } from '../../acc/report-layout';
-import { PERFORMANCE_GROUPS, type PerfLine, type PerfOrder, type PerformanceSettings } from '../../acc/performance-pnl';
+import { PERFORMANCE_GROUPS, type PerfLine, type PerformanceSettings } from '../../acc/performance-pnl';
 import { monthFigures, sortedMonths, type ForecastAccount, type ForecastGrid, type SupplierGrid } from '../shared/forecast-pnl';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
@@ -51,9 +51,9 @@ import { buildBalanceSheet, buildPnl, loadAccounts, sectionResolver, sumGlRows, 
 import type { CardPayoutFacts } from '../../acc/card-in-bank';
 import type { OrderPaymentFacts } from '../../acc/order-payment-kind';
 import { buildReceiptsPayments, rpDbSources, supplierVouchersOf, type RpGlLine, type RpSources, type RpSplit, type RpTotals } from './accounting-rp';
-import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload } from './accounting-performance';
+import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload, type WindowOrder } from './accounting-performance';
 import type { CommissionFacts } from '../../acc/performance-commission';
-import { loadForecastAccounts, loadGrid } from './accounting-forecast';
+import { loadCountedForecast, loadForecastAccounts } from './accounting-forecast';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
 import { monthSumsOf, teamBillsOf, teamSumsOf } from '../../acc/expense-estimates';
 import {
@@ -128,7 +128,10 @@ export type DashboardPayload = {
 
 
 type GlRow = RpGlLine & { account_type?: string | null };
-export const GL_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_code, party_name, notes, posted, reversed, reversed_by_je';
+export const GL_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_code, party_name, notes, posted';
+
+export const readGl = (sb: Sb, companyId: number, windowEnd: string) =>
+  paginateAll<GlRow>((f, t) => withoutReversalPairs(sb.from('v_gl_entries').select(GL_COLS).eq('company_id', companyId).lte('entry_date', windowEnd)).order('line_id').range(f, t));
 
 type Preload = {
   gl: GlRow[];
@@ -143,7 +146,7 @@ type Preload = {
   purchaseAccountsOf: Map<CostGroupKey, Set<string>>;
   categoryOfItem: Map<string, string | null>;
   compareAccounts: CompareAccounts;
-  perf: { settings: PerformanceSettings; orders: PerfOrder[]; lines: PerfLine[]; rateAccount: { code: string; name: string } | null; commission: CommissionFacts | null };
+  perf: { settings: PerformanceSettings; orders: WindowOrder[]; lines: PerfLine[]; rateAccount: { code: string; name: string } | null; commission: CommissionFacts | null };
   rp: { moneyAccounts: Array<{ code: string; name: string }>; splits: Map<string, RpSplit[]>; acquirerTransits: string[]; cardPayouts: CardPayoutFacts; orderPayments: OrderPaymentFacts };
 };
 
@@ -185,8 +188,8 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], windowSta
   };
 
   const [gl, moves, wh, accs, roles, closings, laidPnl, laidBs, laidPerf, laidRp, fAccounts, bindings, settings, orders, money, acquirers, books, cardPayouts, commission] = await Promise.all([
-    paginateAll<GlRow>((f, t) => sb.from('v_gl_entries').select(GL_COLS).eq('company_id', companyId).lte('entry_date', windowEnd).order('line_id').range(f, t)),
-    loadOwnedMovementsUpTo(sb, companyId, windowEnd),
+    readGl(sb, companyId, windowEnd),
+    loadOwnedMovementsUpTo(sb, companyId, windowEnd, true),
     bucketByWarehouse(sb, companyId),
     loadAccounts(sb, companyId),
     resolveRoles(sb, companyId),
@@ -416,9 +419,9 @@ export function balanceSummaryOf(
 }
 
 
-export async function buildDashboard(sb: Sb, companyId: number, layoutIds: number[], q: DashboardQuery, today: string, release: ReleaseSource | null): Promise<{ ok: true; payload: DashboardPayload } | Fail> {
-  const grid = await loadGrid(sb, companyId);
-  if (!grid.ok) return { ok: false, reason: `forecast: ${grid.reason}` };
+export async function buildDashboard(sb: Sb, companyId: number, layoutIds: number[], q: DashboardQuery, today: string, release: ReleaseSource | null, env: Env | null): Promise<{ ok: true; payload: DashboardPayload } | Fail> {
+  const grid = await loadCountedForecast(env, sb, companyId, today);
+  if (!grid.ok) return { ok: false, reason: grid.reason };
   const forecastMonths = sortedMonths(grid.grid);
   const wide = periodsFor({ granularity: q.granularity, periods: q.periods, from: q.from, to: q.to, today, forecastMonths });
   const windowStart = wide[0]!.from;
@@ -475,7 +478,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
   }
   const currentMonth = today.slice(0, 7);
   const reaches = out.some((p) => (p.months.at(-1) ?? '') >= currentMonth);
-  const fbs = reaches ? await buildBalanceSheetForecast(sb, companyId, layoutIds, today) : null;
+  const fbs = reaches ? await buildBalanceSheetForecast(env, sb, companyId, layoutIds, today) : null;
   const sheetOf = new Map(fbs?.ok ? fbs.payload.months.map((m) => [m.month, balanceSummaryOf(m.report, fbs.payload.stockTotalSen)]) : []);
   for (const p of out) {
     p.forecastBalanceSheet = sheetOf.get(p.months.at(-1) ?? '') ?? null;
@@ -515,7 +518,7 @@ export const dashboardHandler = async (c: Ctx): Promise<Response> => {
   const key = [co.companyId, ids.join('.'), parsed.query.granularity, parsed.query.periods, parsed.query.from ?? '', parsed.query.to ?? '', today].join('|');
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildDashboard(c.get('supabase'), co.companyId, ids, parsed.query, today, releaseSourceOf(c, co.companyId));
+  const r = await buildDashboard(c.get('supabase'), co.companyId, ids, parsed.query, today, releaseSourceOf(c, co.companyId), c.env);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(key, { at: Date.now(), payload: r.payload });
@@ -531,16 +534,16 @@ export type DashboardForecastMonth = { month: string; balanceSheet: BalanceSumma
     months before it, its own Forecast P&L — and the six ratios off it and that
     month's Forecast P&L, by the same functions as the actual ones. A month
     with no Forecast P&L row has none: only its bills would move the sheet. */
-export async function buildForecastMonth(sb: Sb, companyId: number, layoutIds: number[], month: string): Promise<{ ok: true; payload: DashboardForecastMonth } | Fail> {
-  const [grid, accs, pnl] = await Promise.all([loadGrid(sb, companyId), loadForecastAccounts(sb, companyId), resolveLayout(sb, layoutIds, 'pnl')]);
-  if (!grid.ok) return { ok: false, reason: `forecast: ${grid.reason}` };
-  if (!accs.ok) return { ok: false, reason: `forecast accounts: ${accs.reason}` };
+export async function buildForecastMonth(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], month: string, today: string): Promise<{ ok: true; payload: DashboardForecastMonth } | Fail> {
+  const [grid, pnl] = await Promise.all([loadCountedForecast(env, sb, companyId, today), resolveLayout(sb, layoutIds, 'pnl')]);
+  if (!grid.ok) return { ok: false, reason: grid.reason };
+  const accs = { accounts: grid.accounts };
   if (!pnl.ok) return { ok: false, reason: pnl.reason };
   if (!Object.prototype.hasOwnProperty.call(grid.grid, month)) return { ok: true, payload: { month, balanceSheet: null, ratios: null } };
   const staffCodes = new Set(codesUnder(pnl.layout.blocks.expenses ?? [], STAFF_COST_CATEGORY_ID));
   const f = monthFigures(grid.grid[month] ?? {}, grid.suppliers[month] ?? {}, accs.accounts);
   const figures = figuresOf(f.totals, f.lines.filter((l) => staffCodes.has(l.code)).reduce((s, l) => s + l.amountSen, 0));
-  const fbs = await buildBalanceSheetForecast(sb, companyId, layoutIds, `${month}-01`);
+  const fbs = await buildBalanceSheetForecast(env, sb, companyId, layoutIds, `${month}-01`);
   if (!fbs.ok) return { ok: false, reason: `forecast balance sheet: ${fbs.reason}` };
   const sheet = fbs.payload.months.find((m) => m.month === month);
   const balanceSheet = sheet ? balanceSummaryOf(sheet.report, fbs.payload.stockTotalSen) : null;
@@ -560,7 +563,7 @@ export const dashboardForecastMonthHandler = async (c: Ctx): Promise<Response> =
   const key = [co.companyId, ids.join('.'), month, todayMyt()].join('|');
   const hit = monthCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildForecastMonth(c.get('supabase'), co.companyId, ids, month);
+  const r = await buildForecastMonth(c.env, c.get('supabase'), co.companyId, ids, month, todayMyt());
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (monthCache.size >= CACHE_MAX) monthCache.delete(monthCache.keys().next().value as string);
   monthCache.set(key, { at: Date.now(), payload: r.payload });

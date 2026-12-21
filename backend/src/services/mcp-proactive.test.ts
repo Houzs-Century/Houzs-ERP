@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { redactMoney } from "./mcp-access";
-import { buildDataGaps, gapCustomersNoPhone, gapProducts, gapSoNoDeliveryDate, gapUnappliedPayments } from "./mcp-data-gaps";
+import { buildDataGaps, gapCustomersNoPhone, gapProducts, gapsSinceArg, GAPS_SINCE_DEFAULT, gapSoNoDeliveryDate, gapUnappliedPayments } from "./mcp-data-gaps";
 import {
   ALERT_THRESHOLDS,
   alertEmail,
@@ -219,7 +219,7 @@ describe("data_gaps", () => {
   });
 
   it("open SOs with no delivery date, oldest first", () => {
-    const s = gapSoNoDeliveryDate([{ doc_no: "S2", so_date: "2026-11-02" }, { doc_no: "S1", so_date: "2026-10-01", customer_delivery_date: null }, { doc_no: "S3", customer_delivery_date: "2026-12-01" }], origin, false);
+    const s = gapSoNoDeliveryDate([{ doc_no: "S2", so_date: "2026-11-02" }, { doc_no: "S1", so_date: "2026-10-01", customer_delivery_date: null }, { doc_no: "S3", customer_delivery_date: "2026-12-01" }], origin, false, "2000-01-01");
     expect(s.count).toBe(2);
     expect(s.top.map((x) => x.so)).toEqual(["S1", "S2"]);
   });
@@ -239,11 +239,27 @@ describe("data_gaps", () => {
   });
 
   it("customers with no phone", () => {
-    expect(gapCustomersNoPhone({ customers: [{ name: "A", phone: "012" }, { name: "B", phone: null }] }, origin).count).toBe(1);
+    expect(gapCustomersNoPhone({ customers: [{ name: "A", phone: "012" }, { name: "B", phone: null }] }, origin, "2000-01-01").count).toBe(1);
+  });
+
+  it("gap lists start at since (default 2026-12-01) and say plainly when a list was cut (owner 2026-12-14)", () => {
+    expect(gapsSinceArg({})).toBe(GAPS_SINCE_DEFAULT);
+    expect(GAPS_SINCE_DEFAULT).toBe("2026-12-01");
+    expect(gapsSinceArg({ since: "2026-11-15" })).toBe("2026-11-15");
+    expect(gapsSinceArg({ since: "last year" })).toBe(GAPS_SINCE_DEFAULT);
+    const rows = [{ doc_no: "OLD", so_date: "2023-08-01" }, { doc_no: "NEW", so_date: "2026-12-05" }];
+    const s = gapSoNoDeliveryDate(rows, origin, true, "2026-12-01");
+    expect(s.top.map((x) => x.so)).toEqual(["NEW"]);
+    expect(s.cut).toMatch(/LIST CUT/);
+    const old = gapCustomersNoPhone({ customers: [{ name: "Old", phone: null, last_order_at: "2023-08-01" }, { name: "New", phone: null, last_order_at: "2026-12-03" }] }, origin, "2026-12-01");
+    expect(old.top.map((x) => x.customer)).toEqual(["New"]);
+    const g = buildDataGaps({ apAging: { ok: false, status: 403, message: "x" }, salesOrders: { ok: true, rows, truncated: true }, products: { ok: true, value: { products: [] } }, customers: { ok: true, value: { customers: [] } } }, today, origin, "2026-12-01");
+    expect(g.since).toBe("2026-12-01");
+    expect(g.listsCut).toEqual(["Open sales orders with no delivery date"]);
   });
 
   it("a section the person may not read is a plain line; clean sections are listed by title", () => {
-    const g = buildDataGaps({ apAging: { ok: false, status: 403, message: "x" }, salesOrders: { ok: true, rows: [], truncated: false }, products: { ok: true, value: { products: [] } }, customers: { ok: true, value: { customers: [{ name: "B" }] } } }, today, origin);
+    const g = buildDataGaps({ apAging: { ok: false, status: 403, message: "x" }, salesOrders: { ok: true, rows: [], truncated: false }, products: { ok: true, value: { products: [] } }, customers: { ok: true, value: { customers: [{ name: "B" }] } } }, today, origin, "2000-01-01");
     expect(g.notAvailable).toEqual(["You don't have access to the creditor (AP) aging."]);
     expect(g.gaps.map((s) => s.title)).toEqual(["Customers with no phone number"]);
     expect(g.clean).toContain("Open sales orders with no delivery date");
@@ -251,16 +267,16 @@ describe("data_gaps", () => {
 
   it("runs as the person through ctx.read: no access anywhere means notAvailable only, never another source", async () => {
     const paths: string[] = [];
-    const ctx: R3Ctx = { read: async (p) => (paths.push(p), denied), origin, userId: 7, bucket: {} as R3Ctx["bucket"], now: at("2026-11-27T04:00:00Z") };
+    const ctx: R3Ctx = { read: async (p) => (paths.push(p), denied), origin, userId: 7, now: at("2026-11-27T04:00:00Z") };
     const o = await runRound3Tool(ctx, "data_gaps", {});
     const body = JSON.parse(o.result.content[0].text);
     expect(body.gaps).toEqual([]);
     expect(body.notAvailable).toHaveLength(4);
-    expect([...new Set(paths)].sort()).toEqual(["/api/scm/accounting/ap-aging", "/api/scm/mfg-products", "/api/scm/mfg-sales-orders", "/api/scm/mfg-sales-orders/customers"]);
+    expect([...new Set(paths)].sort()).toEqual(["/api/scm/accounting/ap-aging", "/api/scm/accounting/dashboard", "/api/scm/mfg-products", "/api/scm/mfg-sales-orders", "/api/scm/mfg-sales-orders/customers"]);
   });
 
   it("money keys the person's cohort may not see stay stripped", async () => {
-    const sight = { finance: false, productCost: false };
+    const sight = { finance: false, productCost: false, pay: false, priceRules: false };
     const ctx: R3Ctx = {
       read: async (p) => {
         if (p === "/api/scm/mfg-products") return ok(redactMoney({ products: [{ code: "A", category: "SOFA", cost_price_sen: 999, sell_price_sen: 0 }] }, sight).value);
@@ -270,7 +286,6 @@ describe("data_gaps", () => {
       },
       origin,
       userId: 7,
-      bucket: {} as R3Ctx["bucket"],
       now: at("2026-11-27T04:00:00Z"),
     };
     const o = await runRound3Tool(ctx, "data_gaps", {});

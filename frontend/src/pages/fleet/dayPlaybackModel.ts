@@ -4,11 +4,28 @@ type TimedFix = LatLng & { recorded_at: string };
 /** A fix closer than this to where a stop began counts as still parked (GPS jitter on a stopped lorry). */
 export const PARKED_M = 30;
 
+const minutesBetween = (a: TimedFix, b: TimedFix) => (Date.parse(b.recorded_at) - Date.parse(a.recorded_at)) / 60_000;
+
 /** A stop in the middle of the day is skipped only when it lasts this long (owner 2026-12-11: shorter stops stay, so delivery problems show). */
 export const LONG_STOP_MIN = 120;
 
 /** Milliseconds per replay step at 1x (owner 2026-12-11: 400 ms was too fast to follow). */
 export const BASE_STEP_MS = 900;
+
+/** A replay step lasts in proportion to the real time it covers (owner 2026-12-15: a jam and a highway must not look alike):
+ *  BASE_STEP_MS for REAL_MIN_PER_STEP real minutes, never shorter than MIN_STEP_MS nor longer than MAX_STEP_MS. */
+export const REAL_MIN_PER_STEP = 3;
+export const MIN_STEP_MS = 350;
+export const MAX_STEP_MS = 2200;
+
+/** How long the replay stays on the way to step i at 1x, from the real minutes since the step before it. PURE. */
+export function stepMs(fixes: readonly TimedFix[], steps: readonly number[], i: number): number {
+  const here = fixes.at(steps.at(i) ?? fixes.length);
+  const before = i > 0 ? fixes.at(steps.at(i - 1) ?? fixes.length) : undefined;
+  if (here === undefined || before === undefined) return BASE_STEP_MS;
+  const ms = (minutesBetween(before, here) / REAL_MIN_PER_STEP) * BASE_STEP_MS;
+  return Math.min(MAX_STEP_MS, Math.max(MIN_STEP_MS, Number.isFinite(ms) ? ms : BASE_STEP_MS));
+}
 
 export const PLAY_SPEEDS = [1, 2, 4] as const;
 export type PlaySpeed = (typeof PLAY_SPEEDS)[number];
@@ -21,7 +38,6 @@ export function metresBetween(a: LatLng, b: LatLng): number {
   return Math.sqrt(x * x + y * y) * 6_371_000;
 }
 
-const minutesBetween = (a: TimedFix, b: TimedFix) => (Date.parse(b.recorded_at) - Date.parse(a.recorded_at)) / 60_000;
 
 export type PlayPlan = {
   steps: number[];

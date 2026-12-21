@@ -1,13 +1,16 @@
 import { pagedListKey, setColsParam } from './paged-list-key';
 
+import { useCallback, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { companyHeaderFor } from '../../../lib/activeCompany';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { serviceNotify } from './dialog-service';
 import { reportInBandFailure, type InBandFailure } from './mutation-error';
+import { invalidateDeliveryProblems } from './delivery-problem-queries';
 import { invalidateSoLists } from './sales-order-queries';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
+import { withListMrpRefresh, type ListMrpMeta, type ListMrpStatus } from '../../../lib/listMrpStatus';
 
 export { useMfgSalesOrderDetail, useSalesOrderPayments } from './sales-order-queries';
 
@@ -119,6 +122,7 @@ export type SoConversionSource = {
   venue: string | null;
   venueId: string | null;
   customerDeliveryDate: string | null;
+  customerDeliverByDate?: string | null;
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
   emergencyContactRelationship: string | null;
@@ -180,15 +184,29 @@ export function useMfgDeliveryOrdersPaged(params: { enabled: boolean; page: numb
   const usp = doListSearchParams({ status, q, sort, debtorNames, currencies, from, to, dateBy, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
-  return useQuery({
+  const refreshRef = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const list = useQuery({
     enabled,
     queryKey: doPagedQueryKey(usp, companyCode ?? null),
-    queryFn: ({ signal }) => authedFetch<{ deliveryOrders: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; open: number; in_transit: number; delivered: number; cancelled: number } }>(`/delivery-orders-mfg?${usp.toString()}`, { signal, headers: companyHeaderFor(companyCode) }),
+    queryFn: ({ signal }) => authedFetch<{ deliveryOrders: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; open: number; in_transit: number; delivered: number; cancelled: number }; mrp?: ListMrpMeta | null }>(withListMrpRefresh(`/delivery-orders-mfg?${usp.toString()}`, refreshRef.current), { signal, headers: companyHeaderFor(companyCode) }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,
     retry: retryUnlessClientError,
     retryDelay: 800,
   });
+  const { refetch } = list;
+  const refresh = useCallback(() => {
+    if (refreshRef.current) return;
+    refreshRef.current = true;
+    setRefreshing(true);
+    void refetch().finally(() => {
+      refreshRef.current = false;
+      setRefreshing(false);
+    });
+  }, [refetch]);
+  const mrp: ListMrpStatus = { meta: list.data?.mrp ?? null, refresh, refreshing };
+  return { ...list, mrp };
 }
 
 export const useMfgDeliveryOrderDetail = (id: string | null, companyCode?: string | null) => useQuery({
@@ -304,14 +322,15 @@ export const useRevertMfgDeliveryOrder = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, toStatus, reason }: { id: string; toStatus: 'DISPATCHED' | 'LOADED' | 'DRAFT'; reason: string }) =>
-      authedFetch(`/delivery-orders-mfg/${id}/revert`, {
+      authedFetch<{ warnings?: string[] }>(`/delivery-orders-mfg/${id}/revert`, {
         method: 'POST', body: JSON.stringify({ toStatus, reason }),
       }),
-    onSuccess: (_, vars) => {
-      void qc.invalidateQueries({ queryKey: ['mfg-delivery-orders'] });
-      void qc.invalidateQueries({ queryKey: ['mfg-delivery-order-detail', vars.id] });
-      void qc.invalidateQueries({ queryKey: ['inventory'] });
-      releaseSoSideQueries(qc);
+    onSuccess: (data, vars) => {
+      refreshAfterDoStatus(qc, vars.id);
+      void invalidateDeliveryProblems(qc);
+      if (data.warnings?.length) {
+        void serviceNotify({ title: 'The delivery order moved back, but not everything followed', body: data.warnings.join('\n'), tone: 'error' });
+      }
     },
     onError: (err) => {
       void serviceNotify({ title: 'Revert failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });

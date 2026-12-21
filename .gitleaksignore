@@ -38,3 +38,4 @@ dd30f1223a2a7a167d60ffb34d29e378ef761937:frontend/src/pages/scm/maintenance/Fabr
 e535ec8879f3f3bf2bea07d2ded4e20420a19fb6:frontend/src/mobile/mobileProfilePhoto.test.tsx:generic-api-key:116
 e535ec8879f3f3bf2bea07d2ded4e20420a19fb6:frontend/src/mobile/mobileProfilePhoto.test.tsx:generic-api-key:138
 ede25f8139208d18f60e370a9b2c14530bdb034b:backend/tests/totp.test.ts:generic-api-key:18
+fcd1a0be7f8fd31220dc0671066afbdfc45a5d89:backend/tests/mailSyncHardening.test.ts:generic-api-key:8

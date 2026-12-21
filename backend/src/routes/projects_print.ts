@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
-import { getProjectDetail, stripSensitiveChecklist, stripSetupDismantle } from "../services/projects";
+import { getProjectDetail, getUserPhasesOnProject, stripSensitiveChecklist, stripSetupDismantle } from "../services/projects";
+import { requirePageAccess } from "../middleware/auth";
+import { isCrewScopedUser } from "../services/projectGates";
 import { activeCompanyId } from "../scm/lib/companyScope";
 import {
   getBrandingForCompany,
@@ -273,12 +275,17 @@ async function fetchAsDataUri(
   }
 }
 
-app.get("/:id", async (c) => {
+app.get("/:id", requirePageAccess("projects.list"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (isNaN(id)) return c.text("Invalid ID", 400);
 
   const detail = await getProjectDetail(c.env, id, activeCompanyId(c));
   if (!detail) return c.text("Not found", 404);
+  const viewer = (c as any).get("user");
+  if (isCrewScopedUser(viewer)) {
+    const phases = await getUserPhasesOnProject(c.env, id, viewer?.id ?? 0, viewer?.name);
+    if (phases.length === 0) return c.text("Not found", 404);
+  }
 
   // Row-level PIC/brand visibility ACL removed (owner decision 2026-08-19): the
   // company-scoped getProjectDetail load above is the row-level gate (a

@@ -72,6 +72,12 @@ export function linePctBp(line) {
   return isCostPctBp(v) ? v : null;
 }
 
+/** A line whose cost Finance holds (owner 2026-12-16 / 2026-12-17): it carries a % or a cost typed on the Order costs
+ *  page. The nightly fill never writes such a line, even at RM 0. */
+export function heldByFinance(line) {
+  return linePctBp(line) != null || line?.cost_typed_sen != null;
+}
+
 /** A line without a cost whose product costs a % of what it sells for (owner
  *  2026-12-10), costed as a save costs it: its selling amount after discount x
  *  the product's % today (no % history: a product that had no cost on the order

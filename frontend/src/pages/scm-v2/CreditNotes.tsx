@@ -65,6 +65,7 @@ import {
   useScanSupplierCreditNote, useCreditNoteFiles, useUploadCreditNoteFile, useDeleteCreditNoteFile, fetchCreditNoteFileBlobUrl,
   type CreditAllocation, type CreditNote, type CreditNoteLine, type CreditNoteLineInput, type KnockOffTarget, type NoteKind, type NoteSide, type NoteStatus, type OpeningFilter, type ScnScan,
 } from '../../vendor/scm/lib/credit-note-queries';
+import { cancelReturnNoteText } from '../../vendor/scm/lib/return-credit-state';
 import { aiReadStageNote, type AiReadStage } from '../../vendor/scm/lib/ai-read-job';
 import {
   CustomerKnockOffSection, FormKnockOff, NoteKnockOff, depositPaperLine, pickSen, pickTargets, type KnockOffPick, type KnockOffWho,
@@ -424,9 +425,9 @@ export function useNoteDoc(id: string) {
     if (!n) return;
     const yes = await askConfirm({
       title: `Cancel ${n.note_number}?`,
-      body: n.status === 'POSTED'
+      body: (n.status === 'POSTED'
         ? `Its journal is reversed by a contra dated today. The note stays on file as cancelled.${knockedSis.length > 0 ? ` Its knock-off against ${knockedSis.join(', ')} is undone.` : ''}`
-        : 'The draft stays on file as cancelled.',
+        : 'The draft stays on file as cancelled.') + cancelReturnNoteText(n.delivery_return_id),
       confirmLabel: 'Cancel note', danger: true,
     });
     if (yes) cancel.mutate(n.id);

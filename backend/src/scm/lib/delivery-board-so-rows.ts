@@ -6,7 +6,7 @@ import { effectiveSoDelivery } from '../shared';
 import { soExemptionExpiryOf } from './so-exemption-expiry';
 import { computeReleaseGate } from '../../services/agents/release-gate';
 import { pickDisplayCrew } from '../routes/delivery-planning-fields';
-import { stateToRegionsFromConfig, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from './delivery-board-regions';
+import { stateToRegionsFromConfig, regionsWithDining, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from './delivery-board-regions';
 import type { SoBoardMaps } from './delivery-board-maps';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
@@ -31,6 +31,7 @@ export type SoHeaderRow = {
   // Delivery-planning admin free-text fields (owner 2026-09-22). dual-read.
   disposal_request: string | null; disposalRequest?: string | null;
   dp_remark: string | null; dpRemark?: string | null;
+  customer_deliver_by_date?: string | null;
 };
 
 type DeliveryState = 'PENDING_DELIVERY' | 'PENDING_SCHEDULE' | 'OVERDUE' | 'DELIVERED';
@@ -87,7 +88,10 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       storedOverride: stored, status, readiness, delivered, remaining, effectiveDD, amendedDD, salesExemptionExpiry, today: x.today,
     });
 
-    const stateRegions = stateToRegionsFromConfig(x.regionCfg, r.customer_state, r.customer_country);
+    const stateRegions = regionsWithDining(
+      stateToRegionsFromConfig(x.regionCfg, r.customer_state, r.customer_country),
+      (m.linesByDoc.get(docNo) ?? []).filter((l) => !l.cancelled).map((l) => l.item_group),
+    );
     const primaryRegion = stateRegions[0] ?? FALLBACK_DEFAULT_REGION;
     const regionSet = new Set<Region>(stateRegions);
 
@@ -135,8 +139,9 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
         };
       })(),
       so_date: r.so_date ?? null,
-      // ORIGINAL date (never overwritten); sales_exemption_expiry = frozen original, shown in the SXE column via soExemptionExpiryOf (owner 2026-10-22).
+      // sales_exemption_expiry follows customer_delivery_date (owner 2026-12-15, migration 20261215T2300).
       customer_delivery_date: customerDD, sales_exemption_expiry: frozenExpiry,
+      customer_deliver_by_date: r.customer_deliver_by_date ?? null,
       amend_date_from_customer: amendDateFromCustomer,
       amended_delivery_date: amendedDD,
       amend_reason: r.amendReason ?? r.amend_reason ?? null, amend_reason_from_customer: r.amendReasonFromCustomer ?? r.amend_reason_from_customer ?? null,

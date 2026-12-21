@@ -53,6 +53,7 @@ export function makeNavVisible({ user, can, pageAccess }: NavFilterCtx) {
     if (t.hideForSalesRep && isSalesNonDirector(user)) return false;
     if (t.requireCapability && !capability(user, t.requireCapability)) return false;
     if (t.salesRepOnly && !isSalesNonDirector(user)) return false;
+    if (t.salesOnly && !isSalesStaff(user)) return false;
     const salesBypass =
       (!!t.showForSales && isSalesStaff(user)) ||
       (!!t.showForSalesDirector && isSalesDirectorUser(user)) ||

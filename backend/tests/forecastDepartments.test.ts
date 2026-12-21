@@ -12,14 +12,16 @@
      • the averages: All's columns over the window over 3, without what the fairs stand in for
        (the stand-in accounts, the orders' figures, the commission bills and merchandise) or
        an account the forecast has no line for; the rates as charged, the trips at their
-       average; the window is the 3 whole months before this one.
-   The door over the Department P&L's own harness is in departmentPnl.test.ts. */
+       average; the window is the 3 whole months before this one; what moves with the sales, as a
+       share of the selling department's sales excluding service.
+   What Finance types over the view is forecastTyped.test.ts. The door over the Department P&L's
+   own harness is in departmentPnl.test.ts. */
 import { describe, expect, test } from 'vitest';
 import {
   FAIR_LINES, departmentMonthFigures, performanceMonthFigures, splitByWeights,
   type FairMonth, type ForecastAccount, type ForecastDepartments, type ForecastLines,
 } from '../src/scm/shared/forecast-pnl';
-import { averageWindow, forecastAverages, forecastBetween } from '../src/scm/lib/forecast-averages';
+import { averageWindow, forecastAverages, forecastBetween, salesShares, teamAverages } from '../src/scm/lib/forecast-averages';
 import type { DeptLines } from '../src/scm/lib/department-pnl';
 import type { BetweenRow } from '../src/scm/lib/department-columns';
 
@@ -61,6 +63,7 @@ const DEPTS: ForecastDepartments = {
     { id: 'charge:setupDismantle', label: 'Setup & dismantle', payer: 'exhibition', payee: 'setupDismantle', bp: 100, averageSen: 0 },
     { id: 'charge:trips', label: 'Trips', payer: 'setupDismantle', payee: 'logistics', bp: null, averageSen: 40_000 },
   ],
+  salesShares: {},
 };
 /* Salary keyed: it wins over its average and is split by it (3:5:2); a new line keyed with no
    average goes to its own department; tax keyed as a % of the month's sales. */
@@ -94,7 +97,7 @@ describe('the company\'s Performance view takes the 3-month averages', () => {
 });
 
 describe('by department', () => {
-  const got = departmentMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, DEPTS);
+  const got = departmentMonthFigures(LINES, {}, {}, ACCS, FAIR, REPLACED, DEPTS, {});
   const dept = (key: string) => got.departments.find((d) => d.key === key)!;
   const fairsOf = (key: string) => Object.fromEntries(dept(key).fairs.filter((x) => x.amountSen !== 0).map((x) => [x.key, x.amountSen]));
   const linesOf = (key: string) => dept(key).lines.map((l) => [l.code, l.keyed, l.amountSen]);
@@ -123,6 +126,7 @@ describe('by department', () => {
     expect(betweenOf('setupDismantle')).toEqual([['charge:setupDismantle', 100_000], ['charge:trips', -40_000]]);
     expect(betweenOf('ga')).toEqual([['charge:ga', 800_000]]);
     expect(dept('logistics').between.find((b) => b.id === 'charge:trips')?.averaged).toBe(true);
+    expect(got.baseSen).toBe(10_000_000);
   });
 
   test('each department\'s profit is after the charges; the departments add up to the company, the charges come out even', () => {
@@ -140,7 +144,7 @@ describe('by department', () => {
   });
 
   test('a keyed line on an account its department has no column for yet opens one', () => {
-    const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, ACCS, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } });
+    const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, {}, ACCS, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } }, {});
     expect(lone.departments.find((d) => d.key === 'hire')?.lines.map((l) => [l.code, l.amountSen])).toEqual([['900-N001', 9_000]]);
     expect(lone.departments.find((d) => d.key === 'hire')?.totals.netProfitSen).toBe(-9_000);
   });
@@ -226,6 +230,33 @@ describe('the averages, from All\'s columns over the window', () => {
       { id: 'charge:operation', label: 'Operation', payer: 'exhibition', payee: 'operation', bp: 700, averageSen: 0 },
       { id: 'charge:trips', label: 'Trips', payer: 'setupDismantle', payee: 'logistics', bp: null, averageSen: 30_000 },
     ]);
+  });
+
+  test("G&A's HQ teams: each one's part of each payroll account over the window, estimates in it, to the sen", () => {
+    const part = (team: 'FINANCE' | 'HR', code: string, month: string, sen: number, estimate = false) => ({ team, code, month, sen, estimate });
+    const got = teamAverages([
+      part('HR', '900-S001', '2026-10', 300), part('FINANCE', '900-S001', '2026-09', 100), part('FINANCE', '900-S001', '2026-11', 101, true),
+      part('FINANCE', '900-E001', '2026-10', 31), part('FINANCE', '900-S001', '2026-08', 9_999), part('HR', '900-E001', '2026-10', 1),
+    ], WINDOW);
+    expect(got).toEqual([
+      { key: 'team:FINANCE', label: 'Finance team · salary, EPF, SOCSO, EIS, allowance', code: '900-E001', averageSen: 10 },
+      { key: 'team:FINANCE', label: 'Finance team · salary, EPF, SOCSO, EIS, allowance', code: '900-S001', averageSen: 67 },
+      { key: 'team:HR', label: expect.stringContaining('salary, EPF, SOCSO, EIS, allowance'), code: '900-S001', averageSen: 100 },
+    ]);
+  });
+
+  test('what moves with the sales: the cost by product group, the commission and the merchandise, of the sales excluding service over the window', () => {
+    const selling = (sales: number) => ({
+      commission: '900-C003', merchandise: '900-T009',
+      lines: deptLines({
+        tradingIncome: block([], [figure('order:bedframe', { '2026-09': sales }), figure('order:sofa', { '2026-08': 9_999, '2026-10': sales }), figure('order:service', { '2026-09': 700 })]),
+        costOfSales: block([], [figure('order:bedframe', { '2026-09': 1_200 }), figure('order:sofa', { '2026-10': 2_000 }), figure('order:mattress', { '2026-11': 1_000 }), figure('order:dining', { '2026-08': 5 })]),
+        expenses: block([line('900-C003', { '2026-09': 666, '2026-11': 667 }), line('900-T009', { '2026-09': 200 }), line('900-R032', { '2026-09': 5_000 })]),
+      }),
+    });
+    expect(salesShares(WINDOW, selling(5_000))).toEqual({ cogs_matt_sofa: 3000, cogs_bedframe: 1200, commission: 1333, merchandise: 200 });
+    expect(salesShares(WINDOW, selling(3_000)).commission).toBe(2221.6667);
+    expect(salesShares(WINDOW, selling(0))).toEqual({});
   });
 
   test('the window: the 3 whole months before this one, across a year end', () => {

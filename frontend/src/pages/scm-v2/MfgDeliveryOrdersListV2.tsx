@@ -33,11 +33,14 @@ import { deliveryOrderPrintChain } from "../../lib/printChain";
 import { fetchPrintBundle } from "../../lib/printDocumentPdf";
 import type { PdfAction } from "../../vendor/scm/lib/pdf-common";
 import { PageHeader } from "../../components/Layout";
+import { MrpAsOf } from "../../components/MrpAsOf";
 import { StatCard } from "../../components/StatCard";
 import { FilterPills } from "../../components/FilterPills";
 import { TabStrip } from "../../components/TabStrip";
 import { DoPackingListsView } from "../../vendor/scm/components/DoPackingListsView";
 import { DataTable, type Column, type ColumnLayoutPreset } from "../../components/DataTable";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { fetchDoExportRows } from "../../vendor/scm/lib/so-list-export";
 import { compareDoPrintOrder, type DoPrintHeader } from "../../vendor/scm/lib/delivery-date-group";
 import type { DoDateBy } from "../../vendor/scm/lib/delivery-order-queries";
@@ -100,6 +103,7 @@ type DoRow = HoldFields & {
   do_date: string;
   expected_delivery_at: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   so_processing_date?: string | null;
   debtor_name: string;
   debtor_code: string | null;
@@ -434,6 +438,7 @@ function DetailDrawer({
                     processing_date) must be visible in every quick view. */}
                 <MetaItem k="Processing" v={fmtDate(row.so_processing_date ?? null)} />
                 <MetaItem k="Delivery Date" v={fmtDate(row.customer_delivery_date)} />
+                <MetaItem k={DELIVER_BEFORE_LABEL} v={<DeliverBeforeText value={row.customer_deliver_by_date} late={isAfterDeliverBefore(row.customer_delivery_date, row.customer_deliver_by_date)} className={null} toneClassName={null} />} />
                 <MetaItem k="Expected at" v={fmtDate(row.expected_delivery_at)} />
                 <MetaItem k="Driver" v={row.driver_name || "—"} />
                 <MetaItem k="Vehicle" v={row.vehicle || "—"} />
@@ -807,7 +812,7 @@ export function MfgDeliveryOrdersListV2() {
 
   const apiStatus = status === "all" ? undefined : status;
 
-  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useMfgDeliveryOrdersPaged({
+  const { data, isLoading, isFetching, isPlaceholderData, error, refetch, mrp: mrpStatus } = useMfgDeliveryOrdersPaged({
     enabled: pageTab === "orders",
     page,
     pageSize,
@@ -1220,6 +1225,22 @@ export function MfgDeliveryOrdersListV2() {
       ),
     },
     {
+      key: "customer_deliver_by_date",
+      label: DELIVER_BEFORE_LABEL,
+      width: "128px",
+      disableSort: true,
+      exportFormat: "date",
+      getValue: (r) => r.customer_deliver_by_date ?? "",
+      render: (r) => (
+        <DeliverBeforeText
+          value={r.customer_deliver_by_date}
+          late={isAfterDeliverBefore(r.customer_delivery_date, r.customer_deliver_by_date)}
+          className="text-[12.5px]"
+          toneClassName="text-ink-secondary"
+        />
+      ),
+    },
+    {
       key: "driver",
       label: "Driver",
       width: "128px",
@@ -1532,6 +1553,8 @@ export function MfgDeliveryOrdersListV2() {
 
           {pageTabs}
           {pageTab === "orders" && <>
+          <MrpAsOf status={mrpStatus} className="mb-2" />
+
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {/* Every tile describes the rows ON SCREEN and says so while a
                 column funnel narrows them (owner 2026-08-13). The count tiles

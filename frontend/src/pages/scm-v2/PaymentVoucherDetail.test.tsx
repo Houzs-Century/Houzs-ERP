@@ -30,6 +30,7 @@ const { updateAsync, approveAsync, idle, DETAIL, FILES } = vi.hoisted(() => {
   return { updateAsync, approveAsync, idle, DETAIL, FILES };
 });
 const finishPostMutate = vi.fn();
+const setTfDueMutate = vi.fn();
 /* 欠正式单 (item 3): Finance's marks and the requester's upload — stubbed. */
 const markOfficial = vi.fn();
 const uploadOfficialAsync = vi.fn(async (_b: unknown) => ({ ok: true, received: [{ kind: 'PV', number: 'HC-PV-2610-001' }], note: null as string | null }));
@@ -46,6 +47,7 @@ vi.mock('../../vendor/scm/lib/payment-voucher-queries', async (importOriginal) =
   useCheckPaymentVoucher: idle, useApprovePaymentVoucher: () => ({ mutateAsync: approveAsync, isPending: false }), useRejectPaymentVoucher: idle,
   usePostPaymentVoucher: () => ({ mutate: finishPostMutate, isPending: false }),
   useApplyAdvance: idle, useUploadPvFile: idle, useDeletePvFile: idle, useUpdatePvText: idle,
+  useSetPvTfDue: () => ({ mutate: setTfDueMutate, isPending: false }),
   useSupplierAdvances: () => ({ data: { advances: [], totalRemainingSen: 0 }, isLoading: false }),
   usePvFiles: () => ({ data: { files: FILES }, isLoading: false, refetch: async () => ({ data: { files: FILES } }) }),
   fetchPvFileBlobUrl: async () => ({ url: '', contentType: '' }),
@@ -81,9 +83,11 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => 
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({ useNotify: () => vi.fn() }));
 vi.mock('./EntityHistoryPanel', () => ({ EntityHistoryPanel: () => null }));
 vi.mock('../../vendor/scm/lib/entity-audit-queries', () => ({ useEntityAuditLog: () => ({ data: [{ id: 't1', action: 'reject', actor_name_snapshot: 'Mei Ling', status_snapshot: 'DRAFT', note: 'Wrong bank account', created_at: '2026-11-02T03:00:00Z' }], isLoading: false, isError: false }) }));
+const printed = vi.hoisted(() => ({ deliver: null as null | ((action: string) => Promise<void>), pdf: vi.fn(async (..._a: unknown[]) => {}) }));
+vi.mock('../../vendor/scm/lib/payment-voucher-pdf', () => ({ generatePaymentVoucherPdf: printed.pdf }));
 vi.mock('../../components/scm-v2/PrintPreviewModal', () => ({
   PrintPreviewModal: () => null,
-  usePrintPreview: () => ({ open: false, close: () => {}, openPreview: () => {} }),
+  usePrintPreview: (deliver: (action: string) => Promise<void>) => { printed.deliver = deliver; return { open: false, close: () => {}, openPreview: () => {} }; },
   useOpenPrintPreviewFromUrl: () => {},
 }));
 
@@ -110,6 +114,14 @@ const draw = () => render(
     <Routes><Route path="/scm/payment-vouchers/:id" element={<PaymentVoucherDetail />} /></Routes>
   </MemoryRouter>,
 );
+
+test('a voucher with no file of its own still prints with the files of the bills it pays', async () => {
+  const own = FILES.splice(0);
+  draw();
+  await printed.deliver?.('print');
+  expect(printed.pdf.mock.calls.at(-1)?.at(-1)).toEqual({ action: 'print', withFilesOf: 'pv-9' });
+  FILES.push(...own);
+});
 
 describe('a voucher whose posting failed after approval', () => {
   const MARK = '2026-11-06T03:00:00Z';
@@ -379,5 +391,39 @@ describe('Applies to: each invoice opens and its Back returns to the voucher', (
     fireEvent.click(screen.getByRole('button', { name: 'Back from the PI' }));
     expect(screen.getByText('Applies to')).toBeTruthy();
     expect(screen.queryByText('Some list')).toBeNull();
+  });
+});
+
+/* Owner 2026-12-17 (做 Payment 的时候可以放 Due Date): the trade finance due date on the
+   details, changeable after approval too (it moves no money); a refund has none. */
+describe('the trade finance due date on the details', () => {
+  afterEach(() => { Object.assign(DETAIL.paymentVoucher, { status: 'DRAFT', purpose: 'SUPPLIER_PAYMENT', tf_due_date: undefined, tf_interest_sen: undefined }); setTfDueMutate.mockClear(); });
+  const at = (over: Record<string, unknown>) => {
+    Object.assign(DETAIL.paymentVoucher, over);
+    return render(
+      <MemoryRouter initialEntries={['/scm/payment-vouchers/pv-9']}>
+        <Routes><Route path="/scm/payment-vouchers/:id" element={<PaymentVoucherDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+  };
+
+  test('a posted voucher shows its day and interest, and the pencil changes them for this voucher', () => {
+    at({ status: 'POSTED', tf_due_date: '2026-12-29', tf_interest_sen: 38_250 });
+    expect(screen.getByText('Trade finance due date')).toBeTruthy();
+    expect(screen.getByText('2026/12/29')).toBeTruthy();
+    expect(screen.getByText(/^Interest RM\s?382\.50$/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Change the trade finance due date'));
+    fireEvent.change(screen.getByLabelText('Trade finance due date'), { target: { value: '2027/01/05' } });
+    fireEvent.click(screen.getByText('Save'));
+    expect(setTfDueMutate.mock.calls[0]![0]).toEqual({ id: 'pv-9', tfDueDate: '2027-01-05', tfInterestSen: 38_250 });
+  });
+
+  test('a cancelled voucher shows the day with no pencil; a refund has no such field', () => {
+    const { unmount } = at({ status: 'CANCELLED', tf_due_date: '2026-12-29' });
+    expect(screen.getByText('2026/12/29')).toBeTruthy();
+    expect(screen.queryByLabelText('Change the trade finance due date')).toBeNull();
+    unmount();
+    at({ status: 'POSTED', purpose: 'CUSTOMER_REFUND', tf_due_date: null });
+    expect(screen.queryByText('Trade finance due date')).toBeNull();
   });
 });

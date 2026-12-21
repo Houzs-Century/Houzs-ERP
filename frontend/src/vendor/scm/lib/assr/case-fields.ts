@@ -42,11 +42,20 @@ export const missingCaseFields = (fields: Array<[label: string, value: string]>)
   fields.filter(([, value]) => !value.trim()).map(([label]) => label);
 
 export const ASSR_ISSUE_CATEGORIES = [
-  "Product defect",
-  "Incorrect item delivered",
-  "Missing / short item",
-  "Warranty / service request",
-  "Installation / assembly issue",
+  "Product defect(Supplier)",
+  "Wrong spec made(Supplier)",
+  "Short shipped(Supplier)",
+  "Incorrect Item Delivered(Warehouse)",
+  "Wrong unit picked(Warehouse)",
+  "Missing / Short Items(Warehouse)",
+  "Handling damage(Transportation)",
+  "Installation issue(Transportation)",
+  "Wrong SKU / spec keyed(Sales)",
+  "Remark not recorded(Sales)",
+  "Wrong info to customer(Sales)",
+  "PO differs from SO(Purchasing)",
+  "Warranty Service Request",
+  "Others(Customer)",
 ] as const;
 
 export {

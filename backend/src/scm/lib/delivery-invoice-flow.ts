@@ -12,6 +12,8 @@
 //     priced line is delivered; a free (RM 0) line does not hold it.
 //   - 「到时候我确定几时启动才启动」: the whole flow is off per company until
 //     it is switched on with a start date. Off = the old trigger, unchanged.
+//   - An invoice a person cancelled is not raised again by itself
+//     (owner 2026-12-16): Finance bills it again, or the goods are delivered again.
 //
 // Pure rules only: the reads and the invoice write live in
 // delivery-invoice-run.ts, so every rule here is tested without a database.
@@ -68,6 +70,14 @@ export function doReadyDay(d: DoForInvoice): string | null {
 }
 
 export type SoLineForInvoice = { id: string; qty: number; totalSen: number; cancelled: boolean };
+
+/** The order lines an invoice is for: the priced ones, or every live line when
+ *  the order is free throughout. */
+export function linesToBill(soLines: readonly SoLineForInvoice[]): SoLineForInvoice[] {
+  const live = soLines.filter((l) => !l.cancelled && l.qty > 0);
+  return live.some((l) => l.totalSen > 0) ? live.filter((l) => l.totalSen > 0) : live;
+}
+
 export type DoLineForInvoice = { doId: string; soItemId: string | null; qty: number };
 export type ReturnLineForInvoice = { soItemId: string | null; qty: number };
 
@@ -80,8 +90,7 @@ export function orderReadyToInvoice(
   returnLines: readonly ReturnLineForInvoice[],
   readyDoIds: ReadonlySet<string>,
 ): boolean {
-  const live = soLines.filter((l) => !l.cancelled && l.qty > 0);
-  const priced = live.some((l) => l.totalSen > 0) ? live.filter((l) => l.totalSen > 0) : live;
+  const priced = linesToBill(soLines);
   if (priced.length === 0) return false;
   const net = new Map<string, number>();
   for (const d of doLines) {
@@ -95,12 +104,21 @@ export function orderReadyToInvoice(
   return priced.every((l) => (net.get(l.id) ?? 0) >= l.qty);
 }
 
+/** The day an order's invoice carries: the day the last of the goods it
+ *  charges for was delivered. A free gift sent later does not move the sale
+ *  (owner 2026-12-21); with nothing charged, the last day of them all. */
+export function invoiceDayOf(deliveries: ReadonlyArray<{ day: string | null; charged: boolean }>): string | null {
+  const charged = deliveries.filter((d) => d.charged);
+  return (charged.length > 0 ? charged : deliveries)
+    .reduce<string | null>((last, d) => (d.day && (!last || d.day > last) ? d.day : last), null);
+}
+
 export type InvoicePlan =
   | { invoice: true; doIds: string[]; invoiceDate: string }
   | { invoice: false; why: 'flow_off' | 'nothing_new' | 'not_all_delivered' | 'held' };
 
 /** The whole decision for one order: which deliveries go on its invoice and
- *  the invoice's date (the latest day among them). Deliveries already
+ *  the invoice's date (invoiceDayOf). Deliveries already
  *  invoiced are not billed again; a delivery that does not count yet (an
  *  undelivered gift DO) stays off the invoice. */
 export function planOrderInvoice(p: {
@@ -119,12 +137,30 @@ export function planOrderInvoice(p: {
   if (fresh.length === 0) {
     return { invoice: false, why: p.dos.some((d) => d.openHold) ? 'held' : 'nothing_new' };
   }
-  const days = fresh.map((d) => ready.get(d.id) as string);
-  const invoiceDate = days.reduce((a, b) => (b > a ? b : a));
-  if (!flowActiveOn(p.settings, invoiceDate)) return { invoice: false, why: 'flow_off' };
+  const toBill = new Set(linesToBill(p.soLines).map((l) => l.id));
+  const charging = new Set(p.doLines.filter((l) => l.soItemId && toBill.has(l.soItemId)).map((l) => l.doId));
+  const invoiceDate = invoiceDayOf(fresh.map((d) => ({ day: ready.get(d.id) ?? null, charged: charging.has(d.id) })));
+  if (!invoiceDate || !flowActiveOn(p.settings, invoiceDate)) return { invoice: false, why: 'flow_off' };
   if (p.dos.some((d) => d.openHold)) return { invoice: false, why: 'held' };
   if (!orderReadyToInvoice(p.soLines, p.doLines, p.returnLines, new Set(ready.keys()))) {
     return { invoice: false, why: 'not_all_delivered' };
   }
   return { invoice: true, doIds: fresh.map((d) => d.id), invoiceDate };
+}
+
+/** One delivery the plan is about to bill. `countedAt`: the moment it last
+ *  came to count (delivered, or Operation's later settling of its Problem).
+ *  `cancelledAt`: when a sales invoice carrying it was last cancelled, null =
+ *  never. `bringsPriced`: a line the invoice is for is still to bill on it. */
+export type DeliveryToBill = { countedAt: string | null; cancelledAt: string | null; bringsPriced: boolean };
+
+/** Is this invoice Finance's to raise? Yes when a person cancelled the invoice
+ *  of one of its deliveries after the goods arrived, and nothing was delivered
+ *  since: no cancelled delivery was undone and delivered again, and no other
+ *  delivery brings a priced line. A free gift sent later does not bring the
+ *  cancelled invoice back. */
+export function leftToFinance(deliveries: readonly DeliveryToBill[]): boolean {
+  const takenBack = (d: DeliveryToBill): boolean =>
+    d.cancelledAt != null && !(d.countedAt != null && Date.parse(d.cancelledAt) < Date.parse(d.countedAt));
+  return deliveries.some(takenBack) && !deliveries.some((d) => d.bringsPriced && !takenBack(d));
 }

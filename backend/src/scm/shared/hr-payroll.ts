@@ -4,11 +4,12 @@
  *
  *   basic earned  = salary - absent days x day rate - docked hours x hour rate
  *                   (daily-paid: days worked x day rate - docked hours)
- *   OT            = per day, on that day's pay rules: Sunday every hour x2,
- *                   public holiday every hour x3, weekday hours above the
- *                   standard day x the employee's multiplier (15 min minimum)
+ *   OT            = per day, on that day's pay rules: Sunday and public holiday
+ *                   hours in the rules' bands (restDayOtUnits), weekday hours
+ *                   above the standard day x the employee's multiplier (15 min
+ *                   minimum)
  *   gross         = basic earned + OT
- *   statutory     = EPF % of the month's salary, SOCSO / EIS flat (Pay Rules),
+ *   statutory     = EPF % of the basic actually paid, SOCSO / EIS flat (Pay Rules),
  *                   each only when the employee's toggle is on
  *   net           = gross - statutory - PCB - advances - penalties (may go below 0)
  *
@@ -24,7 +25,7 @@
  * (check-shared-mirrors.mjs).
  */
 import type { PayRulesConfig } from "./hr-pay-rules";
-import { payrollDayRateSen, payrollHourRateSen } from "./hr-pay-rules";
+import { payrollDayRateSen, payrollHourRateSen, restDayOtUnits } from "./hr-pay-rules";
 import { countWorkingDays, isWorkingDay } from "./hr-labor";
 
 /** Weekday OT shorter than this earns nothing. */
@@ -35,18 +36,40 @@ const countableOt = (surplus: number) => (round2(surplus) * 60 >= OT_MIN_MINUTES
 const ymdOf = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 const lastDayOf = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-export function absenceCutoffDay(year: number, month: number, todayYmd: string, graceWorkingDays: number, holidays: ReadonlySet<string>): number {
-  const cutoff = new Date(`${todayYmd}T00:00:00Z`);
+const addDays = (ymd: string, n: number): string => {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** Inclusive number of calendar days from one date to another; 0 when the range is empty. */
+export function daysInclusive(from: string, to: string): number {
+  if (to < from) return 0;
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1;
+}
+
+/** The last date an unexplained working day counts as absent: today walked back by the grace working days. */
+export function absenceCutoffYmd(todayYmd: string, graceWorkingDays: number, holidays: ReadonlySet<string>): string {
+  let cutoff = todayYmd;
   let remaining = Math.max(0, Math.floor(graceWorkingDays));
   while (remaining > 0) {
-    cutoff.setUTCDate(cutoff.getUTCDate() - 1);
-    if (isWorkingDay(cutoff.toISOString().slice(0, 10), holidays)) remaining--;
+    cutoff = addDays(cutoff, -1);
+    if (isWorkingDay(cutoff, holidays)) remaining--;
   }
-  const cutoffYm = cutoff.getUTCFullYear() * 12 + cutoff.getUTCMonth();
-  const periodYm = year * 12 + (month - 1);
-  if (periodYm < cutoffYm) return lastDayOf(year, month);
-  if (periodYm > cutoffYm) return 0;
-  return cutoff.getUTCDate();
+  return cutoff;
+}
+
+export type PayWindow = { from: string; to: string };
+
+/** The dates a month's overtime, allowances, absences and docks cover. cutoffDay 22 gives the 23rd of the
+ *  month before to the 22nd; 0 gives the calendar month. A leaver's last slip runs to the termination date. */
+export function variablePayWindow(year: number, month: number, cutoffDay: number, resignedOn: string): PayWindow {
+  const first = ymdOf(year, month, 1);
+  const last = ymdOf(year, month, lastDayOf(year, month));
+  const cycle = cutoffDay >= 1 && cutoffDay <= 27;
+  const to = cycle ? ymdOf(year, month, cutoffDay) : last;
+  const from = cycle ? addDays(ymdOf(month === 1 ? year - 1 : year, month === 1 ? 12 : month - 1, cutoffDay), 1) : first;
+  return { from, to: resignedOn >= first && resignedOn <= last ? resignedOn : to };
 }
 
 /** Salary in force on a date: the newest row on or before it, else the fallback. */
@@ -82,6 +105,7 @@ export type PayEmployee = {
   workingDaysPerMonth: number;
   workingHoursPerDay: number;
   otMultiplier: number;
+  joinDate: string;
   resignedOn: string;
 };
 
@@ -90,6 +114,7 @@ export type MonthlyPay = {
   absentDays: number;
   absentDates: string[];
   paidLeaveDates: string[];
+  halfAbsentDates: string[];
   otDays: { date: string; hours: number; kind: "WEEKDAY" | "SUNDAY" | "HOLIDAY" }[];
   otWeekdayHours: number;
   otSundayHours: number;
@@ -114,17 +139,21 @@ export function computeMonthlyPay(input: {
   month: number;
   days: ReadonlyArray<{ date: string; hours: number }>;
   holidays: ReadonlySet<string>;
-  absenceThroughDay: number;
+  window: PayWindow;
+  absenceThrough: string;
   shortHours: number;
   rulesOn: (ymd: string) => PayRulesConfig;
   paidLeave?: ReadonlySet<string>;
+  halfPaidLeave: ReadonlySet<string> | null;
   /** Confirmed overtime hours per date (HC-0125): when supplied, weekday OT is
-   *  these worker-reported, supervisor-confirmed hours instead of the punch
-   *  surplus over the standard day; null keeps the old punch-derived weekday OT. */
+   *  these supervisor-confirmed hours instead of the punch surplus over the
+   *  standard day, and so is Sunday / holiday OT on a date whose rules need
+   *  approval; null keeps the old punch-derived OT. */
   confirmedOtHoursByDate: ReadonlyMap<string, number> | null;
 }): MonthlyPay {
   const { employee: e, year, month, holidays } = input;
-  const prefix = `${year}-${String(month).padStart(2, "0")}-`;
+  const { from, to } = input.window;
+  const inWindow = (ymd: string) => ymd >= from && ymd <= to;
   const last = lastDayOf(year, month);
   const std = Math.max(0, e.workingHoursPerDay || 0);
   const wdpm = e.workingDaysPerMonth > 0 ? e.workingDaysPerMonth : 26;
@@ -132,7 +161,8 @@ export function computeMonthlyPay(input: {
   const daily = e.payMode === "DAILY" && e.dailyRateSen > 0;
 
   const hoursByDate = new Map<string, number>();
-  for (const r of input.days) if (r.date.startsWith(prefix)) hoursByDate.set(r.date, (hoursByDate.get(r.date) ?? 0) + (Number(r.hours) || 0));
+  const employed = (ymd: string) => (e.joinDate === "" || ymd >= e.joinDate) && (e.resignedOn === "" || ymd <= e.resignedOn);
+  for (const r of input.days) if (inWindow(r.date) && employed(r.date)) hoursByDate.set(r.date, (hoursByDate.get(r.date) ?? 0) + (Number(r.hours) || 0));
 
   const monthEnd = ymdOf(year, month, last);
   const cfgEnd = input.rulesOn(monthEnd);
@@ -155,7 +185,7 @@ export function computeMonthlyPay(input: {
   // OT. Its dates join the logged days so an OT claim still pays on a day with no
   // logged hours. A null map keeps the old punch surplus (h - standard day).
   const otDates = new Set<string>(hoursByDate.keys());
-  if (input.confirmedOtHoursByDate) for (const d of input.confirmedOtHoursByDate.keys()) if (d.startsWith(prefix)) otDates.add(d);
+  if (input.confirmedOtHoursByDate) for (const d of input.confirmedOtHoursByDate.keys()) if (inWindow(d) && employed(d)) otDates.add(d);
   for (const date of [...otDates].sort((a, b) => a.localeCompare(b))) {
     const h = hoursByDate.get(date) ?? 0;
     const sunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
@@ -163,16 +193,18 @@ export function computeMonthlyPay(input: {
     if (!sunday && !holiday && h > 0) daysWorked++;
     const cfg = input.rulesOn(date);
     const base = hourRateOn(cfg);
-    if (sunday) {
-      if (h <= 0) continue;
-      otSundayHours += h;
-      sun += h * base * cfg.sundayOtMultiplier;
-      otDays.push({ date, hours: round2(h), kind: "SUNDAY" });
-    } else if (holiday) {
-      if (h <= 0) continue;
-      otHolidayHours += h;
-      hol += h * base * cfg.holidayOtMultiplier;
-      otDays.push({ date, hours: round2(h), kind: "HOLIDAY" });
+    if (sunday || holiday) {
+      const rh = cfg.restDayOtNeedsApproval && input.confirmedOtHoursByDate ? round2(input.confirmedOtHoursByDate.get(date) ?? 0) : h;
+      if (rh <= 0) continue;
+      const pay = restDayOtUnits(rh, sunday ? "SUNDAY" : "HOLIDAY", cfg) * base;
+      if (sunday) {
+        otSundayHours += rh;
+        sun += pay;
+      } else {
+        otHolidayHours += rh;
+        hol += pay;
+      }
+      otDays.push({ date, hours: round2(rh), kind: sunday ? "SUNDAY" : "HOLIDAY" });
     } else if (std > 0) {
       const ot = input.confirmedOtHoursByDate ? round2(input.confirmedOtHoursByDate.get(date) ?? 0) : countableOt(h - std);
       if (ot > 0) {
@@ -183,20 +215,25 @@ export function computeMonthlyPay(input: {
     }
   }
 
-  const through = Math.min(input.absenceThroughDay, last);
   const absentDates: string[] = [];
   const paidLeaveDates: string[] = [];
+  const halfAbsentDates: string[] = [];
   if (!daily) {
     for (let d = 1; d <= last; d++) {
       const ymd = ymdOf(year, month, d);
-      if (!isWorkingDay(ymd, holidays) || (hoursByDate.get(ymd) ?? 0) > 0) continue;
-      const afterResign = e.resignedOn !== "" && ymd > e.resignedOn;
-      if (!afterResign && input.paidLeave?.has(ymd)) paidLeaveDates.push(ymd);
-      else if (d <= through || afterResign) absentDates.push(ymd);
+      if (isWorkingDay(ymd, holidays) && !employed(ymd)) absentDates.push(ymd);
     }
+    for (let ymd = from; ymd <= to; ymd = addDays(ymd, 1)) {
+      if (!isWorkingDay(ymd, holidays) || !employed(ymd) || (hoursByDate.get(ymd) ?? 0) > 0) continue;
+      if (input.paidLeave?.has(ymd)) paidLeaveDates.push(ymd);
+      else if (ymd > input.absenceThrough) continue;
+      else if (input.halfPaidLeave?.has(ymd)) halfAbsentDates.push(ymd);
+      else absentDates.push(ymd);
+    }
+    absentDates.sort((a, b) => a.localeCompare(b));
   }
   const absentDays = absentDates.length;
-  const absenceDeductionSen = daily ? 0 : Math.round(absentDays * dayRateSen);
+  const absenceDeductionSen = daily ? 0 : Math.round((absentDays + halfAbsentDates.length / 2) * dayRateSen);
   const shortHours = Math.max(0, input.shortHours || 0);
   const shortHourDeductionSen = Math.round(shortHours * hourRateSen);
   const basicEarnedSen = daily
@@ -211,6 +248,7 @@ export function computeMonthlyPay(input: {
     absentDays,
     absentDates,
     paidLeaveDates,
+    halfAbsentDates,
     otDays,
     otWeekdayHours: round2(otWeekdayHours),
     otSundayHours: round2(otSundayHours),

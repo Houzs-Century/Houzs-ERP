@@ -1,14 +1,14 @@
 
 export type SystemNoticeLink = { to: string; companyId: number | null };
 
+/** Where a machine notice opens: a voucher approval reminder (`pv_approval:<company>[:<id>]`) the voucher or the checked ones; a trade finance repayment reminder (`tf_due:<company>`) a new payment voucher. */
 export function systemNoticeLink(source: string | null | undefined): SystemNoticeLink | null {
   const [tag, company = '', id = ''] = String(source ?? '').split(':');
+  const companyId = /^\d{1,9}$/.test(company) ? Number(company) : null;
+  if (tag === 'tf_due') return { to: '/scm/payment-vouchers/new', companyId };
   if (tag !== 'pv_approval') return null;
   if (id && !/^[\w-]{1,64}$/.test(id)) return null;
-  return {
-    to: id ? `/scm/payment-vouchers/${id}` : '/scm/payment-vouchers?status=CHECKED',
-    companyId: /^\d{1,9}$/.test(company) ? Number(company) : null,
-  };
+  return { to: id ? `/scm/payment-vouchers/${id}` : '/scm/payment-vouchers?status=CHECKED', companyId };
 }
 
 /** True when the link belongs to a company other than the one this tab works in. */

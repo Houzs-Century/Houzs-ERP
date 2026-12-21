@@ -276,6 +276,12 @@ dataset = "houzs_erp_metrics"
 #                          put CONNECT_SERVICE_TOKEN`; lets Connect authenticate
 #                          with its own credential so DASHBOARD_API_KEY never
 #                          needs rotating.
+#   HRIS_ATTENDANCE_KEY  — same value as ERP_ATTENDANCE_KEY on Houzs-HRIS, 32+
+#                          characters. Unset = the clock records are not sent
+#                          (routes/lib/hr-hris-push.ts, */30 cron).
+#   HRIS_SETTINGS_KEY    — same value as ERP_SETTINGS_KEY on Houzs-HRIS, 32+
+#                          characters. Unset = the leave picker uses the built-in
+#                          list (routes/lib/hr-leave-settings.ts).
 #   GOOGLE_MAPS_API_KEY  — used by the planner geocoder (Phase 2)
 #   ITRACK_ACCOUNT, ITRACK_PASSWORD — HC-0050 iTrack lorry GPS login
 #                          (scm/lib/itrack-poll.ts). Unset = no-op.
@@ -301,6 +307,8 @@ dataset = "houzs_erp_metrics"
 #
 # After the strip-to-core cutover the AutoCount pulls + gamify jobs are gone;
 # what runs:
+#   *      → live lorry positions from iTrack, every minute, and nothing else
+#            (owner 2026-12-16; scm/lib/itrack-poll.ts; no-op without its secrets)
 #   */5    → Hyperdrive keep-warm ping + durable email-outbox drain
 #   */15   → MRP stored-planning snapshot refresh, per company (option B,
 #            2026-08-19) — so the MRP page opens instantly from a fresh plan
@@ -312,15 +320,20 @@ dataset = "houzs_erp_metrics"
 #            off their AP invoices, four a run (2026-10-24)
 #   0 2    → Daily batch: SLA escalation, ASSR daily digest, project
 #            checklist reminders, idempotency-key TTL sweep
+#   10 2   → Delivered orders and their sales invoices (10:10 MYT), then the
+#            delivery-to-invoice and return-credit catch-ups, apart from the
+#            daily batch (owner 2026-12-21; scm/lib/deliver-due-shipped.ts)
 #   5 16   → Month-end stock close sweep (00:05 MYT): posts/heals the
 #            closing-stock pair for the two most recent closed months
 #            + DO lines left open by the source/rack lock gate re-tried,
 #            per company, bounded (do-shipped-from-retry.ts, 2026-11-10)
 crons = [
+  "* * * * *",
   "*/5 * * * *",
   "*/15 * * * *",
   "*/30 * * * *",
   "0 2 * * *",
+  "10 2 * * *",
   "5 16 * * *"
 ]
 

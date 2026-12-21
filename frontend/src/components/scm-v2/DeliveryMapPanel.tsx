@@ -66,11 +66,15 @@ import {
   type MapRoute,
   type ZoneSummary,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { ACTUAL_STYLE, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
+import { ACTUAL_STYLE, FLEET_LINE, LORRY_COAST, LORRY_GLIDE, coastPath, coastShare, coasts, pathMetres, ghostFade, glideAt, glideMetres, glideRoute, parkedStacks, stackReachM, stopOrderChanged, type FleetTheme, ARROW_MIN_ZOOM, BACK_STYLE, PLAN_STYLE, ROUTE_LINE, dashOf, lineOnHover, needsRefit, planPathOf, routeLines, routeOfVehicle, stopLabelText, stopLook, zoomBandOf, type LineStyle } from '../../vendor/scm/lib/last-mile-map-model';
 import { LorryMapCard, NearPoint } from './LastMileMapCards';
+import { fleetMapStyles } from '../../vendor/scm/lib/fleet-map-view';
+import { useIsDarkTheme } from '../../lib/theme';
 import { STOP_STATUS_COLOR, STOP_STATUS_LABEL, type StopStatus } from '../../vendor/scm/lib/delivery-stop-status';
 import type { VehiclePosition } from '../../vendor/scm/lib/vehicle-positions';
-import { LORRY_ICON_PX, lorryStateOf, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
+import { noLorryPinSvg, pathKey, routeSegments, runSequence, segmentPaths, type RouteSegments } from '../../vendor/scm/lib/route-segments';
+import { useRoadPaths } from '../../vendor/scm/lib/lorry-routes-queries';
+import { LORRY_BOX_PX, LORRY_ICON_PX, lorryBoxUrl, lorryBoxViewSticky, lorryMotionOf, lorryStateOf, type LorryBoxView, lorryTagText, lorryTopIconUrl } from '../../vendor/scm/lib/lorry-icon';
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
@@ -115,6 +119,8 @@ type OverlayProps = {
   emphasisRouteId: string | null;
   regionKey: string | null;
   viewKey: string;
+  plateTags: boolean;
+  fleetTheme: FleetTheme | null;
   fitRefs: readonly string[] | null;
   onPinClick?: (ref: string) => void;
   onRouteClick?: (routeId: string) => void;
@@ -129,7 +135,9 @@ type OverlayProps = {
   hoverRouteId: string | null;
   onHoverVehicle: (key: string | null) => void;
   actualPathByRoute: ReadonlyMap<string, MapLatLng[]> | null;
+  followVehicleKey: string | null;
   doneStatusByRef: Map<string, StopStatus> | null;
+  deliveredAtByRef: ReadonlyMap<string, string> | null;
 };
 
 function lineOptions(color: string, style: LineStyle, arrows: boolean): google.maps.PolylineOptions {
@@ -166,15 +174,54 @@ function LineKey({ driven }: { driven: boolean }) {
   );
 }
 
+const SELECTED_STOP_ZOOM = 14;
+
+type LorryMark = {
+  marker: google.maps.Marker; heard: google.maps.MapsEventListener[]; v: VehiclePosition; routeId: string | null;
+  iconUrl: string; tagSig: string; hovering: boolean; stackId: string | null; stackOpen: boolean;
+  at: MapLatLng; to: MapLatLng; heading: number | null; view: LorryBoxView | null; changedAt: number; ms: number;
+  coast: { pts: MapLatLng[]; totalM: number; start: number; kmh: number } | null;
+};
+
 function PanelOverlay({
-  pins, routes, depot, focus, selectedRef, emphasisRouteId, regionKey, viewKey, fitRefs,
+  pins, routes, depot, focus, selectedRef, emphasisRouteId, regionKey, viewKey, fitRefs, plateTags, fleetTheme,
   onPinClick, onRouteClick, onHoverRef, onMapTypeChange, statusByRef, ringStops, zoomBands, vehicles, onVehicleClick,
-  onHoverRoute, onHoverVehicle, actualPathByRoute, doneStatusByRef, hoverRouteId,
+  onHoverRoute, onHoverVehicle, actualPathByRoute, followVehicleKey, doneStatusByRef, deliveredAtByRef, hoverRouteId,
 }: OverlayProps) {
   const map = useMap();
+  const { segsByRoute, seqByRoute } = useMemo(() => {
+    const segs = new Map<string, RouteSegments>();
+    const seqs = new Map<string, Map<number, number>>();
+    for (const r of routes) {
+      if (r.roadPath === undefined) continue;
+      const doneAt = (x: string) => (doneStatusByRef?.get(x) === 'done' ? deliveredAtByRef?.get(x) ?? null : null);
+      const stops = r.stops.map((st) => {
+        const refs = st.spotRefs ?? [st.ref];
+        const times = refs.flatMap((x) => { const t = deliveredAtByRef?.get(x); return t ? [t] : []; }).sort();
+        return { lat: st.lat, lng: st.lng, order: st.order, done: refs.every((x) => doneStatusByRef?.get(x) === 'done'), doneAt: times.at(-1) ?? null };
+      });
+      segs.set(r.id, routeSegments(r.depot, stops, false));
+      seqs.set(r.id, runSequence(r.stops.flatMap((st) => {
+        const orders = st.pinLabel ? st.pinLabel.split(',').map((n) => Number(n.trim())) : [st.order];
+        const refs = st.spotRefs ?? [st.ref];
+        return orders.map((order, i) => { const ref = refs[i] ?? st.ref; return { order, done: doneStatusByRef?.get(ref) === 'done', doneAt: doneAt(ref) }; });
+      })));
+    }
+    return { segsByRoute: segs, seqByRoute: seqs };
+  }, [routes, doneStatusByRef, deliveredAtByRef]);
+  const pathRequests = useMemo(() => {
+    const byKey = new Map<string, { key: string; points: MapLatLng[] }>();
+    for (const sg of segsByRoute.values()) for (const pts of [sg.driven, sg.toGo, sg.back]) if (pts) byKey.set(pathKey(pts), { key: pathKey(pts), points: pts });
+    return [...byKey.values()];
+  }, [segsByRoute]);
+  const roads = useRoadPaths(pathRequests);
   const objectsRef = useRef<Array<{ setMap: (m: google.maps.Map | null) => void }>>([]);
   const listenersRef = useRef<google.maps.MapsEventListener[]>([]);
-  const linesRef = useRef<Array<{ routeId: string; line: google.maps.Polyline; color: string; base: LineStyle; style: LineStyle; arrows: boolean; z: number }>>([]);
+  const linesRef = useRef<Array<{ routeId: string; line: google.maps.Polyline; color: string; base: LineStyle; style: LineStyle; arrows: boolean; z: number; flows: boolean; toGo: boolean; under: Array<{ line: google.maps.Polyline; extra: number; opacity: number }> }>>([]);
+  const orderRef = useRef<Map<string, string[]>>(new Map());
+  const pathsRef = useRef<Map<string, google.maps.LatLngLiteral[][]>>(new Map());
+  const flowSinceRef = useRef<Map<string, number>>(new Map());
+  const ghostsRef = useRef<Array<{ line: google.maps.Polyline; since: number }>>([]);
 
   const [zoomBucket, setZoomBucket] = useState<number>(11);
   useEffect(() => {
@@ -212,46 +259,168 @@ function PanelOverlay({
 
   const routesRef = useRef(routes);
   routesRef.current = routes;
+  const actualRef = useRef(actualPathByRoute);
+  actualRef.current = actualPathByRoute;
+  const followRef = useRef(followVehicleKey);
+  followRef.current = followVehicleKey;
+  const lateRouteKey = routes.filter((r) => r.stops.some((st) => (st.spotRefs ?? [st.ref]).some((x) => doneStatusByRef?.get(x) === 'overdue'))).map((r) => r.id).join('|');
+  const lorryMarksRef = useRef(new Map<string, LorryMark>());
+  const vehicleClickRef = useRef(onVehicleClick);
+  vehicleClickRef.current = onVehicleClick;
+  const [openStack, setOpenStack] = useState<string | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    const l = map.addListener('click', () => setOpenStack(null));
+    return () => l.remove();
+  }, [map]);
   const routeColorKey = routes.map((r) => `${r.id}:${r.color}`).join(',');
   useEffect(() => {
-    if (!map || typeof google === 'undefined') return;
-    const drawn: google.maps.Marker[] = [];
-    const heard: google.maps.MapsEventListener[] = [];
-    let hovering = false;
-    for (const v of vehicles) {
-      const at = fmtTime(v.recordedAt);
-      const color = routeOfVehicle(routesRef.current, v)?.color ?? '#334155';
-      const position = { lat: v.lat, lng: v.lng };
-      const state = lorryStateOf(v);
-      const title = `${v.label} · ${v.source === 'gps' ? 'Tracker' : 'Phone'} fix ${at} (${Math.max(0, Math.round((Date.now() - Date.parse(v.recordedAt)) / 60_000))} min ago)${state === 'off' ? ' · engine off' : ''}`;
-      const half = LORRY_ICON_PX / 2;
-      const showTag = !zoomBands || zoomBandOf(zoomBucket) !== 'far';
-      const marker = new google.maps.Marker({
-        position, map, title, zIndex: state === 'off' ? 3990 : 4000,
-        icon: {
-          url: lorryTopIconUrl(color, v.heading, state),
-          scaledSize: new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
-          anchor: new google.maps.Point(half, half),
-          labelOrigin: new google.maps.Point(half, LORRY_ICON_PX + 6),
-        },
-        label: showTag ? { text: lorryTagText(v.label, v.recordedAt, state, Date.now()), color: state === 'off' ? '#4b5563' : color, fontWeight: 'bold', fontSize: '11px', className: 'map-halo-label' } : undefined,
-      });
-      const body = [marker];
-      drawn.push(marker);
-      const routeId = routeOfVehicle(routesRef.current, v)?.id ?? null;
-      for (const m of body) {
-        if (onVehicleClick) heard.push(m.addListener('click', () => onVehicleClick(v)));
-        heard.push(m.addListener('mouseover', () => { hovering = true; onHoverVehicle(v.key); onHoverRoute(routeId); }));
-        heard.push(m.addListener('mouseout', () => { hovering = false; onHoverVehicle(null); onHoverRoute(null); }));
-      }
-    }
+    const marks = lorryMarksRef.current;
     return () => {
-      if (hovering) { onHoverVehicle(null); onHoverRoute(null); }
-      for (const l of heard) l.remove();
-      for (const m of drawn) m.setMap(null);
+      for (const m of marks.values()) {
+        for (const l of m.heard) l.remove();
+        m.marker.setMap(null);
+      }
+      marks.clear();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- markers redraw when the lorries move; the hover callbacks are state setters
-  }, [map, vehicles, zoomBucket, zoomBands, routeColorKey]);
+  }, [map]);
+  useEffect(() => {
+    if (!map || typeof google === 'undefined') return;
+    const marks = lorryMarksRef.current;
+    const seen = new Set<string>();
+    const lateRouteIds = lateRouteKey.split('|');
+    const pickedRouteId = focus?.routeId ?? null;
+    const standing = (v: VehiclePosition) => (lorryStateOf(v) === 'off' || (v.speedKmh ?? 0) < 3) && (pickedRouteId == null || routeOfVehicle(routesRef.current, v)?.id !== pickedRouteId);
+    const reachM = stackReachM(map.getZoom() ?? 12, vehicles[0]?.lat ?? 3, LORRY_BOX_PX.w);
+    const stacks = fleetTheme ? parkedStacks(vehicles.map((v) => ({ key: v.key, label: v.label, lat: v.lat, lng: v.lng, parked: standing(v) })), reachM) : new Map<string, never>();
+    const gliding: Array<{ mark: LorryMark; pts: MapLatLng[] | null; start: number; ms: number; shown: number | null; hold: boolean; coastKmh: number | null; icon: (heading: number | null, view: LorryBoxView) => google.maps.Icon }> = [];
+    for (const v of vehicles) {
+      seen.add(v.key);
+      const at = fmtTime(v.recordedAt);
+      const routeId = routeOfVehicle(routesRef.current, v)?.id ?? null;
+      const color = routeOfVehicle(routesRef.current, v)?.color ?? '#334155';
+      const target = { lat: v.lat, lng: v.lng };
+      const now = performance.now();
+      const was = marks.get(v.key) ?? null;
+      const retargeted = was == null || was.to.lat !== target.lat || was.to.lng !== target.lng;
+      const ms = was == null ? LORRY_GLIDE.firstMs : retargeted ? Math.min(LORRY_GLIDE.maxMs, Math.max(LORRY_GLIDE.minMs, now - was.changedAt)) : was.ms;
+      const from = was?.at ?? target;
+      const hop = glideMetres(from, target);
+      const keepCoast = !retargeted && was.coast != null;
+      const settles = retargeted && was?.coast != null && hop <= LORRY_COAST.holdHeadingM;
+      const glides = fleetTheme != null && was != null && !keepCoast && hop > LORRY_GLIDE.minMoveM && hop <= LORRY_GLIDE.maxJumpM;
+      const pts = !glides ? null : settles ? [from, target] : glideRoute(actualRef.current?.get(routeId ?? '') ?? null, from, target);
+      const heading = keepCoast || settles ? was.heading ?? v.heading : pts ? glideAt(pts, 0).heading ?? was?.heading ?? v.heading : was != null && hop <= LORRY_GLIDE.minMoveM ? was.heading ?? v.heading : v.heading;
+      const view = lorryBoxViewSticky(heading, was?.view ?? null, LORRY_GLIDE.viewSlackDeg);
+      const position = pts || keepCoast ? from : target;
+      const state = lorryStateOf(v);
+      const motion = lorryMotionOf(v);
+      const late = routeId != null && lateRouteIds.includes(routeId);
+      const title = `${v.label} · ${v.source === 'gps' ? 'Tracker' : 'Phone'} fix ${at} (${Math.max(0, Math.round((Date.now() - Date.parse(v.recordedAt)) / 60_000))} min ago)${state === 'off' ? ' · engine off' : motion === 'idle' ? ' · standing, engine on' : ''}${late ? ' · has a late stop' : ''}`;
+      const half = LORRY_ICON_PX / 2;
+      const far = !!zoomBands && zoomBandOf(zoomBucket) === 'far';
+      const showTag = plateTags || !far;
+      const stack = stacks.get(v.key) ?? null;
+      const stackOpen = stack != null && openStack === stack.id;
+      const stackHead = stack != null && !stackOpen && stack.index === 0;
+      const shift = stack != null && stackOpen ? (stack.index - (stack.size - 1) / 2) * LORRY_BOX_PX.w * 0.85 : 0;
+      const tagText = stackHead ? `${stack.size} lorries here` : far ? v.label : lorryTagText(v.label, v.recordedAt, state, Date.now());
+      const tagColor = fleetTheme === 'night' ? (state === 'off' ? '#9aa7a2' : '#ffffff') : state === 'off' ? '#4b5563' : color;
+      const tagClass = fleetTheme === 'night' ? 'map-halo-label-night' : 'map-halo-label';
+      const tagSig = showTag ? `${tagText}|${tagColor}|${tagClass}` : '';
+      const iconOf = (h: number | null, vw: LorryBoxView): google.maps.Icon => ({
+        url: fleetTheme ? lorryBoxUrl(color, h, motion, vw, late) : lorryTopIconUrl(color, h, state),
+        scaledSize: fleetTheme ? new google.maps.Size(LORRY_BOX_PX.w, LORRY_BOX_PX.h) : new google.maps.Size(LORRY_ICON_PX, LORRY_ICON_PX),
+        anchor: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2 - shift, LORRY_BOX_PX.h / 2) : new google.maps.Point(half, half),
+        labelOrigin: fleetTheme ? new google.maps.Point(LORRY_BOX_PX.w / 2, LORRY_BOX_PX.h + 6) : new google.maps.Point(half, LORRY_ICON_PX + 6),
+      });
+      const icon = iconOf(heading, view);
+      const iconSig = `${icon.url}|${shift}`;
+      let mark = was;
+      if (mark == null) {
+        const made: LorryMark = { marker: new google.maps.Marker({ position, map, icon }), heard: [], v, routeId, iconUrl: iconSig, tagSig: '', hovering: false, stackId: null, stackOpen: false, at: position, to: target, heading, view, changedAt: now, ms, coast: null };
+        made.heard.push(made.marker.addListener('click', () => (made.stackId != null && !made.stackOpen ? setOpenStack(made.stackId) : vehicleClickRef.current?.(made.v))));
+        made.heard.push(made.marker.addListener('mouseover', () => { made.hovering = true; onHoverVehicle(made.v.key); onHoverRoute(made.routeId); }));
+        made.heard.push(made.marker.addListener('mouseout', () => { made.hovering = false; onHoverVehicle(null); onHoverRoute(null); }));
+        marks.set(v.key, made);
+        mark = made;
+      } else {
+        mark.marker.setPosition(position);
+        if (mark.iconUrl !== iconSig) mark.marker.setIcon(icon);
+        if (retargeted) mark.changedAt = now;
+      }
+      Object.assign(mark, { v, routeId, iconUrl: iconSig, stackId: stack?.id ?? null, stackOpen, at: position, to: target, heading, view, ms });
+      mark.marker.setTitle(stackHead ? `${stack.labels.join(', ')} · click to spread out` : title);
+      mark.marker.setVisible(stack == null || stackOpen || stack.index === 0);
+      mark.marker.setZIndex(state === 'off' ? 3990 : 4000);
+      if (mark.tagSig !== tagSig) {
+        mark.marker.setLabel(showTag ? { text: tagText, color: tagColor, fontWeight: 'bold', fontSize: '11px', className: tagClass } : null);
+        mark.tagSig = tagSig;
+      }
+      if (retargeted) mark.coast = null;
+      const coastKmh = fleetTheme != null && v.speedKmh != null && stack == null && !standing(v) && coasts({ speedKmh: v.speedKmh, ignition: v.ignition ?? null, recordedAt: v.recordedAt }, Date.now()) ? v.speedKmh : null;
+      if (pts || coastKmh != null) gliding.push({ mark, pts, start: now, ms, shown: null, hold: settles, coastKmh, icon: iconOf });
+    }
+    for (const [key, m] of marks) {
+      if (seen.has(key)) continue;
+      if (m.hovering) { onHoverVehicle(null); onHoverRoute(null); }
+      for (const l of m.heard) l.remove();
+      m.marker.setMap(null);
+      marks.delete(key);
+    }
+    let raf = 0;
+    const tick = (t: number) => {
+      let moving = false;
+      for (const g of gliding) {
+        const k = g.pts ? Math.min(1, Math.max(0, (t - g.start) / g.ms)) : 1;
+        let p: { lat: number; lng: number; heading: number | null } | null = g.pts && (k < 1 || g.coastKmh == null) ? glideAt(g.pts, k) : null;
+        if (p == null && g.coastKmh != null) {
+          if (g.mark.coast == null) {
+            const plan = linesRef.current.find((l) => l.toGo && l.routeId === g.mark.routeId)?.line.getPath().getArray().map((q) => ({ lat: q.lat(), lng: q.lng() })) ?? null;
+            const ahead = coastPath(plan, g.mark.to);
+            if (ahead == null) { g.coastKmh = null; continue; }
+            g.mark.coast = { pts: ahead, totalM: pathMetres(ahead), start: t, kmh: g.coastKmh };
+            g.hold = false;
+          }
+          const c = g.mark.coast;
+          const share = coastShare(c.totalM, c.kmh, t - c.start);
+          p = glideAt(c.pts, share);
+          if (share < 1 && t - c.start < LORRY_COAST.maxMs) moving = true;
+        }
+        if (p == null) continue;
+        g.mark.at = { lat: p.lat, lng: p.lng };
+        g.mark.marker.setPosition(g.mark.at);
+        if (followRef.current === g.mark.v.key) {
+          const b = map.getBounds();
+          const ne = b?.getNorthEast();
+          const sw = b?.getSouthWest();
+          if (ne && sw) {
+            const padLat = (ne.lat() - sw.lat()) * 0.2;
+            const padLng = (ne.lng() - sw.lng()) * 0.2;
+            const inside = p.lat < ne.lat() - padLat && p.lat > sw.lat() + padLat && p.lng < ne.lng() - padLng && p.lng > sw.lng() + padLng;
+            if (!inside) map.panTo(g.mark.at);
+          }
+        }
+        if (p.heading != null && !g.hold) {
+          const vw = lorryBoxViewSticky(p.heading, g.mark.view, LORRY_GLIDE.viewSlackDeg);
+          const step = Math.round(p.heading / 10);
+          if (vw !== g.mark.view || step !== g.shown) {
+            const icon = g.icon(p.heading, vw);
+            if (`${icon.url}|0` !== g.mark.iconUrl) g.mark.marker.setIcon(icon);
+            g.mark.iconUrl = `${icon.url}|0`;
+          }
+          g.mark.view = vw;
+          g.mark.heading = p.heading;
+          g.shown = step;
+        }
+        if (k < 1) moving = true;
+      }
+      if (moving) raf = requestAnimationFrame(tick);
+    };
+    if (gliding.length > 0) raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- markers update when the lorries move; the hover callbacks are state setters
+  }, [map, vehicles, zoomBucket, zoomBands, routeColorKey, plateTags, fleetTheme, openStack, focus?.routeId, lateRouteKey]);
 
   useEffect(() => {
     if (!map || typeof google === 'undefined') return;
@@ -324,17 +493,19 @@ function PanelOverlay({
         extend(p, countsForFit);
         if (s.covered) continue;
         const spotRefs = s.spotRefs ?? [s.ref];
-        const pinText = s.pinLabel ?? String(s.order);
+        const seq = seqByRoute.get(route.id);
+        const renum = (o: number) => String(seq?.get(o) ?? o);
+        const pinText = s.pinLabel ? s.pinLabel.split(',').map((n) => renum(Number(n.trim()))).join(', ') : renum(s.order);
         const isSel = selectedRef != null && spotRefs.includes(selectedRef);
         const st = statusOf(s.ref);
         let fillColor: string; let strokeColor: string; let strokeWeight: number; let labelColor: string;
         if (ringStops) {
           const delivered = st === 'done';
           const ring = st === 'overdue' ? STOP_STATUS_COLOR.overdue : route.color;
-          fillColor = delivered ? route.color : '#ffffff';
+          fillColor = delivered ? route.color : fleetTheme === 'night' ? '#0d1613' : '#ffffff';
           strokeColor = isSel ? '#111111' : ring;
           strokeWeight = isSel || !delivered ? 3.5 : 2;
-          labelColor = delivered ? '#ffffff' : ring;
+          labelColor = delivered || fleetTheme === 'night' ? '#ffffff' : ring;
         } else {
           fillColor = st ? STOP_STATUS_COLOR[st] : route.color;
           strokeColor = isSel ? '#111111' : st ? route.color : '#ffffff';
@@ -342,10 +513,16 @@ function PanelOverlay({
           labelColor = '#ffffff';
         }
         const look = stopLook(zoomBands ? zoomBandOf(zoomBucket) : 'mid', { late: (doneStatusByRef?.get(s.ref) ?? st) === 'overdue', selected: isSel });
+        if (fleetTheme && !dimmed && !look.dot) {
+          objectsRef.current.push(new google.maps.Marker({
+            position: p, map, clickable: false, zIndex: 499,
+            icon: { path: google.maps.SymbolPath.CIRCLE, scale: (isSel ? 15 : 12) + (pinText.length > 3 ? 4 : 0) + 6, fillColor: st === 'overdue' ? STOP_STATUS_COLOR.overdue : route.color, fillOpacity: FLEET_LINE.glowOpacity[fleetTheme], strokeOpacity: 0, strokeWeight: 0 },
+          }));
+        }
         const marker = new google.maps.Marker({
           position: p,
           map,
-          title: `${route.title} · ${s.pinLabel ? `Stops ${s.pinLabel} (same address)` : `${s.order}.`} ${s.label}${s.windowLabel ? ` (${s.windowLabel})` : ''}${s.approximate ? ' · approximate location (postcode area)' : ''}`,
+          title: `${route.title} · ${s.pinLabel ? `Stops ${pinText} (same address)` : `${pinText}.`} ${s.label}${s.windowLabel ? ` (${s.windowLabel})` : ''}${s.approximate ? ' · approximate location (postcode area)' : ''}`,
           zIndex: isSel ? 3000 : dimmed ? 1 : 500,
           label: look.dot ? null : { text: pinText, color: labelColor, fontWeight: 'bold', fontSize: pinText.length > 3 ? '10px' : '12px' },
           icon: {
@@ -361,7 +538,7 @@ function PanelOverlay({
         if (look.label && !dimmed) {
           objectsRef.current.push(new google.maps.Marker({
             position: p, map, clickable: false, zIndex: isSel ? 3001 : 501,
-            label: { text: stopLabelText(s), color: '#0f172a', fontWeight: '600', fontSize: '11px', className: 'map-halo-label' },
+            label: { text: stopLabelText(s), color: fleetTheme === 'night' ? '#e8efe9' : '#0f172a', fontWeight: '600', fontSize: '11px', className: fleetTheme === 'night' ? 'map-halo-label-night' : 'map-halo-label' },
             icon: { path: 'M 0 0', scale: 1, strokeOpacity: 0, labelOrigin: new google.maps.Point(0, 28) },
           }));
         }
@@ -371,29 +548,67 @@ function PanelOverlay({
       if (path.length >= 2) {
         const onRoads = (route.roadPath?.length ?? 0) >= 2;
         const hovered = !dimmed && emphasisRouteId === route.id;
+        const fleet = fleetTheme != null;
         const sized = (st: LineStyle): LineStyle => dimmed
-          ? { weight: ROUTE_LINE.dimWidth, opacity: ROUTE_LINE.dimOpacity, dashed: st.dashed }
-          : hovered ? { ...st, weight: st.weight * (ROUTE_LINE.hoverWidth / ROUTE_LINE.width) } : st;
+          ? { weight: fleet ? FLEET_LINE.dimWeight : ROUTE_LINE.dimWidth, opacity: fleet ? FLEET_LINE.dimOpacity : ROUTE_LINE.dimOpacity, dashed: st.dashed }
+          : hovered ? { ...st, weight: st.weight * (fleet ? FLEET_LINE.pickedGrow : ROUTE_LINE.hoverWidth / ROUTE_LINE.width) } : st;
+        const lineColor = fleet && dimmed ? FLEET_LINE.dimColor : route.color;
         const actual = actualPathByRoute?.get(route.id) ?? null;
         const done = route.stops.map((st) => ({ lat: st.lat, lng: st.lng, order: st.order, done: (st.spotRefs ?? [st.ref]).every((r) => doneStatusByRef?.get(r) === 'done') }));
-        const styleOf = { driven: { style: ACTUAL_STYLE, z: 110 }, toGo: { style: PLAN_STYLE, z: 100 }, back: { style: BACK_STYLE, z: 90 } } as const;
-        const lines = routeLines(planPathOf(route.roadPath, path), done, actual).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
-        const arrowsOn = (st: LineStyle) => !dimmed && st !== BACK_STYLE && zoomBucket >= ARROW_MIN_ZOOM;
+        const styleOf: Record<'driven' | 'toGo' | 'back', { style: LineStyle; z: number }> = fleet
+          ? { driven: { style: FLEET_LINE.driven, z: 110 }, toGo: { style: FLEET_LINE.toGo, z: 100 }, back: { style: FLEET_LINE.back, z: 90 } }
+          : { driven: { style: ACTUAL_STYLE, z: 110 }, toGo: { style: PLAN_STYLE, z: 100 }, back: { style: BACK_STYLE, z: 90 } };
+        const segs = segsByRoute.get(route.id);
+        const lines = (segs ? segmentPaths(segs, actual, roads) : routeLines(planPathOf(route.roadPath, path), done, actual)).map((l) => ({ path: l.path, ...styleOf[l.kind] }));
+        const arrowsOn = (st: LineStyle) => !dimmed && st !== styleOf.back.style && zoomBucket >= ARROW_MIN_ZOOM;
         for (const ln of lines) {
+          const z = dimmed ? 1 : hovered ? ln.z + 50 : ln.z;
+          const under = (fleetTheme && !dimmed && !ln.style.dashed
+            ? [
+              { color: route.color, extra: FLEET_LINE.glowExtra, opacity: FLEET_LINE.glowOpacity[fleetTheme], z: z - 2 },
+              { color: FLEET_LINE.casing[fleetTheme], extra: FLEET_LINE.casingExtra, opacity: FLEET_LINE.casingOpacity, z: z - 1 },
+            ]
+            : []
+          ).map((u) => ({
+            line: new google.maps.Polyline({ path: ln.path, map, geodesic: !onRoads, clickable: false, strokeColor: u.color, strokeOpacity: u.opacity, strokeWeight: sized(ln.style).weight + u.extra, zIndex: u.z }),
+            extra: u.extra,
+            opacity: u.opacity,
+          }));
+          for (const u of under) objectsRef.current.push(u.line);
           const line = new google.maps.Polyline({
-            ...lineOptions(route.color, sized(ln.style), arrowsOn(ln.style)),
+            ...lineOptions(lineColor, sized(ln.style), arrowsOn(ln.style)),
             path: ln.path,
             map,
             geodesic: !onRoads,
-            zIndex: dimmed ? 1 : hovered ? ln.z + 50 : ln.z,
+            zIndex: z,
           });
           objectsRef.current.push(line);
-          linesRef.current.push({ routeId: route.id, line, color: route.color, base: ln.style, style: sized(ln.style), arrows: arrowsOn(ln.style), z: dimmed ? 1 : hovered ? ln.z + 50 : ln.z });
+          linesRef.current.push({ routeId: route.id, line, color: lineColor, base: ln.style, style: sized(ln.style), arrows: arrowsOn(ln.style), z, flows: fleet && !dimmed && ln.style === styleOf.toGo.style, toGo: ln.style === styleOf.toGo.style, under });
           if (onRouteClick) listenersRef.current.push(line.addListener('click', () => onRouteClick(route.id)));
           listenersRef.current.push(line.addListener('mouseover', () => onHoverRoute(route.id)));
           listenersRef.current.push(line.addListener('mouseout', () => onHoverRoute(null)));
         }
       }
+    }
+
+    if (fleetTheme) {
+      const now = performance.now();
+      const nextPaths = new Map<string, google.maps.LatLngLiteral[][]>();
+      for (const l of linesRef.current) nextPaths.set(l.routeId, [...(nextPaths.get(l.routeId) ?? []), (l.line.getPath().getArray()).map((q) => ({ lat: q.lat(), lng: q.lng() }))]);
+      for (const route of routes) {
+        const order = route.stops.map((st) => st.ref);
+        if (stopOrderChanged(orderRef.current.get(route.id) ?? null, order)) {
+          flowSinceRef.current.set(route.id, now);
+          for (const old of pathsRef.current.get(route.id) ?? []) {
+            ghostsRef.current.push({
+              line: new google.maps.Polyline({ path: old, map, clickable: false, strokeColor: FLEET_LINE.dimColor, strokeOpacity: 0.7, strokeWeight: 3, zIndex: 80 }),
+              since: now,
+            });
+          }
+        }
+        orderRef.current.set(route.id, order);
+      }
+      pathsRef.current = nextPaths;
     }
 
     const plainPins = pins.filter((p) => !onRouteRefs.has(p.ref));
@@ -403,6 +618,7 @@ function PanelOverlay({
       zoomBucket,
     );
     const pinByRef = new Map(plainPins.map((p) => [p.ref, p]));
+    const noLorryLook = segsByRoute.size > 0;
 
     const drawPlainPin = (pin: MapPin) => {
       const dimmed = emphasis != null && !emphasisRefs.has(pin.ref);
@@ -410,12 +626,20 @@ function PanelOverlay({
       const p = { lat: pin.lat, lng: pin.lng };
       extend(p, countsForFit);
       const isSel = selectedRef != null && pin.ref === selectedRef;
+      const dot = statusOf(pin.ref) ? STOP_STATUS_COLOR[statusOf(pin.ref) as StopStatus] : pin.color;
       const marker = new google.maps.Marker({
         position: p,
         map,
-        title: `${pin.card.soDocNo}${pin.card.customer ? ` — ${pin.card.customer}` : ''}`,
+        title: `${pin.card.soDocNo}${pin.card.customer ? ` — ${pin.card.customer}` : ''}${noLorryLook ? ' · on no lorry yet' : ''}`,
         zIndex: isSel ? 3000 : dimmed ? 1 : 400,
-        icon: {
+        opacity: dimmed ? 0.35 : 1,
+        label: noLorryLook && !fleetTheme && zoomBucket >= 12 ? { text: 'No lorry', color: '#4b5563', fontWeight: 'bold', fontSize: '10px', className: 'map-halo-label' } : undefined,
+        icon: noLorryLook ? {
+          url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(noLorryPinSvg(dot, isSel))}`,
+          scaledSize: new google.maps.Size(isSel ? 30 : 24, isSel ? 30 : 24),
+          anchor: new google.maps.Point(isSel ? 15 : 12, isSel ? 15 : 12),
+          labelOrigin: new google.maps.Point(isSel ? 15 : 12, isSel ? 40 : 34),
+        } : {
           path: google.maps.SymbolPath.CIRCLE,
           scale: isSel ? 12 : 8,
           fillColor: statusOf(pin.ref) ? STOP_STATUS_COLOR[statusOf(pin.ref) as StopStatus] : pin.color,
@@ -442,13 +666,13 @@ function PanelOverlay({
       const marker = new google.maps.Marker({
         position: p,
         map,
-        title: `${cluster.count} orders — click to zoom in`,
+        title: `${cluster.count} orders${noLorryLook ? ' on no lorry yet' : ''} — click to zoom in`,
         zIndex: dimmed ? 1 : 450,
         label: { text: String(cluster.count), color: '#ffffff', fontWeight: 'bold', fontSize: '12px' },
         icon: {
           path: google.maps.SymbolPath.CIRCLE,
           scale: cluster.count >= 10 ? 18 : 15,
-          fillColor: cluster.color,
+          fillColor: noLorryLook ? '#6b7280' : cluster.color,
           fillOpacity: dimmed ? 0.25 : 0.92,
           strokeColor: '#ffffff',
           strokeWeight: 2,
@@ -505,7 +729,42 @@ function PanelOverlay({
       objectsRef.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- routes and pins redraw through fitSig and roadSig; the arrays are new every render
-  }, [map, fitSig, roadSig, selectedRef, zoomBucket, zoomBands, emphasisRouteId, statusByRef, doneStatusByRef]);
+  }, [map, fitSig, roadSig, selectedRef, zoomBucket, zoomBands, emphasisRouteId, statusByRef, doneStatusByRef, segsByRoute, seqByRoute, roads, fleetTheme]);
+
+  useEffect(() => {
+    if (!fleetTheme || typeof google === 'undefined') return;
+    const picked = focus?.routeId ?? emphasisRouteId;
+    let frame = 0;
+    let drawnAt = 0;
+    const tick = (t: number) => {
+      frame = requestAnimationFrame(tick);
+      if (t - drawnAt < 66) return;
+      drawnAt = t;
+      const now = performance.now();
+      ghostsRef.current = ghostsRef.current.filter((g) => {
+        const left = ghostFade(g.since, now);
+        if (left <= 0) { g.line.setMap(null); return false; }
+        g.line.setOptions({ strokeOpacity: 0.7 * left });
+        return true;
+      });
+      for (const r of linesRef.current) {
+        if (!r.flows) continue;
+        const since = flowSinceRef.current.get(r.routeId);
+        if (r.routeId !== picked && (since == null || ghostFade(since, now) <= 0)) continue;
+        const d = dashOf(r.style.weight);
+        const icons = lineOptions(r.color, r.style, r.arrows).icons ?? [];
+        if (icons.length === 0) continue;
+        icons[0]!.offset = `${((t / 1000) * FLEET_LINE.flowPxPerSec) % d.repeatPx}px`;
+        r.line.set('icons', icons);
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const g of ghostsRef.current) g.line.setMap(null);
+      ghostsRef.current = [];
+    };
+  }, [fleetTheme, focus, emphasisRouteId]);
 
   useEffect(() => {
     if (typeof google === 'undefined') return;
@@ -513,14 +772,17 @@ function PanelOverlay({
     for (const r of linesRef.current) {
       const look = lineOnHover(r, hoverRouteId, selected);
       r.line.setOptions({ ...lineOptions(r.color, look.style, look.arrows), zIndex: look.z });
+      for (const u of r.under) u.line.setOptions({ strokeWeight: look.style.weight + u.extra, strokeOpacity: look.style.opacity >= 0.9 ? u.opacity : 0 });
     }
   }, [hoverRouteId, focus, emphasisRouteId]);
 
   useEffect(() => {
     if (!map || !selectedRef) return;
-    const inRoutes = routes.flatMap((r) => r.stops).find((s) => s.ref === selectedRef);
+    const inRoutes = routes.flatMap((r) => r.stops).find((s) => (s.spotRefs ?? [s.ref]).includes(selectedRef));
     const pin = inRoutes ?? pins.find((p) => p.ref === selectedRef);
-    if (pin) map.panTo({ lat: pin.lat, lng: pin.lng });
+    if (!pin) return;
+    map.panTo({ lat: pin.lat, lng: pin.lng });
+    if (fleetTheme && (map.getZoom() ?? 0) < SELECTED_STOP_ZOOM) map.setZoom(SELECTED_STOP_ZOOM);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pan only when the selection changes, not when stops reload
   }, [map, selectedRef]);
 
@@ -566,13 +828,16 @@ export type DeliveryMapPanelProps = {
   children?: ReactNode;
   statusByRef?: Map<string, StopStatus> | null;
   routeStopRings?: boolean;
+  fleetLook?: boolean;
   vehicles?: VehiclePosition[];
   onVehicleClick?: (v: VehiclePosition) => void;
   actualPathByRoute?: ReadonlyMap<string, MapLatLng[]> | null;
+  followVehicleKey?: string | null;
+  lorryList?: boolean;
   deliveredAtByRef?: ReadonlyMap<string, string> | null;
   stopDurationByRef?: ReadonlyMap<string, string> | null;
   arrivalByRef?: ReadonlyMap<string, { estimate: string | null; actual: string | null; late: boolean }> | null;
-  belowMap?: ReactNode;
+  aboveMap?: ReactNode;
   className?: string;
   trafficToggle: boolean;
 };
@@ -609,13 +874,16 @@ export function DeliveryMapPanel({
   className,
   statusByRef = null,
   routeStopRings = false,
+  fleetLook = false,
   vehicles = NO_VEHICLES,
   onVehicleClick,
   actualPathByRoute = null,
+  followVehicleKey = null,
+  lorryList = true,
   deliveredAtByRef = null,
   stopDurationByRef = null,
   arrivalByRef = null,
-  belowMap,
+  aboveMap,
   trafficToggle,
 }: DeliveryMapPanelProps) {
   const [colorBy, setColorBy] = useState<'status' | 'trip'>('status');
@@ -659,9 +927,11 @@ export function DeliveryMapPanel({
   const [traffic, setTraffic] = useState(false);
   if (!trafficToggle && traffic) setTraffic(false);
   const [mapTypeId, setMapTypeId] = useState<string>('roadmap');
+  const [satellite, setSatellite] = useState(false);
+  const dark = useIsDarkTheme();
   const roadStyles = useMemo(
-    () => roadmapDeclutterStyles(roadLabels) as google.maps.MapTypeStyle[],
-    [roadLabels],
+    () => (fleetLook ? fleetMapStyles(dark, roadLabels) : roadmapDeclutterStyles(roadLabels)) as google.maps.MapTypeStyle[],
+    [roadLabels, fleetLook, dark],
   );
 
   const cardRef = hoverRef ?? selectedRef;
@@ -802,6 +1072,7 @@ export function DeliveryMapPanel({
         </div>
       )}
 
+      {aboveMap && <div className="border-b border-border px-3 py-1.5">{aboveMap}</div>}
       <div className="relative">
         {!MAPS_KEY || failed ? (
           <div
@@ -820,6 +1091,11 @@ export function DeliveryMapPanel({
               gestureHandling="greedy"
               disableDefaultUI={false}
               fullscreenControl={false}
+              streetViewControl={false}
+              cameraControl={false}
+              mapTypeControl={!fleetLook}
+              mapTypeControlOptions={{ style: 2 as google.maps.MapTypeControlStyle }}
+              {...(fleetLook ? { mapTypeId: satellite ? (roadLabels ? 'hybrid' : 'satellite') : 'roadmap' } : {})}
               styles={roadStyles}
               style={{ width: '100%', height: shownMapHeight }}
             >
@@ -832,7 +1108,9 @@ export function DeliveryMapPanel({
                 emphasisRouteId={legendHoverId}
                 hoverRouteId={mapHoverRouteId}
                 regionKey={regionKey}
-                viewKey={viewKey}
+                viewKey={`${viewKey}|${full ? 'full' : 'side'}`}
+                plateTags={fleetLook}
+                fleetTheme={fleetLook ? (dark ? 'night' : 'day') : null}
                 fitRefs={fitRefs}
                 onPinClick={onPinClick}
                 onRouteClick={onRouteClick}
@@ -846,7 +1124,9 @@ export function DeliveryMapPanel({
                 onHoverRoute={setMapHoverRouteId}
                 onHoverVehicle={setHoverVehicleKey}
                 actualPathByRoute={actualPathByRoute}
+                followVehicleKey={followVehicleKey}
                 doneStatusByRef={statusByRef}
+                deliveredAtByRef={deliveredAtByRef}
               />
               {trafficToggle && traffic && <TrafficOverlay />}
               {card && cardAt && (
@@ -898,7 +1178,31 @@ export function DeliveryMapPanel({
           </APIProvider>
         )}
 
-        {MAPS_KEY && !failed && mapTypeId === 'roadmap' && (
+        {MAPS_KEY && !failed && fleetLook && (
+          <div className="absolute left-2 top-2 flex items-center gap-1.5 text-[11.5px]">
+            <span className="inline-flex overflow-hidden rounded-full border border-border bg-surface/95 shadow-sm" role="group" aria-label="Map type">
+              {([['Map', false], ['Satellite', true]] as const).map(([name, sat]) => (
+                <button key={name} type="button" onClick={() => setSatellite(sat)} aria-pressed={satellite === sat}
+                  className={satellite === sat ? 'bg-accent/10 px-3 py-1 font-semibold text-accent' : 'px-3 py-1 text-ink-secondary'}>
+                  {name}
+                </button>
+              ))}
+            </span>
+            <button type="button" onClick={() => setRoadLabels((v) => !v)} aria-pressed={roadLabels}
+              className={`rounded-full border border-border bg-surface/95 px-3 py-1 shadow-sm ${roadLabels ? 'font-semibold text-accent' : 'text-ink-secondary'}`}>
+              Labels
+            </button>
+            {trafficToggle && (
+              <button type="button" onClick={() => setTraffic((v) => !v)} aria-pressed={traffic}
+                title="Google's live traffic on the roads: green flowing, orange slow, red heavy. Check it against each lorry's remaining route line."
+                className={`rounded-full border border-border bg-surface/95 px-3 py-1 shadow-sm ${traffic ? 'font-semibold text-accent' : 'text-ink-secondary'}`}>
+                Traffic
+              </button>
+            )}
+          </div>
+        )}
+
+        {MAPS_KEY && !failed && !fleetLook && mapTypeId === 'roadmap' && (
           <label className="absolute right-14 top-2 flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface/95 px-2 py-1 text-[11px] text-ink-secondary shadow-sm">
             <input
               type="checkbox"
@@ -909,7 +1213,7 @@ export function DeliveryMapPanel({
           </label>
         )}
 
-        {MAPS_KEY && !failed && trafficToggle && (
+        {MAPS_KEY && !failed && !fleetLook && trafficToggle && (
           <label
             className={`absolute right-14 ${mapTypeId === 'roadmap' ? 'top-10' : 'top-2'} flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface/95 px-2 py-1 text-[11px] text-ink-secondary shadow-sm`}
             title="Google's live traffic on the roads: green flowing, orange slow, red heavy. Check it against each lorry's remaining route line."
@@ -935,7 +1239,6 @@ export function DeliveryMapPanel({
           />
         )}
       </div>
-      {belowMap && <div className="border-b border-border px-3 py-2">{belowMap}</div>}
 
       {ringStops && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5 text-[11.5px] text-ink-secondary">
@@ -986,7 +1289,7 @@ export function DeliveryMapPanel({
           map to that lorry's route; an "All" button (and tapping the active card
           again) clears back to every lorry. Per-stop times are secondary, behind
           the chevron. The proposal pages (no delivered/total) keep the plain row. */}
-      {legend.length > 0 && legend.some((r) => r.delivered != null && r.total != null) && (
+      {lorryList && legend.length > 0 && legend.some((r) => r.delivered != null && r.total != null) && (
         <div className="border-b border-border px-3 py-2.5">
           <div className="mb-2 flex items-center gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-brand text-ink-muted">By lorry</span>

@@ -409,7 +409,7 @@ function TransporterManager() {
     <CollapsibleSection
       title="Transporters"
       count={rows.length}
-      description="Calendar share links for transporters, by region. A link shows every confirmed event in the region, whoever the contractor is, with booth number, display floor plan and stock out transfer record."
+      description="Calendar share links for transporters, by region. A link shows every confirmed event in the region, whoever the contractor is, with booth number, display floor plan, stock out transfer record and the setup & dismantle schedule reference."
     >
       <RegionShareLinks rows={rows} />
     </CollapsibleSection>

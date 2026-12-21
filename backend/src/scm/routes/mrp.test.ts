@@ -50,9 +50,17 @@ function fakeSb(tables: Record<string, Row[]>) {
     }
     not() { return this; }
     is(col: string, val: unknown) { this.rows = this.rows.filter((r) => (r[col] ?? null) === val); return this; }
-    gt(col: string, val: number) { this.rows = this.rows.filter((r) => Number(r[col] ?? 0) > val); return this; }
+    gt(col: string, val: number | string) {
+      this.rows = typeof val === 'string'
+        ? this.rows.filter((r) => String(r[col]) > val)
+        : this.rows.filter((r) => Number(r[col] ?? 0) > val);
+      return this;
+    }
     limit(n: number) { this.rows = this.rows.slice(0, n); return this; }
-    order() { return this; }
+    order(col?: string) {
+      if (col) this.rows = [...this.rows].sort((x, y) => (String(x[col]) < String(y[col]) ? -1 : String(x[col]) > String(y[col]) ? 1 : 0));
+      return this;
+    }
     range(from: number, to: number) { this.window = [from, to]; return this; }
     private result() {
       const windowed = this.window ? this.rows.slice(this.window[0], this.window[1] + 1) : this.rows;
@@ -730,7 +738,7 @@ describe('computeMrp — every multi-row read is paged past PostgREST\'s 1000-ro
 
   test('PO supply: 1,500 open PO lines all count as supply', async () => {
     const poFlood: Row[] = Array.from({ length: 1500 }, (_, i) =>
-      poLine(`PO-${i}`, 1, { fabricCode: 'RED' }, '2026-11-01'));
+      ({ ...poLine(`PO-${i}`, 1, { fabricCode: 'RED' }, '2026-11-01'), id: `pi-${String(i).padStart(5, '0')}` }));
     const sb = fakeSb({
       ...BASE_TABLES,
       mfg_sales_order_items: [demandRed(1500)],
@@ -784,9 +792,9 @@ describe('computeMrp — every multi-row read is paged past PostgREST\'s 1000-ro
 
   test('product master: a category owned only by a row past the cap still lists', async () => {
     const products: Row[] = Array.from({ length: 1300 }, (_, i) => ({
-      code: `P-${String(i).padStart(5, '0')}`, name: `P${i}`, category: 'BEDFRAME',
+      id: `p-${String(i).padStart(5, '0')}`, code: `P-${String(i).padStart(5, '0')}`, name: `P${i}`, category: 'BEDFRAME',
     }));
-    products.push({ code: 'ZZ-LAST', name: 'Last', category: 'ACCESSORY' });
+    products.push({ id: 'zz-last', code: 'ZZ-LAST', name: 'Last', category: 'ACCESSORY' });
     const sb = fakeSb({ ...BASE_TABLES, mfg_products: products });
 
     const res = await computeMrp(asSb(sb), opts);
@@ -1158,35 +1166,47 @@ describe('company 1: a bound line is planned from its own purchase order only', 
   /* Rule A (owner 2026-12-01): a cancelled order's received batch is free, and
      the stored allocator binds it to a live line of the same item + variant. MRP
      must agree, or it asks to buy goods already standing in the warehouse. */
-  const freedWorld = (demandVariant: Row) => world({
+  const freedWorld = (demandVariant: Row, lotBatch = 'HC-DS001') => world({
     mfg_sales_order_items: [
       { ...demandRed(1), id: 'si-dead', doc_no: 'SO-DEAD', so: { ...(demandRed(1).so as Row), status: 'CANCELLED' } },
       { ...demandRed(1), id: 'si-live', doc_no: 'SO-LIVE', variants: demandVariant },
     ],
     purchase_order_items: [{ ...boundPo('PO-FREED', 1, 1, 'si-dead', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-freed' }],
     purchase_orders: [{ id: 'po-freed', po_number: 'PO-FREED' }],
-    inventory_lots: [{ id: 'lot-freed', warehouse_id: 'W1', item_code: 'BF-100', variant_key: 'fabriccode=red', batch_no: 'PO-FREED', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+    inventory_lots: [{ id: 'lot-freed', warehouse_id: 'W1', item_code: 'BF-100', variant_key: 'fabriccode=red', batch_no: lotBatch, qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
   });
-  test('a freed batch (its order cancelled) covers a live line of the same item + variant: no PO suggested', async () => {
+  test('a freed unit (its order cancelled) given a DS number covers a live line of the same item + variant: no PO suggested', async () => {
     const res = await computeMrp(asSb(freedWorld({ fabricCode: 'RED' })), co1);
     const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
     expect(l.stockQty).toBe(1);
     expect(l.shortageQty).toBe(0);
     expect(res.totals.shortageUnits).toBe(0);
   });
+  test('the same freed unit still under its PO batch (no DS number) is not offered (owner 2026-12-16)', async () => {
+    const res = await computeMrp(asSb(freedWorld({ fabricCode: 'RED' }, 'PO-FREED')), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(0);
+    expect(l.shortageQty).toBe(1);
+  });
   /* Owner 2026-12-02 (soft binding): goods bought on a stock PO (no sales line)
      cover a live line of the same non-blank variant, so MRP suggests no PO. */
-  const stockPoWorld = (lotVk: string) => world({
+  const stockPoWorld = (lotVk: string, lotBatch = 'HC-DS002') => world({
     mfg_sales_order_items: [{ ...demandRed(1), id: 'si-live', doc_no: 'SO-LIVE' }],
     purchase_order_items: [{ ...boundPo('PO-STK', 1, 1, null as unknown as string, { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-stk' }],
     purchase_orders: [{ id: 'po-stk', po_number: 'PO-STK' }],
-    inventory_lots: [{ id: 'lot-stk', warehouse_id: 'W1', item_code: 'BF-100', variant_key: lotVk, batch_no: 'PO-STK', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+    inventory_lots: [{ id: 'lot-stk', warehouse_id: 'W1', item_code: 'BF-100', variant_key: lotVk, batch_no: lotBatch, qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
   });
-  test('a stock PO received under the line variant covers it: no PO suggested', async () => {
+  test('a stock PO unit received under the line variant and given a DS number covers it: no PO suggested', async () => {
     const res = await computeMrp(asSb(stockPoWorld('fabriccode=red')), co1);
     const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
     expect(l.stockQty).toBe(1);
     expect(l.shortageQty).toBe(0);
+  });
+  test('the same stock PO unit without a DS number is not offered (owner 2026-12-16)', async () => {
+    const res = await computeMrp(asSb(stockPoWorld('fabriccode=red', 'PO-STK')), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(0);
+    expect(l.shortageQty).toBe(1);
   });
   test('a stock PO received with a blank variant does not cover it', async () => {
     const res = await computeMrp(asSb(stockPoWorld('')), co1);

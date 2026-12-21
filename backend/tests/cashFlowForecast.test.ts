@@ -12,7 +12,8 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
-import { cashFlowForecastHandler, clearCashFlowForecastCache, forecastInputsGetHandler, forecastInputsPutHandler, tfGetHandler, tfPutHandler, balanceSheetForecastHandler, type BsForecastPayload, type CashFlowForecastPayload, type ForecastInputsPayload, type TfPayload } from '../src/scm/routes/accounting-cashflow-forecast';
+import { ORDERS_WITH_PAID, cashFlowForecastHandler, clearCashFlowForecastCache, forecastInputsGetHandler, forecastInputsPutHandler, tfGetHandler, tfPutHandler, balanceSheetForecastHandler, type BsForecastPayload, type CashFlowForecastPayload, type ForecastInputsPayload, type TfPayload } from '../src/scm/routes/accounting-cashflow-forecast';
+import { clearAutoCache } from '../src/scm/lib/forecast-auto';
 import type { LaidNode } from '../src/acc/report-layout';
 
 const CO = 1;
@@ -96,8 +97,15 @@ const PAYMENTS: Row[] = [
   pay('p8', 'SO-X', '2026-09-01', 900_000, { company_id: 2 }),              // another company's
 ];
 
+/** The Sales Orders list's relation: each order with its total less every payment row on it. */
+const withPaid = (orders: Row[], payments: Row[]): Row[] => orders.map((o) => ({
+  ...o,
+  balance_sen_live: Number(o.local_total_sen ?? 0) - payments.filter((p) => p.company_id === o.company_id && p.so_doc_no === o.doc_no).reduce((n, p) => n + Number(p.amount_sen ?? 0), 0),
+}));
+
 function harness(perms: string[] = ['scm.payment_voucher.post'], inputs: Row[] = [], extra: Record<string, Row[]> = {}) {
   const sb = fakeSb({
+    [ORDERS_WITH_PAID]: withPaid(extra.mfg_sales_orders ?? ORDERS, extra.mfg_sales_order_payments ?? PAYMENTS),
     accounts: ACCOUNTS.map((r) => ({ ...r })),
     acc_item_group_accounts: [{ company_id: CO, group_code: 'SOFA', sales_account: '500-0003', purchase_account: '601-0003' }],
     acc_forecast_pnl: FORECAST.map((r) => ({ ...r })),
@@ -162,8 +170,9 @@ describe('GET /accounting/reports/cash-flow-forecast', () => {
     expect(flat(nov.layout.tree)).toEqual([
       'cf:in = 6000000', 'cf:in:deposit = 6000000', 'in:grp:300-0000:DEP = 6000000', 'in:acc:300-0000:DEP:FC = 6000000',
       'cf:ops = 500000', 'cf:ops:rental = 500000', 'out:acc:900-R001 = 500000',
+      'unassigned:out = 600000', 'out:acc:400-0000 = 300000', 'out:acc:400-0000:LATE = 300000',
     ]);
-    expect(nov.totals).toMatchObject({ receiptsTotalSen: 6_000_000, paymentsTotalSen: 500_000, closingTotalSen: 5_500_000 });
+    expect(nov.totals).toMatchObject({ receiptsTotalSen: 6_000_000, paymentsTotalSen: 1_100_000, closingTotalSen: 4_900_000 });
     expect(nov.columns).toEqual([{ code: 'FORECAST', name: 'P&L forecast' }]);
     const dec = b.months[2]!.report;
     expect(flat(dec.layout.tree)).toEqual([
@@ -206,6 +215,88 @@ describe('GET /accounting/reports/cash-flow-forecast', () => {
     expect(past.docs).toBeNull();
     expect(past.cached).toBeUndefined();
     expect((await get(app, 'from=2026-09&to=2026-10')).cached).toBe(true);
+  });
+});
+
+/* What the P&L forecast takes from the books (owner 2026-12-18 「两个都修」):
+   the bills owed on the 1st, last month's payroll on its accruals, and each
+   loan, hire-purchase and tax instalment at a third of what the bank paid
+   over the measured months unless Capex & financing keys the month; a
+   forecast month before this one adds no purchase or salary. Made-up figures. */
+describe('the P&L forecast from the books', () => {
+  const W = ['scm.payment_voucher.post', 'scm.payment_voucher.write'];
+  const je = (no: string, date: string, src: string, lines: Array<[string, number, number]>): Row[] =>
+    lines.map(([code, dr, cr]) => gl(no, date, code, dr, cr, { source_type: src, source_doc_no: no }));
+  const books = (): Record<string, Row[]> => ({
+    accounts: [
+      ...ACCOUNTS,
+      acc('310-0001', 'CASH AT BANK - SAMPLE', 'ASSET', 'CURRENT ASSETS', { acc_money: true }),
+      acc('390-0000', 'TAX PREPAYMENT', 'ASSET', 'CURRENT ASSETS'),
+      acc('410-0020', 'ACCRUAL - EPF', 'LIABILITY', 'CURRENT LIABILITIES'),
+    ].map((r) => ({ ...r })),
+    acc_forecast_pnl: [
+      ...FORECAST,
+      { company_id: CO, month: '2026-10', lines: { '500-0003': { amtSen: 1_000_000 }, '601-0003': { amtSen: 700_000 }, '900-S100': { amtSen: 450_000 } }, suppliers: { '601-0003': { 'sup-a': { amtSen: 700_000 } } } },
+    ].map((r) => ({ ...r })),
+    v_gl_entries: [
+      ...LEDGER.map((r) => ({ ...r, source_doc_no: r.je_no })),
+      ...je('JV-PAY', '2026-10-31', 'MANUAL', [['900-S100', 450_000, 0], ['410-0010', 0, 400_000], ['410-0020', 0, 50_000]]),
+      ...je('PV-SAL', '2026-10-15', 'PV', [['900-S100', 20_000, 0], ['310-0001', 0, 20_000]]),
+      ...je('JV-L0', '2026-08-02', 'MANUAL', [['310-0001', 3_000_000, 0], ['460-0001', 0, 3_000_000]]),
+      ...je('PV-L1', '2026-09-05', 'PV', [['460-0001', 90_000, 0], ['310-0001', 0, 90_000]]),
+      ...je('PV-L2', '2026-10-05', 'PV', [['460-0001', 90_000, 0], ['310-0001', 0, 90_000]]),
+      ...je('PV-T1', '2026-10-15', 'PV', [['390-0000', 30_000, 0], ['310-0001', 0, 30_000]]),
+    ],
+  });
+  const keyed = (month: string, code: string, sen: number): Row => ({ company_id: CO, month, account_code: code, amount_sen: sen, updated_at: '2026-11-20T00:00:00Z', updated_by: 'T' });
+  const out = (r: { payments: Array<{ key: string; totalSen: number }> }) => r.payments.map((x) => [x.key, x.totalSen]);
+
+  test("the current month pays the bills owed on its 1st, last month's payroll and the instalments; a keyed month wins, a keyed 0 is none; an earlier forecast month's purchases and salaries give way", async () => {
+    const { app } = harness(undefined, [keyed('2026-12', '460-0001', 0), keyed('2027-01', '460-0001', -75_000)], books());
+    const b = await get(app, 'from=2026-11&to=2026-11');
+    const at = (ym: string) => b.months.find((m) => m.month === ym)!.report;
+    expect(out(at('2026-11'))).toEqual([
+      ['390-0000', 10_000], ['400-0000:LATE', 300_000], ['410-0010', 400_000], ['410-0020', 50_000], ['460-0001', 60_000], ['601-0001', 300_000], ['900-R001', 500_000],
+    ]);
+    expect(at('2026-11').receipts.map((x) => [x.key, x.totalSen])).toEqual([['300-0000:DEP:FC', 6_000_000], ['300-0000:BAL:FC', 400_000]]);
+    expect(out(at('2026-12'))).toEqual([['390-0000', 10_000], ['601-0001', 200_000], ['601-0003', 1_000_000], ['900-S100', 2_000_000]]);
+    expect(out(at('2027-01'))).toEqual([['390-0000', 10_000], ['460-0001', 75_000], ['601-0001', 200_000], ['601-0003', 3_000_000]]);
+    expect(at('2026-11').entries.filter((e) => e.rowKey === '410-0010')).toEqual([expect.objectContaining({
+      sourceType: 'FORECAST_BOOKS', sourceDocNo: '2026-10', party: 'Payroll', side: 'P', sen: 400_000, narration: 'Oct 2026 payroll in the books · paid the month after',
+    })]);
+    expect(at('2026-11').entries.find((e) => e.rowKey === '460-0001')).toMatchObject({
+      sourceType: 'FORECAST_INPUT', party: 'Last 3 months’ average', narration: 'Nothing keyed for the month · a third of what the bank paid Aug 2026 to Oct 2026',
+    });
+    expect(at('2026-11').entries.find((e) => e.rowKey === '400-0000:LATE')).toMatchObject({ sourceType: 'FORECAST_BILL', sourceDocNo: 'PI-1', party: 'Cedar Works' });
+    expect(b.books).toEqual({ asAt: '2026-11-01', bills: 2, billSen: 600_000, payrollMonth: '2026-10', payrollSen: 450_000, instalments: 2, instalmentSen: 70_000 });
+    const docsNov = b.docs!.months[0]!.report;
+    expect(out(docsNov).filter(([key]) => ['390-0000', '410-0010', '410-0020', '460-0001'].includes(String(key)))).toEqual([
+      ['390-0000', 10_000], ['410-0010', 400_000], ['410-0020', 50_000], ['460-0001', 60_000],
+    ]);
+  });
+
+  test('Capex & financing offers each instalment with its average; a 0 keyed on one is kept, elsewhere dropped', async () => {
+    const { app, sb } = harness(W, [], books());
+    const res = await app.request('/accounting/reports/cash-flow-forecast/inputs');
+    expect(res.status).toBe(200);
+    const t = (await res.json()) as ForecastInputsPayload;
+    expect(t.accounts.map((a) => [a.code, a.group.label])).toEqual([
+      ['202-1000', 'CAPITAL EXPENDITURE (CAPEX)'],
+      ['460-0001', 'LOAN & HP DRAWDOWN / LOAN & HP REPAYMENT'],
+      ['390-0000', 'Loan, HP and tax instalments'],
+    ]);
+    expect(t.defaults).toEqual({ '390-0000': -10_000, '460-0001': -60_000 });
+    expect(t.measured).toEqual({ from: '2026-08-01', to: '2026-10-31' });
+    const ok = await app.request('/accounting/reports/cash-flow-forecast/inputs', {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ months: { '2026-12': { '460-0001': 0, '390-0000': -12_000, '202-1000': 0 } } }),
+    });
+    expect(ok.status, await ok.clone().text()).toBe(200);
+    expect((sb.tables.acc_forecast_inputs as Row[]).map((r) => [r.month, r.account_code, r.amount_sen]).sort()).toEqual([
+      ['2026-12', '390-0000', -12_000], ['2026-12', '460-0001', 0],
+    ]);
+    const again = (await (await app.request('/accounting/reports/cash-flow-forecast/inputs')).json()) as ForecastInputsPayload;
+    expect(again.months).toEqual({ '2026-12': { '390-0000': -12_000, '460-0001': 0 } });
   });
 });
 
@@ -278,8 +369,9 @@ describe('the Capex & financing table', () => {
    on, a past-due one and an opening balance on the creditor control's own
    row; the later months from today's orders and bills; an order with no
    delivery date in no month, by the year ordered; the Forecast P&L's rent
-   less the rent bill already counted; another company's orders never read.
-   Made-up names and figures. */
+   less the rent bill already counted; another company's orders never read;
+   an order's balance is its total less its payment rows, whatever the stale
+   header column says (owner 2026-12-18). Made-up names and figures. */
 describe('the Orders & bills column', () => {
   const order = (doc: string, soDate: string, balance: number, delivery: string | null, over: Row = {}): Row => ({
     company_id: CO, doc_no: doc, so_date: soDate, local_total_sen: balance, balance_sen: balance, status: 'IN_PRODUCTION',
@@ -291,18 +383,19 @@ describe('the Orders & bills column', () => {
     suppliers: [...SUPPLIERS, { id: 'sup-d', company_id: CO, code: '400-D001', name: 'Delta Property', status: 'ACTIVE', payment_terms: 'NET 30' }].map((r) => ({ ...r })),
     mfg_sales_orders: [
       ...ORDERS,
-      order('SO-10', '2026-10-05', 200_000, '2026-11-20'),
+      order('SO-10', '2026-10-05', 200_000, '2026-11-20', { local_total_sen: 250_000 }),
       order('SO-11', '2026-09-01', 300_000, '2026-10-15', { status: 'DELIVERED' }),
       order('SO-12', '2026-11-05', 400_000, '2026-12-10'),
       order('SO-13', '2026-06-01', 100_000, null),
       order('SO-14', '2025-03-01', 70_000, null),
       order('SO-15', '2026-10-01', 500_000, '2028-01-01'),
       order('SO-16', '2026-10-01', 999, '2026-11-02', { status: 'CANCELLED' }),
-      order('SO-17', '2026-10-10', 0, '2026-11-03'),
+      order('SO-17', '2026-10-10', 0, '2026-11-03', { local_total_sen: 80_000 }),
       order('SO-18', '2026-10-10', 50_000, '2026-11-01', { amended_delivery_date: '2026-12-01' }),
+      order('SO-19', '2026-07-20', 120_000, '2026-07-30', { status: 'DELIVERED' }),
       order('SO-Y', '2026-10-01', 777_000, '2026-11-15', { company_id: 2 }),
     ].map((r) => ({ ...r })),
-    mfg_sales_order_payments: [...PAYMENTS, pay('p9', 'SO-10', '2026-11-10', 50_000), pay('p10', 'SO-17', '2026-11-03', 80_000)].map((r) => ({ ...r })),
+    mfg_sales_order_payments: [...PAYMENTS, pay('p9', 'SO-10', '2026-11-10', 50_000), pay('p10', 'SO-17', '2026-11-03', 80_000), pay('p11', 'SO-19', '2026-07-25', 120_000)].map((r) => ({ ...r })),
     v_gl_entries: [
       ...LEDGER.map((r) => ({ ...r, source_doc_no: r.je_no })),
       /* Cedar paid in October by a voucher that names no bill: its oldest bill is the one paid. */
@@ -356,6 +449,11 @@ describe('the Orders & bills column', () => {
       ['FORECAST', '2026-11', 'RENTAL', 300_000, 'Nov 2026 Forecast P&L · less the bills already counted'],
     ]);
     expect(nov.entries.find((e) => e.sourceDocNo === 'SO-10')).toMatchObject({ sourceType: 'FORECAST_ORDER', party: 'Customer SO-10', sen: 250_000, side: 'R', narration: 'delivery 2026-11-20 · balance on delivery' });
+    const pnlNov = b.months.find((m) => m.month === '2026-11')!.report;
+    expect(pnlNov.entries.filter((e) => e.rowKey === '900-R001').map((e) => [e.sourceType, e.sourceDocNo, e.sen, e.narration])).toEqual([
+      ['FORECAST', '2026-11', 300_000, 'Nov 2026 Forecast P&L · less the bills already counted'],
+      ['FORECAST_BILL', 'API-0', 200_000, 'due 2026-11-05'],
+    ]);
     const dec = docs.months[1]!.report;
     expect(rows(dec)).toEqual({
       in: [['300-0000:BAL:ORD', 'Open orders (balance on delivery)', 450_000]],
@@ -481,4 +579,37 @@ describe('the Orders & bills column', () => {
     expect(dec!.liabilities.find((l) => l.code === '460-0009')?.amountSen).toBe(900_000);
     expect(nov!.assets.find((l) => (l as { key?: string }).key === 'FC-CASH')).toMatchObject({ name: 'Forecast cash in / out (since the start)' });
   });
+});
+
+/* A figure typed on a department's page of the Forecast P&L (owner 2026-12-21: 「然后actual P&L 也要有department P&L」)
+   is the company's money too: the Cash Flow forecast and the Forecast Balance Sheet read the same as if the company's
+   lines had been typed at what the departments add up to. Made-up figures. */
+describe('a figure typed for one department on the Forecast P&L', () => {
+  const PLAN = { departments: ['exhibition', 'operation', 'logistics', 'ga'], selling: 'exhibition', folds: { showroom: 'ga' } };
+  const with_ = (month: string, over: (lines: Record<string, unknown>) => Row) => ({
+    acc_department_settings: [{ company_id: CO, plan: PLAN }],
+    acc_forecast_pnl: FORECAST.map((r) => (r.company_id === CO && r.month === month ? { ...r, ...over(r.lines as Record<string, unknown>) } : { ...r })),
+  });
+  /* The rent was typed at 5,000.00 with no department of its own yet; G&A types 2,000.00 beside it. The sales are the
+     Exhibition's, typed again there at 60,000.00 in place of the 80,000.00. */
+  const cases: Array<[string, Record<string, Row[]>, Record<string, Row[]>]> = [
+    ['an expense', with_('2026-11', () => ({ departments: { '900-R001': { ga: { amtSen: 200_000 } } } })), with_('2026-11', (l) => ({ lines: { ...l, '900-R001': { amtSen: 700_000 } } }))],
+    ['the sales', with_('2026-12', () => ({ departments: { '500-0003': { exhibition: { amtSen: 6_000_000 } } } })), with_('2026-12', (l) => ({ lines: { ...l, '500-0003': { amtSen: 6_000_000 } } }))],
+  ];
+  const read = async (extra: Record<string, Row[]>) => {
+    clearCashFlowForecastCache();
+    clearAutoCache();
+    const { app } = harness(undefined, [], extra);
+    const bs = await app.request('/accounting/reports/balance-sheet-forecast');
+    expect(bs.status, await bs.clone().text()).toBe(200);
+    return { cash: (await get(app, 'from=2026-11&to=2026-12')).months, sheet: ((await bs.json()) as BsForecastPayload).months };
+  };
+
+  for (const [what, typed, asCompany] of cases) {
+    test(`${what}: the money and the month-ends are the company's own, as if typed on All departments`, async () => {
+      const got = await read(typed);
+      expect(got).toEqual(await read(asCompany));
+      expect(got).not.toEqual(await read({}));
+    });
+  }
 });

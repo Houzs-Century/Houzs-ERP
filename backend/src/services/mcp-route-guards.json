@@ -281,6 +281,10 @@
     "kind": "scm",
     "area": "scm.finance.accounting"
   },
+  "/scm/dead-stock": {
+    "kind": "scm",
+    "area": "scm.warehouse.inventory"
+  },
   "/scm/delivery-maintenance": {
     "kind": "scm",
     "area": "scm.transportation.drivers"
@@ -365,6 +369,10 @@
   "/scm/driver-problems": {
     "kind": "scm",
     "area": "scm.sales.delivery"
+  },
+  "/scm/ds/:dsNo": {
+    "kind": "scm",
+    "area": "scm.warehouse.inventory"
   },
   "/scm/fabric-tracking": {
     "kind": "scm",
@@ -475,6 +483,13 @@
   "/scm/opening-balance": {
     "kind": "scm",
     "area": "scm.finance.accounting"
+  },
+  "/scm/order-costs": {
+    "kind": "perm",
+    "any": [
+      "scm.payment_voucher.post",
+      "scm.order_costs.fill"
+    ]
   },
   "/scm/other-debtors": {
     "kind": "scm",

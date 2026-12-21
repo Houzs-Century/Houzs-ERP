@@ -1,4 +1,5 @@
 
+import { isDsBatch, dsRackLabels } from './dead-stock-tags';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { activeCompanyId, scopeToCompany } from './companyScope';
@@ -25,6 +26,7 @@ import { computeSoLifecycle, soCurrentDocNo, soLineShippedSources } from '../rou
 import { derivePlanningState } from '../routes/delivery-planning';
 import { soExemptionExpiryOf } from './so-exemption-expiry';
 import { soReopenable } from './so-reopen';
+import { loadSoCardFacts } from './so-card-facts';
 
 export type SoListRow = { doc_no?: string } & Record<string, unknown>;
 export type SoDeliverableMap = Awaited<ReturnType<typeof soDeliveredCounts>>;
@@ -98,6 +100,7 @@ export async function buildSoListRows(
       .order('created_at', { ascending: true })
       .range(from, to));
     const shippedTraceProm = soLineShippedSources(sb, itemRows.map((it) => it.id));
+    const cardFactsProm = loadSoCardFacts(sb, c, docNos, itemRows);
     const agg = new Map<string, Map<string, { total: number; ready: number }>>();
     const cats = new Map<string, Set<string>>();
     const firstWarehouseByDoc = new Map<string, string>();
@@ -209,6 +212,7 @@ export async function buildSoListRows(
     }
 
     const [lifecycleByDoc, currentByDoc] = await lifecycleProm;
+    const cardFactsByDoc = await cardFactsProm;
 
     const whName = new Map<string, string>();
     {
@@ -258,6 +262,18 @@ export async function buildSoListRows(
 
     const [convertedPoByDoc, migratedGate] = await Promise.all([convertedPoProm, migratedSoListGate(c, await baseRowsProm)]);
 
+    const dsByDoc = new Map<string, Array<{ dsNo: string; rack: string | null }>>();
+    {
+      const live = (itemRows as Array<{ doc_no: string; stock_status: string | null; allocated_batch_no: string | null }>)
+        .filter((it) => it.allocated_batch_no && isDsBatch(it.allocated_batch_no) && ['READY', 'PARTIAL'].includes(String(it.stock_status ?? '')));
+      const co = activeCompanyId(c);
+      const racks = co == null ? new Map<string, string | null>() : await dsRackLabels(sb, co, live.map((it) => it.allocated_batch_no as string));
+      for (const it of live) {
+        const arr = dsByDoc.get(it.doc_no) ?? [];
+        if (!arr.some((x) => x.dsNo === it.allocated_batch_no)) arr.push({ dsNo: it.allocated_batch_no as string, rack: racks.get(it.allocated_batch_no as string) ?? null });
+        dsByDoc.set(it.doc_no, arr);
+      }
+    }
     const sourceUnionByDoc = await (async () => {
       try {
         const pageItems = itemRows as unknown as Array<{ id: string; doc_no: string }>;
@@ -284,6 +300,7 @@ export async function buildSoListRows(
       (r as Record<string, unknown>).converted_po_nos = convertedPoByDoc.get(docNo) ?? [];
       (r as Record<string, unknown>).source_po_union = sourceUnionByDoc.get(docNo)?.pos ?? [];
       (r as Record<string, unknown>).source_po_adj = sourceUnionByDoc.get(docNo)?.adj ?? false;
+      (r as Record<string, unknown>).ds_numbers = dsByDoc.get(docNo) ?? [];
       (r as Record<string, unknown>).has_children = downstreamDocNos.has(docNo);
       const dDelivered = deliveredTotal.get(docNo) ?? 0;
       const dRemaining = remainingTotal.get(docNo) ?? 0;
@@ -294,6 +311,7 @@ export async function buildSoListRows(
       (r as Record<string, unknown>).lifecycle_state = lifecycleByDoc.get(docNo) ?? 'none';
       (r as Record<string, unknown>).current_doc_no = currentByDoc.get(docNo) ?? (docNo || null);
       (r as Record<string, unknown>).do_nos = doNosBySo.get(docNo) ?? [];
+      (r as Record<string, unknown>).card_facts = cardFactsByDoc.get(docNo) ?? null;
       Object.assign(r as Record<string, unknown>, downRefsBySo.get(docNo) ?? NO_SO_DOWNSTREAM_REFS, migratedGate(docNo));
       (r as Record<string, unknown>).has_undelivered = hasUndelivered.has(docNo);
       const readiness = readinessByDoc.get(docNo);

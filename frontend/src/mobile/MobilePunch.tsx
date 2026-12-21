@@ -17,7 +17,7 @@ import { PunchFixBody } from "./MobilePunchFix";
 import "./mobile.css";
 
 type Side = { clock: string; geo: "IN" | "OUT" | "NONE" | null; siteName: string | null; distanceM: number | null; source: string | null } | null;
-type Day = { id: number; workDate: string; status: string; in: Side; out: Side; open: boolean; lateMin: number; otMin: number; spanMin: number | null; notes: string | null; segments?: { in: Side; out: Side }[] };
+type Day = { id: number; workDate: string; status: string; halfLeave?: string | null; in: Side; out: Side; open: boolean; forgotOut?: boolean; lateMin: number; otMin: number; spanMin: number | null; notes: string | null; segments?: { in: Side; out: Side }[] };
 type Me =
   | { linked: false }
   | {
@@ -40,8 +40,8 @@ function where(side: Side): string {
   if (side.source === "MANUAL") return "keyed by HR";
   if (side.source === "AUTO") return "closed automatically";
   if (side.geo === "IN") return `at ${side.siteName ?? "site"}`;
-  if (side.geo === "OUT" && side.distanceM != null) return `${distanceLabel(side.distanceM)} from ${side.siteName ?? "site"}`;
-  return "no location";
+  if (side.geo === "OUT" && side.distanceM != null) return `outstation, ${distanceLabel(side.distanceM)} from ${side.siteName ?? "site"}`;
+  return "outstation, no location";
 }
 
 function getLocation(): Promise<{ lat: number; lng: number; accuracy: number } | null> {
@@ -117,8 +117,8 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
       const place = r.location.geo === "IN" ? ` at ${r.location.siteName ?? "site"}` : "";
       if (r.already) setResult({ tone: "ok", text: "You are already clocked in." });
       else if (r.location.geo === "OUT" && r.location.distanceM != null) {
-        setResult({ tone: "warn", text: `${verb}. You are ${distanceLabel(r.location.distanceM)} from ${r.location.siteName ?? "the site"}; HR will see this.` });
-      } else if (!loc) setResult({ tone: "warn", text: `${verb}, but without your location. Turn on location for this browser next time.` });
+        setResult({ tone: "warn", text: `${verb} as outstation: you are ${distanceLabel(r.location.distanceM)} from ${r.location.siteName ?? "the site"}. HR will see this.` });
+      } else if (!loc) setResult({ tone: "warn", text: `${verb} as outstation, without your location. Turn on location for this browser next time.` });
       else setResult({ tone: "ok", text: `${verb}${place}.` });
       void meQ.refetch();
     } catch (e) {
@@ -215,8 +215,9 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
               <div key={d.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink)", fontWeight: 600 }}>
                   <span>{formatDate(d.workDate)}</span>
-                  <span>{d.in ? `${d.in.clock} to ${d.out?.clock ?? "..."}` : d.status.replace(/_/g, " ").toLowerCase()}</span>
+                  <span>{d.in ? `${d.in.clock} to ${d.out?.clock ?? (d.forgotOut ? "no clock-out" : "...")}` : d.status.replace(/_/g, " ").toLowerCase()}</span>
                 </div>
+                {d.halfLeave && <div style={{ color: "var(--mut)", marginTop: 2 }}>{d.halfLeave}</div>}
                 {d.segments && d.segments.length > 1 && (
                   <div style={{ color: "var(--ink)", marginTop: 3, fontSize: 11.5 }}>
                     {d.segments.map((s, i) => (
@@ -227,7 +228,7 @@ export function MobilePunch({ onBack }: { onBack: () => void }) {
                   </div>
                 )}
                 <div style={{ color: "var(--mut)", marginTop: 2 }}>
-                  {[d.lateMin > 0 ? `late ${d.lateMin} min` : null, d.otMin > 0 ? `OT ${hm(d.otMin)}` : null, d.out?.source === "AUTO" ? "forgot to punch out" : null]
+                  {[d.lateMin > 0 ? `late ${d.lateMin} min` : null, d.otMin > 0 ? `OT ${hm(d.otMin)}` : null, d.forgotOut || d.out?.source === "AUTO" ? "forgot to punch out: half day docked until fixed" : null]
                     .filter(Boolean)
                     .join(" · ") || where(d.in)}
                 </div>

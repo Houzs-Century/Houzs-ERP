@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 import type { SettlementBatch, SettlementRow } from './settlement-queries';
-import { LINE_STATUS_WORDS, lineStatus, openReportsOf, ordersOf, reportLinesMatrix } from './merchantReconExport';
+import { LINE_STATUS_WORDS, lineStatus, openReportsOf, ordersOf, reportLinesMatrix, statusWordsOf } from './merchantReconExport';
 
 const row = (over: Partial<SettlementRow>): SettlementRow => ({
   id: 1, line_no: 17, txn_date: '2026-11-05', ref: 'R41797', gross_sen: 399000, fee_sen: 4788, net_sen: 394212,
@@ -46,6 +46,24 @@ describe('one line, as the screen reads it', () => {
     expect(LINE_STATUS_WORDS).toEqual({
       done: 'done', matched: 'matched by reference', guess: 'the system’s guess — check it', none: 'no sale in the ERP', choose: 'you choose',
     });
+  });
+});
+
+/* Owner 2026-12-15: a sale put forward from under another bank names that bank, on the screen
+   and in both files. */
+describe('a sale keyed under another bank', () => {
+  const WRONG = { ...SUGGESTED, keyedUnder: 'PBB' };
+
+  test('its status says which bank it was keyed under', () => {
+    expect(statusWordsOf(row({ suggested: [WRONG] }))).toBe('keyed as PBB — check it');
+    expect(statusWordsOf(row({ suggested: [SUGGESTED, WRONG, { ...WRONG, id: 's3' }, { ...WRONG, id: 's4', keyedUnder: 'GHL' }] }))).toBe('keyed as PBB + GHL — check it');
+    expect(openReportsOf([batch({})], [{ rows: [row({ suggested: [WRONG] })] }])[0]!.lines[0]!.status).toBe('keyed as PBB — check it');
+  });
+
+  test('only while it is put forward: an ordinary guess, a listed one and a confirmed line read as before', () => {
+    expect(statusWordsOf(row({ suggested: [SUGGESTED] }))).toBe(LINE_STATUS_WORDS.guess);
+    expect(statusWordsOf(row({ candidates: [WRONG] }))).toBe(LINE_STATUS_WORDS.choose);
+    expect(statusWordsOf(row({ confirmed_at: '2026-11-05T00:00:00Z', linked: [LINKED], suggested: [WRONG] }))).toBe(LINE_STATUS_WORDS.done);
   });
 });
 

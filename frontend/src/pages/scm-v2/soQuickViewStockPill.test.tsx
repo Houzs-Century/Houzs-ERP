@@ -138,3 +138,24 @@ describe("SO quick-view drawer: per-line Stock", () => {
     expect(within(drawer).queryByText("PENDING")).toBeNull();
   });
 });
+
+describe("SO quick-view drawer: what the list may do to the order", () => {
+  it.each([
+    ["a draft is discarded or confirmed", { status: "DRAFT" }, ["Discard draft", "Confirm"]],
+    ["an order still to deliver goes to a delivery order", { has_undelivered: true }, ["Convert to DO Draft", "Transfer to Delivery Order"]],
+    ["a delivered order offers nothing", { has_undelivered: false }, []],
+    ["a cancelled order is reopened", { status: "CANCELLED", reopenable: true }, ["Reopen"]],
+  ])("%s", async (_what, over, offered) => {
+    h.rows = [soRow(over)];
+    const drawer = await openDrawer();
+    expect(within(drawer).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent!.trim()))
+      .toEqual(["Close details", "Open full page", "Edit", "Print", ...offered]);
+  });
+
+  it("a cancel that is final says so, and Reopen is off", async () => {
+    h.rows = [soRow({ status: "CANCELLED", reopenable: false })];
+    const drawer = await openDrawer();
+    expect(within(drawer).getByRole<HTMLButtonElement>("button", { name: "Reopen" }).disabled).toBe(true);
+    expect(within(drawer).getByText(/this cancel is final/)).toBeTruthy();
+  });
+});

@@ -28,6 +28,8 @@ const TAKE = "scm.warehouse.stock_take";
 const DRV = "scm.transportation.drivers";
 
 const PO_VIEW = view("Purchase Orders", PO);
+const OC_GATE: HowtoGate = { kind: "perm", any: ["scm.payment_voucher.post", "scm.order_costs.fill"] };
+const OC_WHO = "Fill order costs (scm.order_costs.fill) or Post payment voucher (scm.payment_voucher.post)";
 const PO_EDIT = edit("Purchase Orders", PO);
 const GRN_VIEW = view("Goods Receipt", GRN);
 const GRN_EDIT = edit("Goods Receipt", GRN);
@@ -118,6 +120,23 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
       act("All categories", "field", "Filters every panel to one product category.", PO_VIEW),
       act("All suppliers", "field", "Filters every panel to one supplier.", PO_VIEW),
       act("Breakdown", "button", "Opens the row-level list behind a figure (the POs or lines that make it up).", PO_VIEW),
+    ],
+    detail: "basic",
+  },
+  {
+    path: "/scm/order-costs",
+    title: "Order costs",
+    purpose: "Order lines that need a real cost typed in: products that cost a % of their selling price, and lines sold or given free with no cost. The supplier's PO price shows beside each line. A typed cost replaces the % or the zero and the line moves to the bottom of its part; Clear puts it back. Purchasers and the roles given Fill order costs type here; a salesperson sees only their own orders; only Finance marks a line No cost needed.",
+    sidebar: `${SB_PROC} > Order costs`,
+    gate: OC_GATE,
+    keywords: ["order costs", "order cost", "line cost", "FOC cost", "订单成本", "填成本", "kos pesanan"],
+    sections: ["Cost % products", "Sold, no cost", "Free, no cost"],
+    tabs: [],
+    actions: [
+      act("Lines", "field", "Switches between the three parts.", OC_WHO),
+      act("Show marked", "toggle", "Lists the lines Finance marked No cost needed.", OC_WHO),
+      act("Clear", "button", "Takes a typed cost off the line; it goes back to its % or to no cost.", OC_WHO, "re-sums the order's cost and margin"),
+      act("No cost needed", "button", "Takes a line with no cost off the list. Finance only.", "Post payment voucher (scm.payment_voucher.post)", "marks the order line; Undo takes the mark back"),
     ],
     detail: "basic",
   },
@@ -860,6 +879,39 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     detail: "basic",
   },
   {
+    path: "/scm/dead-stock",
+    title: "Dead & Extra Stock",
+    purpose: "Unallocated dead and extra stock by category, with DS numbers: give a piece (or a sofa set) a DS number, print its sticker, change its rack, fill its variant or transfer it to the order that wants it. A piece allocated to an order leaves this list.",
+    sidebar: `${SB_WH} > Dead & Extra Stock`,
+    gate: scm(INV),
+    keywords: ["dead stock", "extra stock", "DS number", "呆滞库存", "stok mati"],
+    sections: [],
+    tabs: [],
+    actions: [
+      act("Give DS number", "button", "Gives the piece (a sofa set: the whole set) one DS number.", INV_EDIT, "A same-warehouse relabel stock transfer is posted; stock count unchanged."),
+      act("Print sticker", "button", "Prints the DS sticker(s).", PRINT),
+      act("Change rack", "button", "Moves the ticked DS pieces to another rack.", INV_EDIT),
+    ],
+    detail: "basic",
+  },
+  {
+    path: "/scm/ds/:dsNo",
+    title: "DS number detail",
+    purpose: "One DS number (the page its sticker QR opens): status, warehouse, rack, value, condition, the order it is allocated to, its set and its history.",
+    sidebar: null,
+    gate: scm(INV),
+    keywords: ["DS detail", "DS number"],
+    sections: [],
+    tabs: [],
+    actions: [
+      act("Print sticker", "button", "Prints the DS sticker(s).", PRINT),
+      act("Allocate to SO", "button", "Allocates this free piece to an order line by hand.", INV_EDIT),
+      act("Write off", "button", "Writes the piece off.", INV_EDIT, "A stock adjustment takes the piece out."),
+      act("Return to supplier", "button", "Puts the piece back on its PO for a purchase return.", INV_EDIT),
+    ],
+    detail: "basic",
+  },
+  {
     path: "/scm/stock-takes",
     title: "Stock Takes",
     purpose: "List of stock takes (counts) with status, scope, lines counted and variance; pending ones can be approved or returned inline by a supervisor.",
@@ -1089,7 +1141,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     sections: ["Carriers"],
     tabs: [],
     actions: [
-      act("New 3PL Company", "button", "Registers a carrier.", DRV_EDIT),
+      act("3PL Companies", "button", "Opens the 3PL Companies page, where companies and their logins are set up.", DRV_EDIT),
       act("New Card", "button", "Creates a rate card.", DRV_EDIT),
       act("Create rate card", "button", "Creates the first card for a carrier.", DRV_EDIT),
       act("Edit settings", "button", "Edits the card's charging basis.", DRV_EDIT),
@@ -1208,7 +1260,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     actions: [
       act("Problem reasons", "link", "Opens Delivery to Invoice, where Operation keeps the reasons a driver ticks on pressing Problem.", "Operation and Purchasing edit the reasons (scm.config.write); others see them read-only"),
       act("Count as delivered", "button", "Marks the delivery delivered on the day the driver reported; the order's sales invoice follows.", PROBLEMS, "marks the delivery order delivered and may raise the order's sales invoice"),
-      act("Open service case", "button", "Opens a service case for the report; completing the case counts the delivery delivered.", "Service case create or write permission", "creates a service case"),
+      act("Open service case", "button", "Opens the New Service Case form filled from the report, to check and tick the item; the case exists only after Create Case, and completing it counts the delivery delivered.", "Service case create or write permission", "creates a service case once Create Case is pressed"),
       act("Reschedule", "button", "Cancels the delivery order (reason asked) and marks the report rescheduled; make the new delivery order from the sales order.", PROBLEMS, "cancels the delivery order and returns its stock"),
       act("Mark handled", "button", "Closes a report made after delivery without a service case.", PROBLEMS),
       act("Add photos", "button", "Adds photos to a delivery marked delivered without one, so its order can be invoiced.", "Delivery Orders edit access (scm.sales.delivery)", "uploads photos to the delivery order"),

@@ -24,7 +24,7 @@
 // unanswerable.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   AlertTriangle, ChevronDown, ChevronRight, Lock, LockOpen, RefreshCw,
 } from 'lucide-react';
@@ -32,7 +32,7 @@ import { fmtDate } from '@2990s/shared';
 import {
   lockRangeError, payoutPeriodContaining, unlockRangeError, type CarriedChange,
 } from '@2990s/shared/hr-commission-carry';
-import { useClosePayout, useReopenPayout } from '../../lib/commission-api';
+import { useClosePayout, useReopenPayout, type PayoutPeriod } from '../../lib/commission-api';
 import {
   useCommissionReport, type CommissionReport, type CommissionReportRow,
 } from '../../lib/commission-engine';
@@ -57,7 +57,7 @@ const currentPayoutPeriod = (): { from: string; to: string } =>
 const ownProductsCenti = (r: CommissionReportRow): number =>
   r.carried ? r.personalGoodsCenti - (r.carried.goodsCenti - r.carried.excludedCenti) : r.personalGoodsCenti;
 
-interface Totals {
+export interface CommissionTotals {
   /* revenue — what was sold, by this period's own orders */
   productsCenti: number;
   /** v5 — product sales the percentage is ALSO paid on this period because an
@@ -83,13 +83,26 @@ interface Totals {
   mismatches: number;
 }
 
+/** The period on screen, as the page shows it, for a host page's own controls
+ *  (the ERP's Excel and PDF export, owner 2026-12-15). The POS passes none. */
+export interface CommissionTabView {
+  /** A closed period's stored rows, else today's calculation. */
+  report: CommissionReport;
+  closed: PayoutPeriod | null;
+  /** Per salesperson (staff id): the Service / KPI item / Total columns. */
+  splits: ReadonlyMap<string, RevenueSplit>;
+  totals: CommissionTotals;
+  /** The split is still loading, so its columns are not final yet. */
+  revenueLoading: boolean;
+}
+
 const NO_SALES: SalespersonRevenue = { totalCenti: 0, goodsCenti: 0, goodsKnown: true, orders: 0 };
 
 const sumReport = (
   report: CommissionReport,
   splits: Map<string, RevenueSplit>,
-): Totals => {
-  const t: Totals = {
+): CommissionTotals => {
+  const t: CommissionTotals = {
     productsCenti: 0, carriedCenti: 0, serviceCenti: 0, kpiRevenueCenti: 0, totalRevenueCenti: 0,
     splitComplete: true, totalComplete: true,
     commissionCenti: 0, overrideCenti: 0, kpiEarnedCenti: 0, payoutCenti: 0, people: 0, mismatches: 0,
@@ -119,7 +132,10 @@ const sumReport = (
   return t;
 };
 
-export const CommissionTab = ({ canManage }: { canManage: boolean }) => {
+export const CommissionTab = ({ canManage, toolbar }: {
+  canManage: boolean;
+  toolbar?: (view: CommissionTabView) => ReactNode;
+}) => {
   const [draft, setDraft] = useState(currentPayoutPeriod);
   /* The APPLIED range, not the live fields: the query key is the gate, and a
      multi-table payroll read must not re-run on every keystroke. */
@@ -270,6 +286,11 @@ export const CommissionTab = ({ canManage }: { canManage: boolean }) => {
                 {closed ? `Closed · revision ${closed.revision}` : 'Open · recalculates live'}
               </span>
             </div>
+            {toolbar && (
+              <div className={styles.actions}>
+                {toolbar({ report: data, closed, splits, totals, revenueLoading })}
+              </div>
+            )}
             <p className={styles.cardHint}>
               {closed ? (
                 <>
@@ -602,21 +623,20 @@ const PersonRows = ({
                     <div className={styles.detailItem}>
                       <strong>{d.label}</strong>
                       <span>{d.qty} × {fmtSen(d.bonusCenti)}</span>
-                      {/* A quantity tier lifted the amount for EVERY unit
+                      {/* A quantity tier lifted the amount for EVERY order
                           (owner 2026-11-15) — say which step, and what the
                           base would have been, or "12 × RM 60" cannot be
                           checked against a rule that says RM 40. */}
                       {d.tier && (
                         <span>
-                          more than {d.tier.aboveQty} sold · base {fmtSen(d.tier.baseBonusCenti)}
+                          more than {d.tier.aboveQty} {d.tier.aboveQty === 1 ? 'order' : 'orders'} · base {fmtSen(d.tier.baseBonusCenti)}
                         </span>
                       )}
                       <span className={styles.detailAmount}>{fmtSen(d.lineCenti)}</span>
                     </div>
                     {/* WHICH orders earned it. A line reading "12 × RM 50" is
                         not checkable until you can see the twelve (Loo
-                        2026-08-31). One order can contribute several units, so
-                        these are per-order subtotals, not one row per unit. */}
+                        2026-08-31). */}
                     <ul className={styles.detailOrders}>
                       {d.orders.map((o) => (
                         <li key={o.docNo} className={styles.detailItem}>
@@ -688,7 +708,7 @@ const OrderRows = ({ orders }: { orders: CommissionOrderRow[] }) => {
           <td />
           <td className={styles.num}>
             {o.kpiEarnedCenti === 0 ? '—' : fmtSen(o.kpiEarnedCenti)}
-            {o.kpiUnits > 0 && <span className={styles.tileHint}> · {o.kpiUnits} {o.kpiUnits === 1 ? 'unit' : 'units'}</span>}
+            {o.kpiUnits > 1 && <span className={styles.tileHint}> · {o.kpiUnits} KPI items</span>}
           </td>
           <td className={styles.num}>{fmtSen(o.commissionCenti + o.kpiEarnedCenti)}</td>
         </tr>
@@ -704,7 +724,7 @@ const OrderRows = ({ orders }: { orders: CommissionOrderRow[] }) => {
         <td />
         <td className={styles.num}>
           {totals.kpiEarned === 0 ? '—' : fmtSen(totals.kpiEarned)}
-          {totals.units > 0 && <span className={styles.tileHint}> · {totals.units} {totals.units === 1 ? 'unit' : 'units'}</span>}
+          {totals.units > 1 && <span className={styles.tileHint}> · {totals.units} KPI items</span>}
         </td>
         <td className={styles.num}>{fmtSen(totals.commission + totals.kpiEarned)}</td>
       </tr>
@@ -763,7 +783,7 @@ const CarryCard = ({ carry, report, closed }: {
                 <th>Change</th>
                 <th className={styles.num}>Product sales</th>
                 <th className={styles.num}>KPI upgrade amount</th>
-                <th className={styles.num}>KPI units</th>
+                <th className={styles.num}>KPI count</th>
               </tr>
             </thead>
             <tbody>

@@ -11,6 +11,8 @@ import { recomputeSiPaidForOrder } from './si-order-deposit';
 import { checkPaymentSlipDate } from '../shared/payment-slip-date';
 import { checkPaymentSlip } from '../shared/payment-slip-required';
 import { linkPaymentScan } from './scan-files';
+import { signalBalancePaidBestEffort } from './connect-balance-paid';
+import type { ConnectConfig } from '../../services/connect';
 
 export function deriveAccountSheet(
   method: string,
@@ -66,6 +68,7 @@ export type SoPaymentRowInput = {
      another order, refund and move MIRRORS — carry the ORIGINAL money's date
      and are never keyed, so they skip the window by method, not by this flag. */
   allowOutOfWindowSlipDate?: boolean;
+  connect: ConnectConfig | null;
 };
 
 /** Book an SO payment row through the one posting gate, best-effort — the
@@ -355,6 +358,7 @@ export async function recordSoPaymentRow(
 
       .then(() => recomputeSiPaidForOrder(sb, p.docNo, companyId)),
   ]);
+  await signalBalancePaidBestEffort(sb, p.connect, { docNo: p.docNo, companyId, amountSen: p.amountSen });
 
   return { payment: data as Record<string, unknown>, errorMessage: null };
 }
@@ -452,7 +456,7 @@ export async function mirrorConvertedRowBestEffort(sb: any, row: Record<string, 
       docNo: fromDocNo, paidAt: r.created_at ? mytDateOf(String(r.created_at)) : todayMyt(), method: CONVERTED_METHOD, amountSen: -amountSen,
       convertedToDocNo: toDocNo, mirrorOfPaymentId: id, accountSheet: `Moved to ${toDocNo}`, note: `Moved to ${toDocNo}`, slipKey: null,
       collectedBy: r.collected_by == null ? null : String(r.collected_by), createdBy: r.created_by == null ? null : String(r.created_by),
-      auditSource: 'automation', auditNote: `Money moved to ${toDocNo}`,
+      auditSource: 'automation', auditNote: `Money moved to ${toDocNo}`, connect: null,
     });
     if (out.errorMessage) mirrorLog(`${where}: ${fromDocNo}'s mirror of the move to ${toDocNo} not written —`, out.errorMessage);
   } catch (e) {
@@ -478,7 +482,7 @@ export async function mirrorRefundBestEffort(
     const out = await recordSoPaymentRow(sb, {
       docNo: p.soDocNo, paidAt: p.voucherDate || todayMyt(), method: CONVERTED_METHOD, amountSen: -p.amountSen,
       refundPvId: p.pvId, accountSheet: `Refund ${p.pvNumber}`, note: `Refunded by ${p.pvNumber}`, slipKey: null,
-      createdBy: null, actorName: p.actor, auditSource: 'automation', auditNote: `Refund voucher ${p.pvNumber} posted`,
+      createdBy: null, actorName: p.actor, auditSource: 'automation', auditNote: `Refund voucher ${p.pvNumber} posted`, connect: null,
     });
     if (out.errorMessage) {
       mirrorLog(`refund ${p.pvNumber}: ${p.soDocNo}'s mirror not written —`, out.errorMessage);

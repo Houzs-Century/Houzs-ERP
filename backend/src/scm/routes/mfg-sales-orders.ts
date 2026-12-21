@@ -1,4 +1,6 @@
 
+import { canonJson, lineEditNeedsSweep } from '../lib/so-line-allocation-inputs';
+import { applyDsPieces, loadOrderDsPieces } from '../lib/ds-line-pieces';
 import { resolveSoLineSourceChains } from '../lib/stock-source-chain';
 import { soLineBindingKinds, type BindingKindRow } from '../lib/so-line-binding-kind';
 import { yymmFor } from '../../services/documentRefs';
@@ -38,7 +40,6 @@ import { soStatusAfterProcessingDateChange } from '../lib/so-proceed-status-chan
 import { recordSoTotalChange, snapshotSoTotals } from '../lib/so-total-changes';
 import { liveStatusForProcessingDate, processingDateOnConfirm } from '../shared/so-proceeded-status';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
-import { exemptionExpirySeed } from '../lib/so-exemption-expiry';
 import { soIsMigrated, withSoMigratedReadonly } from '../lib/migrated-so-readonly';
 import { readSoLineFreeze, soLineWriteRefusal, soBuildLineIds, soLineFrozen, SO_FULLY_FROZEN_REFUSAL, SO_LINE_FROZEN_REFUSAL } from '../lib/downstream-lock';
 import { SO_STATUS_RANK, soStatusTransitionError, soDiscardBlocked } from '../lib/so-lifecycle-guards';
@@ -70,6 +71,7 @@ import {
 } from '../shared/so-field-policy';
 import { paymentMayChange, SLIP_DATE_OVERRIDE_NOTE, SO_PAYMENT_AMEND, SO_PAYMENT_BACKDATE } from '../../acc/payment-reconciled';
 import { AMEND_SOURCE, ledgerFieldChange } from '../../acc/payment-corrections';
+import { issueDepositInvoicesOnceLive } from '../../acc/deposit-invoices';
 import { paymentReasonRule } from '../lib/so-payment-reason';
 import { paymentVersionGuard, soCasGrace, soCasGraceOpen } from '../lib/so-cas';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
@@ -114,7 +116,7 @@ import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
 import { loadComboModulesById, loadMasterSofaComboCosts, loadSellingSofaCombos } from '../lib/pos-sofa-combos';
 import { comboCostAsOf, combosStandingOn, planComboCostSpread } from '../lib/sofa-combo-cost-spread';
 import { priceLineEdit } from '../lib/so-line-edit-cost';
-import { isCostPctBp, lineCostAtPctSen, productCostPctBp, unitCostAtPctSen } from '../lib/so-line-cost-pct';
+import { heldLineCostSen, lineCostAtPctSen, productCostPctBp, unitCostAtPctSen } from '../lib/so-line-cost-pct';
 import { openDirectChangeWindow, productChangeWindow } from '../lib/so-product-change-record';
 import { recostSofaSetsAfterWrite, sofaModelOf } from '../lib/so-set-change-cost';
 import { supabaseAuth } from '../middleware/auth';
@@ -140,7 +142,8 @@ import { notifySoAmendmentPurchaserOkNeeded } from '../../services/amendmentNoti
 import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-time';
 import { hasHouzsPerm, canViewAllSales, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
 import { SESSION_ORIGIN_POS } from '../../services/auth';
-import { sharedLiveMrp } from '../lib/live-mrp-memo';
+import { coverageMrp } from '../lib/list-mrp-source';
+import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
 import { SO_FINANCE_KEYS, SO_ITEM_FINANCE_KEYS, stripAuditFinance } from '../lib/finance-keys';
 import { resolveSalesScopeIds, applySoScope, soDocOutOfScope, resolveCallerStaffId } from '../lib/salesScope';
 import { parseDocNos, readSoLinesBatch } from '../lib/so-lines-batch';
@@ -259,7 +262,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry, companyCodeById } from '../lib/
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
 import { soLineDeliveries, computeSoLifecycle, soCurrentDocNo, soLineShippedSources, resyncInventoryForDo, restampDoActualCost } from './delivery-orders-mfg';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
-import { soLineBoundPoNumbers } from '../lib/so-converted-po';
+import { boundSoLineIds, soLineBoundPoNumbers } from '../lib/so-converted-po';
 import { mrpLineCoverage, type MrpResult } from './mrp';
 import type { Env, Variables } from '../env';
 import { getSupabaseService } from '../../db/supabase';
@@ -321,7 +324,7 @@ async function queueAcSoEdit(
 type SoCoverage = { coverage: Map<string, { source: string; po: string | null; eta: string | null }>; mrp: MrpResult | null };
 export async function soCoverage(c: any, sb: unknown, savedAt: string | null = null): Promise<SoCoverage> {
   try {
-    const mrp = await sharedLiveMrp(sb, c.env.DB, activeCompanyId(c), savedAt).result;
+    const mrp = await coverageMrp(sb, c, savedAt, Date.now);
     return { coverage: mrpLineCoverage(mrp), mrp };
   } catch {
     return { coverage: new Map(), mrp: null };
@@ -639,7 +642,7 @@ const HEADER =
   'total_cost_sen, total_revenue_sen, total_margin_sen, margin_pct_basis, line_count, ' +
   'currency, status, remark2, remark3, remark4, note, sales_exemption_expiry, ' +
   'customer_id, customer_po_image_b64, customer_so_no, hub_id, hub_name, ' +
-  'customer_state, customer_country, customer_delivery_date, processing_date, linked_do_doc_no, ' +
+  'customer_state, customer_country, customer_delivery_date, customer_deliver_by_date, processing_date, linked_do_doc_no, ' +
   'ship_to_address, bill_to_address, install_to_address, subtotal_sen, overdue, ' +
   'email, customer_type, salesperson_id, city, postcode, building_type, ' +
   'emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, target_date, ' +
@@ -670,7 +673,7 @@ const ITEM =
   'line_delivery_date, line_delivery_date_overridden, ' +
   'photo_urls, ' +
   'stock_status, ' +
-  'allocated_batch_no, ' +
+  'allocated_batch_no, c2_order_bound, ' +
   'created_at';
 
 
@@ -1305,7 +1308,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
        so_item), so the "Incoming PO" chip names this order's PO, not the PO whose
        FIFO batch its goods happened to ship from (another order's PO on shared
        stock). Same cheap batched link, scoped to the company. */
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as unknown as Array<{ id: string; company_id?: number | null; c2_order_bound: boolean | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
     // Owner 2026-12-02: the document chain behind each line's goods (PO, adjustment, stock take, transfer, return).
@@ -1403,7 +1406,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       (r) => r.item_group as string | null | undefined,
     ),
   );
-  const [remainingMap, deliveriesMap, shippedTraceMap, cov, nonSellingWh, freezeRes] = await Promise.all([
+  const [remainingMap, deliveriesMap, shippedTraceMap, cov, nonSellingWh, freezeRes, dsPiecesMap] = await Promise.all([
     soDeliveredCounts(sb, [docNo]),
     soLineDeliveries(sb, itemRows.map((it) => it.id)),
     soLineShippedSources(sb, itemRows.map((it) => it.id)),
@@ -1412,12 +1415,15 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
     // warehouses may not promise (owner ruling 2026-09-08).
     loadNonSellingWarehouses(sb),
     readSoLineFreeze(sb, docNo),
+    loadOrderDsPieces(sb, activeCompanyId(c) ?? null, itemRows as Array<{ id: string; item_code?: string | null; allocated_batch_no?: string | null; warehouse_id?: string | null }>),
   ]);
   const coverageMap = cov.coverage;
+  const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
   const readyPosMap = await soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, itemRows as Array<{ id: string; item_group?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null }>);
+  applyDsPieces(readyPosMap, dsPiecesMap);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
-    soLineBoundPoNumbers(sb, itemRows.map((it) => it.id), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as unknown as Array<{ id: string; company_id?: number | null; c2_order_bound: boolean | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
@@ -1458,6 +1464,8 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
       shipped_source_pos: shippedPos,
       shipped_source_adj: (shippedTrace?.adjQty ?? 0) > 0,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      ds_pieces: dsPiecesMap.get(it.id) ?? [],
+      transfer_pending: awaitingTransfer.get(it.id) ?? null,
       bound_source_pos: boundPoMap.get(it.id)?.pos ?? [],
       bound_source_po_etas: boundPoMap.get(it.id)?.etas ?? {},
       ...(bindingMap.get(it.id) ?? { binding_kind: null, binding_ref: null }),
@@ -2202,9 +2210,9 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
   }
 
   const fabricRowByCode = await loadFabricsByCodes(
-    sb, items.map((it) => (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null));
+    sb, items.map((it) => (it.variants as { fabricCode?: string } | null)?.fabricCode ?? null), activeCompanyId(c));
   const sellingTiersByFabricId = await loadFabricSellingTiersByIds(
-    sb, items.map((it) => (it.variants as { fabricId?: string } | null)?.fabricId ?? null));
+    sb, items.map((it) => (it.variants as { fabricId?: string } | null)?.fabricId ?? null), activeCompanyId(c));
   const sofaModulePricesMemo = new Map<string, Promise<Record<string, number> | null>>();
   const sofaModuleCostRowsMemo = new Map<string, Promise<SofaModuleCostRowLite[] | null>>();
   const createPosTablet = await isPosTabletCaller(c);
@@ -3005,6 +3013,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     customer_birthday: dateOrNull(body.customerBirthday),
     customer_gender: (body.customerGender as string) ?? null,
     customer_delivery_date: dateOrNull(body.customerDeliveryDate),
+    customer_deliver_by_date: dateOrNull(body.customerDeliverByDate),
     sales_exemption_expiry: dateOrNull(body.customerDeliveryDate),
     /* PR #144 — Commander: "当我已经 create 好了这个 sales order 的时候，
        为什么我点进去 edit processing 的 delivery date 时，怎么没看到呢".
@@ -3905,6 +3914,7 @@ export const patchMfgSalesOrderStatusHandler = async (c: any) => {
       createdBy: c.get('houzsUser')?.id ?? null,
     });
   }
+  await issueDepositInvoicesOnceLive(sb, { companyId: co.companyId, soDocNo: docNo, fromStatus: fromNorm, toStatus });
 
   if (toStatus === 'CANCELLED' && fromNorm !== 'CANCELLED' && fromNorm !== 'DRAFT') {
     try {
@@ -4129,9 +4139,11 @@ async function recomputeDeliveryFeeAttempt(
   sb: any, docNo: string, sourceDocNo: string | null, c: any,
 ): Promise<DeliveryFeeCoreResult | typeof STALE_DERIVATION> {
   const { data: lineRows } = await sb.from('mfg_sales_order_items')
-    .select('id, item_code, item_group, total_sen, unit_price_sen, discount_sen, qty, line_no, variants')
+    /* owner 2026-12-16, the Supabase egress goal. Only the build key is read off `variants` here; whole, the column was
+        11.7 KB of the 58.6 KB a one-line edit pulled (tests/soLineEditEgress.test.ts). */
+    .select('id, item_code, item_group, total_sen, unit_price_sen, discount_sen, qty, line_no, build_key:variants->buildKey')
     .eq('doc_no', docNo).eq('cancelled', false);
-  const lines = (lineRows ?? []) as Array<{ id: string; item_code: string; item_group: string | null; total_sen: number | null; unit_price_sen: number | null; discount_sen: number | null; qty: number | null; line_no: number | null; variants: Record<string, unknown> | null }>;
+  const lines = (lineRows ?? []) as Array<{ id: string; item_code: string; item_group: string | null; total_sen: number | null; unit_price_sen: number | null; discount_sen: number | null; qty: number | null; line_no: number | null; build_key: unknown }>;
   const deliveryLines = lines.filter((l) => isDeliveryFeeServiceCode(l.item_code));
   /* A fee line already on a DO / SI is frozen (owner 2026-09-15): the rebuild would rewrite it, so it does not run. */
   if (deliveryLines.length > 0) { const fr = await readSoLineFreeze(sb, docNo); if (!fr.ok || deliveryLines.some((l) => fr.freeze.unlinked || fr.freeze.frozenLineIds.has(l.id))) return null; }
@@ -4193,7 +4205,7 @@ async function recomputeDeliveryFeeAttempt(
           category: prod?.category ?? l.item_group ?? null,
           modelId: prod?.model_id ?? null,
           sizeCode: prod?.size_code ?? null,
-          buildKey: ((l.variants as { buildKey?: unknown } | null)?.buildKey as string | null) ?? null,
+          buildKey: (l.build_key as string | null) ?? null,
         };
       }),
     );
@@ -4326,6 +4338,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     ['customerSoNo', 'customer_so_no'],
     ['hubId', 'hub_id'], ['hubName', 'hub_name'],
     ['customerDeliveryDate', 'customer_delivery_date'],
+    ['customerDeliverByDate', 'customer_deliver_by_date'],
     ['processingDate', 'processing_date'],
     ['amendDateFromCustomer', 'amend_date_from_customer'],
     ['amendedDeliveryDate', 'amended_delivery_date'],
@@ -4428,10 +4441,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     delete updates[to];
     delete body[from];
   }
-  if ('customer_delivery_date' in updates) {
-    const stored = beforeRecord.status === 'DRAFT' ? null : beforeRecord.sales_exemption_expiry as string | null;
-    const seed = exemptionExpirySeed(stored, updates['customer_delivery_date'] as string | null);
-    if (seed) updates['sales_exemption_expiry'] = seed;
+  if ('customer_delivery_date' in updates && updates['customer_delivery_date']) {
+    updates['sales_exemption_expiry'] = updates['customer_delivery_date'];
   }
 
   const hasHeaderFieldChanges = Object.keys(updates).length > 0;
@@ -5057,15 +5068,23 @@ mfgSalesOrders.patch('/:docNo', patchMfgSalesOrderHeaderHandler);
 
 export async function recomputeTotals(sb: any, docNo: string, c: any) {
   const { data: items, error: itemsErr } = await sb.from('mfg_sales_order_items')
-    .select('id, item_code, item_group, variants, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day, cost_pct_bp')
+    /* owner 2026-12-16, the Supabase egress goal. The set-cost spread reads three members of `variants` — the fabric code and
+        the height pair sofaHeightKey() folds — so only those are asked for, and
+        the object handed on carries exactly them. Whole, this read was 11.7 KB of
+        the 58.6 KB a one-line edit pulled (tests/soLineEditEgress.test.ts). */
+    .select('id, item_code, item_group, fabric_code:variants->fabricCode, depth:variants->depth, seat_height:variants->seatHeight, qty, total_sen, line_cost_sen, line_margin_sen, set_cost_day, cost_pct_bp, cost_typed_sen')
     .eq('doc_no', docNo).eq('cancelled', false);
   if (itemsErr) {
     /* eslint-disable-next-line no-console */
     console.error('[so-recompute] item read failed — header left unchanged:', docNo, itemsErr.message);
     return;
   }
-  type Row = { id: string; item_code: string; item_group: string; variants: Record<string, unknown> | null; qty: number; total_sen: number; line_cost_sen: number; line_margin_sen: number | null; set_cost_day?: string | null; cost_pct_bp?: number | null };
-  const rows = (items ?? []) as Row[];
+  type Row = { id: string; item_code: string; item_group: string; variants: Record<string, unknown> | null; qty: number; total_sen: number; line_cost_sen: number; line_margin_sen: number | null; set_cost_day?: string | null; cost_pct_bp?: number | null; cost_typed_sen?: number | null };
+  type SpecRow = Omit<Row, 'variants'> & { fabric_code: unknown; depth: unknown; seat_height: unknown };
+  const rows: Row[] = ((items ?? []) as SpecRow[]).map(({ fabric_code, depth, seat_height, ...r }) => ({
+    ...r,
+    variants: { fabricCode: fabric_code, depth, seatHeight: seat_height },
+  }));
 
   const ruleTwoSets = new Set(rows.filter((r) => r.set_cost_day).map((r) => sofaModelOf(r.item_code)));
   const sofaRows = rows.filter((r) => (r.item_group ?? '').toLowerCase() === 'sofa' && !ruleTwoSets.has(sofaModelOf(r.item_code)));
@@ -5128,9 +5147,8 @@ export async function recomputeTotals(sb: any, docNo: string, c: any) {
   }
 
   for (const it of rows) {
-    if (!isCostPctBp(it.cost_pct_bp)) continue;
-    const pctLineCost = lineCostAtPctSen(it.total_sen || 0, it.cost_pct_bp);
-    if (Number(it.line_cost_sen) === pctLineCost) continue;
+    const pctLineCost = heldLineCostSen(it);
+    if (pctLineCost === null || Number(it.line_cost_sen) === pctLineCost) continue;
     const { error: pctErr } = await scopeToCompany(
       sb.from('mfg_sales_order_items').update({
         unit_cost_sen: Math.round(pctLineCost / Math.max(1, it.qty || 1)),
@@ -5392,9 +5410,9 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
   const [cachedConfig, productLite, fabricLite, sofaCombosLite, sellingTiersLite, fabricAddonConfigLite, specialAddonsLite, modelOverridesLite, compartmentOverridesLite] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, itemCodeStr, activeCompanyId(c)),
-    loadFabricByCode(sb, variantsObj?.fabricCode ?? null),
+    loadFabricByCode(sb, variantsObj?.fabricCode ?? null, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
-    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null),
+    loadFabricSellingTiers(sb, (variantsObj as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelFabricTierOverrides(sb),
@@ -5874,7 +5892,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeSoItemToDocument(
     sb.from('mfg_sales_order_items')
-      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled'),
+      .select('qty, unit_price_sen, discount_sen, unit_cost_sen, cost_pct_bp, cost_typed_sen, total_sen, item_code, item_group, description, description2, uom, variants, remark, cancelled, warehouse_id, line_delivery_date, line_delivery_date_overridden'),
     docNo,
     itemId,
   ).maybeSingle();
@@ -5948,14 +5966,6 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const patchGroupOf = await skuCategoryResolver(sb, [{ materialKind: 'mfg_product', itemCode: itemCodeAfter }], activeCompanyId(c) ?? null);
   const itemGroupAfter = patchGroupOf({ materialKind: 'mfg_product', itemCode: itemCodeAfter, itemGroup: it.itemGroup }) ?? prev.item_group;
 
-  const canonJson = (o: unknown): string => {
-    if (o == null) return 'null';
-    if (typeof o !== 'object') return JSON.stringify(o);
-    if (Array.isArray(o)) return '[' + o.map(canonJson).join(',') + ']';
-    return '{' + Object.keys(o as Record<string, unknown>).sort()
-      .map((k) => JSON.stringify(k) + ':' + canonJson((o as Record<string, unknown>)[k]))
-      .join(',') + '}';
-  };
   const variantsChanged = it.variants !== undefined
     && canonJson(variantsAfter ?? null) !== canonJson((prev as { variants?: unknown }).variants ?? null);
   const itemCodeChangedOnPatch = it.itemCode !== undefined && String(it.itemCode) !== prev.item_code;
@@ -6006,9 +6016,9 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     const [cfg, prodLite, fabLite, sofaCombosPatch, sellingTiersPatch, fabricAddonConfigPatch, specialAddonsPatch, modelOverridesPatch, compartmentOverridesPatch] = await Promise.all([
       loadMaintenanceConfig(sb, activeCompanyId(c)),
       loadProductByCode(sb, itemCodeAfter, activeCompanyId(c)),
-      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null),
+      loadFabricByCode(sb, variantsAfter?.fabricCode ?? null, activeCompanyId(c)),
       loadSellingSofaCombos(sb, c),
-      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null),
+      loadFabricSellingTiers(sb, (variantsAfter as { fabricId?: string } | null)?.fabricId ?? null, activeCompanyId(c)),
       loadFabricTierAddonConfig(sb, activeCompanyId(c)),
       loadSpecialAddons(sb, activeCompanyId(c)),
       loadModelFabricTierOverrides(sb),
@@ -6080,7 +6090,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   /* The total floor that stood here (Loo 2026-06-11) is GONE — owner ruling,
      relayed 2026-08-18: a POS caller may lower a line. `posTablet` still gates
      the pricing_drift check below, which is a different rule and stays. */
-  const { unitCost, lineCost, costDay, later: laterChange, changeDay, costPctBp } = await priceLineEdit(sb, c, docNo, {
+  const { unitCost, lineCost, costDay, later: laterChange, changeDay, costPctBp, typedWrite } = await priceLineEdit(sb, c, docNo, {
     prev, explicitUnitCostSen: it.unitCostSen !== undefined ? Number(it.unitCostSen) : 0,
     newItemCode: it.itemCode !== undefined ? String(it.itemCode ?? '') : null,
     qty, unit, discount, itemCodeAfter, itemGroupAfter, variantsAfter: variantsAfter ?? null, recomputed: recomputedPatch,
@@ -6090,7 +6100,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const updates: Record<string, unknown> = {
     qty, unit_price_sen: unit, discount_sen: discount, unit_cost_sen: unitCost,
     total_sen: lineTotal, total_inc_sen: lineTotal, balance_sen: lineTotal,
-    line_cost_sen: lineCost, line_margin_sen: lineTotal - lineCost, cost_pct_bp: costPctBp,
+    line_cost_sen: lineCost, line_margin_sen: lineTotal - lineCost, cost_pct_bp: costPctBp, ...typedWrite,
     ...(costDay ? { cost_day: costDay } : {}),
   };
   if (recomputedPatch) {
@@ -6182,7 +6192,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
     catch (e) { console.error('[so-line-cancel] PO slice release failed; the allocation sweep retries it:', itemId, e); } // eslint-disable-line no-console -- the failure is logged for ops; the response already reflects the saved line
   }
   if (costDay) await recostSofaSetsAfterWrite(sb, c, docNo, laterChange, changeDay, [{ id: itemId, item_code: itemCodeAfter, item_group: itemGroupAfter }, { item_code: prev.item_code, item_group: prev.item_group }], true);
-  await reconcileFreeGiftLinesForSo(sb, docNo, c);
+  const giftLinesMoved = await reconcileFreeGiftLinesForSo(sb, docNo, c);
   lap('line-free-gift');
   await rederiveDeliveryFee(sb, docNo, c);
   lap('line-delivery-fee');
@@ -6216,7 +6226,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   }
 
   lap('line-audit');
-  deferAllocationRecompute(c, sb, 'post-line-edit');
+  if (lineEditNeedsSweep(prev as unknown as Record<string, unknown>, updates, giftLinesMoved)) deferAllocationRecompute(c, sb, 'post-line-edit');
 
   await queueAcSoEdit(c, docNo);
   lap('line-ac-queue');
@@ -6423,10 +6433,10 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
   const [cfg, prodLite, fabPrev, fabNext, tiersPrev, tiersNext, addonCfg, specialDefs, modelOverrides, compartmentOverrides] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, prev.item_code, activeCompanyId(c)),
-    loadFabricByCode(sb, (prevVariants.fabricCode as string | undefined) ?? null),
-    loadFabricByCode(sb, (nextVariants.fabricCode as string | undefined) ?? null),
-    loadFabricSellingTiers(sb, (prevVariants.fabricId as string | undefined) ?? null),
-    loadFabricSellingTiers(sb, (nextVariants.fabricId as string | undefined) ?? null),
+    loadFabricByCode(sb, (prevVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+    loadFabricByCode(sb, (nextVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+    loadFabricSellingTiers(sb, (prevVariants.fabricId as string | undefined) ?? null, activeCompanyId(c)),
+    loadFabricSellingTiers(sb, (nextVariants.fabricId as string | undefined) ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelFabricTierOverrides(sb),
@@ -6808,7 +6818,7 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
     unit_cost_sen: newCost,
     line_cost_sen: newLineCost,
     line_margin_sen: newTotal - newLineCost,
-    cost_pct_bp: swapPctBp,
+    cost_pct_bp: swapPctBp, cost_typed_sen: null,
     divan_price_sen: 0,
     leg_price_sen: 0,
     special_order_price_sen: 0,
@@ -6858,8 +6868,8 @@ export async function tbcSwapCommandHandler(c: any, sb: any): Promise<Response> 
       delete v.pwp; delete v.pwpCode; delete v.pwpTriggerLabel;
       const [rp, rfab, rtiers] = await Promise.all([
         loadProductByCode(sb, line.item_code, activeCompanyId(c)),
-        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null),
-        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null),
+        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null, activeCompanyId(c)),
       ]);
       const rec = recomputeFromSnapshot(
         { itemCode: line.item_code, itemGroup: String(line.item_group ?? 'others'), qty: Number(line.qty), unitPriceSen: 0, variants: v as MfgItemForRecompute['variants'] },
@@ -7035,9 +7045,9 @@ async function planSofaRewardRevert(
   const [cfg, prodLite, fabLite, combos, sellingTiers, addonCfg, specialDefs, modulePrices, modelOverridesLead, compartmentOverridesLead] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadProductByCode(sb, lead.item_code, activeCompanyId(c)),
-    loadFabricByCode(sb, (leadV.fabricCode as string | undefined) ?? null),
+    loadFabricByCode(sb, (leadV.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
-    loadFabricSellingTiers(sb, (leadV.fabricId as string | undefined) ?? null),
+    loadFabricSellingTiers(sb, (leadV.fabricId as string | undefined) ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelSofaModulePrices(sb, splitSofaCode(lead.item_code).baseModel, depth, activeCompanyId(c)),
@@ -7186,9 +7196,9 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
   const depth = String((newVariants as { depth?: unknown; seatHeight?: unknown }).depth ?? (newVariants as { seatHeight?: unknown }).seatHeight ?? '24');
   const [cfg, fabLite, combos, sellingTiers, fabricAddonCfg, specialDefs, modulePrices, moduleCostRows, modelOverridesSwap, compartmentOverridesSwap] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
-    loadFabricByCode(sb, (newVariants.fabricCode as string | undefined) ?? null),
+    loadFabricByCode(sb, (newVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
-    loadFabricSellingTiers(sb, (newVariants.fabricId as string | undefined) ?? null),
+    loadFabricSellingTiers(sb, (newVariants.fabricId as string | undefined) ?? null, activeCompanyId(c)),
     loadFabricTierAddonConfig(sb, activeCompanyId(c)),
     loadSpecialAddons(sb, activeCompanyId(c)),
     loadModelSofaModulePrices(sb, prodLite.base_model, depth, activeCompanyId(c)),
@@ -7537,8 +7547,8 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
       delete v.pwp; delete v.pwpCode; delete v.pwpTriggerLabel;
       const [rp, rfab, rtiers] = await Promise.all([
         loadProductByCode(sb, line.item_code, activeCompanyId(c)),
-        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null),
-        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null),
+        loadFabricByCode(sb, (v.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
+        loadFabricSellingTiers(sb, (v.fabricId as string | undefined) ?? null, activeCompanyId(c)),
       ]);
       const rec = recomputeFromSnapshot(
         { itemCode: line.item_code, itemGroup: String(line.item_group ?? 'others'), qty: Number(line.qty), unitPriceSen: 0, variants: v as MfgItemForRecompute['variants'] },
@@ -7928,7 +7938,7 @@ mfgSalesOrders.delete('/:docNo/items/:itemId/photos/:photoKey', async (c) => {
 registerPaymentsListRoutes(mfgSalesOrders);
 
 const paymentCreateSchema = z.object({
-  paidAt:             z.string().min(1),
+  paidAt:             z.preprocess((v) => v || undefined, z.string().min(1).optional()),
   method:             z.enum([...PAYMENT_METHOD_CODES, 'converted']), // + money moved from a cancelled order (docs/bugs/0927)
   convertedFromDocNo: z.string().trim().min(1).optional().nullable(),
   merchantProvider:   z.string().trim().min(1).optional().nullable(),
@@ -8034,10 +8044,13 @@ export const postSoPaymentHandler = async (c: any) => {
     if (!g.ok) return c.json({ error: g.error, message: g.message }, g.status);
     plan = g.plan;
   }
+  const paidAt = plan ? plan.paidAt : p.paidAt;
+  if (!paidAt) return c.json({ error: 'invalid_body', issues: [{ path: ['paidAt'], message: 'Required' }] }, 400);
   writesFromHere(c);
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
+    connect: c.env,
     docNo,
-    paidAt:            plan ? plan.paidAt : p.paidAt,
+    paidAt,
     method:            p.method,
     ...(plan ? { convertedFromDocNo: plan.fromDocNo } : {}),
     merchantProvider:  p.merchantProvider,

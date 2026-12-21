@@ -11,7 +11,9 @@ import { loadDrops } from '../lib/lorry-drops';
 import { daysInRange, kmForDay, KM_MAX_DAYS } from '../lib/lorry-km-range';
 import { mapBounded } from '../lib/concurrency';
 import { paginateAll } from '../lib/paginate-all';
-import { roadTrack, type ChunkCache, type Point } from '../lib/gps-road-track';
+import { roadTrack } from '../lib/gps-road-track';
+import { edgeChunkCache } from '../lib/gps-road-cache';
+import { stopsFromFixes, type LorryStop } from '../../../../shared/src/vendor/scm/lib/gps-stops';
 
 export const lorries = new Hono<{ Bindings: Env; Variables: Variables }>();
 lorries.use('*', supabaseAuth);
@@ -316,24 +318,37 @@ export async function latestFixPerLorry(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- scm-scoped supabase-js client
   sb: any,
   since: string,
-): Promise<{ data: LatestFix[]; error: string | null; truncated: boolean }> {
-  const { data, error, truncated } = await paginateAll<LatestFix>((f, t) => sb.from('lorry_positions')
-    .select('lorry_id, lat, lng, speed_kmh, heading, ignition, street, recorded_at, received_at')
-    .gte('recorded_at', since)
-    .order('recorded_at', { ascending: false }).order('id')
-    .range(f, t));
+  stopsFrom: string,
+): Promise<{ data: Array<LatestFix & { stops: LorryStop[] }>; error: string | null; truncated: boolean }> {
+  const { data: latest, error } = await sb.rpc('lorry_latest_fixes', { p_since: since });
   if (error) return { data: [], error: error.message, truncated: false };
-  const latest = new Map<string, LatestFix>();
-  for (const r of data ?? []) if (!latest.has(r.lorry_id)) latest.set(r.lorry_id, r);
-  return { data: [...latest.values()], error: null, truncated };
+  const today = await paginateAll<LatestFix>((f, t) => sb.from('lorry_positions')
+    .select('lorry_id, lat, lng, speed_kmh, heading, ignition, street, recorded_at, received_at')
+    .gte('recorded_at', stopsFrom)
+    .order('recorded_at', { ascending: true }).order('id')
+    .range(f, t));
+  if (today.error) return { data: [], error: today.error.message, truncated: false };
+  const fromStopsOn = new Map<string, LatestFix[]>();
+  for (const r of today.data ?? []) {
+    const list = fromStopsOn.get(r.lorry_id);
+    if (list) list.push(r);
+    else fromStopsOn.set(r.lorry_id, [r]);
+  }
+  // shortcut: a lorry fed by two trackers is not cut to one (oneTracker needs device_id, more egress); add it if stops fragment.
+  return {
+    data: ((latest ?? []) as LatestFix[]).map((r) => ({ ...r, stops: stopsFromFixes(fromStopsOn.get(r.lorry_id) ?? []) })),
+    error: null,
+    truncated: today.truncated,
+  };
 }
 
 lorries.get('/positions/latest', async (c) => {
   const sb = c.get('supabase');
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const { data: fixes, error, truncated } = await latestFixPerLorry(sb, since);
+  const today = myDayWindow(new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10))!;
+  const { data: fixes, error, truncated } = await latestFixPerLorry(sb, since, today.from);
   if (error) return c.json({ error: 'load_failed', reason: error }, 500);
-  if (truncated) return c.json({ error: 'too_many_fixes', reason: 'More GPS fixes in 24 hours than one read can take; the map would miss lorries.' }, 500);
+  if (truncated) return c.json({ error: 'too_many_fixes', reason: 'More GPS fixes today than one read can take; the map would miss stops.' }, 500);
   const latest = new Map(fixes.map((r) => [r.lorry_id, r]));
   if (!latest.size) return c.json({ positions: [] });
   const { data: plates, error: pErr } = await sb.from('lorries').select('id, plate').in('id', [...latest.keys()]);
@@ -413,28 +428,6 @@ lorries.get('/:id/track', async (c) => {
 // The same day's fixes drawn along the roads (owner 2026-11-10), for the live map and
 // the lorry page. Each chunk's road is kept in the edge cache by its own points, so the
 // 5-min poll asks Google only for a chunk it has not seen. Unified fleet like /:id/track.
-const ROAD_CACHE_DAYS = 30;
-function edgeChunkCache(origin: string): ChunkCache {
-  const url = (key: string) => `${origin}/__gps-road-cache/v1?${encodeURIComponent(key)}`;
-  return {
-    async get(key) {
-      try {
-        const hit = await caches.default.match(url(key));
-        return hit ? ((await hit.json()) as Point[] | null) : undefined;
-      } catch {
-        return undefined;
-      }
-    },
-    async put(key, road) {
-      try {
-        await caches.default.put(url(key), new Response(JSON.stringify(road), {
-          headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ROAD_CACHE_DAYS * 86_400}` },
-        }));
-      } catch { }
-    },
-  };
-}
-
 lorries.get('/:id/track/road', async (c) => {
   // company-scope: UNIFIED FLEET — one shared fleet across all companies (lorries.ts:132), same as /:id/track.
   const date = c.req.query('date') ?? new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);

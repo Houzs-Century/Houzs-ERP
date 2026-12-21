@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { metresFromAddress, minutesOnSite, stopsFromFixes } from "./drop-facts";
+import { metresFromAddress, minutesOnSite } from "./drop-facts";
+import { stopsFromFixes } from "../../../../shared/src/vendor/scm/lib/gps-stops";
 
 const fix = (lat: number, min: number) => ({ lat, lng: 101.6, recorded_at: new Date(Date.UTC(2026, 10, 20, 2, min)).toISOString() });
 

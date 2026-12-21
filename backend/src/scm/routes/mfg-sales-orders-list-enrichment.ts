@@ -1,5 +1,6 @@
 
 import { Hono } from 'hono';
+import { applyDsPieces, loadOrderDsPieces } from '../lib/ds-line-pieces';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
@@ -7,6 +8,7 @@ import { resolveSalesScopeIds, applySoScope, soDocOutOfScope } from '../lib/sale
 import { canViewAllSales } from '../lib/houzs-perms';
 import { mrpLineCoverage } from './mrp';
 import { resolveListMrp, wantsListMrpRefresh } from '../lib/list-mrp-source';
+import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
 import { eager } from '../lib/concurrency';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
 import { soLineBindingKinds } from '../lib/so-line-binding-kind';
@@ -190,7 +192,7 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
   const docNo = c.req.param('docNo');
   const [h, i, nonSellingWh] = await Promise.all([
     scopeToCompany(sb.from('mfg_sales_orders').select('doc_no, salesperson_id, access_staff_ids, processing_date, open_to_all, updated_at').eq('doc_no', docNo), c).maybeSingle(),
-    sb.from('mfg_sales_order_items').select('id, item_group, item_code, qty, stock_status, allocated_batch_no, warehouse_id').eq('doc_no', docNo)
+    sb.from('mfg_sales_order_items').select('id, item_group, item_code, qty, stock_status, allocated_batch_no, warehouse_id, c2_order_bound').eq('doc_no', docNo)
       .order('line_no', { ascending: true, nullsFirst: false })
       .order('created_at'),
     /* Display / showroom / service warehouses (owner ruling 2026-09-08). THIS
@@ -207,7 +209,7 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
       return c.json({ error: 'not_found' }, 404);
     }
   }
-  const lineRows = (i.data ?? []) as Array<{ id: string; item_group?: string | null; item_code?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null; warehouse_id?: string | null }>;
+  const lineRows = (i.data ?? []) as Array<{ id: string; item_group?: string | null; item_code?: string | null; qty?: number | null; stock_status?: string | null; allocated_batch_no?: string | null; warehouse_id?: string | null; c2_order_bound: boolean | null }>;
   /* Coverage from the SAME allocation engine the MRP page uses (Wei Siang
      2026-05-31): stock first → earliest-ETA outstanding PO → shortage. The MRP
      allocation is GLOBAL by design and cannot be narrowed to one order; a failed
@@ -216,12 +218,16 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
      the PO(s) it WILL draw from — sofa via its stored allocated_batch_no, non-sofa
      by projecting the engine's own FIFO consumption order over the bucket's open
      lots. Read-time derivation, no writes. */
+  const dsPiecesProm = loadOrderDsPieces(sb, activeCompanyId(c) ?? null, lineRows);
   const cov = await soCoverage(c, sb, (h.data as { updated_at?: string | null }).updated_at ?? null);
   const coverageMap = cov.coverage;
-  const [readyPosMap, bindingMap] = await Promise.all([
+  const awaitingTransfer = linesAwaitingTransfer(cov.mrp, await loadTransfersInTransit(c));
+  const [readyPosMap, bindingMap, dsPiecesMap] = await Promise.all([
     soLineReadySourcePos(sb, activeCompanyId(c) ?? null, cov.mrp, lineRows),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, lineRows),
+    dsPiecesProm,
   ]);
+  applyDsPieces(readyPosMap, dsPiecesMap);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
   const coverage = lineRows.map((it) => {
     const lineCov = coverageMap.get(it.id);
@@ -258,6 +264,8 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
       coverage_po: covered ? lineCov.po ?? null : null,
       coverage_eta: covered ? lineCov.eta ?? null : null,
       ready_source_pos: readyPosMap.get(it.id) ?? [],
+      ds_pieces: dsPiecesMap.get(it.id) ?? [],
+      transfer_pending: awaitingTransfer.get(it.id) ?? null,
       ...(bindingMap.get(it.id) ?? { binding_kind: null, binding_ref: null }),
     };
   });

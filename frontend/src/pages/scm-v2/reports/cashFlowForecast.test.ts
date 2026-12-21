@@ -20,7 +20,7 @@ const forecast = (o: Partial<CashFlowForecast> = {}): CashFlowForecast => ({
   ],
   measured: { from: '2026-08-01', to: '2026-10-31' },
   receiptMix: [{ kind: 'DEP', months: 0, pct: 100 }],
-  flagged: [], nonCash: [], docs: null, tf: null,
+  flagged: [], nonCash: [], docs: null, tf: null, books: null,
   ...o,
 });
 const docs = (o: Partial<NonNullable<CashFlowForecast['docs']>> = {}): NonNullable<CashFlowForecast['docs']> => ({
@@ -118,6 +118,14 @@ describe('the Orders & bills column beside them', () => {
     expect(note).toContain('Due after the last month shown: 3 bills, RM 12.34.');
     expect(note).toContain('Bills timed a month later for want of a payment term (1): Beta Supplies.');
     expect(forecastNote(forecast({ docs: docs() }))).not.toContain('in no month');
+  });
+
+  it('what the books add is said: the bills owed on the 1st, last month’s payroll, the instalments where nothing is keyed (owner 2026-12-18)', () => {
+    const note = forecastNote(forecast({ books: { asAt: '2026-11-01', bills: 3, billSen: 1_500_00, payrollMonth: '2026-10', payrollSen: 900_00, instalments: 2, instalmentSen: 250_00 } }));
+    expect(note).toContain('From the books: the supplier bills owed when Nov 2026 began (3, RM 1,500.00), each on its planned day, else its due date, else its payment term, one already past that in Nov 2026 on its own row, a month\'s other costs less the bills already counted on the same account; Oct 2026\'s payroll (RM 900.00) in Nov 2026.');
+    expect(note).toContain('Loan, hire-purchase and tax instalments (2 accounts, RM 250.00 a month): a third of what the bank paid from Aug 2026 to Oct 2026, in every month Capex & financing keys nothing for them.');
+    expect(forecastNote(forecast({ books: { asAt: '2026-11-01', bills: 0, billSen: 0, payrollMonth: '2026-10', payrollSen: 0, instalments: 0, instalmentSen: 0 } }))).not.toContain('instalments (');
+    expect(forecastNote(forecast())).not.toContain('From the books');
   });
 
   it('the trade-finance plan is said: what is owed, the tenor and rate, the suppliers it pays, the interest line left out', () => {

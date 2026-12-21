@@ -321,6 +321,13 @@ describe('a payment whose money Houzs holds', () => {
     expect(none.ok && none.marked.map((m) => [m.id, m.chargeKnown])).toEqual([['c1', false]]);
   });
 
+  test('a swipe already given to a company with no books here is not this one\'s (owner 2026-12-21)', async () => {
+    const { sb, db } = harness();
+    db.acc_settlement_rows!.find((r) => r.id === 31)!.sold_by_account_code = '350-0010';
+    const got = await mark(sb, ['c1']);
+    expect(got.ok && got.marked.map((m) => [m.id, m.chargeKnown])).toEqual([['c1', false]]);
+  });
+
   test("a line whose reference is another payment's approval code is never taken by a payment without it", async () => {
     const { sb, db } = harness();
     const c4 = receipt('c4', '2990-JE-2610-9006', '2026-10-30', '326-0000', 300000);

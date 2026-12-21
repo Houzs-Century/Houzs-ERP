@@ -1,11 +1,13 @@
 /* The Forecast P&L's Performance view by department (owner 2026-12-11). Pinned, made-up
    figures: the choices are All departments then each department with anything in any month,
    in the columns' order (the no-department column the server always sends left out when
-   empty); one department's month is its own part, a month it has nothing in is all zero; with
-   no departments read the company stands alone. The page is ForecastPnl.test.tsx. */
+   empty); one department's month is its own part, a month it has nothing in is all zero.
+   Typed over (owner 2026-12-15): what a box shows at rest, what leaving it saves, and which
+   departments the change is for. The pages are ForecastPnl.test.tsx and
+   ForecastPerformance.test.tsx; the arithmetic is backend/tests/forecastTyped.test.ts. */
 import { describe, expect, test } from 'vitest';
 import type { FairMonth, ForecastAccount, ForecastDepartments } from '../../vendor/shared/forecast-pnl';
-import { ALL_DEPARTMENTS, departmentChoices, departmentMonths, viewOf } from './forecastPerformanceView';
+import { ALL_DEPARTMENTS, boxText, departmentChoices, departmentMonths, typedCell, typingOf, viewOf, type ShownFigure } from './forecastPerformanceView';
 
 const ACCOUNTS: ForecastAccount[] = [
   { code: '900-S001', name: 'SALARY', section: 'EXPENSES', type: 'x' },
@@ -20,11 +22,12 @@ const DEPTS: ForecastDepartments = {
   homes: { '900-S001': 'ga' },
   figures: [],
   between: [],
+  salesShares: {},
 };
 const FAIRS: FairMonth[] = [{ month: '2026-12', events: 1, estimated: 0, amounts: { sales: 1_000_000 } }];
 
 describe('the departments of the Performance view', () => {
-  const months = departmentMonths(['2026-12', '2027-01'], { '2027-01': { '900-S001': { amtSen: 50_000 } } }, {}, ACCOUNTS, FAIRS, new Set(), DEPTS);
+  const months = departmentMonths(['2026-12', '2027-01'], { '2027-01': { '900-S001': { amtSen: 50_000 } } }, {}, {}, ACCOUNTS, FAIRS, new Set(), DEPTS, {});
 
   test('All departments, then each department with anything in any month, in the columns’ order', () => {
     expect(departmentChoices(Object.values(months))).toEqual([
@@ -57,10 +60,69 @@ describe('the departments of the Performance view', () => {
     expect(v.totals.netProfitSen).toBe(0);
   });
 
-  test('no departments read: the company alone, no choice but All departments', () => {
-    const alone = departmentMonths(['2026-12'], {}, {}, ACCOUNTS, FAIRS, new Set(), null);
-    expect(alone['2026-12']!.departments).toEqual([]);
-    expect(alone['2026-12']!.total.lines).toEqual([]);
-    expect(departmentChoices(Object.values(alone))).toEqual([{ value: ALL_DEPARTMENTS, label: 'All departments' }]);
+  test('a department typed for is offered, at zero too', () => {
+    const typed = departmentMonths(['2027-01'], {}, {}, {}, ACCOUNTS, [], new Set(), DEPTS, { '2027-01': { 'acc:900-S001': { ga: { amtSen: 0 } } } });
+    expect(departmentChoices(Object.values(typed)).map((c) => c.value)).toEqual([ALL_DEPARTMENTS, 'operation', 'ga']);
+    expect(viewOf(typed['2027-01']!, 'ga').lines.map((l) => [l.code, l.amountSen, l.typed])).toEqual([['900-S001', 0, 'amount']]);
+  });
+});
+
+describe('a box', () => {
+  const at = (amountSen: number, typed: ShownFigure['typed'] = null, bp: number | null = null): ShownFigure => ({ amountSen, typed, bp, systemSen: 0 });
+
+  test('at rest: the amount, or its % of the sales to one decimal, a typed % as typed; empty with no figure, zero where zero was typed', () => {
+    expect([boxText('amount', at(1_234_500), 10_000_000), boxText('percent', at(1_234_500), 10_000_000)]).toEqual(['12,345.00', '12.3%']);
+    expect([boxText('amount', at(-5_000), 100_000), boxText('percent', at(-5_000), 100_000)]).toEqual(['(50.00)', '(5.0%)']);
+    expect([4500, 1234, 1230, 12.5, 0, -50].map((bp) => boxText('percent', at(1, 'percent', bp), 100))).toEqual(['45.0%', '12.34%', '12.3%', '0.13%', '0.0%', '(0.5%)']);
+    expect(boxText('percent', at(5_000, 'mixed', 4567), 10_000)).toBe('50.0%');
+    expect([boxText('amount', undefined, 100), boxText('percent', at(0), 100), boxText('amount', at(0, 'amount'), 100), boxText('percent', at(5), 0)]).toEqual(['', '', '0.00', '']);
+  });
+
+  test('left: the amount or the % typed', () => {
+    const rm = (text: string) => typedCell('amount', text, '1,980.00', at(198_000), false);
+    expect(['2080', '2,080.50', ' 2 080.5 ', '0', '-0', '-50', '(1,234.00)'].map(rm)).toEqual([
+      { amtSen: 208_000 }, { amtSen: 208_050 }, { amtSen: 208_050 }, { amtSen: 0 }, { amtSen: 0 }, { amtSen: -5_000 }, { amtSen: -123_400 },
+    ]);
+    const pct = (text: string) => typedCell('percent', text, '12.3%', at(198_000), false);
+    expect(['45', '45%', '12.34', '0', '-1.5 %'].map(pct)).toEqual([{ bp: 4500 }, { bp: 4500 }, { bp: 1234 }, { bp: 0 }, { bp: -150 }]);
+  });
+
+  test('a % typed in the RM box is a %, never that many ringgit; the sales take no %', () => {
+    expect(typedCell('amount', '45%', '1,980.00', at(198_000), false)).toEqual({ bp: 4500 });
+    expect(typedCell('amount', '(1.5 %)', '1,980.00', at(198_000), false)).toEqual({ bp: -150 });
+    expect(typedCell('amount', '45%', '1,980.00', at(198_000, 'percent', 4500), false)).toBeUndefined();
+    expect(typedCell('amount', '45%', '1,980.00', at(198_000), true)).toBe('bad');
+    expect(typedCell('amount', '5%5', '1,980.00', at(198_000), false)).toBe('bad');
+  });
+
+  test('left as it was, or the same figure typed again: nothing; the same number on a figure nobody typed is typed', () => {
+    expect(typedCell('amount', '1,980.00', '1,980.00', at(198_000), false)).toBeUndefined();
+    expect(typedCell('amount', '1980', '1,980.00', at(198_000, 'amount', 10), false)).toBeUndefined();
+    expect(typedCell('percent', '45', '45.0%', at(198_000, 'percent', 4500), false)).toBeUndefined();
+    expect(typedCell('amount', '1980', '1,980.00', at(198_000), false)).toEqual({ amtSen: 198_000 });
+    expect(typedCell('amount', '1980', '1,980.00', at(198_000, 'percent', 4500), false)).toEqual({ amtSen: 198_000 });
+  });
+
+  test('emptied: the typed figure off, nothing where none was typed', () => {
+    expect(typedCell('amount', ' ', '1,980.00', at(198_000, 'percent', 4500), false)).toBeNull();
+    expect(typedCell('percent', '%', '45.0%', at(198_000, 'amount', 4500), false)).toBeNull();
+    expect(typedCell('amount', '', '1,980.00', at(198_000), false)).toBeUndefined();
+  });
+
+  test('no number: bad, and below zero on an income line too', () => {
+    for (const text of ['abc', '1.2.3', '12.345', '1e5', '--5', '5-', '12345678901', '=5']) expect(typedCell('amount', text, '', at(0), false), text).toBe('bad');
+    for (const text of ['abc', '12.345', '12345']) expect(typedCell('percent', text, '', at(0), false), text).toBe('bad');
+    expect(typedCell('amount', '-5', '', at(0), true)).toBe('bad');
+    expect(typedCell('amount', '5', '', at(0), true)).toEqual({ amtSen: 500 });
+  });
+
+  test("the change: a department's own; on All departments every department's share, and any other typed figure of the line off", () => {
+    const typed = { '2027-01': { 'acc:900-W001': { ga: { amtSen: 5 }, operation: { bp: 1 } } } };
+    const change = (dept: string, cell: Parameters<typeof typingOf>[5]) => typingOf(DEPTS, typed, dept, '2027-01', 'acc:900-W001', cell).cells;
+    expect(change('ga', { bp: 100 })).toEqual({ ga: { bp: 100 } });
+    expect(change('ga', null)).toEqual({ ga: null });
+    expect(change(ALL_DEPARTMENTS, { amtSen: 900 })).toEqual({ ga: null, operation: { amtSen: 900 } });
+    expect(change(ALL_DEPARTMENTS, null)).toEqual({ ga: null, operation: null });
+    expect(typingOf(DEPTS, {}, ALL_DEPARTMENTS, '2027-02', 'acc:900-S001', { amtSen: 1 })).toEqual({ month: '2027-02', line: 'acc:900-S001', cells: { ga: { amtSen: 1 } } });
   });
 });

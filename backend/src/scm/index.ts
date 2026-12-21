@@ -14,6 +14,7 @@ import { salesAnalysis } from "./routes/sales-analysis";
 import { pwpRules } from "./routes/pwp-rules";
 import { pwpCodes } from "./routes/pwp-codes";
 import { specialAddons } from "./routes/special-addons";
+import { upgradePrices } from "./routes/upgrade-prices";
 import { fabricLibrary } from "./routes/fabric-library";
 import { mfgProducts } from "./routes/mfg-products";
 import { productModels } from "./routes/product-models";
@@ -56,6 +57,7 @@ import { paymentRequests } from "./routes/payment-requests";
 import { productRequests } from "./routes/product-requests";
 import { receipts } from "./routes/receipts";
 import { entityAuditLog } from "./routes/entity-audit-log";
+import { FINANCE_AUDIT_ENTITY_TYPES } from "./lib/entity-audit";
 import { changeLog } from "./routes/change-log";
 import { autocountOutbox } from "./routes/autocount-outbox";
 import { venturePortalFeed } from "./routes/venture-portal-feed";
@@ -68,6 +70,7 @@ import { mfgSoVpBrand } from "./routes/mfg-so-vp-brand";
 import { soAmendmentLanePreview } from "./routes/so-amendment-lane-preview";
 import { soAmendments } from "./routes/so-amendments";
 import { soHandover } from "./routes/so-handover";
+import { orderCosts } from "./routes/order-costs";
 import { poAmendments } from "./routes/po-amendments";
 import { stateWarehouseMappings } from "./routes/state-warehouse-mappings";
 import { deliveryOrdersMfg } from "./routes/delivery-orders-mfg";
@@ -98,6 +101,9 @@ import { inventoryAdjustments } from "./routes/inventory-adjustments";
 import { loadingList } from "./routes/loading-list";
 import { warehouse } from "./routes/warehouse";
 import { stockTransfers } from "./routes/stock-transfers";
+import { deadStock, dsTransferProbe } from "./routes/dead-stock";
+import { canAcknowledgeTransfer } from "./lib/transfer-acknowledge";
+import { canArrangeTransferDelivery } from "./lib/transfer-delivery-need";
 import { stockTakes } from "./routes/stock-takes";
 import { accounting } from "./routes/accounting";
 import { mrp } from "./routes/mrp";
@@ -133,6 +139,7 @@ import { deliveryPlanning } from "./routes/delivery-planning";
 import { crewStopPhotos } from "./routes/crew-stop-photos";
 import { deliveryJobProgress } from "./routes/delivery-job-progress";
 import { doDeliveryIssues, soDeliveryIssues, jobDeliveryIssues, lastMileDeliveryIssues } from "./routes/delivery-issues";
+import { soLiveLorries } from "./routes/so-live-lorries";
 import { deliveryPlanningRegions } from "./routes/delivery-planning-regions";
 import { deliveryPlanningRowMarks } from "./routes/delivery-planning-row-marks";
 import { deliveryRemarks } from "./routes/delivery-remarks";
@@ -141,6 +148,7 @@ import { deliveryResidenceRules } from "./routes/delivery-residence-rules";
 import { deliveryAmendReasons } from "./routes/delivery-amend-reasons";
 import { deliveryProblems } from "./routes/delivery-problems";
 import { threeplCompanies } from "./routes/threepl-companies";
+import { threeplLogins } from "./routes/threepl-logins";
 import { savedLocations } from "./routes/saved-locations";
 import { deliveryZones } from "./routes/delivery-zones";
 import { deliveryRateCards } from "./routes/delivery-rate-cards";
@@ -148,6 +156,7 @@ import { deliveryPlaces } from "./routes/delivery-places";
 import { threeplDoCharges } from "./routes/threepl-do-charges";
 import { driverLeave } from "./routes/driver-leave";
 import { trips } from "./routes/trips";
+import { fleetDaySummary } from "./routes/fleet-day-summary";
 import { tripScanToken } from "./routes/trip-scan-token";
 import { dpOrders } from "./routes/dp-orders";
 import { deliveryMessages } from "./routes/delivery-messages";
@@ -235,6 +244,8 @@ scm.use("/pwp-codes/*", scmAreaGuard("scm.sales.orders", { writeLevel: "view" })
 scm.route("/pwp-codes", pwpCodes);
 scm.use("/special-addons/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
 scm.route("/special-addons", specialAddons);
+scm.use("/upgrade-prices/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
+scm.route("/upgrade-prices", upgradePrices);
 scm.use("/fabric-library/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
 scm.route("/fabric-library", fabricLibrary);
 scm.use("/mfg-products/*", scmAreaGuard("scm.procurement.products", { openRead: true }));
@@ -359,12 +370,17 @@ scm.route("/mfg-sales-orders", mfgSoVpBrand);
 // is matched before its `/:docNo/amendments`. routes/so-amendment-lane-preview.ts.
 scm.route("/mfg-sales-orders", soAmendmentLanePreview);
 scm.route("/mfg-sales-orders", soDeliveryIssues);
+scm.route("/mfg-sales-orders", soLiveLorries);
 scm.route("/mfg-sales-orders", mfgSalesOrders);
 scm.use("/so-amendments/*", scmAreaGuard("scm.sales.orders"));
 scm.use("/so-amendments/*", migratedSoAmendmentReadonly());
 scm.route("/so-amendments", soAmendments);
 scm.use("/so-handover/*", scmAreaGuard("scm.sales.orders"));
 scm.route("/so-handover", soHandover);
+// Order costs (owner 2026-12-18): purchasing and the roles ticked Fill order costs, salespeople among them, type
+// the real cost of an order line; the handlers check the key and narrow a salesperson to their own orders.
+scm.use("/order-costs/*", scmAreaGuard("scm.sales.orders", { writeLevel: "view" }));
+scm.route("/order-costs", orderCosts);
 scm.route("/cancel-requests", cancelRequestsInbox);
 scm.use("/payment-backdate-requests/*", scmAreaGuard("scm.sales.orders"));
 scm.route("/payment-backdate-requests", paymentBackdateInbox);
@@ -457,8 +473,22 @@ scm.route("/warehouse", warehouse);
 // routes/loading-list.ts). Read-only router — no writes to gate.
 scm.use("/loading-list/*", scmAreaGuard("scm.warehouse.inventory"));
 scm.route("/loading-list", loadingList);
-scm.use("/stock-transfers/*", scmAreaGuard("scm.warehouse.transfers"));
+scm.use("/stock-transfers/*", scmAreaGuard("scm.warehouse.transfers", {
+  readBypass: (u) => canAcknowledgeTransfer(u) || canArrangeTransferDelivery(u),
+  writeBypass: (c) =>
+    c.req.method === "POST" && (
+      (c.req.path.endsWith("/acknowledge") &&
+        canAcknowledgeTransfer(c.get("user") as unknown as Parameters<typeof canAcknowledgeTransfer>[0])) ||
+      (c.req.path.endsWith("/delivery-not-needed") &&
+        canArrangeTransferDelivery(c.get("user") as unknown as Parameters<typeof canArrangeTransferDelivery>[0]))
+    ),
+}));
 scm.route("/stock-transfers", stockTransfers);
+scm.use("/dead-stock/tags/:dsNo/value", scmAreaGuard("scm.warehouse.adjustments"));
+scm.use("/dead-stock/tags/:dsNo/return-to-supplier", scmAreaGuard("scm.warehouse.transfers"));
+scm.use("/dead-stock/tags/:dsNo/allocate", dsTransferProbe);
+scm.use("/dead-stock/*", scmAreaGuard("scm.warehouse.inventory", { readBypass: isSalesDirectorUser }));
+scm.route("/dead-stock", deadStock);
 scm.use("/stock-takes/*", scmAreaGuard("scm.warehouse.stock_take"));
 scm.route("/stock-takes", stockTakes);
 scm.use("/accounting/*", scmAreaGuard("scm.finance.accounting"));
@@ -507,7 +537,7 @@ scm.route("/official-docs", officialDocs);
 // left and open invoices. Reads only; the record is edited through /suppliers.
 scm.use("/supplier-maintenance/*", scmAreaGuard("scm.finance.accounting"));
 scm.route("/supplier-maintenance", supplierMaintenance);
-scm.use("/payment-audit-log/*", scmAreaGuard("scm.finance.accounting"));
+for (const t of FINANCE_AUDIT_ENTITY_TYPES) scm.use(`/entity-audit-log/${t}/*`, scmAreaGuard("scm.finance.accounting"));
 scm.route("/entity-audit-log", entityAuditLog);
 scm.route("/change-log", changeLog);
 scm.route("/autocount-outbox", autocountOutbox);
@@ -607,6 +637,8 @@ scm.use("/delivery-problems/*", scmAreaGuard("scm.sales.delivery", {
 scm.route("/delivery-problems", deliveryProblems);
 scm.use("/threepl-companies/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/threepl-companies", threeplCompanies);
+scm.use("/threepl-logins/*", scmAreaGuard("scm.transportation.drivers"));
+scm.route("/threepl-logins", threeplLogins);
 
 scm.use("/saved-locations/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/saved-locations", savedLocations);
@@ -622,6 +654,8 @@ scm.use("/threepl-do-charges/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/threepl-do-charges", threeplDoCharges);
 scm.use("/driver-leave/*", scmAreaGuard("scm.transportation.drivers"));
 scm.route("/driver-leave", driverLeave);
+scm.use("/fleet-day/*", scmAreaGuard("scm.transportation.drivers", { readInheritsFrom: "scm.transportation.last_mile" }));
+scm.route("/fleet-day", fleetDaySummary);
 scm.use(
   "/trips/*",
   scmAreaGuard("scm.transportation.drivers", {

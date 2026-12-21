@@ -93,13 +93,22 @@ describe('the note audience picker names the consequence, not the bucket', () =>
 });
 
 describe('the issue-category fallback has one home', () => {
-  test('the five shipped categories are unchanged', () => {
+  test('the fourteen who-caused-it categories are unchanged', () => {
     expect([...ASSR_ISSUE_CATEGORIES]).toEqual([
-      'Product defect',
-      'Incorrect item delivered',
-      'Missing / short item',
-      'Warranty / service request',
-      'Installation / assembly issue',
+      'Product defect(Supplier)',
+      'Wrong spec made(Supplier)',
+      'Short shipped(Supplier)',
+      'Incorrect Item Delivered(Warehouse)',
+      'Wrong unit picked(Warehouse)',
+      'Missing / Short Items(Warehouse)',
+      'Handling damage(Transportation)',
+      'Installation issue(Transportation)',
+      'Wrong SKU / spec keyed(Sales)',
+      'Remark not recorded(Sales)',
+      'Wrong info to customer(Sales)',
+      'PO differs from SO(Purchasing)',
+      'Warranty Service Request',
+      'Others(Customer)',
     ]);
   });
 

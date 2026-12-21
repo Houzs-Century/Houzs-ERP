@@ -33,13 +33,13 @@
 
 import { postJournal, reverseJournal } from './engine';
 import { depositInvoiceLines, resolveRoles } from './rules';
-import { customerPartyCode } from './payments';
+import { CONVERTED_METHOD, customerPartyCode } from './payments';
 import { companyCodeById, docMonthTag, mintMonthlyDocNo } from '../scm/lib/doc-no';
 import { docPrefixForCode } from '../scm/lib/companyScope';
 import { absorbsOrderDeposit } from '../scm/lib/si-order-deposit';
-import { todayMyt } from '../scm/lib/my-time';
+import { mytDateOf, todayMyt } from '../scm/lib/my-time';
 import { CREDIT_NOTE_HEADER, cancelCreditNote, insertCreditNote, postCreditNote } from './credit-notes';
-import { refundedByInvoice } from './deposit-refunds';
+import { creditMoneyThatLeft, refundedByInvoice } from './deposit-refunds';
 import { depositCostPct, depositCostSen } from './deposit-cost';
 import { SO_NOT_AN_ORDER } from '../scm/shared/so-deliverable-states';
 import { fmtSen } from '../scm/shared/format';
@@ -63,6 +63,11 @@ export type DepositInvoiceRow = {
 const dayOf = (paidAt: string | null | undefined): string | null => {
   const d = String(paidAt ?? '').slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+};
+
+const laterDay = (a: string, b: string): string => {
+  const [x, y] = [String(a).slice(0, 10), String(b).slice(0, 10)];
+  return x > y ? x : y;
 };
 
 const log = (...args: unknown[]): void => {
@@ -419,6 +424,48 @@ export async function issueDepositInvoiceBestEffort(sb: Db, row: Record<string, 
   }
 }
 
+const PAYMENT_ROW = 'id, so_doc_no, paid_at, amount_sen, method, created_by, created_at';
+
+/** The day a payment's deposit invoice carries: the day it was paid. Money
+    moved over from another order keeps its old paid day on the row, so it
+    takes the day of the move, as afterConvertedRowBooked dates it. */
+export const depositInvoiceDay = (p: { method: string | null; paid_at: string | null; created_at: string | null }): string | null =>
+  (p.method === CONVERTED_METHOD && p.created_at ? mytDateOf(p.created_at) : dayOf(p.paid_at));
+
+/**
+ * When a draft becomes an order (or a cancelled one lives again): the money
+ * taken on it while it was no order gets the deposit invoices the payment
+ * hook held back (`order_not_live`), each dated the day the money came in, and
+ * what had already left it comes off them (creditMoneyThatLeft). Idempotent on
+ * the payment, and best-effort like the payment hook: never throws, never
+ * blocks the order.
+ */
+export async function issueDepositInvoicesOnceLive(
+  sb: Db,
+  p: { companyId: number; soDocNo: string; fromStatus: string | null; toStatus: string },
+): Promise<void> {
+  if (!NOT_AN_ORDER.has(String(p.fromStatus ?? '').toUpperCase()) || NOT_AN_ORDER.has(p.toStatus.toUpperCase())) return;
+  try {
+    const { data, error } = await sb.from('mfg_sales_order_payments')
+      .select(PAYMENT_ROW)
+      .eq('company_id', p.companyId)
+      .eq('so_doc_no', p.soDocNo)
+      .neq('method', 'imported')
+      .gt('amount_sen', 0)
+      .order('paid_at', { ascending: true })
+      .order('id', { ascending: true });
+    if (error) { log(`${p.soDocNo} now live: its payments were not read:`, error.message); return; }
+    for (const row of (data ?? []) as MissingPayment[]) {
+      // eslint-disable-next-line no-await-in-loop -- one order's few payments, in date order so the numbers follow the money
+      await issueDepositInvoiceBestEffort(sb, { ...row, paid_at: depositInvoiceDay(row) }, `${p.soDocNo} now live`);
+    }
+    const left = await creditMoneyThatLeft(sb, { companyId: p.companyId, soDocNo: p.soDocNo });
+    if (!left.ok) log(`${p.soDocNo} now live: the money that had left it stays on its deposit invoices —`, left.reason);
+  } catch (e) {
+    log(`${p.soDocNo} now live: deposit invoices threw:`, e);
+  }
+}
+
 /** After a payment is edited: a standing invoice whose amount or day no
     longer matches is cancelled by contra and the next number issued; a
     payment with no standing invoice simply gets one if it is now due. */
@@ -466,11 +513,14 @@ export async function cancelDepositInvoiceForPaymentBestEffort(
 }
 
 
-export type MissingPayment = { id: string; so_doc_no: string; paid_at: string | null; amount_sen: number; method: string | null; created_by: string | null };
+export type MissingPayment = {
+  id: string; so_doc_no: string; paid_at: string | null; amount_sen: number; method: string | null; created_by: string | null; created_at: string | null;
+};
 
-/** The company's payments dated on or after the start that are due a deposit
-    invoice and have no standing one — what turning the switch on with a past
-    start date leaves behind, and what a hook hiccup skipped. */
+/** The company's payments whose invoice day (depositInvoiceDay) is on or after
+    the start, that are due a deposit invoice and have no standing one — what
+    turning the switch on with a past start date leaves behind, and what a hook
+    hiccup skipped. `paid_at` comes back as that day; oldest first. */
 export async function missingDepositInvoices(
   sb: Db,
   companyId: number,
@@ -480,17 +530,23 @@ export async function missingDepositInvoices(
   if (!st.settings.enabled) return { ok: true, enabled: false, payments: [] };
 
   const fromDate = st.settings.fromDate;
-  const { data: pays, error: payErr, truncated: payCut } = await paginateAll<MissingPayment>((from, to) => {
-    let q = sb.from('mfg_sales_order_payments')
-      .select('id, so_doc_no, paid_at, amount_sen, method, created_by')
-      .eq('company_id', companyId)
-      .neq('method', 'imported');
-    if (fromDate) q = q.gte('paid_at', fromDate);
+  const read = (moved: boolean) => paginateAll<MissingPayment>((from, to) => {
+    let q = sb.from('mfg_sales_order_payments').select(PAYMENT_ROW).eq('company_id', companyId);
+    if (moved) q = q.eq('method', CONVERTED_METHOD);
+    else {
+      q = q.neq('method', 'imported').neq('method', CONVERTED_METHOD);
+      if (fromDate) q = q.gte('paid_at', fromDate);
+    }
     return q.order('paid_at', { ascending: true }).order('id', { ascending: true }).range(from, to);
   });
+  const [paid, moved] = await Promise.all([read(false), read(true)]);
+  const payErr = paid.error ?? moved.error;
   if (payErr) return { ok: false, reason: `payments: ${payErr.message}` };
-  if (payCut) return { ok: false, reason: 'payments: too many to list in one read; set a later start date' };
-  const candidates = ((pays ?? []) as MissingPayment[]).filter((p) => dayOf(p.paid_at) != null && Number(p.amount_sen) > 0);
+  if (paid.truncated || moved.truncated) return { ok: false, reason: 'payments: too many to list in one read; set a later start date' };
+  const candidates = [...(paid.data ?? []), ...(moved.data ?? [])]
+    .map((p) => ({ ...p, paid_at: depositInvoiceDay(p) }))
+    .filter((p) => p.paid_at != null && (!fromDate || p.paid_at >= fromDate) && Number(p.amount_sen) > 0)
+    .sort((a, b) => a.paid_at!.localeCompare(b.paid_at!) || String(a.id).localeCompare(String(b.id)));
   if (candidates.length === 0) return { ok: true, enabled: true, payments: [] };
 
   const { data: dis, error: diErr, truncated: diCut } = await paginateAll<{ payment_id: string }>((from, to) => sb.from('acc_deposit_invoices')
@@ -523,8 +579,10 @@ export async function missingDepositInvoices(
 }
 
 /** Issue every missing invoice, in payment-date order so the numbers follow
-    the money. Each payment answers for itself; one refusal does not stop
-    the rest. */
+    the money, and take off an order's invoices, as soon as its last late one is
+    issued, what had already left it (creditMoneyThatLeft). An order that gets no
+    invoice here is not touched. Each payment answers for itself; one refusal
+    does not stop the rest. */
 export async function issueMissingDepositInvoices(
   sb: Db,
   companyId: number,
@@ -534,13 +592,22 @@ export async function issueMissingDepositInvoices(
   if (!missing.ok) return missing;
   const issued: string[] = [];
   const skipped: Array<{ paymentId: string; why: string }> = [];
+  const late = new Set<string>();
+  const lastOf = new Map(missing.payments.map((p) => [p.so_doc_no, String(p.id)]));
   for (const p of missing.payments) {
+    const soDocNo = p.so_doc_no;
     const r = await issueDepositInvoice(sb, {
-      paymentId: String(p.id), soDocNo: p.so_doc_no, paidAt: p.paid_at, amountSen: Number(p.amount_sen), method: p.method, createdBy: actor,
+      paymentId: String(p.id), soDocNo, paidAt: p.paid_at, amountSen: Number(p.amount_sen), method: p.method, createdBy: actor,
     }, false);
     if (!r.ok) skipped.push({ paymentId: String(p.id), why: `${r.status}: ${r.reason}` });
     else if (r.status === 'not_due') skipped.push({ paymentId: String(p.id), why: r.why });
-    else issued.push(r.diNumber);
+    else {
+      issued.push(r.diNumber);
+      late.add(soDocNo);
+    }
+    if (lastOf.get(soDocNo) !== String(p.id) || !late.has(soDocNo)) continue;
+    const left = await creditMoneyThatLeft(sb, { companyId, soDocNo });
+    if (!left.ok) skipped.push({ paymentId: soDocNo, why: `what had left ${soDocNo} stays on its deposit invoices: ${left.reason}` });
   }
   return { ok: true, issued, skipped };
 }
@@ -556,7 +623,9 @@ export type CloseoutResult =
  * At the FINAL invoice (docs/bugs/0831): every deposit invoice still standing
  * on the order is closed by a credit note of its own — Dr DEPOSIT PAY BY
  * CUSTOMER / Cr AR (party the customer) for the deposit's amount, dated the
- * invoice's day, raised and posted through the note core, and linked on
+ * invoice's day — or the deposit's own day when the money came after it, so
+ * the note never takes a sale off a month before it was counted — raised and
+ * posted through the note core, and linked on
  * `credit_note_id`. The sale then stands ONCE, on the final invoice's group
  * accounts; the customer's AR nets to the balance still owed. Idempotent: a
  * linked deposit invoice is left alone, and a note already raised for the
@@ -602,7 +671,7 @@ export async function applyDepositInvoicesToInvoice(
         soDocNo: di.so_doc_no,
         salesInvoiceId: p.siId,
         sourceDocNo: di.di_number,
-        noteDate: p.invoiceDate,
+        noteDate: laterDay(p.invoiceDate, di.invoice_date),
         reason: `Deposit invoice ${di.di_number} closed by final invoice ${p.siNumber}`,
         lines: [{
           description: `Deposit invoice ${di.di_number} applied to ${p.siNumber}`

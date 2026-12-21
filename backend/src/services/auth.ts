@@ -2,6 +2,8 @@ import type { Env } from "../types";
 import { parsePermissions } from "./permissions";
 import { type AccessLevel } from "./pageAccess";
 import { resolveMemberPageAccess } from "./memberPageAccess";
+import { isStoredTokenKey, storedTokenKey, storedTokenPair } from "./storedToken";
+import { pruneAuthAttempts } from "./authAttempts";
 import {
   getCachedUser,
   setCachedUser,
@@ -154,6 +156,8 @@ export interface AuthUser {
   /** The member page's "Can open projects" tick (users.can_create_projects,
    *  owner 2026-12-10). Absent reads as no: services/pmsAccess canCreateEvent. */
   can_create_projects?: boolean;
+  impersonator?: { id: number; email: string | null; name: string | null } | null;
+  acting_staff_name?: string | null;
 }
 
 /** Mint a session. `origin` defaults to undefined -> NULL = an ordinary
@@ -167,15 +171,33 @@ export async function createSession(
   origin?: SessionOrigin,
   ttlSeconds: number = SESSION_TTL_SECONDS,
   renewSeconds: number | null = null,
+  impersonatorUserId: number | null = null,
 ): Promise<string> {
   const token = generateToken();
   const expires = isoIn(ttlSeconds);
+  if (impersonatorUserId != null) {
+    await env.DB.prepare(
+      `INSERT INTO sessions (token, user_id, expires_at, origin, renew_seconds, impersonator_user_id) VALUES (?, ?, ?, ?, ?, ?)`
+    )
+      .bind(await storedTokenKey(token), userId, expires, origin ?? null, renewSeconds, impersonatorUserId)
+      .run();
+    return token;
+  }
   await env.DB.prepare(
     `INSERT INTO sessions (token, user_id, expires_at, origin, renew_seconds) VALUES (?, ?, ?, ?, ?)`
   )
-    .bind(token, userId, expires, origin ?? null, renewSeconds)
+    .bind(await storedTokenKey(token), userId, expires, origin ?? null, renewSeconds)
     .run();
   return token;
+}
+
+async function rehashLegacySession(env: Env, stored: string | null, key: string): Promise<void> {
+  if (!stored || isStoredTokenKey(stored)) return;
+  try {
+    await env.DB.prepare(`UPDATE sessions SET token = ? WHERE token = ?`).bind(key, stored).run();
+  } catch (e) {
+    console.warn("[auth] legacy session rehash failed", e);
+  }
 }
 
 async function renewRollingSession(
@@ -189,8 +211,8 @@ async function renewRollingSession(
   if (!Number.isFinite(remainingMs)) return;
   if (remainingMs > (renewSeconds * 1000) / 2) return;
   try {
-    await env.DB.prepare(`UPDATE sessions SET expires_at = ? WHERE token = ?`)
-      .bind(isoIn(renewSeconds), token)
+    await env.DB.prepare(`UPDATE sessions SET expires_at = ? WHERE token IN (?, ?)`)
+      .bind(isoIn(renewSeconds), ...(await storedTokenPair(token)))
       .run();
   } catch (e) {
     console.warn("[auth] rolling session renewal failed", e);
@@ -240,13 +262,14 @@ export async function mintSessionPassFor(
 }
 
 export async function deleteSession(env: Env, token: string): Promise<void> {
-  await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(token).run();
+  await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token))).run();
   await revokeSession(env, await sidFor(token), Date.now());
   await bustCachedUser(env, token);
   forgetSessionLiveness(token);
 }
 
 interface SessionAuthority {
+  stored_token?: string | null;
   user_id: number;
   email: string;
   email_alias: string | null;
@@ -273,6 +296,10 @@ interface SessionAuthority {
   policy_duty: string | null;
   department_name: string | null;
   can_create_projects: number | boolean | null;
+  impersonator_user_id?: number | null;
+  impersonator_email?: string | null;
+  impersonator_name?: string | null;
+  acting_staff_name?: string | null;
 }
 
 interface AuthzComponent {
@@ -448,16 +475,31 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
   };
 }
 
+/** Copy the session's login-as and acting-staff facts onto the user, from the authority row read on every DB-path request. */
+export function applySessionAuditFacts(
+  user: AuthUser,
+  authority: { impersonator_user_id?: number | null; impersonator_email?: string | null; impersonator_name?: string | null; acting_staff_name?: string | null },
+): void {
+  const impId = authority.impersonator_user_id;
+  user.impersonator = impId != null && Number.isFinite(Number(impId))
+    ? { id: Number(impId), email: authority.impersonator_email ?? null, name: authority.impersonator_name ?? null }
+    : null;
+  user.acting_staff_name = authority.acting_staff_name ?? null;
+}
+
 export async function getUserBySession(env: Env, token: string): Promise<AuthUser | null> {
   const fallbackEnabled = isSessionFallbackEnabled(env);
   const fallbackTtlMs = fallbackEnabled
     ? sessionFallbackTtlMs(env)
     : 0;
+  const tokenPair = await storedTokenPair(token);
 
   const settled = Promise.allSettled([
     getCachedUser(env, token),
     env.DB.prepare(
-      `SELECT s.user_id, s.expires_at, s.origin, s.renew_seconds,
+      `SELECT s.token AS stored_token, s.user_id, s.expires_at, s.origin, s.renew_seconds,
+              s.impersonator_user_id, s.acting_staff_name,
+              iu.email AS impersonator_email, iu.name AS impersonator_name,
               u.email, u.email_alias, u.name,
               u.status, u.role_id, u.position_id, u.department_id, u.manager_id,
               u.can_create_projects,
@@ -477,16 +519,17 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
        LEFT JOIN departments pd ON pd.id = p.department_id
        LEFT JOIN position_policy pp ON pp.position_id = u.position_id
        LEFT JOIN departments d ON d.id = u.department_id
-       WHERE s.token = ?`
+       LEFT JOIN users iu ON iu.id = s.impersonator_user_id
+       WHERE s.token IN (?, ?)`
     )
-      .bind(token)
+      .bind(...tokenPair)
       .first<SessionAuthority>(),
     env.DB.prepare(
       `WITH principal AS (
          SELECT u.id AS user_id, u.role_id, u.manager_id, u.position_id
          FROM sessions s
          JOIN users u ON u.id = s.user_id
-         WHERE s.token = ?
+         WHERE s.token IN (?, ?)
        )
        SELECT 'brand' AS kind, 'self' AS owner_key,
               ub.brand AS item_key, '' AS item_value
@@ -509,7 +552,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
        JOIN role_page_access rpa ON rpa.role_id = pr.role_id
        ORDER BY kind, owner_key, item_key, item_value`
     )
-      .bind(token)
+      .bind(...tokenPair)
       .all<AuthzComponent>(),
   ]);
 
@@ -544,6 +587,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
   }
 
   await renewRollingSession(env, token, authority.expires_at, authority.renew_seconds ?? null);
+  await rehashLegacySession(env, authority.stored_token ?? null, tokenPair[0]);
 
   const authzFingerprint = buildAuthzFingerprint(
     authority,
@@ -552,6 +596,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
 
   if (cached && cachedIdentityMatches(cached, authority, authzFingerprint)) {
     cached.session_origin = authority.origin;
+    applySessionAuditFacts(cached, authority);
     if (fallbackEnabled) rememberSessionLiveness(token, cached);
     return cached;
   }
@@ -581,9 +626,9 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
        LEFT JOIN positions p ON p.id = u.position_id
        LEFT JOIN position_policy pp ON pp.position_id = u.position_id
        LEFT JOIN departments d ON d.id = u.department_id
-       WHERE s.token = ?`
+       WHERE s.token IN (?, ?)`
     )
-      .bind(token)
+      .bind(...tokenPair)
       .first<any>();
   } catch (err) {
     if (fallbackEnabled) {
@@ -606,6 +651,7 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
 
   const user = await hydrateAuthUser(env, row);
   user.authz_fingerprint = authzFingerprint;
+  applySessionAuditFacts(user, authority);
   await setCachedUser(env, token, user);
   if (fallbackEnabled) rememberSessionLiveness(token, user);
   return user;
@@ -644,4 +690,5 @@ export async function pruneExpiredSessions(env: Env): Promise<void> {
   await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`)
     .bind(new Date().toISOString())
     .run();
+  await pruneAuthAttempts(env.DB, Math.floor(Date.now() / 1000));
 }

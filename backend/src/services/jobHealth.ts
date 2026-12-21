@@ -6,7 +6,7 @@ const DAY = 24 * 60;
 /** How often each job named in scheduled() (index.ts) is expected to start, in
  *  minutes. Jobs gated to one hour of a sub-daily slot (scan-so-warm,
  *  push-reminders, fair-reconcile) count as daily, or they would read as missed
- *  every night. mrp-snapshot and procurement-overview run every 15 min only in
+ *  every night. mrp-snapshot and procurement-overview run every 30 min only in
  *  office hours (scm/lib/cron-cadence.ts), so they count as hourly. AutoCount
  *  pulls only run while the sync kill switch is off. */
 export const JOB_CADENCE_MIN: Record<string, number> = {
@@ -14,6 +14,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "email-outbox": 5,
   "meeting-mail": 5,
   "mail-sync-trigger": 5,
+  "mail-sync-stale": 5,
   "so-pull": 5,
   "amendment-cmd": 5,
   "ac-writeback": 5,
@@ -23,11 +24,13 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "health-hub": 5,
   "ac-delivery-dates": 5,
   "so-allocation": 5,
+  "upgrade-prices": 5,
   "mcp-brief": 15,
   "vp-reconcile": 30,
   "mcp-alerts": 30,
   "connect-sync": 30,
   "hr-auto-clockout": 30,
+  "hr-hris-attendance": 30,
   "assr-alerts": 30,
   "ann-escalation": 30,
   "lead-time-schedule": 30,
@@ -50,6 +53,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "ac-snapshot-po": DAY,
   "assr-digest": DAY,
   "proj-reminders": DAY,
+  "tf-due-reminders": DAY,
   "client-errors": DAY,
   "idempotency-sweep": DAY,
   "ar-aging-refresh": DAY,
@@ -64,13 +68,18 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "self-check": DAY,
   "supplier-price-apply": DAY,
   "deliver-due": DAY,
+  "final-invoice": DAY,
   "delivery-invoice": DAY,
   "return-credit": DAY,
   "ai-usage-hub": DAY,
   "print-preview-sweep": DAY,
   "scan-so-distill": 7 * DAY,
   "assr-weekly-status": 7 * DAY,
+  "google-cache-expiry": DAY,
 };
+
+/** Jobs the database runs itself (pg_cron) that write their own job_runs row (owner 2026-12-17). */
+export const DB_CRON_JOBS = ["google-cache-expiry"] as const;
 
 /** Sub-daily: 2.5 cadences. Daily or longer: the cadence plus 2 hours (26h for
  *  a daily job). */

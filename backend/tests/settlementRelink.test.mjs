@@ -8,7 +8,7 @@ import { planSettlementRelink, relinkShapeProblems } from '../scripts/lib/settle
 
 const line = (extra = {}) => ({
   id: 7, company_id: 2, batch_id: 3, line_no: 4, acquirer_code: 'PBB', ref: '123456', gross_sen: '50000',
-  bucket: 'MATCHED', confirmed_at: '2026-11-30 09:00:00+00', posted_je_no: 'JE-1', channel: null, sold_by_company_id: null, ...extra,
+  bucket: 'MATCHED', confirmed_at: '2026-11-30 09:00:00+00', posted_je_no: 'JE-1', channel: null, sold_by_company_id: null, sold_by_account_code: null, ...extra,
 });
 const payment = (extra = {}) => ({
   id: 'pay-1', company_id: 2, so_doc_no: 'SO-1', amount_sen: '50000', method: 'merchant', merchant_provider: 'PBB', approval_code: '123456', ...extra,
@@ -48,6 +48,7 @@ describe('planSettlementRelink', () => {
     ['the line is set aside', { line: line({ bucket: 'IGNORED' }) }, 'the line is IGNORED, not MATCHED'],
     ['the line is a QR line', { line: line({ channel: 'QR' }) }, 'a DuitNow QR line settles Online money; this repairs a card line only'],
     ['the line is another company\'s sale', { line: line({ sold_by_company_id: '1' }) }, 'the line is another company\'s sale, which is never linked to a payment here'],
+    ['the line is the sale of a company with no books here', { line: line({ sold_by_account_code: '350-0010' }) }, 'the line is another company\'s sale, which is never linked to a payment here'],
     ['the line names no fee entry', { line: line({ posted_je_no: null }), journal: null }, 'the line names no fee entry'],
     ['the fee entry was reversed', { journal: { je_no: 'JE-1', posted: true, reversed: true } }, 'the fee entry JE-1 is not live'],
     ['the amounts differ', { payment: payment({ amount_sen: '49900' }) }, 'the payment amount is not the line gross'],

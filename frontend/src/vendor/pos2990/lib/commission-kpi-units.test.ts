@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { unitKpiCenti, unitKpiExcludedCenti, type ItemKpiFlag } from '@2990s/shared/hr-commission';
+import {
+  COMMISSION_ENGINE_VERSION, unitKpiCenti, unitKpiExcludedCenti, type ItemKpiFlag,
+} from '@2990s/shared/hr-commission';
 import {
   addCarriedUnits, addOrderUnits, buildKpiUnits, flagsInForce, myrToCenti, negativeTallies, orderFigures,
   settleKpiTallies, type CommissionLine, type KpiTallies, type UnitContext,
@@ -49,15 +51,14 @@ describe('buildKpiUnits', () => {
 
   it('does NOT merge two separate purchases of the same SKU on one order', () => {
     // Keying a non-build line on its item code would collapse these into one
-    // unit and pay a single bonus for two sofas.
+    // sofa, and take one upgrade out of goods for two.
     const { units } = buildKpiUnits([line(), line()], ctx());
     expect(units).toHaveLength(2);
   });
 
   it('collapses a split sofa back into ONE unit', () => {
-    /* Three module lines of one build. The bonus and the exclusion must each
-       count once per built sofa — an N-module sofa paying N bonuses is the bug
-       the server side fixed in PR #693. */
+    /* Three module lines of one build. The exclusion must count once per built
+       sofa: once per module is the bug the server side fixed in PR #693. */
     const modules = ['ANNSA-1A(LHF)', 'ANNSA-CNR', 'ANNSA-1B(RHF)'].map((code, i) =>
       line({
         itemCode: code, buildKey: 'bk-1', fabricId: 'fab-D',
@@ -140,10 +141,133 @@ describe('buildKpiUnits', () => {
   });
 
   it('leaves the category null when the SKU is unknown, so no category rule fires', () => {
-    const { units } = buildKpiUnits([line()], ctx({ categoryOf: () => null }));
+    const { units } = buildKpiUnits([line({ itemCode: 'MAT-001', itemGroup: 'mattress' })], ctx({ categoryOf: () => null }));
     expect(units[0]!.category).toBeNull();
-    const flags: ItemKpiFlag[] = [{ flagType: 'category', ref: 'SOFA', bonusCenti: 3_000 }];
+    const flags: ItemKpiFlag[] = [{ flagType: 'category', ref: 'MATTRESS', bonusCenti: 3_000 }];
     expect(unitKpiCenti(units[0]!, flags)).toBe(0);
+  });
+
+  it('reads a sofa off the tablet as a sofa from its own line, so its fabric rule still pays', () => {
+    /* The catalogue lists only the SKUs shown on the tablet; switching one off
+       must not take back a fabric bonus its sofa already earned. */
+    const { units } = buildKpiUnits([line({ fabricId: 'fab-D' })], ctx({ categoryOf: () => null }));
+    expect(units[0]!.category).toBe('SOFA');
+    const flags: ItemKpiFlag[] = [{ flagType: 'fabric', ref: 'fab-D', bonusCenti: 5_000 }];
+    expect(unitKpiCenti(units[0]!, flags)).toBe(5_000);
+  });
+});
+
+describe('a sofa keyed in the ERP: loose pieces, no buildKey', () => {
+  const piece = (itemCode: string, over: Partial<CommissionLine> = {}): CommissionLine =>
+    line({ itemCode, compartmentCode: itemCode.slice(itemCode.indexOf('-') + 1), fabricId: 'fab-D', ...over });
+  const build = (lines: CommissionLine[], over: Partial<UnitContext> = {}) => buildKpiUnits(lines, ctx(over)).units;
+
+  it('reads the pieces of one model in one fabric as ONE sofa, priced as a whole', () => {
+    const fabricAddonMyr = vi.fn(() => 125);
+    const units = build([
+      piece('ANNSA-L(LHF)', { totalCenti: 0 }),
+      piece('ANNSA-CNR', { totalCenti: 0 }),
+      piece('ANNSA-2A(RHF)', { totalCenti: 324_000 }),
+    ], { fabricAddonMyr });
+    expect(units).toHaveLength(1);
+    expect(units[0]).toMatchObject({ qty: 1, lineTotalCenti: 324_000, fabricAddonUnitCenti: 12_500 });
+    // Asked once, with every piece: a corner has its own upgrade price.
+    expect(fabricAddonMyr).toHaveBeenCalledTimes(1);
+    expect(fabricAddonMyr).toHaveBeenCalledWith(expect.objectContaining({ compartments: ['L(LHF)', 'CNR', '2A(RHF)'] }));
+  });
+
+  it.each([
+    ['two of each piece', [piece('ANNSA-L(LHF)', { qty: 2 }), piece('ANNSA-2A(RHF)', { qty: 2 })], 2],
+    ['each piece on two lines', [piece('ANNSA-L(LHF)'), piece('ANNSA-2A(RHF)'), piece('ANNSA-L(LHF)'), piece('ANNSA-2A(RHF)')], 2],
+    ['a repeated middle piece', [piece('ANNSA-1A(LHF)'), piece('ANNSA-1NA', { qty: 2 }), piece('ANNSA-1A(RHF)')], 1],
+  ])('makes as many sofas as the scarcest piece: %s', (_what, lines, sofas) => {
+    expect(build(lines).map((u) => u.qty)).toEqual([sofas]);
+  });
+
+  it('keeps a sofa sold whole as its own: two 2-seaters are two sofas', () => {
+    expect(build([piece('ANNSA-2S'), piece('ANNSA-2S'), piece('ANNSA-7FT'), piece('ANNSA-1S(P)')])).toHaveLength(4);
+  });
+
+  it('keeps two models, two fabrics, and a POS build beside loose pieces apart', () => {
+    expect(build([piece('ANNSA-L(LHF)'), piece('BLATT-2A(RHF)')])).toHaveLength(2);
+    expect(build([piece('ANNSA-L(LHF)'), piece('ANNSA-2A(RHF)', { fabricId: 'fab-Z' })])).toHaveLength(2);
+    expect(build([piece('ANNSA-L(LHF)', { buildKey: 'bk-1' }), piece('ANNSA-2A(RHF)')])).toHaveLength(2);
+  });
+
+  it('never reads another product as a piece, whatever follows the dash in its code', () => {
+    const pillow = piece('PILLOW-L', { itemGroup: 'fabric_accessory' });
+    expect(build([pillow, pillow])).toHaveLength(2);
+  });
+});
+
+describe('a KPI item counts once per order (owner 2026-12-15 「kpi是by order的」)', () => {
+  const fabricD: ItemKpiFlag = { id: 'r-d', flagType: 'fabric', ref: 'fab-D', bonusCenti: 5_000 };
+  const latex: ItemKpiFlag = { id: 'r-latex', flagType: 'special', ref: 'Latex Seat', bonusCenti: 5_000 };
+  const figures = (lines: CommissionLine[]) => {
+    const { kpiUnits, excludedCenti } = orderFigures(
+      { docNo: 'D', salespersonId: 's1', goodsCenti: 0 }, lines, [fabricD, latex], ctx(),
+    ).figures;
+    return { kpiUnits, excludedCenti };
+  };
+  const sofa = (over: Partial<CommissionLine> = {}) => line({ fabricId: 'fab-D', ...over });
+
+  it('is engine v6', () => {
+    expect(COMMISSION_ENGINE_VERSION).toBe('v6');
+  });
+
+  it('two sofas in the fabric count once, and each upgrade still leaves goods', () => {
+    const twice = { kpiUnits: { 'r-d': 1 }, excludedCenti: 25_000 };
+    expect(figures([sofa(), sofa({ itemCode: 'BLATT-1S' })])).toEqual(twice);
+    expect(figures([sofa({ qty: 2, totalCenti: 600_000 })])).toEqual(twice);
+  });
+
+  it('a sofa keyed as loose pieces counts once, and its upgrade leaves goods once', () => {
+    expect(figures([
+      sofa({ itemCode: 'ANNSA-L(LHF)', compartmentCode: 'L(LHF)', totalCenti: 162_000 }),
+      sofa({ itemCode: 'ANNSA-2A(RHF)', compartmentCode: '2A(RHF)', totalCenti: 162_000 }),
+    ])).toEqual({ kpiUnits: { 'r-d': 1 }, excludedCenti: 12_500 });
+  });
+
+  it('two different KPI items on one order count once each', () => {
+    expect(figures([sofa({ specialCodes: ['Latex Seat'], specialSurchargeCenti: 50_000 })]))
+      .toEqual({ kpiUnits: { 'r-d': 1, 'r-latex': 1 }, excludedCenti: 62_500 });
+  });
+
+  it('a replacement sofa at RM 0 counts nothing and takes nothing out', () => {
+    const nothing = { kpiUnits: {}, excludedCenti: 0 };
+    expect(figures([sofa({ totalCenti: 0, specialCodes: ['Latex Seat'] })])).toEqual(nothing);
+    // A free sofa beside a paid one in another fabric is still free.
+    expect(figures([line({ fabricId: 'fab-Z' }), sofa({ totalCenti: 0 })])).toEqual(nothing);
+  });
+});
+
+describe('a fabric rule pays on sofas only (owner 2026-12-15)', () => {
+  const fabricD: ItemKpiFlag = { id: 'r-d', flagType: 'fabric', ref: 'fab-D', bonusCenti: 5_000 };
+  const categories: Record<string, string> = { 'ANNSA-3S': 'SOFA', 'PILLOW-L': 'FABRIC_ACCESSORY', 'BF-1': 'BEDFRAME' };
+  const byCatalogue = ctx({ categoryOf: (code) => categories[code] ?? null });
+
+  it('pays a sofa and leaves out a pillow and a bed frame in the same fabric, free or not', () => {
+    const { figures } = orderFigures(
+      { docNo: '2990-SO-2611-002', salespersonId: 's1', goodsCenti: 462_500 },
+      [
+        line({ fabricId: 'fab-D' }),
+        line({ itemCode: 'PILLOW-L', itemGroup: 'fabric_accessory', qty: 4, totalCenti: 0, fabricId: 'fab-D' }),
+        line({ itemCode: 'BF-1', itemGroup: 'bedframe', totalCenti: 150_000, fabricId: 'fab-D' }),
+      ],
+      [fabricD],
+      byCatalogue,
+    );
+    expect(figures.kpiUnits).toEqual({ 'r-d': 1 });
+    expect(figures.excludedCenti).toBe(12_500); // the sofa's add-on only
+  });
+
+  it('a pillow whose SKU is off the tablet stays out too', () => {
+    const { units } = buildKpiUnits(
+      [line({ itemCode: 'PILLOW-OLD', itemGroup: 'fabric_accessory', fabricId: 'fab-D' })],
+      ctx({ categoryOf: () => null }),
+    );
+    expect(units[0]!.category).toBeNull();
+    expect(unitKpiCenti(units[0]!, [fabricD])).toBe(0);
   });
 });
 
@@ -202,7 +326,7 @@ describe('flagsInForce', () => {
 describe('orderFigures — what a lock records for one order', () => {
   const fabricD: ItemKpiFlag = { id: 'r-d', flagType: 'fabric', ref: 'fab-D', bonusCenti: 5_000 };
 
-  it('records the goods, the upgrade amount taken off, and the units per rule', () => {
+  it('records the goods, the upgrade amount taken off, and one count per rule', () => {
     const { figures } = orderFigures(
       { docNo: '2990-SO-2611-001', salespersonId: 's1', goodsCenti: 612_500 },
       [line({ fabricId: 'fab-D' }), line({ itemCode: 'BLATT-1S', fabricId: 'fab-D' }), line({ itemCode: 'X', fabricId: 'fab-Z' })],
@@ -211,8 +335,8 @@ describe('orderFigures — what a lock records for one order', () => {
     );
     expect(figures).toEqual({
       docNo: '2990-SO-2611-001', staffId: 's1', goodsCenti: 612_500,
-      excludedCenti: 25_000, // two flagged units × the RM 125 add-on
-      kpiUnits: { 'r-d': 2 },
+      excludedCenti: 25_000, // two flagged sofas × the RM 125 add-on
+      kpiUnits: { 'r-d': 1 }, // one order
     });
   });
 
@@ -222,34 +346,36 @@ describe('orderFigures — what a lock records for one order', () => {
   });
 });
 
-describe('carried units in the period count', () => {
+describe('carried changes in the period count', () => {
   const latex: ItemKpiFlag = {
     id: 'r-latex', flagType: 'special', ref: 'Latex Seat', bonusCenti: 5_000,
     qtyTiers: [{ aboveQty: 4, bonusCenti: 7_000 }, { aboveQty: 9, bonusCenti: 10_000 }],
   };
   const flagByKey = new Map([['r-latex', latex]]);
 
-  it('a unit added after a lock counts toward this period\'s tier', () => {
+  const carried = (docNo: string, kind: 'changed' | 'removed', kpiUnits: Record<string, number>) =>
+    ({ docNo, staffId: 's1', kind, goodsCenti: 0, excludedCenti: 0, kpiUnits });
+
+  it('an order that became a KPI one after a lock counts toward this period\'s tier', () => {
     const t: KpiTallies = new Map();
-    addOrderUnits(t, 's1', 'NEW-1', { 'r-latex': 4 }, flagByKey);
-    addCarriedUnits(t, [{ docNo: 'OLD-1', staffId: 's1', kind: 'changed', goodsCenti: 0, excludedCenti: 0, kpiUnits: { 'r-latex': 1 } }], flagByKey);
+    for (const docNo of ['NEW-1', 'NEW-2', 'NEW-3', 'NEW-4']) addOrderUnits(t, 's1', docNo, { 'r-latex': 1 }, flagByKey);
+    addCarriedUnits(t, [carried('OLD-1', 'changed', { 'r-latex': 1 })], flagByKey);
     const { bonusCenti, detail } = settleKpiTallies(t.get('s1'), () => 'Latex Seat');
-    expect(bonusCenti, '5 units reach the RM 70 step').toBe(5 * 7_000);
-    expect(detail[0]?.orders.map((o) => [o.docNo, o.qty])).toEqual([['OLD-1', 1], ['NEW-1', 4]]);
+    expect(bonusCenti, '5 orders reach the RM 70 step').toBe(5 * 7_000);
+    expect(detail[0]?.orders.map((o) => o.docNo)).toEqual(['OLD-1', 'NEW-4', 'NEW-3', 'NEW-2', 'NEW-1']);
   });
 
-  it('units taken back reduce the count, and below zero are reported, not paid', () => {
+  it('orders taken back reduce the count, and below zero are reported, not paid', () => {
     const t: KpiTallies = new Map();
     addOrderUnits(t, 's1', 'NEW-1', { 'r-latex': 1 }, flagByKey);
-    addCarriedUnits(t, [{ docNo: 'OLD-1', staffId: 's1', kind: 'removed', goodsCenti: 0, excludedCenti: 0, kpiUnits: { 'r-latex': -3 } }], flagByKey);
+    addCarriedUnits(t, ['OLD-1', 'OLD-2', 'OLD-3'].map((d) => carried(d, 'removed', { 'r-latex': -1 })), flagByKey);
     expect(settleKpiTallies(t.get('s1'), () => 'x').bonusCenti).toBe(0);
     expect(negativeTallies(t.get('s1')).map((r) => r.qty)).toEqual([-2]);
   });
 
-  it('a unit of a rule no longer active is counted as unplaced', () => {
+  it('an order of a rule no longer active is counted as unplaced', () => {
     const t: KpiTallies = new Map();
-    const unplaced = addCarriedUnits(t, [{ docNo: 'OLD-1', staffId: 's1', kind: 'removed', goodsCenti: 0, excludedCenti: 0, kpiUnits: { gone: -2 } }], flagByKey);
-    expect(unplaced).toBe(2);
+    expect(addCarriedUnits(t, [carried('OLD-1', 'removed', { gone: -1 })], flagByKey)).toBe(1);
     expect(t.size).toBe(0);
   });
 });

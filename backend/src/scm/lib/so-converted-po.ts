@@ -34,6 +34,7 @@
 
 import { effectiveDelivery } from '../shared/effective-delivery';
 import { chunkIn } from './paginate-all';
+import { isBoundLineForCompany } from './so-stock-allocation';
 
 async function readIn<T>(
   ids: string[],
@@ -86,6 +87,19 @@ type DateCols = {
   supplier_delivery_date_4: string | null;
 };
 const REVISED = 'supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4';
+
+/** Owner 2026-12-17: an SO line names only the PO its goods come from. A pooled
+ *  line's PO link is bookkeeping (another order may draw that PO first), so only
+ *  bound lines get their linked PO chips; pooled lines show the allocation trace. */
+export function boundSoLineIds(
+  rows: ReadonlyArray<{ id: string; company_id?: number | null; item_group?: unknown; item_code?: unknown; c2_order_bound: boolean | null }>,
+  companyId: number | null,
+): string[] {
+  return rows
+    .filter((r) => isBoundLineForCompany(r.company_id ?? companyId,
+      typeof r.item_group === 'string' ? r.item_group : null, typeof r.item_code === 'string' ? r.item_code : null, r.c2_order_bound))
+    .map((r) => r.id);
+}
 
 export async function soLineBoundPoNumbers(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
@@ -181,7 +195,7 @@ export async function soConvertedPos(
   }
 }
 
-export type SoPoLink = { so: { doc_no: string }; po: { id: string; po_number: string | null; status: string | null } };
+export type SoPoLink = { so: { doc_no: string; item_code: string | null }; po: { id: string; po_number: string | null; status: string | null } };
 
 /**
  * Every PO line raised against these SOs' lines, with the line's doc_no and its
@@ -200,7 +214,7 @@ export async function soPoLinks(
 ): Promise<SoPoLink[] | null> {
   const r = await chunkIn<SoPoLink>(docs, (part, from, to) => {
     let q = sb.from('purchase_order_items')
-      .select('so:mfg_sales_order_items!inner(doc_no), po:purchase_orders!inner(id, po_number, status)')
+      .select('so:mfg_sales_order_items!inner(doc_no, item_code), po:purchase_orders!inner(id, po_number, status)')
       .in('so.doc_no', part);
     if (cancelled === 'drop') q = q.neq('po.status', 'CANCELLED');
     if (companyId != null) q = q.eq('company_id', companyId).eq('so.company_id', companyId).eq('po.company_id', companyId);

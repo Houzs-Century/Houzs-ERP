@@ -6,6 +6,7 @@ const fetchMock = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetchMock(...a) }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }));
 
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { DeliveryRateCards } from './DeliveryRateCards';
 import { ConfirmProvider } from '../../vendor/scm/components/ConfirmDialog';
 
@@ -60,11 +61,23 @@ const areasTable = (panel: HTMLElement) => within(panel).getAllByRole('columnhea
 
 const mount = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <ConfirmProvider><DeliveryRateCards /></ConfirmProvider>
+    <MemoryRouter initialEntries={['/rates']}>
+      <Routes>
+        <Route path="/rates" element={<ConfirmProvider><DeliveryRateCards /></ConfirmProvider>} />
+        <Route path="/scm/threepl-companies" element={<p>3PL COMPANIES PAGE</p>} />
+      </Routes>
+    </MemoryRouter>
   </QueryClientProvider>,
 );
 
 describe('Carriers & Rates', () => {
+  it('names the list 3PL Companies, and the 3PL Companies button opens the 3PL Companies page instead of a drawer', async () => {
+    mount();
+    expect(await screen.findByRole('complementary', { name: '3PL Companies' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '3PL Companies' }));
+    expect(await screen.findByText('3PL COMPANIES PAGE')).toBeTruthy();
+  });
+
   it('lists every carrier with the supplier it bills as, and a card whose carrier was deleted under Needs a carrier, not Own fleet', async () => {
     fetchMock.mockImplementation(api);
     mount();

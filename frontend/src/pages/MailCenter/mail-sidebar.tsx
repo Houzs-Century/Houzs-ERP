@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Eye, FileText, Inbox as InboxIcon, Send, User as UserIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, Inbox as InboxIcon, Send, User as UserIcon } from "lucide-react";
 import { api } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
 import { cn } from "../../lib/utils";
@@ -19,13 +19,11 @@ export function MyMailboxNav({
   folder,
   mailbox,
   unread,
-  drafts,
   onPick,
 }: {
   folder: string;
   mailbox: string | null;
   unread: (address: string) => number;
-  drafts: number;
   onPick: (pick: MyMailboxPick, address: string) => void;
 }) {
   const vis = useMailVisibility();
@@ -33,17 +31,12 @@ export function MyMailboxNav({
   if (!vis) return null;
   if (!mine) return <ClaimMyAddress />;
   const active: MyMailboxPick | null =
-    folder === "sentbyme" || folder === "drafts" ? folder : folder === "inbox" && mailbox?.toLowerCase() === mine ? "inbox" : null;
+    folder === "sentbyme" ? "sentbyme" : folder === "inbox" && mailbox?.toLowerCase() === mine ? "inbox" : null;
   return (
-    <div className="space-y-0.5 border-b border-border/60 pb-2">
-      <p className="flex items-center gap-1.5 px-3 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70" title={mine}>
-        <UserIcon className="h-3 w-3" />
-        My mailbox
-      </p>
-      <FolderItem icon={InboxIcon} label="Inbox" active={active === "inbox"} badge={unread(mine)} onClick={() => onPick("inbox", mine)} />
+    <nav className="space-y-0.5 border-b border-border/60 pb-2" title={mine}>
+      <FolderItem icon={InboxIcon} label="My inbox" active={active === "inbox"} badge={unread(mine)} onClick={() => onPick("inbox", mine)} />
       <FolderItem icon={Send} label="Sent by me" active={active === "sentbyme"} onClick={() => onPick("sentbyme", mine)} />
-      <FolderItem icon={FileText} label="Drafts" active={active === "drafts"} badge={drafts} badgeTone="muted" onClick={() => onPick("drafts", mine)} />
-    </div>
+    </nav>
   );
 }
 
@@ -181,7 +174,9 @@ export function FolderItem({
       onClick={onClick}
       className={cn(
         "flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition",
-        active ? "bg-accent-soft font-semibold text-primary-ink" : "text-ink/80 hover:bg-surface-dim",
+        active
+          ? "bg-accent-soft font-semibold text-primary-ink shadow-[inset_2px_0_0_rgb(var(--hz-primary))]"
+          : "text-ink/80 hover:bg-surface-dim",
       )}
     >
       <span className="flex min-w-0 items-center gap-2.5">

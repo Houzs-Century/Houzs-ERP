@@ -5,10 +5,10 @@ import type { Env, Variables } from '../env';
 import { postSiRevenue } from '../lib/post-si-revenue';
 import { MIGRATED_NO_GL_MESSAGE } from '../lib/migrated-chain';
 import { paginateAll } from '../lib/paginate-all';
-import { safeRate, toMyrSen } from '../lib/fx';
+import { toMyrSen } from '../lib/fx';
 import { todayMyt } from '../lib/my-time';
 import { hasHouzsPerm } from '../lib/houzs-perms';
-import { postJournal, reverseJournal } from '../../acc/engine';
+import { postJournal, reverseJournal, storedDay, validateJournal, type PostJournalInput } from '../../acc/engine';
 import { upperTyped } from '../../acc/typed-text';
 import { CONVERT_SOURCE, backfillSoPayments, paymentEntryDisagreements, unbookedPayments } from '../../acc/payments';
 import { dailyBankHandler, cashbookBoardHandler } from './accounting-daily-bank';
@@ -73,7 +73,8 @@ import { cashFlowForecastHandler, forecastInputsGetHandler, forecastInputsPutHan
 import { collectionReport } from './accounting-collection';
 import { merchantChargesReport } from './accounting-merchant-charges';
 import { performanceMonthsHandler, performanceReport, savePerformanceSettingsHandler } from './accounting-performance';
-import { forecastDepartmentsHandler, forecastFairsHandler, forecastFiguresHandler, forecastGetHandler, forecastPutHandler } from './accounting-forecast';
+import { forecastActualDepartmentsHandler, forecastDepartmentsHandler, forecastFairsHandler, forecastFiguresHandler, forecastGetHandler, forecastPutHandler } from './accounting-forecast';
+import { forecastTypedGetHandler, forecastTypedPutHandler } from './accounting-forecast-performance';
 import { pnlViewsReport } from './accounting-pnl-views';
 import { dashboardForecastMonthHandler, dashboardHandler } from './accounting-dashboard';
 import { financeTodoHandler, financeTodoCountHandler } from './accounting-todo';
@@ -117,6 +118,7 @@ const requireGlPost = (c: Parameters<typeof hasHouzsPerm>[0]) =>
 import {
   scopeToCompany, activeCompanyId, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
+  scopeToCompanyIdOrOpen,
 } from '../lib/companyScope';
 
 export const accounting = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -255,6 +257,9 @@ accounting.put('/forecast', forecastPutHandler);
 accounting.get('/forecast/figures', forecastFiguresHandler);
 accounting.get('/forecast/fairs', forecastFairsHandler);
 accounting.get('/forecast/departments', forecastDepartmentsHandler);
+accounting.get('/forecast/actual-departments', forecastActualDepartmentsHandler);
+accounting.get('/forecast/performance', forecastTypedGetHandler);
+accounting.put('/forecast/performance', forecastTypedPutHandler);
 /* The Financial Dashboard (owner 2026-09-21): the statements per period, beside the forecast. */
 accounting.get('/dashboard', dashboardHandler);
 accounting.get('/dashboard/forecast-month', dashboardForecastMonthHandler);
@@ -677,7 +682,12 @@ export type PostPiResult =
   | { ok: false; status: 'invoice_not_found' | 'zero_total' | 'je_insert_failed' | 'lines_insert_failed' | 'post_failed'
       | 'group_unbound' | 'no_lines' | 'line_ungrouped'; reason?: string };
 
-export async function postPiAccounting(sb: any, invoiceNumber: string): Promise<PostPiResult> {
+type PiEntry =
+  | { ok: true; status: 'entry'; entry: PostJournalInput; totalSen: number }
+  | Extract<PostPiResult, { status: 'migrated_source' } | { ok: false }>;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
+async function entryForPiAsItStands(sb: any, invoiceNumber: string): Promise<PiEntry> {
   const { data: piRaw, error } = await sb
     .from('purchase_invoices')
     .select('id, invoice_number, invoice_date, supplier_id, total_sen, currency, exchange_rate, company_id, migrated_no_stock, suppliers(code, name)')
@@ -732,17 +742,28 @@ export async function postPiAccounting(sb: any, invoiceNumber: string): Promise<
   const groupDebits = split.groups;
 
   const roles = await resolveRoles(sb, companyId);
-  const r = await postJournal(sb, {
-    companyId,
-    entryDate: pi.invoice_date,
-    sourceType: 'PI',
-    sourceDocNo: pi.invoice_number,
-    narration: `Purchase invoice ${pi.invoice_number} — ${supplier.name ?? ''}`,
-    lines: piLines(roles, pi, supplier, groupDebits),
-  });
+  return {
+    ok: true,
+    status: 'entry',
+    totalSen,
+    entry: {
+      companyId,
+      entryDate: pi.invoice_date,
+      sourceType: 'PI',
+      sourceDocNo: pi.invoice_number,
+      narration: `Purchase invoice ${pi.invoice_number} — ${supplier.name ?? ''}`,
+      lines: piLines(roles, pi, supplier, groupDebits),
+    },
+  };
+}
+
+export async function postPiAccounting(sb: any, invoiceNumber: string): Promise<PostPiResult> {
+  const built = await entryForPiAsItStands(sb, invoiceNumber);
+  if (built.status !== 'entry') return built;
+  const r = await postJournal(sb, built.entry);
   if (r.ok) {
     if (r.status === 'already_posted') return { ok: true, status: 'already_posted', jeNo: r.jeNo, jeId: r.jeId };
-    return { ok: true, status: 'posted', jeNo: r.jeNo, jeId: r.jeId, totalSen };
+    return { ok: true, status: 'posted', jeNo: r.jeNo, jeId: r.jeId, totalSen: built.totalSen };
   }
   if (r.status === 'idempotency_read_failed') {
     /* eslint-disable-next-line no-console */
@@ -829,7 +850,7 @@ export async function reversePiAccounting(
   return reverseJournal(sb, {
     sourceType: 'PI',
     sourceDocNo: invoiceNumber,
-    narration: (orig) => `Reversal of ${orig.je_no} — Purchase invoice ${invoiceNumber} cancelled`,
+    narration: (orig) => `Reversal of ${orig.je_no} — Purchase invoice ${invoiceNumber} ${opts.entryDate ? 'changed' : 'cancelled'}`,
     entryDate: opts.entryDate ?? todayMyt(),
     fallbackLines: (totalSen) => [
       { accountCode: DEFAULT_ROLE_CODES.AP, debitSen: totalSen, creditSen: 0, notes: `Reverse AP ${invoiceNumber}` },
@@ -838,35 +859,81 @@ export async function reversePiAccounting(
   });
 }
 
-export async function resyncPiAccounting(
-  sb: any,
-  invoiceNumber: string,
-): Promise<{ ok: boolean; status: string; reason?: string }> {
-  const { data: jeRows, error: jeRowsErr } = await sb
-    .from('journal_entries')
-    .select('id, total_debit_sen, reversed')
-    .eq('source_type', 'PI')
-    .eq('source_doc_no', invoiceNumber);
-  if (jeRowsErr) return { ok: false, status: 'resync_read_failed', reason: `jeRows: ${jeRowsErr.message}` };
-  const active = ((jeRows ?? []) as Array<{ id: string; total_debit_sen: number; reversed: boolean | null }>)
-    .find((r) => !r.reversed);
-  if (!active) return { ok: true, status: 'not_posted' };
+/** `stale` on a refusal: nothing was moved, so the ledger still shows the invoice as it was before the change. */
+export type ResyncPiResult =
+  | { ok: true; status: 'not_live' | 'unchanged' | 'reversed_to_zero' }
+  | { ok: true; status: 'resynced'; jeNo: string }
+  | { ok: false; status: string; reason?: string; stale: boolean };
 
-  const { data: pi, error: piErr } = await sb
+type Leg = { account: string; party: string | null | undefined; debitSen: number; creditSen: number };
+
+const netPerAccountAndParty = (legs: readonly Leg[]): string => {
+  const net = new Map<string, number>();
+  for (const l of legs) {
+    const k = `${l.account}|${l.party ?? ''}`;
+    net.set(k, (net.get(k) ?? 0) + l.debitSen - l.creditSen);
+  }
+  return [...net].filter(([, sen]) => sen !== 0).map(([k, sen]) => `${k}|${sen}`).sort().join('\n');
+};
+
+/**
+ * After a change to a live purchase invoice, make its entry say what the invoice
+ * now says: amount, date, product groups, supplier. An invoice with no standing
+ * entry is posted — its last line was removed and one put back, or it was
+ * confirmed at RM 0 and priced later. Nothing leaves the books before the new
+ * entry is known to post, so a refusal keeps the old entry and names the reason.
+ */
+export async function resyncPiAccounting(sb: any, invoiceNumber: string): Promise<ResyncPiResult> {
+  const { data: piRow, error: piErr } = await sb
     .from('purchase_invoices')
-    .select('total_sen, exchange_rate')
+    .select('status, company_id')
     .eq('invoice_number', invoiceNumber)
     .maybeSingle();
-  if (piErr) return { ok: false, status: 'resync_read_failed', reason: `pi: ${piErr.message}` };
-  const piRow = pi as { total_sen?: number; exchange_rate?: string | number | null } | null;
-  const newTotal = toMyrSen(Number(piRow?.total_sen ?? 0), safeRate(piRow?.exchange_rate));
-  if (Number(active.total_debit_sen) === newTotal) return { ok: true, status: 'unchanged' };
+  if (piErr) return { ok: false, status: 'resync_read_failed', reason: `pi: ${piErr.message}`, stale: true };
+  const pi = piRow as { status: string; company_id: number | null } | null;
+  if (!pi || pi.status === 'DRAFT' || pi.status === 'CANCELLED') return { ok: true, status: 'not_live' };
 
-  const rev = await reversePiAccounting(sb, invoiceNumber);
-  if (!rev.ok) return { ok: false, status: rev.status, reason: rev.reason };
-  if (newTotal <= 0) return { ok: true, status: 'reversed_to_zero' };
+  const { data: jeRows, error: jeRowsErr } = await scopeToCompanyIdOrOpen(sb
+    .from('journal_entries')
+    .select('id, entry_date, reversed')
+    .eq('source_type', 'PI')
+    .eq('source_doc_no', invoiceNumber), pi.company_id);
+  if (jeRowsErr) return { ok: false, status: 'resync_read_failed', reason: `jeRows: ${jeRowsErr.message}`, stale: true };
+  const active = ((jeRows ?? []) as Array<{ id: string; entry_date: unknown; reversed: boolean | null }>)
+    .find((r) => !r.reversed);
+
+  const built = await entryForPiAsItStands(sb, invoiceNumber);
+  if (!built.ok && built.status !== 'zero_total') return { ok: false, status: built.status, reason: built.reason, stale: active != null };
+  if (built.status === 'migrated_source') return { ok: true, status: 'unchanged' };
+  const next = built.status === 'entry' ? built : null;
+  if (!active && !next) return { ok: true, status: 'unchanged' };
+
+  if (active && next) {
+    const { data: stored, error: storedErr } = await sb
+      .from('journal_entry_lines')
+      .select('account_code, party_code, debit_sen, credit_sen')
+      .eq('journal_entry_id', active.id);
+    if (storedErr) return { ok: false, status: 'resync_read_failed', reason: `lines: ${storedErr.message}`, stale: true };
+    const was = ((stored ?? []) as Array<{ account_code: string; party_code: string | null; debit_sen: number | null; credit_sen: number | null }>)
+      .map((l) => ({ account: l.account_code, party: l.party_code, debitSen: Number(l.debit_sen ?? 0), creditSen: Number(l.credit_sen ?? 0) }));
+    const now = next.entry.lines
+      .map((l) => ({ account: l.accountCode, party: l.partyCode, debitSen: l.debitSen, creditSen: l.creditSen }));
+    if (storedDay(active.entry_date) === storedDay(next.entry.entryDate) && netPerAccountAndParty(was) === netPerAccountAndParty(now)) {
+      return { ok: true, status: 'unchanged' };
+    }
+  }
+  if (next) {
+    const fits = await validateJournal(sb, next.entry);
+    if (!fits.ok) return { ok: false, status: fits.status, reason: fits.reason, stale: active != null };
+  }
+  if (active) {
+    const rev = await reversePiAccounting(sb, invoiceNumber, { entryDate: storedDay(active.entry_date) });
+    if (!rev.ok) return { ok: false, status: rev.status, reason: rev.reason, stale: true };
+  }
+  if (!next) return { ok: true, status: 'reversed_to_zero' };
   const post = await postPiAccounting(sb, invoiceNumber);
-  return post.ok ? { ok: true, status: 'resynced' } : { ok: false, status: post.status, reason: (post as { reason?: string }).reason };
+  if (!post.ok) return { ok: false, status: post.status, reason: post.reason, stale: false };
+  return post.status === 'migrated_source' ? { ok: true, status: 'unchanged' } : { ok: true, status: 'resynced', jeNo: post.jeNo };
 }
 
 

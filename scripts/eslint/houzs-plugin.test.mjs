@@ -99,3 +99,19 @@ tester.run('no-imperative-timers', houzsPlugin.rules['no-imperative-timers'], {
     },
   ],
 });
+
+tester.run('no-abbreviated-names', houzsPlugin.rules['no-abbreviated-names'], {
+  valid: [
+    'const LorryRun = 1;',
+    'function toFleetDocRow() {}',
+    'const VM = 1;',
+    'const x = { DocRowVM: 1 };',
+    'import { makeRunVM } from "lib";',
+    'makeRunVM();',
+  ],
+  invalid: [
+    { code: 'const docRowVM = 1;', errors: [{ messageId: 'abbreviated' }] },
+    { code: 'function makeRunVM() {}', errors: [{ messageId: 'abbreviated' }] },
+    { code: 'class LorryRunVM {}', errors: [{ messageId: 'abbreviated' }] },
+  ],
+});

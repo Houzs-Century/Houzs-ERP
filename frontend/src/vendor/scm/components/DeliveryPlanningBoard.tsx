@@ -1,4 +1,5 @@
 
+import { transferPendingSentence } from '../lib/transfer-pending';
 import { useMemo, useState, useEffect, useRef, useCallback, createContext, useContext, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useUpdateTrip } from '../lib/trips-queries';
@@ -44,6 +45,9 @@ import { type UntickAction } from '../lib/dp-untick-after';
 import { useStaffLookup } from '../../../hooks/useStaffLookup';
 import styles from './DeliveryPlanningBoard.module.css';
 import { DateField } from "./DateField";
+import { SuggestionReasonCell } from './SuggestionReasonCell';
+import { suggestDeliveryDates, suggestionReason } from '../lib/suggest-delivery-date';
+import { todayIso } from '../../../lib/tableHighlight';
 import { deliveryDateChange, invalidDeliveryDate } from "../lib/delivery-date-edit";
 import { SearchCombo } from "./SearchCombo";
 import { crewToCopy, seatsForTarget, type CrewSeats } from "../lib/crew-paste";
@@ -54,6 +58,8 @@ import { useAmendReasonOptions } from "../lib/delivery-amend-reasons-queries";
 import { myStateLabel } from '../lib/canonical-state';
 import { messageStatusTargetOf } from '../lib/bulk-message-status';
 import { confirmCrewChangeOnRoad, crewPasteChecks } from '../lib/crew-history-queries';
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from '../lib/deliver-before';
+import { DeliverBeforeText } from './DeliverBeforeText';
 
 /** Before a crew cell saves: refuse in an approved pay month, ask when the driver has already set off today. */
 function useCrewOnRoadGuard(): (order: PlanningOrder) => Promise<boolean> {
@@ -173,6 +179,27 @@ export function TypeChip({ order }: { order: PlanningOrder }) {
       {label}
     </span>
   );
+  if (order.transfer_pending) {
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        {chip}
+        <span
+          data-testid="transfer-pending-marker"
+          title={transferPendingSentence(order.transfer_pending)}
+          style={{
+            display: 'inline-flex', alignItems: 'center',
+            padding: '1px 8px', borderRadius: 999,
+            background: 'rgba(180, 120, 20, 0.14)', color: '#8a5a00',
+            fontFamily: 'var(--font-button)', fontSize: 'var(--fs-10)',
+            fontWeight: 700, letterSpacing: '0.06em',
+            textTransform: 'uppercase', lineHeight: 1.4, whiteSpace: 'normal',
+          }}
+        >
+          Transfer not received
+        </span>
+      </span>
+    );
+  }
   if (!methodNotSet(order)) return chip;
   // A delivery leg whose method is still unchosen gets a warning marker, so staff
   // pick own vs supplier before it is scheduled (owner 2026-12-09).
@@ -224,6 +251,30 @@ export function regionTabsFrom(
     { key: 'ALL', label: 'All' },
     ...masters.map((r) => ({ key: r.key, label: r.label, sg: r.key === 'SG' })),
   ];
+}
+
+/** The region chip row (ALL, the region masters, then the DINING bucket the server appends after Singapore). */
+export function RegionChips({ regionTabs, activeRegion, onRegionChange }: {
+  regionTabs: RegionTab[]; activeRegion: string; onRegionChange: (key: string) => void;
+}) {
+  return (
+    <div className={styles.regionChips}>
+      {regionTabs.map((r) => (
+        <button
+          key={r.key}
+          type="button"
+          className={[
+            styles.regionChip,
+            r.sg ? styles.regionChipSg : '',
+            activeRegion === r.key ? styles.regionChipActive : '',
+          ].filter(Boolean).join(' ')}
+          onClick={() => onRegionChange(r.key)}
+        >
+          {r.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 const STATE_TABS = DELIVERY_STATES;
@@ -953,6 +1004,9 @@ export function DeliveryPlanningBoard({
     return split;
   }, [orders]);
 
+  const suggestions = useMemo(() => suggestDeliveryDates(orders, todayIso()), [orders]);
+  const sugOf = (o: PlanningOrder) => (o.row_type === 'so' ? suggestions.get(o.so_doc_no) : undefined);
+
   const columns = useMemo<GridColumn<PlanningOrder>[]>(() => {
     /* The DEFAULT header order (owner 2026-07-22 header tidy): identity →
        status → dates → fleet → documents → money, with every default-hidden
@@ -970,7 +1024,7 @@ export function DeliveryPlanningBoard({
       'row_type', 'company_code', 'so_doc_no', 'do', 'so_date', 'so_ref', 'branding',
       'debtor_name', 'phone', 'venue', 'salesperson',
       'total_amount', 'balance_sen', 'stock_remark',
-      'processing_date', 'customer_delivery_date', 'amended_delivery_date',
+      'processing_date', 'customer_delivery_date', 'amended_delivery_date', 'customer_deliver_by_date', 'suggested_delivery_date', 'suggested_reason',
       'amend_date_from_customer', 'amend_reason_from_customer', 'amend_reason', 'time_confirmed',
       'house_type', 'replacement_disposal', 'disposal_request',
       'po_nos', 'address', 'postcode', 'region',
@@ -1204,6 +1258,36 @@ export function DeliveryPlanningBoard({
       groupValue: (o) => (o.amended_delivery_date ? fmtDate(o.amended_delivery_date) : 'No date'),
       sortFn: (a, b) => String(a.amended_delivery_date ?? '').localeCompare(String(b.amended_delivery_date ?? '')),
       filterType: 'date', dateValue: (o) => o.amended_delivery_date,
+    },
+    {
+      key: 'customer_deliver_by_date', label: DELIVER_BEFORE_LABEL, width: 140, sortable: true,
+      accessor: (o) => detail(
+        <DeliverBeforeText
+          value={o.customer_deliver_by_date}
+          late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)}
+          className={null}
+          toneClassName={null}
+        />,
+      ),
+      searchValue: (o) => o.customer_deliver_by_date ?? '',
+      exportValue: (o) => (o.customer_deliver_by_date ? fmtDate(o.customer_deliver_by_date) : ''),
+      sortFn: (a, b) => String(a.customer_deliver_by_date ?? '').localeCompare(String(b.customer_deliver_by_date ?? '')),
+      filterType: 'date', dateValue: (o) => o.customer_deliver_by_date ?? null,
+    },
+    {
+      // DP item 6 (owner 2026-12-11): a hint for Pending Schedule rows; it never writes a date.
+      key: 'suggested_delivery_date', label: 'Suggested Delivery Date', width: 150, sortable: true,
+      accessor: (o) => detail(fmtDateOrDash(sugOf(o)?.date ?? null)),
+      searchValue: (o) => sugOf(o)?.date ?? '',
+      exportValue: (o) => { const d = sugOf(o)?.date; return d ? fmtDate(d) : ''; },
+      sortFn: (a, b) => String(sugOf(a)?.date ?? '').localeCompare(String(sugOf(b)?.date ?? '')),
+      filterType: 'date', dateValue: (o) => sugOf(o)?.date ?? null,
+    },
+    {
+      key: 'suggested_reason', label: 'Reason', width: 230,
+      accessor: (o) => { const s = sugOf(o); return s ? <span {...stopRow}><SuggestionReasonCell soDocNo={o.so_doc_no} suggestion={s} /></span> : null; },
+      searchValue: (o) => { const s = sugOf(o); return s ? suggestionReason(s) : ''; },
+      exportValue: (o) => { const s = sugOf(o); return s ? suggestionReason(s) : ''; },
     },
     {
       /* Derived month of the EFFECTIVE delivery date (amended ?? original). The
@@ -1545,7 +1629,7 @@ export function DeliveryPlanningBoard({
     },
     ];
     return cols.sort((a, b) => (pos.get(a.key) ?? 999) - (pos.get(b.key) ?? 999));
-  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
+  }, [isEmSg, drivers, lorries, helpers, amendReasonOptions, msgStatuses, salespersonNameOf, pcIndex, suggestions]); // eslint-disable-line react-hooks/exhaustive-deps -- columns rebuild only on these inputs
 
   const overlayHidden = useMemo<string[] | undefined>(() => {
     if (!visibleColumnsOverride || visibleColumnsOverride.length === 0) return undefined;
@@ -1626,22 +1710,7 @@ export function DeliveryPlanningBoard({
         </button>
       )}
 
-      <div className={styles.regionChips}>
-        {regionTabs.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            className={[
-              styles.regionChip,
-              r.sg ? styles.regionChipSg : '',
-              activeRegion === r.key ? styles.regionChipActive : '',
-            ].filter(Boolean).join(' ')}
-            onClick={() => onRegionChange(r.key)}
-          >
-            {r.label}
-          </button>
-        ))}
-      </div>
+      <RegionChips regionTabs={regionTabs} activeRegion={activeRegion} onRegionChange={onRegionChange} />
 
       {!!error && !isLoading && (
         <div className="rounded-lg border border-err/40 bg-err/10 px-4 py-3 text-[13px] text-err">

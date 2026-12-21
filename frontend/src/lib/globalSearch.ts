@@ -28,7 +28,8 @@ export type SearchHitType =
   | "pc_return"
   | "consignment_order"
   | "consignment_note"
-  | "consignment_return";
+  | "consignment_return"
+  | "ds_number";
 
 export interface SearchHit {
   type: SearchHitType;
@@ -125,6 +126,7 @@ const DEGRADED_LABEL: Record<SearchHitType, string> = {
   consignment_order: "Consignment Orders",
   consignment_note: "Consignment Notes",
   consignment_return: "Consignment Returns",
+  ds_number: "DS Numbers",
 };
 
 /**

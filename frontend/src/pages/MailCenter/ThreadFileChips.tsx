@@ -35,6 +35,7 @@ export function ThreadFileChips({
       await openLoadedTab(
         () => api.fetchBlobUrl(`/api/mail-center/attachments/${file.id}`, file.contentType),
         OPENED_FILE_URL_LIFETIME_MILLISECONDS,
+        file.filename,
       );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : `Couldn't open ${file.filename}.`);

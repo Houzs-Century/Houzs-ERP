@@ -9,6 +9,7 @@ import {
   payrollHourDivisor,
   payrollHourRateSen,
   resolvePayRulesAsOf,
+  restDayOtUnits,
 } from "./hr-pay-rules";
 
 const v = (effectiveFrom: string, lunchMin: number) => ({ effectiveFrom, rules: { ...DEFAULT_PAY_RULES, lunchMin } });
@@ -88,5 +89,29 @@ describe("HH:MM", () => {
     expect(hhmmToMin("18:00")).toBe(1080);
     expect(hhmmToMin("25:00")).toBeNull();
     expect(hhmmToMin("8.30")).toBeNull();
+  });
+});
+
+describe("restDayOtUnits (owner 2026-12-19)", () => {
+  test("Sunday: first 4h x1.0, 4 to 8h x1.5, past 8h x2.0", () => {
+    expect(restDayOtUnits(2.58, "SUNDAY", DEFAULT_PAY_RULES)).toBeCloseTo(2.58);
+    expect(restDayOtUnits(4, "SUNDAY", DEFAULT_PAY_RULES)).toBe(4);
+    expect(restDayOtUnits(6, "SUNDAY", DEFAULT_PAY_RULES)).toBe(7);
+    expect(restDayOtUnits(8, "SUNDAY", DEFAULT_PAY_RULES)).toBe(10);
+    expect(restDayOtUnits(9, "SUNDAY", DEFAULT_PAY_RULES)).toBe(12);
+  });
+  test("public holiday: first 8h x2.0, past 8h x3.0", () => {
+    expect(restDayOtUnits(5, "HOLIDAY", DEFAULT_PAY_RULES)).toBe(10);
+    expect(restDayOtUnits(10, "HOLIDAY", DEFAULT_PAY_RULES)).toBe(22);
+  });
+  test("a version saved before the bands keeps flat x2 / x3 and needs no confirm", () => {
+    const old = normalizePayRules({ sundayOtMultiplier: 2, holidayOtMultiplier: 3 });
+    expect(old.restDayOtNeedsApproval).toBe(false);
+    expect(restDayOtUnits(6, "SUNDAY", old)).toBe(12);
+    expect(restDayOtUnits(6, "HOLIDAY", old)).toBe(18);
+  });
+  test("the built-in defaults carry the bands and the confirm", () => {
+    expect(normalizePayRules(DEFAULT_PAY_RULES)).toEqual(DEFAULT_PAY_RULES);
+    expect(DEFAULT_PAY_RULES.restDayOtNeedsApproval).toBe(true);
   });
 });

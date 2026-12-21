@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FADED, contrastWithWhite, fmtVsPlan, kmVsPlan, lorryColour, trailStyle } from './fleet-map-view';
+import { FADED, contrastWithWhite, fleetMapStyles, fmtVsPlan, kmVsPlan, lorryColour, trailStyle } from './fleet-map-view';
 
 describe('kmVsPlan', () => {
   it('GPS 118 km against a 100 km plan is 18 km and 18% over', () => {
@@ -53,5 +53,26 @@ describe('lorryColour', () => {
   it('does not repeat a colour across a large fleet', () => {
     const colours = Array.from({ length: 200 }, (_, i) => lorryColour(i));
     expect(new Set(colours).size).toBe(200);
+  });
+});
+
+describe('fleetMapStyles', () => {
+  const landOf = (rules: ReturnType<typeof fleetMapStyles>) =>
+    (rules.find((r) => !('featureType' in r) && r.elementType === 'geometry')?.stylers[0] as { color?: string } | undefined)?.color;
+  const hidesLabels = (rules: ReturnType<typeof fleetMapStyles>) =>
+    rules.some((r) => !('featureType' in r) && r.elementType === 'labels' && r.stylers.some((s) => (s as { visibility?: string }).visibility === 'off'));
+
+  it('draws pale land by day and dark land in the dark theme, with POI hidden in both', () => {
+    expect(landOf(fleetMapStyles(false, true))).toBe('#f4f1ea');
+    expect(landOf(fleetMapStyles(true, true))).toBe('#13211c');
+    for (const dark of [false, true]) {
+      expect(fleetMapStyles(dark, true).some((r) => 'featureType' in r && r.featureType === 'poi')).toBe(true);
+    }
+  });
+
+  it('hides road names only when the Labels tick is off', () => {
+    expect(hidesLabels(fleetMapStyles(true, true))).toBe(false);
+    expect(hidesLabels(fleetMapStyles(true, false))).toBe(true);
+    expect(hidesLabels(fleetMapStyles(false, false))).toBe(true);
   });
 });

@@ -77,7 +77,7 @@ app.post("/threads/:id/replying", async (c) => {
   const thread = await c.env.DB.prepare(`SELECT mailbox_address FROM email_threads WHERE id = ?${activeCompanySql(c)} LIMIT 1`)
     .bind(id)
     .first<{ mailbox_address: string | null }>();
-  if (!thread || (!scope.isAdmin && !scope.addresses.includes((thread.mailbox_address ?? "").toLowerCase()))) {
+  if (!thread || (!scope.isAdmin && !scope.readable.includes((thread.mailbox_address ?? "").toLowerCase()))) {
     return c.json({ error: "Thread not found" }, 404);
   }
   const body = await c.req.json<{ drafting?: boolean }>().catch(() => ({}) as { drafting?: boolean });

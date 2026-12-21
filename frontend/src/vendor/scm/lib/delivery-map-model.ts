@@ -118,13 +118,13 @@ export function pinsFromGeoPoints(points: readonly DeliveryGeoPoint[]): MapPin[]
 
 /** Located non-SO stops -> pins, so the hover card works on a job's route stop
  *  too. A job carries no sets or revenue; colour follows its state. PURE. */
-export function pinsFromJobPoints(points: readonly JobGeoPoint[]): MapPin[] {
+export function pinsFromJobPoints(points: readonly JobGeoPoint[], titleOf: (ref: string) => string | null): MapPin[] {
   return points.map((p) => ({
     ref: p.ref,
     lat: p.lat,
     lng: p.lng,
     color: zoneColorFor(null, p.state),
-    card: { soDocNo: p.ref, customer: p.customer, sets: 0, revenueSen: 0, address: p.address, zone: null, approximate: p.approximate },
+    card: { soDocNo: titleOf(p.ref) ?? p.ref, customer: p.customer, sets: 0, revenueSen: 0, address: p.address, zone: null, approximate: p.approximate },
   }));
 }
 
