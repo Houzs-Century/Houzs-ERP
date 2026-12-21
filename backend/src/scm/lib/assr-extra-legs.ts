@@ -95,6 +95,7 @@ export function synthExtraLegCase(row: AssrExtraLegRow): AssrBoardUnionRow {
     id: row.id, assr_no: row.assr_no, company_id: row.company_id, doc_no: row.doc_no,
     status: row.status, stage: null, customer_name: row.customer_name, phone: row.phone, location: null,
     customer_pickup_at: null, inspection_visit_at: null, inspection_by: null, do_date: null,
+    supplier_pickup_at: null, items_ready_at: null,
     delivery_by: null, pickup_by: null, pickup_pic: null, actual_pickup_at: null,
     actual_inspection_at: null, actual_delivery_at: null,
     pickup_cancelled_at: null, inspection_cancelled_at: null, delivery_cancelled_at: null,

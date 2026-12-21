@@ -93,7 +93,7 @@ import { coverageMrp } from '../lib/list-mrp-source';
 /* Service-Case rows on this board are company-scoped (owner ruling 2026-08-21).
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
-import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
+import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow, type AssrFleetLeg } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
 import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, assrNextLegSeqSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
@@ -385,6 +385,11 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
         if (leg.state === 'DELIVERED' && (legDate ?? '').slice(0, 10) < recentClosedSince) continue;
         const legDaysLeft = daysBetween(today, legDate);
         const legState = leg.state;
+        // The per-leg Time / Message / Remark / Amend columns exist only for the three
+        // fleet legs; the display-only item_ready row (owner 2026-12-08, G4) has none, so
+        // it reads null.
+        const fleetLegCol = (map: Readonly<Record<AssrFleetLeg, keyof AssrBoardUnionRow>>): string | null =>
+          leg.jobKind === 'item_ready' ? null : ((a[map[leg.jobKind]] as string | null) ?? null);
         const rowKey = seq > 1 ? `${assrNo}#${leg.jobKind}#${seq}` : `${assrNo}#${leg.jobKind}`;
         assrLegIdByKey.set(rowKey, legId);
         assrOrders.push({
@@ -422,7 +427,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           customer_deliver_by_date: null,
           amend_date_from_customer: null,
           amended_delivery_date: leg.confirmed,
-          amend_reason: a[ASSR_LEG_AMEND_REASON_COL[leg.jobKind]] ?? null, amend_reason_from_customer: null,
+          amend_reason: fleetLegCol(ASSR_LEG_AMEND_REASON_COL), amend_reason_from_customer: null,
           effective_delivery_date: legDate,
           processing_date: legDate,
           po_locked: false,
@@ -434,11 +439,11 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           house_type: null,
           replacement_disposal: null,
           referral: null,
-          delivery_message_status: a[ASSR_LEG_MSG_COL[leg.jobKind]] ?? null,
+          delivery_message_status: fleetLegCol(ASSR_LEG_MSG_COL),
           disposal_request: null,
-          dp_remark: a[ASSR_LEG_REMARK_COL[leg.jobKind]] ?? null,
+          dp_remark: fleetLegCol(ASSR_LEG_REMARK_COL),
           remark_locked: false,
-          time_range: a[ASSR_LEG_TIME_COL[leg.jobKind]] ?? null,
+          time_range: fleetLegCol(ASSR_LEG_TIME_COL),
           time_confirmed: null,
           arrival_at: null,
           departure_at: null,

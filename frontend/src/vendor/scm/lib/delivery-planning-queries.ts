@@ -432,6 +432,7 @@ export const ASSR_JOB_KIND_LABEL: Record<AssrJobKind, string> = {
   customer_pickup: 'Pickup',
   inspection: 'Inspection',
   delivery: 'Service',
+  item_ready: 'Item Ready',
 };
 export const assrJobKindLabel = (kind: AssrJobKind | null | undefined): string =>
   ASSR_JOB_KIND_LABEL[(kind ?? 'delivery') as AssrJobKind] ?? 'Service';
