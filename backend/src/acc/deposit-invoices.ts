@@ -578,9 +578,23 @@ export async function missingDepositInvoices(
   };
 }
 
+async function ordersMoneyLeftWithAnOpenInvoice(sb: Db, companyId: number): Promise<{ ok: true; orders: string[] } | { ok: false; reason: string }> {
+  const gone = await paginateAll<{ so_doc_no: string }>((from, to) => sb.from('mfg_sales_order_payments')
+    .select('so_doc_no').eq('company_id', companyId).lt('amount_sen', 0).order('id', { ascending: true }).range(from, to));
+  if (gone.error || gone.truncated) return { ok: false, reason: gone.error?.message ?? 'more rows than one read can take' };
+  const open = await chunkIn<{ so_doc_no: string }>([...new Set((gone.data ?? []).map((r) => String(r.so_doc_no)))], (batch, from, to) =>
+    sb.from('acc_deposit_invoices').select('so_doc_no').eq('company_id', companyId).neq('status', 'CANCELLED').is('credit_note_id', null)
+      .in('so_doc_no', batch).order('id', { ascending: true }).range(from, to));
+  if (open.error || open.truncated) return { ok: false, reason: open.error?.message ?? 'more rows than one read can take' };
+  return { ok: true, orders: [...new Set(open.data.map((r) => String(r.so_doc_no)))].sort() };
+}
+
 /** Issue every missing invoice, in payment-date order so the numbers follow
-    the money, then take off them what had already left their orders. Each
-    payment answers for itself; one refusal does not stop the rest. */
+    the money, and take off an order's invoices, as soon as its last one is
+    issued, what had already left it (creditMoneyThatLeft). Then the same for
+    every other order money left whose invoice still stands open: an earlier
+    run may have been cut off, or its note refused. Each payment and each order
+    answers for itself; one refusal does not stop the rest. */
 export async function issueMissingDepositInvoices(
   sb: Db,
   companyId: number,
@@ -590,22 +604,24 @@ export async function issueMissingDepositInvoices(
   if (!missing.ok) return missing;
   const issued: string[] = [];
   const skipped: Array<{ paymentId: string; why: string }> = [];
-  const orders = new Set<string>();
+  if (!missing.enabled) return { ok: true, issued, skipped };
+  const takeBack = async (soDocNo: string): Promise<void> => {
+    const left = await creditMoneyThatLeft(sb, { companyId, soDocNo });
+    if (!left.ok) skipped.push({ paymentId: soDocNo, why: `the money that had left it stays on its deposit invoices: ${left.reason}` });
+  };
+  const lastOf = new Map(missing.payments.map((p) => [p.so_doc_no, String(p.id)]));
   for (const p of missing.payments) {
     const r = await issueDepositInvoice(sb, {
       paymentId: String(p.id), soDocNo: p.so_doc_no, paidAt: p.paid_at, amountSen: Number(p.amount_sen), method: p.method, createdBy: actor,
     }, false);
     if (!r.ok) skipped.push({ paymentId: String(p.id), why: `${r.status}: ${r.reason}` });
     else if (r.status === 'not_due') skipped.push({ paymentId: String(p.id), why: r.why });
-    else {
-      issued.push(r.diNumber);
-      orders.add(p.so_doc_no);
-    }
+    else issued.push(r.diNumber);
+    if (lastOf.get(p.so_doc_no) === String(p.id)) await takeBack(p.so_doc_no);
   }
-  for (const soDocNo of orders) {
-    const left = await creditMoneyThatLeft(sb, { companyId, soDocNo });
-    if (!left.ok) skipped.push({ paymentId: soDocNo, why: `the money that had left it stays on its deposit invoices: ${left.reason}` });
-  }
+  const others = await ordersMoneyLeftWithAnOpenInvoice(sb, companyId);
+  if (!others.ok) skipped.push({ paymentId: 'money that left an order', why: others.reason });
+  else for (const soDocNo of others.orders.filter((d) => !lastOf.has(d))) await takeBack(soDocNo);
   return { ok: true, issued, skipped };
 }
 

@@ -91,26 +91,30 @@ async function readMovedMoney({ sql, companyId }) {
   const takers = await sql`
     WITH open_orders AS (
       SELECT DISTINCT so_doc_no FROM scm.acc_deposit_invoices
-       WHERE company_id = ${companyId} AND status <> 'CANCELLED' AND credit_note_id IS NULL)
-    SELECT 'convert' AS kind, p.id::text AS payment_id, NULL::text AS pv_id, p.converted_from_so_doc_no AS doc, p.so_doc_no AS "to", p.amount_sen::bigint AS amount_sen,
-           COALESCE((SELECT MIN(d.invoice_date) FROM scm.acc_deposit_invoices d
-                      WHERE d.company_id = p.company_id AND d.payment_id = p.id::text AND d.status <> 'CANCELLED'),
-                    (p.created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date) AS day
-      FROM scm.mfg_sales_order_payments p JOIN open_orders o ON o.so_doc_no = p.converted_from_so_doc_no
-     WHERE p.company_id = ${companyId} AND p.method = 'converted' AND p.amount_sen > 0
-       AND NOT EXISTS (SELECT 1 FROM scm.acc_credit_notes n
-                        WHERE n.company_id = p.company_id AND n.converted_payment_id = p.id AND n.status <> 'CANCELLED')
-    UNION ALL
-    SELECT 'refund', p.id::text, v.id::text, p.so_doc_no, v.pv_number, (-p.amount_sen)::bigint, v.voucher_date
-      FROM scm.mfg_sales_order_payments p JOIN open_orders o ON o.so_doc_no = p.so_doc_no
-      JOIN scm.payment_vouchers v ON v.id = p.refund_pv_id AND v.company_id = p.company_id
-     WHERE p.company_id = ${companyId} AND p.amount_sen < 0
-       AND NOT EXISTS (SELECT 1 FROM scm.acc_credit_notes n
-                        WHERE n.company_id = p.company_id AND n.refund_pv_id = p.refund_pv_id AND n.status <> 'CANCELLED')`;
+       WHERE company_id = ${companyId} AND status <> 'CANCELLED' AND credit_note_id IS NULL),
+    left_them AS (
+      SELECT 'convert' AS kind, p.id::text AS payment_id, NULL::text AS pv_id, p.converted_from_so_doc_no AS doc, p.so_doc_no AS "to", p.amount_sen::bigint AS amount_sen,
+             COALESCE((SELECT MIN(d.invoice_date) FROM scm.acc_deposit_invoices d
+                        WHERE d.company_id = p.company_id AND d.payment_id = p.id::text AND d.status <> 'CANCELLED'),
+                      (p.created_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date) AS day,
+             COALESCE((SELECT SUM(n.total_sen) FROM scm.acc_credit_notes n
+                        WHERE n.company_id = p.company_id AND n.converted_payment_id = p.id AND n.status = 'POSTED'), 0)::bigint AS noted_sen,
+             FALSE AS cancelled
+        FROM scm.mfg_sales_order_payments p JOIN open_orders o ON o.so_doc_no = p.converted_from_so_doc_no
+       WHERE p.company_id = ${companyId} AND p.method = 'converted' AND p.amount_sen > 0
+      UNION ALL
+      SELECT 'refund', p.id::text, v.id::text, p.so_doc_no, v.pv_number, (-p.amount_sen)::bigint, v.voucher_date,
+             COALESCE((SELECT SUM(n.total_sen) FROM scm.acc_credit_notes n
+                        WHERE n.company_id = p.company_id AND n.refund_pv_id = p.refund_pv_id AND n.status = 'POSTED'), 0)::bigint,
+             v.status::text = 'CANCELLED'
+        FROM scm.mfg_sales_order_payments p JOIN open_orders o ON o.so_doc_no = p.so_doc_no
+        JOIN scm.payment_vouchers v ON v.id = p.refund_pv_id AND v.company_id = p.company_id
+       WHERE p.company_id = ${companyId} AND p.amount_sen < 0)
+    SELECT * FROM left_them WHERE noted_sen < amount_sen`;
   if (takers.length === 0) return { items: [], left: [] };
   const orders = [...new Set(takers.map((t) => t.doc))];
   const deposits = await sql`
-    SELECT d.di_number, d.so_doc_no, d.payment_id::text AS payment_id, d.amount_sen::bigint AS amount_sen,
+    SELECT d.di_number, d.so_doc_no, d.payment_id::text AS payment_id, d.invoice_date, d.amount_sen::bigint AS amount_sen,
            COALESCE((SELECT SUM(n.total_sen) FROM scm.acc_credit_notes n
                       WHERE n.company_id = d.company_id AND n.kind = 'CN' AND n.source_doc_no = d.di_number AND n.status <> 'CANCELLED'), 0)::bigint AS taken_sen
       FROM scm.acc_deposit_invoices d
@@ -119,7 +123,9 @@ async function readMovedMoney({ sql, companyId }) {
     SELECT id::text AS id, so_doc_no, method, amount_sen FROM scm.mfg_sales_order_payments
      WHERE company_id = ${companyId} AND so_doc_no IN ${sql(orders)}`;
   return movedMoney({
-    takers: takers.map((t) => ({ kind: t.kind, paymentId: t.payment_id, pvId: t.pv_id, doc: t.doc, to: t.to, amountSen: Number(t.amount_sen), day: dayOf(t.day) })),
+    takers: takers.map((t) => ({
+      kind: t.kind, paymentId: t.payment_id, pvId: t.pv_id, doc: t.doc, to: t.to, amountSen: Number(t.amount_sen), notedSen: Number(t.noted_sen), day: dayOf(t.day), cancelled: t.cancelled === true,
+    })),
     deposits, payments,
   });
 }

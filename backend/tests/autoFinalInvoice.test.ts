@@ -314,6 +314,16 @@ describe('the final invoice at delivery', () => {
       const r = await invoiceDeliveredOrders(unbound(), CO, 'u-9');
       expect(r).toEqual({ ok: true, invoiced: [], skipped: [{ docNo: SO, why: expect.stringMatching(/^2990-SI-\d{4}-001 is raised but not in the books: group_unbound$/) }] });
     });
+
+    test('an invoice that came out at RM 0 is right for free goods only: beside a delivery that charges money it counts as failed', async () => {
+      const unpriced = (sen: number) => {
+        const sb = harness({ settings: [ON], orderOver: { total_revenue_sen: sen, local_total_sen: sen }, doOver: { local_total_sen: sen } });
+        for (const l of sb.tables.delivery_order_items as Row[]) l.unit_price_sen = 0;
+        return sb;
+      };
+      expect(await sweepDeliveredInvoices(unpriced(0), NOW, ALL)).toEqual({ companies: 1, waiting: 1, invoiced: [`2990-SI-${yymm()}-001`], failed: 0 });
+      expect(await sweepDeliveredInvoices(unpriced(300_000), NOW, ALL)).toEqual({ companies: 1, waiting: 1, invoiced: [], failed: 1 });
+    });
   });
 
   test('the picker path converts through the same core: a refused pick names its reason, a good pick raises the invoice', async () => {

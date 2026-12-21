@@ -27,9 +27,11 @@
 // ----------------------------------------------------------------------------
 
 import { DO_NOT_DELIVERED_IN_LIST } from '../shared/do-shipped-states';
+import { soDisplayTotalSen, soPaidInputsOf } from '../shared/so-outstanding';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
 import { autoFinalInvoiceBestEffort, type RunLimit } from './auto-final-invoice';
+import { siTransferRefusal } from './do-line-remaining';
 import { chunkIn, inList, paginateAll } from './paginate-all';
 
 /** The history row's actor when the daily 10:10 job (index.ts, cron 10 2 * * *) delivers an order. */
@@ -58,8 +60,11 @@ export function isShippedOrderDeliveredNow(input: {
 
 export type DeliverDueResult = { scanned: number; delivered: number; skipped: number };
 
-type ShippedOrder = { doc_no: string; company_id: number; customer_state: string | null; customer_country: string | null };
-type LatestDelivery = { id: string; so_doc_no: string; do_date: string | null; driver_id: string | null };
+type ShippedOrder = {
+  doc_no: string; company_id: number; customer_state: string | null; customer_country: string | null; total_revenue_sen: number | null; local_total_sen: number | null;
+};
+type LatestDelivery = { id: string; so_doc_no: string; status: string | null; do_date: string | null; driver_id: string | null; local_total_sen: number | null };
+type DueOrder = { order: ShippedOrder; doDate: string; priceDiffers: boolean };
 type CrewRow = { do_id: string; driver_1_id: string | null; driver_2_id: string | null; driver_1_name: string | null; driver_2_name: string | null };
 
 const crewHasDriver = (c: CrewRow): boolean =>
@@ -71,10 +76,10 @@ async function dueInCompany(
   companyId: number,
   orders: readonly ShippedOrder[],
   today: string,
-): Promise<Array<{ order: ShippedOrder; doDate: string }>> {
+): Promise<DueOrder[]> {
   const dos = await chunkIn<LatestDelivery>(orders.map((o) => o.doc_no), (part, from, to) => sb
     .from('delivery_orders')
-    .select('id, so_doc_no, do_date, driver_id')
+    .select('id, so_doc_no, status, do_date, driver_id, local_total_sen')
     .eq('company_id', companyId)
     .filter('so_doc_no', 'in', inList(part))
     .not('status', 'in', DO_NOT_DELIVERED_IN_LIST)
@@ -82,7 +87,9 @@ async function dueInCompany(
     .range(from, to));
   if (dos.error) throw new Error(`deliveries of company ${companyId}: ${dos.error.message}`);
   const latest = new Map<string, LatestDelivery>();
+  const deliveredSen = new Map<string, number>();
   for (const d of dos.data) {
+    if (siTransferRefusal(d.status) == null) deliveredSen.set(d.so_doc_no, (deliveredSen.get(d.so_doc_no) ?? 0) + Number(d.local_total_sen ?? 0));
     const known = latest.get(d.so_doc_no);
     if (!known || String(d.do_date ?? '') > String(known.do_date ?? '')) latest.set(d.so_doc_no, d);
   }
@@ -100,12 +107,15 @@ async function dueInCompany(
   return orders.flatMap((order) => {
     const d = latest.get(order.doc_no);
     if (!d || !isShippedOrderDeliveredNow({ doDate: d.do_date, today, hasDriver: !!d.driver_id || crewed.has(d.id) })) return [];
-    return [{ order, doDate: String(d.do_date).slice(0, 10) }];
+    const orderSen = soDisplayTotalSen(soPaidInputsOf(order, 0));
+    return [{ order, doDate: String(d.do_date).slice(0, 10), priceDiffers: deliveredSen.get(order.doc_no) !== orderSen }];
   });
 }
 
 /** Flip every eligible LOCAL SHIPPED order to DELIVERED and raise its final
- *  invoice, oldest delivery first. `today` is YYYY-MM-DD (Malaysia). It goes no
+ *  invoice, oldest delivery first; one whose deliveries charge another amount
+ *  than the order is delivered and left to a person to invoice, as the rest of
+ *  the daily run leaves it. `today` is YYYY-MM-DD (Malaysia). It goes no
  *  further than `limit`: the run has to end between two orders, never inside
  *  one, and the rest go tomorrow. A failed read throws, so the run shows as
  *  failed instead of as a quiet day. */
@@ -118,7 +128,7 @@ export async function deliverDueShippedOrders(
 ): Promise<DeliverDueResult> {
   const { data: soRaw, error: soErr, truncated } = await paginateAll<ShippedOrder>((from, to) => sb
     .from('mfg_sales_orders')
-    .select('doc_no, company_id, customer_state, customer_country')
+    .select('doc_no, company_id, customer_state, customer_country, total_revenue_sen, local_total_sen')
     .eq('status', 'SHIPPED')
     .order('doc_no')
     .range(from, to));
@@ -127,14 +137,14 @@ export async function deliverDueShippedOrders(
   if (truncated) console.warn('[deliver-due-shipped] more SHIPPED orders than one paged read; the rest wait for the next run');
   const sos = (soRaw ?? []).filter((s) => isLocalDeliveryGeography(s.customer_state, s.customer_country));
 
-  const due: Array<{ order: ShippedOrder; doDate: string }> = [];
+  const due: DueOrder[] = [];
   for (const companyId of new Set(sos.map((s) => s.company_id))) {
     due.push(...await dueInCompany(sb, companyId, sos.filter((s) => s.company_id === companyId), today));
   }
   due.sort((a, b) => a.doDate.localeCompare(b.doDate) || a.order.doc_no.localeCompare(b.order.doc_no));
 
   let delivered = 0;
-  for (const { order: so } of due.slice(0, limit.orders)) {
+  for (const { order: so, priceDiffers } of due.slice(0, limit.orders)) {
     if (Date.now() >= limit.stopAt) break;
     try {
       const gen = await advanceSoGeneration(sb, so.doc_no, { status: 'DELIVERED' }, { status: 'SHIPPED' });
@@ -154,7 +164,7 @@ export async function deliverDueShippedOrders(
       });
       // The final invoice at delivery (docs/bugs/0830) now fires HERE — at the
       // real delivery — not at ship-out. Gated + best-effort inside.
-      await autoFinalInvoiceBestEffort(sb, { docNo: so.doc_no, companyId: so.company_id, actorId: actorId ?? null });
+      if (!priceDiffers) await autoFinalInvoiceBestEffort(sb, { docNo: so.doc_no, companyId: so.company_id, actorId: actorId ?? null });
       delivered++;
     } catch (e) {
       // eslint-disable-next-line no-console -- one order's failure must not stop the rest, and must not vanish either

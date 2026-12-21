@@ -53,13 +53,15 @@ export function shareOf(items, { skip, months, limit }) {
 
 /**
  * Money that left an order while its deposit invoice was left standing: moved to
- * another order, or refunded, with no note against the deposit invoice. The sale
- * then counts twice (moved) or once too often (refunded).
- *   takers    { kind: 'convert' | 'refund', paymentId, pvId, doc, to, amountSen, day }
- *   deposits  the live deposit invoices of those orders { di_number, so_doc_no, payment_id, amount_sen, taken_sen }
+ * another order, or refunded, with no note against the deposit invoice, or notes
+ * for part of it only. The sale then counts twice (moved) or once too often (refunded).
+ *   takers    { kind: 'convert' | 'refund', paymentId, pvId, doc, to, amountSen, notedSen, day, cancelled }
+ *             notedSen: what its posted notes answer for; cancelled: the refund's voucher is
+ *   deposits  the live deposit invoices of those orders { di_number, so_doc_no, payment_id, invoice_date, amount_sen, taken_sen }
  *   payments  those orders' payment rows { id, so_doc_no, method, amount_sen }
  * An order is taken only when its deposit invoices stand above the money still on
- * it by exactly what left it; otherwise all of it is left, with the reason.
+ * it by exactly what left it, and those dated by the day the first of it left
+ * stand for all of it; otherwise all of it is left, with the reason.
  */
 export function movedMoney({ takers, deposits, payments }) {
   const items = [];
@@ -67,12 +69,18 @@ export function movedMoney({ takers, deposits, payments }) {
   for (const [doc, list] of groupBy(takers, (t) => t.doc)) {
     const dis = deposits.filter((d) => d.so_doc_no === doc);
     const covered = new Set(dis.map((d) => String(d.payment_id)));
-    const standing = sumOf(dis, (d) => Number(d.amount_sen) - Number(d.taken_sen));
+    const restOf = (d) => Number(d.amount_sen) - Number(d.taken_sen);
+    const standing = sumOf(dis, restOf);
+    const missing = sumOf(list, (t) => t.amountSen - t.notedSen);
+    const first = list.map((t) => t.day).sort()[0];
     const own = sumOf(payments.filter((p) => p.so_doc_no === doc && p.method !== 'imported'
       && (Number(p.amount_sen) < 0 || covered.has(String(p.id)))), (p) => p.amount_sen);
-    if (list.some((t) => !t.day)) left.push({ doc, why: 'the day its money left is not on file' });
-    else if (standing - own !== sumOf(list, (t) => t.amountSen)) {
+    if (list.some((t) => t.cancelled)) left.push({ doc, why: 'a cancelled refund is still among its payments: a person must look' });
+    else if (list.some((t) => !t.day)) left.push({ doc, why: 'the day its money left is not on file' });
+    else if (standing - own !== missing) {
       left.push({ doc, why: 'its deposit invoices do not stand above its money by exactly what left it: a person must look' });
+    } else if (sumOf(dis.filter((d) => dayOf(d.invoice_date) <= first), restOf) < missing) {
+      left.push({ doc, why: 'its deposit invoices of the day its money left do not stand for all of it: a person must look' });
     } else {
       for (const t of list) {
         items.push({

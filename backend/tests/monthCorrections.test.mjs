@@ -30,10 +30,10 @@ describe('planId and shareOf', () => {
 });
 
 describe('moved-money', () => {
-  const move = (extra = {}) => ({ kind: 'convert', paymentId: 'new-1', pvId: null, doc: 'SO-1', to: 'SO-2', amountSen: 300_00, day: '2026-11-05', ...extra });
+  const move = (extra = {}) => ({ kind: 'convert', paymentId: 'new-1', pvId: null, doc: 'SO-1', to: 'SO-2', amountSen: 300_00, notedSen: 0, day: '2026-11-05', cancelled: false, ...extra });
   const deposits = [
-    { di_number: 'DI-1', so_doc_no: 'SO-1', payment_id: 'p1', amount_sen: 500_00, taken_sen: 0 },
-    { di_number: 'DI-2', so_doc_no: 'SO-1', payment_id: 'p2', amount_sen: 200_00, taken_sen: 0 },
+    { di_number: 'DI-1', so_doc_no: 'SO-1', payment_id: 'p1', invoice_date: '2026-11-01', amount_sen: 500_00, taken_sen: 0 },
+    { di_number: 'DI-2', so_doc_no: 'SO-1', payment_id: 'p2', invoice_date: '2026-11-03', amount_sen: 200_00, taken_sen: 0 },
   ];
   const payments = [
     { id: 'p1', so_doc_no: 'SO-1', method: 'cash', amount_sen: 500_00 },
@@ -52,13 +52,37 @@ describe('moved-money', () => {
     expect(movedMoney({ takers: [move()], deposits, payments: more }).items).toHaveLength(1);
   });
 
-  test('a note already taken, or a deposit invoice that does not stand above the money by exactly what left it, leaves the order to a person', () => {
+  test('a note that is not this money\'s, or a deposit invoice that does not stand above the money by exactly what left it, leaves the order to a person', () => {
     const taken = [{ ...deposits[0], taken_sen: 300_00 }, deposits[1]];
     for (const p of [{ takers: [move()], deposits: taken, payments }, { takers: [move({ amountSen: 299_00 })], deposits, payments }]) {
       const { items, left } = movedMoney(p);
       expect(items).toEqual([]);
       expect(left).toEqual([{ doc: 'SO-1', why: expect.stringContaining('exactly what left it') }]);
     }
+  });
+
+  test('money its notes answer for in part only is taken for the rest, and reads back right once they add up to all of it', () => {
+    const inPart = [{ ...deposits[0], taken_sen: 100_00 }, deposits[1]];
+    const { items, left } = movedMoney({ takers: [move({ notedSen: 100_00 })], deposits: inPart, payments });
+    expect(left).toEqual([]);
+    expect(items).toEqual([expect.objectContaining({ doc: 'SO-1', amountSen: 300_00, notedSen: 100_00 })]);
+    const problems = (sens) => movedMoneyProblems(items[0], {
+      notes: sens.map((total_sen, i) => ({ kind: 'CN', note_number: `CN-${i}`, source_doc_no: 'DI-1', converted_payment_id: 'new-1', note_date: '2026-11-05', total_sen, status: 'POSTED' })),
+      deposits: [], entries: [], lines: [], roles: ROLES,
+    }).filter((p) => p.includes('add up'));
+    expect(problems([100_00])).toHaveLength(1);
+    expect(problems([100_00, 200_00])).toEqual([]);
+  });
+
+  test('money that was no deposit invoice\'s on the day it left, and a cancelled refund still on the order, are left to a person', () => {
+    const why = (takers, dis) => {
+      const { items, left } = movedMoney({ takers, deposits: dis, payments });
+      expect(items).toEqual([]);
+      return left.map((l) => l.why);
+    };
+    expect(why([move({ day: '2026-10-31' })], deposits)).toEqual([expect.stringContaining('of the day its money left')]);
+    expect(why([move()], [{ ...deposits[0], invoice_date: '2026-11-08' }, deposits[1]])).toEqual([expect.stringContaining('of the day its money left')]);
+    expect(why([move({ kind: 'refund', pvId: 'pv-1', to: 'PV-1', cancelled: true })], deposits)).toEqual([expect.stringContaining('cancelled refund')]);
   });
 
   test('a move and a refund on one order are both taken when they add up, and one without a day takes neither', () => {

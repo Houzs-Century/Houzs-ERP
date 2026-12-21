@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { pgrestShim } from '../scripts/lib/pgrest-shim.mjs';
 // @ts-expect-error -- plain .mjs helper, no types
 import { wholeOrNothing } from '../scripts/lib/whole-or-nothing.mjs';
-import { creditMoneyThatLeft } from '../src/acc/deposit-refunds';
+import { creditMoneyThatLeft, takeFromDepositInvoices } from '../src/acc/deposit-refunds';
 import { createSalesInvoiceFromDoLines } from '../src/scm/lib/si-from-do';
 import { reverseSiRevenue } from '../src/scm/lib/post-si-revenue';
 import { resyncPiAccounting } from '../src/scm/routes/accounting';
@@ -49,7 +49,7 @@ const TABLES = `
     opening_locked_at timestamptz, opening_locked_by text, deposit_cost_pct numeric(5,2), delivery_invoice_flow_enabled boolean NOT NULL DEFAULT false, delivery_invoice_flow_from date);
   CREATE TABLE scm.suppliers (${ID}, code text NOT NULL, name text NOT NULL);
   CREATE TABLE scm.mfg_products (company_id bigint NOT NULL, code text NOT NULL, category text);
-  CREATE TABLE scm.payment_vouchers (${ID}, pv_number text NOT NULL, voucher_date date NOT NULL);
+  CREATE TABLE scm.payment_vouchers (${ID}, pv_number text NOT NULL, voucher_date date NOT NULL, status text NOT NULL DEFAULT 'POSTED');
   CREATE TABLE scm.customer_credits (${ID}, debtor_code text NOT NULL, debtor_name text, entry_date date NOT NULL DEFAULT CURRENT_DATE, amount_sen integer NOT NULL, source_type text NOT NULL,
     source_doc_no text, source_doc_id uuid, notes text, created_at ${NOW}, created_by uuid);
   CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint NOT NULL, status scm.mfg_so_status NOT NULL, debtor_code text, debtor_name text NOT NULL, customer_id uuid,
@@ -147,7 +147,7 @@ const WORLD = `
   ${order('SO-LATE', 1, 'DELIVERED', 300_000)} ${delivery(200, 1, 'SO-LATE', '2026-11-20', 'SOFA-1', 300_000)} ${delivery(210, 1, 'SO-LATE', '2026-12-10', 'GIFT-1', 0)}
   ${payment(220, 1, 'SO-LATE', 'cash', 70_000, '2026-11-04')} ${payment(221, 1, 'SO-LATE', 'imported', 20_000, '2026-08-05')}
   ${order('SO-FROM', 1, 'CONFIRMED', 100_000)} ${order('SO-TO', 1, 'CONFIRMED', 90_000)}
-  ${payment(300, 1, 'SO-FROM', 'cash', 100_000, '2026-11-03')}
+  ${payment(299, 1, 'SO-FROM', 'cash', 15_000, '2026-11-02')} ${payment(300, 1, 'SO-FROM', 'cash', 85_000, '2026-11-03')}
   ${payment(301, 1, 'SO-TO', 'converted', 40_000, '2026-11-03', { converted_from_so_doc_no: "'SO-FROM'", created_at: "'2026-11-05T03:00:00Z'" })}
   ${payment(302, 1, 'SO-FROM', 'converted', -40_000, '2026-11-05', { converted_to_so_doc_no: "'SO-TO'", mirror_of_payment_id: `'${uid(301)}'`, created_at: "'2026-11-05T03:00:00Z'" })}
   ${payment(303, 1, 'SO-FROM', 'converted', -10_000, '2026-11-07', { refund_pv_id: `'${PV}'` })}
@@ -243,29 +243,39 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
     expect(broke.join('\n')).toContain('broken on purpose');
     const run = await apply();
     expect(run, run.out).toMatchObject({ code: 0 });
-    const di = await sql`SELECT so_doc_no, invoice_date, amount_sen::int AS amount_sen, cost_sen::int AS cost_sen FROM scm.acc_deposit_invoices ORDER BY so_doc_no`;
+    const di = await sql`SELECT so_doc_no, invoice_date, amount_sen::int AS amount_sen, cost_sen::int AS cost_sen FROM scm.acc_deposit_invoices ORDER BY so_doc_no, invoice_date`;
     expect(di.map((d) => [d.so_doc_no, d.invoice_date, d.amount_sen, d.cost_sen])).toEqual([
-      ['SO-FROM', '2026-11-03', 100_000, 34_000], ['SO-GIFT', '2026-11-02', 50_000, 17_000], ['SO-LATE', '2026-11-04', 70_000, 23_800], ['SO-TO', '2026-11-05', 40_000, 13_600],
+      ['SO-FROM', '2026-11-02', 15_000, 5_100], ['SO-FROM', '2026-11-03', 85_000, 28_900], ['SO-GIFT', '2026-11-02', 50_000, 17_000], ['SO-LATE', '2026-11-04', 70_000, 23_800], ['SO-TO', '2026-11-05', 40_000, 13_600],
     ]);
   }, 90_000);
 
-  test('money that left an order: a note for the move and one for the refund, on their days, and the sale counts once', async () => {
+  test('money that left an order, part of the move already noted: a note for the rest and one for the refund, on their days, and the sale counts once', async () => {
     expect((await months(1))['2026-11']).toMatchObject({ '509-0000': 260_000, '619-0000': -88_400 });
+    const onTime = await takeFromDepositInvoices(pgrestShim(sql, 'scm'), {
+      companyId: 1, noteDate: '2026-11-05', soDocNo: 'SO-FROM', amountSen: 15_000, actor: null, taker: { kind: 'convert', paymentId: uid(301), toDocNo: 'SO-TO' },
+    });
+    expect(onTime).toMatchObject({ ok: true, uncoveredSen: 0 });
     const before = await written();
     let theApps: unknown[] = [];
     await wholeOrNothing(sql)(async (sb: unknown, tx: Sql) => {
       expect(await creditMoneyThatLeft(sb, { companyId: 1, soDocNo: 'SO-FROM' })).toMatchObject({ ok: true });
-      theApps = [...await tx`SELECT note_date, total_sen::int AS total_sen, status FROM scm.acc_credit_notes ORDER BY note_date`];
+      theApps = [...await tx`SELECT note_date, total_sen::int AS total_sen, status FROM scm.acc_credit_notes ORDER BY note_date, total_sen`];
       return { left: 'only looked at' };
     });
     expect(await written()).toEqual(before);
+    const plan = await correct('moved-money');
+    const broke = await leavesNothing('UPDATE', 'acc_credit_notes', () => correct('moved-money', { MODE: 'apply', CONFIRM: PHRASE, PLAN_ID: idOf(plan.out) }));
+    expect(lists(broke, 'BROKEN')).toEqual([expect.stringContaining('broken on purpose'), expect.stringContaining('broken on purpose')]);
     expect(await corrected('moved-money')).toEqual(['SO-FROM -> SO-TO, dated 2026-11-05', 'SO-FROM -> HC-PV-1, dated 2026-11-07']);
-    const theTools = await sql`SELECT note_date, total_sen::int AS total_sen, status FROM scm.acc_credit_notes ORDER BY note_date`;
+    const theTools = await sql`SELECT note_date, total_sen::int AS total_sen, status FROM scm.acc_credit_notes ORDER BY note_date, total_sen`;
     expect(theApps).toEqual([...theTools]);
-    expect(theApps).toEqual([{ note_date: '2026-11-05', total_sen: 40_000, status: 'POSTED' }, { note_date: '2026-11-07', total_sen: 10_000, status: 'POSTED' }]);
+    expect(theApps).toEqual([
+      { note_date: '2026-11-05', total_sen: 15_000, status: 'POSTED' }, { note_date: '2026-11-05', total_sen: 25_000, status: 'POSTED' }, { note_date: '2026-11-07', total_sen: 10_000, status: 'POSTED' },
+    ]);
     expect((await months(1))['2026-11']).toMatchObject({ '509-0000': 210_000, '619-0000': -71_400 });
-    expect(await sql`SELECT credit_note_id FROM scm.acc_deposit_invoices WHERE so_doc_no = 'SO-FROM'`).toEqual([{ credit_note_id: null }]);
-  }, 60_000);
+    expect(await sql`SELECT amount_sen::int AS amount_sen, credit_note_id IS NOT NULL AS closed FROM scm.acc_deposit_invoices WHERE so_doc_no = 'SO-FROM' ORDER BY invoice_date`)
+      .toEqual([{ amount_sen: 15_000, closed: true }, { amount_sen: 85_000, closed: false }]);
+  }, 90_000);
 
   test('a delivered order gets its invoice on the day of the goods it charges for; one a person cancelled, or priced unlike its delivery, does not', async () => {
     await sql.unsafe(`INSERT INTO scm.sales_invoices (company_id, invoice_number, so_doc_no, debtor_name, invoice_date, status, total_sen, created_by)
@@ -325,6 +335,10 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
 
   test('the ledger follows each purchase invoice: the missing one posted, the other month moved, the amount put right, the right one left', async () => {
     expect((await months(1))['2026-11']!['601-0003']).toBe(-115_000);
+    const plan = await correct('purchase-invoices');
+    const broke = await leavesNothing('INSERT', 'journal_entry_lines', () => correct('purchase-invoices', { MODE: 'apply', CONFIRM: PHRASE, PLAN_ID: idOf(plan.out) }));
+    expect(lists(broke, 'BROKEN')).toHaveLength(3);
+    expect(await sql`SELECT item_group FROM scm.purchase_invoice_items WHERE purchase_invoice_id = ${uid(500)}`).toEqual([{ item_group: null }]);
     expect(await corrected('purchase-invoices', { SKIP: 'PI-ELSEWHERE' })).toEqual(['PI-NONE (not in the ledger)', 'PI-MONTH (in 2026-12)', 'PI-AMOUNT (another amount)']);
     const after = await months(1);
     expect(after['2026-11']!['601-0003']).toBe(-(70_000 + 80_000 + 65_000 + 55_000));

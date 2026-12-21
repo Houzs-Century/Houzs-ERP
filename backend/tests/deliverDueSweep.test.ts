@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { DELIVER_DUE_ACTOR, deliverDueShippedOrders } from '../src/scm/lib/deliver-due-shipped';
+import { deliveredUninvoiced } from '../src/scm/lib/auto-final-invoice';
 import { SCM_SYSTEM_STAFF_ID } from '../src/scm/lib/staffCompanyScope';
 
 const CO = 2;
@@ -10,7 +11,7 @@ const TODAY = '2026-12-21';
 const ALL = { stopAt: Infinity, orders: Infinity };
 const acct = (code: string, name: string, type: string, over: Row = {}): Row => ({ company_id: CO, account_code: code, account_name: name, account_type: type, parent_code: null, is_active: true, special_type: null, ...over });
 
-type Order = { n: number; day: string; state?: string; driver?: 'do' | 'crew' | 'none' };
+type Order = { n: number; day: string; state?: string; driver?: 'do' | 'crew' | 'none'; orderSen?: number };
 const no = (n: number) => `2990-SO-2611-00${n}`;
 
 function world(orders: Order[], missing: Record<string, string[]> = {}) {
@@ -23,11 +24,12 @@ function world(orders: Order[], missing: Record<string, string[]> = {}) {
     mfg_sales_orders: orders.map((o) => ({
       doc_no: no(o.n), company_id: CO, status: 'SHIPPED', version: 1, edit_lease_token: null, edit_lease_expires_at: null,
       customer_state: o.state ?? 'Selangor', customer_country: 'Malaysia', debtor_code: null, debtor_name: `Customer ${o.n}`, customer_id: `cust-${o.n}`,
+      total_revenue_sen: o.orderSen ?? 200_000, local_total_sen: o.orderSen ?? 200_000,
     })),
     delivery_orders: orders.map((o) => ({
       id: `do-${o.n}`, company_id: CO, so_doc_no: no(o.n), do_number: `2990-DO-2611-00${o.n}`, status: 'LOADED', debtor_code: null, debtor_name: `Customer ${o.n}`,
       do_date: o.day, customer_delivery_date: o.day, delivered_at: null, customer_delivered_date: null, driver_id: (o.driver ?? 'do') === 'do' ? 'drv-1' : null,
-      migrated_no_stock: false, currency: 'MYR',
+      migrated_no_stock: false, currency: 'MYR', local_total_sen: 200_000,
     })),
     delivery_order_crew: orders.filter((o) => o.driver === 'crew').map((o) => ({ do_id: `do-${o.n}`, company_id: CO, driver_1_id: null, driver_2_id: null, driver_1_name: 'Ali', driver_2_name: null })),
     delivery_order_items: orders.map((o) => ({
@@ -54,6 +56,15 @@ describe('the daily delivered sweep', () => {
     expect((sb.tables.journal_entries as Row[]).filter((j) => j.source_type === 'SI').map((j) => j.entry_date)).toEqual(['2026-11-28', '2026-12-10', '2026-12-18']);
     expect((sb.tables.mfg_so_status_changes as Row[]).map((r) => [r.doc_no, r.from_status, r.to_status, r.company_id])).toEqual([[no(2), 'SHIPPED', 'DELIVERED', CO], [no(3), 'SHIPPED', 'DELIVERED', CO], [no(1), 'SHIPPED', 'DELIVERED', CO]]);
     expect((sb.tables.mfg_so_audit_log as Row[]).map((r) => r.actor_name_snapshot)).toEqual([DELIVER_DUE_ACTOR, DELIVER_DUE_ACTOR, DELIVER_DUE_ACTOR]);
+  });
+
+  test('an order whose delivery charges another amount than the order is delivered, and its invoice is left to a person, as the rest of the run leaves it', async () => {
+    const sb = world([{ n: 1, day: '2026-12-08', orderSen: 180_000 }, { n: 2, day: '2026-12-10' }]);
+    (sb.tables.delivery_orders as Row[]).push({ ...(sb.tables.delivery_orders as Row[])[1], id: 'do-gone', status: 'CANCELLED' });
+    expect(await deliverDueShippedOrders(sb, TODAY, null, ALL)).toEqual({ scanned: 2, delivered: 2, skipped: 0 });
+    expect(new Set(Object.values(statuses(sb)))).toEqual(new Set(['DELIVERED']));
+    expect(invoices(sb)).toEqual([[no(2), '2026-12-10', 'SENT', SCM_SYSTEM_STAFF_ID]]);
+    expect(await deliveredUninvoiced(sb, CO)).toMatchObject({ ok: true, orders: [{ docNo: no(1), priceDiffers: true }] });
   });
 
   test('leaves today\'s delivery, one with no driver, and East Malaysia', async () => {

@@ -256,7 +256,8 @@ async function invoiceEach(
     else if (r.status !== 'invoiced') out.notDue.push({ docNo: o.docNo, why: r.status });
     else {
       out.raised += 1;
-      if (REVENUE_BOOKED_OR_NOTHING_TO_BOOK.has(r.revenue)) out.invoiced.push(r.invoiceNumber);
+      const stands = REVENUE_BOOKED_OR_NOTHING_TO_BOOK.has(r.revenue) && !(r.revenue === 'zero_total' && o.deliveredSen > 0);
+      if (stands) out.invoiced.push(r.invoiceNumber);
       else out.failed.push({ docNo: o.docNo, why: `${r.invoiceNumber} is raised but not in the books: ${r.revenue}` });
     }
   }

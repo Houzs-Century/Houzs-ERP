@@ -18,11 +18,12 @@
 //
 // THE STEPS (STEP), in the order they are run, each its own plan and apply:
 //   moved-money        Money moved off an order, or refunded, with no note against
-//                      its deposit invoice: the sale stands twice. The note is raised
-//                      as the app raises it, dated the day of the new order's own
-//                      deposit invoice, else the day the money left. Taken only when
-//                      the order's deposit invoices stand above its money by exactly
-//                      what left it.
+//                      its deposit invoice, or notes for part of it only: the sale
+//                      stands twice. What is missing is noted as the app notes it,
+//                      dated the day of the new order's own deposit invoice, else the
+//                      day the money left. Taken only when the order's deposit invoices
+//                      stand above its money by exactly what left it, and those of the
+//                      day the first of it left stand for all of it.
 //   sales-invoices     Orders delivered with no sales invoice (the list behind
 //                      "Invoice them now"): the final invoice, dated the day the goods
 //                      it charges for were delivered. Left: one a person cancelled, and

@@ -8,7 +8,9 @@
      • issuing twice for one payment finds the standing invoice;
      • issued late, after part of the money had left the order (moved to
        another one, or refunded): that part comes off the invoices dated by its
-       day, by the note it would have had then (owner 2026-12-21);
+       day, by the note it would have had then (owner 2026-12-21), whichever of
+       its invoices an earlier note stands on, and by a later run when the first
+       was cut off;
      • an edit that moves the amount cancels by contra and issues the next
        number; one that moves nothing is left alone; a delete cancels;
      • an invoice with a credit note against it — the final invoice's
@@ -59,7 +61,7 @@ const INVOICES: Row[] = [
 ];
 const ON = { company_id: CO, deposit_invoice_enabled: true, deposit_invoice_from: '2026-09-01' };
 
-function harness(opts: { settings?: Row[]; perms?: readonly string[]; payments?: Row[] } = {}) {
+function harness(opts: { settings?: Row[]; perms?: readonly string[]; payments?: Row[]; missing?: Record<string, string[]> } = {}) {
   const sb = fakeSb({
     accounts: CHART.map((r) => ({ ...r })),
     companies: [{ id: CO, code: '2990', name: '2990' }],
@@ -70,9 +72,9 @@ function harness(opts: { settings?: Row[]; perms?: readonly string[]; payments?:
     acc_company_settings: (opts.settings ?? []).map((r) => ({ ...r })),
     acc_deposit_invoices: [],
     acc_credit_notes: [], acc_credit_note_lines: [],
-    payment_vouchers: [{ id: 'pv-1', company_id: CO, pv_number: '2990-CRF-2609-001' }],
+    payment_vouchers: [{ id: 'pv-1', company_id: CO, pv_number: '2990-CRF-2609-001', status: 'POSTED' }],
     journal_entries: [], journal_entry_lines: [],
-  }, {}, [], ['journal_entry_lines']);
+  }, opts.missing ?? {}, [], ['journal_entry_lines']);
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('supabase' as never, sb as never);
@@ -251,6 +253,60 @@ describe('the birth of a deposit invoice', () => {
           ['2990-DI-2609-002', '2026-09-06', 20_000, 'p-new', 'POSTED'],
         ]);
         expect(sold(sb)).toBe(30_000);
+      });
+
+      const LIVE = '2990-SO-2609-001';
+      const onLive = (r: Row): Row => ({ ...r, so_doc_no: LIVE });
+      const issueP2 = (sb: ReturnType<typeof harness>['sb']) => issueDepositInvoice(sb, { paymentId: 'p-2', soDocNo: LIVE, paidAt: '2026-09-08', amountSen: 50_000 }, false);
+      const pressIssue = async (app: Hono) => (await json(app, '/deposit-invoices/issue-missing', 'POST', {})).json();
+
+      test('an earlier note counts on whichever invoice it stands: the late invoice is the older one, and only the rest comes off it', async () => {
+        const { app, sb } = harness({ settings: [ON], payments: [onLive(p1), onLive(p2), onLive(movedAway(80_000, '2026-09-09'))] });
+        await issueP2(sb);
+        await takeFromDepositInvoices(sb, {
+          companyId: CO, noteDate: '2026-09-09', soDocNo: LIVE, amountSen: 80_000, actor: null, taker: { kind: 'convert', paymentId: 'p-new', toDocNo: '2990-SO-2607-019' },
+        });
+        expect(notes(sb)).toEqual([['2990-DI-2609-001', '2026-09-09', 50_000, 'p-new', 'POSTED']]);
+        const right = [['2990-DI-2609-001', '2026-09-09', 50_000, 'p-new', 'POSTED'], ['2990-DI-2609-002', '2026-09-09', 30_000, 'p-new', 'POSTED']];
+        expect(await pressIssue(app)).toEqual({ ok: true, issued: ['2990-DI-2609-002'], skipped: [] });
+        expect(dis(sb).map((d) => [d.payment_id, d.invoice_date])).toEqual([['p-2', '2026-09-08'], ['p-1', '2026-09-05']]);
+        expect(notes(sb)).toEqual(right);
+        expect(sold(sb)).toBe(70_000);
+        expect(await pressIssue(app)).toEqual({ ok: true, issued: [], skipped: [] });
+        expect(notes(sb)).toEqual(right);
+      });
+
+      test('what a cut-off run left undone, the next one does: a note never raised, and one raised but never posted', async () => {
+        const { app, sb } = harness({ settings: [ON], payments: [onLive(p2), onLive(movedAway(30_000, '2026-09-09'))] });
+        await issueP2(sb);
+        expect(sold(sb)).toBe(50_000);
+        expect(await pressIssue(app)).toEqual({ ok: true, issued: [], skipped: [] });
+        expect(notes(sb)).toEqual([['2990-DI-2609-001', '2026-09-09', 30_000, 'p-new', 'POSTED']]);
+        expect(sold(sb)).toBe(20_000);
+
+        const [note] = sb.tables.acc_credit_notes as Row[];
+        const entry = jes(sb).find((j) => j.source_type === 'CN')!;
+        sb.tables.journal_entries = jes(sb).filter((j) => j !== entry);
+        sb.tables.journal_entry_lines = (sb.tables.journal_entry_lines as Row[]).filter((l) => l.journal_entry_id !== entry.id);
+        Object.assign(note!, { status: 'DRAFT', je_no: null });
+        expect(sold(sb)).toBe(50_000);
+        expect(await pressIssue(app)).toEqual({ ok: true, issued: [], skipped: [] });
+        expect(notes(sb)).toEqual([['2990-DI-2609-001', '2026-09-09', 30_000, 'p-new', 'POSTED']]);
+        expect(sold(sb)).toBe(20_000);
+      });
+
+      test('a refund whose voucher is cancelled took nothing; one that cannot be read is named, and the other orders go on', async () => {
+        const rows = [onLive(p2), onLive({ ...refunded, paid_at: '2026-09-10' })];
+        const cancelled = harness({ settings: [ON], payments: rows });
+        cancelled.sb.tables.payment_vouchers![0]!.status = 'CANCELLED';
+        expect(await pressIssue(cancelled.app)).toEqual({ ok: true, issued: ['2990-DI-2609-001'], skipped: [] });
+        expect(notes(cancelled.sb)).toEqual([]);
+
+        const unread = harness({ settings: [ON], payments: [...rows, payment('p-3', { so_doc_no: '2990-SO-2609-011', paid_at: '2026-09-12' })], missing: { payment_vouchers: ['status'] } });
+        (unread.sb.tables.mfg_sales_orders as Row[]).push({ doc_no: '2990-SO-2609-011', company_id: CO, debtor_code: null, debtor_name: 'Next', customer_id: 'cust-next', status: 'CONFIRMED' });
+        expect(await pressIssue(unread.app)).toEqual({
+          ok: true, issued: ['2990-DI-2609-001', '2990-DI-2609-002'], skipped: [{ paymentId: LIVE, why: expect.stringContaining('stays on its deposit invoices: refund voucher') }],
+        });
       });
     });
   });
