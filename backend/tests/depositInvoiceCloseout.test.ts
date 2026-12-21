@@ -117,6 +117,17 @@ describe('the close-out at the final invoice', () => {
     expect(depositNet).toBe(0);
   });
 
+  test('money that came after the invoice day is taken back on its own day, never in a month before it was counted (owner 2026-12-21)', async () => {
+    const { sb } = harness();
+    await bookSoPaymentBestEffort(sb, payment('p-1', 100_000, '2026-09-02'), 'payment');
+    await bookSoPaymentBestEffort(sb, payment('p-2', 50_000, '2026-10-05'), 'payment');
+    (sb.tables.sales_invoices as Row[]).push({ id: 'si-1', company_id: CO, invoice_number: SI, so_doc_no: SO, status: 'SENT', invoice_date: '2026-09-28', debtor_code: null, debtor_name: 'Larding Chen', total_sen: 300_000, paid_sen: 0, migrated_no_stock: false });
+    (sb.tables.sales_invoice_items as Row[]).push({ id: 'sii-1', company_id: CO, sales_invoice_id: 'si-1', item_group: 'sofa', line_total_sen: 300_000 });
+    await postSiRevenue(sb, SI);
+    expect(notes(sb).map((n) => [n.source_doc_no, n.note_date])).toEqual([['2990-DI-2609-001', '2026-09-28'], ['2990-DI-2610-001', '2026-10-05']]);
+    expect(jes(sb).filter((j) => j.source_type === 'CN').map((j) => j.entry_date)).toEqual(['2026-09-28', '2026-10-05']);
+  });
+
   test('a second posting raises nothing beside them; an order with no deposit invoice raises nothing', async () => {
     const { sb } = harness();
     await withTwoDeposits(sb);

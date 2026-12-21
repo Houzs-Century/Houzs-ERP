@@ -27,7 +27,8 @@ import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { depositInvoices } from '../src/scm/routes/deposit-invoices';
 import { bookSoPaymentBestEffort } from '../src/scm/lib/so-payment-row';
 import {
-  cancelDepositInvoiceForPaymentBestEffort, issueDepositInvoice, reissueDepositInvoiceBestEffort,
+  cancelDepositInvoiceForPaymentBestEffort, issueDepositInvoice, issueDepositInvoicesOnceLive, missingDepositInvoices,
+  reissueDepositInvoiceBestEffort,
 } from '../src/acc/deposit-invoices';
 
 const CO = 2;
@@ -47,6 +48,7 @@ const ORDERS: Row[] = [
   { doc_no: '2990-SO-2609-001', company_id: CO, debtor_code: null, debtor_name: 'Larding Chen', customer_id: 'cust-larding', status: 'CONFIRMED' },
   { doc_no: '2990-SO-2607-019', company_id: CO, debtor_code: null, debtor_name: 'Mei Ling', customer_id: 'cust-mei', status: 'DELIVERED' },
   { doc_no: '2990-SO-2609-009', company_id: CO, debtor_code: null, debtor_name: 'Gone Customer', customer_id: 'cust-gone', status: 'CANCELLED' },
+  { doc_no: '2990-SO-2609-010', company_id: CO, debtor_code: null, debtor_name: 'Draft Customer', customer_id: 'cust-draft', status: 'DRAFT' },
 ];
 const INVOICES: Row[] = [
   { id: 'si-1', company_id: CO, invoice_number: '2990-SI-2609-001', so_doc_no: '2990-SO-2607-019', status: 'SENT', total_sen: 500_000, paid_sen: 0 },
@@ -147,6 +149,60 @@ describe('the birth of a deposit invoice', () => {
     expect(await st.json()).toMatchObject({ missingCount: 1 });
     const issue = await json(app, '/deposit-invoices/issue-missing', 'POST', {});
     expect(await issue.json()).toEqual({ ok: true, issued: ['2990-DI-2609-001'], skipped: [] });
+  });
+
+  describe('money taken while the order was a draft (owner 2026-12-21)', () => {
+    const DRAFT = '2990-SO-2609-010';
+    const go = (sb: ReturnType<typeof harness>['sb'], fromStatus: string | null, toStatus: string) => {
+      (sb.tables.mfg_sales_orders as Row[]).find((o) => o.doc_no === DRAFT)!.status = toStatus;
+      return issueDepositInvoicesOnceLive(sb, { companyId: CO, soDocNo: DRAFT, fromStatus, toStatus });
+    };
+
+    test('gets its deposit invoices the moment the order is confirmed, each dated the day it was paid, and only once', async () => {
+      const pays = [payment('p-2', { so_doc_no: DRAFT, amount_sen: 50_000, paid_at: '2026-09-08' }), payment('p-1', { so_doc_no: DRAFT, paid_at: '2026-09-05' })];
+      const { sb } = harness({ settings: [ON], payments: pays });
+      for (const p of pays) await bookSoPaymentBestEffort(sb, p, 'payment');
+      expect(dis(sb)).toHaveLength(0);
+      await go(sb, 'DRAFT', 'CONFIRMED');
+      expect(dis(sb).map((d) => [d.di_number, d.payment_id, d.invoice_date, d.amount_sen, d.party_code])).toEqual([
+        ['2990-DI-2609-001', 'p-1', '2026-09-05', 100_000, 'cust-draft'],
+        ['2990-DI-2609-002', 'p-2', '2026-09-08', 50_000, 'cust-draft'],
+      ]);
+      expect(jes(sb).filter((j) => j.source_type === 'DI').map((j) => j.entry_date)).toEqual(['2026-09-05', '2026-09-08']);
+      await go(sb, 'DRAFT', 'CONFIRMED');
+      expect(dis(sb)).toHaveLength(2);
+    });
+
+    test('straight from draft to production counts too; a move between live statuses, or to cancelled, issues nothing', async () => {
+      const pays = [payment('p-1', { so_doc_no: DRAFT })];
+      const inProduction = harness({ settings: [ON], payments: pays }).sb;
+      await go(inProduction, 'DRAFT', 'IN_PRODUCTION');
+      expect(dis(inProduction)).toHaveLength(1);
+      const { sb } = harness({ settings: [ON], payments: pays });
+      await go(sb, 'CONFIRMED', 'IN_PRODUCTION');
+      await go(sb, 'DRAFT', 'CANCELLED');
+      expect(dis(sb)).toHaveLength(0);
+    });
+
+    test("AutoCount's own deposit, a refund row, and a payment before the start day get none", async () => {
+      const { sb } = harness({ settings: [ON], payments: [
+        payment('p-old', { so_doc_no: DRAFT, method: 'imported' }),
+        payment('p-back', { so_doc_no: DRAFT, method: 'refund', amount_sen: -20_000 }),
+        payment('p-early', { so_doc_no: DRAFT, paid_at: '2026-08-30' }),
+      ] });
+      await go(sb, 'DRAFT', 'CONFIRMED');
+      expect(dis(sb)).toHaveLength(0);
+    });
+  });
+
+  test('money moved over from another order is invoiced on the day of the move, not on its old paid day', async () => {
+    const moved = payment('p-moved', { method: 'converted', paid_at: '2026-06-09', created_at: '2026-09-12T17:30:00Z' });
+    const { app, sb } = harness({ settings: [ON], payments: [payment('p-2', { paid_at: '2026-09-20', created_at: '2026-09-20T02:00:00Z' }), moved] });
+    const missing = await missingDepositInvoices(sb, CO);
+    expect(missing.ok && missing.payments.map((p) => [p.id, p.paid_at])).toEqual([['p-moved', '2026-09-13'], ['p-2', '2026-09-20']]);
+    const issue = await json(app, '/deposit-invoices/issue-missing', 'POST', {});
+    expect(await issue.json()).toEqual({ ok: true, issued: ['2990-DI-2609-001', '2990-DI-2609-002'], skipped: [] });
+    expect(dis(sb).map((d) => [d.payment_id, d.invoice_date])).toEqual([['p-moved', '2026-09-13'], ['p-2', '2026-09-20']]);
   });
 
   test('issuing twice for one payment finds the standing invoice: one row, one journal', async () => {

@@ -189,7 +189,7 @@ describe('Lorry Capacity GPS km', () => {
 describe('deliverDueShippedOrders', () => {
   test('scans every SHIPPED order, not the first 1,000', async () => {
     const sos: Row[] = Array.from({ length: 1500 }, (_, i) => ({ doc_no: `SO-${pad(i)}`, company_id: 1, status: 'SHIPPED', customer_state: 'Selangor', customer_country: 'Malaysia' }));
-    const r = await deliverDueShippedOrders(capped({ mfg_sales_orders: sos, delivery_orders: [] }), '2026-11-10', null);
+    const r = await deliverDueShippedOrders(capped({ mfg_sales_orders: sos, delivery_orders: [] }), '2026-11-10', null, Infinity);
     expect(r).toEqual({ scanned: 1500, delivered: 0, skipped: 1500 });
   });
 });
@@ -202,8 +202,9 @@ describe('deliveredUninvoiced', () => {
       sos.push({ doc_no: `SO-${pad(i)}`, company_id: 2, status: 'DELIVERED' });
       if (i !== 1150) invoices.push({ id: `si-${pad(i)}`, so_doc_no: `SO-${pad(i)}`, company_id: 2, status: 'POSTED' });
     }
-    const r = await deliveredUninvoiced(capped({ mfg_sales_orders: sos, sales_invoices: invoices, delivery_orders: [] }) as never, 2);
-    expect(r).toEqual({ ok: true, orders: [{ docNo: 'SO-01150', deliveredOn: null }] });
+    const deliveries = [{ id: 'do-1150', so_doc_no: 'SO-01150', company_id: 2, status: 'DELIVERED', migrated_no_stock: false, do_date: '2026-10-05', customer_delivery_date: null, delivered_at: null, customer_delivered_date: null }];
+    const r = await deliveredUninvoiced(capped({ mfg_sales_orders: sos, sales_invoices: invoices, delivery_orders: deliveries }) as never, 2);
+    expect(r).toEqual({ ok: true, orders: [{ docNo: 'SO-01150', deliveredOn: '2026-10-05', invoiceCancelled: false }] });
   });
 });
 

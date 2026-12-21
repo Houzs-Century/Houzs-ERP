@@ -8,13 +8,21 @@
      • a second run finds the invoice and raises nothing beside it;
      • a line already billed by hand is left out; an order whose deliveries
        are all billed, or still drafts, raises nothing;
-     • the picker route still converts through the same core.
+     • the picker route still converts through the same core;
+     • the invoice carries the day the goods were delivered, not the day it is
+       raised, and with no user to name it is the system's (owner 2026-12-21);
+     • the list leaves out AutoCount's own deliveries and what was delivered
+       before the books start; the daily catch-up invoices the rest, and
+       leaves an order whose invoice a person cancelled alone.
    Same fake-PostgREST harness as tests/depositInvoices.test.ts. */
 
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
-import { autoFinalInvoiceForOrder, deliveredUninvoiced, invoiceDeliveredOrders } from '../src/scm/lib/auto-final-invoice';
+import {
+  autoFinalInvoiceForOrder, deliveredUninvoiced, deliveryBookDay, invoiceDeliveredOrders, sweepDeliveredInvoices,
+} from '../src/scm/lib/auto-final-invoice';
 import { createSalesInvoiceFromDoLines } from '../src/scm/lib/si-from-do';
+import { SCM_SYSTEM_STAFF_ID } from '../src/scm/lib/staffCompanyScope';
 
 const CO = 2;
 const SO = '2990-SO-2609-001';
@@ -37,7 +45,7 @@ const doLine = (id: string, over: Row = {}): Row => ({
   custom_specials: null, line_suffix: null, special_order_price_sen: 0, line_no: 1, created_at: '2026-09-10T01:00:00Z', ...over,
 });
 
-function harness(opts: { settings?: Row[]; doStatus?: string; extraDos?: Row[]; extraLines?: Row[]; invoices?: Row[]; siItems?: Row[] } = {}) {
+function harness(opts: { settings?: Row[]; doStatus?: string; doOver?: Row; extraDos?: Row[]; extraLines?: Row[]; invoices?: Row[]; siItems?: Row[] } = {}) {
   const sb = fakeSb({
     accounts: CHART.map((r) => ({ ...r })),
     companies: [{ id: CO, code: '2990', name: '2990' }],
@@ -52,7 +60,7 @@ function harness(opts: { settings?: Row[]; doStatus?: string; extraDos?: Row[]; 
       {
         id: 'do-1', company_id: CO, so_doc_no: SO, do_number: '2990-DO-2609-001', status: opts.doStatus ?? 'DELIVERED',
         debtor_code: null, debtor_name: 'Larding Chen', customer_delivery_date: '2026-09-10', phone: '0123456789', migrated_no_stock: false,
-        salesperson_id: 'st-1', currency: 'MYR', do_date: '2026-09-10', delivered_at: '2026-08-20T03:15:00Z',
+        salesperson_id: 'st-1', currency: 'MYR', do_date: '2026-09-10', delivered_at: '2026-08-20T03:15:00Z', customer_delivered_date: null, ...opts.doOver,
       },
       ...(opts.extraDos ?? []),
     ],
@@ -158,7 +166,7 @@ describe('the final invoice at delivery', () => {
   test('the backlog: a delivered order with no invoice is invoiced on the day its goods left; an invoiced one is not in it; the switch off skips (docs/bugs/0832)', async () => {
     const sb = harness({ settings: [ON] });
     const backlog = await deliveredUninvoiced(sb, CO);
-    expect(backlog).toEqual({ ok: true, orders: [{ docNo: SO, deliveredOn: '2026-08-20' }] });
+    expect(backlog).toEqual({ ok: true, orders: [{ docNo: SO, deliveredOn: '2026-08-20', invoiceCancelled: false }] });
     const r = await invoiceDeliveredOrders(sb, CO, 'u-9');
     expect(r).toEqual({ ok: true, invoiced: [`2990-SI-${yymm()}-001`], skipped: [] });
     expect(sis(sb)[0]).toMatchObject({ invoice_date: '2026-08-20', created_by: 'u-9', status: 'SENT' });
@@ -168,6 +176,89 @@ describe('the final invoice at delivery', () => {
     const off = harness();
     expect(await invoiceDeliveredOrders(off, CO, 'u-9')).toEqual({ ok: true, invoiced: [], skipped: [{ docNo: SO, why: 'switched_off' }] });
     expect(sis(off)).toHaveLength(0);
+  });
+
+  test('the day a delivery counts on: marked delivered, else the later of its date and the promised one, never a day to come (owner 2026-12-21)', () => {
+    const day = (over: Partial<Parameters<typeof deliveryBookDay>[0]>) =>
+      deliveryBookDay({ do_date: null, customer_delivery_date: null, delivered_at: null, customer_delivered_date: null, ...over }, '2026-12-21');
+    expect(day({ do_date: '2026-11-01', customer_delivery_date: '2026-11-02', delivered_at: '2026-11-09T17:30:00Z', customer_delivered_date: '2026-11-08' })).toBe('2026-11-08');
+    expect(day({ do_date: '2026-11-01', customer_delivery_date: '2026-11-02', delivered_at: '2026-11-09T17:30:00Z' })).toBe('2026-11-10');
+    expect(day({ do_date: '2026-11-01', customer_delivery_date: '2026-11-20' })).toBe('2026-11-20');
+    expect(day({ do_date: '2026-11-25', customer_delivery_date: '2026-11-20' })).toBe('2026-11-25');
+    expect(day({ do_date: '2026-11-25', customer_delivery_date: '2027-01-05' })).toBe('2026-12-21');
+    expect(day({})).toBeNull();
+  });
+
+  test('the automatic invoice carries the delivery day whenever it is raised, and is the system\'s when no user raised it', async () => {
+    const sb = harness({ settings: [ON], doOver: { delivered_at: '2026-10-08T17:30:00Z' } });
+    expect(await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: null })).toMatchObject({ ok: true, status: 'invoiced' });
+    expect(sis(sb)[0]).toMatchObject({ invoice_date: '2026-10-09', created_by: SCM_SYSTEM_STAFF_ID });
+    expect(jes(sb).find((j) => j.source_type === 'SI')).toMatchObject({ entry_date: '2026-10-09' });
+  });
+
+  test('two deliveries: the invoice takes the day of the last one it bills, not of one already billed', async () => {
+    const second = { id: 'do-2', company_id: CO, so_doc_no: SO, do_number: '2990-DO-2610-002', status: 'DELIVERED', debtor_code: null, debtor_name: 'Larding Chen', migrated_no_stock: false,
+      do_date: '2026-10-15', customer_delivery_date: '2026-10-15', delivered_at: '2026-10-16T03:00:00Z', customer_delivered_date: null, currency: 'MYR' };
+    const lines = [doLine('doi-9', { delivery_order_id: 'do-2', line_no: 1 })];
+    const both = harness({ settings: [ON], doOver: { delivered_at: '2026-10-02T03:00:00Z' }, extraDos: [second], extraLines: lines });
+    await autoFinalInvoiceForOrder(both, { docNo: SO, companyId: CO, actorId: 'u-1' });
+    expect(sis(both)[0]).toMatchObject({ invoice_date: '2026-10-16' });
+    const billed = harness({
+      settings: [ON], doOver: { delivered_at: '2026-10-02T03:00:00Z' }, extraDos: [second], extraLines: lines,
+      invoices: [{ id: 'si-0', company_id: CO, invoice_number: '2990-SI-2610-001', so_doc_no: null, status: 'SENT', total_sen: 200_000, paid_sen: 0 }],
+      siItems: [{ id: 'sii-0', sales_invoice_id: 'si-0', do_item_id: 'doi-9', qty: 1, line_total_sen: 200_000 }],
+    });
+    await autoFinalInvoiceForOrder(billed, { docNo: SO, companyId: CO, actorId: 'u-1' });
+    expect(sis(billed).find((s) => s.so_doc_no === SO)).toMatchObject({ invoice_date: '2026-10-02' });
+  });
+
+  test('goods delivered before the books start are left to AutoCount: not listed, not invoiced', async () => {
+    const books = { ...ON, books_start_date: '2026-09-01' };
+    const before = harness({ settings: [books] });
+    expect(await deliveredUninvoiced(before, CO)).toEqual({ ok: true, orders: [] });
+    expect(await autoFinalInvoiceForOrder(before, { docNo: SO, companyId: CO, actorId: 'u-1' })).toEqual({ ok: true, status: 'before_books' });
+    expect(sis(before)).toHaveLength(0);
+    const after = harness({ settings: [books], doOver: { delivered_at: '2026-09-01T02:00:00Z' } });
+    expect(await autoFinalInvoiceForOrder(after, { docNo: SO, companyId: CO, actorId: 'u-1' })).toMatchObject({ ok: true, status: 'invoiced' });
+  });
+
+  test('the list leaves out an order AutoCount delivered, one with no delivery to bill, and starts with the oldest delivery', async () => {
+    expect(await deliveredUninvoiced(harness({ settings: [ON], doOver: { migrated_no_stock: true } }), CO)).toEqual({ ok: true, orders: [] });
+    expect(await deliveredUninvoiced(harness({ settings: [ON], doStatus: 'CANCELLED' }), CO)).toEqual({ ok: true, orders: [] });
+    const sb = harness({ settings: [ON], doOver: { delivered_at: '2026-10-20T03:00:00Z' }, extraDos: [
+      { id: 'do-8', company_id: CO, so_doc_no: '2990-SO-2609-008', status: 'DELIVERED', migrated_no_stock: false, do_date: '2026-10-03', customer_delivery_date: null, delivered_at: null, customer_delivered_date: null },
+    ] });
+    (sb.tables.mfg_sales_orders as Row[]).push({ doc_no: '2990-SO-2609-008', company_id: CO, status: 'DELIVERED' });
+    expect(await deliveredUninvoiced(sb, CO)).toEqual({ ok: true, orders: [
+      { docNo: '2990-SO-2609-008', deliveredOn: '2026-10-03', invoiceCancelled: false },
+      { docNo: SO, deliveredOn: '2026-10-20', invoiceCancelled: false },
+    ] });
+  });
+
+  describe('the daily catch-up', () => {
+    const NOW = '2026-12-21';
+
+    test('raises the invoice a delivered order never got, as the system, on its delivery day; the next run has nothing to do', async () => {
+      const sb = harness({ settings: [ON], doOver: { delivered_at: '2026-11-28T03:00:00Z' } });
+      expect(await sweepDeliveredInvoices(sb, NOW, Infinity)).toEqual({ companies: 1, waiting: 1, invoiced: [`2990-SI-${yymm()}-001`], failed: 0 });
+      expect(sis(sb)[0]).toMatchObject({ invoice_date: '2026-11-28', created_by: SCM_SYSTEM_STAFF_ID });
+      expect(await sweepDeliveredInvoices(sb, NOW, Infinity)).toEqual({ companies: 1, waiting: 0, invoiced: [], failed: 0 });
+    });
+
+    test('leaves an order whose invoice a person cancelled, a company not on deposit invoices, and one on the delivery flow', async () => {
+      const cancelled = harness({ settings: [ON], invoices: [{ id: 'si-0', company_id: CO, invoice_number: '2990-SI-2610-001', so_doc_no: SO, status: 'CANCELLED', total_sen: 300_000, paid_sen: 0 }] });
+      expect(await sweepDeliveredInvoices(cancelled, NOW, Infinity)).toEqual({ companies: 1, waiting: 0, invoiced: [], failed: 0 });
+      expect(await sweepDeliveredInvoices(harness(), NOW, Infinity)).toEqual({ companies: 0, waiting: 0, invoiced: [], failed: 0 });
+      const onFlow = harness({ settings: [{ ...ON, delivery_invoice_flow_enabled: true, delivery_invoice_flow_from: '2026-12-01' }] });
+      expect(await sweepDeliveredInvoices(onFlow, NOW, Infinity)).toEqual({ companies: 0, waiting: 0, invoiced: [], failed: 0 });
+      expect(sis(onFlow)).toHaveLength(0);
+    });
+
+    test('starts nothing once its time is up: what is left waits for tomorrow', async () => {
+      const sb = harness({ settings: [ON] });
+      expect(await sweepDeliveredInvoices(sb, NOW, Date.now() - 1)).toEqual({ companies: 1, waiting: 1, invoiced: [], failed: 0 });
+      expect(sis(sb)).toHaveLength(0);
+    });
   });
 
   test('the picker path converts through the same core: a refused pick names its reason, a good pick raises the invoice', async () => {

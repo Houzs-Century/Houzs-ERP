@@ -34,7 +34,8 @@ const photoCountOf = (d: DoRow): number => {
   return d.pod_r2_key ? 1 : 0;
 };
 
-const deliveredDayOf = (d: DoRow): string | null => {
+/** The day a delivery was marked delivered: the day its driver or the office gave, else the day it was marked. */
+export const deliveredDayOf = (d: Pick<DoRow, 'delivered_at' | 'customer_delivered_date'>): string | null => {
   const day = (d.customer_delivered_date ?? '').slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
   return d.delivered_at ? mytDateOf(d.delivered_at) : null;
@@ -248,7 +249,7 @@ export async function runDeliveryInvoiceForDo(sb: Db, doId: string, actorId: str
 const SWEEP_ORDERS_PER_COMPANY = 300;
 
 /**
- * The daily catch-up (10:00 MYT, with the delivered sweep): every order of a
+ * The daily catch-up (10:10 MYT, after the delivered sweep): every order of a
  * company whose flow runs, with a delivery that arrived since the start day,
  * is run once more. A missed hook (a failed request, a photo added by an
  * unusual path) is invoiced the next morning; everything else is a no-op.
