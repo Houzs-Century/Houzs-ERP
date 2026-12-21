@@ -12,21 +12,26 @@
 
    MODE=plan (default) prints the counts and how far a running list is, and writes
    nothing. MODE=apply needs CONFIRM="I HAVE REVIEWED THE DRY-RUN".
+   FIRST=40 lists only that many, so the first batch can be looked at before the
+   rest is listed by a second apply.
 
    UNDO: files it added carry created_by = 'old-scan-attach'. Deleting the
    app_config row stops a running list.
 
    OUTPUT is public in Actions: counts only.
 
-   RE-RUN: inert. While the row exists apply writes nothing and reports progress. */
+   RE-RUN: inert while a list is running, it only reports progress. After that it
+   lists what is still without a file, leaving out what could not be read. */
 import './lib/public-log-guard.mjs';
 import postgres from 'postgres';
+import { nextOldScanList, readFirst } from './lib/old-scan-list.mjs';
 import { OLD_SCANS_KEY } from '../src/scm/lib/old-scan-attach.ts';
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error('need DATABASE_URL'); process.exit(2); }
 const APPLY = (process.env.MODE || 'plan').toLowerCase() === 'apply';
 const CONFIRM_PHRASE = 'I HAVE REVIEWED THE DRY-RUN';
+const FIRST = readFirst(process.env.FIRST);
 
 const note = (m) => console.log(process.env.GITHUB_ACTIONS ? `::notice::${m}` : m);
 const bad = (m) => console.log(process.env.GITHUB_ACTIONS ? `::error::${m}` : `ERROR ${m}`);
@@ -62,36 +67,40 @@ const readList = (db) => db`
 
 const readState = async (db) => {
   const [row] = await db`SELECT value FROM scm.app_config WHERE key = ${OLD_SCANS_KEY}`;
-  return row ? JSON.parse(row.value) : null;
+  return row ? { raw: row.value, state: JSON.parse(row.value) } : null;
 };
 
 const progress = (s) => `${s.total} listed: ${s.attached} attached, ${s.hadFiles.length} already had a file, ${s.missed.length} could not be read, ${s.todo.length} still waiting`;
 
 const sql = postgres(DSN, { ssl: 'require', prepare: false, max: 1 });
 try {
-  const running = await readState(sql);
-  if (running) {
-    note(`The list is already there. ${progress(running)}.`);
+  const before = await readState(sql);
+  if (before) note(progress(before.state));
+  if (before && before.state.todo.length > 0) {
+    note('A list is running: nothing written.');
   } else {
-    const todo = (await readList(sql)).map((r) => ({ ...r }));
+    const next = nextOldScanList(before?.state ?? null, (await readList(sql)).map((r) => ({ ...r })), FIRST);
     for (const kind of ['PI', 'GR']) {
-      for (const co of [1, 2]) note(`${kind} company ${co}: ${todo.filter((d) => d.kind === kind && d.companyId === co).length} document(s) to attach`);
+      for (const co of [1, 2]) note(`${kind} company ${co}: ${next.todo.filter((d) => d.kind === kind && d.companyId === co).length} document(s) to attach`);
     }
-    note(`${todo.length} document(s) in all`);
+    note(`${next.todo.length} document(s) in all${FIRST == null ? '' : `, the first ${FIRST} only`}`);
     if (!APPLY) {
       note(`PLAN ONLY: nothing written. Re-run with MODE=apply CONFIRM="${CONFIRM_PHRASE}".`);
-    } else {
-      const value = JSON.stringify({ total: todo.length, attached: 0, hadFiles: [], missed: [], todo });
-      await sql`
+    } else if (next.todo.length > 0) {
+      const value = JSON.stringify(next);
+      const wrote = await sql`
         INSERT INTO scm.app_config (key, value, description)
         VALUES (${OLD_SCANS_KEY}, ${value}, 'Old scans being attached to their PI / GRN (attach-old-scans.mjs)')
-        ON CONFLICT (key) DO NOTHING`;
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+         WHERE scm.app_config.value = ${before?.raw ?? ''}
+        RETURNING key`;
+      if (wrote.length !== 1) throw new Error('The list changed while this ran: nothing written, run it again');
       const fresh = postgres(DSN, { ssl: 'require', prepare: false, max: 1 });
       try {
-        const back = await readState(fresh);
-        const whole = back && back.total === todo.length && [...back.todo].every((d) => ['PI', 'GR'].includes(d.kind) && d.jobId && d.docId && d.docNo && Number.isInteger(d.companyId));
+        const back = (await readState(fresh))?.state;
+        const whole = back && back.total === next.total && back.todo.every((d) => ['PI', 'GR'].includes(d.kind) && d.jobId && d.docId && d.docNo && Number.isInteger(d.companyId));
         if (!whole) { bad('The list did not read back as written'); process.exitCode = 1; }
-        else note(`VERIFIED on a fresh connection. ${progress(back)}.`);
+        else note(`VERIFIED on a fresh connection. ${progress(back)}`);
       } finally { await fresh.end({ timeout: 5 }); }
     }
   }
