@@ -31,13 +31,13 @@ describe('the bills the books still owe', () => {
   });
 });
 
-const order = (docNo: string, soDate: string, balanceSen: number, deliveryDate: string | null): OpenOrder => ({ docNo, soDate, customer: `Customer ${docNo}`, balanceSen, deliveryDate });
+const order = (docNo: string, soDate: string, balanceSen: number, deliveryDate: string | null): OpenOrder => ({ docNo, soDate, customer: `Customer ${docNo}`, customerCode: `code-${docNo}`, balanceSen, deliveryDate });
 const due = (docNo: string, date: string, sen: number, over: Partial<DueBill> = {}): DueBill => ({
   supplierCode: 'S1', supplier: 'Supplier One', kind: 'PI', docNo, date, dueDate: null, plannedOn: null, sen,
   term: { months: 1, flagged: false }, parts: [{ code: '601-0001', name: 'PURCHASES OF BEDDING', sen: 3 }, { code: '601-0003', name: 'PURCHASE OF SOFA', sen: 1 }], ...over,
 });
 const cost = (ym: string, code: string, sen: number, flow: 'in' | 'out' = 'out'): CashLeg =>
-  ({ ym, fromYm: ym, ref: null, source: 'pnl', flow, code, key: code, name: code, sen, party: code, note: 'Nov 2026 Forecast P&L' });
+  ({ ym, fromYm: ym, ref: null, source: 'pnl', flow, code, key: code, name: code, sen, party: code, who: null, note: 'Nov 2026 Forecast P&L' });
 const brief = (legs: CashLeg[]) => legs.map((l) => `${l.ym} ${l.flow} ${l.key} ${l.sen}${l.ref ? ` ${l.ref}` : ''}`).sort();
 
 describe('the Orders & bills column', () => {
@@ -64,8 +64,8 @@ describe('the Orders & bills column', () => {
       '2026-11 out 601-0001 300 PI-1',
       '2026-11 out 601-0003 100 PI-1',
     ]);
-    expect(r.legs.find((l) => l.ref === 'SO-2')).toMatchObject({ name: 'Past delivery date, not paid', group: { id: 'BAL', label: 'Settlement' }, party: 'Customer SO-2', source: 'order' });
-    expect(r.legs.find((l) => l.ref === 'PI-2')).toMatchObject({ name: 'Supplier bills past due', note: 'a month after the bill · past due', source: 'bill' });
+    expect(r.legs.find((l) => l.ref === 'SO-2')).toMatchObject({ name: 'Past delivery date, not paid', group: { id: 'BAL', label: 'Settlement' }, party: 'Customer SO-2', who: { kind: 'customer', code: 'code-SO-2' }, source: 'order' });
+    expect(r.legs.find((l) => l.ref === 'PI-2')).toMatchObject({ name: 'Supplier bills past due', note: 'a month after the bill · past due', who: { kind: 'supplier', code: 'S1' }, source: 'bill' });
   });
 
   test("the later months from today's: as far as they reach, a year at most; no delivery date is no month, by the year ordered", () => {

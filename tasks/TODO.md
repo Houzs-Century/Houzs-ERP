@@ -174,4 +174,3 @@ Measured on prod 2026-10-22, warm: Overview `procurement-overview` 5.5 s, Invent
 ## Handoffs still in tasks/
 Two remain until their work lands: `HANDOFF-exports-import-money-2026-09-15.md` (PR #3972, Delivery Orders export) and `HANDOFF-2026-09-15-mrp-stale-demand.md` (the owner's MRP close-out decision). Delete each when done. No new handoff files.
 - Houzs dead rule: held units are matched by PO batch + item, not variant/warehouse (ds-held-goods.ts houzsUnitsByRow); a batch split across variants or warehouses can hide a free piece. Waiting on: nobody, follow-up to PR #6597. Since 2026-12-16.
-- Delete `backend/scripts/attach-old-scans.mjs`, `backend/src/scm/lib/old-scan-attach.ts` and its cron call once every old scan is attached (waiting on: the list running empty; since 2026-12-21)
