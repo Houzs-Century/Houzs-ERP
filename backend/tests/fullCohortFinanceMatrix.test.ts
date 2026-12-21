@@ -2,8 +2,7 @@ import { describe, it, expect } from "vitest";
 import { Hono } from "hono";
 import { resolveMemberPageAccess } from "../src/services/memberPageAccess";
 import { policyRowFromDb } from "../src/services/positionPolicyRows";
-import { scmAreaGuard } from "../src/scm/middleware/area-guard";
-import { scmAreaReadable } from "../src/scm/middleware/area-guard";
+import { scmAreaGuard, scmAreaReadable } from "../src/scm/middleware/area-guard";
 import type { AuthUser } from "../src/services/auth";
 
 /**
