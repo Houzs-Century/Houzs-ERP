@@ -85,6 +85,8 @@ export type Env = {
   HOUZS_OWNS_2990?: string;
   MAIL_INBOUND_SECRET?: string;
   SYNC_SECRET?: string;
+  /** Shared with the TMS Worker; the only key that opens /internal/tms/* (Houzs-TMS decision D12). */
+  TMS_SERVICE_TOKEN?: string;
   IT_HUB_URL?: string;
   IT_HUB_AI_USAGE_COMPANY?: string;
   SCAN_SO_MODEL?: string;
