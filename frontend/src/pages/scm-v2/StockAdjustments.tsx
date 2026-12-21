@@ -1,5 +1,6 @@
 
 import { useMemo, useState } from "react";
+import { StatusPill } from "../../vendor/scm/components/StatusPill";
 import { useNavigate } from "react-router-dom";
 import { Plus, X } from "lucide-react";
 import { adjustmentReasonLabel, fmtDateTime, fmtQty } from "@2990s/shared";
@@ -131,6 +132,12 @@ export function StockAdjustments() {
           )}
         </span>
       ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      getValue: (d) => (d.status === "CANCELLED" ? "Cancelled" : "Confirmed"),
+      render: (d) => <StatusPill docType="stockTransfer" status={d.status ?? "POSTED"} />,
     },
     {
       key: "date",
