@@ -51,15 +51,29 @@ export function keyableAccounts(tree: readonly LayoutItem[], chart: ReadonlyMap<
   return [...groups.values()].flatMap((g) => g.rows.sort((a, b) => a.code.localeCompare(b.code)));
 }
 
-/** 'YYYY-MM' → account code → whole sen, + money in, − money out. A zero is never kept. */
+/** The group the instalment accounts the funding block does not place are offered under. */
+export const INSTALMENTS_GROUP = { id: 'cf:instalments', label: 'Loan, HP and tax instalments' };
+
+/** The offered accounts and, after them, each account with a monthly instalment that the funding block does not
+    place, in code order, under its own group. `chart`: the company's active leaf accounts. */
+export function withInstalmentAccounts(offered: readonly KeyableAccount[], instalments: Iterable<string>, chart: ReadonlyMap<string, string>): KeyableAccount[] {
+  const have = new Set(offered.map((a) => a.code));
+  const more = [...new Set(instalments)].filter((code) => !have.has(code) && chart.has(code)).sort()
+    .map((code) => ({ code, name: chart.get(code) ?? code, group: { ...INSTALMENTS_GROUP } }));
+  return [...offered, ...more];
+}
+
+/** 'YYYY-MM' → account code → whole sen, + money in, − money out. A zero is kept only on an account with a monthly
+    instalment, where it says none that month (owner 2026-12-18 「两个都修」). */
 export type KeyedInputs = Record<string, Record<string, number>>;
 
 export type ValidatedInputs = { ok: true; months: KeyedInputs } | { ok: false; cell: string; reason: string };
 
 /** The table as the page sends it, the whole map: a month key, an offered
-    account, a whole number of sen; a zero is dropped, a month left empty goes.
-    The first bad cell is named and nothing is kept. */
-export function validateKeyedInputs(raw: unknown, offered: ReadonlySet<string>): ValidatedInputs {
+    account, a whole number of sen; a zero is dropped unless the account is in
+    `zeroKept` (its monthly instalment: none that month), a month left empty
+    goes. The first bad cell is named and nothing is kept. */
+export function validateKeyedInputs(raw: unknown, offered: ReadonlySet<string>, zeroKept: ReadonlySet<string>): ValidatedInputs {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, cell: 'months', reason: 'months must be an object keyed YYYY-MM' };
   const months: KeyedInputs = {};
   for (const ym of Object.keys(raw).sort()) {
@@ -69,7 +83,7 @@ export function validateKeyedInputs(raw: unknown, offered: ReadonlySet<string>):
     for (const code of Object.keys(cells).sort()) {
       const v = (cells as Record<string, unknown>)[code];
       if (typeof v !== 'number' || !Number.isSafeInteger(v)) return { ok: false, cell: `${ym} ${code}`, reason: 'an amount is a whole number of sen' };
-      if (v === 0) continue;
+      if (v === 0 && !zeroKept.has(code)) continue;
       if (!offered.has(code)) return { ok: false, cell: `${ym} ${code}`, reason: 'not a capex or financing account on the Cash Flow layout — clear it first' };
       (months[ym] ??= {})[code] = v;
     }

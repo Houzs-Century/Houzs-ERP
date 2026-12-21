@@ -21,6 +21,11 @@ export type CashFlowForecast = {
     facilities: Array<{ code: string; lender: string; tenorDays: number; rateBp: number; owedNowSen: number; suppliers: string[] }>;
     interestLeftOut: Array<{ code: string; name: string }>;
   } | null;
+  books: {
+    asAt: string; bills: number; billSen: number;
+    payrollMonth: string; payrollSen: number;
+    instalments: number; instalmentSen: number;
+  } | null;
 };
 
 export const cashFlowForecastPath = (from: string, to: string): string =>
@@ -45,6 +50,8 @@ export type ForecastInputs = {
   months: KeyedInputs;
   accounts: KeyableAccount[];
   notOffered: Array<{ code: string; name: string }>;
+  defaults: Record<string, number>;
+  measured: { from: string; to: string };
 };
 
 const INPUTS_KEY = 'cash-flow-forecast-inputs';

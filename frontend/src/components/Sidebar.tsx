@@ -137,6 +137,7 @@ export interface NavTab {
   badge?: ApprovalBadgeSource;
   requireCapability?: CapabilityKey;
   salesRepOnly?: boolean;
+  salesOnly?: boolean;
   salesRepTo?: string;
   children?: NavTab[];
   groupId?: string;
@@ -167,6 +168,14 @@ export const NAV_TABS: NavTab[] = [
     anyPerm: ["*", "scm.access"],
     anyAccess: ["scm.sales.orders"],
     showForSalesRep: true,
+  },
+  {
+    section: "workspace",
+    to: "/scm/order-costs",
+    label: "Order costs",
+    icon: Receipt,
+    requireCapability: "scm.orderCosts.open",
+    salesOnly: true,
   },
   // 申请付款 (owner 2026-09-30): whoever holds scm.payment_request.create — a PIC
   // paying an event's rental — asks Finance to pay a bill here. Finance works
@@ -433,6 +442,7 @@ export const NAV_TABS: NavTab[] = [
           { to: "/scm/products", label: "Products & Maintenance", icon: Sofa, anyPerm: ["*", "scm.access"], anyAccess: ["scm.procurement.products"], hideForSalesRep: true },
           { to: "/scm/suppliers", label: "Suppliers", icon: Truck, anyPerm: ["*", "scm.access"], anyAccess: ["scm.procurement.suppliers"], hideForSalesRep: true },
           { to: "/scm/mrp", label: "MRP · Stock Status", icon: Calculator, anyPerm: ["*", "scm.access"], anyAccess: ["scm.procurement.mrp"], hideForSalesRep: true },
+          { to: "/scm/order-costs", label: "Order costs", icon: Receipt, requireCapability: "scm.orderCosts.open", hideForSales: true },
           { to: "/scm/purchase-orders", label: "Purchase Orders", icon: ClipboardList, anyPerm: ["*", "scm.access"], anyAccess: ["scm.procurement.po"], hideForSalesRep: true },
           { to: "/scm/po-amendments", label: "PO Amendments", icon: History, anyPerm: ["*", "scm.access", "scm.po_amendment.create", "scm.po_amendment.approve"], anyAccess: ["scm.procurement.po"], hideForSalesRep: true, badge: "po-amendment-approvals" },
           { to: "/scm/cancel-requests", label: "Cancellation Requests", icon: ClipboardCheck, anyPerm: ["*", "scm.access", "scm.so_cancel.approve_l1", "scm.so_cancel.approve_l2"], anyAccess: ["scm.procurement.po", "scm.sales.orders"], hideForSalesRep: true },

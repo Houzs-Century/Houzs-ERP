@@ -48,7 +48,6 @@ import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
 import { SO_LINK_DEAD_SQL } from '../lib/release-so-po-allocations';
-import { HARD_BOUND_COMPANY_ID } from '../lib/binding-mode';
 import { effectiveSoDelivery } from '../shared';
 import { parseProvenanceNote } from './document-flow';
 import { mrpReverseCoverage } from './mrp';
@@ -274,16 +273,16 @@ export function mergeAssignments(
 
 /** PURE (owner 2026-12-02): marks each Assigned SO holding or awaiting this
    PO's goods as a hard binding ('po': the PO was raised for that order) or a
-   soft binding ('stock': the order holds the batch from pooled stock). Company
-   1 tells them apart by the PO's own link (provenance); 2990 pools, so every
-   reserved holder is 'stock'. Shipped history and MRP projections carry none. */
+   soft binding ('stock': the order holds the batch from pooled stock). Both
+   companies tell them apart by the PO's own link (provenance), owner
+   2026-12-18 ("两个系统都统一"). Shipped history and MRP projections carry none. */
 export function markBindingKinds(origins: SkuOrigin[], companyId: number | null): SkuOrigin[] {
   for (const o of origins) {
     const raisedFor = new Set((o.provenance ?? []).map((p) => p.soDocNo));
     for (const a of o.assignments) {
       if (a.source === 'reserved') {
-        a.bindingKind = companyId === HARD_BOUND_COMPANY_ID && raisedFor.has(a.soDocNo) ? 'po' : 'stock';
-      } else if (a.source === 'linked' && companyId === HARD_BOUND_COMPANY_ID) {
+        a.bindingKind = companyId != null && raisedFor.has(a.soDocNo) ? 'po' : 'stock';
+      } else if (a.source === 'linked' && companyId != null) {
         a.bindingKind = 'po';
       }
     }

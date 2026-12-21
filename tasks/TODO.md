@@ -3,7 +3,6 @@
 One line per open item: what — waiting on — since. Delete the line when it is done. Older items were dropped on 2026-09-15; they are in tag `archive/docs-2026-09-15`.
 
 ## Waiting on owner
-- 2990 dining (and, on orders created from 2026-12-17, every Houzs-bound group) binds SO -> PO, but two company-1-only layers were left as they are: the PO page's goods trace (`lib/po-goods-trace.ts`) and the PO coverage chips (`routes/po-so-coverage.ts`). Owner decides whether 2990 needs them — owner — 2026-12-08
 - ON LOAN A3: the 4 Houzs Consignment Notes shipped before ON LOAN existed still have no loan leg. `rebook-cn-into-loan-warehouse.mjs` plans the re-booking; apply only after the owner OKs the plan run (MODE=apply, CONFIRM `REBOOK CONSIGNMENT NOTES INTO ON LOAN`) — owner — 2026-12-08
 - ON LOAN exit A: a Sales Order line linked to an on-loan CN still shows PENDING, and MRP may plan to buy for it, although its DO will ship from ON LOAN. Owner decides whether such a line counts as READY — owner — 2026-12-08
 - AI Connector `get_pdf`: Sales and Purchase Orders now come back as the PDF file (drawn on the Worker by the page's own generator); delivery orders, invoices, GRN, PI, credit notes, returns and vouchers still answer with the page link. Each needs its print-time reads injected the way SO / PO were (`*-pdf-render.ts` + sources). Owner picks which next — 2026-11-26
@@ -175,3 +174,4 @@ Measured on prod 2026-10-22, warm: Overview `procurement-overview` 5.5 s, Invent
 ## Handoffs still in tasks/
 Two remain until their work lands: `HANDOFF-exports-import-money-2026-09-15.md` (PR #3972, Delivery Orders export) and `HANDOFF-2026-09-15-mrp-stale-demand.md` (the owner's MRP close-out decision). Delete each when done. No new handoff files.
 - Houzs dead rule: held units are matched by PO batch + item, not variant/warehouse (ds-held-goods.ts houzsUnitsByRow); a batch split across variants or warehouses can hide a free piece. Waiting on: nobody, follow-up to PR #6597. Since 2026-12-16.
+- Delete `backend/scripts/attach-old-scans.mjs`, `backend/src/scm/lib/old-scan-attach.ts` and its cron call once every old scan is attached (waiting on: the list running empty; since 2026-12-21)

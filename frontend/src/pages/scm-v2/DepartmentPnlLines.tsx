@@ -48,11 +48,11 @@ function columnsOf(rows: readonly DrillRow[]): Column<DrillRow>[] {
   if (shown(rows, 'region')) cols.push({ key: 'region', label: 'Region', width: '92px', getValue: (r) => r.region ?? '', render: (r) => r.region ?? '—' });
   if (shown(rows, 'ref')) cols.push({ key: 'ref', label: 'Ref.', width: '104px', getValue: (r) => r.ref ?? '', render: (r) => r.ref ?? '—' });
   if (shown(rows, 'account')) cols.push({ key: 'account', label: 'Account', width: '180px', getValue: (r) => r.account ?? '', render: (r) => r.account ?? '—' });
-  cols.push({
+  if (rows.length === 0 || shown(rows, 'text') || shown(rows, 'how')) cols.push({
     key: 'text', label: 'Description', width: '220px', getValue: (r) => [r.text, r.how].filter(Boolean).join(' — '),
-    render: (r) => (r.how ? (
-      <span title={`${r.text ?? ''}${r.text ? ' — ' : ''}${r.how}`}><span className={s.text}>{r.text ?? '—'}</span><span className={s.how}>{r.how}</span></span>
-    ) : r.text ?? '—'),
+    render: (r) => (r.how && r.text ? (
+      <span title={`${r.text} — ${r.how}`}><span className={s.text}>{r.text}</span><span className={s.how}>{r.how}</span></span>
+    ) : r.how ? <span className={s.says}>{r.how}</span> : r.text ?? '—'),
   });
   cols.push({
     key: 'amount', label: 'Amount', align: 'right', width: '116px', getValue: (r) => r.sen / 100, render: (r) => fmtMoney(r.sen),
@@ -63,7 +63,7 @@ function columnsOf(rows: readonly DrillRow[]): Column<DrillRow>[] {
 
 function Head({ title, sub, count, ledger, onClose }: { title: string; sub: string; count: number | null; ledger: DrillLedger; onClose: () => void }) {
   const location = useLocation();
-  const back = { to: `${location.pathname}${location.search}`, label: 'Department P&L' };
+  const back = { to: `${location.pathname}${location.search}`, label: location.pathname.endsWith('/forecast') ? 'Forecast P&L' : 'Department P&L' };
   const lines = count == null ? '' : ` · ${count === 1 ? '1 line' : `${count.toLocaleString('en-US')} lines`}`;
   return (
     <div className={st.linesHead}>

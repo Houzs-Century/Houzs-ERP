@@ -884,7 +884,7 @@ export const createMfgPurchaseOrderHandler = async (c: any) => {
   const supabase = c.get('supabase');
   const user = c.get('user');
 
-  const groupOf = await skuCategoryResolver(supabase, items, activeCompanyId(c) ?? null);
+  const groupOf = await skuCategoryResolver(supabase, items.map((it) => ({ materialKind: it.materialKind, itemCode: it.itemCode })), activeCompanyId(c) ?? null);
   { const inactive = await poInactivePickRefusal(supabase, activeCompanyId(c) ?? null, items); if (inactive) return c.json(inactive, 409); }
   {
     const lineSoItemIds = items
@@ -2189,7 +2189,7 @@ mfgPurchaseOrders.post('/:id/items', async (c) => {
   const childLock = await poHasDownstream(sb, poId);
   if (childLock) return c.json(childLock, 409);
 
-  const addGroupOf = await skuCategoryResolver(sb, [it], co.companyId ?? null);
+  const addGroupOf = await skuCategoryResolver(sb, [{ materialKind: it.materialKind ?? 'mfg_product', itemCode: it.itemCode }], co.companyId ?? null);
   const parsedLine = parseLineNumbers({
     qty: { value: it.qty, fallback: 1 },
     unitPriceSen: { value: it.unitPriceSen },

@@ -84,6 +84,9 @@ const findResults = [
 const setBatchList = (b: Array<Record<string, unknown>>) => { batchList = b; };
 const REPORT_ROWS: SettlementRow[] = [ROW, MATCHED_ROW, SUGGESTED_ROW, DONE_ROW, LONELY_ROW];
 let reportRows: SettlementRow[] = REPORT_ROWS;
+/* None by default: 「2990 的单」 is then offered nowhere (its own rules: SoldByOtherCompany.test). */
+let relatedParties: Array<{ name: string; accountCode: string; accountName: string }> = [];
+const soldByMutate = vi.fn();
 let openedBatch: Record<string, unknown> = {};
 
 vi.mock('./settlement-queries', () => { const m = {
@@ -119,9 +122,8 @@ vi.mock('./settlement-queries', () => { const m = {
   confirmMatchedBatch: (id: number) => confirmMatchedBatch(id),
   useInvalidateAfterPosting: () => refreshAfterPosting,
   useIgnoreSettlementRow: () => ({ mutate: vi.fn(), isPending: false }),
-  /* No other company keeps an account here: 「2990 的单」 is offered nowhere (SoldByOtherCompany.test). */
-  useOtherCompanies: () => ({ data: { companies: [] } }),
-  useSoldBy: () => ({ mutate: vi.fn(), isPending: false, data: undefined }),
+  useOtherCompanies: () => ({ data: { companies: [], others: relatedParties } }),
+  useSoldBy: () => ({ mutate: soldByMutate, isPending: false }),
   /* "Find the sale" (docs/bugs/0792): what the server would answer for the
      lonely line — the sale keyed twelve days late, at the exact gross. */
   useFindPayments: (rowId: number | null, q: string) => ({
@@ -1102,6 +1104,71 @@ describe('a DuitNow QR line', () => {
     expect(within(line).getAllByLabelText(/^Select /).length).toBeGreaterThan(1);
     expect(within(line).queryByText('Untagged merchant')).toBeNull();
   }));
+
+  /* Owner 2026-12-21, on two of these that are another company's money: 「有没有办法我在
+     这个merchant recon 界面按就好？」 — asked and booked on the list, under the line. */
+  describe('that is another company\'s money', () => {
+    const FIRST = { name: 'FIRST PARTY SDN BHD', accountCode: '350-0010', accountName: 'LOAN TO RELATED PARTY - FIRST PARTY SDN BHD' };
+    const SECOND = { name: 'SECOND PARTY SDN. BHD.', accountCode: '350-0040', accountName: 'LOAN TO RELATED PARTY - SECOND PARTY SDN. BHD.' };
+    const withParties = (run: () => void) => withQr(() => {
+      relatedParties = [FIRST, SECOND];
+      try { run(); } finally { relatedParties = []; soldByMutate.mockReset(); }
+    });
+
+    test('only the line no sale here answers asks whose it is, in a row of its own under it', () => withParties(() => {
+      draw();
+      const lonely = screen.getByText('no Online sale keyed').closest('tr') as HTMLElement;
+      expect(screen.getAllByRole('button', { name: "Another company's" })).toHaveLength(1);
+      const report = screen.getByText('00005992284_20261101.CSV').closest('td') as HTMLTableCellElement;
+      expect(report.rowSpan).toBe(2);
+
+      fireEvent.click(within(lonely).getByRole('button', { name: "Another company's" }));
+      expect(within(lonely.nextElementSibling as HTMLElement).getByLabelText('Whose money is this?')).toBeTruthy();
+      expect(report.rowSpan).toBe(3);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByLabelText('Whose money is this?')).toBeNull();
+      expect(report.rowSpan).toBe(2);
+    }));
+
+    test('a line taken back asks again: it waits for a choice, with no sale to choose', () => withParties(() => {
+      reportRows = reportRows.map((r) => (r.id === QR_LONELY.id ? { ...r, bucket: 'NEEDS_CONFIRM', notes: null } : r));
+      draw();
+      const line = screen.getByText('QR — you choose').closest('tr') as HTMLElement;
+      expect(within(line).getByRole('button', { name: "Another company's" })).toBeTruthy();
+    }));
+
+    test('booked, the list says what was done even when that was its last line', () => withParties(() => {
+      soldByMutate.mockImplementation((_vars, opts: { onSuccess: (r: unknown) => void }) => {
+        setBatchList([{ ...QR_BATCH, open_count: 0, to_choose_count: 0, no_record_count: 0, confirmed_count: 2 }]);
+        opts.onSuccess({
+          ok: true, status: 'confirmed', jeNo: 'JE-2611-0009', owedSen: 10000, chargeShareSen: 0, accountCode: '350-0040', soldBy: 'SECOND PARTY SDN. BHD.',
+          entryDate: '2026-11-01', bank: { matched: 1, jeNos: ['JE-2611-0009'], left: [] },
+        });
+      });
+      draw();
+      fireEvent.click(screen.getByRole('button', { name: "Another company's" }));
+      fireEvent.change(screen.getByLabelText('Whose money is this?'), { target: { value: '350-0040' } });
+      fireEvent.click(screen.getByRole('button', { name: "Book as SECOND PARTY SDN. BHD.'s order" }));
+      expect(soldByMutate).toHaveBeenCalledWith({ rowId: 856, to: { accountCode: '350-0040' }, note: null }, expect.anything());
+      expect(screen.getByRole('status').textContent).toBe(
+        "Booked JE-2611-0009: RM 100.00 owed to SECOND PARTY SDN. BHD. on 350-0040. The bank's credit for it matched itself (JE-2611-0009).",
+      );
+      expect(screen.queryByText('no Online sale keyed')).toBeNull();
+    }));
+
+    test('a booked line names the company in its report, and keeps its Undo', () => withParties(() => {
+      reportRows = [{ ...QR_LONELY, bucket: 'MATCHED', confirmed_at: '2026-11-03T02:00:00Z', posted_je_no: 'JE-2611-0009', sold_by_account_code: '350-0040', notes: 'Sold by SECOND PARTY SDN. BHD.: C-17' }];
+      openedBatch = { ...openedBatch, qr_bank: 'waiting' };
+      setBatchList([{ ...QR_BATCH, to_choose_count: 0, no_record_count: 0, open_count: 0, confirmed_count: 2 }]);
+      render(<MemoryRouter initialEntries={['/?batch=1']}><MerchantRecon /></MemoryRouter>);
+      openTab('Confirmed');
+      const row = screen.getByText("SECOND PARTY SDN. BHD.'s order").closest('tr') as HTMLElement;
+      expect(within(row).getByText('· C-17')).toBeTruthy();
+      expect(within(row).getByRole('button', { name: 'Undo' })).toBeTruthy();
+      expect(screen.getByText(/Every QR line is answered/)).toBeTruthy();
+    }));
+  });
 
   test('with no Online sale keyed it says to key the sale as Online', () => withQr(() => {
     draw();

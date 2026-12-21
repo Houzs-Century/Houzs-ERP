@@ -34,6 +34,11 @@ export type CategoryResolvableLine = {
   itemCode?: unknown;
 };
 
+/** One product to look up. Both fields are required: a line asked about with no
+ *  `materialKind` is skipped, so its caller gets no group back and no error
+ *  (docs/bugs/0514 — a blank group keeps the whole purchase invoice out of the books). */
+export type SkuLookup = { materialKind: unknown; itemCode: unknown };
+
 const codeOf = (it: CategoryResolvableLine): string =>
   String(it.itemCode ?? '').trim();
 
@@ -53,7 +58,7 @@ const PRODUCT_KIND = 'mfg_product';
 export async function skuCategoryMap(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client without generated types; project-wide pattern
   sb: any,
-  items: readonly CategoryResolvableLine[],
+  items: readonly SkuLookup[],
   companyId: number | null,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
@@ -110,11 +115,29 @@ export function lineItemGroup(
 export async function skuCategoryResolver(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see skuCategoryMap
   sb: any,
-  items: readonly CategoryResolvableLine[],
+  items: readonly SkuLookup[],
   companyId: number | null,
 ): Promise<(it: CategoryResolvableLine & { itemGroup?: unknown }) => string | null> {
   const bySkuCode = await skuCategoryMap(sb, items, companyId);
   return (it) => lineItemGroup(bySkuCode, it);
+}
+
+/**
+ * Give each stored-shape row with a blank `item_group` its product's own; a row
+ * that has one keeps it. Mutates the rows, reads nothing when none is blank, and
+ * a product the catalogue does not know stays blank.
+ */
+export async function fillBlankItemGroups(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see skuCategoryMap
+  sb: any,
+  rows: ReadonlyArray<Record<string, unknown>>,
+  companyId: number | null,
+): Promise<void> {
+  const blank = rows.filter((r) => String(r.item_group ?? '').trim() === '');
+  if (blank.length === 0) return;
+  const groupOf = await skuCategoryResolver(
+    sb, blank.map((r) => ({ materialKind: r.material_kind ?? PRODUCT_KIND, itemCode: r.item_code })), companyId);
+  for (const r of blank) r.item_group = groupOf({ itemCode: r.item_code });
 }
 
 /**

@@ -91,7 +91,7 @@ export const OrderCostsTab = () => {
       return (
         <span className={s.from}>
           <span className={s.muted}>{markText(row)}</span>
-          <button type="button" className={s.back} onClick={() => { void markLine(row, false); }}>Undo</button>
+          {d?.canMark && <button type="button" className={s.back} onClick={() => { void markLine(row, false); }}>Undo</button>}
         </span>
       );
     }
@@ -105,7 +105,7 @@ export const OrderCostsTab = () => {
         </span>
       );
     }
-    if (row.part === 'pct') return <span className={s.muted}>{sourceText(row)}</span>;
+    if (row.part === 'pct' || !d?.canMark) return <span className={s.muted}>{sourceText(row)}</span>;
     return <button type="button" className={s.back} onClick={() => { void markLine(row, true); }}>No cost needed</button>;
   };
 
@@ -159,7 +159,7 @@ export const OrderCostsTab = () => {
     },
     {
       key: 'cost_from', label: 'From', width: showMarked ? '300px' : '206px',
-      description: part === 'pct' ? "Typed by Finance, or the product's cost % in Product Maintenance" : 'Typed by Finance, or marked No cost needed',
+      description: part === 'pct' ? "Typed here, or the product's cost % in Product Maintenance" : 'Typed here, or marked No cost needed by Finance',
       getValue: sourceText, render: fromCell,
     },
   ];

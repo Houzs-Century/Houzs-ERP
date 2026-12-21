@@ -1,0 +1,146 @@
+/* The finance table's levels, and its figures typed in place (owner 2026-12-21: 「也要可以有level，总之就是actual PNL
+   有的function forecast actual ， forecast performance 都要有」), and the file each table makes (logisticsColumns gridSheet). */
+
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+const { paper } = vi.hoisted(() => ({ paper: { rows: [] as string[] } }));
+vi.mock('../../../lib/printFrame', () => ({
+  printFrameAs: (frame: HTMLIFrameElement) => { paper.rows = [...frame.contentDocument!.querySelectorAll('tr')].map((tr) => tr.textContent!.trim()); },
+}));
+import { sheetWithTotalsBelow } from '../../../vendor/scm/lib/report-sheet';
+import { gridSheet } from '../logisticsColumns';
+import { useReportTree, type Level } from '../ReportLayoutTree';
+import { FinanceGrid, type GridColumn, type GridFigure, type GridRow } from './FinanceGrid';
+
+const COLUMNS: GridColumn[] = [{ key: 'T', label: 'Total', kind: 'money', width: 130, total: true }, { key: '2026-12', label: 'Dec 2026', kind: 'money', width: 120 }];
+const both = (sen: number) => ({ T: sen, '2026-12': sen });
+const ROWS: GridRow[] = [
+  {
+    id: 'expenses', label: 'EXPENSES', totalLabel: 'Total expenses', kind: 'block', cells: both(60_000), kids: [
+      {
+        id: 'staff', label: 'STAFF', totalLabel: 'Total STAFF', cells: both(50_000), kids: [
+          { id: 'salary', label: 'Salary', cells: both(40_000) },
+          { id: 'welfare', label: 'WELFARE', totalLabel: null, cells: both(10_000), kids: [{ id: 'meals', label: 'Meals', cells: both(10_000) }] },
+        ],
+      },
+      { id: 'rent', label: 'Rent', cells: both(10_000) },
+    ],
+  },
+  { id: 'net', label: 'PROFIT', kind: 'final', cells: both(-60_000) },
+];
+
+function Levelled({ level, rows = ROWS, columns = COLUMNS }: { level: Level; rows?: GridRow[]; columns?: GridColumn[] }) {
+  const { open, toggle } = useReportTree(level);
+  return <FinanceGrid layoutKey="test" nameColumn={{ label: 'Account', width: 300 }} columns={columns} rows={rows} fold={{ level, open, toggle }} title="Test" ariaLabel="Test" />;
+}
+const names = () => within(screen.getByRole('table', { name: 'Test' })).getAllByRole('row').slice(1).map((tr) => within(tr).getAllByRole('cell')[0]!.textContent);
+const rowOf = (label: string) => screen.getByText(label, { selector: 'span[title]' }).closest('tr')!;
+
+beforeEach(() => window.localStorage.clear());
+
+describe('levels', () => {
+  test('L1 stops at the groups under each block, L2 one deeper, All opens every one; a group folded keeps its figure on its own line', () => {
+    const { rerender } = render(<Levelled level={1} />);
+    expect(names()).toEqual(['EXPENSES', 'STAFF', 'Rent', 'Total expenses', 'PROFIT']);
+    expect(rowOf('STAFF').textContent).toBe('STAFF500.00500.00');
+    rerender(<Levelled level={2} />);
+    expect(names()).toEqual(['EXPENSES', 'STAFF', 'Salary', 'WELFARE', 'Total STAFF', 'Rent', 'Total expenses', 'PROFIT']);
+    expect(rowOf('STAFF').textContent).toBe('STAFF');
+    rerender(<Levelled level="all" />);
+    expect(names()).toEqual(['EXPENSES', 'STAFF', 'Salary', 'WELFARE', 'Meals', 'Total STAFF', 'Rent', 'Total expenses', 'PROFIT']);
+  });
+
+  test('a group is opened or closed by hand past the level; a new level takes them all again', () => {
+    const { rerender } = render(<Levelled level={1} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open STAFF' }));
+    expect(names()).toContain('Salary');
+    fireEvent.click(screen.getByRole('button', { name: 'Close EXPENSES' }));
+    expect(names()).toEqual(['EXPENSES', 'PROFIT']);
+    rerender(<Levelled level={2} />);
+    expect(names()).toContain('Salary');
+  });
+
+  test('the file folds as the screen does, and an open group prints one total', () => {
+    const at = (level: Level, open: Record<string, boolean>) => sheetWithTotalsBelow(gridSheet({
+      title: 'Test', subtitle: '', period: 'Dec 2026', nameLabel: 'Account', columns: COLUMNS, rows: ROWS, showPct: false, fold: { level, open, toggle: () => undefined },
+    })).tables[0]!.rows.map((r) => `${r.depth} ${r.label} ${r.cells.join(' ')}`.trim());
+    expect(at(1, {})).toEqual(['0 EXPENSES', '1 STAFF 50000 50000', '1 Rent 10000 10000', '0 Total expenses 60000 60000', '0 PROFIT -60000 -60000']);
+    expect(at(1, { expenses: false })).toEqual(['0 EXPENSES 60000 60000', '0 PROFIT -60000 -60000']);
+    expect(at('all', {})).toEqual([
+      '0 EXPENSES', '1 STAFF', '2 Salary 40000 40000', '2 WELFARE', '3 Meals 10000 10000', '1 Total STAFF 50000 50000', '1 Rent 10000 10000', '0 Total expenses 60000 60000',
+      '0 PROFIT -60000 -60000',
+    ]);
+  });
+});
+
+describe('a figure typed in place', () => {
+  const typed = (sen: number, onChange: (v: string) => void): GridFigure => ({
+    sen, look: null, title: null, boxes: <input type="text" aria-label="Dec 2026 salary" value={sen / 100} onChange={(e) => onChange(e.target.value)} />,
+  });
+  const rows = (onChange: (v: string) => void): GridRow[] => [
+    {
+      id: 'salary', label: 'Salary', cells: { T: 40_000, '2026-12': typed(40_000, onChange) }, lead: <button type="button">Suppliers</button>,
+      detail: (col) => <section aria-label={`Behind ${col}`}>behind</section>,
+      under: [{ id: 'sup', label: 'A supplier', cells: { T: 5_000, '2026-12': 5_000 } }, { id: 'add', label: 'Add a supplier', screenOnly: true, cells: {} }],
+    },
+    { id: 'avg', label: 'Rent', cells: { '2026-12': { sen: 10_000, look: 'average', title: 'The 3-month average', boxes: null } } },
+  ];
+
+  test('its box stands in the cell, its figure counts in the file; the button beside it and the plain figure open what is behind them', () => {
+    const type = vi.fn();
+    render(<Levelled level="all" rows={rows(type)} />);
+    fireEvent.change(screen.getByLabelText('Dec 2026 salary'), { target: { value: '450' } });
+    expect(type).toHaveBeenCalledWith('450');
+    const source = screen.getByRole('button', { name: 'Where Salary, Dec 2026 comes from' });
+    expect(source.tabIndex).toBe(-1);
+    fireEvent.click(source);
+    expect(screen.getByRole('region', { name: 'Behind 2026-12' })).toBeTruthy();
+    fireEvent.click(within(rowOf('Salary')).getByRole('button', { name: '400.00' }));
+    expect(screen.getByRole('region', { name: 'Behind T' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Behind 2026-12' })).toBeNull();
+    expect(names()).toEqual(['SuppliersSalary', 'behind', 'A supplier', 'Add a supplier', 'Rent']);
+    expect(within(rowOf('Rent')).getByTitle('The 3-month average').textContent).toBe('100.00');
+    const file = gridSheet({ title: 'Test', subtitle: '', period: '', nameLabel: '', columns: COLUMNS, rows: rows(type), showPct: false, fold: null }).tables[0]!.rows;
+    expect(file.map((r) => [r.depth, r.label, ...r.cells])).toEqual([[0, 'Salary', 40_000, 40_000], [1, 'A supplier', 5_000, 5_000], [0, 'Rent', '', 10_000]]);
+  });
+
+  test('typing in a box keeps it in hand while rows come and go above it', () => {
+    const view = render(<Levelled level="all" rows={[ROWS[1]!, ...rows(vi.fn())]} />);
+    const box = screen.getByLabelText('Dec 2026 salary');
+    box.focus();
+    view.rerender(<Levelled level="all" rows={[{ id: 'new', label: 'New', cells: both(1) }, ROWS[1]!, ...rows(vi.fn())]} />);
+    expect(screen.getByLabelText('Dec 2026 salary')).toBe(box);
+    expect(document.activeElement).toBe(box);
+  });
+
+  test('months of one width are dragged together; what a heading holds beside its name is not a column of its own', () => {
+    const months: GridColumn[] = ['2026-12', '2027-01'].map((key) => ({ key, label: key, kind: 'money', width: 200, widthKey: 'month', tools: <button type="button">Auto {key}</button> }));
+    render(<Levelled level="all" columns={months} rows={[{ id: 'a', label: 'A', cells: {} }]} />);
+    const table = screen.getByRole('table', { name: 'Test' });
+    const widths = () => [...table.querySelectorAll('col')].map((c) => c.style.width);
+    expect(widths()).toEqual(['300px', '200px', '200px']);
+    expect(screen.getByRole('button', { name: 'Auto 2027-01' })).toBeTruthy();
+    const handle = table.querySelectorAll('th')[2]!.querySelector('span[aria-hidden]')!;
+    fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, clientX: 100 }));
+    fireEvent(window, new MouseEvent('pointermove', { clientX: 130 }));
+    fireEvent(window, new MouseEvent('pointerup'));
+    expect(widths()).toEqual(['300px', '230px', '230px']);
+  });
+});
+
+describe('Print table', () => {
+  test('a typed figure prints as its text, a box left empty as what it shows; the ticks, the buttons and the rows for the screen stay off the paper', () => {
+    const box = (value: string, placeholder: string): GridFigure => ({
+      sen: 0, look: null, title: null, boxes: <input type="text" aria-label={`box ${value || placeholder}`} value={value} placeholder={placeholder} readOnly />,
+    });
+    const columns: GridColumn[] = [{ key: '2026-12', label: 'Dec 2026', kind: 'money', width: 200, tools: <label><input type="checkbox" defaultChecked />Auto</label> }];
+    render(<Levelled level="all" columns={columns} rows={[
+      { id: 'a', label: 'Typed', cells: { '2026-12': box('450', '') }, detail: () => <p>behind</p> },
+      { id: 'b', label: 'Left', cells: { '2026-12': box('', '1,200.00') } },
+      { id: 'c', label: 'Add a supplier', screenOnly: true, cells: {} },
+    ]} />);
+    fireEvent.contextMenu(screen.getByRole('columnheader', { name: /Dec 2026/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Print table' }));
+    expect(paper.rows).toEqual(['AccountDec 2026', 'Typed450', 'Left1,200.00']);
+  });
+});

@@ -308,9 +308,10 @@ export function deadStock(allRows: StockRow[], today: string, demand: Map<string
   const senOf = (r: StockRow, q: number) => (r.qty > 0 ? Math.round((r.valueSen * q) / r.qty) : 0);
   const deadSen = (r: StockRow) => senOf(r, dead.get(r) ?? 0);
   const bufSen = (r: StockRow) => senOf(r, buffer.get(r) ?? 0);
-  const by = (keyBy: (r: StockRow) => string) => {
+  const by = (keyBy: (r: StockRow) => string, keep: ((r: StockRow) => boolean) | null) => {
     const map = new Map<string, { key: string; skus: number; valueSen: number; deadSkus: number; deadSen: number; bufferSkus: number; bufferSen: number; ages: Record<Age, number> }>();
     for (const r of rows) {
+      if (keep !== null && !keep(r)) continue;
       const k = keyBy(r);
       const g = map.get(k) ?? { key: k, skus: 0, valueSen: 0, deadSkus: 0, deadSen: 0, bufferSkus: 0, bufferSen: 0, ages: Object.fromEntries(AGES.map((x) => [x, 0])) as Record<Age, number> };
       const ds = deadSen(r); const bs = bufSen(r);
@@ -333,7 +334,9 @@ export function deadStock(allRows: StockRow[], today: string, demand: Map<string
     totalSen: rows.reduce((a, r) => a + r.valueSen, 0), skus: rows.length,
     deadSen: deadRows.reduce((a, r) => a + deadSen(r), 0), deadSkus: deadRows.length,
     bufferSen: rows.reduce((a, r) => a + bufSen(r), 0), bufferSkus: new Set(bufferRows.map((r) => `${r.itemCode}|${r.variantKey}`)).size,
-    byCategory: by((r) => r.category), byWarehouse: by((r) => r.warehouse),
+    byCategory: by((r) => r.category, null), byWarehouse: by((r) => r.warehouse, null),
+    byCategoryInWarehouse: Object.fromEntries([...new Set(rows.map((r) => r.warehouse))].map((w) => [w, by((r) => r.category, (r) => r.warehouse === w)])),
+    byWarehouseInCategory: Object.fromEntries([...new Set(rows.map((r) => r.category))].map((c) => [c, by((r) => r.warehouse, (r) => r.category === c)])),
     top: deadRows.map((r) => {
       const info = itemInfo.get(keyOf(r))!;
       return { ...r, qty: dead.get(r) ?? 0, plainDead: plainDead.get(r) ?? null, onHand: r.qty, valueSen: deadSen(r), idleDays: idleOf(r), noVariant: markNoVariant && lacksVariant(r.category, r.itemCode, r.variantKey),
@@ -356,10 +359,10 @@ export interface SoldLine { itemCode: string; name: string | null; category: str
  *  page's period); `sellerDays`: the days the sold lines cover (the period). */
 export function turnoverAndSellers(stock: StockRow[], outs: OutMove[], sold: SoldLine[], turnDays: number, sellerDays: number) {
   const days = turnDays;
-  const by = (keyOfStock: (r: StockRow) => string, keyOfOut: (o: OutMove) => string) => {
+  const by = (keyOfStock: (r: StockRow) => string, keyOfOut: (o: OutMove) => string, keep: ((x: { warehouse: string; category: string }) => boolean) | null) => {
     const map = new Map<string, { key: string; stockSen: number; outSen: number }>();
-    for (const r of stock) { const k = keyOfStock(r); const g = map.get(k) ?? { key: k, stockSen: 0, outSen: 0 }; g.stockSen += r.valueSen; map.set(k, g); }
-    for (const o of outs) { const k = keyOfOut(o); const g = map.get(k) ?? { key: k, stockSen: 0, outSen: 0 }; g.outSen += o.costSen; map.set(k, g); }
+    for (const r of stock) { if (keep !== null && !keep(r)) continue; const k = keyOfStock(r); const g = map.get(k) ?? { key: k, stockSen: 0, outSen: 0 }; g.stockSen += r.valueSen; map.set(k, g); }
+    for (const o of outs) { if (keep !== null && !keep(o)) continue; const k = keyOfOut(o); const g = map.get(k) ?? { key: k, stockSen: 0, outSen: 0 }; g.outSen += o.costSen; map.set(k, g); }
     return [...map.values()].map((g) => ({
       ...g,
       turnsPerYear: g.stockSen > 0 ? Math.round(((g.outSen * (365 / days)) / g.stockSen) * 10) / 10 : null,
@@ -382,8 +385,10 @@ export function turnoverAndSellers(stock: StockRow[], outs: OutMove[], sold: Sol
     days, sellerDays,
     total: { stockSen: totalStock, outSen: totalOut, turnsPerYear: totalStock > 0 ? Math.round(((totalOut * (365 / days)) / totalStock) * 10) / 10 : null, daysOfStock: totalOut > 0 ? Math.round(totalStock / (totalOut / days)) : null },
     zeroCostOuts: outs.filter((o) => o.zeroCost).length,
-    byCategory: by((r) => r.category, (o) => o.category),
-    byWarehouse: by((r) => r.warehouse, (o) => o.warehouse),
+    byCategory: by((r) => r.category, (o) => o.category, null),
+    byWarehouse: by((r) => r.warehouse, (o) => o.warehouse, null),
+    byCategoryInWarehouse: Object.fromEntries([...new Set([...stock.map((r) => r.warehouse), ...outs.map((o) => o.warehouse)])].map((w) => [w, by((r) => r.category, (o) => o.category, (x) => x.warehouse === w)])),
+    byWarehouseInCategory: Object.fromEntries([...new Set([...stock.map((r) => r.category), ...outs.map((o) => o.category)])].map((c) => [c, by((r) => r.warehouse, (o) => o.warehouse, (x) => x.category === c)])),
     topSellers: [...soldByItem.values()].sort((a, b) => b.qty - a.qty).slice(0, 15).map((s) => {
       const st = stockByItem.get(s.itemCode);
       return { ...s, stockQty: st?.qty ?? 0, coverDays: s.qty > 0 ? Math.round((st?.qty ?? 0) / (s.qty / sellerDays)) : null };

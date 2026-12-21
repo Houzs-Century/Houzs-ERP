@@ -6,11 +6,13 @@ import {
 
 export type MailDensity = "compact" | "comfortable";
 export type MailReadingPane = "split" | "full";
+export type MailLayout = "two" | "three";
 
 export type MailViewPrefs = {
   density: MailDensity;
   readingPane: MailReadingPane;
   categoryTabs: boolean;
+  layout: MailLayout;
 };
 
 export type MailCategory = "all" | "primary" | "notifications";
@@ -22,6 +24,7 @@ const DEFAULTS: MailViewPrefs = {
   density: "compact",
   readingPane: "full",
   categoryTabs: true,
+  layout: "three",
 };
 
 function load(): MailViewPrefs {
@@ -36,6 +39,7 @@ function load(): MailViewPrefs {
       density: parsed.density === "comfortable" ? "comfortable" : "compact",
       readingPane: parsed.readingPane === "split" ? "split" : "full",
       categoryTabs: parsed.categoryTabs === false ? false : true,
+      layout: parsed.layout === "two" ? "two" : "three",
     };
   } catch {
     return { ...DEFAULTS };
@@ -108,6 +112,12 @@ export function setReadingPane(readingPane: MailReadingPane): void {
 export function setCategoryTabs(categoryTabs: boolean): void {
   if (state.categoryTabs === categoryTabs) return;
   state = { ...state, categoryTabs };
+  persistAndNotify();
+}
+
+export function setLayout(layout: MailLayout): void {
+  if (state.layout === layout) return;
+  state = { ...state, layout };
   persistAndNotify();
 }
 

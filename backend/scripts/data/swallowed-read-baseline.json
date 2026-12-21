@@ -358,7 +358,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/purchase-invoices.ts": {
-      "reads": 23,
+      "reads": 21,
       "catches": 0
     },
     "backend/src/scm/routes/purchase-returns.ts": {

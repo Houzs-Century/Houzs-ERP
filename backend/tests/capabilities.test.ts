@@ -131,6 +131,12 @@ const GATES: Record<CapabilityKey, (u: CapabilityCaller) => boolean> = {
     isDirectorUser(asAuthUser(u)),
 
   // area-guard's money rule: a null denial reason IS the grant.
+  // scm/routes/accounting-order-costs.ts canOpen (Finance key or the Fill order costs role key)
+  "scm.orderCosts.open": (u) => {
+    const g = u.permissions_set ?? u.permissions ?? [];
+    return hasPermission(g, "scm.payment_voucher.post") || hasPermission(g, "scm.order_costs.fill");
+  },
+
   "scm.money.move": (u) =>
     moneyWriteDenial(
       {

@@ -64,7 +64,9 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   lets two vouchers each pay their "share" and double-pay the invoice.
 - FX rate adoption (`planPvRateAdoption`) only ADOPTS when the PI's stored
   rate is exactly 1 (never-set marker); any other stored rate is left
-  UNCHANGED (`report_mismatch`) — never overwrite a real rate.
+  UNCHANGED (`report_mismatch`) — never overwrite a real rate. An adopted rate
+  also re-posts the PI's ledger entry at it, on the PI's own date
+  (`ledgerFollowsPi`); a refusal comes back in `ledgerErrors`, the payment stands.
 - The rate/recost step must never throw — the money already left the bank;
   every failure is logged and stepped over.
 - A negative or fractional amount is refused (400), never silently clamped to
@@ -116,6 +118,8 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   payee/lines, names an SO/SI, composes a single Dr AR line, refundable only
   up to booked-minus-already-refunded headroom; an SI can only be refunded
   once CANCELLED.
+- A bill on New AP payment opens in its own tab; what was typed is kept under the
+  address's `keep` (`ap-payment-draft.ts`) and its Back returns to it as it was.
 - An **AP Payment prepay** beyond ticked invoices books to
   `scm.acc_supplier_advances`; spending it (`/apply-advance`) posts nothing
   new, only settles `paid_sen`/`applied_sen` — a voucher whose advance has
@@ -156,7 +160,7 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   /payment-requests/bill-matches`) is said on the voucher form, beside each
   read bill in the pile, and on the AP invoice form — a warning, never a block;
   an AP invoice being edited is never its own match (`excludeApInvoice`).
-- One voucher may answer several waiting payment requests (Payment requests To do: tick, **Make ONE voucher**; `?fromRequests=`, body `paymentRequestIds`): one line per request, the payee only when all name the same one; every request is claimed for the voucher or none is (`linkPaymentRequests`). Refund requests and balances on an AP invoice cannot be ticked.
+- One voucher may answer several waiting payment requests (Payment requests To do: tick, **Make ONE voucher**; `?fromRequests=`, body `paymentRequestIds`): one line per request, each line's account from the payee's past bills (as one request's lines get), the payee only when all name the same one, the bank only when all that name one name the same account (bank + account number however written; a holder named two ways takes the name that is a request's payee, else Finance types it); every request is claimed for the voucher or none is (`linkPaymentRequests`). Refund requests and balances on an AP invoice cannot be ticked.
 - A payment request raised from a PMS row (owner 2026-10-08) keeps the row
   (`acc_payment_requests.checklist_item_id`,
   `backend/src/scm/lib/pms-checklist-source.ts`): only an event's CONTRACT row,
@@ -220,7 +224,8 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   account itself (`same_account`).
 - Print/attachments: the bill(s) the OCR read should be attached to the
   created voucher (`pv-file-handoff.ts` stash, module memory — never
-  `location.state`) so `print-bundle` can append them after the voucher page;
+  `location.state`) so `print-bundle` can append them after the voucher page,
+  then the files of every AP invoice and purchase invoice it pays;
   a print must refuse rather than silently omit files it cannot list.
 
 ## Where the code is

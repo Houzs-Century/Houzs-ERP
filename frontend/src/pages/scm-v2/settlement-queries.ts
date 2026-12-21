@@ -99,6 +99,8 @@ export type SettlementRow = {
   /** Set when the line was confirmed as ANOTHER company's sale swiped on this
       terminal (owner 2026-11-17: 2990's on Houzs's AEON): that company's id. */
   sold_by_company_id?: number | null;
+  /** The same, for a company with no books here (owner 2026-12-21): the account kept for it. */
+  sold_by_account_code?: string | null;
   /** The card terminal the report names for the line (owner 2026-11-27: 往后上传后都要
       保存起来). Null for lines uploaded before then, or when the report names none. */
   terminal_id?: string | null;
@@ -466,17 +468,22 @@ export const useUnconfirmSettlementRow = () => {
    terminal, 「houzs 那边的报表要确定这些和refund给2990 contra 掉」): the companies
    this one keeps an account for, and the press that books a line as theirs. */
 export type OtherCompany = { companyId: number; code: string; name: string; accountCode: string; accountName: string | null; usable: boolean };
+/** A company with no books here: only the account this one keeps for it. */
+export type RelatedParty = { name: string; accountCode: string; accountName: string };
+export type SoldByOwner = { companyId: number } | { accountCode: string };
 
+/** `others` is missing while a server older than this screen answers. */
 export const useOtherCompanies = () => useQuery({
   queryKey: ['settlement-other-companies'],
-  queryFn: () => authedFetch<{ companies: OtherCompany[] }>('/accounting/settlement/other-companies'),
+  queryFn: () => authedFetch<{ companies: OtherCompany[]; others?: RelatedParty[] }>('/accounting/settlement/other-companies'),
   staleTime: 5 * 60_000,
   retry: retryUnlessClientError,
   retryDelay: 800,
 });
 
+/** `entryDate`: the day it was booked on. A QR of a month its bank has closed goes to the first open day. */
 export type SoldByResult = {
-  ok: true; status: 'confirmed'; jeNo: string; owedSen: number; chargeShareSen: number; accountCode: string; soldBy: string;
+  ok: true; status: 'confirmed'; jeNo: string; owedSen: number; chargeShareSen: number; accountCode: string; soldBy: string; entryDate: string;
   bank?: BankFollows;
 };
 
@@ -484,8 +491,8 @@ export type SoldByResult = {
 export const useSoldBy = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ rowId, companyId, note }: { rowId: number; companyId: number; note: string | null }) => authedFetch<SoldByResult>(
-      `/accounting/settlement/rows/${rowId}/sold-by`, { method: 'POST', body: JSON.stringify({ companyId, note }) },
+    mutationFn: ({ rowId, to, note }: { rowId: number; to: SoldByOwner; note: string | null }) => authedFetch<SoldByResult>(
+      `/accounting/settlement/rows/${rowId}/sold-by`, { method: 'POST', body: JSON.stringify({ ...to, note }) },
     ),
     onSuccess: () => invalidateAfterPosting(qc, []),
   });

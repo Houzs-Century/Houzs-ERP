@@ -573,6 +573,7 @@ export function GoodsReceivedListV2() {
     pathOf: (r) => `/grns/${r.id}/post`,
     docOf: (r) => r.grn_number,
     problemOf: (res) => (res as { movementErrors?: string[] }).movementErrors?.join("; ") || null,
+    ledgerGapOf: () => null,
     refresh: [["grns"], ["grns-paged"], ["inventory"]],
     onDone: () => setSelectedIds(new Set()),
   });

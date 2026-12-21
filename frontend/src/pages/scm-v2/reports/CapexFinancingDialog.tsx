@@ -11,6 +11,9 @@
 // server refuses the table while it carries one. Save sends the whole table,
 // the months outside the twelve included. Forecast only: nothing posts; the
 // amounts show in the Cash Flow's forecast column on their own account.
+// Owner 2026-12-18 「两个都修」: each loan, hire-purchase and tax instalments
+// account is offered too, its monthly figure in grey where nothing is keyed;
+// a 0 keyed there is no payment that month, an emptied box the grey figure.
 // ----------------------------------------------------------------------------
 
 import { useEffect, useMemo, useState } from 'react';
@@ -24,10 +27,10 @@ import { useForecastInputs, useSaveForecastInputs, type ForecastInputs, type Key
 import { monthName } from './statementColumns';
 import f from './Forecast.module.css';
 
-/** The table with one cell set (a number) or cleared (null); a month left empty goes. */
+/** The table with one cell set (a number, 0 included) or cleared (null); a month left empty goes. */
 export function withInput(months: KeyedInputs, ym: string, code: string, sen: number | null): KeyedInputs {
   const cells = { ...(months[ym] ?? {}) };
-  if (sen) cells[code] = sen; else delete cells[code];
+  if (sen === null) delete cells[code]; else cells[code] = sen;
   const next = { ...months };
   if (Object.keys(cells).length > 0) next[ym] = cells; else delete next[ym];
   return next;
@@ -43,8 +46,12 @@ export function withoutAccount(months: KeyedInputs, code: string): KeyedInputs {
 /** One cell of the table, or nothing — a lookup that says a month or an account may be absent. */
 export const inputOf = (months: Partial<Record<string, Partial<Record<string, number>>>>, ym: string, code: string): number | null => months[ym]?.[code] ?? null;
 
-/** A month's net: money in less money out. */
-export const netOf = (months: KeyedInputs, ym: string): number => Object.values(months[ym] ?? {}).reduce((s, v) => s + v, 0);
+/** A month's net: money in less money out, an instalments account's monthly figure counted where nothing is keyed for it. */
+export function netOf(months: KeyedInputs, ym: string, defaults: Readonly<Record<string, number>>): number {
+  const keyed = months[ym] ?? {};
+  const typed = Object.values(keyed).reduce((s, v) => s + v, 0);
+  return Object.entries(defaults).reduce((s, [code, v]) => (code in keyed ? s : s + v), typed);
+}
 
 /** The rows: the offered accounts in their groups, then the ones to clear. */
 export function inputRows(data: ForecastInputs): Array<{ kind: 'group'; id: string; label: string } | { kind: 'account'; code: string; name: string; offered: boolean }> {
@@ -73,21 +80,24 @@ const messageOf = (e: unknown): string => {
   return typeof o.message === 'string' && o.message ? o.message : 'The table was not saved.';
 };
 
-function AmountCell({ valueSen, label, onCommit, readOnly }: { valueSen: number | null; label: string; onCommit: (sen: number | null) => void; readOnly: boolean }) {
+function AmountCell({ valueSen, autoSen, label, onCommit, readOnly }: {
+  valueSen: number | null; autoSen: number | null; label: string; onCommit: (sen: number | null) => void; readOnly: boolean;
+}) {
   const [draft, setDraft] = useState(fmtMoneyAtRest(valueSen));
   const [focused, setFocused] = useState(false);
   useEffect(() => { if (!focused) setDraft(fmtMoneyAtRest(valueSen)); }, [valueSen, focused]);
   const commit = () => {
     const r = parseMoneyToSen(draft, label, { allowNegative: true });
     if (!r.ok) { setDraft(fmtMoneyAtRest(valueSen)); return; }
-    const sen = r.empty ? null : r.sen;
-    if ((sen ?? null) !== (valueSen ?? null)) onCommit(sen === 0 ? null : sen);
-    setDraft(fmtMoneyAtRest(sen === 0 ? null : sen));
+    const sen = r.empty || (r.sen === 0 && autoSen === null) ? null : r.sen;
+    if (sen !== valueSen) onCommit(sen);
+    setDraft(fmtMoneyAtRest(sen));
   };
   return (
     <input
       type="text" inputMode="decimal" aria-label={label} readOnly={readOnly}
-      className={`${f.box} ${readOnly ? '' : f.boxOpen} ${valueSen != null ? f.boxTyped : ''} ${valueSen != null && valueSen < 0 ? f.loss : ''}`}
+      className={`${f.box} ${readOnly ? '' : f.boxOpen} ${valueSen != null ? f.boxTyped : autoSen != null ? f.autoBox : ''} ${valueSen != null && valueSen < 0 ? f.loss : ''}`}
+      placeholder={autoSen == null ? undefined : fmtMoneyAtRest(autoSen)}
       value={draft}
       onFocus={() => { setFocused(true); setDraft(valueSen == null ? '' : (valueSen / 100).toFixed(2)); }}
       onChange={(e) => setDraft(e.target.value)}
@@ -107,6 +117,8 @@ export function CapexFinancingDialog({ onClose, canWrite }: { onClose: () => voi
   const rows = useMemo(() => (q.data ? inputRows(q.data) : []), [q.data]);
   const dirty = q.data != null && months != null && JSON.stringify(months) !== JSON.stringify(q.data.months);
   const shown = q.data?.shown ?? [];
+  const defaults = q.data?.defaults ?? {};
+  const measured = q.data?.measured;
 
   const doSave = async () => {
     if (!months) return;
@@ -127,6 +139,10 @@ export function CapexFinancingDialog({ onClose, canWrite }: { onClose: () => voi
           Money planned outside the trading cycle, in RM: + money in (a loan drawn, capital put in), − money out (equipment bought, a loan repaid).
           The accounts are the ones the Cash Flow layout places under Funding in / (out); trade finance has its own plan.
           The amounts show in the Cash Flow&apos;s forecast column on their own account in their month. Forecast only — nothing posts.
+          {Object.keys(defaults).length > 0 && measured && (
+            <> A loan, hire-purchase or tax instalments account shows in grey what the forecast pays in a month where nothing is keyed: a third of what the bank paid on it from {monthName(measured.from)} to {monthName(measured.to)}.
+              Type an amount to replace it, 0 for no payment that month; empty the box to go back to the grey figure.</>
+          )}
         </div>
         {q.isError && <p role="alert" className={f.alert}>The table did not load. Close it and try again.</p>}
         {!q.data && !q.isError && <p className={f.empty}>Loading…</p>}
@@ -157,7 +173,8 @@ export function CapexFinancingDialog({ onClose, canWrite }: { onClose: () => voi
                           {shown.map((ym) => (
                             <td key={ym} className={f.cell}>
                               <AmountCell
-                                valueSen={inputOf(months, ym, r.code)} label={`${ym} ${r.code} amount`} readOnly={!canWrite || !r.offered}
+                                valueSen={inputOf(months, ym, r.code)} autoSen={r.offered ? defaults[r.code] ?? null : null}
+                                label={`${ym} ${r.code} amount`} readOnly={!canWrite || !r.offered}
                                 onCommit={(sen) => setMonths((m) => (m ? withInput(m, ym, r.code, sen) : m))}
                               />
                             </td>
@@ -167,7 +184,7 @@ export function CapexFinancingDialog({ onClose, canWrite }: { onClose: () => voi
                       <tr className={f.strongRow} data-row="net">
                         <td className={f.name}>Net (money in less money out)</td>
                         {shown.map((ym) => {
-                          const v = netOf(months, ym);
+                          const v = netOf(months, ym, defaults);
                           return <td key={ym} className={`${f.cell} ${v < 0 ? f.loss : ''}`}>{fmtSenPlain(v)}</td>;
                         })}
                       </tr>

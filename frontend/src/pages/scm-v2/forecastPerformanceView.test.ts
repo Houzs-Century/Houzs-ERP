@@ -27,7 +27,7 @@ const DEPTS: ForecastDepartments = {
 const FAIRS: FairMonth[] = [{ month: '2026-12', events: 1, estimated: 0, amounts: { sales: 1_000_000 } }];
 
 describe('the departments of the Performance view', () => {
-  const months = departmentMonths(['2026-12', '2027-01'], { '2027-01': { '900-S001': { amtSen: 50_000 } } }, {}, ACCOUNTS, FAIRS, new Set(), DEPTS, {});
+  const months = departmentMonths(['2026-12', '2027-01'], { '2027-01': { '900-S001': { amtSen: 50_000 } } }, {}, {}, ACCOUNTS, FAIRS, new Set(), DEPTS, {});
 
   test('All departments, then each department with anything in any month, in the columns’ order', () => {
     expect(departmentChoices(Object.values(months))).toEqual([
@@ -61,7 +61,7 @@ describe('the departments of the Performance view', () => {
   });
 
   test('a department typed for is offered, at zero too', () => {
-    const typed = departmentMonths(['2027-01'], {}, {}, ACCOUNTS, [], new Set(), DEPTS, { '2027-01': { 'acc:900-S001': { ga: { amtSen: 0 } } } });
+    const typed = departmentMonths(['2027-01'], {}, {}, {}, ACCOUNTS, [], new Set(), DEPTS, { '2027-01': { 'acc:900-S001': { ga: { amtSen: 0 } } } });
     expect(departmentChoices(Object.values(typed)).map((c) => c.value)).toEqual([ALL_DEPARTMENTS, 'operation', 'ga']);
     expect(viewOf(typed['2027-01']!, 'ga').lines.map((l) => [l.code, l.amountSen, l.typed])).toEqual([['900-S001', 0, 'amount']]);
   });
@@ -72,10 +72,10 @@ describe('a box', () => {
 
   test('at rest: the amount, or its % of the sales to one decimal, a typed % as typed; empty with no figure, zero where zero was typed', () => {
     expect([boxText('amount', at(1_234_500), 10_000_000), boxText('percent', at(1_234_500), 10_000_000)]).toEqual(['12,345.00', '12.3%']);
-    expect([boxText('amount', at(-5_000), 100_000), boxText('percent', at(-5_000), 100_000)]).toEqual(['(50.00)', '-5.0%']);
-    expect([4500, 1234, 1230, 12.5, 0, -50].map((bp) => boxText('percent', at(1, 'percent', bp), 100))).toEqual(['45.0%', '12.34%', '12.3%', '0.13%', '0.0%', '-0.5%']);
+    expect([boxText('amount', at(-5_000), 100_000), boxText('percent', at(-5_000), 100_000)]).toEqual(['(50.00)', '(5.0%)']);
+    expect([4500, 1234, 1230, 12.5, 0, -50].map((bp) => boxText('percent', at(1, 'percent', bp), 100))).toEqual(['45.0%', '12.34%', '12.3%', '0.13%', '0.0%', '(0.5%)']);
     expect(boxText('percent', at(5_000, 'mixed', 4567), 10_000)).toBe('50.0%');
-    expect([boxText('amount', undefined, 100), boxText('percent', at(0), 100), boxText('amount', at(0, 'amount'), 100), boxText('percent', at(5), 0)]).toEqual(['', '', '0.00', '—']);
+    expect([boxText('amount', undefined, 100), boxText('percent', at(0), 100), boxText('amount', at(0, 'amount'), 100), boxText('percent', at(5), 0)]).toEqual(['', '', '0.00', '']);
   });
 
   test('left: the amount or the % typed', () => {

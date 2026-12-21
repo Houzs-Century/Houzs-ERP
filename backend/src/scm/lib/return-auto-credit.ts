@@ -214,7 +214,7 @@ export async function dueReturnsForCredit(sb: Db, today: string):
   return out;
 }
 
-/** The daily run (10:00 MYT, after the invoice run): each due return gets the
+/** The daily run (10:10 MYT, after the invoice run): each due return gets the
  *  credit note for the invoiced units no note credits yet. */
 export async function sweepReturnCredits(sb: Db, today: string):
   Promise<{ companies: number; returns: number; credited: string[]; failed: number }> {

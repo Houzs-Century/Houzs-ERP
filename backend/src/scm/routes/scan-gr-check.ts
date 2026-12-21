@@ -28,6 +28,7 @@ import type { GrnExtracted } from '../lib/grn-scan-extract';
 import { applyScanRacks, scanRackNote } from '../lib/grn-scan-racks';
 import { saveScanCodes } from '../lib/grn-scan-codes';
 import { addGiftLines, giftNote, loadCatalogueProducts } from '../lib/grn-scan-gifts';
+import { attachScanToDocs } from '../lib/scan-attach';
 import { reapStaleGrnScanJobs, runGrnJobFromRow } from './scan-gr';
 import {
   callerId, goldSamples, handleDiscard, handleFile, handleGold, handleRetry, handleUpload, idsOf, jsonBody,
@@ -193,7 +194,8 @@ scanGrCheck.post('/create', async (c) => {
     }
     await svc.from('scan_jobs').update({ review_state: 'created', linked_doc_no: grnNumbers[0], updated_at: new Date().toISOString() })
       .eq('id', r.id).eq('company_id', companyId);
-    results.push({ id: r.id, ok: true, grnNumbers, giftNote: [giftNote(added), rackNote, skipped > 0 ? `${skipped} free gift${skipped === 1 ? '' : 's'} could not be added; add them on the draft.` : null].filter(Boolean).join(' ') || null });
+    const fileNote = await attachScanToDocs(c.env, svc, { kind: 'GR', jobId: r.id, companyId, docs: res.created.map((g) => ({ id: g.id, docNo: g.grnNumber })), createdBy: userId });
+    results.push({ id: r.id, ok: true, grnNumbers, giftNote: [giftNote(added), rackNote, fileNote, skipped > 0 ? `${skipped} free gift${skipped === 1 ? '' : 's'} could not be added; add them on the draft.` : null].filter(Boolean).join(' ') || null });
   }
   return c.json({ success: true, data: { results } });
 });

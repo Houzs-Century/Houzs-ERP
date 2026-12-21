@@ -24,6 +24,8 @@ import { balanceSheetReport, pnlReport } from '../src/scm/routes/accounting-repo
 import { receiptsPaymentsReport } from '../src/scm/routes/accounting-rp';
 import { performanceReport } from '../src/scm/routes/accounting-performance';
 import { forecastFiguresHandler } from '../src/scm/routes/accounting-forecast';
+import { clearAutoCache } from '../src/scm/lib/forecast-auto';
+import { ORDERS_WITH_PAID } from '../src/scm/routes/accounting-cashflow-forecast';
 
 const CO = 2;
 const TODAY = '2026-09-21';
@@ -199,6 +201,27 @@ describe('a purchase line split by supplier', () => {
     const fig = await json<{ months: Array<{ totals: { costOfSalesSen: number; grossProfitSen: number; netProfitSen: number } }> }>(await app.request('/accounting/forecast/figures?from=2026-11&to=2026-11'));
     expect(fig.months[0]!.totals).toMatchObject({ costOfSalesSen: nov.forecast!.costOfSalesSen, grossProfitSen: nov.forecast!.grossProfitSen, netProfitSen: nov.forecast!.netProfitSen });
     /* September carries no supplier figure: its 60% stands, as before. */
+    expect(r.payload.periods[1]!.forecast).toMatchObject({ costOfSalesSen: 72_000 });
+  });
+});
+
+/* A figure typed on a department's page of the Forecast P&L (owner 2026-12-21) counts in the company's month here as on
+   the Forecast P&L's own door. Made-up figures. */
+describe('a forecast figure typed for one department', () => {
+  test("November's salary and sales are the departments added up, the figures door's own numbers; September's stand", async () => {
+    const departments = { '900-S001': { ga: { amtSen: 30_000 } }, '500-0003': { ga: { amtSen: 50_000 } } };
+    const rows = FORECAST.map((r) => (r.month === '2026-11' ? { ...r, lines: { ...(r.lines as object), '900-S001': { amtSen: 20_000 } }, departments } : r));
+    clearAutoCache();
+    const { sb, app } = harness(undefined, { acc_forecast_pnl: rows, acc_department_settings: [{ company_id: CO, plan: { departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom' } } }] });
+    app.get('/accounting/forecast/figures', forecastFiguresHandler as never);
+    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 2, from: null, to: null }, TODAY, null, null);
+    if (!r.ok) throw new Error(r.reason);
+    const nov = r.payload.periods[3]!.forecast!;
+    /* 1,500.00 typed on All, the Showroom's, and G&A's 500.00; the purchases at 60% of both; the salary 200.00 and G&A's 300.00. */
+    expect(nov).toMatchObject({ salesSen: 200_000, costOfSalesSen: 120_000, grossProfitSen: 80_000, expensesSen: 50_000, netProfitSen: 30_000 });
+    const fig = await json<{ months: Array<{ salesSen: number; totals: Record<string, number> }> }>(await app.request('/accounting/forecast/figures?from=2026-11&to=2026-11'));
+    expect(fig.months[0]!.salesSen).toBe(nov.salesSen);
+    expect(fig.months[0]!.totals).toMatchObject({ costOfSalesSen: nov.costOfSalesSen, expensesSen: nov.expensesSen, netProfitSen: nov.netProfitSen });
     expect(r.payload.periods[1]!.forecast).toMatchObject({ costOfSalesSen: 72_000 });
   });
 });
@@ -394,10 +417,12 @@ describe('buildDashboard — reads', () => {
     const count = (table: string) => reads.filter((n) => n === table).length;
     /* Each count is the window's own read plus, when the periods reach the
        current month, the Forecast Balance Sheet's (step 7 of the forecast
-       port), built once for the whole answer: its open orders, its grid, the
+       port), built once for the whole answer: its open orders (from the Sales
+       Orders list's own relation since owner 2026-12-18), its grid, the
        start sheet's stock settings, and its ledger reads (the start sheet,
        the supplier aging then and now, the trade-finance facility). */
-    expect(count('mfg_sales_orders')).toBe(1 + 1);
+    expect(count('mfg_sales_orders')).toBe(1);
+    expect(count(ORDERS_WITH_PAID)).toBe(1);
     expect(count('mfg_sales_order_items')).toBe(1);
     /* The Performance P&L's rate and the books' opening (acc/books-opening.ts), then the forecast's start sheet. */
     expect(count('acc_company_settings')).toBe(2 + 1);

@@ -118,3 +118,19 @@ test("the Forecast's months read the same fairs: every fair of the range with it
   ]);
   expect(idsRead()).toEqual([1, 2, 3, 4, 5, 6, 7, 9]);
 });
+
+test("each fair on its own, in the order they start: whose figure each line is, a month's fairs adding up to the month", async () => {
+  const got = await fairForecastByMonth(env, 1, '2026-08', '2027-01', TODAY);
+  if (!got.ok) throw new Error(got.reason);
+  expect(got.fairs.map((f) => [f.id, f.start, f.month, f.lines.setup])).toEqual([
+    [7, '2026-08-08', '2026-08', { sen: 999_900, source: 'actual' }], [1, '2026-09-05', '2026-09', { sen: 100_000, source: 'actual' }],
+    [2, '2026-10-30', '2026-10', { sen: 200_050, source: 'actual' }], [9, '2026-11-07', '2026-11', undefined],
+    [3, '2026-12-18', '2026-12', { sen: 300_000, source: 'forecast' }], [4, '2026-12-25', '2026-12', { sen: 100_000, source: 'last_event' }],
+    [5, '2027-01-08', '2027-01', { sen: 200_050, source: 'last_event' }], [6, '2027-01-15', '2027-01', { sen: 70_000, source: 'actual' }],
+  ]);
+  for (const m of got.months) {
+    for (const key of Object.keys(m.amounts) as Array<keyof typeof m.amounts>) {
+      expect(got.fairs.filter((f) => f.month === m.month).reduce((s, f) => s + (f.lines[key]?.sen ?? 0), 0), `${m.month} ${key}`).toBe(m.amounts[key]);
+    }
+  }
+});

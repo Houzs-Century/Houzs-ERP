@@ -25,7 +25,7 @@
 // reference, and a loud refusal for a file it cannot read.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCheck, Download, Undo2, Upload } from 'lucide-react';
 import {
@@ -38,7 +38,7 @@ import {
 } from './settlement-queries';
 import { bankFollowsText } from './bank-follows';
 import { lineFeeSen, lineNetSen } from './settlement-line-money';
-import { SoldByButtons, SoldByTag, soldByNoteOf } from './SoldByOtherCompany';
+import { SoldByAnyone, SoldByAsk, SoldByButtons, SoldByDone, SoldByTag, isSoldByOther, soldByNoteOf } from './SoldByOtherCompany';
 import { DataTable, type Column } from '../../components/DataTable';
 import { HeaderExportMenu } from '../../components/DataTableExportItems';
 import { writeLineExportFile, type TablePdfView } from '../../components/dataTableLineExport';
@@ -212,6 +212,7 @@ const ReconcileTab = ({ acq = null, landing = null, onLandingDone }: {
   const [showDone, setShowDone] = useState(false);
   const readBatches = useReadSettlementBatches();
   const [exportNote, setExportNote] = useState<ExportNote | null>(null);
+  const [soldBy, setSoldBy] = useState<string | null>(null);
   /* Ticks on the card payments not reported yet: one checked to be the previous system's is
      marked so and leaves every list (owner 2026-11-11: 之前record，我哪里都不会take-in). */
   const cardTicks = usePaymentTicks((watchlist.data?.recordedNotArrived ?? []).map((p) => `${p.source}:${p.id}`));
@@ -304,7 +305,8 @@ const ReconcileTab = ({ acq = null, landing = null, onLandingDone }: {
             not a transaction (owner: 显示 transaction detail 和 sales order
             detail, 而不是 document 罢了). */}
         {exportNote?.list === 'reports' && <ExportStatus note={exportNote} />}
-        {open.length > 0 && <LinesTable batches={open} openOnly onOpen={setBatchId} onExport={exportReports} />}
+        {soldBy && <SoldByDone text={soldBy} />}
+        {open.length > 0 && <LinesTable batches={open} openOnly onOpen={setBatchId} onSoldBy={setSoldBy} onExport={exportReports} />}
         {cleared.length > 0 && (
           <div style={softText}>
             {cleared.length} report{cleared.length === 1 ? '' : 's'} fully reconciled —{' '}
@@ -518,6 +520,7 @@ const UploadSummary = ({ batchIds, refusals, leftOut, onOpen, onDone }: {
   const batches = useSettlementBatches();
   const bulk = useConfirmAcross();
   const [showPosted, setShowPosted] = useState(false);
+  const [soldBy, setSoldBy] = useState<string | null>(null);
 
   const mine = (batches.data?.batches ?? []).filter((b) => batchIds.includes(b.id));
   const sum = (pick: (b: SettlementBatch) => number) => mine.reduce((s, b) => s + pick(b), 0);
@@ -570,7 +573,8 @@ const UploadSummary = ({ batchIds, refusals, leftOut, onOpen, onDone }: {
           </button>
         </div>
       )}
-      {allDone && showPosted && <LinesTable batches={mine} onOpen={onOpen} />}
+      {allDone && showPosted && <LinesTable batches={mine} onOpen={onOpen} onSoldBy={setSoldBy} />}
+      {soldBy && <SoldByDone text={soldBy} />}
 
       {refusals.map((r) => (
         <div key={r.name} style={{ fontSize: 'var(--fs-13)', color: danger, display: 'flex', gap: 6 }}>
@@ -598,7 +602,7 @@ const UploadSummary = ({ batchIds, refusals, leftOut, onOpen, onDone }: {
           Straight after an upload nothing is confirmed yet, so this is still
           every line the files contained; confirm them and they empty out of
           here and into the panel's next screen. */}
-      {!allDone && <LinesTable batches={mine} onOpen={onOpen} openOnly />}
+      {!allDone && <LinesTable batches={mine} onOpen={onOpen} onSoldBy={setSoldBy} openOnly />}
     </div>
   );
 };
@@ -633,8 +637,8 @@ const FeeCell = ({ row, chargeWord }: { row: SettlementRow; chargeWord: string }
   </td>
 );
 
-const LinesTable = ({ batches, onOpen, openOnly, onExport }: {
-  batches: SettlementBatch[]; onOpen: (id: number) => void; openOnly?: boolean;
+const LinesTable = ({ batches, onOpen, onSoldBy, openOnly, onExport }: {
+  batches: SettlementBatch[]; onOpen: (id: number) => void; onSoldBy: (said: string) => void; openOnly?: boolean;
   onExport?: (how: 'excel' | 'pdf') => void;
 }) => {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
@@ -676,7 +680,7 @@ const LinesTable = ({ batches, onOpen, openOnly, onExport }: {
         <th className={grid.num}>Amount</th>
       </tr>
     </thead>
-    {batches.map((b) => <BatchRows key={b.id} batch={b} onOpen={onOpen} openOnly={openOnly} />)}
+    {batches.map((b) => <BatchRows key={b.id} batch={b} onOpen={onOpen} onSoldBy={onSoldBy} openOnly={openOnly} />)}
   </table>
   {menuAt && onExport && (
     <HeaderExportMenu at={menuAt} onClose={() => setMenuAt(null)} onExcel={() => onExport('excel')} onPdf={() => onExport('pdf')} />
@@ -685,12 +689,14 @@ const LinesTable = ({ batches, onOpen, openOnly, onExport }: {
   );
 };
 
-const BatchRows = ({ batch, onOpen, openOnly }: {
-  batch: SettlementBatch; onOpen: (id: number) => void; openOnly?: boolean;
+const BatchRows = ({ batch, onOpen, onSoldBy, openOnly }: {
+  batch: SettlementBatch; onOpen: (id: number) => void; onSoldBy: (said: string) => void; openOnly?: boolean;
 }) => {
   const q = useSettlementBatchRow(batch.id);
   const all = q.data?.rows ?? [];
   const rows = openOnly ? all.filter(isOpenLine) : all;
+  const [askedRowId, setAskedRowId] = useState<number | null>(null);
+  const questionOpen = rows.some((r) => r.id === askedRowId && canAskWhose(r));
 
   const reportCell = (span: number) => (
     <td className={grid.report} rowSpan={span}>
@@ -732,8 +738,9 @@ const BatchRows = ({ batch, onOpen, openOnly }: {
         );
 
         return (
-          <tr key={r.id}>
-            {i === 0 && reportCell(rows.length)}
+          <Fragment key={r.id}>
+          <tr>
+            {i === 0 && reportCell(rows.length + (questionOpen ? 1 : 0))}
             <td>
               <div>{r.txn_date}</div>
               <div className={grid.sub}>line {r.line_no}</div>
@@ -744,8 +751,8 @@ const BatchRows = ({ batch, onOpen, openOnly }: {
             <td className={grid.num}>{fmt(lineNetSen(r))}</td>
 
             <td className={grid.seam}>
-              {r.sold_by_company_id != null
-                ? <SoldByTag companyId={r.sold_by_company_id} />
+              {isSoldByOther(r)
+                ? <SoldByTag row={r} />
                 : orders.length === 0
                   ? <span className={grid.sub}>{r.candidates.length > 0 ? `${r.candidates.length} possible` : '—'}</span>
                   : stack((o) => <DocLink source={o.source} docNo={o.docNo} bold />)}
@@ -767,15 +774,24 @@ const BatchRows = ({ batch, onOpen, openOnly }: {
                     <span className={status === 'matched' ? grid.good : status === 'none' ? grid.bad : undefined}>{statusWordsOf(r)}</span>
                     {status === 'matched' && <NotThis rowId={r.id} />}
                     {status === 'guess' && <NotThis rowId={r.id} guessed={(r.suggested ?? []).map(key)} />}
+                    {canAskWhose(r) && <SoldByAsk row={r} open={askedRowId === r.id} onToggle={() => setAskedRowId(askedRowId === r.id ? null : r.id)} />}
                   </span>
                 )}
             </td>
           </tr>
+          {questionOpen && askedRowId === r.id && (
+            <tr>
+              <td colSpan={13}><SoldByAnyone row={r} onBooked={onSoldBy} onCancel={() => setAskedRowId(null)} /></td>
+            </tr>
+          )}
+          </Fragment>
         );
       })}
     </tbody>
   );
 };
+
+const canAskWhose = (r: SettlementRow): boolean => lineTab(r) === 'no-sale';
 
 /** A line already answered. One the bank side closed (owner 2026-12-15) is taken
     back there, with its match: Undo here alone would only see it close again. */
@@ -871,6 +887,7 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
   const payouts = usePayouts();
   useReturnScroll(q.data != null);
   const confirmAll = useConfirmMatched();
+  const [soldBy, setSoldBy] = useState<string | null>(null);
 
   const rows = useMemo(() => q.data?.rows ?? [], [q.data]);
   const batch = q.data?.batch ?? null;
@@ -964,6 +981,8 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
         </div>
       )}
 
+      {soldBy && <SoldByDone text={soldBy} />}
+
       {refreshed.length > 0 && (
         <div style={panel('good')} data-testid="refreshed-links">
           <b>{refreshed.length} link{refreshed.length === 1 ? '' : 's'} refreshed to the payment's current amount</b>
@@ -1007,9 +1026,9 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
                 <FeeCell row={r} chargeWord={batch ? chargeLabel(batch) : 'Statement charge'} />
                 <td className={grid.num}>{fmt(lineNetSen(r))}</td>
                 <td className={grid.seam}>
-                  {r.sold_by_company_id != null && (
+                  {isSoldByOther(r) && (
                     <div>
-                      <b><SoldByTag companyId={r.sold_by_company_id} /></b>
+                      <b><SoldByTag row={r} /></b>
                       {soldByNoteOf(r.notes) && <span className={grid.sub}> · {soldByNoteOf(r.notes)}</span>}
                     </div>
                   )}
@@ -1056,7 +1075,7 @@ const BatchView = ({ batchId, onBack }: { batchId: number; onBack: () => void })
       )}
       {needChoice.map((r) => (
         <SettlementLine key={r.id} row={r} chargeWord={batch ? chargeLabel(batch) : 'Statement charge'} reportMerchant={batch?.acquirer_code ?? 'this merchant'}
-          others={openRows.filter((o) => o.id !== r.id && o.linked.length === 0)} />
+          others={openRows.filter((o) => o.id !== r.id && o.linked.length === 0)} onSoldBy={setSoldBy} />
       ))}
     </section>
   );
@@ -1085,7 +1104,7 @@ const HandOff = ({ batch, toConfirm, toDecide }: { batch: SettlementBatch; toCon
     if (batch.qr_bank == null) return null;
     return (
       <div style={{ ...panel('plain'), display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
-        <b>Every QR line is linked to its sale. The bank&rsquo;s QR credit is matched to those sales on the bank statement.</b>
+        <b>Every QR line is answered. The bank&rsquo;s QR credit is matched to them on the bank statement.</b>
         <Link to="/scm/bank-recon" style={{ ...btn(true), textDecoration: 'none' }}>
           Match the bank statement <ArrowRight {...ICON} />
         </Link>
@@ -1189,11 +1208,12 @@ const FindTheSale = ({ rowId, grossSen, picked, shown, onToggle, qr = false }: {
   );
 };
 
-const SettlementLine = ({ row, others = [], chargeWord, reportMerchant }: {
+const SettlementLine = ({ row, others = [], chargeWord, reportMerchant, onSoldBy }: {
   row: SettlementRow;
   others?: SettlementRow[];
   chargeWord: string;
   reportMerchant: string;
+  onSoldBy: (said: string) => void;
 }) => {
   const confirm = useConfirmSettlementRow();
   const confirmGroup = useConfirmSettlementGroup();
@@ -1290,7 +1310,7 @@ const SettlementLine = ({ row, others = [], chargeWord, reportMerchant }: {
         <div style={{ fontSize: 'var(--fs-13)', color: good }}>
           Posted as <span className={styles.codeChip}>{row.posted_je_no}</span>
           {row.linked.length > 0 && <> — <LinkedDocs links={row.linked} /></>}
-          {row.sold_by_company_id != null && <> — <SoldByTag companyId={row.sold_by_company_id} /></>}
+          {isSoldByOther(row) && <> — <SoldByTag row={row} /></>}
         </div>
       )}
 
@@ -1391,7 +1411,7 @@ const SettlementLine = ({ row, others = [], chargeWord, reportMerchant }: {
             <button type="button" style={btn()} onClick={() => ignore.mutate({ rowId: row.id, restore: row.bucket === 'IGNORED' })}>
               {row.bucket === 'IGNORED' ? 'Put back' : 'Set aside'}
             </button>
-            <SoldByButtons row={row} />
+            <SoldByButtons row={row} onBooked={onSoldBy} />
           </div>
         </div>
       )}
@@ -1412,7 +1432,7 @@ const SettlementLine = ({ row, others = [], chargeWord, reportMerchant }: {
           <button type="button" style={btn()} onClick={() => ignore.mutate({ rowId: row.id, restore: row.bucket === 'IGNORED' })}>
             {row.bucket === 'IGNORED' ? 'Put back' : 'Set aside'}
           </button>
-          <SoldByButtons row={row} />
+          <SoldByButtons row={row} onBooked={onSoldBy} />
         </div>
       )}
 

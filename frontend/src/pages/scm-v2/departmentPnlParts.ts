@@ -1,8 +1,10 @@
 
 import { monthEnd } from '../../lib/dateRangePresets';
-import type { BoothSetup, ChargeRates, DeptBasis } from '../../vendor/scm/lib/department-queries';
+import type { BoothSetup, ChargeRates, DeptBasis, DeptBlock } from '../../vendor/scm/lib/department-queries';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
+import type { GridRow } from './reports/FinanceGrid';
 import { BOOTH_ESTIMATE_META, ESTIMATE_META } from './reports/pnlEstimates';
+import type { ReportTile } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
 
 export type Mode = 'single' | 'months';
@@ -26,6 +28,47 @@ export const BASIS_WORDS: Record<DeptBasis, { name: string; sales: string }> = {
   performance: { name: 'Performance', sales: 'sales orders by SO date' },
   actual: { name: 'Actual', sales: 'sales invoices, as booked' },
 };
+
+/** What a department's page calls its blocks and their totals. */
+export const departmentBlockWords = (name: string): Record<DeptBlock, { label: string; totalLabel: string }> => ({
+  tradingIncome: { label: 'SALES', totalLabel: 'Total sales' },
+  costOfSales: { label: 'COST OF SALES', totalLabel: 'Total cost of sales' },
+  otherIncome: { label: 'OTHER INCOME', totalLabel: 'Total other income' },
+  expenses: { label: `${name.toUpperCase()} EXPENSES`, totalLabel: `Total ${name} expenses` },
+  taxation: { label: 'TAXATION', totalLabel: 'Total taxation' },
+});
+export const CHARGES_WORDS = { label: 'CHARGES BETWEEN DEPARTMENTS', totalLabel: 'Total charges between departments' } as const;
+
+/** A department's page in the order it is read: one the others pay has the charges between departments first, as the income
+    they are (owner 2026-12-07: 「应该是income - 那些expense」; 2026-12-21, the forecast: 「G&A income不是应该在上面吗」), the one
+    that pays them has them under its expenses. A block with nothing in it is left out. */
+export function departmentRows(at: Record<DeptBlock, GridRow> & { gross: GridRow | null; between: GridRow; net: GridRow; paidByOthers: boolean }): GridRow[] {
+  return [
+    at.tradingIncome, at.costOfSales, at.gross, at.paidByOthers ? at.between : null, at.otherIncome, at.expenses, at.paidByOthers ? null : at.between, at.taxation, at.net,
+  ].filter((r): r is GridRow => r !== null && (!r.kids || r.kids.length > 0));
+}
+
+/** A department's figures over its page: its own sales and gross profit where it sells, else the sales its charges are worked
+    on and its expenses; the charges, on the side its page has them; its profit. */
+export function departmentTiles(at: {
+  name: string; hasSales: boolean; paidByOthers: boolean; salesSub: string; baseSub: string;
+  salesSen: number; grossSen: number; baseSen: number; expensesSen: number; betweenSen: number; netSen: number;
+}): ReportTile[] {
+  const of = at.hasSales ? { sen: at.salesSen, word: 'sales' } : { sen: at.baseSen, word: 'sales excluding service' };
+  const charges: ReportTile = {
+    key: 'between', label: 'Charges between departments', value: whole(at.betweenSen), sub: at.betweenSen < 0 ? 'paid to the other departments' : 'paid to it by the others',
+  };
+  return [
+    ...(at.hasSales ? [
+      { key: 'sales', label: 'Sales', value: whole(at.salesSen), sub: at.salesSub },
+      { key: 'gross', label: 'Gross profit', value: whole(at.grossSen), sub: `${pctText(at.grossSen, at.salesSen)} of sales` },
+    ] : [{ key: 'base', label: 'Sales excluding service', value: whole(at.baseSen), sub: at.baseSub }]),
+    ...(at.paidByOthers ? [charges] : []),
+    ...(at.hasSales ? [] : [{ key: 'expenses', label: `${at.name} expenses`, value: whole(at.expensesSen), sub: `${pctText(at.expensesSen, at.baseSen)} of sales excluding service` }]),
+    ...(at.paidByOthers ? [] : [charges]),
+    { key: 'net', label: `${at.name} profit`, value: whole(at.netSen), tone: at.netSen < 0 ? 'late' : 'good', sub: `${pctText(at.netSen, of.sen)} of ${of.word}` },
+  ];
+}
 
 /** The months as their columns stand: the newest leftmost, as the company P&L shows them (owner 2026-12-07). */
 export const newestFirst = (months: readonly string[]): string[] => [...months].sort((a, b) => b.localeCompare(a));

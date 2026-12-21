@@ -31,8 +31,15 @@ export type PayRulesConfig = {
   lateBlockMin: number;
   otBlockMin: number;
   rateHoursPerDay: number;
+  sundayOtTier1Hours: number;
+  sundayOtTier1Multiplier: number;
+  sundayOtTier2Hours: number;
+  sundayOtTier2Multiplier: number;
   sundayOtMultiplier: number;
+  holidayOtTier1Hours: number;
+  holidayOtTier1Multiplier: number;
   holidayOtMultiplier: number;
+  restDayOtNeedsApproval: boolean;
   absenceGraceWorkingDays: number;
   variablePayCutoffDay: number;
   brokenPunchCreditsFullDay: boolean;
@@ -63,8 +70,15 @@ export const DEFAULT_PAY_RULES: PayRulesConfig = {
   lateBlockMin: 1,
   otBlockMin: 15,
   rateHoursPerDay: 10,
+  sundayOtTier1Hours: 4,
+  sundayOtTier1Multiplier: 1,
+  sundayOtTier2Hours: 8,
+  sundayOtTier2Multiplier: 1.5,
   sundayOtMultiplier: 2,
+  holidayOtTier1Hours: 8,
+  holidayOtTier1Multiplier: 2,
   holidayOtMultiplier: 3,
+  restDayOtNeedsApproval: true,
   absenceGraceWorkingDays: 2,
   variablePayCutoffDay: 22,
   brokenPunchCreditsFullDay: true,
@@ -77,13 +91,16 @@ export const DEFAULT_PAY_RULES: PayRulesConfig = {
 };
 
 /** Coerce a half-trusted stored object onto the defaults, field by field, so
- *  an older version keeps working after a knob is added. */
+ *  an older version keeps working after a knob is added. A version saved before
+ *  the rest-day bands existed keeps its old meaning (owner 2026-12-19): no bands,
+ *  so every Sunday / holiday hour is at the flat multiplier, with no approval. */
 export function normalizePayRules(raw: unknown): PayRulesConfig {
   const r = (raw ?? {}) as Record<string, unknown>;
   const num = (k: keyof PayRulesConfig): number => {
     const v = Number(r[k]);
     return r[k] !== null && r[k] !== "" && Number.isFinite(v) && v >= 0 ? v : (DEFAULT_PAY_RULES[k] as number);
   };
+  const band = (k: keyof PayRulesConfig): number => (k in r ? num(k) : 0);
   const dayMode: DayRateDivisorMode =
     r.dayRateDivisorMode === "calendarDays" || r.dayRateDivisorMode === "workingDays" ? r.dayRateDivisorMode : "fixed26";
   const hourMode: HourRateDivisorMode =
@@ -98,8 +115,15 @@ export function normalizePayRules(raw: unknown): PayRulesConfig {
     lateBlockMin: Math.max(1, num("lateBlockMin")),
     otBlockMin: Math.max(1, num("otBlockMin")),
     rateHoursPerDay: Math.max(1, num("rateHoursPerDay")),
+    sundayOtTier1Hours: band("sundayOtTier1Hours"),
+    sundayOtTier1Multiplier: num("sundayOtTier1Multiplier"),
+    sundayOtTier2Hours: band("sundayOtTier2Hours"),
+    sundayOtTier2Multiplier: num("sundayOtTier2Multiplier"),
     sundayOtMultiplier: num("sundayOtMultiplier"),
+    holidayOtTier1Hours: band("holidayOtTier1Hours"),
+    holidayOtTier1Multiplier: num("holidayOtTier1Multiplier"),
     holidayOtMultiplier: num("holidayOtMultiplier"),
+    restDayOtNeedsApproval: r.restDayOtNeedsApproval === true,
     absenceGraceWorkingDays: num("absenceGraceWorkingDays"),
     variablePayCutoffDay: Math.floor(num("variablePayCutoffDay")),
     brokenPunchCreditsFullDay: r.brokenPunchCreditsFullDay !== false,
@@ -120,6 +144,42 @@ export function payRulesProblem(rules: PayRulesConfig): string | null {
   if (rules.epfEmployeePct > 100 || rules.epfEmployerPct > 100) return "EPF is a percentage: 0 to 100.";
   if (!Number.isInteger(rules.variablePayCutoffDay) || rules.variablePayCutoffDay > 27) return "Pay cycle cut-off day must be 0 (calendar month) or a day from 1 to 27.";
   return null;
+}
+
+export type RestDayOtRules = Pick<
+  PayRulesConfig,
+  | "sundayOtTier1Hours"
+  | "sundayOtTier1Multiplier"
+  | "sundayOtTier2Hours"
+  | "sundayOtTier2Multiplier"
+  | "sundayOtMultiplier"
+  | "holidayOtTier1Hours"
+  | "holidayOtTier1Multiplier"
+  | "holidayOtMultiplier"
+>;
+
+/** A Sunday's or public holiday's overtime in hour-rate units: each hour at the
+ *  multiplier of the band it falls in, past the last band at the flat multiplier
+ *  (owner 2026-12-19: Sunday first 4h x1.0, 4 to 8h x1.5, past 8h x2.0; holiday
+ *  first 8h x2.0, past 8h x3.0). A band of 0 hours is unused. */
+export function restDayOtUnits(hours: number, kind: "SUNDAY" | "HOLIDAY", cfg: RestDayOtRules): number {
+  const bands =
+    kind === "SUNDAY"
+      ? [
+          { upTo: cfg.sundayOtTier1Hours, x: cfg.sundayOtTier1Multiplier },
+          { upTo: cfg.sundayOtTier2Hours, x: cfg.sundayOtTier2Multiplier },
+        ]
+      : [{ upTo: cfg.holidayOtTier1Hours, x: cfg.holidayOtTier1Multiplier }];
+  const top = kind === "SUNDAY" ? cfg.sundayOtMultiplier : cfg.holidayOtMultiplier;
+  let units = 0;
+  let from = 0;
+  for (const b of bands) {
+    if (b.upTo <= from) continue;
+    units += Math.max(0, Math.min(hours, b.upTo) - from) * b.x;
+    from = b.upTo;
+    if (hours <= from) return units;
+  }
+  return units + Math.max(0, hours - from) * top;
 }
 
 /** The rules in force on dateYmd (YYYY-MM-DD). Versions may arrive unsorted. */

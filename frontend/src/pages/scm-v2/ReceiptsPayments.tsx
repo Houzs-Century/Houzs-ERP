@@ -130,6 +130,7 @@ const forecastFrom = (e: DrillEntry, month: (ym: string) => string): string => {
   if (e.sourceType === 'FORECAST_ORDER') return `Order ${doc}`;
   if (e.sourceType === 'FORECAST_BILL') return `Bill ${doc}`;
   if (e.sourceType === 'FORECAST_TF') return 'Trade finance';
+  if (e.sourceType === 'FORECAST_BOOKS') return `Payroll ${month(doc)} (books)`;
   return `Forecast P&L ${month(doc)}`;
 };
 const FORECAST_DRILL_COLUMNS: Column<DrillEntry>[] = [

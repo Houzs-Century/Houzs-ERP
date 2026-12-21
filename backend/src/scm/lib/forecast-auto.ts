@@ -62,7 +62,8 @@ const kept = new Map<string, { at: number; got: Promise<{ ok: boolean }> }>();
 /** For the tests. */
 export const clearAutoCache = (): void => { kept.clear(); };
 
-function keptFor<T extends { ok: boolean }>(key: string, read: () => Promise<T>): Promise<T> {
+/** A read kept a minute under its key; a failed one is not kept. */
+export function keptFor<T extends { ok: boolean }>(key: string, read: () => Promise<T>): Promise<T> {
   const hit = kept.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.got as Promise<T>;
   const got = read().then((r) => {

@@ -1,7 +1,12 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
+import { getActiveCompanySnapshot, subscribeActiveCompany } from "../../lib/activeCompany";
 import { createAddress, patchAddress } from "./mail-actions";
+
+function useActiveCompanyId(): number | null {
+  return useSyncExternalStore(subscribeActiveCompany, getActiveCompanySnapshot, getActiveCompanySnapshot);
+}
 
 export type UnassignedMailbox = {
   address: string;
@@ -53,7 +58,8 @@ export function mailErrorText(e: unknown, fallback: string): string {
 
 /** The mailboxes holding unreachable mail. Only a mail admin may ask. */
 export function useUnassignedSummary(enabled: boolean) {
-  return useQuery<UnassignedSummary>(UNASSIGNED_KEY, () => api.get(UNASSIGNED_KEY), [], { enabled });
+  const company = useActiveCompanyId();
+  return useQuery<UnassignedSummary>(UNASSIGNED_KEY, () => api.get(UNASSIGNED_KEY), [company], { enabled });
 }
 
 /** The Unassigned folder: the summary, the thread list for the picked mailbox, and the two fixes. */
@@ -63,13 +69,14 @@ export function useUnassignedMail(q: string) {
   const [size, setSize] = useState(PAGE);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const company = useActiveCompanyId();
   const url = useMemo(() => {
     const p = new URLSearchParams({ pageSize: String(size) });
     if (mailbox != null) p.set("mailbox", mailbox);
     if (q.trim()) p.set("q", q.trim());
     return `${THREADS_KEY}?${p.toString()}`;
   }, [mailbox, q, size]);
-  const list = useQuery<ThreadPage>(THREADS_KEY, () => api.get(url), [url], { keepPreviousData: true });
+  const list = useQuery<ThreadPage>(THREADS_KEY, () => api.get(url), [url, company], { keepPreviousData: true });
 
   function pick(address: string | null) {
     setMailbox(address);

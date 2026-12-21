@@ -8,7 +8,10 @@
 //     asks nobody to choose;
 //   • Undo is on Bank Recon: it opens the line again, and Merchant Recon's own
 //     Undo and Put back are refused with where to go;
-//   • a closing that fails never fails the match it rides on.
+//   • a closing that fails never fails the match it rides on;
+//   • a line booked as another company's money (owner 2026-12-21) lets the credit
+//     match itself to its journal, alone or beside the report's own sales, and
+//     that match holds it until it is undone.
 // Which line and which credit is acc/qr-lines-follow-bank's rule, with its tests.
 
 import { Hono } from 'hono';
@@ -16,6 +19,7 @@ import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { bankLineMatch, bankLineUndo, bankLinesMatchGroup, bankStatementAutoMatch, bankUpload } from '../src/scm/routes/accounting-bank';
 import { settlementBatchDetail, settlementConfirmRow, settlementIgnoreRow, settlementRowUnconfirm, settlementUpload } from '../src/scm/routes/accounting-settlement';
+import { settlementRowSoldBy } from '../src/scm/routes/accounting-settlement-sold-by';
 
 const CO = 2;
 
@@ -34,7 +38,11 @@ const gl = (jeNo: string, type: string, doc: string, sen: number, party: string 
 function harness(missing: Record<string, string[]> = {}) {
   const sb = fakeSb(
     {
-      accounts: [], acc_account_roles: [], acc_company_acquirers: [],
+      accounts: ([['310-0020', null], ['350-0000', null], ['350-0010', '350-0000'], ['350-0110', '350-0000']] as const)
+        .map(([account_code, parent_code]) => ({ company_id: CO, account_code, parent_code, account_name: `NAME OF ${account_code}`, is_active: true })),
+      companies: [{ id: 1, code: 'HOUZS', name: 'Houzs Century' }],
+      acc_company_links: [{ company_id: CO, other_company_id: 1, account_code: '350-0110' }],
+      acc_account_roles: [], acc_company_acquirers: [],
       acc_acquirer_config: [HLB],
       acc_acquirers: [{ ...HLB, company_id: CO, transit_account_code: '326-0040', fee_account_code: '900-T009', bank_account_code: '310-0020' }],
       acc_bank_statement_config: [{
@@ -70,6 +78,14 @@ function harness(missing: Record<string, string[]> = {}) {
     ],
     ['acc_bank_statements', 'acc_bank_statement_lines', 'acc_bank_statement_matches', 'acc_settlement_batches', 'acc_settlement_rows', 'acc_settlement_matches', 'acc_settlement_receipts'],
   );
+  /* The ledger view also reads what a test books: the journal of a line given to another company. */
+  const seeded = sb.tables.v_gl_entries!;
+  Object.defineProperty(sb.tables, 'v_gl_entries', { get: () => [
+    ...seeded,
+    ...sb.tables.journal_entries!.filter((e) => String(e.source_type).startsWith('SETTLEFOR')).flatMap((e) => sb.tables.journal_entry_lines!
+      .filter((l) => l.journal_entry_id === e.id)
+      .map((l) => ({ ...gl(String(e.je_no), String(e.source_type), String(e.source_doc_no), 0, null), ...l, entry_date: e.entry_date, reversed: e.reversed, reversed_by_je: e.reversed_by_je }))),
+  ] });
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('supabase' as never, sb as never);
@@ -88,6 +104,7 @@ function harness(missing: Record<string, string[]> = {}) {
   app.get('/settlement/batches/:id', settlementBatchDetail as never);
   app.post('/settlement/rows/:id/confirm', settlementConfirmRow as never);
   app.post('/settlement/rows/:id/unconfirm', settlementRowUnconfirm as never);
+  app.post('/settlement/rows/:id/sold-by', settlementRowSoldBy as never);
   app.post('/settlement/rows/:id/ignore', settlementIgnoreRow as never);
 
   const post = async (path: string, body: Record<string, unknown> = {}) => {
@@ -272,4 +289,73 @@ test('the merchant side first: the report waits for the bank, then both sides ar
   expect(after.rows[0]).toMatchObject({ closed_by_bank: null, linked: [expect.objectContaining({ doc_no: 'SO-a', customer_name: 'FIRST CUSTOMER' })] });
   /* Linked by a person, so it is undone here as before. */
   expect((await h.post('/settlement/rows/1/unconfirm')).status).toBe(200);
+});
+
+/* Owner 2026-12-21, two QR credits of another company: 「有没有办法我在这个merchant
+   recon 界面按就好？」 — one press on the merchant side, and the bank side follows. */
+describe("a line that is another company's money", () => {
+  const settleFor = (h: ReturnType<typeof harness>, rowId: number) =>
+    h.sb.tables.journal_entries!.find((e) => e.source_type === 'SETTLEFOR' && e.source_doc_no === `SETTLEFOR-${rowId}` && !e.reversed)!;
+  const heldBy = (h: ReturnType<typeof harness>) =>
+    h.sb.tables.acc_bank_statement_matches!.map((m) => [m.je_no, Number(m.amount_sen), m.match_reason]);
+
+  test('the only QR of its day: the credit matches its journal by itself, and holds it until that match is undone', async () => {
+    const h = harness();
+    await h.uploadReport(['300.00']);
+    await h.uploadBank({ deposit: '300.00' });
+    expect(h.sb.tables.acc_bank_statement_lines![0]).toMatchObject({ state: 'OPEN' });
+
+    const booked = await h.post('/settlement/rows/1/sold-by', { accountCode: '350-0010' });
+    expect(booked).toMatchObject({ status: 200, body: { owedSen: 30000, soldBy: 'NAME OF 350-0010', entryDate: '2026-03-05', bank: { matched: 1, left: [] } } });
+    const je = settleFor(h, 1).je_no;
+    expect(heldBy(h)).toEqual([[je, 30000, 'qr+report']]);
+    expect(h.sb.tables.acc_bank_statement_lines![0]).toMatchObject({ state: 'POSTED', posted_je_no: je });
+    const done = await h.report();
+    expect(done.batch).toMatchObject({ qr_bank: 'matched' });
+    expect(done.rows[0]).toMatchObject({ bucket: 'MATCHED', sold_by_account_code: '350-0010', posted_je_no: je, closed_by_bank: null });
+
+    expect(await h.post('/settlement/rows/1/unconfirm')).toMatchObject({ status: 409, body: { error: 'on_the_bank' } });
+    expect(settleFor(h, 1).je_no).toBe(je);
+
+    expect((await h.post(`/bank/lines/${h.lastBankLine()}/undo`)).body).toMatchObject({ status: 'undone', qrLinesReopened: 0 });
+    expect((await h.report()).batch).toMatchObject({ qr_bank: 'waiting' });
+    expect((await h.post('/settlement/rows/1/unconfirm')).status).toBe(200);
+    expect((await h.report()).rows[0]).toMatchObject({ bucket: 'NEEDS_CONFIRM', sold_by_account_code: null, confirmed_at: null });
+    expect(settleFor(h, 1)).toBeUndefined();
+  });
+
+  test('the report first: the bank file that brings the credit matches it on the way in', async () => {
+    const h = harness();
+    await h.uploadReport(['300.00']);
+    expect(await h.post('/settlement/rows/1/sold-by', { companyId: 1 })).toMatchObject({ status: 200, body: { bank: { matched: 0, left: [] } } });
+    expect((await h.report()).batch).toMatchObject({ qr_bank: 'waiting' });
+    expect(await h.uploadBank({ deposit: '300.00' })).toMatchObject({ autoMatched: 1 });
+    expect(heldBy(h)).toEqual([[settleFor(h, 1).je_no, 30000, 'qr+report']]);
+  });
+
+  test("beside this company's own sale: one credit for both waits for the last line, then matches the two entries", async () => {
+    const h = harness();
+    await h.uploadReport(['150.00', '300.00']);
+    await h.uploadBank({ deposit: '450.00' });
+    expect((await h.post('/settlement/rows/2/sold-by', { companyId: 1 })).body.bank).toEqual({ matched: 0, jeNos: [], left: [] });
+    expect(heldBy(h)).toEqual([]);
+
+    const sale = await h.post('/settlement/rows/1/confirm', { matchReason: 'manual', payments: [{ source: 'SOPAY', id: 'a', docNo: 'SO-a', amountSen: 15000 }] });
+    expect(sale).toMatchObject({ status: 200, body: { bank: { matched: 1 } } });
+    expect(heldBy(h)).toEqual([['JE-a', 15000, 'qr+report'], [settleFor(h, 2).je_no, 30000, 'qr+report']]);
+    expect((await h.report()).batch).toMatchObject({ qr_bank: 'matched' });
+  });
+
+  test("matched by hand on Bank Recon: the line still open closes with the company's own sale, never with the other's journal", async () => {
+    const h = harness();
+    await h.uploadReport(['150.00', '300.00']);
+    await h.uploadBank({ deposit: '450.00' });
+    await h.post('/settlement/rows/2/sold-by', { accountCode: '350-0010' });
+    const other = settleFor(h, 2).je_no;
+    const matched = await h.post('/bank/lines/match-group', { lineIds: [h.lastBankLine()], jeNos: ['JE-a', other] });
+    expect(matched).toMatchObject({ status: 200, body: { qrLines: { closed: 1, left: [] } } });
+    const rows = (await h.report()).rows;
+    expect(rows[0]).toMatchObject({ bucket: 'MATCHED', linked: [expect.objectContaining({ doc_no: 'SO-a' })], closed_by_bank: { booked_on: '2026-03-06' } });
+    expect(rows[1]).toMatchObject({ posted_je_no: other, linked: [], closed_by_bank: null });
+  });
 });

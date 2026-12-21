@@ -60,7 +60,7 @@ async function readState(db, lock) {
   const [line] = await db`
     SELECT id::int AS id, company_id::int AS company_id, batch_id::int AS batch_id, line_no, acquirer_code,
            txn_date::text AS txn_date, ref, gross_sen::text AS gross_sen, bucket, confirmed_at::text AS confirmed_at,
-           posted_je_no, channel, sold_by_company_id::text AS sold_by_company_id
+           posted_je_no, channel, sold_by_company_id::text AS sold_by_company_id, sold_by_account_code
       FROM scm.acc_settlement_rows
      WHERE id = ${LINE_ID} AND company_id = ${COMPANY}
      ${lock ? db`FOR UPDATE` : db``}`;

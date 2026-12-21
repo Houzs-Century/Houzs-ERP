@@ -13,7 +13,7 @@
  * (check-shared-mirrors.mjs).
  */
 import { computeAttendanceDay, type AttendanceRules } from "./hr-attendance";
-import type { PayRulesConfig } from "./hr-pay-rules";
+import { restDayOtUnits, type RestDayOtRules } from "./hr-pay-rules";
 
 /** Working days are Monday to Saturday; Sunday and public holidays are not. */
 export function isWorkingDay(ymd: string, holidays: ReadonlySet<string>): boolean {
@@ -66,10 +66,10 @@ export function dayTypedOt(
   totalHours: number,
   stdHours: number,
   weekdayMultiplier: number,
-  cfg: Pick<PayRulesConfig, "sundayOtMultiplier" | "holidayOtMultiplier">,
+  cfg: RestDayOtRules,
 ): { otHours: number; multiplier: number; kind: "SUNDAY" | "HOLIDAY" | "WEEKDAY" } {
-  if (new Date(`${ymd}T00:00:00Z`).getUTCDay() === 0) return { otHours: totalHours, multiplier: cfg.sundayOtMultiplier, kind: "SUNDAY" };
-  if (holidays.has(ymd)) return { otHours: totalHours, multiplier: cfg.holidayOtMultiplier, kind: "HOLIDAY" };
+  const restDay = new Date(`${ymd}T00:00:00Z`).getUTCDay() === 0 ? "SUNDAY" : holidays.has(ymd) ? "HOLIDAY" : null;
+  if (restDay) return { otHours: totalHours, multiplier: totalHours > 0 ? restDayOtUnits(totalHours, restDay, cfg) / totalHours : 0, kind: restDay };
   return { otHours: Math.max(0, totalHours - stdHours), multiplier: weekdayMultiplier, kind: "WEEKDAY" };
 }
 
@@ -89,7 +89,7 @@ export function dayEntryCostsSen(args: {
   entryHours: number[];
   monthWorkingDays: number;
   holidays: ReadonlySet<string>;
-  cfg: Pick<PayRulesConfig, "sundayOtMultiplier" | "holidayOtMultiplier">;
+  cfg: RestDayOtRules;
 }): { costs: number[]; otCosts: number[]; otHours: number } {
   const { employee: e, salarySen, ymd, entryHours, monthWorkingDays, holidays, cfg } = args;
   const dayHours = entryHours.reduce((s, h) => s + h, 0);
