@@ -21,7 +21,7 @@ import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import {
   FORECAST_MONTH_RE, nextMonth, typedOn,
   type DepartmentGrid, type FairForecast, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastCell, type ForecastDepartments, type ForecastGrid,
-  type ForecastTeam, type SupplierGrid, type TypedGrid, type TypedLine,
+  type ForecastTeam, type SupplierGrid, type SupplierPurchases, type TypedGrid, type TypedLine,
 } from '../../shared/forecast-pnl';
 import type { DepartmentShares } from '../../shared/forecast-departments';
 import type { LayoutItem } from './report-layout';
@@ -43,6 +43,7 @@ export type ForecastResponse = {
   accounts: ForecastAccount[];
   layout: { stored: boolean; blocks: Record<string, LayoutItem[]> };
   supplierList?: ForecastSupplier[];
+  purchases?: SupplierPurchases;
   sellsAtFairs?: boolean;
 };
 
