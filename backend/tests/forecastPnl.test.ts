@@ -85,7 +85,7 @@ describe('PUT /accounting/forecast', () => {
     const { app, sb } = harness();
     const saved = await put(app, { months: { '2026-11': NOV, '2026-10': OCT } });
     expect(saved.status, await saved.clone().text()).toBe(200);
-    expect(await saved.json()).toEqual({ ok: true, months: { '2026-10': OCT, '2026-11': NOV }, suppliers: {}, drivers: {}, autoFill: { '2026-10': true, '2026-11': true }, removed: [] });
+    expect(await saved.json()).toEqual({ ok: true, months: { '2026-10': OCT, '2026-11': NOV }, suppliers: {}, drivers: {}, autoFill: { '2026-10': true, '2026-11': true }, departments: {}, removed: [] });
     const rows = sb.tables.acc_forecast_pnl as Row[];
     expect(rows.map((r) => [r.company_id, r.month, r.updated_by])).toEqual([[CO, '2026-10', 'Chew'], [CO, '2026-11', 'Chew']]);
     expect(rows[0]!.lines).toEqual(OCT);
@@ -372,5 +372,65 @@ describe('a purchase account split by supplier', () => {
     expect((rows[0]!.lines as Record<string, unknown>)['900-T003']).toEqual({ bp: 200 });
     await put(app, { months: { '2026-10': OCT }, suppliers: {} });
     expect((sb.tables.acc_forecast_pnl as Row[])[0]!.suppliers).toEqual({});
+  });
+});
+
+/* Owner 2026-12-21 (「然后actual P&L 也要有department P&L」): a figure typed on a department's page is stored beside the
+   month's lines. How it counts is forecastActualDepartments.test.ts, over the Department P&L's books departmentPnl.test.ts. */
+describe('a figure typed for one department', () => {
+  const SETTINGS = { acc_department_settings: [{ company_id: CO, plan: { departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom' } } }], acc_logistics_settings: [] };
+  const CELLS = { '900-T003': { ga: { bp: 50 }, showroom: { amtSen: 70_000 } }, '500-0003': { showroom: { amtSen: 1 } } };
+  const row = (month: string, over: Row = {}): Row => ({ company_id: CO, month, lines: OCT, suppliers: {}, ...over });
+  const rowsOf = (sb: { tables: Record<string, Row[]> }) => sb.tables.acc_forecast_pnl!.filter((r) => r.company_id === CO).map((r) => [r.month, r.departments ?? null]);
+
+  test('stored by month, account and department, read back, another company\'s never; a row from before has none', async () => {
+    const { app, sb } = harness(undefined, [row('2026-10'), row('2026-10', { company_id: 1, departments: { '900-T003': { ga: { amtSen: 9 } } } })], [], SETTINGS);
+    const read = async () => (await (await app.request('/accounting/forecast')).json() as { departments: unknown }).departments;
+    expect(await read()).toEqual({});
+    const saved = await put(app, { months: { '2026-10': OCT, '2026-11': NOV }, departments: { '2026-10': CELLS, '2026-11': { '900-T003': {} } } });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    expect(await saved.json()).toMatchObject({ months: { '2026-10': OCT, '2026-11': NOV }, departments: { '2026-10': CELLS } });
+    expect(rowsOf(sb)).toEqual([['2026-10', CELLS], ['2026-11', {}]]);
+    expect(await read()).toEqual({ '2026-10': CELLS });
+  });
+
+  test("a page that sends none keeps each kept month's; sending them empty clears them", async () => {
+    const { app, sb } = harness(undefined, [row('2026-10', { departments: CELLS }), row('2026-11', { departments: CELLS })], [], SETTINGS);
+    expect(await (await put(app, { months: { '2026-10': NOV } })).json()).toMatchObject({ departments: { '2026-10': CELLS }, removed: ['2026-11'] });
+    expect(rowsOf(sb)).toEqual([['2026-10', CELLS]]);
+    expect(await (await put(app, { months: { '2026-10': NOV }, departments: {} })).json()).toMatchObject({ departments: {} });
+    expect(rowsOf(sb)).toEqual([['2026-10', {}]]);
+  });
+
+  test("refused by the name of its box, nothing kept: another company's department, a month off the grid, a % on a sales line, a header", async () => {
+    const { app, sb } = harness(undefined, [row('2026-10', { departments: CELLS })], [], SETTINGS);
+    const cases: Array<[unknown, string]> = [
+      [{ '2026-10': { '900-T003': { operation: { amtSen: 1 } } } }, '2026-10 900-T003 operation'],
+      [{ '2026-12': { '900-T003': { ga: { amtSen: 1 } } } }, '2026-12'],
+      [{ '2026-10': { '500-0003': { showroom: { bp: 100 } } } }, '2026-10 500-0003 showroom percent'],
+      [{ '2026-10': { '500-0000': { showroom: { amtSen: 1 } } } }, '2026-10 500-0000'],
+      [[], 'departments'],
+    ];
+    for (const [departments, cell] of cases) {
+      const res = await put(app, { months: { '2026-10': OCT }, departments });
+      expect(res.status, JSON.stringify(departments)).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'bad_cell', cell });
+    }
+    expect(rowsOf(sb)).toEqual([['2026-10', CELLS]]);
+  });
+
+  test('a department the company has since dropped keeps what is stored for it, and can be taken off', async () => {
+    const old = { '900-T003': { operation: { amtSen: 5 } } };
+    const { app, sb } = harness(undefined, [row('2026-10', { departments: old })], [], SETTINGS);
+    expect((await put(app, { months: { '2026-10': OCT }, departments: { '2026-10': { ...old, '615-0000': { ga: { amtSen: 1 } } } } })).status).toBe(200);
+    expect(rowsOf(sb)).toEqual([['2026-10', { ...old, '615-0000': { ga: { amtSen: 1 } } }]]);
+    expect((await put(app, { months: { '2026-10': OCT }, departments: { '2026-10': { '615-0000': { ga: { amtSen: 1 } } } } })).status).toBe(200);
+    expect(rowsOf(sb)).toEqual([['2026-10', { '615-0000': { ga: { amtSen: 1 } } }]]);
+  });
+
+  test('with none typed the figures door reads nothing of the departments', async () => {
+    const plain = harness(undefined, [row('2026-10')], [], {});
+    expect((await plain.app.request('/accounting/forecast/figures?from=2026-10&to=2026-10')).status).toBe(200);
+    expect(Object.keys(plain.sb.tables)).not.toContain('acc_department_settings');
   });
 });

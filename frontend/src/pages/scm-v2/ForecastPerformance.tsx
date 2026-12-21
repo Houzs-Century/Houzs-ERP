@@ -26,24 +26,24 @@
 // box is coloured, and emptied it goes back to the figure above.
 // ----------------------------------------------------------------------------
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import {
-  FAIR_LINES, LINE_ID, fairColumn, nextMonth, sortedMonths, standInCodes, typedOn,
-  type FairLineDef, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type ForecastGrid, type SupplierGrid,
+  FAIR_LINES, LINE_ID, fairColumn, nextMonth, standInCodes, typedOn,
+  type DepartmentGrid, type FairLineDef, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type ForecastGrid, type SupplierGrid,
 } from '../../vendor/shared/forecast-pnl';
 import { AMOUNT_COLUMN, type ReportSheet, type SheetRow } from '../../vendor/scm/lib/report-sheet';
 import { useForecastDepartments, useForecastFairs, useForecastTyped, useTypeForecast } from '../../vendor/scm/lib/forecast-queries';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
 import { useBooksToast } from './books/BooksToast';
-import { ReportExports, ReportHeaderActions, ReportMessage, Segmented } from './reports/reportParts';
+import { ReportExports, ReportHeaderActions, ReportMessage } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
 import type { ForecastBlock, ForecastRow } from './forecastRows';
 import {
-  ALL_DEPARTMENTS, ASK_A_NUMBER, boxText, departmentChoices, departmentMonths, pctOfSales, typingOf, viewOf,
+  ALL_DEPARTMENTS, ASK_A_NUMBER, betweenSheet, boxText, departmentChoices, departmentHint, departmentMonths, pctOfSales, typingOf, viewOf,
   type BoxKind, type MonthView, type ShownFigure,
 } from './forecastPerformanceView';
+import { ForecastBetween, ForecastDepartmentBar, ForecastFigures, useForecastDepartment } from './ForecastDepartmentParts';
 import { ForecastTypedBox, type TypeFigure } from './ForecastTypedBox';
 import type { ForecastColumns } from './forecastColumns';
 import f from './reports/Forecast.module.css';
@@ -81,7 +81,6 @@ export const standInTitle = (line: FairLineDef, standIns: FairStandIns): string 
 };
 
 const FAIRS_LABEL = 'Fairs (forecast)';
-const BETWEEN_LABEL = 'Charges between departments';
 const noteOf = (avgWindow: string | null, selling: string | null): string =>
   "Performance: the fairs' own forecasts stand in for the sales, the cost of goods and the fair costs — each fair's typed forecast, "
   + 'else the actual of the last fair with the same organiser, venue and brand — counted in the month the fair starts, as Project Overview counts them. '
@@ -90,7 +89,8 @@ const noteOf = (avgWindow: string | null, selling: string | null): string =>
   + "The accounts a fairs' line stands in for are left out (hover a fairs' line to see them). The fairs' transport fee is no line: "
   + "delivery is Operation's and Logistics' own cost, in their averages. "
   + `By department: the fairs' lines are ${selling ?? 'the selling department'}'s, their setup and dismantle transport Setup & dismantle's; `
-  + "a keyed line is split as its account's average is; the departments charge each other their rates of the fairs' sales excluding service. "
+  + "a keyed line is split as its account's average is, and what is keyed on Actual for one department is that department's; "
+  + "the departments charge each other their rates of the fairs' sales excluding service. "
   + 'A figure typed here, in RM or as a % of the month\'s sales, stands in place of all that for its department; typed on All departments it is shared out by '
   + "the line's averages; its box emptied, the system's figure is back. A typed Sales moves the cost of goods, the commission and the merchandise with it, "
   + 'at the share of sales they had, unless they are typed too. Actual and the Cash Flow do not take what is typed here. '
@@ -99,6 +99,7 @@ const noteOf = (avgWindow: string | null, selling: string | null): string =>
 type Props = {
   grid: ForecastGrid;
   sup: SupplierGrid;
+  departments: DepartmentGrid;
   accounts: ForecastAccount[];
   blocks: ForecastBlock[];
   today: string;
@@ -106,8 +107,8 @@ type Props = {
   cols: ForecastColumns;
 };
 
-export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubtitle, cols }: Props) {
-  const gridMonths = useMemo(() => sortedMonths(grid), [grid]);
+export function ForecastPerformance({ grid, sup, departments, accounts, blocks, today, onSubtitle, cols }: Props) {
+  const gridMonths = useMemo(() => [...new Set([...Object.keys(grid), ...Object.keys(departments)])].sort(), [grid, departments]);
   const range = useMemo(() => performanceRange(gridMonths, today), [gridMonths, today]);
   const q = useForecastFairs(range.from, range.to, true);
   const sellsAtFairs = q.data?.sellsAtFairs === true;
@@ -122,19 +123,11 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
   const replaced = useMemo(() => standInCodes(standIns), [standIns]);
   const months = useMemo(() => performanceMonths([...gridMonths, ...Object.keys(typed ?? {})], q.data?.months ?? [], range), [gridMonths, typed, q.data, range]);
   const byMonth = useMemo(
-    () => (depts && typed ? departmentMonths(months, grid, sup, accounts, q.data?.months ?? [], replaced, depts, typed) : {}),
-    [months, grid, sup, accounts, q.data, replaced, depts, typed],
+    () => (depts && typed ? departmentMonths(months, grid, sup, departments, accounts, q.data?.months ?? [], replaced, depts, typed) : {}),
+    [months, grid, sup, departments, accounts, q.data, replaced, depts, typed],
   );
   const choices = useMemo(() => departmentChoices(Object.values(byMonth)), [byMonth]);
-  const [params, setParams] = useSearchParams();
-  const asked = params.get('fdept');
-  const dept = asked && choices.some((c) => c.value === asked) ? asked : ALL_DEPARTMENTS;
-  const deptLabel = dept === ALL_DEPARTMENTS ? null : choices.find((c) => c.value === dept)?.label ?? null;
-  const setDept = (v: string) => setParams((cur) => {
-    const next = new URLSearchParams(cur);
-    if (v === ALL_DEPARTMENTS) next.delete('fdept'); else next.set('fdept', v);
-    return next;
-  }, { replace: true });
+  const { dept, label: deptLabel, choose: setDept } = useForecastDepartment(choices);
   const views = useMemo<Record<string, MonthView | undefined>>(
     () => Object.fromEntries(Object.entries(byMonth).map(([m, x]) => [m, viewOf(x, dept)])),
     [byMonth, dept],
@@ -182,13 +175,6 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
     const all = [...months.flatMap((m) => views[m]?.figures ?? []), ...(showEmpty ? depts?.figures ?? [] : [])];
     return [...new Map(all.filter((x) => x.block === key).map((x) => [x.id, { id: x.id, label: x.label }])).values()];
   };
-  const betweenRows = (): Array<{ id: string; label: string; averaged: boolean }> => {
-    const seen = new Map<string, { label: string; averaged: boolean }>();
-    for (const m of months) for (const x of views[m]?.between ?? []) if (!seen.has(x.id)) seen.set(x.id, { label: x.label, averaged: x.averaged });
-    return [...seen].map(([id, x]) => ({ id, ...x }));
-  };
-  const betweenLabel = (x: { label: string; averaged: boolean }): string => (x.averaged ? `${x.label} (3-month average)` : x.label);
-  const betweenOf = (m: string, id: string): number => views[m]?.between.filter((x) => x.id === id).reduce((s, x) => s + x.amountSen, 0) ?? 0;
   const salesOf = (m: string): number => views[m]?.salesSen ?? 0;
   const blockTotal = (key: ForecastBlockKey, m: string): number => {
     const t = views[m]?.totals;
@@ -220,7 +206,6 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
   const sheet = (): ReportSheet | null => {
     if (!first || !last) return null;
     const rows: SheetRow[] = [{ kind: 'row', depth: 0, label: 'Fairs starting in the month', cells: months.map((m) => views[m]?.events ?? 0) }];
-    const between = betweenRows();
     for (const b of blocks) {
       rows.push({ kind: 'block', depth: 0, label: b.title, cells: [] });
       const fl = fairLinesOf(b.key);
@@ -234,11 +219,7 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
       }
       for (const x of figureRows(b.key)) rows.push({ kind: 'row', depth: 1, label: x.label, cells: months.map((m) => figureAt(m, x.id)?.amountSen ?? 0) });
       rows.push({ kind: 'total', depth: 0, label: `TOTAL ${b.title.toUpperCase()}`, cells: months.map((m) => blockTotal(b.key, m)) });
-      if (b.key === 'expenses' && between.length > 0) {
-        rows.push({ kind: 'block', depth: 0, label: BETWEEN_LABEL, cells: [] });
-        for (const x of between) rows.push({ kind: 'row', depth: 1, label: betweenLabel(x), cells: months.map((m) => betweenOf(m, x.id)) });
-        rows.push({ kind: 'total', depth: 0, label: `TOTAL ${BETWEEN_LABEL.toUpperCase()}`, cells: months.map((m) => views[m]?.totals.betweenSen ?? 0) });
-      }
+      if (b.key === 'expenses') rows.push(...betweenSheet(months.map((m) => views[m])));
       const after = afterOf(b.key);
       if (after) rows.push({ kind: 'net', depth: 0, label: after.label, cells: months.map(after.sen) });
     }
@@ -262,16 +243,7 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
   if (!depts || !typed) return <ReportMessage>Reading the last 3 months&apos; P&amp;L for the averages…</ReportMessage>;
 
   const colSpan = 1 + months.length * 2;
-  const amountCells = (key: string, sen: (m: string) => number, strong = false, averaged: (m: string) => boolean = () => false): ReactElement[] => months.map((m) => {
-    const v = sen(m);
-    const avg = v !== 0 && averaged(m);
-    return (
-      <Fragment key={`${key}:${m}`}>
-        <td className={`${f.cell} ${v < 0 && strong ? f.loss : ''} ${avg ? f.avgCell : ''}`} title={avg ? avgTitle : undefined}>{fmtSenPlain(v)}</td>
-        <td className={f.pctCell}>{pctOfSales(v, salesOf(m))}</td>
-      </Fragment>
-    );
-  });
+  const figures = (sen: (m: string) => number, strong = false): ReactElement => <ForecastFigures months={months} sen={sen} salesOf={salesOf} strong={strong} averaged={null} />;
   const typedTitle = (m: string, id: string, x: ShownFigure): string => {
     const cells = typedOn(typed, m, id);
     const whose = dept === ALL_DEPARTMENTS ? ` for ${depts.columns.filter((c) => c.key in cells).map((c) => c.label).join(', ')}` : '';
@@ -300,12 +272,7 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
     );
   });
   const pad = (depth: number, extra = 0): number => 12 + (depth - 1) * 18 + extra;
-  const between = betweenRows();
   const fileBase = first && last ? `forecast-pnl-performance-${first}-to-${last}${dept === ALL_DEPARTMENTS ? '' : `-${dept}`}` : 'forecast-pnl-performance';
-
-  const hint = canType
-    ? (dept === ALL_DEPARTMENTS ? 'All departments is the departments added up. A figure typed here is shared out to them by their usual share.' : 'Typed for this department only.')
-    : (dept === ALL_DEPARTMENTS ? 'The company: the departments added up.' : 'Its part of every line, and what the departments charge each other.');
 
   return (
     <>
@@ -314,17 +281,14 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
       </ReportHeaderActions>
       {toast}
       {months.length > 0 && (
-        <div className={f.bar} role="toolbar" aria-label="Forecast department">
-          <span className={f.barLabel}>Department</span>
-          <Segmented label="Department" value={dept} onChange={setDept} options={choices} />
+        <ForecastDepartmentBar dept={dept} choices={choices} onChange={setDept} hint={departmentHint(dept, canType)} ownLine={canType}>
           {canType && (
             <>
               <span className={f.grow} />
               <button type="button" className={f.toggle} onClick={() => setShowEmpty((x) => !x)}>{showEmpty ? 'Hide empty lines' : 'Show empty lines'}</button>
             </>
           )}
-          <span className={`${f.hint} ${canType ? f.hintLine : ''}`}>{hint}</span>
-        </div>
+        </ForecastDepartmentBar>
       )}
       {months.length === 0 && (
         <p className={f.empty}>No fair starts from {monthName(range.from)} to {monthName(range.to)}, and no month is on the grid.</p>
@@ -362,7 +326,7 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
                       {fl.length > 0 && (
                         <tr data-row={`fairs:${b.key}`} className={f.catRow}>
                           <td className={f.name} style={{ paddingLeft: pad(1) }}>{FAIRS_LABEL}</td>
-                          {amountCells(`fairs:${b.key}`, (m) => fairsTotal(m, fl))}
+                          {figures((m) => fairsTotal(m, fl))}
                         </tr>
                       )}
                       {fl.map((l) => (
@@ -374,7 +338,7 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
                       {financeRows(b).map((r) => (r.kind === 'category' ? (
                         <tr key={r.id} data-row={r.id} className={f.catRow}>
                           <td className={f.name} style={{ paddingLeft: pad(r.depth) }}>{r.label}</td>
-                          {amountCells(r.id, (m) => amountOf(m, r.codes))}
+                          {figures((m) => amountOf(m, r.codes))}
                         </tr>
                       ) : (
                         <tr key={r.id} data-row={r.id} className={f.row}>
@@ -390,27 +354,13 @@ export function ForecastPerformance({ grid, sup, accounts, blocks, today, onSubt
                       ))}
                       <tr data-row={`total:${b.key}`} className={f.totalRow}>
                         <td className={f.name}>{`TOTAL ${b.title.toUpperCase()}`}</td>
-                        {amountCells(`total:${b.key}`, (m) => blockTotal(b.key, m))}
+                        {figures((m) => blockTotal(b.key, m))}
                       </tr>
-                      {b.key === 'expenses' && between.length > 0 && (
-                        <>
-                          <tr data-row="block:between" className={f.blockRow}><td colSpan={colSpan} className={f.name}>{BETWEEN_LABEL}</td></tr>
-                          {between.map((x) => (
-                            <tr key={x.id} data-row={`between:${x.id}`} className={f.row}>
-                              <td className={f.name} style={{ paddingLeft: pad(1, 18) }}>{betweenLabel(x)}</td>
-                              {amountCells(`between:${x.id}`, (m) => betweenOf(m, x.id), false, () => x.averaged)}
-                            </tr>
-                          ))}
-                          <tr data-row="total:between" className={f.totalRow}>
-                            <td className={f.name}>{`TOTAL ${BETWEEN_LABEL.toUpperCase()}`}</td>
-                            {amountCells('total:between', (m) => views[m]?.totals.betweenSen ?? 0)}
-                          </tr>
-                        </>
-                      )}
+                      {b.key === 'expenses' && <ForecastBetween months={months} views={views} averaged={avgTitle} />}
                       {after && (
                         <tr data-row={after.id} className={f.strongRow}>
                           <td className={f.name}>{after.label}</td>
-                          {amountCells(after.id, after.sen, true)}
+                          {figures(after.sen, true)}
                         </tr>
                       )}
                     </Fragment>

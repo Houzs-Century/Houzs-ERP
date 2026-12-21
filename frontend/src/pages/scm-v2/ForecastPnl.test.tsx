@@ -14,7 +14,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
+import type { ForecastActualDepartmentsResponse, ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import type { AutoInputs } from '../../vendor/shared/forecast-auto';
 
 const DATA: ForecastResponse = {
@@ -51,16 +51,24 @@ const NO_AVERAGES: ForecastDepartmentsResponse = {
   },
 };
 const depts = { data: NO_AVERAGES as ForecastDepartmentsResponse | undefined, asked: [] as unknown[][] };
+const ACTUAL_SHARES: ForecastActualDepartmentsResponse = {
+  departments: {
+    months: ['2026-09', '2026-10', '2026-11'], columns: [{ key: 'showroom', label: 'Showroom' }, { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' }], selling: 'showroom',
+    lines: {}, homes: { '500-0003': 'showroom', '601-0003': 'showroom', '900-S001': 'ga', '900-A001': 'ga' }, between: [], service: [],
+  },
+};
+const auth = { write: true };
 vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal() as object), getActiveCompanyId: () => 2 }));
 vi.mock('../../vendor/scm/lib/forecast-queries', () => ({
   useForecast: () => ({ data: state.data, isLoading: false, isError: false, error: null }),
   useSaveForecast: () => ({ mutate, isPending: false }),
   useForecastFairs: (...a: unknown[]) => { fairs.asked.push(a); return { data: fairs.data, isLoading: false, isError: false, error: null }; },
   useForecastDepartments: (...a: unknown[]) => { depts.asked.push(a); return { data: depts.data, isLoading: false, isError: false, error: null }; },
+  useForecastActualDepartments: () => ({ data: ACTUAL_SHARES, isError: false, error: null }),
   useForecastTyped: () => ({ data: { months: {} }, isError: false, error: null }),
   useTypeForecast: (saved: unknown) => ({ typed: saved, type: vi.fn() }),
 }));
-vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write', pageAccess: () => 'full' }) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
 const xlsx = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 const { ForecastPnl } = await import('./ForecastPnl');
@@ -70,7 +78,7 @@ const percent = (m: string, code: string) => screen.getByLabelText(`${m} ${code}
 const key = (el: HTMLInputElement, value: string) => { fireEvent.focus(el); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
 const rowText = (id: string): string => String((document.querySelector(`[data-row="${id}"]`) as HTMLElement).textContent);
 
-beforeEach(() => { mutate.mockReset(); state.data = DATA; fairs.data = undefined; fairs.asked = []; depts.data = NO_AVERAGES; depts.asked = []; });
+beforeEach(() => { auth.write = true; mutate.mockReset(); state.data = DATA; fairs.data = undefined; fairs.asked = []; depts.data = NO_AVERAGES; depts.asked = []; });
 
 describe('the Forecast P&L page', () => {
   test('lays the accounts on the tree, reads the saved cells and the implied figures, and hides the empty lines', () => {
@@ -145,7 +153,7 @@ describe('the Forecast P&L page', () => {
     fireEvent.click(screen.getByLabelText('Remove Sep 2026'));
     expect(screen.getByText('No month yet — pick one above and press Add month.')).toBeTruthy();
     fireEvent.click(screen.getByText('Save'));
-    expect(mutate.mock.calls[1]![0]).toEqual({ months: {}, suppliers: {}, drivers: {}, autoFill: {} });
+    expect(mutate.mock.calls[1]![0]).toEqual({ months: {}, suppliers: {}, departments: {}, drivers: {}, autoFill: {} });
   });
 
   test('the bar: the months covered as the grey line, the six after the last or Other…, Nothing to save, and Excel of the grid as shown', async () => {
@@ -315,6 +323,7 @@ describe('a month worked out by itself', () => {
     expect(mutate.mock.calls[0]![0]).toEqual({
       months: { '2026-12': { '900-S001': { amtSen: 1_200_000 } }, '2027-01': {} },
       suppliers: {},
+      departments: {},
       drivers: { '2026-12': { newOrdersSen: null, depositBp: 6000, undatedBp: null }, '2027-01': { newOrdersSen: 20_000_000, depositBp: null, undatedBp: null } },
       autoFill: { '2026-12': true, '2027-01': false },
     });
@@ -399,7 +408,7 @@ describe('a purchase line split by supplier', () => {
     expect(percent('2026-09', '601-0003').value).toBe('60');
     expect(amount('2026-09', '601-0003').placeholder).toBe('60,000.00');
     fireEvent.click(screen.getByText('Save'));
-    expect(mutate.mock.calls[0]![0]).toEqual({ months: DATA.months, suppliers: {}, drivers: {}, autoFill: { '2026-09': true } });
+    expect(mutate.mock.calls[0]![0]).toEqual({ months: DATA.months, suppliers: {}, departments: {}, drivers: {}, autoFill: { '2026-09': true } });
   });
 
   test('Add month carries each supplier\'s % and none of the amounts; Excel shows the suppliers under their line', async () => {
@@ -469,6 +478,7 @@ describe('Forecast Actual | Performance', () => {
       { month: '2027-01', events: 1, estimated: 1, amounts: { sales: 5_000_000 } },
     ],
   };
+  beforeEach(() => { auth.write = false; });
   const atPerformance = () => render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
 
   beforeEach(() => {
@@ -478,6 +488,7 @@ describe('Forecast Actual | Performance', () => {
   });
 
   test('a company that does not sell at fairs keeps the one view, whatever the address says', () => {
+    auth.write = true;
     render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
     expect(screen.queryByRole('group', { name: 'Forecast view' })).toBeNull();
     expect(screen.getByLabelText('2026-09 500-0003 amount')).toBeTruthy();
@@ -485,6 +496,7 @@ describe('Forecast Actual | Performance', () => {
   });
 
   test('Actual is the grid; pressing Performance opens the fairs\' view and reads the fairs from this month a year ahead', () => {
+    auth.write = true;
     state.data = PERF_DATA;
     fairs.data = FAIRS;
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);

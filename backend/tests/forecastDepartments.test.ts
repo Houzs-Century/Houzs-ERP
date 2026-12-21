@@ -97,7 +97,7 @@ describe('the company\'s Performance view takes the 3-month averages', () => {
 });
 
 describe('by department', () => {
-  const got = departmentMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, DEPTS, {});
+  const got = departmentMonthFigures(LINES, {}, {}, ACCS, FAIR, REPLACED, DEPTS, {});
   const dept = (key: string) => got.departments.find((d) => d.key === key)!;
   const fairsOf = (key: string) => Object.fromEntries(dept(key).fairs.filter((x) => x.amountSen !== 0).map((x) => [x.key, x.amountSen]));
   const linesOf = (key: string) => dept(key).lines.map((l) => [l.code, l.keyed, l.amountSen]);
@@ -143,7 +143,7 @@ describe('by department', () => {
   });
 
   test('a keyed line on an account its department has no column for yet opens one', () => {
-    const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, ACCS, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } }, {});
+    const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, {}, ACCS, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } }, {});
     expect(lone.departments.find((d) => d.key === 'hire')?.lines.map((l) => [l.code, l.amountSen])).toEqual([['900-N001', 9_000]]);
     expect(lone.departments.find((d) => d.key === 'hire')?.totals.netProfitSen).toBe(-9_000);
   });
