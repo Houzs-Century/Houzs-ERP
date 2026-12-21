@@ -9,8 +9,8 @@
      • issued late, after part of the money had left the order (moved to
        another one, or refunded): that part comes off the invoices dated by its
        day, by the note it would have had then (owner 2026-12-21), whichever of
-       its invoices an earlier note stands on, and by a later run when the first
-       was cut off;
+       its invoices an earlier note stands on; an order that gets no invoice
+       there is left as it is;
      • an edit that moves the amount cancels by contra and issues the next
        number; one that moves nothing is left alone; a delete cancels;
      • an invoice with a credit note against it — the final invoice's
@@ -276,23 +276,28 @@ describe('the birth of a deposit invoice', () => {
         expect(notes(sb)).toEqual(right);
       });
 
-      test('what a cut-off run left undone, the next one does: a note never raised, and one raised but never posted', async () => {
+      test('an order it issues nothing for is left as it is', async () => {
         const { app, sb } = harness({ settings: [ON], payments: [onLive(p2), onLive(movedAway(30_000, '2026-09-09'))] });
         await issueP2(sb);
-        expect(sold(sb)).toBe(50_000);
         expect(await pressIssue(app)).toEqual({ ok: true, issued: [], skipped: [] });
-        expect(notes(sb)).toEqual([['2990-DI-2609-001', '2026-09-09', 30_000, 'p-new', 'POSTED']]);
-        expect(sold(sb)).toBe(20_000);
+        expect(notes(sb)).toEqual([]);
+        expect(sold(sb)).toBe(50_000);
+      });
 
-        const [note] = sb.tables.acc_credit_notes as Row[];
+      test('a note raised but never posted is posted when the next late invoice of its order comes', async () => {
+        const { app, sb } = harness({ settings: [ON], payments: [onLive(p1), onLive(p2), onLive(movedAway(30_000, '2026-09-09'))] });
+        await issueP2(sb);
+        await takeFromDepositInvoices(sb, {
+          companyId: CO, noteDate: '2026-09-09', soDocNo: LIVE, amountSen: 30_000, actor: null, taker: { kind: 'convert', paymentId: 'p-new', toDocNo: '2990-SO-2607-019' },
+        });
         const entry = jes(sb).find((j) => j.source_type === 'CN')!;
         sb.tables.journal_entries = jes(sb).filter((j) => j !== entry);
         sb.tables.journal_entry_lines = (sb.tables.journal_entry_lines as Row[]).filter((l) => l.journal_entry_id !== entry.id);
-        Object.assign(note!, { status: 'DRAFT', je_no: null });
+        Object.assign((sb.tables.acc_credit_notes as Row[])[0]!, { status: 'DRAFT', je_no: null });
         expect(sold(sb)).toBe(50_000);
-        expect(await pressIssue(app)).toEqual({ ok: true, issued: [], skipped: [] });
+        expect(await pressIssue(app)).toEqual({ ok: true, issued: ['2990-DI-2609-002'], skipped: [] });
         expect(notes(sb)).toEqual([['2990-DI-2609-001', '2026-09-09', 30_000, 'p-new', 'POSTED']]);
-        expect(sold(sb)).toBe(20_000);
+        expect(sold(sb)).toBe(120_000);
       });
 
       test('a refund whose voucher is cancelled took nothing; one that cannot be read is named, and the other orders go on', async () => {
