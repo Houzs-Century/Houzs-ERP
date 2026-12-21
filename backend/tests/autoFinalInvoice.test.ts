@@ -9,8 +9,9 @@
      • a line already billed by hand is left out; an order whose deliveries
        are all billed, or still drafts, raises nothing;
      • the picker route still converts through the same core;
-     • the invoice carries the day the goods were delivered, not the day it is
-       raised, and with no user to name it is the system's (owner 2026-12-21);
+     • the invoice carries the day the goods it charges for were delivered, not
+       the day it is raised nor the day a free gift followed, and with no user
+       to name it is the system's (owner 2026-12-21);
      • the list leaves out AutoCount's own deliveries and what was delivered
        before the books start; the daily catch-up invoices the rest, and
        leaves an order whose invoice a person cancelled alone.
@@ -210,6 +211,18 @@ describe('the final invoice at delivery', () => {
     });
     await autoFinalInvoiceForOrder(billed, { docNo: SO, companyId: CO, actorId: 'u-1' });
     expect(sis(billed).find((s) => s.so_doc_no === SO)).toMatchObject({ invoice_date: '2026-10-02' });
+  });
+
+  test('a free gift delivered later goes on the invoice, and the invoice keeps the day of the goods it charges for', async () => {
+    const gift = { id: 'do-2', company_id: CO, so_doc_no: SO, do_number: '2990-DO-2612-002', status: 'DELIVERED', debtor_code: null, debtor_name: 'Larding Chen', migrated_no_stock: false,
+      do_date: '2026-12-10', customer_delivery_date: '2026-12-10', delivered_at: null, customer_delivered_date: null, currency: 'MYR', local_total_sen: 0 };
+    const sb = harness({
+      settings: [ON], doOver: { delivered_at: '2026-11-14T03:00:00Z', local_total_sen: 300_000 }, extraDos: [gift],
+      extraLines: [doLine('doi-9', { delivery_order_id: 'do-2', item_code: 'MP-K', item_group: 'accessory', unit_price_sen: 0, unit_cost_sen: 0, line_no: 1 })],
+    });
+    expect(await deliveredUninvoiced(sb, CO)).toEqual({ ok: true, orders: [{ docNo: SO, deliveredOn: '2026-11-14', invoiceCancelled: false }] });
+    expect(await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: null })).toMatchObject({ ok: true, status: 'invoiced', lines: 3 });
+    expect(sis(sb)[0]).toMatchObject({ invoice_date: '2026-11-14', total_sen: 300_000, line_count: 3 });
   });
 
   test('goods delivered before the books start are left to AutoCount: not listed, not invoiced', async () => {

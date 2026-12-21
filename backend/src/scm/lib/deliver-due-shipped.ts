@@ -65,7 +65,6 @@ type CrewRow = { do_id: string; driver_1_id: string | null; driver_2_id: string 
 const crewHasDriver = (c: CrewRow): boolean =>
   !!(c.driver_1_id || c.driver_2_id || (c.driver_1_name ?? '').trim() || (c.driver_2_name ?? '').trim());
 
-/** One company's shipped orders whose delivery has happened (isShippedOrderDeliveredNow, on each order's latest delivery). */
 async function dueInCompany(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose scm client, like the sweep below
   sb: any,

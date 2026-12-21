@@ -8,8 +8,9 @@
 // deposits are then closed by a credit note each (the next step of the
 // design; `acc_deposit_invoices.credit_note_id` is the link).
 //
-// The invoice is dated the day the goods were delivered (deliveryBookDay), not
-// the day it is raised: an order whose status catches up a month late still
+// The invoice is dated the day the goods it charges for were delivered
+// (deliveryBookDay, invoiceDayOf), not the day it is raised: an order whose
+// status catches up a month late, or whose free gift goes out later, still
 // puts its sale, and the release of its deposits' cost, in the month the goods
 // left (owner 2026-12-21).
 //
@@ -28,7 +29,7 @@ import { createSalesInvoiceFromDoLines } from './si-from-do';
 import { SO_DELIVERED_OR_BEYOND } from '../shared/so-deliverable-states';
 import { chunkIn, inList, paginateAll } from './paginate-all';
 import { loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
-import { flowActiveOn } from './delivery-invoice-flow';
+import { flowActiveOn, invoiceDayOf } from './delivery-invoice-flow';
 import { deliveredDayOf, runDeliveryInvoiceForOrder } from './delivery-invoice-run';
 import { todayMyt } from './my-time';
 import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
@@ -53,9 +54,6 @@ export const deliveryBookDay = (d: DeliveryDates, today: string): string | null 
   return day && day > today ? today : day;
 };
 
-const latestDay = (days: ReadonlyArray<string | null>): string | null =>
-  days.reduce<string | null>((a, b) => (b && (!a || b > a) ? b : a), null);
-
 export type AutoFinalInvoiceResult =
   | { ok: true; status: 'switched_off' | 'no_company' | 'already_invoiced' | 'nothing_to_invoice' | 'before_books' | 'delivery_flow_waiting' | 'invoice_cancelled' }
   | { ok: true; status: 'invoiced'; invoiceNumber: string; revenue: string; lines: number }
@@ -64,8 +62,8 @@ export type AutoFinalInvoiceResult =
 /**
  * Invoice one delivered order off its delivered, not-yet-billed lines — when
  * the company's switch is on, the order has no live invoice yet, and there
- * is something left to bill — dated the day the last of those goods were
- * delivered. Idempotent: a second call finds the invoice. Goods delivered
+ * is something left to bill — dated the day the last of the goods it charges
+ * for was delivered. Idempotent: a second call finds the invoice. Goods delivered
  * before the company's books start were AutoCount's sale and are left alone.
  * With no user to name (the daily job) the invoice is the system's.
  */
@@ -113,7 +111,9 @@ export async function autoFinalInvoiceForOrder(
   if (left.length === 0) return { ok: true, status: 'nothing_to_invoice' };
 
   const billed = new Set(left.map((l) => l.deliveryOrderId));
-  const invoiceDate = latestDay(billable.filter((d) => billed.has(d.id)).map((d) => deliveryBookDay(d, today))) ?? today;
+  const charging = new Set(left.filter((l) => l.delivered * l.unitPriceSen > l.discountSen).map((l) => l.deliveryOrderId));
+  const invoiceDate = invoiceDayOf(billable.filter((d) => billed.has(d.id))
+    .map((d) => ({ day: deliveryBookDay(d, today), charged: charging.has(d.id) }))) ?? today;
   const books = await loadBooksOpening(sb, p.companyId);
   if (!books.ok) return { ok: false, status: 'read_failed', reason: books.reason };
   if (books.opening && invoiceDate < books.opening.booksStart) return { ok: true, status: 'before_books' };
@@ -155,13 +155,13 @@ export async function autoFinalInvoiceBestEffort(
 /** `invoiceCancelled`: the order had a sales invoice and somebody cancelled it. */
 export type DeliveredUninvoiced = { docNo: string; deliveredOn: string | null; invoiceCancelled: boolean };
 
-type DeliveryRow = { so_doc_no: string | null; status: string | null; migrated_no_stock: boolean | null } & DeliveryDates;
+type DeliveryRow = { so_doc_no: string | null; status: string | null; migrated_no_stock: boolean | null; local_total_sen: number | null } & DeliveryDates;
 
 /**
  * The company's delivered orders with no live sales invoice, oldest delivery
  * first (owner 2026-09-12: 已送货的根据程序走). Each carries the day its goods
- * were delivered (deliveryBookDay, the latest of its deliveries), which is the
- * day its invoice will carry. Left out: an order with no delivery to bill, one
+ * were delivered (deliveryBookDay, invoiceDayOf), which is the day its invoice
+ * will carry. Left out: an order with no delivery to bill, one
  * whose deliveries were all AutoCount's own (billed by hand, if at all), and
  * one delivered before the company's books start.
  */
@@ -197,21 +197,22 @@ export async function deliveredUninvoiced(
 
   const waiting = docNos.filter((d) => !invoiced.has(d));
   const dos = await chunkIn<DeliveryRow>(waiting, (part, from, to) =>
-    sb.from('delivery_orders').select(`so_doc_no, status, migrated_no_stock, ${DELIVERY_DAY_COLS}`).eq('company_id', companyId)
+    sb.from('delivery_orders').select(`so_doc_no, status, migrated_no_stock, local_total_sen, ${DELIVERY_DAY_COLS}`).eq('company_id', companyId)
       .filter('so_doc_no', 'in', inList(part)).order('id').range(from, to));
   if (dos.error) return { ok: false, reason: `deliveries: ${dos.error.message}` };
   if (dos.truncated) return { ok: false, reason: 'deliveries: more rows than one read can take' };
   const today = todayMyt();
-  const days = new Map<string, Array<string | null>>();
+  const deliveries = new Map<string, Array<{ day: string | null; charged: boolean }>>();
   for (const d of dos.data) {
     if (!d.so_doc_no || d.migrated_no_stock === true || siTransferRefusal(d.status) != null) continue;
-    days.set(String(d.so_doc_no), [...(days.get(String(d.so_doc_no)) ?? []), deliveryBookDay(d, today)]);
+    deliveries.set(String(d.so_doc_no), [...(deliveries.get(String(d.so_doc_no)) ?? []),
+      { day: deliveryBookDay(d, today), charged: Number(d.local_total_sen ?? 0) > 0 }]);
   }
 
   const booksStart = books.opening?.booksStart ?? null;
   const orders = waiting
-    .filter((docNo) => days.has(docNo))
-    .map((docNo) => ({ docNo, deliveredOn: latestDay(days.get(docNo)!), invoiceCancelled: cancelled.has(docNo) }))
+    .filter((docNo) => deliveries.has(docNo))
+    .map((docNo) => ({ docNo, deliveredOn: invoiceDayOf(deliveries.get(docNo)!), invoiceCancelled: cancelled.has(docNo) }))
     .filter((o) => !(booksStart && o.deliveredOn && o.deliveredOn < booksStart))
     .sort((a, b) => (a.deliveredOn ?? '9999').localeCompare(b.deliveredOn ?? '9999') || a.docNo.localeCompare(b.docNo));
   return { ok: true, orders };
