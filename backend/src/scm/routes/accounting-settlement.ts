@@ -46,6 +46,7 @@ import { loadLineMonth, loadLiveMonthLock } from '../../acc/bank';
 import { lockedRefusal } from '../../acc/bank-lock';
 import { bankFollowsMerchant, type BankFollows } from './accounting-bank';
 import { chargeSharesOf, unmarkSoldBy } from '../../acc/settlement-sold-by';
+import { SOLD_BY_SOURCE, isSoldByOther, soldByDocNo, type SoldByMark } from '../../acc/sold-by-keys';
 import { closeQrLinesHeldByBank, closedByBankRefusal, creditDaysOf } from '../../acc/qr-lines-follow-bank';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -93,7 +94,7 @@ type StoredRow = {
   terminal_id?: string | null;
   /** The bank line whose match closed this QR line (owner 2026-12-15); null when a person did. */
   closed_by_bank_line_id?: number | null;
-};
+} & SoldByMark;
 
 const onlinePoolFor = (
   sb: Parameters<typeof loadPaymentCandidates>[0], companyId: number, acquirer: Parameters<typeof loadPaymentCandidates>[2],
@@ -837,7 +838,7 @@ export const settlementBatchDetail = guard(async (c) => {
       .eq('id', batchId).eq('company_id', co.companyId).maybeSingle(),
     loadBatchReceipts(sb, co.companyId, batchId),
     sb.from('acc_settlement_rows')
-      .select('id, line_no, txn_date, ref, gross_sen, fee_sen, net_sen, bucket, match_reason, confirmed_at, posted_je_no, notes, matched_with_row_id, not_this, channel, sold_by_company_id, terminal_id, closed_by_bank_line_id')
+      .select('id, line_no, txn_date, ref, gross_sen, fee_sen, net_sen, bucket, match_reason, confirmed_at, posted_je_no, notes, matched_with_row_id, not_this, channel, sold_by_company_id, sold_by_account_code, terminal_id, closed_by_bank_line_id')
       .eq('batch_id', batchId).eq('company_id', co.companyId).order('line_no'),
   ]);
   const { data: batch, error: bErr } = batchRes;
@@ -899,7 +900,9 @@ export const settlementBatchDetail = guard(async (c) => {
   }
 
   const qrRows = stored.filter((r) => r.channel === 'QR');
-  const qrSales = qrRows.flatMap((r) => linksByRow.get(Number(r.id)) ?? []).map((l) => ({ source: String(l.payment_source), id: String(l.payment_id) }));
+  const qrSales = qrRows.flatMap((r) => (isSoldByOther(r)
+    ? [{ source: SOLD_BY_SOURCE, id: soldByDocNo(Number(r.id)) }]
+    : (linksByRow.get(Number(r.id)) ?? []).map((l) => ({ source: String(l.payment_source), id: String(l.payment_id) }))));
   const atBank = await bankHeldPayments(sb, co.companyId, qrSales);
   if (!atBank.ok) return c.json({ error: 'load_failed', reason: atBank.reason }, 500);
   const qrBank = qrSales.some((p) => !atBank.keys.has(`${p.source}:${p.id}`)) ? 'waiting'
@@ -1371,7 +1374,7 @@ export const settlementRowUnconfirm = guard(async (c) => {
   const sold = await unmarkSoldBy(c.get('supabase'), co.companyId, rowId);
   if (sold.ok) return c.json({ ok: true, ...(sold.jeNo ? { reversalJeNo: sold.jeNo } : {}) });
   if (sold.status !== 'not_sold_by') {
-    const code = sold.status === 'not_found' ? 404 : sold.status === 'has_receipts' ? 409 : 500;
+    const code = sold.status === 'not_found' ? 404 : ['has_receipts', 'on_the_bank', 'month_locked'].includes(sold.status) ? 409 : 500;
     return c.json({ error: sold.status, message: sold.reason }, code);
   }
   const r = await unconfirmSettlementRow(c.get('supabase'), co.companyId, rowId);

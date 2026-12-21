@@ -2977,10 +2977,12 @@
   },
   "POST /api/scm/accounting/settlement/rows/:id/sold-by": {
    "body": [
+    "accountCode",
     "companyId",
     "note"
    ],
    "types": {
+    "accountCode": "string",
     "companyId": "integer",
     "note": "string|null"
    },
