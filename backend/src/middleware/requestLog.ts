@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import type { Env } from "../types";
-import { callerPath, withEgressCaller } from "egress-tracking";
+import { callerPath, withEgressCaller } from "@houzs-it/egress-tracking";
 import { dbTotals, stepTimingEntries, withStepTiming, type StepMark } from "../lib/step-timing";
 
 

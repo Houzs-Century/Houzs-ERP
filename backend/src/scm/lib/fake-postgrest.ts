@@ -33,7 +33,7 @@ const pick = (r: Row, col: string): unknown => {
 };
 
 /** One PostgREST read a fake client answered, as the egress counter in
- *  egress-tracking would see it, so a test can pin the bytes a handler pulls. */
+ *  @houzs-it/egress-tracking would see it, so a test can pin the bytes a handler pulls. */
 export interface FakeRead {
   table: string;
   cols: string;

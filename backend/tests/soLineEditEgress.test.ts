@@ -6,7 +6,7 @@
 
    These pin both halves: the response the frontend receives, and the bytes the
    handler pulls to produce it. `reads` is the same model of a PostgREST response
-   body the egress counter measures in production (egress-tracking). */
+   body the egress counter measures in production (@houzs-it/egress-tracking). */
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { mfgSalesOrders } from '../src/scm/routes/mfg-sales-orders';

@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Env } from "../types";
 import { recordStep } from "../lib/step-timing";
-import { countRestBytes } from "egress-tracking";
+import { countRestBytes } from "@houzs-it/egress-tracking";
 
 
 function requireConfig(env: Env): { url: string; serviceKey: string } {

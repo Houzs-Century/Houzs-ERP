@@ -1,4 +1,4 @@
-import { withEgressCaller } from "egress-tracking";
+import { withEgressCaller } from "@houzs-it/egress-tracking";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../types";
 import { getSupabaseService } from "./supabase";
