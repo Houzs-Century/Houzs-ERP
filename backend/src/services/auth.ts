@@ -145,6 +145,7 @@ export interface AuthUser {
   page_access: Record<string, AccessLevel>;
   position_capabilities?: string[];
   scm_l2_configured: boolean;
+  scm_finance_configured: boolean;
   authz_fingerprint?: string;
   session_origin?: string | null;
   joined_at?: string | null;
@@ -464,6 +465,7 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
     position_capabilities: positionCapabilities,
     position_policy: policyRow,
     scm_l2_configured: scmL2Configured,
+    scm_finance_configured: memberAccess.scmFinanceConfigured,
     session_origin: row.origin ?? null,
     joined_at: row.joined_at ?? null,
     last_login_at: row.last_login_at ?? null,

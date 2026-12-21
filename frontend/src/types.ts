@@ -444,6 +444,7 @@ export interface AuthUser {
   profile_pic_r2_key?: string | null;
   password_change_required?: boolean;
   scm_l2_configured?: boolean;
+  scm_finance_configured?: boolean;
   project_finance_viewer?: boolean;
   /** True for the COST cohort — Purchasing, Finance Manager, Sales Director,
    *  owner `*` (owner 2026-07-17). Gates SKU/product cost only; see

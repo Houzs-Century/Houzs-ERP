@@ -8,6 +8,7 @@ import {
   canViewFairReport,
 } from "../auth/salesAccess";
 import { capability } from "../auth/capabilities";
+import { scmAreaEnforced } from "../auth/scmAreaEnforced";
 
 /**
  * Single source of truth for "which nav entries can this user see".
@@ -63,8 +64,11 @@ export function makeNavVisible({ user, can, pageAccess }: NavFilterCtx) {
     if (!salesBypass) {
       if (t.perm && !can(t.perm)) return false;
       if (t.anyPerm || t.anyAccess) {
+        const umbrellaOff =
+          !!user?.scm_l2_configured ||
+          (!!t.anyAccess?.length && t.anyAccess.every((k) => scmAreaEnforced(user, k)));
         const navPerms =
-          user?.scm_l2_configured && t.anyPerm
+          umbrellaOff && t.anyPerm
             ? t.anyPerm.filter((p) => p !== "scm.access")
             : t.anyPerm;
         const permOk = navPerms ? navPerms.some((p) => can(p)) : false;
