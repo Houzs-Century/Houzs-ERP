@@ -116,7 +116,7 @@ const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
  *  session rows outright. */
 export const REMEMBER_TTL_SECONDS = 60 * 60 * 24 * 365;
 
-export const AUTHZ_ENVELOPE_VERSION = 10;
+export const AUTHZ_ENVELOPE_VERSION = 11;
 
 export type SessionOrigin = "pos" | "field" | "password_change";
 export const SESSION_ORIGIN_POS: SessionOrigin = "pos";

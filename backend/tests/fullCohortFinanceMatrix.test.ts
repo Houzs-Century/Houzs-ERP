@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { resolveMemberPageAccess } from "../src/services/memberPageAccess";
 import { policyRowFromDb } from "../src/services/positionPolicyRows";
 import { scmAreaGuard, scmAreaReadable } from "../src/scm/middleware/area-guard";
-import type { AuthUser } from "../src/services/auth";
+import { AUTHZ_ENVELOPE_VERSION, type AuthUser } from "../src/services/auth";
 
 /**
  * HC-0305: a full-cohort position (Operation Executive, Logistic Admin...) kept
@@ -122,5 +122,11 @@ describe("HC-0305: Finance follows the role matrix for a full-cohort position", 
     const god = member({ perms: ["scm.access"], positionPolicy: godPosition, positionName: "Managing Director", roleRows: PURCHASER_ROWS });
     expect(god.scm_finance_configured).toBe(false);
     expect(await status(god, "scm.finance.accounting", "GET")).toBe(200);
+  });
+});
+
+describe("HC-0305: signed-in staff pick the rule up", () => {
+  it("the cached authz envelope version moved past 10, so pre-deploy caches are rebuilt", () => {
+    expect(AUTHZ_ENVELOPE_VERSION).toBeGreaterThanOrEqual(11);
   });
 });
