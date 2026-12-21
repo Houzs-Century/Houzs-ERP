@@ -99,6 +99,10 @@ const BALANCED = `
   END $$;
   CREATE TRIGGER trg_je_balanced BEFORE UPDATE ON scm.journal_entries FOR EACH ROW EXECUTE FUNCTION scm.fn_check_je_balanced();`;
 
+const ROLE = `
+  DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF; END $$;
+  GRANT USAGE ON SCHEMA scm TO service_role;`;
+
 const uid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const SYSTEM = uid(1);
 const PV = uid(900);
@@ -186,7 +190,7 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
   beforeAll(async () => {
     assertDisposableTestDatabase(url);
     sql = postgres(url, { max: 2, prepare: false, types: DATE_AS_TEXT, onnotice: () => {} }) as unknown as Sql;
-    await sql.unsafe(`DROP SCHEMA IF EXISTS scm CASCADE; DROP TABLE IF EXISTS public.companies CASCADE; CREATE SCHEMA scm; ${TYPES} ${TABLES} ${BALANCED} ${WORLD}`);
+    await sql.unsafe(`DROP SCHEMA IF EXISTS scm CASCADE; DROP TABLE IF EXISTS public.companies CASCADE; CREATE SCHEMA scm; ${ROLE} ${TYPES} ${TABLES} ${BALANCED} ${WORLD}`);
     await applyDocNoCounterMigration(sql);
     const sb = pgrestShim(sql, 'scm');
     for (const no of ['PI-MONTH', 'PI-AMOUNT', 'PI-RIGHT']) expect(await resyncPiAccounting(sb, no)).toMatchObject({ ok: true, status: 'resynced' });
