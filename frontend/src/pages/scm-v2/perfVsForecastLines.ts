@@ -30,7 +30,7 @@ import type { AllTotals, DepartmentsAll, DeptNode } from '../../vendor/scm/lib/d
 import type { MonthlyCell, MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import { ALL_TOTAL } from './departmentPnlAllLines';
 import { departmentMonths } from './forecastPerformanceView';
-import type { ForecastBlock } from './forecastRows';
+import { COMPANY_BLOCKS, type ForecastBlock } from './forecastRows';
 
 /** A cell's key: the view's, under its period by month. */
 export const keyIn = (period: string | null, key: string): string => (period ? `${period}:${key}` : key);
@@ -127,14 +127,6 @@ export function perfSideOf(p: DepartmentsAll, standIns: FairStandIns): PerfSide 
     and the Forecast Performance of its months (null: none). */
 export type PerfForecastRead = { period: string | null; perf: DepartmentsAll; forecast: ForecastSide | null };
 
-type BlockDef = { key: ForecastBlockKey; title: string; total: string; sum: keyof ForecastTotals };
-const BLOCKS: Record<ForecastBlockKey, BlockDef> = {
-  tradingIncome: { key: 'tradingIncome', title: 'Trading income', total: 'Total income', sum: 'tradingIncomeSen' },
-  costOfSales: { key: 'costOfSales', title: 'Cost of sales', total: 'Total cost of sales', sum: 'costOfSalesSen' },
-  otherIncome: { key: 'otherIncome', title: 'Other income', total: 'Total other income', sum: 'otherIncomeSen' },
-  expenses: { key: 'expenses', title: 'Expenses', total: 'Total expenses', sum: 'expensesSen' },
-  taxation: { key: 'taxation', title: 'Taxation', total: 'Total taxation', sum: 'taxationSen' },
-};
 const FAIRS_LABEL: Partial<Record<ForecastBlockKey, string>> = { tradingIncome: 'Sales and service', costOfSales: 'Cost of goods', expenses: 'Fair costs' };
 const ONLY_PERF = 'Only in Performance';
 const ESTIMATES = 'Estimates';
@@ -177,7 +169,7 @@ export function perfVsForecastLines(reads: readonly PerfForecastRead[], blocks: 
   const any = (cells: MonthlyLine['cells']): boolean => Object.keys(cells).length > 0;
   const lines: MonthlyLine[] = [];
 
-  const block = (b: BlockDef) => {
+  const block = (b: (typeof COMPANY_BLOCKS)[ForecastBlockKey]) => {
     lines.push({ id: `blk:${b.key}`, label: b.title, kind: 'block', depth: 0, cells: {} });
     const fairLines = FAIR_LINES.filter((l) => l.block === b.key)
       .map((l) => ({ l, cells: cellsOf((i) => sides[i]!.perf.fairs[l.key] ?? 0, (i) => sides[i]!.r.forecast?.fairs[l.key] ?? 0) }))
@@ -268,15 +260,15 @@ export function perfVsForecastLines(reads: readonly PerfForecastRead[], blocks: 
     lines.push({ id, label, kind: 'net', depth: 0, cells: cellsOf((i) => sides[i]!.perf.totals?.[sum] ?? 0, (i) => sides[i]!.r.forecast?.totals[sum] ?? 0) });
   };
 
-  block(BLOCKS.tradingIncome);
-  block(BLOCKS.costOfSales);
+  block(COMPANY_BLOCKS.tradingIncome);
+  block(COMPANY_BLOCKS.costOfSales);
   net('net:gross', 'GROSS PROFIT', 'grossProfitSen');
-  block(BLOCKS.otherIncome);
-  block(BLOCKS.expenses);
+  block(COMPANY_BLOCKS.otherIncome);
+  block(COMPANY_BLOCKS.expenses);
   const taxed = sides.some(({ r, perf }) => r.perf.blocks.taxation.length > 0 || (perf.totals?.taxationSen ?? 0) !== 0 || (r.forecast?.totals.taxationSen ?? 0) !== 0);
   if (taxed) {
     net('net:pbt', 'PROFIT BEFORE TAX', 'profitBeforeTaxSen');
-    block(BLOCKS.taxation);
+    block(COMPANY_BLOCKS.taxation);
   }
   net('net:net', 'NET PROFIT', 'netProfitSen');
   return lines;

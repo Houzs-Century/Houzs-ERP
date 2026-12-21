@@ -87,7 +87,8 @@ export const fmtMoney = (sen: number): string => {
   const text = (Math.abs(sen) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return sen < 0 ? `(${text})` : text;
 };
-const fmtPctBeside = (p: number): string => (p < 0 ? `(${Math.abs(p).toFixed(1)}%)` : `${p.toFixed(1)}%`);
+/** A % as it stands beside its figure. */
+export const fmtPctBeside = (p: number): string => (p < 0 ? `(${Math.abs(p).toFixed(1)}%)` : `${p.toFixed(1)}%`);
 
 /** A cell's printed text: money, a count, a %, or a dash. */
 export function cellText(given: GridValue, kind: GridKind, row: Pick<GridRow, 'int' | 'isPct' | 'zeroShows'>): string | null {
@@ -410,7 +411,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
           title={estimate ?? dress?.title ?? undefined} data-estimate={estimate ? '' : undefined}>{inner}</td>,
       );
     });
-    body.push(<tr key={rowKey(`${r.id}|${at}`)} className={rowClass(kind)} data-screen={r.screenOnly ? '' : undefined}>{cells}</tr>);
+    body.push(<tr key={rowKey(`${r.id}|${at}`)} className={rowClass(kind)} data-row={isTitle ? r.id : `total:${r.id}`} data-screen={r.screenOnly ? '' : undefined}>{cells}</tr>);
     if (drill?.row === r.id && drill.at === at && r.detail) {
       const d = r.detail(drill.col, closeDrill);
       if (d != null) body.push(<tr key={rowKey(`${r.id}|${at}|detail`)} className={s.detailRow}><td colSpan={colCount}><div className={s.detail}>{d}</div></td></tr>);

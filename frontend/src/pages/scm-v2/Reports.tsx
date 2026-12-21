@@ -65,8 +65,7 @@ import {
   type StatementColumn, type StatementLine, type StatementView,
 } from './reports/statementColumns';
 import {
-  REPORT_CHART_COLORS, ReportBarChart, chartMonths, thousands, useChartMonths, useChartPeriods,
-  type ChartBarSeries, type ChartMonth,
+  PNL_SERIES, ReportBarChart, chartMonths, pnlBars, useChartMonths, useChartPeriods, type ChartMonth,
 } from './reports/ReportBarChart';
 import type { ChartWindow } from './reports/chartWindow';
 import type { DashboardPeriod } from '../../vendor/scm/lib/dashboard-queries';
@@ -74,26 +73,8 @@ import s from './reports/Statement.module.css';
 
 type Line = { code: string; name: string; amountSen: number };
 
-const PNL_SERIES: ChartBarSeries[] = [
-  { key: 'revenue', label: 'Revenue', color: REPORT_CHART_COLORS.petrol },
-  { key: 'cost', label: 'Cost of sales', color: REPORT_CHART_COLORS.gold },
-  { key: 'opex', label: 'Operating expenses', color: REPORT_CHART_COLORS.grey },
-];
-
-/** A month of the P&L chart — the builder's figures; the margin worked here, once. */
-export function pnlChartMonth(p: DashboardPeriod): Omit<ChartMonth, 'month'> | null {
-  const a = p.actual;
-  if (!a) return null;
-  const loss = a.netProfitSen < 0;
-  return {
-    values: { revenue: a.salesSen, cost: a.costOfSalesSen, opex: a.expensesSen },
-    bottom: [
-      { label: 'Net profit', value: fmtSenPlain(a.netProfitSen), loss },
-      { label: 'Net margin', value: a.salesSen ? `${((a.netProfitSen / a.salesSen) * 100).toFixed(1)}%` : '—', loss },
-    ],
-    under: { text: thousands(a.netProfitSen), loss },
-  };
-}
+/** A month of the P&L chart: the dashboard's own figures. */
+export const pnlChartMonth = (p: DashboardPeriod): Omit<ChartMonth, 'month'> | null => (p.actual ? pnlBars(p.actual) : null);
 
 function PnlChart({ win }: { win: ChartWindow }) {
   const periods = useChartPeriods(win);

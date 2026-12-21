@@ -1,0 +1,97 @@
+import { useState } from 'react';
+import type { DeptLinesAsk } from '../../vendor/scm/lib/department-queries';
+import type { ForecastBlockKey, ForecastDepartments, ForecastTeam } from '../../vendor/shared/forecast-pnl';
+import { DeptLinesPanel, DrillPanel, type DrillRow } from './DepartmentPnlLines';
+import { RatePanel } from './DepartmentPnlUnits';
+import { datesOf, spanText } from './departmentPnlParts';
+import { windowName } from './forecastActualView';
+import { ALL_DEPARTMENTS, betweenSen } from './forecastPerformanceView';
+import { teamParts, type ForecastTablePart, type MonthViews, type Scopes } from './forecastTable';
+import f from './reports/Forecast.module.css';
+
+const TEAM_KEY = 'team:';
+const HQ = 'ga';
+
+/** One line of what a figure comes from: whose it is, what it is, how it was got. */
+export const sourceRow = ({ day = null, row = null, account = null, text = null, how = null, ...x }: Pick<DrillRow, 'id' | 'month' | 'sen'> & Partial<Pick<DrillRow, 'day' | 'row' | 'account' | 'text' | 'how'>>): DrillRow =>
+  ({ ...x, day, row, region: null, ref: null, account, text, how });
+
+/** The Department P&L's lines behind an average: the booked ones of the account, or of an HQ team's pay (`team:…`), over the
+ *  months averaged. None for All departments on orders, where the Total has no lines of its own, and none for sales and cost
+ *  on orders, which are the orders' own. */
+export function linesBehind(at: { basis: DeptLinesAsk['basis']; dept: string; block: ForecastBlockKey; key: string; months: readonly string[] }): DeptLinesAsk | null {
+  const { basis, dept, block, key, months } = at;
+  if (months.length === 0 || (basis === 'performance' && (dept === ALL_DEPARTMENTS || block === 'tradingIncome' || block === 'costOfSales'))) return null;
+  const view = dept === ALL_DEPARTMENTS ? 'all' : key.startsWith(TEAM_KEY) ? 'ga' : 'dept';
+  return { view, basis, d: dept as DeptLinesAsk['d'], block, ...datesOf(months), keys: [key], showrooms: null };
+}
+
+/** What a figure of the forecast opens (owner 2026-12-21, as Actual's open their ledger lines): what it comes from, part by
+ *  part, the total the figure itself; and, for one that comes from the last 3 months, their booked lines on a press (`ask`). */
+export function SourcePanel({ title, sub, rows, ask, onClose }: { title: string; sub: string; rows: () => DrillRow[]; ask: DeptLinesAsk | null; onClose: () => void }) {
+  const [booked, setBooked] = useState(false);
+  const over = ask ? windowName([ask.from.slice(0, 7), ask.to.slice(0, 7)]) : '';
+  return (
+    <>
+      <DrillPanel title={title} sub={sub} rows={rows()} ledger={null} onClose={onClose} />
+      {ask && !booked && <button type="button" className={`${f.btn} ${f.booked}`} onClick={() => setBooked(true)}>Show the lines booked over {over}</button>}
+      {ask && booked && <div className={f.bookedLines}><DeptLinesPanel title={title} sub={`booked over ${over}, the months averaged`} ask={ask} onClose={() => setBooked(false)} /></div>}
+    </>
+  );
+}
+
+/** What the table's groups, charges and HQ teams open, the same in both views, and `sub`, the months and the department a
+ *  column's figure is of. `averaged`: what a 3-month average says; `averagedOver`: its months; `teams`: G&A's, with a payroll
+ *  account's average there. */
+export function tableSources(at: {
+  basis: DeptLinesAsk['basis']; dept: string; label: string | null; scopes: Scopes; views: MonthViews;
+  between: ForecastDepartments['between']; averaged: string; averagedOver: readonly string[]; teams: readonly ForecastTeam[]; lines: Partial<ForecastDepartments['lines']>;
+}): Pick<ForecastTablePart, 'groupDetail' | 'chargeDetail' | 'teams' | 'averaged'> & { sub: (key: string) => string } {
+  const { basis, dept, scopes, views, averaged, averagedOver } = at;
+  const monthsOf = (key: string): readonly string[] => scopes.get(key) ?? [];
+  const sub = (key: string): string => `${spanText(monthsOf(key))}${at.label ? ` · ${at.label}` : ''} · forecast`;
+  const list = dept === HQ ? at.teams : [];
+  const usual = (code: string): number => at.lines[code]?.[HQ] ?? 0;
+  return {
+    sub,
+    averaged,
+    groupDetail: (block, title, codes) => (key, close) => {
+      const parts = (m: string) => {
+        const v = views[m];
+        if (!v) return [];
+        const accounts = v.lines.filter((l) => l.block === block && (!codes || codes.includes(l.code))).map((l) => ({ id: l.code, name: `${l.code} · ${l.name}`, sen: l.amountSen }));
+        const others = codes ? [] : [...v.fairs.map((x) => ({ ...x, id: x.key })), ...v.figures].filter((x) => x.block === block).map((x) => ({ id: x.id, name: x.label, sen: x.amountSen }));
+        return [...others, ...accounts].filter((x) => x.sen !== 0);
+      };
+      if (!monthsOf(key).some((m) => parts(m).length > 0)) return null;
+      return (
+        <SourcePanel title={title} sub={sub(key)} ask={null} onClose={close}
+          rows={() => monthsOf(key).flatMap((m) => parts(m).map((x) => sourceRow({ id: `${m}:${x.id}`, month: m, sen: x.sen, account: x.name })))} />
+      );
+    },
+    chargeDetail: (id, title) => (key, close) => {
+      const months = monthsOf(key).filter((m) => betweenSen(views[m], id) !== 0);
+      if (months.length === 0) return null;
+      const bp = at.between.find((b) => b.id === id)?.bp ?? null;
+      const sen = (m: string): number => betweenSen(views[m], id);
+      if (bp === null) {
+        return <SourcePanel title={title} sub={sub(key)} ask={null} onClose={close} rows={() => months.map((m) => sourceRow({ id: m, month: m, sen: sen(m), how: averaged }))} />;
+      }
+      return (
+        <RatePanel title={title} sub={sub(key)} bp={bp} months={months} base={Object.fromEntries(months.map((m) => [m, views[m]?.baseSen ?? 0]))}
+          cells={Object.fromEntries(months.map((m) => [m, sen(m)]))} onClose={close} />
+      );
+    },
+    teams: {
+      list, usual,
+      detail: (team, title) => (key, close) => {
+        const parts = monthsOf(key).map((m) => ({ m, sen: teamParts(list, usual, views[m])[team] ?? 0 })).filter((x) => x.sen !== 0);
+        if (parts.length === 0) return null;
+        return (
+          <SourcePanel title={title} sub={sub(key)} ask={linesBehind({ basis, dept, block: 'expenses', key: team, months: averagedOver })} onClose={close}
+            rows={() => parts.map((x) => sourceRow({ id: x.m, month: x.m, sen: x.sen, how: `Its part of the pay above, as the teams' pay was booked over ${windowName(averagedOver)}.` }))} />
+        );
+      },
+    },
+  };
+}
