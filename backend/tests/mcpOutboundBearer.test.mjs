@@ -16,6 +16,7 @@ const REVIEWED = {
   "routes/auth.ts": "verifies here",
   "routes/threeplPortal.ts": "verifies here",
   "routes/mcp.ts": "verifies here",
+  "scm/routes/tms-internal.ts": "verifies here",
   "routes/badgeCounts.ts": "same origin",
   "scm/routes/fleet-day-summary.ts": "same origin",
   "scm/routes/hr-pos2990.ts": "outside host, connector token dropped",
