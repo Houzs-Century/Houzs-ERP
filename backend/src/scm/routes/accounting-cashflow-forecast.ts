@@ -3,7 +3,7 @@
 // of the Hookka forecast port, docs/forecast-port-spec.md part 1; owner
 // 2026-11-24 「开始做第 2 步」).
 //
-//   GET /accounting/reports/cash-flow-forecast?from=YYYY-MM&to=YYYY-MM
+//   GET /accounting/reports/cash-flow-forecast?from=YYYY-MM&to=YYYY-MM[&party=1]
 //   GET /accounting/reports/cash-flow-forecast/inputs       the Capex & financing table (step 3)
 //   PUT /accounting/reports/cash-flow-forecast/inputs { months }  the whole table, replaced
 //
@@ -16,7 +16,10 @@
 // customers' money under the debtor control's Deposit and Settlement). The
 // column is the report's one money column, FORECAST; its entries say where
 // each figure comes from. The page rolls Balance b/f and c/f through it from
-// the actual reports it reads beside it.
+// the actual reports it reads beside it. party=1 lays the same money by debtor /
+// creditor (owner 2026-12-21; acc/cash-flow-parties), as the actual's party=1:
+// an order on its customer's row, a bill and a supplier's part of a purchase on
+// the supplier's, the rest on its account; every total is the same.
 //
 // The Capex & financing table (step 3, docs/forecast-port-spec.md part 2;
 // acc/forecast-inputs): amounts Finance keys per account and month for the
@@ -51,6 +54,8 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { resolveRoles } from '../../acc/rules';
+import { legsByParty, type PartyControls } from '../../acc/cash-flow-parties';
+import { customerPartyCode } from '../../acc/payments';
 import { codesUnder, layOutBlock, layOutCashFlow, type LaidNode, type LayoutItem, type SplitTo } from '../../acc/report-layout';
 import { loadOrderPaymentFacts, paymentKinds } from '../../acc/order-payment-kind';
 import { STAFF_COST_CATEGORY_ID } from '../../acc/dashboard';
@@ -101,7 +106,7 @@ const blockOf = (blocks: Partial<Record<string, LayoutItem[]>>, key: string): La
 
 /** One month's forecast as the Cash Flow report's own shape — the page lays it beside the month's actual. */
 export type ForecastMonthReport = {
-  from: string; to: string; byParty: false;
+  from: string; to: string; byParty: boolean;
   columns: Array<{ code: string; name: string }>;
   opening: Record<string, number>;
   receipts: RpRow[]; payments: RpRow[];
@@ -144,12 +149,13 @@ const monthEnd = (ym: string): string => {
   return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
 
-/** One month's legs as the report's rows, entries, tree and totals. */
-export function forecastMonthReport(month: string, legs: readonly CashLeg[], tree: LayoutItem[], stored: boolean, companyId: number, columnName: string): ForecastMonthReport {
+/** One month's legs as the report's rows, entries, tree and totals. `parties`: the control accounts to lay the money
+    under by debtor / creditor; null lays it by account. */
+export function forecastMonthReport(month: string, legs: readonly CashLeg[], tree: LayoutItem[], stored: boolean, companyId: number, columnName: string, parties: PartyControls | null): ForecastMonthReport {
   const receipts = new Map<string, RpRow>();
   const payments = new Map<string, RpRow>();
   const entries: RpEntry[] = [];
-  for (const l of legs) {
+  for (const l of parties === null ? legs : legsByParty(legs, parties)) {
     const book = l.flow === 'in' ? receipts : payments;
     const splitTo: SplitTo | undefined = l.group ? (l.group.id === 'DEP' ? 'deposit' : 'settlement') : undefined;
     const row: RpRow = book.get(l.key) ?? { key: l.key, code: l.code, name: l.name, cells: {}, totalSen: 0, ...(l.group ? { group: { id: l.group.id, label: l.group.label } } : {}), ...(splitTo ? { splitTo } : {}) };
@@ -163,14 +169,14 @@ export function forecastMonthReport(month: string, legs: readonly CashLeg[], tre
   }
   const rank = (r: RpRow): number => (r.group?.id === 'DEP' ? 0 : r.group?.id === 'BAL' ? 1 : 2);
   const byKey = (m: Map<string, RpRow>): RpRow[] => [...m.values()].filter((r) => r.totalSen !== 0)
-    .sort((a, b) => String(a.code ?? '').localeCompare(String(b.code ?? '')) || rank(a) - rank(b) || a.key.localeCompare(b.key));
+    .sort((a, b) => String(a.code ?? '').localeCompare(String(b.code ?? '')) || rank(a) - rank(b) || (parties === null ? 0 : a.name.localeCompare(b.name)) || a.key.localeCompare(b.key));
   const receiptRows = byKey(receipts);
   const paymentRows = byKey(payments);
   const cf = layOutCashFlow(tree, cashFlowLines(receiptRows), cashFlowLines(paymentRows), companyId);
   const inSen = receiptRows.reduce((s, r) => s + r.totalSen, 0);
   const outSen = paymentRows.reduce((s, r) => s + r.totalSen, 0);
   return {
-    from: `${month}-01`, to: monthEnd(month), byParty: false,
+    from: `${month}-01`, to: monthEnd(month), byParty: parties !== null,
     columns: [{ code: FORECAST_COLUMN, name: columnName }],
     opening: { [FORECAST_COLUMN]: 0 },
     receipts: receiptRows, payments: paymentRows,
@@ -291,10 +297,10 @@ async function loadInstalments(sb: Sb, companyId: number, chart: Chart, win: { f
 
 
 type OrderRow = {
-  doc_no: string; so_date: string | null; debtor_name: string | null; balance_sen_live: number | string | null; status: string | null;
+  doc_no: string; so_date: string | null; debtor_name: string | null; debtor_code: string | null; customer_id: string | null; balance_sen_live: number | string | null; status: string | null;
   amended_delivery_date: string | null; customer_delivery_date: string | null;
 };
-const ORDER_COLS = 'doc_no, so_date, debtor_name, balance_sen_live, status, amended_delivery_date, customer_delivery_date';
+const ORDER_COLS = 'doc_no, so_date, debtor_name, debtor_code, customer_id, balance_sen_live, status, amended_delivery_date, customer_delivery_date';
 /** The Sales Orders list's own relation: an order's balance there is its total less every payment row on it
     (scm/shared/so-outstanding), never the stale header column (owner 2026-12-18 「两个都修」). */
 export const ORDERS_WITH_PAID = 'mfg_sales_orders_with_payment_totals';
@@ -323,7 +329,10 @@ async function loadOpenOrders(sb: Sb, companyId: number, first: string): Promise
   const baseline: OpenOrder[] = [];
   for (const o of rows.values()) {
     if (NOT_OPEN.has(String(o.status ?? '').toUpperCase())) continue;
-    const base = { docNo: String(o.doc_no), soDate: String(o.so_date ?? ''), customer: String(o.debtor_name ?? o.doc_no), deliveryDate: o.amended_delivery_date ?? o.customer_delivery_date ?? null };
+    const base = {
+      docNo: String(o.doc_no), soDate: String(o.so_date ?? ''), customer: String(o.debtor_name ?? o.doc_no), customerCode: customerPartyCode(o.debtor_code, o.customer_id),
+      deliveryDate: o.amended_delivery_date ?? o.customer_delivery_date ?? null,
+    };
     const now = Number(o.balance_sen_live ?? 0);
     if (now > 0) live.push({ ...base, balanceSen: now });
     const then = now + (since.get(base.docNo) ?? 0);
@@ -419,6 +428,7 @@ async function loadDocsFacts(sb: Sb, companyId: number, a: {
 
 function docsColumn(companyId: number, facts: DocsFacts, a: {
   currentMonth: string; ar: string; ap: string; nameOf: (code: string) => string; tree: LayoutItem[]; stored: boolean; costs: CashLeg[]; inputs: CashLeg[];
+  parties: PartyControls | null;
 }): NonNullable<CashFlowForecastPayload['docs']> {
   const built = buildDocsLegs({
     currentYm: a.currentMonth, lastYm: addMonthsYm(a.currentMonth, FORECAST_MONTHS_AHEAD),
@@ -430,7 +440,7 @@ function docsColumn(companyId: number, facts: DocsFacts, a: {
   return {
     months: built.months.map((month) => ({
       month, future: month > a.currentMonth,
-      report: forecastMonthReport(month, built.legs.filter((l) => l.ym === month), a.tree, a.stored, companyId, DOCS_COLUMN_NAME),
+      report: forecastMonthReport(month, built.legs.filter((l) => l.ym === month), a.tree, a.stored, companyId, DOCS_COLUMN_NAME, a.parties),
     })),
     asAt: `${a.currentMonth}-01`, undated: built.undated, beyond: built.beyond, flagged: built.flagged,
   };
@@ -634,6 +644,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, layoutI
     receiptMix: receipts.mix, purchaseMix,
     supplierTerm: (id) => termOf(byId.get(id)),
     supplierName: (id) => String(byId.get(id)?.name ?? `Unknown supplier (${id})`),
+    supplierCode: (id) => byId.get(id)?.code ?? null,
     salaryCodes,
   });
   for (const id of built.flagged) flaggedIds.add(id);
@@ -651,7 +662,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, layoutI
   };
 }
 
-export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], from: string, to: string, today: string): Promise<{ ok: true; payload: CashFlowForecastPayload } | Fail> {
+export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], from: string, to: string, today: string, byParty: boolean): Promise<{ ok: true; payload: CashFlowForecastPayload } | Fail> {
   const b = await forecastBasis(env, sb, companyId, layoutIds, today);
   if (!b.ok) return b;
   const { win, roles, master, chart, byId, flaggedIds, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf, rpLayout, purchaseCodes } = b;
@@ -659,6 +670,8 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
   const grid = { grid: b.grid, suppliers: b.suppliers };
   const receipts = { mix: b.receiptMix };
   const tree = blockOf(rpLayout.layout.blocks, 'accounts');
+  const control = (code: string): { code: string; name: string } => ({ code, name: nameOf(code) });
+  const parties: PartyControls | null = byParty ? { ar: control(roles.AR), ap: control(roles.AP), apOther: control(roles.AP_OTHER) } : null;
 
   let facts: DocsFacts | null = null;
   let tf: { facilities: TfFacilityPayload[]; legs: CashLeg[]; interestCodes: Set<string> } = { facilities: [], legs: [], interestCodes: new Set() };
@@ -698,12 +711,12 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
   const inShown = new Set(shown.map((m) => m.month));
   const placed = [...legs, ...b.instalmentLegs.filter((l) => inShown.has(l.ym))];
   const months = shown.map(({ month, future }) => ({
-    month, future, report: forecastMonthReport(month, placed.filter((l) => l.ym === month), tree, rpLayout.stored, companyId, PNL_COLUMN_NAME),
+    month, future, report: forecastMonthReport(month, placed.filter((l) => l.ym === month), tree, rpLayout.stored, companyId, PNL_COLUMN_NAME, parties),
   }));
   const docs = facts == null ? null : docsColumn(companyId, facts, {
     currentMonth, ar: roles.AR, ap: roles.AP, nameOf, tree, stored: rpLayout.stored,
     costs: [...pnlLegs.filter(isCost), ...(books?.payroll ?? []), ...b.instalmentLegs],
-    inputs: [...inputLegs, ...tf.legs],
+    inputs: [...inputLegs, ...tf.legs], parties,
   });
   const mixTotal = receipts.mix.reduce((s, m) => s + m.weight, 0);
   return {
@@ -749,12 +762,13 @@ export const cashFlowForecastHandler = async (c: Ctx): Promise<Response> => {
   if (!MONTH.test(from) || !MONTH.test(to) || from > to || monthsBetween(from, to) > 35) {
     return c.json({ error: 'bad_range', message: 'from and to must be YYYY-MM, from on or before to, at most 36 months.' }, 400);
   }
+  const byParty = String(c.req.query('party') ?? '') === '1';
   const ids = allowedIds(c);
   const today = todayMyt();
-  const key = [co.companyId, ids.join('.'), from, to, today].join('|');
+  const key = [co.companyId, ids.join('.'), from, to, today, byParty ? 'party' : 'account'].join('|');
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildCashFlowForecast(c.env, c.get('supabase'), co.companyId, ids, from, to, today);
+  const r = await buildCashFlowForecast(c.env, c.get('supabase'), co.companyId, ids, from, to, today, byParty);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(key, { at: Date.now(), payload: r.payload });

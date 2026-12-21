@@ -28,13 +28,13 @@ export type CashFlowForecast = {
   } | null;
 };
 
-export const cashFlowForecastPath = (from: string, to: string): string =>
-  `/accounting/reports/cash-flow-forecast?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+export const cashFlowForecastPath = (from: string, to: string, byParty: boolean): string =>
+  `/accounting/reports/cash-flow-forecast?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${byParty ? '&party=1' : ''}`;
 
-/** The months from..to (YYYY-MM); off while either is blank. */
-export const useCashFlowForecast = (from: string, to: string) => useQuery({
-  queryKey: ['report-rp-forecast', from, to],
-  queryFn: () => authedFetch<CashFlowForecast>(cashFlowForecastPath(from, to)),
+/** The months from..to (YYYY-MM), by account or by debtor / creditor; off while either month is blank. */
+export const useCashFlowForecast = (from: string, to: string, byParty: boolean) => useQuery({
+  queryKey: ['report-rp-forecast', from, to, byParty],
+  queryFn: () => authedFetch<CashFlowForecast>(cashFlowForecastPath(from, to, byParty)),
   enabled: Boolean(from && to),
   staleTime: 30_000,
   retry: retryUnlessClientError,

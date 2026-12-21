@@ -71,7 +71,7 @@ import { inBankShares, loadCardPayoutFacts, merchantMatched, paymentKey, type Ca
 import { loadOrderPaymentFacts, paymentKinds, type OrderPaymentFacts, type PaymentKind } from '../../acc/order-payment-kind';
 import { loadAutoCountReceipts, type AutoCountReceipt } from '../../acc/autocount-receipts';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
-import { partyNameKey } from '../../acc/typed-text';
+import { partyRowKey, partyRowName } from '../../acc/cash-flow-parties';
 import { absorbsOrderDeposit } from '../lib/si-order-deposit';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 
@@ -652,9 +652,9 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
         const onControl = controlCodes.has(l.account_code);
         /* The party keys on its CODE where the line carries one (owner 2026-09-08:
            one customer, one code — two customers can share a name), the name
-           still being what the row reads. */
-        const key = byParty && onControl ? `${l.account_code}:${l.party_code ?? partyNameKey(l.party_name) ?? '—'}` : l.account_code;
-        const name = byParty && onControl ? `${l.party_name ?? '(no party)'} · ${l.account_name ?? l.account_code}` : String(l.account_name ?? l.account_code);
+           still being what the row reads (acc/cash-flow-parties). */
+        const key = byParty && onControl ? `${l.account_code}:${partyRowKey(l.party_code ?? null, l.party_name)}` : l.account_code;
+        const name = byParty && onControl ? partyRowName(l.party_name, l.account_name ?? l.account_code) : String(l.account_name ?? l.account_code);
         const lineMeta = { ...meta, party: l.party_name ?? null };
         if (!byParty && l.account_code === roles.AR) {
           const signed = side === 'R' ? amt : -amt;
