@@ -20,6 +20,7 @@ import { detectFloorplanSize, isFloorplanTitle, sizeSourcesReady } from "../serv
 import { maybeAutoApplySummaryTotal } from "../services/salesReportAutoApply";
 import {
   createProject,
+  isProjectStatus,
   patchProject,
   getProjectDetail,
   listProjects,
@@ -2243,11 +2244,16 @@ app.post("/", requirePermission("projects.write"), async (c) => {
     venue?: string;
     state?: string;
     organizer?: string;
+    contractor?: string;
+    status?: string;
     notion_url?: string;
     pic_id?: number | null;
   }>();
   if (!body.name || !body.name.trim()) {
     return c.json({ error: "name is required" }, 400);
+  }
+  if (body.status != null && !isProjectStatus(body.status)) {
+    return c.json({ error: "status must be confirmed, pending or cancelled" }, 400);
   }
   // Project creation is gated by projects.write + canCreateEvent (the member's
   // "Can open projects" tick) above. The PIC/brand row-level ACL was removed (owner decision 2026-08-19),
@@ -2264,6 +2270,8 @@ app.post("/", requirePermission("projects.write"), async (c) => {
       venue: body.venue ?? null,
       state: body.state ?? null,
       organizer: body.organizer ?? null,
+      contractor: body.contractor?.trim() || null,
+      status: body.status ?? null,
       notion_url: body.notion_url ?? null,
       pic_id: picId,
       created_by: user?.id ?? 0,
@@ -4491,6 +4499,8 @@ app.post("/import/csv", requirePermission("projects.manage"), async (c) => {
         venue: row.venue || null,
         state: row.state || null,
         organizer: row.organizer || null,
+        contractor: null,
+        status: null,
         notion_url: row.notion_url || null,
         created_by: user?.id ?? 0,
         company_id: activeCompanyId(c),

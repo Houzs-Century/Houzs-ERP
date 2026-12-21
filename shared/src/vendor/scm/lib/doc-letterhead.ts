@@ -187,55 +187,63 @@ export function drawDocLetterhead(doc: Doc, spec: DocLetterheadSpec): DocLetterh
     rightBottom = boxTop + BOX_H;
   }
 
+  const drawCompanyBlock = (x0: number, draw: boolean) => {
+    const leftMaxW = Math.max(40, rightEdge - rightW - GUTTER - x0);
+    const textX = x0;
+    const put = (t: string, x: number, yy: number) => { if (draw) doc.text(t, x, yy); };
+    const companyPt = fitSize(doc, name, LETTERHEAD_PT.company, LETTERHEAD_PT.companyMin, leftMaxW, 'bold');
+    font(doc, companyPt, 'bold');
+    let y = baselineOf(T, companyPt);
+    put(name, textX, y);
+
+    font(doc, LETTERHEAD_PT.meta);
+    if (COMPANY.reg) {
+      y += 2 + pt(LETTERHEAD_PT.meta);
+      put(COMPANY.reg, textX, y);
+    }
+
+    const addressLines = doc.splitTextToSize(
+      COMPANY.addressLines.map((l) => l.trim()).filter(Boolean).join(' '), leftMaxW,
+    ) as string[];
+    let first = true;
+    for (const line of addressLines) {
+      y += first ? 2 + pt(LETTERHEAD_PT.meta) : pt(LETTERHEAD_PT.meta * LINE);
+      first = false;
+      put(line, textX, y);
+    }
+
+    const cs = [COMPANY.csPhone || COMPANY.phone, COMPANY.csEmail || COMPANY.email]
+      .map((v) => (v || '').trim())
+      .filter(Boolean);
+    if (cs.length > 0) {
+      const label = 'Customer Service';
+      const labelW = doc.getTextWidth(label) + 2;
+      const valueW = Math.max(30, leftMaxW - labelW);
+      const oneLine = cs.join('  ·  ');
+      const csRows: Array<[number, string]> = doc.getTextWidth(oneLine) <= valueW
+        ? [[textX + labelW, oneLine]]
+        : cs.map((v, i) => [i > 0 && doc.getTextWidth(v) > valueW ? textX : textX + labelW, v]);
+      csRows.forEach(([x, text], i) => {
+        y += i === 0 ? 2 + pt(LETTERHEAD_PT.meta) : pt(LETTERHEAD_PT.meta * LINE);
+        if (i === 0) put(label, textX, y);
+        put(text, x, y);
+      });
+    }
+    return { y, companyPt, leftMaxW };
+  };
+
   let logoBottom = 0;
   if (logo && logoBox) {
+    const blockBottom = drawCompanyBlock(textX, false).y + 1.2;
+    const logoTop = T + Math.max(1, (blockBottom - T - logoBox.h) / 2);
     try {
-      doc.addImage(logo.dataUrl, logo.format, M + (LETTERHEAD_LOGO_BOX.w - logoBox.w) / 2, T + 1, logoBox.w, logoBox.h);
-      logoBottom = T + 1 + logoBox.h;
+      doc.addImage(logo.dataUrl, logo.format, M + (LETTERHEAD_LOGO_BOX.w - logoBox.w) / 2, logoTop, logoBox.w, logoBox.h);
+      logoBottom = logoTop + logoBox.h;
     } catch {
       textX = M;
     }
   }
-
-  const leftMaxW = Math.max(40, rightEdge - rightW - GUTTER - textX);
-  const companyPt = fitSize(doc, name, LETTERHEAD_PT.company, LETTERHEAD_PT.companyMin, leftMaxW, 'bold');
-  font(doc, companyPt, 'bold');
-  let y = baselineOf(T, companyPt);
-  doc.text(name, textX, y);
-
-  font(doc, LETTERHEAD_PT.meta);
-  if (COMPANY.reg) {
-    y += 2 + pt(LETTERHEAD_PT.meta);
-    doc.text(COMPANY.reg, textX, y);
-  }
-
-  const addressLines = doc.splitTextToSize(
-    COMPANY.addressLines.map((l) => l.trim()).filter(Boolean).join(' '), leftMaxW,
-  ) as string[];
-  let first = true;
-  for (const line of addressLines) {
-    y += first ? 2 + pt(LETTERHEAD_PT.meta) : pt(LETTERHEAD_PT.meta * LINE);
-    first = false;
-    doc.text(line, textX, y);
-  }
-
-  const cs = [COMPANY.csPhone || COMPANY.phone, COMPANY.csEmail || COMPANY.email]
-    .map((v) => (v || '').trim())
-    .filter(Boolean);
-  if (cs.length > 0) {
-    const label = 'Customer Service';
-    const labelW = doc.getTextWidth(label) + 2;
-    const valueW = Math.max(30, leftMaxW - labelW);
-    const oneLine = cs.join('  ·  ');
-    const csRows: Array<[number, string]> = doc.getTextWidth(oneLine) <= valueW
-      ? [[textX + labelW, oneLine]]
-      : cs.map((v, i) => [i > 0 && doc.getTextWidth(v) > valueW ? textX : textX + labelW, v]);
-    csRows.forEach(([x, text], i) => {
-      y += i === 0 ? 2 + pt(LETTERHEAD_PT.meta) : pt(LETTERHEAD_PT.meta * LINE);
-      if (i === 0) doc.text(label, textX, y);
-      doc.text(text, x, y);
-    });
-  }
+  const { y, companyPt, leftMaxW } = drawCompanyBlock(textX, true);
 
   const ruleY = Math.max(y + 1.2, rightBottom, logoBottom) + 5;
   doc.setDrawColor(0, 0, 0);

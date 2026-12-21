@@ -1,9 +1,10 @@
 
 import { monthEnd } from '../../lib/dateRangePresets';
-import type { DeptBasis } from '../../vendor/scm/lib/department-queries';
+import type { BoothSetup, ChargeRates, DeptBasis, DeptBlock } from '../../vendor/scm/lib/department-queries';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
-import type { GridColumn } from './reports/FinanceGrid';
-import { ESTIMATE_META } from './reports/pnlEstimates';
+import type { GridRow } from './reports/FinanceGrid';
+import { BOOTH_ESTIMATE_META, ESTIMATE_META } from './reports/pnlEstimates';
+import type { ReportTile } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
 
 export type Mode = 'single' | 'months';
@@ -28,15 +29,60 @@ export const BASIS_WORDS: Record<DeptBasis, { name: string; sales: string }> = {
   actual: { name: 'Actual', sales: 'sales invoices, as booked' },
 };
 
+/** What a department's page calls its blocks and their totals. */
+export const departmentBlockWords = (name: string): Record<DeptBlock, { label: string; totalLabel: string }> => ({
+  tradingIncome: { label: 'SALES', totalLabel: 'Total sales' },
+  costOfSales: { label: 'COST OF SALES', totalLabel: 'Total cost of sales' },
+  otherIncome: { label: 'OTHER INCOME', totalLabel: 'Total other income' },
+  expenses: { label: `${name.toUpperCase()} EXPENSES`, totalLabel: `Total ${name} expenses` },
+  taxation: { label: 'TAXATION', totalLabel: 'Total taxation' },
+});
+export const CHARGES_WORDS = { label: 'CHARGES BETWEEN DEPARTMENTS', totalLabel: 'Total charges between departments' } as const;
+
+/** A department's page in the order it is read: one the others pay has the charges between departments first, as the income
+    they are (owner 2026-12-07: 「应该是income - 那些expense」; 2026-12-21, the forecast: 「G&A income不是应该在上面吗」), the one
+    that pays them has them under its expenses. A block with nothing in it is left out. */
+export function departmentRows(at: Record<DeptBlock, GridRow> & { gross: GridRow | null; between: GridRow; net: GridRow; paidByOthers: boolean }): GridRow[] {
+  return [
+    at.tradingIncome, at.costOfSales, at.gross, at.paidByOthers ? at.between : null, at.otherIncome, at.expenses, at.paidByOthers ? null : at.between, at.taxation, at.net,
+  ].filter((r): r is GridRow => r !== null && (!r.kids || r.kids.length > 0));
+}
+
+/** A department's figures over its page: its own sales and gross profit where it sells, else the sales its charges are worked
+    on and its expenses; the charges, on the side its page has them; its profit. */
+export function departmentTiles(at: {
+  name: string; hasSales: boolean; paidByOthers: boolean; salesSub: string; baseSub: string;
+  salesSen: number; grossSen: number; baseSen: number; expensesSen: number; betweenSen: number; netSen: number;
+}): ReportTile[] {
+  const of = at.hasSales ? { sen: at.salesSen, word: 'sales' } : { sen: at.baseSen, word: 'sales excluding service' };
+  const charges: ReportTile = {
+    key: 'between', label: 'Charges between departments', value: whole(at.betweenSen), sub: at.betweenSen < 0 ? 'paid to the other departments' : 'paid to it by the others',
+  };
+  return [
+    ...(at.hasSales ? [
+      { key: 'sales', label: 'Sales', value: whole(at.salesSen), sub: at.salesSub },
+      { key: 'gross', label: 'Gross profit', value: whole(at.grossSen), sub: `${pctText(at.grossSen, at.salesSen)} of sales` },
+    ] : [{ key: 'base', label: 'Sales excluding service', value: whole(at.baseSen), sub: at.baseSub }]),
+    ...(at.paidByOthers ? [charges] : []),
+    ...(at.hasSales ? [] : [{ key: 'expenses', label: `${at.name} expenses`, value: whole(at.expensesSen), sub: `${pctText(at.expensesSen, at.baseSen)} of sales excluding service` }]),
+    ...(at.paidByOthers ? [] : [charges]),
+    { key: 'net', label: `${at.name} profit`, value: whole(at.netSen), tone: at.netSen < 0 ? 'late' : 'good', sub: `${pctText(at.netSen, of.sen)} of ${of.word}` },
+  ];
+}
+
 /** The months as their columns stand: the newest leftmost, as the company P&L shows them (owner 2026-12-07). */
 export const newestFirst = (months: readonly string[]): string[] => [...months].sort((a, b) => b.localeCompare(a));
 
-/** Whole range = a Total; By month = a Total, then one column per month, the newest first. */
-export function monthColumns(months: readonly string[], mode: Mode, showPct: boolean): GridColumn[] {
-  const total: GridColumn = { key: 'T', label: 'Total', sub: spanText(months), kind: 'money', width: showPct ? 172 : 130, total: true, edge: mode === 'months' };
-  return mode === 'single' ? [total] : [total, ...newestFirst(months).map((m) => ({ key: m, label: short(m), kind: 'money' as const, width: showPct ? 172 : 120 }))];
-}
-/** A column's months: the Total's every month, a month's its own. */
-export const scopeOf = (months: readonly string[]) => (key: string): string[] => (key === 'T' ? [...months] : [key]);
-/** An exported sheet that names the estimates it holds (owner 2026-12-02). */
-export const withEstimateMeta = (sheet: ReportSheet, estimates: boolean): ReportSheet => (estimates ? { ...sheet, meta: [...sheet.meta, ESTIMATE_META] } : sheet);
+/** An exported sheet that names the estimates it holds (owner 2026-12-02). `booth`: its booth setup is each fair's. */
+export const withEstimateMeta = (sheet: ReportSheet, estimates: boolean, booth: boolean): ReportSheet =>
+  (estimates ? { ...sheet, meta: [...sheet.meta, booth ? BOOTH_ESTIMATE_META : ESTIMATE_META] } : sheet);
+/** What Performance counts at another figure than the booked one, as the note under the table says it: the
+    commission at its bills, merchandise at its rate, the booth setup at each fair's. Empty for a company that has none. */
+export const notAsBooked = (p: { commissionBills: boolean; rates: ChargeRates; boothSetup: BoothSetup | null }): string => {
+  const words = [
+    p.commissionBills ? "its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate)" : '',
+    p.rates.merchandiseBp > 0 ? 'merchandise at its rate in place of the terminal charges' : '',
+    p.boothSetup ? "its booth setup at Project Overview's Setup, each fair in the month it starts (one with no cost recorded yet at its typed Forecast, else at the last same fair's amount, an estimate)" : '',
+  ].filter((w) => w !== '');
+  return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+};

@@ -35,7 +35,7 @@ export function BreakdownFiles({ caseId, refs, onChanged }: { caseId: string; re
   };
 
   const open = async (key: string) => {
-    try { await openLoadedTab(() => api.fetchBlobUrl(`${base}/file?key=${encodeURIComponent(key)}`), 60_000); }
+    try { await openLoadedTab(() => api.fetchBlobUrl(`${base}/file?key=${encodeURIComponent(key)}`), 60_000, mediaLabel(key)); }
     catch (e) { setErr(errText(e)); }
   };
 

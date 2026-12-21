@@ -131,8 +131,9 @@ describe('every document that CAN add a line offers it from the page you start o
 
   it('the PHONE sales order offers it from the detail and hands off to the editor with a new line open', () => {
     const detail = read('mobile/MobileSODetail.tsx');
-    expect(detail).toContain('ADD_LINE_LABEL');
+    expect(detail).toContain('<MobileSoActionBar');
     expect(detail).toContain('onAddLine(docNo)');
+    expect(read('mobile/MobileSoActionBar.tsx')).toContain('label: ADD_LINE_LABEL');
     expect(read('mobile/MobileApp.tsx')).toContain('addLine: true');
     const editor = read('mobile/MobileNewSO.tsx');
     expect(editor).toContain('openAddLine');

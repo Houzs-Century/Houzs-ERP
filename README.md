@@ -202,7 +202,7 @@ Create the first owner account with `wrangler d1 execute …` or the bootstrap r
 
 ## Cron schedule
 
-Three triggers, declared in `backend/wrangler.toml` under `[triggers] crons` and
+Triggers, declared in `backend/wrangler.toml` under `[triggers] crons` and
 dispatched by `scheduled(event, env, ctx)` in `backend/src/index.ts`.
 
 **The per-job list is NOT reproduced here.** It used to be, and it rotted into
@@ -216,6 +216,7 @@ slot and is the only copy that cannot lie; read it there.
 | `*/5 * * * *` | `backend/src/index.ts`, the `event.cron === "*/5 * * * *"` branch |
 | `*/30 * * * *` | same file, the `*/30` branch |
 | `0 2 * * *` | same file, the `0 2` branch |
+| `10 2 * * *` | same file, the `10 2` branch (delivered orders and their invoices) |
 
 Everything else runs on demand from user actions (Refresh buttons, panel
 interactions, manual `Sync All`).

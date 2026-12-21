@@ -9,7 +9,10 @@
 //   · sales arrive by the last 3 complete months' customer receipts measured
 //     against their order month, each as a Deposit or a Settlement (owner
 //     2026-11-24, D2: the deposit counts in the order month, the balance
-//     follows delivery; every customer COD, D1) — on the debtor control;
+//     follows delivery; every customer COD, D1) — on the debtor control; a
+//     month whose sales are worked out from the orders (owner 2026-12-18,
+//     scm/shared/forecast-auto.ts) is already timed: its deposits and its
+//     balances arrive in it;
 //   · a purchase line split by supplier pays each supplier after its own
 //     payment term (Other, and a supplier without a usable term, a month
 //     later — owner 2026-11-24: he fills the terms in); a purchase line keyed
@@ -29,6 +32,7 @@ import {
   OTHER_SUPPLIER, blockOfSection, isPurchaseAccount, monthFigures,
   type ForecastAccount, type ForecastGrid, type SupplierGrid,
 } from '../scm/shared/forecast-pnl';
+import type { TimedSales } from '../scm/shared/forecast-auto';
 
 export type TermInfo = { months: number; flagged: boolean };
 
@@ -121,7 +125,7 @@ export type CashLeg = {
   ym: string;
   fromYm: string;
   ref: string | null;
-  source: 'pnl' | 'input' | 'order' | 'bill' | 'tf';
+  source: 'pnl' | 'input' | 'order' | 'bill' | 'tf' | 'books';
   flow: 'in' | 'out';
   code: string;
   key: string;
@@ -139,6 +143,7 @@ const KIND_LABEL: Record<ReceiptKind, string> = { DEP: 'Deposit', BAL: 'Settleme
 export type PnlCashInput = {
   grid: ForecastGrid;
   suppliers: SupplierGrid;
+  timedSales: Readonly<Record<string, TimedSales>>;
   accounts: ForecastAccount[];
   arCode: string;
   receiptMix: ReceiptMix;
@@ -149,7 +154,8 @@ export type PnlCashInput = {
 };
 
 const monthWords = (n: number): string => (n === 0 ? 'the same month' : n === 1 ? 'a month later' : `${n} months later`);
-const monthTitle = (ym: string): string =>
+/** "2026-11" → "Nov 2026". */
+export const monthTitle = (ym: string): string =>
   new Date(`${ym}-01T00:00:00Z`).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** Every stored forecast month as cash legs, with the lines left out as
@@ -162,11 +168,18 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
   for (const S of Object.keys(input.grid).sort()) {
     const f = monthFigures(input.grid[S] ?? {}, input.suppliers[S] ?? {}, input.accounts);
     const from = `${monthTitle(S)} Forecast P&L`;
-    for (const p of spreadSen(f.salesSen, input.receiptMix)) {
+    const timed = Object.prototype.hasOwnProperty.call(input.timedSales, S) ? input.timedSales[S]! : null;
+    const parts = timed
+      ? [
+        { kind: 'DEP' as const, months: 0, sen: timed.depositSen, how: "deposits on the month's new orders" },
+        { kind: 'BAL' as const, months: 0, sen: f.salesSen - timed.depositSen, how: 'balances of the orders due this month' },
+      ].filter((p) => p.sen !== 0)
+      : spreadSen(f.salesSen, input.receiptMix).map((p) => ({ ...p, how: `${monthWords(p.months)} after the order month` }));
+    for (const p of parts) {
       legs.push({
         ym: addMonthsYm(S, p.months), fromYm: S, ref: null, source: 'pnl', flow: 'in', code: input.arCode, key: `${input.arCode}:${p.kind}:FC`, name: FORECAST_ROW_NAME,
         group: { id: p.kind, label: KIND_LABEL[p.kind] }, sen: p.sen, party: 'Forecast sales',
-        note: `${from} sales · ${KIND_LABEL[p.kind].toLowerCase()} · ${monthWords(p.months)} after the order month`,
+        note: `${from} sales · ${KIND_LABEL[p.kind].toLowerCase()} · ${p.how}`,
       });
     }
     for (const l of f.lines) {

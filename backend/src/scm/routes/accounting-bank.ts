@@ -23,6 +23,7 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { parseBankStatement } from '../../acc/bank-parse';
 import { REPEAT_KIND, pairRepeats, repeatNote, repeatsAmong } from '../../acc/bank-repeats';
+import { fillOffer, pairAcrossFiles } from '../../acc/bank-fill';
 import { readPdfContent, pdfDigits, parsePdfStatement } from '../../acc/bank-parse-pdf';
 import { monthWindow } from '../../acc/bank-month';
 import {
@@ -45,6 +46,7 @@ import { undoBatchReceipt } from '../../acc/settlement';
 import { postBankCredit } from '../../acc/bank-receive';
 import { undoCardSettlement } from '../../acc/bank-card-settle';
 import { bookCompanyTransfers, undoCompanyTransfer } from '../../acc/money-at-company';
+import { closeQrLinesHeldByBank, reopenQrLinesOf } from '../../acc/qr-lines-follow-bank';
 import { formaliseReceiptsForBankMatch } from '../../acc/receipts';
 import { withJournalRefs } from '../../acc/journal-refs';
 import { fmtSen } from '../shared/format';
@@ -230,31 +232,23 @@ export const bankUpload = guard(async (c) => {
     periodTo = window.to;
   }
 
-  /* ONE SOURCE PER MONTH. A statement PDF and a CSV export of the same days
-     print the same movements in different words, so the fingerprint that
-     keeps two CSV exports from doubling a movement (below) cannot tell them
-     apart — and a month read from both would count everything twice. A PDF
-     is refused where the account already holds CSV movements on its days, and
-     a CSV where it holds PDF ones (docs/bugs/0869). Two CSV exports overlap as
-     they always did. */
-  {
-    const { data: others, error: oErr } = await sb.from('acc_bank_statements')
-      .select('file_name, period_from, period_to, line_count')
-      .eq('company_id', co.companyId).eq('account_code', accountCode);
-    if (oErr) return c.json({ error: 'load_failed', reason: oErr.message }, 500);
-    const clash = ((others ?? []) as Array<{ file_name: string; period_from: string | null; period_to: string | null; line_count: number | null }>)
-      .find((s) => Number(s.line_count ?? 0) > 0
-        && String(s.period_from ?? '').slice(0, 10) <= periodTo && String(s.period_to ?? '').slice(0, 10) >= periodFrom
-        && /\.pdf$/i.test(String(s.file_name ?? '')) !== Boolean(pdf));
-    if (clash) {
-      return c.json({
-        error: 'mixed_sources',
-        message: pdf
-          ? `${clash.file_name} already covers these days from a CSV export; a statement PDF for the same days would record them twice. One source per month.`
-          : `${clash.file_name} already covers these days from a statement PDF; a CSV export for the same days would record them twice. One source per month.`,
-      }, 409);
-    }
-  }
+  /* A PDF AND A CSV OF THE SAME DAYS. They print the same movements in
+     different words, so the fingerprint that keeps two CSV exports from
+     doubling a movement (below) cannot pair them, and a month read from both
+     would count everything twice (docs/bugs/0869). Such a file is paired with
+     the other kind by day and amount instead (acc/bank-fill.ts) and answered
+     with the movements it would add; sent again with `fill`, it is loaded
+     adding only those (owner 2026-12-10). Two CSV exports overlap as they
+     always did. */
+  const { data: others, error: oErr } = await sb.from('acc_bank_statements')
+    .select('id, file_name, file_hash, period_from, period_to, line_count')
+    .eq('company_id', co.companyId).eq('account_code', accountCode);
+  if (oErr) return c.json({ error: 'load_failed', reason: oErr.message }, 500);
+  const statements = (others ?? []) as Array<{ id: number; file_name: string | null; file_hash: string | null; period_from: string | null; period_to: string | null; line_count: number | null }>;
+  const otherKind = statements.filter((s) => /\.pdf$/i.test(String(s.file_name ?? '')) !== Boolean(pdf));
+  const crossing = otherKind.filter((s) => Number(s.line_count ?? 0) > 0
+    && String(s.period_from ?? '').slice(0, 10) <= periodTo && String(s.period_to ?? '').slice(0, 10) >= periodFrom);
+  const crossIds = new Set(crossing.length > 0 ? otherKind.map((s) => Number(s.id)) : []);
 
   for (const edge of new Set([periodFrom, periodTo])) {
     const shut = await refuseIfLocked(
@@ -303,9 +297,26 @@ export const bankUpload = guard(async (c) => {
      is a copy and is never an earlier print. */
   const earlier = await loadLinesForRepeats(sb, co.companyId, accountCode);
   if (!earlier.ok) return c.json({ error: 'load_failed', reason: earlier.reason }, 500);
-  const alreadyRecorded = pairRepeats(earlier.lines.filter((l) => l.kind !== REPEAT_KIND), decisions.map((d) => d.movement));
+  const prints = earlier.lines.filter((l) => l.kind !== REPEAT_KIND);
+  const incoming = decisions.map((d) => d.movement);
+  const alreadyRecorded = pairRepeats(prints.filter((l) => !crossIds.has(l.statementId)), incoming);
 
   const fileHash = await sha256Hex(content);
+  if (crossing.length > 0) {
+    const theirs = prints.filter((l) => crossIds.has(l.statementId));
+    const left = incoming.flatMap((_, i) => (alreadyRecorded[i] == null ? [i] : []));
+    const paired = pairAcrossFiles(theirs, left.map((i) => incoming[i]!));
+    left.forEach((i, k) => { alreadyRecorded[i] = paired.where[k] ?? null; });
+    if (body.fill !== true) {
+      if (statements.some((s) => s.file_hash === fileHash)) {
+        return c.json({ error: 'already_uploaded', message: 'This exact file has already been uploaded. Open the existing statement instead of loading it twice.' }, 409);
+      }
+      return c.json(fillOffer({
+        kind: pdf ? 'PDF' : 'CSV', files: crossing.map((s) => String(s.file_name ?? `statement ${s.id}`)),
+        incoming, recorded: alreadyRecorded, theirs, unused: paired.unused, periodFrom, periodTo,
+      }), 409);
+    }
+  }
   const { data: stmtRow, error: stmtErr } = await sb.from('acc_bank_statements').insert({
     company_id: co.companyId,
     account_code: accountCode,
@@ -376,7 +387,10 @@ export const bankUpload = guard(async (c) => {
       };
     }),
   );
-  if (linesErr) return c.json({ error: 'save_failed', reason: linesErr.message }, 500);
+  if (linesErr) {
+    await sb.from('acc_bank_statements').delete().eq('id', statementId).eq('company_id', co.companyId);
+    return c.json({ error: 'save_failed', reason: linesErr.message }, 500);
+  }
 
   /* THE OBVIOUS ONES, before the operator sees the list (docs/bugs/0814). */
   const obvious = decisions.length === 0
@@ -385,6 +399,8 @@ export const bankUpload = guard(async (c) => {
   if (!obvious.ok) return c.json({ error: 'match_failed', reason: obvious.reason, message: `The file was read, but the obvious matches could not be applied: ${obvious.reason}` }, 500);
   /* A customer transfer matched is its money seen: its receipt turns formal (owner 2026-11-09). */
   await formaliseReceiptsForBankMatch(sb, co.companyId, accountCode, obvious.jeNos, userName(c));
+  /* The merchant reports' QR lines follow the bank (owner 2026-12-15). First: one can be the last line a payout below waits for. */
+  const qrLines = await merchantFollowsBank(sb, co.companyId, userName(c));
   /* And the merchant money the merchant side already agrees with (owner 2026-11-17). */
   const merchant = decisions.length === 0
     ? { ok: true as const, matched: 0 }
@@ -415,6 +431,7 @@ export const bankUpload = guard(async (c) => {
     autoMatched: obvious.matched + merchant.matched + linked.matched,
     /* Pairs the bank itself reversed, left out on the way in (docs/bugs/0817). */
     contraPairs: obvious.contraPairs,
+    qrLines,
     periodFrom,
     periodTo,
     inSen: parsed.inSen,
@@ -678,12 +695,13 @@ export const bankStatementAutoMatch = guard(async (c) => {
   const r = await applyObviousMatches(sb, co.companyId, statement);
   if (!r.ok) return c.json({ error: 'match_failed', reason: r.reason, message: `The obvious matches could not be applied: ${r.reason}` }, 500);
   await formaliseReceiptsForBankMatch(sb, co.companyId, statement.account_code, r.jeNos, userName(c));
+  const qrLines = await merchantFollowsBank(sb, co.companyId, userName(c));
   const merchant = await applyMerchantAgreedMatches(sb, co.companyId, { statementIds: [statement.id], bookedFrom: null }, userName(c));
   if (!merchant.ok) return c.json({ error: 'match_failed', reason: merchant.reason, message: `The merchant matches could not be applied: ${merchant.reason}` }, 500);
   const linked = await bookCompanyTransfers(sb, co.companyId, { statementIds: [statement.id] });
   if (!linked.ok) return c.json({ error: 'match_failed', reason: linked.reason, message: `The transfers from a linked company could not be booked: ${linked.reason}` }, 500);
   return c.json({
-    ok: true, matched: r.matched + merchant.matched + linked.matched, jeNos: [...r.jeNos, ...merchant.jeNos, ...linked.jeNos], contraPairs: r.contraPairs,
+    ok: true, matched: r.matched + merchant.matched + linked.matched, jeNos: [...r.jeNos, ...merchant.jeNos, ...linked.jeNos], contraPairs: r.contraPairs, qrLines,
   });
 });
 
@@ -843,6 +861,16 @@ export async function bankFollowsMerchant(sb: Parameters<typeof loadAccountLedge
     : null;
   const r = await applyMerchantAgreedMatches(sb, companyId, { statementIds: null, bookedFrom }, actor);
   return r.ok ? { matched: r.matched, jeNos: r.jeNos, left: r.left } : { error: r.reason };
+}
+
+/** The other way round (owner 2026-12-15): the QR lines on Merchant Recon whose
+    money a match here already holds close by themselves. Like the answer above it
+    rides along with a write that has already happened and never undoes it; what
+    it could not close is tried again at the next match or upload. */
+export type MerchantFollows = { closed: number; left: string[] } | { error: string };
+async function merchantFollowsBank(sb: Parameters<typeof loadAccountLedger>[0], companyId: number, actor: string | null): Promise<MerchantFollows> {
+  const r = await closeQrLinesHeldByBank(sb, companyId, actor);
+  return r.ok ? { closed: r.linked.length + r.aside.length, left: r.left } : { error: r.reason };
 }
 
 /* ── POST /bank/statements/:id/repeats — what an earlier file already recorded ──
@@ -1269,6 +1297,11 @@ export const bankLineUndo = guard(async (c) => {
       return c.json({ error: 'undo_incomplete', message: `The payments these movements took in could not be put back — ${more.reason}. The movements are left as posted so nothing is hidden.` }, 409);
     }
   }
+  /* The QR lines on Merchant Recon this match closed open again with it (owner 2026-12-15). */
+  const reopened = await reopenQrLinesOf(sb, co.companyId, ids);
+  if (!reopened.ok) {
+    return c.json({ error: 'undo_incomplete', message: `The QR lines this match closed on Merchant Recon could not be opened again — ${reopened.reason}. The movement is left as posted so nothing is hidden.` }, 409);
+  }
   const { error: unlinkErr } = await sb.from('acc_bank_statement_matches')
     .delete().eq('company_id', co.companyId).in('bank_line_id', ids);
   if (unlinkErr) return c.json({ error: 'save_failed', reason: unlinkErr.message }, 500);
@@ -1280,7 +1313,7 @@ export const bankLineUndo = guard(async (c) => {
   }).in('id', ids).eq('company_id', co.companyId);
   if (upErr) return c.json({ error: 'save_failed', reason: upErr.message }, 500);
 
-  return c.json({ ok: true, status: 'undone', linesReopened: ids.length });
+  return c.json({ ok: true, status: 'undone', linesReopened: ids.length, qrLinesReopened: reopened.reopened });
 });
 
 
@@ -1459,7 +1492,8 @@ export const bankLineMatch = guard(async (c) => {
   if (upErr) return c.json({ error: 'save_failed', reason: upErr.message }, 500);
   await formaliseReceiptsForBankMatch(sb, co.companyId, account.accountCode, [jeNo], userName(c));
 
-  return c.json({ ok: true, status: 'matched', jeNo });
+  const qrLines = Number(line.amount_sen) > 0 ? await merchantFollowsBank(sb, co.companyId, userName(c)) : null;
+  return c.json({ ok: true, status: 'matched', jeNo, qrLines });
 });
 
 /* ── POST /bank/lines/match-group — several movements are one entry, or one
@@ -1553,7 +1587,8 @@ export const bankLinesMatchGroup = guard(async (c) => {
   if (upErr) return c.json({ error: 'save_failed', reason: upErr.message }, 500);
   await formaliseReceiptsForBankMatch(sb, co.companyId, accountCode, jeNos, userName(c));
 
-  return c.json({ ok: true, status: 'matched', lines: lineIds.length, entries: jeNos.length, jeNos });
+  const qrLines = linesSen > 0 ? await merchantFollowsBank(sb, co.companyId, userName(c)) : null;
+  return c.json({ ok: true, status: 'matched', lines: lineIds.length, entries: jeNos.length, jeNos, qrLines });
 });
 
 const rm = (sen: number) =>

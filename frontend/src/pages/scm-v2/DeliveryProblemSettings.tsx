@@ -50,7 +50,8 @@ function FlowCard({ config }: { config: DeliveryProblemConfig }) {
         <ul className="list-disc space-y-1 pl-5 text-ink-secondary">
           <li>The driver presses Delivered with at least 1 photo: that is the sale. The order gets one sales invoice when its last priced line is delivered, dated that day. RM 0 gift lines do not hold it.</li>
           <li>The driver presses Problem: the delivery is not counted and the order is not invoiced until Operation decides on the Delivery Problems page: count as delivered, open a service case (the invoice follows when the case is completed), or reschedule.</li>
-          <li>A delivery return of goods already invoiced gets its credit note 3 days after it is saved (the 10:00 daily run), at the invoice price, posted and knocked off that invoice. Within those 3 days the return can be corrected or cancelled freely; Finance may still raise the note by hand earlier.</li>
+          <li>A delivery return of goods already invoiced gets its credit note 3 days after it is saved (the 10:10 daily run), at the invoice price, posted and knocked off that invoice. Within those 3 days the return can be corrected or cancelled freely; Finance may still raise the note by hand earlier.</li>
+          <li>An invoice or a return credit note that someone cancels is not raised again by itself: Finance raises it when it is due. Goods taken back with Undo delivered and delivered again are invoiced as usual.</li>
           <li>Orders delivered before the start day are left as they are. Deposit invoices are not affected.</li>
         </ul>
         {config.canSwitch ? (

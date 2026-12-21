@@ -29,9 +29,9 @@ describe('PI edit Save pressed again after a failure', () => {
       return { item: { id: `item-${String(b.itemCode)}` } };
     });
     const update = vi.fn(async () => ({}));
-    await expect(saveEditLines('pi-1', lines, [], { add, update, saved })).rejects.toThrow('network');
+    await expect(saveEditLines('pi-1', lines, [], { add, update, saved }, undefined)).rejects.toThrow('network');
     expect(add).toHaveBeenCalledTimes(2);
-    await saveEditLines('pi-1', lines, [item('item-SKU-a', 'SKU-a')], { add, update, saved });
+    await saveEditLines('pi-1', lines, [item('item-SKU-a', 'SKU-a')], { add, update, saved }, undefined);
     expect(add.mock.calls.map((c) => c[0].itemCode)).toEqual(['SKU-a', 'SKU-b', 'SKU-b']);
     expect(update).not.toHaveBeenCalled();
   });
@@ -46,5 +46,24 @@ describe('PI edit Save pressed again after a failure', () => {
     expect(mergeEditLines([], [item('x', 'SKU-x')]).map((l) => l.itemId)).toEqual(['x']);
     const merged = mergeEditLines([draft('a', { itemId: 'gone' }), draft('b')], [item('y', 'SKU-y')]);
     expect(merged.map((l) => l.itemId ?? l.rid)).toEqual(['b', 'y']);
+  });
+});
+
+describe('what one Save says about the ledger', () => {
+  const behind = { posted: false as const, status: 'line_ungrouped', reason: null, stale: true };
+  const save = (answers: unknown[], header: typeof behind | undefined, lines: Draft[]) => {
+    const next = async () => answers.shift();
+    return saveEditLines('pi-1', lines, [item('x', 'SKU-x')], { add: next, update: next, saved: () => undefined }, header);
+  };
+
+  test('each answer is for the whole invoice, so the last one stands', async () => {
+    const two = [draft('a'), draft('b')];
+    expect(await save([{ item: {}, ledger: behind }, { item: {} }], undefined, two)).toBeUndefined();
+    expect(await save([{ item: {} }, { item: {}, ledger: behind }], undefined, two)).toEqual(behind);
+    expect(await save([{ ok: true }], behind, [draft('x', { itemId: 'x', qty: 2 })])).toBeUndefined();
+  });
+
+  test('no line saved: the header save speaks', async () => {
+    expect(await save([], behind, [draft('x', { itemId: 'x' })])).toEqual(behind);
   });
 });

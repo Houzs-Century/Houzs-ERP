@@ -32,7 +32,7 @@
 // rest order IN_PROGRESS -> PLANNED -> COMPLETED.
 // ----------------------------------------------------------------------------
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { JobDetailPanel, panelTargetOf, rowDocumentPath, type JobPanelTarget } from '../../components/scm-v2/JobDetailPanel';
 import { useNavigate } from 'react-router-dom';
 import { Route as RouteIcon, MapPin, CalendarClock, CalendarCheck, Wand2, Map as MapIcon } from 'lucide-react';
@@ -75,7 +75,9 @@ import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useLorries } from '../../vendor/scm/lib/lorries-queries';
 import {
   useSequenceAssign,
+  useGeoapifyPlan,
   type SequenceAssignResponse,
+  type GeoapifyPlanResponse,
 } from '../../vendor/scm/lib/delivery-zones-queries';
 import {
   groupByConfirmedDate,
@@ -175,6 +177,9 @@ export function Trips() {
   const assignRef = useRef<HTMLDivElement | null>(null);
   const [applyingRun, setApplyingRun] = useState<string | null>(null);
   const [windowGaps, setWindowGaps] = useState<Array<{ date: string; label: string | null }>>([]);
+
+  const geoPlan = useGeoapifyPlan();
+  const [geoResult, setGeoResult] = useState<{ date: string; asked: string[]; reply: GeoapifyPlanResponse } | null>(null);
 
   const runs = useMemo<AnonymousRun[]>(
     () => (assign ? foldToAnonymousRuns(assign.trips) : []),
@@ -281,6 +286,35 @@ export function Trips() {
     }
   };
 
+  const runGeoapifyPlan = async () => {
+    const { groups } = groupByConfirmedDate(pendingOrders, selectedDocNos);
+    if (groups.length !== 1) {
+      void notify({
+        title: groups.length === 0 ? 'No confirmed dates' : 'Pick one delivery date',
+        body: groups.length === 0
+          ? 'None of the selected orders has a confirmed delivery date — arrange dates in Delivery Date Arrangement first.'
+          : `The selection spans ${groups.map((g) => g.date).join(', ')}. Tick orders from one delivery date, then plan.`,
+        tone: 'error',
+      });
+      return;
+    }
+    const g = groups[0];
+    setGeoResult(null);
+    try {
+      const reply = await geoPlan.mutateAsync({
+        soDocNos: g.docNos,
+        startDate: g.date,
+        depotWarehouseId: depotForDocNos(pendingOrders, g.docNos)?.warehouseId ?? null,
+      });
+      setGeoResult({ date: g.date, asked: selectedDocNos, reply });
+      void notify(reply.ok
+        ? { title: 'Lorry plan ready', body: 'Scrolled down to the lorry plan under the order list. Nothing was saved.' }
+        : { title: 'No lorry plan made', body: 'Scrolled down to the note under the order list.', tone: 'error' });
+    } catch (e) {
+      void notify({ title: 'Lorry plan failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
+    }
+  };
+
   const applyRun = async (run: AnonymousRun) => {
     setApplyingRun(run.key);
     let ok = 0; let failed = 0;
@@ -337,6 +371,8 @@ export function Trips() {
       location: loc,
       label: driverNameFor(drivers, loc.driverId) ?? (trip?.trip_no ?? 'Driver'),
       stale: loc.receivedAt ? Date.now() - Date.parse(loc.receivedAt) > STALE_MS : false,
+      heading: null,
+      ignition: null,
     }));
   }, [liveLocs.data, drivers, trip]);
 
@@ -496,6 +532,15 @@ export function Trips() {
             >
               Schedule ({selectedDocNos.length})
             </Button>
+            <Button
+              variant="secondary"
+              icon={<RouteIcon {...ICON} />}
+              disabled={geoPlan.isPending || selectedDocNos.length === 0}
+              onClick={() => void runGeoapifyPlan()}
+              title={selectedDocNos.length === 0 ? 'Select one or more sales orders first' : 'Split one delivery date across the lorries with Geoapify (free quota: 5 plans a day). Nothing is saved.'}
+            >
+              {geoPlan.isPending ? 'Planning…' : `Plan lorries (${selectedDocNos.length})`}
+            </Button>
           </>
         }
         contextMenu={(row) => (row.row_type === 'so'
@@ -504,6 +549,7 @@ export function Trips() {
       />
 
       <div ref={assignRef} />
+      {geoResult && <GeoapifyPlanCard date={geoResult.date} asked={geoResult.asked} reply={geoResult.reply} lorries={lorries} onClose={() => setGeoResult(null)} />}
       {assign && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -852,3 +898,52 @@ const RunCard = ({ run, onApply, applyBusy, onFocus, focused = false }: {
     </div>
   </div>
 );
+
+export const GeoapifyPlanCard = ({ date, asked, reply, lorries, onClose }: {
+  date: string;
+  asked: string[];
+  reply: GeoapifyPlanResponse;
+  lorries: Array<{ id: string; plate: string }>;
+  onClose: () => void;
+}) => {
+  const inReply = reply.ok
+    ? new Set([...reply.lorries.flatMap((l) => l.refs), ...reply.unrouted, ...reply.ungeocoded, ...reply.notPlanned])
+    : new Set<string>();
+  const left = reply.ok
+    ? [
+        { label: 'No route found', refs: reply.unrouted },
+        { label: 'Address not found on the map', refs: reply.ungeocoded },
+        { label: 'Not packed for this date', refs: reply.notPlanned },
+        { label: 'Left out (no confirmed date, no zone, or not found)', refs: asked.filter((r) => !inReply.has(r)) },
+      ].filter((g) => g.refs.length > 0)
+    : [];
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);
+  return (
+    <div ref={cardRef} role="status" style={{ padding: '12px 16px', borderRadius: 10, border: `1px solid ${reply.ok ? 'var(--border, rgba(0,0,0,0.12))' : 'rgba(217,119,6,0.4)'}`, fontSize: 'var(--fs-12)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 'var(--fs-14)' }}>Lorry plan for {date}</strong>
+        <span style={{ color: 'var(--fg-muted)' }}>Geoapify · nothing saved</span>
+        <div style={{ flex: 1 }} />
+        <Button variant="ghost" onClick={onClose}>Close</Button>
+      </div>
+      {!reply.configured && <p style={{ margin: '8px 0 0' }}>Geoapify is not set up on the server, so no plan was made. Plan by hand today.</p>}
+      {reply.configured && !reply.ok && <p style={{ margin: '8px 0 0' }}>No plan made: {reply.reason}.</p>}
+      {reply.ok && (
+        <>
+          {reply.lorries.length === 0 && <p style={{ margin: '8px 0 0' }}>Geoapify put no stop on any lorry.</p>}
+          <ol style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+            {reply.lorries.map((l) => (
+              <li key={l.lorryId} style={{ marginBottom: 4 }}>
+                <strong>{lorries.find((x) => x.id === l.lorryId)?.plate ?? l.lorryId}</strong> · {l.refs.length} stop(s): {l.refs.join(' → ')}
+              </li>
+            ))}
+          </ol>
+          {left.map((g) => (
+            <p key={g.label} style={{ margin: '6px 0 0', color: 'var(--fg-muted)' }}>{g.label} ({g.refs.length}): {g.refs.join(', ')}</p>
+          ))}
+        </>
+      )}
+    </div>
+  );
+};

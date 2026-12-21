@@ -4,9 +4,7 @@ import {
   getBrandingCompanyCode,
   getBrandingLogoCache,
 } from '../../../lib/branding';
-import { absorbSessionPass, readAuthPass, readAuthToken } from '../../../lib/authToken';
-import { companyHeader } from '../../../lib/activeCompany';
-import { correlatedFetch } from '../../../lib/requestCorrelation';
+import { parkNamedPreview } from '../../../lib/namedPreview';
 import { setPdfHost } from '../../../../../shared/src/vendor/scm/lib/pdf-host';
 import { letterheadFromBranding } from '../../../../../shared/src/vendor/scm/lib/pdf-letterhead';
 import type { FontAssetUrl } from '../../../../../shared/src/vendor/scm/lib/pdf-core';
@@ -200,42 +198,13 @@ function openPdfPreviewTab(blobUrl: string, filename: string, named: Promise<str
 }
 
 async function namedPreviewUrl(blob: Blob, filename: string): Promise<string | null> {
-  try {
-    const path = await uploadPrintPreview(blob, filename);
-    if (path) return path;
-  } catch {
-  }
+  const path = await parkNamedPreview(blob, filename);
+  if (path) return path;
   try {
     return await putPrintPreview(blob, filename);
   } catch {
     return null;
   }
-}
-
-const UPLOAD_PREFIX = '/api/public/print-preview/';
-const UPLOAD_TIMEOUT_MS = 15_000;
-
-async function uploadPrintPreview(blob: Blob, filename: string): Promise<string | null> {
-  const token = readAuthToken();
-  if (!token) return null;
-  const pass = readAuthPass();
-  let signal: AbortSignal | undefined;
-  try { signal = AbortSignal.timeout(UPLOAD_TIMEOUT_MS); } catch { signal = undefined; }
-  const res = await correlatedFetch(`/api/print-preview?filename=${encodeURIComponent(filename)}`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/pdf',
-      ...(pass ? { 'x-session-pass': pass } : {}),
-      ...companyHeader(),
-    },
-    body: blob,
-    signal,
-  });
-  absorbSessionPass(res);
-  if (!res.ok) return null;
-  const body = (await res.json()) as { path?: unknown };
-  return typeof body.path === 'string' && body.path.startsWith(UPLOAD_PREFIX) ? body.path : null;
 }
 
 const PRINT_CACHE = 'houzs-print-preview';

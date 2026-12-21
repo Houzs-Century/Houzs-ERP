@@ -189,3 +189,31 @@ describe('purchase-order-pdf sofa layout (reinstated 2026-07-27)', () => {
     expect(raw).not.toContain('Sofa layout');
   });
 });
+
+describe('seat size above the sofa layout and in a table beside it (owner 2026-12-17)', () => {
+  const seatLine = (moduleId: string, variants: Record<string, unknown>) => ({
+    ...sofaLine(moduleId), item_code: `8030-${moduleId}`, so_doc_no: 'HC-SO-2612-080', variants,
+  });
+
+  it('prints the seat size in inches and cm, at 1" = 2.5 cm', async () => {
+    const v = { seatHeight: '24' };
+    const b64 = await purchaseOrderPdfBase64(
+      header,
+      asItems([seatLine('1A(LHF)', v), seatLine('CNR', v), seatLine('1NA', v), seatLine('1A(RHF)', v)]),
+    );
+    const pdf = Buffer.from(b64, 'base64');
+    const raw = pdfRawText(pdf);
+    expect(raw).toContain('Seat size 24" \\(60 cm\\)');
+    expect(raw).toContain('= 60 cm');
+    expect(raw).toContain('1" = 2.5 cm');
+    if (process.env.SOFA_PDF_OUT) writeFileSync(process.env.SOFA_PDF_OUT.replace(/\.pdf$/, '-seat.pdf'), pdf);
+  });
+
+  it('prints no seat size when the order carries none', async () => {
+    const b64 = await purchaseOrderPdfBase64(header, asItems([sofaLine('2A(LHF)'), sofaLine('L(RHF)')]));
+    const raw = pdfRawText(Buffer.from(b64, 'base64'));
+    expect(raw).toContain('Sofa layout');
+    expect(raw).not.toContain('Seat size');
+    expect(raw).not.toContain('= 60 cm');
+  });
+});

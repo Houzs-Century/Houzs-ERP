@@ -43,6 +43,7 @@ import { PageHeader } from '../../components/Layout';
 import { Chips, DocLink, FigureCard, Segments, StatusTag, type ChipOption } from './money-in/MoneyInParts';
 import { dueDateTag, outstandingStatusTag } from './money-in/moneyInStatus';
 import s from './MoneyIn.module.css';
+import { DELIVER_BEFORE_LABEL, DELIVER_BEFORE_LATE_TITLE, isAfterDeliverBefore } from '../../vendor/scm/lib/deliver-before';
 
 type OutRow = Record<string, unknown>;
 type SummaryEntry = OutstandingSummary[OutstandingModule];
@@ -416,6 +417,7 @@ type ChaseSpec = {
   align?: 'right';
   kind?: 'date' | 'qty';
   overdue?: (r: PoOutstandingLineRow) => boolean;
+  late?: (r: PoOutstandingLineRow) => boolean;
   get: (r: PoOutstandingLineRow) => string | number;
 };
 
@@ -475,6 +477,7 @@ const PoChasingView = ({ rows, isLoading, error }: { rows: PoOutstandingLineRow[
     { key: 'po_date',    label: 'Doc Date', kind: 'date', get: (r) => String(r.po_date ?? '') },
     { key: 'remaining_qty', label: 'Remaining Qty', align: 'right', kind: 'qty', get: (r) => Number(r.remaining_qty ?? 0) },
     { key: 'delivery_date', label: 'Delivery Date', kind: 'date', overdue: (r) => Number(r.remaining_qty ?? 0) > 0, get: (r) => String(r.delivery_date ?? '') },
+    { key: 'customer_deliver_by_date', label: DELIVER_BEFORE_LABEL, kind: 'date', late: (r) => isAfterDeliverBefore(r.delivery_date, r.customer_deliver_by_date), get: (r) => String(r.customer_deliver_by_date ?? '') },
     // AutoCount's three supplier dates (UDF_EDate/2/3), in the positions the
     // owner kept on 2026-09-12. The server resolves each one (line, else PO
     // header) through the same rule as the PO line export; the names come from
@@ -504,7 +507,9 @@ const PoChasingView = ({ rows, isLoading, error }: { rows: PoOutstandingLineRow[
       render: (r: KeyedRow) =>
         spec.overdue && isPastDue(String(spec.get(r)), spec.overdue(r))
           ? <span className={OVERDUE_CLASS} title="Delivery date passed, still outstanding">{chaseText(spec, r)}</span>
-          : chaseText(spec, r),
+          : spec.late?.(r)
+            ? <span className={OVERDUE_CLASS} title={DELIVER_BEFORE_LATE_TITLE} data-deliver-before-late="true">{chaseText(spec, r)}</span>
+            : chaseText(spec, r),
     })),
     [specs],
   );

@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { geocodeAddressCached, normalizeAddress } from './geocode';
 import { chunkIn } from './paginate-all';
+import { googleCacheCutoff } from './google-cache-expiry';
 import { scopeToAllowedCompanies } from './companyScope';
 import { assrCompanySql } from '../../routes/assr';
 import { assrBoardLocation } from './assr-board-scope';
@@ -278,8 +279,9 @@ export async function locateStops(
   const configured = !!env.GOOGLE_MAPS_API_KEY;
   const cached = new Map<string, { lat: number; lng: number }>();
   const keys = [...new Set([...candidatesByRef.values()].flat().map((g) => normalizeAddress(g.address)).filter((k) => k !== ''))];
+  const cutoff = googleCacheCutoff(new Date());
   for (let i = 0; i < keys.length; i += 200) {
-    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').in('normalized_address', keys.slice(i, i + 200));
+    const { data, error } = await sb.from('geocode_cache').select('normalized_address, lat, lng').in('normalized_address', keys.slice(i, i + 200)).gte('geocoded_at', cutoff);
     if (error) { console.warn(`[stop-geo] geocode cache read failed: ${error.message.slice(0, 120)}`); continue; }
     for (const h of (data as Array<Record<string, unknown>>)) {
       const key = String(h.normalizedAddress ?? h.normalized_address ?? '');

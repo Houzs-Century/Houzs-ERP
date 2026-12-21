@@ -8,6 +8,8 @@ const PO_ASSIGNED_SO =
   "The Sales Order(s) this purchase is for. A dashed ~ chip is an MRP guess, not a stored link.";
 const SOURCE_PO =
   "The Purchase Order the goods came from. STOCK ADJ: the goods entered through a stock adjustment, not a PO.";
+const DELIVER_BEFORE_HINT =
+  "The latest day the customer accepts delivery, kept on the Sales Order. Information only. Red: the planned date is later.";
 const FAIR_MARGIN = "(Revenue − cost) ÷ revenue.";
 const FAIR_GOODS_MARGIN =
   "Goods only: (goods sales − goods cost) ÷ goods sales. Delivery and installation fees are left out.";
@@ -21,6 +23,7 @@ const DESCRIPTIONS: Partial<Record<string, Record<string, string>>> = {
     balance: "Order total minus payments received. Amber: delivered in full but still owing. Red: more was collected than the total.",
     deposit_sen: "The deposit amount recorded on the order.",
     customer_delivery_date: "The customer's delivery date. Red: passed and not yet delivered.",
+    customer_deliver_by_date: DELIVER_BEFORE_HINT,
   },
   "sales-invoices-v2": {
     due_date: "Payment due date. Red: passed and not paid.",
@@ -42,12 +45,14 @@ const DESCRIPTIONS: Partial<Record<string, Record<string, string>>> = {
   },
   "purchase-orders-v2": {
     expected: "Expected arrival date. Red: passed while goods are still to come.",
+    customer_deliver_by_date: "The earliest Deliver Before among the Sales Orders this purchase is for. Information only. Red: the expected date is later.",
     assigned_so: PO_ASSIGNED_SO,
     delivered: "Delivery Orders that shipped this Purchase Order's goods, with quantity.",
   },
   "delivery-orders-v2": {
     do_date: "The document date. For a DO from AutoCount this is AutoCount's DocDate.",
     delivery_date: "The date the customer wants the goods delivered.",
+    customer_deliver_by_date: DELIVER_BEFORE_HINT,
     source_pos: SOURCE_PO,
     invoiced_si_nos: "The Sales Invoice(s) this DO was billed on.",
   },

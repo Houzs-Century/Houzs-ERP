@@ -11,6 +11,7 @@ import {
   type DeliveryIssueDraft,
 } from "../vendor/scm/lib/delivery-issue-queries";
 import { DeliveryIssueForm, MobileDeliveryIssues, EMPTY_ISSUE_DRAFT } from "./DeliveryIssueForm";
+import { navLinks } from "../vendor/scm/lib/nav-links";
 import "./mobile.css";
 import { PodPhotoAlbum } from "../components/scm-v2/PodPhotoAlbum";
 import {
@@ -43,6 +44,7 @@ export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
   const people = q.data?.people ?? {};
   const who = (id: unknown) => (id == null ? null : people[String(id)] || null);
   const ctx = q.data?.context;
+  const nav = navLinks(str(ctx?.address), null);
   const done = !!progress?.completed_at;
   const photoContext = fieldPhotoContext({ kind: "job", key: jobKey(jobRef) });
   const photos = useFieldPhotos({
@@ -150,9 +152,11 @@ export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
             {str(ctx.contact_phone) && (
               <a className="btn-ghost" href={`tel:${str(ctx.contact_phone)}`} style={{ display: "block", textAlign: "center", marginBottom: 10 }}>Call {str(ctx.contact_name) ?? "contact"}</a>
             )}
-            {str(ctx.address) && (
-              <a className="btn-ghost" target="_blank" rel="noreferrer" style={{ display: "block", textAlign: "center", marginBottom: 12 }}
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(ctx.address))}`}>Navigate</a>
+            {nav && (
+              <div style={{ display: "flex", gap: 9, marginBottom: 12 }}>
+                <a className="btn-ghost" target="_blank" rel="noreferrer" style={{ flex: 1, textAlign: "center" }} href={nav.google}>Google Maps</a>
+                <a className="btn-ghost" target="_blank" rel="noreferrer" style={{ flex: 1, textAlign: "center" }} href={nav.waze}>Waze</a>
+              </div>
             )}
             <div className="card" style={{ padding: 12, marginBottom: 12 }}>
               {detailRows(ctx).filter(([, v]) => v).map(([k, v]) => (
@@ -201,7 +205,7 @@ export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
                 </button>
               </div>
             )}
-            <MobileDeliveryIssues issues={issuesQ.data} canCreateCase={false} />
+            <MobileDeliveryIssues issues={issuesQ.data} canCreateCase={false} onOpenCase={null} />
             {(step === "arrived" || done) && (
               !issueOn ? (
                 <button type="button" className="btn-ghost" onClick={() => setIssueOn(true)} style={{ width: "100%", marginTop: 12, color: "var(--red)", borderColor: "var(--red)" }}>
@@ -209,7 +213,7 @@ export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
                 </button>
               ) : (
                 <div className="card" style={{ padding: 12, marginTop: 12, border: "1px solid var(--red)" }}>
-                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={null} />
+                  <DeliveryIssueForm value={issueDraft} onChange={setIssueDraft} disabled={busy} reasons={null} reattempt={false} />
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                     <button type="button" className="btn-ghost" disabled={busy} onClick={() => { setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); }} style={{ flex: 1 }}>No problem</button>
                     {done && <button type="button" className="btn" disabled={busy} onClick={sendIssueOnly} style={{ flex: 1 }}>{busy ? "Sending…" : "Send report"}</button>}

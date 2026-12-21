@@ -76,10 +76,10 @@ import { chunkIn, inList, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { ACCOUNT_SECTIONS, defaultSectionFor } from '../lib/account-sections';
 import { layOutBlock, type LaidNode, type ReportKey } from '../../acc/report-layout';
-import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { countsInTheBooks, withoutReversalPairs } from '../../acc/reversal-pairs';
 import {
-  estimateMonths, estimatesByAccount, lastDayOf, lookbackStart, monthSumsOf, monthsShownIn, recurringEstimates, teamSumsOf,
-  type AccountEstimate, type Estimate, type MonthSums, type TeamOf, type TeamSums,
+  estimateMonths, estimatesByAccount, lastDayOf, lookbackStart, monthSumsOf, monthsShownIn, recurringEstimates, teamBillsOf, teamSumsOf,
+  type AccountEstimate, type Estimate, type MonthSums, type TeamBills, type TeamOf, type TeamSums,
 } from '../../acc/expense-estimates';
 import { payrollAccounts, payTeamKey } from '../lib/department-rows';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
@@ -108,9 +108,9 @@ export async function loadSums(
   to: string | null,
 ): Promise<{ ok: true; sums: SumRow[] } | { ok: false; reason: string }> {
   const { data, error } = await paginateAll((f, t) => {
-    let q = sb.from('v_gl_entries')
-      .select('account_code, account_name, account_type, debit_sen, credit_sen, posted, reversed, reversed_by_je')
-      .eq('company_id', companyId);
+    let q = withoutReversalPairs(sb.from('v_gl_entries')
+      .select('account_code, account_name, account_type, debit_sen, credit_sen, posted')
+      .eq('company_id', companyId));
     if (from) q = q.gte('entry_date', from);
     if (to) q = q.lte('entry_date', to);
     return q.order('line_id').range(f, t);
@@ -144,15 +144,15 @@ export async function loadMonthSums(
   to: string,
   codes: readonly string[],
   teamOf: TeamOf,
-): Promise<{ ok: true; sums: MonthSums; teams: TeamSums } | { ok: false; reason: string }> {
-  const { data, error, truncated } = await chunkIn<Record<string, unknown>>(codes, (batch, f, t) => sb.from('v_gl_entries')
-    .select('line_id, account_code, entry_date, debit_sen, credit_sen, notes, posted, reversed, reversed_by_je')
+): Promise<{ ok: true; sums: MonthSums; teams: TeamSums; bills: TeamBills } | { ok: false; reason: string }> {
+  const { data, error, truncated } = await chunkIn<Record<string, unknown>>(codes, (batch, f, t) => withoutReversalPairs(sb.from('v_gl_entries')
+    .select('je_no, account_code, entry_date, debit_sen, credit_sen, notes, posted')
     .eq('company_id', companyId).gte('entry_date', from).lte('entry_date', to)
-    .filter('account_code', 'in', inList(batch))
+    .filter('account_code', 'in', inList(batch)))
     .order('line_id').range(f, t));
   if (error) return { ok: false, reason: error.message };
   if (truncated) return { ok: false, reason: 'too many ledger lines to read for the estimates' };
-  return { ok: true, sums: monthSumsOf(data), teams: teamSumsOf(data, teamOf) };
+  return { ok: true, sums: monthSumsOf(data), teams: teamSumsOf(data, teamOf), bills: teamBillsOf(data, teamOf) };
 }
 
 /** The chart of the active company, read once per report. */
@@ -193,7 +193,7 @@ type Sb = Parameters<typeof resolveRoles>[0];
 /** The reads a statement makes, behind one door. */
 export type ReportSources = {
   sums: (from: string | null, to: string | null) => Promise<{ ok: true; sums: SumRow[] } | Fail>;
-  monthSums: (from: string, to: string, codes: readonly string[], teamOf: TeamOf) => Promise<{ ok: true; sums: MonthSums; teams: TeamSums } | Fail>;
+  monthSums: (from: string, to: string, codes: readonly string[], teamOf: TeamOf) => Promise<{ ok: true; sums: MonthSums; teams: TeamSums; bills: TeamBills } | Fail>;
   accounts: () => Promise<{ ok: true; accounts: AccountRow[] } | Fail>;
   roles: () => Promise<Record<AccountRole, string>>;
   stockByBucket: (date: string) => Promise<{ ok: true; buckets: Record<StockBucket, number>; totalSen: number } | Fail>;
@@ -213,7 +213,7 @@ const NO_RELEASE: ReleaseSource = async () => ({ ok: true, read: null });
 export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): ReportSources => {
   let stockRead: Promise<[Awaited<ReturnType<typeof loadOwnedMovementsUpTo>>, Awaited<ReturnType<typeof bucketByWarehouse>>]> | null = null;
   const stockByBucket: ReportSources['stockByBucket'] = async (date) => {
-    stockRead ??= Promise.all([loadOwnedMovementsUpTo(sb, companyId, LAST_DAY), bucketByWarehouse(sb, companyId)]);
+    stockRead ??= Promise.all([loadOwnedMovementsUpTo(sb, companyId, LAST_DAY, false), bucketByWarehouse(sb, companyId)]);
     const [moves, wh] = await stockRead;
     if (!moves.ok) return moves;
     if (!wh.ok) return wh;
@@ -353,7 +353,7 @@ export async function estimatesOn(src: ReportSources, accounts: readonly Account
   const release = rel.ok ? rel.read : null;
   const months = estimateMonths(today);
   const recurring = recurringEstimates({
-    sums: sums.sums, teams: sums.teams, months, expenseCodes: new Set(release ? codes.filter((c) => c !== release.code) : codes),
+    sums: sums.sums, teams: sums.teams, bills: sums.bills, months, expenseCodes: new Set(release ? codes.filter((c) => c !== release.code) : codes),
     booksStartYm: books.opening ? books.opening.booksStart.slice(0, 7) : null,
   });
   if (!release) return { ok: true, estimates: recurring };

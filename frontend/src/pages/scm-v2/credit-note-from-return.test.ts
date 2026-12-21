@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import type { ReturnCreditPrefill } from '../../vendor/scm/lib/credit-note-queries';
 import { bodyOf, noteEditValues } from './CreditNotes';
 import { fromReturnValues, nothingToCredit, skippedReturnLines } from './credit-note-from-return';
-import { RETURN_CREDIT_LABEL, returnCreditLabel } from '../../vendor/scm/lib/return-credit-state';
+import { RETURN_CREDIT_LABEL, cancelReturnNoteText, returnCreditLabel, returnCreditLeftText } from '../../vendor/scm/lib/return-credit-state';
 
 const PREFILL: ReturnCreditPrefill = {
   deliveryReturn: { id: 'dr-1', returnNumber: 'HC-DR-2611-004', status: 'RECEIVED', doDocNo: 'HC-DO-2611-010', customer: 'TAN AH KOW' },
@@ -75,5 +75,21 @@ describe('returnCreditLabel', () => {
     expect(returnCreditLabel('ISSUED')).toBe(RETURN_CREDIT_LABEL.ISSUED);
     expect(returnCreditLabel(undefined)).toBe('');
     expect(returnCreditLabel('toString')).toBe('');
+  });
+});
+
+describe('a return whose note someone cancelled', () => {
+  test('says so only while a note is still due', () => {
+    expect(returnCreditLeftText('AWAITING', ['HC-CN-2611-001'])).toBe('HC-CN-2611-001 was cancelled, so the system raises no new one by itself.');
+    expect(returnCreditLeftText('AWAITING', ['HC-CN-2611-001', 'HC-CN-2611-004'])).toBe('HC-CN-2611-001, HC-CN-2611-004 were cancelled, so the system raises no new one by itself.');
+    expect(returnCreditLeftText('AWAITING', [])).toBeNull();
+    expect(returnCreditLeftText('AWAITING', undefined)).toBeNull();
+    expect(returnCreditLeftText('ISSUED', ['HC-CN-2611-001'])).toBeNull();
+    expect(returnCreditLeftText('DRAFTED', ['HC-CN-2611-001'])).toBeNull();
+  });
+  test('cancelling the note says it does not come back by itself; any other note says nothing more', () => {
+    expect(cancelReturnNoteText('dr-1')).toBe(' The system does not raise it again by itself: create it from the delivery return if the goods are still to be credited.');
+    expect(cancelReturnNoteText(null)).toBe('');
+    expect(cancelReturnNoteText(undefined)).toBe('');
   });
 });

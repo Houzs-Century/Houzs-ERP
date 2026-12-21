@@ -16,6 +16,7 @@
 
 import { isServiceLine } from '../shared';
 import { isBoundLineForCompany } from './so-stock-allocation';
+import { c2OrderBoundCandidate, loadC2OrderBoundIds } from './c2-order-bound';
 import { pgrestIn } from './pgrest-in-list';
 
 export type StockLineRequest = {
@@ -270,9 +271,17 @@ export async function dedicatedlyCoveredSoItemIds(
   companyId: number | undefined,
 ): Promise<Set<string>> {
   const needBySoItem = new Map<string, number>();
+  let c2Bound: Set<string>;
+  try {
+    c2Bound = await loadC2OrderBoundIds(sb, companyId, lines.filter((l) => c2OrderBoundCandidate(l.itemGroup)).map((l) => l.soItemId));
+  } catch (e) {
+    // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
+    console.warn('[do-stock] c2_order_bound read failed, falling back to the pooled check:', e instanceof Error ? e.message : e);
+    return new Set();
+  }
   for (const l of lines) {
     if (!l.soItemId) continue;
-    if (!isBoundLineForCompany(companyId, l.itemGroup ?? null, l.itemCode)) continue;
+    if (!isBoundLineForCompany(companyId, l.itemGroup ?? null, l.itemCode, c2Bound.has(l.soItemId))) continue;
     needBySoItem.set(l.soItemId, (needBySoItem.get(l.soItemId) ?? 0) + Number(l.qty || 0));
   }
   if (needBySoItem.size === 0) return new Set();
@@ -281,7 +290,7 @@ export async function dedicatedlyCoveredSoItemIds(
     .select('so_item_id, received_qty, po:purchase_orders!inner(status)')
     .in('so_item_id', [...needBySoItem.keys()]);
   if (error) {
-    /* eslint-disable-next-line no-console */
+    // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
     console.warn('[do-stock] dedicated-cover read failed, falling back to the pooled check:', error.message);
     return new Set();
   }
@@ -301,7 +310,7 @@ export async function dedicatedlyCoveredSoItemIds(
     .from('inventory_balances')
     .select('item_code, warehouse_id, qty'), 'item_code', codes);
   if (balError) {
-    /* eslint-disable-next-line no-console */
+    // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
     console.warn('[do-stock] on-hand read failed, falling back to the pooled check:', balError.message);
     return covered;
   }

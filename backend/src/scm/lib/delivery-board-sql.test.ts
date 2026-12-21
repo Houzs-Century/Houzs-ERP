@@ -4,7 +4,8 @@ import { fakeSb, type Row } from './fake-postgrest';
 import { boardDeliverableByDoc } from './board-deliverable';
 import { planningPoNosByDoc } from './planning-po-nos';
 import { chunkIn } from './paginate-all';
-import { BOARD_DATA_SQL, BOARD_HEAD_SQL, chunkRank, foldDeliverable, foldPoNos, fromArrays } from './delivery-board-sql';
+import { BOARD_DATA_SQL, BOARD_HEAD_SQL, SO_COUNT_LIST, SO_LIST, chunkRank, foldDeliverable, foldPoNos } from './delivery-board-sql';
+import { fromArrays } from './list-sql';
 import { diffBoardRows, parseBoardSource } from './delivery-board-source';
 
 const items: Row[] = [
@@ -165,7 +166,6 @@ describe('positional rows (pooler egress, 3 Dec)', () => {
     expect(BOARD_HEAD_SQL).not.toMatch(/row_to_json|json_build_object/);
     expect(BOARD_DATA_SQL).not.toMatch(/json_build_object|to_jsonb/);
     const arrays = BOARD_HEAD_SQL.match(/json_build_array\(([^)]*)\)/g)!.map((a) => a.split(',').length);
-    expect(arrays).toHaveLength(2);
-    expect(arrays[0]).toBe(arrays[1]);
+    expect(arrays).toEqual([SO_COUNT_LIST.length, SO_COUNT_LIST.length, SO_LIST.length, SO_LIST.length]);
   });
 });

@@ -8,6 +8,7 @@ import {
   synthExtraLegCase,
   assrExtraLegsSql,
   assrAddExtraLegSql,
+  assrNextLegSeqSql,
   assrExtraConfirmDateSql,
   assrExtraMarkSql,
   assrExtraLegDoneSql,
@@ -17,6 +18,7 @@ import {
 } from "../src/scm/lib/assr-extra-legs";
 import { assrBoardLegs } from "../src/scm/lib/assr-board-scope";
 import { assrCompanySql } from "../src/routes/assr";
+import { rewriteDialect } from "../src/db/d1-compat";
 
 /* Extra (2nd, 3rd ...) fleet trips of a Service Case on the Delivery Planning
    board (owner 2026-12-08: "可能会有重复的 pickup / inspection / delivery ... 还需要
@@ -162,11 +164,28 @@ describe("extra-leg reads are company-scoped once; writes key a single row", () 
     }
   });
 
-  test("add-trip mints seq as MAX(seq)+1 within the same (assr_id, leg_type)", () => {
+  test("every single-row write stamps updated_at with a timestamp, never the text the Postgres shim makes of datetime('now') (owner 2026-12-17: board date and message status on trip 2 failed)", () => {
+    for (const sql of [
+      assrExtraConfirmDateSql(),
+      assrExtraMarkSql(),
+      assrExtraLegDoneSql(),
+      ...Object.values(EXTRA_FIELD_COL).map((col) => assrExtraFieldSql(col)),
+    ]) {
+      const pg = rewriteDialect(sql);
+      expect(pg).toContain("updated_at = CURRENT_TIMESTAMP");
+      expect(pg).not.toContain("to_char");
+    }
+  });
+
+  test("add-trip mints seq on its own SELECT, then plain-inserts (owner 2026-12-11: the subquery-in-VALUES form 500ed in production)", () => {
+    const seqSql = assrNextLegSeqSql();
+    expect(seqSql).toContain("COALESCE(MAX(seq), 1) + 1");
+    expect(seqSql).toContain("WHERE assr_id = ? AND leg_type = ?");
+
     const sql = assrAddExtraLegSql();
     expect(sql).toContain("INSERT INTO assr_case_legs");
-    expect(sql).toContain("COALESCE(MAX(seq), 1) + 1");
-    expect(sql).toContain("WHERE assr_id = ? AND leg_type = ?");
+    expect(sql.toLowerCase()).not.toContain("select");
+    expect((sql.match(/\?/g) ?? []).length).toBe(5);
   });
 
   test("the field-column map only exposes the four editable columns", () => {

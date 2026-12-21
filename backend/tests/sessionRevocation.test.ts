@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
 import authRoutes from "../src/routes/auth";
 import {
   AUTHZ_ENVELOPE_VERSION,
@@ -16,7 +17,7 @@ let positionId = 0;
 let departmentId = 0;
 let token = "";
 
-const sessionKey = () => `sess:${token}`;
+const sessionKey = async () => `sess:${await storedTokenKey(token)}`;
 
 async function seedSession(): Promise<void> {
   token = `session-revocation-${crypto.randomUUID()}`;
@@ -46,7 +47,7 @@ async function seedSession(): Promise<void> {
 async function warmHydratedCache(testEnv: Env = env as unknown as Env): Promise<AuthUser> {
   const user = await getUserBySession(testEnv, token);
   expect(user?.id).toBe(userId);
-  expect(await env.SESSION_CACHE.get(sessionKey())).not.toBeNull();
+  expect(await env.SESSION_CACHE.get(await sessionKey())).not.toBeNull();
   return user!;
 }
 
@@ -55,14 +56,14 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await env.SESSION_CACHE.delete(sessionKey());
+  await env.SESSION_CACHE.delete(await sessionKey());
   if (userId || managerUserId) {
     await env.DB.prepare(`DELETE FROM user_brands WHERE user_id IN (?, ?)`)
       .bind(userId || -1, managerUserId || -1)
       .run();
   }
   if (token) {
-    await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(token).run();
+    await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token))).run();
   }
   if (userId) {
     await env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(userId).run();
@@ -99,7 +100,7 @@ describe("authoritative session revocation with a warm hydration cache", () => {
 
   test("a completed user deletion cannot be bypassed by the stale cache entry", async () => {
     await warmHydratedCache();
-    await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(token).run();
+    await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token))).run();
     await env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(userId).run();
 
     expect(await getUserBySession(env as unknown as Env, token)).toBeNull();
@@ -120,13 +121,12 @@ describe("authoritative session revocation with a warm hydration cache", () => {
 
   test("expiry is authoritative and removes the expired session", async () => {
     await warmHydratedCache();
-    await env.DB.prepare(`UPDATE sessions SET expires_at = ? WHERE token = ?`)
-      .bind(new Date(Date.now() - 60_000).toISOString(), token)
+    await env.DB.prepare(`UPDATE sessions SET expires_at = ? WHERE token IN (?, ?)`)
+      .bind(new Date(Date.now() - 60_000).toISOString(), ...(await storedTokenPair(token)))
       .run();
 
     expect(await getUserBySession(env as unknown as Env, token)).toBeNull();
-    const row = await env.DB.prepare(`SELECT token FROM sessions WHERE token = ?`)
-      .bind(token)
+    const row = await env.DB.prepare(`SELECT token FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token)))
       .first();
     expect(row).toBeNull();
   });
@@ -146,7 +146,7 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     } as unknown as Env;
 
     await deleteSession(failingEnv, token);
-    expect(await env.SESSION_CACHE.get(sessionKey())).not.toBeNull();
+    expect(await env.SESSION_CACHE.get(await sessionKey())).not.toBeNull();
     expect(await getUserBySession(failingEnv, token)).toBeNull();
   });
 
@@ -255,7 +255,7 @@ describe("authoritative session revocation with a warm hydration cache", () => {
   test("an old authorization-envelope policy revision is rebuilt next request", async () => {
     const before = await warmHydratedCache();
     expect(before.authz_fingerprint).toBeTruthy();
-    const cachedRaw = await env.SESSION_CACHE.get(sessionKey());
+    const cachedRaw = await env.SESSION_CACHE.get(await sessionKey());
     expect(cachedRaw).not.toBeNull();
     const cached = JSON.parse(cachedRaw!) as AuthUser;
     const staleFingerprint = JSON.parse(cached.authz_fingerprint!) as {
@@ -264,7 +264,7 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     staleFingerprint.version = AUTHZ_ENVELOPE_VERSION - 1;
     cached.authz_fingerprint = JSON.stringify(staleFingerprint);
     cached.name = "Stale Policy Cache";
-    await env.SESSION_CACHE.put(sessionKey(), JSON.stringify(cached), {
+    await env.SESSION_CACHE.put(await sessionKey(), JSON.stringify(cached), {
       expirationTtl: 60,
     });
 
@@ -273,5 +273,23 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     expect(JSON.parse(rebuilt!.authz_fingerprint!).version).toBe(
       AUTHZ_ENVELOPE_VERSION,
     );
+  });
+
+  test("HC-0305: a version-10 envelope cached before scm_finance_configured existed is rebuilt with it", async () => {
+    const before = await warmHydratedCache();
+    const cachedRaw = await env.SESSION_CACHE.get(await sessionKey());
+    expect(cachedRaw).not.toBeNull();
+    const cached = JSON.parse(cachedRaw!) as Partial<AuthUser>;
+    const fp = JSON.parse(before.authz_fingerprint!) as { version: number };
+    fp.version = 10;
+    cached.authz_fingerprint = JSON.stringify(fp);
+    delete cached.scm_finance_configured;
+    await env.SESSION_CACHE.put(await sessionKey(), JSON.stringify(cached), {
+      expirationTtl: 60,
+    });
+
+    const rebuilt = await getUserBySession(env as unknown as Env, token);
+    expect(typeof rebuilt?.scm_finance_configured).toBe("boolean");
+    expect(JSON.parse(rebuilt!.authz_fingerprint!).version).toBe(AUTHZ_ENVELOPE_VERSION);
   });
 });

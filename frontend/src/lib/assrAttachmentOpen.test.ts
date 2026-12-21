@@ -22,7 +22,7 @@ describe("openAssrAttachment", () => {
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     const fetchBlobUrl = vi.spyOn(api, "fetchBlobUrl").mockResolvedValue("blob:return-do");
 
-    await openAssrAttachment("assr/1539/return_do_1-1794881444370.pdf", "application/pdf");
+    await openAssrAttachment("assr/1539/return_do_1-1794881444370.pdf", "application/pdf", null);
 
     expect(fetchBlobUrl).toHaveBeenCalledWith(
       "/api/assr/attachments/assr/1539/return_do_1-1794881444370.pdf",

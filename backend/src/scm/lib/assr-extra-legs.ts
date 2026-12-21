@@ -153,20 +153,20 @@ export function extraLegSendDate(row: { sched_date: string | null; requested_dat
  *  cancel stamp so a re-booked trip comes back. Scoped by (id, assr_id): the route
  *  has already company-checked the case via assrLegGuardSql. */
 export function assrExtraConfirmDateSql(): string {
-  return `UPDATE assr_case_legs SET sched_date = ?, cancelled_at = NULL, updated_at = datetime('now')
+  return `UPDATE assr_case_legs SET sched_date = ?, cancelled_at = NULL, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND assr_id = ? AND archived_at IS NULL`;
 }
 
 /** The board's Delivered / Cancelled / pending dropdown on an extra trip. */
 export function assrExtraMarkSql(): string {
-  return `UPDATE assr_case_legs SET actual_date = ?, cancelled_at = ?, updated_at = datetime('now')
+  return `UPDATE assr_case_legs SET actual_date = ?, cancelled_at = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND assr_id = ? AND archived_at IS NULL`;
 }
 
 /** The crew completed an extra trip (POD): stamp its actual date, keep one already
  *  there, clear any cancel stamp. */
 export function assrExtraLegDoneSql(): string {
-  return `UPDATE assr_case_legs SET actual_date = COALESCE(actual_date, ?), cancelled_at = NULL, updated_at = datetime('now')
+  return `UPDATE assr_case_legs SET actual_date = COALESCE(actual_date, ?), cancelled_at = NULL, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND assr_id = ? AND archived_at IS NULL`;
 }
 
@@ -177,16 +177,24 @@ export const EXTRA_FIELD_COL = {
 } as const;
 
 export function assrExtraFieldSql(col: (typeof EXTRA_FIELD_COL)[keyof typeof EXTRA_FIELD_COL]): string {
-  return `UPDATE assr_case_legs SET ${col} = ?, updated_at = datetime('now')
+  return `UPDATE assr_case_legs SET ${col} = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND assr_id = ? AND archived_at IS NULL`;
 }
 
-/** Mint the next trip number for a leg and insert it. seq is MAX(seq)+1 with a
- *  floor of 1 (so the first EXTRA trip is #2, trip 1 being the assr_cases columns).
- *  requested_date is optional — staff may add the trip now and date it later.
- *  Binds in order: assr_id, leg_type, assr_id, leg_type, requested_date, created_by
- *  (anonymous `?`, the idiom the shim supports; no numbered params). */
+/** The next trip number for a leg: MAX(seq)+1 with a floor of 2 (the first EXTRA
+ *  trip is #2, trip 1 being the assr_cases columns). Computed on its OWN statement,
+ *  not as a SELECT subquery inside the INSERT's VALUES: that subquery form 500'd
+ *  every board "Add another trip" in production (owner 2026-12-11), while a plain
+ *  insert — the form every other board write uses — goes through. Binds: assr_id,
+ *  leg_type. */
+export function assrNextLegSeqSql(): string {
+  return `SELECT COALESCE(MAX(seq), 1) + 1 AS seq FROM assr_case_legs WHERE assr_id = ? AND leg_type = ?`;
+}
+
+/** Insert one extra trip with its pre-computed seq. requested_date is optional —
+ *  staff may add the trip now and date it later. Binds in order: assr_id, leg_type,
+ *  seq, requested_date, created_by. */
 export function assrAddExtraLegSql(): string {
   return `INSERT INTO assr_case_legs (assr_id, leg_type, seq, requested_date, created_by)
-          VALUES (?, ?, (SELECT COALESCE(MAX(seq), 1) + 1 FROM assr_case_legs WHERE assr_id = ? AND leg_type = ?), ?, ?)`;
+          VALUES (?, ?, ?, ?, ?)`;
 }

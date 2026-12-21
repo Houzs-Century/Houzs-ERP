@@ -13,7 +13,9 @@
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMemo } from "react";
 import { PlaybackBar, useDayPlayback } from "./DayPlayback";
-import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite, stopsFromFixes } from "./drop-facts";
+import { headingAt } from "../../vendor/scm/lib/last-mile-map-model";
+import { FAR_FROM_ADDRESS_M, metresFromAddress, minutesOnSite } from "./drop-facts";
+import { stopsFromFixes } from "../../../../shared/src/vendor/scm/lib/gps-stops";
 import { useFleetDay } from "../../vendor/scm/lib/fleet-day-queries";
 import { useActiveTripLocations } from "../../vendor/scm/lib/trip-locations-queries";
 import { useLorries, useLorryPositions, useLorryTrack, useLorryKmCost } from "../../vendor/scm/lib/lorries-queries";
@@ -73,9 +75,9 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
   }, [phones.data, runs]);
 
   const position = !isToday ? null : tracker
-    ? { lat: tracker.lat, lng: tracker.lng, at: tracker.recorded_at, source: "GPS tracker", street: tracker.street, speed: tracker.speed_kmh }
+    ? { lat: tracker.lat, lng: tracker.lng, at: tracker.recorded_at, source: "GPS tracker", street: tracker.street, speed: tracker.speed_kmh, heading: tracker.heading, ignition: tracker.ignition }
     : phoneFix
-      ? { lat: phoneFix.lat, lng: phoneFix.lng, at: phoneFix.recordedAt, source: "driver phone", street: null, speed: null }
+      ? { lat: phoneFix.lat, lng: phoneFix.lng, at: phoneFix.recordedAt, source: "driver phone", street: null, speed: null, heading: null, ignition: null }
       : null;
 
   const stops = useMemo(() => runs.flatMap((t) => t.stops), [runs]);
@@ -143,7 +145,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
           stops={points}
           track={driven.path}
           drops={dropPoints}
-          vehicle={playhead ? { lat: playhead.lat, lng: playhead.lng, label: `Playback ${fmtTime(playhead.recorded_at)}` } : position ? { lat: position.lat, lng: position.lng, label: "Lorry now" } : null}
+          vehicle={playhead ? { lat: playhead.lat, lng: playhead.lng, label: `Playback ${fmtTime(playhead.recorded_at)}`, heading: headingAt(fixes, playback.position), ignition: null } : position ? { lat: position.lat, lng: position.lng, label: "Lorry now", heading: position.heading, ignition: position.ignition } : null}
         />
       ) : (
         <p className="rounded-xl border border-dashed border-[#d9d3c6] px-3 py-2.5 text-[13px] text-ink-muted">
@@ -151,7 +153,7 @@ export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
         </p>
       )}
       {track?.dropsError && <p className="text-[12.5px] text-err">Drop points could not load: {track.dropsError}</p>}
-      {fixes.length > 0 && <PlaybackBar p={playback} count={fixes.length} />}
+      {fixes.length > 0 && <PlaybackBar p={playback} count={fixes.length} label={null} />}
       {MAPS_KEY && <p className="text-[12px] text-ink-muted">{mapLegend({ dayWord, byRoad: driven.byRoad, planned: points.length, assignedNoRun: runs.length === 0 && roadToday != null, delivered: dropPoints.length, deliveredNoGps: drops.length - dropPoints.length, isToday })}</p>}
       {drops.length > 0 && (
         <ol className="flex flex-col gap-2">

@@ -135,7 +135,9 @@ permission (e.g. `scm.procurement.po`).
 - A GRN's PI and Purchase Return nodes are found the same way: line link
   (`grn_item_id`) union header `grn_id`. A return raised from the PO page has
   no header GRN, so a header-only read hides it.
-- Customer reference display has one resolver, `customerRefOf` (`ref ||
+- Customer reference display has one resolver per kind: a Sales Order uses
+  `salesOrderRefOf` (`customer_so_no || ref`, the edited Ref No. first); a DO /
+  SI / DR uses `customerRefOf` (`ref ||
   customer_so_no || po_doc_no`) via `CustomerRefHeader` — a locally-typed
   header missing `ref` silently degrades to the wrong fallback and
   TypeScript's excess-property check will not catch it inside a `useMemo`.

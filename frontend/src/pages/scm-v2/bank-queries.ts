@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
 import { retryUnlessClientError } from '../../lib/retryPolicy';
+import type { MerchantFollows } from './bank-follows';
 
 /** One bank account of this company that can take a statement. */
 export type BankAccountSetup = {
@@ -250,6 +251,14 @@ export const useMatchWithCards = () => {
   });
 };
 
+/** The answer to a file whose days the other kind of file already covers (backend acc/bank-fill.ts),
+    sent as the 409 `mixed_sources` body: nothing is written until the upload is sent again with `fill`. */
+export type BankFillOffer = {
+  kind: 'PDF' | 'CSV'; files: string[]; movements: number; alreadyIn: number;
+  add: Array<{ bookedOn: string; amountSen: number; description: string }>;
+  onlyOnOther: Array<{ bookedOn: string; amountSen: number; description: string }>;
+};
+
 export const useUploadBankStatement = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -257,6 +266,7 @@ export const useUploadBankStatement = () => {
       accountCode: string; fileName: string; content: string; statementMonth?: string | null;
       /** PDF: `content` is the text pdf.js read off the file, with positions (lib/pdf-text.ts; docs/bugs/0869). */
       format?: 'CSV' | 'PDF';
+      fill?: boolean;
     }) =>
       authedFetch<{
         ok: boolean; statementId: number; lines: number; joinedPairs: number; skippedLines: number;
@@ -265,14 +275,12 @@ export const useUploadBankStatement = () => {
         autoMatched: number;
         /** Pairs the bank itself reversed, left out on the way in (docs/bugs/0817). */
         contraPairs: number;
+        qrLines?: MerchantFollows;
         periodFrom: string; periodTo: string; inSen: number; outSen: number;
         openingBalanceSen: number | null; closingBalanceSen: number | null;
         kinds: Record<string, number>;
       }>('/accounting/bank/statements', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['bank-statements'] });
-      void qc.invalidateQueries({ queryKey: ['finance-todo'] });
-    },
+    onSuccess: () => invalidateAfterBankPosting(qc),
   });
 };
 
@@ -557,7 +565,7 @@ export const useAutoMatchStatement = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) =>
-      authedFetch<{ ok: boolean; matched: number; jeNos: string[]; contraPairs: number }>(
+      authedFetch<{ ok: boolean; matched: number; jeNos: string[]; contraPairs: number; qrLines?: MerchantFollows }>(
         `/accounting/bank/statements/${id}/auto-match`, { method: 'POST', body: '{}' },
       ),
     onSuccess: () => invalidateAfterBankPosting(qc),

@@ -174,6 +174,54 @@ describe("a merchant's other names", () => {
   });
 });
 
+/* Owner 2026-12-15: the till picked the wrong bank, and the report read "no sale in the ERP"
+   over a sale carrying its approval code. Such a payment comes back beside the merchant's own,
+   never among them — the watch lists count `payments`. */
+describe("card money keyed under another bank, by the report's own reference", () => {
+  const p = (id: string, over: Row = {}): Row => ({
+    id, so_doc_no: `SO-${id}`, company_id: 1, paid_at: '2026-09-05T10:00:00', amount_sen: 100000,
+    approval_code: '090666', method: 'merchant', merchant_provider: 'Public', ...over,
+  });
+  const aeon = { display_name: 'AEON', date_tolerance_days: 7, so_names: ['Pinelabs'] };
+  const sb = () => fakeSb({
+    mfg_sales_order_payments: [
+      p('public'), p('zeros', { approval_code: '90666', merchant_provider: 'GHL', method: 'installment' }), p('moved', { method: 'imported', merchant_provider: 'MBB' }),
+      p('own', { merchant_provider: 'Pinelabs' }), p('untagged', { merchant_provider: null }),
+      p('other-code', { approval_code: '090667' }), p('cash', { method: 'cash' }), p('online', { method: 'transfer' }),
+      p('cancelled'), p('previous'), p('their-company', { company_id: 2 }),
+    ],
+    sales_invoice_payments: [{ id: 'si', sales_invoice_id: 'inv-1', company_id: 1, paid_at: '2026-09-05T10:00:00', amount_sen: 100000, approval_code: '090666', method: 'merchant', merchant_provider: 'HLB' }],
+    mfg_sales_orders: [
+      { doc_no: 'SO-public', company_id: 1, debtor_name: 'Ah Meng', status: 'CONFIRMED', salesperson_id: 's1' },
+      { doc_no: 'SO-cancelled', company_id: 1, debtor_name: 'Gone', status: 'CANCELLED' },
+    ],
+    sales_invoices: [{ id: 'inv-1', company_id: 1, invoice_number: 'INV-1', debtor_name: 'Siti' }],
+    staff: [{ id: 's1', name: 'Kah Wai' }],
+    acc_previous_payment_records: [{ id: 1, company_id: 1, payment_source: 'SOPAY', payment_id: 'previous' }],
+  });
+
+  it('comes back apart from the merchant\'s own payments, each naming the bank it was keyed under', async () => {
+    const r = await loadPaymentCandidates(sb(), 1, aeon, '2026-09-05', '2026-09-05', ['090666']);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.payments.map((x) => x.id).sort()).toEqual(['own', 'untagged']);
+    expect(r.payments.every((x) => x.keyedUnder == null)).toBe(true);
+    expect(r.otherBank.map((x) => [x.source, x.id, x.keyedUnder]).sort()).toEqual([
+      ['SIPAY', 'si', 'HLB'], ['SOPAY', 'moved', 'MBB'], ['SOPAY', 'public', 'Public'], ['SOPAY', 'zeros', 'GHL'],
+    ]);
+    expect(r.otherBank.find((x) => x.id === 'public')).toMatchObject({ docNo: 'SO-public', customerName: 'Ah Meng', salesperson: 'Kah Wai', merchantProvider: 'Public' });
+    expect(r.otherBank.find((x) => x.id === 'si')).toMatchObject({ docNo: 'INV-1', customerName: 'Siti' });
+  });
+
+  it('is empty for a caller that brings no reference — the watch lists, the Online and the cash pools', async () => {
+    const asks = [[], [['090666'], { online: true }], [['090666'], { cash: true }]] as Array<[string[]?, { online?: boolean; cash?: boolean }?]>;
+    for (const [refs, opts] of asks) {
+      const r = await loadPaymentCandidates(sb(), 1, aeon, '2026-09-05', '2026-09-05', refs, opts);
+      expect(r.ok && r.otherBank).toEqual([]);
+    }
+  });
+});
+
 /* PostgREST answers a read with at most 1000 rows and no error. Houzs keys
    ~1,700 Sales Order payments in the watch list's three months, so a single read
    stopped in late September (owner 2026-10-21: 为什么看没有10月的payment). */
@@ -224,7 +272,7 @@ describe('loadSettledKeys', () => {
 describe('confirmSettlementRow — reconciling the card machine books the FEE, and only the fee', () => {
   it('books Dr fee / Cr in-transit on the transaction date, and stamps the line', async () => {
     const sb = world();
-    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: 'Ah Chew' });
+    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: 'Ah Chew', closedByBankLineId: null });
     expect(r).toMatchObject({ ok: true, status: 'confirmed' });
 
     const lines = sb.tables.journal_entry_lines;
@@ -243,7 +291,7 @@ describe('confirmSettlementRow — reconciling the card machine books the FEE, a
 
   it('a fee-free line confirms with no journal entry at all', async () => {
     const sb = world({ acc_settlement_rows: [{ ...SETTLEMENT_ROW, fee_sen: 0, net_sen: 100000 }] });
-    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null });
+    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null, closedByBankLineId: null });
     expect(r).toMatchObject({ ok: true, status: 'confirmed' });
     expect(r).not.toHaveProperty('jeNo');
     expect(sb.tables.journal_entries).toHaveLength(0);
@@ -256,7 +304,7 @@ describe('confirmSettlementRow — reconciling the card machine books the FEE, a
   it('refuses a selection that does not add up, and names the difference', async () => {
     const sb = world({ mfg_sales_order_payments: [{ id: 'p1', so_doc_no: 'SO-1', company_id: 1, amount_sen: 90000, method: 'merchant', merchant_provider: 'MBB' }] });
     const r = await confirmSettlementRow(sb, {
-      companyId: 1, rowId: 7, matchReason: 'manual', userName: null,
+      companyId: 1, rowId: 7, matchReason: 'manual', userName: null, closedByBankLineId: null,
       payments: [{ source: 'SOPAY', id: 'p1', docNo: 'SO-1', amountSen: 100000 }],
     });
     expect(r).toMatchObject({ ok: false, status: 'amount_mismatch' });
@@ -266,29 +314,29 @@ describe('confirmSettlementRow — reconciling the card machine books the FEE, a
 
   it('refuses to clear in-transit money that has no sale behind it', async () => {
     const sb = world();
-    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: [], matchReason: 'manual', userName: null });
+    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: [], matchReason: 'manual', userName: null, closedByBankLineId: null });
     expect(r).toMatchObject({ ok: false, status: 'no_payments' });
     expect(sb.tables.journal_entries).toHaveLength(0);
   });
 
   it('a payment another line already cleared cannot be cleared twice', async () => {
     const sb = world({ acc_settlement_matches: [{ settlement_row_id: 99, company_id: 1, payment_source: 'SOPAY', payment_id: 'p1', amount_sen: 100000 }] });
-    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null });
+    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null, closedByBankLineId: null });
     expect(r).toMatchObject({ ok: false, status: 'payment_already_settled' });
     expect(sb.tables.journal_entries).toHaveLength(0);
   });
 
   it('confirming twice books once', async () => {
     const sb = world();
-    await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null });
-    const again = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null });
+    await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null, closedByBankLineId: null });
+    const again = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null, closedByBankLineId: null });
     expect(again).toMatchObject({ ok: true, status: 'already_confirmed' });
     expect(sb.tables.journal_entries).toHaveLength(1);
   });
 
   it('a line set aside is not silently confirmable', async () => {
     const sb = world({ acc_settlement_rows: [{ ...SETTLEMENT_ROW, bucket: 'IGNORED' }] });
-    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'manual', userName: null });
+    const r = await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'manual', userName: null, closedByBankLineId: null });
     expect(r).toMatchObject({ ok: false, status: 'ignored' });
   });
 
@@ -297,7 +345,7 @@ describe('confirmSettlementRow — reconciling the card machine books the FEE, a
       acc_settlement_rows: [{ ...SETTLEMENT_ROW, id: 8, gross_sen: -50000, fee_sen: -750, net_sen: -49250, ref: 'R1' }],
     });
     const r = await confirmSettlementRow(sb, {
-      companyId: 1, rowId: 8, matchReason: 'manual', userName: null,
+      companyId: 1, rowId: 8, matchReason: 'manual', userName: null, closedByBankLineId: null,
       payments: [{ source: 'SOPAY', id: 'r1', docNo: 'SO-9', amountSen: -50000 }],
     });
     expect(r).toMatchObject({ ok: true, status: 'confirmed' });
@@ -328,7 +376,7 @@ describe('confirmSettlementRow — stamping the merchant tag on', () => {
         { source: 'SOPAY', id: 'p2', docNo: 'SO-2', amountSen: 40000 },
       ],
       matchReason: 'manual',
-      userName: 'Ah Chew',
+      userName: 'Ah Chew', closedByBankLineId: null,
     });
     expect(r).toMatchObject({ ok: true, status: 'confirmed' });
     expect(sb.tables.mfg_sales_order_payments.find((p) => p.id === 'p1')).toMatchObject({ merchant_provider: 'MBB' });
@@ -351,7 +399,7 @@ describe('confirmSettlementRow — stamping the merchant tag on', () => {
       ],
     });
     const r = await confirmSettlementRow(sb, {
-      companyId: 1, rowId: 7, matchReason: 'ref', userName: 'Ah Chew',
+      companyId: 1, rowId: 7, matchReason: 'ref', userName: 'Ah Chew', closedByBankLineId: null,
       payments: [{ source: 'SOPAY', id: 'p1', docNo: 'SO-1', amountSen: 100000 }],
     });
     expect(r).toMatchObject({ ok: true, status: 'confirmed' });
@@ -367,7 +415,7 @@ describe('confirmSettlementRow — stamping the merchant tag on', () => {
       ],
     });
     const r = await confirmSettlementRow(sb, {
-      companyId: 1, rowId: 7, matchReason: 'manual', userName: 'Ah Chew',
+      companyId: 1, rowId: 7, matchReason: 'manual', userName: 'Ah Chew', closedByBankLineId: null,
       payments: [{ source: 'SOPAY', id: 'p1', docNo: 'SO-1', amountSen: 60000 }, { source: 'SOPAY', id: 'p2', docNo: 'SO-2', amountSen: 40000 }],
     });
     expect(r).toMatchObject({ ok: true, status: 'confirmed' });
@@ -395,7 +443,7 @@ describe("confirmSettlementRow — money keyed in without a bank moves to the me
     ],
   });
   const confirm = (sb: ReturnType<typeof world>) =>
-    confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: 'Ah Chew' });
+    confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: 'Ah Chew', closedByBankLineId: null });
 
   it("posts Dr own clearing / Cr generic for what the payment booked there, dated by the transaction, keyed to the line", async () => {
     const sb = world({ accounts: OWN_CHART, acc_acquirers: [OWN_ACCOUNT], ...booked('p1', 100000) });
@@ -442,7 +490,7 @@ describe("confirmSettlementRow — money keyed in without a bank moves to the me
       journal_entry_lines: [...two.journal_entry_lines!, ...other.journal_entry_lines!],
     });
     const r = await confirmSettlementRow(sb, {
-      companyId: 1, rowId: 7, matchReason: 'ref', userName: 'Ah Chew',
+      companyId: 1, rowId: 7, matchReason: 'ref', userName: 'Ah Chew', closedByBankLineId: null,
       payments: [{ source: 'SOPAY', id: 'p1', docNo: 'SO-1', amountSen: 60000 }, { source: 'SOPAY', id: 'p2', docNo: 'SO-2', amountSen: 40000 }],
     });
     expect(r).toMatchObject({ ok: true, status: 'confirmed', movedSen: 100000 });
@@ -624,7 +672,7 @@ describe('postBatchReceipt — the money actually arrives, in one credit or seve
     });
     expect(balance(sb, '326-0000')).toBe(100000);
 
-    await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null });
+    await confirmSettlementRow(sb, { companyId: 1, rowId: 7, payments: ONE_PAYMENT, matchReason: 'ref', userName: null, closedByBankLineId: null });
     expect(balance(sb, '326-0000')).toBe(98500);
     expect(balance(sb, '930-0000')).toBe(1500);
 

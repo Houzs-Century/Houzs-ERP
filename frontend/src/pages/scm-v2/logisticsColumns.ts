@@ -1,7 +1,8 @@
 
-import type { GridColumn, GridRow } from './reports/FinanceGrid';
-import { cellText } from './reports/FinanceGrid';
+import type { GridColumn, GridFold, GridRow } from './reports/FinanceGrid';
+import { cellText, figureIn } from './reports/FinanceGrid';
 import type { LogisticsMonth, PnlRegion } from '../../vendor/scm/lib/logistics-queries';
+import { folderOpen } from '../../vendor/scm/lib/report-layout';
 import { PCT_COLUMN, type ReportSheet, type SheetColumn, type SheetRow, type SheetValue } from '../../vendor/scm/lib/report-sheet';
 import { monthName } from './reports/statementColumns';
 
@@ -67,10 +68,11 @@ export function pctOf(cells: Record<string, unknown>, base: Record<string, numbe
   return out;
 }
 
-/** Excel / PDF: the rows as the screen lays them out, every group open, its total below. */
+/** Excel / PDF: the rows as the screen lays them out: a group folded to one line where the table's levels fold it
+    (`fold`; null on a table without levels, every group open), an open one's total below it. */
 export function gridSheet(input: {
   title: string; subtitle: string; period: string; nameLabel: string;
-  columns: GridColumn[]; rows: GridRow[]; showPct: boolean;
+  columns: GridColumn[]; rows: GridRow[]; showPct: boolean; fold: GridFold | null;
 }): ReportSheet {
   const cols: SheetColumn[] = [];
   const keys: Array<{ key: string; pct: boolean; kind: GridColumn['kind'] }> = [];
@@ -80,25 +82,30 @@ export function gridSheet(input: {
     keys.push({ key: c.key, pct: false, kind: c.kind });
     if (input.showPct && c.kind === 'money') { cols.push({ ...PCT_COLUMN('%'), beside: true }); keys.push({ key: c.key, pct: true, kind: c.kind }); }
   }
+  const { fold } = input;
   const out: SheetRow[] = [];
   const walk = (rows: GridRow[], depth: number) => {
     for (const r of rows) {
+      if (r.screenOnly) continue;
       /* Blank where the screen prints nothing (owner 2026-11-27): no value, a hidden zero, its %. */
       const cells = (row: GridRow) => keys.map(({ key, pct, kind }): SheetValue => {
         const v = row.cells[key];
-        if (v != null && typeof v === 'object') return pct ? '' : v.text ?? '';
-        const text = v == null ? null : cellText(v, kind, row);
-        if (text == null) return '';
+        const text = cellText(v, kind, row);
+        const sen = figureIn(v);
+        if (text == null || (sen == null && pct)) return '';
         if (pct) return row.pct?.[key] ?? '';
-        return kind === 'money' && !row.int && !row.isPct ? v! : text;
+        return sen != null && kind === 'money' && !row.int && !row.isPct ? sen : text;
       });
-      if (r.kids) {
+      if (r.kids && fold && !folderOpen({ id: r.id, depth }, fold.level, fold.open)) {
+        out.push({ kind: depth === 0 ? 'total' : 'category', depth, label: r.label, cells: cells(r) });
+      } else if (r.kids) {
         out.push({ kind: depth === 0 ? 'block' : 'category', depth, label: r.label, cells: [] });
         walk(r.kids, depth + 1);
-        out.push({ kind: 'total', depth, label: r.totalLabel ?? `Total ${r.label}`, cells: cells(r) });
+        if (r.totalLabel !== null) out.push({ kind: 'total', depth, label: r.totalLabel ?? `Total ${r.label}`, cells: cells(r) });
       } else {
         const kind = r.kind === 'final' ? 'net' : r.kind === 'strong' || r.kind === 'sub' ? 'total' : r.kind === 'ratio' || r.kind === 'check' || r.kind === 'warn' ? 'memo' : r.kind === 'block' ? 'block' : 'row';
         out.push({ kind, depth, label: r.cap && !r.capBelow ? `${r.label} · ${r.cap}` : r.cap ? `${r.label} (${r.cap})` : r.label, cells: cells(r) });
+        if (r.under) walk(r.under, depth + 1);
       }
     }
   };

@@ -46,6 +46,7 @@ export type SoDetailListingRow = Record<string, unknown> & {
   remark3: string | null;
   sales_exemption_expiry: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   paid_total_sen: number;
   customer_state: string | null;
   customer_country: string | null;

@@ -26,6 +26,7 @@ export const ACCOUNTING_TAB_TITLES = {
   events: 'Event costs',
   commission: 'Event commission',
   products: 'Product profit',
+  ordercosts: 'Order costs',
   changes: 'Product changes',
   changesum: 'Product changes P&L',
   sotodo: 'SO conversion & backlog',

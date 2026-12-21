@@ -23,12 +23,14 @@ import {
      (d) the legacy pools map to camelCase and stay company-scoped.
    ──────────────────────────────────────────────────────────────────────────── */
 
+const selects: string[] = [];
+
 // ── Fake PostgREST query builder — records predicates, applies to canned rows ──
 class FakeQuery {
   private preds: Array<(r: Record<string, unknown>) => boolean> = [];
   private _range: [number, number] | null = null;
   constructor(private rows: Array<Record<string, unknown>>) {}
-  select() { return this; }
+  select(cols?: string) { selects.push(cols ?? ''); return this; }
   order() { return this; }
   or() { return this; }
   eq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) === String(val)); return this; }
@@ -139,6 +141,17 @@ describe('GET /pos-pools/mfg-catalog — id/modelId variants keep discontinued s
   test('?modelId= is still company-scoped — company 1 gets none of company 2 model xm1', async () => {
     const { rows } = await catalog(1, '?modelId=xm1');
     expect(rows).toEqual([]);
+  });
+});
+
+describe('GET /pos-pools/mfg-catalog, ?slim=1 selects only what the web catalogue reads', () => {
+  test('slim=1 records the slim select; the default records the full one', async () => {
+    selects.length = 0;
+    await catalog(2, '?slim=1');
+    expect(selects).toEqual(['id, code, name, category, model_id, product_models(active)']);
+    selects.length = 0;
+    await catalog(2);
+    expect(selects).toEqual([MFG_CATALOG_COLS]);
   });
 });
 

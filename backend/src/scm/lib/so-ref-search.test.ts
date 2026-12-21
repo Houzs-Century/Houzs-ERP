@@ -38,14 +38,14 @@ describe('inArm', () => {
 describe('list searches match the SO link resolved from the SO reference', () => {
   it('DO list', () => {
     const { self, calls } = recorder();
-    const p: DoListParams = { status: null, q: 'PO-778', sort: null, from: null, to: null, dateBy: 'do_date', debtorNames: null, currencies: null, soRefDocNos: ['HC-SO-2609-001'] };
+    const p: DoListParams = { status: null, q: 'PO-778', sort: null, from: null, to: null, dateBy: 'do_date', debtorNames: null, currencies: null, conditions: [], soRefDocNos: ['HC-SO-2609-001'] };
     filterDoList(self, p, ctx, null);
     expect(orString(calls)).toContain('so_doc_no.in.("HC-SO-2609-001")');
     expect(orString(calls)).toContain('ref.ilike.%PO-778%');
   });
   it('SI list', () => {
     const { self, calls } = recorder();
-    const f: SiListFilters = { status: null, q: 'PO-778', from: null, to: null, sort: null, debtorNames: null, currencies: null, soRefDocNos: ['HC-SO-2609-001'] };
+    const f: SiListFilters = { status: null, q: 'PO-778', from: null, to: null, sort: null, debtorNames: null, currencies: null, conditions: [], soRefDocNos: ['HC-SO-2609-001'] };
     filterSiList(self, f, ctx, null);
     expect(orString(calls)).toContain('so_doc_no.in.("HC-SO-2609-001")');
   });
@@ -53,7 +53,7 @@ describe('list searches match the SO link resolved from the SO reference', () =>
     const { self, calls } = recorder();
     const f: PoListFilters = {
       status: null, supplierId: null, q: 'PO-778', from: null, to: null, sort: null,
-      creditorNames: null, creditorCodes: null, currencies: null, docDates: null, soRefPoIds: ['po-1'], itemCodePoIds: [],
+      creditorNames: null, creditorCodes: null, currencies: null, conditions: [], docDates: null, soRefPoIds: ['po-1'], itemCodePoIds: [],
     };
     filterPoList(self, f, ctx, new Set());
     expect(orString(calls)).toBe('po_number.ilike.%PO-778%,notes.ilike.%PO-778%,id.in.("po-1")');
@@ -62,7 +62,7 @@ describe('list searches match the SO link resolved from the SO reference', () =>
     const { self, calls } = recorder();
     const f: PoListFilters = {
       status: null, supplierId: null, q: 'x1', from: null, to: null, sort: null,
-      creditorNames: null, creditorCodes: null, currencies: null, docDates: null, soRefPoIds: [], itemCodePoIds: [],
+      creditorNames: null, creditorCodes: null, currencies: null, conditions: [], docDates: null, soRefPoIds: [], itemCodePoIds: [],
     };
     filterPoList(self, f, ctx, new Set());
     expect(orString(calls)).toBe('po_number.ilike.%x1%,notes.ilike.%x1%');
@@ -122,8 +122,8 @@ describe('poIdsForSoDocNos', () => {
 
 
 describe('Delivery Planning board', () => {
-  it("the board's Reference (its search field) falls back to customer_so_no like customer-ref.ts", () => {
-    expect(soRowsRaw).toMatch(/so_ref: \(\(r\.ref as string \| null\) \|\| \(r\.customer_so_no as string \| null\)\) \?\? null/);
+  it("the board's Reference (its search field) shows the Ref No. last typed, by salesOrderRefOf", () => {
+    expect(soRowsRaw).toMatch(/so_ref: salesOrderRefOf\(r\) \|\| null/);
     expect(boardSourceRaw).toMatch(/referral, ref, customer_so_no, delivery_message_status/);
     expect(boardSqlRaw).toMatch(/'referral', 'ref', 'customer_so_no', 'delivery_message_status'/);
   });

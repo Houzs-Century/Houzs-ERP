@@ -22,12 +22,72 @@ const EMBED_FK: Record<string, string> = {
   'purchase_order_items>mfg_sales_order_items': 'so_item_id',
   'purchase_order_items>purchase_orders': 'purchase_order_id',
   'delivery_order_items>mfg_sales_order_items': 'so_item_id',
+  'acc_bank_statement_lines>acc_bank_statements': 'statement_id',
+  'acc_payment_requests>ap_invoices': 'ap_invoice_id',
+  'acc_payment_requests>payment_vouchers': 'pv_id',
 };
 
 const pick = (r: Row, col: string): unknown => {
   const dot = col.indexOf('.');
   return dot < 0 ? r[col] : (r[col.slice(0, dot)] as Row | null | undefined)?.[col.slice(dot + 1)];
 };
+
+/** One PostgREST read a fake client answered, as the egress counter in
+ *  lib/rest-egress.ts would see it, so a test can pin the bytes a handler pulls. */
+export interface FakeRead {
+  table: string;
+  cols: string;
+  rows: number;
+  bytes: number;
+}
+
+/* owner 2026-12-16, the Supabase egress goal. PostgREST sends only the columns asked for, and the fake's `tables` carry
+   whole rows, so a byte count taken off what the fake RETURNS would be the same
+   whatever the select list says — it would score a narrowed read as no cheaper.
+   `project` applies the select list the way the server does, so `reads` is a
+   faithful model of the response body: a plain name, `alias:col->key` /
+   `alias:col->>key` for a JSON member, `*` for the lot. An embed (`a:t(...)`)
+   is taken whole, which is all its own select list can be modelled as here. */
+const ARROW_SPEC = /^(?:(\w+):)?(\w+)->>?(\w+)$/;
+
+/** Answers a select naming a JSON member (`build_key:variants->buildKey`) with that
+ *  member under its alias, the way PostgREST answers it, so code reading the alias
+ *  sees what the server would hand it. Everything else on the row is still returned:
+ *  this fake has never projected, and tightening that here would fail suites that are
+ *  arguing about something else. Exported for the hand-rolled fakes in
+ *  downstream-lock.line-freeze.test.ts and tests/soComboCostOrderDate.test.ts. */
+export const withArrowAliases = <T extends Row | null>(r: T, cols: string): T => {
+  if (!r || !cols.includes('->')) return r;
+  const out: Row = { ...r };
+  for (const spec of cols.split(',').map((s) => s.trim())) {
+    const m = spec.match(ARROW_SPEC);
+    if (m) out[m[1] ?? m[3]!] = (r[m[2]!] as Row | null | undefined)?.[m[3]!];
+  }
+  return out as T;
+};
+
+const project = (r: Row, cols: string): Row => {
+  const specs = cols.split(',').map((s) => s.trim()).filter(Boolean);
+  if (specs.length === 0 || specs.includes('*')) return r;
+  const out: Row = {};
+  for (const spec of specs) {
+    if (spec.includes('(')) { const a = spec.split(':')[0]!.split('(')[0]!.trim(); out[a] = r[a]; continue; }
+    const arrow = spec.match(ARROW_SPEC);
+    if (arrow) {
+      const [, alias, col, key] = arrow;
+      out[alias ?? key!] = (r[col!] as Row | null | undefined)?.[key!];
+      continue;
+    }
+    const name = spec.includes(':') ? spec.split(':')[0]!.trim() : spec;
+    out[name] = r[spec.includes(':') ? spec.split(':')[1]!.trim() : spec];
+  }
+  return out;
+};
+
+/** The bytes PostgREST would send for these rows under this select list. */
+export function pgrestBodyBytes(rows: Row[], cols: string): number {
+  return JSON.stringify(rows.map((r) => project(r, cols))).length;
+}
 
 export function fakeSb(
   tables: Record<string, Row[]>,
@@ -42,6 +102,7 @@ export function fakeSb(
      (docs/bugs/0447): pass whichever value the test is arguing about. */
   maxRows: number | null = null,
 ) {
+  const reads: FakeRead[] = [];
   const from = (table: string) => {
     const mintId = (n: number): string | number => (numericIdTables.includes(table) ? n : `row-${n}`);
     tables[table] ??= [];
@@ -57,6 +118,7 @@ export function fakeSb(
     let wantCount = false;
     let headOnly = false;
     let selectCalled = false;
+    let selectCols = '';
     let lastInserted: Row | null = null;
     let rangeFrom: number | null = null;
     let rangeTo: number | null = null;
@@ -149,9 +211,17 @@ export function fakeSb(
         updated = touched;
         return { data: null, error: null };
       }
+      const read = rows();
+      reads.push({
+        table,
+        cols: selectCols,
+        rows: read.length,
+        bytes: JSON.stringify(read.map((r) => project(r, selectCols))).length,
+      });
+      const body = read.map((r) => withArrowAliases(r, selectCols));
       return wantCount
-        ? { data: rows(), count: matched().length, error: null }
-        : { data: rows(), error: null };
+        ? { data: body, count: matched().length, error: null }
+        : { data: body, error: null };
     };
     const builder: any = {
       select(cols?: string, opts?: { count?: string; head?: boolean }) {
@@ -164,6 +234,7 @@ export function fakeSb(
           if (fk) embeds.push({ alias: alias!, target: target!, fk, inner: inner === 'inner' });
         }
         selectCalled = true;
+        selectCols = cols ?? '';
         return builder;
       },
       insert(payload: Row | Row[]) {
@@ -219,6 +290,15 @@ export function fakeSb(
          way the bug does, and report a clean run. Any other operator THROWS, for
          the reason `not()` above gives. */
       filter(col: string, op: string, val: unknown) {
+        if (op === 'imatch') {
+          const rx = new RegExp(String(val), 'i');
+          filters.push((r) => r[col] != null && rx.test(String(r[col])));
+          return builder;
+        }
+        if (op === 'gte' || op === 'lte') {
+          filters.push((r) => r[col] != null && (op === 'gte' ? String(r[col]) >= String(val) : String(r[col]) <= String(val)));
+          return builder;
+        }
         if (op !== 'in') throw new Error(`fake-postgrest: filter(${op}) is not implemented`);
         const vals = parsePgrestInList(String(val));
         filters.push((r) => vals.includes(String(r[col])));
@@ -271,12 +351,12 @@ export function fakeSb(
         const settled = settle();
         if (settled.error) return { data: null, error: settled.error };
         if (updated) return { data: updated[0] ?? null, error: null };
-        return { data: lastInserted ?? rows()[0] ?? null, error: null };
+        return { data: lastInserted ?? withArrowAliases(rows()[0] ?? null, selectCols), error: null };
       },
       single: async () => {
         const settled = settle();
         if (settled.error) return { data: null, error: settled.error };
-        const row = lastInserted ?? rows()[0] ?? null;
+        const row = lastInserted ?? withArrowAliases(rows()[0] ?? null, selectCols);
         if (!row) {
           return { data: null, error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' } };
         }
@@ -301,6 +381,7 @@ export function fakeSb(
   const api: {
     from: (t: string) => any;
     tables: Record<string, Row[]>;
+    reads: FakeRead[];
     schema: (s: string) => any;
     schemaCalls: string[];
     rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
@@ -309,6 +390,7 @@ export function fakeSb(
   } = {
     from,
     tables,
+    reads,
     schema: (s: string) => { schemaCalls.push(s); return api; },
     schemaCalls,
     rpcCalls,
@@ -355,7 +437,14 @@ export function orTerms(expr: string): Array<(r: Row) => boolean> {
       return (r: Row) => any.some((f) => f(r));
     }
     const [col, op, ...rest] = t.split('.');
-    const val = rest.join('.');
+    const joined = rest.join('.');
+    const val = op !== 'in' && joined.length >= 2 && joined.startsWith('"') && joined.endsWith('"')
+      ? joined.slice(1, -1).replace(/\\(.)/g, '$1')
+      : joined;
+    if (op === 'imatch') {
+      const rx = new RegExp(val, 'i');
+      return (r: Row) => r[col!] != null && rx.test(String(r[col!]));
+    }
     if (op === 'in') {
       const vals = parsePgrestInList(val);
       return (r: Row) => r[col!] != null && vals.includes(String(r[col!]));

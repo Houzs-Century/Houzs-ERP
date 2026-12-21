@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { BACKDATE_DECIDER_PERMS } from "./vendor/scm/lib/payment-backdate-perms";
 import { Routes, Route, Navigate, useParams, createRoutesFromChildren, matchRoutes } from "react-router-dom";
 import { lazyPage, preloadElementChunks } from "./lib/lazyPage";
@@ -7,6 +7,7 @@ import { useAuth } from "./auth/AuthContext";
 import { canUseAssistant } from "./auth/assistantAccess";
 import { isSalesStaff, isDirectorUser, isSalesDirectorUser, isSalesNonDirector, canViewFairReport, hasAnyScmPageAccess } from "./auth/salesAccess";
 import { capability, capabilitiesUnresolved } from "./auth/capabilities";
+import { isScmFinanceArea, scmAreaEnforced } from "./auth/scmAreaEnforced";
 import { PageGuard } from "./auth/PageGuard";
 import { ROUTE_ALIASES } from "./lib/routeAliases";
 import { AliasRedirect, FoldRedirect } from "./routing/AliasRedirect";
@@ -22,13 +23,17 @@ import { AssistantPanel } from "./components/AssistantPanel";
 import { AssistantPanelProvider } from "./components/AssistantPanelContext";
 import { BreadcrumbsProvider } from "./hooks/useBreadcrumbs";
 import { PageSkeleton, RouteCrashBoundary } from "./components/RouteFallback";
-import { IosInstallGuide } from "./components/IosInstallGuide";
-import { AndroidInstallGuide } from "./components/AndroidInstallGuide";
+import { isAndroidInstallable, isIosInstallable } from "./pwa";
 import { LazySlot } from "./components/LazySlot";
+
+const IosInstallGuide = lazy(() => import("./components/IosInstallGuide").then((m) => ({ default: m.IosInstallGuide })));
+const AndroidInstallGuide = lazy(() => import("./components/AndroidInstallGuide").then((m) => ({ default: m.AndroidInstallGuide })));
 import { LineGridNav } from "./components/LineGridNav";
 
 const PendingTasksReminder = lazyPage(() =>
   import("./components/PendingTasksReminder").then((m) => ({ default: m.PendingTasksReminder })));
+const TransferDeliveryNotice = lazyPage(() =>
+  import("./components/TransferDeliveryNotice").then((m) => ({ default: m.TransferDeliveryNotice })));
 
 const ServiceCases = lazyPage(() => import("./pages/ServiceCases").then((m) => ({ default: m.ServiceCases })));
 const ServiceCaseDetail = lazyPage(() => import("./pages/ServiceCases").then((m) => ({ default: m.ServiceCaseDetail })));
@@ -70,6 +75,7 @@ function Scm2990Shell({ children }: { children: ReactNode }) {
 Scm2990Shell.preload = Scm2990ShellChunk.preload;
 const ScmLogisticOverview = lazyPage(() => import("./pages/scm-v2/LogisticOverview").then((m) => ({ default: m.LogisticOverview })));
 const ScmProcurementOverview = lazyPage(() => import("./pages/scm-v2/ProcurementOverview").then((m) => ({ default: m.ProcurementOverview })));
+const ScmOrderCosts = lazyPage(() => import("./pages/scm-v2/OrderCostsPage").then((m) => ({ default: m.OrderCostsPage })));
 const ScmPurchaseOrdersV2 = lazyPage(() => import("./pages/scm-v2/PurchaseOrdersListV2").then((m) => ({ default: m.PurchaseOrdersListV2 })));
 const ScmPurchaseOrderNewV2 = lazyPage(() => import("./pages/scm-v2/PurchaseOrderNew").then((m) => ({ default: m.PurchaseOrderNew })));
 const ScmPurchaseOrderFromSoV2 = lazyPage(() => import("./pages/scm-v2/PurchaseOrderFromSo").then((m) => ({ default: m.PurchaseOrderFromSo })));
@@ -148,6 +154,9 @@ const ScmPurchaseReturnsV2 = lazyPage(() => import("./pages/scm-v2/PurchaseRetur
 const ScmPurchaseReturnNewV2 = lazyPage(() => import("./pages/scm-v2/PurchaseReturnNew").then((m) => ({ default: m.PurchaseReturnNew })));
 const ScmPurchaseReturnDetailV2 = lazyPage(() => import("./pages/scm-v2/PurchaseReturnDetailV2").then((m) => ({ default: m.PurchaseReturnDetailV2 })));
 const ScmInventoryV2 = lazyPage(() => import("./pages/scm-v2/Inventory").then((m) => ({ default: m.Inventory })));
+const dsPages = () => import("./pages/scm-v2/ds/pages");
+const ScmDeadExtraStock = lazyPage(() => dsPages().then((m) => ({ default: m.DeadExtraStock })));
+const ScmDsDetail = lazyPage(() => dsPages().then((m) => ({ default: m.DsDetail })));
 const ScmStockCardV2 = lazyPage(() => import("./pages/scm-v2/StockCard").then((m) => ({ default: m.StockCard })));
 const ScmSupplierDetailV2 = lazyPage(() => import("./pages/scm-v2/SupplierDetail").then((m) => ({ default: m.SupplierDetail })));
 const ScmDeliveryPlanningV2 = lazyPage(() => import("./pages/scm-v2/DeliveryPlanning").then((m) => ({ default: m.DeliveryPlanning })));
@@ -298,8 +307,10 @@ function Guard({
 }
 
 function FinanceHome() {
-  const { can, pageAccess } = useAuth();
-  const works = can("scm.access") || pageAccess("scm.finance.accounting") !== "none";
+  const { can, pageAccess, user } = useAuth();
+  const works =
+    (can("scm.access") && !scmAreaEnforced(user, "scm.finance.accounting")) ||
+    pageAccess("scm.finance.accounting") !== "none";
   if (works) return <Scm2990Shell><FinanceTodoPage /></Scm2990Shell>;
   return <ScmGuard area="scm"><ScmSubgroupHub groupId="scm-finance" description="Accounting and outstanding receivables." /></ScmGuard>;
 }
@@ -338,6 +349,9 @@ function ScmGuard({
   // scm.sales=full but scm=none, so opens the hub and sees only their own modules
   // (owner 2026-07-20). Real pages stay individually gated, so this widens no data.
   if (area === "scm" && hasAnyScmPageAccess(user)) return <>{children}</>;
+  if (isScmFinanceArea(area) && scmAreaEnforced(user, area)) {
+    return <Guard anyAccess={[area]}>{children}</Guard>;
+  }
   return (
     <Guard perm="scm.access" anyAccess={[area]}>
       {children}
@@ -391,6 +405,21 @@ function SoMaintenanceGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/** Order costs in Procurement (owner 2026-12-18): Finance, or a role ticked Fill order costs. */
+function OrderCostsGuard({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (capabilitiesUnresolved(user)) {
+    return (
+      <Forbidden
+        page="scm.procurement"
+        reason="We couldn't load your permissions, so this page stayed shut. This is a system problem, not a change to your access — reload the page, and tell IT if it keeps happening."
+      />
+    );
+  }
+  if (!capability(user, "scm.orderCosts.open")) return <Forbidden page="scm.procurement" />;
+  return <>{children}</>;
+}
+
 function ItPagesGuard({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   if (capabilitiesUnresolved(user)) {
@@ -419,6 +448,7 @@ export default function App() {
       <BrowserPushSink />
       <AnnouncementBanner />
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
+      <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="desktop" /></LazySlot>
       <QuickActionsFAB />
       <BackToTopFAB />
       <LineGridNav />
@@ -426,8 +456,8 @@ export default function App() {
         <AssistantLauncher />
         <AssistantPanel />
       </AssistantPanelProvider>
-      <IosInstallGuide />
-      <AndroidInstallGuide />
+      {isIosInstallable() && <LazySlot resetKey="ios-install-guide" fallback={null}><IosInstallGuide /></LazySlot>}
+      {isAndroidInstallable() && <LazySlot resetKey="android-install-guide" fallback={null}><AndroidInstallGuide /></LazySlot>}
       <Layout>
         <RouteCrashBoundary>
         <Suspense fallback={<PageSkeleton />}>
@@ -657,6 +687,7 @@ const APP_ROUTES = (
         />
         <Route path="/scm/logistic-overview" element={<ScmGuard area="scm.transportation.drivers"><Scm2990Shell><ScmLogisticOverview embedded={false} /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/procurement-overview" element={<ScmGuard area="scm.procurement.po" allowSalesDirector><Scm2990Shell><ScmProcurementOverview embedded={false} /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/order-costs" element={<OrderCostsGuard><Scm2990Shell><ScmOrderCosts /></Scm2990Shell></OrderCostsGuard>} />
         <Route path="/scm/purchase-orders" element={<ScmGuard area="scm.procurement.po"><Scm2990Shell><ScmPurchaseOrdersV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-orders/new" element={<ScmGuard area="scm.procurement.po"><Scm2990Shell><ScmPurchaseOrderNewV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-orders/from-so" element={<ScmGuard area="scm.procurement.po"><Scm2990Shell><ScmPurchaseOrderFromSoV2 /></Scm2990Shell></ScmGuard>} />
@@ -766,6 +797,8 @@ const APP_ROUTES = (
         <Route path="/scm/purchase-returns/new" element={<ScmGuard area="scm.procurement.pr"><Scm2990Shell><ScmPurchaseReturnNewV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-returns/:id" element={<ScmGuard area="scm.procurement.pr"><Scm2990Shell><ScmPurchaseReturnDetailV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/inventory" element={<ScmGuard area="scm.warehouse.inventory"><Scm2990Shell><ScmInventoryV2 /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/dead-stock" element={<ScmGuard area="scm.warehouse.inventory"><Scm2990Shell><ScmDeadExtraStock /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/ds/:dsNo" element={<ScmGuard area="scm.warehouse.inventory"><Scm2990Shell><ScmDsDetail /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/inventory/stock-card/:itemCode" element={<ScmGuard area="scm.warehouse.inventory"><Scm2990Shell><ScmStockCardV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/suppliers/:id" element={<ScmGuard area="scm.procurement.suppliers"><Scm2990Shell><ScmSupplierDetailV2 /></Scm2990Shell></ScmGuard>} />
         {/* /scm/drivers is RETIRED (owner 2026-07-17: "fleet 里面也是有 driver，

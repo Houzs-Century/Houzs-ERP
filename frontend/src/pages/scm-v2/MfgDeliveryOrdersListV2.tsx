@@ -2,7 +2,8 @@
 import { chainText, displayChains, type SourceChain } from "../../lib/sourceChain";
 import { SourceChainChips } from "../../components/SourceChainChips";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { conditionDateRange } from "../../components/dataTableConditionFilters";
+import { serverConditionCols } from "../../components/dataTableConditionFilters";
+import { funnelTicked } from "../../hooks/useServerColumnFunnels";
 import { statusFor, doCancellableStatus, doRevenueSen, type StatusTab } from "./do-list-status";
 import { deliveryOrderRowMenu } from "./row-menus";
 import { doCountsAsInvoiceable, doCountsAsDelivered } from "../../vendor/shared/do-shipped-states";
@@ -32,11 +33,14 @@ import { deliveryOrderPrintChain } from "../../lib/printChain";
 import { fetchPrintBundle } from "../../lib/printDocumentPdf";
 import type { PdfAction } from "../../vendor/scm/lib/pdf-common";
 import { PageHeader } from "../../components/Layout";
+import { MrpAsOf } from "../../components/MrpAsOf";
 import { StatCard } from "../../components/StatCard";
 import { FilterPills } from "../../components/FilterPills";
 import { TabStrip } from "../../components/TabStrip";
 import { DoPackingListsView } from "../../vendor/scm/components/DoPackingListsView";
 import { DataTable, type Column, type ColumnLayoutPreset } from "../../components/DataTable";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { fetchDoExportRows } from "../../vendor/scm/lib/so-list-export";
 import { compareDoPrintOrder, type DoPrintHeader } from "../../vendor/scm/lib/delivery-date-group";
 import type { DoDateBy } from "../../vendor/scm/lib/delivery-order-queries";
@@ -99,6 +103,7 @@ type DoRow = HoldFields & {
   do_date: string;
   expected_delivery_at: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   so_processing_date?: string | null;
   debtor_name: string;
   debtor_code: string | null;
@@ -433,6 +438,7 @@ function DetailDrawer({
                     processing_date) must be visible in every quick view. */}
                 <MetaItem k="Processing" v={fmtDate(row.so_processing_date ?? null)} />
                 <MetaItem k="Delivery Date" v={fmtDate(row.customer_delivery_date)} />
+                <MetaItem k={DELIVER_BEFORE_LABEL} v={<DeliverBeforeText value={row.customer_deliver_by_date} late={isAfterDeliverBefore(row.customer_delivery_date, row.customer_deliver_by_date)} className={null} toneClassName={null} />} />
                 <MetaItem k="Expected at" v={fmtDate(row.expected_delivery_at)} />
                 <MetaItem k="Driver" v={row.driver_name || "—"} />
                 <MetaItem k="Vehicle" v={row.vehicle || "—"} />
@@ -795,7 +801,7 @@ export function MfgDeliveryOrdersListV2() {
      pagination runs over the filtered set: Customer (debtor) Name + Currency.
      Debtor CODE (grid value prefers ac_debtor_code) and line-level / MRP funnels
      stay client-side on the loaded page. */
-  const [serverFunnels, setServerFunnels] = useState<{ debtorNames?: string[]; currencies?: string[]; from?: string; to?: string }>({});
+  const [serverFunnels, setServerFunnels] = useState<{ debtorNames?: string[]; currencies?: string[]; cols?: Record<string, string[]> }>({});
   const customersQ = useMfgCustomers();
   const customerNames = useMemo(
     () => [...new Set((customersQ.data?.customers ?? []).map((cst) => cst.name).filter((n): n is string => !!n))],
@@ -806,7 +812,7 @@ export function MfgDeliveryOrdersListV2() {
 
   const apiStatus = status === "all" ? undefined : status;
 
-  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useMfgDeliveryOrdersPaged({
+  const { data, isLoading, isFetching, isPlaceholderData, error, refetch, mrp: mrpStatus } = useMfgDeliveryOrdersPaged({
     enabled: pageTab === "orders",
     page,
     pageSize,
@@ -904,11 +910,7 @@ export function MfgDeliveryOrdersListV2() {
   const funnelSyncedRef = useRef(false);
   const serverFunnelSigRef = useRef("");
   const onColFiltersChange = (colFilters: Record<string, string[] | undefined>) => {
-    const pick = (key: string): string[] | undefined => {
-      const v = colFilters[key];
-      return v && v.length > 0 ? v : undefined;
-    };
-    const next = { debtorNames: pick("debtor_name"), currencies: pick("currency"), ...conditionDateRange(colFilters.do_date) };
+    const next = { debtorNames: funnelTicked(colFilters, "debtor_name"), currencies: funnelTicked(colFilters, "currency"), cols: serverConditionCols(colFilters, []) };
     const sig = JSON.stringify(next);
     if (sig === serverFunnelSigRef.current) return;
     serverFunnelSigRef.current = sig;
@@ -1220,6 +1222,22 @@ export function MfgDeliveryOrdersListV2() {
         <span className="text-[12.5px] text-ink-secondary">
           {fmtDate(r.customer_delivery_date)}
         </span>
+      ),
+    },
+    {
+      key: "customer_deliver_by_date",
+      label: DELIVER_BEFORE_LABEL,
+      width: "128px",
+      disableSort: true,
+      exportFormat: "date",
+      getValue: (r) => r.customer_deliver_by_date ?? "",
+      render: (r) => (
+        <DeliverBeforeText
+          value={r.customer_deliver_by_date}
+          late={isAfterDeliverBefore(r.customer_delivery_date, r.customer_deliver_by_date)}
+          className="text-[12.5px]"
+          toneClassName="text-ink-secondary"
+        />
       ),
     },
     {
@@ -1535,6 +1553,8 @@ export function MfgDeliveryOrdersListV2() {
 
           {pageTabs}
           {pageTab === "orders" && <>
+          <MrpAsOf status={mrpStatus} className="mb-2" />
+
           <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {/* Every tile describes the rows ON SCREEN and says so while a
                 column funnel narrows them (owner 2026-08-13). The count tiles
@@ -1716,7 +1736,7 @@ export function MfgDeliveryOrdersListV2() {
                  search and sort match, not the page; one row per line; the
                  visible columns, funnels and sort. */
               exportLines={{
-                fetchRows: () => fetchDoExportRows<DoRow>({ status: apiStatus, q: debouncedSearch, sort, from: dateFrom || undefined, to: dateTo || undefined, dateBy }),
+                fetchRows: () => fetchDoExportRows<DoRow>({ status: apiStatus, q: debouncedSearch, sort, from: dateFrom || undefined, to: dateTo || undefined, dateBy, ...serverFunnels }),
                 linesOf: (r) => r.lines ?? [],
                 sheetName: "Delivery Orders",
                 onError: (e) => void notify({ title: "Export failed", body: e.message || "The export could not be completed.", tone: "error" }),

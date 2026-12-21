@@ -1,3 +1,4 @@
+import { pagedListKey } from './paged-list-key';
 
 import type { LinkedSoDecision, RaisedSoAmendment } from './linked-docs-change';
 import { useMemo } from 'react';
@@ -143,6 +144,7 @@ export type PoHeaderRow = PoHoldFields & {
   supplier_delivery_date_2?: string | null;
   supplier_delivery_date_3?: string | null;
   supplier_delivery_date_4?: string | null;
+  customer_deliver_by_date?: string | null;
   currency: Currency;
   subtotal_sen: number;
   tax_sen: number;
@@ -236,6 +238,7 @@ export type PoItemRow = {
       PDF's "For SO" provenance column (relabelled from "Transferred SO",
       owner 2026-08-07). Null for manual / MRP lines. */
   so_doc_no?: string | null;
+  so_deliver_by_date?: string | null;
   so_drift?: {
     specPo: string; specSo: string;
     itemPo: string; itemSo: string;
@@ -606,13 +609,16 @@ export type PoStatusCounts = {
      `outstanding` is: an older deployment answers without it. */
   on_hold?: number;
 };
-export function usePurchaseOrdersPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; supplierId?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; docDates?: string[] }) {
-  const { page, pageSize, status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to } = params;
-  const usp = poListParams({ status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to });
+/** The paged Purchase Order list's cache key: every parameter it sends. */
+export const poPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['mfg-purchase-orders-paged'], usp);
+
+export function usePurchaseOrdersPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; supplierId?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; docDates?: string[]; cols?: Record<string, string[]> }) {
+  const { page, pageSize, status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to, cols } = params;
+  const usp = poListParams({ status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
   return useQuery({
-    queryKey: ['mfg-purchase-orders-paged', page, pageSize, status ?? '', supplierId ?? '', q ?? '', sort ?? '', JSON.stringify(creditorNames ?? []), JSON.stringify(creditorCodes ?? []), JSON.stringify(currencies ?? []), JSON.stringify(docDates ?? [])],
+    queryKey: poPagedQueryKey(usp),
     queryFn: ({ signal }) => authedFetch<{ purchaseOrders: PoHeaderRow[]; total: number; page: number; pageSize: number; statusCounts: PoStatusCounts }>(`/mfg-purchase-orders?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,
@@ -722,6 +728,7 @@ export type OutstandingSoItem = {
   soStatus:       string;
   soDate:         string;
   deliveryDate:   string | null;
+  customerDeliverByDate?: string | null;
   itemCode:       string;
   description:    string | null;
   itemGroup:      string;

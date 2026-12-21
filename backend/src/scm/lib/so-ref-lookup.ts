@@ -5,7 +5,7 @@
 //
 // The pair is sent RAW (`ref`, `customer_so_no`), the way GET /so-amendments
 // and GET /cancel-requests already send it, so the frontend resolves it through
-// its one display rule (customerRefOf = ref || customer_so_no) and a row here
+// its one display rule (salesOrderRefOf = customer_so_no || ref) and a row here
 // can never show a different reference from the order's own screen.
 //
 // Batched: one chunked read per page of rows, never one per row. The caller

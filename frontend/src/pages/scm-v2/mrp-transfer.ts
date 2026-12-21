@@ -1,4 +1,4 @@
-// MRP transfer suggestions on the page (owner 2026-12-03, Houzs only): what the
+// MRP transfer suggestions on the page (owner 2026-12-03, both companies since 2026-12-17): what the
 // operator has picked to move, what that covers, and what Proceed PO still
 // orders (3A: units a transfer brings are taken out of the PO). Pure, so the
 // table cells, the dialog and Proceed PO read one answer.

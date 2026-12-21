@@ -264,7 +264,7 @@ soAmendments.get('/', async (c) => {
   }
   /* The queue's Reference column (owner 2026-09-14: 「要加上reference number」) —
      the SO header's own customer reference. Sent RAW (`ref`, `customer_so_no`):
-     the frontend resolves the cell with customerRefOf, the one display rule the
+     the frontend resolves the cell with salesOrderRefOf, the one display rule the
      Sales Order list already uses, so the two screens cannot show different
      references for one order. One read over the page's doc_nos, batched like
      the three above. A failed read fails the list like the main read does: a

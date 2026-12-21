@@ -32,6 +32,8 @@ import {
 } from '../../components/StockRemarkPill';
 import { ListPager } from '../../components/ListPager';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { serverConditionCols } from '../../components/dataTableConditionFilters';
+import { useServerColumnFunnels } from '../../hooks/useServerColumnFunnels';
 import { useDebouncedSearchTerm, useSearchResultTransition } from '../../hooks/useServerSearch';
 import { useStaff } from '../../vendor/scm/lib/admin-queries';
 import { CONSIGNMENT_ORDER_PDF_OPTS, generateSalesOrderPdf } from '../../vendor/scm/lib/sales-order-pdf';
@@ -790,8 +792,10 @@ export const ConsignmentOrders = () => {
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);
 
   useEffect(() => { setPage(0); }, [outstandingOnly, debouncedSearch]);
+  const { serverFunnels, onColFiltersChange } = useServerColumnFunnels((cf) => ({ cols: serverConditionCols(cf, []) }), () => setPage(0));
 
   const { data, isLoading, isFetching, isPlaceholderData, error } = useConsignmentOrdersPaged({
+    cols: serverFunnels.cols,
     page,
     pageSize: pageSize,
     q: debouncedSearch.trim() || undefined,
@@ -1054,6 +1058,7 @@ export const ConsignmentOrders = () => {
         columns={COLUMNS}
         storageKey={STORAGE_KEY}
         exportName="Consignment Orders"
+        onColFiltersChange={onColFiltersChange}
         searchPlaceholder="Search doc no, customer, PO no, reference…"
         rowKey={(r) => r.doc_no}
         getRowClassName={(r) => cancelledRowClass(r.status)}

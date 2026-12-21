@@ -98,39 +98,39 @@ describe('stock line tables', () => {
     expect(table.classList.contains(lineStyles.aligned!)).toBe(true);
     const cells = Array.from(table.querySelectorAll('tbody tr:first-child > td'));
     expect(cells[2]!.classList.contains(lineStyles.textCell!)).toBe(true);
-    expect(cells[6]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
+    expect(cells[7]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
   });
 
   test('Stock Transfer: default widths, kept widths applied, a drag is kept, Reset clears it', () => {
     const colWidths = () => Array.from(document.querySelectorAll<HTMLElement>('table col')).map((c) => c.style.width);
     draw(<StockTransferNew />);
-    expect(colWidths()).toEqual(['200px', '', '90px', '90px', '170px', '260px', '40px']);
+    expect(colWidths()).toEqual(['200px', '', '90px', '90px', '170px', '110px', '260px', '40px']);
     expect(document.querySelector('table')!.style.width).toBe('100%');
-    expect(screen.queryByText('Reset column widths')).toBeNull();
+    expect(screen.queryByText('Reset columns')).toBeNull();
 
     const handles = screen.getAllByTitle('Drag to resize · double-click to fit');
-    expect(handles).toHaveLength(6);
+    expect(handles).toHaveLength(7);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    const remarks = document.querySelector<HTMLElement>('th[data-cw-cell="5"]')!;
+    const remarks = document.querySelector<HTMLElement>('th[data-cw-cell="6"]')!;
     vi.spyOn(remarks, 'getBoundingClientRect').mockReturnValue({ width: 260 } as DOMRect);
-    fireEvent.mouseDown(handles[5]!, { button: 0, clientX: 500 });
+    fireEvent.mouseDown(handles[6]!, { button: 0, clientX: 500 });
     act(() => { window.dispatchEvent(new MouseEvent('mousemove', { clientX: 580 })); });
-    expect(colWidths()[5]).toBe('340px');
+    expect(colWidths()[6]).toBe('340px');
     act(() => { window.dispatchEvent(new MouseEvent('mouseup')); });
-    expect(JSON.parse(window.localStorage.getItem('fin-xfer-cw') ?? 'null')).toEqual([null, null, null, null, null, 340, null]);
+    expect(JSON.parse(window.localStorage.getItem('fin-xfer-cw') ?? 'null')).toEqual([null, null, null, null, null, null, 340, null]);
 
-    fireEvent.click(screen.getByText('Reset column widths'));
+    fireEvent.click(screen.getByText('Reset columns'));
     expect(window.localStorage.getItem('fin-xfer-cw')).toBeNull();
-    expect(colWidths()[5]).toBe('260px');
+    expect(colWidths()[6]).toBe('260px');
   });
 
   test('Stock Transfer: widths kept from last time are applied; all columns set means the table is their sum', () => {
-    window.localStorage.setItem('fin-xfer-cw', JSON.stringify([150, 300, null, null, null, null, null]));
+    window.localStorage.setItem('fin-xfer-cw', JSON.stringify([150, 300, null, null, null, null, null, null]));
     draw(<StockTransferNew />);
     const cols = Array.from(document.querySelectorAll<HTMLElement>('table col')).map((c) => c.style.width);
-    expect(cols).toEqual(['150px', '300px', '90px', '90px', '170px', '260px', '40px']);
-    expect(document.querySelector('table')!.style.width).toBe(`${150 + 300 + 90 + 90 + 170 + 260 + 40}px`);
-    expect(screen.getByText('Reset column widths')).toBeTruthy();
+    expect(cols).toEqual(['150px', '300px', '90px', '90px', '170px', '110px', '260px', '40px']);
+    expect(document.querySelector('table')!.style.width).toBe(`${150 + 300 + 90 + 90 + 170 + 110 + 260 + 40}px`);
+    expect(screen.getByText('Reset columns')).toBeTruthy();
   });
 
   test('Stock Adjustment: own widths, actions inside the cell', () => {
@@ -141,15 +141,34 @@ describe('stock line tables', () => {
   test('Stock Adjustment: Unit cost and Rack have their own resizable columns, controls aligned (owner 2026-12-08)', () => {
     draw(<StockAdjustmentNew />);
     const heads = Array.from(document.querySelectorAll('thead th')).map((t) => t.textContent);
-    expect(heads).toEqual(['SKU *', 'Product Name', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'Reason *', 'Note', '']);
+    expect(heads).toEqual(['SKU *', 'Product Name', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'DS no.', 'Reason *', 'Note', 'Set', '']);
     const cols = Array.from(document.querySelectorAll<HTMLElement>('table col')).map((c) => c.style.width);
-    expect(cols).toEqual(['200px', '', '90px', '120px', '190px', '170px', '200px', '40px']);
+    expect(cols).toEqual(['170px', '', '80px', '100px', '150px', '80px', '130px', '120px', '110px', '40px']);
     const table = document.querySelector('table')!;
     expect(table.classList.contains(lineStyles.aligned!)).toBe(true);
-    expect(screen.getAllByTitle('Drag to resize · double-click to fit')).toHaveLength(7);
+    expect(screen.getAllByTitle('Drag to resize · double-click to fit')).toHaveLength(9);
     const cells = Array.from(table.querySelectorAll('tbody tr:first-child > td'));
-    expect(cells).toHaveLength(8);
+    expect(cells).toHaveLength(10);
     expect(cells[2]!.querySelector('[aria-label^="Rack"]')).toBeNull();
-    expect(cells[7]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
+    expect(cells[9]!.querySelector(`.${lineStyles.actionCell}`)).toBeTruthy();
+  });
+
+  test('Stock Adjustment: a dragged header moves its column, header and cells together; Reset restores (owner 2026-12-16)', () => {
+    draw(<StockAdjustmentNew />);
+    const heads = () => Array.from(document.querySelectorAll('thead th')).map((t) => t.textContent);
+    const note = document.querySelector<HTMLElement>('th[data-cw-cell="7"]')!;
+    const qty = document.querySelector<HTMLElement>('th[data-cw-cell="2"]')!;
+    expect(document.querySelector('th[data-cw-cell="0"]')!.getAttribute('draggable')).toBeNull();
+    const dt = { effectAllowed: '', setData: () => undefined };
+    fireEvent.dragStart(note, { dataTransfer: dt });
+    fireEvent.dragOver(qty, { dataTransfer: dt });
+    fireEvent.drop(qty, { dataTransfer: dt });
+    expect(heads()).toEqual(['SKU *', 'Product Name', 'Note', 'Qty * (±)', 'Unit cost (RM)', 'Rack', 'DS no.', 'Reason *', 'Set', '']);
+    const cells = Array.from(document.querySelectorAll('tbody tr:first-child > td')).map((td) => td.getAttribute('data-cw-i'));
+    expect(cells).toEqual(['0', '1', '7', '2', '3', '4', '5', '6', '8', '9']);
+    expect(JSON.parse(window.localStorage.getItem('col-order-adj') ?? 'null')).toEqual([0, 1, 7, 2, 3, 4, 5, 6, 8, 9]);
+    fireEvent.click(screen.getByText('Reset columns'));
+    expect(heads()[2]).toBe('Qty * (±)');
+    expect(window.localStorage.getItem('col-order-adj')).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { LorryCard, StopNo } from './LorryCard';
-import { buildLorryRoutes, type DocRowVM, type LorryRunVM } from './vm';
+import { buildLorryRoutes, type FleetDocRow, type LorryRun } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
 const order = (over: Partial<PlanningOrder> = {}): PlanningOrder => ({
@@ -10,7 +10,7 @@ const order = (over: Partial<PlanningOrder> = {}): PlanningOrder => ({
   delivery_orders: [], ...over,
 } as unknown as PlanningOrder);
 
-const doc = (over: Partial<DocRowVM>): DocRowVM => ({
+const doc = (over: Partial<FleetDocRow>): FleetDocRow => ({
   key: `so:${over.soDocNo ?? 'X'}`,
   order: order(),
   rowType: 'so', jobLabel: null, codeLine: `${over.soDocNo ?? 'HC-SO-1'} · HC-DO-1 · pg01`,
@@ -23,12 +23,12 @@ const doc = (over: Partial<DocRowVM>): DocRowVM => ({
   ...over,
 });
 
-const run: LorryRunVM = {
-  trip: { id: 't1', trip_no: 'TRIP-1' } as LorryRunVM['trip'],
+const run: LorryRun = {
+  trip: { id: 't1', trip_no: 'TRIP-1' } as LorryRun['trip'],
   lorryId: 'l1', isInternal: true,
   plate: 'VQE9058', tripNo: 'TRIP-1', color: '#2563eb',
   driverName: 'Shamsul', driverIc: '900101-10-1', driverPhone: '019-9',
-  driver2Name: null, helpers: ['Ali'], status: 'ON_THE_WAY',
+  driver2Name: null, reliefDrivers: [], helpers: ['Ali'], status: 'ON_THE_WAY',
   rollup: { drops: 3, delivered: 1, onTheWay: 0, late: 1, totalSen: 75000, withPod: 1 },
   docs: [
     doc({ soDocNo: 'A', customer: 'First Stop', status: 'overdue', late: true, lateReason: 'Past its 12:00 PM slot', stopNo: 1 }),
@@ -40,17 +40,26 @@ const run: LorryRunVM = {
 type Props = ComponentProps<typeof LorryCard>;
 const base: Props = {
   run, visibleDocs: run.docs, filtersActive: false, searchActive: false, actionable: true, focused: false,
-  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), mapNoByRef: new Map(),
+  selectedKey: null, remarkKeys: new Set(), road: null, legByRef: new Map(), etaByRef: new Map(), atRisk: new Map(), gpsArrivalByRef: new Map(), mapNoByRef: new Map(),
   approxRefs: new Set(), unlocatedRefs: new Set(),
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
   onFocus: () => {}, onOpenDoc: () => {}, onCrew: () => {}, onRunSheet: () => {}, onQr: () => {},
-  shorterKm: null, onSuggest: () => {},
+  shorterKm: null, onSuggest: () => {}, replanCount: 0, onReplan: () => {}, gpsLeftAt: null,
 };
 const renderCard = (over: Partial<Props> = {}) => render(<LorryCard {...base} {...over} />);
 const stopOrder = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-stop]')].map((el) => el.dataset.stop);
 
 describe('LorryCard header', () => {
+  test('a relief driver who took over part-way shows under the driver, with their drops', () => {
+    renderCard({ run: { ...run, reliefDrivers: [{ name: 'Umar Farhan', drops: 6 }] } });
+    expect(screen.getByText('Shamsul')).toBeTruthy();
+    expect(screen.getByTestId('card-relief-driver').textContent).toBe('Relief driver: Umar Farhan (6 drops)');
+  });
+  test('no relief line when one driver ran the whole day', () => {
+    renderCard();
+    expect(screen.queryByTestId('card-relief-driver')).toBeNull();
+  });
   test('plate + status, driver + phone, helpers, then the progress line', () => {
     renderCard({ road: '86.4 km · 3 h 10 min' });
     expect(screen.getByText('VQE9058')).toBeTruthy();
@@ -69,7 +78,7 @@ describe('stops stay in run order 1..n', () => {
     expect(stopOrder(container)).toEqual(['A', 'B', 'C']);
     const done = container.querySelector<HTMLElement>('[data-stop="B"]')!;
     expect(done.dataset.state).toBe('done');
-    expect(done.className).toContain('bg-[#f7f8f5]');
+    expect(done.className).toContain('bg-surface-2');
   });
 
   test('"Hide done" folds the done rows away and keeps the rest in order', () => {
@@ -160,7 +169,7 @@ describe('the number circle', () => {
   });
 
   test('every job type is numbered by its place in the run, matching the map', () => {
-    const jobRun: LorryRunVM = {
+    const jobRun: LorryRun = {
       ...run,
       docs: [
         doc({ soDocNo: 'HC-SO-010458', stopNo: 1 }),
@@ -190,6 +199,26 @@ describe('the meta line', () => {
     expect(screen.getByText('25 min after slot').className).toContain('text-err');
   });
 
+  test('at-risk stops get a red AT RISK tag with the reason, and the card header counts them', () => {
+    renderCard({ atRisk: new Map([['C', 'next-slot']]) });
+    expect(screen.getByTestId('card-at-risk').textContent).toBe('1 at risk');
+    const tag = screen.getByTestId('stop-at-risk');
+    expect(tag.closest('[data-stop]')?.getAttribute('data-stop')).toBe('C');
+    expect(tag.getAttribute('title')).toBe('Still open and the next slot has started');
+  });
+
+  test('no at-risk stop, no pill and no tag', () => {
+    renderCard();
+    expect(screen.queryByTestId('card-at-risk')).toBeNull();
+    expect(screen.queryByTestId('stop-at-risk')).toBeNull();
+  });
+
+  test('GPS had the lorry at an open stop nobody tapped Arrived on: the row flags it in red', () => {
+    const r = { ...run, docs: [doc({ soDocNo: 'C', status: 'scheduled' })] };
+    renderCard({ run: r, visibleDocs: r.docs, gpsArrivalByRef: new Map([['C', { from: '2026-11-01T04:40:00Z', to: '2026-11-01T05:05:00Z', minutes: 25 }]]) });
+    expect(screen.getByText('No Arrived tap · GPS at stop 12:40 PM, 25 min').className).toContain('text-err');
+  });
+
   test('a finished job shows its time on site and POD photo count', () => {
     const r = { ...run, docs: [doc({ soDocNo: 'DP:1', rowType: 'dp', status: 'done', podPhotoCount: 3, arrivedAt: '2026-11-01T02:30:00Z', deliveredAt: '2026-11-01T03:10:00Z', order: order({ row_type: 'dp', dp_job_type: 'SETUP' }) })] };
     renderCard({ run: r, visibleDocs: r.docs });
@@ -208,5 +237,18 @@ describe('suggested route button', () => {
   test('no saving, no button', () => {
     renderCard({ shorterKm: null });
     expect(screen.queryByText(/Shorter route/)).toBeNull();
+  });
+});
+
+describe('Re-plan at-risk button', () => {
+  test('a run with late stops offers Re-plan with the count', () => {
+    let opened = 0;
+    renderCard({ replanCount: 2, onReplan: () => { opened++; } });
+    fireEvent.click(screen.getByText('Re-plan at-risk (2)'));
+    expect(opened).toBe(1);
+  });
+  test('no late stop, no button', () => {
+    renderCard({ replanCount: 0 });
+    expect(screen.queryByText(/Re-plan/)).toBeNull();
   });
 });

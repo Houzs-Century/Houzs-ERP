@@ -72,6 +72,8 @@ import {
 } from "../../components/scm-v2/PrintPreviewModal";
 import type { PdfAction } from "../../vendor/scm/lib/pdf-common";
 import { cn } from "../../lib/utils";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { convertToLink, transferToLabel } from "../../lib/convertScope";
 import { buildVariantSummary, fmtDate, orderLineIdentity, fmtQty } from "@2990s/shared";
 import { formatPhone } from "@2990s/shared/phone";
@@ -96,6 +98,7 @@ type DoHeader = HoldFields & {
   do_date: string;
   expected_delivery_at: string | null;
   customer_delivery_date: string | null;
+  customer_deliver_by_date?: string | null;
   debtor_code: string | null;
   debtor_name: string;
   salesperson_id: string | null;
@@ -422,7 +425,7 @@ function SourceRackCard({
   );
 }
 
-function KeyDateRow({ k, v, muted }: { k: string; v: string; muted?: boolean }) {
+function KeyDateRow({ k, v, muted }: { k: string; v: ReactNode; muted?: boolean }) {
   return (
     <div className="flex items-center justify-between border-b border-border-subtle py-2 last:border-b-0">
       <span className="text-[12.5px] text-ink-muted">{k}</span>
@@ -705,7 +708,7 @@ export function DeliveryOrderDetailV2() {
   const doStatusUpper = (deliveryOrder?.status || "").toUpperCase();
   const revertPlan: { to: "DISPATCHED" | "LOADED" | "DRAFT"; label: string; body: string } | null =
     doHasArrived(doStatusUpper)
-      ? { to: "DISPATCHED", label: "Undo delivered", body: "Moves the delivery order back to Loaded (on the lorry). No stock moves. The proof-of-delivery photos and signature stay on the order. Refused if an invoice, a delivery return or a delivery issue is on it." }
+      ? { to: "DISPATCHED", label: "Undo delivered", body: "Moves the delivery order back to Loaded (on the lorry). No stock moves. The proof-of-delivery photos and signature stay on the order. A Problem the driver pressed that was counted as delivered goes back to Operation to decide. Refused while an invoice or a delivery return is on it, or while an issue reported after delivery is not handled." }
       : doStatusUpper === "LOADED"
       ? { to: "DRAFT", label: "Undo load", body: "Returns the goods to warehouse stock and moves the delivery order back to Draft." }
       : doStatusUpper === "DISPATCHED"
@@ -1329,6 +1332,11 @@ export function DeliveryOrderDetailV2() {
                   muted={!deliveryOrder.customer_delivery_date}
                 />
                 <Field
+                  label={DELIVER_BEFORE_LABEL}
+                  value={<DeliverBeforeText value={deliveryOrder.customer_deliver_by_date} late={isAfterDeliverBefore(deliveryOrder.customer_delivery_date ?? deliveryOrder.expected_delivery_at, deliveryOrder.customer_deliver_by_date)} className={null} toneClassName={null} />}
+                  muted={!deliveryOrder.customer_deliver_by_date}
+                />
+                <Field
                   label="Ship-from warehouse"
                   value={shipFromLabel || "Not recorded"}
                   muted={
@@ -1401,6 +1409,11 @@ export function DeliveryOrderDetailV2() {
                     !deliveryOrder.customer_delivery_date &&
                     !deliveryOrder.expected_delivery_at
                   }
+                />
+                <KeyDateRow
+                  k={DELIVER_BEFORE_LABEL}
+                  v={<DeliverBeforeText value={deliveryOrder.customer_deliver_by_date} late={isAfterDeliverBefore(deliveryOrder.customer_delivery_date ?? deliveryOrder.expected_delivery_at, deliveryOrder.customer_deliver_by_date)} className={null} toneClassName={null} />}
+                  muted={!deliveryOrder.customer_deliver_by_date}
                 />
                 <KeyDateRow
                   k="Delivered"

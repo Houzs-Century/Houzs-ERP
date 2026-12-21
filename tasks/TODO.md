@@ -3,7 +3,6 @@
 One line per open item: what — waiting on — since. Delete the line when it is done. Older items were dropped on 2026-09-15; they are in tag `archive/docs-2026-09-15`.
 
 ## Waiting on owner
-- 2990 dining binds SO -> PO since fix/c2-dining-binding, but three company-1-only layers were left as they are: the SQL no-steal guard (`scm.fn_hard_bound_lot_free_qty`, a migration), so an un-stamped 2990 OUT can still FIFO into a dining PO's lot; the PO page's goods trace (`lib/po-goods-trace.ts`) and the PO coverage chips (`routes/po-so-coverage.ts`). Owner decides whether 2990 needs them — owner — 2026-12-08
 - ON LOAN A3: the 4 Houzs Consignment Notes shipped before ON LOAN existed still have no loan leg. `rebook-cn-into-loan-warehouse.mjs` plans the re-booking; apply only after the owner OKs the plan run (MODE=apply, CONFIRM `REBOOK CONSIGNMENT NOTES INTO ON LOAN`) — owner — 2026-12-08
 - ON LOAN exit A: a Sales Order line linked to an on-loan CN still shows PENDING, and MRP may plan to buy for it, although its DO will ship from ON LOAN. Owner decides whether such a line counts as READY — owner — 2026-12-08
 - AI Connector `get_pdf`: Sales and Purchase Orders now come back as the PDF file (drawn on the Worker by the page's own generator); delivery orders, invoices, GRN, PI, credit notes, returns and vouchers still answer with the page link. Each needs its print-time reads injected the way SO / PO were (`*-pdf-render.ts` + sources). Owner picks which next — 2026-11-26
@@ -65,6 +64,8 @@ One line per open item: what — waiting on — since. Delete the line when it i
 - BUG-54 service case phone on the delivery sheet: paste `reference/ERPDeliverySync.gs` into the live "Delivery & Amend Updated" project and run `runErpAssrContactRefresh` once, then check Delivery Details R4124 col H — sheet trigger owner — 2026-10-05
 
 ## Dev
+- Dead & Extra Stock follow-ups (feat/dead-stock-ds): the Relationship Map shows a DS piece as its relabel stock transfer, not as a DS node; the SO PDF does not print DS + rack (the DO and picking PDFs do); Add stock shows variant inputs only for sofa / bedframe, so fabric-accessory colour is not asked; New this week counts from the first cron run after deploy, so the first week shows every dead piece as new — dev — 2026-12-15
+- AI Connector files: Houzs now returns every file (get_file, get_document PDF, get_pdf, export_excel, show_me) inside the reply, 10 MB parts, no links (feat/mcp-files-no-links); next the same in the Carres engine and the Dream Crafter copies — dev — 2026-12-13
 - Deferred (owner 2026-12-10, option B): a DO line bound to a PO should draw that PO's lot even when its specials differ from the lot (HC-DO-2611-122 took no lot because the PO/GRN line lacked the SO's specials); until then the nightly check-do-out-unconsumed-lot alarm catches it - dev, since 2026-12-10
 - Service Case legs now show OVERDUE (red) on Delivery Planning, and the needs-a-date count shows on every state tab, not only Pending Schedule (shipped 2026-12-08, PR #6399, deploy ded02b4d). OVERDUE uses the leg's effective date (confirmed else requested); watch for any leg staff report as wrongly red or a board-vs-Service-Case mismatch — dev — 2026-12-08
 - `scm.fn_consume_fifo` / `fn_consume_fifo_unheld` / `fn_consume_reversed_addition` insert inventory_lot_consumptions without company_id, so every un-batched 2990 DO / transfer draw carries the HOUZS default (1). Readers now take the lot's company (`readCompanyLotConsumptions`); still to do: stamp `v_lot.company_id` in those functions (migration, needs owner OK: stock engine) and backfill company_id from the lot (script), and move `doc-flow-stock-paths.ts` (relationship map) to the reader — dev — 2026-12-09
@@ -172,3 +173,5 @@ Measured on prod 2026-10-22, warm: Overview `procurement-overview` 5.5 s, Invent
 
 ## Handoffs still in tasks/
 Two remain until their work lands: `HANDOFF-exports-import-money-2026-09-15.md` (PR #3972, Delivery Orders export) and `HANDOFF-2026-09-15-mrp-stale-demand.md` (the owner's MRP close-out decision). Delete each when done. No new handoff files.
+- Houzs dead rule: held units are matched by PO batch + item, not variant/warehouse (ds-held-goods.ts houzsUnitsByRow); a batch split across variants or warehouses can hide a free piece. Waiting on: nobody, follow-up to PR #6597. Since 2026-12-16.
+- Delete `backend/scripts/attach-old-scans.mjs`, `backend/src/scm/lib/old-scan-attach.ts` and its cron call once every old scan is attached (waiting on: the list running empty; since 2026-12-21)

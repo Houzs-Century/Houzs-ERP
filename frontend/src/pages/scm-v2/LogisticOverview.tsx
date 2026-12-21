@@ -35,6 +35,8 @@ import { regionOf } from "../../vendor/shared/logistic-region";
 import { LogisticDailySection, LorrySection, type DoDrill } from "./LogisticDailySection";
 import type { DoRow } from "./LogisticPeriodSection";
 import { DrillDrawer, col, type Drill } from "../../components/scm-v2/DrillDrawer";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { Columns, SplitBar, Tile, TONE, PALETTE } from "../../components/scm-v2/Charts";
 import { deliveryProgressBreakdown, messageStatusBreakdown, ordersOfSlice, progressKeyOf, topWithOther, NO_MESSAGE_STATUS, OUT_NOT_CLOSED } from "./logisticStatus";
 
@@ -215,6 +217,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
       col<PlanningOrder>("Order", true, (o) => <span className="text-primary">{o.so_doc_no}</span>, (o) => o.so_doc_no, null, null),
       col<PlanningOrder>("Customer", true, (o) => o.debtor_name ?? "—", (o) => o.debtor_name ?? "", null, null),
       col<PlanningOrder>("Delivery", false, (o) => o.effective_delivery_date ?? "—", null, null, null),
+      col<PlanningOrder>(DELIVER_BEFORE_LABEL, false, (o) => <DeliverBeforeText value={o.customer_deliver_by_date} late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)} className={null} toneClassName={null} />, null, null, null),
       col<PlanningOrder>("Stock", true, (o) => (o.is_ship_ready ? "Ready" : o.stock_remark || o.stock_status || "Not ready"), (o) => o.stock_remark || o.stock_status || "", null, null),
       col<PlanningOrder>("Follow-up", true, (o) => followUpOf(o.delivery_message_status), (o) => followUpOf(o.delivery_message_status), null, null),
       col<PlanningOrder>("Amount", false, (o) => fmtSen(o.local_total_sen), null, (o) => o.local_total_sen, fmtSen),
@@ -449,8 +452,8 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
           <Panel title="Due in 3 days, not ready" hint={`${urgent.length} orders · chase stock or reschedule with the customer`}>
             {urgent.length === 0 ? <p className="text-[12.5px] text-ink-muted">Nothing due in the next 3 days is short of stock.</p> : (
               <div className="max-h-[420px] overflow-y-auto">
-                <table className="w-full border-collapse"><thead className="sticky top-0 bg-surface"><tr><Th left>Order</Th><Th left>Customer</Th><Th>Delivery</Th><Th left>Stock</Th></tr></thead>
-                  <tbody>{urgent.map((o) => <tr key={o.so_doc_no}><Td left><Link to={`/scm/sales-orders/${o.so_doc_no}`} className="text-primary hover:underline">{o.so_doc_no}</Link></Td><Td left className="max-w-[160px] truncate">{o.debtor_name ?? "—"}</Td><Td>{dd(o.effective_delivery_date ?? "")}</Td><Td left>{o.stock_remark || o.stock_status || "—"}</Td></tr>)}</tbody></table>
+                <table className="w-full border-collapse"><thead className="sticky top-0 bg-surface"><tr><Th left>Order</Th><Th left>Customer</Th><Th>Delivery</Th><Th>{DELIVER_BEFORE_LABEL}</Th><Th left>Stock</Th></tr></thead>
+                  <tbody>{urgent.map((o) => <tr key={o.so_doc_no}><Td left><Link to={`/scm/sales-orders/${o.so_doc_no}`} className="text-primary hover:underline">{o.so_doc_no}</Link></Td><Td left className="max-w-[160px] truncate">{o.debtor_name ?? "—"}</Td><Td>{dd(o.effective_delivery_date ?? "")}</Td><Td><DeliverBeforeText value={o.customer_deliver_by_date} late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)} className={null} toneClassName={null} /></Td><Td left>{o.stock_remark || o.stock_status || "—"}</Td></tr>)}</tbody></table>
               </div>
             )}
           </Panel>

@@ -137,6 +137,7 @@ export interface NavTab {
   badge?: ApprovalBadgeSource;
   requireCapability?: CapabilityKey;
   salesRepOnly?: boolean;
+  salesOnly?: boolean;
   salesRepTo?: string;
   children?: NavTab[];
   groupId?: string;
@@ -167,6 +168,14 @@ export const NAV_TABS: NavTab[] = [
     anyPerm: ["*", "scm.access"],
     anyAccess: ["scm.sales.orders"],
     showForSalesRep: true,
+  },
+  {
+    section: "workspace",
+    to: "/scm/order-costs",
+    label: "Order costs",
+    icon: Receipt,
+    requireCapability: "scm.orderCosts.open",
+    salesOnly: true,
   },
   // 申请付款 (owner 2026-09-30): whoever holds scm.payment_request.create — a PIC
   // paying an event's rental — asks Finance to pay a bill here. Finance works
@@ -433,6 +442,7 @@ export const NAV_TABS: NavTab[] = [
           { to: "/scm/products", label: "Products & Maintenance", icon: Sofa, anyPerm: ["*", "scm.access"], anyAccess: ["scm.procurement.products"], hideForSalesRep: true },
           { to: "/scm/suppliers", label: "Suppliers", icon: Truck, anyPerm: ["*", "scm.access"], anyAccess: ["scm.procurement.suppliers"], hideForSalesRep: true },
           { to: "/scm/mrp", label: "MRP · Stock Status", icon: Calculator, anyPerm: ["*", "scm.access"], anyAccess: ["scm.procurement.mrp"], hideForSalesRep: true },
+          { to: "/scm/order-costs", label: "Order costs", icon: Receipt, requireCapability: "scm.orderCosts.open", hideForSales: true },
           { to: "/scm/purchase-orders", label: "Purchase Orders", icon: ClipboardList, anyPerm: ["*", "scm.access"], anyAccess: ["scm.procurement.po"], hideForSalesRep: true },
           { to: "/scm/po-amendments", label: "PO Amendments", icon: History, anyPerm: ["*", "scm.access", "scm.po_amendment.create", "scm.po_amendment.approve"], anyAccess: ["scm.procurement.po"], hideForSalesRep: true, badge: "po-amendment-approvals" },
           { to: "/scm/cancel-requests", label: "Cancellation Requests", icon: ClipboardCheck, anyPerm: ["*", "scm.access", "scm.so_cancel.approve_l1", "scm.so_cancel.approve_l2"], anyAccess: ["scm.procurement.po", "scm.sales.orders"], hideForSalesRep: true },
@@ -515,6 +525,7 @@ export const NAV_TABS: NavTab[] = [
           // gate as Inventory (the rack overview / floor plan + stock I/O page).
           { to: "/scm/warehouses/racks", label: "Racks & Bins", icon: Boxes, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
           { to: "/scm/inventory", label: "Inventory", icon: Package, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
+          { to: "/scm/dead-stock", label: "Dead & Extra Stock", icon: Package, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
           // Stock ADJUSTMENT is its own permission now (owner 2026-07-18):
           // POST /inventory/adjustments is gated on scm.warehouse.adjustments by a
           // real area-guard sub-mount (scm/index.ts) — adjusting stock changes
@@ -522,7 +533,7 @@ export const NAV_TABS: NavTab[] = [
           // nav on that same key so a position with inventory-view but no
           // adjustments grant (e.g. Storekeeper) sees Inventory but NOT Adjustments.
           { to: "/scm/stock-adjustments", label: "Adjustments", icon: SlidersHorizontal, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.adjustments"], hideForSalesRep: true },
-          { to: "/scm/stock-transfers", label: "Transfers", icon: ArrowLeftRight, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.transfers"], hideForSalesRep: true },
+          { to: "/scm/stock-transfers", label: "Transfers", icon: ArrowLeftRight, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.transfers"], hideForSalesRep: true, badge: "transfer-acknowledgements" },
           { to: "/scm/stock-takes", label: "Stock Take", icon: ClipboardCheck, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.stock_take"], hideForSalesRep: true },
           { to: "/scm/stock-take-approvals", label: "Stock Take Approvals", icon: ClipboardCheck, anyPerm: ["*", "scm.stock_take.supervise"], anyAccess: ["scm.warehouse.stock_take"], hideForSalesRep: true, badge: "stock-take-approvals" },
         ],
@@ -559,7 +570,7 @@ export const NAV_TABS: NavTab[] = [
     anyAccess: ["scm.finance", "scm.finance.accounting", "scm.finance.outstanding"],
     children: [
       { to: "/scm/finance", end: true, label: "To do", icon: ListChecks, badge: "finance-todo", anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
-      { to: "/scm/daily-bank?view=board", label: "Money today", icon: Landmark, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.bank"] },
+      { to: "/scm/daily-bank?view=board", label: "Money today", icon: Landmark, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
       // ── SIX GROUPS, BY THE JOB (owner 2026-09-12: finance 的 function 分到很散,
       //    我希望我要 maintenance 的东西一个子 side bar, report 一个 side bar;
       //    docs/bugs/0824). Fifteen flat entries and the Accounting page's
@@ -574,22 +585,22 @@ export const NAV_TABS: NavTab[] = [
         icon: HandCoins,
         groupId: "scm-finance-in",
         children: [
-          { to: "/scm/receipts", label: "Receipts", icon: Receipt, anyPerm: ["*", "scm.access", "scm.payment_voucher.create", "scm.payment_voucher.post", "scm.sales_order.write"], anyAccess: ["scm.finance.money_in"] },
+          { to: "/scm/receipts", label: "Receipts", icon: Receipt, anyPerm: ["*", "scm.access", "scm.payment_voucher.create", "scm.payment_voucher.post", "scm.sales_order.write"], anyAccess: ["scm.finance.accounting"] },
           // Invoices (owner 2026-09-29: AR invoices, the AP list's twin; the
           // owner's Claude Design, batch 5 step 5): the sales invoices mirrored
           // beside the other-debtor bills, the deposit invoices (owner
           // 2026-09-12; docs/bugs/0828) folded in as a kind — so the gate is the
           // two old rows' together; inside, each kind shows to whoever saw its
           // old row. /scm/deposit-invoices redirects here; its switch is in Setup.
-          { to: "/scm/ar-invoices", label: "Invoices", icon: FileText, anyPerm: ["*", "scm.access", "scm.payment_voucher.create", "scm.payment_voucher.post", "scm.sales_order.write"], anyAccess: ["scm.finance.money_in"] },
-          { to: "/scm/other-debtors", label: "Debtor maintenance", icon: SettingsIcon, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.money_in"] },
+          { to: "/scm/ar-invoices", label: "Invoices", icon: FileText, anyPerm: ["*", "scm.access", "scm.payment_voucher.create", "scm.payment_voucher.post", "scm.sales_order.write"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/other-debtors", label: "Debtor maintenance", icon: SettingsIcon, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.accounting"] },
           // Credit and debit notes (owner 2026-09-12; docs/bugs/0827) — the
           // customer's CN / DN and an other debtor's CN; the supplier's moved to
           // Money out (owner 2026-10-28). The PV key family, like the AP invoice.
           // The redesign's names and order (owner's Claude Design, batch 5):
           // Receipts, Invoices, Debtor maintenance, Credit / debit notes,
           // Outstanding, Not yet billed — the same pages behind the same gates.
-          { to: "/scm/credit-notes", label: "Credit / debit notes", icon: FileText, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.money_in"] },
+          { to: "/scm/credit-notes", label: "Credit / debit notes", icon: FileText, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.accounting"] },
           { to: "/scm/outstanding", label: "Outstanding", icon: AlertCircle, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.outstanding"] },
           { to: "/scm/unbilled-deliveries", label: "Not yet billed", icon: HandCoins, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.outstanding"] },
         ],
@@ -599,20 +610,20 @@ export const NAV_TABS: NavTab[] = [
         icon: Wallet,
         groupId: "scm-finance-out",
         children: [
-          { to: "/scm/payment-vouchers", label: "Payment vouchers", icon: Wallet, anyPerm: ["*", "scm.access", "scm.payment_voucher.create", "scm.payment_voucher.write", "scm.payment_voucher.post", "scm.payment_voucher.cancel"], anyAccess: ["scm.finance.money_out"] },
+          { to: "/scm/payment-vouchers", label: "Payment vouchers", icon: Wallet, anyPerm: ["*", "scm.access", "scm.payment_voucher.create", "scm.payment_voucher.write", "scm.payment_voucher.post", "scm.payment_voucher.cancel"], anyAccess: ["scm.finance.accounting"] },
           // The day's payments, a line each with the bank (owner 2026-11-08: 每天要过账的listing).
-          { to: "/scm/payment-listing", label: "Payment listing", icon: ListChecks, anyPerm: ["*", "scm.access", "scm.payment_voucher.create", "scm.payment_voucher.write", "scm.payment_voucher.post", "scm.payment_voucher.cancel"], anyAccess: ["scm.finance.money_out"] },
+          { to: "/scm/payment-listing", label: "Payment listing", icon: ListChecks, anyPerm: ["*", "scm.access", "scm.payment_voucher.create", "scm.payment_voucher.write", "scm.payment_voucher.post", "scm.payment_voucher.cancel"], anyAccess: ["scm.finance.accounting"] },
           // 申请付款 (owner 2026-09-30) — the requests waiting for a voucher.
           { to: "/scm/payment-requests", label: "Payment requests", icon: HandCoins, anyPerm: ["*", "scm.payment_voucher.create"], badge: "payment-requests-waiting" },
-          { to: "/scm/ap-invoices", label: "Supplier bills", icon: FileText, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.money_out"] },
+          { to: "/scm/ap-invoices", label: "Supplier bills", icon: FileText, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.accounting"] },
           // Supplier Maintenance (owner 2026-10-02: 放在 money out 的 sidebar) — Finance's own
           // supplier list: what each is owed, its bank, and the ones Finance keeps to itself.
-          { to: "/scm/supplier-maintenance", label: "Supplier maintenance", icon: Truck, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.money_out"] },
+          { to: "/scm/supplier-maintenance", label: "Supplier maintenance", icon: Truck, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.accounting"] },
           // 欠正式单 (owner 2026-10-01) — payments made on a proforma, still owing the official invoice.
           { to: "/scm/official-docs", label: "Official invoices owed", icon: FileText, anyPerm: ["*", "scm.payment_voucher.create"] },
           // The supplier's (and an other creditor's) credit notes, moved here from
           // Money in (owner 2026-10-28: supplier & other creditor cn / dn 分出来).
-          { to: "/scm/supplier-notes", label: "Supplier & other creditor CN / DN", icon: FileText, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.money_out"] },
+          { to: "/scm/supplier-notes", label: "Supplier & other creditor CN / DN", icon: FileText, anyPerm: ["*", "scm.access", "scm.payment_voucher.create"], anyAccess: ["scm.finance.accounting"] },
         ],
       },
       {
@@ -620,15 +631,15 @@ export const NAV_TABS: NavTab[] = [
         icon: Landmark,
         groupId: "scm-finance-bank",
         children: [
-          { to: "/scm/merchant-recon", label: "Merchant reports", icon: CreditCard, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.bank"] },
-          { to: "/scm/bank-recon", label: "Bank statements", icon: Banknote, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.bank"] },
-          { to: "/scm/daily-bank", label: "Daily Bank", icon: Landmark, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.bank"] },
+          { to: "/scm/merchant-recon", label: "Merchant reports", icon: CreditCard, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/bank-recon", label: "Bank statements", icon: Banknote, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/daily-bank", label: "Daily Bank", icon: Landmark, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
           // The owner's cash book, a second Daily Bank beside the original (2026-11-23:
           // 原版的daily bank还是要保留哦，我这算是新的daily bank) — same gate.
-          { to: "/scm/daily-bank-cashbook", label: "Daily Bank (cash book)", icon: Wallet, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.bank"] },
+          { to: "/scm/daily-bank-cashbook", label: "Daily Bank (cash book)", icon: Wallet, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
           // Card AND transfer payments not matched yet, one list (owner
           // 2026-09-30: 我有没有一个表是显示全部还没 match 的); the recon key family.
-          { to: "/scm/unmatched-payments", label: "Unmatched Payments", icon: AlertCircle, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.bank"] },
+          { to: "/scm/unmatched-payments", label: "Unmatched Payments", icon: AlertCircle, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.accounting"] },
         ],
       },
       {
@@ -636,12 +647,12 @@ export const NAV_TABS: NavTab[] = [
         icon: BookOpen,
         groupId: "scm-finance-books",
         children: [
-          { to: "/scm/accounting?tab=je", label: "Journal entries", icon: BookOpen, notWithParam: "in", anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.books"] },
-          { to: "/scm/accounting?tab=gl", label: "General ledger", icon: FileText, notWithParam: "in", anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.books"] },
-          { to: "/scm/accounting?tab=tb", label: "Trial balance", icon: Receipt, notWithParam: "in", anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.books"] },
-          { to: "/scm/accounting?tab=check", label: "Self-check", icon: ClipboardCheck, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.books"] },
-          { to: "/scm/accounting?tab=close", label: "Stock close", icon: History, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.books"] },
-          { to: "/scm/accounting?tab=commrel", label: "Commission release", icon: History, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.books"] },
+          { to: "/scm/accounting?tab=je", label: "Journal entries", icon: BookOpen, notWithParam: "in", anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/accounting?tab=gl", label: "General ledger", icon: FileText, notWithParam: "in", anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/accounting?tab=tb", label: "Trial balance", icon: Receipt, notWithParam: "in", anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/accounting?tab=check", label: "Self-check", icon: ClipboardCheck, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/accounting?tab=close", label: "Stock close", icon: History, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/accounting?tab=commrel", label: "Commission release", icon: History, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
         ],
       },
       {
@@ -657,15 +668,15 @@ export const NAV_TABS: NavTab[] = [
         icon: SettingsIcon,
         groupId: "scm-finance-setup",
         children: [
-          { to: "/scm/chart-of-accounts", label: "Chart of accounts", icon: SettingsIcon, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.setup"] },
+          { to: "/scm/chart-of-accounts", label: "Chart of accounts", icon: SettingsIcon, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.accounting"] },
           // The books' opening (owner 2026-10-28: opening balance maintainence 表) — accounts, creditors, other debtors, stock; locked once final.
-          { to: "/scm/opening-balance", label: "Opening balance", icon: SettingsIcon, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.setup"] },
-          { to: "/scm/accounting?tab=groups", label: "Item groups", icon: SettingsIcon, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.setup"] },
-          { to: "/scm/settlement-setup", label: "Recon setup", icon: SettingsIcon, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.setup"] },
+          { to: "/scm/opening-balance", label: "Opening balance", icon: SettingsIcon, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/accounting?tab=groups", label: "Item groups", icon: SettingsIcon, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
+          { to: "/scm/settlement-setup", label: "Recon setup", icon: SettingsIcon, anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.accounting"] },
           { to: "/scm/currencies", label: "Currencies", icon: DollarSign, anyPerm: ["*", "scm.currency.manage"] },
           // The deposit invoice switch (owner 2026-09-12; docs/bugs/0828), moved off the old
           // Deposit invoices page (Claude Design, batch 5 step 5) — gated as that row was.
-          { to: "/scm/finance/deposit-invoices", label: "Deposit invoices", icon: Receipt, anyPerm: ["*", "scm.access", "scm.payment_voucher.post", "scm.sales_order.write"], anyAccess: ["scm.finance.money_in"] },
+          { to: "/scm/finance/deposit-invoices", label: "Deposit invoices", icon: Receipt, anyPerm: ["*", "scm.access", "scm.payment_voucher.post", "scm.sales_order.write"], anyAccess: ["scm.finance.accounting"] },
           { to: "/scm/finance/rules", label: "To do rules", icon: ListChecks, anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] },
           // The delivery to invoice switch and the driver's Problem reasons (owner 2026-12-09: 「setup 放在finance 的setup吧」).
           // Shown to the voucher key, which alone flips the switch; Operation, who keep the reasons, open it from Delivery Problems.

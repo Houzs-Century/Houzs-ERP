@@ -6,6 +6,11 @@
        the next number; a payment before the start, or on an order that
        already carries a live sales invoice, gets none;
      • issuing twice for one payment finds the standing invoice;
+     • issued late, after part of the money had left the order (moved to
+       another one, or refunded): that part comes off the invoices dated by its
+       day, by the note it would have had then (owner 2026-12-21), whichever of
+       its invoices an earlier note stands on; an order that gets no invoice
+       there is left as it is;
      • an edit that moves the amount cancels by contra and issues the next
        number; one that moves nothing is left alone; a delete cancels;
      • an invoice with a credit note against it — the final invoice's
@@ -27,8 +32,10 @@ import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { depositInvoices } from '../src/scm/routes/deposit-invoices';
 import { bookSoPaymentBestEffort } from '../src/scm/lib/so-payment-row';
 import {
-  cancelDepositInvoiceForPaymentBestEffort, issueDepositInvoice, reissueDepositInvoiceBestEffort,
+  cancelDepositInvoiceForPaymentBestEffort, issueDepositInvoice, issueDepositInvoicesOnceLive, missingDepositInvoices,
+  reissueDepositInvoiceBestEffort,
 } from '../src/acc/deposit-invoices';
+import { takeFromDepositInvoices } from '../src/acc/deposit-refunds';
 
 const CO = 2;
 const PV_KEYS = ['scm.payment_voucher.create', 'scm.payment_voucher.write', 'scm.payment_voucher.post', 'scm.payment_voucher.cancel'];
@@ -47,13 +54,14 @@ const ORDERS: Row[] = [
   { doc_no: '2990-SO-2609-001', company_id: CO, debtor_code: null, debtor_name: 'Larding Chen', customer_id: 'cust-larding', status: 'CONFIRMED' },
   { doc_no: '2990-SO-2607-019', company_id: CO, debtor_code: null, debtor_name: 'Mei Ling', customer_id: 'cust-mei', status: 'DELIVERED' },
   { doc_no: '2990-SO-2609-009', company_id: CO, debtor_code: null, debtor_name: 'Gone Customer', customer_id: 'cust-gone', status: 'CANCELLED' },
+  { doc_no: '2990-SO-2609-010', company_id: CO, debtor_code: null, debtor_name: 'Draft Customer', customer_id: 'cust-draft', status: 'DRAFT' },
 ];
 const INVOICES: Row[] = [
   { id: 'si-1', company_id: CO, invoice_number: '2990-SI-2609-001', so_doc_no: '2990-SO-2607-019', status: 'SENT', total_sen: 500_000, paid_sen: 0 },
 ];
 const ON = { company_id: CO, deposit_invoice_enabled: true, deposit_invoice_from: '2026-09-01' };
 
-function harness(opts: { settings?: Row[]; perms?: readonly string[]; payments?: Row[] } = {}) {
+function harness(opts: { settings?: Row[]; perms?: readonly string[]; payments?: Row[]; missing?: Record<string, string[]> } = {}) {
   const sb = fakeSb({
     accounts: CHART.map((r) => ({ ...r })),
     companies: [{ id: CO, code: '2990', name: '2990' }],
@@ -63,9 +71,10 @@ function harness(opts: { settings?: Row[]; perms?: readonly string[]; payments?:
     acc_account_roles: [],
     acc_company_settings: (opts.settings ?? []).map((r) => ({ ...r })),
     acc_deposit_invoices: [],
-    acc_credit_notes: [],
+    acc_credit_notes: [], acc_credit_note_lines: [],
+    payment_vouchers: [{ id: 'pv-1', company_id: CO, pv_number: '2990-CRF-2609-001', status: 'POSTED' }],
     journal_entries: [], journal_entry_lines: [],
-  }, {}, [], ['journal_entry_lines']);
+  }, opts.missing ?? {}, [], ['journal_entry_lines']);
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('supabase' as never, sb as never);
@@ -147,6 +156,174 @@ describe('the birth of a deposit invoice', () => {
     expect(await st.json()).toMatchObject({ missingCount: 1 });
     const issue = await json(app, '/deposit-invoices/issue-missing', 'POST', {});
     expect(await issue.json()).toEqual({ ok: true, issued: ['2990-DI-2609-001'], skipped: [] });
+  });
+
+  describe('money taken while the order was a draft (owner 2026-12-21)', () => {
+    const DRAFT = '2990-SO-2609-010';
+    const go = (sb: ReturnType<typeof harness>['sb'], fromStatus: string | null, toStatus: string) => {
+      (sb.tables.mfg_sales_orders as Row[]).find((o) => o.doc_no === DRAFT)!.status = toStatus;
+      return issueDepositInvoicesOnceLive(sb, { companyId: CO, soDocNo: DRAFT, fromStatus, toStatus });
+    };
+
+    test('gets its deposit invoices the moment the order is confirmed, each dated the day it was paid, and only once', async () => {
+      const pays = [payment('p-2', { so_doc_no: DRAFT, amount_sen: 50_000, paid_at: '2026-09-08' }), payment('p-1', { so_doc_no: DRAFT, paid_at: '2026-09-05' })];
+      const { sb } = harness({ settings: [ON], payments: pays });
+      for (const p of pays) await bookSoPaymentBestEffort(sb, p, 'payment');
+      expect(dis(sb)).toHaveLength(0);
+      await go(sb, 'DRAFT', 'CONFIRMED');
+      expect(dis(sb).map((d) => [d.di_number, d.payment_id, d.invoice_date, d.amount_sen, d.party_code])).toEqual([
+        ['2990-DI-2609-001', 'p-1', '2026-09-05', 100_000, 'cust-draft'],
+        ['2990-DI-2609-002', 'p-2', '2026-09-08', 50_000, 'cust-draft'],
+      ]);
+      expect(jes(sb).filter((j) => j.source_type === 'DI').map((j) => j.entry_date)).toEqual(['2026-09-05', '2026-09-08']);
+      await go(sb, 'DRAFT', 'CONFIRMED');
+      expect(dis(sb)).toHaveLength(2);
+    });
+
+    test('straight from draft to production counts too; a move between live statuses, or to cancelled, issues nothing', async () => {
+      const pays = [payment('p-1', { so_doc_no: DRAFT })];
+      const inProduction = harness({ settings: [ON], payments: pays }).sb;
+      await go(inProduction, 'DRAFT', 'IN_PRODUCTION');
+      expect(dis(inProduction)).toHaveLength(1);
+      const { sb } = harness({ settings: [ON], payments: pays });
+      await go(sb, 'CONFIRMED', 'IN_PRODUCTION');
+      await go(sb, 'DRAFT', 'CANCELLED');
+      expect(dis(sb)).toHaveLength(0);
+    });
+
+    test("AutoCount's own deposit, a refund row, and a payment before the start day get none", async () => {
+      const { sb } = harness({ settings: [ON], payments: [
+        payment('p-old', { so_doc_no: DRAFT, method: 'imported' }),
+        payment('p-back', { so_doc_no: DRAFT, method: 'refund', amount_sen: -20_000 }),
+        payment('p-early', { so_doc_no: DRAFT, paid_at: '2026-08-30' }),
+      ] });
+      await go(sb, 'DRAFT', 'CONFIRMED');
+      expect(dis(sb)).toHaveLength(0);
+    });
+
+    describe('and had partly left it by then', () => {
+      const p1 = payment('p-1', { so_doc_no: DRAFT, paid_at: '2026-09-05' });
+      const p2 = payment('p-2', { so_doc_no: DRAFT, amount_sen: 50_000, paid_at: '2026-09-08' });
+      const movedAway = (amountSen: number, day: string): Row => payment('p-out', {
+        so_doc_no: DRAFT, method: 'converted', amount_sen: -amountSen, paid_at: day, mirror_of_payment_id: 'p-new', converted_to_so_doc_no: '2990-SO-2609-001',
+      });
+      const refunded = payment('p-back', { so_doc_no: DRAFT, method: 'converted', amount_sen: -20_000, paid_at: '2026-09-09', refund_pv_id: 'pv-1' });
+      const notes = (sb: ReturnType<typeof harness>['sb']) => (sb.tables.acc_credit_notes as Row[])
+        .map((n) => [n.source_doc_no, n.note_date, n.total_sen, n.converted_payment_id ?? n.refund_pv_id, n.status]);
+      const sold = (sb: ReturnType<typeof harness>['sb']) => (sb.tables.journal_entry_lines as Row[]).filter((l) => l.account_code === '509-0000')
+        .reduce((t, l) => t + Number(l.credit_sen) - Number(l.debit_sen), 0);
+
+      test('a move and a refund come off the invoices on their own days, so the sale stands once, and only once', async () => {
+        const { sb } = harness({ settings: [ON], payments: [p1, p2, movedAway(30_000, '2026-09-06'), refunded] });
+        await go(sb, 'DRAFT', 'CONFIRMED');
+        expect(notes(sb)).toEqual([
+          ['2990-DI-2609-001', '2026-09-06', 30_000, 'p-new', 'POSTED'],
+          ['2990-DI-2609-001', '2026-09-09', 20_000, 'pv-1', 'POSTED'],
+        ]);
+        expect((sb.tables.acc_credit_notes as Row[]).map((n) => n.reason)).toEqual([
+          expect.stringContaining('Moved to 2990-SO-2609-001'), expect.stringContaining('Refund 2990-CRF-2609-001'),
+        ]);
+        expect(sold(sb)).toBe(100_000);
+        await go(sb, 'DRAFT', 'CONFIRMED');
+        expect(notes(sb)).toHaveLength(2);
+      });
+
+      test('it draws on the invoices dated by its day and no later one; money that left before the first of them was never on one', async () => {
+        const over = harness({ settings: [ON], payments: [p1, p2, movedAway(120_000, '2026-09-06')] }).sb;
+        await go(over, 'DRAFT', 'CONFIRMED');
+        expect(notes(over)).toEqual([['2990-DI-2609-001', '2026-09-06', 100_000, 'p-new', 'POSTED']]);
+        expect(dis(over).map((d) => d.credit_note_id != null)).toEqual([true, false]);
+        const before = harness({ settings: [ON], payments: [p1, movedAway(30_000, '2026-09-04')] }).sb;
+        await go(before, 'DRAFT', 'CONFIRMED');
+        expect(notes(before)).toEqual([]);
+        expect(sold(before)).toBe(100_000);
+      });
+
+      test('Issue them does the same, and adds only what an earlier note does not answer for', async () => {
+        const live = (r: Row): Row => ({ ...r, so_doc_no: '2990-SO-2609-001' });
+        const { app, sb } = harness({ settings: [ON], payments: [live(p1), live({ ...p2, paid_at: '2026-09-05' }), live(movedAway(120_000, '2026-09-06'))] });
+        await issueDepositInvoice(sb, { paymentId: 'p-1', soDocNo: '2990-SO-2609-001', paidAt: '2026-09-05', amountSen: 100_000 }, false);
+        await takeFromDepositInvoices(sb, {
+          companyId: CO, noteDate: '2026-09-06', soDocNo: '2990-SO-2609-001', amountSen: 120_000, actor: null, taker: { kind: 'convert', paymentId: 'p-new', toDocNo: '2990-SO-2609-001' },
+        });
+        expect(notes(sb)).toEqual([['2990-DI-2609-001', '2026-09-06', 100_000, 'p-new', 'POSTED']]);
+        expect(await (await json(app, '/deposit-invoices/issue-missing', 'POST', {})).json()).toEqual({ ok: true, issued: ['2990-DI-2609-002'], skipped: [] });
+        expect(notes(sb)).toEqual([
+          ['2990-DI-2609-001', '2026-09-06', 100_000, 'p-new', 'POSTED'],
+          ['2990-DI-2609-002', '2026-09-06', 20_000, 'p-new', 'POSTED'],
+        ]);
+        expect(sold(sb)).toBe(30_000);
+      });
+
+      const LIVE = '2990-SO-2609-001';
+      const onLive = (r: Row): Row => ({ ...r, so_doc_no: LIVE });
+      const issueP2 = (sb: ReturnType<typeof harness>['sb']) => issueDepositInvoice(sb, { paymentId: 'p-2', soDocNo: LIVE, paidAt: '2026-09-08', amountSen: 50_000 }, false);
+      const pressIssue = async (app: Hono) => (await json(app, '/deposit-invoices/issue-missing', 'POST', {})).json();
+
+      test('an earlier note counts on whichever invoice it stands: the late invoice is the older one, and only the rest comes off it', async () => {
+        const { app, sb } = harness({ settings: [ON], payments: [onLive(p1), onLive(p2), onLive(movedAway(80_000, '2026-09-09'))] });
+        await issueP2(sb);
+        await takeFromDepositInvoices(sb, {
+          companyId: CO, noteDate: '2026-09-09', soDocNo: LIVE, amountSen: 80_000, actor: null, taker: { kind: 'convert', paymentId: 'p-new', toDocNo: '2990-SO-2607-019' },
+        });
+        expect(notes(sb)).toEqual([['2990-DI-2609-001', '2026-09-09', 50_000, 'p-new', 'POSTED']]);
+        const right = [['2990-DI-2609-001', '2026-09-09', 50_000, 'p-new', 'POSTED'], ['2990-DI-2609-002', '2026-09-09', 30_000, 'p-new', 'POSTED']];
+        expect(await pressIssue(app)).toEqual({ ok: true, issued: ['2990-DI-2609-002'], skipped: [] });
+        expect(dis(sb).map((d) => [d.payment_id, d.invoice_date])).toEqual([['p-2', '2026-09-08'], ['p-1', '2026-09-05']]);
+        expect(notes(sb)).toEqual(right);
+        expect(sold(sb)).toBe(70_000);
+        expect(await pressIssue(app)).toEqual({ ok: true, issued: [], skipped: [] });
+        expect(notes(sb)).toEqual(right);
+      });
+
+      test('an order it issues nothing for is left as it is', async () => {
+        const { app, sb } = harness({ settings: [ON], payments: [onLive(p2), onLive(movedAway(30_000, '2026-09-09'))] });
+        await issueP2(sb);
+        expect(await pressIssue(app)).toEqual({ ok: true, issued: [], skipped: [] });
+        expect(notes(sb)).toEqual([]);
+        expect(sold(sb)).toBe(50_000);
+      });
+
+      test('a note raised but never posted is posted when the next late invoice of its order comes', async () => {
+        const { app, sb } = harness({ settings: [ON], payments: [onLive(p1), onLive(p2), onLive(movedAway(30_000, '2026-09-09'))] });
+        await issueP2(sb);
+        await takeFromDepositInvoices(sb, {
+          companyId: CO, noteDate: '2026-09-09', soDocNo: LIVE, amountSen: 30_000, actor: null, taker: { kind: 'convert', paymentId: 'p-new', toDocNo: '2990-SO-2607-019' },
+        });
+        const entry = jes(sb).find((j) => j.source_type === 'CN')!;
+        sb.tables.journal_entries = jes(sb).filter((j) => j !== entry);
+        sb.tables.journal_entry_lines = (sb.tables.journal_entry_lines as Row[]).filter((l) => l.journal_entry_id !== entry.id);
+        Object.assign((sb.tables.acc_credit_notes as Row[])[0]!, { status: 'DRAFT', je_no: null });
+        expect(sold(sb)).toBe(50_000);
+        expect(await pressIssue(app)).toEqual({ ok: true, issued: ['2990-DI-2609-002'], skipped: [] });
+        expect(notes(sb)).toEqual([['2990-DI-2609-001', '2026-09-09', 30_000, 'p-new', 'POSTED']]);
+        expect(sold(sb)).toBe(120_000);
+      });
+
+      test('a refund whose voucher is cancelled took nothing; one that cannot be read is named, and the other orders go on', async () => {
+        const rows = [onLive(p2), onLive({ ...refunded, paid_at: '2026-09-10' })];
+        const cancelled = harness({ settings: [ON], payments: rows });
+        cancelled.sb.tables.payment_vouchers![0]!.status = 'CANCELLED';
+        expect(await pressIssue(cancelled.app)).toEqual({ ok: true, issued: ['2990-DI-2609-001'], skipped: [] });
+        expect(notes(cancelled.sb)).toEqual([]);
+
+        const unread = harness({ settings: [ON], payments: [...rows, payment('p-3', { so_doc_no: '2990-SO-2609-011', paid_at: '2026-09-12' })], missing: { payment_vouchers: ['status'] } });
+        (unread.sb.tables.mfg_sales_orders as Row[]).push({ doc_no: '2990-SO-2609-011', company_id: CO, debtor_code: null, debtor_name: 'Next', customer_id: 'cust-next', status: 'CONFIRMED' });
+        expect(await pressIssue(unread.app)).toEqual({
+          ok: true, issued: ['2990-DI-2609-001', '2990-DI-2609-002'], skipped: [{ paymentId: LIVE, why: expect.stringContaining(`what had left ${LIVE} stays on its deposit invoices: refund voucher`) }],
+        });
+      });
+    });
+  });
+
+  test('money moved over from another order is invoiced on the day of the move, not on its old paid day', async () => {
+    const moved = payment('p-moved', { method: 'converted', paid_at: '2026-06-09', created_at: '2026-09-12T17:30:00Z' });
+    const { app, sb } = harness({ settings: [ON], payments: [payment('p-2', { paid_at: '2026-09-20', created_at: '2026-09-20T02:00:00Z' }), moved] });
+    const missing = await missingDepositInvoices(sb, CO);
+    expect(missing.ok && missing.payments.map((p) => [p.id, p.paid_at])).toEqual([['p-moved', '2026-09-13'], ['p-2', '2026-09-20']]);
+    const issue = await json(app, '/deposit-invoices/issue-missing', 'POST', {});
+    expect(await issue.json()).toEqual({ ok: true, issued: ['2990-DI-2609-001', '2990-DI-2609-002'], skipped: [] });
+    expect(dis(sb).map((d) => [d.payment_id, d.invoice_date])).toEqual([['p-moved', '2026-09-13'], ['p-2', '2026-09-20']]);
   });
 
   test('issuing twice for one payment finds the standing invoice: one row, one journal', async () => {

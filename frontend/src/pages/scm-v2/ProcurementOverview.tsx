@@ -6,6 +6,7 @@
 // By category and By supplier are one switch over the same layout.
 // Data: GET /api/scm/procurement-overview (backend lib/procurement-period.ts).
 import { useMemo, useState, type ReactNode } from "react";
+import { narrowedBy } from "../../lib/narrowedBy";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { DrillDrawer, col, type Drill } from "../../components/scm-v2/DrillDrawer";
 import { useQuery } from "@tanstack/react-query";
@@ -48,6 +49,7 @@ type Turnover = {
   firstOut: string | null; turnFrom: string; turnTo: string; days: number; sellerDays: number; zeroCostOuts: number;
   total: { stockSen: number; outSen: number; turnsPerYear: number | null; daysOfStock: number | null };
   byCategory: TurnRow[]; byWarehouse: TurnRow[];
+  byCategoryInWarehouse?: Record<string, TurnRow[]>; byWarehouseInCategory?: Record<string, TurnRow[]>;
   topSellers: Array<{ itemCode: string; name: string | null; category: string; qty: number; salesSen: number; stockQty: number; coverDays: number | null }>;
   lowSellers: Array<{ itemCode: string; name: string | null; category: string; stockQty: number; stockSen: number; soldQty: number }>;
 };
@@ -59,7 +61,7 @@ type Payload = {
   categories: string[]; currentLead: Partial<Record<string, number>>; leadOverrides: Partial<Record<string, Array<{ warehouse: string; days: number }>>>;
   billed: { totalSen: number; count: number; bySupplier: Record<string, number>; byCategory: Record<string, number> };
   total: Group; byCategory: Group[]; bySupplier: Group[]; overdue: OpenLine[]; dueSoon: OpenLine[]; lines: PeriodLine[];
-  deadStock: { asOf: string; totalSen: number; skus: number; deadSen: number; deadSkus: number; bufferSen: number; bufferSkus: number; byCategory: StockGroup[]; byWarehouse: StockGroup[]; top: Array<{ warehouse: string; kind: string; category: string; itemCode: string; variantKey: string; name: string | null; qty: number; onHand: number; valueSen: number; idleDays: number | null; poolOnHand: number; scheduled: number; unscheduled: number; byKind: ByKind }>;
+  deadStock: { asOf: string; totalSen: number; skus: number; deadSen: number; deadSkus: number; bufferSen: number; bufferSkus: number; byCategory: StockGroup[]; byWarehouse: StockGroup[]; byCategoryInWarehouse?: Record<string, StockGroup[]>; byWarehouseInCategory?: Record<string, StockGroup[]>; top: Array<{ warehouse: string; kind: string; category: string; itemCode: string; variantKey: string; name: string | null; qty: number; onHand: number; valueSen: number; idleDays: number | null; poolOnHand: number; scheduled: number; unscheduled: number; byKind: ByKind }>;
     bufferTop: Array<{ itemCode: string; variantKey: string; name: string | null; category: string; warehouse: string; kind: string; poolOnHand: number; scheduled: number; unscheduled: number; byKind: ByKind; bufferQty: number; valueSen: number; lastIn: string | null; heldDays: number | null }> };
 };
 
@@ -348,9 +350,9 @@ export function ProcurementOverview({ embedded }: { embedded: boolean }) {
                 <ExcessFigure label="Buffer · bought before it was needed" sen={d.deadStock.bufferSen} items={d.deadStock.bufferSkus} of={d.deadStock.totalSen} />
                 <ExcessFigure label="Dead + buffer" sen={d.deadStock.deadSen + d.deadStock.bufferSen} items={d.deadStock.deadSkus + d.deadStock.bufferSkus} of={d.deadStock.totalSen} />
               </div>
-              <ExcessTable title="Category" rows={d.deadStock.byCategory} name={(k) => CAT_LABEL[k] ?? k} picked={stockCat} onPick={(k) => pickStock("scat", k)} />
+              <ExcessTable title={stockWh ? `Category in ${stockWh}` : "Category"} rows={narrowedBy(d.deadStock.byCategory, d.deadStock.byCategoryInWarehouse, stockWh)} name={(k) => CAT_LABEL[k] ?? k} picked={stockCat} onPick={(k) => pickStock("scat", k)} />
               <div className="mt-3" />
-              <ExcessTable title="Warehouse" rows={d.deadStock.byWarehouse} name={(k) => <>{k} <span className="text-[10.5px] text-ink-muted">{d.warehouseKinds[k] ?? ""}</span></>} picked={stockWh} onPick={(k) => pickStock("swh", k)} />
+              <ExcessTable title={stockCat ? `Warehouse holding ${catLabelOf(stockCat)}` : "Warehouse"} rows={narrowedBy(d.deadStock.byWarehouse, d.deadStock.byWarehouseInCategory, stockCat)} name={(k) => <>{k} <span className="text-[10.5px] text-ink-muted">{d.warehouseKinds[k] ?? ""}</span></>} picked={stockWh} onPick={(k) => pickStock("swh", k)} />
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                 <span className="flex flex-wrap items-center gap-1.5 text-[12px] font-semibold text-ink">{itemsOf === "dead" ? "Dead items" : "Buffer items"}
                   {stockCat && <PickChip label={catLabel(stockCat)} onClear={() => pickStock("scat", null)} />}
@@ -448,7 +450,7 @@ function TurnoverPanel({ t, kinds, cat, wh, onPick }: { t: Turnover; kinds: Reco
   const turns = (x: number | null) => (x == null ? "—" : `${x}×`);
   const daysTxt = (x: number | null) => (x == null ? "—" : `${x} days`);
   return (
-    <Panel title="Stock turnover and sellers" hint={`the last 12 months, ${t.turnFrom} – ${t.turnTo}, the same whatever period is picked · click a category or location to narrow the dead / buffer list below`}>
+    <Panel title="Stock turnover and sellers" hint={`the last 12 months, ${t.turnFrom} – ${t.turnTo}, the same whatever period is picked · click a category to see it by warehouse, a location to see it by category; both also narrow the dead / buffer list below`}>
       {early && <p className="mb-2 rounded-md bg-warning-bg px-2.5 py-1.5 text-[12px] text-warning-text">Stock movements in the ERP begin {t.firstOut}, so turnover covers {t.days} days so far; it becomes a full year as time passes.</p>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Turns a year" value={turns(t.total.turnsPerYear)} note={`cost of goods that left the warehouses: ${fmtSen(t.total.outSen)} in ${t.days} days, scaled to a year, ÷ stock now`} tone="main" trend={null} onClick={null} />
@@ -457,8 +459,8 @@ function TurnoverPanel({ t, kinds, cat, wh, onPick }: { t: Turnover; kinds: Reco
         <Tile label="Movements without cost" value={String(t.zeroCostOuts)} note="these make turnover read low" tone={t.zeroCostOuts ? "warn" : "good"} trend={null} onClick={null} />
       </div>
       <div className="mt-3 grid gap-4 xl:grid-cols-2">
-        <TurnTable title="Category" rows={t.byCategory} name={(k) => CAT_LABEL[k] ?? k} picked={cat} onPick={(k) => onPick("scat", k)} />
-        <TurnTable title="Warehouse" rows={t.byWarehouse} name={(k) => <>{k} <span className="text-[10.5px] text-ink-muted">{kinds[k] ?? ""}</span></>} picked={wh} onPick={(k) => onPick("swh", k)} />
+        <TurnTable title={wh ? `Category in ${wh}` : "Category"} rows={narrowedBy(t.byCategory, t.byCategoryInWarehouse, wh)} name={(k) => CAT_LABEL[k] ?? k} picked={cat} onPick={(k) => onPick("scat", k)} />
+        <TurnTable title={cat ? `Warehouse holding ${catLabelOf(cat)}` : "Warehouse"} rows={narrowedBy(t.byWarehouse, t.byWarehouseInCategory, cat)} name={(k) => <>{k} <span className="text-[10.5px] text-ink-muted">{kinds[k] ?? ""}</span></>} picked={wh} onPick={(k) => onPick("swh", k)} />
       </div>
     </Panel>
   );
@@ -494,6 +496,8 @@ function SellersPanel({ t, when }: { t: Turnover; when: string }) {
     </Panel>
   );
 }
+
+const catLabelOf = (k: string): string => CAT_LABEL[k] ?? k;
 
 function TurnTable({ title, rows, name, picked, onPick }: { title: string; rows: TurnRow[]; name: (k: string) => ReactNode; picked: string | null; onPick: (k: string) => void }) {
   return (

@@ -1,4 +1,6 @@
 
+import { applyListConditions, readListConditions } from '../lib/list-column-conditions';
+import { CR_CONDITION_TARGETS } from '../lib/consignment-list-conditions';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { normalizePhone } from '../shared/phone';
@@ -405,8 +407,10 @@ consignmentReturns.get('/', async (c) => {
   if (sortCol !== 'id') q = q.order('id', { ascending: true });
   if (status) q = q.eq('status', status);
   const qText = c.req.query('q');
+  const conds = readListConditions(c.req.query('cols'), CR_CONDITION_TARGETS);
   if (qText) { const s = escapeForOr(qText); if (s) q = q.or(`return_number.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
   q = scopeToCompany(q, c);
+  q = applyListConditions(q, conds);
   q = q.range(page * pageSize, page * pageSize + pageSize - 1);
   const { data, error, count } = await q;
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -416,6 +420,7 @@ consignmentReturns.get('/', async (c) => {
     if (status) mq = mq.eq('status', status);
     if (qText) { const s = escapeForOr(qText); if (s) mq = mq.or(`return_number.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
     mq = scopeToCompany(mq, c);
+    mq = applyListConditions(mq, conds);
     return mq.range(mfrom, mto);
   });
   if (moneyRes.error) return c.json({ error: 'load_failed', reason: moneyRes.error.message }, 500);

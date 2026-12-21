@@ -22,6 +22,8 @@ import { ThreadFileChips, type ThreadFilePreview } from "./ThreadFileChips";
 import { EMAIL_FRAME_SANDBOX, emailSrcDoc } from "./mail-email-frame";
 import { PendingAcks } from "./mail-acks";
 import { FolderItem, MyMailboxNav, ReachTag, VisibilityPanel } from "./mail-sidebar";
+import { UnassignedPanel } from "./UnassignedPanel";
+import { useUnassignedSummary } from "./mail-unassigned";
 import {
   subscribe as subscribeLocal,
   getSnapshot as getLocalSnapshot,
@@ -41,14 +43,15 @@ import {
   createLabel,
   updateLabel,
   deleteLabel,
-  createDeptMailbox,
   fetchOutbox,
   fetchOutboxDetail,
   type OutboxRow,
   type OutboxCounts,
   type OutboxDetail,
 } from "./mail-actions";
-import { UNASSIGNED_DEPT, mailboxDept, mailboxOrder } from "./mail-groups";
+import { flipThreadRow } from "./mail-row-flip";
+import { ALL_TAB, OTHER_TAB, OVERVIEW_TAB, mailboxChipLabel, tabMailboxAddresses } from "./mail-dept-tabs";
+import { DeptOverview, DeptTabStrip, useDeptTabParam, useDeptTabs } from "./MailDeptTabs";
 import {
   type MailLabel,
   LABEL_PALETTE,
@@ -67,6 +70,7 @@ import {
   setDensity,
   setReadingPane,
   setCategoryTabs,
+  setLayout,
 } from "./mail-prefs";
 import {
   Mail,
@@ -77,6 +81,7 @@ import {
   ArrowUpRight,
   PenSquare,
   ChevronRight,
+  ChevronDown,
   Users,
   User as UserIcon,
   Check,
@@ -92,13 +97,14 @@ import {
   X,
   CheckCheck,
   Plus,
-  Building2,
   Settings2,
   SlidersHorizontal,
   Bell,
   Rows3,
   Rows4,
   PanelRight,
+  PanelLeft,
+  Columns2,
   Square,
   Paperclip,
 } from "lucide-react";
@@ -133,6 +139,7 @@ type MailAddress = {
   assignedDept: string | null;
   assignedUserName: string | null;
   departmentId?: number | null;
+  departmentName?: string | null;
   ownerDepartmentId?: number | null;
   ownerDepartmentName?: string | null;
   active: boolean;
@@ -157,12 +164,7 @@ function useDebouncedValue<T>(value: T, ms: number): T {
 
 type MailboxFilter =
   | { kind: "all" }
-  | { kind: "dept"; value: string }
   | { kind: "mailbox"; value: string };
-
-type MailboxEntry =
-  | { kind: "real"; address: MailAddress }
-  | { kind: "missing"; address: string; dept: string };
 
 type Folder =
   | "inbox"
@@ -170,26 +172,11 @@ type Folder =
   | "sent"
   | "sentbyme"
   | "autosent"
+  | "unassigned"
   | "archive"
   | "drafts"
   | "trash"
   | "all";
-
-const DEPT_PRIORITY = ["Operation", "Sales", "Marketing", "Finance", "HR"];
-
-function deptRank(dept: string): number {
-  const i = DEPT_PRIORITY.indexOf(dept);
-  if (i !== -1) return i;
-  if (dept === UNASSIGNED_DEPT) return DEPT_PRIORITY.length + 1;
-  return DEPT_PRIORITY.length;
-}
-
-function sortDepts(a: string, b: string): number {
-  const ra = deptRank(a);
-  const rb = deptRank(b);
-  if (ra !== rb) return ra - rb;
-  return a.localeCompare(b);
-}
 
 function fmtTime(iso: string | number | null | undefined): string {
   if (!iso) return "";
@@ -537,6 +524,7 @@ function CompactRow({
           >
             {senderLabel(t)}
           </span>
+          {t.mailboxAddress && <MailboxChip address={t.mailboxAddress} />}
           {chips.length > 0 && (
             <span className="flex shrink-0 items-center gap-0.5">
               {chips.slice(0, 3).map((l) => (
@@ -574,6 +562,14 @@ function CompactRow({
         <RowActions t={t} folder={folder} onRowAction={onRowAction} />
       </div>
     </li>
+  );
+}
+
+function MailboxChip({ address }: { address: string }) {
+  return (
+    <span title={address} className="max-w-[110px] shrink-0 truncate rounded-full bg-surface-dim px-1.5 py-0.5 text-[10px] text-ink-secondary">
+      {mailboxChipLabel(address)}
+    </span>
   );
 }
 
@@ -658,11 +654,7 @@ function ComfortableRow({
             )}
           </div>
           <div className="ml-1 flex shrink-0 flex-col items-end gap-1">
-            {t.mailboxAddress && (
-              <span className="max-w-[150px] truncate rounded-full bg-surface-dim px-1.5 py-0.5 text-[10px] text-ink-secondary">
-                {t.mailboxAddress}
-              </span>
-            )}
+            {t.mailboxAddress && <MailboxChip address={t.mailboxAddress} />}
             {t.status === "closed" && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-200">
                 <Check className="h-3 w-3" />
@@ -830,6 +822,13 @@ export function MailInbox() {
   const local = useLocalMail();
   const prefs = useMailPrefs();
   const splitView = prefs.readingPane === "split";
+  const twoCol = prefs.layout === "two";
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  const [mailboxesOpen, setMailboxesOpen] = useState(false);
+  const [foldersMoreOpen, setFoldersMoreOpen] = useState(false);
+  useEffect(() => {
+    if (!twoCol) setFoldersOpen(false);
+  }, [twoCol]);
   const [category, setCategory] = useState<MailCategory>("all");
   const isAdmin = can("mail_center.manage");
 
@@ -852,6 +851,12 @@ export function MailInbox() {
           ? "trashed"
           : "all";
 
+  const activeCompanyId = useSyncExternalStore(
+    subscribeActiveCompany,
+    getActiveCompanySnapshot,
+    getActiveCompanySnapshot,
+  );
+
   const countsParams = new URLSearchParams();
   if (apiStatus !== "all") countsParams.set("status", apiStatus);
   if (filter.kind === "mailbox") countsParams.set("mailbox", filter.value);
@@ -861,23 +866,23 @@ export function MailInbox() {
     loading: countsLoading,
     error: countsError,
     reload: reloadCounts,
-  } = useQuery<MailThreadRow[]>("mail-center-counts", () => api.get(countsUrl), [countsUrl], {
+  } = useQuery<MailThreadRow[]>("mail-center-counts", () => api.get(countsUrl), [countsUrl, activeCompanyId], {
     keepPreviousData: true,
   });
   const { data: addresses } = useQuery<MailAddress[]>("/api/mail-center/addresses",
     () => api.get("/api/mail-center/addresses"),
-    [],
+    [activeCompanyId],
   );
   const { data: labelCatalog } = useQuery<MailLabel[]>("/api/mail-center/labels",
     () => api.get("/api/mail-center/labels"),
-    [],
+    [activeCompanyId],
   );
   const trashCountUrl = `/api/mail-center/threads?status=trashed${
     filter.kind === "mailbox" ? `&mailbox=${encodeURIComponent(filter.value)}` : ""
   }`;
   const { data: trashedThreads } = useQuery<MailThreadRow[]>("mail-center-trash-count",
     () => api.get(trashCountUrl),
-    [trashCountUrl],
+    [trashCountUrl, activeCompanyId],
   );
 
   const activeAddresses = useMemo(
@@ -885,61 +890,52 @@ export function MailInbox() {
     [addresses],
   );
 
-  const deptGroups = useMemo(() => {
-    const byDept = new Map<string, MailAddress[]>();
-    for (const a of activeAddresses) {
-      const dept = mailboxDept(a, activeAddresses);
-      const arr = byDept.get(dept);
-      if (arr) arr.push(a);
-      else byDept.set(dept, [a]);
-    }
-    return Array.from(byDept.entries())
-      .map(([dept, mailboxes]) => ({
-        dept,
-        mailboxes: mailboxes.slice().sort(mailboxOrder),
-      }))
-      .sort((a, b) => sortDepts(a.dept, b.dept));
-  }, [activeAddresses]);
+  const deptView = useDeptTabs(activeAddresses);
+  const [deptTab, selectDeptTab] = useDeptTabParam(deptView.tabs, deptView.companyScope, deptView.myDepartmentIds);
+  const shownTab =
+    filter.kind === "mailbox"
+      ? deptView.tabs.find((t) => t.mailboxes.some((m) => m.address === filter.value))?.id ?? deptTab
+      : deptTab;
+  const openDeptTab = (id: string) => {
+    setFilter({ kind: "all" });
+    selectDeptTab(id);
+  };
 
-  const addressesByDept = useMemo(() => {
-    const m = new Map<string, Set<string>>();
-    for (const g of deptGroups) {
-      m.set(g.dept, new Set(g.mailboxes.map((a) => a.address)));
-    }
-    return m;
-  }, [deptGroups]);
+  const deptGroups = useMemo(
+    () => deptView.tabs.map((t) => ({ id: t.id, dept: t.name, mailboxes: t.mailboxes })),
+    [deptView.tabs],
+  );
 
-  const departmentGroups = useMemo(() => {
-    const real = new Map<string, MailAddress[]>();
-    for (const g of deptGroups) {
-      if (g.dept === UNASSIGNED_DEPT) continue;
-      real.set(g.dept, g.mailboxes);
-    }
-    const deptNames = new Set<string>(real.keys());
-    for (const c of DEPT_PRIORITY) deptNames.add(c);
-
-    const groups: { dept: string; entries: MailboxEntry[] }[] = [];
-    for (const dept of Array.from(deptNames).sort(sortDepts)) {
-      const existing = real.get(dept) ?? [];
-      const entries: MailboxEntry[] = existing.map((address) => ({ kind: "real", address }));
-      groups.push({ dept, entries });
-    }
-    return groups;
-  }, [deptGroups]);
+  const departmentGroups = useMemo(() => deptGroups.filter((g) => g.id !== OTHER_TAB), [deptGroups]);
 
   const personalMailboxes = useMemo(() => {
-    const other = deptGroups.find((g) => g.dept === UNASSIGNED_DEPT);
+    const other = deptGroups.find((g) => g.id === OTHER_TAB);
     return other?.mailboxes ?? [];
   }, [deptGroups]);
 
+  const allMailboxes = useMemo(() => {
+    const seen = new Set<string>();
+    const out: MailAddress[] = [];
+    for (const g of departmentGroups) {
+      for (const a of g.mailboxes) {
+        if (seen.has(a.address)) continue;
+        seen.add(a.address);
+        out.push(a);
+      }
+    }
+    for (const a of personalMailboxes) {
+      if (seen.has(a.address)) continue;
+      seen.add(a.address);
+      out.push(a);
+    }
+    return out;
+  }, [departmentGroups, personalMailboxes]);
+
   const LIST_PAGE_SIZE = 50;
   const debouncedQ = useDebouncedValue(q, 300);
-  const activeCompanyId = useSyncExternalStore(
-    subscribeActiveCompany,
-    getActiveCompanySnapshot,
-    getActiveCompanySnapshot,
-  );
-  const usesThreadList = folder !== "drafts" && folder !== "autosent";
+  const usesThreadList = folder !== "drafts" && folder !== "autosent" && folder !== "unassigned";
+  const unassigned = useUnassignedSummary(isAdmin);
+  const onOverview = usesThreadList && shownTab === OVERVIEW_TAB;
 
   const listQueryStr = useMemo(() => {
     const p = new URLSearchParams();
@@ -948,18 +944,15 @@ export function MailInbox() {
     if (folder === "sent") p.set("sent", "1");
     if (folder === "sentbyme") p.set("sentBy", "me");
     if (filter.kind === "mailbox") p.set("mailbox", filter.value);
-    if (filter.kind === "dept") {
-      const addrs = addressesByDept.get(filter.value);
-      p.set(
-        "mailboxes",
-        addrs && addrs.size ? Array.from(addrs).join(",") : "__none__",
-      );
+    else {
+      const addrs = tabMailboxAddresses(deptTab, deptView.tabs);
+      if (addrs) p.set("mailboxes", addrs.length ? addrs.join(",") : "__none__");
     }
     if (labelFilter) p.set("label", labelFilter);
     const needle = debouncedQ.trim();
     if (needle) p.set("q", needle);
     return p.toString();
-  }, [apiStatus, folder, filter, addressesByDept, labelFilter, debouncedQ]);
+  }, [apiStatus, folder, filter, deptTab, deptView.tabs, labelFilter, debouncedQ]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -1117,16 +1110,6 @@ export function MailInbox() {
     return m;
   }, [liveThreads]);
 
-  const unreadByDept = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const g of deptGroups) {
-      let n = 0;
-      for (const a of g.mailboxes) n += unreadByMailbox.get(a.address) ?? 0;
-      m.set(g.dept, n);
-    }
-    return m;
-  }, [deptGroups, unreadByMailbox]);
-
   const colorMap = useMemo(() => labelColorMap(labelCatalog ?? []), [labelCatalog]);
 
   const labels = useMemo(() => {
@@ -1181,26 +1164,26 @@ export function MailInbox() {
   async function onRowAction(action: RowAction, t: MailThreadRow) {
     switch (action) {
       case "star": {
-        const ok = await patchThreadStarred(t.id, true);
-        if (ok) reloadAll();
+        const ok = await flipThreadRow(t, "starred", true, setListRows, () => patchThreadStarred(t.id, true));
+        if (ok) reloadCounts();
         else toast.error("Couldn't star. Please try again.");
         break;
       }
       case "unstar": {
-        const ok = await patchThreadStarred(t.id, false);
-        if (ok) reloadAll();
+        const ok = await flipThreadRow(t, "starred", false, setListRows, () => patchThreadStarred(t.id, false));
+        if (ok) reloadCounts();
         else toast.error("Couldn't unstar. Please try again.");
         break;
       }
       case "read": {
-        const ok = await patchThreadUnread(t.id, false);
-        if (ok) reloadAll();
+        const ok = await flipThreadRow(t, "unread", false, setListRows, () => patchThreadUnread(t.id, false));
+        if (ok) reloadCounts();
         else toast.error("Couldn't update. Please try again.");
         break;
       }
       case "unread": {
-        const ok = await patchThreadUnread(t.id, true);
-        if (ok) reloadAll();
+        const ok = await flipThreadRow(t, "unread", true, setListRows, () => patchThreadUnread(t.id, true));
+        if (ok) reloadCounts();
         toast[ok ? "success" : "error"](
           ok ? "Marked as unread." : "Couldn't update. Please try again.",
         );
@@ -1309,27 +1292,11 @@ export function MailInbox() {
     reloadAll();
   }
 
-  async function setupDeptMailbox(address: string, dept: string) {
-    const confirmed = await dialog.confirm({
-      title: `Set up ${address}?`,
-      message: `Creates the shared ${dept} mailbox so the team can receive and reply from it. You can grant people access in User Management.`,
-      confirmLabel: "Set up mailbox",
-    });
-    if (!confirmed) return;
-    const id = await createDeptMailbox(address, dept, `${dept} Team`);
-    if (id !== null) {
-      toast.success(`${address} is ready.`);
-      setFilter({ kind: "mailbox", value: address });
-    } else {
-      toast.error("Couldn't set up the mailbox. Please try again.");
-    }
-  }
-
   const composeDisabled = activeAddresses.length === 0;
   const allVisibleSelected = interactiveVisible.length > 0 && selectedCount >= interactiveVisible.length;
 
   return (
-    <div className="space-y-4">
+    <div className="hz-mail space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Mail className="h-6 w-6 text-accent" />
@@ -1350,6 +1317,35 @@ export function MailInbox() {
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             Refresh
           </button>
+          {twoCol && (
+            <>
+              <button
+                onClick={() => setFoldersOpen((v) => !v)}
+                title="Folders and mailboxes"
+                aria-expanded={foldersOpen}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-ink-secondary hover:text-ink"
+              >
+                <PanelLeft className="h-4 w-4" />
+                Folders
+              </button>
+              <button
+                onClick={() => {
+                  setResumeDraft(null);
+                  setComposeOpen(true);
+                }}
+                disabled={composeDisabled}
+                title={
+                  composeDisabled
+                    ? "No mailbox assigned — ask an admin to assign an address"
+                    : "Write a new email"
+                }
+                className="inline-flex items-center gap-1.5 rounded-md border border-primary bg-primary px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-primary-ink disabled:opacity-50"
+              >
+                <PenSquare className="h-4 w-4" />
+                New email
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1384,39 +1380,54 @@ export function MailInbox() {
 
       <div
         className={cn(
-          "grid grid-cols-1 gap-4 md:grid-cols-[210px_minmax(0,1fr)]",
-          splitView && "lg:grid-cols-[230px_minmax(360px,400px)_minmax(0,1fr)]",
+          "grid grid-cols-1 gap-4",
+          !twoCol && "md:grid-cols-[210px_minmax(0,1fr)]",
+          !twoCol && splitView && "lg:grid-cols-[230px_minmax(360px,400px)_minmax(0,1fr)]",
+          twoCol && splitView && "lg:grid-cols-[minmax(360px,460px)_minmax(0,1fr)]",
         )}
       >
-        <aside className="space-y-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5.5rem)] md:self-start md:overflow-y-auto md:overscroll-contain md:pr-1">
-          <button
-            onClick={() => {
-              setResumeDraft(null);
-              setComposeOpen(true);
-            }}
-            disabled={composeDisabled}
-            title={
-              composeDisabled
-                ? "No mailbox assigned — ask an admin to assign an address"
-                : "Write a new email"
-            }
-            className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-primary bg-primary py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-ink disabled:opacity-50"
-          >
-            <PenSquare className="h-4 w-4" />
-            New email
-          </button>
-          {composeDisabled && (
-            <p className="text-[11px] leading-snug text-ink-muted">
-              No mailbox assigned yet — "New email" unlocks once an admin assigns
-              you an address.
-            </p>
+        <aside
+          className={cn(
+            "space-y-3",
+            twoCol
+              ? cn(
+                  "fixed inset-y-0 left-0 z-50 w-72 overflow-y-auto border-r border-border bg-surface p-3 shadow-xl transition-transform duration-200 lg:w-80",
+                  foldersOpen ? "translate-x-0" : "-translate-x-full",
+                )
+              : "md:sticky md:top-16 md:max-h-[calc(100dvh-5.5rem)] md:self-start md:overflow-y-auto md:overscroll-contain md:pr-1",
+          )}
+        >
+          {!twoCol && (
+            <>
+              <button
+                onClick={() => {
+                  setResumeDraft(null);
+                  setComposeOpen(true);
+                }}
+                disabled={composeDisabled}
+                title={
+                  composeDisabled
+                    ? "No mailbox assigned — ask an admin to assign an address"
+                    : "Write a new email"
+                }
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-primary bg-primary py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-ink disabled:opacity-50"
+              >
+                <PenSquare className="h-4 w-4" />
+                New email
+              </button>
+              {composeDisabled && (
+                <p className="text-[11px] leading-snug text-ink-muted">
+                  No mailbox assigned yet — "New email" unlocks once an admin assigns
+                  you an address.
+                </p>
+              )}
+            </>
           )}
 
           <MyMailboxNav
             folder={folder}
             mailbox={filter.kind === "mailbox" ? filter.value : null}
             unread={(a) => unreadByMailbox.get(a) ?? 0}
-            drafts={drafts.length}
             onPick={(pick, address) => {
               setLabelFilter(null);
               setFolder(pick);
@@ -1431,16 +1442,41 @@ export function MailInbox() {
               onClick={() => { setFolder("starred"); setLabelFilter(null); }} />
             <FolderItem icon={Send} label="Sent" active={folder === "sent"}
               onClick={() => { setFolder("sent"); setLabelFilter(null); }} />
-            <FolderItem icon={Bell} label="Auto-sent" active={folder === "autosent"}
-              onClick={() => { setFolder("autosent"); setLabelFilter(null); }} />
-            <FolderItem icon={Archive} label="Archive" active={folder === "archive"}
-              onClick={() => { setFolder("archive"); setLabelFilter(null); }} />
             <FolderItem icon={FileText} label="Drafts" active={folder === "drafts"} badge={drafts.length} badgeTone="muted"
               onClick={() => { setFolder("drafts"); setLabelFilter(null); }} />
+            <FolderItem icon={Archive} label="Archive" active={folder === "archive"}
+              onClick={() => { setFolder("archive"); setLabelFilter(null); }} />
             <FolderItem icon={Trash2} label="Trash" active={folder === "trash"} badge={folderCounts.trash} badgeTone="muted"
               onClick={() => { setFolder("trash"); setLabelFilter(null); }} />
-            <FolderItem icon={Layers} label="All mail" active={folder === "all"}
-              onClick={() => { setFolder("all"); setLabelFilter(null); }} />
+            {foldersMoreOpen || folder === "autosent" || folder === "all" || folder === "unassigned" ? (
+              <>
+                <FolderItem icon={Bell} label="Auto-sent" active={folder === "autosent"}
+                  onClick={() => { setFolder("autosent"); setLabelFilter(null); }} />
+                <FolderItem icon={Layers} label="All mail" active={folder === "all"}
+                  onClick={() => { setFolder("all"); setLabelFilter(null); }} />
+                {isAdmin && (
+                  <FolderItem icon={MailWarning} label="Unassigned" active={folder === "unassigned"} badge={unassigned.data?.unread ?? 0}
+                    onClick={() => { setFolder("unassigned"); setLabelFilter(null); }} />
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFoldersMoreOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-[12px] text-ink-muted/70 transition hover:bg-surface-dim hover:text-ink"
+                >
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  Less
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setFoldersMoreOpen(true)}
+                className="flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-[12px] text-ink-muted/70 transition hover:bg-surface-dim hover:text-ink"
+              >
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                More
+              </button>
+            )}
           </nav>
           <PendingAcks onOpen={setSelectedId} />
 
@@ -1495,64 +1531,69 @@ export function MailInbox() {
             </p>
             <MailboxItem
               label="All mailboxes"
-              active={filter.kind === "all"}
+              active={filter.kind === "all" && shownTab === ALL_TAB}
               unread={unreadCount}
-              onClick={() => setFilter({ kind: "all" })}
+              onClick={() => openDeptTab(ALL_TAB)}
             />
-            <p className="flex items-center gap-1.5 px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70">
-              <Building2 className="h-3 w-3" />
-              Departments
-            </p>
-            {departmentGroups.filter((g) => isAdmin || g.entries.length > 0).map((g) => (
-              <DeptGroup
-                key={g.dept}
-                dept={g.dept}
-                entries={g.entries}
-                filter={filter}
-                isAdmin={isAdmin}
-                unreadByMailbox={unreadByMailbox}
-                unreadForDept={unreadByDept.get(g.dept) ?? 0}
-                onSelectDept={() => setFilter({ kind: "dept", value: g.dept })}
-                onSelectMailbox={(address) => setFilter({ kind: "mailbox", value: address })}
-                onSetupMailbox={setupDeptMailbox}
-              />
-            ))}
-            {personalMailboxes.length > 0 && (
+            {allMailboxes.length > 0 && (
               <>
-                <p className="flex items-center gap-1.5 px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70">
-                  <UserIcon className="h-3 w-3" />
-                  Other
-                </p>
-                <div className="space-y-0.5">
-                  {personalMailboxes.map((a) => (
-                    <PersonItem
-                      key={a.id}
-                      label={a.assignedUserName || a.address}
-                      title={a.address}
-                      active={filter.kind === "mailbox" && filter.value === a.address}
-                      unread={unreadByMailbox.get(a.address) ?? 0}
-                      onClick={() => setFilter({ kind: "mailbox", value: a.address })}
-                    />
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setMailboxesOpen((v) => !v)}
+                  aria-expanded={mailboxesOpen}
+                  className="flex w-full items-center gap-1.5 rounded-md px-3 py-1.5 text-left text-[11px] font-medium text-ink-muted/80 transition hover:bg-surface-dim hover:text-ink"
+                >
+                  <ChevronRight className={cn("h-3.5 w-3.5 shrink-0 transition-transform", mailboxesOpen && "rotate-90")} />
+                  <span className="truncate">By mailbox</span>
+                  <span className="ml-auto shrink-0 text-ink-muted/60">{allMailboxes.length}</span>
+                </button>
+                {mailboxesOpen && (
+                  <div className="space-y-0.5">
+                    {allMailboxes.map((a) => (
+                      <PersonItem
+                        key={a.id}
+                        label={a.assignedUserName || a.address}
+                        title={a.address}
+                        shared={!(a.assignedUserName ?? "").trim()}
+                        active={filter.kind === "mailbox" && filter.value === a.address}
+                        unread={unreadByMailbox.get(a.address) ?? 0}
+                        onClick={() => setFilter({ kind: "mailbox", value: a.address })}
+                      />
+                    ))}
+                  </div>
+                )}
               </>
             )}
           </div>
           <VisibilityPanel />
         </aside>
+        {twoCol && foldersOpen && (
+          <div
+            className="fixed inset-0 z-40 bg-black/30"
+            onClick={() => setFoldersOpen(false)}
+            aria-hidden="true"
+          />
+        )}
 
         {folder === "autosent" ? (
           <div className={cn("min-w-0", splitView && "lg:col-span-2")}>
             <OutboxPanel q={q} />
           </div>
+        ) : folder === "unassigned" ? (
+          <div className={cn("min-w-0", splitView && "lg:col-span-2")}>
+            <UnassignedPanel q={debouncedQ} onChanged={() => { unassigned.reload(); reloadCounts(); }} />
+          </div>
         ) : (
           <>
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
-          {prefs.categoryTabs && folder !== "drafts" && (
+        <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
+          {folder !== "drafts" && (
+            <DeptTabStrip tabs={deptView.tabs} current={shownTab} companyScope={deptView.companyScope} onSelect={openDeptTab} />
+          )}
+          {prefs.categoryTabs && folder !== "drafts" && !onOverview && (
             <CategoryTabs active={category} counts={categoryCounts} onSelect={setCategory} />
           )}
 
-          {!listBusy && folder !== "drafts" && interactiveVisible.length > 0 && (
+          {!listBusy && folder !== "drafts" && !onOverview && interactiveVisible.length > 0 && (
             <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-dim/30 px-3 py-1.5">
               <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
                 <input
@@ -1570,7 +1611,7 @@ export function MailInbox() {
             </div>
           )}
 
-          {!listBusy && selectedCount > 0 && folder !== "drafts" && (
+          {!listBusy && selectedCount > 0 && folder !== "drafts" && !onOverview && (
             <BulkBar
               count={selectedCount}
               folder={folder}
@@ -1585,7 +1626,9 @@ export function MailInbox() {
             />
           )}
 
-          {folder === "drafts" ? (
+          {onOverview ? (
+            <DeptOverview tabs={deptView.tabs} now={Date.now()} error={deptView.summaryError} onOpen={openDeptTab} />
+          ) : folder === "drafts" ? (
             <DraftsList
               drafts={drafts}
               legacyFound={hasQuarantinedLegacyDrafts()}
@@ -1638,7 +1681,7 @@ export function MailInbox() {
         {splitView && (
           <div className="hidden min-w-0 lg:sticky lg:top-16 lg:block lg:max-h-[calc(100dvh-5.5rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain">
             {selectedId ? (
-              <div className="min-w-0 rounded-xl border border-border bg-surface p-4">
+              <div className="min-w-0 rounded-2xl border border-border bg-surface p-4 shadow-sm">
                 <MailThread key={selectedId} id={selectedId} embedded />
               </div>
             ) : (
@@ -2150,6 +2193,11 @@ function ViewSettingsMenu({ prefs }: { prefs: MailViewPrefs }) {
             <SegButton icon={Rows4} label="Compact" active={prefs.density === "compact"} onClick={() => setDensity("compact")} />
             <SegButton icon={Rows3} label="Comfortable" active={prefs.density === "comfortable"} onClick={() => setDensity("comfortable")} />
           </div>
+          <p className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70">Layout</p>
+          <div className="mb-3 grid grid-cols-2 gap-1">
+            <SegButton icon={PanelLeft} label="Three columns" active={prefs.layout === "three"} onClick={() => setLayout("three")} />
+            <SegButton icon={Columns2} label="Two columns" active={prefs.layout === "two"} onClick={() => setLayout("two")} />
+          </div>
           <p className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted/70">Reading pane</p>
           <div className="mb-3 grid grid-cols-2 gap-1">
             <SegButton icon={PanelRight} label="Split" active={prefs.readingPane === "split"} onClick={() => setReadingPane("split")} />
@@ -2409,146 +2457,6 @@ function MailboxItem({
           {unread}
         </span>
       )}
-    </button>
-  );
-}
-
-function DeptGroup({
-  dept,
-  entries,
-  filter,
-  isAdmin,
-  unreadByMailbox,
-  unreadForDept,
-  onSelectDept,
-  onSelectMailbox,
-  onSetupMailbox,
-}: {
-  dept: string;
-  entries: MailboxEntry[];
-  filter: MailboxFilter;
-  isAdmin: boolean;
-  unreadByMailbox: Map<string, number>;
-  unreadForDept: number;
-  onSelectDept: () => void;
-  onSelectMailbox: (address: string) => void;
-  onSetupMailbox: (address: string, dept: string) => void;
-}) {
-  const [expanded, setExpanded] = useState(true);
-  const deptActive = filter.kind === "dept" && filter.value === dept;
-  const realCount = entries.filter((e) => e.kind === "real").length;
-
-  return (
-    <div>
-      <div
-        className={cn(
-          "flex w-full items-center gap-1 rounded-md pr-2 text-sm transition",
-          deptActive ? "bg-accent-soft font-medium text-primary-ink" : "text-ink/80 hover:bg-surface-dim",
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          aria-label={expanded ? `Collapse ${dept}` : `Expand ${dept}`}
-          aria-expanded={expanded}
-          className="flex shrink-0 items-center justify-center rounded p-1 text-ink-muted/70 hover:text-ink"
-        >
-          <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-90")} />
-        </button>
-        <button
-          type="button"
-          onClick={onSelectDept}
-          className="flex min-w-0 flex-1 items-center justify-between gap-2 py-2 text-left"
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <Users className={cn("h-4 w-4 shrink-0", deptActive ? "text-primary" : "text-ink-muted/60")} />
-            <span className="truncate font-medium">{dept}</span>
-            <span className="shrink-0 text-[11px] font-normal text-ink-muted/70">{realCount}</span>
-          </span>
-          {unreadForDept > 0 && (
-            <span
-              className={cn(
-                "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                deptActive ? "bg-primary/20 text-primary-ink" : "bg-surface-dim text-ink-muted",
-              )}
-            >
-              {unreadForDept}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {expanded && (
-        <div className="ml-3 space-y-0.5 border-l border-border/60 pl-2">
-          {entries.length === 0 && (
-            <p className="px-2 py-1.5 text-[11px] italic text-ink-muted/50">No mailbox yet</p>
-          )}
-          {entries.map((e) => {
-            if (e.kind === "missing") {
-              return (
-                <MissingMailboxItem
-                  key={e.address}
-                  address={e.address}
-                  canSetup={isAdmin}
-                  onSetup={() => onSetupMailbox(e.address, e.dept)}
-                />
-              );
-            }
-            const a = e.address;
-            const mailboxActive = filter.kind === "mailbox" && filter.value === a.address;
-            const shared = !(a.assignedUserName ?? "").trim();
-            return (
-              <PersonItem
-                key={a.id}
-                label={a.assignedUserName || a.address}
-                title={a.address}
-                active={mailboxActive}
-                shared={shared}
-                unread={unreadByMailbox.get(a.address) ?? 0}
-                onClick={() => onSelectMailbox(a.address)}
-              />
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function MissingMailboxItem({
-  address,
-  canSetup,
-  onSetup,
-}: {
-  address: string;
-  canSetup: boolean;
-  onSetup: () => void;
-}) {
-  if (!canSetup) {
-    return (
-      <div
-        title={`${address} — not set up yet`}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-ink-muted/50"
-      >
-        <Mail className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">{address}</span>
-        <span className="ml-auto shrink-0 text-[10px] italic">not set up</span>
-      </div>
-    );
-  }
-  return (
-    <button
-      type="button"
-      onClick={onSetup}
-      title={`Set up the shared mailbox ${address}`}
-      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-ink-muted/70 transition hover:bg-surface-dim hover:text-ink"
-    >
-      <Mail className="h-3.5 w-3.5 shrink-0" />
-      <span className="truncate">{address}</span>
-      <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] font-medium text-primary">
-        <Plus className="h-2.5 w-2.5" />
-        Set up
-      </span>
     </button>
   );
 }

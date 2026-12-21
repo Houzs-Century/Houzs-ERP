@@ -17,6 +17,8 @@ import { DataTable } from '../../components/DataTable';
 import { useMaintenanceConfig, useUpdateMfgProductStatus, useSpecialAddons, mfgCategoryLabel } from '../../vendor/scm/lib/mfg-products-queries';
 import { isSingleSkuCategory } from '../../vendor/scm/lib/product-categories-store';
 import { useFabricLibrary } from '../../vendor/scm/lib/queries';
+import { useFabricColoursActive } from '../../vendor/scm/lib/fabric-queries';
+import { FabricSeriesChips } from './products/FabricSeriesChips';
 import { CategorySwapSelect } from '../../vendor/scm/components/CategorySwapSelect';
 import { useAuth } from '../../auth/AuthContext';
 import { prepareImageForUpload } from '../../lib/imagePipeline';
@@ -104,6 +106,12 @@ export const ProductModelDetail = ({
   const [assigning, setAssigning] = useState(false);
   const brandingPool = useBrandingPool();
   const fabricLibQ = useFabricLibrary();
+  const fabricColoursQ = useFabricColoursActive();
+  const coloursBySeries = useMemo(() => {
+    const out = new Map<string, string[]>();
+    for (const c of fabricColoursQ.data ?? []) out.set(c.fabricId, [...(out.get(c.fabricId) ?? []), c.colourId]);
+    return out;
+  }, [fabricColoursQ.data]);
 
   const specialAddonsQ = useSpecialAddons();
   const specialsByCategory = useMemo(() => {
@@ -509,6 +517,7 @@ export const ProductModelDetail = ({
             sofaLegHeights={(maintenance.data?.data?.sofaLegHeights ?? []).map((o) => o.value)}
             sofaSpecials={specialsByCategory.sofa}
             sofaFabrics={(fabricLibQ.data ?? []).filter((f) => f.active).map((f) => f.id)}
+            coloursBySeries={coloursBySeries}
           />
         )}
 
@@ -1087,12 +1096,13 @@ function BulkChipToggle({
 }
 
 function SofaAllowedOptions({
-  allowed, onChange, sofaCompartments, sofaSizes, sofaLegHeights, sofaSpecials, sofaFabrics,
+  allowed, onChange, sofaCompartments, sofaSizes, sofaLegHeights, sofaSpecials, sofaFabrics, coloursBySeries,
 }: {
   allowed: AllowedOptions; onChange: (next: AllowedOptions) => void;
   sofaCompartments: string[]; sofaSizes: string[];
   sofaLegHeights: string[]; sofaSpecials: string[];
   sofaFabrics: string[];
+  coloursBySeries: ReadonlyMap<string, readonly string[]>;
 }) {
   return (
     <>
@@ -1171,7 +1181,7 @@ function SofaAllowedOptions({
       {sofaFabrics.length > 0 && (
         <OptionGroup
           label="Fabrics (colours)"
-          hint="Which fabric options surface in the POS colour picker for this Model · pool managed in Fabric Library"
+          hint="A ticked series offers all its colours on a sales order line for this Model · none ticked = every fabric · pool managed in Fabric Library"
           bulk={(
             <BulkChipToggle
               options={sofaFabrics}
@@ -1180,9 +1190,10 @@ function SofaAllowedOptions({
             />
           )}
         >
-          <ChipToggle
-            options={sofaFabrics}
-            selected={allowed.fabrics ?? []}
+          <FabricSeriesChips
+            series={sofaFabrics}
+            coloursBySeries={coloursBySeries}
+            pool={allowed.fabrics ?? []}
             onChange={(next) => onChange({ ...allowed, fabrics: next })}
           />
         </OptionGroup>

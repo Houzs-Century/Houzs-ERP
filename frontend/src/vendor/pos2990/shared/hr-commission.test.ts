@@ -158,6 +158,7 @@ describe('item-KPI as a goods exclusion (unitKpiCenti / unitKpiExcludedCenti)', 
   const sofa: KpiUnit = {
     itemCodes: ['ANNSA-3S'],
     qty: 1,
+    category: 'SOFA',
     fabricId: 'fab-D',
     specialCodes: [],
     lineTotalCenti: 312_500, // RM 3,125 (base + fabric Δ)
@@ -178,6 +179,7 @@ describe('item-KPI as a goods exclusion (unitKpiCenti / unitKpiExcludedCenti)', 
     const splitSofa: KpiUnit = {
       itemCodes: ['ANNSA-1A(LHF)', 'ANNSA-CNR', 'ANNSA-1B(RHF)'],
       qty: 1,
+      category: 'SOFA',
       fabricId: 'fab-D',
       specialCodes: [],
       lineTotalCenti: 800_000, // RM 8,000 build total
@@ -216,10 +218,23 @@ describe('item-KPI as a goods exclusion (unitKpiCenti / unitKpiExcludedCenti)', 
 
   it('exclusion is capped at the unit total (never drives goods negative)', () => {
     const tiny: KpiUnit = {
-      itemCodes: ['BF-1'], qty: 1, fabricId: 'fab-D', specialCodes: [],
+      itemCodes: ['SOF-1'], qty: 1, category: 'SOFA', fabricId: 'fab-D', specialCodes: [],
       lineTotalCenti: 9_000, fabricAddonUnitCenti: 12_500, specialSurchargeUnitCenti: 0,
     };
     expect(unitKpiExcludedCenti(tiny, fabricFlag)).toBe(9_000); // capped, not 12,500
+  });
+
+  it('a fabric flag pays on a sofa only: a pillow or a bed frame in the fabric earns nothing and keeps its price', () => {
+    // Owner 2026-12-15: 「不算，只算沙发」.
+    const pillow: KpiUnit = { ...sofa, itemCodes: ['PILLOW-L'], category: 'FABRIC_ACCESSORY', lineTotalCenti: 12_500, fabricAddonUnitCenti: 0 };
+    const bedFrame: KpiUnit = { ...sofa, itemCodes: ['BF-1'], category: 'BEDFRAME', lineTotalCenti: 150_000 };
+    for (const u of [pillow, bedFrame]) {
+      expect(unitKpiCenti(u, fabricFlag)).toBe(0);
+      expect(unitKpiExcludedCenti(u, fabricFlag)).toBe(0);
+    }
+    // A unit whose category could not be resolved is not known to be a sofa.
+    expect(unitKpiCenti({ ...sofa, category: null }, fabricFlag)).toBe(0);
+    expect(unitKpiCenti(sofa, fabricFlag)).toBe(5_000);
   });
 
   it('no exclusion and no bonus when no flag fires', () => {

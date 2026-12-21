@@ -77,6 +77,8 @@ import { SkeletonRows } from '../../vendor/scm/components/Skeleton';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
 import { usePrompt } from '../../vendor/scm/components/PromptDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
+import { FailureGroups } from '../../vendor/scm/components/BlockerLinks';
+import { groupSaveFailures } from '../../vendor/scm/lib/save-blocker';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { FabricsTable } from '../../vendor/scm/components/FabricsTable';
@@ -97,6 +99,7 @@ import styles from './Products.module.css';
 import { buildSkuImportRows, gridToSkuRecords, importFailureMessage, priceSheetRinggit, withSkuImportHeaders } from './products-import-headers';
 import { readImportGrid } from '../../lib/import-sheet';
 import { ProductRow, fmtRm, fmtUnit, priceForHeightTier, useSkuGridOrder, saveStagedEdits, stageRowEdit, type ProductEditPatch } from './products/SkuEditRow';
+import { fmtCostPct } from '../../vendor/scm/lib/cost-pct';
 import { renameCompartmentMeta } from './compartmentRename';
 import { guardFormula } from '../../lib/csv';
 import { downloadSkuImportTemplate, savedSummary } from './products/skuImportTemplate';
@@ -198,7 +201,8 @@ const SKU_ROW_HEIGHT_ESTIMATE = 34;
 const SkuMasterTab = () => {
   const CATEGORIES = useCategoryTabs();
   const [category, setCategory] = useState<MfgCategory | 'all'>('all');
-  const [search, setSearch] = useState('');
+  const [skuParams] = useSearchParams();
+  const [search, setSearch] = useState(() => skuParams.get('q') ?? '');
   const debouncedSearch = useDebouncedValue(search, 300);
   const [editMode, setEditMode] = useState(false);
   /* Edit→Save (Commander 2026-06-15 — no 裸奔): in Edit Prices mode every cell
@@ -235,8 +239,12 @@ const SkuMasterTab = () => {
     }
     void notify({
       title: `Saved ${savedIds.length} of ${plural(total)}. ${failures.length} not saved.`,
-      body: failures.slice(0, 5).map((f) => `· ${rowsByIdRef.current.get(f.id)?.code ?? f.id}: ${f.message.slice(0, 160)}`).join('\n')
-        + '\n\nThe changes that did not save are still on screen. Fix them and press Save again, or Cancel to drop them.',
+      body: (
+        <>
+          <FailureGroups groups={groupSaveFailures(failures, (id) => rowsByIdRef.current.get(id)?.code ?? id)} />
+          {'\nThe changes that did not save are still on screen. Fix them and press Save again, or Cancel to drop them.'}
+        </>
+      ),
       tone: 'error',
     });
   };
@@ -443,7 +451,7 @@ const SkuMasterTab = () => {
     ? 3 + sofaSizes.length + 1
     : isMattressView
       ? 6
-      : 7);
+      : 8);
 
   const canVirtualize = editMode && !isLoading && !error && shownRows.length > VIRTUAL_ROW_THRESHOLD;
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
@@ -649,6 +657,17 @@ const SkuMasterTab = () => {
             <span className={r.price1_sen ? styles.price : styles.priceEmpty}>
               {fmtRm(r.price1_sen)}
             </span>
+          ),
+        },
+        {
+          key: 'cost_pct',
+          label: 'Cost %',
+          width: '90px',
+          align: 'right',
+          getValue: (r) => r.cost_pct_bp ?? -1,
+          exportValue: (r) => (r.cost_pct_bp ? r.cost_pct_bp / 100 : ''),
+          render: (r) => (
+            <span className={r.cost_pct_bp ? styles.price : styles.priceEmpty}>{fmtCostPct(r.cost_pct_bp)}</span>
           ),
         },
       );
@@ -893,6 +912,7 @@ const SkuMasterTab = () => {
                   <th>Size</th>
                   <th style={{ textAlign: 'right' }}>Price 2</th>
                   <th style={{ textAlign: 'right' }}>Price 1</th>
+                  <th style={{ textAlign: 'right' }} title="Cost as a % of the selling amount, for a product with no fixed cost">Cost %</th>
                 </>
               )}
               <th style={{ textAlign: 'right' }}>Unit (m³)</th>

@@ -43,15 +43,16 @@ describe('lotFreeQty', () => {
     const two = { ...lotB, qtyRemaining: 2 };
     expect(lotFreeQty(two, [two], ITEM, guard)).toBe(1);
   });
-  test('own order, company 2, no batch, or no guard: the whole lot', () => {
+  test('own order, another company, no batch, or no guard: the whole lot', () => {
     expect(lotFreeQty(lotB, [lotB], ITEM, { ...guard, ownSoDocNos: ['SO-B'] })).toBe(1);
-    expect(lotFreeQty(lotB, [lotB], ITEM, { ...guard, companyId: 2 })).toBe(1);
+    expect(lotFreeQty(lotB, [lotB], ITEM, { ...guard, companyId: 3 })).toBe(1);
     expect(lotFreeQty({ ...lotB, batchNo: null }, [lotB], ITEM, guard)).toBe(1);
     expect(lotFreeQty(lotB, [lotB], ITEM, null)).toBe(1);
   });
 });
 
 describe('retro-cover: the HC-SO-2610-175 shape', () => {
+  const guard = { companyId: 1, holders: [holderB()], ownSoDocNos: ['SO-A'] };
   const c1 = { itemCode: ITEM, companyId: 1, holders: [holderB()] };
 
   test("an old short DO of SO A does not eat the PO received for SO B; B's batch survives", () => {
@@ -78,9 +79,15 @@ describe('retro-cover: the HC-SO-2610-175 shape', () => {
     expect(plan.totalRetroQty).toBe(1);
   });
 
-  test('company 2 is unchanged: plain FIFO from any lot', () => {
-    const plan = planUncostedRetrocost([oldShortOutOfA()], [lotB], CUTOFF, { ...c1, companyId: 2 });
+  test('a company without bound lines is unchanged: plain FIFO from any lot', () => {
+    const plan = planUncostedRetrocost([oldShortOutOfA()], [lotB], CUTOFF, { ...c1, companyId: 3 });
     expect(plan.totalRetroQty).toBe(1);
+  });
+
+  test('2990 (owner 2026-12-17): a bound order holds its PO lot against an old pooled order', () => {
+    const plan = planUncostedRetrocost([oldShortOutOfA()], [lotB], CUTOFF, { ...c1, companyId: 2 });
+    expect(plan.totalRetroQty).toBe(0);
+    expect(lotFreeQty(lotB, [lotB], ITEM, { ...guard, companyId: 2 })).toBe(0);
   });
 });
 

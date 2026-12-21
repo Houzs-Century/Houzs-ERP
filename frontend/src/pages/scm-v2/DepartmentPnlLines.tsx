@@ -48,11 +48,11 @@ function columnsOf(rows: readonly DrillRow[]): Column<DrillRow>[] {
   if (shown(rows, 'region')) cols.push({ key: 'region', label: 'Region', width: '92px', getValue: (r) => r.region ?? '', render: (r) => r.region ?? '—' });
   if (shown(rows, 'ref')) cols.push({ key: 'ref', label: 'Ref.', width: '104px', getValue: (r) => r.ref ?? '', render: (r) => r.ref ?? '—' });
   if (shown(rows, 'account')) cols.push({ key: 'account', label: 'Account', width: '180px', getValue: (r) => r.account ?? '', render: (r) => r.account ?? '—' });
-  cols.push({
+  if (rows.length === 0 || shown(rows, 'text') || shown(rows, 'how')) cols.push({
     key: 'text', label: 'Description', width: '220px', getValue: (r) => [r.text, r.how].filter(Boolean).join(' — '),
-    render: (r) => (r.how ? (
-      <span title={`${r.text ?? ''}${r.text ? ' — ' : ''}${r.how}`}><span className={s.text}>{r.text ?? '—'}</span><span className={s.how}>{r.how}</span></span>
-    ) : r.text ?? '—'),
+    render: (r) => (r.how && r.text ? (
+      <span title={`${r.text} — ${r.how}`}><span className={s.text}>{r.text}</span><span className={s.how}>{r.how}</span></span>
+    ) : r.how ? <span className={s.says}>{r.how}</span> : r.text ?? '—'),
   });
   cols.push({
     key: 'amount', label: 'Amount', align: 'right', width: '116px', getValue: (r) => r.sen / 100, render: (r) => fmtMoney(r.sen),
@@ -63,7 +63,7 @@ function columnsOf(rows: readonly DrillRow[]): Column<DrillRow>[] {
 
 function Head({ title, sub, count, ledger, onClose }: { title: string; sub: string; count: number | null; ledger: DrillLedger; onClose: () => void }) {
   const location = useLocation();
-  const back = { to: `${location.pathname}${location.search}`, label: 'Department P&L' };
+  const back = { to: `${location.pathname}${location.search}`, label: location.pathname.endsWith('/forecast') ? 'Forecast P&L' : 'Department P&L' };
   const lines = count == null ? '' : ` · ${count === 1 ? '1 line' : `${count.toLocaleString('en-US')} lines`}`;
   return (
     <div className={st.linesHead}>
@@ -99,6 +99,11 @@ export function DrillPanel({ title, sub, rows, ledger, onClose }: { title: strin
   );
 }
 
+const HOW_FAIR: Partial<Record<DeptEntry['source'], string>> = {
+  fair: "Project Overview's Setup, in the month the fair starts",
+  fair_forecast: 'Estimate: its typed Forecast, no setup cost recorded yet',
+  fair_last_event: "Estimate: the last same fair's amount, no setup cost recorded yet",
+};
 const estimateTextOf = (e: DeptEntry, release: ReleaseEstimate | null): string =>
   (release && release.code === e.accountCode ? releaseLineText(e.month, release.standIn) : estimateLineText(e.month));
 const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow => ({
@@ -106,7 +111,7 @@ const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow =
   account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.source === 'estimate' ? estimateTextOf(e, release) : e.text,
   how: e.source === 'bill' ? `The commission bill for ${monthName(`${e.month}-01`)}, in place of the monthly release`
     : e.source === 'stand_in' ? `${monthName(`${e.month}-01`)}'s orders at their Event Commission amounts, in place of the commission bill not keyed yet`
-    : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked` : null,
+    : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked` : HOW_FAIR[e.source] ?? null,
   sen: e.sen,
 });
 

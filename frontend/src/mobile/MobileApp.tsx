@@ -60,6 +60,7 @@ const MobileScanInvoice = lazy(() => import("./MobileScanInvoice").then((m) => (
 const MobileGrnScan = lazy(() => import("./MobileGrnScan").then((m) => ({ default: m.MobileGrnScan })));
 const MobileConvertWizard = lazy(() => import("./MobileConvertWizard").then((m) => ({ default: m.MobileConvertWizard })));
 const MobilePOD = lazy(() => import("./MobilePOD").then((m) => ({ default: m.MobilePOD })));
+const MobileLastMileBoard = lazy(() => import("./MobileLastMileBoard").then((m) => ({ default: m.MobileLastMileBoard })));
 const MobileOverview = lazy(() => import("./MobileOverview").then((m) => ({ default: m.MobileOverview })));
 const MobileMileageCapture = lazy(() => import("./MobileMileageCapture").then((m) => ({ default: m.MobileMileageCapture })));
 const MobilePunch = lazy(() => import("./MobilePunch").then((m) => ({ default: m.MobilePunch })));
@@ -68,6 +69,8 @@ const MobileStockCard = lazy(() => import("./MobileStockCard").then((m) => ({ de
 const MobileStockTransferNew = lazy(() => import("./MobileStockTransferNew").then((m) => ({ default: m.MobileStockTransferNew })));
 const MobilePurchaseDocNew = lazy(() => import("./MobilePurchaseDocNew").then((m) => ({ default: m.MobilePurchaseDocNew })));
 const MobileRacks = lazy(() => import("./MobileRacks").then((m) => ({ default: m.MobileRacks })));
+const MobileDeadStock = lazy(() => import("./MobileDeadStock").then((m) => ({ default: m.MobileDeadStock })));
+const MobileDsDetail = lazy(() => import("./MobileDeadStock").then((m) => ({ default: m.MobileDsDetail })));
 const MobilePaymentRequests = lazy(() => import("./MobilePaymentRequests").then((m) => ({ default: m.MobilePaymentRequests })));
 const MobileProductRequests = lazy(() => import("./MobileProductRequests").then((m) => ({ default: m.MobileProductRequests })));
 const MobileFairReport = lazy(() => import("./MobileFairReport").then((m) => ({ default: m.MobileFairReport })));
@@ -77,6 +80,7 @@ const MobileChangeLog = lazy(() => import("./MobileChangeLog").then((m) => ({ de
 const MobileDriverProblems = lazy(() => import("./MobileDriverProblems").then((m) => ({ default: m.MobileDriverProblems })));
 const MobileItSupport = lazy(() => import("./MobileItSupport").then((m) => ({ default: m.MobileItSupport })));
 const MobileMeetings = lazy(() => import("./MobileMeetings").then((m) => ({ default: m.MobileMeetings })));
+const MobileAiApprovals = lazy(() => import("./MobileAiApprovals").then((m) => ({ default: m.MobileAiApprovals })));
 const ScmSalesOrderMaintenance = lazy(() => import("../pages/scm-v2/SalesOrderMaintenance").then((m) => ({ default: m.SalesOrderMaintenance })));
 const Scm2990Shell = lazy(() => import("../pages/scm-v2/Scm2990Shell"));
 import "./mobile.css";
@@ -84,6 +88,8 @@ import { LazySlot } from "../components/LazySlot";
 
 const PendingTasksReminder = lazy(() =>
   import("../components/PendingTasksReminder").then((m) => ({ default: m.PendingTasksReminder })));
+const TransferDeliveryNotice = lazy(() =>
+  import("../components/TransferDeliveryNotice").then((m) => ({ default: m.TransferDeliveryNotice })));
 
 type Tab = "orders" | "service" | "calendar" | "profile";
 type Screen =
@@ -98,7 +104,7 @@ type Screen =
   | { t: "autocount-sync" }
   | { t: "venture-portal-feed" }
   | { t: "change-log" }
-  | { t: "driver-problems" }
+  | { t: "driver-problems"; view?: "open" | "done" }
   | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill; loaner?: { kind: "cn" | "co"; key: string } }
   | { t: "scan" }
   | { t: "scan-pi" }
@@ -119,13 +125,16 @@ type Screen =
   /* Punch In / Out (HC-0125) — the employee's own clock; phone-only path. */
   | { t: "punch" }
   | { t: "racks" }
+  | { t: "dead-stock" }
+  | { t: "ds-detail"; dsNo: string }
   /* 申请付款 (owner 2026-09-30) — a PIC asks Finance to pay a bill, photo and all. */
   | { t: "payment-requests" }
   | { t: "product-requests" }
-  | { t: "service"; startNew?: boolean }
+  | { t: "service"; startNew?: boolean; opened?: { id: number; backLabel: string; returnTo: Screen } }
   | { t: "delivery-planning"; completedDoNumber?: string | null }
   | { t: "delivery-planning-driver"; completedDoNumber: string | null }
   | { t: "overview"; kind: "logistic" | "procurement" }
+  | { t: "last-mile-board" }
   | { t: "pms"; projectId?: number }
   | { t: "pms-defects" }
   | { t: "mail" }
@@ -135,6 +144,7 @@ type Screen =
   | { t: "inbox" }
   | { t: "it-support" }
   | { t: "meetings" }
+  | { t: "ai-approvals" }
   | { t: "locked"; label: string }
   | { t: "desktop-only"; path: string }
   | { t: "not-found"; path: string }
@@ -162,14 +172,17 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
   if (path === "/announcements") return { t: "announcements" };
   if (path === "/it-support") return { t: "it-support" };
   if (path === "/meetings") return { t: "meetings" };
+  if (path === "/ai-connector") return { t: "ai-approvals" };
   if (path === "/activity-inbox") return { t: "inbox" };
   if (path === "/roles") return { t: "roles" };
   if (path === "/titles") return { t: "titles" };
   if (path === "/scm/delivery-planning") return { t: "delivery-planning" };
   if (path === "/scm/delivery-planning-driver") return { t: "delivery-planning-driver", completedDoNumber: null };
   if (path === "/scm/logistic-overview") return { t: "overview", kind: "logistic" };
+  if (path === "/scm/fleet-day") return { t: "last-mile-board" };
   if (path === "/scm/procurement-overview") return { t: "overview", kind: "procurement" };
   if (path === "/scm/warehouses/racks") return { t: "racks" };
+  if (path === "/scm/dead-stock") return { t: "dead-stock" };
   if (path === "/scm/payment-requests") return { t: "payment-requests" };
   if (path === "/scm/product-requests") return { t: "product-requests" };
   if (path === "/fleet-health") return { t: "mileage-capture" };
@@ -197,6 +210,8 @@ function initialScreenFor(route: MobileRoute): Screen {
       return { t: "tab" };
     case "so-detail":
       return { t: "so-detail", docNo: route.docNo };
+    case "ds-detail":
+      return { t: "ds-detail", dsNo: route.dsNo };
     case "locked":
       return { t: "locked", label: route.label };
     case "desktop-only":
@@ -357,6 +372,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
   ]},
   { group: "Logistics", items: [
     { to: "/scm/logistic-overview", label: "Logistic Overview" },
+    { to: "/scm/fleet-day", label: "Last Mile Board" },
     { to: "/scm/delivery-planning", label: "Last Mile Delivery" },
     /* Gates on its OWN nav entry (scm.transportation.last_mile), like the desktop
        row. Borrowing /scm/delivery-planning hid it from the Driver role, which has
@@ -393,6 +409,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
     { to: "/scm/warehouses", label: "Warehouse" },
     { to: "/scm/warehouses/racks", label: "Racks" },
     { to: "/scm/inventory", label: "Inventory" },
+    { to: "/scm/dead-stock", label: "Dead & Extra Stock" },
     { to: "/scm/stock-transfers", label: "Stock Transfers" },
     { to: "/scm/stock-takes", label: "Stock Take" },
     { to: "/scm/stock-adjustments", label: "Adjustments" },
@@ -415,6 +432,7 @@ export const PROFILE_ORG_ITEMS: MobileMenuItem[] = [
   { to: "/announcements", label: "Announcements", alwaysShow: true },
   { to: "/it-support", label: "IT Support" },
   { to: "/meetings", label: "Meetings" },
+  { to: "/ai-connector", label: "AI Approvals" },
   { to: "/team?tab=directory", label: "Directory" },
   { to: "/team?tab=departments2", label: "Departments" },
   { to: "/roles", label: "Roles", gateVia: "/team?tab=hub" },
@@ -522,14 +540,19 @@ function MobileAppInner() {
     setScreen({ t: "tab" });
   };
 
+  const openCaseFrom = (backLabel: string) => (id: number) =>
+    setScreen({ t: "service", opened: { id, backLabel, returnTo: screen } });
+
   const flowNav: FlowNav = {
     can: (nav: FlowDocNav) => {
       if (nav.kind === "so") return canOrders;
+      if (nav.kind === "case") return canService;
       const path = CONFIG_TO_ROUTE[nav.moduleKey];
       return !!path && !!MODULE_CONFIGS[nav.moduleKey] && allowed(path);
     },
     open: (nav: FlowDocNav) => {
       if (nav.kind === "so") { setScreen({ t: "so-detail", docNo: nav.docNo }); return; }
+      if (nav.kind === "case") { openCaseFrom(screen.t === "so-detail" ? "Sales Order" : "Delivery Order")(nav.id); return; }
       const cfg = MODULE_CONFIGS[nav.moduleKey];
       if (!cfg) return;
       setScreen({ t: "module-detail", key: nav.moduleKey, row: { id: nav.id }, title: cfg.title ?? nav.moduleKey });
@@ -562,6 +585,8 @@ function MobileAppInner() {
         return MODULE_CONFIGS["members"]
           ? setScreen({ t: "module", key: "members", title: "Members" })
           : setScreen({ t: "tab" });
+      case "ds_number":
+        return setScreen({ t: "ds-detail", dsNo: nav.dsNo });
     }
   };
 
@@ -640,7 +665,7 @@ function MobileAppInner() {
     const mayRead = can("*") || can("scm.venture_portal.read") || can("settings.manage");
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
-  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
+  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} onView={(view) => setScreen({ t: "driver-problems", view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
   else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;
@@ -733,6 +758,8 @@ function MobileAppInner() {
       onNewTransfer={() => setScreen({ t: "stock-transfer-new", key: screen.key, row: screen.row, title: screen.title })} />;
   }
   else if (screen.t === "racks") overlay = <MobileRacks onBack={back} />;
+  else if (screen.t === "dead-stock") overlay = <MobileDeadStock onBack={back} onOpen={(dsNo) => setScreen({ t: "ds-detail", dsNo })} />;
+  else if (screen.t === "ds-detail") overlay = <MobileDsDetail dsNo={screen.dsNo} onBack={back} />;
   else if (screen.t === "payment-requests") overlay = <MobilePaymentRequests onBack={back} />;
   else if (screen.t === "product-requests") overlay = <MobileProductRequests onBack={back} />;
   else if (screen.t === "stock-transfer-new") {
@@ -797,8 +824,12 @@ function MobileAppInner() {
   }
   else if (screen.t === "mileage-capture") overlay = <MobileMileageCapture onBack={back} />;
   else if (screen.t === "punch") overlay = <MobilePunch onBack={back} />;
+  else if (screen.t === "last-mile-board") overlay = <MobileLastMileBoard onBack={back} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} />;
   else if (screen.t === "overview") overlay = <MobileOverview kind={screen.kind} onBack={back} />;
-  else if (screen.t === "service") overlay = <MobileServiceCase onBack={back} startNew={screen.startNew} onRaiseExchangePo={raiseExchangePo} />;
+  else if (screen.t === "service") {
+    const { opened } = screen;
+    overlay = <MobileServiceCase onBack={opened ? () => setScreen(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
+  }
   else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
   else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
   else if (screen.t === "pms") overlay = (
@@ -824,6 +855,7 @@ function MobileAppInner() {
   else if (screen.t === "announcements") overlay = <MobileAnnouncements onBack={back} />;
   else if (screen.t === "it-support") overlay = <MobileItSupport onBack={back} />;
   else if (screen.t === "meetings") overlay = <MobileMeetings onBack={back} />;
+  else if (screen.t === "ai-approvals") overlay = <MobileAiApprovals onBack={back} />;
   else if (screen.t === "inbox") overlay = <MobileInbox onBack={back} onOpen={(n) => { const doc = (n as { doc_no?: string }).doc_no; if (doc) setScreen({ t: "so-detail", docNo: doc }); }} />;
   else if (screen.t === "locked") overlay = <UrlLocked label={screen.label} onHome={leaveUrlDeadEnd} />;
   else if (screen.t === "desktop-only") overlay = <DesktopOnly path={screen.path} onHome={leaveUrlDeadEnd} />;
@@ -836,6 +868,7 @@ function MobileAppInner() {
       </MobileCrashBoundary>
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
+      <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="mobile" /></LazySlot>
     </>
   );
 
@@ -937,6 +970,7 @@ function MobileAppInner() {
 
       {annPopup}
       <LazySlot resetKey="pending-reminder" fallback={null}><PendingTasksReminder /></LazySlot>
+      <LazySlot resetKey="transfer-delivery-notice" fallback={null}><TransferDeliveryNotice shell="mobile" /></LazySlot>
       {/* MobileAssistant intentionally NOT rendered — owner 2026-09-11:
           "那个 assistant 的功能是直接不要的". The whole surface is off on
           mobile: no launcher, no sheet, no /api/assistant calls fire. The

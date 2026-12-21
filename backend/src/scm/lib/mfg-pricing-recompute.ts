@@ -104,6 +104,7 @@ export type ProductRowLite = {
   base_price_sen:     number | null;
   price1_sen:         number | null;
   cost_price_sen:     number | null;
+  cost_pct_bp?:       number | null;
   seat_height_prices: MfgSeatHeightPrice[] | null;
   base_model:         string | null;
   sell_price_sen:     number | null;
@@ -562,7 +563,7 @@ export async function loadProductByCode(sb: any, code: string, companyId: number
   if (!code) return null;
   let q = sb
     .from('mfg_products')
-    .select('code, category, base_price_sen, price1_sen, cost_price_sen, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts')
+    .select('code, category, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts')
     .eq('code', code);
   if (companyId != null) q = q.eq('company_id', companyId);
   const { data, error } = await q.maybeSingle();
@@ -581,7 +582,7 @@ export async function loadProductsByCodes(sb: any, codes: Array<string | null | 
   if (uniq.length === 0) return new Map();
   let q = sb
     .from('mfg_products')
-    .select('code, category, base_price_sen, price1_sen, cost_price_sen, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts');
+    .select('code, category, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, seat_height_prices, sell_price_sen, pwp_price_sen, model_id, size_code, base_model, branding, default_free_gifts');
   /* postgrest-js `.in()` quotes reserved chars but never ESCAPES, so a code
      carrying a `"` (inch mark) or `\` closes the in-list early and every code
      after it in the batch silently reads as absent (docs/bugs/0780, and the
@@ -731,12 +732,12 @@ export async function loadModelSofaModuleCostRows(
 }
 
 /** Load a single fabric tracking row by code (tier-resolution data only). */
-export async function loadFabricByCode(sb: any, code: string | null | undefined): Promise<FabricRowLite | null> {
+export async function loadFabricByCode(sb: any, code: string | null | undefined, companyId: number | null | undefined): Promise<FabricRowLite | null> {
   if (!code) return null;
-  const { data } = await sb
+  const { data } = await scopeToCompanyIdOrOpen(sb
     .from('fabric_trackings')
     .select('fabric_code, sofa_price_tier, bedframe_price_tier, price_tier')
-    .eq('fabric_code', code)
+    .eq('fabric_code', code), companyId)
     .order('id', { ascending: true })
     .limit(1)
     .maybeSingle();
@@ -746,13 +747,13 @@ export async function loadFabricByCode(sb: any, code: string | null | undefined)
 
 /** Batched mirror of {@link loadFabricByCode} — ONE `in()` query, keyed by
  *  fabric_code. Part of the SO-create subrequest diet (Loo 2026-06-06). */
-export async function loadFabricsByCodes(sb: any, codes: Array<string | null | undefined>): Promise<Map<string, FabricRowLite>> {
+export async function loadFabricsByCodes(sb: any, codes: Array<string | null | undefined>, companyId: number | null | undefined): Promise<Map<string, FabricRowLite>> {
   const uniq = Array.from(new Set(codes.map((c) => (c ?? '').trim()).filter(Boolean)));
   if (uniq.length === 0) return new Map();
-  const { data } = await sb
+  const { data } = await scopeToCompanyIdOrOpen(sb
     .from('fabric_trackings')
     .select('fabric_code, sofa_price_tier, bedframe_price_tier, price_tier')
-    .in('fabric_code', uniq);
+    .in('fabric_code', uniq), companyId);
   return new Map((((data as FabricRowLite[]) ?? [])).map((r) => [r.fabric_code, r]));
 }
 
@@ -784,12 +785,15 @@ export async function loadMaintenanceConfig(
 export async function loadFabricSellingTiers(
   sb: any,
   fabricId: string | null | undefined,
+  companyId: number | null | undefined,
 ): Promise<{ sofaTier: FabricTier | null; bedframeTier: FabricTier | null } | null> {
   if (!fabricId) return null;
-  const { data } = await sb
+  const { data } = await scopeToCompanyIdOrOpen(sb
     .from('fabric_library')
     .select('sofa_tier, bedframe_tier')
-    .eq('id', fabricId)
+    .eq('id', fabricId), companyId)
+    .order('company_id')
+    .limit(1)
     .maybeSingle();
   if (!data) return null;
   return {
@@ -803,15 +807,16 @@ export async function loadFabricSellingTiers(
 export async function loadFabricSellingTiersByIds(
   sb: any,
   ids: Array<string | null | undefined>,
+  companyId: number | null | undefined,
 ): Promise<Map<string, { sofaTier: FabricTier | null; bedframeTier: FabricTier | null }>> {
   const uniq = Array.from(new Set(ids.map((i) => (i ?? '').trim()).filter(Boolean)));
   if (uniq.length === 0) return new Map();
   const { data } = await chunkIn<{ id: string; sofa_tier?: string | null; bedframe_tier?: string | null }>(
     uniq,
-    (batch, from, to) => sb
+    (batch, from, to) => scopeToCompanyIdOrOpen(sb
       .from('fabric_library')
       .select('id, sofa_tier, bedframe_tier')
-      .in('id', batch)
+      .in('id', batch), companyId)
       .order('id')
       .range(from, to),
   );
@@ -942,8 +947,8 @@ export async function recomputeOneLine(
   const config = cachedConfig ?? await loadMaintenanceConfig(sb, companyId);
   const [productLoaded, fabric, sellingTiers, fabricAddonConfig, modelOverrides, compartmentOverrides] = await Promise.all([
     loadProductByCode(sb, item.itemCode, companyId),
-    loadFabricByCode(sb, item.variants?.fabricCode ?? null),
-    loadFabricSellingTiers(sb, item.variants?.fabricId ?? null),
+    loadFabricByCode(sb, item.variants?.fabricCode ?? null, companyId),
+    loadFabricSellingTiers(sb, item.variants?.fabricId ?? null, companyId),
     loadFabricTierAddonConfig(sb, companyId),
     loadModelFabricTierOverrides(sb),
     loadCompartmentFabricTierOverrides(sb),

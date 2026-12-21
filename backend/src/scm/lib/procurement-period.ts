@@ -251,13 +251,50 @@ export function lacksVariant(category: string | null | undefined, itemCode: stri
   return canonicalVariantKey(variantKey) === '' && isHardBoundLine(String(category ?? '').toLowerCase(), itemCode);
 }
 
-/** `markNoVariant`: flag dead rows lacksVariant() names (company 1 only, owner 2026-12-02). */
-export function deadStock(allRows: StockRow[], today: string, demand: Map<string, OpenDemand>, shown: (r: StockRow) => boolean, markNoVariant: boolean) {
+/** A company-1 hard-bound stock row's units: `held` stand under a live order
+ *  (own PO, READY pin, DS by hand); `ds` carry a DS number and are free. */
+export type HouzsUnits = { held: number; ds: number };
+/** `unitsOf`: null for a row the Houzs rule does not cover; `dsWant`: by
+ *  `warehouse|item|variant`, what open lines in that warehouse still ask of a DS piece. */
+export type HouzsDeadInput = { unitsOf: (r: StockRow) => HouzsUnits | null; dsWant: ReadonlyMap<string, OpenDemand> };
+
+/** PURE. Owner 2026-12-16, company 1 only: a held unit is never dead; a free
+ *  unit with no DS number is dead, since nothing can bind it until it gets one;
+ *  a free DS unit is needed / buffer only against open orders of its own
+ *  warehouse (another warehouse's order is an MRP transfer suggestion). */
+export function houzsRowFill(qty: number, u: HouzsUnits, want: OpenDemand | undefined): { needed: number; buffer: number; dead: number; plainDead: number } {
+  const held = Math.min(Math.max(0, u.held), qty);
+  const ds = Math.min(Math.max(0, u.ds), qty - held);
+  const plainDead = qty - held - ds;
+  const dsNeeded = Math.min(want?.scheduled ?? 0, ds);
+  const buffer = Math.min(want?.unscheduled ?? 0, ds - dsNeeded);
+  return { needed: held + dsNeeded, buffer, dead: plainDead + ds - dsNeeded - buffer, plainDead };
+}
+
+/** `markNoVariant`: flag dead rows lacksVariant() names (company 1 only, owner 2026-12-02).
+ *  `houzs`: company 1's hard-bound rows follow houzsRowFill instead of the pool. */
+export function deadStock(allRows: StockRow[], today: string, demand: Map<string, OpenDemand>, shown: (r: StockRow) => boolean, markNoVariant: boolean, houzs: HouzsDeadInput | null) {
   const rows = allRows.filter(shown);
   const idleOf = (r: StockRow) => { const d = r.lastOut ?? r.firstMove; return d ? daysBetween(d, today) : null; };
   const keyOf = (r: StockRow) => `${r.itemCode}|${r.variantKey}`;
   const dead = new Map<StockRow, number>(); const buffer = new Map<StockRow, number>();
-  for (const [r, f] of fillStockAgainstDemand(allRows, demand, idleOf)) { buffer.set(r, f.buffer); dead.set(r, f.dead); }
+  const plainDead = new Map<StockRow, number>();
+  const houzsUnits = new Map<StockRow, HouzsUnits>();
+  for (const r of allRows) { const u = houzs && r.kind !== 'loan' ? houzs.unitsOf(r) : null; if (u) houzsUnits.set(r, u); }
+  for (const [r, f] of fillStockAgainstDemand(allRows.filter((x) => !houzsUnits.has(x)), demand, idleOf)) { buffer.set(r, f.buffer); dead.set(r, f.dead); }
+  const left = new Map<string, { u: HouzsUnits; want: OpenDemand }>();
+  for (const [r, u] of houzsUnits) {
+    const k = `${r.warehouse}|${r.itemCode}|${r.variantKey}`;
+    const want0 = houzs?.dsWant.get(k);
+    const l = left.get(k) ?? { u: { held: u.held, ds: u.ds }, want: { scheduled: want0?.scheduled ?? 0, unscheduled: want0?.unscheduled ?? 0 } };
+    left.set(k, l);
+    const f = houzsRowFill(r.qty, l.u, l.want);
+    const held = Math.min(Math.max(0, l.u.held), r.qty);
+    const ds = Math.min(Math.max(0, l.u.ds), r.qty - held);
+    l.u.held -= held; l.u.ds -= ds;
+    l.want.scheduled -= f.needed - held; l.want.unscheduled -= f.buffer;
+    buffer.set(r, f.buffer); dead.set(r, f.dead); plainDead.set(r, f.plainDead);
+  }
   const items = new Map<string, StockRow[]>();
   for (const r of allRows) items.set(keyOf(r), [...(items.get(keyOf(r)) ?? []), r]);
   const itemInfo = new Map<string, { onHand: number; scheduled: number; unscheduled: number; byKind: Record<LocationKind, number> }>();
@@ -271,9 +308,10 @@ export function deadStock(allRows: StockRow[], today: string, demand: Map<string
   const senOf = (r: StockRow, q: number) => (r.qty > 0 ? Math.round((r.valueSen * q) / r.qty) : 0);
   const deadSen = (r: StockRow) => senOf(r, dead.get(r) ?? 0);
   const bufSen = (r: StockRow) => senOf(r, buffer.get(r) ?? 0);
-  const by = (keyBy: (r: StockRow) => string) => {
+  const by = (keyBy: (r: StockRow) => string, keep: ((r: StockRow) => boolean) | null) => {
     const map = new Map<string, { key: string; skus: number; valueSen: number; deadSkus: number; deadSen: number; bufferSkus: number; bufferSen: number; ages: Record<Age, number> }>();
     for (const r of rows) {
+      if (keep !== null && !keep(r)) continue;
       const k = keyBy(r);
       const g = map.get(k) ?? { key: k, skus: 0, valueSen: 0, deadSkus: 0, deadSen: 0, bufferSkus: 0, bufferSen: 0, ages: Object.fromEntries(AGES.map((x) => [x, 0])) as Record<Age, number> };
       const ds = deadSen(r); const bs = bufSen(r);
@@ -296,10 +334,12 @@ export function deadStock(allRows: StockRow[], today: string, demand: Map<string
     totalSen: rows.reduce((a, r) => a + r.valueSen, 0), skus: rows.length,
     deadSen: deadRows.reduce((a, r) => a + deadSen(r), 0), deadSkus: deadRows.length,
     bufferSen: rows.reduce((a, r) => a + bufSen(r), 0), bufferSkus: new Set(bufferRows.map((r) => `${r.itemCode}|${r.variantKey}`)).size,
-    byCategory: by((r) => r.category), byWarehouse: by((r) => r.warehouse),
+    byCategory: by((r) => r.category, null), byWarehouse: by((r) => r.warehouse, null),
+    byCategoryInWarehouse: Object.fromEntries([...new Set(rows.map((r) => r.warehouse))].map((w) => [w, by((r) => r.category, (r) => r.warehouse === w)])),
+    byWarehouseInCategory: Object.fromEntries([...new Set(rows.map((r) => r.category))].map((c) => [c, by((r) => r.warehouse, (r) => r.category === c)])),
     top: deadRows.map((r) => {
       const info = itemInfo.get(keyOf(r))!;
-      return { ...r, qty: dead.get(r) ?? 0, onHand: r.qty, valueSen: deadSen(r), idleDays: idleOf(r), noVariant: markNoVariant && lacksVariant(r.category, r.itemCode, r.variantKey),
+      return { ...r, qty: dead.get(r) ?? 0, plainDead: plainDead.get(r) ?? null, onHand: r.qty, valueSen: deadSen(r), idleDays: idleOf(r), noVariant: markNoVariant && lacksVariant(r.category, r.itemCode, r.variantKey),
         poolOnHand: info.onHand, scheduled: info.scheduled, unscheduled: info.unscheduled, byKind: info.byKind };
     }).sort((a, b) => b.valueSen - a.valueSen),
     // Every row (owner 2026-10-31: list them all, sort, export); the page's route sends the first 50.
@@ -319,10 +359,10 @@ export interface SoldLine { itemCode: string; name: string | null; category: str
  *  page's period); `sellerDays`: the days the sold lines cover (the period). */
 export function turnoverAndSellers(stock: StockRow[], outs: OutMove[], sold: SoldLine[], turnDays: number, sellerDays: number) {
   const days = turnDays;
-  const by = (keyOfStock: (r: StockRow) => string, keyOfOut: (o: OutMove) => string) => {
+  const by = (keyOfStock: (r: StockRow) => string, keyOfOut: (o: OutMove) => string, keep: ((x: { warehouse: string; category: string }) => boolean) | null) => {
     const map = new Map<string, { key: string; stockSen: number; outSen: number }>();
-    for (const r of stock) { const k = keyOfStock(r); const g = map.get(k) ?? { key: k, stockSen: 0, outSen: 0 }; g.stockSen += r.valueSen; map.set(k, g); }
-    for (const o of outs) { const k = keyOfOut(o); const g = map.get(k) ?? { key: k, stockSen: 0, outSen: 0 }; g.outSen += o.costSen; map.set(k, g); }
+    for (const r of stock) { if (keep !== null && !keep(r)) continue; const k = keyOfStock(r); const g = map.get(k) ?? { key: k, stockSen: 0, outSen: 0 }; g.stockSen += r.valueSen; map.set(k, g); }
+    for (const o of outs) { if (keep !== null && !keep(o)) continue; const k = keyOfOut(o); const g = map.get(k) ?? { key: k, stockSen: 0, outSen: 0 }; g.outSen += o.costSen; map.set(k, g); }
     return [...map.values()].map((g) => ({
       ...g,
       turnsPerYear: g.stockSen > 0 ? Math.round(((g.outSen * (365 / days)) / g.stockSen) * 10) / 10 : null,
@@ -345,8 +385,10 @@ export function turnoverAndSellers(stock: StockRow[], outs: OutMove[], sold: Sol
     days, sellerDays,
     total: { stockSen: totalStock, outSen: totalOut, turnsPerYear: totalStock > 0 ? Math.round(((totalOut * (365 / days)) / totalStock) * 10) / 10 : null, daysOfStock: totalOut > 0 ? Math.round(totalStock / (totalOut / days)) : null },
     zeroCostOuts: outs.filter((o) => o.zeroCost).length,
-    byCategory: by((r) => r.category, (o) => o.category),
-    byWarehouse: by((r) => r.warehouse, (o) => o.warehouse),
+    byCategory: by((r) => r.category, (o) => o.category, null),
+    byWarehouse: by((r) => r.warehouse, (o) => o.warehouse, null),
+    byCategoryInWarehouse: Object.fromEntries([...new Set([...stock.map((r) => r.warehouse), ...outs.map((o) => o.warehouse)])].map((w) => [w, by((r) => r.category, (o) => o.category, (x) => x.warehouse === w)])),
+    byWarehouseInCategory: Object.fromEntries([...new Set([...stock.map((r) => r.category), ...outs.map((o) => o.category)])].map((c) => [c, by((r) => r.warehouse, (o) => o.warehouse, (x) => x.category === c)])),
     topSellers: [...soldByItem.values()].sort((a, b) => b.qty - a.qty).slice(0, 15).map((s) => {
       const st = stockByItem.get(s.itemCode);
       return { ...s, stockQty: st?.qty ?? 0, coverDays: s.qty > 0 ? Math.round((st?.qty ?? 0) / (s.qty / sellerDays)) : null };

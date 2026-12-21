@@ -7,6 +7,7 @@ import { requirePermission, requirePermissionOrSalesDirector } from "../middlewa
 import { isSalesDirectorUser } from "../services/pmsAccess";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
+import { bustMembersOf } from "../services/sessionCache";
 import { getDb } from "../db/client";
 import { positions, users, departments } from "../db/schema";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -152,6 +153,7 @@ app.patch("/:id", requirePermission("users.manage"), async (c) => {
   }
 
   await db.update(positions).set(set).where(eq(positions.id, id));
+  await bustMembersOf(c.env, "position_id", id);
   await audit(c, {
     action: "position.update",
     entityType: "position",

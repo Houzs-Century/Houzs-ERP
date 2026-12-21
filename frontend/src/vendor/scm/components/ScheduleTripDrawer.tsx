@@ -10,6 +10,8 @@ import { useWarehouses } from "../lib/inventory-queries";
 import { useDriverLeave } from "../lib/delivery-zones-queries";
 import { findCrewLeave, crewLeaveLabel } from "../../shared/crew-leave";
 import { useScheduleDelivery, type PlanningOrder } from "../lib/delivery-planning-queries";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../lib/deliver-before";
+import { DeliverBeforeText } from "./DeliverBeforeText";
 import {
   useProposeSchedule,
   recomputeSequenceTimes,
@@ -540,6 +542,12 @@ export function ScheduleTripDrawer({
                           <span className="text-[11px] text-ink-muted">
                             {dateFor(o.so_doc_no) ? "" : `was ${fmtDateOrDash(o.effective_delivery_date ?? o.customer_delivery_date)}`}
                           </span>
+                          {o.customer_deliver_by_date && (
+                            <span className="shrink-0 text-[11px] text-ink-muted">
+                              {DELIVER_BEFORE_LABEL}{" "}
+                              <DeliverBeforeText value={o.customer_deliver_by_date} late={isAfterDeliverBefore(dateFor(o.so_doc_no) || (o.effective_delivery_date ?? o.customer_delivery_date), o.customer_deliver_by_date)} className="font-semibold" toneClassName="text-ink-secondary" />
+                            </span>
+                          )}
                         </div>
                         {r && r.state !== "NOT_REQUESTED" && (
                           <div className={`mt-1.5 text-[11px] ${r.state === "FAILED" ? "text-err" : "text-ink-muted"}`}>

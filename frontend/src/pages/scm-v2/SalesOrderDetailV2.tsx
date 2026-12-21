@@ -80,6 +80,9 @@ import {
   readPaymentRetryHandoff, readPaymentRetryNavigationState,
 } from "../../lib/paymentRetryHandoff";
 import { cn, formatDate } from "../../lib/utils";
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib/deliver-before";
+import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
+import { shownDeliveryDate } from "../../vendor/scm/lib/shown-delivery-date";
 import { SoLinePhotoStrip } from "../../components/scm-v2/SoLinePhotoStrip";
 import { buildVariantSummary, fmtDate, fmtMoneySen, orderLineIdentity, fmtQty } from "@2990s/shared";
 import { formatPhone } from "@2990s/shared/phone";
@@ -94,7 +97,7 @@ import {
 import { MigratedReadonlyBanner } from "../../vendor/scm/components/MigratedReadonlyBanner";
 import { soAfterDoMode, soPriceAfterDoOn, soLinesAfterDoOn } from "../../vendor/scm/lib/so-after-do-client";
 import type { AfterDoTarget } from "../../vendor/shared/so-after-do-edit";
-import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 import { isFocLine } from '../../vendor/scm/lib/foc-line';
 import { OrderSlipPhoto } from "../../vendor/scm/components/OrderSlipPhoto";
@@ -155,6 +158,8 @@ type SoHeader = {
   after_do_targets?: AfterDoTarget[] | null;
   after_do_invoiced?: boolean | null;
   customer_delivery_date: string | null;
+  amended_delivery_date?: string | null;
+  customer_deliver_by_date?: string | null;
   note: string | null;
   currency: string;
   payment_method: string | null;
@@ -220,7 +225,7 @@ type SoItem = {
 
 const fmtMoney = fmtMoneySen;
 
-const refOf = (h: SoHeader): string => customerRefOf(h) || "—";
+const refOf = (h: SoHeader): string => salesOrderRefOf(h) || "—";
 
 /* HEADER FIRST, then the SAME shared rule the SO list falls back to — byte-for-
    byte the list's brandOf. Owner 2026-08-18: "我要表头啊", so a filled header
@@ -338,7 +343,7 @@ function AsideCard({ title, children }: { title: string; children: ReactNode }) 
   );
 }
 
-function KeyDateRow({ k, v, muted }: { k: string; v: string; muted?: boolean }) {
+function KeyDateRow({ k, v, muted }: { k: string; v: ReactNode; muted?: boolean }) {
   return (
     <div className="flex items-center justify-between border-b border-border-subtle py-2 last:border-b-0">
       <span className="text-[12.5px] text-ink-muted">{k}</span>
@@ -1310,6 +1315,11 @@ function SalesOrderDetailV2ReadOnly() {
                   muted={!salesOrder.customer_delivery_date}
                 />
                 <Field
+                  label={DELIVER_BEFORE_LABEL}
+                  value={<DeliverBeforeText value={salesOrder.customer_deliver_by_date} late={isAfterDeliverBefore(shownDeliveryDate(salesOrder), salesOrder.customer_deliver_by_date)} className={null} toneClassName={null} />}
+                  muted={!salesOrder.customer_deliver_by_date}
+                />
+                <Field
                   label="Branding"
                   value={brandOf(salesOrder)}
                   muted={brandOf(salesOrder) === "—"}
@@ -1484,6 +1494,11 @@ function SalesOrderDetailV2ReadOnly() {
                       : "Not set"
                   }
                   muted={!salesOrder.customer_delivery_date}
+                />
+                <KeyDateRow
+                  k={DELIVER_BEFORE_LABEL}
+                  v={<DeliverBeforeText value={salesOrder.customer_deliver_by_date} late={isAfterDeliverBefore(shownDeliveryDate(salesOrder), salesOrder.customer_deliver_by_date)} className={null} toneClassName={null} />}
+                  muted={!salesOrder.customer_deliver_by_date}
                 />
               </AsideCard>
 

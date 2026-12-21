@@ -19,13 +19,9 @@ const SO_2612_020 = [
   { item_code: 'KABBIN-L(RHF)', item_group: 'sofa', qty: 1, total_sen: 0, variants },
   { item_code: 'SVC-DELIVERY', item_group: 'service', qty: 1, total_sen: 25000, variants: {} },
 ];
-const addon = (code: string, sellingPriceSen: number) => ({
-  id: code, code, label: code, soDescription: code, categories: ['SOFA'], sellingPriceSen,
-  costPriceSen: 0, optionGroups: [], compartmentPrices: [], active: true, sortOrder: 0,
-});
-const ctx = (addons: ReturnType<typeof addon>[] | null) => makeUnitContext({
-  catalog: [], fabrics: [], addonConfig: null, modelOverrides: [], compartmentOverrides: [],
-  specialAddons: addons,
+const addon = (code: string, sellingPriceSen: number) => ({ code, sellingPriceSen, optionGroups: [], compartmentPrices: [] });
+const ctx = (specialAddons: ReturnType<typeof addon>[]) => makeUnitContext([], {
+  fabrics: [], addonConfig: null, modelOverrides: [], compartmentOverrides: [], specialAddons,
 });
 const latexRule: ItemKpiFlag = { flagType: 'special', ref: 'Latex Seat', bonusCenti: 5000 };
 
@@ -41,7 +37,7 @@ describe('toLine special codes', () => {
 });
 
 describe('2990-SO-2612-020 with a Latex Seat rule', () => {
-  const units = (addons: ReturnType<typeof addon>[] | null) =>
+  const units = (addons: ReturnType<typeof addon>[]) =>
     buildKpiUnits(SO_2612_020.map(toLine), ctx(addons)).units;
   const prices = [addon('Latex Seat', 50000), addon('Sofa Full Fabric', 25000)];
 

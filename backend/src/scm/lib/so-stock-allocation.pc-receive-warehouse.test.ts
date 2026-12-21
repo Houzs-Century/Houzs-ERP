@@ -109,9 +109,9 @@ const lineOf = (sb: any) => sb.tables['mfg_sales_order_items'][0] as Row;
 
 describe('PC Receive stock is promised only in its own warehouse', () => {
   const cases = [
-    { name: 'pooled mattress (2990)', company: 2, group: 'mattress', code: 'AKEMI BULWARK MATT (K)', category: 'MATTRESS' },
-    { name: 'Houzs pooled mattress', company: 1, group: 'mattress', code: 'AKEMI BULWARK MATT (K)', category: 'MATTRESS' },
-    { name: 'Houzs bound bedframe', company: 1, group: 'bedframe', code: 'JAGER-(Q)', category: 'BEDFRAME' },
+    { name: 'pooled mattress (2990)', company: 2, group: 'mattress', code: 'AKEMI BULWARK MATT (K)', category: 'MATTRESS', lightsInX: true },
+    { name: 'Houzs pooled mattress', company: 1, group: 'mattress', code: 'AKEMI BULWARK MATT (K)', category: 'MATTRESS', lightsInX: true },
+    { name: 'Houzs bound bedframe', company: 1, group: 'bedframe', code: 'JAGER-(Q)', category: 'BEDFRAME', lightsInX: false },
   ];
   for (const c of cases) {
     test(`${c.name}: a PC Receive unit in warehouse X never makes a line in warehouse Y READY`, async () => {
@@ -121,12 +121,12 @@ describe('PC Receive stock is promised only in its own warehouse', () => {
       expect(lineOf(sb).stock_status).toBe('PENDING');
       expect(lineOf(sb).stock_qty_ready).toBe(0);
     });
-    test(`${c.name}: the same unit lights a line in warehouse X`, async () => {
+    test(`${c.name}: the same unit ${c.lightsInX ? 'lights' : 'without a DS number does not light (owner 2026-12-16)'} a line in warehouse X`, async () => {
       const sb = world({ ...c, lineWarehouse: WH_X });
       const res = await recomputeSoStockAllocation(sb);
       expect(res.ok).toBe(true);
-      expect(lineOf(sb).stock_status).toBe('READY');
-      expect(lineOf(sb).stock_qty_ready).toBe(1);
+      expect(lineOf(sb).stock_status).toBe(c.lightsInX ? 'READY' : 'PENDING');
+      expect(lineOf(sb).stock_qty_ready).toBe(c.lightsInX ? 1 : 0);
     });
   }
 });

@@ -8,12 +8,12 @@
 // only "open the new order" is handed back to the screen router, since the
 // phone has no URL to navigate to). What this file adds is the phone's own
 // pieces: the method option and its pick in the two payment editors (the
-// pre-create PayCard and the AddPaymentSheet), the body a converted row posts,
-// and the one-shot seed the New SO screen opens with after Convert.
+// pre-create PayCard and the AddPaymentSheet), and the one-shot seed the New
+// SO screen opens with after Convert.
 // ----------------------------------------------------------------------------
 
 import {
-  CONVERT_LABEL, CONVERTED_METHOD, useAddedConvertSources, useConvertSources, useOrdersWithMoney,
+  CONVERT_LABEL, useAddedConvertSources, useConvertSources, useOrdersWithMoney,
   type ConvertPick, type ConvertSource,
 } from "../vendor/scm/lib/so-money-queries";
 import { fmtSen } from "../../../shared/src/vendor/shared/format";
@@ -31,11 +31,6 @@ type Opt = { value: string; label: string };
     row: the catalog lists ways money arrives, this is money that was already here. */
 export const withConvertOption = (opts: readonly Opt[], offer: boolean): Opt[] =>
   offer && !opts.some((o) => o.value === CONVERT_LABEL) ? [...opts, { value: CONVERT_LABEL, label: CONVERT_LABEL }] : [...opts];
-
-/** The body a converted row posts — the server fixes the paid day and the
-    collector from the cancelled order's own payment, so nothing else is sent. */
-export const convertedBody = (convertedFromDocNo: string, amountSen: number): Record<string, unknown> =>
-  ({ method: CONVERTED_METHOD, convertedFromDocNo: convertedFromDocNo || null, amountSen });
 
 /** Sen → the RM string the phone's amount boxes hold ("1433.00"). */
 export const rmInput = (sen: number): string => (sen / 100).toFixed(2);

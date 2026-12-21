@@ -1,19 +1,19 @@
 import { approveResultNotice, isPairHeld, pairWaitingText } from "../vendor/scm/lib/amendment-date-pair";
+import { DsTakeNote, dsTakeBatches } from "../components/DsTakeNote";
 import { boundPoNotUsed, deliveredSource } from "../lib/soLineSource";
 import { ConsignmentSourceCard } from "../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerOutCard } from "../vendor/scm/components/LoanerCards";
 import { ViewOriginalScan } from "../vendor/scm/components/ViewOriginalScan";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { formatDate } from "../lib/utils";
-import { BindingChipMobile, NoProcessingDateNoteMobile, NonSellingWarehouseNoteMobile, SourcePosRowMobile, soStockPillMobile } from "./source-chips";
+import { BindingChipMobile, NoProcessingDateNoteMobile, NonSellingWarehouseNoteMobile, TransferPendingNoteMobile, SourcePosRowMobile, soStockPillMobile } from "./source-chips";
 import { MobileRelationshipMap } from "./MobileRelationshipMap";
-import { ADD_LINE_LABEL } from "../vendor/scm/lib/add-line-handoff";
 import type { FlowNav } from "./relationship-map-model";
 import { soLineChains, type SourceChain } from "../lib/sourceChain";
 import { fmtAmt } from "../lib/scm";
 import { useQueryClient } from "@tanstack/react-query"; import { itDetailOf } from "../vendor/scm/lib/authed-fetch";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog"; import { passesSoffioReminder } from "../vendor/scm/lib/soffio-reminder";
-import { useNotify } from "../vendor/scm/components/NotifyDialog"; import { notifySaveProblems } from "../vendor/scm/components/SaveProblemsList"; import { MobileSoDoDraftButton } from "./MobileSoDoDraftButton";
+import { useNotify } from "../vendor/scm/components/NotifyDialog"; import { notifySaveProblems } from "../vendor/scm/components/SaveProblemsList"; import { MobileSoActionBar, MobileSoDraftActionBar, MobileSoDraftHint } from "./MobileSoActionBar";
 import { usePrompt } from "../vendor/scm/components/PromptDialog"; import { CancelRequestPanel } from "../vendor/scm/components/CancelRequestPanel"; import { useCancelRequestAction } from "../pages/scm-v2/use-cancel-request-action"; import { WrongApproverFlagButton } from "../pages/scm-v2/WrongApproverFlagButton";
 import { fetchScanSlipImageBlobUrl } from "../vendor/scm/lib/slip"; import { fairLabel } from "../vendor/scm/lib/fair-options-queries"; import { fairElsewhereLine, type LinkedFair } from "../components/fairPick";
 import { MobileLinePhotos } from "./MobileLinePhotos";
@@ -101,6 +101,10 @@ import "./mobile.css";
 import { isFocLine } from '../vendor/scm/lib/foc-line';
 import { soConfirmDateNote } from '../lib/soConfirmDateNote';
 import { addressLineTwoView } from '../vendor/shared/address-two-lines';
+import { SoDeliveryTrackingCard } from '../vendor/scm/components/SoDeliveryTracking';
+import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
+import { shownDeliveryDate } from "../vendor/scm/lib/shown-delivery-date";
+import { MobileDeliverBefore } from "./MobileDeliverBefore";
 type SoHeader = {
   doc_no: string;
   debtor_name: string | null;
@@ -131,6 +135,8 @@ type SoHeader = {
   city: string | null;
   postcode: string | null;
   customer_delivery_date: string | null;
+  amended_delivery_date?: string | null;
+  customer_deliver_by_date?: string | null;
   processing_date: string | null;
   so_date: string | null;
   created_at: string | null;
@@ -169,12 +175,13 @@ type SoItem = {
      exactly like the desktop (one-product rule). */
   stock_status?: string | null;
   stock_state?: "stock" | "po" | "shortage" | null;
-  coverage_po?: string | null; coverage_eta?: string | null;
+  coverage_po?: string | null; coverage_eta?: string | null; transfer_pending?: string | null;
   bound_source_pos?: string[];
   bound_source_po_etas?: Record<string, string>;
   shipped_source_pos?: string[];
   shipped_source_adj?: boolean;
   ready_source_pos?: Array<{ po: string | null; qty: number; kind: "po" | "adjustment" | "consignment" | "stock"; warehouse?: string | null; doc?: string | null; label?: string | null }>;
+  ds_pieces?: Array<{ dsNo: string; qty: number }>;
   source_chains?: SourceChain[];
   delivered_qty?: number | null; remaining_qty?: number | null;
   non_selling_warehouse?: { code: string | null; name: string | null; type: string | null; notice: string } | null; awaiting_processing_date?: boolean;
@@ -629,7 +636,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
         )}
 
         {!detail.isLoading && !detail.error && h && (
-          <div>
+          <div className="so-cards">
             {/* DRAFT banner — owner 2026-07-04: "根本不知道自己是在 Confirm 还是
                 Draft". An unmissable amber card sits FIRST, directly under the
                 header, whenever the SO is still a draft. Pairs with the amber
@@ -639,7 +646,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--amber, #8a6a2e)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 1 }}><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /></svg>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--amber, #8a6a2e)" }}>Draft — not confirmed</div>
-                  <div style={{ fontSize: 11.5, color: "#6d5626", marginTop: 2, lineHeight: 1.45 }}>This order is not confirmed yet. Review it and tap Create Sales Order to confirm.</div>
+                  <div style={{ fontSize: 11.5, color: "#6d5626", marginTop: 2, lineHeight: 1.45 }}><MobileSoDraftHint /></div>
                 </div>
               </div>
             )}
@@ -803,6 +810,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               <Kpi label="Balance" centi={bal} color="#b23a3a" unknown={balanceUnknown} />
             </div>
 
+            <SoDeliveryTrackingCard docNo={h.doc_no} />
             <div className="card"><div className="card-h"><span className="card-t">Customer</span></div><div className="card-b">
               <RoField label="Customer name" value={val(h.debtor_name)} />
               <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Phone" value={formatPhone(h.phone) || val(h.phone)} mono /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Email" value={val(h.email)} /></div></div>
@@ -818,6 +826,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Building type" value={val(h.building_type)} /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Fair" value={h.fair ? fairLabel(h.fair) : val(h.venue ?? h.venue_id)} /></div></div>{h.fair_date ? <RoField label="Fair day" value={dl(h.fair_date)} mono /> : null}
               {h.fair && h.venue && fairElsewhereLine(h.venue, h.fair) ? <RoField label="Venue" value={`${h.venue} · Venue differs`} /> : null}{/* the fair is named above; its place is not the order's (owner 2026-10-19) */}
               <div style={{ display: "flex", gap: 9 }}><div style={{ flex: 1, minWidth: 0 }}><RoField label="Processing Date" value={dl(h.processing_date)} mono /></div><div style={{ flex: 1, minWidth: 0 }}><RoField label="Delivery Date" value={dl(h.customer_delivery_date)} mono /></div></div>
+              <RoField label={DELIVER_BEFORE_LABEL} value={<MobileDeliverBefore text={dl(h.customer_deliver_by_date)} late={isAfterDeliverBefore(shownDeliveryDate(h), h.customer_deliver_by_date)} style={null} />} mono />
               <RoField label="Sales location" value={val(h.sales_location ?? h.customer_state)} />
               {(h.note ?? "").trim() ? (
                 <div style={{ marginTop: 2, border: "1px solid #e0cf9e", background: "var(--amber-bg, var(--hz-c-warning-bg))", borderRadius: 10, padding: "10px 12px" }}>
@@ -895,7 +904,9 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
                         </div>
                       );
                     })()}
+                    {(it.stock_status === "READY" || it.stock_status === "PARTIAL") && <div style={{ fontSize: 11 }}>{dsTakeBatches(it.binding_ref, it.ds_pieces).map((b) => <div key={b}><DsTakeNote batch={b} plain /></div>)}</div>}
                     <NonSellingWarehouseNoteMobile note={it.non_selling_warehouse} />
+                    <TransferPendingNoteMobile transferNo={it.transfer_pending ?? null} />
                     {!it.non_selling_warehouse && <NoProcessingDateNoteMobile show={it.awaiting_processing_date} />}
                     {/* Bound PO wins over the shipped batch (owner 2026-09-22), like desktop SoSourceChips. */}
                     {deliveredSource(it) ? (
@@ -1011,7 +1022,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
               )}
               <OrderMoneyPanel docNo={docNo} onOpenNewOrder={(copyFrom, picks) => onConvert?.({ copyFrom, picks })} />
             </div>
-            <MobileSoDeliveryIssues docNo={docNo} />
+            <MobileSoDeliveryIssues docNo={docNo} nav={flowNav} />
             <div className="mx-3 my-3"><ConsignmentSourceCard kind="so" id={docNo} /></div>
             <div className="mx-3 my-3"><LoanerOutCard docNo={docNo} /></div>
 
@@ -1056,40 +1067,29 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
       {!detail.isLoading && !detail.error && h && (
         <footer className="actbar">
           {ph === "draft" && canWriteSo && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-              <div style={{ display: "flex", gap: 9 }}>
-                <button className="btn-ghost" style={{ flex: 1, opacity: busy || migratedLocked ? 0.55 : 1 }} disabled={busy || migratedLocked} onClick={() => onEdit?.(docNo)}>Edit Draft</button>
-                <button className="btn" style={{ flex: 1.3, opacity: busy || migratedLocked ? 0.55 : 1 }} disabled={busy || migratedLocked} onClick={async () => { if (!(await passesSoffioReminder(confirm, items.map((l) => l.item_code)))) return; const note = soConfirmDateNote(h.processing_date, h.customer_delivery_date); if (note && !(await confirm({ title: `Confirm ${docNo}?`, body: note, confirmLabel: "Create Sales Order" }))) return; void setStatus("CONFIRMED"); }}>{busy ? "Working…" : "Create Sales Order"}</button>
-              </div>
-              {onAddLine && <button className="btn-ghost" style={{ opacity: busy || migratedLocked ? 0.55 : 1 }} disabled={busy || migratedLocked} onClick={() => onAddLine(docNo)}>+ {ADD_LINE_LABEL}</button>}
-              <button
-                type="button"
-                className="btn-ghost"
-                style={{ opacity: busy ? 0.55 : 1, color: "var(--hz-c-err)", borderColor: "#e0bcbc" }}
-                disabled={busy}
-                onClick={() => void handleDiscardDraft()}
-              >
-                Discard draft
-              </button>
-            </div>
+            <MobileSoDraftActionBar
+              docNo={docNo} busy={busy} locked={migratedLocked}
+              onEdit={onEdit ? () => onEdit(docNo) : null}
+              onCreate={() => void (async () => { if (!(await passesSoffioReminder(confirm, items.map((l) => l.item_code)))) return; const note = soConfirmDateNote(h.processing_date, h.customer_delivery_date); if (note && !(await confirm({ title: `Confirm ${docNo}?`, body: note, confirmLabel: "Create Sales Order" }))) return; void setStatus("CONFIRMED"); })()}
+              onAddLine={onAddLine ? () => onAddLine(docNo) : null}
+              onDiscard={() => void handleDiscardDraft()}
+            />
           )}
           {ph === "submitted" && (
-            <>
-              <div style={{ display: "flex", gap: 9 }}>
-                <button className="btn-ghost" style={{ flex: 1, opacity: busy || editLocked ? 0.4 : 1 }} disabled={busy || editLocked} onClick={() => onEdit?.(docNo)}>Edit</button>
-                {canCancel ? (
-                  <button className="btn-danger" style={{ flex: 1, opacity: busy ? 0.55 : 1 }} disabled={busy} onClick={() => void requestCancel(docNo, docNo)}>{busy ? "Working…" : "Request cancel"}</button>
-                ) : (
-                  <div style={{ flex: 1, textAlign: "center", fontSize: 11, color: "var(--mut2)", alignSelf: "center" }}>Items locked</div>
-                )}
-              </div>
-              {onAddLine && canWriteSo && <button className="btn-ghost" style={{ marginTop: 9, opacity: busy || hardLocked ? 0.4 : 1 }} disabled={busy || hardLocked} onClick={() => onAddLine(docNo)}>+ {ADD_LINE_LABEL}</button>}
-            </>
+            <MobileSoActionBar
+              docNo={docNo} busy={busy} editLocked={editLocked} addLineLocked={hardLocked}
+              onEdit={onEdit ? () => onEdit(docNo) : null}
+              onAddLine={onAddLine && canWriteSo ? () => onAddLine(docNo) : null}
+              onCopy={canWriteSo && onConvert ? () => onConvert({ copyFrom: docNo, picks: [] }) : null}
+              onRequestCancel={canCancel ? () => void requestCancel(docNo, docNo) : null}
+              doDraftSo={{ doc_no: docNo, status: h.status ?? null, on_hold: (h as { on_hold?: boolean | null }).on_hold ?? null, has_undelivered: items.some((l) => l.remaining_qty == null) ? null : items.some((l) => (l.remaining_qty ?? 0) > 0) }}
+              onDoDraftCreated={(id) => { const nav = { kind: "module" as const, moduleKey: "delivery-orders-mfg", id }; if (flowNav?.can(nav)) flowNav.open(nav); }}
+            />
           )}
           {ph === "cancelled" && (
             <div style={{ textAlign: "center", fontSize: 11.5, color: "var(--mut2)", padding: 4 }}>This order was cancelled.</div>
           )}
-          {ph === "submitted" && <MobileSoDoDraftButton so={{ doc_no: docNo, status: h.status, on_hold: (h as { on_hold?: boolean | null }).on_hold ?? null, has_undelivered: items.some((l) => l.remaining_qty == null) ? null : items.some((l) => (l.remaining_qty ?? 0) > 0) }} onCreated={(id) => { const nav = { kind: "module" as const, moduleKey: "delivery-orders-mfg", id }; if (flowNav?.can(nav)) flowNav.open(nav); }} />}{ph !== "draft" && canWriteSo && onConvert && <button className="btn-ghost" style={{ width: "100%", marginTop: 9 }} disabled={busy} onClick={() => onConvert({ copyFrom: docNo, picks: [] })}>Copy as new</button>}{/* HC-0149: the desktop list's Copy as new, same seed (lib/soCopyLines) */}
+          {ph === "cancelled" && canWriteSo && onConvert && <button className="btn-ghost" style={{ width: "100%", marginTop: 9 }} disabled={busy} onClick={() => onConvert({ copyFrom: docNo, picks: [] })}>Copy as new</button>}{/* HC-0149: the desktop list's Copy as new, same seed (lib/soCopyLines) */}
         </footer>
       )}
 

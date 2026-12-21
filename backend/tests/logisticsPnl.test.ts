@@ -13,6 +13,7 @@ import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import {
   logisticsPnlHandler, saveAreaRateHandler, saveFairIncomeRateHandler, saveIncomeRateHandler, saveSpreadHandler, saveTripMarkHandler,
 } from '../src/scm/routes/acc-logistics-pnl';
+import { tripChargesOver } from '../src/scm/routes/acc-departments';
 
 const CO = 1;
 type Res = { body: Record<string, any>; status: number };
@@ -202,6 +203,16 @@ describe('GET /acc-events/logistics/pnl', () => {
   test('a From after the To is refused', async () => {
     const res = await run(logisticsPnlHandler, ctx(world(), { query: { from: '2026-09-30', to: '2026-09-01' } }));
     expect(res.status).toBe(400);
+  });
+
+  test("the Forecast's Actual by department (owner 2026-12-21) takes these trips as what Setup & dismantle pays Logistics, month by month; a company without the branch has none", async () => {
+    const settings = (plan: object) => ({ acc_department_settings: [{ company_id: CO, plan, charges: { merchandise: [], setupDismantle: ['900-T031'] } }], acc_item_group_accounts: [] });
+    const houzs = world(settings({ departments: ['exhibition', 'operation', 'logistics', 'ga'], selling: 'exhibition', folds: { showroom: 'ga' } }));
+    expect(await tripChargesOver(ctx(houzs, { db: fakeDb(fairs, houzs) }), CO, '2026-07-01', '2026-09-30')).toEqual({
+      ok: true, rows: [expect.objectContaining({ id: 'charge:trips', payer: 'setupDismantle', payee: 'logistics', bp: null, months: { '2026-09': 220_000 } })],
+    });
+    const shop = world(settings({ departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } }));
+    expect(await tripChargesOver(ctx(shop, { db: fakeDb(fairs, shop) }), CO, '2026-07-01', '2026-09-30')).toEqual({ ok: true, rows: [] });
   });
 });
 

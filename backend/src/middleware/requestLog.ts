@@ -16,20 +16,41 @@ export function normalizeRequestId(candidate: string | undefined): string {
   return value && SAFE_REQUEST_ID.test(value) ? value : requestId();
 }
 
+const TOKEN_IN_PATH: readonly RegExp[] = [
+  /^(\/api\/auth\/(?:reset|invite)\/)[^/]+/,
+  /^(\/api\/survey\/)[^/]+/,
+  /^(\/api\/mcp\/brief\/unsubscribe\/)[^/]+/,
+  /^(\/api\/public\/meetings\/(?:links|bookings)\/)[^/]+/,
+  /^(\/api\/public\/do-scan\/)(?!batch\/)[^/]+/,
+  /^(\/api\/public\/(?:contractor-calendar|brand-calendar|region-calendar|print-preview)\/)[^/]+/,
+];
+
+/**
+ * The request path as it may be logged: a bearer secret carried in the path
+ * (password-reset and invite links, survey, DO-scan, share-calendar, booking
+ * and unsubscribe tokens) is replaced by `:token` (security audit ERP-23).
+ */
+export function redactLogPath(path: string): string {
+  for (const re of TOKEN_IN_PATH) {
+    if (re.test(path)) return path.replace(re, "$1:token");
+  }
+  return path;
+}
+
 export const requestLog: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   const id = normalizeRequestId(c.req.header("X-Request-Id"));
   c.header("X-Request-Id", id);
   c.set("requestId", id);
   const t0 = Date.now();
   const marks: StepMark[] = [];
-  await withStepTiming(marks, () => withEgressCaller(callerPath(c.req.method, new URL(c.req.url).pathname), () => next()));
+  await withStepTiming(marks, () => withEgressCaller(callerPath(c.req.method, redactLogPath(new URL(c.req.url).pathname)), () => next()));
   const ms = Date.now() - t0;
   const db = dbTotals(marks);
   try {
     c.res.headers.set("Server-Timing", [`app;dur=${ms}`, ...stepTimingEntries(marks)].join(", "));
   } catch {
   }
-  const path = new URL(c.req.url).pathname;
+  const path = redactLogPath(new URL(c.req.url).pathname);
   if (path === "/health") return;
   const uid = c.get("user")?.id ?? "-";
   console.log(`[req] ${c.req.method} ${path} ${c.res.status} ${ms}ms id=${id} user=${uid}`);

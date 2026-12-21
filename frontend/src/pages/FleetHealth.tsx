@@ -1631,7 +1631,7 @@ export function AttachmentStrip({ docId, files, onChanged }: {
 
   const open = async (f: ComplianceFile) => {
     try {
-      await openLoadedTab(() => api.fetchBlobUrl(`/api/fleet-maintenance/compliance-attachments/${f.r2Key}`), 60_000);
+      await openLoadedTab(() => api.fetchBlobUrl(`/api/fleet-maintenance/compliance-attachments/${f.r2Key}`), 60_000, f.fileName);
     } catch (e) {
       void serviceNotify({ title: "Could not open the document", body: apiErrText(e), tone: "error" });
     }

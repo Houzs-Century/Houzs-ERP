@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { makeFakePostgrest, type Row } from './fakePostgrest';
 import {
-  applyScheduleCrew, assignSoCrew, latestLiveDoIdForSo, propagateDoCrewToTrip, setAssrLegCrew, staleRunOfSo, syncTripCrewToDos,
+  applyScheduleCrew, assignSoCrew, latestLiveDoIdForSo, propagateDoCrewToTrip, setAssrLegCrew, staleRunOfSo, syncTripCrewToDos, takeAssrLegOffRun,
 } from '../src/scm/lib/trip-crew-sync';
 
 function db(extra: Record<string, Row[]> = {}) {
@@ -110,5 +110,45 @@ describe('trip crew sync', () => {
     const busy = db();
     busy.tables.trips!.push({ id: 't2', company_id: 1, trip_date: '2026-10-09', status: 'PLANNED', lorry_id: 'l1', driver_id: 'd2' });
     expect(await staleRunOfSo(busy, 1, 'SO-1', '2026-10-09')).toEqual({ lorryId: 'l1' });
+  });
+  /* ASSR/2611-056 (2026-12-10): lorry "— none —" on a Service Case row was refused
+     as no_changes, so a failed pickup could not leave the run it was put on. */
+  describe('a Service Case leg taken off its run (lorry none)', () => {
+    const scope = { get: () => undefined };
+    const offDb = (runStatus: string, progress: Row[] = []) => db({
+      trips: [{ id: 'run', company_id: 1, trip_no: 'TRIP-2612-034', status: runStatus, lorry_id: 'l1', driver_id: 'd1', helper_1_id: 'h1', helper_2_id: null }],
+      trip_stops: [
+        { id: 'xfer', company_id: 1, trip_id: 'run', stop_type: 'TRANSFER', assr_case_id: null, assr_leg_id: null, created_at: '1' },
+        { id: 'pick', company_id: 1, trip_id: 'run', stop_type: 'PICKUP', assr_case_id: 1682, assr_leg_id: null, created_at: '2' },
+      ],
+      job_progress: progress,
+    });
+
+    test('an unfinished run loses only that stop; the run, its crew and its other stops stay', async () => {
+      const f = offDb('IN_PROGRESS', [{ id: 'jp', company_id: 1, source_type: 'assr', source_id: '1682', leg: 'customer_pickup', trip_id: 'run', departed_at: 'x', arrived_at: 'y', completed_at: null }]);
+      expect(await takeAssrLegOffRun(f, scope, 1682, 'customer_pickup', null, 'customer_pickup')).toEqual({ state: 'removed', tripNos: ['TRIP-2612-034'] });
+      expect(f.tables.trip_stops!.map((r) => r.id)).toEqual(['xfer']);
+      expect(f.tables.trips![0]).toMatchObject({ status: 'IN_PROGRESS', lorry_id: 'l1', driver_id: 'd1', helper_1_id: 'h1' });
+      expect(f.tables.job_progress![0]).toMatchObject({ departed_at: null, arrived_at: null });
+    });
+
+    test('a finished run is refused and nothing changes', async () => {
+      const f = offDb('COMPLETED');
+      expect(await takeAssrLegOffRun(f, scope, 1682, 'customer_pickup', null, 'customer_pickup')).toEqual({ state: 'run_finished', tripNo: 'TRIP-2612-034' });
+      expect(f.tables.trip_stops!).toHaveLength(2);
+    });
+
+    test('a job whose POD is in is refused, so the POD is never wiped', async () => {
+      const f = offDb('IN_PROGRESS', [{ id: 'jp', company_id: 1, source_type: 'assr', source_id: '1682', leg: 'customer_pickup', trip_id: 'run', completed_at: 'z', pod_photo_keys: ['k'] }]);
+      expect(await takeAssrLegOffRun(f, scope, 1682, 'customer_pickup', null, 'customer_pickup')).toEqual({ state: 'job_done' });
+      expect(f.tables.trip_stops!).toHaveLength(2);
+      expect(f.tables.job_progress![0]).toMatchObject({ completed_at: 'z', pod_photo_keys: ['k'] });
+    });
+
+    test('a leg on no run, or another leg of the case, is left alone', async () => {
+      const f = offDb('IN_PROGRESS');
+      expect(await takeAssrLegOffRun(f, scope, 1682, 'delivery', null, 'delivery')).toEqual({ state: 'not_on_run' });
+      expect(f.tables.trip_stops!).toHaveLength(2);
+    });
   });
 });

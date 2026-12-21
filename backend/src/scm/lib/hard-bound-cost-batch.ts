@@ -31,6 +31,7 @@
 // isBoundLineForCompany rejects this module returns an empty answer.
 
 import { isBoundLineForCompany } from './so-stock-allocation';
+import { c2OrderBoundCandidate, loadC2OrderBoundIds } from './c2-order-bound';
 import { receivedBoundPosBySoItem } from './source-po-trace';
 import { chunkIn } from './paginate-all';
 import { canonicalVariantKey } from '../shared/variant-key';
@@ -92,6 +93,7 @@ export function pickHardBoundCostBatches(input: {
   boundPos: ReadonlyMap<string, ReadonlyArray<{ itemCode: string; poNumber: string }>>;
   openQty: ReadonlyMap<string, number>;
   allowDecide: boolean;
+  c2OrderBound: ReadonlySet<string>;
 }): { batchBySoItem: Map<string, string>; notes: CostBatchNote[] } {
   const batchBySoItem = new Map<string, string>();
   const notes: CostBatchNote[] = [];
@@ -103,7 +105,7 @@ export function pickHardBoundCostBatches(input: {
     const sid = line.soItemId;
     const wh = line.warehouseId;
     if (!sid || !wh || !(line.qty > 0)) continue;
-    if (!isBoundLineForCompany(input.companyId, line.itemGroup, line.itemCode)) continue;
+    if (!isBoundLineForCompany(input.companyId, line.itemGroup, line.itemCode, input.c2OrderBound.has(sid))) continue;
     if (input.already.has(sid) || batchBySoItem.has(sid) || decided.has(sid)) continue;
     const bk = bucketOf(wh, line.itemCode, line.variantKey);
     if (input.stamped && stampedC && (input.stamped.has(bk) || stampedC.has(canonKey(bk)))) {
@@ -218,8 +220,17 @@ export async function resolveHardBoundCostBatches(
   const empty = { batchBySoItem: new Map<string, string>(), notes: [] as CostBatchNote[] };
   const companyId = args.companyId;
   if (companyId == null) return empty;
+  let c2OrderBound: Set<string>;
+  try {
+    c2OrderBound = await loadC2OrderBoundIds(sb, companyId, args.lines.filter((l) => c2OrderBoundCandidate(l.itemGroup)).map((l) => l.soItemId));
+  } catch (e) {
+    if (args.mode !== 'ship') throw e;
+    // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
+    console.warn('[hard-bound-cost] c2_order_bound read failed, shipping on plain FIFO:', args.deliveryOrderId, e instanceof Error ? e.message : e);
+    return empty;
+  }
   const eligible = args.lines.filter((l) => l.soItemId && l.warehouseId && l.qty > 0
-    && isBoundLineForCompany(companyId, l.itemGroup, l.itemCode) && !args.already.has(l.soItemId));
+    && isBoundLineForCompany(companyId, l.itemGroup, l.itemCode, c2OrderBound.has(l.soItemId)) && !args.already.has(l.soItemId));
   if (eligible.length === 0) return empty;
 
   let stamped: Map<string, string | null> | null = null;
@@ -265,13 +276,13 @@ export async function resolveHardBoundCostBatches(
         }
       }
     } catch (e) {
-      /* eslint-disable-next-line no-console */
+      // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
       console.warn('[hard-bound-cost] bound PO / lot read failed, shipping on plain FIFO:', args.deliveryOrderId, e instanceof Error ? e.message : e);
       readFailed = true;
     }
   }
   return pickHardBoundCostBatches({
     companyId: args.companyId, lines: args.lines, already: args.already,
-    stamped, boundPos, openQty, allowDecide: allowDecide && !readFailed,
+    stamped, boundPos, openQty, allowDecide: allowDecide && !readFailed, c2OrderBound,
   });
 }

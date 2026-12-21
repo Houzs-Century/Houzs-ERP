@@ -1,5 +1,5 @@
 
-import type { BankFollows } from './bank-follows';
+import type { BankFollows, MerchantFollows } from './bank-follows';
 import { useCallback } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
@@ -48,6 +48,9 @@ export type SettlementCandidate = {
       shown as 未标 merchant so the operator knows he is claiming untagged
       money; confirming stamps the tag on. */
   merchantProvider?: string | null;
+  /** The OTHER bank it was keyed under, on a sale put forward because its approval code,
+      amount and day all agree with the line (owner 2026-12-15); confirming changes the bank. */
+  keyedUnder?: string | null;
   possible?: boolean;
   salesperson?: string | null;
   accountSheet?: string | null;
@@ -96,12 +99,17 @@ export type SettlementRow = {
   /** Set when the line was confirmed as ANOTHER company's sale swiped on this
       terminal (owner 2026-11-17: 2990's on Houzs's AEON): that company's id. */
   sold_by_company_id?: number | null;
+  /** The same, for a company with no books here (owner 2026-12-21): the account kept for it. */
+  sold_by_account_code?: string | null;
   /** The card terminal the report names for the line (owner 2026-11-27: 往后上传后都要
       保存起来). Null for lines uploaded before then, or when the report names none. */
   terminal_id?: string | null;
   /** The line's share of its report's statement charge (AEON's subvention fee), by
       gross (owner 2026-11-28: 把它加去每一笔的费用里面). 0 when the report has none. */
   charge_share_sen?: number;
+  /** Set on a QR line the bank side closed (owner 2026-12-15), with the day of the
+      credit: it opens again by undoing that match on Bank Recon, not here. */
+  closed_by_bank?: { booked_on: string | null } | null;
 };
 
 /** One credit of a payout, as the BANK shows it. */
@@ -143,6 +151,7 @@ export type SettlementBatch = {
       their sales, so no part of gross / fee / net above (owner 2026-11-09). */
   qr_count?: number;
   qr_gross_sen?: number;
+  qr_bank?: 'matched' | 'waiting' | null;
   status: string;
   uploaded_by: string | null;
   created_at: string;
@@ -367,6 +376,7 @@ export type UploadResult = {
   adjustmentSen: number;
   grossSen: number; feeSen: number; netSen: number;
   qrLines?: number; qrSen?: number;
+  heldByBank?: MerchantFollows;
   periodFrom: string; periodTo: string;
   buckets: Record<string, number>;
 };
@@ -458,17 +468,22 @@ export const useUnconfirmSettlementRow = () => {
    terminal, 「houzs 那边的报表要确定这些和refund给2990 contra 掉」): the companies
    this one keeps an account for, and the press that books a line as theirs. */
 export type OtherCompany = { companyId: number; code: string; name: string; accountCode: string; accountName: string | null; usable: boolean };
+/** A company with no books here: only the account this one keeps for it. */
+export type RelatedParty = { name: string; accountCode: string; accountName: string };
+export type SoldByOwner = { companyId: number } | { accountCode: string };
 
+/** `others` is missing while a server older than this screen answers. */
 export const useOtherCompanies = () => useQuery({
   queryKey: ['settlement-other-companies'],
-  queryFn: () => authedFetch<{ companies: OtherCompany[] }>('/accounting/settlement/other-companies'),
+  queryFn: () => authedFetch<{ companies: OtherCompany[]; others?: RelatedParty[] }>('/accounting/settlement/other-companies'),
   staleTime: 5 * 60_000,
   retry: retryUnlessClientError,
   retryDelay: 800,
 });
 
+/** `entryDate`: the day it was booked on. A QR of a month its bank has closed goes to the first open day. */
 export type SoldByResult = {
-  ok: true; status: 'confirmed'; jeNo: string; owedSen: number; chargeShareSen: number; accountCode: string; soldBy: string;
+  ok: true; status: 'confirmed'; jeNo: string; owedSen: number; chargeShareSen: number; accountCode: string; soldBy: string; entryDate: string;
   bank?: BankFollows;
 };
 
@@ -476,8 +491,8 @@ export type SoldByResult = {
 export const useSoldBy = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ rowId, companyId, note }: { rowId: number; companyId: number; note: string | null }) => authedFetch<SoldByResult>(
-      `/accounting/settlement/rows/${rowId}/sold-by`, { method: 'POST', body: JSON.stringify({ companyId, note }) },
+    mutationFn: ({ rowId, to, note }: { rowId: number; to: SoldByOwner; note: string | null }) => authedFetch<SoldByResult>(
+      `/accounting/settlement/rows/${rowId}/sold-by`, { method: 'POST', body: JSON.stringify({ ...to, note }) },
     ),
     onSuccess: () => invalidateAfterPosting(qc, []),
   });

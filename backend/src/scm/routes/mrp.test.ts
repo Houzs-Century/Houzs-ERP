@@ -50,9 +50,17 @@ function fakeSb(tables: Record<string, Row[]>) {
     }
     not() { return this; }
     is(col: string, val: unknown) { this.rows = this.rows.filter((r) => (r[col] ?? null) === val); return this; }
-    gt(col: string, val: number) { this.rows = this.rows.filter((r) => Number(r[col] ?? 0) > val); return this; }
+    gt(col: string, val: number | string) {
+      this.rows = typeof val === 'string'
+        ? this.rows.filter((r) => String(r[col]) > val)
+        : this.rows.filter((r) => Number(r[col] ?? 0) > val);
+      return this;
+    }
     limit(n: number) { this.rows = this.rows.slice(0, n); return this; }
-    order() { return this; }
+    order(col?: string) {
+      if (col) this.rows = [...this.rows].sort((x, y) => (String(x[col]) < String(y[col]) ? -1 : String(x[col]) > String(y[col]) ? 1 : 0));
+      return this;
+    }
     range(from: number, to: number) { this.window = [from, to]; return this; }
     private result() {
       const windowed = this.window ? this.rows.slice(this.window[0], this.window[1] + 1) : this.rows;
@@ -421,31 +429,34 @@ describe('computeMrp — sofa supply matches on the full variant key too', () =>
   });
 });
 
-describe('computeMrp — one PO read shared by the two snapshot views (Supabase egress)', () => {
+describe('computeMrp — one read of each input shared by the two snapshot views (Supabase egress)', () => {
   const tables = () => ({
     ...BASE_TABLES,
     mfg_sales_order_items: [demandRed(5), { ...demandRed(5), id: 'si-undated', doc_no: 'SO-2', line_delivery_date: null }],
     purchase_order_items: [poLine('PO-RED', 6, { fabricCode: 'RED' }, '2026-11-01')],
   });
+  const SHARED_TABLES = ['purchase_order_items', 'mfg_sales_order_items', 'inventory_balances', 'mfg_products'] as const;
   const counted = () => {
     const sb = fakeSb(tables());
-    let poReads = 0;
+    const reads = new Map<string, number>();
     return {
-      sb: { from: (t: string) => { if (t === 'purchase_order_items') poReads++; return sb.from(t); } },
-      poReadCount: () => poReads,
+      sb: { from: (t: string) => { reads.set(t, (reads.get(t) ?? 0) + 1); return sb.from(t); } },
+      readCount: (t: string) => reads.get(t) ?? 0,
     };
   };
 
-  test('reads purchase_order_items once for both views, with the same results as unshared runs', async () => {
+  test('the second view reads none of the shared inputs again, with the same results as unshared runs', async () => {
     const page = await computeMrp(fakeSb(tables()) as any, { ...opts, includeUndated: false });
     const list = await computeMrp(fakeSb(tables()) as any, { ...opts, includeUndated: true });
 
-    const { sb, poReadCount } = counted();
+    const { sb, readCount } = counted();
     const shared = new Map();
-    const sharedPage = await computeMrp(sb as any, { ...opts, includeUndated: false, poReads: shared });
-    const sharedList = await computeMrp(sb as any, { ...opts, includeUndated: true, poReads: shared });
+    const sharedPage = await computeMrp(sb as any, { ...opts, includeUndated: false, sharedReads: shared });
+    const afterPage = new Map(SHARED_TABLES.map((t) => [t, readCount(t)]));
+    const sharedList = await computeMrp(sb as any, { ...opts, includeUndated: true, sharedReads: shared });
 
-    expect(poReadCount()).toBe(1);
+    for (const t of SHARED_TABLES) expect([t, readCount(t)]).toEqual([t, afterPage.get(t)]);
+    expect(readCount('purchase_order_items')).toBe(1);
     const noClock = (r: typeof page) => ({ ...r, asOf: null });
     expect(noClock(sharedPage)).toEqual(noClock(page));
     expect(noClock(sharedList)).toEqual(noClock(list));
@@ -453,10 +464,11 @@ describe('computeMrp — one PO read shared by the two snapshot views (Supabase 
   });
 
   test('without a shared map each view reads on its own, as before', async () => {
-    const { sb, poReadCount } = counted();
+    const { sb, readCount } = counted();
     await computeMrp(sb as any, { ...opts, includeUndated: false });
+    const once = new Map(SHARED_TABLES.map((t) => [t, readCount(t)]));
     await computeMrp(sb as any, { ...opts, includeUndated: true });
-    expect(poReadCount()).toBe(2);
+    for (const t of SHARED_TABLES) expect([t, readCount(t)]).toEqual([t, 2 * once.get(t)!]);
   });
 });
 
@@ -726,7 +738,7 @@ describe('computeMrp — every multi-row read is paged past PostgREST\'s 1000-ro
 
   test('PO supply: 1,500 open PO lines all count as supply', async () => {
     const poFlood: Row[] = Array.from({ length: 1500 }, (_, i) =>
-      poLine(`PO-${i}`, 1, { fabricCode: 'RED' }, '2026-11-01'));
+      ({ ...poLine(`PO-${i}`, 1, { fabricCode: 'RED' }, '2026-11-01'), id: `pi-${String(i).padStart(5, '0')}` }));
     const sb = fakeSb({
       ...BASE_TABLES,
       mfg_sales_order_items: [demandRed(1500)],
@@ -780,9 +792,9 @@ describe('computeMrp — every multi-row read is paged past PostgREST\'s 1000-ro
 
   test('product master: a category owned only by a row past the cap still lists', async () => {
     const products: Row[] = Array.from({ length: 1300 }, (_, i) => ({
-      code: `P-${String(i).padStart(5, '0')}`, name: `P${i}`, category: 'BEDFRAME',
+      id: `p-${String(i).padStart(5, '0')}`, code: `P-${String(i).padStart(5, '0')}`, name: `P${i}`, category: 'BEDFRAME',
     }));
-    products.push({ code: 'ZZ-LAST', name: 'Last', category: 'ACCESSORY' });
+    products.push({ id: 'zz-last', code: 'ZZ-LAST', name: 'Last', category: 'ACCESSORY' });
     const sb = fakeSb({ ...BASE_TABLES, mfg_products: products });
 
     const res = await computeMrp(asSb(sb), opts);
@@ -1154,35 +1166,47 @@ describe('company 1: a bound line is planned from its own purchase order only', 
   /* Rule A (owner 2026-12-01): a cancelled order's received batch is free, and
      the stored allocator binds it to a live line of the same item + variant. MRP
      must agree, or it asks to buy goods already standing in the warehouse. */
-  const freedWorld = (demandVariant: Row) => world({
+  const freedWorld = (demandVariant: Row, lotBatch = 'HC-DS001') => world({
     mfg_sales_order_items: [
       { ...demandRed(1), id: 'si-dead', doc_no: 'SO-DEAD', so: { ...(demandRed(1).so as Row), status: 'CANCELLED' } },
       { ...demandRed(1), id: 'si-live', doc_no: 'SO-LIVE', variants: demandVariant },
     ],
     purchase_order_items: [{ ...boundPo('PO-FREED', 1, 1, 'si-dead', { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-freed' }],
     purchase_orders: [{ id: 'po-freed', po_number: 'PO-FREED' }],
-    inventory_lots: [{ id: 'lot-freed', warehouse_id: 'W1', item_code: 'BF-100', variant_key: 'fabriccode=red', batch_no: 'PO-FREED', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+    inventory_lots: [{ id: 'lot-freed', warehouse_id: 'W1', item_code: 'BF-100', variant_key: 'fabriccode=red', batch_no: lotBatch, qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
   });
-  test('a freed batch (its order cancelled) covers a live line of the same item + variant: no PO suggested', async () => {
+  test('a freed unit (its order cancelled) given a DS number covers a live line of the same item + variant: no PO suggested', async () => {
     const res = await computeMrp(asSb(freedWorld({ fabricCode: 'RED' })), co1);
     const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
     expect(l.stockQty).toBe(1);
     expect(l.shortageQty).toBe(0);
     expect(res.totals.shortageUnits).toBe(0);
   });
+  test('the same freed unit still under its PO batch (no DS number) is not offered (owner 2026-12-16)', async () => {
+    const res = await computeMrp(asSb(freedWorld({ fabricCode: 'RED' }, 'PO-FREED')), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(0);
+    expect(l.shortageQty).toBe(1);
+  });
   /* Owner 2026-12-02 (soft binding): goods bought on a stock PO (no sales line)
      cover a live line of the same non-blank variant, so MRP suggests no PO. */
-  const stockPoWorld = (lotVk: string) => world({
+  const stockPoWorld = (lotVk: string, lotBatch = 'HC-DS002') => world({
     mfg_sales_order_items: [{ ...demandRed(1), id: 'si-live', doc_no: 'SO-LIVE' }],
     purchase_order_items: [{ ...boundPo('PO-STK', 1, 1, null as unknown as string, { fabricCode: 'RED' }, '2026-10-01'), purchase_order_id: 'po-stk' }],
     purchase_orders: [{ id: 'po-stk', po_number: 'PO-STK' }],
-    inventory_lots: [{ id: 'lot-stk', warehouse_id: 'W1', item_code: 'BF-100', variant_key: lotVk, batch_no: 'PO-STK', qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
+    inventory_lots: [{ id: 'lot-stk', warehouse_id: 'W1', item_code: 'BF-100', variant_key: lotVk, batch_no: lotBatch, qty_remaining: 1, received_at: '2026-10-01T00:00:00Z' }],
   });
-  test('a stock PO received under the line variant covers it: no PO suggested', async () => {
+  test('a stock PO unit received under the line variant and given a DS number covers it: no PO suggested', async () => {
     const res = await computeMrp(asSb(stockPoWorld('fabriccode=red')), co1);
     const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
     expect(l.stockQty).toBe(1);
     expect(l.shortageQty).toBe(0);
+  });
+  test('the same stock PO unit without a DS number is not offered (owner 2026-12-16)', async () => {
+    const res = await computeMrp(asSb(stockPoWorld('fabriccode=red', 'PO-STK')), co1);
+    const l = res.skus.flatMap((s) => s.lines).find((x) => x.soItemId === 'si-live')!;
+    expect(l.stockQty).toBe(0);
+    expect(l.shortageQty).toBe(1);
   });
   test('a stock PO received with a blank variant does not cover it', async () => {
     const res = await computeMrp(asSb(stockPoWorld('')), co1);

@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
 import { app } from "../src/index";
 import type { Env } from "../src/types";
 
@@ -11,6 +12,7 @@ const liveEnv = { ...env, RESEND_API_KEY: "re_test_key" } as unknown as Env;
 const SALES = 211001;
 const OPS = 211002;
 const MGMT = 211003;
+const NAMED_ONLY = 211004;
 const TABLES = ["email_address_access", "email_addresses", "mail_user_scope", "user_departments", "mail_access_changes", "mail_scope_departments", "email_threads"];
 let readerRole = 0;
 let adminRole = 0;
@@ -82,7 +84,7 @@ beforeAll(async () => {
     `CREATE TABLE IF NOT EXISTS mail_access_changes (id TEXT PRIMARY KEY, company_id INTEGER, changed_at TEXT NOT NULL DEFAULT (datetime('now')), by_user_id INTEGER, user_id INTEGER NOT NULL, change TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS mail_scope_departments (user_id INTEGER NOT NULL, department_id INTEGER NOT NULL, company_id INTEGER, created_at TEXT, created_by INTEGER, PRIMARY KEY (user_id, department_id))`,
     `CREATE TABLE IF NOT EXISTS email_threads (id TEXT PRIMARY KEY, mailbox_address TEXT, subject TEXT, counterparty_email TEXT, counterparty_name TEXT, status TEXT NOT NULL DEFAULT 'open', assigned_to_user_id INTEGER, assigned_to_name TEXT, last_message_at TEXT, last_direction TEXT, last_snippet TEXT, message_count INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 1, starred INTEGER NOT NULL DEFAULT 0, labels TEXT, trashed_at TEXT, last_inbound_at TEXT, created_at TEXT, company_id INTEGER NOT NULL DEFAULT 1)`,
-    `INSERT OR REPLACE INTO departments (id, name) VALUES (${SALES}, 'Aclsales'), (${OPS}, 'Aclops'), (${MGMT}, 'Management')`,
+    `INSERT OR REPLACE INTO departments (id, name, reads_all_mail) VALUES (${SALES}, 'Aclsales', 0), (${OPS}, 'Aclops', 0), (${MGMT}, 'Management', 1), (${NAMED_ONLY}, 'MANAGEMENT', 0)`,
   ]) {
     await env.DB.prepare(statement).run();
   }
@@ -100,15 +102,15 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const t of sessions) {
-    await env.SESSION_CACHE.delete(`sess:${t}`);
-    await env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(t).run();
+    await env.SESSION_CACHE.delete(`sess:${await storedTokenKey(t)}`);
+    await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(t))).run();
   }
   for (const table of TABLES) await env.DB.exec(`DELETE FROM ${table}`);
   for (const id of made.reverse()) {
     await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(id).run();
     await env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(id).run();
   }
-  await env.DB.prepare(`DELETE FROM departments WHERE id IN (?, ?, ?)`).bind(SALES, OPS, MGMT).run();
+  await env.DB.prepare(`DELETE FROM departments WHERE id IN (?, ?, ?, ?)`).bind(SALES, OPS, MGMT, NAMED_ONLY).run();
   await env.DB.prepare(`DELETE FROM roles WHERE id IN (?, ?)`).bind(readerRole, adminRole).run();
 });
 
@@ -160,6 +162,16 @@ describe("mail access follows the Org Chart", () => {
     const vis = await visible(await session(boss));
     expect(vis.level).toBe("company");
     expect(vis.mailboxes.map((m) => m.address).sort()).toEqual(["acl-ops@houzscentury.com", "acl-other@houzscentury.com"]);
+  });
+
+  test("a department only NAMED Management reads nothing more; the flag decides (security audit ERP-10)", async () => {
+    const renamed = await user("Acl Renamed", readerRole, NAMED_ONLY);
+    const other = await user("Acl Other2", readerRole, OPS);
+    await mailbox("acl-ops@houzscentury.com", null, OPS);
+    await mailbox("acl-other2@houzscentury.com", other, null);
+    const vis = await visible(await session(renamed));
+    expect(vis.level).not.toBe("company");
+    expect(vis.mailboxes).toEqual([]);
   });
 });
 

@@ -82,7 +82,7 @@ export async function addGiftLines(
   const todo = gifts.filter((g) => !have.has(g.itemCode));
   if (todo.length === 0) return [];
 
-  const groupOf = await skuCategoryResolver(svc, todo.map((g) => ({ itemCode: g.itemCode })), owner);
+  const groupOf = await skuCategoryResolver(svc, todo.map((g) => ({ materialKind: 'mfg_product', itemCode: g.itemCode })), owner);
   const added: GiftLine[] = [];
   for (const g of todo) {
     const row = {

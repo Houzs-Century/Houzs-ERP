@@ -4,21 +4,39 @@ import { Button } from '../../../components/Button';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { useNotify } from '../../../vendor/scm/components/NotifyDialog';
 import {
-  useScheduleDelivery, useUpdateDeliveryFields, type PlanningOrder,
+  useDpCrew, useScheduleDelivery, useUpdateDeliveryFields, type PlanningOrder,
 } from '../../../vendor/scm/lib/delivery-planning-queries';
 import type { DriverRow } from '../../../vendor/scm/lib/drivers-queries';
 import type { HelperRow } from '../../../vendor/scm/lib/helpers-queries';
 import { slotLabelOf } from '../../../vendor/scm/lib/fleet-day-cards';
-import { latestLiveDoId } from './vm';
+import { latestLiveDoId } from './board-data';
 import { addressOnce } from '../../../vendor/scm/lib/address-once';
+import { jobRefOf, LEG_LABEL } from '../../../vendor/scm/lib/delivery-job';
+import { toArrangeActionOf, toArrangeNeedsLorry, toArrangeSlotTarget, type ToArrangeNames } from './to-arrange-assign';
+import { useProjectPhaseCrew } from '../../../vendor/scm/lib/project-phase-crew-queries';
 
 type Lorry = { id: string; plate: string };
 type Bulk = { lorryId: string; driverId: string; helper1Id: string; helper2Id: string; slotFrom: string; slotTo: string };
 const EMPTY_BULK: Bulk = { lorryId: '', driverId: '', helper1Id: '', helper2Id: '', slotFrom: '', slotTo: '' };
 
+/** "Setup" / "Service pickup" for a non-SO job row, "Delivery" for a sales order. */
+export function toArrangeJobLabel(o: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'dp_job_type' | 'assr_id' | 'job_kind'>): string {
+  const ref = jobRefOf(o);
+  if (!ref) return 'Delivery';
+  const [base = ref.leg, seq] = ref.leg.split('#');
+  return (base in LEG_LABEL ? LEG_LABEL[base] : base) + (seq ? ` #${seq}` : '');
+}
+
+/** The document a To-arrange row is known by: the SO number, or a job's own
+ *  reference (project code, service-case number, DP number). */
+export function toArrangeDocNo(o: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'ref' | 'dp_no'>): string {
+  return o.row_type === 'so' ? o.so_doc_no : (o.ref || o.dp_no || o.so_doc_no);
+}
+
 /** The To-arrange tab: a selectable table of the day's drops not on a lorry yet,
  *  with a bulk bar that assigns them onto a lorry (minting a run if needed) with
- *  crew and an optional custom slot. */
+ *  crew and an optional custom slot. Service-case legs, DP jobs and project
+ *  setup / dismantle jobs with no lorry are assigned the same way. */
 export function ToArrangeTab({
   orders, date, drivers, helpers, lorries, salespersonOf, onAssigned,
 }: {
@@ -33,6 +51,8 @@ export function ToArrangeTab({
   const notify = useNotify();
   const sched = useScheduleDelivery();
   const fields = useUpdateDeliveryFields();
+  const dpCrew = useDpCrew();
+  const projectCrew = useProjectPhaseCrew();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<Bulk>(EMPTY_BULK);
   const [busy, setBusy] = useState(false);
@@ -49,33 +69,54 @@ export function ToArrangeTab({
     if ((bulk.slotFrom === '') !== (bulk.slotTo === '')) { void notify({ title: 'Time slot', body: 'Enter both the from and to times, or leave both blank.', tone: 'error' }); return; }
     if (bulk.slotFrom && bulk.slotTo && bulk.slotTo <= bulk.slotFrom) { void notify({ title: 'Time slot', body: 'The end time must be after the start time.', tone: 'error' }); return; }
 
-    setBusy(true);
     const chosen = orders.filter((o) => sel.has(o.so_doc_no));
+    if (!bulk.lorryId && chosen.some(toArrangeNeedsLorry)) { void notify({ title: 'Lorry required', body: 'A setup, dismantle, service or DP job needs a lorry. Pick a lorry before assigning it.', tone: 'error' }); return; }
+
+    setBusy(true);
     const slot = bulk.slotFrom && bulk.slotTo ? `${bulk.slotFrom}–${bulk.slotTo}` : null;
-    let ok = 0; let failed = 0; let noDoSlot = 0;
+    const driver = drivers.find((d) => d.id === bulk.driverId);
+    const names: ToArrangeNames = {
+      plate: lorries.find((l) => l.id === bulk.lorryId)?.plate ?? null,
+      driver: driver ? { name: driver.name, phone: driver.phone || null } : null,
+      helpers: [bulk.helper1Id, bulk.helper2Id].flatMap((id) => {
+        const h = id ? helpers.find((x) => x.id === id) : undefined;
+        return h ? [{ name: h.name, phone: h.contact }] : [];
+      }),
+    };
+    let ok = 0; let failed = 0; let noDoSlot = 0; let projectSlot = 0; let firstError = '';
     for (let i = 0; i < chosen.length; i += 1) {
       const o = chosen[i]!;
       try {
-        await sched.mutateAsync({
-          type: 'so', id: o.so_doc_no, scheduleDate: date, tripDate: date,
-          lorryId: bulk.lorryId || null, driverId: bulk.driverId || null,
-          helper1Id: bulk.helper1Id || null, helper2Id: bulk.helper2Id || null,
-          stopNo: i + 1,
-        });
+        const action = toArrangeActionOf(o, date, bulk, names, i + 1);
+        if (!action) throw new Error(`${toArrangeDocNo(o)} cannot be assigned here.`);
+        if (action.kind === 'dpCrew') {
+          const r = await dpCrew.mutateAsync(action.vars);
+          if (r.tripStop.failed) throw new Error(r.tripStop.reason || `${toArrangeDocNo(o)}: crew saved, but the stop did not attach to the run.`);
+        } else if (action.kind === 'projectCrew') {
+          await projectCrew.mutateAsync(action.vars);
+        } else {
+          await sched.mutateAsync(action.vars);
+        }
         ok += 1;
         if (slot) {
-          const doId = latestLiveDoId(o);
-          if (doId) await fields.mutateAsync({ type: 'do', id: doId, timeRange: slot });
+          const target = toArrangeSlotTarget(o);
+          const doId = target ? null : latestLiveDoId(o);
+          if (action.kind === 'projectCrew') projectSlot += 1;
+          else if (target) await fields.mutateAsync({ ...target, timeRange: slot });
+          else if (doId) await fields.mutateAsync({ type: 'do', id: doId, timeRange: slot });
           else noDoSlot += 1;
         }
-      } catch { failed += 1; }
+      } catch (e) {
+        failed += 1;
+        if (!firstError) firstError = e instanceof Error ? e.message : String(e);
+      }
     }
     setBusy(false);
     setSel(new Set());
     setBulk(EMPTY_BULK);
     void notify({
       title: failed ? 'Assigned with some failures' : 'Assigned to lorry',
-      body: [`${ok} order(s) placed on the run${failed ? `, ${failed} failed` : ''}.`, noDoSlot ? `${noDoSlot} had no DO yet, so the slot was skipped.` : ''].filter(Boolean).join(' '),
+      body: [`${ok} order(s) placed on the run${failed ? `, ${failed} failed` : ''}.`, firstError, noDoSlot ? `${noDoSlot} had no DO yet, so the slot was skipped.` : '', projectSlot ? `${projectSlot} project job(s) keep the time set on the project; the slot was not applied.` : ''].filter(Boolean).join(' '),
       tone: failed ? 'error' : 'info',
     });
     onAssigned();
@@ -122,26 +163,31 @@ export function ToArrangeTab({
             <thead className="border-b border-border bg-surface-2">
               <tr>
                 <th className={th}><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Select all" /></th>
-                <th className={th}>SO No.</th><th className={th}>Customer</th><th className={th}>Phone</th>
-                <th className={th}>Address</th><th className={th}>Region</th><th className={th}>Slot</th>
+                <th className={th}>Doc No.</th><th className={th}>Job</th><th className={th}>Customer</th><th className={th}>Phone</th>
+                <th className={th}>Address</th><th className={th}>Region</th><th className={th}>Slot</th><th className={th}>Driver</th>
                 <th className={th}>Salesperson</th><th className={th}>Amount</th><th className={th}>Units</th>
               </tr>
             </thead>
             <tbody>
               {orders.map((o) => {
                 const checked = sel.has(o.so_doc_no);
+                const isJob = o.row_type !== 'so';
                 return (
                   <tr key={o.so_doc_no} className={cn('border-b border-border-subtle hover:bg-surface-2', checked && 'bg-primary-soft')}>
-                    <td className={td}><input type="checkbox" checked={checked} onChange={() => toggle(o.so_doc_no)} aria-label={`Select ${o.so_doc_no}`} /></td>
-                    <td className={cn(td, 'font-mono')}>{o.so_doc_no}</td>
+                    <td className={td}>
+                      <input type="checkbox" checked={checked} onChange={() => toggle(o.so_doc_no)} aria-label={`Select ${toArrangeDocNo(o)}`} />
+                    </td>
+                    <td className={cn(td, 'font-mono')}>{toArrangeDocNo(o)}</td>
+                    <td className={td}>{toArrangeJobLabel(o)}</td>
                     <td className={td}>{o.debtor_name || '—'}</td>
                     <td className={td}>{o.phone || '—'}</td>
                     <td className={cn(td, 'max-w-[220px] truncate')}>{addressOnce(o.address) || '—'}</td>
                     <td className={td}>{o.region}</td>
                     <td className={td}>{slotLabelOf(o.time_range) || '—'}</td>
-                    <td className={td}>{salespersonOf(o)}</td>
-                    <td className={cn(td, 'font-mono tabular-nums')}>{fmtSen(o.local_total_sen)}</td>
-                    <td className={cn(td, 'tabular-nums')}>{o.delivered_qty + o.remaining_qty}</td>
+                    <td className={td}>{o.crew?.driver || '—'}</td>
+                    <td className={td}>{isJob ? '—' : salespersonOf(o)}</td>
+                    <td className={cn(td, 'font-mono tabular-nums')}>{isJob ? '—' : fmtSen(o.local_total_sen)}</td>
+                    <td className={cn(td, 'tabular-nums')}>{isJob ? '—' : o.delivered_qty + o.remaining_qty}</td>
                   </tr>
                 );
               })}
