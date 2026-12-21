@@ -325,4 +325,23 @@ describe('Product Requests — bulk approve (owner 2026-12-18)', () => {
     draw();
     expect(screen.queryByRole('checkbox', { name: 'HC-PDR-2610-001' })).toBeNull();
   });
+
+  test('the Purchaser ticks several waiting requests and rejects them with one reason', async () => {
+    requests = [
+      base({ id: 'r1', requested_by: 99 }),
+      base({ id: 'r2', request_no: 'HC-PDR-2610-002', requested_by: 99 }),
+    ];
+    approver = true; rejectMutate.mockClear(); promptFn.mockClear();
+    draw();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-001' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-002' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject 2 selected' }));
+    await waitFor(() => expect(rejectMutate).toHaveBeenCalledTimes(2));
+    expect((promptFn.mock.calls[0][0] as { title: string }).title).toBe('Reject 2 requests?');
+    expect(rejectMutate.mock.calls.map((c) => c[0])).toEqual([
+      { id: 'r1', note: 'We have 5530 in that fabric' },
+      { id: 'r2', note: 'We have 5530 in that fabric' },
+    ]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull());
+  });
 });
