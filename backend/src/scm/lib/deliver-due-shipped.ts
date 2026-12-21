@@ -14,10 +14,9 @@
 // 到日子 + 有 DO + 有司机 = 已送达. The one-day lag (a delivery on day D reads
 // DELIVERED from D+1) is intended: "今天以前的日期 = 已送货".
 //
-// East Malaysia (Sabah / Sarawak / Labuan) and Singapore are NEVER swept here:
-// their do_date is only a ship-out date and their real delivered signal lives in
-// the HC Delivery sheet ("Done Delivered"), synced separately. Leaving them out
-// means this sweep never wrongly delivers an in-transit EM/SG order.
+// East Malaysia (Sabah / Sarawak / Labuan) and Singapore are NEVER swept here
+// (delivery-arrival.ts says why), so this sweep never wrongly delivers an
+// in-transit EM/SG order.
 //
 // Runs alone in the daily 10:10 cron slot (index.ts, 10 2 * * *; owner
 // 2026-12-21). Best-effort + idempotent: one SO's failure never blocks the
@@ -31,32 +30,12 @@ import { soDisplayTotalSen, soPaidInputsOf } from '../shared/so-outstanding';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
 import { autoFinalInvoiceBestEffort, type RunLimit } from './auto-final-invoice';
+import { deliveriesWithDriver, isLocalDeliveryGeography, isShippedOrderDeliveredNow } from './delivery-arrival';
 import { siTransferRefusal } from './do-line-remaining';
 import { chunkIn, inList, paginateAll } from './paginate-all';
 
 /** The history row's actor when the daily 10:10 job (index.ts, cron 10 2 * * *) delivers an order. */
 export const DELIVER_DUE_ACTOR = 'System (daily 10:10 deliver-due job)';
-
-/** East Malaysia + Singapore are excluded: do_date is their ship-out date, not a
- *  delivery; their delivered signal is the HC Delivery sheet. Everything else is
- *  LOCAL and swept on the date + driver rule. */
-export function isLocalDeliveryGeography(state: string | null, country: string | null): boolean {
-  if ((country ?? '').trim().toLowerCase() === 'singapore') return false;
-  const s = (state ?? '').trim().toLowerCase();
-  return !(s === 'sabah' || s === 'sarawak' || s === 'labuan');
-}
-
-/** A SHIPPED order is DELIVERED once its DO's delivery date has PASSED (strictly
- *  before today, Malaysia) AND a driver is on it — 到日子 + 有司机. Pure, so it is
- *  unit-tested; the sweep below is the thin Supabase glue around it. */
-export function isShippedOrderDeliveredNow(input: {
-  doDate: string | null;
-  today: string;
-  hasDriver: boolean;
-}): boolean {
-  const d = (input.doDate ?? '').slice(0, 10);
-  return !!d && d < input.today && input.hasDriver;
-}
 
 export type DeliverDueResult = { scanned: number; delivered: number; skipped: number };
 
@@ -65,10 +44,6 @@ type ShippedOrder = {
 };
 type LatestDelivery = { id: string; so_doc_no: string; status: string | null; do_date: string | null; driver_id: string | null; local_total_sen: number | null };
 type DueOrder = { order: ShippedOrder; doDate: string; priceDiffers: boolean };
-type CrewRow = { do_id: string; driver_1_id: string | null; driver_2_id: string | null; driver_1_name: string | null; driver_2_name: string | null };
-
-const crewHasDriver = (c: CrewRow): boolean =>
-  !!(c.driver_1_id || c.driver_2_id || (c.driver_1_name ?? '').trim() || (c.driver_2_name ?? '').trim());
 
 async function dueInCompany(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose scm client, like the sweep below
@@ -94,19 +69,12 @@ async function dueInCompany(
     if (!known || String(d.do_date ?? '') > String(known.do_date ?? '')) latest.set(d.so_doc_no, d);
   }
 
-  const crew = await chunkIn<CrewRow>([...latest.values()].filter((d) => !d.driver_id).map((d) => d.id), (part, from, to) => sb
-    .from('delivery_order_crew')
-    .select('do_id, driver_1_id, driver_2_id, driver_1_name, driver_2_name')
-    .eq('company_id', companyId)
-    .in('do_id', part)
-    .order('do_id')
-    .range(from, to));
-  if (crew.error) throw new Error(`crew of company ${companyId}: ${crew.error.message}`);
-  const crewed = new Set(crew.data.filter(crewHasDriver).map((c) => c.do_id));
+  const driven = await deliveriesWithDriver(sb, companyId, [...latest.values()]);
+  if (!driven.ok) throw new Error(driven.reason);
 
   return orders.flatMap((order) => {
     const d = latest.get(order.doc_no);
-    if (!d || !isShippedOrderDeliveredNow({ doDate: d.do_date, today, hasDriver: !!d.driver_id || crewed.has(d.id) })) return [];
+    if (!d || !isShippedOrderDeliveredNow({ doDate: d.do_date, today, hasDriver: driven.ids.has(d.id) })) return [];
     const orderSen = soDisplayTotalSen(soPaidInputsOf(order, 0));
     return [{ order, doDate: String(d.do_date).slice(0, 10), priceDiffers: deliveredSen.get(order.doc_no) !== orderSen }];
   });

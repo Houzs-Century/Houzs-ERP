@@ -43,9 +43,11 @@ const NOTE_COLUMNS: Column<SalesInvoiceCreditNote>[] = [
   },
 ];
 
+const descriptionOf = (l: SiItem): string => [l.description, l.to_follow ? 'To follow' : ''].filter(Boolean).join(' · ') || '—';
+
 const LINE_COLUMNS: Column<SiItem>[] = [
   { key: 'item', label: 'Item', render: (l) => l.item_code, getValue: (l) => l.item_code },
-  { key: 'description', label: 'Description', width: '320px', render: (l) => l.description ?? '—', getValue: (l) => l.description ?? '' },
+  { key: 'description', label: 'Description', width: '320px', render: descriptionOf, getValue: descriptionOf },
   { key: 'qty', label: 'Qty', align: 'right', render: (l) => String(l.qty), getValue: (l) => l.qty },
   { key: 'price', label: 'Unit price', align: 'right', render: (l) => fmtSen(l.unit_price_sen), getValue: (l) => l.unit_price_sen },
   { key: 'amount', label: 'Amount', align: 'right', render: (l) => fmtSen(l.line_total_sen), getValue: (l) => l.line_total_sen },

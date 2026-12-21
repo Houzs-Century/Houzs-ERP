@@ -26,6 +26,10 @@
 // (The MONEY side of returning invoiced goods — credit note / AR reversal — is a
 // separate, deferred phase; the split only lets stock come back.)
 //
+// A FREE GIFT IS THE ONE EXCEPTION, invoice pool only (owner 2026-12-21): once
+// its order's invoice lists it as to follow, or the order is billed in full, an
+// RM 0 line delivered later has nothing left to invoice (settledGifts below).
+//
 // CANCEL releases: cancelling an invoice or a return drops its rows out of the
 // non-cancelled filter, so the qty re-derives back into Pending automatically —
 // the line becomes re-convertible. The number is always DERIVED LIVE from the
@@ -88,13 +92,17 @@ export type DoPendingBasis = 'invoiceable' | 'delivered';
 
 const inPendingPool = (basis: DoPendingBasis, status: string | null | undefined): boolean =>
   basis === 'invoiceable' ? doCountsAsInvoiceable(status) : doCountsAsDelivered(status);
-import { paginateAll, chunkIn } from './paginate-all';
+import { paginateAll, chunkIn, inList } from './paginate-all';
 import { lineLinkItemMismatch } from './line-link-item-identity';
+import { absorbsOrderDeposit } from './si-order-deposit';
+import { toFollowOnInvoices } from './gifts-to-follow';
 import { SI_TRANSFERABLE_DO_STATES } from '../shared/do-shipped-states';
+import { soDisplayTotalSen, soPaidInputsOf } from '../shared/so-outstanding';
 
 export type DoRemainingLine = {
   doItemId: string;
   deliveryOrderId: string;
+  soItemId: string | null;
   doNumber: string;
   debtorCode: string | null;
   debtorName: string | null;
@@ -152,6 +160,135 @@ export const remainingUnavailableResponse = (reason: string) => ({
   message:
     `Could not work out how much of this delivery is still open, so nothing was saved — try again (${reason}).`,
 });
+
+/** What invoices and returns have already taken off these delivery lines. */
+export type DoLineConsumed = {
+  invoiced: Map<string, number>;
+  returned: Map<string, number>;
+  cancelledInvoiceIds: Map<string, string[]>;
+};
+
+/** Units of each delivery line on a live sales invoice and on a live delivery
+ *  return, and the cancelled invoices it was on. Any read that fails refuses:
+ *  see the header. */
+export async function doLineConsumed(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose scm client, like its callers
+  sb: any,
+  doItemIds: string[],
+): Promise<({ ok: true } & DoLineConsumed) | { ok: false; reason: string }> {
+  const invoicedByDoItem = new Map<string, number>();
+  const cancelledSisByDoItem = new Map<string, string[]>();
+  {
+    const { data: siLines, error: siErr } = await chunkIn<{ do_item_id: string | null; qty: number; sales_invoice_id: string }>(
+      doItemIds, (batch, from, to) => sb
+        .from('sales_invoice_items')
+        .select('do_item_id, qty, sales_invoice_id')
+        .in('do_item_id', batch)
+        .range(from, to));
+    if (siErr) return { ok: false, reason: `sales_invoice_items: ${siErr.message}` };
+    const siRows = siLines;
+    const siIds = [...new Set(siRows.map((l) => l.sales_invoice_id).filter(Boolean))];
+    const activeSiIds = new Set<string>();
+    const cancelledSiIds = new Set<string>();
+    if (siIds.length > 0) {
+      const { data: sis, error: sErr } = await chunkIn<{ id: string; status: string | null }>(siIds, (batch, from, to) =>
+        sb.from('sales_invoices').select('id, status').in('id', batch).range(from, to));
+      if (sErr) return { ok: false, reason: `sales_invoices: ${sErr.message}` };
+      for (const s of sis as Array<{ id: string; status: string | null }>) {
+        if ((s.status ?? '').toUpperCase() !== 'CANCELLED') activeSiIds.add(s.id);
+        else cancelledSiIds.add(s.id);
+      }
+    }
+    for (const l of siRows) {
+      if (l.do_item_id && cancelledSiIds.has(l.sales_invoice_id)) {
+        cancelledSisByDoItem.set(l.do_item_id, [...(cancelledSisByDoItem.get(l.do_item_id) ?? []), l.sales_invoice_id]);
+      }
+      if (!l.do_item_id || !activeSiIds.has(l.sales_invoice_id)) continue;
+      invoicedByDoItem.set(l.do_item_id, (invoicedByDoItem.get(l.do_item_id) ?? 0) + Number(l.qty ?? 0));
+    }
+  }
+
+  const returnedByDoItem = new Map<string, number>();
+  {
+    const { data: drLines, error: drErr } = await chunkIn<{ do_item_id: string | null; qty_returned: number; delivery_return_id: string }>(
+      doItemIds, (batch, from, to) => sb
+        .from('delivery_return_items')
+        .select('do_item_id, qty_returned, delivery_return_id')
+        .in('do_item_id', batch)
+        .range(from, to));
+    if (drErr) return { ok: false, reason: `delivery_return_items: ${drErr.message}` };
+    const drRows = drLines;
+    const drIds = [...new Set(drRows.map((l) => l.delivery_return_id).filter(Boolean))];
+    const activeDrIds = new Set<string>();
+    if (drIds.length > 0) {
+      const { data: drs, error: dErr } = await chunkIn<{ id: string; status: string | null }>(drIds, (batch, from, to) =>
+        sb.from('delivery_returns').select('id, status').in('id', batch).range(from, to));
+      if (dErr) return { ok: false, reason: `delivery_returns: ${dErr.message}` };
+      for (const d of drs as Array<{ id: string; status: string | null }>) {
+        if ((d.status ?? '').toUpperCase() !== 'CANCELLED') activeDrIds.add(d.id);
+      }
+    }
+    for (const l of drRows) {
+      if (!l.do_item_id || !activeDrIds.has(l.delivery_return_id)) continue;
+      returnedByDoItem.set(l.do_item_id, (returnedByDoItem.get(l.do_item_id) ?? 0) + Number(l.qty_returned ?? 0));
+    }
+  }
+
+  return { ok: true, invoiced: invoicedByDoItem, returned: returnedByDoItem, cancelledInvoiceIds: cancelledSisByDoItem };
+}
+
+const chargesNothing = (l: DoRemainingLine): boolean => l.delivered * l.unitPriceSen <= l.discountSen;
+
+/**
+ * The free lines that need no invoice of their own any more (owner 2026-12-21:
+ * one invoice per order, and an issued invoice is not changed). An RM 0 line
+ * delivered for an RM 0 order line is settled once an issued invoice lists that
+ * order line as to follow, or the order's issued invoices charge the whole
+ * order. A draft settles nothing: the gift can still go on it.
+ */
+async function settledGifts(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose scm client, like its callers
+  sb: any,
+  lines: DoRemainingLine[],
+): Promise<{ ok: true; doItemIds: string[] } | { ok: false; reason: string }> {
+  const free = lines.filter((l) => l.soItemId && l.remaining > 0 && chargesNothing(l));
+  if (free.length === 0) return { ok: true, doItemIds: [] };
+  const soLines = await chunkIn<{ id: string; doc_no: string; company_id: number; total_sen: number | null }>(
+    [...new Set(free.map((l) => l.soItemId as string))], (batch, from, to) =>
+      sb.from('mfg_sales_order_items').select('id, doc_no, company_id, total_sen').in('id', batch).range(from, to));
+  if (soLines.error) return { ok: false, reason: `mfg_sales_order_items: ${soLines.error.message}` };
+  const gifts = new Map(soLines.data.filter((l) => Number(l.total_sen ?? 0) <= 0).map((l) => [l.id, l]));
+
+  const settled = new Set<string>();
+  for (const companyId of new Set([...gifts.values()].map((g) => g.company_id))) {
+    const own = [...gifts.values()].filter((g) => g.company_id === companyId);
+    const docNos = [...new Set(own.map((g) => g.doc_no))];
+    // eslint-disable-next-line no-await-in-loop -- one company at a time: a set of deliveries is one company's
+    const [listed, orders, invoices] = await Promise.all([
+      toFollowOnInvoices(sb, companyId, own.map((g) => g.id)),
+      chunkIn<{ doc_no: string; total_revenue_sen: number | null; local_total_sen: number | null }>(docNos, (batch, from, to) =>
+        sb.from('mfg_sales_orders').select('doc_no, total_revenue_sen, local_total_sen')
+          .eq('company_id', companyId).filter('doc_no', 'in', inList(batch)).range(from, to)),
+      chunkIn<{ so_doc_no: string; status: string | null; total_sen: number | null }>(docNos, (batch, from, to) =>
+        sb.from('sales_invoices').select('so_doc_no, status, total_sen')
+          .eq('company_id', companyId).filter('so_doc_no', 'in', inList(batch)).range(from, to)),
+    ]);
+    if (!listed.ok) return listed;
+    if (orders.error) return { ok: false, reason: `mfg_sales_orders: ${orders.error.message}` };
+    if (invoices.error) return { ok: false, reason: `sales_invoices: ${invoices.error.message}` };
+
+    const billedSen = new Map<string, number>();
+    for (const s of invoices.data) {
+      if (absorbsOrderDeposit(s.status)) billedSen.set(s.so_doc_no, (billedSen.get(s.so_doc_no) ?? 0) + Number(s.total_sen ?? 0));
+    }
+    const billedInFull = new Set(orders.data.filter((o) => {
+      const orderSen = soDisplayTotalSen(soPaidInputsOf(o, 0));
+      return orderSen > 0 && (billedSen.get(o.doc_no) ?? 0) >= orderSen;
+    }).map((o) => o.doc_no));
+    for (const g of own) if (listed.qty.has(g.id) || billedInFull.has(g.doc_no)) settled.add(g.id);
+  }
+  return { ok: true, doItemIds: free.filter((l) => settled.has(l.soItemId as string)).map((l) => l.doItemId) };
+}
 
 /**
  * Derive the live Pending (remaining) quantity per DO line for the given DOs.
@@ -215,7 +352,7 @@ export async function doLineRemaining(
   const { data: doLines, error: lineErr } = await chunkIn(activeDoIds, (batch, from, to) => sb
     .from('delivery_order_items')
     .select(
-      'id, delivery_order_id, item_code, item_group, description, description2, uom, qty, ' +
+      'id, delivery_order_id, so_item_id, item_code, item_group, description, description2, uom, qty, ' +
       'unit_price_sen, unit_cost_sen, discount_sen, variants, line_delivery_date, ' +
       'gap_inches, divan_height_inches, divan_price_sen, leg_height_inches, leg_price_sen, ' +
       'custom_specials, line_suffix, special_order_price_sen',
@@ -229,78 +366,22 @@ export async function doLineRemaining(
     id: string; delivery_order_id: string; qty: number;
   }>;
   if (lines.length === 0) return { ok: true, lines: out };
-  const doItemIds = lines.map((l) => l.id);
-
-  const invoicedByDoItem = new Map<string, number>();
-  const cancelledSisByDoItem = new Map<string, string[]>();
-  {
-    const { data: siLines, error: siErr } = await chunkIn<{ do_item_id: string | null; qty: number; sales_invoice_id: string }>(
-      doItemIds, (batch, from, to) => sb
-        .from('sales_invoice_items')
-        .select('do_item_id, qty, sales_invoice_id')
-        .in('do_item_id', batch)
-        .range(from, to));
-    if (siErr) return { ok: false, reason: `sales_invoice_items: ${siErr.message}` };
-    const siRows = siLines;
-    const siIds = [...new Set(siRows.map((l) => l.sales_invoice_id).filter(Boolean))];
-    const activeSiIds = new Set<string>();
-    const cancelledSiIds = new Set<string>();
-    if (siIds.length > 0) {
-      const { data: sis, error: sErr } = await chunkIn<{ id: string; status: string | null }>(siIds, (batch, from, to) =>
-        sb.from('sales_invoices').select('id, status').in('id', batch).range(from, to));
-      if (sErr) return { ok: false, reason: `sales_invoices: ${sErr.message}` };
-      for (const s of sis as Array<{ id: string; status: string | null }>) {
-        if ((s.status ?? '').toUpperCase() !== 'CANCELLED') activeSiIds.add(s.id);
-        else cancelledSiIds.add(s.id);
-      }
-    }
-    for (const l of siRows) {
-      if (l.do_item_id && cancelledSiIds.has(l.sales_invoice_id)) {
-        cancelledSisByDoItem.set(l.do_item_id, [...(cancelledSisByDoItem.get(l.do_item_id) ?? []), l.sales_invoice_id]);
-      }
-      if (!l.do_item_id || !activeSiIds.has(l.sales_invoice_id)) continue;
-      invoicedByDoItem.set(l.do_item_id, (invoicedByDoItem.get(l.do_item_id) ?? 0) + Number(l.qty ?? 0));
-    }
-  }
-
-  const returnedByDoItem = new Map<string, number>();
-  {
-    const { data: drLines, error: drErr } = await chunkIn<{ do_item_id: string | null; qty_returned: number; delivery_return_id: string }>(
-      doItemIds, (batch, from, to) => sb
-        .from('delivery_return_items')
-        .select('do_item_id, qty_returned, delivery_return_id')
-        .in('do_item_id', batch)
-        .range(from, to));
-    if (drErr) return { ok: false, reason: `delivery_return_items: ${drErr.message}` };
-    const drRows = drLines;
-    const drIds = [...new Set(drRows.map((l) => l.delivery_return_id).filter(Boolean))];
-    const activeDrIds = new Set<string>();
-    if (drIds.length > 0) {
-      const { data: drs, error: dErr } = await chunkIn<{ id: string; status: string | null }>(drIds, (batch, from, to) =>
-        sb.from('delivery_returns').select('id, status').in('id', batch).range(from, to));
-      if (dErr) return { ok: false, reason: `delivery_returns: ${dErr.message}` };
-      for (const d of drs as Array<{ id: string; status: string | null }>) {
-        if ((d.status ?? '').toUpperCase() !== 'CANCELLED') activeDrIds.add(d.id);
-      }
-    }
-    for (const l of drRows) {
-      if (!l.do_item_id || !activeDrIds.has(l.delivery_return_id)) continue;
-      returnedByDoItem.set(l.do_item_id, (returnedByDoItem.get(l.do_item_id) ?? 0) + Number(l.qty_returned ?? 0));
-    }
-  }
+  const used = await doLineConsumed(sb, lines.map((l) => l.id));
+  if (!used.ok) return used;
 
   const seqByDo = new Map<string, number>();
   for (const l of lines) {
     const head = headerById.get(l.delivery_order_id);
     if (!head) continue;
     const delivered = Number(l.qty ?? 0);
-    const invoiced = invoicedByDoItem.get(l.id) ?? 0;
-    const returned = returnedByDoItem.get(l.id) ?? 0;
+    const invoiced = used.invoiced.get(l.id) ?? 0;
+    const returned = used.returned.get(l.id) ?? 0;
     const lineSeq = seqByDo.get(l.delivery_order_id) ?? 0;
     seqByDo.set(l.delivery_order_id, lineSeq + 1);
     out.set(l.id, {
       doItemId: l.id,
       deliveryOrderId: l.delivery_order_id,
+      soItemId: (l.so_item_id as string | null) ?? null,
       doNumber: head.do_number,
       debtorCode: head.debtor_code,
       debtorName: head.debtor_name,
@@ -327,8 +408,13 @@ export async function doLineRemaining(
       lineSuffix: (l.lineSuffix ?? l.line_suffix ?? null) as string | null,
       specialOrderPriceSen: Number(l.specialOrderPriceSen ?? l.special_order_price_sen ?? 0),
       lineSeq,
-      cancelledInvoiceIds: cancelledSisByDoItem.get(l.id) ?? [],
+      cancelledInvoiceIds: used.cancelledInvoiceIds.get(l.id) ?? [],
     });
+  }
+  if (basis === 'invoiceable') {
+    const gifts = await settledGifts(sb, [...out.values()]);
+    if (!gifts.ok) return gifts;
+    for (const id of gifts.doItemIds) out.set(id, { ...out.get(id)!, remaining: 0 });
   }
   return { ok: true, lines: out };
 }

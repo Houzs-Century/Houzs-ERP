@@ -94,12 +94,20 @@ export const useIssueMissingDepositInvoices = () => {
   });
 };
 
-/** Invoice the delivered orders the switch found already delivered (docs/bugs/0832). */
+/** Why an order was not invoiced, in words; anything else is shown as the server says it. */
+export const NOT_INVOICED_WHY: Record<string, string> = {
+  delivery_price_differs_from_order: 'its deliveries and the order charge different amounts',
+  left_to_person: 'its amounts differ, or an invoice of it was cancelled',
+  invoice_cancelled: 'its invoice was cancelled',
+  before_books: 'delivered before the books start',
+};
+
+/** Invoice the orders that are delivered and not invoiced yet (docs/bugs/0832); `left` is what one press did not reach. */
 export const useInvoiceDeliveredOrders = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () =>
-      authedFetch<{ ok: boolean; invoiced: string[]; skipped: Array<{ docNo: string; why: string }> }>('/deposit-invoices/invoice-delivered', { method: 'POST', body: '{}' }),
+      authedFetch<{ ok: boolean; invoiced: string[]; skipped: Array<{ docNo: string; why: string }>; left: number }>('/deposit-invoices/invoice-delivered', { method: 'POST', body: '{}' }),
     onSuccess: () => { invalidate(qc); void qc.invalidateQueries({ queryKey: ['sales-invoices'] }); },
   });
 };

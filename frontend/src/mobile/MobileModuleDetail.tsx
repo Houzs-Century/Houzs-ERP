@@ -386,6 +386,7 @@ const DOC_MODULES: Record<string, DocMap> = {
       return {
         name: primary,
         sub: secondary ?? "",
+        remark: it.to_follow ? "To follow" : null,
         qty: it.qty,
         unitSen: it.unit_price_sen,
         amountSen: it.line_total_sen,

@@ -43,6 +43,7 @@ function fakeSb(tables: Record<string, Row[]>, failing: string[] = []) {
     select() { return this; }
     eq(col: string, val: unknown) { this.rows = this.rows.filter((r) => r[col] === val); return this; }
     in(col: string, vals: unknown[]) { this.rows = this.rows.filter((r) => vals.includes(r[col])); return this; }
+    filter(col: string, _op: 'in', list: string) { return this.in(col, list.replace(/^\(|\)$/g, '').split(',').map((v) => v.replace(/^"|"$/g, ''))); }
     not(col: string, op: string, val: unknown) {
       if (op === 'in') {
         const list = String(val).replace(/^\(|\)$/g, '').split(',').map((s) => s.replace(/^"|"$/g, ''));
@@ -107,6 +108,40 @@ describe('doLineRemaining fails CLOSED — no read may report an empty ledger', 
     if (r.ok) return;
     expect(r.reason).toContain('connection terminated');
   });
+});
+
+describe('a free gift is taken off the ledger only when the reads say so', () => {
+  const GIFT = (): Record<string, Row[]> => ({
+    delivery_orders: [{ id: 'do-1', company_id: 1, do_number: 'DO-1', status: 'LOADED' }],
+    delivery_order_items: [{ id: 'dl-1', delivery_order_id: 'do-1', so_item_id: 'so-1', item_code: 'PILLOW', qty: 2, unit_price_sen: 0 }],
+    mfg_sales_order_items: [{ id: 'so-1', doc_no: 'SO-1', company_id: 1, total_sen: 0 }],
+    sales_invoices: [{ id: 'si-1', company_id: 1, status: 'SENT', total_sen: 0 }],
+    sales_invoice_items: [{ id: 'sii-1', company_id: 1, sales_invoice_id: 'si-1', so_item_id: 'so-1', do_item_id: null, qty: 2, to_follow: true }],
+  });
+  const left = async (tables: Record<string, Row[]>, basis: 'invoiceable' | 'delivered' = 'invoiceable') => {
+    const r = await doLineRemaining(fakeSb(tables), ['do-1'], basis);
+    return r.ok ? r.lines.get('dl-1')?.remaining : r.reason;
+  };
+
+  test('its invoice lists it as to follow: 0 to invoice, all of it still returnable', async () => {
+    expect(await left(GIFT())).toBe(0);
+    expect(await left(GIFT(), 'delivered')).toBe(2);
+  });
+
+  test('a draft or cancelled invoice, another company\'s, or a line that costs money settles nothing', async () => {
+    for (const status of ['DRAFT', 'CANCELLED']) expect(await left({ ...GIFT(), sales_invoices: [{ id: 'si-1', company_id: 1, status, total_sen: 0 }] })).toBe(2);
+    expect(await left({ ...GIFT(), sales_invoice_items: [{ ...GIFT().sales_invoice_items![0], company_id: 2 }] })).toBe(2);
+    expect(await left({ ...GIFT(), mfg_sales_order_items: [{ id: 'so-1', doc_no: 'SO-1', company_id: 1, total_sen: 5_000 }] })).toBe(2);
+    expect(await left({ ...GIFT(), delivery_order_items: [{ ...GIFT().delivery_order_items![0], unit_price_sen: 2_500 }] })).toBe(2);
+  });
+
+  for (const table of ['mfg_sales_order_items', 'mfg_sales_orders', 'sales_invoice_items', 'sales_invoices']) {
+    test(`a failed ${table} read refuses`, async () => {
+      const r = await doLineRemaining(fakeSb(GIFT(), [table]), ['do-1'], 'invoiceable');
+      if (r.ok) throw new Error(`read failure produced a ledger; dl-1 remaining = ${r.lines.get('dl-1')?.remaining}`);
+      expect(r.reason).toContain(table);
+    });
+  }
 });
 
 describe('doRemainingByItemId fails CLOSED', () => {

@@ -161,6 +161,7 @@ type SiItem = {
   item_group?: string;
   variants?: Record<string, unknown> | null;
   line_delivery_date?: string | null;
+  to_follow?: boolean;
 };
 
 
@@ -873,9 +874,10 @@ export function SalesInvoiceDetailV2() {
         return (
           <div className="min-w-0">
             <div className="text-[13px] font-semibold text-ink">{primary}</div>
-            {secondary && (
+            {(secondary || l.to_follow) && (
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-ink-muted">
-                <span className="truncate text-ink-secondary">{secondary}</span>
+                {secondary && <span className="truncate text-ink-secondary">{secondary}</span>}
+                {l.to_follow && <Badge tone="warning" size="xs">To follow</Badge>}
               </div>
             )}
           </div>

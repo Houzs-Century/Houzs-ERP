@@ -217,10 +217,22 @@ describe('the backlogs and the steps', () => {
     expect(screen.getByText('2 payments dated from 2026/09/15 still without a deposit invoice.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Issue them now/ }));
     expect(issueMutate).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/3 delivered orders still without a final invoice/)).toBeTruthy();
+    expect(screen.getByText(/3 orders delivered and not invoiced yet/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Invoice them now' }));
     expect(deliveredMutate).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByText('Issue the deposit invoices first')).toBeTruthy());
+  });
+
+  test('Invoice them now does a batch, says how many are left and, in words, why one was skipped', async () => {
+    SETTINGS.data.missingCount = 0;
+    try {
+      deliveredMutate.mockImplementationOnce((_: undefined, o: { onSuccess: (r: unknown) => void }) => o.onSuccess({
+        ok: true, invoiced: ['HC-SI-2612-001'], left: 2, skipped: [{ docNo: 'HC-SO-2612-009', why: 'delivery_price_differs_from_order' }],
+      }));
+      draw();
+      fireEvent.click(screen.getByRole('button', { name: 'Invoice them now' }));
+      await waitFor(() => expect(screen.getByText('Invoiced 1 order · 2 left, press again · 1 skipped (HC-SO-2612-009: its deliveries and the order charge different amounts)')).toBeTruthy());
+    } finally { SETTINGS.data.missingCount = 2; }
   });
 
   test('Post to ledger on an unposted deposit invoice: its own route; the batch posts the ticked one by one', async () => {

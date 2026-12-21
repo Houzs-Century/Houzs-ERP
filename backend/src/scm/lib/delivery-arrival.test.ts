@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLocalDeliveryGeography, isShippedOrderDeliveredNow } from './deliver-due-shipped';
+import { isLocalDeliveryGeography, isShippedOrderDeliveredNow } from './delivery-arrival';
 
 /* The daily local "actually delivered" sweep (owner 2026-10-27). The async sweep
    is thin Supabase glue; its two decisions are pure and pinned here:
