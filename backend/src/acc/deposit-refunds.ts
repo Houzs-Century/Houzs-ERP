@@ -35,6 +35,9 @@
 //     instead of refund_pv_id — and the new order's own deposit invoice is
 //     issued beside it. Un-converting (the converted row deleted) cancels
 //     the notes by contra, the way a cancelled refund voucher does.
+//   • Money that left BEFORE the order's deposit invoices were issued finds
+//     nothing to draw on, so issuing them late takes it back then
+//     (creditMoneyThatLeft; owner 2026-12-21).
 //
 // This file does not import deposit-invoices.ts — that file imports this one
 // for the close-out — so it reads the invoice with its own column list.
@@ -246,6 +249,62 @@ export async function takeFromDepositInvoices(sb: Db, p: TakeInput): Promise<Ref
     left -= part;
   }
   return { ok: true, raised, uncoveredSen: Math.max(0, left) };
+}
+
+/**
+ * For an order whose deposit invoices are issued late — the money came in while
+ * it was a draft, or a hook skipped them: what had already left the order,
+ * moved to another one or refunded, is taken off them as it would have been had
+ * they stood in time. Each move and refund on the order's payment rows draws on
+ * the invoices dated by its own day, its notes on that day too. Whatever a note
+ * already answers for is not taken again.
+ */
+export async function creditMoneyThatLeft(
+  sb: Db, p: { companyId: number; soDocNo: string },
+): Promise<{ ok: true; raised: RaisedRefundNote[] } | { ok: false; reason: string }> {
+  const { data: gone, error } = await sb.from('mfg_sales_order_payments')
+    .select('id, paid_at, amount_sen, converted_to_so_doc_no, mirror_of_payment_id, refund_pv_id, created_by')
+    .eq('company_id', p.companyId).eq('so_doc_no', p.soDocNo).lt('amount_sen', 0)
+    .order('paid_at').order('id');
+  if (error) return { ok: false, reason: `money that left ${p.soDocNo}: ${error.message}` };
+  const raised: RaisedRefundNote[] = [];
+  for (const row of (gone ?? []) as Row[]) {
+    const found = await whoTookTheMoneyOf(sb, p.companyId, row);
+    if (!found.ok) return found;
+    const { taker } = found;
+    if (!taker) continue;
+    const day = String(row.paid_at ?? '').slice(0, 10);
+    const { data: dis, error: diErr } = await sb.from('acc_deposit_invoices')
+      .select(DI_FIELDS).eq('company_id', p.companyId).eq('so_doc_no', p.soDocNo).neq('status', 'CANCELLED').lte('invoice_date', day);
+    if (diErr) return { ok: false, reason: `deposit invoices: ${diErr.message}` };
+    const invoices = (dis ?? []) as DiRow[];
+    const taken = await refundedByInvoice(sb, p.companyId, invoices.map((d) => d.di_number));
+    if (!taken.ok) return taken;
+    const already = [...taken.notes.values()].flat().filter((n) => takerOf(n, taker)).reduce((s, n) => s + n.totalSen, 0);
+    const standing = invoices.filter((d) => !d.credit_note_id)
+      .reduce((s, d) => s + Math.max(0, Number(d.amount_sen) - (taken.sen.get(d.di_number) ?? 0)), 0);
+    const amountSen = Math.min(-Number(row.amount_sen), already + standing);
+    if (amountSen <= already) continue;
+    const r = await takeFromDepositInvoices(sb, {
+      companyId: p.companyId, noteDate: day, soDocNo: p.soDocNo, amountSen, actor: row.created_by == null ? null : String(row.created_by), taker,
+    });
+    if (!r.ok) return r;
+    raised.push(...r.raised);
+  }
+  return { ok: true, raised };
+}
+
+async function whoTookTheMoneyOf(
+  sb: Db, companyId: number, row: Row,
+): Promise<{ ok: true; taker: DepositTaker | null } | { ok: false; reason: string }> {
+  if (row.refund_pv_id != null) {
+    const pvId = String(row.refund_pv_id);
+    const { data, error } = await sb.from('payment_vouchers').select('pv_number').eq('company_id', companyId).eq('id', pvId).maybeSingle();
+    if (error) return { ok: false, reason: `refund voucher: ${error.message}` };
+    return { ok: true, taker: { kind: 'refund', pvId, pvNumber: String((data as { pv_number?: string } | null)?.pv_number ?? '') } };
+  }
+  if (row.mirror_of_payment_id == null) return { ok: true, taker: null };
+  return { ok: true, taker: { kind: 'convert', paymentId: String(row.mirror_of_payment_id), toDocNo: String(row.converted_to_so_doc_no ?? '') } };
 }
 
 /**

@@ -27,6 +27,7 @@ import { absorbsOrderDeposit } from './si-order-deposit';
 import { doLineRemaining, siTransferRefusal } from './do-line-remaining';
 import { createSalesInvoiceFromDoLines } from './si-from-do';
 import { SO_DELIVERED_OR_BEYOND } from '../shared/so-deliverable-states';
+import { soDisplayTotalSen, soPaidInputsOf } from '../shared/so-outstanding';
 import { chunkIn, inList, paginateAll } from './paginate-all';
 import { loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
 import { flowActiveOn, invoiceDayOf } from './delivery-invoice-flow';
@@ -152,8 +153,9 @@ export async function autoFinalInvoiceBestEffort(
   }
 }
 
-/** `invoiceCancelled`: the order had a sales invoice and somebody cancelled it. */
-export type DeliveredUninvoiced = { docNo: string; deliveredOn: string | null; invoiceCancelled: boolean };
+/** `invoiceCancelled`: the order had a sales invoice and somebody cancelled it.
+    `deliveredSen`: what its deliveries charge; `priceDiffers`: the order charges another amount. */
+export type DeliveredUninvoiced = { docNo: string; deliveredOn: string | null; invoiceCancelled: boolean; deliveredSen: number; priceDiffers: boolean };
 
 type DeliveryRow = { so_doc_no: string | null; status: string | null; migrated_no_stock: boolean | null; local_total_sen: number | null } & DeliveryDates;
 
@@ -171,15 +173,16 @@ export async function deliveredUninvoiced(
 ): Promise<{ ok: true; orders: DeliveredUninvoiced[] } | { ok: false; reason: string }> {
   const books = await loadBooksOpening(sb, companyId);
   if (!books.ok) return books;
-  const so = await paginateAll<{ doc_no: string }>((from, to) => sb.from('mfg_sales_orders')
-    .select('doc_no, status')
+  const so = await paginateAll<{ doc_no: string; total_revenue_sen: number | null; local_total_sen: number | null }>((from, to) => sb.from('mfg_sales_orders')
+    .select('doc_no, status, total_revenue_sen, local_total_sen')
     .eq('company_id', companyId)
     .in('status', [...SO_DELIVERED_OR_BEYOND])
     .order('doc_no')
     .range(from, to));
   if (so.error) return { ok: false, reason: `orders: ${so.error.message}` };
   if (so.truncated) return { ok: false, reason: 'orders: more delivered orders than one read can take' };
-  const docNos = (so.data ?? []).map((r) => String(r.doc_no));
+  const orderSen = new Map((so.data ?? []).map((r) => [String(r.doc_no), soDisplayTotalSen(soPaidInputsOf(r, 0))]));
+  const docNos = [...orderSen.keys()];
   if (docNos.length === 0) return { ok: true, orders: [] };
 
   const sis = await chunkIn<{ so_doc_no: string | null; status?: string | null }>(docNos, (part, from, to) =>
@@ -203,16 +206,23 @@ export async function deliveredUninvoiced(
   if (dos.truncated) return { ok: false, reason: 'deliveries: more rows than one read can take' };
   const today = todayMyt();
   const deliveries = new Map<string, Array<{ day: string | null; charged: boolean }>>();
+  const deliveredSen = new Map<string, number>();
   for (const d of dos.data) {
-    if (!d.so_doc_no || d.migrated_no_stock === true || siTransferRefusal(d.status) != null) continue;
-    deliveries.set(String(d.so_doc_no), [...(deliveries.get(String(d.so_doc_no)) ?? []),
-      { day: deliveryBookDay(d, today), charged: Number(d.local_total_sen ?? 0) > 0 }]);
+    if (!d.so_doc_no || siTransferRefusal(d.status) != null) continue;
+    const docNo = String(d.so_doc_no);
+    const sen = Number(d.local_total_sen ?? 0);
+    deliveredSen.set(docNo, (deliveredSen.get(docNo) ?? 0) + sen);
+    if (d.migrated_no_stock === true) continue;
+    deliveries.set(docNo, [...(deliveries.get(docNo) ?? []), { day: deliveryBookDay(d, today), charged: sen > 0 }]);
   }
 
   const booksStart = books.opening?.booksStart ?? null;
   const orders = waiting
     .filter((docNo) => deliveries.has(docNo))
-    .map((docNo) => ({ docNo, deliveredOn: invoiceDayOf(deliveries.get(docNo)!), invoiceCancelled: cancelled.has(docNo) }))
+    .map((docNo) => ({
+      docNo, deliveredOn: invoiceDayOf(deliveries.get(docNo)!), invoiceCancelled: cancelled.has(docNo),
+      deliveredSen: deliveredSen.get(docNo) ?? 0, priceDiffers: deliveredSen.get(docNo) !== orderSen.get(docNo),
+    }))
     .filter((o) => !(booksStart && o.deliveredOn && o.deliveredOn < booksStart))
     .sort((a, b) => (a.deliveredOn ?? '9999').localeCompare(b.deliveredOn ?? '9999') || a.docNo.localeCompare(b.docNo));
   return { ok: true, orders };
@@ -220,21 +230,35 @@ export async function deliveredUninvoiced(
 
 type NotRaised = { docNo: string; why: string };
 
+/** How far one run may go: no new order is started once `stopAt` (epoch ms) has
+    passed, nor once `orders` of them are done; the rest go in the next run. */
+export type RunLimit = { stopAt: number; orders: number };
+
+const REVENUE_BOOKED_OR_NOTHING_TO_BOOK = new Set(['posted', 'already_posted', 'zero_total', 'migrated_source']);
+
 async function invoiceEach(
   sb: Db,
   companyId: number,
   orders: readonly DeliveredUninvoiced[],
   actorId: string | null,
-  stopAt: number,
-): Promise<{ invoiced: string[]; notDue: NotRaised[]; failed: NotRaised[] }> {
-  const out = { invoiced: [] as string[], notDue: [] as NotRaised[], failed: [] as NotRaised[] };
+  limit: RunLimit,
+): Promise<{ raised: number; invoiced: string[]; notDue: NotRaised[]; failed: NotRaised[] }> {
+  const out = { raised: 0, invoiced: [] as string[], notDue: [] as NotRaised[], failed: [] as NotRaised[] };
   for (const o of orders) {
-    if (Date.now() >= stopAt) break;
+    if (Date.now() >= limit.stopAt || out.raised >= limit.orders) break;
+    if (o.priceDiffers) {
+      out.notDue.push({ docNo: o.docNo, why: 'delivery_price_differs_from_order' });
+      continue;
+    }
     // eslint-disable-next-line no-await-in-loop -- one invoice at a time, so the numbers follow the delivery days
     const r = await autoFinalInvoiceForOrder(sb, { docNo: o.docNo, companyId, actorId });
     if (!r.ok) out.failed.push({ docNo: o.docNo, why: `${r.status}: ${r.reason}` });
     else if (r.status !== 'invoiced') out.notDue.push({ docNo: o.docNo, why: r.status });
-    else out.invoiced.push(r.invoiceNumber);
+    else {
+      out.raised += 1;
+      if (REVENUE_BOOKED_OR_NOTHING_TO_BOOK.has(r.revenue)) out.invoiced.push(r.invoiceNumber);
+      else out.failed.push({ docNo: o.docNo, why: `${r.invoiceNumber} is raised but not in the books: ${r.revenue}` });
+    }
   }
   return out;
 }
@@ -242,7 +266,8 @@ async function invoiceEach(
 /** Invoice every delivered, uninvoiced order — each dated the day its goods
     were delivered — oldest delivery first. Each order answers for itself; one
     refusal does not stop the rest. The switch must be on (the per-order gate
-    says so). */
+    says so). An order whose deliveries charge another amount than it does is
+    skipped: a person puts the price right, or bills it by hand. */
 export async function invoiceDeliveredOrders(
   sb: Db,
   companyId: number,
@@ -250,7 +275,7 @@ export async function invoiceDeliveredOrders(
 ): Promise<{ ok: true; invoiced: string[]; skipped: NotRaised[] } | { ok: false; reason: string }> {
   const backlog = await deliveredUninvoiced(sb, companyId);
   if (!backlog.ok) return backlog;
-  const run = await invoiceEach(sb, companyId, backlog.orders, actorId, Infinity);
+  const run = await invoiceEach(sb, companyId, backlog.orders, actorId, { stopAt: Infinity, orders: Infinity });
   return { ok: true, invoiced: run.invoiced, skipped: [...run.failed, ...run.notDue] };
 }
 
@@ -259,14 +284,16 @@ export async function invoiceDeliveredOrders(
  * an order that turned DELIVERED and got no invoice — a run cut off between
  * the two, a refusal since put right, a status set by hand — is invoiced the
  * next morning. An order whose invoice a person cancelled is left to that
- * person, and a company on the delivery-to-invoice flow has its own catch-up
- * (sweepDeliveryInvoices). No new invoice is started once `stopAt` (epoch ms)
- * has passed; the rest go tomorrow.
+ * person, one whose deliveries charge another amount than it does to whoever
+ * puts the price right, and a company on the delivery-to-invoice flow has its
+ * own catch-up (sweepDeliveryInvoices). `limit` holds for the companies together:
+ * its `orders` are the invoices one run raises, the rest go tomorrow.
  */
-export async function sweepDeliveredInvoices(sb: Db, today: string, stopAt: number): Promise<{ companies: number; waiting: number; invoiced: string[]; failed: number }> {
+export async function sweepDeliveredInvoices(sb: Db, today: string, limit: RunLimit): Promise<{ companies: number; waiting: number; invoiced: string[]; failed: number }> {
   const { data, error } = await sb.from('acc_company_settings').select('company_id').eq('deposit_invoice_enabled', true).order('company_id');
   if (error) throw new Error(`settings: ${error.message}`);
   const out = { companies: 0, waiting: 0, invoiced: [] as string[], failed: 0 };
+  let room = limit.orders;
   for (const row of (data ?? []) as Array<{ company_id: number }>) {
     const companyId = Number(row.company_id);
     const flow = await loadDeliveryInvoiceFlow(sb, companyId);
@@ -275,13 +302,14 @@ export async function sweepDeliveredInvoices(sb: Db, today: string, stopAt: numb
     const backlog = await deliveredUninvoiced(sb, companyId);
     if (!backlog.ok) throw new Error(`backlog of company ${companyId}: ${backlog.reason}`);
     const orders = backlog.orders.filter((o) => !o.invoiceCancelled);
-    const run = await invoiceEach(sb, companyId, orders, null, stopAt);
+    const run = await invoiceEach(sb, companyId, orders, null, { stopAt: limit.stopAt, orders: room });
+    room -= run.raised;
     out.companies += 1;
     out.waiting += orders.length;
     out.invoiced.push(...run.invoiced);
     out.failed += run.failed.length;
     // eslint-disable-next-line no-console -- the daily job's log is the trail of what it could not invoice
-    for (const f of run.failed) console.error('[delivered-invoice] not raised for', f.docNo, f.why);
+    for (const f of [...run.failed, ...run.notDue]) console.error('[delivered-invoice] not raised for', f.docNo, f.why);
   }
   return out;
 }

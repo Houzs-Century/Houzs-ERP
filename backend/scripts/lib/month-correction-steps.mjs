@@ -6,9 +6,9 @@
 // Every step has three parts:
 //   read(ctx)          -> { items, left, oneByOne }: what it would do, what it leaves and why, and whether two
 //                         items may not run side by side (a customer's credit is spent on the first invoice that asks)
-//   run(ctx, item)     -> { done } | { left } | { refused }: refused = the app said no and nothing moved;
-//                         a throw = something may stand half done, so the caller stops and the next run finishes it
-//   verify(ctx, done)  -> problems as text, read on the connection given
+//   run(ctx, item)     -> { done } | { left } | { refused }: refused = the app said no; a throw = it broke on the way.
+//                         Runs inside the caller's transaction, on ctx.sb alone: only what is done is kept
+//   verify(ctx, done)  -> problems as text, read on ctx.sql: the item's own transaction, then a fresh connection
 // ctx: { sql, sb, companyId, who, today, books: { booksStart, openingDate, from }, roles }
 
 import { AUTOCOUNT_DEPOSIT_REF, releaseAutoCountDepositFromInvoice } from '../../src/acc/autocount-deposits.ts';
@@ -160,7 +160,7 @@ async function readHalfDone({ sql, companyId, books }) {
 
 async function finishInvoice({ sb }, i) {
   const r = await postSiRevenue(sb, i.siNo);
-  return r.ok ? { done: { siNo: i.siNo, soDocNo: i.soDocNo, day: i.day } } : { refused: `${r.status}${r.reason ? `: ${r.reason}` : ''}` };
+  return r.ok ? { done: { siNo: i.siNo, soDocNo: i.soDocNo, day: i.day, totalSen: i.totalSen } } : { refused: `${r.status}${r.reason ? `: ${r.reason}` : ''}` };
 }
 
 async function readSalesInvoices(ctx) {
@@ -172,11 +172,12 @@ async function readSalesInvoices(ctx) {
   const left = [];
   for (const o of backlog.orders) {
     if (o.invoiceCancelled) left.push({ doc: o.docNo, why: 'a person cancelled its invoice' });
+    else if (o.priceDiffers) left.push({ doc: o.docNo, why: 'its deliveries charge another amount than the order' });
     else if (!o.deliveredOn) left.push({ doc: o.docNo, why: 'its deliveries carry no day' });
     else {
       items.push({
-        kind: 'invoice', key: `invoice|${o.docNo}|${o.deliveredOn}`, doc: o.docNo, lane: o.docNo, month: monthOf(o.deliveredOn),
-        soDocNo: o.docNo, day: o.deliveredOn, text: `${o.docNo}, delivered ${o.deliveredOn}`,
+        kind: 'invoice', key: `invoice|${o.docNo}|${o.deliveredOn}|${o.deliveredSen}`, doc: o.docNo, lane: o.docNo, month: monthOf(o.deliveredOn),
+        soDocNo: o.docNo, day: o.deliveredOn, totalSen: o.deliveredSen, text: `${o.docNo}, delivered ${o.deliveredOn}`,
       });
     }
   }
@@ -188,7 +189,8 @@ async function raiseSalesInvoice(ctx, i) {
   const r = await autoFinalInvoiceForOrder(ctx.sb, { docNo: i.soDocNo, companyId: ctx.companyId, actorId: null });
   if (!r.ok) return { refused: `${r.status}: ${r.body?.message ?? r.reason}` };
   if (r.status !== 'invoiced') return { left: r.status };
-  return { done: { siNo: r.invoiceNumber, soDocNo: i.soDocNo, day: i.day } };
+  if (r.revenue !== 'posted' && !(r.revenue === 'zero_total' && i.totalSen === 0)) return { refused: `its revenue does not post: ${r.revenue}` };
+  return { done: { siNo: r.invoiceNumber, soDocNo: i.soDocNo, day: i.day, totalSen: i.totalSen } };
 }
 
 async function readInvoiceDates(ctx) {
@@ -231,7 +233,7 @@ async function moveInvoice(ctx, i) {
     note: `${AUDIT_TAG}: dated the day the goods it charges for were delivered, not the day a free gift followed, ${WORD}.`,
   });
   must(await postSiRevenue(sb, i.doc), 'not posted on its new day');
-  return { done: { siNo: i.doc, soDocNo: i.soDocNo, day: i.to } };
+  return { done: { siNo: i.doc, soDocNo: i.soDocNo, day: i.to, totalSen: i.totalSen } };
 }
 
 async function verifyInvoices(ctx, done) {

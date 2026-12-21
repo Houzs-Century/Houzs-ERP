@@ -120,7 +120,7 @@ export function invoicesToMove(rows, { today, booksStart }) {
  * The live sales invoices a cut-off run left half done: no standing entry, a
  * deposit invoice of the order still open, or, for one this tool moved, no note
  * for the order's AutoCount deposit. Posting again finishes each.
- *   { invoice_number, so_doc_no, invoice_date, entries, open_deposits, tagged, ac_note_sen, ac_rule_sen }
+ *   { invoice_number, so_doc_no, invoice_date, total_sen, entries, open_deposits, tagged, ac_note_sen, ac_rule_sen }
  */
 export function halfDone(rows) {
   return rows
@@ -128,9 +128,10 @@ export function halfDone(rows) {
       || (r.tagged === true && Number(r.ac_rule_sen) > 0 && Number(r.ac_note_sen) === 0))
     .map((r) => {
       const day = dayOf(r.invoice_date);
+      const totalSen = Number(r.total_sen);
       return {
-        kind: 'post', key: `post|${r.invoice_number}|${day}`, doc: String(r.invoice_number), lane: String(r.so_doc_no),
-        month: monthOf(day), soDocNo: String(r.so_doc_no), siNo: String(r.invoice_number), day,
+        kind: 'post', key: `post|${r.invoice_number}|${day}|${totalSen}`, doc: String(r.invoice_number), lane: String(r.so_doc_no),
+        month: monthOf(day), soDocNo: String(r.so_doc_no), siNo: String(r.invoice_number), day, totalSen,
         text: `${r.invoice_number} (half done by an earlier run)`,
       };
     });
@@ -215,11 +216,11 @@ export function movedMoneyProblems(want, read) {
 }
 
 /**
- * One sales invoice, read back: live, on its order, dated its day; one standing
- * entry on that day for its total; every deposit invoice of the order closed by a
- * posted note of this invoice, dated the later of the two days; and the order's
- * AutoCount deposit (`autoCountSen`) taken back by one posted note. An invoice of
- * RM 0 books nothing and closes nothing.
+ * One sales invoice, read back: live, on its order, dated its day, for the total
+ * the plan read (`totalSen`); one standing entry on that day for it; every deposit
+ * invoice of the order closed by a posted note of this invoice, dated the later of
+ * the two days; and the order's AutoCount deposit (`autoCountSen`) taken back by
+ * one posted note. An invoice of RM 0 books nothing and closes nothing.
  */
 export function invoiceProblems(want, read) {
   const who = `${want.siNo} (${want.soDocNo})`;
@@ -230,6 +231,7 @@ export function invoiceProblems(want, read) {
   if (si.so_doc_no !== want.soDocNo) out.push(`${who}: is on ${si.so_doc_no}`);
   if (dayOf(si.invoice_date) !== want.day) out.push(`${who}: is dated ${dayOf(si.invoice_date)}, not ${want.day}`);
   const total = Number(si.total_sen);
+  if (total !== want.totalSen) out.push(`${who}: is not for the amount the plan read`);
   const live = standing(read.entries, 'SI', want.siNo);
   if (total <= 0) return live.length === 0 ? out : [...out, `${who}: bills nothing but has an entry`];
   if (live.length !== 1) return [...out, `${who}: ${live.length} standing entries, expected one`];

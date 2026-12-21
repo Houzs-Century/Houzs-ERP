@@ -98,13 +98,19 @@ describe('invoice-dates', () => {
 });
 
 describe('an invoice a cut-off run left half done', () => {
-  const si = (extra = {}) => ({ invoice_number: 'SI-1', so_doc_no: 'SO-1', invoice_date: '2026-11-21', entries: 1, open_deposits: 0, tagged: false, ac_note_sen: 0, ac_rule_sen: 0, ...extra });
+  const si = (extra = {}) => ({ invoice_number: 'SI-1', so_doc_no: 'SO-1', invoice_date: '2026-11-21', total_sen: 900_00, entries: 1, open_deposits: 0, tagged: false, ac_note_sen: 0, ac_rule_sen: 0, ...extra });
 
   test('is one with no entry, with a deposit invoice still open, or, once moved by this tool, without its AutoCount note', () => {
     expect(halfDone([si(), si({ ac_rule_sen: 10_00 }), si({ tagged: true, ac_rule_sen: 10_00, ac_note_sen: 10_00 })])).toEqual([]);
     for (const broken of [{ entries: 0 }, { open_deposits: 1 }, { tagged: true, ac_rule_sen: 10_00 }]) {
-      expect(halfDone([si(broken)])).toEqual([expect.objectContaining({ kind: 'post', siNo: 'SI-1', soDocNo: 'SO-1', day: '2026-11-21', month: '2026-11' })]);
+      expect(halfDone([si(broken)])).toEqual([expect.objectContaining({ kind: 'post', siNo: 'SI-1', soDocNo: 'SO-1', day: '2026-11-21', month: '2026-11', totalSen: 900_00 })]);
     }
+  });
+
+  test('its amount is part of the plan: another total is another plan', () => {
+    const idAt = (total_sen) => planId('sales-invoices', 1, halfDone([si({ entries: 0, total_sen })]));
+    expect(idAt(900_00)).toBe(idAt(900_00));
+    expect(idAt(900_00)).not.toBe(idAt(800_00));
   });
 });
 
@@ -192,7 +198,7 @@ describe('read back: money that left an order', () => {
 });
 
 describe('read back: a sales invoice', () => {
-  const want = { siNo: 'SI-1', soDocNo: 'SO-1', day: '2026-11-21', autoCountSen: 200_00 };
+  const want = { siNo: 'SI-1', soDocNo: 'SO-1', day: '2026-11-21', totalSen: 900_00, autoCountSen: 200_00 };
 
   test('right: one entry on its day, the order\'s deposit invoices closed at it, the AutoCount deposit taken back once', () => {
     expect(invoiceProblems(want, papers())).toEqual([]);
@@ -208,8 +214,8 @@ describe('read back: a sales invoice', () => {
 
   test('an invoice of RM 0 books nothing and closes nothing', () => {
     const free = changed((p) => { p.invoices[0].total_sen = 0; p.entries.pop(); });
-    expect(invoiceProblems(want, free)).toEqual([]);
-    expect(invoiceProblems(want, changed((p) => { p.invoices[0].total_sen = 0; })).join('\n')).toContain('bills nothing but has an entry');
+    expect(invoiceProblems({ ...want, totalSen: 0 }, free)).toEqual([]);
+    expect(invoiceProblems({ ...want, totalSen: 0 }, changed((p) => { p.invoices[0].total_sen = 0; })).join('\n')).toContain('bills nothing but has an entry');
   });
 
   test('wrong: missing, cancelled, another day or order, no or two entries, another amount, a deposit left open, an AutoCount deposit left in sales', () => {
@@ -218,6 +224,7 @@ describe('read back: a sales invoice', () => {
       [(p) => { p.invoices[0].status = 'CANCELLED'; }, 'is CANCELLED'],
       [(p) => { p.invoices[0].so_doc_no = 'SO-9'; }, 'is on SO-9'],
       [(p) => { p.invoices[0].invoice_date = '2026-12-10'; }, 'is dated 2026-12-10, not 2026-11-21'],
+      [(p) => { p.invoices[0].total_sen = 850_00; }, 'is not for the amount the plan read'],
       [(p) => { p.entries[3].reversed = true; }, '0 standing entries'],
       [(p) => { p.entries.push({ ...p.entries[3], id: 'e5' }); }, '2 standing entries'],
       [(p) => { p.entries[3].entry_date = '2026-12-10'; }, 'JE-4 is dated 2026-12-10'],

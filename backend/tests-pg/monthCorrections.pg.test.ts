@@ -4,6 +4,9 @@ import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 // @ts-expect-error -- plain .mjs helper, no types
 import { pgrestShim } from '../scripts/lib/pgrest-shim.mjs';
+// @ts-expect-error -- plain .mjs helper, no types
+import { wholeOrNothing } from '../scripts/lib/whole-or-nothing.mjs';
+import { creditMoneyThatLeft } from '../src/acc/deposit-refunds';
 import { createSalesInvoiceFromDoLines } from '../src/scm/lib/si-from-do';
 import { reverseSiRevenue } from '../src/scm/lib/post-si-revenue';
 import { resyncPiAccounting } from '../src/scm/routes/accounting';
@@ -12,7 +15,8 @@ import { applyDocNoCounterMigration, assertDisposableTestDatabase } from './lib/
 /* The corrections the owner asked for on 2026-12-21 (「一起修」), run the way the production runner runs them: the
  * scripts themselves, plan then apply, on a real PostgreSQL holding made-up orders of every kind they correct.
  * Pinned: what each plan lists, what stands in the ledger by month before and after, that a second run finds nothing,
- * that a cut-off run is finished and never doubled, and that company 2 is not touched.
+ * that an item that breaks half way leaves nothing behind, that an invoice without its entry is finished and never
+ * doubled, and that company 2 is not touched.
  * SKIPPED, not failed, without TEST_DATABASE_URL. */
 
 const url = process.env.TEST_DATABASE_URL ?? '';
@@ -49,7 +53,7 @@ const TABLES = `
   CREATE TABLE scm.customer_credits (${ID}, debtor_code text NOT NULL, debtor_name text, entry_date date NOT NULL DEFAULT CURRENT_DATE, amount_sen integer NOT NULL, source_type text NOT NULL,
     source_doc_no text, source_doc_id uuid, notes text, created_at ${NOW}, created_by uuid);
   CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint NOT NULL, status scm.mfg_so_status NOT NULL, debtor_code text, debtor_name text NOT NULL, customer_id uuid,
-    total_revenue_sen ${SEN}, deposit_sen ${SEN}, linked_ac_docno text);
+    total_revenue_sen ${SEN}, local_total_sen ${SEN}, deposit_sen ${SEN}, linked_ac_docno text);
   CREATE TABLE scm.mfg_sales_order_payments (${ID}, so_doc_no text NOT NULL, paid_at date NOT NULL, method text NOT NULL, amount_sen integer NOT NULL, account_sheet text, note text,
     is_deposit boolean NOT NULL DEFAULT false, created_at ${NOW}, created_by uuid, converted_from_so_doc_no text, converted_to_so_doc_no text, mirror_of_payment_id uuid, refund_pv_id uuid);
   CREATE TABLE scm.delivery_orders (${ID}, do_number text NOT NULL, so_doc_no text, debtor_code text, debtor_name text NOT NULL, do_date date NOT NULL, delivered_at timestamptz, customer_delivered_date date,
@@ -97,7 +101,8 @@ const BALANCED = `
     END IF;
     RETURN NEW;
   END $$;
-  CREATE TRIGGER trg_je_balanced BEFORE UPDATE ON scm.journal_entries FOR EACH ROW EXECUTE FUNCTION scm.fn_check_je_balanced();`;
+  CREATE TRIGGER trg_je_balanced BEFORE UPDATE ON scm.journal_entries FOR EACH ROW EXECUTE FUNCTION scm.fn_check_je_balanced();
+  CREATE FUNCTION scm.fn_breaks() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'broken on purpose'; END $$;`;
 
 const ROLE = `
   DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF; END $$;
@@ -113,8 +118,9 @@ const delivery = (n: number, co: number, so: string, day: string, item: string, 
     VALUES ('${uid(n)}', ${co}, 'DO-${n}', '${so}', 'C-1', 'Customer', '${day}', '${day}', 'DELIVERED', ${sen});
   INSERT INTO scm.delivery_order_items (id, company_id, delivery_order_id, item_code, item_group, qty, unit_price_sen, unit_cost_sen, line_no)
     VALUES ('${uid(n + 1)}', ${co}, '${uid(n)}', '${item}', 'sofa', 1, ${sen}, 0, 1);`;
-const order = (so: string, co: number, status: string): string => `
-  INSERT INTO scm.mfg_sales_orders (doc_no, company_id, status, debtor_code, debtor_name, customer_id, linked_ac_docno) VALUES ('${so}', ${co}, '${status}', 'C-1', 'Customer', '${uid(800)}', 'AC-${so}');`;
+const order = (so: string, co: number, status: string, sen: number): string => `
+  INSERT INTO scm.mfg_sales_orders (doc_no, company_id, status, debtor_code, debtor_name, customer_id, total_revenue_sen, local_total_sen, linked_ac_docno)
+    VALUES ('${so}', ${co}, '${status}', 'C-1', 'Customer', '${uid(800)}', ${sen}, ${sen}, 'AC-${so}');`;
 const payment = (n: number, co: number, so: string, method: string, sen: number, day: string, more: Record<string, string> = {}): string => {
   const row = { id: `'${uid(n)}'`, company_id: String(co), so_doc_no: `'${so}'`, method: `'${method}'`, amount_sen: String(sen), paid_at: `'${day}'`, ...more };
   return `INSERT INTO scm.mfg_sales_order_payments (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).join(', ')});`;
@@ -136,16 +142,17 @@ const WORLD = `
   INSERT INTO scm.suppliers VALUES ('${uid(700)}', 1, '400-S001', 'Supplier');
   INSERT INTO scm.mfg_products VALUES (1, 'SOFA-1', 'SOFA');
   INSERT INTO scm.payment_vouchers VALUES ('${PV}', 1, 'HC-PV-1', '2026-11-07');
-  ${order('SO-GIFT', 1, 'DELIVERED')} ${delivery(100, 1, 'SO-GIFT', '2026-11-10', 'SOFA-1', 200_000)} ${delivery(110, 1, 'SO-GIFT', '2026-12-03', 'GIFT-1', 0)}
+  ${order('SO-GIFT', 1, 'DELIVERED', 200_000)} ${delivery(100, 1, 'SO-GIFT', '2026-11-10', 'SOFA-1', 200_000)} ${delivery(110, 1, 'SO-GIFT', '2026-12-03', 'GIFT-1', 0)}
   ${payment(120, 1, 'SO-GIFT', 'cash', 50_000, '2026-11-02')} ${payment(121, 1, 'SO-GIFT', 'imported', 30_000, '2026-08-02')}
-  ${order('SO-LATE', 1, 'DELIVERED')} ${delivery(200, 1, 'SO-LATE', '2026-11-20', 'SOFA-1', 300_000)} ${delivery(210, 1, 'SO-LATE', '2026-12-10', 'GIFT-1', 0)}
+  ${order('SO-LATE', 1, 'DELIVERED', 300_000)} ${delivery(200, 1, 'SO-LATE', '2026-11-20', 'SOFA-1', 300_000)} ${delivery(210, 1, 'SO-LATE', '2026-12-10', 'GIFT-1', 0)}
   ${payment(220, 1, 'SO-LATE', 'cash', 70_000, '2026-11-04')} ${payment(221, 1, 'SO-LATE', 'imported', 20_000, '2026-08-05')}
-  ${order('SO-FROM', 1, 'CONFIRMED')} ${order('SO-TO', 1, 'CONFIRMED')}
+  ${order('SO-FROM', 1, 'CONFIRMED', 100_000)} ${order('SO-TO', 1, 'CONFIRMED', 90_000)}
   ${payment(300, 1, 'SO-FROM', 'cash', 100_000, '2026-11-03')}
   ${payment(301, 1, 'SO-TO', 'converted', 40_000, '2026-11-03', { converted_from_so_doc_no: "'SO-FROM'", created_at: "'2026-11-05T03:00:00Z'" })}
-  ${payment(302, 1, 'SO-FROM', 'converted', -40_000, '2026-11-03', { converted_to_so_doc_no: "'SO-TO'", mirror_of_payment_id: `'${uid(301)}'`, created_at: "'2026-11-05T03:00:00Z'" })}
+  ${payment(302, 1, 'SO-FROM', 'converted', -40_000, '2026-11-05', { converted_to_so_doc_no: "'SO-TO'", mirror_of_payment_id: `'${uid(301)}'`, created_at: "'2026-11-05T03:00:00Z'" })}
   ${payment(303, 1, 'SO-FROM', 'converted', -10_000, '2026-11-07', { refund_pv_id: `'${PV}'` })}
-  ${order('SO-TWO', 2, 'DELIVERED')} ${delivery(400, 2, 'SO-TWO', '2026-11-15', 'SOFA-1', 90_000)} ${payment(420, 2, 'SO-TWO', 'cash', 10_000, '2026-11-01')}
+  ${order('SO-PRICE', 1, 'DELIVERED', 0)} ${delivery(350, 1, 'SO-PRICE', '2026-11-18', 'SOFA-1', 25_000)}
+  ${order('SO-TWO', 2, 'DELIVERED', 90_000)} ${delivery(400, 2, 'SO-TWO', '2026-11-15', 'SOFA-1', 90_000)} ${payment(420, 2, 'SO-TWO', 'cash', 10_000, '2026-11-01')}
   ${bill(500, 'PI-NONE', '2026-11-08', 70_000, null)} ${bill(510, 'PI-MONTH', '2026-12-02', 80_000, 'sofa')} ${bill(520, 'PI-AMOUNT', '2026-11-12', 60_000, 'sofa')} ${bill(530, 'PI-RIGHT', '2026-11-13', 55_000, 'sofa')}`;
 
 const DATE_AS_TEXT = { dateText: { to: 1082, from: [1082], serialize: (x: unknown) => x, parse: (x: unknown) => x } };
@@ -186,6 +193,28 @@ async function months(company: number): Promise<Record<string, Record<string, nu
   return out;
 }
 
+/** How many rows each table holds that a correction writes to. */
+const written = async (): Promise<number[]> => {
+  const [r] = await sql`SELECT (SELECT count(*) FROM scm.sales_invoices)::int AS a, (SELECT count(*) FROM scm.sales_invoice_items)::int AS b, (SELECT count(*) FROM scm.acc_deposit_invoices)::int AS c,
+    (SELECT count(*) FROM scm.acc_credit_notes)::int AS d, (SELECT count(*) FROM scm.journal_entries)::int AS e, (SELECT count(*) FROM scm.journal_entry_lines)::int AS f, (SELECT count(*) FROM scm.entity_audit_log)::int AS g`;
+  return Object.values(r as Record<string, number>);
+};
+
+/** An apply while a write half way through each item fails: it ends in an error, names what broke, and nothing at all is left of it. */
+async function leavesNothing(event: string, on: string, apply: () => Promise<Ran>): Promise<string> {
+  const before = await written();
+  await sql.unsafe(`CREATE TRIGGER breaks BEFORE ${event} ON scm.${on} FOR EACH ROW EXECUTE FUNCTION scm.fn_breaks();`);
+  try {
+    const run = await apply();
+    expect(run, run.out).toMatchObject({ code: 1 });
+    expect(run.out).toContain('Done: 0;');
+    expect(await written()).toEqual(before);
+    return run.out;
+  } finally {
+    await sql.unsafe(`DROP TRIGGER breaks ON scm.${on};`);
+  }
+}
+
 describePg('the corrections of sales and purchases, run by their own scripts', () => {
   beforeAll(async () => {
     assertDisposableTestDatabase(url);
@@ -208,34 +237,57 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
     const env = { COMPANY_ID: '1' };
     const plan = await script('issue-missing-deposit-invoices.mjs', env);
     expect(plan, plan.out).toMatchObject({ code: 0 });
-    const run = await script('issue-missing-deposit-invoices.mjs', { ...env, MODE: 'apply', CONFIRM: 'ISSUE MISSING DEPOSIT INVOICES', PLAN_ID: idOf(plan.out) });
+    const apply = () => script('issue-missing-deposit-invoices.mjs', { ...env, MODE: 'apply', CONFIRM: 'ISSUE MISSING DEPOSIT INVOICES', PLAN_ID: idOf(plan.out) });
+    const broke = lists(await leavesNothing('UPDATE', 'acc_deposit_invoices', apply), 'BROKEN');
+    expect(broke).toHaveLength(3);
+    expect(broke.join('\n')).toContain('broken on purpose');
+    const run = await apply();
     expect(run, run.out).toMatchObject({ code: 0 });
     const di = await sql`SELECT so_doc_no, invoice_date, amount_sen::int AS amount_sen, cost_sen::int AS cost_sen FROM scm.acc_deposit_invoices ORDER BY so_doc_no`;
     expect(di.map((d) => [d.so_doc_no, d.invoice_date, d.amount_sen, d.cost_sen])).toEqual([
       ['SO-FROM', '2026-11-03', 100_000, 34_000], ['SO-GIFT', '2026-11-02', 50_000, 17_000], ['SO-LATE', '2026-11-04', 70_000, 23_800], ['SO-TO', '2026-11-05', 40_000, 13_600],
     ]);
-  }, 60_000);
+  }, 90_000);
 
   test('money that left an order: a note for the move and one for the refund, on their days, and the sale counts once', async () => {
     expect((await months(1))['2026-11']).toMatchObject({ '509-0000': 260_000, '619-0000': -88_400 });
+    const before = await written();
+    let theApps: unknown[] = [];
+    await wholeOrNothing(sql)(async (sb: unknown, tx: Sql) => {
+      expect(await creditMoneyThatLeft(sb, { companyId: 1, soDocNo: 'SO-FROM' })).toMatchObject({ ok: true });
+      theApps = [...await tx`SELECT note_date, total_sen::int AS total_sen, status FROM scm.acc_credit_notes ORDER BY note_date`];
+      return { left: 'only looked at' };
+    });
+    expect(await written()).toEqual(before);
     expect(await corrected('moved-money')).toEqual(['SO-FROM -> SO-TO, dated 2026-11-05', 'SO-FROM -> HC-PV-1, dated 2026-11-07']);
+    const theTools = await sql`SELECT note_date, total_sen::int AS total_sen, status FROM scm.acc_credit_notes ORDER BY note_date`;
+    expect(theApps).toEqual([...theTools]);
+    expect(theApps).toEqual([{ note_date: '2026-11-05', total_sen: 40_000, status: 'POSTED' }, { note_date: '2026-11-07', total_sen: 10_000, status: 'POSTED' }]);
     expect((await months(1))['2026-11']).toMatchObject({ '509-0000': 210_000, '619-0000': -71_400 });
     expect(await sql`SELECT credit_note_id FROM scm.acc_deposit_invoices WHERE so_doc_no = 'SO-FROM'`).toEqual([{ credit_note_id: null }]);
   }, 60_000);
 
-  test('a delivered order gets its invoice on the day of the goods it charges for; one whose invoice a person cancelled does not', async () => {
+  test('a delivered order gets its invoice on the day of the goods it charges for; one a person cancelled, or priced unlike its delivery, does not', async () => {
     await sql.unsafe(`INSERT INTO scm.sales_invoices (company_id, invoice_number, so_doc_no, debtor_name, invoice_date, status, total_sen, created_by)
       VALUES (1, 'HC-SI-OLD', 'SO-LATE', 'Customer', '2026-11-20', 'CANCELLED', 300000, '${SYSTEM}')`);
     const plan = await correct('sales-invoices');
-    expect(lists(plan.out, 'LEFT')).toEqual(['SO-LATE: a person cancelled its invoice']);
+    expect(lists(plan.out, 'LEFT')).toEqual(['SO-PRICE: its deliveries charge another amount than the order', 'SO-LATE: a person cancelled its invoice']);
     const wrong = await correct('sales-invoices', { MODE: 'apply', CONFIRM: PHRASE, PLAN_ID: '0123456789ab' });
     expect(wrong).toMatchObject({ code: 2, out: expect.stringContaining('Nothing was written') });
     expect((await correct('sales-invoices', { SKIP: 'SO-GIFT' })).out).toContain('Nothing to do.');
+    const apply = () => correct('sales-invoices', { MODE: 'apply', CONFIRM: PHRASE, PLAN_ID: idOf(plan.out) });
+    expect(lists(await leavesNothing('INSERT', 'acc_credit_notes', apply), 'BROKEN')).toEqual([expect.stringMatching(/^SO-GIFT: .*broken on purpose/)]);
+    const before = await written();
+    await sql.unsafe("UPDATE scm.accounts SET account_code = 'OFF' WHERE company_id = 1 AND account_code = '410-0080';");
+    const refused = await apply();
+    await sql.unsafe("UPDATE scm.accounts SET account_code = '410-0080' WHERE company_id = 1 AND account_code = 'OFF';");
+    expect(refused, refused.out).toMatchObject({ code: 1, out: expect.stringMatching(/BROKEN SO-GIFT: it reads back wrong/) });
+    expect(await written()).toEqual(before);
     expect(await corrected('sales-invoices')).toEqual(['SO-GIFT, delivered 2026-11-10']);
     const [si] = await sql`SELECT invoice_number, invoice_date, total_sen, status::text AS status, created_by::text AS created_by FROM scm.sales_invoices WHERE so_doc_no = 'SO-GIFT'`;
     expect(si).toMatchObject({ invoice_date: '2026-11-10', total_sen: 200_000, created_by: SYSTEM });
     expect((await months(1))['2026-11']).toMatchObject({ '500-0003': 200_000, '509-0000': 160_000, '511-0000': -30_000, '619-0000': -71_400 + 17_000 + 10_200 });
-  }, 90_000);
+  }, 150_000);
 
   test('an invoice a free gift moved into December goes back to November with its deposits, under the same number', async () => {
     const lines = await sql`SELECT id::text AS id FROM scm.delivery_order_items WHERE delivery_order_id IN (${uid(200)}, ${uid(210)}) ORDER BY id`;
@@ -249,6 +301,9 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
     const before = await months(1);
     expect(before['2026-12']).toMatchObject({ '500-0003': 300_000, '509-0000': -70_000, '511-0000': -20_000 });
 
+    const move = await correct('invoice-dates');
+    await leavesNothing('UPDATE', 'sales_invoices', () => correct('invoice-dates', { MODE: 'apply', CONFIRM: PHRASE, PLAN_ID: idOf(move.out) }));
+    expect(await months(1)).toEqual(before);
     expect(await corrected('invoice-dates')).toEqual([`${no} 2026-12-10 -> 2026-11-20`]);
     const after = await months(1);
     expect(after['2026-12']).toEqual({ '601-0003': -80_000 });
@@ -259,7 +314,7 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
       .toEqual([{ action: 'UPDATE', actor_name_snapshot: 'Claude, for the owner (2026-12-21)', field_changes: [{ field: 'invoiceDate', from: '2026-12-10', to: '2026-11-20' }] }]);
   }, 90_000);
 
-  test('an invoice a cut-off run left without its entry is finished, not raised again', async () => {
+  test('an invoice that stands without its entry is finished, not raised again', async () => {
     const before = await months(1);
     const [{ no }] = await sql`SELECT invoice_number AS no FROM scm.sales_invoices WHERE so_doc_no = 'SO-GIFT'` as unknown as Array<{ no: string }>;
     expect(await reverseSiRevenue(pgrestShim(sql, 'scm'), no)).toMatchObject({ ok: true });

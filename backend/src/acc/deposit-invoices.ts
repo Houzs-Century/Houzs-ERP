@@ -39,7 +39,7 @@ import { docPrefixForCode } from '../scm/lib/companyScope';
 import { absorbsOrderDeposit } from '../scm/lib/si-order-deposit';
 import { mytDateOf, todayMyt } from '../scm/lib/my-time';
 import { CREDIT_NOTE_HEADER, cancelCreditNote, insertCreditNote, postCreditNote } from './credit-notes';
-import { refundedByInvoice } from './deposit-refunds';
+import { creditMoneyThatLeft, refundedByInvoice } from './deposit-refunds';
 import { depositCostPct, depositCostSen } from './deposit-cost';
 import { SO_NOT_AN_ORDER } from '../scm/shared/so-deliverable-states';
 import { fmtSen } from '../scm/shared/format';
@@ -435,9 +435,10 @@ export const depositInvoiceDay = (p: { method: string | null; paid_at: string | 
 /**
  * When a draft becomes an order (or a cancelled one lives again): the money
  * taken on it while it was no order gets the deposit invoices the payment
- * hook held back (`order_not_live`), each dated the day the money came in.
- * Idempotent on the payment, and best-effort like the payment hook: never
- * throws, never blocks the order.
+ * hook held back (`order_not_live`), each dated the day the money came in, and
+ * what had already left it comes off them (creditMoneyThatLeft). Idempotent on
+ * the payment, and best-effort like the payment hook: never throws, never
+ * blocks the order.
  */
 export async function issueDepositInvoicesOnceLive(
   sb: Db,
@@ -458,6 +459,8 @@ export async function issueDepositInvoicesOnceLive(
       // eslint-disable-next-line no-await-in-loop -- one order's few payments, in date order so the numbers follow the money
       await issueDepositInvoiceBestEffort(sb, { ...row, paid_at: depositInvoiceDay(row) }, `${p.soDocNo} now live`);
     }
+    const left = await creditMoneyThatLeft(sb, { companyId: p.companyId, soDocNo: p.soDocNo });
+    if (!left.ok) log(`${p.soDocNo} now live: the money that had left it stays on its deposit invoices —`, left.reason);
   } catch (e) {
     log(`${p.soDocNo} now live: deposit invoices threw:`, e);
   }
@@ -576,8 +579,8 @@ export async function missingDepositInvoices(
 }
 
 /** Issue every missing invoice, in payment-date order so the numbers follow
-    the money. Each payment answers for itself; one refusal does not stop
-    the rest. */
+    the money, then take off them what had already left their orders. Each
+    payment answers for itself; one refusal does not stop the rest. */
 export async function issueMissingDepositInvoices(
   sb: Db,
   companyId: number,
@@ -587,13 +590,21 @@ export async function issueMissingDepositInvoices(
   if (!missing.ok) return missing;
   const issued: string[] = [];
   const skipped: Array<{ paymentId: string; why: string }> = [];
+  const orders = new Set<string>();
   for (const p of missing.payments) {
     const r = await issueDepositInvoice(sb, {
       paymentId: String(p.id), soDocNo: p.so_doc_no, paidAt: p.paid_at, amountSen: Number(p.amount_sen), method: p.method, createdBy: actor,
     }, false);
     if (!r.ok) skipped.push({ paymentId: String(p.id), why: `${r.status}: ${r.reason}` });
     else if (r.status === 'not_due') skipped.push({ paymentId: String(p.id), why: r.why });
-    else issued.push(r.diNumber);
+    else {
+      issued.push(r.diNumber);
+      orders.add(p.so_doc_no);
+    }
+  }
+  for (const soDocNo of orders) {
+    const left = await creditMoneyThatLeft(sb, { companyId, soDocNo });
+    if (!left.ok) skipped.push({ paymentId: soDocNo, why: `the money that had left it stays on its deposit invoices: ${left.reason}` });
   }
   return { ok: true, issued, skipped };
 }

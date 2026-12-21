@@ -25,7 +25,8 @@
 //                      what left it.
 //   sales-invoices     Orders delivered with no sales invoice (the list behind
 //                      "Invoice them now"): the final invoice, dated the day the goods
-//                      it charges for were delivered. One a person cancelled is left.
+//                      it charges for were delivered. Left: one a person cancelled, and
+//                      an order whose deliveries charge another amount than it does.
 //   invoice-dates      Automatic final invoices dated in a later month because a free
 //                      gift followed: entry and deposit notes taken back, the date
 //                      moved, posted again. Same number, same amount.
@@ -40,18 +41,20 @@
 // and why, and the plan's id; it writes nothing. Amounts are never printed.
 // MODE=apply (APPLY=1) with CONFIRM="PUT SALES AND PURCHASES IN THEIR MONTH" and the
 // plan's PLAN_ID: stops, writing nothing, if the selection is no longer the plan's.
-// Then CONCURRENCY at a time (default 5), one order never in two hands,
-// autocommitted statement by statement as the app runs in production. An item the
-// app refuses is named and the rest go on; one that breaks half way, or a shim gap,
-// stops the run. After STOP_AFTER_MIN (default 45) no new item is started.
-// Then everything done is read back on a FRESH connection: each paper on its day,
-// for its amount, on one standing entry of the right accounts, every deposit invoice
-// closed or reduced by posted notes that release its cost; nothing done is still on
-// the step's list; and no entry of the run is left unposted.
+// Then CONCURRENCY at a time (default 5), one order never in two hands, each item in
+// one transaction (lib/whole-or-nothing.mjs), read back before it is kept: each paper
+// on its day, for its amount, on one standing entry of the right accounts, every
+// deposit invoice closed or reduced by posted notes that release its cost. An item
+// the app refuses, or one that breaks on the way or reads back wrong, is named,
+// nothing of it is written, and the rest go on; the third that breaks stops the run.
+// After STOP_AFTER_MIN (default 45) no new item is started.
+// Then everything done is read back again on a FRESH connection; nothing done is
+// still on the step's list; and no entry of the run is left unposted.
 //
 // RE-RUN: harmless. Each step takes what is still wrong, so what is done is not
-// taken again; an invoice a cut-off run left without its entry or notes is taken
-// first and finished, never raised twice.
+// taken again, and an item a cut-off run was on is as it was before. An invoice that
+// stands without its entry or its deposit notes is taken first and finished, never
+// raised twice.
 //
 // Env: STEP, COMPANY_ID (1 = Houzs Century, 2 = 2990), DATABASE_URL, PLAN_ID (apply),
 //      SKIP (document numbers to leave out, separated by commas), MONTHS (YYYY-MM,...),
@@ -65,6 +68,7 @@ import postgres from 'postgres';
 import { pgrestShim } from './lib/pgrest-shim.mjs';
 import { groupBy, planId, shareOf } from './lib/month-corrections.mjs';
 import { STEPS } from './lib/month-correction-steps.mjs';
+import { wholeOrNothing } from './lib/whole-or-nothing.mjs';
 import { loadBooksOpening } from '../src/acc/books-opening.ts';
 import { loadDepositInvoiceSettings } from '../src/acc/deposit-invoices.ts';
 import { resolveRoles } from '../src/acc/rules.ts';
@@ -74,6 +78,7 @@ const MODE = String(process.env.MODE || 'plan').trim().toLowerCase();
 const APPLY = MODE === 'apply' || process.env.APPLY === '1';
 const PHRASE = 'PUT SALES AND PURCHASES IN THEIR MONTH';
 const WHO = 'Claude, for the owner (2026-12-21)';
+const BROKEN_STOPS_AT = 3;
 const COMPANY_ID = Number(process.env.COMPANY_ID);
 const STEP = String(process.env.STEP ?? '').trim();
 const listOf = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -164,22 +169,26 @@ const refused = [];
 const broken = [];
 let timeUp = false;
 const lanes = [...groupBy(take, (i) => i.lane).values()];
+const attempt = wholeOrNothing(sql);
 async function worker() {
   while (lanes.length > 0) {
     for (const item of lanes.shift()) {
       if (Date.now() - t0 > STOP_AFTER_MIN * 60_000) timeUp = true;
-      if (broken.length > 0 || timeUp) return;
-      const sb = pgrestShim(sql, 'scm');
+      if (broken.length >= BROKEN_STOPS_AT || timeUp) return;
       try {
-        const r = await step.run({ ...ctx, sb }, item);
-        if (sb.__gaps.length > 0) throw new Error(`the shim met a method it does not implement: ${sb.__gaps.join(' | ')}`);
+        const r = await attempt(async (sb, tx) => {
+          const out = await step.run({ ...ctx, sql: null, sb }, item);
+          const wrong = out.done ? await step.verify({ ...ctx, sql: tx, sb }, [out.done]) : [];
+          if (wrong.length > 0) throw new Error(`it reads back wrong: ${wrong.join('; ')}`);
+          return out;
+        });
         if (r.done) {
           done.push({ item, read: r.done });
           console.log(`  DONE ${item.text}${item.kind === 'invoice' ? ` -> ${r.done.siNo}` : ''}`);
         } else if (r.refused) refused.push(`${item.doc}: ${r.refused}`);
         else left.push(`${item.doc}: ${r.left}`);
       } catch (e) {
-        broken.push(`${item.doc}: ${[String(e?.message ?? e), ...sb.__gaps].join(' | ')}`);
+        broken.push(`${item.doc}: ${String(e?.message ?? e)}`);
       }
     }
   }
@@ -187,10 +196,11 @@ async function worker() {
 await Promise.all(Array.from({ length: plan.oneByOne ? 1 : CONCURRENCY }, () => worker()));
 await sql.end();
 const untouched = take.length - done.length - left.length - refused.length - broken.length;
-console.log(`\nDone: ${done.length}; no longer due: ${left.length}; refused by the app, nothing written: ${refused.length}; not started: ${untouched}; ${minutes(t0)}.`);
+console.log(`\nDone: ${done.length}; no longer due: ${left.length}; refused by the app: ${refused.length}; broke: ${broken.length}; not started: ${untouched}; ${minutes(t0)}. Nothing is written for any but the done.`);
 for (const l of left) console.log(`  LEFT ${l}`);
 for (const r of refused) console.log(`  REFUSED ${r}`);
 if (timeUp) console.log(`  ${STOP_AFTER_MIN} minutes are up: plan again for the rest.`);
+if (broken.length >= BROKEN_STOPS_AT) console.log(`  STOPPED: ${broken.length} broke on the way.`);
 for (const b of broken) console.log(`  BROKEN ${b}`);
 
 // ── Verify, on a FRESH connection ────────────────────────────────────────────
@@ -201,10 +211,11 @@ try {
   for (let i = 0; i < done.length; i += 100) problems.push(...await step.verify(fresh, done.slice(i, i + 100).map((d) => d.read)));
   const still = new Set((await step.read(fresh)).items.map((i) => i.key));
   for (const d of done) if (still.has(d.item.key)) problems.push(`${d.item.doc}: still on the step's list`);
-  const loose = await check`
+  const loose = done.length === 0 ? [] : await check`
     SELECT je_no, source_type, source_doc_no FROM scm.journal_entries
-     WHERE company_id = ${COMPANY_ID} AND NOT posted AND created_at >= ${started}::timestamptz AND created_at < now() - interval '1 minute'
-       AND source_type IN ('SI', 'SI_REVERSAL', 'CN', 'CN_REVERSAL', 'PI', 'PI_REVERSAL')`;
+     WHERE company_id = ${COMPANY_ID} AND NOT posted AND created_at >= ${started}::timestamptz
+       AND (source_doc_no IN ${check(done.map((d) => d.read.siNo ?? d.read.doc))}
+         OR source_doc_no IN (SELECT note_number FROM scm.acc_credit_notes WHERE company_id = ${COMPANY_ID} AND so_doc_no IN ${check(done.map((d) => d.read.soDocNo ?? d.read.doc))}))`;
   for (const e of loose) problems.push(`${e.je_no} (${e.source_type} ${e.source_doc_no}) was left unposted`);
 } finally {
   await check.end();

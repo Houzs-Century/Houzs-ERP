@@ -7,6 +7,7 @@ import { SCM_SYSTEM_STAFF_ID } from '../src/scm/lib/staffCompanyScope';
 
 const CO = 2;
 const TODAY = '2026-12-21';
+const ALL = { stopAt: Infinity, orders: Infinity };
 const acct = (code: string, name: string, type: string, over: Row = {}): Row => ({ company_id: CO, account_code: code, account_name: name, account_type: type, parent_code: null, is_active: true, special_type: null, ...over });
 
 type Order = { n: number; day: string; state?: string; driver?: 'do' | 'crew' | 'none' };
@@ -43,7 +44,7 @@ const invoices = (sb: ReturnType<typeof world>) => (sb.tables.sales_invoices as 
 describe('the daily delivered sweep', () => {
   test('delivers and invoices what has arrived, oldest delivery first, dated the delivery day and raised by the system', async () => {
     const sb = world([{ n: 1, day: '2026-12-18' }, { n: 2, day: '2026-11-28', driver: 'crew' }, { n: 3, day: '2026-12-10' }]);
-    expect(await deliverDueShippedOrders(sb, TODAY, null, Infinity)).toEqual({ scanned: 3, delivered: 3, skipped: 0 });
+    expect(await deliverDueShippedOrders(sb, TODAY, null, ALL)).toEqual({ scanned: 3, delivered: 3, skipped: 0 });
     expect(Object.values(statuses(sb))).toEqual(['DELIVERED', 'DELIVERED', 'DELIVERED']);
     expect(invoices(sb)).toEqual([
       [no(2), '2026-11-28', 'SENT', SCM_SYSTEM_STAFF_ID],
@@ -57,20 +58,23 @@ describe('the daily delivered sweep', () => {
 
   test('leaves today\'s delivery, one with no driver, and East Malaysia', async () => {
     const sb = world([{ n: 1, day: TODAY }, { n: 2, day: '2026-12-10', driver: 'none' }, { n: 3, day: '2026-12-10', state: 'Sabah' }]);
-    expect(await deliverDueShippedOrders(sb, TODAY, null, Infinity)).toEqual({ scanned: 2, delivered: 0, skipped: 2 });
+    expect(await deliverDueShippedOrders(sb, TODAY, null, ALL)).toEqual({ scanned: 2, delivered: 0, skipped: 2 });
     expect(new Set(Object.values(statuses(sb)))).toEqual(new Set(['SHIPPED']));
     expect(invoices(sb)).toEqual([]);
   });
 
-  test('starts no new order once its time is up', async () => {
-    const sb = world([{ n: 1, day: '2026-12-10' }]);
-    expect(await deliverDueShippedOrders(sb, TODAY, null, Date.now() - 1)).toEqual({ scanned: 1, delivered: 0, skipped: 1 });
-    expect(statuses(sb)).toEqual({ [no(1)]: 'SHIPPED' });
+  test('starts no new order once its time is up, nor past the number it may take: the oldest go first, the rest tomorrow', async () => {
+    const sb = world([{ n: 1, day: '2026-12-10' }, { n: 2, day: '2026-12-08' }, { n: 3, day: '2026-12-12' }]);
+    expect(await deliverDueShippedOrders(sb, TODAY, null, { stopAt: Date.now() - 1, orders: 9 })).toEqual({ scanned: 3, delivered: 0, skipped: 3 });
+    expect(new Set(Object.values(statuses(sb)))).toEqual(new Set(['SHIPPED']));
+    expect(await deliverDueShippedOrders(sb, TODAY, null, { stopAt: Infinity, orders: 2 })).toEqual({ scanned: 3, delivered: 2, skipped: 1 });
+    expect(statuses(sb)).toEqual({ [no(1)]: 'DELIVERED', [no(2)]: 'DELIVERED', [no(3)]: 'SHIPPED' });
+    expect(await deliverDueShippedOrders(sb, TODAY, null, { stopAt: Infinity, orders: 2 })).toEqual({ scanned: 1, delivered: 1, skipped: 0 });
   });
 
   test('a read that fails is a failed run, not a quiet day', async () => {
     const sb = world([{ n: 1, day: '2026-12-10' }], { delivery_orders: ['driver_id'] });
-    await expect(deliverDueShippedOrders(sb, TODAY, null, Infinity)).rejects.toThrow(/deliveries of company 2/);
+    await expect(deliverDueShippedOrders(sb, TODAY, null, ALL)).rejects.toThrow(/deliveries of company 2/);
     expect(statuses(sb)).toEqual({ [no(1)]: 'SHIPPED' });
   });
 });

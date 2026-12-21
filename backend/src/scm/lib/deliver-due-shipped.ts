@@ -29,7 +29,7 @@
 import { DO_NOT_DELIVERED_IN_LIST } from '../shared/do-shipped-states';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
-import { autoFinalInvoiceBestEffort } from './auto-final-invoice';
+import { autoFinalInvoiceBestEffort, type RunLimit } from './auto-final-invoice';
 import { chunkIn, inList, paginateAll } from './paginate-all';
 
 /** The history row's actor when the daily 10:10 job (index.ts, cron 10 2 * * *) delivers an order. */
@@ -105,16 +105,16 @@ async function dueInCompany(
 }
 
 /** Flip every eligible LOCAL SHIPPED order to DELIVERED and raise its final
- *  invoice, oldest delivery first. `today` is YYYY-MM-DD (Malaysia). No new
- *  order is started once `stopAt` (epoch ms) has passed: the run has to end
- *  between two orders, never inside one, and the rest go tomorrow. A failed
- *  read throws, so the run shows as failed instead of as a quiet day. */
+ *  invoice, oldest delivery first. `today` is YYYY-MM-DD (Malaysia). It goes no
+ *  further than `limit`: the run has to end between two orders, never inside
+ *  one, and the rest go tomorrow. A failed read throws, so the run shows as
+ *  failed instead of as a quiet day. */
 export async function deliverDueShippedOrders(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose scm client, like advanceSoGeneration and the other cron helpers
   sb: any,
   today: string,
   actorId: string | null,
-  stopAt: number,
+  limit: RunLimit,
 ): Promise<DeliverDueResult> {
   const { data: soRaw, error: soErr, truncated } = await paginateAll<ShippedOrder>((from, to) => sb
     .from('mfg_sales_orders')
@@ -134,8 +134,8 @@ export async function deliverDueShippedOrders(
   due.sort((a, b) => a.doDate.localeCompare(b.doDate) || a.order.doc_no.localeCompare(b.order.doc_no));
 
   let delivered = 0;
-  for (const { order: so } of due) {
-    if (Date.now() >= stopAt) break;
+  for (const { order: so } of due.slice(0, limit.orders)) {
+    if (Date.now() >= limit.stopAt) break;
     try {
       const gen = await advanceSoGeneration(sb, so.doc_no, { status: 'DELIVERED' }, { status: 'SHIPPED' });
       if (!gen.applied) continue;
