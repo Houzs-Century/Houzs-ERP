@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { batchByMonth, dayOf, depositInvoiceProblems, planId } from '../scripts/lib/deposit-invoice-backlog.mjs';
 
 const pay = (id, so_doc_no, paid_at, amount_sen) => ({ id, so_doc_no, paid_at, amount_sen });
-const ROLES = { AR: '300-0000', DEPOSIT_INCOME: '509-0000' };
+const ROLES = { AR: '300-0000', DEPOSIT_INCOME: '509-0000', DEPOSIT_COST: '619-0000', DEPOSIT_COST_ACCRUAL: '410-0080' };
 
 describe('batchByMonth', () => {
   const payments = [
@@ -57,7 +57,7 @@ describe('depositInvoiceProblems', () => {
     { journal_entry_id: 'e1', account_code: '300-0000', debit_sen: 100_00, credit_sen: 0, party_code: '300-C001' },
     { journal_entry_id: 'e1', account_code: '509-0000', debit_sen: 0, credit_sen: 100_00, party_code: null },
   ];
-  const check = (over = {}) => depositInvoiceProblems({ payment, invoices: [di], entries: [entry], lines, roles: ROLES, ...over });
+  const check = (over = {}) => depositInvoiceProblems({ payment, invoices: [di], entries: [entry], lines, roles: ROLES, pct: null, ...over });
 
   test('the invoice and its entry as they should be: no problem; a cancelled one beside it does not count', () => {
     expect(check()).toEqual([]);
@@ -84,10 +84,24 @@ describe('depositInvoiceProblems', () => {
   });
 
   test('lines that are not Dr AR with the invoice\'s party / Cr deposit income for the amount', () => {
-    const shaped = /not two lines, Dr 300-0000 \(the invoice's party\) \/ Cr 509-0000/;
+    const shaped = /JE-1 is not Dr 300-0000 \(the invoice's party\) \/ Cr 509-0000 for the payment's amount, two lines/;
     expect(check({ lines: [{ ...lines[0], party_code: '300-C002' }, lines[1]] }).join(' ')).toMatch(shaped);
     expect(check({ lines: [lines[0], { ...lines[1], account_code: '500-0000' }] }).join(' ')).toMatch(shaped);
     expect(check({ lines: [...lines, { ...lines[1], credit_sen: 0, debit_sen: 0 }] }).join(' ')).toMatch(shaped);
+  });
+
+  test('where the company books a share of the deposit as cost: two more lines, and the cost on the invoice', () => {
+    const costed = [
+      ...lines,
+      { journal_entry_id: 'e1', account_code: '619-0000', debit_sen: 34_00, credit_sen: 0, party_code: null },
+      { journal_entry_id: 'e1', account_code: '410-0080', debit_sen: 0, credit_sen: 34_00, party_code: null },
+    ];
+    const withCost = { ...di, cost_sen: 34_00 };
+    expect(check({ pct: 34, invoices: [withCost], lines: costed })).toEqual([]);
+    expect(check({ pct: 34, invoices: [withCost] }).join(' ')).toMatch(/and Dr 619-0000 \/ Cr 410-0080 for 34% of it/);
+    expect(check({ pct: 34, lines: costed })).toEqual(['payment p1 (SO-1, 2026-09-05): HC-DI-2609-001 does not record its cost']);
+    expect(check({ pct: null, invoices: [withCost], lines: costed }).join(' ')).toMatch(/does not record its cost.*two lines/);
+    expect(check({ pct: 34, invoices: [withCost], lines: [...costed.slice(0, 3), { ...costed[3], credit_sen: 33_00 }] }).join(' ')).toMatch(/for 34% of it/);
   });
 
   test('a day is only a calendar day', () => {
