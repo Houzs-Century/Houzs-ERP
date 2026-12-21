@@ -10,6 +10,19 @@ const day = (v) => String(v ?? '').slice(0, 10);
 /** A deposit's cost at that share, whole sen — acc/deposit-cost.ts depositCostSen's rounding. */
 export const costOf = (amountSen, pct) => Math.round((Number(amountSen) * pct) / 100);
 
+/**
+ * Whether an entry's lines are a deposit invoice's and nothing else: Dr AR with
+ * the invoice's party and Cr DEPOSIT_INCOME for the deposit and, when it books a
+ * cost, Dr DEPOSIT_COST / Cr DEPOSIT_COST_ACCRUAL for it.
+ */
+export function isDepositEntry(lines, { amount, cost, partyCode, roles }) {
+  const one = (code, dr, cr, party) => lines.filter((l) => l.account_code === code && Number(l.debit_sen) === dr && Number(l.credit_sen) === cr
+    && (party === undefined || (l.party_code ?? null) === party)).length === 1;
+  return lines.length === (cost > 0 ? 4 : 2)
+    && one(roles.AR, amount, 0, partyCode ?? null) && one(roles.DEPOSIT_INCOME, 0, amount)
+    && (cost === 0 || (one(roles.DEPOSIT_COST, cost, 0) && one(roles.DEPOSIT_COST_ACCRUAL, 0, cost)));
+}
+
 /** The plan's id: the share and every invoice to post again, by number, amount and current entry. Order-independent. */
 export function planId(pct, invoices) {
   const lines = invoices.map((d) => `${d.di_number}|${Number(d.amount_sen)}|${d.je_no ?? ''}`).sort();
@@ -44,11 +57,7 @@ export function repostProblems({ di, oldJeNo, entries, lines, roles, pct }) {
     else if (!contra || contra.posted !== true || day(contra.entry_date) !== day(old.entry_date)) out.push(`${who}: the old entry ${oldJeNo} has no posted contra on its own day`);
   }
   const ls = lines.filter((l) => String(l.journal_entry_id) === String(e.id));
-  const one = (code, dr, cr, party) => ls.filter((l) => l.account_code === code && Number(l.debit_sen) === dr && Number(l.credit_sen) === cr
-    && (party === undefined || (l.party_code ?? null) === party)).length === 1;
-  const shaped = ls.length === 4
-    && one(roles.AR, amount, 0, di.party_code ?? null) && one(roles.DEPOSIT_INCOME, 0, amount)
-    && one(roles.DEPOSIT_COST, cost, 0) && one(roles.DEPOSIT_COST_ACCRUAL, 0, cost);
+  const shaped = isDepositEntry(ls, { amount, cost, partyCode: di.party_code ?? null, roles });
   if (!shaped) out.push(`${who}: ${e.je_no} is not Dr ${roles.AR} (the invoice's party) / Cr ${roles.DEPOSIT_INCOME} for the deposit and Dr ${roles.DEPOSIT_COST} / Cr ${roles.DEPOSIT_COST_ACCRUAL} for ${pct}% of it`);
   return out;
 }

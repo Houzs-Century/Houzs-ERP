@@ -14,11 +14,16 @@
 // without its journal — over DATABASE_URL through lib/pgrest-shim.mjs, so no
 // invoice and no entry is hand-made.
 //
+// It ran for the payments taken while an order was still a draft too: the
+// invoice was held back until the order went live and nothing raised it then
+// (owner 2026-12-21: 「一起修」).
+//
 // WHICH PAYMENTS. missingDepositInvoices, as the page counts them: the
 // company's payments dated on or after the switch's start day, not imported,
 // above nought, with no standing deposit invoice, on a live order (not DRAFT or
-// CANCELLED) with no live sales invoice. The switch must be on (Finance › Setup
-// › Deposit invoices), or nothing is read.
+// CANCELLED) with no live sales invoice. Money moved over from another order
+// counts on the day of the move. The switch must be on (Finance › Setup ›
+// Deposit invoices), or nothing is read.
 //
 // HOW.
 // MODE=plan (the default) reads and prints, month by month, how many this run
@@ -36,8 +41,10 @@
 // Then every payment issued, and every invoice posted, is read back on a FRESH
 // connection: one live deposit invoice on the payment and its order, for its
 // amount, dated its day and numbered in its month, with a journal that is
-// posted and standing, source DI / the invoice's number, dated the invoice day,
-// two lines: Dr AR with the invoice's party, Cr DEPOSIT_INCOME, for the amount.
+// posted and standing, source DI / the invoice's number, dated the invoice day:
+// Dr AR with the invoice's party / Cr DEPOSIT_INCOME for the amount and, where
+// the company books a share of its deposits as cost (acc_company_settings.
+// deposit_cost_pct), Dr DEPOSIT_COST / Cr DEPOSIT_COST_ACCRUAL for it.
 //
 // RE-RUN: harmless. A payment with a standing deposit invoice is not selected
 // again; an invoice an earlier run left without its journal is posted, never
@@ -52,6 +59,7 @@ import './lib/public-log-guard.mjs';
 import postgres from 'postgres';
 import { pgrestShim } from './lib/pgrest-shim.mjs';
 import { batchByMonth, depositInvoiceProblems, planId } from './lib/deposit-invoice-backlog.mjs';
+import { depositCostPct } from '../src/acc/deposit-cost.ts';
 import { issueDepositInvoice, loadDepositInvoiceSettings, missingDepositInvoices, postDepositInvoice } from '../src/acc/deposit-invoices.ts';
 import { DEFAULT_ROLE_CODES } from '../src/acc/rules.ts';
 
@@ -59,7 +67,7 @@ const MODE = String(process.env.MODE || 'plan').trim().toLowerCase();
 const APPLY = MODE === 'apply' || process.env.APPLY === '1';
 const PHRASE = 'ISSUE MISSING DEPOSIT INVOICES';
 const COMPANY_ID = Number(process.env.COMPANY_ID);
-const WHO = 'Claude, for the owner (2026-11-26)';
+const WHO = 'Claude, for the owner (2026-12-21)';
 
 const stop = (msg, code = 1) => { console.error(msg); process.exit(code); };
 if (!Number.isInteger(COMPANY_ID) || COMPANY_ID <= 0) stop('COMPANY_ID is required (1 = Houzs Century).', 2);
@@ -81,15 +89,15 @@ const MAX_PER_MONTH = capText === '' ? null : Number(capText);
 const DATE_AS_TEXT = { dateText: { to: 1082, from: [1082], serialize: (x) => x, parse: (x) => x } };
 const secs = (t0) => `${Math.round((Date.now() - t0) / 1000)}s`;
 
-/** The two codes a deposit invoice books to (roles, else the defaults); each must be a live account of the company. */
-async function roleCodes(db) {
-  const wanted = ['AR', 'DEPOSIT_INCOME'];
+/** The codes a deposit invoice books to (roles, else the defaults), the cost's two only where the company books one; each must be a live account of the company. */
+async function roleCodes(db, withCost) {
+  const wanted = ['AR', 'DEPOSIT_INCOME', ...(withCost ? ['DEPOSIT_COST', 'DEPOSIT_COST_ACCRUAL'] : [])];
   const rows = await db`SELECT role, account_code FROM scm.acc_account_roles WHERE company_id = ${COMPANY_ID} AND role = ANY(${wanted}::text[])`;
   const by = new Map(rows.map((r) => [r.role, r.account_code]));
-  const roles = { AR: by.get('AR') ?? DEFAULT_ROLE_CODES.AR, DEPOSIT_INCOME: by.get('DEPOSIT_INCOME') ?? DEFAULT_ROLE_CODES.DEPOSIT_INCOME };
+  const roles = Object.fromEntries(wanted.map((k) => [k, by.get(k) ?? DEFAULT_ROLE_CODES[k]]));
   const chart = await db`SELECT account_code FROM scm.accounts WHERE company_id = ${COMPANY_ID} AND is_active AND account_code = ANY(${Object.values(roles)}::text[])`;
   const live = new Set(chart.map((r) => r.account_code));
-  const missing = Object.values(roles).filter((c) => !live.has(c));
+  const missing = [...new Set(Object.values(roles))].filter((c) => !live.has(c));
   if (missing.length > 0) throw new Error(`company ${COMPANY_ID} has no live account ${missing.join(', ')} — nothing to book the invoices on.`);
   return roles;
 }
@@ -97,7 +105,7 @@ async function roleCodes(db) {
 // ── Plan ─────────────────────────────────────────────────────────────────────
 const sql = postgres(process.env.DATABASE_URL, { max: 10, prepare: false, types: DATE_AS_TEXT });
 const planSb = pgrestShim(sql, 'scm');
-let settings, payments, unposted, roles;
+let settings, payments, unposted, roles, pct;
 try {
   const st = await loadDepositInvoiceSettings(planSb, COMPANY_ID);
   if (!st.ok) throw new Error(`settings: ${st.reason}`);
@@ -111,7 +119,10 @@ try {
       FROM scm.acc_deposit_invoices
      WHERE company_id = ${COMPANY_ID} AND status = 'ISSUED' AND je_no IS NULL
      ORDER BY invoice_date, di_number`;
-  roles = await roleCodes(sql);
+  const cost = await depositCostPct(planSb, COMPANY_ID);
+  if (!cost.ok) throw new Error(`deposit cost: ${cost.reason}`);
+  pct = cost.pct;
+  roles = await roleCodes(sql, pct != null);
   if (planSb.__gaps.length > 0) throw new Error(`the shim met a method it does not implement: ${planSb.__gaps.join(' | ')}`);
 } catch (e) {
   await sql.end();
@@ -128,7 +139,8 @@ for (const [month, list] of batches) {
   console.log(`  payments of ${month}: ${list.length} to issue this run${left > 0 ? `, ${left} left for the next run` : ''}`);
 }
 if (unposted.length > 0) console.log(`  issued with no journal yet, to post: ${unposted.length} (${unposted.map((d) => d.di_number).join(', ')})`);
-console.log(`Books to Dr ${roles.AR} (the customer) / Cr ${roles.DEPOSIT_INCOME}. PLAN_ID ${id}`);
+const books = `Dr ${roles.AR} (the customer) / Cr ${roles.DEPOSIT_INCOME}${pct == null ? '' : ` and Dr ${roles.DEPOSIT_COST} / Cr ${roles.DEPOSIT_COST_ACCRUAL} for ${pct}% of it`}`;
+console.log(`Books to ${books}. PLAN_ID ${id}`);
 
 if (count === 0 && unposted.length === 0) {
   await sql.end();
@@ -205,7 +217,7 @@ try {
     const part = checks.slice(i, i + 500);
     const ids = part.map((c) => String(c.payment.id));
     const invoices = await check`
-      SELECT id, payment_id, payment_source, so_doc_no, amount_sen, invoice_date, di_number, status, je_no, party_code
+      SELECT id, payment_id, payment_source, so_doc_no, amount_sen, cost_sen, invoice_date, di_number, status, je_no, party_code
         FROM scm.acc_deposit_invoices
        WHERE company_id = ${COMPANY_ID} AND payment_source = 'SOPAY' AND payment_id::text IN ${check(ids)}`;
     const jeNos = [...new Set(invoices.map((d) => d.je_no).filter(Boolean))];
@@ -217,13 +229,13 @@ try {
       SELECT l.journal_entry_id::text AS journal_entry_id, l.account_code, l.debit_sen, l.credit_sen, l.party_code
         FROM scm.journal_entry_lines l JOIN scm.journal_entries j ON j.id = l.journal_entry_id
        WHERE j.company_id = ${COMPANY_ID} AND j.je_no IN ${check(jeNos)}`;
-    for (const c of part) problems.push(...depositInvoiceProblems({ payment: c.payment, invoices, entries, lines, roles }));
+    for (const c of part) problems.push(...depositInvoiceProblems({ payment: c.payment, invoices, entries, lines, roles, pct }));
   }
 } finally {
   await check.end();
 }
 if (problems.length > 0) stop(`VERIFY FAILED after the run:\n  ${problems.join('\n  ')}`);
-console.log(`Verified on a fresh connection: ${checks.length} deposit invoice(s), each the one live invoice on its payment, posted Dr ${roles.AR} (the customer) / Cr ${roles.DEPOSIT_INCOME} on the payment's day.`);
+console.log(`Verified on a fresh connection: ${checks.length} deposit invoice(s), each the one live invoice on its payment, posted ${books} on the payment's day.`);
 const left = [...all.values()].reduce((s, l) => s + l.length, 0) - count;
 if (left > 0) console.log(`${left} payment(s) left for the next run: plan again with the same MAX_PER_MONTH.`);
 if (failed.length > 0) process.exit(1);
