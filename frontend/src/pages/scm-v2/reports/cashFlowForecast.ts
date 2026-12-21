@@ -147,7 +147,7 @@ export function forecastNote(forecast: CashFlowForecast, byParty: boolean): stri
     ...(byParty ? ["By debtor / creditor: an order's balance is on its customer's row, a bill and a supplier's part of a purchase on the supplier's; the forecast sales are one row, and what names no supplier stays on its account."] : []),
     ...(forecast.docs ? docsNote(forecast.docs, byParty) : []),
     `P&L forecast: the Forecast P&L as cash. Sales come in as the customers paid from ${monthName(forecast.measured.from)} to ${monthName(forecast.measured.to)}: ${mix}.`,
-    'A purchase line split by supplier is paid after each supplier’s payment term; Other, and a supplier without a term, a month later; a purchase line keyed whole by its recent suppliers’ terms.',
+    'Each supplier’s part of a purchase line is paid after its payment term; Other, a supplier without a term and a line no supplier billed lately, a month later.',
     'Salaries are paid the month after; every other line in its month. Capex & financing keyed on this page is in its month, on its own account.',
     ...(forecast.books ? booksNote(forecast.books, forecast.measured, byParty) : []),
     'A month after this one shows the forecasts alone; its Balance b/f runs on from the month before.',
