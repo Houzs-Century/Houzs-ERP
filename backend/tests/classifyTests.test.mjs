@@ -229,6 +229,9 @@ const MUST_GATE_MERGE = [
      column name. Both drifted (2026-08-18 and 0291), every shipped-DO edit then
      minted a lot with no PO, and no deploy check notices: the call just fails. */
   "tests/doResyncReturnContract.test.ts",
+  /* HC-0305: a Finance page set to None must be refused for a full-cohort
+     position, while a View cell elsewhere keeps today's write. */
+  "tests/fullCohortFinanceMatrix.test.ts",
   "tests/sofaAccessoryIngress.test.ts",
   "tests/sofaQuickPickLayouts.test.ts",
   "src/scm/lib/sofa-accessory-order.test.ts",

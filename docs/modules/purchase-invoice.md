@@ -17,7 +17,7 @@ The AP (accounts payable) document billing a supplier for goods received — con
 ## Permissions
 
 - `scm.procurement.pi`, `edit` or better — required to create or post a PI, add a line, or reach the mobile create / add-line surfaces (`canOperatePurchaseInvoices`).
-- Opening the AP Payment button needs `scm.access` (which `*` satisfies) or the `scm.finance.accounting` page grant — a purchasing clerk holding only `scm.procurement.pi` does not see the button.
+- Record payment (`canOpenApPayment`) works for `*` or a god position, otherwise needs `scm.payment_voucher.create`, a position that may move money (`scm.money.move`), and, once Finance follows the role's matrix, `scm.finance.accounting` at edit or full (without that matrix: `scm.access` or a non-none Accounting grant). Anyone else sees it greyed out with "No permission" on hover.
 
 ## Rules that must not break
 

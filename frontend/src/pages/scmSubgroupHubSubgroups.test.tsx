@@ -28,15 +28,21 @@ async function renderFinanceHub() {
 }
 
 describe("ScmSubgroupHub — pages inside a sub-group count", () => {
-  it("shows a Money-in-only clerk the Money in pages, not the no-access message", async () => {
-    access = { "scm.finance": "partial", "scm.finance.money_in": "full" };
+  it("shows an Accounting reader the Money in pages, not the empty message", async () => {
+    access = { "scm.finance": "partial", "scm.finance.accounting": "view" };
     await renderFinanceHub();
-    expect(screen.queryByText(/don't have access/i)).toBeNull();
+    expect(screen.queryByText("No Finance pages")).toBeNull();
     expect(screen.getByText("Receipts")).toBeTruthy();
     expect(screen.getByText("Invoices")).toBeTruthy();
     expect(screen.getByText("Debtor maintenance")).toBeTruthy();
-    expect(screen.queryByText("Payment vouchers")).toBeNull();
-    expect(screen.queryByText("Daily Bank")).toBeNull();
+    expect(screen.queryByText("Outstanding")).toBeNull();
+  });
+
+  it("offers a Money-in-only grant nothing: every Money in route checks Accounting (HC-0305)", async () => {
+    access = { "scm.finance": "partial", "scm.finance.money_in": "full" };
+    await renderFinanceHub();
+    expect(screen.getByText("No Finance pages")).toBeTruthy();
+    expect(screen.queryByText("Receipts")).toBeNull();
   });
 
   it("shows only Outstanding pages to an Outstanding-only grant", async () => {
@@ -50,6 +56,6 @@ describe("ScmSubgroupHub — pages inside a sub-group count", () => {
   it("still says no access when no Finance page is open to the reader", async () => {
     access = { "scm.sales": "full" };
     await renderFinanceHub();
-    expect(screen.getByText(/don't have access to any finance modules/i)).toBeTruthy();
+    expect(screen.getByText("No Finance pages")).toBeTruthy();
   });
 });
