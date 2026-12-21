@@ -1,6 +1,13 @@
 import { DELIVERY_DATE_JUMP_DAYS, stockClaimKey, type StockClaimOrder } from '../shared';
 
-const NOT_YET_CONTACTED = new Set(['To Send Delivery Date', 'Not Sent (D)', 'Not Sent (A)', 'Invalid Data']);
+/** Delivery Statuses that still mean "the customer has not been messaged". */
+export const NOT_YET_CONTACTED_STATUSES = ['To Send Delivery Date', 'Not Sent (D)', 'Not Sent (A)', 'Invalid Data'] as const;
+const NOT_YET_CONTACTED = new Set<string>(NOT_YET_CONTACTED_STATUSES);
+
+function statusSaysContacted(deliveryMessageStatus: string | null): boolean {
+  const s = (deliveryMessageStatus ?? '').trim();
+  return s !== '' && !NOT_YET_CONTACTED.has(s);
+}
 
 function dayOf(v: string | Date | null | undefined): string | null {
   if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -18,8 +25,14 @@ function minusDays(day: string, n: number): string {
  *  2026-12-17); an order with no resolved company is never held. */
 export function customerMessaged(companyId: number | null, deliveryMessageStatus: string | null): boolean {
   if (companyId == null) return false;
-  const s = (deliveryMessageStatus ?? '').trim();
-  return s !== '' && !NOT_YET_CONTACTED.has(s);
+  return statusSaysContacted(deliveryMessageStatus);
+}
+
+/** Owner 2026-12-15 (HC-0295): an order is locked in Pending Schedule only once
+ *  its customer was contacted: the Delivery Status list `customerMessaged`
+ *  uses, or a confirmed (amended) delivery date. Every company. */
+export function contactedForPendingSchedule(deliveryMessageStatus: string | null, amendedDeliveryDate: string | null): boolean {
+  return statusSaysContacted(deliveryMessageStatus) || (amendedDeliveryDate ?? '').trim() !== '';
 }
 
 /** The date an order queues by: its Delivery Date, else its Sales Exemption
