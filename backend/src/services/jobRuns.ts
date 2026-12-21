@@ -2,7 +2,7 @@ import { eq, lt, sql } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb, type DB } from "../db/client";
 import { job_runs } from "../db/schema";
-import { withEgressCaller } from "../lib/rest-egress";
+import { withEgressCaller } from "egress-tracking";
 
 /**
  * One tracker per scheduled() invocation. `track(name, run)` records the run in

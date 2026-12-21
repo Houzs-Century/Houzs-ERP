@@ -82,6 +82,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.108.2",
     "drizzle-orm": "^0.45.2",
+    "egress-tracking": "github:Houzs-IT/egress-tracking#v0.1.2",
     "hono": "^4.12.31",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
