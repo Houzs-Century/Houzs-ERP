@@ -36,6 +36,7 @@ const SERVICE_USER: AuthUser = {
   brand_scope: null,
   page_access: fullAccessMap(),
   scm_l2_configured: false,
+  scm_finance_configured: false,
 };
 
 declare module "hono" {

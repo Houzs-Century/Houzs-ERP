@@ -28,7 +28,7 @@ const at = (href: string) => {
 };
 
 describe("the sidebar's one Reports entry", () => {
-  it("is a collapsed group whose members are the catalog's reports, each with its old entry's gate", () => {
+  it("is a collapsed group whose members are the catalog's reports, each gated by its route's area (HC-0305)", () => {
     const raw = NAV_TABS.find((t) => t.groupId === "scm-finance")?.children?.find((g) => g.groupId === "scm-finance-reports");
     expect(raw).toMatchObject({ label: "Reports", collapsed: true, alsoActive: "/scm/accounting?in=reports" });
     expect(raw?.to, "a collapsed entry has no address of its own").toBeUndefined();
@@ -37,34 +37,33 @@ describe("the sidebar's one Reports entry", () => {
       REPORT_CATALOG.filter((r) => !r.inReports).map((r) => r.navTo).sort(),
     );
     const byTo = (to: string) => REPORT_NAV_MEMBERS.find((m) => m.to === to);
-    expect(byTo("/scm/accounting?tab=departments")).toMatchObject({ anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.reports"] });
-    expect(byTo("/scm/accounting?tab=corrections")).toMatchObject({ anyAccess: ["scm.finance.reports"] });
+    expect(byTo("/scm/accounting?tab=departments")).toMatchObject({ anyPerm: ["*", "scm.access"], anyAccess: ["scm.finance.accounting"] });
+    expect(byTo("/scm/accounting?tab=corrections")).toMatchObject({ anyAccess: ["scm.finance.accounting"] });
     expect(byTo("/reports/fair-report")).toMatchObject({
       requireFairReport: true, anyPerm: ["*", "scm.access"],
       anyAccess: ["scm.finance", "scm.finance.reports", "scm.finance.outstanding", "projects.finances"],
     });
     for (const to of ["/scm/forecast", "/scm/finance-dashboard"]) {
-      expect(byTo(to)).toMatchObject({ anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.forecast"] });
+      expect(byTo(to)).toMatchObject({ anyPerm: ["*", "scm.access", "scm.payment_voucher.post"], anyAccess: ["scm.finance.accounting"] });
     }
   });
 
-  it("shows for a reader who may open any member, with only those members; not for a reader who may open none", () => {
-    const planner = reportsOf(reader({ "scm.finance": "view", "scm.finance.forecast": "view" }));
-    expect(planner?.children?.map((m) => m.to)).toEqual(["/scm/forecast", "/scm/finance-dashboard"]);
-    const reports = reportsOf(reader({ "scm.finance": "view", "scm.finance.reports": "view" }));
-    expect(reports?.children?.map((m) => m.to)).toContain("/scm/accounting?tab=departments");
-    expect(reports?.children?.map((m) => m.to)).not.toContain("/scm/forecast");
-    expect(reports?.children?.map((m) => m.to)).not.toContain("/reports/fair-report");
+  it("shows for a reader the Accounting routes let in; not for one holding only the Reports or Forecast key", () => {
+    const accounting = reportsOf(reader({ "scm.finance": "view", "scm.finance.accounting": "view" }));
+    expect(accounting?.children?.map((m) => m.to)).toContain("/scm/accounting?tab=departments");
+    expect(accounting?.children?.map((m) => m.to)).toContain("/scm/forecast");
+    expect(accounting?.children?.map((m) => m.to)).not.toContain("/reports/fair-report");
+    expect(reportsOf(reader({ "scm.finance": "view", "scm.finance.forecast": "view" })), "the route refuses them").toBeUndefined();
+    expect(reportsOf(reader({ "scm.finance": "view", "scm.finance.reports": "view" })), "the route refuses them").toBeUndefined();
     const booksOnly = reader({ "scm.finance": "view", "scm.finance.books": "view" });
-    expect(finance(booksOnly)?.children?.some((g) => g.label === "Books")).toBe(true);
-    expect(reportsOf(booksOnly), "no member passes, no entry").toBeUndefined();
+    expect(finance(booksOnly)?.children?.some((g) => g.label === "Books") ?? false).toBe(false);
   });
 
   it("opens the report opened last while the reader may open it, else the first they may open", () => {
-    const members = reportsOf(reader({ "scm.finance": "view", "scm.finance.reports": "view" }))?.children ?? [];
+    const members = reportsOf(reader({ "scm.finance": "view", "scm.finance.accounting": "view" }))?.children ?? [];
     expect(collapsedEntryTo(members, null)).toBe("/scm/accounting?tab=departments");
     expect(collapsedEntryTo(members, "/scm/accounting?tab=ar")).toBe("/scm/accounting?tab=ar");
-    expect(collapsedEntryTo(members, "/scm/forecast"), "not one this reader may open").toBe("/scm/accounting?tab=departments");
+    expect(collapsedEntryTo(members, "/reports/fair-report"), "not one this reader may open").toBe("/scm/accounting?tab=departments");
     expect(collapsedEntryTo([], "/scm/accounting?tab=ar")).toBeUndefined();
   });
 

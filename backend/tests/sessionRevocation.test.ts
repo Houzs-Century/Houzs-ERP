@@ -274,4 +274,22 @@ describe("authoritative session revocation with a warm hydration cache", () => {
       AUTHZ_ENVELOPE_VERSION,
     );
   });
+
+  test("HC-0305: a version-10 envelope cached before scm_finance_configured existed is rebuilt with it", async () => {
+    const before = await warmHydratedCache();
+    const cachedRaw = await env.SESSION_CACHE.get(await sessionKey());
+    expect(cachedRaw).not.toBeNull();
+    const cached = JSON.parse(cachedRaw!) as Partial<AuthUser>;
+    const fp = JSON.parse(before.authz_fingerprint!) as { version: number };
+    fp.version = 10;
+    cached.authz_fingerprint = JSON.stringify(fp);
+    delete cached.scm_finance_configured;
+    await env.SESSION_CACHE.put(await sessionKey(), JSON.stringify(cached), {
+      expirationTtl: 60,
+    });
+
+    const rebuilt = await getUserBySession(env as unknown as Env, token);
+    expect(typeof rebuilt?.scm_finance_configured).toBe("boolean");
+    expect(JSON.parse(rebuilt!.authz_fingerprint!).version).toBe(AUTHZ_ENVELOPE_VERSION);
+  });
 });
