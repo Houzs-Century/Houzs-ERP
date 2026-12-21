@@ -699,7 +699,7 @@ describe('the P&L forecast', () => {
     const [xs, name] = xlsx.mock.calls[0]! as [ReportSheet, string];
     expect(name).toBe('cash-flow-settlement-deposit-forecast-2026-05-2026-07.xlsx');
     expect(xs.subtitle).toContain('Settlement / Deposit with the forecasts');
-    expect(xs.tables[0]!.columns.slice(2, 8).map((c) => [c.group, c.label, c.keep])).toEqual([
+    expect(xs.tables[0]!.columns.slice(2, 8).map((c) => [c.group, c.label, c.printTogether])).toEqual([
       ['Aug 2026 · Orders & bills', 'Settlement', '2026-08'], ['Aug 2026 · Orders & bills', 'Deposit', '2026-08'],
       ['Aug 2026 · P&L forecast', 'Settlement', '2026-08'], ['Aug 2026 · P&L forecast', 'Deposit', '2026-08'],
       ['Jul 2026 · Actual', 'Settlement', '2026-07'], ['Jul 2026 · Actual', 'Deposit', '2026-07'],

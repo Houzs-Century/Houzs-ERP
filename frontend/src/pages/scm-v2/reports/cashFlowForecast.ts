@@ -99,14 +99,13 @@ const NAMES_SHOWN = 12;
 const named = (names: string[]): string => `${names.slice(0, NAMES_SHOWN).join(', ')}${names.length > NAMES_SHOWN ? ` and ${names.length - NAMES_SHOWN} more` : ''}`;
 const rm = (sen: number): string => `RM ${fmtSenPlain(sen)}`;
 
-/** Where what is past its time stands: on a row of its own, or on the customer's or the supplier's with the rest. */
-const lateRow = (byParty: boolean): string => (byParty ? '' : ' on its own row');
+const onItsOwnRow = (byParty: boolean): string => (byParty ? '' : ' on its own row');
 
 function docsNote(d: NonNullable<CashFlowForecast['docs']>, byParty: boolean): string[] {
   const month = monthName(d.asAt);
   const parts = [
-    `Orders & bills: the money already in hand. An open order's unpaid balance comes in its delivery month; one whose delivery date had passed is in ${month}${lateRow(byParty)}.`,
-    `A supplier is paid what the books say it is owed — its newest bills — each on its planned day, else its due date, else its payment term; a bill already past that is in ${month}${lateRow(byParty)}.`,
+    `Orders & bills: the money already in hand. An open order's unpaid balance comes in its delivery month; one whose delivery date had passed is in ${month}${onItsOwnRow(byParty)}.`,
+    `A supplier is paid what the books say it is owed — its newest bills — each on its planned day, else its due date, else its payment term; a bill already past that is in ${month}${onItsOwnRow(byParty)}.`,
     `Last month's payroll as the books hold it; later salaries and the other Forecast P&L costs as in the P&L forecast, less the bills already counted. Capex & financing as keyed, and each loan, hire-purchase and tax instalment where nothing is keyed. ${month} is as it stood on its 1st; a later month is from today's orders and bills.`,
   ];
   if (d.undated.length > 0) {
@@ -123,7 +122,7 @@ function docsNote(d: NonNullable<CashFlowForecast['docs']>, byParty: boolean): s
 function booksNote(b: NonNullable<CashFlowForecast['books']>, measured: CashFlowForecast['measured'], byParty: boolean): string[] {
   const month = monthName(b.asAt);
   const parts = [
-    `From the books: the supplier bills owed when ${month} began (${b.bills}, ${rm(b.billSen)}), each on its planned day, else its due date, else its payment term, one already past that in ${month}${lateRow(byParty)}, a month's other costs less the bills already counted on the same account; ${monthName(`${b.payrollMonth}-01`)}'s payroll (${rm(b.payrollSen)}) in ${month}.`,
+    `From the books: the supplier bills owed when ${month} began (${b.bills}, ${rm(b.billSen)}), each on its planned day, else its due date, else its payment term, one already past that in ${month}${onItsOwnRow(byParty)}, a month's other costs less the bills already counted on the same account; ${monthName(`${b.payrollMonth}-01`)}'s payroll (${rm(b.payrollSen)}) in ${month}.`,
   ];
   if (b.instalments > 0) {
     parts.push(`Loan, hire-purchase and tax instalments (${b.instalments} account${b.instalments === 1 ? '' : 's'}, ${rm(b.instalmentSen)} a month): a third of what the bank paid from ${monthName(measured.from)} to ${monthName(measured.to)}, in every month Capex & financing keys nothing for them.`);

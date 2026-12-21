@@ -33,7 +33,7 @@ export function splitColumns(months: StatementColumn[]): StatementColumn[] {
     const group = { key: c.key, label: c.group ? `${c.group.label} · ${c.label}` : c.label, ...(c.sub ? { sub: c.sub } : {}) };
     return (['S', 'D'] as const).map((part) => ({
       key: splitKey(c.key, part), label: part === 'S' ? SETTLEMENT_LABEL : DEPOSIT_LABEL, kind: 'period', from: c.from, to: c.to, pct: false, group,
-      mark: part === 'S' ? 'petrol' : 'gold', ...(c.group ? { keep: c.group.key } : {}),
+      mark: part === 'S' ? 'petrol' : 'gold', ...(c.group ? { printTogether: c.group.key } : {}),
     }));
   });
 }

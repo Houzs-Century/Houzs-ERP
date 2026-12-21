@@ -28,7 +28,7 @@ import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-optio
 /** A printed column: which sheet columns it carries (an amount and the % beside it), whether
     a rule follows it, the heading it shares with the columns beside it, and the columns it
     stays on one sheet of paper with. */
-export type PrintedColumn = { label: string; cols: number[]; edge: boolean; group?: string; keep?: string; align?: 'left' | 'right' };
+export type PrintedColumn = { label: string; cols: number[]; edge: boolean; group?: string; printTogether?: string; align?: 'left' | 'right' };
 
 /** The columns as printed: a % that rides beside an amount merges into its cell. */
 export const printedColumns = (t: SheetTable): PrintedColumn[] => {
@@ -40,7 +40,7 @@ export const printedColumns = (t: SheetTable): PrintedColumn[] => {
       if (c.edge) last.edge = true;
       return;
     }
-    out.push({ label: c.label, cols: [i], edge: Boolean(c.edge), ...(c.group ? { group: c.group } : {}), ...(c.keep ? { keep: c.keep } : {}), ...(c.align ? { align: c.align } : {}) });
+    out.push({ label: c.label, cols: [i], edge: Boolean(c.edge), ...(c.group ? { group: c.group } : {}), ...(c.printTogether ? { printTogether: c.printTogether } : {}), ...(c.align ? { align: c.align } : {}) });
   });
   return out;
 };
@@ -171,19 +171,14 @@ export const shareRoom = (needs: number[], room: number): number[] | null => {
 };
 
 type Span = { from: number; to: number };
-/** The columns that print side by side on one sheet of paper: a month's under its heading, and those a
-    figure runs across; a heading wider than the whole sheet gives way, a figure running across never. */
 function blocksOf(t: SheetTable, printed: PrintedColumn[], needs: number[], room: number): Span[] {
   const run = printed.map((p) => t.rows.some((r) => Object.entries(r.spans ?? {}).some(([at, n]) => p.cols[0]! > Number(at) && p.cols[0]! < Number(at) + (n ?? 1))));
-  const kept = printed.map((p, i) => {
-    const mine = p.keep ?? p.group;
-    const before = printed[i - 1];
-    return mine !== undefined && before !== undefined && (before.keep ?? before.group) === mine;
-  });
+  const together = printed.map((p) => p.printTogether ?? p.group);
+  const kept = together.map((mine, i) => i > 0 && mine !== undefined && mine === together[i - 1]);
   const cut = ({ from, to }: Span, joined: (i: number) => boolean): Span[] => {
     const out: Span[] = [];
     for (let i = from; i < to; i += 1) {
-      const last = out[out.length - 1];
+      const last = out.at(-1);
       if (last && joined(i)) last.to = i + 1; else out.push({ from: i, to: i + 1 });
     }
     return out;
@@ -192,7 +187,8 @@ function blocksOf(t: SheetTable, printed: PrintedColumn[], needs: number[], room
     .flatMap((b) => (total(needs.slice(b.from, b.to)) <= room ? [b] : cut(b, (i) => run[i]!)));
 }
 
-/** The parts a table's columns print in, as few as the room allows and as even as they can be. */
+/** The parts a table's columns print in, as few as the room allows and as even as they can be: the columns under one
+    heading, or told to print together, on one part unless they alone outgrow the paper, those a figure runs across always. */
 export function columnParts(t: SheetTable, needs: number[], room: number): Span[] {
   const blocks = blocksOf(t, printedColumns(t), needs, room);
   const pack = (cap: number): Span[] => {
@@ -200,7 +196,7 @@ export function columnParts(t: SheetTable, needs: number[], room: number): Span[
     let used = 0;
     for (const b of blocks) {
       const need = total(needs.slice(b.from, b.to));
-      const last = out[out.length - 1];
+      const last = out.at(-1);
       if (last && used + need <= cap) { last.to = b.to; used += need; } else { out.push({ ...b }); used = need; }
     }
     return out;
@@ -283,7 +279,7 @@ const BASELINE = 2 - 1.15;
 export async function generateReportPdf(given: ReportSheet, opts: { fileName: string; action?: PdfAction }): Promise<void> {
   const sheet = sheetWithTotalsBelow(given);
   const words = { title: sheet.title, subtitle: sheet.subtitle, meta: sheet.meta, tables: sheet.tables, notes: sheet.notes ?? [] };
-  const measured = new jsPDF({ unit: 'mm' });
+  const measured = new jsPDF({ ...PDF_COMPRESS, unit: 'mm' });
   await ensurePdfCjkFont(measured, words);
   const { page, tables } = layOnPaper(sheet, rulerOf(measured));
   const doc = new jsPDF({ ...PDF_COMPRESS, unit: 'mm', format: page.format, orientation: page.orientation });
@@ -323,7 +319,7 @@ export async function generateReportPdf(given: ReportSheet, opts: { fileName: st
         const pc = data.column.index > 0 ? p.printed[data.column.index - 1] : null;
         if (data.section === 'head') {
           if (data.column.index === 0) data.cell.styles.halign = 'left';
-          else if (pc) data.cell.styles.halign = alignOf(pc);
+          else if (pc && data.cell.colSpan === 1) data.cell.styles.halign = alignOf(pc);
           if (t.title && data.row.index === 0) {
             data.cell.styles.fontSize = page.fontSize + 1.5;
             data.cell.styles.lineWidth = 0;

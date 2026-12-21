@@ -276,7 +276,7 @@ export const ReceiptsPaymentsTab = () => {
     const src = view === 'total' ? report : allByKey[at?.key ?? 'total'];
     if (l.id === AUTOCOUNT_LINE_ID) return { entries: (src?.autoCount?.entries ?? []).map((e, idx) => ({ ...e, idx })), label: at?.label ?? 'Total' };
     const node = nodesById(src).get(l.id);
-    const label = whole ? (at?.label ?? 'Total') : `${col?.group?.label ?? ''} ${col?.label ?? ''}`.trim();
+    const label = whole ? (at?.label ?? 'Total') : `${col.group?.label ?? ''} ${col.label}`.trim();
     if (!src || !node) return { entries: [], label };
     const sides = sidesOf(node);
     const keys = leafKeys(node);
@@ -299,7 +299,7 @@ export const ReceiptsPaymentsTab = () => {
         : `By month${forecastOn ? ' with the forecasts' : ''} · ${periodText} · every bank and cash account · ${rowsWord} · ${showPct ? "% of the side's total beside" : 'amounts'}`,
       meta: [{ label: 'Months', value: `${monthName(span.from)} – ${monthName(span.to)}` }, { label: 'Rows', value: rowsWord }],
       tables: [statementColumnsTable(sheetCols.map((c) => ({
-        key: c.key, label: c.label, pct: showPct && c.pct, edge: c.kind === 'total', ...(c.group ? { group: c.group.label } : {}), ...(c.keep ? { keep: c.keep } : {}),
+        key: c.key, label: c.label, pct: showPct && c.pct, edge: c.kind === 'total', ...(c.group ? { group: c.group.label } : {}), ...(c.printTogether ? { printTogether: c.printTogether } : {}),
       })), linesWithCodes(shown, showCodes))],
       fmt: fmtRp,
     };

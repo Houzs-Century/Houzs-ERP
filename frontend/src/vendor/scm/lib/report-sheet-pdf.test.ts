@@ -11,12 +11,14 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ReportSheet, SheetColumn, SheetTable } from './report-sheet';
 import { columnRooms, generateReportPdf, isLandscape, layOnPaper, pageFor, printedColumns, printedStyle, printedTable, shareRoom, type TextWidth } from './report-sheet-pdf';
 
-type Printed = { internal: { pages: Array<string[] | null>; pageSize: { getWidth: () => number } }; lastAutoTable: { body: Array<{ cells: Record<number, { text: string[] }> }> } };
-const paper = vi.hoisted(() => ({ pages: [] as string[][], width: 0, broken: [] as string[][] }));
+type PrintedRow = { cells: Record<number, { text: string[]; colSpan: number; styles: { halign: string } }> };
+type Printed = { internal: { pages: Array<string[] | null>; pageSize: { getWidth: () => number } }; lastAutoTable: { head: PrintedRow[]; body: PrintedRow[] } };
+const paper = vi.hoisted(() => ({ pages: [] as string[][], width: 0, broken: [] as string[][], heads: [] as Array<Array<[string, number, string]>> }));
 vi.mock('./pdf-common', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./pdf-common')>()),
   deliverPdf: (doc: Printed) => {
     paper.width = Math.round(doc.internal.pageSize.getWidth());
+    paper.heads = doc.lastAutoTable.head.map((r) => Object.values(r.cells).map((c) => [c.text.join(' '), c.colSpan, c.styles.halign]));
     paper.broken = doc.lastAutoTable.body.flatMap((r) => Object.values(r.cells).slice(1).map((c) => c.text).filter((lines) => lines.length > 1));
     paper.pages = doc.internal.pages.slice(1).map((ops) => (ops ?? [])
       .flatMap((op) => [...op.matchAll(/\(((?:\\.|[^)\\])*)\) Tj/g)].map((m) => m[1]!.replace(/\\([()\\])/g, '$1'))));
@@ -196,13 +198,13 @@ describe('a figure never breaks over lines (owner 2026-12-21, the Cash Flow with
   });
 
   it('columns told to stay together do, each under its own heading, and a figure running across keeps its place on a later part', () => {
-    const halves = (m: string, basis: string): SheetColumn[] => ['Settlement', 'Deposit'].map((label) => ({ label, kind: 'amount' as const, group: `${m} ${basis}`, keep: m }));
+    const halves = (m: string, basis: string): SheetColumn[] => ['Settlement', 'Deposit'].map((label) => ({ label, kind: 'amount' as const, group: `${m} ${basis}`, printTogether: m }));
     const columns = [...TOTAL, ...Array.from({ length: 8 }, (_, i) => [...halves(`Month ${i + 1}`, 'Actual'), ...halves(`Month ${i + 1}`, 'P&L forecast')]).flat()];
     const t = tableOf(columns);
     t.rows[3] = { ...t.rows[3]!, spans: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [2 + i * 2, 2])) };
     const { tables } = layOnPaper(sheetOf(t), ruler);
     expect(tables.length).toBeGreaterThan(1);
-    const kept = tables.map((p) => [...new Set(p.table.columns.map((c) => c.keep).filter(Boolean))]);
+    const kept = tables.map((p) => [...new Set(p.table.columns.map((c) => c.printTogether).filter(Boolean))]);
     expect(kept.flat()).toEqual(Array.from({ length: 8 }, (_, i) => `Month ${i + 1}`));
     const later = tables[1]!.table;
     expect(later.rows[3]!.spans).toEqual(Object.fromEntries(Array.from({ length: later.columns.length / 2 }, (_, i) => [i * 2, 2])));
@@ -219,6 +221,14 @@ describe('a figure never breaks over lines (owner 2026-12-21, the Cash Flow with
     expect(figures.filter((f) => !words.includes(f))).toEqual([]);
     expect(words.filter((w) => w === NAMES[4]).length).toBe(2);
     for (const page of paper.pages) expect(page).toContain('P&L forecast');
+  });
+
+  it("the PDF: a month's name stands in the middle over its columns; over one column, and the columns' own names, over the figures", async () => {
+    await generateReportPdf(sheetOf(tableOf([...TOTAL, ...month('Jan 2027', ['P&L forecast']), ...month('Dec 2026', ['Actual', 'Orders & bills', 'P&L forecast'])])), { fileName: 'heads.pdf' });
+    expect(paper.heads).toEqual([
+      [['', 1, 'left'], ['Total', 1, 'right'], ['Jan 2027', 1, 'right'], ['Dec 2026', 3, 'center']],
+      [['P&L forecast', 1, 'right'], ['Actual', 1, 'right'], ['Orders & bills', 1, 'right'], ['P&L forecast', 1, 'right']],
+    ]);
   });
 
   it('the PDF: four columns with a % beside each outgrow the narrow page whole, not broken', async () => {
