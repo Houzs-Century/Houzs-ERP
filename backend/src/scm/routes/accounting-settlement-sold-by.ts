@@ -28,7 +28,6 @@ const actorOf = (c: Ctx): string | null => (c.get('houzsUser') as { name?: strin
 
 const PERSON_CAN_FIX = new Set(['already_confirmed', 'ignored', 'not_a_sale', 'linked', 'no_link', 'link_account_unusable', 'no_bank', 'booked_elsewhere']);
 
-/** The company the press names, or null when it names none. */
 const ownerOfBody = (body: Record<string, unknown>): SoldByOwner | null => {
   if (typeof body.accountCode === 'string' && body.accountCode.trim() !== '') return { accountCode: body.accountCode.trim() };
   const companyId = Number(body.companyId);
@@ -42,7 +41,6 @@ export const settlementOtherCompanies = settlementGuard(async (c: Ctx) => {
   if (!got.ok) return c.json({ error: got.status, message: got.reason }, 500);
   return c.json({ companies: got.links, others: got.others });
 });
-
 
 export const settlementRowSoldBy = settlementGuard(async (c: Ctx) => {
   const co = requireActiveCompanyId(c);

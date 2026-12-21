@@ -203,7 +203,6 @@ async function ownerOf(sb: Sb, companyId: number, to: SoldByOwner): Promise<{ ok
   return { ok: true, owner: { companyId: link.companyId, label: link.code, accountCode: link.accountCode } };
 }
 
-/** `day`, or the first day after it that sits in a month this bank account has not closed. */
 async function firstOpenDay(sb: Sb, companyId: number, accountCode: string, day: string): Promise<{ ok: true; day: string } | Fail> {
   const { data, error } = await sb.from('acc_bank_month_locks').select('period_month')
     .eq('company_id', companyId).eq('account_code', accountCode).is('released_at', null)
@@ -228,7 +227,6 @@ type LineRow = {
 
 type Booking = { ok: true; entryDate: string; owedSen: number; chargeShareSen: number; what: string; lines: RuleLine[] };
 
-/** A card swipe: through clearing, less its fee and its share of the report's statement charge. */
 async function cardBooking(sb: Sb, companyId: number, row: LineRow, owner: Owner): Promise<Booking | Fail> {
   const [batchRes, siblings, acq] = await Promise.all([
     sb.from('acc_settlement_batches').select('id, adjustment_sen').eq('id', row.batch_id).eq('company_id', companyId).maybeSingle(),
@@ -254,7 +252,6 @@ async function cardBooking(sb: Sb, companyId: number, row: LineRow, owner: Owner
   };
 }
 
-/** A DuitNow QR: from the bank it went straight into, on the first day that bank's books can still take. */
 async function qrBooking(sb: Sb, companyId: number, row: LineRow, owner: Owner): Promise<Booking | Fail> {
   const acq = await loadAcquirer(sb, companyId, row.acquirer_code);
   if (!acq.ok) return fail('acquirer_unavailable', acq.reason);
@@ -271,8 +268,6 @@ async function qrBooking(sb: Sb, companyId: number, row: LineRow, owner: Owner):
   };
 }
 
-/** Whether a standing entry already credits this company's account: a press after
-    a half-done one may only finish the same company's booking. */
 async function booksOnto(sb: Sb, companyId: number, jeId: string, accountCode: string): Promise<{ ok: true; yes: boolean } | Fail> {
   const { data, error } = await sb.from('journal_entry_lines').select('account_code')
     .eq('company_id', companyId).eq('journal_entry_id', jeId).eq('account_code', accountCode).limit(1);
@@ -283,7 +278,7 @@ async function booksOnto(sb: Sb, companyId: number, jeId: string, accountCode: s
 /** Confirm one line as the other company's sale: the SETTLEFOR journal, a card
     report's statement charge (once, SETTLEADJ — the share above reverses this
     line's part of it), then the line's stamp. A press after a half-done one
-    resumes: both entries are idempotent through the gate. */
+    resumes, for the same company only: both entries are idempotent through the gate. */
 export async function markSoldBy(sb: Sb, input: SoldByInput): Promise<SoldByResult> {
   const { companyId } = input;
   const { data: rowRaw, error } = await sb.from('acc_settlement_rows')
@@ -353,8 +348,7 @@ export async function markSoldBy(sb: Sb, input: SoldByInput): Promise<SoldByResu
   };
 }
 
-/** The month a QR line's entry stands in on the bank account, closed since; or null. */
-async function closedSince(sb: Sb, companyId: number, rowId: number): Promise<Fail | null> {
+async function monthClosedSince(sb: Sb, companyId: number, rowId: number): Promise<Fail | null> {
   const je = await sb.from('journal_entries').select('id, entry_date, reversed')
     .eq('company_id', companyId).eq('source_type', SOLD_BY_SOURCE).eq('source_doc_no', soldByDocNo(rowId));
   if (je.error) return fail('load_failed', je.error.message);
@@ -370,10 +364,6 @@ async function closedSince(sb: Sb, companyId: number, rowId: number): Promise<Fa
   return held.lock ? fail('month_locked', lockedRefusal(held.lock, 'taking this line back').message) : null;
 }
 
-/** Why a booked line may not be taken back yet, or null. A card line: money is
-    recorded received against its report, as for every undo of a line. A QR line's
-    money is in no report's payout; its entry is on the bank itself, so what holds
-    it is the bank's credit matched to that entry, or its month closed since. */
 async function whyNotYet(sb: Sb, companyId: number, row: { id: number; batch_id: number; channel: string | null }): Promise<Fail | null> {
   if (row.channel === QR_CHANNEL) {
     const held = await bankHeldPayments(sb, companyId, [{ source: SOLD_BY_SOURCE, id: soldByDocNo(row.id) }]);
@@ -381,7 +371,7 @@ async function whyNotYet(sb: Sb, companyId: number, row: { id: number; batch_id:
     if (held.keys.size > 0) {
       return fail('on_the_bank', 'The bank\'s credit for this QR is matched to its entry. Undo that match on Bank Recon first, then take this line back.');
     }
-    return closedSince(sb, companyId, row.id);
+    return monthClosedSince(sb, companyId, row.id);
   }
   const { data: received, error } = await sb.from('acc_settlement_receipts')
     .select('id').eq('batch_id', row.batch_id).eq('company_id', companyId).limit(1);
@@ -393,7 +383,12 @@ async function whyNotYet(sb: Sb, companyId: number, row: { id: number; batch_id:
 
 /** Take a line sold by another company back: its SETTLEFOR journal reversed on
     the day it stands, and the line back among the ones to decide. `not_sold_by`
-    for any other line, so the caller takes it back the ordinary way. */
+    for any other line, so the caller takes it back the ordinary way.
+
+    Refused while something stands on it. A card line: money recorded received
+    against its report, as for every undo of a line. A QR line's money is in no
+    report's payout and its entry is on the bank itself: the bank's credit matched
+    to that entry, or the month it stands in closed since. */
 export async function unmarkSoldBy(
   sb: Sb, companyId: number, rowId: number,
 ): Promise<{ ok: true; status: 'unconfirmed'; jeNo: string | null } | Fail> {

@@ -180,7 +180,7 @@ export async function loadQrReports(
     .eq('company_id', companyId).eq('channel', 'QR').order('id').range(f, t));
   if (rows.error) return { ok: false, reason: `QR lines: ${rows.error.message}` };
   const qrRows = rows.data ?? [];
-  const soldByOther = (r: Record<string, any>): boolean => r.confirmed_at != null && isSoldByOther(r as SoldByMark);
+  const soldByOther = (r: Record<string, unknown>): boolean => r.confirmed_at != null && isSoldByOther(r as SoldByMark);
   if (qrRows.length === 0) return { ok: true, reports: [] };
 
   const batchIds = [...new Set(qrRows.map((r) => Number(r.batch_id)))];
