@@ -12,9 +12,9 @@
 //
 // WHY A SCRIPT. Every correction is what the app does today when the same thing
 // happens: its own functions run over DATABASE_URL through lib/pgrest-shim.mjs. No
-// entry, note or invoice is hand-made; an entry that goes is reversed by contra on
-// its own day, never edited. AutoCount is not told (the shim marks the client as a
-// repair), and no sales order is changed.
+// entry, note or invoice is hand-made; an entry that goes is reversed by a contra,
+// never edited. AutoCount is not told (the shim marks the client as a repair), and
+// no sales order is changed.
 //
 // THE STEPS (STEP), in the order they are run, each its own plan and apply:
 //   moved-money        Money moved off an order, or refunded, with no note against

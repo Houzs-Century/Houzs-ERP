@@ -256,7 +256,7 @@ export function invoiceProblems(want, read) {
   return out;
 }
 
-/** One purchase invoice, read back: one standing entry on the invoice's day for its total in ringgit, and every entry taken back has its contra on its own day. */
+/** One purchase invoice, read back: one standing entry on the invoice's day for its total in ringgit, and every entry taken back has its posted contra. */
 export function billProblems(want, read) {
   const bill = read.bills.find((b) => b.invoice_number === want.doc);
   if (!bill) return [`${want.doc}: not found`];
