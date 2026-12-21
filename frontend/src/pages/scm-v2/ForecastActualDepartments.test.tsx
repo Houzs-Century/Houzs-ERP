@@ -4,7 +4,7 @@
      • All departments, then each department: its part of every line, the charges between departments, its profit; the
        departments added up are All departments, on every line and total;
      • `fdept` in the address, kept from Actual to Performance and back; the department in the table's name, the grey
-       line, the Excel's title, name and Department;
+       line, the Excel's title, name and Department, the title and name of the PDF and of the Print (made for real);
      • typed on a department, RM or %: that department's alone, counted in the company's figures; typed on All
        departments: the company's, in place of the departments' own; emptied, back to the system's; Save sends both;
      • suppliers, Auto, months and how the sales are worked out: shown on a department, changed on All departments only;
@@ -30,6 +30,8 @@ const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
 const xlsx = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
+const paper = vi.fn();
+vi.mock('../../vendor/scm/lib/pdf-common', async (importOriginal) => ({ ...(await importOriginal<object>()), deliverPdf: (...a: unknown[]) => { paper(...a); } }));
 
 import { ForecastPnl } from './ForecastPnl';
 import f from './reports/Forecast.module.css';
@@ -136,6 +138,10 @@ const departments = () => screen.getByRole('group', { name: 'Department' });
 const department = (name: string) => fireEvent.click(within(departments()).getByRole('button', { name }));
 const view = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Forecast view' })).getByRole('button', { name }));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const printed = (): string => {
+  const { internal } = paper.mock.lastCall![0] as { internal: { pages: string[][] } };
+  return [...internal.pages.flat().join('\n').matchAll(/\(([^)]*)\) Tj/g)].map((m) => m[1]).join(' ');
+};
 const lastSheet = () => xlsx.mock.calls[xlsx.mock.calls.length - 1]! as [{ title: string; meta: Array<{ label: string; value: string }>; notes: string[]; tables: Array<{ rows: Array<{ label: string; cells: number[] }> }> }, string];
 
 describe('Actual by department', () => {
@@ -185,6 +191,20 @@ describe('Actual by department', () => {
       ['Taxation'], ['TOTAL TAXATION', 0, 0], ['NET PROFIT', -100_000, 200_000],
     ]);
     expect(sheet.notes[0]).toContain('By department: every line is split as the Department P&L’s Actual split it over Sep 2026 – Nov 2026');
+  });
+
+  test.each([
+    ['Actual', 'ga', 'G&A', ['FORECAST P&L · G&A', 'New orders 100,000.00 100,000.00'], 'forecast-pnl-2026-12-to-2027-01-ga.pdf'],
+    ['Performance', 'exhibition', 'Exhibition', ['FORECAST P&L · PERFORMANCE · EXHIBITION', 'Fairs starting in the month 1 fair'], 'forecast-pnl-performance-2026-12-to-2026-12-exhibition.pdf'],
+  ])('%s: PDF and Print come out, the department in the title on the paper and in the file name', async (look, dept, label, texts, file) => {
+    await open(`?fdept=${dept}`, `Forecast P&L, Actual, ${label}`);
+    view(look);
+    await screen.findByRole('table', { name: `Forecast P&L, ${look}, ${label}` });
+    for (const [button, action] of [['PDF', 'preview'], ['Print', 'print']] as const) {
+      press(button);
+      await waitFor(() => expect(paper).toHaveBeenLastCalledWith(expect.anything(), file, action));
+      for (const text of texts) expect(printed()).toContain(text);
+    }
   });
 
   test('one it does not know is All departments, whose Excel has no charges between departments', async () => {

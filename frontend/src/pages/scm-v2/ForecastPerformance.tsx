@@ -205,7 +205,7 @@ export function ForecastPerformance({ grid, sup, departments, accounts, blocks, 
 
   const sheet = (): ReportSheet | null => {
     if (!first || !last) return null;
-    const rows: SheetRow[] = [{ kind: 'row', depth: 0, label: 'Fairs starting in the month', cells: months.map((m) => views[m]?.events ?? 0) }];
+    const rows: SheetRow[] = [{ kind: 'row', depth: 0, label: 'Fairs starting in the month', cells: months.map(fairsCount) }];
     for (const b of blocks) {
       rows.push({ kind: 'block', depth: 0, label: b.title, cells: [] });
       const fl = fairLinesOf(b.key);
@@ -230,7 +230,7 @@ export function ForecastPerformance({ grid, sup, departments, accounts, blocks, 
         { label: 'Period', value: `${monthName(first)} – ${monthName(last)}` }, { label: 'View', value: 'Performance (by fairs)' },
         { label: 'Department', value: deptLabel ?? 'All departments' },
       ],
-      tables: [{ columns: months.map((m) => AMOUNT_COLUMN(monthName(m))), rows }],
+      tables: [{ columns: months.map((m) => ({ ...AMOUNT_COLUMN(monthName(m)), align: 'right' })), rows }],
       notes: [note],
     };
   };

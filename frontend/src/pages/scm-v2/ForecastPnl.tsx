@@ -157,7 +157,7 @@ const noteOf = (window: readonly string[]): string => 'From this month on, every
   + 'Whatever is typed wins, a line or a driver; untick Auto on a month to keep it to what is typed. '
   + 'Sales lines take an amount; every other line takes a % of that month’s sales — a purchase line, of its own group’s sales — or an amount. '
   + 'Type in either box: the one you typed is kept and the other shows what it implies, in grey. '
-  + 'A purchase line can be split by supplier (▸): each supplier takes RM or % like the line, and while any supplier has a figure that month the line is their sum. '
+  + 'A purchase line can be split by supplier (the arrow in front of it): each supplier takes RM or % like the line, and while any supplier has a figure that month the line is their sum. '
   + `By department: every line is split as the Department P&L’s Actual split it over ${windowName(window)}, and the departments charge each other at its rates. `
   + 'A figure typed on a department is that department’s and counts in the company’s; typed on All departments it is shared out, in place of what single departments have typed on the line. '
   + 'Subtotals, gross profit, profit before tax and net profit follow the P&L’s layout. '
