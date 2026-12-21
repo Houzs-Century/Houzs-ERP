@@ -4,6 +4,7 @@ import { NAV_TABS, type NavTab } from "../components/Sidebar";
 import { HubGrid, type HubCard } from "../components/HubGrid";
 import { useAuth } from "../auth/AuthContext";
 import { collapsedEntryTo, navPermsFor, type NavFilterCtx } from "../components/navFilter";
+import { canViewFairReport } from "../auth/salesAccess";
 
 /**
  * Card copy per module — Nick 2026-07-09 "加上description". Keyed by
@@ -144,6 +145,7 @@ export function subgroupHubEntries(groupId: string, ctx: NavFilterCtx): { group:
     if (t.hidePerm && can(t.hidePerm)) return false;
     if (t.pageAccess && pageAccess(t.pageAccess) === "none") return false;
     if (t.pageAccessFull && pageAccess(t.pageAccessFull) !== "full") return false;
+    if (t.requireFairReport && !canViewFairReport(user)) return false;
     return true;
   };
   const findGroup = (tabs: readonly NavTab[]): NavTab | undefined => {
