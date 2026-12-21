@@ -12,6 +12,8 @@ import { readSoLineFreeze } from '../src/scm/lib/downstream-lock';
 import { soLineFrozen } from '../src/scm/shared/so-line-freeze';
 import { createSalesInvoiceFromDoLines } from '../src/scm/lib/si-from-do';
 import { syncSoDeliveredFromDo } from '../src/scm/lib/so-delivery-sync';
+import { soDeliverableRemaining } from '../src/scm/lib/so-deliverable-remaining';
+import { soCanRaiseDo } from '../src/scm/shared/so-deliverable-states';
 
 const CO = 1;
 const SO = 'HC-SO-2612-001';
@@ -74,10 +76,14 @@ const invoicesOf = (sb: Sb) => sb.tables.sales_invoices as Row[];
 const linesOf = (sb: Sb, invoiceId: unknown) => (sb.tables.sales_invoice_items as Row[]).filter((l) => l.sales_invoice_id === invoiceId);
 const raise = (sb: Sb) => autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: null });
 const daily = (sb: Sb) => sweepDeliveredInvoices(sb, '2026-12-21', NO_LIMIT);
-/** Somebody marked a delivery delivered. The status sync reads a delivery line with its delivery's status embedded. */
-const syncStatus = async (sb: Sb): Promise<string> => {
+/** The status sync and the delivery picker read a delivery line with its delivery's status embedded. */
+const embedDeliveryStatus = (sb: Sb): void => {
   const statusOf = new Map((sb.tables.delivery_orders as Row[]).map((d) => [d.id, d.status]));
-  for (const l of sb.tables.delivery_order_items as Row[]) l.delivery_orders = { status: statusOf.get(l.delivery_order_id) };
+  for (const l of sb.tables.delivery_order_items as Row[]) l.delivery_orders = l.parent = { status: statusOf.get(l.delivery_order_id) };
+};
+/** Somebody marked a delivery delivered. */
+const syncStatus = async (sb: Sb): Promise<string> => {
+  embedDeliveryStatus(sb);
   await syncSoDeliveredFromDo(sb as never, [SO], 'st-9');
   return String((sb.tables.mfg_sales_orders as Row[])[0]!.status);
 };
@@ -127,6 +133,18 @@ describe('the goods the order charges for have arrived and a free pillow is stil
     if (!read.ok) throw new Error('not read');
     expect(soLineFrozen(read.freeze, 'so-main')).toBe(true);
     expect(soLineFrozen(read.freeze, 'so-gift')).toBe(false);
+  });
+
+  test('the pillow can still be converted to a delivery order: the picker counts what was delivered, not what was invoiced', async () => {
+    const sb = await invoicedWithGiftOwed();
+    const toDeliver = async () => {
+      embedDeliveryStatus(sb);
+      return [...(await soDeliverableRemaining(sb, [SO])).values()].map((l) => [l.soItemId, l.remaining]);
+    };
+    expect(await toDeliver()).toEqual([['so-main', 0], ['so-gift', 2]]);
+    expect(soCanRaiseDo(String((sb.tables.mfg_sales_orders as Row[])[0]!.status), false)).toBe(true);
+    sendTheGift(sb);
+    expect(await toDeliver()).toEqual([['so-main', 0], ['so-gift', 0]]);
   });
 
   test('the pillow\'s own delivery later raises no invoice and waits for none; the invoice stays as it was', async () => {
