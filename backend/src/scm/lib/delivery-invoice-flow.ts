@@ -104,12 +104,21 @@ export function orderReadyToInvoice(
   return priced.every((l) => (net.get(l.id) ?? 0) >= l.qty);
 }
 
+/** The day an order's invoice carries: the day the last of the goods it
+ *  charges for was delivered. A free gift sent later does not move the sale
+ *  (owner 2026-12-21); with nothing charged, the last day of them all. */
+export function invoiceDayOf(deliveries: ReadonlyArray<{ day: string | null; charged: boolean }>): string | null {
+  const charged = deliveries.filter((d) => d.charged);
+  return (charged.length > 0 ? charged : deliveries)
+    .reduce<string | null>((last, d) => (d.day && (!last || d.day > last) ? d.day : last), null);
+}
+
 export type InvoicePlan =
   | { invoice: true; doIds: string[]; invoiceDate: string }
   | { invoice: false; why: 'flow_off' | 'nothing_new' | 'not_all_delivered' | 'held' };
 
 /** The whole decision for one order: which deliveries go on its invoice and
- *  the invoice's date (the latest day among them). Deliveries already
+ *  the invoice's date (invoiceDayOf). Deliveries already
  *  invoiced are not billed again; a delivery that does not count yet (an
  *  undelivered gift DO) stays off the invoice. */
 export function planOrderInvoice(p: {
@@ -128,9 +137,10 @@ export function planOrderInvoice(p: {
   if (fresh.length === 0) {
     return { invoice: false, why: p.dos.some((d) => d.openHold) ? 'held' : 'nothing_new' };
   }
-  const days = fresh.map((d) => ready.get(d.id) as string);
-  const invoiceDate = days.reduce((a, b) => (b > a ? b : a));
-  if (!flowActiveOn(p.settings, invoiceDate)) return { invoice: false, why: 'flow_off' };
+  const toBill = new Set(linesToBill(p.soLines).map((l) => l.id));
+  const charging = new Set(p.doLines.filter((l) => l.soItemId && toBill.has(l.soItemId)).map((l) => l.doId));
+  const invoiceDate = invoiceDayOf(fresh.map((d) => ({ day: ready.get(d.id) ?? null, charged: charging.has(d.id) })));
+  if (!invoiceDate || !flowActiveOn(p.settings, invoiceDate)) return { invoice: false, why: 'flow_off' };
   if (p.dos.some((d) => d.openHold)) return { invoice: false, why: 'held' };
   if (!orderReadyToInvoice(p.soLines, p.doLines, p.returnLines, new Set(ready.keys()))) {
     return { invoice: false, why: 'not_all_delivered' };

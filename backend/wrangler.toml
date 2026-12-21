@@ -320,6 +320,9 @@ dataset = "houzs_erp_metrics"
 #            off their AP invoices, four a run (2026-10-24)
 #   0 2    → Daily batch: SLA escalation, ASSR daily digest, project
 #            checklist reminders, idempotency-key TTL sweep
+#   10 2   → Delivered orders and their sales invoices (10:10 MYT), then the
+#            delivery-to-invoice and return-credit catch-ups, apart from the
+#            daily batch (owner 2026-12-21; scm/lib/deliver-due-shipped.ts)
 #   5 16   → Month-end stock close sweep (00:05 MYT): posts/heals the
 #            closing-stock pair for the two most recent closed months
 #            + DO lines left open by the source/rack lock gate re-tried,
@@ -330,6 +333,7 @@ crons = [
   "*/15 * * * *",
   "*/30 * * * *",
   "0 2 * * *",
+  "10 2 * * *",
   "5 16 * * *"
 ]
 
