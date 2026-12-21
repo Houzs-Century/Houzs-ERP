@@ -80,6 +80,7 @@
     "audit:vocabulary": "node scripts/check-vocabulary.mjs"
   },
   "dependencies": {
+    "@houzs-it/egress-tracking": "github:Houzs-IT/egress-tracking#v0.1.3",
     "@supabase/supabase-js": "^2.108.2",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.12.31",
