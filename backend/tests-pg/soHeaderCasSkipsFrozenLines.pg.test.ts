@@ -71,7 +71,7 @@ async function resetFixture(sql: Sql): Promise<void> {
     END $$;
   `);
   await sql.unsafe(await migration('20260915T1200_scm_so_header_cas_skip_frozen_lines.sql'));
-  await sql.unsafe(await migration('20261221T2000_scm_si_items_to_follow.sql'));
+  await sql.unsafe(await migration('20261221T2200_scm_si_items_to_follow.sql'));
 }
 
 const L_DELIVERED = '00000000-0000-4000-8000-000000000001';

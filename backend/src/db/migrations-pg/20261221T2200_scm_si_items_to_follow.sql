@@ -1,4 +1,4 @@
--- 20261221T2000_scm_si_items_to_follow.sql
+-- 20261221T2200_scm_si_items_to_follow.sql
 -- REVERSAL:
 --   Revert the code first: lib/si-from-do.ts writes this column on every invoice line, and
 --   lib/gifts-to-follow.ts, lib/downstream-lock.ts, lib/si-autocount-source.ts,
