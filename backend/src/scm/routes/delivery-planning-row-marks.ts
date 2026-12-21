@@ -28,11 +28,24 @@ deliveryPlanningRowMarks.use('*', supabaseAuth);
 
 type MarkRow = { row_key: string; colour: string };
 
+const MARK_PAGE = 1000;
+
+export async function readAllMarkRows(sb: Variables['supabase']): Promise<{ data: MarkRow[]; error: { message: string } | null }> {
+  const rows: MarkRow[] = [];
+  for (let lo = 0; ; lo += MARK_PAGE) {
+    const { data, error } = await sb.from('delivery_planning_row_marks')
+      .select('row_key, colour').order('row_key').range(lo, lo + MARK_PAGE - 1);
+    if (error) return { data: rows, error };
+    const page = data as MarkRow[];
+    rows.push(...page);
+    if (page.length < MARK_PAGE) return { data: rows, error: null };
+  }
+}
+
 deliveryPlanningRowMarks.get('/', async (c) => {
-  const sb = c.get('supabase');
-  const { data, error } = await sb.from('delivery_planning_row_marks').select('row_key, colour');
+  const { data, error } = await readAllMarkRows(c.get('supabase'));
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
-  return c.json({ marks: ((data ?? []) as MarkRow[]).map((m) => ({ rowKey: m.row_key, colour: m.colour })) });
+  return c.json({ marks: data.map((m) => ({ rowKey: m.row_key, colour: m.colour })) });
 });
 
 const setSchema = z.object({
