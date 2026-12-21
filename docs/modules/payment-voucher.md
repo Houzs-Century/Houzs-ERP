@@ -118,6 +118,8 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   payee/lines, names an SO/SI, composes a single Dr AR line, refundable only
   up to booked-minus-already-refunded headroom; an SI can only be refunded
   once CANCELLED.
+- A bill on New AP payment opens in its own tab; what was typed is kept under the
+  address's `keep` (`ap-payment-draft.ts`) and its Back returns to it as it was.
 - An **AP Payment prepay** beyond ticked invoices books to
   `scm.acc_supplier_advances`; spending it (`/apply-advance`) posts nothing
   new, only settles `paid_sen`/`applied_sen` — a voucher whose advance has
@@ -222,7 +224,8 @@ distinguished by `purpose`. Used by Finance/AP staff; desktop only.
   account itself (`same_account`).
 - Print/attachments: the bill(s) the OCR read should be attached to the
   created voucher (`pv-file-handoff.ts` stash, module memory — never
-  `location.state`) so `print-bundle` can append them after the voucher page;
+  `location.state`) so `print-bundle` can append them after the voucher page,
+  then the files of every AP invoice and purchase invoice it pays;
   a print must refuse rather than silently omit files it cannot list.
 
 ## Where the code is

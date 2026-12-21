@@ -83,9 +83,11 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => 
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({ useNotify: () => vi.fn() }));
 vi.mock('./EntityHistoryPanel', () => ({ EntityHistoryPanel: () => null }));
 vi.mock('../../vendor/scm/lib/entity-audit-queries', () => ({ useEntityAuditLog: () => ({ data: [{ id: 't1', action: 'reject', actor_name_snapshot: 'Mei Ling', status_snapshot: 'DRAFT', note: 'Wrong bank account', created_at: '2026-11-02T03:00:00Z' }], isLoading: false, isError: false }) }));
+const printed = vi.hoisted(() => ({ deliver: null as null | ((action: string) => Promise<void>), pdf: vi.fn(async (..._a: unknown[]) => {}) }));
+vi.mock('../../vendor/scm/lib/payment-voucher-pdf', () => ({ generatePaymentVoucherPdf: printed.pdf }));
 vi.mock('../../components/scm-v2/PrintPreviewModal', () => ({
   PrintPreviewModal: () => null,
-  usePrintPreview: () => ({ open: false, close: () => {}, openPreview: () => {} }),
+  usePrintPreview: (deliver: (action: string) => Promise<void>) => { printed.deliver = deliver; return { open: false, close: () => {}, openPreview: () => {} }; },
   useOpenPrintPreviewFromUrl: () => {},
 }));
 
@@ -112,6 +114,14 @@ const draw = () => render(
     <Routes><Route path="/scm/payment-vouchers/:id" element={<PaymentVoucherDetail />} /></Routes>
   </MemoryRouter>,
 );
+
+test('a voucher with no file of its own still prints with the files of the bills it pays', async () => {
+  const own = FILES.splice(0);
+  draw();
+  await printed.deliver?.('print');
+  expect(printed.pdf.mock.calls.at(-1)?.at(-1)).toEqual({ action: 'print', withFilesOf: 'pv-9' });
+  FILES.push(...own);
+});
 
 describe('a voucher whose posting failed after approval', () => {
   const MARK = '2026-11-06T03:00:00Z';

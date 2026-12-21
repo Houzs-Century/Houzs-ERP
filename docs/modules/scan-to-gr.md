@@ -64,6 +64,8 @@ first draft with no PO link at RM0, zero-cost acknowledged, under the product's 
 (`lib/grn-scan-gifts.ts`), so it never reaches AutoCount, and remembers the printed code in `scm.supplier_scan_codes`: the next delivery
 order arrives with that row already marked. A document needs at least one PO line to be created.
 Mobile (`MobileGrnScan`) still uses `/enqueue` (photos of one delivery order = one draft).
+The scanned file(s) are copied into the Files of every receipt the scan creates, desktop and mobile
+(`lib/scan-attach.ts`); when that fails the receipt stands and the operator is told to attach by hand.
 
 ## Endpoints (`/scan-gr/*`, gated `scm.procurement.grn`, writeLevel `view`)
 
