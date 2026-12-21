@@ -135,9 +135,9 @@ export function pickingCell(vals: string[] | null | undefined): string {
 
 /** The Source cell's values: one per chain, origin first then "via" the
  *  transfers / returns (the GRN is left off for room), else the PO chips. */
-export function sourceCellValues(it: Pick<DoItem, 'source_pos' | 'source_chains' | 'source_adj' | 'so_po_numbers'>): string[] {
+export function sourceCellValues(it: Pick<DoItem, 'source_pos' | 'source_chains'>): string[] {
   const chains = displayChains(it.source_pos ?? [], it.source_chains);
-  if (chains.length === 0) return it.source_pos?.length ? it.source_pos : orderedPoNumbers(it);
+  if (chains.length === 0) return it.source_pos ?? [];
   return chains.map((d) => {
     const origin = d.parts.find((p) => p.role === 'origin')?.text ?? '';
     const via = d.parts.filter((p) => p.role === 'via').map((p) => p.text);
@@ -492,7 +492,8 @@ export async function drawDeliveryOrderInto(
       .map((r) => stripBookText(r))
       .filter((r) => r && !variant.includes(r))
       .map((r) => `Remark: ${r}`);
-    const composed = [it.description, variant, ...remarks]
+    const pos = orderedPoNumbers(it);
+    const composed = [it.description, variant, pos.length ? `PO: ${pos.join(', ')}` : null, ...remarks]
       .filter((s): s is string => Boolean(s));
     if (composed.length === 0) return EM_DASH;
     const lines = photoKeysOf(it.photo_urls).length > 0 ? appendPhotoMarker(composed) : composed;

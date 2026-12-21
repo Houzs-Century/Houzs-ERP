@@ -372,6 +372,7 @@ describe('Delivery Order — Theme C template', () => {
   });
 
   test('a line with no goods source yet prints its PO, its SO remark and the header note', async () => {
+    const { sourceCellValues } = await import('./delivery-order-pdf');
     setBrandingCache({ ...BRANDING_2990 }, '2990');
     const line = {
       ...itemAt(1),
@@ -382,7 +383,8 @@ describe('Delivery Order — Theme C template', () => {
     };
     const { spans } = await renderDo([line], { ...HEADER, note: 'Supplier delivers direct' } as typeof HEADER);
     const text = spans.map((s) => s.text).join(' ');
-    expect(text).toContain('2990-PO-2611-113');
+    expect(text).toContain('PO: 2990-PO-2611-113');
+    expect(sourceCellValues(line)).toEqual([]);
     expect(text).toContain('Remark: DC-209 LB');
     expect(text).toContain('Supplier delivers direct');
   });

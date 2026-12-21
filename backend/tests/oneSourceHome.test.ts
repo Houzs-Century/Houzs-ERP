@@ -72,6 +72,7 @@ const FRONTEND_READERS = [
 
 /** The readers both apps bundle from shared/ (the DO PDF renderer and its source chain, shared with the Worker's get_pdf). */
 const SHARED_READERS = [
+  'lib/do-line-facts.ts',
   'lib/sourceChain.ts',
   'vendor/scm/lib/delivery-order-pdf-render.ts',
 ];
