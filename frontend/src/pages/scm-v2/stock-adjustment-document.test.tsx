@@ -20,6 +20,10 @@ const DOC: StockAdjustmentDoc = {
   ],
 };
 
+let shown: StockAdjustmentDoc = DOC;
+const statusCalls: Array<{ action: string; id: string; reason: string }> = [];
+const prompts: Array<{ title: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean }> = [];
+
 const updateCalls: Array<{ notes?: string | null; lines?: Array<{ itemCode: string; qty: number; variantKey?: string | null }> }> = [];
 vi.mock('../../vendor/scm/lib/grn-line-rack', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/grn-line-rack')>()),
@@ -29,7 +33,11 @@ vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, ca
 vi.mock('../../vendor/scm/lib/stock-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/stock-queries')>()),
   useStockAdjustments: () => ({ data: [DOC], isLoading: false, error: null }),
-  useStockAdjustmentDoc: () => ({ data: DOC, isLoading: false, isPending: false, error: null }),
+  useStockAdjustmentDoc: () => ({ data: shown, isLoading: false, isPending: false, error: null }),
+  useAdjustmentStatusChange: (action: string) => ({
+    isPending: false,
+    mutate: (vars: { id: string; reason: string }) => { statusCalls.push({ action, ...vars }); },
+  }),
   useInventoryBuckets: () => ({ data: [], isLoading: false }),
   useInventoryProductBreakdown: (itemCode: string | null) => ({
     data: { balances: itemCode ? [{ warehouse_id: 'w1', item_code: itemCode, qty: 0 }] : [] },
@@ -66,6 +74,14 @@ vi.mock('../../vendor/scm/components/NotifyDialog', async (importOriginal) => ({
 vi.mock('../../vendor/scm/components/ConfirmDialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/components/ConfirmDialog')>()),
   useConfirm: () => async () => true,
+  usePrompt: () => async (opts: { title: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean }) => {
+    prompts.push(opts);
+    return 'Keyed into the wrong warehouse';
+  },
+}));
+vi.mock('../../vendor/scm/lib/authed-fetch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vendor/scm/lib/authed-fetch')>()),
+  authedFetch: async () => ({ warehouse: 'Warehouse A', moves: [], soLosing: [], refusal: null }),
 }));
 
 import { StockAdjustments } from './StockAdjustments';
@@ -73,6 +89,9 @@ import { StockAdjustmentDetail } from './StockAdjustmentDetail';
 import { StockAdjustmentEdit } from './StockAdjustmentNew';
 
 afterEach(() => {
+  shown = DOC;
+  statusCalls.length = 0;
+  prompts.length = 0;
   updateCalls.length = 0;
   notify.mockClear();
   localStorage.clear();
@@ -104,6 +123,25 @@ describe('Stock adjustment is a document (BUG-66)', () => {
     expect(screen.getByRole('button', { name: /History/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Edit/ }));
     expect(screen.getByRole('heading', { name: 'Edit HC-SA-2610-001' })).toBeTruthy();
+  });
+
+  test('a confirmed adjustment offers a red Cancel that asks for a reason (HC-0294)', async () => {
+    draw('/scm/stock-adjustments/sa-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await vi.waitFor(() => expect(statusCalls).toEqual([{ action: 'cancel', id: 'sa-1', reason: 'Keyed into the wrong warehouse' }]));
+    expect(prompts[0]).toMatchObject({ title: 'Cancel HC-SA-2610-001?', confirmLabel: 'Cancel', cancelLabel: 'Keep it', danger: true });
+    expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull();
+  });
+
+  test('a cancelled adjustment shows why, hides Edit and offers Reopen (HC-0294)', async () => {
+    shown = { ...DOC, status: 'CANCELLED', cancelled_at: '2026-10-08T03:00:00Z', cancelled_by: null, cancel_reason: 'Wrong warehouse' };
+    draw('/scm/stock-adjustments/sa-1');
+    expect(screen.getByText('Reason: Wrong warehouse')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Edit/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Reopen/ }));
+    await vi.waitFor(() => expect(statusCalls).toEqual([{ action: 'reopen', id: 'sa-1', reason: 'Keyed into the wrong warehouse' }]));
+    expect(prompts[0]).toMatchObject({ title: 'Reopen HC-SA-2610-001?', confirmLabel: 'Reopen', cancelLabel: 'Keep cancelled' });
   });
 
   test('edit is seeded from the saved lines, keeps the warehouse fixed, and sends the full new line list', async () => {

@@ -221,16 +221,6 @@ export type AdjustmentCancelPreview = {
   refusal: string | null;
 };
 
-export function useAdjustmentCancelPreview(id: string | null) {
-  return useQuery({
-    queryKey: ['inventory', 'adjustments', 'cancel-preview', id],
-    queryFn: () => authedFetch<AdjustmentCancelPreview>(`/inventory/adjustments/${id}/cancel-preview`),
-    enabled: Boolean(id),
-    staleTime: 0,
-    retry: retryUnlessClientError,
-  });
-}
-
 /** POST /inventory/adjustments/:id/cancel or /reopen with the typed reason. */
 export function useAdjustmentStatusChange(action: 'cancel' | 'reopen') {
   const qc = useQueryClient();

@@ -17,6 +17,7 @@ import { EntityHistoryPanel } from './EntityHistoryPanel';
 import { STOCK_ADJUSTMENT_AUDIT_LABELS } from './entity-audit-labels';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { useAdjustmentCancelFlows } from './StockAdjustmentCancel';
+import { warehouseLabel } from '../../vendor/scm/lib/warehouse-label';
 import styles from './SalesOrderDetail.module.css';
 import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
 
@@ -48,7 +49,7 @@ export const StockAdjustmentDetail = () => {
     () => (warehouses.data ?? []).find((w) => w.id === doc?.warehouse_id) ?? null,
     [warehouses.data, doc?.warehouse_id],
   );
-  const flows = useAdjustmentCancelFlows(doc, warehouse?.name || warehouse?.code || 'the warehouse');
+  const flows = useAdjustmentCancelFlows(doc, warehouseLabel(warehouse) ?? 'the warehouse');
 
   if (docQ.isPending) return <SkeletonDetailPage />;
   if (docQ.error || !doc) {

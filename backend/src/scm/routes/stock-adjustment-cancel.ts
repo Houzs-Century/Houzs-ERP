@@ -74,8 +74,9 @@ async function heldSoLines(c: Ctx, warehouseId: string, rows: ReadonlyArray<Undo
   return error ? new Error(error.message) : (data as unknown as HeldSoLine[]);
 }
 
-async function warehouseName(c: Ctx, warehouseId: string): Promise<string> {
-  const { data } = await scmDb(c).from('warehouses', companyScope(c)).select('name, code').eq('id', warehouseId).maybeSingle();
+async function warehouseName(c: Ctx, warehouseId: string): Promise<string | Error> {
+  const { data, error } = await scmDb(c).from('warehouses', companyScope(c)).select('name, code').eq('id', warehouseId).maybeSingle();
+  if (error) return new Error(error.message);
   const w = data as { name: string | null; code: string | null } | null;
   return w?.name ?? w?.code ?? 'the warehouse';
 }
@@ -96,7 +97,9 @@ export async function cancelPreviewHandler(c: Ctx) {
     'library hand-off: reverseWouldGoNegative filters every read by the companyId passed beside it',
   ), { sourceDocTypes: ['ADJUSTMENT'], docId: id, docNo: h.head.adjustment_no, companyId: co.companyId });
   const refusal = negative ? String((negative.body as { message?: string }).message ?? 'This adjustment cannot be cancelled now.') : null;
-  return c.json({ warehouse: await warehouseName(c, h.head.warehouse_id), moves: undoSummary(rows), soLosing: soLinesLosingStock(rows, held), refusal });
+  const warehouse = await warehouseName(c, h.head.warehouse_id);
+  if (warehouse instanceof Error) return c.json({ error: 'load_failed', reason: warehouse.message }, 500);
+  return c.json({ warehouse, moves: undoSummary(rows), soLosing: soLinesLosingStock(rows, held), refusal });
 }
 
 /** POST /inventory/adjustments/:id/cancel: every unit goes back exactly where it came from; the document stays on record as CANCELLED. */
@@ -205,6 +208,7 @@ export async function reopenAdjustmentHandler(c: Ctx) {
     const short = await shortages(db, c, head.warehouse_id, bucketDeltas([], lines), pooling);
     if (short.length) {
       const wh = await warehouseName(c, head.warehouse_id);
+      if (wh instanceof Error) throw wh;
       return c.json({ error: 'insufficient_stock', message: `${wh} does not have enough stock to write off again - ${short.join('; ')}.`, shortages: short }, 409);
     }
   } catch (e) {

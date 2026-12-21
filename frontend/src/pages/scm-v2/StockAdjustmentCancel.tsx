@@ -1,8 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { fmtQty } from '@2990s/shared';
 import { usePrompt } from '../../vendor/scm/components/ConfirmDialog';
-import { useNotify } from '../../vendor/scm/components/NotifyDialog';
+import { serviceNotify } from '../../vendor/scm/lib/dialog-service';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import {
   useAdjustmentStatusChange,
@@ -70,30 +69,24 @@ function reopenBody(doc: StockAdjustmentDoc, warehouse: string): ReactNode {
 /** Cancel and Reopen of a stock adjustment (HC-0294): each asks for a reason, then calls the server. */
 export function useAdjustmentCancelFlows(doc: StockAdjustmentDoc | undefined, warehouse: string) {
   const prompt = usePrompt();
-  const notify = useNotify();
-  const qc = useQueryClient();
   const cancel = useAdjustmentStatusChange('cancel');
   const reopen = useAdjustmentStatusChange('reopen');
 
   const failed = (title: string) => (err: unknown) => {
-    void notify({ title, body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });
+    void serviceNotify({ title, body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });
   };
 
   const startCancel = async () => {
     if (!doc) return;
     let preview: AdjustmentCancelPreview;
     try {
-      preview = await qc.fetchQuery({
-        queryKey: ['inventory', 'adjustments', 'cancel-preview', doc.id],
-        queryFn: () => authedFetch<AdjustmentCancelPreview>(`/inventory/adjustments/${doc.id}/cancel-preview`),
-        staleTime: 0,
-      });
+      preview = await authedFetch<AdjustmentCancelPreview>(`/inventory/adjustments/${doc.id}/cancel-preview`);
     } catch (err) {
       failed('This adjustment can\'t be cancelled')(err);
       return;
     }
     if (preview.refusal) {
-      void notify({ title: 'This adjustment can\'t be cancelled', body: `${preview.refusal} Nothing was changed.`, tone: 'error' });
+      void serviceNotify({ title: 'This adjustment can\'t be cancelled', body: `${preview.refusal} Nothing was changed.`, tone: 'error' });
       return;
     }
     const reason = await prompt({
