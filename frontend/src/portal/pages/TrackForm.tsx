@@ -31,7 +31,7 @@ export function TrackForm() {
   }
 
   return (
-    <PortalFrame>
+    <PortalFrame kind="case">
       <div className="mx-auto max-w-sm">
         <h1 className="font-display text-2xl font-extrabold tracking-tight">Track your service case</h1>
         <p className="mt-1 text-sm text-ink-secondary">

@@ -18,7 +18,9 @@ import {
   Share2,
   Undo2,
   X as XIcon,
+  Link2,
 } from "lucide-react";
+import { canShareTracking, copyDeliveryTrackingLink } from "../../vendor/scm/lib/delivery-tracking-link";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { DoCrewAssign, type DoCrewSnapshot } from "./DoCrewAssign";
@@ -1086,6 +1088,20 @@ export function DeliveryOrderDetailV2() {
             >
               Print PDF
             </Button>
+            {canShareTracking(rawStatus) && (
+              <Button
+                variant="ghost"
+                icon={<Link2 size={14} />}
+                onClick={() =>
+                  copyDeliveryTrackingLink(deliveryOrder.id).then(
+                    (url) => notify({ title: "Tracking link copied", body: `Send it to the customer. It shows the lorry on a map while the driver is on the way.\n${url}` }),
+                    (e) => notify({ title: "Could not copy the tracking link", body: e instanceof Error ? e.message : "Please try again.", tone: "error" }),
+                  )
+                }
+              >
+                Copy tracking link
+              </Button>
+            )}
             {!isCancelled && canWriteDo && (
               <Button
                 variant="danger"
