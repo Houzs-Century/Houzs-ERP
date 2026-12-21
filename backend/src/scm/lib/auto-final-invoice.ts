@@ -21,7 +21,6 @@
 // is best-effort at the hook: a delivery is never blocked by its invoice.
 // ----------------------------------------------------------------------------
 
-import { loadBooksOpening } from '../../acc/books-opening';
 import { loadDepositInvoiceSettings } from '../../acc/deposit-invoices';
 import { companyCodeById } from './doc-no';
 import { docPrefixForCode } from './companyScope';
@@ -49,11 +48,9 @@ export type AutoFinalInvoiceResult =
  * Invoice one order if its final invoice is due (final-invoice-plan.ts) and
  * the company's switch is on, dated the day the last of the goods it charges
  * for was delivered. Idempotent: a second call finds nothing charged left to
- * bill. A DELIVERED order with no invoice yet is billed whatever its amounts
- * say, as its callers have looked; any other is left to a person when the
- * amounts disagree or its invoice was cancelled. Goods delivered before the
- * company's books start were AutoCount's sale and are left alone. With no user
- * to name (the daily job) the invoice is the system's.
+ * bill. Whoever calls, an order whose amounts disagree, or whose invoice
+ * somebody cancelled, is left to a person. With no user to name (the daily job)
+ * the invoice is the system's.
  */
 export async function autoFinalInvoiceForOrder(
   sb: Db,
@@ -82,12 +79,8 @@ export async function autoFinalInvoiceForOrder(
   const plan = read.orders[0] ? finalInvoicePlan(read.orders[0]) : null;
   if (!plan) return { ok: true, status: 'nothing_to_invoice' };
   if (!plan.due) return { ok: true, status: plan.why };
-  if (!plan.firstOfDelivered && (plan.priceDiffers || plan.invoiceCancelled)) return { ok: true, status: 'left_to_person' };
-
-  const invoiceDate = plan.day ?? today;
-  const books = await loadBooksOpening(sb, p.companyId);
-  if (!books.ok) return { ok: false, status: 'read_failed', reason: books.reason };
-  if (books.opening && invoiceDate < books.opening.booksStart) return { ok: true, status: 'before_books' };
+  if (plan.invoiceCancelled) return { ok: true, status: 'invoice_cancelled' };
+  if (plan.priceDiffers) return { ok: true, status: 'left_to_person' };
 
   const code = await companyCodeById(sb, p.companyId);
   if (!code) return { ok: false, status: 'read_failed', reason: `company ${p.companyId} has no code to number under` };
@@ -105,7 +98,7 @@ export async function autoFinalInvoiceForOrder(
     createdBy: p.actorId ?? SCM_SYSTEM_STAFF_ID,
     actor: null,
     auditNote: `Auto: final invoice at delivery of ${p.docNo} (deposit-invoice flow)`,
-    invoiceDate,
+    invoiceDate: plan.day ?? today,
   });
   if (!r.ok) return { ok: false, status: 'refused', reason: String(r.body.error ?? r.status), body: r.body };
   return { ok: true, status: 'invoiced', invoiceNumber: r.body.invoiceNumber, revenue: r.body.revenue.status, lines: left.length + plan.gifts.length };
@@ -132,8 +125,7 @@ export async function autoFinalInvoiceBestEffort(
 }
 
 /** `invoiceCancelled`: somebody cancelled the sales invoice of the goods still to bill.
-    `deliveredSen`: what the order's deliveries charge, or, once part of it is invoiced, what is left
-    to charge; `priceDiffers`: the order charges another amount than its deliveries. */
+    `deliveredSen`: what the invoice will charge; `priceDiffers`: the order charges another amount than its deliveries. */
 export type DeliveredUninvoiced = { docNo: string; deliveredOn: string | null; invoiceCancelled: boolean; deliveredSen: number; priceDiffers: boolean };
 
 /**
@@ -147,8 +139,6 @@ export async function deliveredUninvoiced(
   sb: Db,
   companyId: number,
 ): Promise<{ ok: true; orders: DeliveredUninvoiced[] } | { ok: false; reason: string }> {
-  const books = await loadBooksOpening(sb, companyId);
-  if (!books.ok) return books;
   const dos = await paginateAll<{ so_doc_no: string | null; migrated_no_stock: boolean | null; local_total_sen: number | null }>((from, to) => sb.from('delivery_orders')
     .select('so_doc_no, migrated_no_stock, local_total_sen')
     .eq('company_id', companyId)
@@ -178,11 +168,10 @@ export async function deliveredUninvoiced(
   const read = await loadOrderBilling(sb, companyId, [...ours].filter((docNo) => !allChargesInvoiced(docNo)), todayMyt());
   if (!read.ok) return read;
 
-  const booksStart = books.opening?.booksStart ?? null;
   const orders = read.orders
     .flatMap((o): DeliveredUninvoiced[] => {
       const plan = finalInvoicePlan(o);
-      if (!plan.due || (booksStart && plan.day && plan.day < booksStart)) return [];
+      if (!plan.due) return [];
       return [{ docNo: o.docNo, deliveredOn: plan.day, invoiceCancelled: plan.invoiceCancelled, deliveredSen: plan.sen, priceDiffers: plan.priceDiffers }];
     })
     .sort((a, b) => (a.deliveredOn ?? '9999').localeCompare(b.deliveredOn ?? '9999') || a.docNo.localeCompare(b.docNo));
@@ -208,8 +197,9 @@ async function invoiceEach(
   for (const o of orders) {
     if (Date.now() >= limit.stopAt || out.raised >= limit.orders) break;
     out.left -= 1;
-    if (o.priceDiffers) {
-      out.notDue.push({ docNo: o.docNo, why: 'delivery_price_differs_from_order' });
+    const leftToPerson = o.invoiceCancelled ? 'invoice_cancelled' : o.priceDiffers ? 'delivery_price_differs_from_order' : null;
+    if (leftToPerson) {
+      out.notDue.push({ docNo: o.docNo, why: leftToPerson });
       continue;
     }
     // eslint-disable-next-line no-await-in-loop -- one invoice at a time, so the numbers follow the delivery days
@@ -218,8 +208,7 @@ async function invoiceEach(
     else if (r.status !== 'invoiced') out.notDue.push({ docNo: o.docNo, why: r.status });
     else {
       out.raised += 1;
-      const stands = REVENUE_BOOKED_OR_NOTHING_TO_BOOK.has(r.revenue) && !(r.revenue === 'zero_total' && o.deliveredSen > 0);
-      if (stands) out.invoiced.push(r.invoiceNumber);
+      if (REVENUE_BOOKED_OR_NOTHING_TO_BOOK.has(r.revenue)) out.invoiced.push(r.invoiceNumber);
       else out.failed.push({ docNo: o.docNo, why: `${r.invoiceNumber} is raised but not in the books: ${r.revenue}` });
     }
   }
@@ -229,9 +218,9 @@ async function invoiceEach(
 /** Invoice every order whose final invoice is due — each dated the day its goods
     were delivered — oldest delivery first. Each order answers for itself; one
     refusal does not stop the rest. The switch must be on (the per-order gate
-    says so). An order whose deliveries charge another amount than it does is
-    skipped: a person puts the price right, or bills it by hand. `left`: the
-    orders the limit did not let it reach. */
+    says so). An order whose deliveries charge another amount than it does, and
+    one whose invoice somebody cancelled, are skipped: a person puts the price
+    right, or bills it by hand. `left`: the orders the limit did not let it reach. */
 export async function invoiceDeliveredOrders(
   sb: Db,
   companyId: number,

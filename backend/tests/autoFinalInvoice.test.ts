@@ -122,19 +122,15 @@ describe('the final invoice at delivery', () => {
     expect(String(audit?.note)).toContain('Auto: final invoice at delivery');
   });
 
-  test('a second run finds the invoice and raises nothing beside it; a cancelled invoice does not count', async () => {
+  test('a second run finds the invoice and raises nothing beside it; one a person cancelled is not raised again, by the hook or the button', async () => {
     const sb = harness({ settings: [ON] });
     await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: 'u-1' });
     expect(await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: 'u-1' })).toEqual({ ok: true, status: 'already_invoiced' });
     expect(sis(sb)).toHaveLength(1);
-    /* Cancelled: the delivered lines are unbilled again — but the invoice's
-       own lines still hold the qty until the cancel releases them, which is
-       the picker's rule, not this hook's. Only the "live invoice" gate is
-       pinned here. */
     sis(sb)[0]!.status = 'CANCELLED';
-    const again = await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: 'u-1' });
-    expect(again.ok).toBe(true);
-    expect(again.status).not.toBe('already_invoiced');
+    expect(await autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: 'u-1' })).toEqual({ ok: true, status: 'invoice_cancelled' });
+    expect(await invoiceDeliveredOrders(sb, CO, 'u-9', NO_LIMIT)).toEqual({ ok: true, invoiced: [], skipped: [{ docNo: SO, why: 'invoice_cancelled' }], left: 0 });
+    expect(sis(sb)).toHaveLength(1);
   });
 
   test('a line already billed by hand is left out; nothing to bill, or deliveries still drafts, raise nothing', async () => {
@@ -160,7 +156,7 @@ describe('the final invoice at delivery', () => {
         { id: 'sii-1', sales_invoice_id: 'si-0', do_item_id: 'doi-2', qty: 2, line_total_sen: 100_000 },
       ],
     });
-    expect(await autoFinalInvoiceForOrder(billed, { docNo: SO, companyId: CO, actorId: 'u-1' })).toEqual({ ok: true, status: 'nothing_to_invoice' });
+    expect(await autoFinalInvoiceForOrder(billed, { docNo: SO, companyId: CO, actorId: 'u-1' })).toEqual({ ok: true, status: 'already_invoiced' });
 
     const draft = harness({ settings: [ON], doStatus: 'DRAFT' });
     expect(await autoFinalInvoiceForOrder(draft, { docNo: SO, companyId: CO, actorId: 'u-1' })).toEqual({ ok: true, status: 'nothing_to_invoice' });
@@ -204,11 +200,12 @@ describe('the final invoice at delivery', () => {
     const second = { id: 'do-2', company_id: CO, so_doc_no: SO, do_number: '2990-DO-2610-002', status: 'DELIVERED', debtor_code: null, debtor_name: 'Larding Chen', migrated_no_stock: false,
       do_date: '2026-10-15', customer_delivery_date: '2026-10-15', delivered_at: '2026-10-16T03:00:00Z', customer_delivered_date: null, currency: 'MYR' };
     const lines = [doLine('doi-9', { delivery_order_id: 'do-2', line_no: 1 })];
-    const both = harness({ settings: [ON], doOver: { delivered_at: '2026-10-02T03:00:00Z' }, extraDos: [second], extraLines: lines });
+    const orderOver = { total_revenue_sen: 500_000, local_total_sen: 500_000 };
+    const both = harness({ settings: [ON], orderOver, doOver: { delivered_at: '2026-10-02T03:00:00Z' }, extraDos: [second], extraLines: lines });
     await autoFinalInvoiceForOrder(both, { docNo: SO, companyId: CO, actorId: 'u-1' });
     expect(sis(both)[0]).toMatchObject({ invoice_date: '2026-10-16' });
     const billed = harness({
-      settings: [ON], doOver: { delivered_at: '2026-10-02T03:00:00Z' }, extraDos: [second], extraLines: lines,
+      settings: [ON], orderOver, doOver: { delivered_at: '2026-10-02T03:00:00Z' }, extraDos: [second], extraLines: lines,
       invoices: [{ id: 'si-0', company_id: CO, invoice_number: '2990-SI-2610-001', so_doc_no: null, status: 'SENT', total_sen: 200_000, paid_sen: 0 }],
       siItems: [{ id: 'sii-0', sales_invoice_id: 'si-0', do_item_id: 'doi-9', qty: 1, line_total_sen: 200_000 }],
     });
@@ -257,7 +254,8 @@ describe('the final invoice at delivery', () => {
     expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 0, local_total_sen: 0 } }))).toEqual([{ ...at, priceDiffers: true }]);
     expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 290_000, local_total_sen: 290_000 } }))).toEqual([{ ...at, priceDiffers: true }]);
     const theirs = { id: 'do-0', company_id: CO, so_doc_no: SO, status: 'DELIVERED', migrated_no_stock: true, do_date: '2026-06-01', customer_delivery_date: null, delivered_at: null, customer_delivered_date: null, local_total_sen: 200_000 };
-    expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 500_000, local_total_sen: 500_000 }, extraDos: [theirs] }))).toEqual([{ ...at, deliveredSen: 500_000, priceDiffers: false }]);
+    const theirLines = [doLine('doi-0', { delivery_order_id: 'do-0' })];
+    expect(await listed(harness({ settings: [ON], orderOver: { total_revenue_sen: 500_000, local_total_sen: 500_000 }, extraDos: [theirs], extraLines: theirLines }))).toEqual([{ ...at, deliveredSen: 500_000, priceDiffers: false }]);
   });
 
   test('Invoice them now skips an order whose deliveries charge another amount than it does, and says why', async () => {
@@ -316,14 +314,17 @@ describe('the final invoice at delivery', () => {
       expect(r).toEqual({ ok: true, invoiced: [], skipped: [{ docNo: SO, why: expect.stringMatching(/^2990-SI-\d{4}-001 is raised but not in the books: group_unbound$/) }], left: 0 });
     });
 
-    test('an invoice that came out at RM 0 is right for free goods only: beside a delivery that charges money it counts as failed', async () => {
+    test('RM 0 is right for free goods only: an order that costs money, whose delivery lines lost their price, is left to a person', async () => {
       const unpriced = (sen: number) => {
         const sb = harness({ settings: [ON], orderOver: { total_revenue_sen: sen, local_total_sen: sen }, doOver: { local_total_sen: sen } });
         for (const l of sb.tables.delivery_order_items as Row[]) l.unit_price_sen = 0;
         return sb;
       };
       expect(await sweepDeliveredInvoices(unpriced(0), NOW, NO_LIMIT)).toEqual({ companies: 1, waiting: 1, invoiced: [`2990-SI-${yymm()}-001`], failed: 0 });
-      expect(await sweepDeliveredInvoices(unpriced(300_000), NOW, NO_LIMIT)).toEqual({ companies: 1, waiting: 1, invoiced: [], failed: 1 });
+      const lost = unpriced(300_000);
+      expect(await sweepDeliveredInvoices(lost, NOW, NO_LIMIT)).toEqual({ companies: 1, waiting: 1, invoiced: [], failed: 0 });
+      expect(await invoiceDeliveredOrders(lost, CO, 'u-9', NO_LIMIT)).toMatchObject({ invoiced: [], skipped: [{ docNo: SO, why: 'delivery_price_differs_from_order' }] });
+      expect(sis(lost)).toHaveLength(0);
     });
   });
 

@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
-import { autoFinalInvoiceForOrder, deliveredUninvoiced, sweepDeliveredInvoices } from '../src/scm/lib/auto-final-invoice';
+import { autoFinalInvoiceForOrder, deliveredUninvoiced, invoiceDeliveredOrders, sweepDeliveredInvoices } from '../src/scm/lib/auto-final-invoice';
 import { doLineRemaining } from '../src/scm/lib/do-line-remaining';
 import { readSoLineFreeze } from '../src/scm/lib/downstream-lock';
 import { soLineFrozen } from '../src/scm/shared/so-line-freeze';
@@ -71,6 +71,14 @@ type Sb = ReturnType<typeof harness>;
 const invoicesOf = (sb: Sb) => sb.tables.sales_invoices as Row[];
 const linesOf = (sb: Sb, invoiceId: unknown) => (sb.tables.sales_invoice_items as Row[]).filter((l) => l.sales_invoice_id === invoiceId);
 const raise = (sb: Sb) => autoFinalInvoiceForOrder(sb, { docNo: SO, companyId: CO, actorId: null });
+const daily = (sb: Sb) => sweepDeliveredInvoices(sb, '2026-12-21', NO_LIMIT);
+/** Somebody marked a delivery delivered. The status sync reads a delivery line with its delivery's status embedded. */
+const syncStatus = async (sb: Sb): Promise<string> => {
+  const statusOf = new Map((sb.tables.delivery_orders as Row[]).map((d) => [d.id, d.status]));
+  for (const l of sb.tables.delivery_order_items as Row[]) l.delivery_orders = { status: statusOf.get(l.delivery_order_id) };
+  await syncSoDeliveredFromDo(sb as never, [SO], 'st-9');
+  return String((sb.tables.mfg_sales_orders as Row[])[0]!.status);
+};
 const waiting = async (sb: Sb) => (await deliveredUninvoiced(sb, CO) as { orders: Array<Record<string, unknown>> }).orders;
 
 /** The main goods went out on 4 December; its invoice carries the gift to follow. */
@@ -136,13 +144,15 @@ describe('the goods the order charges for have arrived and a free pillow is stil
     })).toMatchObject({ ok: false, status: 409, body: { error: 'over_remaining' } });
   });
 
-  test('once that invoice is cancelled the order is left to a person, and the pillow delivered since can go on the next one', async () => {
+  test('once that invoice is cancelled the order is left to a person, delivering the pillow included, and the pillow can go on the next one', async () => {
     const sb = await invoicedWithGiftOwed();
-    sendTheGift(sb);
     invoicesOf(sb)[0]!.status = 'CANCELLED';
-    expect(await raise(sb)).toEqual({ ok: true, status: 'left_to_person' });
+    sendTheGift(sb, { status: 'DELIVERED', customer_delivered_date: '2026-12-17' });
+    expect(await syncStatus(sb)).toBe('DELIVERED');
     expect(await waiting(sb)).toEqual([expect.objectContaining({ docNo: SO, invoiceCancelled: true })]);
-    expect(await sweepDeliveredInvoices(sb, '2026-12-21', NO_LIMIT)).toMatchObject({ waiting: 0, invoiced: [] });
+    expect(await daily(sb)).toMatchObject({ waiting: 0, invoiced: [] });
+    expect(await invoiceDeliveredOrders(sb, CO, 'u-9', NO_LIMIT)).toMatchObject({ invoiced: [], skipped: [{ docNo: SO, why: 'invoice_cancelled' }] });
+    expect(invoicesOf(sb)).toHaveLength(1);
     const rem = await doLineRemaining(sb, ['do-2'], 'invoiceable');
     if (!rem.ok) throw new Error('not read');
     expect(rem.lines.get('di-gift')).toMatchObject({ remaining: 2 });
@@ -172,13 +182,9 @@ describe('the goods the order charges for have arrived and a free pillow is stil
 });
 
 describe('a delivery is marked delivered while something is still owed', () => {
-  /* The status sync reads a delivery line with its delivery's status embedded. */
   const synced = async (o: Parameters<typeof harness>[0]) => {
     const sb = harness(o);
-    const statusOf = new Map((sb.tables.delivery_orders as Row[]).map((d) => [d.id, d.status]));
-    for (const l of sb.tables.delivery_order_items as Row[]) l.delivery_orders = { status: statusOf.get(l.delivery_order_id) };
-    await syncSoDeliveredFromDo(sb as never, [SO], 'st-9');
-    return { sb, status: (sb.tables.mfg_sales_orders as Row[])[0]!.status };
+    return { sb, status: await syncStatus(sb) };
   };
   const delivered = { status: 'DELIVERED', customer_delivered_date: '2026-12-05' };
 
@@ -200,6 +206,33 @@ describe('a delivery is marked delivered while something is still owed', () => {
     const { sb } = await synced({ dos: [doRow('do-1')] });
     expect(invoicesOf(sb)).toHaveLength(0);
     expect((await waiting(sb)).map((o) => o.docNo)).toEqual([SO]);
+  });
+
+  test('goods it charges for are on a delivery still to come: the order turns delivered, the invoice waits for their day', async () => {
+    const { sb, status } = await synced({
+      order: { total_revenue_sen: 400_000, local_total_sen: 400_000 },
+      soLines: [soLine('so-main'), soLine('so-bed', { item_group: 'mattress', item_code: 'MAT-S', unit_price_sen: 100_000, total_sen: 100_000 })],
+      dos: [doRow('do-1', { do_date: '2999-01-01' }), doRow('do-2', { ...delivered, local_total_sen: 100_000 })],
+      doLines: [doLine('di-main', 'do-1', 'so-main'), doLine('di-bed', 'do-2', 'so-bed', { item_code: 'MAT-S', unit_price_sen: 100_000 })],
+    });
+    expect(status).toBe('DELIVERED');
+    expect(await daily(sb)).toMatchObject({ waiting: 0, invoiced: [] });
+    expect(invoicesOf(sb)).toHaveLength(0);
+    (sb.tables.delivery_orders as Row[])[0]!.do_date = '2026-12-12';
+    expect(await daily(sb)).toMatchObject({ waiting: 1, failed: 0 });
+    expect(invoicesOf(sb)).toEqual([expect.objectContaining({ total_sen: 400_000, invoice_date: '2026-12-12' })]);
+  });
+
+  test('the delivery charges another amount than the order, or an invoice is being drafted: the order turns delivered and a person invoices it', async () => {
+    const only = { soLines: [soLine('so-main')], dos: [doRow('do-1', delivered)] };
+    const dearer = await synced({ ...only, order: { total_revenue_sen: 310_000, local_total_sen: 310_000 } });
+    expect(dearer.status).toBe('DELIVERED');
+    expect(invoicesOf(dearer.sb)).toHaveLength(0);
+    expect(await waiting(dearer.sb)).toEqual([expect.objectContaining({ docNo: SO, priceDiffers: true })]);
+    const drafted = await synced({ ...only, invoices: [{ id: 'si-0', company_id: CO, invoice_number: 'HC-SI-2612-001', so_doc_no: SO, status: 'DRAFT', total_sen: 300_000, paid_sen: 0 }] });
+    expect(drafted.status).toBe('DELIVERED');
+    expect(await waiting(drafted.sb)).toEqual([]);
+    expect(invoicesOf(drafted.sb)).toHaveLength(1);
   });
 
   test('nothing is owed: the order is delivered and invoiced as before', async () => {
@@ -289,9 +322,36 @@ describe('anything charged that has no invoice yet is billed', () => {
     expect(await raise(early)).toEqual({ ok: true, status: 'before_books' });
     expect(await waiting(early)).toEqual([]);
 
+    const feeSince = harness({
+      order: { status: 'DELIVERED', total_revenue_sen: 315_000, local_total_sen: 315_000 },
+      soLines: [soLine('so-main'), soLine('so-fee', { item_code: 'SVC-DELIVERY', item_group: 'service', unit_price_sen: 15_000, total_sen: 15_000 })],
+      dos: [doRow('do-1', { do_date: '2026-08-20', status: 'DELIVERED', migrated_no_stock: true }), doRow('do-3', { do_date: '2026-12-10', local_total_sen: 15_000 })],
+      doLines: [doLine('di-main', 'do-1', 'so-main'), doLine('di-fee', 'do-3', 'so-fee', { item_code: 'SVC-DELIVERY', item_group: 'service', unit_price_sen: 15_000 })],
+    });
+    expect(await raise(feeSince)).toMatchObject({ status: 'invoiced', lines: 1 });
+    expect(invoicesOf(feeSince)[0]).toMatchObject({ total_sen: 15_000, invoice_date: '2026-12-10' });
+
     const elsewhere = harness({ invoices: [paper('si-0', { company_id: 2, total_sen: 300_000 })] });
     expect(await raise(elsewhere)).toMatchObject({ status: 'invoiced' });
     expect(await autoFinalInvoiceForOrder(harness(), { docNo: SO, companyId: 2, actorId: null })).toMatchObject({ ok: true, status: 'switched_off' });
+  });
+
+  test('no RM 0 invoice: goods billed on another order\'s invoice, or sent again at RM 0 after a return', async () => {
+    const billedOn = (soDocNo: string, more: Parameters<typeof harness>[0]) => harness({
+      order: { status: 'DELIVERED' }, invoices: [paper('si-1', { so_doc_no: soDocNo, total_sen: 300_000 })],
+      siItems: [{ id: 'sii-1', company_id: CO, sales_invoice_id: 'si-1', do_item_id: 'di-main', so_item_id: null, qty: 1, line_total_sen: 300_000, to_follow: false }], ...more,
+    });
+    const merged = billedOn('HC-SO-2612-777', { dos: [doRow('do-1'), giftDo()], doLines: [doLine('di-main', 'do-1', 'so-main'), giftDoLine()] });
+    const replaced = billedOn(SO, {
+      soLines: [soLine('so-main')], dos: [doRow('do-1'), doRow('do-2', { do_date: '2026-12-17', local_total_sen: 0 })],
+      doLines: [doLine('di-main', 'do-1', 'so-main'), doLine('di-again', 'do-2', 'so-main', { unit_price_sen: 0 })],
+      returns: [{ id: 'dr-1', company_id: CO, status: 'RECEIVED' }], returnLines: [{ id: 'dri-1', company_id: CO, delivery_return_id: 'dr-1', do_item_id: 'di-main', qty_returned: 1 }],
+    });
+    for (const sb of [merged, replaced]) {
+      expect(await raise(sb)).toEqual({ ok: true, status: 'already_invoiced' });
+      expect(await waiting(sb)).toEqual([]);
+      expect(invoicesOf(sb)).toHaveLength(1);
+    }
   });
 
   test('a read that fails raises nothing', async () => {
