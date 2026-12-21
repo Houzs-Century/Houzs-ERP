@@ -3,6 +3,7 @@ import type { BankColumnMap, BankParseConfig } from './bank-parse';
 import type { BankRecognitionRule, PayableBatch, PayoutAdviceForMatch, QrReportForMatch } from './bank-match';
 import type { LedgerMovement } from './bank-reconcile';
 import { lockMonthOf, monthAsDate, monthFromDate, type MonthLock } from './bank-lock';
+import { wholeRead } from './ledger-reads';
 import { isReversalPair } from './reversal-pairs';
 import { lineForRepeats, type LineForRepeats } from './bank-repeats';
 import { SOLD_BY_COLUMNS, SOLD_BY_SOURCE, isSoldByOther, soldByDocNo, type SoldByMark } from './sold-by-keys';
@@ -298,13 +299,13 @@ export async function loadPayoutAdvices(
 export async function loadAccountLedger(
   sb: any, companyId: number, accountCode: string, upTo: string,
 ): Promise<{ ok: true; movements: LedgerMovement[] } | Fail> {
-  const { data, error } = await paginateAll<Record<string, any>>((lo, hi) => sb.from('v_gl_entries')
+  const { data, error } = await wholeRead(paginateAll<Record<string, any>>((lo, hi) => sb.from('v_gl_entries')
     .select('je_no, entry_date, source_type, source_doc_no, debit_sen, credit_sen, notes, party_name, reversed, reversed_by_je')
     .eq('company_id', companyId)
     .eq('account_code', accountCode)
     .lte('entry_date', upTo)
     .order('line_id')
-    .range(lo, hi));
+    .range(lo, hi)));
   if (error) return { ok: false, reason: error.message };
 
   const byJe = new Map<string, LedgerMovement>();
