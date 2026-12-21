@@ -7,7 +7,7 @@ import type { PositionPolicyRow } from './positionPolicyRows';
 /** The claims shape this build mints and honours. Bump it whenever a field that
  *  decides authorization joins the pass: an older pass is then refused on the
  *  fast path and re-issued by the DB path, instead of authorizing with a hole. */
-export const SESSION_PASS_CLAIMS_VERSION = 4;
+export const SESSION_PASS_CLAIMS_VERSION = 5;
 
 /** 8 hours — one working day. A pass self-expires at the end of the day; the
  *  revocation list (stage 4) handles anything faster than that. Long enough
@@ -48,6 +48,7 @@ export interface SessionPassClaims extends SessionClaims {
   brand_scope: string[] | null;
   scope_to_pic: boolean;
   scm_l2_configured: boolean;
+  scm_finance_configured: boolean;
   position_policy: PositionPolicyRow | null;
   position_capabilities: string[];
   can_create_projects: boolean;
@@ -87,6 +88,7 @@ export async function issueSessionPass(
     brand_scope: user.brand_scope,
     scope_to_pic: user.scope_to_pic,
     scm_l2_configured: user.scm_l2_configured,
+    scm_finance_configured: user.scm_finance_configured,
     position_policy: user.position_policy ?? null,
     position_capabilities: user.position_capabilities ?? [],
     can_create_projects: user.can_create_projects === true,
@@ -125,6 +127,7 @@ export function authUserFromPass(claims: SessionPassClaims): AuthUser {
     brand_scope: claims.brand_scope,
     page_access: claims.page_access as AuthUser['page_access'],
     scm_l2_configured: claims.scm_l2_configured,
+    scm_finance_configured: claims.scm_finance_configured,
     position_policy: claims.position_policy ?? null,
     position_capabilities: claims.position_capabilities,
     can_create_projects: claims.can_create_projects === true,
