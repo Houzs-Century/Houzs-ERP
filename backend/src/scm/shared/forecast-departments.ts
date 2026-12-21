@@ -120,5 +120,5 @@ export function actualDepartmentMonth(
     const whole = wholeOf(parts, sumOf(Object.values(system)), l.basisSen);
     return { ...l, bp: whole.bp, typed: whole.typed, systemSen: whole.systemSen };
   });
-  return { total: { ...company, lines: all, fairs: [], figures: [], events: 0, estimated: 0 }, departments: close(d.between, baseSen) };
+  return { total: { ...company, lines: all, fairs: [], figures: [], events: 0, estimated: 0 }, departments: close(d.between, baseSen), baseSen };
 }

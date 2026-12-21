@@ -1294,6 +1294,19 @@ describe("GET /accounting/forecast/actual-departments — the Forecast's Actual 
     expect(['501-0000', '900-R005'].map((k) => shop.homes[k])).toEqual(['showroom', 'showroom']);
   });
 
+  test("G&A's HQ teams come at the month's average of their own rows on its page, on Actual and on orders", async () => {
+    for (const [door, basis] of [['/forecast/actual-departments', 'actual'], ['/forecast/departments', 'performance']] as const) {
+      clearAutoCache();
+      const h = harness(HOUZS());
+      const { teams } = (await h.get(door)).body;
+      const page = (await h.get(`/departments/dept?d=ga&dbasis=${basis}&${WINDOW}`)).body;
+      const row = nodes(page.tree.expenses).find((n: any) => n.key === 'team:FINANCE');
+      expect(teams.map((t: any) => [t.key, t.label, t.code])).toEqual([['team:FINANCE', row.label, '900-S100']]);
+      expect(teams[0].averageSen).toBe(third(row.amountSen));
+      expect(teams[0].averageSen).toBeGreaterThan(0);
+    }
+  });
+
   test("the statements' right only", async () => {
     expect((await harness(HOUZS(), ['scm.access']).get('/forecast/actual-departments')).status).toBe(403);
   });

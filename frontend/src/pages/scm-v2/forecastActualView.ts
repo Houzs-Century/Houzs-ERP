@@ -19,9 +19,8 @@ import { ALL_DEPARTMENTS, type MonthView } from './forecastPerformanceView';
 import { monthName } from './reports/statementColumns';
 
 type Typed = Pick<ForecastDraft, 'grid' | 'sup' | 'departments'>;
-/** One month as Actual shows it for the choice of department; `salesSen` is the company's, what every % is of. */
-export type ActualMonth = Pick<MonthView, 'salesSen' | 'lines' | 'between' | 'totals'>;
-export type ActualLine = ActualMonth['lines'][number];
+/** A line of a month as Actual shows it for the choice of department. */
+export type ActualLine = MonthView['lines'][number];
 
 /** The months of Actual, the company's and each department's, with what is typed for single departments in them;
     `timedSales`: the months whose sales are still the worked-out ones. */
@@ -38,9 +37,12 @@ export function actualByDepartment(
 }
 
 /** The company's month on its own, for as long as how a line is split by department is not read. */
-export function companyAlone(m: string, base: EffectiveForecast, typed: Typed, accounts: ForecastAccount[]): ActualMonth {
+export function companyAlone(m: string, base: EffectiveForecast, typed: Typed, accounts: ForecastAccount[]): MonthView {
   const { salesSen, lines, totals } = monthFigures(ownOf(base.grid, m) ?? {}, ownOf(typed.sup, m) ?? {}, accounts);
-  return { salesSen, lines: lines.map((l) => ({ ...l, typed: null, systemSen: l.amountSen })), between: [], totals: { ...totals, betweenSen: 0 } };
+  return {
+    salesSen, baseSen: 0, events: 0, estimated: 0, fairs: [], figures: [], between: [],
+    lines: lines.map((l) => ({ ...l, typed: null, systemSen: l.amountSen })), totals: { ...totals, betweenSen: 0 },
+  };
 }
 
 /** Basis points as a box writes them: 1250 is 12.5. */

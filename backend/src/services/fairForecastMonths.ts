@@ -23,7 +23,7 @@ import { lastEventsOf, type LineSource } from './eventForecast';
 import { ORDERS_RECORD_FROM, layerEvent, type EventLayered, type LayerProject } from './eventLayers';
 import { LEDGER_COST_CATEGORIES } from './projects';
 import { notShowroomSql } from '../scm/lib/showroom-project';
-import type { FairLineKey, FairMonth } from '../scm/shared/forecast-pnl';
+import type { FairForecast, FairLineKey, FairMonth } from '../scm/shared/forecast-pnl';
 
 type ProjectRow = LayerProject & { code: string | null; name: string | null; total_sales: number | string | null };
 
@@ -114,14 +114,25 @@ async function readFairs(
   }
 }
 
-/** The company's fairs starting from `from` to `to` (YYYY-MM, both included), by month.
-    A failed read says why. */
+/** The company's fairs starting from `from` to `to` (YYYY-MM, both included), by month, and each of them on its own,
+    in the order they start. A failed read says why. */
 export async function fairForecastByMonth(
   env: Env, companyId: number, from: string, to: string, today: string,
-): Promise<{ ok: true; months: FairMonth[] } | { ok: false; reason: string }> {
+): Promise<{ ok: true; months: FairMonth[]; fairs: FairForecast[] } | { ok: false; reason: string }> {
   const read = await readFairs(env, companyId, (m) => m >= from && m <= to, today);
   if (!read.ok) return read;
-  return { ok: true, months: addUpFairMonths(read.fairs.map(({ p, got }) => ({ start_date: p.start_date, lines: fairLinesOf(got), estimated: got.layers.estimated }))) };
+  return {
+    ok: true,
+    months: addUpFairMonths(read.fairs.map(({ p, got }) => ({ start_date: p.start_date, lines: fairLinesOf(got), estimated: got.layers.estimated }))),
+    fairs: read.fairs.map(({ p, got }): FairForecast => {
+      const start = String(p.start_date).slice(0, 10);
+      const layered: Partial<Record<string, { source: LineSource }>> = got.layers.lines;
+      return {
+        id: p.id, name: p.name ?? p.code ?? `Fair ${p.id}`, start, month: start.slice(0, 7),
+        lines: Object.fromEntries(Object.entries(fairLinesOf(got)).filter(([, sen]) => sen !== 0).map(([key, sen]) => [key, { sen, source: layered[key]?.source ?? 'actual' }])),
+      };
+    }).sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name)),
+  };
 }
 
 /** One fair's Setup in sen, as Project Overview reads it, in the month it starts; `source`: its own figure, its typed

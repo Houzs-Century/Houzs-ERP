@@ -320,7 +320,13 @@ const CEILINGS = {
   // renderers and pdf-qr into shared/ behind lazy wrappers and add no eager
   // module; the new lazy chunks' names in the entry's map crossed it by
   // +0.1 KB gzip. Same mechanism as the bumps above.
-  INITIAL_JS_GZIP: 184 * KB,
+  // 184 -> 185 on 2026-12-21: main sat AT 184.0 (183,978 bytes in a local
+  // build of the merge base); the Forecast P&L with the Department P&L's tools
+  // (PR #6733) adds no eager module (its page, its table and its queries are
+  // lazy) and crossed it by 42 bytes, one more shared lazy chunk's name in the
+  // entry's map: initial-app 96,444 -> 96,490 bytes gzip. Same mechanism as the
+  // bumps above.
+  INITIAL_JS_GZIP: 185 * KB,
   // Everything the app can lazy-load (users only fetch the routes they visit).
   // A soft guard against unbounded total growth, not a first-paint cost. Left
   // at 1800 deliberately — main is at ~99% of it and RAISING IT AGAIN IS NOT

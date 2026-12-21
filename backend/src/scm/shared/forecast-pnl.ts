@@ -378,6 +378,12 @@ export function fairLineOfGroup(block: ForecastBlockKey, group: string): FairLin
 /** A month's fairs: how many start in it, how many of those carry an estimate (a typed
     forecast or the last fair's actual on some line), and each line in sen. */
 export type FairMonth = { month: string; events: number; estimated: number; amounts: Partial<Record<FairLineKey, number>> };
+/** One fair of a month, in the month it starts: each line it has in sen, and whose figure that is — the fair's own, its typed
+    forecast, or the last same fair's. A month's fairs add up to its `amounts`. */
+export type FairForecast = {
+  id: number; name: string; start: string; month: string;
+  lines: Partial<Record<FairLineKey, { sen: number; source: 'actual' | 'forecast' | 'last_event' }>>;
+};
 /** The accounts each kind of fairs' line stands in for. */
 export type FairStandIns = Partial<Record<FairStandIn, string[]>>;
 export type FairFigure = { key: FairLineKey; label: string; block: ForecastBlockKey; amountSen: number };
@@ -407,6 +413,8 @@ export type ForecastDepartments = {
   between: Array<{ id: string; label: string; payer: string; payee: string; bp: number | null; averageSen: number }>;
   salesShares: Partial<Record<FairLineKey, number>>;
 };
+/** An HQ team's part of a payroll account's 3-month average in G&A, under the key its row goes by on the Department P&L. */
+export type ForecastTeam = { key: string; label: string; code: string; averageSen: number };
 /** The averages the company's view takes. */
 export type ForecastAverages = Pick<ForecastDepartments, 'lines' | 'figures'>;
 
@@ -633,7 +641,8 @@ export type DepartmentFigures = {
 };
 /** The company's month: the departments added up, line by line. */
 export type CompanyMonth = Omit<PerformanceFigures, 'fairs' | 'lines' | 'figures'> & Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures'>;
-export type DepartmentMonth = { total: CompanyMonth; departments: DepartmentFigures[] };
+/** `baseSen`: the sales excluding service the rates between the departments are of. */
+export type DepartmentMonth = { total: CompanyMonth; departments: DepartmentFigures[]; baseSen: number };
 
 const addedUp = (x: Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures'>): ForecastTotals =>
   totalsOf((key) => [...x.fairs, ...x.lines, ...x.figures].reduce((s, y) => (y.block === key ? s + y.amountSen : s), 0));
@@ -729,9 +738,10 @@ export function departmentMonthFigures(
     return whole.sen !== 0 || whole.typed ? [figure(whole)] : [];
   });
 
-  const departments = close(d.between, fairs.find((x) => x.key === 'sales')?.amountSen ?? 0);
+  const baseSen = fairs.find((x) => x.key === 'sales')?.amountSen ?? 0;
+  const departments = close(d.between, baseSen);
   const company = { fairs, lines: allLines, figures };
-  return { total: { ...system, ...company, totals: addedUp(company) }, departments };
+  return { total: { ...system, ...company, totals: addedUp(company) }, departments, baseSen };
 }
 
 /** A new month starts from the previous month's percentages; its amounts — the sales above all — start blank. */

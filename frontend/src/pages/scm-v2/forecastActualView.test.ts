@@ -31,8 +31,7 @@ test('All departments is the same before and after how the lines are split is re
   const months = ['2026-12', '2027-01'];
   const split = actualByDepartment(months, base, TYPED, INPUTS, ACCOUNTS, SHARES);
   for (const m of months) {
-    const { salesSen, lines, between, totals } = viewOf(split.months[m]!, 'all');
-    expect(companyAlone(m, base, TYPED, ACCOUNTS), m).toEqual({ salesSen, lines, between, totals });
+    expect(companyAlone(m, base, TYPED, ACCOUNTS), m).toEqual({ ...viewOf(split.months[m]!, 'all'), baseSen: 0 });
   }
   expect(split.timedSales).toEqual(base.timedSales);
   expect(split.timedSales).toHaveProperty('2026-12');

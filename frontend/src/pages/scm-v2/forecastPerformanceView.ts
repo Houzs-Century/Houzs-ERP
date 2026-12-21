@@ -12,17 +12,20 @@
 
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import type { ForecastTyping } from '../../vendor/scm/lib/forecast-queries';
-import type { SheetRow } from '../../vendor/scm/lib/report-sheet';
+import { pctOf } from '../../vendor/scm/lib/report-layout';
 import {
   departmentMonthFigures, isAmountCell, shareOut, typedOn,
   type CompanyMonth, type DepartmentFigures, type DepartmentGrid, type DepartmentMonth, type DepartmentTotals, type FairMonth, type ForecastAccount, type ForecastCell,
   type ForecastDepartments, type ForecastGrid, type SupplierGrid, type TypedGrid, type TypedMark,
 } from '../../vendor/shared/forecast-pnl';
+import { fmtPctBeside } from './reports/FinanceGrid';
 
 export const ALL_DEPARTMENTS = 'all';
 
-/** One month as the view shows it; `salesSen` is the company's, what every % is of. */
-export type MonthView = Pick<CompanyMonth, 'salesSen' | 'events' | 'estimated'> & Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures' | 'between' | 'totals'>;
+/** One month as a view shows it; `salesSen` is the company's, what every % is of, and `baseSen` its sales excluding service,
+    what the charges between departments are of. */
+export type MonthView = Pick<CompanyMonth, 'salesSen' | 'events' | 'estimated'> & Pick<DepartmentMonth, 'baseSen'>
+  & Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures' | 'between' | 'totals'>;
 
 /** Each month's figures, the company's and each department's, with what was typed over them. `own`: what Actual has
     typed for single departments. */
@@ -67,14 +70,13 @@ const NO_TOTALS: DepartmentTotals = {
 /** One month for the choice: the company's, or the department's (empty in a month it has no column). */
 export function viewOf(m: DepartmentMonth, dept: string): MonthView {
   const t = m.total;
-  const common = { salesSen: t.salesSen, events: t.events, estimated: t.estimated };
+  const common = { salesSen: t.salesSen, baseSen: m.baseSen, events: t.events, estimated: t.estimated };
   if (dept === ALL_DEPARTMENTS) return { ...common, fairs: t.fairs, lines: t.lines, figures: t.figures, between: [], totals: { ...t.totals, betweenSen: 0 } };
   const d = m.departments.find((x) => x.key === dept);
   if (!d) return { ...common, fairs: t.fairs.map((x) => ({ ...x, amountSen: 0, typed: null, systemSen: 0, bp: null })), lines: [], figures: [], between: [], totals: NO_TOTALS };
   return { ...common, fairs: d.fairs, lines: d.lines, figures: d.figures, between: d.between, totals: d.totals };
 }
 
-export const BETWEEN_LABEL = 'Charges between departments';
 type WithBetween = { between: MonthView['between']; totals: DepartmentTotals } | undefined;
 /** The charges between departments with anything in any of the months, each once. */
 export function betweenRows(months: readonly WithBetween[]): Array<{ id: string; label: string; averaged: boolean }> {
@@ -87,22 +89,15 @@ export function betweenRows(months: readonly WithBetween[]): Array<{ id: string;
 /** One of them in a month: + paid to the department, - paid by it. */
 export const betweenSen = (month: WithBetween, id: string): number =>
   (month?.between ?? []).reduce((s, x) => (x.id === id ? s + x.amountSen : s), 0);
-/** The charges between departments as a file prints them; none, no rows. */
-export function betweenSheet(months: readonly WithBetween[]): SheetRow[] {
-  const rows = betweenRows(months);
-  if (rows.length === 0) return [];
-  return [
-    { kind: 'block', depth: 0, label: BETWEEN_LABEL, cells: [] },
-    ...rows.map((x): SheetRow => ({ kind: 'row', depth: 1, label: x.label, cells: months.map((v) => betweenSen(v, x.id)) })),
-    { kind: 'total', depth: 0, label: `TOTAL ${BETWEEN_LABEL.toUpperCase()}`, cells: months.map((v) => v?.totals.betweenSen ?? 0) },
-  ];
-}
-
-/** A figure's share of the month's sales, to one decimal. */
+/** A figure's share of the month's sales as the table prints a %; nothing in a month without sales. */
 export const pctOfSales = (sen: number, salesSen: number): string => {
-  if (salesSen === 0) return '—';
-  const pct = Math.round((sen / salesSen) * 1000) / 10;
-  return `${(pct === 0 ? 0 : pct).toFixed(1)}%`;
+  const pct = pctOf(sen, salesSen);
+  return pct === null ? '' : fmtPctBeside(pct);
+};
+/** A typed % as its box writes it: to one decimal, or to the two it was typed with. */
+export const typedPct = (bp: number): string => {
+  const text = `${(Math.abs(bp) / 100).toFixed(2).replace(/0$/, '')}%`;
+  return bp < 0 ? `(${text})` : text;
 };
 
 /** One figure a box shows: its amount and what was typed on it. */
@@ -113,7 +108,7 @@ export type BoxKind = 'amount' | 'percent';
 export function boxText(kind: BoxKind, x: ShownFigure | undefined, salesSen: number): string {
   if (!x || (x.amountSen === 0 && x.typed === null)) return '';
   if (kind === 'amount') return fmtSenPlain(x.amountSen);
-  return x.typed === 'percent' && x.bp !== null ? `${(x.bp / 100).toFixed(2).replace(/0$/, '')}%` : pctOfSales(x.amountSen, salesSen);
+  return x.typed === 'percent' && x.bp !== null ? typedPct(x.bp) : pctOfSales(x.amountSen, salesSen);
 }
 
 /** What a box says to anything that is no number. */

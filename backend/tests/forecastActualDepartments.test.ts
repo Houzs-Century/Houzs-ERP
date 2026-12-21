@@ -139,6 +139,7 @@ describe('a month typed by hand', () => {
   test("the charges between departments: each rate of the selling department's sales without the service, the trips at their average", () => {
     const got = world({ typed: { [HAND]: LINES } }).month(HAND);
     /* Exhibition's sales of 90,000 less its adjustments of 1,500, without the 5,000 of service. */
+    expect(got.baseSen).toBe(88_500);
     expect(dept(got, 'exhibition').between.map((b) => [b.id, b.amountSen])).toEqual([['charge:ga', -7_080], ['charge:operation', -6_195]]);
     expect(dept(got, 'operation').between.map((b) => [b.id, b.amountSen, b.averaged])).toEqual([['charge:operation', 6_195, false], ['charge:trips', -40, true]]);
     expect(dept(got, 'exhibition').totals).toMatchObject({ tradingIncomeSen: 93_500, costOfSalesSen: 40_000, expensesSen: 600, betweenSen: -13_275, profitBeforeTaxSen: 39_625, netProfitSen: 39_625 });

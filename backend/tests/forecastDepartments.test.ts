@@ -21,7 +21,7 @@ import {
   FAIR_LINES, departmentMonthFigures, performanceMonthFigures, splitByWeights,
   type FairMonth, type ForecastAccount, type ForecastDepartments, type ForecastLines,
 } from '../src/scm/shared/forecast-pnl';
-import { averageWindow, forecastAverages, forecastBetween, salesShares } from '../src/scm/lib/forecast-averages';
+import { averageWindow, forecastAverages, forecastBetween, salesShares, teamAverages } from '../src/scm/lib/forecast-averages';
 import type { DeptLines } from '../src/scm/lib/department-pnl';
 import type { BetweenRow } from '../src/scm/lib/department-columns';
 
@@ -126,6 +126,7 @@ describe('by department', () => {
     expect(betweenOf('setupDismantle')).toEqual([['charge:setupDismantle', 100_000], ['charge:trips', -40_000]]);
     expect(betweenOf('ga')).toEqual([['charge:ga', 800_000]]);
     expect(dept('logistics').between.find((b) => b.id === 'charge:trips')?.averaged).toBe(true);
+    expect(got.baseSen).toBe(10_000_000);
   });
 
   test('each department\'s profit is after the charges; the departments add up to the company, the charges come out even', () => {
@@ -228,6 +229,19 @@ describe('the averages, from All\'s columns over the window', () => {
       { id: 'charge:ga', label: 'G&A', payer: 'exhibition', payee: 'ga', bp: 800, averageSen: 0 },
       { id: 'charge:operation', label: 'Operation', payer: 'exhibition', payee: 'operation', bp: 700, averageSen: 0 },
       { id: 'charge:trips', label: 'Trips', payer: 'setupDismantle', payee: 'logistics', bp: null, averageSen: 30_000 },
+    ]);
+  });
+
+  test("G&A's HQ teams: each one's part of each payroll account over the window, estimates in it, to the sen", () => {
+    const part = (team: 'FINANCE' | 'HR', code: string, month: string, sen: number, estimate = false) => ({ team, code, month, sen, estimate });
+    const got = teamAverages([
+      part('HR', '900-S001', '2026-10', 300), part('FINANCE', '900-S001', '2026-09', 100), part('FINANCE', '900-S001', '2026-11', 101, true),
+      part('FINANCE', '900-E001', '2026-10', 31), part('FINANCE', '900-S001', '2026-08', 9_999), part('HR', '900-E001', '2026-10', 1),
+    ], WINDOW);
+    expect(got).toEqual([
+      { key: 'team:FINANCE', label: 'Finance team · salary, EPF, SOCSO, EIS, allowance', code: '900-E001', averageSen: 10 },
+      { key: 'team:FINANCE', label: 'Finance team · salary, EPF, SOCSO, EIS, allowance', code: '900-S001', averageSen: 67 },
+      { key: 'team:HR', label: expect.stringContaining('salary, EPF, SOCSO, EIS, allowance'), code: '900-S001', averageSen: 100 },
     ]);
   });
 
