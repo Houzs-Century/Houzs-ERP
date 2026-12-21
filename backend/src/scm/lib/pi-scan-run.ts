@@ -20,6 +20,7 @@ import {
 } from './pi-scan-match';
 import { CLAUDE_MODEL, type ContentBlock, type UploadedImage } from './scan-ocr';
 import { familiesByModelWord } from './scan-word-match';
+import { attachScanToDocs } from './scan-attach';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- schema-parameterised scm client, same alias as scan-so.ts / scan-sample-review.ts
 type SupabaseClient = SupabaseClientGeneric<any, any, any>;
@@ -153,12 +154,16 @@ export async function runPiScanJob(env: Env, job: PiScanJob): Promise<void> {
     const grnNumbers = [...new Set(res.created.flatMap((d) => d.grnNumbers))];
     await touch({ status: 'done', linked_doc_no: docNos.join(', ') });
 
+    const fileNote = await attachScanToDocs(env, svc, {
+      kind: 'PI', jobId: job.id, companyId: job.companyId, docs: res.created.map((d) => ({ id: d.id, docNo: d.invoiceNumber })), createdBy: job.userId,
+    });
     const reviewNote = summarizeUnmatched(match.unmatched.length, parsed);
     const body = [
       `Draft supplier invoice ${docNos.join(', ')} was created from Goods Receipt ${grnNumbers.join(', ')}. `
       + 'Open it to review and confirm — nothing is posted until you do.',
       tierNote(tier, parsed.poNo),
       reviewNote,
+      fileNote,
     ].filter(Boolean).join(' ');
     await notice(match.unmatched.length > 0 ? 'WARNING' : 'GENERAL', `Invoice saved as a draft — ${docNos.join(', ')}`, body);
   } catch (e) {
