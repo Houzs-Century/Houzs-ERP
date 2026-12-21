@@ -198,7 +198,7 @@ export function SpendView({ p, mode, period, months }: ViewProps) {
       sub: flagged.length > 0 ? `RM ${wholeRm(flagged.reduce((t, x) => t + x.l.amountSen, 0))} names another lorry` : 'none',
     },
   ];
-  const sheet = () => gridSheet({ title: 'Logistics cost · spend by lorry', subtitle: `${period} · RM`, period, nameLabel: 'Cost', columns, rows, showPct: false });
+  const sheet = () => gridSheet({ fold: null, title: 'Logistics cost · spend by lorry', subtitle: `${period} · RM`, period, nameLabel: 'Cost', columns, rows, showPct: false });
 
   return (
     <>
@@ -216,7 +216,7 @@ export function SpendView({ p, mode, period, months }: ViewProps) {
           </ul>
         </section>
       )}
-      <FinanceGrid layoutKey={`logistics-lorry-months|${mode}`} nameColumn={{ label: 'Cost', width: 250 }} columns={columns} rows={rows}
+      <FinanceGrid fold={null} layoutKey={`logistics-lorry-months|${mode}`} nameColumn={{ label: 'Cost', width: 250 }} columns={columns} rows={rows}
         title="Logistics cost · spend by lorry" subtitle={`${period} · RM`} ariaLabel="Spend by lorry" drillKey={`${months.join()}|${mode}`}
         foot={<span>From the books, a block per month (newest first) with a column per lorry: each line goes to the lorry its account names, else its description; driver pay and bills that name no lorry are Not tied. Repairs and insurance show actual (each bill in full in the month it is booked) and spread (as the P&amp;L counts it, over the months Finance gives them); the other costs are never spread. Total spend (spread) adds up to the P&amp;L&rsquo;s Total In-house Expenses. Instalment (HP) is what was paid on each lorry&rsquo;s HP account. A figure opens its lines.</span>} />
       <PetrolPerKm rows={perKm} months={months} loading={km.loading} failed={km.failed} />

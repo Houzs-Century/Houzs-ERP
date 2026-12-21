@@ -59,7 +59,7 @@ import {
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { ESTIMATE_NOTE, estimateText, type PnlEstimate } from './reports/pnlEstimates';
-import { CodesSwitch, LevelTool, MONTH_OPTIONS, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
+import { CodesSwitch, LevelTool, MONTH_OPTIONS, levelWord, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
 import {
   balanceColumns, columnsSpan, monthName, pnlColumns, statementLines,
   type StatementColumn, type StatementLine, type StatementView,
@@ -168,7 +168,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
   const periodText = view === 'month'
     ? `${monthName(span.from)} – ${monthName(span.to)} · ${months} months`
     : `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
-  const levelText = level === 'all' ? '' : ` · level ${level}`;
+  const levelText = levelWord(level);
   useReportSubtitle(r.usable ? `${periodText} · % of sales${layoutWord(stored)}${levelText}` : 'Pick dates.');
 
   const fileBase = view === 'month' ? `pnl-monthly-${span.from.slice(0, 7)}-${span.to.slice(0, 7)}` : `pnl-${r.from}-to-${r.to}`;
@@ -297,7 +297,7 @@ export const BalanceSheetTab = () => {
   const span = columnsSpan(columns);
 
   const periodText = view === 'month' ? `Month-end balances · ${monthName(span.from)} – ${monthName(span.to)}` : `As at ${fmtDate(asAt)}`;
-  const levelText = level === 'all' ? '' : ` · level ${level}`;
+  const levelText = levelWord(level);
   useReportSubtitle(usable ? `${periodText} · % of total assets${layoutWord(stored)}${levelText}` : 'Pick the day.');
 
   const sheet = (): ReportSheet | null => (reads.complete ? {

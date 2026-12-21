@@ -12,11 +12,15 @@
 //     second line a row asks for (Setup & Dismantle's venue and dates).
 // Rows are a tree: a group folds; open, its total prints on its own row below,
 // folded, on the title row. A figure may open a detail under the line it is on.
-// Used by the Logistics cost views (LogisticsCost.tsx, LogisticsPnl.tsx).
+// The level buttons open the whole tree to a depth where the page has them (`fold`),
+// and a figure may be boxes to type in (the Forecast P&L, owner 2026-12-21).
+// Used by the Logistics cost views, the Department P&L's pages and the Forecast P&L.
 // ----------------------------------------------------------------------------
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight, Info } from 'lucide-react';
+import { folderOpen } from '../../../vendor/scm/lib/report-layout';
+import type { Level } from '../ReportLayoutTree';
 import { readGridLayout, writeGridLayout } from './reportPrefs';
 import s from './FinanceGrid.module.css';
 import { printFrameAs } from '../../../lib/printFrame';
@@ -30,11 +34,19 @@ export type GridColumn = {
   width: number;
   total?: boolean;
   edge?: boolean;
+  widthKey?: string;
+  tools?: ReactNode;
 };
 /** A list's own cell: what it shows, how it sorts and prints. */
 export type GridNode = { node: ReactNode; sort?: number | string; text?: string; title?: string };
-export type GridValue = number | null | GridNode | undefined;
+/** A figure in a dress of its own: `sen` is the figure itself (sorted by, in the files, what its % is of), `look` how it reads
+    beside the others, `title` its words on hover, `boxes` the boxes it is typed in, in place of its print. */
+export type GridFigure = { sen: number | null; look: 'average' | 'typed' | null; title: string | null; boxes: ReactNode | null };
+export type GridValue = number | null | GridNode | GridFigure | undefined;
 export type GridRowKind = 'row' | 'group' | 'block' | 'sub' | 'strong' | 'final' | 'ratio' | 'warn' | 'check' | 'bad';
+/** A row, or a group with its `kids` (`totalLabel`: its total row's name while it stands open, null for none, its one row
+    printing the same). `under`: rows of its own one step in, under a line that keeps its figures; the page opens and closes
+    them with what stands before the name (`lead`). `screenOnly`: in no file and not on the printed table. */
 export type GridRow = {
   id: string;
   label: string;
@@ -47,16 +59,28 @@ export type GridRow = {
   isPct?: boolean;
   zeroShows?: boolean;
   kids?: GridRow[];
-  totalLabel?: string;
+  totalLabel?: string | null;
   closedAtFirst?: boolean;
+  under?: GridRow[];
+  lead?: ReactNode;
+  screenOnly?: boolean;
   span?: boolean;
   detail?: (colKey: string, close: () => void) => ReactNode | null;
   /** The hover text of each column whose figure holds an estimate (owner 2026-12-02); such a cell is shaded. */
   estimate?: Record<string, string>;
 };
 
+/** Which groups stand open: the level the whole table is opened to, and what was opened or closed by hand past it
+    (useReportTree). Null on a table without levels, where every group stands open until it is closed. */
+export type GridFold = { level: Level; open: Readonly<Record<string, boolean>>; toggle: (id: string, openNow: boolean) => void };
+
 const NAME = '__name';
-const isNode = (v: GridValue): v is GridNode => v != null && typeof v === 'object';
+const isNode = (v: GridValue): v is GridNode => v != null && typeof v === 'object' && 'node' in v;
+const isDressed = (v: GridValue): v is GridFigure => v != null && typeof v === 'object' && 'sen' in v;
+/** A cell's figure, whatever its dress; null for a list's own cell and an empty one. */
+export const figureIn = (v: GridValue): number | null => (isDressed(v) ? v.sen : v == null || isNode(v) ? null : v);
+const typedInto = (r: GridRow): boolean => Object.values(r.cells).some((v) => isDressed(v) && v.boxes != null);
+const anyTypedInto = (rows: readonly GridRow[]): boolean => rows.some((r) => typedInto(r) || anyTypedInto(r.kids ?? []) || anyTypedInto(r.under ?? []));
 const isFigure = (k: GridKind) => k === 'money' || k === 'int' || k === 'pct';
 
 export const fmtMoney = (sen: number): string => {
@@ -66,8 +90,9 @@ export const fmtMoney = (sen: number): string => {
 const fmtPctBeside = (p: number): string => (p < 0 ? `(${Math.abs(p).toFixed(1)}%)` : `${p.toFixed(1)}%`);
 
 /** A cell's printed text: money, a count, a %, or a dash. */
-export function cellText(v: GridValue, kind: GridKind, row: Pick<GridRow, 'int' | 'isPct' | 'zeroShows'>): string | null {
-  if (isNode(v)) return v.text ?? null;
+export function cellText(given: GridValue, kind: GridKind, row: Pick<GridRow, 'int' | 'isPct' | 'zeroShows'>): string | null {
+  if (isNode(given)) return given.text ?? null;
+  const v = figureIn(given);
   if (v == null) return null;
   if (row.int || kind === 'int') return v.toLocaleString('en-US');
   if (row.isPct || kind === 'pct') return `${v.toFixed(1)}%`;
@@ -99,7 +124,7 @@ function sortRows(rows: GridRow[], key: string, dir: 1 | -1, kindOf: (k: string)
     if (key === NAME) return r.label.toLowerCase();
     const v = r.cells[key];
     if (isNode(v)) return v.sort ?? v.text ?? '';
-    return v ?? (kindOf(key) === 'text' ? '' : Number.NEGATIVE_INFINITY);
+    return figureIn(v) ?? (kindOf(key) === 'text' ? '' : Number.NEGATIVE_INFINITY);
   };
   const slots = rows.map((r, i) => (movable(r) ? i : -1)).filter((i) => i >= 0);
   const sorted = slots.map((i) => rows[i]!).sort((a, b) => {
@@ -113,11 +138,12 @@ function sortRows(rows: GridRow[], key: string, dir: 1 | -1, kindOf: (k: string)
 
 type Menu = { x: number; y: number; key: string };
 
-export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = false, title, subtitle, ariaLabel, foot, drillKey }: {
+export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPct = false, title, subtitle, ariaLabel, foot, drillKey }: {
   layoutKey: string;
   nameColumn: { label: string; width: number } | null;
   columns: GridColumn[];
   rows: GridRow[];
+  fold: GridFold | null;
   showPct?: boolean;
   title: string;
   subtitle?: string;
@@ -166,16 +192,15 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
     return keys.map((k) => byKey.get(k)!);
   }, [columns, layout.order]);
   const shown = ordered.filter((c) => !layout.hidden.includes(c.key));
-  const widthOf = (key: string, fallback: number) => layout.w[key] ?? fallback;
+  const widthName = (key: string): string => columns.find((c) => c.key === key)?.widthKey ?? key;
+  const widthOf = (key: string, fallback: number) => layout.w[widthName(key)] ?? fallback;
   const kindOf = (key: string): GridKind | 'name' => (key === NAME ? 'name' : columns.find((c) => c.key === key)?.kind ?? 'text');
   const pctOn = showPct;
 
   const frozenKeys = shown.slice(0, layout.freeze).map((c) => c.key);
   const leftOf = new Map<string, number>();
-  {
-    let x = nameColumn ? widthOf(NAME, nameColumn.width) : 0;
-    for (const k of frozenKeys) { leftOf.set(k, x); x += widthOf(k, columns.find((c) => c.key === k)!.width); }
-  }
+  let frozenWidth = nameColumn ? widthOf(NAME, nameColumn.width) : 0;
+  for (const k of frozenKeys) { leftOf.set(k, frozenWidth); frozenWidth += widthOf(k, columns.find((c) => c.key === k)!.width); }
   const lastFrozen = frozenKeys.at(-1) ?? (nameColumn ? NAME : null);
   const frozenStyle = (key: string): { cls: string; style?: CSSProperties } => {
     if (key === NAME) return { cls: `${s.frozen} ${lastFrozen === NAME ? s.frozenLast : ''}`, style: { left: 0 } };
@@ -194,7 +219,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
     document.body.style.userSelect = 'none';
     const move = (ev: PointerEvent) => {
       const w = Math.min(900, Math.max(min, Math.round(startW + ev.clientX - startX)));
-      setLayout((l) => ({ ...l, w: { ...l.w, [key]: w } }));
+      setLayout((l) => ({ ...l, w: { ...l.w, [widthName(key)]: w } }));
     };
     const up = () => {
       document.body.style.userSelect = before;
@@ -214,9 +239,9 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
     return max > 0 ? Math.min(900, max + (key === NAME ? 34 : 22)) : null;
   };
   const autoFit = (keys: string[]) => save((l) => {
-    const w = { ...l.w };
-    for (const k of keys) { const px = fitWidth(k); if (px) w[k] = px; }
-    return { ...l, w };
+    const fits: Record<string, number> = {};
+    for (const k of keys) { const px = fitWidth(k); if (px) fits[widthName(k)] = Math.max(px, fits[widthName(k)] ?? 0); }
+    return { ...l, w: { ...l.w, ...fits } };
   });
 
   const onDragStart = (key: string) => (e: DragEvent<HTMLTableCellElement>) => {
@@ -250,7 +275,12 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
       const cs = getComputedStyle(src[i]!);
       el.setAttribute('style', `text-align:${cs.textAlign};font-weight:${cs.fontWeight};font-style:${cs.fontStyle};background:${cs.backgroundColor};padding:3px 8px;border-bottom:1px solid #e3e6e0;white-space:nowrap`);
     });
-    clone.querySelectorAll('button[aria-label^="Open"], button[aria-label^="Close"], input').forEach((el) => el.remove());
+    const boxes = t.querySelectorAll('input');
+    clone.querySelectorAll('input').forEach((el, i) => {
+      const box = boxes[i]!;
+      if (box.type === 'text') el.replaceWith(`${box.value || box.placeholder} `); else el.remove();
+    });
+    clone.querySelectorAll('[data-screen], button[aria-label^="Open"], button[aria-label^="Close"]').forEach((el) => el.remove());
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
     frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
@@ -287,11 +317,13 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
   const act = (f: () => void) => () => { f(); setMenu(null); };
 
   const tree = useMemo(() => (sort ? sortRows(rows, sort.key, sort.dir, kindOf) : rows), [rows, sort]); // eslint-disable-line react-hooks/exhaustive-deps -- kindOf reads the same columns
-  const isOpen = (r: GridRow) => (r.closedAtFirst ? closed.has(r.id) : !closed.has(r.id));
-  const toggle = (id: string) => {
-    setClosed((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const isOpen = (r: GridRow, depth: number) => (fold ? folderOpen({ id: r.id, depth }, fold.level, fold.open) : r.closedAtFirst ? closed.has(r.id) : !closed.has(r.id));
+  const toggle = (id: string, openNow: boolean) => {
+    if (fold) fold.toggle(id, openNow);
+    else setClosed((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
     setDrill((d) => (d?.row === id ? null : d));
   };
+  const typing = useMemo(() => anyTypedInto(rows), [rows]);
   const colCount = shown.length + (nameColumn ? 1 : 0);
 
   const rowClass = (k: GridRowKind | undefined): string => ({
@@ -300,9 +332,16 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
   }[k ?? 'row']);
 
   const body: ReactNode[] = [];
+  const times = new Map<string, number>();
+  const rowKey = (key: string): string => {
+    const n = times.get(key) ?? 0;
+    times.set(key, n + 1);
+    return n === 0 ? key : `${key}|${n}`;
+  };
   const line = (r: GridRow, depth: number, label: string, kind: GridRowKind | undefined, withValues: boolean, isTitle: boolean) => {
-    const open = r.kids ? isOpen(r) : false;
+    const open = r.kids ? isOpen(r, depth) : false;
     const at = isTitle ? 'title' as const : 'total' as const;
+    const boxed = isTitle && typedInto(r);
     const nameCell = (span: number) => {
       const fz = frozenStyle(NAME);
       const two = r.capBelow && r.cap && isTitle;
@@ -310,10 +349,10 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
         <td key={NAME} data-col={NAME} colSpan={span > 1 ? span : undefined} className={`${s.cell} ${s.name} ${fz.cls}`} style={{ ...fz.style, paddingLeft: 16 + depth * 18 }}>
           <span className={s.nameInner}>
             {r.kids && isTitle ? (
-              <button type="button" className={s.chev} aria-expanded={open} aria-label={`${open ? 'Close' : 'Open'} ${r.label}`} onClick={() => toggle(r.id)}>
+              <button type="button" className={s.chev} aria-expanded={open} aria-label={`${open ? 'Close' : 'Open'} ${r.label}`} onClick={() => toggle(r.id, open)}>
                 {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
-            ) : <span className={s.leaf} />}
+            ) : <span className={s.leaf} data-screen={r.lead ? '' : undefined}>{isTitle ? r.lead : null}</span>}
             <span className={`${s.nameText} ${two ? s.nameTwo : ''}`} data-fit>
               <span title={label}>{label}</span>
               {r.cap && isTitle && <span className={s.cap} title={r.cap}>{r.cap}</span>}
@@ -332,19 +371,34 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
     }
     shown.slice(skip).forEach((c) => {
       const fz = frozenStyle(c.key);
-      const cls = [s.cell, c.kind === 'text' ? s.cellText : c.kind === 'center' ? s.cellCenter : '', c.total ? s.colTotal : '', c.edge ? s.colEdge : '', fz.cls].join(' ');
       const v = withValues ? r.cells[c.key] : undefined;
+      const dress = isDressed(v) ? v : null;
+      const cls = [
+        s.cell, c.kind === 'text' ? s.cellText : c.kind === 'center' ? s.cellCenter : '', c.total ? s.colTotal : '', c.edge ? s.colEdge : '',
+        dress?.boxes != null ? s.typeCell : dress?.look === 'average' ? s.lookAverage : dress?.look === 'typed' ? s.lookTyped : '', fz.cls,
+      ].join(' ');
       const estimate = withValues ? r.estimate?.[c.key] ?? null : null;
+      const opens = withValues && r.detail != null && r.detail(c.key, closeDrill) != null;
+      const pressed = drill?.row === r.id && drill.col === c.key && drill.at === at;
+      const press = () => setDrill(pressed ? null : { row: r.id, col: c.key, at });
       let inner: ReactNode;
       if (isNode(v)) inner = <span className={s.inner} data-fit title={v.title}>{v.node}</span>;
-      else {
+      else if (dress?.boxes != null) {
+        inner = (
+          <span className={s.boxes} data-fit>
+            {opens && (
+              <button type="button" className={s.source} tabIndex={-1} data-screen="" aria-pressed={pressed} aria-label={`Where ${label}, ${c.label} comes from`}
+                title="Where it comes from" onClick={press}><Info size={12} strokeWidth={2} aria-hidden /></button>
+            )}
+            {dress.boxes}
+          </span>
+        );
+      } else {
         const text = withValues ? cellText(v, c.kind, r) : null;
         /* An empty cell stays blank (owner 2026-11-27: the dashes made the tables busy). */
         const fig = text ?? '';
-        const drillable = text != null && r.detail != null && r.detail(c.key, closeDrill) != null;
-        const shownFig = drillable ? (
-          <button type="button" className={s.figure} aria-pressed={drill?.row === r.id && drill.col === c.key && drill.at === at}
-            onClick={() => setDrill((d) => (d?.row === r.id && d.col === c.key && d.at === at ? null : { row: r.id, col: c.key, at }))}>{fig}</button>
+        const shownFig = text != null && opens ? (
+          <button type="button" className={s.figure} tabIndex={boxed ? -1 : undefined} aria-pressed={pressed} onClick={press}>{fig}</button>
         ) : fig;
         const p = withValues && pctOn && isFigure(c.kind) ? r.pct?.[c.key] : undefined;
         inner = pctOn && isFigure(c.kind) ? (
@@ -352,25 +406,29 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
         ) : <span className={s.inner} data-fit>{shownFig}</span>;
       }
       cells.push(
-        <td key={c.key} data-col={c.key} className={estimate ? `${cls} ${s.estimate}` : cls} style={fz.style} title={estimate ?? undefined} data-estimate={estimate ? '' : undefined}>{inner}</td>,
+        <td key={c.key} data-col={c.key} data-column={dress?.boxes != null ? c.label : undefined} className={estimate ? `${cls} ${s.estimate}` : cls} style={fz.style}
+          title={estimate ?? dress?.title ?? undefined} data-estimate={estimate ? '' : undefined}>{inner}</td>,
       );
     });
-    body.push(<tr key={`${r.id}|${isTitle ? 't' : 'total'}`} className={rowClass(kind)}>{cells}</tr>);
+    body.push(<tr key={rowKey(`${r.id}|${at}`)} className={rowClass(kind)} data-screen={r.screenOnly ? '' : undefined}>{cells}</tr>);
     if (drill?.row === r.id && drill.at === at && r.detail) {
       const d = r.detail(drill.col, closeDrill);
-      if (d != null) body.push(<tr key={`${r.id}|${at}|detail`} className={s.detailRow}><td colSpan={colCount}><div className={s.detail}>{d}</div></td></tr>);
+      if (d != null) body.push(<tr key={rowKey(`${r.id}|${at}|detail`)} className={s.detailRow}><td colSpan={colCount}><div className={s.detail}>{d}</div></td></tr>);
     }
   };
   const walk = (list: GridRow[], depth: number) => {
     for (const r of list) {
       if (r.kids) {
-        const open = isOpen(r);
+        const open = isOpen(r, depth);
         line(r, depth, r.label, depth === 0 ? (r.kind ?? 'block') : (r.kind ?? 'group'), !open, true);
         if (open) {
           walk(r.kids, depth + 1);
-          line(r, depth, r.totalLabel ?? `Total ${r.label}`, depth === 0 ? 'strong' : 'sub', true, false);
+          if (r.totalLabel !== null) line(r, depth, r.totalLabel ?? `Total ${r.label}`, depth === 0 ? 'strong' : 'sub', true, false);
         }
-      } else line(r, depth, r.label, r.kind, true, true);
+      } else {
+        line(r, depth, r.label, r.kind, true, true);
+        if (r.under) walk(r.under, depth + 1);
+      }
     }
   };
   walk(tree, 0);
@@ -385,6 +443,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
         onDragEnd={() => { dragKey.current = null; setDropAt(null); }} onContextMenu={openMenu(c.key)} title="Drag to move · right-click for more">
         <span data-fit>{c.label}{sort?.key === c.key && <span className={s.sortMark}>{sort.dir === 1 ? '▲' : '▼'}</span>}</span>
         {c.sub && <span className={s.headSub}>{c.sub}</span>}
+        {c.tools && <span className={s.headTools} data-screen="">{c.tools}</span>}
         <span className={s.handle} aria-hidden onPointerDown={(e) => startResize(c.key, c.width, e)} onDoubleClick={() => autoFit([c.key])} />
       </th>
     );
@@ -419,8 +478,8 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
 
   return (
     <section className={s.card} aria-label={ariaLabel}>
-      <div className={s.scroll} ref={scrollRef} style={visible ? ({ '--fg-visible': `${visible}px` } as CSSProperties) : undefined}>
-        <table ref={tableRef} className={s.table} style={{ width: widths.reduce((a, b) => a + b, 0) }} aria-label={ariaLabel}>
+      <div className={s.scroll} ref={scrollRef} style={{ scrollPaddingLeft: frozenWidth + 8, ...(visible ? { '--fg-visible': `${visible}px` } : {}) } as CSSProperties}>
+        <table ref={tableRef} className={`${s.table} ${typing ? s.typed : ''}`} style={{ width: widths.reduce((a, b) => a + b, 0) }} aria-label={ariaLabel}>
           <colgroup>{widths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
           <thead>
             {grouped ? (
@@ -430,7 +489,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, showPct = fa
               </>
             ) : <tr>{nameHead}{shown.map((c) => headCell(c))}</tr>}
           </thead>
-          <tbody>{body.map((b, i) => <Fragment key={i}>{b}</Fragment>)}</tbody>
+          <tbody>{body}</tbody>
         </table>
       </div>
       <div className={s.foot}>
