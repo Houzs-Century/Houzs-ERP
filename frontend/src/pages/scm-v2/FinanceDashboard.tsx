@@ -456,7 +456,7 @@ const CashFlowCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const color = tab === 'in' ? IN : tab === 'out' ? OUT : NET;
   const bars: ChartSeries[] = [{ key: tab, label: `Cash ${tab}`, color, values: periods.map(pick) }];
   const span = useMemo(() => forecastSpan(periods), [periods]);
-  const fq = useCashFlowForecast(span.from, span.to);
+  const fq = useCashFlowForecast(span.from, span.to, false);
   const fc = periods.map((p) => periodCashForecasts(p.months, fq.data));
   const tabName = tab === 'in' ? 'Cash in' : tab === 'out' ? 'Cash out' : 'Net';
   const pnl = fc.map((x) => pickCash(x.pnl, tab));

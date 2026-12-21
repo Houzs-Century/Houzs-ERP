@@ -27,6 +27,19 @@ describe('the columns', () => {
     expect(cols[0]).not.toHaveProperty('mark');
     expect(cols[4]!.group).not.toHaveProperty('sub');
     expect(splitKey('2026-10', 'D')).toBe('2026-10:D');
+    expect(cols.some((c) => c.keep !== undefined)).toBe(false);
+  });
+
+  /* Owner 2026-12-21: the forecast in this view too. */
+  test("with the forecast each of a month's columns becomes the two under the month and its own name, kept together on paper; the small line stays with the actual", () => {
+    const group = { key: '2026-10', label: 'Oct 2026', sub: 'to 09/11/2026 *' };
+    const cols = splitColumns([total, { ...oct, label: 'Actual', group, mark: 'petrol' }, { ...oct, sub: undefined, key: 'fp:2026-10', label: 'P&L forecast', group, mark: 'gold' }]);
+    expect(cols.slice(1).map((c) => [c.key, c.group, c.label, c.mark, c.keep])).toEqual([
+      ['2026-10:S', { key: '2026-10', label: 'Oct 2026 · Actual', sub: 'to 09/11/2026 *' }, 'Settlement', 'petrol', '2026-10'],
+      ['2026-10:D', { key: '2026-10', label: 'Oct 2026 · Actual', sub: 'to 09/11/2026 *' }, 'Deposit', 'gold', '2026-10'],
+      ['fp:2026-10:S', { key: 'fp:2026-10', label: 'Oct 2026 · P&L forecast' }, 'Settlement', 'petrol', '2026-10'],
+      ['fp:2026-10:D', { key: 'fp:2026-10', label: 'Oct 2026 · P&L forecast' }, 'Deposit', 'gold', '2026-10'],
+    ]);
   });
 });
 

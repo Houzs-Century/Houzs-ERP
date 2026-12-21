@@ -531,15 +531,18 @@ describe('the P&L forecast', () => {
   };
   beforeEach(() => { forecastAnswer.value = ANSWER; });
   afterEach(() => { forecastAnswer.value = null; });
-  const cells = (name: string) => [...screen.getByText(name).closest('tr')!.querySelectorAll('td')].map((td) => td.textContent);
+  const rowCells = (name: string) => [...screen.getByText(name).closest('tr')!.querySelectorAll('td')];
+  const cells = (name: string) => rowCells(name).map((td) => String(td.textContent).replace(String(td.querySelector('[data-pct]')?.textContent ?? ''), ''));
+  const pcts = (name: string) => rowCells(name).map((td) => td.querySelector('[data-pct]')?.textContent ?? null);
+  const MONTH_HEADS = ['Account', 'Total3 months%', 'Aug 2026Forecast only', 'Jul 2026', 'Jun 2026', 'May 2026'];
+  const pick = (group: string, name: string) => fireEvent.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name }));
   const open = async () => {
     at();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Columns' })).getByRole('button', { name: 'By month' }));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
+    pick('Columns', 'By month');
+    pick('Months', '3');
     fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
     await waitFor(() => expect(heads()).toEqual([
-      'Account', 'Total3 months%', 'Aug 2026Forecast only', 'Jul 2026', 'Jun 2026', 'May 2026',
-      'P&L forecast', 'Actual', 'P&L forecast', 'Actual', 'P&L forecast', 'Actual', 'P&L forecast',
+      ...MONTH_HEADS, 'P&L forecast%', 'Actual%', 'P&L forecast%', 'Actual%', 'P&L forecast%', 'Actual%', 'P&L forecast%',
     ]));
   };
 
@@ -548,6 +551,14 @@ describe('the P&L forecast', () => {
     expect(columnPaths.filter((p) => p.includes('/cash-flow-forecast'))).toEqual(['/accounting/reports/cash-flow-forecast?from=2026-05&to=2026-07']);
     expect(cells('PURCHASE OF SOFA').slice(1)).toEqual(['50.00', '400.00', '250.00', '400.00', '', '400.00', '']);
     expect(cells('Forecast sales').slice(1)).toEqual(['100.00', '', '300.00', '', '', '', '']);
+  });
+
+  test('% beside: every column of a month has its own share of the side; off, none has (owner 2026-12-21)', async () => {
+    await open();
+    expect(pcts('PURCHASE OF SOFA').slice(1)).toEqual(['100.0%', '52.6%', '100.0%', '52.6%', null, '52.6%', null]);
+    fireEvent.click(screen.getByRole('switch', { name: '% beside' }));
+    expect(heads()).toEqual(['Account', 'Total3 months', ...MONTH_HEADS.slice(2), 'P&L forecast', 'Actual', 'P&L forecast', 'Actual', 'P&L forecast', 'Actual', 'P&L forecast']);
+    expect(pcts('PURCHASE OF SOFA').every((x) => x === null)).toBe(true);
   });
 
   test('Balance b/f and c/f run on: a month from its own actual b/f, the later month from the forecast c/f before it', async () => {
@@ -606,8 +617,8 @@ describe('the P&L forecast', () => {
     fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
     await waitFor(() => expect(heads()).toEqual([
-      'Account', 'Total3 months%', 'Aug 2026Forecast only', 'Jul 2026', 'Jun 2026', 'May 2026',
-      'Orders & bills', 'P&L forecast', 'Actual', 'Orders & bills', 'P&L forecast', 'Actual', 'P&L forecast', 'Actual', 'P&L forecast',
+      ...MONTH_HEADS,
+      'Orders & bills%', 'P&L forecast%', 'Actual%', 'Orders & bills%', 'P&L forecast%', 'Actual%', 'P&L forecast%', 'Actual%', 'P&L forecast%',
     ]));
     expect(cells('Open orders (balance on delivery)').slice(1)).toEqual(['50.00', '', '', '200.00', '', '', '', '', '']);
     fireEvent.click(screen.getByRole('button', { name: 'Open orders (balance on delivery) · Jul 2026 Orders & bills' }));
@@ -626,15 +637,94 @@ describe('the P&L forecast', () => {
     expect(within(dialog).getByText('Owed today RM 1,000.00')).toBeTruthy();
   });
 
-  test('by debtor / creditor the forecast steps aside; Excel carries the forecast columns as shown', async () => {
+  /* Owner 2026-12-21 「做」: the forecast in every view the actual has. */
+  test('by debtor / creditor the forecast stays, read by party; a party with a forecast alone stands among the others by name', async () => {
+    const side = (id: string, flow: 'in' | 'out', kids: LaidNode[]): LaidNode => {
+      const sen = kids.reduce((n, k) => n + k.amountSen, 0);
+      return { kind: 'category', id, label: flow === 'in' ? 'RECEIPTS' : 'PAYMENTS', flow, totalLabel: flow === 'in' ? 'Total receipts' : 'Total payments', amountSen: sen, pct: 100, cells: {}, children: kids };
+    };
+    const party = (code: string, name: string, sen: number): LaidNode => line(`300-0000:${code}`, '300-0000', `${name} · ACCOUNT RECEIVEABLE`, { FORECAST: sen }, 50, 'in');
+    shownReport.value = { ...report, byParty: true, layout: { ...report.layout, tree: [side('side:in', 'in', [party('a', 'Alpha', 30000), party('d', 'Delta', 40000)])] } };
+    forecastAnswer.value = { ...ANSWER, months: [
+      ...ANSWER.months.slice(0, 2),
+      fc('2026-07', [side('side:in', 'in', [party('d', 'Delta', 500), party('b', 'Bravo', 700)])], 1200, 0, [
+        { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST', sourceDocNo: '2026-07', narration: 'n', party: 'Bravo', side: 'R', rowKey: '300-0000:b', column: 'FORECAST', sen: 700 },
+      ]),
+    ] };
+    at();
+    pick('Columns', 'By month');
+    pick('Months', '3');
+    fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
+    pick('Show debtor and creditor names', 'By debtor / creditor');
+    await waitFor(() => expect(screen.getByText('Bravo · ACCOUNT RECEIVEABLE')).toBeTruthy());
+    expect(screen.getByRole('switch', { name: 'Forecast' }).getAttribute('aria-checked')).toBe('true');
+    expect(columnPaths.filter((p) => p.includes('/cash-flow-forecast')).at(-1)).toBe('/accounting/reports/cash-flow-forecast?from=2026-05&to=2026-07&party=1');
+    const names = screen.getAllByRole('rowheader').map((h) => h.textContent).filter((t) => String(t).includes('ACCOUNT RECEIVEABLE'));
+    expect(names).toEqual(['Alpha · ACCOUNT RECEIVEABLE', 'Bravo · ACCOUNT RECEIVEABLE', 'Delta · ACCOUNT RECEIVEABLE']);
+    expect(cells('Delta · ACCOUNT RECEIVEABLE').slice(1, 3)).toEqual(['400.00', '5.00']);
+    expect(cells('Bravo · ACCOUNT RECEIVEABLE').slice(1, 3)).toEqual(['', '7.00']);
+    fireEvent.click(screen.getByRole('button', { name: 'Bravo · ACCOUNT RECEIVEABLE · Jul 2026 P&L forecast' }));
+    expect(screen.getByRole('region', { name: 'Entries of Bravo · ACCOUNT RECEIVEABLE' }).textContent).toContain('Jul 2026 P&L forecast · 1 entry');
+    expect(document.body.textContent).toContain("By debtor / creditor: an order's balance is on its customer's row");
+    shownReport.value = null;
+  });
+
+  test('Settlement / Deposit with the forecast: each column of a month as its two parts, the balances across; its entries open; Excel and PDF as shown, a month on one sheet of paper', async () => {
+    const parted = tree(30000, 25000).map((n): LaidNode => ({ ...n, ...(n.flow === 'in' ? { children: n.children.map((k) => ({ ...k, children: k.children.map((x) => ({ ...x, sd: { settlementSen: 10000, depositSen: 20000 } })) })) } : {}) }));
+    const july = ANSWER.months[2]!;
+    forecastAnswer.value = { ...withDocs(), months: [...ANSWER.months.slice(0, 2), { ...july, report: { ...july.report, layout: { ...july.report.layout, tree: parted } } }, ANSWER.months[3]!] };
+    at();
+    pick('Columns', 'Settlement / Deposit');
+    pick('Months', '3');
+    fireEvent.click(screen.getByRole('switch', { name: 'Forecast' }));
+    const parts = ['Settlement', 'Deposit'];
+    const months = [
+      'Aug 2026 · Orders & bills', 'Aug 2026 · P&L forecast', 'Jul 2026 · Actual', 'Jul 2026 · Orders & bills', 'Jul 2026 · P&L forecast',
+      'Jun 2026 · Actual', 'Jun 2026 · P&L forecast', 'May 2026 · Actual', 'May 2026 · P&L forecast',
+    ];
+    await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', ...months, ...months.flatMap(() => parts)]));
+    const sales = rowCells('Forecast sales').slice(1).map((td) => [td.textContent, td.getAttribute('colspan')]).filter(([text]) => text !== '');
+    expect(sales).toEqual([['100.00', '2'], ['100.00', null], ['200.00', null]]);
+    expect(rowCells('Balance c/f').slice(1, 6).map((td) => [td.textContent, td.getAttribute('colspan')])).toEqual([
+      ['150.00', '2'], ['0.00', '2'], ['(160.00)', '2'], ['100.00', '2'], ['(50.00)', '2'],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: '601-0003 · PURCHASE OF SOFA · Jul 2026 · P&L forecast' }));
+    const region = screen.getByRole('region', { name: 'Entries of 601-0003 · PURCHASE OF SOFA' });
+    expect(region.textContent).toContain('Jul 2026 · P&L forecast · 1 entry');
+    expect(region.textContent).toContain('Sample Sofa Works');
+    expect(document.body.textContent).toContain('A line not split prints one figure across its month.');
+    expect(document.body.textContent).toContain('P&L forecast: the Forecast P&L as cash.');
+    fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
+    const [xs, name] = xlsx.mock.calls[0]! as [ReportSheet, string];
+    expect(name).toBe('cash-flow-settlement-deposit-forecast-2026-05-2026-07.xlsx');
+    expect(xs.subtitle).toContain('Settlement / Deposit with the forecasts');
+    expect(xs.tables[0]!.columns.slice(2, 8).map((c) => [c.group, c.label, c.keep])).toEqual([
+      ['Aug 2026 · Orders & bills', 'Settlement', '2026-08'], ['Aug 2026 · Orders & bills', 'Deposit', '2026-08'],
+      ['Aug 2026 · P&L forecast', 'Settlement', '2026-08'], ['Aug 2026 · P&L forecast', 'Deposit', '2026-08'],
+      ['Jul 2026 · Actual', 'Settlement', '2026-07'], ['Jul 2026 · Actual', 'Deposit', '2026-07'],
+    ]);
+  });
+
+  test('the Total view has no forecast; the switch is kept for the monthly views', async () => {
+    await open();
+    pick('Columns', 'Total');
+    expect(screen.queryByRole('switch', { name: 'Forecast' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Trade finance' })).toBeNull();
+    pick('Columns', 'Settlement / Deposit');
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Forecast' }).getAttribute('aria-checked')).toBe('true'));
+    expect(screen.getByRole('button', { name: 'Capex & financing' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Trade finance' })).toBeTruthy();
+  });
+
+  test('Excel carries the forecast columns as shown', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
     await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
     const [xs, name] = xlsx.mock.calls[0]! as [{ tables: Array<{ columns: Array<{ label: string; group?: string }> }> }, string];
     expect(name).toBe('cash-flow-monthly-forecast-2026-05-2026-07.xlsx');
-    expect(xs.tables[0]!.columns.map((c) => `${c.group ?? ''}|${c.label}`).slice(0, 5)).toEqual(['|Total', '|%', 'Aug 2026|P&L forecast', 'Jul 2026|Actual', 'Jul 2026|P&L forecast']);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Show debtor and creditor names' })).getByRole('button', { name: 'By debtor / creditor' }));
-    await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', 'Jul 2026%', 'Jun 2026%', 'May 2026%']));
-    expect(screen.getByRole('switch', { name: 'Forecast' }).getAttribute('aria-checked')).toBe('false');
+    expect(xs.tables[0]!.columns.map((c) => `${c.group ?? ''}|${c.label}`).slice(0, 8)).toEqual([
+      '|Total', '|%', 'Aug 2026|P&L forecast', 'Aug 2026|%', 'Jul 2026|Actual', 'Jul 2026|%', 'Jul 2026|P&L forecast', 'Jul 2026|%',
+    ]);
   });
 });

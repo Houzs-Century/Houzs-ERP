@@ -261,15 +261,15 @@ export function StatementTable({
                         s.cell, c.kind === 'total' ? s.colTotal : '', rules(ci + across - 1), across > 1 ? s.cellAcross : '',
                         c.group ? s.cellPart : '', banded(c) && l.kind !== 'block' ? s.band : '', estimate ? s.estimate : '',
                       ].join(' ');
-                      if (l.kind === 'block' || l.bare) return <td key={c.key} className={cls} />;
                       /* An empty cell stays blank (owner 2026-11-10 and 2026-11-27: the dashes made the
                          tables busy — on a by-month P&L "- -" filled two cells in five). */
-                      const text = cell ? fmt(cell.amountSen) : '';
-                      const pct = c.pct && showPct ? (cell ? fmtPct(cell.pct) : '') : null;
-                      const opens = Boolean(cell) && c.kind !== 'change' && c.noDrill !== true && (drillable || ((folder || sub) && onCategoryFigure))
+                      if (!cell) return <td key={c.key} className={cls} colSpan={across > 1 ? across : undefined} />;
+                      const text = fmt(cell.amountSen);
+                      const pct = c.pct && showPct ? fmtPct(cell.pct) : null;
+                      const opens = c.kind !== 'change' && c.noDrill !== true && (drillable || ((folder || sub) && onCategoryFigure))
                         && (figureOpens?.(own, c, across > 1) ?? true);
                       return (
-                        <td key={c.key} className={cls} colSpan={across > 1 ? across : undefined} title={estimate ?? cell?.title} data-estimate={estimate ? '' : undefined}>
+                        <td key={c.key} className={cls} colSpan={across > 1 ? across : undefined} title={estimate ?? cell.title} data-estimate={estimate ? '' : undefined}>
                           <span className={s.cellInner}>
                             {opens ? (
                               <button

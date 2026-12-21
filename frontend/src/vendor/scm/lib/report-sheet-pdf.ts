@@ -10,7 +10,10 @@
 // 2026-09-20: 百分比应该在数字旁边而不是下面). The paper grows with the table
 // rather than the type shrinking: portrait A4 for a narrow statement,
 // landscape A4 past four figure columns, landscape A3 past eight — so 累计
-// and twelve months read at the same size as six.
+// and twelve months read at the same size as six. A figure never breaks over
+// lines (owner 2026-12-21, the Cash Flow's forecast): a column too narrow for
+// its widest figure takes the paper up a size, and past A3 the columns print in
+// parts, one after another, the names again beside each and a month never parted.
 // ----------------------------------------------------------------------------
 
 import { jsPDF } from 'jspdf';
@@ -23,8 +26,9 @@ import { sheetText, sheetWithTotalsBelow, type ReportSheet, type SheetRow, type 
 import { PDF_COMPRESS } from '../../../../../shared/src/vendor/scm/lib/pdf-options';
 
 /** A printed column: which sheet columns it carries (an amount and the % beside it), whether
-    a rule follows it, and the heading it shares with the columns beside it. */
-export type PrintedColumn = { label: string; cols: number[]; edge: boolean; group?: string; align?: 'left' | 'right' };
+    a rule follows it, the heading it shares with the columns beside it, and the columns it
+    stays on one sheet of paper with. */
+export type PrintedColumn = { label: string; cols: number[]; edge: boolean; group?: string; keep?: string; align?: 'left' | 'right' };
 
 /** The columns as printed: a % that rides beside an amount merges into its cell. */
 export const printedColumns = (t: SheetTable): PrintedColumn[] => {
@@ -36,7 +40,7 @@ export const printedColumns = (t: SheetTable): PrintedColumn[] => {
       if (c.edge) last.edge = true;
       return;
     }
-    out.push({ label: c.label, cols: [i], edge: Boolean(c.edge), ...(c.group ? { group: c.group } : {}), ...(c.align ? { align: c.align } : {}) });
+    out.push({ label: c.label, cols: [i], edge: Boolean(c.edge), ...(c.group ? { group: c.group } : {}), ...(c.keep ? { keep: c.keep } : {}), ...(c.align ? { align: c.align } : {}) });
   });
   return out;
 };
@@ -113,13 +117,162 @@ export const printedStyle = (kind: SheetRowKind): PrintedStyle => {
     A4 once a table prints more than four figure columns, landscape A3 past
     eight — the paper grows, the type stays readable. */
 export type PrintedPage = { format: 'a4' | 'a3'; orientation: 'portrait' | 'landscape'; fontSize: number; labelW: number };
+const A4_WIDE: PrintedPage = { format: 'a4', orientation: 'landscape', fontSize: 7, labelW: 80 };
+const A3_WIDE: PrintedPage = { format: 'a3', orientation: 'landscape', fontSize: 6.5, labelW: 70 };
 export const pageFor = (sheet: ReportSheet): PrintedPage => {
   const widest = Math.max(0, ...sheet.tables.map((t) => printedColumns(t).length));
   if (widest <= 4) return { format: 'a4', orientation: 'portrait', fontSize: 8.5, labelW: Math.max(55, Math.min(110, 182 - widest * 30)) };
-  if (widest <= 8) return { format: 'a4', orientation: 'landscape', fontSize: 7, labelW: 80 };
-  return { format: 'a3', orientation: 'landscape', fontSize: 6.5, labelW: 70 };
+  return widest <= 8 ? A4_WIDE : A3_WIDE;
 };
 export const isLandscape = (sheet: ReportSheet): boolean => pageFor(sheet).orientation === 'landscape';
+
+const MARGIN = 14;
+const PAD = 1.5;
+const WORD_MAX = 45;
+const PAGE_W = { a4: { portrait: 210, landscape: 297 }, a3: { portrait: 297, landscape: 420 } } as const;
+const roomOn = (page: PrintedPage): number => PAGE_W[page.format][page.orientation] - MARGIN * 2 - page.labelW;
+const total = (ns: number[]): number => ns.reduce((sum, n) => sum + n, 0);
+
+/** The width a text prints at, in mm, in the font the paper is printed in: the writer's own ruler, a plain one in a test. */
+export type TextWidth = (text: string, bold: boolean, pt: number) => number;
+/** What a printed column takes: `need` its widest figure (or word) with the padding round it, `slot` the room its % has in that. */
+export type ColumnRoom = { need: number; slot: number };
+
+/** What each printed column of a table takes so that no figure in it breaks over lines. */
+export function columnRooms(t: SheetTable, fmt: (sen: number) => string, pt: number, width: TextWidth): ColumnRoom[] {
+  const p = printedTable(t, fmt);
+  const bold = t.rows.map((r) => printedStyle(r.kind).bold);
+  const word = (text: string, isBold: boolean): number => Math.min(WORD_MAX, Math.max(0, ...text.split(/\s+/).map((w) => width(w, isBold, pt))));
+  const rooms = p.printed.map((pc, i): ColumnRoom => ({
+    need: word(pc.label, true) + PAD * 2,
+    slot: pc.cols.length < 2 ? 0 : p.beside.reduce((w, row, ri) => (row[i + 1] ? Math.max(w, width(row[i + 1]!, bold[ri]!, pt - 1.5) + 1) : w), pt * 1.05),
+  }));
+  p.body.forEach((cells, ri) => {
+    let at = 0;
+    for (const cell of cells.slice(1)) {
+      const { content, n } = typeof cell === 'string' ? { content: cell, n: 1 } : { content: cell.content, n: cell.colSpan ?? 1 };
+      const across = rooms.slice(at, at + n);
+      const text = t.columns[p.printed[at]!.cols[0]!]!.kind === 'text' ? word(content, bold[ri]!) : width(content, bold[ri]!, pt);
+      const short = text + PAD * 2 + across[0]!.slot - (n > 1 ? total(across.map((c) => c.need)) : across[0]!.need);
+      if (short > 0) for (const c of across) c.need += short / n;
+      at += n;
+    }
+  });
+  return rooms;
+}
+
+/** The widths columns print at in a room: equal while each has what it needs, else each its own need and
+    the same share of what is left; null when they need more than the room. */
+export const shareRoom = (needs: number[], room: number): number[] | null => {
+  const each = room / needs.length;
+  if (needs.every((n) => n <= each)) return needs.map(() => each);
+  const spare = room - total(needs);
+  return spare < 0 ? null : needs.map((n) => n + spare / needs.length);
+};
+
+type Span = { from: number; to: number };
+/** The columns that print side by side on one sheet of paper: a month's under its heading, and those a
+    figure runs across; a heading wider than the whole sheet gives way, a figure running across never. */
+function blocksOf(t: SheetTable, printed: PrintedColumn[], needs: number[], room: number): Span[] {
+  const run = printed.map((p) => t.rows.some((r) => Object.entries(r.spans ?? {}).some(([at, n]) => p.cols[0]! > Number(at) && p.cols[0]! < Number(at) + (n ?? 1))));
+  const kept = printed.map((p, i) => {
+    const mine = p.keep ?? p.group;
+    const before = printed[i - 1];
+    return mine !== undefined && before !== undefined && (before.keep ?? before.group) === mine;
+  });
+  const cut = ({ from, to }: Span, joined: (i: number) => boolean): Span[] => {
+    const out: Span[] = [];
+    for (let i = from; i < to; i += 1) {
+      const last = out[out.length - 1];
+      if (last && joined(i)) last.to = i + 1; else out.push({ from: i, to: i + 1 });
+    }
+    return out;
+  };
+  return cut({ from: 0, to: printed.length }, (i) => kept[i]! || run[i]!)
+    .flatMap((b) => (total(needs.slice(b.from, b.to)) <= room ? [b] : cut(b, (i) => run[i]!)));
+}
+
+/** The parts a table's columns print in, as few as the room allows and as even as they can be. */
+export function columnParts(t: SheetTable, needs: number[], room: number): Span[] {
+  const blocks = blocksOf(t, printedColumns(t), needs, room);
+  const pack = (cap: number): Span[] => {
+    const out: Span[] = [];
+    let used = 0;
+    for (const b of blocks) {
+      const need = total(needs.slice(b.from, b.to));
+      const last = out[out.length - 1];
+      if (last && used + need <= cap) { last.to = b.to; used += need; } else { out.push({ ...b }); used = need; }
+    }
+    return out;
+  };
+  const count = pack(room).length;
+  let [low, cap] = [0, room];
+  for (let i = 0; i < 20; i += 1) {
+    const mid = (low + cap) / 2;
+    if (pack(mid).length <= count) cap = mid; else low = mid;
+  }
+  return pack(cap);
+}
+
+const partOf = (t: SheetTable, { from, to }: Span): SheetTable => {
+  const printed = printedColumns(t);
+  const [a, b] = [printed[from]!.cols[0]!, printed[to - 1]!.cols[printed[to - 1]!.cols.length - 1]! + 1];
+  return {
+    ...t,
+    ...(t.title && from > 0 ? { title: `${t.title} (continued)` } : {}),
+    columns: t.columns.slice(a, b),
+    rows: t.rows.map((r) => ({
+      ...r, cells: r.cells.slice(a, b),
+      ...(r.spans ? { spans: Object.fromEntries(Object.entries(r.spans).filter(([at]) => Number(at) >= a && Number(at) < b).map(([at, n]) => [Number(at) - a, n])) } : {}),
+    })),
+  };
+};
+
+/** A table as it sits on the paper: its columns' rooms and widths; `continued` on a part after the first. */
+export type PaperTable = { table: SheetTable; rooms: ColumnRoom[]; widths: number[]; continued: boolean };
+
+/** The page a sheet prints on and its tables on it: `pageFor`'s page while every figure fits it, else the next
+    paper up, and on the largest the columns in parts. */
+export function layOnPaper(sheet: ReportSheet, width: TextWidth): { page: PrintedPage; tables: PaperTable[] } {
+  const fmt = sheet.fmt ?? fmtSenPlain;
+  const first = pageFor(sheet);
+  let page = first;
+  for (const next of [first, ...[A4_WIDE, A3_WIDE].filter((p) => roomOn(p) > roomOn(first))]) {
+    page = next;
+    const tables = sheet.tables.map((table) => {
+      const rooms = columnRooms(table, fmt, next.fontSize, width);
+      return { table, rooms, widths: shareRoom(rooms.map((r) => r.need), roomOn(next)), continued: false };
+    });
+    if (tables.every((t): t is PaperTable => t.widths !== null)) return { page, tables };
+  }
+  const room = roomOn(page);
+  return {
+    page,
+    tables: sheet.tables.flatMap((table) => {
+      const rooms = columnRooms(table, fmt, page.fontSize, width);
+      const needs = rooms.map((r) => r.need);
+      return columnParts(table, needs, room).map((part): PaperTable => {
+        const own = needs.slice(part.from, part.to);
+        return { table: partOf(table, part), rooms: rooms.slice(part.from, part.to), widths: shareRoom(own, room) ?? own.map((n) => (n * room) / total(own)), continued: part.from > 0 };
+      });
+    }),
+  };
+}
+
+function rulerOf(doc: jsPDF): TextWidth {
+  const atTen = new Map<string, number>();
+  return (text, bold, pt) => {
+    const key = `${bold ? 'b' : 'n'}:${text}`;
+    let w = atTen.get(key);
+    if (w === undefined) {
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(10);
+      w = doc.getTextWidth(text);
+      atTen.set(key, w);
+    }
+    return (w * pt) / 10;
+  };
+}
 
 type Lines = { top: number; right: number; bottom: number; left: number };
 const lines = (over: Partial<Lines>): Lines => ({ top: 0, right: 0, bottom: 0, left: 0, ...over });
@@ -129,15 +282,17 @@ const BASELINE = 2 - 1.15;
 
 export async function generateReportPdf(given: ReportSheet, opts: { fileName: string; action?: PdfAction }): Promise<void> {
   const sheet = sheetWithTotalsBelow(given);
-  const page = pageFor(sheet);
+  const words = { title: sheet.title, subtitle: sheet.subtitle, meta: sheet.meta, tables: sheet.tables, notes: sheet.notes ?? [] };
+  const measured = new jsPDF({ unit: 'mm' });
+  await ensurePdfCjkFont(measured, words);
+  const { page, tables } = layOnPaper(sheet, rulerOf(measured));
   const doc = new jsPDF({ ...PDF_COMPRESS, unit: 'mm', format: page.format, orientation: page.orientation });
-  await ensurePdfCjkFont(doc, { title: sheet.title, subtitle: sheet.subtitle, meta: sheet.meta, tables: sheet.tables, notes: sheet.notes ?? [] });
+  await ensurePdfCjkFont(doc, words);
   const fmt = sheet.fmt ?? fmtSenPlain;
   const pageW = doc.internal.pageSize.getWidth();
-  const margin = 14;
+  const margin = MARGIN;
   const avail = pageW - margin * 2;
   const pctFont = page.fontSize - 1.5;
-  const slot = page.fontSize * 1.05;
   let y = drawHeader(doc, {
     docTitle: sheet.title.toUpperCase(),
     docNo: null,
@@ -148,12 +303,11 @@ export async function generateReportPdf(given: ReportSheet, opts: { fileName: st
   doc.setTextColor(0);
   y += 7;
 
-  for (const t of sheet.tables) {
+  for (const { table: t, rooms, widths, continued } of tables) {
     const p = printedTable(t, fmt);
-    const n = p.printed.length;
-    const figureW = page.orientation === 'landscape' && n > 0 ? (avail - page.labelW) / n : undefined;
     autoTable(doc, {
       startY: y,
+      pageBreak: continued ? 'avoid' : 'auto',
       head: p.headRows,
       body: p.body,
       theme: 'plain',
@@ -162,7 +316,7 @@ export async function generateReportPdf(given: ReportSheet, opts: { fileName: st
       headStyles: { ...DOC_TABLE_HEAD_STYLES, halign: 'right' },
       columnStyles: {
         0: { cellWidth: page.labelW, halign: 'left' },
-        ...Object.fromEntries(p.printed.map((pc, i) => [i + 1, { halign: alignOf(pc), ...(figureW ? { cellWidth: figureW } : {}) }])),
+        ...Object.fromEntries(p.printed.map((pc, i) => [i + 1, { halign: alignOf(pc), ...(page.orientation === 'landscape' ? { cellWidth: widths[i]! } : { minCellWidth: rooms[i]!.need }) }])),
       },
       margin: { left: margin, right: margin },
       didParseCell: (data) => {
@@ -190,7 +344,7 @@ export async function generateReportPdf(given: ReportSheet, opts: { fileName: st
         if (data.column.index === 0) {
           data.cell.styles.cellPadding = { top: row.kind === 'block' ? 3.5 : 1.2, bottom: 1.2, left: 1.5 + 3 * row.depth, right: 1.5 };
         } else if (pc && pc.cols.length > 1) {
-          data.cell.styles.cellPadding = { top: 1.2, bottom: 1.2, left: 1.5, right: 1.5 + slot };
+          data.cell.styles.cellPadding = { top: 1.2, bottom: 1.2, left: PAD, right: PAD + rooms[data.column.index - 1]!.slot };
         }
       },
       didDrawCell: (data) => {

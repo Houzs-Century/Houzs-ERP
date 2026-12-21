@@ -3,7 +3,9 @@
 // Receipt & Payment workbook: 「houzs 的cash flow 我想要这样呈现…就是一行settlement一行
 // deposit」). The By month reads, laid out his way: Total leftmost and whole (its % of
 // the side beside it), then each month, newest first, as two columns under the
-// month's name — Settlement, Deposit. The server says how each line splits (LaidNode
+// month's name — Settlement, Deposit; with the forecast on, each of the month's columns
+// (Actual, Orders & bills, P&L forecast) as those two under the month and its own name,
+// a month's kept together on paper. The server says how each line splits (LaidNode
 // sd: a group's parts in the layout, a customer's payment by its own kind); a line it
 // did not split prints one figure across its month's two columns, as his workbook
 // merges them. A running subtotal that splits gets its two figures added up on a quiet
@@ -28,10 +30,10 @@ export const splitKey = (month: string, part: SplitPart): string => `${month}:${
 export function splitColumns(months: StatementColumn[]): StatementColumn[] {
   return months.flatMap((c): StatementColumn[] => {
     if (c.kind !== 'period') return [c];
-    const group = { key: c.key, label: c.label, ...(c.sub ? { sub: c.sub } : {}) };
+    const group = { key: c.key, label: c.group ? `${c.group.label} · ${c.label}` : c.label, ...(c.sub ? { sub: c.sub } : {}) };
     return (['S', 'D'] as const).map((part) => ({
       key: splitKey(c.key, part), label: part === 'S' ? SETTLEMENT_LABEL : DEPOSIT_LABEL, kind: 'period', from: c.from, to: c.to, pct: false, group,
-      mark: part === 'S' ? 'petrol' : 'gold',
+      mark: part === 'S' ? 'petrol' : 'gold', ...(c.group ? { keep: c.group.key } : {}),
     }));
   });
 }

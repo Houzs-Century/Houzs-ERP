@@ -8,14 +8,16 @@
 // server's report for that month on the same tree, so its lines merge with the
 // actual by id. Balance b/f and c/f run through each forecast on its own: a
 // month of the range starts from its own actual b/f; a later month from the
-// same forecast's c/f the month before.
+// same forecast's c/f the month before. Each column has its own % of the side's
+// total, and the same columns stand in the Settlement / Deposit view and by
+// debtor / creditor (owner 2026-12-21 「做」: whatever the Actual has).
 // ----------------------------------------------------------------------------
 
 import { monthEnd } from '../../../lib/dateRangePresets';
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import type { CashFlowForecast } from '../../../vendor/scm/lib/cash-flow-forecast-queries';
 import type { RpReport } from '../../../vendor/scm/lib/rp-report-queries';
-import { monthName, type StatementColumn } from './statementColumns';
+import { monthName, type StatementColumn, type StatementLine } from './statementColumns';
 
 export const ACTUAL_LABEL = 'Actual';
 export const DOCS_LABEL = 'Orders & bills';
@@ -34,16 +36,16 @@ export function forecastColumns(months: StatementColumn[], forecast: CashFlowFor
   const pnl = new Set(forecast.months.map((m) => m.month));
   const later = [...new Set([...forecast.months, ...(forecast.docs?.months ?? [])].filter((m) => m.future && !inRange.has(m.month)).map((m) => m.month))].sort().reverse();
   for (const ym of later) {
-    const at = { kind: 'period' as const, from: `${ym}-01`, to: monthEnd(`${ym}-01`), pct: false, group: { key: ym, label: monthName(`${ym}-01`), sub: 'Forecast only' } };
+    const at = { kind: 'period' as const, from: `${ym}-01`, to: monthEnd(`${ym}-01`), pct: true, group: { key: ym, label: monthName(`${ym}-01`), sub: 'Forecast only' } };
     if (docs.has(ym)) out.push({ key: fcKey(ym), label: DOCS_LABEL, ...at, mark: 'brass' });
     if (pnl.has(ym)) out.push({ key: fpKey(ym), label: FORECAST_LABEL, ...at, mark: 'gold' });
   }
   for (const c of months) {
     if (c.kind !== 'period') continue;
     const group = { key: c.key, label: c.label, ...(c.sub ? { sub: c.sub } : {}) };
-    out.push({ ...c, label: ACTUAL_LABEL, pct: false, group, mark: 'petrol' });
-    if (docs.has(c.key)) out.push({ key: fcKey(c.key), label: DOCS_LABEL, kind: 'period', from: c.from, to: c.to, pct: false, group, mark: 'brass' });
-    out.push({ key: fpKey(c.key), label: FORECAST_LABEL, kind: 'period', from: c.from, to: c.to, pct: false, group, mark: 'gold' });
+    out.push({ ...c, label: ACTUAL_LABEL, group, mark: 'petrol' });
+    if (docs.has(c.key)) out.push({ key: fcKey(c.key), label: DOCS_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group, mark: 'brass' });
+    out.push({ key: fpKey(c.key), label: FORECAST_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group, mark: 'gold' });
   }
   return out;
 }
@@ -76,16 +78,35 @@ export function rollForecast(forecast: CashFlowForecast, actual: Partial<Record<
   return out;
 }
 
+const byName = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+
+/** The debtors and creditors of each control account in name order, as each column has them: merged, the ones only a
+    forecast has would stand wherever their column put them. Every other line keeps its place. */
+export function partiesInOrder(lines: StatementLine[]): StatementLine[] {
+  const out: StatementLine[] = [];
+  for (let i = 0; i < lines.length;) {
+    const first = lines[i]!;
+    let end = i + 1;
+    while (first.kind === 'row' && first.code && end < lines.length && lines[end]!.kind === 'row' && lines[end]!.code === first.code && lines[end]!.depth === first.depth) end += 1;
+    out.push(...(end - i > 1 ? lines.slice(i, end).sort((a, b) => byName.compare(a.label, b.label)) : [first]));
+    i = end;
+  }
+  return out;
+}
+
 const after = (n: number): string => (n === 0 ? 'in the order month' : n === 1 ? 'a month after' : `${n} months after`);
 const NAMES_SHOWN = 12;
 const named = (names: string[]): string => `${names.slice(0, NAMES_SHOWN).join(', ')}${names.length > NAMES_SHOWN ? ` and ${names.length - NAMES_SHOWN} more` : ''}`;
 const rm = (sen: number): string => `RM ${fmtSenPlain(sen)}`;
 
-function docsNote(d: NonNullable<CashFlowForecast['docs']>): string[] {
+/** Where what is past its time stands: on a row of its own, or on the customer's or the supplier's with the rest. */
+const lateRow = (byParty: boolean): string => (byParty ? '' : ' on its own row');
+
+function docsNote(d: NonNullable<CashFlowForecast['docs']>, byParty: boolean): string[] {
   const month = monthName(d.asAt);
   const parts = [
-    `Orders & bills: the money already in hand. An open order's unpaid balance comes in its delivery month; one whose delivery date had passed is in ${month} on its own row.`,
-    `A supplier is paid what the books say it is owed — its newest bills — each on its planned day, else its due date, else its payment term; a bill already past that is in ${month} on its own row.`,
+    `Orders & bills: the money already in hand. An open order's unpaid balance comes in its delivery month; one whose delivery date had passed is in ${month}${lateRow(byParty)}.`,
+    `A supplier is paid what the books say it is owed — its newest bills — each on its planned day, else its due date, else its payment term; a bill already past that is in ${month}${lateRow(byParty)}.`,
     `Last month's payroll as the books hold it; later salaries and the other Forecast P&L costs as in the P&L forecast, less the bills already counted. Capex & financing as keyed, and each loan, hire-purchase and tax instalment where nothing is keyed. ${month} is as it stood on its 1st; a later month is from today's orders and bills.`,
   ];
   if (d.undated.length > 0) {
@@ -99,10 +120,10 @@ function docsNote(d: NonNullable<CashFlowForecast['docs']>): string[] {
   return parts;
 }
 
-function booksNote(b: NonNullable<CashFlowForecast['books']>, measured: CashFlowForecast['measured']): string[] {
+function booksNote(b: NonNullable<CashFlowForecast['books']>, measured: CashFlowForecast['measured'], byParty: boolean): string[] {
   const month = monthName(b.asAt);
   const parts = [
-    `From the books: the supplier bills owed when ${month} began (${b.bills}, ${rm(b.billSen)}), each on its planned day, else its due date, else its payment term, one already past that in ${month} on its own row, a month's other costs less the bills already counted on the same account; ${monthName(`${b.payrollMonth}-01`)}'s payroll (${rm(b.payrollSen)}) in ${month}.`,
+    `From the books: the supplier bills owed when ${month} began (${b.bills}, ${rm(b.billSen)}), each on its planned day, else its due date, else its payment term, one already past that in ${month}${lateRow(byParty)}, a month's other costs less the bills already counted on the same account; ${monthName(`${b.payrollMonth}-01`)}'s payroll (${rm(b.payrollSen)}) in ${month}.`,
   ];
   if (b.instalments > 0) {
     parts.push(`Loan, hire-purchase and tax instalments (${b.instalments} account${b.instalments === 1 ? '' : 's'}, ${rm(b.instalmentSen)} a month): a third of what the bank paid from ${monthName(measured.from)} to ${monthName(measured.to)}, in every month Capex & financing keys nothing for them.`);
@@ -120,15 +141,16 @@ function tfNote(t: NonNullable<CashFlowForecast['tf']>): string[] {
   return parts;
 }
 
-/** What the forecast columns are, said under the table. */
-export function forecastNote(forecast: CashFlowForecast): string {
+/** What the forecast columns are, said under the table; `byParty`: the rows are the debtors and creditors. */
+export function forecastNote(forecast: CashFlowForecast, byParty: boolean): string {
   const mix = forecast.receiptMix.map((p) => `${p.pct}% ${p.kind === 'DEP' ? 'as deposits' : 'as settlements'} ${after(p.months)}`).join(', ');
   const parts = [
-    ...(forecast.docs ? docsNote(forecast.docs) : []),
+    ...(byParty ? ["By debtor / creditor: an order's balance is on its customer's row, a bill and a supplier's part of a purchase on the supplier's; the forecast sales are one row, and what names no supplier stays on its account."] : []),
+    ...(forecast.docs ? docsNote(forecast.docs, byParty) : []),
     `P&L forecast: the Forecast P&L as cash. Sales come in as the customers paid from ${monthName(forecast.measured.from)} to ${monthName(forecast.measured.to)}: ${mix}.`,
     'A purchase line split by supplier is paid after each supplier’s payment term; Other, and a supplier without a term, a month later; a purchase line keyed whole by its recent suppliers’ terms.',
     'Salaries are paid the month after; every other line in its month. Capex & financing keyed on this page is in its month, on its own account.',
-    ...(forecast.books ? booksNote(forecast.books, forecast.measured) : []),
+    ...(forecast.books ? booksNote(forecast.books, forecast.measured, byParty) : []),
     'A month after this one shows the forecasts alone; its Balance b/f runs on from the month before.',
     ...(forecast.tf ? tfNote(forecast.tf) : []),
   ];
