@@ -120,7 +120,7 @@ export function tfPlan(input: TfPlanInput, months: readonly string[]): { legs: C
   const legs: CashLeg[] = [];
   const repaid = new Map<string, number>();
   const charged = new Map<string, number>();
-  const base = { source: 'tf' as const, ref: null, party: facility.lender };
+  const base = { source: 'tf' as const, ref: null, party: facility.lender, who: null };
   const repay = (ym: string, fromYm: string, sen: number, note: string): void => {
     legs.push({ ...base, ym, fromYm, flow: 'out', code: facility.code, key: facility.code, name: facility.name, sen, note });
     repaid.set(ym, (repaid.get(ym) ?? 0) + sen);

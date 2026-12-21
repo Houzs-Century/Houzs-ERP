@@ -81,6 +81,7 @@ const input = (o: Partial<PnlCashInput> = {}): PnlCashInput => ({
   purchaseMix: () => [{ months: 0, weight: 1 }, { months: 2, weight: 1 }],
   supplierTerm: (id) => parseTermMonths(TERMS[id] ?? null),
   supplierName: (id) => `Supplier ${id.slice(4).toUpperCase()}`,
+  supplierCode: (id) => `400-${id.slice(4).toUpperCase()}001`,
   salaryCodes: new Set(['900-S100']),
   ...o,
 });
@@ -93,7 +94,7 @@ describe('the Forecast P&L as cash', () => {
       ['2026-12', 'in', '300-0000:DEP:FC', 6_000_000],
       ['2027-01', 'in', '300-0000:BAL:FC', 4_000_000],
     ]);
-    expect(r.legs[0]).toMatchObject({ code: '300-0000', group: { id: 'DEP', label: 'Deposit' }, party: 'Forecast sales', fromYm: '2026-12' });
+    expect(r.legs[0]).toMatchObject({ code: '300-0000', group: { id: 'DEP', label: 'Deposit' }, party: 'Forecast sales', who: { kind: 'customer', code: 'FC' }, fromYm: '2026-12' });
     expect(r.legs[1]).toMatchObject({ group: { id: 'BAL', label: 'Settlement' } });
   });
 
@@ -125,6 +126,7 @@ describe('the Forecast P&L as cash', () => {
       ['2027-02', '601-0003', 200_000, 'Supplier D'],
       ['2027-01', '601-0003', 100_000, 'Other (new suppliers)'],
     ]);
+    expect(out.map((l) => l.who)).toEqual([...['400-A001', '400-B001', '400-C001', '400-D001'].map((code) => ({ kind: 'supplier', code })), { kind: 'supplier', code: 'NEW' }]);
     expect(out.reduce((s, l) => s + l.sen, 0)).toBe(4_800_000);
     expect(r.flagged).toEqual(['sup-b']);
     expect(out[1]!.note).toContain('no payment term set');
@@ -136,6 +138,7 @@ describe('the Forecast P&L as cash', () => {
       purchaseMix: (code) => (code === '601-0001' ? [{ months: 0, weight: 1 }, { months: 2, weight: 1 }] : [{ months: 1, weight: 1 }]),
     }));
     expect(brief(r.legs)).toEqual([['2026-12', 'out', '601-0001', 500_001], ['2027-02', 'out', '601-0001', 500_000]]);
+    expect(r.legs.map((l) => l.who)).toEqual([null, null]);
   });
 
   it('salaries the month after; other income in, carriage, rent and tax out in their month; depreciation and stock left out and named', () => {
@@ -162,7 +165,7 @@ describe('the Forecast P&L as cash', () => {
 });
 
 describe('the months a forecast column covers', () => {
-  const leg = (ym: string): CashLeg => ({ ym, fromYm: '2026-11', ref: null, source: 'pnl', flow: 'out', code: 'x', key: 'x', name: 'x', sen: 1, party: 'x', note: 'x' });
+  const leg = (ym: string): CashLeg => ({ ym, fromYm: '2026-11', ref: null, source: 'pnl', flow: 'out', code: 'x', key: 'x', name: 'x', sen: 1, party: 'x', who: null, note: 'x' });
   it("the range; reaching the current month, every later month the money reaches, a year at most", () => {
     expect(forecastMonths('2026-09', '2026-11', '2026-11', [leg('2027-02'), leg('2026-10'), leg('2028-01')])).toEqual([
       { month: '2026-09', future: false }, { month: '2026-10', future: false }, { month: '2026-11', future: false },

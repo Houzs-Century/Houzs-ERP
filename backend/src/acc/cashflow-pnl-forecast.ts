@@ -120,6 +120,10 @@ export function spreadSen<T extends { weight: number }>(sen: number, mix: T[]): 
 /** Lines whose P&L amount moves no cash. */
 export const isNonCashName = (name: string): boolean => /DEPRECIATION|AMORTI[SZ]ATION|WRITTEN OFF|WRITE[- ]?OFF|\bSTOCKS?\b/i.test(name);
 
+/** Whose money a leg is, when it is one party's: an order's customer, the supplier of a bill or of its part of a
+    purchase line. `code`: the party's own code, null when it has none; its name is the leg's `party`. */
+export type LegParty = { kind: 'customer' | 'supplier'; code: string | null };
+
 /** One forecast money movement, on the account the Cash Flow places it on. */
 export type CashLeg = {
   ym: string;
@@ -133,11 +137,14 @@ export type CashLeg = {
   group?: { id: ReceiptKind; label: string };
   sen: number;
   party: string;
+  who: LegParty | null;
   note: string;
 };
 
 /** The debtor control's forecast row, under its Deposit and its Settlement. */
 export const FORECAST_ROW_NAME = 'Forecast sales';
+const FORECAST_CUSTOMERS: LegParty = { kind: 'customer', code: 'FC' };
+const NEW_SUPPLIERS: LegParty = { kind: 'supplier', code: 'NEW' };
 const KIND_LABEL: Record<ReceiptKind, string> = { DEP: 'Deposit', BAL: 'Settlement' };
 
 export type PnlCashInput = {
@@ -150,6 +157,7 @@ export type PnlCashInput = {
   purchaseMix: (code: string) => TermMix;
   supplierTerm: (id: string) => TermInfo;
   supplierName: (id: string) => string;
+  supplierCode: (id: string) => string | null;
   salaryCodes: ReadonlySet<string>;
 };
 
@@ -178,7 +186,7 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
     for (const p of parts) {
       legs.push({
         ym: addMonthsYm(S, p.months), fromYm: S, ref: null, source: 'pnl', flow: 'in', code: input.arCode, key: `${input.arCode}:${p.kind}:FC`, name: FORECAST_ROW_NAME,
-        group: { id: p.kind, label: KIND_LABEL[p.kind] }, sen: p.sen, party: 'Forecast sales',
+        group: { id: p.kind, label: KIND_LABEL[p.kind] }, sen: p.sen, party: FORECAST_ROW_NAME, who: FORECAST_CUSTOMERS,
         note: `${from} sales · ${KIND_LABEL[p.kind].toLowerCase()} · ${p.how}`,
       });
     }
@@ -186,9 +194,9 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
       if (l.block === 'tradingIncome' || l.amountSen === 0) continue;
       const a = byCode.get(l.code);
       if (!a) continue;
-      const leg = (ym: string, sen: number, party: string, note: string): void => {
+      const leg = (ym: string, sen: number, party: string, who: LegParty | null, note: string): void => {
         if (sen === 0) return;
-        legs.push({ ym, fromYm: S, ref: null, source: 'pnl', flow: l.block === 'otherIncome' ? 'in' : 'out', code: l.code, key: l.code, name: l.name, sen, party, note });
+        legs.push({ ym, fromYm: S, ref: null, source: 'pnl', flow: l.block === 'otherIncome' ? 'in' : 'out', code: l.code, key: l.code, name: l.name, sen, party, who, note });
       };
       if (blockOfSection(a.section) === 'costOfSales' && isPurchaseAccount(a)) {
         if (l.keyed === 'suppliers') {
@@ -197,22 +205,22 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
             const term = other ? { months: 1, flagged: false } : input.supplierTerm(s.supplierId);
             if (term.flagged) flagged.add(s.supplierId);
             const ym = addMonthsYm(S, term.months);
-            leg(ym, s.amountSen, other ? 'Other (new suppliers)' : input.supplierName(s.supplierId),
+            leg(ym, s.amountSen, other ? 'Other (new suppliers)' : input.supplierName(s.supplierId), other ? NEW_SUPPLIERS : { kind: 'supplier', code: input.supplierCode(s.supplierId) },
               `${from} · ${other ? 'Other' : 'the supplier'} pays ${monthWords(term.months)}${term.flagged ? ' (no payment term set)' : ''}`);
           }
           continue;
         }
         for (const p of spreadSen(l.amountSen, input.purchaseMix(l.code))) {
-          leg(addMonthsYm(S, p.months), p.sen, l.name, `${from} · ${monthWords(p.months)} (its recent suppliers' terms)`);
+          leg(addMonthsYm(S, p.months), p.sen, l.name, null, `${from} · ${monthWords(p.months)} (its recent suppliers' terms)`);
         }
         continue;
       }
       if (isNonCashName(l.name)) { nonCash.set(l.code, l.name); continue; }
       if (l.block === 'expenses' && input.salaryCodes.has(l.code)) {
-        leg(addMonthsYm(S, 1), l.amountSen, l.name, `${from} · paid the month after`);
+        leg(addMonthsYm(S, 1), l.amountSen, l.name, null, `${from} · paid the month after`);
         continue;
       }
-      leg(S, l.amountSen, l.name, from);
+      leg(S, l.amountSen, l.name, null, from);
     }
   }
   return {
