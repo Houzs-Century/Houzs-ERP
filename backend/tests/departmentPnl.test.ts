@@ -24,7 +24,10 @@
        orders, a month no bill is keyed for yet at its orders' Event Commission (owner
        2026-12-08: 「commission还是空的」);
      • the Forecast P&L's 3-month averages (owner 2026-12-11): All's columns on orders over the
-       3 whole months before this one, a month's share, without what the fairs stand in for. */
+       3 whole months before this one, a month's share, without what the fairs stand in for;
+     • the Forecast P&L's Actual by department (owner 2026-12-21): split as All's Actual columns
+       were over those months, so a department's forecast stands beside its own Actual; a figure
+       typed for one department counts in the company's month at every door. */
 
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -35,7 +38,11 @@ import {
 } from '../src/scm/routes/acc-departments';
 import { logisticsPnlHandler } from '../src/scm/routes/acc-logistics-pnl';
 import { pnlReport } from '../src/scm/routes/accounting-reports';
-import { forecastDepartmentsHandler } from '../src/scm/routes/accounting-forecast';
+import {
+  forecastActualDepartmentsHandler, forecastDepartmentsHandler, forecastFiguresHandler, forecastGetHandler, forecastPutHandler,
+} from '../src/scm/routes/accounting-forecast';
+import { clearAutoCache } from '../src/scm/lib/forecast-auto';
+import { actualDepartmentMonth, withDepartments } from '../src/scm/shared/forecast-departments';
 import type { ReleaseRead } from '../src/acc/commission-estimate';
 
 /* The commission release's read, made up where a test sets it (the real one works out the Event Commission). */
@@ -146,6 +153,10 @@ function harness(sb: ReturnType<typeof world>, perms: string[] = ['scm.payment_v
   app.put('/departments/rate', saveDepartmentRateHandler as never);
   app.put('/departments/rebates', saveSupplierRebatesHandler as never);
   app.get('/forecast/departments', forecastDepartmentsHandler as never);
+  app.get('/forecast/actual-departments', forecastActualDepartmentsHandler as never);
+  app.get('/forecast/figures', forecastFiguresHandler as never);
+  app.get('/forecast', forecastGetHandler as never);
+  app.put('/forecast', forecastPutHandler as never);
   const get = async (path: string) => { const r = await app.request(path, undefined, env); return { status: r.status, body: await r.json() as any }; };
   const putAt = async (path: string, body: unknown) => {
     const r = await app.request(path, { method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
@@ -1181,5 +1192,145 @@ describe("GET /accounting/forecast/departments — the Forecast's 3-month averag
     const shop = world({ acc_department_settings: [{ company_id: CO, ga_share_bp: 800, plan: SHOP_PLAN }] });
     expect((await harness(shop).get('/forecast/departments')).body).toEqual({ departments: null });
     expect((await harness(forecastWorld(), ['scm.access']).get('/forecast/departments')).status).toBe(403);
+  });
+});
+
+describe("GET /accounting/forecast/actual-departments — the Forecast's Actual is split as All's Actual columns were over the 3 whole months before this one (owner 2026-12-21)", () => {
+  const FULL = ['scm.payment_voucher.post', 'scm.payment_voucher.write'];
+  const WINDOW = 'from=2026-07-01&to=2026-09-30';
+  const HOUZS = (more: Record<string, Row[]> = {}) => world({
+    accounts: [
+      ...ACCOUNTS.map((r) => ({ ...r })),
+      account('503-0000', 'SERVICE INCOME', 'SALES'), account('601-0000', 'PURCHASES', 'COST OF GOODS SOLD'), account('950-0000', 'TAXATION', 'TAXATION'),
+      account('900-T031', 'TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)', 'EXPENSES', { department_row: 'exhibition', pms_row: 'transport_setup_dismantle' }),
+    ],
+    v_gl_entries: [
+      ...LEDGER.map((r) => ({ ...r })),
+      gl('501-0000', 0, 2_000_000, { account_type: 'INCOME', entry_date: '2026-08-10' }),
+      gl('503-0000', 0, 200_000, { account_type: 'INCOME' }),
+      gl('601-0000', 2_400_001, 0, { entry_date: '2026-07-20' }),
+      gl('900-T031', 30_000, 0, { notes: 'LORRY TO KL FAIR - SETUP' }),
+      gl('900-P001', 999_999, 0, { company_id: 2 }),
+      gl('900-P001', 888_888, 0, { entry_date: '2026-10-02' }),
+    ],
+    acc_department_settings: [{
+      company_id: CO, ga_share_bp: 800, operation_income_bp: 700, plan: HOUZS_PLAN,
+      charges: { merchandiseBp: 200, merchandise: ['900-T009'], setupDismantle: ['900-T030', '900-T031'] },
+    }],
+    acc_item_group_accounts: [
+      { company_id: CO, group_code: 'BEDFRAME', sales_account: '501-0000', sales_return_account: '510-0000', purchase_account: '601-0000' },
+      { company_id: CO, group_code: 'SERVICE', sales_account: '503-0000', sales_return_account: '510-0000', purchase_account: null },
+    ],
+    acc_forecast_pnl: [],
+    ...more,
+  });
+  /* 2990's: the Showroom sells and reads its books, G&A beside it. */
+  const SHOP = (more: Record<string, Row[]> = {}) => HOUZS({ acc_department_settings: [{ company_id: CO, ga_share_bp: 600, plan: SHOP_PLAN }], ...more });
+  const third = (v: number) => Math.sign(v) * Math.round(Math.abs(v) / 3);
+
+  beforeEach(() => {
+    clearAutoCache();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-15T04:00:00Z'));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  for (const [who, make, keys, selling] of [
+    ['Houzs', HOUZS, ['exhibition', 'operation', 'logistics', 'setupDismantle', 'ga', 'none'], 'exhibition'],
+    ['a shop', SHOP, ['showroom', 'ga', 'none'], 'showroom'],
+  ] as const) {
+    test(`${who}: each column's lines over July to September over 3, to the sen, every account the forecast has a line for`, async () => {
+      const h = harness(make());
+      const { status, body } = await h.get('/forecast/actual-departments');
+      expect(status, JSON.stringify(body)).toBe(200);
+      const d = body.departments;
+      expect(d.months).toEqual(['2026-07', '2026-08', '2026-09']);
+      expect([d.selling, d.columns.map((x: any) => x.key), d.service]).toEqual([selling, keys, ['503-0000']]);
+      const all = (await h.get(`/departments/all?dbasis=actual&${WINDOW}`)).body;
+      const expected: Record<string, Record<string, number>> = {};
+      for (const b of BLOCKS) {
+        for (const n of nodes(all.blocks[b])) {
+          if (n.kind !== 'account' || !n.code) continue;
+          for (const col of all.columns) {
+            const avg = third(n.cells?.[col.key] ?? 0);
+            if (avg !== 0) (expected[n.code] ??= {})[col.key] = avg;
+          }
+        }
+      }
+      expect(Object.keys(expected).length).toBeGreaterThan(10);
+      expect(d.lines).toEqual(expected);
+    });
+
+    test(`${who}: a forecast month at the 3-month average gives each department its own Actual over those months, charges included, down to the profit`, async () => {
+      const h = harness(make(), FULL);
+      const [all, overall] = [(await h.get(`/departments/all?dbasis=actual&${WINDOW}`)).body, (await h.get(`/accounting/reports/pnl?${WINDOW}`)).body];
+      const lines = Object.fromEntries(BLOCKS.flatMap((b) => overall[b].map((l: any) => [l.code, { amtSen: third(l.amountSen) }] as const)).filter(([, x]) => x.amtSen !== 0));
+      expect((await h.putAt('/forecast', { months: { '2026-12': lines }, autoFill: { '2026-12': false } })).status).toBe(200);
+      const [page, shares] = [(await h.get('/forecast')).body, (await h.get('/forecast/actual-departments')).body.departments];
+      const got = actualDepartmentMonth(page.months['2026-12'], {}, {}, {}, page.accounts, shares);
+      expect(got.departments.map((x) => x.key)).toEqual(keys);
+      for (const x of got.departments) {
+        const was = all.totals[x.key] ?? { tradingIncomeSen: 0, costOfSalesSen: 0, otherIncomeSen: 0, expensesSen: 0, betweenSen: 0, profitBeforeTaxSen: 0, netProfitSen: 0 };
+        for (const k of ['tradingIncomeSen', 'costOfSalesSen', 'otherIncomeSen', 'expensesSen', 'betweenSen', 'profitBeforeTaxSen', 'netProfitSen'] as const) {
+          expect(Math.abs(x.totals[k] - was[k] / 3), `${x.key} ${k}`).toBeLessThan(8);
+        }
+      }
+      expect(Math.abs(got.departments.find((x) => x.key === selling)!.totals.betweenSen)).toBeGreaterThan(100_000);
+      expect(got.departments.reduce((n, x) => n + x.totals.netProfitSen, 0)).toBe(got.total.totals.netProfitSen);
+    });
+  }
+
+  test("the rates between departments are Actual's; an account with no figure in the window goes to the department the Department P&L would give it", async () => {
+    const d = (await harness(HOUZS()).get('/forecast/actual-departments')).body.departments;
+    expect(d.between.map((x: any) => [x.id, x.payer, x.payee, x.bp, x.averageSen])).toEqual([
+      ['charge:ga', 'exhibition', 'ga', 800, 0], ['charge:operation', 'exhibition', 'operation', 700, 0],
+      ['charge:logistics', 'operation', 'logistics', 300, 0], ['charge:setupDismantle', 'exhibition', 'setupDismantle', 100, 0],
+    ]);
+    expect(['501-0000', '601-0000', '599-0000', '950-0000', '900-S100', '900-T031', '900-R005', '900-D100'].map((k) => d.homes[k]))
+      .toEqual(['exhibition', 'exhibition', 'ga', 'ga', 'none', 'setupDismantle', 'operation', 'ga']);
+    clearAutoCache();
+    const shop = (await harness(SHOP()).get('/forecast/actual-departments')).body.departments;
+    expect(shop.between.map((x: any) => [x.payer, x.payee, x.bp])).toEqual([['showroom', 'ga', 600]]);
+    expect(['501-0000', '900-R005'].map((k) => shop.homes[k])).toEqual(['showroom', 'showroom']);
+  });
+
+  test("the statements' right only", async () => {
+    expect((await harness(HOUZS(), ['scm.access']).get('/forecast/actual-departments')).status).toBe(403);
+  });
+
+  test("a figure typed for one department: the company's month at the door every report reads is the departments added up, as the page works them out", async () => {
+    const sb = HOUZS();
+    const h = harness(sb, FULL);
+    const months = { '2026-12': { '501-0000': { amtSen: 9_000_000 }, '601-0000': { bp: 4_000 }, '900-S100': { amtSen: 300_000 }, '900-R005': { amtSen: 90_000 } }, '2027-01': { '501-0000': { amtSen: 100 } } };
+    const departments = { '2026-12': { '900-S100': { ga: { amtSen: 1_234_567 } }, '900-R005': { ga: { bp: 100 } }, '501-0000': { ga: { amtSen: 1_000_000 } } } };
+    const figures = async () => (await h.get('/forecast/figures?from=2026-12&to=2027-01')).body.months;
+    expect((await h.putAt('/forecast', { months, autoFill: { '2026-12': false, '2027-01': false } })).status).toBe(200);
+    const before = await figures();
+    expect((await h.putAt('/forecast', { months, departments })).status).toBe(200);
+    const after = await figures();
+    expect(after[1]).toEqual(before[1]);
+
+    const [page, shares] = [(await h.get('/forecast')).body, (await h.get('/forecast/actual-departments')).body.departments];
+    expect(page.departments).toEqual(departments);
+    const counted = withDepartments({ grid: page.months, revenue: null, autoMonths: [], timedSales: {} }, page.months, page.departments, {}, null, page.accounts, shares);
+    const got = actualDepartmentMonth(counted.grid['2026-12']!, {}, departments['2026-12'], counted.usual['2026-12']!, page.accounts, shares);
+    expect(after[0].totals).toEqual(got.total.totals);
+    for (const k of TOTAL_KEYS) expect(got.departments.reduce((n, x) => n + x.totals[k], 0), k).toBe(after[0].totals[k]);
+    const of = (code: string, key: string) => got.departments.find((x) => x.key === key)!.lines.find((l) => l.code === code)?.amountSen;
+    expect([of('900-S100', 'ga'), of('501-0000', 'ga'), of('501-0000', 'exhibition')]).toEqual([1_234_567, 1_000_000, 9_000_000]);
+    /* 1% of the company's 10,000,000 of sales; the purchase at 40% of them, no longer of 9,000,000. */
+    expect([of('900-R005', 'ga'), after[0].lines.find((l: any) => l.code === '601-0000').amountSen]).toEqual([100_000, 4_000_000]);
+    expect(after[0].salesSen).toBe(before[0].salesSen + 1_000_000);
+  });
+
+  test('when the departments cannot be read, a forecast with a figure typed for one says so instead of leaving it out; the page still opens', async () => {
+    const sb = HOUZS({ acc_forecast_pnl: [{ company_id: CO, month: '2026-12', lines: {}, suppliers: {}, departments: { '900-S100': { ga: { amtSen: 5 } } } }] });
+    const from = sb.from.bind(sb);
+    sb.from = ((t: string) => (t === 'acc_logistics_settings' ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: 'down' } }) }) }) } : from(t))) as never;
+    const h = harness(sb, FULL);
+    const r = await h.get('/forecast/figures?from=2026-12&to=2026-12');
+    expect([r.status, r.body.reason]).toEqual([500, 'forecast by department: Logistics cost settings: down']);
+    expect((await h.get('/forecast/actual-departments')).status).toBe(500);
+    expect((await h.get('/forecast')).status).toBe(200);
   });
 });

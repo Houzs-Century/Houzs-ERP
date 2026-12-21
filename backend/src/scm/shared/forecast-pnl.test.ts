@@ -5,7 +5,7 @@
    percentages and not the amounts. */
 import { describe, expect, it } from 'vitest';
 import {
-  FORECAST_BLOCKS, OTHER_SUPPLIER, basisSalesSen, blockOfSection, forecastSalesSen, inheritMonth, inheritSuppliers, isPurchaseOfChart, monthFigures, nextMonth,
+  FORECAST_BLOCKS, OTHER_SUPPLIER, basisSalesSen, blockOfSection, forecastSalesSen, inheritMonth, inheritUnderLines, isPurchaseOfChart, monthFigures, nextMonth,
   sortedMonths, supplierFigures, validateGrid, validateSuppliers,
   type ForecastAccount,
 } from './forecast-pnl';
@@ -250,10 +250,10 @@ describe('a purchase line split by supplier', () => {
   });
 
   it("a new month carries each supplier's % and none of the amounts", () => {
-    expect(inheritSuppliers({
+    expect(inheritUnderLines({
       '601-0003': { 's-1': { bp: 2000 }, 's-2': { amtSen: 5 }, [OTHER_SUPPLIER]: { bp: 100 } },
       '601-0001': { 's-2': { amtSen: 7 } },
     })).toEqual({ '601-0003': { 's-1': { bp: 2000 }, [OTHER_SUPPLIER]: { bp: 100 } } });
-    expect(inheritSuppliers(undefined)).toEqual({});
+    expect(inheritUnderLines(undefined)).toEqual({});
   });
 });

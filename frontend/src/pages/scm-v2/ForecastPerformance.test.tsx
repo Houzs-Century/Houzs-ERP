@@ -97,7 +97,7 @@ const draw = async (search = '', grid: ForecastGrid = {}) => {
   render(
     <MemoryRouter initialEntries={[`/scm/forecast?fbasis=performance${search}`]}>
       <QueryClientProvider client={qc}>
-        <Performance grid={grid} sup={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
+        <Performance grid={grid} sup={{}} departments={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -292,7 +292,7 @@ describe('typing over the Performance view', () => {
     render(
       <MemoryRouter>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <Performance grid={{}} sup={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
+          <Performance grid={{}} sup={{}} departments={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
         </QueryClientProvider>
       </MemoryRouter>,
     );

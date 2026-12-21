@@ -5,14 +5,17 @@
 // the departments added up — or one department's part of every line with the
 // charges between departments; and what typing in one of its boxes saves (owner
 // 2026-12-15: 「要可以手动更改，by amount or percentage」). Pure; the arithmetic is
-// vendor/shared/forecast-pnl.ts (departmentMonthFigures, shareOut).
+// vendor/shared/forecast-pnl.ts (departmentMonthFigures, shareOut). The choices,
+// a department's month, the charges and how a box is read serve Actual by
+// department too (owner 2026-12-21, forecastActualView.ts).
 // ----------------------------------------------------------------------------
 
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import type { ForecastTyping } from '../../vendor/scm/lib/forecast-queries';
+import type { SheetRow } from '../../vendor/scm/lib/report-sheet';
 import {
-  departmentMonthFigures, shareOut, typedOn,
-  type CompanyMonth, type DepartmentFigures, type DepartmentMonth, type DepartmentTotals, type FairMonth, type ForecastAccount, type ForecastCell,
+  departmentMonthFigures, isAmountCell, shareOut, typedOn,
+  type CompanyMonth, type DepartmentFigures, type DepartmentGrid, type DepartmentMonth, type DepartmentTotals, type FairMonth, type ForecastAccount, type ForecastCell,
   type ForecastDepartments, type ForecastGrid, type SupplierGrid, type TypedGrid, type TypedMark,
 } from '../../vendor/shared/forecast-pnl';
 
@@ -21,14 +24,15 @@ export const ALL_DEPARTMENTS = 'all';
 /** One month as the view shows it; `salesSen` is the company's, what every % is of. */
 export type MonthView = Pick<CompanyMonth, 'salesSen' | 'events' | 'estimated'> & Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures' | 'between' | 'totals'>;
 
-/** Each month's figures, the company's and each department's, with what was typed over them. */
+/** Each month's figures, the company's and each department's, with what was typed over them. `own`: what Actual has
+    typed for single departments. */
 export function departmentMonths(
-  months: readonly string[], grid: ForecastGrid, sup: SupplierGrid, accounts: ForecastAccount[], fairs: readonly FairMonth[],
+  months: readonly string[], grid: ForecastGrid, sup: SupplierGrid, own: DepartmentGrid, accounts: ForecastAccount[], fairs: readonly FairMonth[],
   replaced: ReadonlySet<string>, depts: ForecastDepartments, typed: TypedGrid,
 ): Record<string, DepartmentMonth> {
   const fairOf = new Map(fairs.map((m) => [m.month, m] as const));
   return Object.fromEntries(months.map((m) =>
-    [m, departmentMonthFigures(grid[m] ?? {}, sup[m] ?? {}, accounts, fairOf.get(m) ?? null, replaced, depts, typed[m] ?? {})] as const));
+    [m, departmentMonthFigures(grid[m] ?? {}, sup[m] ?? {}, own[m] ?? {}, accounts, fairOf.get(m) ?? null, replaced, depts, typed[m] ?? {})] as const));
 }
 
 const hasAnything = (d: DepartmentFigures): boolean =>
@@ -48,6 +52,14 @@ export function departmentChoices(months: readonly DepartmentMonth[]): Array<{ v
   return [{ value: ALL_DEPARTMENTS, label: 'All departments' }, ...[...seen].filter(([, x]) => x.any).map(([value, x]) => ({ value, label: x.label }))];
 }
 
+/** What the department bar says of the choice: what it shows or, to someone who may type, what typing on it does. */
+export function departmentHint(dept: string, canType: boolean): string {
+  if (dept === ALL_DEPARTMENTS) {
+    return canType ? 'All departments is the departments added up. A figure typed here is shared out to them by their usual share.' : 'The company: the departments added up.';
+  }
+  return canType ? 'Typed for this department only.' : 'Its part of every line, and what the departments charge each other.';
+}
+
 const NO_TOTALS: DepartmentTotals = {
   tradingIncomeSen: 0, costOfSalesSen: 0, grossProfitSen: 0, otherIncomeSen: 0, expensesSen: 0, betweenSen: 0, profitBeforeTaxSen: 0, taxationSen: 0, netProfitSen: 0,
 };
@@ -60,6 +72,30 @@ export function viewOf(m: DepartmentMonth, dept: string): MonthView {
   const d = m.departments.find((x) => x.key === dept);
   if (!d) return { ...common, fairs: t.fairs.map((x) => ({ ...x, amountSen: 0, typed: null, systemSen: 0, bp: null })), lines: [], figures: [], between: [], totals: NO_TOTALS };
   return { ...common, fairs: d.fairs, lines: d.lines, figures: d.figures, between: d.between, totals: d.totals };
+}
+
+export const BETWEEN_LABEL = 'Charges between departments';
+type WithBetween = { between: MonthView['between']; totals: DepartmentTotals } | undefined;
+/** The charges between departments with anything in any of the months, each once. */
+export function betweenRows(months: readonly WithBetween[]): Array<{ id: string; label: string; averaged: boolean }> {
+  const seen = new Map<string, { id: string; label: string; averaged: boolean }>();
+  for (const x of months.flatMap((v) => v?.between ?? [])) {
+    if (!seen.has(x.id)) seen.set(x.id, { id: x.id, label: x.averaged ? `${x.label} (3-month average)` : x.label, averaged: x.averaged });
+  }
+  return [...seen.values()];
+}
+/** One of them in a month: + paid to the department, - paid by it. */
+export const betweenSen = (month: WithBetween, id: string): number =>
+  (month?.between ?? []).reduce((s, x) => (x.id === id ? s + x.amountSen : s), 0);
+/** The charges between departments as a file prints them; none, no rows. */
+export function betweenSheet(months: readonly WithBetween[]): SheetRow[] {
+  const rows = betweenRows(months);
+  if (rows.length === 0) return [];
+  return [
+    { kind: 'block', depth: 0, label: BETWEEN_LABEL, cells: [] },
+    ...rows.map((x): SheetRow => ({ kind: 'row', depth: 1, label: x.label, cells: months.map((v) => betweenSen(v, x.id)) })),
+    { kind: 'total', depth: 0, label: `TOTAL ${BETWEEN_LABEL.toUpperCase()}`, cells: months.map((v) => v?.totals.betweenSen ?? 0) },
+  ];
 }
 
 /** A figure's share of the month's sales, to one decimal. */
@@ -85,21 +121,29 @@ export const ASK_A_NUMBER = 'Enter a number, like 1980 or 45.';
 const AMOUNT = /^-?\d{1,10}(\.\d{1,2})?$/;
 const PERCENT = /^-?\d{1,4}(\.\d{1,2})?$/;
 
-/** What leaving a box saves: the amount or the % typed ("45%" is a % in either box), null to take the typed figure off
-    (the box emptied), undefined when nothing changed, 'bad' when it is no number. An income line (`income`) takes an
-    amount only, never below zero. */
+/** What is typed in a box: the amount or the % ("45%" is a % in either box, brackets are below zero), null for nothing,
+    'bad' for what is no number. */
+export function readBox(kind: BoxKind, text: string): ForecastCell | null | 'bad' {
+  const t = text.replace(/[,\s]/g, '').replace(/^\((.+)\)$/, '-$1');
+  const digits = t.replace(/%$/, '');
+  if (digits === '') return null;
+  const as: BoxKind = digits === t ? kind : 'percent';
+  if (!(as === 'amount' ? AMOUNT : PERCENT).test(digits)) return 'bad';
+  const n = Math.round(Number(digits) * 100) + 0;
+  return as === 'amount' ? { amtSen: n } : { bp: n };
+}
+
+/** What leaving a box saves: the amount or the % typed, null to take the typed figure off (the box emptied), undefined
+    when nothing changed, 'bad' when it is no number. An income line (`income`) takes an amount only, never below zero. */
 export function typedCell(
   kind: BoxKind, text: string, rest: string, x: Pick<ShownFigure, 'amountSen' | 'typed' | 'bp'>, income: boolean,
 ): ForecastCell | null | undefined | 'bad' {
-  const t = text.replace(/[,\s]/g, '').replace(/^\((.+)\)$/, '-$1');
-  const digits = t.replace(/%$/, '');
-  if (digits === '') return x.typed ? null : undefined;
+  const cell = readBox(kind, text);
+  if (cell === null) return x.typed ? null : undefined;
   if (text.trim() === rest) return undefined;
-  const as: BoxKind = digits === t ? kind : 'percent';
-  if (!(as === 'amount' ? AMOUNT : PERCENT).test(digits) || (income && (as === 'percent' || digits.startsWith('-')))) return 'bad';
-  const n = Math.round(Number(digits) * 100) + 0;
-  if (x.typed === as && n === (as === 'amount' ? x.amountSen : x.bp)) return undefined;
-  return as === 'amount' ? { amtSen: n } : { bp: n };
+  if (cell === 'bad' || (income && (!isAmountCell(cell) || cell.amtSen < 0))) return 'bad';
+  const same = isAmountCell(cell) ? x.typed === 'amount' && cell.amtSen === x.amountSen : x.typed === 'percent' && cell.bp === x.bp;
+  return same ? undefined : cell;
 }
 
 /** The change a typed cell is: the department's own, or — on All departments — each department's by the line's
