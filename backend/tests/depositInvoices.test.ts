@@ -305,7 +305,7 @@ describe('the birth of a deposit invoice', () => {
         const unread = harness({ settings: [ON], payments: [...rows, payment('p-3', { so_doc_no: '2990-SO-2609-011', paid_at: '2026-09-12' })], missing: { payment_vouchers: ['status'] } });
         (unread.sb.tables.mfg_sales_orders as Row[]).push({ doc_no: '2990-SO-2609-011', company_id: CO, debtor_code: null, debtor_name: 'Next', customer_id: 'cust-next', status: 'CONFIRMED' });
         expect(await pressIssue(unread.app)).toEqual({
-          ok: true, issued: ['2990-DI-2609-001', '2990-DI-2609-002'], skipped: [{ paymentId: LIVE, why: expect.stringContaining('stays on its deposit invoices: refund voucher') }],
+          ok: true, issued: ['2990-DI-2609-001', '2990-DI-2609-002'], skipped: [{ paymentId: LIVE, why: expect.stringContaining(`what had left ${LIVE} stays on its deposit invoices: refund voucher`) }],
         });
       });
     });

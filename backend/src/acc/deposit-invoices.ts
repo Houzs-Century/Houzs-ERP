@@ -607,7 +607,7 @@ export async function issueMissingDepositInvoices(
   if (!missing.enabled) return { ok: true, issued, skipped };
   const takeBack = async (soDocNo: string): Promise<void> => {
     const left = await creditMoneyThatLeft(sb, { companyId, soDocNo });
-    if (!left.ok) skipped.push({ paymentId: soDocNo, why: `the money that had left it stays on its deposit invoices: ${left.reason}` });
+    if (!left.ok) skipped.push({ paymentId: soDocNo, why: `what had left ${soDocNo} stays on its deposit invoices: ${left.reason}` });
   };
   const lastOf = new Map(missing.payments.map((p) => [p.so_doc_no, String(p.id)]));
   for (const p of missing.payments) {
@@ -620,7 +620,7 @@ export async function issueMissingDepositInvoices(
     if (lastOf.get(p.so_doc_no) === String(p.id)) await takeBack(p.so_doc_no);
   }
   const others = await ordersMoneyLeftWithAnOpenInvoice(sb, companyId);
-  if (!others.ok) skipped.push({ paymentId: 'money that left an order', why: others.reason });
+  if (!others.ok) skipped.push({ paymentId: '', why: `the other orders money had left were not looked at: ${others.reason}` });
   else for (const soDocNo of others.orders.filter((d) => !lastOf.has(d))) await takeBack(soDocNo);
   return { ok: true, issued, skipped };
 }
