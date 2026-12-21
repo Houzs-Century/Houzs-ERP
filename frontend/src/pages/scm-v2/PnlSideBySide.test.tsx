@@ -79,7 +79,7 @@ const rowText = (t: HTMLElement, text: string) => within(t).getAllByRole('row').
 const heads = (t: HTMLElement) => within(t).getAllByRole('columnheader').map((h) => h.textContent);
 
 beforeEach(() => {
-  auth.access = new Set(['scm.finance', 'scm.finance.reports', 'scm.finance.forecast']);
+  auth.access = new Set(['scm.finance', 'scm.finance.accounting', 'scm.finance.reports', 'scm.finance.forecast']);
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () => payload(true));
 });
@@ -166,7 +166,7 @@ describe('the table', () => {
   });
 
   test('a view the reader may not open is left out; one view is not a table', async () => {
-    auth.access = new Set(['scm.finance', 'scm.finance.reports']);
+    auth.access = new Set(['scm.finance', 'scm.finance.accounting', 'scm.finance.reports']);
     draw('&views=actual,forecast&from=2026-11-01&to=2026-11-30');
     expect(await screen.findByText('Turn on the Forecast with Actual or Performance above to see them side by side.')).toBeTruthy();
     await waitFor(() => expect(fetchMock).not.toHaveBeenCalled());

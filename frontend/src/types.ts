@@ -444,6 +444,7 @@ export interface AuthUser {
   profile_pic_r2_key?: string | null;
   password_change_required?: boolean;
   scm_l2_configured?: boolean;
+  scm_finance_configured?: boolean;
   project_finance_viewer?: boolean;
   /** True for the COST cohort — Purchasing, Finance Manager, Sales Director,
    *  owner `*` (owner 2026-07-17). Gates SKU/product cost only; see
@@ -478,6 +479,7 @@ export interface AuthUser {
   department_id?: number | null;
   department_name?: string | null;
   position_capabilities?: string[];
+  position_policy?: { cohort?: string | null; can_move_money?: number | boolean | null } | null;
   /** The member page's "Can open projects" tick (owner 2026-12-10). Absent
    *  reads as no: auth/salesAccess canCreateEvent. */
   can_create_projects?: boolean;

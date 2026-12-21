@@ -7,6 +7,7 @@ import { useAuth } from "./auth/AuthContext";
 import { canUseAssistant } from "./auth/assistantAccess";
 import { isSalesStaff, isDirectorUser, isSalesDirectorUser, isSalesNonDirector, canViewFairReport, hasAnyScmPageAccess } from "./auth/salesAccess";
 import { capability, capabilitiesUnresolved } from "./auth/capabilities";
+import { isScmFinanceArea, scmAreaEnforced } from "./auth/scmAreaEnforced";
 import { PageGuard } from "./auth/PageGuard";
 import { ROUTE_ALIASES } from "./lib/routeAliases";
 import { AliasRedirect, FoldRedirect } from "./routing/AliasRedirect";
@@ -306,8 +307,10 @@ function Guard({
 }
 
 function FinanceHome() {
-  const { can, pageAccess } = useAuth();
-  const works = can("scm.access") || pageAccess("scm.finance.accounting") !== "none";
+  const { can, pageAccess, user } = useAuth();
+  const works =
+    (can("scm.access") && !scmAreaEnforced(user, "scm.finance.accounting")) ||
+    pageAccess("scm.finance.accounting") !== "none";
   if (works) return <Scm2990Shell><FinanceTodoPage /></Scm2990Shell>;
   return <ScmGuard area="scm"><ScmSubgroupHub groupId="scm-finance" description="Accounting and outstanding receivables." /></ScmGuard>;
 }
@@ -346,6 +349,9 @@ function ScmGuard({
   // scm.sales=full but scm=none, so opens the hub and sees only their own modules
   // (owner 2026-07-20). Real pages stay individually gated, so this widens no data.
   if (area === "scm" && hasAnyScmPageAccess(user)) return <>{children}</>;
+  if (isScmFinanceArea(area) && scmAreaEnforced(user, area)) {
+    return <Guard anyAccess={[area]}>{children}</Guard>;
+  }
   return (
     <Guard perm="scm.access" anyAccess={[area]}>
       {children}

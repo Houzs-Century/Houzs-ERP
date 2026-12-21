@@ -16,6 +16,7 @@ import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 import { isBulkPayload, runBulkChange } from "./mcp-bulk";
 import { confirmUpload, isUploadRow } from "./mcp-uploads";
 import type { UploadSpec, UploadTarget } from "./mcp-upload-targets";
+import { scmAreaEnforced } from "./scmAreaEnforced";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -42,7 +43,7 @@ export function switchRefusal(route: CatalogRoute, master: boolean, mods: Module
 function scmAreaWritable(user: AuthUser, g: RouteGate, method: string): boolean | null {
   const area = g.args[0] ?? "";
   if (salesJdDenial(user, area) || salesJdWriteDenial(user, area, method) || moneyWriteDenial(user, area, method)) return false;
-  if (!user.scm_l2_configured) return true;
+  if (!scmAreaEnforced(user, area)) return true;
   const level = (user.page_access[area] ?? "none") as AccessLevel;
   if (meetsLevel(level, (g.writeLevel ?? "edit") as AccessLevel)) return true;
   return g.writeBypass ? null : false;
