@@ -168,6 +168,19 @@ export const ProductRequests = () => {
     if (res.failed.length) parts.push(`Not approved: ${res.failed.map((f) => `${f.requestNo} (${f.message})`).join('; ')} — they stay ticked.`);
     void notify({ title: res.failed.length ? 'Some requests were not approved' : 'Approved', body: parts.join(' ') });
   };
+  const onBulkReject = async () => {
+    const list = pickedRows;
+    if (!list.length) return;
+    const note = await askPrompt({
+      title: `Reject ${list.length} request${list.length === 1 ? '' : 's'}?`,
+      body: `${list.map((r) => r.request_no).join(', ')}. Each requester reads the same reason, fixes the request and can send it again.`,
+      confirmLabel: `Reject ${list.length}`,
+      input: { label: 'Why they are rejected', placeholder: 'e.g. these lines already come in this fabric — pick that SKU', required: true },
+    });
+    if (!note) return;
+    for (const r of list) reject.mutate({ id: r.id, note });
+    setPicked(new Set());
+  };
   const onReject = async (r: ProductRequest) => {
     const note = await askPrompt({
       title: `Reject ${r.request_no}?`,
@@ -207,6 +220,11 @@ export const ProductRequests = () => {
           {approver && pickedRows.length > 0 && (
             <Button variant="primary" size="sm" onClick={() => void onBulkApprove()} disabled={bulkApprove.isPending}>
               {bulkApprove.isPending ? 'Approving…' : `Approve ${pickedRows.length} selected`}
+            </Button>
+          )}
+          {approver && pickedRows.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => void onBulkReject()} disabled={reject.isPending}>
+              {`Reject ${pickedRows.length} selected`}
             </Button>
           )}
           {mayRequest && (
