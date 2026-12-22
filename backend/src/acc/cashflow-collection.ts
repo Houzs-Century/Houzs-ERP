@@ -4,7 +4,8 @@
 // 2026-12-22: his model, 「照各自习惯」, then 「cash flow 的forecast空余做先？」).
 //
 //   · Deposit: the month's new orders (a company selling at fairs: the
-//     Performance view's sales; else the last 3 months' average; New orders
+//     Performance view's sales; else the last 3 months' average, and a month
+//     whose sales are typed takes those, 「有的话就跟着手打这些」; New orders
 //     typed on the Forecast page win) times the deposit rate — the Cash Flow's
 //     Deposit line over the orders taken, the 3 complete months before today
 //     added up.
@@ -20,7 +21,9 @@
 // Pure: no reads.
 // ----------------------------------------------------------------------------
 
-import { FAIR_LINES, LINE_ID, isAmountCell, ownOf, type FairLineKey, type TypedMonth } from '../scm/shared/forecast-pnl';
+import {
+  FAIR_LINES, LINE_ID, isAmountCell, ownOf, type DepartmentGrid, type FairLineKey, type ForecastGrid, type TypedMonth,
+} from '../scm/shared/forecast-pnl';
 
 const BP = 10_000;
 /** The highest rate that may be typed: 200%. */
@@ -119,17 +122,33 @@ export type FairCostPlan = {
 };
 
 /** How the customers' money and the fairs' costs come in from `from` (the current month) on; before it the receipts mix
-    and the Forecast P&L's own lines. `newOrders`: each month's deposit base; a month without one keeps the mix. */
+    and the Forecast P&L's own lines. `newOrders`: each month's deposit base; a month without one keeps the mix.
+    `salesAsOrders`: the months whose deposits stand on their Forecast P&L sales instead (typedSalesMonths). */
 export type CollectionPlan = {
   from: string;
   newOrders: Readonly<Record<string, number>>;
+  salesAsOrders: ReadonlySet<string>;
   rates: (month: string) => MonthRates;
   fairs: FairCostPlan | null;
 };
 
-/** What a month's customers' money was made of, as the page explains it. */
+/** What a month's customers' money was made of, as the page explains it; `onTypedSales`: its new orders are its typed sales. */
 export type CollectedMonth = {
   month: string;
-  newOrdersSen: number; depositBp: number; depositTyped: boolean; depositSen: number;
+  newOrdersSen: number; onTypedSales: boolean; depositBp: number; depositTyped: boolean; depositSen: number;
   salesSen: number; settlementBp: number; settlementTyped: boolean; settlementSen: number;
 };
+
+/** The months whose deposits stand on their own sales (owner 2026-12-22, 「有的话就跟着手打这些」), for a company without
+    the Forecast Performance: each month of `horizon` with a sales line typed, for the company or for one department, and
+    no New orders typed (those win). Its Forecast P&L sales then stand for its new orders. */
+export function typedSalesMonths(p: {
+  horizon: readonly string[]; typed: ForecastGrid; departments: DepartmentGrid; salesCodes: ReadonlySet<string>; newOrdersTyped: (month: string) => boolean;
+}): Set<string> {
+  const salesTypedIn = (m: string): boolean => {
+    const own = ownOf(p.typed, m) ?? {};
+    const byDepartment = ownOf(p.departments, m) ?? {};
+    return [...p.salesCodes].some((code) => ownOf(own, code) !== undefined || Object.keys(ownOf(byDepartment, code) ?? {}).length > 0);
+  };
+  return new Set(p.horizon.filter((m) => !p.newOrdersTyped(m) && salesTypedIn(m)));
+}

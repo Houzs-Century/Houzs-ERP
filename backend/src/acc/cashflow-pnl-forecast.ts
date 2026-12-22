@@ -165,10 +165,11 @@ function collectedOf(plan: CollectionPlan | null, S: string, salesSen: number): 
   if (!plan || S < plan.from || !Object.prototype.hasOwnProperty.call(plan.newOrders, S)) return null;
   const r = plan.rates(S);
   if (r.depositBp === null || r.settlementBp === null) return null;
-  const newOrdersSen = plan.newOrders[S]!;
+  const onTypedSales = plan.salesAsOrders.has(S);
+  const newOrdersSen = onTypedSales ? Math.max(salesSen, 0) : plan.newOrders[S]!;
   return {
     month: S,
-    newOrdersSen, depositBp: r.depositBp, depositTyped: r.depositTyped, depositSen: Math.round((newOrdersSen * r.depositBp) / 10_000),
+    newOrdersSen, onTypedSales, depositBp: r.depositBp, depositTyped: r.depositTyped, depositSen: Math.round((newOrdersSen * r.depositBp) / 10_000),
     salesSen, settlementBp: r.settlementBp, settlementTyped: r.settlementTyped, settlementSen: Math.round((salesSen * r.settlementBp) / 10_000),
   };
 }
@@ -193,7 +194,7 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
     const typedWord = (typed: boolean): string => (typed ? ' (typed)' : '');
     const parts = c
       ? [
-        { kind: 'DEP' as const, months: 0, sen: c.depositSen, how: `${pctText(c.depositBp)}${typedWord(c.depositTyped)} of the month's new orders` },
+        { kind: 'DEP' as const, months: 0, sen: c.depositSen, how: `${pctText(c.depositBp)}${typedWord(c.depositTyped)} of the month's ${c.onTypedSales ? 'typed sales, as its new orders' : 'new orders'}` },
         { kind: 'BAL' as const, months: 0, sen: c.settlementSen, how: `${pctText(c.settlementBp)}${typedWord(c.settlementTyped)} of the month's Forecast P&L sales` },
       ].filter((p) => p.sen !== 0)
       : timed

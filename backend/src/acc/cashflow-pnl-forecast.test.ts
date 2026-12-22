@@ -206,6 +206,7 @@ describe('from the current month on, the collection plan', () => {
   const plan = (o: Partial<CollectionPlan> = {}): CollectionPlan => ({
     from: '2026-12',
     newOrders: { '2026-12': 2_000_000, '2027-01': 1_000_000 },
+    salesAsOrders: new Set(),
     rates: (m) => ratesOf(m, { '2027-01': { depositBp: 5000, settlementBp: null } }, measured),
     fairs: null,
     ...o,
@@ -228,13 +229,23 @@ describe('from the current month on, the collection plan', () => {
       ['2027-03', 'in', '300-0000:BAL:FC', 200_000],
     ]);
     expect(r.collected).toEqual([
-      { month: '2026-12', newOrdersSen: 2_000_000, depositBp: 6360, depositTyped: false, depositSen: 1_272_000, salesSen: 3_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 1_020_000 },
-      { month: '2027-01', newOrdersSen: 1_000_000, depositBp: 5000, depositTyped: true, depositSen: 500_000, salesSen: 2_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 680_000 },
+      { month: '2026-12', newOrdersSen: 2_000_000, onTypedSales: false, depositBp: 6360, depositTyped: false, depositSen: 1_272_000, salesSen: 3_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 1_020_000 },
+      { month: '2027-01', newOrdersSen: 1_000_000, onTypedSales: false, depositBp: 5000, depositTyped: true, depositSen: 500_000, salesSen: 2_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 680_000 },
     ]);
     const note = (ym: string, kind: string) => r.legs.find((l) => l.fromYm === ym && l.group?.id === kind)!.note;
     expect(note('2026-12', 'DEP')).toBe("Dec 2026 Forecast P&L sales · deposit · 63.6% of the month's new orders");
     expect(note('2027-01', 'DEP')).toBe("Jan 2027 Forecast P&L sales · deposit · 50.0% (typed) of the month's new orders");
     expect(note('2027-01', 'BAL')).toBe("Jan 2027 Forecast P&L sales · settlement · 34.0% of the month's Forecast P&L sales");
+  });
+
+  it("stands a month's deposits on its typed sales when the plan says so (owner 2026-12-22: 「有的话就跟着手打这些」)", () => {
+    const r = buildPnlCashLegs(input({ grid: { '2026-12': sales(3_000_000), '2027-01': sales(2_000_000) }, collection: plan({ salesAsOrders: new Set(['2026-12']) }) }));
+    expect(r.collected.map((c) => [c.month, c.newOrdersSen, c.onTypedSales, c.depositSen, c.settlementSen])).toEqual([
+      ['2026-12', 3_000_000, true, 1_908_000, 1_020_000],
+      ['2027-01', 1_000_000, false, 500_000, 680_000],
+    ]);
+    expect(r.legs.find((l) => l.fromYm === '2026-12' && l.group?.id === 'DEP')!.note)
+      .toBe("Dec 2026 Forecast P&L sales · deposit · 63.6% of the month's typed sales, as its new orders");
   });
 
   it('keeps the receipts mix in a month with no rate to go by', () => {

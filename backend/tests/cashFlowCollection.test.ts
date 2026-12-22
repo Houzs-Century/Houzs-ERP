@@ -3,7 +3,8 @@
    Settlement line over the P&L's sales, the 3 complete months before today added up; the month's new orders times
    the deposit rate and its Forecast P&L sales times the settlement rate come in in the month; a typed rate wins; the
    fairs' costs come from the Performance view on their own delays, in place of the Forecast P&L lines they stand for;
-   a month before the current one keeps the receipts mix; without the worked-out figures nothing changes and the answer
+   a month before the current one keeps the receipts mix; a company without the Performance view stands a month's
+   deposits on its typed sales (「有的话就跟着手打这些」); without the worked-out figures nothing changes and the answer
    says why; the rates table takes the vouchers' write key, the next 12 months, and refuses a bad cell by name.
    Real handlers, fake PostgREST; the books' long reads (the worked-out forecast, the whole Cash Flow, the fairs) stood
    in. Made-up figures. */
@@ -79,11 +80,11 @@ const FAIRS: FairMonth[] = [
   { month: '2026-12', events: 1, estimated: 1, amounts: { sales: 2_000_000, rental: 200_000 } },
 ];
 
-function harness(perms: string[] = ['scm.payment_voucher.post'], rates: Row[] = []) {
+function harness(perms: string[] = ['scm.payment_voucher.post'], rates: Row[] = [], forecast: Row[] = FORECAST) {
   const sb = fakeSb({
     accounts: ACCOUNTS.map((r) => ({ ...r })),
     acc_item_group_accounts: [],
-    acc_forecast_pnl: FORECAST.map((r) => ({ ...r })),
+    acc_forecast_pnl: forecast.map((r) => ({ ...r })),
     acc_report_layouts: [],
     acc_account_roles: [],
     acc_department_settings: [],
@@ -140,8 +141,8 @@ describe('the Cash Flow forecast from the current month on', () => {
       from: '2026-11', fairs: true, reason: null,
       measured: { from: '2026-08-01', to: '2026-10-31', depositSen: 1_908_000, ordersSen: 3_000_000, settlementSen: 1_700_000, salesSen: 5_000_000, depositBp: 6360, settlementBp: 3400 },
       months: [
-        { month: '2026-11', newOrdersSen: 3_000_000, depositBp: 6360, depositTyped: false, depositSen: 1_908_000, salesSen: 5_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 1_700_000 },
-        { month: '2026-12', newOrdersSen: 2_000_000, depositBp: 5000, depositTyped: true, depositSen: 1_000_000, salesSen: 1_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 340_000 },
+        { month: '2026-11', newOrdersSen: 3_000_000, onTypedSales: false, depositBp: 6360, depositTyped: false, depositSen: 1_908_000, salesSen: 5_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 1_700_000 },
+        { month: '2026-12', newOrdersSen: 2_000_000, onTypedSales: false, depositBp: 5000, depositTyped: true, depositSen: 1_000_000, salesSen: 1_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 340_000 },
       ],
     });
     expect(p.months.map((m) => m.month)).toEqual(['2026-10', '2026-11', '2026-12', '2027-01']);
@@ -174,8 +175,39 @@ describe('the Cash Flow forecast from the current month on', () => {
     const p = await get(app, 'from=2026-11&to=2026-11');
     expect(p.collection.fairs).toBe(false);
     expect(fairsRead).not.toHaveBeenCalled();
-    expect(rowsOf(p, '2026-11', 'receipts')).toEqual([['DEP', 1_908_000], ['BAL', 1_700_000]]);
+    /* November's sales are typed: 5,000,000 x 63.6% (below). */
+    expect(rowsOf(p, '2026-11', 'receipts')).toEqual([['DEP', 3_180_000], ['BAL', 1_700_000]]);
     expect(rowsOf(p, '2026-11', 'payments')).toEqual([['900-C003', 100_000], ['900-R001', 50_000], ['900-R032', 400_000]]);
+  });
+});
+
+describe("a company without the Performance view (owner 2026-12-22: 「我现在有手打sales吗？有的话就跟着手打这些」)", () => {
+  test('a month whose sales are typed takes them as its new orders; typed New orders win; a month without typed sales keeps the 3-month average', async () => {
+    autoRead.mockResolvedValue({
+      ok: true,
+      inputs: { ...INPUTS, newOrdersFrom: 'average', horizon: ['2026-11', '2026-12', '2027-01'], newOrders: { '2026-11': 3_000_000, '2026-12': 2_000_000, '2027-01': 2_000_000 } },
+    });
+    const { app } = harness(undefined, [], [
+      { company_id: CO, month: '2026-11', lines: { '500-0003': { amtSen: 5_000_000 } }, suppliers: {} },
+      { company_id: CO, month: '2026-12', lines: { '900-R001': { amtSen: 50_000 } }, suppliers: {} },
+      { company_id: CO, month: '2027-01', lines: { '500-0003': { amtSen: 1_000_000 } }, suppliers: {}, drivers: { newOrdersSen: 4_000_000 } },
+      { company_id: 2, month: '2026-12', lines: { '500-0003': { amtSen: 99_900_000 } }, suppliers: {} },
+    ]);
+    const p = await get(app, 'from=2026-11&to=2026-11');
+    expect(p.collection.months.map((m) => [m.month, m.newOrdersSen, m.onTypedSales, m.depositSen, m.settlementSen])).toEqual([
+      ['2026-11', 5_000_000, true, 3_180_000, 1_700_000],
+      ['2026-12', 2_000_000, false, 1_272_000, 0],
+      ['2027-01', 4_000_000, false, 2_544_000, 340_000],
+    ]);
+    expect(rowsOf(p, '2026-12', 'receipts')).toEqual([['DEP', 1_272_000]]);
+    const nov = p.months.find((m) => m.month === '2026-11')!.report.entries;
+    expect(nov.find((e) => e.rowKey === '300-0000:DEP:FC')!.narration).toBe("Nov 2026 Forecast P&L sales · deposit · 63.6% of the month's typed sales, as its new orders");
+  });
+
+  test('a company selling at fairs keeps the Performance view as its new orders, its sales typed or not', async () => {
+    const { app } = harness();
+    const p = await get(app, 'from=2026-11&to=2026-11');
+    expect(p.collection.months.map((m) => [m.month, m.newOrdersSen, m.onTypedSales])).toEqual([['2026-11', 3_000_000, false], ['2026-12', 2_000_000, false]]);
   });
 });
 

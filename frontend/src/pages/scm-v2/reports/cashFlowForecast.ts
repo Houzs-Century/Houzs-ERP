@@ -146,6 +146,20 @@ function tfNote(t: NonNullable<CashFlowForecast['tf']>): string[] {
 /** A rate as the note says it: 63.6%. */
 export const ratePct = (bp: number): string => `${(Math.round(bp / 10) / 10).toFixed(1)}%`;
 const ymName = (ym: string): string => monthName(`${ym}-01`);
+const nextYm = (ym: string): string => {
+  const y = Number(ym.slice(0, 4));
+  const m = Number(ym.slice(5, 7));
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+function monthRuns(months: readonly string[]): string {
+  const runs: Array<{ first: string; last: string }> = [];
+  for (const m of [...months].sort()) {
+    const run = runs.at(-1);
+    if (run && nextYm(run.last) === m) run.last = m;
+    else runs.push({ first: m, last: m });
+  }
+  return runs.map((r) => (r.first === r.last ? ymName(r.first) : `${ymName(r.first)} to ${ymName(r.last)}`)).join(', ');
+}
 
 function salesNote(forecast: CashFlowForecast): string[] {
   const mix = forecast.receiptMix.map((p) => `${p.pct}% ${p.kind === 'DEP' ? 'as deposits' : 'as settlements'} ${after(p.months)}`).join(', ');
@@ -157,6 +171,8 @@ function salesNote(forecast: CashFlowForecast): string[] {
   const parts = [
     `P&L forecast: the Forecast P&L as cash. From ${ymName(c.from)} the customers' money comes in the month itself: the deposits are the month's new orders times the deposit rate, the settlements the month's Forecast P&L sales times the settlement rate.`,
   ];
+  const onSales = c.months.filter((x) => x.onTypedSales).map((x) => x.month);
+  if (onSales.length > 0) parts.push(`Where the Forecast P&L's sales are typed (${monthRuns(onSales)}), those sales stand for the month's new orders.`);
   const typed = c.months.flatMap((m) => [
     ...(m.depositTyped ? [`${ymName(m.month)} deposits ${ratePct(m.depositBp)}`] : []),
     ...(m.settlementTyped ? [`${ymName(m.month)} settlements ${ratePct(m.settlementBp)}`] : []),

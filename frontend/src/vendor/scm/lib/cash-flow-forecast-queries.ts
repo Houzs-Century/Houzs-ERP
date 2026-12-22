@@ -46,10 +46,11 @@ export type CollectionRates = { depositBp: number | null; settlementBp: number |
 export type MeasuredCollection = CollectionRates & {
   from: string; to: string; depositSen: number; ordersSen: number; settlementSen: number; salesSen: number;
 };
-/** One month's customers' money as the forecast counts it. */
+/** One month's customers' money as the forecast counts it; `onTypedSales`: its new orders are its typed sales (a company
+    without the Forecast Performance). */
 export type CollectedMonth = {
   month: string;
-  newOrdersSen: number; depositBp: number; depositTyped: boolean; depositSen: number;
+  newOrdersSen: number; onTypedSales: boolean; depositBp: number; depositTyped: boolean; depositSen: number;
   salesSen: number; settlementBp: number; settlementTyped: boolean; settlementSen: number;
 };
 
