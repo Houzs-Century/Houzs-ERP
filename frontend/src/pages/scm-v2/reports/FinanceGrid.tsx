@@ -34,6 +34,7 @@ export type GridColumn = {
   width: number;
   total?: boolean;
   edge?: boolean;
+  softEdge?: boolean;
   widthKey?: string;
   tools?: ReactNode;
 };
@@ -375,7 +376,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
       const v = withValues ? r.cells[c.key] : undefined;
       const dress = isDressed(v) ? v : null;
       const cls = [
-        s.cell, c.kind === 'text' ? s.cellText : c.kind === 'center' ? s.cellCenter : '', c.total ? s.colTotal : '', c.edge ? s.colEdge : '',
+        s.cell, c.kind === 'text' ? s.cellText : c.kind === 'center' ? s.cellCenter : '', c.total ? s.colTotal : '', c.edge ? s.colEdge : c.softEdge ? s.colSoftEdge : '',
         dress?.boxes != null ? s.typeCell : dress?.look === 'average' ? s.lookAverage : dress?.look === 'typed' ? s.lookTyped : '', fz.cls,
       ].join(' ');
       const estimate = withValues ? r.estimate?.[c.key] ?? null : null;
@@ -438,7 +439,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
   const grouped = shown.some((c) => c.group);
   const headCell = (c: GridColumn, rowSpan?: number) => {
     const fz = frozenStyle(c.key);
-    const cls = [s.head, c.kind === 'text' ? s.headText : '', c.total ? s.headTotal : '', c.edge ? s.colEdge : '', dropAt === c.key ? s.dropBefore : '', fz.cls].join(' ');
+    const cls = [s.head, c.kind === 'text' ? s.headText : '', c.total ? s.headTotal : '', c.edge ? s.colEdge : c.softEdge ? s.colSoftEdge : '', dropAt === c.key ? s.dropBefore : '', fz.cls].join(' ');
     return (
       <th key={c.key} data-col={c.key} rowSpan={rowSpan} className={cls} style={fz.style} draggable
         onDragStart={onDragStart(c.key)} onDragOver={onDragOver(c.key)} onDragLeave={() => setDropAt(null)} onDrop={onDrop(c.key)}
