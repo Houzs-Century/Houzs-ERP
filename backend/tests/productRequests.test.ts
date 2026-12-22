@@ -28,6 +28,7 @@ import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { SEEDED_ITEM_GROUPS } from '../src/scm/lib/fake-item-groups';
 import { productRequests } from '../src/scm/routes/product-requests';
 import { loadRequestForPco, markRequestPcoIssued, releaseRequestFromCancelledPo } from '../src/scm/lib/product-request-link';
+import { cancelPurchaseConsignmentOrderHandler } from '../src/scm/routes/purchase-consignment-orders';
 
 const notified = vi.fn((_event: string, _opts: Record<string, unknown>) => undefined);
 vi.mock('../src/services/productRequestNotify', () => ({
@@ -401,6 +402,29 @@ describe('product request — the new Models, then the PC Order', () => {
     expect(sb.tables.entity_audit_log.some((a) => a.entity_type === 'PRODUCT_REQUEST' && a.status_snapshot === 'APPROVED' && a.note === 'HC-PO-2610-001 cancelled')).toBe(true);
     const again = await purchaser(`/product-requests/${id}/link-po`, 'POST', { poId: 'po-1' });
     expect(again.status, JSON.stringify(again.body)).toBe(200);
+  });
+
+  test('a cancelled Purchase Consignment Order lets go of its request (2990-0088): APPROVED again, and a new PC Order may claim it', async () => {
+    const sb = world();
+    const id = String(((await as(sb, AMY)('/product-requests', 'POST', { ...NEW_SOFA, lines: [LINE_5530] })).body.request as Row).id);
+    expect((await as(sb, PURCHASER)(`/product-requests/${id}/approve`, 'POST', {})).status).toBe(200);
+    sb.tables.purchase_consignment_orders.push({ id: 'pco-1', company_id: CO, pc_number: 'HC-PCO-2612-038', status: 'SUBMITTED' });
+    await markRequestPcoIssued(sb as never, CO, sb.tables.product_requests[0], { id: 'pco-1', pc_number: 'HC-PCO-2612-038' }, null);
+    expect(sb.tables.product_requests[0]).toMatchObject({ status: 'PCO_ISSUED', pco_id: 'pco-1' });
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('supabase' as never, sb as never);
+      c.set('companyId' as never, CO as never);
+      c.set('houzsUser' as never, { id: PURCHASER.id, name: PURCHASER.name } as never);
+      await next();
+    });
+    app.patch('/pc-orders/:id/cancel', cancelPurchaseConsignmentOrderHandler as never);
+    const res = await app.request('/pc-orders/pco-1/cancel', {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cancel_reason: 'supplier changed' }),
+    });
+    expect(res.status).toBe(200);
+    expect(sb.tables.product_requests[0]).toMatchObject({ status: 'APPROVED', pco_id: null });
+    expect((await loadRequestForPco(sb as never, CO, id)).ok).toBe(true);
   });
 
   test('a request in another company is not a request at all', async () => {
