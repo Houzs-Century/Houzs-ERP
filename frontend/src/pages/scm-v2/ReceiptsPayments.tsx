@@ -67,8 +67,9 @@ import {
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { CodesSwitch, linesWithCodes, useShowCodes } from './reports/statementTools';
 import { MONTH_COUNTS, columnsSpan, monthColumns, monthName, type StatementColumn, type StatementLine } from './reports/statementColumns';
-import { docTotalsLine, splitColumns, splitLines } from './reports/cashFlowSplit';
-import { forecastColumns, forecastNote, isForecastKey, partiesInOrder, rollForecast } from './reports/cashFlowForecast';
+import { docTotalsLine, splitColumns, splitLines, splitPctBase } from './reports/cashFlowSplit';
+import { FORECAST_LEGEND, forecastColumns, forecastNote, isForecastKey, partiesInOrder, rollForecast } from './reports/cashFlowForecast';
+import { ColumnLegend } from './reports/ColumnLegend';
 import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
 import { CapexFinancingDialog } from './reports/CapexFinancingDialog';
 import { TradeFinanceDialog } from './reports/TradeFinanceDialog';
@@ -260,7 +261,7 @@ export const ReceiptsPaymentsTab = () => {
   };
   const lines = view === 'total'
     ? (report ? cashFlowLines(report, codes) : [])
-    : view === 'split' ? [...(docsLine ? [docsLine] : []), ...splitLines(monthLines(), monthCols)] : monthLines();
+    : view === 'split' ? [...(docsLine ? [docsLine] : []), ...splitLines(monthLines(), monthCols, splitPctBase(allByKey))] : monthLines();
   const shown = linesVisible(lines, level, tree.open);
   const depth = lines.reduce((d, l) => Math.max(d, l.depth), 0);
   const loading = view === 'total' ? q.isLoading : monthReads.some((x) => x.isLoading) || (forecastOn && fq.isLoading);
@@ -300,7 +301,7 @@ export const ReceiptsPaymentsTab = () => {
     return {
       title: 'Cash Flow',
       subtitle: split
-        ? `Settlement / Deposit${forecastOn ? ' with the forecasts' : ''} · ${periodText} · every bank and cash account · ${rowsWord} · ${showPct ? "% of the side's total beside Total" : 'amounts'}`
+        ? `Settlement / Deposit${forecastOn ? ' with the forecasts' : ''} · ${periodText} · every bank and cash account · ${rowsWord} · ${showPct ? "% of the month's side total beside" : 'amounts'}`
         : `By month${forecastOn ? ' with the forecasts' : ''} · ${periodText} · every bank and cash account · ${rowsWord} · ${showPct ? "% of the side's total beside" : 'amounts'}`,
       meta: [{ label: 'Months', value: `${monthName(span.from)} – ${monthName(span.to)}` }, { label: 'Rows', value: rowsWord }],
       tables: [statementColumnsTable(sheetCols.map((c) => ({
@@ -370,6 +371,9 @@ export const ReceiptsPaymentsTab = () => {
       {r.usable && view === 'total' && report && report.columns.length === 0 && (
         <ReportMessage>This company has no active bank or cash account.</ReportMessage>
       )}
+      {r.usable && !loading && lines.length > 0 && forecastOn && fq.data && (
+        <ColumnLegend items={fq.data.docs ? FORECAST_LEGEND : FORECAST_LEGEND.filter((it) => it.tint !== 'orders')} />
+      )}
       {r.usable && !loading && lines.length > 0 && (monthly || (report && report.columns.length > 0)) && (
         <StatementTable
           widthsKey={view === 'total' ? 'cf-total' : `cf-${view}${withForecast}`}
@@ -404,7 +408,7 @@ export const ReceiptsPaymentsTab = () => {
 };
 
 const STRONG = new Set(['net:surplus']);
-const SPLIT_NOTE = 'Each month in Settlement and Deposit as the layout splits each group or line (Layout); a customer’s payment is the Settlement when it completes the order on a later day than the first payment, else a Deposit. A line not split prints one figure across its month. % beside Total is of the side’s total. Click a Total, or a figure across a month, for the entries behind it.';
+const SPLIT_NOTE = 'Each month in Settlement and Deposit as the layout splits each group or line (Layout); a customer’s payment is the Settlement when it completes the order on a later day than the first payment, else a Deposit. A line not split prints one figure across its month. Each % is of its month’s side total, as By month (a receipt of Total Cash In, a payment of the payments), so a line’s Settlement % and Deposit % add up to its By month %. Click a Total, or a figure across a month, for the entries behind it.';
 const PCT_NOTE = '% beside each receipt is of the receipts, beside each payment of the payments; the surplus’s is of the receipts. Click a figure for the entries behind it.';
 
 function EntriesRow({ title, sub, entries, columns, colSpan, onClose }: { title: string; sub: string; entries: DrillEntry[]; columns: Column<DrillEntry>[]; colSpan: number; onClose: () => void }) {

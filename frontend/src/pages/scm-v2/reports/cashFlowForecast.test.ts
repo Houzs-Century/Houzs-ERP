@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fcKey, forecastColumns, forecastNote as noteOf, fpKey, isForecastKey, partiesInOrder, rollForecast } from './cashFlowForecast';
+import { FORECAST_LEGEND, fcKey, forecastColumns, forecastNote as noteOf, fpKey, isForecastKey, partiesInOrder, rollForecast } from './cashFlowForecast';
 import type { CashFlowForecast, CollectedMonth } from '../../../vendor/scm/lib/cash-flow-forecast-queries';
 import type { RpReport } from '../../../vendor/scm/lib/rp-report-queries';
 import type { StatementColumn, StatementLine } from './statementColumns';
@@ -46,9 +46,9 @@ describe('the P&L forecast beside the months', () => {
     const cols = forecastColumns(MONTHS, forecast());
     expect(cols.map((c) => [c.key, c.group?.label ?? '', c.label, c.mark ?? ''])).toEqual([
       ['total', '', 'Total', ''],
-      ['fp:2027-01', 'Jan 2027', 'P&L forecast', 'gold'], ['fp:2026-12', 'Dec 2026', 'P&L forecast', 'gold'],
-      ['2026-11', 'Nov 2026', 'Actual', 'petrol'], ['fp:2026-11', 'Nov 2026', 'P&L forecast', 'gold'],
-      ['2026-10', 'Oct 2026', 'Actual', 'petrol'], ['fp:2026-10', 'Oct 2026', 'P&L forecast', 'gold'],
+      ['fp:2027-01', 'Jan 2027', 'P&L forecast', 'violet'], ['fp:2026-12', 'Dec 2026', 'P&L forecast', 'violet'],
+      ['2026-11', 'Nov 2026', 'Actual', 'petrol'], ['fp:2026-11', 'Nov 2026', 'P&L forecast', 'violet'],
+      ['2026-10', 'Oct 2026', 'Actual', 'petrol'], ['fp:2026-10', 'Oct 2026', 'P&L forecast', 'violet'],
     ]);
     expect(cols[3]!.group).toEqual({ key: '2026-11', label: 'Nov 2026', sub: 'to 24/11/2026 *' });
     expect(cols[1]!).toMatchObject({ from: '2027-01-01', to: '2027-01-31' });
@@ -133,12 +133,17 @@ describe('the Orders & bills column beside them', () => {
     const cols = forecastColumns(MONTHS, forecast({ docs: docs() }));
     expect(cols.map((c) => [c.key, c.group?.label ?? '', c.label, c.mark ?? ''])).toEqual([
       ['total', '', 'Total', ''],
-      ['fc:2027-02', 'Feb 2027', 'Orders & bills', 'brass'],
-      ['fc:2027-01', 'Jan 2027', 'Orders & bills', 'brass'], ['fp:2027-01', 'Jan 2027', 'P&L forecast', 'gold'],
-      ['fc:2026-12', 'Dec 2026', 'Orders & bills', 'brass'], ['fp:2026-12', 'Dec 2026', 'P&L forecast', 'gold'],
-      ['2026-11', 'Nov 2026', 'Actual', 'petrol'], ['fc:2026-11', 'Nov 2026', 'Orders & bills', 'brass'], ['fp:2026-11', 'Nov 2026', 'P&L forecast', 'gold'],
-      ['2026-10', 'Oct 2026', 'Actual', 'petrol'], ['fp:2026-10', 'Oct 2026', 'P&L forecast', 'gold'],
+      ['fc:2027-02', 'Feb 2027', 'Orders & bills', 'blue'],
+      ['fc:2027-01', 'Jan 2027', 'Orders & bills', 'blue'], ['fp:2027-01', 'Jan 2027', 'P&L forecast', 'violet'],
+      ['fc:2026-12', 'Dec 2026', 'Orders & bills', 'blue'], ['fp:2026-12', 'Dec 2026', 'P&L forecast', 'violet'],
+      ['2026-11', 'Nov 2026', 'Actual', 'petrol'], ['fc:2026-11', 'Nov 2026', 'Orders & bills', 'blue'], ['fp:2026-11', 'Nov 2026', 'P&L forecast', 'violet'],
+      ['2026-10', 'Oct 2026', 'Actual', 'petrol'], ['fp:2026-10', 'Oct 2026', 'P&L forecast', 'violet'],
     ]);
+    /* Owner 2026-12-22 「帮我用颜色区分吧」: each forecast washed in its colour down the column, Actual and Total plain. */
+    expect(Object.fromEntries(cols.map((c) => [c.key, c.tint ?? null]))).toMatchObject({
+      total: null, 'fc:2027-02': 'orders', 'fp:2027-01': 'forecast', '2026-11': null, 'fc:2026-11': 'orders', 'fp:2026-11': 'forecast', '2026-10': null,
+    });
+    expect(FORECAST_LEGEND.map((it) => [it.label, it.tint])).toEqual([['Actual', null], ['Orders & bills', 'orders'], ['P&L forecast', 'forecast']]);
     expect(cols[1]!).toMatchObject({ from: '2027-02-01', to: '2027-02-28', group: { key: '2027-02', label: 'Feb 2027', sub: 'Forecast only' } });
     expect(isForecastKey(fcKey('2026-11'))).toBe(true);
   });

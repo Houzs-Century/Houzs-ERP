@@ -313,7 +313,7 @@ describe('Settlement / Deposit on the Cash Flow', () => {
     at();
     fireEvent.click(within(screen.getByRole('group', { name: 'Columns' })).getByRole('button', { name: 'Settlement / Deposit' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
-    await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', 'Jul 2026', 'Jun 2026', 'May 2026', 'Settlement', 'Deposit', 'Settlement', 'Deposit', 'Settlement', 'Deposit']));
+    await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', 'Jul 2026', 'Jun 2026', 'May 2026', 'Settlement%', 'Deposit%', 'Settlement%', 'Deposit%', 'Settlement%', 'Deposit%']));
   };
   const cells = (name: string) => [...screen.getByText(name).closest('tr')!.querySelectorAll('td')].map((td) => [td.textContent, td.getAttribute('colspan')]);
 
@@ -322,15 +322,17 @@ describe('Settlement / Deposit on the Cash Flow', () => {
     expect(columnPaths.some((p) => p.includes('from=2026-06-01&to=2026-06-30'))).toBe(true);
     /* The customer's deposit: nothing under Settlement (an empty cell, owner 2026-11-10), the money
        under Deposit. (Total is its own read of the three months; this mock answers every read with
-       the one report.) */
-    expect(cells('ACCOUNT RECEIVEABLE')).toEqual([['500.0071.4%', null], ...Array(3).fill(['', null]).flatMap((empty) => [empty, ['500.00', null]])]);
-    expect(cells('UTILITIES').slice(1, 3)).toEqual([['20.00', null], ['40.00', null]]);
-    expect(cells('Supplier advances (预付)')).toEqual([['300.0039.5%', null], ['300.00', '2'], ['300.00', '2'], ['300.00', '2']]);
+       the one report.) Owner 2026-12-22 「cash flow 好像没有百分比」: each figure with its % of the
+       month's side — a receipt of Total receipts (RM 700), a payment of the payments (RM 760) — so
+       UTILITIES' 2.6% + 5.3% is its By month 7.9%; a figure across its month keeps its By month %. */
+    expect(cells('ACCOUNT RECEIVEABLE')).toEqual([['500.0071.4%', null], ...Array(3).fill(['', null]).flatMap((empty) => [empty, ['500.0071.4%', null]])]);
+    expect(cells('UTILITIES').slice(1, 3)).toEqual([['20.002.6%', null], ['40.005.3%', null]]);
+    expect(cells('Supplier advances (预付)')).toEqual([['300.0039.5%', null], ['300.0039.5%', '2'], ['300.0039.5%', '2'], ['300.0039.5%', '2']]);
   });
 
   test('a split running subtotal shows its two figures, then Settlement + Deposit under it', async () => {
     await openSplit();
-    expect(cells('NET OPERATION SURPLUS / (DEFICIT)').slice(1, 3)).toEqual([['(220.00)', null], ['460.00', null]]);
+    expect(cells('NET OPERATION SURPLUS / (DEFICIT)').slice(1, 3)).toEqual([['(220.00)—', null], ['460.00—', null]]);
     const sum = screen.getByText('Settlement + Deposit').closest('tr')!;
     expect(sum.getAttribute('data-kind')).toBe('memo');
     expect(cells('Settlement + Deposit').slice(1)).toEqual([['240.00', '2'], ['240.00', '2'], ['240.00', '2']]);
@@ -350,9 +352,13 @@ describe('Settlement / Deposit on the Cash Flow', () => {
     const [xs, name] = xlsx.mock.calls[0]! as [{ tables: Array<{ columns: Array<{ label: string; group?: string }>; rows: Array<{ label: string; cells: unknown[]; spans?: Record<number, number> }> }> }, string];
     expect(name).toBe('cash-flow-settlement-deposit-2026-05-2026-07.xlsx');
     expect(xs.tables[0]!.columns.map((c) => `${c.group ?? ''}|${c.label}`)).toEqual([
-      '|Total', '|%', 'Jul 2026|Settlement', 'Jul 2026|Deposit', 'Jun 2026|Settlement', 'Jun 2026|Deposit', 'May 2026|Settlement', 'May 2026|Deposit',
+      '|Total', '|%', ...['Jul', 'Jun', 'May'].flatMap((m) => [`${m} 2026|Settlement`, `${m} 2026|%`, `${m} 2026|Deposit`, `${m} 2026|%`]),
     ]);
-    expect(xs.tables[0]!.rows.find((r) => r.label === 'Supplier advances (预付)')!.spans).toEqual({ 2: 2, 4: 2, 6: 2 });
+    /* Owner 2026-12-22: a figure across its month keeps its % — the amount over the month's first three cells, the % in the fourth. */
+    const advance = xs.tables[0]!.rows.find((r) => r.label === 'Supplier advances (预付)')!;
+    expect(advance.spans).toEqual({ 2: 3, 6: 3, 10: 3 });
+    expect(advance.cells).toEqual([30_000, 39.5, ...Array(3).fill([30_000, '', '', 39.5]).flat()]);
+    expect(xs.tables[0]!.rows.find((r) => r.label === 'UTILITIES')!.cells.slice(2, 6)).toEqual([2_000, 2.6, 4_000, 5.3]);
   });
 
   /* Owner 2026-12-03: a line at the very top — above each month's Settlement its sales invoice total,
@@ -415,10 +421,10 @@ describe('Settlement / Deposit on the Cash Flow', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
       await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
       const [sheet] = xlsx.mock.calls[0]! as [ReportSheet];
-      expect(sheet.tables[0]!.rows[0]).toEqual({ kind: 'memo', depth: 0, label: DOC_TOTALS_LABEL, cells: ['', '', 64_000, 312_000, 1_500, 2_500, 0, 700] });
+      expect(sheet.tables[0]!.rows[0]).toEqual({ kind: 'memo', depth: 0, label: DOC_TOTALS_LABEL, cells: ['', '', ...[64_000, 312_000, 1_500, 2_500, 0, 700].flatMap((sen) => [sen, null])] });
       const { AMOUNT_FORMAT, sheetMatrix } = await vi.importActual<typeof import('../../vendor/scm/lib/report-sheet-xlsx')>('../../vendor/scm/lib/report-sheet-xlsx');
       const row = sheetMatrix(sheet).find((r) => r[0]?.value === DOC_TOTALS_LABEL)!;
-      expect(row.slice(1).map((c) => c && { value: c.value, number: c.type === Number, format: c.format })).toEqual([
+      expect(row.slice(1).filter((_, i) => i < 2 || i % 2 === 0).map((c) => c && { value: c.value, number: c.type === Number, format: c.format })).toEqual([
         { value: '', number: false }, { value: '', number: false },
         ...[640, 3_120, 15, 25, 0, 7].map((value) => ({ value, number: true, format: AMOUNT_FORMAT })),
       ]);
@@ -714,11 +720,16 @@ describe('the P&L forecast', () => {
       'Aug 2026 · Orders & bills', 'Aug 2026 · P&L forecast', 'Jul 2026 · Actual', 'Jul 2026 · Orders & bills', 'Jul 2026 · P&L forecast',
       'Jun 2026 · Actual', 'Jun 2026 · P&L forecast', 'May 2026 · Actual', 'May 2026 · P&L forecast',
     ];
-    await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', ...months, ...months.flatMap(() => parts)]));
+    await waitFor(() => expect(heads()).toEqual(['Account', 'Total3 months%', ...months, ...months.flatMap(() => parts.map((p) => `${p}%`))]));
     const sales = rowCells('Forecast sales').slice(1).map((td) => [td.textContent, td.getAttribute('colspan')]).filter(([text]) => text !== '');
-    expect(sales).toEqual([['100.00', '2'], ['100.00', null], ['200.00', null]]);
+    expect(sales).toEqual([['100.00100.0%', '2'], ['100.0033.3%', null], ['200.0066.7%', null]]);
     expect(rowCells('Balance c/f').slice(1, 6).map((td) => [td.textContent, td.getAttribute('colspan')])).toEqual([
-      ['150.00', '2'], ['0.00', '2'], ['(160.00)', '2'], ['100.00', '2'], ['(50.00)', '2'],
+      ['150.00—', '2'], ['0.00—', '2'], ['(160.00)—', '2'], ['100.00—', '2'], ['(50.00)—', '2'],
+    ]);
+    /* Owner 2026-12-22 「帮我用颜色区分吧」: each forecast's two columns in its colour, Actual's plain; the legend above. */
+    expect(rowCells('Balance c/f').slice(0, 6).map((td) => td.getAttribute('data-tint'))).toEqual([null, 'orders', 'forecast', null, 'orders', 'forecast']);
+    expect(within(screen.getByRole('list', { name: 'What the column colours mean' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Actualmoney really received and paid', 'Orders & billsorders already taken and bills already in', 'P&L forecastby the Forecast P&L',
     ]);
     fireEvent.click(screen.getByRole('button', { name: '601-0003 · PURCHASE OF SOFA · Jul 2026 · P&L forecast' }));
     const region = screen.getByRole('region', { name: 'Entries of 601-0003 · PURCHASE OF SOFA' });
@@ -731,7 +742,7 @@ describe('the P&L forecast', () => {
     const [xs, name] = xlsx.mock.calls[0]! as [ReportSheet, string];
     expect(name).toBe('cash-flow-settlement-deposit-forecast-2026-05-2026-07.xlsx');
     expect(xs.subtitle).toContain('Settlement / Deposit with the forecasts');
-    expect(xs.tables[0]!.columns.slice(2, 8).map((c) => [c.group, c.label, c.printTogether])).toEqual([
+    expect(xs.tables[0]!.columns.slice(2, 14).filter((c) => c.label !== '%').map((c) => [c.group, c.label, c.printTogether])).toEqual([
       ['Aug 2026 · Orders & bills', 'Settlement', '2026-08'], ['Aug 2026 · Orders & bills', 'Deposit', '2026-08'],
       ['Aug 2026 · P&L forecast', 'Settlement', '2026-08'], ['Aug 2026 · P&L forecast', 'Deposit', '2026-08'],
       ['Jul 2026 · Actual', 'Settlement', '2026-07'], ['Jul 2026 · Actual', 'Deposit', '2026-07'],

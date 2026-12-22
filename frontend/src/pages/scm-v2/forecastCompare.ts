@@ -23,6 +23,7 @@ import {
 import { spanText } from './departmentPnlParts';
 import type { MonthView } from './forecastPerformanceView';
 import { TOTAL, type Scopes } from './forecastTable';
+import type { LegendItem } from './reports/ColumnLegend';
 import type { GridColumn } from './reports/FinanceGrid';
 import { accountEstimateText, boothText, deptEstimateText, releaseText, standInText } from './reports/pnlEstimates';
 import { monthName } from './reports/statementColumns';
@@ -68,8 +69,17 @@ export function keptTitle(p: PastMonth): string {
 }
 export const DIFFERENCE_TITLE = 'Actual less the forecast.';
 
+/** The legend above the table while Actual stands beside (owner 2026-12-22 「帮我用颜色区分吧，pnl 那边也是」): the same
+    purple as the Cash Flow's P&L forecast. */
+export const COMPARE_LEGEND: readonly LegendItem[] = [
+  { tint: null, label: 'Actual', says: 'the books' },
+  { tint: 'forecast', label: 'Forecast', says: 'the forecast (a month gone by: as it stood then)' },
+  { tint: 'difference', label: 'Difference', says: 'Actual less the forecast' },
+];
+
 /** The columns: the forecast's Total of the months from this one on, each month gone by as Actual | Forecast | Difference
-    (Actual alone where it has no forecast), this month's Actual so far | Forecast | Difference, the months ahead. */
+    (Actual alone where it has no forecast), this month's Actual so far | Forecast | Difference, the months ahead; every
+    forecast column purple, every difference grey, Actual plain. */
 export function compareColumns(at: {
   past: readonly PastMonth[]; ahead: readonly string[]; current: string; today: string; showPct: boolean; typing: boolean; tools: (month: string) => ReactNode;
 }): { columns: GridColumn[]; scopes: Scopes } {
@@ -84,18 +94,18 @@ export function compareColumns(at: {
   }
   const actual = (m: string, sub: string | null, alone: boolean) =>
     put({ key: actualKey(m), label: 'Actual', ...(sub ? { sub } : {}), group: monthName(m), kind: 'money', width: plain, ...(alone ? { edge: true } : { softEdge: true }), widthKey: 'actual' });
-  const difference = (m: string) => put({ key: differenceKey(m), label: 'Difference', group: monthName(m), kind: 'money', width: plain, edge: true, widthKey: 'difference' });
+  const difference = (m: string) => put({ key: differenceKey(m), label: 'Difference', group: monthName(m), kind: 'money', width: plain, edge: true, widthKey: 'difference', tint: 'difference' });
   for (const p of at.past) {
     const alone = !p.kept && !p.typed;
     actual(p.month, null, alone);
     if (alone) continue;
-    put({ key: p.month, label: 'Forecast', sub: pastWords(p), group: monthName(p.month), kind: 'money', width: plain, softEdge: true, widthKey: 'kept' });
+    put({ key: p.month, label: 'Forecast', sub: pastWords(p), group: monthName(p.month), kind: 'money', width: plain, softEdge: true, widthKey: 'kept', tint: 'forecast' });
     difference(p.month);
   }
   for (const m of at.ahead) {
-    if (m !== at.current) { put({ key: m, label: monthName(m), kind: 'money', width: typingWidth, widthKey: 'month', tools: at.tools(m) }); continue; }
+    if (m !== at.current) { put({ key: m, label: monthName(m), kind: 'money', width: typingWidth, widthKey: 'month', tools: at.tools(m), tint: 'forecast' }); continue; }
     actual(m, `to ${fmtDate(at.today)}`, false);
-    put({ key: m, label: 'Forecast', group: monthName(m), kind: 'money', width: typingWidth, softEdge: true, widthKey: 'month', tools: at.tools(m) });
+    put({ key: m, label: 'Forecast', group: monthName(m), kind: 'money', width: typingWidth, softEdge: true, widthKey: 'month', tools: at.tools(m), tint: 'forecast' });
     difference(m);
   }
   return { columns, scopes };
