@@ -506,7 +506,7 @@ function DriverPickCell({ order, drivers, onSchedule, writeSeat }: {
       title={typed ? 'Typed on the delivery order, not picked from Fleet: no IC or phone. Pick the driver here.' : undefined}>
       {typed && <span aria-label="Driver not linked to Fleet" style={{ color: 'var(--c-burnt)', fontWeight: 700 }}>!</span>}
       <SearchCombo
-        fill aria-label="Driver" placeholder="— pick a driver —"
+        fill clearable aria-label="Driver" placeholder="— pick a driver —"
         options={options}
         value={val}
         disabled={pending}
@@ -550,7 +550,7 @@ function LorryPickCell({ order, lorries, onSchedule, writeSeat }: {
   return (
     <span {...stopRow} style={{ display: 'flex', width: '100%', minWidth: 0 }}>
       <SearchCombo
-        fill aria-label="Lorry plate" placeholder="— pick a lorry —"
+        fill clearable aria-label="Lorry plate" placeholder="— pick a lorry —"
         options={options}
         value={val}
         disabled={pending}
@@ -599,7 +599,7 @@ function HelperPickCell({ order, helpers, onSchedule, writeSeat, slot }: {
   return (
     <span {...stopRow} style={{ display: 'flex', width: '100%', minWidth: 0 }}>
       <SearchCombo
-        fill aria-label={`Helper ${slot}`} placeholder="— pick a helper —"
+        fill clearable aria-label={`Helper ${slot}`} placeholder="— pick a helper —"
         options={options}
         value={val}
         disabled={pending}
