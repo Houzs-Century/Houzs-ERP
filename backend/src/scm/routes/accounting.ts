@@ -71,7 +71,9 @@ import { journalEntryEdit } from './accounting-journal-edit';
 import { reportLayoutGet, reportLayoutPut, reportLayoutReset } from './accounting-report-layouts';
 import { receiptsPaymentsReport } from './accounting-rp';
 import { openingBillPlacePut, openingBillsGet, openingBillsOfSupplier } from './accounting-opening-bill-places';
-import { cashFlowForecastHandler, forecastInputsGetHandler, forecastInputsPutHandler, tfGetHandler, tfPutHandler, balanceSheetForecastHandler } from './accounting-cashflow-forecast';
+import {
+  cashFlowForecastHandler, collectionRatesGetHandler, collectionRatesPutHandler, forecastInputsGetHandler, forecastInputsPutHandler, tfGetHandler, tfPutHandler, balanceSheetForecastHandler,
+} from './accounting-cashflow-forecast';
 import { collectionReport } from './accounting-collection';
 import { merchantChargesReport } from './accounting-merchant-charges';
 import { performanceMonthsHandler, performanceReport, savePerformanceSettingsHandler } from './accounting-performance';
@@ -223,6 +225,8 @@ accounting.get('/reports/receipts-payments/opening-bills/:supplierId', openingBi
 accounting.get('/reports/cash-flow-forecast', cashFlowForecastHandler);
 accounting.get('/reports/cash-flow-forecast/inputs', forecastInputsGetHandler);
 accounting.put('/reports/cash-flow-forecast/inputs', forecastInputsPutHandler);
+accounting.get('/reports/cash-flow-forecast/rates', collectionRatesGetHandler);
+accounting.put('/reports/cash-flow-forecast/rates', collectionRatesPutHandler);
 accounting.get('/reports/cash-flow-forecast/tf', tfGetHandler);
 accounting.put('/reports/cash-flow-forecast/tf', tfPutHandler);
 accounting.get('/reports/balance-sheet-forecast', balanceSheetForecastHandler);
