@@ -29,7 +29,7 @@ import { ToastProvider } from "../hooks/useToast";
 const mount = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <ToastProvider><MemoryRouter><ConfirmProvider>
-      <MobileDeliveryPlanning onBack={() => {}} completedDoNumber={null} />
+      <MobileDeliveryPlanning showSoNote={false} onBack={() => {}} completedDoNumber={null} />
     </ConfirmProvider></MemoryRouter></ToastProvider>
   </QueryClientProvider>,
 );

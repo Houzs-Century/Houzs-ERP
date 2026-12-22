@@ -121,6 +121,7 @@ type BoardRow = {
   customer_delivered_date?: string | null;
   eta_arriving_port?: string | null;
   delivery_substatus?: string | null;
+  so_note?: string | null;
   do_date?: string | null;
   crew: Crew;
   delivery_orders?: DeliveryOrderRef[];
@@ -240,11 +241,14 @@ export function MobileDeliveryPlanning({
   onOpen,
   onPod,
   completedDoNumber,
+  showSoNote,
 }: {
   onBack: () => void;
   onOpen?: (docNo: string) => void;
   onPod?: (doNumber: string, companyCode?: string | null) => void;
   completedDoNumber: string | null;
+  /** The office entry shows the SO's own note; the driver entry never does (owner 2026-12-22). */
+  showSoNote: boolean;
 }) {
   const [day, setDay] = useState<Day>("today");
   const [openStop, setOpenStop] = useState<string | null>(null);
@@ -376,7 +380,7 @@ export function MobileDeliveryPlanning({
   const liveDo = useLiveDoStop(detailOrder && !detailJob ? (latestDo(detailOrder)?.do_number ?? null) : null).data?.deliveryOrder;
   if (detailOrder && detailJob) {
     return (
-      <MobileJobStop key={jobKey(detailJob)} jobRef={detailJob} seq={detailSeq} onBack={() => setOpenStop(null)}
+      <MobileJobStop key={jobKey(detailJob)} jobRef={detailJob} seq={detailSeq} showSoNote={showSoNote} onBack={() => setOpenStop(null)}
         onDone={() => setAdvanceAfter(detailOrder.so_doc_no)} />
     );
   }
@@ -386,6 +390,7 @@ export function MobileDeliveryPlanning({
         order={withLiveDo(detailOrder, liveDo)}
         seq={detailSeq}
         isToday={isToday}
+        showSoNote={showSoNote}
         onBack={() => setOpenStop(null)}
         onOpen={onOpen}
         onPod={onPod}
@@ -1178,6 +1183,7 @@ function StopDetail({
   order,
   seq,
   isToday,
+  showSoNote,
   onBack,
   onOpen,
   onPod,
@@ -1185,6 +1191,7 @@ function StopDetail({
   order: BoardRow;
   seq: number;
   isToday: boolean;
+  showSoNote: boolean;
   onBack: () => void;
   onOpen?: (docNo: string) => void;
   onPod?: (doNumber: string, companyCode?: string | null) => void;
@@ -1795,6 +1802,7 @@ function StopDetail({
           {order.delivery_message_status
             ? pdRow("Delivery status", order.delivery_message_status, false)
             : null}
+          {showSoNote ? pdRow("SO Note", <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{order.so_note || EM}</span>, false) : null}
           {pdRow(
             "Branding",
             (order.branding && order.branding.trim()) || EM,
