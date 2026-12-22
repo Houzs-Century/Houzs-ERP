@@ -16,7 +16,7 @@ export function LastEventExpoMapBlock({ data }: { data: LastEventExpoMap }) {
   async function open(r2Key: string, fileName: string) {
     setError(null);
     try {
-      await openLoadedTab(() => api.fetchBlobUrl(`/api/projects/attachments/${r2Key}`, viewableMime(fileName)), 60_000);
+      await openLoadedTab(() => api.fetchBlobUrl(`/api/projects/attachments/${r2Key}`, viewableMime(fileName)), 60_000, fileName);
     } catch (e) {
       setError(e instanceof Error ? e.message : "The file could not be opened.");
     }

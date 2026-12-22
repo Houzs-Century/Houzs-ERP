@@ -71,6 +71,7 @@ import {
 } from '../shared/so-field-policy';
 import { paymentMayChange, SLIP_DATE_OVERRIDE_NOTE, SO_PAYMENT_AMEND, SO_PAYMENT_BACKDATE } from '../../acc/payment-reconciled';
 import { AMEND_SOURCE, ledgerFieldChange } from '../../acc/payment-corrections';
+import { issueDepositInvoicesOnceLive } from '../../acc/deposit-invoices';
 import { paymentReasonRule } from '../lib/so-payment-reason';
 import { paymentVersionGuard, soCasGrace, soCasGraceOpen } from '../lib/so-cas';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
@@ -672,7 +673,7 @@ const ITEM =
   'line_delivery_date, line_delivery_date_overridden, ' +
   'photo_urls, ' +
   'stock_status, ' +
-  'allocated_batch_no, ' +
+  'allocated_batch_no, c2_order_bound, ' +
   'created_at';
 
 
@@ -1307,7 +1308,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
        so_item), so the "Incoming PO" chip names this order's PO, not the PO whose
        FIFO batch its goods happened to ship from (another order's PO on shared
        stock). Same cheap batched link, scoped to the company. */
-    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as Array<{ id: string; company_id?: number | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as unknown as Array<{ id: string; company_id?: number | null; c2_order_bound: boolean | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     // Owner 2026-12-02: hard binding ('po') vs soft binding ('stock') per line.
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
     // Owner 2026-12-02: the document chain behind each line's goods (PO, adjustment, stock take, transfer, return).
@@ -1422,7 +1423,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
   applyDsPieces(readyPosMap, dsPiecesMap);
   // Owner 2026-09-22: the line's OWN incoming PO — see the /:docNo detail note.
   const [boundPoMap, bindingMap] = await Promise.all([
-    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as Array<{ id: string; company_id?: number | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
+    soLineBoundPoNumbers(sb, boundSoLineIds(itemRows as unknown as Array<{ id: string; company_id?: number | null; c2_order_bound: boolean | null }>, activeCompanyId(c) ?? null), activeCompanyId(c) ?? null),
     soLineBindingKinds(sb, activeCompanyId(c) ?? null, itemRows as BindingKindRow[]),
   ]);
   const orderProcessed = !!(h.data as { processing_date?: string | null }).processing_date;
@@ -3913,6 +3914,7 @@ export const patchMfgSalesOrderStatusHandler = async (c: any) => {
       createdBy: c.get('houzsUser')?.id ?? null,
     });
   }
+  await issueDepositInvoicesOnceLive(sb, { companyId: co.companyId, soDocNo: docNo, fromStatus: fromNorm, toStatus });
 
   if (toStatus === 'CANCELLED' && fromNorm !== 'CANCELLED' && fromNorm !== 'DRAFT') {
     try {

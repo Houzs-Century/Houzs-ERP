@@ -20,7 +20,8 @@
        cost by product group), the charges between departments, its profit — the profit
        of its column on All; the rates Finance sets here; G&A's HQ teams; Operation's
        sheet by DO and region beside, nothing spread;
-     • the department switch lives in the URL;
+     • the department switch lives in the URL; a department's page folds to a level (owner
+       2026-12-21: 「也要可以有level」), its file with it;
      • a figure holding an estimate (owner 2026-12-02: 像hookka这样) is shaded and says so on
        hover, on every view, and its lines say what the estimate is; on orders a month with no
        commission bill keyed yet stands in at its orders' Event Commission (2026-12-08);
@@ -35,9 +36,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import fixture from './DepartmentPnl.fixture.json';
 
-const { fetchMock } = vi.hoisted(() => ({
+const { fetchMock, xlsx } = vi.hoisted(() => ({
   fetchMock: vi.fn(async (_path: string, _init?: RequestInit): Promise<unknown> => ({ ok: true })),
+  xlsx: vi.fn(async (_sheet: unknown, _name: string): Promise<void> => undefined),
 }));
+vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: xlsx }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
   authedFetch: (path: string, init?: RequestInit) => fetchMock(path, init),
 }));
@@ -47,6 +50,7 @@ vi.mock('./Reports', () => ({
 
 import { DepartmentPnlTab, departmentChoices } from './DepartmentPnl';
 import type { DepartmentPlan } from '../../vendor/scm/lib/department-queries';
+import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { estimateCells, releaseText, standInCells } from './reports/pnlEstimates';
 
 type Entry = { id: string; month: string; day: string | null; accountCode: string; accountName: string; ref: string | null; text: string | null; dept: string; team: string | null; sen: number; source: string };
@@ -292,6 +296,28 @@ describe("a department's own P&L", () => {
     fireEvent.click(within(rowOf(table, 'TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)')).getByRole('button', { name: '620.00' }));
     await screen.findByRole('region', { name: 'Lines of 900-T031 · TRANSPORT FAIR (KL, SLG, MLK, JHR, OTHERS)' });
     expect(linesAsked().at(-1)).toEqual({ view: 'dept', dbasis: 'performance', ...MONTHS, block: 'expenses', d: 'setupDismantle', keys: '900-T031' });
+  });
+
+  test("a department's page folds to a level, and so does its file", async () => {
+    draw('&dbasis=performance&dv=ga');
+    const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
+    expect(rowText(table, 'SHOW ROOM (KELANA JAYA)')).toContain('2,200.00');
+    expect(rowText(table, 'RENTAL')).toBe('RENTAL');
+    const levels = within(screen.getByRole('group', { name: 'Levels' }));
+    expect(levels.getAllByRole('button').map((b) => b.textContent)).toEqual(['L1', 'L2', 'All']);
+    fireEvent.click(levels.getByRole('button', { name: 'L1' }));
+    expect(within(table).queryByText('SHOW ROOM (KELANA JAYA)')).toBeNull();
+    expect(rowText(table, 'RENTAL')).toContain('2,200.00');
+    expect(rowText(table, 'Total G&A expenses')).toContain('7,995.00');
+    fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(xlsx).toHaveBeenCalled());
+    const sheet = xlsx.mock.calls.at(-1)![0] as ReportSheet;
+    expect(sheet.subtitle).toBe('Sep 2026 – Oct 2026 · RM · level 1');
+    expect(sheet.tables[0]!.rows.map((r) => r.label)).toEqual([
+      'CHARGES BETWEEN DEPARTMENTS', 'G&A — 5% of sales excluding service', 'Total charges between departments',
+      'OTHER INCOME', 'OTHER INCOMES', 'Total other income',
+      'G&A EXPENSES', 'ADVERTISEMENT - MANAGEMENT FEES', 'PRINTING & STATIONERY', 'RENTAL', 'STAFF COSTS', 'Total G&A expenses', 'G&A PROFIT / (LOSS)',
+    ]);
   });
 
   test('G&A: what it booked, the HQ teams on rows of their own, its share from the selling department; the rate saved', async () => {

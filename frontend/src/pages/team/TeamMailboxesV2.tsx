@@ -24,6 +24,7 @@ import { Eyebrow, SegmentedTabs, buildDeptNodes, FIELD_SELECT_CLS } from "./team
 import { MailHostPending } from "./MailHostPending";
 import { MailClaimRequests } from "./MailClaimRequests";
 import { MailHostRemove } from "./MailHostRemove";
+import { MailboxAliases } from "./MailboxAliases";
 import { useBranding } from "../../hooks/useBranding";
 import { mailDomainOf } from "../MailCenter/mail-personal";
 
@@ -540,6 +541,9 @@ function MailboxManagePanel({
             Active — receives mail
           </label>
         </div>
+      </PanelSection>
+      <PanelSection title="Alias addresses">
+        <MailboxAliases addressId={row.id} mailbox={row.address} onChanged={onSaved} />
       </PanelSection>
     </Panel>
   );

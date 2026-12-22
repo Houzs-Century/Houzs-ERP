@@ -1,6 +1,8 @@
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
-import { hasHouzsPerm } from '../lib/houzs-perms';
+import { canViewAllSales, hasHouzsPerm, isSalesCaller } from '../lib/houzs-perms';
+import { applySoScope, resolveSalesScopeIds, soDocOutOfScope } from '../lib/salesScope';
+import { ORDER_COSTS_FILL_PERM, ORDER_COSTS_FINANCE_PERM } from '../../services/orderCostAccess';
 import { requireActiveCompanyId, scopeToCompanyId } from '../lib/companyScope';
 import { linkedPoLinesOfSoLines, type LinkedPoLine } from '../lib/linked-doc-spec';
 import { chunkIn, inList, paginateAll, UUID_CHUNK } from '../lib/paginate-all';
@@ -8,7 +10,8 @@ import { runScmPgCommand } from '../lib/pg-supabase-transaction';
 import { recordSoAudit } from '../lib/so-audit';
 import { isCostPctBp, loadProductCostPctBp, pctLineCostSen, productCostPctBp, typedCostSenOf, type CostPctProduct } from '../lib/so-line-cost-pct';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
-import { buildOrderCosts, orderCostPartOf, type OcLine, type OcOrder, type OcPoLine, type OrderCostMark, type OrderCostProduct, type OrderCostsReport } from '../../acc/order-costs';
+import { loadMasterSofaComboCostsOf } from '../lib/pos-sofa-combos';
+import { buildOrderCosts, comboSetPieceIds, orderCostPartOf, type OcCostedLine, type OcLine, type OcOrder, type OcPoLine, type OrderCostMark, type OrderCostProduct, type OrderCostsReport } from '../../acc/order-costs';
 import { recomputeTotals } from './mfg-sales-orders';
 import { fairOrderDetail } from './reports';
 
@@ -16,7 +19,6 @@ type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 type Db = Variables['supabase'];
 type Tx = Parameters<Parameters<typeof runScmPgCommand>[1]>[0];
 
-const PERM = 'scm.payment_voucher.post';
 const LINE = 'id, doc_no, item_code, item_group, description, remark, qty, total_sen, line_cost_sen, cost_pct_bp, cost_typed_sen, no_cost_marked_at, no_cost_marked_by_name';
 const NO_COST = 'line_cost_sen.eq.0,line_cost_sen.is.null,cost_typed_sen.not.is.null';
 const MAX_COST_SEN = 2_147_483_647;
@@ -63,7 +65,20 @@ async function loadCategories(sb: Db, companyId: number, codes: string[]): Promi
 
 /** One company's order lines in the page's three parts (owner 2026-12-16 / 2026-12-17), dated `from` to `to`
  *  (either end open): the lines of the products that cost a %, and the lines that carry no cost or one typed here. */
-export async function loadOrderCosts(sb: Db, companyId: number, range: { from: string | null; to: string | null }): Promise<OrderCostsReport> {
+async function loadComboPieces(sb: Db, companyId: number, orders: readonly OcOrder[], live: readonly OcLine[]): Promise<Set<string>> {
+  const sofa = live.filter((l) => l.cost_pct_bp == null && String(l.item_group ?? '').toLowerCase() === 'sofa');
+  if (sofa.length === 0) return new Set();
+  const combos = await loadMasterSofaComboCostsOf(sb, companyId);
+  if (combos.error) throw new DbFailed(combos.error);
+  const costed = rowsOf('mfg_sales_order_items', await chunkIn<OcCostedLine>([...new Set(sofa.map((l) => l.doc_no))], (batch, f, t) =>
+    scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code, line_cost_sen'), companyId)
+      .eq('cancelled', false).in('doc_no', batch).gt('line_cost_sen', 0).order('id').range(f, t)));
+  return comboSetPieceIds({ orders, lines: sofa, costed, combos: combos.rows });
+}
+
+export async function loadOrderCosts(
+  sb: Db, companyId: number, range: { from: string | null; to: string | null }, scopeIds: string[] | null,
+): Promise<OrderCostsReport> {
   const onPct = rowsOf('mfg_products', await paginateAll<CostPctProduct & { code: string; name: string | null }>((f, t) =>
     scopeToCompanyId(sb.from('mfg_products').select('code, name, category, cost_pct_bp, base_price_sen, price1_sen, cost_price_sen'), companyId)
       .not('cost_pct_bp', 'is', null).order('code').range(f, t)));
@@ -82,31 +97,64 @@ export async function loadOrderCosts(sb: Db, companyId: number, range: { from: s
     let q = scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, so_date, status'), companyId).in('doc_no', batch);
     if (range.from) q = q.gte('so_date', range.from);
     if (range.to) q = q.lte('so_date', range.to);
-    return q.order('doc_no').range(f, t);
+    return applySoScope(q, scopeIds).order('doc_no').range(f, t);
   }));
   const shown = new Set(orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status))).map((o) => o.doc_no));
   const live = all.filter((l) => shown.has(l.doc_no));
   const categories = await loadCategories(sb, companyId, live.filter((l) => l.cost_pct_bp == null).map((l) => String(l.item_code ?? '')));
-  const draft = buildOrderCosts({ products, orders, lines: live, poLines: [], categories });
+  const comboPieces = await loadComboPieces(sb, companyId, orders, live);
+  const draft = buildOrderCosts({ products, orders, lines: live, poLines: [], categories, comboPieces });
   const listed = new Set(draft.rows.map((r) => r.itemId));
-  return buildOrderCosts({ products, orders, lines: live, poLines: await loadPoLines(sb, companyId, [...listed]), categories });
+  return buildOrderCosts({ products, orders, lines: live, poLines: await loadPoLines(sb, companyId, [...listed]), categories, comboPieces });
 }
 
 const dayOf = (v: string | undefined): string | null | undefined => (!v ? null : DAY_RE.test(v) ? v : undefined);
 
-/** GET /accounting/order-costs?from=&to= — the Order costs page (owner 2026-12-16). */
+const canOpen = (c: Ctx): boolean => hasHouzsPerm(c, ORDER_COSTS_FINANCE_PERM) || hasHouzsPerm(c, ORDER_COSTS_FILL_PERM);
+const canMark = (c: Ctx): boolean => hasHouzsPerm(c, ORDER_COSTS_FINANCE_PERM);
+/** Finance, purchasing and a sales director see every order; a salesperson only the orders Sales Orders shows them
+ *  (owner 2026-12-18: salespeople may fill, for now). */
+const seesEveryOrder = (c: Ctx): boolean => canMark(c) || canViewAllSales(c) || !isSalesCaller(c);
+
+async function orderOutOfScope(c: Ctx, companyId: number, docNo: string): Promise<boolean> {
+  if (seesEveryOrder(c)) return false;
+  const sb = c.get('supabase');
+  const got = await scopeToCompanyId(sb.from('mfg_sales_orders').select('salesperson_id, access_staff_ids, open_to_all'), companyId)
+    .eq('doc_no', docNo).maybeSingle();
+  if (got.error) throw new DbFailed(got.error.message);
+  const d = got.data as { salesperson_id: string | null; access_staff_ids: string[] | null; open_to_all: boolean | null } | null;
+  if (!d) return true;
+  return soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, false, { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all });
+}
+
+async function lineOutOfScope(c: Ctx, companyId: number, itemId: string): Promise<boolean> {
+  if (seesEveryOrder(c)) return false;
+  const got = await scopeToCompanyId(c.get('supabase').from('mfg_sales_order_items').select('doc_no'), companyId).eq('id', itemId).maybeSingle();
+  if (got.error) throw new DbFailed(got.error.message);
+  const docNo = (got.data as { doc_no: string } | null)?.doc_no;
+  return !docNo || orderOutOfScope(c, companyId, docNo);
+}
+
+const failedRead = (c: Ctx, e: unknown): Response => {
+  if (e instanceof DbFailed) return c.json({ error: 'load_failed', reason: e.message }, 500);
+  throw e;
+};
+const NOT_YOURS = { error: 'not_found', message: 'That order is not one of yours.' };
+
+/** GET /order-costs?from=&to= — the Order costs page (owner 2026-12-16), in Procurement since 2026-12-18. */
 export const orderCostsHandler = async (c: Ctx): Promise<Response> => {
-  if (!hasHouzsPerm(c, PERM)) return c.json({ error: "You don't have permission to see order costs." }, 403);
+  if (!canOpen(c)) return c.json({ error: "You don't have permission to see order costs." }, 403);
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const from = dayOf(c.req.query('from'));
   const to = dayOf(c.req.query('to'));
   if (from === undefined || to === undefined) return c.json({ error: 'bad_dates', message: 'Which dates? From and To as YYYY-MM-DD.' }, 400);
   try {
-    return c.json(await loadOrderCosts(c.get('supabase'), co.companyId, { from, to }));
+    const sb = c.get('supabase');
+    const scopeIds = seesEveryOrder(c) ? null : await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, false);
+    return c.json({ ...await loadOrderCosts(sb, co.companyId, { from, to }, scopeIds), canMark: canMark(c) });
   } catch (e) {
-    if (e instanceof DbFailed) return c.json({ error: 'load_failed', reason: e.message }, 500);
-    throw e;
+    return failedRead(c, e);
   }
 };
 
@@ -236,18 +284,23 @@ export async function markNoCost(c: Ctx, tx: Tx, companyId: number, itemId: stri
   return c.json({ ok: true, itemId, marked: marked ? { at: now!.no_cost_marked_at!, by: mark?.by ?? null } : null });
 }
 
-const guarded = (c: Ctx, verb: string): { ok: true; companyId: number; itemId: string } | { ok: false; refusal: Response } => {
-  if (!hasHouzsPerm(c, PERM)) return { ok: false, refusal: c.json({ error: `You don't have permission to ${verb}.` }, 403) };
+const guarded = async (c: Ctx, verb: string, allowed: boolean): Promise<{ ok: true; companyId: number; itemId: string } | { ok: false; refusal: Response }> => {
+  if (!allowed) return { ok: false, refusal: c.json({ error: `You don't have permission to ${verb}.` }, 403) };
   const co = requireActiveCompanyId(c);
   if (!co.ok) return { ok: false, refusal: c.json(co.refusal, 409) };
   const itemId = c.req.param('itemId') ?? '';
   if (!UUID_RE.test(itemId)) return { ok: false, refusal: c.json({ error: 'not_found', message: 'Which order line?' }, 404) };
+  try {
+    if (await lineOutOfScope(c, co.companyId, itemId)) return { ok: false, refusal: c.json(NOT_YOURS, 404) };
+  } catch (e) {
+    return { ok: false, refusal: failedRead(c, e) };
+  }
   return { ok: true, companyId: co.companyId, itemId };
 };
 
-/** PUT /accounting/order-costs/:itemId/no-cost { marked: boolean } */
+/** PUT /order-costs/:itemId/no-cost { marked: boolean } — Finance only. */
 export const orderCostMarkHandler = async (c: Ctx): Promise<Response> => {
-  const g = guarded(c, 'mark order lines');
+  const g = await guarded(c, 'mark order lines', canMark(c));
   if (!g.ok) return g.refusal;
   let body: { marked?: unknown } | null;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
@@ -256,18 +309,24 @@ export const orderCostMarkHandler = async (c: Ctx): Promise<Response> => {
   return runScmPgCommand(c, (tx) => markNoCost(c, tx, g.companyId, g.itemId, marked));
 };
 
-/** GET /accounting/order-costs/orders/:docNo — the order beside the page, as the Sales report shows it
- *  (owner 2026-12-17), for whoever may open Order costs. */
+/** GET /order-costs/orders/:docNo — the order beside the page, as the Sales report shows it
+ *  (owner 2026-12-17), for whoever may open Order costs and see that order. */
 export const orderCostOrderHandler = async (c: Ctx): Promise<Response> => {
-  if (!hasHouzsPerm(c, PERM)) return c.json({ error: "You don't have permission to see order costs." }, 403);
+  if (!canOpen(c)) return c.json({ error: "You don't have permission to see order costs." }, 403);
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
-  return fairOrderDetail(c, c.req.param('docNo') ?? '');
+  const docNo = c.req.param('docNo') ?? '';
+  try {
+    if (await orderOutOfScope(c, co.companyId, docNo)) return c.json(NOT_YOURS, 404);
+  } catch (e) {
+    return failedRead(c, e);
+  }
+  return fairOrderDetail(c, docNo);
 };
 
-/** PUT /accounting/order-costs/:itemId { costSen: number | null } */
+/** PUT /order-costs/:itemId { costSen: number | null } */
 export const orderCostSaveHandler = async (c: Ctx): Promise<Response> => {
-  const g = guarded(c, 'change order costs');
+  const g = await guarded(c, 'change order costs', canOpen(c));
   if (!g.ok) return g.refusal;
   let body: { costSen?: unknown } | null;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }

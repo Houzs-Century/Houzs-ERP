@@ -2,10 +2,11 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeliveryProblem, DeliveryProblemList } from "../vendor/scm/lib/delivery-problem-queries";
+import type { DeliveryProblem, DeliveryProblemConfig, DeliveryProblemList } from "../vendor/scm/lib/delivery-problem-queries";
 
 const h = vi.hoisted(() => ({
   list: null as DeliveryProblemList | null,
+  config: undefined as DeliveryProblemConfig | undefined,
   views: [] as string[],
   count: vi.fn(),
   rescheduled: vi.fn(),
@@ -17,6 +18,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../vendor/scm/lib/delivery-problem-queries", async (orig) => ({
   ...(await orig<typeof import("../vendor/scm/lib/delivery-problem-queries")>()),
   useDeliveryProblems: (view: string) => { h.views.push(view); return { data: h.list, isError: false, isLoading: false }; },
+  useDeliveryProblemConfig: () => ({ data: h.config }),
   useCountProblemDelivered: () => ({ mutate: h.count, isPending: false }),
   useMarkProblemRescheduled: () => ({ mutate: h.rescheduled, isPending: false }),
 }));
@@ -58,7 +60,7 @@ const renderIt = () => {
   return { listReadsAgain: () => { view.rerender(screenOf()); } };
 };
 
-beforeEach(() => { h.list = listOf([problem()]); h.views = []; h.canAny.mockReturnValue(true); h.confirm.mockResolvedValue(true); h.cancelDo.mockResolvedValue(true); });
+beforeEach(() => { h.list = listOf([problem()]); h.config = undefined; h.views = []; h.canAny.mockReturnValue(true); h.confirm.mockResolvedValue(true); h.cancelDo.mockResolvedValue(true); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("MobileDriverProblems", () => {
@@ -105,6 +107,20 @@ describe("MobileDriverProblems", () => {
     expect(screen.queryByRole("button", { name: "Open service case" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Service case ASSR/2612-001" }));
     expect(onOpenCase).toHaveBeenCalledWith(31);
+  });
+
+  it("groups the cards like the desktop: by what happened, then by problem", () => {
+    const reason = (code: string, label: string, sortOrder: number) => ({ code, label, needsNote: false, active: true, sortOrder });
+    h.config = { reasons: [reason("damaged", "Damaged", 10), reason("missing_part", "Missing part", 20)] } as DeliveryProblemConfig;
+    h.list = listOf([
+      problem({ id: "p2", doNumber: "HC-DO-002", holdsInvoice: false, notDelivered: false, kinds: ["missing_part"], labels: ["Missing part"] }),
+      problem(),
+      problem({ id: "p3", doNumber: "HC-DO-003", holdsInvoice: false, notDelivered: false, kinds: ["damaged"], labels: ["Damaged"] }),
+    ]);
+    renderIt();
+    const groups = screen.getAllByTestId("m-problem-group");
+    expect(groups.map((g) => g.firstElementChild?.textContent)).toEqual(["Not delivered (1)", "Reported after delivery (2)"]);
+    expect(groups[1]?.textContent).toMatch(/Damaged \(1\).*HC-DO-003.*Missing part \(1\).*HC-DO-002/);
   });
 
   it("the Decided chip reads the decided list", () => {

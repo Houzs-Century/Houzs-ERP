@@ -21,7 +21,7 @@ import { refreshUnlessUnchanged, readScmTableChangeCounter, CHANGE_GATE_MAX_SKIP
 import { MRP_REFRESH_COMPANY_IDS } from '../lib/mrp-snapshot';
 import { getSupabaseService } from '../../db/supabase';
 import type { Env as WorkerEnv } from '../../types';
-import { allocateReceipts, loadStockDemand, type StockReceipt as ReceiptForSo } from '../lib/receipt-so-assignment';
+import { allocateReceipts, loadStockDemand, receiptVariantKey, type StockReceipt as ReceiptForSo } from '../lib/receipt-so-assignment';
 import { todayMyt } from '../lib/my-time';
 import { doCountsAsDelivered, DO_STOCK_OUT_STATES } from '../shared/do-shipped-states';
 import { SO_TERMINAL_STATES, SO_TERMINAL_STATES_PGREST } from '../shared/so-terminal-states';
@@ -250,7 +250,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const poById = new Map((pos.data ?? []).map((r) => [String(r.id), r]));
   const one = (x: unknown) => (Array.isArray(x) ? x[0] : x) as Row | null | undefined;
   const itemsAll = await once('poLines', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('purchase_order_items')
-    .select('id, purchase_order_id, item_code, item_group, description, qty, received_qty, unit_price_sen, line_total_sen, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, so_item_id, po:purchase_orders!inner(), si:mfg_sales_order_items(doc_no, so:mfg_sales_orders(customer_delivery_date, amended_delivery_date))')
+    .select('id, purchase_order_id, item_code, item_group, variants, description, qty, received_qty, unit_price_sen, line_total_sen, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, so_item_id, po:purchase_orders!inner(), si:mfg_sales_order_items(doc_no, so:mfg_sales_orders(customer_delivery_date, amended_delivery_date))')
     .gte('po.po_date', windowStart).lte('po.po_date', to).not('po.status', 'in', '("DRAFT","CANCELLED")'), ctx).order('id').range(f, t)));
   if (itemsAll.error) return fail('PO lines', itemsAll.error);
   const items = { data: (itemsAll.data ?? []).filter((r) => poById.has(String(r.purchase_order_id))) };
@@ -337,7 +337,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   const toEstimate = items.data.filter((r) => stockLineIds.includes(String(r.id)) && !storedLines.has(String(r.id)) && r.item_code);
   if (toEstimate.length) {
     const receipts: ReceiptForSo[] = toEstimate.flatMap((r) => (receiptsByLine.get(String(r.id)) ?? []).filter((x) => x.qty > 0)
-      .map((x, i) => ({ key: `${String(r.id)}|${i}`, grnId: '', poItemId: String(r.id), itemCode: String(r.item_code), qty: x.qty, receivedAt: x.date })));
+      .map((x, i) => ({ key: `${String(r.id)}|${i}`, grnId: '', poItemId: String(r.id), itemCode: String(r.item_code), variantKey: receiptVariantKey(r.item_group, r.variants), qty: x.qty, receivedAt: x.date })));
     try {
       const demand = await once('stockDemand', () => loadStockDemand(sb, activeCompanyId(ctx) as number, [...new Set(receipts.map((x) => x.itemCode))], today, true));
       for (const a of allocateReceipts(receipts, demand)) keepNeed(a.poItemId, a.needDate);
@@ -421,7 +421,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   }
   let houzs: HouzsDeadInput | null = null;
   if (activeCompanyId(ctx) === HARD_BOUND_COMPANY_ID) {
-    const bound = (code: string) => isBoundLineForCompany(HARD_BOUND_COMPANY_ID, (prodCat.get(code) ?? '').toLowerCase(), code);
+    const bound = (code: string) => isBoundLineForCompany(HARD_BOUND_COMPANY_ID, (prodCat.get(code) ?? '').toLowerCase(), code, null);
     const boundLots = (lots.data ?? []).filter((l) => bound(String(l.item_code)));
     const damaged = await once('damagedDs', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('dead_stock_tags').select('ds_no').eq('status', 'ACTIVE').eq('condition', 'DAMAGED'), ctx).order('ds_no').range(f, t)));
     if (damaged.error) return fail('damaged DS numbers', damaged.error);

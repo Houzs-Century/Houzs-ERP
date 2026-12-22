@@ -2,7 +2,7 @@
 import type { Variables } from '../env';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { mytDayWindow, todayMyt } from '../lib/my-time';
-import { paginateAll } from '../lib/paginate-all';
+import { chunkIn, paginateAll } from '../lib/paginate-all';
 import {
   computeDailyBank, payoutDay, type CashbookPayout, type CashbookReceipt, type CashbookSkip, type CashbookStart, type CashbookTransferIn,
   type DailyBankCashbook, type PendingVoucherRow,
@@ -11,19 +11,21 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { canWriteCashbook } from './accounting-daily-bank-cashbook';
 import { describeVouchers } from './payment-vouchers-describe';
 import { resolveRoles } from '../../acc/rules';
+import { wholeRead } from '../../acc/ledger-reads';
 import { withoutReversalPairs } from '../../acc/reversal-pairs';
+import { loadOpenTfDues } from '../lib/tf-due-reads';
 
 export const readBankLines = (sb: SupabaseClient, companyId: number, allCodes: string[], date: string, withNames: boolean) => {
   const columns: string = withNames
     ? 'entry_date, je_no, source_type, source_doc_no, account_code, debit_sen, credit_sen, notes'
     : 'entry_date, account_code, debit_sen, credit_sen';
-  return paginateAll<Record<string, unknown>>((from, to) =>
+  return wholeRead(paginateAll<Record<string, unknown>>((from, to) =>
     withoutReversalPairs(sb.from('v_gl_entries').select<string, Record<string, unknown>>(columns)
       .eq('company_id', companyId)
       .in('account_code', allCodes.length ? allCodes : ['—none—'])
       .lte('entry_date', date))
       .order('line_id')
-      .range(from, to));
+      .range(from, to)));
 };
 
 /** The board for one company and day — the handler's reads and the To do's
@@ -144,10 +146,11 @@ export async function loadDailyBankBoard(
   const methodOf = new Map<string, string>();
   const jeNos = [...new Set(todays.map((l) => String(l.je_no)))];
   if (opts.withNames && jeNos.length > 0) {
-    const { data: partyRows, error: prErr } = await sb.from('v_gl_entries').select('je_no, party_name')
-      .eq('company_id', co.companyId).in('je_no', jeNos).not('party_name', 'is', null);
+    const { data: partyRows, error: prErr } = await wholeRead(chunkIn<{ je_no: string; party_name: string | null }>(jeNos, (batch, f, t) =>
+      sb.from('v_gl_entries').select('je_no, party_name').eq('company_id', co.companyId).in('je_no', batch).not('party_name', 'is', null)
+        .order('line_no').order('line_id').range(f, t)));
     if (prErr) return { ok: false, reason: prErr.message };
-    for (const r of (partyRows ?? []) as Array<{ je_no: string; party_name: string | null }>) {
+    for (const r of partyRows) {
       if (r.party_name && !partyOf.has(r.je_no)) partyOf.set(r.je_no, r.party_name);
     }
     const payIds = [...new Set(todays.filter((l) => (l.source_type === 'SOPAY' || l.source_type === 'SIPAY') && l.source_doc_no).map((l) => String(l.source_doc_no)))];
@@ -292,15 +295,24 @@ export async function loadCashbook(
 
 /** GET /daily-bank (the original board) and GET /daily-bank/cashbook/board (the
     owner's cash book, 2026-11-23): the same handler, a different book. The cash
-    book's also says whether the caller may tick a voucher off it. */
+    book's also says whether the caller may tick a voucher off it. Both list the
+    trade finance still to repay (owner 2026-12-17: 今天会显示未来需要还的 trade
+    finance 的钱), shown beside the banks and taken off none of them; a failed
+    read of that list leaves the board itself standing. */
 const boardHandler = (book: 'ledger' | 'cashbook') => async (c: any) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const dateQ = c.req.query('date') ?? todayMyt();
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dateQ) ? dateQ : todayMyt();
-  const r = await loadDailyBankBoard(c.get('supabase'), co.companyId, date, { withNames: true, book });
+  const [r, tf] = await Promise.all([
+    loadDailyBankBoard(c.get('supabase'), co.companyId, date, { withNames: true, book }),
+    loadOpenTfDues(c.get('supabase'), co.companyId, date),
+  ]);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
-  return c.json(book === 'cashbook' ? { ...r.board, canWrite: canWriteCashbook(c) } : r.board);
+  const tfDues = tf.ok
+    ? { tfDues: tf.dues, tfDueSen: tf.dues.reduce((n, d) => n + d.repaySen, 0), tfDuesError: null }
+    : { tfDues: [], tfDueSen: 0, tfDuesError: tf.reason };
+  return c.json(book === 'cashbook' ? { ...r.board, ...tfDues, canWrite: canWriteCashbook(c) } : { ...r.board, ...tfDues });
 };
 export const dailyBankHandler = boardHandler('ledger');
 export const cashbookBoardHandler = boardHandler('cashbook');

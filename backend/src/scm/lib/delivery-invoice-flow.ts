@@ -9,7 +9,9 @@
 //     does not deliver; the order's invoice waits until Operation counts it
 //     delivered, or the service case opened for it is closed.
 //   - 「整张送完才开一张 sales invoice」: one invoice per order, once every
-//     priced line is delivered; a free (RM 0) line does not hold it.
+//     priced line is delivered. A free pillow or protector does not hold it and
+//     goes on it as to follow; a free mattress, bed frame or sofa is waited for
+//     (owner 2026-12-21).
 //   - 「到时候我确定几时启动才启动」: the whole flow is off per company until
 //     it is switched on with a start date. Off = the old trigger, unchanged.
 //   - An invoice a person cancelled is not raised again by itself
@@ -20,6 +22,8 @@
 // ----------------------------------------------------------------------------
 
 import { doHasArrived } from '../shared/do-shipped-states';
+import { isServiceLine } from '../shared/service-sku';
+import { normCategory } from './so-readiness';
 
 /** The per-company switch (scm.acc_company_settings). */
 export type DeliveryInvoiceFlowSettings = { enabled: boolean; fromDate: string | null };
@@ -69,29 +73,58 @@ export function doReadyDay(d: DoForInvoice): string | null {
   return d.deliveredDay;
 }
 
-export type SoLineForInvoice = { id: string; qty: number; totalSen: number; cancelled: boolean };
+export type SoLineForInvoice = {
+  id: string; qty: number; totalSen: number; cancelled: boolean; itemGroup: string | null; itemCode: string | null;
+};
+
+const liveLines = (soLines: readonly SoLineForInvoice[]): SoLineForInvoice[] => soLines.filter((l) => !l.cancelled && l.qty > 0);
 
 /** The order lines an invoice is for: the priced ones, or every live line when
  *  the order is free throughout. */
 export function linesToBill(soLines: readonly SoLineForInvoice[]): SoLineForInvoice[] {
-  const live = soLines.filter((l) => !l.cancelled && l.qty > 0);
+  const live = liveLines(soLines);
   return live.some((l) => l.totalSen > 0) ? live.filter((l) => l.totalSen > 0) : live;
+}
+
+/** A pillow, a protector: goods small enough to follow the invoice. */
+export const isSmallGoods = (l: Pick<SoLineForInvoice, 'itemGroup' | 'itemCode'>): boolean =>
+  !isServiceLine(l) && normCategory(l.itemGroup) === 'ACCESSORY';
+
+const isSmallGift = (l: SoLineForInvoice): boolean => l.totalSen <= 0 && isSmallGoods(l);
+
+/** The order lines whose delivery the invoice waits for: the ones it is for,
+ *  and any free goods that are not small. */
+export function linesToWaitFor(soLines: readonly SoLineForInvoice[]): SoLineForInvoice[] {
+  const billed = new Set(linesToBill(soLines));
+  return liveLines(soLines).filter((l) => billed.has(l) || !(isServiceLine(l) || isSmallGift(l)));
+}
+
+/** A free gift the invoice lists before it is delivered: the order line, and how many are still owed. */
+export type GiftToFollow = { soItemId: string; qty: number };
+
+/** The small gifts the order still owes once its invoice is raised. `listed`:
+ *  pieces of each order line the invoice's deliveries carry, or an earlier
+ *  invoice already does. */
+export function giftsToFollow(soLines: readonly SoLineForInvoice[], listed: ReadonlyMap<string, number>): GiftToFollow[] {
+  return liveLines(soLines).filter(isSmallGift)
+    .map((l) => ({ soItemId: l.id, qty: l.qty - (listed.get(l.id) ?? 0) }))
+    .filter((g) => g.qty > 0);
 }
 
 export type DoLineForInvoice = { doId: string; soItemId: string | null; qty: number };
 export type ReturnLineForInvoice = { soItemId: string | null; qty: number };
 
-/** Every priced, live order line is covered by deliveries that count, net of
- *  what came back. RM 0 lines (gifts) never hold the order. An order that is
- *  free throughout (a replacement at RM 0) needs every line delivered. */
+/** Every order line the invoice waits for (linesToWaitFor) is covered by
+ *  deliveries that count, net of what came back. An order that is free
+ *  throughout (a replacement at RM 0) needs every line delivered. */
 export function orderReadyToInvoice(
   soLines: readonly SoLineForInvoice[],
   doLines: readonly DoLineForInvoice[],
   returnLines: readonly ReturnLineForInvoice[],
   readyDoIds: ReadonlySet<string>,
 ): boolean {
-  const priced = linesToBill(soLines);
-  if (priced.length === 0) return false;
+  const awaited = linesToWaitFor(soLines);
+  if (awaited.length === 0) return false;
   const net = new Map<string, number>();
   for (const d of doLines) {
     if (!d.soItemId || !readyDoIds.has(d.doId)) continue;
@@ -101,7 +134,16 @@ export function orderReadyToInvoice(
     if (!r.soItemId) continue;
     net.set(r.soItemId, (net.get(r.soItemId) ?? 0) - (Number(r.qty) || 0));
   }
-  return priced.every((l) => (net.get(l.id) ?? 0) >= l.qty);
+  return awaited.every((l) => (net.get(l.id) ?? 0) >= l.qty);
+}
+
+/** The day an order's invoice carries: the day the last of the goods it
+ *  charges for was delivered. A free gift sent later does not move the sale
+ *  (owner 2026-12-21); with nothing charged, the last day of them all. */
+export function invoiceDayOf(deliveries: ReadonlyArray<{ day: string | null; charged: boolean }>): string | null {
+  const charged = deliveries.filter((d) => d.charged);
+  return (charged.length > 0 ? charged : deliveries)
+    .reduce<string | null>((last, d) => (d.day && (!last || d.day > last) ? d.day : last), null);
 }
 
 export type InvoicePlan =
@@ -109,7 +151,7 @@ export type InvoicePlan =
   | { invoice: false; why: 'flow_off' | 'nothing_new' | 'not_all_delivered' | 'held' };
 
 /** The whole decision for one order: which deliveries go on its invoice and
- *  the invoice's date (the latest day among them). Deliveries already
+ *  the invoice's date (invoiceDayOf). Deliveries already
  *  invoiced are not billed again; a delivery that does not count yet (an
  *  undelivered gift DO) stays off the invoice. */
 export function planOrderInvoice(p: {
@@ -128,9 +170,10 @@ export function planOrderInvoice(p: {
   if (fresh.length === 0) {
     return { invoice: false, why: p.dos.some((d) => d.openHold) ? 'held' : 'nothing_new' };
   }
-  const days = fresh.map((d) => ready.get(d.id) as string);
-  const invoiceDate = days.reduce((a, b) => (b > a ? b : a));
-  if (!flowActiveOn(p.settings, invoiceDate)) return { invoice: false, why: 'flow_off' };
+  const toBill = new Set(linesToBill(p.soLines).map((l) => l.id));
+  const charging = new Set(p.doLines.filter((l) => l.soItemId && toBill.has(l.soItemId)).map((l) => l.doId));
+  const invoiceDate = invoiceDayOf(fresh.map((d) => ({ day: ready.get(d.id) ?? null, charged: charging.has(d.id) })));
+  if (!invoiceDate || !flowActiveOn(p.settings, invoiceDate)) return { invoice: false, why: 'flow_off' };
   if (p.dos.some((d) => d.openHold)) return { invoice: false, why: 'held' };
   if (!orderReadyToInvoice(p.soLines, p.doLines, p.returnLines, new Set(ready.keys()))) {
     return { invoice: false, why: 'not_all_delivered' };

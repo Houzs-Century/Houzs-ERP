@@ -31,6 +31,7 @@
 //
 // Usage: SO_DOC=HC-SO-013043 node scripts/check-mrp-so-line.mjs
 import postgres from "postgres";
+import { DELIVERY_DATE_JUMP_DAYS, contactedClaimKey, todayMytPlus } from "./lib/mrp-claim-key.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("DATABASE_URL missing"); process.exit(1); }
@@ -242,6 +243,8 @@ async function main() {
       SELECT i.id, i.doc_no, i.item_code, i.item_group, i.variants, i.qty,
              i.warehouse_id, i.line_delivery_date,
              s.status::text AS so_status, s.customer_delivery_date,
+             s.amended_delivery_date, s.sales_exemption_expiry, s.processing_date,
+             s.delivery_message_status::text AS delivery_message_status,
              s.customer_state, s.sales_location, s.debtor_name
         FROM scm.mfg_sales_order_items i
         JOIN scm.mfg_sales_orders s ON s.doc_no = i.doc_no AND s.company_id = i.company_id
@@ -275,9 +278,16 @@ async function main() {
     const eff = (r) => Math.max(0, num(r.qty) - Math.max(0, (dm.get(r.id) ?? 0) - (rm.get(r.id) ?? 0)));
 
     const active = dRows.filter((r) => eff(r) > 0);
+    /* queue key — mrp.ts claimKeyOf: DRAFT DO line first, the 5-day window, a
+       messaged order at D-5, then Delivery Date else Sales Exemption. */
+    const jumpUntil = todayMytPlus(DELIVERY_DATE_JUMP_DAYS);
+    const draftDoLines = new Set(ids.length === 0 ? [] : (await sql`
+      SELECT di.so_item_id FROM scm.delivery_order_items di
+        JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
+       WHERE di.so_item_id IN ${sql(ids)} AND d.status::text = 'DRAFT'`).map((r) => String(r.so_item_id)));
+    const claimKeyOf = (r) => contactedClaimKey(companyId, r, jumpUntil, draftDoLines.has(String(r.id)));
     active.sort((a, x) => {
-      const byDate = byDateAsc(d2(a.line_delivery_date) ?? d2(a.customer_delivery_date) ?? null,
-                               d2(x.line_delivery_date) ?? d2(x.customer_delivery_date) ?? null);
+      const byDate = byDateAsc(claimKeyOf(a), claimKeyOf(x));
       return byDate !== 0 ? byDate : String(a.doc_no).localeCompare(String(x.doc_no));
     });
 

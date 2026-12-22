@@ -153,20 +153,20 @@ export function extraLegSendDate(row: { sched_date: string | null; requested_dat
  *  cancel stamp so a re-booked trip comes back. Scoped by (id, assr_id): the route
  *  has already company-checked the case via assrLegGuardSql. */
 export function assrExtraConfirmDateSql(): string {
-  return `UPDATE assr_case_legs SET sched_date = ?, cancelled_at = NULL, updated_at = datetime('now')
+  return `UPDATE assr_case_legs SET sched_date = ?, cancelled_at = NULL, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND assr_id = ? AND archived_at IS NULL`;
 }
 
 /** The board's Delivered / Cancelled / pending dropdown on an extra trip. */
 export function assrExtraMarkSql(): string {
-  return `UPDATE assr_case_legs SET actual_date = ?, cancelled_at = ?, updated_at = datetime('now')
+  return `UPDATE assr_case_legs SET actual_date = ?, cancelled_at = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND assr_id = ? AND archived_at IS NULL`;
 }
 
 /** The crew completed an extra trip (POD): stamp its actual date, keep one already
  *  there, clear any cancel stamp. */
 export function assrExtraLegDoneSql(): string {
-  return `UPDATE assr_case_legs SET actual_date = COALESCE(actual_date, ?), cancelled_at = NULL, updated_at = datetime('now')
+  return `UPDATE assr_case_legs SET actual_date = COALESCE(actual_date, ?), cancelled_at = NULL, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND assr_id = ? AND archived_at IS NULL`;
 }
 
@@ -177,7 +177,7 @@ export const EXTRA_FIELD_COL = {
 } as const;
 
 export function assrExtraFieldSql(col: (typeof EXTRA_FIELD_COL)[keyof typeof EXTRA_FIELD_COL]): string {
-  return `UPDATE assr_case_legs SET ${col} = ?, updated_at = datetime('now')
+  return `UPDATE assr_case_legs SET ${col} = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND assr_id = ? AND archived_at IS NULL`;
 }
 

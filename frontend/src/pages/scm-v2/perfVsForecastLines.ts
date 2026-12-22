@@ -23,14 +23,14 @@
 
 import {
   FAIR_LINES, fairLineOfGroup, nextMonth,
-  type FairLineDef, type FairLineKey, type FairMonth, type FairStandIn, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type ForecastDepartments,
-  type ForecastGrid, type ForecastTotals, type SupplierGrid, type TypedGrid,
+  type DepartmentGrid, type FairLineDef, type FairLineKey, type FairMonth, type FairStandIn, type FairStandIns, type ForecastAccount, type ForecastBlockKey,
+  type ForecastDepartments, type ForecastGrid, type ForecastTotals, type SupplierGrid, type SupplierPurchases, type TypedGrid,
 } from '../../vendor/shared/forecast-pnl';
 import type { AllTotals, DepartmentsAll, DeptNode } from '../../vendor/scm/lib/department-queries';
 import type { MonthlyCell, MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import { ALL_TOTAL } from './departmentPnlAllLines';
 import { departmentMonths } from './forecastPerformanceView';
-import type { ForecastBlock } from './forecastRows';
+import { COMPANY_BLOCKS, type ForecastBlock } from './forecastRows';
 
 /** A cell's key: the view's, under its period by month. */
 export const keyIn = (period: string | null, key: string): string => (period ? `${period}:${key}` : key);
@@ -61,14 +61,14 @@ const NO_TOTALS: ForecastTotals = {
 /** The Forecast Performance of a period's months; null when none of them has a fair starting,
     a month on the grid or a figure typed over the view — no forecast. */
 export function forecastSideOf(
-  months: readonly string[], grid: ForecastGrid, sup: SupplierGrid, accounts: ForecastAccount[], fairs: readonly FairMonth[], replaced: ReadonlySet<string>,
-  depts: ForecastDepartments, typed: TypedGrid,
+  months: readonly string[], grid: ForecastGrid, sup: SupplierGrid, own: DepartmentGrid, accounts: ForecastAccount[], purchases: SupplierPurchases,
+  fairs: readonly FairMonth[], replaced: ReadonlySet<string>, depts: ForecastDepartments, typed: TypedGrid,
 ): ForecastSide | null {
   const withFair = new Set(fairs.filter((m) => m.events > 0).map((m) => m.month));
   const counted = months.filter((m) => m in grid || m in typed || withFair.has(m));
   if (counted.length === 0) return null;
   const out: ForecastSide = { fairs: {}, lines: {}, figures: {}, totals: { ...NO_TOTALS } };
-  for (const { total: f } of Object.values(departmentMonths(counted, grid, sup, accounts, fairs, replaced, depts, typed))) {
+  for (const { total: f } of Object.values(departmentMonths(counted, grid, sup, own, accounts, purchases, fairs, replaced, depts, typed))) {
     for (const x of f.fairs) if (x.amountSen !== 0) out.fairs[x.key] = (out.fairs[x.key] ?? 0) + x.amountSen;
     for (const l of f.lines) if (l.amountSen !== 0) out.lines[l.code] = (out.lines[l.code] ?? 0) + l.amountSen;
     for (const x of f.figures) out.figures[x.id] = { label: x.label, block: x.block, sen: (out.figures[x.id]?.sen ?? 0) + x.amountSen };
@@ -127,14 +127,6 @@ export function perfSideOf(p: DepartmentsAll, standIns: FairStandIns): PerfSide 
     and the Forecast Performance of its months (null: none). */
 export type PerfForecastRead = { period: string | null; perf: DepartmentsAll; forecast: ForecastSide | null };
 
-type BlockDef = { key: ForecastBlockKey; title: string; total: string; sum: keyof ForecastTotals };
-const BLOCKS: Record<ForecastBlockKey, BlockDef> = {
-  tradingIncome: { key: 'tradingIncome', title: 'Trading income', total: 'Total income', sum: 'tradingIncomeSen' },
-  costOfSales: { key: 'costOfSales', title: 'Cost of sales', total: 'Total cost of sales', sum: 'costOfSalesSen' },
-  otherIncome: { key: 'otherIncome', title: 'Other income', total: 'Total other income', sum: 'otherIncomeSen' },
-  expenses: { key: 'expenses', title: 'Expenses', total: 'Total expenses', sum: 'expensesSen' },
-  taxation: { key: 'taxation', title: 'Taxation', total: 'Total taxation', sum: 'taxationSen' },
-};
 const FAIRS_LABEL: Partial<Record<ForecastBlockKey, string>> = { tradingIncome: 'Sales and service', costOfSales: 'Cost of goods', expenses: 'Fair costs' };
 const ONLY_PERF = 'Only in Performance';
 const ESTIMATES = 'Estimates';
@@ -177,7 +169,7 @@ export function perfVsForecastLines(reads: readonly PerfForecastRead[], blocks: 
   const any = (cells: MonthlyLine['cells']): boolean => Object.keys(cells).length > 0;
   const lines: MonthlyLine[] = [];
 
-  const block = (b: BlockDef) => {
+  const block = (b: (typeof COMPANY_BLOCKS)[ForecastBlockKey]) => {
     lines.push({ id: `blk:${b.key}`, label: b.title, kind: 'block', depth: 0, cells: {} });
     const fairLines = FAIR_LINES.filter((l) => l.block === b.key)
       .map((l) => ({ l, cells: cellsOf((i) => sides[i]!.perf.fairs[l.key] ?? 0, (i) => sides[i]!.r.forecast?.fairs[l.key] ?? 0) }))
@@ -268,15 +260,15 @@ export function perfVsForecastLines(reads: readonly PerfForecastRead[], blocks: 
     lines.push({ id, label, kind: 'net', depth: 0, cells: cellsOf((i) => sides[i]!.perf.totals?.[sum] ?? 0, (i) => sides[i]!.r.forecast?.totals[sum] ?? 0) });
   };
 
-  block(BLOCKS.tradingIncome);
-  block(BLOCKS.costOfSales);
+  block(COMPANY_BLOCKS.tradingIncome);
+  block(COMPANY_BLOCKS.costOfSales);
   net('net:gross', 'GROSS PROFIT', 'grossProfitSen');
-  block(BLOCKS.otherIncome);
-  block(BLOCKS.expenses);
+  block(COMPANY_BLOCKS.otherIncome);
+  block(COMPANY_BLOCKS.expenses);
   const taxed = sides.some(({ r, perf }) => r.perf.blocks.taxation.length > 0 || (perf.totals?.taxationSen ?? 0) !== 0 || (r.forecast?.totals.taxationSen ?? 0) !== 0);
   if (taxed) {
     net('net:pbt', 'PROFIT BEFORE TAX', 'profitBeforeTaxSen');
-    block(BLOCKS.taxation);
+    block(COMPANY_BLOCKS.taxation);
   }
   net('net:net', 'NET PROFIT', 'netProfitSen');
   return lines;

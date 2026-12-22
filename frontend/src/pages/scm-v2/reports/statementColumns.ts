@@ -19,6 +19,7 @@ export type StatementColumn = {
       apart at a glance (the Cash Flow's Settlement petrol, Deposit gold — owner 2026-11-10;
       the forecast's Actual petrol, Orders & bills brass, P&L forecast gold). */
   mark?: 'petrol' | 'gold' | 'brass';
+  printTogether?: string;
   noDrill?: boolean;
 };
 

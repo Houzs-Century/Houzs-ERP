@@ -140,7 +140,7 @@ export function deliveryBoardWorld(): Record<string, Row[]> {
   for (let i = 0; i < 560; i += 1) {
     const start = Math.floor(r() * 760) - 700;
     t.projects!.push({
-      id: 1000 + i, code: `PRJ-${2400 + i}`, name: `${pick(['AKEMI', 'HOUZS'])} Roadshow ${i}`, brand: pick(['AKEMI', 'HOUZS']), company_id: 1,
+      id: 1000 + i, code: `PRJ-${2400 + i}`, name: `${pick(['AKEMI', 'HOUZS'])} Roadshow ${i}`, brand: pick(['AKEMI', 'HOUZS']), company_id: 1, status: i % 10 !== 0 ? 'confirmed' : i % 20 === 0 ? 'cancelled' : 'pending',
       venue: pick(VENUES), venue_address: `Lot ${i}, ${pick(STREETS)}, Kuala Lumpur`, state: r() < 0.3 ? pick(STATES)[0] : null,
       setup_start_at: `${day(start)}T09:00:00`, dismantle_start_at: r() < 0.9 ? `${day(start + 10)}T21:00:00` : null,
       setup_crew: crewJson(), dismantle_crew: crewJson(), delivery_remark: r() < 0.3 ? 'Loading bay B, after 10pm' : null,
@@ -189,7 +189,7 @@ export const WORLD_DB_TABLES: Record<string, string> = {
 export const WORLD_DB_DDL = `
   DROP TABLE IF EXISTS ${Object.values(WORLD_DB_TABLES).join(', ')} CASCADE;
   CREATE TABLE public.projects (
-    id bigint PRIMARY KEY, code text, name text, brand text, company_id bigint, venue text, venue_address text, state text,
+    id bigint PRIMARY KEY, code text, name text, brand text, company_id bigint, status text, venue text, venue_address text, state text,
     setup_start_at text, dismantle_start_at text, setup_crew text, dismantle_crew text, delivery_remark text,
     setup_driver_user_id bigint, setup_helper_1_id bigint, setup_helper_2_id bigint, dismantle_driver_user_id bigint,
     dismantle_helper_1_id bigint, dismantle_helper_2_id bigint, setup_lorry_id bigint, dismantle_lorry_id bigint, archived_at text

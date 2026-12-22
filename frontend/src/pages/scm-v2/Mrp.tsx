@@ -240,9 +240,9 @@ export const Mrp = () => {
   };
   const createPos = useCreatePosFromSoItems();
 
-  /* Transfer suggestions (owner 2026-12-03, Houzs only; the server answers
-     enabled:false for 2990, which then sees no column, no button, no change to
-     Proceed PO). Picked moves take their units out of Proceed PO (3A). */
+  /* Transfer suggestions (owner 2026-12-03 Houzs, 2026-12-17 2990; the server
+     answers enabled:false only for an unresolved company). Picked moves take
+     their units out of Proceed PO (3A). */
   const transferQ = useMrpTransferSuggestions(showUndated);
   const allTransfers = transferQ.data?.enabled ? transferQ.data : undefined;
   /* Warehouse stock only unless the user asks for every location (owner 2026-12-07). */

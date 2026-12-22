@@ -336,28 +336,77 @@ describe('company 1: a line READY on its own received PO is reserved on that PO'
       l.id === 'si-a' ? { ...l, stock_status: 'READY', stock_qty_ready: 1, allocated_batch_no: null } : l);
     expect(await assigned(f)).toBeUndefined();
   });
+
+  /* Owner 2026-12-18 ("两个系统都统一"): a 2990 line that binds like Houzs
+     (an order from 2026-12-17, or dining) is reserved on its own PO the same way. */
+  const c2Bound = (line: Partial<Row>) => {
+    const f = fixture();
+    f.inventory_lot_consumptions = [];
+    f.mfg_sales_orders = f.mfg_sales_orders!.map((h) => (h.doc_no === SO_A ? { ...h, status: 'CONFIRMED' } : h));
+    f.mfg_sales_order_items = f.mfg_sales_order_items!.map((l) =>
+      l.id === 'si-a' ? { ...l, stock_status: 'READY', stock_qty_ready: 1, allocated_batch_no: null, ...line } : l);
+    return f;
+  };
+
+  test('2990, order from 2026-12-17 (c2_order_bound): READY on its own PO -> reserved, hard binding', async () => {
+    const o = await assigned(c2Bound({ c2_order_bound: true }));
+    expect(o?.assignments.map((a) => [a.soDocNo, a.source, a.bindingKind])).toEqual([[SO_A, 'reserved', 'po']]);
+  });
+
+  test('2990 dining binds on any order: READY on its own PO -> reserved, hard binding', async () => {
+    const o = await assigned(c2Bound({ item_group: 'dining', c2_order_bound: false }));
+    expect(o?.assignments.map((a) => [a.soDocNo, a.source, a.bindingKind])).toEqual([[SO_A, 'reserved', 'po']]);
+  });
 });
 
 describe('ownPoReadyClaims / mergeReadyClaims', () => {
   const line = (extra: Partial<OwnPoLine> = {}): OwnPoLine => ({
     id: 'si-1', doc_no: 'HC-SO-1', item_code: 'BF', item_group: 'bedframe',
-    stock_status: 'READY', stock_qty_ready: 1, allocated_batch_no: null, ...extra,
+    stock_status: 'READY', stock_qty_ready: 1, allocated_batch_no: null, c2_order_bound: null, ...extra,
   });
   const live = new Map([['HC-SO-1', '2026-12-10']]);
   const links = [{ poNumber: 'HC-PO-1', soItemId: 'si-1' }];
 
   test('NULL or own batch claims; another batch, a non-bound group, a dead order do not', () => {
-    expect(ownPoReadyClaims(links, [line()], live)).toEqual([
+    expect(ownPoReadyClaims(links, [line()], live, 1)).toEqual([
       { soItemId: 'si-1', soDocNo: 'HC-SO-1', itemCode: 'BF', batchNo: 'HC-PO-1', qty: 1, deliveryDate: '2026-12-10' },
     ]);
-    expect(ownPoReadyClaims(links, [line({ allocated_batch_no: 'HC-PO-1' })], live)).toHaveLength(1);
-    expect(ownPoReadyClaims(links, [line({ allocated_batch_no: 'HC-PO-2' })], live)).toEqual([]);
-    expect(ownPoReadyClaims(links, [line({ item_group: 'mattress', item_code: 'MT' })], live)).toEqual([]);
-    expect(ownPoReadyClaims(links, [line()], new Map())).toEqual([]);
+    expect(ownPoReadyClaims(links, [line({ allocated_batch_no: 'HC-PO-1' })], live, 1)).toHaveLength(1);
+    expect(ownPoReadyClaims(links, [line({ allocated_batch_no: 'HC-PO-2' })], live, 1)).toEqual([]);
+    expect(ownPoReadyClaims(links, [line({ item_group: 'mattress', item_code: 'MT' })], live, 1)).toEqual([]);
+    expect(ownPoReadyClaims(links, [line()], new Map(), 1)).toEqual([]);
+  });
+
+  test('2990 (owner 2026-12-18): a bedframe claims only on an order from 2026-12-17; dining always', () => {
+    expect(ownPoReadyClaims(links, [line()], live, 2)).toEqual([]);
+    expect(ownPoReadyClaims(links, [line({ c2_order_bound: true })], live, 2)).toHaveLength(1);
+    expect(ownPoReadyClaims(links, [line({ item_group: 'dining' })], live, 2)).toHaveLength(1);
   });
 
   test('a batch pin wins over the own-PO claim for the same (line, PO)', () => {
     const pinned = [{ soItemId: 'si-1', soDocNo: 'HC-SO-1', itemCode: 'BF', batchNo: 'HC-PO-1', qty: 1, deliveryDate: null }];
-    expect(mergeReadyClaims(pinned, ownPoReadyClaims(links, [line()], live))).toEqual(pinned);
+    expect(mergeReadyClaims(pinned, ownPoReadyClaims(links, [line()], live, 1))).toEqual(pinned);
+  });
+});
+
+/* Ticket 2990-0077, PO 2990-PO-2612-057 (prod, read 21 Dec): the lines link
+ * to SO-055; the header note says "Transfer from Sales Order: SO-024". Here
+ * SO_B stands in for SO-055 and SO_C for SO-024. Through the real resolver,
+ * the note's SO must not join the answer. */
+describe('PO-057 shape through the resolver (ticket 2990-0077)', () => {
+  beforeEach(() => forgetLiveMrp());
+
+  test('lines link SO-055, header note names SO-024: SO-024 is not an answer', async () => {
+    const f = fixture();
+    f.purchase_orders = [{ id: PO_ID, po_number: PO, notes: `Transfer from Sales Order: ${SO_C}`, status: 'CONFIRMED', company_id: CO }];
+    f.purchase_order_items = [{ ...f.purchase_order_items![0]!, so_item_id: 'si-b', received_qty: 0 }];
+    f.inventory_lot_consumptions = [];
+    f.delivery_orders = []; f.delivery_order_items = [];
+    const db = makeFakePostgrest(f, RELATIONSHIPS);
+    const out = await resolvePoSoCoveragePerSkuForPos({ from: (t: string) => db.from(t) }, ctx(), [PO_ID], null);
+    const origin = out.get(PO_ID)?.find((o) => o.itemCode === SKU);
+    const docs = [...(origin?.assignments ?? []), ...(origin?.provenance ?? [])].map((a) => a.soDocNo);
+    expect(docs).toContain(SO_B);
+    expect(docs).not.toContain(SO_C);
   });
 });

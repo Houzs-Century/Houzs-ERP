@@ -71,6 +71,7 @@ import { mfgSoVpBrand } from "./routes/mfg-so-vp-brand";
 import { soAmendmentLanePreview } from "./routes/so-amendment-lane-preview";
 import { soAmendments } from "./routes/so-amendments";
 import { soHandover } from "./routes/so-handover";
+import { orderCosts } from "./routes/order-costs";
 import { poAmendments } from "./routes/po-amendments";
 import { stateWarehouseMappings } from "./routes/state-warehouse-mappings";
 import { deliveryOrdersMfg } from "./routes/delivery-orders-mfg";
@@ -376,6 +377,10 @@ scm.use("/so-amendments/*", migratedSoAmendmentReadonly());
 scm.route("/so-amendments", soAmendments);
 scm.use("/so-handover/*", scmAreaGuard("scm.sales.orders"));
 scm.route("/so-handover", soHandover);
+// Order costs (owner 2026-12-18): purchasing and the roles ticked Fill order costs, salespeople among them, type
+// the real cost of an order line; the handlers check the key and narrow a salesperson to their own orders.
+scm.use("/order-costs/*", scmAreaGuard("scm.sales.orders", { writeLevel: "view" }));
+scm.route("/order-costs", orderCosts);
 scm.route("/cancel-requests", cancelRequestsInbox);
 scm.use("/payment-backdate-requests/*", scmAreaGuard("scm.sales.orders"));
 scm.route("/payment-backdate-requests", paymentBackdateInbox);

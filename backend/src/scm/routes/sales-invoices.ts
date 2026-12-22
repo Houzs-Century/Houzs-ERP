@@ -159,7 +159,7 @@ export function gateSiFinance(rows: unknown, showFinance: boolean): void {
 const ITEM =
   'id, sales_invoice_id, so_item_id, do_item_id, item_code, item_group, description, description2, ' +
   'uom, qty, unit_price_sen, discount_sen, tax_sen, line_total_sen, ' +
-  'unit_cost_sen, line_cost_sen, line_margin_sen, variants, line_delivery_date, notes, created_at';
+  'unit_cost_sen, line_cost_sen, line_margin_sen, variants, line_delivery_date, notes, to_follow, created_at';
 
 
 const PAYMENT_COLS =
@@ -696,6 +696,7 @@ export const createSalesInvoiceFromDoLinesHandler = async (c: Context<{ Bindings
     companyId: activeCompanyId(c) ?? null,
     docPrefix: companyDocPrefix(c),
     picks: (body.picks ?? []).map((p) => ({ doItemId: String(p?.doItemId ?? ''), qty: Number(p?.qty ?? 0) })),
+    toFollow: [],
     asDraft: body.asDraft === true,
     createdBy: user.id,
     actor: c.get('houzsUser'),

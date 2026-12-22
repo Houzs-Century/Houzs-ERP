@@ -5,8 +5,10 @@
 // scm/lib/row-mark-colours.ts, which is the write route's allow-list.
 // ----------------------------------------------------------------------------
 
+import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
+import { serviceNotify } from './dialog-service';
 import { writeFailed } from './mutation-error';
 
 export type RowMarkColour = 'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'purple' | 'grey';
@@ -43,7 +45,7 @@ type MarksResponse = { marks: { rowKey: string; colour: string }[] };
 /** Every painted row, as a Map<rowKey, colour token>. Its own query key, so the
  *  board's frequent `['delivery-planning']` invalidations don't refetch it. */
 export function useDeliveryRowMarks() {
-  return useQuery({
+  const q = useQuery({
     queryKey: ['delivery-row-marks'],
     queryFn: () =>
       authedFetch<MarksResponse>('/delivery-planning-row-marks').then(
@@ -51,6 +53,16 @@ export function useDeliveryRowMarks() {
       ),
     staleTime: 30_000,
   });
+  useEffect(() => {
+    if (q.error) {
+      void serviceNotify({
+        title: 'Row colours did not load',
+        body: 'Coloured rows may be missing from this board. Reload the page to try again.',
+        tone: 'error',
+      });
+    }
+  }, [q.error]);
+  return q;
 }
 
 export function useSetRowMark() {

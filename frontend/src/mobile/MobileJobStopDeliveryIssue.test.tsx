@@ -34,7 +34,7 @@ afterEach(cleanup);
 describe("MobileJobStop — report a problem on a completed job", () => {
   it("sends the ticked problems to the job's issue route", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={qc}><MobileJobStop jobRef={{ sourceType: "assr", sourceId: "12", leg: "delivery" }} seq={3} onBack={vi.fn()} onDone={vi.fn()} /></QueryClientProvider>);
+    render(<QueryClientProvider client={qc}><MobileJobStop jobRef={{ sourceType: "assr", sourceId: "12", leg: "delivery" }} seq={3} showSoNote={false} onBack={vi.fn()} onDone={vi.fn()} /></QueryClientProvider>);
     fireEvent.click(await screen.findByText("Report a problem"));
     const form = screen.getByTestId("delivery-issue-form");
     fireEvent.click(within(form).getByLabelText("Customer refused part"));

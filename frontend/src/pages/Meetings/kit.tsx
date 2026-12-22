@@ -65,7 +65,7 @@ export const api = {
 };
 
 /** Opens what `load` fetches in a new tab and frees it after `keepMs`. */
-export const openLoadedTab = (load: () => Promise<string>, keepMs: number): Promise<void> => houzsOpenLoadedTab(load, keepMs);
+export const openLoadedTab = (load: () => Promise<string>, keepMs: number): Promise<void> => houzsOpenLoadedTab(load, keepMs, null);
 
 /** The page's sub-tabs; an option with `show: false` is hidden. */
 export function TabStrip<T extends string>(props: { value: T; onChange: (value: T) => void; options: { value: T; label: string; show?: boolean }[]; className?: string }) {

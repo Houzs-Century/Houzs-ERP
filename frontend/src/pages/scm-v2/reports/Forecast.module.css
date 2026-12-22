@@ -1,8 +1,8 @@
 /* Finance › Reports › Forecast P&L in the owner's redesign (batch 6 §5.10):
-   the bar (Add month, the hint, Show / Hide empty lines, Unsaved changes,
-   Save), the grid on the P&L's tree — the account column held while the months
-   scroll, each month an RM box and a % box, the one typed white and bold, the
-   one it implies grey — and the note under it. Colours from
+   the bar (Add month, the hint, Unsaved changes, Save) and the boxes typed in
+   the table (FinanceGrid's; owner 2026-12-21), an RM box and a % box a month,
+   the one typed white and bold, the one it implies grey; and the plain tables
+   of the Cash Flow forecast's dialogs. Colours from
    finance/finance-ui.module.css. */
 
 .bar {
@@ -41,7 +41,7 @@
 }
 .empty { margin: 0; font-size: 13px; color: var(--fin-muted); }
 
-/* ── The grid ── */
+/* ── The dialogs' tables ── */
 .card {
   min-width: 0; overflow: hidden; background: var(--fin-surface); border: 1px solid var(--fin-line); border-radius: 10px; box-shadow: var(--fin-card-shadow);
 }
@@ -51,8 +51,6 @@
   padding: 8px 8px 4px; background: var(--fin-paper); border-left: 1px solid var(--fin-rule); font-size: 12px; font-weight: 600;
   color: var(--fin-text); white-space: nowrap; text-align: right;
 }
-.sub { padding: 0 8px 7px; background: var(--fin-paper); border-bottom: 1px solid var(--fin-line); font-size: 10.5px; font-weight: 500; color: var(--fin-muted); text-align: right; white-space: nowrap; }
-.monthHead { display: inline-flex; align-items: center; gap: 6px; }
 .remove {
   width: 16px; height: 16px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 4px; background: none;
   color: var(--fin-muted); cursor: pointer;
@@ -67,20 +65,15 @@
 /* A column of words that scrolls with the figures (only the first column stays put). */
 .text { padding: 3px 8px; border-left: 1px solid var(--fin-rule-soft); text-align: left; font-size: 12.5px; }
 .textHead { text-align: left; }
-/* A figure that is no one's typing: its 3-month average (the Performance view). */
-.avgCell { font-style: italic; color: var(--fin-muted); }
-.pctCell { padding: 3px 8px 3px 2px; text-align: right; white-space: nowrap; font-size: 11.5px; color: var(--fin-muted); }
 .row td { height: 34px; border-top: 1px solid var(--fin-rule-soft); }
-.blockRow td { height: 32px; border-top: 1px solid var(--fin-rule); font-weight: 600; color: var(--fin-ink); }
 .catRow td { height: 32px; border-top: 1px solid var(--fin-rule); font-weight: 600; }
-.totalRow td { height: 36px; border-top: 1px solid var(--fin-rule); font-weight: 600; }
 .strongRow td { height: 36px; border-top: 1px solid var(--fin-line); background: var(--fin-row); font-weight: 700; }
 .strongRow .name { background: var(--fin-row); }
 .loss { color: var(--fin-late-fg); }
 .chevron {
-  width: 18px; display: inline-block; padding: 0 4px 0 0; border: 0; background: none; cursor: pointer; text-align: left;
-  font: inherit; color: var(--fin-muted);
+  display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--fin-muted); cursor: pointer;
 }
+.chevron:hover { background: var(--fin-rule); }
 
 /* The two boxes: the one typed white, bordered and bold; the one it implies grey. */
 .box {
@@ -94,29 +87,29 @@
 .boxTyped { border-color: var(--fin-input); background: var(--fin-surface); font-weight: 600; }
 .box.loss { color: var(--fin-late-fg); }
 .pctBox { width: 58px; font-size: 11.5px; }
-/* The Performance view's boxes: an average in italics as in a cell, the figure typed over the system's coloured (so is
-   the plain one of someone who only reads), what is no number in red. */
-.box.avgCell { font-style: italic; color: var(--fin-muted); }
+/* In the table: the RM box takes the room its month leaves the % box, both at the table's size; what a box shows in the place
+   of nothing typed is dark where it counts, grey where it is what the other box implies or a 3-month average (owner
+   2026-12-18: 要显示得比较清楚一点). The figure typed over the system's is coloured, what is no number red. */
+.box.fill { flex: 1 1 0; width: auto; min-width: 0; font-size: 13px; }
+.box.pctBox { flex: none; width: 58px; padding: 0 4px 0 1px; font-size: 12px; }
+.fill::placeholder, .pctBox::placeholder { color: var(--fin-detail); }
+.fill.autoBox::placeholder, .pctBox.autoBox::placeholder { font-style: normal; color: var(--fin-ink); }
+.box.averaged { color: var(--fin-detail); }
+.share { flex: none; width: 58px; padding-right: 5px; box-sizing: border-box; text-align: right; font-size: 12px; color: var(--fin-detail); }
 .typeOn, .typeOn:hover, .typeOn:focus { border-color: var(--fin-petrol); background: var(--fin-petrol-pale); font-weight: 700; color: var(--fin-petrol-ink); }
 .typeBad, .typeBad:hover, .typeBad:focus { border-color: var(--fin-late-fg); color: var(--fin-late-fg); }
-.typedCell { font-weight: 700; color: var(--fin-petrol-ink); }
-/* Typed in, the account column takes no more than it needs, so more months show, and the box reached by Tab comes out
-   beside it, not under it. The headings being out of sight down the table, the box in hand names its month. */
-.typing { --name: min(380px, 45vw); scroll-padding-left: calc(var(--name) + 8px); }
-.typing .name { min-width: var(--name); white-space: normal; }
-.typeCell:focus-within { position: relative; }
-.typeCell:focus-within::after {
-  content: attr(data-month); position: absolute; top: -7px; left: 8px; padding: 0 4px; border-radius: 3px; background: var(--fin-petrol);
-  color: #ffffff; font: 600 10px/13px 'IBM Plex Sans', system-ui, sans-serif; pointer-events: none;
-}
-/* A purchase line split by supplier that month: its boxes show their sum, read-only. */
+.booked { margin: 8px 0 2px; }
+.bookedLines { margin-top: 14px; }
+/* A month worked out by itself (owner 2026-12-18): what it works out sits in the empty box; its Auto switch in the month's head. */
+.autoBox::placeholder { font-style: italic; color: var(--fin-muted); }
+.autoTick { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 500; color: var(--fin-muted); cursor: pointer; }
+.autoTick input { margin: 0; width: 12px; height: 12px; cursor: pointer; }
+/* A purchase line with a supplier typed that month: its boxes show the suppliers' sum, read-only. */
 .sumBox, .sumBox:hover, .sumBox:focus { border-color: transparent; background: transparent; color: var(--fin-muted); font-style: italic; cursor: default; }
 
-/* A purchase line's supplier rows, under it and indented; the Add supplier picker last. */
-.supRow td { height: 30px; border-top: 1px dashed var(--fin-rule-soft); }
-.supRow .name { font-size: 12.5px; color: var(--fin-text); }
+/* The Add supplier picker, last under a purchase line's suppliers; it reaches past the room before the name. */
 .supPick {
-  height: 26px; box-sizing: border-box; padding: 0 6px; border: 1px dashed var(--fin-input); border-radius: 5px; background: var(--fin-surface);
+  position: relative; z-index: 1; width: 200px; height: 26px; box-sizing: border-box; padding: 0 6px; border: 1px dashed var(--fin-input); border-radius: 5px; background: var(--fin-surface);
   font: 500 12px 'IBM Plex Sans', system-ui, sans-serif; color: var(--fin-petrol); cursor: pointer;
 }
 .supPick:disabled { color: var(--fin-muted); cursor: default; }

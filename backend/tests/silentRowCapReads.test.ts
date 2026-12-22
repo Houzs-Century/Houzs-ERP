@@ -5,6 +5,11 @@
 // more rows than that. Each read must still see all of them, or say plainly
 // that it could not.
 
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Hono } from 'hono';
+import ts from 'typescript';
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { chunkIn, paginateAll, PAGE } from '../src/scm/lib/paginate-all';
@@ -19,6 +24,10 @@ import { deliverDueShippedOrders } from '../src/scm/lib/deliver-due-shipped';
 import { deliveredUninvoiced } from '../src/scm/lib/auto-final-invoice';
 import { loadAssrChatState } from '../src/scm/lib/assr-arrangement-message';
 import { loadKnownPurchaseCostSen } from '../src/scm/lib/zero-cost-receipt-guard';
+import { LEDGER_LINE_LIMIT, LEDGER_TOO_LONG } from '../src/acc/ledger-reads';
+import { balancesHandler } from '../src/scm/routes/accounting';
+import { ledgerReport, type LedgerReport } from '../src/scm/routes/accounting-ledger';
+import { balanceSheetReport, pnlReport } from '../src/scm/routes/accounting-reports';
 
 const CEILING = 1000;
 const capped = (tables: Record<string, Row[]>) => fakeSb(tables, {}, [], [], CEILING);
@@ -189,21 +198,27 @@ describe('Lorry Capacity GPS km', () => {
 describe('deliverDueShippedOrders', () => {
   test('scans every SHIPPED order, not the first 1,000', async () => {
     const sos: Row[] = Array.from({ length: 1500 }, (_, i) => ({ doc_no: `SO-${pad(i)}`, company_id: 1, status: 'SHIPPED', customer_state: 'Selangor', customer_country: 'Malaysia' }));
-    const r = await deliverDueShippedOrders(capped({ mfg_sales_orders: sos, delivery_orders: [] }), '2026-11-10', null);
+    const r = await deliverDueShippedOrders(capped({ mfg_sales_orders: sos, delivery_orders: [] }), '2026-11-10', null, { stopAt: Infinity, orders: Infinity });
     expect(r).toEqual({ scanned: 1500, delivered: 0, skipped: 1500 });
   });
 });
 
 describe('deliveredUninvoiced', () => {
-  test('the backlog reaches orders past the first 1,000, and invoices past 1,000 still count', async () => {
-    const sos: Row[] = [];
-    const invoices: Row[] = [];
+  test('the backlog reaches deliveries past the first 1,000, and invoices past 1,000 still count', async () => {
+    const tables: Record<'mfg_sales_orders' | 'mfg_sales_order_items' | 'delivery_orders' | 'delivery_order_items' | 'sales_invoices', Row[]> = {
+      mfg_sales_orders: [], mfg_sales_order_items: [], delivery_orders: [], delivery_order_items: [], sales_invoices: [],
+    };
     for (let i = 0; i < 1200; i++) {
-      sos.push({ doc_no: `SO-${pad(i)}`, company_id: 2, status: 'DELIVERED' });
-      if (i !== 1150) invoices.push({ id: `si-${pad(i)}`, so_doc_no: `SO-${pad(i)}`, company_id: 2, status: 'POSTED' });
+      const n = pad(i);
+      const notInvoiced = i === 1150;
+      tables.mfg_sales_orders.push({ doc_no: `SO-${n}`, company_id: 2, status: 'DELIVERED', local_total_sen: 5000, total_revenue_sen: 5000 });
+      tables.mfg_sales_order_items.push({ id: `sl-${n}`, doc_no: `SO-${n}`, company_id: 2, item_code: 'MAT-Q', item_group: 'mattress', qty: 1, total_sen: 5000, cancelled: false });
+      tables.delivery_orders.push({ id: `do-${n}`, so_doc_no: `SO-${n}`, company_id: 2, status: 'DELIVERED', migrated_no_stock: false, local_total_sen: 5000, do_date: '2026-10-05', customer_delivery_date: null, delivered_at: null, customer_delivered_date: null });
+      tables.delivery_order_items.push({ id: `dl-${n}`, delivery_order_id: `do-${n}`, company_id: 2, so_item_id: `sl-${n}`, item_code: 'MAT-Q', item_group: 'mattress', qty: 1, unit_price_sen: 5000, discount_sen: 0 });
+      if (!notInvoiced) tables.sales_invoices.push({ id: `si-${n}`, so_doc_no: `SO-${n}`, company_id: 2, status: 'POSTED', total_sen: 5000 });
     }
-    const r = await deliveredUninvoiced(capped({ mfg_sales_orders: sos, sales_invoices: invoices, delivery_orders: [] }) as never, 2);
-    expect(r).toEqual({ ok: true, orders: [{ docNo: 'SO-01150', deliveredOn: null }] });
+    const r = await deliveredUninvoiced(capped(tables), 2);
+    expect(r).toEqual({ ok: true, orders: [{ docNo: 'SO-01150', deliveredOn: '2026-10-05', deliveredSen: 5000, leftToPerson: null }] });
   });
 });
 
@@ -224,5 +239,110 @@ describe('loadKnownPurchaseCostSen', () => {
     const known = await loadKnownPurchaseCostSen(capped({ inventory_lots: lots }), ['BUSY', 'QUIET'], 1);
     expect(known.get('QUIET')).toBe(777);
     expect(known.get('BUSY')).toBe(500);
+  });
+});
+
+describe('a ledger longer than one read (owner 2026-12-21 「一起改」)', () => {
+  const JOURNALS = 30_000;
+  const inDecember = (n: number): boolean => n >= JOURNALS - 200;
+  const ledger = (): Row[] => Array.from({ length: JOURNALS }, (_, n) => n).flatMap((n) => {
+    const day = inDecember(n) ? '2026-12-10' : `2026-${pad(9 + (n % 3), 2)}-${pad(1 + (n % 28), 2)}`;
+    const leg = (side: string, code: string, type: string, dr: number, cr: number): Row => ({
+      line_id: `${pad(n, 6)}-${side}`, line_no: 1, company_id: 1, je_no: `JE-${pad(n)}`, entry_date: day, source_type: 'SI', source_doc_no: `SI-${pad(n)}`,
+      account_code: code, account_name: code, account_type: type, debit_sen: dr, credit_sen: cr, posted: true, reversed: false, reversed_by_je: null,
+    });
+    return [leg('a', '310-0010', 'ASSET', 100, 0), leg('b', '500-0001', 'INCOME', 0, 100)];
+  });
+  const accounts: Row[] = [
+    { company_id: 1, account_code: '310-0010', account_name: 'BANK', account_type: 'ASSET', section: 'CURRENT ASSETS', parent_code: null, is_active: true },
+    { company_id: 1, account_code: '500-0001', account_name: 'SALES', account_type: 'INCOME', section: 'SALES', parent_code: null, is_active: true },
+  ];
+  const balance = (code: string, type: string, dr: number, cr: number): Row => ({ company_id: 1, account_code: code, account_name: code, account_type: type, total_debit_sen: dr, total_credit_sen: cr, balance_sen: Math.abs(dr - cr) });
+  const appOver = (sb: unknown) => {
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('supabase' as never, sb as never);
+      c.set('companyId' as never, 1 as never);
+      c.set('allowedCompanyIds' as never, [1] as never);
+      c.set('houzsUser' as never, { name: 'T', permissions_set: new Set(['scm.payment_voucher.post']) } as never);
+      await next();
+    });
+    app.get('/ledger', ledgerReport as never);
+    app.get('/balances', balancesHandler as never);
+    app.get('/pnl', pnlReport as never);
+    app.get('/bs', balanceSheetReport as never);
+    return app;
+  };
+
+  test('60,000 lines: the Balance Sheet, the P&L, the Trial Balance as at a day and the balance b/f add up every one', async () => {
+    const total = JOURNALS * 100;
+    const app = appOver(capped({ v_gl_entries: ledger(), accounts, v_account_balances: [balance('310-0010', 'ASSET', total, 0), balance('500-0001', 'INCOME', 0, total)] }));
+    const read = async (path: string) => {
+      const res = await app.request(path);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return res.json();
+    };
+    expect(JOURNALS * 2).toBeGreaterThan(LEDGER_LINE_LIMIT);
+    expect(JSON.stringify(await read('/bs?asOf=2026-12-31'))).toContain(String(total));
+    expect(JSON.stringify(await read('/pnl?from=2026-09-01&to=2026-11-30'))).toContain(String(total - 20_000));
+    const asAt = await read('/balances?asOf=2026-11-30') as { balances: Row[] };
+    expect(asAt.balances.map((b) => b.balance_sen)).toEqual([total - 20_000, total - 20_000]);
+    const december = await read('/ledger?from=2026-12-01&to=2026-12-31') as LedgerReport;
+    expect(december.blocks.map((b) => [b.code, b.openingSen, b.lines.length, b.closingSen])).toEqual([
+      ['310-0010', total - 20_000, 200, total], ['500-0001', total - 20_000, 200, total],
+    ]);
+  });
+
+  test('a period with more lines than one read holds is refused with the reason, never shown in part', async () => {
+    const endlessLedger = {
+      rpc: async () => ({ data: [], error: null }),
+      from: (table: string) => {
+        let after = 0;
+        const q: Record<string, unknown> = {};
+        for (const m of ['select', 'eq', 'in', 'gte', 'lte', 'not', 'is', 'order']) q[m] = () => q;
+        q.gt = (_col: string, v: string) => { after = Number(v) + 1; return q; };
+        const page = (first: number, n: number) => Promise.resolve({ data: Array.from({ length: n }, (_, i) => ({ line_id: pad(first + i, 9), je_no: 'JE-1', account_code: '310-0010', entry_date: '2026-12-10' })), error: null });
+        q.limit = (n: number) => page(after, n);
+        q.range = (f: number, t: number) => page(f, table === 'v_gl_entries' ? t - f + 1 : 0);
+        q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: table === 'accounts' ? accounts : [], error: null }).then(ok);
+        return q;
+      },
+    };
+    const res = await appOver(endlessLedger).request('/ledger?from=2026-12-01&to=2026-12-31');
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: 'load_failed', reason: LEDGER_TOO_LONG });
+  });
+
+  test('every paged read of v_gl_entries goes through wholeRead or ledgerLines; the rest are single rows', () => {
+    const src = fileURLToPath(new URL('../src', import.meta.url));
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => join(src, f));
+    const cutSilently: string[] = [];
+    const notPaged: string[] = [];
+    let reads = 0;
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      if (!text.includes("from('v_gl_entries')")) continue;
+      const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node, inside: string[]): void => {
+        if (ts.isCallExpression(node)) {
+          const [first] = node.arguments;
+          if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'from' && first && ts.isStringLiteral(first) && first.text === 'v_gl_entries') {
+            reads += 1;
+            const at = relative(src, file);
+            const refuses = inside.includes('wholeRead') || inside.includes('ledgerLines');
+            if (!refuses) (inside.some((f) => ['paginateAll', 'paginateAfter', 'chunkIn'].includes(f)) ? cutSilently : notPaged).push(at);
+          }
+          const callee = ts.isIdentifier(node.expression) ? node.expression.text : '';
+          visit(node.expression, inside);
+          node.arguments.forEach((a) => visit(a, callee ? [...inside, callee] : inside));
+          return;
+        }
+        ts.forEachChild(node, (child) => visit(child, inside));
+      };
+      visit(tree, []);
+    }
+    expect(reads).toBeGreaterThan(20);
+    expect(cutSilently, 'wrap the read in wholeRead (acc/ledger-reads.ts)').toEqual([]);
+    expect(notPaged.sort(), 'one row, or the entries of one bank match').toEqual(['acc/autocount-receipts.ts', 'acc/receipts.ts', 'scm/routes/acc-logistics-pnl.ts', 'scm/routes/accounting-bank.ts']);
   });
 });

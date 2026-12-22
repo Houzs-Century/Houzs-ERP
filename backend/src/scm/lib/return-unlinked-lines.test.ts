@@ -258,7 +258,7 @@ describe('the invoice guard is wired into ALL THREE paths that can reach the sha
   });
 
   it('the add-line and edit paths read the parent invoice\'s grn_id, or they have no parent to check', () => {
-    expect(piRouterSrc).toContain("select('id, grn_id')");
+    expect(piRouterSrc.split("select('id, grn_id, invoice_number')")).toHaveLength(3);
   });
 
   it('PATCH /:id/post re-checks the over-invoice cap, counting the draft being confirmed', () => {

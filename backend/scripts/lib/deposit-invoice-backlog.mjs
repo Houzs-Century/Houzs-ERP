@@ -4,6 +4,7 @@
 // (tests/depositInvoiceBacklog.test.mjs).
 
 import { createHash } from 'node:crypto';
+import { costOf, isDepositEntry } from './deposit-invoice-cost-backfill.mjs';
 
 /** The day of a date or timestamp given as text; anything else is no day. */
 export const dayOf = (v) => {
@@ -54,11 +55,13 @@ export function planId(batches, unposted) {
  * What one payment's deposit invoice must look like, read back: one live
  * invoice on that payment and order, for its amount, dated its day, numbered
  * in that day's month, with a journal; the journal posted and standing,
- * source DI / the invoice's number, dated the invoice day, exactly two lines —
- * Dr AR with the invoice's party for the amount, Cr DEPOSIT_INCOME for the
- * amount. Problems as text; none when it is right.
+ * source DI / the invoice's number, dated the invoice day: Dr AR with the
+ * invoice's party / Cr DEPOSIT_INCOME for the amount and, where the company
+ * books `pct` percent of a deposit as cost (null for none), Dr DEPOSIT_COST /
+ * Cr DEPOSIT_COST_ACCRUAL for it, the cost recorded on the invoice. Problems
+ * as text; none when it is right.
  */
-export function depositInvoiceProblems({ payment, invoices, entries, lines, roles }) {
+export function depositInvoiceProblems({ payment, invoices, entries, lines, roles, pct }) {
   const who = `payment ${payment.id} (${payment.so_doc_no}, ${payment.day})`;
   const mine = invoices.filter((d) => String(d.payment_id) === String(payment.id) && d.status !== 'CANCELLED');
   if (mine.length !== 1) return [`${who}: ${mine.length} live deposit invoices, expected one`];
@@ -79,12 +82,12 @@ export function depositInvoiceProblems({ payment, invoices, entries, lines, role
   if (e.posted !== true || e.reversed === true) out.push(`${who}: ${d.je_no} is not a posted, standing entry`);
   if (e.source_type !== 'DI' || e.source_doc_no !== d.di_number) out.push(`${who}: ${d.je_no} is not the entry of ${d.di_number}`);
   if (dayOf(e.entry_date) !== payment.day) out.push(`${who}: ${d.je_no} is dated ${dayOf(e.entry_date)}, not the invoice day`);
+  const cost = pct == null ? 0 : costOf(amount, pct);
+  if (Number(d.cost_sen ?? 0) !== cost) out.push(`${who}: ${d.di_number} does not record its cost`);
   const ls = lines.filter((l) => String(l.journal_entry_id) === String(e.id));
-  const dr = ls.filter((l) => l.account_code === roles.AR && Number(l.debit_sen) === amount && Number(l.credit_sen) === 0
-    && (l.party_code ?? null) === (d.party_code ?? null));
-  const cr = ls.filter((l) => l.account_code === roles.DEPOSIT_INCOME && Number(l.credit_sen) === amount && Number(l.debit_sen) === 0);
-  if (ls.length !== 2 || dr.length !== 1 || cr.length !== 1) {
-    out.push(`${who}: ${d.je_no} is not two lines, Dr ${roles.AR} (the invoice's party) / Cr ${roles.DEPOSIT_INCOME}, for the payment's amount`);
+  if (!isDepositEntry(ls, { amount, cost, partyCode: d.party_code ?? null, roles })) {
+    out.push(`${who}: ${d.je_no} is not Dr ${roles.AR} (the invoice's party) / Cr ${roles.DEPOSIT_INCOME} for the payment's amount`
+      + (cost > 0 ? ` and Dr ${roles.DEPOSIT_COST} / Cr ${roles.DEPOSIT_COST_ACCRUAL} for ${pct}% of it` : ', two lines'));
   }
   return out;
 }

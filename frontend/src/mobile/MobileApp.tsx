@@ -830,8 +830,8 @@ function MobileAppInner() {
     const { opened } = screen;
     overlay = <MobileServiceCase onBack={opened ? () => setScreen(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
   }
-  else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
-  else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
+  else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning showSoNote onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
+  else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning showSoNote={false} onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
   else if (screen.t === "pms") overlay = (
     <MobilePMS
       onBack={back}

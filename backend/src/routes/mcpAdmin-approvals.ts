@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env } from "../types";
 import { audit } from "../services/audit";
-import { approvalCounts, approvalHistory, BULK_MAX, bulkDecide, bulkIds } from "../services/mcp-approvals";
+import { approvalCounts, approvalHistory, BULK_MAX, bulkDecide, bulkIds, whyNotWaiting } from "../services/mcp-approvals";
 import { takeAwaitingApproval } from "../services/mcp-store";
 import { activeDelegationOf, decideAsDelegate, decisionsForOwner, delegatedWaiting, delegationsToMe, startDelegation, stopDelegation, type AuditFn, type Colleague } from "../services/mcp-delegation";
 import { everyoneApprovals, isSuperAdmin, stopOthers, SUPER_ADMIN_ONLY } from "../services/mcp-approval-oversight";
@@ -31,7 +31,9 @@ approvalsRoutes.get("/me/approvals/list", async (c) => {
   if (!isFilter(raw)) return c.json({ error: `state must be one of ${FILTERS.join(", ")}` }, 400);
   const all = await approvalHistory(c.env.DB, c.get("user").id, Date.now());
   const items = all.filter((it) => (raw === "done" ? it.state === "done" || it.state === "failed" : it.state === raw));
-  return c.json({ items, counts: approvalCounts(all) });
+  const u = c.get("user");
+  const requestedBy = { name: u.name, login: u.email };
+  return c.json({ items: items.map((it) => ({ ...it, requestedBy })), counts: approvalCounts(all) });
 });
 
 approvalsRoutes.post("/me/approvals/bulk", async (c) => {
@@ -49,6 +51,7 @@ approvalsRoutes.post("/me/approvals/bulk", async (c) => {
         return typeof r?.payload_json === "string" && /"attach"\s*:\s*\{/.test(r.payload_json);
       },
       take: (id, outcome) => takeAwaitingApproval(db, id, u.id, outcome),
+      why: async (id) => whyNotWaiting(await db.prepare("SELECT user_id, outcome, expires_at FROM mcp_pending_actions WHERE id = ?").bind(id).first<Record<string, unknown>>(), u.id, Date.now()),
       run: (row) => runApprovedRow(callerOf(c), u.id, row),
       rejected: (id, summary) =>
         audit(c, { action: "ai_connector.write_rejected", entityType: "ai_connector", entityId: id, summary: `${u.name} rejected an AI change on the approval list (bulk): ${summary}`.slice(0, 500), meta: { via: "ai-connector", confirmationId: id, bulk: true } }),

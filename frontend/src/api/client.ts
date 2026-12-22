@@ -616,7 +616,7 @@ export const api = {
     await openLoadedTab(async () => {
       const html = await api.getHtml(path);
       return URL.createObjectURL(new Blob([html], { type: "text/html" }));
-    }, 60_000);
+    }, 60_000, null);
   },
 };
 

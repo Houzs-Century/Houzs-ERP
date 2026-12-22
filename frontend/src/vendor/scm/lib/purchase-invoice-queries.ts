@@ -80,6 +80,14 @@ export const usePurchaseInvoiceDetail = (id: string | null) => useQuery({
   queryFn: () => authedFetch<{ purchaseInvoice: any; items: any[]; customerDos?: Array<{ id: string; do_number: string }> }>(`/purchase-invoices/${id}`),
   enabled: Boolean(id), staleTime: 30_000, retry: retryUnlessClientError, retryDelay: 800,
 });
+/** Say it when the ledger does not have this invoice as it now stands; silent otherwise. */
+export async function tellPiLedgerGap(title: string, ledger: PiLedgerOutcome | undefined): Promise<void> {
+  const gap = piLedgerGap(ledger);
+  if (gap) await serviceNotify({ title, body: gap.charAt(0).toUpperCase() + gap.slice(1), tone: 'error' });
+}
+
+export const PI_SAVED_NOT_IN_LEDGER = 'Saved, but the ledger does not show it yet';
+
 export const usePostPurchaseInvoice = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -88,8 +96,7 @@ export const usePostPurchaseInvoice = () => {
     onSuccess: async (res, id) => {
       qc.invalidateQueries({ queryKey: ['purchase-invoices'] });
       qc.invalidateQueries({ queryKey: ['purchase-invoice-detail', id] });
-      const gap = piLedgerGap(res.ledger);
-      if (gap) await serviceNotify({ title: 'Invoice posted without its AP journal', body: gap.charAt(0).toUpperCase() + gap.slice(1), tone: 'error' });
+      await tellPiLedgerGap('Invoice posted without its AP journal', res.ledger);
     },
     onError: writeFailedAs('Purchase invoice not posted'),
   });
@@ -124,7 +131,7 @@ export const useUpdatePurchaseInvoiceHeader = () => {
     mutationFn: ({ id, ...body }: {
       id: string; supplierId?: string; supplierInvoiceRef?: string; invoiceDate?: string;
       dueDate?: string; currency?: string; notes?: string;
-    }) => authedFetch<{ purchaseInvoice: any }>(`/purchase-invoices/${id}`, {
+    }) => authedFetch<{ purchaseInvoice: any; ledger?: PiLedgerOutcome }>(`/purchase-invoices/${id}`, {
       method: 'PATCH', body: JSON.stringify(body),
     }),
     onSuccess: (_, vars) => {
@@ -138,7 +145,7 @@ export const useUpdatePurchaseInvoiceItem = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, itemId, ...body }: { id: string; itemId: string } & Record<string, unknown>) =>
-      authedFetch<{ ok: true }>(`/purchase-invoices/${id}/items/${itemId}`, {
+      authedFetch<{ ok: true; ledger?: PiLedgerOutcome }>(`/purchase-invoices/${id}/items/${itemId}`, {
         method: 'PATCH', body: JSON.stringify(body),
       }),
     onSuccess: (_, vars) => {
@@ -152,10 +159,11 @@ export const useDeletePurchaseInvoiceItem = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, itemId }: { id: string; itemId: string }) =>
-      authedFetch<void>(`/purchase-invoices/${id}/items/${itemId}`, { method: 'DELETE' }),
-    onSuccess: (_, vars) => {
+      authedFetch<{ ok: true; ledger?: PiLedgerOutcome } | undefined>(`/purchase-invoices/${id}/items/${itemId}`, { method: 'DELETE' }),
+    onSuccess: (res, vars) => {
       qc.invalidateQueries({ queryKey: ['purchase-invoice-detail', vars.id] });
       qc.invalidateQueries({ queryKey: ['purchase-invoices'] });
+      void tellPiLedgerGap(PI_SAVED_NOT_IN_LEDGER, res?.ledger);
     },
     onError: writeFailed,
   });
@@ -165,7 +173,7 @@ export const useAddPurchaseInvoiceItem = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: { id: string } & Record<string, unknown>) =>
-      authedFetch<{ item: unknown }>(`/purchase-invoices/${id}/items`, {
+      authedFetch<{ item: unknown; ledger?: PiLedgerOutcome }>(`/purchase-invoices/${id}/items`, {
         method: 'POST', body: JSON.stringify(body),
       }),
     onSuccess: (_, vars) => {

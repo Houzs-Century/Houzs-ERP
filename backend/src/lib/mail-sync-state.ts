@@ -1,0 +1,101 @@
+import type { Env } from "../types";
+import { usersOnDeskFor } from "../services/permissionHolders";
+import { postPersonalNotice } from "../services/personalNotice";
+
+export const MAIL_SYNC_STALE_MINUTES = 20;
+export const MAIL_SYNC_KNOWN_MAX = 500;
+const MAIL_MANAGE_PERM = "mail_center.manage";
+const SOURCE = "mail_sync";
+
+type StateRow = {
+  account: string;
+  last_success_at: string | null;
+  last_error: string | null;
+  alerted_at: string | null;
+};
+
+function accountKey(account: string): string {
+  return account.trim().toLowerCase().slice(0, 320);
+}
+
+/** When the given mailbox account last finished a pull, or null if it never has. */
+export async function readMailSyncState(
+  db: D1Database,
+  account: string,
+): Promise<{ lastSuccessAt: string | null }> {
+  // company-scope: sync state is per Google account, not per company; the caller is the secret-guarded sync job, not a session.
+  const row = await db
+    .prepare(`SELECT last_success_at FROM mail_sync_state WHERE account = ? LIMIT 1`)
+    .bind(accountKey(account))
+    .first<{ last_success_at: string | null }>();
+  return { lastSuccessAt: row?.last_success_at ?? null };
+}
+
+/** Records one account's pull result. A success clears the stored error. */
+export async function reportMailSync(
+  db: D1Database,
+  report: { account: string; ok: boolean; error: string | null },
+  now: Date,
+): Promise<void> {
+  const key = accountKey(report.account);
+  if (!key) return;
+  const iso = now.toISOString();
+  const error = report.ok ? null : (report.error ?? "unknown error").slice(0, 300);
+  // company-scope: sync state is per Google account, not per company; the caller is the secret-guarded sync job, not a session.
+  await db
+    .prepare(
+      `INSERT INTO mail_sync_state (account, last_attempt_at, last_success_at, last_error, created_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (account) DO UPDATE SET
+         last_attempt_at = excluded.last_attempt_at,
+         last_success_at = COALESCE(excluded.last_success_at, mail_sync_state.last_success_at),
+         last_error = excluded.last_error`,
+    )
+    .bind(key, iso, report.ok ? iso : null, error, iso)
+    .run();
+}
+
+/** Accounts with no finished pull for MAIL_SYNC_STALE_MINUTES that nobody has been told about yet. */
+export function staleMailAccounts(rows: StateRow[], now: Date): StateRow[] {
+  const cutoff = now.getTime() - MAIL_SYNC_STALE_MINUTES * 60_000;
+  return rows.filter((r) => {
+    const last = Date.parse(r.last_success_at ?? "");
+    if (!Number.isFinite(last) || last >= cutoff) return false;
+    const alerted = Date.parse(r.alerted_at ?? "");
+    return !Number.isFinite(alerted) || alerted < last;
+  });
+}
+
+/** Tells the Mail Center admins, once per outage, that a mailbox has stopped syncing. Never throws. */
+export async function alertStaleMailSync(env: Env, now: Date): Promise<{ alerted: number }> {
+  try {
+    // company-scope: sync state is per Google account, not per company; this runs from the worker cron.
+    const res = await env.DB.prepare(
+      `SELECT account, last_success_at, last_error, alerted_at FROM mail_sync_state`,
+    ).all<StateRow>();
+    const stale = staleMailAccounts(res.results, now);
+    if (stale.length === 0) return { alerted: 0 };
+    const { userIds } = await usersOnDeskFor(env, MAIL_MANAGE_PERM, { companyId: null });
+    for (const row of stale) {
+      const minutes = Math.round((now.getTime() - Date.parse(row.last_success_at ?? "")) / 60_000);
+      await postPersonalNotice(env, {
+        userIds,
+        category: "WARNING",
+        title: `Mail sync stopped for ${row.account}`,
+        body:
+          `No new mail has been pulled from ${row.account} for ${minutes} minutes. ` +
+          (row.last_error ? `Last error: ${row.last_error}. ` : "No failure was reported, so the sync job itself may not be running. ") +
+          `Mail sent to this mailbox is not reaching the Mail Center until it recovers; nothing is lost, it is pulled when the sync works again.`,
+        source: SOURCE,
+      });
+      // company-scope: sync state is per Google account, not per company; this runs from the worker cron.
+      await env.DB.prepare(`UPDATE mail_sync_state SET alerted_at = ? WHERE account = ?`)
+        .bind(now.toISOString(), row.account)
+        .run();
+    }
+    return { alerted: stale.length };
+  } catch (err) {
+    console.error("[mail-sync-state] stale check failed:", err instanceof Error ? err.message : err);
+    return { alerted: 0 };
+  }
+}

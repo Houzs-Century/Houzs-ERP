@@ -48,7 +48,6 @@ import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
 import { SO_LINK_DEAD_SQL } from '../lib/release-so-po-allocations';
-import { HARD_BOUND_COMPANY_ID } from '../lib/binding-mode';
 import { effectiveSoDelivery } from '../shared';
 import { parseProvenanceNote } from './document-flow';
 import { mrpReverseCoverage } from './mrp';
@@ -154,6 +153,18 @@ export function buildStoredOrigins(
     }))));
   }
   return out;
+}
+
+/**
+ * Which SO docs a PO is a candidate for. The stored line link (so_item_id) is
+ * the truth; the header note is free text from a transfer, so it counts only
+ * when no line of the PO links to an SO.
+ */
+export function candidateDocsForPo(
+  lineDocs: ReadonlySet<string>,
+  headerDocs: readonly string[],
+): Set<string> {
+  return lineDocs.size > 0 ? new Set(lineDocs) : new Set(headerDocs);
 }
 
 export function effectiveStoredLinks(
@@ -274,16 +285,16 @@ export function mergeAssignments(
 
 /** PURE (owner 2026-12-02): marks each Assigned SO holding or awaiting this
    PO's goods as a hard binding ('po': the PO was raised for that order) or a
-   soft binding ('stock': the order holds the batch from pooled stock). Company
-   1 tells them apart by the PO's own link (provenance); 2990 pools, so every
-   reserved holder is 'stock'. Shipped history and MRP projections carry none. */
+   soft binding ('stock': the order holds the batch from pooled stock). Both
+   companies tell them apart by the PO's own link (provenance), owner
+   2026-12-18 ("两个系统都统一"). Shipped history and MRP projections carry none. */
 export function markBindingKinds(origins: SkuOrigin[], companyId: number | null): SkuOrigin[] {
   for (const o of origins) {
     const raisedFor = new Set((o.provenance ?? []).map((p) => p.soDocNo));
     for (const a of o.assignments) {
       if (a.source === 'reserved') {
-        a.bindingKind = companyId === HARD_BOUND_COMPANY_ID && raisedFor.has(a.soDocNo) ? 'po' : 'stock';
-      } else if (a.source === 'linked' && companyId === HARD_BOUND_COMPANY_ID) {
+        a.bindingKind = companyId != null && raisedFor.has(a.soDocNo) ? 'po' : 'stock';
+      } else if (a.source === 'linked' && companyId != null) {
         a.bindingKind = 'po';
       }
     }
@@ -475,18 +486,21 @@ export async function resolvePoSoCoveragePerSkuForPos(
       if (r.doc_no) soItemDoc.set(r.id, r.doc_no);
     }
   }
-  const candidateDocsByPo = new Map<string, Set<string>>();
-  const allCandidateDocs = new Set<string>();
-  for (const id of validIds) candidateDocsByPo.set(id, new Set<string>());
+  const lineDocsByPo = new Map<string, Set<string>>();
+  for (const id of validIds) lineDocsByPo.set(id, new Set<string>());
   for (const [soItemId, pos] of soItemToPos.entries()) {
     const doc = soItemDoc.get(soItemId);
     if (!doc) continue;
-    for (const poId of pos) { candidateDocsByPo.get(poId)!.add(doc); allCandidateDocs.add(doc); }
+    for (const poId of pos) lineDocsByPo.get(poId)!.add(doc);
   }
+  const candidateDocsByPo = new Map<string, Set<string>>();
+  const allCandidateDocs = new Set<string>();
   for (const id of validIds) {
-    for (const tok of parseProvenanceNote(notesById.get(id) ?? null)) {
-      candidateDocsByPo.get(id)!.add(tok); allCandidateDocs.add(tok);
-    }
+    const docs = candidateDocsForPo(
+      lineDocsByPo.get(id)!, parseProvenanceNote(notesById.get(id) ?? null),
+    );
+    candidateDocsByPo.set(id, docs);
+    for (const doc of docs) allCandidateDocs.add(doc);
   }
   const ddByDoc = new Map<string, string | null>();
   const validDocs = new Set<string>();

@@ -116,7 +116,7 @@ const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
  *  session rows outright. */
 export const REMEMBER_TTL_SECONDS = 60 * 60 * 24 * 365;
 
-export const AUTHZ_ENVELOPE_VERSION = 10;
+export const AUTHZ_ENVELOPE_VERSION = 11;
 
 export type SessionOrigin = "pos" | "field" | "password_change";
 export const SESSION_ORIGIN_POS: SessionOrigin = "pos";
@@ -145,6 +145,7 @@ export interface AuthUser {
   page_access: Record<string, AccessLevel>;
   position_capabilities?: string[];
   scm_l2_configured: boolean;
+  scm_finance_configured: boolean;
   authz_fingerprint?: string;
   session_origin?: string | null;
   joined_at?: string | null;
@@ -464,6 +465,7 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
     position_capabilities: positionCapabilities,
     position_policy: policyRow,
     scm_l2_configured: scmL2Configured,
+    scm_finance_configured: memberAccess.scmFinanceConfigured,
     session_origin: row.origin ?? null,
     joined_at: row.joined_at ?? null,
     last_login_at: row.last_login_at ?? null,

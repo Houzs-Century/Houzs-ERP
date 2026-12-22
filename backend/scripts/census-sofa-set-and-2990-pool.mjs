@@ -286,7 +286,7 @@ try {
           poQty: Math.max(0, (poQtyBy.get(s.id) ?? 0) - (deliveredBy.get(s.id) ?? 0)),
         })),
       })),
-      lots: c1SellingLots, freeCap, poBatches: new Set(c1PoNumbers.map((r) => r.po_number)),
+      lots: c1SellingLots, freeCap, poBatches: new Set(c1PoNumbers.map((r) => r.po_number)), freeNeedsDs: true,
     });
     for (const [, g] of orderedSets) {
       if (g[0].gated || !g[0].sellingOk) { for (const s of g) newSofa.set(s.id, 0); continue; }

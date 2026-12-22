@@ -1,6 +1,6 @@
 
 import { describe, expect, test } from 'vitest';
-import { lineItemGroup, attributesTheGroupWillIgnore, resolveItemGroups } from './sku-category';
+import { lineItemGroup, attributesTheGroupWillIgnore, fillBlankItemGroups, resolveItemGroups, skuCategoryResolver } from './sku-category';
 import { parsePgrestInList } from './pgrest-in-list';
 
 const SOFA = { fabricCode: 'PC151-12', seatHeight: '30', legHeight: 'Default' };
@@ -104,6 +104,32 @@ describe('resolveItemGroups — one value, before any reader', () => {
   test('a failed catalogue read leaves every line exactly as it arrived', async () => {
     const out = await resolveItemGroups(fakeSb(null), [{ itemCode: 'BF-KING-01', itemGroup: 'others' }], 1);
     expect(out[0]!.itemGroup).toBe('others');
+  });
+});
+
+describe('fillBlankItemGroups — a stored row with no group', () => {
+  const catalogue = [{ code: 'BF-KING-01', category: 'BEDFRAME' }];
+
+  test('a blank takes the product\'s group, a group it has is kept, an unknown product stays blank', async () => {
+    const rows: Array<Record<string, unknown>> = [
+      { material_kind: 'mfg_product', item_code: 'BF-KING-01', item_group: null },
+      { material_kind: null, item_code: 'BF-KING-01', item_group: '  ' },
+      { material_kind: 'mfg_product', item_code: 'BF-KING-01', item_group: 'sofa' },
+      { material_kind: 'mfg_product', item_code: 'RAW-FOAM', item_group: '' },
+    ];
+    await fillBlankItemGroups(fakeSb(catalogue), rows, 1);
+    expect(rows.map((r) => r.item_group)).toEqual(['bedframe', 'bedframe', 'sofa', null]);
+  });
+
+  test('no blank row, no catalogue read', async () => {
+    const closed = { from: () => { throw new Error('read'); } };
+    await fillBlankItemGroups(closed, [{ item_code: 'BF-KING-01', item_group: 'sofa' }], 1);
+  });
+
+  test('asking about a product without saying what kind it is does not compile', () => {
+    // @ts-expect-error docs/bugs/0514 a line with no materialKind is skipped, so its group comes back blank with no error
+    const ask = () => skuCategoryResolver(fakeSb(catalogue), [{ itemCode: 'BF-KING-01' }], 1);
+    expect(ask).toBeTypeOf('function');
   });
 });
 

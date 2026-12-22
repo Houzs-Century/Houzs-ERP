@@ -1,6 +1,11 @@
 {
   "reviewed": [
     {
+      "check": "D2",
+      "key": "BRANDING,DOC_NO,ID,ITEM_CODE,ITEM_GROUP,QTY,STOCK_STATUS,WAREHOUSE_ID ~ DOC_NO,ID,ITEM_CODE,ITEM_GROUP,QTY,STOCK_STATUS",
+      "why": "DIFFERENT QUESTIONS: delivery-board-sql.ts ITEM_LIST is the SO line columns the board shows; ITEM_COUNT_LIST is the subset counts_only reads (warehouse and branding are display only). Not a business rule, two column projections of one table."
+    },
+    {
       "check": "D1",
       "key": "BEDFRAME,DINING,MATTRESS,SOFA|backend/src/scm/lib/dead-stock-tags.ts frontend/src/pages/scm-v2/ds/AutoAssignDsDialog.tsx",
       "why": "ONE ANSWER, ONE PREVIEW: dead-stock-tags.ts PER_PIECE_DS_CATEGORIES decides which categories get a DS number per piece (owner 2026-12-16, bulk option A) when the numbers are minted; AutoAssignDsDialog only previews how many numbers a click will give. A divergence mis-states a preview count, never mints a wrong number."
@@ -69,6 +74,16 @@
       "check": "D1",
       "key": "KELANTAN,LABUAN,PERLIS,SABAH,SARAWAK,SINGAPORE,TERENGGANU,TRENGGANU|backend/src/scm/shared/so-transport-fee.ts frontend/src/vendor/shared/so-transport-fee.ts",
       "why": "The same shared file on both sides: the server refuses an order with no transport fee and the New SO forms show the Transport fee box from it. Pinned byte-identical by frontend/src/vendor/shared/so-transport-fee.canonical.test.ts."
+    },
+    {
+      "check": "D1",
+      "key": "0,1,2,3,4,NONE|backend/src/scm/shared/forecast-auto.ts frontend/src/vendor/shared/forecast-auto.ts",
+      "why": "The same shared file on both sides: the worked-out Forecast P&L (owner 2026-12-18) spreads orders by months to delivery on the server and again on the page as Finance types. Pinned byte-identical by frontend/src/vendor/shared/forecast-auto.canonical.test.ts; the books read imports LAG_KEYS from it."
+    },
+    {
+      "check": "D1",
+      "key": "DEPOSITBP,NEWORDERSSEN,UNDATEDBP|backend/src/scm/shared/forecast-auto.ts frontend/src/vendor/shared/forecast-auto.ts",
+      "why": "The same shared file on both sides: the drivers Finance may type over in the worked-out Forecast P&L, refused by the PUT and offered by the page from one module. Pinned byte-identical by frontend/src/vendor/shared/forecast-auto.canonical.test.ts."
     },
     {
       "check": "D2",
@@ -1582,7 +1597,7 @@
     },
     {
       "check": "D1",
-      "key": "ADDRESS,AMENDED_DELIVERY_DATE,AMEND_DATE_FROM_CUSTOMER,AMEND_REASON,AMEND_REASON_FROM_CUSTOMER,ARRIVAL_AT,ARRIVES_EM_WAREHOUSE_DATE,BALANCE_SEN,BRANDING,BS_DELIVERY_DATE,BS_REMARKS,COMPANY_CODE,CONSIGNMENT_NO,CTN,CUSTOMER_DELIVERY_DATE,CUSTOMER_DELIVER_BY_DATE,DEBTOR_NAME,DELIVERED_AT,DELIVERY_MESSAGE_STATUS,DELIVERY_SUBSTATUS,DEPARTURE_AT,DISPOSAL_REQUEST,DO,DO_DATE,DP_REMARK,DRIVER,DRIVER_2,DRIVER_CONTACT,DRIVER_IC,EM_DELIVERY_STATUS,ESB_REMARKS,ETA_ARRIVING_PORT,ETD_PORT_KLANG,HELPER_1,HELPER_2,HOUSE_TYPE,LORRY,PHONE,POD,POSTCODE,PO_NOS,PROCESSING_DATE,REGION,REPLACEMENT_DISPOSAL,ROW_TYPE,SALESPERSON,SO_DATE,SO_DOC_NO,SO_REF,STOCK_REMARK,SUGGESTED_DELIVERY_DATE,SUGGESTED_REASON,TIME_CONFIRMED,TIME_RANGE,TOTAL_AMOUNT,TRIP_NO,VENUE,VESSEL_VOYAGE,WAREHOUSE,WA_MESSAGE|frontend/src/vendor/scm/components/DeliveryPlanningBoard.tsx frontend/src/vendor/scm/lib/deliveryPlanningLayouts.ts",
+      "key": "ADDRESS,AMENDED_DELIVERY_DATE,AMEND_DATE_FROM_CUSTOMER,AMEND_REASON,AMEND_REASON_FROM_CUSTOMER,ARRIVAL_AT,ARRIVES_EM_WAREHOUSE_DATE,BALANCE_SEN,BRANDING,BS_DELIVERY_DATE,BS_REMARKS,COMPANY_CODE,CONSIGNMENT_NO,CTN,CUSTOMER_DELIVERY_DATE,CUSTOMER_DELIVER_BY_DATE,DEBTOR_NAME,DELIVERED_AT,DELIVERY_MESSAGE_STATUS,DELIVERY_SUBSTATUS,DEPARTURE_AT,DISPOSAL_REQUEST,DO,DO_DATE,DP_REMARK,DRIVER,DRIVER_2,DRIVER_CONTACT,DRIVER_IC,EM_DELIVERY_STATUS,ESB_REMARKS,ETA_ARRIVING_PORT,ETD_PORT_KLANG,HELPER_1,HELPER_2,HOUSE_TYPE,LORRY,PHONE,POD,POSTCODE,PO_NOS,PROCESSING_DATE,REGION,REPLACEMENT_DISPOSAL,ROW_TYPE,SALESPERSON,SO_DATE,SO_DOC_NO,SO_NOTE,SO_REF,STOCK_REMARK,SUGGESTED_DELIVERY_DATE,SUGGESTED_REASON,TIME_CONFIRMED,TIME_RANGE,TOTAL_AMOUNT,TRIP_NO,VENUE,VESSEL_VOYAGE,WAREHOUSE,WA_MESSAGE|frontend/src/vendor/scm/components/DeliveryPlanningBoard.tsx frontend/src/vendor/scm/lib/deliveryPlanningLayouts.ts",
       "why": "DP_DEFAULT_ORDER (the board's pristine column order) and the layout presets (BASE_ORDER + EM_ORDER in deliveryPlanningLayouts.ts) list the SAME Delivery Planning column set in different orders on purpose; deliveryPlanningLayouts.test.ts asserts the presets cover exactly the board's columns, so the two cannot drift."
     },
     {

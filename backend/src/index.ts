@@ -68,7 +68,7 @@ import { hrShifts } from "./routes/hr-shifts";
 import { runNightlyTripSync } from "./routes/lib/hr-trip-sync";
 import { runHrisAttendancePush } from "./routes/lib/hr-hris-push";
 import { attendance } from "./routes/attendance";
-import { runAutoClockOut } from "./routes/lib/hr-labor-store";
+import { runForgottenPunchSweep } from "./routes/lib/hr-labor-store";
 import { posDevice } from "./routes/pos-device";
 import projectsOutstanding from "./routes/projectsOutstanding";
 import projectsDefectList from "./routes/projectsDefectList";
@@ -105,9 +105,12 @@ import portal from "./routes/portal";
 import supplierPortal from "./routes/supplierPortal";
 import threeplPortal from "./routes/threeplPortal";
 import mailCenter from "./routes/mail-center";
+import mailUnassigned from "./routes/mail-unassigned";
+import mailAliases from "./routes/mail-aliases";
 import mailInbound from "./routes/mail-inbound";
 import mailAcks from "./routes/mail-acks";
 import mailAccessLog from "./routes/mail-access-log";
+import mailDeptSummary from "./routes/mail-dept-summary";
 import mailReplyGuard from "./routes/mail-reply-guard";
 import mailPersonal from "./routes/mail-personal";
 import mailSenders from "./routes/mail-senders";
@@ -133,6 +136,8 @@ import { deliveryDateSweep } from "./scm/lib/autocount-delivery-date-sweep";
 import { refreshAllMrpSnapshots } from "./scm/lib/mrp-snapshot";
 import { planningRefreshDue } from "./scm/lib/cron-cadence";
 import { deliverDueShippedOrders } from "./scm/lib/deliver-due-shipped";
+import { sweepDeliveredInvoices } from "./scm/lib/auto-final-invoice";
+import { runTfDueReminders } from "./scm/lib/tf-due-reminder";
 import { sweepDeliveryInvoices } from "./scm/lib/delivery-invoice-run";
 import { sweepReturnCredits } from "./scm/lib/return-auto-credit";
 import { refreshProcurementOverviewSnapshots } from "./scm/routes/procurement-overview";
@@ -166,6 +171,7 @@ import { DELIVERY_REFRESH_LIMIT, refreshOutboundDelivery } from "./lib/mail-deli
 import { pollVelocity } from "./scm/lib/velocity-poll";
 import { pollItrack } from "./scm/lib/itrack-poll";
 import { triggerMailSync } from "./lib/mail-sync-trigger";
+import { alertStaleMailSync } from "./lib/mail-sync-state";
 import { runMailAckEscalation } from "./lib/mail-acks";
 import { runClientErrorDigest } from "./services/clientErrors";
 import { runSlaEscalation } from "./services/assrEscalation";
@@ -464,10 +470,13 @@ app.route("/api/branding", branding);
 app.route("/api/inbox", inbox);
 app.route("/api/mail-center", mailAcks);
 app.route("/api/mail-center", mailAccessLog);
+app.route("/api/mail-center", mailDeptSummary);
 app.route("/api/mail-center", mailReplyGuard);
 app.route("/api/mail-center", mailPersonal);
 app.route("/api/mail-center", mailClaim);
 app.route("/api/mail-center", mailSenders);
+app.route("/api/mail-center", mailUnassigned);
+app.route("/api/mail-center", mailAliases);
 app.route("/api/mail-center", mailCenter);
 app.route("/api/announcements", announcements);
 app.route("/api/announcements", announcementReceipts);
@@ -604,6 +613,11 @@ export default {
         track("mail-sync-trigger", () => triggerMailSync(env))
           .then((r) => { if ("ok" in r && !r.ok) console.error(`[cron mail-sync-trigger] github ${r.status}`); })
           .catch((e) => console.error("[cron mail-sync-trigger]", e instanceof Error ? e.message : e))
+      );
+      ctx.waitUntil(
+        track("mail-sync-stale", () => alertStaleMailSync(env, new Date(event.scheduledTime)))
+          .then((r) => { if (r.alerted > 0) console.log(`[cron mail-sync-stale] flagged ${r.alerted} mailbox account(s)`); })
+          .catch((e) => console.error("[cron mail-sync-stale]", e instanceof Error ? e.message : e))
       );
       if (!isAutoCountSyncDisabled(env)) {
         ctx.waitUntil(
@@ -746,9 +760,9 @@ export default {
       );
       ctx.waitUntil(purgeOldQuestions(env.DB, QUESTION_RETENTION_DAYS, event.scheduledTime));
       ctx.waitUntil(
-        track("hr-auto-clockout", () => runAutoClockOut(env))
+        track("hr-auto-clockout", () => runForgottenPunchSweep(env))
           .then((r) => {
-            if (r.closed) console.log(`[cron hr-auto-clockout] closed=${r.closed}`);
+            if (r.flagged) console.log(`[cron hr-auto-clockout] flagged=${r.flagged}`);
           })
           .catch((e) => console.error("[cron hr-auto-clockout]", e))
       );
@@ -924,26 +938,6 @@ export default {
           .then((r) => console.log(r ? `[cron ai-usage-hub] sent ${r.days} day(s), ${r.rows} row(s)` : "[cron ai-usage-hub] not set up"))
           .catch((e) => console.error("[cron ai-usage-hub]", e))
       );
-      // Local "actually delivered" sweep (owner 2026-10-27): so-delivery-sync
-      // only SHIPS now; a SHIPPED local order whose DO date has passed and that
-      // has a driver is delivered here. East Malaysia / Singapore are left out —
-      // their delivered signal is the HC Delivery sheet, synced separately.
-      ctx.waitUntil(
-        track("deliver-due", () => deliverDueShippedOrders(getSupabaseService(env), todayMyt(), null))
-          .then((r) => console.log(`[cron deliver-due] scanned=${r.scanned} delivered=${r.delivered} skipped=${r.skipped}`))
-          .catch((e) => console.error("[cron deliver-due]", e))
-      );
-      // Delivery-to-invoice catch-up (owner 2026-12-08), then the credit notes
-      // of returns saved 3 days ago (owner 2026-12-09): only companies whose
-      // flow runs; a no-op for every other.
-      ctx.waitUntil((async () => {
-        await track("delivery-invoice", () => sweepDeliveryInvoices(getSupabaseService(env), todayMyt()))
-          .then((r) => console.log(`[cron delivery-invoice] companies=${r.companies} orders=${r.orders} invoiced=${r.invoiced.length} failed=${r.failed}`))
-          .catch((e) => console.error("[cron delivery-invoice]", e));
-        await track("return-credit", () => sweepReturnCredits(getSupabaseService(env), todayMyt()))
-          .then((r) => console.log(`[cron return-credit] companies=${r.companies} returns=${r.returns} credited=${r.credited.length} failed=${r.failed}`))
-          .catch((e) => console.error("[cron return-credit]", e));
-      })());
       if (!isAutoCountSyncDisabled(env)) {
         ctx.waitUntil(
           track("do-mirror", () => runDoMirrorSync(env, "SCHEDULED"))
@@ -965,6 +959,20 @@ export default {
             .catch((e) => console.error("[cron ac-snapshot]", e))
         );
       }
+      // Trade finance repayments due today or overdue (owner 2026-12-17: 日期到的时候会跳提醒，
+      // 要去做 PV): one bell note per company to whoever makes payment vouchers.
+      ctx.waitUntil(
+        track("tf-due-reminders", async () => {
+          const sb = getSupabaseService(env);
+          const { data, error } = await sb.schema("public").from("companies").select("id");
+          if (error) throw new Error(`companies: ${error.message}`);
+          const ids = (data as Array<{ id: number }>).map((r) => Number(r.id));
+          const outcomes = await runTfDueReminders(env, sb, ids, todayMyt());
+          console.log(`[cron tf-due-reminders] ${outcomes.map((o) => `company ${o.companyId}: ${o.due} due, ${o.recipients} told`).join("; ") || "no company"}`);
+          const failed = outcomes.filter((o) => o.error !== null);
+          if (failed.length > 0) throw new Error(failed.map((o) => `company ${o.companyId}: ${o.error}`).join("; "));
+        }).catch((e) => console.error("[cron tf-due-reminders]", e)),
+      );
       ctx.waitUntil(
         track("assr-digest", () => runAssrDailyDigest(env))
           .then((r) => console.log(`[cron assr-digest] sent=${r.recipients} cases=${r.cases}`))
@@ -1053,6 +1061,27 @@ export default {
           }).catch((e) => console.error("[scan-so weekly distill]", e)),
         );
       }
+    } else if (event.cron === "10 2 * * *") {
+      /* 10:10 MYT, apart from the 10:00 batch, whose run was cut off part-way on each of the 14 days before (owner 2026-12-21).
+         One after another: an order is delivered before the catch-ups look for its invoice. No new order is started after
+         10 minutes, because a cron run is cut at 15, and no more than 60 are taken, 45 of them by the first step, because
+         each is about 140 database calls and a run is allowed 10,000. */
+      const stopAt = Date.now() + 10 * 60_000;
+      ctx.waitUntil((async () => {
+        const sb = getSupabaseService(env);
+        const taken = await track("deliver-due", () => deliverDueShippedOrders(sb, todayMyt(), null, { stopAt, orders: 45 }))
+          .then((r) => { console.log(`[cron deliver-due] scanned=${r.scanned} delivered=${r.delivered} skipped=${r.skipped}`); return r.delivered; })
+          .catch((e) => { console.error("[cron deliver-due]", e); return 45; });
+        await track("final-invoice", () => sweepDeliveredInvoices(sb, todayMyt(), { stopAt, orders: 60 - taken }))
+          .then((r) => console.log(`[cron final-invoice] companies=${r.companies} waiting=${r.waiting} invoiced=${r.invoiced.length} failed=${r.failed}`))
+          .catch((e) => console.error("[cron final-invoice]", e));
+        await track("delivery-invoice", () => sweepDeliveryInvoices(sb, todayMyt()))
+          .then((r) => console.log(`[cron delivery-invoice] companies=${r.companies} orders=${r.orders} invoiced=${r.invoiced.length} failed=${r.failed}`))
+          .catch((e) => console.error("[cron delivery-invoice]", e));
+        await track("return-credit", () => sweepReturnCredits(sb, todayMyt()))
+          .then((r) => console.log(`[cron return-credit] companies=${r.companies} returns=${r.returns} credited=${r.credited.length} failed=${r.failed}`))
+          .catch((e) => console.error("[cron return-credit]", e));
+      })());
     } else if (event.cron === "5 16 * * *") {
       // 16:05 UTC = 00:05 MYT — the month-end stock close (GL redesign item 4).
       // On the 1st this POSTS last month's closing-stock pair the night the

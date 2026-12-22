@@ -257,6 +257,14 @@ describe('createDraftPisFromGrnItemsCore — creates a DRAFT, never books AP', (
     expect(t.grn_items.find((r) => r.id === 'gi-c')!.invoiced_qty).toBe(0);
   });
 
+  test('a receipt line with no product group is billed under its product\'s own, in the same company', async () => {
+    const t = tables();
+    t.mfg_products = [{ code: 'M1', category: 'SOFA', company_id: CO_B }, { code: 'M1', category: 'MATTRESS', company_id: CO_A }];
+    const res = await runCore(t, CO_A, { picks: [{ grnItemId: 'gi-a', qty: 1 }] });
+    expect(res.ok).toBe(true);
+    expect(t.purchase_invoice_items.map((r) => r.item_group)).toEqual(['mattress']);
+  });
+
   test('refuses over-invoice with 409 qty_exceeds_remaining, writing nothing', async () => {
     const t = tables();
     const res = await runCore(t, CO_A, { picks: [{ grnItemId: 'gi-a', qty: 9 }] }); // remaining is 5

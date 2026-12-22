@@ -22,6 +22,7 @@
 .headSub { display: block; font-size: 11px; font-weight: 500; color: var(--fin-muted); }
 .headGroup { text-align: center; border-bottom: 1px solid var(--fin-rule); font-size: 12px; }
 .headTotal { background: var(--hz-dk-surface-2, #eceee9); }
+.headTools { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 10.5px; font-weight: 500; color: var(--fin-muted); }
 .dropBefore { box-shadow: inset 3px 0 0 var(--fin-petrol); }
 .sortMark { margin-left: 4px; font-size: 10px; color: var(--fin-petrol); }
 .handle { position: absolute; top: 0; bottom: 0; right: -4px; width: 9px; z-index: 3; cursor: col-resize; touch-action: none; }
@@ -49,6 +50,25 @@
 /* A figure that opens its lines shows its dotted line under the mouse only (owner 2026-11-27). */
 .figure { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: none; text-underline-offset: 3px; }
 .figure:hover, .figure:focus-visible, .figure[aria-pressed='true'] { color: var(--fin-petrol); text-decoration: underline dotted var(--fin-petrol); }
+
+/* A figure to type in (the Forecast P&L): its boxes, their figures under the plain ones'; its "where it comes from" under the
+   mouse or beside the box in hand, which names its month — the headings are out of sight down the table. */
+.table td.typeCell { position: relative; padding: 0 3px; overflow: visible; }
+.boxes { display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
+.typed .pct { width: 52px; }
+.source {
+  flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-right: auto; padding: 0; border: 0; border-radius: 4px; background: none;
+  color: var(--fin-petrol); cursor: pointer; opacity: 0;
+}
+.typeCell:hover .source, .typeCell:focus-within .source, .source[aria-pressed='true'] { opacity: 1; }
+.source:hover { background: var(--fin-rule); }
+@media (hover: none) { .source { opacity: 0.6; } }
+.typeCell:focus-within::after {
+  content: attr(data-column); position: absolute; top: -7px; left: 20px; padding: 0 4px; border-radius: 3px; background: var(--fin-petrol);
+  color: #ffffff; font: 600 10px/13px 'IBM Plex Sans', system-ui, sans-serif; pointer-events: none;
+}
+.lookAverage { color: var(--fin-detail); }
+.lookTyped { font-weight: 700; color: var(--fin-petrol-ink); }
 
 .name { text-align: left; padding-left: 16px; }
 .nameInner { display: flex; align-items: center; gap: 6px; min-width: 0; }

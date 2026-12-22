@@ -28,7 +28,7 @@ import { activeOptions, maintPickerValues } from '@2990s/shared';
 import {
   AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, amendLinesText, mayAmend, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, REQUEST_TYPE_LABEL, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
   mayClose, mayRaisePco, needsModel, pcoNewFromRequestPath, poNewFromRequestPath, productText, requesterMayChange, specText, totalQty,
-  fetchProductRequestFileBlobUrl, useApproveProductRequest, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
+  fetchProductRequestFileBlobUrl, useApproveProductRequest, useBulkApproveProductRequests, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
   useProductRequest, useProductRequestFiles, useProductRequestSupplierOptions, useProductRequests, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
   type ProductRequest, type ProductRequestApplication, type ProductRequestInput, type ProductRequestLine, type ProductRequestLineInput, type ProductRequestType,
 } from '../../vendor/scm/lib/product-request-queries';
@@ -105,6 +105,9 @@ export const ProductRequests = () => {
   const [buildFor, setBuildFor] = useState<{ request: ProductRequest; line: ProductRequestLine; existing: boolean } | null>(null);
   const withdraw = useWithdrawProductRequest();
   const approve = useApproveProductRequest();
+  const bulkApprove = useBulkApproveProductRequests();
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const pickedRows = useMemo(() => visible.filter((r) => picked.has(r.id) && awaitsPurchaser(r)), [visible, picked]);
   const reject = useRejectProductRequest();
   const close = useCloseProductRequest();
 
@@ -149,6 +152,38 @@ export const ProductRequests = () => {
     if (!ok) return;
     approve.mutate({ id: r.id }, { onSuccess: (res) => { if (res.needsModel) void notify({ title: 'Approved', body: `Build the Model and SKU on ${res.pendingModels} line${res.pendingModels === 1 ? '' : 's'} next — each line has a button for it.` }); } });
   };
+  const onBulkApprove = async () => {
+    const list = pickedRows;
+    if (!list.length) return;
+    const pcs = list.reduce((a, r) => a + totalQty(r), 0);
+    const pending = list.reduce((a, r) => a + linesNeedingModel(r).length, 0);
+    const ok = await askConfirm({
+      title: `Approve ${list.length} request${list.length === 1 ? '' : 's'}?`,
+      body: `${list.map((r) => r.request_no).join(', ')} — ${pcs} pcs in all.`
+        + (pending > 0 ? ` ${pending} line${pending === 1 ? '' : 's'} ask${pending === 1 ? 's' : ''} for a Model the catalogue does not have yet — build the Model and SKU on each after approving.` : ''),
+      confirmLabel: `Approve ${list.length}`,
+    });
+    if (!ok) return;
+    const res = await bulkApprove.mutateAsync(list);
+    setPicked(new Set(res.failed.length ? list.filter((r) => res.failed.some((f) => f.requestNo === r.request_no)).map((r) => r.id) : []));
+    const parts = [`${res.approved.length} of ${list.length} approved.`];
+    if (res.pendingModels > 0) parts.push(`Build the Model and SKU on ${res.pendingModels} line${res.pendingModels === 1 ? '' : 's'} next — each line has a button for it.`);
+    if (res.failed.length) parts.push(`Not approved: ${res.failed.map((f) => `${f.requestNo} (${f.message})`).join('; ')} — they stay ticked.`);
+    void notify({ title: res.failed.length ? 'Some requests were not approved' : 'Approved', body: parts.join(' ') });
+  };
+  const onBulkReject = async () => {
+    const list = pickedRows;
+    if (!list.length) return;
+    const note = await askPrompt({
+      title: `Reject ${list.length} request${list.length === 1 ? '' : 's'}?`,
+      body: `${list.map((r) => r.request_no).join(', ')}. Each requester reads the same reason, fixes the request and can send it again.`,
+      confirmLabel: `Reject ${list.length}`,
+      input: { label: 'Why they are rejected', placeholder: 'e.g. these lines already come in this fabric — pick that SKU', required: true },
+    });
+    if (!note) return;
+    for (const r of list) reject.mutate({ id: r.id, note });
+    setPicked(new Set());
+  };
   const onReject = async (r: ProductRequest) => {
     const note = await askPrompt({
       title: `Reject ${r.request_no}?`,
@@ -185,6 +220,16 @@ export const ProductRequests = () => {
             </label>
           )}
           <span style={{ flex: 1 }} />
+          {approver && pickedRows.length > 0 && (
+            <Button variant="primary" size="sm" onClick={() => void onBulkApprove()} disabled={bulkApprove.isPending}>
+              {bulkApprove.isPending ? 'Approving…' : `Approve ${pickedRows.length} selected`}
+            </Button>
+          )}
+          {approver && pickedRows.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => void onBulkReject()} disabled={reject.isPending}>
+              {`Reject ${pickedRows.length} selected`}
+            </Button>
+          )}
           {mayRequest && (
             <Button variant="primary" size="sm" onClick={() => setForm({ mode: 'new' })}>
               <Plus size={16} strokeWidth={1.75} /> New request
@@ -201,6 +246,13 @@ export const ProductRequests = () => {
             error={listQ.isError ? `The requests could not be loaded — ${listQ.error instanceof Error ? listQ.error.message : 'something went wrong.'}` : null}
             emptyLabel={rows.length > 0 ? 'No request in this view — pick another filter.' : (approver ? 'No product request has been raised yet.' : 'You have not raised a product request yet — New request asks the Purchaser for new products or a repack.')}
             getRowKey={(r) => r.id}
+            selection={approver ? {
+              selectedIds: picked,
+              onToggle: (id) => setPicked((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }),
+              onToggleAll: (keys, allSelected) => setPicked((prev) => { const next = new Set(prev); for (const k of keys) { if (allSelected) next.delete(k); else next.add(k); } return next; }),
+              isDisabled: (id) => !visible.some((r) => r.id === id && awaitsPurchaser(r)),
+              rowLabel: (r) => r.request_no,
+            } : undefined}
             getRowStyle={(r) => (r.status === 'WITHDRAWN' || r.status === 'CLOSED' ? { opacity: 0.55 } : undefined)}
           />
         </div>

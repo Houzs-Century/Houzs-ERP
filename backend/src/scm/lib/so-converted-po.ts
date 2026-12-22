@@ -92,12 +92,12 @@ const REVISED = 'supplier_delivery_date_2, supplier_delivery_date_3, supplier_de
  *  line's PO link is bookkeeping (another order may draw that PO first), so only
  *  bound lines get their linked PO chips; pooled lines show the allocation trace. */
 export function boundSoLineIds(
-  rows: ReadonlyArray<{ id: string; company_id?: number | null; item_group?: unknown; item_code?: unknown }>,
+  rows: ReadonlyArray<{ id: string; company_id?: number | null; item_group?: unknown; item_code?: unknown; c2_order_bound: boolean | null }>,
   companyId: number | null,
 ): string[] {
   return rows
     .filter((r) => isBoundLineForCompany(r.company_id ?? companyId,
-      typeof r.item_group === 'string' ? r.item_group : null, typeof r.item_code === 'string' ? r.item_code : null))
+      typeof r.item_group === 'string' ? r.item_group : null, typeof r.item_code === 'string' ? r.item_code : null, r.c2_order_bound))
     .map((r) => r.id);
 }
 

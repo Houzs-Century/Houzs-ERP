@@ -32,12 +32,15 @@ export type SoHeaderRow = {
   disposal_request: string | null; disposalRequest?: string | null;
   dp_remark: string | null; dpRemark?: string | null;
   customer_deliver_by_date?: string | null;
+  note?: string | null;
 };
 
 type DeliveryState = 'PENDING_DELIVERY' | 'PENDING_SCHEDULE' | 'OVERDUE' | 'DELIVERED';
 
 export type SoRowCtx = {
   today: string;
+  /** False for a driver / helper board: the SO note is for the office only (owner 2026-12-22). */
+  showSoNote: boolean;
   regionCfg: RegionConfig;
   codeMap: Map<number, string>;
   whCode: Map<string, string>;
@@ -159,6 +162,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       delivery_message_status: r.deliveryMessageStatus ?? r.delivery_message_status ?? null,
       disposal_request: r.disposalRequest ?? r.disposal_request ?? null,
       dp_remark: r.dpRemark ?? r.dp_remark ?? null,
+      so_note: x.showSoNote ? (r.note?.trim() || null) : null,
       remark_locked: false,
       time_range: m.doExecByDoc.get(docNo)?.time_range ?? null,
       time_confirmed: m.doExecByDoc.get(docNo)?.time_confirmed ?? null,

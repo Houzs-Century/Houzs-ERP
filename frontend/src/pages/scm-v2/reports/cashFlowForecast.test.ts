@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { fcKey, forecastColumns, forecastNote, fpKey, isForecastKey, rollForecast } from './cashFlowForecast';
+import { fcKey, forecastColumns, forecastNote as noteOf, fpKey, isForecastKey, partiesInOrder, rollForecast } from './cashFlowForecast';
 import type { CashFlowForecast } from '../../../vendor/scm/lib/cash-flow-forecast-queries';
 import type { RpReport } from '../../../vendor/scm/lib/rp-report-queries';
-import type { StatementColumn } from './statementColumns';
+import type { StatementColumn, StatementLine } from './statementColumns';
 
 const report = (opening: number, inSen: number, outSen: number): RpReport => ({
   from: '', to: '', byParty: false, columns: [{ code: 'FORECAST', name: 'P&L forecast' }], opening: { FORECAST: opening },
@@ -20,7 +20,7 @@ const forecast = (o: Partial<CashFlowForecast> = {}): CashFlowForecast => ({
   ],
   measured: { from: '2026-08-01', to: '2026-10-31' },
   receiptMix: [{ kind: 'DEP', months: 0, pct: 100 }],
-  flagged: [], nonCash: [], docs: null, tf: null,
+  flagged: [], nonCash: [], docs: null, tf: null, books: null,
   ...o,
 });
 const docs = (o: Partial<NonNullable<CashFlowForecast['docs']>> = {}): NonNullable<CashFlowForecast['docs']> => ({
@@ -33,6 +33,7 @@ const docs = (o: Partial<NonNullable<CashFlowForecast['docs']>> = {}): NonNullab
   asAt: '2026-11-01', undated: [], beyond: { orders: 0, orderSen: 0, bills: 0, billSen: 0 }, flagged: [],
   ...o,
 });
+const forecastNote = (f: CashFlowForecast): string => noteOf(f, false);
 const MONTHS: StatementColumn[] = [
   { key: 'total', label: 'Total', kind: 'total', from: '2026-10-01', to: '2026-11-30', pct: true },
   { key: '2026-11', label: 'Nov 2026', sub: 'to 24/11/2026 *', kind: 'period', from: '2026-11-01', to: '2026-11-30', pct: true },
@@ -49,9 +50,13 @@ describe('the P&L forecast beside the months', () => {
       ['2026-10', 'Oct 2026', 'Actual', 'petrol'], ['fp:2026-10', 'Oct 2026', 'P&L forecast', 'gold'],
     ]);
     expect(cols[3]!.group).toEqual({ key: '2026-11', label: 'Nov 2026', sub: 'to 24/11/2026 *' });
-    expect(cols[1]!).toMatchObject({ from: '2027-01-01', to: '2027-01-31', pct: false });
+    expect(cols[1]!).toMatchObject({ from: '2027-01-01', to: '2027-01-31' });
     expect(isForecastKey(fpKey('2026-10'))).toBe(true);
     expect(isForecastKey('2026-10')).toBe(false);
+  });
+
+  it("each of a month's columns has its own % of the side's total, as the Actual's months do (owner 2026-12-21)", () => {
+    expect(forecastColumns(MONTHS, forecast({ docs: docs() })).filter((c) => !c.pct).map((c) => c.key)).toEqual([]);
   });
 
   it("a month of the range starts from its own actual b/f; a later month from the forecast c/f before it; a month whose actual is not read runs on too", () => {
@@ -73,6 +78,7 @@ describe('the P&L forecast beside the months', () => {
       flagged: many,
     }));
     expect(note).toContain('as the customers paid from Aug 2026 to Oct 2026: 55.5% as deposits in the order month, 44.5% as settlements 2 months after.');
+    expect(note).toContain('Each supplier’s part of a purchase line is paid after its payment term; Other, a supplier without a term and a line no supplier billed lately, a month later.');
     expect(note).toContain('Left out as moving no cash: 900-D001 DEPRECIATION.');
     expect(note).toContain('(14): Supplier 00,');
     expect(note).toContain('Supplier 11 and 2 more.');
@@ -120,6 +126,14 @@ describe('the Orders & bills column beside them', () => {
     expect(forecastNote(forecast({ docs: docs() }))).not.toContain('in no month');
   });
 
+  it('what the books add is said: the bills owed on the 1st, last month’s payroll, the instalments where nothing is keyed (owner 2026-12-18)', () => {
+    const note = forecastNote(forecast({ books: { asAt: '2026-11-01', bills: 3, billSen: 1_500_00, payrollMonth: '2026-10', payrollSen: 900_00, instalments: 2, instalmentSen: 250_00 } }));
+    expect(note).toContain('From the books: the supplier bills owed when Nov 2026 began (3, RM 1,500.00), each on its planned day, else its due date, else its payment term, one already past that in Nov 2026 on its own row, a month\'s other costs less the bills already counted on the same account; Oct 2026\'s payroll (RM 900.00) in Nov 2026.');
+    expect(note).toContain('Loan, hire-purchase and tax instalments (2 accounts, RM 250.00 a month): a third of what the bank paid from Aug 2026 to Oct 2026, in every month Capex & financing keys nothing for them.');
+    expect(forecastNote(forecast({ books: { asAt: '2026-11-01', bills: 0, billSen: 0, payrollMonth: '2026-10', payrollSen: 0, instalments: 0, instalmentSen: 0 } }))).not.toContain('instalments (');
+    expect(forecastNote(forecast())).not.toContain('From the books');
+  });
+
   it('the trade-finance plan is said: what is owed, the tenor and rate, the suppliers it pays, the interest line left out', () => {
     const note = forecastNote(forecast({ tf: {
       facilities: [{ code: '460-0009', lender: 'SAMPLE BANK', tenorDays: 60, rateBp: 67, owedNowSen: 200_000, suppliers: ['Alpha Trading'] }],
@@ -129,5 +143,32 @@ describe('the Orders & bills column beside them', () => {
     expect(note).toContain("The Forecast P&L's 900-L004 LOAN INTEREST is left out: the interest comes with each repayment.");
     expect(forecastNote(forecast({ tf: { facilities: [{ code: '460-0009', lender: 'B', tenorDays: 30, rateBp: 0, owedNowSen: 0, suppliers: [] }], interestLeftOut: [] } })))
       .toContain('Trade finance (B): RM 0.00 owed today, each draw repaid a month after it with 0.00% interest per draw.');
+  });
+});
+
+/* Owner 2026-12-21: the forecast also by debtor / creditor. */
+describe('by debtor / creditor', () => {
+  const row = (id: string, label: string, code: string, depth = 2): StatementLine => ({ id, label, code, kind: 'row', depth, cells: {} });
+  const plain = (id: string, kind: StatementLine['kind']): StatementLine => ({ id, label: id, kind, depth: 1, cells: {} });
+
+  it('the parties of a control account in name order, whichever column brought them; every other line where it was', () => {
+    const lines = [
+      plain('cat', 'category'), row('c', 'Charlie · AR', '300-0000'), row('a', 'alpha · AR', '300-0000'), row('b10', 'Bravo 10 · AR', '300-0000'), row('b9', 'BRAVO 9 · AR', '300-0000'),
+      row('z', 'Zulu · AP', '400-0000'), row('y', 'Yankee · OTHER', '405-0000'), row('x', 'Xray · OTHER', '405-0000'), row('deep', 'Alpha · OTHER', '405-0000', 3),
+      plain('tot', 'total'), row('r', '900-R001 · RENTAL', '900-R001'), row('l', '900-L001 · LEGAL', '900-L001'),
+    ];
+    expect(partiesInOrder(lines).map((l) => l.id)).toEqual(['cat', 'a', 'b9', 'b10', 'c', 'z', 'x', 'y', 'deep', 'tot', 'r', 'l']);
+    expect(partiesInOrder([])).toEqual([]);
+  });
+
+  it('the note says whose row each figure is on, and no longer speaks of a row for what is late', () => {
+    const f = forecast({ docs: docs(), books: { asAt: '2026-11-01', bills: 3, billSen: 1_500_00, payrollMonth: '2026-10', payrollSen: 900_00, instalments: 0, instalmentSen: 0 } });
+    const note = noteOf(f, true);
+    expect(note.startsWith("By debtor / creditor: an order's balance is on its customer's row, a bill and a supplier's part of a purchase on the supplier's;")).toBe(true);
+    expect(note).toContain('one whose delivery date had passed is in Nov 2026.');
+    expect(note).toContain('a bill already past that is in Nov 2026.');
+    expect(note).toContain('one already past that in Nov 2026, a month');
+    expect(note).not.toContain('on its own row');
+    expect(noteOf(f, false)).not.toContain('By debtor / creditor');
   });
 });

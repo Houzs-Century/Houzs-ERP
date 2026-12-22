@@ -1217,13 +1217,13 @@ inventory.get('/reservations', async (c) => {
     customer_delivery_date?: string | null; amended_delivery_date?: string | null;
   };
   type ReadyLine = {
-    id: string; doc_no: string; item_code: string; item_group: string | null;
+    id: string; doc_no: string; item_code: string; item_group: string | null; c2_order_bound: boolean | null;
     variants: VariantAttrs | null; warehouse_id: string | null;
     stock_qty_ready: number | null; allocated_batch_no?: string | null;
     so: SoJoin | SoJoin[] | null;
   };
-  const READY_SELECT = 'id, doc_no, item_code, item_group, variants, warehouse_id, stock_qty_ready, allocated_batch_no, so:mfg_sales_orders!inner(created_at, status, customer_delivery_date, amended_delivery_date)';
-  const READY_SELECT_NOBATCH = 'id, doc_no, item_code, item_group, variants, warehouse_id, stock_qty_ready, so:mfg_sales_orders!inner(created_at, status, customer_delivery_date, amended_delivery_date)';
+  const READY_SELECT = 'id, doc_no, item_code, item_group, c2_order_bound, variants, warehouse_id, stock_qty_ready, allocated_batch_no, so:mfg_sales_orders!inner(created_at, status, customer_delivery_date, amended_delivery_date)';
+  const READY_SELECT_NOBATCH = 'id, doc_no, item_code, item_group, c2_order_bound, variants, warehouse_id, stock_qty_ready, so:mfg_sales_orders!inner(created_at, status, customer_delivery_date, amended_delivery_date)';
   let readyRows: ReadyLine[] = [];
   {
     const pull = (select: string) => paginateAll<ReadyLine>((from, to) => scopeToCompany(sb
@@ -1248,7 +1248,7 @@ inventory.get('/reservations', async (c) => {
   const byBucket = new Map<string, Claim[]>();
   // Owner 2026-12-02: each claim says whether it is a hard ('po') or soft ('stock') binding.
   const bindingByLine = await soLineBindingKinds(sb, activeCompanyId(c) ?? null,
-    readyRows.map((r) => ({ id: r.id, item_group: r.item_group, item_code: r.item_code, stock_status: 'READY', allocated_batch_no: r.allocated_batch_no ?? null })));
+    readyRows.map((r) => ({ id: r.id, item_group: r.item_group, item_code: r.item_code, stock_status: 'READY', allocated_batch_no: r.allocated_batch_no ?? null, c2_order_bound: r.c2_order_bound ?? null })));
   for (const r of readyRows) {
     const so = Array.isArray(r.so) ? r.so[0] : r.so;
     const deliveryDate = so ? effectiveSoDelivery(so) : null;

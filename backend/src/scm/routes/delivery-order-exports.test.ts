@@ -153,6 +153,20 @@ describe('attachDoLines — one line shape for the screen and the file, no price
     expect(rows[0]!.lines![0]).toMatchObject({ invoiced_qty: 1, returned_qty: 0, uninvoiced_qty: 2, invoice_nos: ['HC-IV-50'] });
   });
 
+  it('a gift its order\'s invoice lists to follow shows that invoice, with 0 pieces uninvoiced (owner 2026-12-21)', async () => {
+    const d = dOrder();
+    const gift = doLine(d, { so_item_id: 'soi-gift', unit_price_sen: 0, line_total_sen: 0 });
+    const t = {
+      dos: [d], lines: [gift],
+      soLines: [{ id: 'soi-gift', company_id: 1, doc_no: 'HC-SO-013389', total_sen: 0 }],
+      siLines: [{ id: 'sil-9', company_id: 1, do_item_id: null, so_item_id: 'soi-gift', sales_invoice_id: 'si-9', qty: 2, to_follow: true }],
+      sis: [{ id: 'si-9', company_id: 1, invoice_number: 'HC-IV-60', status: 'SENT', invoice_date: '2026-09-01', created_at: '2026-09-01T03:00:00Z' }],
+    };
+    const rows = [{ ...d }] as Array<Row & { id: string; lines?: Row[] }>;
+    expect((await attachDoLines(sbFor(t), ctx(1), rows, { charges: false })).error).toBeNull();
+    expect(rows[0]!.lines![0]).toMatchObject({ invoiced_qty: 0, uninvoiced_qty: 0, invoice_nos: ['HC-IV-60'] });
+  });
+
   it('takes each line SO number from its own read, never a separate SO line read, and only from its own company (Supabase egress, 2 Dec 2026)', async () => {
     const d = dOrder({ so_doc_no: 'HC-SO-HEADER' });
     const t = {

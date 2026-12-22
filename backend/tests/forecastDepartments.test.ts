@@ -18,10 +18,10 @@
    own harness is in departmentPnl.test.ts. */
 import { describe, expect, test } from 'vitest';
 import {
-  FAIR_LINES, departmentMonthFigures, performanceMonthFigures, splitByWeights,
+  FAIR_LINES, NO_PURCHASES, departmentMonthFigures, performanceMonthFigures, splitByWeights,
   type FairMonth, type ForecastAccount, type ForecastDepartments, type ForecastLines,
 } from '../src/scm/shared/forecast-pnl';
-import { averageWindow, forecastAverages, forecastBetween, salesShares } from '../src/scm/lib/forecast-averages';
+import { averageWindow, forecastAverages, forecastBetween, salesShares, teamAverages } from '../src/scm/lib/forecast-averages';
 import type { DeptLines } from '../src/scm/lib/department-pnl';
 import type { BetweenRow } from '../src/scm/lib/department-columns';
 
@@ -72,7 +72,7 @@ const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'oth
 
 describe('the company\'s Performance view takes the 3-month averages', () => {
   test('a line not keyed is at its average, a keyed one as keyed; a rebate counts at its average', () => {
-    const p = performanceMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, DEPTS);
+    const p = performanceMonthFigures(LINES, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, DEPTS);
     expect(p.salesSen).toBe(10_200_000);
     expect(p.lines.map((l) => [l.code, l.keyed, l.amountSen])).toEqual([
       ['590-0000', 'average', 30_000], ['900-S001', 'amount', 1_100_000], ['900-A001', 'average', 120_000],
@@ -86,7 +86,7 @@ describe('the company\'s Performance view takes the 3-month averages', () => {
   });
 
   test('with no averages only the keyed lines count, as before', () => {
-    const p = performanceMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, null);
+    const p = performanceMonthFigures(LINES, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, null);
     expect(p.lines.map((l) => l.code)).toEqual(['900-S001', '900-N001', '950-0000']);
     expect(p.figures).toEqual([]);
   });
@@ -97,7 +97,7 @@ describe('the company\'s Performance view takes the 3-month averages', () => {
 });
 
 describe('by department', () => {
-  const got = departmentMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, DEPTS, {});
+  const got = departmentMonthFigures(LINES, {}, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, DEPTS, {});
   const dept = (key: string) => got.departments.find((d) => d.key === key)!;
   const fairsOf = (key: string) => Object.fromEntries(dept(key).fairs.filter((x) => x.amountSen !== 0).map((x) => [x.key, x.amountSen]));
   const linesOf = (key: string) => dept(key).lines.map((l) => [l.code, l.keyed, l.amountSen]);
@@ -126,6 +126,7 @@ describe('by department', () => {
     expect(betweenOf('setupDismantle')).toEqual([['charge:setupDismantle', 100_000], ['charge:trips', -40_000]]);
     expect(betweenOf('ga')).toEqual([['charge:ga', 800_000]]);
     expect(dept('logistics').between.find((b) => b.id === 'charge:trips')?.averaged).toBe(true);
+    expect(got.baseSen).toBe(10_000_000);
   });
 
   test('each department\'s profit is after the charges; the departments add up to the company, the charges come out even', () => {
@@ -143,7 +144,7 @@ describe('by department', () => {
   });
 
   test('a keyed line on an account its department has no column for yet opens one', () => {
-    const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, ACCS, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } }, {});
+    const lone = departmentMonthFigures({ '900-N001': { amtSen: 9_000 } }, {}, {}, ACCS, NO_PURCHASES, null, REPLACED, { ...DEPTS, lines: {}, figures: [], homes: { '900-N001': 'hire' } }, {});
     expect(lone.departments.find((d) => d.key === 'hire')?.lines.map((l) => [l.code, l.amountSen])).toEqual([['900-N001', 9_000]]);
     expect(lone.departments.find((d) => d.key === 'hire')?.totals.netProfitSen).toBe(-9_000);
   });
@@ -228,6 +229,19 @@ describe('the averages, from All\'s columns over the window', () => {
       { id: 'charge:ga', label: 'G&A', payer: 'exhibition', payee: 'ga', bp: 800, averageSen: 0 },
       { id: 'charge:operation', label: 'Operation', payer: 'exhibition', payee: 'operation', bp: 700, averageSen: 0 },
       { id: 'charge:trips', label: 'Trips', payer: 'setupDismantle', payee: 'logistics', bp: null, averageSen: 30_000 },
+    ]);
+  });
+
+  test("G&A's HQ teams: each one's part of each payroll account over the window, estimates in it, to the sen", () => {
+    const part = (team: 'FINANCE' | 'HR', code: string, month: string, sen: number, estimate = false) => ({ team, code, month, sen, estimate });
+    const got = teamAverages([
+      part('HR', '900-S001', '2026-10', 300), part('FINANCE', '900-S001', '2026-09', 100), part('FINANCE', '900-S001', '2026-11', 101, true),
+      part('FINANCE', '900-E001', '2026-10', 31), part('FINANCE', '900-S001', '2026-08', 9_999), part('HR', '900-E001', '2026-10', 1),
+    ], WINDOW);
+    expect(got).toEqual([
+      { key: 'team:FINANCE', label: 'Finance team · salary, EPF, SOCSO, EIS, allowance', code: '900-E001', averageSen: 10 },
+      { key: 'team:FINANCE', label: 'Finance team · salary, EPF, SOCSO, EIS, allowance', code: '900-S001', averageSen: 67 },
+      { key: 'team:HR', label: expect.stringContaining('salary, EPF, SOCSO, EIS, allowance'), code: '900-S001', averageSen: 100 },
     ]);
   });
 

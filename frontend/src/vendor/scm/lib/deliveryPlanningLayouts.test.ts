@@ -8,7 +8,7 @@ const BOARD_COLUMNS = [
   "processing_date", "customer_delivery_date", "delivery_substatus",
   "amended_delivery_date", "customer_deliver_by_date", "suggested_delivery_date", "suggested_reason", "amend_date_from_customer", "amend_reason_from_customer", "amend_reason",
   "house_type", "replacement_disposal", "disposal_request", "po_nos",
-  "address", "postcode", "dp_remark", "do_date", "delivered_at", "wa_message", "pod", "venue",
+  "address", "postcode", "dp_remark", "so_note", "do_date", "delivered_at", "wa_message", "pod", "venue",
   "warehouse", "time_range", "time_confirmed", "departure_at", "arrival_at",
   "trip_no", "lorry", "driver", "driver_ic", "driver_contact", "driver_2",
   "helper_1", "helper_2", "eta_arriving_port",
@@ -20,10 +20,10 @@ const BOARD_COLUMNS = [
 const DROPPED = ["delivery_state", "arrangement_stage", "em_delivered_date", "days_left", "attention"];
 
 const EXPECTED = [
-  { id: "delivery-date", label: "Delivery Date", visible: 31 },
-  { id: "delivery-details", label: "Delivery Details", visible: 44 },
-  { id: "sg-order", label: "SG Order", visible: 31 },
-  { id: "em-order", label: "EM Order", visible: 35 },
+  { id: "delivery-date", label: "Delivery Date", visible: 32 },
+  { id: "delivery-details", label: "Delivery Details", visible: 45 },
+  { id: "sg-order", label: "SG Order", visible: 32 },
+  { id: "em-order", label: "EM Order", visible: 36 },
 ];
 
 describe("Delivery Planning layout presets", () => {

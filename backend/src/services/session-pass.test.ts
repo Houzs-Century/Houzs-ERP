@@ -34,6 +34,7 @@ const USER: AuthUser = {
   brand_scope: ['AKEMI', 'ZANOTTI'],
   page_access: { 'scm.sales': 'write', 'projects': 'read' } as unknown as AuthUser['page_access'],
   scm_l2_configured: true,
+  scm_finance_configured: true,
   authz_fingerprint: 'fp-abc-123',
   session_origin: null,
 };
@@ -71,6 +72,7 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
     expect(rebuilt.page_access).toEqual(USER.page_access);
     expect(rebuilt.scope_to_pic).toBe(USER.scope_to_pic);
     expect(rebuilt.scm_l2_configured).toBe(USER.scm_l2_configured);
+    expect(rebuilt.scm_finance_configured).toBe(USER.scm_finance_configured);
     expect(rebuilt.authz_fingerprint).toBe(USER.authz_fingerprint);
     expect(rebuilt.department_name).toBe(USER.department_name);
   });

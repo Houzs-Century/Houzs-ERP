@@ -12,6 +12,7 @@ import {
   hr_employees,
   hr_attendance,
   hr_hour_deductions,
+  hr_leave_requests,
   hr_ot_claims,
   hr_payslips,
   hr_penalties,
@@ -19,9 +20,10 @@ import {
   hr_public_holidays,
   hr_working_hours,
 } from "../../db/schema";
-import { absenceCutoffDay } from "../../scm/shared/hr-payroll";
+import { absenceCutoffYmd, variablePayWindow } from "../../scm/shared/hr-payroll";
 import { advanceInstallmentForMonth } from "../../scm/shared/hr-advance-installment";
-import { PAID_LEAVE_STATUSES, computeAttendanceDay, minutesFromWorkDate, type AttendanceStatus } from "../../scm/shared/hr-attendance";
+import { PAID_LEAVE_STATUSES, computeAttendanceDay, isPaidLeaveStatus, minutesFromWorkDate, type AttendanceStatus } from "../../scm/shared/hr-attendance";
+import { isClaimKind, leaveOptionLabel } from "./hr-leave";
 import type { PcbCategory } from "../../scm/shared/hr-pcb";
 import { payRulesResolver } from "./hr-attendance-store";
 import { shiftRulesResolver } from "./hr-shift-store";
@@ -43,9 +45,10 @@ export async function lockedPeriods(db: Db, companyId: number): Promise<Set<stri
 }
 
 export async function computePeriod(db: Db, companyId: number, period: string, today: string, onlyEmployeeId: number | null = null): Promise<PayslipFigures[]> {
-  const { first, last, year, month } = periodBounds(period);
+  const { last, year, month } = periodBounds(period);
+  const from = periodBounds(month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`).first;
   const empWhere = onlyEmployeeId != null ? and(eq(hr_employees.company_id, companyId), eq(hr_employees.id, onlyEmployeeId)) : eq(hr_employees.company_id, companyId);
-  const [employees, holidays, hours, docks, advances, penalties, ytd, rulesOn, allowances, paidLeave, trip, attendance, otClaims] = await Promise.all([
+  const [employees, holidays, hours, docks, advances, penalties, ytd, rulesOn, allowances, paidLeave, trip, attendance, otClaims, leaveClaims] = await Promise.all([
     db
       .select({ e: hr_employees, department: departments.name })
       .from(hr_employees)
@@ -59,12 +62,11 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
     db
       .select({ employee_id: hr_working_hours.employee_id, date: hr_working_hours.work_date, hours: hr_working_hours.hours })
       .from(hr_working_hours)
-      .where(and(eq(hr_working_hours.company_id, companyId), gte(hr_working_hours.work_date, first), lte(hr_working_hours.work_date, last))),
+      .where(and(eq(hr_working_hours.company_id, companyId), gte(hr_working_hours.work_date, from), lte(hr_working_hours.work_date, last))),
     db
-      .select({ employee_id: hr_hour_deductions.employee_id, hours: sql<string>`SUM(${hr_hour_deductions.hours})` })
+      .select({ employee_id: hr_hour_deductions.employee_id, date: hr_hour_deductions.work_date, hours: hr_hour_deductions.hours })
       .from(hr_hour_deductions)
-      .where(and(eq(hr_hour_deductions.company_id, companyId), gte(hr_hour_deductions.work_date, first), lte(hr_hour_deductions.work_date, last)))
-      .groupBy(hr_hour_deductions.employee_id),
+      .where(and(eq(hr_hour_deductions.company_id, companyId), gte(hr_hour_deductions.work_date, from), lte(hr_hour_deductions.work_date, last))),
     db
       .select({ employee_id: hr_advances.employee_id, date: hr_advances.advance_date, amount: hr_advances.amount_sen, installment: hr_advances.installment_sen })
       .from(hr_advances)
@@ -104,7 +106,7 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
         and(
           eq(hr_attendance.company_id, companyId),
           inArray(hr_attendance.status, [...PAID_LEAVE_STATUSES]),
-          gte(hr_attendance.work_date, first),
+          gte(hr_attendance.work_date, from),
           lte(hr_attendance.work_date, last),
         ),
       ),
@@ -114,17 +116,23 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
         employee_id: hr_attendance.employee_id,
         date: hr_attendance.work_date,
         status: hr_attendance.status,
+        half_leave_status: hr_attendance.half_leave_status,
         clock_in_at: hr_attendance.clock_in_at,
         clock_out_at: hr_attendance.clock_out_at,
       })
       .from(hr_attendance)
-      .where(and(eq(hr_attendance.company_id, companyId), gte(hr_attendance.work_date, first), lte(hr_attendance.work_date, last))),
+      .where(and(eq(hr_attendance.company_id, companyId), gte(hr_attendance.work_date, from), lte(hr_attendance.work_date, last))),
     /* Confirmed overtime claims for the month (HC-0125): weekday OT pay is the
        sum of these, not the punch surplus. Pending / rejected claims pay nothing. */
     db
       .select({ employee_id: hr_ot_claims.employee_id, date: hr_ot_claims.work_date, start_min: hr_ot_claims.start_min, end_min: hr_ot_claims.end_min })
       .from(hr_ot_claims)
-      .where(and(eq(hr_ot_claims.company_id, companyId), eq(hr_ot_claims.status, "CONFIRMED"), gte(hr_ot_claims.work_date, first), lte(hr_ot_claims.work_date, last))),
+      .where(and(eq(hr_ot_claims.company_id, companyId), eq(hr_ot_claims.status, "CONFIRMED"), gte(hr_ot_claims.work_date, from), lte(hr_ot_claims.work_date, last))),
+    db
+      .select({ employee_id: hr_leave_requests.employee_id, kind: hr_leave_requests.leave_status, amount: hr_leave_requests.claim_amount_sen, date: hr_leave_requests.start_date })
+      .from(hr_leave_requests)
+      .where(and(eq(hr_leave_requests.company_id, companyId), eq(hr_leave_requests.status, "APPROVED"), eq(hr_leave_requests.payroll_period, period)))
+      .orderBy(asc(hr_leave_requests.id)),
   ]);
   const ids = employees.map((r) => r.e.id);
   const history = ids.length
@@ -134,7 +142,9 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
         .where(and(eq(hr_employee_salary_history.company_id, companyId), inArray(hr_employee_salary_history.employee_id, ids)))
     : [];
   const holidaySet = new Set(holidays.map((h) => h.d));
-  const through = absenceCutoffDay(year, month, today, rulesOn(today).absenceGraceWorkingDays, holidaySet);
+  const through = absenceCutoffYmd(today, rulesOn(today).absenceGraceWorkingDays, holidaySet);
+  const cutoffDay = rulesOn(last).variablePayCutoffDay;
+  const inWindow = (w: { from: string; to: string }, ymd: string) => ymd >= w.from && ymd <= w.to;
   const by = <T extends { employee_id: number }>(rows: T[]) => {
     const m = new Map<number, T[]>();
     for (const r of rows) m.set(r.employee_id, [...(m.get(r.employee_id) ?? []), r]);
@@ -147,6 +157,7 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
   const histBy = by(history);
   const attBy = by(attendance);
   const otClaimsBy = by(otClaims);
+  const claimsBy = by(leaveClaims.filter((r) => isClaimKind(r.kind) && Number(r.amount) > 0));
   /* Confirmed OT hours per date for one employee (HC-0125) — the weekday OT that
      payroll pays. Empty when nobody reported OT, so a late punch pays no OT. */
   const confirmedOtHoursFor = (empId: number): Map<string, number> => {
@@ -154,9 +165,9 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
     for (const r of otClaimsBy.get(empId) ?? []) m.set(r.date, (m.get(r.date) ?? 0) + (r.end_min - r.start_min) / 60);
     return m;
   };
-  const shiftFor = await shiftRulesResolver(db, companyId, first, last);
-  const allowanceDaysFor = (empId: number): AttendanceAllowanceDay[] =>
-    (attBy.get(empId) ?? []).map((r) => {
+  const shiftFor = await shiftRulesResolver(db, companyId, from, last);
+  const allowanceDaysFor = (empId: number, w: { from: string; to: string }): AttendanceAllowanceDay[] =>
+    (attBy.get(empId) ?? []).filter((r) => inWindow(w, r.date)).map((r) => {
       const status = r.status as AttendanceStatus;
       let isLate = false;
       if (r.clock_in_at) {
@@ -165,16 +176,17 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
         const outMin = r.clock_out_at ? minutesFromWorkDate(r.date, new Date(r.clock_out_at)) : inMin;
         isLate = computeAttendanceDay(inMin, outMin, rules).isLate;
       }
-      return { status, isLate, fraction: attendanceDayFraction(status) };
+      return { status, isLate, fraction: attendanceDayFraction(status, r.half_leave_status != null), unpaidHalfDay: r.half_leave_status === "UNPAID_LEAVE" };
     });
-  const dockBy = new Map(docks.map((d) => [d.employee_id, Number(d.hours)]));
+  const dockBy = by(docks);
   const penBy = new Map(penalties.map((p) => [p.employee_id, Number(p.amount)]));
   const ytdBy = new Map(ytd.map((y) => [y.employee_id, { remunerationSen: Number(y.rem), epfSen: Number(y.epf), pcbSen: Number(y.pcb) }]));
 
   return employees
     .filter(({ e }) => onPayroll({ joinDate: e.join_date ?? "", resignedOn: e.resigned_on ?? "" }, e.status, period))
-    .map(({ e, department }) =>
-      buildPayslip({
+    .map(({ e, department }) => {
+      const window = variablePayWindow(year, month, cutoffDay, e.resigned_on ?? "");
+      return buildPayslip({
         employee: {
           id: e.id,
           empNo: e.emp_no,
@@ -203,26 +215,29 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
         salaryHistory: (histBy.get(e.id) ?? []).map((h) => ({ effectiveFrom: h.effective_from, basicSalarySen: Number(h.salary) })),
         days: (hoursBy.get(e.id) ?? []).map((h) => ({ date: h.date, hours: Number(h.hours) })),
         holidays: holidaySet,
-        absenceThroughDay: through,
-        shortHours: dockBy.get(e.id) ?? 0,
+        window,
+        absenceThrough: through,
+        shortHours: (dockBy.get(e.id) ?? []).filter((d) => inWindow(window, d.date)).reduce((s, d) => s + Number(d.hours), 0),
         rulesOn,
         advances: (advBy.get(e.id) ?? [])
           .map((a) => ({ date: a.date, amountSen: advanceInstallmentForMonth(a.date.slice(0, 7), a.installment == null ? null : Number(a.installment), Number(a.amount), period) }))
           .filter((a) => a.amountSen > 0),
         penaltySen: penBy.get(e.id) ?? 0,
         paidLeave: new Set((leaveBy.get(e.id) ?? []).map((l) => l.date)),
+        halfPaidLeave: new Set((attBy.get(e.id) ?? []).filter((r) => isPaidLeaveStatus(r.half_leave_status)).map((r) => r.date)),
+        claims: (claimsBy.get(e.id) ?? []).map((r) => ({ label: leaveOptionLabel(r.kind, null), amountSen: Number(r.amount), note: `Receipt dated ${r.date}` })),
         trip: trip.pay.get(e.id) ?? null,
         allowances: (allowBy.get(e.id) ?? []).map((a) => {
           if (a.kind === "ATTENDANCE") {
-            const r = attendanceAllowance(Number(a.amount), allowanceDaysFor(e.id));
+            const r = attendanceAllowance(Number(a.amount), allowanceDaysFor(e.id, window));
             return { kind: "ATTENDANCE" as AllowanceKind, amountSen: r.amountSen, note: a.note ? `${a.note} — ${r.note}` : r.note };
           }
           return { kind: a.kind as AllowanceKind, amountSen: Number(a.amount), note: a.note };
         }),
         ytd: ytdBy.get(e.id) ?? { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
         confirmedOtHoursByDate: confirmedOtHoursFor(e.id),
-      }),
-    );
+      });
+    });
 }
 
 /** The stored row for a computed slip. */
@@ -276,6 +291,7 @@ export function payslipRow(companyId: number, period: string, s: PayslipFigures,
     detail: {
       absentDates: p.absentDates,
       paidLeaveDates: p.paidLeaveDates,
+      halfAbsentDates: p.halfAbsentDates,
       otDays: p.otDays,
       advanceDates: s.advanceDates,
       pcbNote: s.pcbNote,

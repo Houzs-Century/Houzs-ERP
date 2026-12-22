@@ -104,7 +104,7 @@ function ForgotPage() {
   if (sent) {
     return (
       <AuthFrame title="Check your email">
-        <Notice>If that email signs in here, a link is on its way. It works once, for 1 hour. Look in your spam folder too.</Notice>
+        <Notice>If this email is registered, we have tried to send a reset link. If none arrives in a few minutes, ask your Houzs contact to send one. Look in your spam folder too.</Notice>
         <div className="mt-4 text-center">{back}</div>
       </AuthFrame>
     );
@@ -123,14 +123,18 @@ function ForgotPage() {
 
 function readLinkToken(): string {
   const m = /[#&]t=([^&]+)/.exec(window.location.hash);
-  const token = m ? decodeURIComponent(m[1]!) : "";
-  if (token) window.history.replaceState(null, "", window.location.pathname);
-  return token;
+  return m ? decodeURIComponent(m[1]!) : "";
 }
 
 function SetPasswordPage({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   const navigate = useNavigate();
   const [token] = useState(readLinkToken);
+  // The secret leaves the address bar only after the page is on screen. React may run the
+  // line above, throw that render away and run it again, and the second run must still find it.
+  // Follow-up to PR #6585: stripping it while reading left invited people with "not complete".
+  useEffect(() => {
+    if (token) window.history.replaceState(null, "", window.location.pathname);
+  }, [token]);
   const [who, setWho] = useState<{ name: string; email: string; purpose: string } | null>(null);
   const [invalid, setInvalid] = useState<string | null>(null);
   const [password, setPassword] = useState("");
