@@ -73,9 +73,10 @@ export const levelsOf = (rows: readonly GridRow[]): number => Math.max(0, ...row
 type Detail = GridRow['detail'];
 /** What a view gives the table: the department shown (null: All departments), its months over the columns, its accounts laid
     on the P&L's layout, which of them show and how each reads (`line`), the rows of a block that are no account's (`apart`,
-    before and after them), G&A's teams with a payroll account's average there (`usual`, what they are part of), the block
-    the sales come from (`source`: over the page of whoever sells, under the profit of the others), what a 3-month average
-    says on hover, and what a group's or a charge's figure opens. */
+    before and after them), G&A's teams with a payroll account's average there (`usual`, what they are part of) and their part
+    of a column's month (`parts`), the block the sales come from (`source`: over the page of whoever sells, under the profit of
+    the others), what a 3-month average says on hover, and what a group's or a charge's figure opens. A column's month need not
+    be the forecast's: Actual beside it (forecastCompare.ts) is a month of its own to the table. */
 export type ForecastTablePart = {
   dept: { name: string; selling: boolean } | null;
   scopes: Scopes;
@@ -85,7 +86,7 @@ export type ForecastTablePart = {
   shows: (code: string) => boolean;
   line: (a: ForecastAccount) => Omit<GridRow, 'id' | 'label'>;
   apart: (block: ForecastBlockKey) => { first: GridRow[]; last: GridRow[] };
-  teams: { list: readonly ForecastTeam[]; usual: (code: string) => number; detail: (team: string, label: string) => Detail };
+  teams: { list: readonly ForecastTeam[]; usual: (code: string) => number; detail: (team: string, label: string) => Detail; parts: (month: string) => Record<string, number> };
   source: GridRow | null;
   averaged: string;
   groupDetail: (block: ForecastBlockKey, title: string, codes: readonly string[] | null) => Detail;
@@ -119,7 +120,7 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
   const views = months.map((m) => p.views[m]);
 
   const teams = (): GridRow[] => {
-    const parts = new Map(months.map((m) => [m, teamParts(p.teams.list, p.teams.usual, p.views[m])] as const));
+    const parts = new Map(months.map((m) => [m, p.teams.parts(m)] as const));
     return [...new Map(p.teams.list.map((t) => [t.key, t.label] as const))]
       .map(([key, label]): GridRow => ({
         id: key, label: `of which ${label.split(' · ')[0]!}`, kind: 'ratio', ...figures((m) => parts.get(m)?.[key] ?? 0), detail: p.teams.detail(key, label),
@@ -171,8 +172,9 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
   const { name, selling } = p.dept;
   const words = departmentBlockWords(name);
   const sells = sellsIn(views);
-  const averaged = (cells: Record<string, number>): Record<string, GridValue> =>
-    Object.fromEntries(Object.entries(cells).map(([k, sen]) => [k, { sen, look: 'average', title: sen !== 0 ? p.averaged : null, boxes: null }]));
+  const averagedIn = (key: string, id: string): boolean => (p.scopes.get(key) ?? []).some((m) => p.views[m]?.between.some((b) => b.id === id && b.averaged));
+  const averaged = (cells: Record<string, number>, id: string): Record<string, GridValue> =>
+    Object.fromEntries(Object.entries(cells).map(([k, sen]) => [k, averagedIn(k, id) ? { sen, look: 'average', title: sen !== 0 ? p.averaged : null, boxes: null } : sen]));
   const page = departmentRows({
     tradingIncome: block('tradingIncome', words.tradingIncome),
     costOfSales: block('costOfSales', words.costOfSales),
@@ -181,7 +183,7 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
       id: 'between', ...CHARGES_WORDS, kind: 'block', ...total('betweenSen'),
       kids: betweenRows(views).map((x): GridRow => {
         const { cells, pct } = figures((m) => betweenSen(p.views[m], x.id));
-        return { id: `between:${x.id}`, label: x.label, cells: x.averaged ? averaged(cells) : cells, pct, detail: p.chargeDetail(x.id, x.label) };
+        return { id: `between:${x.id}`, label: x.label, cells: x.averaged ? averaged(cells, x.id) : cells, pct, detail: p.chargeDetail(x.id, x.label) };
       }),
     },
     otherIncome: block('otherIncome', words.otherIncome),

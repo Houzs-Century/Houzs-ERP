@@ -34,6 +34,12 @@ import type { AutoInputs } from '../../vendor/shared/forecast-auto';
 
 const fetched = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
+vi.mock('./useForecastCompare', () => ({
+  useForecastCompare: () => ({
+    on: false, setOn: () => {}, offered: false, shows: false, past: [], views: {}, says: () => null, revenue: new Map(), current: null,
+    others: () => ({}), teams: () => null, newOrders: () => null, waiting: false, problem: null,
+  }),
+}));
 vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal<object>()), getActiveCompanyId: () => 1 }));
 const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));

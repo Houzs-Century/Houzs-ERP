@@ -13,7 +13,9 @@
    refreshes the grid and what reads it. Actual by department (owner 2026-12-21):
    what is typed for one department is in the grid's read and write; how the
    company's lines are split is a read of its own, the Department P&L's Actual
-   over 3 months. */
+   over 3 months. Actual beside the forecast (owner 2026-12-22): each month's
+   forecast as kept, what each supplier billed and the P&L month by month, read
+   only while it shows. */
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
@@ -21,11 +23,11 @@ import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import {
   FORECAST_MONTH_RE, nextMonth, typedOn,
   type DepartmentGrid, type FairForecast, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastCell, type ForecastDepartments, type ForecastGrid,
-  type ForecastTeam, type SupplierGrid, type SupplierPurchases, type TypedGrid, type TypedLine,
+  type DepartmentMonth, type ForecastTeam, type SupplierGrid, type SupplierPurchases, type TypedGrid, type TypedLine,
 } from '../../shared/forecast-pnl';
 import type { DepartmentShares } from '../../shared/forecast-departments';
 import type { LayoutItem } from './report-layout';
-import type { AutoInputs, DriverGrid } from '../../shared/forecast-auto';
+import type { AutoInputs, AutoRevenueMonth, DriverGrid } from '../../shared/forecast-auto';
 
 /** A supplier of the active company: `recent` — the purchase accounts its bills landed on lately. */
 export type ForecastSupplier = { id: string; code: string; name: string; active: boolean; recent: string[] };
@@ -115,6 +117,56 @@ export const useForecastActualDepartments = (enabled: boolean) => useQuery({
   staleTime: 5 * 60_000,
   retry: retryUnlessClientError,
 });
+
+/** A month's forecast as kept (owner 2026-12-22): as Actual showed it the day it was kept, or rebuilt afterwards as at its
+    1st from the books as they stood that day; `revenue`, how its sales were worked out, null where they were not. */
+export type ForecastKeptMonth = { month: string; keptOn: string; rebuilt: boolean; figures: DepartmentMonth; revenue: AutoRevenueMonth | null };
+/** The months kept from `from` to `to`, and the orders each month took (drafts and cancelled ones left out). */
+export type ForecastKeptResponse = { from: string; to: string; months: ForecastKeptMonth[]; newOrders: Record<string, number> };
+type PnlLine = { code: string; name: string; amountSen: number };
+/** A month of the P&L as GET /accounting/reports/pnl reads it, estimates added in and listed. */
+export type ActualPnl = {
+  tradingIncome: PnlLine[]; costOfSales: PnlLine[]; otherIncome: PnlLine[]; expenses: PnlLine[]; taxation?: PnlLine[];
+  totals: {
+    tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number; expensesSen: number;
+    profitBeforeTaxSen?: number; taxationSen?: number; netProfitSen: number;
+  };
+  estimates?: Array<{ code: string; name: string; ym: string; sen: number; fromYm: string; partly: boolean; release: { standIn: string[] } | null }>;
+};
+
+const READ_AWHILE = { staleTime: 5 * 60_000, retry: retryUnlessClientError } as const;
+/** Each month's forecast as kept, from `from` to `to` (GET /accounting/forecast/kept). */
+export const useForecastKept = (from: string, to: string, enabled: boolean) => useQuery({
+  queryKey: ['forecast-pnl-kept', from, to],
+  queryFn: () => authedFetch<ForecastKeptResponse>(`/accounting/forecast/kept?from=${from}&to=${to}`),
+  enabled, ...READ_AWHILE,
+});
+/** What each supplier billed each purchase line month by month, from `from` to `to` (GET /accounting/forecast/bought). */
+export const useForecastBought = (from: string, to: string, enabled: boolean) => useQuery({
+  queryKey: ['forecast-pnl-bought', from, to],
+  queryFn: () => authedFetch<SupplierPurchases>(`/accounting/forecast/bought?from=${from}&to=${to}`),
+  enabled, ...READ_AWHILE,
+});
+const lastDayOf = (m: string): string => {
+  const [y, mo] = m.split('-').map(Number) as [number, number];
+  return `${m}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}`;
+};
+/** The P&L of each month, a read each; `data` by month as they come in, `waiting` while any is still read. */
+export function useActualPnlMonths(months: readonly string[], enabled: boolean) {
+  const combine = useCallback((results: ReadonlyArray<{ data?: ActualPnl; isError: boolean; error: unknown; isPending: boolean }>) => ({
+    data: Object.fromEntries(months.flatMap((m, i) => { const d = results[i]?.data; return d ? [[m, d] as const] : []; })) as Readonly<Partial<Record<string, ActualPnl>>>,
+    waiting: enabled && results.some((r) => r.isPending),
+    error: results.find((r) => r.isError)?.error ?? null,
+  }), [months, enabled]);
+  return useQueries({
+    queries: months.map((m) => ({
+      queryKey: ['forecast-pnl-actual', m],
+      queryFn: () => authedFetch<ActualPnl>(`/accounting/reports/pnl?from=${m}-01&to=${lastDayOf(m)}`),
+      enabled, ...READ_AWHILE,
+    })),
+    combine,
+  });
+}
 
 /** One line of one month typed over, by department; null takes the typed figure off. */
 export type ForecastTyping = { month: string; line: string; cells: Record<string, ForecastCell | null> };

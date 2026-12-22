@@ -187,6 +187,7 @@ import { CLAUDE_MODEL } from "./scm/lib/scan-ocr";
 import { runAgentHeartbeat } from "./services/agent-scheduler";
 import { getSupabaseService } from "./db/supabase";
 import { sweepStockClose } from "./acc/stock-close";
+import { keepNextForecast } from "./scm/lib/forecast-kept";
 import { sweepCommissionRelease } from "./acc/commission-release";
 import { retryOpenDoStamps } from "./scm/lib/do-shipped-from-retry";
 import { INTEGRITY_JOB, runNightlyIntegrity } from "./services/nightlyIntegrityRun";
@@ -753,6 +754,15 @@ export default {
           .catch((e) => console.error("[cron mcp-brief]", e))
       );
     } else if (event.cron === "*/30 * * * *") {
+      // Each month's forecast kept (owner 2026-12-22, his A): the running month as the
+      // Forecast P&L shows it (on the 1st, at 00:00 MYT, the forecast it starts with), and
+      // a month gone by since 2026-09 never kept, rebuilt as at its 1st. One month a run,
+      // so no run reads much; a run with nothing left reads two small lists.
+      ctx.waitUntil(
+        track("forecast-kept", () => keepNextForecast(env, getSupabaseService(env), todayMyt()))
+          .then((r) => { if (r.kept) console.log(`[cron forecast-kept] kept=${r.kept} left=${r.left}`); })
+          .catch((e) => console.error("[cron forecast-kept]", e))
+      );
       ctx.waitUntil(
         track("mcp-alerts", () => runAlerts(env, ctx, event.scheduledTime))
           .then((r) => { if (r.sent || r.failed) console.log(`[cron mcp-alerts] ${JSON.stringify(r)}`); })
