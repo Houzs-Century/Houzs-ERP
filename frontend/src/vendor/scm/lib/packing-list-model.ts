@@ -380,6 +380,35 @@ export function regionLorrySummary(region: Pick<PackingRegionRow, 'lorry_plates'
   return parts.join(', ') || '—';
 }
 
+/** The three packing list kinds (owner 2026-12-22): per lorry, per region (pick only), and per
+ *  region with every customer listed but no lorry and no stop sequence. */
+export type PackingView = 'lorry' | 'region' | 'customer';
+
+export function parsePackingView(v: string | null): PackingView {
+  return v === 'region' || v === 'customer' ? v : 'lorry';
+}
+
+/** A region's DOs for the By customer sheet: numbered 1..N by customer name, then DO number, so
+ *  the numbers say nothing about lorries or delivery sequence. */
+export function customerStops(region: Pick<PackingRegionRow, 'dos'>): PackingStop[] {
+  const dos = [...region.dos].sort((a, b) =>
+    Number(!a.customer_name) - Number(!b.customer_name)
+    || byCode(a.customer_name ?? '', b.customer_name ?? '')
+    || byCode(a.do_number ?? '', b.do_number ?? ''));
+  return regionStops({ dos });
+}
+
+/** Part A for the By customer sheet: the lorry sheet's sections with customers lowest number
+ *  first, because this sheet has no last-in-first-out loading. */
+export function pickSectionsByCustomer(sections: readonly PickSection[]): PickSection[] {
+  const asc = (r: PickRow): PickRow => ({ ...r, customers: [...r.customers].sort((a, b) => a - b) });
+  return sections.map((s) => ({
+    ...s,
+    rows: s.rows.map(asc),
+    groups: [...s.groups].sort((a, b) => a.stop_no - b.stop_no).map((g) => ({ ...g, rows: g.rows.map(asc) })),
+  }));
+}
+
 /** Units per pick category for one region, every category present (0 when none). */
 export function regionCategoryUnits(region: Pick<PackingRegionRow, 'dos'>): Record<PackCategory, number> {
   const out = Object.fromEntries(PACK_CATEGORY_ORDER.map((c) => [c, 0])) as Record<PackCategory, number>;

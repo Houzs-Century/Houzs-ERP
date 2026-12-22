@@ -13,6 +13,7 @@ import type { PdfAction } from '../lib/pdf-common';
 
 type Props = {
   date: string;
+  kind: 'region' | 'customer';
   regions: PackingRegionRow[] | null;
   loading: boolean;
   error: string | null;
@@ -23,16 +24,16 @@ type Props = {
 
 const count = (n: number) => <span className="tabular-nums">{n}</span>;
 
-export function DoPackingRegionsTable({ date, regions, loading, error, scanSheets, busy, onPrint }: Props) {
+export function DoPackingRegionsTable({ date, kind, regions, loading, error, scanSheets, busy, onPrint }: Props) {
   const times = (r: PackingRegionRow) => packingScanTimesFor(scanSheets, 'region', r.region);
   const units = (r: PackingRegionRow) => regionCategoryUnits(r);
   const columns: Column<PackingRegionRow>[] = [
     { key: 'region', label: 'Region', width: '120px', render: (r) => <span className="font-semibold text-ink">{r.label}</span>, getValue: (r) => r.label },
-    {
+    ...(kind === 'customer' ? [] : [{
       key: 'lorries', label: 'Lorries',
       render: (r) => <span className="whitespace-normal break-words font-mono text-[12px]" title={regionLorrySummary(r)}>{regionLorrySummary(r)}</span>,
       getValue: (r) => regionLorrySummary(r),
-    },
+    } satisfies Column<PackingRegionRow>]),
     { key: 'dos', width: '64px', label: 'DOs', align: 'right', render: (r) => count(r.do_count), getValue: (r) => r.do_count, exportFormat: 'number' },
     { key: 'customers', width: '96px', label: 'Customers', align: 'right', render: (r) => count(r.customer_count), getValue: (r) => r.customer_count, exportFormat: 'number' },
     { key: 'mattress', width: '96px', label: 'Mattress', align: 'right', render: (r) => count(units(r).MATTRESS), getValue: (r) => units(r).MATTRESS, exportFormat: 'number' },
@@ -64,8 +65,8 @@ export function DoPackingRegionsTable({ date, regions, loading, error, scanSheet
 
   return (
     <DataTable<PackingRegionRow>
-      tableId="do-packing-regions"
-      exportName={`packing-regions-${date}`}
+      tableId={kind === 'customer' ? 'do-packing-customers' : 'do-packing-regions'}
+      exportName={`packing-${kind === 'customer' ? 'customers' : 'regions'}-${date}`}
       columns={columns}
       rows={error ? null : regions}
       loading={loading}
