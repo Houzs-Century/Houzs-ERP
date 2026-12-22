@@ -98,6 +98,25 @@ try {
        WHERE kind = 'reset_not_mailed' AND at >= ${FROM}::timestamptz AND at < ${TO}::timestamptz
        GROUP BY 1 ORDER BY 2 DESC`,
   );
+  show(
+    "month to date (UTC from 1 Dec): sent attempts by purpose",
+    await pg`
+      SELECT purpose, count(*)::int AS n
+        FROM email_log
+       WHERE status = 'sent' AND created_at::timestamptz >= '2026-12-01T00:00:00Z'::timestamptz
+       GROUP BY 1 ORDER BY 2 DESC`,
+  );
+  show(
+    "duplicates: sent ASSR emails, sends vs distinct (ref, recipient) per UTC day",
+    await pg`
+      SELECT day, purpose, count(*)::int AS sends, count(DISTINCT k)::int AS distinct_targets
+        FROM (SELECT (created_at::timestamptz AT TIME ZONE 'UTC')::date AS day, purpose,
+                     ref_type || ':' || coalesce(ref_id::text, '') || '|' || lower(to_addr) AS k
+                FROM email_log
+               WHERE status = 'sent' AND purpose LIKE 'assr_%'
+                 AND created_at::timestamptz >= ${FROM}::timestamptz AND created_at::timestamptz < ${TO}::timestamptz) x
+       GROUP BY 1, 2 ORDER BY 1, 2`,
+  );
   console.log("\nDone. Read-only: SELECT only.");
 } catch (e) {
   console.error("Query failed:", e instanceof Error ? e.message.slice(0, 300) : "unknown");
