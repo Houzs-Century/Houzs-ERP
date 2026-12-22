@@ -56,30 +56,48 @@ export async function markRequestPcoIssued(
   return { claimed: true };
 }
 
-/** A cancelled Purchase Order lets go of the request it was raised from: the
-    request reads APPROVED again, with no po_id, so the Purchaser can raise
-    another order from it (2990-0027 — PDR2610-009 stayed "PO raised" on a
-    cancelled PO2610-068 and nothing could be raised again). Guarded on the
-    request still naming this PO. A reopened PO does not take it back. */
-export async function releaseRequestFromCancelledPo(
+async function releaseRequestFromCancelledOrder(
   sb: SupabaseClient,
   companyId: number,
-  po: { id: string; po_number: string | null },
+  order: { id: string; number: string | null; link: 'po_id' | 'pco_id'; issued: 'PO_ISSUED' | 'PCO_ISSUED'; label: string },
   actor: AuditActor | null | undefined,
 ): Promise<void> {
   const { data, error } = await sb.from('product_requests').select('id, request_no')
-    .eq('company_id', companyId).eq('po_id', po.id).eq('status', 'PO_ISSUED');
+    .eq('company_id', companyId).eq(order.link, order.id).eq('status', order.issued);
   if (error) return;
   for (const r of (data ?? []) as Row[]) {
     const { data: moved, error: mErr } = await sb.from('product_requests')
-      .update({ status: 'APPROVED', po_id: null, updated_at: new Date().toISOString() })
-      .eq('company_id', companyId).eq('id', r.id).eq('po_id', po.id).eq('status', 'PO_ISSUED').select('id').maybeSingle();
+      .update({ status: 'APPROVED', [order.link]: null, updated_at: new Date().toISOString() })
+      .eq('company_id', companyId).eq('id', r.id).eq(order.link, order.id).eq('status', order.issued).select('id').maybeSingle();
     if (mErr || !moved) continue;
     await recordEntityAudit(sb, {
       entityType: 'PRODUCT_REQUEST', entityId: String(r.id), entityDocNo: String(r.request_no), action: 'UPDATE',
       actor, companyId, statusSnapshot: 'APPROVED',
-      fieldChanges: compactChanges([fieldChange('status', 'PO_ISSUED', 'APPROVED'), fieldChange('poNumber', po.po_number, null)]),
-      note: `${po.po_number ?? 'Purchase Order'} cancelled`,
+      fieldChanges: compactChanges([fieldChange('status', order.issued, 'APPROVED'), fieldChange(order.label, order.number, null)]),
+      note: `${order.number ?? order.label} cancelled`,
     });
   }
 }
+
+/** A cancelled Purchase Order lets go of the request it was raised from: the
+    request reads APPROVED again, with no po_id, so the Purchaser can raise
+    another order from it (2990-0027). Guarded on the request still naming this
+    PO. A reopened PO does not take it back. */
+export const releaseRequestFromCancelledPo = (
+  sb: SupabaseClient,
+  companyId: number,
+  po: { id: string; po_number: string | null },
+  actor: AuditActor | null | undefined,
+): Promise<void> =>
+  releaseRequestFromCancelledOrder(sb, companyId, { id: po.id, number: po.po_number, link: 'po_id', issued: 'PO_ISSUED', label: 'poNumber' }, actor);
+
+/** A cancelled Purchase Consignment Order lets go of the request it was raised
+    from (2990-0088): the request reads APPROVED again, with no pco_id, so a new
+    PC Order can be raised from it. Guarded on the request still naming this PCO. */
+export const releaseRequestFromCancelledPco = (
+  sb: SupabaseClient,
+  companyId: number,
+  pco: { id: string; pc_number: string | null },
+  actor: AuditActor | null | undefined,
+): Promise<void> =>
+  releaseRequestFromCancelledOrder(sb, companyId, { id: pco.id, number: pco.pc_number, link: 'pco_id', issued: 'PCO_ISSUED', label: 'pcoNumber' }, actor);
