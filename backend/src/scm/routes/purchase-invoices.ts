@@ -20,8 +20,12 @@ import {
   orderSofaModuleRowsWithinBuilds,
   sortSoLinesByGroupRank,
 } from '../shared/so-line-display';
-import { postPiAccounting, reversePiAccounting, resyncPiAccounting } from './accounting';
+import { postPiAccounting, reversePiAccounting } from './accounting';
 import { piLedgerOutcome } from '../lib/pi-ledger-outcome';
+import { ledgerFollowsPi } from '../lib/pi-ledger-follow';
+import { storeBlankPiLineGroups, type PiDraftLine } from '../lib/pi-line-groups';
+import { fillBlankItemGroups } from '../lib/sku-category';
+import { storedDay } from '../../acc/engine';
 import { recostForPi, recostFromGrn } from '../lib/recost';
 import { normalizeCurrency, normalizeExchangeRate, masterRateForCurrency } from '../lib/fx';
 import { assertForeignRatePostable, assertForeignRatePatchable } from '../lib/fx-guard';
@@ -46,7 +50,7 @@ import { enqueueConvert, recordParentlessCreate, enqueueCancel, enqueueEdit, ret
 import { sourceGrnIdsForPi } from '../lib/convert-parent';
 import { refuseMigratedSources, receiptMustMirrorAutoCount } from '../lib/migrated-chain';
 import { MIGRATED_RECEIPTS_NOT_INVOICED_IN_AUTOCOUNT } from '../lib/migrated-receipts-not-invoiced.generated';
-import { attachGrnLineFacts, withPoPriceSnapshot } from '../lib/pi-po-price'; import { loadOutstandingGrnLines } from '../lib/outstanding-grn-lines';
+import { attachGrnLineFacts, withPiLineStamps } from '../lib/pi-po-price'; import { loadOutstandingGrnLines } from '../lib/outstanding-grn-lines';
 import { refuseWithoutWriting } from '../lib/no-write-refusal';
 import { insertFailed, loadFailed, rollbackPi, committedAnyway } from '../lib/pi-create-refusals';
 import { recomputePiTotals, reallocatePiCharges } from '../lib/pi-money-rollups';
@@ -606,7 +610,7 @@ purchaseInvoices.post('/', async (c) => {
   const h = header as unknown as { id: string; invoice_number: string };
 
   const rowsWithId = itemRows.map((r) => ({ ...r, purchase_invoice_id: h.id }));
-  const { error: iErr } = await withPoPriceSnapshot(sb, rowsWithId, () => sb.from('purchase_invoice_items').insert(stampCompany(rowsWithId, c)));
+  const { error: iErr } = await withPiLineStamps(sb, rowsWithId, activeCompanyId(c) ?? null, () => sb.from('purchase_invoice_items').insert(stampCompany(rowsWithId, c)));
   if (iErr) {
     // HC-0004: the DB cap (mig 20261014T1410) refused a line past its GRN line.
     if (isGrnLineOverInvoiced(iErr)) {
@@ -680,15 +684,15 @@ export const postPurchaseInvoiceHandler = async (c: any) => {
   }
 
   const { data: draftLines, error: draftLinesErr } = await sb.from('purchase_invoice_items')
-    .select('grn_item_id').eq('purchase_invoice_id', id);
+    .select('id, grn_item_id, item_code, material_kind, item_group').eq('purchase_invoice_id', id);
   if (draftLinesErr) {
     return c.json({
       error: 'lookup_failed',
       reason: `Could not read this invoice's lines, so it was NOT confirmed: ${draftLinesErr.message}`,
     }, 500);
   }
-  const draftGrnItemIds = ((draftLines ?? []) as Array<{ grn_item_id: string | null }>)
-    .map((l) => l.grn_item_id);
+  const draftRows = (draftLines ?? []) as PiDraftLine[];
+  const draftGrnItemIds = draftRows.map((l) => l.grn_item_id);
   {
     const posted = await piGrnPostedVerdict(sb, co.companyId, draftGrnItemIds);
     if (!posted.ok) {
@@ -766,6 +770,7 @@ export const postPurchaseInvoiceHandler = async (c: any) => {
   }
 
   await recomputeGrnInvoiced(sb, draftGrnItemIds);
+  await storeBlankPiLineGroups(sb, co.companyId, draftRows);
   const postRes = await postPiAccounting(sb, curRow.invoice_number);
   if (!postRes.ok) {
     // eslint-disable-next-line no-console
@@ -969,9 +974,11 @@ export const createPurchaseInvoicesFromGrnItemsHandler = async (c: Context<{ Bin
     await recomputeGrnInvoiced(sb, draft.grnItemIds);
     await reallocatePiCharges(sb, draft.id, undefined, activeCompanyId(c));
     for (const grnId of draft.grnIds) await recostFromGrn(sb, grnId);
+    const ledger = await ledgerFollowsPi(sb, draft.invoiceNumber);
     created.push({
       id: draft.id, invoiceNumber: draft.invoiceNumber,
       supplierId: draft.supplierId, grnCount: draft.grnIds.length, lineCount: draft.lineCount,
+      ...(ledger ? { ledger } : {}),
       ...(bucketAc?.problems.length ? { acNotSent: bucketAc.problems } : {}),
     });
   }
@@ -1081,7 +1088,7 @@ export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
     special_order_price_sen: it.special_order_price_sen ?? 0,
     discount_sen: discFor(it),
   }));
-  const { error: insErr } = await withPoPriceSnapshot(sb, rows, () => sb.from('purchase_invoice_items').insert(stampCompany(rows, c)));
+  const { error: insErr } = await withPiLineStamps(sb, rows, activeCompanyId(c) ?? null, () => sb.from('purchase_invoice_items').insert(stampCompany(rows, c)));
   if (insErr) {
     await sb.from('purchase_invoices').delete().eq('id', h.id);
     if (isGrnLineOverInvoiced(insErr)) return c.json({ error: 'qty_exceeds_remaining', message: 'Another purchase invoice already bills these goods received lines. Refresh and try again.', reason: insErr.message }, 409);
@@ -1110,6 +1117,7 @@ export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
 
   await reallocatePiCharges(sb, h.id, undefined, activeCompanyId(c));
   await recostFromGrn(sb, g.id);
+  const ledger = await ledgerFollowsPi(sb, h.invoice_number);
 
   const { problems: acNotSent } = await enqueueConvert(sb, {
     companyId: activeCompanyId(c),
@@ -1122,7 +1130,7 @@ export const createPurchaseInvoiceFromGrnHandler = async (c: any) => {
     createdBy: c.get('houzsUser')?.id ?? null,
   });
 
-  return c.json({ id: h.id, invoiceNumber: h.invoice_number, ...(acNotSent.length ? { acNotSent } : {}) }, 201);
+  return c.json({ id: h.id, invoiceNumber: h.invoice_number, ledger, ...(acNotSent.length ? { acNotSent } : {}) }, 201);
 };
 purchaseInvoices.post('/from-grn', createPurchaseInvoiceFromGrnHandler);
 purchaseInvoices.post('/from-consignment-sold', createPiFromConsignmentSoldHandler);
@@ -1203,16 +1211,17 @@ purchaseInvoices.patch('/:id', async (c) => {
     });
   }
 
+  const after = (data ?? {}) as unknown as Record<string, unknown>;
+  const entryChanges = piRateChanged
+    || storedDay(before.invoice_date) !== storedDay(after.invoice_date)
+    || before.supplier_id !== after.supplier_id;
+  const ledger = entryChanges ? await ledgerFollowsPi(sb, after.invoice_number as string | undefined) : undefined;
   if (piRateChanged) {
-    const inv = (data as { invoice_number?: string } | null)?.invoice_number;
-    if (inv) {
-      try { await resyncPiAccounting(sb, inv); } catch (e) { /* eslint-disable-next-line no-console */ console.error('[pi-patch] resync failed:', inv, e); }
-    }
     await reallocatePiCharges(sb, id, undefined, activeCompanyId(c));
     try { await recostForPi(sb, id); } catch (e) { /* eslint-disable-next-line no-console */ console.error('[pi-patch] recost failed:', id, e); }
   }
   await queueAcPiEdit(c, id);
-  return c.json({ purchaseInvoice: data });
+  return c.json({ purchaseInvoice: data, ledger });
 });
 
 purchaseInvoices.post('/:id/items', async (c) => {
@@ -1228,7 +1237,7 @@ purchaseInvoices.post('/:id/items', async (c) => {
      a predicate — it tags the new line as ours while hanging it off the other
      company's invoice. piLocked below returns null on a miss, so it is not a
      load either. */
-  const { data: own, error: ownErr } = await scopeToCompany(sb.from('purchase_invoices').select('id, grn_id').eq('id', piId), c).maybeSingle();
+  const { data: own, error: ownErr } = await scopeToCompany(sb.from('purchase_invoices').select('id, grn_id, invoice_number').eq('id', piId), c).maybeSingle();
   if (ownErr) return c.json({ error: 'lookup_failed', reason: ownErr.message }, 500);
   if (!own) return c.json({ error: 'not_found' }, 404);
   const lock = await piLocked(sb, piId);
@@ -1294,10 +1303,11 @@ purchaseInvoices.post('/:id/items', async (c) => {
     variants: (it.variants as unknown) ?? null,
     item_group: (it.itemGroup as string) ?? null,
     description: (it.description as string) ?? null,
-    description2: buildVariantSummary(String(it.itemGroup ?? ''), (it.variants as Record<string, unknown> | null) ?? null) || null,
     uom: (it.uom as string) ?? 'UNIT',
   };
-  const { data, error } = await withPoPriceSnapshot(sb, [row], () => sb.from('purchase_invoice_items').insert({ ...row, company_id: activeCompanyId(c) }).select(ITEM).single());
+  await fillBlankItemGroups(sb, [row], activeCompanyId(c) ?? null);
+  row.description2 = buildVariantSummary(String(row.item_group ?? ''), (it.variants as Record<string, unknown> | null) ?? null) || null;
+  const { data, error } = await withPiLineStamps(sb, [row], activeCompanyId(c) ?? null, () => sb.from('purchase_invoice_items').insert({ ...row, company_id: activeCompanyId(c) }).select(ITEM).single());
   if (isGrnLineOverInvoiced(error)) return c.json({ error: 'qty_exceeds_remaining', message: 'Add qty exceeds what is left to bill on the goods received line.', reason: error?.message }, 409);
   if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);
 
@@ -1351,8 +1361,9 @@ purchaseInvoices.post('/:id/items', async (c) => {
   await recomputePiTotals(sb, piId);
   await reallocatePiCharges(sb, piId, undefined, activeCompanyId(c));
   await recostForPi(sb, piId);
+  const ledger = await ledgerFollowsPi(sb, (own as { invoice_number?: string }).invoice_number);
   await queueAcPiEdit(c, piId, [], ((data as { id?: unknown } | null)?.id ? [String((data as { id?: unknown }).id)] : []));
-  return c.json({ item: data }, 201);
+  return c.json({ item: data, ledger }, 201);
 });
 
 purchaseInvoices.patch('/:id/items/:itemId', async (c) => {
@@ -1360,7 +1371,7 @@ purchaseInvoices.patch('/:id/items/:itemId', async (c) => {
   /* company-scope: prove the PARENT invoice first. The M10 note below scopes the
      LINE to this PI, which proves the pair belongs together, never whose it is —
      both ids come from the caller. */
-  const { data: own, error: ownErr } = await scopeToCompany(c.get('supabase').from('purchase_invoices').select('id, grn_id').eq('id', piId), c).maybeSingle();
+  const { data: own, error: ownErr } = await scopeToCompany(c.get('supabase').from('purchase_invoices').select('id, grn_id, invoice_number').eq('id', piId), c).maybeSingle();
   if (ownErr) return c.json({ error: 'lookup_failed', reason: ownErr.message }, 500);
   if (!own) return c.json({ error: 'not_found' }, 404);
   const parentGrnId = (own as { grn_id?: string | null }).grn_id ?? null;
@@ -1375,7 +1386,7 @@ purchaseInvoices.patch('/:id/items/:itemId', async (c) => {
   if (lock) return c.json(lock, 409);
 
   const { data: prevRow } = await scopeToCompanyId(sb.from('purchase_invoice_items')
-    .select(PI_LINE_AUDIT_SELECT + ', variants, grn_item_id')
+    .select(PI_LINE_AUDIT_SELECT + ', variants, grn_item_id, material_kind')
     .eq('id', itemId).eq('purchase_invoice_id', piId), co.companyId).maybeSingle();
   if (!prevRow) return c.json(NOT_THIS_COMPANY, 404);
   const prev = prevRow as unknown as Record<string, unknown>;
@@ -1406,9 +1417,13 @@ purchaseInvoices.patch('/:id/items/:itemId', async (c) => {
     if (it[from] !== undefined) updates[to] = it[from];
   }
   {
-    const effGroup = (it.itemGroup ?? (prev as { item_group?: string }).item_group) as string | null | undefined;
+    const eff: Record<string, unknown> = {
+      material_kind: prev.material_kind, item_code: it.itemCode ?? prev.item_code, item_group: it.itemGroup ?? prev.item_group,
+    };
+    await fillBlankItemGroups(sb, [eff], co.companyId);
+    updates.item_group = eff.item_group;
     const effVariants = (it.variants ?? (prev as { variants?: unknown }).variants) as Record<string, unknown> | null | undefined;
-    updates['description2'] = buildVariantSummary(String(effGroup ?? ''), effVariants ?? null) || null;
+    updates['description2'] = buildVariantSummary(String(eff.item_group ?? ''), effVariants ?? null) || null;
   }
 
   if (!grnItemId && it.itemCode !== undefined) {
@@ -1476,12 +1491,9 @@ purchaseInvoices.patch('/:id/items/:itemId', async (c) => {
   await recomputePiTotals(sb, piId);
   await reallocatePiCharges(sb, piId, undefined, activeCompanyId(c));
   await recostForPi(sb, piId);
-  try {
-    const { data: h } = await sb.from('purchase_invoices').select('invoice_number').eq('id', piId).maybeSingle();
-    if (h) await resyncPiAccounting(sb, (h as { invoice_number: string }).invoice_number);
-  } catch (e) { /* eslint-disable-next-line no-console */ console.error('[pi-accounting] post-line-edit resync failed:', e); }
+  const ledger = await ledgerFollowsPi(sb, (own as { invoice_number?: string }).invoice_number);
   await queueAcPiEdit(c, piId);
-  return c.json({ ok: true });
+  return c.json({ ok: true, ledger });
 });
 
 purchaseInvoices.delete('/:id/items/:itemId', async (c) => {
@@ -1489,7 +1501,7 @@ purchaseInvoices.delete('/:id/items/:itemId', async (c) => {
   const sb = c.get('supabase');
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
-  const { data: own, error: ownErr } = await scopeToCompanyId(sb.from('purchase_invoices').select('id').eq('id', piId), co.companyId).maybeSingle();
+  const { data: own, error: ownErr } = await scopeToCompanyId(sb.from('purchase_invoices').select('id, invoice_number').eq('id', piId), co.companyId).maybeSingle();
   if (ownErr) return c.json({ error: 'lookup_failed', reason: ownErr.message }, 500);
   if (!own) return c.json(NOT_THIS_COMPANY, 404);
   const lock = await piLocked(sb, piId);
@@ -1534,10 +1546,7 @@ purchaseInvoices.delete('/:id/items/:itemId', async (c) => {
     await recostForPi(sb, piId);
   }
   await recomputePiTotals(sb, piId);
-  try {
-    const { data: h } = await sb.from('purchase_invoices').select('invoice_number').eq('id', piId).maybeSingle();
-    if (h) await resyncPiAccounting(sb, (h as { invoice_number: string }).invoice_number);
-  } catch (e) { /* eslint-disable-next-line no-console */ console.error('[pi-accounting] post-line-delete resync failed:', e); }
+  const ledger = await ledgerFollowsPi(sb, (own as { invoice_number?: string }).invoice_number);
   await queueAcPiEdit(c, piId, retire);
-  return c.body(null, 204);
+  return c.json({ ok: true, ledger });
 });

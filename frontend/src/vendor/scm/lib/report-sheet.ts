@@ -24,6 +24,7 @@ export type SheetColumn = {
   /** The 累计 column — a rule after it, as on the screen. */
   edge?: boolean;
   group?: string;
+  printTogether?: string;
   /** Read left to right — a name, a date, a note: heading and cells flush left (the
       Event Commission's order lists, owner 2026-11-13: 「export 出来…做好看一点」).
       Right when absent, as every figure. */
@@ -47,7 +48,8 @@ export type SheetTable = {
 /** The screen's totals-below rule on a file (owner 2026-11-05: Excel and PDF the same
     way): a group below the top level whose rows follow it is open — its figures move to
     a "Total <name>" row after them and its title prints bare; a folded group (no rows
-    after it) keeps its figures; a group whose one row prints its figures gets no Total row. */
+    after it) keeps its figures; a group whose one row prints its figures gets no Total row,
+    nor one whose title carries none (gridSheet's, its total row already there). */
 export function rowsWithTotalsBelow(rows: SheetRow[]): SheetRow[] {
   const out: SheetRow[] = [];
   const stack: Array<{ group: SheetRow; under: SheetRow[] }> = [];
@@ -58,7 +60,7 @@ export function rowsWithTotalsBelow(rows: SheetRow[]): SheetRow[] {
   rows.forEach((r, i) => {
     while (stack.length > 0 && stack[stack.length - 1]!.group.depth >= r.depth) close(stack.pop()!);
     stack[stack.length - 1]?.under.push(r);
-    const group = r.depth > 0 && (r.kind === 'category' || r.kind === 'unassigned') && (rows[i + 1]?.depth ?? -1) > r.depth;
+    const group = r.depth > 0 && r.cells.length > 0 && (r.kind === 'category' || r.kind === 'unassigned') && (rows[i + 1]?.depth ?? -1) > r.depth;
     if (group) {
       const bare: SheetRow = { ...r, cells: [] };
       delete bare.spans;
@@ -180,11 +182,11 @@ export function monthlyTable(columns: MonthColumn[], shown: MonthlyLine[], showP
     Deposit), and a line's figure running across columns on the screen runs across
     the same cells here. */
 export function statementColumnsTable(
-  columns: ReadonlyArray<{ key: string; label: string; pct: boolean; edge?: boolean; group?: string }>,
+  columns: ReadonlyArray<{ key: string; label: string; pct: boolean; edge?: boolean; group?: string; printTogether?: string }>,
   shown: MonthlyLine[],
 ): SheetTable {
   const cols: SheetColumn[] = columns.flatMap((c): SheetColumn[] => {
-    const group = c.group ? { group: c.group } : {};
+    const group = { ...(c.group ? { group: c.group } : {}), ...(c.printTogether ? { printTogether: c.printTogether } : {}) };
     return c.pct
       ? [{ label: c.label, kind: 'amount', ...group }, { label: '%', kind: 'pct', beside: true, edge: c.edge, ...group }]
       : [{ label: c.label, kind: 'amount', edge: c.edge, ...group }];

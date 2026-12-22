@@ -6,7 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { ADD_LINE_LABEL } from "../vendor/scm/lib/add-line-handoff";
 import { useAddPurchaseOrderItem } from "../vendor/scm/lib/suppliers-queries";
 import { useAddGrnItem } from "../vendor/scm/lib/grn-queries";
-import { useAddPurchaseInvoiceItem } from "../vendor/scm/lib/purchase-invoice-queries";
+import { PI_SAVED_NOT_IN_LEDGER, tellPiLedgerGap, useAddPurchaseInvoiceItem } from "../vendor/scm/lib/purchase-invoice-queries";
 import { useAddSalesInvoiceItem } from "../vendor/scm/lib/sales-invoice-queries";
 import { zeroCostRefusalFrom, zeroCostRefusalText } from "../vendor/scm/lib/zero-cost-refusal";
 import { MoneyInput } from "../vendor/scm/components/MoneyInput";
@@ -79,7 +79,7 @@ function AddLineRow({ doc, docId, header, onAdded }: { doc: AddLineDoc; docId: s
     try {
       if (doc === "po") await po.mutateAsync(body as Parameters<typeof po.mutateAsync>[0]);
       else if (doc === "grn") await grn.mutateAsync(body as Parameters<typeof grn.mutateAsync>[0]);
-      else if (doc === "pi") await pi.mutateAsync(body as Parameters<typeof pi.mutateAsync>[0]);
+      else if (doc === "pi") void tellPiLedgerGap(PI_SAVED_NOT_IN_LEDGER, (await pi.mutateAsync(body as Parameters<typeof pi.mutateAsync>[0])).ledger);
       else await si.mutateAsync(body as Parameters<typeof si.mutateAsync>[0]);
       invalidateMobileLists(qc);
       onAdded();

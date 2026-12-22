@@ -29,7 +29,7 @@ import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';
-import { countPoolerBytes } from '../src/db/pooler-egress';
+import { countPoolerBytes } from '@houzs-it/egress-tracking';
 import { d1Compat } from '../src/db/d1-compat';
 import { WORLD_DB_DDL, WORLD_DB_TABLES, deliveryBoardWorld, insertWorld } from './lib/delivery-board-world';
 
@@ -289,17 +289,17 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
   });
   /* The five band reads the desktop board fires on every reload, on a production-size
-     world, with every Postgres result counted (db/pooler-egress.ts). The ceiling is the
+     world, with every Postgres result counted (@houzs-it/egress-tracking). The ceiling is the
      whole point: BAND_BYTES is what the five reads together are allowed to pull. BAND_BODY
      is the sha256 of each band's answer as it stood before the cut, so a byte saved that
      changes one field of the board fails here instead of reaching the board. */
   const BAND_BYTES = 5_700_000;
   const BAND_BODY: Record<number, string> = {
-    1: 'c21216d0a6fdd597791135f5f61d3ec39f93c77035390db5ce016f9aa03abee3',
-    2: '179973c2b2009c8c9654eb1f58bc4e29f1a6be81adb049bcd1d8ac43de2768e9',
-    3: 'feef7407c7d624bc17821450341cad51b72ed547b65181cd1a004dbd5dcda667',
-    4: 'dba01658ae8ca0c50fe73e381888c036e1f4c18c1008988b11a898ad1e80645d',
-    5: 'a6090efaaf783165ab2a8b09e641d0ec58e2ec61eeee88575ed82bd44d92ddda',
+    1: 'adf04387a8c20efeddcc882f1e063ed02ee5de3929da98e3cae73897e2d61a57', // HC-0295: Pending Schedule stamp only on a contacted SO
+    2: '37645cc27bc939d83319ec497987d9e457d053fb5f5f94ebb3d78b50786624b2', // HC-0295: Pending Schedule stamp only on a contacted SO
+    3: '6dad6707c1ed67bdb27b3ea406f2b4b286de8504f109ac20fd8f59abbe4b1568', // HC-0295: Pending Schedule stamp only on a contacted SO
+    4: '2c1aae78e91e588e2d27d1ec49f46fec1a8d3313c81bd417d82992c73ccd1d5b', // HC-0295: Pending Schedule stamp only on a contacted SO
+    5: 'fda0d53c08cbd2f5856dd3164060977e9c73f464325463d81cd2543eb25dbdc5', // HC-0295: Pending Schedule stamp only on a contacted SO
   };
 
   test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {

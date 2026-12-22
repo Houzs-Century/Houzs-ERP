@@ -2977,10 +2977,12 @@
   },
   "POST /api/scm/accounting/settlement/rows/:id/sold-by": {
    "body": [
+    "accountCode",
     "companyId",
     "note"
    ],
    "types": {
+    "accountCode": "string",
     "companyId": "integer",
     "note": "string|null"
    },
@@ -7279,23 +7281,27 @@
   "PATCH /api/scm/warehouse/racks/:id": {
    "before": "/api/record-reads/warehouse-racks/:id"
   },
-  "PUT /api/scm/accounting/order-costs/:itemId": {
+  "PUT /api/scm/order-costs/:itemId": {
    "body": [
     "costSen"
    ],
    "types": {
     "costSen": "integer|null"
    },
-   "before": "/api/record-reads/order-cost-items/:itemId"
+   "before": "/api/record-reads/order-cost-items/:itemId",
+   "tier": "high",
+   "reason": "money (order cost)"
   },
-  "PUT /api/scm/accounting/order-costs/:itemId/no-cost": {
+  "PUT /api/scm/order-costs/:itemId/no-cost": {
    "body": [
     "marked"
    ],
    "types": {
     "marked": "boolean"
    },
-   "before": "/api/record-reads/order-cost-items/:itemId"
+   "before": "/api/record-reads/order-cost-items/:itemId",
+   "tier": "high",
+   "reason": "money (order cost)"
   },
   "POST /api/assr/:id{[0-9]+}/access": {
    "tier": "never",

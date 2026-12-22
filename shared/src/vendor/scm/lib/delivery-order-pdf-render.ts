@@ -49,6 +49,7 @@ import {
 } from './pdf-item-photos';
 import { markSuggestedRacks, shortRackLabels } from './rack-label';
 import { displayChains, type SourceChain } from '../../../lib/sourceChain';
+import { doHeaderRemarks, doLineRemarks, orderedPoNumbers } from '../../../lib/do-line-facts';
 
 /** The DO's print-time reads, injected so the browser and the Worker (AI Connector get_pdf) draw the same page. */
 export type DoPdfSources = {
@@ -86,9 +87,10 @@ export type DoHeader = {
   postcode: string | null;
   phone: string | null;
   notes: string | null;
+  note?: string | null;
   m3_total_milli: number | null;
-  /* The customer's OWN reference for this order. Houzs prints it beside our SO
-     number; 2990 does not (owner 2026-08-07). Resolution mirrors the DO detail
+  /* The customer's OWN reference for this order, printed beside our SO number by
+     both companies (owner 2026-12-21, replacing the 2990 omission). Resolution mirrors the DO detail
      page's refOf() so the document and the screen never disagree. All optional:
      the Consignment Note reuse passes a header without them. */
   po_doc_no?: string | null;
@@ -116,6 +118,10 @@ export type DoItem = {
   rack_suggested?: boolean | null;
   source_state?: 'locked' | 'worked_out' | null;
   photo_urls?: string[] | null;
+  notes?: string | null;
+  so_remark?: string | null;
+  so_po_numbers?: string[] | null;
+  source_adj?: boolean | null;
 };
 
 type Doc = import('jspdf').jsPDF;
@@ -266,7 +272,7 @@ function drawInfoPanel(doc: Doc, top: number, header: DoHeader, qr: { url: strin
       doc.text(tel, leftX + labelW, y);
     }
 
-    const note = (header.notes || '').trim();
+    const note = stripBookText(doHeaderRemarks(header).join('\n')).trim();
     if (note) {
       font(doc, S.body);
       const noteLines = doc.splitTextToSize(note, Math.min(78, colW)) as string[];
@@ -284,19 +290,17 @@ function drawInfoPanel(doc: Doc, top: number, header: DoHeader, qr: { url: strin
   const ROW_GAP = 2.2;
   const QR = 14;
   const QR_BOX = qr ? 18 : 0;
-  /* Houzs prints OUR number and the CUSTOMER'S own reference on separate lines;
-     2990 prints the single "SO Ref" (owner 2026-08-07). The customer reference
+  /* OUR number and the CUSTOMER'S own reference print on separate lines; 2990
+     keeps its "SO Ref" label for ours. The customer reference
      resolves exactly as the DO detail page's refOf() does — po_doc_no, then
      customer_so_no, then ref — so the document and the screen can never
      disagree about which of the three a given record actually carries. */
   const isHouzs = sources.companyCode() === HOUZS_COMPANY_CODE;
   const customerRef = header.po_doc_no || header.customer_so_no || header.ref || null;
-  const soRows = isHouzs
-    ? [
-        { label: 'SO No', value: header.so_doc_no, bold: true },
-        { label: 'Ref No.', value: customerRef },
-      ]
-    : [{ label: 'SO Ref', value: header.so_doc_no, bold: true }];
+  const soRows = [
+    { label: isHouzs ? 'SO No' : 'SO Ref', value: header.so_doc_no, bold: true },
+    { label: 'Ref No.', value: customerRef },
+  ];
 
   const rows: Array<{ label: string; value: string | null; bold?: boolean }> = [
     ...soRows,
@@ -483,7 +487,13 @@ export async function drawDeliveryOrderInto(
   // DO is QUANTITY-only (Owner 2026-06-26) — a delivery doc shows quantity /
   // volume, not money. The unit_price_sen still flows to the Sales Invoice.
   const descOf = (it: DoItem): string => {
-    const composed = [it.description, docVariantLine(it, fabric.ext, fabric.desc)]
+    const variant = docVariantLine(it, fabric.ext, fabric.desc);
+    const remarks = doLineRemarks(it)
+      .map((r) => stripBookText(r))
+      .filter((r) => r && !variant.includes(r))
+      .map((r) => `Remark: ${r}`);
+    const pos = orderedPoNumbers(it);
+    const composed = [it.description, variant, pos.length ? `PO: ${pos.join(', ')}` : null, ...remarks]
       .filter((s): s is string => Boolean(s));
     if (composed.length === 0) return EM_DASH;
     const lines = photoKeysOf(it.photo_urls).length > 0 ? appendPhotoMarker(composed) : composed;

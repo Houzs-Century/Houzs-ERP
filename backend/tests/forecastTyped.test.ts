@@ -16,7 +16,7 @@ import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { forecastTypedGetHandler, forecastTypedPutHandler, saveTyped, type TypedChange } from '../src/scm/routes/accounting-forecast-performance';
 import {
-  FAIR_LINES, LINE_ID, departmentMonthFigures, lineOfId, shareOut,
+  FAIR_LINES, LINE_ID, NO_PURCHASES, departmentMonthFigures, lineOfId, shareOut,
   type FairMonth, type ForecastAccount, type ForecastDepartments, type ForecastLines, type TypedMonth,
 } from '../src/scm/shared/forecast-pnl';
 
@@ -59,7 +59,7 @@ const LINES: ForecastLines = { '950-0000': { bp: 200 } };
 const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'otherIncomeSen', 'expensesSen', 'profitBeforeTaxSen', 'taxationSen', 'netProfitSen'] as const;
 
 const month = (typed: TypedMonth, fair: FairMonth | null = FAIR) => {
-  const got = departmentMonthFigures(LINES, {}, ACCS, fair, REPLACED, DEPTS, typed);
+  const got = departmentMonthFigures(LINES, {}, {}, ACCS, NO_PURCHASES, fair, REPLACED, DEPTS, typed);
   const dept = (key: string) => got.departments.find((d) => d.key === key)!;
   const marks = (x: { amountSen: number; typed: string | null; systemSen: number } | undefined) => (x ? [x.amountSen, x.typed, x.systemSen] : null);
   return {
@@ -109,7 +109,7 @@ describe('a figure typed for one department', () => {
   });
 
   test("a line Finance keyed on Actual is typed over too, its other departments' parts as they were", () => {
-    const got = departmentMonthFigures({ '900-S001': { amtSen: 1_100_000 } }, {}, ACCS, FAIR, REPLACED, DEPTS, { 'acc:900-S001': { ga: { amtSen: 1 } } });
+    const got = departmentMonthFigures({ '900-S001': { amtSen: 1_100_000 } }, {}, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, DEPTS, { 'acc:900-S001': { ga: { amtSen: 1 } } });
     const of = (key: string) => got.departments.find((d) => d.key === key)!.lines.find((l) => l.code === '900-S001')!.amountSen;
     expect([of('exhibition'), of('operation'), of('ga')]).toEqual([330_000, 550_000, 1]);
     expect(got.total.lines.find((l) => l.code === '900-S001')!.amountSen).toBe(880_001);
@@ -197,14 +197,14 @@ describe('typed on All departments', () => {
     const fair: FairMonth = { ...FAIR, amounts: { ...FAIR.amounts, sales: 10_000_001, service: 0 } };
     for (const bp of [1, 45, 1000, 1234, 3333, 4500, 9999, -250]) {
       const typed = { 'acc:900-S001': shareOut(thirds, 'acc:900-S001', { bp }) };
-      const got = departmentMonthFigures(LINES, {}, ACCS, fair, REPLACED, thirds, typed);
+      const got = departmentMonthFigures(LINES, {}, {}, ACCS, NO_PURCHASES, fair, REPLACED, thirds, typed);
       const line = got.total.lines.find((l) => l.code === '900-S001')!;
       const whole = (10_000_001 * bp) / 10_000;
       expect([line.bp, line.amountSen, line.typed], String(bp)).toEqual([bp, Math.sign(whole) * Math.round(Math.abs(whole)), 'percent']);
       expect(got.departments.reduce((s, d) => s + (d.lines.find((l) => l.code === '900-S001')?.amountSen ?? 0), 0)).toBe(line.amountSen);
     }
     for (const amtSen of [1, 2, 100, 987_654_321]) {
-      const got = departmentMonthFigures(LINES, {}, ACCS, fair, REPLACED, thirds, { 'acc:900-S001': shareOut(thirds, 'acc:900-S001', { amtSen }) });
+      const got = departmentMonthFigures(LINES, {}, {}, ACCS, NO_PURCHASES, fair, REPLACED, thirds, { 'acc:900-S001': shareOut(thirds, 'acc:900-S001', { amtSen }) });
       expect(got.total.lines.find((l) => l.code === '900-S001')!.amountSen).toBe(amtSen);
     }
   });

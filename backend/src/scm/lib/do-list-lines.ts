@@ -18,6 +18,7 @@ import { filterDoList, fromDoList, orderDoList, type DoListParams } from './do-l
 import { buildDoListRows, type DoListRowDeps } from './do-list-rows';
 import { canViewScmFinance } from './houzs-perms';
 import { doLineRemaining, type DoRemainingHeader } from './do-line-remaining';
+import { toFollowInvoicesOf } from './gifts-to-follow';
 import { warehouseLabel } from './warehouse-label';
 import { bindingsFor } from './autocount-outbox';
 import { buildVariantSummary } from '../shared/variant-summary';
@@ -154,6 +155,14 @@ export async function attachDoLines(
     const si = l.sales_invoice_id ? sis.byId.get(l.sales_invoice_id) : undefined;
     if (!l.do_item_id || !si?.invoice_number || String(si.status ?? '').toUpperCase() === 'CANCELLED') continue;
     invoiceNos.set(l.do_item_id, (invoiceNos.get(l.do_item_id) ?? new Set()).add(si.invoice_number));
+  }
+  for (const co of new Set(all.map((l) => Number(l.si?.company_id)).filter((n) => Number.isFinite(n) && n > 0))) {
+    // eslint-disable-next-line no-await-in-loop -- one company at a time; a page is almost always one company's
+    const followed = await toFollowInvoicesOf(sb, co, all.filter((l) => Number(l.si?.company_id) === co).map((l) => ({ id: l.id, so_item_id: l.so_item_id })));
+    if (!followed.ok) return { error: `gifts to follow: ${followed.reason}`, lineCount: 0 };
+    for (const [doItemId, on] of followed.byDoItem) {
+      for (const s of on) invoiceNos.set(doItemId, (invoiceNos.get(doItemId) ?? new Set()).add(s.invoiceNumber));
+    }
   }
 
   const companyId = activeCompanyId(c) ?? null;

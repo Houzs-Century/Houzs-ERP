@@ -217,6 +217,41 @@ export const useApproveProductRequest = () => {
   });
 };
 
+/** What a bulk approve did: each request is approved on its own, so one refusal never stops the rest. */
+export type BulkApproveOutcome = {
+  approved: string[];
+  failed: Array<{ requestNo: string; message: string }>;
+  pendingModels: number;
+};
+
+/** Approves the requests one after another through `approveOne`, collecting every refusal instead of stopping at the first. */
+export async function approveEach(
+  requests: ReadonlyArray<{ id: string; request_no: string }>,
+  approveOne: (id: string) => Promise<{ pendingModels: number }>,
+): Promise<BulkApproveOutcome> {
+  const out: BulkApproveOutcome = { approved: [], failed: [], pendingModels: 0 };
+  for (const r of requests) {
+    try {
+      const res = await approveOne(r.id);
+      out.approved.push(r.request_no);
+      out.pendingModels += Number(res.pendingModels) || 0;
+    } catch (e) {
+      out.failed.push({ requestNo: r.request_no, message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return out;
+}
+
+/** The Purchaser approves several waiting requests at once; each goes through the same approve route as a single one. */
+export const useBulkApproveProductRequests = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (requests: ReadonlyArray<{ id: string; request_no: string }>) => approveEach(requests, (id) =>
+      authedFetch<{ ok: true; needsModel: boolean; pendingModels: number }>(`/product-requests/${id}/approve`, { method: 'POST', body: JSON.stringify({ note: null }) })),
+    onSettled: () => invalidate(qc),
+  });
+};
+
 export const useRejectProductRequest = () => {
   const qc = useQueryClient();
   return useMutation({

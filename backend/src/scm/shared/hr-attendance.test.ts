@@ -31,6 +31,9 @@ describe("computeAttendanceDay", () => {
   test("leaving early is a shortfall", () => {
     expect(computeAttendanceDay(480, 960, rules)).toMatchObject({ regularWorkMin: 420, shortfallMin: 120 });
   });
+  test("a shift begun after the shift end bills only the 4h46m worked, with no shortfall dock", () => {
+    expect(computeAttendanceDay(22 * 60 + 44, 24 * 60 + 3 * 60 + 30, rules)).toMatchObject({ regularWorkMin: 0, otMin: 286, shortfallMin: 0 });
+  });
 });
 
 describe("work-date clock", () => {

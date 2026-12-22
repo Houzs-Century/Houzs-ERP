@@ -3,8 +3,10 @@ import type { BankColumnMap, BankParseConfig } from './bank-parse';
 import type { BankRecognitionRule, PayableBatch, PayoutAdviceForMatch, QrReportForMatch } from './bank-match';
 import type { LedgerMovement } from './bank-reconcile';
 import { lockMonthOf, monthAsDate, monthFromDate, type MonthLock } from './bank-lock';
+import { wholeRead } from './ledger-reads';
 import { isReversalPair } from './reversal-pairs';
 import { lineForRepeats, type LineForRepeats } from './bank-repeats';
+import { SOLD_BY_COLUMNS, SOLD_BY_SOURCE, isSoldByOther, soldByDocNo, type SoldByMark } from './sold-by-keys';
 import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
 
 export type BankStatementConfig = {
@@ -166,17 +168,20 @@ export async function loadPayableBatches(
  * bank's QR credit can be matched to those entries (acc/bank-match qrSalesFor).
  *
  * A QR line matched together with others (option B) is linked through its lead,
- * which holds the payments; the lead's report is the line's report. Reads fail
- * closed, as every read here does.
+ * which holds the payments; the lead's report is the line's report. A QR line
+ * booked as another company's (owner 2026-12-21) has no sale here: its own
+ * SETTLEFOR journal is the entry the credit is matched to. Reads fail closed,
+ * as every read here does.
  */
 export async function loadQrReports(
   sb: any, companyId: number,
 ): Promise<{ ok: true; reports: QrReportForMatch[] } | Fail> {
   const rows = await paginateAll<Record<string, any>>((f, t) => sb
-    .from('acc_settlement_rows').select('id, batch_id, line_no, txn_date, gross_sen, confirmed_at')
+    .from('acc_settlement_rows').select(`id, batch_id, line_no, txn_date, gross_sen, confirmed_at, ${SOLD_BY_COLUMNS}`)
     .eq('company_id', companyId).eq('channel', 'QR').order('id').range(f, t));
   if (rows.error) return { ok: false, reason: `QR lines: ${rows.error.message}` };
   const qrRows = rows.data ?? [];
+  const soldByOther = (r: Record<string, unknown>): boolean => r.confirmed_at != null && isSoldByOther(r as SoldByMark);
   if (qrRows.length === 0) return { ok: true, reports: [] };
 
   const batchIds = [...new Set(qrRows.map((r) => Number(r.batch_id)))];
@@ -190,10 +195,10 @@ export async function loadQrReports(
     .eq('company_id', companyId).in('settlement_row_id', ids).order('id').range(f, t));
   if (links.error) return { ok: false, reason: `QR sales: ${links.error.message}` };
 
-  const paymentIds = [...new Set(links.data.map((l) => String(l.payment_id)))];
-  const jes = paymentIds.length === 0 ? { data: [] as Array<Record<string, any>>, error: null } : await chunkIn<Record<string, any>>(paymentIds, (ids, f, t) => sb
+  const docNos = [...new Set([...links.data.map((l) => String(l.payment_id)), ...qrRows.filter(soldByOther).map((r) => soldByDocNo(Number(r.id)))])];
+  const jes = docNos.length === 0 ? { data: [] as Array<Record<string, any>>, error: null } : await chunkIn<Record<string, any>>(docNos, (ids, f, t) => sb
     .from('journal_entries').select('id, je_no, source_type, source_doc_no, reversed')
-    .eq('company_id', companyId).in('source_type', ['SOPAY', 'SIPAY']).in('source_doc_no', ids).eq('posted', true)
+    .eq('company_id', companyId).in('source_type', ['SOPAY', 'SIPAY', SOLD_BY_SOURCE]).in('source_doc_no', ids).eq('posted', true)
     .order('id').range(f, t));
   if (jes.error) return { ok: false, reason: `QR sales' entries: ${jes.error.message}` };
   const live = jes.data.filter((e) => e.reversed !== true);
@@ -209,6 +214,10 @@ export async function loadQrReports(
   }
   const entryOf = new Map<string, { jeNo: string; accounts: string[] }>();
   for (const e of live) entryOf.set(`${String(e.source_type)}:${String(e.source_doc_no)}`, { jeNo: String(e.je_no), accounts: debitsOf.get(String(e.id)) ?? [] });
+  const sale = (docNo: string | null, amountSen: number, source: string, id: string): QrReportForMatch['sales'][number] => {
+    const entry = entryOf.get(`${source}:${id}`);
+    return { docNo, amountSen, jeNo: entry?.jeNo ?? null, accounts: entry?.accounts ?? [] };
+  };
 
   const reports: QrReportForMatch[] = [];
   for (const b of batches.data) {
@@ -221,10 +230,11 @@ export async function loadQrReports(
       periodFrom: String(b.period_from ?? '').slice(0, 10),
       periodTo: String(b.period_to ?? '').slice(0, 10),
       lines: mine.map((r) => ({ lineNo: Number(r.line_no), txnDate: String(r.txn_date).slice(0, 10), grossSen: Number(r.gross_sen), linked: r.confirmed_at != null })),
-      sales: links.data.filter((l) => ids.has(Number(l.settlement_row_id))).map((l) => {
-        const entry = entryOf.get(`${String(l.payment_source)}:${String(l.payment_id)}`);
-        return { docNo: l.doc_no == null ? null : String(l.doc_no), amountSen: Number(l.amount_sen), jeNo: entry?.jeNo ?? null, accounts: entry?.accounts ?? [] };
-      }),
+      sales: [
+        ...links.data.filter((l) => ids.has(Number(l.settlement_row_id)))
+          .map((l) => sale(l.doc_no == null ? null : String(l.doc_no), Number(l.amount_sen), String(l.payment_source), String(l.payment_id))),
+        ...mine.filter(soldByOther).map((r) => sale("another company's order", Number(r.gross_sen), SOLD_BY_SOURCE, soldByDocNo(Number(r.id)))),
+      ],
     });
   }
   return { ok: true, reports };
@@ -289,13 +299,13 @@ export async function loadPayoutAdvices(
 export async function loadAccountLedger(
   sb: any, companyId: number, accountCode: string, upTo: string,
 ): Promise<{ ok: true; movements: LedgerMovement[] } | Fail> {
-  const { data, error } = await paginateAll<Record<string, any>>((lo, hi) => sb.from('v_gl_entries')
+  const { data, error } = await wholeRead(paginateAll<Record<string, any>>((lo, hi) => sb.from('v_gl_entries')
     .select('je_no, entry_date, source_type, source_doc_no, debit_sen, credit_sen, notes, party_name, reversed, reversed_by_je')
     .eq('company_id', companyId)
     .eq('account_code', accountCode)
     .lte('entry_date', upTo)
     .order('line_id')
-    .range(lo, hi));
+    .range(lo, hi)));
   if (error) return { ok: false, reason: error.message };
 
   const byJe = new Map<string, LedgerMovement>();

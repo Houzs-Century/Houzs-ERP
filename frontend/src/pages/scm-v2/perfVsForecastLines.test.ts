@@ -18,7 +18,7 @@
        with nothing but a typed figure too. */
 
 import { describe, expect, test } from 'vitest';
-import { FAIR_LINES, standInCodes, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastDepartments, type ForecastGrid } from '../../vendor/shared/forecast-pnl';
+import { FAIR_LINES, NO_PURCHASES, standInCodes, type FairMonth, type FairStandIns, type ForecastAccount, type ForecastDepartments, type ForecastGrid } from '../../vendor/shared/forecast-pnl';
 import type { DepartmentsAll, DeptNode } from '../../vendor/scm/lib/department-queries';
 import type { MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import fixture from './DepartmentPnl.fixture.json';
@@ -61,7 +61,7 @@ const DEPTS: ForecastDepartments = {
   months: ['2026-06', '2026-07', '2026-08'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'operation', label: 'Operation' }, { key: 'ga', label: 'G&A' }],
   selling: 'exhibition', setupDismantle: null, lines: {}, homes: {}, figures: [], between: [], salesShares: {},
 };
-const side = (months: string[]) => forecastSideOf(months, GRID, {}, ACCOUNTS, FAIRS, REPLACED, DEPTS, {});
+const side = (months: string[]) => forecastSideOf(months, GRID, {}, {}, ACCOUNTS, NO_PURCHASES, FAIRS, REPLACED, DEPTS, {});
 const read = (period: string | null, months: string[]): PerfForecastRead => ({ period, perf, forecast: side(months) });
 
 const line = (lines: MonthlyLine[], id: string): MonthlyLine => {
@@ -192,17 +192,17 @@ describe('the 3-month averages', () => {
     lines: { '900-D100': { ga: 200_000 }, '900-S100': { operation: 999 } },
     figures: [{ id: 'rebate:s1:volume', label: 'Supplier rebate (estimate)', block: 'otherIncome', column: 'exhibition', averageSen: 30_000 }],
   };
-  const averaged = (months: string[]) => forecastSideOf(months, GRID, {}, ACCOUNTS, FAIRS, REPLACED, AVERAGES, {});
+  const averaged = (months: string[]) => forecastSideOf(months, GRID, {}, {}, ACCOUNTS, NO_PURCHASES, FAIRS, REPLACED, AVERAGES, {});
 
   test('a figure typed over the view stands in place of the average and of the fairs; a month with only a typed figure counts', () => {
     const typed = {
       '2026-09': { 'acc:900-D100': { ga: { amtSen: 70_000 } }, 'fair:setup': { exhibition: { amtSen: 100_000 } } },
       '2026-12': { 'acc:900-D100': { operation: { amtSen: 1_000 } } },
     };
-    const f = forecastSideOf(['2026-09', '2026-12'], GRID, {}, ACCOUNTS, FAIRS, REPLACED, AVERAGES, typed)!;
+    const f = forecastSideOf(['2026-09', '2026-12'], GRID, {}, {}, ACCOUNTS, NO_PURCHASES, FAIRS, REPLACED, AVERAGES, typed)!;
     expect(f.lines['900-D100']).toBe(70_000 + 200_000 + 1_000);
     expect(f.fairs.setup).toBe(100_000);
-    expect(forecastSideOf(['2026-12'], {}, {}, ACCOUNTS, [], REPLACED, AVERAGES, {})).toBeNull();
+    expect(forecastSideOf(['2026-12'], {}, {}, {}, ACCOUNTS, NO_PURCHASES, [], REPLACED, AVERAGES, {})).toBeNull();
   });
 
   test("a line not keyed takes its average each month, a keyed one keeps its figure; a figure no account carries is added up by id", () => {

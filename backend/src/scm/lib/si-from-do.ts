@@ -39,6 +39,7 @@ import { applyCustomerCreditToSi } from './customer-credits';
 import { recomputeSiPaid } from './si-order-deposit';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { enqueueConvert } from './autocount-outbox';
+import type { GiftToFollow } from './delivery-invoice-flow';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client; `sb` is `any` throughout the SI route this was lifted from */
 type Db = any;
@@ -203,6 +204,7 @@ export function buildItemRow(salesInvoiceId: string, it: Record<string, unknown>
     line_suffix: (it.lineSuffix as string | null) ?? null,
     special_order_price_sen: Number(it.specialOrderPriceSen ?? 0),
     notes: (it.notes as string | null | undefined) ?? null,
+    to_follow: it.toFollow === true,
     ...(typeof lineNo === 'number' ? { line_no: lineNo } : {}),
   };
 }
@@ -255,10 +257,13 @@ export async function migratedRefusalForDeliveries(
 }
 
 
+/** `toFollow`: free gifts of the order that are not delivered yet, listed at RM 0
+ *  as to follow (gifts-to-follow.ts); none for a person's own picks. */
 export type SiFromDoInput = {
   companyId: number | null;
   docPrefix: string;
   picks: Array<{ doItemId: string; qty: number }>;
+  toFollow: readonly GiftToFollow[];
   asDraft: boolean;
   createdBy: string | null;
   actor: AuditActor | null | undefined;
@@ -277,6 +282,28 @@ export type SiFromDoOutcome =
   | { ok: false; status: Exclude<SiFromDoStatus, 201>; body: Record<string, unknown> };
 
 const refuse = (status: Exclude<SiFromDoStatus, 201>, body: Record<string, unknown>): SiFromDoOutcome => ({ ok: false, status, body });
+
+async function toFollowLines(sb: Db, companyId: number | null, gifts: readonly GiftToFollow[]):
+  Promise<{ ok: true; lines: Array<Record<string, unknown>> } | { ok: false; reason: string }> {
+  if (gifts.length === 0) return { ok: true, lines: [] };
+  const { data, error } = await scopeToCompanyIdOrOpen(sb
+    .from('mfg_sales_order_items')
+    .select('id, item_code, item_group, description, description2, uom, unit_cost_sen, variants')
+    .in('id', gifts.map((g) => g.soItemId)), companyId);
+  if (error) return { ok: false, reason: error.message };
+  const byId = new Map(((data ?? []) as Array<{ id: string } & Record<string, unknown>>).map((l) => [l.id, l]));
+  const lines: Array<Record<string, unknown>> = [];
+  for (const g of gifts) {
+    const l = byId.get(g.soItemId);
+    if (!l) return { ok: false, reason: `order line ${g.soItemId} was not found` };
+    lines.push({
+      soItemId: l.id, itemCode: l.item_code, itemGroup: l.item_group, description: l.description, description2: l.description2,
+      uom: l.uom, qty: g.qty, unitPriceSen: 0, discountSen: 0, unitCostSen: l.unit_cost_sen, variants: l.variants,
+      notes: 'To follow', toFollow: true,
+    });
+  }
+  return { ok: true, lines };
+}
 
 /**
  * Raise ONE sales invoice off the picked delivery-order lines (all of one
@@ -342,6 +369,9 @@ export async function createSalesInvoiceFromDoLines(sb: Db, input: SiFromDoInput
       });
     }
   }
+
+  const gifts = await toFollowLines(sb, companyId, input.toFollow);
+  if (!gifts.ok) return refuse(500, { error: 'load_failed', reason: gifts.reason });
 
   const sortedPicks = pickedIds
     .map((id) => remainingMap.get(id)!)
@@ -414,7 +444,7 @@ export async function createSalesInvoiceFromDoLines(sb: Db, input: SiFromDoInput
   );
   if (hErr) return refuse(500, { error: 'insert_failed', reason: hErr.message });
   const h = header as unknown as { id: string; invoice_number: string };
-  const rows = sortedPicks.map((line, lineNo) => buildItemRow(h.id, {
+  const billed: Array<Record<string, unknown>> = sortedPicks.map((line) => ({
     doItemId: line.doItemId,
     itemCode: line.itemCode,
     itemGroup: line.itemGroup,
@@ -435,7 +465,8 @@ export async function createSalesInvoiceFromDoLines(sb: Db, input: SiFromDoInput
     customSpecials: line.customSpecials,
     lineSuffix: line.lineSuffix,
     specialOrderPriceSen: line.specialOrderPriceSen,
-  }, lineNo, true));
+  }));
+  const rows = [...billed, ...gifts.lines].map((line, lineNo) => buildItemRow(h.id, line, lineNo, true));
   const stamped = companyId != null ? rows.map((r) => ({ company_id: companyId, ...r })) : rows;
   const { error: iErr } = await sb.from('sales_invoice_items').insert(stamped);
   if (iErr) {

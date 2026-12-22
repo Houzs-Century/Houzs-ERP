@@ -7,6 +7,7 @@ import { useAuth } from "./auth/AuthContext";
 import { canUseAssistant } from "./auth/assistantAccess";
 import { isSalesStaff, isDirectorUser, isSalesDirectorUser, isSalesNonDirector, canViewFairReport, hasAnyScmPageAccess } from "./auth/salesAccess";
 import { capability, capabilitiesUnresolved } from "./auth/capabilities";
+import { isScmFinanceArea, scmAreaEnforced } from "./auth/scmAreaEnforced";
 import { PageGuard } from "./auth/PageGuard";
 import { ROUTE_ALIASES } from "./lib/routeAliases";
 import { AliasRedirect, FoldRedirect } from "./routing/AliasRedirect";
@@ -74,6 +75,7 @@ function Scm2990Shell({ children }: { children: ReactNode }) {
 Scm2990Shell.preload = Scm2990ShellChunk.preload;
 const ScmLogisticOverview = lazyPage(() => import("./pages/scm-v2/LogisticOverview").then((m) => ({ default: m.LogisticOverview })));
 const ScmProcurementOverview = lazyPage(() => import("./pages/scm-v2/ProcurementOverview").then((m) => ({ default: m.ProcurementOverview })));
+const ScmOrderCosts = lazyPage(() => import("./pages/scm-v2/OrderCostsPage").then((m) => ({ default: m.OrderCostsPage })));
 const ScmPurchaseOrdersV2 = lazyPage(() => import("./pages/scm-v2/PurchaseOrdersListV2").then((m) => ({ default: m.PurchaseOrdersListV2 })));
 const ScmPurchaseOrderNewV2 = lazyPage(() => import("./pages/scm-v2/PurchaseOrderNew").then((m) => ({ default: m.PurchaseOrderNew })));
 const ScmPurchaseOrderFromSoV2 = lazyPage(() => import("./pages/scm-v2/PurchaseOrderFromSo").then((m) => ({ default: m.PurchaseOrderFromSo })));
@@ -305,8 +307,10 @@ function Guard({
 }
 
 function FinanceHome() {
-  const { can, pageAccess } = useAuth();
-  const works = can("scm.access") || pageAccess("scm.finance.accounting") !== "none";
+  const { can, pageAccess, user } = useAuth();
+  const works =
+    (can("scm.access") && !scmAreaEnforced(user, "scm.finance.accounting")) ||
+    pageAccess("scm.finance.accounting") !== "none";
   if (works) return <Scm2990Shell><FinanceTodoPage /></Scm2990Shell>;
   return <ScmGuard area="scm"><ScmSubgroupHub groupId="scm-finance" description="Accounting and outstanding receivables." /></ScmGuard>;
 }
@@ -345,6 +349,9 @@ function ScmGuard({
   // scm.sales=full but scm=none, so opens the hub and sees only their own modules
   // (owner 2026-07-20). Real pages stay individually gated, so this widens no data.
   if (area === "scm" && hasAnyScmPageAccess(user)) return <>{children}</>;
+  if (isScmFinanceArea(area) && scmAreaEnforced(user, area)) {
+    return <Guard anyAccess={[area]}>{children}</Guard>;
+  }
   return (
     <Guard perm="scm.access" anyAccess={[area]}>
       {children}
@@ -395,6 +402,21 @@ function SoMaintenanceGuard({ children }: { children: React.ReactNode }) {
     );
   }
   if (!capability(user, "scm.maintenance.open")) return <Forbidden page="scm.sales.orders" />;
+  return <>{children}</>;
+}
+
+/** Order costs in Procurement (owner 2026-12-18): Finance, or a role ticked Fill order costs. */
+function OrderCostsGuard({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (capabilitiesUnresolved(user)) {
+    return (
+      <Forbidden
+        page="scm.procurement"
+        reason="We couldn't load your permissions, so this page stayed shut. This is a system problem, not a change to your access — reload the page, and tell IT if it keeps happening."
+      />
+    );
+  }
+  if (!capability(user, "scm.orderCosts.open")) return <Forbidden page="scm.procurement" />;
   return <>{children}</>;
 }
 
@@ -665,6 +687,7 @@ const APP_ROUTES = (
         />
         <Route path="/scm/logistic-overview" element={<ScmGuard area="scm.transportation.drivers"><Scm2990Shell><ScmLogisticOverview embedded={false} /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/procurement-overview" element={<ScmGuard area="scm.procurement.po" allowSalesDirector><Scm2990Shell><ScmProcurementOverview embedded={false} /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/order-costs" element={<OrderCostsGuard><Scm2990Shell><ScmOrderCosts /></Scm2990Shell></OrderCostsGuard>} />
         <Route path="/scm/purchase-orders" element={<ScmGuard area="scm.procurement.po"><Scm2990Shell><ScmPurchaseOrdersV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-orders/new" element={<ScmGuard area="scm.procurement.po"><Scm2990Shell><ScmPurchaseOrderNewV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/purchase-orders/from-so" element={<ScmGuard area="scm.procurement.po"><Scm2990Shell><ScmPurchaseOrderFromSoV2 /></Scm2990Shell></ScmGuard>} />

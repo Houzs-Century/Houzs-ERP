@@ -151,6 +151,12 @@ describe('the Cash Flow\'s Settlement / Deposit columns as a table (owner 2026-1
     expect(t.rows[0]!.spans).toBeUndefined();
     expect(t.rows[2]).toMatchObject({ cells: [5_000, 2.5, 5_000, ''], spans: { 2: 2 } });
   });
+  it('columns kept on one sheet of paper stay marked, the % beside each too', () => {
+    const t = statementColumnsTable([{ key: '2026-10:S', label: 'Settlement', pct: true, group: 'Oct 2026 · Actual', printTogether: '2026-10' }], []);
+    expect(t.columns).toEqual([
+      { label: 'Settlement', kind: 'amount', group: 'Oct 2026 · Actual', printTogether: '2026-10' }, { label: '%', kind: 'pct', beside: true, edge: undefined, group: 'Oct 2026 · Actual', printTogether: '2026-10' },
+    ]);
+  });
   it('an open group\'s merged cells move with its figures to its Total row; its bare title has none', () => {
     const rows = rowsWithTotalsBelow([
       { kind: 'category', depth: 1, label: 'OTHER', cells: [5, null, 5, null], spans: { 2: 2 } },

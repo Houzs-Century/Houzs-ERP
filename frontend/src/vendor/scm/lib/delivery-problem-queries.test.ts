@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activeProblemReasons, DEFAULT_PROBLEM_REASONS, problemActions, problemChip, problemFlowActive, problemOutcome,
-  type DeliveryProblemConfig, type ProblemReasonView,
+  activeProblemReasons, DEFAULT_PROBLEM_REASONS, groupDeliveryProblems, problemActions, problemChip, problemFlowActive, problemOutcome,
+  problemSituation, type DeliveryProblem, type DeliveryProblemConfig, type ProblemReasonView,
 } from './delivery-problem-queries';
 
 const reason = (code: string, sortOrder: number, active = true): ProblemReasonView => ({ code, label: code, needsNote: false, active, sortOrder });
@@ -66,5 +66,65 @@ describe('a report on Delivery Problems', () => {
     expect(problemOutcome({ ...base, resolution: null, caseNo: 'ASSR/2612-001' })).toBe('Service case ASSR/2612-001 opened');
     expect(problemOutcome({ ...base, resolution: null })).toBe('Handled');
     expect(problemOutcome({ ...base, state: 'decide', resolution: null })).toBe('Waiting for Operation');
+  });
+});
+
+describe('Delivery Problems grouped by what happened, then by problem (owner 2026-12-18)', () => {
+  const report = (id: string, kinds: string[], over: Partial<DeliveryProblem> = {}): DeliveryProblem => ({
+    id, state: 'decide', holdsInvoice: false, notDelivered: false, reattemptDate: null, doId: `do-${id}`, doNumber: null, doStatus: null,
+    soDocNo: null, customer: null, kinds, labels: kinds.map((k) => `L:${k}`), note: null, photoCount: 0, reportedAt: '2026-12-18T02:00:00Z',
+    reportedBy: null, caseId: null, caseNo: null, caseStage: null, resolution: null, resolvedAt: null, resolvedBy: null, resolutionNote: null,
+    invoiceNumbers: [], ...over,
+  });
+  const list = [reason('damaged', 10), reason('missing_part', 20), reason('wrong_item', 30), reason('customer_not_home', 60), reason('other', 90)];
+  const shape = (groups: ReturnType<typeof groupDeliveryProblems>) =>
+    groups.map((g) => [g.title, g.count, g.byProblem.map((b) => [b.label, b.problems.map((p) => p.id)])]);
+
+  it('a report sits in the group of what happened to its delivery', () => {
+    expect(problemSituation({ state: 'decide', holdsInvoice: true, notDelivered: true })).toBe('not_delivered');
+    expect(problemSituation({ state: 'decide', holdsInvoice: false, notDelivered: true })).toBe('not_delivered');
+    expect(problemSituation({ state: 'decide', holdsInvoice: false, notDelivered: false })).toBe('after_delivery');
+    expect(problemSituation({ state: 'waiting_case', holdsInvoice: true, notDelivered: true })).toBe('waiting_case');
+    expect(problemSituation({ state: 'handled', holdsInvoice: true, notDelivered: true })).toBe('not_delivered');
+  });
+
+  it('groups in a fixed order, then by problem in the Problem list order, with counts; empty groups are left out', () => {
+    const problems = [
+      report('a', ['other']),
+      report('b', ['missing_part']),
+      report('c', ['customer_not_home'], { holdsInvoice: true, notDelivered: true }),
+      report('d', ['damaged']),
+      report('e', ['missing_part']),
+      report('f', ['other'], { notDelivered: true }),
+    ];
+    expect(shape(groupDeliveryProblems(problems, list))).toEqual([
+      ['Not delivered', 2, [['L:customer_not_home', ['c']], ['L:other', ['f']]]],
+      ['Reported after delivery', 4, [['L:damaged', ['d']], ['L:missing_part', ['b', 'e']], ['L:other', ['a']]]],
+    ]);
+  });
+
+  it('a report with several problems sits once, under the first of them in the Problem list order', () => {
+    const groups = groupDeliveryProblems([report('a', ['wrong_item', 'missing_part']), report('b', ['wrong_item'])], list);
+    expect(shape(groups)).toEqual([['Reported after delivery', 2, [['L:missing_part', ['a']], ['L:wrong_item', ['b']]]]]);
+    expect(groups[0]?.byProblem[0]?.problems[0]?.labels).toEqual(['L:wrong_item', 'L:missing_part']);
+  });
+
+  it('a report waiting for its service case has its own group after the two that need a decision', () => {
+    const problems = [report('w', ['damaged'], { state: 'waiting_case', holdsInvoice: true, notDelivered: true }), report('a', ['damaged']), report('n', ['other'], { holdsInvoice: true })];
+    expect(groupDeliveryProblems(problems, list).map((g) => g.key)).toEqual(['not_delivered', 'after_delivery', 'waiting_case']);
+  });
+
+  it('before the Problem list is read, keeps the order the reports came in; a reason no longer listed goes last', () => {
+    const problems = [report('a', ['wrong_item']), report('b', ['gone_reason']), report('c', ['damaged'])];
+    expect(shape(groupDeliveryProblems(problems, null))).toEqual([
+      ['Reported after delivery', 3, [['L:wrong_item', ['a']], ['L:gone_reason', ['b']], ['L:damaged', ['c']]]],
+    ]);
+    expect(shape(groupDeliveryProblems(problems, list))).toEqual([
+      ['Reported after delivery', 3, [['L:damaged', ['c']], ['L:wrong_item', ['a']], ['L:gone_reason', ['b']]]],
+    ]);
+  });
+
+  it('a report with no problem picked has a group of its own name', () => {
+    expect(shape(groupDeliveryProblems([report('a', [])], list))).toEqual([['Reported after delivery', 1, [['No problem picked', ['a']]]]]);
   });
 });

@@ -9,16 +9,20 @@
 // (2026-11-23) a bank lists the receipts typed for it and the approved vouchers;
 // Finance may tick a voucher as already in the starting balance (owner 2026-11-25:
 // 这个是例外 … 要，加勾选): it stays on its line, marked, and is not taken off.
+// Under the cash book's closing, the trade finance still to repay (owner
+// 2026-12-18: 这里我要看到未来tf的还款); the original's page stays as it was.
 // ----------------------------------------------------------------------------
 
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { History } from 'lucide-react';
 import { fmtDate, fmtDateTime, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import type { AuditLabelDictionary } from '../../components/audit/audit-labels';
 import { EntityHistoryPanel } from './EntityHistoryPanel';
 import styles from './DailyBank.module.css';
-import { sinceLabel } from './DailyBankBoard';
+import { sinceLabel, tfDueParts, tfDueTag } from './DailyBankBoard';
+import { tfRepayRows, tfRepayTotalSen } from './daily-bank-report';
 import type { DailyBankBlock, DailyBankBoard, DailyBankMovement, DailyBankNotDeducted } from './accounting-phase1-queries';
 import { useSkipCashbookVoucher, useUnskipCashbookVoucher } from './daily-bank-cashbook-queries';
 
@@ -204,6 +208,67 @@ function AccountBlock({ block, date, focused, ruled, ticks }: {
   );
 }
 
+const TF_TONE = { overdue: styles.tfOverdue, today: styles.tfToday, upcoming: '' };
+
+/**
+ * The trade finance still to repay, the last block of both Accounts pages (owner 2026-12-18: 这里我要看到未来tf的还款;
+ * 这里最下面就是会显示未来到期还款的tf): each line at what the bank takes on the day (principal + interest; the parts
+ * on hover), overdue and due-this-day marked; each due month's subtotal in its own column (一个column detail 和每个月
+ * subtotal); the total; and the closing less it (也要显示现有的closing 减掉这个trade finance to repay).
+ * Shown only: no closing moves.
+ */
+export function AccountsTfRepayments({ board }: { board: DailyBankBoard }) {
+  const dues = board.tfDues ?? [];
+  if (dues.length === 0 && !board.tfDuesError) return null;
+  const total = tfRepayTotalSen(board);
+  const after = board.totalClosingSen - total;
+  return (
+    <section className={styles.listCard} aria-label="Trade finance to repay">
+      <div className={styles.listTitleRow}>
+        <span className={styles.listTitle}>Trade finance to repay</span>
+        <span className={styles.muted}>Shown only, not taken off the closing</span>
+      </div>
+      {board.tfDuesError && <div className={styles.problem} role="alert">The trade finance list could not be read: {board.tfDuesError}</div>}
+      {dues.length > 0 && (
+        <div className={`${styles.listRow} ${styles.tfRow} ${styles.tfHeadRow}`}>
+          <span className={styles.tfDateCell}>Due date</span>
+          <span className={styles.listDetail}>Supplier · voucher</span>
+          <span className={styles.tfAmt}>Detail</span>
+          <span className={styles.tfSub}>Month subtotal</span>
+        </div>
+      )}
+      {tfRepayRows(dues).map(({ due: d, month, monthSubtotalSen }) => {
+        const tag = tfDueTag(d);
+        return (
+          <div key={d.pvId} className={`${styles.listRow} ${styles.tfRow}`}>
+            <span className={styles.tfDateCell}>
+              <span className={styles.tfWhen}>{fmtDate(d.dueDate)}</span>
+              {tag.tone !== 'upcoming' && <span className={`${styles.srcTag} ${TF_TONE[tag.tone]}`}>{tag.label}</span>}
+            </span>
+            <span className={styles.listDetail}><b>{d.payee || 'Supplier'}</b> · <Link to={`/scm/payment-vouchers/${d.pvId}`} className={styles.listLink}>{d.pvNumber}</Link></span>
+            <span className={styles.tfAmt} title={tfDueParts(d)}>{money(d.repaySen)}</span>
+            {monthSubtotalSen === null
+              ? <span className={styles.tfSub} />
+              : <span className={styles.tfSub} data-month={month} title={`${month} subtotal`}>{money(monthSubtotalSen)}</span>}
+          </div>
+        );
+      })}
+      {dues.length > 0 && (
+        <>
+          <div className={`${styles.listRow} ${styles.tfRow} ${styles.tfTotalRow}`}>
+            <span className={styles.listDetail}>Total</span>
+            <span className={styles.tfSub}>{money(total)}</span>
+          </div>
+          <div className={`${styles.listRow} ${styles.tfRow} ${styles.tfAfterRow}`}>
+            <span className={styles.listDetail}>Closing less trade finance to repay <span className={styles.muted}>{money(board.totalClosingSen)} − {money(total)}</span></span>
+            <span className={`${styles.tfSub} ${after < 0 ? styles.negative : ''}`}>{money(after)}</span>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function DailyBankAccounts({ board, focus, future }: { board: DailyBankBoard; focus: string | null; future: boolean }) {
   const [history, setHistory] = useState<{ pvId: string; pvNumber: string } | null>(null);
   if (future) return <div className={styles.acctEmpty}>This day hasn’t happened yet.</div>;
@@ -230,6 +295,7 @@ export function DailyBankAccounts({ board, focus, future }: { board: DailyBankBo
           ))}
         </section>
       )}
+      <AccountsTfRepayments board={board} />
       <div className={styles.footnote}>
         {board.book === 'cashbook'
           ? `Your cash book; the original Daily Bank is unchanged. ${board.note}`

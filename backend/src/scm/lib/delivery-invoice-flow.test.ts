@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  doReadyDay, flowActiveOn, flowSwitchedOn, leftToFinance, linesToBill, orderReadyToInvoice, planOrderInvoice,
+  doReadyDay, flowActiveOn, flowSwitchedOn, giftsToFollow, invoiceDayOf, leftToFinance, linesToBill, orderReadyToInvoice, planOrderInvoice,
   type DoForInvoice, type SoLineForInvoice,
 } from './delivery-invoice-flow';
 
@@ -11,7 +11,9 @@ const doRow = (over: Partial<DoForInvoice> = {}): DoForInvoice => ({
   openHold: false, settledBy: null, settledDay: null, invoiced: false, ...over,
 });
 
-const line = (id: string, totalSen: number, qty = 1, cancelled = false): SoLineForInvoice => ({ id, qty, totalSen, cancelled });
+const line = (id: string, totalSen: number, qty = 1, cancelled = false): SoLineForInvoice =>
+  ({ id, qty, totalSen, cancelled, itemGroup: totalSen > 0 ? 'sofa' : 'accessory', itemCode: id });
+const freeOf = (itemGroup: string, itemCode = itemGroup): SoLineForInvoice => ({ id: 'free', qty: 1, totalSen: 0, cancelled: false, itemGroup, itemCode });
 
 describe('the switch', () => {
   it('is off until it is enabled with a start date, and counts from that day', () => {
@@ -52,6 +54,16 @@ describe('the whole order is delivered', () => {
     expect(orderReadyToInvoice(lines, [{ doId: 'do-1', soItemId: 'a', qty: 1 }], [], new Set(['do-1']))).toBe(true);
   });
 
+  it('a free pillow, protector or service line may follow; a free mattress, bed frame, sofa or table is waited for (owner 2026-12-21)', () => {
+    const ready = (free: SoLineForInvoice, sent: string[]) => orderReadyToInvoice(
+      [line('a', 300000), free], sent.map((soItemId) => ({ doId: 'do-1', soItemId, qty: 1 })), [], new Set(['do-1']));
+    for (const g of ['accessory', 'fabric_accessory', 'service']) expect(ready(freeOf(g), ['a']), g).toBe(true);
+    for (const g of ['mattress', 'bedframe', 'sofa', 'dining', 'others']) {
+      expect(ready(freeOf(g), ['a']), g).toBe(false);
+      expect(ready(freeOf(g), ['a', 'free']), g).toBe(true);
+    }
+  });
+
   it('waits for every priced line, counting only deliveries that count', () => {
     const two = [line('a', 300000), line('b', 120000)];
     const doLines = [{ doId: 'do-1', soItemId: 'a', qty: 1 }, { doId: 'do-2', soItemId: 'b', qty: 1 }];
@@ -77,6 +89,15 @@ describe('the whole order is delivered', () => {
   });
 });
 
+describe('the gifts an invoice lists as to follow', () => {
+  it('are the small free goods still owed, by the pieces no invoice carries yet', () => {
+    const lines = [line('a', 300000), line('gift', 0, 3), line('gone', 0, 1, true), { ...freeOf('mattress'), id: 'matt' }, { ...freeOf('service', 'SVC-DELIVERY'), id: 'svc' }];
+    expect(giftsToFollow(lines, new Map())).toEqual([{ soItemId: 'gift', qty: 3 }]);
+    expect(giftsToFollow(lines, new Map([['gift', 1]]))).toEqual([{ soItemId: 'gift', qty: 2 }]);
+    expect(giftsToFollow(lines, new Map([['gift', 3]]))).toEqual([]);
+  });
+});
+
 describe('the plan for one order', () => {
   it('bills the delivered DO, leaves an undelivered gift DO off, and dates it the delivery day', () => {
     const plan = planOrderInvoice({
@@ -98,6 +119,17 @@ describe('the plan for one order', () => {
       returnLines: [],
     });
     expect(plan).toEqual({ invoice: true, doIds: ['do-1', 'do-2'], invoiceDate: '2026-12-15' });
+  });
+
+  it('a free gift delivered later goes on the invoice and does not move its day (owner 2026-12-21)', () => {
+    const plan = planOrderInvoice({
+      settings: ON,
+      dos: [doRow({ deliveredDay: '2026-12-11' }), doRow({ id: 'do-gift', deliveredDay: '2026-12-15' })],
+      soLines: [line('a', 100), line('gift', 0)],
+      doLines: [{ doId: 'do-1', soItemId: 'a', qty: 1 }, { doId: 'do-gift', soItemId: 'gift', qty: 1 }],
+      returnLines: [],
+    });
+    expect(plan).toEqual({ invoice: true, doIds: ['do-1', 'do-gift'], invoiceDate: '2026-12-11' });
   });
 
   it('holds the whole order while any of its deliveries is held', () => {
@@ -139,6 +171,15 @@ describe('the plan for one order', () => {
       doLines: [{ doId: 'do-1', soItemId: 'a', qty: 1 }], returnLines: [],
     });
     expect(plan).toEqual({ invoice: false, why: 'nothing_new' });
+  });
+});
+
+describe('the day an invoice carries', () => {
+  it('is the last day of what is charged, or of everything when nothing is', () => {
+    expect(invoiceDayOf([{ day: '2026-12-11', charged: true }, { day: '2026-12-09', charged: true }, { day: '2026-12-15', charged: false }])).toBe('2026-12-11');
+    expect(invoiceDayOf([{ day: '2026-12-11', charged: false }, { day: '2026-12-15', charged: false }])).toBe('2026-12-15');
+    expect(invoiceDayOf([{ day: null, charged: true }, { day: '2026-12-15', charged: false }])).toBeNull();
+    expect(invoiceDayOf([])).toBeNull();
   });
 });
 

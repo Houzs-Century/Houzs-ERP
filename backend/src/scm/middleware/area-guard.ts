@@ -5,6 +5,7 @@ import { meetsLevel, type AccessLevel } from "../../services/pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "../../services/salesJdAccess";
 import { moneyWriteDenial } from "../../services/positionPolicy";
 import { hasScmUmbrella } from "../../services/scmUmbrella";
+import { scmAreaEnforced } from "../../services/scmAreaEnforced";
 
 // ── L2 per-area WRITE authorization for /api/scm/* ──────────────────────────
 //
@@ -173,7 +174,7 @@ export function scmAreaGuard(area: string, opts?: ScmAreaGuardOpts): MiddlewareH
       return;
     }
 
-    if (!user.scm_l2_configured) {
+    if (!scmAreaEnforced(user, area)) {
       await next();
       return;
     }
@@ -228,6 +229,6 @@ export function scmAreaReadable(user: AuthUser | null, area: string): boolean {
   if (user.permissions_set.has("*")) return true;
   if (!hasScmUmbrella(user)) return false;
   if (salesJdDenial(user, area)) return false;
-  if (!user.scm_l2_configured) return true;
+  if (!scmAreaEnforced(user, area)) return true;
   return area in user.page_access && meetsLevel(user.page_access[area], "view");
 }

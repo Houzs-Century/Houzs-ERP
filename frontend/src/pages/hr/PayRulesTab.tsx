@@ -5,7 +5,7 @@ import { useToast } from "../../hooks/useToast";
 import { formatCurrency, formatDate } from "../../lib/utils";
 import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { DateField } from "../../vendor/scm/components/DateField";
-import { DEFAULT_PAY_RULES, hhmmToMin, minToHhmm, normalizePayRules, payRulesProblem, type PayRulesConfig } from "../../vendor/shared/hr-pay-rules";
+import { DEFAULT_PAY_RULES, hhmmToMin, minToHhmm, normalizePayRules, payRulesProblem, restDayOtUnits, type PayRulesConfig } from "../../vendor/shared/hr-pay-rules";
 import { Empty, Field, Toggle, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { HrPageHeader, hrPrimaryBtn } from "./HrPageHeader";
 import { HR, useEmployees, usePayRules } from "./hrApi";
@@ -24,8 +24,15 @@ const draftOf = (c: PayRulesConfig): Draft => ({
   lateBlockMin: String(c.lateBlockMin),
   otBlockMin: String(c.otBlockMin),
   rateHoursPerDay: String(c.rateHoursPerDay),
+  sundayOtTier1Hours: String(c.sundayOtTier1Hours),
+  sundayOtTier1Multiplier: String(c.sundayOtTier1Multiplier),
+  sundayOtTier2Hours: String(c.sundayOtTier2Hours),
+  sundayOtTier2Multiplier: String(c.sundayOtTier2Multiplier),
   sundayOtMultiplier: String(c.sundayOtMultiplier),
+  holidayOtTier1Hours: String(c.holidayOtTier1Hours),
+  holidayOtTier1Multiplier: String(c.holidayOtTier1Multiplier),
   holidayOtMultiplier: String(c.holidayOtMultiplier),
+  restDayOtNeedsApproval: c.restDayOtNeedsApproval ? "true" : "false",
   absenceGraceWorkingDays: String(c.absenceGraceWorkingDays),
   variablePayCutoffDay: String(c.variablePayCutoffDay),
   brokenPunchCreditsFullDay: c.brokenPunchCreditsFullDay ? "true" : "false",
@@ -49,8 +56,15 @@ const rulesOf = (d: Draft): PayRulesConfig =>
     lateBlockMin: d.lateBlockMin,
     otBlockMin: d.otBlockMin,
     rateHoursPerDay: d.rateHoursPerDay,
+    sundayOtTier1Hours: d.sundayOtTier1Hours,
+    sundayOtTier1Multiplier: d.sundayOtTier1Multiplier,
+    sundayOtTier2Hours: d.sundayOtTier2Hours,
+    sundayOtTier2Multiplier: d.sundayOtTier2Multiplier,
     sundayOtMultiplier: d.sundayOtMultiplier,
+    holidayOtTier1Hours: d.holidayOtTier1Hours,
+    holidayOtTier1Multiplier: d.holidayOtTier1Multiplier,
     holidayOtMultiplier: d.holidayOtMultiplier,
+    restDayOtNeedsApproval: d.restDayOtNeedsApproval === "true",
     absenceGraceWorkingDays: d.absenceGraceWorkingDays,
     variablePayCutoffDay: d.variablePayCutoffDay,
     brokenPunchCreditsFullDay: d.brokenPunchCreditsFullDay !== "false",
@@ -66,6 +80,20 @@ const dayLabel = (r: PayRulesConfig) => (r.dayRateDivisorMode === "calendarDays"
 const hourLabel = (r: PayRulesConfig) =>
   r.hourRateDivisorMode === "fixed" ? `${r.rateHoursPerDay} (fixed)` : r.hourRateDivisorMode === "hoursOnly" ? "the employee's hours" : `(hours + ${r.lunchMin / 60}h lunch)`;
 const rm = (v: number) => formatCurrency(v);
+
+function restDayBandsText(r: PayRulesConfig, kind: "SUNDAY" | "HOLIDAY"): string {
+  const bands = kind === "SUNDAY" ? [[r.sundayOtTier1Hours, r.sundayOtTier1Multiplier], [r.sundayOtTier2Hours, r.sundayOtTier2Multiplier]] : [[r.holidayOtTier1Hours, r.holidayOtTier1Multiplier]];
+  const top = kind === "SUNDAY" ? r.sundayOtMultiplier : r.holidayOtMultiplier;
+  const parts: string[] = [];
+  let from = 0;
+  for (const [upTo, x] of bands) {
+    if (upTo <= from) continue;
+    parts.push(from === 0 ? `first ${upTo}h x${x}` : `${from} to ${upTo}h x${x}`);
+    from = upTo;
+  }
+  parts.push(from === 0 ? `every hour x${top}` : `past ${from}h x${top}`);
+  return parts.join(", ");
+}
 
 export function Explainer({ r }: { r: PayRulesConfig }) {
   const S = 2050;
@@ -95,9 +123,10 @@ export function Explainer({ r }: { r: PayRulesConfig }) {
         covers the gap first.
       </p>
       <p className="mt-1">
-        <b>Overtime</b> after {Number.isFinite(r.shiftEndMin) ? minToHhmm(r.shiftEndMin) : "--"}, in whole {r.otBlockMin}-min blocks: weekday x1.5 = <b>{rm(hourRate * 1.5)}/h</b>, Sunday x
-        {r.sundayOtMultiplier} = <b>{rm(hourRate * r.sundayOtMultiplier)}/h</b>, public holiday x{r.holidayOtMultiplier} = <b>{rm(hourRate * r.holidayOtMultiplier)}/h</b>. Sunday and
-        public holiday count every hour of the day.
+        <b>Overtime</b> after {Number.isFinite(r.shiftEndMin) ? minToHhmm(r.shiftEndMin) : "--"}, in whole {r.otBlockMin}-min blocks: weekday x1.5 = <b>{rm(hourRate * 1.5)}/h</b>. Every
+        hour of a Sunday or public holiday is overtime: Sunday {restDayBandsText(r, "SUNDAY")} (6h = <b>{rm(hourRate * restDayOtUnits(6, "SUNDAY", r))}</b>), public holiday{" "}
+        {restDayBandsText(r, "HOLIDAY")} (9h = <b>{rm(hourRate * restDayOtUnits(9, "HOLIDAY", r))}</b>).{" "}
+        {r.restDayOtNeedsApproval ? "Every overtime hour pays only once a supervisor confirms it." : "Sunday and holiday hours pay without a confirm."}
       </p>
       <p className="mt-1 text-ink-muted">Each employee's own salary, Days / month, Hours / day and weekday OT multiplier come from Employee Master.</p>
     </div>
@@ -126,8 +155,8 @@ function Summary({ r }: { r: PayRulesConfig }) {
       {box(
         "Overtime",
         <>
-          After {minToHhmm(r.shiftEndMin)} only, whole {r.otBlockMin}-min blocks. Weekday x the employee's multiplier; <b>Sunday {r.sundayOtMultiplier}x</b> and{" "}
-          <b>public holiday {r.holidayOtMultiplier}x</b> on every hour of the day.
+          After {minToHhmm(r.shiftEndMin)} only, whole {r.otBlockMin}-min blocks. Weekday x the employee's multiplier; <b>Sunday {restDayBandsText(r, "SUNDAY")}</b> and{" "}
+          <b>public holiday {restDayBandsText(r, "HOLIDAY")}</b>, on every hour of the day. {r.restDayOtNeedsApproval ? "All overtime needs a supervisor's confirm." : "Weekday overtime needs a supervisor's confirm."}
         </>,
       )}
       {box(
@@ -235,7 +264,7 @@ export function PayRulesTab() {
                 <span>
                   <b>From {formatDate(v.effectiveFrom)}</b>: day / {v.rules.dayRateDivisorMode === "fixed26" ? "26" : v.rules.dayRateDivisorMode === "calendarDays" ? "calendar" : "working days"},
                   hour / {v.rules.hourRateDivisorMode === "fixed" ? v.rules.rateHoursPerDay : v.rules.hourRateDivisorMode === "hoursOnly" ? "hours" : "hours + lunch"}, Sun{" "}
-                  {v.rules.sundayOtMultiplier}x, PH {v.rules.holidayOtMultiplier}x, grace {v.rules.lateGraceMin}m, lunch {v.rules.lunchMin}m, {minToHhmm(v.rules.shiftStartMin)} to{" "}
+                  {restDayBandsText(v.rules, "SUNDAY")}, PH {restDayBandsText(v.rules, "HOLIDAY")}, grace {v.rules.lateGraceMin}m, lunch {v.rules.lunchMin}m, {minToHhmm(v.rules.shiftStartMin)} to{" "}
                   {minToHhmm(v.rules.shiftEndMin)}
                   {v.note ? <span className="text-ink-muted">, {v.note}</span> : null}
                   {v.effectiveFrom > today && <span className="ml-1 text-accent">(starts later)</span>}
@@ -294,11 +323,27 @@ export function PayRulesTab() {
                 <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-accent">3 · Overtime and absence</p>
                 <div className="grid grid-cols-4 gap-2 max-md:grid-cols-2 max-sm:grid-cols-1">
                   {num("otBlockMin", "OT block (min)")}
-                  {num("sundayOtMultiplier", "Sunday OT x")}
-                  {num("holidayOtMultiplier", "Holiday OT x")}
                   {num("absenceGraceWorkingDays", "Absence grace (working days)")}
                   {num("variablePayCutoffDay", "OT / allowance cycle ends on day (0 = month end)")}
                 </div>
+                <div className="mt-2 grid grid-cols-5 gap-2 max-md:grid-cols-2 max-sm:grid-cols-1">
+                  {num("sundayOtTier1Hours", "Sunday: first ... hours")}
+                  {num("sundayOtTier1Multiplier", "at x")}
+                  {num("sundayOtTier2Hours", "then up to ... hours")}
+                  {num("sundayOtTier2Multiplier", "at x")}
+                  {num("sundayOtMultiplier", "past that x")}
+                </div>
+                <div className="mt-2 grid grid-cols-5 gap-2 max-md:grid-cols-2 max-sm:grid-cols-1">
+                  {num("holidayOtTier1Hours", "Public holiday: first ... hours")}
+                  {num("holidayOtTier1Multiplier", "at x")}
+                  {num("holidayOtMultiplier", "past that x")}
+                </div>
+                <Toggle
+                  checked={draft.restDayOtNeedsApproval === "true"}
+                  onChange={(v) => field("restDayOtNeedsApproval", v ? "true" : "false")}
+                  label="Sunday and holiday overtime needs a supervisor's confirm"
+                  hint="On: Sunday and holiday hours become overtime requests and pay only once confirmed, like weekday overtime. 0 hours in a band turns that band off."
+                />
                 <Toggle
                   checked={draft.brokenPunchCreditsFullDay !== "false"}
                   onChange={(v) => field("brokenPunchCreditsFullDay", v ? "true" : "false")}

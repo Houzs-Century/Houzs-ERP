@@ -45,6 +45,10 @@
 // Optional env (sensible defaults), applied to EVERY account:
 //   IMAP_HOST / IMAP_PORT  default imap.gmail.com / 993
 //   IMAP_MAILBOX           IMAP folder to read (default INBOX)
+//   IMAP_EXTRA_FOLDERS     comma-separated Gmail labels also read when the
+//                          account has them (default ERP), so a Gmail filter can
+//                          move ERP-only mail out of the inbox without the ERP
+//                          missing it. A label the account lacks is skipped.
 //   BACKFILL               "true"/"1" => fetch ALL history once; else incremental
 //   SINCE_DAYS             incremental look-back window in days (default 3)
 // ---------------------------------------------------------------------------
@@ -52,7 +56,16 @@
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { maskAddress, redactAddresses, attachmentLabel } from "./log-safe.mjs";
-import { addrList, recipientsOf, sinceDaysFor, uidsToDownload, splitAttachments } from "./plan.mjs";
+import {
+  addrList,
+  recipientsOf,
+  sinceDaysFor,
+  uidsToDownload,
+  splitAttachments,
+  parseFolderList,
+  foldersToRead,
+  notYetSeen,
+} from "./plan.mjs";
 
 const MAIL_INBOUND_URL =
   (process.env.MAIL_INBOUND_URL || "").trim() ||
@@ -61,6 +74,7 @@ const SECRET = (process.env.MAIL_INBOUND_SECRET || "").trim();
 const IMAP_HOST = (process.env.IMAP_HOST || "").trim() || "imap.gmail.com";
 const IMAP_PORT = Number(process.env.IMAP_PORT || 993) || 993;
 const IMAP_MAILBOX = (process.env.IMAP_MAILBOX || "").trim() || "INBOX";
+const IMAP_EXTRA_FOLDERS = parseFolderList(process.env.IMAP_EXTRA_FOLDERS ?? "ERP");
 const BACKFILL = /^(1|true|yes)$/i.test(process.env.BACKFILL || "");
 const SINCE_DAYS = Number(process.env.SINCE_DAYS || 3) || 3;
 const MAX_CATCH_UP_DAYS = 60;
@@ -234,6 +248,54 @@ function toPayload(parsed, sourceMailbox) {
   };
 }
 
+async function syncFolder(client, folder, imapUser, query, seenIds) {
+  const counts = { total: 0, added: 0, deduped: 0, failed: 0 };
+  const lock = await client.getMailboxLock(folder, { readOnly: true });
+  try {
+    const uids = (await client.search(query, { uid: true })) || [];
+    const all = [];
+    if (uids.length) {
+      for await (const msg of client.fetch(uids, { uid: true, headers: true }, { uid: true })) {
+        const parsed = msg.headers ? await simpleParser(msg.headers) : {};
+        all.push({
+          uid: msg.uid,
+          messageId: parsed.messageId || "",
+          recipients: recipientsOf(parsed, imapUser).all,
+        });
+      }
+    }
+    const heads = notYetSeen(all, seenIds);
+    counts.total = heads.length;
+    const todo = uidsToDownload(heads, await knownMessageIds(heads));
+    counts.deduped = counts.total - todo.length;
+    if (todo.length) {
+      for await (const msg of client.fetch(todo, { source: true }, { uid: true })) {
+        try {
+          if (!msg.source) {
+            counts.failed++;
+            continue;
+          }
+          const parsed = await simpleParser(msg.source);
+          const payload = toPayload(parsed, imapUser);
+          if (!payload.from) {
+            counts.failed++;
+            continue;
+          }
+          const r = await postToErp(payload);
+          if (r && r.deduped) counts.deduped++;
+          else counts.added++;
+        } catch (e) {
+          counts.failed++;
+          console.error(`  msg fail:`, redactAddresses((e && e.message) || e));
+        }
+      }
+    }
+  } finally {
+    lock.release();
+  }
+  return counts;
+}
+
 async function syncMailbox(account) {
   const { user: imapUser, password: imapPassword } = account;
   const state = BACKFILL ? null : await erpControl("sync-state", { account: imapUser });
@@ -245,60 +307,28 @@ async function syncMailbox(account) {
     auth: { user: imapUser, pass: imapPassword },
     logger: false,
   });
-  let total = 0;
-  let added = 0;
-  let deduped = 0;
-  let failed = 0;
+  const sum = { total: 0, added: 0, deduped: 0, failed: 0 };
+  let folders = [IMAP_MAILBOX];
   await client.connect();
   try {
-    const lock = await client.getMailboxLock(IMAP_MAILBOX, { readOnly: true });
-    try {
-      const query = BACKFILL ? { all: true } : { since: new Date(Date.now() - sinceDays * 86_400_000) };
-      const uids = (await client.search(query, { uid: true })) || [];
-      const heads = [];
-      if (uids.length) {
-        for await (const msg of client.fetch(uids, { uid: true, headers: true }, { uid: true })) {
-          const parsed = msg.headers ? await simpleParser(msg.headers) : {};
-          heads.push({
-            uid: msg.uid,
-            messageId: parsed.messageId || "",
-            recipients: recipientsOf(parsed, imapUser).all,
-          });
-        }
-      }
-      total = heads.length;
-      const todo = uidsToDownload(heads, await knownMessageIds(heads));
-      deduped = total - todo.length;
-      if (todo.length) {
-        for await (const msg of client.fetch(todo, { source: true }, { uid: true })) {
-          try {
-            if (!msg.source) {
-              failed++;
-              continue;
-            }
-            const parsed = await simpleParser(msg.source);
-            const payload = toPayload(parsed, imapUser);
-            if (!payload.from) {
-              failed++;
-              continue;
-            }
-            const r = await postToErp(payload);
-            if (r && r.deduped) deduped++;
-            else added++;
-          } catch (e) {
-            failed++;
-            console.error(`  msg fail:`, redactAddresses((e && e.message) || e));
-          }
-        }
-      }
-    } finally {
-      lock.release();
+    if (IMAP_EXTRA_FOLDERS.length) {
+      const listed = await client.list();
+      folders = foldersToRead(IMAP_MAILBOX, IMAP_EXTRA_FOLDERS, listed.map((f) => f.path));
+    }
+    const query = BACKFILL ? { all: true } : { since: new Date(Date.now() - sinceDays * 86_400_000) };
+    const seenIds = new Set();
+    for (const folder of folders) {
+      const c = await syncFolder(client, folder, imapUser, query, seenIds);
+      sum.total += c.total;
+      sum.added += c.added;
+      sum.deduped += c.deduped;
+      sum.failed += c.failed;
     }
   } finally {
     await client.logout().catch(() => {});
   }
   console.log(
-    `${maskAddress(imapUser)}: ${total} seen, ${added} new, ${deduped} already stored, ${failed} failed (window ${BACKFILL ? "all" : `${sinceDays}d`})`,
+    `${maskAddress(imapUser)}: ${sum.total} seen, ${sum.added} new, ${sum.deduped} already stored, ${sum.failed} failed (window ${BACKFILL ? "all" : `${sinceDays}d`}, ${folders.length} folder${folders.length === 1 ? "" : "s"})`,
   );
 }
 

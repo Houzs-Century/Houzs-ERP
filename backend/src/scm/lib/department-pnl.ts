@@ -488,6 +488,9 @@ export type GaTeams = {
   teams: Array<{ team: GaTeam; label: string; lines: Array<{ lineId: string; day: string; accountCode: string; notes: string | null; amountSen: number }> }>;
 };
 
+/** An HQ team's row on G&A's page: the key it goes by and its name. */
+export const gaTeamRow = (team: GaTeam): { key: string; label: string } => ({ key: `team:${team}`, label: `${GA_TEAM_LABEL[team]} · salary, EPF, SOCSO, EIS, allowance` });
+
 /** The HQ team a payroll leg names, when the plan keeps it in G&A; else null. */
 export function gaTeamOf(account: DeptAccount | undefined, notes: string | null, plan: DepartmentPlan): GaTeam | null {
   const home = lineHome(account, notes, { payroll: true, recharge: false });
@@ -703,7 +706,7 @@ export function deptLines(input: DeptLinesInput): DeptLines {
     const teamLines: LaidLine[] = GA_TEAMS.filter((t) => teamCells.has(t)).map((t) => ({ t, cells: nonZero(teamCells.get(t)!) }))
       .filter((x) => Object.keys(x.cells).length > 0)
       .map(({ t, cells }) => ({
-        code: input.teams!.onTree, name: GA_TEAM_LABEL[t], key: `team:${t}`, label: `${GA_TEAM_LABEL[t]} · salary, EPF, SOCSO, EIS, allowance`, cells, amountSen: sum(cells),
+        code: input.teams!.onTree, name: GA_TEAM_LABEL[t], ...gaTeamRow(t), cells, amountSen: sum(cells),
       }));
     const lines: LaidLine[] = [...teamLines, ...[...byCode.entries()]
       .map(([code, x]) => ({ code, x, cells: nonZero(x.cells) }))

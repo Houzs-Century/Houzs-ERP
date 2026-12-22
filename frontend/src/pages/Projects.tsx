@@ -2962,7 +2962,7 @@ function TaskAttachmentRow({
       await openLoadedTab(() => api.fetchBlobUrl(
         `/api/projects/attachments/${attachment.r2_key}`,
         viewableMime(attachment.file_name),
-      ), 60_000);
+      ), 60_000, attachment.file_name || null);
     } catch (e: any) {
       toast?.error(e?.message || "Failed to open");
     }
@@ -4661,7 +4661,7 @@ function ChecklistRow({
       await openLoadedTab(() => api.fetchBlobUrl(
         `/api/projects/attachments/${a.r2_key}`,
         viewableMime(a.r2_key),
-      ), 30_000);
+      ), 30_000, a.file_name || a.r2_key.split("/").pop() || null);
     } catch (e: any) {
       toast?.error(e?.message || "Failed to open");
     }

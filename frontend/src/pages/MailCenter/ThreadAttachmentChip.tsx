@@ -119,7 +119,7 @@ function FileChip({ att }: { att: MailAttachment }) {
     if (opening) return;
     setOpening(true);
     try {
-      await openLoadedTab(() => api.fetchBlobUrl(attachmentPath(att), att.contentType || null), 60_000);
+      await openLoadedTab(() => api.fetchBlobUrl(attachmentPath(att), att.contentType || null), 60_000, att.filename);
     } catch (e) {
       toast.error(e instanceof Error && e.message ? e.message : "Couldn't open the attachment. Please try again.");
     } finally {

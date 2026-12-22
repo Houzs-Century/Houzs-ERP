@@ -1,5 +1,6 @@
 
 import { inBandFailureText, type InBandFailure } from "../vendor/scm/lib/mutation-error";
+import { piLedgerGap, type PiLedgerOutcome } from "../vendor/scm/lib/pi-ledger-outcome";
 
 export type ActVariant = "solid" | "outline" | "danger";
 
@@ -91,9 +92,14 @@ export async function askActionReason(
  * (`movementErrors` / `cancelErrors` / `reversalErrors` / `recountError`) and the
  * phone threw the body away. The desktop reads the same fields through
  * reportInBandFailure; this is the phone's copy of that rule, worded the same.
+ * A purchase invoice posted without its journal says so in `ledger`.
  */
 export function actionDoneNotice(label: string, data: unknown): { title: string; body?: string; tone?: "error" } {
-  const text = inBandFailureText((data ?? undefined) as InBandFailure | undefined);
+  const gap = piLedgerGap((data as { ledger?: PiLedgerOutcome } | null | undefined)?.ledger);
+  const text = [
+    inBandFailureText((data ?? undefined) as InBandFailure | undefined),
+    gap && gap.charAt(0).toUpperCase() + gap.slice(1),
+  ].filter(Boolean).join("\n\n");
   if (!text) return { title: "Done" };
   return { title: `${label} saved, but not everything was recorded`, body: text, tone: "error" };
 }

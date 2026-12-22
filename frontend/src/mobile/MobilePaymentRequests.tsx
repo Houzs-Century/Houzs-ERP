@@ -215,9 +215,9 @@ function RequestDetailScreen({ id, onBack, onEdit, onBalance }: { id: string; on
       }
     }
   };
-  const view = async (fileId: string) => {
+  const view = async (fileId: string, fileName: string | null) => {
     try {
-      await openLoadedTab(async () => (await fetchPaymentRequestFileBlobUrl(r.id, fileId)).url, 60_000);
+      await openLoadedTab(async () => (await fetchPaymentRequestFileBlobUrl(r.id, fileId)).url, 60_000, fileName);
     } catch (e) {
       setFileError(e instanceof Error ? e.message : "The file could not be opened.");
     }
@@ -298,7 +298,7 @@ function RequestDetailScreen({ id, onBack, onEdit, onBalance }: { id: string; on
       )}
       {(files.data?.files ?? []).map((f) => (
         <div key={f.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: "var(--hz-c-surface)", borderRadius: 10, fontSize: 12.5 }}>
-          <button type="button" onClick={() => void view(f.id)} style={{ flex: 1, textAlign: "left", border: "none", background: "none", color: "var(--brand-d)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.file_name}</button>
+          <button type="button" onClick={() => void view(f.id, f.file_name)} style={{ flex: 1, textAlign: "left", border: "none", background: "none", color: "var(--brand-d)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.file_name}</button>
           {/* 申请一定要有: the last file stays — attach the right one first. */}
           {mayAttach && (files.data?.files ?? []).length > 1 && (
             <button type="button" onClick={() => remove.mutate({ id: r.id, fileId: f.id })} disabled={remove.isPending}

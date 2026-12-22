@@ -32,6 +32,7 @@ export function gateOfSegment(seg) {
   if (seg.includes("<FairReportGuard")) return { kind: "fairReport" };
   if (seg.includes("<SoMaintenanceGuard")) return { kind: "soMaintenance" };
   if (seg.includes("<ItPagesGuard")) return { kind: "itPages" };
+  if (seg.includes("<OrderCostsGuard")) return { kind: "perm", any: ["scm.payment_voucher.post", "scm.order_costs.fill"] };
   if (seg.includes("<AssistantGuard")) return { kind: "assistant" };
   if (seg.includes("<SalesRepCaseDetailRoute")) return { kind: "page", page: "service_cases", allowSales: true };
   const scm = tagOf(seg, "ScmGuard");

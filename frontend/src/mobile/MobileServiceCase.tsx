@@ -2921,7 +2921,7 @@ function AttachThumb({ att, onArchive, onVisibility }: { att: Any; onArchive: ()
 
   const openPdf = async (): Promise<void> => {
     try {
-      await openAssrAttachment(String(key), contentType);
+      await openAssrAttachment(String(key), contentType, fileName || null);
     } catch (e: unknown) {
       await notify({ title: "Couldn't open file", body: e instanceof Error ? e.message : "Please try again.", tone: "error" });
     }

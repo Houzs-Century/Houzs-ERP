@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { authedFetch } = vi.hoisted(() => ({ authedFetch: vi.fn() }));
 vi.mock("../vendor/scm/lib/authed-fetch", () => ({ authedFetch }));
 
+const { serviceNotify } = vi.hoisted(() => ({ serviceNotify: vi.fn(async () => undefined) }));
+vi.mock("../vendor/scm/lib/dialog-service", () => ({ serviceNotify }));
+
 const auth = vi.hoisted(() => ({
   levels: {} as Record<string, string>,
   user: { id: 1, email: "o@x.test", name: "O", position_name: "Account Executive", department_name: "Account Department", permissions: [] } as Record<string, unknown>,
@@ -114,6 +117,19 @@ describe("MobileAddLine — what it sends", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0][0]).toBe("/purchase-invoices/pi-1/items");
+  });
+});
+
+describe("MobileAddLine — a purchase invoice line the ledger could not follow", () => {
+  it("is saved and closes, and the phone says the ledger is behind", async () => {
+    serviceNotify.mockClear();
+    authedFetch.mockResolvedValue({ item: {}, ledger: { posted: false, status: "line_ungrouped", reason: null, stale: true } });
+    const { onAdded } = mount("purchase-invoices", { status: "POSTED", paid_sen: 0 }, "pi-1");
+    await openPickPrice("5");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    expect(serviceNotify).toHaveBeenCalledTimes(1);
+    expect(serviceNotify).toHaveBeenCalledWith(expect.objectContaining({ tone: "error", body: expect.stringContaining("still shows this invoice as it was before this change") }));
   });
 });
 

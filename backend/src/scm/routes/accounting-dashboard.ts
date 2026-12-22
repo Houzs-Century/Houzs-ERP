@@ -15,14 +15,18 @@
 // routes answer with. This file never re-derives a figure from raw tables;
 // a card that could disagree with its report is worse than no card.
 //
-// What it does for speed, and only that: the ledger and the stock replay
-// are read ONCE for the whole window and handed to the builders as
-// in-memory sources (ReportSources / RpSources / PerfSources) instead of
-// each period replaying the tables; the payload is cached in the Worker
-// for 60 s per company and query. The figures are the builders'. Since
-// 2026-09-22 the window's sales orders, supplier vouchers and settings ride
-// the same preload, read in two parallel waves — the owner found the page
-// slow while every period went back to the tables (~150 round trips a year).
+// What it does for speed, and only that: each table is read ONCE for the
+// whole window and handed to the builders as in-memory sources
+// (ReportSources / RpSources / PerfSources) instead of each period replaying
+// the tables; the payload is cached in the Worker for 60 s per company and
+// query. The figures are the builders'. Since 2026-09-22 the window's sales
+// orders, supplier vouchers and settings ride the same preload — the owner
+// found the page slow while every period went back to the tables (~150 round
+// trips a year). Since 2026-12-21 (owner 「一起改」: 20 seconds for Houzs) the
+// ledger comes as totals per account and month plus the journals that touch
+// money (acc/ledger-reads.ts), a read starts the moment what it needs is in,
+// and the forecast balance sheet is worked out beside the actual months, off
+// the same reads.
 //
 // A period not finished today is PARTIAL (the running month, a quarter not
 // yet ended, a future one); a future period carries no actuals — null, so a
@@ -35,27 +39,29 @@ import type { ReleaseSource } from '../../acc/commission-estimate';
 import { releaseSourceOf } from './acc-commission-estimate';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
-import { chunkIn, paginateAll } from '../lib/paginate-all';
+import { chunkIn } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
-import type { StockBucket } from '../lib/stock-bucket';
-import { countsInTheBooks, withoutReversalPairs } from '../../acc/reversal-pairs';
-import { resolveRoles, type AccountRole } from '../../acc/rules';
+import { cashLines, ledgerMonthSums, netByAccount, sumsOfWholeMonths, type CashLine, type LedgerMonthSum } from '../../acc/ledger-reads';
+import { dayBefore } from '../../acc/books-opening';
+import { monthsShownIn, type Estimate } from '../../acc/expense-estimates';
+import { resolveRoles, type RoleCodes } from '../../acc/rules';
 import { bucketByWarehouse, foldStockByBucket, foldStockByItem, loadOwnedMovementsUpTo, type OwnedMovement } from '../../acc/stock-close';
-import { loadBooksOpening, type BooksOpening } from '../../acc/books-opening';
-import { codesUnder, type LaidNode, type ReportKey } from '../../acc/report-layout';
+import { codesUnder, type LaidNode, type Layout, type ReportKey } from '../../acc/report-layout';
 import { PERFORMANCE_GROUPS, type PerfLine, type PerformanceSettings } from '../../acc/performance-pnl';
-import { monthFigures, sortedMonths, type ForecastAccount, type ForecastGrid, type SupplierGrid } from '../shared/forecast-pnl';
+import { monthFigures, sortedMonths, type ForecastAccount } from '../shared/forecast-pnl';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
-import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
-import { buildBalanceSheet, buildPnl, loadAccounts, sectionResolver, sumGlRows, type AccountRow, type PnlReport, type ReportLine, type ReportSources, type SumRow } from './accounting-reports';
+import { allowedIds, resolveLayout } from './accounting-report-layouts';
+import {
+  buildBalanceSheet, buildPnl, dbSources, estimatesOn, LAST_DAY, loadTeamSums, monthSumsFor, sectionResolver,
+  type AccountRow, type PnlReport, type ReportLine, type ReportSources, type SumRow,
+} from './accounting-reports';
 import type { CardPayoutFacts } from '../../acc/card-in-bank';
 import type { OrderPaymentFacts } from '../../acc/order-payment-kind';
-import { buildReceiptsPayments, rpDbSources, supplierVouchersOf, type RpGlLine, type RpSources, type RpSplit, type RpTotals } from './accounting-rp';
+import { buildReceiptsPayments, clearingCodesOf, rpDbSources, supplierVouchersOf, type RpSources, type RpSplit, type RpTotals } from './accounting-rp';
 import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload, type WindowOrder } from './accounting-performance';
 import type { CommissionFacts } from '../../acc/performance-commission';
-import { loadForecastAccounts, loadGrid } from './accounting-forecast';
+import { loadCountedForecast, type CountedForecast } from './accounting-forecast';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
-import { monthSumsOf, teamBillsOf, teamSumsOf } from '../../acc/expense-estimates';
 import {
   COMPARE_GROUPS, COST_GROUPS, MONTH_RE, STAFF_COST_CATEGORY_ID, addFigures, compareAccountsOf, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
   compareList, compareTotals, costGroupOfItemGroup, costGroupOfPerformance, costStructureList, emptyCompare, emptyCostStructure,
@@ -127,179 +133,219 @@ export type DashboardPayload = {
 };
 
 
-type GlRow = RpGlLine & { account_type?: string | null };
-export const GL_COLS = 'je_no, entry_date, source_type, source_doc_no, account_code, account_name, account_type, debit_sen, credit_sen, party_code, party_name, notes, posted';
-
-export const readGl = (sb: Sb, companyId: number, windowEnd: string) =>
-  paginateAll<GlRow>((f, t) => withoutReversalPairs(sb.from('v_gl_entries').select(GL_COLS).eq('company_id', companyId).lte('entry_date', windowEnd)).order('line_id').range(f, t));
-
+type Loaded<T> = Extract<T, { ok: true }>;
+type Counted = Loaded<CountedForecast>;
+type Window = { from: string; to: string };
 type Preload = {
-  gl: GlRow[];
-  moves: OwnedMovement[];
-  bucketOf: (warehouseId: unknown) => StockBucket;
+  months: LedgerMonthSum[];
   accounts: AccountRow[];
-  roles: Record<AccountRole, string>;
-  closingBooked: Map<string, boolean>;
-  booksOpening: BooksOpening | null;
-  layouts: Partial<Record<ReportKey, { ok: true } & ResolvedLayout>>;
-  forecast: { grid: ForecastGrid; suppliers: SupplierGrid; accounts: ForecastAccount[] };
-  purchaseAccountsOf: Map<CostGroupKey, Set<string>>;
+  staffCodes: Set<string>;
+  moves: OwnedMovement[];
   categoryOfItem: Map<string, string | null>;
+  purchaseAccountsOf: Map<CostGroupKey, Set<string>>;
   compareAccounts: CompareAccounts;
+  estimates: readonly Estimate[];
   perf: { settings: PerformanceSettings; orders: WindowOrder[]; lines: PerfLine[]; rateAccount: { code: string; name: string } | null; commission: CommissionFacts | null };
-  rp: { moneyAccounts: Array<{ code: string; name: string }>; splits: Map<string, RpSplit[]>; acquirerTransits: string[]; cardPayouts: CardPayoutFacts; orderPayments: OrderPaymentFacts };
+  rp: { cash: CashLine[]; roles: RoleCodes; moneyAccounts: Array<{ code: string; name: string }>; splits: Map<string, RpSplit[]>; acquirerTransits: string[]; cardPayouts: CardPayoutFacts; orderPayments: OrderPaymentFacts };
 };
 
-/* Two waves of parallel reads (2026-09-22, the owner's "loading 很慢": the
-   preload read its tables one after another, and the Performance and Cash
-   Flow builders went back to the database for every period — a dozen round
-   trips a month, some 150 for a year, on a ledger the database answers in
-   milliseconds). Wave 1 needs only the window; wave 2 needs what wave 1
-   named. The figures are the builders' own either way. */
-async function preload(sb: Sb, companyId: number, layoutIds: number[], windowStart: string, windowEnd: string, grid: ForecastGrid, suppliers: SupplierGrid): Promise<{ ok: true; pre: Preload } | Fail> {
+const staffCodesOf = (layout: Layout): Set<string> => new Set(codesUnder(layout.blocks.expenses ?? [], STAFF_COST_CATEGORY_ID));
+
+const once = <T>(read: () => Promise<T>): (() => Promise<T>) => {
+  let got: Promise<T> | null = null;
+  return () => (got ??= read());
+};
+const oncePer = <K, T>(read: (key: K) => Promise<T>): ((key: K) => Promise<T>) => {
+  const got = new Map<K, Promise<T>>();
+  return (key) => {
+    const hit = got.get(key) ?? read(key);
+    got.set(key, hit);
+    return hit;
+  };
+};
+
+async function readClosings(sb: Sb, companyId: number): Promise<{ ok: true; months: Set<string> } | Fail> {
+  const { data, error } = await sb.from('journal_entries').select('source_doc_no, reversed').eq('company_id', companyId).eq('source_type', 'STOCKADJ');
+  if (error) return { ok: false, reason: `closing entries: ${failed(error)}` };
+  const months = new Set<string>();
+  for (const j of (data ?? []) as Array<{ source_doc_no: string | null; reversed: boolean | null }>) {
+    const m = /^STOCKADJ-\d+-(\d{4}-\d{2})$/.exec(String(j.source_doc_no ?? ''));
+    if (m && !j.reversed) months.add(m[1]!);
+  }
+  return { ok: true, months };
+}
+
+async function readBindings(sb: Sb, companyId: number): Promise<{ ok: true; purchaseAccountsOf: Map<CostGroupKey, Set<string>>; compareAccounts: CompareAccounts } | Fail> {
+  const { data, error } = await sb.from('acc_item_group_accounts').select('group_code, sales_account, sales_return_account, purchase_account').eq('company_id', companyId);
+  if (error) return { ok: false, reason: `item groups: ${failed(error)}` };
+  const rows = (data ?? []) as GroupAccountBinding[];
+  const purchaseAccountsOf = new Map<CostGroupKey, Set<string>>();
+  const taken = new Set<string>();
+  for (const b of rows) {
+    const key = costGroupOfItemGroup(b.group_code);
+    const code = String(b.purchase_account ?? '').trim();
+    if (!key || !code || taken.has(code)) continue;
+    taken.add(code);
+    const set = purchaseAccountsOf.get(key) ?? new Set<string>();
+    set.add(code);
+    purchaseAccountsOf.set(key, set);
+  }
+  return { ok: true, purchaseAccountsOf, compareAccounts: compareAccountsOf(rows) };
+}
+
+type Reads = {
+  report: ReportSources; months: () => ReturnType<typeof ledgerMonthSums>; moves: () => ReturnType<typeof loadOwnedMovementsUpTo>;
+  startRest: () => Promise<unknown>;
+};
+function onceReads(sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): Reads {
+  const db = dbSources(sb, companyId, layoutIds, release);
+  const months = once(() => ledgerMonthSums(sb, companyId, null, null));
+  const moves = once(() => loadOwnedMovementsUpTo(sb, companyId, LAST_DAY, true));
+  const warehouses = once(() => bucketByWarehouse(sb, companyId));
+  const closings = once(() => readClosings(sb, companyId));
+  const teams = new Map<string, ReturnType<typeof loadTeamSums>>();
+  const report: ReportSources = {
+    accounts: once(db.accounts), roles: once(db.roles), booksOpening: once(db.booksOpening), layout: oncePer(db.layout), release: db.release,
+    sums: async (from, to) => {
+      const m = await months();
+      return m.ok ? sumsOfWholeMonths(m.sums, from, to) : { ok: false, reason: `ledger: ${m.reason}` };
+    },
+    monthSums: async (from, to, codes, teamOf) => {
+      const key = [from, to, ...codes].join('|');
+      const read = teams.get(key) ?? loadTeamSums(sb, companyId, from, to, codes, teamOf);
+      teams.set(key, read);
+      const [m, t] = await Promise.all([months(), read]);
+      if (!m.ok) return { ok: false, reason: `ledger: ${m.reason}` };
+      return t.ok ? { ok: true, sums: monthSumsFor(m.sums, codes, from, to), teams: t.teams, bills: t.bills } : t;
+    },
+    stockByBucket: async (date) => {
+      const [m, wh] = await Promise.all([moves(), warehouses()]);
+      if (!m.ok) return { ok: false, reason: `stock: ${m.reason}` };
+      return wh.ok ? { ok: true, ...foldStockByBucket(m.rows, wh.of, date) } : { ok: false, reason: `warehouses: ${wh.reason}` };
+    },
+    closingBooked: async (monthEnd) => {
+      const r = await closings();
+      return r.ok ? { ok: true, booked: r.months.has(monthEnd.slice(0, 7)) } : r;
+    },
+  };
+  const startRest = () => Promise.all([warehouses(), closings(), report.booksOpening(), report.layout('balance_sheet'), report.layout('rp'), report.layout('performance')]);
+  return { report, months, moves, startRest };
+}
+
+/** A company's first month with sales: the default window starts no earlier (owner 2026-09-22). */
+function firstSalesMonth(months: readonly LedgerMonthSum[], secOf: (r: SumRow) => string, last: string): string | null {
+  for (const r of months) {
+    if (r.ym > last) return null;
+    if (r.crSen > 0 && ['SALES', 'SALES ADJUSTMENTS'].includes(secOf(r))) return r.ym;
+  }
+  return null;
+}
+
+/* Owner 2026-09-22 (loading 很慢) and 2026-12-21 (「一起改」): every read starts the moment what it
+   needs is in — the money lines, the orders and what hangs on each run beside one another and
+   beside the stock replay, none waiting for another's turn. */
+async function preload(sb: Sb, companyId: number, layoutIds: number[], today: string, reads: Reads, windowFrom: (earliest: string | null) => Window | null): Promise<{ ok: true; pre: Preload } | Fail> {
   const perfDb = perfDbSources(sb, companyId, layoutIds);
   const rpDb = rpDbSources(sb, companyId, layoutIds);
-  const readClosings = async (): Promise<{ ok: true; closingBooked: Map<string, boolean> } | Fail> => {
-    const { data: adj, error: adjErr } = await sb.from('journal_entries').select('source_doc_no, reversed').eq('company_id', companyId).eq('source_type', 'STOCKADJ');
-    if (adjErr) return { ok: false, reason: `closing entries: ${failed(adjErr)}` };
-    const closingBooked = new Map<string, boolean>();
-    for (const j of (adj ?? []) as Array<{ source_doc_no: string | null; reversed: boolean | null }>) {
-      const m = /^STOCKADJ-\d+-(\d{4}-\d{2})$/.exec(String(j.source_doc_no ?? ''));
-      if (m && !j.reversed) closingBooked.set(m[1]!, true);
-    }
-    return { ok: true, closingBooked };
-  };
-  const readBindings = async (): Promise<{ ok: true; purchaseAccountsOf: Map<CostGroupKey, Set<string>>; compareAccounts: CompareAccounts } | Fail> => {
-    const { data: bindings, error: bErr } = await sb.from('acc_item_group_accounts').select('group_code, sales_account, sales_return_account, purchase_account').eq('company_id', companyId);
-    if (bErr) return { ok: false, reason: `item groups: ${failed(bErr)}` };
-    const rows = (bindings ?? []) as GroupAccountBinding[];
-    const purchaseAccountsOf = new Map<CostGroupKey, Set<string>>();
-    const taken = new Set<string>();
-    for (const b of rows) {
-      const key = costGroupOfItemGroup(b.group_code);
-      const code = String(b.purchase_account ?? '').trim();
-      if (!key || !code || taken.has(code)) continue;
-      taken.add(code);
-      const set = purchaseAccountsOf.get(key) ?? new Set<string>();
-      set.add(code);
-      purchaseAccountsOf.set(key, set);
-    }
-    return { ok: true, purchaseAccountsOf, compareAccounts: compareAccountsOf(rows) };
-  };
+  const { report } = reads;
+  const chart = (async () => {
+    const [m, accs, laid] = await Promise.all([reads.months(), report.accounts(), report.layout('pnl')]);
+    if (!m.ok) return { ok: false as const, reason: `ledger: ${m.reason}` };
+    if (!accs.ok) return accs;
+    if (!laid.ok) return laid;
+    return {
+      ok: true as const, months: m.sums, accounts: accs.accounts, staffCodes: staffCodesOf(laid.layout),
+      window: windowFrom(firstSalesMonth(m.sums, sectionResolver(accs.accounts), today.slice(0, 7))),
+    };
+  })();
+  const estimates = (async () => {
+    const at = await chart;
+    if (!at.ok) return at;
+    if (at.window === null || monthsShownIn(at.window.from, at.window.to, today).length === 0) return { ok: true as const, estimates: [] };
+    const r = await estimatesOn(report, at.accounts, today);
+    return r.ok ? r : { ok: false as const, reason: `P&L: ${r.reason}` };
+  })();
+  const sales = (async () => {
+    const at = await chart;
+    if (!at.ok) return at;
+    const orders = at.window ? await perfDb.orders(at.window.from, at.window.to) : { ok: true as const, orders: [] };
+    if (!orders.ok) return { ok: false as const, reason: `orders: ${orders.reason}` };
+    const lines = await perfDb.lines(orders.orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status))).map((o) => o.doc_no));
+    if (!lines.ok) return { ok: false as const, reason: `order lines: ${lines.reason}` };
+    return { ok: true as const, orders: orders.orders, lines: lines.lines };
+  })();
+  const money = (async () => {
+    const [at, accounts, roles, acquirers] = await Promise.all([chart, rpDb.moneyAccounts(), report.roles(), rpDb.acquirerTransits()]);
+    if (!at.ok) return at;
+    if (!accounts.ok) return { ok: false as const, reason: `money accounts: ${accounts.reason}` };
+    if (!acquirers.ok) return { ok: false as const, reason: `acquirers: ${acquirers.reason}` };
+    const codes = [...accounts.accounts.map((a) => a.code), ...clearingCodesOf(roles, acquirers.codes)];
+    const cash = at.window ? await cashLines(sb, companyId, codes, at.window.from, at.window.to) : { ok: true as const, lines: [] };
+    if (!cash.ok) return { ok: false as const, reason: `ledger: ${cash.reason}` };
+    const controlCodes = new Set([roles.AR, roles.AP, roles.AP_OTHER, roles.AR_OTHER].filter(Boolean) as string[]);
+    const apControls = new Set([roles.AP, roles.AP_OTHER].filter(Boolean) as string[]);
+    const customerPayments = [...new Set(cash.lines.flatMap((l) => (String(l.source_type ?? '').replace(/_REVERSAL$/, '') === 'SOPAY' && l.source_doc_no ? [l.source_doc_no] : [])))];
+    const [splits, orderPayments] = await Promise.all([
+      rpDb.splits(supplierVouchersOf(cash.lines, new Set(accounts.accounts.map((a) => a.code)), apControls), controlCodes),
+      rpDb.orderPayments(customerPayments),
+    ]);
+    if (!splits.ok) return { ok: false as const, reason: `supplier payments: ${splits.reason}` };
+    if (!orderPayments.ok) return { ok: false as const, reason: `customer payments: ${orderPayments.reason}` };
+    return { ok: true as const, cash: cash.lines, roles, moneyAccounts: accounts.accounts, acquirerTransits: acquirers.codes, splits: splits.byPv, orderPayments: orderPayments.facts };
+  })();
+  const stock = (async () => {
+    const moves = await reads.moves();
+    if (!moves.ok) return { ok: false as const, reason: `stock: ${moves.reason}` };
+    const itemCodes = [...new Set(moves.rows.map((r) => String(r.item_code ?? '')).filter(Boolean))];
+    const prods = await chunkIn<{ code: string; category: string | null }>(itemCodes, (batch, f, t) =>
+      sb.from('mfg_products').select('code, category').eq('company_id', companyId).in('code', batch).range(f, t));
+    if (prods.error) return { ok: false as const, reason: `products: ${prods.error.message}` };
+    return { ok: true as const, moves: moves.rows, categoryOfItem: new Map(prods.data.map((p) => [String(p.code), p.category == null ? null : String(p.category)])) };
+  })();
+  const performance = (async () => {
+    const [settings, commission] = await Promise.all([perfDb.settings(), perfDb.commission()]);
+    if (!settings.ok) return { ok: false as const, reason: `performance settings: ${settings.reason}` };
+    if (!commission.ok) return commission;
+    const rate = await perfDb.rateAccount(settings.settings.account);
+    if (!rate.ok) return { ok: false as const, reason: `rate account: ${rate.reason}` };
+    return { ok: true as const, settings: settings.settings, commission: commission.facts, rateAccount: rate.account };
+  })();
 
-  const [gl, moves, wh, accs, roles, closings, laidPnl, laidBs, laidPerf, laidRp, fAccounts, bindings, settings, orders, money, acquirers, books, cardPayouts, commission] = await Promise.all([
-    readGl(sb, companyId, windowEnd),
-    loadOwnedMovementsUpTo(sb, companyId, windowEnd, true),
-    bucketByWarehouse(sb, companyId),
-    loadAccounts(sb, companyId),
-    resolveRoles(sb, companyId),
-    readClosings(),
-    resolveLayout(sb, layoutIds, 'pnl'),
-    resolveLayout(sb, layoutIds, 'balance_sheet'),
-    resolveLayout(sb, layoutIds, 'performance'),
-    resolveLayout(sb, layoutIds, 'rp'),
-    loadForecastAccounts(sb, companyId),
-    readBindings(),
-    perfDb.settings(),
-    perfDb.orders(windowStart, windowEnd),
-    rpDb.moneyAccounts(),
-    rpDb.acquirerTransits(),
-    loadBooksOpening(sb, companyId),
-    rpDb.cardPayouts(),
-    perfDb.commission(),
+  const [at, est, so, cf, st, pf, bindings, cardPayouts] = await Promise.all([
+    chart, estimates, sales, money, stock, performance, readBindings(sb, companyId), rpDb.cardPayouts(), reads.startRest(),
   ]);
-  if (gl.error) return { ok: false, reason: `ledger: ${failed(gl.error)}` };
-  if (!moves.ok) return { ok: false, reason: `stock: ${moves.reason}` };
-  if (!wh.ok) return { ok: false, reason: `warehouses: ${wh.reason}` };
-  if (!accs.ok) return { ok: false, reason: accs.reason };
-  if (!closings.ok) return closings;
-  if (!laidPnl.ok) return { ok: false, reason: laidPnl.reason };
-  if (!laidBs.ok) return { ok: false, reason: laidBs.reason };
-  if (!laidPerf.ok) return { ok: false, reason: laidPerf.reason };
-  if (!laidRp.ok) return { ok: false, reason: laidRp.reason };
-  if (!fAccounts.ok) return { ok: false, reason: `forecast accounts: ${fAccounts.reason}` };
+  if (!at.ok) return at;
+  if (!est.ok) return est;
+  if (!so.ok) return so;
+  if (!cf.ok) return cf;
+  if (!st.ok) return st;
+  if (!pf.ok) return pf;
   if (!bindings.ok) return bindings;
-  if (!settings.ok) return { ok: false, reason: `performance settings: ${settings.reason}` };
-  if (!orders.ok) return { ok: false, reason: `orders: ${orders.reason}` };
-  if (!money.ok) return { ok: false, reason: `money accounts: ${money.reason}` };
-  if (!acquirers.ok) return { ok: false, reason: `acquirers: ${acquirers.reason}` };
-  if (!books.ok) return { ok: false, reason: books.reason };
-  if (!cardPayouts.ok) return { ok: false, reason: cardPayouts.reason };
-  if (!commission.ok) return { ok: false, reason: commission.reason };
-  const layouts: Preload['layouts'] = { pnl: laidPnl, balance_sheet: laidBs, performance: laidPerf, rp: laidRp };
-  const glRows = (gl.data ?? []).filter((r) => countsInTheBooks(r));
-
-  const liveDocs = orders.orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status))).map((o) => o.doc_no);
-  const itemCodes = [...new Set(moves.rows.map((r) => String(r.item_code ?? '')).filter(Boolean))];
-  const controlCodes = new Set([roles.AR, roles.AP, roles.AP_OTHER, roles.AR_OTHER].filter(Boolean) as string[]);
-  const apControls = new Set([roles.AP, roles.AP_OTHER].filter(Boolean) as string[]);
-  const moneySet = new Set(money.accounts.map((a) => a.code));
-  const vouchers = supplierVouchersOf(glRows.filter((r) => r.entry_date >= windowStart && r.entry_date <= windowEnd), moneySet, apControls);
-  const customerPayments = [...new Set(glRows.filter((r) => r.entry_date >= windowStart && r.entry_date <= windowEnd && String(r.source_type ?? '').replace(/_REVERSAL$/, '') === 'SOPAY' && r.source_doc_no).map((r) => String(r.source_doc_no)))];
-  const [lines, prods, rateAccount, splits, orderPayments] = await Promise.all([
-    perfDb.lines(liveDocs),
-    chunkIn<{ code: string; category: string | null }>(itemCodes, (batch, f, t) =>
-      sb.from('mfg_products').select('code, category').eq('company_id', companyId).in('code', batch).range(f, t)),
-    perfDb.rateAccount(settings.settings.account),
-    rpDb.splits(vouchers, controlCodes),
-    rpDb.orderPayments(customerPayments),
-  ]);
-  if (!lines.ok) return { ok: false, reason: `order lines: ${lines.reason}` };
-  if (prods.error) return { ok: false, reason: `products: ${prods.error.message}` };
-  if (!rateAccount.ok) return { ok: false, reason: `rate account: ${rateAccount.reason}` };
-  if (!splits.ok) return { ok: false, reason: `supplier payments: ${splits.reason}` };
-  if (!orderPayments.ok) return { ok: false, reason: `customer payments: ${orderPayments.reason}` };
-  const categoryOfItem = new Map<string, string | null>();
-  for (const p of prods.data) categoryOfItem.set(String(p.code), p.category == null ? null : String(p.category));
+  if (!cardPayouts.ok) return cardPayouts;
   return {
     ok: true,
     pre: {
-      gl: glRows,
-      moves: moves.rows, bucketOf: wh.of, accounts: accs.accounts, roles, closingBooked: closings.closingBooked, booksOpening: books.opening, layouts,
-      forecast: { grid, suppliers, accounts: fAccounts.accounts }, purchaseAccountsOf: bindings.purchaseAccountsOf, categoryOfItem, compareAccounts: bindings.compareAccounts,
-      perf: { settings: settings.settings, orders: orders.orders, lines: lines.lines, rateAccount: rateAccount.account, commission: commission.facts },
-      rp: { moneyAccounts: money.accounts, splits: splits.byPv, acquirerTransits: acquirers.codes, cardPayouts: cardPayouts.facts, orderPayments: orderPayments.facts },
+      months: at.months, accounts: at.accounts, staffCodes: at.staffCodes, moves: st.moves, categoryOfItem: st.categoryOfItem,
+      purchaseAccountsOf: bindings.purchaseAccountsOf, compareAccounts: bindings.compareAccounts, estimates: est.estimates,
+      perf: { settings: pf.settings, orders: so.orders, lines: so.lines, rateAccount: pf.rateAccount, commission: pf.commission },
+      rp: { cash: cf.cash, roles: cf.roles, moneyAccounts: cf.moneyAccounts, splits: cf.splits, acquirerTransits: cf.acquirerTransits, cardPayouts: cardPayouts.facts, orderPayments: cf.orderPayments },
     },
   };
 }
 
-function sourcesOf(pre: Preload, release: ReleaseSource | null): { report: ReportSources; rp: RpSources; perf: PerfSources } {
-  const sums = async (from: string | null, to: string | null) => ({
-    ok: true as const,
-    sums: sumGlRows(pre.gl.filter((r) => (!from || r.entry_date >= from) && (!to || r.entry_date <= to)) as unknown as Array<Record<string, unknown>>),
-  });
-  const accounts = async () => ({ ok: true as const, accounts: pre.accounts });
-  const layout = async (report: ReportKey) => pre.layouts[report] ?? { ok: false as const, reason: `${report}: no layout` };
-  const report: ReportSources = {
-    sums, accounts, layout,
-    monthSums: async (from, to, codes, teamOf) => {
-      const wanted = new Set(codes);
-      const rows = pre.gl.filter((r) => wanted.has(r.account_code) && r.entry_date >= from && r.entry_date <= to) as unknown as Array<Record<string, unknown>>;
-      return { ok: true as const, sums: monthSumsOf(rows), teams: teamSumsOf(rows, teamOf), bills: teamBillsOf(rows, teamOf) };
-    },
-    roles: async () => pre.roles,
-    stockByBucket: async (date) => ({ ok: true as const, ...foldStockByBucket(pre.moves, pre.bucketOf, date) }),
-    closingBooked: async (monthEnd) => ({ ok: true as const, booked: pre.closingBooked.get(monthEnd.slice(0, 7)) === true }),
-    booksOpening: async () => ({ ok: true as const, opening: pre.booksOpening }),
-    release: release ?? (async () => ({ ok: true as const, read: null })),
-  };
+function sourcesOf(pre: Preload, report: ReportSources): { rp: RpSources; perf: PerfSources } {
   const rp: RpSources = {
-    lines: async (moneyCodes, clearingCodes, from, to) => {
-      const money = new Set(moneyCodes);
-      const clearing = new Set(clearingCodes);
-      return {
-        ok: true as const,
-        money: pre.gl.filter((r) => money.has(r.account_code) && r.entry_date <= to),
-        period: pre.gl.filter((r) => r.entry_date >= from && r.entry_date <= to),
-        clearing: pre.gl.filter((r) => clearing.has(r.account_code) && r.entry_date <= to),
-      };
+    lines: async (codes, from, to) => {
+      const before = sumsOfWholeMonths(pre.months, null, dayBefore(from));
+      if (!before.ok) return before;
+      return { ok: true as const, before: netByAccount(before.sums, new Set(codes)), period: pre.rp.cash.filter((l) => l.entry_date >= from && l.entry_date <= to) };
     },
     acquirerTransits: async () => ({ ok: true as const, codes: pre.rp.acquirerTransits }),
-    layout: () => layout('rp'),
+    layout: () => report.layout('rp'),
     cardPayouts: async () => ({ ok: true as const, facts: pre.rp.cardPayouts }),
     orderPayments: async () => ({ ok: true as const, facts: pre.rp.orderPayments }),
     moneyAccounts: async () => ({ ok: true as const, accounts: pre.rp.moneyAccounts }),
-    roles: async () => pre.roles,
+    roles: async () => pre.rp.roles,
     splits: async (pvNumbers) => {
       const byPv = new Map<string, RpSplit[]>();
       for (const n of pvNumbers) {
@@ -310,7 +356,7 @@ function sourcesOf(pre: Preload, release: ReleaseSource | null): { report: Repor
     },
   };
   const perf: PerfSources = {
-    sums, accounts, layout: () => layout('performance'),
+    sums: report.sums, accounts: report.accounts, layout: () => report.layout('performance'),
     settings: async () => ({ ok: true as const, settings: pre.perf.settings }),
     orders: async (from, to) => ({ ok: true as const, orders: pre.perf.orders.filter((o) => o.so_date >= from && o.so_date <= to) }),
     lines: async (docNos) => {
@@ -320,7 +366,7 @@ function sourcesOf(pre: Preload, release: ReleaseSource | null): { report: Repor
     rateAccount: async () => ({ ok: true as const, account: pre.perf.rateAccount }),
     commission: async () => ({ ok: true as const, facts: pre.perf.commission }),
   };
-  return { report, rp, perf };
+  return { rp, perf };
 }
 
 
@@ -341,14 +387,18 @@ const figuresOf = (t: PnlReport['totals'], staffCostSen: number): Figures => ({
 
 const actualOf = (r: PnlReport): Figures => figuresOf(r.totals, nodeAmount(r.layout.expenses, STAFF_COST_CATEGORY_ID) ?? 0);
 
-function forecastOf(pre: Preload, staffCodes: Set<string>, months: string[]): Figures | null {
-  const have = months.filter((m) => Object.prototype.hasOwnProperty.call(pre.forecast.grid, m));
-  if (have.length === 0) return null;
-  return addFigures(have.map((m) => {
-    const f = monthFigures(pre.forecast.grid[m] ?? {}, pre.forecast.suppliers[m] ?? {}, pre.forecast.accounts);
-    const staff = f.lines.filter((l) => staffCodes.has(l.code)).reduce((s, l) => s + l.amountSen, 0);
-    return figuresOf(f.totals, staff);
-  }));
+const forecastMonth = (counted: Counted, month: string): ReturnType<typeof monthFigures> =>
+  monthFigures(counted.grid[month] ?? {}, counted.suppliers[month] ?? {}, counted.accounts, counted.purchases);
+const monthsForecast = (counted: Counted, months: string[]): string[] => months.filter((m) => Object.prototype.hasOwnProperty.call(counted.grid, m));
+
+const forecastFigures = (counted: Counted, staffCodes: ReadonlySet<string>, month: string): Figures => {
+  const f = forecastMonth(counted, month);
+  return figuresOf(f.totals, f.lines.filter((l) => staffCodes.has(l.code)).reduce((s, l) => s + l.amountSen, 0));
+};
+
+function forecastOf(counted: Counted, staffCodes: ReadonlySet<string>, months: string[]): Figures | null {
+  const have = monthsForecast(counted, months);
+  return have.length === 0 ? null : addFigures(have.map((m) => forecastFigures(counted, staffCodes, m)));
 }
 
 async function costStructureOf(pre: Preload, src: ReportSources, perf: PerformancePayload, p: DashboardPeriod): Promise<{ ok: true; groups: CostStructureGroup[] } | Fail> {
@@ -368,7 +418,7 @@ async function costStructureOf(pre: Preload, src: ReportSources, perf: Performan
   return { ok: true, groups: costStructureList(by) };
 }
 
-function compareOf(pre: Preload, secOf: (r: SumRow) => string, sums: SumRow[], perf: PerformancePayload | null, months: string[]): DashboardCompare {
+function compareOf(pre: Preload, counted: Counted, secOf: (r: SumRow) => string, sums: SumRow[], perf: PerformancePayload | null, months: string[]): DashboardCompare {
   const by = emptyCompare();
   for (const r of sums) {
     const section = secOf(r);
@@ -380,27 +430,15 @@ function compareOf(pre: Preload, secOf: (r: SumRow) => string, sums: SumRow[], p
     by[key].performanceSalesSen += g.salesSen;
     by[key].performanceCostSen += g.cogsSen;
   }
-  const have = months.filter((m) => Object.prototype.hasOwnProperty.call(pre.forecast.grid, m));
+  const have = monthsForecast(counted, months);
   for (const m of have) {
-    for (const l of monthFigures(pre.forecast.grid[m] ?? {}, pre.forecast.suppliers[m] ?? {}, pre.forecast.accounts).lines) {
+    for (const l of forecastMonth(counted, m).lines) {
       if (l.block === 'tradingIncome') by[compareGroupOfSalesAccount(l.code, pre.compareAccounts)].forecastSalesSen += l.amountSen;
       else if (l.block === 'costOfSales') by[compareGroupOfPurchaseAccount(l.code, pre.compareAccounts)].forecastCostSen += l.amountSen;
     }
   }
   const has: CompareHas = { actual: perf != null, forecast: have.length > 0 };
   return { groups: compareList(by, has), totals: compareTotals(by, has) };
-}
-
-function firstSalesMonth(rows: GlRow[], secOf: (r: SumRow) => string): string | null {
-  let first: string | null = null;
-  for (const r of rows) {
-    if (r.credit_sen <= 0) continue;
-    const section = secOf({ code: r.account_code, name: '', type: String(r.account_type ?? ''), drSen: 0, crSen: 0 });
-    if (section !== 'SALES' && section !== 'SALES ADJUSTMENTS') continue;
-    const m = String(r.entry_date).slice(0, 7);
-    if (first === null || m < first) first = m;
-  }
-  return first;
 }
 
 const sumSection = (ls: ReportLine[], section: string): number => ls.filter((l) => l.section === section).reduce((s, l) => s + l.amountSen, 0);
@@ -419,32 +457,43 @@ export function balanceSummaryOf(
 }
 
 
-export async function buildDashboard(sb: Sb, companyId: number, layoutIds: number[], q: DashboardQuery, today: string, release: ReleaseSource | null): Promise<{ ok: true; payload: DashboardPayload } | Fail> {
-  const grid = await loadGrid(sb, companyId);
-  if (!grid.ok) return { ok: false, reason: `forecast: ${grid.reason}` };
-  const forecastMonths = sortedMonths(grid.grid);
-  const wide = periodsFor({ granularity: q.granularity, periods: q.periods, from: q.from, to: q.to, today, forecastMonths });
-  const windowStart = wide[0]!.from;
-  const windowEnd = wide[wide.length - 1]!.to;
-  const loaded = await preload(sb, companyId, layoutIds, windowStart, windowEnd, grid.grid, grid.suppliers);
+export async function buildDashboard(sb: Sb, companyId: number, layoutIds: number[], q: DashboardQuery, today: string, release: ReleaseSource | null, env: Env | null): Promise<{ ok: true; payload: DashboardPayload } | Fail> {
+  const periodsOf = (forecastMonths: string[], earliest: string | null): DashboardPeriod[] =>
+    periodsFor({ granularity: q.granularity, periods: q.periods, from: q.from, to: q.to, today, forecastMonths, earliest });
+  const actualWindow = (earliest: string | null): Window | null => {
+    const actual = periodsOf([], earliest).filter((p) => p.from <= today);
+    return actual.length === 0 ? null : { from: actual[0]!.from, to: actual[actual.length - 1]!.to };
+  };
+  const reaches = (periodsOf([], null).at(-1)?.months.at(-1) ?? '') >= today.slice(0, 7);
+  const reads = onceReads(sb, companyId, layoutIds, release);
+  const forecastRead = loadCountedForecast(env, sb, companyId, today, { at: today, need: 'parts' });
+  const [counted, loaded, fbs] = await Promise.all([
+    forecastRead,
+    preload(sb, companyId, layoutIds, today, reads, actualWindow),
+    reaches ? buildBalanceSheetForecast(env, sb, companyId, layoutIds, today, { counted: forecastRead, report: reads.report }) : null,
+  ]);
+  if (!counted.ok) return { ok: false, reason: counted.reason };
   if (!loaded.ok) return loaded;
-  const pre = loaded.pre;
-  const src = sourcesOf(pre, release);
-  const staffCodes = new Set(codesUnder(pre.layouts.pnl?.layout.blocks.expenses ?? [], STAFF_COST_CATEGORY_ID));
+  const { pre } = loaded;
+  const src = { report: reads.report, ...sourcesOf(pre, reads.report) };
+  const forecastMonths = sortedMonths(counted.grid);
   const secOf = sectionResolver(pre.accounts);
   /* The default window starts no earlier than the company's first month with
      sales (owner 2026-09-22: 可以从 06/2026 开始吗 — the books' empty months
      stay out); a named range is exactly what was asked. */
-  const periods = q.from && q.to ? wide : periodsFor({ granularity: q.granularity, periods: q.periods, from: null, to: null, today, forecastMonths, earliest: firstSalesMonth(pre.gl, secOf) });
+  const wide = periodsOf(forecastMonths, null);
+  const windowEnd = wide[wide.length - 1]!.to;
+  const periods = q.from && q.to ? wide : periodsOf(forecastMonths, firstSalesMonth(pre.months, secOf, windowEnd.slice(0, 7)));
 
   const out: DashboardPeriodPayload[] = [];
   for (const p of periods) {
-    const forecast = forecastOf(pre, staffCodes, p.months);
+    const forecast = forecastOf(counted, pre.staffCodes, p.months);
     if (p.from > today) {
-      out.push({ ...p, actual: null, forecast, performance: null, compare: compareOf(pre, secOf, [], null, p.months), costStructure: null, cashFlow: null, balanceSheet: null, ratios: ratiosOf(null, null), forecastBalanceSheet: null, forecastRatios: null, stock: { closingProvisional: true } });
+      out.push({ ...p, actual: null, forecast, performance: null, compare: compareOf(pre, counted, secOf, [], null, p.months), costStructure: null, cashFlow: null, balanceSheet: null, ratios: ratiosOf(null, null), forecastBalanceSheet: null, forecastRatios: null, stock: { closingProvisional: true } });
       continue;
     }
-    const pnl = await buildPnl(src.report, companyId, p.from, p.to, today);
+    const shown = monthsShownIn(p.from, p.to, today);
+    const pnl = await buildPnl(src.report, companyId, p.from, p.to, pre.estimates.filter((e) => shown.includes(e.ym)));
     if (!pnl.ok) return { ok: false, reason: `P&L ${p.key}: ${pnl.reason}` };
     const actual = actualOf(pnl.report);
 
@@ -458,7 +507,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
     if (!cost.ok) return { ok: false, reason: `Cost structure ${p.key}: ${cost.reason}` };
     const periodSums = await src.report.sums(p.from, p.to);
     if (!periodSums.ok) return { ok: false, reason: `Compare ${p.key}: ${periodSums.reason}` };
-    const compare = compareOf(pre, secOf, periodSums.sums, perf.report, p.months);
+    const compare = compareOf(pre, counted, secOf, periodSums.sums, perf.report, p.months);
 
     const cf = await buildReceiptsPayments(companyId, { from: p.from, to: p.to, byParty: false, wanted: [] }, src.rp);
     if (!cf.ok) return { ok: false, reason: `Cash Flow ${p.key}: ${cf.reason}` };
@@ -476,9 +525,6 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
       ratios: ratiosOf(actual, balanceSheet), forecastBalanceSheet: null, forecastRatios: null, stock: { closingProvisional: pnl.report.stock.closingProvisional },
     });
   }
-  const currentMonth = today.slice(0, 7);
-  const reaches = out.some((p) => (p.months.at(-1) ?? '') >= currentMonth);
-  const fbs = reaches ? await buildBalanceSheetForecast(sb, companyId, layoutIds, today) : null;
   const sheetOf = new Map(fbs?.ok ? fbs.payload.months.map((m) => [m.month, balanceSummaryOf(m.report, fbs.payload.stockTotalSen)]) : []);
   for (const p of out) {
     p.forecastBalanceSheet = sheetOf.get(p.months.at(-1) ?? '') ?? null;
@@ -518,7 +564,7 @@ export const dashboardHandler = async (c: Ctx): Promise<Response> => {
   const key = [co.companyId, ids.join('.'), parsed.query.granularity, parsed.query.periods, parsed.query.from ?? '', parsed.query.to ?? '', today].join('|');
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildDashboard(c.get('supabase'), co.companyId, ids, parsed.query, today, releaseSourceOf(c, co.companyId));
+  const r = await buildDashboard(c.get('supabase'), co.companyId, ids, parsed.query, today, releaseSourceOf(c, co.companyId), c.env);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
   cache.set(key, { at: Date.now(), payload: r.payload });
@@ -534,16 +580,14 @@ export type DashboardForecastMonth = { month: string; balanceSheet: BalanceSumma
     months before it, its own Forecast P&L — and the six ratios off it and that
     month's Forecast P&L, by the same functions as the actual ones. A month
     with no Forecast P&L row has none: only its bills would move the sheet. */
-export async function buildForecastMonth(sb: Sb, companyId: number, layoutIds: number[], month: string): Promise<{ ok: true; payload: DashboardForecastMonth } | Fail> {
-  const [grid, accs, pnl] = await Promise.all([loadGrid(sb, companyId), loadForecastAccounts(sb, companyId), resolveLayout(sb, layoutIds, 'pnl')]);
-  if (!grid.ok) return { ok: false, reason: `forecast: ${grid.reason}` };
-  if (!accs.ok) return { ok: false, reason: `forecast accounts: ${accs.reason}` };
+export async function buildForecastMonth(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], month: string, today: string): Promise<{ ok: true; payload: DashboardForecastMonth } | Fail> {
+  const forecastRead = loadCountedForecast(env, sb, companyId, today, { at: `${month}-01`, need: 'parts' });
+  const [counted, pnl] = await Promise.all([forecastRead, resolveLayout(sb, layoutIds, 'pnl')]);
+  if (!counted.ok) return { ok: false, reason: counted.reason };
   if (!pnl.ok) return { ok: false, reason: pnl.reason };
-  if (!Object.prototype.hasOwnProperty.call(grid.grid, month)) return { ok: true, payload: { month, balanceSheet: null, ratios: null } };
-  const staffCodes = new Set(codesUnder(pnl.layout.blocks.expenses ?? [], STAFF_COST_CATEGORY_ID));
-  const f = monthFigures(grid.grid[month] ?? {}, grid.suppliers[month] ?? {}, accs.accounts);
-  const figures = figuresOf(f.totals, f.lines.filter((l) => staffCodes.has(l.code)).reduce((s, l) => s + l.amountSen, 0));
-  const fbs = await buildBalanceSheetForecast(sb, companyId, layoutIds, `${month}-01`);
+  if (monthsForecast(counted, [month]).length === 0) return { ok: true, payload: { month, balanceSheet: null, ratios: null } };
+  const figures = forecastFigures(counted, staffCodesOf(pnl.layout), month);
+  const fbs = await buildBalanceSheetForecast(env, sb, companyId, layoutIds, `${month}-01`, { counted: forecastRead, report: null });
   if (!fbs.ok) return { ok: false, reason: `forecast balance sheet: ${fbs.reason}` };
   const sheet = fbs.payload.months.find((m) => m.month === month);
   const balanceSheet = sheet ? balanceSummaryOf(sheet.report, fbs.payload.stockTotalSen) : null;
@@ -563,7 +607,7 @@ export const dashboardForecastMonthHandler = async (c: Ctx): Promise<Response> =
   const key = [co.companyId, ids.join('.'), month, todayMyt()].join('|');
   const hit = monthCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildForecastMonth(c.get('supabase'), co.companyId, ids, month);
+  const r = await buildForecastMonth(c.env, c.get('supabase'), co.companyId, ids, month, todayMyt());
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (monthCache.size >= CACHE_MAX) monthCache.delete(monthCache.keys().next().value as string);
   monthCache.set(key, { at: Date.now(), payload: r.payload });

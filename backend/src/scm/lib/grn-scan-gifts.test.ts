@@ -80,14 +80,17 @@ describe('addGiftLines', () => {
     const { svc, inserts } = fakeSvc({
       grns: [{ id: 'g1', status: 'DRAFT', company_id: 1 }],
       grn_items: [{ id: 'i1', grn_id: 'g1', company_id: 1, purchase_order_item_id: 'po-line', item_code: 'AKEMI BULWARK MATT (K)', line_total_sen: 195000 }],
-      mfg_products: [],
+      mfg_products: [
+        { code: 'AK-SLEEP ESSENTIAL 7 HOLES', category: 'BEDDING', company_id: 2 },
+        { code: 'AK-SLEEP ESSENTIAL 7 HOLES', category: 'ACCESSORY', company_id: 1 },
+      ],
     });
     const added = await addGiftLines(svc, 1, 'g1', gifts, 'staff-1');
     expect(added).toEqual(gifts);
     const row = inserts.find((x) => x.table === 'grn_items')!.row;
     expect(row).toMatchObject({
       company_id: 1, grn_id: 'g1', purchase_order_item_id: null, item_code: 'AK-SLEEP ESSENTIAL 7 HOLES',
-      qty_received: 4, qty_accepted: 4, unit_price_sen: 0, line_total_sen: 0,
+      qty_received: 4, qty_accepted: 4, unit_price_sen: 0, line_total_sen: 0, item_group: 'accessory',
       zero_cost_ack: true, zero_cost_ack_by: 'staff-1', zero_cost_reason: FREE_GIFT_REASON,
     });
   });

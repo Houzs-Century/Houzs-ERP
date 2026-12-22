@@ -64,7 +64,7 @@ describe('soLineBindingKinds (the endpoints\' read)', () => {
 });
 
 describe('markBindingKinds (PO Assigned SO chips)', () => {
-  test('company 1: the order the PO was raised for is po, any other holder stock; 2990 holders are stock', () => {
+  test('both companies (owner 2026-12-18): the order the PO was raised for is po, any other holder stock', () => {
     const origins = () => [{
       itemCode: 'JAGER-(Q)', storedLink: true,
       provenance: [{ soDocNo: 'SO-RAISED', deliveryDate: null }],
@@ -77,6 +77,6 @@ describe('markBindingKinds (PO Assigned SO chips)', () => {
     const c1 = markBindingKinds(origins(), 1)[0]!.assignments.map((a) => a.bindingKind);
     expect(c1).toEqual(['po', 'stock', undefined]);
     const c2 = markBindingKinds(origins(), 2)[0]!.assignments.map((a) => a.bindingKind);
-    expect(c2).toEqual(['stock', 'stock', undefined]);
+    expect(c2).toEqual(['po', 'stock', undefined]);
   });
 });

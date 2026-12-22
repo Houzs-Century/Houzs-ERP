@@ -17,19 +17,21 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { withTyping, type ForecastDepartmentsResponse, type ForecastFairsResponse, type ForecastTyping } from '../../vendor/scm/lib/forecast-queries';
-import { typedOn, type ForecastAccount, type ForecastGrid, type TypedGrid } from '../../vendor/shared/forecast-pnl';
+import { withTyping, type ForecastDepartmentsResponse, type ForecastFairsResponse, type ForecastResponse, type ForecastTyping } from '../../vendor/scm/lib/forecast-queries';
+import { typedOn, type ForecastAccount, type TypedGrid } from '../../vendor/shared/forecast-pnl';
 
 const fetched = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
 const notify = vi.fn();
 vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: (o: unknown) => notify(o) }));
+vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal<object>()), getActiveCompanyId: () => 1 }));
 const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
 
-import { ForecastPerformance } from './ForecastPerformance';
-import { forecastBlocks } from './forecastRows';
+import { ForecastPnl } from './ForecastPnl';
+import { cellAt, figures, row, shares } from './forecastTable.testutil';
 import f from './reports/Forecast.module.css';
+import s from './reports/FinanceGrid.module.css';
 
 const ACCOUNTS: ForecastAccount[] = [
   { code: '500-0003', name: 'SALES OF SOFA', section: 'SALES', type: 'INCOME' },
@@ -37,7 +39,7 @@ const ACCOUNTS: ForecastAccount[] = [
   { code: '900-S001', name: 'SALARY', section: 'EXPENSES', type: 'EXPENSE' },
   { code: '900-A001', name: 'ADVERT', section: 'EXPENSES', type: 'EXPENSE' },
 ];
-const BLOCKS = forecastBlocks(ACCOUNTS, {}, 1);
+const FORECAST: ForecastResponse = { months: {}, accounts: ACCOUNTS, layout: { stored: true, blocks: {} }, sellsAtFairs: true };
 const FAIRS: ForecastFairsResponse = {
   from: '2026-12', to: '2027-11', sellsAtFairs: true, standIns: { sales: ['500-0003'], rental: ['900-R032'] },
   months: [
@@ -78,6 +80,7 @@ beforeEach(() => {
       sent.push(change);
       return answer(change);
     }
+    if (path === '/accounting/forecast') return Promise.resolve(FORECAST);
     if (path.startsWith('/accounting/forecast/fairs?')) return Promise.resolve(FAIRS);
     if (path === '/accounting/forecast/departments') return Promise.resolve(DEPTS);
     if (path === '/accounting/forecast/performance') return Promise.resolve({ months: stored });
@@ -85,17 +88,18 @@ beforeEach(() => {
   });
 });
 
-const draw = async (search = '', grid: ForecastGrid = {}) => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <MemoryRouter initialEntries={[`/scm/forecast?fbasis=performance${search}`]}>
-      <QueryClientProvider client={qc}>
-        <ForecastPerformance grid={grid} sup={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  );
-  await screen.findByRole('table', { name: /^Forecast P&L, Performance/ });
-};
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-15T04:00:00Z'));
+  return () => { vi.useRealTimers(); };
+});
+
+const page = (search = '') => render(
+  <MemoryRouter initialEntries={[`/scm/forecast?fbasis=performance${search}`]}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ForecastPnl /></QueryClientProvider>
+  </MemoryRouter>,
+);
+const draw = async (search = '') => { page(search); await screen.findByRole('table', { name: /^Forecast P&L, Performance/ }); };
 const box = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const SALARY = '2026-12 900-S001 · SALARY';
 const pair = (label: string) => [box(`${label} amount`).value, box(`${label} percent`).value];
@@ -106,8 +110,7 @@ const type = (label: string, value: string) => {
   fireEvent.change(el, { target: { value } });
   fireEvent.keyDown(el, { key: 'Enter' });
 };
-const row = (id: string) => document.querySelector(`[data-row="${id}"]`) as HTMLElement;
-const decOf = (id: string) => row(id).querySelectorAll('td')[1]!.textContent;
+const decOf = (id: string) => figures(id)[1];
 const department = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name }));
 
 describe('typing over the Performance view', () => {
@@ -118,11 +121,11 @@ describe('typing over the Performance view', () => {
     expect(pair('2026-12 Supplier rebate (estimate)')).toEqual(['1,000.00', '0.5%']);
     expect(box('2026-12 Sales amount').value).toBe('200,000.00');
     expect(screen.queryByLabelText('2026-12 Sales percent')).toBeNull();
-    expect(row('fair:sales').querySelectorAll('td')[2]!.textContent).toBe('100.0%');
-    expect([box('2027-01 Rental amount').value, box('2027-01 Rental amount').placeholder, box('2027-01 Rental percent').placeholder]).toEqual(['', '0.00', '0.0%']);
-    expect([box('2027-01 Rental amount'), box(`${SALARY} percent`)].map((x) => x.closest('td')?.dataset.month)).toEqual(['Jan 2027', 'Dec 2026']);
+    expect(shares('fair:sales')).toEqual(['100.0%', '100.0%', '100.0%']);
+    expect(pair('2027-01 Rental')).toEqual(['', '']);
+    expect([box('2027-01 Rental amount'), box(`${SALARY} percent`)].map((x) => x.closest('td')?.dataset.column)).toEqual(['Jan 2027', 'Dec 2026']);
     expect([box('2027-01 Rental amount').title, box(`${SALARY} percent`).title]).toEqual(['Jan 2027', 'Dec 2026. Its monthly average over Sep 2026 – Nov 2026, not keyed on Actual.']);
-    for (const id of ['fairs:expenses', 'total:expenses', 'gross-profit', 'net-profit']) expect(row(id).querySelector('input'), id).toBeNull();
+    for (const id of ['expenses:fairs', 'total:expenses:fairs', 'total:expenses', 'gross', 'net']) expect(row(id).querySelector('input'), id).toBeNull();
     expect(screen.getByText('All departments is the departments added up. A figure typed here is shared out to them by their usual share.')).toBeTruthy();
     department('G&A');
     expect(row('between:charge:ga').querySelector('input')).toBeNull();
@@ -250,8 +253,8 @@ describe('typing over the Performance view', () => {
     expect(screen.queryByLabelText('2026-12 900-A001 · ADVERT amount')).toBeNull();
     expect(screen.queryByLabelText('2026-12 Supplier rebate (estimate) amount')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show empty lines' }));
-    expect(document.querySelector('[data-row="fair:rental"]')).toBeNull();
-    expect(document.querySelector('[data-row="acc:900-R032"]')).toBeNull();
+    expect(row('fair:rental')).toBeNull();
+    expect(row('acc:900-R032')).toBeNull();
     expect(box('2026-12 Supplier rebate (estimate) amount').value).toBe('');
     type('2026-12 900-A001 · ADVERT amount', '0');
     await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-A001', cells: { operation: { amtSen: 0 } } }]));
@@ -263,7 +266,7 @@ describe('typing over the Performance view', () => {
   test('a month with only a typed figure is shown; one before this month is not', async () => {
     stored = { '2026-11': { 'acc:900-S001': { ga: { amtSen: 1 } } }, '2027-08': { 'fair:sales': { exhibition: { amtSen: 3_000_000 } } } };
     await draw();
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent).filter((x) => /\d{4}/.test(x))).toEqual(['Dec 2026', 'Jan 2027', 'Aug 2027']);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Account', 'TotalDec 2026 – Aug 2027', 'Dec 2026', 'Jan 2027', 'Aug 2027']);
     expect(box('2027-08 Sales amount').value).toBe('30,000.00');
   });
 
@@ -273,22 +276,16 @@ describe('typing over the Performance view', () => {
     await draw('&fdept=ga');
     expect(document.querySelector('table input')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show empty lines' })).toBeNull();
-    const [, amount, pct] = [...row('acc:900-S001').querySelectorAll('td')];
-    expect([amount!.textContent, pct!.textContent, amount!.title]).toEqual(['24,680.00', '12.34%', "Typed. The system's figure is 5,000.00."]);
-    expect(amount!.classList.contains(f.typedCell!)).toBe(true);
+    const typedOne = cellAt('acc:900-S001', '2026-12');
+    expect([decOf('acc:900-S001'), shares('acc:900-S001')[1], typedOne.title]).toEqual(['24,680.00', '12.3%', "Typed. The system's figure is 5,000.00."]);
+    expect(typedOne.classList.contains(s.lookTyped!)).toBe(true);
     expect(screen.queryByText('Typed for this department only.')).toBeNull();
   });
 
   test('the typed figures not read: said, no table', async () => {
     fetched.mockImplementation((path: string) => (path === '/accounting/forecast/performance' ? Promise.reject(Object.assign(new Error('Not for you.'), { status: 403 }))
-      : Promise.resolve(path === '/accounting/forecast/departments' ? DEPTS : FAIRS)));
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <ForecastPerformance grid={{}} sup={{}} accounts={ACCOUNTS} blocks={BLOCKS} today="2026-12" onSubtitle={() => {}} />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
+      : Promise.resolve(path === '/accounting/forecast/departments' ? DEPTS : path === '/accounting/forecast' ? FORECAST : FAIRS)));
+    page();
     expect(await screen.findByText('Not for you.')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
   });

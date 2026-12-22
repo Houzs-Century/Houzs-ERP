@@ -184,7 +184,7 @@ export const PaymentVoucherDetail = () => {
         lines as unknown as A[1],
         allocations as unknown as A[2],
         accountNameOf,
-        { action, withFilesOf: includeFiles && rows.length > 0 ? id : null },
+        { action, withFilesOf: includeFiles && (rows.length > 0 || allocations.length > 0) ? id : null },
       );
     })().catch((e: unknown) => {
       notify({ title: 'PDF generation failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
@@ -631,6 +631,7 @@ export const PaymentVoucherDetail = () => {
               <InfoCell label="Voucher Date" value={pv.voucher_date ? fmtDateOrDash(pv.voucher_date) : null} />
               {!isRefundPv && (
                 <PvTfDueCell pvId={String(pv.id)} dueDate={typeof pv.tf_due_date === 'string' ? pv.tf_due_date : null}
+                  interestSen={pv.tf_interest_sen == null ? null : Number(pv.tf_interest_sen)}
                   voucherDate={typeof pv.voucher_date === 'string' ? pv.voucher_date : null} canChange={canWrite && pv.status !== 'CANCELLED'} />
               )}
               <InfoCell label="Journal" value={pv.je_no ? String(pv.je_no) : pvStage(pv) === 'Cancelled' ? 'Never posted' : 'Written at approval'} />
@@ -1043,13 +1044,16 @@ export const PaymentVoucherDetail = () => {
             label: 'Files',
             /* The exclude toggle (owner 2026-09-04) sits where the decision
                is made — on the card the operator reads before printing. */
-            value: (filesQ.data?.files.length ?? 0) > 0 ? (
+            value: (filesQ.data?.files.length ?? 0) > 0 || allocations.length > 0 ? (
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
                 <input type="checkbox" checked={includeFiles}
                   aria-label="Include attached files in the print"
                   onChange={(e) => setIncludeFiles(e.target.checked)}
                   style={{ width: 14, height: 14, accentColor: 'var(--c-orange)' }} />
-                include the {filesQ.data?.files.length} attached file(s) after the voucher page
+                include {[
+                  (filesQ.data?.files.length ?? 0) > 0 ? `the ${filesQ.data?.files.length} attached file(s)` : null,
+                  allocations.length > 0 ? `the files of the ${allocations.length} bill(s) it pays` : null,
+                ].filter(Boolean).join(' and ')} after the voucher page
               </label>
             ) : 'none attached',
           },
