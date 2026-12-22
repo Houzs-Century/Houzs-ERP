@@ -3,7 +3,7 @@ import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { LazySlot } from '../../components/LazySlot';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
-import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2, PackageCheck, RotateCcw } from 'lucide-react';
+import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2, PackageCheck, RotateCcw, XCircle } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { StockTransferPodSection } from './StockTransferPodSection';
 import { useReopenTransferFlow } from './StockTransferReopen';
@@ -47,7 +47,7 @@ import { canAcknowledgeTransfers } from '../../auth/salesAccess';
 const DocDsNumbers = lazy(() => import('./ds/DocDsNumbers').then((m) => ({ default: m.DocDsNumbers })));
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
-const CANCEL_BTN = { color: 'rgb(var(--hz-err))', borderColor: 'rgb(var(--hz-err) / 0.3)' } as const;
+const CANCEL_BTN = { color: 'rgb(var(--hz-err))', borderColor: 'rgb(var(--hz-err) / 0.4)' } as const;
 
 type LineDraft = StockTransferItemInput & { _key: string; id: string };
 
@@ -434,11 +434,11 @@ export const StockTransferDetail = () => {
               )}
               {isPosted && !editing && (
                 <Button variant="secondary" size="md" style={CANCEL_BTN} onClick={onCancel} disabled={cancel.isPending}>
-                  <Ban {...ICON} /> {cancel.isPending ? 'Cancelling…' : 'Cancel'}
+                  <XCircle {...ICON} /> {cancel.isPending ? 'Cancelling…' : 'Cancel'}
                 </Button>
               )}
               {status === 'CANCELLED' && !detail.data.stockNotBack && !editing && (
-                <Button variant="ghost" size="md" onClick={() => { void reopenFlow.start(); }} disabled={reopenFlow.pending}>
+                <Button variant="secondary" size="md" onClick={() => { void reopenFlow.start(); }} disabled={reopenFlow.pending}>
                   <RotateCcw {...ICON} /> {reopenFlow.pending ? 'Reopening…' : 'Reopen'}
                 </Button>
               )}
