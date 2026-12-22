@@ -139,7 +139,8 @@ type PnlLike = {
   totals: { tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number; expensesSen: number; profitBeforeTaxSen?: number; taxationSen?: number; netProfitSen: number };
 };
 
-const pctOfBase = (sen: number, base: number | null): number | null => (base === null || base === 0 ? null : Math.round((sen / base) * 1000) / 10);
+/** % of a base, one decimal, null when the base is nothing — the server's rounding (report-layout `pctOf`). */
+export const pctOfBase = (sen: number, base: number | null): number | null => (base === null || base === 0 ? null : Math.round((sen / base) * 1000) / 10);
 
 /** The P&L as the screen prints it: block, its tree, its total; gross; … net. */
 export const pnlLines = (r: PnlLike): FlatLine[] => {

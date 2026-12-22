@@ -143,6 +143,19 @@ describe('lines between columns', () => {
     expect(['A', 'F', 'D', 'J'].map((k) => lineOf(table.querySelector(`td[data-col="${k}"]`)!))).toEqual(['soft', 'soft', 'line', 'none']);
     expect(lineOf(screen.getByRole('columnheader', { name: 'Dec 2026' }))).toBe('line');
   });
+
+  test("a column's colour runs down its heading and its figures; a column without one stays plain (owner 2026-12-22: 「帮我用颜色区分吧」)", () => {
+    const columns: GridColumn[] = [
+      { key: 'A', label: 'Actual', group: 'Dec 2026', kind: 'money', width: 120 },
+      { key: 'F', label: 'Forecast', group: 'Dec 2026', kind: 'money', width: 120, tint: 'forecast' },
+      { key: 'D', label: 'Difference', group: 'Dec 2026', kind: 'money', width: 120, tint: 'difference' },
+    ];
+    render(<Levelled level="all" columns={columns} rows={[{ id: 'a', label: 'A', cells: { A: 100, F: 100, D: 0 } }]} />);
+    const table = screen.getByRole('table', { name: 'Test' });
+    expect(['A', 'F', 'D'].map((k) => table.querySelector(`th[data-col="${k}"]`)!.getAttribute('data-tint'))).toEqual([null, 'forecast', 'difference']);
+    expect(['A', 'F', 'D'].map((k) => table.querySelector(`td[data-col="${k}"]`)!.getAttribute('data-tint'))).toEqual([null, 'forecast', 'difference']);
+    expect(screen.getByRole('columnheader', { name: 'Dec 2026' }).getAttribute('data-tint')).toBeNull();
+  });
 });
 
 describe('Print table', () => {
