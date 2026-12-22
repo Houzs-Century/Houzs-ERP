@@ -88,6 +88,8 @@ export function notDelegableReason(payload: unknown): string {
   const path = s(p.path);
   if (!path) return "it has nothing to run";
   if (p.attach) return "a document sent with its PDF is approved by the person themselves";
+  if (p.typed) return "a password or PIN is typed by the person themselves";
+  if (p.removalPin || p.removesRows === true) return "taking something away is approved by the person themselves";
   if (p.upload !== undefined && p.upload !== null) return "attachments are approved by the person themselves";
   if (/payment-vouchers|pv-lines/i.test(path)) return "payment vouchers are never handed over";
   if (NEVER_DELEGATED_PATH.test(path)) return "payroll and pay changes are never handed over";

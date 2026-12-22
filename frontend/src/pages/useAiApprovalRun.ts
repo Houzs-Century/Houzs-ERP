@@ -74,12 +74,13 @@ export function useAiApprovalRun() {
   );
 
   const decide = useCallback(
-    (it: { id: string; attach?: ApprovalAttach; forOwner?: unknown }, decision: Decision) =>
+    (it: { id: string; attach?: ApprovalAttach; forOwner?: unknown }, decision: Decision, typed?: string) =>
       exclusive(decision === "approve" ? `Approving. ${KEEP_OPEN}` : "Rejecting.", async () => {
         const base = it.forOwner ? `${BASE}/delegated` : BASE;
         const url = `${base}/${encodeURIComponent(it.id)}/${decision}`;
         const pdfBase64 = decision === "approve" && it.attach ? await approvalPdf(it.attach) : undefined;
-        const r = pdfBase64 ? await api.post<Ran>(url, { pdfBase64 }) : await api.post<Ran>(url);
+        const sent = { ...(pdfBase64 ? { pdfBase64 } : {}), ...(decision === "approve" && typed ? { typed } : {}) };
+        const r = Object.keys(sent).length ? await api.post<Ran>(url, sent) : await api.post<Ran>(url);
         const text = await toEnd(base, it.id, r, (m) => setWorking({ id: it.id, text: `Approving. ${m} ${KEEP_OPEN}`, ...rowsSoFar(m) }));
         return { ok: !PARTLY.test(text), text, failed: [] };
       }, it.id),

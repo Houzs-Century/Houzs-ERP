@@ -468,7 +468,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6278 files, 1223203 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6280 files, 1223649 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
@@ -749,7 +749,7 @@ Page files by directory:
 | file | lines |
 |---|---|
 | `frontend/src/mobile/MobileAddLine.tsx` | 161 |
-| `frontend/src/mobile/MobileAiApprovals.tsx` | 309 |
+| `frontend/src/mobile/MobileAiApprovals.tsx` | 318 |
 | `frontend/src/mobile/MobileAmendments.tsx` | 246 |
 | `frontend/src/mobile/MobileAnnouncementMedia.tsx` | 142 |
 | `frontend/src/mobile/MobileAnnouncementPopup.tsx` | 134 |

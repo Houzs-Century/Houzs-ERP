@@ -82,8 +82,8 @@ const NEVER_PATH = [
   [/^\/api\/(settings\/email|mail-center\/test-inject)(\/|$)/, "mail server settings and test sends"],
 ];
 
-/** Owner rule 2026-12-15: no delete through MCP, in any system, ever. No tier, switch or override turns it on. */
-export const DELETE_REASON = "delete is never offered through the AI connector";
+/** Owner rule 2026-12-15, narrowed 2026-12-22: a removal reaches the AI only where the owner opened that one route by name, at high tier. */
+export const DELETE_REASON = "a removal reaches the AI only on the actions your owner opened by name, and those finish only with your own Approve click in the ERP";
 /** Words that, in a path segment or a `{a|b}` alternative, name an action that removes or deletes a record or row. Kept in step with mcp-route-catalog.ts. */
 export const DELETE_WORDS = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden", "retire"];
 
@@ -125,6 +125,25 @@ export const OWNER_OPENED_INTERNAL_SYNC = {
   "POST /api/assr/sync-delivery-orders": "a manual push or sync to another system",
   "POST /api/pos-admin/events/:projectId/push": "a manual push or sync to another system",
 };
+
+/**
+ * Routes that stay shut whatever an override says (owner 2026-12-22, "全部开放", with these named back to him as
+ * still closed): anything whose answer is a credential or a public link, a machine or customer-facing route, another
+ * AI's proposals, and the AI Connector's own switches - an AI must never widen its own permissions.
+ * Kept in step with MUST_NEVER_OPEN in src/services/mcp-route-catalog.ts; a test compares the two.
+ */
+export const MUST_NEVER_OPEN = [
+  [/^\/api\/(auth|totp|mcp|mcp-admin|public|portal|supplier-portal|track|survey|sync|connect|chat-callback|client-errors|presence|push|pos-device|delivery-sheet|assr-form-intake|agents|venture-portal-feed)(\/|$)/, "a sign-in, a public or customer route, a machine route, another AI, or the AI Connector's own switches"],
+  [/^\/api\/scm\/(autocount-outbox|venture-portal-feed)(\/|$)/, "the AutoCount queue or the venture portal feed: ERP data leaving the company by hand"],
+  [/\/([a-z]+-)*(impersonate|totp|web-session|session-exchange|login|logout|webhook|webhooks|cron|internal|pair|pairing|register-device)(\/|$)/, "its answer is a sign-in, a device credential or a machine hook"],
+  [/\/(device|devices)\/(register|pair)(\/|$)|\/(terminals|devices)\/:[^/]+\/(pairing|reconnect-approve)(\/|$)/, "pairs or re-admits a device: its answer is a device credential"],
+];
+
+/** Why this path may never be opened to the AI, or null. */
+export function neverOpenable(path) {
+  for (const [re, why] of MUST_NEVER_OPEN) if (re.test(String(path))) return why;
+  return null;
+}
 
 /** The never rules no reviewed override can lift: deletes, integrations and pushes, mail sends and notes outside their named tools. */
 export function hardNever(route) {
@@ -533,8 +552,22 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
+  /* Owner 2026-12-22 (全部开放): a route he named stays shut only on the MUST_NEVER_OPEN list; everything else he
+     opened runs at high, so it waits for his own Approve click in the ERP. */
+  if (ov.open) {
+    out.opened = true;
+    out.tier = "high"; // every opened action waits for the person's own Approve in the ERP
+    delete out.reason;
+    const shut = neverOpenable(out.path);
+    if (shut) {
+      out.tier = "never";
+      out.reason = shut;
+      delete out.opened;
+    }
+    return out;
+  }
   const hard = hardNever(out);
   if (hard) {
     out.tier = "never";

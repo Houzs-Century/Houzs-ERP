@@ -208,23 +208,37 @@ describe("registerUploadTarget refuses a target the catalog does not back as nev
 describe("no AI write can name an existing stored file (round-5 review 2026-12-17)", () => {
   const STORAGE_KEY = /(r2_?key|photo_?keys?|file_?keys?|attachment_?keys?|storage_?(path|key)|img_?key|thumb_?key|media_?refs|photo_?refs|invoice_?refs|quote_?refs)$/i;
 
-  it("every normal or high route whose body takes a storage key refuses that key", () => {
-    const open = WRITE_CATALOG.filter((r) => r.tier !== "never").flatMap((r) => (r.body ?? []).filter((k) => STORAGE_KEY.test(k) && !(r.refuseKeys ?? []).includes(k)).map((k) => `${r.method} ${r.path} ${k}`));
+  it("every route whose body takes a storage key refuses that key, except the proof-of-delivery routes the owner opened", () => {
+    /* Owner 2026-12-22 opened signing and completing a delivery. A photo key there is safe to pass on: the ERP
+       itself (scm/lib/pod-photo-claim.ts) only accepts a key that was uploaded for THAT stop, so a key the AI
+       invented, or one belonging to another delivery, is refused by the route whatever the AI sends. */
+    const open = WRITE_CATALOG.filter((r) => r.tier !== "never" && !r.opened).flatMap((r) => (r.body ?? []).filter((k) => STORAGE_KEY.test(k) && !(r.refuseKeys ?? []).includes(k)).map((k) => `${r.method} ${r.path} ${k}`));
     expect(open).toEqual([]);
+    const openedWithKeys = WRITE_CATALOG.filter((r) => r.opened && (r.body ?? []).some((k) => STORAGE_KEY.test(k)) && !(r.refuseKeys ?? []).some((k) => STORAGE_KEY.test(k))).map((r) => `${r.method} ${r.path}`);
+    expect(openedWithKeys.sort()).toEqual(["POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/add-photos", "POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/complete", "POST /api/scm/delivery-orders-mfg/:id/delivery-issue", "POST /api/scm/delivery-orders-mfg/:id/pod-photos"]);
+    /* Opening a route does not lift its own refused keys: the invoice footer takes bank details, never a logo file. */
+    const branding = WRITE_CATALOG.find((r) => r.method === "PUT" && r.path === "/api/branding") as (typeof WRITE_CATALOG)[number];
+    const logoKey = (branding.body ?? []).find((k) => STORAGE_KEY.test(k)) as string;
+    expect(bodyRefusal(branding, { [logoKey]: "zztest/logo.png" })).toMatch(/cannot be sent through the AI/);
   });
 
-  it("photo evidence and delivery completion routes are never", () => {
-    for (const [m, p] of [["POST", "/api/projects/1/phase-photos"], ["POST", "/api/scm/delivery-orders-mfg/1/pod-photos"], ["POST", "/api/scm/delivery-jobs/do/1/1/add-photos"], ["POST", "/api/scm/delivery-jobs/do/1/1/complete"]]) {
-      expect(matchRoute(m, p)?.route.tier, p).toBe("never");
+  it("proof of delivery is opened at high and a site photo on a project is still never", () => {
+    for (const [m, p] of [["POST", "/api/scm/delivery-orders-mfg/1/pod-photos"], ["POST", "/api/scm/delivery-jobs/do/1/1/add-photos"], ["POST", "/api/scm/delivery-jobs/do/1/1/complete"]]) {
+      expect(matchRoute(m, p)?.route.tier, p).toBe("high");
     }
+    expect(matchRoute("POST", "/api/projects/1/phase-photos")?.route.tier, "a project site photo is an upload").toBe("never");
   });
 
-  it("a storage key in the body is refused; the same write without it is not refused for that", () => {
+  it("a storage key in the body is refused outside the opened delivery routes", () => {
     const wo = matchRoute("POST", "/api/scm/delivery-orders-mfg/1/delivery-issue")?.route;
     expect(wo).toBeDefined();
     if (!wo) return;
-    expect(bodyRefusal(wo, { kinds: ["damaged"], note: "ZZTEST", photoKeys: ["zztest/other-do.jpg"] })).toMatch(/photoKeys cannot be sent through the AI/);
     expect(String(bodyRefusal(wo, { kinds: ["damaged"], note: "ZZTEST" }))).not.toMatch(/photoKeys/);
+    const other = WRITE_CATALOG.find((r) => !r.opened && r.tier !== "never" && (r.body ?? []).some((k) => STORAGE_KEY.test(k) && (r.refuseKeys ?? []).includes(k)));
+    if (other) {
+      const key = (other.body ?? []).find((k) => STORAGE_KEY.test(k)) as string;
+      expect(bodyRefusal(other, { [key]: ["zztest/other-do.jpg"] })).toMatch(new RegExp(`${key} cannot be sent through the AI`));
+    }
   });
 });
 

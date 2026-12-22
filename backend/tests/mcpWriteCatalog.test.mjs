@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyOverride, ARCHIVE_AS_REMOVE, INSERTS_ROWS, OVERWRITES_ROWS, PRUNES_ROWS, REMOVES_ROWS, beforeReader, DELETE_REASON, DELETE_WORDS, hardNever, heuristicTier, moduleOf, parseGates } from "../scripts/lib/mcp-write-catalog.mjs";
-import { ARCHIVE_AS_REMOVE as RUNTIME_ARCHIVE_AS_REMOVE, DELETE_REASON as RUNTIME_DELETE_REASON, DELETE_WORDS as RUNTIME_DELETE_WORDS } from "../src/services/mcp-route-catalog";
+import { applyOverride, ARCHIVE_AS_REMOVE, INSERTS_ROWS, MUST_NEVER_OPEN, OVERWRITES_ROWS, PRUNES_ROWS, REMOVES_ROWS, beforeReader, DELETE_REASON, DELETE_WORDS, hardNever, heuristicTier, moduleOf, parseGates } from "../scripts/lib/mcp-write-catalog.mjs";
+import { ARCHIVE_AS_REMOVE as RUNTIME_ARCHIVE_AS_REMOVE, DELETE_REASON as RUNTIME_DELETE_REASON, DELETE_WORDS as RUNTIME_DELETE_WORDS, MUST_NEVER_OPEN as RUNTIME_MUST_NEVER_OPEN } from "../src/services/mcp-route-catalog";
 import { catalogDrift } from "../scripts/lib/mcp-write-catalog-build.mjs";
 import { matchRoute } from "../src/services/mcp-route-catalog";
 
@@ -26,9 +26,10 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect(unusable).toEqual([]);
   }, 60_000);
 
-  it("the AI never creates, renames or deletes a department (review 2026-12-15): a department's name sets the access of every Title in it without a policy row", () => {
+  it("a department is created, renamed or taken away only with the owner's own Approve (opened 2026-12-22; it sets the access of every Title in it)", () => {
     for (const [method, path] of [["POST", "/api/departments"], ["PATCH", "/api/departments/7"], ["DELETE", "/api/departments/7"]]) {
-      expect(matchRoute(method, path)?.route.tier, `${method} ${path}`).toBe("never");
+      const r = matchRoute(method, path)?.route;
+      expect([r?.tier, r?.opened], `${method} ${path}`).toEqual(["high", true]);
     }
   });
 
@@ -37,7 +38,10 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     const read = (f) => JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", f), "utf8"));
     const routes = read("src/services/mcp-write-catalog.json").routes;
     const listed = read("scripts/mcp-write-gaps.json").routes;
-    const gaps = routes.filter((r) => r.tier !== "never" && (r.body === null || (r.path.includes(":") && !r.before))).map((r) => `${r.method} ${r.path}`);
+    /* An opened removal is covered by its own `removes` page instead of a before-reader: that page is what shows the
+       person the row before it goes (owner 2026-12-22). */
+    const removal = (r) => r.method === "DELETE" || Boolean(r.removes);
+    const gaps = routes.filter((r) => r.tier !== "never" && ((r.body === null && !removal(r)) || (r.path.includes(":") && !r.before && !r.removes))).map((r) => `${r.method} ${r.path}`);
     expect(gaps.filter((k) => !(typeof listed[k] === "string" && listed[k].length > 20)), "a gap with no documented reason").toEqual([]);
     expect(Object.keys(listed).filter((k) => !gaps.includes(k)), "listed but no longer a gap: remove it").toEqual([]);
     for (const k of ["PATCH /api/scm/mfg-sales-orders/:docNo/items/:itemId", "PATCH /api/scm/mfg-sales-orders/:docNo/status", "POST /api/scm/mfg-purchase-orders/:id/items", "PATCH /api/scm/delivery-orders-mfg/:id", "PUT /api/scm/delivery-orders-mfg/:id/crew", "POST /api/scm/grns", "PATCH /api/scm/grns/:id/items/:itemId", "PATCH /api/scm/consignment-orders/:docNo", "POST /api/scm/consignment-returns", "PATCH /api/scm/suppliers/:id", "POST /api/meetings/meetings", "PATCH /api/meetings/meetings/:id"]) expect(gaps, k).not.toContain(k);
@@ -48,26 +52,36 @@ describe("AI Connector write catalog (owner 2026-12-13)", () => {
     expect(d).toEqual({ missing: ["PATCH /api/new/:id"], extra: ["POST /api/old"] });
   });
 
-  it("tiers: sign-in, uploads and every delete never; cancel and money high; an ordinary edit normal", () => {
+  it("tiers: sign-in, uploads and an unopened delete never; cancel and money high; an ordinary edit normal", () => {
     const auth = "AUTHENTICATED_MIDDLEWARE";
     expect(heuristicTier({ method: "POST", path: "/api/auth/login", auth: "NO_STATIC_AUTH_GATE", binary: false }).tier).toBe("never");
     expect(heuristicTier({ method: "POST", path: "/api/mcp-admin/admin/actions", auth, binary: false }).tier).toBe("never");
     expect(heuristicTier({ method: "PUT", path: "/api/assr/:id/attachments", auth, binary: true }).tier).toBe("never");
-    expect(heuristicTier({ method: "DELETE", path: "/api/scm/suppliers/:id", auth, binary: false })).toEqual({ tier: "never", reason: "delete is never offered through the AI connector" });
+    expect(heuristicTier({ method: "DELETE", path: "/api/scm/suppliers/:id", auth, binary: false })).toEqual({ tier: "never", reason: DELETE_REASON });
     expect(heuristicTier({ method: "POST", path: "/api/scm/credit-notes/:id/allocations/:allocationId/remove", auth, binary: false }).tier).toBe("never");
     expect(heuristicTier({ method: "POST", path: "/api/scm/payment-vouchers/:id/post", auth, binary: false }).tier).toBe("high");
     expect(heuristicTier({ method: "PATCH", path: "/api/scm/mfg-sales-orders/:docNo/cancel", auth, binary: false }).tier).toBe("high");
     expect(heuristicTier({ method: "PATCH", path: "/api/scm/mfg-sales-orders/:docNo", auth, binary: false }).tier).toBe("normal");
   });
 
-  it("no delete, ever (owner 2026-12-15): a reviewed override cannot turn a delete on, and the generator and the run-time check use the same words", () => {
-    const ov = applyOverride({ method: "DELETE", path: "/api/scm/suppliers/:id", tier: "high", reason: "delete" }, { tier: "normal", reason: "reviewed" });
-    expect(ov).toMatchObject({ tier: "never", reason: DELETE_REASON });
-    const rm = applyOverride({ method: "POST", path: "/api/pos-admin/items/remove", tier: "never", reason: DELETE_REASON }, { tier: "high" });
-    expect(rm.tier).toBe("never");
+  it("a removal is on only where the owner opened that one route by name, and never above high (owner 2026-12-22)", () => {
+    const shut = applyOverride({ method: "DELETE", path: "/api/scm/suppliers/:id", tier: "high", reason: "delete" }, { tier: "normal", reason: "reviewed" });
+    expect(shut).toMatchObject({ tier: "never", reason: DELETE_REASON });
+    const opened = applyOverride({ method: "DELETE", path: "/api/scm/suppliers/:id/bindings/:bindingId", tier: "never", reason: DELETE_REASON }, { open: true, removes: { page: "/api/scm/suppliers/:id", list: "bindings" } });
+    expect([opened.tier, opened.opened]).toEqual(["high", true]);
+    const lowered = applyOverride({ method: "DELETE", path: "/api/scm/suppliers/:id/bindings/:bindingId", tier: "never", reason: DELETE_REASON }, { open: true, tier: "normal" });
+    expect(lowered.tier, "an opened removal may not be lowered below high").not.toBe("normal");
     expect(RUNTIME_DELETE_WORDS).toEqual(DELETE_WORDS);
     expect(RUNTIME_DELETE_REASON).toBe(DELETE_REASON);
     expect(RUNTIME_ARCHIVE_AS_REMOVE.source).toBe(ARCHIVE_AS_REMOVE.source);
+  });
+
+  it("the never-open list stays shut whatever an override says, and the generator and the run time use the same list (owner 2026-12-22)", () => {
+    expect(RUNTIME_MUST_NEVER_OPEN.map((re) => re.source)).toEqual(MUST_NEVER_OPEN.map(([re]) => re.source));
+    for (const path of ["/api/auth/login", "/api/users/7/impersonate", "/api/mcp-admin/admin/switches", "/api/agents/feedback/7/retire", "/api/pos-admin/device/register", "/api/scm/autocount-outbox/archive", "/api/users/7/totp/disable", "/api/pos/pin-login"]) {
+      const out = applyOverride({ method: "POST", path, tier: "never", reason: "shut" }, { open: true });
+      expect([out.tier, out.opened], path).toEqual(["never", undefined]);
+    }
   });
 
   it("review 2026-12-15: integrations, pushes, mail sends and notes are never and an override cannot lift them; decisions, access and money paths are high", () => {
@@ -167,7 +181,7 @@ describe("newLists only where the handler inserts and prunes nothing (re-review 
       "POST /api/scm/lorry-routes/day": "recomputes derived day routes and drops the stale computed ones",
       "POST /api/scm/purchase-invoices/from-consignment-sold": "drops billing marks whose invoice was cancelled",
     };
-    const removing = rows.filter((y) => y.tier !== "never" && y.method === "POST" && !y.path.includes(":") && y.removes).map((y) => `${y.method} ${y.path}`);
+    const removing = rows.filter((y) => y.tier !== "never" && !y.opened && y.method === "POST" && !y.path.includes(":") && y.removesRows).map((y) => `${y.method} ${y.path}`);
     expect(removing.sort()).toEqual(Object.keys(reviewedRemoves).sort());
   }, 120_000);
 });

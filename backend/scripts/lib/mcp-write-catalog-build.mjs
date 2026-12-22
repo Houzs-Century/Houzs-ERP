@@ -70,14 +70,19 @@ export function buildCatalog(backendRoot, locationsCsv) {
       reason: t.reason,
     };
     const entry = withoutBinaryKeys(applyOverride(base, overrides[key]));
-    if (entry.inputLists?.length && entry.tier !== "never" && facts.prunes) badNewLists.push(`${key} (inputLists on a handler that prunes rows${facts.pruneHit ? `: ${facts.pruneHit.trim()}` : ""})`);
+    if (entry.opened) {
+      if (g.auth !== "AUTHENTICATED_MIDDLEWARE") badNewLists.push(`${key} (opened, but it has no staff login: ${g.auth || "none"})`);
+      if (facts.binary) badNewLists.push(`${key} (opened, but its body is a binary upload)`);
+      if (r.path.includes("*")) badNewLists.push(`${key} (opened, but its path is a wildcard: the AI cannot be told which call it hits)`);
+    }
+    if (entry.inputLists?.length && entry.tier !== "never" && !entry.opened && facts.prunes) badNewLists.push(`${key} (inputLists on a handler that prunes rows${facts.pruneHit ? `: ${facts.pruneHit.trim()}` : ""})`);
     if (entry.newLists?.length && entry.tier !== "never" && (!facts.inserts || (facts.prunes && !overrides[key]?.prunesReviewed))) {
       badNewLists.push(`${key} (inserts ${facts.inserts}, prunes ${facts.prunes}${facts.pruneHit ? `: ${facts.pruneHit.trim()}` : ""})`);
     }
-    rows.push({ ...entry, line, auth: g.auth, rawGates: g.gates, readsBody: Boolean(facts.readsBody), inserts: facts.inserts, prunes: facts.prunes, removes: facts.removes, removeHit: facts.removeHit });
+    rows.push({ ...entry, line, auth: g.auth, rawGates: g.gates, readsBody: Boolean(facts.readsBody), inserts: facts.inserts, prunes: facts.prunes, removesRows: facts.removes, removeHit: facts.removeHit });
   }
   rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.method < b.method ? -1 : a.method > b.method ? 1 : 0));
-  const routes = rows.map(({ line: _l, auth: _a, rawGates: _g, readsBody: _b, inserts: _i, prunes: _p, removes: _r, removeHit: _h, ...e }) => e);
+  const routes = rows.map(({ line: _l, auth: _a, rawGates: _g, readsBody: _b, inserts: _i, prunes: _p, removesRows: _r, removeHit: _h, ...e }) => e);
   if (badNewLists.length) throw new Error(`newLists is only for a handler that inserts new rows and prunes none, inputLists for one that prunes none:\n${badNewLists.join("\n")}`);
   const unknownOverrides = Object.keys(overrides).filter((k) => !seen.has(k));
   if (unknownOverrides.length) throw new Error(`mcp-write-overrides.json names routes that do not exist:\n${unknownOverrides.join("\n")}`);

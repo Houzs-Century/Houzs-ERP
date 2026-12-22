@@ -188,8 +188,8 @@ app.post("/me/approvals/:id/:decision{approve|reject}", async (c) => {
     await audit(c, { action: "ai_connector.write_rejected", entityType: "ai_connector", entityId: row.id, summary: `${u.name} rejected an AI change on the approval list: ${row.summary}`.slice(0, 500), meta: { via: "ai-connector", confirmationId: row.id } });
     return c.json({ ok: true, done: false, message: "Rejected. Nothing was changed." });
   }
-  const sent = (await c.req.json().catch(() => ({}))) as { pdfBase64?: unknown };
-  const r = await runApprovedRow(callerOf(c), u.id, row, typeof sent.pdfBase64 === "string" ? sent.pdfBase64 : undefined);
+  const sent = (await c.req.json().catch(() => ({}))) as { pdfBase64?: unknown; typed?: unknown };
+  const r = await runApprovedRow(callerOf(c), u.id, row, typeof sent.pdfBase64 === "string" ? sent.pdfBase64 : undefined, undefined, typeof sent.typed === "string" ? sent.typed : undefined);
   return c.json(r.ok ? { ok: true, done: !r.more, message: r.text, ...(r.more ? { more: true } : {}) } : { error: r.text }, r.ok ? 200 : r.status >= 400 && r.status < 600 ? (r.status as 400) : 400);
 });
 

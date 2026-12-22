@@ -247,8 +247,8 @@
    "before": "/api/record-reads/planning-job/:type/:id"
   },
   "PUT /api/pos-admin/events/:projectId": {
-   "tier": "never",
-   "reason": "POS event setup: its cashier list decides who may sign in to the tills with a PIN; cashier PIN logins stay in the ERP"
+   "reason": "POS event setup: its cashier list decides who may sign in to the tills with a PIN; cashier PIN logins stay in the ERP",
+   "open": true
   },
   "PUT /api/pos-admin/settings/:group": {
    "tier": "high",
@@ -263,20 +263,27 @@
    "review": "pos-settings"
   },
   "PATCH /api/fleet-maintenance/off-road/:windowId/end": {
-   "tier": "never",
-   "reason": "delete is never offered through the AI connector (ending an off-road window deletes its maintenance row)"
+   "reason": "delete is never offered through the AI connector (ending an off-road window deletes its maintenance row)",
+   "open": true
   },
   "PUT /api/position-capabilities/:positionId": {
-   "tier": "never",
-   "reason": "a position's capabilities: who may do what (review 2026-12-15)"
+   "reason": "a position's capabilities: who may do what (review 2026-12-15)",
+   "open": true,
+   "opensKeys": [
+    "capabilities"
+   ]
   },
   "POST /api/announcements/:id/remind": {
-   "tier": "never",
-   "reason": "delete is never offered through the AI connector (remind wipes everyone's acknowledgements)"
+   "reason": "delete is never offered through the AI connector (remind wipes everyone's acknowledgements)",
+   "open": true
   },
   "PUT /api/scm/lorry-capacity/lorries/:id/repair-days": {
-   "tier": "never",
-   "reason": "replaces the lorry's repair window and deletes the previous one"
+   "reason": "replaces the lorry's repair window and deletes the previous one",
+   "open": true,
+   "opensKeys": [
+    "from",
+    "to"
+   ]
   },
   "PATCH /api/scm/so-amendments/:id/approve-po": {
    "tier": "high",
@@ -375,22 +382,35 @@
    "replacesRows": true
   },
   "POST /api/hr/trip-pay/import": {
-   "tier": "never",
-   "reason": "deletes the month's imported trip rows before inserting the new ones (review 2026-12-15)"
+   "reason": "deletes the month's imported trip rows before inserting the new ones (review 2026-12-15)",
+   "open": true
   },
   "PUT /api/mail-center/scope-departments": {
    "replacesRows": true,
-   "tier": "never",
-   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)"
+   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)",
+   "open": true
   },
   "PATCH /api/pos-admin/cashiers/:id": {
-   "tier": "never",
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
+   "open": true,
+   "opensKeys": [
+    "bank_note",
+    "role"
+   ]
   },
   "POST /api/pos-admin/cashiers": {
    "replacesRows": true,
-   "tier": "never",
-   "reason": "a POS cashier is a login with a PIN: no account creation through the AI (review 2026-12-17)"
+   "reason": "a POS cashier is a login with a PIN: no account creation through the AI (review 2026-12-17)",
+   "open": true,
+   "typed": {
+    "key": "pin",
+    "label": "The PIN",
+    "rule": "^[0-9]{4,6}$"
+   },
+   "opensKeys": [
+    "bank_note",
+    "role"
+   ]
   },
   "PATCH /api/sales/entries/:id": {
    "replacesRows": true,
@@ -485,16 +505,16 @@
    "reason": "an approval decision (review of #6543): the change is shown as items and payments added and removed against the entry; any removal is refused"
   },
   "PUT /api/scm/acc-events/logistics/area-rate": {
-   "tier": "never",
-   "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)"
+   "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)",
+   "open": true
   },
   "PUT /api/scm/acc-events/logistics/spread": {
-   "tier": "never",
-   "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)"
+   "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)",
+   "open": true
   },
   "PUT /api/scm/acc-events/logistics/trip": {
-   "tier": "never",
-   "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)"
+   "reason": "the handler hard-deletes on this body (reset, null months or null in-house): a delete under another name (review 2026-12-15)",
+   "open": true
   },
   "PUT /api/scm/accounting/forecast": {
    "replacesRows": true,
@@ -515,8 +535,8 @@
    }
   },
   "PUT /api/scm/accounting/forecast/performance": {
-   "tier": "never",
-   "reason": "the handler hard-deletes on this body (a null cell takes the typed figure off): a delete under another name"
+   "reason": "the handler hard-deletes on this body (a null cell takes the typed figure off): a delete under another name",
+   "open": true
   },
   "PUT /api/scm/accounting/reports/cash-flow-forecast/inputs": {
    "replacesRows": true,
@@ -634,12 +654,8 @@
    "newLists": [
     "photoKeys"
    ],
-   "refuseKeys": [
-    "photoKeys"
-   ],
-   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)",
-   "tier": "never",
-   "reason": "marking a delivery done is proof of delivery: a person does it in the app, never the AI (round-5 review 2026-12-17)"
+   "reason": "marking a delivery done is proof of delivery: a person does it in the app, never the AI (round-5 review 2026-12-17)",
+   "open": true
   },
   "PATCH /api/scm/grns/:id/items/:itemId": {
    "replacesRows": true,
@@ -956,8 +972,8 @@
    }
   },
   "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap-sofa": {
-   "tier": "never",
-   "reason": "deletes the SO lines it swaps, with their photos and PO links (re-review 2026-12-15)"
+   "reason": "deletes the SO lines it swaps, with their photos and PO links (re-review 2026-12-15)",
+   "open": true
   },
   "PATCH /api/scm/stock-takes/:id/reopen": {
    "tier": "high",
@@ -999,8 +1015,8 @@
    ]
   },
   "POST /api/meetings/meetings/:id/:act{cancel|start|end}": {
-   "tier": "never",
-   "reason": "notifies outside guests by email (review 2026-12-15)"
+   "reason": "notifies outside guests by email (review 2026-12-15)",
+   "open": true
   },
   "POST /api/fleet-maintenance/vehicles/:id/off-road": {
    "toFrom": "date"
@@ -1252,8 +1268,27 @@
    "body": []
   },
   "POST /api/scm/mfg-sales-orders/:docNo/money/refund": {
-   "tier": "never",
-   "reason": "a refund carries the bank account it is paid to: bank details are typed only by the person in the ERP"
+   "reason": "a refund carries the bank account it is paid to: bank details are typed only by the person in the ERP",
+   "open": true,
+   "body": [
+    "amountSen",
+    "reason",
+    "bankName",
+    "bankAccountNo",
+    "bankAccountName"
+   ],
+   "opensKeys": [
+    "bankName",
+    "bankAccountNo",
+    "bankAccountName"
+   ],
+   "plainKeys": {
+    "bankName": "Customer's bank",
+    "bankAccountNo": "Account number",
+    "bankAccountName": "Name on the account",
+    "amountSen": "Refund (in sen)",
+    "reason": "Why"
+   }
   },
   "POST /api/scm/mfg-purchase-orders/:id/convert-from-so": {
    "body": [
@@ -1390,10 +1425,7 @@
     "photoKeys",
     "reattemptDate"
    ],
-   "refuseKeys": [
-    "photoKeys"
-   ],
-   "refuseKeysWhy": "a storage key names a file already uploaded, maybe another record's; files and photos come from a person, never the AI (round-5 review 2026-12-17)"
+   "open": true
   },
   "POST /api/scm/grns": {
    "body": [
@@ -2019,8 +2051,8 @@
    "toFrom": "date"
   },
   "PATCH /api/meetings/rooms/:id": {
-   "tier": "never",
-   "reason": "effectively a delete: it replaces the whole room, keys left out reset and every closed date is deleted, and no by-id reader can compare"
+   "reason": "effectively a delete: it replaces the whole room, keys left out reset and every closed date is deleted, and no by-id reader can compare",
+   "open": true
   },
   "POST /api/scm/po-amendments": {
    "body": [
@@ -2041,7 +2073,6 @@
    ]
   },
   "POST /api/users/invite": {
-   "tier": "never",
    "reason": "a new account with a role: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "department_id",
@@ -2055,24 +2086,24 @@
    "opensKeys": [
     "email",
     "role_id"
-   ]
+   ],
+   "open": true
   },
   "POST /api/users/invitations/:id/resend": {
-   "tier": "never",
    "reason": "an account invite: no account creation or invites through the AI (owner rule, review 2026-12-17)",
    "body": [],
    "before": "/api/users/invitations",
-   "review": "invite-resend"
+   "review": "invite-resend",
+   "open": true
   },
   "POST /api/users/:id/resend-invite": {
-   "tier": "never",
    "reason": "an account invite: no account creation or invites through the AI (owner rule, review 2026-12-17)",
    "body": [],
    "before": "/api/users",
-   "review": "member-resend"
+   "review": "member-resend",
+   "open": true
   },
   "PATCH /api/users/:id": {
-   "tier": "never",
    "reason": "a person's role and account status: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "role_id",
@@ -2084,19 +2115,19 @@
    "opensKeys": [
     "role_id",
     "status"
-   ]
+   ],
+   "open": true
   },
   "PUT /api/users/:id/brands": {
-   "tier": "never",
    "reason": "which brands a person can see: access, never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "brands"
    ],
    "before": "/api/users/:id/brands",
-   "review": "user-brands"
+   "review": "user-brands",
+   "open": true
   },
   "PUT /api/users/:id/companies": {
-   "tier": "never",
    "reason": "which companies a person can see: access, never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "companies"
@@ -2105,10 +2136,10 @@
    "review": "user-companies",
    "opensKeys": [
     "companies"
-   ]
+   ],
+   "open": true
   },
   "POST /api/roles": {
-   "tier": "never",
    "reason": "roles and their permissions: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "description",
@@ -2119,10 +2150,10 @@
    "review": "role",
    "opensKeys": [
     "permissions"
-   ]
+   ],
+   "open": true
   },
   "PATCH /api/roles/:id": {
-   "tier": "never",
    "reason": "roles and their permissions: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "description",
@@ -2134,20 +2165,21 @@
    "review": "role",
    "opensKeys": [
     "permissions"
-   ]
+   ],
+   "open": true
   },
   "PATCH /api/roles/:id/page-access": {
-   "tier": "never",
    "reason": "a role's page access: never through the AI (hard rule, review 2026-12-17)",
    "body": [
     "entries"
    ],
    "before": "/api/roles/page-access",
-   "review": "role-page-access"
+   "review": "role-page-access",
+   "open": true
   },
   "PUT /api/scm/accounting/daily-bank/receipts/day": {
-   "tier": "never",
-   "reason": "a zero amount soft-deletes that day's receipt: a delete under another name (audit 2026-12-15)"
+   "reason": "a zero amount soft-deletes that day's receipt: a delete under another name (audit 2026-12-15)",
+   "open": true
   },
   "PATCH /api/scm/so-amendments/:id/reject": {
    "body": [
@@ -2364,32 +2396,32 @@
    "before": "/api/record-reads/hr-salesperson-profiles/:id"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-swap": {
-   "tier": "never",
-   "reason": "swaps the line for another item, dropping the old one: a delete under another name (review 2026-12-15)"
+   "reason": "swaps the line for another item, dropping the old one: a delete under another name (review 2026-12-15)",
+   "open": true
   },
   "POST /api/hr/payroll/generate": {
-   "tier": "never",
-   "reason": "regenerate hard-deletes DRAFT payslips (review 2026-12-15)"
+   "reason": "regenerate hard-deletes DRAFT payslips (review 2026-12-15)",
+   "open": true
   },
   "POST /api/positions": {
-   "tier": "never",
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
+   "open": true
   },
   "PATCH /api/positions/:id": {
-   "tier": "never",
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
+   "open": true
   },
   "POST /api/departments": {
-   "tier": "never",
-   "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)"
+   "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
+   "open": true
   },
   "PATCH /api/departments/:id": {
-   "tier": "never",
-   "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)"
+   "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
+   "open": true
   },
   "PUT /api/position-policy/:positionId": {
-   "tier": "never",
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)"
+   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
+   "open": true
   },
   "POST /api/scm/payment-requests/:id/official-doc": {
    "tier": "never",
@@ -2435,22 +2467,22 @@
    "prunesReviewed": "the only prune is the free-gift reconcile: it deletes system-made free-gift lines the order no longer earns (frozen lines kept), never a line the person added (review 2026-12-15)"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/items/:itemId/tbc-update": {
-   "tier": "never",
-   "reason": "replaces the line's existing variants, and no check yet shows none is dropped (review 2026-12-15)"
+   "reason": "replaces the line's existing variants, and no check yet shows none is dropped (review 2026-12-15)",
+   "open": true
   },
   "POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/add-photos": {
    "newLists": [
     "photoKeys"
    ],
-   "tier": "never",
-   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
+   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)",
+   "open": true
   },
   "POST /api/scm/delivery-orders-mfg/:id/pod-photos": {
    "newLists": [
     "photoKeys"
    ],
-   "tier": "never",
-   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)"
+   "reason": "photo evidence (proof of delivery, site photos) comes from a person, never the AI: its body takes existing storage keys, which could attach another record's photo (round-5 review 2026-12-17)",
+   "open": true
   },
   "POST /api/fleet-maintenance/vehicles/:id/breakdowns": {
    "newLists": [
@@ -2473,24 +2505,24 @@
    ]
   },
   "POST /api/pos-admin/items/keep-categories": {
-   "tier": "never",
-   "reason": "deactivates every POS item outside the given categories: a delete under another name (review 2026-12-15)"
+   "reason": "deactivates every POS item outside the given categories: a delete under another name (review 2026-12-15)",
+   "open": true
   },
   "POST /api/scm/special-addons/save": {
-   "tier": "never",
-   "reason": "deactivates every add-on not in the list: a delete under another name (review 2026-12-15)"
+   "reason": "deactivates every add-on not in the list: a delete under another name (review 2026-12-15)",
+   "open": true
   },
   "POST /api/hr/kpi/review/confirm": {
-   "tier": "never",
-   "reason": "may hard-delete the KPI allowance it made earlier (review 2026-12-15)"
+   "reason": "may hard-delete the KPI allowance it made earlier (review 2026-12-15)",
+   "open": true
   },
   "POST /api/hr/kpi/review/unconfirm": {
-   "tier": "never",
-   "reason": "hard-deletes the KPI allowance it made (review 2026-12-15)"
+   "reason": "hard-deletes the KPI allowance it made (review 2026-12-15)",
+   "open": true
   },
   "POST /api/scm/warehouse/stock-out": {
-   "tier": "never",
-   "reason": "deletes the rack item row (review 2026-12-15)"
+   "reason": "deletes the rack item row (review 2026-12-15)",
+   "open": true
   },
   "POST /api/announcements": {
    "newLists": [
@@ -7493,40 +7525,43 @@
    "reason": "money (order cost)"
   },
   "POST /api/assr/:id{[0-9]+}/access": {
-   "tier": "never",
-   "reason": "grants a person access to a case: access, never through the AI (hard rule, review 2026-12-17)"
+   "reason": "grants a person access to a case: access, never through the AI (hard rule, review 2026-12-17)",
+   "open": true
   },
   "POST /api/mail-center/access": {
-   "tier": "never",
-   "reason": "grants a person a mailbox: access, never through the AI (hard rule, review 2026-12-17)"
+   "reason": "grants a person a mailbox: access, never through the AI (hard rule, review 2026-12-17)",
+   "open": true
   },
   "PUT /api/mail-center/scope-level": {
-   "tier": "never",
-   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)"
+   "reason": "whose mailboxes a person sees: access, never through the AI (review 2026-12-17)",
+   "open": true
   },
   "POST /api/projects/:id/team": {
-   "tier": "never",
-   "reason": "adds a person to a project team: membership, never through the AI (review 2026-12-17)"
+   "reason": "adds a person to a project team: membership, never through the AI (review 2026-12-17)",
+   "open": true,
+   "opensKeys": [
+    "role"
+   ]
   },
   "POST /api/mail-center/addresses": {
-   "tier": "never",
-   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)"
+   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)",
+   "open": true
   },
   "PATCH /api/mail-center/addresses/:id": {
-   "tier": "never",
-   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)"
+   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)",
+   "open": true
   },
   "POST /api/hr/employees/bulk-link": {
-   "tier": "never",
-   "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)"
+   "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)",
+   "open": true
   },
   "PATCH /api/scm/staff/by-user/:userId/showroom": {
-   "tier": "never",
-   "reason": "which showroom's data a staff login sees: access, never through the AI (round-2 review 2026-12-17)"
+   "reason": "which showroom's data a staff login sees: access, never through the AI (round-2 review 2026-12-17)",
+   "open": true
   },
   "POST /api/hr/employees/bulk-import": {
-   "tier": "never",
-   "reason": "a bulk HR import is not an AI task, and its rows bind logins to employees (accountEmail or userId): never through the AI (round-3 review 2026-12-17)"
+   "reason": "a bulk HR import is not an AI task, and its rows bind logins to employees (accountEmail or userId): never through the AI (round-3 review 2026-12-17)",
+   "open": true
   },
   "POST /api/scm/mfg-sales-orders": {
    "tier": "high",
@@ -7596,20 +7631,96 @@
    }
   },
   "POST /api/scm/mfg-products/merge/plan": {
-   "tier": "never",
-   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)",
+   "open": true,
+   "body": [
+    "keep",
+    "drops"
+   ],
+   "types": {
+    "keep": "string",
+    "drops": "array"
+   },
+   "plainKeys": {
+    "keep": "Code kept",
+    "drops": "Codes merged away"
+   },
+   "inputLists": [
+    "drops"
+   ],
+   "opensKeys": [
+    "drops"
+   ]
   },
   "POST /api/scm/mfg-products/merge/apply": {
-   "tier": "never",
-   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)",
+   "open": true,
+   "body": [
+    "keep",
+    "drops",
+    "confirm"
+   ],
+   "types": {
+    "keep": "string",
+    "drops": "array",
+    "confirm": "string"
+   },
+   "plainKeys": {
+    "keep": "Code kept",
+    "drops": "Codes merged away"
+   },
+   "inputLists": [
+    "drops"
+   ],
+   "opensKeys": [
+    "drops"
+   ]
   },
   "POST /api/scm/mfg-products/merge/models/plan": {
-   "tier": "never",
-   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)",
+   "open": true,
+   "body": [
+    "keep",
+    "drops"
+   ],
+   "types": {
+    "keep": "string",
+    "drops": "array"
+   },
+   "plainKeys": {
+    "keep": "Code kept",
+    "drops": "Codes merged away"
+   },
+   "inputLists": [
+    "drops"
+   ],
+   "opensKeys": [
+    "drops"
+   ]
   },
   "POST /api/scm/mfg-products/merge/models/apply": {
-   "tier": "never",
-   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)"
+   "reason": "product merge drops the merged codes into the kept one: a removal under another name (found when sub-router mounts were inventoried, 2026-12-17)",
+   "open": true,
+   "body": [
+    "keep",
+    "drops",
+    "confirm"
+   ],
+   "types": {
+    "keep": "string",
+    "drops": "array",
+    "confirm": "string"
+   },
+   "plainKeys": {
+    "keep": "Code kept",
+    "drops": "Codes merged away"
+   },
+   "inputLists": [
+    "drops"
+   ],
+   "opensKeys": [
+    "drops"
+   ]
   },
   "POST /api/projects/:id/phase-photos": {
    "tier": "never",
@@ -8062,6 +8173,1262 @@
    "inputLists": [
     "item_codes"
    ]
+  },
+  "DELETE /api/scm/mfg-sales-orders/:docNo/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/mfg-sales-orders/:docNo",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this sales order"
+   }
+  },
+  "DELETE /api/scm/mfg-sales-orders/:docNo/payments/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/mfg-sales-orders/:docNo/payments",
+    "list": "payments",
+    "key": "id",
+    "what": "a payment on this sales order"
+   }
+  },
+  "DELETE /api/scm/consignment-orders/:docNo/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/consignment-orders/:docNo",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this consignment order"
+   }
+  },
+  "DELETE /api/scm/consignment-orders/:docNo/payments/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/consignment-orders/:docNo/payments",
+    "list": "payments",
+    "key": "id",
+    "what": "a payment on this consignment order"
+   }
+  },
+  "DELETE /api/scm/consignment-notes/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/consignment-notes/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this consignment note"
+   }
+  },
+  "DELETE /api/scm/consignment-notes/:id/payments/:paymentId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/consignment-notes/:id/payments",
+    "list": "payments",
+    "key": "id",
+    "what": "a payment on this consignment note"
+   }
+  },
+  "DELETE /api/scm/consignment-returns/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/consignment-returns/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this consignment return"
+   }
+  },
+  "DELETE /api/scm/sales-invoices/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/sales-invoices/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this invoice"
+   }
+  },
+  "DELETE /api/scm/sales-invoices/:id/payments/:paymentId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/sales-invoices/:id/payments",
+    "list": "payments",
+    "key": "id",
+    "what": "a payment on this invoice"
+   }
+  },
+  "DELETE /api/scm/grns/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/grns/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this goods receipt"
+   }
+  },
+  "DELETE /api/scm/purchase-invoices/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/purchase-invoices/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this purchase invoice"
+   }
+  },
+  "DELETE /api/scm/purchase-returns/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/purchase-returns/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this purchase return"
+   }
+  },
+  "DELETE /api/scm/purchase-consignment-orders/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/purchase-consignment-orders/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this purchase consignment order"
+   }
+  },
+  "DELETE /api/scm/purchase-consignment-receives/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/purchase-consignment-receives/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this consignment receive"
+   }
+  },
+  "DELETE /api/scm/purchase-consignment-returns/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/purchase-consignment-returns/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this consignment return"
+   }
+  },
+  "DELETE /api/scm/delivery-returns/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-returns/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this delivery return"
+   }
+  },
+  "DELETE /api/scm/delivery-orders-mfg/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-orders-mfg/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this delivery order"
+   }
+  },
+  "DELETE /api/scm/mfg-purchase-orders/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/mfg-purchase-orders/:id",
+    "list": "items",
+    "key": "id",
+    "what": "a line on this purchase order"
+   }
+  },
+  "DELETE /api/scm/mfg-purchase-orders/:id/items/:itemId/allocations/:allocationId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/mfg-purchase-orders/:id/items/:itemId/allocations",
+    "list": "allocations",
+    "key": "id",
+    "what": "one sales order's share of this purchase order line"
+   }
+  },
+  "DELETE /api/scm/stock-takes/:id/lines/:lineId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/stock-takes/:id",
+    "list": "lines",
+    "key": "id",
+    "what": "a line on this stock take"
+   }
+  },
+  "DELETE /api/scm/suppliers/:id/bindings/:bindingId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/suppliers/:id",
+    "list": "bindings",
+    "key": "id",
+    "what": "a product binding on this supplier"
+   }
+  },
+  "DELETE /api/scm/trips/:id/stops/:stopId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/trips/:id",
+    "list": "stops",
+    "key": "id",
+    "what": "a stop on this trip"
+   }
+  },
+  "DELETE /api/scm/ap-invoices/:id/files/:fileId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/ap-invoices/:id/files",
+    "list": "files",
+    "key": "id",
+    "what": "a file on this AP invoice"
+   }
+  },
+  "DELETE /api/scm/credit-notes/:id/files/:fileId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/credit-notes/:id/files",
+    "list": "files",
+    "key": "id",
+    "what": "a file on this credit note"
+   }
+  },
+  "DELETE /api/scm/delivery-returns/:id/files/:fileId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-returns/:id/files",
+    "list": "files",
+    "key": "id",
+    "what": "a file on this delivery return"
+   }
+  },
+  "DELETE /api/scm/grns/:id/files/:fileId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/grns/:id/files",
+    "list": "files",
+    "key": "id",
+    "what": "a file on this goods receipt"
+   }
+  },
+  "DELETE /api/scm/payment-requests/:id/files/:fileId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/payment-requests/:id/files",
+    "list": "files",
+    "key": "id",
+    "what": "a file on this payment request"
+   }
+  },
+  "DELETE /api/scm/payment-vouchers/:id/files/:fileId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/payment-vouchers/:id/files",
+    "list": "files",
+    "key": "id",
+    "what": "a file on this payment voucher"
+   }
+  },
+  "DELETE /api/scm/product-requests/:id/files/:fileId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/product-requests/:id/files",
+    "list": "files",
+    "key": "id",
+    "what": "a file on this product request"
+   }
+  },
+  "DELETE /api/scm/purchase-invoices/:id/files/:fileId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/purchase-invoices/:id/files",
+    "list": "files",
+    "key": "id",
+    "what": "a file on this purchase invoice"
+   }
+  },
+  "DELETE /api/scm/purchase-returns/:id/files/:fileId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/purchase-returns/:id/files",
+    "list": "files",
+    "key": "id",
+    "what": "a file on this purchase return"
+   }
+  },
+  "DELETE /api/scm/product-models/:id/photos/:photoId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/product-models/:id/photos",
+    "list": "photos",
+    "key": "id",
+    "what": "a photo of this model"
+   }
+  },
+  "DELETE /api/assr/:id/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/assr/:id",
+    "list": "items",
+    "key": "id",
+    "what": "an item on this service case"
+   }
+  },
+  "DELETE /api/assr/:id/return-dos/:doId{[0-9]+}": {
+   "open": true,
+   "removes": {
+    "page": "/api/assr/:id",
+    "list": "return_dos",
+    "key": "id",
+    "what": "a return delivery order on this service case"
+   }
+  },
+  "DELETE /api/assr/:id/supplier-returns/:roundId{[0-9]+}": {
+   "open": true,
+   "removes": {
+    "page": "/api/assr/:id",
+    "list": "supplier_returns",
+    "key": "id",
+    "what": "a supplier return round on this service case"
+   }
+  },
+  "POST /api/assr/:id/logistics/:logId/archive": {
+   "open": true,
+   "removes": {
+    "page": "/api/assr/:id",
+    "list": "logistics",
+    "key": "id",
+    "what": "a logistics line on this service case"
+   }
+  },
+  "POST /api/assr/attachments/:attId/archive": {
+   "open": true,
+   "removes": {
+    "page": "/api/assr/{parent}",
+    "list": "attachments",
+    "key": "id",
+    "what": "an attachment on this service case"
+   }
+  },
+  "POST /api/assr/activity/:actId/archive": {
+   "open": true,
+   "removes": {
+    "page": "/api/assr/{parent}",
+    "list": "activity",
+    "key": "id",
+    "what": "a note in this service case's activity"
+   }
+  },
+  "DELETE /api/assr/lookups/:kind/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/assr/lookups/:kind",
+    "list": "data",
+    "key": "id",
+    "what": "a picker entry"
+   }
+  },
+  "DELETE /api/projects/checklist/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/{parent}",
+    "list": "checklist",
+    "key": "id",
+    "what": "a task on this project's checklist"
+   }
+  },
+  "DELETE /api/projects/sections/:sectionId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/{parent}",
+    "list": "sections",
+    "key": "id",
+    "what": "a section of this project's checklist"
+   }
+  },
+  "DELETE /api/projects/defects/:defectId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/{parent}",
+    "list": "defects",
+    "key": "id",
+    "what": "a defect on this project"
+   }
+  },
+  "DELETE /api/projects/sales-reports/:reportId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/{parent}",
+    "list": "sales_reports",
+    "key": "id",
+    "what": "a sales report on this project"
+   }
+  },
+  "DELETE /api/projects/stock-transfers/:tid": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/{parent}",
+    "list": "stock_transfers",
+    "key": "id",
+    "what": "a stock transfer on this project"
+   }
+  },
+  "DELETE /api/projects/team/:teamId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/{parent}",
+    "list": "team",
+    "key": "id",
+    "what": "a person on this project's team"
+   }
+  },
+  "DELETE /api/projects/finance/lines/:lineId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/{parent}",
+    "list": "finance_lines",
+    "key": "id",
+    "what": "a finance line on this project"
+   }
+  },
+  "DELETE /api/projects/:id/sales-attendees/:repId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/:id",
+    "list": "sales_attendees",
+    "key": "sales_rep_id",
+    "what": "a salesperson on this project"
+   }
+  },
+  "POST /api/projects/attachments/:attId/archive": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/{parent}",
+    "list": "attachments",
+    "key": "id",
+    "what": "an attachment on this project"
+   }
+  },
+  "DELETE /api/projects/phase-photos/:photoId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/{parent}/phase-photos",
+    "list": "photos",
+    "key": "id",
+    "what": "a site photo on this project"
+   }
+  },
+  "DELETE /api/projects/checklist-templates/items/:itemId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/checklist-templates/{parent}/items",
+    "list": "data",
+    "key": "id",
+    "what": "a task on this checklist template"
+   }
+  },
+  "DELETE /api/projects/checklist-templates/sections/:sectionId": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/checklist-templates/{parent}/items",
+    "list": "sections",
+    "key": "id",
+    "what": "a section of this checklist template"
+   }
+  },
+  "DELETE /api/projects/brands/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/brands",
+    "list": "data",
+    "key": "id",
+    "what": "a brand"
+   }
+  },
+  "DELETE /api/projects/contractors/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/contractors",
+    "list": "data",
+    "key": "id",
+    "what": "a contractor"
+   }
+  },
+  "DELETE /api/projects/event-types/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/event-types",
+    "list": "data",
+    "key": "id",
+    "what": "an event type"
+   }
+  },
+  "DELETE /api/projects/organizers/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/organizers",
+    "list": "data",
+    "key": "id",
+    "what": "an organizer"
+   }
+  },
+  "DELETE /api/projects/venues/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/projects/venues",
+    "list": "data",
+    "key": "id",
+    "what": "a venue"
+   }
+  },
+  "DELETE /api/hr/holidays/:date": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/holidays",
+    "list": "holidays",
+    "key": "date",
+    "what": "a public holiday"
+   }
+  },
+  "DELETE /api/hr/employees/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/employees",
+    "list": "employees",
+    "key": "id",
+    "what": "an employee record"
+   }
+  },
+  "DELETE /api/hr/employees/:id/salary-history/:rowId": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/employees/:id/salary-history",
+    "list": "history",
+    "key": "id",
+    "what": "a salary history row"
+   }
+  },
+  "DELETE /api/hr/advances/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/advances",
+    "list": "advances",
+    "key": "id",
+    "what": "a staff advance"
+   }
+  },
+  "DELETE /api/hr/allowances/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/allowances",
+    "list": "allowances",
+    "key": "id",
+    "what": "an allowance"
+   }
+  },
+  "DELETE /api/hr/attendance/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/attendance",
+    "list": "rows",
+    "key": "id",
+    "what": "one day's attendance row"
+   }
+  },
+  "DELETE /api/hr/hour-deductions/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/hour-deductions",
+    "list": "deductions",
+    "key": "id",
+    "what": "an hour deduction"
+   }
+  },
+  "DELETE /api/hr/pay-rules/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/pay-rules",
+    "list": "versions",
+    "key": "id",
+    "what": "a pay rule version"
+   }
+  },
+  "DELETE /api/hr/trip-rates/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/trip-rates",
+    "list": "versions",
+    "key": "id",
+    "what": "a trip rate version"
+   }
+  },
+  "DELETE /api/hr/penalties/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/penalties",
+    "list": "penalties",
+    "key": "id",
+    "what": "a penalty"
+   }
+  },
+  "DELETE /api/hr/shift-groups/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/shift-groups",
+    "list": "groups",
+    "key": "id",
+    "what": "a shift group"
+   }
+  },
+  "DELETE /api/hr/trip-pay/rows/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/trip-pay",
+    "list": "rows",
+    "key": "id",
+    "what": "an imported trip pay row"
+   }
+  },
+  "DELETE /api/hr/working-hours/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/working-hours",
+    "list": "entries",
+    "key": "id",
+    "what": "a working hours entry"
+   }
+  },
+  "DELETE /api/hr/kpi/metrics/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/kpi/config",
+    "list": "metrics",
+    "key": "id",
+    "what": "a KPI measure"
+   }
+  },
+  "DELETE /api/hr/kpi/tiers/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/hr/kpi/config",
+    "list": "tiers",
+    "key": "id",
+    "what": "a KPI pay tier"
+   }
+  },
+  "DELETE /api/scm/hr/item-kpi/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/hr/item-kpi",
+    "list": "items",
+    "key": "id",
+    "what": "an item KPI row"
+   }
+  },
+  "DELETE /api/scm/hr/override-levels/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/hr/override-levels",
+    "list": "levels",
+    "key": "id",
+    "what": "an override level"
+   }
+  },
+  "DELETE /api/scm/hr/profiles/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/hr/profiles",
+    "list": "profiles",
+    "key": "id",
+    "what": "an HR profile"
+   }
+  },
+  "DELETE /api/users/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/users",
+    "list": "users",
+    "key": "id",
+    "what": "a staff account"
+   }
+  },
+  "DELETE /api/users/invitations/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/users/invitations",
+    "list": "invitations",
+    "key": "id",
+    "what": "an invitation that was never used"
+   }
+  },
+  "DELETE /api/roles/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/roles",
+    "list": "roles",
+    "key": "id",
+    "what": "a role"
+   }
+  },
+  "DELETE /api/departments/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/departments",
+    "list": "departments",
+    "key": "id",
+    "what": "a department"
+   }
+  },
+  "DELETE /api/positions/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/positions",
+    "list": "positions",
+    "key": "id",
+    "what": "a position (Title)"
+   }
+  },
+  "DELETE /api/position-policy/:positionId": {
+   "open": true,
+   "removes": {
+    "page": "/api/positions",
+    "list": "positions",
+    "key": "id",
+    "what": "a position's policy row"
+   }
+  },
+  "DELETE /api/assr/:id{[0-9]+}/access/:userId{[0-9]+}": {
+   "open": true,
+   "removes": {
+    "page": "/api/assr/:id{[0-9]+}",
+    "list": "access",
+    "key": "user_id",
+    "what": "one person's access to this service case"
+   }
+  },
+  "DELETE /api/scm/delivery-amend-reasons/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-amend-reasons",
+    "list": "reasons",
+    "key": "id",
+    "what": "an amend reason"
+   }
+  },
+  "DELETE /api/scm/delivery-places/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-places",
+    "list": "places",
+    "key": "id",
+    "what": "a delivery place"
+   }
+  },
+  "DELETE /api/scm/delivery-planning-regions/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-planning-regions",
+    "list": "regions",
+    "key": "id",
+    "what": "a planning region"
+   }
+  },
+  "DELETE /api/scm/delivery-residence-rules/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-residence-rules",
+    "list": "rules",
+    "key": "id",
+    "what": "a residence rule"
+   }
+  },
+  "DELETE /api/scm/delivery-zones/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-zones",
+    "list": "zones",
+    "key": "id",
+    "what": "a delivery zone"
+   }
+  },
+  "DELETE /api/scm/delivery-zones/locks/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-zones/locks",
+    "list": "locks",
+    "key": "id",
+    "what": "a zone lock"
+   }
+  },
+  "DELETE /api/scm/driver-leave/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/driver-leave",
+    "list": "leave",
+    "key": "id",
+    "what": "a driver's leave"
+   }
+  },
+  "DELETE /api/scm/localities/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/localities",
+    "list": "localities",
+    "key": "id",
+    "what": "a locality"
+   }
+  },
+  "DELETE /api/scm/lorries/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/lorries",
+    "list": "lorries",
+    "key": "id",
+    "what": "a lorry"
+   }
+  },
+  "DELETE /api/scm/lorry-service-records/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/lorry-service-records",
+    "list": "records",
+    "key": "id",
+    "what": "a lorry service record"
+   }
+  },
+  "DELETE /api/scm/saved-locations/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/saved-locations",
+    "list": "locations",
+    "key": "id",
+    "what": "a saved location"
+   }
+  },
+  "DELETE /api/scm/threepl-companies/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/threepl-companies",
+    "list": "companies",
+    "key": "id",
+    "what": "a 3PL company"
+   }
+  },
+  "DELETE /api/scm/threepl-do-charges/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/threepl-do-charges",
+    "list": "rows",
+    "key": "id",
+    "what": "a 3PL delivery charge"
+   }
+  },
+  "DELETE /api/scm/delivery-planning-row-marks/:rowKey": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-planning-row-marks",
+    "list": "marks",
+    "key": "rowKey",
+    "what": "a colour mark on the delivery board"
+   }
+  },
+  "DELETE /api/scm/delivery-rate-cards/:id/rules/:ruleId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-rate-cards/:id",
+    "list": "rules",
+    "key": "id",
+    "what": "a rule on this rate card"
+   }
+  },
+  "DELETE /api/scm/state-warehouse-mappings/:state": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/state-warehouse-mappings",
+    "list": "mappings",
+    "key": "state",
+    "what": "a state's warehouse"
+   }
+  },
+  "DELETE /api/scm/addons/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/addons",
+    "list": "addons",
+    "key": "id",
+    "what": "an add-on"
+   }
+  },
+  "DELETE /api/scm/categories/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/categories",
+    "list": "categories",
+    "key": "id",
+    "what": "a category"
+   }
+  },
+  "DELETE /api/scm/special-addons/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/special-addons",
+    "list": "addons",
+    "key": "id",
+    "what": "a special add-on"
+   }
+  },
+  "DELETE /api/scm/so-dropdown-options/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/so-dropdown-options",
+    "list": "options",
+    "key": "id",
+    "what": "a picker option on the SO form"
+   }
+  },
+  "DELETE /api/scm/pwp-rules/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/pwp-rules",
+    "list": "rules",
+    "key": "id",
+    "what": "a purchase-with-purchase rule"
+   }
+  },
+  "DELETE /api/scm/sofa-combo-presets/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/sofa-combo-presets",
+    "list": "presets",
+    "key": "id",
+    "what": "a sofa combo preset"
+   }
+  },
+  "DELETE /api/scm/sofa-quick-picks/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/sofa-quick-picks",
+    "list": "picks",
+    "key": "id",
+    "what": "a sofa quick pick"
+   }
+  },
+  "DELETE /api/scm/personal-quick-picks/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/personal-quick-picks",
+    "list": "picks",
+    "key": "id",
+    "what": "your own quick pick"
+   }
+  },
+  "DELETE /api/scm/pos-pools/sofa-combos/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/pos-pools/sofa-combos",
+    "list": "rules",
+    "key": "id",
+    "what": "a sofa combo rule"
+   }
+  },
+  "DELETE /api/scm/maintenance-config/changes/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/maintenance-config/history",
+    "list": "history",
+    "key": "id",
+    "what": "a recorded configuration change"
+   }
+  },
+  "DELETE /api/scm/inventory/warehouses/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/inventory/warehouses",
+    "list": "warehouses",
+    "key": "id",
+    "what": "a warehouse"
+   }
+  },
+  "DELETE /api/scm/fabric-tracking/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/fabric-tracking",
+    "list": "fabrics",
+    "key": "id",
+    "what": "a tracked fabric"
+   }
+  },
+  "DELETE /api/scm/warehouse/racks/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/warehouse",
+    "list": "racks",
+    "key": "id",
+    "what": "a rack"
+   }
+  },
+  "DELETE /api/pos-admin/items/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/pos-admin/items",
+    "list": "data",
+    "key": "id",
+    "what": "a POS item"
+   }
+  },
+  "DELETE /api/pos-admin/events/:projectId": {
+   "open": true,
+   "removes": {
+    "page": "/api/pos-admin/events",
+    "list": "data",
+    "key": "project_id",
+    "what": "a POS event setup"
+   }
+  },
+  "DELETE /api/scm/accounting/daily-bank/starts/:accountCode": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/accounting/daily-bank/cashbook",
+    "list": "accounts",
+    "key": "accountCode",
+    "what": "an account's opening balance in the cash book"
+   }
+  },
+  "DELETE /api/scm/accounting/daily-bank/receipts/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/accounting/daily-bank/cashbook",
+    "list": "receipts",
+    "key": "id",
+    "what": "a bank receipt in the cash book"
+   }
+  },
+  "DELETE /api/scm/accounting/chart/account": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/accounting/chart",
+    "list": "accounts",
+    "key": "code",
+    "what": "an account in the chart of accounts"
+   }
+  },
+  "DELETE /api/scm/fabric-tier-addon/special/:modelId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/fabric-tier-addon/special",
+    "list": "",
+    "key": "model_id",
+    "what": "a model's special fabric tier price"
+   }
+  },
+  "DELETE /api/scm/model-free-gifts/:modelId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/model-free-gifts",
+    "list": "",
+    "key": "model_id",
+    "what": "a model's default free gifts"
+   }
+  },
+  "DELETE /api/scm/delivery-fees/special/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-fees/special",
+    "list": "",
+    "key": "id",
+    "what": "a special delivery fee"
+   }
+  },
+  "DELETE /api/scm/free-item-campaigns/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/free-item-campaigns",
+    "list": "",
+    "key": "id",
+    "what": "a free item campaign"
+   }
+  },
+  "DELETE /api/udf/:table/:key": {
+   "open": true,
+   "removes": {
+    "page": "/api/udf/:table",
+    "list": "fields",
+    "key": "key",
+    "what": "a user-defined field"
+   }
+  },
+  "DELETE /api/mail-center/labels/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/mail-center/labels",
+    "list": "",
+    "key": "id",
+    "what": "a Mail Center label"
+   }
+  },
+  "DELETE /api/scm/mfg-sales-orders/:docNo": {
+   "open": true,
+   "removes": {
+    "what": "this sales order"
+   }
+  },
+  "DELETE /api/scm/mfg-products/:id": {
+   "open": true,
+   "removes": {
+    "what": "this product"
+   }
+  },
+  "DELETE /api/scm/product-models/:id": {
+   "open": true,
+   "removes": {
+    "what": "this model"
+   }
+  },
+  "DELETE /api/scm/trips/:id": {
+   "open": true,
+   "removes": {
+    "what": "this trip"
+   }
+  },
+  "DELETE /api/scm/stock-takes/:id": {
+   "open": true,
+   "removes": {
+    "what": "this stock take"
+   }
+  },
+  "DELETE /api/scm/delivery-rate-cards/:id": {
+   "open": true,
+   "removes": {
+    "what": "this rate card"
+   }
+  },
+  "DELETE /api/scm/accounting/todo/tasks/:id": {
+   "open": true,
+   "removes": {
+    "what": "this accounting task"
+   }
+  },
+  "DELETE /api/sales/entries/:id": {
+   "open": true,
+   "removes": {
+    "what": "this sales entry"
+   }
+  },
+  "POST /api/assr/:id/archive": {
+   "open": true,
+   "removes": {
+    "what": "this service case",
+    "archived": true
+   }
+  },
+  "POST /api/projects/:id/archive": {
+   "open": true,
+   "removes": {
+    "what": "this project",
+    "archived": true
+   }
+  },
+  "POST /api/users/:id/reset-password": {
+   "open": true
+  },
+  "POST /api/users/:id/require-password-change": {
+   "open": true
+  },
+  "POST /api/scm/threepl-logins/:id/people/:userId/status": {
+   "open": true
+  },
+  "POST /api/pos-admin/cashiers/:id/pin": {
+   "open": true,
+   "typed": {
+    "key": "pin",
+    "label": "The PIN",
+    "rule": "^[0-9]{4,6}$"
+   }
+  },
+  "POST /api/pos/admin-set-pin/:userId": {
+   "open": true,
+   "typed": {
+    "key": "pin",
+    "label": "The PIN",
+    "rule": "^[0-9]{4,6}$"
+   }
+  },
+  "POST /api/pos/admin-reset-pin/:userId": {
+   "open": true
+  },
+  "POST /api/field-pin/:userId": {
+   "open": true,
+   "typed": {
+    "key": "pin",
+    "label": "The PIN",
+    "rule": "^[0-9]{4,6}$"
+   }
+  },
+  "DELETE /api/field-pin/:userId": {
+   "open": true,
+   "removes": {
+    "what": "this person's field PIN"
+   }
+  },
+  "POST /api/scm/delivery-messages/send": {
+   "open": true,
+   "plainKeys": {
+    "kind": "Message",
+    "docNos": "Orders",
+    "doIds": "Delivery orders",
+    "excludeDocNos": "Left out"
+   }
+  },
+  "POST /api/scm/delivery-messages/sync": {
+   "open": true
+  },
+  "PATCH /api/scm/so-amendments/:id/send": {
+   "open": true
+  },
+  "PUT /api/branding": {
+   "open": true,
+   "opensKeys": [
+    "customerPaymentDetails",
+    "debtorPaymentDetails",
+    "bankName",
+    "email",
+    "website"
+   ],
+   "refuseKeys": [
+    "logoR2Key",
+    "printLogoR2Key"
+   ],
+   "refuseKeysWhy": "a logo is a file in storage: the AI never names an existing stored file, so the logo is changed in the ERP"
+  },
+  "POST /api/hr/trip-pay/pull": {
+   "open": true
+  },
+  "POST /api/scm/accounting/cash-vouchers/unlink": {
+   "open": true
+  },
+  "DELETE /api/scm/delivery-rate-cards/areas/:areaId": {
+   "open": true,
+   "removes": {
+    "page": "/api/scm/delivery-rate-cards/{parent}",
+    "list": "areas",
+    "key": "id",
+    "what": "an area on this rate card"
+   }
+  },
+  "DELETE /api/announcements/:id": {
+   "open": true,
+   "removes": {
+    "page": "/api/announcements",
+    "list": "data",
+    "key": "id",
+    "what": "an announcement"
+   }
+  },
+  "DELETE /api/pos-admin/items/:id/barcodes/:bid": {
+   "open": true,
+   "removes": {
+    "page": "/api/pos-admin/items",
+    "list": "data.barcodes",
+    "key": "id",
+    "what": "an extra barcode on this POS item"
+   }
   }
  }
 }

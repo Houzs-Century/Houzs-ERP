@@ -68,6 +68,8 @@ function Details({ it }: { it: ApprovalItem }) {
 
 function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
   const [clicked, setClicked] = useState<boolean | null>(null);
+  const [typed, setTyped] = useState("");
+  const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   const open = clicked ?? startOpen;
   const st = STATE[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
@@ -104,9 +106,16 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
         {it.state === "waiting" ? (
           <>
             <div style={{ ...SMALL, marginTop: 8, color: "var(--mut2)" }}>Expires in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</div>
+            {it.typed && (
+              <label style={{ display: "block", marginTop: 8 }}>
+                <span style={{ ...SMALL, fontWeight: 700 }}>{it.typed.label}, typed by you</span>
+                <input type="password" inputMode={it.typed.rule.includes("0-9") ? "numeric" : "text"} autoComplete="new-password" value={typed} onChange={(e) => setTyped(e.target.value)} className="inp" style={{ width: "100%", marginTop: 4 }} />
+                <span style={{ ...SMALL, color: "var(--mut2)" }}>The AI never sees it, and it is not kept here.</span>
+              </label>
+            )}
             <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
               {!it.blocked && (
-                <button type="button" className="btn" style={{ padding: 11 }} disabled={run.busy} onClick={() => void run.decide(it, "approve")}>
+                <button type="button" className="btn" style={{ padding: 11 }} disabled={run.busy || !typedOk} onClick={() => void run.decide(it, "approve", typed || undefined)}>
                   Approve
                 </button>
               )}

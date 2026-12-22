@@ -10,7 +10,8 @@ import { hasScmUmbrella } from "./scmUmbrella";
 import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
-import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
+import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, openedRemoval, routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
+import { removalCard } from "./mcp-route-removal";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
@@ -297,9 +298,12 @@ function droppedMapKey(route: CatalogRoute, before: unknown, body: unknown): str
  * through the AI. Every list in the body, at any depth, must be one the route's reviewed listKeys compares against the
  * before-read and must keep every existing entry; any other list is refused.
  */
-export function droppedRows(route: CatalogRoute, before: unknown, body: unknown, params: Record<string, string> = {}): string | null {
+export function droppedRows(route: CatalogRoute, before: unknown, body: unknown, params: Record<string, string> = {}, allowRemovals = false): string | null {
   const changed = keptKeyChanged(route, before, body);
   if (changed) return changed;
+  /* Owner 2026-12-22: with removes_rows the person has said in the proposal that something comes off, the call is
+     high-risk, and the card lists what goes - so the no-row-may-drop refusals below step aside. */
+  if (allowRemovals) return null;
   const lostKey = droppedMapKey(route, before, body);
   if (lostKey) return lostKey;
   if (route.review && LIST_REVIEWS.has(route.review)) return null;
@@ -371,7 +375,7 @@ export function paramRefusal(params: Record<string, string>): string | null {
 }
 
 /** Why this body cannot go to this route, or null: only the keys the route reads; never a company, credential, access grant, recipient or delete flag, at any depth. */
-export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
+export function bodyRefusal(route: CatalogRoute, body: unknown, allowRemovals = false): string | null {
   if (body !== undefined && body !== null && (typeof body !== "object" || Array.isArray(body))) return "body must be a JSON object of field: value.";
   const keys = Object.keys(obj(body));
   const deep = tooDeep(body);
@@ -390,21 +394,22 @@ export function bodyRefusal(route: CatalogRoute, body: unknown): string | null {
     if (contact) return `${contact} cannot be set through the AI on this route: it sends to the customer or supplier, and the recipient comes only from the record on file.`;
   }
   for (const [key, refused] of Object.entries(route.refuseValues ?? {})) {
+    if (allowRemovals) break;
     const hit = firstKey(body, (k, v) => k === key && refused.includes(String(v ?? "").trim().toUpperCase()));
-    if (hit) return `${hit} cannot be ${refused.join(" or ")} through the AI: ${DELETE_REASON}. Do it in the ERP.`;
+    if (hit) return `${hit} cannot be ${refused.join(" or ")} through the AI unless you ask for a removal (removes_rows): ${DELETE_REASON}.`;
   }
   const refusedKeys = new Set((route.refuseKeys ?? []).map((k) => k.toLowerCase()));
   const refusedKey = refusedKeys.size ? firstKey(body, (k) => refusedKeys.has(k.toLowerCase())) : null;
   if (refusedKey) return `${refusedKey} cannot be sent through the AI on this route: ${route.refuseKeysWhy ?? "it is set only by the person in the ERP"}.`;
-  if (route.refuseValues?.changeType) {
+  if (route.refuseValues?.changeType && !allowRemovals) {
     const zero = firstKey(body, (k, v) => /^new_?qty$/i.test(k) && v !== null && v !== undefined && String(v).trim() !== "" && Number(v) <= 0);
     if (zero) return `${zero} cannot be 0 or less through the AI: a line at no quantity is a removal (re-review of #6543). Do it in the ERP.`;
   }
   for (const [k, want] of Object.entries(route.requireBody ?? {})) {
     if (obj(body)[k] !== want) return `Through the AI this route needs ${k}: ${JSON.stringify(want)}${route.requireBodyWhy ? `: ${route.requireBodyWhy}` : ""}.`;
   }
-  const del = firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) || DELETE_STAMP.test(k)) && v !== false && v !== null);
-  if (del) return `${del} cannot be set through the AI: ${DELETE_REASON} (trash, archive or hide included; only false or null is accepted).`;
+  const del = allowRemovals ? null : firstKey(body, (k, v) => (DELETE_UNDER_ANOTHER_NAME_FLAG.test(k) || DELETE_STAMP.test(k)) && v !== false && v !== null);
+  if (del) return `${del} takes the record out of every list, so ask for it as a removal (removes_rows): ${DELETE_REASON}.`;
   const binary = firstKey(body, (k) => BINARY_KEY.test(k)) ?? firstString(body, fileLike);
   if (binary) return `${binary} cannot be sent through the AI: files, signatures and data: URIs are only added by the person in the ERP.`;
   const link = firstKey(body, (k) => OUTSIDE_LINK_KEY.test(k));
@@ -555,6 +560,12 @@ export type RouteWriteRequest = {
   beforePath: string | null;
   title: string | null;
   minTier?: "high";
+  /** The person asked for something to be taken away in this edit: lifts the no-row-may-drop refusals and makes the call high-risk (owner 2026-12-22). */
+  removesRows?: boolean;
+  /** Filters for the page an opened removal reads its row from, e.g. `period=2026-12`. */
+  find?: string;
+  /** Which record an opened removal's row sits on, where its page needs one. */
+  parent?: string;
 };
 
 export type RouteWriteDeps = {
@@ -604,7 +615,6 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (badPath) return fail(badPath, 400, "bad path", target);
   if (!WRITE_METHODS.includes(method)) return fail("method is POST, PUT, PATCH or DELETE. Reads go through erp_get.", 400, "bad method", target);
   if (!path.startsWith("/api/")) return fail("path is the ERP API path, e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001.", 400, "bad path", target);
-  if (isDeleteAction(method, path)) return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   const hit = matchRoute(method, path);
   if (!hit) return fail(`${method} ${path} is not an ERP write route. Find the route with list_endpoints or a named propose_* tool.`, 404, "unknown route", target);
   const { route, params } = hit;
@@ -615,9 +625,11 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (setting) return fail(`The AI may never do this: ${setting}`, 403, "setting not allowlisted", target);
   if (routeClosed(route) && route.tier !== "never") return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
-  const bad = bodyRefusal(route, req.body);
+  const removing = isDeleteAction(method, path);
+  const takesRows = removing || req.removesRows === true;
+  const bad = bodyRefusal(route, req.body, takesRows);
   if (bad) return fail(bad, 400, "body refused", target);
-  const raised = (req.minTier as unknown) === "high";
+  const raised = (req.minTier as unknown) === "high" || takesRows;
   const own = tierFor(route, req.body);
   const call: CallTier = raised && own.tier === "normal" ? { tier: "high", reason: "high-risk by the tool that proposed it" } : own;
   const sw = await deps.switches();
@@ -642,8 +654,14 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     }
     before = r.value;
   }
-  const dropped = droppedRows(route, before, body, params);
+  const dropped = droppedRows(route, before, body, params, takesRows);
   if (dropped) return fail(dropped, 403, "would drop rows", target);
+  let removal: { lines: string[]; pin: string } | null = null;
+  if (removing) {
+    const card = await removalCard(deps.read, route, params, req.company, String(req.find ?? "").trim(), String(req.parent ?? "").trim());
+    if (!card.ok) return fail(`Not proposed: ${card.why}. Do it in the ERP.`, 409, "removal unread", target);
+    removal = { lines: card.lines, pin: card.pin };
+  }
   const who = await recipientsOf(deps, route, body, before, req.company);
   if (!who.ok) return fail(`Not proposed: ${who.why}. Do it in the ERP.`, 409, "recipient unread", target);
   const reviewed = await reviewRoute(deps, route, params, body, before, req.company);
@@ -660,11 +678,13 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     ...who.list.map(recipientLine),
     ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : show(String(body[k]))}`),
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
-    ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
+    ...(route.typed ? [`${route.typed.label}: you type it yourself on the approval card in the ERP. The AI never sees it and cannot send one.`] : []),
+    ...(removal ? removal.lines : []),
+    ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -729,7 +749,7 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
  * stale-record check, then the ONE armed call as the person and one audit row (actor = the person, via
  * ai-connector, only the before / after of the fields sent). Every refusal is audited too.
  */
-export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string, approvedFor?: number): Promise<RouteOut> {
+export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string, approvedFor?: number, typed?: string): Promise<RouteOut> {
   const forWhom = approvedFor !== undefined && approvedFor !== deps.user.id ? { approvedFor, approvedBy: deps.user.id } : {};
   if (isUploadRow(row)) return confirmUpload(deps, row, clientId, approvedInErp);
   if (isBulkPayload(row.payload)) return runBulkChange(deps, row, clientId, approvedInErp, confirmRouteAction, approvedFor);
@@ -757,7 +777,9 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const setting = settingsRefusal(route, hit.params);
   if (setting) return refuse(`Not done: ${setting}`, 403, "setting not allowlisted");
   if (typeof p.undoOf === "string" && p.undoOf && !approvedInErp) return refuse("Not done: an undo runs only from your Approve click on the approval list in the ERP.", 403, "undo outside the ERP approval");
-  const badBody = bodyRefusal(route, p.body);
+  const removing = isDeleteAction(method, path);
+  const takesRows = removing || p.removesRows === true;
+  const badBody = bodyRefusal(route, p.body, takesRows);
   if (badBody) return refuse(badBody, 400, "body refused");
   const call = switchTierOf(route, p);
   const sw = await deps.switches();
@@ -769,7 +791,12 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const acct = await companyAccountError(deps.read, route, p.body, company);
   if (acct) return refuse(`Not done: ${acct}`, 400, "company account refused");
   if (route.attachPdf && (!approvedInErp || typeof attachment !== "string" || !attachment)) return refuse("Not done: the document's PDF is attached only by your Approve click in the ERP. Approve it from the approval list.", 403, "no ERP-made attachment");
-  const body = route.attachPdf ? { ...obj(p.body), pdfBase64: attachment } : obj(p.body);
+  /* The person types the password or PIN on the approval card; it is merged here only, never stored, logged or
+     shown back (owner 2026-12-22). */
+  if (route.typed && (!approvedInErp || typeof typed !== "string" || !typed)) return refuse(`Not done: type the ${route.typed.label.toLowerCase()} yourself on the approval card in the ERP.`, 403, "no typed secret");
+  if (route.typed && !new RegExp(route.typed.rule).test(typed ?? "")) return refuse(`Not done: that ${route.typed.label.toLowerCase()} does not fit what the ERP accepts.`, 400, "typed secret refused");
+  const stored = obj(p.body);
+  const body = { ...stored, ...(route.attachPdf ? { pdfBase64: attachment } : {}), ...(route.typed && typed ? { [route.typed.key]: typed } : {}) };
   const beforePath = typeof p.beforePath === "string" ? p.beforePath : null;
   const was = p.fingerprint && typeof p.fingerprint === "object" ? (p.fingerprint as Record<string, string>) : null;
   let before: unknown = null;
@@ -784,8 +811,13 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
   }
-  const dropped = droppedRows(route, before, body, hit.params);
+  const dropped = droppedRows(route, before, body, hit.params, takesRows);
   if (dropped) return refuse(dropped, 403, "would drop rows");
+  if (removing) {
+    const card = await removalCard(deps.read, route, hit.params, company, String(p.find ?? ""), String(p.parent ?? ""));
+    if (!card.ok) return refuse(`Not done: ${card.why}. Propose it again.`, 409, "removal unread");
+    if (card.pin !== String(p.removalPin ?? "")) return refuse("Not done: what would be taken away is no longer what you were shown. Read it again and propose again.", 409, "removal changed");
+  }
   const reviewed = await reviewRoute(deps, route, hit.params, body, before, company);
   if (!reviewed.ok) return refuse(`Not done: ${reviewed.why}. Do it in the ERP.`, 403, "review refused");
   if (reviewed.pin !== String(p.reviewPin ?? "")) return refuse("Not done: what this would change moved since it was proposed (the record, its lines, or the role behind it). Read it again and propose again.", 409, "reviewed record changed");
@@ -817,13 +849,13 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       tier: call.tier,
       company,
       status: res.status,
-      changes: fieldChanges(before, after, body, route),
+      changes: fieldChanges(before, after, stored, route),
       ...forWhom,
     },
     actorId: deps.user.id,
     actorEmail: deps.user.email,
   });
-  await deps.recorded?.(row, { route, tier: call.tier, company, before, after, body });
+  await deps.recorded?.(row, { route, tier: call.tier, company, before, after, body: stored });
   return { text: out.text, isError: false, status: res.status, note: "", target };
 }
 

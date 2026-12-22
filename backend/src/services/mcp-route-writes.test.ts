@@ -7,6 +7,8 @@ import { admitMcpWrite, armAction, ROUTE_KIND } from "./mcp-inner";
 import { beforePathFor, DELETE_REASON, DELETE_WORDS, isDeleteAction, matchRoute, routeClosed, routeWritable, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
 import { bodyRefusal, confirmRouteAction, filedForApproval, gatesPass, MAX_SHOWN_CHARS, needsErpApproval, paramRefusal, pathRefusal, proposeRouteChange, staleFields, staleFingerprint, switchRefusal, tooLargeToShow, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { routeToolVisible, ROUTE_TOOLS, runRouteTool } from "./mcp-route-tools";
+import { notDelegableReason } from "./mcp-delegation";
+import { prepareRows } from "./mcp-bulk";
 import { READ_EXTRA_TOOLS } from "./mcp-read-extra";
 import { MCP_TOOLS } from "../routes/mcp";
 
@@ -174,13 +176,15 @@ describe("propose_change and confirm_action, per tier", () => {
     expect((await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/%34%32", body: { priority: "high" }, company: null, beforePath: null, title: null })).isError).toBe(true);
   });
 
-  it("owner review 2026-12-14: sessions, PINs, users, roles and invoice payment details are never; approve / import / bulk words are high", () => {
-    for (const [m, p] of [["POST", "/api/pos/exchange-web-session"], ["POST", "/api/pos/set-pin"], ["POST", "/api/pos/verify-pin"], ["POST", "/api/users/7/reset-password"], ["POST", "/api/users/7/totp/disable"], ["POST", "/api/users/7/impersonate"], ["POST", "/api/users/7/require-password-change"], ["POST", "/api/auth/accept-invite"], ["PUT", "/api/branding"]]) {
+  it("owner review 2026-12-14: sign-ins and a person's own PIN stay never; the accounts the owner opened 2026-12-22 are high with his own Approve", () => {
+    for (const [m, p] of [["POST", "/api/pos/exchange-web-session"], ["POST", "/api/pos/set-pin"], ["POST", "/api/pos/verify-pin"], ["POST", "/api/users/7/totp/disable"], ["POST", "/api/users/7/impersonate"], ["POST", "/api/auth/accept-invite"], ["POST", "/api/pos/pin-login"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("never");
     }
-    for (const [m, p] of [["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"], ["PATCH", "/api/roles/3/page-access"]]) {
-      expect(matchRoute(m, p)?.route.tier, `${m} ${p} (roles and permissions: never, review 2026-12-17)`).toBe("never");
+    for (const [m, p] of [["PATCH", "/api/users/7"], ["PATCH", "/api/roles/3"], ["POST", "/api/roles"], ["PATCH", "/api/roles/3/page-access"], ["POST", "/api/users/7/reset-password"], ["PUT", "/api/branding"], ["POST", "/api/pos-admin/cashiers/3/pin"]]) {
+      const r = matchRoute(m, p)?.route;
+      expect([r?.tier, r?.opened], `${m} ${p} (opened by name, owner 2026-12-22)`).toEqual(["high", true]);
     }
+    expect(matchRoute("POST", "/api/pos-admin/cashiers/3/pin")?.route.typed?.key, "the PIN is typed by the person on the approval card").toBe("pin");
     for (const [m, p] of [["POST", "/api/assr/bulk/assign"], ["POST", "/api/scm/mfg-products/batch-import"], ["POST", "/api/mail-center/mail-host/requests/r1/approve"], ["POST", "/api/pos-admin/backup/import"], ["POST", "/api/hr/penalties/5/approve"]]) {
       expect(matchRoute(m, p)?.route.tier, `${m} ${p}`).toBe("high");
     }
@@ -296,20 +300,26 @@ describe("tool annotations", () => {
   });
 });
 
-describe("no delete through the AI connector, ever (owner rule 2026-12-15)", () => {
+describe("a removal only where the owner opened it, and only after the row is shown (owner 2026-12-15, narrowed 2026-12-22)", () => {
   const saysDeleteIndependentOfIsDeleteAction = (r: { method: string; path: string }): boolean => r.method === "DELETE" || /delete|remove/i.test(r.path.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ""));
   const concrete = (path: string): string => path.replace(/:[A-Za-z_][A-Za-z0-9_]*(\{[^}]*\})?/g, "1");
 
-  it("every DELETE route, and every route whose path says delete or remove, is never-tier with the delete reason and is not writable", () => {
+  it("every removal is either shut with the removal reason, or opened by name at high with a row the AI can read first", () => {
     const deletes = WRITE_CATALOG.filter(saysDeleteIndependentOfIsDeleteAction);
     expect(deletes.length).toBeGreaterThan(150);
-    const open = deletes.filter((r) => r.tier !== "never" || r.reason !== DELETE_REASON || !routeClosed(r) || routeWritable(r.method, concrete(r.path)));
-    expect(open.map((r) => `${r.method} ${r.path} (${r.tier}: ${r.reason})`)).toEqual([]);
-    expect(WRITE_CATALOG.filter((r) => r.method === "DELETE" && r.tier !== "never")).toEqual([]);
+    const shut = deletes.filter((r) => !r.opened);
+    expect(shut.length).toBeGreaterThan(50);
+    const leaking = shut.filter((r) => r.tier !== "never" || r.reason !== DELETE_REASON || !routeClosed(r) || routeWritable(r.method, concrete(r.path)));
+    expect(leaking.map((r) => `${r.method} ${r.path} (${r.tier}: ${r.reason})`)).toEqual([]);
+    const opened = deletes.filter((r) => r.opened);
+    expect(opened.length).toBeGreaterThan(100);
+    const badly = opened.filter((r) => r.tier !== "high" || !(r.removes || r.before));
+    expect(badly.map((r) => `${r.method} ${r.path} (${r.tier})`), "an opened removal is high and has a page that shows the row").toEqual([]);
+    expect(WRITE_CATALOG.filter((r) => r.method === "DELETE" && r.tier !== "never" && !r.opened)).toEqual([]);
   });
 
-  it("no tier, override or switch turns a delete on", () => {
-    const forged: CatalogRoute = { ...(WRITE_CATALOG.find((r) => r.method === "DELETE") as CatalogRoute), tier: "normal", reason: "" };
+  it("no tier, override or switch turns an unopened removal on", () => {
+    const forged: CatalogRoute = { ...(WRITE_CATALOG.find((r) => r.method === "DELETE" && !r.opened) as CatalogRoute), tier: "normal", reason: "" };
     expect(routeClosed(forged)).toBe(true);
     expect(routeClosed({ ...forged, method: "POST", path: "/api/scm/credit-notes/:id/allocations/:allocationId/remove" })).toBe(true);
     expect(isDeleteAction("delete", "/api/x/1")).toBe(true);
@@ -320,8 +330,8 @@ describe("no delete through the AI connector, ever (owner rule 2026-12-15)", () 
     expect(DELETE_WORDS).toEqual(expect.arrayContaining(["delete", "remove"]));
   });
 
-  it("propose_change refuses a delete with every switch on and every permission, and stores nothing", async () => {
-    for (const [method, path] of [["DELETE", "/api/assr/42/items/5"], ["DELETE", "/api/not/a/route"], ["POST", "/api/scm/scan-gr/jobs/clear-failed"]] as const) {
+  it("propose_change refuses an unopened removal with every switch on and every permission, and stores nothing", async () => {
+    for (const [method, path] of [["DELETE", "/api/scm/mrp-supplier-picks/5"], ["POST", "/api/scm/scan-gr/jobs/clear-failed"]] as const) {
       const h = harness({ user: user(["*"]), docs: CASE });
       const p = await proposeRouteChange(h.deps, { method, path, body: {}, company: null, beforePath: null, title: null });
       expect(p.isError).toBe(true);
@@ -329,19 +339,121 @@ describe("no delete through the AI connector, ever (owner rule 2026-12-15)", () 
       expect(p.text).toContain(DELETE_REASON);
       expect(h.rows.size).toBe(0);
     }
+    const unknown = harness({ user: user(["*"]), docs: CASE });
+    const u = await proposeRouteChange(unknown.deps, { method: "DELETE", path: "/api/not/a/route", body: {}, company: null, beforePath: null, title: null });
+    expect([u.isError, u.status]).toEqual([true, 404]);
+    expect(unknown.rows.size).toBe(0);
   });
 
-  it("confirm and the ERP Approve click refuse a delete row that somehow exists, and the door never admits one", async () => {
+  it("confirm, the ERP Approve click and the door all refuse an unopened removal row that somehow exists", async () => {
     const h = harness({ user: user(["*"]), docs: CASE });
-    const row: PendingAction = { id: "mcpx_d", kind: "route", payload: { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, before: null, fingerprint: null }, summary: "DELETE /api/assr/42/items/5" } as unknown as PendingAction;
+    const row: PendingAction = { id: "mcpx_d", kind: "route", payload: { method: "DELETE", path: "/api/scm/mrp-supplier-picks/5", body: {}, company: null, before: null, fingerprint: null }, summary: "DELETE /api/scm/mrp-supplier-picks/5" } as unknown as PendingAction;
     for (const approved of [false, true]) {
       const c = await confirmRouteAction(h.deps, row, approved ? "erp-approval" : "client-1", approved);
       expect(c.isError).toBe(true);
     }
     expect(h.writes).toHaveLength(0);
-    armAction("mcpx_del", ROUTE_KIND, "tok", "DELETE", "/api/assr/42/items/5", 0);
-    expect(admitMcpWrite({ method: "DELETE", path: "/api/assr/42/items/5", actionId: "mcpx_del", tokenId: "tok", now: 1 })).toBe(false);
+    armAction("mcpx_del", ROUTE_KIND, "tok", "DELETE", "/api/scm/mrp-supplier-picks/5", 0);
+    expect(admitMcpWrite({ method: "DELETE", path: "/api/scm/mrp-supplier-picks/5", actionId: "mcpx_del", tokenId: "tok", now: 1 })).toBe(false);
     armAction("mcpx_rm", "note", "tok", "POST", "/api/scm/credit-notes/1/allocations/2/remove", 0);
     expect(admitMcpWrite({ method: "POST", path: "/api/scm/credit-notes/1/allocations/2/remove", actionId: "mcpx_rm", tokenId: "tok", now: 1 })).toBe(false);
+  });
+
+  it("an opened removal is refused until the row is found, and the card says what goes (owner 2026-12-22)", async () => {
+    const missing = harness({ user: user(["*"]), docs: { "/api/assr/42": { items: [{ id: 9, description: "A sofa leg" }] } } });
+    const gone = await proposeRouteChange(missing.deps, { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, beforePath: null, title: null });
+    expect(gone.isError, "row 5 is not on the case").toBe(true);
+    expect(gone.text).toMatch(/Do it in the ERP/);
+    expect(missing.rows.size).toBe(0);
+
+    const h = harness({ user: user(["*"]), docs: { "/api/assr/42": { items: [{ id: 5, description: "A sofa leg", qty: 2 }] } } });
+    const p = await proposeRouteChange(h.deps, { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, beforePath: null, title: null });
+    expect(p.isError, p.text).toBe(false);
+    expect(p.text).toMatch(/This takes away/);
+    expect(p.text).toContain("A sofa leg");
+    expect(p.text).toMatch(/cannot bring it back/);
+    const stored = [...h.rows.values()][0] as unknown as { payload: { removalPin?: string } };
+    expect(typeof stored.payload.removalPin, "the row it showed is pinned and re-checked at Approve").toBe("string");
+    expect(matchRoute("DELETE", "/api/assr/42/items/5")?.route.tier, "a removal always waits for the person's own Approve").toBe("high");
+  });
+});
+
+describe("a password or PIN is typed by the person, never sent by the AI (owner 2026-12-22)", () => {
+  const PIN_ROUTE = { method: "POST", path: "/api/pos-admin/cashiers/3/pin" } as const;
+  const row = (): PendingAction =>
+    ({ id: "mcpx_pin", kind: "route", payload: { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: {}, company: null, before: null, fingerprint: null, typed: { key: "pin", label: "The PIN", rule: "^[0-9]{4,6}$" } }, summary: "Set the PIN" }) as unknown as PendingAction;
+
+  it("the AI cannot put it in the body at all", async () => {
+    const h = harness({ user: user(["*"]) });
+    const p = await proposeRouteChange(h.deps, { method: PIN_ROUTE.method, path: PIN_ROUTE.path, body: { pin: "1234" }, company: null, beforePath: null, title: null });
+    expect(p.isError).toBe(true);
+    expect(p.text).toMatch(/passwords, PINs, tokens and keys/);
+    expect(h.rows.size).toBe(0);
+  });
+
+  it("confirm from the chat is refused, and the ERP Approve click needs the typed value to fit", async () => {
+    const chat = harness({ user: user(["*"]) });
+    const fromChat = await confirmRouteAction(chat.deps, row(), "client-1", false);
+    expect(fromChat.isError).toBe(true);
+    expect(chat.writes).toHaveLength(0);
+
+    const blank = harness({ user: user(["*"]) });
+    const noPin = await confirmRouteAction(blank.deps, row(), "erp-approval", true);
+    expect(noPin.isError, "approved in the ERP but the box was left empty").toBe(true);
+    expect(blank.writes).toHaveLength(0);
+
+    const wrong = harness({ user: user(["*"]) });
+    const badPin = await confirmRouteAction(wrong.deps, row(), "erp-approval", true, undefined, undefined, "12");
+    expect(badPin.isError).toBe(true);
+    expect(badPin.text).toMatch(/does not fit what the ERP accepts/);
+    expect(wrong.writes).toHaveLength(0);
+  });
+
+  it("the typed value reaches the ERP once and is written nowhere else", async () => {
+    const h = harness({ user: user(["*"]) });
+    const out = await confirmRouteAction(h.deps, row(), "erp-approval", true, undefined, undefined, "4321");
+    expect(out.isError, out.text).toBe(false);
+    expect(h.writes).toHaveLength(1);
+    expect((h.writes[0].body as { pin?: string }).pin).toBe("4321");
+    expect(JSON.stringify(h.audits), "the audit trail never carries the PIN").not.toContain("4321");
+    expect(JSON.stringify([...h.rows.values()])).not.toContain("4321");
+    expect(out.text).not.toContain("4321");
+  });
+
+  it("a removal is never proposed in a batch", async () => {
+    const h = harness({ user: user(["*"]), docs: CASE });
+    const { rows, refused } = await prepareRows(h.deps, [{ method: "DELETE", path: "/api/assr/42/items/5", body: {} }], null, async () => ({ isError: true, status: 400, text: "not reached" }) as never, false);
+    expect(rows).toHaveLength(0);
+    expect(refused.map((r) => r.out.text).join(" ")).toMatch(/one at a time, not in a batch/);
+  });
+
+  it("at Approve the row is read again: if it changed or is gone, nothing runs (owner 2026-12-22)", async () => {
+    const docs = { "/api/assr/42": { items: [{ id: 5, description: "A sofa leg", qty: 2 }] } };
+    const h = harness({ user: user(["*"]), docs });
+    const p = await proposeRouteChange(h.deps, { method: "DELETE", path: "/api/assr/42/items/5", body: {}, company: null, beforePath: null, title: null });
+    expect(p.isError, p.text).toBe(false);
+    const [id, stored] = [...h.rows.entries()][0];
+    const row = { id, kind: "route", payload: stored.payload, summary: stored.summary } as unknown as PendingAction;
+
+    const moved = harness({ user: user(["*"]), docs: { "/api/assr/42": { items: [{ id: 5, description: "A sofa leg", qty: 7 }] } } });
+    const c1 = await confirmRouteAction(moved.deps, row, "erp-approval", true);
+    expect(c1.isError, "the row is not the one the card showed").toBe(true);
+    expect(moved.writes).toHaveLength(0);
+
+    const gone = harness({ user: user(["*"]), docs: { "/api/assr/42": { items: [] } } });
+    const c2 = await confirmRouteAction(gone.deps, row, "erp-approval", true);
+    expect(c2.isError, "somebody else took it away first").toBe(true);
+    expect(gone.writes).toHaveLength(0);
+
+    const same = harness({ user: user(["*"]), docs });
+    const c3 = await confirmRouteAction(same.deps, row, "erp-approval", true);
+    expect(c3.isError, c3.text).toBe(false);
+    expect(same.writes.map((w) => `${w.method} ${w.path}`)).toEqual(["DELETE /api/assr/42/items/5"]);
+  });
+
+  it("a row with a typed box is never approved in a batch and never handed to a stand-in", () => {
+    expect(notDelegableReason({ method: PIN_ROUTE.method, path: PIN_ROUTE.path, typed: { key: "pin" } })).toMatch(/typed by the person themselves/);
+    expect(notDelegableReason({ method: "DELETE", path: "/api/assr/42/items/5", removalPin: "x" })).toMatch(/approved by the person themselves/);
+    expect(notDelegableReason({ method: "POST", path: "/api/pos-admin/items/keep-categories", removesRows: true })).toMatch(/approved by the person themselves/);
   });
 });

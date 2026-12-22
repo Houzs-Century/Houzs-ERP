@@ -15,7 +15,7 @@ const enc = encodeURIComponent;
 
 const proposeHint = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 const COMPANY = { type: "string", enum: ["HOUZS", "2990"], description: "Which company's record (default HOUZS). 2990 is company 2: a Houzs record cannot be changed from 2990 and back." };
-const RULE = "Nothing is written yet: it returns a summary of every field before -> after and a confirmationId. Show the summary to the person. Only call confirm_action after they explicitly say yes. A high-risk change is then finished only by the person's Approve click on the approval list in the ERP. Nothing is ever deleted or removed through the AI.";
+const RULE = "Nothing is written yet: it returns a summary of every field before -> after and a confirmationId. Show the summary to the person. Only call confirm_action after they explicitly say yes. A high-risk change is then finished only by the person's Approve click on the approval list in the ERP. Taking something away (a delete, or a row off a list) is always high-risk and always lists what goes before it happens.";
 const FIELDS = { type: "object", additionalProperties: true };
 
 const KINDS = { type: "string", enum: APPROVAL_SOURCES.map((x) => x.kind), description: "kind from pending_approvals" };
@@ -49,8 +49,21 @@ export const ROUTE_TOOLS = [
   {
     name: "propose_change",
     title: "Propose any ERP change (the person confirms)",
-    description: `Prepare one ERP write exactly as the ERP page would send it: method (POST / PUT / PATCH; deletes and removals are never offered), the API path with real ids, and body (only the fields that route reads). It runs as the signed-in person, with their permissions, only after they confirm, and is logged under their name. ${RULE} Prefer the named propose_* tools when one fits.`,
-    inputSchema: { type: "object", properties: { method: { type: "string", enum: WRITE_METHODS.filter((m) => m !== "DELETE") }, path: { type: "string", description: "e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001" }, body: FIELDS, company: COMPANY }, required: ["method", "path"], additionalProperties: false },
+    description: `Prepare one ERP write exactly as the ERP page would send it: method, the API path with real ids, and body (only the fields that route reads). It runs as the signed-in person, with their permissions, only after they confirm, and is logged under their name. DELETE is offered only on the actions the owner opened by name, and only when the row can be read first and shown: pass parent (and find, if the page needs a date or period) so the AI can find it. To take a row off a list inside an edit, send removes_rows: true. ${RULE} Prefer the named propose_* tools when one fits.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        method: { type: "string", enum: [...WRITE_METHODS] },
+        path: { type: "string", description: "e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001" },
+        body: FIELDS,
+        removes_rows: { type: "boolean", description: "The person asked for something to be taken off a list in this edit. Without it, an edit that would drop a row is refused." },
+        parent: { type: "string", description: "For a DELETE whose row lives on a document or person: that record's id or number, so the AI can read the row and show it." },
+        find: { type: "string", description: "For a DELETE whose page needs filters to show the row, e.g. period=2026-12 or date=2026-12-01." },
+        company: COMPANY,
+      },
+      required: ["method", "path"],
+      additionalProperties: false,
+    },
     annotations: proposeHint,
   },
   {
@@ -168,7 +181,7 @@ const toSen = (rm: unknown): number | null => (typeof rm === "number" && Number.
 export async function wrapperRequest(deps: RouteWriteDeps, name: string, args: Obj, company: string | null): Promise<{ ok: true; req: RouteWriteRequest } | { ok: false; out: RouteOut }> {
   const base = { company, beforePath: null, title: null };
   if (name === "propose_change") {
-    return { ok: true, req: { ...base, method: str(args.method), path: str(args.path), body: args.body ?? {} } };
+    return { ok: true, req: { ...base, method: str(args.method), path: str(args.path), body: args.body ?? {}, removesRows: args.removes_rows === true, parent: str(args.parent), find: str(args.find) } };
   }
   if (name === "propose_so_update" || name === "propose_production_date") {
     const number = str(args.number);

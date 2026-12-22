@@ -31,6 +31,9 @@ export const bulkRowsOf = (p: Obj): Obj[] => (Array.isArray(p.rows) ? p.rows.fil
 async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, company: string | null, proposeOne: ProposeOne): Promise<Prepared | Refused> {
   const no = at + 1;
   if (!isPlain(one) || !str(one.method) || !str(one.path)) return { at, out: refuse(`Row ${no}: must be {method, path, body}.`, 400, "bad row") };
+  /* Owner 2026-12-22: a removal is proposed one at a time, so the person reads each row before it goes; the
+     approval page still lets them tick several. */
+  if (str(one.method).toUpperCase() === "DELETE") return { at, out: refuse(`Row ${no}: taking something away is proposed one at a time, not in a batch.`, 400, "delete in a batch") };
   const caught: Prepared[] = [];
   const dry: RouteWriteDeps = {
     ...deps,

@@ -181,6 +181,20 @@ describe("bulk Approve / Reject", () => {
     await screen.findByText("ZZTEST old");
     expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
   });
+
+  it("a change where the person types the PIN: Approve waits for it, it is never ticked for a batch, and it is sent with the Approve (owner 2026-12-22)", async () => {
+    LISTS.waiting = [item({ id: "mcpx_pin", title: "Set the PIN for ZZTEST cashier", pairs: [], lines: ["Company: HOUZS"], typed: { key: "pin", label: "The PIN", rule: "^[0-9]{4,6}$" } }), item({ id: "mcpx_2" })];
+    api.post.mockResolvedValue({ ok: true, message: "Done." });
+    render(wrap(<AiApprovals focus />));
+    await screen.findByText("Set the PIN for ZZTEST cashier");
+    const approve = screen.getAllByRole("button", { name: "Approve" })[0];
+    expect((approve as HTMLButtonElement).disabled, "nothing to approve until the PIN is typed").toBe(true);
+    expect(screen.queryByRole("checkbox", { name: /Select Set the PIN/ }), "never ticked for an Approve all").toBeNull();
+    fireEvent.change(screen.getByLabelText(/The PIN, typed by you/), { target: { value: "4321" } });
+    await waitFor(() => expect((screen.getAllByRole("button", { name: "Approve" })[0] as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_pin/approve", { typed: "4321" }));
+  });
 });
 
 describe("approving for someone who is away", () => {
