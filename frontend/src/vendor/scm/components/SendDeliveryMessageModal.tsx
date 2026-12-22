@@ -29,6 +29,7 @@ import { Button } from '@2990s/design-system';
 import {
   assrJobKindLabel,
   useCoDeliverySiblings,
+  rowRefOf,
   useSendDeliveryMessages,
   type CoDeliverySibling,
   type PlanningOrder,
@@ -100,7 +101,7 @@ export const SEND_CHUNK = 10;
 export async function sendInChunks(
   sendOne: (body: SendDeliveryMessagesBody) => Promise<SendDeliveryMessagesResult>,
   kind: SendMessageKind,
-  customers: Array<{ phone: string; docNos: string[] }>,
+  customers: Array<{ phone: string; docNos: string[]; doIds?: string[] }>,
   onProgress?: (customersDone: number) => void,
   /* Co-delivered siblings the operator unticked (owner 2026-12-03) — passed on
      every chunk so the backend backstop leaves them out wherever it would
@@ -111,7 +112,8 @@ export async function sendInChunks(
   for (let i = 0; i < customers.length; i += SEND_CHUNK) {
     const chunk = customers.slice(i, i + SEND_CHUNK);
     try {
-      const res = await sendOne({ docNos: chunk.flatMap((g) => g.docNos), kind, ...(excludeDocNos?.length ? { excludeDocNos } : {}) });
+      const doIds = chunk.flatMap((g) => g.doIds ?? []);
+      const res = await sendOne({ docNos: chunk.flatMap((g) => g.docNos), kind, ...(doIds.length ? { doIds } : {}), ...(excludeDocNos?.length ? { excludeDocNos } : {}) });
       agg.sent.push(...res.sent);
       agg.failed.push(...res.failed);
       agg.skipped.push(...res.skipped);
@@ -126,8 +128,22 @@ export async function sendInChunks(
   return agg;
 }
 
+const uniqDocs = (rows: readonly PlanningOrder[]): string[] => [...new Set(rows.map((r) => r.so_doc_no))];
+
+/** The ticked delivery orders of split orders, so the message quotes their own date. */
+export const doIdsOfRows = (rows: readonly PlanningOrder[]): string[] =>
+  rows.flatMap((r) => (r.split_part === 'do' && r.row_do_id ? [r.row_do_id] : []));
+
+/** Orders whose ticked rows go out on different dates: one message quotes one date, so they are not sent. */
+export function docsOnTwoDates(rows: readonly PlanningOrder[]): Set<string> {
+  const dates = new Map<string, Set<string>>();
+  for (const r of rows) if (r.row_type === 'so') dates.set(r.so_doc_no, (dates.get(r.so_doc_no) ?? new Set<string>()).add(effectiveDate(r)));
+  return new Set([...dates].filter(([, d]) => d.size > 1).map(([doc]) => doc));
+}
+
 export const SKIP_LABEL: Record<string, string> = {
   not_found: 'order not found',
+  two_dates: 'ticked on two delivery dates, tick one row at a time',
   no_phone: 'no usable phone',
   no_balance: 'nothing owed',
   no_address: 'no address on the order',
@@ -175,14 +191,17 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
 
   const groups = new Map<string, PlanningOrder[]>();
   const noPhone: PlanningOrder[] = [];
+  const twoDates = docsOnTwoDates(rows);
   for (const r of rows) {
+    if (twoDates.has(r.so_doc_no)) continue;
     const key = phoneKey(r.phone) && (r.row_type === 'assr' ? r.so_doc_no : phoneKey(r.phone));
     if (!key) { noPhone.push(r); continue; }
     const arr = groups.get(key) ?? [];
     arr.push(r);
     groups.set(key, arr);
   }
-  const sendableDocs = [...groups.values()].flat().map((r) => r.so_doc_no);
+  const sendable = [...groups.values()].flat();
+  const sendableDocs = uniqDocs(sendable);
 
   // Co-delivery safeguard (owner 2026-12-03): for the plain delivery follow-up,
   // pull in the customer's OTHER same-day orders that were not ticked, listed
@@ -190,7 +209,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
   // The operator may untick one to leave it out; an unticked sibling rides in
   // excludeDocNos so the server's backstop also leaves it out.
   const isDelivery = kind === 'delivery';
-  const siblingQuery = useCoDeliverySiblings(sendableDocs, isDelivery);
+  const siblingQuery = useCoDeliverySiblings(sendableDocs, doIdsOfRows(sendable), isDelivery);
   const [excludedSiblings, setExcludedSiblings] = useState<Record<string, boolean>>({});
   const siblingsByPhone = new Map<string, CoDeliverySibling[]>();
   if (isDelivery) {
@@ -206,8 +225,9 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
 
   const customers = [...groups.entries()].map(([phone, list]) => ({
     phone,
+    doIds: doIdsOfRows(list),
     docNos: [
-      ...list.map((r) => r.so_doc_no),
+      ...uniqDocs(list),
       ...(siblingsByPhone.get(phone) ?? []).filter((s) => siblingIncluded(s.so_doc_no)).map((s) => s.so_doc_no),
     ],
   }));
@@ -217,7 +237,8 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
   const driverGroups = needsDriver
     ? [...groups.entries()].map(([phone, list]) => ({
         phone,
-        docNos: list.map((r) => r.so_doc_no),
+        docNos: uniqDocs(list),
+        doIds: doIdsOfRows(list),
         plan: planDriverInfoGroup(list, timeFor(phone, list)),
       }))
     : [];
@@ -256,7 +277,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
       const agg: Required<SendDeliveryMessagesResult> = { sent: [], failed: [], skipped: [], statusNotMoved: [], autoIncluded: [] };
       for (const g of readyDriverGroups) {
         try {
-          const res = await send.mutateAsync({ docNos: g.docNos, kind, driverInfo: g.plan.payload! });
+          const res = await send.mutateAsync({ docNos: g.docNos, ...(g.doIds.length ? { doIds: g.doIds } : {}), kind, driverInfo: g.plan.payload! });
           agg.sent.push(...res.sent);
           agg.failed.push(...res.failed);
           agg.skipped.push(...res.skipped);
@@ -383,8 +404,8 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
                 )}
 
                 {list.map((r) => (
-                  <div key={r.so_doc_no} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 'var(--fs-12)', padding: '2px 0' }}>
-                    <span>{r.row_type === 'assr' ? `${r.ref} · ${assrJobKindLabel(r.job_kind)}` : r.so_doc_no}{r.branding ? ` · ${r.branding}` : ''}</span>
+                  <div key={rowRefOf(r)} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 'var(--fs-12)', padding: '2px 0' }}>
+                    <span>{r.row_type === 'assr' ? `${r.ref} · ${assrJobKindLabel(r.job_kind)}` : r.so_doc_no}{r.split_part === 'balance' ? ' · Balance' : r.split_part === 'do' ? ` · ${r.delivery_orders[0]?.do_number ?? ''}` : ''}{r.branding ? ` · ${r.branding}` : ''}</span>
                     <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>{effectiveDate(r)}</span>
                   </div>
                 ))}
@@ -412,6 +433,12 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
               </div>
             );
           })}
+
+          {twoDates.size > 0 && (
+            <div style={{ padding: 'var(--space-3)', border: '1px dashed var(--line)', borderRadius: 'var(--radius-md)', color: 'var(--c-burnt)', fontSize: 'var(--fs-12)' }}>
+              Not sent, ticked on two delivery dates: {[...twoDates].join(', ')}. One message quotes one date, so tick one row at a time.
+            </div>
+          )}
 
           {noPhone.length > 0 && (
             <div style={{ padding: 'var(--space-3)', border: '1px dashed var(--line)', borderRadius: 'var(--radius-md)', color: 'var(--c-muted, var(--hz-c-ink-muted))', fontSize: 'var(--fs-12)' }}>

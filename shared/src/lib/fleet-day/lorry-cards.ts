@@ -1,3 +1,4 @@
+import { rowRefOf } from './row-target';
 import type { PlanningOrder, FleetDayTrip, FleetDayDriver } from './types';
 import type { JobProgress } from './delivery-job';
 import { windowEndMinutes, type StopStatus } from './delivery-stop-status';
@@ -123,7 +124,7 @@ export function toFleetDocRow(o: PlanningOrder, status: StopStatus, clock: DayCl
     : [o.so_doc_no, doNumber, o.so_ref].filter(Boolean).join(' · ');
   const effStatus: StopStatus = o.row_type !== 'so' && o.delivery_state === 'DELIVERED' ? 'done' : status;
   return {
-    key: `so:${o.so_doc_no}`,
+    key: `so:${rowRefOf(o)}`,
     order: o,
     rowType: o.row_type,
     jobLabel,
@@ -191,7 +192,7 @@ function makeLorryRun(args: {
         .filter((n): n is string => !!n),
     )];
   const statuses = docs.map((d) => d.status);
-  const totalSen = docs.reduce((n, d) => n + d.amountSen, 0);
+  const totalSen = [...new Map(docs.map((d) => [d.soDocNo, d.amountSen])).values()].reduce((n, sen) => n + sen, 0);
   const driverName = trip?.driver?.name ?? crew?.driver_1_name ?? crew?.driver ?? null;
   const withPod = docs.filter((d) => d.status === 'done' && d.hasPod).length;
   return {

@@ -3,7 +3,8 @@ import type { Context } from 'hono';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { paginateAll } from './paginate-all';
 import { scopeToAllowedCompanies } from './companyScope';
-import { bandFilter, type BandParams } from './delivery-board-window';
+import { bandFilter, bandOf, type BandParams } from './delivery-board-window';
+import { orDocs, ownDatesByDoc, soDocsByDoOwnDate } from './do-own-date';
 import { onlyDocsFilter } from './delivery-board-slice';
 import { loadRegionConfig, type RegionConfig } from './delivery-board-regions';
 import { loadBoardHeadSql, loadSoBoardMapsSql } from './delivery-board-sql';
@@ -38,7 +39,7 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
 const warnSql = (stage: string, e: unknown) =>
   console.warn(`[delivery-planning] SQL ${stage} failed, served from PostgREST: ${errText(e).slice(0, 160)}`);
 
-export type BoardHeadOut = { regionCfg: RegionConfig; whRows: Array<{ id: string; code: string | null; name: string | null }>; soRowsRaw: SoHeaderRow[] };
+export type BoardHeadOut = { regionCfg: RegionConfig; whRows: Array<{ id: string; code: string | null; name: string | null }>; soRowsRaw: SoHeaderRow[]; deliveredDoDates: Map<string, Array<string | null>> };
 
 export async function loadBoardHead(
   c: BoardCtx,
@@ -51,12 +52,14 @@ export async function loadBoardHead(
   if (source === 'sql') {
     try {
       const h = await loadBoardHeadSql(boardSql(c.env), c, { onlyDocs, band, today, countDeliveredOnly, countsOnly }); lap('dp-head-sql');
-      return { ok: { regionCfg: h.regionCfg, whRows: h.warehouses, soRowsRaw: h.soRows } };
+      return { ok: { regionCfg: h.regionCfg, whRows: h.warehouses, soRowsRaw: h.soRows, deliveredDoDates: h.deliveredDoDates } };
     } catch (e) { warnSql('head', e); }
   }
   const regionCfg = await loadRegionConfig(sb); lap('dp-region');
   const { data: whRows, error: whErr } = await sb.from('warehouses').select('id, code, name'); lap('dp-warehouses');
   if (whErr) return { stage: 'warehouses', err: whErr };
+  const own = band && band !== 'invalid' ? await soDocsByDoOwnDate(c, sb, (q) => q, (d) => bandOf(d, today) === band.band) : { docs: [], error: null };
+  if (own.error) return { stage: 'delivery_orders', err: own.error };
   const { data: soRowsRaw, error: soErr } = await paginateAll<SoHeaderRow>((from, to) => bandFilter(onlyDocsFilter(
     scopeToAllowedCompanies(
       sb.from('mfg_sales_orders')
@@ -66,10 +69,13 @@ export async function loadBoardHead(
         .order('customer_delivery_date', { ascending: true, nullsFirst: false })
         .order('doc_no'),
       c,
-    ).range(from, to), onlyDocs), band, today),
+    ).range(from, to), onlyDocs), band, today, orDocs(own.docs)),
   ); lap('dp-so-headers');
   if (soErr) return { stage: 'sales_orders', err: soErr };
-  return { ok: { regionCfg, whRows: whRows ?? [], soRowsRaw: soRowsRaw ?? [] } };
+  const deliveredDocs = countDeliveredOnly ? (soRowsRaw ?? []).filter((r) => String(r.status ?? '').toUpperCase() === 'DELIVERED').map((r) => String(r.doc_no ?? '')) : [];
+  const doDates = await ownDatesByDoc(c, sb, deliveredDocs);
+  if (doDates.error) return { stage: 'delivery_orders', err: doDates.error };
+  return { ok: { regionCfg, whRows: whRows ?? [], soRowsRaw: soRowsRaw ?? [], deliveredDoDates: doDates.dates } };
 }
 
 export function kickOffRestBoardReads(
@@ -116,13 +122,15 @@ function canon(v: unknown): string {
 
 export type RowDiff = { doc_no: string; fields: string[] };
 
-/** Per order (so_doc_no): which fields differ. Nested objects report `parent.key`. */
+const keyOfRow = (r: Record<string, unknown>): string => String(r.row_key ?? r.so_doc_no);
+
+/** Per board row (row_key, else so_doc_no): which fields differ. Nested objects report `parent.key`. */
 export function diffBoardRows(oldRows: Array<Record<string, unknown>>, newRows: Array<Record<string, unknown>>): RowDiff[] {
-  const newByDoc = new Map(newRows.map((r) => [String(r.so_doc_no), r]));
+  const newByDoc = new Map(newRows.map((r) => [keyOfRow(r), r]));
   const seen = new Set<string>();
   const out: RowDiff[] = [];
   for (const o of oldRows) {
-    const doc = String(o.so_doc_no);
+    const doc = keyOfRow(o);
     seen.add(doc);
     const n = newByDoc.get(doc);
     if (!n) { out.push({ doc_no: doc, fields: ['(missing in sql)'] }); continue; }
@@ -136,7 +144,7 @@ export function diffBoardRows(oldRows: Array<Record<string, unknown>>, newRows: 
     }
     if (fields.length) out.push({ doc_no: doc, fields });
   }
-  for (const n of newRows) if (!seen.has(String(n.so_doc_no))) out.push({ doc_no: String(n.so_doc_no), fields: ['(extra in sql)'] });
+  for (const n of newRows) if (!seen.has(keyOfRow(n))) out.push({ doc_no: keyOfRow(n), fields: ['(extra in sql)'] });
   return out;
 }
 

@@ -1,4 +1,5 @@
 import type { PlanningOrder, FleetDayTrip, FleetDayDriver } from './types';
+import { rowRefOf } from './row-target';
 import { progressOfRow, type JobProgress } from './delivery-job';
 import { stopStatusByRef, mytClock, type StopStatus } from './delivery-stop-status';
 import {
@@ -23,7 +24,7 @@ export function lorryRowsOf(boardOrders: readonly PlanningOrder[], date: string)
   return [...dayRows, ...assignedRows, ...jobRows];
 }
 
-/** Each lorry row's stop status, keyed by so_doc_no. */
+/** Each lorry row's stop status, keyed by row (rowRefOf). */
 export function lorryRowStatuses(
   lorryRows: readonly PlanningOrder[],
   progress: ReadonlyMap<string, JobProgress>,
@@ -31,7 +32,7 @@ export function lorryRowStatuses(
   now: Date,
 ): Map<string, StopStatus> {
   const out = stopStatusByRef([...lorryRows], (o) => progressOfRow(progress, o), date, now);
-  for (const o of lorryRows) if (o.row_type !== 'so' && o.delivery_state === 'DELIVERED') out.set(o.so_doc_no, 'done');
+  for (const o of lorryRows) if (o.row_type !== 'so' && o.delivery_state === 'DELIVERED') out.set(rowRefOf(o), 'done');
   return out;
 }
 
@@ -47,7 +48,7 @@ export function dayDocsOf(
   clock: DayClock,
   progress: ReadonlyMap<string, JobProgress>,
 ): FleetDocRow[] {
-  return lorryRows.map((o) => toFleetDocRow(o, statusByRef.get(o.so_doc_no) ?? 'scheduled', clock, progressOfRow(progress, o)));
+  return lorryRows.map((o) => toFleetDocRow(o, statusByRef.get(rowRefOf(o)) ?? 'scheduled', clock, progressOfRow(progress, o)));
 }
 
 /** The To-arrange tab: SOs due that day on no lorry, and non-SO jobs of the day no lorry carries. */

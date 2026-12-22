@@ -1,3 +1,4 @@
+import { rowPartOf, rowRefOf, soRowTarget } from "../../../shared/src/lib/fleet-day/row-target";
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
@@ -71,6 +72,9 @@ type DeliveryOrderRef = {
 
 type BoardRow = {
   so_doc_no: string;
+  split_part?: "do" | "balance" | null;
+  row_key?: string | null;
+  row_do_id?: string | null;
   debtor_code: string | null;
   debtor_name: string | null;
   phone: string | null;
@@ -331,18 +335,18 @@ export function MobileDeliveryPlanning({
     const at = run.findIndex((o) => latestDo(o)?.do_number === completedDoNumber);
     const next = run.slice(at + 1).find((o) => !stopFlags(o).done) ?? run.find((o) => !stopFlags(o).done);
     setDay("today");
-    setOpenStop(next ? next.so_doc_no : null);
+    setOpenStop(next ? rowRefOf(next) : null);
   }, [completedDoNumber, data, buckets]);
 
   const [advanceAfter, setAdvanceAfter] = useState<string | null>(null);
   useEffect(() => {
     if (!advanceAfter) return;
     const run = buckets.today;
-    const at = run.findIndex((o) => o.so_doc_no === advanceAfter);
+    const at = run.findIndex((o) => rowRefOf(o) === advanceAfter);
     if (at >= 0 && !stopFlags(run[at]!).done) return;
     setAdvanceAfter(null);
     const next = run.slice(at + 1).find((o) => !stopFlags(o).done) ?? run.find((o) => !stopFlags(o).done);
-    setOpenStop(next ? next.so_doc_no : null);
+    setOpenStop(next ? rowRefOf(next) : null);
   }, [advanceAfter, buckets]);
 
   const list = buckets[day];
@@ -367,12 +371,12 @@ export function MobileDeliveryPlanning({
   }, [list]);
 
   const detailOrder = openStop
-    ? (allOrders.find((o) => o.so_doc_no === openStop) ?? null)
+    ? (allOrders.find((o) => rowRefOf(o) === openStop) ?? null)
     : null;
   const detailSeq = detailOrder
     ? Math.max(
         0,
-        list.findIndex((o) => o.so_doc_no === detailOrder.so_doc_no),
+        list.findIndex((o) => rowRefOf(o) === rowRefOf(detailOrder)),
       ) + 1
     : 0;
 
@@ -383,7 +387,7 @@ export function MobileDeliveryPlanning({
   if (detailOrder && detailJob) {
     return (
       <MobileJobStop key={jobKey(detailJob)} jobRef={detailJob} seq={detailSeq} showSoNote={showSoNote} onBack={() => setOpenStop(null)}
-        onDone={() => setAdvanceAfter(detailOrder.so_doc_no)} />
+        onDone={() => setAdvanceAfter(rowRefOf(detailOrder))} />
     );
   }
   if (detailOrder) {
@@ -633,15 +637,15 @@ export function MobileDeliveryPlanning({
             {list.length > 0 && (
               <MobileVirtualList
                 items={list}
-                getKey={(o) => o.so_doc_no}
+                getKey={rowRefOf}
                 estimateHeight={120}
                 renderItem={(o, i) => (
                   <StopCard
-                    key={o.so_doc_no}
+                    key={rowRefOf(o)}
                     o={o}
                     seq={i + 1}
                     isToday={isToday}
-                    onOpen={() => setOpenStop(o.so_doc_no)}
+                    onOpen={() => setOpenStop(rowRefOf(o))}
                   />
                 )}
               />
@@ -1267,11 +1271,13 @@ function StopDetail({
   });
 
   const saveFields = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      authedFetch<{ ok: true; no_do_hint: string | null }>(
-        `/delivery-planning/so/${encodeURIComponent(order.so_doc_no)}/fields`,
-        { method: "PATCH", body: JSON.stringify(body) },
-      ),
+    mutationFn: (body: Record<string, unknown>) => {
+      const { type, id, ...only } = soRowTarget(order);
+      return authedFetch<{ ok: true; no_do_hint: string | null }>(
+        `/delivery-planning/${type}/${encodeURIComponent(id)}/fields`,
+        { method: "PATCH", body: JSON.stringify({ ...only, ...body }) },
+      );
+    },
     onSuccess: async () => {
       await invalidate();
     },
@@ -1969,7 +1975,7 @@ function StopDetail({
 }
 
 function GoodsToDeliverCard({ order }: { order: BoardRow }) {
-  const linesQ = useDeliveryPlanningLines(order.so_doc_no);
+  const linesQ = useDeliveryPlanningLines(order.so_doc_no, rowPartOf(order));
   const lines = ((linesQ.data ?? []) as PlanningLineItem[]).filter((l) => !l.cancelled);
   const doNo = latestDo(order)?.do_number;
   return (

@@ -30,6 +30,7 @@ export function planBulkMessageStatus(ticked: PlanningOrder[], status: string): 
     const target = messageStatusTargetOf(order);
     if (!target) plan.notApplicable += 1;
     else if (order.delivery_message_status === status) plan.alreadySet += 1;
+    else if (target.type === 'so' && plan.targets.some((t) => t.target.type === 'so' && t.target.id === target.id)) continue;
     else plan.targets.push({ order, target });
   }
   return plan;

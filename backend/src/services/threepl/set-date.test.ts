@@ -38,7 +38,7 @@ describe("3PL sets a delivery date", () => {
     const db = fakeDb([job()]);
     const out = await setDeliveryDate(env, db, who, { key: "do-1", date: "2026-12-24" });
     expect(out).toEqual({ ok: true, soDocNo: "SO-1", plannedDate: "2026-12-24" });
-    expect(calls).toEqual([{ env, companyId: 1, soDocNo: "SO-1", date: "2026-12-24", actorLabel: "Lim (NE Transport, 3PL)" }]);
+    expect(calls).toEqual([{ env, companyId: 1, target: { type: "so", id: "SO-1" }, date: "2026-12-24", actorLabel: "Lim (NE Transport, 3PL)" }]);
     expect(db.sent.some((t) => t.includes("INSERT INTO scm.threepl_events"))).toBe(true);
   });
 

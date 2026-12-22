@@ -99,17 +99,14 @@ export function groupByConfirmedDate(
   orders: ConfirmedDateRow[],
   selectedDocNos: string[],
 ): { groups: ConfirmedDateGroup[]; undated: string[] } {
-  const byDoc = new Map<string, ConfirmedDateRow>();
-  for (const o of orders) if (o.row_type === 'so') byDoc.set(o.so_doc_no, o);
+  const byDoc = new Map<string, ConfirmedDateRow[]>();
+  for (const o of orders) if (o.row_type === 'so') byDoc.set(o.so_doc_no, [...(byDoc.get(o.so_doc_no) ?? []), o]);
   const byDate = new Map<string, string[]>();
   const undated: string[] = [];
   for (const docNo of selectedDocNos) {
-    const row = byDoc.get(docNo);
-    const date = row ? confirmedDateOf(row) : null;
-    if (!date) { undated.push(docNo); continue; }
-    const arr = byDate.get(date) ?? [];
-    arr.push(docNo);
-    byDate.set(date, arr);
+    const dates = new Set((byDoc.get(docNo) ?? []).map(confirmedDateOf).filter((d): d is string => !!d));
+    if (dates.size === 0) undated.push(docNo);
+    for (const date of dates) byDate.set(date, [...(byDate.get(date) ?? []), docNo]);
   }
   const groups = [...byDate.entries()]
     .map(([date, docNos]) => ({ date, docNos }))

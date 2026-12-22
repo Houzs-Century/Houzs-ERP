@@ -78,7 +78,7 @@ const DDL = `
   CREATE TABLE scm.mfg_products (code text, category text, branding text, company_id bigint);
   CREATE TABLE scm.delivery_orders (
     id text PRIMARY KEY, do_number text, so_doc_no text, company_id bigint, status text NOT NULL, driver_id text, driver_name text,
-    vehicle text, delivery_state text, customer_delivery_date date, do_date date, delivered_at timestamptz, pod_r2_key text,
+    vehicle text, delivery_state text, customer_delivery_date date, amended_delivery_date date, do_date date, delivered_at timestamptz, pod_r2_key text,
     pod_lat double precision, time_range text, time_confirmed boolean, arrival_at timestamptz, departure_at timestamptz,
     shipout_date date, customer_delivered_date date, eta_arriving_port date, delivery_substatus text,
     arrives_em_warehouse_date date, em_delivery_status text, consignment_no text, vessel_voyage text, etd_port_klang date,
@@ -154,6 +154,7 @@ function richTables(): Record<string, Row[]> {
   // SO-OPEN-1: one bedframe delivered on a DO, one of those returned; a DRAFT DO that must not count.
   t.delivery_orders = [...t.delivery_orders!,
     { id: 'd-open1', do_number: 'DO-d-open1', so_doc_no: 'SO-OPEN-1', status: 'DELIVERED', driver_id: null, delivered_at: '2026-11-09T05:00:00+00:00', company_id: 1, created_at: '2026-02-01T00:00:00.000Z', pod_lat: 3.1415, time_confirmed: true },
+    { id: 'd-open1-second', do_number: 'DO-d-open1-2', so_doc_no: 'SO-OPEN-1', status: 'CONFIRMED', driver_id: null, delivered_at: null, amended_delivery_date: '2026-11-20', company_id: 1, created_at: '2026-02-05T00:00:00.000Z' },
     { id: 'd-open1-draft', do_number: 'DO-draft', so_doc_no: 'SO-OPEN-1', status: 'DRAFT', driver_id: null, delivered_at: null, company_id: 1, created_at: '2026-03-01T00:00:00.000Z' },
   ];
   t.delivery_order_items = [
@@ -222,7 +223,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
         pages = r.band?.page_count ?? 0;
       }
     }
-    const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${o.so_doc_no}`, instants(o)]));
+    const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${o.row_key ?? o.so_doc_no}`, instants(o)]));
     expect(byKey(union)).toEqual(byKey(old.office_all!.orders));
     // The SQL statements ran: no request fell back to PostgREST.
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
@@ -242,6 +243,8 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     // The rich data really reached the rows (a parity of empties would prove nothing).
     const open1 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-1')!;
     expect(open1).toMatchObject({ so_note: 'Call the guard house first', delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
+    const open1Rows = (await board('', 'sql', 'office', tables)).orders.filter((o) => o.so_doc_no === 'SO-OPEN-1');
+    expect(open1Rows.map((o) => [o.row_key, o.amended_delivery_date])).toEqual([['SO-OPEN-1', open1.amended_delivery_date], ['SO-OPEN-1#d-open1-second', '2026-11-20'], ['SO-OPEN-1#d-open1-draft', open1.amended_delivery_date], ['SO-OPEN-1#BALANCE', open1.amended_delivery_date]]);
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
   });
@@ -289,7 +292,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     await runBoard(deliveryPlanningBoardHandler, 'office', '', 'shadow', richTables(), ctx);
     await Promise.all(pending);
     const [run] = await client<Array<{ differing: number; diffs: Array<{ doc_no: string; fields: string[] }> }>>`SELECT differing, diffs FROM scm.delivery_board_shadow_runs ORDER BY id DESC LIMIT 1`;
-    expect(run).toMatchObject({ differing: 1, diffs: [{ doc_no: 'SO-OPEN-1', fields: ['phone'] }] });
+    expect(run).toMatchObject({ differing: 4, diffs: ['SO-OPEN-1', 'SO-OPEN-1#d-open1-second', 'SO-OPEN-1#d-open1-draft', 'SO-OPEN-1#BALANCE'].map((doc_no) => ({ doc_no, fields: ['phone'] })) });
     expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
   });
   /* The five band reads the desktop board fires on every reload, on a production-size
@@ -299,11 +302,11 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
      changes one field of the board fails here instead of reaching the board. */
   const BAND_BYTES = 5_700_000;
   const BAND_BODY: Record<number, string> = {
-    1: 'adf04387a8c20efeddcc882f1e063ed02ee5de3929da98e3cae73897e2d61a57', // HC-0295: Pending Schedule stamp only on a contacted SO
-    2: '37645cc27bc939d83319ec497987d9e457d053fb5f5f94ebb3d78b50786624b2', // HC-0295: Pending Schedule stamp only on a contacted SO
-    3: '6dad6707c1ed67bdb27b3ea406f2b4b286de8504f109ac20fd8f59abbe4b1568', // HC-0295: Pending Schedule stamp only on a contacted SO
-    4: '2c1aae78e91e588e2d27d1ec49f46fec1a8d3313c81bd417d82992c73ccd1d5b', // HC-0295: Pending Schedule stamp only on a contacted SO
-    5: 'fda0d53c08cbd2f5856dd3164060977e9c73f464325463d81cd2543eb25dbdc5', // HC-0295: Pending Schedule stamp only on a contacted SO
+    1: 'b290a71317fbba9cc60d7c5e90792c7d0fb4ee8d22519da663d351578642316e', // owner 2026-12-22: one row per delivery order, plus Balance
+    2: 'b2431b8948bb7c8de94ae09dc1e975f228de543579203d5bccb2fb353cf152e4', // owner 2026-12-22: one row per delivery order, plus Balance
+    3: 'bf075e87397d6f6f4a797e5e360d403cbb8e3582668ff86afffb1c7914d8e137', // owner 2026-12-22: one row per delivery order, plus Balance
+    4: '63f182c1cf3f5eb202492031d32ade05b66dece93e13a465b8127ea7c90aa0c4', // owner 2026-12-22: one row per delivery order, plus Balance
+    5: 'caab68a666a2ffbf0fe1628a2b06b6e94e621c75a0a45eff90bba0fe7963fc91', // owner 2026-12-22: one row per delivery order, plus Balance
   };
 
   test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
@@ -362,7 +365,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(r.status).toBe(200);
     expect(warnings).toEqual([]);
     const byRegion = (r.body as Body).counts_by_region!;
-    expect(byRegion.ALL).toEqual({ ALL: 3761, PENDING_DELIVERY: 379, PENDING_SCHEDULE: 815, OVERDUE: 178, DELIVERED: 2389 }); // #6649: a Service Case leg is never Overdue; #6655: confirmed fairs only, from the week before
+    expect(byRegion.ALL).toEqual({ ALL: 4062, PENDING_DELIVERY: 437, PENDING_SCHEDULE: 936, OVERDUE: 217, DELIVERED: 2472 }); // #6649: a Service Case leg is never Overdue; #6655: confirmed fairs only, from the week before; 301 more rows from one row per delivery order (owner 2026-12-22)
     for (const region of Object.keys(byRegion)) {
       const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
       expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);

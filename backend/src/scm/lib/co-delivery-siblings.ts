@@ -100,6 +100,7 @@ export function expandWithSiblings(
 export async function findDeliverySiblings(
   c: SiblingCtx,
   selectedDocNos: string[],
+  doDates: ReadonlyMap<string, string>,
 ): Promise<FindDeliverySiblingsResult> {
   const selected = [...new Set(selectedDocNos)];
   if (selected.length === 0) return { siblings: [] };
@@ -121,7 +122,7 @@ export async function findDeliverySiblings(
     if (!phone) continue;
     if (r.company_id == null) continue;
     const companyId = Number(r.company_id);
-    const eff = effectiveSoDelivery(r as SoDeliveryDateRow);
+    const eff = doDates.get(String(r.doc_no)) ?? effectiveSoDelivery(r as SoDeliveryDateRow);
     if (!eff) continue;
     targets.add(groupKey(phone, companyId, eff));
     companyIds.add(companyId);

@@ -134,14 +134,13 @@ export async function syncTripCrewToDos(sb: Sb, tripId: string, exceptDoId: stri
   return live.length;
 }
 
-/** An order's date moved while it rides a run of ANOTHER day: the run it should
+/** A delivery order's date moved while it rides a run of ANOTHER day: the run it should
  *  now ride is the same lorry on the new day, so the schedule re-places it there
  *  (the old stop is swept by scheduleOntoTrip). The crew comes along only when
  *  that lorry has no run on the new day yet — an existing run keeps its crew.
  *  null when the order is on no run, or already on one of the new day. */
-export async function staleRunOfSo(sb: Sb, companyId: number | null, soDocNo: string, newDate: string): Promise<{ lorryId: string; driverId?: string | null; helper1Id?: string | null; helper2Id?: string | null } | null> {
-  const doId = await latestLiveDoIdForSo(sb, companyId, soDocNo);
-  const tripId = doId ? await tripOfDo(sb, doId) : null;
+export async function staleRunOfDo(sb: Sb, doId: string, newDate: string): Promise<{ lorryId: string; driverId?: string | null; helper1Id?: string | null; helper2Id?: string | null } | null> {
+  const tripId = await tripOfDo(sb, doId);
   if (!tripId) return null;
   const { data: trip, error } = await sb.from('trips').select('trip_date, lorry_id, driver_id, helper_1_id, helper_2_id').eq('id', tripId).maybeSingle();
   if (error) throw new Error(error.message);
@@ -180,7 +179,11 @@ export async function applyScheduleCrew(sb: Sb, tripId: string, p: SeatPatch, as
  *  other seats, and carried to its run. null when the order has no live DO. */
 export async function assignSoCrew(sb: Sb, companyId: number, soDocNo: string, p: SeatPatch, assignedBy: string | null): Promise<{ doId: string; tripId: string | null } | null> {
   const doId = await latestLiveDoIdForSo(sb, companyId, soDocNo);
-  if (!doId) return null;
+  return doId ? assignDoCrew(sb, companyId, doId, p, assignedBy) : null;
+}
+
+/** assignSoCrew for one delivery order: a split order's row names its own (owner 2026-12-22). */
+export async function assignDoCrew(sb: Sb, companyId: number, doId: string, p: SeatPatch, assignedBy: string | null): Promise<{ doId: string; tripId: string | null }> {
   const { data: before, error } = await sb.from('delivery_order_crew')
     .select('driver_1_id, driver_2_id, helper_1_id, helper_2_id, lorry_id').eq('do_id', doId).maybeSingle();
   if (error) throw new Error(error.message);
