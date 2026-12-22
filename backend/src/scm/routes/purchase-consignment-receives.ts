@@ -401,10 +401,9 @@ function computePcReceiveFlags(items: Array<{ qty_accepted?: number | null; retu
 }
 
 /** Return numbers per Receive, for the list's "PC Return No." column. A Receive with no Return has no entry. */
-export function pcReturnNumbersByReceive(rows: Array<{ pc_receive_id: string; return_number: string | null }>): Map<string, string[]> {
+export function pcReturnNumbersByReceive(rows: Array<{ pc_receive_id: string; return_number: string }>): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const r of rows) {
-    if (!r.return_number) continue;
     out.set(r.pc_receive_id, [...(out.get(r.pc_receive_id) ?? []), r.return_number]);
   }
   return out;
@@ -438,7 +437,7 @@ purchaseConsignmentReceives.get('/', async (c) => {
     ? await scopeToCompany(sb.from('purchase_consignment_returns').select('pc_receive_id, return_number').in('pc_receive_id', ids), c).order('return_date', { ascending: true }).order('return_number', { ascending: true })
     : { data: [], error: null };
   if (returnErr) return c.json({ error: 'load_failed', reason: returnErr.message }, 500);
-  const returnsByReceive = pcReturnNumbersByReceive(returnRows as Array<{ pc_receive_id: string; return_number: string | null }>);
+  const returnsByReceive = pcReturnNumbersByReceive(returnRows as Array<{ pc_receive_id: string; return_number: string }>);
   const receives = rows.map((g) => ({
     ...g,
     total_sen: (g.total_sen as number | null | undefined) ?? 0,

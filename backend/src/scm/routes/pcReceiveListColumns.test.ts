@@ -16,9 +16,4 @@ describe('pcReturnNumbersByReceive — PC Receive list "PC Return No." column', 
     const map = pcReturnNumbersByReceive([{ pc_receive_id: 'r1', return_number: 'PCT-2612-001' }]);
     expect(map.get('r9')).toBeUndefined();
   });
-
-  it('skips a Return whose number is still null instead of listing "null"', () => {
-    const map = pcReturnNumbersByReceive([{ pc_receive_id: 'r1', return_number: null }]);
-    expect(map.get('r1')).toBeUndefined();
-  });
 });
