@@ -90,7 +90,7 @@ const LADDER: Array<[from: string, label: string, writes: string]> = [
   ["DISPATCHED", "Confirm Departure", "IN_TRANSIT"],
   ["IN_TRANSIT", "Confirm Delivered", "DELIVERED"],
 ];
-/* eslint-enable no-restricted-syntax */
+/* eslint-enable houzs/no-restricted-syntax */
 
 describe("the scan offers the next step, and only the next step", () => {
   it.each(LADDER)("%s offers %s and writes %s", (from, label, writes) => {

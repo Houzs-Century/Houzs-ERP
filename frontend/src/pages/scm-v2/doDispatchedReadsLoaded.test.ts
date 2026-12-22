@@ -47,7 +47,7 @@ describe("the stored value is untouched", () => {
       "CANCELLED", "DELIVERED", "DISPATCHED", "DRAFT",
       "INVOICED", "IN_TRANSIT", "LOADED", "SIGNED",
     ]);
-    /* eslint-enable no-restricted-syntax */
+    /* eslint-enable houzs/no-restricted-syntax */
   });
 });
 

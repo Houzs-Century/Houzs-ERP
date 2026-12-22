@@ -13,7 +13,12 @@ const POS_2990_COPIES = JSON.parse(
 
 export default {
   ...sharedConfig,
-  plugins: ['typescript', 'react'],
+  plugins: ['typescript'],
+  // PR #6753: Oxlint's built-in rules-of-hooks misses hooks in optional calls and nested callbacks.
+  jsPlugins: [
+    ...sharedConfig.jsPlugins,
+    { name: 'react-hooks-js', specifier: import.meta.resolve('eslint-plugin-react-hooks') },
+  ],
   ignorePatterns: [
     'node_modules/**',
     'dist/**',
@@ -44,7 +49,7 @@ export default {
         // which is the right shape for style debt and the wrong one for a rule
         // whose every violation is a page that crashes. A new violation must fail
         // the build on its first appearance, in any file, ceiling or not.
-        'react/rules-of-hooks': 'error',
+        'react-hooks-js/rules-of-hooks': 'error',
       },
     },
     {

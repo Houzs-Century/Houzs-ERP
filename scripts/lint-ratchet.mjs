@@ -35,7 +35,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import { ratchetRule } from './lib/oxlint-rule-names.mjs';
+import { disableName, ratchetRule } from './lib/oxlint-rule-names.mjs';
 
 const cwd = process.cwd();
 const update = process.argv.includes('--update');
@@ -134,7 +134,7 @@ if (update) {
     printRuleTable();
     console.error(`\n[lint] ${appName}: REFUSING to write — ${raises.length} ceiling(s) would go UP.\n`);
     for (const r of raises) {
-      console.error(`  ${r.file}\n    ${r.rule}: ceiling ${r.ceiling}, now ${r.n}`);
+      console.error(`  ${r.file}\n    ${disableName(r.rule)}: ceiling ${r.ceiling}, now ${r.n}`);
       for (const line of (linesByFileRule[`${r.file}\0${r.rule}`] ?? []).slice(0, 10)) {
         console.error(`      ${line}`);
       }
@@ -231,7 +231,7 @@ if (over.length) {
   console.error(`\n[lint] ${appName}: RATCHET BROKEN — ${over.length} file/rule pair(s) above ceiling.\n`);
   for (const o of over) {
     console.error(
-      `  ${o.file}\n    ${o.rule}: ${o.n} (ceiling ${o.ceiling})` +
+      `  ${o.file}\n    ${disableName(o.rule)}: ${o.n} (ceiling ${o.ceiling})` +
         (o.ceiling === 0 ? '  <- no ceiling: this rule is clean here, keep it that way' : ''),
     );
     for (const line of (linesByFileRule[`${o.file}\0${o.rule}`] ?? []).slice(0, 10)) {

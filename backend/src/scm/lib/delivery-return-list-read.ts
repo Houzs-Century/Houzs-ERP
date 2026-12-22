@@ -15,7 +15,7 @@ export const DR_FINANCE_KEYS = [
   'mattress_sofa_cost_sen', 'bedframe_cost_sen', 'accessories_cost_sen', 'others_cost_sen',
   'total_cost_sen', 'total_margin_sen', 'margin_pct_basis',
 ] as const;
-/* eslint-enable no-restricted-syntax */
+/* eslint-enable houzs/no-restricted-syntax */
 
 export const DR_HEADER_COLS =
   'id, return_number, do_doc_no, delivery_order_id, sales_invoice_id, ' +
