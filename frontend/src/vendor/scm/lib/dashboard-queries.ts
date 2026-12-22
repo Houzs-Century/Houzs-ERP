@@ -29,7 +29,8 @@ export type CompareTotals = {
 };
 export type CompareGroup = CompareTotals & { key: string; label: string };
 export type DashboardCompare = { groups: CompareGroup[]; totals: CompareTotals };
-export type DashboardCashFlow = { inSen: number; outSen: number; netSen: number; openingSen: number; closingSen: number; tree: LaidNode[] };
+export type DashboardChartCashFlow = { inSen: number; outSen: number; netSen: number; openingSen: number; closingSen: number };
+export type DashboardCashFlow = DashboardChartCashFlow & { tree: LaidNode[] };
 export type BalanceSummary = {
   assetsSen: number; liabilitiesSen: number; equitySen: number; earningsSen: number;
   currentAssetsSen: number; currentLiabilitiesSen: number; inventorySen: number;
@@ -78,6 +79,22 @@ export const dashboardPath = (p: DashboardParams): string => {
 export const useFinanceDashboard = (p: DashboardParams) => useQuery({
   queryKey: ['finance-dashboard', p.granularity, p.periods ?? null, p.from ?? null, p.to ?? null],
   queryFn: () => authedFetch<DashboardPayload>(dashboardPath(p)),
+  staleTime: 30_000,
+  retry: retryUnlessClientError,
+});
+
+export type ChartSeries = 'pnl' | 'cash';
+export type DashboardChartPeriod = { key: string; actual: DashboardFigures | null; cashFlow: DashboardChartCashFlow | null };
+export type DashboardChartPayload = { today: string; periods: DashboardChartPeriod[]; cached?: boolean };
+export type DashboardChartParams = { series: ChartSeries; from: string; to: string };
+
+export const dashboardChartPath = (p: DashboardChartParams): string =>
+  `/accounting/dashboard/chart?${new URLSearchParams(p).toString()}`;
+
+/** The report charts' months: one series of the dashboard's actuals, YYYY-MM to YYYY-MM. */
+export const useDashboardChart = (p: DashboardChartParams) => useQuery({
+  queryKey: ['finance-dashboard', 'chart', p.series, p.from, p.to],
+  queryFn: () => authedFetch<DashboardChartPayload>(dashboardChartPath(p)),
   staleTime: 30_000,
   retry: retryUnlessClientError,
 });

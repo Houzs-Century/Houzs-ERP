@@ -75,7 +75,7 @@ import {
   type ChartBarSeries, type ChartMonth,
 } from './reports/ReportBarChart';
 import type { ChartWindow } from './reports/chartWindow';
-import type { DashboardPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import type { DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
 import st from './reports/Statement.module.css';
 import s from './ReceiptsPayments.module.css';
 
@@ -492,7 +492,7 @@ const CASH_SERIES: ChartBarSeries[] = [
 ];
 
 /** A month of the Cash flow chart — the builder's figures as they are. */
-export function cashChartMonth(p: DashboardPeriod): Omit<ChartMonth, 'month'> | null {
+export function cashChartMonth(p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null {
   const c = p.cashFlow;
   if (!c) return null;
   const deficit = c.netSen < 0;
@@ -507,7 +507,7 @@ export function cashChartMonth(p: DashboardPeriod): Omit<ChartMonth, 'month'> | 
 }
 
 function CashFlowChart({ win }: { win: ChartWindow }) {
-  const periods = useChartPeriods(win);
+  const periods = useChartPeriods(win, 'cash');
   return (
     <ReportBarChart
       title="Money in and out"
