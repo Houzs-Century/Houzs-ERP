@@ -4,7 +4,7 @@ A salesperson's request for new products or repacks: a HEADER (new product or re
 
 ## Statuses and flow
 
-`REQUESTED -> APPROVED -> PCO_ISSUED | PO_ISSUED -> CLOSED`, plus `REJECTED` (goes back to `REQUESTED` when the requester fixes and resends it) and `WITHDRAWN`. `WITHDRAWN` and `CLOSED` are terminal. Approval is for the whole request, never per line. A request carries one order, of either kind. The pure state machine is `backend/src/scm/shared/product-request.ts`.
+`REQUESTED -> APPROVED -> PCO_ISSUED | PO_ISSUED -> CLOSED`, plus `REJECTED` (goes back to `REQUESTED` when the requester fixes and resends it) and `WITHDRAWN`. `WITHDRAWN` and `CLOSED` are terminal. Cancelling the PC Order or the PO raised from a request sends the request back to `APPROVED` with its `pco_id` / `po_id` cleared (`lib/product-request-link.ts`). Approval is for the whole request, never per line. A request carries one order, of either kind. The pure state machine is `backend/src/scm/shared/product-request.ts`.
 
 | Method | Path | Who | Effect |
 |---|---|---|---|
