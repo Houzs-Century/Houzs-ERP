@@ -66,9 +66,10 @@ export async function reopenStockTransferHandler(c: Ctx) {
     .gt('qty_remaining', 0);
   if (lotErr) return c.json({ error: 'stock_check_failed', reason: lotErr.message }, 500);
   const shortages = reopenShortages(lines, lots as unknown as OpenLot[]);
-  const { data: wh } = await db.from('warehouses', companyIdScope(co.companyId)).select('name, code').eq('id', head.from_warehouse_id).maybeSingle();
+  const { data: wh, error: whErr } = await db.from('warehouses', companyIdScope(co.companyId)).select('name, code').eq('id', head.from_warehouse_id).maybeSingle();
+  if (whErr) return c.json({ error: 'load_failed', reason: whErr.message }, 500);
   const whRow = wh as { name: string | null; code: string | null } | null;
-  const whName = whRow?.name ?? whRow?.code ?? 'The sending warehouse';
+  const whName = whRow?.code ?? whRow?.name ?? 'The sending warehouse';
   if (shortages.length) {
     return c.json({ error: 'insufficient_stock', warehouse: whName, message: reopenShortageMessage(whName, shortages), shortages }, 409);
   }

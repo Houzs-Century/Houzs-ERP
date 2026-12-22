@@ -3,6 +3,7 @@ import { fmtQty } from '@2990s/shared';
 import { usePrompt } from '../../vendor/scm/components/PromptDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
+import { warehouseLabel } from '../../vendor/scm/lib/warehouse-label';
 import {
   useReopenStockTransfer, transferReopenRefusal,
   type StockTransferDetail, type TransferReopenShortage,
@@ -25,7 +26,7 @@ function Rows({ title, rows, style }: { title: string; rows: Array<{ key: string
       {shown.map((r) => (
         <span key={r.key} style={row}><span>{r.label}</span><span>{r.value}</span></span>
       ))}
-      {rows.length > shown.length && <span style={{ ...row, ...muted }}>{rows.length - shown.length} more lines</span>}
+      {rows.length > shown.length && <span style={{ ...row, ...muted }}>{rows.length - shown.length} more {rows.length - shown.length === 1 ? 'line' : 'lines'}</span>}
     </span>
   );
 }
@@ -57,8 +58,8 @@ export function useReopenTransferFlow(detail: StockTransferDetail | undefined, o
   const start = async () => {
     if (!detail) return;
     const t = detail.transfer;
-    const from = t.from_warehouse?.name ?? t.from_warehouse?.code ?? 'the sending warehouse';
-    const to = t.to_warehouse?.name ?? t.to_warehouse?.code ?? 'the receiving warehouse';
+    const from = warehouseLabel(t.from_warehouse) ?? 'the sending warehouse';
+    const to = warehouseLabel(t.to_warehouse) ?? 'the receiving warehouse';
     const reason = await prompt({
       title: `Reopen ${t.transfer_no}?`,
       body: (

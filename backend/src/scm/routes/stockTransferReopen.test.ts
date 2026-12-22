@@ -82,7 +82,7 @@ describe('stock transfer reopen', () => {
     const res = await reopen();
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
-      error: 'insufficient_stock', warehouse: 'KL WAREHOUSE',
+      error: 'insufficient_stock', warehouse: 'KL',
       shortages: [{ itemCode: 'SKU-1', requested: 4, available: 1 }],
     });
     expect(head()).toMatchObject({ status: 'CANCELLED', acknowledged_at: '2026-12-17T00:30:00Z' });
