@@ -1031,7 +1031,7 @@ const moveStopSchema = z.object({
   position: z.number().int().min(1).max(999),
 });
 
-// eslint-disable-next-line no-restricted-syntax -- a different partition: arrived, dead, or on the road; none of these may change lorry
+// eslint-disable-next-line houzs/no-restricted-syntax -- a different partition: arrived, dead, or on the road; none of these may change lorry
 const DO_STAYS_ON_ITS_LORRY = new Set<string>([...DO_ARRIVED_STATES, 'CANCELLED', 'IN_TRANSIT']);
 
 /** Last Mile "Change lorry" and Re-plan "Move to another lorry": the order's delivery stop leaves its run for

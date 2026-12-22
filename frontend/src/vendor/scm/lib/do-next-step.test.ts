@@ -106,7 +106,7 @@ describe('the two questions are never both silent', () => {
   });
 
   it('covers the whole scm.do_status enum', () => {
-    // eslint-disable-next-line no-restricted-syntax -- assertion target: the enum this suite is the referee for, deliberately spelled out so a drift fails here.
+    // eslint-disable-next-line houzs/no-restricted-syntax -- assertion target: the enum this suite is the referee for, deliberately spelled out so a drift fails here.
     const ENUM_LABELS = ['CANCELLED', 'DELIVERED', 'DISPATCHED', 'DRAFT', 'INVOICED', 'IN_TRANSIT', 'LOADED', 'SIGNED'];
     expect([...DO_STATUSES].sort()).toEqual(ENUM_LABELS.sort());
   });

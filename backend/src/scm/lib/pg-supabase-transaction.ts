@@ -419,7 +419,7 @@ export const pgTransactionSupabase = (sql: Sql) => ({
             // value once with OID 3802 — the exact fix commandParameter() above
             // already applies to every other jsonb column on this shim.
             sql.json((args.p_rows ?? []) as never),
-            // eslint-disable-next-line no-restricted-syntax -- sql.json's parameter is JSONValue and p_expect_state arrives as unknown off the rpc args bag; this is the same cast the p_rows line above already needs, for the same reason.
+            // eslint-disable-next-line houzs/no-restricted-syntax -- sql.json's parameter is JSONValue and p_expect_state arrives as unknown off the rpc args bag; this is the same cast the p_rows line above already needs, for the same reason.
             args.p_expect_state == null ? null : sql.json(args.p_expect_state as never),
           ] as never[],
         );
