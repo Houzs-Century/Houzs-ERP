@@ -23,9 +23,9 @@ describe("what may be sent again", () => {
     expect(whyNoRetry(view({ payload: { ...single, undoOf: "mcpx_0" } }), NOW)).toMatch(/was an Undo/);
   });
 
-  it("a bulk change: partly done yes, all done no, running no, stopped within a day says Continue", () => {
+  it("a bulk change: partly done yes, ran on every row no, running no, stopped within a day says Continue", () => {
     expect(whyNoRetry(view({ outcome: "done", payload: bulk, rows: [ran(1, true), ran(2, false), ran(3, true)] }), NOW)).toBe("");
-    expect(whyNoRetry(view({ outcome: "done", payload: bulk, rows: [1, 2, 3].map((n) => ran(n, true)) }), NOW)).toMatch(/Every row/);
+    expect(whyNoRetry(view({ outcome: "done", payload: bulk, rows: [1, 2, 3].map((n) => ran(n, true)) }), NOW)).toMatch(/ran on every row/);
     expect(whyNoRetry(view({ outcome: "approved", payload: bulk, usedAt: "2026-12-22T09:59:00Z" }), NOW)).toMatch(/still be running/);
     expect(whyNoRetry(view({ outcome: "approved", payload: bulk }), NOW)).toMatch(/press Continue/);
   });

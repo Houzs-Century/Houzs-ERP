@@ -16,7 +16,7 @@ const item = (over: Partial<ApprovalItem>): ApprovalItem => ({
   id: "mcpx_1",
   state: "waiting",
   title: "Edit ZZTEST-SO-1",
-  module: "sales",
+  module: "sales-orders",
   tier: "high",
   company: "HOUZS",
   pairs: [{ field: "remark", before: "ZZTEST old", after: "ZZTEST new" }],
@@ -57,7 +57,7 @@ describe("Approvals page (desktop)", () => {
     expect(await screen.findByText("ZZTEST old")).toBeTruthy();
     expect(screen.getByText("ZZTEST new")).toBeTruthy();
     expect(screen.getByText("High-risk")).toBeTruthy();
-    expect(screen.getByText("sales")).toBeTruthy();
+    expect(screen.getByText("Sales orders")).toBeTruthy();
     expect(screen.getByText(/Expires \d{4}\/\d\d\/\d\d \d\d:\d\d, in 1 h 30 min/)).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Waiting (1)" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Reject" }));
@@ -70,7 +70,7 @@ describe("Approvals page (desktop)", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Done (1)" }));
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/list?state=done", expect.anything()));
     expect(await screen.findByText("Approved, the ERP refused it")).toBeTruthy();
-    expect(screen.getByText(/HTTP 409/)).toBeTruthy();
+    expect(screen.getByText(/The record had changed or is locked\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
@@ -155,7 +155,7 @@ describe("bulk Approve / Reject", () => {
   });
 
   it("module filter narrows what Approve all covers; a long list shows closed rows, 50 at a time", async () => {
-    LISTS.waiting = Array.from({ length: 60 }, (_, i) => item({ id: `mcpx_n${i}`, title: `Edit ZZTEST-${i}`, module: i < 2 ? "assr" : "sales" }));
+    LISTS.waiting = Array.from({ length: 60 }, (_, i) => item({ id: `mcpx_n${i}`, title: `Edit ZZTEST-${i}`, module: i < 2 ? "assr" : "sales-orders" }));
     render(wrap(<AiApprovals focus />));
     expect(await screen.findByText("Edit ZZTEST-49")).toBeTruthy();
     expect(screen.queryByText("Edit ZZTEST-50")).toBeNull();
@@ -187,14 +187,14 @@ describe("approving for someone who is away", () => {
   it("their waiting change is tagged with their name; a blocked one shows no values and only Reject", async () => {
     DELEGATED = [
       item({ id: "mcpx_d1", title: "Edit ZZTEST-SO-9", forOwner: { id: 41, name: "ZZTEST Boss" }, pairs: [{ field: "unit_cost", before: "hidden (no access)", after: "hidden (no access)" }] }),
-      item({ id: "mcpx_d2", title: "Approve ZZTEST case", forOwner: { id: 41, name: "ZZTEST Boss" }, pairs: [], blocked: "requirePermission(service_cases.approve)", valuesHidden: true }),
+      item({ id: "mcpx_d2", title: "Approve ZZTEST case", forOwner: { id: 41, name: "ZZTEST Boss" }, pairs: [], blocked: 'the permission "Approve service cost" (Service Cases)', valuesHidden: true }),
     ];
     api.post.mockResolvedValue({ ok: true, done: true, message: "Done for ZZTEST Boss." });
     render(wrap(<AiApprovals focus={false} />));
     expect(await screen.findByText("Waiting for people you approve for")).toBeTruthy();
     expect(screen.getAllByText("For ZZTEST Boss")).toHaveLength(2);
     expect(screen.getAllByText("hidden (no access)")).toHaveLength(2);
-    expect(screen.getByText(/the ERP requires requirePermission\(service_cases\.approve\)/)).toBeTruthy();
+    expect(screen.getByText(/it needs the permission "Approve service cost" \(Service Cases\)/)).toBeTruthy();
     const approves = screen.getAllByRole("button", { name: "Approve" });
     expect(approves).toHaveLength(2);
     fireEvent.click(approves[1]);
@@ -270,7 +270,7 @@ describe("a large bulk change", () => {
   });
 
   it("Excel: one line per changed field with its row, record and result", () => {
-    expect(bulkSheetRows(bulkItem({}))[1]).toEqual([1, "SO-1", "remark", "a", "b"]);
+    expect(bulkSheetRows(bulkItem({}))[1]).toEqual([1, "SO-1", "Remark", "a", "b"]);
     const ran = bulkSheetRows(bulkItem({ bulk: { total: 3, done: 1, failed: 1, uncertain: 0, left: 1, rows: [{ row: 1, ok: true, text: "" }, { row: 2, ok: false, text: "Refused" }] } }));
     expect(ran.map((r) => r[5])).toEqual(["Result", "Done", "Refused", "Not run"]);
   });

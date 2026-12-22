@@ -6,6 +6,7 @@ import { Button } from "../components/Button";
 import { cn } from "../lib/utils";
 import { BriefEmails } from "./AiConnectorBrief";
 import { AiApprovals } from "./AiConnectorApprovals";
+import { plainText, toolText } from "./aiApprovalWords";
 import { AiConnectorWeeklyReport } from "./AiConnectorAlerts";
 import { moduleRows, ModuleSwitches, SwitchPlan, type Plan, type Preset, type SwitchSet } from "./AiConnectorModules";
 import { AiConnectorSlot } from "./AiConnectorSlots";
@@ -514,9 +515,9 @@ function AdminActivity({ ov }: { ov: Overview }) {
                     <td className={TD}>
                       {k.name} <span className="text-ink-muted">· {k.app}</span>
                     </td>
-                    <td className={cn(TD, "font-mono text-[12px]")}>
-                      {k.tool}
-                      {k.target ? ` ${k.target}` : ""}
+                    <td className={TD}>
+                      {toolText(k.tool)}
+                      {k.target ? `: ${plainText(k.target)}` : ""}
                     </td>
                     <td className={cn(TD, k.ok ? "text-synced" : "text-err")}>{k.ok ? "OK" : k.note || `Refused (${k.status})`}</td>
                   </tr>
@@ -545,7 +546,7 @@ function AdminActivity({ ov }: { ov: Overview }) {
                 {(ov.noGuide ?? []).map((q) => (
                   <tr key={`${q.tool}:${q.question}`} className="border-t border-border">
                     <td className={TD}>{q.question}</td>
-                    <td className={cn(TD, "font-mono text-[12px]")}>{q.tool}</td>
+                    <td className={TD}>{toolText(q.tool)}</td>
                     <td className={TD}>{q.times}</td>
                     <td className={cn(TD, "whitespace-nowrap text-ink-secondary")}>{when(q.lastAt)}</td>
                   </tr>

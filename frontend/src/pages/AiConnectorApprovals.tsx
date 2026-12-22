@@ -9,6 +9,7 @@ import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { downloadBulkExcel } from "./aiApprovalExcel";
 import type { ApprovalAttach } from "./aiApprovalPdf";
 import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
+import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
 
 /** One high-risk AI change on the person's approval list (GET /api/mcp-admin/me/approvals/list). */
@@ -145,14 +146,14 @@ export function summaryLine(it: ApprovalItem): string {
     const parts = [`${b.done} of ${b.total} rows done`, b.failed && `${b.failed} refused`, b.uncertain && `${b.uncertain} to check in the ERP`, b.left && `${b.left} not run`];
     return parts.filter(Boolean).join(", ");
   }
+  if (it.pairs.length === 0) return "";
   const p = it.pairs[0];
-  if (!p) return "";
   const more = it.pairs.length - 1;
-  return `${p.field}: ${p.before} \u2192 ${p.after}${more ? ` (+${more} more)` : ""}`;
+  return `${fieldText(p.field)}: ${valueText(p.field, p.before)} \u2192 ${valueText(p.field, p.after)}${more ? ` (+${more} more)` : ""}`;
 }
 
 /** The rows of a bulk change that did not go through, as lines. */
-export const rowProblems = (it: ApprovalItem): string[] => (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `Row ${r.row}: ${r.text}`);
+export const rowProblems = (it: ApprovalItem): string[] => (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `Row ${r.row}: ${plainText(r.text)}`);
 
 /** The filter chips with their counts. */
 export function ApprovalFilters({ value, counts, onChange }: { value: ApprovalFilter; counts: Record<ApprovalFilter, number>; onChange: (f: ApprovalFilter) => void }) {
@@ -182,7 +183,7 @@ export function ModuleFilter({ view, className }: { view: ApprovalListView; clas
       <option value="">All modules</option>
       {view.modules.map((m) => (
         <option key={m.module} value={m.module}>
-          {m.module} ({m.count})
+          {moduleText(m.module)} ({m.count})
         </option>
       ))}
     </select>
@@ -263,12 +264,12 @@ export function RunStatus({ run }: { run: AiApprovalRun }) {
   if (!outcome) return null;
   return (
     <div role={outcome.ok ? "status" : "alert"} className="space-y-1 border-b border-border px-4 py-3 sm:px-5">
-      <p className={cn("whitespace-pre-wrap break-words text-sm", outcome.ok ? "text-ink" : "text-err")}>{outcome.text}</p>
+      <p className={cn("whitespace-pre-wrap break-words text-sm", outcome.ok ? "text-ink" : "text-err")}>{plainText(outcome.text)}</p>
       {outcome.failed.length > 0 && (
         <ul className="max-h-48 space-y-1 overflow-y-auto text-xs text-ink-secondary">
           {outcome.failed.map((f, i) => (
             <li key={i} className="break-words">
-              <span className="font-medium text-ink">{f.title}</span>: {f.message}
+              <span className="font-medium text-ink">{plainText(f.title)}</span>: {plainText(f.message)}
             </li>
           ))}
         </ul>
@@ -293,9 +294,9 @@ function PairsTable({ it }: { it: ApprovalItem }) {
         <tbody>
           {pairs.map((p, i) => (
             <tr key={i} className="border-t border-border align-top">
-              <td className="break-words py-1 pr-2 text-ink-secondary">{p.field}</td>
-              <td className="whitespace-pre-wrap break-words py-1 pr-2 text-ink-muted">{p.before}</td>
-              <td className="whitespace-pre-wrap break-words py-1 font-medium text-ink">{p.after}</td>
+              <td className="break-words py-1 pr-2 text-ink-secondary">{fieldText(p.field)}</td>
+              <td className="whitespace-pre-wrap break-words py-1 pr-2 text-ink-muted">{valueText(p.field, p.before)}</td>
+              <td className="whitespace-pre-wrap break-words py-1 font-medium text-ink">{valueText(p.field, p.after)}</td>
             </tr>
           ))}
         </tbody>
@@ -317,12 +318,13 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
   const Chevron = open ? ChevronDown : ChevronRight;
   const problems = rowProblems(it);
   const line = summaryLine(it);
+  const notes = noteLines(it.lines, it.company);
   return (
     <>
       <div className="space-y-1.5">
         <button type="button" aria-expanded={open} onClick={() => setClicked(!open)} className="flex w-full items-start gap-1.5 text-left">
           <Chevron size={16} className="mt-0.5 shrink-0 text-ink-muted" aria-hidden="true" />
-          <span className="min-w-0 break-words text-sm font-semibold text-ink">{it.title}</span>
+          <span className="min-w-0 break-words text-sm font-semibold text-ink">{plainText(it.title)}</span>
         </button>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={st.tone} size="xs">
@@ -335,7 +337,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
           )}
           {it.module && (
             <Badge size="xs" caseless>
-              {it.module}
+              {moduleText(it.module)}
             </Badge>
           )}
           {it.forOwner && (
@@ -351,19 +353,18 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
         </div>
         {line && (!open || it.bulk) && <p className={cn("text-xs text-ink-secondary", !it.bulk && "truncate")}>{line}</p>}
       </div>
-      {it.blocked && <p className="text-xs text-ink-secondary">You can&apos;t approve this: the ERP requires {it.blocked}, which you don&apos;t hold. Its values are not shown to you. You can still reject it.</p>}
+      {it.blocked && <p className="text-xs text-ink-secondary">You can&apos;t approve this: it needs {it.blocked}, which you don&apos;t have. Its values are not shown to you. You can still reject it.</p>}
       {open && (
         <>
           {it.pairs.length > 0 && <PairsTable it={it} />}
           {problems.length > 0 && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-err">{problems.join("\n")}</pre>}
-          {it.lines.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{it.lines.join("\n")}</pre>}
+          {notes.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}
         </>
       )}
     </>
   );
 }
 
-/** Continue, Retry and the Excel download, where the change allows them. */
 function MoreActions({ it, run }: { it: ApprovalItem; run: AiApprovalRun }) {
   const own = !it.forOwner;
   return (
@@ -390,6 +391,7 @@ function MoreActions({ it, run }: { it: ApprovalItem; run: AiApprovalRun }) {
 /** One change on the person's list: its tick box, body, then what they can do with it. */
 export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
   const note = noteFor(run, it.id);
+  const result = resultText(it.result, it.state === "done");
   return (
     <div className="flex gap-3">
       {tick && <input type="checkbox" aria-label={`Select ${it.title}`} className="mt-1 shrink-0 self-start accent-accent" checked={tick.on} onChange={tick.toggle} />}
@@ -408,11 +410,11 @@ export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalIt
           <p className="text-xs text-ink-muted">
             Proposed {whenText(it.createdAt)}
             {it.decidedAt ? ` · decided ${whenText(it.decidedAt)}` : ""}
-            {it.result ? ` · ${it.result}` : ""}
+            {result ? ` · ${result}` : ""}
             {it.retriedAs ? " · sent again as a new change" : ""}
           </p>
         )}
-        {note && <p className={cn("whitespace-pre-wrap break-words text-xs font-medium", run.working ? "text-ink" : "text-err")}>{note}</p>}
+        {note && <p className={cn("whitespace-pre-wrap break-words text-xs font-medium", run.working ? "text-ink" : "text-err")}>{plainText(note)}</p>}
         <div className="flex flex-wrap gap-2 empty:hidden">
           {it.state === "waiting" && !it.blocked && (
             <Button disabled={run.busy} onClick={() => void run.decide(it, "approve")}>

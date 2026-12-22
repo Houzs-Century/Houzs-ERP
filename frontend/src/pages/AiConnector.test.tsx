@@ -113,7 +113,7 @@ describe("AI Connector: high-risk changes wait for the person's own Approve (own
     waiting = [item({ id: "mcpx_9", title: "PATCH /api/assr/42/items/5", pairs: [{ field: "qty", before: "2", after: "3" }] })];
     render(page("/ai-connector?approvals=1"));
     expect(await screen.findByText("High-risk AI changes waiting for you")).toBeTruthy();
-    expect(await screen.findByText("qty")).toBeTruthy();
+    expect(await screen.findByText("Quantity")).toBeTruthy();
     expect(screen.getByText("High-risk")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_9/approve"));
@@ -141,7 +141,7 @@ describe("AI Connector tabs (as in Hookka: Overview / Approvals / Activity / AI 
     await screen.findByText("Your connector address");
     expect(within(screen.getByRole("tablist", { name: "AI Connector sections" })).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Approvals", "Activity", "AI permissions", "Alerts"]);
     fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
-    expect(await screen.findByText(/propose_email/)).toBeTruthy();
+    expect(await screen.findByText(/Propose email/)).toBeTruthy();
   });
 
   it("staff never get the AI permissions tab, even from a link", async () => {

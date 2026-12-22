@@ -1345,7 +1345,6 @@ async function showMeTool(c: Context<HonoEnv>, args: Record<string, unknown>): P
   return { result: text(JSON.stringify(showMeText(hit, origin, true))), status: 200, note: "", target: `show_me ${hit.page} ${hit.label}`.slice(0, 200), image: { type: "image", data: b64, mimeType: "image/webp" }, annotated };
 }
 
-/** What a call's inner reads count as: a bulk proposal reads every record it prepares, so it counts one per 10 rows, as in the daily limit. */
 const extraReads = (tool: string, reads: number): number => (tool === BULK_TOOL ? Math.ceil(reads / BULK_ROWS_PER_ACTION) : reads);
 
 async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem | ResourceItem)[]; isError?: boolean }> {

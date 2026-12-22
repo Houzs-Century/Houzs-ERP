@@ -1,3 +1,4 @@
+import { fieldText, plainText, valueText } from "./aiApprovalWords";
 import type { ApprovalItem } from "./AiConnectorApprovals";
 
 const ROW = /^Row (\d+) (.*?): ([\s\S]*)$/;
@@ -12,7 +13,7 @@ export function bulkSheetRows(it: Pick<ApprovalItem, "pairs" | "bulk">): (string
       const m = ROW.exec(p.field);
       const no = m ? Number(m[1]) : 0;
       const r = results.get(no);
-      return [no || "", m?.[2] ?? "", m?.[3] ?? p.field, p.before, p.after, ...(withResult ? [r ? (r.ok ? "Done" : r.text) : "Not run"] : [])];
+      return [no || "", m?.[2] ?? "", fieldText(m?.[3] ?? p.field), valueText(p.field, p.before), valueText(p.field, p.after), ...(withResult ? [r ? (r.ok ? "Done" : plainText(r.text)) : "Not run"] : [])];
     }),
   ];
 }

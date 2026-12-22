@@ -10,7 +10,6 @@ const isPlain = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 export const BULK_TOOL = "propose_bulk_change";
-/** Rows prepared at the same time: each is a read of its record as the person. */
 const PREPARE_AT_ONCE = 5;
 /** Rows whose fields the chat summary spells out; the approval page lists every row. */
 export const SUMMARY_ROWS = 30;

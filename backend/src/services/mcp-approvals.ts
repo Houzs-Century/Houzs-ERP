@@ -210,7 +210,10 @@ export function approvalPairs(payload: Obj): ApprovalPair[] {
 /** One bulk change's rows as before -> after pairs, the field named by its row and record. */
 export function bulkPairs(payload: Obj): ApprovalPair[] {
   const rows = Array.isArray(payload.rows) ? payload.rows.map(obj) : [];
-  return rows.flatMap((r, i) => approvalPairs(r).map((p) => ({ ...p, field: `Row ${i + 1} ${s(r.path).split("/").filter(Boolean).pop() ?? ""}: ${p.field}` })));
+  return rows.flatMap((r, i) => {
+    const id = Object.values(matchRoute(s(r.method), s(r.path))?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "";
+    return approvalPairs(r).map((p) => ({ ...p, field: `Row ${i + 1} ${id}: ${p.field}` }));
+  });
 }
 
 /** A stored row as the page shows it; null when it never reached the approval list (normal tier, or not a route write). */

@@ -21,7 +21,7 @@ describe("What changed", () => {
     api.get.mockResolvedValue({ window: { since: "", hours: 24 }, modules: ["purchasing", "delivery"], items: [item] });
     render(wrap(<AiConnectorChanges />));
     expect(await screen.findByText("ZZTEST Buyer")).toBeTruthy();
-    expect(screen.getByText("Purchase order PO-ZZTEST-1 · UPDATE")).toBeTruthy();
+    expect(screen.getByText("Purchase order PO-ZZTEST-1 · update")).toBeTruthy();
     expect(screen.getByText("2026/12/17 11:04")).toBeTruthy();
     expect(api.get).toHaveBeenCalledWith("/api/audit-feed?hours=24&limit=100", expect.anything());
     fireEvent.change(screen.getByLabelText("Module"), { target: { value: "delivery" } });

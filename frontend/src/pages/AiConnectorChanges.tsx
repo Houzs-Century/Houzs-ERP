@@ -5,6 +5,7 @@ import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { api } from "../api/client";
 import { Badge } from "../components/Badge";
 import { cn } from "../lib/utils";
+import { fieldText, moduleText, plainText, valueText } from "./aiApprovalWords";
 
 /** One change in the whole-system feed (GET /api/audit-feed), as the server already filtered it for this person. */
 export type FeedItem = { id: string; at: string; who: string; author: "person" | "machine"; module: string; kind: string; doc: string; action: string; summary: string; fields: { field: string; from: string; to: string }[] };
@@ -70,19 +71,19 @@ export function AiConnectorChanges() {
                 <span className="text-ink-muted">{fmtDateTime(i.at)}</span>
                 <span className="font-medium text-ink">{i.who}</span>
                 <Badge size="xs" caseless>
-                  {i.module}
+                  {moduleText(i.module)}
                 </Badge>
                 <span className="text-ink-secondary">
                   {kindText(i.kind)}
-                  {i.doc ? ` ${i.doc}` : ""} · {i.action}
+                  {i.doc ? ` ${i.doc}` : ""} · {plainText(i.action.replace(/[_.]/g, " ").toLowerCase())}
                 </span>
               </div>
-              {i.summary && <p className="text-xs text-ink-secondary">{i.summary}</p>}
+              {i.summary && <p className="text-xs text-ink-secondary">{plainText(i.summary)}</p>}
               {i.fields.length > 0 && (
                 <ul className="space-y-0.5 text-xs">
                   {i.fields.map((f) => (
                     <li key={f.field} className="break-words">
-                      <span className="text-ink-secondary">{f.field}:</span> <span className="text-ink-muted">{f.from}</span> -&gt; <span className="text-ink">{f.to}</span>
+                      <span className="text-ink-secondary">{fieldText(f.field)}:</span> <span className="text-ink-muted">{valueText(f.field, f.from)}</span> -&gt; <span className="text-ink">{valueText(f.field, f.to)}</span>
                     </li>
                   ))}
                 </ul>

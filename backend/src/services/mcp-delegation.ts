@@ -160,7 +160,6 @@ export type DelegatedView = ApprovalView & { forOwner: { id: number; name: strin
 
 const maskRm = (t: string): string => t.replace(/RM\s?-?[\d,]+(?:\.\d+)?/gi, HIDDEN_VALUE);
 
-/** A whole row or list shown as one value: the money fields inside it that this person may not read are masked too. */
 function maskInside(shown: string, sight: MoneySight): string {
   if (!/^[[{]/.test(shown)) return shown;
   try {

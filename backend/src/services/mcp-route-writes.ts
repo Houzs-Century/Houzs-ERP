@@ -1,3 +1,4 @@
+import { gateWords } from "./mcp-gate-words";
 import { currentPath, identityKeys, readRecord } from "./mcp-current-value";
 import { listChanges, type ListRule } from "./mcp-list-diff";
 import { WRITE_METHODS } from "../middleware/idempotency";
@@ -68,7 +69,7 @@ export function gatesPass(user: AuthUser, gates: readonly RouteGate[], method: s
     else if (g.kind === "requireHrRead") pass = hasPermission(granted, "hr.employees.read") || hasPermission(granted, "hr.employees.manage");
     else if (g.kind === "requireScmAccess") pass = hasScmUmbrella(user);
     else if (g.kind === "scmAreaGuard") pass = scmAreaWritable(user, g, method);
-    if (pass === false) return { ok: false, gate: g.args.length ? `${g.kind}(${g.args.join(", ")})` : g.kind };
+    if (pass === false) return { ok: false, gate: gateWords(g) };
   }
   return { ok: true };
 }
@@ -489,7 +490,6 @@ export function tooLargeToShow(before: unknown, body: Obj, route: CatalogRoute |
 /** Does this call make a new record, rather than edit one whose value now is not shown? */
 export const creates = (route: CatalogRoute, beforePath: string | null): boolean => (route.current ? !beforePath : route.method === "POST");
 
-/** Where the record keeps the value a body field writes: a checked list may sit under another name there. */
 const recordValue = (route: CatalogRoute | null, before: unknown, key: string, read: (doc: unknown, key: string) => unknown = fieldValue): unknown => {
   const check = route?.listKeys?.[key];
   const from = typeof check === "string" ? check : check?.from;

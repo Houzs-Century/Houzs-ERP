@@ -47,7 +47,6 @@ export function levelOf(normal: boolean, high: boolean): Level {
 
 type ModuleCount = { module: string; normal: number; high: number; canHigh: boolean };
 
-/** Can a call to this normal route turn high-risk by what it sends (switching a record off, a price, a contact)? */
 function canTurnHigh(r: CatalogRoute): boolean {
   return (r.body ?? []).some((k) => tierFor(r, { [k]: false }).tier === "high") || !!r.sends?.length;
 }

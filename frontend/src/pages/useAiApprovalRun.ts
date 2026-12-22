@@ -98,9 +98,10 @@ export function useAiApprovalRun() {
           const done = tried;
           tried += 1;
           try {
-            const r = (await api.post<BulkAnswer>(`${BASE}/bulk`, { ids: [it.id], decision })).results[0];
-            const end = r?.more ? await toEnd(BASE, it.id, r, (m) => setWorking({ id: it.id, text: `${verb} ${done + 1} of ${items.length}: ${m} ${KEEP_OPEN}`, done, total: items.length })) : (r?.message ?? "The ERP did not answer.");
-            if (!r?.ok || PARTLY.test(end)) failed.push({ title: it.title, message: end });
+            const r = (await api.post<BulkAnswer>(`${BASE}/bulk`, { ids: [it.id], decision })).results.at(0);
+            if (!r) throw new Error("The ERP did not answer.");
+            const end = r.more ? await toEnd(BASE, it.id, r, (m) => setWorking({ id: it.id, text: `${verb} ${done + 1} of ${items.length}: ${m} ${KEEP_OPEN}`, done, total: items.length })) : r.message;
+            if (!r.ok || PARTLY.test(end)) failed.push({ title: it.title, message: end });
           } catch (e) {
             failed.push({ title: it.title, message: `${textOf(e)} Look at it in the list before you try again.` });
           }

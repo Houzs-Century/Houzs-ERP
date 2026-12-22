@@ -18,6 +18,7 @@ import {
   type ApprovalListView,
 } from "../pages/AiConnectorApprovals";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
+import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
@@ -44,13 +45,14 @@ function Details({ it }: { it: ApprovalItem }) {
   const [all, setAll] = useState(false);
   const pairs = all ? it.pairs : it.pairs.slice(0, PAIRS_SHOWN);
   const problems = rowProblems(it);
+  const notes = noteLines(it.lines, it.company);
   return (
     <>
       {pairs.map((p, i) => (
         <div key={i} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
-          <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{p.field}</div>
-          <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {p.before}</div>
-          <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {p.after}</div>
+          <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{fieldText(p.field)}</div>
+          <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {valueText(p.field, p.before)}</div>
+          <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {valueText(p.field, p.after)}</div>
         </div>
       ))}
       {pairs.length < it.pairs.length && (
@@ -59,7 +61,7 @@ function Details({ it }: { it: ApprovalItem }) {
         </button>
       )}
       {problems.length > 0 && <div style={{ ...SMALL, marginTop: 8, color: "var(--red)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{problems.join("\n")}</div>}
-      {it.lines.length > 0 && <div style={{ ...SMALL, marginTop: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{it.lines.join("\n")}</div>}
+      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
     </>
   );
 }
@@ -72,6 +74,7 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
   const line = summaryLine(it);
   const own = !it.forOwner;
   const note = noteFor(run, it.id);
+  const result = resultText(it.result, it.state === "done");
   return (
     <div className="card" style={{ marginBottom: 10 }}>
       <div className="card-b">
@@ -83,21 +86,21 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
             onClick={() => setClicked(!open)}
             style={{ display: "flex", flex: 1, minWidth: 0, gap: 6, justifyContent: "space-between", background: "none", border: "none", padding: 0, textAlign: "left", fontFamily: "inherit", fontSize: 14, fontWeight: 700, color: "var(--ink)", cursor: "pointer" }}
           >
-            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{it.title}</span>
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{plainText(it.title)}</span>
             <Chevron size={18} style={{ flex: "none", color: "var(--mut2)" }} aria-hidden="true" />
           </button>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}>
           <span className={`badge ${st.cls}`}>{st.text}</span>
           {it.tier === "high" && <span className="badge b-red">High-risk</span>}
-          {it.module && <span className="badge b-grey">{it.module}</span>}
+          {it.module && <span className="badge b-grey">{moduleText(it.module)}</span>}
           {it.company && <span className="badge b-grey">{it.company}</span>}
           {it.forOwner && <span className="badge b-brand">For {it.forOwner.name}</span>}
         </div>
         {line && (!open || it.bulk) && <div style={{ ...SMALL, marginTop: 6, ...(it.bulk ? {} : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{line}</div>}
-        {it.blocked && <div style={{ ...SMALL, marginTop: 8 }}>You can&apos;t approve this: the ERP requires {it.blocked}, which you don&apos;t hold. Its values are not shown to you. You can still reject it.</div>}
+        {it.blocked && <div style={{ ...SMALL, marginTop: 8 }}>You can&apos;t approve this: it needs {it.blocked}, which you don&apos;t have. Its values are not shown to you. You can still reject it.</div>}
         {open && <Details it={it} />}
-        {note && <div style={{ ...SMALL, marginTop: 8, fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: run.working ? "var(--ink)" : "var(--red)" }}>{note}</div>}
+        {note && <div style={{ ...SMALL, marginTop: 8, fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: run.working ? "var(--ink)" : "var(--red)" }}>{plainText(note)}</div>}
         {it.state === "waiting" ? (
           <>
             <div style={{ ...SMALL, marginTop: 8, color: "var(--mut2)" }}>Expires in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</div>
@@ -116,7 +119,7 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
           <div style={{ ...SMALL, marginTop: 8, color: "var(--mut2)" }}>
             Proposed {whenText(it.createdAt)}
             {it.decidedAt ? ` · decided ${whenText(it.decidedAt)}` : ""}
-            {it.result ? ` · ${it.result}` : ""}
+            {result ? ` · ${result}` : ""}
             {it.retriedAs ? " · sent again as a new change" : ""}
           </div>
         )}
@@ -209,10 +212,10 @@ function RunStatus({ run }: { run: AiApprovalRun }) {
   if (!outcome) return null;
   return (
     <div role={outcome.ok ? "status" : "alert"} className="card" style={{ padding: 11, fontSize: 12.5, marginBottom: 10, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: outcome.ok ? "var(--ink)" : "var(--red)" }}>
-      {outcome.text}
+      {plainText(outcome.text)}
       {outcome.failed.map((f, i) => (
         <div key={i} style={{ ...SMALL, marginTop: 6 }}>
-          <b>{f.title}</b>: {f.message}
+          <b>{plainText(f.title)}</b>: {plainText(f.message)}
         </div>
       ))}
     </div>

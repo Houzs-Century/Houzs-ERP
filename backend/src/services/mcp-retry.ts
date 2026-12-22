@@ -38,7 +38,7 @@ export function whyNoRetry(v: RetryView, now: number): string {
   if (v.outcome === "failed") return "";
   if (p.bulk !== true) return "This change is done. There is nothing to retry.";
   const left = bulkProgress(bulkRowsOf(p).length, v.rows);
-  if (!left.failed.length && !left.uncertain.length && !left.notRun.length) return "Every row of this change is done. There is nothing to retry.";
+  if (!left.failed.length && !left.uncertain.length && !left.notRun.length) return "This change ran on every row. There is nothing to retry.";
   if (v.outcome === "done") return "";
   if (v.outcome !== "approved") return "This change cannot be sent again.";
   if (bulkRunState(v.usedAt, v.rows, now) === "running") return "This change may still be running. Look again in a few minutes.";
@@ -47,7 +47,6 @@ export function whyNoRetry(v: RetryView, now: number): string {
 
 const holdsList = (v: unknown): boolean => Array.isArray(v) || (!!v && typeof v === "object" && Object.values(v).some(holdsList));
 
-/** A list the change sends whole, that is not what it was when the change was prepared: sending the old list would undo what was done since. */
 function movedList(route: CatalogRoute | undefined, was: Obj, now: Obj): string | null {
   const before = obj(was.fingerprint);
   const after = obj(now.fingerprint);
@@ -56,7 +55,6 @@ function movedList(route: CatalogRoute | undefined, was: Obj, now: Obj): string 
   return Object.keys(body).find((k) => holdsList(body[k]) && !route?.newLists?.includes(k) && !route?.inputLists?.includes(k) && before[k] !== after[k]) ?? null;
 }
 
-/** Does the record, read now, already hold every value this row was to write? */
 function alreadyHolds(p: Obj): boolean {
   const body = obj(p.body);
   const now = obj(p.fingerprint);

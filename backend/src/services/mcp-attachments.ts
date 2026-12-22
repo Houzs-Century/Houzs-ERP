@@ -15,9 +15,7 @@ export type AttachKind = {
   list: string;
   listKey: string;
   numberKey: string;
-  /** How this list is asked for one number: its search box and its first page. Left out = the list comes whole. */
   find?: (number: string) => Record<string, string>;
-  /** Said in the summary the person confirms. */
   note?: string;
 };
 

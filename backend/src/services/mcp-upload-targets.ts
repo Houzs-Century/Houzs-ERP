@@ -25,7 +25,6 @@ export type UploadTarget = {
   as: "json" | "json-b64" | "multipart" | "raw";
   field?: string;
   imagesOnly?: boolean;
-  /** What the route reads from its address (extension, file name, kind); the armed call is still matched on the path alone. */
   query?(f: UploadSpec): Record<string, string>;
 };
 
