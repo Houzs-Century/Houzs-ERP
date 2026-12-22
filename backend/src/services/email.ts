@@ -228,6 +228,10 @@ export function recipientList(v: string | string[] | null | undefined): string[]
   return out;
 }
 
+function isQuotaRefusal(reason: string | undefined): boolean {
+  return /quota_exceeded/.test(reason ?? "");
+}
+
 export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult> {
   const toList = recipientList(opts.to);
   const onTo = new Set(toList.map((a) => a.toLowerCase()));
@@ -285,6 +289,10 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
   try {
     if (result.status === "sent") {
       await env.DB.prepare(`UPDATE email_outbox SET status='sent', sent_at=datetime('now'), provider_id=?, claimed_at=NULL WHERE id=?`).bind(result.providerId ?? null, id).run();
+    } else if (isQuotaRefusal(result.reason)) {
+      await env.DB.prepare(`UPDATE email_outbox SET status='failed', last_error=?, claimed_at=NULL WHERE id=?`)
+        .bind(`${result.reason} [not retried: provider quota reached]`, id)
+        .run();
     } else if (opts.outboxRetry === false) {
       await env.DB.prepare(`UPDATE email_outbox SET status='failed', last_error=?, claimed_at=NULL WHERE id=?`)
         .bind(`${result.reason ?? "send failed"} [not retried: the caller reports the failure instead]`, id)

@@ -152,4 +152,23 @@ describe("email outbox", () => {
     mockResend(200, { id: "prov-retry" });
     expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 1, sent: 1, failed: 0 });
   });
+
+  test("a provider quota refusal is not reported as retrying, and the drain does not re-send it", async () => {
+    mockResend(429, { name: "monthly_quota_exceeded", message: "You have reached your monthly email sending quota." });
+    const res = await sendEmail(liveEnv, {
+      to: "carol@test.local",
+      subject: "Invite",
+      html: "<p>invite</p>",
+      purpose: "threepl_invite",
+    });
+    expect(res.status).toBe("error");
+    expect(res.retrying).toBe(false);
+
+    const row = await outbox((await onlyOutboxRow())!.id);
+    expect(row?.status).toBe("failed");
+    expect(row?.last_error).toContain("quota");
+
+    // No mock registered: a drain that re-sent would hit the outbound-fetch guard.
+    expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 0, sent: 0, failed: 0 });
+  });
 });
