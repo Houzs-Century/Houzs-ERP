@@ -32,7 +32,7 @@ const WORDS: Record<string, string> = {
 };
 
 const FIELDS: Record<string, string> = {
-  internal_expected_dd: "Processing date",
+  internalExpectedDd: "Processing date",
   expected_at: "Expected date",
   is_active: "Active",
   active: "Active",
@@ -62,7 +62,8 @@ export const moduleText = (code: string): string => MODULES[code] ?? sentence(co
 export function fieldWords(key: string): string {
   if (!identifier(key)) return shortIds(key);
   const k = snake(key);
-  if (FIELDS[k]) return FIELDS[k];
+  const named = FIELDS[key] ?? FIELDS[k];
+  if (named) return named;
   const words = k.replace(MONEY, "").split("_").map((w) => WORDS[w] ?? w).filter(Boolean);
   return sentence(words.join(" ")) || "Record";
 }
