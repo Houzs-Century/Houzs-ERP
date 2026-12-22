@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { humanApiError } from "./authed-fetch";
 
@@ -77,4 +79,11 @@ describe("a bracketed diagnostic tail costs the bracket, not the sentence", () =
       message: 'null value in column "material_kind" (23502).',
     }))).toBe(GENERIC_500);
   });
+});
+
+test("the ledger's own refusal of a read too long reaches the page as written (owner 2026-12-21)", () => {
+  const source = readFileSync(resolve(__dirname, "../../../../../backend/src/acc/ledger-reads.ts"), "utf8");
+  const sentence = /LEDGER_TOO_LONG = '([^']+)'/.exec(source)![1]!;
+  expect(sentence).toContain("50,000 ledger lines");
+  expect(humanApiError(422, body({ error: "load_failed", reason: sentence }))).toBe(sentence);
 });

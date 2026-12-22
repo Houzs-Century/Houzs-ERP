@@ -74,6 +74,7 @@ import {
 } from '../../acc/trade-finance-forecast';
 import { ageEntries } from '../../acc/aging';
 import { loadApAging } from '../../acc/aging-load';
+import { wholeRead } from '../../acc/ledger-reads';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import {
   KEYED_MONTHS, keyableAccounts, keyedInputLegs, keyedNotOffered, validateKeyedInputs, withInstalmentAccounts, type KeyableAccount, type KeyedInputs,
@@ -84,7 +85,7 @@ import {
 } from '../shared/forecast-pnl';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
-import { buildBalanceSheet, dbSources, type BalanceSheetReport } from './accounting-reports';
+import { buildBalanceSheet, dbSources, type BalanceSheetReport, type ReportSources } from './accounting-reports';
 import { FC_PROFIT, bsDeltas, capReceipts, cumulate, forecastSheet, type Accrual, type BsMove, type Side, type StartSheet } from '../../acc/forecast-balance-sheet';
 import { cashFlowLines, type RpEntry, type RpRow } from './accounting-rp';
 import { loadCountedForecast, loadSupplierMaster, type SupplierMasterRow } from './accounting-forecast';
@@ -260,14 +261,14 @@ async function loadPayroll(sb: Sb, companyId: number, a: {
 }): Promise<{ ok: true; legs: CashLeg[] } | Fail> {
   if (a.salaryCodes.size === 0) return { ok: true, legs: [] };
   const lastYm = addMonthsYm(a.currentYm, -1);
-  const hit = await paginateAll<BookRow>((f: number, t: number) => sb.from('v_gl_entries').select(BOOK_COLS)
+  const hit = await wholeRead(paginateAll<BookRow>((f: number, t: number) => sb.from('v_gl_entries').select(BOOK_COLS)
     .eq('company_id', companyId).in('account_code', [...a.salaryCodes]).gte('entry_date', `${lastYm}-01`).lte('entry_date', monthEnd(lastYm))
-    .order('line_id').range(f, t));
+    .order('line_id').range(f, t)));
   if (hit.error) return { ok: false, reason: `payroll: ${failed(hit.error)}` };
   const jes = [...new Set((hit.data ?? []).filter((l) => countsInTheBooks(l)).map((l) => String(l.je_no)))];
   if (jes.length === 0) return { ok: true, legs: [] };
-  const whole = await chunkIn<BookRow>(jes, (batch, f, t) => sb.from('v_gl_entries').select(BOOK_COLS)
-    .eq('company_id', companyId).in('je_no', batch).order('line_id').range(f, t));
+  const whole = await wholeRead(chunkIn<BookRow>(jes, (batch, f, t) => sb.from('v_gl_entries').select(BOOK_COLS)
+    .eq('company_id', companyId).in('je_no', batch).order('line_id').range(f, t)));
   if (whole.error) return { ok: false, reason: `payroll journals: ${failed(whole.error)}` };
   const liabilities = new Set([...a.chart.kinds].filter(([, k]) => k.type === 'LIABILITY').map(([code]) => code));
   return {
@@ -286,14 +287,14 @@ async function loadInstalments(sb: Sb, companyId: number, chart: Chart, win: { f
     return k !== undefined && isInstalmentAccount({ name: k.name, type: k.type, facility: facilities.has(code) || chart.money.has(code) });
   }).sort();
   if (codes.length === 0) return { ok: true, perMonth: new Map() };
-  const own = await paginateAll<BookRow>((f: number, t: number) => sb.from('v_gl_entries').select(BOOK_COLS)
-    .eq('company_id', companyId).in('account_code', codes).gte('entry_date', win.from).lte('entry_date', win.to).order('line_id').range(f, t));
+  const own = await wholeRead(paginateAll<BookRow>((f: number, t: number) => sb.from('v_gl_entries').select(BOOK_COLS)
+    .eq('company_id', companyId).in('account_code', codes).gte('entry_date', win.from).lte('entry_date', win.to).order('line_id').range(f, t)));
   if (own.error) return { ok: false, reason: `instalments: ${failed(own.error)}` };
   const lines = (own.data ?? []).filter((l) => countsInTheBooks(l));
   const jes = [...new Set(lines.map((l) => String(l.je_no)))];
   if (jes.length === 0) return { ok: true, perMonth: new Map() };
-  const whole = await chunkIn<BookRow>(jes, (batch, f, t) => sb.from('v_gl_entries').select(BOOK_COLS)
-    .eq('company_id', companyId).in('je_no', batch).order('line_id').range(f, t));
+  const whole = await wholeRead(chunkIn<BookRow>(jes, (batch, f, t) => sb.from('v_gl_entries').select(BOOK_COLS)
+    .eq('company_id', companyId).in('je_no', batch).order('line_id').range(f, t)));
   if (whole.error) return { ok: false, reason: `instalment journals: ${failed(whole.error)}` };
   const moneyJes = new Set(whole.data.filter((l) => countsInTheBooks(l) && chart.money.has(l.account_code)).map((l) => String(l.je_no)));
   return { ok: true, perMonth: monthlyInstalments(paidOutByAccount(lines, moneyJes)) };
@@ -364,8 +365,8 @@ async function billFacts(
       .eq('company_id', companyId).in('invoice_number', batch).order('id').range(f, t)),
     chunkIn<{ id: string; invoice_number: string }>(apiNos, (batch, f, t) => sb.from('ap_invoices').select('id, invoice_number')
       .eq('company_id', companyId).in('invoice_number', batch).order('id').range(f, t)),
-    chunkIn<GlRow>(piNos, (batch, f, t) => sb.from('v_gl_entries').select('source_doc_no, account_code, account_name, debit_sen, posted, reversed, reversed_by_je')
-      .eq('company_id', companyId).eq('source_type', 'PI').in('source_doc_no', batch).order('line_id').range(f, t)),
+    wholeRead(chunkIn<GlRow>(piNos, (batch, f, t) => sb.from('v_gl_entries').select('source_doc_no, account_code, account_name, debit_sen, posted, reversed, reversed_by_je')
+      .eq('company_id', companyId).eq('source_type', 'PI').in('source_doc_no', batch).order('line_id').range(f, t))),
   ]);
   if (pis.error) return { ok: false, reason: `purchase invoices: ${failed(pis.error)}` };
   if (apis.error) return { ok: false, reason: `AP invoices: ${failed(apis.error)}` };
@@ -483,8 +484,8 @@ const offOf = (raw: unknown): Off => {
 async function loadFacilityBooks(sb: Sb, companyId: number, codes: string[], money: ReadonlySet<string>, today: string): Promise<{
   ok: true; lines: Map<string, FacilityLine[]>; repayments: Map<string, Array<{ date: string; principalSen: number; interestSen: number }>>; interestCode: Map<string, string>;
 } | Fail> {
-  const got = await paginateAll<GlMoveRow>((f: number, t: number) => sb.from('v_gl_entries').select(GL_MOVE_COLS)
-    .eq('company_id', companyId).in('account_code', codes).lte('entry_date', today).order('line_id').range(f, t));
+  const got = await wholeRead(paginateAll<GlMoveRow>((f: number, t: number) => sb.from('v_gl_entries').select(GL_MOVE_COLS)
+    .eq('company_id', companyId).in('account_code', codes).lte('entry_date', today).order('line_id').range(f, t)));
   if (got.error) return { ok: false, reason: `trade finance: ${failed(got.error)}` };
   const own = (got.data ?? []).filter((l) => countsInTheBooks(l));
   const lines = new Map<string, FacilityLine[]>();
@@ -498,8 +499,8 @@ async function loadFacilityBooks(sb: Sb, companyId: number, codes: string[], mon
   const repayments = new Map<string, Array<{ date: string; principalSen: number; interestSen: number }>>();
   const interestCode = new Map<string, string>();
   if (repaidIn.size === 0) return { ok: true, lines, repayments, interestCode };
-  const jes = await chunkIn<GlMoveRow>([...repaidIn.keys()], (batch, f, t) => sb.from('v_gl_entries').select(GL_MOVE_COLS)
-    .eq('company_id', companyId).in('je_no', batch).order('line_id').range(f, t));
+  const jes = await wholeRead(chunkIn<GlMoveRow>([...repaidIn.keys()], (batch, f, t) => sb.from('v_gl_entries').select(GL_MOVE_COLS)
+    .eq('company_id', companyId).in('je_no', batch).order('line_id').range(f, t)));
   if (jes.error) return { ok: false, reason: `trade finance repayments: ${failed(jes.error)}` };
   const byJe = new Map<string, GlMoveRow[]>();
   for (const l of jes.data.filter((x) => countsInTheBooks(x))) byJe.set(l.je_no, [...(byJe.get(l.je_no) ?? []), l]);
@@ -596,13 +597,17 @@ type Basis = {
   instalmentLegs: CashLeg[]; instalmentsPerMonth: Map<string, number>;
 };
 
-async function forecastBasis(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], today: string): Promise<({ ok: true } & Basis) | Fail> {
+/** What a caller holds already: the counted forecast as it stood on `today`, parts and all, and the
+    statements' reads (null = make them here). The Dashboard's two halves ask for the same (owner 2026-12-21). */
+export type SharedReads = { counted: ReturnType<typeof loadCountedForecast>; report: ReportSources | null };
+
+async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: ReportSources, today: string, counted: SharedReads['counted'] | null): Promise<({ ok: true } & Basis) | Fail> {
   const win = measuredWindow(today);
   const [grid, rpLayout, pnlLayout, roles, master, receipts, chart, inputs] = await Promise.all([
-    loadCountedForecast(env, sb, companyId, todayMyt(), { at: today, need: 'parts' }),
-    resolveLayout(sb, layoutIds, 'rp'),
-    resolveLayout(sb, layoutIds, 'pnl'),
-    resolveRoles(sb, companyId),
+    counted ?? loadCountedForecast(env, sb, companyId, todayMyt(), { at: today, need: 'parts' }),
+    src.layout('rp'),
+    src.layout('pnl'),
+    src.roles(),
     loadSupplierMaster(sb, companyId),
     loadReceiptMix(sb, companyId, win),
     loadChartLeaves(sb, companyId),
@@ -646,7 +651,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, layoutI
 }
 
 export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], from: string, to: string, today: string, byParty: boolean): Promise<{ ok: true; payload: CashFlowForecastPayload } | Fail> {
-  const b = await forecastBasis(env, sb, companyId, layoutIds, today);
+  const b = await forecastBasis(env, sb, companyId, dbSources(sb, companyId, layoutIds, null), today, null);
   if (!b.ok) return b;
   const { win, roles, master, chart, byId, flaggedIds, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf, rpLayout, purchaseCodes } = b;
   const accs = { accounts: b.accounts };
@@ -956,19 +961,18 @@ const SALARY_ACCRUAL = /ACCRU\w*\W*SALAR/i;
 const STOCK_LINE = /\bSTOCKS?\b/i;
 const ACCUMULATED = /ACCUM/i;
 
-export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], today: string): Promise<{ ok: true; payload: BsForecastPayload } | Fail> {
-  const b = await forecastBasis(env, sb, companyId, layoutIds, today);
-  if (!b.ok) return b;
-  const { currentMonth, chart, roles } = b;
-  const start = monthEnd(addMonthsYm(currentMonth, -1));
-  const src = dbSources(sb, companyId, layoutIds, null);
-  const [sheet, laid, facts] = await Promise.all([
-    buildBalanceSheet(src, companyId, start),
-    src.layout('balance_sheet'),
-    loadDocsFacts(sb, companyId, { today, currentMonth, controls: b.controls, nameOf: b.nameOf, termOf: b.supplierTermOf }),
+/** The Forecast Balance Sheet from `today`'s month on. `shared`: what the caller read already, null = nothing. */
+export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], today: string, shared: SharedReads | null): Promise<{ ok: true; payload: BsForecastPayload } | Fail> {
+  const src = shared?.report ?? dbSources(sb, companyId, layoutIds, null);
+  const start = monthEnd(addMonthsYm(today.slice(0, 7), -1));
+  const [b, sheet, laid] = await Promise.all([
+    forecastBasis(env, sb, companyId, src, today, shared?.counted ?? null), buildBalanceSheet(src, companyId, start), src.layout('balance_sheet'),
   ]);
+  if (!b.ok) return b;
   if (!sheet.ok) return { ok: false, reason: `balance sheet: ${sheet.reason}` };
   if (!laid.ok) return { ok: false, reason: laid.reason };
+  const { currentMonth, chart, roles } = b;
+  const facts = await loadDocsFacts(sb, companyId, { today, currentMonth, controls: b.controls, nameOf: b.nameOf, termOf: b.supplierTermOf });
   if (!facts.ok) return facts;
   const tf = await buildTf(sb, companyId, { today, openAsOf: start, currentMonth, chart, master: b.master, nowBills: facts.now, grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar, accounts: b.accounts });
   if (!tf.ok) return tf;
@@ -1076,7 +1080,7 @@ export const balanceSheetForecastHandler = async (c: Ctx): Promise<Response> => 
   const key = [co.companyId, 'bs', ids.join('.'), today].join('|');
   const hit = bsCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildBalanceSheetForecast(c.env, c.get('supabase'), co.companyId, ids, today);
+  const r = await buildBalanceSheetForecast(c.env, c.get('supabase'), co.companyId, ids, today, null);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   if (bsCache.size >= CACHE_MAX) bsCache.delete(bsCache.keys().next().value as string);
   bsCache.set(key, { at: Date.now(), payload: r.payload });

@@ -69,11 +69,13 @@ const report: RpReport = {
 };
 const lastRead = { value: '' };
 const shownReport = { value: null as RpReport | null };
+const refused = vi.hoisted(() => ({ value: null as Error | null }));
 
 vi.mock('../../vendor/scm/lib/rp-report-queries', async (importOriginal) => ({
   ...(await importOriginal() as object),
   useRpReport: (from: string, to: string, accounts: string[], byParty: boolean) => {
     lastRead.value = `${from}|${to}|${accounts.join(',')}|${byParty}`;
+    if (from && refused.value) return { data: undefined, isLoading: false, isError: true, error: refused.value };
     return from ? { data: shownReport.value ?? report, isLoading: false, isError: false } : { data: undefined, isLoading: false, isError: false };
   },
 }));
@@ -83,6 +85,7 @@ const docTotalsByFrom = vi.hoisted(() => ({ value: null as Record<string, { siSe
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
   authedFetch: async (path: string) => {
     columnPaths.push(path);
+    if (refused.value && path.includes('/receipts-payments')) throw refused.value;
     if (path.includes('/cash-flow-forecast/tf')) {
       return { currentMonth: '2026-07', shown: ['2026-07'], suppliers: [], facilities: [{
         code: '460-0009', name: 'TRADE FINANCE - SAMPLE BANK', lender: 'SAMPLE BANK', tenorSet: null, rateSet: null, tenorDays: 60, rateBp: 50, defaultRateBp: 50,
@@ -136,6 +139,7 @@ const pick = (code: string) => {
 type Sheet = { title: string; tables: Array<{ columns: Array<{ label: string }>; rows: Array<{ label: string }> }> };
 
 beforeEach(() => {
+  refused.value = null;
   window.localStorage.removeItem('fin-statement-codes');
   columnPaths.length = 0;
   xlsx.mockClear();
@@ -144,6 +148,14 @@ beforeEach(() => {
 });
 
 describe('the Cash Flow tab', () => {
+  test('a report the server refused says why, for the total and for the months', async () => {
+    refused.value = new Error('Choose a shorter period or fewer accounts.');
+    at();
+    expect(screen.getByRole('alert').textContent).toBe('The report did not load. Choose a shorter period or fewer accounts.');
+    fireEvent.click(screen.getByRole('button', { name: 'By month' }));
+    expect((await screen.findByText(/column\(s\) did not load/)).textContent).toMatch(/^\d+ column\(s\) did not load\. Choose a shorter period or fewer accounts\.$/);
+  });
+
   test('Total alone by default, the Accounts picker adds an account’s own column; receipts above payments, each section its own subtotal name, the foot and the card memo lines', () => {
     at();
     /* Total alone by default (owner 2026-09-18: default 看 total). */
