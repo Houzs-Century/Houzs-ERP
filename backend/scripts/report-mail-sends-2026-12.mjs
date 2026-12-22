@@ -131,8 +131,8 @@ try {
     "month to date: outbox rows with Cc or Bcc (their extra addresses also count at Resend)",
     await pg`
       SELECT count(*)::int AS rows_with_cc_or_bcc,
-             sum(array_length(regexp_split_to_array(coalesce(cc_address, ''), '[,;]\\s*'), 1) FILTER (WHERE cc_address IS NOT NULL AND cc_address <> ''))::int AS cc_addresses,
-             sum(array_length(regexp_split_to_array(coalesce(bcc_address, ''), '[,;]\\s*'), 1) FILTER (WHERE bcc_address IS NOT NULL AND bcc_address <> ''))::int AS bcc_addresses
+             sum(CASE WHEN cc_address IS NOT NULL AND cc_address <> '' THEN array_length(regexp_split_to_array(cc_address, '[,;]\\s*'), 1) ELSE 0 END)::int AS cc_addresses,
+             sum(CASE WHEN bcc_address IS NOT NULL AND bcc_address <> '' THEN array_length(regexp_split_to_array(bcc_address, '[,;]\\s*'), 1) ELSE 0 END)::int AS bcc_addresses
         FROM email_outbox
        WHERE status = 'sent' AND created_at >= '2026-12-01T00:00:00Z'::timestamptz
          AND ((cc_address IS NOT NULL AND cc_address <> '') OR (bcc_address IS NOT NULL AND bcc_address <> ''))`,
