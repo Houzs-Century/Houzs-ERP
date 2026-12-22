@@ -107,7 +107,8 @@ export type DashboardPerformance = {
   salesSen: number; cogsSen: number; gpSen: number;
   totalGpPct: number | null;
 };
-export type DashboardCashFlow = { inSen: number; outSen: number; netSen: number; openingSen: number; closingSen: number; tree: LaidNode[] };
+export type DashboardChartCashFlow = { inSen: number; outSen: number; netSen: number; openingSen: number; closingSen: number };
+export type DashboardCashFlow = DashboardChartCashFlow & { tree: LaidNode[] };
 /** Performance vs forecast per product group (owner 2026-09-22): three readings a group — the ledger's actual, the Performance P&L's, the forecast's — and their totals. */
 export type DashboardCompare = { groups: CompareGroup[]; totals: CompareTotals };
 export type DashboardPeriodPayload = DashboardPeriod & {
@@ -241,6 +242,33 @@ function firstSalesMonth(months: readonly LedgerMonthSum[], secOf: (r: SumRow) =
   return null;
 }
 
+async function estimatesIn(report: ReportSources, accounts: AccountRow[], window: Window | null, today: string): Promise<{ ok: true; estimates: readonly Estimate[] } | Fail> {
+  if (window === null || monthsShownIn(window.from, window.to, today).length === 0) return { ok: true, estimates: [] };
+  const r = await estimatesOn(report, accounts, today);
+  return r.ok ? r : { ok: false, reason: `P&L: ${r.reason}` };
+}
+
+async function loadMoney(sb: Sb, companyId: number, rpDb: ReturnType<typeof rpDbSources>, report: ReportSources, window: Promise<{ ok: true; window: Window | null } | Fail>): Promise<{ ok: true; rp: Preload['rp'] } | Fail> {
+  const [at, accounts, roles, acquirers, cardPayouts] = await Promise.all([window, rpDb.moneyAccounts(), report.roles(), rpDb.acquirerTransits(), rpDb.cardPayouts()]);
+  if (!at.ok) return at;
+  if (!cardPayouts.ok) return cardPayouts;
+  if (!accounts.ok) return { ok: false as const, reason: `money accounts: ${accounts.reason}` };
+  if (!acquirers.ok) return { ok: false as const, reason: `acquirers: ${acquirers.reason}` };
+  const codes = [...accounts.accounts.map((a) => a.code), ...clearingCodesOf(roles, acquirers.codes)];
+  const cash = at.window ? await cashLines(sb, companyId, codes, at.window.from, at.window.to) : { ok: true as const, lines: [] };
+  if (!cash.ok) return { ok: false as const, reason: `ledger: ${cash.reason}` };
+  const controlCodes = new Set([roles.AR, roles.AP, roles.AP_OTHER, roles.AR_OTHER].filter(Boolean) as string[]);
+  const apControls = new Set([roles.AP, roles.AP_OTHER].filter(Boolean) as string[]);
+  const customerPayments = [...new Set(cash.lines.flatMap((l) => (String(l.source_type ?? '').replace(/_REVERSAL$/, '') === 'SOPAY' && l.source_doc_no ? [l.source_doc_no] : [])))];
+  const [splits, orderPayments] = await Promise.all([
+    rpDb.splits(supplierVouchersOf(cash.lines, new Set(accounts.accounts.map((a) => a.code)), apControls), controlCodes),
+    rpDb.orderPayments(customerPayments),
+  ]);
+  if (!splits.ok) return { ok: false as const, reason: `supplier payments: ${splits.reason}` };
+  if (!orderPayments.ok) return { ok: false as const, reason: `customer payments: ${orderPayments.reason}` };
+  return { ok: true as const, rp: { cash: cash.lines, roles, moneyAccounts: accounts.accounts, acquirerTransits: acquirers.codes, splits: splits.byPv, cardPayouts: cardPayouts.facts, orderPayments: orderPayments.facts } };
+}
+
 /* Owner 2026-09-22 (loading 很慢) and 2026-12-21 (「一起改」): every read starts the moment what it
    needs is in — the money lines, the orders and what hangs on each run beside one another and
    beside the stock replay, none waiting for another's turn. */
@@ -258,13 +286,7 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], today: st
       window: windowFrom(firstSalesMonth(m.sums, sectionResolver(accs.accounts), today.slice(0, 7))),
     };
   })();
-  const estimates = (async () => {
-    const at = await chart;
-    if (!at.ok) return at;
-    if (at.window === null || monthsShownIn(at.window.from, at.window.to, today).length === 0) return { ok: true as const, estimates: [] };
-    const r = await estimatesOn(report, at.accounts, today);
-    return r.ok ? r : { ok: false as const, reason: `P&L: ${r.reason}` };
-  })();
+  const estimates = chart.then((at) => (at.ok ? estimatesIn(report, at.accounts, at.window, today) : at));
   const sales = (async () => {
     const at = await chart;
     if (!at.ok) return at;
@@ -274,25 +296,7 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], today: st
     if (!lines.ok) return { ok: false as const, reason: `order lines: ${lines.reason}` };
     return { ok: true as const, orders: orders.orders, lines: lines.lines };
   })();
-  const money = (async () => {
-    const [at, accounts, roles, acquirers] = await Promise.all([chart, rpDb.moneyAccounts(), report.roles(), rpDb.acquirerTransits()]);
-    if (!at.ok) return at;
-    if (!accounts.ok) return { ok: false as const, reason: `money accounts: ${accounts.reason}` };
-    if (!acquirers.ok) return { ok: false as const, reason: `acquirers: ${acquirers.reason}` };
-    const codes = [...accounts.accounts.map((a) => a.code), ...clearingCodesOf(roles, acquirers.codes)];
-    const cash = at.window ? await cashLines(sb, companyId, codes, at.window.from, at.window.to) : { ok: true as const, lines: [] };
-    if (!cash.ok) return { ok: false as const, reason: `ledger: ${cash.reason}` };
-    const controlCodes = new Set([roles.AR, roles.AP, roles.AP_OTHER, roles.AR_OTHER].filter(Boolean) as string[]);
-    const apControls = new Set([roles.AP, roles.AP_OTHER].filter(Boolean) as string[]);
-    const customerPayments = [...new Set(cash.lines.flatMap((l) => (String(l.source_type ?? '').replace(/_REVERSAL$/, '') === 'SOPAY' && l.source_doc_no ? [l.source_doc_no] : [])))];
-    const [splits, orderPayments] = await Promise.all([
-      rpDb.splits(supplierVouchersOf(cash.lines, new Set(accounts.accounts.map((a) => a.code)), apControls), controlCodes),
-      rpDb.orderPayments(customerPayments),
-    ]);
-    if (!splits.ok) return { ok: false as const, reason: `supplier payments: ${splits.reason}` };
-    if (!orderPayments.ok) return { ok: false as const, reason: `customer payments: ${orderPayments.reason}` };
-    return { ok: true as const, cash: cash.lines, roles, moneyAccounts: accounts.accounts, acquirerTransits: acquirers.codes, splits: splits.byPv, orderPayments: orderPayments.facts };
-  })();
+  const money = loadMoney(sb, companyId, rpDb, report, chart);
   const stock = (async () => {
     const moves = await reads.moves();
     if (!moves.ok) return { ok: false as const, reason: `stock: ${moves.reason}` };
@@ -311,8 +315,8 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], today: st
     return { ok: true as const, settings: settings.settings, commission: commission.facts, rateAccount: rate.account };
   })();
 
-  const [at, est, so, cf, st, pf, bindings, cardPayouts] = await Promise.all([
-    chart, estimates, sales, money, stock, performance, readBindings(sb, companyId), rpDb.cardPayouts(), reads.startRest(),
+  const [at, est, so, cf, st, pf, bindings] = await Promise.all([
+    chart, estimates, sales, money, stock, performance, readBindings(sb, companyId), reads.startRest(),
   ]);
   if (!at.ok) return at;
   if (!est.ok) return est;
@@ -321,40 +325,43 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], today: st
   if (!st.ok) return st;
   if (!pf.ok) return pf;
   if (!bindings.ok) return bindings;
-  if (!cardPayouts.ok) return cardPayouts;
   return {
     ok: true,
     pre: {
       months: at.months, accounts: at.accounts, staffCodes: at.staffCodes, moves: st.moves, categoryOfItem: st.categoryOfItem,
       purchaseAccountsOf: bindings.purchaseAccountsOf, compareAccounts: bindings.compareAccounts, estimates: est.estimates,
       perf: { settings: pf.settings, orders: so.orders, lines: so.lines, rateAccount: pf.rateAccount, commission: pf.commission },
-      rp: { cash: cf.cash, roles: cf.roles, moneyAccounts: cf.moneyAccounts, splits: cf.splits, acquirerTransits: cf.acquirerTransits, cardPayouts: cardPayouts.facts, orderPayments: cf.orderPayments },
+      rp: cf.rp,
     },
   };
 }
 
-function sourcesOf(pre: Preload, report: ReportSources): { rp: RpSources; perf: PerfSources } {
-  const rp: RpSources = {
+function rpSourcesOf(months: LedgerMonthSum[], money: Preload['rp'], report: ReportSources): RpSources {
+  return {
     lines: async (codes, from, to) => {
-      const before = sumsOfWholeMonths(pre.months, null, dayBefore(from));
+      const before = sumsOfWholeMonths(months, null, dayBefore(from));
       if (!before.ok) return before;
-      return { ok: true as const, before: netByAccount(before.sums, new Set(codes)), period: pre.rp.cash.filter((l) => l.entry_date >= from && l.entry_date <= to) };
+      return { ok: true as const, before: netByAccount(before.sums, new Set(codes)), period: money.cash.filter((l) => l.entry_date >= from && l.entry_date <= to) };
     },
-    acquirerTransits: async () => ({ ok: true as const, codes: pre.rp.acquirerTransits }),
+    acquirerTransits: async () => ({ ok: true as const, codes: money.acquirerTransits }),
     layout: () => report.layout('rp'),
-    cardPayouts: async () => ({ ok: true as const, facts: pre.rp.cardPayouts }),
-    orderPayments: async () => ({ ok: true as const, facts: pre.rp.orderPayments }),
-    moneyAccounts: async () => ({ ok: true as const, accounts: pre.rp.moneyAccounts }),
-    roles: async () => pre.rp.roles,
+    cardPayouts: async () => ({ ok: true as const, facts: money.cardPayouts }),
+    orderPayments: async () => ({ ok: true as const, facts: money.orderPayments }),
+    moneyAccounts: async () => ({ ok: true as const, accounts: money.moneyAccounts }),
+    roles: async () => money.roles,
     splits: async (pvNumbers) => {
       const byPv = new Map<string, RpSplit[]>();
       for (const n of pvNumbers) {
-        const s = pre.rp.splits.get(n);
+        const s = money.splits.get(n);
         if (s) byPv.set(n, s);
       }
       return { ok: true as const, byPv };
     },
   };
+}
+
+function sourcesOf(pre: Preload, report: ReportSources): { rp: RpSources; perf: PerfSources } {
+  const rp = rpSourcesOf(pre.months, pre.rp, report);
   const perf: PerfSources = {
     sums: report.sums, accounts: report.accounts, layout: () => report.layout('performance'),
     settings: async () => ({ ok: true as const, settings: pre.perf.settings }),
@@ -384,6 +391,14 @@ const figuresOf = (t: PnlReport['totals'], staffCostSen: number): Figures => ({
   expensesSen: t.expensesSen, staffCostSen, otherExpensesSen: t.expensesSen - staffCostSen,
   profitBeforeTaxSen: t.profitBeforeTaxSen, taxationSen: t.taxationSen, netProfitSen: t.netProfitSen,
 });
+
+type RpReport = Loaded<Awaited<ReturnType<typeof buildReceiptsPayments>>>['report'];
+const cashTotalsOf = (r: RpReport): DashboardChartCashFlow => {
+  const t = r.totals as Partial<RpTotals>;
+  const inSen = r.layout?.inSen ?? 0;
+  const outSen = r.layout?.outSen ?? 0;
+  return { inSen, outSen, netSen: inSen - outSen, openingSen: t.openingTotalSen ?? 0, closingSen: t.closingTotalSen ?? 0 };
+};
 
 const actualOf = (r: PnlReport): Figures => figuresOf(r.totals, nodeAmount(r.layout.expenses, STAFF_COST_CATEGORY_ID) ?? 0);
 
@@ -511,10 +526,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
 
     const cf = await buildReceiptsPayments(companyId, { from: p.from, to: p.to, byParty: false, wanted: [] }, src.rp);
     if (!cf.ok) return { ok: false, reason: `Cash Flow ${p.key}: ${cf.reason}` };
-    const t = cf.report.totals as Partial<RpTotals>;
-    const inSen = cf.report.layout?.inSen ?? 0;
-    const outSen = cf.report.layout?.outSen ?? 0;
-    const cashFlow: DashboardCashFlow = { inSen, outSen, netSen: inSen - outSen, openingSen: t.openingTotalSen ?? 0, closingSen: t.closingTotalSen ?? 0, tree: cf.report.layout?.tree ?? [] };
+    const cashFlow: DashboardCashFlow = { ...cashTotalsOf(cf.report), tree: cf.report.layout?.tree ?? [] };
 
     const bs = await buildBalanceSheet(src.report, companyId, p.to);
     if (!bs.ok) return { ok: false, reason: `Balance sheet ${p.key}: ${bs.reason}` };
@@ -547,11 +559,69 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
 }
 
 
+export type ChartSeries = 'pnl' | 'cash';
+export type DashboardChartPeriod = { key: string; actual: Figures | null; cashFlow: DashboardChartCashFlow | null };
+export type DashboardChartPayload = { today: string; periods: DashboardChartPeriod[] };
+
+/** The report charts' months: one series of the dashboard's actuals over a named
+    range of months, by the statements' own builders, reading only what that
+    series stands on. A month not begun by `today` is left out. */
+export async function buildDashboardChart(sb: Sb, companyId: number, layoutIds: number[], range: { from: string; to: string }, today: string, release: ReleaseSource | null, series: ChartSeries): Promise<{ ok: true; payload: DashboardChartPayload } | Fail> {
+  const months = periodsFor({ granularity: 'month', periods: 12, from: range.from, to: range.to, today, forecastMonths: [], earliest: null }).filter((p) => p.from <= today);
+  const periods: DashboardChartPeriod[] = [];
+  if (months.length === 0) return { ok: true, payload: { today, periods } };
+  const window: Window = { from: months[0]!.from, to: months[months.length - 1]!.to };
+  const reads = onceReads(sb, companyId, layoutIds, release);
+
+  if (series === 'pnl') {
+    const [accs] = await Promise.all([reads.report.accounts(), reads.moves(), reads.months(), reads.report.layout('pnl')]);
+    if (!accs.ok) return accs;
+    const est = await estimatesIn(reads.report, accs.accounts, window, today);
+    if (!est.ok) return est;
+    for (const p of months) {
+      const shown = monthsShownIn(p.from, p.to, today);
+      const pnl = await buildPnl(reads.report, companyId, p.from, p.to, est.estimates.filter((e) => shown.includes(e.ym)));
+      if (!pnl.ok) return { ok: false, reason: `P&L ${p.key}: ${pnl.reason}` };
+      periods.push({ key: p.key, actual: actualOf(pnl.report), cashFlow: null });
+    }
+    return { ok: true, payload: { today, periods } };
+  }
+
+  const rpDb = rpDbSources(sb, companyId, layoutIds);
+  const [ledger, money] = await Promise.all([reads.months(), loadMoney(sb, companyId, rpDb, reads.report, Promise.resolve({ ok: true, window }))]);
+  if (!ledger.ok) return { ok: false, reason: `ledger: ${ledger.reason}` };
+  if (!money.ok) return money;
+  const rp = rpSourcesOf(ledger.sums, money.rp, reads.report);
+  for (const p of months) {
+    const cf = await buildReceiptsPayments(companyId, { from: p.from, to: p.to, byParty: false, wanted: [] }, rp);
+    if (!cf.ok) return { ok: false, reason: `Cash Flow ${p.key}: ${cf.reason}` };
+    periods.push({ key: p.key, actual: null, cashFlow: cashTotalsOf(cf.report) });
+  }
+  return { ok: true, payload: { today, periods } };
+}
+
+
 const CACHE_TTL_MS = 60_000;
 const CACHE_MAX = 64;
 const cache = new Map<string, { at: number; payload: DashboardPayload }>();
 /** For the tests. */
 export const clearDashboardCache = (): void => { cache.clear(); monthCache.clear(); };
+
+/** GET /accounting/dashboard/chart?series=pnl|cash&from=YYYY-MM&to=YYYY-MM — the statements' read key. */
+export const dashboardChartHandler = async (c: Ctx): Promise<Response> => {
+  if (!requirePerm(c)) return c.json(NO_PERM, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const series = c.req.query('series');
+  if (series !== 'pnl' && series !== 'cash') return c.json({ error: 'bad_query', message: 'series must be pnl or cash.' }, 400);
+  const parsed = parseDashboardQuery({ granularity: 'month', periods: null, from: c.req.query('from'), to: c.req.query('to') });
+  if (!parsed.ok) return c.json({ error: 'bad_query', message: parsed.message }, 400);
+  const { from, to } = parsed.query;
+  if (from === null || to === null) return c.json({ error: 'bad_query', message: 'from and to are required (YYYY-MM).' }, 400);
+  const r = await buildDashboardChart(c.get('supabase'), co.companyId, allowedIds(c), { from, to }, todayMyt(), releaseSourceOf(c, co.companyId), series);
+  if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
+  return c.json(r.payload);
+};
 
 export const dashboardHandler = async (c: Ctx): Promise<Response> => {
   if (!requirePerm(c)) return c.json(NO_PERM, 403);

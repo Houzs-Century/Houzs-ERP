@@ -2,18 +2,18 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
-import type { DashboardPeriod } from '../../../vendor/scm/lib/dashboard-queries';
+import type { DashboardChartPeriod } from '../../../vendor/scm/lib/dashboard-queries';
 
 const dash = vi.hoisted(() => ({ params: [] as unknown[] }));
 vi.mock('../../../vendor/scm/lib/dashboard-queries', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  useFinanceDashboard: (p: { from: string | null; to: string | null }) => {
+  useDashboardChart: (p: { series: string; from: string; to: string }) => {
     dash.params.push(p);
     const months = ['2026-08', '2026-09', '2026-10'];
     const periods = months.map((m, i) => ({
       key: m, label: m, from: `${m}-01`, to: `${m}-28`, months: [m], partial: m === '2026-10',
       actual: { salesSen: 100_000 * (i + 1), costOfSalesSen: 60_000, grossProfitSen: 0, otherIncomeSen: 0, expensesSen: 30_000, staffCostSen: 0, otherExpensesSen: 0, profitBeforeTaxSen: 0, taxationSen: 0, netProfitSen: i === 0 ? -950_000 : 4_100_000 },
-    })) as unknown as DashboardPeriod[];
+    })) as unknown as DashboardChartPeriod[];
     return { data: { periods, today: '2026-10-29' }, isLoading: false, isError: false };
   },
 }));
@@ -48,7 +48,7 @@ const Where = () => {
 };
 function PnlChartHarness() {
   const win = useChartMonths('2026-09-01', '2026-09-30', true);
-  const p = useChartPeriods(win);
+  const p = useChartPeriods(win!, 'pnl');
   return (
     <ReportBarChart
       title="Revenue, cost and expenses"
@@ -68,7 +68,7 @@ const at = (url: string) => render(
 describe('the P&L chart', () => {
   test('one read of the window; the period shaded, its label petrol; net profit under each month, a loss red', () => {
     const { container } = at('/scm/accounting?tab=pnl&from=2026-09-01&to=2026-09-30');
-    expect(dash.params.at(-1)).toEqual({ granularity: 'month', from: '2025-10', to: '2026-09' });
+    expect(dash.params.at(-1)).toEqual({ series: 'pnl', from: '2025-10', to: '2026-09' });
     expect(screen.getByLabelText('Revenue, cost and expenses · Oct 25 – Sep 26')).toBeTruthy();
     const shade = container.querySelectorAll('[data-shade]');
     expect(shade).toHaveLength(1);
