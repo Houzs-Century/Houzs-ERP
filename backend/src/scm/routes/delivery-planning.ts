@@ -326,7 +326,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   const maps = mapsRes.ok;
 
   const codeMap = companyCodeMap(c);
-  const rowCtx = { today, codeMap, deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween };
+  const rowCtx = { today, showSoNote: scope.mode === 'all', codeMap, deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween };
   const orders: Array<ReturnType<typeof assembleSoOrders>[number] & { transfer_pending?: string }> = assembleSoOrders(soRows, maps, { ...rowCtx, regionCfg, whCode, whName });
   if (!countsOnly) {
     const waiting = await boardOrdersAwaitingTransfer(c, () => coverageMrp(sb, c, null, Date.now));
@@ -437,6 +437,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           delivery_message_status: a[ASSR_LEG_MSG_COL[leg.jobKind]] ?? null,
           disposal_request: null,
           dp_remark: a[ASSR_LEG_REMARK_COL[leg.jobKind]] ?? null,
+          so_note: null,
           remark_locked: false,
           time_range: a[ASSR_LEG_TIME_COL[leg.jobKind]] ?? null,
           time_confirmed: null,
@@ -550,6 +551,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
         delivery_message_status: (d.delivery_message_status as string | null) ?? null,
         disposal_request: null,
         dp_remark: (d.remark as string | null) ?? null,
+        so_note: null,
         remark_locked: false,
         time_range: (d.time_range as string | null) ?? null,
         time_confirmed: null,
@@ -672,6 +674,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
           delivery_message_status: null,
           disposal_request: null,
           dp_remark: p.delivery_remark ?? null,
+          so_note: null,
           remark_locked: writableCompanies !== undefined && !writableCompanies.includes(Number(p.company_id)),
           time_range: null,
           time_confirmed: null,

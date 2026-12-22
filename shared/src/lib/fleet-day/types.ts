@@ -47,6 +47,7 @@ export type PlanningOrder = {
   /* Delivery-planning admin free-text fields (owner 2026-09-22). SO rows only. */
   disposal_request: string | null;
   dp_remark: string | null;
+  so_note?: string | null;
   balance_sen: number;
   balance_sen_live: number | null;
   local_total_sen: number;
