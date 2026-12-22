@@ -27,6 +27,7 @@
 //   GET    /:id    one document
 //   POST   /       create + post (one warehouse, 1..N lines)
 //   PATCH  /:id    notes and/or a full replace of the lines
+//   GET    /:id/cancel-preview, POST /:id/cancel, POST /:id/reopen  (stock-adjustment-cancel.ts)
 //
 // EDIT writes one signed ADJUSTMENT per (item, variant, batch) bucket whose net
 // changed (new net - what the document already moved), not a reverse-all +
@@ -68,6 +69,7 @@ import {
 import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, RACK_REASONS } from '../lib/doc-rack-sync';
 import { heldGoods, heldOrderOf, type HeldGoods } from '../lib/ds-held-goods';
 import { isDsBatch, mintDsNumbers, insertDsTags, voidDsTagsOf, syncDsTagQty, dsHeldRefusal, planDsSlots, isBulkDsCategory, loadDsCategories } from '../lib/dead-stock-tags';
+import { cancelPreviewHandler, cancelAdjustmentHandler, reopenAdjustmentHandler } from './stock-adjustment-cancel';
 import type { Env, Variables } from '../env';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -75,7 +77,7 @@ type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 export const inventoryAdjustments = new Hono<{ Bindings: Env; Variables: Variables }>();
 inventoryAdjustments.use('*', supabaseAuth);
 
-const HEADER = 'id, adjustment_no, warehouse_id, notes, created_by, created_at, updated_at, source_stock_take_id';
+const HEADER = 'id, adjustment_no, warehouse_id, notes, created_by, created_at, updated_at, source_stock_take_id, status, cancelled_at, cancelled_by, cancel_reason';
 const LINE =
   'id, stock_adjustment_id, line_no, item_code, product_name, item_group, variants, description2, ' +
   'variant_key, batch_no, qty, reason_code, notes, rack_id';
@@ -88,7 +90,7 @@ const nextAdjustmentNo = (db: ScopedDb, c: Ctx): Promise<string> =>
   ), 'stock_adjustments', 'adjustment_no', `${companyDocPrefix(c)}SA-${docMonthTag(null)}`);
 
 type PoolingOwnDocNoOrExactBuckets = string | null | false;
-type Pooling = PoolingOwnDocNoOrExactBuckets;
+export type Pooling = PoolingOwnDocNoOrExactBuckets;
 
 async function poolLots(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket): Promise<PoolLot[]> {
   const { data, error } = await db.from('v_inventory_lots_open', companyScope(c))
@@ -113,7 +115,7 @@ async function openQty(db: ScopedDb, c: Ctx, warehouseId: string, b: Bucket, poo
   return (data as Array<{ qty_remaining: number | null }>).reduce((s, l) => s + Number(l.qty_remaining ?? 0), 0);
 }
 
-async function shortages(db: ScopedDb, c: Ctx, warehouseId: string, deltas: readonly BucketDelta[], pooling: Pooling): Promise<string[]> {
+export async function shortages(db: ScopedDb, c: Ctx, warehouseId: string, deltas: readonly BucketDelta[], pooling: Pooling): Promise<string[]> {
   const out: string[] = [];
   for (const d of deltas) {
     if (d.delta >= 0) continue;
@@ -124,7 +126,7 @@ async function shortages(db: ScopedDb, c: Ctx, warehouseId: string, deltas: read
   return out;
 }
 
-async function splitPooled(db: ScopedDb, c: Ctx, warehouseId: string, rows: MovementRow[], pooling: Pooling): Promise<MovementRow[]> {
+export async function splitPooled(db: ScopedDb, c: Ctx, warehouseId: string, rows: MovementRow[], pooling: Pooling): Promise<MovementRow[]> {
   if (pooling === false) return rows;
   const out: MovementRow[] = [];
   for (const r of rows) {
@@ -157,7 +159,7 @@ const costRequired = (b: Bucket) => ({
   message: `${bucketLabel(b)} has no known cost yet. Enter the unit cost for the found stock so it is not added at RM0.`,
 });
 
-async function performerStaffId(c: Ctx & { get(k: 'houzsUser'): unknown; get(k: 'supabase'): unknown; get(k: 'user'): unknown }): Promise<string> {
+export async function performerStaffId(c: Ctx & { get(k: 'houzsUser'): unknown; get(k: 'supabase'): unknown; get(k: 'user'): unknown }): Promise<string> {
   let staffId: string | null = null;
   try {
     staffId = await resolveCallerStaffId(c.get('supabase'), (c.get('houzsUser') as { id?: number } | null)?.id ?? null);
@@ -165,7 +167,7 @@ async function performerStaffId(c: Ctx & { get(k: 'houzsUser'): unknown; get(k: 
   return staffId ?? (c.get('user') as { id: string }).id;
 }
 
-type MovementRow = Record<string, unknown> & { movement_type: 'ADJUSTMENT'; warehouse_id: string; item_code: string; variant_key: string; qty: number };
+export type MovementRow = Record<string, unknown> & { movement_type: 'ADJUSTMENT'; warehouse_id: string; item_code: string; variant_key: string; qty: number };
 
 async function lineRefusal(c: Ctx, companyId: number, warehouseId: string, lines: readonly AdjustmentLine[]): Promise<{ error: string; message: string } | null> {
   const foreign = foreignBatchError(lines, companyDocPrefix(c), [BASE_COMPANY_CODE, MIRRORED_COMPANY_CODE].map(docPrefixForCode));
@@ -183,7 +185,7 @@ async function lineRefusal(c: Ctx, companyId: number, warehouseId: string, lines
 /** Review of #6222: increase lines go onto their rack; decrease lines (write-offs) come off the
     racks holding that item+variant in the warehouse, the line's rack if it names
     one. Answers the rack failures for the response's `rackErrors`. */
-async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: string, warehouseId: string, lines: readonly AdjustmentLine[], performedBy: string): Promise<string[]> {
+export async function syncAdjustmentRacks(c: Ctx, companyId: number, adjustmentNo: string, warehouseId: string, lines: readonly AdjustmentLine[], performedBy: string): Promise<string[]> {
   const sb = c.get('supabase');
   const placed = await syncDocRacks(sb, {
     companyId, docNo: adjustmentNo, performedBy,
@@ -355,6 +357,10 @@ inventoryAdjustments.get('/', async (c) => {
 
   return c.json({ adjustments: headers.map((h) => ({ ...h, lines: byDoc.get(h.id) ?? [] })) });
 });
+
+inventoryAdjustments.get('/:id/cancel-preview', cancelPreviewHandler);
+inventoryAdjustments.post('/:id/cancel', cancelAdjustmentHandler);
+inventoryAdjustments.post('/:id/reopen', reopenAdjustmentHandler);
 
 inventoryAdjustments.get('/:id', async (c) => {
   const db = scmDb(c);
@@ -562,6 +568,9 @@ inventoryAdjustments.patch('/:id', async (c) => {
      take is where the count is corrected (undo it to unwind the variance). */
   if ((headerData as Record<string, unknown>).source_stock_take_id != null) {
     return c.json({ error: 'stock_take_adjustment_readonly', message: 'This adjustment was created by a stock take and cannot be edited here. Undo the stock take to unwind it.' }, 409);
+  }
+  if ((headerData as Record<string, unknown>).status === 'CANCELLED') {
+    return c.json({ error: 'adjustment_cancelled', message: 'This adjustment is cancelled. Reopen it before editing.' }, 409);
   }
   const header = headerData as unknown as { id: string; adjustment_no: string; warehouse_id: string; notes: string | null };
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adjustmentPoBatchError, creditAdjustmentReceipts, poLineTakesVariant, type CreditPoLine } from './adjustment-po-receipts';
+import { adjustmentPoBatchError, creditAdjustmentReceipts, liveAdjustmentLines, poLineTakesVariant, type CreditPoLine } from './adjustment-po-receipts';
 
 const RED = 'fabriccode=red';
 const line = (poItemId: string, qty: number, receivedQty: number, variantKey = RED, poStatus = 'SUBMITTED'): CreditPoLine =>
@@ -44,5 +44,13 @@ describe('adjustmentPoBatchError', () => {
   });
   it('refuses this company\'s PO number that does not exist', () => {
     expect(adjustmentPoBatchError([l('HC-PO-2699-999')], 'HC-', pos)).toMatch(/no purchase order HC-PO-2699-999/);
+  });
+});
+
+describe('liveAdjustmentLines (HC-0294)', () => {
+  it('drops the lines of a cancelled adjustment, so it credits no PO line', () => {
+    const lines = [{ stock_adjustment_id: 'sa-1', qty: 2 }, { stock_adjustment_id: 'sa-2', qty: 3 }];
+    expect(liveAdjustmentLines(lines, ['sa-2'])).toEqual([{ stock_adjustment_id: 'sa-1', qty: 2 }]);
+    expect(liveAdjustmentLines(lines, [])).toEqual(lines);
   });
 });
