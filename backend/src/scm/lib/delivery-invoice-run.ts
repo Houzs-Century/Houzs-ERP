@@ -1,14 +1,17 @@
 import { companiesWithFlowOn, loadDeliveryInvoiceFlow } from './delivery-invoice-settings';
 import {
-  flowSwitchedOn, leftToFinance, linesToBill, planOrderInvoice,
+  flowSwitchedOn, giftsToFollow, leftToFinance, linesToBill, planOrderInvoice,
   type DoForInvoice, type DoLineForInvoice, type HoldResolution, type ReturnLineForInvoice, type SoLineForInvoice,
 } from './delivery-invoice-flow';
+import { deliveredDayOf } from './delivery-arrival';
 import { doLineRemaining } from './do-line-remaining';
+import { toFollowOnInvoices } from './gifts-to-follow';
 import { createSalesInvoiceFromDoLines } from './si-from-do';
 import { absorbsOrderDeposit } from './si-order-deposit';
 import { companyCodeById } from './doc-no';
 import { docPrefixForCode } from './companyScope';
 import { mytDateOf } from './my-time';
+import { chunkIn } from './paginate-all';
 import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
 import { DO_ARRIVED_STATES, doCountsAsInvoiceable } from '../shared/do-shipped-states';
 
@@ -34,13 +37,6 @@ const photoCountOf = (d: DoRow): number => {
   return d.pod_r2_key ? 1 : 0;
 };
 
-/** The day a delivery was marked delivered: the day its driver or the office gave, else the day it was marked. */
-export const deliveredDayOf = (d: Pick<DoRow, 'delivered_at' | 'customer_delivered_date'>): string | null => {
-  const day = (d.customer_delivered_date ?? '').slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
-  return d.delivered_at ? mytDateOf(d.delivered_at) : null;
-};
-
 const lastSettledOf = (issues: readonly IssueRow[]): IssueRow | null => issues
   .filter((i) => i.holds_invoice === true && (i.resolution === 'counted' || i.resolution === 'case_closed') && i.resolved_at)
   .sort((a, b) => String(b.resolved_at).localeCompare(String(a.resolved_at)))[0] ?? null;
@@ -54,24 +50,26 @@ export function holdStateOf(issues: readonly IssueRow[]): { openHold: boolean; s
   return { openHold, settledBy: last.resolution as HoldResolution, settledDay: mytDateOf(String(last.resolved_at)) };
 }
 
-const latestOf = (...times: Array<string | null | undefined>): string | null =>
+/** The latest of these moments; the ones that are missing do not count. */
+export const latestOf = (...times: Array<string | null | undefined>): string | null =>
   times.filter((t): t is string => !!t).reduce<string | null>((a, b) => (a == null || Date.parse(b) > Date.parse(a) ? b : a), null);
 
-async function cancelTimesOf(sb: Db, companyId: number, invoiceIds: string[]):
+/** When each of these cancelled sales invoices of the company was cancelled. */
+export async function cancelTimesOf(sb: Db, companyId: number, invoiceIds: string[]):
   Promise<{ ok: true; at: Map<string, string> } | { ok: false; reason: string }> {
-  const { data: sis, error: siErr } = await sb.from('sales_invoices')
-    .select('id, updated_at').eq('company_id', companyId).in('id', invoiceIds);
-  if (siErr) return { ok: false, reason: siErr.message };
-  const { data: audit, error: auditErr } = await sb.from('entity_audit_log')
-    .select('entity_id, created_at').eq('entity_type', 'SALES_INVOICE').eq('action', 'CANCEL')
-    .eq('company_id', companyId).in('entity_id', invoiceIds);
-  if (auditErr) return { ok: false, reason: auditErr.message };
+  const [sis, audit] = await Promise.all([
+    chunkIn<{ id: string; updated_at: string }>(invoiceIds, (part, from, to) => sb.from('sales_invoices')
+      .select('id, updated_at').eq('company_id', companyId).in('id', part).order('id').range(from, to)),
+    chunkIn<{ entity_id: string; created_at: string }>(invoiceIds, (part, from, to) => sb.from('entity_audit_log')
+      .select('entity_id, created_at').eq('entity_type', 'SALES_INVOICE').eq('action', 'CANCEL')
+      .eq('company_id', companyId).in('entity_id', part).order('id').range(from, to)),
+  ]);
+  if (sis.error) return { ok: false, reason: sis.error.message };
+  if (audit.error) return { ok: false, reason: audit.error.message };
   const cancelled = new Map<string, string>();
-  for (const a of (audit ?? []) as Array<{ entity_id: string; created_at: string }>) {
-    cancelled.set(a.entity_id, latestOf(cancelled.get(a.entity_id), a.created_at) as string);
-  }
+  for (const a of audit.data) cancelled.set(a.entity_id, latestOf(cancelled.get(a.entity_id), a.created_at) as string);
   // shortcut: updated_at also moves with any later recompute, so it only stands in for a cancel whose history row was not written; a cancelled_at column on sales_invoices would replace both reads.
-  const at = new Map(((sis ?? []) as Array<{ id: string; updated_at: string }>).map((s) => [s.id, cancelled.get(s.id) ?? s.updated_at]));
+  const at = new Map(sis.data.map((s) => [s.id, cancelled.get(s.id) ?? s.updated_at]));
   if (at.size < invoiceIds.length) return { ok: false, reason: 'one of them could not be found' };
   return { ok: true, at };
 }
@@ -95,15 +93,15 @@ export async function runDeliveryInvoiceForOrder(
   if (!flowSwitchedOn(flow.settings)) return { ok: true, status: 'flow_off' };
 
   const { data: so, error: soErr } = await sb.from('mfg_sales_orders')
-    .select('doc_no').eq('doc_no', p.docNo).eq('company_id', p.companyId).maybeSingle();
+    .select('doc_no, status').eq('doc_no', p.docNo).eq('company_id', p.companyId).maybeSingle();
   if (soErr) return { ok: false, status: 'read_failed', reason: `order: ${soErr.message}` };
   if (!so) return { ok: true, status: 'no_order' };
 
   const { data: soItems, error: soItemsErr } = await sb.from('mfg_sales_order_items')
-    .select('id, qty, total_sen, cancelled').eq('doc_no', p.docNo).eq('company_id', p.companyId);
+    .select('id, item_group, item_code, qty, total_sen, cancelled').eq('doc_no', p.docNo).eq('company_id', p.companyId);
   if (soItemsErr) return { ok: false, status: 'read_failed', reason: `order lines: ${soItemsErr.message}` };
-  const soLines: SoLineForInvoice[] = ((soItems ?? []) as Array<{ id: string; qty: number | null; total_sen: number | null; cancelled: boolean | null }>)
-    .map((l) => ({ id: l.id, qty: Number(l.qty) || 0, totalSen: Number(l.total_sen) || 0, cancelled: l.cancelled === true }));
+  const soLines: SoLineForInvoice[] = ((soItems ?? []) as Array<{ id: string; item_group: string | null; item_code: string | null; qty: number | null; total_sen: number | null; cancelled: boolean | null }>)
+    .map((l) => ({ id: l.id, itemGroup: l.item_group, itemCode: l.item_code, qty: Number(l.qty) || 0, totalSen: Number(l.total_sen) || 0, cancelled: l.cancelled === true }));
 
   const { data: doRows, error: doErr } = await sb.from('delivery_orders')
     .select('id, status, delivered_at, customer_delivered_date, pod_r2_key, pod_photo_keys')
@@ -191,12 +189,23 @@ export async function runDeliveryInvoiceForOrder(
     }
   }
 
+  const earlier = await toFollowOnInvoices(sb, p.companyId, soLines.map((l) => l.id));
+  if (!earlier.ok) return { ok: false, status: 'read_failed', reason: `gifts to follow: ${earlier.reason}` };
+  const listed = new Map(earlier.qty);
+  const pickedQty = new Map(picks.map((k) => [k.doItemId, k.qty]));
+  for (const l of rem.lines.values()) {
+    const soItemId = soItemOfDoItem.get(l.doItemId);
+    if (soItemId) listed.set(soItemId, (listed.get(soItemId) ?? 0) + l.invoiced + (pickedQty.get(l.doItemId) ?? 0));
+  }
+  const gifts = (so as { status?: string | null }).status === 'CLOSED' ? [] : giftsToFollow(soLines, listed);
+
   const code = await companyCodeById(sb, p.companyId);
   if (!code) return { ok: false, status: 'read_failed', reason: `company ${p.companyId} has no code to number under` };
   const r = await createSalesInvoiceFromDoLines(sb, {
     companyId: p.companyId,
     docPrefix: docPrefixForCode(code),
     picks,
+    toFollow: gifts,
     asDraft: false,
     createdBy: p.actorId ?? SCM_SYSTEM_STAFF_ID,
     actor: null,
@@ -206,7 +215,7 @@ export async function runDeliveryInvoiceForOrder(
   if (!r.ok) return { ok: false, status: 'refused', reason: String(r.body.error ?? r.status) };
   return {
     ok: true, status: 'invoiced', invoiceNumber: r.body.invoiceNumber, invoiceDate: plan.invoiceDate, doIds: plan.doIds,
-    lines: picks.length, revenue: r.body.revenue.status,
+    lines: picks.length + gifts.length, revenue: r.body.revenue.status,
   };
 }
 
