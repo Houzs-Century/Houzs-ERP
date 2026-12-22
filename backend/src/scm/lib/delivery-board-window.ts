@@ -96,10 +96,11 @@ export function bandFilter<Q extends { or: (expr: string) => Q }>(q: Q, band: Ba
   return band && band !== 'invalid' ? q.or(`${bandHeaderOr(band.band, today)}${orAlso}`) : q;
 }
 
-/** A band request answers with its own rows only; sub-board rows ride page 0. */
-export function bandRows<T extends { row_type: string; effective_delivery_date: string | null }>(rows: T[], band: BandParams, today: string): T[] {
+/** A band request answers with its own rows only; sub-board rows ride page 0. A Balance row with no date yet comes with
+ *  its order (`band_date`), the band that read the order. */
+export function bandRows<T extends { row_type: string; effective_delivery_date: string | null; band_date?: string | null }>(rows: T[], band: BandParams, today: string): T[] {
   if (!band || band === 'invalid') return rows;
-  return rows.filter((o) => bandOf(o.effective_delivery_date, today) === band.band && (o.row_type === 'so' || band.page === 0));
+  return rows.filter((o) => bandOf(o.band_date ?? o.effective_delivery_date, today) === band.band && (o.row_type === 'so' || band.page === 0));
 }
 
 async function ownSoDocs(

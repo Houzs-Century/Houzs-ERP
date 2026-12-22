@@ -26,7 +26,7 @@
 import { useState } from 'react';
 import { X, MessageSquare } from 'lucide-react';
 import { Button } from '@2990s/design-system';
-import {
+import { isUndatedBalance,
   assrJobKindLabel,
   useCoDeliverySiblings,
   rowRefOf,
@@ -137,13 +137,14 @@ export const doIdsOfRows = (rows: readonly PlanningOrder[]): string[] =>
 /** Orders whose ticked rows go out on different dates: one message quotes one date, so they are not sent. */
 export function docsOnTwoDates(rows: readonly PlanningOrder[]): Set<string> {
   const dates = new Map<string, Set<string>>();
-  for (const r of rows) if (r.row_type === 'so') dates.set(r.so_doc_no, (dates.get(r.so_doc_no) ?? new Set<string>()).add(effectiveDate(r)));
+  for (const r of rows) if (r.row_type === 'so' && !isUndatedBalance(r)) dates.set(r.so_doc_no, (dates.get(r.so_doc_no) ?? new Set<string>()).add(effectiveDate(r)));
   return new Set([...dates].filter(([, d]) => d.size > 1).map(([doc]) => doc));
 }
 
 export const SKIP_LABEL: Record<string, string> = {
   not_found: 'order not found',
   two_dates: 'ticked on two delivery dates, tick one row at a time',
+  balance_no_date: 'Balance has no delivery date yet',
   no_phone: 'no usable phone',
   no_balance: 'nothing owed',
   no_address: 'no address on the order',
@@ -192,7 +193,9 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
   const groups = new Map<string, PlanningOrder[]>();
   const noPhone: PlanningOrder[] = [];
   const twoDates = docsOnTwoDates(rows);
+  const undatedDocs = uniqDocs(rows.filter(isUndatedBalance));
   for (const r of rows) {
+    if (isUndatedBalance(r)) continue;
     if (twoDates.has(r.so_doc_no)) continue;
     const key = phoneKey(r.phone) && (r.row_type === 'assr' ? r.so_doc_no : phoneKey(r.phone));
     if (!key) { noPhone.push(r); continue; }
@@ -437,6 +440,12 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
           {twoDates.size > 0 && (
             <div style={{ padding: 'var(--space-3)', border: '1px dashed var(--line)', borderRadius: 'var(--radius-md)', color: 'var(--c-burnt)', fontSize: 'var(--fs-12)' }}>
               Not sent, ticked on two delivery dates: {[...twoDates].join(', ')}. One message quotes one date, so tick one row at a time.
+            </div>
+          )}
+
+          {undatedDocs.length > 0 && (
+            <div style={{ padding: 'var(--space-3)', border: '1px dashed var(--line)', borderRadius: 'var(--radius-md)', color: 'var(--c-burnt)', fontSize: 'var(--fs-12)' }}>
+              Balance not included, no delivery date yet: {undatedDocs.join(', ')}. Set its Delivery Date first.
             </div>
           )}
 

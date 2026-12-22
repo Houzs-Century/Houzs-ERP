@@ -11,7 +11,7 @@ import { soExemptionExpiryOf } from '../../../lib/so-exemption-expiry';
 import { assrSeqOf } from './delivery-job';
 import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
 import { isTargetRow, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
-export { rowPartOf, rowRefOf, soRowTarget, sumPerOrder, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
+export { isUndatedBalance, rowPartOf, rowRefOf, soRowTarget, sumPerOrder, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
 import { DELIVERY_STATES, type DeliveryState, type RegionCode, type RegionKey, type PlanningRowType, type AssrJobKind, type PlanningOrder, type ArrangementStage } from '../../../../../shared/src/lib/fleet-day/types';
 
 export { DELIVERY_STATES };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTargetRow, rowPartOf, rowRefOf, soRowTarget, sumPerOrder } from '../../../../../shared/src/lib/fleet-day/row-target';
+import { isTargetRow, isUndatedBalance, rowPartOf, rowRefOf, soRowTarget, sumPerOrder } from '../../../../../shared/src/lib/fleet-day/row-target';
 import { docsOnTwoDates, doIdsOfRows } from '../components/SendDeliveryMessageModal';
 import { rowIdOf, selectedBillTotals, soDocNosFromSelection, tickedTargets } from '../components/DeliveryPlanningBoard';
 import { mergeRowsIntoBoard } from './board-row-refresh';
@@ -46,6 +46,12 @@ describe('an order on several rows', () => {
     expect(docsOnTwoDates([first, second])).toEqual(new Set(['SO-1']));
     expect(docsOnTwoDates([second, balance]).size).toBe(0);
     expect(doIdsOfRows(all)).toEqual(['a', 'b']);
+  });
+  it('a Balance with no date yet is told to nobody, and does not hold its delivery order back', () => {
+    const undated = row({ split_part: 'balance', row_key: 'SO-1#BALANCE', row_do_id: null, amended_delivery_date: null, customer_delivery_date: null, effective_delivery_date: null });
+    expect([first, balance, undated].map(isUndatedBalance)).toEqual([false, false, true]);
+    expect(docsOnTwoDates([first, undated]).size).toBe(0);
+    expect(planBulkMessageStatus([undated], 'Confirmed')).toMatchObject({ targets: [], undatedBalance: 1 });
   });
   it('writes the message status of an order once', () => {
     expect(planBulkMessageStatus([first, second], 'Confirmed').targets).toHaveLength(1);

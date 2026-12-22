@@ -8,7 +8,7 @@ import { computeReleaseGate } from '../../services/agents/release-gate';
 import { pickDisplayCrew } from '../routes/delivery-planning-fields';
 import { stateToRegionsFromConfig, regionsWithDining, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from './delivery-board-regions';
 import type { SoBoardMaps } from './delivery-board-maps';
-import { partFacts, soRowParts } from './delivery-board-split';
+import { balanceUndated, partFacts, soRowParts } from './delivery-board-split';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 export type SoHeaderRow = {
@@ -102,14 +102,16 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
     const { exec, trip, dpNo } = partFacts(docNo, part, m);
     const { dos } = part;
     const crew = pickDisplayCrew(dos.map((d) => d.id), (id) => m.crewByDo.get(id) ?? m.typedCrewByDo.get(id) ?? null, (cr) => !!cr.driver_1_name);
-    const amendedDD = part.ownDate ?? soAmendedDD;
-    const effectiveDD = part.ownDate ?? soEffectiveDD;
+    const undated = balanceUndated(part, soEffectiveDD, m.doByDoc.get(docNo) ?? [], m.doExecById);
+    const amendedDD = undated ? null : part.ownDate ?? soAmendedDD;
+    const effectiveDD = undated ? null : part.ownDate ?? soEffectiveDD;
     const state: DeliveryState = part.arrived ? 'DELIVERED' : x.deriveState({
-      storedOverride: stored, status, readiness, effectiveDD, amendedDD, salesExemptionExpiry, today: x.today,
+      storedOverride: stored, status, readiness: undated ? { ...readiness, isShipReady: true } : readiness, effectiveDD, amendedDD, salesExemptionExpiry, today: x.today,
       ...(part.split === null ? { delivered, remaining } : { delivered: 0, remaining: 1 }),
     });
     return {
       ...(part.split === null ? {} : { split_part: part.split, row_key: part.rowKey, row_do_id: dos[0]?.id ?? null }),
+      ...(undated ? { band_date: soEffectiveDD } : {}),
       row_type: 'so' as 'so' | 'assr' | 'dp' | 'project',
       ref: null as string | null,
       so_ref: salesOrderRefOf(r) || null,
@@ -149,7 +151,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       })(),
       so_date: r.so_date ?? null,
       // sales_exemption_expiry follows customer_delivery_date (owner 2026-12-15, migration 20261215T2300).
-      customer_delivery_date: customerDD, sales_exemption_expiry: frozenExpiry,
+      customer_delivery_date: undated ? null : customerDD, sales_exemption_expiry: frozenExpiry,
       customer_deliver_by_date: r.customer_deliver_by_date ?? null,
       amend_date_from_customer: amendDateFromCustomer,
       amended_delivery_date: amendedDD,
@@ -165,7 +167,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       house_type: r.houseType ?? r.house_type ?? null,
       replacement_disposal: r.replacementDisposal ?? r.replacement_disposal ?? null,
       referral: r.referral ?? null,
-      delivery_message_status: r.deliveryMessageStatus ?? r.delivery_message_status ?? null,
+      delivery_message_status: undated ? null : r.deliveryMessageStatus ?? r.delivery_message_status ?? null,
       disposal_request: r.disposalRequest ?? r.disposal_request ?? null,
       dp_remark: r.dpRemark ?? r.dp_remark ?? null,
       so_note: x.showSoNote ? (r.note?.trim() || null) : null,

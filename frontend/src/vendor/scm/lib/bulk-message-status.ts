@@ -1,5 +1,6 @@
 import type { AssrJobKind, PlanningOrder } from './delivery-planning-queries';
 import { assrSeqOf } from './delivery-job';
+import { isUndatedBalance } from '../../../../../shared/src/lib/fleet-day/row-target';
 
 export const TO_SEND_DRIVER_INFO = 'To Send Driver Info';
 
@@ -21,14 +22,16 @@ export type BulkStatusPlan = {
   targets: Array<{ order: PlanningOrder; target: MessageStatusTarget }>;
   alreadySet: number;
   notApplicable: number;
+  undatedBalance: number;
 };
 
 /** The ticked rows a bulk status change writes: rows already on the status and project rows are left alone. */
 export function planBulkMessageStatus(ticked: PlanningOrder[], status: string): BulkStatusPlan {
-  const plan: BulkStatusPlan = { targets: [], alreadySet: 0, notApplicable: 0 };
+  const plan: BulkStatusPlan = { targets: [], alreadySet: 0, notApplicable: 0, undatedBalance: 0 };
   for (const order of ticked) {
     const target = messageStatusTargetOf(order);
     if (!target) plan.notApplicable += 1;
+    else if (isUndatedBalance(order)) plan.undatedBalance += 1;
     else if (order.delivery_message_status === status) plan.alreadySet += 1;
     else if (target.type === 'so' && plan.targets.some((t) => t.target.type === 'so' && t.target.id === target.id)) continue;
     else plan.targets.push({ order, target });
