@@ -59,7 +59,7 @@ export async function markRequestPcoIssued(
 async function releaseRequestFromCancelledOrder(
   sb: SupabaseClient,
   companyId: number,
-  order: { id: string; number: string | null; link: 'po_id' | 'pco_id'; issued: 'PO_ISSUED' | 'PCO_ISSUED'; label: string },
+  order: { id: string; number: string | null; link: 'po_id' | 'pco_id'; issued: 'PO_ISSUED' | 'PCO_ISSUED'; label: string; name: string },
   actor: AuditActor | null | undefined,
 ): Promise<void> {
   const { data, error } = await sb.from('product_requests').select('id, request_no')
@@ -74,30 +74,23 @@ async function releaseRequestFromCancelledOrder(
       entityType: 'PRODUCT_REQUEST', entityId: String(r.id), entityDocNo: String(r.request_no), action: 'UPDATE',
       actor, companyId, statusSnapshot: 'APPROVED',
       fieldChanges: compactChanges([fieldChange('status', order.issued, 'APPROVED'), fieldChange(order.label, order.number, null)]),
-      note: `${order.number ?? order.label} cancelled`,
+      note: `${order.number ?? order.name} cancelled`,
     });
   }
 }
 
-/** A cancelled Purchase Order lets go of the request it was raised from: the
-    request reads APPROVED again, with no po_id, so the Purchaser can raise
-    another order from it (2990-0027). Guarded on the request still naming this
-    PO. A reopened PO does not take it back. */
 export const releaseRequestFromCancelledPo = (
   sb: SupabaseClient,
   companyId: number,
   po: { id: string; po_number: string | null },
   actor: AuditActor | null | undefined,
 ): Promise<void> =>
-  releaseRequestFromCancelledOrder(sb, companyId, { id: po.id, number: po.po_number, link: 'po_id', issued: 'PO_ISSUED', label: 'poNumber' }, actor);
+  releaseRequestFromCancelledOrder(sb, companyId, { id: po.id, number: po.po_number, link: 'po_id', issued: 'PO_ISSUED', label: 'poNumber', name: 'Purchase Order' }, actor);
 
-/** A cancelled Purchase Consignment Order lets go of the request it was raised
-    from (2990-0088): the request reads APPROVED again, with no pco_id, so a new
-    PC Order can be raised from it. Guarded on the request still naming this PCO. */
 export const releaseRequestFromCancelledPco = (
   sb: SupabaseClient,
   companyId: number,
   pco: { id: string; pc_number: string | null },
   actor: AuditActor | null | undefined,
 ): Promise<void> =>
-  releaseRequestFromCancelledOrder(sb, companyId, { id: pco.id, number: pco.pc_number, link: 'pco_id', issued: 'PCO_ISSUED', label: 'pcoNumber' }, actor);
+  releaseRequestFromCancelledOrder(sb, companyId, { id: pco.id, number: pco.pc_number, link: 'pco_id', issued: 'PCO_ISSUED', label: 'pcoNumber', name: 'PC Order' }, actor);
