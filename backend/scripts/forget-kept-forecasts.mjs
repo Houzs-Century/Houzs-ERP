@@ -19,7 +19,8 @@
    COMPANIES  company ids, comma separated (e.g. 1,2) - required.
    MONTHS     YYYY-MM, comma separated (e.g. 2026-09,2026-10) - required.
 
-   MODE=plan (default) lists the rows that would go and writes nothing.
+   MODE=plan (default) lists the rows that would go (company, month, when kept)
+   and writes nothing. No money is printed: Actions logs here are public.
    MODE=apply needs CONFIRM="FORGET <n> KEPT FORECASTS" with n as the plan
    counted it, deletes in one transaction, then re-reads on a FRESH connection
    and fails unless each named row is gone (or already kept again by the job,
@@ -27,6 +28,7 @@
 
    RE-RUN: inert once the rows are gone; after the job has kept them again it
    forgets them again, so run it only when the books under them changed. */
+import './lib/public-log-guard.mjs';
 import postgres from 'postgres';
 
 const MODE = (process.env.MODE || 'plan').toLowerCase();
@@ -44,12 +46,10 @@ const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error('DATABASE_URL is not set'); process.exit(2); }
 const connect = () => postgres(DSN, { ssl: DSN.includes('sslmode=disable') ? false : 'require', prepare: false, max: 1 });
 const note = (m) => console.log(process.env.GITHUB_ACTIONS ? `::notice::${m}` : m);
-const ringgit = (sen) => (sen === null || sen === undefined ? '-' : (Number(sen) / 100).toFixed(2));
 
 const keptRows = (sql) => sql`
   SELECT company_id::int AS company_id, month, kept_on::text AS kept_on, rebuilt, taken_at, taken_by,
-         md5(figures::text || coalesce(revenue::text, '')) AS digest,
-         figures->'total'->'totals'->>'netProfitSen' AS net_sen
+         md5(figures::text || coalesce(revenue::text, '')) AS digest
     FROM scm.acc_forecast_kept
    WHERE company_id = ANY(${COMPANIES})
    ORDER BY company_id, month`;
@@ -62,7 +62,7 @@ async function main() {
     const going = before.filter(named);
     const staying = before.filter((r) => !named(r));
     note(`companies ${COMPANIES.join(', ')}; months ${MONTHS.join(', ')}`);
-    for (const r of going) note(`  forget company ${r.company_id} ${r.month}: kept ${r.kept_on}${r.rebuilt ? ' (rebuilt)' : ''} at ${r.taken_at.toISOString()}, net profit ${ringgit(r.net_sen)}`);
+    for (const r of going) note(`  forget company ${r.company_id} ${r.month}: kept ${r.kept_on}${r.rebuilt ? ' (rebuilt)' : ''} at ${r.taken_at.toISOString()}`);
     for (const c of COMPANIES) for (const m of MONTHS) if (!going.some((r) => r.company_id === c && r.month === m)) note(`  company ${c} ${m}: nothing kept, nothing to forget`);
     note(`${going.length} kept forecast(s) to forget; ${staying.length} other kept row(s) of these companies stay`);
 
