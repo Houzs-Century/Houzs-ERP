@@ -49,7 +49,8 @@ import { DO_SIZE as S, DO_THEME as T, pt } from './delivery-order-theme';
 import { docVariantLine, loadCustomerFabricMaps } from './supplier-doc-data';
 import { stripBookText } from '../../../../../shared/src/vendor/scm/lib/book-text';
 import {
-  buildPickSections, isSofaAccessory, fmtM3, formatRacksCompact, loadingOrder, lorriesFor, packCategory, regionLorryLabel, regionStops,
+  buildPickSections, customerStops, isSofaAccessory, fmtM3, formatRacksCompact, loadingOrder, lorriesFor, packCategory, pickSectionsByCustomer,
+  regionLorryLabel, regionStops,
   type PickRow, type PickSection,
 } from './packing-list-model';
 import type { PackingItem, PackingListRow, PackingRegionRow, PackingScope, PackingStop } from './packing-list-queries';
@@ -380,6 +381,10 @@ function lorryLayout(withCompany: boolean): PickLayout {
   });
 }
 
+function customerLayout(withCompany: boolean): PickLayout {
+  return { ...lorryLayout(withCompany), emptyText: 'Nothing to pick: no delivery order in this region has goods lines.' };
+}
+
 function regionLayout(region: Pick<PackingRegionRow, 'dos'>, withCompany: boolean): PickLayout {
   return pickLayout({
     withCompany,
@@ -608,10 +613,10 @@ function estimateRowH(doc: Doc, row: string[]): number {
   return lines * pt(S.min + 0.5) * 1.15 + CELL_PAD.top + CELL_PAD.bottom + 0.5;
 }
 
-function drawPartB(doc: Doc, autoTable: AutoTable, startY: number, stops: readonly PackingStop[], fabric: Fabric): number {
+function drawPartB(doc: Doc, autoTable: AutoTable, startY: number, printOrder: readonly PackingStop[], fabric: Fabric): number {
   let y = startY;
   let first = true;
-  for (const { stop } of loadingOrder(stops)) {
+  for (const stop of printOrder) {
     const rows = stop.do_missing ? [] : stopRows(doc, stop, fabric);
     const headerH = drawStopHeader(doc, 0, stop, false);
     const firstRows = rows.slice(0, 2).reduce((n, r) => n + estimateRowH(doc, r), 0);
@@ -697,7 +702,7 @@ export async function renderPackingListInto(
 
   if (y + PART_B_MIN_ROOM > TABLE_BOTTOM) { doc.addPage(); y = CONT_TOP_A; } else { y += 3; }
   y = drawPartHeading(doc, y, 'PART B · LOAD BY CUSTOMER (LAST CUSTOMER IN FIRST)');
-  y = drawPartB(doc, autoTable, y, list.stops, fabric);
+  y = drawPartB(doc, autoTable, y, loadingOrder(list.stops).map((s) => s.stop), fabric);
 
   if (y > CLOSING_TOP) doc.addPage();
 
@@ -818,12 +823,21 @@ export function packingRegionFileName(region: Pick<PackingRegionRow, 'label' | '
   return `${safeName((region.label || region.region).trim() || 'region')}-${date}.pdf`;
 }
 
+/** "KL-SEL-customers-2026-11-28.pdf". */
+export function packingCustomersFileName(region: Pick<PackingRegionRow, 'label' | 'region'>, date: string): string {
+  return `${safeName((region.label || region.region).trim() || 'region')}-customers-${date}.pdf`;
+}
+
+function regionLoadCol(region: PackingRegionRow): StripCol {
+  return {
+    caption: 'This region',
+    lines: [[`${region.do_count} DO · ${region.customer_count} ${region.customer_count === 1 ? 'customer' : 'customers'} · ${unitsLabel(region.units)}`, true]],
+  };
+}
+
 function drawRegionSummary(doc: Doc, top: number, region: PackingRegionRow): number {
   return drawInfoStrip(doc, top, [
-    {
-      caption: 'This region',
-      lines: [[`${region.do_count} DO · ${region.customer_count} ${region.customer_count === 1 ? 'customer' : 'customers'} · ${unitsLabel(region.units)}`, true]],
-    },
+    regionLoadCol(region),
     { caption: 'Lorries', lines: [[region.lorry_plates.length > 0 ? region.lorry_plates.join(', ') : 'None yet', true]] },
   ]);
 }
@@ -890,15 +904,21 @@ export async function renderPackingRegionInto(
   y = drawPartHeading(doc, y, 'PICK BY CATEGORY');
   y = drawPartA(doc, autoTable, y, buildPickSections(regionStops(region), (it) => variantText(it, fabric)), regionLayout(region, opts.scope === 'tms'));
   y = drawCustomerKey(doc, autoTable, y, region);
+  closeRegionSheet(doc, { y, startPage, region, label, dateText, brands, part: opts.part });
+}
 
-  if (y > CLOSING_TOP) doc.addPage();
+function closeRegionSheet(doc: Doc, s: {
+  y: number; startPage: number; region: PackingRegionRow; label: string; dateText: string; brands: readonly SheetBrand[]; part: SheetPart | null;
+}): void {
+  const { startPage, region, label, dateText, brands } = s;
+  if (s.y > CLOSING_TOP) doc.addPage();
 
   const pageCount = doc.getNumberOfPages();
   const total = pageCount - startPage + 1;
   for (let p = startPage; p <= pageCount; p += 1) {
     doc.setPage(p);
-    const footRight = `${label}${partSuffix(opts.part)} · ${dateText} · Page : ${p - startPage + 1} of ${total}`;
-    if (p > startPage) drawRunningHeader(doc, `PACKING LIST · Region : ${label}${partSuffix(opts.part)}`, [dateText, `${region.do_count} DO`]);
+    const footRight = `${label}${partSuffix(s.part)} · ${dateText} · Page : ${p - startPage + 1} of ${total}`;
+    if (p > startPage) drawRunningHeader(doc, `PACKING LIST · Region : ${label}${partSuffix(s.part)}`, [dateText, `${region.do_count} DO`]);
     if (p === pageCount) {
       drawSignatureClosing(doc, {
         titles: ['Picked By (Warehouse)', 'Checked By'],
@@ -913,10 +933,70 @@ export async function renderPackingRegionInto(
   setInk(doc, T.ink);
 }
 
+/** Draw ONE region's By customer sheet (owner 2026-12-22): the lorry sheet's Part A and Part B over
+ *  every DO of the region that day, with no lorry, no crew and no stop sequence. */
+export async function renderPackingCustomersInto(
+  doc: Doc,
+  autoTable: AutoTable,
+  region: PackingRegionRow,
+  opts: { date: string; runUrl: string | null; letterheads: SheetLetterheads; scope: PackingScope; part: SheetPart | null },
+): Promise<void> {
+  await ensurePdfCjkFont(doc, [region]);
+  const brands = sheetBrands(sheetCompanyCodes(region.dos), opts.letterheads, activeSheetBrand());
+  const fabric = await loadCustomerFabricMaps(region.dos.flatMap((d) => d.items));
+  const startPage = doc.getNumberOfPages();
+  const label = region.label || region.region;
+  const day = weekday(opts.date);
+  const dateText = fmtDocDate(opts.date);
+  const stops = customerStops(region);
+  const volumes = region.dos.map((d) => d.m3_milli).filter((v): v is number => v != null);
+
+  const ruleY = drawSlimHeader(doc, {
+    docNoText: `Region : ${label}${partSuffix(opts.part)}`,
+    subLine: `Delivery Date ${dateText}${day ? ` (${day})` : ''}`,
+    qr: opts.runUrl ? { url: opts.runUrl, caption: SCAN_CAPTION } : null,
+    brands,
+  });
+  let y = drawInfoStrip(doc, ruleY + 3, [
+    regionLoadCol(region),
+    { caption: 'Volume', lines: [[volumes.length > 0 ? (fmtM3(volumes.reduce((a, b) => a + b, 0)) ?? DASH) : DASH, true]] },
+  ]) + 5;
+  y = drawPartHeading(doc, y, 'PART A · PICK BY CATEGORY');
+  y = drawPartA(
+    doc, autoTable, y,
+    pickSectionsByCustomer(buildPickSections(stops, (it) => variantText(it, fabric))),
+    customerLayout(opts.scope === 'tms'),
+  );
+
+  if (y + PART_B_MIN_ROOM > TABLE_BOTTOM) { doc.addPage(); y = CONT_TOP_A; } else { y += 3; }
+  y = drawPartHeading(doc, y, 'PART B · BY CUSTOMER (NUMBERS MATCH PART A, NOT A STOP SEQUENCE)');
+  y = drawPartB(doc, autoTable, y, stops, fabric);
+  closeRegionSheet(doc, { y, startPage, region, label, dateText, brands, part: opts.part });
+}
+
 /** Regions -> one file, each region starting on its own page. */
 export async function generatePackingRegionsPdf(
   regions: readonly PackingRegionRow[],
   opts: { date: string; action: PdfAction; scope: PackingScope },
+): Promise<void> {
+  await printRegions(regions, opts, renderPackingRegionInto, packingRegionFileName, `packing-regions-${opts.date}.pdf`);
+}
+
+/** The By customer sheets of the regions -> one file. Split and QR are the region sheet's own, so
+ *  one scan counts for both sheets of a region. */
+export async function generatePackingCustomersPdf(
+  regions: readonly PackingRegionRow[],
+  opts: { date: string; action: PdfAction; scope: PackingScope },
+): Promise<void> {
+  await printRegions(regions, opts, renderPackingCustomersInto, packingCustomersFileName, `packing-customers-${opts.date}.pdf`);
+}
+
+async function printRegions(
+  regions: readonly PackingRegionRow[],
+  opts: { date: string; action: PdfAction; scope: PackingScope },
+  renderInto: typeof renderPackingRegionInto,
+  fileName: typeof packingRegionFileName,
+  manyName: string,
 ): Promise<void> {
   if (regions.length === 0) return;
   const { doc, autoTable } = await newDoc();
@@ -926,11 +1006,10 @@ export async function generatePackingRegionsPdf(
     for (let j = 0; j < pieces.length; j += 1) {
       if (i > 0 || j > 0) doc.addPage();
       const { sheet, part } = pieces[j]!;
-      await renderPackingRegionInto(doc, autoTable, sheet, {
+      await renderInto(doc, autoTable, sheet, {
         date: opts.date, scope: opts.scope, letterheads, runUrl: await regionRunUrlFor(sheet, opts.date, part), part,
       });
     }
   }
-  const name = regions.length === 1 ? packingRegionFileName(regions[0]!, opts.date) : `packing-regions-${opts.date}.pdf`;
-  deliverPdf(doc, name, opts.action);
+  deliverPdf(doc, regions.length === 1 ? fileName(regions[0]!, opts.date) : manyName, opts.action);
 }
