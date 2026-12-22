@@ -1035,7 +1035,7 @@ export function DeliveryPlanningBoard({
       'em_delivery_status', 'consignment_no', 'vessel_voyage', 'etd_port_klang',
       'bs_delivery_date', 'esb_remarks', 'bs_remarks', 'ctn',
       'trip_no', 'lorry', 'driver', 'driver_ic', 'driver_contact', 'driver_2', 'helper_1', 'helper_2',
-      'dp_remark', 'do_date', 'delivered_at',
+      'dp_remark', 'so_note', 'do_date', 'delivered_at',
       'wa_message', 'pod', 'delivery_substatus',
     ];
     const pos = new Map(DP_DEFAULT_ORDER.map((k, i) => [k, i] as const));
@@ -1342,6 +1342,13 @@ export function DeliveryPlanningBoard({
       ),
       searchValue: (o) => o.dp_remark ?? '',
       exportValue: (o) => o.dp_remark ?? '',
+    },
+    {
+      key: 'so_note', label: 'SO Note', width: 220,
+      accessor: (o) => (o.row_type !== 'so' ? <span style={{ color: 'var(--hz-c-ink-muted)' }}>n/a</span>
+        : o.so_note ? <span title={o.so_note}>{detail(o.so_note)}</span> : detail('—')),
+      searchValue: (o) => o.so_note ?? '',
+      exportValue: (o) => o.so_note ?? '',
     },
     {
       key: 'stock_remark', label: 'Stock', width: 170, groupable: true,
