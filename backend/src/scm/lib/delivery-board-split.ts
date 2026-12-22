@@ -1,6 +1,7 @@
 import { DO_ARRIVED_STATES } from '../shared/do-shipped-states';
 import type { DoExecOut } from '../routes/delivery-planning-fields';
 import type { BoardDo, SoBoardMaps } from './delivery-board-maps';
+import { myDayOf } from './own-fleet-load';
 
 const ARRIVED = new Set<string>(DO_ARRIVED_STATES);
 
@@ -30,6 +31,18 @@ export function soRowParts(docNo: string, status: string, m: SoBoardMaps): SoRow
   }));
   if (hasBalance) parts.push({ split: 'balance', rowKey: `${docNo}#BALANCE`, dos: [], ownDate: null, arrived: false });
   return parts;
+}
+
+/** Is the order's date still the date of a delivery order, so its Balance has none yet (owner 2026-12-22, "先留空")? A
+ *  delivery order follows the order's date unless it has its own, or it arrived before that date. */
+export function balanceUndated(part: SoRowPart, soDate: string | null, dos: readonly BoardDo[], execById: SoBoardMaps['doExecById']): boolean {
+  if (part.split !== 'balance') return false;
+  return !soDate || dos.some((d) => {
+    if (d.ownDate) return false;
+    const exec = ARRIVED.has(d.status) ? execById.get(d.id) : undefined;
+    const day = myDayOf(exec?.delivered_at ?? null) ?? exec?.do_date ?? null;
+    return !day || day.slice(0, 10) >= soDate.slice(0, 10);
+  });
 }
 
 /** The execution facts, trip and DP number a row shows: its own delivery order's when split, else the order's latest. */

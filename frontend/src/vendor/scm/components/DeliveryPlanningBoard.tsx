@@ -15,7 +15,7 @@ import { Button } from '../../../components/Button';
 import { MarkDeliveredCell } from './MarkDeliveredCell';
 import { StockRemarkPill, stockRemarkSortFn } from '../../../components/StockRemarkPill';
 import { badgeFor } from '../lib/category-badges';
-import {
+import { isUndatedBalance,
   useDeliveryPlanningLines,
   useScheduleDelivery,
   useUpdateDeliveryFields,
@@ -321,6 +321,7 @@ function MessageStatusEditCell({ order, onUpdateFields }: { order: PlanningOrder
      A service case's row shows the newest of send / customer tap / this pick. */
   const target = messageStatusTargetOf(order);
   if (!target) return <NotApplicable />;
+  if (isUndatedBalance(order)) return <span title="Set a delivery date for these goods first">—</span>;
   const chip = messageStatusChip(order.delivery_message_status);
   const chipStyle = chip ? { backgroundColor: chip.bg, color: chip.fg } : undefined;
   return (

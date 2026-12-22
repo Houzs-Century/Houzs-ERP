@@ -244,7 +244,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     const open1 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-1')!;
     expect(open1).toMatchObject({ so_note: 'Call the guard house first', delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
     const open1Rows = (await board('', 'sql', 'office', tables)).orders.filter((o) => o.so_doc_no === 'SO-OPEN-1');
-    expect(open1Rows.map((o) => [o.row_key, o.amended_delivery_date])).toEqual([['SO-OPEN-1', open1.amended_delivery_date], ['SO-OPEN-1#d-open1-second', '2026-11-20'], ['SO-OPEN-1#d-open1-draft', open1.amended_delivery_date], ['SO-OPEN-1#BALANCE', open1.amended_delivery_date]]);
+    expect(open1Rows.map((o) => [o.row_key, o.amended_delivery_date])).toEqual([['SO-OPEN-1', open1.amended_delivery_date], ['SO-OPEN-1#d-open1-second', '2026-11-20'], ['SO-OPEN-1#d-open1-draft', open1.amended_delivery_date], ['SO-OPEN-1#BALANCE', null]]);
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
   });
@@ -302,11 +302,11 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
      changes one field of the board fails here instead of reaching the board. */
   const BAND_BYTES = 5_700_000;
   const BAND_BODY: Record<number, string> = {
-    1: 'b290a71317fbba9cc60d7c5e90792c7d0fb4ee8d22519da663d351578642316e', // owner 2026-12-22: one row per delivery order, plus Balance
-    2: 'b2431b8948bb7c8de94ae09dc1e975f228de543579203d5bccb2fb353cf152e4', // owner 2026-12-22: one row per delivery order, plus Balance
-    3: 'bf075e87397d6f6f4a797e5e360d403cbb8e3582668ff86afffb1c7914d8e137', // owner 2026-12-22: one row per delivery order, plus Balance
-    4: '63f182c1cf3f5eb202492031d32ade05b66dece93e13a465b8127ea7c90aa0c4', // owner 2026-12-22: one row per delivery order, plus Balance
-    5: 'caab68a666a2ffbf0fe1628a2b06b6e94e621c75a0a45eff90bba0fe7963fc91', // owner 2026-12-22: one row per delivery order, plus Balance
+    1: '6546ad1b8a44a58193f85242630653c5b3c670a9d7678f719a16045d80bff6e6', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    2: 'ddc2de9a0e799ea8544f34aca17c57c32c273464fe4b3f35f968aa9f9ac08b7a', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    3: '5060f0b8720bc929874794f658aa377d4ad49dbac58f9d9a98a4d67c3eec52cd', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    4: '818f989ebd023406c1fd29472db50229d066ba313c2e4976980b176322bae8d8', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    5: '6f9bd8e4cd60b05c9dac0ab90d18adfdc99d50caf69dc2c140534fc4512d3932', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
   };
 
   test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
@@ -365,7 +365,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(r.status).toBe(200);
     expect(warnings).toEqual([]);
     const byRegion = (r.body as Body).counts_by_region!;
-    expect(byRegion.ALL).toEqual({ ALL: 4062, PENDING_DELIVERY: 437, PENDING_SCHEDULE: 936, OVERDUE: 217, DELIVERED: 2472 }); // #6649: a Service Case leg is never Overdue; #6655: confirmed fairs only, from the week before; 301 more rows from one row per delivery order (owner 2026-12-22)
+    expect(byRegion.ALL).toEqual({ ALL: 4062, PENDING_DELIVERY: 360, PENDING_SCHEDULE: 1069, OVERDUE: 161, DELIVERED: 2472 }); // #6649: a Service Case leg is never Overdue; #6655: confirmed fairs only, from the week before; 301 more rows from one row per delivery order, 133 undated Balance rows in Pending Schedule (owner 2026-12-22)
     for (const region of Object.keys(byRegion)) {
       const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
       expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);

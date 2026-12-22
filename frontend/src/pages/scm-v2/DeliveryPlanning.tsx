@@ -33,7 +33,7 @@ import { DELIVERY_PLANNING_LAYOUT_PRESETS, LAYOUT_PRESET_REGION } from '../../ve
 import { RowColorModal } from './RowColorModal';
 import { ViewsBar, type ViewsPageFilters } from '../../components/ViewsBar';
 import { publishViewHandle } from '../../components/viewHandleStore';
-import { DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
+import { isUndatedBalance, DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
 import { itDetailOf } from '../../vendor/scm/lib/authed-fetch';
 import { useDeliveryRowMarks, type RowMarkColour } from '../../vendor/scm/lib/delivery-row-mark';
 import { useBandedBoard, useBoardCounts, sumDelivered } from '../../vendor/scm/lib/delivery-board-bands';
@@ -180,6 +180,7 @@ export const DeliveryPlanning = () => {
     const parts = [`Set ${plan.targets.length - failed.length} row${plan.targets.length - failed.length === 1 ? '' : 's'} to "${status}".`];
     if (plan.alreadySet) parts.push(`${plan.alreadySet} already on it.`);
     if (plan.notApplicable) parts.push(`${plan.notApplicable} project row${plan.notApplicable === 1 ? '' : 's'} skipped (no message status).`);
+    if (plan.undatedBalance) parts.push(`${plan.undatedBalance} Balance row${plan.undatedBalance === 1 ? '' : 's'} skipped (no delivery date yet).`);
     if (failed.length) parts.push(`Failed ${failed.length}: ${failed.map(({ order }) => order.ref || order.so_doc_no).join(', ')}.`);
     void notify({
       title: failed.length ? 'Status change finished with failures' : 'Status changed',
@@ -389,9 +390,10 @@ export const DeliveryPlanning = () => {
     const ticked = allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o)));
     if ((ticked.length === 0 && selectedAssrRows.length === 0) || postponing) return;
     const twoDates = docsOnTwoDates(ticked);
+    const undatedDocs = new Set(ticked.filter(isUndatedBalance).map((o) => o.so_doc_no));
     const byPhone = new Map<string, PlanningOrder[]>();
     for (const o of ticked) {
-      if (twoDates.has(o.so_doc_no)) continue;
+      if (twoDates.has(o.so_doc_no) || isUndatedBalance(o)) continue;
       const key = phoneKey(o.phone) || o.so_doc_no;
       byPhone.set(key, [...(byPhone.get(key) ?? []), o]);
     }
@@ -399,6 +401,7 @@ export const DeliveryPlanning = () => {
     setPostponing(true);
     const res = await sendInChunks(sendMsg.mutateAsync, 'postpone', [...byPhone].map(([phone, rows]) => ({ phone, docNos: [...new Set(rows.map((o) => o.so_doc_no))], doIds: doIdsOfRows(rows) })));
     for (const docNo of twoDates) res.skipped.push({ docNo, reason: 'two_dates' });
+    for (const docNo of undatedDocs) res.skipped.push({ docNo, reason: 'balance_no_date' });
     setPostponing(false);
     const sentDocs = new Set(res.sent.flatMap((s) => s.docNos));
     untickSent(allOrders.filter((o) => (o.row_type === 'so' || o.row_type === 'assr') && sentDocs.has(o.so_doc_no)));

@@ -19,6 +19,10 @@ export function soRowTarget(o: RowPart): SoRowTarget {
   return { type: 'so', id: o.so_doc_no };
 }
 
+/** Goods on no delivery order and with no delivery date yet: nothing to tell the customer until a date is set. */
+export const isUndatedBalance = (o: Pick<PlanningOrder, 'split_part' | 'effective_delivery_date' | 'amended_delivery_date'>): boolean =>
+  o.split_part === 'balance' && !o.effective_delivery_date && !o.amended_delivery_date;
+
 /** Which goods a split row carries: its delivery order's id, 'BALANCE', or null for the whole order. */
 export const rowPartOf = (o: RowPart): string | null => (o.split_part === 'balance' ? 'BALANCE' : o.split_part === 'do' ? o.row_do_id ?? null : null);
 
