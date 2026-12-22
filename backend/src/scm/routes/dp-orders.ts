@@ -35,7 +35,7 @@ import { PROJECT_VENUE_COLS, PROJECT_VENUE_JOIN } from '../lib/project-venue-joi
 import { assertTripInAllowedCompanies } from '../lib/ref-in-company';
 import { mintNextDpNo, plateForLorry } from '../lib/dp-no-mint';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
-import { setTripCrew } from '../lib/trip-crew-sync';
+import { clearTripLorry, setTripCrew } from '../lib/trip-crew-sync';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { dpLorryBlockReason } from '../lib/dp-lorry-block';
 import { normalizePhone } from '../shared/phone';
@@ -981,6 +981,7 @@ dpOrders.post('/:id/crew', async (c) => {
       ...(p.helper2Id !== undefined ? { helper2Id: p.helper2Id } : {}),
       ...(p.lorryId != null ? { lorryId: p.lorryId } : {}),
     });
+    if (p.lorryId === null && requestedDate) await clearTripLorry(sb, tripId);
   } catch (e) {
     return c.json({ error: 'crew_save_failed', reason: String((e as Error)?.message ?? e).slice(0, 200) }, 500);
   }

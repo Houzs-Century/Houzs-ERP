@@ -66,6 +66,13 @@ export async function setTripCrew(sb: Sb, tripId: string, crew: { driverId?: str
   if (error) throw new Error(error.message);
 }
 
+/** Lorry "none" on a job that has its run to itself: the run has no lorry any more.
+ *  setTripCrew skips a null lorry so one order never blanks a shared run. */
+export async function clearTripLorry(sb: Sb, tripId: string): Promise<void> {
+  const { error } = await sb.from('trips').update({ lorry_id: null, updated_at: new Date().toISOString() }).eq('id', tripId);
+  if (error) throw new Error(error.message);
+}
+
 async function writeDoCrewRow(sb: Sb, companyId: number, doId: string, s: CrewSeats, assignedBy: string | null): Promise<void> {
   const driverIds = [...new Set([s.driver1Id, s.driver2Id].filter((x): x is string => !!x))];
   const helperIds = [...new Set([s.helper1Id, s.helper2Id].filter((x): x is string => !!x))];
