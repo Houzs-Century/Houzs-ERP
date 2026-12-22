@@ -1,13 +1,13 @@
 import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
-import { tmsServiceGate, type TmsInternalEnv } from '../src/scm/routes/tms-internal';
+import { requireTmsServiceToken, type TmsInternalEnv } from '../src/scm/routes/tms-internal';
 import type { Env } from '../src/types';
 
 const TOKEN = 'tms-test-token';
 
 function appWith() {
   const app = new Hono<TmsInternalEnv>();
-  app.use('*', tmsServiceGate);
+  app.use('*', requireTmsServiceToken);
   app.get('/probe', (c) => c.json({ companyId: c.get('companyId'), actingUser: c.get('actingUser'), actor: c.get('actor') }));
   return app;
 }

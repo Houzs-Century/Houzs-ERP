@@ -1,0 +1,95 @@
+import type { getSupabaseService } from '../../db/supabase';
+import { DELIVERY_TYPES } from './delivery-type';
+
+export const MAX_DO_IDS = 100;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const POSTAGE: (typeof DELIVERY_TYPES)[number] = 'POSTAGE';
+
+export type PostageDoLine = {
+  lineId: string;
+  itemCode: string;
+  description: string | null;
+  qty: number;
+  uom: string;
+  unitPriceSen: number;
+};
+
+export type PostageDoWithLines = {
+  doId: string;
+  doNumber: string;
+  soNumber: string;
+  status: string;
+  warehouseId: string;
+  lines: PostageDoLine[];
+};
+
+/** `ids=a,b,c` from the query string: 1 to 100 distinct UUIDs, or the reason it is refused. */
+export function parseDoIds(raw: string | undefined): { ok: true; ids: string[] } | { ok: false; message: string } {
+  const ids = [...new Set((raw ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
+  if (ids.length === 0) return { ok: false, message: 'ids is empty' };
+  if (ids.length > MAX_DO_IDS) return { ok: false, message: `ids has ${ids.length} DOs, at most ${MAX_DO_IDS}` };
+  const bad = ids.find((id) => !UUID.test(id));
+  if (bad !== undefined) return { ok: false, message: `ids has a value that is not a DO id: ${bad}` };
+  return { ok: true, ids };
+}
+
+type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; warehouse_id: string | null };
+type LineRow = {
+  id: string;
+  delivery_order_id: string;
+  item_code: string;
+  description: string | null;
+  qty: number;
+  uom: string;
+  unit_price_sen: number;
+};
+
+export type ReadResult = { ok: true; deliveryOrders: PostageDoWithLines[] } | { ok: false; message: string };
+
+/**
+ * Contract endpoint 1 (Houzs-TMS D15). Postage DOs of this company among `ids`, with their lines.
+ * An id that is not a postage DO of this company is left out. A postage DO with no SO or no
+ * warehouse cannot be answered in the contract's shape, so the read fails rather than guess.
+ */
+export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseService>, companyId: number, ids: string[]): Promise<ReadResult> {
+  const { data: doData, error: doErr } = await sb.from('delivery_orders')
+    .select('id, do_number, so_doc_no, status, warehouse_id')
+    .eq('company_id', companyId)
+    .eq('delivery_type', POSTAGE)
+    .in('id', ids);
+  if (doErr) return { ok: false, message: 'Could not read the DO' };
+  const dos = doData as DoRow[];
+  if (dos.length === 0) return { ok: true, deliveryOrders: [] };
+
+  const incomplete = dos.find((d) => !d.so_doc_no || !d.warehouse_id);
+  if (incomplete) return { ok: false, message: `DO ${incomplete.do_number} has no SO or no sending warehouse` };
+
+  const { data: lineData, error: lineErr } = await sb.from('delivery_order_items')
+    .select('id, delivery_order_id, item_code, description, qty, uom, unit_price_sen')
+    .eq('company_id', companyId)
+    .in('delivery_order_id', dos.map((d) => d.id))
+    .order('line_no', { ascending: true, nullsFirst: false })
+    .order('created_at', { ascending: true });
+  if (lineErr) return { ok: false, message: 'Could not read the DO lines' };
+
+  const linesByDo = new Map<string, PostageDoLine[]>();
+  for (const l of lineData as LineRow[]) {
+    const list = linesByDo.get(l.delivery_order_id) ?? [];
+    list.push({ lineId: l.id, itemCode: l.item_code, description: l.description, qty: l.qty, uom: l.uom, unitPriceSen: l.unit_price_sen });
+    linesByDo.set(l.delivery_order_id, list);
+  }
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return {
+    ok: true,
+    deliveryOrders: dos
+      .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+      .map((d) => ({
+        doId: d.id,
+        doNumber: d.do_number,
+        soNumber: d.so_doc_no ?? '',
+        status: d.status,
+        warehouseId: d.warehouse_id ?? '',
+        lines: linesByDo.get(d.id) ?? [],
+      })),
+  };
+}
