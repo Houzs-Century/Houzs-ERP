@@ -61,6 +61,7 @@ import { buildReceiptsPayments, clearingCodesOf, rpDbSources, supplierVouchersOf
 import { buildPerformance, perfDbSources, type PerfSources, type PerformancePayload, type WindowOrder } from './accounting-performance';
 import type { CommissionFacts } from '../../acc/performance-commission';
 import { loadCountedForecast, type CountedForecast } from './accounting-forecast';
+import { loadKeptTotals, withKept } from '../lib/forecast-kept';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
 import {
   COMPARE_GROUPS, COST_GROUPS, MONTH_RE, STAFF_COST_CATEGORY_ID, addFigures, compareAccountsOf, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
@@ -482,13 +483,17 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
   const reaches = (periodsOf([], null).at(-1)?.months.at(-1) ?? '') >= today.slice(0, 7);
   const reads = onceReads(sb, companyId, layoutIds, release);
   const forecastRead = loadCountedForecast(env, sb, companyId, today, { at: today, need: 'parts' });
-  const [counted, loaded, fbs] = await Promise.all([
+  const [now, kept, loaded, fbs] = await Promise.all([
     forecastRead,
+    loadKeptTotals(sb, companyId, today.slice(0, 7)),
     preload(sb, companyId, layoutIds, today, reads, actualWindow),
     reaches ? buildBalanceSheetForecast(env, sb, companyId, layoutIds, today, { counted: forecastRead, report: reads.report }) : null,
   ]);
-  if (!counted.ok) return { ok: false, reason: counted.reason };
+  if (!now.ok) return { ok: false, reason: now.reason };
+  if (!kept.ok) return { ok: false, reason: kept.reason };
   if (!loaded.ok) return loaded;
+  /* A month gone by at its forecast as kept (owner 2026-12-22); the forecast balance sheet reads from today on. */
+  const counted = withKept(now, kept.months, today.slice(0, 7));
   const { pre } = loaded;
   const src = { report: reads.report, ...sourcesOf(pre, reads.report) };
   const forecastMonths = sortedMonths(counted.grid);

@@ -34,6 +34,12 @@ import type { AutoInputs } from '../../vendor/shared/forecast-auto';
 
 const fetched = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
+vi.mock('./useForecastCompare', () => ({
+  useForecastCompare: () => ({
+    on: false, setOn: () => {}, offered: false, shows: false, past: [], views: {}, says: () => null, revenue: new Map(), current: null,
+    others: () => ({}), teams: () => null, newOrders: () => null, waiting: false, problem: null,
+  }),
+}));
 vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal<object>()), getActiveCompanyId: () => 1 }));
 const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
@@ -203,7 +209,7 @@ describe('Actual by department', () => {
 
   test('the address names the department: the table, the grey line, the Excel; one it does not know is All departments', async () => {
     await open('?fdept=ga', 'Forecast P&L, Actual, G&A');
-    expect(screen.getByText('Dec 2026 – Jan 2027 · 2 months · targets per account on the P&L’s layout · G&A')).toBeTruthy();
+    expect(await screen.findByText('Dec 2026 – Jan 2027 · 2 months · targets per account on the P&L’s layout · G&A')).toBeTruthy();
     press('Excel');
     await waitFor(() => expect(xlsx).toHaveBeenCalled());
     const [sheet, file] = lastSheet();
@@ -497,7 +503,7 @@ describe('what the Department P&L’s Actual has, on both views', () => {
   test('the dates keep whole months, a month alone has no Total; dates with none of the forecast say so', async () => {
     await openAt('Actual', '&ffrom=2027-01-01&fto=2027-01-31');
     expect(heads()).toEqual(['Account', 'Jan 2027Auto']);
-    expect(screen.getByText('Jan 2027 · 1 month · targets per account on the P&L’s layout')).toBeTruthy();
+    expect(await screen.findByText('Jan 2027 · 1 month · targets per account on the P&L’s layout')).toBeTruthy();
     expect(figures('net')).toEqual(['30,000.00']);
     const [sheet, file] = await excel().then(() => lastSheet());
     expect([sheet.meta[0], file]).toEqual([{ label: 'Months', value: 'Jan 2027' }, 'forecast-pnl-2027-01-to-2027-01.xlsx']);
