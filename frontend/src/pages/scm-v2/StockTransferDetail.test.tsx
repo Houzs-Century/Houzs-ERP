@@ -6,6 +6,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 type SaveCall = { id: string; notes: string; items?: Array<{ itemCode: string; variantKey?: string; qty: number; rackId?: string | null }> };
 const saves: SaveCall[] = [];
 const acks: string[] = [];
+const reopens: Array<{ id: string; reason: string }> = [];
+const prompts: Array<{ title: string; confirmLabel?: string; cancelLabel?: string }> = [];
 let caps: string[] = [];
 
 const KEY = 'fabriccode=brownie-01|seatheight=28|legheight=default';
@@ -29,6 +31,7 @@ vi.mock('../../vendor/scm/lib/stock-queries', async (importOriginal) => ({
   useInventoryBuckets: () => ({ data: [], isLoading: false }),
   useCancelStockTransfer: () => ({ isPending: false, mutate: vi.fn() }),
   useUpdateStockTransferNotes: () => ({ isPending: false, mutate: (vars: SaveCall) => { saves.push(vars); } }),
+  useReopenStockTransfer: () => ({ isPending: false, mutate: (vars: { id: string; reason: string }) => { reopens.push(vars); } }),
   useAcknowledgeStockTransfer: () => ({ isPending: false, mutate: (id: string) => { acks.push(id); } }),
 }));
 vi.mock('../../auth/AuthContext', () => ({
@@ -55,6 +58,10 @@ vi.mock('../../vendor/scm/components/NotifyDialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/components/NotifyDialog')>()),
   useNotify: () => vi.fn(),
 }));
+vi.mock('../../vendor/scm/components/PromptDialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vendor/scm/components/PromptDialog')>()),
+  usePrompt: () => async (opts: (typeof prompts)[number]) => { prompts.push(opts); return ' Cancelled by mistake '; },
+}));
 vi.mock('./StockTransferPodSection', () => ({ StockTransferPodSection: () => null }));
 
 import { ConfirmProvider } from '../../vendor/scm/components/ConfirmDialog';
@@ -63,8 +70,11 @@ import { StockTransferDetail } from './StockTransferDetail';
 afterEach(() => {
   saves.length = 0;
   acks.length = 0;
+  reopens.length = 0;
+  prompts.length = 0;
+  DETAIL.stockNotBack = false;
   caps = [];
-  Object.assign(DETAIL.transfer, { ack_required: undefined, acknowledged_at: undefined, acknowledged_by_name: undefined });
+  Object.assign(DETAIL.transfer, { status: 'POSTED', cancelled_at: null, ack_required: undefined, acknowledged_at: undefined, acknowledged_by_name: undefined });
 });
 
 const renderAt = (url: string) => render(
@@ -117,6 +127,24 @@ describe('StockTransferDetail', () => {
     expect(screen.getByText('A1.1')).toBeTruthy();
     expect(screen.getByText('No rack')).toBeTruthy();
     expect(screen.queryByText(/fabriccode/)).toBeNull();
+  });
+
+  test('a cancelled transfer offers Reopen, which asks for a reason (HC-0294)', async () => {
+    Object.assign(DETAIL.transfer, { status: 'CANCELLED', cancelled_at: '2026-12-02T02:00:00Z' });
+    renderAt('/scm/stock-transfers/st-1');
+    fireEvent.click(screen.getByRole('button', { name: /Reopen/ }));
+    await vi.waitFor(() => expect(reopens).toEqual([{ id: 'st-1', reason: 'Cancelled by mistake' }]));
+    expect(prompts[0]).toMatchObject({ title: 'Reopen 2990-ST-2612-001?', confirmLabel: 'Reopen', cancelLabel: 'Keep cancelled' });
+  });
+
+  test('Reopen is not offered on a posted transfer, nor while the cancelled stock has not come back (HC-0294)', () => {
+    const first = renderAt('/scm/stock-transfers/st-1');
+    expect(screen.queryByRole('button', { name: /Reopen/ })).toBeNull();
+    first.unmount();
+    DETAIL.stockNotBack = true;
+    Object.assign(DETAIL.transfer, { status: 'CANCELLED', cancelled_at: '2026-12-02T02:00:00Z' });
+    renderAt('/scm/stock-transfers/st-1');
+    expect(screen.queryByRole('button', { name: /Reopen/ })).toBeNull();
   });
 
   test('in edit, the bucket select shows the saved bucket although the source now holds none of it', () => {
