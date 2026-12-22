@@ -4,16 +4,14 @@ import type { BoardDo, SoBoardMaps } from './delivery-board-maps';
 
 const ARRIVED = new Set<string>(DO_ARRIVED_STATES);
 
-/** One Delivery Planning row of a sales order (owner 2026-12-22: one row per delivery order). */
+/** One Delivery Planning row of a sales order (owner 2026-12-22: one row per delivery order).
+ *  split: null = the whole order on one row. rowKey: the first row keeps the order number, so its colour mark and place stay.
+ *  ownDate: planned for this delivery order alone, null follows the sales order. arrived: set on a split row only. */
 export type SoRowPart = {
-  /** null = the whole order on one row, as before. */
   split: 'do' | 'balance' | null;
-  /** Unique per row; the first row keeps the order number, so its colour mark and place stay. */
   rowKey: string;
   dos: BoardDo[];
-  /** The date planned for this delivery order alone; null = follows the sales order. */
   ownDate: string | null;
-  /** Set on a split row: has this row's delivery arrived? */
   arrived: boolean | null;
 };
 

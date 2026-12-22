@@ -1288,7 +1288,6 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
 
 const scheduleSchema = z.object({
   scheduleDate: z.string().nullable().optional(),
-  /** The order's Balance row (goods on no delivery order): only their date moves. */
   balanceOnly: z.boolean().optional(),
   deliveryState: z.enum(['PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED']).nullable().optional(),
   jobKind: z.enum(ASSR_BOARD_LEGS).nullable().optional(),

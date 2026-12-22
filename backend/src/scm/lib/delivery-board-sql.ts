@@ -147,7 +147,6 @@ export type BoardHead = {
   regionCfg: RegionConfig;
   warehouses: Array<{ id: string; code: string | null; name: string | null }>;
   soRows: SoHeaderRow[];
-  /** Each live DO's own date, for the delivered orders with several DOs or an own date (countDeliveredPerDo). */
   deliveredDoDates: Map<string, Array<string | null>>;
 };
 

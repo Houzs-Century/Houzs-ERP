@@ -36,8 +36,6 @@ async function setOwnDate(c: CompanyScopeCtx, sb: Sb, id: string, date: string |
   if (error) throw new Error(error.message);
 }
 
-/** The day an arrived delivery order keeps: the order's date when it is the newest one, else the day it was delivered
- *  (the day trip pay already uses for an older one, own-lorry-do-run.ts). */
 function dayKept(d: LiveDo, newest: boolean, soDate: string | null): string | null {
   if (newest || !doHasArrived(d.status)) return soDate;
   return myDayOf(d.delivered_at) ?? d.do_date ?? soDate;

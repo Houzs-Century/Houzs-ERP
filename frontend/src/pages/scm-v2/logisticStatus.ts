@@ -34,8 +34,8 @@ export function deliveryProgressBreakdown(rows: PlanningOrder[], done: (o: Plann
     const k = progressKeyOf(o, done);
     const g = by.get(k) ?? { count: 0, sen: 0 };
     g.count += 1;
-    if (!summed.has(`${k}|${o.so_doc_no}`)) g.sen += o.local_total_sen;
-    summed.add(`${k}|${o.so_doc_no}`);
+    if (!summed.has(`${k}|${o.row_type}|${o.so_doc_no}`)) g.sen += o.local_total_sen;
+    summed.add(`${k}|${o.row_type}|${o.so_doc_no}`);
     by.set(k, g);
   }
   const out = [...DELIVERY_STATES.slice(0, -1), OUT_NOT_CLOSED, ...DELIVERY_STATES.slice(-1)]
@@ -63,8 +63,8 @@ export function messageStatusBreakdown(rows: PlanningOrder[]): StatusSlice[] {
     const k = messageStatusOf(o);
     const g = by.get(k) ?? { count: 0, sen: 0 };
     g.count += 1;
-    if (!summed.has(`${k}|${o.so_doc_no}`)) g.sen += o.local_total_sen;
-    summed.add(`${k}|${o.so_doc_no}`);
+    if (!summed.has(`${k}|${o.row_type}|${o.so_doc_no}`)) g.sen += o.local_total_sen;
+    summed.add(`${k}|${o.row_type}|${o.so_doc_no}`);
     by.set(k, g);
   }
   const out = [...by.entries()]

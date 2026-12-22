@@ -101,7 +101,6 @@ export interface DriverInfoInput {
 
 export interface SendExtras {
   driverInfo?: DriverInfoInput;
-  /** Delivery dates of the ticked delivery orders that have their own (do-own-date.ts pickedDoDates), by order. */
   doDates?: ReadonlyMap<string, string>;
 }
 

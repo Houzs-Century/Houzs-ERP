@@ -30,7 +30,6 @@ export interface DeliveryJob {
   phone: string | null;
   customerDate: string | null;
   plannedDate: string | null;
-  /** The order goes out in several parts, so a date moves this delivery order only. */
   split: boolean;
   exemptionDate: string | null;
   balanceSen: number | null;

@@ -315,7 +315,6 @@ const SO_FIELD_COLUMNS = [
   ['amendReason', 'amend_reason'],
 ] as const satisfies ReadonlyArray<readonly [keyof HcFieldsPatch, keyof PlanningOrder]>;
 
-/** The order numbers to re-read after a write to `t`: a delivery order's own order, found on the cached board. */
 function soDocsOfTarget(qc: QueryClient, t: { type: string; id: string }): string[] {
   if (t.type !== 'do') return [t.id];
   const docs = new Set<string>();
@@ -799,7 +798,6 @@ export function useDeliveryMessageStatuses(docNos: string[]) {
 export type ScheduleDeliveryVars = {
   type: 'so' | 'do' | 'assr' | 'dp';
   id: string;
-  /** The order's Balance row: only the goods on no delivery order move. */
   balanceOnly?: boolean;
   scheduleDate?: string | null;
   deliveryState?: DeliveryState | null;
