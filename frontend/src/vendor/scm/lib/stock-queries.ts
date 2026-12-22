@@ -128,6 +128,10 @@ export type StockAdjustmentDoc = {
   created_at: string;
   updated_at: string;
   source_stock_take_id?: string | null;
+  status?: 'POSTED' | 'CANCELLED';
+  cancelled_at?: string | null;
+  cancelled_by?: string | null;
+  cancel_reason?: string | null;
   lines: StockAdjustmentLine[];
 };
 
@@ -206,6 +210,29 @@ export function useUpdateStockAdjustment(id: string) {
     onSuccess: (data) => {
       reportInBandFailure('Adjustment saved, but the racks were not updated', data);
       void qc.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
+export type AdjustmentCancelPreview = {
+  warehouse: string;
+  moves: Array<{ itemCode: string; batchNo: string | null; qty: number }>;
+  soLosing: Array<{ soDocNo: string; itemCode: string; qty: number }>;
+  refusal: string | null;
+};
+
+/** POST /inventory/adjustments/:id/cancel or /reopen with the typed reason. */
+export function useAdjustmentStatusChange(action: 'cancel' | 'reopen') {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      authedFetch<{ adjustment: { id: string; status: string } } & InBandFailure>(`/inventory/adjustments/${id}/${action}`, {
+        method: 'POST', body: JSON.stringify({ reason }),
+      }),
+    onSuccess: (data) => {
+      reportInBandFailure(action === 'cancel' ? 'Cancelled, but the racks were not updated' : 'Reopened, but the racks were not updated', data);
+      void qc.invalidateQueries({ queryKey: ['inventory'] });
+      void qc.invalidateQueries({ queryKey: ['dead-stock'] });
     },
   });
 }

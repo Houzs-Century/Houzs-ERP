@@ -2,6 +2,7 @@
 import { isDsBatch, dsRackLabels } from '../lib/dead-stock-tags';
 import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
 import { deliverableSoLines } from '../lib/deliverable-so-lines';
+import { pendingItemsNote } from '../lib/do-pending-note';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { propagateDoCrewToTrip } from '../lib/trip-crew-sync';
@@ -2513,6 +2514,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     emergency_contact_phone: emPhoneRaw ? (normalizePhone(emPhoneRaw) ?? emPhoneRaw) : null,
     emergency_contact_relationship: (head.emergency_contact_relationship as string | null) ?? null,
     currency: (head.currency as string | null) ?? 'MYR',
+    note: pendingItemsNote(remainingMap.values(), pickQtyById),
     status: (body.asDraft === true) ? 'DRAFT' : 'LOADED',
     is_dropship: dropShipped,
     created_by: user.id,

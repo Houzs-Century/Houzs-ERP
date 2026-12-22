@@ -1117,6 +1117,7 @@ exports[`POST /from-sos — pinned > draft success over two lines of one order 1
           "emergency_contact_relationship": null,
           "expected_delivery_at": "2026-11-10",
           "is_dropship": false,
+          "note": "Pending items, not on this DO - SO-A: PIL-1 x1",
           "phone": null,
           "postcode": null,
           "ref": "CSO-A",
