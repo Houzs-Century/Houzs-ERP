@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { autoCountCostSen } from '../../src/acc/autocount-deposit-note.ts';
 import { depositCostReleaseSen } from '../../src/acc/deposit-cost.ts';
-import { deliveryBookDay } from '../../src/scm/lib/auto-final-invoice.ts';
+import { deliveryBookDay } from '../../src/scm/lib/delivery-arrival.ts';
 import { invoiceDayOf } from '../../src/scm/lib/delivery-invoice-flow.ts';
 import { toMyrSen } from '../../src/scm/lib/fx.ts';
 

@@ -149,7 +149,10 @@ const SI_DETAIL = {
     invoice_date: '2026-09-03', due_date: '2026-09-30', so_doc_no: 'HC-SO-2609-004', total_sen: 440000, paid_sen: 40000, so_deposit_applied_sen: 20000, credit_notes_sen: 30000,
     subtotal_sen: 440000, discount_sen: 0, tax_sen: 0, notes: null, address1: '8 Jalan Dua',
   },
-  items: [{ item_code: 'BED-1', description: 'Bedroom set', qty: 1, unit_price_sen: 440000, line_total_sen: 440000 }],
+  items: [
+    { item_code: 'BED-1', description: 'Bedroom set', qty: 1, unit_price_sen: 440000, line_total_sen: 440000 },
+    { item_code: 'PILLOW-L', description: 'Latex pillow', qty: 2, unit_price_sen: 0, line_total_sen: 0, to_follow: true },
+  ],
 };
 vi.mock('../../../vendor/scm/lib/sales-invoice-queries', () => ({
   useSalesInvoiceDetail: (id: string | null) => ({ data: id === 'si-1' ? SI_DETAIL : undefined, isLoading: false, isError: false, error: null }),
@@ -427,6 +430,8 @@ describe('a sales invoice, read from Sales', () => {
     expect(within(notes).getByText('Scratched headboard')).toBeTruthy();
     expect(within(notes).getByRole('link', { name: 'HC-CN-2609-011' }).getAttribute('href')).toBe('/scm/credit-notes/cn-1');
     expect(within(screen.getByRole('region', { name: 'Lines' })).getByText('Bedroom set')).toBeTruthy();
+    const toFollow = within(screen.getByRole('region', { name: 'Lines' })).getAllByText('To follow');
+    expect(toFollow.map((el) => el.closest('tr')!.textContent)).toEqual([expect.stringContaining('PILLOW-L')]);
     await waitFor(() => expect(screen.getByTitle('Sales invoice HC-SI-2609-001 as printed').getAttribute('src')).toBe('blob:paper'));
     expect(siBlob.mock.calls[0]).toEqual([SI_DETAIL.salesInvoice, SI_DETAIL.items]);
     fireEvent.click(screen.getByRole('button', { name: /Print/ }));

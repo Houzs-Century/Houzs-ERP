@@ -21,7 +21,7 @@
  * Traced in docs/bugs/0619.
  */
 import { describe, expect, it } from "vitest";
-import { soRowStatus } from "./so-list-status";
+import { soRowStatus, statusFor } from "./so-list-status";
 import { soStatusDisplay } from "../../vendor/scm/lib/so-status";
 import { shippedProgressOf } from "../../vendor/scm/lib/shipped-progress";
 
@@ -43,6 +43,20 @@ describe("soRowStatus", () => {
     const r = row({ delivery_state: "partial", lifecycle_state: "delivered" });
     expect(r.label).toBe("Partially Delivered");
     expect(r.storedLabel).toBe("In Production");
+  });
+
+  it("an invoiced order that still owes goods reads Partially Delivered: its free gift follows on a delivery of its own (owner 2026-12-21)", () => {
+    for (const status of ["CONFIRMED", "IN_PRODUCTION", "READY_TO_SHIP", "SHIPPED"]) {
+      const r = soRowStatus({ status, delivery_state: "partial", lifecycle_state: "invoiced" }, soStatusDisplay);
+      expect(r.label, status).toBe("Partially Delivered");
+      expect(r.storedLabel, status).toBe(statusFor(status).label);
+    }
+  });
+
+  it("...and Invoiced once every line went out, or once the order itself is delivered", () => {
+    expect(row({ delivery_state: "full", lifecycle_state: "invoiced" }).label).toBe("Invoiced");
+    const onlyAChargeLeft = soRowStatus({ status: "DELIVERED", delivery_state: "partial", lifecycle_state: "invoiced" }, soStatusDisplay);
+    expect(onlyAChargeLeft.label).toBe("Invoiced");
   });
 
   it("no marker when the two agree — the marker must mean something", () => {

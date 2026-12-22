@@ -98,3 +98,33 @@ describe('buildDoListRows would-take MRP', () => {
     expect(resolveListMrp).not.toHaveBeenCalled();
   });
 });
+
+describe('buildDoListRows: a gift its order\'s invoice lists to follow (owner 2026-12-21)', () => {
+  const c = { get: (k: string) => (k === 'companyId' ? 1 : undefined), env: {} } as unknown as Args[1];
+  const withGift = (status: string) => ({
+    ...tables(),
+    sales_invoices: [{ id: 'si-9', company_id: 1, delivery_order_id: 'do-main', invoice_number: 'SI-9', invoice_date: '2026-12-04', created_at: '2026-12-04T03:00:00Z', status }],
+    sales_invoice_items: [{ id: 'sii-9', company_id: 1, sales_invoice_id: 'si-9', so_item_id: 'soi-gift', do_item_id: null, qty: 2, to_follow: true }],
+    delivery_order_items: [{ id: 'dl-gift', delivery_order_id: 'do-gift', item_code: 'PILLOW', item_group: 'ACCESSORY', variants: null, so_item_id: 'soi-gift' }],
+    mfg_sales_order_items: [{ id: 'soi-gift', company_id: 1, allocated_batch_no: null, qty: 2, item_group: 'ACCESSORY', stock_status: null }],
+  });
+
+  beforeEach(() => {
+    resolveListMrp.mockReset();
+    soLineReadySourcePos.mockReset();
+    resolveListMrp.mockResolvedValue({ result: {}, meta: null });
+    soLineReadySourcePos.mockResolvedValue(new Map());
+  });
+
+  it('its delivery shows that invoice and reads invoiced, and is not locked by it', async () => {
+    const { rows } = await buildDoListRows(sbOf(withGift('SENT')), c, [{ id: 'do-gift' }], { financeKeys: [] }, false);
+    expect(rows[0]).toMatchObject({ has_children: false, lifecycle_state: 'invoiced', invoiced_si_nos: ['SI-9'] });
+  });
+
+  it('not while that invoice is a draft, nor once it is cancelled', async () => {
+    for (const status of ['DRAFT', 'CANCELLED']) {
+      const { rows } = await buildDoListRows(sbOf(withGift(status)), c, [{ id: 'do-gift' }], { financeKeys: [] }, false);
+      expect(rows[0], status).toMatchObject({ has_children: false, lifecycle_state: 'shipped', invoiced_si_nos: [] });
+    }
+  });
+});

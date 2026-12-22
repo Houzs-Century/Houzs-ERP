@@ -204,16 +204,21 @@ describe('deliverDueShippedOrders', () => {
 });
 
 describe('deliveredUninvoiced', () => {
-  test('the backlog reaches orders past the first 1,000, and invoices past 1,000 still count', async () => {
-    const sos: Row[] = [];
-    const invoices: Row[] = [];
+  test('the backlog reaches deliveries past the first 1,000, and invoices past 1,000 still count', async () => {
+    const tables: Record<'mfg_sales_orders' | 'mfg_sales_order_items' | 'delivery_orders' | 'delivery_order_items' | 'sales_invoices', Row[]> = {
+      mfg_sales_orders: [], mfg_sales_order_items: [], delivery_orders: [], delivery_order_items: [], sales_invoices: [],
+    };
     for (let i = 0; i < 1200; i++) {
-      sos.push({ doc_no: `SO-${pad(i)}`, company_id: 2, status: 'DELIVERED' });
-      if (i !== 1150) invoices.push({ id: `si-${pad(i)}`, so_doc_no: `SO-${pad(i)}`, company_id: 2, status: 'POSTED' });
+      const n = pad(i);
+      const notInvoiced = i === 1150;
+      tables.mfg_sales_orders.push({ doc_no: `SO-${n}`, company_id: 2, status: 'DELIVERED', local_total_sen: 5000, total_revenue_sen: 5000 });
+      tables.mfg_sales_order_items.push({ id: `sl-${n}`, doc_no: `SO-${n}`, company_id: 2, item_code: 'MAT-Q', item_group: 'mattress', qty: 1, total_sen: 5000, cancelled: false });
+      tables.delivery_orders.push({ id: `do-${n}`, so_doc_no: `SO-${n}`, company_id: 2, status: 'DELIVERED', migrated_no_stock: false, local_total_sen: 5000, do_date: '2026-10-05', customer_delivery_date: null, delivered_at: null, customer_delivered_date: null });
+      tables.delivery_order_items.push({ id: `dl-${n}`, delivery_order_id: `do-${n}`, company_id: 2, so_item_id: `sl-${n}`, item_code: 'MAT-Q', item_group: 'mattress', qty: 1, unit_price_sen: 5000, discount_sen: 0 });
+      if (!notInvoiced) tables.sales_invoices.push({ id: `si-${n}`, so_doc_no: `SO-${n}`, company_id: 2, status: 'POSTED', total_sen: 5000 });
     }
-    const deliveries = [{ id: 'do-1150', so_doc_no: 'SO-01150', company_id: 2, status: 'DELIVERED', migrated_no_stock: false, do_date: '2026-10-05', customer_delivery_date: null, delivered_at: null, customer_delivered_date: null }];
-    const r = await deliveredUninvoiced(capped({ mfg_sales_orders: sos, sales_invoices: invoices, delivery_orders: deliveries }) as never, 2);
-    expect(r).toEqual({ ok: true, orders: [{ docNo: 'SO-01150', deliveredOn: '2026-10-05', invoiceCancelled: false, deliveredSen: 0, priceDiffers: false }] });
+    const r = await deliveredUninvoiced(capped(tables), 2);
+    expect(r).toEqual({ ok: true, orders: [{ docNo: 'SO-01150', deliveredOn: '2026-10-05', deliveredSen: 5000, leftToPerson: null }] });
   });
 });
 

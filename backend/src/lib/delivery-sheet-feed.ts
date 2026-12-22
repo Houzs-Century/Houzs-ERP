@@ -466,7 +466,7 @@ moved AS (
          JOIN scm.sales_invoices s ON s.id = sii.sales_invoice_id
         WHERE s.so_doc_no = u.doc_no
           AND upper(btrim(COALESCE(s.status::text, ''))) <> 'CANCELLED'
-          AND sii.so_item_id IS NULL AND sii.do_item_id IS NULL)
+          AND sii.so_item_id IS NULL AND sii.do_item_id IS NULL AND NOT sii.to_follow)
 ),
 lines AS (
   UPDATE scm.mfg_sales_order_items i
@@ -482,7 +482,7 @@ lines AS (
      AND NOT EXISTS (
        SELECT 1 FROM scm.sales_invoice_items sii
          JOIN scm.sales_invoices s ON s.id = sii.sales_invoice_id
-        WHERE sii.so_item_id = i.id
+        WHERE sii.so_item_id = i.id AND NOT sii.to_follow
           AND upper(btrim(COALESCE(s.status::text, ''))) <> 'CANCELLED')
   RETURNING i.id
 )
