@@ -1,7 +1,8 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
 import { HIDDEN_VALUE, neverShownField, scrubShown } from "./audit-modules";
-import { moneyKeyHidden, type MoneySight } from "./mcp-access";
+import { moneyKeyHidden, redactMoney, type MoneySight } from "./mcp-access";
+import { fieldParts } from "./mcp-list-diff";
 import { approvalView, type ApprovalView } from "./mcp-approvals";
 import { matchRoute } from "./mcp-route-catalog";
 import { gatesPass } from "./mcp-route-writes";
@@ -159,6 +160,17 @@ export type DelegatedView = ApprovalView & { forOwner: { id: number; name: strin
 
 const maskRm = (t: string): string => t.replace(/RM\s?-?[\d,]+(?:\.\d+)?/gi, HIDDEN_VALUE);
 
+/** A whole row or list shown as one value: the money fields inside it that this person may not read are masked too. */
+function maskInside(shown: string, sight: MoneySight): string {
+  if (!/^[[{]/.test(shown)) return shown;
+  try {
+    const m = redactMoney(JSON.parse(shown), sight);
+    return m.removed.size ? JSON.stringify(m.value) : shown;
+  } catch {
+    return shown;
+  }
+}
+
 /**
  * The owner's change through the stand-in's own access: blocked (lacks the permission) = title, owner and reason only;
  * otherwise a money field their role may not read shows "hidden (no access)", a never-shown field (bank, IC, passport,
@@ -167,8 +179,8 @@ const maskRm = (t: string): string => t.replace(/RM\s?-?[\d,]+(?:\.\d+)?/gi, HID
 export function viewForDelegate(v: ApprovalView, blocked: string, sight: MoneySight): Omit<DelegatedView, "forOwner" | "delegationId"> {
   if (blocked) return { ...v, title: maskRm(v.title), pairs: [], lines: [], blocked, valuesHidden: true };
   const pairs = v.pairs
-    .filter((p) => !neverShownField(p.field))
-    .map((p) => (moneyKeyHidden(p.field.replace(/\s+/g, "_"), sight) ? { ...p, before: HIDDEN_VALUE, after: HIDDEN_VALUE } : { ...p, before: scrubShown(p.before), after: scrubShown(p.after) }));
+    .filter((p) => !fieldParts(p.field).some(neverShownField))
+    .map((p) => (fieldParts(p.field).some((f) => moneyKeyHidden(f.replace(/\s+/g, "_"), sight)) ? { ...p, before: HIDDEN_VALUE, after: HIDDEN_VALUE } : { ...p, before: maskInside(scrubShown(p.before), sight), after: maskInside(scrubShown(p.after), sight) }));
   return { ...v, title: sight.finance ? v.title : maskRm(v.title), pairs, lines: [], blocked: "", valuesHidden: pairs.some((p) => p.after === HIDDEN_VALUE) };
 }
 

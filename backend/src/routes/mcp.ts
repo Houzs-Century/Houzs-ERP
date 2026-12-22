@@ -80,6 +80,9 @@ import {
   type PendingAction,
 } from "../services/mcp-store";
 import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../services/mcp-all-pages";
+import { BULK_TOOL } from "../services/mcp-bulk";
+import { BULK_ROWS_PER_ACTION, bulkRunStore } from "../services/mcp-bulk-store";
+import { retryChange, type RetryOutcome } from "../services/mcp-retry";
 import { answerCacheKey, cachedAnswer, cacheTtlFor, chargeExtraReads, oauthThrottled, personSubject, RATE_LIMITED_NOTE, RATE_PER_DAY, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
 import { writeAudit } from "../services/audit";
 import { AI_CONNECTOR_VIA } from "../services/audit-session";
@@ -103,7 +106,7 @@ import { registerWriteTools } from "../services/mcp-tools-write";
 import { assertUniqueToolNames, slotDepsOf, toolRegistry, type SlotDeps, type ToolArea } from "../services/mcp-tool-slots";
 import { sqlReadOnly, type SqlRead } from "../services/mcp-sql-read";
 import { getSql, resolveDatabaseUrl } from "../db/pg";
-import { UPLOAD_KIND, uploadBody, type UploadSpec, type UploadTarget } from "../services/mcp-upload-targets";
+import { UPLOAD_KIND, uploadAddress, uploadBody, type UploadSpec, type UploadTarget } from "../services/mcp-upload-targets";
 import { ROUTE_KIND } from "../services/mcp-inner";
 import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANSWER_TOOL, type HubConfig } from "../services/mcp-wrong-answer";
 import { feedbackStore } from "../services/mcp-store";
@@ -589,7 +592,7 @@ async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string,
   if (write.upload) {
     const u = uploadBody(write.upload.target, write.upload.file);
     if (u.contentType) headers["content-type"] = u.contentType;
-    return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: u.body }), k.env, k.ctx);
+    return appRef.fetch(new Request(k.origin + uploadAddress(write.upload.target, pathWithQuery, write.upload.file), { method: write.method, headers, body: u.body }), k.env, k.ctx);
   }
   headers["content-type"] = "application/json";
   return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: JSON.stringify(write.body) }), k.env, k.ctx);
@@ -1171,6 +1174,7 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
     now: () => Date.now(),
     approvalsUrl: () => `${k.origin}/ai-connector?approvals=1`,
     recorded: (row, done) => recordAiChange(k.env.DB, id.user, row, done),
+    bulk: bulkRunStore(k.env.DB, id.user.id),
   };
 }
 
@@ -1200,21 +1204,27 @@ function routeDeps(c: Context<HonoEnv>, id: Identity, token: string): RouteWrite
 
 const APPROVAL_CLIENT_ID = "erp-approval";
 
+/** How an Approve click ended. more = a bulk change ran one part and rows are left: the page asks for the next part. */
+export type ApprovedRun = { ok: boolean; status: number; text: string; more?: boolean };
+
 /**
  * The person's Approve click on the ERP approval list (owner decision 2026-12-14): runs the taken high-tier
  * action ONCE as that person, through a connector token minted for this click and revoked after it, with the
  * same switch, permission and stale-record checks as any confirm. The audit row says via ai-connector.
  */
-export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<{ ok: boolean; status: number; text: string }> {
+export async function runApprovedAction(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number, continuing = false): Promise<ApprovedRun> {
   const db = k.env.DB;
+  const close = async (note: string): Promise<void> => {
+    if (!continuing) await finishPendingAction(db, row.id, "failed", note);
+  };
   const owner = forOwner ?? userId;
-  if ((await confirmedLastDay(db, owner)) > MAX_CONFIRMED_PER_DAY) {
-    await finishPendingAction(db, row.id, "failed", "daily limit");
+  if (!continuing && (await confirmedLastDay(db, owner)) > MAX_CONFIRMED_PER_DAY) {
+    await close("daily limit");
     return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
   }
   if (!row.tokenId || !(await connectionLive(db, row.tokenId, owner))) {
-    await finishPendingAction(db, row.id, "failed", "connection revoked");
-    return { ok: false, status: 403, text: "Not done: the AI app that proposed this was disconnected. Nothing was changed." };
+    await close("connection revoked");
+    return { ok: false, status: 403, text: continuing ? "Not continued: the AI app that proposed this was disconnected. The rows that ran stay as they are." : "Not done: the AI app that proposed this was disconnected. Nothing was changed." };
   }
   await db
     .prepare("INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, 'ERP approval list', '[]', ?) ON CONFLICT (client_id) DO NOTHING")
@@ -1224,11 +1234,11 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
   try {
     const id = await mcpIdentity(k.env, tok.accessToken);
     if (!id) {
-      await finishPendingAction(db, row.id, "failed", "no connector access");
+      await close("no connector access");
       return { ok: false, status: 403, text: "Not done: your AI Connector access is off or your account is inactive." };
     }
     const o = await confirmRouteAction(routeDepsAs(k, id, tok.accessToken, (p, q, company) => readAs(k, tok.accessToken, p, q, company)), row, APPROVAL_CLIENT_ID, true, attachment, forOwner);
-    return { ok: !o.isError, status: o.status, text: o.text };
+    return { ok: !o.isError, status: o.status, text: o.text, ...(o.more ? { more: true } : {}) };
   } finally {
     await dropClickTokens(db, tok.tokenId, APPROVAL_CLIENT_ID);
   }
@@ -1262,6 +1272,20 @@ export async function proposeUndoAs(k: InnerCaller, userId: number, changeId: st
 }
 
 /**
+ * Retry of the person's own expired or failed AI change (Hookka #1827, #1831), from their own ERP session: read
+ * and checked again AS the person through a click token, then filed as a NEW change on their approval list.
+ * Nothing runs here.
+ */
+export async function retryChangeAs(k: InnerCaller, userId: number, id: string): Promise<RetryOutcome> {
+  return asClickToken<RetryOutcome>(k, userId, { ok: false, status: 403, text: NO_CONNECTOR_ACCESS }, (deps) => retryChange(k.env.DB, deps, id));
+}
+
+/** Continue of the person's own bulk change that stopped part way: only the rows that have not run. */
+export function continueBulkAs(k: InnerCaller, userId: number, row: PendingAction): Promise<ApprovedRun> {
+  return runApprovedAction(k, userId, row, undefined, undefined, true);
+}
+
+/**
  * The person's Approve of an undo prepared in the ERP: as runApprovedAction, without an AI connection (none
  * proposed it), with the same daily limit, switch, permission and stale-record checks.
  */
@@ -1284,7 +1308,7 @@ export async function runApprovedUndo(k: InnerCaller, userId: number, row: Pendi
  * the single Approve, Approve all (routes/mcpAdmin-approvals.ts) and the delegate approve still to come (#6617),
  * so an undo is never run as a plain route write. A delegate's forOwner does not apply to an undo row.
  */
-export function runApprovedRow(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<{ ok: boolean; status: number; text: string }> {
+export function runApprovedRow(k: InnerCaller, userId: number, row: PendingAction, attachment?: string, forOwner?: number): Promise<ApprovedRun> {
   return row.tokenId === UNDO_TOKEN_ID ? runApprovedUndo(k, userId, row) : runApprovedAction(k, userId, row, attachment, forOwner);
 }
 
@@ -1320,6 +1344,9 @@ async function showMeTool(c: Context<HonoEnv>, args: Record<string, unknown>): P
   const annotated: ResourceItem = { type: "resource", resource: { uri: fileUri("show_me", hit.page, `${hit.label}.svg`), mimeType: "image/svg+xml", blob: toBase64(svg) } };
   return { result: text(JSON.stringify(showMeText(hit, origin, true))), status: 200, note: "", target: `show_me ${hit.page} ${hit.label}`.slice(0, 200), image: { type: "image", data: b64, mimeType: "image/webp" }, annotated };
 }
+
+/** What a call's inner reads count as: a bulk proposal reads every record it prepares, so it counts one per 10 rows, as in the daily limit. */
+const extraReads = (tool: string, reads: number): number => (tool === BULK_TOOL ? Math.ceil(reads / BULK_ROWS_PER_ACTION) : reads);
 
 async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem | ResourceItem)[]; isError?: boolean }> {
   const t0 = Date.now();
@@ -1449,7 +1476,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
           erpChanges: Object.fromEntries(Object.entries(mods).map(([m, v]) => [m, !sw.master || !v.on ? "off" : v.high ? "on, including high-risk" : "on (normal changes only)"])),
           limits: {
             toolCalls: `${RATE_PER_MINUTE} a minute and ${RATE_PER_DAY} per 24 hours per person (every tool)`,
-            confirmedActions: `${MAX_CONFIRMED_PER_DAY} confirmed actions per 24 hours per person, all kinds together (a high-risk change counts once)`,
+            confirmedActions: `${MAX_CONFIRMED_PER_DAY} confirmed actions per 24 hours per person, all kinds together (a high-risk change counts once, a bulk change once per 10 rows)`,
             confirmation: `${PENDING_TTL_MS / 60_000} minutes, single use, this connection and this person only`,
             allPages: `erp_get all_pages: true reads page 1, 2, 3 ... up to ${ALL_PAGES_MAX_ROWS} rows / 40 pages as one lookup; export_excel up to 5,000 rows; no other tool pages`,
           },
@@ -1495,7 +1522,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
     status = 500;
     note = "tool failed";
   }
-  if (status !== 429) await chargeExtraReads(c.env.DB, personSubject(id.user.id), t0, (innerReads.get(c) ?? 0) - readsBefore);
+  if (status !== 429) await chargeExtraReads(c.env.DB, personSubject(id.user.id), t0, extraReads(name, (innerReads.get(c) ?? 0) - readsBefore));
   result = withDataNotice(withStructured(name, result));
   const done = logCall(c.env.DB, {
     tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0,

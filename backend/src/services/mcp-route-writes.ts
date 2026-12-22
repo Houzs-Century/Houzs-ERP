@@ -1,3 +1,5 @@
+import { currentPath, identityKeys, readRecord } from "./mcp-current-value";
+import { listChanges, type ListRule } from "./mcp-list-diff";
 import { WRITE_METHODS } from "../middleware/idempotency";
 import type { AuthUser } from "./auth";
 import type { AuditInput } from "./audit";
@@ -14,6 +16,7 @@ import { reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 import { isBulkPayload, runBulkChange } from "./mcp-bulk";
+import type { BulkRun } from "./mcp-bulk-store";
 import { confirmUpload, isUploadRow } from "./mcp-uploads";
 import type { UploadSpec, UploadTarget } from "./mcp-upload-targets";
 import { scmAreaEnforced } from "./scmAreaEnforced";
@@ -27,7 +30,7 @@ export const WRITE_MODULES: readonly string[] = [...new Set(WRITE_CATALOG.filter
 /** The pending-action kind of a catalogued route write. */
 export const ROUTE_ACTION_KIND = "route";
 
-export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string };
+export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string; more?: boolean };
 
 const fail = (text: string, status: number, note: string, target: string): RouteOut => ({ text, isError: true, status, note, target });
 
@@ -220,7 +223,7 @@ export async function recipientsOf(deps: Pick<RouteWriteDeps, "read">, route: Ca
 const recipientLine = (r: Recipient): string =>
   r.address ? `This will also ${r.channel === "email" ? "email" : "WhatsApp"} ${r.what} to ${show(r.name || "(no name on file)")} at ${show(r.address)} (on file).` : `${r.what}: no ${r.channel === "email" ? "email address" : "phone"} on file, so nothing is sent.`;
 
-type ListCheck = string | { from: string; id?: string; match: Record<string, string> };
+type ListCheck = string | { from: string; id?: string; match: Record<string, string>; atLeast?: boolean; every?: string[] };
 
 const sameText = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "number" ? String(v) : String(v).trim().toUpperCase());
 
@@ -315,6 +318,13 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
     const idField = typeof check === "string" ? null : check.id ?? null;
     const was = listAt(before, from, params);
     if (!Array.isArray(was)) return `${at}: the current list could not be read, so the AI cannot check that no row is dropped. Do it in the ERP.`;
+    const every = typeof check === "string" ? [] : check.every ?? [];
+    const short = list.findIndex((x) => every.some((k) => !(k in obj(x))));
+    if (short >= 0) return `${at} row ${short + 1} must carry every field, because a field left out is reset: missing ${every.filter((k) => !(k in obj(list[short]))).join(", ")}. Read the current rows first and send them all.`;
+    if (typeof check !== "string" && check.atLeast) {
+      if (list.length < was.length) return `${at} would drop ${was.length - list.length} of ${was.length} existing entries. ${DELETE_REASON}; the AI may correct or add rows here, never send fewer. Do it in the ERP.`;
+      continue;
+    }
     const idOf = (x: unknown): string | null => {
       const v = idField ? obj(x)[idField] : undefined;
       return typeof v === "string" || typeof v === "number" ? String(v) : null;
@@ -456,6 +466,7 @@ const shownText = (v: unknown): string => {
 };
 
 const CONTROL_CHAR = /[\u0000-\u001f\u007f\u2028\u2029]/;
+const CONTROL_CHARS = new RegExp(CONTROL_CHAR.source, "g");
 
 /** A value on one summary line. A string holding a line break or control character is JSON-quoted, so a value cannot fake a line of the summary (review 2026-12-15). */
 export const show = (v: unknown): string => {
@@ -466,23 +477,45 @@ export const show = (v: unknown): string => {
 };
 
 /** The first field whose new or current value is too long to show in full, or null. */
-export function tooLargeToShow(before: unknown, body: Obj): string | null {
+export function tooLargeToShow(before: unknown, body: Obj, route: CatalogRoute | null = null): string | null {
   for (const k of Object.keys(body)) {
     if (shownText(body[k]).length > MAX_SHOWN_CHARS) return k;
-    const cur = before === null ? undefined : fieldValue(before, k);
+    const cur = before === null ? undefined : recordValue(route, before, k);
     if (cur !== undefined && shownText(cur).length > MAX_SHOWN_CHARS) return k;
   }
   return null;
 }
 
-/** One line per field: `field: before -> after`. */
-export function changeLines(before: unknown, body: Obj): string[] {
-  return Object.keys(body).map((k) => `${k}: ${show(before === null ? undefined : fieldValue(before, k))} -> ${show(body[k])}`);
+/** Does this call make a new record, rather than edit one whose value now is not shown? */
+export const creates = (route: CatalogRoute, beforePath: string | null): boolean => (route.current ? !beforePath : route.method === "POST");
+
+/** Where the record keeps the value a body field writes: a checked list may sit under another name there. */
+const recordValue = (route: CatalogRoute | null, before: unknown, key: string, read: (doc: unknown, key: string) => unknown = fieldValue): unknown => {
+  const check = route?.listKeys?.[key];
+  const from = typeof check === "string" ? check : check?.from;
+  return read(before, from && /^[A-Za-z_]+$/.test(from) ? from : key);
+};
+
+/** How the ERP treats a list this route takes, for showing what changes inside it. */
+export function listRule(route: CatalogRoute | null, key: string): ListRule {
+  const check = route?.listKeys?.[key];
+  return { ...(check && typeof check !== "string" && !check.atLeast ? { match: check.match } : {}), addOnly: !!route?.newLists?.includes(key) || !!route?.inputLists?.includes(key) };
+}
+
+/** Before and after of one field, opened up into its rows and cells when both sides are lists or tables. */
+export function fieldPairs(route: CatalogRoute | null, key: string, before: unknown, after: unknown): { field: string; before: string; after: string }[] {
+  const inside = before === undefined ? null : listChanges(key, before, after, listRule(route, key));
+  return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: c.field.replace(CONTROL_CHARS, " ").slice(0, 240), before: show(c.before), after: show(c.after) }));
+}
+
+/** One line per change: `field: before -> after`, a list opened up row by row. */
+export function changeLines(before: unknown, body: Obj, route: CatalogRoute | null = null): string[] {
+  return Object.keys(body).flatMap((k) => fieldPairs(route, k, before === null ? undefined : recordValue(route, before, k), body[k]).map((c) => `${c.field}: ${c.before} -> ${c.after}`));
 }
 
 /** The before / after of just the fields sent, for the audit row. */
-export function fieldChanges(before: unknown, after: unknown, body: Obj): { field: string; from: unknown; to: unknown }[] {
-  return Object.keys(body).map((k) => ({ field: k, from: before === null ? null : fieldValue(before, k) ?? null, to: after === null ? null : fieldValue(after, k) ?? null }));
+export function fieldChanges(before: unknown, after: unknown, body: Obj, route: CatalogRoute | null = null): { field: string; from: unknown; to: unknown }[] {
+  return Object.keys(body).map((k) => ({ field: k, from: before === null ? null : recordValue(route, before, k) ?? null, to: after === null ? null : recordValue(route, after, k) ?? null }));
 }
 
 const STAMP_KEYS = ["updated_at", "version", "row_version"];
@@ -499,10 +532,10 @@ export function deepFieldValue(doc: unknown, key: string): unknown {
 }
 
 /** What a confirm compares to be sure the record did not change since the proposal: the fields sent plus the record's own change stamp. */
-export function staleFingerprint(doc: unknown, body: Obj): Record<string, string> {
+export function staleFingerprint(doc: unknown, body: Obj, route: CatalogRoute | null = null): Record<string, string> {
   const out: Record<string, string> = {};
   for (const k of [...Object.keys(body), ...STAMP_KEYS]) {
-    const v = deepFieldValue(doc, k);
+    const v = recordValue(route, doc, k, deepFieldValue);
     if (v !== undefined) out[k] = JSON.stringify(v);
   }
   return out;
@@ -534,6 +567,7 @@ export type RouteWriteDeps = {
   audit(e: AuditInput): Promise<void>;
   now(): number;
   approvalsUrl(): string;
+  bulk?: BulkRun;
   recorded?(row: PendingAction, done: { route: CatalogRoute; tier: string; company: string | null; before: unknown; after: unknown; body: Obj }): Promise<void>;
 };
 
@@ -595,12 +629,13 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (acct) return fail(`Not proposed: ${acct}`, 400, "company account refused", target);
 
   const body = obj(req.body);
-  const beforePath = req.beforePath ?? beforePathFor(route, params);
+  const beforePath = route.current ? currentPath(route, body) : req.beforePath ?? beforePathFor(route, params);
   const hasParams = Object.keys(params).length > 0;
+  const single = !!route.current && beforePath !== null;
   let before: unknown = null;
-  if (hasParams || ((route.keepMapKeys || route.replacesRows) && beforePath)) {
+  if (hasParams || single || ((route.keepMapKeys || route.replacesRows) && beforePath)) {
     if (!beforePath) return fail(`This route has no page the AI can read first, so it cannot check the record is yours to change (${route.method} ${route.path}). Do it in the ERP.`, 409, "no before-reader", target);
-    const r = await deps.read(beforePath, req.company);
+    const r = await readRecord(deps.read, route, beforePath, body, req.company);
     if (!r.ok) {
       const why = r.status === 404 ? "it does not exist in this company, or it is not in your scope" : r.status === 401 || r.status === 403 ? "you may not open it" : r.message;
       return fail(`Not proposed: the record could not be read as you (${why}). Pass company HOUZS or 2990 if it belongs to the other company.`, r.status, `before-read ${r.status}`, target);
@@ -613,22 +648,23 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (!who.ok) return fail(`Not proposed: ${who.why}. Do it in the ERP.`, 409, "recipient unread", target);
   const reviewed = await reviewRoute(deps, route, params, body, before, req.company);
   if (!reviewed.ok) return fail(`Not proposed: ${reviewed.why}. Do it in the ERP.`, 403, "review refused", target);
-  const big = route.review ? null : tooLargeToShow(hasParams ? before : null, body);
+  const big = route.review ? null : tooLargeToShow(hasParams || single ? before : null, body, route);
   if (big) return fail(`Not proposed: ${big} is longer than ${MAX_SHOWN_CHARS} characters, too long to show you in full before you confirm. Do it in the ERP.`, 413, "value too large to show", target);
+  const known = before !== null;
   const now = deps.now();
   const expiresAt = now + PENDING_TTL_MS;
   const lines = [
     req.title ? show(req.title) : `${method} ${path}`,
-    `Company: ${req.company ?? "your current company"}${hasParams ? "" : " (a new record is created in this company)"}`,
+    `Company: ${req.company ?? "your current company"}${known ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
     ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : show(String(body[k]))}`),
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
-    ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(hasParams ? before : null, body).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
+    ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route).map((l) => `- ${l}`)] : [method === "DELETE" ? "Deletes this record." : "No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: hasParams ? staleFingerprint(before, body) : null, tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -738,13 +774,13 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const was = p.fingerprint && typeof p.fingerprint === "object" ? (p.fingerprint as Record<string, string>) : null;
   let before: unknown = null;
   if (was && beforePath) {
-    const r = await deps.read(beforePath, company);
+    const r = await readRecord(deps.read, route, beforePath, body, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
-    const moved = staleFields(was, staleFingerprint(before, body));
+    const moved = staleFields(was, staleFingerprint(before, body, route));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
   } else if ((route.replacesRows || route.review || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length) && beforePath) {
-    const r = await deps.read(beforePath, company);
+    const r = await readRecord(deps.read, route, beforePath, body, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
   }
@@ -763,7 +799,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
 
   let after: unknown = res.body;
   if (beforePath && method !== "DELETE") {
-    const r = await deps.read(beforePath, company);
+    const r = await readRecord(deps.read, route, beforePath, body, company);
     after = r.ok ? r.value : null;
   } else if (method === "DELETE") after = null;
   await deps.audit({
@@ -781,7 +817,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       tier: call.tier,
       company,
       status: res.status,
-      changes: fieldChanges(before, after, body),
+      changes: fieldChanges(before, after, body, route),
       ...forWhom,
     },
     actorId: deps.user.id,

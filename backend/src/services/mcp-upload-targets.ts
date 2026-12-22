@@ -25,6 +25,8 @@ export type UploadTarget = {
   as: "json" | "json-b64" | "multipart" | "raw";
   field?: string;
   imagesOnly?: boolean;
+  /** What the route reads from its address (extension, file name, kind); the armed call is still matched on the path alone. */
+  query?(f: UploadSpec): Record<string, string>;
 };
 
 const TARGETS = new Map<string, UploadTarget>();
@@ -66,6 +68,12 @@ export function uploadBody(t: UploadTarget, f: UploadSpec): { body: BodyInit; co
   const form = new FormData();
   form.append(t.field ?? "file", new Blob([bytes], { type: f.mime }), f.fileName);
   return { body: form, contentType: null };
+}
+
+/** The address an upload is sent to: its path plus what the route reads from the query. */
+export function uploadAddress(t: UploadTarget, path: string, f: UploadSpec): string {
+  const q = t.query ? new URLSearchParams(t.query(f)).toString() : "";
+  return q ? `${path}?${q}` : path;
 }
 
 /** The registered target with this key, or undefined. */

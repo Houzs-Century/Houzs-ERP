@@ -1,18 +1,20 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ShieldAlert } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { cn } from "../lib/utils";
 import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
-import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
-import { approvalPdf, type ApprovalAttach } from "./aiApprovalPdf";
+import { downloadBulkExcel } from "./aiApprovalExcel";
+import type { ApprovalAttach } from "./aiApprovalPdf";
+import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
+import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
 
 /** One high-risk AI change on the person's approval list (GET /api/mcp-admin/me/approvals/list). */
 export type ApprovalItem = {
   id: string;
-  state: "waiting" | "done" | "failed" | "rejected" | "expired";
+  state: "waiting" | "running" | "stopped" | "done" | "failed" | "rejected" | "expired";
   title: string;
   module: string;
   tier: "high" | "normal";
@@ -28,6 +30,10 @@ export type ApprovalItem = {
   requestedBy?: { name: string; login: string };
   blocked?: string;
   valuesHidden?: boolean;
+  bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; rows: { row: number; ok: boolean; text: string }[] };
+  canContinue?: boolean;
+  canRetry?: boolean;
+  retriedAs?: string;
 };
 
 /** The Approvals page filter. Done holds the approved ones the ERP refused too. */
@@ -40,8 +46,6 @@ export const APPROVAL_FILTERS: { key: ApprovalFilter; label: string }[] = [
 ];
 
 type ListAnswer = { items: ApprovalItem[]; counts: Record<ApprovalFilter, number> };
-type DecideAnswer = { ok: boolean; done: boolean; message: string };
-type BulkAnswer = { results: { id: string; ok: boolean; done: boolean; message: string }[]; done: number; total: number };
 
 /** The inline confirm of a bulk Approve / Reject: how many, and what happens. */
 export function bulkText(decision: "approve" | "reject", n: number): string {
@@ -49,13 +53,6 @@ export function bulkText(decision: "approve" | "reject", n: number): string {
   return decision === "approve"
     ? `Approve ${what} at once? They run one after another, as you, each with every check and each logged. One that attaches a PDF stays waiting: approve it on its own.`
     : `Reject ${what}? Nothing will be changed. The AI can propose them again.`;
-}
-
-/** One line after a bulk decision: how many went through, and the first reason one did not. */
-export function bulkSummary(decision: "approve" | "reject", r: BulkAnswer): string {
-  const verb = decision === "approve" ? "Approved and done" : "Rejected";
-  const first = r.results.find((x) => !x.ok);
-  return `${verb}: ${r.done} of ${r.total}.${first ? ` Not done: ${r.total - r.done}, for example: ${first.message}` : ""}`;
 }
 
 const KEY = ["ai-connector", "approvals"] as const;
@@ -74,6 +71,8 @@ export function leftText(expiresAt: string, now: number): string {
 
 const STATE_LABEL: Record<ApprovalItem["state"], { text: string; tone: "accent" | "success" | "error" | "neutral" | "warning" }> = {
   waiting: { text: "Waiting", tone: "warning" },
+  running: { text: "Running", tone: "accent" },
+  stopped: { text: "Stopped part way", tone: "error" },
   done: { text: "Done", tone: "success" },
   failed: { text: "Approved, the ERP refused it", tone: "error" },
   rejected: { text: "Rejected", tone: "neutral" },
@@ -86,35 +85,74 @@ export function whenText(iso: string): string {
   return Number.isNaN(t) ? "" : new Date(t).toLocaleString("en-MY", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-/** The approvals list for one filter and the person's Approve / Reject: shared by the desktop section and the /m page. */
+/** The approvals list for one filter: shared by the desktop section and the /m page. */
 export function useAiApprovals(filter: ApprovalFilter) {
-  const qc = useQueryClient();
-  const [done, setDone] = useState<string | null>(null);
   const q = useQuery({
     queryKey: [...KEY, filter],
     queryFn: ({ signal }) => api.get<ListAnswer>(`/api/mcp-admin/me/approvals/list?state=${filter}`, { signal }),
     refetchInterval: 15_000,
   });
-  const decide = useMutation({
-    mutationFn: async ({ id, decision, attach }: { id: string; decision: "approve" | "reject"; attach?: ApprovalAttach }) => {
-      const pdfBase64 = decision === "approve" && attach ? await approvalPdf(attach) : undefined;
-      const url = `/api/mcp-admin/me/approvals/${encodeURIComponent(id)}/${decision}`;
-      return pdfBase64 ? api.post<DecideAnswer>(url, { pdfBase64 }) : api.post<DecideAnswer>(url);
-    },
-    onSuccess: (r) => setDone(r.message),
-    onError: writeFailedAs("That AI change was not decided"),
-    onSettled: () => void qc.invalidateQueries({ queryKey: KEY }),
-  });
-  const bulk = useMutation({
-    mutationFn: ({ ids, decision }: { ids: string[]; decision: "approve" | "reject" }) => api.post<BulkAnswer>("/api/mcp-admin/me/approvals/bulk", { ids, decision }),
-    onSuccess: (r, v) => setDone(bulkSummary(v.decision, r)),
-    onError: writeFailedAs("Those AI changes were not decided"),
-    onSettled: () => void qc.invalidateQueries({ queryKey: KEY }),
-  });
-  const items = q.data?.items ?? [];
-  const counts = q.data?.counts ?? { waiting: 0, done: 0, rejected: 0, expired: 0 };
-  return { q, items, counts, done, decide, bulk };
+  return { q, items: q.data?.items ?? [], counts: q.data?.counts ?? { waiting: 0, done: 0, rejected: 0, expired: 0 } };
 }
+
+/** What of the list is on screen: the module picked, the ticks, and 50 at a time. A tick on a change that left the list no longer counts. */
+export function useApprovalView(items: ApprovalItem[]) {
+  const [module, setModule] = useState("");
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const modules = modulesOf(items);
+  const picked = modules.some((m) => m.module === module) ? module : "";
+  const inModule = picked ? items.filter((it) => it.module === picked) : items;
+  const selectable = selectableIds(inModule);
+  const ids = new Set(selectable);
+  const selected = selectable.filter((id) => ticked.has(id));
+  const target = inModule.filter((it) => (selected.length ? selected.includes(it.id) : ids.has(it.id)));
+  return {
+    modules,
+    module: picked,
+    setModule: (m: string) => {
+      setModule(m);
+      setLimit(PAGE_SIZE);
+    },
+    shown: inModule.slice(0, limit),
+    hidden: Math.max(0, inModule.length - limit),
+    showMore: () => setLimit((n) => n + PAGE_SIZE),
+    canTick: (id: string) => selectable.length > 1 && ids.has(id),
+    isTicked: (id: string) => ticked.has(id),
+    toggle: (id: string) => setTicked((t) => toggleOne(t, id)),
+    allState: selectAllState(ticked, selectable),
+    toggleAll: () => setTicked(selected.length === selectable.length ? new Set() : new Set(selectable)),
+    clear: () => setTicked(new Set()),
+    selectable,
+    selected,
+    target,
+    retryable: inModule.filter((it) => it.canRetry),
+  };
+}
+
+export type ApprovalListView = ReturnType<typeof useApprovalView>;
+
+/** Up to this many changes, each opens with its details showing. */
+export const OPEN_UP_TO = 3;
+/** Before -> after lines shown before "Show all". */
+export const PAIRS_SHOWN = 40;
+
+/** One line that says what a change does, for the closed row. */
+export function summaryLine(it: ApprovalItem): string {
+  if (it.bulk) {
+    const b = it.bulk;
+    if (it.state === "waiting" || it.state === "rejected" || it.state === "expired") return `${b.total} rows`;
+    const parts = [`${b.done} of ${b.total} rows done`, b.failed && `${b.failed} refused`, b.uncertain && `${b.uncertain} to check in the ERP`, b.left && `${b.left} not run`];
+    return parts.filter(Boolean).join(", ");
+  }
+  const p = it.pairs[0];
+  if (!p) return "";
+  const more = it.pairs.length - 1;
+  return `${p.field}: ${p.before} \u2192 ${p.after}${more ? ` (+${more} more)` : ""}`;
+}
+
+/** The rows of a bulk change that did not go through, as lines. */
+export const rowProblems = (it: ApprovalItem): string[] => (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `Row ${r.row}: ${r.text}`);
 
 /** The filter chips with their counts. */
 export function ApprovalFilters({ value, counts, onChange }: { value: ApprovalFilter; counts: Record<ApprovalFilter, number>; onChange: (f: ApprovalFilter) => void }) {
@@ -136,24 +174,42 @@ export function ApprovalFilters({ value, counts, onChange }: { value: ApprovalFi
   );
 }
 
-/** Approve all / Reject all over the waiting items shown, each behind an inline confirm. */
-export function BulkBar({ ids, busy, onBulk }: { ids: string[]; busy: boolean; onBulk: (decision: "approve" | "reject") => void }) {
+/** A select box over the modules in the list; nothing when there is only one. */
+export function ModuleFilter({ view, className }: { view: ApprovalListView; className?: string }) {
+  if (view.modules.length < 2) return null;
+  return (
+    <select aria-label="Module" value={view.module} onChange={(e) => view.setModule(e.target.value)} className={className ?? "h-9 rounded-md border border-border bg-surface px-2 text-[13px] text-ink"}>
+      <option value="">All modules</option>
+      {view.modules.map((m) => (
+        <option key={m.module} value={m.module}>
+          {m.module} ({m.count})
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Select all, then Approve / Reject over the ticked changes (all of them when none is ticked), behind an inline confirm. */
+export function BulkBar({ view, run }: { view: ApprovalListView; run: AiApprovalRun }) {
   const [asking, setAsking] = useState<"approve" | "reject" | null>(null);
-  if (ids.length < 2) return null;
+  if (view.selectable.length < 2) return null;
+  const n = view.target.length;
+  const which = view.selected.length ? "selected" : "all";
   if (asking)
     return (
       <div role="alertdialog" aria-label="Confirm" className="space-y-2 rounded-lg border border-border bg-surface-dim p-3">
-        <p className="text-sm text-ink">{bulkText(asking, ids.length)}</p>
+        <p className="text-sm text-ink">{bulkText(asking, n)}</p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant={asking === "approve" ? "primary" : "danger"}
-            disabled={busy}
+            disabled={run.busy}
             onClick={() => {
-              onBulk(asking);
+              void run.decideMany(view.target, asking);
+              view.clear();
               setAsking(null);
             }}
           >
-            {asking === "approve" ? `Yes, approve ${ids.length}` : `Yes, reject ${ids.length}`}
+            {asking === "approve" ? `Yes, approve ${n}` : `Yes, reject ${n}`}
           </Button>
           <Button variant="secondary" onClick={() => setAsking(null)}>
             Cancel
@@ -162,25 +218,112 @@ export function BulkBar({ ids, busy, onBulk }: { ids: string[]; busy: boolean; o
       </div>
     );
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button variant="secondary" disabled={busy} onClick={() => setAsking("approve")}>
-        Approve all ({ids.length})
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="mr-1 inline-flex items-center gap-2 text-[13px] text-ink">
+        <input
+          type="checkbox"
+          className="accent-accent"
+          checked={view.allState === "all"}
+          ref={(el) => {
+            if (el) el.indeterminate = view.allState === "some";
+          }}
+          onChange={view.toggleAll}
+        />
+        Select all
+      </label>
+      <Button variant="secondary" disabled={run.busy} onClick={() => setAsking("approve")}>
+        Approve {which} ({n})
       </Button>
-      <Button variant="secondary" disabled={busy} onClick={() => setAsking("reject")}>
-        Reject all ({ids.length})
+      <Button variant="secondary" disabled={run.busy} onClick={() => setAsking("reject")}>
+        Reject {which} ({n})
       </Button>
     </div>
   );
 }
 
-/** One change: title, module / risk / company / state, the before -> after per field, then Approve / Reject while it waits. */
-/** Title, badges, the Field / Before / After table and the summary lines of one change. */
-export function ApprovalBody({ it }: { it: ApprovalItem }) {
+/** What is running now, with a bar when it is known how far, then how it ended with each change that did not go through. */
+export function RunStatus({ run }: { run: AiApprovalRun }) {
+  const { working, outcome } = run;
+  if (working)
+    return (
+      <div role="status" className="space-y-2 border-b border-border bg-surface-dim px-4 py-3 sm:px-5">
+        <p className="text-sm text-ink">{working.text}</p>
+        <div
+          role="progressbar"
+          aria-label="Progress"
+          aria-valuemin={0}
+          aria-valuemax={working.total}
+          aria-valuenow={working.total ? working.done : undefined}
+          className="h-1.5 overflow-hidden rounded-full bg-border"
+        >
+          <div className={cn("h-full rounded-full bg-primary", !working.total && "w-1/3 animate-pulse")} style={working.total ? { width: `${Math.round(((working.done ?? 0) / working.total) * 100)}%` } : undefined} />
+        </div>
+      </div>
+    );
+  if (!outcome) return null;
+  return (
+    <div role={outcome.ok ? "status" : "alert"} className="space-y-1 border-b border-border px-4 py-3 sm:px-5">
+      <p className={cn("whitespace-pre-wrap break-words text-sm", outcome.ok ? "text-ink" : "text-err")}>{outcome.text}</p>
+      {outcome.failed.length > 0 && (
+        <ul className="max-h-48 space-y-1 overflow-y-auto text-xs text-ink-secondary">
+          {outcome.failed.map((f, i) => (
+            <li key={i} className="break-words">
+              <span className="font-medium text-ink">{f.title}</span>: {f.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function PairsTable({ it }: { it: ApprovalItem }) {
+  const [all, setAll] = useState(false);
+  const pairs = all ? it.pairs : it.pairs.slice(0, PAIRS_SHOWN);
+  return (
+    <>
+      <table className="w-full table-fixed border-collapse text-left text-xs">
+        <thead>
+          <tr className="text-ink-muted">
+            <th className="w-1/4 py-1 pr-2 font-medium">Field</th>
+            <th className="py-1 pr-2 font-medium">Before</th>
+            <th className="py-1 font-medium">After</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pairs.map((p, i) => (
+            <tr key={i} className="border-t border-border align-top">
+              <td className="break-words py-1 pr-2 text-ink-secondary">{p.field}</td>
+              <td className="whitespace-pre-wrap break-words py-1 pr-2 text-ink-muted">{p.before}</td>
+              <td className="whitespace-pre-wrap break-words py-1 font-medium text-ink">{p.after}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {pairs.length < it.pairs.length && (
+        <button type="button" className="text-xs font-medium text-accent hover:underline" onClick={() => setAll(true)}>
+          Show all {it.pairs.length} changes
+        </button>
+      )}
+    </>
+  );
+}
+
+/** One change: title, badges and a one-line summary; a click opens the Before / After table, the rows of a bulk change and the notes. */
+export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; startOpen?: boolean }) {
+  const [clicked, setClicked] = useState<boolean | null>(null);
+  const open = clicked ?? startOpen;
   const st = STATE_LABEL[it.state];
+  const Chevron = open ? ChevronDown : ChevronRight;
+  const problems = rowProblems(it);
+  const line = summaryLine(it);
   return (
     <>
       <div className="space-y-1.5">
-        <p className="break-words text-sm font-semibold text-ink">{it.title}</p>
+        <button type="button" aria-expanded={open} onClick={() => setClicked(!open)} className="flex w-full items-start gap-1.5 text-left">
+          <Chevron size={16} className="mt-0.5 shrink-0 text-ink-muted" aria-hidden="true" />
+          <span className="min-w-0 break-words text-sm font-semibold text-ink">{it.title}</span>
+        </button>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={st.tone} size="xs">
             {st.text}
@@ -206,104 +349,111 @@ export function ApprovalBody({ it }: { it: ApprovalItem }) {
             </Badge>
           )}
         </div>
+        {line && (!open || it.bulk) && <p className={cn("text-xs text-ink-secondary", !it.bulk && "truncate")}>{line}</p>}
       </div>
-      {it.pairs.length > 0 && (
-        <table className="w-full table-fixed border-collapse text-left text-xs">
-          <thead>
-            <tr className="text-ink-muted">
-              <th className="w-1/4 py-1 pr-2 font-medium">Field</th>
-              <th className="py-1 pr-2 font-medium">Before</th>
-              <th className="py-1 font-medium">After</th>
-            </tr>
-          </thead>
-          <tbody>
-            {it.pairs.map((p) => (
-              <tr key={p.field} className="border-t border-border align-top">
-                <td className="break-words py-1 pr-2 text-ink-secondary">{p.field}</td>
-                <td className="whitespace-pre-wrap break-words py-1 pr-2 text-ink-muted">{p.before}</td>
-                <td className="whitespace-pre-wrap break-words py-1 font-medium text-ink">{p.after}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
       {it.blocked && <p className="text-xs text-ink-secondary">You can&apos;t approve this: the ERP requires {it.blocked}, which you don&apos;t hold. Its values are not shown to you. You can still reject it.</p>}
-      {it.lines.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{it.lines.join("\n")}</pre>}
+      {open && (
+        <>
+          {it.pairs.length > 0 && <PairsTable it={it} />}
+          {problems.length > 0 && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-err">{problems.join("\n")}</pre>}
+          {it.lines.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{it.lines.join("\n")}</pre>}
+        </>
+      )}
     </>
   );
 }
 
-export function ApprovalCard({ it, busy, onDecide, now }: { it: ApprovalItem; busy: boolean; onDecide: (decision: "approve" | "reject") => void; now: number }) {
+/** Continue, Retry and the Excel download, where the change allows them. */
+function MoreActions({ it, run }: { it: ApprovalItem; run: AiApprovalRun }) {
+  const own = !it.forOwner;
   return (
-    <div className="space-y-3">
-      <ApprovalBody it={it} />
-      {it.state === "waiting" ? (
-        <>
-          {it.requestedBy && (
-            <p className="text-xs text-ink-secondary">
-              Requested by: {it.requestedBy.name} ({it.requestedBy.login})
-            </p>
-          )}
-          <p className="text-xs text-ink-muted">Expires {fmtDateTime(it.expiresAt)}, in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</p>
-          <div className="flex flex-wrap gap-2">
-            {!it.blocked && (
-              <Button disabled={busy} onClick={() => onDecide("approve")}>
-                Approve
-              </Button>
+    <>
+      {own && it.canContinue && (
+        <Button disabled={run.busy} onClick={() => void run.resume(it.id)}>
+          Continue ({it.bulk?.left ?? 0} left)
+        </Button>
+      )}
+      {own && it.canRetry && (
+        <Button variant="secondary" disabled={run.busy} onClick={() => void run.retry([it])}>
+          Retry
+        </Button>
+      )}
+      {it.bulk && it.pairs.length > 0 && (
+        <Button variant="secondary" onClick={() => void downloadBulkExcel(it)}>
+          Download Excel
+        </Button>
+      )}
+    </>
+  );
+}
+
+/** One change on the person's list: its tick box, body, then what they can do with it. */
+export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
+  const note = noteFor(run, it.id);
+  return (
+    <div className="flex gap-3">
+      {tick && <input type="checkbox" aria-label={`Select ${it.title}`} className="mt-1 shrink-0 self-start accent-accent" checked={tick.on} onChange={tick.toggle} />}
+      <div className="min-w-0 flex-1 space-y-2">
+        <ApprovalBody it={it} startOpen={startOpen} />
+        {it.state === "waiting" ? (
+          <>
+            {it.requestedBy && (
+              <p className="text-xs text-ink-secondary">
+                Requested by: {it.requestedBy.name} ({it.requestedBy.login})
+              </p>
             )}
-            <Button variant="secondary" disabled={busy} onClick={() => onDecide("reject")}>
+            <p className="text-xs text-ink-muted">Expires {fmtDateTime(it.expiresAt)}, in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</p>
+          </>
+        ) : (
+          <p className="text-xs text-ink-muted">
+            Proposed {whenText(it.createdAt)}
+            {it.decidedAt ? ` · decided ${whenText(it.decidedAt)}` : ""}
+            {it.result ? ` · ${it.result}` : ""}
+            {it.retriedAs ? " · sent again as a new change" : ""}
+          </p>
+        )}
+        {note && <p className={cn("whitespace-pre-wrap break-words text-xs font-medium", run.working ? "text-ink" : "text-err")}>{note}</p>}
+        <div className="flex flex-wrap gap-2 empty:hidden">
+          {it.state === "waiting" && !it.blocked && (
+            <Button disabled={run.busy} onClick={() => void run.decide(it, "approve")}>
+              Approve
+            </Button>
+          )}
+          {it.state === "waiting" && (
+            <Button variant="secondary" disabled={run.busy} onClick={() => void run.decide(it, "reject")}>
               Reject
             </Button>
-          </div>
-        </>
-      ) : (
-        <p className="text-xs text-ink-muted">
-          Proposed {whenText(it.createdAt)}
-          {it.decidedAt ? ` · decided ${whenText(it.decidedAt)}` : ""}
-          {it.result ? ` · ${it.result}` : ""}
-        </p>
-      )}
+          )}
+          <MoreActions it={it} run={run} />
+        </div>
+      </div>
     </div>
   );
 }
 
 const DELEGATED_KEY = [...KEY, "delegated"] as const;
 
-/** The waiting changes of the people who handed their approvals to me, and my Approve / Reject for them. */
+/** The waiting changes of the people who handed their approvals to me. */
 export function useDelegatedApprovals() {
-  const qc = useQueryClient();
-  const [done, setDone] = useState<string | null>(null);
   const q = useQuery({
     queryKey: DELEGATED_KEY,
     queryFn: ({ signal }) => api.get<{ items: ApprovalItem[] }>("/api/mcp-admin/me/approvals/delegated", { signal }),
     refetchInterval: 15_000,
   });
-  const decide = useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: "approve" | "reject" }) => api.post<DecideAnswer>(`/api/mcp-admin/me/approvals/delegated/${encodeURIComponent(id)}/${decision}`),
-    onSuccess: (r) => setDone(r.message),
-    onError: writeFailedAs("That change was not decided"),
-    onSettled: () => void qc.invalidateQueries({ queryKey: KEY }),
-  });
-  return { q, items: q.data?.items ?? [], done, decide };
+  return { q, items: q.data?.items ?? [] };
 }
 
 /** "Waiting for people you approve for": each item tagged with whose it is. Nothing when no one handed over to me. */
-export function DelegatedApprovals({ d }: { d: ReturnType<typeof useDelegatedApprovals> }) {
-  const { items, done, decide } = d;
-  if (items.length === 0 && !done) return null;
+export function DelegatedApprovals({ items, run }: { items: ApprovalItem[]; run: AiApprovalRun }) {
+  if (items.length === 0) return null;
   const now = Date.now();
   return (
     <div className="border-t border-border">
       <h3 className="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-ink-muted sm:px-5">Waiting for people you approve for</h3>
-      {done && (
-        <p role="status" className="px-4 pt-2 text-sm text-ink sm:px-5">
-          {done}
-        </p>
-      )}
       <ul className="divide-y divide-border">
         {items.map((it) => (
           <li key={it.id} className="px-4 py-3 sm:px-5">
-            <ApprovalCard it={it} now={now} busy={decide.isPending} onDecide={(decision) => decide.mutate({ id: it.id, decision })} />
+            <ApprovalCard it={it} run={run} now={now} startOpen={items.length <= OPEN_UP_TO} />
           </li>
         ))}
       </ul>
@@ -324,12 +474,12 @@ const EMPTY: Record<ApprovalFilter, string> = {
  */
 export function AiApprovals({ focus }: { focus: boolean }) {
   const [filter, setFilter] = useState<ApprovalFilter>("waiting");
-  const { q, items, counts, done, decide, bulk } = useAiApprovals(filter);
-  const waitingIds = filter === "waiting" ? items.filter((it) => it.state === "waiting").map((it) => it.id) : [];
-  const busy = decide.isPending || bulk.isPending;
+  const { q, items, counts } = useAiApprovals(filter);
+  const view = useApprovalView(items);
+  const run = useAiApprovalRun();
   const delegated = useDelegatedApprovals();
   const any = counts.waiting + counts.done + counts.rejected + counts.expired + delegated.items.length > 0;
-  if (!focus && !any && !done) return null;
+  if (!focus && !any && !run.outcome && !run.busy) return null;
   const now = Date.now();
   return (
     <section id="ai-approvals" className="overflow-hidden rounded-xl border border-border bg-surface" aria-labelledby="ai-approvals-title">
@@ -340,14 +490,25 @@ export function AiApprovals({ focus }: { focus: boolean }) {
             High-risk AI changes waiting for you
           </h2>
         </div>
-        <ApprovalFilters value={filter} counts={counts} onChange={setFilter} />
-        <BulkBar ids={waitingIds} busy={busy} onBulk={(decision) => bulk.mutate({ ids: waitingIds, decision })} />
+        <div className="flex flex-wrap items-center gap-2">
+          <ApprovalFilters
+            value={filter}
+            counts={counts}
+            onChange={(f) => {
+              setFilter(f);
+              view.clear();
+            }}
+          />
+          <ModuleFilter view={view} />
+        </div>
+        {filter === "waiting" && <BulkBar view={view} run={run} />}
+        {filter === "expired" && view.retryable.length > 1 && (
+          <Button variant="secondary" disabled={run.busy} onClick={() => void run.retry(view.retryable)}>
+            Retry all ({view.retryable.length})
+          </Button>
+        )}
       </div>
-      {done && (
-        <p role="status" className="border-b border-border px-4 py-3 text-sm text-ink sm:px-5">
-          {done}
-        </p>
-      )}
+      <RunStatus run={run} />
       {q.isError && (
         <p role="alert" className="px-4 py-3 text-sm text-err sm:px-5">
           {q.error instanceof Error ? q.error.message : "The list could not be loaded."}
@@ -357,14 +518,27 @@ export function AiApprovals({ focus }: { focus: boolean }) {
         <p className="px-4 py-3 text-sm text-ink-secondary sm:px-5">{q.isLoading ? "Loading..." : EMPTY[filter]}</p>
       ) : (
         <ul className="divide-y divide-border">
-          {items.map((it) => (
+          {view.shown.map((it) => (
             <li key={it.id} className="px-4 py-3 sm:px-5">
-              <ApprovalCard it={it} now={now} busy={busy} onDecide={(decision) => decide.mutate({ id: it.id, decision, attach: it.attach })} />
+              <ApprovalCard
+                it={it}
+                run={run}
+                now={now}
+                startOpen={items.length <= OPEN_UP_TO}
+                tick={view.canTick(it.id) ? { on: view.isTicked(it.id), toggle: () => view.toggle(it.id) } : undefined}
+              />
             </li>
           ))}
         </ul>
       )}
-      {filter === "waiting" && <DelegatedApprovals d={delegated} />}
+      {view.hidden > 0 && (
+        <div className="border-t border-border px-4 py-3 sm:px-5">
+          <Button variant="secondary" onClick={view.showMore}>
+            Show more ({view.hidden} left)
+          </Button>
+        </div>
+      )}
+      {filter === "waiting" && <DelegatedApprovals items={delegated.items} run={run} />}
     </section>
   );
 }
