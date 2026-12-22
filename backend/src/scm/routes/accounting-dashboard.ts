@@ -248,10 +248,10 @@ async function estimatesIn(report: ReportSources, accounts: AccountRow[], window
   return r.ok ? r : { ok: false, reason: `P&L: ${r.reason}` };
 }
 
-type Money = Omit<Preload['rp'], 'cardPayouts'>;
-async function loadMoney(sb: Sb, companyId: number, rpDb: ReturnType<typeof rpDbSources>, report: ReportSources, window: Promise<{ ok: true; window: Window | null } | Fail>): Promise<({ ok: true } & Money) | Fail> {
-  const [at, accounts, roles, acquirers] = await Promise.all([window, rpDb.moneyAccounts(), report.roles(), rpDb.acquirerTransits()]);
+async function loadMoney(sb: Sb, companyId: number, rpDb: ReturnType<typeof rpDbSources>, report: ReportSources, window: Promise<{ ok: true; window: Window | null } | Fail>): Promise<{ ok: true; rp: Preload['rp'] } | Fail> {
+  const [at, accounts, roles, acquirers, cardPayouts] = await Promise.all([window, rpDb.moneyAccounts(), report.roles(), rpDb.acquirerTransits(), rpDb.cardPayouts()]);
   if (!at.ok) return at;
+  if (!cardPayouts.ok) return cardPayouts;
   if (!accounts.ok) return { ok: false as const, reason: `money accounts: ${accounts.reason}` };
   if (!acquirers.ok) return { ok: false as const, reason: `acquirers: ${acquirers.reason}` };
   const codes = [...accounts.accounts.map((a) => a.code), ...clearingCodesOf(roles, acquirers.codes)];
@@ -266,7 +266,7 @@ async function loadMoney(sb: Sb, companyId: number, rpDb: ReturnType<typeof rpDb
   ]);
   if (!splits.ok) return { ok: false as const, reason: `supplier payments: ${splits.reason}` };
   if (!orderPayments.ok) return { ok: false as const, reason: `customer payments: ${orderPayments.reason}` };
-  return { ok: true as const, cash: cash.lines, roles, moneyAccounts: accounts.accounts, acquirerTransits: acquirers.codes, splits: splits.byPv, orderPayments: orderPayments.facts };
+  return { ok: true as const, rp: { cash: cash.lines, roles, moneyAccounts: accounts.accounts, acquirerTransits: acquirers.codes, splits: splits.byPv, cardPayouts: cardPayouts.facts, orderPayments: orderPayments.facts } };
 }
 
 /* Owner 2026-09-22 (loading 很慢) and 2026-12-21 (「一起改」): every read starts the moment what it
@@ -315,8 +315,8 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], today: st
     return { ok: true as const, settings: settings.settings, commission: commission.facts, rateAccount: rate.account };
   })();
 
-  const [at, est, so, cf, st, pf, bindings, cardPayouts] = await Promise.all([
-    chart, estimates, sales, money, stock, performance, readBindings(sb, companyId), rpDb.cardPayouts(), reads.startRest(),
+  const [at, est, so, cf, st, pf, bindings] = await Promise.all([
+    chart, estimates, sales, money, stock, performance, readBindings(sb, companyId), reads.startRest(),
   ]);
   if (!at.ok) return at;
   if (!est.ok) return est;
@@ -325,14 +325,13 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], today: st
   if (!st.ok) return st;
   if (!pf.ok) return pf;
   if (!bindings.ok) return bindings;
-  if (!cardPayouts.ok) return cardPayouts;
   return {
     ok: true,
     pre: {
       months: at.months, accounts: at.accounts, staffCodes: at.staffCodes, moves: st.moves, categoryOfItem: st.categoryOfItem,
       purchaseAccountsOf: bindings.purchaseAccountsOf, compareAccounts: bindings.compareAccounts, estimates: est.estimates,
       perf: { settings: pf.settings, orders: so.orders, lines: so.lines, rateAccount: pf.rateAccount, commission: pf.commission },
-      rp: { cash: cf.cash, roles: cf.roles, moneyAccounts: cf.moneyAccounts, splits: cf.splits, acquirerTransits: cf.acquirerTransits, cardPayouts: cardPayouts.facts, orderPayments: cf.orderPayments },
+      rp: cf.rp,
     },
   };
 }
@@ -575,7 +574,7 @@ export async function buildDashboardChart(sb: Sb, companyId: number, layoutIds: 
   const reads = onceReads(sb, companyId, layoutIds, release);
 
   if (series === 'pnl') {
-    const accs = await reads.report.accounts();
+    const [accs] = await Promise.all([reads.report.accounts(), reads.moves(), reads.months(), reads.report.layout('pnl')]);
     if (!accs.ok) return accs;
     const est = await estimatesIn(reads.report, accs.accounts, window, today);
     if (!est.ok) return est;
@@ -589,13 +588,10 @@ export async function buildDashboardChart(sb: Sb, companyId: number, layoutIds: 
   }
 
   const rpDb = rpDbSources(sb, companyId, layoutIds);
-  const [ledger, money, cardPayouts] = await Promise.all([
-    reads.months(), loadMoney(sb, companyId, rpDb, reads.report, Promise.resolve({ ok: true, window })), rpDb.cardPayouts(),
-  ]);
+  const [ledger, money] = await Promise.all([reads.months(), loadMoney(sb, companyId, rpDb, reads.report, Promise.resolve({ ok: true, window }))]);
   if (!ledger.ok) return { ok: false, reason: `ledger: ${ledger.reason}` };
   if (!money.ok) return money;
-  if (!cardPayouts.ok) return cardPayouts;
-  const rp = rpSourcesOf(ledger.sums, { ...money, cardPayouts: cardPayouts.facts }, reads.report);
+  const rp = rpSourcesOf(ledger.sums, money.rp, reads.report);
   for (const p of months) {
     const cf = await buildReceiptsPayments(companyId, { from: p.from, to: p.to, byParty: false, wanted: [] }, rp);
     if (!cf.ok) return { ok: false, reason: `Cash Flow ${p.key}: ${cf.reason}` };
@@ -608,11 +604,10 @@ export async function buildDashboardChart(sb: Sb, companyId: number, layoutIds: 
 const CACHE_TTL_MS = 60_000;
 const CACHE_MAX = 64;
 const cache = new Map<string, { at: number; payload: DashboardPayload }>();
-const chartCache = new Map<string, { at: number; payload: DashboardChartPayload }>();
 /** For the tests. */
-export const clearDashboardCache = (): void => { cache.clear(); monthCache.clear(); chartCache.clear(); };
+export const clearDashboardCache = (): void => { cache.clear(); monthCache.clear(); };
 
-/** GET /accounting/dashboard/chart?series=pnl|cash&from=YYYY-MM&to=YYYY-MM — the statements' read key; an answer kept 60 s. */
+/** GET /accounting/dashboard/chart?series=pnl|cash&from=YYYY-MM&to=YYYY-MM — the statements' read key. */
 export const dashboardChartHandler = async (c: Ctx): Promise<Response> => {
   if (!requirePerm(c)) return c.json(NO_PERM, 403);
   const co = requireActiveCompanyId(c);
@@ -623,15 +618,8 @@ export const dashboardChartHandler = async (c: Ctx): Promise<Response> => {
   if (!parsed.ok) return c.json({ error: 'bad_query', message: parsed.message }, 400);
   const { from, to } = parsed.query;
   if (from === null || to === null) return c.json({ error: 'bad_query', message: 'from and to are required (YYYY-MM).' }, 400);
-  const ids = allowedIds(c);
-  const today = todayMyt();
-  const key = [co.companyId, ids.join('.'), series, from, to, today].join('|');
-  const hit = chartCache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return c.json({ ...hit.payload, cached: true });
-  const r = await buildDashboardChart(c.get('supabase'), co.companyId, ids, { from, to }, today, releaseSourceOf(c, co.companyId), series);
+  const r = await buildDashboardChart(c.get('supabase'), co.companyId, allowedIds(c), { from, to }, todayMyt(), releaseSourceOf(c, co.companyId), series);
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
-  if (chartCache.size >= CACHE_MAX) chartCache.delete(chartCache.keys().next().value as string);
-  chartCache.set(key, { at: Date.now(), payload: r.payload });
   return c.json(r.payload);
 };
 

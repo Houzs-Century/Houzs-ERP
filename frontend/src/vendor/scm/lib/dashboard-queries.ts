@@ -85,7 +85,7 @@ export const useFinanceDashboard = (p: DashboardParams) => useQuery({
 
 export type ChartSeries = 'pnl' | 'cash';
 export type DashboardChartPeriod = { key: string; actual: DashboardFigures | null; cashFlow: DashboardChartCashFlow | null };
-export type DashboardChartPayload = { today: string; periods: DashboardChartPeriod[]; cached?: boolean };
+export type DashboardChartPayload = { today: string; periods: DashboardChartPeriod[] };
 export type DashboardChartParams = { series: ChartSeries; from: string; to: string };
 
 export const dashboardChartPath = (p: DashboardChartParams): string =>

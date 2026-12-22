@@ -551,15 +551,12 @@ describe('the report charts\' months — GET /accounting/dashboard/chart', () =>
     for (const table of ['inventory_movements', 'mfg_sales_orders', ORDERS_WITH_PAID, 'mfg_sales_order_items', 'mfg_products', 'acc_forecast_pnl', 'acc_item_group_accounts']) expect(reads.has(table), table).toBe(false);
   });
 
-  test('the door: 403 without the statements\' key, 400 sentences for a bad range or series, the answer kept a minute', async () => {
+  test('the door: 403 without the statements\' key, 400 sentences for a bad range or series', async () => {
     expect((await harness([]).app.request('/accounting/dashboard/chart?series=pnl&from=2026-08&to=2026-09')).status).toBe(403);
     const { app } = harness();
     expect((await app.request('/accounting/dashboard/chart?series=pnl')).status).toBe(400);
     expect((await app.request('/accounting/dashboard/chart?series=stock&from=2026-08&to=2026-09')).status).toBe(400);
-    const first = await json<{ periods: Array<{ key: string }>; cached?: boolean }>(await app.request('/accounting/dashboard/chart?series=cash&from=2026-08&to=2026-09'));
-    expect(first.periods.map((p) => p.key)).toEqual(['2026-08', '2026-09']);
-    expect(first.cached).toBeUndefined();
-    expect((await json<{ cached?: boolean }>(await app.request('/accounting/dashboard/chart?series=cash&from=2026-08&to=2026-09'))).cached).toBe(true);
-    expect((await json<{ cached?: boolean }>(await app.request('/accounting/dashboard/chart?series=pnl&from=2026-08&to=2026-09'))).cached).toBeUndefined();
+    const ok = await json<{ periods: Array<{ key: string }> }>(await app.request('/accounting/dashboard/chart?series=cash&from=2026-08&to=2026-09'));
+    expect(ok.periods.map((p) => p.key)).toEqual(['2026-08', '2026-09']);
   });
 });

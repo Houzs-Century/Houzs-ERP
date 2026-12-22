@@ -80,6 +80,7 @@ vi.mock('../../vendor/scm/lib/rp-report-queries', async (importOriginal) => ({
   },
 }));
 const columnPaths = vi.hoisted(() => [] as string[]);
+const chartSeries = vi.hoisted(() => [] as string[]);
 const forecastAnswer = vi.hoisted(() => ({ value: null as unknown }));
 const docTotalsByFrom = vi.hoisted(() => ({ value: null as Record<string, { siSen: number; siCount: number; soSen: number; soCount: number }> | null }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
@@ -103,7 +104,7 @@ vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
 }));
 vi.mock('../../vendor/scm/lib/dashboard-queries', async (importOriginal) => ({
   ...(await importOriginal() as object),
-  useDashboardChart: () => ({ data: undefined, isLoading: false, isError: false }),
+  useDashboardChart: (p: { series: string }) => { chartSeries.push(p.series); return { data: undefined, isLoading: false, isError: false }; },
 }));
 vi.mock('../../vendor/scm/lib/accounting-queries', () => ({
   useAccounts: () => ({ data: { accounts: [
@@ -148,6 +149,12 @@ beforeEach(() => {
 });
 
 describe('the Cash Flow tab', () => {
+  test('the chart asks for the cash series', async () => {
+    at();
+    await screen.findByRole('table', { name: 'Cash flow' });
+    expect(new Set(chartSeries)).toEqual(new Set(['cash']));
+  });
+
   test('a report the server refused says why, for the total and for the months', async () => {
     refused.value = new Error('Choose a shorter period or fewer accounts.');
     at();
