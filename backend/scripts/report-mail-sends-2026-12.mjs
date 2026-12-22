@@ -99,12 +99,33 @@ try {
        GROUP BY 1 ORDER BY 2 DESC`,
   );
   show(
-    "month to date (UTC from 1 Dec): sent attempts by purpose",
+    "month to date (UTC from 1 Dec): sent per UTC day, with running total",
     await pg`
-      SELECT purpose, count(*)::int AS n
+      SELECT day, n, sum(n) OVER (ORDER BY day)::int AS running_total
+        FROM (SELECT (created_at::timestamptz AT TIME ZONE 'UTC')::date AS day, count(*)::int AS n
+                FROM email_log
+               WHERE status = 'sent' AND created_at::timestamptz >= '2026-12-01T00:00:00Z'::timestamptz
+               GROUP BY 1) d
+       ORDER BY day`,
+  );
+  show(
+    "month to date (UTC from 1 Dec): sent by purpose, distinct cases and recipients",
+    await pg`
+      SELECT purpose, count(*)::int AS sends, count(DISTINCT ref_id)::int AS distinct_refs,
+             count(DISTINCT lower(to_addr))::int AS distinct_recipients
         FROM email_log
        WHERE status = 'sent' AND created_at::timestamptz >= '2026-12-01T00:00:00Z'::timestamptz
        GROUP BY 1 ORDER BY 2 DESC`,
+  );
+  show(
+    "ASSR alert sends per UTC day, 1-22 Dec: distinct cases",
+    await pg`
+      SELECT (created_at::timestamptz AT TIME ZONE 'UTC')::date AS day, count(*)::int AS sends,
+             count(DISTINCT ref_id)::int AS distinct_cases
+        FROM email_log
+       WHERE status = 'sent' AND purpose LIKE 'assr_alert_%'
+         AND created_at::timestamptz >= '2026-12-01T00:00:00Z'::timestamptz
+       GROUP BY 1 ORDER BY 1`,
   );
   show(
     "duplicates: sent ASSR emails, sends vs distinct (ref, recipient) per UTC day",
