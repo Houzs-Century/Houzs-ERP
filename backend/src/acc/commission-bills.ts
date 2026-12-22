@@ -13,6 +13,7 @@
 // ----------------------------------------------------------------------------
 
 import { paginateAll } from '../scm/lib/paginate-all';
+import { wholeRead } from './ledger-reads';
 import { countsInTheBooks } from './reversal-pairs';
 import type { resolveRoles } from './rules';
 import type { PrepaidLine, Ym } from './commission-release-plan';
@@ -64,10 +65,10 @@ type Db = Parameters<typeof resolveRoles>[0];
 
 /** Every line on the prepaid account the books count, but the release's own. */
 export async function loadPrepaidLines(sb: Db, companyId: number, prepaidCode: string): Promise<{ ok: true; lines: PrepaidLedgerLine[] } | { ok: false; reason: string }> {
-  const { data, error } = await paginateAll<Row>((f, t) => sb.from('v_gl_entries')
+  const { data, error } = await wholeRead(paginateAll<Row>((f, t) => sb.from('v_gl_entries')
     .select('line_id, je_no, entry_date, source_type, source_doc_no, debit_sen, credit_sen, notes, posted, reversed, reversed_by_je')
     .eq('company_id', companyId).eq('account_code', prepaidCode)
-    .order('line_id').range(f, t));
+    .order('line_id').range(f, t)));
   if (error) return { ok: false, reason: `prepaid lines: ${String((error as { message?: string }).message ?? error)}` };
   const lines: PrepaidLedgerLine[] = [];
   for (const r of data ?? []) {

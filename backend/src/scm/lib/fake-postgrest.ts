@@ -1,4 +1,5 @@
 
+import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { parsePgrestInList } from './pgrest-in-list';
 
 export type Row = Record<string, any>;
@@ -82,6 +83,33 @@ const project = (r: Row, cols: string): Row => {
     out[name] = r[spec.includes(':') ? spec.split(':')[1]!.trim() : spec];
   }
   return out;
+};
+
+/** The ledger's two read functions (owner 2026-12-21, migration 20261221T2000), answered off the fake's own
+ *  v_gl_entries rows the way the SQL answers them, so a suite seeds one ledger however it is read. */
+const LEDGER_FUNCTIONS: Partial<Record<string, (ledger: Row[], args: Record<string, unknown>) => Row[]>> = {
+  acc_gl_sums: (ledger, a) => {
+    const at = new Map<string, Row>();
+    for (const r of ledger) {
+      if (String(r.company_id) !== String(a.p_company_id) || !countsInTheBooks(r)) continue;
+      const day = String(r.entry_date);
+      if ((a.p_from != null && day < String(a.p_from)) || (a.p_to != null && day > String(a.p_to))) continue;
+      const ym = a.p_by_month ? day.slice(0, 7) : null;
+      const key = `${ym}|${r.account_code}`;
+      const sum = at.get(key) ?? { ym, code: r.account_code, name: r.account_name ?? null, type: r.account_type ?? null, debit_sen: 0, credit_sen: 0 };
+      sum.debit_sen += Number(r.debit_sen ?? 0);
+      sum.credit_sen += Number(r.credit_sen ?? 0);
+      at.set(key, sum);
+    }
+    return [...at.values()].sort((x, y) => String(x.ym).localeCompare(String(y.ym)) || String(x.code).localeCompare(String(y.code)));
+  },
+  acc_gl_cash_lines: (ledger, a) => {
+    const codes = new Set(JSON.parse(`[${String(a.p_codes).slice(1, -1)}]`) as string[]);
+    const inRange = ledger.filter((r) => String(r.company_id) === String(a.p_company_id) && String(r.entry_date) >= String(a.p_from) && String(r.entry_date) <= String(a.p_to));
+    const journals = new Set(inRange.filter((r) => codes.has(String(r.account_code))).map((r) => r.je_no));
+    return inRange.filter((r) => journals.has(r.je_no) && countsInTheBooks(r)).map((r) => ({ ...r }))
+      .sort((x, y) => (typeof x.line_id === 'number' ? x.line_id - y.line_id : String(x.line_id).localeCompare(String(y.line_id))));
+  },
 };
 
 /** The bytes PostgREST would send for these rows under this select list. */
@@ -384,7 +412,7 @@ export function fakeSb(
     reads: FakeRead[];
     schema: (s: string) => any;
     schemaCalls: string[];
-    rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
+    rpc: (fn: string, args?: Record<string, unknown>, options?: { get?: boolean }) => Promise<{ data: unknown; error: { code?: string; message: string } | null }>;
     rpcCalls: Array<{ fn: string; args: Record<string, unknown> }>;
     rpcHandlers: Record<string, (args: Record<string, unknown>) => unknown>;
   } = {
@@ -397,7 +425,10 @@ export function fakeSb(
     rpcHandlers: {},
     rpc: async (fn: string, args: Record<string, unknown> = {}) => {
       rpcCalls.push({ fn, args });
-      const handler = api.rpcHandlers[fn];
+      const given = fn in api.rpcHandlers ? api.rpcHandlers[fn] : undefined;
+      const ledgerRead = given ? undefined : LEDGER_FUNCTIONS[fn];
+      if (ledgerRead && 'v_gl_entries' in missing) return { data: null, error: { code: '42703', message: `column g.${missing.v_gl_entries.join(', ')} does not exist` } };
+      const handler = given ?? (ledgerRead && ((a: Record<string, unknown>) => ledgerRead('v_gl_entries' in tables ? tables.v_gl_entries : [], a)));
       if (!handler) {
         return {
           data: null,

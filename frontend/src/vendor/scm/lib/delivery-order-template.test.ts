@@ -346,7 +346,7 @@ describe('Delivery Order — Theme C template', () => {
     expect(spans.some((s) => s.text === '2990-DO-2608-007 · Page : 1 of 1')).toBe(true);
   });
 
-  test('Houzs splits SO No from the customer Ref No.; 2990 keeps one SO Ref', async () => {
+  test('both companies print our SO number and the customer Ref No.', async () => {
     /* Owner 2026-08-07. The customer reference resolves po_doc_no →
        customer_so_no → ref, the same order the DO detail page uses, so the sheet
        and the screen never name a different one. */
@@ -367,8 +367,26 @@ describe('Delivery Order — Theme C template', () => {
     setBrandingCache({ ...BRANDING_2990 }, '2990');
     const two990 = await renderDo([itemAt(1)], withRefs as typeof HEADER);
     expect(two990.spans.some((s) => s.text === 'SO Ref')).toBe(true);
-    expect(two990.spans.some((s) => s.text === 'Ref No.')).toBe(false);
-    expect(two990.spans.some((s) => s.text === 'CUST-PO-8891')).toBe(false);
+    expect(two990.spans.some((s) => s.text === 'Ref No.')).toBe(true);
+    expect(two990.spans.some((s) => s.text === 'CUST-PO-8891')).toBe(true);
+  });
+
+  test('a line with no goods source yet prints its PO, its SO remark and the header note', async () => {
+    const { sourceCellValues } = await import('./delivery-order-pdf');
+    setBrandingCache({ ...BRANDING_2990 }, '2990');
+    const line = {
+      ...itemAt(1),
+      description: 'DINING CHAIR',
+      source_pos: [] as string[],
+      so_po_numbers: ['2990-PO-2611-113'],
+      so_remark: 'DC-209 LB',
+    };
+    const { spans } = await renderDo([line], { ...HEADER, note: 'Supplier delivers direct' } as typeof HEADER);
+    const text = spans.map((s) => s.text).join(' ');
+    expect(text).toContain('PO: 2990-PO-2611-113');
+    expect(sourceCellValues(line)).toEqual([]);
+    expect(text).toContain('Remark: DC-209 LB');
+    expect(text).toContain('Supplier delivers direct');
   });
 
   test('the customer reference falls back through the three columns in order', async () => {

@@ -17,7 +17,7 @@
        a minute.
    Real handlers, fake PostgREST (fakeSb). */
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { buildDashboard, clearDashboardCache, dashboardForecastMonthHandler, dashboardHandler, parseDashboardQuery, type DashboardForecastMonth, type DashboardPayload } from '../src/scm/routes/accounting-dashboard';
 import { balanceSheetReport, pnlReport } from '../src/scm/routes/accounting-reports';
@@ -202,6 +202,37 @@ describe('a purchase line split by supplier', () => {
     expect(fig.months[0]!.totals).toMatchObject({ costOfSalesSen: nov.forecast!.costOfSalesSen, grossProfitSen: nov.forecast!.grossProfitSen, netProfitSen: nov.forecast!.netProfitSen });
     /* September carries no supplier figure: its 60% stands, as before. */
     expect(r.payload.periods[1]!.forecast).toMatchObject({ costOfSalesSen: 72_000 });
+  });
+
+  /* Owner 2026-12-21, 「要，自动填」: the suppliers nobody typed keep their part of the line. */
+  describe('with bills to share the line out by', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${TODAY}T04:00:00Z`)); });
+    afterEach(() => { vi.useRealTimers(); });
+    const SUPPLIERS: Row[] = [
+      { id: 'sup-a', company_id: CO, code: '400-A001', name: 'Alpha Trading', status: 'ACTIVE' },
+      { id: 'sup-b', company_id: CO, code: '400-B001', name: 'Beta Supplies', status: 'ACTIVE' },
+    ];
+    const billed = (date: string, supplier: string, sen: number): Row[] =>
+      je(date, 'PI', [['601-0003', sen, 0], ['400-0000', 0, sen]]).map((l) => (l.account_code === '400-0000' ? { ...l, party_type: 'SUPPLIER', party_code: supplier } : l));
+    const run = async (suppliers: Record<string, unknown>) => {
+      clearDashboardCache();
+      const rows = FORECAST.map((r) => (r.month === '2026-11' ? { ...r, suppliers } : r));
+      const { sb, app } = harness(undefined, { acc_forecast_pnl: rows, suppliers: SUPPLIERS, v_gl_entries: [...GL, ...billed('2026-08-05', '400-A001', 3_000), ...billed('2026-08-30', '400-B001', 1_000)] });
+      app.get('/accounting/forecast/figures', forecastFiguresHandler as never);
+      const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 2, from: null, to: null }, TODAY, null, null);
+      if (!r.ok) throw new Error(r.reason);
+      const month = await json<{ month: string; ratios: { grossMarginPct: number } }>(await app.request('/accounting/dashboard/forecast-month?month=2026-11'));
+      const fig = await json<{ months: Array<{ totals: { costOfSalesSen: number } }> }>(await app.request('/accounting/forecast/figures?from=2026-11&to=2026-11'));
+      return { nov: r.payload.periods[3]!.forecast!, door: fig.months[0]!.totals, month };
+    };
+
+    test('nothing typed: the line as it was; one supplier typed: the others keep their part here as on the Forecast P&L', async () => {
+      const plain = await run({});
+      expect([plain.nov.costOfSalesSen, plain.door.costOfSalesSen, plain.month.ratios.grossMarginPct]).toEqual([90_000, 90_000, 40]);
+      /* 900.00 of sofa: Alpha's three quarters 675.00, Beta's 225.00; Alpha typed at 700.00. */
+      const typed = await run({ '601-0003': { 'sup-a': { amtSen: 70_000 } } });
+      expect([typed.nov.costOfSalesSen, typed.door.costOfSalesSen, typed.month.ratios.grossMarginPct]).toEqual([92_500, 92_500, 38.3]);
+    });
   });
 });
 
@@ -409,27 +440,34 @@ describe('buildDashboard — reads', () => {
     const counted = { ...sb, from: (name: string) => { reads.push(name); return sb.from(name); } };
     const r = await buildDashboard(counted, CO, [CO], { granularity: 'month', periods, from: null, to: null }, TODAY, null, null);
     if (!r.ok) throw new Error(r.reason);
-    return reads;
+    const asked = (fn: string) => sb.rpcCalls.filter((c: { fn: string }) => c.fn === fn).map((c: { args: Record<string, unknown> }) => c.args);
+    return { count: (table: string) => reads.filter((n) => n === table).length, asked };
   };
 
-  test('the window is read once — the orders, their lines, the settings and the ledger a single time, not once per period', async () => {
-    const reads = await countReads(6);
-    const count = (table: string) => reads.filter((n) => n === table).length;
-    /* Each count is the window's own read plus, when the periods reach the
-       current month, the Forecast Balance Sheet's (step 7 of the forecast
-       port), built once for the whole answer: its open orders (from the Sales
-       Orders list's own relation since owner 2026-12-18), its grid, the
-       start sheet's stock settings, and its ledger reads (the start sheet,
-       the supplier aging then and now, the trade-finance facility). */
+  test('the window is read once — the orders, their lines, the settings, the ledger and the stock a single time, not once per period', async () => {
+    const { count, asked } = await countReads(6);
+    /* The current month's Forecast Balance Sheet (step 7 of the forecast port) stands on the same reads as the
+       actual part (owner 2026-12-21 「一起改」); of its own it reads its open orders, from the Sales Orders list's
+       relation since owner 2026-12-18. */
     expect(count('mfg_sales_orders')).toBe(1);
     expect(count(ORDERS_WITH_PAID)).toBe(1);
     expect(count('mfg_sales_order_items')).toBe(1);
-    /* The Performance P&L's rate and the books' opening (acc/books-opening.ts), then the forecast's start sheet. */
-    expect(count('acc_company_settings')).toBe(2 + 1);
-    /* + 2: the Performance P&L's commission (acc/performance-commission.ts) — the
-       bills on the prepayment and the release on the expense, read once for every period. */
-    expect(count('v_gl_entries')).toBe(1 + 5 + 2);
-    expect(count('acc_forecast_pnl')).toBe(1 + 1);
+    expect(count('inventory_movements'), 'dated and dateless, one read each').toBe(2);
+    expect(count('acc_company_settings'), "the Performance P&L's rate, the books' opening").toBe(2);
+    expect(count('acc_forecast_pnl')).toBe(1);
+    expect(asked('acc_gl_sums')).toEqual([{ p_company_id: CO, p_by_month: true }]);
+    expect(count('v_gl_entries'), "payroll teams, three months of supplier bills, the commission's bills and its release, supplier aging then and now, trade finance").toBe(7);
+  });
+
+  test('the journals that move money are asked for once a day of the window, in at most twelve stretches however long it is', async () => {
+    for (const periods of [2, 6, 12]) {
+      const { asked } = await countReads(periods);
+      const stretches = asked('acc_gl_cash_lines').map((a) => ({ from: String(a.p_from), to: String(a.p_to) })).sort((x, y) => x.from.localeCompare(y.from));
+      expect(stretches.length, `${periods} months`).toBeLessThanOrEqual(12);
+      expect(stretches.at(-1)!.to >= '2026-09-30').toBe(true);
+      const dayAfter = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      stretches.slice(1).forEach((s, i) => expect(s.from).toBe(dayAfter(stretches[i]!.to)));
+    }
   });
 
   test('the Forecast Balance Sheet and the forecast ratios: from the current month on, by the same formulas as the actual ones', async () => {

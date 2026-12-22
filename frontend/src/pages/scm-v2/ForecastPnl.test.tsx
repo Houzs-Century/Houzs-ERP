@@ -5,7 +5,8 @@
    the %; the totals follow the shared arithmetic; Add month inherits the
    percentages and starts the amounts blank; Save sends the whole grid and a
    refused save shows the server's sentence naming the cell; empty lines hide
-   and show; a purchase line splits by supplier and is then their sum; for a
+   and show; a purchase line is shared out to its suppliers by what was bought
+   from each lately, one of them typed over, the line then their sum; for a
    company that sells at fairs, Actual | Performance, Performance the fairs'
    forecasts with Finance's other lines, else their 3-month average, by
    department — here as someone who may not type sees it; typing over it is
@@ -307,8 +308,9 @@ describe('a purchase line split by supplier', () => {
   };
   beforeEach(() => { state.data = SUP_DATA; });
   const sup = (m: string, code: string, name: string, side: 'amount' | 'percent') => screen.getByLabelText(`${m} ${code} ${name} ${side}`) as HTMLInputElement;
+  const under = () => [...document.querySelectorAll<HTMLElement>('[data-row^="sup:601-0003:"]')].map((r) => r.dataset.row!.slice('sup:601-0003:'.length));
 
-  test('closed, the line shows the suppliers that carry a figure and their sum, read-only; the totals take the sum', () => {
+  test('a line with a supplier typed stands open, read-only at their sum, which the totals take; closed, the line alone', () => {
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
     expect(amount('2026-09', '601-0003').value).toBe('45,000.00');
     expect(amount('2026-09', '601-0003').readOnly).toBe(true);
@@ -318,16 +320,16 @@ describe('a purchase line split by supplier', () => {
     expect(sup('2026-09', '601-0003', 'Beta Supplies', 'percent').value).toBe('15.0%');
     expect(sup('2026-09', '601-0003', 'Beta Supplies', 'amount').placeholder).toBe('15,000.00');
     expect(figures('gross')).toEqual(['55,000.00']);
-    expect(screen.queryByText('Cedar Works')).toBeNull();
-    expect(screen.queryByText('Other (new suppliers)')).toBeNull();
-    expect(screen.queryByLabelText('Add a supplier under 601-0003')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Hide the suppliers of 601-0003'));
+    expect(under()).toEqual([]);
+    expect([amount('2026-09', '601-0003').value, figures('gross')]).toEqual(['45,000.00', ['55,000.00']]);
+    fireEvent.click(screen.getByLabelText('Show the suppliers of 601-0003'));
+    expect(under()).toHaveLength(5);
   });
 
   test("open, it lists the active suppliers that billed it lately, the keyed ones and Other, and offers the company's other active suppliers", () => {
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
-    fireEvent.click(screen.getByLabelText('Show the suppliers of 601-0003'));
-    const names = [...document.querySelectorAll('[data-row^="sup:601-0003:"]')].map((r) => r.getAttribute('data-row'));
-    expect(names).toEqual(['sup:601-0003:sup-a', 'sup:601-0003:sup-b', 'sup:601-0003:sup-c', 'sup:601-0003:other', 'sup:601-0003:add']);
+    expect(under()).toEqual(['sup-a', 'sup-b', 'sup-c', 'other', 'add']);
     const pick = screen.getByLabelText('Add a supplier under 601-0003') as HTMLSelectElement;
     expect([...pick.options].map((o) => o.textContent)).toEqual(['Add supplier…', 'Echo Imports']);
     fireEvent.change(pick, { target: { value: 'sup-e' } });
@@ -349,7 +351,7 @@ describe('a purchase line split by supplier', () => {
     expect(mutate.mock.calls[0]![0]).toEqual({ months: DATA.months, suppliers: {}, departments: {}, drivers: {}, autoFill: { '2026-09': true } });
   });
 
-  test('Add month carries each supplier\'s % and none of the amounts; Excel shows the suppliers under their line', async () => {
+  test('Add month carries each supplier\'s % and none of the amounts; Excel shows the suppliers with a figure under their line', async () => {
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText('Month to add'), { target: { value: '2026-10' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add month' }));
@@ -368,9 +370,54 @@ describe('a purchase line split by supplier', () => {
     expect(rows.slice(at, at + 3).map((r) => [r.label, r.cells])).toEqual([
       ['PURCHASE OF SOFA', [4_500_000, 45, 4_500_000, 45, 0, '']],
       ['Alpha Trading', [3_000_000, 30, 3_000_000, 30, '', '']],
-      ['Beta Supplies', [1_500_000, 15, 1_500_000, 15, '', '']],
+      ['Beta Supplies', [1_500_000, 15, 1_500_000, 15, 0, '']],
     ]);
     expect(rows[at + 1]!.depth).toBe(rows[at]!.depth + 1);
+    expect(rows.filter((r) => ['Cedar Works', 'Other (new suppliers)', ''].includes(r.label))).toEqual([]);
+  });
+
+  /* Owner 2026-12-21, asked whether the suppliers should fill in by the last 3 months' purchases: 「要，自动填」. */
+  describe('shared out by what was bought from each lately', () => {
+    const PURCHASES = { months: ['2026-06', '2026-07', '2026-08'], lines: { '601-0003': { 'sup-a': { '2026-06': 100_000, '2026-08': 200_000 }, 'sup-c': { '2026-07': 100_000 } } } };
+    const boxOf = (name: string) => { const x = sup('2026-09', '601-0003', name, 'amount'); return [x.value, x.placeholder]; };
+    beforeEach(() => { state.data = { ...SUP_DATA, suppliers: {}, purchases: PURCHASES }; });
+
+    test('closed at first, the line typed in its own box; open, each supplier at its part, adding up to the line, and where it comes from', () => {
+      render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+      expect([under(), percent('2026-09', '601-0003').value, figures('gross')]).toEqual([[], '60.0%', ['40,000.00']]);
+      fireEvent.click(screen.getByLabelText('Show the suppliers of 601-0003'));
+      expect(under()).toEqual(['sup-a', 'sup-c', 'other', 'add']);
+      expect([boxOf('Alpha Trading'), boxOf('Cedar Works'), boxOf('Other (new suppliers)')]).toEqual([['', '45,000.00'], ['', '15,000.00'], ['', '']]);
+      expect([shares('sup:601-0003:sup-a'), shares('sup:601-0003:sup-c')]).toEqual([['45.0%'], ['15.0%']]);
+      expect(sup('2026-09', '601-0003', 'Alpha Trading', 'amount').title).toBe(
+        'Its part of the line: 75.0% of what was bought on it over Jun 2026 – Aug 2026 (3,000.00 of 4,000.00). Type RM or % to replace it.',
+      );
+      expect([percent('2026-09', '601-0003').value, figures('gross')]).toEqual(['60.0%', ['40,000.00']]);
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
+    });
+
+    test('one typed, the others keep their part and the line is their sum; only the typed one is saved; emptied, all go back', () => {
+      render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+      fireEvent.click(screen.getByLabelText('Show the suppliers of 601-0003'));
+      key(sup('2026-09', '601-0003', 'Alpha Trading', 'amount'), '50000');
+      expect([boxOf('Alpha Trading'), boxOf('Cedar Works')]).toEqual([['50,000.00', '50,000.00'], ['', '15,000.00']]);
+      expect([amount('2026-09', '601-0003').value, amount('2026-09', '601-0003').readOnly, figures('gross')]).toEqual(['65,000.00', true, ['35,000.00']]);
+      expect(sup('2026-09', '601-0003', 'Alpha Trading', 'amount').title).toBe('Typed. Its part, by what was bought over Jun 2026 – Aug 2026, is 45,000.00. Empty the box to go back to it.');
+      fireEvent.click(screen.getByText('Save'));
+      expect(mutate.mock.calls[0]![0]).toMatchObject({ months: DATA.months, suppliers: { '2026-09': { '601-0003': { 'sup-a': { amtSen: 5_000_000 } } } } });
+      key(sup('2026-09', '601-0003', 'Alpha Trading', 'amount'), '');
+      expect([under(), boxOf('Alpha Trading'), boxOf('Cedar Works')]).toEqual([['sup-a', 'sup-c', 'other', 'add'], ['', '45,000.00'], ['', '15,000.00']]);
+      expect([percent('2026-09', '601-0003').value, amount('2026-09', '601-0003').readOnly, figures('gross')]).toEqual(['60.0%', false, ['40,000.00']]);
+    });
+
+    test('someone who may not write opens them too: their figures, no box, no Other and none to add', () => {
+      auth.write = false;
+      render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+      fireEvent.click(screen.getByLabelText('Show the suppliers of 601-0003'));
+      expect(under()).toEqual(['sup-a', 'sup-c']);
+      expect([figures('sup:601-0003:sup-a'), figures('sup:601-0003:sup-c'), figures('acc:601-0003')]).toEqual([['45,000.00'], ['15,000.00'], ['60,000.00']]);
+      expect(row('sup:601-0003:sup-a').querySelector('input, select')).toBeNull();
+    });
   });
 
   test("a refused supplier cell is named by the server and the page goes to it", () => {
