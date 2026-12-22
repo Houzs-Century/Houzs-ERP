@@ -103,7 +103,7 @@ vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
 }));
 vi.mock('../../vendor/scm/lib/dashboard-queries', async (importOriginal) => ({
   ...(await importOriginal() as object),
-  useFinanceDashboard: () => ({ data: undefined, isLoading: false, isError: false }),
+  useDashboardChart: () => ({ data: undefined, isLoading: false, isError: false }),
 }));
 vi.mock('../../vendor/scm/lib/accounting-queries', () => ({
   useAccounts: () => ({ data: { accounts: [
@@ -121,7 +121,7 @@ vi.mock('./ReportLayoutEditor', () => ({ ReportLayoutEditor: () => <div role="di
 
 import { ReceiptsPaymentsTab, cashChartMonth } from './ReceiptsPayments';
 import { DOC_TOTALS_HINT, DOC_TOTALS_LABEL } from './reports/cashFlowSplit';
-import type { DashboardPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import type { DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 
 const JULY = '/scm/accounting?tab=rp&from=2026-07-01&to=2026-07-31';
@@ -251,9 +251,9 @@ describe('the Cash Flow tab', () => {
   });
 
   test('the chart’s month: money in and out as bars, the surplus or deficit under them and in its card', () => {
-    const month = (cashFlow: unknown) => ({ cashFlow }) as unknown as DashboardPeriod;
+    const month = (cashFlow: unknown) => ({ cashFlow }) as unknown as DashboardChartPeriod;
     expect(cashChartMonth(month(null))).toBeNull();
-    expect(cashChartMonth(month({ inSen: 7_000_000, outSen: 7_600_000, netSen: -600_000, openingSen: 0, closingSen: -600_000, tree: [] }))).toEqual({
+    expect(cashChartMonth(month({ inSen: 7_000_000, outSen: 7_600_000, netSen: -600_000, openingSen: 0, closingSen: -600_000 }))).toEqual({
       values: { in: 7_000_000, out: 7_600_000 },
       bottom: [{ label: 'Cash surplus / (deficit)', value: '(6,000.00)', loss: true }, { label: 'Balance c/f', value: '(6,000.00)' }],
       under: { text: '(6.0)', loss: true },

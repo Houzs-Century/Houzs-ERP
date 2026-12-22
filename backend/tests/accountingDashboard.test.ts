@@ -19,7 +19,7 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
-import { buildDashboard, clearDashboardCache, dashboardForecastMonthHandler, dashboardHandler, parseDashboardQuery, type DashboardForecastMonth, type DashboardPayload } from '../src/scm/routes/accounting-dashboard';
+import { buildDashboard, buildDashboardChart, clearDashboardCache, dashboardChartHandler, dashboardForecastMonthHandler, dashboardHandler, parseDashboardQuery, type DashboardForecastMonth, type DashboardPayload } from '../src/scm/routes/accounting-dashboard';
 import { balanceSheetReport, pnlReport } from '../src/scm/routes/accounting-reports';
 import { receiptsPaymentsReport } from '../src/scm/routes/accounting-rp';
 import { performanceReport } from '../src/scm/routes/accounting-performance';
@@ -159,6 +159,7 @@ function harness(perms: string[] = ['scm.payment_voucher.post'], over: Record<st
   });
   app.get('/accounting/dashboard', dashboardHandler as never);
   app.get('/accounting/dashboard/forecast-month', dashboardForecastMonthHandler as never);
+  app.get('/accounting/dashboard/chart', dashboardChartHandler as never);
   app.get('/accounting/reports/pnl', pnlReport as never);
   app.get('/accounting/reports/balance-sheet', balanceSheetReport as never);
   app.get('/accounting/reports/receipts-payments', receiptsPaymentsReport as never);
@@ -510,5 +511,55 @@ describe('buildDashboard — reads', () => {
     const two = await countReads(2);
     const twelve = await countReads(12);
     expect(twelve.length).toBe(two.length);
+  });
+});
+
+describe('the report charts\' months — GET /accounting/dashboard/chart', () => {
+  const RANGE = { from: '2026-08', to: '2026-10' };
+  const chart = async (series: 'pnl' | 'cash') => {
+    const { sb } = harness();
+    const reads: string[] = [];
+    const counted = { ...sb, from: (name: string) => { reads.push(name); return sb.from(name); } };
+    const r = await buildDashboardChart(counted, CO, [CO], RANGE, TODAY, null, series);
+    if (!r.ok) throw new Error(r.reason);
+    return { payload: r.payload, reads: new Set(reads), rpcs: new Set(sb.rpcCalls.map((c: { fn: string }) => c.fn)) };
+  };
+  const dashboard = async () => {
+    const { sb } = harness();
+    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 12, ...RANGE }, TODAY, null, null);
+    if (!r.ok) throw new Error(r.reason);
+    return r.payload;
+  };
+
+  test('the P&L bars are the dashboard\'s own actuals, month for month, without the orders, the forecast or the money journals', async () => {
+    const [{ payload, reads, rpcs }, full] = await Promise.all([chart('pnl'), dashboard()]);
+    expect(payload.today).toBe(TODAY);
+    expect(payload.periods).toEqual(full.periods.filter((p) => p.actual).map((p) => ({ key: p.key, actual: p.actual, cashFlow: null })));
+    expect(payload.periods.map((p) => p.key)).toEqual(['2026-08', '2026-09']);
+    expect(payload.periods[0]!.actual).toMatchObject({ salesSen: 100_000, costOfSalesSen: 58_000, expensesSen: 25_000, netProfitSen: 19_000 });
+    for (const table of ['mfg_sales_orders', ORDERS_WITH_PAID, 'mfg_sales_order_items', 'mfg_products', 'acc_forecast_pnl', 'acc_item_group_accounts', 'payment_vouchers']) expect(reads.has(table), table).toBe(false);
+    expect(rpcs.has('acc_gl_cash_lines')).toBe(false);
+  });
+
+  test('the cash bars are the dashboard\'s own in, out, net and closing, without the stock, the orders or the forecast', async () => {
+    const [{ payload, reads }, full] = await Promise.all([chart('cash'), dashboard()]);
+    expect(payload.periods).toEqual(full.periods.filter((p) => p.cashFlow).map((p) => ({
+      key: p.key, actual: null,
+      cashFlow: { inSen: p.cashFlow!.inSen, outSen: p.cashFlow!.outSen, netSen: p.cashFlow!.netSen, openingSen: p.cashFlow!.openingSen, closingSen: p.cashFlow!.closingSen },
+    })));
+    expect(payload.periods[0]!.cashFlow).toEqual({ inSen: 103_000, outSen: 26_000, netSen: 77_000, openingSen: 50_000, closingSen: 127_000 });
+    for (const table of ['inventory_movements', 'mfg_sales_orders', ORDERS_WITH_PAID, 'mfg_sales_order_items', 'mfg_products', 'acc_forecast_pnl', 'acc_item_group_accounts']) expect(reads.has(table), table).toBe(false);
+  });
+
+  test('the door: 403 without the statements\' key, 400 sentences for a bad range or series, the answer kept a minute', async () => {
+    expect((await harness([]).app.request('/accounting/dashboard/chart?series=pnl&from=2026-08&to=2026-09')).status).toBe(403);
+    const { app } = harness();
+    expect((await app.request('/accounting/dashboard/chart?series=pnl')).status).toBe(400);
+    expect((await app.request('/accounting/dashboard/chart?series=stock&from=2026-08&to=2026-09')).status).toBe(400);
+    const first = await json<{ periods: Array<{ key: string }>; cached?: boolean }>(await app.request('/accounting/dashboard/chart?series=cash&from=2026-08&to=2026-09'));
+    expect(first.periods.map((p) => p.key)).toEqual(['2026-08', '2026-09']);
+    expect(first.cached).toBeUndefined();
+    expect((await json<{ cached?: boolean }>(await app.request('/accounting/dashboard/chart?series=cash&from=2026-08&to=2026-09'))).cached).toBe(true);
+    expect((await json<{ cached?: boolean }>(await app.request('/accounting/dashboard/chart?series=pnl&from=2026-08&to=2026-09'))).cached).toBeUndefined();
   });
 });
