@@ -23,13 +23,12 @@ const COMPANY_ID = /^[1-9][0-9]*$/;
 
 /**
  * Gate for the ERP's internal TMS endpoints (contracts/tms-internal.openapi.json).
- * Mounted before user sign-in. Only the TMS service binding may call: a request
- * that came in from the public internet carries a `cf` object and is answered
- * 404, as if the path did not exist. Then the bearer token is compared in
- * constant time with TMS_SERVICE_TOKEN; an unset secret refuses every call.
+ * These routes are served only by TmsInternalEntrypoint, the named entrypoint the
+ * TMS service binding calls; the public app does not mount them. The bearer
+ * token is compared in constant time with TMS_SERVICE_TOKEN, and an unset secret
+ * refuses every call. X-Company-Id and X-Acting-User are required.
  */
 export const requireTmsServiceToken: MiddlewareHandler<TmsInternalEnv> = async (c, next) => {
-  if ((c.req.raw as Request & { cf?: unknown }).cf) return c.json({ error: 'not_found' }, 404);
   const secret = c.env.TMS_SERVICE_TOKEN;
   const header = c.req.header('authorization') ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';

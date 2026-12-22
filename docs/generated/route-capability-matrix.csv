@@ -2173,4 +2173,3 @@ POST,/api/users/invitations/:id/resend,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,
 POST,/api/users/invite,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermissionOrSalesDirector(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/users.ts
 DELETE,/api/users/me/profile-pic,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/users.ts
 PUT,/api/users/me/profile-pic,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/users.ts
-GET,/internal/tms/delivery-orders/lines,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,requireTmsServiceToken,,,NO,INHERITED_ONLY,backend/src/scm/routes/tms-internal.ts

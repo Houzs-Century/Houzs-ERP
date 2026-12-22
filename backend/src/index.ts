@@ -145,7 +145,6 @@ import { amendmentMirror } from "./scm/routes/amendment-mirror";
 import { customerMirror } from "./scm/routes/customer-mirror";
 import { staffMirror } from "./scm/routes/staff-mirror";
 import { warehouseMirror } from "./scm/routes/warehouse-mirror";
-import { tmsInternal } from "./scm/routes/tms-internal";
 import pos from "./routes/pos";
 import announcements from "./routes/announcements";
 import announcementReceipts from "./routes/announcementReceipts";
@@ -316,7 +315,6 @@ app.route("/api/sync/amendment-mirror", amendmentMirror);
 app.route("/api/sync/customer-mirror", customerMirror);
 app.route("/api/sync/staff-mirror", staffMirror);
 app.route("/api/sync/warehouse-mirror", warehouseMirror);
-app.route("/internal/tms", tmsInternal);
 app.route("/api/pos", pos);
 app.route("/api/pos-device", posDevice);
 
@@ -545,6 +543,7 @@ app.onError((err, c) => {
 setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 
 export { app };
+export { TmsInternalEntrypoint } from "./scm/routes/tms-entrypoint";
 
 export default {
   fetch: app.fetch,

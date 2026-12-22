@@ -1,7 +1,27 @@
 import { Hono } from 'hono';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { requireTmsServiceToken, type TmsInternalEnv } from '../src/scm/routes/tms-internal';
 import type { Env } from '../src/types';
+import { fakeSb } from '../src/scm/lib/fake-postgrest';
+import { app as publicApp } from '../src/index';
+import { tmsInternalApp } from '../src/scm/routes/tms-internal-app';
+import { TmsInternalEntrypoint } from '../src/scm/routes/tms-entrypoint';
+
+const DO_ID = '00000000-0000-4000-8000-000000000001';
+const tables: Record<string, Array<Record<string, unknown>>> = {};
+let throwOnRead = false;
+vi.mock('../src/db/supabase', () => ({
+  getSupabaseService: () => {
+    if (throwOnRead) throw new Error('relation "scm.secret_table" does not exist at db-host-7');
+    return fakeSb(tables);
+  },
+}));
+
+function seed() {
+  throwOnRead = false;
+  tables.delivery_orders = [{ id: DO_ID, company_id: 1, delivery_type: 'POSTAGE', do_number: 'DO-1', so_doc_no: 'SO-1', status: 'DRAFT', warehouse_id: 'wh-1' }];
+  tables.delivery_order_items = [{ id: 'line-1', company_id: 1, delivery_order_id: DO_ID, line_no: 1, created_at: '2026-12-22T00:00:00Z', item_code: 'ITEM-1', description: null, qty: 2, uom: 'UNIT', unit_price_sen: 100 }];
+}
 
 const TOKEN = 'tms-test-token';
 
@@ -54,11 +74,65 @@ describe('/internal/tms gate', () => {
     const res = await appWith().request('/probe', { headers: { ...goodHeaders, 'x-acting-user': ' ' } }, env(TOKEN));
     expect(res.status).toBe(400);
   });
+});
 
-  test('a request from the public internet (it carries cf) answers 404 even with the right token', async () => {
-    const req = new Request('http://erp.test/probe', { headers: goodHeaders });
-    Object.defineProperty(req, 'cf', { value: { colo: 'KUL' } });
-    const res = await appWith().fetch(req, env(TOKEN));
+describe('/internal/tms lives only on the TMS entrypoint', () => {
+  const linesPath = `/internal/tms/delivery-orders/lines?ids=${DO_ID}`;
+
+  test('the public app answers /internal/tms exactly like a path that does not exist, even with the right token', async () => {
+    seed();
+    const ask = (path: string) => publicApp.request(path, { headers: goodHeaders }, env(TOKEN));
+    const real = await ask(linesPath);
+    const none = await ask(`/internal/no-such-service/delivery-orders/lines?ids=${DO_ID}`);
+    expect(real.status).toBe(404);
+    expect(real.status).toBe(none.status);
+    expect(real.headers.get('content-type')).toBe(none.headers.get('content-type'));
+    expect(await real.text()).toBe(await none.text());
+  });
+
+  test('through the TMS app, the right token reads the DO lines', async () => {
+    seed();
+    const res = await tmsInternalApp.request(linesPath, { headers: goodHeaders }, env(TOKEN));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { deliveryOrders: Array<{ doNumber: string; lines: Array<{ itemCode: string }> }> };
+    expect(body.deliveryOrders.map((d) => [d.doNumber, d.lines.map((l) => l.itemCode)])).toEqual([['DO-1', ['ITEM-1']]]);
+  });
+
+  test.each([
+    ['a wrong token', { ...goodHeaders, authorization: 'Bearer nope' }],
+    ['no token', { 'x-company-id': '1', 'x-acting-user': 'user-42' }],
+  ])('through the TMS app, %s answers 401', async (_name, headers) => {
+    seed();
+    const res = await tmsInternalApp.request(linesPath, { headers }, env(TOKEN));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'bad_service_token', message: 'Service token missing or wrong' });
+  });
+
+  test('an unexpected error answers the contract error shape and leaks nothing internal', async () => {
+    seed();
+    throwOnRead = true;
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await tmsInternalApp.request(linesPath, { headers: goodHeaders }, env(TOKEN));
+    errSpy.mockRestore();
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: 'internal_error', message: 'Something went wrong. Please try again.' });
+    expect(text).not.toMatch(/secret_table|db-host|relation/);
+  });
+
+  test('an unknown TMS path answers the contract error shape', async () => {
+    const res = await tmsInternalApp.request('/internal/tms/nope', { headers: goodHeaders }, env(TOKEN));
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not_found', message: 'No such TMS endpoint' });
+  });
+
+  test('the entrypoint hands the request to the TMS app with its own env', async () => {
+    seed();
+    const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined } as unknown as ExecutionContext;
+    const entry = new TmsInternalEntrypoint(ctx, env(TOKEN));
+    const ok = await entry.fetch(new Request(`http://erp.internal${linesPath}`, { headers: goodHeaders }));
+    expect(ok.status).toBe(200);
+    const refused = await new TmsInternalEntrypoint(ctx, env(undefined)).fetch(new Request(`http://erp.internal${linesPath}`, { headers: goodHeaders }));
+    expect(refused.status).toBe(401);
   });
 });

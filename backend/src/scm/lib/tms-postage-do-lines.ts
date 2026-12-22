@@ -1,5 +1,6 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { DELIVERY_TYPES } from './delivery-type';
+import { chunkIn } from './paginate-all';
 
 export const MAX_DO_IDS = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,16 +65,19 @@ export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseServic
   const incomplete = dos.find((d) => !d.so_doc_no || !d.warehouse_id);
   if (incomplete) return { ok: false, message: `DO ${incomplete.do_number} has no SO or no sending warehouse` };
 
-  const { data: lineData, error: lineErr } = await sb.from('delivery_order_items')
-    .select('id, delivery_order_id, item_code, description, qty, uom, unit_price_sen')
-    .eq('company_id', companyId)
-    .in('delivery_order_id', dos.map((d) => d.id))
-    .order('line_no', { ascending: true, nullsFirst: false })
-    .order('created_at', { ascending: true });
-  if (lineErr) return { ok: false, message: 'Could not read the DO lines' };
+  const lines = await chunkIn<LineRow>(dos.map((d) => d.id), (batch, from, to) =>
+    sb.from('delivery_order_items')
+      .select('id, delivery_order_id, item_code, description, qty, uom, unit_price_sen')
+      .eq('company_id', companyId)
+      .in('delivery_order_id', batch)
+      .order('line_no', { ascending: true, nullsFirst: false })
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to));
+  if (lines.error || lines.truncated) return { ok: false, message: 'Could not read the DO lines' };
 
   const linesByDo = new Map<string, PostageDoLine[]>();
-  for (const l of lineData as LineRow[]) {
+  for (const l of lines.data) {
     const list = linesByDo.get(l.delivery_order_id) ?? [];
     list.push({ lineId: l.id, itemCode: l.item_code, description: l.description, qty: l.qty, uom: l.uom, unitPriceSen: l.unit_price_sen });
     linesByDo.set(l.delivery_order_id, list);

@@ -37,6 +37,8 @@ export default defineConfig(async () => {
         // as wrangler.toml [alias] and tsconfig.json "paths". Longest first.
         ...PDF_SHARED_ALIASES,
         { find: "@shared", replacement: path.resolve(__dirname, "../shared") },
+        // Plain node has no Workers runtime module; tests/cloudflareWorkersStub.ts stands in.
+        { find: "cloudflare:workers", replacement: path.resolve(__dirname, "tests/cloudflareWorkersStub.ts") },
       ],
     },
     test: {

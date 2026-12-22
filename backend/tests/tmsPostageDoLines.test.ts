@@ -1,22 +1,40 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Env } from '../src/types';
+import { fakeSb } from '../src/scm/lib/fake-postgrest';
 
 type Row = Record<string, unknown>;
 const tables: Record<string, Row[]> = {};
 const failOn = new Set<string>();
+let maxRows: number | null = null;
+let lineFault: 'none' | 'second_page_fails' | 'range_ignored' = 'none';
 
 function fakeFrom(table: string) {
-  let rows = [...(tables[table] ?? [])];
-  const q = {
-    select: () => q,
-    eq: (col: string, v: unknown) => { rows = rows.filter((r) => r[col] === v); return q; },
-    in: (col: string, vs: unknown[]) => { rows = rows.filter((r) => vs.includes(r[col])); return q; },
-    order: () => q,
-    then: (resolve: (r: { data: Row[] | null; error: { message: string } | null }) => unknown) =>
-      resolve(failOn.has(table) ? { data: null, error: { message: 'boom' } } : { data: rows, error: null }),
-  };
-  return q;
+  const builder = fakeSb(tables, {}, [], [], maxRows).from(table);
+  const failsAll = failOn.has(table);
+  if (!failsAll && (table !== 'delivery_order_items' || lineFault === 'none')) return builder;
+  let page = 0;
+  const wrapped = new Proxy(builder, {
+    get(target, prop, recv) {
+      if (prop === 'range') {
+        return (from: number, to: number) => {
+          page = from / 1000;
+          if (lineFault === 'range_ignored') return wrapped;
+          target.range(from, to);
+          return wrapped;
+        };
+      }
+      if (prop === 'then' && failsAll) {
+        return (resolve: (r: unknown) => unknown) => resolve({ data: null, error: { message: 'boom' } });
+      }
+      if (prop === 'then' && lineFault === 'second_page_fails' && page >= 1) {
+        return (resolve: (r: unknown) => unknown) => resolve({ data: null, error: { message: 'page 2 failed' } });
+      }
+      const v = Reflect.get(target, prop, recv);
+      return typeof v === 'function' && prop !== 'then' ? (...a: unknown[]) => { const r = (v as (...x: unknown[]) => unknown).apply(target, a); return r === target ? wrapped : r; } : v;
+    },
+  });
+  return wrapped;
 }
 vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => ({ from: fakeFrom }) }));
 
@@ -36,6 +54,8 @@ function call(ids: string, company = '1') {
 
 beforeEach(() => {
   failOn.clear();
+  maxRows = null;
+  lineFault = 'none';
   tables.delivery_orders = [
     { id: id(1), company_id: 1, delivery_type: 'POSTAGE', do_number: 'DO-1', so_doc_no: 'SO-1', status: 'DRAFT', warehouse_id: WH },
     { id: id(2), company_id: 1, delivery_type: 'LORRY', do_number: 'DO-2', so_doc_no: 'SO-2', status: 'DRAFT', warehouse_id: WH },
@@ -43,9 +63,9 @@ beforeEach(() => {
     { id: id(4), company_id: 1, delivery_type: 'POSTAGE', do_number: 'DO-4', so_doc_no: 'SO-1', status: 'IN_TRANSIT', warehouse_id: WH },
   ];
   tables.delivery_order_items = [
-    { id: id(11), company_id: 1, delivery_order_id: id(1), item_code: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unit_price_sen: 5900 },
-    { id: id(12), company_id: 1, delivery_order_id: id(1), item_code: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 3900 },
-    { id: id(31), company_id: 2, delivery_order_id: id(3), item_code: 'X', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 1 },
+    { id: id(11), line_no: 1, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), item_code: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unit_price_sen: 5900 },
+    { id: id(12), line_no: 2, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), item_code: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 3900 },
+    { id: id(31), line_no: 1, created_at: '2026-12-22T00:00:00Z', company_id: 2, delivery_order_id: id(3), item_code: 'X', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 1 },
   ];
 });
 
@@ -117,5 +137,56 @@ describe('GET /internal/tms/delivery-orders/lines', () => {
     const body = (await (await call(id(1))).json()) as { deliveryOrders: Array<Record<string, unknown> & { lines: Array<Record<string, unknown>> }> };
     expect(Object.keys(body.deliveryOrders[0]).sort()).toEqual(doProps);
     expect(Object.keys(body.deliveryOrders[0].lines[0]).sort()).toEqual(lineProps);
+  });
+});
+
+describe('every line comes back, however many there are (PostgREST returns at most 1,000 rows a read)', () => {
+  function bigCompany() {
+    tables.delivery_orders = [];
+    tables.delivery_order_items = [];
+    for (let d = 1; d <= 100; d++) {
+      tables.delivery_orders.push({ id: id(d), company_id: 1, delivery_type: 'POSTAGE', do_number: `DO-${d}`, so_doc_no: `SO-${d}`, status: 'DRAFT', warehouse_id: WH });
+      for (let n = 11; n >= 1; n--) {
+        tables.delivery_order_items.push({
+          id: id(d * 100 + n), company_id: 1, delivery_order_id: id(d), line_no: n, created_at: '2026-12-22T00:00:00Z',
+          item_code: `ITEM-${d}-${n}`, description: null, qty: 1, uom: 'UNIT', unit_price_sen: 100,
+        });
+      }
+    }
+    tables.delivery_order_items.push({
+      id: id(999_999), company_id: 2, delivery_order_id: id(1), line_no: 1, created_at: '2026-12-22T00:00:00Z',
+      item_code: 'OTHER-COMPANY', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 1,
+    });
+    maxRows = 1000;
+    return Array.from({ length: 100 }, (_, i) => id(i + 1)).join(',');
+  }
+
+  test('100 DOs of 11 lines each: all 1,100 lines, no repeats, each DO in line order', async () => {
+    const res = await call(bigCompany());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { deliveryOrders: Array<{ doId: string; lines: Array<{ lineId: string; itemCode: string }> }> };
+    const all = body.deliveryOrders.flatMap((d) => d.lines.map((l) => l.lineId));
+    expect(all).toHaveLength(1100);
+    expect(new Set(all).size).toBe(1100);
+    for (const [i, d] of body.deliveryOrders.entries()) {
+      expect(d.doId).toBe(id(i + 1));
+      expect(d.lines.map((l) => l.itemCode)).toEqual(Array.from({ length: 11 }, (_, n) => `ITEM-${i + 1}-${n + 1}`));
+    }
+  });
+
+  test('a page that fails after the first one answers load_failed, never the first page alone', async () => {
+    const ids = bigCompany();
+    lineFault = 'second_page_fails';
+    const res = await call(ids);
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toBe('load_failed');
+  });
+
+  test('a read that never ends (truncated) answers load_failed, never a partial list', async () => {
+    const ids = bigCompany();
+    lineFault = 'range_ignored';
+    const res = await call(ids);
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toBe('load_failed');
   });
 });
