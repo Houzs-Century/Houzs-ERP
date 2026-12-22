@@ -36,7 +36,7 @@ describe('the columns', () => {
     expect(pastMonths('2026-12', '2027-01-01', '2027-06-30')).toEqual([]);
   });
 
-  test('each month gone by as Actual | Forecast | Difference, Actual alone where nothing was kept or typed; this month to today; the Total the months ahead', () => {
+  test('each month gone by as Actual | Forecast | Difference, Actual alone where nothing was kept or typed; this month to today; the Total the months ahead; a line closes each month, a soft one parts its columns', () => {
     const past: PastMonth[] = [
       { month: '2026-09', kept: null, typed: false },
       { month: '2026-10', kept: { keptOn: '2026-12-23', rebuilt: true }, typed: false },
@@ -52,10 +52,12 @@ describe('the columns', () => {
       ['2027-01', '', 'Jan 2027', ''],
     ]);
     expect([scopes.get('T'), scopes.get('A:2026-09'), scopes.get('2026-10')]).toEqual([['2026-12', '2027-01'], ['A:2026-09'], ['2026-10']]);
-    expect(columns.filter((c) => c.edge).map((c) => c.key)).toEqual(['T', 'A:2026-09', 'A:2026-10', 'A:2026-11', 'A:2026-12']);
+    expect(columns.filter((c) => c.edge).map((c) => c.key)).toEqual(['T', 'A:2026-09', 'D:2026-10', 'D:2026-11', 'D:2026-12']);
+    expect(columns.filter((c) => c.softEdge).map((c) => c.key)).toEqual(['A:2026-10', '2026-10', 'A:2026-11', '2026-11', 'A:2026-12', '2026-12']);
 
     const alone = compareColumns({ past: past.slice(0, 1), ahead: ['2026-12'], current: '2026-12', today: '2026-12-22', showPct: false, typing: false, tools: () => null });
     expect(alone.columns.map((c) => c.key)).toEqual(['A:2026-09', 'A:2026-12', '2026-12', 'D:2026-12']);
+    expect(alone.columns.filter((c) => c.edge).map((c) => c.key)).toEqual(['A:2026-09', 'D:2026-12']);
   });
 
   test('a month gone by says how its forecast came to be', () => {

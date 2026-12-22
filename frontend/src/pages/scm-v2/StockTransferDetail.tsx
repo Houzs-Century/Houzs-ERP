@@ -3,9 +3,10 @@ import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { LazySlot } from '../../components/LazySlot';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
-import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2, PackageCheck } from 'lucide-react';
+import { ArrowRight, History, X, Ban, Printer, Pencil, Save, Trash2, PackageCheck, RotateCcw, XCircle } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { StockTransferPodSection } from './StockTransferPodSection';
+import { useReopenTransferFlow } from './StockTransferReopen';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -46,6 +47,7 @@ import { canAcknowledgeTransfers } from '../../auth/salesAccess';
 const DocDsNumbers = lazy(() => import('./ds/DocDsNumbers').then((m) => ({ default: m.DocDsNumbers })));
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
+const CANCEL_BTN = { color: 'rgb(var(--hz-err))', borderColor: 'rgb(var(--hz-err) / 0.4)' } as const;
 
 type LineDraft = StockTransferItemInput & { _key: string; id: string };
 
@@ -209,6 +211,7 @@ export const StockTransferDetail = () => {
 
   const detail = useStockTransferDetail(id ?? null);
   const cancel = useCancelStockTransfer();
+  const reopenFlow = useReopenTransferFlow(detail.data, () => { void detail.refetch(); });
   const updateNotes = useUpdateStockTransferNotes();
   const acknowledge = useAcknowledgeStockTransfer();
   const { user } = useAuth();
@@ -351,7 +354,8 @@ export const StockTransferDetail = () => {
     const proceed = await askConfirm({
       title: 'Cancel this transfer?',
       body: 'The paired stock movements (out of the source warehouse, into the destination) will be reversed automatically — the stock returns to where it started.',
-      confirmLabel: 'Cancel transfer',
+      confirmLabel: 'Cancel',
+      cancelLabel: 'Keep it',
       danger: true,
     });
     if (!proceed) return;
@@ -429,8 +433,13 @@ export const StockTransferDetail = () => {
                 </Button>
               )}
               {isPosted && !editing && (
-                <Button variant="ghost" size="md" onClick={onCancel} disabled={cancel.isPending}>
-                  <Ban {...ICON} /> {cancel.isPending ? 'Cancelling…' : 'Cancel'}
+                <Button variant="secondary" size="md" style={CANCEL_BTN} onClick={onCancel} disabled={cancel.isPending}>
+                  <XCircle {...ICON} /> {cancel.isPending ? 'Cancelling…' : 'Cancel'}
+                </Button>
+              )}
+              {status === 'CANCELLED' && !detail.data.stockNotBack && !editing && (
+                <Button variant="secondary" size="md" onClick={() => { void reopenFlow.start(); }} disabled={reopenFlow.pending}>
+                  <RotateCcw {...ICON} /> {reopenFlow.pending ? 'Reopening…' : 'Reopen'}
                 </Button>
               )}
               {status === 'CANCELLED' && detail.data.stockNotBack && (

@@ -21,6 +21,7 @@ import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, rackLabelsById, 
 import { transferRackChanges } from '../lib/transfer-rack-changes';
 import { canAcknowledgeTransfer, TRANSFER_ACK_REFUSAL, TRANSFER_AWAITING_ACK_SQL } from '../lib/transfer-acknowledge';
 import { badgeCountViaSql, countSql } from '../lib/badge-counts-sql';
+import { reopenStockTransferHandler } from './stock-transfer-reopen';
 import { canArrangeTransferDelivery, needsDeliveryInput, TRANSFER_ARRANGE_REFUSAL } from '../lib/transfer-delivery-need';
 
 export const stockTransfers = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -1082,6 +1083,8 @@ stockTransfers.patch('/:id/cancel', async (c) => {
     dsVoidError: dsVoidError ?? dsBackError ?? undefined,
   });
 });
+
+stockTransfers.patch('/:id/reopen', reopenStockTransferHandler);
 
 stockTransfers.patch('/:id/post', async (c) => {
   const db = scmDb(c);
