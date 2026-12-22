@@ -228,8 +228,12 @@ export function recipientList(v: string | string[] | null | undefined): string[]
   return out;
 }
 
+function isMonthlyQuotaRefusal(reason: string | undefined): boolean {
+  return /monthly_quota_exceeded/.test(reason ?? "");
+}
+
 function isQuotaRefusal(reason: string | undefined): boolean {
-  return /quota_exceeded/.test(reason ?? "");
+  return /daily_quota_exceeded|monthly_quota_exceeded/.test(reason ?? "");
 }
 
 export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult> {
@@ -289,9 +293,9 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
   try {
     if (result.status === "sent") {
       await env.DB.prepare(`UPDATE email_outbox SET status='sent', sent_at=datetime('now'), provider_id=?, claimed_at=NULL WHERE id=?`).bind(result.providerId ?? null, id).run();
-    } else if (isQuotaRefusal(result.reason)) {
+    } else if (isMonthlyQuotaRefusal(result.reason)) {
       await env.DB.prepare(`UPDATE email_outbox SET status='failed', last_error=?, claimed_at=NULL WHERE id=?`)
-        .bind(`${result.reason} [not retried: provider quota reached]`, id)
+        .bind(`${result.reason} [not retried: monthly provider quota reached]`, id)
         .run();
     } else if (opts.outboxRetry === false) {
       await env.DB.prepare(`UPDATE email_outbox SET status='failed', last_error=?, claimed_at=NULL WHERE id=?`)
@@ -301,7 +305,7 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
       const stashed = await stashOutboxAttachments(env, id, opts.attachments);
       if (stashed) {
         await env.DB.prepare(`UPDATE email_outbox SET attachments=?, last_error=?, claimed_at=NULL WHERE id=?`).bind(stashed, result.reason ?? null, id).run();
-        retrying = enqueued;
+        retrying = enqueued && !isQuotaRefusal(result.reason);
       } else {
         await env.DB.prepare(`UPDATE email_outbox SET status='failed', last_error=?, claimed_at=NULL WHERE id=?`)
           .bind(`${result.reason ?? "send failed"} [not retried: attachments could not be stored for the retry]`, id)
@@ -309,7 +313,7 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
       }
     } else {
       await env.DB.prepare(`UPDATE email_outbox SET last_error=?, claimed_at=NULL WHERE id=?`).bind(result.reason ?? null, id).run();
-      retrying = enqueued;
+      retrying = enqueued && !isQuotaRefusal(result.reason);
     }
   } catch {
   }

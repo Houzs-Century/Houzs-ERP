@@ -171,4 +171,19 @@ describe("email outbox", () => {
     // No mock registered: a drain that re-sent would hit the outbound-fetch guard.
     expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 0, sent: 0, failed: 0 });
   });
+
+  test("a daily quota refusal is reported as not sent but stays pending for the drain", async () => {
+    mockResend(429, { name: "daily_quota_exceeded", message: "You have exceeded your daily email sending quota." });
+    const res = await sendEmail(liveEnv, {
+      to: "dan@test.local",
+      subject: "Invite",
+      html: "<p>invite</p>",
+      purpose: "threepl_invite",
+    });
+    expect(res.status).toBe("error");
+    expect(res.retrying).toBe(false);
+
+    const row = await outbox((await onlyOutboxRow())!.id);
+    expect(row?.status).toBe("pending");
+  });
 });
