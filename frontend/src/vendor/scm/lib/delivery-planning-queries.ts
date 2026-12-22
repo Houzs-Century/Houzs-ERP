@@ -3,7 +3,7 @@ import { rememberSavedCrew, withSavedCrew, type CrewSnapshot } from './saved-cre
 import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
-import { scheduleRowRefresh } from './board-row-refresh';
+import { scheduleRowRefresh, soDocsOfDo } from './board-row-refresh';
 import { invalidateSoLists } from './sales-order-queries';
 import { serviceNotify } from './dialog-service';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
@@ -934,7 +934,9 @@ export function useAssignDoCrew() {
         qc.setQueriesData<PlanningResponse>({ queryKey: ['delivery-planning'] }, (d) => withSavedCrew(d));
         qc.setQueriesData<PlanningResponse>({ queryKey: ['mobile-delivery-planning'] }, (d) => withSavedCrew(d));
       }
-      scheduleBoardRefresh(qc, [['delivery-planning'], ['mfg-delivery-orders'], ['fleet-day'], ['scm-trips']]);
+      const docs = soDocsOfDo(qc, vars.doId);
+      if (docs.length > 0) scheduleRowRefresh(qc, docs);
+      scheduleBoardRefresh(qc, [...(docs.length > 0 ? [] : [['delivery-planning']]), ['mfg-delivery-orders'], ['fleet-day'], ['scm-trips']]);
     },
   });
 }

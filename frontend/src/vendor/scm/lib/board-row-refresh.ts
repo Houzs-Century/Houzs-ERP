@@ -85,3 +85,15 @@ export function scheduleRowRefresh(qc: QueryClient, docNos: readonly string[]): 
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => { void flush(); }, ROW_REFRESH_MS);
 }
+
+/** SO doc numbers of the cached board rows that carry this delivery order. */
+export function soDocsOfDo(qc: QueryClient, doId: string): string[] {
+  const docs = new Set<string>();
+  for (const [, board] of qc.getQueriesData<PlanningResponse>({ queryKey: ['delivery-planning'] })) {
+    if (!board || !Array.isArray(board.orders)) continue;
+    for (const o of board.orders) {
+      if (o.row_type === 'so' && o.delivery_orders.some((d) => d.id === doId)) docs.add(o.so_doc_no);
+    }
+  }
+  return [...docs];
+}
