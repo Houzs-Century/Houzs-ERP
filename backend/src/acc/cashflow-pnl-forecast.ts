@@ -153,7 +153,6 @@ export type PnlCashInput = {
   supplierName: (id: string) => string;
   supplierCode: (id: string) => string | null;
   salaryCodes: ReadonlySet<string>;
-  /** null: the receipts mix and the Forecast P&L's own lines in every month. */
   collection: CollectionPlan | null;
 };
 
@@ -162,7 +161,6 @@ const monthWords = (n: number): string => (n === 0 ? 'the same month' : n === 1 
 export const monthTitle = (ym: string): string =>
   new Date(`${ym}-01T00:00:00Z`).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-/** A month's customers' money by the collection plan; null when the plan does not reach it or lacks a rate or a base. */
 function collectedOf(plan: CollectionPlan | null, S: string, salesSen: number): CollectedMonth | null {
   if (!plan || S < plan.from || !Object.prototype.hasOwnProperty.call(plan.newOrders, S)) return null;
   const r = plan.rates(S);
@@ -185,7 +183,7 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
   const collected: CollectedMonth[] = [];
   const byCode = new Map(input.accounts.map((a) => [a.code, a]));
   const fairs = input.collection?.fairs ?? null;
-  const fairCodes = new Set(Object.values(fairs?.accounts ?? {}).flatMap((list) => (list ?? []).map((a) => a.code)));
+  const fairCodes = new Set(Object.values(fairs?.accounts ?? {}).flatMap((list) => list.map((a) => a.code)));
   for (const S of Object.keys(input.grid).sort()) {
     const f = monthFigures(input.grid[S] ?? {}, input.suppliers[S] ?? {}, input.accounts, input.purchases);
     const from = `${monthTitle(S)} Forecast P&L`;
@@ -249,8 +247,6 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
   };
 }
 
-/** The fairs starting in `S`: each cost line on the account it stands for that carries the most of the month's Forecast
-    P&L (the first, when none does), paid its own months later. */
 function fairCostLegs(fairs: NonNullable<CollectionPlan['fairs']>, S: string, lines: ReadonlyArray<{ code: string; amountSen: number }>): CashLeg[] {
   const out: CashLeg[] = [];
   const own = fairs.months[S] ?? {};

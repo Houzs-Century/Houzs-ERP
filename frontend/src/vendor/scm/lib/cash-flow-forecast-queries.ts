@@ -26,6 +26,31 @@ export type CashFlowForecast = {
     payrollMonth: string; payrollSen: number;
     instalments: number; instalmentSen: number;
   } | null;
+  collection: CashFlowCollection | null;
+};
+
+/** From `from` (the current month) on: the customers' money by the collection rates, the fairs' costs by the Forecast
+    Performance. `months` empty: every month as the receipts mix, `reason` says why. The forecast's `collection` is null
+    from a server without the rates (the minutes a release takes). */
+export type CashFlowCollection = {
+  from: string;
+  measured: MeasuredCollection | null;
+  months: CollectedMonth[];
+  fairs: boolean;
+  reason: string | null;
+};
+
+/** Basis points (6360 = 63.6%); null: none typed, or nothing to measure against. */
+export type CollectionRates = { depositBp: number | null; settlementBp: number | null };
+/** The rates and the money they were measured from, over the 3 complete months before today. */
+export type MeasuredCollection = CollectionRates & {
+  from: string; to: string; depositSen: number; ordersSen: number; settlementSen: number; salesSen: number;
+};
+/** One month's customers' money as the forecast counts it. */
+export type CollectedMonth = {
+  month: string;
+  newOrdersSen: number; depositBp: number; depositTyped: boolean; depositSen: number;
+  salesSen: number; settlementBp: number; settlementTyped: boolean; settlementSen: number;
 };
 
 export const cashFlowForecastPath = (from: string, to: string, byParty: boolean): string =>
@@ -71,6 +96,39 @@ export const useSaveForecastInputs = () => {
       authedFetch<{ ok: boolean; months: KeyedInputs }>('/accounting/reports/cash-flow-forecast/inputs', { method: 'PUT', body: JSON.stringify({ months }) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [INPUTS_KEY] });
+      void qc.invalidateQueries({ queryKey: ['report-rp-forecast'] });
+    },
+  });
+};
+
+
+/** 'YYYY-MM' → the rates typed for that month. */
+export type TypedRates = Record<string, CollectionRates>;
+export type CollectionRatesTable = {
+  currentMonth: string;
+  shown: string[];
+  months: TypedRates;
+  measured: MeasuredCollection | null;
+  reason: string | null;
+};
+
+const RATES_KEY = 'cash-flow-forecast-rates';
+export const useCollectionRates = (enabled: boolean) => useQuery({
+  queryKey: [RATES_KEY],
+  queryFn: () => authedFetch<CollectionRatesTable>('/accounting/reports/cash-flow-forecast/rates'),
+  enabled,
+  staleTime: 0,
+  retry: retryUnlessClientError,
+});
+
+/** PUT the shown months' rates: a month sent is kept as sent, a shown month left out goes back to the measured rates. */
+export const useSaveCollectionRates = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (months: TypedRates) =>
+      authedFetch<{ ok: boolean; months: TypedRates }>('/accounting/reports/cash-flow-forecast/rates', { method: 'PUT', body: JSON.stringify({ months }) }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [RATES_KEY] });
       void qc.invalidateQueries({ queryKey: ['report-rp-forecast'] });
     },
   });

@@ -62,7 +62,6 @@ const books = new Map<string, { at: number; got: Promise<Books> }>();
 /** For the tests. */
 export const clearCollectionBooks = (): void => { books.clear(); };
 
-/** The Cash Flow's Deposit and Settlement lines and the orders taken over a window, kept 10 minutes (a failed read is not). */
 function readBooks(sb: Sb, companyId: number, win: { from: string; to: string }, layoutIds: number[]): Promise<Books> {
   const key = `${companyId}|${win.from}|${win.to}`;
   const hit = books.get(key);
@@ -85,7 +84,6 @@ function readBooks(sb: Sb, companyId: number, win: { from: string; to: string },
   return got;
 }
 
-/** The window's months, 'YYYY-MM', in order. */
 const monthsOf = (win: { from: string; to: string }): string[] => {
   const first = win.from.slice(0, 7);
   return Array.from({ length: monthsBetween(first, win.to.slice(0, 7)) + 1 }, (_, i) => addMonthsYm(first, i));
@@ -93,7 +91,6 @@ const monthsOf = (win: { from: string; to: string }): string[] => {
 
 export type CollectionRead = {
   ok: true;
-  /** null: every month keeps the receipts mix and the Forecast P&L's own lines, `reason` says why. */
   plan: CollectionPlan | null;
   measured: MeasuredCollection | null;
   typed: TypedRates;

@@ -140,8 +140,6 @@ export type CashFlowForecastPayload = {
   months: Array<{ month: string; future: boolean; report: ForecastMonthReport }>;
   measured: { from: string; to: string };
   receiptMix: Array<{ kind: 'DEP' | 'BAL'; months: number; pct: number }>;
-  /** How the sales come in and the fairs' costs go out from `from` (the current month) on; `months`: those whose sales did
-      (a month without a rate or a base keeps the receipts mix); `reason`: why none did. */
   collection: { from: string; measured: MeasuredCollection | null; months: CollectedMonth[]; fairs: boolean; reason: string | null };
   flagged: Array<{ id: string; code: string; name: string }>;
   nonCash: Array<{ code: string; name: string }>;

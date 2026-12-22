@@ -11,6 +11,9 @@
 // same forecast's c/f the month before. Each column has its own % of the side's
 // total, and the same columns stand in the Settlement / Deposit view and by
 // debtor / creditor (owner 2026-12-21 「做」: whatever the Actual has).
+// From the current month on the P&L forecast brings the customers' money in by
+// the collection rates and pays the fairs' costs by the Forecast Performance
+// (owner 2026-12-22, his model); the note says so, with the rates it used.
 // ----------------------------------------------------------------------------
 
 import { monthEnd } from '../../../lib/dateRangePresets';
@@ -140,13 +143,44 @@ function tfNote(t: NonNullable<CashFlowForecast['tf']>): string[] {
   return parts;
 }
 
+/** A rate as the note says it: 63.6%. */
+export const ratePct = (bp: number): string => `${(Math.round(bp / 10) / 10).toFixed(1)}%`;
+const ymName = (ym: string): string => monthName(`${ym}-01`);
+
+function salesNote(forecast: CashFlowForecast): string[] {
+  const mix = forecast.receiptMix.map((p) => `${p.pct}% ${p.kind === 'DEP' ? 'as deposits' : 'as settlements'} ${after(p.months)}`).join(', ');
+  const paid = `as the customers paid from ${monthName(forecast.measured.from)} to ${monthName(forecast.measured.to)}: ${mix}`;
+  const c = forecast.collection;
+  if (!c || c.months.length === 0) {
+    return [`P&L forecast: the Forecast P&L as cash. Sales come in ${paid}.${c?.reason ? ` The collection rates are not used: ${c.reason}.` : ''}`];
+  }
+  const parts = [
+    `P&L forecast: the Forecast P&L as cash. From ${ymName(c.from)} the customers' money comes in the month itself: the deposits are the month's new orders times the deposit rate, the settlements the month's Forecast P&L sales times the settlement rate.`,
+  ];
+  const typed = c.months.flatMap((m) => [
+    ...(m.depositTyped ? [`${ymName(m.month)} deposits ${ratePct(m.depositBp)}`] : []),
+    ...(m.settlementTyped ? [`${ymName(m.month)} settlements ${ratePct(m.settlementBp)}`] : []),
+  ]);
+  const m = c.measured;
+  if (m) {
+    const dep = m.depositBp === null ? 'deposits not measured (no orders taken)' : `deposits ${ratePct(m.depositBp)} of the orders taken`;
+    const bal = m.settlementBp === null ? 'settlements not measured (no sales booked)' : `settlements ${ratePct(m.settlementBp)} of the P&L's sales`;
+    parts.push(`The rates are the actual Cash Flow's from ${monthName(m.from)} to ${monthName(m.to)}: ${dep}, ${bal}${typed.length > 0 ? `; typed in Collection rates: ${typed.join(', ')}` : ''}.`);
+  }
+  const counted = new Set(c.months.map((x) => x.month));
+  if (forecast.months.some((x) => !counted.has(x.month))) parts.push(`Any other month's sales come in ${paid}.`);
+  if (c.fairs) {
+    parts.push("The fairs' costs are the Forecast Performance's, in place of those Forecast P&L lines: the rental and the event expenses paid in the fair month, the commission and the setup & dismantle transport a month later, the booth setup two months later.");
+  }
+  return parts;
+}
+
 /** What the forecast columns are, said under the table; `byParty`: the rows are the debtors and creditors. */
 export function forecastNote(forecast: CashFlowForecast, byParty: boolean): string {
-  const mix = forecast.receiptMix.map((p) => `${p.pct}% ${p.kind === 'DEP' ? 'as deposits' : 'as settlements'} ${after(p.months)}`).join(', ');
   const parts = [
     ...(byParty ? ["By debtor / creditor: an order's balance is on its customer's row, a bill and a supplier's part of a purchase on the supplier's; the forecast sales are one row, and what names no supplier stays on its account."] : []),
     ...(forecast.docs ? docsNote(forecast.docs, byParty) : []),
-    `P&L forecast: the Forecast P&L as cash. Sales come in as the customers paid from ${monthName(forecast.measured.from)} to ${monthName(forecast.measured.to)}: ${mix}.`,
+    ...salesNote(forecast),
     'Each supplier’s part of a purchase line is paid after its payment term; Other, a supplier without a term and a line no supplier billed lately, a month later.',
     'Salaries are paid the month after; every other line in its month. Capex & financing keyed on this page is in its month, on its own account.',
     ...(forecast.books ? booksNote(forecast.books, forecast.measured, byParty) : []),
