@@ -717,7 +717,7 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
                           </div>
                           <p className="truncate text-xs text-ink-muted">&lt;{m.fromAddress}&gt;</p>
                           {m.deliveryStatus === "failed" && m.deliveryReason && (
-                            <p className="truncate text-[11px] text-red-700" title={m.deliveryReason}>
+                            <p className="break-words text-[11px] text-red-700" title={m.deliveryReason}>
                               Why: {m.deliveryReason}
                             </p>
                           )}

@@ -89,6 +89,12 @@ describe('failureReason', () => {
     expect(failureReason('pending', 'resend 500: boom')).toBeNull();
     expect(failureReason(null, 'resend 422: suppressed')).toBeNull();
   });
+
+  test('hides a key-shaped value in the reason', () => {
+    const shown = failureReason('failed', 'resend 401: api_key=re_abcdef123456789 refused');
+    expect(shown).not.toContain('re_abcdef123456789');
+    expect(shown).toContain('[redacted]');
+  });
 });
 
 describe('deliveryStatus', () => {
