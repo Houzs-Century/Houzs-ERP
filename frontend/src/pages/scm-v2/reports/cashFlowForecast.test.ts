@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fcKey, forecastColumns, forecastNote as noteOf, fpKey, isForecastKey, partiesInOrder, rollForecast } from './cashFlowForecast';
-import type { CashFlowForecast } from '../../../vendor/scm/lib/cash-flow-forecast-queries';
+import type { CashFlowForecast, CollectedMonth } from '../../../vendor/scm/lib/cash-flow-forecast-queries';
 import type { RpReport } from '../../../vendor/scm/lib/rp-report-queries';
 import type { StatementColumn, StatementLine } from './statementColumns';
 
@@ -21,6 +21,7 @@ const forecast = (o: Partial<CashFlowForecast> = {}): CashFlowForecast => ({
   measured: { from: '2026-08-01', to: '2026-10-31' },
   receiptMix: [{ kind: 'DEP', months: 0, pct: 100 }],
   flagged: [], nonCash: [], docs: null, tf: null, books: null,
+  collection: { from: '2026-11', measured: null, months: [], fairs: false, reason: null },
   ...o,
 });
 const docs = (o: Partial<NonNullable<CashFlowForecast['docs']>> = {}): NonNullable<CashFlowForecast['docs']> => ({
@@ -85,6 +86,36 @@ describe('the P&L forecast beside the months', () => {
     expect(note).not.toContain('Supplier 12');
     expect(forecastNote(forecast())).not.toContain('No payment term');
     expect(forecastNote(forecast())).not.toContain('Orders & bills');
+  });
+
+  const measured = { from: '2026-08-01', to: '2026-10-31', depositSen: 636, ordersSen: 1000, settlementSen: 340, salesSen: 1000, depositBp: 6360, settlementBp: 3400 };
+  const month = (ym: string, o: Partial<CollectedMonth> = {}): CollectedMonth => ({
+    month: ym, newOrdersSen: 100, depositBp: 6360, depositTyped: false, depositSen: 64, salesSen: 100, settlementBp: 3400, settlementTyped: false, settlementSen: 34, ...o,
+  });
+
+  it('from the current month on: the collection rates it used, a typed one named; any other month by the mix; the fairs on their own delays', () => {
+    const note = forecastNote(forecast({
+      collection: { from: '2026-11', measured, months: [month('2026-11'), month('2026-12', { depositBp: 5000, depositTyped: true }), month('2027-01')], fairs: true, reason: null },
+    }));
+    expect(note).toContain("From Nov 2026 the customers' money comes in the month itself: the deposits are the month's new orders times the deposit rate, the settlements the month's Forecast P&L sales times the settlement rate.");
+    expect(note).toContain("The rates are the actual Cash Flow's from Aug 2026 to Oct 2026: deposits 63.6% of the orders taken, settlements 34.0% of the P&L's sales; typed in Collection rates: Dec 2026 deposits 50.0%.");
+    expect(note).toContain("Any other month's sales come in as the customers paid from Aug 2026 to Oct 2026: 100% as deposits in the order month.");
+    expect(note).toContain('the commission and the setup & dismantle transport a month later, the booth setup two months later.');
+    expect(note).not.toContain('Sales come in as');
+  });
+
+  it('every month by the rates and no fairs: neither the mix nor the fairs are said', () => {
+    const all = forecastNote(forecast({
+      collection: { from: '2026-10', measured, months: ['2026-10', '2026-11', '2026-12', '2027-01'].map((ym) => month(ym)), fairs: false, reason: null },
+    }));
+    expect(all).not.toContain('as the customers paid');
+    expect(all).not.toContain("The fairs' costs");
+  });
+
+  it('the rates not used: the mix, and why; a server without the rates (the minutes a release takes): the mix', () => {
+    expect(forecastNote(forecast({ collection: { from: '2026-11', measured: null, months: [], fairs: false, reason: 'the Forecast P&L was worked out over other months' } })))
+      .toContain('Sales come in as the customers paid from Aug 2026 to Oct 2026: 100% as deposits in the order month. The collection rates are not used: the Forecast P&L was worked out over other months.');
+    expect(forecastNote(forecast({ collection: null }))).toContain('Sales come in as the customers paid from Aug 2026 to Oct 2026: 100% as deposits in the order month.');
   });
 });
 

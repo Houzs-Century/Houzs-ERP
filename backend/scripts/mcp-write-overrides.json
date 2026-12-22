@@ -517,6 +517,21 @@
     "months": 2
    }
   },
+  "PUT /api/scm/accounting/reports/cash-flow-forecast/rates": {
+   "replacesRows": true,
+   "tier": "high",
+   "reason": "money: the cash-flow forecast collection rates (owner 2026-12-22)",
+   "body": [
+    "months"
+   ],
+   "types": {
+    "months": "object"
+   },
+   "before": "/api/scm/accounting/reports/cash-flow-forecast/rates",
+   "keepMapKeys": {
+    "months": 2
+   }
+  },
   "PUT /api/scm/accounting/reports/receipts-payments/opening-bills/place": {
    "replacesRows": true,
    "body": [

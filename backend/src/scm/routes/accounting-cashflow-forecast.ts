@@ -6,6 +6,8 @@
 //   GET /accounting/reports/cash-flow-forecast?from=YYYY-MM&to=YYYY-MM[&party=1]
 //   GET /accounting/reports/cash-flow-forecast/inputs       the Capex & financing table (step 3)
 //   PUT /accounting/reports/cash-flow-forecast/inputs { months }  the whole table, replaced
+//   GET /accounting/reports/cash-flow-forecast/rates        the collection rates, measured and typed
+//   PUT /accounting/reports/cash-flow-forecast/rates { months }   the next 12 months' typed rates, replaced
 //
 // Each month of the range — and, when the range reaches the current month,
 // every later month the forecast's money reaches (a year at most) — as a Cash
@@ -37,6 +39,13 @@
 // the Capex & financing table — for the current month as it stood on its 1st
 // and the later months from today's orders and bills. Only when the range
 // reaches the current month; `docs` is null otherwise.
+//
+// From the current month on (owner 2026-12-22; acc/cashflow-collection.ts, read
+// by ./accounting-cashflow-rates): the month's new orders times the deposit rate
+// and its Forecast P&L sales times the settlement rate, both measured from the
+// actual Cash Flow over the 3 complete months before today or typed for the
+// month; a company selling at fairs pays the fairs' costs from the Performance
+// view, each on its own delay. Before it, the receipts mix below.
 //
 // The timings are measured over the 3 complete months before today: the
 // customers' receipts against their order month (imported and converted
@@ -89,6 +98,8 @@ import { buildBalanceSheet, dbSources, type BalanceSheetReport, type ReportSourc
 import { FC_PROFIT, bsDeltas, capReceipts, cumulate, forecastSheet, type Accrual, type BsMove, type Side, type StartSheet } from '../../acc/forecast-balance-sheet';
 import { cashFlowLines, type RpEntry, type RpRow } from './accounting-rp';
 import { loadCountedForecast, loadSupplierMaster, type SupplierMasterRow } from './accounting-forecast';
+import { RATES_TABLE, loadCollectionPlan, loadMeasured, loadTypedRates, type CollectionRead } from './accounting-cashflow-rates';
+import { validateTypedRates, type CollectedMonth, type MeasuredCollection, type TypedRates } from '../../acc/cashflow-collection';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 type Sb = Parameters<typeof resolveRoles>[0];
@@ -129,6 +140,7 @@ export type CashFlowForecastPayload = {
   months: Array<{ month: string; future: boolean; report: ForecastMonthReport }>;
   measured: { from: string; to: string };
   receiptMix: Array<{ kind: 'DEP' | 'BAL'; months: number; pct: number }>;
+  collection: { from: string; measured: MeasuredCollection | null; months: CollectedMonth[]; fairs: boolean; reason: string | null };
   flagged: Array<{ id: string; code: string; name: string }>;
   nonCash: Array<{ code: string; name: string }>;
   docs: {
@@ -594,14 +606,14 @@ type Basis = {
   receiptMix: ReceiptMix; chart: Chart; byId: Map<string, SupplierMasterRow>; byCode: Map<string, SupplierMasterRow>;
   flaggedIds: Set<string>; salaryCodes: Set<string>; built: ReturnType<typeof buildPnlCashLegs>; nameOf: (code: string) => string;
   inputLegs: CashLeg[]; currentMonth: string; controls: string[]; supplierTermOf: (code: string | null) => TermInfo; purchaseCodes: Set<string>;
-  instalmentLegs: CashLeg[]; instalmentsPerMonth: Map<string, number>;
+  instalmentLegs: CashLeg[]; instalmentsPerMonth: Map<string, number>; collection: CollectionRead;
 };
 
 /** What a caller holds already: the counted forecast as it stood on `today`, parts and all, and the
     statements' reads (null = make them here). The Dashboard's two halves ask for the same (owner 2026-12-21). */
 export type SharedReads = { counted: ReturnType<typeof loadCountedForecast>; report: ReportSources | null };
 
-async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: ReportSources, today: string, counted: SharedReads['counted'] | null): Promise<({ ok: true } & Basis) | Fail> {
+async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: ReportSources, today: string, counted: SharedReads['counted'] | null, layoutIds: number[]): Promise<({ ok: true } & Basis) | Fail> {
   const win = measuredWindow(today);
   const [grid, rpLayout, pnlLayout, roles, master, receipts, chart, inputs] = await Promise.all([
     counted ?? loadCountedForecast(env, sb, companyId, todayMyt(), { at: today, need: 'parts' }),
@@ -621,8 +633,12 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   if (!receipts.ok) return { ok: false, reason: receipts.reason };
   if (!chart.ok) return { ok: false, reason: chart.reason };
   if (!inputs.ok) return { ok: false, reason: inputs.reason };
-  const instalments = await loadInstalments(sb, companyId, chart, win);
+  const [instalments, collection] = await Promise.all([
+    loadInstalments(sb, companyId, chart, win),
+    loadCollectionPlan(env, sb, companyId, { today, layoutIds, counted: grid, nameOf: (code) => chart.names.get(code) ?? code }),
+  ]);
   if (!instalments.ok) return instalments;
+  if (!collection.ok) return collection;
 
   const byId = new Map(master.rows.map((s) => [String(s.id), s]));
   const byCode = new Map(master.rows.map((s) => [String(s.code), s]));
@@ -635,6 +651,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
     supplierName: (id) => String(byId.get(id)?.name ?? `Unknown supplier (${id})`),
     supplierCode: (id) => byId.get(id)?.code ?? null,
     salaryCodes,
+    collection: collection.plan,
   });
   const nameOf = (code: string): string => chart.names.get(code) ?? code;
   const inputLegs = keyedInputLegs(inputs.months, nameOf);
@@ -645,13 +662,13 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
     ok: true, win, accounts: accs.accounts, grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, soFar: grid.soFar, rpLayout, pnlLayout, roles, master: master.rows,
     receiptMix: receipts.mix, chart, byId, byCode, flaggedIds: new Set(built.flagged), salaryCodes, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf,
     purchaseCodes: new Set(accs.accounts.filter(isPurchaseAccount).map((a) => a.code)),
-    instalmentsPerMonth: instalments.perMonth,
+    instalmentsPerMonth: instalments.perMonth, collection,
     instalmentLegs: instalmentLegs({ months: shownMonths(currentMonth), perMonth: instalments.perMonth, keyed: inputs.months, nameOf, measured: win }),
   };
 }
 
 export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: number, layoutIds: number[], from: string, to: string, today: string, byParty: boolean): Promise<{ ok: true; payload: CashFlowForecastPayload } | Fail> {
-  const b = await forecastBasis(env, sb, companyId, dbSources(sb, companyId, layoutIds, null), today, null);
+  const b = await forecastBasis(env, sb, companyId, dbSources(sb, companyId, layoutIds, null), today, null, layoutIds);
   if (!b.ok) return b;
   const { win, roles, master, chart, byId, flaggedIds, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf, rpLayout, purchaseCodes } = b;
   const accs = { accounts: b.accounts };
@@ -713,6 +730,7 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
       from, to, currentMonth, months,
       measured: win,
       receiptMix: receipts.mix.map((m) => ({ kind: m.kind, months: m.months, pct: mixTotal > 0 ? Math.round((m.weight / mixTotal) * 1000) / 10 : 0 })),
+      collection: { from: currentMonth, measured: b.collection.measured, months: built.collected, fairs: b.collection.fairs, reason: b.collection.reason },
       flagged: [...flaggedIds].map((id) => byId.get(id)).filter((s): s is SupplierMasterRow => s !== undefined)
         .map((s) => ({ id: String(s.id), code: String(s.code), name: String(s.name ?? s.code) }))
         .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })),
@@ -848,6 +866,59 @@ export const forecastInputsPutHandler = async (c: Ctx): Promise<Response> => {
   return c.json({ ok: true, months: checked.months });
 };
 
+export type CollectionRatesPayload = {
+  currentMonth: string; shown: string[]; months: TypedRates; measured: MeasuredCollection | null; reason: string | null;
+};
+
+/** GET: the rates measured over the 3 complete months before today and what is typed for the 12 months the PUT takes
+    (owner 2026-12-22: a month's typed rate wins). A month gone by is left out, so what is read can be sent back as it is. */
+export const collectionRatesGetHandler = async (c: Ctx): Promise<Response> => {
+  if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_PERM, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const sb = c.get('supabase');
+  const today = todayMyt();
+  const [counted, typed] = await Promise.all([loadCountedForecast(c.env, sb, co.companyId, today, { at: today, need: 'totals' }), loadTypedRates(sb, co.companyId)]);
+  if (!counted.ok) return c.json({ error: 'load_failed', reason: counted.reason }, 500);
+  if (!typed.ok) return c.json({ error: 'load_failed', reason: typed.reason }, 500);
+  const got = await loadMeasured(sb, co.companyId, { today, layoutIds: allowedIds(c), counted });
+  if (!got.ok) return c.json({ error: 'load_failed', reason: got.reason }, 500);
+  const currentMonth = today.slice(0, 7);
+  const shown = shownMonths(currentMonth);
+  const months = Object.fromEntries(Object.entries(typed.months).filter(([m]) => shown.includes(m)));
+  const payload: CollectionRatesPayload = { currentMonth, shown, months, measured: got.measured, reason: got.reason };
+  return c.json(payload);
+};
+
+/** PUT { months }: the next 12 months' typed rates, replaced; a month left out goes back to the measured rates. */
+export const collectionRatesPutHandler = async (c: Ctx): Promise<Response> => {
+  if (!hasHouzsPerm(c, WRITE_PERM)) return c.json(NO_WRITE, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  let raw: unknown;
+  try { raw = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const body = (raw !== null && typeof raw === 'object' ? raw : {}) as { months?: unknown };
+  const shown = shownMonths(todayMyt().slice(0, 7));
+  const checked = validateTypedRates(body.months, new Set(shown));
+  if (!checked.ok) return c.json({ error: 'bad_cell', cell: checked.cell, message: `${checked.cell}: ${checked.reason}` }, 400);
+  const sb = c.get('supabase');
+  const at = new Date().toISOString();
+  const rows = Object.entries(checked.months).map(([month, r]) => ({
+    company_id: co.companyId, month, deposit_bp: r.depositBp, settlement_bp: r.settlementBp, updated_at: at, updated_by: who(c),
+  }));
+  if (rows.length > 0) {
+    const { error } = await sb.from(RATES_TABLE).upsert(rows, { onConflict: 'company_id,month' });
+    if (error) return c.json({ error: 'save_failed', reason: failed(error) }, 500);
+  }
+  const gone = shown.filter((m) => !Object.prototype.hasOwnProperty.call(checked.months, m));
+  if (gone.length > 0) {
+    const { error } = await sb.from(RATES_TABLE).delete().eq('company_id', co.companyId).in('month', gone);
+    if (error) return c.json({ error: 'save_failed', reason: failed(error) }, 500);
+  }
+  forgetCompany(co.companyId);
+  return c.json({ ok: true, months: checked.months });
+};
+
 
 export type TfPayload = {
   currentMonth: string;
@@ -966,7 +1037,7 @@ export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, company
   const src = shared?.report ?? dbSources(sb, companyId, layoutIds, null);
   const start = monthEnd(addMonthsYm(today.slice(0, 7), -1));
   const [b, sheet, laid] = await Promise.all([
-    forecastBasis(env, sb, companyId, src, today, shared?.counted ?? null), buildBalanceSheet(src, companyId, start), src.layout('balance_sheet'),
+    forecastBasis(env, sb, companyId, src, today, shared?.counted ?? null, layoutIds), buildBalanceSheet(src, companyId, start), src.layout('balance_sheet'),
   ]);
   if (!b.ok) return b;
   if (!sheet.ok) return { ok: false, reason: `balance sheet: ${sheet.reason}` };

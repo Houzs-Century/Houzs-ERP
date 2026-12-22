@@ -39,6 +39,9 @@
 // Trade finance (step 5): a button beside Capex & financing opens the facility's plan
 // (reports/TradeFinanceDialog) — the draws owed repaid with their interest, the chosen
 // suppliers' dues drawn and repaid a tenor later — in both forecast columns.
+// Collection rates (owner 2026-12-22): a button beside them opens the Deposit % and
+// Settlement % the P&L forecast brings the customers' money in by from the current
+// month on, measured and typed (reports/CollectionRatesDialog).
 // ----------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -69,6 +72,7 @@ import { forecastColumns, forecastNote, isForecastKey, partiesInOrder, rollForec
 import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
 import { CapexFinancingDialog } from './reports/CapexFinancingDialog';
 import { TradeFinanceDialog } from './reports/TradeFinanceDialog';
+import { CollectionRatesDialog } from './reports/CollectionRatesDialog';
 import { OpeningBillsDialog } from './reports/OpeningBillsDialog';
 import {
   REPORT_CHART_COLORS, ReportBarChart, chartMonths, thousands, useChartMonths, useChartPeriods,
@@ -203,6 +207,7 @@ export const ReceiptsPaymentsTab = () => {
   const [forecast, setForecast] = useState(false);
   const [inputsOpen, setInputsOpen] = useState(false);
   const [tfOpen, setTfOpen] = useState(false);
+  const [ratesOpen, setRatesOpen] = useState(false);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [months, setMonths] = useState<number>(6);
   const [level, setLevel] = useState<Level>('all');
@@ -332,6 +337,7 @@ export const ReceiptsPaymentsTab = () => {
             <ReportSwitch on={forecast} onChange={setForecast}>Forecast</ReportSwitch>
             <button type="button" className={s.pickerButton} onClick={() => setInputsOpen(true)}>Capex &amp; financing</button>
             <button type="button" className={s.pickerButton} onClick={() => setTfOpen(true)}>Trade finance</button>
+            <button type="button" className={s.pickerButton} onClick={() => setRatesOpen(true)}>Collection rates</button>
           </>
         )}
         {depth >= 2 && (
@@ -351,6 +357,7 @@ export const ReceiptsPaymentsTab = () => {
       {editing && <ReportLayoutEditor report="rp" onClose={() => setEditing(false)} />}
       {inputsOpen && <CapexFinancingDialog onClose={() => setInputsOpen(false)} canWrite={canPlan} />}
       {tfOpen && <TradeFinanceDialog onClose={() => setTfOpen(false)} canWrite={canPlan} />}
+      {ratesOpen && <CollectionRatesDialog onClose={() => setRatesOpen(false)} canWrite={canPlan} />}
       {openingOpen && <OpeningBillsDialog onClose={() => setOpeningOpen(false)} canWrite={canArrange} />}
       {chartWin && <CashFlowChart win={chartWin} />}
       {!r.usable && <ReportMessage>Pick dates.</ReportMessage>}

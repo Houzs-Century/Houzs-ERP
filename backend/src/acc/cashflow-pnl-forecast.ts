@@ -23,6 +23,11 @@
 //   · every other cost, other income and taxation in its own month;
 //   · non-cash lines (depreciation, amortisation, write-offs, stock) are left
 //     out and named.
+// From the current month on (owner 2026-12-22, acc/cashflow-collection.ts) the
+// sales come in as the month's new orders times the deposit rate and its
+// Forecast P&L sales times the settlement rate, and a company selling at fairs
+// pays the fairs' costs from the Performance view, each line on its own delay,
+// in place of the Forecast P&L lines they stand for.
 // A leg names the account the Cash Flow places it on, so the forecast lands on
 // the same line of the same tree as the actual money. Pure: no reads.
 // ----------------------------------------------------------------------------
@@ -33,6 +38,7 @@ import {
   type ForecastAccount, type ForecastGrid, type SupplierGrid, type SupplierPurchases,
 } from '../scm/shared/forecast-pnl';
 import type { TimedSales } from '../scm/shared/forecast-auto';
+import { FAIR_COST_KEYS, FAIR_COST_LAG, fairCostLabel, pctText, type CollectedMonth, type CollectionPlan } from './cashflow-collection';
 
 export type TermInfo = { months: number; flagged: boolean };
 
@@ -147,6 +153,7 @@ export type PnlCashInput = {
   supplierName: (id: string) => string;
   supplierCode: (id: string) => string | null;
   salaryCodes: ReadonlySet<string>;
+  collection: CollectionPlan | null;
 };
 
 const monthWords = (n: number): string => (n === 0 ? 'the same month' : n === 1 ? 'a month later' : `${n} months later`);
@@ -154,18 +161,42 @@ const monthWords = (n: number): string => (n === 0 ? 'the same month' : n === 1 
 export const monthTitle = (ym: string): string =>
   new Date(`${ym}-01T00:00:00Z`).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
+function collectedOf(plan: CollectionPlan | null, S: string, salesSen: number): CollectedMonth | null {
+  if (!plan || S < plan.from || !Object.prototype.hasOwnProperty.call(plan.newOrders, S)) return null;
+  const r = plan.rates(S);
+  if (r.depositBp === null || r.settlementBp === null) return null;
+  const newOrdersSen = plan.newOrders[S]!;
+  return {
+    month: S,
+    newOrdersSen, depositBp: r.depositBp, depositTyped: r.depositTyped, depositSen: Math.round((newOrdersSen * r.depositBp) / 10_000),
+    salesSen, settlementBp: r.settlementBp, settlementTyped: r.settlementTyped, settlementSen: Math.round((salesSen * r.settlementBp) / 10_000),
+  };
+}
+
 /** Every stored forecast month as cash legs, with the lines left out as
-    non-cash and the suppliers timed a month later for want of a term. */
-export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCash: Array<{ code: string; name: string }>; flagged: string[] } {
+    non-cash and the suppliers timed a month later for want of a term;
+    `collected`: the months whose sales came in by the collection plan. */
+export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCash: Array<{ code: string; name: string }>; flagged: string[]; collected: CollectedMonth[] } {
   const legs: CashLeg[] = [];
   const nonCash = new Map<string, string>();
   const flagged = new Set<string>();
+  const collected: CollectedMonth[] = [];
   const byCode = new Map(input.accounts.map((a) => [a.code, a]));
+  const fairs = input.collection?.fairs ?? null;
+  const fairCodes = new Set(Object.values(fairs?.accounts ?? {}).flatMap((list) => list.map((a) => a.code)));
   for (const S of Object.keys(input.grid).sort()) {
     const f = monthFigures(input.grid[S] ?? {}, input.suppliers[S] ?? {}, input.accounts, input.purchases);
     const from = `${monthTitle(S)} Forecast P&L`;
     const timed = Object.prototype.hasOwnProperty.call(input.timedSales, S) ? input.timedSales[S]! : null;
-    const parts = timed
+    const c = collectedOf(input.collection, S, f.salesSen);
+    if (c) collected.push(c);
+    const typedWord = (typed: boolean): string => (typed ? ' (typed)' : '');
+    const parts = c
+      ? [
+        { kind: 'DEP' as const, months: 0, sen: c.depositSen, how: `${pctText(c.depositBp)}${typedWord(c.depositTyped)} of the month's new orders` },
+        { kind: 'BAL' as const, months: 0, sen: c.settlementSen, how: `${pctText(c.settlementBp)}${typedWord(c.settlementTyped)} of the month's Forecast P&L sales` },
+      ].filter((p) => p.sen !== 0)
+      : timed
       ? [
         { kind: 'DEP' as const, months: 0, sen: timed.depositSen, how: "deposits on the month's new orders" },
         { kind: 'BAL' as const, months: 0, sen: f.salesSen - timed.depositSen, how: 'balances of the orders due this month' },
@@ -178,10 +209,12 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
         note: `${from} sales · ${KIND_LABEL[p.kind].toLowerCase()} · ${p.how}`,
       });
     }
+    const fairsHere = fairs && input.collection && S >= input.collection.from && S <= fairs.through ? fairs : null;
     for (const l of f.lines) {
       if (l.block === 'tradingIncome' || l.amountSen === 0) continue;
       const a = byCode.get(l.code);
       if (!a) continue;
+      if (fairsHere && l.block === 'expenses' && fairCodes.has(l.code)) continue;
       const leg = (ym: string, sen: number, party: string, who: LegParty | null, note: string): void => {
         if (sen === 0) return;
         legs.push({ ym, fromYm: S, ref: null, source: 'pnl', flow: l.block === 'otherIncome' ? 'in' : 'out', code: l.code, key: l.code, name: l.name, sen, party, who, note });
@@ -204,12 +237,32 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
       }
       leg(S, l.amountSen, l.name, null, from);
     }
+    if (fairsHere) legs.push(...fairCostLegs(fairsHere, S, f.lines));
   }
   return {
     legs,
     nonCash: [...nonCash].map(([code, name]) => ({ code, name })).sort((x, y) => x.code.localeCompare(y.code)),
     flagged: [...flagged].sort(),
+    collected,
   };
+}
+
+function fairCostLegs(fairs: NonNullable<CollectionPlan['fairs']>, S: string, lines: ReadonlyArray<{ code: string; amountSen: number }>): CashLeg[] {
+  const out: CashLeg[] = [];
+  const own = fairs.months[S] ?? {};
+  for (const key of FAIR_COST_KEYS) {
+    const sen = own[key] ?? 0;
+    const homes = fairs.accounts[key] ?? [];
+    if (sen === 0 || homes.length === 0) continue;
+    const carried = (code: string): number => Math.abs(lines.find((l) => l.code === code)?.amountSen ?? 0);
+    const home = homes.reduce((best, a) => (carried(a.code) > carried(best.code) ? a : best), homes[0]!);
+    const lag = FAIR_COST_LAG[key];
+    out.push({
+      ym: addMonthsYm(S, lag), fromYm: S, ref: null, source: 'pnl', flow: 'out', code: home.code, key: home.code, name: home.name, sen,
+      party: home.name, who: null, note: `${monthTitle(S)} fairs, Forecast Performance · ${fairCostLabel(key)} · paid ${monthWords(lag)}`,
+    });
+  }
+  return out;
 }
 
 /** The months a forecast column shows: the range asked, then — when it

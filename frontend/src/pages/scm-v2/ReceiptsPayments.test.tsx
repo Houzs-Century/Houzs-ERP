@@ -93,6 +93,10 @@ vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
         interest: null, owedNowSen: 100000, open: [], suppliers: [], off: {}, dues: {}, schedule: [],
       }] };
     }
+    if (path.includes('/cash-flow-forecast/rates')) {
+      return { currentMonth: '2026-07', shown: ['2026-07'], months: {}, reason: null,
+        measured: { from: '2026-04-01', to: '2026-06-30', depositSen: 636_00, ordersSen: 1000_00, settlementSen: 340_00, salesSen: 1000_00, depositBp: 6360, settlementBp: 3400 } };
+    }
     if (path.includes('/cash-flow-forecast/inputs')) {
       return { currentMonth: '2026-07', shown: ['2026-07'], months: {}, notOffered: [], accounts: [{ code: '202-1000', name: 'EQUIPMENT (OFFICE)', group: { id: 'cf:funding:capex', label: 'CAPITAL EXPENDITURE (CAPEX)' } }] };
     }
@@ -547,6 +551,7 @@ describe('the P&L forecast', () => {
     nonCash: [],
     docs: null,
     tf: null,
+    collection: { from: '2026-07', measured: null, months: [], fairs: false, reason: null },
   };
   beforeEach(() => { forecastAnswer.value = ANSWER; });
   afterEach(() => { forecastAnswer.value = null; });
@@ -604,6 +609,14 @@ describe('the P&L forecast', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Capex & financing' });
     expect(await within(dialog).findByText('CAPITAL EXPENDITURE (CAPEX)')).toBeTruthy();
     expect(within(dialog).getByLabelText('2026-07 202-1000 amount')).toBeTruthy();
+  });
+
+  test('Collection rates opens its table from By month, the measured rates in grey', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Collection rates' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Collection rates' });
+    expect((await within(dialog).findByLabelText('2026-07 Deposit %') as HTMLInputElement).placeholder).toBe('63.6');
+    expect((within(dialog).getByLabelText('2026-07 Settlement %') as HTMLInputElement).placeholder).toBe('34');
   });
 
   const docsTree = (inSen: number): LaidNode[] => [
