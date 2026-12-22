@@ -69,20 +69,24 @@ const report: RpReport = {
 };
 const lastRead = { value: '' };
 const shownReport = { value: null as RpReport | null };
+const refused = vi.hoisted(() => ({ value: null as Error | null }));
 
 vi.mock('../../vendor/scm/lib/rp-report-queries', async (importOriginal) => ({
   ...(await importOriginal() as object),
   useRpReport: (from: string, to: string, accounts: string[], byParty: boolean) => {
     lastRead.value = `${from}|${to}|${accounts.join(',')}|${byParty}`;
+    if (from && refused.value) return { data: undefined, isLoading: false, isError: true, error: refused.value };
     return from ? { data: shownReport.value ?? report, isLoading: false, isError: false } : { data: undefined, isLoading: false, isError: false };
   },
 }));
 const columnPaths = vi.hoisted(() => [] as string[]);
+const chartSeries = vi.hoisted(() => [] as string[]);
 const forecastAnswer = vi.hoisted(() => ({ value: null as unknown }));
 const docTotalsByFrom = vi.hoisted(() => ({ value: null as Record<string, { siSen: number; siCount: number; soSen: number; soCount: number }> | null }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
   authedFetch: async (path: string) => {
     columnPaths.push(path);
+    if (refused.value && path.includes('/receipts-payments')) throw refused.value;
     if (path.includes('/cash-flow-forecast/tf')) {
       return { currentMonth: '2026-07', shown: ['2026-07'], suppliers: [], facilities: [{
         code: '460-0009', name: 'TRADE FINANCE - SAMPLE BANK', lender: 'SAMPLE BANK', tenorSet: null, rateSet: null, tenorDays: 60, rateBp: 50, defaultRateBp: 50,
@@ -100,7 +104,7 @@ vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
 }));
 vi.mock('../../vendor/scm/lib/dashboard-queries', async (importOriginal) => ({
   ...(await importOriginal() as object),
-  useFinanceDashboard: () => ({ data: undefined, isLoading: false, isError: false }),
+  useDashboardChart: (p: { series: string }) => { chartSeries.push(p.series); return { data: undefined, isLoading: false, isError: false }; },
 }));
 vi.mock('../../vendor/scm/lib/accounting-queries', () => ({
   useAccounts: () => ({ data: { accounts: [
@@ -118,7 +122,7 @@ vi.mock('./ReportLayoutEditor', () => ({ ReportLayoutEditor: () => <div role="di
 
 import { ReceiptsPaymentsTab, cashChartMonth } from './ReceiptsPayments';
 import { DOC_TOTALS_HINT, DOC_TOTALS_LABEL } from './reports/cashFlowSplit';
-import type { DashboardPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import type { DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 
 const JULY = '/scm/accounting?tab=rp&from=2026-07-01&to=2026-07-31';
@@ -136,6 +140,7 @@ const pick = (code: string) => {
 type Sheet = { title: string; tables: Array<{ columns: Array<{ label: string }>; rows: Array<{ label: string }> }> };
 
 beforeEach(() => {
+  refused.value = null;
   window.localStorage.removeItem('fin-statement-codes');
   columnPaths.length = 0;
   xlsx.mockClear();
@@ -144,6 +149,20 @@ beforeEach(() => {
 });
 
 describe('the Cash Flow tab', () => {
+  test('the chart asks for the cash series', async () => {
+    at();
+    await screen.findByRole('table', { name: 'Cash flow' });
+    expect(new Set(chartSeries)).toEqual(new Set(['cash']));
+  });
+
+  test('a report the server refused says why, for the total and for the months', async () => {
+    refused.value = new Error('Choose a shorter period or fewer accounts.');
+    at();
+    expect(screen.getByRole('alert').textContent).toBe('The report did not load. Choose a shorter period or fewer accounts.');
+    fireEvent.click(screen.getByRole('button', { name: 'By month' }));
+    expect((await screen.findByText(/column\(s\) did not load/)).textContent).toMatch(/^\d+ column\(s\) did not load\. Choose a shorter period or fewer accounts\.$/);
+  });
+
   test('Total alone by default, the Accounts picker adds an account’s own column; receipts above payments, each section its own subtotal name, the foot and the card memo lines', () => {
     at();
     /* Total alone by default (owner 2026-09-18: default 看 total). */
@@ -239,9 +258,9 @@ describe('the Cash Flow tab', () => {
   });
 
   test('the chart’s month: money in and out as bars, the surplus or deficit under them and in its card', () => {
-    const month = (cashFlow: unknown) => ({ cashFlow }) as unknown as DashboardPeriod;
+    const month = (cashFlow: unknown) => ({ cashFlow }) as unknown as DashboardChartPeriod;
     expect(cashChartMonth(month(null))).toBeNull();
-    expect(cashChartMonth(month({ inSen: 7_000_000, outSen: 7_600_000, netSen: -600_000, openingSen: 0, closingSen: -600_000, tree: [] }))).toEqual({
+    expect(cashChartMonth(month({ inSen: 7_000_000, outSen: 7_600_000, netSen: -600_000, openingSen: 0, closingSen: -600_000 }))).toEqual({
       values: { in: 7_000_000, out: 7_600_000 },
       bottom: [{ label: 'Cash surplus / (deficit)', value: '(6,000.00)', loss: true }, { label: 'Balance c/f', value: '(6,000.00)' }],
       under: { text: '(6.0)', loss: true },
@@ -518,7 +537,7 @@ describe('the P&L forecast', () => {
     months: [
       fc('2026-05', [], 0, 0), fc('2026-06', [], 0, 0),
       fc('2026-07', tree(30000, 25000), 30000, 25000, [
-        { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST', sourceDocNo: '2026-06', narration: 'Jun 2026 Forecast P&L · the supplier pays a month later (no payment term set)', party: 'Sample Sofa Works', side: 'P', rowKey: '601-0003', column: 'FORECAST', sen: 25000 },
+        { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST', sourceDocNo: '2026-06', narration: 'Jun 2026 Forecast P&L · paid a month later (no payment term set)', party: 'Sample Sofa Works', side: 'P', rowKey: '601-0003', column: 'FORECAST', sen: 25000 },
       ]),
       fc('2026-08', tree(10000, 5000), 10000, 5000),
     ],

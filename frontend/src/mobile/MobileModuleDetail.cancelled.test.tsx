@@ -30,13 +30,25 @@ const open = (moduleKey: "sales-invoices" | "delivery-returns", id: string) => r
 
 afterEach(() => { cleanup(); h.ask.mockClear(); });
 
-describe("the phone says what a cancel means for the automatic documents", () => {
+describe("the phone says what the automatic documents did, and what a cancel means for them", () => {
   it("cancelling an invoice asks in the desktop's words", async () => {
     h.detail = { salesInvoice: { id: "si-1", invoice_number: "HC-SI-2612-001", status: "SENT", invoice_date: "2026-12-16", total_sen: 0, paid_sen: 0 }, items: [] };
     open("sales-invoices", "si-1");
     await screen.findAllByText("HC-SI-2612-001");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(h.ask).toHaveBeenCalledWith(expect.objectContaining(siCancelPrompt("HC-SI-2612-001"))));
+  });
+
+  it("an invoice marks the free gift that is not delivered yet, and only that line", async () => {
+    h.detail = {
+      salesInvoice: { id: "si-2", invoice_number: "HC-SI-2612-002", status: "SENT", invoice_date: "2026-12-16", total_sen: 300_000, paid_sen: 0 },
+      items: [
+        { id: "l-1", item_code: "MAT-Q", qty: 1, unit_price_sen: 300_000, line_total_sen: 300_000, to_follow: false },
+        { id: "l-2", item_code: "PILLOW-L", qty: 2, unit_price_sen: 0, line_total_sen: 0, to_follow: true },
+      ],
+    };
+    open("sales-invoices", "si-2");
+    expect(await screen.findAllByText("To follow")).toHaveLength(1);
   });
 
   it("a delivery return says its cancelled credit note is not raised again", async () => {

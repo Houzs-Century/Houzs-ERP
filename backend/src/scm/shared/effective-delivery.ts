@@ -117,9 +117,17 @@ export type StockClaimOrder = {
 };
 
 /** Sort key for who claims stock first, both companies (owner 2026-12-05, revised 2026-12-07):
- *  an SO whose Delivery Date falls on or before `jumpUntil` (today + DELIVERY_DATE_JUMP_DAYS, owner 2026-12-08: 5) goes first, by that
- *  date; every other SO queues by its Delivery Date when it has one, else by its Sales
- *  Exemption date; ties go to the earlier processing date. Neither date is ever rewritten.
+ *  an SO whose queue date falls on or before `jumpUntil` (today + DELIVERY_DATE_JUMP_DAYS, owner 2026-12-08: 5) goes first, by that
+ *  date; every other SO queues behind them by the same date; ties go to the earlier
+ *  processing date. The queue date is the Delivery Date when it has one, else the Sales
+ *  Exemption date, else the customer delivery date. Neither date is ever rewritten.
+ *
+ *  Owner 2026-12-22 ("改规则"): the 5-day window reads the QUEUE date, not only a
+ *  confirmed (amended) Delivery Date. Before, an order whose date was never
+ *  confirmed could not enter the window at all, so HC-SO-2611-170 (due 12/22,
+ *  unconfirmed) waited on a late PO while HC-SO-003489 (confirmed 12/30, customer
+ *  contacted, so ranked at 12/25) held the Guardian (Q) on hand.
+ *
  *  A line on a DRAFT delivery order goes ahead of all of them (owner 2026-12-10, option A):
  *  the draft has not deducted stock yet, but its goods are held for it.
  *  Null when the SO carries no date at all and the line is on no draft DO. */
@@ -128,7 +136,10 @@ export function stockClaimKey(o: StockClaimOrder, jumpUntil: string, onDraftDo: 
   const exemption = dayOf(o.sales_exemption_expiry) ?? dayOf(o.customer_delivery_date);
   const processing = dayOf(o.processing_date) ?? '9999-12-31';
   const queueDate = delivery ?? exemption;
-  if (onDraftDo) return `0|${queueDate ?? '9999-12-31'}|${processing}`;
-  if (delivery !== null && delivery <= jumpUntil) return `1|${delivery}|${processing}`;
-  return queueDate === null ? null : `2|${queueDate}|${processing}`;
+  /* Same day: a confirmed Delivery Date goes before an unconfirmed one
+     (owner 2026-12-22), then the earlier processing date. */
+  const unconfirmed = delivery === null ? 1 : 0;
+  if (onDraftDo) return `0|${queueDate ?? '9999-12-31'}|${unconfirmed}|${processing}`;
+  if (queueDate === null) return null;
+  return `${queueDate <= jumpUntil ? 1 : 2}|${queueDate}|${unconfirmed}|${processing}`;
 }

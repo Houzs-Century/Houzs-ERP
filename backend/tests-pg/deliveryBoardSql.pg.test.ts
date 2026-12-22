@@ -29,7 +29,7 @@ import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';
-import { countPoolerBytes } from '../src/db/pooler-egress';
+import { countPoolerBytes } from '@houzs-it/egress-tracking';
 import { d1Compat } from '../src/db/d1-compat';
 import { WORLD_DB_DDL, WORLD_DB_TABLES, deliveryBoardWorld, insertWorld } from './lib/delivery-board-world';
 
@@ -69,7 +69,7 @@ const DDL = `
     amend_reason text, amend_reason_from_customer text, processing_date date, so_date date, address1 text, address2 text,
     postcode text, building_type text, local_total_sen integer, balance_sen integer, possession_date date, house_type text,
     replacement_disposal text, referral text, ref text, customer_so_no text, delivery_message_status text,
-    disposal_request text, dp_remark text, linked_ac_docno text
+    disposal_request text, dp_remark text, note text, linked_ac_docno text
   );
   CREATE TABLE scm.mfg_sales_order_items (
     id text PRIMARY KEY, doc_no text NOT NULL, company_id bigint, item_group text, item_code text, stock_status text,
@@ -143,6 +143,7 @@ function richTables(): Record<string, Row[]> {
   t.mfg_sales_orders = t.mfg_sales_orders!.map((s) => ({
     ...s,
     ...(s.status === 'CONFIRMED' && ready(String(s.doc_no)) ? { delivery_state: 'PENDING_SCHEDULE' } : {}),
+    ...(s.doc_no === 'SO-OPEN-1' ? { note: 'Call the guard house first' } : {}),
     ...(s.doc_no === 'SO-OPEN-2' ? { linked_ac_docno: ' AC-7 ', customer_state: 'Pulau Pinang' } : {}),
   }));
   t.sales_orders = [{ doc_no: 'AC-7', company_id: 1, expiry_date: '2026-12-31' }];
@@ -173,6 +174,9 @@ function richTables(): Record<string, Row[]> {
   ];
   return t;
 }
+
+/* The band hashes predate so_note (null on every row of that world). */
+const withoutSoNote = (b: Body) => ({ ...b, orders: b.orders.map((o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'so_note'))) });
 
 const warnings: string[] = [];
 async function board(qs: string, source: string | null, caller: Caller = 'office', tables: Record<string, Row[]> = fixtureTables()): Promise<Body> {
@@ -237,7 +241,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
     // The rich data really reached the rows (a parity of empties would prove nothing).
     const open1 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-1')!;
-    expect(open1).toMatchObject({ delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
+    expect(open1).toMatchObject({ so_note: 'Call the guard house first', delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
   });
@@ -289,7 +293,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
   });
   /* The five band reads the desktop board fires on every reload, on a production-size
-     world, with every Postgres result counted (db/pooler-egress.ts). The ceiling is the
+     world, with every Postgres result counted (@houzs-it/egress-tracking). The ceiling is the
      whole point: BAND_BYTES is what the five reads together are allowed to pull. BAND_BODY
      is the sha256 of each band's answer as it stood before the cut, so a byte saved that
      changes one field of the board fails here instead of reaching the board. */
@@ -330,7 +334,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     const perTable = [...byTable.entries()].sort((a, b) => b[1] - a[1]).map(([t, b]) => `${t} ${Math.round(b / 1000)} kB`);
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
     const got = Object.fromEntries(Object.entries(bodies).map(([band, body]) =>
-      [band, createHash('sha256').update(JSON.stringify(instants(body))).digest('hex')]));
+      [band, createHash('sha256').update(JSON.stringify(instants(withoutSoNote(body)))).digest('hex')]));
     const fairRefs = Object.values(bodies).flatMap((body) => body.orders.filter((o) => o.row_type === 'project').map((o) => String(o.ref)));
     expect(fairRefs.length).toBeGreaterThan(0);
     expect(fairRefs.filter((ref) => ref.endsWith('0'))).toEqual([]);

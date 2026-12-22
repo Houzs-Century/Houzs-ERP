@@ -6,8 +6,10 @@
 //                                                  line may name (active leaves, sectioned as the
 //                                                  statement sections them, the purchase accounts
 //                                                  marked), the P&L layout tree the page lays the
-//                                                  rows on, and the company's suppliers (each with
-//                                                  the purchase accounts it billed lately)
+//                                                  rows on, the company's suppliers (each with
+//                                                  the purchase accounts it billed lately) and what
+//                                                  was bought from each, month by month, which the
+//                                                  purchase lines are shared out to them by
 //                                                  — and, since the owner's 2026-12-18 「我希望他是
 //                                                  自动算的」, each month's typed drivers, its switch,
 //                                                  and what the worked-out months are made from;
@@ -38,8 +40,9 @@
 //
 // scm.acc_forecast_pnl is a planning table, one row per month per company;
 // nothing here posts. The rules — one of amount / percent, a sales line an
-// amount, a purchase line split by supplier is their sum, the blocks' totals —
-// live in scm/shared/forecast-pnl.ts, vendored byte-identical to the page.
+// amount, a purchase line with a supplier typed is its suppliers' sum, the
+// blocks' totals — live in scm/shared/forecast-pnl.ts, vendored byte-identical
+// to the page.
 // Reading takes the statements' key, writing the vouchers' write key. Every
 // read and write carries the active company's predicate — the accounts, the
 // bindings, the grid, the suppliers and the ledger alike.
@@ -50,6 +53,7 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { defaultSectionFor } from '../lib/account-sections';
 import { paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
+import { wholeRead } from '../../acc/ledger-reads';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import { fairStandIns, loadFairSetup, loadSellsAtFairs } from '../lib/forecast-fairs';
@@ -63,9 +67,9 @@ import {
   type AutoInputs, type DriverGrid, type EffectiveForecast, type ForecastDrivers, type TimedSales,
 } from '../shared/forecast-auto';
 import {
-  FORECAST_MONTH_RE, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, sortedMonths, standInCodes, validateDepartments, validateGrid,
+  FORECAST_MONTH_RE, NO_PURCHASES, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, sortedMonths, standInCodes, validateDepartments, validateGrid,
   validateSuppliers,
-  type DepartmentGrid, type DepartmentLines, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines,
+  type DepartmentGrid, type DepartmentLines, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines, type SupplierPurchases,
 } from '../shared/forecast-pnl';
 import { withDepartments, type DepartmentShares } from '../shared/forecast-departments';
 
@@ -207,20 +211,31 @@ export function departmentSharesOf(p: ActualColumns, accounts: ForecastAccount[]
     read only when something is, and the forecast is not counted without it. */
 export type CountedForecast = {
   ok: true; accounts: ForecastAccount[]; stored: Extract<StoredForecast, { ok: true }>; auto: AutoRead;
-  grid: ForecastGrid; suppliers: SupplierGrid; timedSales: Record<string, TimedSales>;
+  grid: ForecastGrid; suppliers: SupplierGrid; purchases: SupplierPurchases; soFar: SupplierPurchases; timedSales: Record<string, TimedSales>;
 } | { ok: false; reason: string };
 
-export async function loadCountedForecast(env: Env | null, sb: Sb, companyId: number, today: string): Promise<CountedForecast> {
-  const read = await readForecast(env, sb, companyId, today);
+/** What a reader wants of the purchase lines' suppliers: each one's part, or the lines' totals alone, which a part moves only
+    while a supplier is typed (with none typed, nothing is read). `at`: the parts are by what was bought over the 3 whole
+    months before this day's month (`purchases`); `soFar`: what was bought in that month up to the day. */
+export type SuppliersAsked = { at: string; need: 'parts' | 'totals' };
+
+export async function loadCountedForecast(env: Env | null, sb: Sb, companyId: number, today: string, asked: SuppliersAsked): Promise<CountedForecast> {
+  const [read, early] = await Promise.all([readForecast(env, sb, companyId, today), asked.need === 'parts' ? loadBought(sb, companyId, asked.at) : null]);
   if (!read.ok) return read;
   const { accounts, stored, auto, company } = read;
+  const bought = early ?? (Object.keys(stored.suppliers).length > 0 ? await loadBought(sb, companyId, asked.at) : null);
+  if (bought && !bought.ok) return { ok: false, reason: `forecast by supplier: ${bought.reason}` };
+  const boughtOver = (months: string[]): SupplierPurchases => (bought ? supplierPurchases(bought.master, bought.bills, accounts, months) : NO_PURCHASES);
   let counted = company;
   if (Object.keys(stored.departments).length > 0) {
     const cols = await actualColumns(sb, companyId, today);
     if (!cols.ok) return { ok: false, reason: `forecast by department: ${cols.reason}` };
     counted = withDepartments(company, stored.grid, stored.departments, stored.suppliers, auto.ok ? auto.inputs : null, accounts, departmentSharesOf(cols.read, accounts, []));
   }
-  return { ok: true, accounts, stored, auto, grid: counted.grid, suppliers: stored.suppliers, timedSales: counted.timedSales };
+  return {
+    ok: true, accounts, stored, auto, grid: counted.grid, suppliers: stored.suppliers, timedSales: counted.timedSales,
+    purchases: boughtOver(averageWindow(asked.at).months), soFar: boughtOver([asked.at.slice(0, 7)]),
+  };
 }
 
 const driversRow = (d: ForecastDrivers | undefined): Record<string, number> =>
@@ -241,40 +256,40 @@ export function recentFrom(today: string): string {
 }
 
 export type SupplierBillLine = {
-  je_no: string; account_code: string; debit_sen: number | null; credit_sen: number | null;
+  je_no: string; entry_date: string; account_code: string; debit_sen: number | null; credit_sen: number | null;
   party_type: string | null; party_code: string | null;
   posted: boolean | null; reversed?: boolean | null; reversed_by_je?: string | null;
 };
 
-/** What each supplier billed each purchase account: the bills' ledger lines
-    (one journal per bill, its supplier on the AP line), debit less credit on
-    the purchase accounts, summed per supplier and account; a reversed bill and
-    its contra count nowhere (the books' own rule), and what nets to nothing or
-    less is not a purchase. supplier code → account code → sen. */
-export function netBilledBySupplier(rows: SupplierBillLine[], purchaseCodes: ReadonlySet<string>): Map<string, Map<string, number>> {
+const net = (byMonth: Record<string, number>): number => Object.values(byMonth).reduce((n, sen) => n + sen, 0);
+
+/** What each supplier billed each purchase account, month by month: the bills'
+    ledger lines (one journal per bill, its supplier on the AP line), debit less
+    credit on the purchase accounts; a reversed bill and its contra count nowhere
+    (the books' own rule), and what nets to nothing or less over them all is not
+    a purchase. supplier code → account code → 'YYYY-MM' → sen. */
+export function billedBySupplier(rows: SupplierBillLine[], purchaseCodes: ReadonlySet<string>): Map<string, Map<string, Record<string, number>>> {
   const counted = rows.filter((r) => countsInTheBooks(r));
   const supplierOf = new Map<string, string>();
   for (const r of counted) if (r.party_type === 'SUPPLIER' && r.party_code) supplierOf.set(r.je_no, r.party_code);
-  const net = new Map<string, Map<string, number>>();
+  const all = new Map<string, Map<string, Record<string, number>>>();
   for (const r of counted) {
     const supplier = supplierOf.get(r.je_no);
     if (!supplier || !purchaseCodes.has(r.account_code)) continue;
-    const by = net.get(supplier) ?? new Map<string, number>();
-    by.set(r.account_code, (by.get(r.account_code) ?? 0) + Number(r.debit_sen ?? 0) - Number(r.credit_sen ?? 0));
-    net.set(supplier, by);
+    const by = all.get(supplier) ?? new Map<string, Record<string, number>>();
+    const months = by.get(r.account_code) ?? {};
+    const month = String(r.entry_date).slice(0, 7);
+    months[month] = (months[month] ?? 0) + Number(r.debit_sen ?? 0) - Number(r.credit_sen ?? 0);
+    by.set(r.account_code, months);
+    all.set(supplier, by);
   }
-  const out = new Map<string, Map<string, number>>();
-  for (const [supplier, by] of net) {
-    const kept = new Map([...by].filter(([, sen]) => sen > 0));
-    if (kept.size > 0) out.set(supplier, kept);
-  }
-  return out;
+  return new Map([...all].flatMap(([supplier, by]) => {
+    const kept = [...by].filter(([, months]) => net(months) > 0);
+    return kept.length > 0 ? [[supplier, new Map(kept)] as const] : [];
+  }));
 }
 
-/** Which purchase accounts each supplier billed (netBilledBySupplier's accounts). supplier code → account codes. */
-export function billedAccountsBySupplier(rows: SupplierBillLine[], purchaseCodes: ReadonlySet<string>): Map<string, Set<string>> {
-  return new Map([...netBilledBySupplier(rows, purchaseCodes)].map(([supplier, by]) => [supplier, new Set(by.keys())]));
-}
+const purchaseCodes = (accounts: readonly ForecastAccount[]): Set<string> => new Set(accounts.filter(isPurchaseAccount).map((a) => a.code));
 
 export type SupplierMasterRow = { id: string; code: string; name: string | null; status: string | null; payment_terms: string | null };
 const failed = (e: unknown): string => String((e as { message?: string }).message ?? e);
@@ -288,28 +303,48 @@ export async function loadSupplierMaster(sb: Sb, companyId: number): Promise<{ o
 
 /** The active company's supplier bills dated from `from` (and up to `to`, when one is named), as ledger lines. */
 export async function loadSupplierBills(sb: Sb, companyId: number, from: string, to: string | null): Promise<{ ok: true; rows: SupplierBillLine[] } | { ok: false; reason: string }> {
-  const { data, error } = await paginateAll<SupplierBillLine>((f: number, t: number) => {
+  const { data, error } = await wholeRead(paginateAll<SupplierBillLine>((f: number, t: number) => {
     const q = sb.from('v_gl_entries')
-      .select('je_no, account_code, debit_sen, credit_sen, party_type, party_code, posted, reversed, reversed_by_je')
+      .select('je_no, entry_date, account_code, debit_sen, credit_sen, party_type, party_code, posted, reversed, reversed_by_je')
       .eq('company_id', companyId)
       .in('source_type', ['PI', 'API'])
       .gte('entry_date', from);
     return (to ? q.lte('entry_date', to) : q).order('line_id').range(f, t);
-  });
+  }));
   if (error) return { ok: false, reason: `supplier bills: ${failed(error)}` };
   return { ok: true, rows: (data ?? []) as SupplierBillLine[] };
 }
 
+/** What each purchase account was bought from each active supplier over `months` (owner 2026-12-21: 「要，自动填」: a purchase
+    line is shared out to its suppliers by it). */
+export function supplierPurchases(master: SupplierMasterRow[], bills: SupplierBillLine[], accounts: ForecastAccount[], months: string[]): SupplierPurchases {
+  const billed = billedBySupplier(bills.filter((r) => months.includes(String(r.entry_date).slice(0, 7))), purchaseCodes(accounts));
+  const lines: SupplierPurchases['lines'] = {};
+  for (const s of master) {
+    if (s.status !== 'ACTIVE') continue;
+    for (const [code, byMonth] of billed.get(String(s.code)) ?? []) (lines[code] ??= {})[String(s.id)] = byMonth;
+  }
+  return { months, lines };
+}
+
+type Bought = { ok: true; master: SupplierMasterRow[]; bills: SupplierBillLine[] };
+async function loadBought(sb: Sb, companyId: number, day: string): Promise<Bought | { ok: false; reason: string }> {
+  const [master, bills] = await Promise.all([loadSupplierMaster(sb, companyId), loadSupplierBills(sb, companyId, averageWindow(day).from, day)]);
+  if (!master.ok) return master;
+  if (!bills.ok) return bills;
+  return { ok: true, master: master.rows, bills: bills.rows };
+}
+
 /** The suppliers as the page offers them, by name: each with the purchase accounts it billed lately. */
 export function forecastSuppliersOf(master: SupplierMasterRow[], bills: SupplierBillLine[], accounts: ForecastAccount[]): ForecastSupplier[] {
-  const billed = billedAccountsBySupplier(bills, new Set(accounts.filter(isPurchaseAccount).map((a) => a.code)));
+  const billed = billedBySupplier(bills, purchaseCodes(accounts));
   return master
     .map((s) => ({
       id: String(s.id),
       code: String(s.code),
       name: String(s.name ?? s.code),
       active: s.status === 'ACTIVE',
-      recent: [...(billed.get(String(s.code)) ?? [])].sort(),
+      recent: [...(billed.get(String(s.code))?.keys() ?? [])].sort(),
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.code.localeCompare(b.code));
 }
@@ -342,6 +377,7 @@ export const forecastGetHandler = async (c: Ctx): Promise<Response> => {
     accounts: read.accounts,
     layout: { stored: laid.stored, blocks: laid.layout.blocks },
     supplierList: forecastSuppliersOf(master.rows, bills.rows, read.accounts),
+    purchases: supplierPurchases(master.rows, bills.rows, read.accounts, averageWindow(today).months),
     sellsAtFairs: fairs.sellsAtFairs,
   });
 };
@@ -430,10 +466,11 @@ export const forecastFiguresHandler = async (c: Ctx): Promise<Response> => {
   if (!FORECAST_MONTH_RE.test(from) || !FORECAST_MONTH_RE.test(to) || from > to) {
     return c.json({ error: 'bad_range', message: 'from and to must be YYYY-MM, from on or before to.' }, 400);
   }
-  const counted = await loadCountedForecast(c.env, c.get('supabase'), co.companyId, todayMyt());
+  const today = todayMyt();
+  const counted = await loadCountedForecast(c.env, c.get('supabase'), co.companyId, today, { at: today, need: 'parts' });
   if (!counted.ok) return c.json({ error: 'load_failed', reason: counted.reason }, 500);
   const months = sortedMonths(counted.grid).filter((m) => m >= from && m <= to);
-  return c.json({ from, to, months: months.map((m) => ({ month: m, ...monthFigures(counted.grid[m] ?? {}, counted.suppliers[m] ?? {}, counted.accounts) })) });
+  return c.json({ from, to, months: months.map((m) => ({ month: m, ...monthFigures(counted.grid[m] ?? {}, counted.suppliers[m] ?? {}, counted.accounts, counted.purchases) })) });
 };
 
 /** The most months the fairs are read for at once. */

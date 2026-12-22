@@ -21,7 +21,9 @@ import { resolveRoles, piLines, DEFAULT_ROLE_CODES } from '../../acc/rules';
 import { splitByItemGroup } from '../../acc/item-group-split';
 import { classifyJournal } from '../../acc/journal-class';
 import { isReversalPair } from '../../acc/reversal-pairs';
-import { balancesAsOf, type AccountBalanceRow, type LaterLine } from '../../acc/balances-as-of';
+import { balancesAsOf, type AccountBalanceRow } from '../../acc/balances-as-of';
+import { ledgerReadStatus, ledgerSums, wholeRead } from '../../acc/ledger-reads';
+import { addDays } from '../../acc/todo-tasks';
 import { resolveJournalRefs } from '../../acc/journal-refs';
 import { resolveJournalDocument } from '../../acc/journal-document';
 import { runControlCheck } from '../../acc/control-check';
@@ -76,7 +78,7 @@ import { performanceMonthsHandler, performanceReport, savePerformanceSettingsHan
 import { forecastActualDepartmentsHandler, forecastDepartmentsHandler, forecastFairsHandler, forecastFiguresHandler, forecastGetHandler, forecastPutHandler } from './accounting-forecast';
 import { forecastTypedGetHandler, forecastTypedPutHandler } from './accounting-forecast-performance';
 import { pnlViewsReport } from './accounting-pnl-views';
-import { dashboardForecastMonthHandler, dashboardHandler } from './accounting-dashboard';
+import { dashboardChartHandler, dashboardForecastMonthHandler, dashboardHandler } from './accounting-dashboard';
 import { financeTodoHandler, financeTodoCountHandler } from './accounting-todo';
 import {
   todoPeopleHandler, todoSettingsGetHandler, todoSettingsPutHandler, todoGroupAddHandler,
@@ -263,6 +265,7 @@ accounting.put('/forecast/performance', forecastTypedPutHandler);
 /* The Financial Dashboard (owner 2026-09-21): the statements per period, beside the forecast. */
 accounting.get('/dashboard', dashboardHandler);
 accounting.get('/dashboard/forecast-month', dashboardForecastMonthHandler);
+accounting.get('/dashboard/chart', dashboardChartHandler);
 /* Finance's To do (the owner's Claude Design redesign, 2026-11-02): the jobs
    the books raise, and their count for the sidebar badge (routes/accounting-todo.ts). */
 accounting.get('/todo', financeTodoHandler);
@@ -948,15 +951,15 @@ export const glStreamHandler = async (c: any) => {
      (mig 0290), so the rows that come back carry them for the screen's mark. */
   const showReversed = ['1', 'true'].includes(String(c.req.query('showReversed') ?? ''));
 
-  const { data, error } = await paginateAll((pFrom, pTo) => {
+  const { data, error } = await wholeRead(paginateAll((pFrom, pTo) => {
     let q = sb.from('v_gl_entries').select('*');
     q = scopeToCompany(q, c);
     if (accountCode) q = q.eq('account_code', accountCode);
     if (from)        q = q.gte('entry_date', from);
     if (to)          q = q.lte('entry_date', to);
     return q.order('line_id').range(pFrom, pTo);
-  });
-  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+  }));
+  if (error) return c.json({ error: 'load_failed', reason: error.message }, ledgerReadStatus(error.message));
   const rows = (data ?? []) as Array<{ reversed?: boolean | null; reversed_by_je?: string | null }>;
   return c.json({ glEntries: showReversed ? rows : rows.filter((r) => !isReversalPair(r)) });
 };
@@ -979,14 +982,11 @@ export const balancesHandler = async (c: Context<{ Bindings: Env; Variables: Var
     .range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   if (asOf === '') return c.json({ balances: data ?? [] });
-  const later = await paginateAll((from, to) => scopeToCompany(sb
-    .from('v_gl_entries')
-    .select('account_code, debit_sen, credit_sen, reversed, reversed_by_je'), c)
-    .gt('entry_date', asOf)
-    .order('line_id')
-    .range(from, to));
-  if (later.error) return c.json({ error: 'load_failed', reason: later.error.message }, 500);
-  return c.json({ balances: balancesAsOf((data ?? []) as AccountBalanceRow[], (later.data ?? []) as LaterLine[]), asOf });
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const later = await ledgerSums(sb, co.companyId, addDays(asOf, 1), null);
+  if (!later.ok) return c.json({ error: 'load_failed', reason: later.reason }, 500);
+  return c.json({ balances: balancesAsOf((data ?? []) as AccountBalanceRow[], later.sums), asOf });
 };
 accounting.get('/balances', balancesHandler);
 

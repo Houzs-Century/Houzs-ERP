@@ -75,7 +75,7 @@ import {
   type ChartBarSeries, type ChartMonth,
 } from './reports/ReportBarChart';
 import type { ChartWindow } from './reports/chartWindow';
-import type { DashboardPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import type { DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
 import st from './reports/Statement.module.css';
 import s from './ReceiptsPayments.module.css';
 
@@ -259,7 +259,7 @@ export const ReceiptsPaymentsTab = () => {
   const shown = linesVisible(lines, level, tree.open);
   const depth = lines.reduce((d, l) => Math.max(d, l.depth), 0);
   const loading = view === 'total' ? q.isLoading : monthReads.some((x) => x.isLoading) || (forecastOn && fq.isLoading);
-  const failed = view === 'total' ? (q.isError ? 1 : 0) : monthReads.filter((x) => x.isError).length + (forecastOn && fq.isError ? 1 : 0);
+  const failures = (view === 'total' ? [q] : [...monthReads, ...(forecastOn ? [fq] : [])]).flatMap((x) => (x.isError ? [x.error.message] : []));
   const head = view === 'total' ? report : byKey.total;
   const span = columnsSpan(monthly ? columns : shownColumns);
   const rowsWord = byParty ? 'by debtor / creditor' : "by the owner's accounts";
@@ -354,9 +354,9 @@ export const ReceiptsPaymentsTab = () => {
       {openingOpen && <OpeningBillsDialog onClose={() => setOpeningOpen(false)} canWrite={canArrange} />}
       {chartWin && <CashFlowChart win={chartWin} />}
       {!r.usable && <ReportMessage>Pick dates.</ReportMessage>}
-      {r.usable && failed > 0 && (
+      {r.usable && failures.length > 0 && (
         <ReportMessage tone="error">
-          {view === 'total' ? 'The report did not load — adjust the dates to retry.' : `${failed} column(s) did not load — adjust the dates to retry.`}
+          {view === 'total' ? 'The report did not load.' : `${failures.length} column(s) did not load.`} {failures[0]}
         </ReportMessage>
       )}
       {r.usable && loading && <StatementSkeleton label="Working the period out" />}
@@ -492,7 +492,7 @@ const CASH_SERIES: ChartBarSeries[] = [
 ];
 
 /** A month of the Cash flow chart — the builder's figures as they are. */
-export function cashChartMonth(p: DashboardPeriod): Omit<ChartMonth, 'month'> | null {
+export function cashChartMonth(p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null {
   const c = p.cashFlow;
   if (!c) return null;
   const deficit = c.netSen < 0;
@@ -507,7 +507,7 @@ export function cashChartMonth(p: DashboardPeriod): Omit<ChartMonth, 'month'> | 
 }
 
 function CashFlowChart({ win }: { win: ChartWindow }) {
-  const periods = useChartPeriods(win);
+  const periods = useChartPeriods(win, 'cash');
   return (
     <ReportBarChart
       title="Money in and out"

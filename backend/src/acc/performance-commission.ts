@@ -14,6 +14,7 @@
 
 import { paginateAll } from '../scm/lib/paginate-all';
 import { resolveRoles } from './rules';
+import { wholeRead } from './ledger-reads';
 import { countsInTheBooks } from './reversal-pairs';
 import { loadPrepaidLines, RELEASE_SOURCE } from './commission-bills';
 import type { Ym } from './commission-release-plan';
@@ -43,10 +44,10 @@ export async function loadCommissionFacts(sb: Db, companyId: number): Promise<{ 
   const prepaid = await loadPrepaidLines(sb, companyId, roles.COMMISSION_PREPAID);
   if (!prepaid.ok) return prepaid;
   const code = roles.COMMISSION_EXPENSE;
-  const { data, error } = await paginateAll<Row>((f, t) => sb.from('v_gl_entries')
+  const { data, error } = await wholeRead(paginateAll<Row>((f, t) => sb.from('v_gl_entries')
     .select('line_id, entry_date, source_type, debit_sen, credit_sen, posted, reversed, reversed_by_je')
     .eq('company_id', companyId).eq('account_code', code).in('source_type', [RELEASE_SOURCE, `${RELEASE_SOURCE}_REVERSAL`])
-    .order('line_id').range(f, t));
+    .order('line_id').range(f, t)));
   if (error) return { ok: false, reason: `commission release lines: ${String((error as { message?: string }).message ?? error)}` };
   const releases = (data ?? [])
     .filter((r) => countsInTheBooks(r as { posted?: boolean | null; reversed?: boolean | null; reversed_by_je?: string | null }))

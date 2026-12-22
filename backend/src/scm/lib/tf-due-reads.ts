@@ -1,4 +1,5 @@
 import type { getSupabaseService } from '../../db/supabase';
+import { wholeRead } from '../../acc/ledger-reads';
 import { withoutReversalPairs } from '../../acc/reversal-pairs';
 import { openTfDues, type OpenTfDue, type TfDue, type TfRepayment } from '../../acc/tf-due';
 import { isFacilityAccount } from '../../acc/trade-finance-forecast';
@@ -54,9 +55,9 @@ async function readDues(sb: TfDueClient, companyId: number, asOf: string): Promi
 }
 
 async function readRepayments(sb: TfDueClient, companyId: number, codes: string[], asOf: string): Promise<{ ok: true; repayments: TfRepayment[] } | { ok: false; reason: string }> {
-  const posted = await paginateAll<Row>((from, to) => withoutReversalPairs(scopeToCompanyId(
+  const posted = await wholeRead(paginateAll<Row>((from, to) => withoutReversalPairs(scopeToCompanyId(
     sb.from('v_gl_entries').select<string, Row>('line_id, je_no, entry_date, debit_sen'), companyId,
-  ).in('account_code', codes).eq('posted', true).gt('debit_sen', 0).lte('entry_date', asOf)).order('line_id').range(from, to));
+  ).in('account_code', codes).eq('posted', true).gt('debit_sen', 0).lte('entry_date', asOf)).order('line_id').range(from, to)));
   if (posted.error) return { ok: false, reason: `ledger: ${posted.error.message}` };
 
   const lines = await paginateAll<Row>((from, to) => scopeToCompanyId(

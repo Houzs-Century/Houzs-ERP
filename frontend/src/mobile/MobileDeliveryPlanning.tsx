@@ -14,6 +14,8 @@ import { idempotentInit, useIdempotencyKey } from "../lib/idempotency";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
+import { useNotReadyChoice } from "../vendor/scm/components/NotReadyChoiceDialog";
+import { convertBody, notReadyLinesOf, picksByDoc, type ConvertPickLine } from "../vendor/scm/lib/convert-not-ready";
 import {
   useDeliveryPlanningLines,
   type PlanningLineItem,
@@ -121,6 +123,7 @@ type BoardRow = {
   customer_delivered_date?: string | null;
   eta_arriving_port?: string | null;
   delivery_substatus?: string | null;
+  so_note?: string | null;
   do_date?: string | null;
   crew: Crew;
   delivery_orders?: DeliveryOrderRef[];
@@ -240,11 +243,14 @@ export function MobileDeliveryPlanning({
   onOpen,
   onPod,
   completedDoNumber,
+  showSoNote,
 }: {
   onBack: () => void;
   onOpen?: (docNo: string) => void;
   onPod?: (doNumber: string, companyCode?: string | null) => void;
   completedDoNumber: string | null;
+  /** The office entry shows the SO's own note; the driver entry never does (owner 2026-12-22). */
+  showSoNote: boolean;
 }) {
   const [day, setDay] = useState<Day>("today");
   const [openStop, setOpenStop] = useState<string | null>(null);
@@ -376,7 +382,7 @@ export function MobileDeliveryPlanning({
   const liveDo = useLiveDoStop(detailOrder && !detailJob ? (latestDo(detailOrder)?.do_number ?? null) : null).data?.deliveryOrder;
   if (detailOrder && detailJob) {
     return (
-      <MobileJobStop key={jobKey(detailJob)} jobRef={detailJob} seq={detailSeq} onBack={() => setOpenStop(null)}
+      <MobileJobStop key={jobKey(detailJob)} jobRef={detailJob} seq={detailSeq} showSoNote={showSoNote} onBack={() => setOpenStop(null)}
         onDone={() => setAdvanceAfter(detailOrder.so_doc_no)} />
     );
   }
@@ -386,6 +392,7 @@ export function MobileDeliveryPlanning({
         order={withLiveDo(detailOrder, liveDo)}
         seq={detailSeq}
         isToday={isToday}
+        showSoNote={showSoNote}
         onBack={() => setOpenStop(null)}
         onOpen={onOpen}
         onPod={onPod}
@@ -1178,6 +1185,7 @@ function StopDetail({
   order,
   seq,
   isToday,
+  showSoNote,
   onBack,
   onOpen,
   onPod,
@@ -1185,6 +1193,7 @@ function StopDetail({
   order: BoardRow;
   seq: number;
   isToday: boolean;
+  showSoNote: boolean;
   onBack: () => void;
   onOpen?: (docNo: string) => void;
   onPod?: (doNumber: string, companyCode?: string | null) => void;
@@ -1198,6 +1207,7 @@ function StopDetail({
   const canOperateDo = canOperateDeliveryOrders(user, can, pageAccess);
   const canDoSteps = canOperateDo || canDriverCompleteDelivery(user);
   const idemKey = useIdempotencyKey();
+  const notReadyChoice = useNotReadyChoice();
 
   const { started, arrived, done } = stopFlags(order);
   const st = trackState(order, isToday);
@@ -1232,23 +1242,24 @@ function StopDetail({
 
   const convert = useMutation({
     mutationFn: async () => {
-      const { lines } = await authedFetch<{
-        lines: Array<{ soItemId: string; docNo: string; remaining: number }>;
-      }>(
+      const { lines } = await authedFetch<{ lines: ConvertPickLine[] }>(
         `/delivery-orders-mfg/deliverable-so-lines?docNos=${encodeURIComponent(
           order.so_doc_no,
         )}`,
       );
-      const picks = (lines ?? [])
-        .filter((l) => l.soItemId && l.remaining > 0)
-        .map((l) => ({ soItemId: l.soItemId, qty: l.remaining }));
+      const all = lines ?? [];
+      const notReady = notReadyLinesOf(all);
+      const choice = notReady.length > 0 ? await notReadyChoice.ask(notReady) : null;
+      if (notReady.length > 0 && choice == null) throw new Error("cancelled");
+      const picks = picksByDoc(all, choice ?? "all").get(order.so_doc_no) ?? [];
       if (picks.length === 0) {
-        throw new Error("already_delivered");
+        throw new Error(notReady.length > 0 ? "none_ready" : "already_delivered");
       }
-      return authedFetch<{ id: string; doNumber: string }>(
+      const res = await authedFetch<{ id: string; doNumber: string }>(
         `/delivery-orders-mfg/from-sos`,
-        idempotentInit(idemKey, { method: "POST", body: JSON.stringify({ picks }) }),
+        idempotentInit(idemKey, { method: "POST", body: convertBody(picks, choice) }),
       );
+      return { ...res, leftNotReady: choice === "ready_only" ? notReady : [] };
     },
     onSuccess: async () => {
       await invalidate();
@@ -1314,11 +1325,17 @@ function StopDetail({
     });
     if (!go) return;
     try {
-      await convert.mutateAsync();
-      await notify({ title: "Delivery order created", body: "You can now start and complete this stop." });
+      const res = await convert.mutateAsync();
+      const left = res.leftNotReady.length > 0
+        ? ` Left on the order for later (not ready): ${res.leftNotReady.map((l) => l.itemCode).join(", ")}.`
+        : "";
+      await notify({ title: "Delivery order created", body: `You can now start and complete this stop.${left}` });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Something went wrong.";
-      if (msg === "already_delivered") {
+      if (msg === "cancelled") return;
+      if (msg === "none_ready") {
+        await notify({ title: "Nothing ready to deliver", body: "No line on this order has stock set aside yet, so no delivery order was made." });
+      } else if (msg === "already_delivered") {
         await notify({ title: "Nothing to deliver", body: "Every line on this order is already delivered." });
       } else {
         await notify({ title: "Couldn't create the delivery order", body: msg });
@@ -1388,6 +1405,7 @@ function StopDetail({
         background: "var(--app-bg)",
       }}
     >
+      {notReadyChoice.dialog}
       <header className="hdr">
         <div className="hdr-row">
           <button className="back" onClick={onBack}>
@@ -1795,6 +1813,7 @@ function StopDetail({
           {order.delivery_message_status
             ? pdRow("Delivery status", order.delivery_message_status, false)
             : null}
+          {showSoNote ? pdRow("SO Note", <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{order.so_note || EM}</span>, false) : null}
           {pdRow(
             "Branding",
             (order.branding && order.branding.trim()) || EM,

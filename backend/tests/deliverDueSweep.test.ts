@@ -11,7 +11,7 @@ const TODAY = '2026-12-21';
 const ALL = { stopAt: Infinity, orders: Infinity };
 const acct = (code: string, name: string, type: string, over: Row = {}): Row => ({ company_id: CO, account_code: code, account_name: name, account_type: type, parent_code: null, is_active: true, special_type: null, ...over });
 
-type Order = { n: number; day: string; state?: string; driver?: 'do' | 'crew' | 'none'; orderSen?: number };
+type Order = { n: number; day: string; opened?: string; state?: string; driver?: 'do' | 'crew' | 'none'; orderSen?: number };
 const no = (n: number) => `2990-SO-2611-00${n}`;
 
 function world(orders: Order[], missing: Record<string, string[]> = {}) {
@@ -28,7 +28,7 @@ function world(orders: Order[], missing: Record<string, string[]> = {}) {
     })),
     delivery_orders: orders.map((o) => ({
       id: `do-${o.n}`, company_id: CO, so_doc_no: no(o.n), do_number: `2990-DO-2611-00${o.n}`, status: 'LOADED', debtor_code: null, debtor_name: `Customer ${o.n}`,
-      do_date: o.day, customer_delivery_date: o.day, delivered_at: null, customer_delivered_date: null, driver_id: (o.driver ?? 'do') === 'do' ? 'drv-1' : null,
+      do_date: o.opened ?? o.day, customer_delivery_date: o.day, delivered_at: null, customer_delivered_date: null, driver_id: (o.driver ?? 'do') === 'do' ? 'drv-1' : null,
       migrated_no_stock: false, currency: 'MYR', local_total_sen: 200_000,
     })),
     delivery_order_crew: orders.filter((o) => o.driver === 'crew').map((o) => ({ do_id: `do-${o.n}`, company_id: CO, driver_1_id: null, driver_2_id: null, driver_1_name: 'Ali', driver_2_name: null })),
@@ -64,7 +64,7 @@ describe('the daily delivered sweep', () => {
     expect(await deliverDueShippedOrders(sb, TODAY, null, ALL)).toEqual({ scanned: 2, delivered: 2, skipped: 0 });
     expect(new Set(Object.values(statuses(sb)))).toEqual(new Set(['DELIVERED']));
     expect(invoices(sb)).toEqual([[no(2), '2026-12-10', 'SENT', SCM_SYSTEM_STAFF_ID]]);
-    expect(await deliveredUninvoiced(sb, CO)).toMatchObject({ ok: true, orders: [{ docNo: no(1), priceDiffers: true }] });
+    expect(await deliveredUninvoiced(sb, CO)).toMatchObject({ ok: true, orders: [{ docNo: no(1), leftToPerson: 'delivery_price_differs_from_order' }] });
   });
 
   test('leaves today\'s delivery, one with no driver, and East Malaysia', async () => {
@@ -72,6 +72,18 @@ describe('the daily delivered sweep', () => {
     expect(await deliverDueShippedOrders(sb, TODAY, null, ALL)).toEqual({ scanned: 2, delivered: 0, skipped: 2 });
     expect(new Set(Object.values(statuses(sb)))).toEqual(new Set(['SHIPPED']));
     expect(invoices(sb)).toEqual([]);
+  });
+
+  test('a delivery order opened early waits for the day the delivery is planned for, and the last one planned decides', async () => {
+    const sb = world([
+      { n: 1, opened: '2026-12-20', day: TODAY }, { n: 2, opened: '2026-12-18', day: '2026-12-20' },
+      { n: 3, opened: '2026-12-18', day: '2026-12-28' }, { n: 4, opened: '2026-12-18', day: '2026-12-24' },
+    ]);
+    const dos = sb.tables.delivery_orders as Row[];
+    dos.push({ ...dos[3], id: 'do-4b', do_date: '2026-12-20', customer_delivery_date: '2026-12-20' });
+    expect(await deliverDueShippedOrders(sb, TODAY, null, ALL)).toEqual({ scanned: 4, delivered: 1, skipped: 3 });
+    expect(statuses(sb)).toEqual({ [no(1)]: 'SHIPPED', [no(2)]: 'DELIVERED', [no(3)]: 'SHIPPED', [no(4)]: 'SHIPPED' });
+    expect(invoices(sb)).toEqual([[no(2), '2026-12-20', 'SENT', SCM_SYSTEM_STAFF_ID]]);
   });
 
   test('starts no new order once its time is up, nor past the number it may take: the oldest go first, the rest tomorrow', async () => {

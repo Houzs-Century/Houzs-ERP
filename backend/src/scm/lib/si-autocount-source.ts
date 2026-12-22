@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { enqueueConvert, recordConvertSkipped, recordParentlessCreate } from './autocount-outbox';
 import { scopeToCompanyId } from './companyScope';
+import { isToFollow } from './gifts-to-follow';
 
 type Sb = SupabaseClient;
 
@@ -12,7 +13,7 @@ export type SiAcSourceOutcome =
   | 'mixed-source-lines'
   | 'parentless';
 
-interface SiLineRow { id: string; item_code: string | null; do_item_id: string | null }
+interface SiLineRow { id: string; item_code: string | null; do_item_id: string | null; to_follow: boolean | null }
 
 /**
  * Decide, and WRITE, what AutoCount is told about a freshly created Sales
@@ -49,7 +50,7 @@ export async function recordSiAutoCountSource(
 
   const { data: lineData, error: lineErr } = await scopeToCompanyId(
     sb.from('sales_invoice_items')
-      .select('id, item_code, do_item_id')
+      .select('id, item_code, do_item_id, to_follow')
       .eq('sales_invoice_id', opts.invoiceId),
     companyId,
   );
@@ -57,7 +58,7 @@ export async function recordSiAutoCountSource(
     await skip(`compose failed, nothing sent: could not read this invoice's lines to resolve its source Delivery Order (${lineErr.message})`);
     return 'unreadable';
   }
-  const lines = (lineData ?? []) as SiLineRow[];
+  const lines = ((lineData ?? []) as SiLineRow[]).filter((l) => !isToFollow(l));
   const linkedIds = [...new Set(
     lines.map((l) => l.do_item_id).filter((v): v is string => typeof v === 'string' && v.length > 0),
   )];

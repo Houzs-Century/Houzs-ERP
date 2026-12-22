@@ -80,7 +80,7 @@ describe('an invoice the flow raised and a person cancelled', () => {
 
     at('2026-12-17T02:00:00Z');
     expect(await sweepDeliveryInvoices(h.sb, '2026-12-17')).toEqual({ companies: 1, orders: 1, invoiced: [], failed: 0 });
-    expect(await invoiceDeliveredOrders(h.sb, CO, 'u-fin')).toEqual({ ok: true, invoiced: [], skipped: [{ docNo: SO, why: 'invoice_cancelled' }] });
+    expect(await invoiceDeliveredOrders(h.sb, CO, 'u-fin', { stopAt: Infinity, orders: Infinity })).toEqual({ ok: true, invoiced: [], skipped: [{ docNo: SO, why: 'invoice_cancelled' }], left: 0 });
     expect(h.invoices()).toEqual(['CANCELLED 2026-12-16']);
     expect(await h.notYetBilled()).toEqual([['TEST-DO-2612-001', 200_000, true]]);
 

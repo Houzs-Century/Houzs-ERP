@@ -22,7 +22,7 @@ function fakeSb(rows: Record<string, unknown>, failing: string | null = null) {
       queries.push(q);
       const b: Record<string, unknown> = {};
       const keep = (name: string) => (...args: unknown[]) => { if (['eq', 'neq', 'in', 'gte'].includes(name)) q.filters.push([name, String(args[0]), args[1]]); return b; };
-      for (const m of ['select', 'eq', 'neq', 'in', 'gte', 'order', 'limit']) b[m] = keep(m);
+      for (const m of ['select', 'eq', 'neq', 'in', 'gte', 'order', 'limit', 'range']) b[m] = keep(m);
       const answer = () => (table === failing ? { data: null, error: { message: 'timeout' } } : { data: rows[table] ?? null, error: null });
       b.maybeSingle = async () => { const a = answer(); return { ...a, data: Array.isArray(a.data) ? a.data[0] ?? null : a.data }; };
       b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(answer()).then(res, rej);
@@ -35,8 +35,8 @@ const ON = { ok: true, settings: { enabled: true, fromDate: '2026-12-15' } };
 const order = (over: Record<string, unknown> = {}) => ({
   mfg_sales_orders: { doc_no: '2990-SO-2612-001' },
   mfg_sales_order_items: [
-    { id: 'so-a', qty: 1, total_sen: 100000, cancelled: false },
-    { id: 'so-gift', qty: 1, total_sen: 0, cancelled: false },
+    { id: 'so-a', item_group: 'sofa', qty: 1, total_sen: 100000, cancelled: false },
+    { id: 'so-gift', item_group: 'accessory', qty: 1, total_sen: 0, cancelled: false },
   ],
   delivery_orders: [
     { id: 'do-1', status: 'DELIVERED', delivered_at: '2026-12-18T03:00:00Z', customer_delivered_date: '2026-12-18', pod_r2_key: 'p/1.jpg', pod_photo_keys: ['p/1.jpg'] },
@@ -45,10 +45,11 @@ const order = (over: Record<string, unknown> = {}) => ({
   delivery_return_items: [],
   delivery_issues: [],
   sales_invoices: [],
+  sales_invoice_items: [],
   ...over,
 });
 const remaining = (lines: Array<{ doItemId: string; deliveryOrderId: string; remaining: number; cancelledInvoiceIds?: string[] }>) =>
-  ({ ok: true, lines: new Map(lines.map((l) => [l.doItemId, { cancelledInvoiceIds: [], ...l }])) });
+  ({ ok: true, lines: new Map(lines.map((l) => [l.doItemId, { cancelledInvoiceIds: [], invoiced: 0, ...l }])) });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -77,12 +78,12 @@ describe('runDeliveryInvoiceForOrder', () => {
     expect(sb.queries).toHaveLength(0);
   });
 
-  it('invoices the order when its last priced line is delivered with a photo; the RM 0 gift does not hold it', async () => {
+  it('invoices the order when its last priced line is delivered with a photo; the RM 0 gift does not hold it and is on the invoice as to follow', async () => {
     const sb = fakeSb(order());
     const r = await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null });
-    expect(r).toEqual({ ok: true, status: 'invoiced', invoiceNumber: '2990-SI-2612-010', invoiceDate: '2026-12-18', doIds: ['do-1'], lines: 1, revenue: 'posted' });
+    expect(r).toEqual({ ok: true, status: 'invoiced', invoiceNumber: '2990-SI-2612-010', invoiceDate: '2026-12-18', doIds: ['do-1'], lines: 2, revenue: 'posted' });
     expect(createSalesInvoiceFromDoLines).toHaveBeenCalledWith(sb, expect.objectContaining({
-      companyId: 2, picks: [{ doItemId: 'di-a', qty: 1 }], asDraft: false, createdBy: SCM_SYSTEM_STAFF_ID, invoiceDate: '2026-12-18',
+      companyId: 2, picks: [{ doItemId: 'di-a', qty: 1 }], toFollow: [{ soItemId: 'so-gift', qty: 1 }], asDraft: false, createdBy: SCM_SYSTEM_STAFF_ID, invoiceDate: '2026-12-18',
     }));
     for (const q of sb.queries) expect(q.filters).toContainEqual(['eq', 'company_id', 2]);
     expect(sb.queries.map((q) => q.table)).not.toContain('entity_audit_log');
@@ -134,6 +135,35 @@ describe('runDeliveryInvoiceForOrder', () => {
     doLineRemaining.mockResolvedValue(remaining([{ doItemId: 'di-g', deliveryOrderId: 'do-2', remaining: 1 }]));
     expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: true, status: 'free_only' });
     expect(createSalesInvoiceFromDoLines).not.toHaveBeenCalled();
+  });
+
+  it('lists as to follow only what no invoice carries: not a gift delivered with the goods, nor one an earlier invoice lists', async () => {
+    const withGift = fakeSb(order({
+      delivery_order_items: [
+        { id: 'di-a', delivery_order_id: 'do-1', so_item_id: 'so-a', qty: 1 },
+        { id: 'di-g', delivery_order_id: 'do-1', so_item_id: 'so-gift', qty: 1 },
+      ],
+    }));
+    doLineRemaining.mockResolvedValue(remaining([
+      { doItemId: 'di-a', deliveryOrderId: 'do-1', remaining: 1 }, { doItemId: 'di-g', deliveryOrderId: 'do-1', remaining: 1 },
+    ]));
+    expect(await runDeliveryInvoiceForOrder(withGift, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toMatchObject({ status: 'invoiced', lines: 2 });
+    expect(createSalesInvoiceFromDoLines).toHaveBeenLastCalledWith(withGift, expect.objectContaining({ toFollow: [] }));
+
+    const listedBefore = fakeSb(order({
+      sales_invoices: [{ id: 'si-1', status: 'SENT' }],
+      sales_invoice_items: [{ so_item_id: 'so-gift', sales_invoice_id: 'si-1', qty: 1 }],
+    }));
+    doLineRemaining.mockResolvedValue(remaining([{ doItemId: 'di-a', deliveryOrderId: 'do-1', remaining: 1 }]));
+    expect(await runDeliveryInvoiceForOrder(listedBefore, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toMatchObject({ status: 'invoiced', lines: 1 });
+    expect(createSalesInvoiceFromDoLines).toHaveBeenLastCalledWith(listedBefore, expect.objectContaining({ toFollow: [] }));
+  });
+
+  it('waits for a free mattress, which is no small gift (owner 2026-12-21)', async () => {
+    const sb = fakeSb(order({ mfg_sales_order_items: [
+      { id: 'so-a', item_group: 'sofa', qty: 1, total_sen: 100000, cancelled: false }, { id: 'so-m', item_group: 'mattress', qty: 1, total_sen: 0, cancelled: false },
+    ] }));
+    expect(await runDeliveryInvoiceForOrder(sb, { docNo: '2990-SO-2612-001', companyId: 2, actorId: null })).toEqual({ ok: true, status: 'not_all_delivered' });
   });
 
   it('says why when the invoice is refused', async () => {

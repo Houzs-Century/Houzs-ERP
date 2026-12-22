@@ -82,6 +82,7 @@ import { canOperateDeliveryOrders, canRevertDelivery } from "../../auth/salesAcc
 import { DO_SHIPPED_STATES, doHasArrived } from '../../vendor/shared/do-shipped-states';
 import { HoldChip, type HoldFields } from "../../vendor/scm/components/HoldChip";
 import { customerRefOf } from '../../../../shared/src/lib/customer-ref';
+import { doHeaderRemarks, doLineScreenText } from '../../../../shared/src/lib/do-line-facts';
 
 import { DocumentHistoryDrawer } from "./DocumentHistoryDrawer";
 import { isFocLine } from '../../vendor/scm/lib/foc-line';
@@ -181,6 +182,10 @@ type DoItem = {
      return) behind them. */
   source_pos?: string[];
   source_chains?: SourceChain[];
+  source_adj?: boolean;
+  so_remark?: string | null;
+  so_po_numbers?: string[];
+  notes?: string | null;
   warehouse_id?: string | null;
   /* Mig 0230 — the incoming PO batch this line committed to at DO creation
      (ship-before-arrival). The hard-from-DO anchor (Decision, docs/modules/
@@ -660,7 +665,7 @@ export function DeliveryOrderDetailV2() {
   const badgeTone = eff ? EFFECTIVE_TONE[eff].tone : "neutral";
 
   const foldedNote = useMemo(
-    () => deliveryOrder?.note || deliveryOrder?.notes || null,
+    () => doHeaderRemarks({ note: deliveryOrder?.note, notes: deliveryOrder?.notes }).join("\n") || null,
     [deliveryOrder?.note, deliveryOrder?.notes]
   );
 
@@ -828,6 +833,11 @@ export function DeliveryOrderDetailV2() {
                 <span className="truncate text-ink-secondary">
                   {secondary}
                 </span>
+              </div>
+            )}
+            {doLineScreenText(l) && (
+              <div className="mt-1 whitespace-pre-wrap break-words text-[11px] text-ink-secondary">
+                {doLineScreenText(l)}
               </div>
             )}
             {l.ac_substituted && (
