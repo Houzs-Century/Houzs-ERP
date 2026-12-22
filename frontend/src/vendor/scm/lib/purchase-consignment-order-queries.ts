@@ -147,6 +147,8 @@ export function useCancelPurchaseConsignmentOrder() {
     onSuccess: (_, {id}) => {
       qc.invalidateQueries({ queryKey: ['pc-order'] });
       qc.invalidateQueries({ queryKey: ['pc-order-detail', id] });
+      qc.invalidateQueries({ queryKey: ['product-requests'] });
+      qc.invalidateQueries({ queryKey: ['product-request'] });
     },
   });
 }
