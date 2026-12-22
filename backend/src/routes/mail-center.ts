@@ -20,7 +20,7 @@ import {
   threadingHeaders,
   threadMessageIds,
 } from "../lib/mail-threading";
-import { deliveryStatus } from "../lib/mail-delivery";
+import { deliveryStatus, failureReason } from "../lib/mail-delivery";
 import { MY_READ_JOIN, MY_UNREAD_SQL, isThreadUnreadFor, setThreadRead, threadReaders } from "../lib/mail-reads";
 import { maskLoginLinks } from "./lib/mail-outbox-mask";
 import { acksForMessages, myOwedOnThread, requestAcks, staffRecipients } from "../lib/mail-acks";
@@ -448,6 +448,7 @@ type MessageRow = {
   sent_by_name: string | null;
   created_at: string | null;
   outbox_status?: string | null;
+  outbox_error?: string | null;
   delivery_status?: string | null;
   skipped_attachments?: string | null;
 };
@@ -482,6 +483,7 @@ function rowToMessage(r: MessageRow) {
     sentByName: r.sent_by_name ?? undefined,
     createdAt: r.created_at ?? "",
     deliveryStatus: deliveryStatus(r.outbox_status ?? null, r.delivery_status ?? null),
+    deliveryReason: failureReason(r.outbox_status ?? null, r.outbox_error ?? null),
     skippedAttachments: parseSkippedAttachments(r.skipped_attachments),
   };
 }
@@ -858,7 +860,7 @@ app.get("/threads/:id", async (c) => {
   const msgs = await c.env.DB.prepare(
     `SELECT m.id, m.thread_id, m.direction, m.message_id, m.in_reply_to, m.from_address, m.from_name, m.to_addresses, m.cc_addresses,
             m.subject, m.text_body, m.html_body, m.sent_at, m.received_at, m.sent_by_user_id, m.sent_by_name, m.created_at, m.delivery_status, m.skipped_attachments,
-            o.status AS outbox_status FROM email_messages m
+            o.status AS outbox_status, o.last_error AS outbox_error FROM email_messages m
        LEFT JOIN email_outbox o ON o.id = m.outbox_id
       WHERE m.thread_id = ?${activeCompanySql(c, "m.company_id")} ORDER BY m.created_at ASC`,
   )
