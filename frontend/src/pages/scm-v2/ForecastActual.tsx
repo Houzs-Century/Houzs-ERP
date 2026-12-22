@@ -69,11 +69,12 @@ import { useForecastDepartment, type ForecastTools, type useUnread } from './For
 import {
   actualByDepartment, companyAlone, fmtBp, lineBoxes, lineTitle, supplierHow, supplierTitle, windowName, workedOut, type ActualLine,
 } from './forecastActualView';
-import { DIFFERENCE_TITLE, actualKey, columnOf, compareColumns } from './forecastCompare';
+import { COMPARE_LEGEND, DIFFERENCE_TITLE, actualKey, columnOf, compareColumns } from './forecastCompare';
 import { draftToSave, onGrid, typedIn, withAuto, withCellUnder, withDriver, withLineTyped, withMonthAdded, withoutMonth, type ForecastDraft } from './forecastDraft';
 import { ALL_DEPARTMENTS, ASK_A_NUMBER, departmentChoices, departmentHint, pctOfSales, viewOf, type BoxKind, type MonthView } from './forecastPerformanceView';
 import type { ForecastBlock } from './forecastRows';
 import { TOTAL, forecastColumns, forecastTableRows, groupsOver, lineCells, monthsWithin } from './forecastTable';
+import { ColumnLegend } from './reports/ColumnLegend';
 import { fmtPctBeside, type GridRow, type GridValue } from './reports/FinanceGrid';
 import { ReportMessage, ReportSwitch } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
@@ -636,6 +637,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
           {read.auto && !read.auto.ok && <p className={f.empty}>The months could not be worked out ({read.auto.reason}). Only what is typed shows.</p>}
           {compared && beside.problem && <p className={f.empty}>{beside.problem}</p>}
           {compared && !beside.problem && beside.waiting && <p className={f.empty}>Reading Actual for the months beside the forecast…</p>}
+          {compared && <ColumnLegend items={COMPARE_LEGEND} />}
         </>
       )}
       instead={months.length === 0

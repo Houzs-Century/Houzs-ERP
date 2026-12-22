@@ -193,25 +193,31 @@ export function statementColumnsTable(
   });
   const width = (c: { pct: boolean }): number => (c.pct ? 2 : 1);
   const starts = columns.map((_, i) => columns.slice(0, i).reduce((n, c) => n + width(c), 0));
-  const spansOf = (l: MonthlyLine): SheetRow['spans'] => {
-    const out: Partial<Record<number, number>> = {};
-    columns.forEach((c, i) => {
-      const n = l.spans?.[c.key] ?? 1;
-      if (n > 1) out[starts[i]!] = columns.slice(i, i + n).reduce((w, x) => w + width(x), 0);
-    });
-    return Object.keys(out).length > 0 ? out : undefined;
-  };
+  /* Owner 2026-12-22 (the Settlement / Deposit view's %): a figure across columns whose last has a % beside keeps
+     its % in the run's last cell, the amount merged over the rest — the screen prints the two side by side. */
+  const runsOf = (l: MonthlyLine): Array<{ at: number; cells: number; pctLast: boolean }> => columns.flatMap((c, i) => {
+    const n = l.spans?.[c.key] ?? 1;
+    if (n < 2) return [];
+    const run = columns.slice(i, i + n);
+    return [{ at: starts[i]!, cells: run.reduce((w, x) => w + width(x), 0), pctLast: c.pct && Boolean(run.at(-1)?.pct) }];
+  });
   const rows = shown.map((l): SheetRow => {
-    const spans = l.kind === 'block' ? undefined : spansOf(l);
+    const runs = l.kind === 'block' ? [] : runsOf(l);
+    const cells = l.kind === 'block' ? [] : columns.flatMap((c): SheetValue[] => {
+      const cell = l.cells[c.key];
+      /* Blank, as the screen leaves a cell with nothing (owner 2026-11-27). */
+      if (!cell) return c.pct ? ['', ''] : [''];
+      return c.pct ? [cell.amountSen, cell.pct] : [cell.amountSen];
+    });
+    for (const r of runs.filter((x) => x.pctLast)) {
+      cells[r.at + r.cells - 1] = cells[r.at + 1] ?? '';
+      cells[r.at + 1] = '';
+    }
+    const spans = Object.fromEntries(runs.map((r) => [r.at, r.pctLast ? r.cells - 1 : r.cells]));
     return {
       kind: l.kind, depth: l.depth, label: l.label, ...(l.totalLabel ? { totalLabel: l.totalLabel } : {}),
-      cells: l.kind === 'block' ? [] : columns.flatMap((c): SheetValue[] => {
-        const cell = l.cells[c.key];
-        /* Blank, as the screen leaves a cell with nothing (owner 2026-11-27). */
-        if (!cell) return c.pct ? ['', ''] : [''];
-        return c.pct ? [cell.amountSen, cell.pct] : [cell.amountSen];
-      }),
-      ...(spans ? { spans } : {}),
+      cells,
+      ...(runs.length > 0 ? { spans } : {}),
     };
   });
   return { columns: cols, rows };

@@ -9,10 +9,14 @@
 // sd: a group's parts in the layout, a customer's payment by its own kind); a line it
 // did not split prints one figure across its month's two columns, as his workbook
 // merges them. A running subtotal that splits gets its two figures added up on a quiet
-// line under it (his "Net operation surplus"). Nothing is computed here but placement.
+// line under it (his "Net operation surplus"). Each figure carries its % of its month's
+// side as By month reckons it (owner 2026-12-22 「cash flow 好像没有百分比」), so a line's
+// Settlement % and Deposit % add up to its By month %; a forecast column keeps its colour.
 // ----------------------------------------------------------------------------
 
-import type { RpDocTotals } from '../../../vendor/scm/lib/rp-report-queries';
+import type { LaidNode } from '../../../vendor/scm/lib/report-layout';
+import { pctOfBase } from '../../../vendor/scm/lib/report-monthly';
+import type { RpDocTotals, RpReport } from '../../../vendor/scm/lib/rp-report-queries';
 import type { StatementColumn, StatementLine } from './statementColumns';
 
 export type SplitPart = 'S' | 'D';
@@ -26,16 +30,49 @@ export const splitKey = (month: string, part: SplitPart): string => `${month}:${
 
 /** Total as it is; each month as Settlement then Deposit under the month's name (the
     month's own small line — "to 09/11/2026 *" on the month still running — on the heading),
-    Settlement marked petrol and Deposit gold (owner 2026-11-10: 做好看一点). */
+    Settlement marked petrol and Deposit gold (owner 2026-11-10: 做好看一点), each with its %
+    and a forecast's two in the forecast's colour. */
 export function splitColumns(months: StatementColumn[]): StatementColumn[] {
   return months.flatMap((c): StatementColumn[] => {
     if (c.kind !== 'period') return [c];
     const group = { key: c.key, label: c.group ? `${c.group.label} · ${c.label}` : c.label, ...(c.sub ? { sub: c.sub } : {}) };
     return (['S', 'D'] as const).map((part) => ({
-      key: splitKey(c.key, part), label: part === 'S' ? SETTLEMENT_LABEL : DEPOSIT_LABEL, kind: 'period', from: c.from, to: c.to, pct: false, group,
-      mark: part === 'S' ? 'petrol' : 'gold', ...(c.group ? { printTogether: c.group.key } : {}),
+      key: splitKey(c.key, part), label: part === 'S' ? SETTLEMENT_LABEL : DEPOSIT_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group,
+      mark: part === 'S' ? 'petrol' : 'gold', ...(c.tint ? { tint: c.tint } : {}), ...(c.group ? { printTogether: c.group.key } : {}),
     }));
   });
+}
+
+/** What each month's figures are a % of, as the server lays the Cash Flow out (report-layout): a receipt
+    of the month's first In category (Total Cash In), a payment of the month's payments; and the side each
+    line stands on — a top category, its total line and everything under it. A running subtotal stands on
+    neither and has no %, as By month. */
+export type SplitPctBase = {
+  sideOf: ReadonlyMap<string, 'in' | 'out'>;
+  bases: Readonly<Record<string, { in: number | null; out: number | null }>>;
+};
+
+export function splitPctBase(byKey: Partial<Record<string, RpReport>>): SplitPctBase {
+  const sideOf = new Map<string, 'in' | 'out'>();
+  const put = (n: LaidNode, side: 'in' | 'out'): void => {
+    sideOf.set(n.id, side);
+    for (const k of n.children) put(k, side);
+  };
+  const bases: Record<string, { in: number | null; out: number | null }> = {};
+  for (const [key, r] of Object.entries(byKey)) {
+    if (!r) continue;
+    let inBase: number | null | undefined;
+    let outSen = 0;
+    for (const n of r.layout.tree) {
+      if (n.kind === 'subtotal' || (n.flow !== 'in' && n.flow !== 'out')) continue;
+      put(n, n.flow);
+      sideOf.set(`tot:${n.id}`, n.flow);
+      if (n.flow === 'out') outSen += n.amountSen;
+      else if (inBase === undefined) inBase = n.amountSen || null;
+    }
+    bases[key] = { in: inBase ?? null, out: outSen || null };
+  }
+  return { sideOf, bases };
 }
 
 export const DOC_TOTALS_ID = 'ref:docs';
@@ -63,13 +100,18 @@ export function docTotalsLine(months: StatementColumn[], byMonth: Partial<Record
 
 /** The By month lines (merged by id, a month's cell carrying the server's split) laid on
     the split columns: Total whole; a month the server split fills both of its columns (a
-    nil share no figure); a month it left whole prints one figure across both; a month
-    without the line has one empty cell across — or an empty cell in each column when the
-    line splits in another month. The table leaves a month's empty cells blank (owner
-    2026-11-10: the dashes made it busy); Total keeps its dash. */
-export function splitLines(merged: StatementLine[], months: StatementColumn[]): StatementLine[] {
+    nil share no figure), each part with its % of the month's side; a month it left whole
+    prints one figure across both, with its By month %; a month without the line has one
+    empty cell across — or an empty cell in each column when the line splits in another
+    month. The table leaves a month's empty cells blank (owner 2026-11-10: the dashes made
+    it busy); Total keeps its dash. */
+export function splitLines(merged: StatementLine[], months: StatementColumn[], pct: SplitPctBase | null): StatementLine[] {
   const periods = months.filter((c) => c.kind === 'period');
   const wholes = months.filter((c) => c.kind !== 'period');
+  const partPct = (id: string, month: string, sen: number): number | null => {
+    const side = pct?.sideOf.get(id);
+    return side ? pctOfBase(sen, pct?.bases[month]?.[side] ?? null) : null;
+  };
   const place = (l: StatementLine, pctInTotal: boolean): StatementLine => {
     const cells: StatementLine['cells'] = {};
     const spans: Partial<Record<string, number>> = {};
@@ -82,11 +124,11 @@ export function splitLines(merged: StatementLine[], months: StatementColumn[]): 
       const cell = l.cells[m.key];
       const settle = splitKey(m.key, 'S');
       if (cell?.sd) {
-        if (cell.sd.settlementSen !== 0) cells[settle] = { amountSen: cell.sd.settlementSen, pct: null };
-        if (cell.sd.depositSen !== 0) cells[splitKey(m.key, 'D')] = { amountSen: cell.sd.depositSen, pct: null };
+        if (cell.sd.settlementSen !== 0) cells[settle] = { amountSen: cell.sd.settlementSen, pct: partPct(l.id, m.key, cell.sd.settlementSen) };
+        if (cell.sd.depositSen !== 0) cells[splitKey(m.key, 'D')] = { amountSen: cell.sd.depositSen, pct: partPct(l.id, m.key, cell.sd.depositSen) };
         continue;
       }
-      if (cell) cells[settle] = { amountSen: cell.amountSen, pct: null };
+      if (cell) cells[settle] = { amountSen: cell.amountSen, pct: pctInTotal ? cell.pct : null };
       if (cell || !splits) spans[settle] = 2;
     }
     const out: StatementLine = { ...l, cells };

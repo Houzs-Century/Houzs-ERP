@@ -23,6 +23,7 @@ import { folderOpen } from '../../../vendor/scm/lib/report-layout';
 import type { Level } from '../ReportLayoutTree';
 import { readGridLayout, writeGridLayout } from './reportPrefs';
 import s from './FinanceGrid.module.css';
+import type { ColumnTint } from './statementColumns';
 import { printFrameAs } from '../../../lib/printFrame';
 
 export type GridKind = 'money' | 'int' | 'pct' | 'text' | 'center';
@@ -37,6 +38,7 @@ export type GridColumn = {
   softEdge?: boolean;
   widthKey?: string;
   tools?: ReactNode;
+  tint?: ColumnTint;
 };
 /** A list's own cell: what it shows, how it sorts and prints. */
 export type GridNode = { node: ReactNode; sort?: number | string; text?: string; title?: string };
@@ -409,7 +411,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
         ) : <span className={s.inner} data-fit>{shownFig}</span>;
       }
       cells.push(
-        <td key={c.key} data-col={c.key} data-column={dress?.boxes != null ? column : undefined} className={estimate ? `${cls} ${s.estimate}` : cls} style={fz.style}
+        <td key={c.key} data-col={c.key} data-tint={c.tint} data-column={dress?.boxes != null ? column : undefined} className={estimate ? `${cls} ${s.estimate}` : cls} style={fz.style}
           title={estimate ?? dress?.title ?? undefined} data-estimate={estimate ? '' : undefined}>{inner}</td>,
       );
     });
@@ -441,7 +443,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
     const fz = frozenStyle(c.key);
     const cls = [s.head, c.kind === 'text' ? s.headText : '', c.total ? s.headTotal : '', c.edge ? s.colEdge : c.softEdge ? s.colSoftEdge : '', dropAt === c.key ? s.dropBefore : '', fz.cls].join(' ');
     return (
-      <th key={c.key} data-col={c.key} rowSpan={rowSpan} className={cls} style={fz.style} draggable
+      <th key={c.key} data-col={c.key} data-tint={c.tint} rowSpan={rowSpan} className={cls} style={fz.style} draggable
         onDragStart={onDragStart(c.key)} onDragOver={onDragOver(c.key)} onDragLeave={() => setDropAt(null)} onDrop={onDrop(c.key)}
         onDragEnd={() => { dragKey.current = null; setDropAt(null); }} onContextMenu={openMenu(c.key)} title="Drag to move · right-click for more">
         <span data-fit>{c.label}{sort?.key === c.key && <span className={s.sortMark}>{sort.dir === 1 ? '▲' : '▼'}</span>}</span>

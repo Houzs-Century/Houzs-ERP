@@ -8,7 +8,7 @@ import type { DepartmentView, DeptNode } from '../../vendor/scm/lib/department-q
 import type { ActualPnl } from '../../vendor/scm/lib/forecast-queries';
 import type { ForecastAccount, SupplierPurchases } from '../../vendor/shared/forecast-pnl';
 import {
-  actualKey, boughtBy, columnOf, companyActual, compareColumns, departmentActual, differenceKey, differenceView, keptTitle, pastMonths, sharedBy,
+  COMPARE_LEGEND, actualKey, boughtBy, columnOf, companyActual, compareColumns, departmentActual, differenceKey, differenceView, keptTitle, pastMonths, sharedBy,
   type ActualMonth, type PastMonth,
 } from './forecastCompare';
 import type { MonthView } from './forecastPerformanceView';
@@ -54,6 +54,12 @@ describe('the columns', () => {
     expect([scopes.get('T'), scopes.get('A:2026-09'), scopes.get('2026-10')]).toEqual([['2026-12', '2027-01'], ['A:2026-09'], ['2026-10']]);
     expect(columns.filter((c) => c.edge).map((c) => c.key)).toEqual(['T', 'A:2026-09', 'D:2026-10', 'D:2026-11', 'D:2026-12']);
     expect(columns.filter((c) => c.softEdge).map((c) => c.key)).toEqual(['A:2026-10', '2026-10', 'A:2026-11', '2026-11', 'A:2026-12', '2026-12']);
+
+    /* Owner 2026-12-22 「帮我用颜色区分吧，pnl 那边也是」: every forecast column purple, every difference grey, Actual and Total plain. */
+    expect(columns.map((c) => c.tint ?? null)).toEqual([
+      null, null, null, 'forecast', 'difference', null, 'forecast', 'difference', null, 'forecast', 'difference', 'forecast',
+    ]);
+    expect(COMPARE_LEGEND.map((it) => [it.label, it.tint])).toEqual([['Actual', null], ['Forecast', 'forecast'], ['Difference', 'difference']]);
 
     const alone = compareColumns({ past: past.slice(0, 1), ahead: ['2026-12'], current: '2026-12', today: '2026-12-22', showPct: false, typing: false, tools: () => null });
     expect(alone.columns.map((c) => c.key)).toEqual(['A:2026-09', 'A:2026-12', '2026-12', 'D:2026-12']);

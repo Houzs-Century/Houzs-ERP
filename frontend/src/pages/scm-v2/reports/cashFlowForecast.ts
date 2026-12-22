@@ -20,6 +20,7 @@ import { monthEnd } from '../../../lib/dateRangePresets';
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import type { CashFlowForecast } from '../../../vendor/scm/lib/cash-flow-forecast-queries';
 import type { RpReport } from '../../../vendor/scm/lib/rp-report-queries';
+import type { LegendItem } from './ColumnLegend';
 import { monthName, type StatementColumn, type StatementLine } from './statementColumns';
 
 export const ACTUAL_LABEL = 'Actual';
@@ -31,7 +32,18 @@ export const fpKey = (ym: string): string => `fp:${ym}`;
 export const fcKey = (ym: string): string => `fc:${ym}`;
 export const isForecastKey = (key: string): boolean => key.startsWith('fp:') || key.startsWith('fc:');
 
-/** The By month columns with the forecasts beside each month. */
+const DOCS_LOOK = { mark: 'blue', tint: 'orders' } as const satisfies Pick<StatementColumn, 'mark' | 'tint'>;
+const FORECAST_LOOK = { mark: 'violet', tint: 'forecast' } as const satisfies Pick<StatementColumn, 'mark' | 'tint'>;
+
+/** The legend above the table while the forecasts show (owner 2026-12-22 「帮我用颜色区分吧」): each column's colour and,
+    in a few words, where its money comes from. */
+export const FORECAST_LEGEND: readonly LegendItem[] = [
+  { tint: null, label: ACTUAL_LABEL, says: 'money really received and paid' },
+  { tint: 'orders', label: DOCS_LABEL, says: 'orders already taken and bills already in' },
+  { tint: 'forecast', label: FORECAST_LABEL, says: 'by the Forecast P&L' },
+];
+
+/** The By month columns with the forecasts beside each month, each forecast in its colour. */
 export function forecastColumns(months: StatementColumn[], forecast: CashFlowForecast): StatementColumn[] {
   const out: StatementColumn[] = months.filter((c) => c.kind !== 'period');
   const inRange = new Set(months.filter((c) => c.kind === 'period').map((c) => c.key));
@@ -40,15 +52,15 @@ export function forecastColumns(months: StatementColumn[], forecast: CashFlowFor
   const later = [...new Set([...forecast.months, ...(forecast.docs?.months ?? [])].filter((m) => m.future && !inRange.has(m.month)).map((m) => m.month))].sort().reverse();
   for (const ym of later) {
     const at = { kind: 'period' as const, from: `${ym}-01`, to: monthEnd(`${ym}-01`), pct: true, group: { key: ym, label: monthName(`${ym}-01`), sub: 'Forecast only' } };
-    if (docs.has(ym)) out.push({ key: fcKey(ym), label: DOCS_LABEL, ...at, mark: 'brass' });
-    if (pnl.has(ym)) out.push({ key: fpKey(ym), label: FORECAST_LABEL, ...at, mark: 'gold' });
+    if (docs.has(ym)) out.push({ key: fcKey(ym), label: DOCS_LABEL, ...at, ...DOCS_LOOK });
+    if (pnl.has(ym)) out.push({ key: fpKey(ym), label: FORECAST_LABEL, ...at, ...FORECAST_LOOK });
   }
   for (const c of months) {
     if (c.kind !== 'period') continue;
     const group = { key: c.key, label: c.label, ...(c.sub ? { sub: c.sub } : {}) };
     out.push({ ...c, label: ACTUAL_LABEL, group, mark: 'petrol' });
-    if (docs.has(c.key)) out.push({ key: fcKey(c.key), label: DOCS_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group, mark: 'brass' });
-    out.push({ key: fpKey(c.key), label: FORECAST_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group, mark: 'gold' });
+    if (docs.has(c.key)) out.push({ key: fcKey(c.key), label: DOCS_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group, ...DOCS_LOOK });
+    out.push({ key: fpKey(c.key), label: FORECAST_LABEL, kind: 'period', from: c.from, to: c.to, pct: true, group, ...FORECAST_LOOK });
   }
   return out;
 }
