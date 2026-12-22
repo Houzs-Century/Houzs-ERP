@@ -400,9 +400,18 @@ function computePcReceiveFlags(items: Array<{ qty_accepted?: number | null; retu
   return { has_children: hasChildren, fully_returned: fullyReturned };
 }
 
+/** Return numbers per Receive, for the list's "PC Return No." column. A Receive with no Return has no entry. */
+export function pcReturnNumbersByReceive(rows: Array<{ pc_receive_id: string; return_number: string }>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const r of rows) {
+    out.set(r.pc_receive_id, [...(out.get(r.pc_receive_id) ?? []), r.return_number]);
+  }
+  return out;
+}
+
 purchaseConsignmentReceives.get('/', async (c) => {
   const sb = c.get('supabase');
-  let q = sb.from('purchase_consignment_receives').select(`${HEADER}, supplier:suppliers(id, code, name), purchase_consignment_order:purchase_consignment_orders(id, pc_number)`).order('received_at', { ascending: false });
+  let q = sb.from('purchase_consignment_receives').select(`${HEADER}, supplier:suppliers(id, code, name), purchase_consignment_order:purchase_consignment_orders(id, pc_number), warehouse:warehouses(id, code)`).order('received_at', { ascending: false });
   const status = c.req.query('status'); if (status) q = q.eq('status', status);
   const supplierId = c.req.query('supplierId'); if (supplierId) q = q.eq('supplier_id', supplierId);
   q = scopeToCompany(q, c);
@@ -424,10 +433,16 @@ purchaseConsignmentReceives.get('/', async (c) => {
       linesByReceive.set(li.pc_receive_id, arr);
     }
   }
+  const { data: returnRows, error: returnErr } = ids.length > 0
+    ? await scopeToCompany(sb.from('purchase_consignment_returns').select('pc_receive_id, return_number').in('pc_receive_id', ids), c).order('return_date', { ascending: true }).order('return_number', { ascending: true })
+    : { data: [], error: null };
+  if (returnErr) return c.json({ error: 'load_failed', reason: returnErr.message }, 500);
+  const returnsByReceive = pcReturnNumbersByReceive(returnRows as Array<{ pc_receive_id: string; return_number: string }>);
   const receives = rows.map((g) => ({
     ...g,
     total_sen: (g.total_sen as number | null | undefined) ?? 0,
     ...computePcReceiveFlags(linesByReceive.get(g.id) ?? []),
+    return_numbers: returnsByReceive.get(g.id) ?? [],
   }));
   return c.json({ grns: receives });
 });
