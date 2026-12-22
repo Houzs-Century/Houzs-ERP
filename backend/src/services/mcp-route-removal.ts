@@ -16,7 +16,6 @@ const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v
 
 export type RemovalResult = { ok: true; lines: string[]; pin: string } | { ok: false; why: string };
 
-/** Fields that say nothing to a person reading the card: ids, company, bookkeeping stamps. */
 const NOISE_KEY = /^(id|.*_id|.*Id|uuid|company|company_id|companyId|created_at|createdAt|updated_at|updatedAt|created_by|createdBy|updated_by|updatedBy|deleted_at|version|row_version)$/;
 const SEN_KEY = /(_sen|Sen)$/;
 const MAX_FIELDS = 14;
@@ -41,7 +40,6 @@ const rowsAt = (page: unknown, list: string | undefined): unknown[] | null => {
   return Array.isArray(cur) ? cur : null;
 };
 
-/** A record page that wraps the record in one key (`{ case: {...} }`): the row the person must see is inside it. */
 function unwrap(value: Obj): Obj {
   if (Object.values(value).some((v) => v !== null && typeof v !== "object")) return value;
   const nested = Object.values(value).filter((v) => v !== null && typeof v === "object" && !Array.isArray(v));

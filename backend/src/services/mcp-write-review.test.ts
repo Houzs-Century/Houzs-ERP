@@ -574,7 +574,6 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     for (const [m, p] of [["POST", "/api/users/:id/totp/disable"], ["POST", "/api/users/:id/impersonate"], ["POST", "/api/auth/accept-invite"], ["POST", "/api/pos/pin-login"], ["POST", "/api/pos/exchange-web-session"]] as const) {
       expect(tierOf(m, p), p).toBe("never");
     }
-    /* A password or a PIN is never SENT by the AI, opened or not: the person types it on the approval card. */
     expect(bodyRefusal(routeOf("POST", "/api/pos-admin/cashiers"), { name: "ZZTEST", pin: "1234" })).toMatch(/passwords, PINs, tokens and keys/);
     expect(routeOf("POST", "/api/pos-admin/cashiers").typed?.key).toBe("pin");
   });

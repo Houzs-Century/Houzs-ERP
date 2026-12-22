@@ -22,8 +22,6 @@ describe("bank fence (owner 2026-12-17, as Hookka)", () => {
     let checked = 0;
     for (const r of open) {
       const allow = COMPANY_ACCOUNT_KEYS[`${r.method} ${r.path}`];
-      /* The owner opened the customer refund and the invoice footer by name 2026-12-22, and only the bank keys on
-         their own card: every other bank key on those routes, and every bank key anywhere else, is still refused. */
       const openedHere = r.opened ? (r.opensKeys ?? []).filter(isBankKey) : [];
       for (const k of (r.body ?? []).filter(isBankKey)) {
         checked += 1;

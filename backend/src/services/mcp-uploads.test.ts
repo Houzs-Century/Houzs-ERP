@@ -216,7 +216,6 @@ describe("no AI write can name an existing stored file (round-5 review 2026-12-1
     expect(open).toEqual([]);
     const openedWithKeys = WRITE_CATALOG.filter((r) => r.opened && (r.body ?? []).some((k) => STORAGE_KEY.test(k)) && !(r.refuseKeys ?? []).some((k) => STORAGE_KEY.test(k))).map((r) => `${r.method} ${r.path}`);
     expect(openedWithKeys.sort()).toEqual(["POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/add-photos", "POST /api/scm/delivery-jobs/:sourceType/:sourceId/:leg/complete", "POST /api/scm/delivery-orders-mfg/:id/delivery-issue", "POST /api/scm/delivery-orders-mfg/:id/pod-photos"]);
-    /* Opening a route does not lift its own refused keys: the invoice footer takes bank details, never a logo file. */
     const branding = WRITE_CATALOG.find((r) => r.method === "PUT" && r.path === "/api/branding") as (typeof WRITE_CATALOG)[number];
     const logoKey = (branding.body ?? []).find((k) => STORAGE_KEY.test(k)) as string;
     expect(bodyRefusal(branding, { [logoKey]: "zztest/logo.png" })).toMatch(/cannot be sent through the AI/);

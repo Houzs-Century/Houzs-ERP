@@ -8,7 +8,7 @@ import { beforePathFor, DELETE_REASON, DELETE_WORDS, isDeleteAction, matchRoute,
 import { bodyRefusal, confirmRouteAction, filedForApproval, gatesPass, MAX_SHOWN_CHARS, needsErpApproval, paramRefusal, pathRefusal, proposeRouteChange, staleFields, staleFingerprint, switchRefusal, tooLargeToShow, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { routeToolVisible, ROUTE_TOOLS, runRouteTool } from "./mcp-route-tools";
 import { notDelegableReason } from "./mcp-delegation";
-import { prepareRows } from "./mcp-bulk";
+import { prepareRows, type ProposeOne } from "./mcp-bulk";
 import { READ_EXTRA_TOOLS } from "./mcp-read-extra";
 import { MCP_TOOLS } from "../routes/mcp";
 
@@ -422,7 +422,8 @@ describe("a password or PIN is typed by the person, never sent by the AI (owner 
 
   it("a removal is never proposed in a batch", async () => {
     const h = harness({ user: user(["*"]), docs: CASE });
-    const { rows, refused } = await prepareRows(h.deps, [{ method: "DELETE", path: "/api/assr/42/items/5", body: {} }], null, async () => ({ isError: true, status: 400, text: "not reached" }) as never, false);
+    const notReached: ProposeOne = async () => ({ isError: true, status: 400, text: "not reached", note: "not reached", target: "" });
+    const { rows, refused } = await prepareRows(h.deps, [{ method: "DELETE", path: "/api/assr/42/items/5", body: {} }], null, notReached, false);
     expect(rows).toHaveLength(0);
     expect(refused.map((r) => r.out.text).join(" ")).toMatch(/one at a time, not in a batch/);
   });

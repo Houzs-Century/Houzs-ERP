@@ -560,11 +560,8 @@ export type RouteWriteRequest = {
   beforePath: string | null;
   title: string | null;
   minTier?: "high";
-  /** The person asked for something to be taken away in this edit: lifts the no-row-may-drop refusals and makes the call high-risk (owner 2026-12-22). */
   removesRows?: boolean;
-  /** Filters for the page an opened removal reads its row from, e.g. `period=2026-12`. */
   find?: string;
-  /** Which record an opened removal's row sits on, where its page needs one. */
   parent?: string;
 };
 

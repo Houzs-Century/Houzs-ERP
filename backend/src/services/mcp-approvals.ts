@@ -165,7 +165,6 @@ export type ApprovalView = {
   decidedAt: string;
   result: string;
   attach?: { kind: string; id: string };
-  /** A password or PIN the person types on the card itself; the AI never sees it. */
   typed?: { key: string; label: string; rule: string };
   bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; rows: { row: number; ok: boolean; text: string }[] };
   canContinue?: boolean;
