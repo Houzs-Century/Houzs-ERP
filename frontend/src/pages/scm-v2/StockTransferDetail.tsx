@@ -47,6 +47,7 @@ import { canAcknowledgeTransfers } from '../../auth/salesAccess';
 const DocDsNumbers = lazy(() => import('./ds/DocDsNumbers').then((m) => ({ default: m.DocDsNumbers })));
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
+const CANCEL_BTN = { color: 'rgb(var(--hz-err))', borderColor: 'rgb(var(--hz-err) / 0.3)' } as const;
 
 type LineDraft = StockTransferItemInput & { _key: string; id: string };
 
@@ -432,7 +433,7 @@ export const StockTransferDetail = () => {
                 </Button>
               )}
               {isPosted && !editing && (
-                <Button variant="ghost" size="md" onClick={onCancel} disabled={cancel.isPending}>
+                <Button variant="secondary" size="md" style={CANCEL_BTN} onClick={onCancel} disabled={cancel.isPending}>
                   <Ban {...ICON} /> {cancel.isPending ? 'Cancelling…' : 'Cancel'}
                 </Button>
               )}
