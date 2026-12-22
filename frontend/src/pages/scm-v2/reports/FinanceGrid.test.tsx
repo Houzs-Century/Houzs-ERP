@@ -128,6 +128,23 @@ describe('a figure typed in place', () => {
   });
 });
 
+describe('lines between columns', () => {
+  test('a group closes with a line down its last column, header and figures alike; a soft line parts the columns inside it (owner 2026-12-22: 「线条这些弄好来」)', () => {
+    const columns: GridColumn[] = [
+      { key: 'A', label: 'Actual', group: 'Dec 2026', kind: 'money', width: 120, softEdge: true },
+      { key: 'F', label: 'Forecast', group: 'Dec 2026', kind: 'money', width: 120, softEdge: true },
+      { key: 'D', label: 'Difference', group: 'Dec 2026', kind: 'money', width: 120, edge: true },
+      { key: 'J', label: 'Jan 2027', kind: 'money', width: 120 },
+    ];
+    render(<Levelled level="all" columns={columns} rows={[{ id: 'a', label: 'A', cells: { A: 100, F: 100, D: 0, J: 100 } }]} />);
+    const table = screen.getByRole('table', { name: 'Test' });
+    const lineOf = (el: Element) => (/colSoftEdge/.test(el.className) ? 'soft' : /colEdge/.test(el.className) ? 'line' : 'none');
+    expect(['A', 'F', 'D', 'J'].map((k) => lineOf(table.querySelector(`th[data-col="${k}"]`)!))).toEqual(['soft', 'soft', 'line', 'none']);
+    expect(['A', 'F', 'D', 'J'].map((k) => lineOf(table.querySelector(`td[data-col="${k}"]`)!))).toEqual(['soft', 'soft', 'line', 'none']);
+    expect(lineOf(screen.getByRole('columnheader', { name: 'Dec 2026' }))).toBe('line');
+  });
+});
+
 describe('Print table', () => {
   test('a typed figure prints as its text, a box left empty as what it shows; the ticks, the buttons and the rows for the screen stay off the paper', () => {
     const box = (value: string, placeholder: string): GridFigure => ({
