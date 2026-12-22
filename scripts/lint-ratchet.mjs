@@ -9,7 +9,7 @@
 // every rule ships as a WARNING and this script holds a per-file CEILING that
 // may only FALL:
 //
-//   * an ESLint ERROR (parse failure, unknown rule in a disable directive)
+//   * an ERROR (parse failure, or a rule set to `error`)
 //     always fails — those are not opinions;
 //   * a file whose count for a rule is ABOVE its ceiling fails, and the exact
 //     file:line of every finding over the line is printed;
@@ -26,16 +26,16 @@
 //
 // NO DEPENDENCIES (node: builtins only). It runs under `working-directory:
 // backend` in CI, where only backend/node_modules exists, and it resolves the
-// ESLint binary out of the app it is linting.
+// Oxlint binary out of the app it is linting.
 //
 // Usage, from inside backend/ or frontend/:
 //   node ../scripts/lint-ratchet.mjs              # gate
 //   node ../scripts/lint-ratchet.mjs --update     # rewrite the ceilings
 // ----------------------------------------------------------------------------
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
+import { ratchetRule } from './lib/oxlint-rule-names.mjs';
 
 const cwd = process.cwd();
 const update = process.argv.includes('--update');
@@ -49,75 +49,27 @@ const committed = existsSync(ratchetPath)
   ? JSON.parse(readFileSync(ratchetPath, 'utf8'))
   : { totals: {}, files: {} };
 
-/* Run ESLint's OWN JS entry under this node, never the .bin shim.
-   `.bin/eslint` is a POSIX shell script and is not executable on Windows;
-   `.bin/eslint.cmd` exists there but Node refuses to spawn a .cmd without a
-   shell (CVE-2024-27980), so the two obvious spellings fail with a bare ENOENT
-   and then EINVAL. existsSync is happy with both, which is what made this look
-   like a missing install rather than a spawn problem — the linter was simply
-   unrunnable on Windows while CI (Linux) stayed green. Same shape as the
-   shebang trap in CLAUDE.md: a failure only the developer's machine sees, on
-   the OS this repo is actually developed on.
-
-   Going through bin/eslint.js needs no shell, so nothing is quoted and nothing
-   is interpreted. */
-const eslintEntry = resolve(cwd, 'node_modules', 'eslint', 'bin', 'eslint.js');
-if (!existsSync(eslintEntry)) {
+/* Run Oxlint's OWN JS entry under this node, never the .bin shim: Node refuses
+   to spawn the Windows .cmd without a shell (CVE-2024-27980). */
+const oxlintEntry = resolve(cwd, 'node_modules', 'oxlint', 'bin', 'oxlint');
+if (!existsSync(oxlintEntry)) {
   fail(
-    `No ESLint in ${appName}/node_modules. Run \`npm ci\` in ${appName}/ first.\n` +
-      `(Looked for ${eslintEntry})`,
+    `No Oxlint in ${appName}/node_modules. Run \`npm ci\` in ${appName}/ first.\n` +
+      `(Looked for ${oxlintEntry})`,
   );
 }
 
-// The globs the config's own `files` entries cover. Passing them explicitly
-// keeps the CLI from walking dist/ and node_modules before the ignore list
-// prunes them, and makes the target of this run visible in the CI log.
-const TARGETS = {
-  backend: ['src/**/*.ts'],
-  frontend: ['src/**/*.ts', 'src/**/*.tsx'],
-};
-const targets = TARGETS[appName];
-if (!targets) {
-  fail(
-    `lint-ratchet does not know how to lint "${appName}". Add it to TARGETS in ` +
-      `scripts/lint-ratchet.mjs (this script is run from inside the app directory).`,
-  );
-}
-
-/* Typed linting holds the whole program in memory. The backend's alone needs
-   about 3.5 GB to typecheck (tsc --extendedDiagnostics, 2026-11-23), so
-   ESLint on top of it ran out of Node's default heap (about 4 GB on a 16 GB CI
-   runner): "heap out of memory", no report, a red lint leg with no finding in it.
-   8 GB fits the runner with room to spare. */
-const HEAP_MB = Number(process.env.LINT_HEAP_MB) || 8192;
-
-const outDir = mkdtempSync(join(tmpdir(), 'houzs-lint-'));
-const outFile = join(outDir, 'eslint.json');
-let report;
-try {
-  console.log(`[lint] ${appName}: eslint ${targets.join(' ')}`);
-  const started = Date.now();
-  const run = spawnSync(
-    process.execPath,
-    [`--max-old-space-size=${HEAP_MB}`, eslintEntry, ...targets, '-f', 'json', '-o', outFile],
-    { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  // 0 = clean, 1 = lint errors present, 2 = ESLint itself failed (bad config,
-  // unreadable tsconfig, no matching files). Only 2 is unrecoverable here —
-  // severity-2 messages are handled below, from the report.
-  if (run.status === 2 || run.error) {
-    fail(
-      `ESLint could not run.\n${run.stderr || ''}${run.stdout || ''}${run.error ? run.error.message : ''}`,
-    );
-  }
-  if (!existsSync(outFile)) fail(`ESLint produced no report.\n${run.stderr || ''}`);
-  report = JSON.parse(readFileSync(outFile, 'utf8'));
-  console.log(
-    `[lint] ${appName}: ${report.length} files linted in ${((Date.now() - started) / 1000).toFixed(1)}s`,
-  );
-} finally {
-  rmSync(outDir, { recursive: true, force: true });
-}
+console.log(`[lint] ${appName}: oxlint src`);
+const started = Date.now();
+const run = spawnSync(
+  process.execPath,
+  [oxlintEntry, '-c', 'oxlint.config.mjs', 'src', '-f', 'json'],
+  { cwd, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] },
+);
+const report = readReport(run);
+console.log(
+  `[lint] ${appName}: ${report.number_of_files} files linted in ${((Date.now() - started) / 1000).toFixed(1)}s`,
+);
 
 // ── Fold the report into { file -> { rule -> count } } ──────────────────────
 const counts = Object.create(null);
@@ -125,20 +77,17 @@ const linesByFileRule = Object.create(null);
 const hardErrors = [];
 let totalWarnings = 0;
 
-for (const file of report) {
-  const rel = relFromApp(file.filePath);
-  for (const m of file.messages) {
-    const rule = m.ruleId ?? '(fatal)';
-    if (m.severity === 2) {
-      hardErrors.push(`${rel}:${m.line ?? 0}:${m.column ?? 0}  ${rule}  ${m.message}`);
-      continue;
-    }
-    totalWarnings += 1;
-    (counts[rel] ??= Object.create(null))[rule] = (counts[rel]?.[rule] ?? 0) + 1;
-    (linesByFileRule[`${rel}\0${rule}`] ??= []).push(
-      `${rel}:${m.line}:${m.column}  ${m.message.split('\n')[0]}`,
-    );
+for (const d of report.diagnostics) {
+  const rel = relFromApp(d.filename);
+  const rule = ratchetRule(d.code);
+  const { line = 0, column = 0 } = d.labels[0]?.span ?? {};
+  if (d.severity !== 'warning' || rule === '(fatal)') {
+    hardErrors.push(`${rel}:${line}:${column}  ${rule}  ${d.message}`);
+    continue;
   }
+  totalWarnings += 1;
+  (counts[rel] ??= Object.create(null))[rule] = (counts[rel]?.[rule] ?? 0) + 1;
+  (linesByFileRule[`${rel}\0${rule}`] ??= []).push(`${rel}:${line}:${column}  ${d.message.split('\n')[0]}`);
 }
 
 const perRule = Object.create(null);
@@ -273,7 +222,7 @@ if (under.length) {
 }
 
 if (hardErrors.length) {
-  console.error(`\n[lint] ${appName}: ${hardErrors.length} ESLint ERROR(s) — these never ratchet:`);
+  console.error(`\n[lint] ${appName}: ${hardErrors.length} lint ERROR(s) — these never ratchet:`);
   for (const e of hardErrors.slice(0, 40)) console.error(`         ${e}`);
   if (hardErrors.length > 40) console.error(`         … and ${hardErrors.length - 40} more`);
 }
@@ -305,7 +254,7 @@ if (over.length) {
    built to prevent — so the suppression has to happen where the verdict is
    made, not around it.
 
-   HARD ERRORS ARE NEVER ADVISORY. If ESLint could not run, or the config is
+   HARD ERRORS ARE NEVER ADVISORY. If Oxlint could not run, or the config is
    broken, that is not "debt we are carrying", it is a gate that did not
    execute, and a gate that cannot run must never report a pass.
 
@@ -342,6 +291,18 @@ function printRuleTable() {
     console.log(`         ${r.padEnd(w)}  ${String(was).padStart(5)} -> ${String(now).padStart(5)}${flag}`);
   }
   if (!rules.length) console.log('         (no findings)');
+}
+
+function readReport({ status, error, stdout, stderr }) {
+  const cannotRun = (why) => fail(`Oxlint could not run: ${why}\n${stderr || ''}${(stdout || '').slice(0, 2000)}`);
+  if (error) return cannotRun(error.message);
+  if (status !== 0 && status !== 1) return cannotRun(`exit ${status}`);
+  try {
+    const parsed = JSON.parse(stdout);
+    return parsed.number_of_files > 0 ? parsed : cannotRun('it linted 0 files');
+  } catch {
+    return cannotRun('its output is not JSON');
+  }
 }
 
 function relFromApp(abs) {

@@ -36,7 +36,7 @@ export const SO_SERVER_FUNNEL_COLUMNS = {
   branding: "brandings",
 } as const satisfies Record<string, Exclude<keyof SoServerFunnels, "cols">>;
 
-// eslint-disable-next-line no-restricted-syntax -- the grid's finance COLUMN keys (so-do-list-columns financeColumns + the Deposit column), mirrored for the cols param; the backend gates them with SO_FINANCE_KEYS
+// eslint-disable-next-line houzs/no-restricted-syntax -- the grid's finance COLUMN keys (so-do-list-columns financeColumns + the Deposit column), mirrored for the cols param; the backend gates them with SO_FINANCE_KEYS
 const FINANCE_COLUMN_KEYS = ["mattress_sofa_sen", "bedframe_sen", "accessories_sen", "others_sen", "service_sen", "mattress_sofa_cost_sen", "bedframe_cost_sen", "accessories_cost_sen", "others_cost_sen", "service_cost_sen", "total_cost_sen", "total_margin_sen", "margin_pct_basis", "deposit_sen"];
 
 /** Grid column keys the backend matches through `cols` (mirrors

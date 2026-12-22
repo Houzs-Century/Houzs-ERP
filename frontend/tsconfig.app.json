@@ -17,7 +17,7 @@
     "noFallthroughCasesInSwitch": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
-    "baseUrl": ".",
+    "types": ["*"],
     "paths": {
       "@2990s/design-system": ["./src/vendor/design-system/index.ts"],
       "@2990s/shared/phone": ["../shared/src/vendor/shared/phone.ts"],

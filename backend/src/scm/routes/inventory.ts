@@ -52,7 +52,7 @@ import { loadLotOrigins, presentLotOrigin, type LotOrigin } from '../lib/stock-l
    the area — only cost, value, margin and supplier pricing are withheld. */
 const INVENTORY_FINANCE_KEYS = [
   'unit_cost_sen', 'total_cost_sen', 'value_sen', 'cost_sen', 'avg_cost_sen',
-  // eslint-disable-next-line no-restricted-syntax -- per-document subset; see the note above the declaration
+  // eslint-disable-next-line houzs/no-restricted-syntax -- per-document subset; see the note above the declaration
   'main_supplier_price_sen', 'margin_sen', 'unit_cost_sen',
 ] as const;
 

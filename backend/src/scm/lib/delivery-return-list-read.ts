@@ -9,7 +9,7 @@ import { BRANDING_MAP, LOCATION_MAP, VENUE_MAP } from '../../services/autocount-
 import { toDrListLine, type DrListLine } from './return-line-export-columns';
 import { companyHasAutoCountBook, readReturnBookContext, returnLineBookFacts } from './return-line-book-facts';
 
-/* eslint-disable no-restricted-syntax -- the delivery return's own header columns, a subset of the shared SO list */
+/* eslint-disable houzs/no-restricted-syntax -- the delivery return's own header columns, a subset of the shared SO list */
 export const DR_FINANCE_KEYS = [
   'mattress_sofa_sen', 'bedframe_sen', 'accessories_sen', 'others_sen',
   'mattress_sofa_cost_sen', 'bedframe_cost_sen', 'accessories_cost_sen', 'others_cost_sen',
