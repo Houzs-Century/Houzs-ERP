@@ -153,7 +153,7 @@ describe('attachDoLines — one line shape for the screen and the file, no price
     expect(rows[0]!.lines![0]).toMatchObject({ invoiced_qty: 1, returned_qty: 0, uninvoiced_qty: 2, invoice_nos: ['HC-IV-50'] });
   });
 
-  it('a gift its order\'s invoice lists to follow shows that invoice and has nothing left to invoice (owner 2026-12-21)', async () => {
+  it('a gift its order\'s invoice lists to follow shows that invoice, with 0 pieces uninvoiced (owner 2026-12-21)', async () => {
     const d = dOrder();
     const gift = doLine(d, { so_item_id: 'soi-gift', unit_price_sen: 0, line_total_sen: 0 });
     const t = {

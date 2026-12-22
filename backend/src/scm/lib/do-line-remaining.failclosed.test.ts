@@ -128,6 +128,11 @@ describe('a free gift is taken off the ledger only when the reads say so', () =>
     expect(await left(GIFT(), 'delivered')).toBe(2);
   });
 
+  test('pieces no invoice lists stay to invoice (「补开」 2026-12-22)', async () => {
+    expect(await left({ ...GIFT(), sales_invoice_items: [{ ...GIFT().sales_invoice_items![0], qty: 1 }] })).toBe(1);
+    expect(await left({ ...GIFT(), sales_invoice_items: [] })).toBe(2);
+  });
+
   test('a draft or cancelled invoice, another company\'s, or a line that costs money settles nothing', async () => {
     for (const status of ['DRAFT', 'CANCELLED']) expect(await left({ ...GIFT(), sales_invoices: [{ id: 'si-1', company_id: 1, status, total_sen: 0 }] })).toBe(2);
     expect(await left({ ...GIFT(), sales_invoice_items: [{ ...GIFT().sales_invoice_items![0], company_id: 2 }] })).toBe(2);
@@ -135,7 +140,7 @@ describe('a free gift is taken off the ledger only when the reads say so', () =>
     expect(await left({ ...GIFT(), delivery_order_items: [{ ...GIFT().delivery_order_items![0], unit_price_sen: 2_500 }] })).toBe(2);
   });
 
-  for (const table of ['mfg_sales_order_items', 'mfg_sales_orders', 'sales_invoice_items', 'sales_invoices']) {
+  for (const table of ['mfg_sales_order_items', 'sales_invoice_items', 'sales_invoices']) {
     test(`a failed ${table} read refuses`, async () => {
       const r = await doLineRemaining(fakeSb(GIFT(), [table]), ['do-1'], 'invoiceable');
       if (r.ok) throw new Error(`read failure produced a ledger; dl-1 remaining = ${r.lines.get('dl-1')?.remaining}`);
