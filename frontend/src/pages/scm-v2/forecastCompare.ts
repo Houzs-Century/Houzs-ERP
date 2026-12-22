@@ -82,19 +82,20 @@ export function compareColumns(at: {
     columns.push({ key: TOTAL, label: 'Total', sub: spanText(at.ahead), kind: 'money', width: at.showPct ? 172 : 144, total: true, edge: true });
     scopes.set(TOTAL, at.ahead);
   }
-  const actual = (m: string, sub: string | null) =>
-    put({ key: actualKey(m), label: 'Actual', ...(sub ? { sub } : {}), group: monthName(m), kind: 'money', width: plain, edge: true, widthKey: 'actual' });
-  const difference = (m: string) => put({ key: differenceKey(m), label: 'Difference', group: monthName(m), kind: 'money', width: plain, widthKey: 'difference' });
+  const actual = (m: string, sub: string | null, alone: boolean) =>
+    put({ key: actualKey(m), label: 'Actual', ...(sub ? { sub } : {}), group: monthName(m), kind: 'money', width: plain, ...(alone ? { edge: true } : { softEdge: true }), widthKey: 'actual' });
+  const difference = (m: string) => put({ key: differenceKey(m), label: 'Difference', group: monthName(m), kind: 'money', width: plain, edge: true, widthKey: 'difference' });
   for (const p of at.past) {
-    actual(p.month, null);
-    if (!p.kept && !p.typed) continue;
-    put({ key: p.month, label: 'Forecast', sub: pastWords(p), group: monthName(p.month), kind: 'money', width: plain, widthKey: 'kept' });
+    const alone = !p.kept && !p.typed;
+    actual(p.month, null, alone);
+    if (alone) continue;
+    put({ key: p.month, label: 'Forecast', sub: pastWords(p), group: monthName(p.month), kind: 'money', width: plain, softEdge: true, widthKey: 'kept' });
     difference(p.month);
   }
   for (const m of at.ahead) {
     if (m !== at.current) { put({ key: m, label: monthName(m), kind: 'money', width: typingWidth, widthKey: 'month', tools: at.tools(m) }); continue; }
-    actual(m, `to ${fmtDate(at.today)}`);
-    put({ key: m, label: 'Forecast', group: monthName(m), kind: 'money', width: typingWidth, widthKey: 'month', tools: at.tools(m) });
+    actual(m, `to ${fmtDate(at.today)}`, false);
+    put({ key: m, label: 'Forecast', group: monthName(m), kind: 'money', width: typingWidth, softEdge: true, widthKey: 'month', tools: at.tools(m) });
     difference(m);
   }
   return { columns, scopes };

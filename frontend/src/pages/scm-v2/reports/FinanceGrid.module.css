@@ -31,7 +31,7 @@
 
 /* ── Frozen columns ── */
 .frozen { position: sticky; z-index: 1; background: inherit; }
-.head.frozen { z-index: 2; background: var(--fin-paper); }
+.head.frozen { z-index: 4; background: var(--fin-paper); }
 .frozenLast { box-shadow: inset -1px 0 0 var(--fin-rule); }
 
 /* ── Cells ── */
@@ -45,6 +45,7 @@
 .pct { flex: none; width: 46px; text-align: right; font-size: 11px; font-weight: 500; color: #8a8f84; }
 .colTotal { background: var(--fin-row); }
 .colEdge { border-right: 1px solid var(--fin-line); }
+.colSoftEdge { border-right: 1px solid var(--fin-rule); }
 /* A figure holding an estimate, not the books: a monthly cost nothing is recorded for yet, at last month's amount. */
 .estimate { background-color: var(--fin-warn-bg, #f7f1e3); color: var(--fin-warn-fg, #7a5a1e); }
 /* A figure that opens its lines shows its dotted line under the mouse only (owner 2026-11-27). */
