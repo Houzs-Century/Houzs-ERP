@@ -100,6 +100,7 @@ export function StockAdjustments() {
     let damage = 0;
     let returns = 0;
     for (const r of all) {
+      if (r.status === "CANCELLED") continue;
       const created = new Date(r.created_at);
       if (created >= cutoff) count30d += 1;
       for (const l of r.lines) {

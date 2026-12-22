@@ -125,7 +125,7 @@ describe('stock adjustment cancel (HC-0294)', () => {
     const res = await call('GET', '/sa-1/cancel-preview');
     expect(res.status).toBe(200);
     const body = await res.json() as { warehouse: string; moves: unknown[]; soLosing: unknown[] };
-    expect(body.warehouse).toBe('KL WAREHOUSE');
+    expect(body.warehouse).toBe('KL');
     expect(body.moves).toEqual([{ itemCode: 'SKU-W', batchNo: null, qty: 2 }, { itemCode: 'SKU-F', batchNo: SA, qty: -5 }]);
     expect(body.soLosing).toEqual([{ soDocNo: 'HC-SO-2612-014', itemCode: 'SKU-F', qty: 2 }]);
   });

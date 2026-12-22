@@ -78,7 +78,7 @@ async function warehouseName(c: Ctx, warehouseId: string): Promise<string | Erro
   const { data, error } = await scmDb(c).from('warehouses', companyScope(c)).select('name, code').eq('id', warehouseId).maybeSingle();
   if (error) return new Error(error.message);
   const w = data as { name: string | null; code: string | null } | null;
-  return w?.name ?? w?.code ?? 'the warehouse';
+  return w?.code ?? w?.name ?? 'the warehouse';
 }
 
 /** GET /inventory/adjustments/:id/cancel-preview: what Cancel would move and which sales orders may lose stock. */

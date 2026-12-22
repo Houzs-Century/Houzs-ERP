@@ -21,6 +21,7 @@ const DOC: StockAdjustmentDoc = {
 };
 
 let shown: StockAdjustmentDoc = DOC;
+let listed: StockAdjustmentDoc[] = [DOC];
 const statusCalls: Array<{ action: string; id: string; reason: string }> = [];
 const prompts: Array<{ title: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean }> = [];
 
@@ -32,7 +33,7 @@ vi.mock('../../vendor/scm/lib/grn-line-rack', async (importOriginal) => ({
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, can: () => false }) }));
 vi.mock('../../vendor/scm/lib/stock-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/stock-queries')>()),
-  useStockAdjustments: () => ({ data: [DOC], isLoading: false, error: null }),
+  useStockAdjustments: () => ({ data: listed, isLoading: false, error: null }),
   useStockAdjustmentDoc: () => ({ data: shown, isLoading: false, isPending: false, error: null }),
   useAdjustmentStatusChange: (action: string) => ({
     isPending: false,
@@ -90,6 +91,7 @@ import { StockAdjustmentEdit } from './StockAdjustmentNew';
 
 afterEach(() => {
   shown = DOC;
+  listed = [DOC];
   statusCalls.length = 0;
   prompts.length = 0;
   updateCalls.length = 0;
@@ -113,6 +115,15 @@ describe('Stock adjustment is a document (BUG-66)', () => {
     const cell = screen.getByText('HC-SA-2610-001');
     fireEvent.click(cell);
     expect(screen.getByRole('heading', { name: 'HC-SA-2610-001' })).toBeTruthy();
+  });
+
+  test('the totals above the list leave out a cancelled adjustment (HC-0294)', () => {
+    const kept = { ...DOC, id: 'sa-2', adjustment_no: 'HC-SA-2610-002', lines: DOC.lines.map((l) => ({ ...l, id: `${l.id}-b`, qty: 7 })) };
+    listed = [kept, { ...DOC, status: 'CANCELLED' }];
+    draw('/scm/stock-adjustments');
+    const net = screen.getByText('Net qty delta').parentElement?.parentElement;
+    expect(net?.textContent).toContain('+14');
+    expect(screen.getByText('HC-SA-2610-001')).toBeTruthy();
   });
 
   test('the detail page shows every line, with History and Edit', () => {
