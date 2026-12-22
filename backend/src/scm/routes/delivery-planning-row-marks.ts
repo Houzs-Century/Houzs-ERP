@@ -22,30 +22,29 @@ import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { isRowMarkColour } from '../lib/row-mark-colours';
+import { PAGE, paginateAfter } from '../lib/paginate-all';
 
 export const deliveryPlanningRowMarks = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryPlanningRowMarks.use('*', supabaseAuth);
 
 type MarkRow = { row_key: string; colour: string };
 
-const MARK_PAGE = 1000;
-
-export async function readAllMarkRows(sb: Variables['supabase']): Promise<{ data: MarkRow[]; error: { message: string } | null }> {
-  const rows: MarkRow[] = [];
-  for (let lo = 0; ; lo += MARK_PAGE) {
-    const { data, error } = await sb.from('delivery_planning_row_marks')
-      .select('row_key, colour').order('row_key').range(lo, lo + MARK_PAGE - 1);
-    if (error) return { data: rows, error };
-    const page = data as MarkRow[];
-    rows.push(...page);
-    if (page.length < MARK_PAGE) return { data: rows, error: null };
-  }
+// Keyset paging: each page asks for row_key > the last key seen, so a mark
+// deleted mid-read cannot shift the window and hide another mark.
+export function readAllMarkRows(sb: Variables['supabase']) {
+  return paginateAfter<MarkRow>(
+    (after) => {
+      const base = sb.from('delivery_planning_row_marks').select('row_key, colour').order('row_key');
+      return (after === null ? base : base.gt('row_key', after)).limit(PAGE);
+    },
+    (row) => row.row_key,
+  );
 }
 
 deliveryPlanningRowMarks.get('/', async (c) => {
   const { data, error } = await readAllMarkRows(c.get('supabase'));
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
-  return c.json({ marks: data.map((m) => ({ rowKey: m.row_key, colour: m.colour })) });
+  return c.json({ marks: (data ?? []).map((m) => ({ rowKey: m.row_key, colour: m.colour })) });
 });
 
 const setSchema = z.object({
