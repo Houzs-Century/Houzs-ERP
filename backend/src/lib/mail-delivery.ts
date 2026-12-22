@@ -19,6 +19,12 @@ export function deliveryStatus(outboxStatus: string | null, providerEvent: strin
   return null;
 }
 
+/** The provider's or drain's reason for a send that did not go out, shown next to the badge.
+ *  Only a failed outbox row carries one; a bounce or a provider "failed" event has no outbox reason. */
+export function failureReason(outboxStatus: string | null, lastError: string | null): string | null {
+  return outboxStatus === "failed" ? lastError : null;
+}
+
 interface PendingDeliveryRow {
   id: string;
   provider_id: string;

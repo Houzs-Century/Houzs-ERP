@@ -116,6 +116,7 @@ type Message = {
   receivedAt: string;
   createdAt: string;
   deliveryStatus?: DeliveryStatus;
+  deliveryReason?: string | null;
   attachments?: Attachment[];
   skippedAttachments?: SkippedAttachment[];
   acks?: AckState[];
@@ -1030,6 +1031,9 @@ function MessageBubble({ m, onAcked }: { m: Message; onAcked: () => void }) {
           )}
           {deliveryLabel(m.deliveryStatus) && (
             <span style={{ fontSize: 10, fontWeight: 700, flex: "none", color: DELIVERY_TONE_COLORS[deliveryTone(m.deliveryStatus)] }}>{deliveryLabel(m.deliveryStatus)}</span>
+          )}
+          {m.deliveryStatus === "failed" && m.deliveryReason && (
+            <span title={m.deliveryReason} style={{ fontSize: 10, color: "#b91c1c", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Why: {m.deliveryReason}</span>
           )}
           <span style={{ fontSize: 10, color: "var(--hz-c-ink-soft)", marginLeft: "auto", flex: "none" }}>{fmtMsgTime(m)}</span>
         </div>
