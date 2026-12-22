@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FAIR_COST_LAG, RATE_MAX_BP, fairCostLabel, fairCostsOfMonth, measureCollection, pctText, ratesOf, ratioBp, validateTypedRates,
+  FAIR_COST_LAG, RATE_MAX_BP, fairCostLabel, fairCostsOfMonth, measureCollection, pctText, ratesOf, ratioBp, typedSalesMonths, validateTypedRates,
 } from './cashflow-collection';
 
 /* Owner 2026-12-22: his Cash Flow forecast model. Made-up figures. */
@@ -66,5 +66,23 @@ describe("the fairs' costs", () => {
     });
     expect(fairCostsOfMonth({ ...fair, sales: 0 }, { 'fair:sales': { exhibition: { amtSen: 1_500_000 } } }, 1_500_000).commission).toBe(50_000);
     expect(fairCostsOfMonth(fair, { 'fair:commission': { exhibition: { amtSen: 0 } } }, 1_010_000).commission).toBeUndefined();
+  });
+});
+
+describe('the months whose deposits stand on their typed sales (owner 2026-12-22: 「有的话就跟着手打这些」)', () => {
+  it('are the months with a sales line typed, for the company or for one department, unless New orders are typed', () => {
+    const got = typedSalesMonths({
+      horizon: ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04'],
+      typed: {
+        '2026-12': { '500-0003': { amtSen: 650_000 }, '900-R001': { amtSen: 10 } },
+        '2027-01': { '900-R001': { amtSen: 10 } },
+        '2027-03': { '500-0001': { amtSen: 50 } },
+        '2027-05': { '500-0003': { amtSen: 90 } },
+      },
+      departments: { '2027-02': { '500-0003': { showroom: { amtSen: 100 } } }, '2027-04': { '500-0003': {}, '900-R001': { showroom: { amtSen: 5 } } } },
+      salesCodes: new Set(['500-0001', '500-0003']),
+      newOrdersTyped: (m) => m === '2027-03',
+    });
+    expect([...got].sort()).toEqual(['2026-12', '2027-02']);
   });
 });

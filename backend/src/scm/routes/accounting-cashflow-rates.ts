@@ -12,7 +12,8 @@
 //     and window: the months are closed, and the whole Cash Flow is a long read.
 //   · The typed rates: scm.acc_cashflow_rates, one row per company and month.
 //   · The deposit base: each month's new orders as the Forecast P&L works them
-//     out (New orders typed on the Forecast page win).
+//     out (New orders typed on the Forecast page win); for a company without the
+//     Forecast Performance, a month whose sales are typed stands on those sales.
 //   · The fairs' costs, for a company selling at fairs: the fairs starting in each
 //     month of the worked-out forecast's year (the same kept read as its sales),
 //     with what Finance typed over the Performance view, on the accounts the fairs'
@@ -27,10 +28,10 @@ import { fairStandIns, loadFairSetup } from '../lib/forecast-fairs';
 import { fairForecastByMonth } from '../../services/fairForecastMonths';
 import { measuredWindow, monthsBetween, addMonthsYm } from '../../acc/cashflow-pnl-forecast';
 import {
-  FAIR_COST_KEYS, fairCostsOfMonth, measureCollection, ratesOf,
+  FAIR_COST_KEYS, fairCostsOfMonth, measureCollection, ratesOf, typedSalesMonths,
   type CollectionPlan, type FairCostKey, type FairCostPlan, type MeasuredCollection, type TypedRates,
 } from '../../acc/cashflow-collection';
-import { ownOf } from '../shared/forecast-pnl';
+import { isSalesAccount, ownOf } from '../shared/forecast-pnl';
 import { buildReceiptsPayments, loadDocTotals, rpDbSources } from './accounting-rp';
 import { loadTyped } from './accounting-forecast-performance';
 import type { CountedForecast } from './accounting-forecast';
@@ -129,7 +130,14 @@ export async function loadCollectionPlan(env: Env | null, sb: Sb, companyId: num
   const measured = got.measured;
 
   const performance = (m: string): number => Math.max(auto.inputs.newOrders[m] ?? 0, 0);
-  const newOrders = Object.fromEntries(auto.inputs.horizon.map((m) => [m, ownOf(a.counted.stored.drivers, m)?.newOrdersSen ?? performance(m)] as const));
+  const typedOrders = (m: string): number | null => ownOf(a.counted.stored.drivers, m)?.newOrdersSen ?? null;
+  const newOrders = Object.fromEntries(auto.inputs.horizon.map((m) => [m, typedOrders(m) ?? performance(m)] as const));
+  const salesAsOrders = auto.inputs.newOrdersFrom === 'average'
+    ? typedSalesMonths({
+      horizon: auto.inputs.horizon, typed: a.counted.stored.grid, departments: a.counted.stored.departments,
+      salesCodes: new Set(a.counted.accounts.filter(isSalesAccount).map((x) => x.code)), newOrdersTyped: (m) => typedOrders(m) !== null,
+    })
+    : new Set<string>();
 
   let fairs: FairCostPlan | null = null;
   const horizon = auto.inputs.horizon;
@@ -160,7 +168,7 @@ export async function loadCollectionPlan(env: Env | null, sb: Sb, companyId: num
   }
   return {
     ok: true,
-    plan: { from: a.today.slice(0, 7), newOrders, rates: (m) => ratesOf(m, typed.months, measured), fairs },
+    plan: { from: a.today.slice(0, 7), newOrders, salesAsOrders, rates: (m) => ratesOf(m, typed.months, measured), fairs },
     measured, typed: typed.months, fairs: fairs !== null, reason: null,
   };
 }

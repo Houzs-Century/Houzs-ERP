@@ -90,7 +90,7 @@ describe('the P&L forecast beside the months', () => {
 
   const measured = { from: '2026-08-01', to: '2026-10-31', depositSen: 636, ordersSen: 1000, settlementSen: 340, salesSen: 1000, depositBp: 6360, settlementBp: 3400 };
   const month = (ym: string, o: Partial<CollectedMonth> = {}): CollectedMonth => ({
-    month: ym, newOrdersSen: 100, depositBp: 6360, depositTyped: false, depositSen: 64, salesSen: 100, settlementBp: 3400, settlementTyped: false, settlementSen: 34, ...o,
+    month: ym, newOrdersSen: 100, onTypedSales: false, depositBp: 6360, depositTyped: false, depositSen: 64, salesSen: 100, settlementBp: 3400, settlementTyped: false, settlementSen: 34, ...o,
   });
 
   it('from the current month on: the collection rates it used, a typed one named; any other month by the mix; the fairs on their own delays', () => {
@@ -102,6 +102,15 @@ describe('the P&L forecast beside the months', () => {
     expect(note).toContain("Any other month's sales come in as the customers paid from Aug 2026 to Oct 2026: 100% as deposits in the order month.");
     expect(note).toContain('the commission and the setup & dismantle transport a month later, the booth setup two months later.');
     expect(note).not.toContain('Sales come in as');
+  });
+
+  it("the months whose typed sales stand for their new orders, as runs (owner 2026-12-22: 「有的话就跟着手打这些」); none, nothing said", () => {
+    const typed = (ym: string) => month(ym, { onTypedSales: true });
+    const note = forecastNote(forecast({
+      collection: { from: '2026-12', measured, months: [typed('2026-12'), typed('2027-01'), typed('2027-02'), month('2027-03'), typed('2027-04'), typed('2027-12'), typed('2028-01')], fairs: false, reason: null },
+    }));
+    expect(note).toContain("Where the Forecast P&L's sales are typed (Dec 2026 to Feb 2027, Apr 2027, Dec 2027 to Jan 2028), those sales stand for the month's new orders.");
+    expect(forecastNote(forecast({ collection: { from: '2026-12', measured, months: [month('2026-12')], fairs: false, reason: null } }))).not.toContain('those sales stand for');
   });
 
   it('every month by the rates and no fairs: neither the mix nor the fairs are said', () => {
