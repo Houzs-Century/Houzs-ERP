@@ -30,10 +30,11 @@
 // deposit invoice of any status, paid in a month BEFORE its order's first live
 // invoice. Money paid in the invoice's own month is left as it is: it would
 // move nothing. An order is left alone, by name, when it is no live order,
-// already has an open deposit invoice, its first invoice is not posted, that
-// invoice cannot take the money (credit notes already on it plus the new money
-// above its total: a part delivery, or AutoCount money counted again), or the
-// money is more than the order holds now.
+// already has an open deposit invoice, money left it (a refund, a move) on or
+// before its first invoice's day, that invoice is not posted, that invoice
+// cannot take the money (credit notes already on it plus the new money above
+// its total: a part delivery, or AutoCount money counted again), or the money
+// is more than the order holds now.
 //
 // HOW.
 // MODE=plan (the default) reads and prints how many payments and orders it

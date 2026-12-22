@@ -46,7 +46,7 @@ describe('selectBackfill', () => {
       pay('ac', 'SO-1', '2026-09-02', 100_00, 'imported'),
       pay('mv', 'SO-1', '2026-09-03', 100_00, 'converted'),
       pay('mi', 'SO-1', '2026-09-04', 100_00, 'transfer', 'other'),
-      pay('rf', 'SO-1', '2026-09-05', -100_00),
+      pay('rf', 'SO-1', '2026-10-07', -100_00),
       pay('old', 'SO-1', '2026-08-31', 100_00),
       pay('had', 'SO-1', '2026-09-06', 100_00),
       pay('gone', 'SO-1', '2026-09-07', 100_00),
@@ -96,12 +96,19 @@ describe('selectBackfill', () => {
       i.notes.push({ so_doc_no: 'SO-1', sales_invoice_id: 'i1', kind: 'CN', status: 'POSTED', total_sen: 300_000 });
     }, 'its first invoice SI-i1 cannot take it'],
     ['money refunded since', (i) => { i.payments.push(pay('r', 'SO-1', '2026-11-01', -400_000)); }, 'more than the money the order holds now'],
+    ['money moved off it before its invoice', (i) => { i.payments.push(pay('m', 'SO-1', '2026-10-06', -10_000, 'converted', 'p9')); }, 'money left it before its invoice (a refund or a move)'],
   ])('leaves %s alone, by name', (_what, change, why) => {
     const input = base();
     change(input);
     const { take, skip } = selectBackfill(input);
     expect(take).toEqual([]);
     expect(skip).toEqual([{ soDocNo: 'SO-1', why, payments: 1, sen: 225_000 }]);
+  });
+
+  test('money that left after the invoice does not stop the order: the invoice had closed the deposits by then', () => {
+    const input = base();
+    input.payments.push(pay('r', 'SO-1', '2026-10-07', -10_000));
+    expect(selectBackfill(input).take.map((o) => o.soDocNo)).toEqual(['SO-1']);
   });
 
   test('a cancelled note on the invoice takes nothing off it, and the invoice may be taken to the last sen', () => {

@@ -49,6 +49,9 @@ const group = (rows, key) => {
  *   - it is not a live order (`notAnOrder`);
  *   - a deposit invoice already stands open on it, since the close-out would
  *     close that one too;
+ *   - money left it (a refund, a move to another order) on or before its
+ *     first invoice's day: had the invoices stood, that money would have come
+ *     off them on its own day (deposit-refunds.ts), which this does not do;
  *   - its first invoice is not posted;
  *   - its first invoice cannot take the money: what credit notes already took
  *     off that invoice (an AutoCount deposit, a deposit invoice closed there)
@@ -91,6 +94,7 @@ export function selectBackfill({ fromDate, payments, orders, invoices, depositIn
       leave('a deposit invoice already stands open on it');
       continue;
     }
+    if (rows.some((p) => sen(p.amount_sen) < 0 && (dayOf(p.paid_at) ?? '') <= invDay)) { leave('money left it before its invoice (a refund or a move)'); continue; }
     if (!postedInvoiceIds.has(String(inv.id))) { leave(`its first invoice ${inv.invoice_number} is not posted`); continue; }
     const taken = (notesOn.get(String(inv.id)) ?? [])
       .filter((n) => n.kind === 'CN' && n.status !== 'CANCELLED')
