@@ -184,8 +184,11 @@ describe('the collection rates table', () => {
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ months }),
   }, ENV);
 
-  test('reads the measured rates and what is typed for the next 12 months', async () => {
-    const { app } = harness(undefined, [{ company_id: CO, month: '2026-12', deposit_bp: 5000, settlement_bp: null }]);
+  test('reads the measured rates and what is typed for the next 12 months, not a month gone by (the PUT would refuse it back)', async () => {
+    const { app } = harness(undefined, [
+      { company_id: CO, month: '2026-12', deposit_bp: 5000, settlement_bp: null },
+      { company_id: CO, month: '2026-10', deposit_bp: 7000, settlement_bp: null },
+    ]);
     const res = await app.request('/accounting/reports/cash-flow-forecast/rates', {}, ENV);
     expect(res.status).toBe(200);
     const b = (await res.json()) as RatesPayload;

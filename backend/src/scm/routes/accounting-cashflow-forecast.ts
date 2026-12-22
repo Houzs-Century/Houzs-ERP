@@ -870,7 +870,8 @@ export type CollectionRatesPayload = {
   currentMonth: string; shown: string[]; months: TypedRates; measured: MeasuredCollection | null; reason: string | null;
 };
 
-/** GET: the rates measured over the 3 complete months before today and what is typed (owner 2026-12-22: a month's typed rate wins). */
+/** GET: the rates measured over the 3 complete months before today and what is typed for the 12 months the PUT takes
+    (owner 2026-12-22: a month's typed rate wins). A month gone by is left out, so what is read can be sent back as it is. */
 export const collectionRatesGetHandler = async (c: Ctx): Promise<Response> => {
   if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_PERM, 403);
   const co = requireActiveCompanyId(c);
@@ -883,7 +884,9 @@ export const collectionRatesGetHandler = async (c: Ctx): Promise<Response> => {
   const got = await loadMeasured(sb, co.companyId, { today, layoutIds: allowedIds(c), counted });
   if (!got.ok) return c.json({ error: 'load_failed', reason: got.reason }, 500);
   const currentMonth = today.slice(0, 7);
-  const payload: CollectionRatesPayload = { currentMonth, shown: shownMonths(currentMonth), months: typed.months, measured: got.measured, reason: got.reason };
+  const shown = shownMonths(currentMonth);
+  const months = Object.fromEntries(Object.entries(typed.months).filter(([m]) => shown.includes(m)));
+  const payload: CollectionRatesPayload = { currentMonth, shown, months, measured: got.measured, reason: got.reason };
   return c.json(payload);
 };
 
