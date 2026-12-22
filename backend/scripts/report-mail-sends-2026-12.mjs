@@ -118,6 +118,26 @@ try {
        GROUP BY 1 ORDER BY 2 DESC`,
   );
   show(
+    "month to date: recipients per sent API call (Resend counts each To, Cc and Bcc address as one email)",
+    await pg`
+      SELECT (created_at::timestamptz AT TIME ZONE 'UTC')::date AS day,
+             count(*)::int AS api_calls,
+             sum(array_length(regexp_split_to_array(trim(to_addr), '[,;]\\s*'), 1))::int AS to_recipients
+        FROM email_log
+       WHERE status = 'sent' AND created_at::timestamptz >= '2026-12-01T00:00:00Z'::timestamptz
+       GROUP BY 1 ORDER BY 1`,
+  );
+  show(
+    "month to date: outbox rows with Cc or Bcc (their extra addresses also count at Resend)",
+    await pg`
+      SELECT count(*)::int AS rows_with_cc_or_bcc,
+             sum(array_length(regexp_split_to_array(coalesce(cc_address, ''), '[,;]\\s*'), 1) FILTER (WHERE cc_address IS NOT NULL AND cc_address <> ''))::int AS cc_addresses,
+             sum(array_length(regexp_split_to_array(coalesce(bcc_address, ''), '[,;]\\s*'), 1) FILTER (WHERE bcc_address IS NOT NULL AND bcc_address <> ''))::int AS bcc_addresses
+        FROM email_outbox
+       WHERE status = 'sent' AND created_at >= '2026-12-01T00:00:00Z'::timestamptz
+         AND ((cc_address IS NOT NULL AND cc_address <> '') OR (bcc_address IS NOT NULL AND bcc_address <> ''))`,
+  );
+  show(
     "ASSR alert sends per UTC day, 1-22 Dec: distinct cases",
     await pg`
       SELECT (created_at::timestamptz AT TIME ZONE 'UTC')::date AS day, count(*)::int AS sends,
