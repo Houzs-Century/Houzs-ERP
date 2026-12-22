@@ -31,7 +31,8 @@ const regionState: {
 const printAll = vi.fn(async () => {});
 const printOne = vi.fn(async () => {});
 const printRegions = vi.fn(async () => {});
-vi.mock('../lib/packing-list-pdf', () => ({ generatePackingListsPdf: printAll, generatePackingListPdf: printOne, generatePackingRegionsPdf: printRegions }));
+const printCustomers = vi.fn(async () => {});
+vi.mock('../lib/packing-list-pdf', () => ({ generatePackingListsPdf: printAll, generatePackingListPdf: printOne, generatePackingRegionsPdf: printRegions, generatePackingCustomersPdf: printCustomers }));
 
 const { DoPackingListsView } = await import('./DoPackingListsView');
 const { MobilePackingLists } = await import('../../../mobile/MobilePackingLists');
@@ -40,7 +41,7 @@ afterEach(() => {
   cleanup();
   state.data = undefined; state.error = null; state.lastDate = null;
   scanState.data = undefined; scanState.lastDate = null;
-  printAll.mockClear(); printOne.mockClear(); printRegions.mockClear();
+  printAll.mockClear(); printOne.mockClear(); printRegions.mockClear(); printCustomers.mockClear();
   regionState.data = undefined; regionState.error = null; regionState.lastUnassigned = null; regionState.lastEnabled = null;
 });
 
@@ -142,7 +143,35 @@ describe('Packing Lists tab — By region', () => {
   });
 });
 
+describe('Packing Lists tab — By customer (owner 2026-12-22)', () => {
+  it('the toggle writes view=customer; one row per region with no lorry column; Print all prints the customer sheets', async () => {
+    const regions = [regionRow({}), regionRow({ region: 'SOUTHERN', label: 'Southern' })];
+    regionState.data = { date: '2026-11-28', unassigned_only: false, regions };
+    state.data = { date: '2026-11-28', lists: [] };
+    render(<MemoryRouter initialEntries={['/x?tab=packing&date=2026-11-28']}><DoPackingListsView /><Where /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: /By customer/ }));
+    expect(screen.getByTestId('where').textContent).toMatch(/view=customer/);
+    expect(screen.getByText('KL/SEL')).toBeTruthy();
+    expect(screen.queryByText(/VJK 8821/)).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: /Lorries/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Print all 2 regions/ }));
+    await waitFor(() => expect(printCustomers).toHaveBeenCalledWith(regions, { date: '2026-11-28', action: 'print', scope: 'company' }));
+    expect(printRegions).not.toHaveBeenCalled();
+  });
+});
+
 describe('phone — Packing lists card on Delivery Orders', () => {
+  it('By customer lists the regions without lorries and prints the customer sheets', async () => {
+    const regions = [regionRow({})];
+    regionState.data = { date: '2026-11-28', unassigned_only: false, regions };
+    render(<MobilePackingLists />);
+    fireEvent.click(screen.getByRole('button', { name: 'By customer' }));
+    expect(screen.getByText('KL/SEL')).toBeTruthy();
+    expect(screen.queryByText(/VJK 8821/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Print all 1 region$/ }));
+    await waitFor(() => expect(printCustomers).toHaveBeenCalledWith(regions, expect.objectContaining({ action: 'preview', scope: 'company' })));
+  });
+
   it('By region lists the regions and prints them all into one preview', async () => {
     const regions = [regionRow({})];
     regionState.data = { date: '2026-11-28', unassigned_only: false, regions };

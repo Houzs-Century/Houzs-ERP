@@ -183,7 +183,7 @@ The pitfalls that recurred most, one line each.
 ### Frontend UI
 
 - A mutation with no error path hides the server's refusal; show the server's sentence → `frontend/scripts/check-silent-writes.mjs`.
-- A hook after an early return crashes on a cold load → `frontend/eslint.config.mjs` (`react-hooks/rules-of-hooks`).
+- A hook after an early return crashes on a cold load → `frontend/oxlint.config.mjs` (`react-hooks-js/rules-of-hooks`).
 - Menus inside clipped containers portal through `frontend/src/lib/anchoredPanel.ts`; native `confirm()` prompts are replaced by in-app dialogs.
 - Dates go through `fmtDate` and `DateField`; money shows 2 decimals with thousands separators everywhere, exports included → `backend/scripts/check-date-formatting.mjs`.
 - Status words come from `frontend/src/vendor/scm/lib/status-pill.ts`, not per-page maps; never print a raw enum.

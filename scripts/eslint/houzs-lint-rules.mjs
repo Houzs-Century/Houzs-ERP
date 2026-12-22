@@ -40,17 +40,22 @@ const asNever = {
     'green. Type the value, or import the shared constant that already types it.',
 };
 
-export { houzsPlugin } from './houzs-plugin.mjs';
-
 export const restrictedSyntax = [doStatusList, financeKeyListSnake, financeKeyListCamel, asNever];
 
 /** Every rule is `warn`: scripts/lint-ratchet.mjs is the gate, with per-file ceilings that only fall. */
 export const sharedRules = {
-  '@typescript-eslint/no-floating-promises': 'warn',
-  '@typescript-eslint/no-unnecessary-condition': ['warn', { allowConstantLoopConditions: true }],
-  '@typescript-eslint/no-explicit-any': 'warn',
-  'no-restricted-syntax': ['warn', ...restrictedSyntax],
+  'typescript/no-floating-promises': 'warn',
+  'typescript/no-unnecessary-condition': ['warn', { allowConstantLoopConditions: true }],
+  'typescript/no-explicit-any': 'warn',
+  'houzs/no-restricted-syntax': ['warn', ...restrictedSyntax],
   'houzs/no-prose-comments': 'warn',
   'houzs/no-imperative-timers': 'warn',
   'houzs/no-abbreviated-names': 'warn',
+};
+
+/** What both apps' oxlint.config.mjs start from: only the rules named here run. */
+export const sharedConfig = {
+  jsPlugins: [new URL('./houzs-plugin.mjs', import.meta.url).href],
+  categories: { correctness: 'off' },
+  options: { typeAware: true },
 };

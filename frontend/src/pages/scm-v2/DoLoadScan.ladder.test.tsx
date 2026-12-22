@@ -83,14 +83,14 @@ const press = (): { id: string; status: string } => {
   return mutate.mock.calls[0]![0] as { id: string; status: string };
 };
 
-/* eslint-disable no-restricted-syntax -- the owner's spec, not a partition of do_status; see above */
+/* eslint-disable houzs/no-restricted-syntax -- the owner's spec, not a partition of do_status; see above */
 const LADDER: Array<[from: string, label: string, writes: string]> = [
   ["DRAFT", "Confirm loading", "LOADED"],
   ["LOADED", "Confirm Loaded", "DISPATCHED"],
   ["DISPATCHED", "Confirm Departure", "IN_TRANSIT"],
   ["IN_TRANSIT", "Confirm Delivered", "DELIVERED"],
 ];
-/* eslint-enable no-restricted-syntax */
+/* eslint-enable houzs/no-restricted-syntax */
 
 describe("the scan offers the next step, and only the next step", () => {
   it.each(LADDER)("%s offers %s and writes %s", (from, label, writes) => {
@@ -113,7 +113,7 @@ describe("the scan offers the next step, and only the next step", () => {
   });
 
   it("never writes a rung the document has already passed", () => {
-    // eslint-disable-next-line no-restricted-syntax -- an ORDERING, not a set: DO_STATUSES carries no rung order
+    // eslint-disable-next-line houzs/no-restricted-syntax -- an ORDERING, not a set: DO_STATUSES carries no rung order
     const order = ["DRAFT", "LOADED", "DISPATCHED", "IN_TRANSIT", "DELIVERED"];
     for (const [from, , writes] of LADDER) {
       expect(order.indexOf(writes)).toBe(order.indexOf(from) + 1);
