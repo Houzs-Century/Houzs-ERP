@@ -1,0 +1,98 @@
+import { fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+import { useConvertSosToDo } from "./delivery-planning-queries";
+import { convertSummary, type ConvertPickLine, type NotReadyChoice } from "./convert-not-ready";
+import { NotReadyChoiceDialog } from "../components/NotReadyChoiceDialog";
+
+vi.mock("./dialog-service", () => ({ serviceNotify: vi.fn() }));
+vi.mock("./sales-order-queries", () => ({ invalidateSoLists: vi.fn() }));
+
+const { authedFetch } = vi.hoisted(() => ({ authedFetch: vi.fn() }));
+vi.mock("./authed-fetch", () => ({ authedFetch }));
+
+const pending = { status: "PENDING" as const, reason: "No stock has been set aside for this line yet." };
+const LINES: ConvertPickLine[] = [
+  { soItemId: "a1", docNo: "SO-A", remaining: 1, itemCode: "BED-1", notReady: null },
+  { soItemId: "a2", docNo: "SO-A", remaining: 2, itemCode: "BOLSTER", notReady: pending },
+  { soItemId: "b1", docNo: "SO-B", remaining: 1, itemCode: "PILLOW", notReady: pending },
+  { soItemId: "c1", docNo: "SO-C", remaining: 1, itemCode: "SOFA", notReady: null },
+];
+
+const posts: Array<{ picks: Array<{ soItemId: string }>; confirmNotReady?: boolean }> = [];
+beforeEach(() => {
+  posts.length = 0;
+  authedFetch.mockReset();
+  authedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/delivery-orders-mfg/deliverable-so-lines")) return { lines: LINES };
+    if (url.startsWith("/delivery-orders-mfg/from-sos")) {
+      posts.push(JSON.parse(String(init?.body)));
+      return { id: `do-${posts.length}`, doNumber: `DO-${posts.length}` };
+    }
+    return {};
+  });
+});
+
+const wrapper = ({ children }: { children: React.ReactNode }) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+};
+
+async function run(answer: NotReadyChoice | null) {
+  const ask = vi.fn(async () => answer);
+  const { result } = renderHook(() => useConvertSosToDo(), { wrapper });
+  const res = await result.current.mutateAsync({ docNos: ["SO-A", "SO-B", "SO-C"], chooseNotReady: ask });
+  return { res, ask };
+}
+
+describe("Delivery Planning convert asks Item Not Ready once for the whole batch", () => {
+  test("asks one time, naming every not-ready line across the orders", async () => {
+    const { ask } = await run("ready_only");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect((ask.mock.calls[0] as unknown as [ConvertPickLine[]])[0].map((l) => l.soItemId)).toEqual(["a2", "b1"]);
+  });
+
+  test("Ready items only: leaves not-ready lines on the order, and an order with none ready gets no DO", async () => {
+    const { res } = await run("ready_only");
+    expect(posts.map((p) => p.picks.map((x) => x.soItemId)).sort()).toEqual([["a1"], ["c1"]]);
+    expect(posts.every((p) => p.confirmNotReady === undefined)).toBe(true);
+    expect(res.skipped).toEqual([{ docNo: "SO-B", reason: "not_ready" }]);
+    expect(res.leftNotReady.map((l) => l.soItemId)).toEqual(["a2", "b1"]);
+  });
+
+  test("Deliver all anyway: every line goes, answered once so the server does not ask per order", async () => {
+    const { res } = await run("all");
+    expect(posts).toHaveLength(3);
+    expect(posts.every((p) => p.confirmNotReady === true)).toBe(true);
+    expect(res.skipped).toEqual([]);
+    expect(res.leftNotReady).toEqual([]);
+  });
+
+  test("Cancel creates nothing", async () => {
+    const { res } = await run(null);
+    expect(res.cancelled).toBe(true);
+    expect(posts).toHaveLength(0);
+  });
+
+  test("the notice names what was left for later", () => {
+    const s = convertSummary({
+      converted: [{ docNo: "SO-A", doNumber: "DO-1" }],
+      skipped: [{ docNo: "SO-B", reason: "not_ready" }],
+      failed: [],
+      leftNotReady: [LINES[1]!, LINES[2]!],
+    });
+    expect(s.body).toContain("No DO for 1 with no ready items: SO-B.");
+    expect(s.body).toContain("Left on the Sales Order for later (not ready): BOLSTER (SO-A), PILLOW (SO-B).");
+  });
+
+  test("the dialog's three answers", () => {
+    const onChoose = vi.fn();
+    render(<NotReadyChoiceDialog lines={[LINES[1]!, LINES[2]!]} onChoose={onChoose} />);
+    expect(screen.getAllByTestId("not-ready-line")).toHaveLength(2);
+    fireEvent.click(screen.getByText("Ready items only"));
+    fireEvent.click(screen.getByText("Deliver all anyway"));
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(onChoose.mock.calls).toEqual([["ready_only"], ["all"], [null]]);
+  });
+});

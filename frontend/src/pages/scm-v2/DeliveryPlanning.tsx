@@ -42,6 +42,8 @@ import { useDeliveryRowOrder, useSetRowOrder, orderComparator, mergeShownOrder }
 import { compareByDeliverySlot } from '../../vendor/scm/lib/delivery-date-group';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
+import { useNotReadyChoice } from '../../vendor/scm/components/NotReadyChoiceDialog';
+import { convertSummary } from '../../vendor/scm/lib/convert-not-ready';
 import { transferToLabel } from '../../lib/convertScope';
 import {
   useConvertSosToDo,
@@ -165,6 +167,7 @@ export const DeliveryPlanning = () => {
     setScheduling(false);
   };
   const convertSos = useConvertSosToDo();
+  const notReadyChoice = useNotReadyChoice();
 
   const updateFields = useUpdateDeliveryFields();
   const [settingStatus, setSettingStatus] = useState(false);
@@ -214,23 +217,10 @@ export const DeliveryPlanning = () => {
     const wanted = [...new Set(docNos.filter(Boolean))];
     if (wanted.length === 0 || convertSos.isPending) return;
     try {
-      const res = await convertSos.mutateAsync({ docNos: wanted });
+      const res = await convertSos.mutateAsync({ docNos: wanted, chooseNotReady: notReadyChoice.ask });
+      if (res.cancelled) return;
       setSel(new Set());
-      const parts: string[] = [];
-      if (res.converted.length > 0) {
-        parts.push(`Transferred ${res.converted.length} sales order${res.converted.length === 1 ? '' : 's'} to Delivery Order (${res.converted.map((r) => r.doNumber).join(', ')}).`);
-      }
-      if (res.skipped.length > 0) {
-        parts.push(`Skipped ${res.skipped.length} already fully delivered: ${res.skipped.map((r) => r.docNo).join(', ')}.`);
-      }
-      if (res.failed.length > 0) {
-        parts.push(`Failed ${res.failed.length}: ${res.failed.map((r) => `${r.docNo} (${r.message})`).join('; ')}.`);
-      }
-      notify({
-        title: res.converted.length > 0 ? 'Transfer complete' : 'Nothing transferred',
-        body: parts.join(' ') || 'No deliverable lines were found.',
-        tone: res.failed.length > 0 ? 'error' : 'info',
-      });
+      notify(convertSummary(res));
     } catch (e) {
       notify({ title: 'Transfer failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     }
@@ -451,6 +441,7 @@ export const DeliveryPlanning = () => {
 
   return (
     <div className="space-y-4">
+      {notReadyChoice.dialog}
       <PageHeader
         eyebrow="Delivery"
         title="Delivery Planning"
