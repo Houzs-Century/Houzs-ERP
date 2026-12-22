@@ -330,10 +330,16 @@ const STATUS_EXPORT_TABLES = ["assr_cases", "assr_case_address", "assr_items"] a
 
 /** The sheet's status export as last built while the ASSR tables' change counter stood at the one in `key`; built and kept otherwise. A null key always builds (Supabase egress, 18 Dec 2026). */
 export async function keptOrBuilt(kv: KVNamespace | undefined, key: string | null, build: () => Promise<string>): Promise<string> {
-  const kept = kv && key ? await kv.get(key).catch(() => null) : null;
+  if (!kv || !key) return build();
+  const store = kv;
+  const warn = (what: string) => (e: unknown): null => {
+    console.warn(`[assr-status-export] cache ${what} failed; built afresh:`, e instanceof Error ? e.message : e);
+    return null;
+  };
+  const kept = await store.get(key).catch(warn("read"));
   if (kept != null) return kept;
   const body = await build();
-  if (kv && key) await kv.put(key, body, { expirationTtl: CHANGE_GATE_MAX_SKIP_SECONDS }).catch(() => undefined);
+  await store.put(key, body, { expirationTtl: CHANGE_GATE_MAX_SKIP_SECONDS }).catch(warn("write"));
   return body;
 }
 

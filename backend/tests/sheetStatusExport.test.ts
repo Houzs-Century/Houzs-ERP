@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { describe, expect, test, beforeAll, beforeEach } from "vitest";
+import { describe, expect, test, beforeAll, beforeEach, vi } from "vitest";
 import intake, { keptOrBuilt } from "../src/routes/assrFormIntake";
 
 // Sheet status export (Nick 2026-07-14) — the HC Delivery sheet's Apps
@@ -229,5 +229,16 @@ describe("keptOrBuilt (status export kept while the ASSR tables are unchanged)",
     await keptOrBuilt(kv, null, build);
     expect(builds).toBe(2);
     expect(m.size).toBe(0);
+  });
+
+  test("a failing cache still answers with a fresh export and logs the failure", async () => {
+    const down = async () => { throw new Error("kv down"); };
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await keptOrBuilt({ get: down, put: down } as unknown as KVNamespace, "assr-status-export:v1:1:500", async () => "{}")).toBe("{}");
+    expect(warned.mock.calls.map((c) => String(c[0]))).toEqual([
+      "[assr-status-export] cache read failed; built afresh:",
+      "[assr-status-export] cache write failed; built afresh:",
+    ]);
+    warned.mockRestore();
   });
 });
