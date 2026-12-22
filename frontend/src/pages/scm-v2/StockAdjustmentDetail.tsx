@@ -4,7 +4,7 @@ import { LazySlot } from '../../components/LazySlot';
 import { lazy, useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
-import { History, Pencil, X, ClipboardList, Ban, RotateCcw } from 'lucide-react';
+import { History, Pencil, X, ClipboardList, Ban, RotateCcw, XCircle } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { adjustmentReasonLabel, fmtDateTime, fmtQty } from '@2990s/shared';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -25,7 +25,7 @@ const DocDsNumbers = lazy(() => import('./ds/DocDsNumbers').then((m) => ({ defau
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
-const DANGER_BTN = { background: 'var(--c-danger, #c0392b)', borderColor: 'var(--c-danger, #c0392b)', color: '#fff' } as const;
+const CANCEL_BTN = { color: 'rgb(var(--hz-err))', borderColor: 'rgb(var(--hz-err) / 0.4)' } as const;
 
 const qtyColor = (q: number) => (q < 0 ? 'var(--c-festive-b, #B8331F)' : 'var(--c-ink)');
 
@@ -86,13 +86,13 @@ export const StockAdjustmentDetail = () => {
                 <ClipboardList {...ICON} /> View stock take
               </Button>
             ) : cancelled ? (
-              <Button variant="primary" size="md" disabled={flows.pending} onClick={() => void flows.startReopen()}>
+              <Button variant="secondary" size="md" disabled={flows.pending} onClick={() => void flows.startReopen()}>
                 <RotateCcw {...ICON} /> Reopen
               </Button>
             ) : (
               <>
-                <Button variant="secondary" size="md" style={DANGER_BTN} disabled={flows.pending} onClick={() => void flows.startCancel()}>
-                  <Ban {...ICON} /> Cancel
+                <Button variant="secondary" size="md" style={CANCEL_BTN} disabled={flows.pending} onClick={() => void flows.startCancel()}>
+                  <XCircle {...ICON} /> Cancel
                 </Button>
                 <Button variant="primary" size="md" onClick={() => navigate(`/scm/stock-adjustments/${doc.id}/edit`)}>
                   <Pencil {...ICON} /> Edit
