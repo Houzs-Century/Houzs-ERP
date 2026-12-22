@@ -56,6 +56,27 @@ describe('readSoLineFreeze', () => {
     expect(read.ok && read.fullyFrozen).toBe(true);
   });
 
+  test('a gift the invoice lists as to follow freezes nothing: not its own line, not the order once that line is gone', async () => {
+    const sb = fakeSb({
+      mfg_sales_order_items: [
+        { id: 'a', doc_no: 'SO-1', cancelled: false, variants: {} },
+        { id: 'gift', doc_no: 'SO-1', cancelled: false, variants: {} },
+      ],
+      delivery_orders: [{ id: 'do-1', so_doc_no: 'SO-1', status: 'LOADED' }],
+      delivery_order_items: [{ delivery_order_id: 'do-1', so_item_id: 'a' }],
+      sales_invoices: [{ id: 'si-1', so_doc_no: 'SO-1', status: 'SENT' }],
+      sales_invoice_items: [
+        { sales_invoice_id: 'si-1', so_item_id: null, do_item_id: 'di-1', to_follow: false },
+        { sales_invoice_id: 'si-1', so_item_id: 'gift', do_item_id: null, to_follow: true },
+        { sales_invoice_id: 'si-1', so_item_id: null, do_item_id: null, to_follow: true },
+      ],
+    });
+    const read = await readSoLineFreeze(sb, 'SO-1');
+    expect(soLineWriteRefusal(read, ['a'])?.error).toBe('so_line_frozen');
+    expect(soLineWriteRefusal(read, ['gift'])).toBeNull();
+    expect(read.ok && read.fullyFrozen).toBe(false);
+  });
+
   test('a sofa build answers for all its modules', async () => {
     const sb = fakeSb({
       mfg_sales_order_items: [

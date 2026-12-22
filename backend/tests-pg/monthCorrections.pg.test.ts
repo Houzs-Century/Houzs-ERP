@@ -53,12 +53,13 @@ const TABLES = `
   CREATE TABLE scm.customer_credits (${ID}, debtor_code text NOT NULL, debtor_name text, entry_date date NOT NULL DEFAULT CURRENT_DATE, amount_sen integer NOT NULL, source_type text NOT NULL,
     source_doc_no text, source_doc_id uuid, notes text, created_at ${NOW}, created_by uuid);
   CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint NOT NULL, status scm.mfg_so_status NOT NULL, debtor_code text, debtor_name text NOT NULL, customer_id uuid,
-    total_revenue_sen ${SEN}, local_total_sen ${SEN}, deposit_sen ${SEN}, linked_ac_docno text);
+    customer_state text, customer_country text, total_revenue_sen ${SEN}, local_total_sen ${SEN}, deposit_sen ${SEN}, linked_ac_docno text);
+  CREATE TABLE scm.mfg_sales_order_items (${ID}, doc_no text NOT NULL REFERENCES scm.mfg_sales_orders(doc_no), total_sen ${SEN}, cancelled boolean NOT NULL DEFAULT false, ${LINE});
   CREATE TABLE scm.mfg_sales_order_payments (${ID}, so_doc_no text NOT NULL, paid_at date NOT NULL, method text NOT NULL, amount_sen integer NOT NULL, account_sheet text, note text,
     is_deposit boolean NOT NULL DEFAULT false, created_at ${NOW}, created_by uuid, converted_from_so_doc_no text, converted_to_so_doc_no text, mirror_of_payment_id uuid, refund_pv_id uuid);
-  CREATE TABLE scm.delivery_orders (${ID}, do_number text NOT NULL, so_doc_no text, debtor_code text, debtor_name text NOT NULL, do_date date NOT NULL, delivered_at timestamptz, customer_delivered_date date,
+  CREATE TABLE scm.delivery_orders (${ID}, do_number text NOT NULL, so_doc_no text, debtor_code text, debtor_name text NOT NULL, do_date date NOT NULL, driver_id uuid, delivered_at timestamptz, customer_delivered_date date,
     status scm.do_status NOT NULL, currency scm.currency_code NOT NULL DEFAULT 'MYR', local_total_sen ${SEN}, migrated_no_stock boolean NOT NULL DEFAULT false, ${CUSTOMER});
-  CREATE TABLE scm.delivery_order_items (${ID}, delivery_order_id uuid NOT NULL REFERENCES scm.delivery_orders(id), ${LINE});
+  CREATE TABLE scm.delivery_order_items (${ID}, delivery_order_id uuid NOT NULL REFERENCES scm.delivery_orders(id), so_item_id uuid, ${LINE});
   CREATE TABLE scm.delivery_return_items (${ID}, delivery_return_id uuid NOT NULL, do_item_id uuid, qty_returned integer NOT NULL);
   CREATE TABLE scm.sales_invoices (${ID}, invoice_number text NOT NULL UNIQUE, so_doc_no text, delivery_order_id uuid, debtor_code text, debtor_name text NOT NULL, invoice_date date NOT NULL DEFAULT now(),
     due_date date, currency scm.currency_code NOT NULL DEFAULT 'MYR', subtotal_sen ${SEN}, discount_sen ${SEN}, tax_sen ${SEN}, total_sen ${SEN}, paid_sen ${SEN},
@@ -67,7 +68,7 @@ const TABLES = `
     others_cost_sen ${SEN}, service_cost_sen ${SEN}, local_total_sen ${SEN}, total_cost_sen ${SEN}, total_margin_sen ${SEN}, margin_pct_basis ${SEN}, line_count ${SEN},
     linked_ac_docno text, migrated_no_stock boolean NOT NULL DEFAULT false, ${CUSTOMER});
   CREATE TABLE scm.sales_invoice_items (${ID}, sales_invoice_id uuid NOT NULL REFERENCES scm.sales_invoices(id), so_item_id uuid, do_item_id uuid, tax_sen ${SEN}, line_total_sen ${SEN}, line_cost_sen ${SEN},
-    line_margin_sen ${SEN}, notes text, ${LINE});
+    line_margin_sen ${SEN}, notes text, to_follow boolean NOT NULL DEFAULT false, ${LINE});
   CREATE TABLE scm.sales_invoice_payments (${ID}, sales_invoice_id uuid NOT NULL, method text NOT NULL, amount_sen integer NOT NULL);
   CREATE TABLE scm.purchase_invoices (${ID}, invoice_number text NOT NULL, supplier_id uuid NOT NULL REFERENCES scm.suppliers(id), invoice_date date NOT NULL, currency scm.currency_code NOT NULL DEFAULT 'MYR',
     total_sen ${SEN}, exchange_rate numeric(14,6) NOT NULL DEFAULT 1, status scm.purchase_invoice_status NOT NULL DEFAULT 'POSTED', migrated_no_stock boolean NOT NULL DEFAULT false);
@@ -152,7 +153,10 @@ const WORLD = `
   ${payment(302, 1, 'SO-FROM', 'converted', -40_000, '2026-11-05', { converted_to_so_doc_no: "'SO-TO'", mirror_of_payment_id: `'${uid(301)}'`, created_at: "'2026-11-05T03:00:00Z'" })}
   ${payment(303, 1, 'SO-FROM', 'converted', -10_000, '2026-11-07', { refund_pv_id: `'${PV}'` })}
   ${order('SO-PRICE', 1, 'DELIVERED', 0)} ${delivery(350, 1, 'SO-PRICE', '2026-11-18', 'SOFA-1', 25_000)}
-  ${order('SO-TWO', 2, 'DELIVERED', 90_000)} ${delivery(400, 2, 'SO-TWO', '2026-11-15', 'SOFA-1', 90_000)} ${payment(420, 2, 'SO-TWO', 'cash', 10_000, '2026-11-01')}
+  ${order('SO-TWO', 2, 'SHIPPED', 90_000)} ${delivery(400, 2, 'SO-TWO', '2026-11-15', 'SOFA-1', 90_000)} ${payment(420, 2, 'SO-TWO', 'cash', 10_000, '2026-11-01')}
+  INSERT INTO scm.mfg_sales_order_items (id, company_id, doc_no, item_code, item_group, qty, total_sen)
+    VALUES ('${uid(430)}', 2, 'SO-TWO', 'SOFA-1', 'sofa', 1, 90000), ('${uid(431)}', 2, 'SO-TWO', 'PROTECTOR-1', 'accessory', 1, 0);
+  UPDATE scm.delivery_order_items SET so_item_id = '${uid(430)}' WHERE id = '${uid(401)}';
   ${bill(500, 'PI-NONE', '2026-11-08', 70_000, null)} ${bill(510, 'PI-MONTH', '2026-12-02', 80_000, 'sofa')} ${bill(520, 'PI-AMOUNT', '2026-11-12', 60_000, 'sofa')} ${bill(530, 'PI-RIGHT', '2026-11-13', 55_000, 'sofa')}`;
 
 const DATE_AS_TEXT = { dateText: { to: 1082, from: [1082], serialize: (x: unknown) => x, parse: (x: unknown) => x } };
@@ -278,8 +282,10 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
   }, 90_000);
 
   test('a delivered order gets its invoice on the day of the goods it charges for; one a person cancelled, or priced unlike its delivery, does not', async () => {
-    await sql.unsafe(`INSERT INTO scm.sales_invoices (company_id, invoice_number, so_doc_no, debtor_name, invoice_date, status, total_sen, created_by)
-      VALUES (1, 'HC-SI-OLD', 'SO-LATE', 'Customer', '2026-11-20', 'CANCELLED', 300000, '${SYSTEM}')`);
+    await sql.unsafe(`WITH si AS (INSERT INTO scm.sales_invoices (company_id, invoice_number, so_doc_no, debtor_name, invoice_date, status, total_sen, created_by)
+        VALUES (1, 'HC-SI-OLD', 'SO-LATE', 'Customer', '2026-11-20', 'CANCELLED', 300000, '${SYSTEM}') RETURNING id)
+      INSERT INTO scm.sales_invoice_items (company_id, sales_invoice_id, do_item_id, item_code, item_group, qty, unit_price_sen, line_total_sen)
+        SELECT 1, id, '${uid(201)}', 'SOFA-1', 'sofa', 1, 300000, 300000 FROM si`);
     const plan = await correct('sales-invoices');
     expect(lists(plan.out, 'LEFT')).toEqual(['SO-PRICE: its deliveries charge another amount than the order', 'SO-LATE: a person cancelled its invoice']);
     const wrong = await correct('sales-invoices', { MODE: 'apply', CONFIRM: PHRASE, PLAN_ID: '0123456789ab' });
@@ -303,7 +309,7 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
     const lines = await sql`SELECT id::text AS id FROM scm.delivery_order_items WHERE delivery_order_id IN (${uid(200)}, ${uid(210)}) ORDER BY id`;
     const sb = pgrestShim(sql, 'scm');
     const made = await createSalesInvoiceFromDoLines(sb, {
-      companyId: 1, docPrefix: 'HC-', picks: lines.map((l) => ({ doItemId: String(l.id), qty: 1 })), asDraft: false, createdBy: SYSTEM, actor: null,
+      companyId: 1, docPrefix: 'HC-', picks: lines.map((l) => ({ doItemId: String(l.id), qty: 1 })), toFollow: [], asDraft: false, createdBy: SYSTEM, actor: null,
       auditNote: 'Auto: final invoice at delivery of SO-LATE (deposit-invoice flow)', invoiceDate: '2026-12-10',
     });
     expect(made).toMatchObject({ ok: true });
@@ -346,7 +352,7 @@ describePg('the corrections of sales and purchases, run by their own scripts', (
     expect(await sql`SELECT item_group FROM scm.purchase_invoice_items WHERE purchase_invoice_id = ${uid(500)}`).toEqual([{ item_group: 'sofa' }]);
   }, 90_000);
 
-  test("company 2's papers were not touched, and its own plan lists them", async () => {
+  test("company 2's papers were not touched, and its own plan lists them, a free protector still owed or not", async () => {
     expect(await sql`SELECT 1 FROM scm.journal_entries WHERE company_id = 2`).toHaveLength(0);
     expect(lists((await correct('sales-invoices', { COMPANY_ID: '2' })).out, 'TAKE')).toEqual(['SO-TWO, delivered 2026-11-15']);
   }, 60_000);

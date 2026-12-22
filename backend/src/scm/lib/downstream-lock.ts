@@ -34,6 +34,7 @@
 import { repairHeldQty } from './purchase-return-repair-held';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { chunkIn } from './paginate-all';
+import { isToFollow } from './gifts-to-follow';
 import { readPoLineLinkedGrnIds } from './po-grn-links';
 import {
   SO_LINE_FROZEN_REFUSAL,
@@ -227,22 +228,22 @@ export async function readSoLineFreeze(sb: Sb, soDocNo: string): Promise<SoLineF
   const liveDocumentCount = ownDos.filter((d) => isLive(d.status)).length + ownSis.filter((s) => isLive(s.status)).length;
 
   type DoLine = { so_item_id: string | null; delivery_order_id: string };
-  type SiLine = { so_item_id: string | null; do_item_id: string | null; sales_invoice_id: string };
+  type SiLine = { so_item_id: string | null; do_item_id: string | null; sales_invoice_id: string; to_follow: boolean | null };
   const [doByLine, doByDoc, siByLine, siByDoc] = await Promise.all([
     chunkIn<DoLine>(lineIds, (batch, from, to) =>
       sb.from('delivery_order_items').select('so_item_id, delivery_order_id').in('so_item_id', batch).range(from, to)),
     chunkIn<DoLine>(ownDos.map((d) => d.id), (batch, from, to) =>
       sb.from('delivery_order_items').select('so_item_id, delivery_order_id').in('delivery_order_id', batch).range(from, to)),
     chunkIn<SiLine>(lineIds, (batch, from, to) =>
-      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id').in('so_item_id', batch).range(from, to)),
+      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id, to_follow').in('so_item_id', batch).range(from, to)),
     chunkIn<SiLine>(ownSis.map((s) => s.id), (batch, from, to) =>
-      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id').in('sales_invoice_id', batch).range(from, to)),
+      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id, to_follow').in('sales_invoice_id', batch).range(from, to)),
   ]);
   for (const [label, r] of [['delivery_order_items', doByLine], ['delivery_order_items', doByDoc], ['sales_invoice_items', siByLine], ['sales_invoice_items', siByDoc]] as const) {
     if (r.error) return fail(`${label}: ${r.error.message}`);
   }
   const doLines = [...doByLine.data, ...doByDoc.data];
-  const siLines = [...siByLine.data, ...siByDoc.data];
+  const siLines = [...siByLine.data, ...siByDoc.data].filter((l) => !isToFollow(l));
 
   const known = (rows: Array<{ id: string; status: string | null }>) => new Map(rows.map((r) => [r.id, r.status ?? null]));
   const doStatus = known(ownDos);
