@@ -379,6 +379,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
         dress?.boxes != null ? s.typeCell : dress?.look === 'average' ? s.lookAverage : dress?.look === 'typed' ? s.lookTyped : '', fz.cls,
       ].join(' ');
       const estimate = withValues ? r.estimate?.[c.key] ?? null : null;
+      const column = c.group ? `${c.group} · ${c.label}` : c.label;
       const opens = withValues && r.detail != null && r.detail(c.key, closeDrill) != null;
       const pressed = drill?.row === r.id && drill.col === c.key && drill.at === at;
       const press = () => setDrill(pressed ? null : { row: r.id, col: c.key, at });
@@ -388,7 +389,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
         inner = (
           <span className={s.boxes} data-fit>
             {opens && (
-              <button type="button" className={s.source} tabIndex={-1} data-screen="" aria-pressed={pressed} aria-label={`Where ${label}, ${c.label} comes from`}
+              <button type="button" className={s.source} tabIndex={-1} data-screen="" aria-pressed={pressed} aria-label={`Where ${label}, ${column} comes from`}
                 title="Where it comes from" onClick={press}><Info size={12} strokeWidth={2} aria-hidden /></button>
             )}
             {dress.boxes}
@@ -407,7 +408,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
         ) : <span className={s.inner} data-fit>{shownFig}</span>;
       }
       cells.push(
-        <td key={c.key} data-col={c.key} data-column={dress?.boxes != null ? c.label : undefined} className={estimate ? `${cls} ${s.estimate}` : cls} style={fz.style}
+        <td key={c.key} data-col={c.key} data-column={dress?.boxes != null ? column : undefined} className={estimate ? `${cls} ${s.estimate}` : cls} style={fz.style}
           title={estimate ?? dress?.title ?? undefined} data-estimate={estimate ? '' : undefined}>{inner}</td>,
       );
     });

@@ -71,6 +71,12 @@ vi.mock('../../vendor/scm/lib/forecast-queries', () => ({
   useTypeForecast: (saved: unknown) => ({ typed: saved, type: vi.fn() }),
 }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
+vi.mock('./useForecastCompare', () => ({
+  useForecastCompare: () => ({
+    on: false, setOn: () => {}, offered: false, shows: false, past: [], views: {}, says: () => null, revenue: new Map(), current: null,
+    others: () => ({}), teams: () => null, newOrders: () => null, waiting: false, problem: null,
+  }),
+}));
 const xlsx = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 const { ForecastPnl } = await import('./ForecastPnl');

@@ -1,4 +1,4 @@
--- 20261222T0900_scm_stock_adjustment_cancel.sql
+-- 20261222T1700_scm_stock_adjustment_cancel.sql
 --
 -- WHY. HC-0294 (owner 2026-12-21): a stock adjustment can be cancelled, which
 -- puts its stock back exactly where it came from, and a cancelled one can be
