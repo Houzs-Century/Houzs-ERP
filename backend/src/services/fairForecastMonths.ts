@@ -19,8 +19,8 @@
 import type { Env } from '../types';
 import { pnlAndLinesForProjects } from './eventPnlBatch';
 import { readForecasts } from './eventForecastLoad';
-import { lastEventsOf, type LineSource } from './eventForecast';
-import { ORDERS_RECORD_FROM, layerEvent, type EventLayered, type LayerProject } from './eventLayers';
+import { lastEventValues, lastEventsOf, pickLastEvent, type LineSource } from './eventForecast';
+import { ORDERS_RECORD_FROM, columnOf, layerEvent, type EventLayered, type LayerProject } from './eventLayers';
 import { LEDGER_COST_CATEGORIES } from './projects';
 import { notShowroomSql } from '../scm/lib/showroom-project';
 import type { FairForecast, FairLineKey, FairMonth } from '../scm/shared/forecast-pnl';
@@ -72,19 +72,23 @@ export function addUpFairMonths(events: ReadonlyArray<{ start_date: string | nul
   return [...byMonth.values()].sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
 }
 
+async function readLive(env: Env, companyId: number): Promise<ProjectRow[]> {
+  const rows = await env.DB.prepare(
+    `SELECT p.id, p.company_id, p.code, p.name, p.brand, p.organizer, p.venue, p.start_date, p.end_date,
+            (SELECT f.total_sales FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS total_sales,
+            COALESCE((SELECT SUM(l.amount) FROM project_finance_lines l
+                       WHERE l.project_id = p.id AND l.archived_at IS NULL AND l.kind = 'income'), 0) AS income
+       FROM projects p
+      WHERE p.company_id = ? AND p.archived_at IS NULL AND COALESCE(p.status, '') <> 'cancelled' AND ${notShowroomSql('p')}`,
+  ).bind(companyId).all<ProjectRow>();
+  return rows.results.map((p) => ({ ...p, id: Number(p.id), company_id: p.company_id == null ? null : Number(p.company_id) }));
+}
+
 async function readFairs(
   env: Env, companyId: number, wanted: (startMonth: string) => boolean, today: string,
 ): Promise<{ ok: true; live: ProjectRow[]; fairs: Array<{ p: ProjectRow; got: EventLayered<ProjectRow> }> } | { ok: false; reason: string }> {
   try {
-    const rows = await env.DB.prepare(
-      `SELECT p.id, p.company_id, p.code, p.name, p.brand, p.organizer, p.venue, p.start_date, p.end_date,
-              (SELECT f.total_sales FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS total_sales,
-              COALESCE((SELECT SUM(l.amount) FROM project_finance_lines l
-                         WHERE l.project_id = p.id AND l.archived_at IS NULL AND l.kind = 'income'), 0) AS income
-         FROM projects p
-        WHERE p.company_id = ? AND p.archived_at IS NULL AND COALESCE(p.status, '') <> 'cancelled' AND ${notShowroomSql('p')}`,
-    ).bind(companyId).all<ProjectRow>();
-    const live: ProjectRow[] = rows.results.map((p) => ({ ...p, id: Number(p.id), company_id: p.company_id == null ? null : Number(p.company_id) }));
+    const live = await readLive(env, companyId);
     const asked = live.filter((p) => {
       const m = startMonthOf(p.start_date);
       return m != null && wanted(m);
@@ -133,6 +137,37 @@ export async function fairForecastByMonth(
       };
     }).sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name)),
   };
+}
+
+/** What the fairs starting in `month` were expected to sell as at `asAt`, its 1st (owner 2026-12-22, his A: a month gone
+    by rebuilt as its forecast would have stood that day): each live fair at the actual sales of the last same organiser,
+    venue and brand fair that had started before that day. Nothing typed counts (the fairs' forecasts were first typed
+    later) and no service charges (a fair's own, none yet). `priced`: the fairs a last same fair priced. */
+export async function fairSalesAsAt(
+  env: Env, companyId: number, month: string, asAt: string,
+): Promise<{ ok: true; sen: number; events: number; priced: number } | { ok: false; reason: string }> {
+  try {
+    const live = await readLive(env, companyId);
+    const asked = live.filter((p) => startMonthOf(p.start_date) === month);
+    const earlier = live.filter((p) => String(p.start_date ?? '').slice(0, 10) < asAt);
+    const lasts = asked.flatMap((p) => { const last = pickLastEvent(p, earlier); return last ? [last] : []; });
+    if (lasts.length === 0) return { ok: true, sen: 0, events: asked.length, priced: 0 };
+    const read = await pnlAndLinesForProjects(env, lasts.map((p) => ({ id: p.id, brand: p.brand, total_sales: p.total_sales })), companyId, LEDGER_COST_CATEGORIES);
+    if (!read.ok) return { ok: false, reason: `the fairs' figures: ${read.reason}` };
+    let sen = 0;
+    let priced = 0;
+    for (const last of lasts) {
+      const col = columnOf(last, read.byId);
+      if (!col) return { ok: false, reason: `no figures for event ${last.code ?? last.id}` };
+      const sales = lastEventValues(col.col, col.booksRows).sales;
+      if (sales === undefined) continue;
+      sen += toSen(sales);
+      priced += 1;
+    }
+    return { ok: true, sen, events: asked.length, priced };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 /** One fair's Setup in sen, as Project Overview reads it, in the month it starts; `source`: its own figure, its typed

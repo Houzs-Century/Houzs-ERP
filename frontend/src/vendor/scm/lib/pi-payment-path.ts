@@ -18,6 +18,8 @@
    ---------------------------------------------------------------------------- */
 
 import { rowIsHeld, type HoldFields } from '../components/HoldChip';
+import { scmAreaEnforced } from '../../../auth/scmAreaEnforced';
+import type { AuthUser } from '../../../types';
 
 /** The page-access area `/scm/payment-vouchers/new` is guarded by (App.tsx). */
 export const AP_PAYMENT_AREA = 'scm.finance.accounting';
@@ -53,13 +55,33 @@ export function apPaymentHrefFor(pi: Pick<PayablePi, 'id' | 'supplier'>): string
   return `/scm/payment-vouchers/new?${q.toString()}`;
 }
 
-/** May this user open the AP Payment screen? The same two doors ScmGuard opens
- *  for that route: `scm.access` (which `*` satisfies) or the accounting area. */
+/** What a greyed-out Record payment button says on hover. */
+export const NO_PERMISSION_TIP = 'No permission';
+
+/** The caller fields the AP Payment rule reads: the server-resolved `scm.money.move`
+ *  answer, the position's cohort, and whether Finance follows the role's matrix. */
+export type ApPaymentCaller = Pick<AuthUser, 'capabilities' | 'scm_l2_configured' | 'scm_finance_configured'> & {
+  position_policy?: { cohort?: string | null } | null;
+};
+
+/**
+ * May this user raise the AP Payment for an invoice? The doors the server opens
+ * (HC-0305): `scm.payment_voucher.create` (createPaymentVoucherHandler), a
+ * position that may move money (`scm.money.move`, i.e. moneyWriteDenial), and,
+ * once Finance follows the role's matrix, Accounting at edit or full. `*` and a
+ * god position always may.
+ */
 export function canOpenApPayment(
   can: (perm: string) => boolean,
   pageAccess: (page: string) => string,
+  user: ApPaymentCaller | null | undefined,
 ): boolean {
-  return can('scm.access') || pageAccess(AP_PAYMENT_AREA) !== 'none';
+  if (can('*') || user?.position_policy?.cohort === 'god') return true;
+  if (!can('scm.payment_voucher.create')) return false;
+  if (user?.capabilities?.['scm.money.move'] !== true) return false;
+  const level = pageAccess(AP_PAYMENT_AREA);
+  if (scmAreaEnforced(user, AP_PAYMENT_AREA)) return level === 'edit' || level === 'full';
+  return can('scm.access') || level !== 'none';
 }
 
 /** What the phone says where its payment sheet used to be. The phone has no

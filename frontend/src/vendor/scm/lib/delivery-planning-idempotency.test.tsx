@@ -54,6 +54,8 @@ const wrapper = ({ children }: { children: React.ReactNode }) => {
   return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
 };
 
+const neverAsked = () => Promise.reject(new Error("no line is not ready here"));
+
 beforeEach(() => { authedFetch.mockReset(); });
 
 describe("Delivery Planning — Convert to DO is idempotent", () => {
@@ -62,8 +64,8 @@ describe("Delivery Planning — Convert to DO is idempotent", () => {
     const { result } = renderHook(() => useConvertSosToDo(), { wrapper });
 
     const [a, b] = await Promise.all([
-      result.current.mutateAsync({ docNos: ["2990-SO-2606-019"] }),
-      result.current.mutateAsync({ docNos: ["2990-SO-2606-019"] }),
+      result.current.mutateAsync({ docNos: ["2990-SO-2606-019"], chooseNotReady: neverAsked }),
+      result.current.mutateAsync({ docNos: ["2990-SO-2606-019"], chooseNotReady: neverAsked }),
     ]);
 
     expect(server.dosCreated).toBe(1);
@@ -75,8 +77,8 @@ describe("Delivery Planning — Convert to DO is idempotent", () => {
     const server = fakeServer([{ soItemId: "sl-1", docNo: "2990-SO-2606-019", remaining: 1 }]);
     const { result } = renderHook(() => useConvertSosToDo(), { wrapper });
 
-    await result.current.mutateAsync({ docNos: ["2990-SO-2606-019"] });
-    await result.current.mutateAsync({ docNos: ["2990-SO-2606-019"] });
+    await result.current.mutateAsync({ docNos: ["2990-SO-2606-019"], chooseNotReady: neverAsked });
+    await result.current.mutateAsync({ docNos: ["2990-SO-2606-019"], chooseNotReady: neverAsked });
 
     expect(server.dosCreated).toBe(1);
     const [first, second] = server.keysSeen;
@@ -93,7 +95,7 @@ describe("Delivery Planning — Convert to DO is idempotent", () => {
 
     let out!: Awaited<ReturnType<typeof result.current.mutateAsync>>;
     await waitFor(async () => {
-      out = await result.current.mutateAsync({ docNos: ["SO-A", "SO-B", "SO-C"] });
+      out = await result.current.mutateAsync({ docNos: ["SO-A", "SO-B", "SO-C"], chooseNotReady: neverAsked });
     });
 
     expect(out.converted).toHaveLength(3);

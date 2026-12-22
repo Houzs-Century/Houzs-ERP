@@ -36,7 +36,7 @@ import { AlertCircle, MoreHorizontal, Plus, Printer, Send, Truck } from 'lucide-
 import { useAccounts, useCancelDebtorBill, useOtherDebtors } from '../../vendor/scm/lib/accounting-queries';
 import { useArInvoices, type ArListRow } from '../../vendor/scm/lib/ar-invoice-queries';
 import {
-  fetchDepositInvoiceSheets, useCancelDepositInvoice, useDepositInvoiceSettings, useDepositInvoices, useInvoiceDeliveredOrders,
+  fetchDepositInvoiceSheets, NOT_INVOICED_WHY, useCancelDepositInvoice, useDepositInvoiceSettings, useDepositInvoices, useInvoiceDeliveredOrders,
   useIssueMissingDepositInvoices,
 } from '../../vendor/scm/lib/deposit-invoice-queries';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
@@ -387,7 +387,7 @@ export const ArInvoices = ({ docKind }: { docKind?: 'DN' } = {}) => {
       {showDeposits && settings?.enabled && delivered > 0 && (
         <div className={ui.backlog}>
           <Truck size={15} />
-          <span className={ui.grow}>{delivered} delivered {delivered === 1 ? 'order' : 'orders'} still without a final invoice. Each is invoiced on the day its goods left; its deposit invoices are then closed by a credit note each.</span>
+          <span className={ui.grow}>{delivered} {delivered === 1 ? 'order' : 'orders'} delivered and not invoiced yet. Each invoice is dated the day the goods left; its deposit invoices are then closed by a credit note each.</span>
           <button type="button" className={ui.btn} disabled={invoiceDelivered.isPending || !canPost}
             title={missing > 0 ? 'Issue the deposit invoices first' : undefined}
             onClick={() => {
@@ -395,7 +395,7 @@ export const ArInvoices = ({ docKind }: { docKind?: 'DN' } = {}) => {
               invoiceDelivered.mutate(undefined, {
                 onSuccess: (r) => {
                   refreshAll();
-                  toast?.success(`Invoiced ${r.invoiced.length} ${r.invoiced.length === 1 ? 'order' : 'orders'}${r.skipped.length > 0 ? ` · ${r.skipped.length} skipped (${r.skipped.map((s) => `${s.docNo}: ${s.why}`).join(', ')})` : ''}`);
+                  toast?.success(`Invoiced ${r.invoiced.length} ${r.invoiced.length === 1 ? 'order' : 'orders'}${r.left > 0 ? ` · ${r.left} left, press again` : ''}${r.skipped.length > 0 ? ` · ${r.skipped.length} skipped (${r.skipped.map((s) => `${s.docNo}: ${NOT_INVOICED_WHY[s.why] ?? s.why}`).join(', ')})` : ''}`);
                 },
                 onError: (e) => setFailure(errText(e)),
               });

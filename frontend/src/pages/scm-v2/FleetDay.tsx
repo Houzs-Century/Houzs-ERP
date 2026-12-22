@@ -53,6 +53,7 @@ import { mytClock } from '../../vendor/scm/lib/delivery-stop-status';
 import { gpsArrivalByRef, type GpsArrival } from '../../vendor/scm/lib/arrival-hint';
 import { PlaybackBar, useDayPlayback } from '../fleet/DayPlayback';
 import { PackingListsSection } from '../../vendor/scm/components/PackingListsSection';
+import { parsePackingView } from '../../vendor/scm/lib/packing-list-model';
 import {
   buildLorryCards, buildLorryRoutes, applyFilters, filtersActive, EMPTY_FILTERS, clockMY, noTripLorryColors, platekey, stopArrivals, stopTimes,
   type FleetFilters, type FleetDocRow, type LorryRun,
@@ -554,8 +555,8 @@ export function FleetDay() {
             date={date}
             warehouseId={warehouseId || null}
             onDateChange={(iso) => setParam('date', iso)}
-            byRegion={params.get('packing') === 'region'}
-            onByRegionChange={(r) => setParam('packing', r ? 'region' : null)}
+            view={parsePackingView(params.get('packing'))}
+            onViewChange={(v) => setParam('packing', v === 'lorry' ? null : v)}
           />
         </>
       )}

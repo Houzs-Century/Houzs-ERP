@@ -50,6 +50,7 @@ import { chunkIn } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { dateOrNull } from '../lib/date-coerce';
 import { fmtMoneySen } from '../shared/format';
+import { wholeRead } from '../../acc/ledger-reads';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { commissionLabel, monthWord } from '../../acc/performance-pnl';
 import { RELEASE_SOURCE, isRelease, loadPrepaidLines, type PrepaidLedgerLine } from '../../acc/commission-bills';
@@ -643,10 +644,10 @@ export const departmentsPlanHandler = async (c: any): Promise<Response> => {
 };
 
 async function readLegs(sb: any, companyId: number, codes: readonly string[], from: string, to: string): Promise<{ ok: true; legs: Leg[] } | { ok: false; reason: string }> {
-  const res = await chunkIn<Row>([...codes], (b, lo, hi) => sb.from('v_gl_entries')
+  const res = await wholeRead(chunkIn<Row>([...codes], (b, lo, hi) => sb.from('v_gl_entries')
     .select('line_id, account_code, account_name, entry_date, debit_sen, credit_sen, posted, reversed, reversed_by_je, notes, je_no, source_type, source_doc_no')
     .eq('company_id', companyId).in('account_code', b).gte('entry_date', from).lte('entry_date', to)
-    .order('line_id').range(lo, hi));
+    .order('line_id').range(lo, hi)));
   if (res.error) return { ok: false, reason: res.error.message };
   return {
     ok: true,

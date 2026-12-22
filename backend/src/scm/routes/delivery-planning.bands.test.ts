@@ -22,6 +22,7 @@
 // 2026-12-15: every row gains customer_deliver_by_date (null here; Deliver Before). Nothing else moved.
 // 2026-12-17 (HC-0295): only a contacted SO is stamped. No fixture SO has a Delivery Status, so every
 // delivery_state_override goes to null except SO-AMEND-NEAR (confirmed date). States and counts did not move.
+// 2026-12-22: every row gains so_note (null here; the SO's own note, office only). Nothing else moved.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import before from './__fixtures__/dp-board-before.json';
@@ -66,6 +67,45 @@ describe('no band = the whole board, as before', () => {
   it('driver board (own jobs picked before the per-order reads) is byte-identical', async () => {
     expect(await board('?region=ALL&state=ALL', 'driver')).toEqual(old.driver_all);
     expect(await board('?state=OPEN', 'driver')).toEqual(old.driver_open);
+  });
+});
+
+describe('so_note = the SO header note, read only', () => {
+  const noted = () => {
+    const t = fixtureTables();
+    t.mfg_sales_orders = t.mfg_sales_orders!.map((r) => (r.doc_no === 'SO-DEL-RECENT' ? { ...r, note: ' Call the guard house first ', dp_remark: 'Logistics text', remark4: 'Done Scheduling' }
+      : r.doc_no === 'SO-OPEN-1' ? { ...r, note: '   ' } : r));
+    const mine = t.delivery_orders!.find((d) => d.so_doc_no === 'SO-DEL-RECENT')!;
+    t.delivery_orders!.push({ ...mine, id: 'd-second', do_number: 'DO-second' });
+    return t;
+  };
+  const read = async (caller: Caller, tables: ReturnType<typeof fixtureTables>, qs = '') =>
+    ((await runBoard(deliveryPlanningBoardHandler, caller, qs, null, tables)).body as Body).orders;
+
+  it('an SO with two DOs is one row with its note; blank and non-SO rows are null; Remarks is untouched', async () => {
+    const rows = await read('office', noted());
+    const hit = rows.filter((o) => o.so_doc_no === 'SO-DEL-RECENT');
+    expect(hit).toHaveLength(1);
+    expect(hit[0]!.delivery_orders).toHaveLength(2);
+    expect(hit[0]).toMatchObject({ so_note: 'Call the guard house first', dp_remark: 'Logistics text' });
+    expect(rows.find((o) => o.so_doc_no === 'SO-OPEN-1')!.so_note).toBeNull();
+    const others = rows.filter((o) => o.row_type !== 'so');
+    expect(new Set(others.map((o) => o.row_type))).toEqual(new Set(['assr', 'dp', 'project']));
+    for (const o of others) expect(o.so_note).toBeNull();
+  });
+
+  it('the one-order refresh of the 30 s poll (?docs=) carries an edited note', async () => {
+    const t = noted();
+    t.mfg_sales_orders!.find((r) => r.doc_no === 'SO-DEL-RECENT')!.note = 'Lift is broken';
+    expect((await read('office', t, '?docs=SO-DEL-RECENT')).map((o) => o.so_note)).toEqual(['Lift is broken']);
+  });
+
+  it('a driver board never receives the note', async () => {
+    const t = noted();
+    for (const r of t.mfg_sales_orders!) r.note = 'Office only';
+    const rows = await read('driver', t);
+    expect(rows.some((o) => o.row_type === 'so')).toBe(true);
+    for (const o of rows) expect(o.so_note).toBeNull();
   });
 });
 

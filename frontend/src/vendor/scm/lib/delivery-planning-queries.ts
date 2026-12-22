@@ -9,6 +9,7 @@ import { serviceNotify } from './dialog-service';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { soExemptionExpiryOf } from '../../../lib/so-exemption-expiry';
 import { assrSeqOf } from './delivery-job';
+import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
 import { DELIVERY_STATES, type DeliveryState, type RegionCode, type RegionKey, type PlanningRowType, type AssrJobKind, type PlanningOrder, type ArrangementStage } from '../../../../../shared/src/lib/fleet-day/types';
 
 export { DELIVERY_STATES };
@@ -940,57 +941,63 @@ export function useAssignDoCrew() {
 }
 
 
-type DeliverablePickLine = { soItemId: string; docNo: string; remaining: number };
-
 export type ConvertSoResult = {
   converted: Array<{ docNo: string; doNumber: string }>;
-  skipped: Array<{ docNo: string; reason: 'already_delivered' }>;
+  skipped: Array<{ docNo: string; reason: 'already_delivered' | 'not_ready' }>;
   failed: Array<{ docNo: string; message: string }>;
+  leftNotReady: ConvertPickLine[];
+  cancelled: boolean;
+};
+
+export type ConvertSosVars = {
+  docNos: string[];
+  chooseNotReady: (lines: ConvertPickLine[]) => Promise<NotReadyChoice | null>;
 };
 
 export function useConvertSosToDo() {
   const qc = useQueryClient();
 
   const keys = useRef(new Map<string, string>());
-  const keyFor = (docNo: string): string => {
-    const existing = keys.current.get(docNo);
+  const keyFor = (docNo: string, body: string): string => {
+    const k = `${docNo}\n${body}`;
+    const existing = keys.current.get(k);
     if (existing) return existing;
     const minted = newIdempotencyKey();
-    keys.current.set(docNo, minted);
+    keys.current.set(k, minted);
     return minted;
   };
 
-  return useMutation<ConvertSoResult, Error, { docNos: string[] }>({
-    mutationFn: async ({ docNos }) => {
+  return useMutation<ConvertSoResult, Error, ConvertSosVars>({
+    mutationFn: async ({ docNos, chooseNotReady }) => {
       const wanted = [...new Set(docNos.filter(Boolean))];
-      const out: ConvertSoResult = { converted: [], skipped: [], failed: [] };
+      const out: ConvertSoResult = { converted: [], skipped: [], failed: [], leftNotReady: [], cancelled: false };
       if (wanted.length === 0) return out;
 
       const qs = wanted.map((d) => encodeURIComponent(d)).join(',');
-      const { lines } = await authedFetch<{ lines: DeliverablePickLine[] }>(
+      const { lines } = await authedFetch<{ lines: ConvertPickLine[] }>(
         `/delivery-orders-mfg/deliverable-so-lines?docNos=${qs}`,
       );
-      const picksByDoc = new Map<string, Array<{ soItemId: string; qty: number }>>();
-      for (const l of lines) {
-        if (!l.soItemId || !(l.remaining > 0)) continue;
-        const arr = picksByDoc.get(l.docNo) ?? [];
-        arr.push({ soItemId: l.soItemId, qty: l.remaining });
-        picksByDoc.set(l.docNo, arr);
-      }
+      const notReady = notReadyLinesOf(lines);
+      const choice = notReady.length > 0 ? await chooseNotReady(notReady) : null;
+      if (notReady.length > 0 && choice == null) return { ...out, cancelled: true };
+      const picks = picksByDoc(lines, choice ?? 'all');
+      if (choice === 'ready_only') out.leftNotReady = notReady;
+      const notReadyOnly = new Set(allNotReadyDocs(lines, picks));
 
       for (const docNo of wanted) {
-        if (!picksByDoc.has(docNo)) out.skipped.push({ docNo, reason: 'already_delivered' });
+        if (!picks.has(docNo)) out.skipped.push({ docNo, reason: notReadyOnly.has(docNo) ? 'not_ready' : 'already_delivered' });
       }
 
-      const jobs = [...picksByDoc.entries()];
+      const jobs = [...picks.entries()];
       const LIMIT = 4;
       for (let i = 0; i < jobs.length; i += LIMIT) {
         const batch = jobs.slice(i, i + LIMIT);
-        await Promise.all(batch.map(async ([docNo, picks]) => {
+        await Promise.all(batch.map(async ([docNo, docPicks]) => {
           try {
+            const body = convertBody(docPicks, choice);
             const res = await authedFetch<{ id: string; doNumber: string }>(
               `/delivery-orders-mfg/from-sos`,
-              idempotentInit(keyFor(docNo), { method: 'POST', body: JSON.stringify({ picks }) }),
+              idempotentInit(keyFor(docNo, body), { method: 'POST', body }),
             );
             out.converted.push({ docNo, doNumber: res.doNumber });
           } catch (e) {

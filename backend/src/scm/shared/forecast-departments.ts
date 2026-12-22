@@ -1,7 +1,7 @@
 import {
-  NO_DEPARTMENT, basisSalesSen, departmentBook, forecastSalesSen, isAmountCell, isSalesAccount, monthFigures, ownOf, partsOf, splitByWeights, supplierFigures, wholeOf, workOut,
+  NO_DEPARTMENT, basisSalesSen, departmentBook, forecastSalesSen, isAmountCell, isSalesAccount, monthFigures, ownOf, partsOf, splitByWeights, typedSuppliers, wholeOf, workOut,
   type DepartmentGrid, type DepartmentLines, type DepartmentMonth, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLine, type ForecastLines,
-  type SupplierFigure, type SupplierGrid, type SupplierLines, type TypedMark,
+  type SupplierFigure, type SupplierGrid, type SupplierLines, type SupplierPurchases, type TypedMark,
 } from './forecast-pnl';
 import { effectiveMonth, salesHome, salesTyped, splitSales, type AutoInputs, type EffectiveForecast, type LineProfile } from './forecast-auto';
 
@@ -59,8 +59,8 @@ function monthWithDepartments({ typed, cells, suppliers, worked, accounts, d }: 
   const salesSen = forecastSalesSen(lines, accounts);
   for (const a of accounts) {
     if (isSalesAccount(a) || !ownOf(cells, a.code)) continue;
+    if (Object.keys(typedSuppliers(suppliers, a)).length > 0) continue;
     const basisSen = basisSalesSen(lines, a, salesSen);
-    if (supplierFigures(suppliers, a, basisSen).length > 0) continue;
     const cell = ownOf(lines, a.code);
     lines[a.code] = withTyped(a.code, usualParts(d, a.code, cell ? workOut(cell, basisSen).amountSen : 0), basisSen);
   }
@@ -71,7 +71,7 @@ function monthWithDepartments({ typed, cells, suppliers, worked, accounts, d }: 
     department's page is that department's alone and counts in the company's). A department's typed figure stands in place
     of its part of the line, worked out or typed on All departments; the others keep theirs. A department that types a
     sales line has its typed sales alone, as a typed sales line does for the company, and the lines that move with the
-    sales follow. A line split by supplier that month stays its suppliers' sum. A month with none typed is untouched. */
+    sales follow. A line with a supplier typed that month stays its suppliers' sum. A month with none typed is untouched. */
 export function withDepartments(
   base: EffectiveForecast, typed: ForecastGrid, departments: DepartmentGrid, suppliers: SupplierGrid, inputs: AutoInputs | null, accounts: ForecastAccount[], d: DepartmentShares,
 ): DepartmentForecast {
@@ -98,13 +98,13 @@ const suppliersOf = (l: ForecastLine, partSen: number): SupplierFigure[] => {
 };
 
 /** One month of Actual, the company's and each department's: `lines` as they count (withDepartments), every line split as
-    its account's averages are (a line split by supplier, each supplier at the line's share), what is typed for one
-    department its own, the charges between them, down to the profit. The company's figures are the ones every report reads
+    its account's averages are (a purchase line's suppliers each at the line's share), what is typed for one department its
+    own, the charges between them, down to the profit. The company's figures are the ones every report reads
     (monthFigures); the departments add up to them line by line. */
 export function actualDepartmentMonth(
-  lines: ForecastLines, suppliers: SupplierLines, cells: DepartmentLines, usual: Record<string, PartsSen>, accounts: ForecastAccount[], d: DepartmentShares,
+  lines: ForecastLines, suppliers: SupplierLines, cells: DepartmentLines, usual: Record<string, PartsSen>, accounts: ForecastAccount[], purchases: SupplierPurchases, d: DepartmentShares,
 ): DepartmentMonth {
-  const company = monthFigures(lines, suppliers, accounts);
+  const company = monthFigures(lines, suppliers, accounts, purchases);
   const service = new Set(d.service);
   const { at, close } = departmentBook(d.columns, []);
   let baseSen = 0;

@@ -1597,7 +1597,7 @@
     },
     {
       "check": "D1",
-      "key": "ADDRESS,AMENDED_DELIVERY_DATE,AMEND_DATE_FROM_CUSTOMER,AMEND_REASON,AMEND_REASON_FROM_CUSTOMER,ARRIVAL_AT,ARRIVES_EM_WAREHOUSE_DATE,BALANCE_SEN,BRANDING,BS_DELIVERY_DATE,BS_REMARKS,COMPANY_CODE,CONSIGNMENT_NO,CTN,CUSTOMER_DELIVERY_DATE,CUSTOMER_DELIVER_BY_DATE,DEBTOR_NAME,DELIVERED_AT,DELIVERY_MESSAGE_STATUS,DELIVERY_SUBSTATUS,DEPARTURE_AT,DISPOSAL_REQUEST,DO,DO_DATE,DP_REMARK,DRIVER,DRIVER_2,DRIVER_CONTACT,DRIVER_IC,EM_DELIVERY_STATUS,ESB_REMARKS,ETA_ARRIVING_PORT,ETD_PORT_KLANG,HELPER_1,HELPER_2,HOUSE_TYPE,LORRY,PHONE,POD,POSTCODE,PO_NOS,PROCESSING_DATE,REGION,REPLACEMENT_DISPOSAL,ROW_TYPE,SALESPERSON,SO_DATE,SO_DOC_NO,SO_REF,STOCK_REMARK,SUGGESTED_DELIVERY_DATE,SUGGESTED_REASON,TIME_CONFIRMED,TIME_RANGE,TOTAL_AMOUNT,TRIP_NO,VENUE,VESSEL_VOYAGE,WAREHOUSE,WA_MESSAGE|frontend/src/vendor/scm/components/DeliveryPlanningBoard.tsx frontend/src/vendor/scm/lib/deliveryPlanningLayouts.ts",
+      "key": "ADDRESS,AMENDED_DELIVERY_DATE,AMEND_DATE_FROM_CUSTOMER,AMEND_REASON,AMEND_REASON_FROM_CUSTOMER,ARRIVAL_AT,ARRIVES_EM_WAREHOUSE_DATE,BALANCE_SEN,BRANDING,BS_DELIVERY_DATE,BS_REMARKS,COMPANY_CODE,CONSIGNMENT_NO,CTN,CUSTOMER_DELIVERY_DATE,CUSTOMER_DELIVER_BY_DATE,DEBTOR_NAME,DELIVERED_AT,DELIVERY_MESSAGE_STATUS,DELIVERY_SUBSTATUS,DEPARTURE_AT,DISPOSAL_REQUEST,DO,DO_DATE,DP_REMARK,DRIVER,DRIVER_2,DRIVER_CONTACT,DRIVER_IC,EM_DELIVERY_STATUS,ESB_REMARKS,ETA_ARRIVING_PORT,ETD_PORT_KLANG,HELPER_1,HELPER_2,HOUSE_TYPE,LORRY,PHONE,POD,POSTCODE,PO_NOS,PROCESSING_DATE,REGION,REPLACEMENT_DISPOSAL,ROW_TYPE,SALESPERSON,SO_DATE,SO_DOC_NO,SO_NOTE,SO_REF,STOCK_REMARK,SUGGESTED_DELIVERY_DATE,SUGGESTED_REASON,TIME_CONFIRMED,TIME_RANGE,TOTAL_AMOUNT,TRIP_NO,VENUE,VESSEL_VOYAGE,WAREHOUSE,WA_MESSAGE|frontend/src/vendor/scm/components/DeliveryPlanningBoard.tsx frontend/src/vendor/scm/lib/deliveryPlanningLayouts.ts",
       "why": "DP_DEFAULT_ORDER (the board's pristine column order) and the layout presets (BASE_ORDER + EM_ORDER in deliveryPlanningLayouts.ts) list the SAME Delivery Planning column set in different orders on purpose; deliveryPlanningLayouts.test.ts asserts the presets cover exactly the board's columns, so the two cannot drift."
     },
     {
@@ -2099,6 +2099,11 @@
       "check": "D1",
       "key": "CANCELLED,DRAFT,RECEIVED|backend/src/scm/lib/grn-scan-match.ts backend/src/scm/lib/unowned-incoming-cover.ts",
       "why": "TWO QUESTIONS: grn-scan-match PO_STATUS_WHY is the wording a scan shows for a PO it will not receive against; unowned-incoming-cover LIVE_PO_DEAD mirrors MRP's PO_DEAD_OR_FULLY_RECEIVED_SQL (a PO that brings no more stock). Same three states today by coincidence; a divergence changes a message, not the MRP cover, which is pinned to MRP by mrp.free-supply-matrix tests."
+    },
+    {
+      "check": "D1",
+      "key": "APPROVED,REJECTED,REQUESTED,WITHDRAWN|backend/src/scm/shared/product-request-amendment.ts frontend/src/pages/scm-v2/BackdateRequestQuickView.tsx",
+      "why": "TWO DIFFERENT ENUMS that share four words: scm.product_request_amendments.status (ticket 2990-0080, mig 20261217T1600) and scm.so_payment_backdate_requests.status drawn by BackdateRequestQuickView STATUS_TONE. Different tables, different flows; divergence costs a pill colour, never money or stock."
     },
     {
       "check": "D1",

@@ -704,7 +704,7 @@ jobs:
   # keeps the two apps' verdicts separate — `lint (backend)` and
   # `lint (frontend)` — so one app's ratchet cannot hide the other's.
   #
-  # `npm run lint` is scripts/lint-ratchet.mjs, not a bare eslint: every rule is
+  # `npm run lint` is scripts/lint-ratchet.mjs, not a bare oxlint: every rule is
   # a WARNING and the ratchet is the gate (a per-file ceiling that may only
   # fall). It prints the per-rule ceiling->now table on every run, pass or fail,
   # so a green job is evidence the check RAN and not merely that nothing tripped.
@@ -1239,7 +1239,7 @@ jobs:
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - run: npm ci --prefix backend
       - name: Guardrail tests
-        run: node --test scripts/check-layout.test.mjs scripts/check-new-markdown.test.mjs scripts/agent-check.test.mjs scripts/verify-probe.test.mjs scripts/run-tla.test.mjs scripts/eslint/houzs-plugin.test.mjs
+        run: node --test scripts/check-layout.test.mjs scripts/check-new-markdown.test.mjs scripts/agent-check.test.mjs scripts/verify-probe.test.mjs scripts/run-tla.test.mjs scripts/eslint/houzs-plugin.test.mjs scripts/lib/oxlint-rule-names.test.mjs
       - name: Layout
         run: node scripts/check-layout.mjs
       - name: No unsolicited markdown

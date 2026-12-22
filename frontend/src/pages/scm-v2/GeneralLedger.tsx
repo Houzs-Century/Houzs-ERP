@@ -360,7 +360,7 @@ export const GeneralLedger = () => {
       </div>
 
       {!rangeOk && <div className={s.problem}>From is later than To — adjust the dates.</div>}
-      {rangeOk && q.isError && <div className={s.problem}>The ledger did not load — adjust the filters to retry.</div>}
+      {rangeOk && q.isError && <div className={s.problem}>The ledger did not load. {q.error.message}</div>}
 
       {rangeOk && !q.isError && (
         <div className={s.card}>

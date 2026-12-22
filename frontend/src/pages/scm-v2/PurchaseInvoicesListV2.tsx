@@ -63,6 +63,7 @@ import {
 import { piLedgerReason, type PiLedgerOutcome } from "../../vendor/scm/lib/pi-ledger-outcome";
 import { useAuth as useHouzsAuth } from "../../auth/AuthContext";
 import { apPaymentHrefFor, canOpenApPayment, piAwaitsPayment } from "../../vendor/scm/lib/pi-payment-path";
+import { NoPermissionTip } from "../../vendor/scm/components/NoPermissionTip";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
@@ -341,7 +342,7 @@ function DetailDrawer({
   onRecordPayment: () => void;
 }) {
   const detailQ = usePurchaseInvoiceDetail(row?.id ?? null);
-  const { can, pageAccess } = useHouzsAuth();
+  const { can, pageAccess, user } = useHouzsAuth();
   const items: PiItem[] =
     ((detailQ.data as { items?: PiItem[] } | undefined)?.items ?? []);
 
@@ -469,10 +470,12 @@ function DetailDrawer({
               <Button variant="ghost" icon={<Edit3 size={14} />} onClick={onEdit}>Edit</Button>
               <Button variant="ghost" icon={<Printer size={14} />} onClick={onPrint}>Print</Button>
               <div className="flex-1" />
-              {piAwaitsPayment(row) && canOpenApPayment(can, pageAccess) && (
-                <Button variant="primary" icon={<Wallet size={14} />} onClick={onRecordPayment}>
-                  Record payment
-                </Button>
+              {piAwaitsPayment(row) && (
+                <NoPermissionTip blocked={!canOpenApPayment(can, pageAccess, user)}>
+                  <Button variant="primary" icon={<Wallet size={14} />} onClick={onRecordPayment} disabled={!canOpenApPayment(can, pageAccess, user)}>
+                    Record payment
+                  </Button>
+                </NoPermissionTip>
               )}
             </div>
           </>

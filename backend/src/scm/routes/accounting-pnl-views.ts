@@ -7,7 +7,8 @@
 // The range's WHOLE months (the Forecast is kept by month, so every view reads
 // the same months): the P&L (Actual: the books, buildPnl), the Performance P&L
 // (by sales order, buildPerformance) and the Forecast P&L (each month's
-// monthFigures) — the last two laid on the P&L's own tree (acc/pnl-views), so
+// monthFigures; a month gone by at its forecast as kept, scm/lib/forecast-kept.ts)
+// — the last two laid on the P&L's own tree (acc/pnl-views), so
 // a row is the same row in every column. `forecast` is null when none of the
 // months has a forecast row. Reads only; the statements' key; every read
 // carries the active company's predicate — the ledger, the orders, the
@@ -24,6 +25,7 @@ import { buildPnl, dbSources, type PnlEstimate } from './accounting-reports';
 import { releaseSourceOf } from './acc-commission-estimate';
 import { buildPerformance, perfDbSources } from './accounting-performance';
 import { loadCountedForecast } from './accounting-forecast';
+import { loadKeptTotals, withKept } from '../lib/forecast-kept';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Hono's context, typed as the neighbouring accounting routes type it
 type Ctx = any;
@@ -72,18 +74,22 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
   const ids = allowedIds(c);
   const reportSrc = dbSources(sb, companyId, ids, releaseSourceOf(c, companyId));
 
-  const [actual, perf, laid, counted, bindings] = await Promise.all([
-    buildPnl(reportSrc, companyId, from, to, todayMyt()),
+  const today = todayMyt();
+  const [actual, perf, laid, now, kept, bindings] = await Promise.all([
+    buildPnl(reportSrc, companyId, from, to, today),
     buildPerformance(companyId, from, to, perfDbSources(sb, companyId, ids)),
     reportSrc.layout('pnl'),
-    loadCountedForecast(c.env, sb, companyId, todayMyt()),
+    loadCountedForecast(c.env, sb, companyId, today, { at: today, need: 'totals' }),
+    loadKeptTotals(sb, companyId, today.slice(0, 7)),
     sb.from('acc_item_group_accounts').select('group_code, sales_account').eq('company_id', companyId),
   ]);
   if (!actual.ok) return c.json({ error: 'load_failed', reason: actual.reason }, 500);
   if (!perf.ok) return c.json({ error: 'load_failed', reason: perf.reason }, 500);
   if (!laid.ok) return c.json({ error: 'load_failed', reason: laid.reason }, 500);
-  if (!counted.ok) return c.json({ error: 'load_failed', reason: counted.reason }, 500);
+  if (!now.ok) return c.json({ error: 'load_failed', reason: now.reason }, 500);
+  if (!kept.ok) return c.json({ error: 'load_failed', reason: kept.reason }, 500);
   if (bindings.error) return c.json({ error: 'load_failed', reason: bindings.error.message }, 500);
+  const counted = withKept(now, kept.months, today.slice(0, 7));
 
   const names = new Map(counted.accounts.map((a) => [a.code, a.name]));
   const nameOf = (code: string): string => names.get(code) ?? code;
@@ -93,7 +99,7 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
     actual: { layout: actual.report.layout, taxation: actual.report.taxation, totals: actual.report.totals },
     estimates: actual.report.estimates,
     performance: performanceOnPnl(perf.report, laid.layout, companyId, salesAccountOfGroup(bindings.data ?? []), nameOf),
-    forecast: forecastOnPnl(forecastMonths.map((m) => monthFigures(counted.grid[m] ?? {}, counted.suppliers[m] ?? {}, counted.accounts)), laid.layout, companyId),
+    forecast: forecastOnPnl(forecastMonths.map((m) => monthFigures(counted.grid[m] ?? {}, counted.suppliers[m] ?? {}, counted.accounts, counted.purchases)), laid.layout, companyId),
   };
   return c.json(payload);
 };

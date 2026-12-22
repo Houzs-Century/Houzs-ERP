@@ -246,8 +246,15 @@ export type ReportNavMember = { to: string; label: string; icon: LucideIcon } & 
  *  is lit, so they carry the entry's own icon; the phone's menu reads them the
  *  same way. */
 export const REPORT_NAV_MEMBERS: ReportNavMember[] = REPORT_CATALOG.flatMap((r) => (
-  r.gate ? [{ to: r.navTo, label: r.label, icon: BarChart3, ...r.gate }] : []
+  r.gate ? [{ to: r.navTo, label: r.label, icon: BarChart3, ...r.gate, ...navAreaOf(r.gate) }] : []
 ));
+
+/** A report's sidebar entry follows the area its route is guarded by
+ *  (App.tsx: /scm/accounting, /scm/forecast and /scm/finance-dashboard are all
+ *  `scm.finance.accounting`), not the report's own reader key (HC-0305). */
+function navAreaOf(gate: ReportGate): Partial<ReportGate> {
+  return gate === REPORTS_GATE || gate === FORECAST_GATE ? { anyAccess: ['scm.finance.accounting'] } : {};
+}
 
 export const reportById = (id: ReportId): ReportItem => {
   const item = REPORT_CATALOG.find((r) => r.id === id);

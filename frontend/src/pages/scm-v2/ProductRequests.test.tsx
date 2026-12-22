@@ -46,6 +46,9 @@ const closeMutate = vi.fn();
 let files: Array<Record<string, unknown>> = [];
 const uploadAsync = vi.fn(async (_b: Req) => ({ ok: true, file: { id: 'f-new' } }));
 const removeFileAsync = vi.fn(async (_b: Req) => ({ ok: true }));
+let amendments: Array<Record<string, unknown>> = [];
+const raiseAsync = vi.fn(async (_b: Req) => ({ ok: true, amendment: { id: 'a1', amendment_no: 'HC-PDR-2610-001/A1' } }));
+const decideMutate = vi.fn();
 
 vi.mock('../../vendor/scm/lib/product-request-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/product-request-queries')>()),
@@ -63,6 +66,9 @@ vi.mock('../../vendor/scm/lib/product-request-queries', async (importOriginal) =
   useProductRequestFiles: (id: string | null) => ({ data: id ? { files } : undefined, isLoading: false }),
   useUploadProductRequestFile: () => ({ mutateAsync: uploadAsync, isPending: false }),
   useDeleteProductRequestFile: () => ({ mutateAsync: removeFileAsync, isPending: false }),
+  useProductRequestAmendments: (id: string | null) => ({ data: id ? { amendments } : undefined, isLoading: false }),
+  useRaiseProductRequestAmendment: () => ({ mutateAsync: raiseAsync, isPending: false }),
+  useDecideProductRequestAmendment: () => ({ mutate: decideMutate, isPending: false }),
 }));
 vi.mock('../../vendor/scm/lib/mfg-products-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/mfg-products-queries')>()),
@@ -299,6 +305,58 @@ describe('Product Requests — the Purchaser', () => {
   });
 });
 
+describe('Product Requests — amendment (2990-0080)', () => {
+  const skuLine = line({ id: 'l1', item_code: '5530-3S', proposed_model_name: null, qty: 2, unit_price_sen: 100000 });
+  const amendButton = () => screen.queryByRole('button', { name: 'Amend' });
+
+  test('Amend shows on an approved request or one with its order, and not while one waits or before approval', () => {
+    approver = false;
+    for (const [status, shown] of [['APPROVED', true], ['PCO_ISSUED', true], ['PO_ISSUED', true], ['REQUESTED', false], ['CLOSED', false]] as const) {
+      requests = [base({ status, lines: [skuLine] })]; amendments = [];
+      const { unmount } = draw();
+      openDetail('HC-PDR-2610-001');
+      expect(!!amendButton(), status).toBe(shown);
+      unmount();
+    }
+    requests = [base({ status: 'APPROVED', lines: [skuLine] })];
+    amendments = [{ id: 'a1', amendment_no: 'HC-PDR-2610-001/A1', status: 'REQUESTED', reason: null, old_lines: [], new_lines: [], requested_by: 31, requested_by_name: 'Amy Tan', requested_at: '2026-12-16T00:00:00Z', decided_by: null, decided_at: null, decision_note: null, po_amendment_no: null }];
+    const { unmount } = draw();
+    openDetail('HC-PDR-2610-001');
+    expect(amendButton()).toBeNull();
+    unmount();
+  });
+
+  test('the amendment sends the changed qty with the kept line id', async () => {
+    approver = false; amendments = []; raiseAsync.mockClear();
+    requests = [base({ status: 'PCO_ISSUED', lines: [skuLine] })];
+    draw();
+    openDetail('HC-PDR-2610-001');
+    fireEvent.click(amendButton()!);
+    const dialog = screen.getByRole('dialog', { name: 'Amend HC-PDR-2610-001' });
+    fireEvent.change(within(dialog).getByLabelText('Qty line 1'), { target: { value: '3' } });
+    fireEvent.change(within(dialog).getByLabelText('Reason for the amendment'), { target: { value: 'Customer wants 3' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send amendment' }));
+    await waitFor(() => expect(raiseAsync).toHaveBeenCalledTimes(1));
+    expect(raiseAsync.mock.calls[0][0]).toEqual({
+      requestId: 'r1', reason: 'Customer wants 3',
+      lines: [{ id: 'l1', itemCode: '5530-3S', qty: 3, unitPriceSen: 100000, remarks: 'Deeper seat' }],
+    });
+  });
+
+  test('the Purchaser approves a waiting amendment', async () => {
+    approver = true; decideMutate.mockClear();
+    requests = [base({ status: 'APPROVED', lines: [skuLine] })];
+    amendments = [{ id: 'a1', amendment_no: 'HC-PDR-2610-001/A1', status: 'REQUESTED', reason: 'Customer wants 3', old_lines: [{ id: 'l1', line_no: 1, item_code: '5530-3S', qty: 2, unit_price_sen: 100000, remarks: null }], new_lines: [{ id: 'l1', line_no: 1, item_code: '5530-3S', qty: 3, unit_price_sen: 100000, remarks: null }], requested_by: 31, requested_by_name: 'Amy Tan', requested_at: '2026-12-16T00:00:00Z', decided_by: null, decided_at: null, decision_note: null, po_amendment_no: null }];
+    draw();
+    openDetail('HC-PDR-2610-001');
+    expect(screen.getByText('5530-3S x2 → 5530-3S x3')).toBeTruthy();
+    const row = screen.getByText('HC-PDR-2610-001/A1').parentElement!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(decideMutate).toHaveBeenCalledTimes(1));
+    expect(decideMutate.mock.calls[0][0]).toEqual({ id: 'a1', action: 'approve', note: null });
+  });
+});
+
 describe('Product Requests — bulk approve (owner 2026-12-18)', () => {
   test('the Purchaser ticks several waiting requests and approves them in one go; a request past waiting cannot be ticked', async () => {
     requests = [
@@ -324,5 +382,24 @@ describe('Product Requests — bulk approve (owner 2026-12-18)', () => {
     approver = false;
     draw();
     expect(screen.queryByRole('checkbox', { name: 'HC-PDR-2610-001' })).toBeNull();
+  });
+
+  test('the Purchaser ticks several waiting requests and rejects them with one reason', async () => {
+    requests = [
+      base({ id: 'r1', requested_by: 99 }),
+      base({ id: 'r2', request_no: 'HC-PDR-2610-002', requested_by: 99 }),
+    ];
+    approver = true; rejectMutate.mockClear(); promptFn.mockClear();
+    draw();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-001' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HC-PDR-2610-002' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject 2 selected' }));
+    await waitFor(() => expect(rejectMutate).toHaveBeenCalledTimes(2));
+    expect((promptFn.mock.calls[0][0] as { title: string }).title).toBe('Reject 2 requests?');
+    expect(rejectMutate.mock.calls.map((c) => c[0])).toEqual([
+      { id: 'r1', note: 'We have 5530 in that fabric' },
+      { id: 'r2', note: 'We have 5530 in that fabric' },
+    ]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /selected$/ })).toBeNull());
   });
 });

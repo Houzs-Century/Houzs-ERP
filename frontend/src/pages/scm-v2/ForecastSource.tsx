@@ -84,6 +84,7 @@ export function tableSources(at: {
     },
     teams: {
       list, usual,
+      parts: (m) => teamParts(list, usual, views[m]),
       detail: (team, title) => (key, close) => {
         const parts = monthsOf(key).map((m) => ({ m, sen: teamParts(list, usual, views[m])[team] ?? 0 })).filter((x) => x.sen !== 0);
         if (parts.length === 0) return null;
