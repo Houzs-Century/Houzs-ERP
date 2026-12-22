@@ -16,7 +16,7 @@ import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { ScheduleTripDrawer } from '../../vendor/scm/components/ScheduleTripDrawer';
 import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
 import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
-import { SendDeliveryMessageModal, SKIP_LABEL, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
+import { SendDeliveryMessageModal, SKIP_LABEL, docsOnTwoDates, doIdsOfRows, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
 import { planBulkMessageStatus, TO_SEND_DRIVER_INFO } from '../../vendor/scm/lib/bulk-message-status';
 import {
@@ -342,12 +342,11 @@ export const DeliveryPlanning = () => {
   }, [allOrders, serverCounts, bands.complete, bands.parts, activeRegion, regionKeys, needsDelivered]);
 
   const selectedOrders = useMemo<PlanningOrder[]>(() => {
-    const docs = new Set(selectedSoDocNos());
-    return allOrders.filter((o) => o.row_type === 'so' && docs.has(o.so_doc_no));
+    return allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o)));
   }, [allOrders, sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const soDocNos = useMemo(
-    () => allOrders.filter((o) => o.row_type === 'so' || o.row_type === 'assr').map((o) => o.so_doc_no).sort(),
+    () => [...new Set(allOrders.filter((o) => o.row_type === 'so' || o.row_type === 'assr').map((o) => o.so_doc_no))].sort(),
     [allOrders],
   );
   const { data: msgStatuses } = useDeliveryMessageStatuses(soDocNos);
@@ -370,7 +369,7 @@ export const DeliveryPlanning = () => {
     const assr = (kind === 'driver_info' || ASSR_DIRECT_KINDS.has(kind)) ? selectedAssrRows : [];
     if (docs.size === 0 && assr.length === 0) return;
     setSendKind(kind);
-    setSendingRows([...allOrders.filter((o) => o.row_type === 'so' && docs.has(o.so_doc_no)), ...assr]);
+    setSendingRows([...allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o))), ...assr]);
   };
 
   /* Postpone sends with NO modal (owner 2026-10-15): the reason and the new
@@ -387,17 +386,19 @@ export const DeliveryPlanning = () => {
     return n;
   });
   const sendPostponeDirect = async () => {
-    const docs = new Set(selectedSoDocNos());
-    if ((docs.size === 0 && selectedAssrRows.length === 0) || postponing) return;
-    const byPhone = new Map<string, string[]>();
-    for (const o of allOrders) {
-      if (o.row_type !== 'so' || !docs.has(o.so_doc_no)) continue;
+    const ticked = allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o)));
+    if ((ticked.length === 0 && selectedAssrRows.length === 0) || postponing) return;
+    const twoDates = docsOnTwoDates(ticked);
+    const byPhone = new Map<string, PlanningOrder[]>();
+    for (const o of ticked) {
+      if (twoDates.has(o.so_doc_no)) continue;
       const key = phoneKey(o.phone) || o.so_doc_no;
-      byPhone.set(key, [...(byPhone.get(key) ?? []), o.so_doc_no]);
+      byPhone.set(key, [...(byPhone.get(key) ?? []), o]);
     }
-    for (const o of selectedAssrRows) byPhone.set(o.so_doc_no, [o.so_doc_no]);
+    for (const o of selectedAssrRows) byPhone.set(o.so_doc_no, [o]);
     setPostponing(true);
-    const res = await sendInChunks(sendMsg.mutateAsync, 'postpone', [...byPhone].map(([phone, docNos]) => ({ phone, docNos })));
+    const res = await sendInChunks(sendMsg.mutateAsync, 'postpone', [...byPhone].map(([phone, rows]) => ({ phone, docNos: [...new Set(rows.map((o) => o.so_doc_no))], doIds: doIdsOfRows(rows) })));
+    for (const docNo of twoDates) res.skipped.push({ docNo, reason: 'two_dates' });
     setPostponing(false);
     const sentDocs = new Set(res.sent.flatMap((s) => s.docNos));
     untickSent(allOrders.filter((o) => (o.row_type === 'so' || o.row_type === 'assr') && sentDocs.has(o.so_doc_no)));

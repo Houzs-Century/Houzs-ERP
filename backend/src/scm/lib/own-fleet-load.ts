@@ -44,7 +44,7 @@ export interface OwnFleetRead {
   threePl: ThreePlBill[];
 }
 
-const DO_COLS = 'id, company_id, do_number, so_doc_no, status, do_date, delivered_at, created_at, is_dropship';
+const DO_COLS = 'id, company_id, do_number, so_doc_no, status, do_date, delivered_at, created_at, is_dropship, amended_delivery_date';
 const SO_COLS = 'doc_no, company_id, amended_delivery_date, customer_delivery_date, debtor_code, debtor_name, address1, address2, address3, address4, city, postcode';
 
 /** The instant a Malaysia day starts (UTC+8, no daylight saving), as an ISO string. */
@@ -98,7 +98,7 @@ export async function loadOwnFleet(input: {
   const datedDos = await need<Row>('delivery orders dated', paginateAll<Row>((lo, hi) =>
     scope(db(sb).from('delivery_orders').select(DO_COLS))
       .not('status', 'in', DO_NOT_DELIVERED_IN_LIST)
-      .or(`and(do_date.gte.${from},do_date.lte.${to}),and(delivered_at.gte.${myDayStartIso(from)},delivered_at.lt.${myDayStartIso(nextDay(to))})`)
+      .or(`and(do_date.gte.${from},do_date.lte.${to}),and(amended_delivery_date.gte.${from},amended_delivery_date.lte.${to}),and(delivered_at.gte.${myDayStartIso(from)},delivered_at.lt.${myDayStartIso(nextDay(to))})`)
       .order('id').range(lo, hi)));
   const soDocs = [...new Set([...dueRows.map((r) => String(r.doc_no)), ...datedDos.map((d) => str(d.so_doc_no)).filter((x): x is string => !!x)])];
 
@@ -121,8 +121,8 @@ export async function loadOwnFleet(input: {
   const datesOf = (d: Row) => {
     const so = str(d.so_doc_no) ? soByKey.get(byCo(d.company_id, d.so_doc_no)) : undefined;
     return {
-      so_due_date: str(so?.amended_delivery_date) ?? str(so?.customer_delivery_date),
-      is_latest_live: str(d.so_doc_no) ? latestLive.get(byCo(d.company_id, d.so_doc_no))?.id === d.id : null,
+      so_due_date: str(d.amended_delivery_date) ?? str(so?.amended_delivery_date) ?? str(so?.customer_delivery_date),
+      is_latest_live: str(d.amended_delivery_date) ? true : str(d.so_doc_no) ? latestLive.get(byCo(d.company_id, d.so_doc_no))?.id === d.id : null,
       delivered_day: myDayOf(str(d.delivered_at)),
       do_date: str(d.do_date),
     };

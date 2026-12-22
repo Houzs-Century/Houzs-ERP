@@ -4,7 +4,7 @@ import { Button } from '../../../components/Button';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { useNotify } from '../../../vendor/scm/components/NotifyDialog';
 import {
-  useDpCrew, useScheduleDelivery, useUpdateDeliveryFields, type PlanningOrder,
+  rowRefOf, useDpCrew, useScheduleDelivery, useUpdateDeliveryFields, type PlanningOrder,
 } from '../../../vendor/scm/lib/delivery-planning-queries';
 import type { DriverRow } from '../../../vendor/scm/lib/drivers-queries';
 import type { HelperRow } from '../../../vendor/scm/lib/helpers-queries';
@@ -57,7 +57,7 @@ export function ToArrangeTab({
   const [bulk, setBulk] = useState<Bulk>(EMPTY_BULK);
   const [busy, setBusy] = useState(false);
 
-  const allKeys = orders.map((o) => o.so_doc_no);
+  const allKeys = orders.map(rowRefOf);
   const allSel = allKeys.length > 0 && allKeys.every((k) => sel.has(k));
   const toggle = (k: string) => setSel((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const toggleAll = () => setSel(allSel ? new Set() : new Set(allKeys));
@@ -69,7 +69,7 @@ export function ToArrangeTab({
     if ((bulk.slotFrom === '') !== (bulk.slotTo === '')) { void notify({ title: 'Time slot', body: 'Enter both the from and to times, or leave both blank.', tone: 'error' }); return; }
     if (bulk.slotFrom && bulk.slotTo && bulk.slotTo <= bulk.slotFrom) { void notify({ title: 'Time slot', body: 'The end time must be after the start time.', tone: 'error' }); return; }
 
-    const chosen = orders.filter((o) => sel.has(o.so_doc_no));
+    const chosen = orders.filter((o) => sel.has(rowRefOf(o)));
     if (!bulk.lorryId && chosen.some(toArrangeNeedsLorry)) { void notify({ title: 'Lorry required', body: 'A setup, dismantle, service or DP job needs a lorry. Pick a lorry before assigning it.', tone: 'error' }); return; }
 
     setBusy(true);
@@ -170,12 +170,12 @@ export function ToArrangeTab({
             </thead>
             <tbody>
               {orders.map((o) => {
-                const checked = sel.has(o.so_doc_no);
+                const checked = sel.has(rowRefOf(o));
                 const isJob = o.row_type !== 'so';
                 return (
-                  <tr key={o.so_doc_no} className={cn('border-b border-border-subtle hover:bg-surface-2', checked && 'bg-primary-soft')}>
+                  <tr key={rowRefOf(o)} className={cn('border-b border-border-subtle hover:bg-surface-2', checked && 'bg-primary-soft')}>
                     <td className={td}>
-                      <input type="checkbox" checked={checked} onChange={() => toggle(o.so_doc_no)} aria-label={`Select ${toArrangeDocNo(o)}`} />
+                      <input type="checkbox" checked={checked} onChange={() => toggle(rowRefOf(o))} aria-label={`Select ${toArrangeDocNo(o)}`} />
                     </td>
                     <td className={cn(td, 'font-mono')}>{toArrangeDocNo(o)}</td>
                     <td className={td}>{toArrangeJobLabel(o)}</td>

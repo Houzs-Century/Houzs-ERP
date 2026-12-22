@@ -30,6 +30,8 @@ export interface DeliveryJob {
   phone: string | null;
   customerDate: string | null;
   plannedDate: string | null;
+  /** The order goes out in several parts, so a date moves this delivery order only. */
+  split: boolean;
   exemptionDate: string | null;
   balanceSen: number | null;
   status: string;
@@ -67,11 +69,15 @@ const ON_FLEET_TRIP = `EXISTS (SELECT 1 FROM scm.trip_stops ts JOIN scm.trips t 
 export const DO_JOBS = `${FLEET}
   SELECT d.id::text AS key, d.so_doc_no, d.do_number, d.debtor_name,
          d.address1, d.address2, d.city, d.state, d.postcode, d.phone,
-         s.customer_delivery_date::text AS customer_date, s.amended_delivery_date::text AS planned_date,
+         s.customer_delivery_date::text AS customer_date, COALESCE(d.amended_delivery_date, s.amended_delivery_date)::text AS planned_date,
+         (d.amended_delivery_date IS NOT NULL OR EXISTS (SELECT 1 FROM scm.delivery_orders o WHERE o.so_doc_no = d.so_doc_no AND o.company_id = d.company_id AND o.id <> d.id AND upper(o.status::text) <> 'CANCELLED')
+          OR EXISTS (SELECT 1 FROM scm.mfg_sales_order_items i WHERE i.doc_no = d.so_doc_no AND i.company_id = d.company_id AND i.cancelled = false
+                      AND i.qty > coalesce((SELECT sum(l.qty) FROM scm.delivery_order_items l JOIN scm.delivery_orders p ON p.id = l.delivery_order_id
+                                             WHERE l.so_item_id = i.id AND upper(p.status::text) <> 'CANCELLED'), 0))) AS split,
          s.sales_exemption_expiry::text AS sales_exemption_expiry, ac.expiry_date::text AS ac_expiry,
          COALESCE(pt.balance_sen_live, s.balance_sen) AS balance_sen, d.status::text AS status,
          s.delivery_state AS stored_state, s.status::text AS so_status, d.do_date::text AS do_date,
-         COALESCE(s.amended_delivery_date, s.customer_delivery_date)::text AS effective_date,
+         COALESCE(d.amended_delivery_date, s.amended_delivery_date, s.customer_delivery_date)::text AS effective_date,
          COALESCE(c.lorry_plate, d.vehicle) AS lorry, COALESCE(c.driver_1_name, d.driver_name) AS driver,
          c.helper_1_name AS helper_1, c.helper_2_name AS helper_2,
          to_char(d.departure_at AT TIME ZONE 'Asia/Kuala_Lumpur', 'YYYY-MM-DD HH24:MI') AS departed_at,
@@ -145,6 +151,7 @@ export function toJob(r: Row): DeliveryJob {
     phone: strOrNull(r.phone),
     customerDate: strOrNull(r.customer_date),
     plannedDate: strOrNull(r.planned_date),
+    split: bool(r.split),
     exemptionDate: soExemptionExpiryOf({
       customer_delivery_date: strOrNull(r.customer_date),
       sales_exemption_expiry: strOrNull(r.sales_exemption_expiry),

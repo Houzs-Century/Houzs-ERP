@@ -66,7 +66,7 @@ describe('Delivery Planning DINING bucket (owner 2026-12-16)', () => {
     expect(klDocs).not.toContain('SO-DIN-ONLY');
     expect(klDocs).toContain('SO-DIN-SOFA');
     const all = await board('?state=ALL');
-    const soDocs = all.orders.filter((o) => o.row_type === 'so').map((o) => o.so_doc_no);
+    const soDocs = all.orders.filter((o) => o.row_type === 'so').map((o) => String((o as { row_key?: string }).row_key ?? o.so_doc_no));
     expect(new Set(soDocs).size).toBe(soDocs.length);
   });
 

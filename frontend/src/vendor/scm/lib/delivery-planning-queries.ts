@@ -10,6 +10,8 @@ import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { soExemptionExpiryOf } from '../../../lib/so-exemption-expiry';
 import { assrSeqOf } from './delivery-job';
 import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
+import { isTargetRow, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
+export { rowPartOf, rowRefOf, soRowTarget, sumPerOrder, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
 import { DELIVERY_STATES, type DeliveryState, type RegionCode, type RegionKey, type PlanningRowType, type AssrJobKind, type PlanningOrder, type ArrangementStage } from '../../../../../shared/src/lib/fleet-day/types';
 
 export { DELIVERY_STATES };
@@ -223,13 +225,14 @@ export type PlanningLineItem = {
   cancelled: boolean | null;
 };
 
-export function useDeliveryPlanningLines(docNo: string | null | undefined) {
+/** `part` is a split row's own goods: its delivery order id, 'BALANCE', or null for the whole order. */
+export function useDeliveryPlanningLines(docNo: string | null | undefined, part: string | null) {
   return useQuery({
-    queryKey: ['delivery-planning', 'lines', docNo],
+    queryKey: ['delivery-planning', 'lines', docNo, part],
     enabled: !!docNo,
     queryFn: () =>
       authedFetch<{ items: PlanningLineItem[] }>(
-        `/delivery-planning/${encodeURIComponent(docNo!)}/lines`,
+        `/delivery-planning/${encodeURIComponent(docNo!)}/lines${part ? `?part=${encodeURIComponent(part)}` : ''}`,
       ).then((r) => r.items),
     staleTime: 30_000,
   });
@@ -242,6 +245,7 @@ export const HC_SUBSTATUS_VALUES = [
 export type HcSubstatus = (typeof HC_SUBSTATUS_VALUES)[number];
 
 export type HcFieldsPatch = {
+  balanceOnly?: boolean;
   possessionDate?: string | null;
   houseType?: string | null;
   replacementDisposal?: string | null;
@@ -311,6 +315,18 @@ const SO_FIELD_COLUMNS = [
   ['amendReason', 'amend_reason'],
 ] as const satisfies ReadonlyArray<readonly [keyof HcFieldsPatch, keyof PlanningOrder]>;
 
+/** The order numbers to re-read after a write to `t`: a delivery order's own order, found on the cached board. */
+function soDocsOfTarget(qc: QueryClient, t: { type: string; id: string }): string[] {
+  if (t.type !== 'do') return [t.id];
+  const docs = new Set<string>();
+  for (const [, prev] of qc.getQueriesData<PlanningResponse>({ queryKey: ['delivery-planning'] })) {
+    for (const o of prev?.orders ?? []) {
+      if (o.row_type === 'so' && (o.row_do_id === t.id || o.delivery_orders.some((d) => d.id === t.id))) docs.add(o.so_doc_no);
+    }
+  }
+  return [...docs];
+}
+
 export function useUpdateDeliveryFields() {
   const qc = useQueryClient();
   return useMutation({
@@ -323,9 +339,9 @@ export function useUpdateDeliveryFields() {
        SO-context fields only: they land on the SO whether or not a DO exists.
        A Service Case job takes the same patch: its re-read is the whole board. */
     onMutate: async (vars) => {
-      if (vars.type !== 'so' && vars.type !== 'assr') return { snapshots: [] };
-      const isTarget = (o: PlanningOrder) => (vars.type === 'so'
-        ? o.row_type === 'so' && o.so_doc_no === vars.id
+      if (vars.type !== 'so' && vars.type !== 'do' && vars.type !== 'assr') return { snapshots: [] };
+      const isTarget = (o: PlanningOrder) => (vars.type !== 'assr'
+        ? isTargetRow(o, vars as SoRowTarget)
         : o.row_type === 'assr' && String(o.assr_id) === vars.id && o.job_kind === vars.jobKind
           && assrSeqOf(o.so_doc_no) === (vars.assrSeq ?? 1));
       const patch: Partial<PlanningOrder> = {};
@@ -348,8 +364,8 @@ export function useUpdateDeliveryFields() {
     onError: (_err, _vars, ctx) => {
       for (const [key, prev] of ctx?.snapshots ?? []) qc.setQueryData(key, prev);
     },
-    onSuccess: (_res, vars) => (vars.type === 'so'
-      ? scheduleRowRefresh(qc, [vars.id])
+    onSuccess: (_res, vars) => (vars.type === 'so' || vars.type === 'do'
+      ? scheduleRowRefresh(qc, soDocsOfTarget(qc, vars))
       : scheduleBoardRefresh(qc, [['delivery-planning']])),
   });
 }
@@ -681,6 +697,9 @@ export type SendDeliveryMessagesBody = {
      delivery send folds in same-date siblings as a backstop; a doc listed here
      is left out, so the opt-out wins (owner 2026-12-03). */
   excludeDocNos?: string[];
+  /* The ticked delivery orders of orders split into several rows: the message
+     quotes their own date (owner 2026-12-22). */
+  doIds?: string[];
   driverInfo?: { driverName: string; driverContact: string; driverIc: string; carPlate: string; deliveryTime: string };
 };
 
@@ -698,13 +717,13 @@ export type CoDeliverySibling = {
   effective_date: string;
   delivery_message_status: string | null;
 };
-export function useCoDeliverySiblings(docNos: string[], enabled: boolean) {
-  const key = [...docNos].sort().join(',');
+export function useCoDeliverySiblings(docNos: string[], doIds: string[], enabled: boolean) {
+  const key = [...docNos, ...doIds].sort().join(',');
   return useQuery({
     queryKey: ['delivery-messages', 'cosiblings', key],
     enabled: enabled && docNos.length > 0,
     queryFn: () => authedFetch<{ siblings: CoDeliverySibling[] }>(`/delivery-messages/cosiblings`, {
-      method: 'POST', body: JSON.stringify({ docNos }),
+      method: 'POST', body: JSON.stringify({ docNos, doIds }),
     }),
   });
 }
@@ -780,6 +799,8 @@ export function useDeliveryMessageStatuses(docNos: string[]) {
 export type ScheduleDeliveryVars = {
   type: 'so' | 'do' | 'assr' | 'dp';
   id: string;
+  /** The order's Balance row: only the goods on no delivery order move. */
+  balanceOnly?: boolean;
   scheduleDate?: string | null;
   deliveryState?: DeliveryState | null;
   driverId?: string | null;
@@ -810,8 +831,9 @@ export type ScheduleDeliveryResult = {
 export function useScheduleDelivery() {
   const qc = useQueryClient();
   return useMutation<ScheduleDeliveryResult, Error, ScheduleDeliveryVars, { snapshots: Array<[readonly unknown[], PlanningResponse]> }>({
-    mutationFn: ({ type, id, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, assrSeq, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
+    mutationFn: ({ type, id, balanceOnly, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, assrSeq, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
       const body: Record<string, unknown> = {};
+      if (balanceOnly) body.balanceOnly = true;
       if (scheduleDate !== undefined) body.scheduleDate = scheduleDate;
       if (deliveryState !== undefined) body.deliveryState = deliveryState;
       if (assrLegStatus !== undefined) body.assrLegStatus = assrLegStatus;
@@ -848,7 +870,7 @@ export function useScheduleDelivery() {
                 && assrSeqOf(o.so_doc_no) === (vars.assrSeq ?? 1)
               : vars.type === 'dp'
                 ? o.row_type === 'dp' && o.so_doc_no === `DP:${vars.id}`
-                : o.so_doc_no === vars.id;
+                : isTargetRow(o, vars as SoRowTarget);
             if (!matches) return o;
             const next: PlanningOrder = { ...o };
             if (vars.deliveryState !== undefined && vars.deliveryState !== null) next.delivery_state = vars.deliveryState;
@@ -876,8 +898,9 @@ export function useScheduleDelivery() {
       });
     },
     onSettled: (_res, _err, vars) => {
-      if (vars.type === 'so') {
-        scheduleRowRefresh(qc, [vars.id]);
+      const docs = vars.type === 'so' || vars.type === 'do' ? soDocsOfTarget(qc, vars) : [];
+      if (docs.length > 0) {
+        scheduleRowRefresh(qc, docs);
         scheduleBoardRefresh(qc, [['fleet-day'], ['scm-trips']]);
         return;
       }

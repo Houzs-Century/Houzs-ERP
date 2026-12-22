@@ -92,8 +92,8 @@ export function bandDateRanges(band: BandNo, today: string): { inside: Array<[st
 }
 
 /** Narrow the SO header read to a band; the whole board otherwise. */
-export function bandFilter<Q extends { or: (expr: string) => Q }>(q: Q, band: BandParams, today: string): Q {
-  return band && band !== 'invalid' ? q.or(bandHeaderOr(band.band, today)) : q;
+export function bandFilter<Q extends { or: (expr: string) => Q }>(q: Q, band: BandParams, today: string, orAlso: string): Q {
+  return band && band !== 'invalid' ? q.or(`${bandHeaderOr(band.band, today)}${orAlso}`) : q;
 }
 
 /** A band request answers with its own rows only; sub-board rows ride page 0. */

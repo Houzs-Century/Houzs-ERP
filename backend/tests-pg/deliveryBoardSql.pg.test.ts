@@ -78,7 +78,7 @@ const DDL = `
   CREATE TABLE scm.mfg_products (code text, category text, branding text, company_id bigint);
   CREATE TABLE scm.delivery_orders (
     id text PRIMARY KEY, do_number text, so_doc_no text, company_id bigint, status text NOT NULL, driver_id text, driver_name text,
-    vehicle text, delivery_state text, customer_delivery_date date, do_date date, delivered_at timestamptz, pod_r2_key text,
+    vehicle text, delivery_state text, customer_delivery_date date, amended_delivery_date date, do_date date, delivered_at timestamptz, pod_r2_key text,
     pod_lat double precision, time_range text, time_confirmed boolean, arrival_at timestamptz, departure_at timestamptz,
     shipout_date date, customer_delivered_date date, eta_arriving_port date, delivery_substatus text,
     arrives_em_warehouse_date date, em_delivery_status text, consignment_no text, vessel_voyage text, etd_port_klang date,
@@ -154,6 +154,7 @@ function richTables(): Record<string, Row[]> {
   // SO-OPEN-1: one bedframe delivered on a DO, one of those returned; a DRAFT DO that must not count.
   t.delivery_orders = [...t.delivery_orders!,
     { id: 'd-open1', do_number: 'DO-d-open1', so_doc_no: 'SO-OPEN-1', status: 'DELIVERED', driver_id: null, delivered_at: '2026-11-09T05:00:00+00:00', company_id: 1, created_at: '2026-02-01T00:00:00.000Z', pod_lat: 3.1415, time_confirmed: true },
+    { id: 'd-open1-second', do_number: 'DO-d-open1-2', so_doc_no: 'SO-OPEN-1', status: 'CONFIRMED', driver_id: null, delivered_at: null, amended_delivery_date: '2026-11-20', company_id: 1, created_at: '2026-02-05T00:00:00.000Z' },
     { id: 'd-open1-draft', do_number: 'DO-draft', so_doc_no: 'SO-OPEN-1', status: 'DRAFT', driver_id: null, delivered_at: null, company_id: 1, created_at: '2026-03-01T00:00:00.000Z' },
   ];
   t.delivery_order_items = [
@@ -222,7 +223,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
         pages = r.band?.page_count ?? 0;
       }
     }
-    const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${o.so_doc_no}`, instants(o)]));
+    const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${o.row_key ?? o.so_doc_no}`, instants(o)]));
     expect(byKey(union)).toEqual(byKey(old.office_all!.orders));
     // The SQL statements ran: no request fell back to PostgREST.
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
@@ -242,6 +243,8 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     // The rich data really reached the rows (a parity of empties would prove nothing).
     const open1 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-1')!;
     expect(open1).toMatchObject({ so_note: 'Call the guard house first', delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
+    const open1Rows = (await board('', 'sql', 'office', tables)).orders.filter((o) => o.so_doc_no === 'SO-OPEN-1');
+    expect(open1Rows.map((o) => [o.row_key, o.amended_delivery_date])).toEqual([['SO-OPEN-1', open1.amended_delivery_date], ['SO-OPEN-1#d-open1-second', '2026-11-20'], ['SO-OPEN-1#BALANCE', open1.amended_delivery_date]]);
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
   });
@@ -289,7 +292,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     await runBoard(deliveryPlanningBoardHandler, 'office', '', 'shadow', richTables(), ctx);
     await Promise.all(pending);
     const [run] = await client<Array<{ differing: number; diffs: Array<{ doc_no: string; fields: string[] }> }>>`SELECT differing, diffs FROM scm.delivery_board_shadow_runs ORDER BY id DESC LIMIT 1`;
-    expect(run).toMatchObject({ differing: 1, diffs: [{ doc_no: 'SO-OPEN-1', fields: ['phone'] }] });
+    expect(run).toMatchObject({ differing: 3, diffs: ['SO-OPEN-1', 'SO-OPEN-1#d-open1-second', 'SO-OPEN-1#BALANCE'].map((doc_no) => ({ doc_no, fields: ['phone'] })) });
     expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
   });
   /* The five band reads the desktop board fires on every reload, on a production-size

@@ -37,7 +37,7 @@ export type CrewOut = {
   lorry_plate: string | null;
 };
 export type BoardTrip = { id: string; trip_no: string | null; trip_date: string | null; stop_no: number | null; eta_offset_s: number | null };
-export type BoardDo = { id: string; doNumber: string; status: string };
+export type BoardDo = { id: string; doNumber: string; status: string; ownDate: string | null };
 
 export type ItemMaps = ReturnType<typeof foldItems>;
 export type DoMaps = ReturnType<typeof foldDos>;
@@ -46,8 +46,11 @@ export type SoBoardMaps = ItemMaps & DoMaps & {
   liveBalanceByDoc: Map<string, number>;
   deliveredByDoc: Map<string, number>;
   remainingByDoc: Map<string, number>;
+  draftedByDoc: Map<string, number>;
   dpNoByDoc: Map<string, string>;
   tripByDoc: Map<string, BoardTrip>;
+  dpNoByDo: Map<string, string>;
+  tripByDo: Map<string, BoardTrip>;
   crewByDo: Map<string, CrewOut>;
   crewIdsByDo: Map<string, { driverIds: string[]; helperIds: string[]; lorryPlate: string | null }>;
   poLockedDocs: Set<string>;
@@ -115,6 +118,7 @@ export function foldDos(doRowsRaw: DeliveryOrderExecRow[]) {
   const doByDoc = new Map<string, BoardDo[]>();
   const doDriverById = new Map<string, string | null>();
   const doExecByDoc = new Map<string, DoExecOut>();
+  const doExecById = new Map<string, DoExecOut>();
   const doIds: string[] = [];
   const typedCrewByDo = typedHeaderCrewByDo(doRowsRaw);
   for (const d of doRowsRaw) {
@@ -123,11 +127,11 @@ export function foldDos(doRowsRaw: DeliveryOrderExecRow[]) {
     const dn = d.so_doc_no ?? '';
     if (!dn) continue;
     const arr = doByDoc.get(dn) ?? [];
-    arr.push({ id: d.id, doNumber: d.do_number ?? '—', status: st });
+    arr.push({ id: d.id, doNumber: d.do_number ?? '—', status: st, ownDate: d.amendedDeliveryDate ?? d.amended_delivery_date ?? null });
     doByDoc.set(dn, arr);
     doIds.push(d.id);
     doDriverById.set(d.id, d.driverId ?? d.driver_id ?? null);
-    doExecByDoc.set(dn, {
+    const exec: DoExecOut = {
       time_range: d.timeRange ?? d.time_range ?? null,
       time_confirmed: d.timeConfirmed ?? d.time_confirmed ?? null,
       arrival_at: d.arrivalAt ?? d.arrival_at ?? null,
@@ -151,14 +155,18 @@ export function foldDos(doRowsRaw: DeliveryOrderExecRow[]) {
       pod_r2_key: d.podR2Key ?? d.pod_r2_key ?? null,
       pod_lat: d.podLat ?? d.pod_lat ?? null,
       has_pod: (d.podR2Key ?? d.pod_r2_key) != null || (d.podLat ?? d.pod_lat) != null,
-    });
+    };
+    doExecByDoc.set(dn, exec);
+    doExecById.set(d.id, exec);
   }
-  return { doByDoc, doDriverById, doExecByDoc, doIds, typedCrewByDo };
+  return { doByDoc, doDriverById, doExecByDoc, doExecById, doIds, typedCrewByDo };
 }
 
 export function foldStops(doByDoc: Map<string, BoardDo[]>, stopRows: BoardStopRow[], tripRows: BoardTripRow[]) {
   const dpNoByDoc = new Map<string, string>();
   const tripByDoc = new Map<string, BoardTrip>();
+  const dpNoByDo = new Map<string, string>();
+  const tripByDo = new Map<string, BoardTrip>();
   const docByDoId = new Map<string, string>();
   for (const [dn, arr] of doByDoc) for (const d of arr) docByDoId.set(d.id, dn);
   for (const s of stopRows) {
@@ -166,7 +174,7 @@ export function foldStops(doByDoc: Map<string, BoardDo[]>, stopRows: BoardStopRo
     const no = s.dp_no;
     if (!no) continue;
     const dn = (s.do_id && docByDoId.get(s.do_id)) || null;
-    if (dn) dpNoByDoc.set(dn, no);
+    if (dn && s.do_id) { dpNoByDoc.set(dn, no); dpNoByDo.set(s.do_id, no); }
   }
   const liveTripById = new Map<string, { id: string; trip_no: string | null; trip_date: string | null }>();
   for (const t of tripRows) {
@@ -181,13 +189,16 @@ export function foldStops(doByDoc: Map<string, BoardDo[]>, stopRows: BoardStopRo
     const tripId = (s.tripId ?? s.trip_id) as string | null;
     const trip = tripId ? liveTripById.get(tripId) : undefined;
     const dn = (s.do_id && docByDoId.get(s.do_id)) || null;
-    if (dn && trip) tripByDoc.set(dn, {
+    if (!dn || !s.do_id || !trip) continue;
+    const placed: BoardTrip = {
       ...trip,
       stop_no: (s.stopNo ?? s.stop_no ?? null) as number | null,
       eta_offset_s: (s.etaOffsetS ?? s.eta_offset_s ?? null) as number | null,
-    });
+    };
+    tripByDoc.set(dn, placed);
+    tripByDo.set(s.do_id, placed);
   }
-  return { dpNoByDoc, tripByDoc };
+  return { dpNoByDoc, tripByDoc, dpNoByDo, tripByDo };
 }
 
 /** The stops' trip ids, for the trips read. */
@@ -267,10 +278,21 @@ export async function loadSoBoardMapsRest(
   const { data: doRowsRaw, error: doErr } = await reads.doRowsReadP; lap('dp-dos');
   noteDegradedRead('do_headers', doErr);
   const dos = foldDos(doRowsRaw);
+  const docByDraft = new Map([...dos.doByDoc].flatMap(([doc, list]) => list.filter((d) => d.status === 'DRAFT').map((d) => [d.id, doc] as const)));
+  const draftedByDoc = new Map<string, number>();
+  if (docByDraft.size > 0) {
+    const { data: draftLines, error: draftErr } = await chunkIn<{ delivery_order_id: string; qty: number | null }>([...docByDraft.keys()], (batch, from, to) =>
+      sb.from('delivery_order_items').select('delivery_order_id, qty').in('delivery_order_id', batch).order('id').range(from, to));
+    noteDegradedRead('draft_do_lines', draftErr);
+    for (const l of draftLines) {
+      const doc = docByDraft.get(l.delivery_order_id);
+      if (doc) draftedByDoc.set(doc, (draftedByDoc.get(doc) ?? 0) + Number(l.qty ?? 0));
+    }
+  }
 
-  let stops: ReturnType<typeof foldStops> = { dpNoByDoc: new Map(), tripByDoc: new Map() };
+  let stops: ReturnType<typeof foldStops> = { dpNoByDoc: new Map(), tripByDoc: new Map(), dpNoByDo: new Map(), tripByDo: new Map() };
   try {
-    if (dos.doIds.length) {
+    if (display && dos.doIds.length) {
       const { data: stopRows, error: stopErr } = await chunkIn<BoardStopRow>(dos.doIds, (batch, from, to) => sb.from('trip_stops')
         .select('dp_no, do_id, trip_id, stop_no, eta_offset_s').in('do_id', batch)
         .order('do_id').range(from, to)); lap('dp-trip-stops');
@@ -288,7 +310,7 @@ export async function loadSoBoardMapsRest(
   } catch { }
 
   let crew: ReturnType<typeof foldCrew> = { crewByDo: new Map(), crewIdsByDo: new Map() };
-  if (dos.doIds.length > 0) {
+  if (display && dos.doIds.length > 0) {
     const { data: crewRows, error: crewErr } = await chunkIn<BoardCrewRow>(dos.doIds, (batch, from, to) =>
       sb.from('delivery_order_crew')
         .select('do_id, driver_1_id, driver_2_id, helper_1_id, helper_2_id, driver_1_name, driver_1_ic, driver_1_contact, driver_2_name, helper_1_name, helper_2_name, lorry_plate')
@@ -301,5 +323,5 @@ export async function loadSoBoardMapsRest(
   const poNosRes = await input.poNosByDocP;
   if ('err' in poNosRes) throw poNosRes.err; lap('dp-po-nos');
   const acExpiryByDoc = await loadAcExemptionExpiryByDoc(sb, c, soRows); lap('dp-ac-exemption');
-  return { ok: { liveBalanceByDoc, ...items, deliveredByDoc, remainingByDoc, ...dos, ...stops, ...crew, poLockedDocs, poNosByDoc: poNosRes.ok, acExpiryByDoc } };
+  return { ok: { liveBalanceByDoc, ...items, deliveredByDoc, remainingByDoc, draftedByDoc, ...dos, ...stops, ...crew, poLockedDocs, poNosByDoc: poNosRes.ok, acExpiryByDoc } };
 }

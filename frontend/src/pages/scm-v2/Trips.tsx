@@ -80,6 +80,7 @@ import {
   type GeoapifyPlanResponse,
 } from '../../vendor/scm/lib/delivery-zones-queries';
 import {
+  confirmedDateOf,
   groupByConfirmedDate,
   pinAssignToDate,
   mergeAssignResults,
@@ -91,6 +92,7 @@ import {
   DeliveryPlanningBoard,
   regionTabsFrom,
   soDocNosFromSelection,
+  tickedTargets,
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { arrangementQueueCompare } from '../../vendor/scm/lib/arrangement-sort';
 import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
@@ -166,8 +168,7 @@ export function Trips() {
   const closeScheduling = () => { onRowsSaved('schedule', scheduledKeysRef.current); scheduledKeysRef.current = []; setScheduling(false); };
   const selectedDocNos = soDocNosFromSelection(pendingSel);
   const pendingSelectedOrders = useMemo<PlanningOrder[]>(() => {
-    const docs = new Set(soDocNosFromSelection(pendingSel));
-    return pendingOrders.filter((o) => o.row_type === 'so' && docs.has(o.so_doc_no));
+    return pendingOrders.filter((o) => o.row_type === 'so' && pendingSel.has(rowIdOf(o)));
   }, [pendingOrders, pendingSel]);
 
   const seqAssign = useSequenceAssign();
@@ -237,7 +238,7 @@ export function Trips() {
       notify({ title: 'Nothing selected', body: 'Tick the orders to sequence first.', tone: 'error' });
       return;
     }
-    const { groups, undated } = groupByConfirmedDate(pendingOrders, selectedDocNos);
+    const { groups, undated } = groupByConfirmedDate(pendingSelectedOrders, selectedDocNos);
     if (groups.length === 0) {
       notify({
         title: 'No confirmed dates',
@@ -287,7 +288,7 @@ export function Trips() {
   };
 
   const runGeoapifyPlan = async () => {
-    const { groups } = groupByConfirmedDate(pendingOrders, selectedDocNos);
+    const { groups } = groupByConfirmedDate(pendingSelectedOrders, selectedDocNos);
     if (groups.length !== 1) {
       void notify({
         title: groups.length === 0 ? 'No confirmed dates' : 'Pick one delivery date',
@@ -320,18 +321,19 @@ export function Trips() {
     let ok = 0; let failed = 0;
     for (const s of run.stops) {
       try {
-        await sched.mutateAsync({
-          type: 'so', id: s.ref,
-          scheduleDate: run.date, tripDate: run.date,
-          lorryId: run.vehicleSlotId,
-          stopNo: s.order,
-          etaOffsetS: s.etaOffsetS ?? undefined,
-          legDistanceM: s.legDistanceM ?? undefined,
-          legDurationS: s.legDurationS ?? undefined,
-        });
         const est = estWindowOf(s);
-        if (est && !pendingOrders.find((o) => o.so_doc_no === s.ref)?.time_range) {
-          await updateFields.mutateAsync({ type: 'so', id: s.ref, timeRange: est });
+        const noTime = !pendingOrders.find((o) => o.so_doc_no === s.ref)?.time_range;
+        for (const target of tickedTargets(pendingOrders, pendingSel, s.ref, (o) => confirmedDateOf(o) === run.date)) {
+          await sched.mutateAsync({
+            ...target,
+            scheduleDate: run.date, tripDate: run.date,
+            lorryId: run.vehicleSlotId,
+            stopNo: s.order,
+            etaOffsetS: s.etaOffsetS ?? undefined,
+            legDistanceM: s.legDistanceM ?? undefined,
+            legDurationS: s.legDurationS ?? undefined,
+          });
+          if (est && noTime) await updateFields.mutateAsync({ ...target, timeRange: est });
         }
         ok += 1;
       } catch { failed += 1; }
