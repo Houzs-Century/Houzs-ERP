@@ -1,15 +1,17 @@
 import { describe, expect, test } from 'vitest';
-import { readAllMarkRows } from '../src/scm/routes/delivery-planning-row-marks';
+import { marksReply, readAllMarkRows } from '../src/scm/routes/delivery-planning-row-marks';
 
 type Row = { row_key: string; colour: string };
 
-// onPage runs before each page is answered, so a test can change the table mid-read.
+// Answers select().order().range(from, to) (offset) and .order().gt().limit(n) (keyset)
+// over one sorted table. onPage runs before each answer so a test can change the table mid-read.
 function fakeMarksClient(rowCount: number, pageCap = 1000, onPage: (page: number, table: Row[]) => void = () => {}) {
   const table: Row[] = Array.from({ length: rowCount }, (_, i) => ({
     row_key: `so:DOC-${String(i).padStart(5, '0')}`,
     colour: 'red',
   }));
   let page = 0;
+  const sorted = () => [...table].sort((a, b) => (a.row_key < b.row_key ? -1 : 1));
   return {
     from: () => ({
       select: () => {
@@ -20,10 +22,13 @@ function fakeMarksClient(rowCount: number, pageCap = 1000, onPage: (page: number
             return query;
           },
           order: () => query,
+          range: async (lo: number, hi: number) => {
+            onPage(page++, table);
+            return { data: sorted().slice(lo, Math.min(hi + 1, lo + pageCap)), error: null };
+          },
           limit: async (n: number) => {
             onPage(page++, table);
-            const sorted = [...table].sort((a, b) => (a.row_key < b.row_key ? -1 : 1));
-            const rest = after === null ? sorted : sorted.filter((r) => r.row_key > (after as string));
+            const rest = after === null ? sorted() : sorted().filter((r) => r.row_key > (after as string));
             return { data: rest.slice(0, Math.min(n, pageCap)), error: null };
           },
         };
@@ -59,5 +64,23 @@ describe('readAllMarkRows', () => {
     const keys = new Set((data ?? []).map((r) => r.row_key));
     expect(keys.size).toBe(1500);
     expect(keys.has('so:DOC-01000')).toBe(true);
+  });
+
+  test('reports truncated when the table outgrows the page cap', async () => {
+    const { data, truncated } = await readAllMarkRows(fakeMarksClient(50_001));
+    expect(truncated).toBe(true);
+    expect(data).toHaveLength(50_000);
+  });
+
+  test('GET answers 500 instead of a cut list when the read is truncated', async () => {
+    const reply = await marksReply(await readAllMarkRows(fakeMarksClient(50_001)));
+    expect(reply.status).toBe(500);
+    expect(reply.body).toEqual({ error: 'too_many_marks' });
+  });
+
+  test('GET answers every mark when the read is complete', async () => {
+    const reply = await marksReply(await readAllMarkRows(fakeMarksClient(1500)));
+    expect(reply.status).toBe(200);
+    expect((reply.body as { marks: unknown[] }).marks).toHaveLength(1500);
   });
 });

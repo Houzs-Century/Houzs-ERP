@@ -29,8 +29,6 @@ deliveryPlanningRowMarks.use('*', supabaseAuth);
 
 type MarkRow = { row_key: string; colour: string };
 
-// Keyset paging: each page asks for row_key > the last key seen, so a mark
-// deleted mid-read cannot shift the window and hide another mark.
 export function readAllMarkRows(sb: Variables['supabase']) {
   return paginateAfter<MarkRow>(
     (after) => {
@@ -41,10 +39,15 @@ export function readAllMarkRows(sb: Variables['supabase']) {
   );
 }
 
+export async function marksReply(read: Awaited<ReturnType<typeof readAllMarkRows>>) {
+  if (read.error) return { status: 500, body: { error: 'fetch_failed', reason: read.error.message } } as const;
+  if (read.truncated) return { status: 500, body: { error: 'too_many_marks' } } as const;
+  return { status: 200, body: { marks: (read.data ?? []).map((m) => ({ rowKey: m.row_key, colour: m.colour })) } } as const;
+}
+
 deliveryPlanningRowMarks.get('/', async (c) => {
-  const { data, error } = await readAllMarkRows(c.get('supabase'));
-  if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
-  return c.json({ marks: (data ?? []).map((m) => ({ rowKey: m.row_key, colour: m.colour })) });
+  const reply = await marksReply(await readAllMarkRows(c.get('supabase')));
+  return c.json(reply.body, reply.status);
 });
 
 const setSchema = z.object({
