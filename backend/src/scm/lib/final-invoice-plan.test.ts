@@ -15,7 +15,7 @@ const line = (deliveryId: string, soItemId: string | null, sen: number, over: Pa
   const returned = over.returned ?? 0;
   const left = qty - invoiced - returned;
   return {
-    deliveryId, soItemId, charged: sen > 0, qty, invoiced, returned, left, leftSen: left > 0 ? sen : 0,
+    doItemId: `${deliveryId}/${soItemId ?? '-'}`, deliveryId, soItemId, charged: sen > 0, service: false, qty, invoiced, returned, left, leftSen: left > 0 ? sen : 0,
     sold: invoiced, soldSen: invoiced > 0 ? sen : 0, creditedSen: 0, cancelledAt: null, ...over,
   };
 };
@@ -36,7 +36,7 @@ const due = (o: OrderBilling) => {
 describe('the goods the order charges for have arrived', () => {
   it('the invoice is due that day, with the pillow still owed on it as to follow', () => {
     expect(finalInvoicePlan(mattressArrivedPillowOwed())).toEqual({
-      due: true, deliveryIds: ['do-1'], gifts: [{ soItemId: 'gift', qty: 2 }],
+      due: true, deliveryIds: ['do-1'], doItemIds: null, gifts: [{ soItemId: 'gift', qty: 2 }],
       day: '2026-12-04', sen: 300_000, leftToPerson: null,
     });
   });
@@ -120,9 +120,9 @@ describe('the goods the order charges for have arrived', () => {
 describe('an order that has an invoice already', () => {
   const billed = (sen: number) => [{ status: 'SENT', sen }];
 
-  it('needs nothing more once every charged line is on one, whatever gift follows', () => {
+  it('needs nothing more once every charged line is on one and the gift it lists to follow arrives', () => {
     const done = mattressArrivedPillowOwed({
-      status: 'DELIVERED', invoices: billed(300_000),
+      status: 'DELIVERED', invoices: billed(300_000), toFollow: new Map([['gift', 2]]),
       deliveries: [delivery('do-1'), delivery('do-2')],
       lines: [line('do-1', 'main', 300_000, { invoiced: 1 }), line('do-2', 'gift', 0, { qty: 2 })],
     });
@@ -222,13 +222,63 @@ describe('an order that has an invoice already', () => {
     expect(due(sentAgainAt(0))).toMatchObject({ sen: 0, leftToPerson: 'delivery_price_differs_from_order' });
   });
 
-  it('nor does its gift, when the goods are on an invoice under another order\'s number', () => {
+  it('nor do the goods billed on an invoice under another order\'s number', () => {
     const merged = mattressArrivedPillowOwed({
-      status: 'DELIVERED',
+      status: 'DELIVERED', toFollow: new Map([['gift', 2]]),
       deliveries: [delivery('do-1'), delivery('do-2')],
       lines: [line('do-1', 'main', 300_000, { invoiced: 1 }), line('do-2', 'gift', 0, { qty: 2 })],
     });
     expect(finalInvoicePlan(merged)).toEqual({ due: false, why: 'already_invoiced' });
+  });
+});
+
+describe('free goods delivered after the order was billed, that no invoice lists (「补开」, owner 2026-12-22)', () => {
+  const billedThenGift = (over: Partial<OrderBilling> = {}, gift: Partial<BillingLine> = {}, giftDelivery: Partial<BillingDelivery> = {}) => mattressArrivedPillowOwed({
+    status: 'DELIVERED', invoices: [{ status: 'SENT', sen: 300_000 }],
+    deliveries: [delivery('do-1'), delivery('do-2', { day: '2026-12-17', ...giftDelivery })],
+    lines: [line('do-1', 'main', 300_000, { invoiced: 1 }), line('do-2', 'gift', 0, { qty: 2, ...gift })], ...over,
+  });
+
+  it('get an invoice of their own at RM 0: their delivery lines alone, dated the day they arrived', () => {
+    expect(finalInvoicePlan(billedThenGift())).toEqual({
+      due: true, deliveryIds: ['do-2'], doItemIds: ['do-2/gift'], gifts: [], day: '2026-12-17', sen: 0, leftToPerson: null,
+    });
+  });
+
+  it('for the pieces the invoice did not list to follow; none once it listed them all', () => {
+    expect(due(billedThenGift({ toFollow: new Map([['gift', 1]]) }))).toMatchObject({ doItemIds: ['do-2/gift'], sen: 0 });
+    expect(finalInvoicePlan(billedThenGift({ toFollow: new Map([['gift', 2]]) }))).toEqual({ due: false, why: 'already_invoiced' });
+    const twoDeliveries = billedThenGift({
+      toFollow: new Map([['gift', 1]]), deliveries: [delivery('do-1'), delivery('do-2'), delivery('do-3', { day: '2026-12-19' })],
+      lines: [line('do-1', 'main', 300_000, { invoiced: 1 }), line('do-2', 'gift', 0), line('do-3', 'gift', 0)],
+    });
+    expect(due(twoDeliveries)).toMatchObject({ deliveryIds: ['do-3'], doItemIds: ['do-3/gift'], day: '2026-12-19' });
+  });
+
+  it('so does a free bed frame left off the invoice of its own delivery, and a gift whose goods were billed under another order\'s number', () => {
+    const frame = mattressArrivedPillowOwed({
+      status: 'DELIVERED', invoices: [{ status: 'SENT', sen: 300_000 }],
+      soLines: [soLine('main', 300_000, 'mattress'), soLine('frame', 0, 'bedframe')],
+      lines: [line('do-1', 'main', 300_000, { invoiced: 1 }), line('do-1', 'frame', 0)],
+    });
+    expect(due(frame)).toMatchObject({ deliveryIds: ['do-1'], doItemIds: ['do-1/frame'], sen: 0, day: '2026-12-04', leftToPerson: null });
+    expect(due(billedThenGift({ invoices: [] }))).toMatchObject({ doItemIds: ['do-2/gift'], sen: 0, leftToPerson: null });
+  });
+
+  it('not a service, nor what came back, nor what AutoCount delivered or delivered before the books start, nor goods still on their way', () => {
+    for (const [why, o] of [
+      ['service', billedThenGift({}, { service: true })],
+      ['returned', billedThenGift({}, { returned: 2 })],
+      ['AutoCount', billedThenGift({}, {}, { ours: false })],
+      ['before the books', billedThenGift({}, {}, { beforeBooks: true })],
+      ['on its way', billedThenGift({ status: 'READY_TO_SHIP' }, {}, { arrived: false, dayPassed: false })],
+    ] as const) expect(finalInvoicePlan(o), why).toEqual({ due: false, why: 'already_invoiced' });
+  });
+
+  it('a person\'s draft or cancel holds it, and an order taken back gets none', () => {
+    expect(due(billedThenGift({ invoices: [{ status: 'SENT', sen: 300_000 }, { status: 'DRAFT', sen: 0 }] })).leftToPerson).toBe('invoice_drafted');
+    expect(due(billedThenGift({}, { cancelledAt: '2026-12-18T02:00:00Z' })).leftToPerson).toBe('invoice_cancelled');
+    expect(finalInvoicePlan(billedThenGift({ status: 'CANCELLED' }))).toEqual({ due: false, why: 'left_to_person' });
   });
 });
 

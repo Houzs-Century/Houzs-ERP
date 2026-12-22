@@ -235,7 +235,7 @@ describe('the final invoice at delivery', () => {
     expect(await autoFinalInvoiceForOrder(after, { docNo: SO, companyId: CO, actorId: 'u-1' })).toMatchObject({ ok: true, status: 'invoiced' });
   });
 
-  test('the list leaves out an order AutoCount delivered, one with no delivery to bill, and starts with the oldest delivery', async () => {
+  test('the list leaves out an order AutoCount delivered, one with no delivery to bill, and puts what charges money first, each oldest delivery first', async () => {
     expect(await deliveredUninvoiced(harness({ settings: [ON], doOver: { migrated_no_stock: true } }), CO)).toEqual({ ok: true, orders: [] });
     expect(await deliveredUninvoiced(harness({ settings: [ON], doStatus: 'CANCELLED' }), CO)).toEqual({ ok: true, orders: [] });
     const sb = harness({ settings: [ON], doOver: { delivered_at: '2026-10-20T03:00:00Z' }, extraDos: [
@@ -243,8 +243,8 @@ describe('the final invoice at delivery', () => {
     ], extraLines: [doLine('doi-8', { delivery_order_id: 'do-8', unit_price_sen: 0 })] });
     (sb.tables.mfg_sales_orders as Row[]).push({ doc_no: '2990-SO-2609-008', company_id: CO, status: 'DELIVERED' });
     expect(await deliveredUninvoiced(sb, CO)).toEqual({ ok: true, orders: [
-      { docNo: '2990-SO-2609-008', deliveredOn: '2026-10-03', deliveredSen: 0, leftToPerson: null },
       { docNo: SO, deliveredOn: '2026-10-20', deliveredSen: 300_000, leftToPerson: null },
+      { docNo: '2990-SO-2609-008', deliveredOn: '2026-10-03', deliveredSen: 0, leftToPerson: null },
     ] });
   });
 

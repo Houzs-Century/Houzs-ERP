@@ -5,7 +5,9 @@
 // one sales invoice off every delivered line not yet billed, SENT, its revenue
 // posted per product group, its paid roll counting the deposits already taken.
 // A free pillow or protector still owed is on it as to follow (owner
-// 2026-12-21; what is due, and what goes on it, is final-invoice-plan.ts). The
+// 2026-12-21; what is due, and what goes on it, is final-invoice-plan.ts), and
+// free goods delivered after the order was billed get one of their own at RM 0
+// (「补开」). The
 // deposit invoices that stood for those deposits are then closed by a credit
 // note each (the next step of the design; `acc_deposit_invoices.credit_note_id`
 // is the link).
@@ -84,7 +86,8 @@ export async function autoFinalInvoiceForOrder(
   if (!code) return { ok: false, status: 'read_failed', reason: `company ${p.companyId} has no code to number under` };
   const rem = await doLineRemaining(sb, plan.deliveryIds, 'invoiceable');
   if (!rem.ok) return { ok: false, status: 'read_failed', reason: `remaining: ${rem.reason}` };
-  const left = [...rem.lines.values()].filter((l) => l.remaining > 0);
+  const only = plan.doItemIds ? new Set(plan.doItemIds) : null;
+  const left = [...rem.lines.values()].filter((l) => l.remaining > 0 && (!only || only.has(l.doItemId)));
   if (left.length === 0) return { ok: true, status: 'nothing_to_invoice' };
 
   const r = await createSalesInvoiceFromDoLines(sb, {
@@ -112,7 +115,7 @@ export async function autoFinalInvoiceBestEffort(
     if (!r.ok) {
       // eslint-disable-next-line no-console
       console.error('[auto-final-invoice] not raised for', p.docNo, r.status, r.reason, r.body ?? '');
-    } else if (r.status === 'invoiced' && r.revenue !== 'posted') {
+    } else if (r.status === 'invoiced' && !REVENUE_BOOKED_OR_NOTHING_TO_BOOK.has(r.revenue)) {
       // eslint-disable-next-line no-console
       console.error(`[auto-final-invoice] ${r.invoiceNumber} raised for ${p.docNo} but its revenue is ${r.revenue}`);
     }
@@ -127,12 +130,14 @@ export type DeliveredUninvoiced = { docNo: string; deliveredOn: string | null; d
 
 /**
  * The company's orders whose final invoice is due (final-invoice-plan.ts),
- * oldest delivery first (owner 2026-09-12: 已送货的根据程序走; 2026-12-21: 主货
- * 送到就开，漏开的补开). Each carries the day its invoice will carry. Left out:
- * an order whose deliveries were all AutoCount's own (billed by hand, if at
- * all), and one delivered before the company's books start. One whose invoices
- * already make what its deliveries charge is not looked at, unless goods that
- * came back were credited.
+ * those that charge money first, each group oldest delivery first (owner
+ * 2026-09-12: 已送货的根据程序走; 2026-12-21: 主货送到就开，漏开的补开, and the
+ * gifts on no invoice 补开 at RM 0). Each carries the day its invoice will carry.
+ * Left out: an order whose deliveries were all AutoCount's own (billed by hand,
+ * if at all), and one delivered before the company's books start. One whose
+ * invoices already make what its deliveries charge is not looked at, unless
+ * goods that came back were credited, or one of its deliveries charges nothing:
+ * free goods sent on their own after the bill.
  */
 export async function deliveredUninvoiced(
   sb: Db,
@@ -148,10 +153,13 @@ export async function deliveredUninvoiced(
   if (dos.truncated) return { ok: false, reason: 'deliveries: more rows than one read can take' };
   const deliveredSen = new Map<string, number>();
   const ours = new Set<string>();
+  const freeDelivery = new Set<string>();
   for (const d of dos.data ?? []) {
     if (!d.so_doc_no) continue;
     deliveredSen.set(d.so_doc_no, (deliveredSen.get(d.so_doc_no) ?? 0) + Number(d.local_total_sen ?? 0));
-    if (d.migrated_no_stock !== true) ours.add(d.so_doc_no);
+    if (d.migrated_no_stock === true) continue;
+    ours.add(d.so_doc_no);
+    if (Number(d.local_total_sen ?? 0) <= 0) freeDelivery.add(d.so_doc_no);
   }
 
   const [sis, credits] = await Promise.all([
@@ -170,7 +178,8 @@ export async function deliveredUninvoiced(
     if (absorbsOrderDeposit(r.status)) billedSen.set(r.so_doc_no, (billedSen.get(r.so_doc_no) ?? 0) + Number(r.total_sen ?? 0));
   }
   const credited = new Set((credits.data ?? []).map((n) => n.so_doc_no));
-  const allChargesInvoiced = (docNo: string): boolean => !credited.has(docNo) && billedSen.has(docNo) && billedSen.get(docNo)! >= (deliveredSen.get(docNo) ?? 0);
+  const allChargesInvoiced = (docNo: string): boolean => !credited.has(docNo) && !freeDelivery.has(docNo)
+    && billedSen.has(docNo) && billedSen.get(docNo)! >= (deliveredSen.get(docNo) ?? 0);
   const read = await loadOrderBilling(sb, companyId, [...ours].filter((docNo) => !allChargesInvoiced(docNo)), todayMyt());
   if (!read.ok) return read;
 
@@ -180,7 +189,8 @@ export async function deliveredUninvoiced(
       if (!plan.due) return [];
       return [{ docNo: o.docNo, deliveredOn: plan.day, deliveredSen: plan.sen, leftToPerson: plan.leftToPerson }];
     })
-    .sort((a, b) => (a.deliveredOn ?? '9999').localeCompare(b.deliveredOn ?? '9999') || a.docNo.localeCompare(b.docNo));
+    .sort((a, b) => Number(a.deliveredSen <= 0) - Number(b.deliveredSen <= 0)
+      || (a.deliveredOn ?? '9999').localeCompare(b.deliveredOn ?? '9999') || a.docNo.localeCompare(b.docNo));
   return { ok: true, orders };
 }
 

@@ -10,6 +10,11 @@
 //     invoice was for its gift alone, or missed a line, gets the rest. Goods
 //     sent again for ones that came back are charged again only once those are
 //     credited.
+//   - Every free piece delivered is on an invoice (「补开」, 2026-12-22): one that
+//     reached the customer after the order was billed, and that no invoice
+//     lists as to follow, gets an invoice of its own at RM 0. The pieces listed
+//     cover a gift's delivery lines in the order of their ids, as
+//     do-line-remaining.ts settles them.
 //   - What left before the company's books start was AutoCount's sale.
 //   - Where a person may have meant it, the order is left to that person: the
 //     amounts disagree, an invoice was cancelled, or one is being drafted.
@@ -50,14 +55,15 @@ export type BillingDelivery = {
 };
 
 /** One line of a live delivery. `charged`: it, or its order line, costs money.
- *  `left`: pieces on no invoice and not returned; `leftSen`: what those charge.
+ *  `service`: a service, not goods. `left`: pieces on no invoice and not
+ *  returned; `leftSen`: what those charge.
  *  `sold`: pieces billed and not credited, whether or not they came back: those
  *  on an invoice, or all of a delivery from before the books start; `soldSen`:
  *  what those charge; `creditedSen`: what credit notes gave back for those that
  *  came back. `cancelledAt`: when an invoice it was on, or one typed for the
  *  order without a delivery, was last cancelled, null = never. */
 export type BillingLine = {
-  deliveryId: string; soItemId: string | null; charged: boolean; qty: number; invoiced: number; returned: number;
+  doItemId: string; deliveryId: string; soItemId: string | null; charged: boolean; service: boolean; qty: number; invoiced: number; returned: number;
   left: number; leftSen: number; sold: number; soldSen: number; creditedSen: number; cancelledAt: string | null;
 };
 
@@ -79,12 +85,14 @@ export type OrderBilling = {
  *  nobody marked one of its deliveries. */
 export type LeftToPerson = 'invoice_drafted' | 'invoice_cancelled' | 'delivery_price_differs_from_order' | 'delivery_not_marked';
 
-/** `sen`: what the invoice will charge. */
+/** `sen`: what the invoice will charge. `doItemIds`: the delivery lines it is
+ *  for, null = every line left on `deliveryIds`. */
 export type FinalInvoicePlan =
   | { due: false; why: 'already_invoiced' | 'before_books' | 'nothing_to_invoice' | 'not_all_delivered' | 'left_to_person' }
   | {
       due: true;
       deliveryIds: string[];
+      doItemIds: string[] | null;
       gifts: GiftToFollow[];
       day: string | null;
       sen: number;
@@ -124,6 +132,16 @@ function orderLinesBeingReplaced(o: OrderBilling, chargedLeft: readonly BillingL
     else if (soldPieces > 0 && pieces > stillToSell) out.set(id, 'part of it');
   }
   return out;
+}
+
+function freeGoodsOnNoInvoice(o: OrderBilling, left: readonly BillingLine[]): BillingLine[] {
+  const listed = new Map(o.toFollow);
+  return [...left].sort((a, b) => a.doItemId.localeCompare(b.doItemId)).filter((l) => {
+    if (l.charged || l.service || !l.soItemId) return false;
+    const covered = Math.min(l.left, listed.get(l.soItemId) ?? 0);
+    listed.set(l.soItemId, (listed.get(l.soItemId) ?? 0) - covered);
+    return l.left > covered;
+  });
 }
 
 /**
@@ -171,7 +189,7 @@ function planByWhatArrived(o: OrderBilling): FinalInvoicePlan {
   const awaitsItsDraft = drafted && issuedSen < o.orderSen && (delivered || (waitedFor.length > 0 && allOf(piecesKept(o, 'arrived'))));
   const nothingToCharge = chargedLeft.length === 0 || (soldSen >= o.orderSen && chargedLeft.every((l) => replaced.get(l.soItemId ?? '') === 'all of it'));
   if (!awaitsItsDraft && nothingToCharge) {
-    if (billedBefore) return { due: false, why: 'already_invoiced' };
+    if (billedBefore) return freeGoodsPlan(o, billable, freeGoodsOnNoInvoice(o, left), drafted);
     const soldBefore = new Set(o.deliveries.filter((d) => d.beforeBooks).map((d) => d.id));
     if (o.lines.some((l) => l.charged && soldBefore.has(l.deliveryId))) return { due: false, why: 'before_books' };
     if (!delivered || left.length === 0) return { due: false, why: 'nothing_to_invoice' };
@@ -193,12 +211,31 @@ function planByWhatArrived(o: OrderBilling): FinalInvoicePlan {
   return {
     due: true,
     deliveryIds: billable.map((d) => d.id),
+    doItemIds: null,
     gifts: o.status === 'CLOSED' || unmatched ? [] : giftsToFollow(o.soLines, listed),
     day: invoiceDayOf(toBill),
     sen: leftSen,
     leftToPerson: drafted ? 'invoice_drafted'
       : leftToFinance(toBill) ? 'invoice_cancelled'
         : amountsDiffer ? 'delivery_price_differs_from_order' : null,
+  };
+}
+
+function freeGoodsPlan(o: OrderBilling, billable: readonly BillingDelivery[], free: readonly BillingLine[], drafted: boolean): FinalInvoicePlan {
+  if (free.length === 0) return { due: false, why: 'already_invoiced' };
+  if (SO_NOT_AN_ORDER.has(o.status)) return { due: false, why: 'left_to_person' };
+  const freeOf = grouped(free, (l) => l.deliveryId);
+  const toBill = billable.filter((d) => freeOf.has(d.id)).map((d) => ({
+    day: d.day, charged: false, bringsPriced: false, countedAt: d.countedAt, cancelledAt: latestOf(...freeOf.get(d.id)!.map((l) => l.cancelledAt)),
+  }));
+  return {
+    due: true,
+    deliveryIds: billable.filter((d) => freeOf.has(d.id)).map((d) => d.id),
+    doItemIds: free.map((l) => l.doItemId),
+    gifts: [],
+    day: invoiceDayOf(toBill),
+    sen: 0,
+    leftToPerson: drafted ? 'invoice_drafted' : leftToFinance(toBill) ? 'invoice_cancelled' : null,
   };
 }
 
@@ -346,8 +383,9 @@ export async function loadOrderBilling(
     const senOf = (pieces: number, before: number): number =>
       (pieces > 0 ? Math.max(0, pieces * price - lineDiscountShare(discount, qty, before, pieces)) : 0);
     return {
-      deliveryId: l.delivery_order_id, soItemId: l.so_item_id ?? null, item_group: l.item_group, item_code: l.item_code,
+      doItemId: l.id, deliveryId: l.delivery_order_id, soItemId: l.so_item_id ?? null, item_group: l.item_group, item_code: l.item_code,
       charged: qty * price > discount || (orderLineSen.get(l.so_item_id ?? '') ?? 0) > 0,
+      service: isServiceLine({ itemGroup: l.item_group, itemCode: l.item_code }),
       qty, invoiced, returned, left,
       leftSen: senOf(left, qty - left),
       sold,

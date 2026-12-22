@@ -14,7 +14,7 @@ accounting staff. Money is integer sen.
   nothing moves back to DRAFT; a CANCELLED invoice may only reopen to SENT.
   An unrecognised persisted status fails **open** (never bricked).
 - With a company's delivery-to-invoice switch on, from its start day the order's one invoice is raised by itself when its last priced line is delivered with a photo or counted by Operation, dated that day; see `docs/modules/delivery-invoice-flow.md`.
-- A line with `to_follow` is a free gift the automatic invoice lists before it is delivered: RM 0, `so_item_id` set, no `do_item_id`. The page, the phone and the print say `To follow`. The gift's own delivery needs no invoice (`settledGifts`, `lib/do-line-remaining.ts`); neither does one sent after an invoice that never listed it, once the order's charges are all invoiced. An invoice raised by hand lists only what was picked.
+- A line with `to_follow` is a free gift the automatic invoice lists before it is delivered: RM 0, `so_item_id` set, no `do_item_id`. The page, the phone and the print say `To follow`. The gift's own delivery needs no invoice for the pieces listed (`settledGifts`, `lib/do-line-remaining.ts`); the delivery list and its lines show that invoice's number, and it does not lock the delivery. Free goods delivered after the order was billed that no invoice lists get an invoice of their own at RM 0, books nothing (owner 2026-12-22, 「补开」). An invoice raised by hand lists only what was picked.
 - `DRAFT`: manual (create with the draft flag). Commits no AR/GL, no
   customer credit.
 - `SENT`: manual on confirm or create-not-draft; also written **back**

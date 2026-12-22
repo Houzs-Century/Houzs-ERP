@@ -198,15 +198,38 @@ describe('the goods the order charges for have arrived and a free pillow is stil
     }
   });
 
-  test('a pillow sent after an older invoice that never listed it needs none either, once the order\'s charges are all invoiced', async () => {
-    const billed = (sen: number) => harness({
-      dos: [doRow('do-1'), giftDo()], doLines: [doLine('di-main', 'do-1', 'so-main'), giftDoLine()],
-      invoices: [{ id: 'si-1', company_id: CO, invoice_number: 'HC-SI-2612-001', so_doc_no: SO, status: 'SENT', total_sen: sen, paid_sen: 0 }],
-      siItems: [{ id: 'sii-1', company_id: CO, sales_invoice_id: 'si-1', do_item_id: 'di-main', so_item_id: null, qty: 1, line_total_sen: sen, to_follow: false }],
+  test('a pillow sent after an older invoice that never listed it gets an invoice of its own at RM 0, dated the day it arrived, that books nothing (「补开」)', async () => {
+    const sb = harness({
+      order: { status: 'DELIVERED' },
+      dos: [doRow('do-1', { status: 'DELIVERED' }), giftDo({ status: 'DELIVERED', customer_delivered_date: '2026-12-17' })],
+      doLines: [doLine('di-main', 'do-1', 'so-main'), giftDoLine()],
+      invoices: [{ id: 'si-1', company_id: CO, invoice_number: 'HC-SI-2612-001', so_doc_no: SO, status: 'SENT', total_sen: 300_000, paid_sen: 0, invoice_date: '2026-12-04' }],
+      siItems: [{ id: 'sii-1', company_id: CO, sales_invoice_id: 'si-1', do_item_id: 'di-main', so_item_id: null, qty: 1, line_total_sen: 300_000, to_follow: false }],
     });
-    const left = async (sb: Sb) => { const r = await doLineRemaining(sb, ['do-2'], 'invoiceable'); return r.ok ? r.lines.get('di-gift')!.remaining : r.reason; };
-    expect(await left(billed(300_000))).toBe(0);
-    expect(await left(billed(299_999))).toBe(2);
+    const left = async () => { const r = await doLineRemaining(sb, ['do-2'], 'invoiceable'); return r.ok ? r.lines.get('di-gift')!.remaining : r.reason; };
+    expect(await left()).toBe(2);
+    expect(await waiting(sb)).toEqual([{ docNo: SO, deliveredOn: '2026-12-17', deliveredSen: 0, leftToPerson: null }]);
+    expect(await daily(sb)).toMatchObject({ waiting: 1, failed: 0, invoiced: [expect.stringMatching(/^HC-SI-/)] });
+
+    const si = invoicesOf(sb)[1]!;
+    expect(si).toMatchObject({ status: 'SENT', so_doc_no: SO, invoice_date: '2026-12-17', total_sen: 0, line_count: 1 });
+    expect(linesOf(sb, si.id)).toEqual([expect.objectContaining({ do_item_id: 'di-gift', qty: 2, line_total_sen: 0, to_follow: false })]);
+    expect(sb.tables.journal_entries).toEqual([]);
+    expect(await left()).toBe(0);
+    expect(await waiting(sb)).toEqual([]);
+    expect(await raise(sb)).toEqual({ ok: true, status: 'already_invoiced' });
+  });
+
+  test('the gift the invoice lists to follow: its delivery needs none, shows that invoice, and keeps what it delivered beyond it to invoice', async () => {
+    const sb = await invoicedWithGiftOwed();
+    sendTheGift(sb, { status: 'DELIVERED', customer_delivered_date: '2026-12-17' });
+    const left = async () => { const r = await doLineRemaining(sb, ['do-2'], 'invoiceable'); return r.ok ? r.lines.get('di-gift')!.remaining : r.reason; };
+    expect(await left()).toBe(0);
+    expect(await raise(sb)).toEqual({ ok: true, status: 'already_invoiced' });
+    (sb.tables.delivery_order_items as Row[]).find((l) => l.id === 'di-gift')!.qty = 3;
+    expect(await left()).toBe(1);
+    expect(await raise(sb)).toMatchObject({ ok: true, status: 'invoiced', lines: 1 });
+    expect(linesOf(sb, invoicesOf(sb)[1]!.id)).toEqual([expect.objectContaining({ do_item_id: 'di-gift', qty: 1, line_total_sen: 0 })]);
   });
 
   test('a free mattress is waited for: no invoice until it is there too', async () => {
@@ -412,7 +435,7 @@ describe('anything charged that has no invoice yet is billed', () => {
     expect(await autoFinalInvoiceForOrder(harness(), { docNo: SO, companyId: 2, actorId: null })).toMatchObject({ ok: true, status: 'switched_off' });
   });
 
-  test('no RM 0 invoice: goods billed on another order\'s invoice, or sent again at RM 0 after a return', async () => {
+  test('no RM 0 invoice for goods billed on another order\'s invoice, or sent again at RM 0 after a return; their gift gets one', async () => {
     const billedOn = (soDocNo: string, more: Parameters<typeof harness>[0]) => harness({
       order: { status: 'DELIVERED' }, invoices: [paper('si-1', { so_doc_no: soDocNo, total_sen: 300_000 })],
       siItems: [{ id: 'sii-1', company_id: CO, sales_invoice_id: 'si-1', do_item_id: 'di-main', so_item_id: null, qty: 1, line_total_sen: 300_000, to_follow: false }], ...more,
@@ -423,11 +446,12 @@ describe('anything charged that has no invoice yet is billed', () => {
       doLines: [doLine('di-main', 'do-1', 'so-main'), doLine('di-again', 'do-2', 'so-main', { unit_price_sen: 0 })],
       returns: [{ id: 'dr-1', company_id: CO, status: 'RECEIVED' }], returnLines: [{ id: 'dri-1', company_id: CO, delivery_return_id: 'dr-1', do_item_id: 'di-main', qty_returned: 1 }],
     });
-    for (const sb of [merged, replaced]) {
-      expect(await raise(sb)).toEqual({ ok: true, status: 'already_invoiced' });
-      expect(await waiting(sb)).toEqual([]);
-      expect(invoicesOf(sb)).toHaveLength(1);
-    }
+    expect(await raise(replaced)).toEqual({ ok: true, status: 'already_invoiced' });
+    expect(await waiting(replaced)).toEqual([]);
+    expect(invoicesOf(replaced)).toHaveLength(1);
+    expect(await raise(merged)).toMatchObject({ ok: true, status: 'invoiced', lines: 1 });
+    expect(invoicesOf(merged)[1]).toMatchObject({ so_doc_no: SO, total_sen: 0 });
+    expect(linesOf(merged, invoicesOf(merged)[1]!.id).map((l) => l.do_item_id)).toEqual(['di-gift']);
   });
 
   test('goods sent again for ones that came back: charged once those are credited, not before, and not when AutoCount sold them', async () => {

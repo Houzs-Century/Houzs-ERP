@@ -27,8 +27,9 @@
 // separate, deferred phase; the split only lets stock come back.)
 //
 // A FREE GIFT IS THE ONE EXCEPTION, invoice pool only (owner 2026-12-21): once
-// its order's invoice lists it as to follow, or the order is billed in full, an
-// RM 0 line delivered later has nothing left to invoice (settledGifts below).
+// its order's invoice lists it as to follow, an RM 0 line delivered later has
+// nothing left to invoice (settledGifts below). Free goods no invoice lists stay
+// to be invoiced, at RM 0 (「补开」).
 //
 // CANCEL releases: cancelling an invoice or a return drops its rows out of the
 // non-cancelled filter, so the qty re-derives back into Pending automatically —
@@ -92,12 +93,10 @@ export type DoPendingBasis = 'invoiceable' | 'delivered';
 
 const inPendingPool = (basis: DoPendingBasis, status: string | null | undefined): boolean =>
   basis === 'invoiceable' ? doCountsAsInvoiceable(status) : doCountsAsDelivered(status);
-import { paginateAll, chunkIn, inList } from './paginate-all';
+import { paginateAll, chunkIn } from './paginate-all';
 import { lineLinkItemMismatch } from './line-link-item-identity';
-import { absorbsOrderDeposit } from './si-order-deposit';
 import { toFollowOnInvoices } from './gifts-to-follow';
 import { SI_TRANSFERABLE_DO_STATES } from '../shared/do-shipped-states';
-import { soDisplayTotalSen, soPaidInputsOf } from '../shared/so-outstanding';
 
 export type DoRemainingLine = {
   doItemId: string;
@@ -240,54 +239,41 @@ export async function doLineConsumed(
 const chargesNothing = (l: DoRemainingLine): boolean => l.delivered * l.unitPriceSen <= l.discountSen;
 
 /**
- * The free lines that need no invoice of their own any more (owner 2026-12-21:
- * one invoice per order, and an issued invoice is not changed). An RM 0 line
- * delivered for an RM 0 order line is settled once an issued invoice lists that
- * order line as to follow, or the order's issued invoices charge the whole
- * order. A draft settles nothing: the gift can still go on it.
+ * The free pieces that need no invoice of their own (owner 2026-12-21: one
+ * invoice per order, and an issued invoice is not changed): an RM 0 line
+ * delivered for an RM 0 order line, as many of its pieces as an issued invoice
+ * lists that order line to follow, the lines in the order of their ids. A draft
+ * settles nothing: the gift can still go on it. Free goods no invoice lists stay
+ * to be invoiced (「补开」).
  */
 async function settledGifts(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose scm client, like its callers
   sb: any,
   lines: DoRemainingLine[],
-): Promise<{ ok: true; doItemIds: string[] } | { ok: false; reason: string }> {
+): Promise<{ ok: true; pieces: Map<string, number> } | { ok: false; reason: string }> {
   const free = lines.filter((l) => l.soItemId && l.remaining > 0 && chargesNothing(l));
-  if (free.length === 0) return { ok: true, doItemIds: [] };
-  const soLines = await chunkIn<{ id: string; doc_no: string; company_id: number; total_sen: number | null }>(
+  if (free.length === 0) return { ok: true, pieces: new Map() };
+  const soLines = await chunkIn<{ id: string; company_id: number; total_sen: number | null }>(
     [...new Set(free.map((l) => l.soItemId as string))], (batch, from, to) =>
-      sb.from('mfg_sales_order_items').select('id, doc_no, company_id, total_sen').in('id', batch).range(from, to));
+      sb.from('mfg_sales_order_items').select('id, company_id, total_sen').in('id', batch).range(from, to));
   if (soLines.error) return { ok: false, reason: `mfg_sales_order_items: ${soLines.error.message}` };
-  const gifts = new Map(soLines.data.filter((l) => Number(l.total_sen ?? 0) <= 0).map((l) => [l.id, l]));
+  const gifts = soLines.data.filter((l) => Number(l.total_sen ?? 0) <= 0);
 
-  const settled = new Set<string>();
-  for (const companyId of new Set([...gifts.values()].map((g) => g.company_id))) {
-    const own = [...gifts.values()].filter((g) => g.company_id === companyId);
-    const docNos = [...new Set(own.map((g) => g.doc_no))];
+  const listed = new Map<string, number>();
+  for (const companyId of new Set(gifts.map((g) => g.company_id))) {
     // eslint-disable-next-line no-await-in-loop -- one company at a time: a set of deliveries is one company's
-    const [listed, orders, invoices] = await Promise.all([
-      toFollowOnInvoices(sb, companyId, own.map((g) => g.id)),
-      chunkIn<{ doc_no: string; total_revenue_sen: number | null; local_total_sen: number | null }>(docNos, (batch, from, to) =>
-        sb.from('mfg_sales_orders').select('doc_no, total_revenue_sen, local_total_sen')
-          .eq('company_id', companyId).filter('doc_no', 'in', inList(batch)).range(from, to)),
-      chunkIn<{ so_doc_no: string; status: string | null; total_sen: number | null }>(docNos, (batch, from, to) =>
-        sb.from('sales_invoices').select('so_doc_no, status, total_sen')
-          .eq('company_id', companyId).filter('so_doc_no', 'in', inList(batch)).range(from, to)),
-    ]);
-    if (!listed.ok) return listed;
-    if (orders.error) return { ok: false, reason: `mfg_sales_orders: ${orders.error.message}` };
-    if (invoices.error) return { ok: false, reason: `sales_invoices: ${invoices.error.message}` };
-
-    const billedSen = new Map<string, number>();
-    for (const s of invoices.data) {
-      if (absorbsOrderDeposit(s.status)) billedSen.set(s.so_doc_no, (billedSen.get(s.so_doc_no) ?? 0) + Number(s.total_sen ?? 0));
-    }
-    const billedInFull = new Set(orders.data.filter((o) => {
-      const orderSen = soDisplayTotalSen(soPaidInputsOf(o, 0));
-      return orderSen > 0 && (billedSen.get(o.doc_no) ?? 0) >= orderSen;
-    }).map((o) => o.doc_no));
-    for (const g of own) if (listed.qty.has(g.id) || billedInFull.has(g.doc_no)) settled.add(g.id);
+    const own = await toFollowOnInvoices(sb, companyId, gifts.filter((g) => g.company_id === companyId).map((g) => g.id));
+    if (!own.ok) return own;
+    for (const [id, qty] of own.qty) listed.set(id, qty);
   }
-  return { ok: true, doItemIds: free.filter((l) => settled.has(l.soItemId as string)).map((l) => l.doItemId) };
+  const pieces = new Map<string, number>();
+  for (const l of [...free].sort((a, b) => a.doItemId.localeCompare(b.doItemId))) {
+    const cover = Math.min(l.remaining, listed.get(l.soItemId as string) ?? 0);
+    if (cover <= 0) continue;
+    listed.set(l.soItemId as string, (listed.get(l.soItemId as string) ?? 0) - cover);
+    pieces.set(l.doItemId, cover);
+  }
+  return { ok: true, pieces };
 }
 
 /**
@@ -414,7 +400,7 @@ export async function doLineRemaining(
   if (basis === 'invoiceable') {
     const gifts = await settledGifts(sb, [...out.values()]);
     if (!gifts.ok) return gifts;
-    for (const id of gifts.doItemIds) out.set(id, { ...out.get(id)!, remaining: 0 });
+    for (const [id, pieces] of gifts.pieces) out.set(id, { ...out.get(id)!, remaining: out.get(id)!.remaining - pieces });
   }
   return { ok: true, lines: out };
 }
