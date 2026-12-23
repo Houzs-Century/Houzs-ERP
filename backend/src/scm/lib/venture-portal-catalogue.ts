@@ -92,7 +92,7 @@ export const VP_CATALOGUE_URL_PROBLEM =
  * this code would only be guessing about. Shared by the catalogue (/products)
  * and the Sales Attending push (/sales-attending, venture-portal-attendance.ts).
  */
-export function vpSiblingUrl(salesOrdersUrl: string, endpoint: 'products' | 'sales-attending'): string | null {
+export function vpSiblingUrl(salesOrdersUrl: string, endpoint: 'products' | 'sales-attending' | 'retail-prices'): string | null {
   let u: URL;
   try {
     u = new URL(salesOrdersUrl.trim());
