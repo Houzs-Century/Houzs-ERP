@@ -290,7 +290,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/inventory.ts": {
-      "reads": 9,
+      "reads": 8,
       "catches": 0
     },
     "backend/src/scm/routes/lorry-service-records.ts": {
