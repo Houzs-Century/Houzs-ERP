@@ -53,6 +53,16 @@ setState and is not cancelled on unmount can fail a shard the same way; nothing 
 writing a tenth one. A lint rule for "setState in an uncancelled timer" is the durable guard and
 is not written here.
 
+**A rule conflict this entry ran into.** CLAUDE.md makes an entry here MANDATORY on every fix PR;
+`agent-guardrails` (`scripts/check-new-markdown.mjs`, landed 2026-11-26 in #6050) blocks every new
+file under `docs/bugs/` except `README.md`, and the `frontend` required context rolls that job up,
+so it blocks the MERGE. Both rules cannot hold. Measured 2026-12-24: `docs/bugs/` holds **14**
+entries and the newest was added **2026-09-19** (#4156) — nothing has reached the ledger in three
+months. This entry ships under the `docs-requested` label, on the reading that CLAUDE.md, an owner
+rule, is what asks for the file. Which rule wins is the owner's decision, not this PR's, and the
+label had to be applied before a push: `ci.yml` triggers on `pull_request` with default types, so
+a label added afterwards is invisible to a re-run.
+
 **Ref.** `fix/blur-timer-after-unmount`, 2026-12-24. Found while shipping
 [#6790](https://github.com/Houzs-Century/Houzs-ERP/pull/6790); the stopgap that got that deploy
 out was re-running the failed job. Ledger scaffold `scripts/new-bug.mjs` [gone] is still absent on
