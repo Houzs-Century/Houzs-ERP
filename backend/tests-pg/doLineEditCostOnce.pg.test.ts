@@ -23,7 +23,7 @@ const migrationsDir = fileURLToPath(new URL('../src/db/migrations-pg/', import.m
 const FUNCTIONS = [
   'fn_consume_fifo', 'fn_consume_fifo_batch', 'fn_consume_fifo_unheld', 'fn_consume_reversed_addition',
   'fn_restore_reversed_removal', 'fn_hard_bound_held_qty', 'fn_hard_bound_lot_free_qty', 'fn_inventory_movement_fifo',
-  'fn_return_do_units_at_cost', 'fn_reconcile_uncosted_out',
+  'fn_return_do_units_at_cost', 'fn_do_bucket_short', 'fn_reconcile_uncosted_out', 'fn_reconcile_dropship_batch',
 ];
 
 const WH = '11111111-1111-1111-1111-111111111111';
@@ -156,6 +156,18 @@ async function deleteLine(): Promise<void> {
   await resyncInventoryForDo(client(), DO_ID, USER);
 }
 
+async function receiveBatch(company: number, qty: number): Promise<number> {
+  await age();
+  await sql`INSERT INTO scm.inventory_movements (company_id, movement_type, warehouse_id, item_code, qty, unit_cost_sen, batch_no, source_doc_type, source_doc_id, source_doc_no)
+    VALUES (${company}, 'IN', ${WH}, ${ITEM}, ${qty}, 100000, 'PO-1', 'GRN', ${GRN}, 'GRN-1')`;
+  const [r] = await sql`SELECT scm.fn_reconcile_dropship_batch(${WH}, ${ITEM}, '', 'PO-1', NULL) AS n`;
+  return Number(r!.n);
+}
+
+async function returnUnits(qty: number, seq: number): Promise<void> {
+  await sql`SELECT * FROM scm.fn_return_do_units_at_cost(${DO_ID}::uuid, ${WH}::uuid, ${ITEM}, '', 'PO-1', ${qty}, ${seq}, ${USER}::uuid, 'test')`;
+}
+
 async function reconcile(): Promise<number> {
   await age();
   const [r] = await sql`SELECT scm.fn_reconcile_uncosted_out(${WH}, ${ITEM}, '', clock_timestamp(), NULL) AS n`;
@@ -251,6 +263,26 @@ describePg('editing the qty of a shipped delivery order costs each unit once', (
         expect(await state()).toMatchObject({ ledger: 0, lots: 0, consumed: 1, cost: 100000 });
         expect(await state(OTHER_DO)).toMatchObject({ consumed: 1, cost: 100000 });
       });
+
+      for (const [kind, mark] of [
+        ['a drop-ship delivery order', () => sql`UPDATE scm.delivery_orders SET is_dropship = true`],
+        ['a line committed to its PO', () => sql`UPDATE scm.delivery_order_items SET committed_po_batch_no = 'PO-1', committed_variant_key = '', committed_batch_strict = true`],
+      ] as const) {
+        test(`${kind}, shipped before the goods arrived, then lowered: the receipt covers only what is still out`, async () => {
+          await ship(company, 2, DO_ID, 'PO-1');
+          await mark();
+          await returnUnits(1, 1);
+          expect(await receiveBatch(company, 2)).toBe(1);
+          expect(await state()).toEqual({ ledger: 1, lots: 1, consumed: 1, cost: 100000 });
+        });
+
+        test(`${kind}, not lowered: the receipt covers every unit`, async () => {
+          await ship(company, 2, DO_ID, 'PO-1');
+          await mark();
+          expect(await receiveBatch(company, 3)).toBe(2);
+          expect(await state()).toEqual({ ledger: 1, lots: 1, consumed: 2, cost: 200000 });
+        });
+      }
 
       test('an old return that opened its own lot does not hide a real shortage', async () => {
         await receive(company, 2, 100000);

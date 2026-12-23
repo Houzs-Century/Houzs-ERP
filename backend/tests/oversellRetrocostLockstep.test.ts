@@ -57,17 +57,20 @@ describe('planUncostedRetrocost stays in lockstep with fn_reconcile_uncosted_out
      routinely, and a number-pinned read would resolve to nothing and pass
      vacuously. The LAST file (filename order = apply order) that redefines the
      function is the one production ends up running. */
-  function newestUncostedOutSql(): string {
+  const newestUncostedOutSql = () => newestFunctionSql('fn_reconcile_uncosted_out');
+  function newestFunctionSql(name: string): string {
+    const head = new RegExp(`CREATE OR REPLACE FUNCTION\\s+scm\\.${name}\\(`, 'i');
     let found: string | null = null;
     for (const path of Object.keys(MIGRATIONS).sort()) {
       const body = MIGRATIONS[path] ?? '';
-      if (/CREATE OR REPLACE FUNCTION\s+scm\.fn_reconcile_uncosted_out/i.test(body)) found = body;
+      if (head.test(body)) found = body;
     }
-    if (!found) throw new Error('no migration defines scm.fn_reconcile_uncosted_out');
+    if (!found) throw new Error(`no migration defines scm.${name}`);
     // The function body only — a later function in the same file must not count.
-    const start = found.search(/CREATE OR REPLACE FUNCTION\s+scm\.fn_reconcile_uncosted_out/i);
-    const end = found.indexOf('$fn$ LANGUAGE plpgsql', start);
-    return found.slice(start, end < 0 ? undefined : end);
+    const rest = found.slice(found.search(head));
+    const end = rest.search(/\$fn\$ LANGUAGE plpgsql|\$function\$;/);
+    if (end < 0) throw new Error(`cannot find where scm.${name} ends`);
+    return rest.slice(0, end);
   }
 
   test('the migration tree is actually visible to this test', () => {
@@ -108,9 +111,10 @@ describe('planUncostedRetrocost stays in lockstep with fn_reconcile_uncosted_out
   });
 
   test('units a DO gave back are not a shortage, in the SQL and in the model', () => {
-    const sql = newestUncostedOutSql();
-    expect(sql).toContain('v_short := LEAST(v_short, v_do_short);');
-    expect(sql).toContain('m.batch_no IS NOT DISTINCT FROM v_out.batch_no');
+    for (const name of ['fn_reconcile_uncosted_out', 'fn_reconcile_dropship_batch']) {
+      expect(newestFunctionSql(name)).toContain('v_short := LEAST(v_short, scm.fn_do_bucket_short(');
+    }
+    expect(newestFunctionSql('fn_do_bucket_short')).toContain('m.batch_no IS NOT DISTINCT FROM p_batch_no');
 
     const lots = [lot('l1', 10, 700)];
     const lowered = out({ movementId: 'm-1', doId: 'do-1', qty: 2, alreadyConsumedQty: 1, returnedQty: 1 });
