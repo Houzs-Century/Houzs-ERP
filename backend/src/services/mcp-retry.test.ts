@@ -185,7 +185,7 @@ describe("sending a job again when one step hangs on another", () => {
   });
 
   /* Step 1 was cut off with no result, so it is left out (it may already have opened a case). Step 2 then has
-     nothing to hang on: it is left out too, rather than sent with a reference pointing nowhere. */
+     nothing to hang on: it is left out too, never sent with a reference pointing nowhere (owner 2026-12-24). */
   it("leaves it out and says why when that step never opened a record", async () => {
     const saved = [{ id: "mcpx_1", row_no: 1, record: "/api/assr", started_at: "2026-12-22T09:00:00Z", done_at: null, ok: null, status: null, result: "" }];
     const h = harness(storedRow({ payload_json: JSON.stringify({ ...relayJob, rows: [relayJob.rows[0], relayJob.rows[1], { method: "PATCH", path: "/api/x/9", body: { note: "n" }, fingerprint: { note: '"o"' }, module: "sales-orders", tier: "normal" }] }), outcome: "done" }), saved);

@@ -569,7 +569,6 @@ export type RouteWriteRequest = {
   removesRows?: boolean;
   find?: string;
   parent?: string;
-  /** This step hangs on the record step `relay.step` of the same job opens; only propose_job sets it. */
   relay?: { step: number } | null;
 };
 
@@ -651,8 +650,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (acct) return fail(`Not proposed: ${acct}`, 400, "company account refused", target);
 
   const body = obj(req.body);
-  /* The read path for a relay step carries the step reference where the id will go, so the catalogue's one
-     path-builder makes it; nothing re-derives a read path of its own. */
+  /* The read path for a relay step carries the step reference where the id will go, and the catalogue's one
+     path-builder still makes it: a second copy of that rule is what left 40 routes wrongly marked (owner 2026-12-24). */
   const readParams = relay ? Object.fromEntries(Object.entries(params).map(([k, v]) => [k, v === RELAY_STANDIN ? relayToken(relay) : v])) : params;
   const beforePath = route.current ? currentPath(route, body) : req.beforePath ?? beforePathFor(route, readParams);
   const hasParams = Object.keys(params).length > 0;

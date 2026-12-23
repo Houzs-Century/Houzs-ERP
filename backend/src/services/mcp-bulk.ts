@@ -67,8 +67,7 @@ async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, compan
   return caught[0];
 }
 
-/** The earlier step this step hangs on (0 for none), or why its reference is wrong. */
-function relayAt(one: unknown, i: number, total: number): number | string {
+function stepHungOnOrWhyNot(one: unknown, i: number, total: number): number | string {
   if (!isPlain(one)) return 0;
   const r = relayOf(str(one.path), i + 1);
   if (r === null) return 0;
@@ -89,9 +88,9 @@ export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[]
   const rows: (Prepared & { at: number })[] = [];
   const refused: Refused[] = [];
   const seen = new Set<string>();
-  /* A step that hangs on an earlier one has to be checked after it, so a job holding a step reference is
-     prepared one step at a time. Five at a time is for a 500-row bulk change; a job has at most eight steps. */
-  const relays = kind === "step" ? list.map((one, i) => relayAt(one, i, list.length)) : list.map(() => 0);
+  /* A step that hangs on an earlier one has to be checked after it, so a job holding a step reference is prepared
+     one step at a time. Five at a time is for a 500-row bulk change; a job has at most eight (owner 2026-12-24). */
+  const relays = kind === "step" ? list.map((one, i) => stepHungOnOrWhyNot(one, i, list.length)) : list.map(() => 0);
   const badRelay = relays.findIndex((r) => typeof r === "string");
   if (badRelay >= 0) return { rows: [], refused: [{ at: badRelay, out: refuse(`Step ${badRelay + 1}: ${relays[badRelay] as string}`, 400, "bad step reference") }] };
   const atOnce = relays.some((r) => r) ? 1 : PREPARE_AT_ONCE;
@@ -341,7 +340,7 @@ export async function proposeBulkChange(deps: RouteWriteDeps, args: Obj, company
  * writes its reference in (`:docNo` -> `docNo`). "" when no step hangs on step `n`, and then nothing is read out
  * of its answer at all.
  */
-function relayKeyOf(stored: readonly Obj[], n: number): string {
+export function relayKeyOf(stored: readonly Obj[], n: number): string {
   const dep = stored.findIndex((p) => relayStepOf(p) === n);
   return dep < 0 ? "" : relayParam(str(stored[dep].method), str(stored[dep].path), n) ?? "";
 }
@@ -402,8 +401,8 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
   const t0 = deps.now();
   const before = await run.rows(row.id);
   const known = new Set(before.map((r) => r.row));
-  /* The id the ERP gave each record an earlier step opened. It is read back from the saved rows as well, so a job
-     that was cut off between steps and continued in a later request still knows what step 1 opened. */
+  /* The id the ERP gave each record an earlier step opened, read back from the saved steps too, so a job cut off
+     between steps and continued in a later request still knows what step 1 opened (owner 2026-12-24). */
   const made = new Map<number, string>(before.flatMap((r) => (r.made ? [[r.row, r.made] as [number, string]] : [])));
   let ranHere = 0;
   let cut = false;

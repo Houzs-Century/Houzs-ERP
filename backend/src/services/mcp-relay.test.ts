@@ -44,7 +44,7 @@ type Harness = {
   docs: Record<string, unknown>;
 };
 
-/** The whole real pipeline on fake wires: the catalogue, the gates, the card and the run are the product's own. */
+/** The whole real pipeline on fake wires: the catalogue, the gates, the card and the run are the product's own (owner 2026-12-24: run the code, do not read it). */
 function harness(opts: { answers?: Record<string, Answer>; docs?: Record<string, unknown>; bulk?: ReturnType<typeof memoryRun> } = {}): Harness {
   const rows = new Map<string, PendingAction>();
   const writes: Harness["writes"] = [];
@@ -55,24 +55,24 @@ function harness(opts: { answers?: Record<string, Answer>; docs?: Record<string,
   let n = 0;
   const deps: RouteWriteDeps = {
     user: user(),
-    read: async (path): Promise<DocRead> => {
+    read: async (path: string): Promise<DocRead> => {
       reads.push(path);
       return Object.prototype.hasOwnProperty.call(docs, path) ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "Not found", note: "not found" };
     },
     switches: async () => ({ master: true, modules: ALL_ON }),
-    createPending: async (payload, summary) => {
+    createPending: async (payload: Obj, summary: string) => {
       const id = `mcpx_${++n}`;
       rows.set(id, { id, kind: "route", payload, summary });
       return id;
     },
     finish: async () => {},
-    write: async (_actionId, method, path, body) => {
+    write: async (_actionId: string, method: string, path: string, body: unknown) => {
       writes.push({ method, path, body });
       const a = opts.answers?.[`${method} ${path}`];
       if (path === "/api/assr" && !a) docs["/api/assr/41"] = { case: { id: 41, stage: "NEW" } };
       return a ?? { status: 201, body: { id: 41, assr_no: "ZZTEST-ASSR-41" } };
     },
-    audit: async (e) => void audits.push(e),
+    audit: async (e: AuditInput) => void audits.push(e),
     now: () => 1_000_000,
     approvalsUrl: () => "https://erp.example.com/ai-connector?approvals=1",
     bulk,
@@ -100,8 +100,8 @@ describe("a step that hangs on the record an earlier step opens", () => {
     expect(rows[1].beforePath).toBe("/api/assr/{step1}");
     expect(relayStepOf(rows[1])).toBe(1);
     expect(rows[1].fingerprint).toBe(null);
-    /* The stand-in matches the catalogue only. If it ever reached the ERP it would read some other company's
-       record number 0, so prove no read and no write carried it. */
+    /* The stand-in matches the catalogue only. If it reached the ERP it would read some other company's record
+       number 0, so prove no read and no write carried it (owner 2026-12-24). */
     expect(h.reads.some((p) => p.includes(`/${RELAY_STANDIN}`))).toBe(false);
     expect(h.reads).toEqual([]);
     expect(h.writes).toEqual([]);
@@ -115,7 +115,7 @@ describe("a step that hangs on the record an earlier step opens", () => {
     expect(card).toMatch(/No number on this card is guessed/);
     expect(card).toMatch(/checks that record is yours to change when you click Approve/);
     /* The "could not be read" warning is for a record that exists and would not open. A record that does not
-       exist yet is a different thing and must not borrow that sentence. */
+       exist yet is a different thing and must not borrow that sentence (owner 2026-12-24). */
     expect(card).not.toMatch(/what it holds now could not be read/);
     expect(card).not.toMatch(/\/api\/assr\/0/);
   });
@@ -127,7 +127,7 @@ describe("a step that hangs on the record an earlier step opens", () => {
     expect(out.isError).toBe(false);
     expect(h.writes.map((w) => `${w.method} ${w.path}`)).toEqual(["POST /api/assr", "POST /api/assr/41/transition"]);
     /* The before-read the ERP asks for was not dropped to make this reachable: it moved to Approve, where the
-       record exists, and it happened BEFORE the write that depends on it. */
+       record exists, and it ran BEFORE the write that depends on it (owner 2026-12-24: never removed). */
     expect(h.reads).toContain("/api/assr/41");
     expect(out.text).toMatch(/all 2 steps went through/);
   });
@@ -178,7 +178,7 @@ describe("a step that hangs on the record an earlier step opens", () => {
     expect(first.more).toBe(true);
     expect(h.writes.map((w) => w.path)).toEqual(["/api/assr"]);
     expect(bulk.saved.get(1)?.made).toBe("41");
-    /* A later request has nothing in memory: the id has to come back from the saved step. */
+    /* A later request has nothing in memory: the id has to come back from the saved step (owner 2026-12-24). */
     const second = await runBulkChange(h.deps, jobRow(h), "cli", true, confirmRouteAction);
     expect(h.writes.map((w) => w.path)).toEqual(["/api/assr", "/api/assr/41/transition"]);
     expect(second.text).toMatch(/all 2 steps went through/);
@@ -229,7 +229,7 @@ describe("what a step reference may say", () => {
     const flagged = WRITE_CATALOG.filter((r) => r.method === "POST" && /:/.test(r.path) && r.tier !== "never" && (r.review || r.replacesRows || r.listKeys || r.keepMapKeys || r.keepAsBefore));
     expect(flagged.length).toBeGreaterThan(0);
     for (const r of flagged) expect(relayRouteRefusal(r, "/api/x/{step1}")).toMatch(/needs the record read before it/);
-    /* The one a job may hang on: an ordinary child write with a page behind it. */
+    /* The one a job may hang on: an ordinary child write with a page behind it (owner 2026-12-24). */
     expect(relayRouteRefusal(matchRoute("POST", "/api/assr/41/transition")!.route, "/api/assr/{step1}")).toBe(null);
   });
 });
