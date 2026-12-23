@@ -1,7 +1,8 @@
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
 import { fmtDateTime } from "../scm/shared/format";
-import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobUndoLines, partOf } from "./mcp-bulk";
+import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobRelayLines, jobUndoLines, partOf } from "./mcp-bulk";
+import { relayStepOf } from "./mcp-relay";
 import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { whyNoRetry } from "./mcp-retry";
 import { matchRoute } from "./mcp-route-catalog";
@@ -204,9 +205,19 @@ export function approvalPairs(payload: Obj): ApprovalPair[] {
   return Object.keys(body).flatMap((field) =>
     fp
       ? fieldPairs(route, field, typeof fp[field] === "string" ? parsed(fp[field] as string) : undefined, body[field])
-      : [{ field, before: route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)", after: show(body[field]) }],
+      : [{ field, before: relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)"), after: show(body[field]) }],
   );
 }
+
+/**
+ * What a step that hangs on a record an earlier step opens has in place of a before value. It is NOT "(new
+ * record)": that record is opened by the earlier step, not by this one, and saying so put "a new record is
+ * created" next to "it hangs on the record step 1 opens" on the same card (owner 2026-12-24).
+ */
+const relayBefore = (payload: Obj): string | null => {
+  const n = relayStepOf(payload);
+  return n ? `(not read yet: step ${n} opens it)` : null;
+};
 
 /** One bulk change's rows, or one job's steps, as before -> after pairs, the field named by its row and record. */
 export function bulkPairs(payload: Obj): ApprovalPair[] {
@@ -218,7 +229,10 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
        shows none. Every other row keeps the name it had, the settings-style routes that match with no :param at
        all included: dropping that blanked the Record column of the Excel download (owner 2026-12-24). */
     const opensTheRecord = hit ? creates(hit.route, s(r.beforePath) || null) : false;
-    const id = opensTheRecord ? "" : (Object.values(hit?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "");
+    const hangs = relayStepOf(r);
+    /* A step that hangs on a record an earlier step opens has no id yet, and {step1} is not one, so the column
+       says where it will hang instead of showing the reference raw (owner 2026-12-24). */
+    const id = hangs ? `on what step ${hangs} opens` : opensTheRecord ? "" : (Object.values(hit?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "");
     return approvalPairs(r).map((p) => ({ ...p, field: `${Part} ${i + 1}${id ? ` ${id}` : ""}: ${p.field}` }));
   });
 }
@@ -247,7 +261,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     company: s(payload.company),
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
     lines: isJobPayload(payload)
-      ? [...JOB_PARTIAL_LINES, ...jobUndoLines(bulkRowsOf(payload))]
+      ? [...JOB_PARTIAL_LINES, ...jobRelayLines(bulkRowsOf(payload)), ...jobUndoLines(bulkRowsOf(payload))]
       : payload.bulk === true
         ? []
         : typeof payload.removalPin === "string"

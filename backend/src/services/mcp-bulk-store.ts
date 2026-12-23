@@ -25,8 +25,12 @@ export const bulkWeight = (rows: number): number => Math.max(1, Math.ceil(rows /
 export const actionWeight = (payload: Obj): number =>
   payload.bulk === true && Array.isArray(payload.rows) ? (payload.job === true ? Math.max(1, payload.rows.length) : bulkWeight(payload.rows.length)) : 1;
 
-/** One row of a bulk run: ran (with its result), or uncertain (started, its request was cut off before a result was saved). */
-export type BulkRowResult = { row: number; record: string; ok: boolean; status: number; text: string; state: "ran" | "uncertain"; at: string };
+/**
+ * One row of a bulk run: ran (with its result), or uncertain (started, its request was cut off before a result was
+ * saved). `made` is the id the ERP gave a record this step OPENED, so a later step of the same job card can hang
+ * on it even when the run was continued in a later request (owner 2026-12-24).
+ */
+export type BulkRowResult = { row: number; record: string; ok: boolean; status: number; text: string; state: "ran" | "uncertain"; at: string; made?: string };
 
 /** Where a bulk run keeps its rows: a mark before a row runs, its result right after, so no row ever runs twice. */
 export type BulkRun = {
@@ -44,7 +48,7 @@ export async function bulkRowsFor(db: Db, ids: readonly string[]): Promise<Map<s
   const out = new Map<string, BulkRowResult[]>();
   if (!ids.length) return out;
   const r = await db
-    .prepare(`SELECT id, row_no, record, started_at, done_at, ok, status, result FROM mcp_bulk_row_results WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY id, row_no`)
+    .prepare(`SELECT id, row_no, record, started_at, done_at, ok, status, result, made FROM mcp_bulk_row_results WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY id, row_no`)
     .bind(...ids)
     .all<Obj>();
   for (const x of r.results) {
@@ -57,6 +61,7 @@ export async function bulkRowsFor(db: Db, ids: readonly string[]): Promise<Map<s
       text: ran ? s(x.result) : "Started, but no result was saved: check this record in the ERP.",
       state: ran ? "ran" : "uncertain",
       at: s(x.done_at) || s(x.started_at),
+      ...(s(x.made) ? { made: s(x.made) } : {}),
     };
     out.set(s(x.id), [...(out.get(s(x.id)) ?? []), one]);
   }
@@ -76,8 +81,8 @@ export function bulkRunStore(db: Db, userId: number, sliceMs = BULK_SLICE_MS): B
         .first<Obj>()),
     save: async (id, r) => {
       await db
-        .prepare("UPDATE mcp_bulk_row_results SET done_at = ?, ok = ?, status = ?, result = ? WHERE id = ? AND row_no = ?")
-        .bind(new Date().toISOString(), r.ok, r.status, r.text.slice(0, 300), id, r.row)
+        .prepare("UPDATE mcp_bulk_row_results SET done_at = ?, ok = ?, status = ?, result = ?, made = ? WHERE id = ? AND row_no = ?")
+        .bind(new Date().toISOString(), r.ok, r.status, r.text.slice(0, 300), (r.made ?? "").slice(0, 200) || null, id, r.row)
         .run();
     },
   };

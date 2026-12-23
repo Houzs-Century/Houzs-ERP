@@ -160,6 +160,21 @@ export function routeWritable(method: string, path: string): boolean {
   return hit !== null && !routeClosed(hit.route) && !ambiguousTier(method, path);
 }
 
+/**
+ * A step of a job that hangs on the record an earlier step opens writes that step in place of the id:
+ * `/api/assr/{step1}/notes`. It is a reference, not an id, so it is never percent-encoded into a read path.
+ */
+export const RELAY_RE = /^\{step([1-9][0-9]?)\}$/;
+
+/** The stand-in the catalogue is matched with at propose time: never a real id, and it fits a numeric :id too. */
+export const RELAY_STANDIN = "0";
+
+/** The token a step writes to lean on step `n`. */
+export const relayToken = (n: number): string => `{step${n}}`;
+
+/** The path with the step reference replaced by `id`. */
+export const fillRelay = (path: string, step: number, id: string): string => path.split("/").map((s) => (s === relayToken(step) ? id : s)).join("/");
+
 /** The before-read for a matched write: its `before` GET with the same parameter values, or null. */
 export function beforePathFor(route: CatalogRoute, params: Record<string, string>): string | null {
   if (!route.before) return null;
@@ -167,7 +182,9 @@ export function beforePathFor(route: CatalogRoute, params: Record<string, string
     .split("/")
     .map((seg) => {
       const m = /^:([A-Za-z_][A-Za-z0-9_]*)(?:\{.+\})?$/.exec(seg);
-      return m ? encodeURIComponent(params[m[1]] ?? "") : seg;
+      if (!m) return seg;
+      const v = params[m[1]] ?? "";
+      return RELAY_RE.test(v) ? v : encodeURIComponent(v);
     })
     .join("/");
 }
