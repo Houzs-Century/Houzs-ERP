@@ -109,7 +109,7 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
             {it.typed && (
               <label style={{ display: "block", marginTop: 8 }}>
                 <span style={{ ...SMALL, fontWeight: 700 }}>{it.typed.label}, typed by you</span>
-                <input type="password" inputMode={it.typed.rule.includes("0-9") ? "numeric" : "text"} autoComplete="new-password" value={typed} onChange={(e) => setTyped(e.target.value)} className="inp" style={{ width: "100%", marginTop: 4 }} />
+                <input type="password" inputMode={it.typed.rule.includes("0-9") ? "numeric" : "text"} autoComplete="new-password" value={typed} onChange={(e) => setTyped(e.target.value)} className="fld-i" style={{ marginTop: 4 }} />
                 <span style={{ ...SMALL, color: "var(--mut2)" }}>The AI never sees it, and it is not kept here.</span>
               </label>
             )}
