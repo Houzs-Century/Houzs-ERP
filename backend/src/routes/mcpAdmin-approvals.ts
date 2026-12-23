@@ -49,7 +49,7 @@ approvalsRoutes.post("/me/approvals/bulk", async (c) => {
     {
       attachOf: async (id) => {
         const r = await db.prepare("SELECT payload_json FROM mcp_pending_actions WHERE id = ? AND user_id = ?").bind(id, u.id).first<Record<string, unknown>>();
-        return typeof r?.payload_json === "string" && /"attach"\s*:\s*\{/.test(r.payload_json);
+        return typeof r?.payload_json === "string" && /"(attach|typed)"\s*:\s*\{/.test(r.payload_json);
       },
       take: (id, outcome) => takeAwaitingApproval(db, id, u.id, outcome),
       why: async (id) => whyNotWaiting(await db.prepare("SELECT user_id, outcome, expires_at FROM mcp_pending_actions WHERE id = ?").bind(id).first<Record<string, unknown>>(), u.id, Date.now()),

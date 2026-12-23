@@ -27,6 +27,7 @@ export type ApprovalItem = {
   decidedAt: string;
   result: string;
   attach?: ApprovalAttach;
+  typed?: { key: string; label: string; rule: string };
   forOwner?: { id: number; name: string };
   requestedBy?: { name: string; login: string };
   blocked?: string;
@@ -52,7 +53,7 @@ type ListAnswer = { items: ApprovalItem[]; counts: Record<ApprovalFilter, number
 export function bulkText(decision: "approve" | "reject", n: number): string {
   const what = `${n} change${n === 1 ? "" : "s"}`;
   return decision === "approve"
-    ? `Approve ${what} at once? They run one after another, as you, each with every check and each logged. One that attaches a PDF stays waiting: approve it on its own.`
+    ? `Approve ${what} at once? They run one after another, as you, each with every check and each logged. One that attaches a PDF, or where you type a password or PIN, stays waiting: approve it on its own.`
     : `Reject ${what}? Nothing will be changed. The AI can propose them again.`;
 }
 
@@ -392,6 +393,8 @@ function MoreActions({ it, run }: { it: ApprovalItem; run: AiApprovalRun }) {
 export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
   const note = noteFor(run, it.id);
   const result = resultText(it.result, it.state === "done");
+  const [typed, setTyped] = useState("");
+  const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   return (
     <div className="flex gap-3">
       {tick && <input type="checkbox" aria-label={`Select ${it.title}`} className="mt-1 shrink-0 self-start accent-accent" checked={tick.on} onChange={tick.toggle} />}
@@ -405,6 +408,19 @@ export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalIt
               </p>
             )}
             <p className="text-xs text-ink-muted">Expires {fmtDateTime(it.expiresAt)}, in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</p>
+            {it.typed && (
+              <label className="block max-w-xs space-y-1">
+                <span className="text-xs font-medium text-ink">{it.typed.label}, typed by you</span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  className="w-full rounded border border-line bg-surface px-2 py-1 text-sm text-ink"
+                />
+                <span className="block text-xs text-ink-muted">The AI never sees it and the ERP never keeps it here: it goes straight to the change you are approving.</span>
+              </label>
+            )}
           </>
         ) : (
           <p className="text-xs text-ink-muted">
@@ -417,7 +433,7 @@ export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalIt
         {note && <p className={cn("whitespace-pre-wrap break-words text-xs font-medium", run.working ? "text-ink" : "text-err")}>{plainText(note)}</p>}
         <div className="flex flex-wrap gap-2 empty:hidden">
           {it.state === "waiting" && !it.blocked && (
-            <Button disabled={run.busy} onClick={() => void run.decide(it, "approve")}>
+            <Button disabled={run.busy || !typedOk} onClick={() => void run.decide(it, "approve", typed || undefined)}>
               Approve
             </Button>
           )}

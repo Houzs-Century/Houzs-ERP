@@ -39,7 +39,16 @@ export type CatalogRoute = {
   requireKeys?: string[];
   keepAsBefore?: Record<string, string>;
   keepMapKeys?: Record<string, number>;
+  opened?: boolean;
+  removes?: RouteRemoval;
+  typed?: RouteTypedSecret;
 };
+
+/** Where the row an opened delete takes away is read, so the person sees it before it goes (owner 2026-12-22). `page` is the list page, `{parent}` filled from the tool's own parent argument; `list` the dot path to the rows inside it ("" = the page is the list); `key` the row field the last path parameter matches. With no `page` the record itself is what goes, read through the route's `before`. */
+export type RouteRemoval = { page?: string; list?: string; key?: string; what?: string; archived?: boolean };
+
+/** A password or PIN the person types on the approval card in the ERP; the AI never sends or sees the value (owner 2026-12-22). */
+export type RouteTypedSecret = { key: string; label: string; rule: string };
 
 /** The reviewed checks in mcp-route-reviews.ts a route runs at propose and again at confirm (owner 2026-12-15). */
 export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list" | "sales-change" | "pos-settings";
@@ -88,8 +97,23 @@ export function matchRoute(method: string, path: string): { route: CatalogRoute;
   return null;
 }
 
-/** Owner rule 2026-12-15: no delete through MCP, in any system, ever. */
-export const DELETE_REASON = "delete is never offered through the AI connector";
+/**
+ * Routes that stay shut whatever the catalog says (owner 2026-12-22): anything whose answer is a credential or a
+ * public link, a machine or customer-facing route, another AI's proposals, and the AI Connector's own switches.
+ * Kept in step with MUST_NEVER_OPEN in backend/scripts/lib/mcp-write-catalog.mjs; a test compares the two.
+ */
+export const MUST_NEVER_OPEN: readonly RegExp[] = [
+  /^\/api\/(auth|totp|mcp|mcp-admin|public|portal|supplier-portal|track|survey|sync|connect|chat-callback|client-errors|presence|push|pos-device|delivery-sheet|assr-form-intake|agents|venture-portal-feed)(\/|$)/,
+  /^\/api\/scm\/(autocount-outbox|venture-portal-feed)(\/|$)/,
+  /\/([a-z]+-)*(impersonate|totp|web-session|session-exchange|login|logout|webhook|webhooks|cron|internal|pair|pairing|register-device)(\/|$)/,
+  /\/(device|devices)\/(register|pair)(\/|$)|\/(terminals|devices)\/:[^/]+\/(pairing|reconnect-approve)(\/|$)/,
+];
+
+/** Is this path on the never-open list, whatever its catalog row says? */
+export const neverOpenable = (path: string): boolean => MUST_NEVER_OPEN.some((re) => re.test(path));
+
+/** Owner rule 2026-12-15, narrowed 2026-12-22: a delete reaches the AI only where the owner opened that one route by name. */
+export const DELETE_REASON = "a removal reaches the AI only on the actions your owner opened by name, and those finish only with your own Approve click in the ERP";
 /** In step with DELETE_WORDS in backend/scripts/lib/mcp-write-catalog.mjs (a test compares them). */
 export const DELETE_WORDS: readonly string[] = ["delete", "deleted", "remove", "removed", "removal", "purge", "discard", "erase", "destroy", "wipe", "trash", "unlink", "detach", "clear", "archive", "archived", "hide", "hidden", "retire"];
 
@@ -104,10 +128,14 @@ export function isDeleteAction(method: string, path: string): boolean {
   return words.some((w) => DELETE_WORDS.includes(w));
 }
 
-/** Is this catalogued route closed to the AI: never tier, or a delete whatever its tier says. */
+/** Is this catalogued route closed to the AI: never tier, on the never-open list, or a removal the owner did not open by name. */
 export function routeClosed(route: CatalogRoute): boolean {
-  return route.tier === "never" || isDeleteAction(route.method, route.path);
+  if (route.tier === "never" || neverOpenable(route.path)) return true;
+  return isDeleteAction(route.method, route.path) && !openedRemoval(route);
 }
+
+/** An opened removal: the owner named this one route, and it runs at high tier, so it waits for his Approve in the ERP. */
+export const openedRemoval = (route: CatalogRoute): boolean => route.opened === true && route.tier === "high";
 
 /** Do several of these routes fit this concrete call with different tiers (a literal and a parameter route both matching)? */
 export function ambiguousIn(routes: readonly CatalogRoute[], method: string, path: string): boolean {
@@ -127,8 +155,8 @@ export function ambiguousTier(method: string, path: string): boolean {
 
 /** May an armed AI write go to this method + path? Only a catalogued route that is not `never`, not a delete, and not matching routes of different tiers. */
 export function routeWritable(method: string, path: string): boolean {
-  if (isDeleteAction(method, path)) return false;
   const hit = matchRoute(method, path);
+  if (isDeleteAction(method, path) && (hit === null || !openedRemoval(hit.route))) return false;
   return hit !== null && !routeClosed(hit.route) && !ambiguousTier(method, path);
 }
 

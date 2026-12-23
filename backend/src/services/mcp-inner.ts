@@ -80,8 +80,8 @@ export function admitMcpWrite(a: { method: string; path: string; actionId: strin
   if (e.exp <= a.now || e.tokenId !== a.tokenId) return false;
   const p = a.path.replace(/\/+$/, "");
   if (p !== e.path || a.method.toUpperCase() !== e.method) return false;
-  if (isDeleteAction(a.method, p)) return false; // owner 2026-12-15: no delete through MCP, ever
   if (e.kind === ROUTE_KIND) return routeWritable(a.method, p);
+  if (isDeleteAction(a.method, p)) return false;
   if (e.kind === UPLOAD_KIND) return uploadTargetOf(a.method, p) !== null;
   return ACTION_ALLOWLIST.some((r) => r.kind === e.kind && r.method === a.method.toUpperCase() && r.pattern.test(p));
 }

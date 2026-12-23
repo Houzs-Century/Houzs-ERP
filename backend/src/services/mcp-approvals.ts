@@ -165,6 +165,7 @@ export type ApprovalView = {
   decidedAt: string;
   result: string;
   attach?: { kind: string; id: string };
+  typed?: { key: string; label: string; rule: string };
   bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; rows: { row: number; ok: boolean; text: string }[] };
   canContinue?: boolean;
   canRetry?: boolean;
@@ -239,12 +240,13 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     tier: "high",
     company: s(payload.company),
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
-    lines: payload.bulk === true ? [] : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
+    lines: payload.bulk === true ? [] : typeof payload.removalPin === "string" ? rest : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
     createdAt: isoOf(r.created_at),
     expiresAt: isoOf(r.expires_at),
     decidedAt: state === "waiting" || state === "expired" ? "" : usedAt,
     result: state === "done" || state === "failed" || state === "rejected" ? s(r.outcome_note) : "",
     ...(typeof a.kind === "string" && typeof a.id === "string" ? { attach: { kind: a.kind, id: a.id } } : {}),
+    ...(typeof obj(payload.typed).key === "string" ? { typed: { key: s(obj(payload.typed).key), label: s(obj(payload.typed).label), rule: s(obj(payload.typed).rule) } } : {}),
     ...(total
       ? { bulk: { total, done: p.done.length, failed: p.failed.length, uncertain: p.uncertain.length, left: p.notRun.length, rows: saved.map((x) => ({ row: x.row, ok: x.ok, text: x.text })) } }
       : {}),
@@ -331,7 +333,7 @@ export async function bulkDecide(deps: BulkDeps, ids: readonly string[], decisio
   const out: BulkResult[] = [];
   for (const id of ids) {
     if (decision === "approve" && (await deps.attachOf(id))) {
-      out.push({ id, ok: false, done: false, message: "Not done: this one attaches a PDF the ERP makes when you Approve it. Approve it on its own." });
+      out.push({ id, ok: false, done: false, message: "Not done: this one needs its own click: it attaches a PDF the ERP makes, or you type a password or PIN on it. Approve it on its own." });
       continue;
     }
     const row = await deps.take(id, decision === "approve" ? "approved" : "rejected");

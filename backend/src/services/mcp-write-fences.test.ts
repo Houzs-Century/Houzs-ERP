@@ -22,15 +22,19 @@ describe("bank fence (owner 2026-12-17, as Hookka)", () => {
     let checked = 0;
     for (const r of open) {
       const allow = COMPANY_ACCOUNT_KEYS[`${r.method} ${r.path}`];
+      const openedHere = r.opened ? (r.opensKeys ?? []).filter(isBankKey) : [];
       for (const k of (r.body ?? []).filter(isBankKey)) {
         checked += 1;
         const out = bankRefusal(r, { [k]: "ZZTEST-1" });
-        if (k === allow) expect(out, `${r.method} ${r.path} ${k}`).toBeNull();
+        if (k === allow || openedHere.includes(k)) expect(out, `${r.method} ${r.path} ${k}`).toBeNull();
         else expect(out, `${r.method} ${r.path} ${k}`).toMatch(/cannot be sent through the AI/);
       }
     }
     expect(checked).toBeGreaterThan(10);
     expect(bankRefusal(route("POST", "/api/scm/receipts"), { lines: [{ payToBankName: "ZZTEST" }] })).toMatch(/lines\[0\]\.payToBankName/);
+    const refund = route("POST", "/api/scm/mfg-sales-orders/:docNo/money/refund");
+    expect(bankRefusal(refund, { bankName: "Maybank", bankAccountNo: "1122334455", bankAccountName: "LIM AH KAU" }), "the customer's own refund details").toBeNull();
+    expect(bankRefusal(refund, { bankName: "Maybank", iban: "MY12 3456" }), "a key the owner did not open").toMatch(/cannot be sent through the AI/);
   });
 
   it("the company-account code is a ledger code, never a bank account number, and only on its own routes", () => {

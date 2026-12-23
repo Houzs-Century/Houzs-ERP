@@ -84,8 +84,8 @@ describe("audit of 405e09a34 (2026-12-17)", () => {
       ["POST", "/api/scm/dead-stock/tags/DS1/allocate", "high"], ["POST", "/api/scm/dead-stock/tags/DS1/release", "high"], ["POST", "/api/scm/dead-stock/tags/DS1/return-to-supplier", "high"], ["POST", "/api/scm/dead-stock/tags/DS1/value", "high"],
       ["POST", "/api/pos-admin/events/1/push", "high"], ["POST", "/api/projects/1/finance/resync", "normal"], ["POST", "/api/projects/1/sales-reports/resync", "normal"],
       ["POST", "/api/assr/resync-so/SO-1", "normal"], ["POST", "/api/assr/sync-delivery-orders", "normal"],
-      ["PUT", "/api/pos-admin/events/1", "never"], ["POST", "/api/scm/delivery-zones/geoapify-plan", "never"], ["PATCH", "/api/meetings/rooms/1", "never"],
-      ["POST", "/api/admin/health/autocount/so-pull", "never"], ["POST", "/api/scm/mfg-sales-orders/SO-1/items/1/tbc-update", "never"],
+      ["PUT", "/api/pos-admin/events/1", "high"], ["POST", "/api/scm/delivery-zones/geoapify-plan", "never"], ["PATCH", "/api/meetings/rooms/1", "high"],
+      ["POST", "/api/admin/health/autocount/so-pull", "never"], ["POST", "/api/scm/mfg-sales-orders/SO-1/items/1/tbc-update", "high"],
     ];
     for (const [m, p, t] of tiers) expect(route(m, p).tier, `${m} ${p}`).toBe(t);
     const agents = WRITE_CATALOG.filter((r) => r.path.startsWith("/api/agents"));
