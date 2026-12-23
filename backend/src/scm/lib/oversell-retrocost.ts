@@ -63,6 +63,8 @@ export type RetroOutMovement = {
   alreadyConsumedQty: number;
   alreadyCostedSen: number;
   soDocNos?: string[];
+  batchNo?: string | null;
+  returnedQty?: number;
 };
 
 /** One open FIFO lot in the bucket (inventory_lots, qty_remaining > 0). */
@@ -108,6 +110,8 @@ export type RetroPlan = {
  *     earliest short first.
  *   - IDEMPOTENT: shortfall = abs(qty) - alreadyConsumedQty, so a short already
  *     costed once contributes nothing on a re-run (never double-costed).
+ *   - RETURNS NETTED (20261223T1900): an OUT is short by no more than its DO is in
+ *     the same batch, i.e. OUT qty less units given back less units consumed.
  *
  * Lot side (20261204T1200, company 1 only): a lot gives an OUT only its
  * lotFreeQty, i.e. never the units another sales order's live hard binding
@@ -138,12 +142,20 @@ export function planUncostedRetrocost(
         : a.createdAt > b.createdAt ? 1
         : a.movementId < b.movementId ? -1 : a.movementId > b.movementId ? 1 : 0);
 
+  const bucketOf = (m: RetroOutMovement) => `${m.doId}::${m.batchNo ?? ''}`;
+  const doShort = new Map<string, number>();
+  for (const m of movements) {
+    const k = bucketOf(m);
+    doShort.set(k, (doShort.get(k) ?? -(m.returnedQty ?? 0)) + Math.abs(m.qty) - m.alreadyConsumedQty);
+  }
+
   const lines: RetroPlanLine[] = [];
   const affected = new Set<string>();
   let totalRetroQty = 0;
 
   for (const m of eligible) {
-    let short = Math.abs(m.qty) - m.alreadyConsumedQty;
+    const bucketShort = doShort.get(bucketOf(m)) ?? 0;
+    let short = Math.min(Math.abs(m.qty) - m.alreadyConsumedQty, bucketShort);
     if (short <= 0) continue;
 
     let retroQty = 0;
@@ -162,6 +174,7 @@ export function planUncostedRetrocost(
       short -= take;
     }
     if (retroQty === 0) continue;
+    doShort.set(bucketOf(m), bucketShort - retroQty);
 
     lines.push({
       movementId: m.movementId,

@@ -107,6 +107,23 @@ describe('planUncostedRetrocost stays in lockstep with fn_reconcile_uncosted_out
     expect(planUncostedRetrocost([stamped], [], CUTOFF, null).lines).toEqual([]);
   });
 
+  test('units a DO gave back are not a shortage, in the SQL and in the model', () => {
+    const sql = newestUncostedOutSql();
+    expect(sql).toContain('v_short := LEAST(v_short, v_do_short);');
+    expect(sql).toContain('m.batch_no IS NOT DISTINCT FROM v_out.batch_no');
+
+    const lots = [lot('l1', 10, 700)];
+    const lowered = out({ movementId: 'm-1', doId: 'do-1', qty: 2, alreadyConsumedQty: 1, returnedQty: 1 });
+    expect(planUncostedRetrocost([lowered], lots, CUTOFF, null).lines).toEqual([]);
+
+    const raisedShort = out({ movementId: 'm-2', doId: 'do-1', qty: 1, returnedQty: 1 });
+    const plan = planUncostedRetrocost([lowered, raisedShort], lots, CUTOFF, null);
+    expect(plan.totalRetroQty).toBe(1);
+
+    const otherBatch = out({ movementId: 'm-3', doId: 'do-1', qty: 1, batchNo: 'PO-9' });
+    expect(planUncostedRetrocost([lowered, otherBatch], lots, CUTOFF, null).lines.map((l) => l.movementId)).toEqual(['m-3']);
+  });
+
   test('the model actually applies the 0230 strict-batch exclusion', () => {
     const strict = out({ movementId: 'm-sofa', qty: 2, alreadyConsumedQty: 0, strictBatchCommitted: true });
     const plain = out({ movementId: 'm-mat', qty: 2, alreadyConsumedQty: 0, strictBatchCommitted: false });
