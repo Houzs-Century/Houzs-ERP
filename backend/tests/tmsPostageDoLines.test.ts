@@ -64,9 +64,9 @@ beforeEach(() => {
   ];
   tables.mfg_sales_order_items = [];
   tables.delivery_order_items = [
-    { id: id(11), line_no: 1, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), item_code: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unit_price_sen: 5900 },
-    { id: id(12), line_no: 2, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), item_code: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 3900 },
-    { id: id(31), line_no: 1, created_at: '2026-12-22T00:00:00Z', company_id: 2, delivery_order_id: id(3), item_code: 'X', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 1 },
+    { id: id(11), line_no: 1, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), so_item_id: null, item_code: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unit_price_sen: 5900 },
+    { id: id(12), line_no: 2, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), so_item_id: null, item_code: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 3900 },
+    { id: id(31), line_no: 1, created_at: '2026-12-22T00:00:00Z', company_id: 2, delivery_order_id: id(3), so_item_id: null, item_code: 'X', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 1 },
   ];
 });
 
@@ -78,8 +78,8 @@ describe('GET /internal/tms/delivery-orders/lines', () => {
       deliveryOrders: [{
         doId: id(1), doNumber: 'DO-1', soNumbers: ['SO-1'], status: 'DRAFT', warehouseId: WH,
         lines: [
-          { lineId: id(11), itemCode: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unitPriceSen: 5900 },
-          { lineId: id(12), itemCode: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unitPriceSen: 3900 },
+          { lineId: id(11), soNumber: null, itemCode: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unitPriceSen: 5900 },
+          { lineId: id(12), soNumber: null, itemCode: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unitPriceSen: 3900 },
         ],
       }],
     });
@@ -151,13 +151,13 @@ describe('every line comes back, however many there are (PostgREST returns at mo
       tables.delivery_orders.push({ id: id(d), company_id: 1, delivery_type: 'POSTAGE', do_number: `DO-${d}`, so_doc_no: `SO-${d}`, status: 'DRAFT', warehouse_id: WH });
       for (let n = 11; n >= 1; n--) {
         tables.delivery_order_items.push({
-          id: id(d * 100 + n), company_id: 1, delivery_order_id: id(d), line_no: n, created_at: '2026-12-22T00:00:00Z',
+          id: id(d * 100 + n), company_id: 1, delivery_order_id: id(d), so_item_id: null, line_no: n, created_at: '2026-12-22T00:00:00Z',
           item_code: `ITEM-${d}-${n}`, description: null, qty: 1, uom: 'UNIT', unit_price_sen: 100,
         });
       }
     }
     tables.delivery_order_items.push({
-      id: id(999_999), company_id: 2, delivery_order_id: id(1), line_no: 1, created_at: '2026-12-22T00:00:00Z',
+      id: id(999_999), company_id: 2, delivery_order_id: id(1), so_item_id: null, line_no: 1, created_at: '2026-12-22T00:00:00Z',
       item_code: 'OTHER-COMPANY', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 1,
     });
     maxRows = 1000;
@@ -252,6 +252,38 @@ describe('soNumbers: every SO the DO carries goods for (its lines), the header o
     const body = (await res.json()) as { error: string; message: string };
     expect(body.error).toBe('load_failed');
     expect(body.message).toContain('DO-1');
+  });
+
+  const lineSos = async () => {
+    const res = await call(id(1));
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { deliveryOrders: Array<{ lines: Array<{ itemCode: string; soNumber: string | null }> }> }).deliveryOrders[0].lines.map((l) => [l.itemCode, l.soNumber]);
+  };
+
+  test('each line names its own SO; a line linked to none is null, whatever the header says', async () => {
+    tables.delivery_order_items = [line(1, 'soi-3'), line(2, null), line(3, 'soi-1'), line(4, 'soi-2')];
+    expect(await lineSos()).toEqual([['ITEM-1', 'SO-2'], ['ITEM-2', null], ['ITEM-3', 'SO-1'], ['ITEM-4', 'SO-1']]);
+  });
+
+  test('when only the header names the SO, the lines stay null', async () => {
+    tables.delivery_order_items = [line(1, null)];
+    expect(await soNumbers()).toEqual(['SO-1']);
+    expect(await lineSos()).toEqual([['ITEM-1', null]]);
+  });
+
+  test('a line whose SO item belongs to another company does not name that SO', async () => {
+    tables.mfg_sales_order_items.push(soItem(9, 'SO-OTHER-CO', 2));
+    tables.delivery_order_items = [line(1, 'soi-1'), line(2, 'soi-9')];
+    expect(await lineSos()).toEqual([['ITEM-1', 'SO-1'], ['ITEM-2', null]]);
+  });
+
+  test('1,100 linked lines behind a 1,000-row cap: every line names its SO', async () => {
+    maxRows = 1000;
+    tables.mfg_sales_order_items = Array.from({ length: 1100 }, (_, i) => soItem(i, i % 2 ? 'SO-1' : 'SO-2'));
+    tables.delivery_order_items = Array.from({ length: 1100 }, (_, i) => line(i, `soi-${i}`));
+    const got = await lineSos();
+    expect(got).toHaveLength(1100);
+    expect(got.every(([item, so]) => so === (Number(item!.slice(5)) % 2 ? 'SO-1' : 'SO-2'))).toBe(true);
   });
 
   test('another company\'s SO items and lines never come back', async () => {
