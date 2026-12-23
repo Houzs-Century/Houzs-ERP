@@ -3,7 +3,8 @@ import { AI_CONNECTOR_VIA } from "./audit-session";
 import { bulkPayload, bulkRowsOf, isJobPayload, JOB_TOOL, jobPayload, prepareRows, type ProposeOne } from "./mcp-bulk";
 import { actionWeight, BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { sameStored } from "./mcp-list-diff";
-import { matchRoute, type CatalogRoute } from "./mcp-route-catalog";
+import { fillRelay, matchRoute, relayToken, type CatalogRoute } from "./mcp-route-catalog";
+import { relayFillRefusal, relayStepOf } from "./mcp-relay";
 import { proposeRouteChange, ROUTE_ACTION_KIND, type RouteWriteDeps } from "./mcp-route-writes";
 import { AWAITING_APPROVAL, AWAITING_APPROVAL_TTL_MS, connectionLive, randomToken } from "./mcp-store";
 
@@ -96,8 +97,29 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
      sending it again is safe; a job's step that OPENS a record has no such guard, and sending it again would
      open the record a second time. Those are left out and named instead (owner 2026-12-24). */
   const opensAgain = job ? left.uncertain.filter((n) => !s(stored[n - 1].beforePath)) : [];
-  const want = [...left.failed, ...left.uncertain.filter((n) => !opensAgain.includes(n)), ...left.notRun].sort((a, b) => a - b);
-  const list = want.map((n) => ({ method: stored[n - 1].method, path: stored[n - 1].path, body: stored[n - 1].body ?? {}, company: stored[n - 1].company }));
+  const asked = [...left.failed, ...left.uncertain.filter((n) => !opensAgain.includes(n)), ...left.notRun].sort((a, b) => a - b);
+  /* A step that hangs on an earlier one has to be sent again pointing at the right place. Where the step it hangs
+     on already went through, the record exists and its real id goes in, so the new card reads it and shows the
+     real number. Where that step goes again too, the reference is renumbered to its place in the new card. Where
+     neither holds, the step is left out and named: a dangling reference is never sent (owner 2026-12-24). */
+  const madeBy = new Map(saved.flatMap((r) => (r.made ? [[r.row, r.made] as [number, string]] : [])));
+  const dangling: number[] = [];
+  const sendable = asked.flatMap((n) => {
+    const p = stored[n - 1];
+    const one = { no: n, method: p.method, path: s(p.path), body: p.body ?? {}, company: p.company };
+    const hangs = relayStepOf(p);
+    if (!hangs) return [one];
+    const real = madeBy.get(hangs);
+    if (real && !asked.includes(hangs) && !relayFillRefusal(p, hangs, real)) return [{ ...one, path: fillRelay(one.path, hangs, real) }];
+    const at = asked.indexOf(hangs);
+    if (at < 0) {
+      dangling.push(n);
+      return [];
+    }
+    return [{ ...one, path: fillRelay(one.path, hangs, relayToken(at + 1)) }];
+  });
+  const want = sendable.map((x) => x.no);
+  const list = sendable.map(({ no: _no, ...x }) => x);
   const { rows, refused } = await prepareRows(deps, list, s(old.company) || null, proposeOne, true, part);
   const keep: typeof rows = [];
   let held = 0;
@@ -116,9 +138,10 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
     held ? `${count(held, part)} already hold${held === 1 ? "s" : ""} the new values.` : "",
     moved ? `${count(moved, part)} left out: the lists in them changed in the ERP since.` : "",
     refused.length ? `${count(refused.length, part)} left out, for example: ${why}` : "",
+    dangling.length ? `Step${dangling.length === 1 ? "" : "s"} ${dangling.join(", ")} left out: ${dangling.length === 1 ? "it hangs" : "they hang"} on a step that did not open its record, so there is no record to hang ${dangling.length === 1 ? "it" : "them"} on. Ask the AI for that part again from the start.` : "",
     opensAgain.length ? `Step${opensAgain.length === 1 ? "" : "s"} ${opensAgain.join(", ")} left out: the first try may already have opened that record, and sending it again could open a second one. Look at it in the ERP, and ask the AI for it again only if it is not there.` : "",
   ].filter(Boolean).join(" ");
-  if (!keep.length) return held && !moved && !refused.length && !opensAgain.length ? { nothing: `Checked again: ${note} Nothing is left to do.` } : refuse(`Cannot send it again. ${note}`);
+  if (!keep.length) return held && !moved && !refused.length && !opensAgain.length && !dangling.length ? { nothing: `Checked again: ${note} Nothing is left to do.` } : refuse(`Cannot send it again. ${note}`);
   const name = s(old.title).replace(/ \(sent again\)$/, "") || "records";
   return job
     ? { payload: jobPayload(keep, `${name} (sent again)`, s(old.company) || null), summary: `${JOB_TOOL} ${keep.length} steps, sent again`, note }

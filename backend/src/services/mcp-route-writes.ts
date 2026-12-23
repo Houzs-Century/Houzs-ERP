@@ -10,7 +10,8 @@ import { hasScmUmbrella } from "./scmUmbrella";
 import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
-import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, openedRemoval, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
+import { ambiguousTier, beforePathFor, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
+import { relayLine, relayRouteRefusal } from "./mcp-relay";
 import { removalCard } from "./mcp-route-removal";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
@@ -34,7 +35,8 @@ export const ROUTE_ACTION_KIND = "route";
 
 export { sendsFor };
 
-export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string; more?: boolean };
+/** `created` is what the ERP answered for a write that OPENS a record: a later step of the same job needs the id it gave (owner 2026-12-24). */
+export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string; more?: boolean; created?: unknown };
 
 const fail = (text: string, status: number, note: string, target: string): RouteOut => ({ text, isError: true, status, note, target });
 
@@ -356,6 +358,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
 /** Why this write path is refused before matching (owner review 2026-12-14): no escapes, query, fragment or dot segments; ids as search shows them. */
 export function pathRefusal(raw: string): string | null {
   if (/[%#?\\]/.test(raw)) return "Give the path without %, #, ? or backslashes: ids exactly as search shows them.";
+  if (/[{}]/.test(raw)) return "Give the path without { or }: a {step1} reference is only for the steps of propose_job.";
   if (raw.split("/").some((seg) => seg === "." || seg === ".." || seg.includes(".."))) return "The path cannot contain . or .. segments.";
   let decoded: string;
   try {
@@ -566,6 +569,8 @@ export type RouteWriteRequest = {
   removesRows?: boolean;
   find?: string;
   parent?: string;
+  /** This step hangs on the record step `relay.step` of the same job opens; only propose_job sets it. */
+  relay?: { step: number } | null;
 };
 
 export type RouteWriteDeps = {
@@ -609,8 +614,13 @@ export async function proposeRouteChange(deps: RouteWriteDeps, req: RouteWriteRe
 
 async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Promise<RouteOut> {
   const method = req.method.toUpperCase();
-  const path = req.path.trim().replace(/\/+$/, "");
-  const target = `propose ${method} ${path}`.slice(0, 200);
+  const asked = req.path.trim().replace(/\/+$/, "");
+  /* A step that hangs on a record an earlier step opens keeps its {stepN} in everything that is STORED and shown,
+     and is checked against the catalogue with a stand-in: the route, its risk, the switches and the person's
+     permission are all settled now; only the id itself waits for Approve (owner 2026-12-24). */
+  const relay = req.relay && req.relay.step > 0 ? req.relay.step : 0;
+  const path = relay ? fillRelay(asked, relay, RELAY_STANDIN) : asked;
+  const target = `propose ${method} ${asked}`.slice(0, 200);
   const badPath = pathRefusal(path);
   if (badPath) return fail(badPath, 400, "bad path", target);
   if (!WRITE_METHODS.includes(method)) return fail("method is POST, PUT, PATCH or DELETE. Reads go through erp_get.", 400, "bad method", target);
@@ -641,12 +651,17 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (acct) return fail(`Not proposed: ${acct}`, 400, "company account refused", target);
 
   const body = obj(req.body);
-  const beforePath = route.current ? currentPath(route, body) : req.beforePath ?? beforePathFor(route, params);
+  /* The read path for a relay step carries the step reference where the id will go, so the catalogue's one
+     path-builder makes it; nothing re-derives a read path of its own. */
+  const readParams = relay ? Object.fromEntries(Object.entries(params).map(([k, v]) => [k, v === RELAY_STANDIN ? relayToken(relay) : v])) : params;
+  const beforePath = route.current ? currentPath(route, body) : req.beforePath ?? beforePathFor(route, readParams);
   const hasParams = Object.keys(params).length > 0;
   const single = !!route.current && beforePath !== null;
   let before: unknown = null;
   const removalReads = removing && route.removes !== undefined && !beforePath;
-  if (!removalReads && (hasParams || single || ((route.keepMapKeys || route.replacesRows) && beforePath))) {
+  const badRelay = relay ? relayRouteRefusal(route, beforePath) : null;
+  if (badRelay) return fail(`Not proposed: ${badRelay}`, 400, "relay refused", target);
+  if (!relay && !removalReads && (hasParams || single || ((route.keepMapKeys || route.replacesRows) && beforePath))) {
     if (!beforePath) return fail(`This route has no page the AI can read first, so it cannot check the record is yours to change (${route.method} ${route.path}). Do it in the ERP.`, 409, "no before-reader", target);
     const r = await readRecord(deps.read, route, beforePath, body, req.company);
     if (!r.ok) {
@@ -673,8 +688,9 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const now = deps.now();
   const expiresAt = now + PENDING_TTL_MS;
   const lines = [
-    req.title ? show(req.title) : `${method} ${path}`,
-    `Company: ${req.company ?? "your current company"}${known ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
+    req.title ? show(req.title) : `${method} ${asked}`,
+    `Company: ${req.company ?? "your current company"}${known ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : relay ? "" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
+    ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
     ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : show(String(body[k]))}`),
@@ -684,8 +700,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
-  const logLine = `${method} ${path}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path, body, beforePath: beforePath ?? null, fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const logLine = `${method} ${asked}`.slice(0, 200);
+  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -807,7 +823,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     before = r.value;
     const moved = staleFields(was, staleFingerprint(before, body, route));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
-  } else if ((route.replacesRows || route.review || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length) && beforePath) {
+  } else if ((p.relayRead === true || route.replacesRows || route.review || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length) && beforePath) {
     const r = await readRecord(deps.read, route, beforePath, body, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
@@ -857,7 +873,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     actorEmail: deps.user.email,
   });
   await deps.recorded?.(row, { route, tier: call.tier, company, before, after, body: stored });
-  return { text: out.text, isError: false, status: res.status, note: "", target };
+  return { text: out.text, isError: false, status: res.status, note: "", target, ...(creates(route, beforePath) ? { created: res.body } : {}) };
 }
 
 /** Is this pending row a route write? */

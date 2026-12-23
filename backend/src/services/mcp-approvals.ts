@@ -1,7 +1,8 @@
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
 import { fmtDateTime } from "../scm/shared/format";
-import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobUndoLines, partOf } from "./mcp-bulk";
+import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobRelayLines, jobUndoLines, partOf } from "./mcp-bulk";
+import { relayStepOf } from "./mcp-relay";
 import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { whyNoRetry } from "./mcp-retry";
 import { matchRoute } from "./mcp-route-catalog";
@@ -218,7 +219,10 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
        shows none. Every other row keeps the name it had, the settings-style routes that match with no :param at
        all included: dropping that blanked the Record column of the Excel download (owner 2026-12-24). */
     const opensTheRecord = hit ? creates(hit.route, s(r.beforePath) || null) : false;
-    const id = opensTheRecord ? "" : (Object.values(hit?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "");
+    const hangs = relayStepOf(r);
+    /* A step that hangs on a record an earlier step opens has no id yet, and {step1} is not one, so the column
+       says where it will hang instead of showing the reference raw (owner 2026-12-24). */
+    const id = hangs ? `on what step ${hangs} opens` : opensTheRecord ? "" : (Object.values(hit?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "");
     return approvalPairs(r).map((p) => ({ ...p, field: `${Part} ${i + 1}${id ? ` ${id}` : ""}: ${p.field}` }));
   });
 }
@@ -247,7 +251,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     company: s(payload.company),
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
     lines: isJobPayload(payload)
-      ? [...JOB_PARTIAL_LINES, ...jobUndoLines(bulkRowsOf(payload))]
+      ? [...JOB_PARTIAL_LINES, ...jobRelayLines(bulkRowsOf(payload)), ...jobUndoLines(bulkRowsOf(payload))]
       : payload.bulk === true
         ? []
         : typeof payload.removalPin === "string"

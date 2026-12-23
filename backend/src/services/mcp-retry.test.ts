@@ -153,3 +153,54 @@ describe("Retry prepares a new change and writes nothing", () => {
     expect(made.title).toBe("ZZTEST move (sent again)");
   });
 });
+
+/* A step that hangs on the record an earlier step opens must be sent again pointing somewhere real, or not at
+   all: a dangling {step1} would reach a write with a reference where an id should be (owner 2026-12-24). */
+describe("sending a job again when one step hangs on another", () => {
+  const relayJob = {
+    tier: "high",
+    bulk: true,
+    job: true,
+    title: "ZZTEST complaint",
+    company: "HOUZS",
+    rows: [
+      { method: "POST", path: "/api/assr", body: { complaint_issue: "ZZTEST" }, fingerprint: null, beforePath: null, routeKey: "POST /api/assr", module: "service-cases", tier: "normal" },
+      { method: "POST", path: "/api/assr/{step1}/transition", body: { stage: "ASSIGNED" }, fingerprint: null, beforePath: "/api/assr/{step1}", relay: { step: 1 }, routeKey: "POST /api/assr/:id/transition", module: "service-cases", tier: "normal" },
+    ],
+  };
+  const sent = (h: ReturnType<typeof harness>): string[] => (JSON.parse(String(h.inserted[0][4])) as { rows: { path: string }[] }).rows.map((r) => r.path);
+  const opens = async (d: RouteWriteDeps, req: RouteWriteRequest) => {
+    const create = !/\/\d|\{step/.test(req.path.replace("/api/assr", ""));
+    await d.createPending({ method: req.method, path: req.path, body: req.body, beforePath: create ? null : req.path, fingerprint: null, tier: "normal", module: "service-cases", summary: "Step", ...(req.relay ? { relay: { step: req.relay.step } } : {}) }, "sum", 1);
+    return { text: "{}", isError: false, status: 200, note: "", target: "t" };
+  };
+
+  it("puts the real number in when the step it hangs on already opened its record", async () => {
+    const saved = [{ id: "mcpx_1", row_no: 1, record: "/api/assr", started_at: "2026-12-22T09:00:00Z", done_at: "2026-12-22T09:00:01Z", ok: true, status: 201, result: "", made: "41" }];
+    const h = harness(storedRow({ payload_json: JSON.stringify(relayJob), outcome: "done" }), saved);
+    const out = await retryChange(h.db, h.deps, "mcpx_1", opens);
+    expect(out.ok, out.text).toBe(true);
+    expect(sent(h)).toEqual(["/api/assr/41/transition"]);
+    expect(out.text).not.toMatch(/left out/);
+  });
+
+  /* Step 1 was cut off with no result, so it is left out (it may already have opened a case). Step 2 then has
+     nothing to hang on: it is left out too, rather than sent with a reference pointing nowhere. */
+  it("leaves it out and says why when that step never opened a record", async () => {
+    const saved = [{ id: "mcpx_1", row_no: 1, record: "/api/assr", started_at: "2026-12-22T09:00:00Z", done_at: null, ok: null, status: null, result: "" }];
+    const h = harness(storedRow({ payload_json: JSON.stringify({ ...relayJob, rows: [relayJob.rows[0], relayJob.rows[1], { method: "PATCH", path: "/api/x/9", body: { note: "n" }, fingerprint: { note: '"o"' }, module: "sales-orders", tier: "normal" }] }), outcome: "done" }), saved);
+    const out = await retryChange(h.db, h.deps, "mcpx_1", opens);
+    expect(out.ok, out.text).toBe(true);
+    expect(sent(h).some((p) => p.includes("{step"))).toBe(false);
+    expect(out.text).toMatch(/Step 2 left out: it hangs on a step that did not open its record/);
+  });
+
+  it("renumbers the reference to the step's new place when both go again", async () => {
+    const three = { ...relayJob, rows: [{ method: "PATCH", path: "/api/x/0", body: { note: "n" }, fingerprint: { note: '"o"' }, module: "sales-orders", tier: "normal" }, ...relayJob.rows.map((r) => ({ ...r, ...(r.relay ? { path: "/api/assr/{step2}/transition", beforePath: "/api/assr/{step2}", relay: { step: 2 } } : {}) }))] };
+    const saved = [{ id: "mcpx_1", row_no: 1, record: "/api/x/0", started_at: "2026-12-22T09:00:00Z", done_at: "2026-12-22T09:00:01Z", ok: true, status: 200, result: "" }];
+    const h = harness(storedRow({ payload_json: JSON.stringify(three), outcome: "done" }), saved);
+    const out = await retryChange(h.db, h.deps, "mcpx_1", opens);
+    expect(out.ok, out.text).toBe(true);
+    expect(sent(h)).toEqual(["/api/assr", "/api/assr/{step1}/transition"]);
+  });
+});

@@ -2,7 +2,8 @@ import type { PendingAction } from "./mcp-store";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
-import { isDeleteAction, matchRoute, routeBlocksUndo, sendsFor } from "./mcp-route-catalog";
+import { fillRelay, isDeleteAction, matchRoute, routeBlocksUndo, sendsFor } from "./mcp-route-catalog";
+import { createdId, relayFillRefusal, relayLine, relayOf, relayParam, relayStepOf } from "./mcp-relay";
 
 export { BULK_MAX } from "./mcp-bulk-store";
 
@@ -43,7 +44,7 @@ export const partOf = (p: Obj): PartKind => (isJobPayload(p) ? "step" : "row");
 /** The stored rows of a bulk change. */
 export const bulkRowsOf = (p: Obj): Obj[] => (Array.isArray(p.rows) ? p.rows.filter(isPlain) : []);
 
-async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, company: string | null, proposeOne: ProposeOne, kind: PartKind = "row"): Promise<Prepared | Refused> {
+async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, company: string | null, proposeOne: ProposeOne, kind: PartKind = "row", relay: number = 0): Promise<Prepared | Refused> {
   const no = at + 1;
   const Part = word(kind);
   if (!isPlain(one) || !str(one.method) || !str(one.path)) return { at, out: refuse(`${Part} ${no}: must be {method, path, body}.`, 400, "bad row") };
@@ -58,12 +59,22 @@ async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, compan
       return "captured";
     },
   };
-  const out = await proposeOne(dry, { method: str(one.method), path: str(one.path), body: one.body ?? {}, company: str(one.company) || company, beforePath: null, title: null });
+  const out = await proposeOne(dry, { method: str(one.method), path: str(one.path), body: one.body ?? {}, company: str(one.company) || company, beforePath: null, title: null, ...(relay ? { relay: { step: relay } } : {}) });
   if (out.isError || caught.length === 0) return { at, out: refuse(`${Part} ${no}: ${out.isError ? out.text : "could not be prepared."}`, out.isError ? out.status : 400, out.note || "row refused") };
   /* A bulk change edits existing records only, so every row has a before value to show. A job may open with a
      create (owner 2026-12-24: a customer complaint starts by opening the service case). */
   if (kind === "row" && !isPlain(caught[0].payload.fingerprint)) return { at, out: refuse(`Row ${no}: a bulk change edits existing records only. Create records one by one with propose_change.`, 400, "not an existing record") };
   return caught[0];
+}
+
+/** The earlier step this step hangs on (0 for none), or why its reference is wrong. */
+function relayAt(one: unknown, i: number, total: number): number | string {
+  if (!isPlain(one)) return 0;
+  const r = relayOf(str(one.path), i + 1);
+  if (r === null) return 0;
+  if ("why" in r) return r.why;
+  if (total < 2) return "a job of one step cannot hang on another step.";
+  return r.step;
 }
 
 function recordKeys(p: Obj): string[] {
@@ -78,8 +89,25 @@ export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[]
   const rows: (Prepared & { at: number })[] = [];
   const refused: Refused[] = [];
   const seen = new Set<string>();
-  for (let i = 0; i < list.length; i += PREPARE_AT_ONCE) {
-    const part = await Promise.all(list.slice(i, i + PREPARE_AT_ONCE).map((one, k) => prepareRow(shared, one, i + k, company, proposeOne, kind)));
+  /* A step that hangs on an earlier one has to be checked after it, so a job holding a step reference is
+     prepared one step at a time. Five at a time is for a 500-row bulk change; a job has at most eight steps. */
+  const relays = kind === "step" ? list.map((one, i) => relayAt(one, i, list.length)) : list.map(() => 0);
+  const badRelay = relays.findIndex((r) => typeof r === "string");
+  if (badRelay >= 0) return { rows: [], refused: [{ at: badRelay, out: refuse(`Step ${badRelay + 1}: ${relays[badRelay] as string}`, 400, "bad step reference") }] };
+  const atOnce = relays.some((r) => r) ? 1 : PREPARE_AT_ONCE;
+  for (let i = 0; i < list.length; i += atOnce) {
+    const hangs = list.slice(i, i + atOnce).map((_, k) => {
+      const n = relays[i + k] as number;
+      if (!n) return 0;
+      const src = rows.find((r) => r.at === n - 1);
+      return src && !str(src.payload.beforePath) && str(src.payload.method).toUpperCase() === "POST" ? n : -n;
+    });
+    const stop = hangs.findIndex((h) => h < 0);
+    if (stop >= 0) {
+      const n = -hangs[stop];
+      return { rows, refused: [{ at: i + stop, out: refuse(`Step ${i + stop + 1}: it hangs on step ${n}, but step ${n} does not open a new record, so there is no new number for this step to use. Give this step the record's own id.`, 400, "relay source opens nothing") }] };
+    }
+    const part = await Promise.all(list.slice(i, i + atOnce).map((one, k) => prepareRow(shared, one, i + k, company, proposeOne, kind, hangs[k])));
     for (const [k, r] of part.entries()) {
       let bad = "out" in r ? r : null;
       if (!("out" in r)) {
@@ -178,6 +206,14 @@ export function jobUndoLines(rows: readonly Obj[]): string[] {
   return rows.flatMap((p, i) => {
     const why = whyNoUndo(p);
     return why ? [`Step ${i + 1} can NEVER be put back through the AI: ${why}. To reverse it you would have to do it in the ERP yourself.`] : [];
+  });
+}
+
+/** The card's own line per step that hangs on a record an earlier step opens, so the page says it too. */
+export function jobRelayLines(rows: readonly Obj[]): string[] {
+  return rows.flatMap((p, i) => {
+    const n = relayStepOf(p);
+    return n ? [`Step ${i + 1}: ${relayLine(n)}`] : [];
   });
 }
 
@@ -300,6 +336,29 @@ export async function proposeBulkChange(deps: RouteWriteDeps, args: Obj, company
   };
 }
 
+/**
+ * Which key a later step of this card needs out of step `n`'s answer: the NAME of the path parameter that step
+ * writes its reference in (`:docNo` -> `docNo`). "" when no step hangs on step `n`, and then nothing is read out
+ * of its answer at all.
+ */
+function relayKeyOf(stored: readonly Obj[], n: number): string {
+  const dep = stored.findIndex((p) => relayStepOf(p) === n);
+  return dep < 0 ? "" : relayParam(str(stored[dep].method), str(stored[dep].path), n) ?? "";
+}
+
+/**
+ * This step with the earlier step's id put in, or why it cannot run. The id is checked against the very route
+ * the step was priced and permission-checked against at propose time, and `relayRead` makes the confirm read the
+ * record as the person before it writes: the before-read the ERP asks for is not skipped, only moved to Approve,
+ * because the record did not exist when the card was made (owner 2026-12-24).
+ */
+function relayStep(p: Obj, step: number, id: string): { payload: Obj } | { why: string } {
+  if (!id) return { why: "the ERP did not say which record that step opened, so this step has no number to use" };
+  const bad = relayFillRefusal(p, step, id);
+  if (bad) return { why: bad };
+  return { payload: { ...p, path: fillRelay(str(p.path), step, id), beforePath: fillRelay(str(p.beforePath), step, id), relayRead: true } };
+}
+
 type ConfirmOne = (deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string, approvedFor?: number) => Promise<RouteOut>;
 
 const recordOf = (p: Obj): string => [str(p.path), str(p.recordKey)].filter(Boolean).join(" ");
@@ -341,7 +400,11 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
   if (!run) return fail(`Not done: this ${job ? "job" : "bulk change"} cannot keep its results here. Nothing was changed.`, 500, "no bulk store");
   const quiet: RouteWriteDeps = { ...deps, finish: async () => {} };
   const t0 = deps.now();
-  const known = new Set((await run.rows(row.id)).map((r) => r.row));
+  const before = await run.rows(row.id);
+  const known = new Set(before.map((r) => r.row));
+  /* The id the ERP gave each record an earlier step opened. It is read back from the saved rows as well, so a job
+     that was cut off between steps and continued in a later request still knows what step 1 opened. */
+  const made = new Map<number, string>(before.flatMap((r) => (r.made ? [[r.row, r.made] as [number, string]] : [])));
   let ranHere = 0;
   let cut = false;
   for (let i = 0; i < total; i++) {
@@ -351,16 +414,24 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
       break;
     }
     if (!(await run.open(row.id))) return { text: `Stopped: this change was closed while it ran. Look at its ${part}s on the approval page.`, isError: true, status: 409, note: "closed while running", target };
-    const payload = stored[i];
+    const hangs = relayStepOf(stored[i]);
+    const filled = hangs ? relayStep(stored[i], hangs, made.get(hangs) ?? "") : { payload: stored[i] };
+    const payload = "payload" in filled ? filled.payload : stored[i];
     if (!(await run.start(row.id, i + 1, total, recordOf(payload)))) continue;
-    const sub: PendingAction = { ...row, id: `${row.id}.r${i + 1}`, payload, summary: str(payload.rowSummary) || `${str(payload.method)} ${str(payload.path)}` };
     let o: RouteOut;
-    try {
-      o = await confirmOne(quiet, sub, clientId, true, undefined, approvedFor);
-    } catch (e) {
-      o = { text: `Not done: ${e instanceof Error ? e.message : String(e)}`, isError: true, status: 500, note: "row threw", target };
+    if ("why" in filled) o = { text: `Not done: this step hangs on step ${hangs}, and ${filled.why}. It was not attempted.`, isError: true, status: 409, note: "relay id unusable", target };
+    else {
+      const sub: PendingAction = { ...row, id: `${row.id}.r${i + 1}`, payload, summary: str(payload.rowSummary) || `${str(payload.method)} ${str(payload.path)}` };
+      try {
+        o = await confirmOne(quiet, sub, clientId, true, undefined, approvedFor);
+      } catch (e) {
+        o = { text: `Not done: ${e instanceof Error ? e.message : String(e)}`, isError: true, status: 500, note: "row threw", target };
+      }
     }
-    await run.save(row.id, { row: i + 1, record: recordOf(payload), ok: !o.isError, status: o.status, text: firstLine(o.text).slice(0, 300), state: "ran", at: "" });
+    const wanted = relayKeyOf(stored, i + 1);
+    const opened = wanted && !o.isError && o.created !== undefined ? createdId(wanted, o.created) : null;
+    if (opened && "id" in opened) made.set(i + 1, opened.id);
+    await run.save(row.id, { row: i + 1, record: recordOf(payload), ok: !o.isError, status: o.status, text: firstLine(o.text).slice(0, 300), state: "ran", at: "", ...(opened && "id" in opened ? { made: opened.id } : {}) });
     ranHere += 1;
     /* A job's steps are one piece of work in order, so a step that did not go through stops it: a later step
        usually hangs off the record an earlier step was meant to change, and running on would act on a record
