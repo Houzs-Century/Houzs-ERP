@@ -22,6 +22,7 @@ import { allowNextUnload, resetLeaveGuardForTests } from '../../lib/leaveGuard';
 import type { ForecastActualDepartmentsResponse, ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import type { AutoInputs } from '../../vendor/shared/forecast-auto';
 import { cellAt, figures, months, row, shares } from './forecastTable.testutil';
+import f from './reports/Forecast.module.css';
 
 const DATA: ForecastResponse = {
   months: {
@@ -401,6 +402,17 @@ describe('a purchase line split by supplier', () => {
     expect([amount('2026-09', '601-0003').value, figures('gross')]).toEqual(['45,000.00', ['55,000.00']]);
     fireEvent.click(screen.getByLabelText('Show the suppliers of 601-0003'));
     expect(under()).toHaveLength(5);
+  });
+
+  test("every box that can be typed in shows its edge, whatever stands in it; the suppliers' sum, to read, has none", () => {
+    render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
+    const edged = (el: HTMLInputElement) => el.classList.contains(f.boxOpen!);
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('table input[data-cell]')];
+    expect(boxes.filter((b) => !b.readOnly && !edged(b)).map((b) => b.dataset.cell)).toEqual([]);
+    expect(boxes.filter((b) => b.readOnly).map((b) => [b.dataset.cell, edged(b)])).toEqual([['2026-09 601-0003 amount', false], ['2026-09 601-0003 percent', false]]);
+    const standing = (el: HTMLInputElement) => [el.value, el.placeholder];
+    expect([sup('2026-09', '601-0003', 'Alpha Trading', 'amount'), sup('2026-09', '601-0003', 'Alpha Trading', 'percent'), sup('2026-09', '601-0003', 'Cedar Works', 'amount')].map(standing))
+      .toEqual([['30,000.00', '30,000.00'], ['', '30.0%'], ['', '']]);
   });
 
   test("open, it lists the active suppliers that billed it lately, the keyed ones and Other, and offers the company's other active suppliers", () => {
