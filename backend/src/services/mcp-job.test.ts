@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { JOB_MAX, JOB_PARTIAL_LINES, cannotBeUndone, isJobPayload, jobOutcome, jobPayload, jobTierOf, proposeJob, runBulkChange, undoNote } from "./mcp-bulk";
+import { JOB_MAX, JOB_PARTIAL_LINES, cannotBeUndone, isJobPayload, jobOutcome, jobPayload, jobTierOf, proposeJob, runBulkChange, jobUndoLines, undoNote, whyNoUndo } from "./mcp-bulk";
 import { approvalView, bulkPairs } from "./mcp-approvals";
 import { needsErpApproval } from "./mcp-route-writes";
 import { ROUTE_TOOLS } from "./mcp-route-tools";
@@ -148,19 +148,28 @@ describe("what the card says about a step that does not go through", () => {
     expect(lines).toMatch(/NOT all-or-nothing/);
     expect(lines).toMatch(/STAY DONE/);
     expect(lines).toMatch(/nothing is quietly rolled back/);
-    expect(lines).toMatch(/OPENS a record or SENDS something can never be put back/);
+    expect(lines).toMatch(/the job STOPS there/);
+    expect(lines).toMatch(/not attempted/);
+    expect(lines).toMatch(/marked below with the reason/);
     expect(lines).not.toMatch(/each can be undone/);
   });
 
   it("marks the steps undoPlanFor could never put back, and leaves a field edit unmarked", () => {
     const opens = { method: "POST", path: "/api/assr", beforePath: "" };
-    const edit = { method: "PATCH", path: "/api/assr/41", beforePath: "/api/assr/41" };
     const blind = { method: "PATCH", path: "/api/x/1", beforePath: "" };
+    /* The mark must agree with undoPlanFor, which refuses a reviewed or several-part route outright: PATCH
+       /api/assr/:id replacesRows, so the "assign a technician" step of the owner's own complaint job can never
+       be put back and MUST carry the mark. An earlier copy of the rule marked only creates and left 40 of the
+       323 editable routes wrongly unmarked (owner 2026-12-24). */
+    const reviewed = { method: "PATCH", path: "/api/assr/41", beforePath: "/api/assr/41", body: { status: "OPEN" } };
+    const plainEdit = { method: "PUT", path: "/api/hr/punch-settings", beforePath: "/api/hr/punch-settings", body: { grace: 5 } };
     expect(cannotBeUndone(opens)).toBe(true);
-    expect(cannotBeUndone(edit)).toBe(false);
     expect(cannotBeUndone(blind)).toBe(true);
-    expect(undoNote(opens)).toMatch(/opens a record or sends something: this step can NEVER be put back/);
-    expect(undoNote(edit)).toBe("");
+    expect(cannotBeUndone(reviewed)).toBe(true);
+    expect(cannotBeUndone(plainEdit)).toBe(false);
+    expect(undoNote(opens)).toMatch(/opens a record or sends something out: this step can NEVER be put back/);
+    expect(undoNote(reviewed)).toMatch(/changes lines, or the ERP reviews it/);
+    expect(undoNote(plainEdit)).toBe("");
     expect(undoNote(blind)).toMatch(/NEVER be put back/);
   });
 
@@ -169,7 +178,29 @@ describe("what the card says about a step that does not go through", () => {
     await proposeJob(fakeDeps(created), { steps: [{ method: "POST", path: "/api/assr/NEW", body: { complaint_issue: "ZZTEST" } }, step("/api/x/1")] }, null, proposeOne);
     const summary = String(created.at(-1)!.payload.summary);
     expect(summary).toMatch(/Step 1: .*NEVER be put back through the AI/);
-    expect(summary.split("\n").find((l) => l.startsWith("Step 2:"))).not.toMatch(/NEVER be put back/);
+    expect(summary.split("\n").find((l) => l.startsWith("Step 2:"))).toMatch(/NEVER be put back/);
+  });
+
+  /* The one catalogue route whose only reason is `sends`: moving a Delivery Order to LOADED emails it to the
+     customer, and an email that has left can never be put back. The same route at a status that sends nothing
+     stays undoable, so the mark follows the BODY, not just the path (owner 2026-12-24). */
+  it("marks a step that sends something out, and only at a status that sends", () => {
+    const path = "/api/scm/delivery-orders-mfg/7/status";
+    const sends = { method: "PATCH", path, beforePath: path, body: { status: "LOADED" } };
+    const quiet = { method: "PATCH", path, beforePath: path, body: { status: "PACKED" } };
+    expect(whyNoUndo(sends)).toMatch(/sends something out to the customer or supplier/);
+    expect(cannotBeUndone(sends)).toBe(true);
+    expect(whyNoUndo(quiet)).toBe("");
+    expect(jobUndoLines([quiet, sends])).toEqual([expect.stringMatching(/^Step 2 can NEVER be put back.*sends something out/)]);
+  });
+
+  it("says why two of the same new record are refused without claiming a before value exists", async () => {
+    const created: Created[] = [];
+    const out = await proposeJob(fakeDeps(created), { steps: [{ method: "POST", path: "/api/assr/NEW", body: { complaint_issue: "A" } }, { method: "POST", path: "/api/assr/NEW", body: { complaint_issue: "B" } }] }, null, proposeOne);
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/this job already opens a .* record/);
+    expect(out.text).not.toMatch(/before value the earlier step has already changed/);
+    expect(created).toEqual([]);
   });
 
   it("the propose summary carries those same lines to the person", async () => {
@@ -219,10 +250,19 @@ describe("the job on the approval page", () => {
       [
         { payload: { method: "POST", path: "/api/assr", body: { complaint_issue: "ZZTEST" }, tier: "normal", module: "service-cases", fingerprint: null, beforePath: null }, summary: "Open the service case" },
         { payload: { method: "PATCH", path: "/api/assr/41", body: { remark: "ZZTEST" }, tier, module: "service-cases", fingerprint: { remark: JSON.stringify("old") }, beforePath: "/api/assr/41" }, summary: "Change the remark" },
+        { payload: { method: "PUT", path: "/api/hr/punch-settings", body: { grace: 5 }, tier: "normal", module: "hr", fingerprint: { grace: JSON.stringify(3) }, beforePath: "/api/hr/punch-settings" }, summary: "Change the grace minutes" },
       ],
       "Complaint from ZZTEST",
       "HOUZS",
     );
+
+  /* A settings-style route matches the catalogue with no :param at all. Dropping its name to give a create step
+     no id blanked the Record column of the Excel download for every existing bulk change on those routes, so the
+     name is dropped only for a step that OPENS the record (owner 2026-12-24). */
+  it("keeps the record name for a route that matches with no id of its own", () => {
+    const rowsOnly = { bulk: true, rows: [{ method: "PUT", path: "/api/hr/punch-settings", body: { grace: 5 }, fingerprint: { grace: "3" } }] };
+    expect(bulkPairs(rowsOnly).map((p) => p.field)).toEqual(["Row 1 punch-settings: grace"]);
+  });
 
   it("leaves a creating step without an id instead of showing the path as one", () => {
     const pairs = bulkPairs(stored("normal"));
@@ -234,7 +274,7 @@ describe("the job on the approval page", () => {
   it("numbers the before -> after pairs as steps, not rows", () => {
     const pairs = bulkPairs(stored("normal"));
     expect(pairs.length).toBeGreaterThan(0);
-    for (const p of pairs) expect(p.field).toMatch(/^Step [12][: ]/);
+    for (const p of pairs) expect(p.field).toMatch(/^Step [123][: ]/);
     expect(pairs.some((p) => p.field.startsWith("Row "))).toBe(false);
   });
 
@@ -246,10 +286,12 @@ describe("the job on the approval page", () => {
     );
     expect(v).not.toBeNull();
     expect(v!.bulk?.job).toBe(true);
-    expect(v!.bulk?.total).toBe(2);
+    expect(v!.bulk?.total).toBe(3);
     for (const l of JOB_PARTIAL_LINES) expect(v!.lines).toContain(l);
-    expect(v!.lines.join("\n")).toMatch(/Step 1 opens a record or sends something: it can NEVER be put back through the AI/);
-    expect(v!.lines.join("\n")).not.toMatch(/Step 2 /);
+    const marks = v!.lines.join("\n");
+    expect(marks).toMatch(/Step 1 can NEVER be put back through the AI: it opens a record or sends something out/);
+    expect(marks).toMatch(/Step 2 can NEVER be put back through the AI: it changes lines, or the ERP reviews it/);
+    expect(marks).not.toMatch(/Step 3 can NEVER/);
   });
 });
 
@@ -296,6 +338,39 @@ describe("running a job", () => {
     expect(out.text).not.toMatch(/all-or-nothing|job failed/i);
     expect(finished[0]).toMatch(/1 of 2 steps changed/);
   });
+
+  /* The whole premise is that a later step hangs off what an earlier one did, so running on after a failure
+     would act on a record that is not there: a reply sent about a service case that was never opened. A bulk
+     change's rows are independent and must keep going (owner 2026-12-24). */
+  it("stops a job at the step that did not go through, and does not touch the steps after it", async () => {
+    const run = memoryRun();
+    const row = { ...jobRow("normal") } as PendingAction;
+    const rows = (row.payload as Record<string, unknown>).rows as Record<string, unknown>[];
+    (row.payload as Record<string, unknown>).rows = [
+      { method: "PATCH", path: "/api/assr/41", body: {}, tier: "normal", rowSummary: "Move the delivery date" },
+      ...rows.filter((r) => String(r.path) !== "/api/assr/41"),
+      { method: "PATCH", path: "/api/assr/99", body: {}, tier: "normal", rowSummary: "Reply to the customer" },
+    ];
+    const out = await runBulkChange(fakeDeps([], [], run), row, "c", true, confirmOne);
+    expect(run.saved.get(1)).toMatchObject({ ok: false });
+    expect(run.saved.has(2)).toBe(false);
+    expect(run.saved.has(3)).toBe(false);
+    expect(out.text).toMatch(/Not attempted: steps 2, 3/);
+  });
+
+  it("keeps running a bulk change after a failed row, because its rows stand alone", async () => {
+    const run = memoryRun();
+    const bulk = { ...jobRow("normal") } as PendingAction;
+    const p = { ...(bulk.payload as Record<string, unknown>) };
+    delete p.job;
+    p.rows = [
+      { method: "PATCH", path: "/api/assr/41", body: {}, tier: "normal", rowSummary: "a" },
+      { method: "PATCH", path: "/api/assr/42", body: {}, tier: "normal", rowSummary: "b" },
+    ];
+    await runBulkChange(fakeDeps([], [], run), { ...bulk, payload: p } as PendingAction, "c", true, confirmOne);
+    expect(run.saved.get(1)).toMatchObject({ ok: false });
+    expect(run.saved.get(2)).toMatchObject({ ok: true });
+  });
 });
 
 describe("the tool's description agrees with the handler", () => {
@@ -311,11 +386,13 @@ describe("the tool's description agrees with the handler", () => {
   it("tells the AI the steps are not all-or-nothing, which is what runBulkChange does", () => {
     expect(tool().description).toMatch(/NOT ALL-OR-NOTHING/);
     expect(tool().description).toMatch(/steps before it stay done/);
+    expect(tool().description).toMatch(/the job STOPS there, and the steps after it are not attempted/);
     expect(tool().description).not.toMatch(/rolled back together|all or nothing will|undone together/i);
   });
 
   it("warns the model that a step which opens or sends can never be put back, which is what undoPlanFor does", () => {
-    expect(tool().description).toMatch(/OPENS a record or SENDS something can NEVER be put back/);
+    expect(tool().description).toMatch(/OPENS a record, SENDS something out, changes lines or is reviewed by the ERP can NEVER be put back/);
+    expect(tool().description).toMatch(/the card marks each of those with its reason/);
     expect(tool().description).not.toMatch(/each can be undone on its own/);
     expect(cannotBeUndone({ method: "POST", path: "/api/assr", beforePath: "" })).toBe(true);
   });

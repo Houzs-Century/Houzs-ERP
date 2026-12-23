@@ -345,7 +345,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
           )}
           {it.bulk?.job && (
             <Badge tone="accent" variant="outline" size="xs" caseless>
-              One piece of work, {it.bulk.total} steps
+              One piece of work, {it.bulk.total} step{it.bulk.total === 1 ? "" : "s"}
             </Badge>
           )}
           {it.module && (

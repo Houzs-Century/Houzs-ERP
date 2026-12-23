@@ -92,7 +92,11 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
   const part = job ? "step" : "row";
   const stored = bulkRowsOf(old);
   const left = bulkProgress(stored.length, saved);
-  const want = [...left.failed, ...left.uncertain, ...left.notRun].sort((a, b) => a - b);
+  /* An uncertain step may already have gone through. A bulk row is a field edit guarded by its fingerprint, so
+     sending it again is safe; a job's step that OPENS a record has no such guard, and sending it again would
+     open the record a second time. Those are left out and named instead (owner 2026-12-24). */
+  const opensAgain = job ? left.uncertain.filter((n) => !s(stored[n - 1].beforePath)) : [];
+  const want = [...left.failed, ...left.uncertain.filter((n) => !opensAgain.includes(n)), ...left.notRun].sort((a, b) => a - b);
   const list = want.map((n) => ({ method: stored[n - 1].method, path: stored[n - 1].path, body: stored[n - 1].body ?? {}, company: stored[n - 1].company }));
   const { rows, refused } = await prepareRows(deps, list, s(old.company) || null, proposeOne, true, part);
   const keep: typeof rows = [];
@@ -112,8 +116,9 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
     held ? `${count(held, part)} already hold${held === 1 ? "s" : ""} the new values.` : "",
     moved ? `${count(moved, part)} left out: the lists in them changed in the ERP since.` : "",
     refused.length ? `${count(refused.length, part)} left out, for example: ${why}` : "",
+    opensAgain.length ? `Step${opensAgain.length === 1 ? "" : "s"} ${opensAgain.join(", ")} left out: the first try may already have opened that record, and sending it again could open a second one. Look at it in the ERP, and ask the AI for it again only if it is not there.` : "",
   ].filter(Boolean).join(" ");
-  if (!keep.length) return held && !moved && !refused.length ? { nothing: `Checked again: ${note} Nothing is left to do.` } : refuse(`Cannot send it again. ${note}`);
+  if (!keep.length) return held && !moved && !refused.length && !opensAgain.length ? { nothing: `Checked again: ${note} Nothing is left to do.` } : refuse(`Cannot send it again. ${note}`);
   const name = s(old.title).replace(/ \(sent again\)$/, "") || "records";
   return job
     ? { payload: jobPayload(keep, `${name} (sent again)`, s(old.company) || null), summary: `${JOB_TOOL} ${keep.length} steps, sent again`, note }
@@ -172,14 +177,15 @@ export async function retryChange(db: Db, deps: RouteWriteDeps, id: string, prop
   }
   await close();
   const rows = bulkRowsOf(made.payload).length;
+  const part = isJobPayload(made.payload) ? "step" : "row";
   await deps.audit({
     action: "ai_connector.retry_prepared",
     entityType: s(made.payload.module) || "ai_connector",
     entityId: s(made.payload.path).slice(0, 200) || id,
     summary: `An AI change was sent again to the approval list: ${s(made.payload.summary).split("\n")[0]}`.slice(0, 500),
-    meta: { via: AI_CONNECTOR_VIA, retryOf: id, confirmationId: freshId, ...(rows ? { rows } : {}) },
+    meta: { via: AI_CONNECTOR_VIA, retryOf: id, confirmationId: freshId, ...(rows ? { [part === "step" ? "steps" : "rows"]: rows } : {}) },
     actorId: deps.user.id,
     actorEmail: deps.user.email,
   });
-  return { ok: true, status: 202, approvalId: freshId, text: `${rows ? `${count(rows)} ${rows === 1 ? "is" : "are"} ready again.` : "It is ready again."} Look under Waiting and press Approve.${made.note ? ` ${made.note}` : ""}` };
+  return { ok: true, status: 202, approvalId: freshId, text: `${rows ? `${count(rows, part)} ${rows === 1 ? "is" : "are"} ready again.` : "It is ready again."} Look under Waiting and press Approve.${made.note ? ` ${made.note}` : ""}` };
 }

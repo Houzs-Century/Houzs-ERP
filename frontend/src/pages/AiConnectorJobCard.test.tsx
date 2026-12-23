@@ -4,10 +4,12 @@ import { ApprovalBody, partWord, rowProblems, summaryLine, type ApprovalItem } f
 
 afterEach(cleanup);
 
-const JOB_LINES = [
-  "These steps are NOT all-or-nothing. They run one after another, each as its own change under your name.",
-  "If one step does not go through, the steps before it STAY DONE: each is logged on its own and each can be undone on its own for 7 days. The step that failed tells you the ERP's own reason, and nothing is quietly rolled back.",
-];
+/*
+ * Fixture text, NOT a copy of the card's wording: what the page must prove is that it renders whatever lines the
+ * server sends, unmangled. The words themselves are the backend's, and `JOB_PARTIAL_LINES` is held true against
+ * the handler in backend/src/services/mcp-job.test.ts; a copy here would only rot (owner 2026-12-24).
+ */
+const JOB_LINES = ["ZZTEST line one, sent by the server.", "ZZTEST line two, with a (bracket) and a 7-day mention."];
 
 const item = (over: Partial<ApprovalItem> = {}): ApprovalItem =>
   ({
@@ -53,9 +55,6 @@ describe("a job card on the approval page", () => {
     expect(screen.getByText("One piece of work, 3 steps")).toBeTruthy();
     const notes = [...container.querySelectorAll("pre")].map((n) => n.textContent).join("\n");
     for (const l of JOB_LINES) expect(notes).toContain(l);
-    expect(notes).toMatch(/NOT all-or-nothing/);
-    expect(notes).toMatch(/STAY DONE/);
-    expect(notes).not.toMatch(/undone together|rolled back together/i);
   });
 
   it("a plain bulk change shows no such badge", () => {

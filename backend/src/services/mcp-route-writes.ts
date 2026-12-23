@@ -10,7 +10,7 @@ import { hasScmUmbrella } from "./scmUmbrella";
 import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
-import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, openedRemoval, routeClosed, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
+import { ambiguousTier, beforePathFor, DELETE_REASON, isDeleteAction, matchRoute, openedRemoval, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
 import { removalCard } from "./mcp-route-removal";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
@@ -31,6 +31,8 @@ export const WRITE_MODULES: readonly string[] = [...new Set(WRITE_CATALOG.filter
 
 /** The pending-action kind of a catalogued route write. */
 export const ROUTE_ACTION_KIND = "route";
+
+export { sendsFor };
 
 export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string; more?: boolean };
 
@@ -187,10 +189,6 @@ export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   return { tier: "normal", reason: route.reason };
 }
 
-/** The sends a route makes to a party on file for this body (owner 2026-12-15: allowed at high, to the record's own party only). */
-export function sendsFor(route: CatalogRoute, body: unknown): RouteSend[] {
-  return (route.sends ?? []).filter((x) => !x.when || x.when.in.includes(String(obj(body)[x.when.key] ?? "").trim().toUpperCase()));
-}
 
 export type Recipient = { channel: string; what: string; name: string; address: string };
 

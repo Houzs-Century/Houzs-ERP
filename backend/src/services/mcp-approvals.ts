@@ -214,8 +214,11 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
   const Part = partOf(payload) === "step" ? "Step" : "Row";
   return rows.flatMap((r, i) => {
     const hit = matchRoute(s(r.method), s(r.path));
-    const idOrNoneWhenTheStepOpensTheRecord = hit ? (Object.values(hit.params).at(-1) ?? "") : (s(r.path).split("/").filter(Boolean).at(-1) ?? "");
-    const id = idOrNoneWhenTheStepOpensTheRecord;
+    /* A step that OPENS a record has no id to show yet, and the collection's own name ("assr") is not one, so it
+       shows none. Every other row keeps the name it had, the settings-style routes that match with no :param at
+       all included: dropping that blanked the Record column of the Excel download (owner 2026-12-24). */
+    const opensTheRecord = hit ? creates(hit.route, s(r.beforePath) || null) : false;
+    const id = opensTheRecord ? "" : (Object.values(hit?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "");
     return approvalPairs(r).map((p) => ({ ...p, field: `${Part} ${i + 1}${id ? ` ${id}` : ""}: ${p.field}` }));
   });
 }

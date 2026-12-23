@@ -25,7 +25,7 @@ export async function downloadBulkExcel(it: ApprovalItem): Promise<void> {
   const ws = XLSX.utils.aoa_to_sheet(bulkSheetRows(it));
   ws["!cols"] = [{ wch: 6 }, { wch: 24 }, { wch: 28 }, { wch: 32 }, { wch: 32 }, { wch: 40 }];
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "AI bulk change");
-  const name = it.title.replace(/[^\w -]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "AI bulk change";
+  XLSX.utils.book_append_sheet(wb, ws, it.bulk?.job ? "AI job" : "AI bulk change");
+  const name = it.title.replace(/[^\w -]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || (it.bulk?.job ? "AI job" : "AI bulk change");
   XLSX.writeFileXLSX(wb, `${name}.xlsx`);
 }

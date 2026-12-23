@@ -2,7 +2,7 @@ import type { PendingAction } from "./mcp-store";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
-import { isDeleteAction } from "./mcp-route-catalog";
+import { isDeleteAction, matchRoute, routeBlocksUndo, sendsFor } from "./mcp-route-catalog";
 
 export { BULK_MAX } from "./mcp-bulk-store";
 
@@ -89,7 +89,9 @@ export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[]
             at: i + k,
             out: refuse(
               kind === "step"
-                ? `Step ${i + k + 1}: ${str(r.payload.path)} is already changed by an earlier step of this job. One step per record: a later step would show a before value the earlier step has already changed. Put all its fields in one step.`
+                ? (str(r.payload.beforePath)
+                    ? `Step ${i + k + 1}: ${str(r.payload.path)} is already changed by an earlier step of this job. One step per record: a later step would show a before value the earlier step has already changed. Put all its fields in one step.`
+                    : `Step ${i + k + 1}: this job already opens a ${str(r.payload.path)} record. One card opens one of each: to open two, ask for them as two cards.`)
                 : `Row ${i + k + 1}: ${str(r.payload.path)} is already in this bulk change. One row per record: put all its fields in one row.`,
               400,
               "duplicate record",
@@ -142,34 +144,48 @@ export function bulkPayload(rows: readonly Prepared[], given: string, company: s
  * step, because any high-risk step makes the whole card high-risk (owner 2026-12-24).
  */
 export function jobTierOf(tiers: readonly string[]): { tier: "high"; reason: string } {
-  return { tier: "high", reason: tiers.some((t) => t === "high") ? "one of its steps is high-risk, so the whole card is" : `${tiers.length} records changed by one card` };
+  return { tier: "high", reason: tiers.some((t) => t === "high") ? "one of its steps is high-risk, so the whole card is" : `${tiers.length} record${tiers.length === 1 ? "" : "s"} changed by one card` };
 }
 
 /** What a job card says about what happens if a step does not go through. Never all-or-nothing: it is not one transaction. */
 export const JOB_PARTIAL_LINES: readonly string[] = [
   "These steps are NOT all-or-nothing. They run one after another, each as its own change under your name.",
-  "If one step does not go through, the steps before it STAY DONE: each is logged on its own, and nothing is quietly rolled back. The step that did not go through tells you the ERP's own reason.",
-  "Putting a step back is not the same for every step: a step that only changes fields on a record you can read can usually be undone from the Undo list for 7 days, but a step that OPENS a record or SENDS something can never be put back through the AI. Those are marked below.",
+  "If one step does not go through, the job STOPS there. The steps before it STAY DONE: each is logged on its own, and nothing is quietly rolled back. The steps after it are not attempted, so you can look at what happened and decide yourself whether to send the rest again.",
+  "The step that did not go through tells you the ERP's own reason.",
+  "Putting a step back is not the same for every step. A step that only changes fields on a record you can read can usually be undone from the Undo list for 7 days. Every step that can NEVER be put back through the AI is marked below with the reason; to reverse one of those you have to do it in the ERP yourself.",
 ];
 
-/** A step that can NEVER be put back through the AI: `undoPlanFor` offers an undo only for a PUT / PATCH of a record that can be read again. */
-export const cannotBeUndone = (p: Obj): boolean => {
-  const m = str(p.method).toUpperCase();
-  return (m !== "PUT" && m !== "PATCH") || !str(p.beforePath);
-};
+/**
+ * Why this step can NEVER be put back through the AI, or "" when it is an ordinary field edit that the Undo list
+ * can usually reverse. It asks `routeBlocksUndo`, the same predicate `undoPlanFor` refuses on, so the card cannot
+ * promise an undo the Undo list will not offer (the earlier copy of the rule left 40 of 323 editable routes unmarked).
+ */
+export function whyNoUndo(p: Obj): string {
+  const method = str(p.method).toUpperCase();
+  const hit = matchRoute(method, str(p.path));
+  if (method !== "PUT" && method !== "PATCH") return "it opens a record or sends something out";
+  if (!str(p.beforePath) || !hit) return "the record cannot be read back afterwards";
+  if (sendsFor(hit.route, p.body).length) return "it sends something out to the customer or supplier";
+  if (routeBlocksUndo(hit.route, p.body)) return "it changes lines, or the ERP reviews it, so only the ERP can put it back";
+  return "";
+}
 
-/** The card's own line per step that can never be put back, so "Those are marked below" is true on the page too. */
+/** A step that can NEVER be put back through the AI. */
+export const cannotBeUndone = (p: Obj): boolean => whyNoUndo(p) !== "";
+
+/** The card's own line per step that can never be put back, so "marked below" is true on the page too. */
 export function jobUndoLines(rows: readonly Obj[]): string[] {
-  return rows.flatMap((p, i) =>
-    cannotBeUndone(p)
-      ? [`Step ${i + 1} ${str(p.method).toUpperCase() === "POST" && !str(p.beforePath) ? "opens a record or sends something" : "cannot be read back after it runs"}: it can NEVER be put back through the AI. To undo it you would have to change it in the ERP yourself.`]
-      : [],
-  );
+  return rows.flatMap((p, i) => {
+    const why = whyNoUndo(p);
+    return why ? [`Step ${i + 1} can NEVER be put back through the AI: ${why}. To reverse it you would have to do it in the ERP yourself.`] : [];
+  });
 }
 
 /** What a step's line says about putting it back, or "" when it is an ordinary field edit. */
-export const undoNote = (p: Obj): string =>
-  cannotBeUndone(p) ? (str(p.method).toUpperCase() === "POST" && !str(p.beforePath) ? "  (opens a record or sends something: this step can NEVER be put back through the AI)" : "  (this step can NEVER be put back through the AI)") : "";
+export const undoNote = (p: Obj): string => {
+  const why = whyNoUndo(p);
+  return why ? `  (${why}: this step can NEVER be put back through the AI)` : "";
+};
 
 /** The stored job card for prepared steps: one row, every step with its own checks and before values. */
 export function jobPayload(rows: readonly Prepared[], given: string, company: string | null): Obj {
@@ -177,7 +193,7 @@ export function jobPayload(rows: readonly Prepared[], given: string, company: st
   const name = given.trim().slice(0, 120);
   const call = jobTierOf(rows.map((r) => str(r.payload.tier)));
   const summary = [
-    `One piece of work in ${rows.length} steps: ${name || `${rows.length} steps`}.`,
+    `One piece of work in ${rows.length} step${rows.length === 1 ? "" : "s"}: ${name || `${rows.length} step${rows.length === 1 ? "" : "s"}`}.`,
     `Company: ${company ?? "your current company"}`,
     `Module: ${modules.join(", ")}; risk: ${call.tier} (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP`,
     ...JOB_PARTIAL_LINES,
@@ -346,6 +362,11 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     }
     await run.save(row.id, { row: i + 1, record: recordOf(payload), ok: !o.isError, status: o.status, text: firstLine(o.text).slice(0, 300), state: "ran", at: "" });
     ranHere += 1;
+    /* A job's steps are one piece of work in order, so a step that did not go through stops it: a later step
+       usually hangs off the record an earlier step was meant to change, and running on would act on a record
+       that is not there. The card says so, and whether to send the rest again is the person's call
+       (owner 2026-12-24). A bulk change's rows are independent, so it keeps going. */
+    if (job && o.isError) break;
   }
   const rows = await run.rows(row.id);
   const busy = rows.some((r) => r.state === "uncertain" && deps.now() - Date.parse(r.at) < BULK_STALL_MS);
