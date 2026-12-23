@@ -4,7 +4,7 @@ A salesperson's request for new products or repacks: a HEADER (new product or re
 
 ## Statuses and flow
 
-`REQUESTED -> APPROVED -> PCO_ISSUED | PO_ISSUED -> CLOSED`, plus `REJECTED` (goes back to `REQUESTED` when the requester fixes and resends it) and `WITHDRAWN`. `WITHDRAWN` and `CLOSED` are terminal. Approval is for the whole request, never per line. A request carries one order, of either kind. The pure state machine is `backend/src/scm/shared/product-request.ts`.
+`REQUESTED -> APPROVED -> PCO_ISSUED | PO_ISSUED -> CLOSED`, plus `REJECTED` (goes back to `REQUESTED` when the requester fixes and resends it) and `WITHDRAWN`. `WITHDRAWN` and `CLOSED` are terminal. Cancelling the PC Order or the PO raised from a request sends the request back to `APPROVED` with its `pco_id` / `po_id` cleared (`lib/product-request-link.ts`). Approval is for the whole request, never per line. A request carries one order, of either kind. The pure state machine is `backend/src/scm/shared/product-request.ts`.
 
 | Method | Path | Who | Effect |
 |---|---|---|---|
@@ -24,6 +24,21 @@ A salesperson's request for new products or repacks: a HEADER (new product or re
 The PC Order is raised on PC Order New (`?fromProductRequest=<id>`), which seeds the header's Purchase Location + Expected Delivery + supplier, and ONE ORDER LINE PER REQUEST LINE (SKU, qty, fabric / seat / leg as the variant bag, the agreed price with `priceTouched`); the request's remarks and the line remarks ride the order notes. `POST /purchase-consignment-orders` takes `productRequestId`: it refuses a request not `APPROVED` (`request_not_approved`), already issued (`request_already_issued`) or with any line without a SKU (`model_not_created`); once the order stands the request reads `PCO_ISSUED` with `pco_id`, and the order carries `source_product_request_id` (`lib/product-request-link.ts`).
 
 The Purchase Order is raised on PO New (`?fromProductRequest=<id>`) with the same seed, except each line remark goes on the PO line's own notes. The PO route is untouched: the PO is created first, then `POST /:id/link-po` claims the request. A refusal there leaves the PO standing, unlinked, and PO New says so. The PO carries no back-link column; the request's `po_id` is the only link.
+
+## Amendments (ticket 2990-0080)
+
+An `APPROVED`, `PCO_ISSUED` or `PO_ISSUED` request is changed by an amendment in `scm.product_request_amendments`, numbered `<request_no>/A<n>`: `REQUESTED -> APPROVED | REJECTED | WITHDRAWN`, one `REQUESTED` per request (`uq_pdr_amendment_open`). `old_lines` is the lines when it was raised, `new_lines` the whole new set (kept lines keep their id; an added line names an existing SKU). The modal changes qty and remark, removes a line or adds a SKU; price is not asked (owner 2026-10-15).
+
+| Method | Path | Who | Effect |
+|---|---|---|---|
+| GET | `/product-requests/amendments?requestId=` | anyone who may open the request | its amendments, newest first |
+| POST | `/product-requests/amendments` | the requester (own request) or the Purchaser | raise; refuses a status not amendable, nothing changed, an open one |
+| PATCH | `/product-requests/amendments/:id/approve` | `scm.product_request.approve` | replaces the request lines and moves the order (below) |
+| PATCH | `/:id/reject`, `/:id/withdraw` | Purchaser (note required) / the raiser or the Purchaser | the request is untouched |
+
+- On approve the order follows: `APPROVED` changes only the request lines; `PCO_ISSUED` edits the PC Order items in place (adds, then updates, then removes; totals recomputed; a `PC_ORDER` audit row), refused while the PC Order has a live Consignment Receive (`pco_has_downstream`); `PO_ISSUED` raises a PO amendment (`createPoAmendment`, reason `From <amendment_no>`) for the PO desk, so the approver also needs `scm.po_amendment.create`. A refusal before the PC Order or PO is written puts the amendment back to `REQUESTED` and changes nothing. A write that fails part-way runs the undo steps of the PC Order writes made so far, then refuses. A failed request-line replace after the order cascade does not roll back: the amendment stays `APPROVED` and the API answers 500 with the reason (see the PR Tradeoffs).
+- A request line matches the order line with the same SKU and quantity; failing that, the one unclaimed order line of that SKU; failing that, every unclaimed compartment line `<SKU>-<compartment>` (e.g. `5576` with `5576-L(RHF)` and `5576-2A(LHF)`) (`matchOrderItems` in `shared/product-request-amendment.ts`). A removed compartment line removes all its order lines. A changed compartment line is refused (`order_line_unmatched`): its qty or price is not split across the compartments. A changed or removed line with no match is refused (`order_line_unmatched`): amend the order directly.
+- If the PO desk later rejects the PO amendment, the request and the PO differ until someone raises another.
 
 ## Permissions
 
@@ -60,4 +75,5 @@ The Purchase Order is raised on PO New (`?fromProductRequest=<id>`) with the sam
 - `backend/src/db/migrations-pg/20261006T0741_scm_product_requests.sql` (header + `purchase_consignment_orders.source_product_request_id`), `20261015T0540_scm_product_request_lines.sql` (`scm.product_request_lines`, header columns dropped), `20261015T0930_scm_product_request_files.sql` (`scm.product_request_files`), `20261026T1000_scm_product_requests_po_link.sql` (`po_id`, `PO_ISSUED`).
 - `frontend/src/vendor/scm/lib/product-request-queries.ts` — hooks, status words, line helpers, `pcoNewFromRequestPath`, `poNewFromRequestPath`, `useLinkProductRequestPo`.
 - `frontend/src/pages/scm-v2/ProductRequests.tsx` (desktop), `frontend/src/mobile/MobileProductRequests.tsx` (phone), `PurchaseConsignmentOrderNew.tsx` and `PurchaseOrderNew.tsx` (`?fromProductRequest=` seed).
-- Tests: `backend/tests/productRequests.test.ts`, `backend/src/scm/shared/product-request.test.ts`, `frontend/src/pages/scm-v2/ProductRequests.test.tsx`.
+- Amendments: `backend/src/scm/routes/product-request-amendments.ts`, `backend/src/scm/shared/product-request-amendment.ts`, `20261217T1600_scm_product_request_amendments.sql`, `frontend/src/pages/scm-v2/ProductRequestAmendModal.tsx`.
+- Tests: `backend/tests/productRequests.test.ts`, `backend/tests/productRequestAmendments.test.ts`, `backend/src/scm/shared/product-request.test.ts`, `frontend/src/pages/scm-v2/ProductRequests.test.tsx`.

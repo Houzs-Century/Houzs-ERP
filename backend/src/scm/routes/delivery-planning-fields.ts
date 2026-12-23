@@ -30,6 +30,7 @@ export const HC_MESSAGE_STATUS_VALUES = [
 ] as const;
 
 export const fieldsSchema = z.object({
+  balanceOnly: z.boolean().optional(),
   possessionDate: z.string().nullable().optional(),
   houseType: z.string().nullable().optional(),
   replacementDisposal: z.string().nullable().optional(),
@@ -98,6 +99,7 @@ export const DO_FIELD_COLS: Record<string, string> = {
 };
 
 export type DeliveryOrderExecRow = {
+  amended_delivery_date?: string | null; amendedDeliveryDate?: string | null;
   id: string; do_number: string | null; so_doc_no: string | null; status: string | null;
   driver_id: string | null; driverId?: string | null;
   driver_name?: string | null; driverName?: string | null; vehicle?: string | null;

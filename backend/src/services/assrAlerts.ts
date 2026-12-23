@@ -44,7 +44,7 @@ export async function runAssrAlerts(
             u.name        AS assignee_name
        FROM assr_stage_history h
        JOIN assr_cases c ON c.id = h.assr_id
-       LEFT JOIN users u ON u.id = c.assigned_to
+       LEFT JOIN users u ON u.id = c.assigned_to AND u.status = 'active' AND COALESCE(u.assr_email_muted, 0) = 0
       WHERE h.exited_at IS NULL
         AND c.archived_at IS NULL
         AND h.target_days > 0`
@@ -122,7 +122,7 @@ export async function runAssrAlerts(
       });
       const recipients = new Set<string>();
       if (r.assignee_email) recipients.add(r.assignee_email);
-      if (ev === "approaching_breach" || ev === "breach") {
+      else if (ev === "approaching_breach" || ev === "breach") {
         for (const m of managerEmails) recipients.add(m);
       }
       for (const to of recipients) {
@@ -135,10 +135,7 @@ export async function runAssrAlerts(
           refId: r.assr_id,
         });
       }
-      // Audit row — record only the actual SLA breach. The half-time and
-      // approaching-breach reminders still email the owner/managers, but
-      // they are timer noise on the timeline, so they are NOT recorded
-      // (owner 2026-07-21).
+      // Audit row — record only the actual SLA breach (owner 2026-07-21).
       if (ev === "breach") {
         await env.DB.prepare(
           `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id, category)
@@ -172,29 +169,7 @@ export async function runAssrAlerts(
 export async function runAssrDailyDigest(
   env: Env
 ): Promise<{ recipients: number; cases: number }> {
-  const overdue = await env.DB.prepare(
-    `SELECT c.id, c.assr_no, c.customer_name, c.stage, c.complaint_issue,
-            h.entered_at, h.target_days,
-            CAST((julianday('now') - julianday(h.entered_at)) AS REAL) AS elapsed_days
-       FROM assr_stage_history h
-       JOIN assr_cases c ON c.id = h.assr_id
-      WHERE h.exited_at IS NULL
-        AND c.archived_at IS NULL
-        AND h.target_days > 0
-        AND (julianday('now') - julianday(h.entered_at)) / h.target_days >= 0.8
-      ORDER BY (julianday('now') - julianday(h.entered_at)) / h.target_days DESC`
-  ).all<{
-    id: number;
-    assr_no: string;
-    customer_name: string | null;
-    stage: string;
-    complaint_issue: string | null;
-    entered_at: string;
-    target_days: number;
-    elapsed_days: number;
-  }>();
-
-  const cases = overdue.results ?? [];
+  const cases = await loadAssrAtRiskCases(env);
   if (cases.length === 0) return { recipients: 0, cases: 0 };
 
   const managers = await env.DB.prepare(
@@ -225,6 +200,45 @@ export async function runAssrDailyDigest(
     });
   }
   return { recipients: managerEmails.length, cases: cases.length };
+}
+
+/** Every open case at 80%+ of its stage target, breached ones included. Managers
+ *  get these in the daily digest. */
+export async function loadAssrAtRiskCases(env: Env): Promise<
+  {
+    id: number;
+    assr_no: string;
+    customer_name: string | null;
+    stage: string;
+    complaint_issue: string | null;
+    entered_at: string;
+    target_days: number;
+    elapsed_days: number;
+  }[]
+> {
+  const overdue = await env.DB.prepare(
+    `SELECT c.id, c.assr_no, c.customer_name, c.stage, c.complaint_issue,
+            h.entered_at, h.target_days,
+            CAST((julianday('now') - julianday(h.entered_at)) AS REAL) AS elapsed_days
+       FROM assr_stage_history h
+       JOIN assr_cases c ON c.id = h.assr_id
+      WHERE h.exited_at IS NULL
+        AND c.archived_at IS NULL
+        AND h.target_days > 0
+        AND (julianday('now') - julianday(h.entered_at)) / h.target_days >= 0.8
+      ORDER BY (julianday('now') - julianday(h.entered_at)) / h.target_days DESC`
+  ).all<{
+    id: number;
+    assr_no: string;
+    customer_name: string | null;
+    stage: string;
+    complaint_issue: string | null;
+    entered_at: string;
+    target_days: number;
+    elapsed_days: number;
+  }>();
+
+  return overdue.results ?? [];
 }
 
 

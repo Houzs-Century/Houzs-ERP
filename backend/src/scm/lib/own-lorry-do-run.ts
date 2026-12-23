@@ -23,6 +23,7 @@ const ymdOf = (v: string | null): string | null => (/^\d{4}-\d{2}-\d{2}/.test(St
  *  lorry with no trip sits on the lorry's card on the SO's due date (amended, else
  *  the customer's; lorry-day-runs.ts, isAssignedNoTripRow), shown with its newest
  *  live DO. An older DO of the SO (a partial delivery Last Mile no longer shows)
+ *  with its own board date (owner 2026-12-22) ran on that date; else it
  *  ran the day it was delivered (Malaysia date), else its DO date. Pure. */
 export function doRunDate(d: Pick<OwnLorryDoFacts, 'so_due_date' | 'is_latest_live' | 'delivered_day' | 'do_date'>): string | null {
   const due = ymdOf(d.so_due_date);

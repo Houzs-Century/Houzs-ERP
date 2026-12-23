@@ -1,5 +1,7 @@
 
 import { chainText, displayChains, type SourceChain } from "../../lib/sourceChain";
+import { DoHeaderNote, DoLineRemarks } from "../../components/DoRemarks";
+import type { DoLineFacts } from "../../../../shared/src/lib/do-line-facts";
 import { SourceChainChips } from "../../components/SourceChainChips";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { serverConditionCols } from "../../components/dataTableConditionFilters";
@@ -361,7 +363,7 @@ function DetailDrawer({
     unit_price_sen?: number;
     amount_sen?: number;
     total_sen?: number;
-  }> =
+  } & DoLineFacts> =
     ((detailQ.data as { items?: unknown[] } | undefined)?.items as Array<{
       item_code?: string;
       product_name?: string;
@@ -373,7 +375,8 @@ function DetailDrawer({
       unit_price_sen?: number;
       amount_sen?: number;
       total_sen?: number;
-    }>) ?? [];
+    } & DoLineFacts>) ?? [];
+  const detailHeader = (detailQ.data as { deliveryOrder?: { note?: string | null; notes?: string | null } } | undefined)?.deliveryOrder;
 
   const open = !!row;
   const st = row ? statusFor(row.status) : null;
@@ -445,6 +448,7 @@ function DetailDrawer({
                 <MetaItem k="Location" v={row.sales_location || "—"} />
                 <MetaItem k="Salesperson" v={salespersonName} />
               </dl>
+              <DoHeaderNote header={detailHeader} />
 
               <SectionHeading>Customer &amp; delivery</SectionHeading>
               <div className="overflow-hidden rounded-lg border border-border bg-surface">
@@ -522,6 +526,7 @@ function DetailDrawer({
                             {secondary}
                           </div>
                         )}
+                        <DoLineRemarks line={l} />
                       </div>
                       <span className="text-right font-money text-[12.5px] text-ink-secondary">
                         {l.qty ?? 0}

@@ -18,11 +18,11 @@ export const CREW_SEAT_LABEL: Record<CrewSeat, string> = {
   driver_1: 'Driver', driver_2: 'Driver 2', helper_1: 'Helper 1', helper_2: 'Helper 2', lorry: 'Lorry',
 };
 
-type RowKey = Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind'>;
+type RowKey = Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind' | 'row_do_id'>;
 
-/** The server's name for a board row (type, id, jobKind, seq), or null for a row that has no crew (a project). */
+/** The server's name for a board row (type, id, doId, jobKind, seq), or null for a row that has no crew (a project). */
 export function crewRowRef(row: RowKey): Record<string, string> | null {
-  if (row.row_type === 'so') return row.so_doc_no ? { type: 'so', id: row.so_doc_no } : null;
+  if (row.row_type === 'so') return row.so_doc_no ? { type: 'so', id: row.so_doc_no, ...(row.row_do_id ? { doId: row.row_do_id } : {}) } : null;
   if (row.row_type === 'dp') { const id = row.so_doc_no.replace(/^DP:/, ''); return id ? { type: 'dp', id } : null; }
   if (row.row_type === 'assr' && row.assr_id != null && row.job_kind) {
     return { type: 'assr', id: String(row.assr_id), jobKind: row.job_kind, seq: String(assrSeqOf(row.so_doc_no)) };
@@ -76,7 +76,7 @@ export function useCrewHistory(row: PlanningOrder | null) {
  *  ask when its driver has already set off today. True = go ahead. A failed check
  *  never blocks the change (the database still refuses a settled month). */
 export async function confirmCrewChangeOnRoad(
-  row: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind' | 'ref' | 'trip_id' | 'trip_no'>,
+  row: Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind' | 'row_do_id' | 'ref' | 'trip_id' | 'trip_no'>,
   ask: (o: { title: string; body: string; confirmLabel: string; danger: boolean }) => Promise<boolean>,
   tell: (o: { title: string; body: string; tone: 'error' }) => unknown,
 ): Promise<boolean> {

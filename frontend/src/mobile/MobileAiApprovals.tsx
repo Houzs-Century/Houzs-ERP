@@ -1,14 +1,38 @@
 import { useState } from "react";
-import { ShieldAlert } from "lucide-react";
-import { APPROVAL_FILTERS, bulkText, leftText, useAiApprovals, useDelegatedApprovals, whenText, type ApprovalFilter, type ApprovalItem } from "../pages/AiConnectorApprovals";
+import { ChevronDown, ChevronRight, ShieldAlert } from "lucide-react";
+import {
+  APPROVAL_FILTERS,
+  bulkText,
+  leftText,
+  ModuleFilter,
+  OPEN_UP_TO,
+  PAIRS_SHOWN,
+  rowProblems,
+  summaryLine,
+  useAiApprovals,
+  useApprovalView,
+  useDelegatedApprovals,
+  whenText,
+  type ApprovalFilter,
+  type ApprovalItem,
+  type ApprovalListView,
+} from "../pages/AiConnectorApprovals";
+import { downloadBulkExcel } from "../pages/aiApprovalExcel";
+import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
+import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
   waiting: { text: "Waiting", cls: "b-amber" },
+  running: { text: "Running", cls: "b-brand" },
+  stopped: { text: "Stopped part way", cls: "b-red" },
   done: { text: "Done", cls: "b-green" },
   failed: { text: "ERP refused", cls: "b-red" },
   rejected: { text: "Rejected", cls: "b-grey" },
   expired: { text: "Expired", cls: "b-grey" },
 };
+
+const SMALL = { fontSize: 11.5, color: "var(--mut)" } as const;
+const HALF = { height: 40, fontSize: 13 } as const;
 
 const EMPTY: Record<ApprovalFilter, string> = {
   waiting: "Nothing is waiting for your Approve.",
@@ -17,50 +41,183 @@ const EMPTY: Record<ApprovalFilter, string> = {
   expired: "Nothing expired in the last 30 days.",
 };
 
-function Card({ it, busy, onDecide, now }: { it: ApprovalItem; busy: boolean; onDecide: (d: "approve" | "reject") => void; now: number }) {
+function Details({ it }: { it: ApprovalItem }) {
+  const [all, setAll] = useState(false);
+  const pairs = all ? it.pairs : it.pairs.slice(0, PAIRS_SHOWN);
+  const problems = rowProblems(it);
+  const notes = noteLines(it.lines, it.company);
+  return (
+    <>
+      {pairs.map((p, i) => (
+        <div key={i} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
+          <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{fieldText(p.field)}</div>
+          <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {valueText(p.field, p.before)}</div>
+          <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {valueText(p.field, p.after)}</div>
+        </div>
+      ))}
+      {pairs.length < it.pairs.length && (
+        <button type="button" className="btn-ghost" style={{ ...HALF, marginTop: 8 }} onClick={() => setAll(true)}>
+          Show all {it.pairs.length} changes
+        </button>
+      )}
+      {problems.length > 0 && <div style={{ ...SMALL, marginTop: 8, color: "var(--red)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{problems.join("\n")}</div>}
+      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
+    </>
+  );
+}
+
+function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
+  const [clicked, setClicked] = useState<boolean | null>(null);
+  const open = clicked ?? startOpen;
   const st = STATE[it.state];
+  const Chevron = open ? ChevronDown : ChevronRight;
+  const line = summaryLine(it);
+  const own = !it.forOwner;
+  const note = noteFor(run, it.id);
+  const result = resultText(it.result, it.state === "done");
   return (
     <div className="card" style={{ marginBottom: 10 }}>
       <div className="card-b">
-        <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)", overflowWrap: "anywhere" }}>{it.title}</div>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+          {tick && <input type="checkbox" aria-label={`Select ${it.title}`} checked={tick.on} onChange={tick.toggle} style={{ width: 20, height: 20, flex: "none", accentColor: "var(--brand)" }} />}
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setClicked(!open)}
+            style={{ display: "flex", flex: 1, minWidth: 0, gap: 6, justifyContent: "space-between", background: "none", border: "none", padding: 0, textAlign: "left", fontFamily: "inherit", fontSize: 14, fontWeight: 700, color: "var(--ink)", cursor: "pointer" }}
+          >
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{plainText(it.title)}</span>
+            <Chevron size={18} style={{ flex: "none", color: "var(--mut2)" }} aria-hidden="true" />
+          </button>
+        </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}>
           <span className={`badge ${st.cls}`}>{st.text}</span>
           {it.tier === "high" && <span className="badge b-red">High-risk</span>}
-          {it.module && <span className="badge b-grey">{it.module}</span>}
+          {it.module && <span className="badge b-grey">{moduleText(it.module)}</span>}
           {it.company && <span className="badge b-grey">{it.company}</span>}
           {it.forOwner && <span className="badge b-brand">For {it.forOwner.name}</span>}
         </div>
-        {it.pairs.map((p) => (
-          <div key={p.field} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
-            <div style={{ color: "var(--mut2)", fontWeight: 700 }}>{p.field}</div>
-            <div style={{ color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Before: {p.before}</div>
-            <div style={{ color: "var(--ink)", fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>After: {p.after}</div>
-          </div>
-        ))}
-        {it.blocked && <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut)" }}>You can&apos;t approve this: the ERP requires {it.blocked}, which you don&apos;t hold. Its values are not shown to you. You can still reject it.</div>}
-        {it.lines.length > 0 && <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{it.lines.join("\n")}</div>}
+        {line && (!open || it.bulk) && <div style={{ ...SMALL, marginTop: 6, ...(it.bulk ? {} : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{line}</div>}
+        {it.blocked && <div style={{ ...SMALL, marginTop: 8 }}>You can&apos;t approve this: it needs {it.blocked}, which you don&apos;t have. Its values are not shown to you. You can still reject it.</div>}
+        {open && <Details it={it} />}
+        {note && <div style={{ ...SMALL, marginTop: 8, fontWeight: 700, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: run.working ? "var(--ink)" : "var(--red)" }}>{plainText(note)}</div>}
         {it.state === "waiting" ? (
           <>
-            <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut2)" }}>Expires in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</div>
+            <div style={{ ...SMALL, marginTop: 8, color: "var(--mut2)" }}>Expires in {leftText(it.expiresAt, now)}. Approve runs it once, as you.</div>
             <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
               {!it.blocked && (
-                <button type="button" className="btn" style={{ padding: 11 }} disabled={busy} onClick={() => onDecide("approve")}>
+                <button type="button" className="btn" style={{ padding: 11 }} disabled={run.busy} onClick={() => void run.decide(it, "approve")}>
                   Approve
                 </button>
               )}
-              <button type="button" className="btn-danger" disabled={busy} onClick={() => onDecide("reject")}>
+              <button type="button" className="btn-danger" disabled={run.busy} onClick={() => void run.decide(it, "reject")}>
                 Reject
               </button>
             </div>
           </>
         ) : (
-          <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--mut2)" }}>
+          <div style={{ ...SMALL, marginTop: 8, color: "var(--mut2)" }}>
             Proposed {whenText(it.createdAt)}
             {it.decidedAt ? ` · decided ${whenText(it.decidedAt)}` : ""}
-            {it.result ? ` · ${it.result}` : ""}
+            {result ? ` · ${result}` : ""}
+            {it.retriedAs ? " · sent again as a new change" : ""}
           </div>
         )}
+        {own && it.canContinue && (
+          <button type="button" className="btn" style={{ padding: 11, marginTop: 10 }} disabled={run.busy} onClick={() => void run.resume(it.id)}>
+            Continue ({it.bulk?.left ?? 0} left)
+          </button>
+        )}
+        {own && it.canRetry && (
+          <button type="button" className="btn-ghost" style={{ ...HALF, marginTop: 10 }} disabled={run.busy} onClick={() => void run.retry([it])}>
+            Retry
+          </button>
+        )}
+        {it.bulk && it.pairs.length > 0 && (
+          <button type="button" className="btn-ghost" style={{ ...HALF, marginTop: 10 }} onClick={() => void downloadBulkExcel(it)}>
+            Download Excel
+          </button>
+        )}
       </div>
+    </div>
+  );
+}
+
+function BulkBar({ view, run }: { view: ApprovalListView; run: AiApprovalRun }) {
+  const [asking, setAsking] = useState<"approve" | "reject" | null>(null);
+  if (view.selectable.length < 2) return null;
+  const n = view.target.length;
+  const which = view.selected.length ? "selected" : "all";
+  if (asking)
+    return (
+      <div role="alertdialog" aria-label="Confirm" className="card" style={{ padding: 11, marginBottom: 10 }}>
+        <div style={{ fontSize: 12.5, color: "var(--ink)" }}>{bulkText(asking, n)}</div>
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <button
+            type="button"
+            className={asking === "approve" ? "btn" : "btn-danger"}
+            style={asking === "approve" ? { padding: 11 } : undefined}
+            disabled={run.busy}
+            onClick={() => {
+              void run.decideMany(view.target, asking);
+              view.clear();
+              setAsking(null);
+            }}
+          >
+            {asking === "approve" ? `Yes, approve ${n}` : `Yes, reject ${n}`}
+          </button>
+          <button type="button" className="btn-ghost" onClick={() => setAsking(null)}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <label style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 40, fontSize: 13, color: "var(--ink)" }}>
+        <input
+          type="checkbox"
+          checked={view.allState === "all"}
+          ref={(el) => {
+            if (el) el.indeterminate = view.allState === "some";
+          }}
+          onChange={view.toggleAll}
+          style={{ width: 20, height: 20, accentColor: "var(--brand)" }}
+        />
+        Select all
+      </label>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" className="btn-ghost" style={HALF} disabled={run.busy} onClick={() => setAsking("approve")}>
+          Approve {which} ({n})
+        </button>
+        <button type="button" className="btn-danger" style={HALF} disabled={run.busy} onClick={() => setAsking("reject")}>
+          Reject {which} ({n})
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function RunStatus({ run }: { run: AiApprovalRun }) {
+  const { working, outcome } = run;
+  if (working)
+    return (
+      <div role="status" className="card" style={{ padding: 11, fontSize: 12.5, marginBottom: 10, position: "sticky", top: 0, zIndex: 2 }}>
+        {working.text}
+        <div role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={working.total} aria-valuenow={working.total ? working.done : undefined} style={{ height: 6, marginTop: 8, borderRadius: 6, background: "var(--line2)", overflow: "hidden" }}>
+          <div style={{ height: "100%", borderRadius: 6, background: "var(--brand)", width: working.total ? `${Math.round(((working.done ?? 0) / working.total) * 100)}%` : "33%" }} />
+        </div>
+      </div>
+    );
+  if (!outcome) return null;
+  return (
+    <div role={outcome.ok ? "status" : "alert"} className="card" style={{ padding: 11, fontSize: 12.5, marginBottom: 10, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: outcome.ok ? "var(--ink)" : "var(--red)" }}>
+      {plainText(outcome.text)}
+      {outcome.failed.map((f, i) => (
+        <div key={i} style={{ ...SMALL, marginTop: 6 }}>
+          <b>{plainText(f.title)}</b>: {plainText(f.message)}
+        </div>
+      ))}
     </div>
   );
 }
@@ -68,11 +225,10 @@ function Card({ it, busy, onDecide, now }: { it: ApprovalItem; busy: boolean; on
 /** The phone page of the person's high-risk AI changes: the same list, filters and Approve / Reject as the desktop section. */
 export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
   const [filter, setFilter] = useState<ApprovalFilter>("waiting");
-  const { q, items, counts, done, decide, bulk } = useAiApprovals(filter);
-  const [asking, setAsking] = useState<"approve" | "reject" | null>(null);
+  const { q, items, counts } = useAiApprovals(filter);
+  const view = useApprovalView(items);
+  const run = useAiApprovalRun();
   const delegated = useDelegatedApprovals();
-  const waitingIds = filter === "waiting" ? items.filter((it) => it.state === "waiting").map((it) => it.id) : [];
-  const busy = decide.isPending || bulk.isPending;
   const now = Date.now();
   return (
     <div className="hz-m" style={{ position: "relative", display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
@@ -90,48 +246,33 @@ export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
       <div className="scroll" style={{ padding: "10px 14px 24px" }}>
         <div role="tablist" aria-label="Show" style={{ display: "flex", gap: 6, overflowX: "auto", marginBottom: 10 }}>
           {APPROVAL_FILTERS.map((f) => (
-            <button key={f.key} type="button" role="tab" aria-selected={filter === f.key} className={`chip${filter === f.key ? " on" : ""}`} onClick={() => setFilter(f.key)}>
+            <button
+              key={f.key}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.key}
+              className={`chip${filter === f.key ? " on" : ""}`}
+              onClick={() => {
+                setFilter(f.key);
+                view.clear();
+              }}
+            >
               {f.label} ({counts[f.key]})
             </button>
           ))}
         </div>
-        {waitingIds.length > 1 &&
-          (asking ? (
-            <div role="alertdialog" aria-label="Confirm" className="card" style={{ padding: 11, marginBottom: 10 }}>
-              <div style={{ fontSize: 12.5, color: "var(--ink)" }}>{bulkText(asking, waitingIds.length)}</div>
-              <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                <button
-                  type="button"
-                  className={asking === "approve" ? "btn" : "btn-danger"}
-                  style={asking === "approve" ? { padding: 11 } : undefined}
-                  disabled={busy}
-                  onClick={() => {
-                    bulk.mutate({ ids: waitingIds, decision: asking });
-                    setAsking(null);
-                  }}
-                >
-                  {asking === "approve" ? `Yes, approve ${waitingIds.length}` : `Yes, reject ${waitingIds.length}`}
-                </button>
-                <button type="button" className="btn-ghost" onClick={() => setAsking(null)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-              <button type="button" className="btn-ghost" style={{ height: 40, fontSize: 13 }} disabled={busy} onClick={() => setAsking("approve")}>
-                Approve all ({waitingIds.length})
-              </button>
-              <button type="button" className="btn-danger" style={{ height: 40, fontSize: 13 }} disabled={busy} onClick={() => setAsking("reject")}>
-                Reject all ({waitingIds.length})
-              </button>
-            </div>
-          ))}
-        {done && (
-          <div role="status" className="card" style={{ padding: 11, fontSize: 12.5, marginBottom: 10 }}>
-            {done}
+        {view.modules.length > 1 && (
+          <div style={{ marginBottom: 10 }}>
+            <ModuleFilter view={view} className="fld-i" />
           </div>
         )}
+        {filter === "waiting" && <BulkBar view={view} run={run} />}
+        {filter === "expired" && view.retryable.length > 1 && (
+          <button type="button" className="btn-ghost" style={{ ...HALF, marginBottom: 10 }} disabled={run.busy} onClick={() => void run.retry(view.retryable)}>
+            Retry all ({view.retryable.length})
+          </button>
+        )}
+        <RunStatus run={run} />
         {q.isError && (
           <div role="alert" style={{ color: "var(--red)", fontSize: 12.5, marginBottom: 10 }}>
             {q.error instanceof Error ? q.error.message : "The list could not be loaded."}
@@ -143,20 +284,22 @@ export function MobileAiApprovals({ onBack }: { onBack: () => void }) {
             <div className="empty-t">{q.isLoading ? "Loading..." : EMPTY[filter]}</div>
           </div>
         ) : (
-          items.map((it) => <Card key={it.id} it={it} now={now} busy={busy} onDecide={(d) => decide.mutate({ id: it.id, decision: d, attach: it.attach })} />)
+          view.shown.map((it) => (
+            <Card key={it.id} it={it} run={run} now={now} startOpen={items.length <= OPEN_UP_TO} tick={view.canTick(it.id) ? { on: view.isTicked(it.id), toggle: () => view.toggle(it.id) } : undefined} />
+          ))
+        )}
+        {view.hidden > 0 && (
+          <button type="button" className="btn-ghost" style={HALF} onClick={view.showMore}>
+            Show more ({view.hidden} left)
+          </button>
         )}
         {filter === "waiting" && delegated.items.length > 0 && (
           <>
             <div className="card-t" style={{ margin: "14px 0 8px" }}>
               Waiting for people you approve for
             </div>
-            {delegated.done && (
-              <div role="status" className="card" style={{ padding: 11, fontSize: 12.5, marginBottom: 10 }}>
-                {delegated.done}
-              </div>
-            )}
             {delegated.items.map((it) => (
-              <Card key={it.id} it={it} now={now} busy={delegated.decide.isPending} onDecide={(d) => delegated.decide.mutate({ id: it.id, decision: d })} />
+              <Card key={it.id} it={it} run={run} now={now} startOpen={delegated.items.length <= OPEN_UP_TO} />
             ))}
           </>
         )}

@@ -16,11 +16,12 @@ describe('the forecast beside the month-ends', () => {
   it('a later month its forecast alone; the current month Actual | Forecast; an earlier one as it is; forecast figures do not open', () => {
     const out = bsForecastColumns(cols, f());
     expect(out.map((c) => [c.key, c.group?.label ?? '', c.label, c.mark ?? '', c.noDrill === true])).toEqual([
-      ['fb:2026-12', 'Dec 2026', 'Forecast', 'gold', true],
+      ['fb:2026-12', 'Dec 2026', 'Forecast', 'violet', true],
       ['2026-11', 'Nov 2026', 'Actual', 'petrol', false],
-      ['fb:2026-11', 'Nov 2026', 'Forecast', 'gold', true],
+      ['fb:2026-11', 'Nov 2026', 'Forecast', 'violet', true],
       ['2026-10', '', 'Oct 2026', '', false],
     ]);
+    expect(out.map((c) => c.tint ?? null)).toEqual(['forecast', null, 'forecast', null]);
     expect(out[2]).toMatchObject({ from: '2026-11-01', to: '2026-11-30' });
     expect(out[0]!.group).toEqual({ key: '2026-12', label: 'Dec 2026', sub: 'Forecast only' });
     expect(fbKey('2026-12')).toBe('fb:2026-12');

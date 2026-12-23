@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { makeFakePostgrest, type Row } from './fakePostgrest';
 import {
-  applyScheduleCrew, assignSoCrew, latestLiveDoIdForSo, propagateDoCrewToTrip, setAssrLegCrew, staleRunOfSo, syncTripCrewToDos, takeAssrLegOffRun,
+  applyScheduleCrew, assignSoCrew, latestLiveDoIdForSo, propagateDoCrewToTrip, setAssrLegCrew, staleRunOfDo, syncTripCrewToDos, takeAssrLegOffRun,
 } from '../src/scm/lib/trip-crew-sync';
 
 function db(extra: Record<string, Row[]> = {}) {
@@ -105,11 +105,11 @@ describe('trip crew sync', () => {
   });
 
   test('a date moved off the run day carries the lorry, and the crew only when that lorry has no run that day', async () => {
-    expect(await staleRunOfSo(db(), 1, 'SO-1', '2026-10-08')).toBeNull();
-    expect(await staleRunOfSo(db(), 1, 'SO-1', '2026-10-09')).toEqual({ lorryId: 'l1', driverId: 'd1', helper1Id: 'h1', helper2Id: null });
+    expect(await staleRunOfDo(db(), 'do-a', '2026-10-08')).toBeNull();
+    expect(await staleRunOfDo(db(), 'do-a', '2026-10-09')).toEqual({ lorryId: 'l1', driverId: 'd1', helper1Id: 'h1', helper2Id: null });
     const busy = db();
     busy.tables.trips!.push({ id: 't2', company_id: 1, trip_date: '2026-10-09', status: 'PLANNED', lorry_id: 'l1', driver_id: 'd2' });
-    expect(await staleRunOfSo(busy, 1, 'SO-1', '2026-10-09')).toEqual({ lorryId: 'l1' });
+    expect(await staleRunOfDo(busy, 'do-a', '2026-10-09')).toEqual({ lorryId: 'l1' });
   });
   /* ASSR/2611-056 (2026-12-10): lorry "— none —" on a Service Case row was refused
      as no_changes, so a failed pickup could not leave the run it was put on. */

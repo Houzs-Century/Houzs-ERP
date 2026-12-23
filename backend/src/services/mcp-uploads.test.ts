@@ -142,7 +142,7 @@ describe("upload extension point: propose, then only the person's ERP Approve ru
       const seen = newSeen();
       const out = await proposeUpload(deps(buyer(level), seen), piReq);
       expect(out.status, String(level)).toBe(403);
-      expect(out.text).toMatch(/scmAreaGuard\(scm\.procurement\.pi\)/);
+      expect(out.text).toMatch(/edit access to "Purchase Invoices"/);
       expect(seen.rows).toEqual([]);
     }
     const lost = newSeen();

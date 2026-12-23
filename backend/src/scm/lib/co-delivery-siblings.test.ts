@@ -38,7 +38,7 @@ function ctx(sb: ReturnType<typeof fakeSb>) {
 }
 
 async function siblingsFor(rows: Row[], selected: string[]): Promise<DeliverySiblingRow[]> {
-  const res = await findDeliverySiblings(ctx(fakeSb({ mfg_sales_orders: rows })), selected);
+  const res = await findDeliverySiblings(ctx(fakeSb({ mfg_sales_orders: rows })), selected, new Map());
   expect(res.readError).toBeUndefined();
   return res.siblings;
 }

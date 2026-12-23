@@ -1,6 +1,7 @@
 import type { Env } from "../types";
 import { postPersonalNotice } from "../services/personalNotice";
 import { fetchResendEmail } from "./mail-threading";
+import { scrubError } from "../services/serviceHealth";
 
 export type DeliveryStatus = "queued" | "failed" | "delivered" | "bounced" | null;
 
@@ -17,6 +18,12 @@ export function deliveryStatus(outboxStatus: string | null, providerEvent: strin
   if (providerEvent && NOT_SENT_EVENTS.includes(providerEvent)) return "failed";
   if (providerEvent && ARRIVED_EVENTS.includes(providerEvent)) return "delivered";
   return null;
+}
+
+/** The provider's or drain's reason for a send that did not go out, shown next to the badge.
+ *  Only a failed outbox row carries one; a bounce or a provider "failed" event has no outbox reason. */
+export function failureReason(outboxStatus: string | null, lastError: string | null): string | null {
+  return outboxStatus === "failed" ? scrubError(lastError) : null;
 }
 
 interface PendingDeliveryRow {

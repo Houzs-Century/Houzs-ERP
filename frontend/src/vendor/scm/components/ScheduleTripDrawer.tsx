@@ -9,7 +9,7 @@ import { useLorries } from "../lib/lorries-queries";
 import { useWarehouses } from "../lib/inventory-queries";
 import { useDriverLeave } from "../lib/delivery-zones-queries";
 import { findCrewLeave, crewLeaveLabel } from "../../shared/crew-leave";
-import { useScheduleDelivery, type PlanningOrder } from "../lib/delivery-planning-queries";
+import { rowRefOf, soRowTarget, useScheduleDelivery, type PlanningOrder } from "../lib/delivery-planning-queries";
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../lib/deliver-before";
 import { DeliverBeforeText } from "./DeliverBeforeText";
 import {
@@ -134,14 +134,14 @@ export function ScheduleTripDrawer({
 
   const proposeDates = () => {
     const next: Record<string, string> = {};
-    for (const o of orders) next[o.so_doc_no] = effectiveDateOf(o);
+    for (const o of orders) next[rowRefOf(o)] = effectiveDateOf(o);
     setDates(next);
   };
 
   const proposeTimes = async () => {
     try {
       const res = await propose.mutateAsync({
-        soDocNos: orders.map((o) => o.so_doc_no),
+        soDocNos: [...new Set(orders.map((o) => o.so_doc_no))],
         depotWarehouseId: depotWarehouseId || null,
         departTime,
       });
@@ -182,11 +182,11 @@ export function ScheduleTripDrawer({
     setTripDate(value);
     if (!value) return;
     const next: Record<string, string> = {};
-    for (const o of orders) next[o.so_doc_no] = value;
+    for (const o of orders) next[rowRefOf(o)] = value;
     setDates(next);
   };
 
-  const dateFor = (docNo: string): string => dates[docNo] ?? "";
+  const dateFor = (rowRef: string): string => dates[rowRef] ?? "";
 
   const driverName = driverId ? (activeDrivers.find((d) => d.id === driverId)?.name ?? null) : null;
   const lorryPlate = lorryId ? (activeLorries.find((l) => l.id === lorryId)?.plate ?? null) : null;
@@ -195,8 +195,7 @@ export function ScheduleTripDrawer({
 
   const applyOrder: PlanningOrder[] = useMemo(() => {
     if (!hasRoute) return orders;
-    const byDoc = new Map(orders.map((o) => [o.so_doc_no, o]));
-    const seq = order.map((ref) => byDoc.get(ref)).filter((o): o is PlanningOrder => !!o);
+    const seq = order.flatMap((ref) => orders.filter((o) => o.so_doc_no === ref));
     const seen = new Set(order);
     for (const o of orders) if (!seen.has(o.so_doc_no)) seq.push(o);
     return seq;
@@ -226,13 +225,12 @@ export function ScheduleTripDrawer({
         const batch = applyOrder.slice(i, i + LIMIT);
         await Promise.all(
           batch.map(async (o) => {
-            const docNo = o.so_doc_no;
-            const date = dateFor(docNo);
-            const extra = routeExtraFor(docNo);
+            const rowRef = rowRefOf(o);
+            const date = dateFor(rowRef);
+            const extra = routeExtraFor(o.so_doc_no);
             try {
               const res = await sched.mutateAsync({
-                type: "so",
-                id: docNo,
+                ...soRowTarget(o),
                 ...(date ? { scheduleDate: date } : {}),
                 ...(driverId ? { driverId, driverNameOptimistic: driverName } : {}),
                 ...(lorryId ? { lorryId, lorryPlateOptimistic: lorryPlate } : {}),
@@ -240,14 +238,14 @@ export function ScheduleTripDrawer({
                 ...(extra ? { stopNo: extra.stopNo, etaOffsetS: extra.etaOffsetS, legDistanceM: extra.legDistanceM, legDurationS: extra.legDurationS } : {}),
               });
               if (res?.tripWiring?.failed) {
-                out[docNo] = { state: "FAILED", detail: res.tripWiring.reason || "Trip wiring failed." };
+                out[rowRef] = { state: "FAILED", detail: res.tripWiring.reason || "Trip wiring failed." };
               } else if (lorryId) {
-                out[docNo] = { state: "WIRED", detail: res?.trip?.trip_no ? `On ${res.trip.trip_no}` : "Scheduled onto a trip." };
+                out[rowRef] = { state: "WIRED", detail: res?.trip?.trip_no ? `On ${res.trip.trip_no}` : "Scheduled onto a trip." };
               } else {
-                out[docNo] = { state: "NOT_REQUESTED", detail: "Date saved — no lorry assigned, so no trip." };
+                out[rowRef] = { state: "NOT_REQUESTED", detail: "Date saved — no lorry assigned, so no trip." };
               }
             } catch (e) {
-              out[docNo] = { state: "FAILED", detail: e instanceof Error ? e.message : "Something went wrong." };
+              out[rowRef] = { state: "FAILED", detail: e instanceof Error ? e.message : "Something went wrong." };
             }
           }),
         );
@@ -257,7 +255,7 @@ export function ScheduleTripDrawer({
       setApplying(false);
     }
 
-    onApplied?.(applyOrder.filter((o) => o.so_doc_no in out && out[o.so_doc_no].state !== "FAILED"));
+    onApplied?.(applyOrder.filter((o) => rowRefOf(o) in out && out[rowRefOf(o)].state !== "FAILED"));
     const wired = Object.values(out).filter((r) => r.state === "WIRED").length;
     const noTrip = Object.values(out).filter((r) => r.state === "NOT_REQUESTED").length;
     const failed = Object.values(out).filter((r) => r.state === "FAILED").length;
@@ -507,9 +505,9 @@ export function ScheduleTripDrawer({
             ) : (
               <ol className="space-y-2">
                 {orders.map((o, i) => {
-                  const r = results[o.so_doc_no];
+                  const r = results[rowRefOf(o)];
                   return (
-                    <li key={o.so_doc_no} className="flex items-start gap-3 rounded-lg border border-border bg-surface p-3">
+                    <li key={rowRefOf(o)} className="flex items-start gap-3 rounded-lg border border-border bg-surface p-3">
                       <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-soft text-[11.5px] font-bold text-primary-ink">
                         {i + 1}
                       </div>
@@ -527,7 +525,7 @@ export function ScheduleTripDrawer({
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-ink-muted">{o.so_doc_no}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-ink-muted">{o.so_doc_no}{o.split_part === "balance" ? " · Balance" : o.split_part === "do" ? ` · ${o.delivery_orders[0]?.do_number ?? ""}` : ""}</div>
                         <div className="mt-1 line-clamp-2 text-[12px] text-ink-secondary">
                           {o.address || "No delivery address on file"}
                         </div>
@@ -535,17 +533,17 @@ export function ScheduleTripDrawer({
                           <span className="text-[11px] font-semibold text-ink-secondary">Delivery date</span>
                           <DateField
                             fullWidth
-                            value={dateFor(o.so_doc_no)}
-                            onChange={(iso) => setDates((p) => ({ ...p, [o.so_doc_no]: iso }))}
+                            value={dateFor(rowRefOf(o))}
+                            onChange={(iso) => setDates((p) => ({ ...p, [rowRefOf(o)]: iso }))}
                             className="h-8 rounded-md border border-border bg-surface px-2 text-[12px] text-ink focus:border-primary focus:outline-none"
                           />
                           <span className="text-[11px] text-ink-muted">
-                            {dateFor(o.so_doc_no) ? "" : `was ${fmtDateOrDash(o.effective_delivery_date ?? o.customer_delivery_date)}`}
+                            {dateFor(rowRefOf(o)) ? "" : `was ${fmtDateOrDash(o.effective_delivery_date ?? o.customer_delivery_date)}`}
                           </span>
                           {o.customer_deliver_by_date && (
                             <span className="shrink-0 text-[11px] text-ink-muted">
                               {DELIVER_BEFORE_LABEL}{" "}
-                              <DeliverBeforeText value={o.customer_deliver_by_date} late={isAfterDeliverBefore(dateFor(o.so_doc_no) || (o.effective_delivery_date ?? o.customer_delivery_date), o.customer_deliver_by_date)} className="font-semibold" toneClassName="text-ink-secondary" />
+                              <DeliverBeforeText value={o.customer_deliver_by_date} late={isAfterDeliverBefore(dateFor(rowRefOf(o)) || (o.effective_delivery_date ?? o.customer_delivery_date), o.customer_deliver_by_date)} className="font-semibold" toneClassName="text-ink-secondary" />
                             </span>
                           )}
                         </div>

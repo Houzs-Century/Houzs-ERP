@@ -190,7 +190,7 @@ app.post("/me/approvals/:id/:decision{approve|reject}", async (c) => {
   }
   const sent = (await c.req.json().catch(() => ({}))) as { pdfBase64?: unknown };
   const r = await runApprovedRow(callerOf(c), u.id, row, typeof sent.pdfBase64 === "string" ? sent.pdfBase64 : undefined);
-  return c.json(r.ok ? { ok: true, done: true, message: r.text } : { error: r.text }, r.ok ? 200 : r.status >= 400 && r.status < 600 ? (r.status as 400) : 400);
+  return c.json(r.ok ? { ok: true, done: !r.more, message: r.text, ...(r.more ? { more: true } : {}) } : { error: r.text }, r.ok ? 200 : r.status >= 400 && r.status < 600 ? (r.status as 400) : 400);
 });
 
 app.get("/consent/:id", async (c) => {

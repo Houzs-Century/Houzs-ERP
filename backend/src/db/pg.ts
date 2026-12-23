@@ -1,5 +1,5 @@
 import postgres, { type Sql } from "postgres";
-import { countPoolerBytes } from "./pooler-egress";
+import { countPoolerBytes } from "@houzs-it/egress-tracking";
 
 const bigintAsNumber = {
   to: 20,

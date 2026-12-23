@@ -1,4 +1,4 @@
-import { sxeDateOf, type PlanningOrder } from './delivery-planning-queries';
+import { rowRefOf, sxeDateOf, type PlanningOrder } from './delivery-planning-queries';
 
 /** Why a Pending Schedule row got the date it did (owner 2026-12-11, DP item 6). */
 export type SuggestionKind = 'stock_not_ready' | 'on_expiry' | 'expiry_passed' | 'no_expiry' | 'joins_run';
@@ -25,7 +25,7 @@ export const needsSuggestion = (o: PlanningOrder): boolean =>
   o.delivery_state === 'PENDING_SCHEDULE' && o.row_type === 'so' && !o.delivery_message_status && !o.amended_delivery_date;
 
 /**
- * A suggested Delivery Date per row in scope, keyed by SO doc no. A hint only:
+ * A suggested Delivery Date per row in scope, keyed by row (rowRefOf). A hint only:
  * nothing here writes a date. Most overdue rows are placed first, and each
  * suggestion counts toward its region's jobs for the rows after it.
  */
@@ -40,13 +40,13 @@ export function suggestDeliveryDates(rows: readonly PlanningOrder[], today: stri
 
   const queue = rows.filter(needsSuggestion)
     .map((o) => ({ o, expiry: day(sxeDateOf(o)) }))
-    .sort((a, b) => (a.expiry ?? '9999').localeCompare(b.expiry ?? '9999') || a.o.so_doc_no.localeCompare(b.o.so_doc_no));
+    .sort((a, b) => (a.expiry ?? '9999').localeCompare(b.expiry ?? '9999') || rowRefOf(a.o).localeCompare(rowRefOf(b.o)));
 
   const out = new Map<string, DeliverySuggestion>();
   for (const { o, expiry } of queue) {
     const base = { expiry, daysLate: expiry && expiry <= today ? daysBetween(expiry, today) : null, region: o.region };
     if (!o.is_main_ready) {
-      out.set(o.so_doc_no, { ...base, date: null, kind: 'stock_not_ready', regionLoad: 0 });
+      out.set(rowRefOf(o), { ...base, date: null, kind: 'stock_not_ready', regionLoad: 0 });
       continue;
     }
     const onExpiry = expiry != null && expiry >= tomorrow;
@@ -56,7 +56,7 @@ export function suggestDeliveryDates(rows: readonly PlanningOrder[], today: stri
     const run = window.find((d) => loadOn(d) > 0);
     const date = run ?? anchor;
     const kind: SuggestionKind = run ? 'joins_run' : onExpiry ? 'on_expiry' : expiry ? 'expiry_passed' : 'no_expiry';
-    out.set(o.so_doc_no, { ...base, date, kind, regionLoad: loadOn(date) });
+    out.set(rowRefOf(o), { ...base, date, kind, regionLoad: loadOn(date) });
     load.set(key(o.region, date), loadOn(date) + 1);
   }
   return out;

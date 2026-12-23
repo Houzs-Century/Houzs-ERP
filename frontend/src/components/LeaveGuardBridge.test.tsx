@@ -1,12 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { BrowserRouter, Link, Route, Routes, useNavigate } from "react-router-dom";
 import { DialogProvider } from "../hooks/useDialog";
 import { useFormTouched, useLeaveGuard } from "../hooks/useLeaveGuard";
 import { FormTouchScope } from "./FormTouchScope";
 import { LeaveGuardBridge } from "./LeaveGuardBridge";
-import { allowNextUnload, leaveGuardActive, resetLeaveGuardForTests } from "../lib/leaveGuard";
+import { allowNextUnload, leaveGuardActive, listenForBackFirst, resetLeaveGuardForTests } from "../lib/leaveGuard";
 import { hasUnsavedWork } from "../lib/unsavedWork";
 
 function NewOrderForm() {
@@ -56,6 +59,28 @@ function renderApp(start = "/orders/new") {
 }
 
 const dialogTitle = () => screen.queryByText("Leave without saving?");
+
+function runBackListenersInTheOrderAddedDrawingBetweenThemAsChromeDoes() {
+  const add = window.addEventListener.bind(window);
+  const remove = window.removeEventListener.bind(window);
+  const drawing = new Map<EventListenerOrEventListenerObject, EventListener>();
+  window.addEventListener = (type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) => {
+    if (type !== "popstate" || typeof fn !== "function") {
+      add(type, fn, opts);
+      return;
+    }
+    const draws: EventListener = (e) => flushSync(() => fn(e));
+    drawing.set(fn, draws);
+    add(type, draws);
+  };
+  window.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | EventListenerOptions) =>
+    remove(type, drawing.get(fn) ?? fn, drawing.has(fn) ? false : opts);
+}
+
+beforeAll(() => {
+  runBackListenersInTheOrderAddedDrawingBetweenThemAsChromeDoes();
+  listenForBackFirst();
+});
 
 beforeEach(() => resetLeaveGuardForTests());
 afterEach(() => {
@@ -141,6 +166,13 @@ describe("leaving a form with unsaved typing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Leave and discard" }));
     await waitFor(() => expect(screen.getByText("Orders list page")).toBeTruthy());
     expect(window.location.pathname).toBe("/orders");
+  });
+
+  it("main.tsx listens for Back before it draws the router", () => {
+    const src = readFileSync(join(__dirname, "../main.tsx"), "utf8");
+    const listens = src.search(/^listenForBackFirst\(\);$/m);
+    expect(listens).toBeGreaterThan(-1);
+    expect(listens).toBeLessThan(src.indexOf("ReactDOM.createRoot("));
   });
 
   it("closing the tab or reloading asks while dirty, and not after allowNextUnload", () => {

@@ -6,8 +6,10 @@ import { LAG_KEYS, addMonths, type AutoHistory, type LagKey } from '../shared/fo
 type Db = ReturnType<typeof getDb>;
 type Row = Record<string, unknown>;
 
-/** What the worked-out forecast reads the books for: the company, its sales lines, the window (3 finished months), the current month and today. */
-export type HistoryAsk = { companyId: number; salesCodes: readonly string[]; window: readonly string[]; current: string; today: string };
+/** What the worked-out forecast reads the books for: the company, its sales lines, the window (3 finished months), the current month and today.
+    `asAt`: a day the books are read as they stood on, nothing dated on it or later counted (a month's forecast rebuilt as at
+    its 1st); null for the books as they are. */
+export type HistoryAsk = { companyId: number; salesCodes: readonly string[]; window: readonly string[]; current: string; today: string; asAt: string | null };
 
 const num = (v: unknown): number => {
   const n = Number(v ?? 0);
@@ -16,6 +18,8 @@ const num = (v: unknown): number => {
 const monthOrNull = (v: unknown): string | null => (v == null || v === '' ? null : String(v));
 const listOf = (values: readonly string[]): SQL => sql.join(values.map((v) => sql`${v}`), sql`, `);
 const LAGS: ReadonlySet<string> = new Set<string>(LAG_KEYS);
+const upTo = (column: SQL, a: HistoryAsk): SQL => (a.asAt === null ? sql`${column} <= ${a.today}::date` : sql`${column} < ${a.asAt}::date`);
+const before = (column: SQL, a: HistoryAsk): SQL => (a.asAt === null ? sql`TRUE` : sql`${column} < ${a.asAt}::date`);
 
 async function revenueByOrderMonth(db: Db, a: HistoryAsk): Promise<AutoHistory['revenueByOrderMonth']> {
   if (a.salesCodes.length === 0) return [];
@@ -27,7 +31,7 @@ async function revenueByOrderMonth(db: Db, a: HistoryAsk): Promise<AutoHistory['
       JOIN scm.journal_entry_lines l ON l.journal_entry_id = e.id
       WHERE e.company_id = ${co} AND l.company_id = ${co}
         AND e.posted IS TRUE AND e.reversed IS NOT TRUE AND e.reversed_by_je IS NULL
-        AND e.entry_date >= ${`${a.window[0]}-01`}::date AND e.entry_date <= ${a.today}::date
+        AND e.entry_date >= ${`${a.window[0]}-01`}::date AND ${upTo(sql`e.entry_date`, a)}
         AND l.account_code IN (${listOf(a.salesCodes)})
       GROUP BY 1, 2, 3, 4
     ), di AS (
@@ -62,7 +66,7 @@ async function ordersAndLags(db: Db, a: HistoryAsk): Promise<Pick<AutoHistory, '
     FROM scm.mfg_sales_orders o
     CROSS JOIN LATERAL (SELECT COALESCE(o.amended_delivery_date, o.customer_delivery_date) AS due) d
     WHERE o.company_id = ${co} AND o.status::text NOT IN ('DRAFT', 'CANCELLED')
-      AND o.so_date >= ${`${a.window[0]}-01`}::date AND o.so_date <= ${a.today}::date
+      AND o.so_date >= ${`${a.window[0]}-01`}::date AND ${upTo(sql`o.so_date`, a)}
     GROUP BY 1, 2`);
   const ordersByMonth: Record<string, number> = {};
   const lagSen: Partial<Record<LagKey, number>> = {};
@@ -114,18 +118,19 @@ async function openBook(db: Db, a: HistoryAsk): Promise<AutoHistory['openBook']>
     WITH o AS (
       SELECT o.doc_no, o.so_date, o.local_total_sen, COALESCE(o.amended_delivery_date, o.customer_delivery_date) AS due
       FROM scm.mfg_sales_orders o
-      WHERE o.company_id = ${co} AND o.status::text NOT IN ('DRAFT', 'CANCELLED', 'CLOSED')
-        AND NOT EXISTS (SELECT 1 FROM scm.sales_invoices si WHERE si.company_id = ${co} AND si.so_doc_no = o.doc_no AND si.status::text <> 'CANCELLED')
+      WHERE o.company_id = ${co} AND o.status::text NOT IN ('DRAFT', 'CANCELLED', 'CLOSED') AND ${before(sql`o.so_date`, a)}
+        AND NOT EXISTS (SELECT 1 FROM scm.sales_invoices si WHERE si.company_id = ${co} AND si.so_doc_no = o.doc_no AND si.status::text <> 'CANCELLED'
+          AND ${before(sql`si.invoice_date`, a)})
     ), paid AS (
       SELECT p.so_doc_no, SUM(p.amount_sen) AS sen,
         SUM(p.amount_sen) FILTER (WHERE p.paid_at >= ${first}::date AND p.method <> 'imported') AS cur
       FROM scm.mfg_sales_order_payments p
-      WHERE p.company_id = ${co} AND p.mirror_of_payment_id IS NULL
+      WHERE p.company_id = ${co} AND p.mirror_of_payment_id IS NULL AND ${before(sql`p.paid_at`, a)}
       GROUP BY 1
     ), dis AS (
       SELECT d.so_doc_no, SUM(d.amount_sen) AS sen, SUM(d.amount_sen) FILTER (WHERE d.invoice_date >= ${first}::date) AS cur
       FROM scm.acc_deposit_invoices d
-      WHERE d.company_id = ${co} AND COALESCE(d.status, '') <> 'CANCELLED'
+      WHERE d.company_id = ${co} AND COALESCE(d.status, '') <> 'CANCELLED' AND ${before(sql`d.invoice_date`, a)}
       GROUP BY 1
     )
     SELECT CASE WHEN o.due IS NULL THEN 'none' WHEN o.due < ${next}::date THEN ${a.current}::text ELSE to_char(o.due, 'YYYY-MM') END AS bucket,

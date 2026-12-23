@@ -46,6 +46,7 @@ import {
   DeliveryPlanningBoard,
   regionTabsFrom,
   soDocNosFromSelection,
+  tickedTargets,
 } from '../../vendor/scm/components/DeliveryPlanningBoard';
 import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
 import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
@@ -162,7 +163,9 @@ export const AutoSchedule = () => {
       while (jobs.length > 0) {
         const p = jobs.shift()!;
         try {
-          await schedule.mutateAsync({ type: 'so', id: p.ref, scheduleDate: p.deliveryDate });
+          for (const target of tickedTargets(queueOrders, queueSel, p.ref, () => true)) {
+            await schedule.mutateAsync({ ...target, scheduleDate: p.deliveryDate });
+          }
           ok += 1;
         } catch {
           failed += 1;

@@ -100,6 +100,8 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_delivery_date": null,
       "so_doc_no": "SO-B",
       "so_item_id": "b2",
+      "so_po_numbers": [],
+      "so_remark": null,
       "source_adj": false,
       "source_chains": [],
       "source_pos": [
@@ -127,6 +129,8 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_delivery_date": null,
       "so_doc_no": "SO-B",
       "so_item_id": "b1",
+      "so_po_numbers": [],
+      "so_remark": null,
       "source_adj": false,
       "source_chains": [],
       "source_pos": [],
@@ -174,6 +178,8 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_delivery_date": null,
       "so_doc_no": null,
       "so_item_id": null,
+      "so_po_numbers": [],
+      "so_remark": null,
       "source_adj": false,
       "source_chains": [],
       "source_pos": [
@@ -201,6 +207,8 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_delivery_date": null,
       "so_doc_no": null,
       "so_item_id": null,
+      "so_po_numbers": [],
+      "so_remark": null,
       "source_adj": false,
       "source_chains": [],
       "source_pos": [],
@@ -226,6 +234,8 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_delivery_date": null,
       "so_doc_no": null,
       "so_item_id": null,
+      "so_po_numbers": [],
+      "so_remark": null,
       "source_adj": false,
       "source_chains": [],
       "source_pos": [],
@@ -253,6 +263,8 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "so_delivery_date": null,
       "so_doc_no": null,
       "so_item_id": null,
+      "so_po_numbers": [],
+      "so_remark": null,
       "source_adj": false,
       "source_chains": [],
       "source_pos": [],
@@ -267,12 +279,12 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
 
 exports[`GET /:id — pinned source PO and rack > answers the same lines 3`] = `
 [
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_doc_no,so_delivery_date,source_state",
-  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_remark,so_po_numbers,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_remark,so_po_numbers,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_remark,so_po_numbers,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_remark,so_po_numbers,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_remark,so_po_numbers,so_doc_no,so_delivery_date,source_state",
+  "id,delivery_order_id,line_no,so_item_id,item_code,item_group,variants,qty,rack_id,shipped_from,company_id,created_at,warehouse_id,warehouse_code,downstream,source_pos,source_adj,racks,source_chains,rack_suggested,so_remark,so_po_numbers,so_doc_no,so_delivery_date,source_state",
 ]
 `;
 
@@ -1105,6 +1117,7 @@ exports[`POST /from-sos — pinned > draft success over two lines of one order 1
           "emergency_contact_relationship": null,
           "expected_delivery_at": "2026-11-10",
           "is_dropship": false,
+          "note": "Pending items, not on this DO - SO-A: PIL-1 x1",
           "phone": null,
           "postcode": null,
           "ref": "CSO-A",

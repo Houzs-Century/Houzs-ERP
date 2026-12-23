@@ -121,7 +121,7 @@ describe("the two side-views fold the stage, never re-derive it", () => {
    lib/delivery-board-so-rows.ts and lib/delivery-board-maps.ts (both read paths
    share them), so the pins read those files (and the SQL statement). */
 const sources = import.meta.glob(
-  ["../src/scm/routes/delivery-planning.ts", "../src/scm/lib/delivery-board-so-rows.ts", "../src/scm/lib/delivery-board-maps.ts", "../src/scm/lib/delivery-board-sql.ts"],
+  ["../src/scm/routes/delivery-planning.ts", "../src/scm/lib/delivery-board-so-rows.ts", "../src/scm/lib/delivery-board-split.ts", "../src/scm/lib/delivery-board-maps.ts", "../src/scm/lib/delivery-board-sql.ts"],
   { query: "?raw", import: "default", eager: true },
 ) as Record<string, string>;
 const sourceOf = (suffix: string): string => Object.entries(sources).find(([k]) => k.endsWith(suffix))?.[1] ?? "";
@@ -184,8 +184,11 @@ describe("delivery-planning.ts — the board stamps the stage, one rule, no fork
 
   test("the stamped row carries the trip ref beside the stage (trip_id / trip_no / trip_date)", () => {
     const stripped = stripComments(boardSource);
-    expect(stripped).toContain("trip_id: m.tripByDoc.get(docNo)?.id ?? null");
-    expect(stripped).toContain("trip_no: m.tripByDoc.get(docNo)?.trip_no ?? null");
-    expect(stripped).toContain("trip_date: m.tripByDoc.get(docNo)?.trip_date ?? null");
+    expect(stripped).toContain("trip_id: trip?.id ?? null");
+    expect(stripped).toContain("trip_no: trip?.trip_no ?? null");
+    expect(stripped).toContain("trip_date: trip?.trip_date ?? null");
+    const facts = stripComments(sourceOf("lib/delivery-board-split.ts"));
+    expect(facts).toContain("trip: m.tripByDoc.get(docNo) ?? null");
+    expect(facts).toContain("trip: m.tripByDo.get(id) ?? null");
   });
 });

@@ -8,13 +8,15 @@
      • the departments added up are the company's month as every report reads it (monthFigures),
        line by line and in every total; the charges between them come out even;
      • a month with nothing typed for a department counts exactly as it did;
+     • a purchase line's suppliers, by what was bought from each lately (his 「要，自动填」), add up
+       to the line on every department's page;
      • what may be typed: a department of the company, an account on the P&L, a month on the grid.
    The shares over the Department P&L's own harness and the doors are in departmentPnl.test.ts; the
    reports that read the forecast in cashFlowForecast.test.ts and accountingDashboard.test.ts. */
 import { describe, expect, test } from 'vitest';
 import {
-  departmentMonthFigures, inheritUnderLines, monthFigures, validateDepartments,
-  type DepartmentGrid, type DepartmentLines, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLines, type SupplierGrid,
+  NO_PURCHASES, departmentMonthFigures, inheritUnderLines, monthFigures, validateDepartments,
+  type DepartmentGrid, type DepartmentLines, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierPurchases,
 } from '../src/scm/shared/forecast-pnl';
 import { effectiveForecast, type AutoInputs, type EffectiveForecast } from '../src/scm/shared/forecast-auto';
 import { actualDepartmentMonth, departmentParts, withDepartments, type DepartmentShares } from '../src/scm/shared/forecast-departments';
@@ -66,15 +68,15 @@ const AUTO: AutoInputs = {
 const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'otherIncomeSen', 'expensesSen', 'profitBeforeTaxSen', 'taxationSen', 'netProfitSen'] as const;
 const HAND = '2026-12';
 
-type World = { typed: ForecastGrid; departments: DepartmentGrid; suppliers: SupplierGrid; autoFill: Record<string, boolean>; inputs: AutoInputs | null };
+type World = { typed: ForecastGrid; departments: DepartmentGrid; suppliers: SupplierGrid; purchases: SupplierPurchases; autoFill: Record<string, boolean>; inputs: AutoInputs | null };
 const world = (over: Partial<World>) => {
-  const w: World = { typed: {}, departments: {}, suppliers: {}, autoFill: {}, inputs: null, ...over };
+  const w: World = { typed: {}, departments: {}, suppliers: {}, purchases: NO_PURCHASES, autoFill: {}, inputs: null, ...over };
   const base = effectiveForecast(w.typed, w.autoFill, {}, w.inputs, ACCS);
   const counted = withDepartments(base, w.typed, w.departments, w.suppliers, w.inputs, ACCS, SHARES);
   return {
     base, counted,
-    month: (m: string) => actualDepartmentMonth(counted.grid[m] ?? {}, w.suppliers[m] ?? {}, w.departments[m] ?? {}, counted.usual[m] ?? {}, ACCS, SHARES),
-    reports: (m: string) => monthFigures(counted.grid[m] ?? {}, w.suppliers[m] ?? {}, ACCS),
+    month: (m: string) => actualDepartmentMonth(counted.grid[m] ?? {}, w.suppliers[m] ?? {}, w.departments[m] ?? {}, counted.usual[m] ?? {}, ACCS, w.purchases, SHARES),
+    reports: (m: string) => monthFigures(counted.grid[m] ?? {}, w.suppliers[m] ?? {}, ACCS, w.purchases),
   };
 };
 type Month = ReturnType<ReturnType<typeof world>['month']>;
@@ -122,7 +124,7 @@ describe('a month typed by hand', () => {
   test('with nothing typed for a department it counts exactly as it did, and is split down to each one\'s profit', () => {
     const w = world({ typed: { [HAND]: LINES } });
     expect(w.counted).toEqual({ ...w.base, usual: {} } satisfies EffectiveForecast & { usual: object });
-    expect(w.reports(HAND)).toEqual(monthFigures(LINES, {}, ACCS));
+    expect(w.reports(HAND)).toEqual(monthFigures(LINES, {}, ACCS, NO_PURCHASES));
     const got = w.month(HAND);
     addsUp(got, w.reports(HAND));
     expect(got.departments.map((d) => d.key)).toEqual(['exhibition', 'operation', 'logistics', 'ga', 'none']);
@@ -153,7 +155,7 @@ describe('a month typed by hand', () => {
     expect(lineOf(got, '900-S001', 'operation')).toEqual([1_700, 'amount', 1_000]);
     expect(lineOf(got, '900-S001', 'ga')).toEqual([400, null, 400]);
     expect(lineOf(got, '900-S001')).toEqual([2_700, 'amount', 2_000]);
-    expect(w.reports(HAND).totals.expensesSen).toBe(monthFigures(LINES, {}, ACCS).totals.expensesSen + 700);
+    expect(w.reports(HAND).totals.expensesSen).toBe(monthFigures(LINES, {}, ACCS, NO_PURCHASES).totals.expensesSen + 700);
   });
 
   test("a % is of the company's sales, a purchase line's of its own group's; typed for several, All departments shows it to the sen", () => {
@@ -193,7 +195,7 @@ describe('a month typed by hand', () => {
 
   test("a line split by supplier, shared by two departments: each has every supplier at its share of the line, to the sen", () => {
     const split = (suppliers: Record<string, { amtSen: number } | { bp: number }>) => {
-      const got = actualDepartmentMonth(LINES, { '601-0001': suppliers }, {}, {}, ACCS, { ...SHARES, lines: { ...SHARES.lines, '601-0001': { exhibition: 3_000, ga: 1_000 } } });
+      const got = actualDepartmentMonth(LINES, { '601-0001': suppliers }, {}, {}, ACCS, NO_PURCHASES, { ...SHARES, lines: { ...SHARES.lines, '601-0001': { exhibition: 3_000, ga: 1_000 } } });
       return Object.fromEntries(got.departments.flatMap((d) => d.lines.filter((l) => l.code === '601-0001').map((l) => {
         expect(l.bySupplier.reduce((s, x) => s + x.amountSen, 0)).toBe(l.amountSen);
         return [d.key, l.bySupplier.map((x) => [x.supplierId, x.amountSen, x.bp, x.keyed])];
@@ -214,15 +216,32 @@ describe('a month typed by hand', () => {
     const w = world({ typed: { [HAND]: LINES }, suppliers, departments: { [HAND]: { '601-0001': { exhibition: { amtSen: 7 } } } } });
     const got = w.month(HAND);
     addsUp(got, w.reports(HAND));
-    expect(w.reports(HAND)).toEqual(monthFigures(LINES, suppliers[HAND]!, ACCS));
+    expect(w.reports(HAND)).toEqual(monthFigures(LINES, suppliers[HAND]!, ACCS, NO_PURCHASES));
     expect(got.total.lines.find((l) => l.code === '601-0001')).toMatchObject({ amountSen: 11_000, keyed: 'suppliers', typed: null });
     expect(byLine(got, '601-0001')).toEqual({ exhibition: 11_000 });
     expect(dept(got, 'exhibition').lines.find((l) => l.code === '601-0001')!.bySupplier).toEqual(got.total.lines.find((l) => l.code === '601-0001')!.bySupplier);
   });
 
+  test("the suppliers of a line nobody split, by what was bought from each lately, add up to it on every department's page and follow what is typed for one", () => {
+    const purchases: SupplierPurchases = { months: ['2026-09', '2026-10', '2026-11'], lines: { '601-0001': { 'sup-a': { '2026-09': 100, '2026-11': 100 }, 'sup-b': { '2026-10': 100 } } } };
+    const suppliersOn = (got: Month, key?: string) =>
+      (key ? dept(got, key) : got.total).lines.find((l) => l.code === '601-0001')?.bySupplier.map((s) => [s.supplierId, s.amountSen, s.keyed]);
+    const plain = world({ typed: { [HAND]: LINES }, purchases });
+    addsUp(plain.month(HAND), plain.reports(HAND));
+    expect(plain.reports(HAND).totals).toEqual(monthFigures(LINES, {}, ACCS, NO_PURCHASES).totals);
+    expect(suppliersOn(plain.month(HAND))).toEqual([['sup-a', 26_667, 'share'], ['sup-b', 13_333, 'share']]);
+    const w = world({ typed: { [HAND]: LINES }, purchases, departments: { [HAND]: { '601-0001': { ga: { amtSen: 5_000 } } } } });
+    const got = w.month(HAND);
+    addsUp(got, w.reports(HAND));
+    expect(byLine(got, '601-0001')).toEqual({ exhibition: 40_000, ga: 5_000 });
+    expect(suppliersOn(got)).toEqual([['sup-a', 30_000, 'share'], ['sup-b', 15_000, 'share']]);
+    expect(suppliersOn(got, 'exhibition')).toEqual([['sup-a', 26_667, 'share'], ['sup-b', 13_333, 'share']]);
+    expect(suppliersOn(got, 'ga')).toEqual([['sup-a', 3_333, 'share'], ['sup-b', 1_667, 'share']]);
+  });
+
   test('an account no longer on the P&L and a month off the grid count nothing', () => {
     const w = world({ typed: { [HAND]: LINES }, departments: { [HAND]: { '900-X999': { ga: { amtSen: 9 } } } } });
-    expect(w.reports(HAND)).toEqual(monthFigures(LINES, {}, ACCS));
+    expect(w.reports(HAND)).toEqual(monthFigures(LINES, {}, ACCS, NO_PURCHASES));
     addsUp(w.month(HAND), w.reports(HAND));
   });
 });
@@ -330,7 +349,7 @@ describe('what may be typed for one department', () => {
 describe("Performance's departments", () => {
   const PERF: ForecastDepartments = { ...SHARES, setupDismantle: null, figures: [], salesShares: {} };
   const fairs = { month: HAND, events: 1, estimated: 0, amounts: { sales: 50_000 } };
-  const month = (lines: ForecastLines, own: DepartmentLines, suppliers = {}) => departmentMonthFigures(lines, suppliers, own, ACCS, fairs, new Set(['500-0001']), PERF, {});
+  const month = (lines: ForecastLines, own: DepartmentLines, suppliers = {}) => departmentMonthFigures(lines, suppliers, own, ACCS, NO_PURCHASES, fairs, new Set(['500-0001']), PERF, {});
   const of = (got: ReturnType<typeof month>, code: string) => Object.fromEntries(got.departments.flatMap((d) => d.lines.filter((l) => l.code === code).map((l) => [d.key, [l.amountSen, l.keyed]])));
 
   test("stands in place of that department's average or its part of the company's line, not marked as typed there", () => {

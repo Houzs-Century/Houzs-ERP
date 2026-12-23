@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { deliveryStatus, refreshOutboundDelivery } from '../src/lib/mail-delivery';
+import { deliveryStatus, failureReason, refreshOutboundDelivery } from '../src/lib/mail-delivery';
 import type { Env } from '../src/types';
 
 const liveEnv = { ...env, RESEND_API_KEY: 're_test_key' } as unknown as Env;
@@ -78,6 +78,22 @@ describe('refreshOutboundDelivery', () => {
     expect(run.unreachable).toBe(1);
     expect(await statusOf('m-bounce')).toBeNull();
     expect(await bounceNotices()).toEqual([]);
+  });
+});
+
+describe('failureReason', () => {
+  test('shows the outbox reason only for a failed send', () => {
+    expect(failureReason('failed', 'resend 429: monthly_quota_exceeded [not retried: provider quota reached]')).toBe(
+      'resend 429: monthly_quota_exceeded [not retried: provider quota reached]',
+    );
+    expect(failureReason('pending', 'resend 500: boom')).toBeNull();
+    expect(failureReason(null, 'resend 422: suppressed')).toBeNull();
+  });
+
+  test('hides a key-shaped value in the reason', () => {
+    const shown = failureReason('failed', 'resend 401: api_key=re_abcdef123456789 refused'); // gitleaks:allow — a made-up key for the scrub test, not a credential
+    expect(shown).not.toContain('re_abcdef123456789');
+    expect(shown).toContain('[redacted]');
   });
 });
 

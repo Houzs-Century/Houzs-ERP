@@ -18,6 +18,7 @@ import type { SiHeader, SiItem } from '../../../vendor/scm/lib/sales-invoice-pdf
 import { useAccounts } from '../../../vendor/scm/lib/accounting-queries';
 import type { PdfAction } from '../../../vendor/scm/lib/pdf-common';
 import { fmtDate, fmtSen, todayMY } from '../../../../../shared/src/vendor/shared/format';
+import { Badge } from '../../../components/Badge';
 import { DataTable, type Column } from '../../../components/DataTable';
 import {
   DocBooks, DocSection, DocState, MoneyInDocPage, PaperPreview, byTime, journalTrail, personOf,
@@ -44,8 +45,21 @@ const NOTE_COLUMNS: Column<SalesInvoiceCreditNote>[] = [
 ];
 
 const LINE_COLUMNS: Column<SiItem>[] = [
-  { key: 'item', label: 'Item', render: (l) => l.item_code, getValue: (l) => l.item_code },
-  { key: 'description', label: 'Description', width: '320px', render: (l) => l.description ?? '—', getValue: (l) => l.description ?? '' },
+  {
+    key: 'item', label: 'Item',
+    render: (l) => (
+      <div className="flex flex-col items-start gap-0.5">
+        <span>{l.item_code}</span>
+        {l.to_follow && <Badge tone="warning" size="xs">To follow</Badge>}
+      </div>
+    ),
+    getValue: (l) => l.item_code,
+  },
+  {
+    key: 'description', label: 'Description', width: '320px',
+    render: (l) => l.description ?? '—',
+    getValue: (l) => [l.description, l.to_follow ? 'To follow' : ''].filter(Boolean).join(' · '),
+  },
   { key: 'qty', label: 'Qty', align: 'right', render: (l) => String(l.qty), getValue: (l) => l.qty },
   { key: 'price', label: 'Unit price', align: 'right', render: (l) => fmtSen(l.unit_price_sen), getValue: (l) => l.unit_price_sen },
   { key: 'amount', label: 'Amount', align: 'right', render: (l) => fmtSen(l.line_total_sen), getValue: (l) => l.line_total_sen },

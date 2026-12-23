@@ -2,12 +2,13 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env } from "../types";
 import { audit } from "../services/audit";
-import { approvalCounts, approvalHistory, BULK_MAX, bulkDecide, bulkIds, whyNotWaiting } from "../services/mcp-approvals";
-import { takeAwaitingApproval } from "../services/mcp-store";
+import { approvalCounts, approvalHistory, BULK_MAX, bulkDecide, bulkIds, filterOf, whyNotWaiting } from "../services/mcp-approvals";
+import { BULK_CONTINUE_MS } from "../services/mcp-bulk-store";
+import { openBulkChange, takeAwaitingApproval } from "../services/mcp-store";
 import { activeDelegationOf, decideAsDelegate, decisionsForOwner, delegatedWaiting, delegationsToMe, startDelegation, stopDelegation, type AuditFn, type Colleague } from "../services/mcp-delegation";
 import { everyoneApprovals, isSuperAdmin, stopOthers, SUPER_ADMIN_ONLY } from "../services/mcp-approval-oversight";
 import { postPersonalNotice } from "../services/personalNotice";
-import { adminOnly, callerOf, moneySightOf, runApprovedRow } from "./mcp";
+import { adminOnly, callerOf, continueBulkAs, moneySightOf, retryChangeAs, runApprovedRow } from "./mcp";
 
 type HonoEnv = { Bindings: Env };
 
@@ -30,7 +31,7 @@ approvalsRoutes.get("/me/approvals/list", async (c) => {
   const raw = c.req.query("state") ?? "waiting";
   if (!isFilter(raw)) return c.json({ error: `state must be one of ${FILTERS.join(", ")}` }, 400);
   const all = await approvalHistory(c.env.DB, c.get("user").id, Date.now());
-  const items = all.filter((it) => (raw === "done" ? it.state === "done" || it.state === "failed" : it.state === raw));
+  const items = all.filter((it) => filterOf(it.state) === raw);
   const u = c.get("user");
   const requestedBy = { name: u.name, login: u.email };
   return c.json({ items: items.map((it) => ({ ...it, requestedBy })), counts: approvalCounts(all) });
@@ -60,6 +61,21 @@ approvalsRoutes.post("/me/approvals/bulk", async (c) => {
     body.decision,
   );
   return c.json({ results, done: results.filter((r) => r.ok).length, total: results.length });
+});
+
+approvalsRoutes.post("/me/approvals/:id/continue", async (c) => {
+  if (!ownLogin(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  const u = c.get("user");
+  const row = await openBulkChange(c.env.DB, c.req.param("id"), u.id, Date.now() - BULK_CONTINUE_MS);
+  if (!row) return c.json({ error: "Nothing to continue: this change has ended, is not yours, or was approved more than a day ago. Look at it under Done." }, 404);
+  const r = await continueBulkAs(callerOf(c), u.id, row);
+  return r.ok ? c.json({ ok: true, done: !r.more, message: r.text, more: !!r.more }) : c.json({ error: r.text }, (r.status >= 400 && r.status < 600 ? r.status : 400) as 400);
+});
+
+approvalsRoutes.post("/me/approvals/:id/retry", async (c) => {
+  if (!ownLogin(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  const r = await retryChangeAs(callerOf(c), c.get("user").id, c.req.param("id"));
+  return r.ok ? c.json({ ok: true, message: r.text, approvalId: r.approvalId ?? null }) : c.json({ error: r.text }, (r.status >= 400 && r.status < 600 ? r.status : 400) as 400);
 });
 
 function auditFor(c: Context<HonoEnv>): AuditFn {

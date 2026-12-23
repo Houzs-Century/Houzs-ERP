@@ -177,9 +177,9 @@ export function proposeCrewDocNos(
   orders: Array<LastMileRow & Pick<PlanningOrder, 'so_doc_no'>>,
   date: string,
 ): string[] {
-  return orders
+  return [...new Set(orders
     .filter((o) => lastMileSideOf(o, date) === 'TIME_ARRANGED')
-    .map((o) => o.so_doc_no);
+    .map((o) => o.so_doc_no))];
 }
 
 /* ── Matching the crew intelligence back onto the day's EXISTING runs.

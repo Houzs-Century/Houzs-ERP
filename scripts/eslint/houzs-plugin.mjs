@@ -239,11 +239,23 @@ const noAbbreviatedNames = {
   },
 };
 
+const noRestrictedSyntax = {
+  meta: { type: 'suggestion', schema: { type: 'array' } },
+  create(context) {
+    return Object.fromEntries(
+      context.options.map(({ selector, message }) => [selector, (node) => context.report({ node, message })]),
+    );
+  },
+};
+
 export const houzsPlugin = {
   meta: { name: 'houzs' },
   rules: {
     'no-prose-comments': noProseComments,
     'no-imperative-timers': noImperativeTimers,
     'no-abbreviated-names': noAbbreviatedNames,
+    'no-restricted-syntax': noRestrictedSyntax,
   },
 };
+
+export default houzsPlugin;

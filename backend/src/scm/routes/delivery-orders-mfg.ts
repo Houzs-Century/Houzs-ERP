@@ -2,6 +2,7 @@
 import { isDsBatch, dsRackLabels } from '../lib/dead-stock-tags';
 import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
 import { deliverableSoLines } from '../lib/deliverable-so-lines';
+import { pendingItemsNote } from '../lib/do-pending-note';
 import { yymmFor } from '../../services/documentRefs';
 import { Hono } from 'hono';
 import { propagateDoCrewToTrip } from '../lib/trip-crew-sync';
@@ -114,6 +115,7 @@ import { buildDoReversalRows } from '../lib/do-reversal';
 import { resolveDoLineWarehouses, resolveDoLineStock, ownWarehouseLegs, doShipFromWarehouseId } from '../lib/do-line-warehouses';
 import { resolveHardBoundCostBatches, costBatchNoteText, type CostBatchMode, type CostBatchNote } from '../lib/hard-bound-cost-batch';
 import { doWarehouseLabels } from '../lib/do-warehouse-labels';
+import { loadDoLineSoFacts } from '../lib/do-line-so-facts';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
 import { doConfirmPreflight } from '../lib/do-confirm-preflight';
 import { currentDocNoByKey, type CurrentEvent } from '../lib/current-doc';
@@ -1879,8 +1881,11 @@ deliveryOrdersMfg.get('/:id', async (c) => {
     }
     for (const [k, v] of await dsRackLabels(sb, doCo, [...dsBySoItem.values()])) dsRack.set(k, v);
   }
+  const soFacts = await loadDoLineSoFacts(sb, c, lineSoItemIds);
+  if (soFacts.error !== null) return c.json({ error: 'load_failed', reason: soFacts.error }, 500);
   const items = rawItems.map((it) => {
     const wid = lineWh.get(it.id) ?? null;
+    const fromSo = it.so_item_id ? soFacts.bySoItem.get(it.so_item_id as string) : undefined;
     const traced = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
     const ds = it.so_item_id ? dsBySoItem.get(it.so_item_id as string) ?? null : null;
     const src = ds && !traced.source_pos.some((p) => isDsBatch(p))
@@ -1896,6 +1901,8 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       racks: src.racks,
       source_chains: chainsByLine.get(it.id) ?? [],
       rack_suggested: src.rack_suggested,
+      so_remark: fromSo?.remark ?? null,
+      so_po_numbers: fromSo?.poNumbers ?? [],
       so_doc_no: it.so_item_id ? (soDocBySoItem.get(it.so_item_id as string) ?? null) : null,
       so_delivery_date: it.so_item_id
         ? (soDeliveryByDoc.get(soDocBySoItem.get(it.so_item_id as string) ?? '') ?? null)
@@ -2507,6 +2514,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     emergency_contact_phone: emPhoneRaw ? (normalizePhone(emPhoneRaw) ?? emPhoneRaw) : null,
     emergency_contact_relationship: (head.emergency_contact_relationship as string | null) ?? null,
     currency: (head.currency as string | null) ?? 'MYR',
+    note: pendingItemsNote(remainingMap.values(), pickQtyById),
     status: (body.asDraft === true) ? 'DRAFT' : 'LOADED',
     is_dropship: dropShipped,
     created_by: user.id,

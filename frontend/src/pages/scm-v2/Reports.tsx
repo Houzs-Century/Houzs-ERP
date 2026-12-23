@@ -49,7 +49,8 @@ import { useReportTree, type Level } from './ReportLayoutTree';
 import { ReportLayoutEditor } from './ReportLayoutEditor';
 import { balanceSheetLines, monthlyDepth, pnlLines } from '../../vendor/scm/lib/report-monthly';
 import { useBalanceSheetForecast } from '../../vendor/scm/lib/bs-forecast-queries';
-import { bsForecastColumns, bsForecastNote, fbKey } from './reports/bsForecast';
+import { BS_FORECAST_LEGEND, bsForecastColumns, bsForecastNote, fbKey } from './reports/bsForecast';
+import { ColumnLegend } from './reports/ColumnLegend';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { FinanceDateRange } from './reports/FinanceDateRange';
 import { useReportRange } from './reports/useReportRange';
@@ -68,16 +69,16 @@ import {
   PNL_SERIES, ReportBarChart, chartMonths, pnlBars, useChartMonths, useChartPeriods, type ChartMonth,
 } from './reports/ReportBarChart';
 import type { ChartWindow } from './reports/chartWindow';
-import type { DashboardPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import type { DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
 import s from './reports/Statement.module.css';
 
 type Line = { code: string; name: string; amountSen: number };
 
 /** A month of the P&L chart: the dashboard's own figures. */
-export const pnlChartMonth = (p: DashboardPeriod): Omit<ChartMonth, 'month'> | null => (p.actual ? pnlBars(p.actual) : null);
+export const pnlChartMonth = (p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null => (p.actual ? pnlBars(p.actual) : null);
 
 function PnlChart({ win }: { win: ChartWindow }) {
-  const periods = useChartPeriods(win);
+  const periods = useChartPeriods(win, 'pnl');
   return (
     <ReportBarChart
       title="Revenue, cost and expenses"
@@ -316,6 +317,7 @@ export const BalanceSheetTab = () => {
       )}
       {usable && forecastOn && fq.isError && <ReportMessage tone="error">The forecast did not load — switch it off and on to retry.</ReportMessage>}
       {usable && (reads.loading || (forecastOn && fq.isLoading)) && <StatementSkeleton label="Adding the ledger up" />}
+      {usable && !reads.loading && !(forecastOn && fq.isLoading) && lines.length > 0 && forecastOn && fq.data && <ColumnLegend items={BS_FORECAST_LEGEND} />}
       {usable && !reads.loading && !(forecastOn && fq.isLoading) && lines.length > 0 && (
         <StatementTable
           widthsKey={view === 'month' ? (forecastOn ? 'month-forecast' : 'month') : 'single'}

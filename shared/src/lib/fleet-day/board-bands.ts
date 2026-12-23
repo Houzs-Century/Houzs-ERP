@@ -1,4 +1,5 @@
 import type { PlanningOrder } from './types';
+import { rowRefOf } from './row-target';
 
 /** A Delivery Planning board band: 1 = within 15 days, 2 = 16-30, 3 = 31-60, 4 = 61-90, 5 = further or no date. */
 export type BandNo = 1 | 2 | 3 | 4 | 5;
@@ -17,7 +18,7 @@ export function bandOrder(first: BandNo): BandNo[] {
   return [first, ...([1, 2, 3, 4, 5] as BandNo[]).filter((b) => b !== first)];
 }
 
-const rowKey = (o: PlanningOrder) => `${o.row_type}:${o.so_doc_no}`;
+const rowKey = (o: PlanningOrder) => `${o.row_type}:${rowRefOf(o)}`;
 
 /** Band rows in load order, each row once. */
 export function mergeBands(parts: ReadonlyArray<readonly PlanningOrder[]>): PlanningOrder[] {

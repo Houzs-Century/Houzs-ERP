@@ -104,7 +104,7 @@ function ForgotPage() {
   if (sent) {
     return (
       <AuthFrame title="Check your email">
-        <Notice>If that email signs in here, a link is on its way. It works once, for 1 hour. Look in your spam folder too.</Notice>
+        <Notice>If this email is registered, we have tried to send a reset link. If none arrives in a few minutes, ask your Houzs contact to send one. Look in your spam folder too.</Notice>
         <div className="mt-4 text-center">{back}</div>
       </AuthFrame>
     );

@@ -23,6 +23,7 @@ import { folderOpen } from '../../../vendor/scm/lib/report-layout';
 import type { Level } from '../ReportLayoutTree';
 import { readGridLayout, writeGridLayout } from './reportPrefs';
 import s from './FinanceGrid.module.css';
+import type { ColumnTint } from './statementColumns';
 import { printFrameAs } from '../../../lib/printFrame';
 
 export type GridKind = 'money' | 'int' | 'pct' | 'text' | 'center';
@@ -34,8 +35,10 @@ export type GridColumn = {
   width: number;
   total?: boolean;
   edge?: boolean;
+  softEdge?: boolean;
   widthKey?: string;
   tools?: ReactNode;
+  tint?: ColumnTint;
 };
 /** A list's own cell: what it shows, how it sorts and prints. */
 export type GridNode = { node: ReactNode; sort?: number | string; text?: string; title?: string };
@@ -375,10 +378,11 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
       const v = withValues ? r.cells[c.key] : undefined;
       const dress = isDressed(v) ? v : null;
       const cls = [
-        s.cell, c.kind === 'text' ? s.cellText : c.kind === 'center' ? s.cellCenter : '', c.total ? s.colTotal : '', c.edge ? s.colEdge : '',
+        s.cell, c.kind === 'text' ? s.cellText : c.kind === 'center' ? s.cellCenter : '', c.total ? s.colTotal : '', c.edge ? s.colEdge : c.softEdge ? s.colSoftEdge : '',
         dress?.boxes != null ? s.typeCell : dress?.look === 'average' ? s.lookAverage : dress?.look === 'typed' ? s.lookTyped : '', fz.cls,
       ].join(' ');
       const estimate = withValues ? r.estimate?.[c.key] ?? null : null;
+      const column = c.group ? `${c.group} · ${c.label}` : c.label;
       const opens = withValues && r.detail != null && r.detail(c.key, closeDrill) != null;
       const pressed = drill?.row === r.id && drill.col === c.key && drill.at === at;
       const press = () => setDrill(pressed ? null : { row: r.id, col: c.key, at });
@@ -388,7 +392,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
         inner = (
           <span className={s.boxes} data-fit>
             {opens && (
-              <button type="button" className={s.source} tabIndex={-1} data-screen="" aria-pressed={pressed} aria-label={`Where ${label}, ${c.label} comes from`}
+              <button type="button" className={s.source} tabIndex={-1} data-screen="" aria-pressed={pressed} aria-label={`Where ${label}, ${column} comes from`}
                 title="Where it comes from" onClick={press}><Info size={12} strokeWidth={2} aria-hidden /></button>
             )}
             {dress.boxes}
@@ -407,7 +411,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
         ) : <span className={s.inner} data-fit>{shownFig}</span>;
       }
       cells.push(
-        <td key={c.key} data-col={c.key} data-column={dress?.boxes != null ? c.label : undefined} className={estimate ? `${cls} ${s.estimate}` : cls} style={fz.style}
+        <td key={c.key} data-col={c.key} data-tint={c.tint} data-column={dress?.boxes != null ? column : undefined} className={estimate ? `${cls} ${s.estimate}` : cls} style={fz.style}
           title={estimate ?? dress?.title ?? undefined} data-estimate={estimate ? '' : undefined}>{inner}</td>,
       );
     });
@@ -437,9 +441,9 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
   const grouped = shown.some((c) => c.group);
   const headCell = (c: GridColumn, rowSpan?: number) => {
     const fz = frozenStyle(c.key);
-    const cls = [s.head, c.kind === 'text' ? s.headText : '', c.total ? s.headTotal : '', c.edge ? s.colEdge : '', dropAt === c.key ? s.dropBefore : '', fz.cls].join(' ');
+    const cls = [s.head, c.kind === 'text' ? s.headText : '', c.total ? s.headTotal : '', c.edge ? s.colEdge : c.softEdge ? s.colSoftEdge : '', dropAt === c.key ? s.dropBefore : '', fz.cls].join(' ');
     return (
-      <th key={c.key} data-col={c.key} rowSpan={rowSpan} className={cls} style={fz.style} draggable
+      <th key={c.key} data-col={c.key} data-tint={c.tint} rowSpan={rowSpan} className={cls} style={fz.style} draggable
         onDragStart={onDragStart(c.key)} onDragOver={onDragOver(c.key)} onDragLeave={() => setDropAt(null)} onDrop={onDrop(c.key)}
         onDragEnd={() => { dragKey.current = null; setDropAt(null); }} onContextMenu={openMenu(c.key)} title="Drag to move · right-click for more">
         <span data-fit>{c.label}{sort?.key === c.key && <span className={s.sortMark}>{sort.dir === 1 ? '▲' : '▼'}</span>}</span>

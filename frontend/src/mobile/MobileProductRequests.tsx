@@ -24,7 +24,7 @@
 import { useMemo, useRef, useState } from "react";
 import { activeOptions, maintPickerValues } from "@2990s/shared";
 import {
-  APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
+  AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, amendLinesText, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
   mayClose, mayRaisePco, needsModel, productText, requesterMayChange, specText, totalQty,
   fetchProductRequestFileBlobUrl, useApproveProductRequest, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
   useProductRequest, useProductRequestFiles, useProductRequests, useProductRequestSupplierOptions, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
@@ -147,6 +147,8 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
   const link = useLinkSkuToRequestLine();
   const close = useCloseProductRequest();
   const files = useProductRequestFiles(id);
+  const amendments = useProductRequestAmendments(id);
+  const decide = useDecideProductRequestAmendment();
   const upload = useUploadProductRequestFile();
   const removeFile = useDeleteProductRequestFile();
   const camRef = useRef<HTMLInputElement>(null);
@@ -215,6 +217,16 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
       void notify({ title: `Line ${l.line_no} is ${res.sku.code}`, body: left === 0 ? "Every line has its SKU — raise the PC Order or Purchase Order on the computer." : `${left} line${left === 1 ? "" : "s"} still need${left === 1 ? "s" : ""} a SKU.` });
     } catch { }
   };
+  const onDecide = async (a: ProductRequestAmendment, action: "approve" | "reject" | "withdraw") => {
+    if (action === "reject") {
+      const note = await askPrompt({ title: `Reject ${a.amendment_no}?`, body: "The request stays as it is.", confirmLabel: "Reject", input: { label: "Why it is rejected", required: true } });
+      if (note) decide.mutate({ id: a.id, action, note });
+      return;
+    }
+    const body = action === "approve" ? `The lines become: ${amendLinesText(a.new_lines)}.` : "The request stays as it is.";
+    if (!(await askConfirm({ title: `${action === "approve" ? "Approve" : "Withdraw"} ${a.amendment_no}?`, body, confirmLabel: action === "approve" ? "Approve" : "Withdraw", danger: action === "withdraw" }))) return;
+    decide.mutate({ id: a.id, action, note: null });
+  };
   const onClose = async () => {
     if (!(await askConfirm({ title: `Close ${r.request_no}?`, body: "Nothing more will be done on it.", confirmLabel: "Close request" }))) return;
     close.mutate({ id: r.id });
@@ -273,6 +285,26 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
             <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
               <button type="button" className="btn" onClick={() => void onBuild(l)} disabled={build.isPending}>Create Model + SKU</button>
               <button type="button" className="btn" onClick={() => void onLink(l)} disabled={link.isPending}>Existing SKU</button>
+            </div>
+          )}
+        </div>
+      ))}
+      {(amendments.data?.amendments ?? []).length > 0 && <div className="sc-sl"><span className="t">Amendments</span><span className="ln" /></div>}
+      {(amendments.data?.amendments ?? []).map((a) => (
+        <div key={a.id} className="card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 4, fontSize: 12.5 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+            <span style={{ fontWeight: 700 }}>{a.amendment_no}</span>
+            <span style={{ fontWeight: 600, fontSize: 11.5, color: AMENDMENT_STATUS[a.status].tone }}>{AMENDMENT_STATUS[a.status].label}</span>
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--mut)" }}>{amendLinesText(a.old_lines)} → {amendLinesText(a.new_lines)}</div>
+          {a.reason && <div>{a.reason}</div>}
+          {a.decision_note && <div style={{ color: "var(--mut)" }}>{a.decided_by ?? "The Purchaser"}: {a.decision_note}</div>}
+          {a.po_amendment_no && <div style={{ color: "var(--mut)" }}>PO amendment {a.po_amendment_no}</div>}
+          {a.status === "REQUESTED" && (approver || Number(a.requested_by) === me) && (
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              {approver && <button type="button" className="btn" style={{ flex: 1 }} onClick={() => void onDecide(a, "approve")} disabled={decide.isPending}>Approve</button>}
+              {approver && <button type="button" className="btn-danger" style={{ flex: 1 }} onClick={() => void onDecide(a, "reject")} disabled={decide.isPending}>Reject…</button>}
+              <button type="button" className="btn" style={{ flex: 1, background: "var(--bg)", color: "var(--ink)" }} onClick={() => void onDecide(a, "withdraw")} disabled={decide.isPending}>Withdraw</button>
             </div>
           )}
         </div>
