@@ -19,6 +19,7 @@ import {
 } from '../lib/inventory-movements';
 import { computeVariantKey, effectiveDelivery, effectiveSoDelivery, isServiceLine, type VariantAttrs } from '../shared';
 import { warehouseLabel } from '../lib/warehouse-label';
+import { readFailure, readFailureError } from '../lib/read-failure';
 import { deadStockQty, isNonSellingWarehouseType } from '../lib/non-selling-warehouse';
 import { fillStockAgainstDemand, locationKindOf } from '../lib/procurement-period';
 import { loadOpenDemand } from '../lib/open-demand';
@@ -91,7 +92,8 @@ async function loadNonSellingWarehouseIds(
   c: Parameters<typeof scopeToCompany>[1],
 ): Promise<Set<string>> {
   const ids = new Set<string>();
-  const { data } = await scopeToCompany(sb.from('warehouses').select('id, type'), c);
+  const { data, error } = await scopeToCompany(sb.from('warehouses').select('id, type'), c);
+  if (error) throw readFailureError('warehouses', error);
   for (const w of (data ?? []) as Array<{ id: string; type: string | null }>) {
     if (isNonSellingWarehouseType(w.type)) ids.add(w.id);
   }
@@ -389,10 +391,7 @@ export const productTotalsHandler = async (
       const { data: bal, error: balErr } = await chunkIn(codes, (batch, from, to) => pgrestIn(scopeToCompany(sb
         .from('inventory_balances').select('item_code, qty'), c)
         .in('warehouse_id', warehouseIds), 'item_code', batch).order('item_code').order('warehouse_id').order('variant_key').order('company_id').range(from, to));
-      if (balErr) {
-        // eslint-disable-next-line no-console
-        console.error('[inventory] warehouse balances read failed:', (balErr as { message?: unknown }).message ?? balErr);
-      }
+      if (balErr) return c.json(readFailure('inventory_balances', balErr), 500);
       for (const r of (bal ?? []) as Array<{ item_code: string; qty: number }>) {
         whStock.set(r.item_code, (whStock.get(r.item_code) ?? 0) + Number(r.qty ?? 0));
       }
@@ -406,10 +405,7 @@ export const productTotalsHandler = async (
       const { data: nsBal, error: nsErr } = await chunkIn(codes, (batch, from, to) => pgrestIn(scopeToCompany(sb
         .from('inventory_balances').select('item_code, qty'), c)
         .in('warehouse_id', scopedNonSelling), 'item_code', batch).order('item_code').order('warehouse_id').order('variant_key').order('company_id').range(from, to));
-      if (nsErr) {
-        // eslint-disable-next-line no-console
-        console.error('[inventory] non-selling balances read failed:', (nsErr as { message?: unknown }).message ?? nsErr);
-      }
+      if (nsErr) return c.json(readFailure('inventory_balances', nsErr), 500);
       for (const r of (nsBal ?? []) as Array<{ item_code: string; qty: number }>) {
         nonSellingQty.set(r.item_code, (nonSellingQty.get(r.item_code) ?? 0) + Number(r.qty ?? 0));
       }
@@ -440,10 +436,7 @@ export const productTotalsHandler = async (
       nettingEmbedded = false;
       ({ data: demand, error: demandErr } = await readDemand(false));
     }
-    if (demandErr) {
-      // eslint-disable-next-line no-console
-      console.error('[inventory] SO demand read failed:', (demandErr as { message?: unknown }).message ?? demandErr);
-    }
+    if (demandErr) return c.json(readFailure('so_lines', demandErr), 500);
     type DemandSoHead = { status: string; customer_delivery_date: string | null; debtor_name: string | null; so_date: string | null };
     const openDemand = ((demand ?? []) as unknown as Array<EmbeddedDemandLine & { doc_no: string; item_code: string; qty: number; line_delivery_date: string | null; so: DemandSoHead | DemandSoHead[] | null }>)
       .map((r) => ({ ...r, qty: Number(r.qty ?? 0), so: Array.isArray(r.so) ? r.so[0] : r.so }))
@@ -472,10 +465,7 @@ export const productTotalsHandler = async (
     const { data: poItems, error: poErr } = await chunkIn(codes, (batch, from, to) => pgrestIn(scopeToCompany(sb
       .from('purchase_order_items')
       .select('item_code, qty, received_qty, delivery_date, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, warehouse_id, po:purchase_orders!inner(po_number, status, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, purchase_location_id)'), c), 'item_code', batch).in('po.status', [...PO_LIVE]).order('id').range(from, to));
-    if (poErr) {
-      // eslint-disable-next-line no-console
-      console.error('[inventory] incoming PO lines read failed:', (poErr as { message?: unknown }).message ?? poErr);
-    }
+    if (poErr) return c.json(readFailure('po_lines', poErr), 500);
     for (const r of (poItems ?? []) as Array<{ item_code: string; qty: number; received_qty: number | null; delivery_date: string | null; supplier_delivery_date_2: string | null; supplier_delivery_date_3: string | null; supplier_delivery_date_4: string | null; warehouse_id: string | null; po: { po_number: string; status: string; expected_at: string | null; supplier_delivery_date_2: string | null; supplier_delivery_date_3: string | null; supplier_delivery_date_4: string | null; purchase_location_id: string | null } | Array<{ po_number: string; status: string; expected_at: string | null; supplier_delivery_date_2: string | null; supplier_delivery_date_3: string | null; supplier_delivery_date_4: string | null; purchase_location_id: string | null }> | null }>) {
       const po = Array.isArray(r.po) ? r.po[0] : r.po;
       if (!po || !PO_LIVE.has(po.status)) continue;
@@ -507,10 +497,7 @@ export const productTotalsHandler = async (
       if (scopedToWarehouses) lq = lq.in('warehouse_id', warehouseIds);
       return lq.order('received_at').order('id').range(from, to);
     });
-    if (lotsErr) {
-      // eslint-disable-next-line no-console
-      console.error('[inventory] open lots read failed:', (lotsErr as { message?: unknown }).message ?? lotsErr);
-    }
+    if (lotsErr) return c.json(readFailure('inventory_lots', lotsErr), 500);
     for (const r of (lots ?? []) as Array<{ item_code: string; warehouse_id: string | null; received_at: string | null; qty_remaining: number | null; remaining_value_sen: number | null; source_doc_type: string | null; source_doc_no: string | null; batch_no: string | null }>) {
       if (r.warehouse_id) {
         const byWh = lotsByWh.get(r.item_code) ?? new Map<string, { qty: number; held: number }>();

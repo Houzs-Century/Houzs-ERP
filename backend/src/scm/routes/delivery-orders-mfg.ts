@@ -51,7 +51,7 @@ async function queueAcDoEdit(c: any, id: string, retire: AcRetiredLine[] = [], n
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { shippedDoSpecRefusal } from '../lib/do-spec-lock-check';
 import { doSpecLocked } from '../shared/do-spec-lock';
-import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, type DoUnitReturn } from '../lib/do-resync-return';
+import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, splitReturnByBatch, type DoUnitReturn } from '../lib/do-resync-return';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, type VariantAttrs } from '../shared';
 import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync';
 import { loadIncomingLines, subtractOutstanding, allocateExpectedBatches } from '../lib/do-live-allocator';
@@ -1146,9 +1146,7 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
     }
   }
 
-  const baseSelect = batchAware
-    ? 'movement_type, warehouse_id, item_code, variant_key, batch_no, qty, unit_cost_sen, total_cost_sen, product_name'
-    : 'movement_type, warehouse_id, item_code, variant_key, qty, unit_cost_sen, total_cost_sen, product_name';
+  const baseSelect = 'movement_type, warehouse_id, item_code, variant_key, batch_no, qty, unit_cost_sen, total_cost_sen, product_name';
   let movsRes = await sb.from('inventory_movements')
     .select(`${baseSelect}, correction_seq`)
     .eq('source_doc_type', 'DO')
@@ -1161,23 +1159,34 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
   }
   if (movsRes.error) return noteResyncReadFailure(sb, deliveryOrderId, doHeader, 'the DO stock movements', movsRes.error);
   const movs = movsRes.data;
-  type Agg = { out_qty: number; in_qty: number; out_total_cost: number; product_name: string | null; max_seq: number };
+  type Agg = { out_qty: number; in_qty: number; out_total_cost: number; product_name: string | null; netByBatch: Map<string, number> };
   const aggByBucket = new Map<string, Agg>();
+  const lastSeq = new Map<string, number>();
+  const nextSeq = (itemCode: string, variantKey: string): number => {
+    const seqKey = `${itemCode}::${variantKey}`;
+    const seq = (lastSeq.get(seqKey) ?? 0) + 1;
+    lastSeq.set(seqKey, seq);
+    return seq;
+  };
   for (const m of (movs ?? []) as Array<{
     movement_type: string; warehouse_id: string; item_code: string; variant_key: string | null; batch_no?: string | null;
     qty: number; unit_cost_sen: number | null; total_cost_sen: number | null; product_name: string | null;
     correction_seq?: number | null;
   }>) {
-    const k = `${m.warehouse_id}::${m.item_code}::${m.variant_key ?? ''}::${m.batch_no ?? ''}`;
+    const batch = m.batch_no ?? '';
+    const k = `${m.warehouse_id}::${m.item_code}::${m.variant_key ?? ''}::${batchAware ? batch : ''}`;
     let agg = aggByBucket.get(k);
-    if (!agg) { agg = { out_qty: 0, in_qty: 0, out_total_cost: 0, product_name: m.product_name, max_seq: 0 }; aggByBucket.set(k, agg); }
+    if (!agg) { agg = { out_qty: 0, in_qty: 0, out_total_cost: 0, product_name: m.product_name, netByBatch: new Map() }; aggByBucket.set(k, agg); }
     if (m.movement_type === 'OUT') {
       agg.out_qty += Number(m.qty ?? 0);
       agg.out_total_cost += Number(m.total_cost_sen ?? 0);
+      agg.netByBatch.set(batch, (agg.netByBatch.get(batch) ?? 0) + Number(m.qty ?? 0));
     } else if (m.movement_type === 'IN') {
       agg.in_qty += Number(m.qty ?? 0);
+      agg.netByBatch.set(batch, (agg.netByBatch.get(batch) ?? 0) - Number(m.qty ?? 0));
     }
-    agg.max_seq = Math.max(agg.max_seq, Number(m.correction_seq ?? 0));
+    const seqKey = `${m.item_code}::${m.variant_key ?? ''}`;
+    lastSeq.set(seqKey, Math.max(lastSeq.get(seqKey) ?? 0, Number(m.correction_seq ?? 0)));
     if (!agg.product_name) agg.product_name = m.product_name;
   }
 
@@ -1189,7 +1198,7 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
   const returns: DoUnitReturn[] = [];
   for (const k of allKeys) {
     const t = targetByBucket.get(k);
-    const a = aggByBucket.get(k) ?? { out_qty: 0, in_qty: 0, out_total_cost: 0, product_name: null, max_seq: 0 };
+    const a = aggByBucket.get(k) ?? { out_qty: 0, in_qty: 0, out_total_cost: 0, product_name: null, netByBatch: new Map<string, number>() };
     const target_qty = t?.qty ?? 0;
     const current_net_out = a.out_qty - a.in_qty;
     const delta = target_qty - current_net_out;
@@ -1200,7 +1209,6 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
     const variant_key = parts[2] ?? '';
     const batch_no = parts[3] || null;
     const product_name = t?.product_name ?? a.product_name ?? null;
-    const correction_seq = a.max_seq + 1;
     if (delta > 0) {
       writes.push({
         movement_type: 'OUT',
@@ -1210,7 +1218,7 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
         source_doc_type: 'DO',
         source_doc_id: deliveryOrderId,
         source_doc_no: doNo,
-        correction_seq,
+        correction_seq: nextSeq(item_code, variant_key),
         performed_by: performedBy,
         notes: ['Resync: line qty increased / line added (shipped DO).', costBatchNoteText(costNotes.filter((n) =>
           n.warehouseId === warehouse_id && n.itemCode === item_code && n.variantKey === variant_key
@@ -1218,7 +1226,9 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
         ...(batch_no ? { batch_no } : {}),
       });
     } else {
-      returns.push({ warehouse_id, item_code, variant_key, batch_no, qty: -delta, correction_seq });
+      for (const part of splitReturnByBatch(a.netByBatch, -delta)) {
+        returns.push({ warehouse_id, item_code, variant_key, batch_no: part.batch_no, qty: part.qty, correction_seq: nextSeq(item_code, variant_key) });
+      }
     }
   }
 
@@ -3157,7 +3167,7 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
 
   const { data: prev } = await scopeToCompanyId(sb.from('delivery_order_items')
     .select('qty, unit_price_sen, discount_sen, unit_cost_sen, item_code, item_group, description, uom, variants, notes, so_item_id, line_total_sen, rack_id, line_delivery_date, committed_po_batch_no, committed_variant_key, committed_batch_strict')
-    .eq('id', itemId), co.companyId).maybeSingle();
+    .eq('id', itemId).eq('delivery_order_id', id), co.companyId).maybeSingle();
   if (!prev) return c.json(NOT_THIS_COMPANY, 404);
   if (it.variants !== undefined && prev.so_item_id && variantTrackedCompany(co.companyId)
     && !doSpecLocked((own as { status: string | null }).status)) {
@@ -3326,7 +3336,7 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
     updates['description2'] = buildVariantSummary(String(effGroup ?? ''), effVariants ?? null) || null;
   }
 
-  const { error } = await scopeToCompanyId(sb.from('delivery_order_items').update(updates).eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('delivery_order_items').update(updates).eq('id', itemId).eq('delivery_order_id', id), co.companyId);
   if (isSoLineOverDelivered(error)) return c.json({ error: 'over_remaining', message: 'New qty exceeds the most this line can deliver for the linked Sales Order line.', soItemId: prev.so_item_id ?? null, reason: error?.message }, 409);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
 
@@ -3388,13 +3398,13 @@ deliveryOrdersMfg.delete('/:id/items/:itemId', async (c) => {
 
   const { data: doomedRow } = await scopeToCompanyId(sb.from('delivery_order_items')
     .select('item_code, description, qty, unit_price_sen, discount_sen, line_total_sen')
-    .eq('id', itemId), co.companyId).maybeSingle();
+    .eq('id', itemId).eq('delivery_order_id', id), co.companyId).maybeSingle();
   if (!doomedRow) return c.json(NOT_THIS_COMPANY, 404);
   const doomed = (doomedRow ?? {}) as Record<string, unknown>;
 
   const retire = await retiredLineOf(sb, 'delivery_order_items', itemId);
 
-  const { error } = await scopeToCompanyId(sb.from('delivery_order_items').delete().eq('id', itemId), co.companyId);
+  const { error } = await scopeToCompanyId(sb.from('delivery_order_items').delete().eq('id', itemId).eq('delivery_order_id', id), co.companyId);
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
 
   {

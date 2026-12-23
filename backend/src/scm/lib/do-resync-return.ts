@@ -29,6 +29,23 @@ export type DoUnitReturn = {
   correction_seq: number;
 };
 
+/** Which batches a return comes off when no line of the DO names one any more: the
+ *  units still out under a PO batch first (their line is the one that went), then
+ *  the un-batched ones. fn_return_do_units_at_cost matches the batch exactly. */
+export function splitReturnByBatch(
+  netByBatch: ReadonlyMap<string, number>, qty: number,
+): Array<{ batch_no: string | null; qty: number }> {
+  const out: Array<{ batch_no: string | null; qty: number }> = [];
+  let left = qty;
+  for (const [batch, net] of [...netByBatch].sort(([a], [b]) => Number(a === '') - Number(b === ''))) {
+    const take = Math.min(left, net);
+    if (take <= 0) continue;
+    out.push({ batch_no: batch || null, qty: take });
+    left -= take;
+  }
+  return out;
+}
+
 /** The RPC arguments, named EXACTLY as the SQL function's parameters. PostgREST
  *  matches a function by its argument names; one wrong name is "function not
  *  found", which is how this call failed for three months. Pinned by
