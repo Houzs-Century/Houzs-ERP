@@ -6,7 +6,7 @@ import { fieldValue, proposeRouteChange, type RouteOut, type RouteWriteDeps, typ
 import { matchRoute } from "./mcp-route-catalog";
 import type { ModuleSwitches } from "./mcp-store";
 import { APPROVAL_SOURCES, pendingApprovals, proposeDecision } from "./mcp-approvals";
-import { BULK_MAX, BULK_TOOL, proposeBulkChange } from "./mcp-bulk";
+import { BULK_MAX, BULK_TOOL, JOB_MAX, JOB_TOOL, proposeBulkChange, proposeJob } from "./mcp-bulk";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -83,6 +83,27 @@ export const ROUTE_TOOLS = [
     annotations: proposeHint,
   },
   {
+    name: JOB_TOOL,
+    title: "Propose one piece of work in several steps (the person approves once)",
+    description: `One card for the 2 to ${JOB_MAX} steps of ONE piece of work, so the person reads them together and approves ONCE instead of once per step. Example: a customer complaint = open the service case (with the technician in assigned_to), move the delivery date, reply to the customer. steps is a list of {method, path, body}, each exactly as propose_change would take it, in the order they should happen; a step may open a new record. One step per record: put all of a record's fields in one step. Taking something away is never a step: propose it on its own. A job card is ALWAYS high-risk, whatever its steps are, so it is finished only by the person's own Approve click on the ERP approval list. THE STEPS ARE NOT ALL-OR-NOTHING: they run one after another, and if one fails the steps before it stay done and are not rolled back, the job STOPS there, and the steps after it are not attempted. Putting a step back differs per step: a step that only changes fields can usually be undone for 7 days, but a step that OPENS a record, SENDS something out, changes lines or is reviewed by the ERP can NEVER be put back through the AI, and the card marks each of those with its reason. Tell the person all of that in those words. ${RULE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short name for the whole piece of work, e.g. Complaint from Mrs Tan on HC-SO-2612-014" },
+        steps: {
+          type: "array",
+          minItems: 2,
+          maxItems: JOB_MAX,
+          items: { type: "object", properties: { method: { type: "string", enum: WRITE_METHODS.filter((m) => m !== "DELETE") }, path: { type: "string" }, body: { type: "object", additionalProperties: true }, company: COMPANY }, required: ["method", "path", "body"], additionalProperties: false },
+        },
+        company: COMPANY,
+      },
+      required: ["steps"],
+      additionalProperties: false,
+    },
+    annotations: proposeHint,
+  },
+  {
     name: "propose_so_update",
     title: "Propose a sales order date / header change",
     description: `Change a sales order's dates or header (customerDeliveryDate, processingDate, amendedDeliveryDate + amendReason, amendDateFromCustomer, targetDate, soDate, address, phone, note, remarks ...), the same as Save on the SO page. ${RULE}`,
@@ -152,7 +173,7 @@ const WRAPPER_MODULE: Record<string, string> = {
 export function routeToolVisible(name: string, master: boolean, mods: ModuleSwitches): boolean {
   if (!isRouteTool(name)) return true;
   if (!master) return false;
-  if (name === "propose_change" || name === BULK_TOOL || APPROVAL_TOOLS.some((t) => t.name === name)) return Object.values(mods).some((m) => m.on);
+  if (name === "propose_change" || name === BULK_TOOL || name === JOB_TOOL || APPROVAL_TOOLS.some((t) => t.name === name)) return Object.values(mods).some((m) => m.on);
   const m = WRAPPER_MODULE[name];
   return Object.prototype.hasOwnProperty.call(mods, m) && mods[m].on;
 }
@@ -279,6 +300,7 @@ export async function runRouteTool(deps: RouteWriteDeps, name: string, args: Obj
   }
   if (name === "approve" || name === "reject") return proposeDecision(deps, name, args, company);
   if (name === BULK_TOOL) return proposeBulkChange(deps, args, company, proposeRouteChange);
+  if (name === JOB_TOOL) return proposeJob(deps, args, company, proposeRouteChange);
   const w = await wrapperRequest(deps, name, args, company);
   if (!w.ok) return w.out;
   if (name !== "propose_change" && !matchRoute(w.req.method, w.req.path)) return refuse("That record cannot be changed through the AI.", 400, name);

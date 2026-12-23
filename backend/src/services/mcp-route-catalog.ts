@@ -171,3 +171,17 @@ export function beforePathFor(route: CatalogRoute, params: Record<string, string
     })
     .join("/");
 }
+
+/** The sends a route makes to a party on file for this body (owner 2026-12-15: allowed at high, to the record's own party only). */
+export function sendsFor(route: CatalogRoute, body: unknown): RouteSend[] {
+  const b = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  return (route.sends ?? []).filter((x) => !x.when || x.when.in.includes(String(b[x.when.key] ?? "").trim().toUpperCase()));
+}
+
+/**
+ * Does the route itself put an undo out of reach, whatever the fields are? `undoPlanFor` refuses these outright,
+ * so anything that tells a person whether a change can be put back must ask THIS, not re-list the flags
+ * (the job card did re-list them and left 40 of 323 editable routes wrongly unmarked).
+ */
+export const routeBlocksUndo = (route: CatalogRoute, body: unknown): boolean =>
+  Boolean(route.review || route.replacesRows || route.attachPdf || route.inList || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length);

@@ -1,7 +1,7 @@
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
 import { fmtDateTime } from "../scm/shared/format";
-import { bulkRowsOf } from "./mcp-bulk";
+import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobUndoLines, partOf } from "./mcp-bulk";
 import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { whyNoRetry } from "./mcp-retry";
 import { matchRoute } from "./mcp-route-catalog";
@@ -166,7 +166,7 @@ export type ApprovalView = {
   result: string;
   attach?: { kind: string; id: string };
   typed?: { key: string; label: string; rule: string };
-  bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; rows: { row: number; ok: boolean; text: string }[] };
+  bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; job: boolean; rows: { row: number; ok: boolean; text: string }[] };
   canContinue?: boolean;
   canRetry?: boolean;
   retriedAs?: string;
@@ -208,12 +208,18 @@ export function approvalPairs(payload: Obj): ApprovalPair[] {
   );
 }
 
-/** One bulk change's rows as before -> after pairs, the field named by its row and record. */
+/** One bulk change's rows, or one job's steps, as before -> after pairs, the field named by its row and record. */
 export function bulkPairs(payload: Obj): ApprovalPair[] {
   const rows = Array.isArray(payload.rows) ? payload.rows.map(obj) : [];
+  const Part = partOf(payload) === "step" ? "Step" : "Row";
   return rows.flatMap((r, i) => {
-    const id = Object.values(matchRoute(s(r.method), s(r.path))?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "";
-    return approvalPairs(r).map((p) => ({ ...p, field: `Row ${i + 1} ${id}: ${p.field}` }));
+    const hit = matchRoute(s(r.method), s(r.path));
+    /* A step that OPENS a record has no id to show yet, and the collection's own name ("assr") is not one, so it
+       shows none. Every other row keeps the name it had, the settings-style routes that match with no :param at
+       all included: dropping that blanked the Record column of the Excel download (owner 2026-12-24). */
+    const opensTheRecord = hit ? creates(hit.route, s(r.beforePath) || null) : false;
+    const id = opensTheRecord ? "" : (Object.values(hit?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "");
+    return approvalPairs(r).map((p) => ({ ...p, field: `${Part} ${i + 1}${id ? ` ${id}` : ""}: ${p.field}` }));
   });
 }
 
@@ -240,7 +246,13 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     tier: "high",
     company: s(payload.company),
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
-    lines: payload.bulk === true ? [] : typeof payload.removalPin === "string" ? rest : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
+    lines: isJobPayload(payload)
+      ? [...JOB_PARTIAL_LINES, ...jobUndoLines(bulkRowsOf(payload))]
+      : payload.bulk === true
+        ? []
+        : typeof payload.removalPin === "string"
+          ? rest
+          : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
     createdAt: isoOf(r.created_at),
     expiresAt: isoOf(r.expires_at),
     decidedAt: state === "waiting" || state === "expired" ? "" : usedAt,
@@ -248,7 +260,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     ...(typeof a.kind === "string" && typeof a.id === "string" ? { attach: { kind: a.kind, id: a.id } } : {}),
     ...(typeof obj(payload.typed).key === "string" ? { typed: { key: s(obj(payload.typed).key), label: s(obj(payload.typed).label), rule: s(obj(payload.typed).rule) } } : {}),
     ...(total
-      ? { bulk: { total, done: p.done.length, failed: p.failed.length, uncertain: p.uncertain.length, left: p.notRun.length, rows: saved.map((x) => ({ row: x.row, ok: x.ok, text: x.text })) } }
+      ? { bulk: { total, done: p.done.length, failed: p.failed.length, uncertain: p.uncertain.length, left: p.notRun.length, job: isJobPayload(payload), rows: saved.map((x) => ({ row: x.row, ok: x.ok, text: x.text })) } }
       : {}),
     ...(state === "stopped" && Date.parse(usedAt) > now - BULK_CONTINUE_MS ? { canContinue: true } : {}),
     ...(state !== "waiting" && !whyNoRetry({ outcome: s(r.outcome), usedAt, expiresAt: isoOf(r.expires_at), retriedAs, payload, rows: saved }, now) ? { canRetry: true } : {}),

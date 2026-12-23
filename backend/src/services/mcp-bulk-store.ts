@@ -17,8 +17,13 @@ export const BULK_CONTINUE_MS = 24 * 3_600_000;
 /** What a bulk change of this many rows counts as against the daily limit. */
 export const bulkWeight = (rows: number): number => Math.max(1, Math.ceil(rows / BULK_ROWS_PER_ACTION));
 
-/** What a stored change counts as against the daily limit. */
-export const actionWeight = (payload: Obj): number => (payload.bulk === true && Array.isArray(payload.rows) ? bulkWeight(payload.rows.length) : 1);
+/**
+ * What a stored change counts as against the daily limit. A bulk change of one kind over many records counts
+ * one per 10 rows; a JOB counts one per step, the same as doing those writes one at a time, so one card is
+ * never a cheaper way to write than the tool it replaces (owner 2026-12-24).
+ */
+export const actionWeight = (payload: Obj): number =>
+  payload.bulk === true && Array.isArray(payload.rows) ? (payload.job === true ? Math.max(1, payload.rows.length) : bulkWeight(payload.rows.length)) : 1;
 
 /** One row of a bulk run: ran (with its result), or uncertain (started, its request was cut off before a result was saved). */
 export type BulkRowResult = { row: number; record: string; ok: boolean; status: number; text: string; state: "ran" | "uncertain"; at: string };

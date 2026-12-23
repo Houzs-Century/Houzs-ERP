@@ -86,6 +86,63 @@ describe("Retry prepares a new change and writes nothing", () => {
     expect(gone.inserted).toEqual([]);
   });
 
+  it("a job is sent again AS a job, keeping the step that opens a record", async () => {
+    const job = {
+      tier: "high",
+      bulk: true,
+      job: true,
+      title: "ZZTEST complaint",
+      company: "HOUZS",
+      rows: [
+        { method: "POST", path: "/api/assr/NEW-1", body: { complaint_issue: "ZZTEST" }, fingerprint: null, beforePath: null, module: "service-cases", tier: "normal" },
+        { method: "PATCH", path: "/api/x/2", body: { note: "new" }, fingerprint: { note: '"old"' }, module: "sales-orders", tier: "normal" },
+        { method: "PATCH", path: "/api/x/3", body: { note: "new" }, fingerprint: { note: '"old"' }, module: "sales-orders", tier: "normal" },
+      ],
+    };
+    const openStep = async (d: RouteWriteDeps, req: RouteWriteRequest) => {
+      const create = req.path.includes("NEW");
+      await d.createPending({ method: req.method, path: req.path, body: req.body, beforePath: create ? null : req.path, fingerprint: create ? null : { note: '"now"' }, tier: "normal", module: "service-cases", summary: "Step" }, "sum", 1);
+      return { text: "{}", isError: false, status: 200, note: "", target: "t" };
+    };
+    const h = harness(storedRow({ payload_json: JSON.stringify(job), outcome: "failed" }));
+    const out = await retryChange(h.db, h.deps, "mcpx_1", openStep);
+    expect(out.ok, out.text).toBe(true);
+    const made = JSON.parse(String(h.inserted[0][4])) as Record<string, unknown> & { rows: { path: string }[] };
+    expect(made.job).toBe(true);
+    expect(made.method).toBe("JOB");
+    expect(made.rows.map((r) => r.path)).toEqual(["/api/assr/NEW-1", "/api/x/2", "/api/x/3"]);
+    expect(String(made.summary)).toMatch(/One piece of work in 3 steps/);
+    expect(String(made.summary)).not.toMatch(/Bulk change/);
+    expect(out.text).not.toMatch(/propose_change|bulk change/);
+    expect(h.inserted[0][8]).toBe(3);
+  });
+
+  /* An uncertain step may already have opened the record. A bulk row is guarded by its fingerprint, so sending it
+     again is safe; a create is not, and a second service case is a real one the staff must then close
+     (owner 2026-12-24). */
+  it("never sends an uncertain step that opens a record again, and says which to check", async () => {
+    const job = {
+      tier: "high",
+      bulk: true,
+      job: true,
+      title: "ZZTEST complaint",
+      company: "HOUZS",
+      rows: [
+        { method: "POST", path: "/api/assr/NEW-1", body: { complaint_issue: "ZZTEST" }, fingerprint: null, beforePath: null, module: "service-cases", tier: "normal" },
+        { method: "PATCH", path: "/api/x/2", body: { note: "new" }, fingerprint: { note: '"old"' }, module: "sales-orders", tier: "normal" },
+      ],
+    };
+    const saved = [{ id: "mcpx_1", row_no: 1, record: "/api/assr/NEW-1", started_at: "2026-12-22T09:00:00Z", done_at: null, ok: null, status: null, result: "" }];
+    const h = harness(storedRow({ payload_json: JSON.stringify(job), outcome: "done" }), saved);
+    const out = await retryChange(h.db, h.deps, "mcpx_1", proposeOne);
+    expect(out.ok, out.text).toBe(true);
+    const made = JSON.parse(String(h.inserted[0][4])) as { rows: { path: string }[] };
+    expect(made.rows.map((r) => r.path)).toEqual(["/api/x/2"]);
+    expect(out.text).toMatch(/Step 1 left out: the first try may already have opened that record/);
+    expect(out.text).toMatch(/1 step is ready again/);
+    expect(out.text).not.toMatch(/\brows?\b/);
+  });
+
   it("of a bulk change only the rows that are not done go again", async () => {
     const saved = [1, 2].map((n) => ({ id: "mcpx_1", row_no: n, record: `/api/x/${n}`, started_at: "2026-12-22T09:00:00Z", done_at: "2026-12-22T09:00:01Z", ok: n === 1, status: 200, result: "" }));
     const h = harness(storedRow({ payload_json: JSON.stringify(bulk), outcome: "done" }), saved);

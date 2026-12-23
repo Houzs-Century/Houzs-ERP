@@ -2,7 +2,7 @@ import type { PendingAction } from "./mcp-store";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
-import { isDeleteAction } from "./mcp-route-catalog";
+import { isDeleteAction, matchRoute, routeBlocksUndo, sendsFor } from "./mcp-route-catalog";
 
 export { BULK_MAX } from "./mcp-bulk-store";
 
@@ -11,6 +11,14 @@ const isPlain = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 export const BULK_TOOL = "propose_bulk_change";
+/** The tool that proposes one card holding the several steps of one piece of work (owner 2026-12-24). */
+export const JOB_TOOL = "propose_job";
+/** The most steps one job card may hold: a person has to read every one of them before approving. */
+export const JOB_MAX = 8;
+
+/** What one part of a stored change is called to the person: a bulk change has rows, a job has steps. */
+export type PartKind = "row" | "step";
+const word = (kind: PartKind): string => (kind === "step" ? "Step" : "Row");
 const PREPARE_AT_ONCE = 5;
 /** Rows whose fields the chat summary spells out; the approval page lists every row. */
 export const SUMMARY_ROWS = 30;
@@ -23,18 +31,25 @@ type Refused = { at: number; out: RouteOut };
 
 const firstLine = (s: string): string => s.split("\n")[0] ?? "";
 
-/** True when a stored route row is a bulk change rather than one record's write. */
+/** True when a stored route row is a bulk change rather than one record's write. A job is stored this way too. */
 export const isBulkPayload = (p: Obj): boolean => p.bulk === true;
+
+/** True when a stored row is one card holding the several steps of one piece of work. */
+export const isJobPayload = (p: Obj): boolean => p.bulk === true && p.job === true;
+
+/** What a job card is called to the person. */
+export const partOf = (p: Obj): PartKind => (isJobPayload(p) ? "step" : "row");
 
 /** The stored rows of a bulk change. */
 export const bulkRowsOf = (p: Obj): Obj[] => (Array.isArray(p.rows) ? p.rows.filter(isPlain) : []);
 
-async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, company: string | null, proposeOne: ProposeOne): Promise<Prepared | Refused> {
+async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, company: string | null, proposeOne: ProposeOne, kind: PartKind = "row"): Promise<Prepared | Refused> {
   const no = at + 1;
-  if (!isPlain(one) || !str(one.method) || !str(one.path)) return { at, out: refuse(`Row ${no}: must be {method, path, body}.`, 400, "bad row") };
+  const Part = word(kind);
+  if (!isPlain(one) || !str(one.method) || !str(one.path)) return { at, out: refuse(`${Part} ${no}: must be {method, path, body}.`, 400, "bad row") };
   /* Owner 2026-12-22: a removal is proposed one at a time, so the person reads each row before it goes; the
      approval page still lets them tick several. */
-  if (isDeleteAction(str(one.method), str(one.path))) return { at, out: refuse(`Row ${no}: taking something away is proposed one at a time, not in a batch.`, 400, "delete in a batch") };
+  if (isDeleteAction(str(one.method), str(one.path))) return { at, out: refuse(`${Part} ${no}: taking something away is proposed one at a time, not in a batch.`, 400, "delete in a batch") };
   const caught: Prepared[] = [];
   const dry: RouteWriteDeps = {
     ...deps,
@@ -44,8 +59,10 @@ async function prepareRow(deps: RouteWriteDeps, one: unknown, at: number, compan
     },
   };
   const out = await proposeOne(dry, { method: str(one.method), path: str(one.path), body: one.body ?? {}, company: str(one.company) || company, beforePath: null, title: null });
-  if (out.isError || caught.length === 0) return { at, out: refuse(`Row ${no}: ${out.isError ? out.text : "could not be prepared."}`, out.isError ? out.status : 400, out.note || "row refused") };
-  if (!isPlain(caught[0].payload.fingerprint)) return { at, out: refuse(`Row ${no}: a bulk change edits existing records only. Create records one by one with propose_change.`, 400, "not an existing record") };
+  if (out.isError || caught.length === 0) return { at, out: refuse(`${Part} ${no}: ${out.isError ? out.text : "could not be prepared."}`, out.isError ? out.status : 400, out.note || "row refused") };
+  /* A bulk change edits existing records only, so every row has a before value to show. A job may open with a
+     create (owner 2026-12-24: a customer complaint starts by opening the service case). */
+  if (kind === "row" && !isPlain(caught[0].payload.fingerprint)) return { at, out: refuse(`Row ${no}: a bulk change edits existing records only. Create records one by one with propose_change.`, 400, "not an existing record") };
   return caught[0];
 }
 
@@ -55,19 +72,31 @@ function recordKeys(p: Obj): string[] {
 }
 
 /** Every row through the one propose pipeline. Strict: the first refusal ends it. Lenient (Retry): a refused row is left out and named. */
-export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[], company: string | null, proposeOne: ProposeOne, lenient: boolean): Promise<{ rows: (Prepared & { at: number })[]; refused: Refused[] }> {
+export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[], company: string | null, proposeOne: ProposeOne, lenient: boolean, kind: PartKind = "row"): Promise<{ rows: (Prepared & { at: number })[]; refused: Refused[] }> {
   let sw: ReturnType<RouteWriteDeps["switches"]> | null = null;
   const shared: RouteWriteDeps = { ...deps, switches: () => (sw ??= deps.switches()) };
   const rows: (Prepared & { at: number })[] = [];
   const refused: Refused[] = [];
   const seen = new Set<string>();
   for (let i = 0; i < list.length; i += PREPARE_AT_ONCE) {
-    const part = await Promise.all(list.slice(i, i + PREPARE_AT_ONCE).map((one, k) => prepareRow(shared, one, i + k, company, proposeOne)));
+    const part = await Promise.all(list.slice(i, i + PREPARE_AT_ONCE).map((one, k) => prepareRow(shared, one, i + k, company, proposeOne, kind)));
     for (const [k, r] of part.entries()) {
       let bad = "out" in r ? r : null;
       if (!("out" in r)) {
         const keys = recordKeys(r.payload);
-        if (keys.some((x) => seen.has(x))) bad = { at: i + k, out: refuse(`Row ${i + k + 1}: ${str(r.payload.path)} is already in this bulk change. One row per record: put all its fields in one row.`, 400, "duplicate record") };
+        if (keys.some((x) => seen.has(x)))
+          bad = {
+            at: i + k,
+            out: refuse(
+              kind === "step"
+                ? (str(r.payload.beforePath)
+                    ? `Step ${i + k + 1}: ${str(r.payload.path)} is already changed by an earlier step of this job. One step per record: a later step would show a before value the earlier step has already changed. Put all its fields in one step.`
+                    : `Step ${i + k + 1}: this job already opens a ${str(r.payload.path)} record. One card opens one of each: to open two, ask for them as two cards.`)
+                : `Row ${i + k + 1}: ${str(r.payload.path)} is already in this bulk change. One row per record: put all its fields in one row.`,
+              400,
+              "duplicate record",
+            ),
+          };
         else {
           for (const x of keys) seen.add(x);
           rows.push({ ...r, at: i + k });
@@ -106,6 +135,140 @@ export function bulkPayload(rows: readonly Prepared[], given: string, company: s
     summary,
     rows: rows.map((r) => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary) })),
   };
+}
+
+/**
+ * A job card's own risk. ALWAYS high: one card changes several records at once, so it belongs on the approval
+ * page where the person sees every step before -> after, and only an approved card can be continued when a run
+ * is cut off part way or sent again with Retry (both read `outcome = 'approved'`). The reason names the highest
+ * step, because any high-risk step makes the whole card high-risk (owner 2026-12-24).
+ */
+export function jobTierOf(tiers: readonly string[]): { tier: "high"; reason: string } {
+  return { tier: "high", reason: tiers.some((t) => t === "high") ? "one of its steps is high-risk, so the whole card is" : `${tiers.length} record${tiers.length === 1 ? "" : "s"} changed by one card` };
+}
+
+/** What a job card says about what happens if a step does not go through. Never all-or-nothing: it is not one transaction. */
+export const JOB_PARTIAL_LINES: readonly string[] = [
+  "These steps are NOT all-or-nothing. They run one after another, each as its own change under your name.",
+  "If one step does not go through, the job STOPS there. The steps before it STAY DONE: each is logged on its own, and nothing is quietly rolled back. The steps after it are not attempted, so you can look at what happened and decide yourself whether to send the rest again.",
+  "The step that did not go through tells you the ERP's own reason.",
+  "Putting a step back is not the same for every step. A step that only changes fields on a record you can read can usually be undone from the Undo list for 7 days. Every step that can NEVER be put back through the AI is marked below with the reason; to reverse one of those you have to do it in the ERP yourself.",
+];
+
+/**
+ * Why this step can NEVER be put back through the AI, or "" when it is an ordinary field edit that the Undo list
+ * can usually reverse. It asks `routeBlocksUndo`, the same predicate `undoPlanFor` refuses on, so the card cannot
+ * promise an undo the Undo list will not offer (the earlier copy of the rule left 40 of 323 editable routes unmarked).
+ */
+export function whyNoUndo(p: Obj): string {
+  const method = str(p.method).toUpperCase();
+  const hit = matchRoute(method, str(p.path));
+  if (method !== "PUT" && method !== "PATCH") return "it opens a record or sends something out";
+  if (!str(p.beforePath) || !hit) return "the record cannot be read back afterwards";
+  if (sendsFor(hit.route, p.body).length) return "it sends something out to the customer or supplier";
+  if (routeBlocksUndo(hit.route, p.body)) return "it changes lines, or the ERP reviews it, so only the ERP can put it back";
+  return "";
+}
+
+/** A step that can NEVER be put back through the AI. */
+export const cannotBeUndone = (p: Obj): boolean => whyNoUndo(p) !== "";
+
+/** The card's own line per step that can never be put back, so "marked below" is true on the page too. */
+export function jobUndoLines(rows: readonly Obj[]): string[] {
+  return rows.flatMap((p, i) => {
+    const why = whyNoUndo(p);
+    return why ? [`Step ${i + 1} can NEVER be put back through the AI: ${why}. To reverse it you would have to do it in the ERP yourself.`] : [];
+  });
+}
+
+/** What a step's line says about putting it back, or "" when it is an ordinary field edit. */
+export const undoNote = (p: Obj): string => {
+  const why = whyNoUndo(p);
+  return why ? `  (${why}: this step can NEVER be put back through the AI)` : "";
+};
+
+/** The stored job card for prepared steps: one row, every step with its own checks and before values. */
+export function jobPayload(rows: readonly Prepared[], given: string, company: string | null): Obj {
+  const modules = [...new Set(rows.map((r) => str(r.payload.module) || "several"))];
+  const name = given.trim().slice(0, 120);
+  const call = jobTierOf(rows.map((r) => str(r.payload.tier)));
+  const summary = [
+    `One piece of work in ${rows.length} step${rows.length === 1 ? "" : "s"}: ${name || `${rows.length} step${rows.length === 1 ? "" : "s"}`}.`,
+    `Company: ${company ?? "your current company"}`,
+    `Module: ${modules.join(", ")}; risk: ${call.tier} (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP`,
+    ...JOB_PARTIAL_LINES,
+    ...rows.map((r, i) => {
+      const [head, ...rest] = r.summary.split("\n");
+      return `Step ${i + 1}: ${head}${undoNote(r.payload)}\n${rest.map((l) => `  ${l}`).join("\n")}`.trim();
+    }),
+  ].join("\n");
+  return {
+    bulk: true,
+    job: true,
+    method: "JOB",
+    path: "",
+    company,
+    module: modules.length === 1 ? modules[0] : "several",
+    tier: call.tier,
+    title: name,
+    summary,
+    rows: rows.map((r) => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary) })),
+  };
+}
+
+/**
+ * propose_job: one card for the several steps of one piece of work. Every step goes through the SAME propose
+ * pipeline as propose_change (catalogue, never-delete, fence, switches, permission, before-read as the person)
+ * and is stored in the SAME shape as a bulk change, so one Approve runs them all and each step is logged,
+ * checked again and undone on its own. A step may open a new record; a removal is still proposed on its own.
+ */
+export async function proposeJob(deps: RouteWriteDeps, args: Obj, company: string | null, proposeOne: ProposeOne): Promise<RouteOut> {
+  const list = args.steps;
+  if (!Array.isArray(list) || list.length === 0) return refuse("steps must be a list of {method, path, body}: one per step of the work.", 400, "no steps");
+  if (list.length < 2) return refuse("A job card is for two or more steps. One change on its own goes through propose_change.", 400, "one step");
+  if (list.length > JOB_MAX) return refuse(`At most ${JOB_MAX} steps in one job card (got ${list.length}): the person has to read every one before approving. Split the work.`, 400, "too many steps");
+  const { rows, refused } = await prepareRows(deps, list as unknown[], company, proposeOne, false, "step");
+  if (refused.length) return refused[0].out;
+  const payload = jobPayload(rows, str(args.title), company);
+  const confirmationId = await deps.createPending(payload, `${JOB_TOOL} ${rows.length} steps`, PENDING_TTL_MS);
+  const tier = str(payload.tier);
+  return {
+    text: JSON.stringify({
+      confirmationId,
+      expiresInMinutes: PENDING_TTL_MS / 60_000,
+      tier,
+      steps: rows.length,
+      summary: payload.summary,
+      next:
+        "Show this summary to the person and ask them to confirm, including the lines about what happens if one step does not go through. Only call confirm_action after they explicitly say yes." +
+        (tier === "high" ? " It is high-risk: it then waits for their own Approve on the ERP approval list." : ""),
+    }),
+    isError: false,
+    status: 200,
+    note: "",
+    target: `${JOB_TOOL} ${rows.length} steps`,
+  };
+}
+
+/** What a job came to, from its saved steps: what ran stays done, what failed says why, and nothing is called all-or-nothing. */
+export function jobOutcome(total: number, rows: readonly BulkRowResult[]): { text: string; done: number; status: number } {
+  const p = bulkProgress(total, rows);
+  const done = p.done.length;
+  const by = new Map(rows.map((r) => [r.row, r]));
+  const failed = p.failed.flatMap((n) => by.get(n) ?? []);
+  const list = (ns: readonly number[]): string => ns.map((n) => `${n}`).join(", ");
+  const startedWithNoResultSoTheWriteMayHaveLanded = p.uncertain.length;
+  const unsure = startedWithNoResultSoTheWriteMayHaveLanded;
+  const head = done === total ? `Done: all ${total} steps went through.` : done ? `${done} of ${total} steps went through.` : unsure ? `No step is known to have gone through, of ${total}.` : `Not done: no step went through. Nothing was changed.`;
+  const text = [
+    head,
+    ...(done && done < total ? [`Done and NOT rolled back: step${p.done.length > 1 ? "s" : ""} ${list(p.done)}. Each is logged on its own.`] : []),
+    ...(failed.length ? [`Did not go through: ${failed.map((r) => `step ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}`] : []),
+    ...(unsure ? [`Started but no result came back, so it may or may not have gone through: step${unsure > 1 ? "s" : ""} ${list(p.uncertain)}. Check ${unsure > 1 ? "those records" : "that record"} in the ERP; ${unsure > 1 ? "they are" : "it is"} never run again by itself.`] : []),
+    ...(p.notRun.length ? [`Not attempted: step${p.notRun.length > 1 ? "s" : ""} ${list(p.notRun)}.`] : []),
+    "Every step is logged in the change history under your name, via the AI connector. A step that only changed fields can usually be undone there for 7 days; a step that opened a record or sent something cannot be put back through the AI.",
+  ].join("\n");
+  return { text, done, status: done === total ? 200 : done || unsure ? 207 : failed[0]?.status || 409 };
 }
 
 /**
@@ -163,16 +326,19 @@ export function bulkOutcome(total: number, rows: readonly BulkRowResult[]): { te
  */
 export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, confirmOne: ConfirmOne, approvedFor?: number): Promise<RouteOut> {
   const target = `confirm ${row.summary}`.slice(0, 200);
+  const job = isJobPayload(row.payload);
+  const part = job ? "step" : "row";
   const fail = async (text: string, status: number, note: string): Promise<RouteOut> => {
     await deps.finish(row.id, "failed", note);
     return { text, isError: true, status, note, target };
   };
-  if (!approvedInErp) return fail("Not done: a bulk change runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
+  if (!approvedInErp) return fail(`Not done: this ${job ? "job" : "bulk change"} runs only from your Approve click on the approval list in the ERP.`, 403, "high risk outside the ERP approval");
   const stored = bulkRowsOf(row.payload);
   const total = stored.length;
-  if (!total || total > BULK_MAX) return fail("Not done: this bulk change is not readable. Propose it again.", 400, "bad bulk payload");
+  const most = job ? JOB_MAX : BULK_MAX;
+  if (!total || total > most) return fail(`Not done: this ${job ? "job" : "bulk change"} is not readable. Propose it again.`, 400, "bad bulk payload");
   const run = deps.bulk;
-  if (!run) return fail("Not done: this bulk change cannot keep its results here. Nothing was changed.", 500, "no bulk store");
+  if (!run) return fail(`Not done: this ${job ? "job" : "bulk change"} cannot keep its results here. Nothing was changed.`, 500, "no bulk store");
   const quiet: RouteWriteDeps = { ...deps, finish: async () => {} };
   const t0 = deps.now();
   const known = new Set((await run.rows(row.id)).map((r) => r.row));
@@ -184,7 +350,7 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
       cut = true;
       break;
     }
-    if (!(await run.open(row.id))) return { text: "Stopped: this change was closed while it ran. Look at its rows on the approval page.", isError: true, status: 409, note: "closed while running", target };
+    if (!(await run.open(row.id))) return { text: `Stopped: this change was closed while it ran. Look at its ${part}s on the approval page.`, isError: true, status: 409, note: "closed while running", target };
     const payload = stored[i];
     if (!(await run.start(row.id, i + 1, total, recordOf(payload)))) continue;
     const sub: PendingAction = { ...row, id: `${row.id}.r${i + 1}`, payload, summary: str(payload.rowSummary) || `${str(payload.method)} ${str(payload.path)}` };
@@ -196,11 +362,16 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     }
     await run.save(row.id, { row: i + 1, record: recordOf(payload), ok: !o.isError, status: o.status, text: firstLine(o.text).slice(0, 300), state: "ran", at: "" });
     ranHere += 1;
+    /* A job's steps are one piece of work in order, so a step that did not go through stops it: a later step
+       usually hangs off the record an earlier step was meant to change, and running on would act on a record
+       that is not there. The card says so, and whether to send the rest again is the person's call
+       (owner 2026-12-24). A bulk change's rows are independent, so it keeps going. */
+    if (job && o.isError) break;
   }
   const rows = await run.rows(row.id);
   const busy = rows.some((r) => r.state === "uncertain" && deps.now() - Date.parse(r.at) < BULK_STALL_MS);
-  if (cut || busy) return { text: `${rows.filter((r) => r.state === "ran").length} of ${total} rows have run so far.`, isError: false, status: 202, note: "", target, more: true };
-  const out = bulkOutcome(total, rows);
-  await deps.finish(row.id, out.done > 0 ? "done" : "failed", `${out.done} of ${total} rows changed`);
+  if (cut || busy) return { text: `${rows.filter((r) => r.state === "ran").length} of ${total} ${part}s have run so far.`, isError: false, status: 202, note: "", target, more: true };
+  const out = job ? jobOutcome(total, rows) : bulkOutcome(total, rows);
+  await deps.finish(row.id, out.done > 0 ? "done" : "failed", `${out.done} of ${total} ${part}s changed`);
   return { text: out.text, isError: out.done === 0, status: out.status, note: out.done === total ? "" : out.text.slice(0, 120), target };
 }
