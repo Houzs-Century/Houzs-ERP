@@ -1,6 +1,6 @@
 import type { Env } from "../types";
 import { AI_CONNECTOR_VIA } from "./audit-session";
-import { bulkPayload, bulkRowsOf, prepareRows, type ProposeOne } from "./mcp-bulk";
+import { bulkPayload, bulkRowsOf, isJobPayload, JOB_TOOL, jobPayload, prepareRows, type ProposeOne } from "./mcp-bulk";
 import { actionWeight, BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { sameStored } from "./mcp-list-diff";
 import { matchRoute, type CatalogRoute } from "./mcp-route-catalog";
@@ -85,14 +85,16 @@ async function rebuiltOne(deps: RouteWriteDeps, old: Obj, note: string, proposeO
   return { payload, summary: got.summary, note: "" };
 }
 
-const count = (n: number): string => `${n} row${n === 1 ? "" : "s"}`;
+const count = (n: number, part = "row"): string => `${n} ${part}${n === 1 ? "" : "s"}`;
 
 async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkRowResult[], id: string, proposeOne: ProposeOne): Promise<Rebuilt> {
+  const job = isJobPayload(old);
+  const part = job ? "step" : "row";
   const stored = bulkRowsOf(old);
   const left = bulkProgress(stored.length, saved);
   const want = [...left.failed, ...left.uncertain, ...left.notRun].sort((a, b) => a - b);
   const list = want.map((n) => ({ method: stored[n - 1].method, path: stored[n - 1].path, body: stored[n - 1].body ?? {}, company: stored[n - 1].company }));
-  const { rows, refused } = await prepareRows(deps, list, s(old.company) || null, proposeOne, true);
+  const { rows, refused } = await prepareRows(deps, list, s(old.company) || null, proposeOne, true, part);
   const keep: typeof rows = [];
   let held = 0;
   let moved = 0;
@@ -105,15 +107,17 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
     } else if (movedList(matchRoute(s(was.method), s(was.path))?.route, was, r.payload)) moved += 1;
     else keep.push(r);
   }
-  const why = refused[0]?.out.text.replace(/^Row \d+: (Not proposed: )?/, "") ?? "";
+  const why = refused[0]?.out.text.replace(/^(?:Row|Step) \d+: (Not proposed: )?/, "") ?? "";
   const note = [
-    held ? `${count(held)} already hold${held === 1 ? "s" : ""} the new values.` : "",
-    moved ? `${count(moved)} left out: the lists in them changed in the ERP since.` : "",
-    refused.length ? `${count(refused.length)} left out, for example: ${why}` : "",
+    held ? `${count(held, part)} already hold${held === 1 ? "s" : ""} the new values.` : "",
+    moved ? `${count(moved, part)} left out: the lists in them changed in the ERP since.` : "",
+    refused.length ? `${count(refused.length, part)} left out, for example: ${why}` : "",
   ].filter(Boolean).join(" ");
   if (!keep.length) return held && !moved && !refused.length ? { nothing: `Checked again: ${note} Nothing is left to do.` } : refuse(`Cannot send it again. ${note}`);
   const name = s(old.title).replace(/ \(sent again\)$/, "") || "records";
-  return { payload: bulkPayload(keep, `${name} (sent again)`, s(old.company) || null), summary: `propose_bulk_change ${keep.length} rows, sent again`, note };
+  return job
+    ? { payload: jobPayload(keep, `${name} (sent again)`, s(old.company) || null), summary: `${JOB_TOOL} ${keep.length} steps, sent again`, note }
+    : { payload: bulkPayload(keep, `${name} (sent again)`, s(old.company) || null), summary: `propose_bulk_change ${keep.length} rows, sent again`, note };
 }
 
 /**
@@ -143,7 +147,7 @@ export async function retryChange(db: Db, deps: RouteWriteDeps, id: string, prop
   const close = async (): Promise<void> => {
     if (old.bulk !== true || s(r.outcome) === AWAITING_APPROVAL) return;
     const done = bulkProgress(total, (await bulkRowsFor(db, [id])).get(id) ?? []).done.length;
-    await deps.finish(id, done ? "done" : "failed", `${done} of ${total} rows changed`);
+    await deps.finish(id, done ? "done" : "failed", `${done} of ${total} ${isJobPayload(old) ? "steps" : "rows"} changed`);
   };
   if ("nothing" in made) {
     await close();

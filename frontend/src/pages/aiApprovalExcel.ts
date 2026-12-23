@@ -1,14 +1,15 @@
 import { fieldText, plainText, valueText } from "./aiApprovalWords";
 import type { ApprovalItem } from "./AiConnectorApprovals";
 
-const ROW = /^Row (\d+) (.*?): ([\s\S]*)$/;
+/** `Row 1 HC-SO-1: field`, `Step 2 41: field`, and `Step 1: field` for a step that opens a record and has no id yet. */
+export const ROW = /^(?:Row|Step) (\d+)(?: ([^:]*?))?: ([\s\S]*)$/;
 
 /** A bulk change as sheet rows, header first: one line per changed field, with each row's result once it ran. */
 export function bulkSheetRows(it: Pick<ApprovalItem, "pairs" | "bulk">): (string | number)[][] {
   const results = new Map((it.bulk?.rows ?? []).map((r) => [r.row, r]));
   const withResult = results.size > 0;
   return [
-    ["Row", "Record", "Field", "Before", "After", ...(withResult ? ["Result"] : [])],
+    [it.bulk?.job ? "Step" : "Row", "Record", "Field", "Before", "After", ...(withResult ? ["Result"] : [])],
     ...it.pairs.map((p) => {
       const m = ROW.exec(p.field);
       const no = m ? Number(m[1]) : 0;

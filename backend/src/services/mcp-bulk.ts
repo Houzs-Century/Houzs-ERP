@@ -15,8 +15,6 @@ export const BULK_TOOL = "propose_bulk_change";
 export const JOB_TOOL = "propose_job";
 /** The most steps one job card may hold: a person has to read every one of them before approving. */
 export const JOB_MAX = 8;
-/** A job's steps are at least this many before the card always needs the ERP approval page. */
-export const JOB_STEPS_ALWAYS_HIGH = 3;
 
 /** What one part of a stored change is called to the person: a bulk change has rows, a job has steps. */
 export type PartKind = "row" | "step";
@@ -137,18 +135,41 @@ export function bulkPayload(rows: readonly Prepared[], given: string, company: s
   };
 }
 
-/** A job's own risk: the highest of its steps, and never less than high once it holds JOB_STEPS_ALWAYS_HIGH steps. */
-export function jobTierOf(tiers: readonly string[]): { tier: "high" | "normal"; reason: string } {
-  if (tiers.some((t) => t === "high")) return { tier: "high", reason: "one of its steps is high-risk, so the whole card is" };
-  if (tiers.length >= JOB_STEPS_ALWAYS_HIGH) return { tier: "high", reason: `${tiers.length} steps in one card` };
-  return { tier: "normal", reason: "" };
+/**
+ * A job card's own risk. ALWAYS high: one card changes several records at once, so it belongs on the approval
+ * page where the person sees every step before -> after, and only an approved card can be continued when a run
+ * is cut off part way or sent again with Retry (both read `outcome = 'approved'`). The reason names the highest
+ * step, because any high-risk step makes the whole card high-risk (owner 2026-12-24).
+ */
+export function jobTierOf(tiers: readonly string[]): { tier: "high"; reason: string } {
+  return { tier: "high", reason: tiers.some((t) => t === "high") ? "one of its steps is high-risk, so the whole card is" : `${tiers.length} records changed by one card` };
 }
 
 /** What a job card says about what happens if a step does not go through. Never all-or-nothing: it is not one transaction. */
 export const JOB_PARTIAL_LINES: readonly string[] = [
   "These steps are NOT all-or-nothing. They run one after another, each as its own change under your name.",
-  "If one step does not go through, the steps before it STAY DONE: each is logged on its own and each can be undone on its own for 7 days. The step that failed tells you the ERP's own reason, and nothing is quietly rolled back.",
+  "If one step does not go through, the steps before it STAY DONE: each is logged on its own, and nothing is quietly rolled back. The step that did not go through tells you the ERP's own reason.",
+  "Putting a step back is not the same for every step: a step that only changes fields on a record you can read can usually be undone from the Undo list for 7 days, but a step that OPENS a record or SENDS something can never be put back through the AI. Those are marked below.",
 ];
+
+/** A step that can NEVER be put back through the AI: `undoPlanFor` offers an undo only for a PUT / PATCH of a record that can be read again. */
+export const cannotBeUndone = (p: Obj): boolean => {
+  const m = str(p.method).toUpperCase();
+  return (m !== "PUT" && m !== "PATCH") || !str(p.beforePath);
+};
+
+/** The card's own line per step that can never be put back, so "Those are marked below" is true on the page too. */
+export function jobUndoLines(rows: readonly Obj[]): string[] {
+  return rows.flatMap((p, i) =>
+    cannotBeUndone(p)
+      ? [`Step ${i + 1} ${str(p.method).toUpperCase() === "POST" && !str(p.beforePath) ? "opens a record or sends something" : "cannot be read back after it runs"}: it can NEVER be put back through the AI. To undo it you would have to change it in the ERP yourself.`]
+      : [],
+  );
+}
+
+/** What a step's line says about putting it back, or "" when it is an ordinary field edit. */
+export const undoNote = (p: Obj): string =>
+  cannotBeUndone(p) ? (str(p.method).toUpperCase() === "POST" && !str(p.beforePath) ? "  (opens a record or sends something: this step can NEVER be put back through the AI)" : "  (this step can NEVER be put back through the AI)") : "";
 
 /** The stored job card for prepared steps: one row, every step with its own checks and before values. */
 export function jobPayload(rows: readonly Prepared[], given: string, company: string | null): Obj {
@@ -158,11 +179,11 @@ export function jobPayload(rows: readonly Prepared[], given: string, company: st
   const summary = [
     `One piece of work in ${rows.length} steps: ${name || `${rows.length} steps`}.`,
     `Company: ${company ?? "your current company"}`,
-    `Module: ${modules.join(", ")}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
+    `Module: ${modules.join(", ")}; risk: ${call.tier} (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP`,
     ...JOB_PARTIAL_LINES,
     ...rows.map((r, i) => {
       const [head, ...rest] = r.summary.split("\n");
-      return `Step ${i + 1}: ${head}\n${rest.map((l) => `  ${l}`).join("\n")}`.trim();
+      return `Step ${i + 1}: ${head}${undoNote(r.payload)}\n${rest.map((l) => `  ${l}`).join("\n")}`.trim();
     }),
   ].join("\n");
   return {
@@ -218,16 +239,20 @@ export function jobOutcome(total: number, rows: readonly BulkRowResult[]): { tex
   const p = bulkProgress(total, rows);
   const done = p.done.length;
   const by = new Map(rows.map((r) => [r.row, r]));
-  const bad = [...p.failed, ...p.uncertain].sort((a, b) => a - b).flatMap((n) => by.get(n) ?? []);
+  const failed = p.failed.flatMap((n) => by.get(n) ?? []);
   const list = (ns: readonly number[]): string => ns.map((n) => `${n}`).join(", ");
+  const startedWithNoResultSoTheWriteMayHaveLanded = p.uncertain.length;
+  const unsure = startedWithNoResultSoTheWriteMayHaveLanded;
+  const head = done === total ? `Done: all ${total} steps went through.` : done ? `${done} of ${total} steps went through.` : unsure ? `No step is known to have gone through, of ${total}.` : `Not done: no step went through. Nothing was changed.`;
   const text = [
-    done === total ? `Done: all ${total} steps went through.` : done ? `${done} of ${total} steps went through.` : `Not done: no step went through. Nothing was changed.`,
-    ...(done && done < total ? [`Done and NOT rolled back: step${p.done.length > 1 ? "s" : ""} ${list(p.done)}. Each is logged on its own and each can still be undone on its own for 7 days.`] : []),
-    ...(bad.length ? [`Did not go through: ${bad.map((r) => `step ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}`] : []),
+    head,
+    ...(done && done < total ? [`Done and NOT rolled back: step${p.done.length > 1 ? "s" : ""} ${list(p.done)}. Each is logged on its own.`] : []),
+    ...(failed.length ? [`Did not go through: ${failed.map((r) => `step ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}`] : []),
+    ...(unsure ? [`Started but no result came back, so it may or may not have gone through: step${unsure > 1 ? "s" : ""} ${list(p.uncertain)}. Check ${unsure > 1 ? "those records" : "that record"} in the ERP; ${unsure > 1 ? "they are" : "it is"} never run again by itself.`] : []),
     ...(p.notRun.length ? [`Not attempted: step${p.notRun.length > 1 ? "s" : ""} ${list(p.notRun)}.`] : []),
-    "Every step is logged in the change history under your name, via the AI connector.",
+    "Every step is logged in the change history under your name, via the AI connector. A step that only changed fields can usually be undone there for 7 days; a step that opened a record or sent something cannot be put back through the AI.",
   ].join("\n");
-  return { text, done, status: done === total ? 200 : done ? 207 : bad[0]?.status || 409 };
+  return { text, done, status: done === total ? 200 : done || unsure ? 207 : failed[0]?.status || 409 };
 }
 
 /**
@@ -283,7 +308,7 @@ export function bulkOutcome(total: number, rows: readonly BulkRowResult[]): { te
  * after, and a marked row never runs again. After about sliceMs the answer is `more`: the change stays open and
  * the page asks for the next part, so a long change is never cut off by the request limit (Hookka #1827).
  */
-export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, confirmOne: ConfirmOne, approvedFor?: number, needsApproval = true): Promise<RouteOut> {
+export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, confirmOne: ConfirmOne, approvedFor?: number): Promise<RouteOut> {
   const target = `confirm ${row.summary}`.slice(0, 200);
   const job = isJobPayload(row.payload);
   const part = job ? "step" : "row";
@@ -291,8 +316,7 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     await deps.finish(row.id, "failed", note);
     return { text, isError: true, status, note, target };
   };
-  if (needsApproval && !approvedInErp)
-    return fail(`Not done: this ${job ? "job" : "bulk change"} runs only from your Approve click on the approval list in the ERP.`, 403, "high risk outside the ERP approval");
+  if (!approvedInErp) return fail(`Not done: this ${job ? "job" : "bulk change"} runs only from your Approve click on the approval list in the ERP.`, 403, "high risk outside the ERP approval");
   const stored = bulkRowsOf(row.payload);
   const total = stored.length;
   const most = job ? JOB_MAX : BULK_MAX;

@@ -63,3 +63,40 @@ describe("a job card on the approval page", () => {
     expect(screen.queryByText(/One piece of work/)).toBeNull();
   });
 });
+
+import { bulkSheetRows } from "./aiApprovalExcel";
+import { rowsSoFar } from "./useAiApprovalRun";
+
+describe("the Excel a person downloads, and the progress bar", () => {
+  it("reads a job's steps, including the step that opens a record and has no id", () => {
+    const rows = bulkSheetRows({
+      pairs: [
+        { field: "Step 1: complaint_issue", before: "(new record)", after: "Door scratched" },
+        { field: "Step 2 ZZ-SO-1: customerDeliveryDate", before: "2026-12-28", after: "2027-01-09" },
+      ],
+      bulk: { total: 2, done: 1, failed: 1, uncertain: 0, left: 0, job: true, rows: [{ row: 1, ok: true, text: "Done" }, { row: 2, ok: false, text: "Not done: the ERP says you may not do this." }] },
+    } as ApprovalItem);
+    expect(rows[0][0]).toBe("Step");
+    expect(rows[1][0]).toBe(1);
+    expect(rows[1].at(-1)).toBe("Done");
+    expect(rows[2][0]).toBe(2);
+    expect(rows[2][1]).toBe("ZZ-SO-1");
+    expect(rows[2].at(-1)).toMatch(/you may not do this/);
+    expect(rows.some((r) => r.at(-1) === "Not run")).toBe(false);
+  });
+
+  it("still reads a bulk row whose route has no id in its path", () => {
+    const rows = bulkSheetRows({
+      pairs: [{ field: "Row 1: note", before: "old", after: "new" }],
+      bulk: { total: 1, done: 1, failed: 0, uncertain: 0, left: 0, rows: [{ row: 1, ok: true, text: "Done" }] },
+    } as ApprovalItem);
+    expect(rows[0][0]).toBe("Row");
+    expect(rows[1][0]).toBe(1);
+    expect(rows[1].at(-1)).toBe("Done");
+  });
+
+  it("the progress bar reads a job's steps as well as a bulk change's rows", () => {
+    expect(rowsSoFar("120 of 500 rows have run so far.")).toEqual({ done: 120, total: 500 });
+    expect(rowsSoFar("1 of 3 steps have run so far.")).toEqual({ done: 1, total: 3 });
+  });
+});

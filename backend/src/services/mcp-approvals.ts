@@ -1,7 +1,7 @@
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
 import { fmtDateTime } from "../scm/shared/format";
-import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, partOf } from "./mcp-bulk";
+import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobUndoLines, partOf } from "./mcp-bulk";
 import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { whyNoRetry } from "./mcp-retry";
 import { matchRoute } from "./mcp-route-catalog";
@@ -213,10 +213,9 @@ export function bulkPairs(payload: Obj): ApprovalPair[] {
   const rows = Array.isArray(payload.rows) ? payload.rows.map(obj) : [];
   const Part = partOf(payload) === "step" ? "Step" : "Row";
   return rows.flatMap((r, i) => {
-    /* The record's own id from the route. A step that OPENS a record has no id yet, so a matched route with no
-       params shows none: the last path segment there is a code name ("assr"), not a document number. */
     const hit = matchRoute(s(r.method), s(r.path));
-    const id = hit ? (Object.values(hit.params).at(-1) ?? "") : (s(r.path).split("/").filter(Boolean).at(-1) ?? "");
+    const idOrNoneWhenTheStepOpensTheRecord = hit ? (Object.values(hit.params).at(-1) ?? "") : (s(r.path).split("/").filter(Boolean).at(-1) ?? "");
+    const id = idOrNoneWhenTheStepOpensTheRecord;
     return approvalPairs(r).map((p) => ({ ...p, field: `${Part} ${i + 1}${id ? ` ${id}` : ""}: ${p.field}` }));
   });
 }
@@ -244,7 +243,13 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     tier: "high",
     company: s(payload.company),
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
-    lines: isJobPayload(payload) ? [...JOB_PARTIAL_LINES] : payload.bulk === true ? [] : typeof payload.removalPin === "string" ? rest : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
+    lines: isJobPayload(payload)
+      ? [...JOB_PARTIAL_LINES, ...jobUndoLines(bulkRowsOf(payload))]
+      : payload.bulk === true
+        ? []
+        : typeof payload.removalPin === "string"
+          ? rest
+          : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
     createdAt: isoOf(r.created_at),
     expiresAt: isoOf(r.expires_at),
     decidedAt: state === "waiting" || state === "expired" ? "" : usedAt,

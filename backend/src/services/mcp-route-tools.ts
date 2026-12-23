@@ -6,7 +6,7 @@ import { fieldValue, proposeRouteChange, type RouteOut, type RouteWriteDeps, typ
 import { matchRoute } from "./mcp-route-catalog";
 import type { ModuleSwitches } from "./mcp-store";
 import { APPROVAL_SOURCES, pendingApprovals, proposeDecision } from "./mcp-approvals";
-import { BULK_MAX, BULK_TOOL, JOB_MAX, JOB_STEPS_ALWAYS_HIGH, JOB_TOOL, proposeBulkChange, proposeJob } from "./mcp-bulk";
+import { BULK_MAX, BULK_TOOL, JOB_MAX, JOB_TOOL, proposeBulkChange, proposeJob } from "./mcp-bulk";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -85,7 +85,7 @@ export const ROUTE_TOOLS = [
   {
     name: JOB_TOOL,
     title: "Propose one piece of work in several steps (the person approves once)",
-    description: `One card for the 2 to ${JOB_MAX} steps of ONE piece of work, so the person reads them together and approves ONCE instead of once per step. Example: a customer complaint = open the service case (with the technician in assigned_to), move the delivery date, reply to the customer. steps is a list of {method, path, body}, each exactly as propose_change would take it, in the order they should happen; a step may open a new record. One step per record: put all of a record's fields in one step. Taking something away is never a step: propose it on its own. The card's risk is the HIGHEST of its steps, and ${JOB_STEPS_ALWAYS_HIGH} steps or more is always high-risk. THE STEPS ARE NOT ALL-OR-NOTHING: they run one after another, and if one fails the steps before it stay done and each can be undone on its own. Tell the person that in those words. ${RULE}`,
+    description: `One card for the 2 to ${JOB_MAX} steps of ONE piece of work, so the person reads them together and approves ONCE instead of once per step. Example: a customer complaint = open the service case (with the technician in assigned_to), move the delivery date, reply to the customer. steps is a list of {method, path, body}, each exactly as propose_change would take it, in the order they should happen; a step may open a new record. One step per record: put all of a record's fields in one step. Taking something away is never a step: propose it on its own. A job card is ALWAYS high-risk, whatever its steps are, so it is finished only by the person's own Approve click on the ERP approval list. THE STEPS ARE NOT ALL-OR-NOTHING: they run one after another, and if one fails the steps before it stay done and are not rolled back. Putting a step back differs per step: a step that only changes fields can usually be undone for 7 days, but a step that OPENS a record or SENDS something can NEVER be put back through the AI. Tell the person all of that in those words. ${RULE}`,
     inputSchema: {
       type: "object",
       properties: {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { JOB_MAX, JOB_PARTIAL_LINES, isJobPayload, jobOutcome, jobPayload, jobTierOf, proposeJob, runBulkChange } from "./mcp-bulk";
+import { JOB_MAX, JOB_PARTIAL_LINES, cannotBeUndone, isJobPayload, jobOutcome, jobPayload, jobTierOf, proposeJob, runBulkChange, undoNote } from "./mcp-bulk";
 import { approvalView, bulkPairs } from "./mcp-approvals";
 import { needsErpApproval } from "./mcp-route-writes";
 import { ROUTE_TOOLS } from "./mcp-route-tools";
+import { actionWeight } from "./mcp-bulk-store";
 import type { BulkRowResult, BulkRun } from "./mcp-bulk-store";
 import type { PendingAction } from "./mcp-store";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
@@ -105,60 +106,86 @@ describe("propose_job: one card for one piece of work", () => {
   });
 });
 
-describe("one card, one tier: the highest step wins", () => {
-  it("takes the highest step's tier and goes high once it holds three steps", () => {
-    expect(jobTierOf(["normal", "normal"])).toEqual({ tier: "normal", reason: "" });
+describe("one card, one tier", () => {
+  it("is always high, and names the highest step as the reason when there is one", () => {
+    expect(jobTierOf(["normal", "normal"]).tier).toBe("high");
+    expect(jobTierOf(["normal", "normal"]).reason).toMatch(/2 records changed by one card/);
     expect(jobTierOf(["normal", "high"]).tier).toBe("high");
     expect(jobTierOf(["high", "normal"]).reason).toMatch(/one of its steps is high-risk/);
-    expect(jobTierOf(["normal", "normal", "normal"]).tier).toBe("high");
-    expect(jobTierOf(["normal", "normal", "normal"]).reason).toMatch(/3 steps in one card/);
   });
 
-  it("stores the card's own tier, and a high step raises the whole card", async () => {
+  it("stores high even when every step is an ordinary change", async () => {
     const created: Created[] = [];
     const d = fakeDeps(created);
     await proposeJob(d, { steps: [step("/api/x/1"), step("/api/x/2")] }, null, proposeOne);
-    expect(created.at(-1)!.payload.tier).toBe("normal");
-    await proposeJob(d, { steps: [step("/api/x/3"), step("/api/x/HIGH/4")] }, null, proposeOne);
     expect(created.at(-1)!.payload.tier).toBe("high");
+    expect(created.at(-1)!.payload.summary).toMatch(/risk: high/);
   });
 
-  it("needsErpApproval reads the job's real steps: two normal routes no, a high route yes", () => {
+  it("needsErpApproval says yes for a job of ordinary steps, so it can never run from the chat", () => {
     const rowOf = (payload: Record<string, unknown>): PendingAction => ({ id: "mcpx_1", kind: "route", payload, summary: "s" }) as unknown as PendingAction;
     const two = jobPayload(
       [
         { payload: { method: "POST", path: "/api/assr", body: {}, tier: "normal" }, summary: "a" },
         { payload: { method: "POST", path: "/api/assr/run-escalation", body: {}, tier: "normal" }, summary: "b" },
       ],
-      "two normal steps",
+      "two ordinary steps",
       null,
     );
-    expect(needsErpApproval(rowOf(two))).toBe(false);
-    const withHigh = jobPayload(
-      [
-        { payload: { method: "POST", path: "/api/assr", body: {}, tier: "normal" }, summary: "a" },
-        { payload: { method: "POST", path: "/api/departments", body: {}, tier: "high" }, summary: "b" },
-      ],
-      "one high step",
-      null,
-    );
-    expect(needsErpApproval(rowOf(withHigh))).toBe(true);
+    expect(needsErpApproval(rowOf(two))).toBe(true);
+  });
+
+  it("weighs one per step, so a job is never a cheaper way to write than doing the steps one by one", () => {
+    const four = jobPayload([1, 2, 3, 4].map((n) => ({ payload: { method: "PATCH", path: `/api/x/${n}`, body: {}, tier: "normal" }, summary: `s${n}` })), "four", null);
+    expect(actionWeight(four)).toBe(4);
+    expect(actionWeight({ bulk: true, rows: Array.from({ length: 40 }, () => ({})) })).toBe(4);
   });
 });
 
 describe("what the card says about a step that does not go through", () => {
-  it("never calls it all-or-nothing, and says the done steps stay done and can each be undone", () => {
+  it("never calls it all-or-nothing, and never promises every step can be put back", () => {
     const lines = JOB_PARTIAL_LINES.join("\n");
     expect(lines).toMatch(/NOT all-or-nothing/);
     expect(lines).toMatch(/STAY DONE/);
-    expect(lines).toMatch(/undone on its own/);
     expect(lines).toMatch(/nothing is quietly rolled back/);
+    expect(lines).toMatch(/OPENS a record or SENDS something can never be put back/);
+    expect(lines).not.toMatch(/each can be undone/);
+  });
+
+  it("marks the steps undoPlanFor could never put back, and leaves a field edit unmarked", () => {
+    const opens = { method: "POST", path: "/api/assr", beforePath: "" };
+    const edit = { method: "PATCH", path: "/api/assr/41", beforePath: "/api/assr/41" };
+    const blind = { method: "PATCH", path: "/api/x/1", beforePath: "" };
+    expect(cannotBeUndone(opens)).toBe(true);
+    expect(cannotBeUndone(edit)).toBe(false);
+    expect(cannotBeUndone(blind)).toBe(true);
+    expect(undoNote(opens)).toMatch(/opens a record or sends something: this step can NEVER be put back/);
+    expect(undoNote(edit)).toBe("");
+    expect(undoNote(blind)).toMatch(/NEVER be put back/);
+  });
+
+  it("puts that mark on the card's own step line", async () => {
+    const created: Created[] = [];
+    await proposeJob(fakeDeps(created), { steps: [{ method: "POST", path: "/api/assr/NEW", body: { complaint_issue: "ZZTEST" } }, step("/api/x/1")] }, null, proposeOne);
+    const summary = String(created.at(-1)!.payload.summary);
+    expect(summary).toMatch(/Step 1: .*NEVER be put back through the AI/);
+    expect(summary.split("\n").find((l) => l.startsWith("Step 2:"))).not.toMatch(/NEVER be put back/);
   });
 
   it("the propose summary carries those same lines to the person", async () => {
     const created: Created[] = [];
     await proposeJob(fakeDeps(created), { steps: [step("/api/x/1"), step("/api/x/2")] }, null, proposeOne);
     for (const l of JOB_PARTIAL_LINES) expect(created.at(-1)!.payload.summary).toContain(l);
+  });
+
+  it("never claims nothing changed when a step started and no result came back", () => {
+    const out = jobOutcome(2, [{ row: 1, record: "/api/assr/41", ok: false, status: 0, text: "", state: "uncertain", at: new Date(0).toISOString() }]);
+    expect(out.text).not.toMatch(/Nothing was changed/);
+    expect(out.text).toMatch(/No step is known to have gone through, of 2\./);
+    expect(out.text).toMatch(/Started but no result came back, so it may or may not have gone through: step 1/);
+    expect(out.text).toMatch(/Check that record in the ERP/);
+    expect(out.text).not.toMatch(/\(\)/);
+    expect(out.status).toBe(207);
   });
 
   it("the outcome names the done steps, the failed step's own reason, and never says the job failed", () => {
@@ -172,7 +199,8 @@ describe("what the card says about a step that does not go through", () => {
     expect(out.status).toBe(207);
     expect(out.text).toMatch(/2 of 4 steps went through/);
     expect(out.text).toMatch(/Done and NOT rolled back: steps 1, 2/);
-    expect(out.text).toMatch(/undone on its own for 7 days/);
+    expect(out.text).toMatch(/opened a record or sent something cannot be put back through the AI/);
+    expect(out.text).not.toMatch(/each can still be undone/);
     expect(out.text).toMatch(/step 3 .*the record changed since this was proposed/);
     expect(out.text).toMatch(/Not attempted: step 4/);
     expect(out.text).not.toMatch(/job failed|all-or-nothing|rolled back\./i);
@@ -220,6 +248,8 @@ describe("the job on the approval page", () => {
     expect(v!.bulk?.job).toBe(true);
     expect(v!.bulk?.total).toBe(2);
     for (const l of JOB_PARTIAL_LINES) expect(v!.lines).toContain(l);
+    expect(v!.lines.join("\n")).toMatch(/Step 1 opens a record or sends something: it can NEVER be put back through the AI/);
+    expect(v!.lines.join("\n")).not.toMatch(/Step 2 /);
   });
 });
 
@@ -245,9 +275,9 @@ describe("running a job", () => {
       ? { text: "Not done: the ERP says you may not do this.", isError: true, status: 403, note: "no", target: "t" }
       : { text: "Done: the ERP saved the change under your name.", isError: false, status: 201, note: "", target: "t" };
 
-  it("a high job refuses to run outside the ERP approval, and says job, not bulk change", async () => {
+  it("a job refuses to run outside the ERP approval, and says job, not bulk change", async () => {
     const finished: string[] = [];
-    const out = await runBulkChange(fakeDeps([], finished), jobRow("high"), "c", false, confirmOne, undefined, true);
+    const out = await runBulkChange(fakeDeps([], finished), jobRow("high"), "c", false, confirmOne);
     expect(out.isError).toBe(true);
     expect(out.text).toMatch(/this job runs only from your Approve click/);
     expect(finished[0]).toMatch(/failed/);
@@ -256,12 +286,13 @@ describe("running a job", () => {
   it("leaves the step that ran done when a later step fails, and reports both", async () => {
     const run = memoryRun();
     const finished: string[] = [];
-    const out = await runBulkChange(fakeDeps([], finished, run), jobRow("normal"), "c", false, confirmOne, undefined, false);
+    const out = await runBulkChange(fakeDeps([], finished, run), jobRow("normal"), "c", true, confirmOne);
     expect(run.saved.get(1)).toMatchObject({ ok: true });
     expect(run.saved.get(2)).toMatchObject({ ok: false });
     expect(out.text).toMatch(/1 of 2 steps went through/);
     expect(out.text).toMatch(/Done and NOT rolled back: step 1/);
     expect(out.text).toMatch(/step 2 .*you may not do this/);
+    expect(out.text).not.toMatch(/all-or-nothing/i);
     expect(out.text).not.toMatch(/all-or-nothing|job failed/i);
     expect(finished[0]).toMatch(/1 of 2 steps changed/);
   });
@@ -270,17 +301,23 @@ describe("running a job", () => {
 describe("the tool's description agrees with the handler", () => {
   const tool = () => ROUTE_TOOLS.find((t) => t.name === "propose_job")!;
 
-  it("is registered, and its words match jobTierOf's three-step rule", () => {
+  it("is registered, and says always high-risk, which is what jobTierOf does", () => {
     expect(tool()).toBeTruthy();
-    expect(jobTierOf(["normal", "normal", "normal"]).tier).toBe("high");
-    expect(tool().description).toMatch(/3 steps or more is always high-risk/);
-    expect(tool().description).toMatch(/HIGHEST of its steps/);
+    expect(jobTierOf(["normal", "normal"]).tier).toBe("high");
+    expect(tool().description).toMatch(/ALWAYS high-risk/);
+    expect(tool().description).not.toMatch(/HIGHEST of its steps, and \d+ steps or more/);
   });
 
   it("tells the AI the steps are not all-or-nothing, which is what runBulkChange does", () => {
     expect(tool().description).toMatch(/NOT ALL-OR-NOTHING/);
     expect(tool().description).toMatch(/steps before it stay done/);
     expect(tool().description).not.toMatch(/rolled back together|all or nothing will|undone together/i);
+  });
+
+  it("warns the model that a step which opens or sends can never be put back, which is what undoPlanFor does", () => {
+    expect(tool().description).toMatch(/OPENS a record or SENDS something can NEVER be put back/);
+    expect(tool().description).not.toMatch(/each can be undone on its own/);
+    expect(cannotBeUndone({ method: "POST", path: "/api/assr", beforePath: "" })).toBe(true);
   });
 
   it("promises a step may open a new record, and names the two and eight step bounds it enforces", () => {

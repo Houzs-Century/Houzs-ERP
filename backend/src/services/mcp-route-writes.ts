@@ -17,7 +17,7 @@ import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
-import { bulkRowsOf, isBulkPayload, isJobPayload, jobTierOf, runBulkChange } from "./mcp-bulk";
+import { isBulkPayload, runBulkChange } from "./mcp-bulk";
 import type { BulkRun } from "./mcp-bulk-store";
 import { confirmUpload, isUploadRow } from "./mcp-uploads";
 import type { UploadSpec, UploadTarget } from "./mcp-upload-targets";
@@ -719,25 +719,9 @@ export function switchTierOf(route: CatalogRoute, payload: Record<string, unknow
   return stored === "high" ? { tier: "high", reason: "high-risk when it was proposed" } : now;
 }
 
-/**
- * A job card's risk NOW: the highest of its steps, each worked out again from the catalog and the body that
- * will be sent (never read down from what was stored), and high once the card holds enough steps. One card,
- * one tier: any high-risk step makes the whole card high-risk (owner 2026-12-24).
- */
-export function jobTier(payload: Record<string, unknown>): { tier: "high" | "normal"; reason: string } {
-  const steps = bulkRowsOf(payload);
-  const tiers = steps.map((s) => {
-    const hit = matchRoute(String(s.method ?? ""), String(s.path ?? ""));
-    return hit ? switchTierOf(hit.route, s).tier : "high";
-  });
-  return jobTierOf(tiers);
-}
-
-/** Is this pending route write high tier (the catalog and the body today, or the tier it was proposed at if higher)? */
+/** Is this pending route write high tier (the catalog and the body today, or the tier it was proposed at if higher)? A bulk change and a job card always are. */
 export function needsErpApproval(row: PendingAction): boolean {
-  if (isUploadRow(row)) return true;
-  if (isJobPayload(row.payload)) return jobTier(row.payload).tier === "high";
-  if (isBulkPayload(row.payload)) return true;
+  if (isUploadRow(row) || isBulkPayload(row.payload)) return true;
   const hit = matchRoute(String(row.payload.method ?? ""), String(row.payload.path ?? ""));
   return !!hit && switchTierOf(hit.route, row.payload).tier === "high";
 }
@@ -771,7 +755,7 @@ export function filedForApproval(deps: Pick<RouteWriteDeps, "approvalsUrl">, row
 export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingAction, clientId: string, approvedInErp: boolean, attachment?: string, approvedFor?: number, typed?: string): Promise<RouteOut> {
   const forWhom = approvedFor !== undefined && approvedFor !== deps.user.id ? { approvedFor, approvedBy: deps.user.id } : {};
   if (isUploadRow(row)) return confirmUpload(deps, row, clientId, approvedInErp);
-  if (isBulkPayload(row.payload)) return runBulkChange(deps, row, clientId, approvedInErp, confirmRouteAction, approvedFor, needsErpApproval(row));
+  if (isBulkPayload(row.payload)) return runBulkChange(deps, row, clientId, approvedInErp, confirmRouteAction, approvedFor);
   const p = row.payload;
   const method = String(p.method ?? "");
   const path = String(p.path ?? "");
