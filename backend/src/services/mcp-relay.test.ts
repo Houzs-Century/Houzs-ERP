@@ -286,7 +286,6 @@ describe("what the card may and may not say about a step that hangs on another",
     const step2 = card.slice(card.indexOf("Step 2:"));
     expect(step2).toMatch(/hangs on the record step 1 opens/);
     expect(step2).not.toMatch(/a new record is created in this company/);
-    /* Step 1 really does open one, and must keep saying so. */
     expect(card.slice(card.indexOf("Step 1:"), card.indexOf("Step 2:"))).toMatch(/a new record is created in this company/);
   });
 
