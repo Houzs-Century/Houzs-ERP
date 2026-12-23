@@ -22,6 +22,7 @@ export function useBlurDismiss(): (dismiss: () => void) => void {
   );
   return useCallback((dismiss: () => void) => {
     if (timer.current !== null) clearTimeout(timer.current);
+    // eslint-disable-next-line houzs/no-imperative-timers -- the real delay the rule allows: a dismiss debounce, cleared in the useEffect cleanup above. This hook exists so the nine call sites stop writing their own uncleared one.
     timer.current = setTimeout(() => {
       timer.current = null;
       dismiss();
