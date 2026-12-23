@@ -64,10 +64,10 @@
 /* A figure to type in (the Forecast P&L): its boxes, their figures under the plain ones'; its "where it comes from" under the
    mouse or beside the box in hand, which names its month — the headings are out of sight down the table. */
 .table td.typeCell { position: relative; padding: 0 3px; overflow: visible; }
-.boxes { display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
+.boxes { position: relative; display: flex; justify-content: flex-end; align-items: center; gap: 2px; padding-left: 18px; }
 .typed .pct { width: 52px; }
 .source {
-  flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-right: auto; padding: 0; border: 0; border-radius: 4px; background: none;
+  position: absolute; inset: 0 auto 0 0; display: grid; place-items: center; width: 16px; height: 16px; margin: auto 0; padding: 0; border: 0; border-radius: 4px; background: none;
   color: var(--fin-petrol); cursor: pointer; opacity: 0;
 }
 .typeCell:hover .source, .typeCell:focus-within .source, .source[aria-pressed='true'] { opacity: 1; }

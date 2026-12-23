@@ -532,8 +532,11 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     return {
       ...at, title: null,
       boxes: (
-        <ForecastGridBox kind={kind} typed={own} shows={worked} counts amountOnly={kind === 'amount'} label={`${m} ${label}`} cellKey={name} title={`${title} Type to replace.`}
-          unread={ownOf(unread.unread, name) ?? null} onType={(c) => change((d) => ({ ...d, drivers: withDriver(d.drivers, m, key, taken(c)) }))} onUnread={unread.keep} />
+        <>
+          <ForecastGridBox kind={kind} typed={own} shows={worked} counts amountOnly={kind === 'amount'} label={`${m} ${label}`} cellKey={name} title={`${title} Type to replace.`}
+            unread={ownOf(unread.unread, name) ?? null} onType={(c) => change((d) => ({ ...d, drivers: withDriver(d.drivers, m, key, taken(c)) }))} onUnread={unread.keep} />
+          {kind === 'amount' && tools.showPct && <span className={f.share} />}
+        </>
       ),
     };
   };
