@@ -1,13 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { BULK_MAX, BULK_TOOL, isBulkPayload, proposeBulkChange, runBulkChange } from "./mcp-bulk";
 import { approvalView, bulkPairs } from "./mcp-approvals";
+import { bulkRunState, bulkWeight, type BulkRowResult, type BulkRun } from "./mcp-bulk-store";
 import type { PendingAction } from "./mcp-store";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 
 type Created = { payload: Record<string, unknown>; summary: string };
 
-function fakeDeps(created: Created[], finished: string[] = []): RouteWriteDeps {
+function memoryRun(sliceMs = 60_000): BulkRun & { saved: Map<number, BulkRowResult> } {
+  const saved = new Map<number, BulkRowResult>();
   return {
+    saved,
+    sliceMs,
+    rows: async () => [...saved.values()].sort((a, b) => a.row - b.row),
+    open: async () => true,
+    start: async (_id, row, _total, record) => {
+      if (saved.has(row)) return false;
+      saved.set(row, { row, record, ok: false, status: 0, text: "", state: "uncertain", at: new Date(0).toISOString() });
+      return true;
+    },
+    save: async (_id, r) => void saved.set(r.row, r),
+  };
+}
+
+function fakeDeps(created: Created[], finished: string[] = [], bulk: BulkRun = memoryRun(), now: () => number = () => Date.now()): RouteWriteDeps {
+  return {
+    now,
+    bulk,
     createPending: async (payload: Record<string, unknown>, summary: string) => {
       created.push({ payload, summary });
       return `mcpx_${created.length}`;
@@ -39,7 +58,7 @@ describe("propose_bulk_change", () => {
     const d = fakeDeps(created);
     expect((await proposeBulkChange(d, { changes: [] }, null, proposeOne)).status).toBe(400);
     const many = Array.from({ length: BULK_MAX + 1 }, (_, i) => row(`/api/x/${i}`));
-    expect((await proposeBulkChange(d, { changes: many }, null, proposeOne)).text).toMatch(/At most 50 rows/);
+    expect((await proposeBulkChange(d, { changes: many }, null, proposeOne)).text).toMatch(/At most 500 rows/);
     expect((await proposeBulkChange(d, { changes: [{ path: "/api/x/1" }] }, null, proposeOne)).text).toMatch(/Row 1: must be/);
     expect(created).toEqual([]);
   });
@@ -121,6 +140,62 @@ describe("runBulkChange", () => {
     });
     expect(o.status).toBe(207);
     expect(o.text).toMatch(/boom/);
+  });
+});
+
+describe("a long bulk change runs in parts (Hookka #1827)", () => {
+  const five: PendingAction = {
+    id: "mcpx_b",
+    kind: "route",
+    tokenId: "mcpt_zz",
+    summary: "bulk",
+    payload: { bulk: true, tier: "high", rows: Array.from({ length: 5 }, (_, i) => ({ method: "PATCH", path: `/api/x/${i + 1}`, body: {}, rowSummary: `row ${i + 1}` })) },
+  };
+
+  it("stops at the time limit, goes on from the next row, and runs no row twice", async () => {
+    const run = memoryRun(1000);
+    const finished: string[] = [];
+    const calls: string[] = [];
+    let t = Date.parse("2026-12-22T00:00:00Z");
+    const deps = fakeDeps([], finished, run, () => t);
+    const confirmOne = async (_d: RouteWriteDeps, r: PendingAction): Promise<RouteOut> => {
+      calls.push(r.id);
+      t += 600;
+      return okOut("Done");
+    };
+    const first = await runBulkChange(deps, five, "c", true, confirmOne);
+    expect(first).toMatchObject({ more: true, status: 202, isError: false });
+    expect(calls).toHaveLength(2);
+    expect(finished).toEqual([]);
+    expect(await runBulkChange(deps, five, "c", true, confirmOne)).toMatchObject({ more: true });
+    const last = await runBulkChange(deps, five, "c", true, confirmOne);
+    expect(last.more).toBeUndefined();
+    expect(last.status).toBe(200);
+    expect(calls).toEqual(["mcpx_b.r1", "mcpx_b.r2", "mcpx_b.r3", "mcpx_b.r4", "mcpx_b.r5"]);
+    expect(finished).toEqual(["mcpx_b done 5 of 5 rows changed"]);
+  });
+
+  it("a row whose request was cut off is never run again and is reported as not certain", async () => {
+    const run = memoryRun();
+    await run.start("mcpx_b", 3, 5, "/api/x/3");
+    const calls: string[] = [];
+    const o = await runBulkChange(fakeDeps([], [], run), five, "c", true, async (_d, r) => (calls.push(r.id), okOut("Done")));
+    expect(calls).not.toContain("mcpx_b.r3");
+    expect(o.text).toMatch(/Partly done: 4 of 5/);
+  });
+
+  it("without a place to keep the results nothing runs", async () => {
+    const calls: string[] = [];
+    const deps = { ...fakeDeps([]), bulk: undefined } as RouteWriteDeps;
+    expect(await runBulkChange(deps, five, "c", true, async (_d, r) => (calls.push(r.id), okOut("Done")))).toMatchObject({ isError: true, status: 500 });
+    expect(calls).toEqual([]);
+  });
+
+  it("counts ten rows as one action, and a run with no movement for five minutes as stopped", () => {
+    expect([1, 10, 11, 500].map(bulkWeight)).toEqual([1, 1, 2, 50]);
+    const used = "2026-12-22T00:00:00Z";
+    expect(bulkRunState(used, [], Date.parse("2026-12-22T00:04:00Z"))).toBe("running");
+    expect(bulkRunState(used, [], Date.parse("2026-12-22T00:06:00Z"))).toBe("stopped");
   });
 });
 

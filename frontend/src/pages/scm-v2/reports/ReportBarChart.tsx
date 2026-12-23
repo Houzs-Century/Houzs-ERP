@@ -1,7 +1,7 @@
 
 import { useMemo, useRef } from 'react';
 import { fmtDate, fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
-import { useFinanceDashboard, type DashboardPeriod } from '../../../vendor/scm/lib/dashboard-queries';
+import { useDashboardChart, type ChartSeries, type DashboardChartPeriod } from '../../../vendor/scm/lib/dashboard-queries';
 import { monthEnd, monthStart } from '../../../lib/dateRangePresets';
 import { DashboardChart } from '../DashboardChart';
 import { nextChartWindow, windowMonths, type ChartWindow } from './chartWindow';
@@ -42,10 +42,10 @@ export function useChartMonths(from: string, to: string, usable: boolean): Chart
   }, [from, to, usable]);
 }
 
-/** The dashboard's months for a window — one read, the statements' own builders. */
-export function useChartPeriods(win: ChartWindow | null) {
-  const q = useFinanceDashboard({ granularity: 'month', from: win ? win.from.slice(0, 7) : null, to: win ? win.to.slice(0, 7) : null });
-  const byMonth = useMemo(() => new Map((q.data?.periods ?? []).map((p): [string, DashboardPeriod] => [`${p.key}-01`, p])), [q.data]);
+/** One series of the dashboard's months for a window — one read, the statements' own builders. */
+export function useChartPeriods(win: ChartWindow, series: ChartSeries) {
+  const q = useDashboardChart({ series, from: win.from.slice(0, 7), to: win.to.slice(0, 7) });
+  const byMonth = useMemo(() => new Map((q.data?.periods ?? []).map((p): [string, DashboardChartPeriod] => [`${p.key}-01`, p])), [q.data]);
   return { byMonth, isLoading: q.isLoading, isError: q.isError, today: q.data?.today };
 }
 
@@ -155,7 +155,7 @@ export function MonthBars({ title, series, months, span, loading, failed, note, 
 }
 
 /** The window's months, oldest first, each read through `pick` (null where the dashboard has none). */
-export function chartMonths(win: ChartWindow | null, byMonth: Map<string, DashboardPeriod>, pick: (p: DashboardPeriod) => Omit<ChartMonth, 'month'> | null): ChartMonth[] {
+export function chartMonths(win: ChartWindow | null, byMonth: Map<string, DashboardChartPeriod>, pick: (p: DashboardChartPeriod) => Omit<ChartMonth, 'month'> | null): ChartMonth[] {
   if (!win) return [];
   return windowMonths(win).map((month) => {
     const p = byMonth.get(month);

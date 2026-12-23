@@ -17,6 +17,7 @@ import { LazySlot } from "./components/LazySlot";
 import { registerPwa } from "./pwa";
 import { installGlobalErrorReporting } from "./lib/errorReporter";
 import { installChunkFailureWatch } from "./lib/staleBuild";
+import { listenForBackFirst } from "./lib/leaveGuard";
 import { CJK_FONT_STYLESHEET, loadDeferredFontStylesheet } from "./lib/deferredFonts";
 import { clearStaleTableSorts } from "./lib/staleSortReset";
 import { consumeCompanyUrlSeed } from "./lib/activeCompany";
@@ -77,6 +78,7 @@ if (!canonicalTarget) registerPwa();
 installGlobalErrorReporting();
 loadDeferredFontStylesheet(document, CJK_FONT_STYLESHEET);
 installChunkFailureWatch();
+listenForBackFirst();
 void import("./lib/numberInputWheel").then((m) => m.installNumberInputWheelGuard());
 clearStaleTableSorts();
 

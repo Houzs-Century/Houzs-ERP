@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 import { houzsPlugin } from './houzs-plugin.mjs';
 
-const { RuleTester } = createRequire(import.meta.url)('../../backend/node_modules/eslint');
+const { RuleTester } = createRequire(import.meta.url)('../../backend/node_modules/oxlint/dist/plugins-dev.js');
 RuleTester.describe = describe;
 RuleTester.it = it;
 RuleTester.itOnly = it.only;
@@ -114,4 +114,10 @@ tester.run('no-abbreviated-names', houzsPlugin.rules['no-abbreviated-names'], {
     { code: 'function makeRunVM() {}', errors: [{ messageId: 'abbreviated' }] },
     { code: 'class LorryRunVM {}', errors: [{ messageId: 'abbreviated' }] },
   ],
+});
+
+const banTen = [{ selector: 'Literal[value=10]', message: 'no ten' }];
+tester.run('no-restricted-syntax', houzsPlugin.rules['no-restricted-syntax'], {
+  valid: [{ code: 'const a = 9;', options: banTen }],
+  invalid: [{ code: 'const a = 10;', options: banTen, errors: [{ message: 'no ten' }] }],
 });

@@ -187,6 +187,7 @@ import { CLAUDE_MODEL } from "./scm/lib/scan-ocr";
 import { runAgentHeartbeat } from "./services/agent-scheduler";
 import { getSupabaseService } from "./db/supabase";
 import { sweepStockClose } from "./acc/stock-close";
+import { keepNextForecast } from "./scm/lib/forecast-kept";
 import { sweepCommissionRelease } from "./acc/commission-release";
 import { retryOpenDoStamps } from "./scm/lib/do-shipped-from-retry";
 import { INTEGRITY_JOB, runNightlyIntegrity } from "./services/nightlyIntegrityRun";
@@ -754,6 +755,15 @@ export default {
           .catch((e) => console.error("[cron mcp-brief]", e))
       );
     } else if (event.cron === "*/30 * * * *") {
+      // Each month's forecast kept (owner 2026-12-22, his A): the running month as the
+      // Forecast P&L shows it (on the 1st, at 00:00 MYT, the forecast it starts with), and
+      // a month gone by since 2026-09 never kept, rebuilt as at its 1st. One month a run,
+      // so no run reads much; a run with nothing left reads two small lists.
+      ctx.waitUntil(
+        track("forecast-kept", () => keepNextForecast(env, getSupabaseService(env), todayMyt()))
+          .then((r) => { if (r.kept) console.log(`[cron forecast-kept] kept=${r.kept} left=${r.left}`); })
+          .catch((e) => console.error("[cron forecast-kept]", e))
+      );
       ctx.waitUntil(
         track("mcp-alerts", () => runAlerts(env, ctx, event.scheduledTime))
           .then((r) => { if (r.sent || r.failed) console.log(`[cron mcp-alerts] ${JSON.stringify(r)}`); })
@@ -1065,15 +1075,15 @@ export default {
     } else if (event.cron === "10 2 * * *") {
       /* 10:10 MYT, apart from the 10:00 batch, whose run was cut off part-way on each of the 14 days before (owner 2026-12-21).
          One after another: an order is delivered before the catch-ups look for its invoice. No new order is started after
-         10 minutes, because a cron run is cut at 15, and no more than 45 + 15 are taken, because each is about 140 database
-         calls and a run is allowed 10,000. */
+         10 minutes, because a cron run is cut at 15, and no more than 60 are taken, 45 of them by the first step, because
+         each is about 140 database calls and a run is allowed 10,000. */
       const stopAt = Date.now() + 10 * 60_000;
       ctx.waitUntil((async () => {
         const sb = getSupabaseService(env);
-        await track("deliver-due", () => deliverDueShippedOrders(sb, todayMyt(), null, { stopAt, orders: 45 }))
-          .then((r) => console.log(`[cron deliver-due] scanned=${r.scanned} delivered=${r.delivered} skipped=${r.skipped}`))
-          .catch((e) => console.error("[cron deliver-due]", e));
-        await track("final-invoice", () => sweepDeliveredInvoices(sb, todayMyt(), { stopAt, orders: 15 }))
+        const taken = await track("deliver-due", () => deliverDueShippedOrders(sb, todayMyt(), null, { stopAt, orders: 45 }))
+          .then((r) => { console.log(`[cron deliver-due] scanned=${r.scanned} delivered=${r.delivered} skipped=${r.skipped}`); return r.delivered; })
+          .catch((e) => { console.error("[cron deliver-due]", e); return 45; });
+        await track("final-invoice", () => sweepDeliveredInvoices(sb, todayMyt(), { stopAt, orders: 60 - taken }))
           .then((r) => console.log(`[cron final-invoice] companies=${r.companies} waiting=${r.waiting} invoiced=${r.invoiced.length} failed=${r.failed}`))
           .catch((e) => console.error("[cron final-invoice]", e));
         await track("delivery-invoice", () => sweepDeliveryInvoices(sb, todayMyt()))

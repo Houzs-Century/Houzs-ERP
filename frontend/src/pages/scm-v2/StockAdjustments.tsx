@@ -1,5 +1,6 @@
 
 import { useMemo, useState } from "react";
+import { StatusPill } from "../../vendor/scm/components/StatusPill";
 import { useNavigate } from "react-router-dom";
 import { Plus, X } from "lucide-react";
 import { adjustmentReasonLabel, fmtDateTime, fmtQty } from "@2990s/shared";
@@ -99,6 +100,7 @@ export function StockAdjustments() {
     let damage = 0;
     let returns = 0;
     for (const r of all) {
+      if (r.status === "CANCELLED") continue;
       const created = new Date(r.created_at);
       if (created >= cutoff) count30d += 1;
       for (const l of r.lines) {
@@ -131,6 +133,12 @@ export function StockAdjustments() {
           )}
         </span>
       ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      getValue: (d) => (d.status === "CANCELLED" ? "Cancelled" : "Confirmed"),
+      render: (d) => <StatusPill docType="stockTransfer" status={d.status ?? "POSTED"} />,
     },
     {
       key: "date",

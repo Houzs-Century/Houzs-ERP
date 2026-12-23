@@ -10,6 +10,7 @@
      • what is no number is sent nowhere and stays in red until corrected or Esc; nothing changed, nothing sent;
      • a refused save puts the figure back and says which and why; two saves go one after the other;
      • a line with no figure is typed from Show empty lines; a month only typed in is shown;
+     • the page is not left without asking while a box is being typed in or stands in red; a figure saved asks nothing;
      • someone who may not write sees the typed figures and no box.
    What each box's text means is forecastPerformanceView.test.ts; the arithmetic backend/tests/forecastTyped.test.ts. */
 
@@ -28,6 +29,7 @@ vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await import
 const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
 
+import { leaveGuardActive } from '../../lib/leaveGuard';
 import { ForecastPnl } from './ForecastPnl';
 import { cellAt, figures, row, shares } from './forecastTable.testutil';
 import f from './reports/Forecast.module.css';
@@ -205,6 +207,21 @@ describe('typing over the Performance view', () => {
     expect(sent).toEqual([]);
     type('2026-12 Sales amount', '5');
     await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  test('left with a box being typed in, or in red, the page asks first; a figure saved, or put back, asks nothing', async () => {
+    await draw();
+    const salary = box(`${SALARY} amount`);
+    act(() => salary.focus());
+    fireEvent.change(salary, { target: { value: '30000' } });
+    expect(leaveGuardActive()).toBe(true);
+    fireEvent.keyDown(salary, { key: 'Enter' });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(leaveGuardActive()).toBe(false);
+    type(`${SALARY} amount`, 'abc');
+    expect(leaveGuardActive()).toBe(true);
+    fireEvent.keyDown(salary, { key: 'Escape' });
+    expect(leaveGuardActive()).toBe(false);
   });
 
   test('looked at and left, or typed back the same: nothing is sent', async () => {

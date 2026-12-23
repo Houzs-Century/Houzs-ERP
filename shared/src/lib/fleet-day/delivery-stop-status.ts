@@ -13,6 +13,7 @@
    every unit has SHIPPED, which is a stop still on the lorry. */
 
 /** DO statuses that mean the customer has the goods: DO_ARRIVED_STATES of do-shipped-states (pinned equal by backend fleet-day-summary.test.ts). */
+import { rowRefOf } from './row-target';
 export const DO_DELIVERED_STATUSES: readonly string[] = ["SIGNED", "DELIVERED", "INVOICED"];
 
 export type StopStatus = "done" | "active" | "overdue" | "scheduled";
@@ -83,8 +84,8 @@ export function mytClock(now: Date): { today: string; nowMinutes: number } {
   return { today: myt.toISOString().slice(0, 10), nowMinutes: myt.getUTCHours() * 60 + myt.getUTCMinutes() };
 }
 
-/** Every stop of a day's run, keyed by its board ref (so_doc_no). */
-export function stopStatusByRef<R extends StopStatusRow & { so_doc_no: string }>(
+/** Every stop of a day's run, keyed by its row (rowRefOf), and by the order number for the map, whose pins are one per order. */
+export function stopStatusByRef<R extends StopStatusRow & { so_doc_no: string; row_key?: string | null }>(
   rows: R[],
   progressOf: (row: R) => StopProgress,
   day: string,
@@ -92,6 +93,10 @@ export function stopStatusByRef<R extends StopStatusRow & { so_doc_no: string }>
 ): Map<string, StopStatus> {
   const clock = mytClock(now);
   const out = new Map<string, StopStatus>();
-  for (const r of rows) out.set(r.so_doc_no, stopStatusOf(r, progressOf(r), { day, ...clock }));
+  for (const r of rows) {
+    const status = stopStatusOf(r, progressOf(r), { day, ...clock });
+    out.set(rowRefOf(r), status);
+    if (!out.has(r.so_doc_no)) out.set(r.so_doc_no, status);
+  }
   return out;
 }

@@ -17,9 +17,9 @@
        a minute.
    Real handlers, fake PostgREST (fakeSb). */
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
-import { buildDashboard, clearDashboardCache, dashboardForecastMonthHandler, dashboardHandler, parseDashboardQuery, type DashboardForecastMonth, type DashboardPayload } from '../src/scm/routes/accounting-dashboard';
+import { buildDashboard, buildDashboardChart, clearDashboardCache, dashboardChartHandler, dashboardForecastMonthHandler, dashboardHandler, parseDashboardQuery, type DashboardForecastMonth, type DashboardPayload } from '../src/scm/routes/accounting-dashboard';
 import { balanceSheetReport, pnlReport } from '../src/scm/routes/accounting-reports';
 import { receiptsPaymentsReport } from '../src/scm/routes/accounting-rp';
 import { performanceReport } from '../src/scm/routes/accounting-performance';
@@ -159,6 +159,7 @@ function harness(perms: string[] = ['scm.payment_voucher.post'], over: Record<st
   });
   app.get('/accounting/dashboard', dashboardHandler as never);
   app.get('/accounting/dashboard/forecast-month', dashboardForecastMonthHandler as never);
+  app.get('/accounting/dashboard/chart', dashboardChartHandler as never);
   app.get('/accounting/reports/pnl', pnlReport as never);
   app.get('/accounting/reports/balance-sheet', balanceSheetReport as never);
   app.get('/accounting/reports/receipts-payments', receiptsPaymentsReport as never);
@@ -202,6 +203,37 @@ describe('a purchase line split by supplier', () => {
     expect(fig.months[0]!.totals).toMatchObject({ costOfSalesSen: nov.forecast!.costOfSalesSen, grossProfitSen: nov.forecast!.grossProfitSen, netProfitSen: nov.forecast!.netProfitSen });
     /* September carries no supplier figure: its 60% stands, as before. */
     expect(r.payload.periods[1]!.forecast).toMatchObject({ costOfSalesSen: 72_000 });
+  });
+
+  /* Owner 2026-12-21, 「要，自动填」: the suppliers nobody typed keep their part of the line. */
+  describe('with bills to share the line out by', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${TODAY}T04:00:00Z`)); });
+    afterEach(() => { vi.useRealTimers(); });
+    const SUPPLIERS: Row[] = [
+      { id: 'sup-a', company_id: CO, code: '400-A001', name: 'Alpha Trading', status: 'ACTIVE' },
+      { id: 'sup-b', company_id: CO, code: '400-B001', name: 'Beta Supplies', status: 'ACTIVE' },
+    ];
+    const billed = (date: string, supplier: string, sen: number): Row[] =>
+      je(date, 'PI', [['601-0003', sen, 0], ['400-0000', 0, sen]]).map((l) => (l.account_code === '400-0000' ? { ...l, party_type: 'SUPPLIER', party_code: supplier } : l));
+    const run = async (suppliers: Record<string, unknown>) => {
+      clearDashboardCache();
+      const rows = FORECAST.map((r) => (r.month === '2026-11' ? { ...r, suppliers } : r));
+      const { sb, app } = harness(undefined, { acc_forecast_pnl: rows, suppliers: SUPPLIERS, v_gl_entries: [...GL, ...billed('2026-08-05', '400-A001', 3_000), ...billed('2026-08-30', '400-B001', 1_000)] });
+      app.get('/accounting/forecast/figures', forecastFiguresHandler as never);
+      const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 2, from: null, to: null }, TODAY, null, null);
+      if (!r.ok) throw new Error(r.reason);
+      const month = await json<{ month: string; ratios: { grossMarginPct: number } }>(await app.request('/accounting/dashboard/forecast-month?month=2026-11'));
+      const fig = await json<{ months: Array<{ totals: { costOfSalesSen: number } }> }>(await app.request('/accounting/forecast/figures?from=2026-11&to=2026-11'));
+      return { nov: r.payload.periods[3]!.forecast!, door: fig.months[0]!.totals, month };
+    };
+
+    test('nothing typed: the line as it was; one supplier typed: the others keep their part here as on the Forecast P&L', async () => {
+      const plain = await run({});
+      expect([plain.nov.costOfSalesSen, plain.door.costOfSalesSen, plain.month.ratios.grossMarginPct]).toEqual([90_000, 90_000, 40]);
+      /* 900.00 of sofa: Alpha's three quarters 675.00, Beta's 225.00; Alpha typed at 700.00. */
+      const typed = await run({ '601-0003': { 'sup-a': { amtSen: 70_000 } } });
+      expect([typed.nov.costOfSalesSen, typed.door.costOfSalesSen, typed.month.ratios.grossMarginPct]).toEqual([92_500, 92_500, 38.3]);
+    });
   });
 });
 
@@ -409,27 +441,34 @@ describe('buildDashboard — reads', () => {
     const counted = { ...sb, from: (name: string) => { reads.push(name); return sb.from(name); } };
     const r = await buildDashboard(counted, CO, [CO], { granularity: 'month', periods, from: null, to: null }, TODAY, null, null);
     if (!r.ok) throw new Error(r.reason);
-    return reads;
+    const asked = (fn: string) => sb.rpcCalls.filter((c: { fn: string }) => c.fn === fn).map((c: { args: Record<string, unknown> }) => c.args);
+    return { count: (table: string) => reads.filter((n) => n === table).length, asked };
   };
 
-  test('the window is read once — the orders, their lines, the settings and the ledger a single time, not once per period', async () => {
-    const reads = await countReads(6);
-    const count = (table: string) => reads.filter((n) => n === table).length;
-    /* Each count is the window's own read plus, when the periods reach the
-       current month, the Forecast Balance Sheet's (step 7 of the forecast
-       port), built once for the whole answer: its open orders (from the Sales
-       Orders list's own relation since owner 2026-12-18), its grid, the
-       start sheet's stock settings, and its ledger reads (the start sheet,
-       the supplier aging then and now, the trade-finance facility). */
+  test('the window is read once — the orders, their lines, the settings, the ledger and the stock a single time, not once per period', async () => {
+    const { count, asked } = await countReads(6);
+    /* The current month's Forecast Balance Sheet (step 7 of the forecast port) stands on the same reads as the
+       actual part (owner 2026-12-21 「一起改」); of its own it reads its open orders, from the Sales Orders list's
+       relation since owner 2026-12-18. */
     expect(count('mfg_sales_orders')).toBe(1);
     expect(count(ORDERS_WITH_PAID)).toBe(1);
     expect(count('mfg_sales_order_items')).toBe(1);
-    /* The Performance P&L's rate and the books' opening (acc/books-opening.ts), then the forecast's start sheet. */
-    expect(count('acc_company_settings')).toBe(2 + 1);
-    /* + 2: the Performance P&L's commission (acc/performance-commission.ts) — the
-       bills on the prepayment and the release on the expense, read once for every period. */
-    expect(count('v_gl_entries')).toBe(1 + 5 + 2);
-    expect(count('acc_forecast_pnl')).toBe(1 + 1);
+    expect(count('inventory_movements'), 'dated and dateless, one read each').toBe(2);
+    expect(count('acc_company_settings'), "the Performance P&L's rate, the books' opening").toBe(2);
+    expect(count('acc_forecast_pnl')).toBe(1);
+    expect(asked('acc_gl_sums')).toEqual([{ p_company_id: CO, p_by_month: true }]);
+    expect(count('v_gl_entries'), "payroll teams, three months of supplier bills, the commission's bills and its release, supplier aging then and now, trade finance").toBe(7);
+  });
+
+  test('the journals that move money are asked for once a day of the window, in at most twelve stretches however long it is', async () => {
+    for (const periods of [2, 6, 12]) {
+      const { asked } = await countReads(periods);
+      const stretches = asked('acc_gl_cash_lines').map((a) => ({ from: String(a.p_from), to: String(a.p_to) })).sort((x, y) => x.from.localeCompare(y.from));
+      expect(stretches.length, `${periods} months`).toBeLessThanOrEqual(12);
+      expect(stretches.at(-1)!.to >= '2026-09-30').toBe(true);
+      const dayAfter = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      stretches.slice(1).forEach((s, i) => expect(s.from).toBe(dayAfter(stretches[i]!.to)));
+    }
   });
 
   test('the Forecast Balance Sheet and the forecast ratios: from the current month on, by the same formulas as the actual ones', async () => {
@@ -472,5 +511,52 @@ describe('buildDashboard — reads', () => {
     const two = await countReads(2);
     const twelve = await countReads(12);
     expect(twelve.length).toBe(two.length);
+  });
+});
+
+describe('the report charts\' months — GET /accounting/dashboard/chart', () => {
+  const RANGE = { from: '2026-08', to: '2026-10' };
+  const chart = async (series: 'pnl' | 'cash') => {
+    const { sb } = harness();
+    const reads: string[] = [];
+    const counted = { ...sb, from: (name: string) => { reads.push(name); return sb.from(name); } };
+    const r = await buildDashboardChart(counted, CO, [CO], RANGE, TODAY, null, series);
+    if (!r.ok) throw new Error(r.reason);
+    return { payload: r.payload, reads: new Set(reads), rpcs: new Set(sb.rpcCalls.map((c: { fn: string }) => c.fn)) };
+  };
+  const dashboard = async () => {
+    const { sb } = harness();
+    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 12, ...RANGE }, TODAY, null, null);
+    if (!r.ok) throw new Error(r.reason);
+    return r.payload;
+  };
+
+  test('the P&L bars are the dashboard\'s own actuals, month for month, without the orders, the forecast or the money journals', async () => {
+    const [{ payload, reads, rpcs }, full] = await Promise.all([chart('pnl'), dashboard()]);
+    expect(payload.today).toBe(TODAY);
+    expect(payload.periods).toEqual(full.periods.filter((p) => p.actual).map((p) => ({ key: p.key, actual: p.actual, cashFlow: null })));
+    expect(payload.periods.map((p) => p.key)).toEqual(['2026-08', '2026-09']);
+    expect(payload.periods[0]!.actual).toMatchObject({ salesSen: 100_000, costOfSalesSen: 58_000, expensesSen: 25_000, netProfitSen: 19_000 });
+    for (const table of ['mfg_sales_orders', ORDERS_WITH_PAID, 'mfg_sales_order_items', 'mfg_products', 'acc_forecast_pnl', 'acc_item_group_accounts', 'payment_vouchers']) expect(reads.has(table), table).toBe(false);
+    expect(rpcs.has('acc_gl_cash_lines')).toBe(false);
+  });
+
+  test('the cash bars are the dashboard\'s own in, out, net and closing, without the stock, the orders or the forecast', async () => {
+    const [{ payload, reads }, full] = await Promise.all([chart('cash'), dashboard()]);
+    expect(payload.periods).toEqual(full.periods.filter((p) => p.cashFlow).map((p) => ({
+      key: p.key, actual: null,
+      cashFlow: { inSen: p.cashFlow!.inSen, outSen: p.cashFlow!.outSen, netSen: p.cashFlow!.netSen, openingSen: p.cashFlow!.openingSen, closingSen: p.cashFlow!.closingSen },
+    })));
+    expect(payload.periods[0]!.cashFlow).toEqual({ inSen: 103_000, outSen: 26_000, netSen: 77_000, openingSen: 50_000, closingSen: 127_000 });
+    for (const table of ['inventory_movements', 'mfg_sales_orders', ORDERS_WITH_PAID, 'mfg_sales_order_items', 'mfg_products', 'acc_forecast_pnl', 'acc_item_group_accounts']) expect(reads.has(table), table).toBe(false);
+  });
+
+  test('the door: 403 without the statements\' key, 400 sentences for a bad range or series', async () => {
+    expect((await harness([]).app.request('/accounting/dashboard/chart?series=pnl&from=2026-08&to=2026-09')).status).toBe(403);
+    const { app } = harness();
+    expect((await app.request('/accounting/dashboard/chart?series=pnl')).status).toBe(400);
+    expect((await app.request('/accounting/dashboard/chart?series=stock&from=2026-08&to=2026-09')).status).toBe(400);
+    const ok = await json<{ periods: Array<{ key: string }> }>(await app.request('/accounting/dashboard/chart?series=cash&from=2026-08&to=2026-09'));
+    expect(ok.periods.map((p) => p.key)).toEqual(['2026-08', '2026-09']);
   });
 });

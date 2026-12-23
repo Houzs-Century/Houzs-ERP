@@ -16,7 +16,7 @@ import { useBoardRefresh } from '../../vendor/scm/lib/board-change-poll';
 import { ScheduleTripDrawer } from '../../vendor/scm/components/ScheduleTripDrawer';
 import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
 import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
-import { SendDeliveryMessageModal, SKIP_LABEL, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
+import { SendDeliveryMessageModal, SKIP_LABEL, docsOnTwoDates, doIdsOfRows, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
 import { planBulkMessageStatus, TO_SEND_DRIVER_INFO } from '../../vendor/scm/lib/bulk-message-status';
 import {
@@ -33,7 +33,7 @@ import { DELIVERY_PLANNING_LAYOUT_PRESETS, LAYOUT_PRESET_REGION } from '../../ve
 import { RowColorModal } from './RowColorModal';
 import { ViewsBar, type ViewsPageFilters } from '../../components/ViewsBar';
 import { publishViewHandle } from '../../components/viewHandleStore';
-import { DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
+import { isUndatedBalance, DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
 import { itDetailOf } from '../../vendor/scm/lib/authed-fetch';
 import { useDeliveryRowMarks, type RowMarkColour } from '../../vendor/scm/lib/delivery-row-mark';
 import { useBandedBoard, useBoardCounts, sumDelivered } from '../../vendor/scm/lib/delivery-board-bands';
@@ -42,6 +42,8 @@ import { useDeliveryRowOrder, useSetRowOrder, orderComparator, mergeShownOrder }
 import { compareByDeliverySlot } from '../../vendor/scm/lib/delivery-date-group';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
+import { useNotReadyChoice } from '../../vendor/scm/components/NotReadyChoiceDialog';
+import { convertSummary } from '../../vendor/scm/lib/convert-not-ready';
 import { transferToLabel } from '../../lib/convertScope';
 import {
   useConvertSosToDo,
@@ -165,6 +167,7 @@ export const DeliveryPlanning = () => {
     setScheduling(false);
   };
   const convertSos = useConvertSosToDo();
+  const notReadyChoice = useNotReadyChoice();
 
   const updateFields = useUpdateDeliveryFields();
   const [settingStatus, setSettingStatus] = useState(false);
@@ -177,6 +180,7 @@ export const DeliveryPlanning = () => {
     const parts = [`Set ${plan.targets.length - failed.length} row${plan.targets.length - failed.length === 1 ? '' : 's'} to "${status}".`];
     if (plan.alreadySet) parts.push(`${plan.alreadySet} already on it.`);
     if (plan.notApplicable) parts.push(`${plan.notApplicable} project row${plan.notApplicable === 1 ? '' : 's'} skipped (no message status).`);
+    if (plan.undatedBalance) parts.push(`${plan.undatedBalance} Balance row${plan.undatedBalance === 1 ? '' : 's'} skipped (no delivery date yet).`);
     if (failed.length) parts.push(`Failed ${failed.length}: ${failed.map(({ order }) => order.ref || order.so_doc_no).join(', ')}.`);
     void notify({
       title: failed.length ? 'Status change finished with failures' : 'Status changed',
@@ -214,23 +218,10 @@ export const DeliveryPlanning = () => {
     const wanted = [...new Set(docNos.filter(Boolean))];
     if (wanted.length === 0 || convertSos.isPending) return;
     try {
-      const res = await convertSos.mutateAsync({ docNos: wanted });
+      const res = await convertSos.mutateAsync({ docNos: wanted, chooseNotReady: notReadyChoice.ask });
+      if (res.cancelled) return;
       setSel(new Set());
-      const parts: string[] = [];
-      if (res.converted.length > 0) {
-        parts.push(`Transferred ${res.converted.length} sales order${res.converted.length === 1 ? '' : 's'} to Delivery Order (${res.converted.map((r) => r.doNumber).join(', ')}).`);
-      }
-      if (res.skipped.length > 0) {
-        parts.push(`Skipped ${res.skipped.length} already fully delivered: ${res.skipped.map((r) => r.docNo).join(', ')}.`);
-      }
-      if (res.failed.length > 0) {
-        parts.push(`Failed ${res.failed.length}: ${res.failed.map((r) => `${r.docNo} (${r.message})`).join('; ')}.`);
-      }
-      notify({
-        title: res.converted.length > 0 ? 'Transfer complete' : 'Nothing transferred',
-        body: parts.join(' ') || 'No deliverable lines were found.',
-        tone: res.failed.length > 0 ? 'error' : 'info',
-      });
+      notify(convertSummary(res));
     } catch (e) {
       notify({ title: 'Transfer failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' });
     }
@@ -352,12 +343,11 @@ export const DeliveryPlanning = () => {
   }, [allOrders, serverCounts, bands.complete, bands.parts, activeRegion, regionKeys, needsDelivered]);
 
   const selectedOrders = useMemo<PlanningOrder[]>(() => {
-    const docs = new Set(selectedSoDocNos());
-    return allOrders.filter((o) => o.row_type === 'so' && docs.has(o.so_doc_no));
+    return allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o)));
   }, [allOrders, sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const soDocNos = useMemo(
-    () => allOrders.filter((o) => o.row_type === 'so' || o.row_type === 'assr').map((o) => o.so_doc_no).sort(),
+    () => [...new Set(allOrders.filter((o) => o.row_type === 'so' || o.row_type === 'assr').map((o) => o.so_doc_no))].sort(),
     [allOrders],
   );
   const { data: msgStatuses } = useDeliveryMessageStatuses(soDocNos);
@@ -380,7 +370,7 @@ export const DeliveryPlanning = () => {
     const assr = (kind === 'driver_info' || ASSR_DIRECT_KINDS.has(kind)) ? selectedAssrRows : [];
     if (docs.size === 0 && assr.length === 0) return;
     setSendKind(kind);
-    setSendingRows([...allOrders.filter((o) => o.row_type === 'so' && docs.has(o.so_doc_no)), ...assr]);
+    setSendingRows([...allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o))), ...assr]);
   };
 
   /* Postpone sends with NO modal (owner 2026-10-15): the reason and the new
@@ -397,17 +387,21 @@ export const DeliveryPlanning = () => {
     return n;
   });
   const sendPostponeDirect = async () => {
-    const docs = new Set(selectedSoDocNos());
-    if ((docs.size === 0 && selectedAssrRows.length === 0) || postponing) return;
-    const byPhone = new Map<string, string[]>();
-    for (const o of allOrders) {
-      if (o.row_type !== 'so' || !docs.has(o.so_doc_no)) continue;
+    const ticked = allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o)));
+    if ((ticked.length === 0 && selectedAssrRows.length === 0) || postponing) return;
+    const twoDates = docsOnTwoDates(ticked);
+    const undatedDocs = new Set(ticked.filter(isUndatedBalance).map((o) => o.so_doc_no));
+    const byPhone = new Map<string, PlanningOrder[]>();
+    for (const o of ticked) {
+      if (twoDates.has(o.so_doc_no) || isUndatedBalance(o)) continue;
       const key = phoneKey(o.phone) || o.so_doc_no;
-      byPhone.set(key, [...(byPhone.get(key) ?? []), o.so_doc_no]);
+      byPhone.set(key, [...(byPhone.get(key) ?? []), o]);
     }
-    for (const o of selectedAssrRows) byPhone.set(o.so_doc_no, [o.so_doc_no]);
+    for (const o of selectedAssrRows) byPhone.set(o.so_doc_no, [o]);
     setPostponing(true);
-    const res = await sendInChunks(sendMsg.mutateAsync, 'postpone', [...byPhone].map(([phone, docNos]) => ({ phone, docNos })));
+    const res = await sendInChunks(sendMsg.mutateAsync, 'postpone', [...byPhone].map(([phone, rows]) => ({ phone, docNos: [...new Set(rows.map((o) => o.so_doc_no))], doIds: doIdsOfRows(rows) })));
+    for (const docNo of twoDates) res.skipped.push({ docNo, reason: 'two_dates' });
+    for (const docNo of undatedDocs) res.skipped.push({ docNo, reason: 'balance_no_date' });
     setPostponing(false);
     const sentDocs = new Set(res.sent.flatMap((s) => s.docNos));
     untickSent(allOrders.filter((o) => (o.row_type === 'so' || o.row_type === 'assr') && sentDocs.has(o.so_doc_no)));
@@ -451,6 +445,7 @@ export const DeliveryPlanning = () => {
 
   return (
     <div className="space-y-4">
+      {notReadyChoice.dialog}
       <PageHeader
         eyebrow="Delivery"
         title="Delivery Planning"

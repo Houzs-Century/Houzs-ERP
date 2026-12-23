@@ -152,4 +152,38 @@ describe("email outbox", () => {
     mockResend(200, { id: "prov-retry" });
     expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 1, sent: 1, failed: 0 });
   });
+
+  test("a provider quota refusal is reported as not sent and is never re-sent", async () => {
+    mockResend(429, { name: "monthly_quota_exceeded", message: "You have reached your monthly email sending quota." });
+    const res = await sendEmail(liveEnv, {
+      to: "carol@test.local",
+      subject: "Invite",
+      html: "<p>invite</p>",
+      purpose: "threepl_invite",
+    });
+    expect(res.status).toBe("error");
+    expect(res.retrying).toBe(false);
+
+    const row = await outbox((await onlyOutboxRow())!.id);
+    expect(row?.status).toBe("failed");
+    expect(row?.last_error).toContain("not retried");
+
+    expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 0, sent: 0, failed: 0 });
+  });
+
+  test("a daily quota refusal during the drain fails the row at once, not after three attempts", async () => {
+    mockResend(500, "boom");
+    await sendEmail(liveEnv, {
+      to: "dan@test.local",
+      subject: "Reset",
+      html: "<p>reset</p>",
+      purpose: "password_reset",
+    });
+    const id = (await onlyOutboxRow())!.id;
+    expect((await outbox(id))?.status).toBe("pending");
+
+    mockResend(429, { name: "daily_quota_exceeded", message: "You have exceeded your daily email sending quota." });
+    expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 1, sent: 0, failed: 1 });
+    expect((await outbox(id))?.status).toBe("failed");
+  });
 });

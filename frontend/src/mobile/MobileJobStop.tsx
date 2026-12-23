@@ -22,8 +22,8 @@ export { useJobProgressMap } from "../vendor/scm/lib/job-progress-queries";
 export { jobRefOf, jobKey, jobLabelOf, type JobRef, type JobProgress } from "../vendor/scm/lib/delivery-job";
 
 
-export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
-  jobRef: JobRef; seq: number | null; onBack: () => void; onDone: () => void;
+export function MobileJobStop({ jobRef, seq, showSoNote, onBack, onDone }: {
+  jobRef: JobRef; seq: number | null; showSoNote: boolean; onBack: () => void; onDone: () => void;
 }) {
   const qc = useQueryClient();
   const base = `/delivery-jobs/${jobRef.sourceType}/${encodeURIComponent(jobRef.sourceId)}/${encodeURIComponent(jobRef.leg)}`;
@@ -159,7 +159,7 @@ export function MobileJobStop({ jobRef, seq, onBack, onDone }: {
               </div>
             )}
             <div className="card" style={{ padding: 12, marginBottom: 12 }}>
-              {detailRows(ctx).filter(([, v]) => v).map(([k, v]) => (
+              {[...detailRows(ctx).filter(([, v]) => v), ...(showSoNote ? [["SO Note", "n/a"] as const] : [])].map(([k, v]) => (
                 <div key={k} style={{ display: "flex", gap: 10, fontSize: 12.5, padding: "4px 0" }}>
                   <span className="fld-l" style={{ minWidth: 110 }}>{k}</span><span style={{ flex: 1 }}>{v}</span>
                 </div>

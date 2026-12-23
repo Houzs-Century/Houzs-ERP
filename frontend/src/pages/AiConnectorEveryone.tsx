@@ -8,6 +8,7 @@ import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
 import {
   ApprovalBody,
   leftText,
+  OPEN_UP_TO,
   whenText,
   type ApprovalItem,
 } from "./AiConnectorApprovals";
@@ -47,19 +48,21 @@ function EveryoneCard({
   mine,
   now,
   busy,
+  startOpen,
   onStop,
 }: {
   it: EveryoneItem;
   mine: boolean;
   now: number;
   busy: boolean;
+  startOpen: boolean;
   onStop: () => void;
 }) {
   const [asking, setAsking] = useState(false);
   return (
     <div className="space-y-3">
       <p className="text-xs font-medium text-ink-secondary">{it.ownerName}</p>
-      <ApprovalBody it={it} />
+      <ApprovalBody it={it} startOpen={startOpen} />
       {it.state === "waiting" ? (
         mine ? (
           <p className="text-xs text-ink-muted">
@@ -195,6 +198,7 @@ export function AiConnectorEveryone() {
                 mine={it.ownerId === q.data.me}
                 now={now}
                 busy={stop.isPending}
+                startOpen={items.length <= OPEN_UP_TO}
                 onStop={() => stop.mutate(it)}
               />
             </li>

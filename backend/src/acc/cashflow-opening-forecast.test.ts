@@ -110,7 +110,7 @@ describe('the monthly instalments', () => {
 
 describe('a forecast month before the current one', () => {
   const leg = (fromYm: string, ym: string, group: boolean): CashLeg => ({
-    ym, fromYm, ref: null, source: 'pnl', flow: group ? 'in' : 'out', code: 'X', key: 'X', name: 'X', sen: 1, party: 'X', note: 'X',
+    ym, fromYm, ref: null, source: 'pnl', flow: group ? 'in' : 'out', code: 'X', key: 'X', name: 'X', sen: 1, party: 'X', who: null, note: 'X',
     ...(group ? { group: { id: 'BAL' as const, label: 'Settlement' } } : {}),
   });
 

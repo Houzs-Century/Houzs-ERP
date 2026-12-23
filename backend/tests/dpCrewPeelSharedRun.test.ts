@@ -56,7 +56,7 @@ function fakeSupabase(opts: {
       eq: (col: string, val: unknown) => { st.filters.push({ m: 'eq', col, val }); return q; },
       neq: (col: string, val: unknown) => { st.filters.push({ m: 'neq', col, val }); return q; },
       in: (col: string, val: unknown) => { st.filters.push({ m: 'in', col, val }); return q; },
-      limit: () => q, order: () => q,
+      limit: () => q, order: () => q, like: () => q, range: () => q,
       maybeSingle: async () => resolve(true),
       single: async () => resolve(true),
       then: (onF: (v: { data: unknown; error: null }) => unknown) => Promise.resolve(resolve(false)).then(onF),
@@ -124,5 +124,25 @@ describe('POST /dp-orders/:id/crew — peel a shared run', () => {
     expect(crewWrites.length).toBe(1);
     expect(idOf(crewWrites[0]!)).toBe('trip-shared');
     expect(crewWrites[0]!.payload?.driver_id).toBe('33333333-3333-3333-3333-333333333333');
+  });
+
+  test('lorry none on a run this job has to itself takes the lorry off, so the old plate does not come back', async () => {
+    const fake = fakeSupabase({ dp: { ...DP }, siblingStops: [], foundTripId: null });
+    expect((await post(app(fake), 'dp-1', { lorryId: null })).status).toBe(200);
+    const blanked = tripsUpdates(fake.calls).filter((x) => x.payload?.lorry_id === null);
+    expect(blanked.map(idOf)).toEqual(['trip-shared']);
+  });
+
+  test('lorry none on a SHARED run never blanks the lorry of the other jobs', async () => {
+    const fake = fakeSupabase({ dp: { ...DP }, siblingStops: [{ id: 'stop-sibling' }], foundTripId: null });
+    expect((await post(app(fake), 'dp-1', { lorryId: null })).status).toBe(200);
+    expect(tripsUpdates(fake.calls).map(idOf)).not.toContain('trip-shared');
+  });
+
+  test('a driver edit leaves the lorry as it is', async () => {
+    const fake = fakeSupabase({ dp: { ...DP }, siblingStops: [], foundTripId: null });
+    await post(app(fake), 'dp-1', { driverId: null });
+    expect(tripsUpdates(fake.calls).every((x) => !('lorry_id' in (x.payload ?? {})))).toBe(true);
+    expect(tripsUpdates(fake.calls)[0]!.payload?.driver_id).toBeNull();
   });
 });

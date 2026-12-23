@@ -4,7 +4,8 @@ import { ownOf } from '../../vendor/shared/forecast-pnl';
 import { draftOf, hasFigures, sameDraft, type ForecastDraft } from './forecastDraft';
 
 /** Everything typed on the Forecast P&L's Actual until Save, and which of its lines stand open, kept while the other view is
- *  looked at. The server's read is taken in only while nothing typed stands in its way; leaving the page then asks. */
+ *  looked at. The server's read is taken in only while nothing typed stands in its way; the page asks before it is left
+ *  (ForecastPnl.tsx). */
 export function useForecastGrid(read: ForecastResponse | undefined) {
   const [draft, setDraft] = useState<ForecastDraft | null>(null);
   const [saved, setSaved] = useState<ForecastDraft | null>(null);
@@ -21,12 +22,6 @@ export function useForecastGrid(read: ForecastResponse | undefined) {
     setHideEmpty(hasFigures(next) || read.auto?.ok === true);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the server's grid is adopted only when nothing typed stands in the way; `dirty` is the guard, not a trigger
   }, [read]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
 
   const openSuppliers = (code: string, open: boolean) => setOpenLines((all) => ({ ...all, [code]: open }));
   return {

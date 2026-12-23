@@ -3,7 +3,9 @@
   "Reviewed overrides on top of the generated catalog (owner 2026-12-13: the heuristic tier is a first sort only).",
   "Key = METHOD path exactly as in mcp-write-catalog.json. Fields: tier, reason, body (keys the route reads), before (GET path), audit.",
   "Every never-tier override carries its reason; keep never as small as possible.",
-  "types: the JSON type of each body key (string, number, integer, boolean, array, object, null, joined by |). inputLists: arrays the handler only consumes as arguments, never child rows it replaces. requireKeys: a full-replace route, so every key must be sent. keepAsBefore: body key -> column of the before record; through the AI the key must be sent and must equal that column (the AI may not change it, and a full-replace route would otherwise clear it)."
+  "types: the JSON type of each body key (string, number, integer, boolean, array, object, null, joined by |). inputLists: arrays the handler only consumes as arguments, never child rows it replaces. requireKeys: a full-replace route, so every key must be sent. keepAsBefore: body key -> column of the before record; through the AI the key must be sent and must equal that column (the AI may not change it, and a full-replace route would otherwise clear it).",
+  "current: for an edit with no record id in its path, where the value it replaces is read (read = GET path with {bodyKey}, list + match = the row, at = inside it, fields = body key -> page key). The change is refused when that page cannot be read.",
+  "listKeys atLeast: true = the list may be corrected but never sent with fewer entries (attendance clock pairs)."
  ],
  "routes": {
   "PATCH /api/scm/mfg-sales-orders/:docNo": {
@@ -329,6 +331,9 @@
   "POST /api/scm/sofa-combo-presets/reorder": {
    "body": [
     "ids"
+   ],
+   "inputLists": [
+    "ids"
    ]
   },
   "PUT /api/scm/delivery-planning-regions/states/:stateKey": {
@@ -353,7 +358,18 @@
     "reference": "string|null",
     "remarks": "string|null"
    },
-   "before": "/api/record-reads/hr-penalties/:id"
+   "before": "/api/record-reads/hr-penalties/:id",
+   "listKeys": {
+    "lines": {
+     "from": "lines",
+     "match": {},
+     "atLeast": true,
+     "every": [
+      "employeeId",
+      "amountSen"
+     ]
+    }
+   }
   },
   "PUT /api/hr/trip-pay/missed": {
    "replacesRows": true
@@ -517,6 +533,21 @@
     "months": 2
    }
   },
+  "PUT /api/scm/accounting/reports/cash-flow-forecast/rates": {
+   "replacesRows": true,
+   "tier": "high",
+   "reason": "money: the cash-flow forecast collection rates (owner 2026-12-22)",
+   "body": [
+    "months"
+   ],
+   "types": {
+    "months": "object"
+   },
+   "before": "/api/scm/accounting/reports/cash-flow-forecast/rates",
+   "keepMapKeys": {
+    "months": 2
+   }
+  },
   "PUT /api/scm/accounting/reports/receipts-payments/opening-bills/place": {
    "replacesRows": true,
    "body": [
@@ -553,6 +584,19 @@
     "officialDocOwed": "boolean",
     "supplierId": "string",
     "supplierInvoiceRef": "string|null"
+   },
+   "listKeys": {
+    "lines": {
+     "from": "lines",
+     "match": {},
+     "atLeast": true,
+     "every": [
+      "description",
+      "debitAccountCode",
+      "amountSen",
+      "projectId"
+     ]
+    }
    }
   },
   "PUT /api/scm/ap-invoices/plans": {
@@ -640,6 +684,25 @@
    "types": {
     "lines": "array",
     "notes": "string|null"
+   },
+   "listKeys": {
+    "lines": {
+     "from": "lines",
+     "match": {},
+     "atLeast": true,
+     "every": [
+      "itemCode",
+      "productName",
+      "itemGroup",
+      "variants",
+      "variantKey",
+      "batchNo",
+      "qty",
+      "reasonCode",
+      "notes",
+      "rackId"
+     ]
+    }
    }
   },
   "PATCH /api/scm/mfg-purchase-orders/:id/items/:itemId": {
@@ -694,10 +757,16 @@
     "changeType": [
      "REMOVE"
     ]
-   }
+   },
+   "newLists": [
+    "lines"
+   ]
   },
   "POST /api/scm/other-debtors/:id/bills": {
-   "replacesRows": true
+   "replacesRows": true,
+   "newLists": [
+    "lines"
+   ]
   },
   "PATCH /api/scm/other-debtors/bills/:billId": {
    "replacesRows": true,
@@ -746,6 +815,29 @@
     "refundAmountSen": "integer",
     "supplierId": "string|null",
     "voucherDate": "string"
+   },
+   "listKeys": {
+    "lines": {
+     "from": "lines",
+     "match": {},
+     "atLeast": true,
+     "every": [
+      "description",
+      "debitAccountCode",
+      "amountSen",
+      "projectId"
+     ]
+    },
+    "allocations": {
+     "from": "allocations",
+     "match": {},
+     "atLeast": true,
+     "every": [
+      "piId",
+      "apInvoiceId",
+      "amountSen"
+     ]
+    }
    }
   },
   "PATCH /api/scm/product-requests/:id": {
@@ -767,6 +859,25 @@
     "requestType": "string",
     "specialRemarks": "string|null",
     "supplierId": "string|null"
+   },
+   "listKeys": {
+    "lines": {
+     "from": "lines",
+     "match": {},
+     "atLeast": true,
+     "every": [
+      "itemCode",
+      "proposedModelName",
+      "category",
+      "compartment",
+      "fabricCode",
+      "seatSize",
+      "legSize",
+      "qty",
+      "unitPriceSen",
+      "remarks"
+     ]
+    }
    }
   },
   "PATCH /api/scm/receipts/:id": {
@@ -781,6 +892,21 @@
    "types": {
     "items": "array",
     "notes": "string|null"
+   },
+   "listKeys": {
+    "items": {
+     "from": "lines",
+     "match": {},
+     "atLeast": true,
+     "every": [
+      "itemCode",
+      "productName",
+      "variantKey",
+      "qty",
+      "notes",
+      "rackId"
+     ]
+    }
    }
   },
   "PATCH /api/scm/threepl-do-charges/bill-lines/:id": {
@@ -1133,6 +1259,9 @@
    "body": [
     "itemIds",
     "soDocNo"
+   ],
+   "inputLists": [
+    "itemIds"
    ]
   },
   "POST /api/scm/mfg-purchase-orders/:id/items": {
@@ -1230,6 +1359,9 @@
     "unitPriceSen",
     "uom",
     "variants"
+   ],
+   "newLists": [
+    "items"
    ]
   },
   "PATCH /api/scm/delivery-orders-mfg/:id/items/:itemId": {
@@ -1774,6 +1906,9 @@
   "POST /api/scm/purchase-consignment-receives/:id/items/from-pco": {
    "body": [
     "lines"
+   ],
+   "newLists": [
+    "lines"
    ]
   },
   "POST /api/scm/purchase-consignment-receives/from-pcos": {
@@ -2197,11 +2332,17 @@
      "eisEmployeeSen",
      "eisEmployerSen"
     ]
-   }
+   },
+   "newLists": [
+    "rules"
+   ]
   },
   "PATCH /api/scm/fabric-tier-addon": {
    "tier": "high",
-   "reason": "fabric tier price deltas (money)"
+   "reason": "fabric tier price deltas (money)",
+   "current": {
+    "read": "/api/scm/fabric-tier-addon"
+   }
   },
   "POST /api/scm/upgrade-prices": {
    "tier": "high",
@@ -2818,6 +2959,13 @@
    ],
    "types": {
     "accountCode": "string"
+   },
+   "current": {
+    "read": "/api/scm/accounting/roles",
+    "at": "roles",
+    "fields": {
+     "accountCode": "BANK_DEFAULT"
+    }
    }
   },
   "PUT /api/scm/accounting/roles/BANK_PAY_DEFAULT": {
@@ -2826,6 +2974,13 @@
    ],
    "types": {
     "accountCode": "string"
+   },
+   "current": {
+    "read": "/api/scm/accounting/roles",
+    "at": "roles",
+    "fields": {
+     "accountCode": "BANK_PAY_DEFAULT"
+    }
    }
   },
   "PUT /api/scm/accounting/roles/CUSTOMER_DEPOSITS": {
@@ -2834,6 +2989,13 @@
    ],
    "types": {
     "accountCode": "string"
+   },
+   "current": {
+    "read": "/api/scm/accounting/roles",
+    "at": "roles",
+    "fields": {
+     "accountCode": "CUSTOMER_DEPOSITS"
+    }
    }
   },
   "POST /api/scm/accounting/settlement/batches": {
@@ -3133,7 +3295,11 @@
     "printedName": "string|null",
     "supplierId": "string",
     "supplierInvoiceRef": "string|null"
-   }
+   },
+   "newLists": [
+    "lines"
+   ],
+   "prunesReviewed": "the only deletes take back the bill this same call made when its lines or its payment request link fail to save, and the only upsert is the supplier memory (review 2026-12-22)"
   },
   "POST /api/scm/ap-invoices/:id/files": {
    "body": [
@@ -3531,7 +3697,10 @@
     "notes": "string|null",
     "postNow": "boolean",
     "receiptDate": "string|null"
-   }
+   },
+   "inputLists": [
+    "allocations"
+   ]
   },
   "POST /api/scm/other-debtors/bills/:billId/cancel": {
    "before": "/api/record-reads/acc-debtor-bills/:billId"
@@ -3546,6 +3715,17 @@
     "allocations": "array",
     "bankAccountCode": "string",
     "receiptDate": "string"
+   },
+   "listKeys": {
+    "allocations": {
+     "from": "allocations",
+     "match": {},
+     "atLeast": true,
+     "every": [
+      "billId",
+      "amountSen"
+     ]
+    }
    }
   },
   "POST /api/scm/other-debtors/receipts/:receiptId/check": {
@@ -3666,7 +3846,13 @@
     "refundSourceType": "string",
     "supplierId": "string|null",
     "voucherDate": "string|null"
-   }
+   },
+   "newLists": [
+    "lines",
+    "allocations",
+    "paymentRequestIds"
+   ],
+   "prunesReviewed": "the only delete takes back the voucher this same call made when its lines fail to save, and the only upsert is the supplier memory used to prefill the next voucher (review 2026-12-22)"
   },
   "POST /api/scm/payment-vouchers/:id/files": {
    "body": [
@@ -4673,6 +4859,9 @@
    "types": {
     "default_assignee2_id": "integer|null",
     "default_assignee_id": "integer|null"
+   },
+   "current": {
+    "read": "/api/assr/settings"
    }
   },
   "PATCH /api/assr/portal/targets/:id": {
@@ -7583,6 +7772,296 @@
   "POST /api/projects/import/csv": {
    "tier": "never",
    "reason": "a CSV file import: its body is the file, not fields the AI can send or a person can review (audit 2026-12-17)"
+  },
+  "PATCH /api/assr/portal/priority-targets": {
+   "current": {
+    "read": "/api/assr/portal/priority-targets",
+    "list": "targets",
+    "match": {
+     "priority_id": "priority_id",
+     "stage": "stage"
+    }
+   }
+  },
+  "PUT /api/hr/attendance": {
+   "current": {
+    "read": "/api/hr/attendance?date={date}",
+    "list": "rows",
+    "match": {
+     "employeeId": "employee.id"
+    },
+    "at": "day",
+    "fields": {
+     "clockIn": "in.clock",
+     "clockOut": "out.clock",
+     "pairs": {
+      "from": "segments",
+      "each": {
+       "clockIn": "in.clock",
+       "clockOut": "out.clock"
+      }
+     }
+    }
+   },
+   "listKeys": {
+    "pairs": {
+     "from": "pairs",
+     "match": {},
+     "atLeast": true
+    }
+   }
+  },
+  "PUT /api/hr/kpi/review": {
+   "current": {
+    "read": "/api/hr/kpi/review?employeeId={employeeId}&period={period}",
+    "at": "review",
+    "fields": {
+     "scores": {
+      "from": "scores",
+      "each": {
+       "week": "week",
+       "metricId": "metricId",
+       "ratingX100": "ratingX100"
+      }
+     }
+    }
+   },
+   "listKeys": {
+    "scores": {
+     "from": "scores",
+     "match": {
+      "week": "week",
+      "metricId": "metricId"
+     }
+    }
+   }
+  },
+  "PATCH /api/scm/delivery-fees": {
+   "current": {
+    "read": "/api/scm/delivery-fees"
+   }
+  },
+  "PUT /api/scm/delivery-fees/special": {
+   "current": {
+    "read": "/api/scm/delivery-fees/special",
+    "list": "",
+    "match": {
+     "id": "id"
+    }
+   }
+  },
+  "PUT /api/scm/fabric-tier-addon/special": {
+   "current": {
+    "read": "/api/scm/fabric-tier-addon/special",
+    "list": "",
+    "match": {
+     "modelId": "modelId"
+    }
+   }
+  },
+  "PUT /api/scm/fabric-tier-addon/compartment-special": {
+   "current": {
+    "read": "/api/scm/fabric-tier-addon/compartment-special",
+    "list": "",
+    "match": {
+     "compartmentId": "compartmentId"
+    }
+   }
+  },
+  "PATCH /api/scm/hr/config": {
+   "current": {
+    "read": "/api/scm/hr/config",
+    "at": "config"
+   }
+  },
+  "PUT /api/scm/model-free-gifts": {
+   "current": {
+    "read": "/api/scm/model-free-gifts",
+    "list": "",
+    "match": {
+     "modelId": "modelId"
+    },
+    "fields": {
+     "gifts": {
+      "from": "gifts",
+      "each": {
+       "giftProductId": "giftProductId",
+       "qty": "qty",
+       "campaignName": "campaignName",
+       "condition": "condition"
+      }
+     }
+    }
+   },
+   "listKeys": {
+    "gifts": {
+     "from": "gifts",
+     "match": {
+      "giftProductId": "giftProductId"
+     }
+    }
+   }
+  },
+  "PUT /api/scm/mrp-lead-times": {
+   "current": {
+    "read": "/api/scm/mrp-lead-times",
+    "at": "leadTimes.{warehouseId|null}",
+    "fields": {
+     "leadDays": "{category}"
+    }
+   }
+  },
+  "PUT /api/scm/mrp-supplier-lead-times": {
+   "current": {
+    "read": "/api/scm/mrp-supplier-lead-times?supplierId={supplierId}",
+    "at": "leadTimes",
+    "fields": {
+     "leadDays": "{category}"
+    }
+   }
+  },
+  "PUT /api/scm/threepl-do-charges": {
+   "current": {
+    "read": "/api/scm/threepl-do-charges",
+    "list": "rows",
+    "match": {
+     "doNumber": "doNumber",
+     "threeplCompanyId": "carrierId"
+    }
+   }
+  },
+  "PUT /api/scm/delivery-planning-row-marks": {
+   "current": {
+    "read": "/api/scm/delivery-planning-row-marks",
+    "list": "marks",
+    "match": {
+     "rowKey": "rowKey"
+    }
+   }
+  },
+  "PUT /api/scm/accounting/numbering": {
+   "current": {
+    "read": "/api/scm/accounting/numbering"
+   }
+  },
+  "PUT /api/scm/accounting/chart/tick": {
+   "current": {
+    "read": "/api/scm/accounting/chart",
+    "list": "accounts",
+    "match": {
+     "code": "code"
+    },
+    "fields": {
+     "active": "perCompany.{companyId}.active"
+    }
+   }
+  },
+  "PUT /api/scm/accounting/chart/update": {
+   "current": {
+    "read": "/api/scm/accounting/chart",
+    "list": "accounts",
+    "match": {
+     "code": "code"
+    },
+    "fields": {
+     "accountType": "type"
+    }
+   }
+  },
+  "POST /api/scm/product-requests/amendments": {
+   "newLists": [
+    "lines"
+   ]
+  },
+  "POST /api/scm/purchase-invoices/from-pc-receive-items": {
+   "newLists": [
+    "picks"
+   ]
+  },
+  "POST /api/scm/hr/item-kpi/batch": {
+   "newLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/delivery-rate-cards/:id/areas": {
+   "newLists": [
+    "towns"
+   ]
+  },
+  "POST /api/scm/accounting/receipts/rebank": {
+   "inputLists": [
+    "items"
+   ]
+  },
+  "POST /api/scm/delivery-messages/cosiblings": {
+   "inputLists": [
+    "doIds"
+   ]
+  },
+  "POST /api/scm/delivery-planning/crew-check": {
+   "inputLists": [
+    "rows"
+   ]
+  },
+  "POST /api/assr/bulk/assign": {
+   "inputLists": [
+    "ids"
+   ]
+  },
+  "POST /api/assr/bulk/unarchive": {
+   "inputLists": [
+    "ids"
+   ]
+  },
+  "PUT /api/assr/lookups/:kind/reorder": {
+   "inputLists": [
+    "ids"
+   ]
+  },
+  "PUT /api/projects/:id/sections/reorder": {
+   "inputLists": [
+    "ids"
+   ]
+  },
+  "PUT /api/projects/brands/reorder": {
+   "inputLists": [
+    "ids"
+   ]
+  },
+  "PUT /api/projects/event-types/reorder": {
+   "inputLists": [
+    "ids"
+   ]
+  },
+  "POST /api/projects/:id/fair-report/apply": {
+   "newLists": [
+    "lines"
+   ]
+  },
+  "POST /api/pos-admin/labels/generate": {
+   "inputLists": [
+    "product_ids"
+   ]
+  },
+  "POST /api/pos-admin/items/import": {
+   "newLists": [
+    "rows"
+   ]
+  },
+  "PUT /api/scm/trips/:id/stop-order": {
+   "inputLists": [
+    "stops"
+   ]
+  },
+  "PATCH /api/scm/stock-takes/:id/lines": {
+   "inputLists": [
+    "lines"
+   ]
+  },
+  "POST /api/stockitems/refresh": {
+   "inputLists": [
+    "item_codes"
+   ]
   }
  }
 }

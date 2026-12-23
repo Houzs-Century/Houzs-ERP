@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addMonthsYm, buildPnlCashLegs, forecastMonths, measuredWindow, monthsBetween, parseTermMonths, receiptMixOf, spreadSen, termMixOf,
+  addMonthsYm, buildPnlCashLegs, forecastMonths, measuredWindow, monthsBetween, parseTermMonths, receiptMixOf, spreadSen,
   type CashLeg, type PnlCashInput,
 } from './cashflow-pnl-forecast';
-import type { ForecastAccount } from '../scm/shared/forecast-pnl';
+import { NO_PURCHASES, type ForecastAccount, type SupplierPurchases } from '../scm/shared/forecast-pnl';
+import { ratesOf, type CollectionPlan } from './cashflow-collection';
 import { PAYMENT_TERMS } from '../scm/shared/pick-lists';
 
 describe('payment terms', () => {
@@ -40,12 +41,6 @@ describe('months and mixes', () => {
     expect(measuredWindow('2027-02-03')).toEqual({ from: '2026-11-01', to: '2027-01-31' });
   });
 
-  it('a term mix adds the amounts per delay, shortest first; nothing to go by is a month later', () => {
-    expect(termMixOf([{ months: 2, sen: 300 }, { months: 0, sen: 100 }, { months: 2, sen: 100 }, { months: 1, sen: 0 }, { months: -1, sen: 50 }]))
-      .toEqual([{ months: 0, weight: 100 }, { months: 2, weight: 400 }]);
-    expect(termMixOf([])).toEqual([{ months: 1, weight: 1 }]);
-  });
-
   it('a receipts mix keeps Deposit and Settlement apart; money before the order month counts in it; nothing to go by is all a deposit in the order month', () => {
     expect(receiptMixOf([
       { kind: 'DEP', months: 0, sen: 600 }, { kind: 'BAL', months: 1, sen: 300 }, { kind: 'BAL', months: 0, sen: 50 }, { kind: 'DEP', months: -1, sen: 50 }, { kind: 'BAL', months: 2, sen: 0 },
@@ -76,12 +71,13 @@ const ACC: ForecastAccount[] = [
 ];
 const TERMS: Record<string, string | null> = { 'sup-a': 'NET 30', 'sup-b': null, 'sup-c': 'COD', 'sup-d': 'NET 60' };
 const input = (o: Partial<PnlCashInput> = {}): PnlCashInput => ({
-  grid: {}, suppliers: {}, timedSales: {}, accounts: ACC, arCode: '300-0000',
+  grid: {}, suppliers: {}, purchases: NO_PURCHASES, timedSales: {}, accounts: ACC, arCode: '300-0000',
   receiptMix: [{ kind: 'DEP', months: 0, weight: 60 }, { kind: 'BAL', months: 1, weight: 40 }],
-  purchaseMix: () => [{ months: 0, weight: 1 }, { months: 2, weight: 1 }],
   supplierTerm: (id) => parseTermMonths(TERMS[id] ?? null),
   supplierName: (id) => `Supplier ${id.slice(4).toUpperCase()}`,
+  supplierCode: (id) => `400-${id.slice(4).toUpperCase()}001`,
   salaryCodes: new Set(['900-S100']),
+  collection: null,
   ...o,
 });
 const brief = (legs: CashLeg[]) => legs.map((l) => [l.ym, l.flow, l.key, l.sen]).sort((a, b) => String(a.join()).localeCompare(String(b.join())));
@@ -93,7 +89,7 @@ describe('the Forecast P&L as cash', () => {
       ['2026-12', 'in', '300-0000:DEP:FC', 6_000_000],
       ['2027-01', 'in', '300-0000:BAL:FC', 4_000_000],
     ]);
-    expect(r.legs[0]).toMatchObject({ code: '300-0000', group: { id: 'DEP', label: 'Deposit' }, party: 'Forecast sales', fromYm: '2026-12' });
+    expect(r.legs[0]).toMatchObject({ code: '300-0000', group: { id: 'DEP', label: 'Deposit' }, party: 'Forecast sales', who: { kind: 'customer', code: 'FC' }, fromYm: '2026-12' });
     expect(r.legs[1]).toMatchObject({ group: { id: 'BAL', label: 'Settlement' } });
   });
 
@@ -125,17 +121,46 @@ describe('the Forecast P&L as cash', () => {
       ['2027-02', '601-0003', 200_000, 'Supplier D'],
       ['2027-01', '601-0003', 100_000, 'Other (new suppliers)'],
     ]);
+    expect(out.map((l) => l.who)).toEqual([...['400-A001', '400-B001', '400-C001', '400-D001'].map((code) => ({ kind: 'supplier', code })), { kind: 'supplier', code: 'NEW' }]);
     expect(out.reduce((s, l) => s + l.sen, 0)).toBe(4_800_000);
     expect(r.flagged).toEqual(['sup-b']);
-    expect(out[1]!.note).toContain('no payment term set');
+    expect(out[0]!.note).toBe('Dec 2026 Forecast P&L · paid a month later');
+    expect(out[1]!.note).toBe('Dec 2026 Forecast P&L · paid a month later (no payment term set)');
+    expect(out[3]!.note).toBe('Dec 2026 Forecast P&L · paid 2 months later');
   });
 
-  it("a purchase keyed whole pays by its own recent suppliers' terms", () => {
+  /* Owner 2026-12-21: 「要，自动填」. */
+  const BOUGHT: SupplierPurchases = {
+    months: ['2026-09', '2026-10', '2026-11'],
+    lines: { '601-0001': { 'sup-b': { '2026-10': 100 }, 'sup-c': { '2026-09': 50, '2026-11': 50 }, 'sup-d': { '2026-11': 200 } } },
+  };
+
+  it('a purchase nobody split pays each supplier its part, by what was bought from each lately, after its own term; the parts are the line', () => {
+    const r = buildPnlCashLegs(input({ grid: { '2026-12': { '601-0001': { amtSen: 1_000_001 } } }, purchases: BOUGHT }));
+    expect(r.legs.map((l) => [l.ym, l.key, l.sen, l.party, l.who?.code])).toEqual([
+      ['2027-01', '601-0001', 250_000, 'Supplier B', '400-B001'],
+      ['2026-12', '601-0001', 250_000, 'Supplier C', '400-C001'],
+      ['2027-02', '601-0001', 500_001, 'Supplier D', '400-D001'],
+    ]);
+    expect(r.legs.map((l) => l.note)).toEqual([
+      'Dec 2026 Forecast P&L · its part by the last 3 months of purchases · paid a month later (no payment term set)',
+      'Dec 2026 Forecast P&L · its part by the last 3 months of purchases · paid the same month',
+      'Dec 2026 Forecast P&L · its part by the last 3 months of purchases · paid 2 months later',
+    ]);
+    expect(r.flagged).toEqual(['sup-b']);
+  });
+
+  it('one supplier typed on it pays what is typed, the others their part', () => {
     const r = buildPnlCashLegs(input({
-      grid: { '2026-12': { '601-0001': { amtSen: 1_000_001 } } },
-      purchaseMix: (code) => (code === '601-0001' ? [{ months: 0, weight: 1 }, { months: 2, weight: 1 }] : [{ months: 1, weight: 1 }]),
+      grid: { '2026-12': { '601-0001': { amtSen: 1_000_000 } } }, purchases: BOUGHT, suppliers: { '2026-12': { '601-0001': { 'sup-d': { amtSen: 700_000 } } } },
     }));
-    expect(brief(r.legs)).toEqual([['2026-12', 'out', '601-0001', 500_001], ['2027-02', 'out', '601-0001', 500_000]]);
+    expect(r.legs.map((l) => [l.ym, l.party, l.sen])).toEqual([['2027-01', 'Supplier B', 250_000], ['2026-12', 'Supplier C', 250_000], ['2027-02', 'Supplier D', 700_000]]);
+  });
+
+  it('a purchase line nobody billed lately is paid a month later, no one\'s', () => {
+    const r = buildPnlCashLegs(input({ grid: { '2026-12': { '601-0003': { amtSen: 90_000 } } }, purchases: BOUGHT }));
+    expect(r.legs).toMatchObject([{ ym: '2027-01', key: '601-0003', sen: 90_000, party: 'PURCHASE OF SOFA', who: null, note: 'Dec 2026 Forecast P&L · paid a month later (no supplier billed it in the last 3 months)' }]);
+    expect(r.flagged).toEqual([]);
   });
 
   it('salaries the month after; other income in, carriage, rent and tax out in their month; depreciation and stock left out and named', () => {
@@ -157,12 +182,12 @@ describe('the Forecast P&L as cash', () => {
   });
 
   it('a month with nothing keyed moves no money', () => {
-    expect(buildPnlCashLegs(input({ grid: { '2026-12': {} } }))).toEqual({ legs: [], nonCash: [], flagged: [] });
+    expect(buildPnlCashLegs(input({ grid: { '2026-12': {} } }))).toEqual({ legs: [], nonCash: [], flagged: [], collected: [] });
   });
 });
 
 describe('the months a forecast column covers', () => {
-  const leg = (ym: string): CashLeg => ({ ym, fromYm: '2026-11', ref: null, source: 'pnl', flow: 'out', code: 'x', key: 'x', name: 'x', sen: 1, party: 'x', note: 'x' });
+  const leg = (ym: string): CashLeg => ({ ym, fromYm: '2026-11', ref: null, source: 'pnl', flow: 'out', code: 'x', key: 'x', name: 'x', sen: 1, party: 'x', who: null, note: 'x' });
   it("the range; reaching the current month, every later month the money reaches, a year at most", () => {
     expect(forecastMonths('2026-09', '2026-11', '2026-11', [leg('2027-02'), leg('2026-10'), leg('2028-01')])).toEqual([
       { month: '2026-09', future: false }, { month: '2026-10', future: false }, { month: '2026-11', future: false },
@@ -170,5 +195,112 @@ describe('the months a forecast column covers', () => {
     ]);
     expect(forecastMonths('2026-08', '2026-09', '2026-11', [leg('2027-02')]).map((m) => m.month)).toEqual(['2026-08', '2026-09']);
     expect(forecastMonths('2026-11', '2026-11', '2026-11', [])).toEqual([{ month: '2026-11', future: false }]);
+  });
+});
+
+/* Owner 2026-12-22: his model — deposits are the month's new orders times the deposit rate, settlements the month's
+   Forecast P&L sales times the settlement rate, both in the month; the fairs' costs from the Performance view, each paid
+   as Finance pays it (「照各自习惯」). Before the current month nothing changes. Made-up figures. */
+describe('from the current month on, the collection plan', () => {
+  const measured = { depositBp: 6360, settlementBp: 3400 };
+  const plan = (o: Partial<CollectionPlan> = {}): CollectionPlan => ({
+    from: '2026-12',
+    newOrders: { '2026-12': 2_000_000, '2027-01': 1_000_000 },
+    salesAsOrders: new Set(),
+    rates: (m) => ratesOf(m, { '2027-01': { depositBp: 5000, settlementBp: null } }, measured),
+    fairs: null,
+    ...o,
+  });
+  const sales = (sen: number) => ({ '500-0003': { amtSen: sen } });
+
+  it("brings the deposits in as new orders times the deposit rate and the settlements as Forecast P&L sales times the settlement rate, in the month; a typed rate wins; before the plan's month, and a month with no new orders, by the receipts mix", () => {
+    const r = buildPnlCashLegs(input({
+      grid: { '2026-11': sales(1_000_000), '2026-12': sales(3_000_000), '2027-01': sales(2_000_000), '2027-02': sales(500_000) },
+      collection: plan(),
+    }));
+    expect(brief(r.legs)).toEqual([
+      ['2026-11', 'in', '300-0000:DEP:FC', 600_000],
+      ['2026-12', 'in', '300-0000:BAL:FC', 1_020_000],
+      ['2026-12', 'in', '300-0000:BAL:FC', 400_000],
+      ['2026-12', 'in', '300-0000:DEP:FC', 1_272_000],
+      ['2027-01', 'in', '300-0000:BAL:FC', 680_000],
+      ['2027-01', 'in', '300-0000:DEP:FC', 500_000],
+      ['2027-02', 'in', '300-0000:DEP:FC', 300_000],
+      ['2027-03', 'in', '300-0000:BAL:FC', 200_000],
+    ]);
+    expect(r.collected).toEqual([
+      { month: '2026-12', newOrdersSen: 2_000_000, onTypedSales: false, depositBp: 6360, depositTyped: false, depositSen: 1_272_000, salesSen: 3_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 1_020_000 },
+      { month: '2027-01', newOrdersSen: 1_000_000, onTypedSales: false, depositBp: 5000, depositTyped: true, depositSen: 500_000, salesSen: 2_000_000, settlementBp: 3400, settlementTyped: false, settlementSen: 680_000 },
+    ]);
+    const note = (ym: string, kind: string) => r.legs.find((l) => l.fromYm === ym && l.group?.id === kind)!.note;
+    expect(note('2026-12', 'DEP')).toBe("Dec 2026 Forecast P&L sales · deposit · 63.6% of the month's new orders");
+    expect(note('2027-01', 'DEP')).toBe("Jan 2027 Forecast P&L sales · deposit · 50.0% (typed) of the month's new orders");
+    expect(note('2027-01', 'BAL')).toBe("Jan 2027 Forecast P&L sales · settlement · 34.0% of the month's Forecast P&L sales");
+  });
+
+  it("stands a month's deposits on its typed sales when the plan says so (owner 2026-12-22: 「有的话就跟着手打这些」)", () => {
+    const r = buildPnlCashLegs(input({ grid: { '2026-12': sales(3_000_000), '2027-01': sales(2_000_000) }, collection: plan({ salesAsOrders: new Set(['2026-12']) }) }));
+    expect(r.collected.map((c) => [c.month, c.newOrdersSen, c.onTypedSales, c.depositSen, c.settlementSen])).toEqual([
+      ['2026-12', 3_000_000, true, 1_908_000, 1_020_000],
+      ['2027-01', 1_000_000, false, 500_000, 680_000],
+    ]);
+    expect(r.legs.find((l) => l.fromYm === '2026-12' && l.group?.id === 'DEP')!.note)
+      .toBe("Dec 2026 Forecast P&L sales · deposit · 63.6% of the month's typed sales, as its new orders");
+  });
+
+  it('keeps the receipts mix in a month with no rate to go by', () => {
+    const r = buildPnlCashLegs(input({ grid: { '2026-12': sales(1_000_000) }, collection: plan({ rates: (m) => ratesOf(m, {}, { depositBp: null, settlementBp: 3400 }) }) }));
+    expect(brief(r.legs)).toEqual([['2026-12', 'in', '300-0000:DEP:FC', 600_000], ['2027-01', 'in', '300-0000:BAL:FC', 400_000]]);
+    expect(r.collected).toEqual([]);
+  });
+
+  const FAIR_ACC: ForecastAccount[] = [
+    ...ACC,
+    { code: '900-R031', name: 'RENTAL - ROADSHOW', section: 'EXPENSES', type: 'EXPENSE' },
+    { code: '900-R032', name: 'RENTAL - EXHIBITION', section: 'EXPENSES', type: 'EXPENSE' },
+    { code: '900-C003', name: 'COMMISSION ( EVENT )', section: 'EXPENSES', type: 'EXPENSE' },
+    { code: '900-B003', name: 'BOOTH SET UP', section: 'EXPENSES', type: 'EXPENSE' },
+  ];
+  const fairs = {
+    through: '2027-01',
+    months: { '2026-12': { rental: 300_000, commission: 100_000, setup: 50_000 }, '2027-01': { rental: 200_000 } },
+    accounts: {
+      rental: [{ code: '900-R031', name: 'RENTAL - ROADSHOW' }, { code: '900-R032', name: 'RENTAL - EXHIBITION' }],
+      commission: [{ code: '900-C003', name: 'COMMISSION ( EVENT )' }],
+      setup: [{ code: '900-B003', name: 'BOOTH SET UP' }],
+    },
+  };
+
+  it("pays the fairs' costs from the Performance view, rental in the fair's month, commission a month later, booth setup two months later, in place of the Forecast P&L lines they stand for", () => {
+    const r = buildPnlCashLegs(input({
+      accounts: FAIR_ACC,
+      grid: {
+        '2026-11': { '900-R032': { amtSen: 100 }, '900-C003': { amtSen: 40 } },
+        '2026-12': { '900-R031': { amtSen: 10_000 }, '900-R032': { amtSen: 90_000 }, '900-C003': { amtSen: 20_000 }, '900-B003': { amtSen: 30_000 }, '900-R001': { amtSen: 5_000 } },
+        '2027-01': {},
+        '2027-02': { '900-R032': { amtSen: 70_000 } },
+      },
+      collection: plan({ fairs }),
+    }));
+    const out = r.legs.filter((l) => l.flow === 'out');
+    expect(brief(out)).toEqual([
+      ['2026-11', 'out', '900-C003', 40],
+      ['2026-11', 'out', '900-R032', 100],
+      ['2026-12', 'out', '900-R001', 5_000],
+      ['2026-12', 'out', '900-R032', 300_000],
+      ['2027-01', 'out', '900-C003', 100_000],
+      ['2027-01', 'out', '900-R031', 200_000],
+      ['2027-02', 'out', '900-B003', 50_000],
+      ['2027-02', 'out', '900-R032', 70_000],
+    ]);
+    expect(out.find((l) => l.key === '900-B003')).toMatchObject({
+      fromYm: '2026-12', source: 'pnl', name: 'BOOTH SET UP', note: 'Dec 2026 fairs, Forecast Performance · Booth setup · paid 2 months later',
+    });
+    expect(out.find((l) => l.key === '900-C003' && l.fromYm === '2026-12')!.note).toBe('Dec 2026 fairs, Forecast Performance · Commission · paid a month later');
+  });
+
+  it('leaves the Forecast P&L lines alone with no fairs to go by', () => {
+    const r = buildPnlCashLegs(input({ accounts: FAIR_ACC, grid: { '2026-12': { '900-R032': { amtSen: 90_000 } } }, collection: plan() }));
+    expect(brief(r.legs.filter((l) => l.flow === 'out'))).toEqual([['2026-12', 'out', '900-R032', 90_000]]);
   });
 });

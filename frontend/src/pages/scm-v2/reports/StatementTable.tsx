@@ -177,6 +177,7 @@ export function StatementTable({
                     key={c.key}
                     scope="col"
                     data-column={c.key}
+                    data-tint={c.tint}
                     rowSpan={grouped ? 2 : undefined}
                     className={[s.headCell, c.kind === 'total' ? s.colTotal : '', rules(i)].join(' ')}
                   >
@@ -195,7 +196,7 @@ export function StatementTable({
             {grouped && (
               <tr>
                 {columns.map((c, i) => c.group && (
-                  <th key={c.key} scope="col" data-column={c.key} className={[s.headCell, s.headPart, rules(i), banded(c) ? s.band : ''].join(' ')}>
+                  <th key={c.key} scope="col" data-column={c.key} data-tint={c.tint} className={[s.headCell, s.headPart, rules(i), banded(c) ? s.band : ''].join(' ')}>
                     <span className={s.headInner}>
                       <span className={s.headLabel}>
                         {c.mark && <span className={s.mark} data-mark={c.mark} aria-hidden />}
@@ -261,15 +262,16 @@ export function StatementTable({
                         s.cell, c.kind === 'total' ? s.colTotal : '', rules(ci + across - 1), across > 1 ? s.cellAcross : '',
                         c.group ? s.cellPart : '', banded(c) && l.kind !== 'block' ? s.band : '', estimate ? s.estimate : '',
                       ].join(' ');
-                      if (l.kind === 'block' || l.bare) return <td key={c.key} className={cls} />;
                       /* An empty cell stays blank (owner 2026-11-10 and 2026-11-27: the dashes made the
                          tables busy — on a by-month P&L "- -" filled two cells in five). */
-                      const text = cell ? fmt(cell.amountSen) : '';
-                      const pct = c.pct && showPct ? (cell ? fmtPct(cell.pct) : '') : null;
-                      const opens = Boolean(cell) && c.kind !== 'change' && c.noDrill !== true && (drillable || ((folder || sub) && onCategoryFigure))
+                      if (!cell) return <td key={c.key} className={cls} data-tint={c.tint} colSpan={across > 1 ? across : undefined} />;
+                      const text = fmt(cell.amountSen);
+                      /* Owner 2026-12-22: a memo line without a % leaves its % blank, as on paper (the Settlement / Deposit reference line). */
+                      const pct = c.pct && showPct ? (cell.pct === null && l.kind === 'memo' ? '' : fmtPct(cell.pct)) : null;
+                      const opens = c.kind !== 'change' && c.noDrill !== true && (drillable || ((folder || sub) && onCategoryFigure))
                         && (figureOpens?.(own, c, across > 1) ?? true);
                       return (
-                        <td key={c.key} className={cls} colSpan={across > 1 ? across : undefined} title={estimate ?? cell?.title} data-estimate={estimate ? '' : undefined}>
+                        <td key={c.key} className={cls} data-tint={c.tint} colSpan={across > 1 ? across : undefined} title={estimate ?? cell.title} data-estimate={estimate ? '' : undefined}>
                           <span className={s.cellInner}>
                             {opens ? (
                               <button

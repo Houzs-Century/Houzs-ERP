@@ -4,7 +4,7 @@ import { LazySlot } from '../../components/LazySlot';
 import { lazy, useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { RelationshipMapButton } from '../../vendor/scm/components/RelationshipMapButton';
-import { History, Pencil, X, ClipboardList } from 'lucide-react';
+import { History, Pencil, X, ClipboardList, Ban, RotateCcw, XCircle } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { adjustmentReasonLabel, fmtDateTime, fmtQty } from '@2990s/shared';
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
@@ -15,12 +15,17 @@ import { useSetBreadcrumbs } from '../../hooks/useBreadcrumbs';
 import { PageHeader } from '../../components/Layout';
 import { EntityHistoryPanel } from './EntityHistoryPanel';
 import { STOCK_ADJUSTMENT_AUDIT_LABELS } from './entity-audit-labels';
+import { StatusPill } from '../../vendor/scm/components/StatusPill';
+import { useAdjustmentCancelFlows } from './StockAdjustmentCancel';
+import { warehouseLabel } from '../../vendor/scm/lib/warehouse-label';
 import styles from './SalesOrderDetail.module.css';
 import { variantKeyLabel } from '../../vendor/scm/lib/variant-key-label';
 
 const DocDsNumbers = lazy(() => import('./ds/DocDsNumbers').then((m) => ({ default: m.DocDsNumbers })));
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
+
+const CANCEL_BTN = { color: 'rgb(var(--hz-err))', borderColor: 'rgb(var(--hz-err) / 0.4)' } as const;
 
 const qtyColor = (q: number) => (q < 0 ? 'var(--c-festive-b, #B8331F)' : 'var(--c-ink)');
 
@@ -44,6 +49,7 @@ export const StockAdjustmentDetail = () => {
     () => (warehouses.data ?? []).find((w) => w.id === doc?.warehouse_id) ?? null,
     [warehouses.data, doc?.warehouse_id],
   );
+  const flows = useAdjustmentCancelFlows(doc, warehouseLabel(warehouse) ?? 'the warehouse');
 
   if (docQ.isPending) return <SkeletonDetailPage />;
   if (docQ.error || !doc) {
@@ -57,15 +63,17 @@ export const StockAdjustmentDetail = () => {
 
   const net = doc.lines.reduce((s, l) => s + l.qty, 0);
   const edited = doc.updated_at && doc.updated_at !== doc.created_at;
+  const cancelled = doc.status === 'CANCELLED';
 
   return (
     <div className="space-y-4">
       <PageHeader back
         eyebrow="Inventory"
         title={doc.adjustment_no}
-        description={`Created ${fmtDateTime(doc.created_at)}${edited ? ` · Edited ${fmtDateTime(doc.updated_at)}` : ''}`}
+        description={`Created ${fmtDateTime(doc.created_at)}${edited ? ` · Edited ${fmtDateTime(doc.updated_at)}` : ''}${cancelled && doc.cancelled_at ? ` · Cancelled ${fmtDateTime(doc.cancelled_at)} by ${actorNameOf(doc.cancelled_by)}` : ''}`}
         actions={
           <div className={styles.actions}>
+            <StatusPill docType="stockTransfer" status={doc.status ?? 'POSTED'} />
             <Button variant="ghost" size="md" onClick={() => setHistoryOpen(true)}>
               <History {...ICON} /> History
             </Button>
@@ -77,10 +85,19 @@ export const StockAdjustmentDetail = () => {
               <Button variant="primary" size="md" onClick={() => navigate(`/scm/stock-takes/${doc.source_stock_take_id}`)}>
                 <ClipboardList {...ICON} /> View stock take
               </Button>
-            ) : (
-              <Button variant="primary" size="md" onClick={() => navigate(`/scm/stock-adjustments/${doc.id}/edit`)}>
-                <Pencil {...ICON} /> Edit
+            ) : cancelled ? (
+              <Button variant="secondary" size="md" disabled={flows.pending} onClick={() => void flows.startReopen()}>
+                <RotateCcw {...ICON} /> Reopen
               </Button>
+            ) : (
+              <>
+                <Button variant="secondary" size="md" style={CANCEL_BTN} disabled={flows.pending} onClick={() => void flows.startCancel()}>
+                  <XCircle {...ICON} /> Cancel
+                </Button>
+                <Button variant="primary" size="md" onClick={() => navigate(`/scm/stock-adjustments/${doc.id}/edit`)}>
+                  <Pencil {...ICON} /> Edit
+                </Button>
+              </>
             )}
             <Button variant="ghost" size="md" onClick={() => navigate('/scm/stock-adjustments')}>
               <X {...ICON} /> Close
@@ -97,6 +114,18 @@ export const StockAdjustmentDetail = () => {
             <ClipboardList size={16} strokeWidth={1.9} style={{ color: '#8a5a00', flexShrink: 0 }} />
             <span style={{ color: 'var(--fg-muted)' }}>
               Auto-created from a stock take — read-only. Correct the count on the stock take (undo it to unwind the variance).
+            </span>
+          </div>
+        </section>
+      )}
+
+      {cancelled && (
+        <section className={styles.card} style={{ borderLeft: '3px solid var(--c-danger, #c0392b)' }}>
+          <div className={styles.cardBody} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 'var(--fs-13)' }}>
+            <Ban size={16} strokeWidth={1.9} style={{ color: 'var(--c-danger, #c0392b)', flexShrink: 0, marginTop: 2 }} />
+            <span>
+              <strong>Cancelled</strong> - this adjustment no longer moves stock. Reopen it to move the same lines again.
+              {doc.cancel_reason && <span style={{ display: 'block', color: 'var(--fg-muted)' }}>Reason: {doc.cancel_reason}</span>}
             </span>
           </div>
         </section>

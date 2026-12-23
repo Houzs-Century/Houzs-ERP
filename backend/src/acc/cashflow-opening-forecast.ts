@@ -73,7 +73,7 @@ export function payrollLegs(a: {
   }
   return [...owed].sort(([x], [y]) => x.localeCompare(y)).map(([code, sen]) => ({
     ym: a.currentYm, fromYm: a.lastYm, ref: null, source: 'books' as const, flow: 'out' as const, code, key: code, name: a.nameOf(code), sen,
-    party: PAYROLL_PARTY, note: `${monthTitle(a.lastYm)} payroll in the books · paid the month after`,
+    party: PAYROLL_PARTY, who: null, note: `${monthTitle(a.lastYm)} payroll in the books · paid the month after`,
   }));
 }
 
@@ -136,7 +136,7 @@ export function instalmentLegs(a: {
       if (!(sen > 0) || Object.hasOwn(keyed, code)) continue;
       legs.push({
         ym, fromYm: ym, ref: null, source: 'input', flow: 'out', code, key: code, name: a.nameOf(code), sen,
-        party: INSTALMENT_PARTY, note: `Nothing keyed for the month · a third of what the bank paid ${over}`,
+        party: INSTALMENT_PARTY, who: null, note: `Nothing keyed for the month · a third of what the bank paid ${over}`,
       });
     }
   }

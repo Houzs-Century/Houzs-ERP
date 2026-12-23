@@ -9,7 +9,7 @@ const row = (id: string, status: string): DeliveryOrderExecRow =>
 describe('a DRAFT DO is on the Delivery Planning board like any DO (owner 2026-12-08)', () => {
   it('keeps the draft DO on its order, so the crew cells can write to it', () => {
     const { doByDoc, doIds } = foldDos([row('a', 'DRAFT')]);
-    expect(doByDoc.get('SO-1')).toEqual([{ id: 'a', doNumber: 'DO-a', status: 'DRAFT' }]);
+    expect(doByDoc.get('SO-1')).toEqual([{ id: 'a', doNumber: 'DO-a', status: 'DRAFT', ownDate: null }]);
     expect(doIds).toEqual(['a']);
   });
 

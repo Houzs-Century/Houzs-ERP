@@ -5,7 +5,7 @@ import { ATTACH_KINDS, proposeAttachment, recordIdOf, registerAttachmentTargets 
 import { matchRoute, WRITE_CATALOG } from "./mcp-route-catalog";
 import { WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
-import { uploadBody, uploadTarget, uploadTargetOf } from "./mcp-upload-targets";
+import { uploadAddress, uploadBody, uploadTarget, uploadTargetOf } from "./mcp-upload-targets";
 import { proposeUpload, type UploadRequest } from "./mcp-uploads";
 
 const ascii = (t: string): number[] => [...t].map((ch) => ch.charCodeAt(0));
@@ -81,12 +81,12 @@ describe("propose_attachment targets", () => {
       expect(k.target.pattern.test(path)).toBe(true);
       const hit = matchRoute(k.target.method, path);
       expect(hit && `${hit.route.method} ${hit.route.path}`).toBe(k.target.route);
-      expect(uploadTargetOf("POST", path)?.key).toBe(k.target.key);
+      expect(uploadTargetOf(k.target.method, path)?.key).toBe(k.target.key);
       expect(k.target.pattern.test(`${path}/x`)).toBe(false);
     }
   });
 
-  it("the three files routes stay NEVER in the write catalog, so only these targets reach them (and registration cannot be refused)", () => {
+  it("the files routes stay NEVER in the write catalog, so only these targets reach them (and registration cannot be refused)", () => {
     for (const k of Object.values(ATTACH_KINDS)) {
       const route = WRITE_CATALOG.find((r) => `${r.method} ${r.path}` === k.target.route);
       expect(route?.tier, k.target.route).toBe("never");
@@ -110,12 +110,34 @@ describe("propose_attachment targets", () => {
   });
 });
 
+describe("a service case and a project take the file as raw bytes, with its kind in the address", () => {
+  const file = { fileName: "zztest a&b.png", mime: "image/png", b64: PNG };
+  it("the address carries category, extension and name; the armed path does not", () => {
+    const t = ATTACH_KINDS.service_case.target;
+    const at = new URL(uploadAddress(t, t.path("42"), file), "https://zztest.invalid");
+    expect(at.pathname).toBe("/api/assr/42/attachments");
+    expect(Object.fromEntries(at.searchParams)).toEqual({ category: "complaint", ext: "png", name: "zztest a&b.png" });
+    expect(uploadBody(t, file).contentType).toBe("image/png");
+    expect(uploadAddress(ATTACH_KINDS.grn.target, "/api/scm/grns/g1/files", file)).toBe("/api/scm/grns/g1/files");
+    expect(ATTACH_KINDS.project.target.pattern.test("/api/projects/checklist/attachments")).toBe(false);
+  });
+
+  it("the summary says the customer can see a file put on a service case", async () => {
+    LISTS["/api/assr"] = { data: [{ id: 42, assr_no: "ZZTEST-ASSR-1" }] };
+    const rows: PendingAction[] = [];
+    const out = await proposeAttachment(slot(rows), { target: "service_case", number: "ZZTEST-ASSR-1", file_name: "a.png", mime: "image/png", base64: PNG });
+    expect(out.isError, out.text).toBe(false);
+    expect(rows[0]?.payload).toMatchObject({ tier: "high", method: "PUT", path: "/api/assr/42/attachments" });
+    expect(String(rows[0]?.payload.summary)).toMatch(/customer can see this file/);
+  });
+});
+
 describe("finding the document by its number, as the person", () => {
   it("exactly one record with that number", async () => {
     const kinds = ATTACH_KINDS;
     const { read, calls } = reader();
     expect(await recordIdOf(read, kinds.purchase_invoice, "zztest-pi-0001")).toEqual({ id: PI_ID });
-    expect(calls[0]).toEqual(["/api/scm/purchase-invoices", { q: "zztest-pi-0001", page: "1", pageSize: "50" }]);
+    expect(calls[0]).toEqual(["/api/scm/purchase-invoices", { q: "zztest-pi-0001", page: "0", pageSize: "50" }]);
     expect(await recordIdOf(read, kinds.grn, "ZZTEST-GRN-1")).toMatchObject({ status: 409 });
     expect(await recordIdOf(read, kinds.payment_voucher, "ZZTEST-PV-1")).toMatchObject({ status: 404 });
     expect(await recordIdOf(reader(403).read, kinds.grn, "ZZTEST-GRN-1")).toMatchObject({ status: 403, problem: expect.stringMatching(/don't have access/) });

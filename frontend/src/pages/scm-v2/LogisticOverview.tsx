@@ -20,7 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "../../components/Layout";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
 import { api } from "../../api/client";
-import { DELIVERY_STATES, DELIVERY_STATE_LABEL, type PlanningOrder } from "../../vendor/scm/lib/delivery-planning-queries";
+import { DELIVERY_STATES, DELIVERY_STATE_LABEL, rowRefOf, sumPerOrder, type PlanningOrder } from "../../vendor/scm/lib/delivery-planning-queries";
 import { useBandedBoard } from "../../vendor/scm/lib/delivery-board-bands";
 import { useBoardRefresh } from "../../vendor/scm/lib/board-change-poll";
 import { BoardLoadStatus } from "../../vendor/scm/components/BoardLoadStatus";
@@ -145,7 +145,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
     ];
     return defs.map((b) => {
       const xs = open.filter((o) => b.test(o.effective_delivery_date ?? null));
-      return { ...b, rows: xs, count: xs.length, sen: xs.reduce((a, o) => a + o.local_total_sen, 0), notReady: xs.filter((o) => !o.is_ship_ready).length, confirmed: xs.filter((o) => !!o.amended_delivery_date).length };
+      return { ...b, rows: xs, count: xs.length, sen: sumPerOrder(xs), notReady: xs.filter((o) => !o.is_ship_ready).length, confirmed: xs.filter((o) => !!o.amended_delivery_date).length };
     });
   }, [open, today]);
   /* Overdue (owner 2026-10-17): the goods are ready but the order is not
@@ -153,10 +153,10 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
      stock sitting in the warehouse waiting on us. Oldest customer date first. */
   const overdueRows = open.filter((o) => o.is_ship_ready && !o.amended_delivery_date)
     .sort((a, b) => String(a.customer_delivery_date ?? "9999").localeCompare(String(b.customer_delivery_date ?? "9999")));
-  const overdueSen = overdueRows.reduce((a, o) => a + o.local_total_sen, 0);
+  const overdueSen = sumPerOrder(overdueRows);
   const urgent = (buckets[1]?.rows ?? []).filter((o) => !o.is_ship_ready);
   const todays = open.filter((o) => o.effective_delivery_date === today);
-  const openSen = open.reduce((a, o) => a + o.local_total_sen, 0);
+  const openSen = sumPerOrder(open);
   const noPhone = open.filter((o) => !String(o.phone ?? "").trim()).length;
   const ready = open.filter((o) => o.is_ship_ready);
 
@@ -168,7 +168,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
     return windowsInRange(period.from, periodEnd(period), reportSize).map((w) => {
       const xs = orders.filter((o) => { const d = jobDate(o); return !!d && d >= w.from && d <= w.to; });
       return {
-        ...w, rows: xs, doCount: xs.length, doAmountSen: xs.reduce((x, o) => x + o.local_total_sen, 0),
+        ...w, rows: xs, doCount: xs.length, doAmountSen: sumPerOrder(xs),
         delivered: xs.filter((o) => jobDone(o, progressMap)).length, current: today >= w.from && today <= w.to,
       };
     });
@@ -208,7 +208,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
     return [...dos, ...others];
   };
   const openSos = (title: string, xs: PlanningOrder[], subtitle: string, byDay: boolean) => setSoDrill({
-    title, subtitle, rowKey: (o) => o.so_doc_no,
+    title, subtitle, rowKey: rowRefOf,
     rows: byDay ? [...xs].sort((a, b) => (jobDate(a) ?? "").localeCompare(jobDate(b) ?? "")) : xs,
     groupBy: byDay ? (o) => jobDate(o) ?? "No date" : null,
     onRow: (o) => navigate(`/scm/sales-orders/${o.so_doc_no}`),
@@ -224,7 +224,8 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
     ],
   });
   const followMap = new Map<string, { count: number; sen: number }>();
-  for (const o of open) { const k = followUpOf(o.delivery_message_status); const g = followMap.get(k) ?? { count: 0, sen: 0 }; g.count += 1; g.sen += o.local_total_sen; followMap.set(k, g); }
+  for (const o of open) { const k = followUpOf(o.delivery_message_status); const g = followMap.get(k) ?? { count: 0, sen: 0 }; g.count += 1; followMap.set(k, g); }
+  for (const [k, g] of followMap) g.sen = sumPerOrder(open.filter((o) => followUpOf(o.delivery_message_status) === k));
   const follow = [...followMap.entries()].sort((a, b) => b[1].count - a[1].count);
   /* Order-status breakdowns (owner 2026-11-04): every sales order on the board,
      by delivery progress and by the customer-message status. */
@@ -435,7 +436,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
               <div className="max-h-[420px] overflow-y-auto">
                 <table className="w-full border-collapse"><thead className="sticky top-0 bg-surface"><tr><Th left>Order</Th><Th left>Customer</Th><Th>Customer date</Th><Th>Days to / past</Th><Th>Amount</Th><Th left>Follow-up</Th></tr></thead>
                   <tbody>{overdueRows.map((o) => (
-                    <tr key={o.so_doc_no}>
+                    <tr key={rowRefOf(o)}>
                       <Td left><Link to={`/scm/sales-orders/${o.so_doc_no}`} className="text-primary hover:underline">{o.so_doc_no}</Link></Td>
                       <Td left className="max-w-[160px] truncate">{o.debtor_name ?? "—"}</Td>
                       <Td>{o.customer_delivery_date ?? "—"}</Td>
@@ -453,7 +454,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
             {urgent.length === 0 ? <p className="text-[12.5px] text-ink-muted">Nothing due in the next 3 days is short of stock.</p> : (
               <div className="max-h-[420px] overflow-y-auto">
                 <table className="w-full border-collapse"><thead className="sticky top-0 bg-surface"><tr><Th left>Order</Th><Th left>Customer</Th><Th>Delivery</Th><Th>{DELIVER_BEFORE_LABEL}</Th><Th left>Stock</Th></tr></thead>
-                  <tbody>{urgent.map((o) => <tr key={o.so_doc_no}><Td left><Link to={`/scm/sales-orders/${o.so_doc_no}`} className="text-primary hover:underline">{o.so_doc_no}</Link></Td><Td left className="max-w-[160px] truncate">{o.debtor_name ?? "—"}</Td><Td>{dd(o.effective_delivery_date ?? "")}</Td><Td><DeliverBeforeText value={o.customer_deliver_by_date} late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)} className={null} toneClassName={null} /></Td><Td left>{o.stock_remark || o.stock_status || "—"}</Td></tr>)}</tbody></table>
+                  <tbody>{urgent.map((o) => <tr key={rowRefOf(o)}><Td left><Link to={`/scm/sales-orders/${o.so_doc_no}`} className="text-primary hover:underline">{o.so_doc_no}</Link></Td><Td left className="max-w-[160px] truncate">{o.debtor_name ?? "—"}</Td><Td>{dd(o.effective_delivery_date ?? "")}</Td><Td><DeliverBeforeText value={o.customer_deliver_by_date} late={isAfterDeliverBefore(o.effective_delivery_date, o.customer_deliver_by_date)} className={null} toneClassName={null} /></Td><Td left>{o.stock_remark || o.stock_status || "—"}</Td></tr>)}</tbody></table>
               </div>
             )}
           </Panel>
@@ -465,7 +466,7 @@ export function LogisticOverview({ embedded }: { embedded: boolean }) {
         {todays.length === 0 ? <p className="text-[12.5px] text-ink-muted">No order is dated today.</p> : (
           <table className="w-full border-collapse"><thead><tr><Th left>Order</Th><Th left>Customer</Th><Th left>State</Th><Th>Amount</Th><Th left>Stock</Th><Th left>Follow-up</Th></tr></thead>
             <tbody>{todays.map((o) => (
-              <tr key={o.so_doc_no}>
+              <tr key={rowRefOf(o)}>
                 <Td left><Link to={`/scm/sales-orders/${o.so_doc_no}`} className="text-primary hover:underline">{o.so_doc_no}</Link></Td>
                 <Td left className="max-w-[180px] truncate">{o.debtor_name ?? "—"}</Td><Td left>{o.customer_state ?? "—"}</Td><Td>{fmtSen(o.local_total_sen)}</Td>
                 <Td left className={o.is_ship_ready ? "text-synced" : "text-err"}>{o.is_ship_ready ? "Ready" : o.stock_remark || o.stock_status || "Not ready"}</Td>

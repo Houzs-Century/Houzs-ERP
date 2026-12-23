@@ -12,11 +12,11 @@ export type DateOutcome =
   | { ok: false; status: 400 | 404 | 409 | 500; error: string };
 
 export type ScheduleCall = (input: {
-  env: Env; companyId: number; soDocNo: string; date: string; actorLabel: string;
+  env: Env; companyId: number; target: { type: "so" | "do"; id: string }; date: string; actorLabel: string;
 }) => Promise<{ status: number; body: unknown }>;
 
-/** The Delivery Planning board's own schedule handler, run for one Sales Order with the 3PL person as the actor. */
-export const callBoardSchedule: ScheduleCall = async ({ env, companyId, soDocNo, date, actorLabel }) => {
+/** The Delivery Planning board's own schedule handler, run for one order (or one delivery order of a split order) with the 3PL person as the actor. */
+export const callBoardSchedule: ScheduleCall = async ({ env, companyId, target, date, actorLabel }) => {
   const sb = getSupabaseService(env);
   bindAuditSession(sb, { impersonatorId: null, impersonatorEmail: null, impersonatorName: null, actingStaffName: actorLabel, via: "3pl-portal" });
   const vars = new Map<string, unknown>([
@@ -31,7 +31,7 @@ export const callBoardSchedule: ScheduleCall = async ({ env, companyId, soDocNo,
   const synthetic = {
     env,
     req: {
-      param: (k: string) => (k === "type" ? "so" : k === "id" ? soDocNo : undefined),
+      param: (k: string) => (k === "type" ? target.type : k === "id" ? target.id : undefined),
       json: async () => ({ scheduleDate: date }),
     },
     get: (k: string) => vars.get(k),
@@ -64,7 +64,7 @@ function refusal(status: number, body: unknown): DateOutcome {
   return { ok: false, status: 500, error: "The date could not be saved. Try again." };
 }
 
-/** The 3PL sets the delivery date of one of its own open Delivery Orders; the Sales Order's planned date moves. */
+/** The 3PL sets the delivery date of one of its own open Delivery Orders: the Sales Order's planned date moves, or only this one's when the order is split. */
 export async function setDeliveryDate(
   env: Env, db: Db, who: ThreeplUser & { ip: string | null }, input: { key: unknown; date: unknown },
 ): Promise<DateOutcome> {
@@ -78,7 +78,7 @@ export async function setDeliveryDate(
   const actorLabel = `${who.name} (${who.threeplName}, 3PL)`;
   let res: { status: number; body: unknown };
   try {
-    res = await schedule({ env, companyId: who.companyId, soDocNo: job.soDocNo, date, actorLabel });
+    res = await schedule({ env, companyId: who.companyId, target: job.split ? { type: "do", id: job.key } : { type: "so", id: job.soDocNo }, date, actorLabel });
   } catch (e) {
     console.error("[threepl] schedule door threw:", e instanceof Error ? e.message.slice(0, 200) : "unknown");
     return { ok: false, status: 500, error: "The date could not be saved. Try again." };

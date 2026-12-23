@@ -58,7 +58,7 @@ import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
-import { loadRequestForPco, markRequestPcoIssued } from '../lib/product-request-link';
+import { loadRequestForPco, markRequestPcoIssued, releaseRequestFromCancelledPco } from '../lib/product-request-link';
 import { poInactivePickRefusal } from './po-gates';
 import { pcoHasDownstream, liveReceivesForPcos, LIVE } from '../lib/pco-downstream';
 import { buildSupplierDocumentEmail, poEmailDocNo, poReplyTo, validatePoAttachment, poSendRefusalForStatus, PO_RESEND_WINDOW_MS, type PoEmailRow } from '../lib/po-email';
@@ -425,7 +425,7 @@ purchaseConsignmentOrders.patch('/:id', async (c) => {
   return c.json({ purchaseConsignmentOrder: data });
 });
 
-async function recomputePcoTotals(sb: any, pcoId: string) {
+export async function recomputePcoTotals(sb: any, pcoId: string) {
   const { data: items, error: itemsErr } = await sb.from('purchase_consignment_order_items')
     .select('line_total_sen')
     .eq('purchase_consignment_order_id', pcoId);
@@ -610,7 +610,7 @@ export const cancelPurchaseConsignmentOrderHandler = async (c: any) => {
 
   const { data: cur, error: readErr } = await scopeToCompanyId(supabase
     .from('purchase_consignment_orders')
-    .select('id, status')
+    .select('id, status, pc_number')
     .eq('id', id), co.companyId)
     .maybeSingle();
   if (readErr) return c.json({ error: 'load_failed', reason: readErr.message }, 500);
@@ -628,6 +628,7 @@ export const cancelPurchaseConsignmentOrderHandler = async (c: any) => {
     .eq('id', id).neq('status', 'CANCELLED'), co.companyId).select('id').maybeSingle();
   if (updErr) return c.json({ error: 'cancel_failed', reason: updErr.message }, 500);
   if (!updRow) return c.json({ purchaseConsignmentOrder: { id, status: 'CANCELLED' } });
+  await releaseRequestFromCancelledPco(supabase, co.companyId, { id, pc_number: (cur as { pc_number?: string | null }).pc_number ?? null }, c.get('houzsUser'));
 
   const { data: after } = await scopeToCompanyId(supabase
     .from('purchase_consignment_orders')

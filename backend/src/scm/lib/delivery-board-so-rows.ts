@@ -8,6 +8,7 @@ import { computeReleaseGate } from '../../services/agents/release-gate';
 import { pickDisplayCrew } from '../routes/delivery-planning-fields';
 import { stateToRegionsFromConfig, regionsWithDining, FALLBACK_DEFAULT_REGION, type Region, type RegionConfig } from './delivery-board-regions';
 import type { SoBoardMaps } from './delivery-board-maps';
+import { balanceUndated, partFacts, soRowParts } from './delivery-board-split';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 
 export type SoHeaderRow = {
@@ -32,12 +33,15 @@ export type SoHeaderRow = {
   disposal_request: string | null; disposalRequest?: string | null;
   dp_remark: string | null; dpRemark?: string | null;
   customer_deliver_by_date?: string | null;
+  note?: string | null;
 };
 
 type DeliveryState = 'PENDING_DELIVERY' | 'PENDING_SCHEDULE' | 'OVERDUE' | 'DELIVERED';
 
 export type SoRowCtx = {
   today: string;
+  /** False for a driver / helper board: the SO note is for the office only (owner 2026-12-22). */
+  showSoNote: boolean;
   regionCfg: RegionConfig;
   codeMap: Map<number, string>;
   whCode: Map<string, string>;
@@ -52,7 +56,7 @@ export type SoRowCtx = {
 };
 
 export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRowCtx) {
-  return soRows.map((r) => {
+  return soRows.flatMap((r) => {
     const docNo = String(r.doc_no ?? '');
     const hasRep = m.repCat.has(docNo);
     const fCat = (hasRep ? m.repCat.get(docNo) : m.firstCat.get(docNo)) ?? null;
@@ -74,8 +78,8 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
     const customerDD = r.customer_delivery_date ?? null;
     const procDate = r.processing_date ?? null;
     const amendDateFromCustomer = r.amendDateFromCustomer ?? r.amend_date_from_customer ?? null;
-    const amendedDD = r.amendedDeliveryDate ?? r.amended_delivery_date ?? null;
-    const effectiveDD = effectiveSoDelivery(r);
+    const soAmendedDD = r.amendedDeliveryDate ?? r.amended_delivery_date ?? null;
+    const soEffectiveDD = effectiveSoDelivery(r);
 
     const readyToShip = readiness.isShipReady;
 
@@ -84,10 +88,6 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
     const salesExemptionExpiry = soExemptionExpiryOf({
       sales_exemption_expiry: frozenExpiry, ac_sales_exemption_expiry: m.acExpiryByDoc.get(docNo) ?? null, customer_delivery_date: customerDD,
     });
-    const state: DeliveryState = x.deriveState({
-      storedOverride: stored, status, readiness, delivered, remaining, effectiveDD, amendedDD, salesExemptionExpiry, today: x.today,
-    });
-
     const stateRegions = regionsWithDining(
       stateToRegionsFromConfig(x.regionCfg, r.customer_state, r.customer_country),
       (m.linesByDoc.get(docNo) ?? []).filter((l) => !l.cancelled).map((l) => l.item_group),
@@ -95,12 +95,23 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
     const primaryRegion = stateRegions[0] ?? FALLBACK_DEFAULT_REGION;
     const regionSet = new Set<Region>(stateRegions);
 
-    const dos = m.doByDoc.get(docNo) ?? [];
-    const crew = pickDisplayCrew(dos.map((d) => d.id), (id) => m.crewByDo.get(id) ?? m.typedCrewByDo.get(id) ?? null, (cr) => !!cr.driver_1_name);
     const warehouseIds = [...(m.warehousesByDoc.get(docNo) ?? new Set<string>())];
     const primaryWh = warehouseIds[0] ?? null;
 
+    return soRowParts(docNo, status, m).map((part) => {
+    const { exec, trip, dpNo } = partFacts(docNo, part, m);
+    const { dos } = part;
+    const crew = pickDisplayCrew(dos.map((d) => d.id), (id) => m.crewByDo.get(id) ?? m.typedCrewByDo.get(id) ?? null, (cr) => !!cr.driver_1_name);
+    const undated = balanceUndated(part, soEffectiveDD, m.doByDoc.get(docNo) ?? [], m.doExecById);
+    const amendedDD = undated ? null : part.ownDate ?? soAmendedDD;
+    const effectiveDD = undated ? null : part.ownDate ?? soEffectiveDD;
+    const state: DeliveryState = part.arrived ? 'DELIVERED' : x.deriveState({
+      storedOverride: stored, status, readiness: undated ? { ...readiness, isShipReady: true } : readiness, effectiveDD, amendedDD, salesExemptionExpiry, today: x.today,
+      ...(part.split === null ? { delivered, remaining } : { delivered: 0, remaining: 1 }),
+    });
     return {
+      ...(part.split === null ? {} : { split_part: part.split, row_key: part.rowKey, row_do_id: dos[0]?.id ?? null }),
+      ...(undated ? { band_date: soEffectiveDD } : {}),
       row_type: 'so' as 'so' | 'assr' | 'dp' | 'project',
       ref: null as string | null,
       so_ref: salesOrderRefOf(r) || null,
@@ -108,7 +119,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       job_kind: null as 'customer_pickup' | 'delivery' | 'inspection' | null,
       dp_job_type: null as string | null,
       dp_from_name: null as string | null,
-      dp_no: m.dpNoByDoc.get(docNo) ?? null,
+      dp_no: dpNo,
       assr_id: null as number | null,
       so_doc_no: docNo,
       debtor_code: r.debtor_code ?? null,
@@ -140,7 +151,7 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       })(),
       so_date: r.so_date ?? null,
       // sales_exemption_expiry follows customer_delivery_date (owner 2026-12-15, migration 20261215T2300).
-      customer_delivery_date: customerDD, sales_exemption_expiry: frozenExpiry,
+      customer_delivery_date: undated ? null : customerDD, sales_exemption_expiry: frozenExpiry,
       customer_deliver_by_date: r.customer_deliver_by_date ?? null,
       amend_date_from_customer: amendDateFromCustomer,
       amended_delivery_date: amendedDD,
@@ -156,34 +167,35 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       house_type: r.houseType ?? r.house_type ?? null,
       replacement_disposal: r.replacementDisposal ?? r.replacement_disposal ?? null,
       referral: r.referral ?? null,
-      delivery_message_status: r.deliveryMessageStatus ?? r.delivery_message_status ?? null,
+      delivery_message_status: undated ? null : r.deliveryMessageStatus ?? r.delivery_message_status ?? null,
       disposal_request: r.disposalRequest ?? r.disposal_request ?? null,
       dp_remark: r.dpRemark ?? r.dp_remark ?? null,
+      so_note: x.showSoNote ? (r.note?.trim() || null) : null,
       remark_locked: false,
-      time_range: m.doExecByDoc.get(docNo)?.time_range ?? null,
-      time_confirmed: m.doExecByDoc.get(docNo)?.time_confirmed ?? null,
-      arrival_at: m.doExecByDoc.get(docNo)?.arrival_at ?? null,
-      departure_at: m.doExecByDoc.get(docNo)?.departure_at ?? null,
-      shipout_date: m.doExecByDoc.get(docNo)?.shipout_date ?? null,
-      customer_delivered_date: m.doExecByDoc.get(docNo)?.customer_delivered_date ?? null,
-      eta_arriving_port: m.doExecByDoc.get(docNo)?.eta_arriving_port ?? null,
-      delivery_substatus: m.doExecByDoc.get(docNo)?.delivery_substatus ?? null,
-      arrives_em_warehouse_date: m.doExecByDoc.get(docNo)?.arrives_em_warehouse_date ?? null,
+      time_range: exec?.time_range ?? null,
+      time_confirmed: exec?.time_confirmed ?? null,
+      arrival_at: exec?.arrival_at ?? null,
+      departure_at: exec?.departure_at ?? null,
+      shipout_date: exec?.shipout_date ?? null,
+      customer_delivered_date: exec?.customer_delivered_date ?? null,
+      eta_arriving_port: exec?.eta_arriving_port ?? null,
+      delivery_substatus: exec?.delivery_substatus ?? null,
+      arrives_em_warehouse_date: exec?.arrives_em_warehouse_date ?? null,
       // EM cross-border transport status (owner 2026-09-23), from the latest DO.
-      em_delivery_status: m.doExecByDoc.get(docNo)?.em_delivery_status ?? null,
-      consignment_no: m.doExecByDoc.get(docNo)?.consignment_no ?? null,
-      vessel_voyage: m.doExecByDoc.get(docNo)?.vessel_voyage ?? null,
-      etd_port_klang: m.doExecByDoc.get(docNo)?.etd_port_klang ?? null,
-      bs_delivery_date: m.doExecByDoc.get(docNo)?.bs_delivery_date ?? null,
-      esb_remarks: m.doExecByDoc.get(docNo)?.esb_remarks ?? null,
-      bs_remarks: m.doExecByDoc.get(docNo)?.bs_remarks ?? null,
-      ctn: m.doExecByDoc.get(docNo)?.ctn ?? null,
-      em_delivered_date: m.doExecByDoc.get(docNo)?.em_delivered_date ?? null,
-      do_date: m.doExecByDoc.get(docNo)?.do_date ?? null,
-      delivered_at: m.doExecByDoc.get(docNo)?.delivered_at ?? null,
-      pod_r2_key: m.doExecByDoc.get(docNo)?.pod_r2_key ?? null,
-      pod_lat: m.doExecByDoc.get(docNo)?.pod_lat ?? null,
-      has_pod: m.doExecByDoc.get(docNo)?.has_pod ?? false,
+      em_delivery_status: exec?.em_delivery_status ?? null,
+      consignment_no: exec?.consignment_no ?? null,
+      vessel_voyage: exec?.vessel_voyage ?? null,
+      etd_port_klang: exec?.etd_port_klang ?? null,
+      bs_delivery_date: exec?.bs_delivery_date ?? null,
+      esb_remarks: exec?.esb_remarks ?? null,
+      bs_remarks: exec?.bs_remarks ?? null,
+      ctn: exec?.ctn ?? null,
+      em_delivered_date: exec?.em_delivered_date ?? null,
+      do_date: exec?.do_date ?? null,
+      delivered_at: exec?.delivered_at ?? null,
+      pod_r2_key: exec?.pod_r2_key ?? null,
+      pod_lat: exec?.pod_lat ?? null,
+      has_pod: exec?.has_pod ?? false,
       ...readinessRowFields(readiness),
       company_code: x.codeMap.get(Number(r.company_id)) ?? null,
       region: primaryRegion,
@@ -196,20 +208,21 @@ export function assembleSoOrders(soRows: SoHeaderRow[], m: SoBoardMaps, x: SoRow
       remaining_qty: remaining,
       crew,
       delivery_orders: dos.map((d) => ({ id: d.id, do_number: d.doNumber, status: d.status })),
-      trip_id: m.tripByDoc.get(docNo)?.id ?? null,
-      trip_no: m.tripByDoc.get(docNo)?.trip_no ?? null,
-      trip_date: m.tripByDoc.get(docNo)?.trip_date ?? null,
+      trip_id: trip?.id ?? null,
+      trip_no: trip?.trip_no ?? null,
+      trip_date: trip?.trip_date ?? null,
       /* Time-of-run keys (owner 2026-08-08: within the same date/state/postcode
          group the Time queues also order by TIME) — the stop's sequence and
          ETA offset on its live trip; null off-trip. */
-      trip_stop_no: m.tripByDoc.get(docNo)?.stop_no ?? null,
-      trip_eta_offset_s: m.tripByDoc.get(docNo)?.eta_offset_s ?? null,
+      trip_stop_no: trip?.stop_no ?? null,
+      trip_eta_offset_s: trip?.eta_offset_s ?? null,
       arrangement_stage: deriveArrangementStage({
         deliveryState: state,
         dateConfirmed: amendedDD != null,
-        onActiveTrip: m.tripByDoc.has(docNo),
+        onActiveTrip: trip != null,
       }),
     };
+    });
   });
 }
 

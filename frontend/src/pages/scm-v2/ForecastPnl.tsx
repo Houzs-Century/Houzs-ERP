@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ReportShell } from './reports/ReportShell';
+import { useLeaveGuard } from '../../hooks/useLeaveGuard';
 import { getActiveCompanyId } from '../../lib/activeCompany';
 import { useForecast, useForecastActualDepartments } from '../../vendor/scm/lib/forecast-queries';
+import { NO_PURCHASES } from '../../vendor/shared/forecast-pnl';
 import { useBooksToast } from './books/BooksToast';
 import { ReportMessage, Segmented } from './reports/reportParts';
 import { ForecastActual } from './ForecastActual';
@@ -39,6 +41,7 @@ function ForecastViews() {
   const tools = useForecastTools();
   const grid = useForecastGrid(q.data);
   const unread = useUnread(toast.say);
+  useLeaveGuard(grid.dirty || Object.keys(unread.unread).length > 0, null);
   const sellsAtFairs = q.data?.sellsAtFairs === true;
   const basis = basisOf(params, sellsAtFairs);
   const split = useForecastActualDepartments(basis === 'actual' && (q.data !== undefined || params.get('fbasis') !== 'performance'));
@@ -65,7 +68,7 @@ function ForecastViews() {
       )}
       {toast.node}
       {basis === 'performance'
-        ? <ForecastPerformance grid={typed.grid} sup={typed.sup} departments={typed.departments} accounts={accounts} blocks={blocks} tools={tools} unread={unread} say={toast.say} />
+        ? <ForecastPerformance grid={typed.grid} sup={typed.sup} departments={typed.departments} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} blocks={blocks} tools={tools} unread={unread} say={toast.say} />
         : <ForecastActual read={q.data} typed={typed} grid={grid} blocks={blocks} split={split} tools={tools} unread={unread} say={toast.say} />}
     </>
   );

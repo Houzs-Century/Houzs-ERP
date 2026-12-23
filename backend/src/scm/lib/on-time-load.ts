@@ -49,7 +49,7 @@ export async function buildOnTime(c: Context<{ Bindings: Env; Variables: Variabl
     .select('doc_no, debtor_name, status, amended_delivery_date, customer_delivery_date, customer_state, customer_country').in('doc_no', b), c).order('doc_no').range(f, t));
   if (sos.error) return fail('sales orders', sos.error);
   const dos = await chunkIn<Row>(docNos, (b, f, t) => scopeToCompany(sb.from('delivery_orders')
-    .select('id, so_doc_no, status, created_at, delivered_at, driver_name, vehicle, warehouse_id').in('so_doc_no', b), c).order('id').range(f, t));
+    .select('id, so_doc_no, status, created_at, delivered_at, driver_name, vehicle, warehouse_id, amended_delivery_date').in('so_doc_no', b), c).order('id').range(f, t));
   if (dos.error) return fail('delivery orders', dos.error);
   const dosOf = new Map<string, Array<{ id: string; status: string | null; created_at: string | null; row: Row }>>();
   for (const d of dos.data) {
@@ -101,7 +101,7 @@ export async function buildOnTime(c: Context<{ Bindings: Env; Variables: Variabl
     const isDelivered = !!d && String(d.status ?? '').toUpperCase() === 'DELIVERED' && !!str(d.delivered_at);
     orders.push({
       soDocNo: dn, customer: str(so.debtor_name),
-      promised: promisedDateOf({ amended_delivery_date: str(so.amended_delivery_date), customer_delivery_date: str(so.customer_delivery_date) }),
+      promised: str(d?.amended_delivery_date) ?? promisedDateOf({ amended_delivery_date: str(so.amended_delivery_date), customer_delivery_date: str(so.customer_delivery_date) }),
       deliveredAt: isDelivered ? str(d!.delivered_at) : null,
       closedWithoutTime: !isDelivered && (SO_DELIVERED_OR_BEYOND.has(String(so.status ?? '').toUpperCase()) || String(d?.status ?? '').toUpperCase() === 'DELIVERED'),
       region: regionOf(str(so.customer_state)), offPeninsula: offPeninsula(str(so.customer_state), str(so.customer_country)),

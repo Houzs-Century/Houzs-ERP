@@ -8,6 +8,7 @@ vi.mock("./aiApprovalPdf", () => ({ approvalPdf: vi.fn(async () => "pdf") }));
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { AiApprovals, leftText, type ApprovalItem } from "./AiConnectorApprovals";
+import { bulkSheetRows } from "./aiApprovalExcel";
 import { MobileAiApprovals } from "../mobile/MobileAiApprovals";
 import { destinationScreen } from "../mobile/MobileApp";
 
@@ -15,7 +16,7 @@ const item = (over: Partial<ApprovalItem>): ApprovalItem => ({
   id: "mcpx_1",
   state: "waiting",
   title: "Edit ZZTEST-SO-1",
-  module: "sales",
+  module: "sales-orders",
   tier: "high",
   company: "HOUZS",
   pairs: [{ field: "remark", before: "ZZTEST old", after: "ZZTEST new" }],
@@ -46,7 +47,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   DELEGATED = [];
 });
 
@@ -56,7 +57,7 @@ describe("Approvals page (desktop)", () => {
     expect(await screen.findByText("ZZTEST old")).toBeTruthy();
     expect(screen.getByText("ZZTEST new")).toBeTruthy();
     expect(screen.getByText("High-risk")).toBeTruthy();
-    expect(screen.getByText("sales")).toBeTruthy();
+    expect(screen.getByText("Sales orders")).toBeTruthy();
     expect(screen.getByText(/Expires \d{4}\/\d\d\/\d\d \d\d:\d\d, in 1 h 30 min/)).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Waiting (1)" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Reject" }));
@@ -69,7 +70,7 @@ describe("Approvals page (desktop)", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Done (1)" }));
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/list?state=done", expect.anything()));
     expect(await screen.findByText("Approved, the ERP refused it")).toBeTruthy();
-    expect(screen.getByText(/HTTP 409/)).toBeTruthy();
+    expect(screen.getByText(/The record had changed or is locked\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
@@ -105,26 +106,73 @@ describe("bulk Approve / Reject", () => {
   });
 
   it("desktop: Approve all asks first, then posts every waiting id once and reports how many went through", async () => {
-    api.post.mockResolvedValue({ results: [{ id: "mcpx_1", ok: true, done: true, message: "Done." }, { id: "mcpx_3", ok: false, done: false, message: "Not done: the record changed." }], done: 1, total: 2 });
+    api.post.mockImplementation(async (_url: string, body: { ids: string[] }) => ({ results: [body.ids[0] === "mcpx_1" ? { id: "mcpx_1", ok: true, done: true, message: "Done." } : { id: "mcpx_3", ok: false, done: false, message: "Not done: the record changed." }], done: 0, total: 1 }));
     render(wrap(<AiApprovals focus />));
     fireEvent.click(await screen.findByRole("button", { name: "Approve all (2)" }));
     expect(api.post).not.toHaveBeenCalled();
     expect(screen.getByText(/Approve 2 changes at once\?/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Yes, approve 2" }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/bulk", { ids: ["mcpx_1", "mcpx_3"], decision: "approve" }));
-    expect(await screen.findByText(/Approved and done: 1 of 2\. Not done: 1, for example: Not done: the record changed\./)).toBeTruthy();
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/bulk", { ids: ["mcpx_3"], decision: "approve" }));
+    expect(api.post.mock.calls.map((c) => c[1].ids)).toEqual([["mcpx_1"], ["mcpx_3"]]);
+    expect(await screen.findByText("Approved and done: 1 of 2.")).toBeTruthy();
+    expect(screen.getByText(/Not done: the record changed\./)).toBeTruthy();
   });
 
   it("phone: Reject all, Cancel posts nothing", async () => {
-    api.post.mockResolvedValue({ results: [{ id: "mcpx_1", ok: true, done: false, message: "Rejected." }, { id: "mcpx_3", ok: true, done: false, message: "Rejected." }], done: 2, total: 2 });
+    api.post.mockResolvedValue({ results: [{ id: "x", ok: true, done: false, message: "Rejected." }], done: 1, total: 1 });
     render(wrap(<MobileAiApprovals onBack={() => undefined} />));
     fireEvent.click(await screen.findByRole("button", { name: "Reject all (2)" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(api.post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Reject all (2)" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, reject 2" }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/bulk", { ids: ["mcpx_1", "mcpx_3"], decision: "reject" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/bulk", { ids: ["mcpx_3"], decision: "reject" }));
     expect(await screen.findByText("Rejected: 2 of 2.")).toBeTruthy();
+  });
+
+  it.each([
+    ["desktop", <AiApprovals key="d" focus />],
+    ["phone", <MobileAiApprovals key="m" onBack={() => undefined} />],
+  ])("%s: only the ticked change is approved; Select all ticks every one", async (_n, page) => {
+    api.post.mockResolvedValue({ results: [{ id: "mcpx_3", ok: true, done: true, message: "Done." }], done: 1, total: 1 });
+    render(wrap(page));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all" }));
+    expect(screen.getByRole("button", { name: "Approve selected (2)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Edit ZZTEST-SO-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve selected (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, approve 1" }));
+    expect(await screen.findByText("Approved and done: 1 of 1.")).toBeTruthy();
+    expect(api.post.mock.calls).toEqual([["/api/mcp-admin/me/approvals/bulk", { ids: ["mcpx_3"], decision: "approve" }]]);
+  });
+
+  it("the daily limit stops the run: what is left stays waiting", async () => {
+    api.post.mockResolvedValue({ results: [{ id: "mcpx_1", ok: false, done: false, message: "Not done: you have reached the limit of 500 AI actions in 24 hours." }], done: 0, total: 1 });
+    render(wrap(<AiApprovals focus />));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve all (2)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, approve 2" }));
+    expect(await screen.findByText("Approved and done: 0 of 2. Stopped at the daily limit: 1 left waiting.")).toBeTruthy();
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("module filter narrows what Approve all covers; a long list shows closed rows, 50 at a time", async () => {
+    LISTS.waiting = Array.from({ length: 60 }, (_, i) => item({ id: `mcpx_n${i}`, title: `Edit ZZTEST-${i}`, module: i < 2 ? "assr" : "sales-orders" }));
+    render(wrap(<AiApprovals focus />));
+    expect(await screen.findByText("Edit ZZTEST-49")).toBeTruthy();
+    expect(screen.queryByText("Edit ZZTEST-50")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit ZZTEST-0" }));
+    expect(screen.getByRole("table")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show more (10 left)" }));
+    expect(screen.getByText("Edit ZZTEST-59")).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: "Module" }), { target: { value: "assr" } });
+    expect(screen.getByRole("button", { name: "Approve all (2)" })).toBeTruthy();
+  });
+
+  it("a refused Approve says why on that change's own card as well", async () => {
+    api.post.mockRejectedValue(new Error("Not done: the record changed since it was proposed."));
+    render(wrap(<AiApprovals focus />));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Approve" }))[1]);
+    expect(await screen.findAllByText("Not done: the record changed since it was proposed.")).toHaveLength(2);
   });
 
   it("one waiting item: no bulk buttons", async () => {
@@ -139,17 +187,91 @@ describe("approving for someone who is away", () => {
   it("their waiting change is tagged with their name; a blocked one shows no values and only Reject", async () => {
     DELEGATED = [
       item({ id: "mcpx_d1", title: "Edit ZZTEST-SO-9", forOwner: { id: 41, name: "ZZTEST Boss" }, pairs: [{ field: "unit_cost", before: "hidden (no access)", after: "hidden (no access)" }] }),
-      item({ id: "mcpx_d2", title: "Approve ZZTEST case", forOwner: { id: 41, name: "ZZTEST Boss" }, pairs: [], blocked: "requirePermission(service_cases.approve)", valuesHidden: true }),
+      item({ id: "mcpx_d2", title: "Approve ZZTEST case", forOwner: { id: 41, name: "ZZTEST Boss" }, pairs: [], blocked: 'the permission "Approve service cost" (Service Cases)', valuesHidden: true }),
     ];
     api.post.mockResolvedValue({ ok: true, done: true, message: "Done for ZZTEST Boss." });
     render(wrap(<AiApprovals focus={false} />));
     expect(await screen.findByText("Waiting for people you approve for")).toBeTruthy();
     expect(screen.getAllByText("For ZZTEST Boss")).toHaveLength(2);
     expect(screen.getAllByText("hidden (no access)")).toHaveLength(2);
-    expect(screen.getByText(/the ERP requires requirePermission\(service_cases\.approve\)/)).toBeTruthy();
+    expect(screen.getByText(/it needs the permission "Approve service cost" \(Service Cases\)/)).toBeTruthy();
     const approves = screen.getAllByRole("button", { name: "Approve" });
     expect(approves).toHaveLength(2);
     fireEvent.click(approves[1]);
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/delegated/mcpx_d1/approve"));
+  });
+});
+
+describe("a large bulk change", () => {
+  const bulkItem = (over: Partial<ApprovalItem>) =>
+    item({
+      id: "mcpx_b",
+      title: "Change 3 records",
+      pairs: [1, 2, 3].map((n) => ({ field: `Row ${n} SO-${n}: remark`, before: "a", after: "b" })),
+      bulk: { total: 3, done: 0, failed: 0, uncertain: 0, left: 3, rows: [] },
+      ...over,
+    });
+  afterEach(() => {
+    LISTS.waiting = [item({})];
+    LISTS.expired = [];
+  });
+
+  it("Approve asks for part after part until every row has run, and a second click meanwhile sends nothing", async () => {
+    LISTS.waiting = [bulkItem({})];
+    let release: (v: unknown) => void = () => undefined;
+    api.post
+      .mockResolvedValueOnce({ ok: true, done: false, more: true, message: "1 of 3 rows have run so far." })
+      .mockImplementationOnce(() => new Promise((r) => (release = r)));
+    render(wrap(<AiApprovals focus />));
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    fireEvent.click(approve);
+    fireEvent.click(approve);
+    expect(await screen.findAllByText("Approving. 1 of 3 rows have run so far. Keep this page open.")).toHaveLength(2);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    release({ ok: true, done: true, more: false, message: "Done: 3 of 3 rows changed." });
+    expect(await screen.findByText("Done: 3 of 3 rows changed.")).toBeTruthy();
+    expect(api.post.mock.calls.map((c) => c[0])).toEqual(["/api/mcp-admin/me/approvals/mcpx_b/approve", "/api/mcp-admin/me/approvals/mcpx_b/continue"]);
+  });
+
+  it("no row moves between two parts: it stops asking and says when to press Continue", async () => {
+    LISTS.waiting = [bulkItem({})];
+    api.post.mockResolvedValue({ ok: true, done: false, more: true, message: "1 of 3 rows have run so far." });
+    render(wrap(<AiApprovals focus />));
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    expect(await screen.findAllByText(/One row is still being worked on\. Press Continue in 5 minutes\./)).toHaveLength(2);
+    expect(api.post).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["desktop", <AiApprovals key="d" focus />],
+    ["phone", <MobileAiApprovals key="m" onBack={() => undefined} />],
+  ])("%s: stopped part way shows how far, the refused row, and Continue", async (_n, page) => {
+    LISTS.waiting = [bulkItem({ state: "stopped", canContinue: true, bulk: { total: 3, done: 1, failed: 1, uncertain: 0, left: 1, rows: [{ row: 1, ok: true, text: "" }, { row: 2, ok: false, text: "The record changed." }] } })];
+    api.post.mockResolvedValue({ ok: true, done: true, more: false, message: "Partly done: 2 of 3 rows changed." });
+    render(wrap(page));
+    expect(await screen.findByText("Stopped part way")).toBeTruthy();
+    expect(screen.getByText("1 of 3 rows done, 1 refused, 1 not run")).toBeTruthy();
+    expect(screen.getByText("Row 2: The record changed.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Continue (1 left)" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Partly done: 2 of 3 rows changed.");
+    expect(api.post).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_b/continue");
+  });
+
+  it("expired changes: Retry all sends each one again and nothing else", async () => {
+    LISTS.expired = [bulkItem({ id: "mcpx_e1", state: "expired", canRetry: true }), item({ id: "mcpx_e2", state: "expired", canRetry: true }), item({ id: "mcpx_e3", state: "expired" })];
+    api.post.mockResolvedValue({ ok: true, message: "It is ready again." });
+    render(wrap(<AiApprovals focus />));
+    fireEvent.click(await screen.findByRole("tab", { name: /^Expired/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry all (2)" }));
+    expect(await screen.findByText("2 of 2 are ready again. Look under Waiting and press Approve.")).toBeTruthy();
+    expect(api.post.mock.calls.map((c) => c[0])).toEqual(["/api/mcp-admin/me/approvals/mcpx_e1/retry", "/api/mcp-admin/me/approvals/mcpx_e2/retry"]);
+  });
+
+  it("Excel: one line per changed field with its row, record and result", () => {
+    expect(bulkSheetRows(bulkItem({}))[1]).toEqual([1, "SO-1", "Remark", "a", "b"]);
+    const ran = bulkSheetRows(bulkItem({ bulk: { total: 3, done: 1, failed: 1, uncertain: 0, left: 1, rows: [{ row: 1, ok: true, text: "" }, { row: 2, ok: false, text: "Refused" }] } }));
+    expect(ran.map((r) => r[5])).toEqual(["Result", "Done", "Refused", "Not run"]);
   });
 });
