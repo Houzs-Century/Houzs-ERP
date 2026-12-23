@@ -1,6 +1,7 @@
 ﻿
 import { ConsignmentSourceCard } from "../../vendor/scm/components/ConsignmentSourceCard";
 import { LoanerOutCard } from "../../vendor/scm/components/LoanerCards";
+import { useBlurDismiss } from "../../hooks/useBlurDismiss";
 import type { SourceChain } from '../../lib/sourceChain';
 import {
   forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
@@ -2195,6 +2196,7 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
 }, ref) => {
   const notify = useNotify();
   const localities = useLocalities();
+  const afterBlur = useBlurDismiss();
   const localityRows = useMemo(() => localities.data ?? [], [localities.data]);
   const staffQ = usePickableStaff({ onlySales: true, include: [header.salesperson_id] });
   const staffList = (staffQ.data ?? []).filter((s) => s.active);
@@ -2576,7 +2578,7 @@ const CustomerCardInner = forwardRef<CustomerCardHandle, CustomerCardProps>(({
                 disabled={customerDisabled}
                 onChange={(e) => { set('customerName', e.target.value); setShowSuggest(true); }}
                 onFocus={() => setShowSuggest(true)}
-                onBlur={() => setTimeout(() => setShowSuggest(false), 150)}
+                onBlur={() => afterBlur(() => setShowSuggest(false))}
               />
               <DebtorSuggestList
                 anchorRef={custInputRef}

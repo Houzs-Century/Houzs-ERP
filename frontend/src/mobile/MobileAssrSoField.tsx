@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useBlurDismiss } from "../hooks/useBlurDismiss";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
@@ -29,6 +30,7 @@ export function useSoSearch(q: string): { results: SoHit[]; loading: boolean; er
 }
 
 export function SoSearchField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const afterBlur = useBlurDismiss();
   const [focused, setFocused] = useState(false);
   const { results, loading } = useSoSearch(focused ? value : "");
   const open = focused && value.trim().length >= 2 && (loading || results.length > 0);
@@ -38,7 +40,7 @@ export function SoSearchField({ value, onChange }: { value: string; onChange: (v
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onFocus={() => setFocused(true)}
-        onBlur={() => setTimeout(() => setFocused(false), 150)}
+        onBlur={() => afterBlur(() => setFocused(false))}
         placeholder="SO #, reference, or customer name…"
         className="fld-i money"
         style={{ width: "100%", boxSizing: "border-box" }}
