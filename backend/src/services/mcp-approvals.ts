@@ -205,9 +205,19 @@ export function approvalPairs(payload: Obj): ApprovalPair[] {
   return Object.keys(body).flatMap((field) =>
     fp
       ? fieldPairs(route, field, typeof fp[field] === "string" ? parsed(fp[field] as string) : undefined, body[field])
-      : [{ field, before: route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)", after: show(body[field]) }],
+      : [{ field, before: relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)"), after: show(body[field]) }],
   );
 }
+
+/**
+ * What a step that hangs on a record an earlier step opens has in place of a before value. It is NOT "(new
+ * record)": that record is opened by the earlier step, not by this one, and saying so put "a new record is
+ * created" next to "it hangs on the record step 1 opens" on the same card (owner 2026-12-24).
+ */
+const relayBefore = (payload: Obj): string | null => {
+  const n = relayStepOf(payload);
+  return n ? `(not read yet: step ${n} opens it)` : null;
+};
 
 /** One bulk change's rows, or one job's steps, as before -> after pairs, the field named by its row and record. */
 export function bulkPairs(payload: Obj): ApprovalPair[] {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Env } from "../types";
 import type { BulkRowResult } from "./mcp-bulk-store";
-import { retryChange, whyNoRetry, type RetryView } from "./mcp-retry";
+import { renumberRelays, retryChange, whyNoRetry, type RetryView } from "./mcp-retry";
 import type { RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 
 const NOW = Date.parse("2026-12-22T10:00:00Z");
@@ -171,7 +171,8 @@ describe("sending a job again when one step hangs on another", () => {
   const sent = (h: ReturnType<typeof harness>): string[] => (JSON.parse(String(h.inserted[0][4])) as { rows: { path: string }[] }).rows.map((r) => r.path);
   const opens = async (d: RouteWriteDeps, req: RouteWriteRequest) => {
     const create = !/\/\d|\{step/.test(req.path.replace("/api/assr", ""));
-    await d.createPending({ method: req.method, path: req.path, body: req.body, beforePath: create ? null : req.path, fingerprint: null, tier: "normal", module: "service-cases", summary: "Step", ...(req.relay ? { relay: { step: req.relay.step } } : {}) }, "sum", 1);
+    const parent = req.path.split("/").slice(0, 4).join("/");
+    await d.createPending({ method: req.method, path: req.path, body: req.body, beforePath: create ? null : parent, fingerprint: null, tier: "normal", module: "service-cases", summary: "Step", ...(req.relay ? { relay: { step: req.relay.step } } : {}) }, "sum", 1);
     return { text: "{}", isError: false, status: 200, note: "", target: "t" };
   };
 
@@ -192,7 +193,54 @@ describe("sending a job again when one step hangs on another", () => {
     const out = await retryChange(h.db, h.deps, "mcpx_1", opens);
     expect(out.ok, out.text).toBe(true);
     expect(sent(h).some((p) => p.includes("{step"))).toBe(false);
-    expect(out.text).toMatch(/Step 2 left out: it hangs on a step that did not open its record/);
+    expect(out.text).toMatch(/Step 2 left out: it hangs on a step that is not in this card/);
+  });
+
+  /* The card is shorter than what was asked for whenever a step is refused, already holds its values, or had a
+     list move under it. A reference is a POSITION, so left alone it pointed at itself: the person got a card
+     whose last step could never run, after its first had really opened a service case (owner 2026-12-24). */
+  it("renumbers against the card it actually builds, not against what was asked for", async () => {
+    const three = {
+      ...relayJob,
+      rows: [
+        { method: "PATCH", path: "/api/gone/1", body: { note: "n" }, fingerprint: { note: '"o"' }, module: "sales-orders", tier: "normal" },
+        ...relayJob.rows.map((r) => ({ ...r, ...(r.relay ? { path: "/api/assr/{step2}/transition", beforePath: "/api/assr/{step2}", relay: { step: 2 } } : {}) })),
+      ],
+    };
+    const refusing = async (d: RouteWriteDeps, req: RouteWriteRequest) => (req.path === "/api/gone/1" ? { text: "Not proposed: the record could not be read as you (HTTP 404)", isError: true, status: 404, note: "before-read 404", target: "t" } : opens(d, req));
+    const h = harness(storedRow({ payload_json: JSON.stringify(three), outcome: "failed" }), []);
+    const out = await retryChange(h.db, h.deps, "mcpx_1", refusing);
+    expect(out.ok, out.text).toBe(true);
+    const made = JSON.parse(String(h.inserted[0][4])) as { rows: { path: string; beforePath: string; relay?: { step: number } }[] };
+    expect(made.rows.map((r) => r.path)).toEqual(["/api/assr", "/api/assr/{step1}/transition"]);
+    expect(made.rows[1].beforePath).toBe("/api/assr/{step1}");
+    expect(made.rows[1].relay).toEqual({ step: 1 });
+  });
+
+  it("refuses a step whose own step is not in the rebuild at all", async () => {
+    const two = { ...relayJob, rows: [{ method: "PATCH", path: "/api/gone/1", body: { note: "n" }, fingerprint: { note: '"o"' }, module: "sales-orders", tier: "normal" }, { ...relayJob.rows[1], path: "/api/assr/{step1}/transition", beforePath: "/api/assr/{step1}", relay: { step: 1 } }] };
+    const refusing = async (d: RouteWriteDeps, req: RouteWriteRequest) => (req.path === "/api/gone/1" ? { text: "Not proposed: the record could not be read as you (HTTP 404)", isError: true, status: 404, note: "before-read 404", target: "t" } : opens(d, req));
+    const h = harness(storedRow({ payload_json: JSON.stringify(two), outcome: "failed" }), []);
+    const out = await retryChange(h.db, h.deps, "mcpx_1", refusing);
+    expect(out.ok).toBe(false);
+    expect(out.text).toMatch(/step 1 does not open a new record/);
+    expect(h.inserted).toEqual([]);
+  });
+
+  /* The renumber has to be total: a reference with no step to point at would become {step0} and reach a write.
+     Retry's own lenient pass refuses such a pair before this (the test above), so the contract is held here
+     directly rather than left to defend an input nothing can currently produce (owner 2026-12-24). */
+  it("renumberRelays leaves no reference pointing nowhere", () => {
+    const step = (at: number, hangs = 0) => ({ at, summary: "s", payload: { method: "POST", path: hangs ? `/api/assr/{step${hangs}}/transition` : "/api/assr", beforePath: hangs ? `/api/assr/{step${hangs}}` : "", ...(hangs ? { relay: { step: hangs } } : {}), summary: `POST /api/assr/{step${hangs}}` } });
+    const dropped: number[] = [];
+    const out = renumberRelays([step(1, 1), step(2, 1)], [5, 6, 7], dropped);
+    expect(dropped).toEqual([6, 7]);
+    expect(out).toEqual([]);
+    const kept: number[] = [];
+    const ok = renumberRelays([step(0), step(2, 1)], [5, 6, 7], kept);
+    expect(kept).toEqual([]);
+    expect(ok.map((r) => r.payload.path)).toEqual(["/api/assr", "/api/assr/{step1}/transition"]);
+    expect(ok[1].payload.relay).toEqual({ step: 1 });
   });
 
   it("renumbers the reference to the step's new place when both go again", async () => {

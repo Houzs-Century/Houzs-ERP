@@ -49,8 +49,11 @@ export function createdId(param: string, created: unknown): { id: string } | { w
   const here = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? (body.data as Obj) : body;
   for (const k of keysFor(param)) {
     const v = here[k] ?? body[k];
-    if (typeof v === "number" && Number.isFinite(v)) return { id: String(v) };
-    if (typeof v === "string" && v.trim()) return { id: v.trim() };
+    const id = typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" ? v.trim() : "";
+    /* The stand-in is the one value that must never be taken for a real id: a card promises it never reaches the
+       ERP, and an answer of 0 would make that promise false (owner 2026-12-24). */
+    if (id && id !== RELAY_STANDIN) return { id };
+    if (id === RELAY_STANDIN) return { why: `the ERP answered ${param} ${RELAY_STANDIN}, which is the stand-in the AI uses and never a record` };
   }
   return { why: `the ERP did not say which record it opened (no ${param} in its answer)` };
 }
@@ -60,7 +63,10 @@ export function createdId(param: string, created: unknown): { id: string } | { w
  * hit the very route this step was checked and priced against at propose time, never another one.
  */
 export function relayFillRefusal(payload: Obj, step: number, id: string): string | null {
-  if (/[.%#/\\?]/.test(id) || !id) return `the record it opened is called "${id}", which is not a plain id`;
+  /* A plain id, spelled out: letters, digits, dash and underscore only. The earlier list of forbidden characters
+     let a brace, a colon and a space through, so `{step1}` itself could be sent to the ERP as a path
+     (owner 2026-12-24: the card says a plain id, so the check must mean it). */
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return `the record it opened is called "${id}", which is not a plain id`;
   const filled = fillRelay(str(payload.path), step, id);
   const hit = matchRoute(str(payload.method), filled);
   if (!hit) return `${filled} is not the route this step was checked against`;
@@ -79,11 +85,17 @@ export const relayStepOf = (p: Obj): number => {
 export const relayLine = (step: number): string =>
   `It hangs on the record step ${step} opens, which does not exist yet, so there is no number to show you here. The ERP gives it one when you click Approve, and this step uses that one. No number on this card is guessed.`;
 
-/** The route flags that make a step impossible to show honestly without reading the record first. */
-export function relayRouteRefusal(route: CatalogRoute, beforePath: string | null): string | null {
+/**
+ * Why this step may not hang on a record an earlier step opens. `beforePath` is the read path as it will be
+ * STORED, with the step reference still in it, because the card promises the ERP reads THAT record at Approve:
+ * a read path that does not carry the reference reads a list or a parent instead, which does not check the new
+ * record is the person's to change, so the promise would be unearned and the step is refused (owner 2026-12-24).
+ */
+export function relayRouteRefusal(route: CatalogRoute, beforePath: string | null, step: number): string | null {
   if (route.method === "DELETE") return "taking something away is never part of a job card.";
   if (route.current) return "this route is one the AI reads by its fields, so it cannot hang on a record that does not exist yet.";
   if (route.replacesRows || route.review || route.keepMapKeys || route.keepAsBefore || route.listKeys) return "this route needs the record read before it to know what it keeps, and a record that does not exist yet cannot be read. Do this step as its own card once the first one has run.";
   if (!beforePath) return "the ERP has no page the AI can read for this record, so it could not check the record is yours to change even after the first step runs. Do it in the ERP.";
+  if (!beforePath.includes(relayToken(step))) return `the page the ERP would read here (${beforePath}) is not the record this step changes, so approving it would not check that record is yours. Do this step as its own card once the first one has run.`;
   return null;
 }

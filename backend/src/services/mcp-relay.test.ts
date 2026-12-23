@@ -5,7 +5,7 @@ import type { DocRead } from "./mcp-get-document";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { BulkRowResult, BulkRun } from "./mcp-bulk-store";
 import { confirmRouteAction, pathRefusal, proposeRouteChange, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
-import { bulkRowsOf, jobRelayLines, proposeJob, runBulkChange } from "./mcp-bulk";
+import { bulkRowsOf, jobRelayLines, proposeJob, relayKeyClash, runBulkChange } from "./mcp-bulk";
 import { approvalView, bulkPairs } from "./mcp-approvals";
 import { createdId, relayFillRefusal, relayOf, relayParam, relayRouteRefusal, relayStepOf } from "./mcp-relay";
 import { AWAITING_APPROVAL } from "./mcp-store";
@@ -13,8 +13,9 @@ import { fillRelay, matchRoute, RELAY_STANDIN, relayToken, WRITE_CATALOG } from 
 
 type Obj = Record<string, unknown>;
 
-const user = (): AuthUser =>
-  ({ id: 9, email: "staff@houzs.test", name: "Staff", status: "active", position_name: "Service", permissions: ["service_cases.write", "service_cases.create", "service_cases.manage"], permissions_set: new Set(["service_cases.write", "service_cases.create", "service_cases.manage"]), page_access: {}, scm_l2_configured: true }) as unknown as AuthUser;
+const PERMS = ["service_cases.write", "service_cases.create", "service_cases.manage", "sales_orders.write"];
+const user = (scm = false): AuthUser =>
+  ({ id: 9, email: "staff@houzs.test", name: "Staff", status: "active", position_name: "Service", permissions: PERMS, permissions_set: new Set(PERMS), page_access: scm ? { "sales-orders": "edit", sales: "edit", scm: "edit" } : {}, scm_l2_configured: true }) as unknown as AuthUser;
 
 const ALL_ON: ModuleSwitches = Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: true }]));
 
@@ -45,7 +46,7 @@ type Harness = {
 };
 
 /** The whole real pipeline on fake wires: the catalogue, the gates, the card and the run are the product's own (owner 2026-12-24: run the code, do not read it). */
-function harness(opts: { answers?: Record<string, Answer>; docs?: Record<string, unknown>; bulk?: ReturnType<typeof memoryRun> } = {}): Harness {
+function harness(opts: { answers?: Record<string, Answer>; docs?: Record<string, unknown>; bulk?: ReturnType<typeof memoryRun>; scm?: boolean } = {}): Harness {
   const rows = new Map<string, PendingAction>();
   const writes: Harness["writes"] = [];
   const reads: string[] = [];
@@ -54,7 +55,7 @@ function harness(opts: { answers?: Record<string, Answer>; docs?: Record<string,
   const bulk = opts.bulk ?? memoryRun();
   let n = 0;
   const deps: RouteWriteDeps = {
-    user: user(),
+    user: user(opts.scm === true),
     read: async (path: string): Promise<DocRead> => {
       reads.push(path);
       return Object.prototype.hasOwnProperty.call(docs, path) ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "Not found", note: "not found" };
@@ -228,9 +229,9 @@ describe("what a step reference may say", () => {
   it("refuses a step on a route that can only be shown honestly by reading the record first", () => {
     const flagged = WRITE_CATALOG.filter((r) => r.method === "POST" && /:/.test(r.path) && r.tier !== "never" && (r.review || r.replacesRows || r.listKeys || r.keepMapKeys || r.keepAsBefore));
     expect(flagged.length).toBeGreaterThan(0);
-    for (const r of flagged) expect(relayRouteRefusal(r, "/api/x/{step1}")).toMatch(/needs the record read before it/);
+    for (const r of flagged) expect(relayRouteRefusal(r, "/api/x/{step1}", 1)).toMatch(/needs the record read before it/);
     /* The one a job may hang on: an ordinary child write with a page behind it (owner 2026-12-24). */
-    expect(relayRouteRefusal(matchRoute("POST", "/api/assr/41/transition")!.route, "/api/assr/{step1}")).toBe(null);
+    expect(relayRouteRefusal(matchRoute("POST", "/api/assr/41/transition")!.route, "/api/assr/{step1}", 1)).toBe(null);
   });
 });
 
@@ -271,5 +272,79 @@ describe("the approval page for a job with a step that hangs on another", () => 
     const view = approvalView({ id: "mcpx_1", kind: "route", payload_json: JSON.stringify(payload), summary: "s", created_at: new Date(900_000).toISOString(), expires_at: new Date(2_000_000).toISOString(), outcome: AWAITING_APPROVAL }, 1_000_000, []);
     expect(view?.lines.join("\n")).toMatch(/Step 2: It hangs on the record step 1 opens/);
     expect(view?.lines.join("\n")).not.toMatch(/\{step1\}/);
+  });
+});
+
+/* Every one of these is a sentence the person reads, or a check the person is told has been made. A card that
+   says something the handler does not do is the defect class this connector has been bitten by seven times
+   (owner 2026-12-24), so each has its own test. */
+describe("what the card may and may not say about a step that hangs on another", () => {
+  it("never announces a new record for a step that hangs on one an earlier step opens", async () => {
+    const h = harness();
+    await propose(h);
+    const card = String(jobRow(h).payload.summary);
+    const step2 = card.slice(card.indexOf("Step 2:"));
+    expect(step2).toMatch(/hangs on the record step 1 opens/);
+    expect(step2).not.toMatch(/a new record is created in this company/);
+    /* Step 1 really does open one, and must keep saying so. */
+    expect(card.slice(card.indexOf("Step 1:"), card.indexOf("Step 2:"))).toMatch(/a new record is created in this company/);
+  });
+
+  it("shows no before value for such a step, and does not call the earlier step's record a new one", async () => {
+    const h = harness();
+    await propose(h);
+    const pairs = bulkPairs(jobRow(h).payload);
+    const mine = pairs.filter((p) => p.field.startsWith("Step 2"));
+    expect(mine.length).toBeGreaterThan(0);
+    for (const p of mine) expect(p.before).toBe("(not read yet: step 1 opens it)");
+    expect(pairs.filter((p) => p.field.startsWith("Step 1")).every((p) => p.before === "(new record)")).toBe(true);
+  });
+
+  it("writes the step's own first line in words, not with a brace in it", async () => {
+    const h = harness();
+    await propose(h);
+    const rows = bulkRowsOf(jobRow(h).payload);
+    expect(String(rows[1].rowSummary)).toBe("POST /api/assr/<the record step 1 opens>/transition");
+    expect(String(rows[1].rowSummary)).not.toMatch(/\{step/);
+  });
+
+  it("refuses a step whose Approve-time read would be a list, not the record it changes", async () => {
+    const h = harness();
+    const out = await propose(h, [{ method: "POST", path: "/api/announcements", body: {} }, { method: "POST", path: "/api/announcements/{step1}/ack", body: {} }]);
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/is not the record this step changes, so approving it would not check that record is yours/);
+    expect(h.writes).toEqual([]);
+  });
+
+  it("refuses the stand-in itself as a record number, so the card's promise about it stays true", () => {
+    expect(createdId("id", { id: 0 })).toEqual({ why: "the ERP answered id 0, which is the stand-in the AI uses and never a record" });
+    expect(createdId("id", { id: "0" })).toEqual({ why: "the ERP answered id 0, which is the stand-in the AI uses and never a record" });
+    expect(createdId("id", { id: 41 })).toEqual({ id: "41" });
+  });
+
+  it("means a plain id when it says a plain id", () => {
+    const step = { method: "POST", path: "/api/assr/{step1}/transition", routeKey: "POST /api/assr/:id/transition" };
+    for (const bad of ["{step1}", ":id", "4 1", "a.b", "a/b", "", "a?b", "a#b"]) expect(relayFillRefusal(step, 1, bad), bad).toMatch(/not a plain id/);
+    for (const ok of ["41", "HC-SO-2612-001", "a_b"]) expect(relayFillRefusal(step, 1, ok), ok).toBe(null);
+  });
+
+  it("refuses a path where the AI cannot tell which id the reference stands for", async () => {
+    const h = harness();
+    const out = await propose(h, [OPEN, { method: "POST", path: "/api/assr/{step1}/notes/0/correct", body: {} }]);
+    expect(out.isError).toBe(true);
+    expect(h.writes).toEqual([]);
+  });
+
+  it("refuses, at propose, two steps that hang on the same step but name its record differently", async () => {
+    const h = harness({ scm: true });
+    const out = await propose(h, [OPEN, MOVE, { method: "POST", path: "/api/scm/mfg-sales-orders/{step1}/items", body: { itemCode: "ZZTEST-1", qty: 1 } }]);
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/both hang on step 1 but name its record differently/);
+    expect(h.writes).toEqual([]);
+  });
+
+  it("refuses two steps that hang on the same step but name its record differently", () => {
+    expect(relayKeyClash([{ method: "POST", path: "/api/assr" }, { method: "POST", path: "/api/assr/{step1}/transition", relay: { step: 1 } }, { method: "POST", path: "/api/scm/mfg-sales-orders/{step1}/items", relay: { step: 1 } }])).toMatch(/both hang on step 1 but name its record differently \(id, docNo\)/);
+    expect(relayKeyClash([{ method: "POST", path: "/api/assr" }, { method: "POST", path: "/api/assr/{step1}/transition", relay: { step: 1 } }, { method: "POST", path: "/api/assr/{step1}/items", relay: { step: 1 } }])).toBe("");
   });
 });

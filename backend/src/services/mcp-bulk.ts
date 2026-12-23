@@ -264,6 +264,8 @@ export async function proposeJob(deps: RouteWriteDeps, args: Obj, company: strin
   if (list.length > JOB_MAX) return refuse(`At most ${JOB_MAX} steps in one job card (got ${list.length}): the person has to read every one before approving. Split the work.`, 400, "too many steps");
   const { rows, refused } = await prepareRows(deps, list as unknown[], company, proposeOne, false, "step");
   if (refused.length) return refused[0].out;
+  const clash = relayKeyClash(rows.map((r) => r.payload));
+  if (clash) return refuse(clash, 400, "relay key clash");
   const payload = jobPayload(rows, str(args.title), company);
   const confirmationId = await deps.createPending(payload, `${JOB_TOOL} ${rows.length} steps`, PENDING_TTL_MS);
   const tier = str(payload.tier);
@@ -333,6 +335,25 @@ export async function proposeBulkChange(deps: RouteWriteDeps, args: Obj, company
     note: "",
     target: `${BULK_TOOL} ${rows.length} rows`,
   };
+}
+
+/**
+ * Why two steps may not hang on the same step while naming its record differently. Only ONE id is kept per step
+ * that opens a record, so a second spelling would fill the other step with the wrong identifier and the route
+ * would still match, which `relayFillRefusal` cannot catch (owner 2026-12-24).
+ */
+export function relayKeyClash(rows: readonly Obj[]): string {
+  const want = new Map<number, Map<string, number>>();
+  rows.forEach((p, i) => {
+    const n = relayStepOf(p);
+    if (!n) return;
+    const key = relayParam(str(p.method), str(p.path), n) ?? "";
+    (want.get(n) ?? want.set(n, new Map()).get(n)!).set(key, i + 1);
+  });
+  for (const [n, keys] of want) {
+    if (keys.size > 1) return `Step${[...keys.values()].map((x) => ` ${x}`).join(" and")} both hang on step ${n} but name its record differently (${[...keys.keys()].join(", ")}). One card keeps one number per step: ask for them as two cards.`;
+  }
+  return "";
 }
 
 /**

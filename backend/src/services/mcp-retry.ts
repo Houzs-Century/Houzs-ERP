@@ -88,6 +88,38 @@ async function rebuiltOne(deps: RouteWriteDeps, old: Obj, note: string, proposeO
 
 const count = (n: number, part = "row"): string => `${n} ${part}${n === 1 ? "" : "s"}`;
 
+/** A step the rebuild is keeping, `at` its place in the list that was asked for. */
+export type Kept = { payload: Obj; summary: string; at: number };
+
+/**
+ * The kept steps with every step reference pointing at the step's place in THIS card, and the steps whose source
+ * did not survive taken out (their original numbers are added to `dropped`, for the person). Dropping can orphan
+ * another step, so it repeats until nothing more falls out.
+ */
+export function renumberRelays(keep: readonly Kept[], want: readonly number[], dropped: number[]): Kept[] {
+  let live = [...keep];
+  for (;;) {
+    const kept = new Set(live.map((r) => want[r.at]));
+    const orphan = live.filter((r) => {
+      const n = relayStepOf(r.payload);
+      return n > 0 && !kept.has(want[n - 1]);
+    });
+    if (!orphan.length) break;
+    for (const r of orphan) dropped.push(want[r.at]);
+    live = live.filter((r) => !orphan.includes(r));
+  }
+  const place = new Map(live.map((r, i) => [want[r.at], i + 1]));
+  return live.map((r) => {
+    const was = relayStepOf(r.payload);
+    if (!was) return r;
+    const now = place.get(want[was - 1]) ?? 0;
+    if (now === relayStepOf(r.payload) && s(r.payload.path).includes(relayToken(now))) return r;
+    const path = fillRelay(s(r.payload.path), was, relayToken(now));
+    const beforePath = fillRelay(s(r.payload.beforePath), was, relayToken(now));
+    return { ...r, payload: { ...r.payload, path, beforePath, relay: { step: now }, summary: s(r.payload.summary).split(relayToken(was)).join(relayToken(now)) }, summary: r.summary.split(relayToken(was)).join(relayToken(now)) };
+  });
+}
+
 async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkRowResult[], id: string, proposeOne: ProposeOne): Promise<Rebuilt> {
   const job = isJobPayload(old);
   const part = job ? "step" : "row";
@@ -138,14 +170,21 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
     held ? `${count(held, part)} already hold${held === 1 ? "s" : ""} the new values.` : "",
     moved ? `${count(moved, part)} left out: the lists in them changed in the ERP since.` : "",
     refused.length ? `${count(refused.length, part)} left out, for example: ${why}` : "",
-    dangling.length ? `Step${dangling.length === 1 ? "" : "s"} ${dangling.join(", ")} left out: ${dangling.length === 1 ? "it hangs" : "they hang"} on a step that did not open its record, so there is no record to hang ${dangling.length === 1 ? "it" : "them"} on. Ask the AI for that part again from the start.` : "",
     opensAgain.length ? `Step${opensAgain.length === 1 ? "" : "s"} ${opensAgain.join(", ")} left out: the first try may already have opened that record, and sending it again could open a second one. Look at it in the ERP, and ask the AI for it again only if it is not there.` : "",
   ].filter(Boolean).join(" ");
-  if (!keep.length) return held && !moved && !refused.length && !opensAgain.length && !dangling.length ? { nothing: `Checked again: ${note} Nothing is left to do.` } : refuse(`Cannot send it again. ${note}`);
+  /* The card is built from `keep`, which is shorter than what was asked for whenever a step was refused, already
+     held its values, or had a list move under it. A step reference is a POSITION in the card, so it has to be
+     renumbered against `keep` and not against what was asked: left alone it pointed at itself or past the end, and
+     the person was handed a card whose last step could never run, after a real record had already been opened by
+     its first (owner 2026-12-24). A step whose source did not survive is dropped, which can orphan another, so
+     this settles. */
+  const final = job ? renumberRelays(keep, want, dangling) : keep;
+  const whole = [note, dangling.length ? `Step${dangling.length === 1 ? "" : "s"} ${[...dangling].sort((a, b) => a - b).join(", ")} left out: ${dangling.length === 1 ? "it hangs" : "they hang"} on a step that is not in this card, so there is no record to hang ${dangling.length === 1 ? "it" : "them"} on. Ask the AI for that part again from the start.` : ""].filter(Boolean).join(" ");
+  if (!final.length) return held && !moved && !refused.length && !opensAgain.length && !dangling.length ? { nothing: `Checked again: ${whole} Nothing is left to do.` } : refuse(`Cannot send it again. ${whole}`);
   const name = s(old.title).replace(/ \(sent again\)$/, "") || "records";
   return job
-    ? { payload: jobPayload(keep, `${name} (sent again)`, s(old.company) || null), summary: `${JOB_TOOL} ${keep.length} steps, sent again`, note }
-    : { payload: bulkPayload(keep, `${name} (sent again)`, s(old.company) || null), summary: `propose_bulk_change ${keep.length} rows, sent again`, note };
+    ? { payload: jobPayload(final, `${name} (sent again)`, s(old.company) || null), summary: `${JOB_TOOL} ${final.length} steps, sent again`, note: whole }
+    : { payload: bulkPayload(final, `${name} (sent again)`, s(old.company) || null), summary: `propose_bulk_change ${final.length} rows, sent again`, note: whole };
 }
 
 /**

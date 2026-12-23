@@ -11,7 +11,7 @@ import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
 import { ambiguousTier, beforePathFor, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
-import { relayLine, relayRouteRefusal } from "./mcp-relay";
+import { relayLine, relayParam, relayRouteRefusal } from "./mcp-relay";
 import { removalCard } from "./mcp-route-removal";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
@@ -658,7 +658,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const single = !!route.current && beforePath !== null;
   let before: unknown = null;
   const removalReads = removing && route.removes !== undefined && !beforePath;
-  const badRelay = relay ? relayRouteRefusal(route, beforePath) : null;
+  const badRelay = relay ? (relayRouteRefusal(route, beforePath, relay) ?? (relayParam(method, asked, relay) ? null : "the AI cannot tell which of this path's ids the step reference stands for, so it could not read the number out of the ERP's answer. Do this step as its own card once the first one has run.")) : null;
   if (badRelay) return fail(`Not proposed: ${badRelay}`, 400, "relay refused", target);
   if (!relay && !removalReads && (hasParams || single || ((route.keepMapKeys || route.replacesRows) && beforePath))) {
     if (!beforePath) return fail(`This route has no page the AI can read first, so it cannot check the record is yours to change (${route.method} ${route.path}). Do it in the ERP.`, 409, "no before-reader", target);
@@ -687,8 +687,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const now = deps.now();
   const expiresAt = now + PENDING_TTL_MS;
   const lines = [
-    req.title ? show(req.title) : `${method} ${asked}`,
-    `Company: ${req.company ?? "your current company"}${known ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : relay ? "" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
+    req.title ? show(req.title) : relay ? `${method} ${asked.replace(relayToken(relay), `<the record step ${relay} opens>`)}` : `${method} ${asked}`,
+    `Company: ${req.company ?? "your current company"}${known || relay ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
     ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
