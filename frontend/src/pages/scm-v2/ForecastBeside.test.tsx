@@ -6,7 +6,8 @@
        far beside its forecast; the months ahead as they were; the Total adds up the months from this one on;
      • a month gone by is typed on its Forecast too (owner 2026-12-23: 「为什么9月到11月不能改吗」, then 「要」): a line, its %, a
        purchase line's supplier, a department's part; its totals and the difference follow; emptied, the forecast kept is
-       back; Save sends the months that changed, whole, and leaving with one not saved asks first;
+       back; Save sends the months that changed, whole, and leaving with one not saved asks first; on All departments it asks
+       before what a department typed goes;
      • what Actual holds on no line of the forecast has a row of its own, an estimate is shaded and says so, a figure gone by
        says where it comes from and opens what was booked;
      • a purchase line goes by supplier as billed, the rest of the line Other, beside the suppliers as forecast;
@@ -17,7 +18,7 @@
    The forecast's own arithmetic is ForecastActualDepartments.test.tsx; the columns and a month of Actual are
    forecastCompare.test.ts. */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -211,7 +212,7 @@ beforeEach(() => {
 
 const draw = (search = '') => render(
   <MemoryRouter initialEntries={[`/scm/forecast${search}`]}>
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><ForecastPnl /></QueryClientProvider>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><DialogProvider><ForecastPnl /></DialogProvider></QueryClientProvider>
   </MemoryRouter>,
 );
 const settled = async () => { await waitFor(() => expect(screen.queryByText('Reading Actual for the months beside the forecast…')).toBeNull()); };
@@ -389,6 +390,21 @@ describe('a month gone by typed on its Forecast', () => {
     expect([trio('net', '2026-10'), head('2026-10')]).toEqual([['25,000.00', '22,000.00', '3,000.00'], 'Forecastrebuilt']);
     await save(2);
     expect(stored.past).toEqual(NOTHING);
+  });
+
+  test("over a department's figure, All departments asks first: kept, it stays; replaced, the month is the company's", async () => {
+    stored = { ...STORED, past: { ...NOTHING, departments: { '2026-10': { '900-S001': { ga: { amtSen: 500_000 } } } } } };
+    await open();
+    const pick = async (name: string) => { await act(async () => press(name)); };
+    type('2026-10 900-S001 amount', '6,000');
+    expect(screen.getByText(/^900-S001 · SALARY, Oct 2026\s+G&A: 5,000\.00\s+6,000\.00 typed on All departments takes their place/)).toBeTruthy();
+    await pick('Keep theirs');
+    expect([trio('acc:900-S001', '2026-10'), screen.queryByText('Unsaved changes')]).toEqual([['10,000.00', '5,000.00', '5,000.00'], null]);
+    type('2026-10 900-S001 amount', '6,000');
+    await pick('Replace them');
+    expect(trio('acc:900-S001', '2026-10')).toEqual(['10,000.00', '6,000.00', '4,000.00']);
+    await save(1);
+    expect(sent[0]!.past).toEqual({ ...NOTHING, months: { '2026-10': { '900-S001': { amtSen: 600_000 } } } });
   });
 
   test('one no forecast was kept for: what is typed is its forecast, and the difference comes with it', async () => {

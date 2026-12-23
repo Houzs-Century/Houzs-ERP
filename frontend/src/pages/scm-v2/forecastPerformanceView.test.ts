@@ -2,12 +2,14 @@
    figures: the choices are All departments then each department with anything in any month,
    in the columns' order (the no-department column the server always sends left out when
    empty); one department's month is its own part, a month it has nothing in is all zero.
-   Typed over (owner 2026-12-15): what a box shows at rest, what leaving it saves, and which
-   departments the change is for. The pages are ForecastPnl.test.tsx and
+   Typed over (owner 2026-12-15): what a box shows at rest, what leaving it saves, which
+   departments the change is for, and which typed figures are departments' own rather than one
+   typed on All departments and shared out. The pages are ForecastPnl.test.tsx and
    ForecastPerformance.test.tsx; the arithmetic is backend/tests/forecastTyped.test.ts. */
 import { describe, expect, test } from 'vitest';
-import { NO_PURCHASES, type FairMonth, type ForecastAccount, type ForecastDepartments } from '../../vendor/shared/forecast-pnl';
-import { ALL_DEPARTMENTS, boxText, departmentChoices, departmentMonths, typedCell, typingOf, viewOf, type ShownFigure } from './forecastPerformanceView';
+import { withTyping } from '../../vendor/scm/lib/forecast-queries';
+import { NO_PURCHASES, typedOn, type FairMonth, type ForecastAccount, type ForecastCell, type ForecastDepartments, type TypedLine } from '../../vendor/shared/forecast-pnl';
+import { ALL_DEPARTMENTS, boxText, departmentChoices, departmentMonths, typedByDepartments, typedCell, typingOf, viewOf, type ShownFigure } from './forecastPerformanceView';
 
 const ACCOUNTS: ForecastAccount[] = [
   { code: '900-S001', name: 'SALARY', section: 'EXPENSES', type: 'x' },
@@ -124,5 +126,40 @@ describe('a box', () => {
     expect(change(ALL_DEPARTMENTS, { amtSen: 900 })).toEqual({ ga: null, operation: { amtSen: 900 } });
     expect(change(ALL_DEPARTMENTS, null)).toEqual({ ga: null, operation: null });
     expect(typingOf(DEPTS, {}, ALL_DEPARTMENTS, '2027-02', 'acc:900-S001', { amtSen: 1 })).toEqual({ month: '2027-02', line: 'acc:900-S001', cells: { ga: { amtSen: 1 } } });
+  });
+});
+
+describe('what departments typed themselves', () => {
+  const three: ForecastDepartments = { ...DEPTS, lines: { '900-S001': { exhibition: 100_000, operation: 100_000, ga: 100_000 } } };
+  const LINE = 'acc:900-S001';
+  const own = (cells: TypedLine, d: ForecastDepartments = three) => typedByDepartments(d, { '2027-01': { [LINE]: cells } }, '2027-01', LINE);
+  const onAll = (cell: ForecastCell, before: TypedLine = {}): TypedLine =>
+    typedOn(withTyping({ '2027-01': { [LINE]: before } }, typingOf(three, { '2027-01': { [LINE]: before } }, ALL_DEPARTMENTS, '2027-01', LINE, cell)), '2027-01', LINE);
+
+  test('nothing for a figure typed on All departments, an amount or a % that does not divide evenly', () => {
+    for (const cell of [{ amtSen: 100 }, { amtSen: 1_000_001 }, { amtSen: 0 }, { amtSen: -7 }, { bp: 1000 }, { bp: 1234 }, { bp: 12.5 }, { bp: 1 }]) {
+      const cells = onAll(cell, { none: { bp: 5 } });
+      expect([Object.keys(cells), own(cells)], JSON.stringify(cell)).toEqual([['exhibition', 'operation', 'ga'], {}]);
+    }
+    expect([own({}), typedByDepartments(three, {}, '2027-01', LINE)]).toEqual([{}, {}]);
+  });
+
+  test("the departments' cells once one of them is its own", () => {
+    const shared = onAll({ amtSen: 300_000 });
+    const cells = { ...shared, ga: { amtSen: 100_001 } };
+    expect(own(cells)).toEqual(cells);
+    expect(own({ operation: { amtSen: 5 } })).toEqual({ operation: { amtSen: 5 } });
+    expect(own({ ...shared, none: { amtSen: 0 } })).toEqual({ ...shared, none: { amtSen: 0 } });
+    const percents = onAll({ bp: 1000 });
+    expect(own({ ...percents, ga: { amtSen: 1 } })).toEqual({ ...percents, ga: { amtSen: 1 } });
+    expect(own({ ...percents, ga: { bp: 334 } })).toEqual({ ...percents, ga: { bp: 334 } });
+    const zeros = { exhibition: { amtSen: 0 }, operation: { amtSen: 0 } };
+    expect(own(zeros)).toEqual(zeros);
+  });
+
+  test("on a line of one department, All departments' figure and that department's are one", () => {
+    const fair = typedByDepartments(three, { '2027-01': { 'fair:sales': { exhibition: { amtSen: 9 } } } }, '2027-01', 'fair:sales');
+    expect([fair, own({ ga: { bp: 200 } }, { ...DEPTS, lines: {} })]).toEqual([{}, {}]);
+    expect(own({ operation: { bp: 200 } }, { ...DEPTS, lines: {} })).toEqual({ operation: { bp: 200 } });
   });
 });

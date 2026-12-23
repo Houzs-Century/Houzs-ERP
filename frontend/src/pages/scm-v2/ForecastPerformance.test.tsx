@@ -7,6 +7,8 @@
        All departments follows, coloured, naming whose it is;
      • it shows at once, before the save is back; a typed Sales moves what follows it;
      • emptied: back to the system's figure, on All departments for every department;
+     • on All departments it asks before what departments typed themselves goes (owner 2026-12-23, asked 「在 All 填的数会盖掉
+       部门自己填的数，要先跳提醒吗？」: 「加提醒」), and sends nothing until then; a figure typed there itself is not asked about;
      • what is no number is sent nowhere and stays in red until corrected or Esc; nothing changed, nothing sent;
      • a refused save puts the figure back and says which and why; two saves go one after the other;
      • a line with no figure is typed from Show empty lines; a month only typed in is shown;
@@ -18,6 +20,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { DialogProvider } from '../../hooks/useDialog';
 import { withTyping, type ForecastDepartmentsResponse, type ForecastFairsResponse, type ForecastResponse, type ForecastTyping } from '../../vendor/scm/lib/forecast-queries';
 import { typedOn, type ForecastAccount, type TypedGrid } from '../../vendor/shared/forecast-pnl';
 
@@ -98,7 +101,7 @@ beforeEach(() => {
 
 const page = (search = '') => render(
   <MemoryRouter initialEntries={[`/scm/forecast?fbasis=performance${search}`]}>
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ForecastPnl /></QueryClientProvider>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><DialogProvider><ForecastPnl /></DialogProvider></QueryClientProvider>
   </MemoryRouter>,
 );
 const draw = async (search = '') => { page(search); await screen.findByRole('table', { name: /^Forecast P&L, Performance/ }); };
@@ -113,6 +116,8 @@ const type = (label: string, value: string) => {
   fireEvent.keyDown(el, { key: 'Enter' });
 };
 const decOf = (id: string) => figures(id)[1];
+const asks = () => screen.queryByText(/^(Replace|Clear) the departments' own figures\?$/)?.nextElementSibling?.textContent ?? null;
+const reply = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); expect(asks()).toBeNull(); };
 const department = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name }));
 
 describe('typing over the Performance view', () => {
@@ -184,11 +189,46 @@ describe('typing over the Performance view', () => {
     await draw();
     expect(coloured(SALARY)).toEqual([true, true]);
     type(`${SALARY} percent`, '');
+    expect(asks()).toBe('900-S001 · SALARY, Dec 2026\n\nExhibition: 1.00\nG&A: 5.0%\n\nEmptying the box on All departments takes these off too.');
+    await reply('Clear them');
     expect(pair(SALARY)).toEqual(['20,000.00', '10.0%']);
     expect(coloured(SALARY)).toEqual([false, false]);
     expect(await screen.findByText("900-S001 · SALARY, Dec 2026: back to the system's figure")).toBeTruthy();
     expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-S001', cells: { exhibition: null, ga: null } }]);
     expect(stored).toEqual({ '2026-12': { 'acc:900-A001': { ga: { amtSen: 1 } } } });
+  });
+
+  test('typed on All departments over what a department typed: nothing is sent or shown until it is agreed to', async () => {
+    stored = { '2026-12': { 'acc:900-S001': { operation: { amtSen: 1_000_000 } } } };
+    await draw();
+    type(`${SALARY} amount`, '30000');
+    expect(asks()).toBe('900-S001 · SALARY, Dec 2026\n\nOperation: 10,000.00\n\n30,000.00 typed on All departments takes their place, shared out to the departments by their usual share.');
+    expect([pair(SALARY), leaveGuardActive()]).toEqual([['15,000.00', '7.5%'], true]);
+    await reply('Keep theirs');
+    expect([pair(SALARY), leaveGuardActive(), sent]).toEqual([['15,000.00', '7.5%'], false, []]);
+    type(`${SALARY} amount`, '30000');
+    await reply('Replace them');
+    expect(pair(SALARY)).toEqual(['30,000.00', '15.0%']);
+    await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-S001', cells: { operation: { amtSen: 2_250_000 }, ga: { amtSen: 750_000 } } }]));
+  });
+
+  test('a figure typed on All departments itself, typed over or emptied there, is not asked about; nor a line of one department', async () => {
+    stored = { '2026-12': { 'fair:sales': { exhibition: { amtSen: 10_000_000 } } } };
+    await draw();
+    type(`${SALARY} percent`, '15');
+    type(`${SALARY} amount`, '40000');
+    type(`${SALARY} amount`, '');
+    type('2026-12 Sales amount', '90000');
+    expect(asks()).toBeNull();
+    await waitFor(() => expect(sent.map((x) => [x.line, x.cells])).toEqual([
+      ['acc:900-S001', { operation: { bp: 1125 }, ga: { bp: 375 } }],
+      ['acc:900-S001', { operation: { amtSen: 3_000_000 }, ga: { amtSen: 1_000_000 } }],
+      ['acc:900-S001', { operation: null, ga: null }],
+      ['fair:sales', { exhibition: { amtSen: 9_000_000 } }],
+    ]));
+    department('G&A');
+    type(`${SALARY} amount`, '100');
+    expect(asks()).toBeNull();
   });
 
   test('no number: in red with what to enter, sent nowhere; corrected it is saved, Esc puts the figure back', async () => {
@@ -239,9 +279,12 @@ describe('typing over the Performance view', () => {
     stored = { '2026-12': { 'acc:900-S001': { ga: { amtSen: 1_000_000 } } } };
     await draw();
     expect(box(`${SALARY} amount`).value).toBe('25,000.00');
-    answer = async () => { throw new Error('900-S001 is not a line of the forecast.'); };
+    let refuse = () => {};
+    answer = () => new Promise((_, reject) => { refuse = () => reject(new Error('900-S001 is not a line of the forecast.')); });
     type(`${SALARY} amount`, '99');
+    await reply('Replace them');
     expect(box(`${SALARY} amount`).value).toBe('99.00');
+    refuse();
     await waitFor(() => expect(notify).toHaveBeenCalledWith({ title: '900-S001 · SALARY, Dec 2026 was not saved', body: '900-S001 is not a line of the forecast.', tone: 'error' }));
     expect(box(`${SALARY} amount`).value).toBe('25,000.00');
     expect(screen.queryByRole('status')).toBeNull();
