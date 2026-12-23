@@ -104,6 +104,7 @@ export async function removalCard(
     const keyParam = removalKeyParam(route.path);
     const keyField = route.removes.key ?? "id";
     const want = keyParam ? params[keyParam] ?? "" : "";
+    if (!want) return { ok: false, why: `the path carries no id for the row on ${where.path}, so the AI cannot show you which one would go` };
     const rows = rowsAt(got.value, route.removes.list);
     if (rows === null) return { ok: false, why: `the list that holds it could not be read on ${where.path}, so the AI cannot show you what would go` };
     const found = rows.map(obj).find((r) => String(r[keyField] ?? "") === want);

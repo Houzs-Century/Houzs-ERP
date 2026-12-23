@@ -240,7 +240,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     tier: "high",
     company: s(payload.company),
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
-    lines: payload.bulk === true ? [] : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
+    lines: payload.bulk === true ? [] : typeof payload.removalPin === "string" ? rest : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
     createdAt: isoOf(r.created_at),
     expiresAt: isoOf(r.expires_at),
     decidedAt: state === "waiting" || state === "expired" ? "" : usedAt,

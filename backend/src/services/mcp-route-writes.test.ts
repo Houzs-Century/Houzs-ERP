@@ -5,10 +5,12 @@ import type { DocRead } from "./mcp-get-document";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { admitMcpWrite, armAction, ROUTE_KIND } from "./mcp-inner";
 import { beforePathFor, DELETE_REASON, DELETE_WORDS, isDeleteAction, matchRoute, routeClosed, routeWritable, WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
-import { bodyRefusal, confirmRouteAction, filedForApproval, gatesPass, MAX_SHOWN_CHARS, needsErpApproval, paramRefusal, pathRefusal, proposeRouteChange, staleFields, staleFingerprint, switchRefusal, tooLargeToShow, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
+import { bodyRefusal, confirmRouteAction, filedForApproval, gatesPass, MAX_SHOWN_CHARS, needsErpApproval, paramRefusal, pathRefusal, proposeRouteChange, staleFields, staleFingerprint, switchRefusal, waivesRowChecks, tooLargeToShow, WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { routeToolVisible, ROUTE_TOOLS, runRouteTool } from "./mcp-route-tools";
 import { notDelegableReason } from "./mcp-delegation";
 import { prepareRows, type ProposeOne } from "./mcp-bulk";
+import { approvalView } from "./mcp-approvals";
+import { removalCard } from "./mcp-route-removal";
 import { READ_EXTRA_TOOLS } from "./mcp-read-extra";
 import { MCP_TOOLS } from "../routes/mcp";
 
@@ -456,5 +458,52 @@ describe("a password or PIN is typed by the person, never sent by the AI (owner 
     expect(notDelegableReason({ method: PIN_ROUTE.method, path: PIN_ROUTE.path, typed: { key: "pin" } })).toMatch(/typed by the person themselves/);
     expect(notDelegableReason({ method: "DELETE", path: "/api/assr/42/items/5", removalPin: "x" })).toMatch(/approved by the person themselves/);
     expect(notDelegableReason({ method: "POST", path: "/api/pos-admin/items/keep-categories", removesRows: true })).toMatch(/approved by the person themselves/);
+  });
+});
+
+describe("the five holes the pre-merge review of #6778 found", () => {
+  it("an opened removal whose row is read from a list page reaches its card instead of 'no page the AI can read first'", async () => {
+    const h = harness({
+      user: user(["*"]),
+      docs: { "/api/hr/employees": { employees: [{ id: 7, name: "Ahmad", employee_no: "E0231", department: "Workshop" }] } },
+    });
+    const out = await proposeRouteChange(h.deps, { method: "DELETE", path: "/api/hr/employees/7", body: {}, company: "HOUZS", beforePath: null, title: null });
+    expect(out.isError).toBe(false);
+    const row = [...h.rows.values()][0];
+    expect(String(row.payload.summary)).toContain("- name: Ahmad");
+    expect(row.payload.removalPin).toBeTruthy();
+  });
+
+  it("the approval card keeps the lines that say WHAT is taken away", () => {
+    const summary = ["Take an employee record away", "This takes away an employee record:", "- name: Ahmad", "- employee_no: E0231", "It is deleted, and the AI cannot bring it back."].join("\n");
+    const view = approvalView(
+      { id: "1", kind: "route", outcome: "awaiting_approval", used_at: null, created_at: "2026-12-23T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", payload_json: JSON.stringify({ tier: "high", method: "DELETE", path: "/api/hr/employees/7", body: {}, removalPin: "x", summary }) } as never,
+      Date.parse("2026-12-23T01:00:00Z"),
+    );
+    expect(view?.lines).toContain("- name: Ahmad");
+    expect(view?.lines).toContain("- employee_no: E0231");
+  });
+
+  it("a batch refuses a removal that is not spelled DELETE", async () => {
+    const h = harness({ user: user(["*"]) });
+    const notReached: ProposeOne = async () => ({ isError: true, status: 400, text: "not reached", note: "not reached", target: "" });
+    const { refused } = await prepareRows(h.deps, [{ method: "POST", path: "/api/projects/5/archive", body: {} }], null, notReached, false);
+    expect(refused.map((r) => r.out.text).join(" ")).toMatch(/one at a time, not in a batch/);
+  });
+
+  it("removes_rows waives the row checks only where the route really replaces a list", () => {
+    const route = WRITE_CATALOG.find((r) => r.method === "POST" && r.path.endsWith("/amendments")) as CatalogRoute;
+    expect(route.replacesRows).toBe(true);
+    expect(waivesRowChecks(route, true)).toBe(true);
+    const plain: CatalogRoute = { ...route, replacesRows: undefined, listKeys: undefined, keepMapKeys: undefined };
+    expect(waivesRowChecks(plain, true)).toBe(false);
+    expect(bodyRefusal(plain, { changeType: "REMOVE" }, waivesRowChecks(plain, true))).toContain("removes_rows");
+  });
+
+  it("a removes.page route with no row id in its path will not guess a row", async () => {
+    const route = WRITE_CATALOG.find((r) => r.removes?.page !== undefined && !r.path.includes(":"));
+    if (!route) return;
+    const card = await removalCard(async () => ({ ok: true, status: 200, value: { accounts: [{ code: "", name: "Blank" }] } }), route, {}, "HOUZS", "", "");
+    expect(card.ok).toBe(false);
   });
 });

@@ -375,6 +375,11 @@ export function paramRefusal(params: Record<string, string>): string | null {
 }
 
 /** Why this body cannot go to this route, or null: only the keys the route reads; never a company, credential, access grant, recipient or delete flag, at any depth. */
+/** Whether a proposal's removes_rows may stand down the row-drop checks: only where the route really replaces a list. */
+export function waivesRowChecks(route: CatalogRoute, removesRows: boolean): boolean {
+  return removesRows && (route.listKeys !== undefined || route.keepMapKeys !== undefined || route.replacesRows === true);
+}
+
 export function bodyRefusal(route: CatalogRoute, body: unknown, allowRemovals = false): string | null {
   if (body !== undefined && body !== null && (typeof body !== "object" || Array.isArray(body))) return "body must be a JSON object of field: value.";
   const keys = Object.keys(obj(body));
@@ -623,7 +628,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (routeClosed(route) && route.tier !== "never") return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
   const removing = isDeleteAction(method, path);
-  const takesRows = removing || req.removesRows === true;
+  const takesRows = removing || waivesRowChecks(route, req.removesRows === true);
   const bad = bodyRefusal(route, req.body, takesRows);
   if (bad) return fail(bad, 400, "body refused", target);
   const raised = (req.minTier as unknown) === "high" || takesRows;
@@ -642,7 +647,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const hasParams = Object.keys(params).length > 0;
   const single = !!route.current && beforePath !== null;
   let before: unknown = null;
-  if (hasParams || single || ((route.keepMapKeys || route.replacesRows) && beforePath)) {
+  const removalReads = removing && route.removes !== undefined && !beforePath;
+  if (!removalReads && (hasParams || single || ((route.keepMapKeys || route.replacesRows) && beforePath))) {
     if (!beforePath) return fail(`This route has no page the AI can read first, so it cannot check the record is yours to change (${route.method} ${route.path}). Do it in the ERP.`, 409, "no before-reader", target);
     const r = await readRecord(deps.read, route, beforePath, body, req.company);
     if (!r.ok) {
@@ -775,7 +781,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   if (setting) return refuse(`Not done: ${setting}`, 403, "setting not allowlisted");
   if (typeof p.undoOf === "string" && p.undoOf && !approvedInErp) return refuse("Not done: an undo runs only from your Approve click on the approval list in the ERP.", 403, "undo outside the ERP approval");
   const removing = isDeleteAction(method, path);
-  const takesRows = removing || p.removesRows === true;
+  const takesRows = removing || waivesRowChecks(route, p.removesRows === true);
   const badBody = bodyRefusal(route, p.body, takesRows);
   if (badBody) return refuse(badBody, 400, "body refused");
   const call = switchTierOf(route, p);
