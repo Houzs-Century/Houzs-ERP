@@ -12,7 +12,7 @@ export type CrewHistoryEntry = {
 };
 
 export type BoardRowRef =
-  | { type: 'so'; docNo: string }
+  | { type: 'so'; docNo: string; doId: string | null }
   | { type: 'assr'; caseId: number; jobKind: 'customer_pickup' | 'inspection' | 'delivery'; seq: number }
   | { type: 'dp'; dpId: string };
 
@@ -20,7 +20,7 @@ export type BoardRowRef =
 export function parseBoardRowRef(q: Record<string, string | undefined>): BoardRowRef | null {
   const id = (q.id ?? '').trim();
   if (!id) return null;
-  if (q.type === 'so') return { type: 'so', docNo: id };
+  if (q.type === 'so') return { type: 'so', docNo: id, doId: /^[0-9a-f-]{36}$/i.test(q.doId ?? '') ? q.doId! : null };
   if (q.type === 'dp') return /^[0-9a-f-]{36}$/i.test(id) ? { type: 'dp', dpId: id } : null;
   if (q.type === 'assr') {
     const caseId = Number(id);

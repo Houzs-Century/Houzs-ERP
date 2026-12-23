@@ -29,7 +29,7 @@ import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
 import type { Row } from '../src/scm/lib/fake-postgrest';
-import { countPoolerBytes } from '../src/db/pooler-egress';
+import { countPoolerBytes } from '@houzs-it/egress-tracking';
 import { d1Compat } from '../src/db/d1-compat';
 import { WORLD_DB_DDL, WORLD_DB_TABLES, deliveryBoardWorld, insertWorld } from './lib/delivery-board-world';
 
@@ -69,7 +69,7 @@ const DDL = `
     amend_reason text, amend_reason_from_customer text, processing_date date, so_date date, address1 text, address2 text,
     postcode text, building_type text, local_total_sen integer, balance_sen integer, possession_date date, house_type text,
     replacement_disposal text, referral text, ref text, customer_so_no text, delivery_message_status text,
-    disposal_request text, dp_remark text, linked_ac_docno text
+    disposal_request text, dp_remark text, note text, linked_ac_docno text
   );
   CREATE TABLE scm.mfg_sales_order_items (
     id text PRIMARY KEY, doc_no text NOT NULL, company_id bigint, item_group text, item_code text, stock_status text,
@@ -78,7 +78,7 @@ const DDL = `
   CREATE TABLE scm.mfg_products (code text, category text, branding text, company_id bigint);
   CREATE TABLE scm.delivery_orders (
     id text PRIMARY KEY, do_number text, so_doc_no text, company_id bigint, status text NOT NULL, driver_id text, driver_name text,
-    vehicle text, delivery_state text, customer_delivery_date date, do_date date, delivered_at timestamptz, pod_r2_key text,
+    vehicle text, delivery_state text, customer_delivery_date date, amended_delivery_date date, do_date date, delivered_at timestamptz, pod_r2_key text,
     pod_lat double precision, time_range text, time_confirmed boolean, arrival_at timestamptz, departure_at timestamptz,
     shipout_date date, customer_delivered_date date, eta_arriving_port date, delivery_substatus text,
     arrives_em_warehouse_date date, em_delivery_status text, consignment_no text, vessel_voyage text, etd_port_klang date,
@@ -143,6 +143,7 @@ function richTables(): Record<string, Row[]> {
   t.mfg_sales_orders = t.mfg_sales_orders!.map((s) => ({
     ...s,
     ...(s.status === 'CONFIRMED' && ready(String(s.doc_no)) ? { delivery_state: 'PENDING_SCHEDULE' } : {}),
+    ...(s.doc_no === 'SO-OPEN-1' ? { note: 'Call the guard house first' } : {}),
     ...(s.doc_no === 'SO-OPEN-2' ? { linked_ac_docno: ' AC-7 ', customer_state: 'Pulau Pinang' } : {}),
   }));
   t.sales_orders = [{ doc_no: 'AC-7', company_id: 1, expiry_date: '2026-12-31' }];
@@ -153,6 +154,7 @@ function richTables(): Record<string, Row[]> {
   // SO-OPEN-1: one bedframe delivered on a DO, one of those returned; a DRAFT DO that must not count.
   t.delivery_orders = [...t.delivery_orders!,
     { id: 'd-open1', do_number: 'DO-d-open1', so_doc_no: 'SO-OPEN-1', status: 'DELIVERED', driver_id: null, delivered_at: '2026-11-09T05:00:00+00:00', company_id: 1, created_at: '2026-02-01T00:00:00.000Z', pod_lat: 3.1415, time_confirmed: true },
+    { id: 'd-open1-second', do_number: 'DO-d-open1-2', so_doc_no: 'SO-OPEN-1', status: 'CONFIRMED', driver_id: null, delivered_at: null, amended_delivery_date: '2026-11-20', company_id: 1, created_at: '2026-02-05T00:00:00.000Z' },
     { id: 'd-open1-draft', do_number: 'DO-draft', so_doc_no: 'SO-OPEN-1', status: 'DRAFT', driver_id: null, delivered_at: null, company_id: 1, created_at: '2026-03-01T00:00:00.000Z' },
   ];
   t.delivery_order_items = [
@@ -173,6 +175,9 @@ function richTables(): Record<string, Row[]> {
   ];
   return t;
 }
+
+/* The band hashes predate so_note (null on every row of that world). */
+const withoutSoNote = (b: Body) => ({ ...b, orders: b.orders.map((o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'so_note'))) });
 
 const warnings: string[] = [];
 async function board(qs: string, source: string | null, caller: Caller = 'office', tables: Record<string, Row[]> = fixtureTables()): Promise<Body> {
@@ -218,7 +223,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
         pages = r.band?.page_count ?? 0;
       }
     }
-    const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${o.so_doc_no}`, instants(o)]));
+    const byKey = (rows: Order[]) => Object.fromEntries(rows.map((o) => [`${o.row_type}:${o.row_key ?? o.so_doc_no}`, instants(o)]));
     expect(byKey(union)).toEqual(byKey(old.office_all!.orders));
     // The SQL statements ran: no request fell back to PostgREST.
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
@@ -237,7 +242,9 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
     // The rich data really reached the rows (a parity of empties would prove nothing).
     const open1 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-1')!;
-    expect(open1).toMatchObject({ delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
+    expect(open1).toMatchObject({ so_note: 'Call the guard house first', delivered_qty: 2, remaining_qty: 2, po_locked: true, po_nos: ['PO-9', 'PO-10'], warehouse_code: 'KL1', branding: expect.any(String) });
+    const open1Rows = (await board('', 'sql', 'office', tables)).orders.filter((o) => o.so_doc_no === 'SO-OPEN-1');
+    expect(open1Rows.map((o) => [o.row_key, o.amended_delivery_date])).toEqual([['SO-OPEN-1', open1.amended_delivery_date], ['SO-OPEN-1#d-open1-second', '2026-11-20'], ['SO-OPEN-1#d-open1-draft', open1.amended_delivery_date], ['SO-OPEN-1#BALANCE', null]]);
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
   });
@@ -285,21 +292,21 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     await runBoard(deliveryPlanningBoardHandler, 'office', '', 'shadow', richTables(), ctx);
     await Promise.all(pending);
     const [run] = await client<Array<{ differing: number; diffs: Array<{ doc_no: string; fields: string[] }> }>>`SELECT differing, diffs FROM scm.delivery_board_shadow_runs ORDER BY id DESC LIMIT 1`;
-    expect(run).toMatchObject({ differing: 1, diffs: [{ doc_no: 'SO-OPEN-1', fields: ['phone'] }] });
+    expect(run).toMatchObject({ differing: 4, diffs: ['SO-OPEN-1', 'SO-OPEN-1#d-open1-second', 'SO-OPEN-1#d-open1-draft', 'SO-OPEN-1#BALANCE'].map((doc_no) => ({ doc_no, fields: ['phone'] })) });
     expect(JSON.stringify(run!.diffs)).not.toContain('0199999999');
   });
   /* The five band reads the desktop board fires on every reload, on a production-size
-     world, with every Postgres result counted (db/pooler-egress.ts). The ceiling is the
+     world, with every Postgres result counted (@houzs-it/egress-tracking). The ceiling is the
      whole point: BAND_BYTES is what the five reads together are allowed to pull. BAND_BODY
      is the sha256 of each band's answer as it stood before the cut, so a byte saved that
      changes one field of the board fails here instead of reaching the board. */
   const BAND_BYTES = 5_700_000;
   const BAND_BODY: Record<number, string> = {
-    1: 'adf04387a8c20efeddcc882f1e063ed02ee5de3929da98e3cae73897e2d61a57', // HC-0295: Pending Schedule stamp only on a contacted SO
-    2: '37645cc27bc939d83319ec497987d9e457d053fb5f5f94ebb3d78b50786624b2', // HC-0295: Pending Schedule stamp only on a contacted SO
-    3: '6dad6707c1ed67bdb27b3ea406f2b4b286de8504f109ac20fd8f59abbe4b1568', // HC-0295: Pending Schedule stamp only on a contacted SO
-    4: '2c1aae78e91e588e2d27d1ec49f46fec1a8d3313c81bd417d82992c73ccd1d5b', // HC-0295: Pending Schedule stamp only on a contacted SO
-    5: 'fda0d53c08cbd2f5856dd3164060977e9c73f464325463d81cd2543eb25dbdc5', // HC-0295: Pending Schedule stamp only on a contacted SO
+    1: '6546ad1b8a44a58193f85242630653c5b3c670a9d7678f719a16045d80bff6e6', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    2: 'ddc2de9a0e799ea8544f34aca17c57c32c273464fe4b3f35f968aa9f9ac08b7a', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    3: '5060f0b8720bc929874794f658aa377d4ad49dbac58f9d9a98a4d67c3eec52cd', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    4: '818f989ebd023406c1fd29472db50229d066ba313c2e4976980b176322bae8d8', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    5: '6f9bd8e4cd60b05c9dac0ab90d18adfdc99d50caf69dc2c140534fc4512d3932', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
   };
 
   test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
@@ -330,7 +337,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     const perTable = [...byTable.entries()].sort((a, b) => b[1] - a[1]).map(([t, b]) => `${t} ${Math.round(b / 1000)} kB`);
     expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
     const got = Object.fromEntries(Object.entries(bodies).map(([band, body]) =>
-      [band, createHash('sha256').update(JSON.stringify(instants(body))).digest('hex')]));
+      [band, createHash('sha256').update(JSON.stringify(instants(withoutSoNote(body)))).digest('hex')]));
     const fairRefs = Object.values(bodies).flatMap((body) => body.orders.filter((o) => o.row_type === 'project').map((o) => String(o.ref)));
     expect(fairRefs.length).toBeGreaterThan(0);
     expect(fairRefs.filter((ref) => ref.endsWith('0'))).toEqual([]);
@@ -358,7 +365,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(r.status).toBe(200);
     expect(warnings).toEqual([]);
     const byRegion = (r.body as Body).counts_by_region!;
-    expect(byRegion.ALL).toEqual({ ALL: 3761, PENDING_DELIVERY: 379, PENDING_SCHEDULE: 815, OVERDUE: 178, DELIVERED: 2389 }); // #6649: a Service Case leg is never Overdue; #6655: confirmed fairs only, from the week before
+    expect(byRegion.ALL).toEqual({ ALL: 4062, PENDING_DELIVERY: 360, PENDING_SCHEDULE: 1069, OVERDUE: 161, DELIVERED: 2472 }); // #6649: a Service Case leg is never Overdue; #6655: confirmed fairs only, from the week before; 301 more rows from one row per delivery order, 133 undated Balance rows in Pending Schedule (owner 2026-12-22)
     for (const region of Object.keys(byRegion)) {
       const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
       expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);

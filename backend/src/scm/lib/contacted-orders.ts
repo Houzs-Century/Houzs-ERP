@@ -69,5 +69,5 @@ export function contactedClaimKey(
   const d = queueDateOf(o);
   if (d === null || d <= jumpUntil) return base;
   const from = minusDays(d, DELIVERY_DATE_JUMP_DAYS);
-  return `${from <= jumpUntil ? 1 : 2}|${from}|0000-00-00`;
+  return `${from <= jumpUntil ? 1 : 2}|${from}|0|0000-00-00`;
 }

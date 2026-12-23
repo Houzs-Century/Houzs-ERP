@@ -17,6 +17,7 @@ import { activeCompanySql, requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { dateOrNull } from '../lib/date-coerce';
+import { wholeRead } from '../../acc/ledger-reads';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { booksLinesFor, readEventBooksMany } from '../lib/event-books';
 import { toEventRow } from '../lib/event-tags';
@@ -180,10 +181,10 @@ export const logisticsCostHandler = async (c: any): Promise<Response> => {
 
   let ownCost: OwnCostLeg[] = [];
   if (accounts.length > 0) {
-    const legs = await chunkIn<Row>(accounts, (b, lo, hi) => sb.from('v_gl_entries')
+    const legs = await wholeRead(chunkIn<Row>(accounts, (b, lo, hi) => sb.from('v_gl_entries')
       .select('line_id, account_code, account_name, entry_date, debit_sen, credit_sen, posted, reversed, reversed_by_je, opening')
       .eq('company_id', companyId).in('account_code', b).gte('entry_date', wholeFrom).lte('entry_date', wholeTo)
-      .order('line_id').range(lo, hi));
+      .order('line_id').range(lo, hi)));
     if (legs.error) return fail(c, 'ledger', legs.error.message);
     ownCost = legs.data.filter((l) => l.opening !== true && countsInTheBooks(l)).map((l) => ({
       month: monthOf(String(l.entry_date)), accountCode: String(l.account_code), accountName: l.account_name == null ? null : String(l.account_name),

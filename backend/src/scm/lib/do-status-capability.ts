@@ -4,7 +4,7 @@ import {
 } from "../../services/positionCapabilities";
 
 export const POD_STATES: ReadonlySet<string> = new Set(
-  // eslint-disable-next-line no-restricted-syntax -- POD subset, see above
+  // eslint-disable-next-line houzs/no-restricted-syntax -- POD subset, see above
   ["IN_TRANSIT", "SIGNED", "DELIVERED"],
 );
 

@@ -24,7 +24,7 @@ const SCHEMA = 'mcp_undo_pg';
 const migrationsDir = fileURLToPath(new URL('../src/db/migrations-pg/', import.meta.url));
 
 async function applyMigrations(sql: Sql): Promise<void> {
-  for (const suffix of ['_mcp_pending_actions.sql', '_mcp_ai_changes.sql']) {
+  for (const suffix of ['_mcp_pending_actions.sql', '_mcp_ai_changes.sql', '_mcp_bulk_row_results.sql']) {
     const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(suffix));
     if (files.length !== 1) throw new Error(`expected one *${suffix}, found ${files.join(', ')}`);
     const body = (await readFile(join(migrationsDir, files[0]!), 'utf8')).replace(/public\./g, `${SCHEMA}.`);

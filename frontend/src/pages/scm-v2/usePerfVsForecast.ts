@@ -12,7 +12,7 @@ import { getActiveCompanyId } from '../../lib/activeCompany';
 import { useDepartmentsAllFor } from '../../vendor/scm/lib/department-queries';
 import { useForecast, useForecastDepartments, useForecastFairsOver, useForecastTyped } from '../../vendor/scm/lib/forecast-queries';
 import type { MonthlyLine } from '../../vendor/scm/lib/report-monthly';
-import { standInCodes } from '../../vendor/shared/forecast-pnl';
+import { NO_PURCHASES, standInCodes } from '../../vendor/shared/forecast-pnl';
 import { forecastBlocks } from './forecastRows';
 import { forecastSideOf, monthsIn, perfVsForecastLines, type PerfForecastRead } from './perfVsForecastLines';
 
@@ -47,7 +47,7 @@ export function usePerfVsForecast(periods: ReadonlyArray<{ key: string | null; f
     return periods.map((p, i) => ({
       period: p.key,
       perf: all.data[i]!,
-      forecast: forecastSideOf(monthsIn(p.from, p.to), f.months, f.suppliers ?? {}, f.departments ?? {}, f.accounts, fair.months, replaced, d, typedOver),
+      forecast: forecastSideOf(monthsIn(p.from, p.to), f.months, f.suppliers ?? {}, f.departments ?? {}, f.accounts, f.purchases ?? NO_PURCHASES, fair.months, replaced, d, typedOver),
     }));
   }, [on, fc.data, fairs.data, depts.data, typed.data, all.complete, all.data, periods]);
   const lines = useMemo(() => {

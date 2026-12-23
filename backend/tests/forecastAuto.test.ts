@@ -3,7 +3,7 @@ import {
   NO_DRIVERS, addMonths, autoLines, autoRevenue, depositRateBp, effectiveForecast, effectiveMonth, isStockLine, lagShares, lineProfile,
   monthsFrom, salesHome, splitSales, undatedRateBp, type AutoInputs, type LineProfile,
 } from '../src/scm/shared/forecast-auto';
-import { monthFigures, type ForecastAccount } from '../src/scm/shared/forecast-pnl';
+import { NO_PURCHASES, monthFigures, type ForecastAccount } from '../src/scm/shared/forecast-pnl';
 
 const ACCS: ForecastAccount[] = [
   { code: '500-0001', name: 'SALES A', section: 'SALES', type: 'INCOME' },
@@ -136,7 +136,7 @@ describe('the lines of a worked-out month', () => {
     expect(typedSales['511-0000']).toBeUndefined();
     expect(typedSales['601-0001']).toEqual({ amtSen: 80_000 });
     expect(typedSales['900-C001']).toEqual({ bp: 500 });
-    expect(monthFigures(typedSales, {}, ACCS).totals.tradingIncomeSen).toBe(200_000);
+    expect(monthFigures(typedSales, {}, ACCS, NO_PURCHASES).totals.tradingIncomeSen).toBe(200_000);
   });
 });
 
@@ -155,7 +155,7 @@ describe('the forecast as it counts', () => {
     const off = effectiveForecast({}, { '2026-04': false }, {}, base, ACCS);
     expect(off.autoMonths).toEqual(['2026-05', '2026-06']);
     expect(off.grid['2026-04']).toBeUndefined();
-    expect(monthFigures(e.grid['2026-04']!, {}, ACCS).salesSen).toBe(59_300);
+    expect(monthFigures(e.grid['2026-04']!, {}, ACCS, NO_PURCHASES).salesSen).toBe(59_300);
     expect(e.timedSales).toEqual({ '2026-04': { depositSen: 50_000, balanceSen: 9_300 } });
   });
 

@@ -71,6 +71,7 @@ async function resetFixture(sql: Sql): Promise<void> {
     END $$;
   `);
   await sql.unsafe(await migration('20260915T1200_scm_so_header_cas_skip_frozen_lines.sql'));
+  await sql.unsafe(await migration('20261221T2200_scm_si_items_to_follow.sql'));
 }
 
 const L_DELIVERED = '00000000-0000-4000-8000-000000000001';
@@ -147,5 +148,13 @@ describePg('apply_so_header_cas leaves frozen lines alone (20260915T1200)', () =
     await cas(admin, { deliveryDate: '2026-10-01' });
     const after = await lines(admin);
     expect(after[L_OPEN].d).toBe('2026-09-20');
+  });
+
+  test('a gift the invoice lists as to follow is not delivered: its line moves with the order, and it freezes no other (owner 2026-12-21)', async () => {
+    await admin.unsafe(`INSERT INTO scm.sales_invoice_items (sales_invoice_id, so_item_id, to_follow) VALUES ('${SI_1}', '${L_OPEN}', true), ('${SI_1}', NULL, true)`);
+    await cas(admin, { deliveryDate: '2026-10-01', warehouse: WH_NEW });
+    const after = await lines(admin);
+    expect(after[L_OPEN]).toEqual({ d: '2026-10-01', wh: WH_NEW });
+    expect(after[L_INVOICED]).toEqual({ d: '2026-09-20', wh: null });
   });
 });

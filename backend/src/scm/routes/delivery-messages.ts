@@ -40,6 +40,7 @@ import {
 import { salesLocationRegion } from '../../lib/delivery-sheet-feed';
 import { markSentStatus } from '../lib/delivery-message-status';
 import { findDeliverySiblings, expandWithSiblings } from '../lib/co-delivery-siblings';
+import { pickedDoDates } from '../lib/do-own-date';
 import { parseAssrRowKey, sendAssrArrangement } from '../lib/assr-arrangement-message';
 import {
   isConnectConfigured,
@@ -80,6 +81,7 @@ const sendSchema = z.object({
   // send folds in same-date siblings as a backstop; a doc listed here is left
   // out, so the operator's opt-out wins over the backstop.
   excludeDocNos: z.array(z.string().min(1)).max(200).optional(),
+  doIds: z.array(z.string().uuid()).max(400).optional(),
   driverInfo: z.object({
     driverName: z.string().trim().min(1).max(80),
     driverContact: z.string().trim().min(1).max(40),
@@ -124,7 +126,10 @@ export async function sendDeliveryMessageForDocs(
     c,
   );
   if (readErr) return { sent: [], failed: [], skipped: [], notLogged: [], readError: { code: 'load_failed', reason: readErr.message } };
-  const rows = (rowsRaw ?? []) as Array<Record<string, unknown>>;
+  const rows = ((rowsRaw ?? []) as Array<Record<string, unknown>>).map((r) => {
+    const own = extras.doDates?.get(String(r.doc_no));
+    return own ? { ...r, amended_delivery_date: own } : r;
+  });
 
   const isEmKind = kind === 'eastmy_prep' || kind === 'eastmy_shipped' || kind === 'eastmy_arrived';
 
@@ -408,6 +413,7 @@ deliveryMessages.post('/sync', async (c) => {
 // it needs no Connect credentials — unlike /send it never posts to Connect.
 const cosiblingsSchema = z.object({
   docNos: z.array(z.string().min(1)).min(1).max(200),
+  doIds: z.array(z.string().uuid()).max(400).optional(),
 });
 deliveryMessages.post('/cosiblings', async (c) => {
   let body: unknown;
@@ -415,7 +421,9 @@ deliveryMessages.post('/cosiblings', async (c) => {
   const parsed = cosiblingsSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const docNos = [...new Set(parsed.data.docNos)];
-  const found = await findDeliverySiblings(c, docNos);
+  const picked = await pickedDoDates(c, c.get('supabase'), parsed.data.doIds ?? []).catch((e: Error) => e.message);
+  if (typeof picked === 'string') return c.json({ error: 'load_failed', reason: picked.slice(0, 200) }, 500);
+  const found = await findDeliverySiblings(c, docNos, picked.dates);
   if (found.readError) return c.json({ error: found.readError.code, reason: found.readError.reason }, 500);
   return c.json({ siblings: found.siblings });
 });
@@ -457,7 +465,12 @@ deliveryMessages.post('/send', async (c) => {
     }
   }
   let soDocNos = assrKeys.length > 0 ? docNos.filter((k) => !assrKeys.includes(k)) : docNos;
-  if (soDocNos.length === 0) return c.json({ ...assrResult, statusNotMoved: [] });
+  const picked = await pickedDoDates(c, c.get('supabase'), parsed.data.doIds ?? []).catch((e: Error) => e.message);
+  if (typeof picked === 'string') return c.json({ error: 'load_failed', reason: picked.slice(0, 200) }, 500);
+  extras.doDates = picked.dates;
+  const twoDates = soDocNos.filter((d) => picked.twoDates.has(d)).map((docNo) => ({ docNo, reason: 'two_dates' }));
+  soDocNos = soDocNos.filter((d) => !picked.twoDates.has(d));
+  if (soDocNos.length === 0) return c.json({ ...assrResult, skipped: [...assrResult.skipped, ...twoDates], statusNotMoved: [] });
 
   // Co-delivery safeguard (owner 2026-12-03): fold the customer's OTHER orders
   // on the same effective delivery date, not yet sent their own opener, into
@@ -468,7 +481,7 @@ deliveryMessages.post('/send', async (c) => {
   // left out, so their opt-out wins over the backstop.
   let autoIncluded: Array<{ docNo: string; phone: string }> = [];
   if (kind === 'delivery') {
-    const found = await findDeliverySiblings(c, soDocNos);
+    const found = await findDeliverySiblings(c, soDocNos, picked.dates);
     if (found.readError) return c.json({ error: found.readError.code, reason: found.readError.reason }, 500);
     const expanded = expandWithSiblings(soDocNos, found.siblings, parsed.data.excludeDocNos ?? []);
     soDocNos = expanded.docNos;
@@ -485,7 +498,7 @@ deliveryMessages.post('/send', async (c) => {
   return c.json({
     sent: [...assrResult.sent, ...result.sent],
     failed: [...assrResult.failed, ...result.failed],
-    skipped: [...assrResult.skipped, ...result.skipped],
+    skipped: [...assrResult.skipped, ...twoDates, ...result.skipped],
     statusNotMoved,
     ...(autoIncluded.length ? { autoIncluded } : {}),
     ...(result.notLogged.length ? { notLogged: result.notLogged } : {}),

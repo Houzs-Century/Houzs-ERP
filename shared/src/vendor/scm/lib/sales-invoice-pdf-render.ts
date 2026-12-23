@@ -74,6 +74,8 @@ export type SiItem = {
   line_total_sen: number;
   item_group?: string | null;
   variants?: Record<string, unknown> | null;
+  /** A free gift the invoice lists before it is delivered. */
+  to_follow?: boolean | null;
 };
 
 export async function drawSalesInvoiceInto(
@@ -137,7 +139,7 @@ export async function drawSalesInvoiceInto(
   const rows = items.map((it, idx) => [
     String(idx + 1),
     it.item_code,
-    stripBookText([it.description, docVariantLine(it, fabric.ext, fabric.desc)].filter(Boolean).join('\n')) || '—',
+    [stripBookText([it.description, docVariantLine(it, fabric.ext, fabric.desc)].filter(Boolean).join('\n')), it.to_follow ? 'To follow' : ''].filter(Boolean).join('\n') || '—',
     String(it.qty),
     fmtRm(it.unit_price_sen, header.currency),
     (it.discount_sen ?? 0) > 0 ? fmtRm(it.discount_sen ?? 0, header.currency) : '—',

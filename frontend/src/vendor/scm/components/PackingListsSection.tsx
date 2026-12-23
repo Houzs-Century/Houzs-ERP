@@ -26,7 +26,7 @@ import { Button } from '../../../components/Button';
 import { Badge } from '../../../components/Badge';
 import { DataTable, type Column } from '../../../components/DataTable';
 import { usePackingLists, usePackingRegions, usePackingScanStatus, type PackingListRow } from '../lib/packing-list-queries';
-import { rollupDeliveryStatus, rollupLabel, fmtM3 } from '../lib/packing-list-model';
+import { rollupDeliveryStatus, rollupLabel, fmtM3, type PackingView } from '../lib/packing-list-model';
 import { usePackingPrint } from './usePackingPrint';
 import { DateField } from './DateField';
 import { DoPackingRegionsTable } from './DoPackingRegionsTable';
@@ -48,10 +48,11 @@ export function PackingListsSection(props: {
   date: string;
   warehouseId: string | null;
   onDateChange: (iso: string | null) => void;
-  byRegion: boolean;
-  onByRegionChange: (byRegion: boolean) => void;
+  view: PackingView;
+  onViewChange: (view: PackingView) => void;
 }) {
-  const { date, warehouseId, byRegion } = props;
+  const { date, warehouseId, view } = props;
+  const byRegion = view !== 'lorry';
   const query = usePackingLists({ date, warehouseId, scope: 'tms' });
   const regionQuery = usePackingRegions({ date, unassignedOnly: false, enabled: byRegion, scope: 'tms' });
   const regions = regionQuery.data?.regions ?? [];
@@ -60,10 +61,12 @@ export function PackingListsSection(props: {
   const [qrOpen, setQrOpen] = useState<Set<string>>(new Set());
   const lists = query.data?.lists ?? [];
   const print = usePackingPrint(date, 'tms');
+  const printRegions = view === 'customer' ? print.customers : print.regions;
   const nr = regions.length;
-  const kinds: Array<{ region: boolean; label: string; badge: string | null }> = [
-    { region: false, label: 'By lorry', badge: query.data ? String(lists.length) : null },
-    { region: true, label: 'By region', badge: regionQuery.data ? `${regionDos} DO` : null },
+  const kinds: Array<{ view: PackingView; label: string; badge: string | null }> = [
+    { view: 'lorry', label: 'By lorry', badge: query.data ? String(lists.length) : null },
+    { view: 'region', label: 'By region', badge: regionQuery.data ? `${regionDos} DO` : null },
+    { view: 'customer', label: 'By customer', badge: regionQuery.data ? `${regionDos} DO` : null },
   ];
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -124,7 +127,9 @@ export function PackingListsSection(props: {
         <PackageCheck size={14} strokeWidth={1.75} />
         <span className="text-[13px] font-semibold text-ink">Packing lists</span>
         <span className="text-[11.5px] text-ink-muted">
-          {byRegion
+          {view === 'customer'
+            ? 'One per region per day with every customer, no lorry and no stop sequence. Part A picks by category; Part B lists each customer.'
+            : view === 'region'
             ? 'One per region per day, every delivery order whether or not it has a lorry. Picks by category.'
             : 'One per lorry per day. Part A picks by category; Part B loads the last customer first.'}
         </span>
@@ -134,7 +139,7 @@ export function PackingListsSection(props: {
             variant="primary"
             icon={<Printer size={13} />}
             disabled={print.busy || nr === 0}
-            onClick={() => print.regions(regions, 'print')}
+            onClick={() => printRegions(regions, 'print')}
           >
             {print.busy ? 'Preparing…' : `Print all ${nr} ${nr === 1 ? 'region' : 'regions'} for ${fmtDate(date)}`}
           </Button>
@@ -163,27 +168,28 @@ export function PackingListsSection(props: {
             <button
               key={k.label}
               type="button"
-              aria-pressed={byRegion === k.region}
-              onClick={() => props.onByRegionChange(k.region)}
-              className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-[12px] font-semibold ${byRegion === k.region ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink'}`}
+              aria-pressed={view === k.view}
+              onClick={() => props.onViewChange(k.view)}
+              className={`inline-flex items-center gap-1.5 rounded px-3 py-1 text-[12px] font-semibold ${view === k.view ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink'}`}
             >
               {k.label}
-              {k.badge && <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${byRegion === k.region ? 'bg-white/20' : 'bg-surface-2'}`}>{k.badge}</span>}
+              {k.badge && <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${view === k.view ? 'bg-white/20' : 'bg-surface-2'}`}>{k.badge}</span>}
             </button>
           ))}
         </div>
       </div>
       {print.error && <p role="alert" className="text-[12px] text-err">{print.error}</p>}
 
-      {byRegion ? (
+      {view !== 'lorry' ? (
         <DoPackingRegionsTable
           date={date}
+          kind={view}
           regions={regionQuery.data ? regions : null}
           loading={regionQuery.isLoading}
           error={regionQuery.error ? `Could not load the delivery orders by region for this day. ${regionQuery.error instanceof Error ? regionQuery.error.message : ''}` : null}
           scanSheets={scanSheets}
           busy={print.busy}
-          onPrint={print.regions}
+          onPrint={printRegions}
         />
       ) : (
       <DataTable<PackingListRow>

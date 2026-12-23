@@ -1,6 +1,7 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
 import { AI_CONNECTOR_VIA } from "./audit-session";
+import { readRecord } from "./mcp-current-value";
 import { matchRoute, routeClosed, type CatalogRoute } from "./mcp-route-catalog";
 import { AWAITING_APPROVAL, randomToken, type PendingAction } from "./mcp-store";
 import { fieldValue, proposeRouteChange, ROUTE_ACTION_KIND, sendsFor, show, switchRefusal, switchTierOf, type RouteWriteDeps } from "./mcp-route-writes";
@@ -216,7 +217,7 @@ export async function proposeUndo(db: Db, deps: RouteWriteDeps, id: string, now 
   const sw = await deps.switches();
   const off = switchRefusal(hit.route, sw.master, sw.modules, call);
   if (off) return { ok: false, status: 403, text: `Cannot undo: ${off}` };
-  const cur = await deps.read(plan.beforePath, plan.company);
+  const cur = await readRecord(deps.read, hit.route, plan.beforePath, body, plan.company);
   if (!cur.ok) return { ok: false, status: cur.status === 404 ? 404 : 409, text: `Cannot undo: the record could not be read as you (HTTP ${cur.status}).` };
   const moved = plan.fields.filter((f) => !sameValue(fieldValue(cur.value, f.key), f.after));
   if (moved.length) {

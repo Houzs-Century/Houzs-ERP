@@ -8,6 +8,8 @@
      • typed on a department, RM or %: that department's alone, counted in the company's figures; typed on All
        departments: the company's, in place of the departments' own; emptied, back to the system's; Save sends both;
      • suppliers, Auto, months and how the sales are worked out: shown on a department, changed on All departments only;
+     • a purchase line shared out to its suppliers by what was bought from each lately (owner 2026-12-21, 「要，自动填」): on
+       every department's page too, together the company's, a figure of theirs opening where it comes from;
      • months typed by hand with Auto off keep the totals they had;
      • what is no number stays in red, holds Save back and is never sent;
      • everything the Department P&L's Actual has, on both views (owner 2026-12-21: 「总之就是actual PNL 有的function
@@ -32,6 +34,12 @@ import type { AutoInputs } from '../../vendor/shared/forecast-auto';
 
 const fetched = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
+vi.mock('./useForecastCompare', () => ({
+  useForecastCompare: () => ({
+    on: false, setOn: () => {}, offered: false, shows: false, past: [], views: {}, says: () => null, revenue: new Map(), current: null,
+    others: () => ({}), teams: () => null, newOrders: () => null, waiting: false, problem: null,
+  }),
+}));
 vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal<object>()), getActiveCompanyId: () => 1 }));
 const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
@@ -160,6 +168,7 @@ const departments = () => screen.getByRole('group', { name: 'Department' });
 const department = (name: string) => fireEvent.click(within(departments()).getByRole('button', { name }));
 const view = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Forecast view' })).getByRole('button', { name }));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const panels = () => screen.queryAllByRole('region', { name: /^Lines of/ }).map((p) => p.textContent);
 const printed = (): string => {
   const { internal } = paper.mock.lastCall![0] as { internal: { pages: string[][] } };
   return [...internal.pages.flat().join('\n').matchAll(/\(([^)]*)\) Tj/g)].map((m) => m[1]).join(' ');
@@ -200,7 +209,7 @@ describe('Actual by department', () => {
 
   test('the address names the department: the table, the grey line, the Excel; one it does not know is All departments', async () => {
     await open('?fdept=ga', 'Forecast P&L, Actual, G&A');
-    expect(screen.getByText('Dec 2026 – Jan 2027 · 2 months · targets per account on the P&L’s layout · G&A')).toBeTruthy();
+    expect(await screen.findByText('Dec 2026 – Jan 2027 · 2 months · targets per account on the P&L’s layout · G&A')).toBeTruthy();
     press('Excel');
     await waitFor(() => expect(xlsx).toHaveBeenCalled());
     const [sheet, file] = lastSheet();
@@ -378,8 +387,44 @@ describe('what is the whole company’s on a department', () => {
     expect(months('sup:601-0003:sup-a')).toEqual(['10,000.00', '']);
     expect(months('sup:601-0003:sup-b')).toEqual(['6,000.00', '']);
     expect(row('sup:601-0003:sup-a').querySelector('input')).toBeNull();
-    for (const name of ['Add month', 'Clear Dec 2026', 'Show the suppliers of 601-0003']) expect(screen.queryByRole('button', { name }), name).toBeNull();
+    for (const name of ['Add month', 'Clear Dec 2026']) expect(screen.queryByRole('button', { name }), name).toBeNull();
+    expect(rowIds().filter((id) => id.startsWith('sup:'))).toEqual(['sup:601-0003:sup-a', 'sup:601-0003:sup-b']);
+    press('Hide the suppliers of 601-0003');
+    expect(row('sup:601-0003:sup-a')).toBeNull();
     expect(screen.getByText('Months, suppliers and how the sales are worked out are the whole company’s: change them on All departments.')).toBeTruthy();
+  });
+
+  test('the suppliers of a purchase line: each its part of the line on every department, together the company’s; a figure opens what it is of', async () => {
+    stored = { ...FAIRS_COMPANY, purchases: { months: ['2026-09', '2026-10', '2026-11'], lines: { '601-0003': { 'sup-a': { '2026-09': 200_000, '2026-11': 400_000 }, 'sup-b': { '2026-10': 300_000 } } } } };
+    split = () => Promise.resolve({ departments: { ...SPLIT.departments, lines: { ...SPLIT.departments.lines, '601-0003': { exhibition: 5_000, operation: 1_000 } } }, teams });
+    await open();
+    expect(rowIds().filter((id) => id.startsWith('sup:'))).toEqual([]);
+    press('Show the suppliers of 601-0003');
+    const ids = ['acc:601-0003', 'sup:601-0003:sup-a', 'sup:601-0003:sup-b'];
+    const whole = ids.map((id) => figures(id).map(senOf));
+    expect(whole).toEqual([[9_000_000, 3_000_000, 6_000_000], [6_000_000, 2_000_000, 4_000_000], [3_000_000, 1_000_000, 2_000_000]]);
+    type('2026-12 601-0003 Alpha Trading amount', '35,000');
+    expect([months('acc:601-0003'), months('sup:601-0003:sup-b')]).toEqual([['45,000.00', '60,000.00'], ['10,000.00', '20,000.00']]);
+    const typedWhole = ids.map((id) => figures(id).map(senOf));
+    const added = ids.map(() => [0, 0, 0]);
+    for (const name of ['Exhibition', 'Operation']) {
+      department(name);
+      const here = ids.map((id) => figures(id).map(senOf));
+      expect(here[0], name).toEqual(here[1]!.map((v, i) => v + here[2]![i]!));
+      here.forEach((r, at) => { r.forEach((v, i) => { added[at]![i]! += v; }); });
+      expect(row('sup:601-0003:sup-a').querySelector('input')).toBeNull();
+    }
+    expect(added).toEqual(typedWhole);
+    expect(cellAt('sup:601-0003:sup-a', '2026-12').title).toContain('Its part of what is typed for the supplier on All departments.');
+    expect(cellAt('sup:601-0003:sup-b', '2026-12').title).toContain('Its part of the line: 33.3% of what was bought on it over Sep 2026 – Nov 2026 (3,000.00 of 9,000.00).');
+    department('All departments');
+    press('Where Beta Supplies, Dec 2026 comes from');
+    expect(panels()[0]).toContain('Beta Supplies · 601-0003');
+    expect(panels()[0]).toContain('Its part of the line: 33.3% of what was bought on it over Sep 2026 – Nov 2026 (3,000.00 of 9,000.00). Sep 2026 0.00, Oct 2026 3,000.00, Nov 2026 0.00.10,000.00');
+    press('Where PURCHASE OF SOFA, Dec 2026 comes from');
+    expect(panels()[0]).toContain('Typed.35,000.00');
+    press('Save');
+    await waitFor(() => expect(sent.map((x) => x.suppliers)).toEqual([{ '2026-12': { '601-0003': { 'sup-a': { amtSen: 3_500_000 } } } }]));
   });
 
   test('someone who may not write: the figures of every department, the typed ones marked, and no box to type or press', async () => {
@@ -407,7 +452,6 @@ describe('what the Department P&L’s Actual has, on both views', () => {
   };
   const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
   const toggle = (name: string) => fireEvent.click(screen.getByRole('switch', { name }));
-  const panels = () => screen.queryAllByRole('region', { name: /^Lines of/ }).map((p) => p.textContent);
   const excel = async () => { xlsx.mockClear(); press('Excel'); await waitFor(() => expect(xlsx).toHaveBeenCalled()); return lastSheet()[0] as ReturnType<typeof lastSheet>[0] & { subtitle: string }; };
 
   test.each(BOTH)('%s: what the others pay G&A stands on top of its page; who sells pays it under its expenses', async (look) => {
@@ -459,7 +503,7 @@ describe('what the Department P&L’s Actual has, on both views', () => {
   test('the dates keep whole months, a month alone has no Total; dates with none of the forecast say so', async () => {
     await openAt('Actual', '&ffrom=2027-01-01&fto=2027-01-31');
     expect(heads()).toEqual(['Account', 'Jan 2027Auto']);
-    expect(screen.getByText('Jan 2027 · 1 month · targets per account on the P&L’s layout')).toBeTruthy();
+    expect(await screen.findByText('Jan 2027 · 1 month · targets per account on the P&L’s layout')).toBeTruthy();
     expect(figures('net')).toEqual(['30,000.00']);
     const [sheet, file] = await excel().then(() => lastSheet());
     expect([sheet.meta[0], file]).toEqual([{ label: 'Months', value: 'Jan 2027' }, 'forecast-pnl-2027-01-to-2027-01.xlsx']);

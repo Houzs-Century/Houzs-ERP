@@ -6,7 +6,7 @@ import { fmtSen } from '../../../lib/scm';
 import type { StopEta } from '../../../vendor/scm/lib/live-eta';
 import { fmtKm } from '../../../vendor/scm/lib/lorry-routes-queries';
 import type { LorryRow } from '../../../vendor/scm/lib/lorries-queries';
-import { useScheduleDelivery } from '../../../vendor/scm/lib/delivery-planning-queries';
+import { soRowTarget, useScheduleDelivery } from '../../../vendor/scm/lib/delivery-planning-queries';
 import { useMoveStop, useRecordMove } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { useEscapeLayer } from '../../../lib/escapeStack';
@@ -61,7 +61,7 @@ export function ReplanModal({ run, atRisk, etaByRef, runs, ctx, lorries, date, h
   const to3pl = () => {
     const l = threePl.find((x) => x.id === threePlId);
     if (!doc || !l) return;
-    schedule.mutate({ type: 'so', id: doc.soDocNo, lorryId: l.id, tripDate: date }, { onSuccess: () => keep(l.id, l.plate) });
+    schedule.mutate({ ...soRowTarget(doc.order), lorryId: l.id, tripDate: date }, { onSuccess: () => keep(l.id, l.plate) });
   };
 
   const late = doc ? etaByRef.get(doc.soDocNo)?.lateMin ?? 0 : 0;

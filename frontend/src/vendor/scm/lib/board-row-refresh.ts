@@ -12,6 +12,7 @@
    - a failed row read is never merged: the board falls back to a full re-read. */
 import type { QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
+import { rowRefOf } from '../../../../../shared/src/lib/fleet-day/row-target';
 import type { PlanningOrder, PlanningResponse } from './delivery-planning-queries';
 
 const ROW_REFRESH_MS = 500;
@@ -40,17 +41,17 @@ export function mergeRowsIntoBoard(
   const region = key[1] ?? 'ALL';
   const state = key[2] ?? 'ALL';
   const wanted = new Set(docs);
-  const freshByDoc = new Map(fresh.filter((o) => o.row_type === 'so').map((o) => [o.so_doc_no, o]));
+  const freshByKey = new Map(fresh.filter((o) => o.row_type === 'so').map((o) => [rowRefOf(o), o]));
   const placed = new Set<string>();
   const orders: PlanningOrder[] = [];
   for (const o of prev.orders) {
     if (o.row_type !== 'so' || !wanted.has(o.so_doc_no)) { orders.push(o); continue; }
-    const next = freshByDoc.get(o.so_doc_no);
-    placed.add(o.so_doc_no);
+    const next = freshByKey.get(rowRefOf(o));
+    placed.add(rowRefOf(o));
     if (next && fitsSlice(next, region, state)) orders.push(next);
   }
-  for (const [doc, next] of freshByDoc) {
-    if (!placed.has(doc) && wanted.has(doc) && fitsSlice(next, region, state)) orders.push(next);
+  for (const [rowKey, next] of freshByKey) {
+    if (!placed.has(rowKey) && wanted.has(next.so_doc_no) && fitsSlice(next, region, state)) orders.push(next);
   }
   return { ...prev, orders };
 }

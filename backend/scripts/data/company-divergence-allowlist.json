@@ -442,9 +442,9 @@
     },
     {
       "file": "shared/src/vendor/scm/lib/delivery-order-pdf-render.ts",
-      "text": "const soRows = isHouzs",
-      "why": "Which SO reference rows the delivery-order PDF prints under each company's letterhead.",
-      "whoSetIt": "House branding — document presentation."
+      "text": "{ label: isHouzs ? 'SO No' : 'SO Ref', value: header.so_doc_no, bold: true },",
+      "why": "Which label our own SO number carries on the printed delivery order; both companies print the customer Ref No. beside it.",
+      "whoSetIt": "House branding; Ref No. on both companies asked for by the owner 2026-12-21."
     },
     {
       "file": "shared/src/vendor/scm/lib/pdf-letterhead.ts",

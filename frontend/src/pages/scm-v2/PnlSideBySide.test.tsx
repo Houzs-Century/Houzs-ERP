@@ -35,7 +35,7 @@ vi.mock('../../auth/AuthContext', () => ({
   useAuth: () => ({ user: null, can: () => false, pageAccess: (k: string) => (auth.access.has(k) ? 'full' : 'none') }),
 }));
 
-import { PnlSideBySideTab, differencesOf, monthPeriods, sideBySideColumns } from './PnlSideBySide';
+import { PnlSideBySideTab, differencesOf, monthPeriods, sideBySideColumns, sideBySideLegend } from './PnlSideBySide';
 
 const acct = (code: string, name: string, amountSen: number, base: number): LaidNode =>
   ({ kind: 'account', id: `acc:${code}`, label: `${code} · ${name}`, code, key: code, amountSen, pct: Math.round((amountSen / base) * 1000) / 10, children: [] });
@@ -102,6 +102,26 @@ describe('the columns', () => {
       ['2026-10:actual', 'Actual', 'Oct 2026'], ['2026-10:forecast', 'Forecast', 'Oct 2026'], ['2026-10:actual-forecast', 'Actual − Forecast', 'Oct 2026'],
     ]);
     expect(cols.filter((c) => c.group?.key === '2026-10').map((c) => [c.from, c.to])).toEqual(Array(3).fill(['2026-10-01', '2026-10-31']));
+  });
+
+  /* Owner 2026-12-22 「帮我用颜色区分吧，pnl 那边也是，不然看了很乱」: with two views or more each in its colour — Performance
+     blue as the Cash Flow's orders, a forecast purple, a difference grey, Actual plain — and a legend naming them. */
+  test('two views or more: each its colour and its mark, the differences grey, a legend; one view alone plain', () => {
+    const nov = [{ key: null, label: 'Nov 2026', from: '2026-11-01', to: '2026-11-30' }];
+    expect(sideBySideColumns(['actual', 'performance', 'forecast'], nov).map((c) => [c.key, c.mark ?? null, c.tint ?? null])).toEqual([
+      ['actual', 'petrol', null], ['performance', 'blue', 'orders'], ['forecast', 'violet', 'forecast'],
+      ['actual-forecast', null, 'difference'], ['performance-forecast', null, 'difference'],
+    ]);
+    expect(sideBySideLegend(['actual', 'performance', 'forecast']).map((it) => [it.label, it.tint, it.says])).toEqual([
+      ['Actual', null, 'by sales invoice'], ['Performance', 'orders', 'by sales order'], ['Forecast Performance', 'forecast', 'by the fairs'],
+      ['Difference', 'difference', 'the first less the second'],
+    ]);
+    expect(sideBySideLegend(['actual', 'forecast']).map((it) => [it.label, it.tint, it.says])).toEqual([
+      ['Actual', null, 'by sales invoice'], ['Forecast', 'forecast', 'the targets'], ['Difference', 'difference', 'the first less the second'],
+    ]);
+    expect(sideBySideLegend(['actual', 'performance']).map((it) => it.label)).toEqual(['Actual', 'Performance']);
+    expect(sideBySideColumns(['forecast'], nov).map((c) => c.tint ?? null)).toEqual([null]);
+    expect(sideBySideLegend(['forecast'])).toEqual([]);
   });
 });
 

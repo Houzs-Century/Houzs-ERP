@@ -100,6 +100,7 @@ type MailMessage = {
   receivedAt: string;
   createdAt: string;
   deliveryStatus?: DeliveryStatus;
+  deliveryReason?: string | null;
   attachments?: MailAttachment[];
   skippedAttachments?: SkippedAttachment[];
   acks?: AckState[];
@@ -715,6 +716,11 @@ export function MailThread({ id: idProp, embedded = false }: MailThreadProps = {
                             )}
                           </div>
                           <p className="truncate text-xs text-ink-muted">&lt;{m.fromAddress}&gt;</p>
+                          {m.deliveryStatus === "failed" && m.deliveryReason && (
+                            <p className="break-words text-[11px] text-red-700" title={m.deliveryReason}>
+                              Why: {m.deliveryReason}
+                            </p>
+                          )}
                         </div>
                         <span className="shrink-0 text-xs text-ink-muted">
                           {fmtFull(m.sentAt || m.createdAt)}

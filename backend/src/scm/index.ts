@@ -55,6 +55,7 @@ import { officialDocs } from "./routes/official-docs";
 import { supplierMaintenance } from "./routes/supplier-maintenance";
 import { paymentRequests } from "./routes/payment-requests";
 import { productRequests } from "./routes/product-requests";
+import { productRequestAmendments } from "./routes/product-request-amendments";
 import { receipts } from "./routes/receipts";
 import { entityAuditLog } from "./routes/entity-audit-log";
 import { FINANCE_AUDIT_ENTITY_TYPES } from "./lib/entity-audit";
@@ -551,6 +552,7 @@ scm.route("/payment-requests", paymentRequests);
 // Purchaser holds no sales area. requireScmAccess admits a Sales caller and the
 // two flat scm.product_request.* keys for this prefix alone; each handler checks
 // the caller, and a requester sees their own requests only.
+scm.route("/product-requests/amendments", productRequestAmendments);
 scm.route("/product-requests", productRequests);
 // 2990's commission scheme lives in the POS (owner 2026-12-09); mounted before
 // /hr so its own auth runs and /hr never sees these paths.

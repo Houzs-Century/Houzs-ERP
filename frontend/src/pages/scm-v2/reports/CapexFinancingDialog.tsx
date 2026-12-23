@@ -68,7 +68,7 @@ export function inputRows(data: ForecastInputs): Array<{ kind: 'group'; id: stri
   return out;
 }
 
-const messageOf = (e: unknown): string => {
+export const messageOf = (e: unknown): string => {
   const o = (e ?? {}) as { body?: unknown; message?: unknown };
   if (typeof o.body === 'string') {
     try {

@@ -116,13 +116,13 @@ describe('2a. a contacted Houzs order keeps its goods (owner 2026-12-04)', () =>
   test('contactedClaimKey: a messaged order outside the window ranks at its date minus 5 days, first on that day', () => {
     const J = '2026-12-22';
     const held = { amended_delivery_date: '2027-01-02', sales_exemption_expiry: '2026-12-03', processing_date: '2026-11-03', delivery_message_status: 'Done Scheduling' };
-    expect(contactedClaimKey(1, held, J, false)).toBe('2|2026-12-28|0000-00-00');
-    expect(contactedClaimKey(1, { ...held, amended_delivery_date: '2026-12-26' }, J, false)).toBe('1|2026-12-21|0000-00-00');
-    expect(contactedClaimKey(1, { ...held, amended_delivery_date: '2026-12-21' }, J, false)).toBe('1|2026-12-21|2026-11-03');
-    expect(contactedClaimKey(1, { ...held, delivery_message_status: 'To Send Delivery Date' }, J, false)).toBe('2|2027-01-02|2026-11-03');
-    expect(contactedClaimKey(2, held, J, false)).toBe('2|2026-12-28|0000-00-00');
-    expect(contactedClaimKey(null, held, J, false)).toBe('2|2027-01-02|2026-11-03');
-    expect(contactedClaimKey(1, held, J, true)).toBe('0|2027-01-02|2026-11-03');
+    expect(contactedClaimKey(1, held, J, false)).toBe('2|2026-12-28|0|0000-00-00');
+    expect(contactedClaimKey(1, { ...held, amended_delivery_date: '2026-12-26' }, J, false)).toBe('1|2026-12-21|0|0000-00-00');
+    expect(contactedClaimKey(1, { ...held, amended_delivery_date: '2026-12-21' }, J, false)).toBe('1|2026-12-21|0|2026-11-03');
+    expect(contactedClaimKey(1, { ...held, delivery_message_status: 'To Send Delivery Date' }, J, false)).toBe('2|2027-01-02|0|2026-11-03');
+    expect(contactedClaimKey(2, held, J, false)).toBe('2|2026-12-28|0|0000-00-00');
+    expect(contactedClaimKey(null, held, J, false)).toBe('2|2027-01-02|0|2026-11-03');
+    expect(contactedClaimKey(1, held, J, true)).toBe('0|2027-01-02|0|2026-11-03');
   });
 
   test('queueDateOf: Delivery Date, else Sales Exemption, else customer delivery date', () => {

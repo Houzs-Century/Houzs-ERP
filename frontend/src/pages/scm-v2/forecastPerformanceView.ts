@@ -16,7 +16,7 @@ import { pctOf } from '../../vendor/scm/lib/report-layout';
 import {
   departmentMonthFigures, isAmountCell, shareOut, typedOn,
   type CompanyMonth, type DepartmentFigures, type DepartmentGrid, type DepartmentMonth, type DepartmentTotals, type FairMonth, type ForecastAccount, type ForecastCell,
-  type ForecastDepartments, type ForecastGrid, type SupplierGrid, type TypedGrid, type TypedMark,
+  type ForecastDepartments, type ForecastGrid, type SupplierGrid, type SupplierPurchases, type TypedGrid, type TypedMark,
 } from '../../vendor/shared/forecast-pnl';
 import { fmtPctBeside } from './reports/FinanceGrid';
 
@@ -30,12 +30,12 @@ export type MonthView = Pick<CompanyMonth, 'salesSen' | 'events' | 'estimated'> 
 /** Each month's figures, the company's and each department's, with what was typed over them. `own`: what Actual has
     typed for single departments. */
 export function departmentMonths(
-  months: readonly string[], grid: ForecastGrid, sup: SupplierGrid, own: DepartmentGrid, accounts: ForecastAccount[], fairs: readonly FairMonth[],
-  replaced: ReadonlySet<string>, depts: ForecastDepartments, typed: TypedGrid,
+  months: readonly string[], grid: ForecastGrid, sup: SupplierGrid, own: DepartmentGrid, accounts: ForecastAccount[], purchases: SupplierPurchases,
+  fairs: readonly FairMonth[], replaced: ReadonlySet<string>, depts: ForecastDepartments, typed: TypedGrid,
 ): Record<string, DepartmentMonth> {
   const fairOf = new Map(fairs.map((m) => [m.month, m] as const));
   return Object.fromEntries(months.map((m) =>
-    [m, departmentMonthFigures(grid[m] ?? {}, sup[m] ?? {}, own[m] ?? {}, accounts, fairOf.get(m) ?? null, replaced, depts, typed[m] ?? {})] as const));
+    [m, departmentMonthFigures(grid[m] ?? {}, sup[m] ?? {}, own[m] ?? {}, accounts, purchases, fairOf.get(m) ?? null, replaced, depts, typed[m] ?? {})] as const));
 }
 
 const hasAnything = (d: DepartmentFigures): boolean =>

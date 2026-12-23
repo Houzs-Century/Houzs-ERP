@@ -523,7 +523,7 @@ async function loadPackLines(sb: any, c: CompanyScopeCtx, dos: readonly WorkedOu
 
    MUST stay registered BEFORE '/:id', which would otherwise swallow it.
    ─────────────────────────────────────────────────────────────────────────*/
-const DAY_DO_COLS = 'id, company_id, do_number, status, so_doc_no, debtor_code, debtor_name, address1, address2, city, postcode, state, customer_state, customer_country, phone, time_range, m3_total_milli, vehicle, driver_name, warehouse_id';
+const DAY_DO_COLS = 'id, company_id, do_number, status, so_doc_no, debtor_code, debtor_name, address1, address2, city, postcode, state, customer_state, customer_country, phone, time_range, m3_total_milli, vehicle, driver_name, warehouse_id, amended_delivery_date';
 
 type PackingDay = {
   tripLists: PackingList[];
@@ -602,7 +602,19 @@ export async function loadPackingDay(
     return scopeDayRead(q);
   });
   if (datedErr) return { error: datedErr.message };
-  keep(dated ?? []);
+  // A delivery order given its own date on the board goes out on that day only (owner 2026-12-22).
+  const ownDay = (r: Record<string, unknown>) => String(dual<string | null>(r, 'amended_delivery_date') ?? '').slice(0, 10);
+  const notElsewhere = (r: Record<string, unknown>) => !ownDay(r) || ownDay(r) === date;
+  keep((dated ?? []).filter(notElsewhere));
+  const { data: ownDated, error: ownErr } = await paginateAll<Record<string, unknown>>((lo, hi) => {
+    let q = sb.from('delivery_orders').select(DAY_DO_COLS)
+      .eq('amended_delivery_date', date).neq('status', 'CANCELLED')
+      .order('id', { ascending: true }).range(lo, hi);
+    if (warehouseId) q = q.eq('warehouse_id', warehouseId);
+    return scopeDayRead(q);
+  });
+  if (ownErr) return { error: ownErr.message };
+  keep(ownDated ?? []);
 
   // The day a DO actually goes out is its Sales Order's Delivery Date on the
   // Delivery Planning board (amended, else the customer's). Production DOs cut
@@ -625,7 +637,7 @@ export async function loadPackingDay(
   });
   if (bySoErr) return { error: bySoErr.message };
   const arrived = new Set<string>(DO_ARRIVED_STATES);
-  keep(bySo.filter((r) => !arrived.has(String(dual<string | null>(r, 'status') ?? '').toUpperCase())));
+  keep(bySo.filter((r) => notElsewhere(r) && !arrived.has(String(dual<string | null>(r, 'status') ?? '').toUpperCase())));
 
   const allDoIds = [...doRows.keys()];
   const { data: crewData, error: crewErr } = await chunkIn<Record<string, unknown>>(allDoIds, (batch, lo, hi) =>
@@ -1031,7 +1043,7 @@ const moveStopSchema = z.object({
   position: z.number().int().min(1).max(999),
 });
 
-// eslint-disable-next-line no-restricted-syntax -- a different partition: arrived, dead, or on the road; none of these may change lorry
+// eslint-disable-next-line houzs/no-restricted-syntax -- a different partition: arrived, dead, or on the road; none of these may change lorry
 const DO_STAYS_ON_ITS_LORRY = new Set<string>([...DO_ARRIVED_STATES, 'CANCELLED', 'IN_TRANSIT']);
 
 /** Last Mile "Change lorry" and Re-plan "Move to another lorry": the order's delivery stop leaves its run for

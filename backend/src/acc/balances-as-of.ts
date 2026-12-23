@@ -1,5 +1,5 @@
 
-import { isReversalPair, type PairFlags } from './reversal-pairs';
+import type { LedgerSum } from './ledger-reads';
 
 export type AccountBalanceRow = {
   account_code: string;
@@ -11,25 +11,16 @@ export type AccountBalanceRow = {
   company_id?: number | null;
 };
 
-/** A line of scm.v_gl_entries dated after the day. */
-export type LaterLine = PairFlags & { account_code: string; debit_sen: number | null; credit_sen: number | null };
-
 const DEBIT_SIDE = new Set(['ASSET', 'EXPENSE']);
 
-export function balancesAsOf(allTime: readonly AccountBalanceRow[], later: readonly LaterLine[]): AccountBalanceRow[] {
-  const after = new Map<string, { dr: number; cr: number }>();
-  for (const l of later) {
-    if (isReversalPair(l)) continue;
-    const m = after.get(l.account_code) ?? { dr: 0, cr: 0 };
-    m.dr += Number(l.debit_sen ?? 0);
-    m.cr += Number(l.credit_sen ?? 0);
-    after.set(l.account_code, m);
-  }
+/** The all-time balances with `later` — each account's movement after the day — taken back off, each side on its own. */
+export function balancesAsOf(allTime: readonly AccountBalanceRow[], later: readonly LedgerSum[]): AccountBalanceRow[] {
+  const after = new Map(later.map((s) => [s.code, s]));
   return allTime.map((b) => {
     const m = after.get(b.account_code);
     if (!m) return b;
-    const dr = Number(b.total_debit_sen) - m.dr;
-    const cr = Number(b.total_credit_sen) - m.cr;
+    const dr = Number(b.total_debit_sen) - m.drSen;
+    const cr = Number(b.total_credit_sen) - m.crSen;
     return { ...b, total_debit_sen: dr, total_credit_sen: cr, balance_sen: DEBIT_SIDE.has(b.account_type) ? dr - cr : cr - dr };
   });
 }

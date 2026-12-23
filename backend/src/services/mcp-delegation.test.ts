@@ -163,11 +163,11 @@ const SEES_NONE: MoneySight = { finance: false, productCost: false, pay: false, 
 
 describe("what the stand-in sees: the owner's change through their own access", () => {
   it("blocked (no permission for the module): the title, owner and reason only, no values", () => {
-    const v = viewForDelegate(view(), "requirePermission(service_cases.approve)", SEES_ALL);
+    const v = viewForDelegate(view(), 'the permission "Approve service cost" (Service Cases)', SEES_ALL);
     expect(v.pairs).toEqual([]);
     expect(v.lines).toEqual([]);
     expect(v.valuesHidden).toBe(true);
-    expect(v.blocked).toMatch(/service_cases\.approve/);
+    expect(v.blocked).toMatch(/Approve service cost/);
     expect(v.title).toBe(`Approve ZZTEST case 12 (${HIDDEN_VALUE})`);
   });
 
@@ -189,7 +189,7 @@ describe("what the stand-in sees: the owner's change through their own access", 
   it("the permission is the stand-in's own, as they are now", () => {
     const payload = { method: "POST", path: "/api/assr/12/approve" };
     expect(permissionGap(user(ME, ["service_cases.approve"]), payload)).toBe("");
-    expect(permissionGap(user(ME, []), payload)).toMatch(/service_cases\.approve/);
+    expect(permissionGap(user(ME, []), payload)).toMatch(/Approve service cost/);
   });
 
   it("lists only owners who handed over to me, waiting and handed-over kinds; one hop", async () => {

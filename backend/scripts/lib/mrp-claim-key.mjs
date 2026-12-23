@@ -5,9 +5,11 @@
 //
 // Who claims stock first, both companies (owner 2026-12-04 .. 2026-12-17):
 //   0  a line on a DRAFT delivery order
-//   1  an order whose Delivery Date is inside the 5-day window, by that date
+//   1  an order whose queue date (Delivery Date, else Sales Exemption, else
+//      customer date) is inside the 5-day window, by that date; since owner
+//      2026-12-22 an unconfirmed date enters the window too
 //   1/2 a messaged order outside the window ranks at its date minus 5 days
-//   2  every other order by Delivery Date, else Sales Exemption, else customer date
+//   2  every other order by that same queue date
 // ties go to the earlier processing date. Null = no date and no draft DO.
 
 export const DELIVERY_DATE_JUMP_DAYS = 5;
@@ -34,9 +36,12 @@ export function stockClaimKey(o, jumpUntil, onDraftDo) {
   const exemption = dayOf(o.sales_exemption_expiry) ?? dayOf(o.customer_delivery_date);
   const processing = dayOf(o.processing_date) ?? "9999-12-31";
   const queueDate = delivery ?? exemption;
-  if (onDraftDo) return `0|${queueDate ?? "9999-12-31"}|${processing}`;
-  if (delivery !== null && delivery <= jumpUntil) return `1|${delivery}|${processing}`;
-  return queueDate === null ? null : `2|${queueDate}|${processing}`;
+  /* Same day: a confirmed Delivery Date goes before an unconfirmed one
+     (owner 2026-12-22), then the earlier processing date. */
+  const unconfirmed = delivery === null ? 1 : 0;
+  if (onDraftDo) return `0|${queueDate ?? "9999-12-31"}|${unconfirmed}|${processing}`;
+  if (queueDate === null) return null;
+  return `${queueDate <= jumpUntil ? 1 : 2}|${queueDate}|${unconfirmed}|${processing}`;
 }
 
 export function customerMessaged(companyId, deliveryMessageStatus) {
@@ -61,5 +66,5 @@ export function contactedClaimKey(companyId, o, jumpUntil, onDraftDo) {
   const d = queueDateOf(o);
   if (d === null || d <= jumpUntil) return base;
   const from = minusDays(d, DELIVERY_DATE_JUMP_DAYS);
-  return `${from <= jumpUntil ? 1 : 2}|${from}|0000-00-00`;
+  return `${from <= jumpUntil ? 1 : 2}|${from}|0|0000-00-00`;
 }

@@ -20,8 +20,11 @@ export type PnlEstimate = { code: string; name: string; ym: string; sen: number;
 
 /** The hover text of an account's figure holding estimates, else null (a category, a total, a booked figure). */
 export function estimateText(estimates: readonly PnlEstimate[] | undefined, line: StatementLine): string | null {
-  if (line.kind !== 'row' || !line.code) return null;
-  const mine = (estimates ?? []).filter((e) => e.code === line.code);
+  return line.kind === 'row' && line.code ? accountEstimateText(estimates, line.code) : null;
+}
+/** The hover text of account `code`'s figure holding estimates, else null. */
+export function accountEstimateText(estimates: readonly PnlEstimate[] | undefined, code: string): string | null {
+  const mine = (estimates ?? []).filter((e) => e.code === code);
   if (mine.length === 0) return null;
   const released = mine.filter((e) => e.release !== null);
   if (released.length > 0) return releaseText(released, released.flatMap((e) => e.release?.standIn ?? []));

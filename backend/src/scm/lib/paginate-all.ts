@@ -3,6 +3,8 @@ import { mapBounded } from './concurrency';
 
 export const PAGE = 1000;
 const MAX_PAGES = 50;
+/** The most rows one paged read returns; a longer one comes back `truncated`. */
+export const PAGED_ROWS_MAX = PAGE * MAX_PAGES;
 
 export type PageResult<T> = { data: T[] | null; error: { message: string; code?: string } | null };
 

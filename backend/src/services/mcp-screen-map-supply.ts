@@ -806,7 +806,9 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     sections: [],
     tabs: [],
     actions: [
-      act("Edit", "button", "Opens the edit form; not offered for stock-take adjustments.", ADJ_EDIT),
+      act("Edit", "button", "Opens the edit form; not offered for stock-take or cancelled adjustments.", ADJ_EDIT),
+      act("Cancel", "button", "Asks for a reason, then puts the stock back exactly as before this adjustment; it stays on record as Cancelled. Refused if the added stock was already used.", ADJ_EDIT, "Stock and stock value change immediately; sales orders holding that stock lose it."),
+      act("Reopen", "button", "On a cancelled adjustment: asks for a reason, then moves the same lines again and goes back to Confirmed. Refused if the stock is no longer there.", ADJ_EDIT, "Stock and stock value change immediately."),
       act("View stock take", "button", "For a stock-take adjustment, opens the source take.", view("Stock Take", TAKE)),
       act("History", "button", "Opens the audit history.", view("Adjustments", ADJ)),
       act("Back to Stock Adjustments", "button", "Returns to the list.", view("Adjustments", ADJ)),
@@ -840,7 +842,7 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     actions: [
       act("New Transfer", "button", "Opens the New stock transfer form.", TRF_EDIT),
       act("Edit notes", "button", "Edits a transfer's notes.", TRF_EDIT),
-      act("Cancel transfer", "button", "Cancels a transfer.", TRF_EDIT, "Movements reversed."),
+      act("Cancel", "button", "Cancels a transfer.", TRF_EDIT, "Movements reversed."),
     ],
     detail: "basic",
   },
@@ -872,7 +874,8 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     tabs: [],
     actions: [
       act("Edit", "button", "Edits lines and notes; the warehouse pair is fixed.", TRF_EDIT, "Reverses and re-applies the transfer."),
-      act("Cancel transfer", "button", "Cancels the transfer.", TRF_EDIT, "Movements reversed."),
+      act("Cancel", "button", "Cancels the transfer.", TRF_EDIT, "Movements reversed."),
+      act("Reopen", "button", "Reopens a cancelled transfer with a reason; refused if the sending warehouse no longer holds the goods.", TRF_EDIT, "Goods move again under the same number."),
       act("Print PDF", "button", "Prints the transfer sheet (quantities only).", PRINT),
       act("History", "button", "Opens the audit history.", view("Transfers", TRF)),
     ],

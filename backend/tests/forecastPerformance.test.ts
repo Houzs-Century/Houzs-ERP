@@ -13,7 +13,7 @@ import { Hono } from 'hono';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import {
-  FAIR_LINES, monthFigures, performanceMonthFigures, standInCodes,
+  FAIR_LINES, NO_PURCHASES, monthFigures, performanceMonthFigures, standInCodes,
   type FairMonth, type ForecastAccount, type ForecastLines,
 } from '../src/scm/shared/forecast-pnl';
 import { fairStandIns } from '../src/scm/lib/forecast-fairs';
@@ -52,7 +52,7 @@ const FAIR: FairMonth = {
 
 describe('performanceMonthFigures — the fairs stand in, Finance keeps the rest', () => {
   test('the fairs carry the sales, the goods and the fair costs; the accounts they stand in for drop out; a kept % is of the fairs\' sales', () => {
-    const p = performanceMonthFigures(LINES, {}, ACCS, FAIR, REPLACED, null);
+    const p = performanceMonthFigures(LINES, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, null);
     expect(p.salesSen).toBe(20_100_000);
     expect(p.lines.map((l) => [l.code, l.amountSen, l.keyed])).toEqual([
       ['603-0000', 201_000, 'percent'], ['590-0000', 50_000, 'amount'], ['900-S001', 2_000_000, 'amount'], ['900-A001', 1_005_000, 'percent'], ['950-0000', 603_000, 'percent'],
@@ -67,7 +67,7 @@ describe('performanceMonthFigures — the fairs stand in, Finance keeps the rest
   });
 
   test('a month with no fair keeps Finance\'s other lines at zero sales', () => {
-    const p = performanceMonthFigures(LINES, {}, ACCS, null, REPLACED, null);
+    const p = performanceMonthFigures(LINES, {}, ACCS, NO_PURCHASES, null, REPLACED, null);
     expect(p.salesSen).toBe(0);
     expect(p.fairs.every((x) => x.amountSen === 0)).toBe(true);
     expect(p.totals).toMatchObject({ tradingIncomeSen: 0, costOfSalesSen: 0, expensesSen: 2_000_000, profitBeforeTaxSen: -1_950_000, taxationSen: 0, netProfitSen: -1_950_000 });
@@ -75,15 +75,23 @@ describe('performanceMonthFigures — the fairs stand in, Finance keeps the rest
   });
 
   test('a kept purchase line split by supplier is their sum on the fairs\' sales; a stood-in one counts nowhere', () => {
-    const p = performanceMonthFigures(LINES, { '603-0000': { S1: { bp: 50 }, other: { amtSen: 10_000 } }, '601-0001': { S1: { amtSen: 9_999_999 } } }, ACCS, FAIR, REPLACED, null);
+    const p = performanceMonthFigures(LINES, { '603-0000': { S1: { bp: 50 }, other: { amtSen: 10_000 } }, '601-0001': { S1: { amtSen: 9_999_999 } } }, ACCS, NO_PURCHASES, FAIR, REPLACED, null);
     const t = p.lines.find((l) => l.code === '603-0000')!;
     expect([t.keyed, t.amountSen, t.bySupplier.map((s) => [s.supplierId, s.amountSen])]).toEqual(['suppliers', 110_500, [['S1', 100_500], ['other', 10_000]]]);
     expect(p.lines.some((l) => l.code === '601-0001')).toBe(false);
     expect(p.totals.costOfSalesSen).toBe(8_110_500);
   });
 
+  test('a kept purchase line nobody split is shared out by what was bought from each lately, the total as it was', () => {
+    const plain = performanceMonthFigures(LINES, {}, ACCS, NO_PURCHASES, FAIR, REPLACED, null);
+    const p = performanceMonthFigures(LINES, {}, ACCS, { months: ['2026-11'], lines: { '603-0000': { S1: { '2026-11': 300 }, S2: { '2026-11': 100 } }, '601-0001': { S1: { '2026-11': 9 } } } }, FAIR, REPLACED, null);
+    expect(p.totals).toEqual(plain.totals);
+    expect(p.lines.find((l) => l.code === '603-0000')!.bySupplier.map((s) => [s.supplierId, s.amountSen, s.keyed])).toEqual([['S1', 150_750, 'share'], ['S2', 50_250, 'share']]);
+    expect(p.lines.some((l) => l.code === '601-0001')).toBe(false);
+  });
+
   test('Actual is untouched: the grid\'s own figures, the totals the statement\'s arithmetic', () => {
-    const a = monthFigures(LINES, {}, ACCS);
+    const a = monthFigures(LINES, {}, ACCS, NO_PURCHASES);
     expect(a.salesSen).toBe(9_500_000);
     expect(a.totals).toEqual({
       tradingIncomeSen: 9_500_000, costOfSalesSen: 6_095_000, grossProfitSen: 3_405_000, otherIncomeSen: 50_000,

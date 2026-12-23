@@ -23,11 +23,13 @@
 // splits each group or line and each customer's payment goes by its own kind (a payment
 // that completes an order on a later day than the first one is the Settlement);
 // a line not split prints one figure across its month (reports/cashFlowSplit).
-// P&L forecast (2026-11-24, step 2 of the forecast port): in By month, a switch puts
-// the Forecast P&L as cash beside each month — Actual | P&L forecast — and the months
-// after this one as the forecast alone, on the same tree, its balances running on
-// from the actual (reports/cashFlowForecast); a forecast figure opens where it came
-// from and how it was timed. Capex & financing (step 3): a button in By month opens
+// P&L forecast (2026-11-24, step 2 of the forecast port): in the two monthly views, a
+// switch puts the Forecast P&L as cash beside each month — Actual | P&L forecast — and
+// the months after this one as the forecast alone, on the same tree, its balances
+// running on from the actual (reports/cashFlowForecast); a forecast figure opens where
+// it came from and how it was timed. The rows, % beside, the levels, the codes and the
+// papers treat a forecast's column as an Actual one (owner 2026-12-21 「做」).
+// Capex & financing (step 3): a button in the monthly views opens
 // the table of money planned outside the trading cycle (reports/CapexFinancingDialog);
 // its amounts sit in the forecast column on their own account in their month.
 // Orders & bills (step 4): the switch, now Forecast, also puts the money already in
@@ -37,6 +39,9 @@
 // Trade finance (step 5): a button beside Capex & financing opens the facility's plan
 // (reports/TradeFinanceDialog) — the draws owed repaid with their interest, the chosen
 // suppliers' dues drawn and repaid a tenor later — in both forecast columns.
+// Collection rates (owner 2026-12-22): a button beside them opens the Deposit % and
+// Settlement % the P&L forecast brings the customers' money in by from the current
+// month on, measured and typed (reports/CollectionRatesDialog).
 // ----------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -62,18 +67,20 @@ import {
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { CodesSwitch, linesWithCodes, useShowCodes } from './reports/statementTools';
 import { MONTH_COUNTS, columnsSpan, monthColumns, monthName, type StatementColumn, type StatementLine } from './reports/statementColumns';
-import { docTotalsLine, splitColumns, splitLines } from './reports/cashFlowSplit';
-import { forecastColumns, forecastNote, isForecastKey, rollForecast } from './reports/cashFlowForecast';
+import { docTotalsLine, splitColumns, splitLines, splitPctBase } from './reports/cashFlowSplit';
+import { FORECAST_LEGEND, forecastColumns, forecastNote, isForecastKey, partiesInOrder, rollForecast } from './reports/cashFlowForecast';
+import { ColumnLegend } from './reports/ColumnLegend';
 import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
 import { CapexFinancingDialog } from './reports/CapexFinancingDialog';
 import { TradeFinanceDialog } from './reports/TradeFinanceDialog';
+import { CollectionRatesDialog } from './reports/CollectionRatesDialog';
 import { OpeningBillsDialog } from './reports/OpeningBillsDialog';
 import {
   REPORT_CHART_COLORS, ReportBarChart, chartMonths, thousands, useChartMonths, useChartPeriods,
   type ChartBarSeries, type ChartMonth,
 } from './reports/ReportBarChart';
 import type { ChartWindow } from './reports/chartWindow';
-import type { DashboardPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import type { DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
 import st from './reports/Statement.module.css';
 import s from './ReceiptsPayments.module.css';
 
@@ -201,6 +208,7 @@ export const ReceiptsPaymentsTab = () => {
   const [forecast, setForecast] = useState(false);
   const [inputsOpen, setInputsOpen] = useState(false);
   const [tfOpen, setTfOpen] = useState(false);
+  const [ratesOpen, setRatesOpen] = useState(false);
   const [openingOpen, setOpeningOpen] = useState(false);
   const [months, setMonths] = useState<number>(6);
   const [level, setLevel] = useState<Level>('all');
@@ -219,7 +227,6 @@ export const ReceiptsPaymentsTab = () => {
   const monthly = view !== 'total';
   const q = useRpReport(r.usable && view === 'total' ? r.from : '', r.usable && view === 'total' ? r.to : '', [], byParty);
   const columns = useMemo(() => (r.usable && monthly ? monthColumns(r.to, months, r.today, true) : []), [r.usable, monthly, r.to, months, r.today]);
-  const splitCols = useMemo(() => (view === 'split' ? splitColumns(columns) : []), [view, columns]);
   const monthReads = useQueries({
     queries: columns.map((c) => {
       const refs = view === 'split' && c.kind === 'period';
@@ -232,9 +239,9 @@ export const ReceiptsPaymentsTab = () => {
   });
   const byKey: Partial<Record<string, RpReport>> = {};
   columns.forEach((c, i) => { const d = monthReads[i]?.data; if (d) byKey[c.key] = d; });
-  const forecastOn = forecast && view === 'month' && !byParty;
+  const forecastOn = forecast && monthly;
   const periodKeys = columns.filter((c) => c.kind === 'period').map((c) => c.key);
-  const fq = useCashFlowForecast(forecastOn ? (periodKeys[periodKeys.length - 1] ?? '') : '', forecastOn ? (periodKeys[0] ?? '') : '');
+  const fq = useCashFlowForecast(forecastOn ? (periodKeys[periodKeys.length - 1] ?? '') : '', forecastOn ? (periodKeys[0] ?? '') : '', byParty);
   const fcColumns = useMemo(() => (forecastOn && fq.data ? forecastColumns(columns, fq.data) : null), [forecastOn, fq.data, columns]);
   const allByKey: Partial<Record<string, RpReport>> = forecastOn && fq.data ? { ...byKey, ...rollForecast(fq.data, byKey) } : byKey;
 
@@ -245,15 +252,20 @@ export const ReceiptsPaymentsTab = () => {
     { key: 'total', label: 'Total', sub: 'Every bank and cash account', kind: 'total', from: r.from, to: r.to, pct: true },
   ], [codes, report, r.from, r.to]);
   const monthCols = fcColumns ?? columns;
+  const splitCols = useMemo(() => (view === 'split' ? splitColumns(monthCols) : []), [view, monthCols]);
   const shownColumns = view === 'total' ? totalColumns : view === 'split' ? splitCols : monthCols;
   const docsLine = view === 'split' ? docTotalsLine(columns, byKey) : null;
+  const monthLines = (): StatementLine[] => {
+    const merged = cashFlowMonthLines(monthCols, allByKey);
+    return byParty ? partiesInOrder(merged) : merged;
+  };
   const lines = view === 'total'
     ? (report ? cashFlowLines(report, codes) : [])
-    : view === 'split' ? [...(docsLine ? [docsLine] : []), ...splitLines(cashFlowMonthLines(columns, byKey), columns)] : cashFlowMonthLines(monthCols, allByKey);
+    : view === 'split' ? [...(docsLine ? [docsLine] : []), ...splitLines(monthLines(), monthCols, splitPctBase(allByKey))] : monthLines();
   const shown = linesVisible(lines, level, tree.open);
   const depth = lines.reduce((d, l) => Math.max(d, l.depth), 0);
   const loading = view === 'total' ? q.isLoading : monthReads.some((x) => x.isLoading) || (forecastOn && fq.isLoading);
-  const failed = view === 'total' ? (q.isError ? 1 : 0) : monthReads.filter((x) => x.isError).length + (forecastOn && fq.isError ? 1 : 0);
+  const failures = (view === 'total' ? [q] : [...monthReads, ...(forecastOn ? [fq] : [])]).flatMap((x) => (x.isError ? [x.error.message] : []));
   const head = view === 'total' ? report : byKey.total;
   const span = columnsSpan(monthly ? columns : shownColumns);
   const rowsWord = byParty ? 'by debtor / creditor' : "by the owner's accounts";
@@ -265,11 +277,12 @@ export const ReceiptsPaymentsTab = () => {
 
   const entriesFor = (l: StatementLine, col: StatementColumn | null): { entries: DrillEntry[]; label: string } => {
     const fromForecast = col != null && isForecastKey(col.key);
-    const month = fromForecast ? col : (col?.group ?? col);
-    const src = view === 'total' ? report : allByKey[month?.key ?? 'total'];
-    if (l.id === AUTOCOUNT_LINE_ID) return { entries: (src?.autoCount?.entries ?? []).map((e, idx) => ({ ...e, idx })), label: month?.label ?? 'Total' };
+    const whole = view === 'split' || !fromForecast;
+    const at = whole ? (col?.group ?? col) : col;
+    const src = view === 'total' ? report : allByKey[at?.key ?? 'total'];
+    if (l.id === AUTOCOUNT_LINE_ID) return { entries: (src?.autoCount?.entries ?? []).map((e, idx) => ({ ...e, idx })), label: at?.label ?? 'Total' };
     const node = nodesById(src).get(l.id);
-    const label = fromForecast ? `${col.group?.label ?? ''} ${col.label}`.trim() : (month?.label ?? 'Total');
+    const label = whole ? (at?.label ?? 'Total') : `${col.group?.label ?? ''} ${col.label}`.trim();
     if (!src || !node) return { entries: [], label };
     const sides = sidesOf(node);
     const keys = leafKeys(node);
@@ -282,23 +295,24 @@ export const ReceiptsPaymentsTab = () => {
 
   const sheet = (): ReportSheet | null => {
     if (view === 'total') return report ? cashFlowSheet(report, { columns: codes, level, open: tree.open, pct: showPct, codes: showCodes }) : null;
-    if (columns.some((c) => !byKey[c.key])) return null;
+    if (columns.some((c) => !byKey[c.key]) || (forecastOn && !fq.data)) return null;
     const split = view === 'split';
     const sheetCols = split ? splitCols : monthCols;
     return {
       title: 'Cash Flow',
       subtitle: split
-        ? `Settlement / Deposit · ${periodText} · every bank and cash account · ${rowsWord} · ${showPct ? "% of the side's total beside Total" : 'amounts'}`
+        ? `Settlement / Deposit${forecastOn ? ' with the forecasts' : ''} · ${periodText} · every bank and cash account · ${rowsWord} · ${showPct ? "% of the month's side total beside" : 'amounts'}`
         : `By month${forecastOn ? ' with the forecasts' : ''} · ${periodText} · every bank and cash account · ${rowsWord} · ${showPct ? "% of the side's total beside" : 'amounts'}`,
       meta: [{ label: 'Months', value: `${monthName(span.from)} – ${monthName(span.to)}` }, { label: 'Rows', value: rowsWord }],
       tables: [statementColumnsTable(sheetCols.map((c) => ({
-        key: c.key, label: c.label, pct: showPct && c.pct, edge: c.kind === 'total', ...(c.group ? { group: c.group.label } : {}),
+        key: c.key, label: c.label, pct: showPct && c.pct, edge: c.kind === 'total', ...(c.group ? { group: c.group.label } : {}), ...(c.printTogether ? { printTogether: c.printTogether } : {}),
       })), linesWithCodes(shown, showCodes))],
       fmt: fmtRp,
     };
   };
   const monthsInName = `${span.from.slice(0, 7)}-${span.to.slice(0, 7)}`;
-  const fileBase = view === 'month' ? `cash-flow-monthly${forecastOn ? '-forecast' : ''}-${monthsInName}` : view === 'split' ? `cash-flow-settlement-deposit-${monthsInName}` : `cash-flow-${r.from}-to-${r.to}`;
+  const withForecast = forecastOn ? '-forecast' : '';
+  const fileBase = view === 'total' ? `cash-flow-${r.from}-to-${r.to}` : `cash-flow-${view === 'split' ? 'settlement-deposit' : 'monthly'}${withForecast}-${monthsInName}`;
 
   return (
     <>
@@ -317,15 +331,14 @@ export const ReceiptsPaymentsTab = () => {
           <ReportTool label="Months"><Segmented options={MONTH_OPTIONS} value={months} onChange={setMonths} label="Months" /></ReportTool>
         )}
         <ReportTool label="Rows">
-          <Segmented options={ROWS} value={byParty ? 'party' : 'accounts'} onChange={(v) => { setByParty(v === 'party'); if (v === 'party') setForecast(false); }} label="Show debtor and creditor names" />
+          <Segmented options={ROWS} value={byParty ? 'party' : 'accounts'} onChange={(v) => setByParty(v === 'party')} label="Show debtor and creditor names" />
         </ReportTool>
-        {view === 'month' && (
-          <ReportSwitch on={forecastOn} onChange={(v) => { setForecast(v); if (v) setByParty(false); }}>Forecast</ReportSwitch>
-        )}
-        {view === 'month' && (
+        {monthly && (
           <>
+            <ReportSwitch on={forecast} onChange={setForecast}>Forecast</ReportSwitch>
             <button type="button" className={s.pickerButton} onClick={() => setInputsOpen(true)}>Capex &amp; financing</button>
             <button type="button" className={s.pickerButton} onClick={() => setTfOpen(true)}>Trade finance</button>
+            <button type="button" className={s.pickerButton} onClick={() => setRatesOpen(true)}>Collection rates</button>
           </>
         )}
         {depth >= 2 && (
@@ -345,21 +358,25 @@ export const ReceiptsPaymentsTab = () => {
       {editing && <ReportLayoutEditor report="rp" onClose={() => setEditing(false)} />}
       {inputsOpen && <CapexFinancingDialog onClose={() => setInputsOpen(false)} canWrite={canPlan} />}
       {tfOpen && <TradeFinanceDialog onClose={() => setTfOpen(false)} canWrite={canPlan} />}
+      {ratesOpen && <CollectionRatesDialog onClose={() => setRatesOpen(false)} canWrite={canPlan} />}
       {openingOpen && <OpeningBillsDialog onClose={() => setOpeningOpen(false)} canWrite={canArrange} />}
       {chartWin && <CashFlowChart win={chartWin} />}
       {!r.usable && <ReportMessage>Pick dates.</ReportMessage>}
-      {r.usable && failed > 0 && (
+      {r.usable && failures.length > 0 && (
         <ReportMessage tone="error">
-          {view === 'total' ? 'The report did not load — adjust the dates to retry.' : `${failed} column(s) did not load — adjust the dates to retry.`}
+          {view === 'total' ? 'The report did not load.' : `${failures.length} column(s) did not load.`} {failures[0]}
         </ReportMessage>
       )}
       {r.usable && loading && <StatementSkeleton label="Working the period out" />}
       {r.usable && view === 'total' && report && report.columns.length === 0 && (
         <ReportMessage>This company has no active bank or cash account.</ReportMessage>
       )}
+      {r.usable && !loading && lines.length > 0 && forecastOn && fq.data && (
+        <ColumnLegend items={fq.data.docs ? FORECAST_LEGEND : FORECAST_LEGEND.filter((it) => it.tint !== 'orders')} />
+      )}
       {r.usable && !loading && lines.length > 0 && (monthly || (report && report.columns.length > 0)) && (
         <StatementTable
-          widthsKey={view === 'total' ? 'cf-total' : view === 'split' ? 'cf-split' : forecastOn ? 'cf-month-forecast' : 'cf-month'}
+          widthsKey={view === 'total' ? 'cf-total' : `cf-${view}${withForecast}`}
           head="Account"
           columns={shownColumns}
           lines={lines}
@@ -377,10 +394,11 @@ export const ReceiptsPaymentsTab = () => {
             const { entries, label } = entriesFor(l, col);
             return <EntriesRow key={`e:${l.id}`} title={l.label} sub={label} entries={entries} columns={col != null && isForecastKey(col.key) ? FORECAST_DRILL_COLUMNS : DRILL_COLUMNS} colSpan={colSpan} onClose={close} />;
           }}
-          note={view === 'split'
-            ? 'Each month in Settlement and Deposit as the layout splits each group or line (Layout); a customer’s payment is the Settlement when it completes the order on a later day than the first payment, else a Deposit. A line not split prints one figure across its month. % beside Total is of the side’s total. Click a Total, or a figure across a month, for the entries behind it.'
-            : forecastOn && fq.data ? `${forecastNote(fq.data)} Click a figure for what is behind it.`
-              : '% beside each receipt is of the receipts, beside each payment of the payments; the surplus’s is of the receipts. Click a figure for the entries behind it.'}
+          note={[
+            view === 'split' ? SPLIT_NOTE : '',
+            forecastOn && fq.data ? forecastNote(fq.data, byParty) : '',
+            view === 'split' ? '' : forecastOn ? 'Click a figure for what is behind it.' : PCT_NOTE,
+          ].filter(Boolean).join(' ')}
           drillKey={`${view}|${r.from}|${r.to}|${byParty}|${months}|${codes.join(',')}|${forecastOn}`}
           ariaLabel="Cash flow"
         />
@@ -390,6 +408,8 @@ export const ReceiptsPaymentsTab = () => {
 };
 
 const STRONG = new Set(['net:surplus']);
+const SPLIT_NOTE = 'Each month in Settlement and Deposit as the layout splits each group or line (Layout); a customer’s payment is the Settlement when it completes the order on a later day than the first payment, else a Deposit. A line not split prints one figure across its month. Each % is of its month’s side total, as By month (a receipt of Total Cash In, a payment of the payments), so a line’s Settlement % and Deposit % add up to its By month %. Click a Total, or a figure across a month, for the entries behind it.';
+const PCT_NOTE = '% beside each receipt is of the receipts, beside each payment of the payments; the surplus’s is of the receipts. Click a figure for the entries behind it.';
 
 function EntriesRow({ title, sub, entries, columns, colSpan, onClose }: { title: string; sub: string; entries: DrillEntry[]; columns: Column<DrillEntry>[]; colSpan: number; onClose: () => void }) {
   return (
@@ -483,7 +503,7 @@ const CASH_SERIES: ChartBarSeries[] = [
 ];
 
 /** A month of the Cash flow chart — the builder's figures as they are. */
-export function cashChartMonth(p: DashboardPeriod): Omit<ChartMonth, 'month'> | null {
+export function cashChartMonth(p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null {
   const c = p.cashFlow;
   if (!c) return null;
   const deficit = c.netSen < 0;
@@ -498,7 +518,7 @@ export function cashChartMonth(p: DashboardPeriod): Omit<ChartMonth, 'month'> | 
 }
 
 function CashFlowChart({ win }: { win: ChartWindow }) {
-  const periods = useChartPeriods(win);
+  const periods = useChartPeriods(win, 'cash');
   return (
     <ReportBarChart
       title="Money in and out"

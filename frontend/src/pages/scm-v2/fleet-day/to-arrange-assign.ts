@@ -1,10 +1,11 @@
 import type { DpCrewVars, PlanningOrder, ScheduleDeliveryVars } from '../../../vendor/scm/lib/delivery-planning-queries';
 import { assrSeqOf } from '../../../vendor/scm/lib/delivery-job';
+import { soRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
 import type { PhaseCrewPerson, ProjectPhaseCrewVars } from '../../../vendor/scm/lib/project-phase-crew-queries';
 
 export type ToArrangeCrew = { lorryId: string; driverId: string; helper1Id: string; helper2Id: string };
 
-type AssignRow = Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind'>;
+type AssignRow = Pick<PlanningOrder, 'row_type' | 'so_doc_no' | 'assr_id' | 'job_kind' | 'split_part' | 'row_do_id'>;
 
 /** The picked lorry and people by name: a project keeps its crew as names. */
 export type ToArrangeNames = { plate: string | null; driver: PhaseCrewPerson | null; helpers: PhaseCrewPerson[] };
@@ -39,7 +40,7 @@ const orNull = (v: string): string | null => v || null;
 export function toArrangeActionOf(o: AssignRow, date: string, crew: ToArrangeCrew, names: ToArrangeNames, stopNo: number): ToArrangeAction | null {
   const seats = { driverId: orNull(crew.driverId), helper1Id: orNull(crew.helper1Id), helper2Id: orNull(crew.helper2Id) };
   if (o.row_type === 'so') {
-    return { kind: 'schedule', vars: { type: 'so', id: o.so_doc_no, scheduleDate: date, tripDate: date, lorryId: orNull(crew.lorryId), ...seats, stopNo } };
+    return { kind: 'schedule', vars: { ...soRowTarget(o), scheduleDate: date, tripDate: date, lorryId: orNull(crew.lorryId), ...seats, stopNo } };
   }
   if (!crew.lorryId) return null;
   if (o.row_type === 'dp') {

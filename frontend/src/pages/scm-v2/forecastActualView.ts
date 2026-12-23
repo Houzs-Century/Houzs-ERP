@@ -3,19 +3,21 @@
 // department (owner 2026-12-21: 「然后actual P&L 也要有department P&L，总之forecast
 // performance P&L有的actual这里也要有哦」): All departments, the company — the
 // departments added up — or one department's part of every line; what its two
-// boxes hold and what they say on hover. Pure; the arithmetic is
-// vendor/shared/forecast-departments.ts, the server's copy byte for byte.
+// boxes hold and what they say on hover, a line's and its suppliers'. Pure; the
+// arithmetic is vendor/shared/forecast-departments.ts, the server's copy byte
+// for byte.
 // ----------------------------------------------------------------------------
 
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { autoLines, salesHome, splitSales, type AutoInputs, type EffectiveForecast, type LineProfile } from '../../vendor/shared/forecast-auto';
 import { actualDepartmentMonth, withDepartments, type DepartmentShares } from '../../vendor/shared/forecast-departments';
 import {
-  isAmountCell, isSalesAccount, monthFigures, ownOf,
-  type DepartmentMonth, type ForecastAccount, type ForecastCell, type TypedAs, type TypedLine,
+  boughtFrom, isAmountCell, isSalesAccount, monthFigures, ownOf,
+  type DepartmentMonth, type ForecastAccount, type ForecastCell, type SupplierFigure, type SupplierPurchases, type TypedAs, type TypedLine,
 } from '../../vendor/shared/forecast-pnl';
 import type { ForecastDraft } from './forecastDraft';
 import { ALL_DEPARTMENTS, type MonthView } from './forecastPerformanceView';
+import { fmtPctBeside } from './reports/FinanceGrid';
 import { monthName } from './reports/statementColumns';
 
 type Typed = Pick<ForecastDraft, 'grid' | 'sup' | 'departments'>;
@@ -25,20 +27,20 @@ export type ActualLine = MonthView['lines'][number];
 /** The months of Actual, the company's and each department's, with what is typed for single departments in them;
     `timedSales`: the months whose sales are still the worked-out ones. */
 export function actualByDepartment(
-  months: readonly string[], base: EffectiveForecast, typed: Typed, inputs: AutoInputs | null, accounts: ForecastAccount[], shares: DepartmentShares,
+  months: readonly string[], base: EffectiveForecast, typed: Typed, inputs: AutoInputs | null, accounts: ForecastAccount[], purchases: SupplierPurchases, shares: DepartmentShares,
 ): { months: Record<string, DepartmentMonth>; timedSales: EffectiveForecast['timedSales'] } {
   const counted = withDepartments(base, typed.grid, typed.departments, typed.sup, inputs, accounts, shares);
   return {
     months: Object.fromEntries(months.map((m) => [m, actualDepartmentMonth(
-      ownOf(counted.grid, m) ?? {}, ownOf(typed.sup, m) ?? {}, ownOf(typed.departments, m) ?? {}, ownOf(counted.usual, m) ?? {}, accounts, shares,
+      ownOf(counted.grid, m) ?? {}, ownOf(typed.sup, m) ?? {}, ownOf(typed.departments, m) ?? {}, ownOf(counted.usual, m) ?? {}, accounts, purchases, shares,
     )] as const)),
     timedSales: counted.timedSales,
   };
 }
 
 /** The company's month on its own, for as long as how a line is split by department is not read. */
-export function companyAlone(m: string, base: EffectiveForecast, typed: Typed, accounts: ForecastAccount[]): MonthView {
-  const { salesSen, lines, totals } = monthFigures(ownOf(base.grid, m) ?? {}, ownOf(typed.sup, m) ?? {}, accounts);
+export function companyAlone(m: string, base: EffectiveForecast, typed: Typed, accounts: ForecastAccount[], purchases: SupplierPurchases): MonthView {
+  const { salesSen, lines, totals } = monthFigures(ownOf(base.grid, m) ?? {}, ownOf(typed.sup, m) ?? {}, accounts, purchases);
   return {
     salesSen, baseSen: 0, events: 0, estimated: 0, fairs: [], figures: [], between: [],
     lines: lines.map((l) => ({ ...l, typed: null, systemSen: l.amountSen })), totals: { ...totals, betweenSen: 0 },
@@ -108,4 +110,31 @@ export function lineTitle(p: {
   }
   if (!p.worked) return null;
   return p.cell ? say(`Typed. The system's figure is ${fmtSenPlain(p.worked.sen)}.`, ifTyping(goBack)) : p.worked.how;
+}
+
+const partSays = (code: string, supplierId: string, purchases: SupplierPurchases): string => {
+  const bought = boughtFrom(purchases, code);
+  const sen = ownOf(bought, supplierId) ?? 0;
+  const whole = Object.values(bought).reduce((s, v) => s + v, 0);
+  return `Its part of the line: ${fmtPctBeside((sen / whole) * 100)} of what was bought on it over ${windowName(purchases.months)} (${fmtSenPlain(sen)} of ${fmtSenPlain(whole)}).`;
+};
+
+/** What a supplier's figure under a purchase line says on hover: its part, by what was bought from it lately; typed, what
+    stands there otherwise (`all`: on All departments, where it is typed). */
+export function supplierTitle(p: { figure: SupplierFigure | undefined; code: string; purchases: SupplierPurchases; all: boolean; canType: boolean }): string | null {
+  const { figure, code, purchases } = p;
+  if (!figure) return null;
+  const say = (text: string, ifTyping: string): string => (p.canType ? `${text} ${ifTyping}` : text);
+  if (figure.keyed === 'share') return say(partSays(code, figure.supplierId, purchases), 'Type RM or % to replace it.');
+  if (!p.all) return 'Its part of what is typed for the supplier on All departments.';
+  if (figure.shareSen === 0) return say('Typed.', 'Empty the box to take it off.');
+  return say(`Typed. Its part, by what was bought over ${windowName(purchases.months)}, is ${fmtSenPlain(figure.shareSen)}.`, 'Empty the box to go back to it.');
+}
+
+/** The same in the panel a figure opens: how it is typed, or its part and what was bought from it month by month. */
+export function supplierHow(p: { figure: SupplierFigure; code: string; purchases: SupplierPurchases; all: boolean }): string {
+  const { figure, code, purchases, all } = p;
+  if (figure.keyed !== 'share') return !all ? 'Typed on All departments.' : figure.keyed === 'percent' && figure.bp !== null ? `Typed as ${fmtBp(figure.bp)}%.` : 'Typed.';
+  const byMonth = ownOf(ownOf(purchases.lines, code), figure.supplierId) ?? {};
+  return `${partSays(code, figure.supplierId, purchases)} ${purchases.months.map((m) => `${monthName(m)} ${fmtSenPlain(ownOf(byMonth, m) ?? 0)}`).join(', ')}.`;
 }

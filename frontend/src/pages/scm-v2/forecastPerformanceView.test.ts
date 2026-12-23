@@ -6,7 +6,7 @@
    departments the change is for. The pages are ForecastPnl.test.tsx and
    ForecastPerformance.test.tsx; the arithmetic is backend/tests/forecastTyped.test.ts. */
 import { describe, expect, test } from 'vitest';
-import type { FairMonth, ForecastAccount, ForecastDepartments } from '../../vendor/shared/forecast-pnl';
+import { NO_PURCHASES, type FairMonth, type ForecastAccount, type ForecastDepartments } from '../../vendor/shared/forecast-pnl';
 import { ALL_DEPARTMENTS, boxText, departmentChoices, departmentMonths, typedCell, typingOf, viewOf, type ShownFigure } from './forecastPerformanceView';
 
 const ACCOUNTS: ForecastAccount[] = [
@@ -27,7 +27,7 @@ const DEPTS: ForecastDepartments = {
 const FAIRS: FairMonth[] = [{ month: '2026-12', events: 1, estimated: 0, amounts: { sales: 1_000_000 } }];
 
 describe('the departments of the Performance view', () => {
-  const months = departmentMonths(['2026-12', '2027-01'], { '2027-01': { '900-S001': { amtSen: 50_000 } } }, {}, {}, ACCOUNTS, FAIRS, new Set(), DEPTS, {});
+  const months = departmentMonths(['2026-12', '2027-01'], { '2027-01': { '900-S001': { amtSen: 50_000 } } }, {}, {}, ACCOUNTS, NO_PURCHASES, FAIRS, new Set(), DEPTS, {});
 
   test('All departments, then each department with anything in any month, in the columns’ order', () => {
     expect(departmentChoices(Object.values(months))).toEqual([
@@ -61,7 +61,7 @@ describe('the departments of the Performance view', () => {
   });
 
   test('a department typed for is offered, at zero too', () => {
-    const typed = departmentMonths(['2027-01'], {}, {}, {}, ACCOUNTS, [], new Set(), DEPTS, { '2027-01': { 'acc:900-S001': { ga: { amtSen: 0 } } } });
+    const typed = departmentMonths(['2027-01'], {}, {}, {}, ACCOUNTS, NO_PURCHASES, [], new Set(), DEPTS, { '2027-01': { 'acc:900-S001': { ga: { amtSen: 0 } } } });
     expect(departmentChoices(Object.values(typed)).map((c) => c.value)).toEqual([ALL_DEPARTMENTS, 'operation', 'ga']);
     expect(viewOf(typed['2027-01']!, 'ga').lines.map((l) => [l.code, l.amountSen, l.typed])).toEqual([['900-S001', 0, 'amount']]);
   });

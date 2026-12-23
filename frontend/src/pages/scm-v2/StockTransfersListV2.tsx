@@ -216,7 +216,8 @@ export function StockTransfersListV2() {
     if (await askConfirm({
       title: `Cancel transfer ${r.transfer_no}?`,
       body: "Stock movements will be reversed.",
-      confirmLabel: "Cancel transfer",
+      confirmLabel: "Cancel",
+      cancelLabel: "Keep it",
       danger: true,
     })) {
       cancelTransfer.mutate(r.id);

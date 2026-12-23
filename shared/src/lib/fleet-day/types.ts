@@ -26,6 +26,13 @@ export type PlanningOrder = {
   method_unset?: boolean | null;
   transfer_pending?: string | null;
   so_doc_no: string;
+  /* An order with several delivery orders, or with goods on none yet, is several
+     rows (owner 2026-12-22): one per delivery order plus Balance. Absent on every
+     other row, so read the key through rowRefOf and the save target through
+     soRowTarget (row-target.ts). */
+  split_part?: 'do' | 'balance' | null;
+  row_key?: string | null;
+  row_do_id?: string | null;
   debtor_code: string | null;
   debtor_name: string | null;
   phone: string | null;
@@ -47,6 +54,7 @@ export type PlanningOrder = {
   /* Delivery-planning admin free-text fields (owner 2026-09-22). SO rows only. */
   disposal_request: string | null;
   dp_remark: string | null;
+  so_note?: string | null;
   balance_sen: number;
   balance_sen_live: number | null;
   local_total_sen: number;

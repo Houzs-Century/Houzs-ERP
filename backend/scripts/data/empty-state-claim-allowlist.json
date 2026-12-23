@@ -192,8 +192,8 @@
       "why": "Reached only after the loadFailed arm above it has been ruled out; the failed read renders its own panel with a Retry button."
     },
     {
-      "file": "frontend/src/pages/scm-v2/DeliveryPlanning.tsx",
-      "text": "parts.push(`Skipped ${res.skipped.length} already fully delivered: ${res.skipped.map((r) => r.docNo).join(', ')}.`);",
+      "file": "frontend/src/vendor/scm/lib/convert-not-ready.ts",
+      "text": "if (done.length > 0) parts.push(`Skipped ${done.length} already fully delivered: ${done.map((r) => r.docNo).join(', ')}.`);",
       "why": "Reports what the server DID, document by document, and names each one — a per-document result the caller can check, not a conclusion drawn from an absence."
     },
     {

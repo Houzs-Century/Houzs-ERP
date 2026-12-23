@@ -49,7 +49,7 @@ const rowsOf = (at: Partial<ForecastTablePart> & Pick<ForecastTablePart, 'views'
   const sen = (code: string) => (m: string) => at.views[m]?.lines.find((l) => l.code === code)?.amountSen ?? 0;
   return forecastTableRows({
     dept: null, scopes, blocks: BLOCKS, showCodes: false, shows: has, line: (a) => figuresOver(scopes, sen(a.code), () => 100_000), apart: () => ({ first: [], last: [] }),
-    teams: { list: [], usual: () => 0, detail: () => () => null }, source: { id: 'source', label: 'Where the sales come from', cells: {} }, averaged: 'an average',
+    teams: { list: [], usual: () => 0, detail: () => () => null, parts: () => ({}) }, source: { id: 'source', label: 'Where the sales come from', cells: {} }, averaged: 'an average',
     groupDetail: () => () => null, chargeDetail: () => () => null, ...at,
   });
 };
@@ -129,7 +129,7 @@ describe('G&A’s payroll by HQ team', () => {
   });
 
   test('their rows stand under the payroll group’s lines, with their own names, and its total counts them once', () => {
-    const rows = rowsOf({ views: { '2026-12': VIEW }, dept: { name: 'G&A', selling: false }, teams: { list: LIST, usual, detail: () => () => null }, source: null });
+    const rows = rowsOf({ views: { '2026-12': VIEW }, dept: { name: 'G&A', selling: false }, teams: { list: LIST, usual, detail: () => () => null, parts: () => teamParts(LIST, usual, VIEW) }, source: null });
     expect(flat(rows)).toEqual([
       'G&A EXPENSES', '  Pay', '    SALARY', '    EPF', '    of which Finance team', '    of which HR team', '    of which Director team', '  = Total Pay', '  Office', '    WATER', '= Total G&A expenses', 'G&A PROFIT / (LOSS)',
     ]);

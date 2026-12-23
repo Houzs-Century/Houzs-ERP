@@ -30,8 +30,9 @@
 import type { AgingRow } from './aging';
 import { addMonthsYm, spreadSen, type CashLeg, type TermInfo } from './cashflow-pnl-forecast';
 
-/** An open order: what is still to come in, and the day it is to be delivered. */
-export type OpenOrder = { docNo: string; soDate: string; customer: string; balanceSen: number; deliveryDate: string | null };
+/** An open order: what is still to come in, and the day it is to be delivered. `customerCode`: the customer's code in
+    the books (acc/payments customerPartyCode), null when the order names none. */
+export type OpenOrder = { docNo: string; soDate: string; customer: string; customerCode: string | null; balanceSen: number; deliveryDate: string | null };
 
 export type BillKind = 'PI' | 'API' | 'LINE';
 
@@ -108,7 +109,7 @@ export function lessBillsCounted(costs: readonly CashLeg[], counted: readonly Ca
 
 export function billCashLegs(ym: string, b: DueBill, late: boolean, ap: { code: string; name: string }): CashLeg[] {
   const when = billMonth(b);
-  const base = { ym, fromYm: b.date.slice(0, 7), ref: b.docNo, source: 'bill' as const, flow: 'out' as const, party: b.supplier, note: `${when.how}${late ? ' · past due' : ''}` };
+  const base = { ym, fromYm: b.date.slice(0, 7), ref: b.docNo, source: 'bill' as const, flow: 'out' as const, party: b.supplier, who: { kind: 'supplier' as const, code: b.supplierCode }, note: `${when.how}${late ? ' · past due' : ''}` };
   if (late) return [{ ...base, code: ap.code, key: `${ap.code}:LATE`, name: LATE_BILLS_ROW, sen: b.sen }];
   if (b.parts.length === 0) return [{ ...base, code: ap.code, key: ap.code, name: ap.name, sen: b.sen }];
   return spreadSen(b.sen, b.parts.map((p) => ({ ...p, weight: p.sen }))).map((p) => ({ ...base, code: p.code, key: p.code, name: p.name, sen: p.sen }));
@@ -141,7 +142,7 @@ export function buildDocsLegs(input: DocsForecastInput): DocsForecast {
   const orderLeg = (ym: string, o: OpenOrder, late: boolean): CashLeg => ({
     ym, fromYm: o.soDate.slice(0, 7), ref: o.docNo, source: 'order', flow: 'in', code: arCode,
     key: `${arCode}:BAL:${late ? 'LATE' : 'ORD'}`, name: late ? LATE_ORDERS_ROW : ORDERS_ROW, group: SETTLEMENT,
-    sen: o.balanceSen, party: o.customer, note: `delivery ${String(o.deliveryDate)}${late ? ', passed' : ''} · balance on delivery`,
+    sen: o.balanceSen, party: o.customer, who: { kind: 'customer', code: o.customerCode }, note: `delivery ${String(o.deliveryDate)}${late ? ', passed' : ''} · balance on delivery`,
   });
   const billLegs = (ym: string, b: DueBill, late: boolean): CashLeg[] => {
     const when = billMonth(b);
