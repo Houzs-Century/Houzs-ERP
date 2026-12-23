@@ -254,7 +254,7 @@
         "tags": [
           "Delivery orders"
         ],
-        "description": "One DRAFT DO per parcel, delivery_type POSTAGE, customer and address from the SO. All parcels or none. No stock moves. A repeat with the same Idempotency-Key gets the first answer back with header Idempotent-Replay: true.",
+        "description": "One DRAFT DO per parcel, delivery_type POSTAGE, customer and address from the SO. All parcels or none. No stock moves. A repeat with the same Idempotency-Key gets the first answer back with header Idempotent-Replay: true. A refusal writes nothing and frees the key, so the corrected request may use the same key.",
         "parameters": [
           {
             "$ref": "#/components/parameters/CompanyId"
@@ -325,7 +325,64 @@
             "$ref": "#/components/responses/ServerError"
           },
           "503": {
-            "$ref": "#/components/responses/Unavailable"
+            "description": "Nothing certain was created. Retried with the same request and key: if the DOs were created after all, the retry answers with them.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "not_created": {
+                    "value": {
+                      "error": "not_created",
+                      "message": "Nothing was created. Please try again"
+                    }
+                  },
+                  "numbers_unavailable": {
+                    "value": {
+                      "error": "numbers_unavailable",
+                      "message": "No DO number could be given. Nothing was created, try again"
+                    }
+                  },
+                  "database_unavailable": {
+                    "value": {
+                      "error": "database_unavailable",
+                      "message": "The database is not available. Nothing was created"
+                    }
+                  },
+                  "idempotency_unavailable": {
+                    "value": {
+                      "error": "idempotency_unavailable",
+                      "message": "This write cannot be safely recorded right now."
+                    }
+                  },
+                  "idempotency_outcome_unknown": {
+                    "value": {
+                      "error": "idempotency_outcome_unknown",
+                      "message": "We could not confirm whether this was recorded."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is over 1 MiB. Not retried.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "idempotency_payload_too_large": {
+                    "value": {
+                      "error": "idempotency_payload_too_large",
+                      "message": "Idempotent requests are limited to 1 MiB."
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -710,6 +767,22 @@
           "soItemId": {
             "type": "string",
             "format": "uuid"
+          },
+          "parcelIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Endpoint 4: the place in the request of the parcel that was refused."
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SoAddress"
+            },
+            "description": "Endpoint 4, addresses_differ only: the address on each SO of the parcel."
+          },
+          "completed_status": {
+            "type": "integer",
+            "description": "idempotency_key_reused only: the status the first request with this key ended with."
           }
         },
         "required": [
@@ -925,7 +998,8 @@
               "properties": {
                 "warehouseId": {
                   "type": "string",
-                  "format": "uuid"
+                  "format": "uuid",
+                  "description": "The warehouse the goods are on: the SO lines' warehouse. Any other warehouse is refused."
                 },
                 "lines": {
                   "type": "array",
@@ -947,7 +1021,13 @@
                       "soItemId",
                       "qty"
                     ]
-                  }
+                  },
+                  "maxItems": 200
+                },
+                "addressSoNumber": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Sent only after staff checked that the SOs of this parcel go to one place: the SO whose name, phone and address the DO uses. Without it, SOs with different addresses are refused with addresses_differ."
                 }
               },
               "required": [
@@ -1131,6 +1211,68 @@
           "sent",
           "alreadySent"
         ]
+      },
+      "SoAddress": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One SO's delivery address, for staff to compare. Customer data: never logged.",
+        "properties": {
+          "soNumber": {
+            "type": "string"
+          },
+          "customerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address1": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address2": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postcode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "soNumber",
+          "customerName",
+          "phone",
+          "address1",
+          "address2",
+          "city",
+          "state",
+          "postcode"
+        ]
       }
     },
     "responses": {
@@ -1214,24 +1356,107 @@
         }
       },
       "CreateConflict": {
-        "description": "Too many units, or the Idempotency-Key is busy or reused with a different body.",
+        "description": "Refused, nothing was created. Not retried as it is: staff correct the parcels first. Only idempotency_in_flight is asked again later; after a crash it can take up to 24 hours to clear.",
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
             },
             "examples": {
-              "over_remaining": {
+              "addresses_differ": {
                 "value": {
-                  "error": "over_remaining",
-                  "message": "SO line has 1 unit left to deliver",
+                  "error": "addresses_differ",
+                  "message": "The SOs in this parcel have different addresses: HC-SO-2612-086, HC-SO-2612-087. Check whether they are the same place.",
+                  "parcelIndex": 0,
+                  "addresses": [
+                    {
+                      "soNumber": "HC-SO-2612-086",
+                      "customerName": "Tan Mei Ling",
+                      "phone": "+60120000001",
+                      "address1": "12 Jalan Contoh",
+                      "address2": null,
+                      "city": "Shah Alam",
+                      "state": "Selangor",
+                      "postcode": "40000"
+                    },
+                    {
+                      "soNumber": "HC-SO-2612-087",
+                      "customerName": "Tan Mei Ling",
+                      "phone": "+60120000001",
+                      "address1": "12 Jln Contoh",
+                      "address2": null,
+                      "city": "Shah Alam",
+                      "state": "Selangor",
+                      "postcode": "40000"
+                    }
+                  ]
+                }
+              },
+              "warehouse_mismatch": {
+                "value": {
+                  "error": "warehouse_mismatch",
+                  "message": "CHAIR-1 on HC-SO-2612-086 leaves from another warehouse than this parcel",
+                  "parcelIndex": 0,
                   "soItemId": "4d5e6f70-0000-4000-8000-000000000020"
                 }
               },
-              "idempotency_conflict": {
+              "over_remaining": {
                 "value": {
-                  "error": "idempotency_conflict",
-                  "message": "This key is still in progress"
+                  "error": "over_remaining",
+                  "message": "CHAIR-1 on HC-SO-2612-086: 2 asked, 1 left to deliver",
+                  "soItemId": "4d5e6f70-0000-4000-8000-000000000020"
+                }
+              },
+              "mixed_customers": {
+                "value": {
+                  "error": "mixed_customers",
+                  "message": "One parcel can only carry goods of one customer",
+                  "parcelIndex": 0
+                }
+              },
+              "so_not_deliverable": {
+                "value": {
+                  "error": "so_not_deliverable",
+                  "message": "Sales Order HC-SO-2612-086 is on hold, so a Delivery Order cannot be created from it."
+                }
+              },
+              "sofa_no_batch": {
+                "value": {
+                  "error": "sofa_no_batch",
+                  "message": "No single batch covers this sofa",
+                  "parcelIndex": 0
+                }
+              },
+              "sofa_partial_set": {
+                "value": {
+                  "error": "sofa_partial_set",
+                  "message": "A sofa set must ship whole from one batch",
+                  "parcelIndex": 0
+                }
+              },
+              "sofa_set_po_split": {
+                "value": {
+                  "error": "sofa_set_po_split",
+                  "message": "A sofa set must ship against one purchase order"
+                }
+              },
+              "idempotency_in_flight": {
+                "value": {
+                  "error": "idempotency_in_flight",
+                  "message": "This request is already being processed."
+                }
+              },
+              "idempotency_key_reused": {
+                "value": {
+                  "error": "idempotency_key_reused",
+                  "message": "An earlier submission under this key already finished with different data.",
+                  "completed_status": 201
+                }
+              },
+              "idempotency_key_conflict": {
+                "value": {
+                  "error": "idempotency_key_conflict",
+                  "message": "This request key is already owned by another operation."
                 }
               }
             }

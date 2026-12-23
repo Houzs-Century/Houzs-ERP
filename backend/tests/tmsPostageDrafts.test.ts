@@ -1,0 +1,284 @@
+import { readFileSync } from 'node:fs';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Env } from '../src/types';
+import { fakeSb } from '../src/scm/lib/fake-postgrest';
+
+type Row = Record<string, unknown>;
+const tables: Record<string, Row[]> = {};
+const state = { throwOnClient: false, failInsertOf: null as string | null, loseCommitAnswer: false, claims: 0 };
+const keys = new Map<string, { hash: string; status: number | null; body: string | null }>();
+
+function client() {
+  const sb = fakeSb(tables, {}, [], [], null);
+  sb.rpcHandlers.next_doc_no_n = (a) => { state.claims += 1; return Number(a.p_floor) + state.claims; };
+  return sb;
+}
+vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => { if (state.throwOnClient) throw new Error('db-host-7 is down'); return client(); } }));
+vi.mock('../src/db/d1-compat', () => ({ d1Compat: () => fakeDb }));
+vi.mock('../src/db/pg', () => ({ resolveDatabaseUrl: (e: { DATABASE_URL?: string }) => e.DATABASE_URL ?? '', getSql: () => ({}) }));
+vi.mock('../src/scm/lib/stock-post-tx', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  stockTxOver: () => async (work: (tx: unknown) => Promise<{ ok: boolean }>) => {
+    const before = structuredClone(tables);
+    const sb = client();
+    const tx = { ...sb, from: (t: string) => { if (t === state.failInsertOf) throw new Error(`refused ${t}`); return sb.from(t); } };
+    try {
+      const out = await work(tx);
+      return state.loseCommitAnswer ? { ok: false } : out;
+    } catch {
+      for (const k of Object.keys(tables)) delete tables[k];
+      Object.assign(tables, before);
+      return { ok: false };
+    }
+  },
+}));
+
+const { tmsInternalApp } = await import('../src/scm/routes/tms-internal-app');
+const { postageDraftId } = await import('../src/scm/lib/tms-postage-drafts');
+
+const fakeDb = {
+  prepare: (sql: string) => ({
+    bind: (...a: unknown[]) => ({
+      first: async () => {
+        const k = keys.get(`${a[0]}|${a[1]}|${a[2]}|${a[3]}`);
+        return k ? { status_code: k.status, response_body: k.body, request_hash: k.hash } : null;
+      },
+      run: async () => {
+        if (/INSERT INTO idempotency_keys/.test(sql)) keys.set(`${a[2]}|${a[3]}|${a[0]}|${a[1]}`, { hash: String(a[4]), status: null, body: null });
+        if (/UPDATE idempotency_keys/.test(sql)) Object.assign(keys.get(`${a[2]}|${a[3]}|${a[4]}|${a[5]}`)!, { status: a[0], body: a[1] });
+        if (/DELETE FROM idempotency_keys/.test(sql)) keys.delete(`${a[0]}|${a[1]}|${a[2]}|${a[3]}`);
+        return {};
+      },
+    }),
+  }),
+};
+const env = { TMS_SERVICE_TOKEN: 't', DATABASE_URL: 'pg' } as unknown as Env;
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const WH_A = id(901), WH_B = id(902), WH_OTHER = id(903);
+const KEY = id(5000);
+
+type Parcel = { warehouseId?: string; addressSoNumber?: string; lines: Array<[number, number]> };
+const body = (...parcels: Parcel[]) => ({
+  parcels: parcels.map(({ warehouseId = WH_A, addressSoNumber, lines }) => ({
+    warehouseId, ...(addressSoNumber ? { addressSoNumber } : {}), lines: lines.map(([n, qty]) => ({ soItemId: id(n), qty })),
+  })),
+});
+async function send(payload: unknown, { key = KEY as string | null, company = '1' } = {}) {
+  const res = await tmsInternalApp.request('/internal/tms/delivery-orders/postage-drafts', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer t', 'x-company-id': company, 'x-acting-user': 'user-7', 'content-type': 'application/json',
+      ...(key ? { 'idempotency-key': key } : {}),
+    },
+    body: typeof payload === 'string' ? payload : JSON.stringify(payload),
+  }, env);
+  return { status: res.status, replay: res.headers.get('Idempotent-Replay'), json: (await res.json()) as Row & { error?: string; parcels?: Array<{ index: number; doId: string; doNumber: string }> } };
+}
+const so = (docNo: string, extra: Row = {}): Row => ({
+  doc_no: docNo, company_id: 1, status: 'CONFIRMED', on_hold: false, debtor_code: 'C-1', debtor_name: 'Tan Mei Ling', phone: '0123456789',
+  address1: '12 Jalan ABC', address2: 'Taman Satu', city: 'Shah Alam', customer_state: 'Selangor', postcode: '40000', currency: 'MYR',
+  customer_delivery_date: '2026-12-30', ...extra,
+});
+const item = (n: number, docNo: string, extra: Row = {}): Row => ({
+  id: id(n), doc_no: docNo, company_id: 1, item_code: `CHAIR-${n}`, item_group: 'chair', description: `Chair ${n}`, qty: 3, unit_price_sen: 1000, unit_cost_sen: 400,
+  discount_sen: 0, warehouse_id: WH_A, cancelled: false, line_no: n, photo_urls: [`photo-${n}`], variants: null, created_at: '2026-12-01', ...extra,
+});
+const dos = () => tables.delivery_orders!;
+const doLines = () => tables.delivery_order_items!;
+const nothingWritten = () => { expect(dos()).toEqual([]); expect(doLines()).toEqual([]); };
+
+beforeEach(() => {
+  for (const k of Object.keys(tables)) delete tables[k];
+  keys.clear();
+  Object.assign(state, { throwOnClient: false, failInsertOf: null, loseCommitAnswer: false, claims: 0 });
+  Object.assign(tables, {
+    companies: [{ id: 1, code: 'HOUZS' }, { id: 2, code: '2990' }],
+    warehouses: [{ id: WH_A, company_id: 1 }, { id: WH_B, company_id: 1 }, { id: WH_OTHER, company_id: 2 }],
+    mfg_sales_orders: [so('SO-1'), so('SO-2'), so('SO-9', { company_id: 2 })],
+    mfg_sales_order_items: [item(1, 'SO-1'), item(2, 'SO-1'), item(3, 'SO-2'), item(9, 'SO-9', { company_id: 2, warehouse_id: WH_OTHER })],
+    delivery_orders: [], delivery_order_items: [], entity_audit_log: [], inventory_movements: [], autocount_outbox: [],
+  });
+});
+
+describe('POST /internal/tms/delivery-orders/postage-drafts', () => {
+  test('one DRAFT postage DO per parcel, in request order, with the SO\'s customer and address', async () => {
+    const r = await send(body({ lines: [[1, 2]] }, { lines: [[2, 1], [1, 1]] }));
+    expect(r.status).toBe(201);
+    expect(r.json).toEqual({ parcels: [
+      { index: 0, doId: await postageDraftId(1, KEY, 0), doNumber: expect.stringMatching(/^HC-DO-\d{4}-001$/) },
+      { index: 1, doId: await postageDraftId(1, KEY, 1), doNumber: expect.stringMatching(/^HC-DO-\d{4}-002$/) },
+    ] });
+    expect(dos()).toHaveLength(2);
+    expect(dos()[0]).toMatchObject({
+      company_id: 1, status: 'DRAFT', delivery_type: 'POSTAGE', warehouse_id: WH_A, so_doc_no: 'SO-1', is_dropship: false, debtor_name: 'Tan Mei Ling',
+      address1: '12 Jalan ABC', address2: 'Taman Satu', city: 'Shah Alam', customer_state: 'Selangor', postcode: '40000', customer_delivery_date: '2026-12-30',
+      local_total_sen: 2000, total_cost_sen: 800, line_count: 1,
+    });
+    expect(doLines().map((l) => [l.delivery_order_id, l.so_item_id, l.qty, l.line_no, l.company_id])).toEqual([
+      [r.json.parcels![0]!.doId, id(1), 2, 0, 1], [r.json.parcels![1]!.doId, id(1), 1, 0, 1], [r.json.parcels![1]!.doId, id(2), 1, 1, 1],
+    ]);
+    expect(doLines()[0]!.photo_urls).toEqual(['photo-1']);
+  });
+
+  test('no stock movement and nothing for AutoCount; one history row per DO, signed by the TMS', async () => {
+    await send(body({ lines: [[1, 1]] }, { lines: [[2, 1]] }));
+    expect(tables.inventory_movements).toEqual([]);
+    expect(tables.autocount_outbox).toEqual([]);
+    const created = tables.entity_audit_log!.filter((a) => a.action === 'CREATE');
+    expect(created.map((a) => [a.entity_id, a.actor_name_snapshot, a.source, a.status_snapshot])).toEqual(dos().map((d) => [d.id, 'TMS (user-7)', 'tms', 'DRAFT']));
+  });
+
+  test('the 2990 company gets its own number series', async () => {
+    const r = await send(body({ warehouseId: WH_OTHER, lines: [[9, 1]] }), { company: '2' });
+    expect(r.status).toBe(201);
+    expect(r.json.parcels![0]!.doNumber).toMatch(/^2990-DO-/);
+    expect(dos()[0]!.company_id).toBe(2);
+  });
+
+  test('the goods of a sibling parcel are not noted as pending; what no parcel takes is', async () => {
+    await send(body({ lines: [[1, 3]] }, { lines: [[2, 2]] }));
+    expect(dos().map((d) => d.note)).toEqual(['Pending items, not on this DO - SO-1: CHAIR-2 x1', 'Pending items, not on this DO - SO-1: CHAIR-2 x1']);
+  });
+
+  test('one SO line split over parcels: the discounts add up to the line\'s discount', async () => {
+    tables.mfg_sales_order_items![0]!.discount_sen = 100;
+    expect((await send(body({ lines: [[1, 1]] }, { lines: [[1, 1]] }, { lines: [[1, 1]] }))).status).toBe(201);
+    expect(doLines().map((l) => Number(l.discount_sen)).reduce((a, b) => a + b, 0)).toBe(100);
+  });
+});
+
+describe('SOs with different addresses in one parcel', () => {
+  test('the same place written with other case, spaces and punctuation makes one DO without asking', async () => {
+    Object.assign(tables.mfg_sales_orders![1]!, { address1: '12, JALAN  abc', phone: '0199999999' });
+    const r = await send(body({ lines: [[1, 1], [3, 1]] }));
+    expect(r.status).toBe(201);
+    expect(dos()).toHaveLength(1);
+    expect(dos()[0]).toMatchObject({ so_doc_no: 'SO-1', ref: 'Merged from SO-1, SO-2' });
+    expect(String(dos()[0]!.phone)).toContain('123456789');
+  });
+
+  test('another address is refused with both addresses, and nothing is written', async () => {
+    tables.mfg_sales_orders![1]!.address1 = '99 Jalan XYZ';
+    const r = await send(body({ lines: [[2, 1]] }, { lines: [[1, 1], [3, 1]] }));
+    expect(r.status).toBe(409);
+    expect(r.json).toEqual({
+      error: 'addresses_differ', parcelIndex: 1,
+      message: 'The SOs in this parcel have different addresses: SO-1, SO-2. Check whether they are the same place.',
+      addresses: [
+        { soNumber: 'SO-1', customerName: 'Tan Mei Ling', phone: '0123456789', address1: '12 Jalan ABC', address2: 'Taman Satu', city: 'Shah Alam', state: 'Selangor', postcode: '40000' },
+        { soNumber: 'SO-2', customerName: 'Tan Mei Ling', phone: '0123456789', address1: '99 Jalan XYZ', address2: 'Taman Satu', city: 'Shah Alam', state: 'Selangor', postcode: '40000' },
+      ],
+    });
+    nothingWritten();
+  });
+
+  test('staff say it is one place and choose SO-2: one DO with SO-2\'s name, phone and address, by the same key', async () => {
+    Object.assign(tables.mfg_sales_orders![1]!, { address1: 'No. 12, Jalan ABC', debtor_name: 'Tan M. L.', phone: '0199999999' });
+    expect((await send(body({ lines: [[1, 1], [3, 1]] }))).status).toBe(409);
+    const r = await send(body({ addressSoNumber: 'SO-2', lines: [[1, 1], [3, 1]] }));
+    expect(r.status).toBe(201);
+    expect(dos()).toHaveLength(1);
+    expect(dos()[0]).toMatchObject({ so_doc_no: 'SO-1', address1: 'No. 12, Jalan ABC', debtor_name: 'Tan M. L.' });
+    expect(String(dos()[0]!.phone)).toContain('199999999');
+  });
+
+  test('an SO that is not in the parcel cannot give the address', async () => {
+    expect(await send(body({ addressSoNumber: 'SO-2', lines: [[1, 1]] }))).toMatchObject({ status: 400, json: { error: 'invalid_body', parcelIndex: 0 } });
+    nothingWritten();
+  });
+});
+
+describe('refusals write nothing and free the key', () => {
+  const cases: Array<[string, () => unknown, number, Row]> = [
+    ['goods on another warehouse', () => body({ warehouseId: WH_B, lines: [[1, 1]] }), 409, { error: 'warehouse_mismatch', parcelIndex: 0, soItemId: id(1) }],
+    ['goods of two warehouses in one parcel', () => { tables.mfg_sales_order_items![1]!.warehouse_id = WH_B; return body({ lines: [[1, 1], [2, 1]] }); }, 409, { error: 'warehouse_mismatch', soItemId: id(2) }],
+    ['one SO line over two parcels, more than is left', () => body({ lines: [[1, 2]] }, { lines: [[1, 2]] }), 409, { error: 'over_remaining', soItemId: id(1) }],
+    ['two customers in one parcel', () => { tables.mfg_sales_orders![1]!.debtor_code = 'C-2'; return body({ lines: [[1, 1], [3, 1]] }); }, 409, { error: 'mixed_customers', parcelIndex: 0 }],
+    ['an SO on hold', () => { tables.mfg_sales_orders![0]!.on_hold = true; return body({ lines: [[1, 1]] }); }, 409, { error: 'so_not_deliverable' }],
+    ['a cancelled SO line', () => { tables.mfg_sales_order_items![0]!.cancelled = true; return body({ lines: [[1, 1]] }); }, 404, { error: 'not_found_in_company', soItemId: id(1) }],
+    ['another company\'s SO line', () => body({ lines: [[9, 1]] }), 404, { error: 'not_found_in_company', soItemId: id(9) }],
+    ['another company\'s warehouse', () => body({ warehouseId: WH_OTHER, lines: [[1, 1]] }), 404, { error: 'not_found_in_company', parcelIndex: 0 }],
+    ['a body that is not JSON', () => '{', 400, { error: 'invalid_body' }],
+    ['no lines', () => ({ parcels: [{ warehouseId: WH_A, lines: [] }] }), 400, { error: 'invalid_body', message: 'parcels[0].lines is missing or empty' }],
+    ['half a unit', () => body({ lines: [[1, 0.5]] }), 400, { error: 'invalid_body', message: 'parcels[0].lines[0].qty is not a whole number of 1 or more' }],
+    ['an unknown field', () => ({ parcels: [{ warehouseId: WH_A, lines: [{ soItemId: id(1), qty: 1, price: 5 }] }] }), 400, { error: 'invalid_body', message: 'parcels[0].lines[0].price is not a known field' }],
+  ];
+  test.each(cases)('%s', async (_name, make, status, want) => {
+    const r = await send(make());
+    expect(r).toMatchObject({ status, json: want });
+    nothingWritten();
+    expect(keys.size).toBe(0);
+  });
+
+  test('an SO line with no warehouse leaves from the parcel\'s, and a service line has no warehouse to match', async () => {
+    tables.mfg_sales_order_items![0]!.warehouse_id = null;
+    Object.assign(tables.mfg_sales_order_items![1]!, { item_group: 'service', warehouse_id: WH_B });
+    expect((await send(body({ lines: [[1, 1], [2, 1]] }))).status).toBe(201);
+  });
+
+  test.each([null, 'not-a-uuid'])('Idempotency-Key %s answers 400', async (key) => {
+    expect(await send(body({ lines: [[1, 1]] }), { key })).toMatchObject({ status: 400, json: { error: 'invalid_body' } });
+    nothingWritten();
+  });
+});
+
+describe('safe to repeat, and all or nothing', () => {
+  test('the same request again gets the first answer back and makes no DO', async () => {
+    const first = await send(body({ lines: [[1, 1]] }));
+    const again = await send(body({ lines: [[1, 1]] }));
+    expect(again).toEqual({ status: 201, replay: 'true', json: first.json });
+    expect(dos()).toHaveLength(1);
+  });
+
+  test('the same key with another body answers idempotency_key_reused', async () => {
+    await send(body({ lines: [[1, 1]] }));
+    expect(await send(body({ lines: [[1, 2]] }))).toMatchObject({ status: 409, json: { error: 'idempotency_key_reused' } });
+    expect(dos()).toHaveLength(1);
+  });
+
+  test('the key record is gone (24 hours): the same request finds its DOs, another body is refused', async () => {
+    const first = await send(body({ lines: [[1, 1]] }, { lines: [[2, 1]] }));
+    keys.clear();
+    expect(await send(body({ lines: [[1, 1]] }, { lines: [[2, 1]] }))).toEqual({ status: 201, replay: null, json: first.json });
+    keys.clear();
+    expect(await send(body({ lines: [[1, 1]] }, { lines: [[2, 2]] }))).toMatchObject({ status: 409, json: { error: 'idempotency_key_reused' } });
+    expect(dos()).toHaveLength(2);
+  });
+
+  test('the commit worked but its answer was lost: the DOs are found and answered', async () => {
+    state.loseCommitAnswer = true;
+    expect(await send(body({ lines: [[1, 1]] }))).toMatchObject({ status: 201, json: { parcels: [{ index: 0 }] } });
+    expect(dos()).toHaveLength(1);
+  });
+
+  test('the lines fail to write: 503, no DO is left, and the same key works on the next try', async () => {
+    state.failInsertOf = 'delivery_order_items';
+    expect(await send(body({ lines: [[1, 1]] }, { lines: [[2, 1]] }))).toMatchObject({ status: 503, json: { error: 'not_created' } });
+    nothingWritten();
+    state.failInsertOf = null;
+    expect((await send(body({ lines: [[1, 1]] }, { lines: [[2, 1]] }))).status).toBe(201);
+    expect(dos()).toHaveLength(2);
+  });
+});
+
+test('an unexpected crash answers 500 with no detail, frees the key, and the same request works afterwards', async () => {
+  state.throwOnClient = true;
+  expect(await send(body({ lines: [[1, 1]] }))).toMatchObject({ status: 500, json: { error: 'internal_error', message: 'Something went wrong. Please try again.' } });
+  expect(keys.size).toBe(0);
+  state.throwOnClient = false;
+  expect((await send(body({ lines: [[1, 1]] }))).status).toBe(201);
+});
+
+test('every error code the route can answer is in the contract', () => {
+  const spec = JSON.parse(readFileSync(new URL('../contracts/tms-internal.openapi.json', import.meta.url), 'utf8'));
+  const listed = new Set<string>();
+  for (const r of Object.values(spec.paths['/delivery-orders/postage-drafts'].post.responses) as Array<{ $ref?: string; content?: unknown }>) {
+    const full = r.$ref ? spec.components.responses[r.$ref.split('/').pop()!] : r;
+    for (const e of Object.values(full.content['application/json'].examples ?? {}) as Array<{ value: { error?: string } }>) if (e.value.error) listed.add(e.value.error);
+  }
+  const src = ['src/scm/lib/tms-postage-drafts.ts', 'src/middleware/idempotency.ts'].map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')).join('\n');
+  const answered = [...src.matchAll(/refuse\(\d+, '(\w+)'|error: "(idempotency_\w+)"/g)].map((m) => m[1] ?? m[2]!);
+  expect(answered.length).toBeGreaterThan(12);
+  expect([...new Set(answered)].filter((e) => !listed.has(e))).toEqual([]);
+});
