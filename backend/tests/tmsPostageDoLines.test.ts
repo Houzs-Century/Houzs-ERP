@@ -62,6 +62,7 @@ beforeEach(() => {
     { id: id(3), company_id: 2, delivery_type: 'POSTAGE', do_number: 'DO-3', so_doc_no: 'SO-3', status: 'DRAFT', warehouse_id: WH },
     { id: id(4), company_id: 1, delivery_type: 'POSTAGE', do_number: 'DO-4', so_doc_no: 'SO-1', status: 'IN_TRANSIT', warehouse_id: WH },
   ];
+  tables.mfg_sales_order_items = [];
   tables.delivery_order_items = [
     { id: id(11), line_no: 1, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), item_code: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unit_price_sen: 5900 },
     { id: id(12), line_no: 2, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), item_code: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 3900 },
@@ -75,7 +76,7 @@ describe('GET /internal/tms/delivery-orders/lines', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       deliveryOrders: [{
-        doId: id(1), doNumber: 'DO-1', soNumber: 'SO-1', status: 'DRAFT', warehouseId: WH,
+        doId: id(1), doNumber: 'DO-1', soNumbers: ['SO-1'], status: 'DRAFT', warehouseId: WH,
         lines: [
           { lineId: id(11), itemCode: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unitPriceSen: 5900 },
           { lineId: id(12), itemCode: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unitPriceSen: 3900 },
@@ -116,7 +117,9 @@ describe('GET /internal/tms/delivery-orders/lines', () => {
     expect(parseDoIds(`${id(1)},${id(1)}`)).toEqual({ ok: true, ids: [id(1)] });
   });
 
-  test.each(['delivery_orders', 'delivery_order_items'])('a failed read of %s answers 500 load_failed, never an empty list', async (table) => {
+  test.each(['delivery_orders', 'delivery_order_items', 'mfg_sales_order_items'])('a failed read of %s answers 500 load_failed, never an empty list', async (table) => {
+    tables.mfg_sales_order_items = [{ id: 'soi-1', doc_no: 'SO-1', company_id: 1 }];
+    tables.delivery_order_items[0].so_item_id = 'soi-1';
     failOn.add(table);
     const res = await call(id(1));
     expect(res.status).toBe(500);
@@ -188,5 +191,72 @@ describe('every line comes back, however many there are (PostgREST returns at mo
     const res = await call(ids);
     expect(res.status).toBe(500);
     expect(((await res.json()) as { error: string }).error).toBe('load_failed');
+  });
+});
+
+describe('soNumbers: every SO the DO carries goods for (its lines), the header only as a fallback', () => {
+  const soItem = (n: number, doc: string, company = 1): Row => ({ id: `soi-${n}`, doc_no: doc, company_id: company });
+  const line = (n: number, soItemId: string | null, company = 1, doN = 1): Row => ({
+    id: id(500 + n), company_id: company, delivery_order_id: id(doN), so_item_id: soItemId, line_no: n,
+    created_at: '2026-12-22T00:00:00Z', item_code: `ITEM-${n}`, description: null, qty: 1, uom: 'UNIT', unit_price_sen: 100,
+  });
+  const soNumbers = async () => {
+    const res = await call(id(1));
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { deliveryOrders: Array<{ soNumbers: string[] }> }).deliveryOrders[0].soNumbers;
+  };
+
+  beforeEach(() => {
+    tables.mfg_sales_order_items = [soItem(1, 'SO-1'), soItem(2, 'SO-1'), soItem(3, 'SO-2'), soItem(4, 'SO-10')];
+  });
+
+  test('lines of SO-1 and SO-2 on one DO: both, sorted', async () => {
+    tables.delivery_order_items = [line(1, 'soi-3'), line(2, 'soi-1')];
+    expect(await soNumbers()).toEqual(['SO-1', 'SO-2']);
+  });
+
+  test('several lines of one SO: that SO once', async () => {
+    tables.delivery_order_items = [line(1, 'soi-1'), line(2, 'soi-2'), line(3, 'soi-1')];
+    expect(await soNumbers()).toEqual(['SO-1']);
+  });
+
+  test('header SO-1 with only SO-2 lines: only SO-2', async () => {
+    tables.delivery_order_items = [line(1, 'soi-3')];
+    expect(await soNumbers()).toEqual(['SO-2']);
+  });
+
+  test('some lines linked and some not: only the linked SOs', async () => {
+    tables.delivery_order_items = [line(1, 'soi-4'), line(2, null), line(3, 'soi-3')];
+    expect(await soNumbers()).toEqual(['SO-10', 'SO-2']);
+  });
+
+  test.each([
+    ['no line names an SO item', () => [line(1, null), line(2, null)]],
+    ['the DO has no lines', () => []],
+  ])('%s: the header', async (_n, lines) => {
+    tables.delivery_order_items = lines();
+    expect(await soNumbers()).toEqual(['SO-1']);
+  });
+
+  test('an empty header with linked lines answers normally', async () => {
+    tables.delivery_orders[0].so_doc_no = null;
+    tables.delivery_order_items = [line(1, 'soi-3')];
+    expect(await soNumbers()).toEqual(['SO-2']);
+  });
+
+  test('no SO at all (empty header, no linked line) answers load_failed naming the DO', async () => {
+    tables.delivery_orders[0].so_doc_no = null;
+    tables.delivery_order_items = [line(1, null)];
+    const res = await call(id(1));
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string; message: string };
+    expect(body.error).toBe('load_failed');
+    expect(body.message).toContain('DO-1');
+  });
+
+  test('another company\'s SO items and lines never come back', async () => {
+    tables.mfg_sales_order_items.push(soItem(9, 'SO-OTHER-CO', 2));
+    tables.delivery_order_items = [line(1, 'soi-1'), line(2, 'soi-9', 2), line(3, 'soi-9')];
+    expect(await soNumbers()).toEqual(['SO-1']);
   });
 });

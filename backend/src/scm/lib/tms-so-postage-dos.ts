@@ -1,6 +1,7 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { scopeToCompanyId } from './companyScope';
-import { chunkIn, paginateAll } from './paginate-all';
+import { chunkIn } from './paginate-all';
+import { doIdsOfSo } from './tms-do-so-membership';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 
@@ -19,14 +20,9 @@ const broken = (r: { error: unknown; truncated: boolean }) => Boolean(r.error) |
 
 /**
  * An SO of this company with its postage DOs, newest first, cancelled included.
- *
- * A DO can carry goods of several SOs of one customer, so a DO belongs to every
- * SO one of its lines comes from (`delivery_order_items.so_item_id` to
- * `mfg_sales_order_items.doc_no`), the rule of `resolveDoSourceSos`. The header
- * `so_doc_no` counts only for a DO none of whose lines names an SO item.
- *
- * `not_found` when the SO is not in the company. Any failed or truncated read
- * is `load_failed`, never a 404 or a short list. Every read carries company_id.
+ * Which DOs belong to the SO is decided by `doIdsOfSo` (tms-do-so-membership.ts),
+ * the rule endpoint 1 shares. `not_found` when the SO is not in the company; any
+ * failed or truncated read is `load_failed`, never a 404 or a short list.
  */
 export async function readSoPostageDos(sb: Sb, companyId: number, soNumber: string): Promise<{ ok: true; so: TmsSoPostageDos } | Failed> {
   const { data: so, error: soErr } = await scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, debtor_name'), companyId)
@@ -36,41 +32,10 @@ export async function readSoPostageDos(sb: Sb, companyId: number, soNumber: stri
   if (!so) return { ok: false, reason: 'not_found', message: 'No such SO in this company' };
   const head = so as { doc_no: string; debtor_name: string };
 
-  const soItems = await paginateAll<{ id: string }>((from, to) =>
-    scopeToCompanyId(sb.from('mfg_sales_order_items').select('id'), companyId)
-      .eq('doc_no', head.doc_no)
-      .order('id', { ascending: true })
-      .range(from, to));
-  if (broken(soItems) || !soItems.data) return loadFailed('Could not read the SO lines');
+  const members = await doIdsOfSo(sb, companyId, head.doc_no);
+  if (!members.ok) return loadFailed(members.message);
 
-  const linked = await chunkIn<{ delivery_order_id: string }>(soItems.data.map((i) => i.id), (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_order_items').select('delivery_order_id'), companyId)
-      .in('so_item_id', batch)
-      .order('id', { ascending: true })
-      .range(from, to));
-  if (broken(linked)) return loadFailed('Could not read the DO lines');
-  const doIds = new Set(linked.data.map((l) => l.delivery_order_id));
-
-  const byHeader = await paginateAll<{ id: string }>((from, to) =>
-    scopeToCompanyId(sb.from('delivery_orders').select('id'), companyId)
-      .eq('so_doc_no', head.doc_no)
-      .eq('delivery_type', 'POSTAGE')
-      .order('id', { ascending: true })
-      .range(from, to));
-  if (broken(byHeader) || !byHeader.data) return loadFailed('Could not read the DOs');
-  const headerOnly = byHeader.data.map((d) => d.id).filter((doId) => !doIds.has(doId));
-
-  const withSoLines = await chunkIn<{ delivery_order_id: string }>(headerOnly, (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_order_items').select('delivery_order_id'), companyId)
-      .in('delivery_order_id', batch)
-      .not('so_item_id', 'is', null)
-      .order('id', { ascending: true })
-      .range(from, to));
-  if (broken(withSoLines)) return loadFailed('Could not read the DO lines');
-  const belongElsewhere = new Set(withSoLines.data.map((l) => l.delivery_order_id));
-  for (const doId of headerOnly) if (!belongElsewhere.has(doId)) doIds.add(doId);
-
-  const dos = await chunkIn<DoRow>([...doIds], (batch, from, to) =>
+  const dos = await chunkIn<DoRow>([...members.doIds], (batch, from, to) =>
     scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, status, dispatched_at, delivered_at, created_at'), companyId)
       .in('id', batch)
       .eq('delivery_type', 'POSTAGE')
