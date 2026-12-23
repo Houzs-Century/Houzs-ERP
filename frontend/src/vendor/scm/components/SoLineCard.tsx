@@ -26,6 +26,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useBlurDismiss } from '../../../hooks/useBlurDismiss';
 import { Trash2, ImagePlus, X } from 'lucide-react';
 import {
   computeMfgLinePrice,
@@ -292,6 +293,7 @@ const SoLineCardInner = ({
      `isAdminLevel(staff?.role)` (the same gate the Unit Price locks on). */
   const showPrices = false;
 
+  const afterBlur = useBlurDismiss();
   const [search, setSearch] = useState(draft.description || draft.itemCode || '');
   const [picked, setPicked]         = useState<MfgProductRow | null>(null);
   const [showPicker, setShowPicker]   = useState(false);
@@ -663,12 +665,12 @@ const SoLineCardInner = ({
                 style={unmatchedFreeText ? { borderColor: 'var(--c-festive-b, #B8331F)' } : undefined}
                 autoFocus
                 onFocus={(e) => { setShowPicker(true); e.currentTarget.select(); }}
-                onBlur={() => setTimeout(() => {
+                onBlur={() => afterBlur(() => {
                   setShowPicker(false);
                   /* No new pick — bring the picked SKU back (owner 2026-08-09:
                      "点了也不会不见,可以继续 search 别的,再换"). */
                   if (draft.itemCode && draft.description) setSearch(draft.description);
-                }, 150)}
+                })}
                 onChange={(e) => { setSearch(e.target.value); setShowPicker(true); }}
               />
               {unmatchedFreeText && !showPicker && (
@@ -1302,6 +1304,7 @@ const FabricColourCombobox = ({
   required?: boolean;
   onSelect: (c: FabricColourRow) => void;
 }) => {
+  const afterBlur = useBlurDismiss();
   const [open, setOpen]     = useState(false);
   const [search, setSearch] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -1340,7 +1343,7 @@ const FabricColourCombobox = ({
              KEEP the current value in view: seed the search with it and
              select-all so typing replaces. Blur already restores `value`. */
           onFocus={(e) => { setOpen(true); setSearch(value ?? ''); e.currentTarget.select(); }}
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onBlur={() => afterBlur(() => setOpen(false))}
           onChange={(e) => { setSearch(e.target.value); setOpen(true); }}
           style={invalid && !disabled ? { borderColor: 'var(--c-festive-b, #B8331F)' } : undefined}
           title={shown || undefined}
