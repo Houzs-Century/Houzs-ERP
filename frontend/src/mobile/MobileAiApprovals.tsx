@@ -95,6 +95,7 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
         <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}>
           <span className={`badge ${st.cls}`}>{st.text}</span>
           {it.tier === "high" && <span className="badge b-red">High-risk</span>}
+          {it.bulk?.job && <span className="badge b-brand">One piece of work, {it.bulk.total} steps</span>}
           {it.module && <span className="badge b-grey">{moduleText(it.module)}</span>}
           {it.company && <span className="badge b-grey">{it.company}</span>}
           {it.forOwner && <span className="badge b-brand">For {it.forOwner.name}</span>}
