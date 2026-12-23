@@ -78,7 +78,7 @@ vi.mock('../../vendor/scm/lib/forecast-queries', () => ({
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
 vi.mock('./useForecastCompare', () => ({
   useForecastCompare: () => ({
-    on: false, setOn: () => {}, offered: false, shows: false, past: [], views: {}, says: () => null, revenue: new Map(), current: null,
+    on: false, setOn: () => {}, offered: false, shows: false, past: [], forecasts: new Map(), views: {}, says: () => null, revenue: new Map(), current: null,
     others: () => ({}), teams: () => null, newOrders: () => null, waiting: false, problem: null,
   }),
 }));
@@ -90,7 +90,13 @@ const amount = (m: string, code: string) => screen.getByLabelText(`${m} ${code} 
 const percent = (m: string, code: string) => screen.getByLabelText(`${m} ${code} percent`) as HTMLInputElement;
 const key = (el: HTMLInputElement, value: string) => { fireEvent.focus(el); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
 
-beforeEach(() => { auth.write = true; mutate.mockReset(); state.data = DATA; fairs.data = undefined; fairs.asked = []; depts.data = NO_AVERAGES; depts.asked = []; });
+const WHILE_SEPTEMBER_IS_AHEAD = new Date('2026-08-15T04:00:00Z');
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(WHILE_SEPTEMBER_IS_AHEAD);
+  auth.write = true; mutate.mockReset(); state.data = DATA; fairs.data = undefined; fairs.asked = []; depts.data = NO_AVERAGES; depts.asked = [];
+  return () => { vi.useRealTimers(); };
+});
 
 describe('the Forecast P&L page', () => {
   test('lays the accounts on the tree, reads the saved cells and the implied figures, and hides the empty lines', () => {
@@ -554,17 +560,14 @@ describe('Forecast Actual | Performance', () => {
   beforeEach(() => { auth.write = false; });
   const atPerformance = () => render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
 
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-03T04:00:00Z'));
-    return () => { vi.useRealTimers(); };
-  });
+  beforeEach(() => { vi.setSystemTime(new Date('2026-12-03T04:00:00Z')); });
 
   test('a company that does not sell at fairs keeps the one view, whatever the address says', () => {
     auth.write = true;
+    state.data = { ...DATA, months: { '2026-12': DATA.months['2026-09']! } };
     render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
     expect(screen.queryByRole('group', { name: 'Forecast view' })).toBeNull();
-    expect(screen.getByLabelText('2026-09 500-0003 amount')).toBeTruthy();
+    expect(screen.getByLabelText('2026-12 500-0003 amount')).toBeTruthy();
     expect(fairs.asked).toEqual([]);
   });
 

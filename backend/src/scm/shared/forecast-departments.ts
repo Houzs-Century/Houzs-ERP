@@ -32,12 +32,16 @@ export function departmentParts(amountSen: number, averages: PartsSen | undefine
 const usualParts = (d: DepartmentShares, code: string, amountSen: number): PartsSen =>
   departmentParts(amountSen, ownOf(d.lines, code), ownOf(d.homes, code) ?? NO_DEPARTMENT);
 
-type MonthIn = {
+/** A month to count: what is typed on it for the company, for single departments and for suppliers, the sales and the profile
+    it is worked out from (null: it is not), and how a line is split by department. */
+export type MonthIn = {
   typed: ForecastLines; cells: DepartmentLines; suppliers: SupplierLines;
   worked: { salesSen: number; profile: LineProfile } | null;
   accounts: ForecastAccount[]; d: DepartmentShares;
 };
-function monthWithDepartments({ typed, cells, suppliers, worked, accounts, d }: MonthIn): { lines: ForecastLines; usual: Record<string, PartsSen>; salesReplaced: boolean } {
+/** The month's lines with what is typed for single departments in them; `usual`: each line typed for one, by department before
+    that. */
+export function monthWithDepartments({ typed, cells, suppliers, worked, accounts, d }: MonthIn): { lines: ForecastLines; usual: Record<string, PartsSen>; salesReplaced: boolean } {
   const usual: Record<string, PartsSen> = {};
   const withTyped = (code: string, parts: PartsSen, basisSen: number): { amtSen: number } => {
     usual[code] = parts;
