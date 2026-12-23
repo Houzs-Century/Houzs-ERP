@@ -543,6 +543,7 @@ app.onError((err, c) => {
 setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 
 export { app };
+export { TmsInternalEntrypoint } from "./scm/routes/tms-entrypoint";
 
 export default {
   fetch: app.fetch,
