@@ -10,6 +10,7 @@ const POSTAGE: (typeof DELIVERY_TYPES)[number] = 'POSTAGE';
 
 export type PostageDoLine = {
   lineId: string;
+  soNumber: string | null;
   itemCode: string;
   description: string | null;
   qty: number;
@@ -40,6 +41,7 @@ type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: 
 type LineRow = {
   id: string;
   delivery_order_id: string;
+  so_item_id: string | null;
   item_code: string;
   description: string | null;
   qty: number;
@@ -66,13 +68,8 @@ export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseServic
   const noWarehouse = dos.find((d) => !d.warehouse_id);
   if (noWarehouse) return { ok: false, message: `DO ${noWarehouse.do_number} has no SO or no sending warehouse` };
 
-  const members = await soNumbersOfDos(sb, companyId, dos);
-  if (!members.ok) return { ok: false, message: members.message };
-  const noSo = dos.find((d) => (members.byDo.get(d.id) ?? []).length === 0);
-  if (noSo) return { ok: false, message: `DO ${noSo.do_number} has no SO or no sending warehouse` };
-
   const lines = await chunkIn<LineRow>(dos.map((d) => d.id), (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_order_items').select('id, delivery_order_id, item_code, description, qty, uom, unit_price_sen'), companyId)
+    scopeToCompanyId(sb.from('delivery_order_items').select('id, delivery_order_id, so_item_id, item_code, description, qty, uom, unit_price_sen'), companyId)
       .in('delivery_order_id', batch)
       .order('line_no', { ascending: true, nullsFirst: false })
       .order('created_at', { ascending: true })
@@ -80,10 +77,23 @@ export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseServic
       .range(from, to));
   if (lines.error || lines.truncated) return { ok: false, message: 'Could not read the DO lines' };
 
+  const members = await soNumbersOfDos(sb, companyId, dos, lines.data);
+  if (!members.ok) return { ok: false, message: members.message };
+  const noSo = dos.find((d) => (members.byDo.get(d.id) ?? []).length === 0);
+  if (noSo) return { ok: false, message: `DO ${noSo.do_number} has no SO or no sending warehouse` };
+
   const linesByDo = new Map<string, PostageDoLine[]>();
   for (const l of lines.data) {
     const list = linesByDo.get(l.delivery_order_id) ?? [];
-    list.push({ lineId: l.id, itemCode: l.item_code, description: l.description, qty: l.qty, uom: l.uom, unitPriceSen: l.unit_price_sen });
+    list.push({
+      lineId: l.id,
+      soNumber: l.so_item_id === null ? null : members.bySoItem.get(l.so_item_id) ?? null,
+      itemCode: l.item_code,
+      description: l.description,
+      qty: l.qty,
+      uom: l.uom,
+      unitPriceSen: l.unit_price_sen,
+    });
     linesByDo.set(l.delivery_order_id, list);
   }
   const order = new Map(ids.map((id, i) => [id, i]));

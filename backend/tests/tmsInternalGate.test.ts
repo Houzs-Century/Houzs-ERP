@@ -20,7 +20,7 @@ vi.mock('../src/db/supabase', () => ({
 function seed() {
   throwOnRead = false;
   tables.delivery_orders = [{ id: DO_ID, company_id: 1, delivery_type: 'POSTAGE', do_number: 'DO-1', so_doc_no: 'SO-1', status: 'DRAFT', warehouse_id: 'wh-1' }];
-  tables.delivery_order_items = [{ id: 'line-1', company_id: 1, delivery_order_id: DO_ID, line_no: 1, created_at: '2026-12-22T00:00:00Z', item_code: 'ITEM-1', description: null, qty: 2, uom: 'UNIT', unit_price_sen: 100 }];
+  tables.delivery_order_items = [{ id: 'line-1', company_id: 1, delivery_order_id: DO_ID, so_item_id: null, line_no: 1, created_at: '2026-12-22T00:00:00Z', item_code: 'ITEM-1', description: null, qty: 2, uom: 'UNIT', unit_price_sen: 100 }];
 }
 
 const TOKEN = 'tms-test-token';

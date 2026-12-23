@@ -13,42 +13,37 @@ const broken = (r: { error: unknown; truncated: boolean }) => Boolean(r.error) |
  * comes from (`delivery_order_items.so_item_id` to `mfg_sales_order_items.doc_no`).
  * The header `so_doc_no` counts only for a DO none of whose lines names an SO item.
  * Same rule as `resolveDoSourceSos`, but a failed or truncated read is reported,
- * never treated as "no SO". Every read carries company_id.
+ * never treated as "no SO". Every read carries company_id. `lines` must be every line
+ * of `dos`; `bySoItem` gives the SO of one line by its `so_item_id`.
  */
 export async function soNumbersOfDos(
   sb: Sb,
   companyId: number,
   dos: ReadonlyArray<{ id: string; so_doc_no: string | null }>,
-): Promise<{ ok: true; byDo: Map<string, string[]> } | Failed> {
-  const lines = await chunkIn<{ delivery_order_id: string; so_item_id: string }>(dos.map((d) => d.id), (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_order_items').select('delivery_order_id, so_item_id'), companyId)
-      .in('delivery_order_id', batch)
-      .not('so_item_id', 'is', null)
-      .order('id', { ascending: true })
-      .range(from, to));
-  if (broken(lines)) return { ok: false, message: 'Could not read the DO lines' };
-
-  const items = await chunkIn<{ id: string; doc_no: string }>([...new Set(lines.data.map((l) => l.so_item_id))], (batch, from, to) =>
+  lines: ReadonlyArray<{ delivery_order_id: string; so_item_id: string | null }>,
+): Promise<{ ok: true; byDo: Map<string, string[]>; bySoItem: Map<string, string> } | Failed> {
+  const named = lines.flatMap((l) => (l.so_item_id === null ? [] : [{ doId: l.delivery_order_id, soItemId: l.so_item_id }]));
+  const items = await chunkIn<{ id: string; doc_no: string }>([...new Set(named.map((l) => l.soItemId))], (batch, from, to) =>
     scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no'), companyId)
       .in('id', batch)
       .order('id', { ascending: true })
       .range(from, to));
   if (broken(items)) return { ok: false, message: 'Could not read the SO lines' };
-  const docByItem = new Map(items.data.map((i) => [i.id, i.doc_no]));
+  const bySoItem = new Map(items.data.map((i) => [i.id, i.doc_no]));
 
   const linked = new Map<string, Set<string>>();
-  for (const l of lines.data) {
-    const docs = linked.get(l.delivery_order_id) ?? new Set<string>();
-    const doc = docByItem.get(l.so_item_id);
+  for (const { doId, soItemId } of named) {
+    const docs = linked.get(doId) ?? new Set<string>();
+    const doc = bySoItem.get(soItemId);
     if (doc) docs.add(doc);
-    linked.set(l.delivery_order_id, docs);
+    linked.set(doId, docs);
   }
   const byDo = new Map<string, string[]>();
   for (const d of dos) {
     const docs = linked.get(d.id);
     byDo.set(d.id, docs ? [...docs].sort() : d.so_doc_no ? [d.so_doc_no] : []);
   }
-  return { ok: true, byDo };
+  return { ok: true, byDo, bySoItem };
 }
 
 /**
