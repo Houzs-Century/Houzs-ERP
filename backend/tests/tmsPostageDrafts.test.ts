@@ -5,12 +5,21 @@ import { fakeSb } from '../src/scm/lib/fake-postgrest';
 
 type Row = Record<string, unknown>;
 const tables: Record<string, Row[]> = {};
-const state = { throwOnClient: false, failInsertOf: null as string | null, loseCommitAnswer: false, claims: 0 };
+const state = { throwOnClient: false, failInsertOf: null as string | null, loseCommitAnswer: false, claims: 0, onLock: null as (() => void) | null };
 const keys = new Map<string, { hash: string; status: number | null; body: string | null }>();
 
+const inLists: Array<{ read: string; size: number }> = [];
 function client() {
   const sb = fakeSb(tables, {}, [], [], null);
+  const from = sb.from;
+  sb.from = (t: string) => {
+    const q = from(t);
+    const real = q.in;
+    q.in = (col: string, values: unknown[]) => { inLists.push({ read: `${t}.${col}`, size: values.length }); return real(col, values); };
+    return q;
+  };
   sb.rpcHandlers.next_doc_no_n = (a) => { state.claims += 1; return Number(a.p_floor) + state.claims; };
+  sb.rpcHandlers.lock_so_lines = () => { state.onLock?.(); return true; };
   return sb;
 }
 vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => { if (state.throwOnClient) throw new Error('db-host-7 is down'); return client(); } }));
@@ -91,7 +100,8 @@ const nothingWritten = () => { expect(dos()).toEqual([]); expect(doLines()).toEq
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
   keys.clear();
-  Object.assign(state, { throwOnClient: false, failInsertOf: null, loseCommitAnswer: false, claims: 0 });
+  inLists.length = 0;
+  Object.assign(state, { throwOnClient: false, failInsertOf: null, loseCommitAnswer: false, claims: 0, onLock: null });
   Object.assign(tables, {
     companies: [{ id: 1, code: 'HOUZS' }, { id: 2, code: '2990' }],
     warehouses: [{ id: WH_A, company_id: 1 }, { id: WH_B, company_id: 1 }, { id: WH_OTHER, company_id: 2 }],
@@ -189,6 +199,82 @@ describe('SOs with different addresses in one parcel', () => {
   });
 });
 
+describe('no part of an address is lost', () => {
+  const units = (a: Row, b: Row) => { Object.assign(tables.mfg_sales_orders![0]!, a); Object.assign(tables.mfg_sales_orders![1]!, b); };
+
+  test('the DO carries the SO\'s lines 2, 3 and 4, without the town said twice', async () => {
+    units({ address3: 'Block A Unit 5', address4: '40000 Shah Alam' }, {});
+    expect((await send(body({ lines: [[1, 1]] }))).status).toBe(201);
+    expect(dos()[0]!.address2).toBe('Taman Satu, Block A Unit 5');
+  });
+
+  test('SOs that differ only in line 3 are asked about, and the answer shows line 3', async () => {
+    units({ address3: 'Block A Unit 5' }, { address3: 'Block B Unit 9' });
+    const r = await send(body({ lines: [[1, 1], [3, 1]] }));
+    expect(r).toMatchObject({ status: 409, json: { error: 'addresses_differ', addresses: [{ address2: 'Taman Satu, Block A Unit 5' }, { address2: 'Taman Satu, Block B Unit 9' }] } });
+  });
+
+  test.each([['A-1-12 Residensi X', 'A-11-2 Residensi X'], ['Unit 1 12', 'Unit 112'], ['1/2 Jalan ABC', '12 Jalan ABC']])('%s is not %s', async (a, b) => {
+    units({ address1: a }, { address1: b });
+    expect(await send(body({ lines: [[1, 1], [3, 1]] }))).toMatchObject({ status: 409, json: { error: 'addresses_differ' } });
+  });
+
+  test('the same unit written with other signs is one place', async () => {
+    units({ address1: 'A-1-12 Residensi X' }, { address1: 'a 1/12, RESIDENSI X' });
+    expect((await send(body({ lines: [[1, 1], [3, 1]] }))).status).toBe(201);
+  });
+});
+
+describe('goods on another draft DO are taken', () => {
+  const draft = (extra: Row = {}, qty = 2) => {
+    tables.delivery_orders!.push({ id: id(700), company_id: 1, do_number: 'HC-DO-2612-900', status: 'DRAFT', delivery_type: 'LORRY', so_doc_no: 'SO-1', ...extra });
+    tables.delivery_order_items!.push({ id: id(701), company_id: 1, delivery_order_id: id(700), so_item_id: id(1), qty });
+  };
+
+  test.each(['LORRY', 'POSTAGE'])('a %s draft holds 2 of 3: 2 more are refused and the draft is named, 1 is fine', async (delivery_type) => {
+    draft({ delivery_type });
+    expect(await send(body({ lines: [[1, 2]] }))).toMatchObject({
+      status: 409, json: { error: 'over_remaining', soItemId: id(1), message: 'CHAIR-1 on SO-1: 2 asked, 1 left to deliver. 2 already on draft HC-DO-2612-900' },
+    });
+    expect((await send(body({ lines: [[1, 1]] }))).status).toBe(201);
+  });
+
+  test('a cancelled draft holds nothing', async () => {
+    draft({ status: 'CANCELLED' });
+    expect((await send(body({ lines: [[1, 3]] }))).status).toBe(201);
+  });
+
+  test('a draft made by someone else while this request was being checked refuses it, and nothing is written', async () => {
+    state.onLock = () => { state.onLock = null; draft(); };
+    expect(await send(body({ lines: [[1, 2]] }))).toMatchObject({ status: 409, json: { error: 'over_remaining' } });
+    expect(dos().map((d) => d.do_number)).toEqual(['HC-DO-2612-900']);
+    expect(keys.size).toBe(0);
+  });
+
+  test('a DO confirmed while this request was being checked refuses it too', async () => {
+    state.onLock = () => { state.onLock = null; draft({ status: 'CONFIRMED' }); };
+    expect(await send(body({ lines: [[1, 2]] }))).toMatchObject({ status: 409, json: { error: 'over_remaining', message: 'CHAIR-1 on SO-1: 2 asked, 1 left to deliver' } });
+    expect(dos()).toHaveLength(1);
+  });
+});
+
+test('the largest request, 100 parcels and 200 lines: every line keeps its photo, and no read asks for more than 200 ids', async () => {
+  const many = Array.from({ length: 200 }, (_, i) => 1000 + i);
+  tables.mfg_sales_order_items!.push(...many.map((n) => item(n, `SO-M${n % 100}`)));
+  tables.mfg_sales_orders!.push(...Array.from({ length: 100 }, (_, i) => so(`SO-M${i}`, { debtor_code: `M-${i}` })));
+  const r = await send(body(...Array.from({ length: 100 }, (_, i) => ({ lines: [[1000 + i, 1], [1100 + i, 1]] as Array<[number, number]> }))));
+  expect(r.status).toBe(201);
+  expect(doLines()).toHaveLength(200);
+  expect(doLines().every((l) => (l.photo_urls as string[])[0] === `photo-${Number(String(l.so_item_id).slice(-6))}`)).toBe(true);
+  expect(inLists.filter((l) => l.size > 200)).toEqual([]);
+  expect(r.json.parcels!.map((p) => p.doNumber)).toEqual(r.json.parcels!.map((p) => p.doNumber).sort());
+});
+
+test('more than 200 lines in all is refused', async () => {
+  const lines = Array.from({ length: 101 }, (_, i): [number, number] => [i + 1, 1]);
+  expect(await send(body({ lines }, { lines }))).toMatchObject({ status: 400, json: { error: 'invalid_body', message: 'The parcels have more than 200 lines in all. Send them in smaller requests' } });
+});
+
 describe('refusals write nothing and free the key', () => {
   const cases: Array<[string, () => unknown, number, Row]> = [
     ['goods on another warehouse', () => body({ warehouseId: WH_B, lines: [[1, 1]] }), 409, { error: 'warehouse_mismatch', parcelIndex: 0, soItemId: id(1) }],
@@ -244,6 +330,17 @@ describe('safe to repeat, and all or nothing', () => {
     keys.clear();
     expect(await send(body({ lines: [[1, 1]] }, { lines: [[2, 2]] }))).toMatchObject({ status: 409, json: { error: 'idempotency_key_reused' } });
     expect(dos()).toHaveLength(2);
+  });
+
+  test('the DOs exist but the first answer was lost: another address choice under the same key is refused, the same one is answered', async () => {
+    tables.mfg_sales_orders![1]!.address1 = 'No. 12, Jalan ABC';
+    const lines: Array<[number, number]> = [[1, 1], [3, 1]];
+    const first = await send(body({ addressSoNumber: 'SO-1', lines }));
+    expect(first.status).toBe(201);
+    keys.clear();
+    expect(await send(body({ addressSoNumber: 'SO-2', lines }))).toMatchObject({ status: 409, json: { error: 'idempotency_key_reused' } });
+    keys.clear();
+    expect(await send(body({ addressSoNumber: 'SO-1', lines }))).toEqual({ status: 201, replay: null, json: first.json });
   });
 
   test('the commit worked but its answer was lost: the DOs are found and answered', async () => {

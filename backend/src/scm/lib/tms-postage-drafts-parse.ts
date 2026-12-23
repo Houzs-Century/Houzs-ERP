@@ -19,7 +19,8 @@ export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID
 /**
  * The body of contract endpoint 4 (`createPostageDrafts`), or the first thing
  * wrong with it, named by its place in the body. Ids come back in lower case, as
- * Postgres returns them. An SO line named twice in one parcel is added up.
+ * Postgres returns them. An SO line named twice in one parcel is added up. The
+ * whole request holds at most 200 lines, the longest id list one read can carry.
  */
 export function parsePostageDrafts(body: unknown): { ok: true; parcels: PostageParcel[] } | { ok: false; message: string } {
   const bad = (message: string) => ({ ok: false as const, message });
@@ -40,7 +41,6 @@ export function parsePostageDrafts(body: unknown): { ok: true; parcels: PostageP
       return bad(`${at}.addressSoNumber is not an SO number`);
     }
     if (!Array.isArray(p.lines) || p.lines.length === 0) return bad(`${at}.lines is missing or empty`);
-    if (p.lines.length > MAX_LINES) return bad(`${at}.lines has more than ${MAX_LINES} entries`);
     const qtyById = new Map<string, number>();
     for (const [j, l] of (p.lines as unknown[]).entries()) {
       const atLine = `${at}.lines[${j}]`;
@@ -58,5 +58,6 @@ export function parsePostageDrafts(body: unknown): { ok: true; parcels: PostageP
       lines: [...qtyById].map(([soItemId, qty]) => ({ soItemId, qty })),
     });
   }
+  if (parcels.reduce((n, p) => n + p.lines.length, 0) > MAX_LINES) return bad(`The parcels have more than ${MAX_LINES} lines in all. Send them in smaller requests`);
   return { ok: true, parcels };
 }

@@ -81,16 +81,11 @@ tmsInternal.get('/sales-orders/:soNumber/postage-delivery-orders', async (c) => 
   return c.json(result.so);
 });
 
-const TMS_IDEMPOTENCY_USER = 0;
+const NO_ERP_USER = 0;
 
-/**
- * Hands the TMS's key to the ERP's idempotency middleware. The TMS has no ERP
- * user, so its keys are kept under user 0, which no person has. Every answer
- * frees the key unless the handler says it wrote something.
- */
 const createKey: MiddlewareHandler<TmsInternalEnv> = async (c, next) => {
   if (!isUuid(c.req.header('idempotency-key'))) return tmsError(c, 400, 'invalid_body', 'Idempotency-Key is missing or not a UUID');
-  c.set('userId', TMS_IDEMPOTENCY_USER);
+  c.set('userId', NO_ERP_USER);
   await next();
 };
 

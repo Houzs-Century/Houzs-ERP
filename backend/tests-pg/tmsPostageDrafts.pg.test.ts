@@ -114,6 +114,29 @@ describePg('createPostageDrafts on Postgres', () => {
     expect(await counts()).toEqual({ dos: 1, lines: 1, history: 1 });
   });
 
+  test('two keys at the same moment for the same goods: one DO, the other request is told which draft has them', async () => {
+    const both = await Promise.all([6001, 6002].map((n) => createPostageDrafts(deps(id(n)), [parcel([1, 5])])));
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    const made = await sql`SELECT do_number FROM scm.delivery_orders`;
+    expect(made).toHaveLength(1);
+    expect(both.find((r) => !r.ok)).toMatchObject({ status: 409, body: { error: 'over_remaining', soItemId: id(1), message: `CHAIR-1 on SO-1: 5 asked, 0 left to deliver. 5 already on draft ${made[0]!.do_number}` } });
+  });
+
+  test('a lorry DO confirmed after the first check: the check under the lock sees it, nothing is written', async () => {
+    const d = deps(id(6003));
+    const loadSoHeader = d.rules.loadSoHeader;
+    d.rules = {
+      ...d.rules,
+      loadSoHeader: async (...args) => {
+        await sql`INSERT INTO scm.delivery_orders (id, company_id, delivery_type, status, do_number, created_by) VALUES (${id(700)}, 1, 'LORRY', 'CONFIRMED', 'HC-DO-LORRY', ${id(1)})`;
+        await sql`INSERT INTO scm.delivery_order_items (delivery_order_id, company_id, so_item_id, item_code, qty, photo_urls) VALUES (${id(700)}, 1, ${id(1)}, 'CHAIR-1', 4, '{}')`;
+        return loadSoHeader(...args);
+      },
+    };
+    expect(await createPostageDrafts(d, [parcel([1, 5])])).toMatchObject({ status: 409, body: { error: 'over_remaining', message: 'CHAIR-1 on SO-1: 5 asked, 1 left to deliver' } });
+    expect(await sql`SELECT do_number FROM scm.delivery_orders`).toEqual([{ do_number: 'HC-DO-LORRY' }]);
+  });
+
   test('two keys at the same moment: two DOs with different numbers', async () => {
     const both = await Promise.all([createPostageDrafts(deps(id(6001)), [parcel([1, 1])]), createPostageDrafts(deps(id(6002)), [parcel([2, 1])])]);
     const numbers = both.flatMap((r) => (r.ok ? r.parcels.map((p) => p.doNumber) : []));

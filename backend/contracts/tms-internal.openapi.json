@@ -254,7 +254,7 @@
         "tags": [
           "Delivery orders"
         ],
-        "description": "One DRAFT DO per parcel, delivery_type POSTAGE, customer and address from the SO. All parcels or none. No stock moves. A repeat with the same Idempotency-Key gets the first answer back with header Idempotent-Replay: true. A refusal writes nothing and frees the key, so the corrected request may use the same key.",
+        "description": "One DRAFT DO per parcel, delivery_type POSTAGE, customer and address from the SO. All parcels or none. At most 200 lines over all parcels of one request; more go in further requests, each with its own key. Goods already on another DRAFT DO, lorry or postage, are not left to deliver. No stock moves. A repeat with the same Idempotency-Key gets the first answer back with header Idempotent-Replay: true. A refusal writes nothing and frees the key, so the corrected request may use the same key.",
         "parameters": [
           {
             "$ref": "#/components/parameters/CompanyId"
@@ -1242,7 +1242,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The SO's address lines 2, 3 and 4 in one."
           },
           "city": {
             "type": [
@@ -1403,7 +1404,7 @@
               "over_remaining": {
                 "value": {
                   "error": "over_remaining",
-                  "message": "CHAIR-1 on HC-SO-2612-086: 2 asked, 1 left to deliver",
+                  "message": "CHAIR-1 on HC-SO-2612-086: 2 asked, 1 left to deliver. 2 already on draft HC-DO-2612-210",
                   "soItemId": "4d5e6f70-0000-4000-8000-000000000020"
                 }
               },
