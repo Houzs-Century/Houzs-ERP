@@ -4,6 +4,7 @@ import type { Env } from '../../types';
 import { timingSafeEqualStr } from '../../services/auth';
 import { getSupabaseService } from '../../db/supabase';
 import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
+import { readCompanyWarehouses } from '../lib/tms-warehouses';
 
 /** What every /internal/tms handler knows about the call. */
 export type TmsInternalVars = {
@@ -55,4 +56,10 @@ tmsInternal.get('/delivery-orders/lines', async (c) => {
   const result = await readPostageDoLines(getSupabaseService(c.env), c.get('companyId'), parsed.ids);
   if (!result.ok) return tmsError(c, 500, 'load_failed', result.message);
   return c.json({ deliveryOrders: result.deliveryOrders });
+});
+
+tmsInternal.get('/warehouses', async (c) => {
+  const result = await readCompanyWarehouses(getSupabaseService(c.env), c.get('companyId'));
+  if (!result.ok) return tmsError(c, 500, 'load_failed', result.message);
+  return c.json({ warehouses: result.warehouses });
 });
