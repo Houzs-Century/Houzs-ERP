@@ -47,9 +47,14 @@ export interface FakeRead {
    whatever the select list says — it would score a narrowed read as no cheaper.
    `project` applies the select list the way the server does, so `reads` is a
    faithful model of the response body: a plain name, `alias:col->key` /
-   `alias:col->>key` for a JSON member, `*` for the lot. An embed (`a:t(...)`)
-   is taken whole, which is all its own select list can be modelled as here. */
-const ARROW_SPEC = /^(?:(\w+):)?(\w+)->>?(\w+)$/;
+   `alias:col->>key` for a JSON member (`col->a->b` one further in), `*` for the
+   lot. An embed (`a:t(...)`) is taken whole, which is all its own select list
+   can be modelled as here. */
+const ARROW_SPEC = /^(?:(\w+):)?(\w+)((?:->>?\w+)+)$/;
+const arrowMember = (r: Row, [, alias, col, path]: RegExpMatchArray): [string, unknown] => {
+  const keys = path!.split(/->>?/).slice(1);
+  return [alias || keys.at(-1)!, keys.reduce<unknown>((v, key) => (v as Row | null | undefined)?.[key], r[col!])];
+};
 
 /** Answers a select naming a JSON member (`build_key:variants->buildKey`) with that
  *  member under its alias, the way PostgREST answers it, so code reading the alias
@@ -62,7 +67,7 @@ export const withArrowAliases = <T extends Row | null>(r: T, cols: string): T =>
   const out: Row = { ...r };
   for (const spec of cols.split(',').map((s) => s.trim())) {
     const m = spec.match(ARROW_SPEC);
-    if (m) out[m[1] ?? m[3]!] = (r[m[2]!] as Row | null | undefined)?.[m[3]!];
+    if (m) { const [name, value] = arrowMember(r, m); out[name] = value; }
   }
   return out as T;
 };
@@ -74,11 +79,7 @@ const project = (r: Row, cols: string): Row => {
   for (const spec of specs) {
     if (spec.includes('(')) { const a = spec.split(':')[0]!.split('(')[0]!.trim(); out[a] = r[a]; continue; }
     const arrow = spec.match(ARROW_SPEC);
-    if (arrow) {
-      const [, alias, col, key] = arrow;
-      out[alias ?? key!] = (r[col!] as Row | null | undefined)?.[key!];
-      continue;
-    }
+    if (arrow) { const [name, value] = arrowMember(r, arrow); out[name] = value; continue; }
     const name = spec.includes(':') ? spec.split(':')[0]!.trim() : spec;
     out[name] = r[spec.includes(':') ? spec.split(':')[1]!.trim() : spec];
   }

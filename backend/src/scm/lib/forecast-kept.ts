@@ -10,20 +10,24 @@
 // what the forecast would have worked out on its 1st, from the books and the orders as
 // they stood that day, with nothing typed (rebuilt). One month a run; a month kept is
 // never changed. The Forecast P&L, the side-by-side P&L and the Dashboard read a month
-// gone by at what was kept for it.
+// gone by at what was kept for it, with what Finance typed on it since (owner 2026-12-23,
+// forecast-past.ts) in place of what it had.
 // ----------------------------------------------------------------------------
 
 import type { Env } from '../../types';
 import { averageWindow } from './forecast-averages';
 import { loadAutoInputs, loadAutoInputsAsAt } from './forecast-auto';
+import { loadPast, onListed } from './forecast-past';
 import {
-  departmentSharesOf, loadForecastAccounts, loadGrid, loadSupplierBills, loadSupplierMaster, supplierPurchases, type CountedForecast,
+  actualColumns, departmentSharesOf, loadBought, loadForecastAccounts, loadGrid, loadSupplierBills, loadSupplierMaster, supplierPurchases, type CountedForecast,
 } from '../routes/accounting-forecast';
 import { actualColumnsOver, tripChargesOver } from '../routes/acc-departments';
 import { effectiveForecast, type AutoInputs, type AutoRevenueMonth, type DriverGrid } from '../shared/forecast-auto';
 import { actualDepartmentMonth, withDepartments, type DepartmentShares } from '../shared/forecast-departments';
-import type {
-  DepartmentGrid, DepartmentMonth, ForecastAccount, ForecastGrid, ForecastLines, SupplierGrid, SupplierPurchases,
+import { NO_SHARES, followsSales, pastMonth, pastMonthsTyped, pastTyped, type PastForecast } from '../shared/forecast-past';
+import {
+  NO_PURCHASES,
+  type DepartmentGrid, type DepartmentMonth, type ForecastAccount, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierPurchases,
 } from '../shared/forecast-pnl';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST client is untyped here, as in the accounting routes that pass it
@@ -187,10 +191,10 @@ export async function loadKept(sb: Sb, companyId: number, from: string, to: stri
   };
 }
 
-/** A kept month's company lines, all the side-by-side P&L and the Dashboard read of it. */
+/** A month gone by's company lines, all the side-by-side P&L and the Dashboard read of it. */
 export type KeptTotals = { month: string; lines: ReadonlyArray<{ code: string; amountSen: number }> };
 
-/** A kept month's lines as the grid holds a month: each line at its amount. */
+/** Its lines as the grid holds a month: each line at its amount. */
 export const keptLines = (k: KeptTotals): ForecastLines => Object.fromEntries(k.lines.map((l) => [l.code, { amtSen: Number(l.amountSen) }]));
 
 /** The forecast as the side-by-side P&L and the Dashboard count it: each month before `current` that was kept, at what was
@@ -207,15 +211,49 @@ export function withKept(counted: Extract<CountedForecast, { ok: true }>, kept: 
   return { ...counted, grid, suppliers };
 }
 
-/** The company lines of every month kept before `current` (from KEPT_FROM), for the side-by-side P&L and the Dashboard. */
-export async function loadKeptTotals(sb: Sb, companyId: number, current: string): Promise<Read<{ months: KeptTotals[] }>> {
-  if (current <= KEPT_FROM) return { ok: true, months: [] };
-  const { data, error } = await sb.from('acc_forecast_kept').select('month, lines:figures->total->lines')
-    .eq('company_id', companyId).gte('month', KEPT_FROM).lt('month', current).order('month');
-  if (error) return { ok: false, reason: `the kept forecasts: ${error.message}` };
+/** The months gone by before `current` as stored, for the side-by-side P&L and the Dashboard: the company lines of every one
+    kept (from KEPT_FROM) and what is typed on any. */
+export type PastStored = { kept: KeptTotals[]; typed: PastForecast };
+export async function loadPastStored(sb: Sb, companyId: number, current: string): Promise<Read<PastStored>> {
+  const [kept, typed] = await Promise.all([
+    sb.from('acc_forecast_kept').select('month, lines:figures->total->lines').eq('company_id', companyId).gte('month', KEPT_FROM).lt('month', current).order('month'),
+    loadPast(sb, companyId),
+  ]);
+  if (kept.error) return { ok: false, reason: `the kept forecasts: ${kept.error.message}` };
+  if (!typed.ok) return typed;
   return {
     ok: true,
-    months: ((data ?? []) as Array<{ month: string; lines: Array<{ code: string; amountSen: number }> | null }>)
+    kept: ((kept.data ?? []) as Array<{ month: string; lines: Array<{ code: string; amountSen: number }> | null }>)
       .map((r) => ({ month: String(r.month), lines: (r.lines ?? []).map((l) => ({ code: String(l.code), amountSen: Number(l.amountSen) })) })),
+    typed: typed.past,
   };
+}
+
+/** The forecast with every month gone by at its own: as kept, and what is typed on it over that (owner 2026-12-23), as the
+    Forecast P&L shows it. The kept months are read whole, and how a line is split read, only for what is typed. */
+export async function withPast(
+  sb: Sb, companyId: number, today: string, counted: Extract<CountedForecast, { ok: true }>, stored: PastStored,
+): Promise<CountedForecast> {
+  const current = today.slice(0, 7);
+  const listed = onListed(stored.typed, counted.accounts);
+  const months = pastMonthsTyped(listed).filter((m) => m < current);
+  if (months.length === 0) return withKept(counted, stored.kept, current);
+  const typed = months.map((m) => pastTyped(listed, m));
+  const any = (what: 'departments' | 'suppliers'): boolean => typed.some((t) => Object.keys(t[what]).length > 0);
+  const [kept, cols, bought] = await Promise.all([
+    loadKept(sb, companyId, months[0]!, months.at(-1)!),
+    any('departments') ? actualColumns(sb, companyId, today) : null,
+    any('suppliers') ? loadBought(sb, companyId, today) : null,
+  ]);
+  if (!kept.ok) return kept;
+  if (cols && !cols.ok) return { ok: false, reason: `the months gone by, by department: ${cols.reason}` };
+  if (bought && !bought.ok) return { ok: false, reason: `the months gone by, by supplier: ${bought.reason}` };
+  const { accounts, auto } = counted;
+  const at = {
+    accounts, follows: followsSales(auto.ok ? auto.inputs : null),
+    shares: cols ? departmentSharesOf(cols.read, accounts, []) : NO_SHARES,
+    purchases: bought ? supplierPurchases(bought.master, bought.bills, accounts, averageWindow(today).months) : NO_PURCHASES,
+  };
+  const now = months.map((month, i): KeptTotals => ({ month, lines: pastMonth(kept.months.find((k) => k.month === month)?.figures ?? null, typed[i]!, at).total.lines }));
+  return withKept(counted, [...stored.kept.filter((k) => !months.includes(k.month)), ...now], current);
 }

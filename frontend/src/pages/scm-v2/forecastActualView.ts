@@ -11,6 +11,7 @@
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { autoLines, salesHome, splitSales, type AutoInputs, type EffectiveForecast, type LineProfile } from '../../vendor/shared/forecast-auto';
 import { actualDepartmentMonth, withDepartments, type DepartmentShares } from '../../vendor/shared/forecast-departments';
+import { keptInputs, type PastAt } from '../../vendor/shared/forecast-past';
 import {
   boughtFrom, isAmountCell, isSalesAccount, monthFigures, ownOf,
   type DepartmentMonth, type ForecastAccount, type ForecastCell, type SupplierFigure, type SupplierPurchases, type TypedAs, type TypedLine,
@@ -137,4 +138,47 @@ export function supplierHow(p: { figure: SupplierFigure; code: string; purchases
   if (figure.keyed !== 'share') return !all ? 'Typed on All departments.' : figure.keyed === 'percent' && figure.bp !== null ? `Typed as ${fmtBp(figure.bp)}%.` : 'Typed.';
   const byMonth = ownOf(ownOf(purchases.lines, code), figure.supplierId) ?? {};
   return `${partSays(code, figure.supplierId, purchases)} ${purchases.months.map((m) => `${monthName(m)} ${fmtSenPlain(ownOf(byMonth, m) ?? 0)}`).join(', ')}.`;
+}
+
+/** What each line of a month gone by is with nothing typed on it: as kept, one that moves with the sales at its kept share of
+    `salesSen`, the month's sales with what is typed. */
+export function keptAt(kept: DepartmentMonth, salesSen: number, at: PastAt): (code: string) => number {
+  const { sales, profile } = keptInputs(kept, at);
+  const lines = { ...autoLines(salesSen, profile, false, null), ...sales };
+  return (code) => {
+    const c = ownOf(lines, code);
+    return c && isAmountCell(c) ? c.amtSen : 0;
+  };
+}
+
+const typedOver = (what: string, sen: number, canType: boolean): string => {
+  if (!canType) return sen === 0 ? `${what}.` : `${what}, over ${fmtSenPlain(sen)}.`;
+  return sen === 0 ? `${what}. Empty the box to take it off.` : `${what}. Empty the box to go back to ${fmtSenPlain(sen)}.`;
+};
+
+/** What a line's figure in a month gone by says on hover (owner 2026-12-23), where a forecast was kept for it: how that came to
+    be (`how`), its part of the company's, moved by the sales typed, or typed and what it goes back to. `cell` and `cells` as
+    in lineTitle; `keptSen` the line as kept, `backSen` with nothing typed on it (keptAt). */
+export function pastTitle(p: {
+  line: ActualLine | undefined; dept: string; cell: ForecastCell | null; cells: TypedLine; companySen: number; shares: DepartmentShares | null;
+  keptSen: number; backSen: number; how: string; canType: boolean;
+}): string | null {
+  if (!p.line) return null;
+  const { typed, systemSen } = p.line;
+  if (p.dept !== ALL_DEPARTMENTS) return typed ? typedOver('Typed', systemSen, p.canType) : `Its part of the company's ${fmtSenPlain(p.companySen)}, split as in the forecast kept.`;
+  if (typed) {
+    const whose = `Typed for ${(p.shares?.columns ?? []).filter((c) => c.key in p.cells).map((c) => c.label).join(', ')}`;
+    if (!p.cell) return typedOver(whose, systemSen, p.canType);
+    return `${whose}, over the ${fmtSenPlain(systemSen)} typed for the company.${p.canType ? ' Empty the box to take both off.' : ''}`;
+  }
+  if (p.cell) return typedOver('Typed', p.backSen, p.canType);
+  return p.line.amountSen === p.keptSen ? p.how : `It follows the sales typed on this month, at the share of them it had. The forecast kept had ${fmtSenPlain(p.keptSen)}.`;
+}
+
+/** The same for a supplier's figure under a purchase line of such a month. */
+export function pastSupplierTitle(p: { figure: SupplierFigure | undefined; all: boolean; canType: boolean }): string | null {
+  const { figure } = p;
+  if (!figure) return null;
+  if (figure.keyed === 'share') return `Its part of the line, shared out as in the forecast kept.${p.canType ? ' Type RM or % to replace it.' : ''}`;
+  return p.all ? typedOver('Typed', figure.shareSen, p.canType) : 'Its part of what is typed for the supplier on All departments.';
 }

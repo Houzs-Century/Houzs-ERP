@@ -44,7 +44,13 @@
 // forecast PNL compare，especially month-by-month」, then 「做」): By month, each month gone
 // by shows its Actual, the forecast kept for it (rebuilt from the books where none was
 // kept) and the difference, this month its Actual so far; a purchase line's suppliers as
-// billed. Read-only; the switch Actual beside turns them off (forecastCompare.ts).
+// billed. Actual is read-only; the switch Actual beside turns them off (forecastCompare.ts).
+//
+// A month gone by is typed too (owner 2026-12-23: 「为什么9月到11月不能改吗」, then 「要」):
+// its lines, a department's part, a purchase line's suppliers, on its Forecast column.
+// What is typed is kept apart (the draft's `past`) and stands over the forecast kept for
+// the month, which stays under it: emptied, a box is back at the kept figure. The switch
+// Auto and how the sales are worked out are the running months' alone.
 //
 // A box is named `month code [department or supplier] kind`, or `month driver`;
 // the Performance view's names do not start with their month.
@@ -58,19 +64,23 @@ import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useSaveForecast, type ForecastResponse, type ForecastSupplier, type useForecastActualDepartments } from '../../vendor/scm/lib/forecast-queries';
 import {
   NO_PURCHASES, OTHER_SUPPLIER, isAmountCell, isPurchaseAccount, isSalesAccount, nextMonth, ownOf,
-  type ForecastAccount, type ForecastBlockKey, type ForecastCell, type SupplierFigure,
+  type DepartmentMonth, type ForecastAccount, type ForecastBlockKey, type ForecastCell, type SupplierFigure,
 } from '../../vendor/shared/forecast-pnl';
 import { NO_DRIVERS, effectiveForecast, type AutoRevenueMonth, type ForecastDrivers } from '../../vendor/shared/forecast-auto';
+import { NO_SHARES, anyTyped, followsSales, type PastAt, type PastTyped } from '../../vendor/shared/forecast-past';
 import { DeptLinesPanel } from './DepartmentPnlLines';
 import { ForecastGridBox } from './ForecastGridBox';
 import { ForecastSheet } from './ForecastSheet';
 import { SourcePanel, linesBehind, sourceRow, tableSources } from './ForecastSource';
 import { useForecastDepartment, type ForecastTools, type useUnread } from './ForecastTools';
 import {
-  actualByDepartment, companyAlone, fmtBp, lineBoxes, lineTitle, supplierHow, supplierTitle, windowName, workedOut, type ActualLine,
+  actualByDepartment, companyAlone, fmtBp, keptAt, lineBoxes, lineTitle, pastSupplierTitle, pastTitle, supplierHow, supplierTitle, windowName, workedOut, type ActualLine,
 } from './forecastActualView';
-import { COMPARE_LEGEND, DIFFERENCE_TITLE, actualKey, columnOf, compareColumns } from './forecastCompare';
-import { draftToSave, onGrid, typedIn, withAuto, withCellUnder, withDriver, withLineTyped, withMonthAdded, withoutMonth, type ForecastDraft } from './forecastDraft';
+import { COMPARE_LEGEND, DIFFERENCE_TITLE, actualKey, columnOf, compareColumns, keptTitle, pastMonths } from './forecastCompare';
+import {
+  draftToSave, figuresAt, onGrid, typedIn, withAuto, withCellUnder, withDriver, withLineTyped, withMonthAdded, withPast, withoutMonth, withoutPast,
+  type ForecastDraft, type TypedFigures,
+} from './forecastDraft';
 import { ALL_DEPARTMENTS, ASK_A_NUMBER, departmentChoices, departmentHint, pctOfSales, viewOf, type BoxKind, type MonthView } from './forecastPerformanceView';
 import type { ForecastBlock } from './forecastRows';
 import { TOTAL, forecastColumns, forecastTableRows, groupsOver, lineCells, monthsWithin } from './forecastTable';
@@ -89,9 +99,9 @@ const rateTitle = (a: ForecastAccount, bp: number | null): string =>
   `${bp === null ? '%' : `${fmtBp(bp)}%`} of ${a.basis && a.basis.length > 0 ? `this line's own sales: ${a.basis.join(' + ')}` : "the month's sales"}`;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MONTHS_TO_PICK = 6;
-const monthsToAdd = (last: string | undefined, today: string): string[] => {
+const monthsToAdd = (last: string | undefined, current: string): string[] => {
   const out: string[] = [];
-  let m = last ? nextMonth(last) : today;
+  let m = last && last >= current ? nextMonth(last) : current;
   for (let i = 0; i < MONTHS_TO_PICK; i += 1) { out.push(m); m = nextMonth(m); }
   return out;
 };
@@ -148,6 +158,7 @@ const noteOf = (window: readonly string[], bought: readonly string[]): string =>
   + 'Subtotals, gross profit and net profit follow the P&L’s layout. Click a figure, or the i beside a box, for where it comes from. '
   + 'By month, Actual stands beside the forecast: each month gone by as its Actual (the P&L’s; on a department, the Department P&L’s), '
   + 'the forecast kept for it on its 1st (rebuilt from the books and the orders as they stood that day where none was kept) and Actual less the forecast; '
+  + 'a figure typed on a month gone by stands in place of the kept one, in the side-by-side P&L and on the Dashboard too, and emptied it is the kept one again; '
   + 'this month’s Actual so far; a purchase line’s suppliers as billed. Switch Actual beside off to see the forecast alone. '
   + 'Nothing here posts to the books.';
 const WORDS = 'targets per account on the P&L’s layout';
@@ -170,6 +181,7 @@ const AUTO_HOW = {
   balances: "The rest of the forecast's own new orders, by the usual time from order to delivery.",
 } as const;
 const TYPED_SALES_TITLE = 'The sales typed on the lines below stand for this month.';
+const PAST_SALES_TITLE = 'Sales are typed on the lines below: each stands in place of its own part of this.';
 const AUTO_TITLE = 'Worked out by itself under what is typed. Untick to keep the month to what is typed.';
 
 type DriverKey = keyof ForecastDrivers;
@@ -219,30 +231,36 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
 
   const inputs = read.auto?.ok === true ? read.auto.inputs : null;
   const horizon = useMemo(() => new Set(inputs?.horizon ?? []), [inputs]);
+  const today = todayMyt();
+  const current = today.slice(0, 7);
   const base = useMemo(() => effectiveForecast(typed.grid, typed.autoFill, typed.drivers, inputs, accounts), [typed, inputs, accounts]);
-  const months = useMemo(() => [...new Set([typed.grid, typed.sup, typed.departments].flatMap((g) => Object.keys(g)).concat([...horizon]))].sort(), [typed, horizon]);
+  const held = useMemo(() => [...new Set([typed.grid, typed.sup, typed.departments].flatMap((g) => Object.keys(g)).concat([...horizon]))].sort(), [typed, horizon]);
+  const months = useMemo(() => held.filter((m) => m >= current), [held, current]);
 
   const shares = splitRead.data?.departments ?? null;
-  const byDept = useMemo(() => (shares ? actualByDepartment(months, base, typed, inputs, accounts, purchases, shares) : null), [months, base, typed, inputs, accounts, purchases, shares]);
+  const byDept = useMemo(() => (shares ? actualByDepartment(held, base, typed, inputs, accounts, purchases, shares) : null), [held, base, typed, inputs, accounts, purchases, shares]);
   const choices = useMemo(() => departmentChoices(Object.values(byDept?.months ?? {})), [byDept]);
   const { dept, label: deptLabel, asked, choose } = useForecastDepartment(choices);
   const all = dept === ALL_DEPARTMENTS;
   const editable = canType && all;
-  const waiting = !shares && (asked || Object.keys(typed.departments).length > 0);
+  const waiting = !shares && (asked || [typed.departments, typed.past.departments].some((g) => Object.keys(g).length > 0));
   const views = useMemo<Record<string, MonthView | undefined>>(
-    () => Object.fromEntries(months.map((m) => [m, byDept ? viewOf(byDept.months[m]!, dept) : companyAlone(m, base, typed, accounts, purchases)])),
-    [months, byDept, dept, base, typed, accounts, purchases],
+    () => Object.fromEntries(held.map((m) => [m, byDept ? viewOf(byDept.months[m]!, dept) : companyAlone(m, base, typed, accounts, purchases)])),
+    [held, byDept, dept, base, typed, accounts, purchases],
   );
-  const today = todayMyt();
-  const current = today.slice(0, 7);
   const shown = useMemo(() => monthsWithin(months, tools.from, tools.to), [months, tools.from, tools.to]);
-  const ahead = useMemo(() => shown.filter((m) => m >= current), [shown, current]);
-  const typedMonths = useMemo(() => new Set(months.filter((m) => typedIn(typed, m))), [months, typed]);
-  const beside = useForecastCompare({ current, today, from: tools.from, to: tools.to, byMonth: tools.mode === 'months', ahead, typed: typedMonths, dept, accounts, live: views });
+  const ran = useMemo(() => new Set(held.filter((m) => m < current && typedIn(typed, m))), [held, current, typed]);
+  const split = useMemo<PastAt>(() => ({ accounts, follows: followsSales(inputs), shares: shares ?? NO_SHARES, purchases }), [accounts, inputs, shares, purchases]);
+  const beside = useForecastCompare({ current, today, from: tools.from, to: tools.to, byMonth: tools.mode === 'months', ahead: shown, ran, since: typed.past, dept, split, live: views });
   const compared = beside.shows;
   const table = useMemo<Record<string, MonthView | undefined>>(() => ({ ...views, ...beside.views }), [views, beside.views]);
   const linesAt = useMemo(() => linesOf(Object.keys(table), (k) => table[k]?.lines ?? []), [table]);
-  const companyAt = useMemo(() => (byDept ? linesOf(months, (m) => byDept.months[m]!.total.lines) : linesAt), [months, byDept, linesAt]);
+  const companyAt = useMemo(() => {
+    if (!byDept) return linesAt;
+    const monthAt = (m: string): DepartmentMonth | undefined => beside.forecasts.get(m)?.now ?? byDept.months[m];
+    return linesOf([...new Set([...held, ...beside.forecasts.keys()])], (m) => monthAt(m)?.total.lines ?? []);
+  }, [held, byDept, beside.forecasts, linesAt]);
+  const backAt = useMemo(() => new Map([...beside.forecasts].flatMap(([m, { now, kept }]) => (now && kept ? [[m, keptAt(kept, now.total.salesSen, split)] as const] : []))), [beside.forecasts, split]);
   const autoMonths = useMemo(() => new Map(base.autoMonths.flatMap((m) => base.revenue?.months.filter((r) => r.month === m).map((r) => [m, r] as const) ?? [])), [base]);
   const timedSales = byDept?.timedSales ?? base.timedSales;
   const workedAt = useMemo(
@@ -250,7 +268,20 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     [inputs, autoMonths, views, accounts],
   );
 
+  const gone = (key: string): boolean => key < current && columnOf(key).kind === 'forecast';
+  const since = (m: string): PastTyped => figuresAt(typed.past, m);
+  const keptOf = (m: string) => beside.forecasts.get(m)?.kept ?? null;
+  const typedAt = (m: string): PastTyped => (gone(m) && (keptOf(m) || anyTyped(since(m))) ? since(m) : figuresAt(typed, m));
+  const typeOn = (m: string, to: <T extends TypedFigures>(t: T) => T) => change((d) => (gone(m) ? withPast(d, m, keptOf(m) !== null, to) : to(d)));
+  const salesTypedOn = (m: string): boolean => accounts.some((a) => isSalesAccount(a) && [since(m).lines, since(m).departments].some((x) => a.code in x));
+
+  const clearTool = (m: string, verb: string, title: string, clear: (d: ForecastDraft) => ForecastDraft): ReactNode => (
+    <button type="button" className={f.remove} onClick={() => { unread.drop(m); change(clear); }} aria-label={`${verb} ${monthName(m)}`} title={title}>
+      <X size={10} strokeWidth={2.5} aria-hidden />
+    </button>
+  );
   const monthTools = (m: string): ReactNode => {
+    if (gone(m)) return editable && anyTyped(since(m)) ? clearTool(m, 'Clear', 'Clear what is typed on this month: back to its forecast as it was (on Save)', (d) => withoutPast(d, m)) : null;
     const worked = horizon.has(m);
     const clears = editable && typedIn(typed, m);
     if (!worked && !clears) return null;
@@ -263,20 +294,16 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
             Auto
           </label>
         )}
-        {clears && (
-          <button type="button" className={f.remove} onClick={() => { unread.drop(m); change((d) => withoutMonth(d, m, worked)); }} aria-label={`${worked ? 'Clear' : 'Remove'} ${monthName(m)}`}
-            title={worked ? 'Clear what is typed in this month (on Save)' : 'Remove this month (on Save)'}>
-            <X size={10} strokeWidth={2.5} aria-hidden />
-          </button>
-        )}
+        {clears && clearTool(m, worked ? 'Clear' : 'Remove', worked ? 'Clear what is typed in this month (on Save)' : 'Remove this month (on Save)', (d) => withoutMonth(d, m, worked))}
       </>
     );
   };
   const { columns, scopes } = compared
-    ? compareColumns({ past: beside.past, ahead, current, today, showPct: tools.showPct, typing: canType, tools: monthTools })
+    ? compareColumns({ past: beside.past, ahead: shown, current, today, showPct: tools.showPct, typing: canType, tools: monthTools })
     : forecastColumns({ months: shown, mode: tools.mode, showPct: tools.showPct, typing: canType, tools: monthTools });
   const cols = [...new Set([...scopes.values()].flat())];
-  const live = (key: string): boolean => key === TOTAL || (columnOf(key).kind === 'forecast' && (!compared || key >= current));
+  const live = (key: string): boolean => key === TOTAL || (columnOf(key).kind === 'forecast' && key >= current);
+  const onScreen = [...(compared ? beside.past.map((p) => p.month) : []), ...shown];
   const autoAt = new Map<string, AutoRevenueMonth>([...autoMonths, ...(compared ? beside.revenue : [])]);
 
   const lineOf = (m: string, code: string): ActualLine | undefined => linesAt.get(m)?.get(code);
@@ -293,6 +320,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   });
   const forLive = (detail: GridRow['detail']): GridRow['detail'] => (detail ? (key, close) => (live(key) ? detail(key, close) : null) : detail);
   const teamPartsAt = (key: string): Record<string, number> => {
+    if (!table[key]) return {};
     const { kind, month } = columnOf(key);
     if (kind === 'forecast') return sources.teams.parts(key);
     const got = beside.teams(actualKey(month)) ?? {};
@@ -300,7 +328,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     const f = sources.teams.parts(month);
     return Object.fromEntries([...new Set([...Object.keys(got), ...Object.keys(f)])].map((t) => [t, (got[t] ?? 0) - (f[t] ?? 0)] as const));
   };
-  const othersAt = (block: ForecastBlockKey) => (key: string): number => (columnOf(key).kind === 'forecast' ? 0 : beside.others(actualKey(columnOf(key).month))[block] ?? 0);
+  const othersAt = (block: ForecastBlockKey) => (key: string): number => (columnOf(key).kind === 'forecast' || !table[key] ? 0 : beside.others(actualKey(columnOf(key).month))[block] ?? 0);
   const apart = (block: ForecastBlockKey): { first: GridRow[]; last: GridRow[] } => {
     const sen = othersAt(block);
     if (!cols.some((k) => sen(k) !== 0)) return { first: [], last: [] };
@@ -314,18 +342,19 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     const { month, driver, code, under } = readName(box);
     const own = (shares?.columns ?? []).some((c) => c.key === under);
     for (const id of driver ? ['auto'] : groupsOver(blocks, code)) tools.fold.toggle(id, false);
-    if (code && !leftOn.has(code) && !shown.some((m) => lineOf(m, code))) grid.setHideEmpty(false);
+    if (code && !leftOn.has(code) && !onScreen.some((m) => lineOf(m, code))) grid.setHideEmpty(false);
     if (under && !own) grid.openSuppliers(code, true);
     const at = choices.some((c) => c.value === under) ? under : ALL_DEPARTMENTS;
-    tools.reveal(month, at);
+    tools.reveal(month, at, current);
     setGoal({ box, month, dept: at });
   };
+  const goalShows = goal !== null && tools.mode === 'months' && dept === goal.dept && onScreen.includes(goal.month);
   useEffect(() => {
-    if (!goal || tools.mode !== 'months' || dept !== goal.dept || !shown.includes(goal.month)) return;
+    if (!goal || !goalShows) return;
     const boxes = [...document.querySelectorAll<HTMLInputElement>('input[data-cell]')];
     goTo(boxes.find((x) => x.dataset.cell === goal.box) ?? boxes.find((x) => x.dataset.cell?.startsWith(`${goal.box} `)));
     setGoal(null);
-  }, [goal, tools.mode, dept, shown]);
+  }, [goal, goalShows]);
 
   const placeOf = (box: string): string => {
     const { month, driver, code, under } = readName(box);
@@ -343,10 +372,10 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     }
     if (!grid.dirty) { say('Nothing to save'); return; }
     setRefusal(null);
-    const body = draftToSave(typed);
+    const body = draftToSave(typed, grid.saved ?? typed, inputs?.current ?? '');
     save.mutate(body, {
       onSuccess: () => {
-        const n = Object.keys(body.months).length;
+        const n = Object.keys({ ...body.months, ...body.past?.months }).length;
         grid.setSaved(typed);
         say(`Forecast saved · ${n} ${n === 1 ? 'month' : 'months'}`);
       },
@@ -359,13 +388,22 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   };
 
   const lastMonth = months.at(-1);
-  const monthChoices = monthsToAdd(lastMonth, todayMyt().slice(0, 7));
+  const monthChoices = monthsToAdd(lastMonth, current);
   const picked = pick && (pick === OTHER || monthChoices.includes(pick)) ? pick : (monthChoices[0] ?? '');
   const add = () => {
     const m = (picked === OTHER ? otherMonth : picked).trim();
     if (!MONTH_RE.test(m)) return;
+    if (m < current) {
+      const reaches = pastMonths(current, `${m}-01`, '').includes(m);
+      setRefusal(reaches ? null : { message: `${monthFull(m)} has gone by, and only the last 12 months gone by can be typed.`, unread: null });
+      if (!reaches) return;
+      tools.reveal(m, ALL_DEPARTMENTS, current);
+      setPick('');
+      say(`${monthFull(m)} has gone by · type on its Forecast, beside its Actual`);
+      return;
+    }
     if (onGrid(typed, m)) { setRefusal({ message: `${monthFull(m)} is already on the grid.`, unread: null }); return; }
-    const before = months.filter((x) => x < m).at(-1) ?? lastMonth;
+    const before = held.filter((x) => x < m).at(-1) ?? lastMonth;
     change((d) => withMonthAdded(d, m, before));
     if (monthsWithin([m], tools.from, tools.to).length === 0) tools.setRange('', '');
     setRefusal(null);
@@ -373,15 +411,20 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     say(`${monthFull(m)} added · type its sales; every other line kept its %`);
   };
 
-  const cellTyped = (m: string, code: string): ForecastCell | null => (all ? ownOf(ownOf(typed.grid, m), code) ?? null : null);
+  const cellTyped = (m: string, code: string): ForecastCell | null => (all ? ownOf(typedAt(m).lines, code) ?? null : null);
   const bySuppliers = (m: string, code: string): boolean => lineOf(m, code)?.keyed === 'suppliers';
   const boxesOf = (m: string, code: string) => lineBoxes(lineOf(m, code), bySuppliers(m, code) ? null : cellTyped(m, code));
   const saysOf = (m: string, a: ForecastAccount, typing: boolean): string | null => {
     if (bySuppliers(m, a.code)) return !all ? SUM_PART_TITLE : typing ? SUM_BOX_TITLE : SUM_TITLE;
-    return lineTitle({
-      line: lineOf(m, a.code), account: a, dept, cell: cellTyped(m, a.code), cells: ownOf(ownOf(typed.departments, m), a.code) ?? {},
-      companySen: companyAt.get(m)?.get(a.code)?.systemSen ?? 0, worked: workedAt.get(m)?.(a) ?? null, shares, canType: typing,
-    });
+    const company = companyAt.get(m)?.get(a.code);
+    const at = { line: lineOf(m, a.code), dept, cell: cellTyped(m, a.code), cells: ownOf(typedAt(m).departments, a.code) ?? {}, shares, canType: typing };
+    const month = beside.past.find((p) => p.month === m);
+    const back = backAt.get(m);
+    if (month && back) {
+      const keptSen = keptOf(m)?.total.lines.find((l) => l.code === a.code)?.amountSen ?? 0;
+      return pastTitle({ ...at, companySen: company?.amountSen ?? 0, keptSen, backSen: back(a.code), how: keptTitle({ ...month, typed: false }) });
+    }
+    return lineTitle({ ...at, account: a, companySen: company?.systemSen ?? 0, worked: workedAt.get(m)?.(a) ?? null });
   };
 
   const lineAt = (m: string, a: ForecastAccount): GridValue => {
@@ -409,7 +452,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
       return (
         <ForecastGridBox kind={kind} typed={kind === 'amount' ? x.amountSen : x.bp} shows={kind === 'amount' ? x.shownSen : x.shownBp} counts={x.typed === null} amountOnly={income}
           label={`${m} ${a.code} ${kind}`} cellKey={name} title={kind === 'amount' ? says : pctTitle} unread={ownOf(unread.unread, name) ?? null}
-          onType={(c) => change((d) => withLineTyped(d, m, a.code, dept, c))} onUnread={unread.keep} />
+          onType={(c) => typeOn(m, (d) => withLineTyped(d, m, a.code, dept, c))} onUnread={unread.keep} />
       );
     });
   };
@@ -421,7 +464,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   const estimatesOf = (code: string): Record<string, string> =>
     Object.fromEntries(cols.flatMap((k) => { const text = columnOf(k).kind === 'actual' ? beside.says(k, code) : null; return text ? [[k, text] as const] : []; }));
 
-  const suppliersOpen = (code: string): boolean => ownOf(grid.openLines, code) ?? shown.some((m) => bySuppliers(m, code));
+  const suppliersOpen = (code: string): boolean => ownOf(grid.openLines, code) ?? onScreen.some((m) => bySuppliers(m, code));
   const suppliersAt = (m: string, code: string): SupplierFigure[] => lineOf(m, code)?.bySupplier ?? [];
   const supplierRows = (a: ForecastAccount): GridRow[] => {
     const withFigure = new Set(cols.flatMap((m) => suppliersAt(m, a.code).map((s) => s.supplierId)));
@@ -433,13 +476,13 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
         ...lineCells(scopes, (m) => at(m)?.amountSen ?? 0, (m) => basisOf(m, a), (m) => {
           const fig = at(m);
           const sen = fig?.amountSen ?? null;
-          if (!live(m)) {
+          if (!live(m) && !gone(m)) {
             if (sen === null) return null;
             return { sen, look: null, title: columnOf(m).kind === 'actual' ? BILLED[s.id === OTHER_SUPPLIER ? 'other' : 'named'] : beside.says(m, a.code), boxes: null };
           }
           const own = fig !== undefined && fig.keyed !== 'share';
           const look = own ? 'typed' as const : null;
-          const says = supplierTitle({ figure: fig, code: a.code, purchases, all, canType: editable });
+          const says = backAt.has(m) ? pastSupplierTitle({ figure: fig, all, canType: editable }) : supplierTitle({ figure: fig, code: a.code, purchases, all, canType: editable });
           const pctTitle = [rateTitle(a, fig?.bp ?? null), says].filter(Boolean).join('. ');
           if (!editable) return { sen, look, title: fig ? pctTitle : null, boxes: null };
           const box = (kind: BoxKind, value: number | null) => {
@@ -447,12 +490,12 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
             return (
               <ForecastGridBox kind={kind} typed={fig?.keyed === kind ? value : null} shows={value} counts={!own} amountOnly={false}
                 label={`${m} ${a.code} ${s.name} ${kind}`} cellKey={name} title={kind === 'percent' ? pctTitle : says} unread={ownOf(unread.unread, name) ?? null}
-                onType={(c) => { grid.openSuppliers(a.code, true); change((d) => ({ ...d, sup: withCellUnder(d.sup, m, a.code, s.id, c) })); }} onUnread={unread.keep} />
+                onType={(c) => { grid.openSuppliers(a.code, true); typeOn(m, (d) => ({ ...d, sup: withCellUnder(d.sup, m, a.code, s.id, c) })); }} onUnread={unread.keep} />
             );
           };
           return { sen, look, title: null, boxes: <>{box('amount', fig?.amountSen ?? null)}{tools.showPct && box('percent', fig?.bp ?? null)}</> };
         }),
-        zeroShows: shown.some((m) => at(m)?.amountSen === 0),
+        zeroShows: onScreen.some((m) => at(m)?.amountSen === 0),
         detail: (key, close) => {
           if (!live(key)) return null;
           const own = (scopes.get(key) ?? []).flatMap((m) => { const fig = at(m); return fig ? [{ m, fig }] : []; });
@@ -504,9 +547,9 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     const open = splits && suppliersOpen(a.code);
     const estimate = estimatesOf(a.code);
     return {
-      ...lineCells(scopes, (m) => lineOf(m, a.code)?.amountSen ?? 0, (m) => basisOf(m, a), (m) => (live(m) ? lineAt(m, a) : plainAt(m, a.code))),
+      ...lineCells(scopes, (m) => lineOf(m, a.code)?.amountSen ?? 0, (m) => basisOf(m, a), (m) => (live(m) || gone(m) ? lineAt(m, a) : plainAt(m, a.code))),
       ...(Object.keys(estimate).length > 0 ? { estimate } : {}),
-      zeroShows: shown.some((m) => lineOf(m, a.code)?.amountSen === 0),
+      zeroShows: onScreen.some((m) => lineOf(m, a.code)?.amountSen === 0),
       detail: lineSource(a),
       ...(open ? { under: supplierRows(a) } : {}),
       ...(splits ? {
@@ -572,8 +615,8 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
   const source: GridRow | null = inputs && cols.some((m) => autoAt.has(m)) ? {
     id: 'auto', label: all ? 'How sales are worked out' : 'How sales are worked out (whole company)', totalLabel: 'Sales worked out', kind: 'block',
     cells: autoCells((key, rs) => {
-      const replaced = live(key) && key !== TOTAL && !(key in timedSales);
-      return { sen: rs.reduce((s, r) => s + r.revenueSen, 0), look: replaced ? 'average' : null, title: replaced ? TYPED_SALES_TITLE : live(key) ? null : beside.says(key, ''), boxes: null };
+      const replaced = gone(key) ? salesTypedOn(key) : live(key) && key !== TOTAL && !(key in timedSales);
+      return { sen: rs.reduce((s, r) => s + r.revenueSen, 0), look: replaced ? 'average' : null, title: replaced ? (gone(key) ? PAST_SALES_TITLE : TYPED_SALES_TITLE) : live(key) ? null : beside.says(key, ''), boxes: null };
     }, besideOf(salesBooked, (r) => r.revenueSen, SALES_BOOKED)),
     kids: [
       partRow('new-orders', DRIVERS.newOrdersSen.row, NEW_ORDERS_TITLE[inputs.newOrdersFrom], (r) => r.newOrdersSen, 'newOrdersSen', besideOf(beside.newOrders, (r) => r.newOrdersSen, ORDERS_TAKEN)),
@@ -587,7 +630,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
     ],
   } : null;
 
-  const sheetMonths = compared && ahead.length === 0 ? beside.past.map((p) => p.month) : compared ? ahead : shown;
+  const sheetMonths = compared && shown.length === 0 ? beside.past.map((p) => p.month) : shown;
   const rows = sheetMonths.length === 0 || waiting ? [] : forecastTableRows({
     dept: all ? null : { name: deptLabel ?? dept, selling: dept === shares?.selling },
     scopes, views: table, blocks, showCodes: tools.showCodes, source, ...sources,

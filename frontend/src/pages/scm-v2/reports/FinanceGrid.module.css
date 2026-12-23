@@ -20,6 +20,7 @@
 .head[draggable='true'] { cursor: grab; }
 .headText { text-align: left; }
 .headSub { display: block; font-size: 11px; font-weight: 500; color: var(--fin-muted); }
+.headBeside { display: inline-flex; margin: -4px 0 -4px 4px; vertical-align: middle; }
 .headGroup { text-align: center; border-bottom: 1px solid var(--fin-rule); font-size: 12px; }
 .headTotal { background: var(--hz-dk-surface-2, #eceee9); }
 .headTools { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 10.5px; font-weight: 500; color: var(--fin-muted); }

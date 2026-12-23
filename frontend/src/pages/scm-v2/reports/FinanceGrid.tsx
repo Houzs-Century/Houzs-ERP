@@ -447,8 +447,8 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
         onDragStart={onDragStart(c.key)} onDragOver={onDragOver(c.key)} onDragLeave={() => setDropAt(null)} onDrop={onDrop(c.key)}
         onDragEnd={() => { dragKey.current = null; setDropAt(null); }} onContextMenu={openMenu(c.key)} title="Drag to move · right-click for more">
         <span data-fit>{c.label}{sort?.key === c.key && <span className={s.sortMark}>{sort.dir === 1 ? '▲' : '▼'}</span>}</span>
-        {c.sub && <span className={s.headSub}>{c.sub}</span>}
-        {c.tools && <span className={s.headTools} data-screen="">{c.tools}</span>}
+        {c.sub && <span className={s.headSub}>{c.sub}{c.tools && <span className={s.headBeside} data-screen="">{c.tools}</span>}</span>}
+        {!c.sub && c.tools && <span className={s.headTools} data-screen="">{c.tools}</span>}
         <span className={s.handle} aria-hidden onPointerDown={(e) => startResize(c.key, c.width, e)} onDoubleClick={() => autoFit([c.key])} />
       </th>
     );

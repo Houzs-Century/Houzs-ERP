@@ -36,7 +36,7 @@ const fetched = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
 vi.mock('./useForecastCompare', () => ({
   useForecastCompare: () => ({
-    on: false, setOn: () => {}, offered: false, shows: false, past: [], views: {}, says: () => null, revenue: new Map(), current: null,
+    on: false, setOn: () => {}, offered: false, shows: false, past: [], forecasts: new Map(), views: {}, says: () => null, revenue: new Map(), current: null,
     others: () => ({}), teams: () => null, newOrders: () => null, waiting: false, problem: null,
   }),
 }));
