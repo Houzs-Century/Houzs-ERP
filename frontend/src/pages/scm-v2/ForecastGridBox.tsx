@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
+import { useLeaveGuard } from '../../hooks/useLeaveGuard';
 import { isAmountCell, type ForecastCell } from '../../vendor/shared/forecast-pnl';
 import { ASK_A_NUMBER, readBox, typedPct, type BoxKind } from './forecastPerformanceView';
 import { fmtPctBeside } from './reports/FinanceGrid';
@@ -11,7 +12,7 @@ const inPlace = (kind: BoxKind, n: number): string => (kind === 'amount' ? fmtSe
 /** One box of the Forecast P&L's Actual: `typed` in it, else in its place the figure it `shows` — in grey what the other box
  *  implies, dark (`counts`) one nobody typed. Enter or leaving it keeps what is typed, emptied takes it off, Esc puts it
  *  back; what is no number, a % below zero, or a % where only an amount goes (`amountOnly`), is the page's to keep
- *  (`unread`, useUnread) and stays in red. */
+ *  (`unread`, useUnread) and stays in red. The page asks before it is left while the box is being typed in. */
 export function ForecastGridBox({ kind, typed, shows, counts, amountOnly, label, cellKey, title, unread, onType, onUnread }: {
   kind: BoxKind; typed: number | null; shows: number | null; counts: boolean; amountOnly: boolean;
   label: string; cellKey: string; title: string | null; unread: string | null;
@@ -19,6 +20,7 @@ export function ForecastGridBox({ kind, typed, shows, counts, amountOnly, label,
   onUnread: (box: string, text: string | null) => void;
 }) {
   const [text, setText] = useState<string | null>(null);
+  useLeaveGuard(text !== null, null);
   const bad = text === null && unread !== null;
   const rest = typed === null ? '' : written(kind, typed);
   const refused = (cell: ForecastCell): boolean => !isAmountCell(cell) && (amountOnly || cell.bp < 0);

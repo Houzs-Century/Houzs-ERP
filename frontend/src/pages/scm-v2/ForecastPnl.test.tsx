@@ -10,11 +10,15 @@
    company that sells at fairs, Actual | Performance, Performance the fairs'
    forecasts with Finance's other lines, else their 3-month average, by
    department — here as someone who may not type sees it; typing over it is
-   ForecastPerformance.test.tsx. The server half is backend/tests/
+   ForecastPerformance.test.tsx; the page is not left with something typed and
+   not saved without asking. The server half is backend/tests/
    forecastPnl.test.ts, forecastPerformance.test.ts and forecastDepartments.test.ts. */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { BrowserRouter, Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { LeaveGuardBridge } from '../../components/LeaveGuardBridge';
+import { DialogProvider } from '../../hooks/useDialog';
+import { allowNextUnload, resetLeaveGuardForTests } from '../../lib/leaveGuard';
 import type { ForecastActualDepartmentsResponse, ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import type { AutoInputs } from '../../vendor/shared/forecast-auto';
 import { cellAt, figures, months, row, shares } from './forecastTable.testutil';
@@ -217,6 +221,72 @@ describe('the Forecast P&L page', () => {
 /* Owner 2026-12-18 (「我希望他是自动算的」): from this month on, a month works itself out under what is typed. Made-up
    figures: half of a month's orders paid as a deposit, the rest a month later; cost of goods at 60% of the sales, the
    salary at its average. */
+describe('leaving with something typed and not saved', () => {
+  beforeEach(() => { resetLeaveGuardForTests(); return resetLeaveGuardForTests; });
+  const open = () => {
+    window.history.replaceState(null, '', '/scm/forecast');
+    render(
+      <BrowserRouter>
+        <DialogProvider>
+          <Link to="/scm/sales-orders">Sales Orders</Link>
+          <Routes>
+            <Route path="/scm/forecast" element={<ForecastPnl />} />
+            <Route path="/scm/sales-orders" element={<h1>The orders</h1>} />
+          </Routes>
+          <LeaveGuardBridge />
+        </DialogProvider>
+      </BrowserRouter>,
+    );
+  };
+  const sales = () => amount('2026-09', '500-0003');
+  const goToOrders = () => fireEvent.click(screen.getByRole('link', { name: 'Sales Orders' }));
+  const question = () => screen.queryByText('Leave without saving?');
+  const closingAsks = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+
+  test('another page asks first: Stay keeps what is typed, Leave and discard goes', async () => {
+    open();
+    key(sales(), '200000');
+    goToOrders();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stay on this page' }));
+    await waitFor(() => expect(question()).toBeNull());
+    expect([sales().value, screen.queryByText('Unsaved changes') !== null]).toEqual(['200,000.00', true]);
+    goToOrders();
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave and discard' }));
+    expect(await screen.findByText('The orders')).toBeTruthy();
+  });
+
+  test('closing or refreshing the browser asks too, once: not again after the company switch has asked', () => {
+    open();
+    expect(closingAsks()).toBe(false);
+    key(sales(), '200000');
+    expect(closingAsks()).toBe(true);
+    allowNextUnload();
+    expect(closingAsks()).toBe(false);
+  });
+
+  test('a figure still being typed counts, and so does one left in red; Esc puts it back', () => {
+    open();
+    fireEvent.change(sales(), { target: { value: '2' } });
+    expect([screen.queryByText('Unsaved changes'), closingAsks()]).toEqual([null, true]);
+    fireEvent.keyDown(sales(), { key: 'Escape' });
+    expect(closingAsks()).toBe(false);
+    key(sales(), 'abc');
+    expect([sales().getAttribute('aria-invalid'), closingAsks()]).toEqual(['true', true]);
+  });
+
+  test('typed back to what it was, or saved, nothing is asked', () => {
+    open();
+    key(sales(), '200000');
+    key(sales(), '100000');
+    expect(closingAsks()).toBe(false);
+    key(sales(), '200000');
+    mutate.mockImplementation((_body: unknown, on: { onSuccess: () => void }) => on.onSuccess());
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    goToOrders();
+    expect([question(), screen.queryByText('The orders') !== null]).toEqual([null, true]);
+  });
+});
+
 describe('a month worked out by itself', () => {
   const INPUTS: AutoInputs = {
     current: '2026-12', remainingFraction: 0.5, window: ['2026-09', '2026-10', '2026-11'], horizon: ['2026-12', '2027-01'],

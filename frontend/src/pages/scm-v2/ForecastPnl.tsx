@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ReportShell } from './reports/ReportShell';
+import { useLeaveGuard } from '../../hooks/useLeaveGuard';
 import { getActiveCompanyId } from '../../lib/activeCompany';
 import { useForecast, useForecastActualDepartments } from '../../vendor/scm/lib/forecast-queries';
 import { NO_PURCHASES } from '../../vendor/shared/forecast-pnl';
@@ -40,6 +41,7 @@ function ForecastViews() {
   const tools = useForecastTools();
   const grid = useForecastGrid(q.data);
   const unread = useUnread(toast.say);
+  useLeaveGuard(grid.dirty || Object.keys(unread.unread).length > 0, null);
   const sellsAtFairs = q.data?.sellsAtFairs === true;
   const basis = basisOf(params, sellsAtFairs);
   const split = useForecastActualDepartments(basis === 'actual' && (q.data !== undefined || params.get('fbasis') !== 'performance'));
