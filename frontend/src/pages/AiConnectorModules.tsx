@@ -38,7 +38,7 @@ export function ModuleSwitches({ rows, master, busy, onToggle }: { rows: ModuleR
               <th className="py-1 pr-3 font-semibold">Module</th>
               <th className="py-1 pr-3 font-semibold">Changes</th>
               <th className="py-1 pr-3 font-semibold">High-risk</th>
-              <th className="py-1 font-semibold">Routes (normal / high / never)</th>
+              <th className="py-1 font-semibold">Kinds of change (normal / high-risk / closed to AI)</th>
             </tr>
           </thead>
           <tbody>

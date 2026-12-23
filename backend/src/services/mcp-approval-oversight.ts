@@ -1,6 +1,8 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
 import { neverShownField, scrubShown } from "./audit-modules";
+import { bulkRowsFor } from "./mcp-bulk-store";
+import { fieldParts } from "./mcp-list-diff";
 import { approvalView, type ApprovalView } from "./mcp-approvals";
 import { hasPermission } from "./permissions";
 
@@ -31,7 +33,7 @@ export type EveryoneRow = ApprovalView & {
 export function stripNeverShownView(v: ApprovalView): ApprovalView {
   return {
     ...v,
-    pairs: v.pairs.filter((p) => !neverShownField(p.field)).map((p) => ({ ...p, before: scrubShown(p.before), after: scrubShown(p.after) })),
+    pairs: v.pairs.filter((p) => !fieldParts(p.field).some(neverShownField)).map((p) => ({ ...p, before: scrubShown(p.before), after: scrubShown(p.after) })),
     lines: v.lines.filter((l) => !neverShownField(l.split(":")[0] ?? "")).map((l) => scrubShown(l)),
   };
 }
@@ -41,7 +43,7 @@ export async function everyoneApprovals(db: Db, nameOf: (id: number) => Promise<
   const since = new Date(now - EVERYONE_DAYS * 86_400_000).toISOString();
   const res = await db
     .prepare(
-      `SELECT id, user_id, kind, payload_json, summary, created_at, expires_at, used_at, outcome, outcome_note FROM mcp_pending_actions
+      `SELECT id, user_id, kind, payload_json, summary, created_at, expires_at, used_at, outcome, outcome_note, retried_as FROM mcp_pending_actions
         WHERE kind = 'route' AND created_at > ? AND outcome IN ('awaiting_approval', 'approved', 'done', 'failed', 'rejected') ORDER BY created_at DESC LIMIT 300`,
     )
     .bind(since)
@@ -53,9 +55,10 @@ export async function everyoneApprovals(db: Db, nameOf: (id: number) => Promise<
     if (!names.has(id)) names.set(id, (await nameOf(id)) || `#${id}`);
     return names.get(id) ?? `#${id}`;
   };
+  const saved = await bulkRowsFor(db, res.results.filter((r) => r.used_at && /"bulk"\s*:\s*true/.test(s(r.payload_json))).map((r) => s(r.id)));
   const rows: EveryoneRow[] = [];
   for (const r of res.results) {
-    const v = approvalView(r, now);
+    const v = approvalView(r, now, saved.get(s(r.id)));
     if (!v) continue;
     const ownerId = Number(r.user_id);
     const note = s(r.outcome_note);

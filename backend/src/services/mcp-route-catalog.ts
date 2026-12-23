@@ -1,3 +1,4 @@
+import type { CurrentValue } from "./mcp-current-value";
 import CATALOG_JSON from "./mcp-write-catalog.json";
 
 export type RouteGate = { kind: string; args: string[]; writeLevel?: string; writeBypass?: boolean };
@@ -16,7 +17,8 @@ export type CatalogRoute = {
   reason: string;
   reviewed?: boolean;
   replacesRows?: boolean;
-  listKeys?: Record<string, string | { from: string; id?: string; match: Record<string, string> }>;
+  listKeys?: Record<string, string | { from: string; id?: string; match: Record<string, string>; atLeast?: boolean; every?: string[] }>;
+  current?: CurrentValue;
   sends?: RouteSend[];
   requireBody?: Record<string, unknown>;
   requireBodyWhy?: string;

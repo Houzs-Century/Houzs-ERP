@@ -214,7 +214,7 @@ describe("propose_change and confirm_action, per tier", () => {
     const h = harness({ user: user(["service_cases.read"]), docs: CASE });
     const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: null, beforePath: null, title: null });
     expect(p.isError).toBe(true);
-    expect(p.text).toContain("service_cases.write");
+    expect(p.text).toMatch(/the permission ".+" \(Service Cases\)/);
     expect(h.rows.size).toBe(0);
     expect(gatesPass(user(["*"]), [{ kind: "requirePermission", args: ["x"] }], "PATCH")).toEqual({ ok: true });
   });

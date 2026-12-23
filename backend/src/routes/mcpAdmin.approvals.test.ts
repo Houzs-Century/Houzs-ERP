@@ -73,7 +73,7 @@ describe("the Approve click (review 2026-12-15, nits)", () => {
 
   it("refuses past the daily cap of confirmed actions, before minting a token", async () => {
     const seen: Seen[] = [];
-    const db = fakeDb(seen, (sql) => (/COUNT\(\*\) AS n FROM mcp_pending_actions/.test(sql) ? { n: 31 } : null));
+    const db = fakeDb(seen, (sql) => (/SUM\(weight\), 0\) AS n FROM mcp_pending_actions/.test(sql) ? { n: 501 } : null));
     const r = await runApprovedAction(caller(db), 9, row);
     expect(r).toMatchObject({ ok: false, status: 429 });
     expect(seen.some((s) => /INSERT INTO mcp_tokens/.test(s.sql))).toBe(false);
@@ -82,7 +82,7 @@ describe("the Approve click (review 2026-12-15, nits)", () => {
 
   it("refuses when the AI connection that proposed it was revoked, before minting a token", async () => {
     const seen: Seen[] = [];
-    const db = fakeDb(seen, (sql) => (/COUNT\(\*\)/.test(sql) ? { n: 1 } : null));
+    const db = fakeDb(seen, (sql) => (/SUM\(weight\)/.test(sql) ? { n: 1 } : null));
     const r = await runApprovedAction(caller(db), 9, row);
     expect(r).toMatchObject({ ok: false, status: 403 });
     const live = seen.find((s) => /FROM mcp_tokens WHERE id = \? AND user_id = \? AND revoked_at IS NULL/.test(s.sql));
@@ -92,7 +92,7 @@ describe("the Approve click (review 2026-12-15, nits)", () => {
 
   it("deletes the token minted for the click instead of leaving a revoked row", async () => {
     const seen: Seen[] = [];
-    const db = fakeDb(seen, (sql) => (/COUNT\(\*\)/.test(sql) ? { n: 1 } : /SELECT id FROM mcp_tokens WHERE id = \?/.test(sql) ? { id: "mcpt_conn" } : null));
+    const db = fakeDb(seen, (sql) => (/SUM\(weight\)/.test(sql) ? { n: 1 } : /SELECT id FROM mcp_tokens WHERE id = \?/.test(sql) ? { id: "mcpt_conn" } : null));
     await runApprovedAction(caller(db), 9, row).catch(() => undefined);
     const minted = seen.find((s) => /INSERT INTO mcp_tokens/.test(s.sql));
     expect(minted).toBeTruthy();
@@ -108,9 +108,9 @@ describe("the Approve click of a stand-in (forOwner)", () => {
 
   it("the daily cap and the live AI connection are the owner's; the click's token is the stand-in's", async () => {
     const seen: Seen[] = [];
-    const db = fakeDb(seen, (sql) => (/COUNT\(\*\)/.test(sql) ? { n: 1 } : /SELECT id FROM mcp_tokens WHERE id = \?/.test(sql) ? { id: "mcpt_owner" } : null));
+    const db = fakeDb(seen, (sql) => (/SUM\(weight\)/.test(sql) ? { n: 1 } : /SELECT id FROM mcp_tokens WHERE id = \?/.test(sql) ? { id: "mcpt_owner" } : null));
     await runApprovedAction(caller(db), 7, row, undefined, 41).catch(() => undefined);
-    const cap = seen.find((s) => /COUNT\(\*\) AS n FROM mcp_pending_actions/.test(s.sql));
+    const cap = seen.find((s) => /SUM\(weight\), 0\) AS n FROM mcp_pending_actions/.test(s.sql));
     expect(cap?.args[0]).toBe(41);
     const live = seen.find((s) => /FROM mcp_tokens WHERE id = \? AND user_id = \? AND revoked_at IS NULL/.test(s.sql));
     expect(live?.args.slice(0, 2)).toEqual(["mcpt_owner", 41]);
@@ -120,9 +120,9 @@ describe("the Approve click of a stand-in (forOwner)", () => {
 
   it("without forOwner nothing changes: all three are the person's own", async () => {
     const seen: Seen[] = [];
-    const db = fakeDb(seen, (sql) => (/COUNT\(\*\)/.test(sql) ? { n: 1 } : /SELECT id FROM mcp_tokens WHERE id = \?/.test(sql) ? { id: "mcpt_owner" } : null));
+    const db = fakeDb(seen, (sql) => (/SUM\(weight\)/.test(sql) ? { n: 1 } : /SELECT id FROM mcp_tokens WHERE id = \?/.test(sql) ? { id: "mcpt_owner" } : null));
     await runApprovedAction(caller(db), 7, row).catch(() => undefined);
-    expect(seen.find((s) => /COUNT\(\*\) AS n FROM mcp_pending_actions/.test(s.sql))?.args[0]).toBe(7);
+    expect(seen.find((s) => /SUM\(weight\), 0\) AS n FROM mcp_pending_actions/.test(s.sql))?.args[0]).toBe(7);
     expect(seen.find((s) => /FROM mcp_tokens WHERE id = \? AND user_id = \?/.test(s.sql))?.args[1]).toBe(7);
   });
 });

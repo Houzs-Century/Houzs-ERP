@@ -1,5 +1,6 @@
 import type { Env } from "../types";
-import { WRITE_CATALOG } from "./mcp-route-catalog";
+import { WRITE_CATALOG, type CatalogRoute } from "./mcp-route-catalog";
+import { tierFor } from "./mcp-route-writes";
 import { ACTION_SWITCH_KEYS, ACTIONS_KEY, actionSwitches, moduleSwitches, moduleSwitchKey } from "./mcp-store";
 
 type Db = Env["DB"];
@@ -44,27 +45,34 @@ export function levelOf(normal: boolean, high: boolean): Level {
   return normal ? (high ? "high" : "normal") : "off";
 }
 
-/** Every catalog module the AI can change something in (normal or high-risk), with its counts. */
-export function catalogModules(): { module: string; normal: number; high: number }[] {
-  const out = new Map<string, { module: string; normal: number; high: number }>();
+type ModuleCount = { module: string; normal: number; high: number; canHigh: boolean };
+
+function canTurnHigh(r: CatalogRoute): boolean {
+  return (r.body ?? []).some((k) => tierFor(r, { [k]: false }).tier === "high") || !!r.sends?.length;
+}
+
+/** Every catalog module the AI can change something in (normal or high-risk), with its counts; canHigh = its High-risk switch has something to allow (Hookka #1812). */
+export function catalogModules(): ModuleCount[] {
+  const out = new Map<string, ModuleCount>();
   for (const r of WRITE_CATALOG) {
     if (r.tier === "never") continue;
-    const m = out.get(r.module) ?? { module: r.module, normal: 0, high: 0 };
+    const m = out.get(r.module) ?? { module: r.module, normal: 0, high: 0, canHigh: false };
     if (r.tier === "high") m.high += 1;
     else m.normal += 1;
+    m.canHigh ||= r.tier === "high" || canTurnHigh(r);
     out.set(r.module, m);
   }
   return [...out.values()].sort((a, b) => a.module.localeCompare(b.module));
 }
 
 /** Every row the page can set: the catalog modules and the named-action rows. */
-export function planModules(): { module: string; normal: number; high: number }[] {
-  return [...catalogModules(), ...Object.keys(PSEUDO_ROWS).map((m) => ({ module: m, normal: 1, high: 0 }))];
+export function planModules(): ModuleCount[] {
+  return [...catalogModules(), ...Object.keys(PSEUDO_ROWS).map((m) => ({ module: m, normal: 1, high: 0, canHigh: false }))];
 }
 
 /** A preset as the full list of switches it sets. */
 export function presetSwitches(preset: Preset, modules = planModules()): SwitchSet[] {
-  return modules.map((m) => ({ module: m.module, normal: preset !== "read", high: preset === "full" && m.high > 0 }));
+  return modules.map((m) => ({ module: m.module, normal: preset !== "read", high: preset === "full" && m.canHigh }));
 }
 
 /** Which preset the rows match, or "custom". */
@@ -91,7 +99,7 @@ export async function readPlan(db: Db): Promise<Plan> {
         group: p ? p.group : groupFor(m.module),
         normal: m.normal,
         high: m.high,
-        hasHigh: m.high > 0,
+        hasHigh: m.canHigh,
         level: levelOf(s.on, s.on && s.high),
         help: p ? p.help : `${m.normal} normal · ${m.high} high-risk changes`,
       };
@@ -114,7 +122,7 @@ export function validateSwitchList(list: unknown): { ok: true; list: SwitchSet[]
     if (seen.has(m.module)) return { ok: false, error: `module listed twice: ${m.module}` };
     seen.add(m.module);
     if (typeof r.normal !== "boolean" || typeof r.high !== "boolean") return { ok: false, error: `${m.module}: normal and high must be true / false` };
-    if (r.high && !m.high) return { ok: false, error: `${m.module} has no high-risk changes` };
+    if (r.high && !m.canHigh) return { ok: false, error: `${m.module} has no high-risk changes` };
     out.push({ module: m.module, normal: r.normal || r.high, high: r.high });
   }
   return { ok: true, list: out };

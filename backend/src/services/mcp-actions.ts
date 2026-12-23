@@ -19,7 +19,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;]/) : []).map(str).filter(Boolean);
 
 export const PENDING_TTL_MS = 10 * 60 * 1000;
-export const MAX_CONFIRMED_PER_DAY = 30;
+export const MAX_CONFIRMED_PER_DAY = 500;
 export const ACTIONS_SETTING_KEY = "mcp_actions_enabled";
 export const ACTIONS_OFF = "AI actions are switched off by your admin.";
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

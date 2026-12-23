@@ -6,6 +6,7 @@
 // and what was looked up. Tables: migration 20261125T2200_mcp_connector.sql.
 // Tokens are stored as SHA-256 hashes only.
 // ---------------------------------------------------------------------------
+import { actionWeight } from "./mcp-bulk-store";
 import type { Env } from "../types";
 import type { FeedbackStore } from "./mcp-wrong-answer";
 
@@ -437,10 +438,10 @@ export async function createPendingAction(
   const now = Date.now();
   await db
     .prepare(
-      `INSERT INTO mcp_pending_actions (id, token_id, user_id, kind, payload_json, summary, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO mcp_pending_actions (id, token_id, user_id, kind, payload_json, summary, created_at, expires_at, weight)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(id, a.tokenId, a.userId, a.kind, JSON.stringify(a.payload), a.summary.slice(0, 500), new Date(now).toISOString(), new Date(now + a.ttlMs).toISOString())
+    .bind(id, a.tokenId, a.userId, a.kind, JSON.stringify(a.payload), a.summary.slice(0, 500), new Date(now).toISOString(), new Date(now + a.ttlMs).toISOString(), actionWeight(a.payload))
     .run();
   return id;
 }
@@ -551,10 +552,20 @@ export async function finishPendingAction(db: Db, id: string, outcome: "done" | 
   await db.prepare("UPDATE mcp_pending_actions SET outcome = ?, outcome_note = ? WHERE id = ?").bind(outcome, note.slice(0, 300), id).run();
 }
 
-/** Actions this person confirmed in the last 24 hours (the daily cap counts these). */
+/** The person's own approved bulk change that has not ended, to run its next part; null when it ended, is not theirs, or was approved before `sinceMs`. */
+export async function openBulkChange(db: Db, id: string, userId: number, sinceMs: number): Promise<PendingAction | null> {
+  const r = await db
+    .prepare("SELECT id, kind, payload_json, summary, token_id FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND outcome = 'approved' AND used_at > ?")
+    .bind(id, userId, new Date(sinceMs).toISOString())
+    .first<Record<string, unknown>>();
+  const row = r ? pendingFromRow(r) : null;
+  return row?.payload.bulk === true ? row : null;
+}
+
+/** What this person confirmed in the last 24 hours, as the daily cap counts it: one per change, one per 10 rows of a bulk change. */
 export async function confirmedLastDay(db: Db, userId: number): Promise<number> {
   const r = await db
-    .prepare("SELECT COUNT(*) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at > ? AND outcome NOT IN ('cancelled', 'escalated', 'rejected')")
+    .prepare("SELECT COALESCE(SUM(weight), 0) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at > ? AND outcome NOT IN ('cancelled', 'escalated', 'rejected')")
     .bind(userId, new Date(Date.now() - 24 * 3600_000).toISOString())
     .first<Record<string, unknown>>();
   return Number(str(r ?? {}, "n") || 0);

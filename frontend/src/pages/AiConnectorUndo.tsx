@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { Button } from "../components/Button";
 import { writeFailedAs } from "../vendor/scm/lib/mutation-error";
+import { moduleText, plainText } from "./aiApprovalWords";
 
 export type AiChangeStatus = "open" | "window_passed" | "cannot" | "undo_waiting" | "undone" | "is_undo";
 
@@ -76,9 +77,9 @@ export function AiChanges({ all }: { all: boolean }) {
         {items.map((c) => (
           <li key={c.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 sm:px-5">
             <div className="min-w-0 space-y-1">
-              <p className="break-words text-sm text-ink">{c.title}</p>
+              <p className="break-words text-sm text-ink">{plainText(c.title)}</p>
               <p className="text-xs text-ink-muted">
-                {c.at.slice(0, 16).replace("T", " ")} · {c.name} · {c.module}
+                {c.at.slice(0, 16).replace("T", " ")} · {c.name} · {moduleText(c.module)}
               </p>
               <p className="text-xs text-ink-secondary">{undoNote(c)}</p>
             </div>
