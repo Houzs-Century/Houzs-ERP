@@ -1,6 +1,8 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { DELIVERY_TYPES } from './delivery-type';
+import { scopeToCompanyId } from './companyScope';
 import { chunkIn } from './paginate-all';
+import { soNumbersOfDos } from './tms-do-so-membership';
 
 export const MAX_DO_IDS = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,7 +20,7 @@ export type PostageDoLine = {
 export type PostageDoWithLines = {
   doId: string;
   doNumber: string;
-  soNumber: string;
+  soNumbers: string[];
   status: string;
   warehouseId: string;
   lines: PostageDoLine[];
@@ -48,27 +50,29 @@ type LineRow = {
 export type ReadResult = { ok: true; deliveryOrders: PostageDoWithLines[] } | { ok: false; message: string };
 
 /**
- * Contract endpoint 1 (Houzs-TMS D15). Postage DOs of this company among `ids`, with their lines.
- * An id that is not a postage DO of this company is left out. A postage DO with no SO or no
- * warehouse cannot be answered in the contract's shape, so the read fails rather than guess.
+ * Contract endpoint 1 (Houzs-TMS D15). Postage DOs of this company among `ids`, with their lines
+ * and every SO each one belongs to (`soNumbersOfDos`, the rule endpoint 2 shares). An id that is
+ * not a postage DO of this company is left out. A postage DO with no SO or no warehouse cannot be
+ * answered in the contract's shape, so the read fails rather than guess.
  */
 export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseService>, companyId: number, ids: string[]): Promise<ReadResult> {
-  const { data: doData, error: doErr } = await sb.from('delivery_orders')
-    .select('id, do_number, so_doc_no, status, warehouse_id')
-    .eq('company_id', companyId)
+  const { data: doData, error: doErr } = await scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, warehouse_id'), companyId)
     .eq('delivery_type', POSTAGE)
     .in('id', ids);
   if (doErr) return { ok: false, message: 'Could not read the DO' };
   const dos = doData as DoRow[];
   if (dos.length === 0) return { ok: true, deliveryOrders: [] };
 
-  const incomplete = dos.find((d) => !d.so_doc_no || !d.warehouse_id);
-  if (incomplete) return { ok: false, message: `DO ${incomplete.do_number} has no SO or no sending warehouse` };
+  const noWarehouse = dos.find((d) => !d.warehouse_id);
+  if (noWarehouse) return { ok: false, message: `DO ${noWarehouse.do_number} has no SO or no sending warehouse` };
+
+  const members = await soNumbersOfDos(sb, companyId, dos);
+  if (!members.ok) return { ok: false, message: members.message };
+  const noSo = dos.find((d) => (members.byDo.get(d.id) ?? []).length === 0);
+  if (noSo) return { ok: false, message: `DO ${noSo.do_number} has no SO or no sending warehouse` };
 
   const lines = await chunkIn<LineRow>(dos.map((d) => d.id), (batch, from, to) =>
-    sb.from('delivery_order_items')
-      .select('id, delivery_order_id, item_code, description, qty, uom, unit_price_sen')
-      .eq('company_id', companyId)
+    scopeToCompanyId(sb.from('delivery_order_items').select('id, delivery_order_id, item_code, description, qty, uom, unit_price_sen'), companyId)
       .in('delivery_order_id', batch)
       .order('line_no', { ascending: true, nullsFirst: false })
       .order('created_at', { ascending: true })
@@ -90,7 +94,7 @@ export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseServic
       .map((d) => ({
         doId: d.id,
         doNumber: d.do_number,
-        soNumber: d.so_doc_no ?? '',
+        soNumbers: members.byDo.get(d.id) ?? [],
         status: d.status,
         warehouseId: d.warehouse_id ?? '',
         lines: linesByDo.get(d.id) ?? [],

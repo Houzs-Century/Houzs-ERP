@@ -5,6 +5,7 @@ import { timingSafeEqualStr } from '../../services/auth';
 import { getSupabaseService } from '../../db/supabase';
 import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
 import { readCompanyWarehouses } from '../lib/tms-warehouses';
+import { readSoPostageDos } from '../lib/tms-so-postage-dos';
 
 /** What every /internal/tms handler knows about the call. */
 export type TmsInternalVars = {
@@ -62,4 +63,14 @@ tmsInternal.get('/warehouses', async (c) => {
   const result = await readCompanyWarehouses(getSupabaseService(c.env), c.get('companyId'));
   if (!result.ok) return tmsError(c, 500, 'load_failed', result.message);
   return c.json({ warehouses: result.warehouses });
+});
+
+tmsInternal.get('/sales-orders/:soNumber/postage-delivery-orders', async (c) => {
+  const result = await readSoPostageDos(getSupabaseService(c.env), c.get('companyId'), c.req.param('soNumber'));
+  if (!result.ok) {
+    return result.reason === 'not_found'
+      ? tmsError(c, 404, 'not_found_in_company', result.message)
+      : tmsError(c, 500, 'load_failed', result.message);
+  }
+  return c.json(result.so);
 });
