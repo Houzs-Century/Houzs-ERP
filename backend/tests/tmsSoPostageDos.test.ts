@@ -62,6 +62,8 @@ beforeEach(() => {
     postageDo(5, { so_doc_no: 'SO-OTHER' }),
     postageDo(6, { company_id: 2, so_doc_no: 'SO-1', do_number: 'DO-OTHER-CO' }),
   ];
+  tables.mfg_sales_order_items = [];
+  tables.delivery_order_items = [];
 });
 
 describe('GET /internal/tms/sales-orders/{soNumber}/postage-delivery-orders', () => {
@@ -112,7 +114,7 @@ describe('GET /internal/tms/sales-orders/{soNumber}/postage-delivery-orders', ()
     expect((await call('SO-1', '1', 'nope')).status).toBe(401);
   });
 
-  test.each(['mfg_sales_orders', 'delivery_orders'])('a failed read of %s answers 500 load_failed, never a 404 or an empty list', async (table) => {
+  test.each(['mfg_sales_orders', 'delivery_orders', 'mfg_sales_order_items', 'delivery_order_items'])('a failed read of %s answers 500 load_failed, never a 404 or an empty list', async (table) => {
     failOn.add(table);
     const res = await call('SO-1');
     expect(res.status).toBe(500);
@@ -144,5 +146,76 @@ describe('GET /internal/tms/sales-orders/{soNumber}/postage-delivery-orders', ()
     expect(Object.keys(body).sort()).toEqual(Object.keys(schema.properties).sort());
     for (const d of body.deliveryOrders) expect(Object.keys(d).sort()).toEqual(Object.keys(schema.properties.deliveryOrders.items.properties).sort());
     expect(JSON.stringify(body)).not.toMatch(/999|secret|C-1/);
+  });
+});
+
+describe('a DO belongs to every SO it carries goods for (its lines), the header only as a fallback', () => {
+  const soItem = (n: number, doc: string, company = 1): Row => ({ id: `soi-${n}`, doc_no: doc, company_id: company });
+  const doLine = (n: number, doN: number, soItemId: string | null, company = 1): Row => ({ id: `dol-${n}`, delivery_order_id: id(doN), so_item_id: soItemId, company_id: company });
+  const numbers = async (so: string, company = '1') => {
+    const res = await call(so, company);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { deliveryOrders: Array<{ doNumber: string }> }).deliveryOrders.map((d) => d.doNumber);
+  };
+
+  beforeEach(() => {
+    tables.mfg_sales_orders.push({ doc_no: 'SO-2', company_id: 1, debtor_name: 'Tan Mei Ling' });
+    tables.delivery_orders = [];
+    tables.mfg_sales_order_items = [soItem(1, 'SO-1'), soItem(2, 'SO-1'), soItem(3, 'SO-2')];
+  });
+
+  test('one DO with lines of SO-1 and SO-2: both SOs find it, each once', async () => {
+    tables.delivery_orders = [postageDo(1, { so_doc_no: 'SO-1' })];
+    tables.delivery_order_items = [doLine(1, 1, 'soi-1'), doLine(2, 1, 'soi-3')];
+    expect(await numbers('SO-1')).toEqual(['DO-1']);
+    expect(await numbers('SO-2')).toEqual(['DO-1']);
+  });
+
+  test('several lines of the same SO on one DO: the DO comes back once', async () => {
+    tables.delivery_orders = [postageDo(1, { so_doc_no: 'SO-1' })];
+    tables.delivery_order_items = [doLine(1, 1, 'soi-1'), doLine(2, 1, 'soi-2'), doLine(3, 1, 'soi-1')];
+    expect(await numbers('SO-1')).toEqual(['DO-1']);
+  });
+
+  test('header SO-1 but every linked line is SO-2: SO-1 does not find it, SO-2 does', async () => {
+    tables.delivery_orders = [postageDo(1, { so_doc_no: 'SO-1' })];
+    tables.delivery_order_items = [doLine(1, 1, 'soi-3'), doLine(2, 1, null)];
+    expect(await numbers('SO-1')).toEqual([]);
+    expect(await numbers('SO-2')).toEqual(['DO-1']);
+  });
+
+  test('no line has an SO item (or the DO has no lines): the header finds it', async () => {
+    tables.delivery_orders = [postageDo(1, { so_doc_no: 'SO-1' }), postageDo(2, { so_doc_no: 'SO-1' })];
+    tables.delivery_order_items = [doLine(1, 1, null)];
+    expect(await numbers('SO-1')).toEqual(['DO-2', 'DO-1']);
+  });
+
+  test('line-found and header-found DOs merge newest first, and a lorry DO found by a line stays out', async () => {
+    tables.delivery_orders = [
+      postageDo(1, { so_doc_no: 'SO-2' }),
+      postageDo(2, { so_doc_no: 'SO-1' }),
+      postageDo(3, { so_doc_no: 'SO-2', status: 'CANCELLED' }),
+      postageDo(4, { so_doc_no: 'SO-2', delivery_type: 'LORRY' }),
+    ];
+    tables.delivery_order_items = [doLine(1, 1, 'soi-1'), doLine(3, 3, 'soi-2'), doLine(4, 4, 'soi-1')];
+    expect(await numbers('SO-1')).toEqual(['DO-3', 'DO-2', 'DO-1']);
+  });
+
+  test('another company\'s DOs and lines never come back, even pointing at this SO\'s items', async () => {
+    tables.delivery_orders = [postageDo(7, { company_id: 2, so_doc_no: 'SO-9' })];
+    tables.delivery_order_items = [doLine(1, 7, 'soi-1', 2)];
+    tables.mfg_sales_order_items.push(soItem(9, 'SO-1', 2));
+    tables.delivery_order_items.push(doLine(2, 7, 'soi-9', 2));
+    expect(await numbers('SO-1')).toEqual([]);
+  });
+
+  test('more than 1,000 DO lines for the SO: no DO is missed', async () => {
+    tables.delivery_orders = Array.from({ length: 1050 }, (_, i) => postageDo(i + 1, { so_doc_no: 'SO-OTHER', created_at: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString() }));
+    tables.delivery_order_items = Array.from({ length: 1050 }, (_, i) => doLine(i + 1, i + 1, `soi-${(i % 2) + 1}`));
+    maxRows = 1000;
+    const found = await numbers('SO-1');
+    expect(found).toHaveLength(1050);
+    expect(new Set(found).size).toBe(1050);
+    expect(found[0]).toBe('DO-1050');
   });
 });
