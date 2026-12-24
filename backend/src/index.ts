@@ -128,6 +128,7 @@ import { runScheduledConnectSync } from "./scm/lib/connect-contact-sync";
 import { pushVenturePortalCatalogue } from "./scm/lib/venture-portal-catalogue";
 import { applyDueUpgradePrices } from "./scm/lib/upgrade-prices";
 import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance";
+import { pushVenturePortalCommission } from "./scm/lib/venture-portal-commission";
 import { pushVenturePortalRetail } from "./scm/lib/venture-portal-retail";
 import { venturePortalKick } from "./scm/lib/venture-portal-kick";
 import { reconcilePendingFairs } from "./scm/lib/fair-reconcile";
@@ -666,24 +667,36 @@ export default {
         })
         .catch((e) => console.error("[cron vp-catalogue]", e));
       ctx.waitUntil(vpCatalogue);
-      const vpAttendance = (
-        vpCatalogue
-          .then(() => pushVenturePortalAttendance(env, { force: false }))
-          .then((r) => {
-            if (
-              r.skipped === "attendance_url_unknown"
-              || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
-            ) {
-              console.error(`[cron vp-attendance] FAILED ${JSON.stringify(r)}`);
-            } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-              console.log(`[cron vp-attendance] ${JSON.stringify(r)}`);
-            }
-          })
-          .catch((e) => console.error("[cron vp-attendance]", e))
-      );
+      const vpAttendance = vpCatalogue
+        .then(() => pushVenturePortalAttendance(env, { force: false }))
+        .then((r) => {
+          if (
+            r.skipped === "attendance_url_unknown"
+            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
+          ) {
+            console.error(`[cron vp-attendance] FAILED ${JSON.stringify(r)}`);
+          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
+            console.log(`[cron vp-attendance] ${JSON.stringify(r)}`);
+          }
+        })
+        .catch((e) => console.error("[cron vp-attendance]", e));
       ctx.waitUntil(vpAttendance);
+      const vpCommission = vpAttendance
+        .then(() => pushVenturePortalCommission(env, { force: false }))
+        .then((r) => {
+          if (
+            r.skipped === "commission_url_unknown"
+            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
+          ) {
+            console.error(`[cron vp-commission] FAILED ${JSON.stringify(r)}`);
+          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
+            console.log(`[cron vp-commission] ${JSON.stringify(r)}`);
+          }
+        })
+        .catch((e) => console.error("[cron vp-commission]", e));
+      ctx.waitUntil(vpCommission);
       ctx.waitUntil(
-        vpAttendance
+        vpCommission
           .then(() => pushVenturePortalRetail(env))
           .then((r) => {
             if (

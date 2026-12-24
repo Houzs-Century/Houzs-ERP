@@ -7,6 +7,7 @@ administers sync connections (Settings) and read by Finance/Revenue ops
 checking delivery status. The same switch and key also push the product
 catalogue, **items only** — see [Catalogue push](#catalogue-push-items-only) —
 the PMS's Sales Attending — see [Sales Attending push](#sales-attending-push) —
+the commission paid on each order — see [Commission push](#commission-push) —
 and [2990's retail prices](#retail-price-push-2990-only).
 
 ## Statuses and flow
@@ -257,6 +258,33 @@ is `vp.url` with its trailing `/sales-orders` replaced by `/sales-attending`
 each named one by one: never a cost, never another company (NULL). Sofa sets come
 from `scm.pos_sofa_combos`. Sender: `venture-portal-retail.ts`; `vpRetailPrices.pg.test.ts`.
 
+## Commission push
+
+What Houzs PAID on each sales order goes to `POST <portal>/api/erp/v1/commission`,
+so Houzs Venture can check order by order that it collected right. It only
+reads: nothing here changes a close, a mark or an invoice. Same switch, company
+scope, `vp.url` and `vp.secret`; the receiver is `vp.url` with its trailing
+`/sales-orders` replaced by `/commission` (any other `vp.url` → nothing sent,
+`GET /status` → `commission.urlProblem`).
+
+- **The body** (`scm.vp_build_commission`, one POST per company): `companyId`,
+  `snapshotAt`, `months`, `marks`, `invoices`. `months` is EVERY closed month of
+  `scm.event_commission_closes`, each order with what the close paid it by SO
+  date (`paid.so_date` plus the `carried.so_date` lines Finance did not leave
+  out), in sen, zero dropped, minus = taken back. `marks` is
+  `scm.event_commission_marks` with the reason. `invoices` is the supplier
+  invoices whose notes or lines read REVENUE TEAM PAYROLL TO COLLECT BACK, not
+  DRAFT or CANCELLED, by the month the text names. Named keys only.
+- **Always the whole record**: the portal replaces everything it holds for the
+  company, so a month that is reopened leaves the body and the portal with it.
+- **Cadence: live.** Statement triggers on the closes, the marks and
+  `scm.ap_invoices` (notes, total, status) mark
+  `scm.venture_portal_commission_changes`; the mark function swallows its own
+  failure, so closing a month never fails because of the portal. The write kick
+  pushes it last; the `*/5` cron is the safety net.
+- **Digest and outcomes**: exactly Sales Attending's, on
+  `scm.venture_portal_commission_state`. `GET /status` → `commission`.
+
 ## Where the code is
 
 - `backend/src/db/migrations-pg/20260912T1800_scm_venture_portal_outbox.sql`
@@ -287,9 +315,12 @@ from `scm.pos_sofa_combos`. Sender: `venture-portal-retail.ts`; `vpRetailPrices.
   `backend/src/scm/lib/venture-portal-attendance.ts` — the Sales Attending
   builder, digest, state, marks and sender (it reuses the catalogue's URL,
   decision and verdict); executed by `vpSalesAttending.pg.test.ts`.
+- `backend/src/db/migrations-pg/*_scm_vp_commission.sql` and
+  `backend/src/scm/lib/venture-portal-commission.ts` — the commission builder,
+  digest, state, marks and sender; executed by `vpCommission.pg.test.ts`.
 - `backend/src/scm/lib/venture-portal-outbox.ts` — sender, taxonomy, reconcile, secret.
 - `backend/src/scm/lib/venture-portal-kick.ts` — the request-triggered drain
-  middleware; the catalogue and Sales Attending steps ride the same task.
+  middleware; the catalogue, Sales Attending and commission steps ride the same task.
 - `backend/src/scm/lib/venture-portal-feed-flag.ts` — switch + company
   scope, cached, fails closed to off.
 - `backend/src/scm/routes/venture-portal-feed.ts` — the route surface.

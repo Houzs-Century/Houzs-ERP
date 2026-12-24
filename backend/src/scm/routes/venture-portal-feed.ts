@@ -59,6 +59,7 @@ import {
   vpCatalogueUrl,
 } from '../lib/venture-portal-catalogue';
 import { VP_ATTENDANCE_URL_PROBLEM, vpAttendanceUrl } from '../lib/venture-portal-attendance';
+import { VP_COMMISSION_URL_PROBLEM, vpCommissionUrl } from '../lib/venture-portal-commission';
 import { VP_RETAIL_URL_PROBLEM, vpRetailUrl } from '../lib/venture-portal-retail';
 import { writeAudit } from '../../services/audit';
 import { resolveCallerStaffId } from '../lib/salesScope';
@@ -198,6 +199,14 @@ venturePortalFeed.get('/status', async (c) => {
   }
   const attendanceUrl = vpAttendanceUrl(cfg.get('vp.url')?.v ?? '');
 
+  const { data: commissionRows, error: commissionErr } = await sb
+    .from('venture_portal_commission_state')
+    .select('company_id, delivered_digest, delivered_at, portal_result, last_digest, last_outcome, last_attempt_at, last_http_status, last_error, last_bytes')
+    .order('company_id', { ascending: true });
+  if (commissionErr) {
+    return c.json({ error: 'commission_read_failed', message: commissionErr.message }, 500);
+  }
+  const commissionUrl = vpCommissionUrl(cfg.get('vp.url')?.v ?? '');
   const { data: retailRows, error: retailErr } = await sb
     .from('venture_portal_retail_state')
     .select('company_id, delivered_digest, delivered_at, portal_result, last_digest, last_outcome, last_attempt_at, last_http_status, last_error, last_bytes')
@@ -237,6 +246,11 @@ venturePortalFeed.get('/status', async (c) => {
       url: attendanceUrl,
       urlProblem: cfg.get('vp.url')?.v && !attendanceUrl ? VP_ATTENDANCE_URL_PROBLEM : null,
       companies: (attendanceRows as unknown[] | null) ?? [],
+    },
+    commission: {
+      url: commissionUrl,
+      urlProblem: cfg.get('vp.url')?.v && !commissionUrl ? VP_COMMISSION_URL_PROBLEM : null,
+      companies: (commissionRows as unknown[] | null) ?? [],
     },
     retail: {
       url: retailUrl,
