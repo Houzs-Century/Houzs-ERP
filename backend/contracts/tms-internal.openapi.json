@@ -392,7 +392,7 @@
       "post": {
         "operationId": "markPostagePickedUp",
         "summary": "5. Postage picked up",
-        "description": "LOADED (Confirmed) to IN_TRANSIT, dispatched_at = pickedUpAt, and the ERP emails the customer that the order is on its way. No stock moves: endpoint 9 did that. From DRAFT (endpoint 9 was missed): endpoint 9's work is done first, never refused for short stock. From IN_TRANSIT or DELIVERED: alreadyDone true. From CANCELLED: 409 wrong_status.",
+        "description": "LOADED (Confirmed) to IN_TRANSIT, dispatched_at = pickedUpAt, and the ERP emails the customer that the order is on its way. No stock moves: endpoint 9 did that. From DRAFT (endpoint 9 was missed): the stock goes out in the same step. The parcel has left, so short stock, a hold or a closed SO never refuse it; without courier_tracking_no it is 409 wrong_status. When the move could not be written: 503 not_moved, and the TMS asks again. From IN_TRANSIT or DELIVERED: alreadyDone true. From CANCELLED: 409 wrong_status.",
         "tags": [
           "Delivery orders"
         ],

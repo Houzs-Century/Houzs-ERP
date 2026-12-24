@@ -3,16 +3,15 @@ import type { getSupabaseService } from '../../db/supabase';
 import { doCountsAsDelivered, doHasArrived } from '../shared/do-shipped-states';
 import { scopeToCompanyId } from './companyScope';
 import type { DoShipFailure, DoShipFlip, DoShipTail } from './do-ship-atomic';
-import { compactChanges, fieldChange, recordEntityAudit } from './entity-audit';
 import { chunkIn } from './paginate-all';
 import { syncSoDeliveredFromDo } from './so-delivery-sync';
-import { isSoLineOverDelivered } from './so-remaining-by-item';
 import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
 import type { StockTx, StockTxClient, StockTxFailure } from './stock-post-tx';
 import { soNumbersOfDos } from './tms-do-so-membership';
 import { blockedSos, cancelledRefusal, postageRefusals, unitsInStock, type CheckedLine, type PostageRefusal } from './tms-postage-check';
 import { MAX_DO_IDS } from './tms-postage-do-lines';
 import { isUuid } from './tms-postage-drafts-parse';
+import { flipPostageDo } from './tms-postage-move';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 
@@ -80,25 +79,10 @@ async function judge(deps: ConfirmPostageDeps, ids: readonly string[]): Promise<
   });
 }
 
-const flipTo = (deps: ConfirmPostageDeps, v: Verdict): DoShipFlip => async (tx) => {
-  const { data, error } = await tx.from('delivery_orders').update({ status: 'LOADED', updated_at: new Date().toISOString() })
-    .eq('id', v.doId).eq('company_id', deps.companyId).eq('status', 'DRAFT').eq('on_hold', false).select('id, status').maybeSingle() as { data: { id: string; status: string } | null; error: { message: string; code?: string } | null };
-  if (error) return { ok: false, reason: isSoLineOverDelivered(error) ? 'over_delivery' : 'update_failed', detail: error.message };
-  if (!data) return { ok: false, reason: 'status_changed' };
-  const audit = await recordEntityAudit(tx as unknown as Parameters<typeof recordEntityAudit>[0], {
-    entityType: 'DELIVERY_ORDER',
-    entityId: v.doId,
-    entityDocNo: v.doNumber,
-    action: 'UPDATE',
-    actor: { name: deps.actor },
-    companyId: deps.companyId,
-    statusSnapshot: 'LOADED',
-    source: 'tms',
-    note: 'Courier order made: confirmed, stock out',
-    fieldChanges: compactChanges([fieldChange('status', 'DRAFT', 'LOADED')]),
-  });
-  return audit.recorded ? { ok: true, data } : { ok: false, reason: 'update_failed', detail: `history row refused: ${audit.reason}` };
-};
+const flipTo = (deps: ConfirmPostageDeps, v: Verdict) => flipPostageDo({
+  doId: v.doId, doNumber: v.doNumber, companyId: deps.companyId, actor: deps.actor, from: 'DRAFT', to: 'LOADED', dispatchedAt: null, unlessHeld: true,
+  note: 'Courier order made: confirmed, stock out',
+});
 
 async function tookOtherStock(tx: StockTxClient, companyId: number, { doId, warehouseId }: Verdict): Promise<boolean> {
   const { data, error } = await scopeToCompanyId(tx.from('inventory_movements').select('warehouse_id, item_code').eq('source_doc_id', doId), companyId)
