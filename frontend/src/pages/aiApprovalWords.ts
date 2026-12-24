@@ -154,5 +154,8 @@ export function resultText(note: string, ok: boolean): string {
   return n >= 500 ? "The ERP had an error. Try again later." : "The ERP did not accept the values.";
 }
 
+/** The result line of a change nobody can say went through: never "try again" on its own. */
+export const checkText = (note: string): string => (/^HTTP \d{3}$/.test(note) ? "The ERP stopped with an error part way. Check the record before you try again." : plainText(note));
+
 /** The notes of a change without the lines its badges already show. */
 export const noteLines = (lines: readonly string[], company: string): string[] => lines.filter((l) => !l.startsWith("Module: ") && l !== `Company: ${company}`).map(plainText);

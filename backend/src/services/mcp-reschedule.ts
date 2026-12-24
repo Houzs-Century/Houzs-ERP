@@ -50,12 +50,15 @@ const listedTwice = (list: readonly Asked[]): string[] => [...new Set(list.map((
 type Read = { asked: Asked; order: Obj } | { why: string };
 
 async function readOrder(deps: RouteWriteDeps, asked: Asked, company: string | null): Promise<Read> {
-  const r = await deps.read(`/api/record-reads/planning-job/so/${encodeURIComponent(asked.number)}`, company);
-  if (!r.ok) return { why: `${asked.number}: ${r.status === 404 ? "no such sales order that you may open" : r.status === 401 || r.status === 403 ? "you may not open it" : r.message}.` };
+  const readBy = (number: string) => deps.read(`/api/record-reads/planning-job/so/${encodeURIComponent(number)}`, company);
+  const tidy = asked.number.replace(/\s+/g, "").toUpperCase();
+  const typed = await readBy(asked.number);
+  const r = !typed.ok && typed.status === 404 && tidy !== asked.number ? await readBy(tidy) : typed;
+  if (!r.ok) return { why: `${asked.number}: ${r.status === 404 ? "no sales order found by this number among those you may open" : r.status === 401 || r.status === 403 ? "you may not open it" : r.message}.` };
   const order = isPlain(r.value) ? r.value : {};
   if (str(order.status).toUpperCase() === "CANCELLED") return { why: `${asked.number}: this order is cancelled.` };
   if (asked.date && (doHasArrived(str(order.status)) || str(order.status).toUpperCase() === "CLOSED")) return { why: `${asked.number}: this order is already ${str(order.status).toLowerCase()}, so its date is not moved from here. Its message status alone can be changed; to move the date, use the Delivery Planning board.` };
-  return { asked: { ...asked, number: str(order.doc_no) || asked.number }, order };
+  return { asked: { ...asked, number: str(order.doc_no) || (r === typed ? asked.number : tidy) }, order };
 }
 
 type Write = { method: string; path: string; body: Obj; about: Obj };

@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { extraReads, MCP_TOOLS } from "../routes/mcp";
-import { approvalView } from "./mcp-approvals";
-import { isBulkPayload, runBulkChange } from "./mcp-bulk";
+import { approvalView, filterOf } from "./mcp-approvals";
+import { bulkOutcome, isBulkPayload, jobOutcome, runBulkChange } from "./mcp-bulk";
 import type { BulkRowResult, BulkRun } from "./mcp-bulk-store";
 import { viewForDelegate } from "./mcp-delegation";
 import { proposeReschedule, RESCHEDULE_MAX, SITTING_LINES } from "./mcp-reschedule";
 import { retryChange } from "./mcp-retry";
 import { routeToolVisible, runRouteTool } from "./mcp-route-tools";
 import { confirmRouteAction, needsErpApproval, proposeRouteChange, routeOutcomeText, type RouteWriteDeps } from "./mcp-route-writes";
-import { sittingOrders } from "./mcp-sitting";
+import { sittingOrders, sittingOutcome } from "./mcp-sitting";
 import type { PendingAction } from "./mcp-store";
 
 
@@ -175,7 +175,7 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     const out = await e.propose({ date: "2027-01-09", orders: [{ number: no(1) }, { number: no(2) }, { number: "ZZTEST-NONE" }] });
     expect(out.isError).toBe(true);
     expect(out.text).toContain(`${no(2)}: this order is cancelled`);
-    expect(out.text).toContain("ZZTEST-NONE: no such sales order");
+    expect(out.text).toContain("ZZTEST-NONE: no sales order found by this number");
     expect((await e.propose({ orders: [{ number: no(1), date: "2027-02-30" }] })).text).toContain("is not a real date");
     expect((await e.propose({ orders: [{ number: no(1), message_status: "Nope" }] })).text).toContain("not a message status");
     expect((await e.propose({ date: "2027-01-09", orders: [{ number: no(1) }, { number: no(1) }] })).text).toContain("in the list twice");
@@ -186,9 +186,7 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
 
   it("the same order typed two ways is one order: the record's own number decides, so it never gets two sets of writes", async () => {
     const e = erp(2);
-    const exact = e.deps.read;
-    e.deps.read = (path, co) => exact(path.replace(/zztest-so/i, "ZZTEST-SO"), co);
-    const out = await e.propose({ date: "2027-01-09", orders: [{ number: no(1) }, { number: no(1).toLowerCase() }] });
+    const out = await e.propose({ date: "2027-01-09", orders: [{ number: no(1) }, { number: ` ${no(1).toLowerCase().replace("so", "so ")}` }] });
     expect(out.isError).toBe(true);
     expect(out.text).toContain(`${no(1)}: it is in the list twice.`);
     expect(e.pending).toEqual([]);
@@ -298,6 +296,38 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     expect(out.text).toContain("Delivery date: not known");
     expect(out.text).not.toContain("Delivery date: not changed");
     expect(sittingOrders(e.pending[0].payload, [...e.saved.values()])[0].state).toBe("check");
+  });
+
+  it("a write that throws is not known, not refused", async () => {
+    const e = erp(1);
+    await e.propose(sitting(1));
+    e.deps.write = () => Promise.reject({ code: "zz" });
+    const out = await e.approve();
+    expect(out.text).toMatch(/^Not known: 0 of 1 orders/);
+    expect(out.text).toContain("Delivery date: not known, the ERP gave no answer");
+    expect(out.text).not.toContain("[object");
+  });
+
+  it("when every date write stops with an ERP error, the first line, the badge and the history say not known, not refused", async () => {
+    const e = erp(3);
+    await e.propose(sitting(3));
+    for (const n of [1, 2, 3]) e.refuse.set(`${no(n)} schedule`, { status: 500, body: { error: "x" } });
+    const out = await e.approve();
+    expect(out.text.split("\n")[0]).toBe("Not known: 0 of 3 orders changed in full.");
+    const saved = [...e.saved.values()];
+    const stored = { id: "mcpx_1", kind: "route", payload_json: JSON.stringify(e.pending[0].payload), summary: "zz", created_at: new Date(T0).toISOString(), used_at: new Date(T0).toISOString(), expires_at: new Date(T0).toISOString(), outcome: "failed", outcome_note: "0 of 3 orders changed in full" };
+    expect(approvalView(stored, T0, saved)?.state).toBe("check");
+    expect(filterOf("check")).toBe("done");
+    const refused = saved.map((r) => ({ ...r, status: 409, text: "Not done. so_version_conflict" }));
+    expect(approvalView(stored, T0, refused)?.state).toBe("failed");
+    expect(sittingOutcome(e.pending[0].payload, refused).text).toMatch(/^Not done: 0 of 3/);
+    const one = { ...stored, payload_json: JSON.stringify({ tier: "high", method: "PATCH", path: `/api/scm/delivery-planning/so/${no(1)}/schedule`, body: { scheduleDate: "2027-01-09" } }), outcome_note: "HTTP 500" };
+    expect([approvalView(one, T0)?.state, approvalView({ ...one, outcome_note: "HTTP 409" }, T0)?.state]).toEqual(["check", "failed"]);
+    expect(bulkOutcome(1, [{ ...saved[0], row: 1 }]).text).toMatch(/^Not known: 0 of 1 rows changed\.\nNot done, or not known: /);
+    const job = jobOutcome(1, [{ ...saved[0], row: 1 }]).text;
+    expect(job).toContain("No step is known to have gone through");
+    expect(job).not.toContain("Nothing was changed");
+    expect(job).not.toContain("Did not go through");
   });
 
   it("the date of a delivered order is refused, its message status alone is not", async () => {

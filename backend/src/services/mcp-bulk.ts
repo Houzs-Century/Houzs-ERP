@@ -1,7 +1,7 @@
 import type { PendingAction } from "./mcp-store";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
-import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
+import { BULK_MAX, BULK_STALL_MS, bulkProgress, rowNotKnown, type BulkRowResult } from "./mcp-bulk-store";
 import { fillRelay, isDeleteAction, matchRoute, routeBlocksUndo, sendsFor } from "./mcp-route-catalog";
 import { dateStop, dateWriteBefore, isSittingPayload, sittingOutcome } from "./mcp-sitting";
 import { createdId, relayFillRefusal, relayLine, relayOf, relayParam, relayStepOf } from "./mcp-relay";
@@ -294,16 +294,16 @@ export function jobOutcome(total: number, rows: readonly BulkRowResult[]): { tex
   const p = bulkProgress(total, rows);
   const done = p.done.length;
   const by = new Map(rows.map((r) => [r.row, r]));
-  const failed = p.failed.flatMap((n) => by.get(n) ?? []);
+  const failed = p.failed.flatMap((n) => by.get(n) ?? []).filter((r) => !rowNotKnown(r));
+  const mayHaveLanded = rows.filter(rowNotKnown).map((r) => r.row).sort((a, b) => a - b);
   const list = (ns: readonly number[]): string => ns.map((n) => `${n}`).join(", ");
-  const startedWithNoResultSoTheWriteMayHaveLanded = p.uncertain.length;
-  const unsure = startedWithNoResultSoTheWriteMayHaveLanded;
+  const unsure = mayHaveLanded.length;
   const head = done === total ? `Done: all ${total} steps went through.` : done ? `${done} of ${total} steps went through.` : unsure ? `No step is known to have gone through, of ${total}.` : `Not done: no step went through. Nothing was changed.`;
   const text = [
     head,
     ...(done && done < total ? [`Done and NOT rolled back: step${p.done.length > 1 ? "s" : ""} ${list(p.done)}. Each is logged on its own.`] : []),
     ...(failed.length ? [`Did not go through: ${failed.map((r) => `step ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}`] : []),
-    ...(unsure ? [`Started but no result came back, so it may or may not have gone through: step${unsure > 1 ? "s" : ""} ${list(p.uncertain)}. Check ${unsure > 1 ? "those records" : "that record"} in the ERP; ${unsure > 1 ? "they are" : "it is"} never run again by itself.`] : []),
+    ...(unsure ? [`Started but no clear result came back, so it may or may not have gone through: step${unsure > 1 ? "s" : ""} ${list(mayHaveLanded)}. Check ${unsure > 1 ? "those records" : "that record"} in the ERP; ${unsure > 1 ? "they are" : "it is"} never run again by itself.`] : []),
     ...(p.notRun.length ? [`Not attempted: step${p.notRun.length > 1 ? "s" : ""} ${list(p.notRun)}.`] : []),
     "Every step is logged in the change history under your name, via the AI connector. A step that only changed fields can usually be undone there for 7 days; a step that opened a record or sent something cannot be put back through the AI.",
   ].join("\n");
@@ -390,10 +390,11 @@ export function bulkOutcome(total: number, rows: readonly BulkRowResult[]): { te
   const p = bulkProgress(total, rows);
   const done = p.done.length;
   const by = new Map(rows.map((r) => [r.row, r]));
+  const unsure = rows.some(rowNotKnown);
   const failed = [...p.failed, ...p.uncertain].sort((a, b) => a - b).flatMap((n) => by.get(n) ?? []);
   const text =
-    `${done === total ? "Done" : done ? "Partly done" : "Not done"}: ${done} of ${total} rows changed.` +
-    (failed.length ? `\nNot done: ${failed.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}${failed.length > 20 ? ` and ${failed.length - 20} more` : ""}` : "") +
+    `${done === total ? "Done" : done ? "Partly done" : unsure ? "Not known" : "Not done"}: ${done} of ${total} rows changed.` +
+    (failed.length ? `\n${unsure ? "Not done, or not known" : "Not done"}: ${failed.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}${failed.length > 20 ? ` and ${failed.length - 20} more` : ""}` : "") +
     "\nEach row is logged in the change history under your name, via the AI connector.";
   return { text, done, status: done === total ? 200 : done ? 207 : failed[0]?.status || 409 };
 }
@@ -454,7 +455,7 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
       try {
         o = await confirmOne(quiet, sub, clientId, true, undefined, approvedFor);
       } catch (e) {
-        o = { text: `Not done: ${e instanceof Error ? e.message : String(e)}`, isError: true, status: 500, note: "row threw", target };
+        o = { text: `Not known: the ERP gave no answer (${e instanceof Error ? e.message : "no reason given"}), so this may or may not have gone through. Check it in the ERP.`, isError: true, status: 500, note: "row threw", target };
       }
     }
     const wanted = relayKeyOf(stored, i + 1);

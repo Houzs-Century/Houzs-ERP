@@ -98,7 +98,6 @@ import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraL
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
-import { advanceSoGeneration } from '../lib/so-generation';
 import { computeReleaseGate } from '../../services/agents/release-gate';
 import { mintDpNoForLorry } from '../lib/dp-no-mint';
 import { staleLegProgressReset } from '../lib/stale-leg-progress';
@@ -118,7 +117,7 @@ import { loadLorryDepots } from '../lib/lorry-depots';
 import { dateOrNull } from '../lib/date-coerce';
 import { echoTripCrew, echoAssrCrew } from '../lib/trip-crew-echo';
 import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, takeAssrLegOffRun, assrLegHasDriver, staleRunOfDo, assignDoCrew, hasSeatPatch, soCompanyWithinGrants } from '../lib/trip-crew-sync';
-import { grantedDo, orDocs, restoreSoleDoDate, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate } from '../lib/do-own-date';
+import { grantedDo, orDocs, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate, writeSoOrRestoreDo } from '../lib/do-own-date';
 import { countDeliveredPerDo } from '../lib/delivery-board-split';
 import { linesOfRow } from '../lib/delivery-row-lines';
 import { pgrestIn } from '../lib/pgrest-in-list';
@@ -1241,9 +1240,8 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
       beforeRow = (beforeData ?? {}) as unknown as Record<string, unknown>;
     } catch { }
     const settled = soUpdates.amended_delivery_date !== undefined ? await settleDosBeforeSoDate(c, sb, soDocNo, p.balanceOnly === true) : [];
-    const generation = await advanceSoGeneration(sb, soDocNo, soUpdates);
+    const generation = await writeSoOrRestoreDo(c, sb, soDocNo, soUpdates, settled);
     if (!generation.applied) {
-      await restoreSoleDoDate(c, sb, settled);
       return c.json({ error: 'so_version_conflict', currentVersion: generation.currentVersion }, 409);
     }
     written.so = true;
@@ -1524,15 +1522,15 @@ export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variab
     }
     const res = type === 'so'
       ? await (async () => {
-          const generation = await advanceSoGeneration(sb, id, updates);
+          const generation = await writeSoOrRestoreDo(c, sb, id, updates, following);
           if (!generation.applied) {
             return { data: null, error: { code: 'SO409', message: 'Sales Order changed while scheduling.' } };
           }
-          return sb.from('mfg_sales_orders').select(selectCols).eq('doc_no', id).single();
+          const saved = await sb.from('mfg_sales_orders').select(selectCols).eq('doc_no', id).single();
+          return saved.error ? { data: { doc_no: id, ...scheduleBefore, ...updates }, error: null } : saved;
         })()
       : await scopeToAllowedCompanies(sb.from(table).update(updates).eq(keyCol, id), c).select(selectCols).single();
     if (res.error) {
-      if (type === 'so') await restoreSoleDoDate(c, sb, following);
       if (res.error.code === 'SO409') return c.json({ error: 'so_version_conflict', reason: res.error.message }, 409);
       if (res.error.code === '42501') return c.json({ error: 'forbidden', reason: res.error.message }, 403);
       return c.json({ error: 'update_failed', reason: res.error.message }, 500);

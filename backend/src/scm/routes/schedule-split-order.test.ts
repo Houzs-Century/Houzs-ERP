@@ -29,6 +29,7 @@ function world(dos: Row[], stops: Row[], order: Row = {}) {
     c.set('supabase', sb as unknown as Variables['supabase']);
     await next();
   });
+  a.onError((e, c) => c.json({ error: e.message }, 500));
   a.patch('/:type/:id/schedule', scheduleDeliveryHandler);
   const move = async () => {
     const res = await a.request('/so/ZZTEST-SO-1/schedule', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scheduleDate: NEW_DAY }) }, {} as Env);
@@ -62,6 +63,46 @@ describe('moving a split order moves the delivery order that follows it, and no 
   it('a date refused because someone has the order open leaves the delivery order its own date', async () => {
     const w = world([dO('a', 1, { amended_delivery_date: '2026-12-28' })], [stop('s1', 'a', 't28')], { edit_lease_token: 'zz', edit_lease_expires_at: '2099-01-01T00:00:00Z' });
     expect((await w.move()).status).toBe(409);
+    expect(w.sb.tables.delivery_orders?.[0]?.amended_delivery_date).toBe('2026-12-28');
+    expect(w.runOf('a')).toEqual(['t28']);
+  });
+
+  const failing = (w: ReturnType<typeof world>, broken: (table: string, call: number) => string | null) => {
+    const from = w.sb.from.bind(w.sb);
+    const seen = new Map<string, number>();
+    w.sb.from = ((t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      const n = (seen.get(t) ?? 0) + 1;
+      seen.set(t, n);
+      const how = broken(t, n);
+      const error = { code: 'ZZ', message: 'zz down' };
+      const dead: Record<string, unknown> = new Proxy({}, { get: (_o, k) => (k === 'then' ? undefined : k === 'single' || k === 'maybeSingle' ? async () => ({ data: null, error }) : () => dead) });
+      if (how === 'all') return dead;
+      return how ? new Proxy(q, { get: (o, k) => (k === how ? () => dead : typeof o[k as string] === 'function' ? (o[k as string] as (...a: unknown[]) => unknown).bind(o) : o[k as string]) }) : q;
+    }) as unknown as typeof w.sb.from;
+  };
+  const ownDay = () => world([dO('a', 1, { amended_delivery_date: '2026-12-28' })], [stop('s1', 'a', 't28')]);
+
+  it('the order was saved but could not be read back: the date moved, so the delivery order follows it and its run moves', async () => {
+    const w = ownDay();
+    let written = false;
+    failing(w, (t) => {
+      if (t !== 'mfg_sales_orders' || !w.sb.tables.mfg_sales_orders?.[0] || w.sb.tables.mfg_sales_orders[0].amended_delivery_date !== NEW_DAY || written) return null;
+      written = true;
+      return 'all';
+    });
+    const out = await w.move();
+    expect(written).toBe(true);
+    expect(out.status).toBe(200);
+    expect(w.sb.tables.delivery_orders?.[0]?.amended_delivery_date).toBeNull();
+    expect(w.runOf('a')).toEqual(['newB']);
+  });
+
+  it('the write itself stopped with an error and the order did not move: the delivery order gets its own date back', async () => {
+    const w = ownDay();
+    failing(w, (t) => (t === 'mfg_sales_orders' ? 'update' : null));
+    expect((await w.move()).status).toBe(500);
+    expect(w.sb.tables.mfg_sales_orders?.[0]?.amended_delivery_date).toBe('2026-12-20');
     expect(w.sb.tables.delivery_orders?.[0]?.amended_delivery_date).toBe('2026-12-28');
     expect(w.runOf('a')).toEqual(['t28']);
   });

@@ -5,7 +5,7 @@ import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobRelayLines, jobUndoLine
 import { SITTING_LINES } from "./mcp-reschedule";
 import { isSittingPayload, sittingOrders, type SittingOrder } from "./mcp-sitting";
 import { relayStepOf } from "./mcp-relay";
-import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
+import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, rowNotKnown, type BulkRowResult } from "./mcp-bulk-store";
 import { whyNoRetry } from "./mcp-retry";
 import { matchRoute } from "./mcp-route-catalog";
 import { creates, fieldPairs, proposeRouteChange, show, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
@@ -147,8 +147,8 @@ export async function proposeDecision(deps: RouteWriteDeps, decision: "approve" 
   return proposeRouteChange(deps, { ...call, company, beforePath: null, title: `${decision === "approve" ? "Approve" : "Reject"} ${src.item(row).what}` });
 }
 
-/** Where a high-risk AI change on the person's approval list stands. Done = approved and run; failed = approved but the ERP refused it; running / stopped = an approved bulk change with rows left. */
-export type ApprovalState = "waiting" | "running" | "stopped" | "done" | "failed" | "rejected" | "expired";
+/** Where a high-risk AI change on the person's approval list stands. Done = approved and run; failed = approved but the ERP refused it; check = approved, but nobody can say whether it went through; running / stopped = an approved bulk change with rows left. */
+export type ApprovalState = "waiting" | "running" | "stopped" | "done" | "failed" | "check" | "rejected" | "expired";
 
 /** One field of a high-risk change: its value when proposed and the value the change sends. */
 export type ApprovalPair = { field: string; before: string; after: string };
@@ -181,6 +181,10 @@ export type ApprovalView = {
 export const LISTED_OUTCOMES = ["awaiting_approval", "approved", "rejected", "cancelled", "done", "failed"] as const;
 
 const isoOf = (v: unknown): string => (v instanceof Date ? v.toISOString() : v === null || v === undefined ? "" : String(v));
+
+/** Whether a change that ended without success may still have landed: a row says so, or the board's schedule route stopped with an error part way. */
+const mayHaveLanded = (payload: Obj, note: string, saved: readonly BulkRowResult[]): boolean =>
+  payload.bulk === true ? saved.some(rowNotKnown) : /^HTTP 5\d\d$/.test(note) && s(payload.path).endsWith("/schedule");
 
 /** The state of one row at `now`: an unused waiting row past its expiry is expired, never waiting. */
 export function approvalState(r: Obj, now: number): ApprovalState | null {
@@ -250,7 +254,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
   const ended = approvalState(r, now);
   if (!ended) return null;
   const usedAt = isoOf(r.used_at);
-  const state = total && s(r.outcome) === "approved" ? bulkRunState(usedAt, saved, now) : ended;
+  const state = total && s(r.outcome) === "approved" ? bulkRunState(usedAt, saved, now) : ended === "failed" && mayHaveLanded(payload, s(r.outcome_note), saved) ? "check" : ended;
   const p = bulkProgress(total, saved);
   const retriedAs = s(r.retried_as);
   const summary = typeof payload.summary === "string" ? payload.summary : s(r.summary);
@@ -277,7 +281,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     createdAt: isoOf(r.created_at),
     expiresAt: isoOf(r.expires_at),
     decidedAt: state === "waiting" || state === "expired" ? "" : usedAt,
-    result: state === "done" || state === "failed" || state === "rejected" ? s(r.outcome_note) : "",
+    result: state === "done" || state === "failed" || state === "check" || state === "rejected" ? s(r.outcome_note) : "",
     ...(typeof a.kind === "string" && typeof a.id === "string" ? { attach: { kind: a.kind, id: a.id } } : {}),
     ...(up ? { file: up } : {}),
     ...(typeof obj(payload.typed).key === "string" ? { typed: { key: s(obj(payload.typed).key), label: s(obj(payload.typed).label), rule: s(obj(payload.typed).rule) } } : {}),
@@ -325,9 +329,9 @@ export async function approvalHistory(db: Db, userId: number, now: number): Prom
 }
 
 /** The page filter a state sits under: a bulk change with rows left still needs the person, so it stays under Waiting. */
-export const filterOf = (state: ApprovalState): "waiting" | "done" | "rejected" | "expired" => (state === "failed" ? "done" : state === "running" || state === "stopped" ? "waiting" : state);
+export const filterOf = (state: ApprovalState): "waiting" | "done" | "rejected" | "expired" => (state === "failed" || state === "check" ? "done" : state === "running" || state === "stopped" ? "waiting" : state);
 
-/** Count per page filter: Done holds done and failed. */
+/** Count per page filter: Done holds done, failed and check. */
 export function approvalCounts(items: readonly ApprovalView[]): Record<"waiting" | "done" | "rejected" | "expired", number> {
   const n = { waiting: 0, done: 0, rejected: 0, expired: 0 };
   for (const it of items) n[filterOf(it.state)] += 1;

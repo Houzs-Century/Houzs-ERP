@@ -3,6 +3,7 @@ import { doHasArrived } from '../shared/do-shipped-states';
 import { scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
 import { myDayOf } from './own-fleet-load';
 import { paginateAll } from './paginate-all';
+import { advanceSoGeneration, type SoGenerationResult } from './so-generation';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
 type Sb = any;
@@ -66,6 +67,24 @@ export async function settleDosBeforeSoDate(c: CompanyScopeCtx, sb: Sb, soDocNo:
 /** The order's date was refused after `settleDosBeforeSoDate`: the sole delivery order that dropped its own date gets it back. */
 export async function restoreSoleDoDate(c: CompanyScopeCtx, sb: Sb, following: readonly LiveDo[]): Promise<void> {
   for (const d of following) if (d.amended_delivery_date) await setOwnDate(c, sb, d.id, d.amended_delivery_date);
+}
+
+/** Whether the order already holds this date; null when it cannot be read. */
+async function soHoldsDate(c: CompanyScopeCtx, sb: Sb, soDocNo: string, date: string | null): Promise<boolean | null> {
+  const { data, error } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders').select('amended_delivery_date').eq('doc_no', soDocNo), c).maybeSingle();
+  if (error || !data) return null;
+  return ((data as { amended_delivery_date: string | null }).amended_delivery_date ?? null) === date;
+}
+
+/** Writes the order header after `settleDosBeforeSoDate`. When the order did not take the write, the delivery order
+ *  gets its own date back; when it did, or nobody can tell, the delivery order keeps following the order. */
+export async function writeSoOrRestoreDo(c: CompanyScopeCtx, sb: Sb, soDocNo: string, patch: Record<string, unknown>, following: readonly LiveDo[]): Promise<SoGenerationResult> {
+  const generation = await advanceSoGeneration(sb, soDocNo, patch).catch(async (e: unknown) => {
+    if (following.some((d) => d.amended_delivery_date) && (await soHoldsDate(c, sb, soDocNo, (patch.amended_delivery_date as string | null | undefined) ?? null)) === false) await restoreSoleDoDate(c, sb, following);
+    throw e instanceof Error ? e : new Error(String((e as { message?: unknown } | null)?.message ?? 'The order could not be saved.'));
+  });
+  if (!generation.applied) await restoreSoleDoDate(c, sb, following);
+  return generation;
 }
 
 /** Live delivery orders with their own date that `keep` accepts, across the granted companies: their order numbers. */

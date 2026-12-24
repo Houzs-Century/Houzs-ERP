@@ -20,7 +20,7 @@ import {
 import { ApprovalOrders } from "../pages/ApprovalOrders";
 import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
-import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
+import { checkText, fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
@@ -29,6 +29,7 @@ const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
   stopped: { text: "Stopped part way", cls: "b-red" },
   done: { text: "Done", cls: "b-green" },
   failed: { text: "ERP refused", cls: "b-red" },
+  check: { text: "Not known, check in ERP", cls: "b-red" },
   rejected: { text: "Rejected", cls: "b-grey" },
   expired: { text: "Expired", cls: "b-grey" },
 };
@@ -88,7 +89,7 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
   const line = summaryLine(it);
   const own = !it.forOwner;
   const note = noteFor(run, it.id);
-  const result = resultText(it.result, it.state === "done");
+  const result = it.state === "check" ? checkText(it.result) : resultText(it.result, it.state === "done");
   return (
     <div className="card" style={{ marginBottom: 10 }}>
       <div className="card-b">

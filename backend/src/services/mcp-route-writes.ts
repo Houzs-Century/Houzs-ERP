@@ -19,7 +19,7 @@ import { reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 import { isBulkPayload, runBulkChange } from "./mcp-bulk";
-import type { BulkRun } from "./mcp-bulk-store";
+import { saysNotKnown, type BulkRun } from "./mcp-bulk-store";
 import { confirmUpload, isUploadRow } from "./mcp-uploads";
 import type { UploadSpec, UploadTarget } from "./mcp-upload-targets";
 import { scmAreaEnforced } from "./scmAreaEnforced";
@@ -786,7 +786,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       action: "ai_connector.write_refused",
       entityType: hit?.route.module ?? "ai_connector",
       entityId: path.slice(0, 200),
-      summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500),
+      summary: `Through the AI Connector, ${saysNotKnown(text) ? "sent, but the result is not known" : "refused at confirm"} (${note}): ${row.summary}`.slice(0, 500),
       meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status, ...forWhom },
       actorId: deps.user.id,
       actorEmail: deps.user.email,

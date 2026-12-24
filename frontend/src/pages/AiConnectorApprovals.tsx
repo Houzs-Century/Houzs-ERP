@@ -11,13 +11,13 @@ import type { ApprovalAttach } from "./aiApprovalPdf";
 import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
 import { ApprovalOrders, ordersLine, type SittingOrder } from "./ApprovalOrders";
 import { ApprovalPhoto, type ApprovalFile } from "./ApprovalPhoto";
-import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
+import { checkText, fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
 
 /** One high-risk AI change on the person's approval list (GET /api/mcp-admin/me/approvals/list). */
 export type ApprovalItem = {
   id: string;
-  state: "waiting" | "running" | "stopped" | "done" | "failed" | "rejected" | "expired";
+  state: "waiting" | "running" | "stopped" | "done" | "failed" | "check" | "rejected" | "expired";
   title: string;
   module: string;
   tier: "high" | "normal";
@@ -81,6 +81,7 @@ const STATE_LABEL: Record<ApprovalItem["state"], { text: string; tone: "accent" 
   stopped: { text: "Stopped part way", tone: "error" },
   done: { text: "Done", tone: "success" },
   failed: { text: "Approved, the ERP refused it", tone: "error" },
+  check: { text: "Not known, check in the ERP", tone: "error" },
   rejected: { text: "Rejected", tone: "neutral" },
   expired: { text: "Expired", tone: "neutral" },
 };
@@ -411,7 +412,7 @@ function MoreActions({ it, run }: { it: ApprovalItem; run: AiApprovalRun }) {
 /** One change on the person's list: its tick box, body, then what they can do with it. */
 export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
   const note = noteFor(run, it.id);
-  const result = resultText(it.result, it.state === "done");
+  const result = it.state === "check" ? checkText(it.result) : resultText(it.result, it.state === "done");
   const [typed, setTyped] = useState("");
   const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   return (
