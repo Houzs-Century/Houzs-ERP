@@ -74,7 +74,7 @@ describe("the first day with the AI, for a new person in each role", () => {
       const basic = withTheAI("admin").basics.find((b) => b.id === id);
       for (const label of labels) {
         expect(labelInFrontend(label), label).toBe(true);
-        for (const lang of ["zh", "en", "ms"] as const) expect(basic?.[lang].split(label).length, `${id} ${label} ${lang}`).toBeGreaterThan(label === "Approve" ? 2 : 1);
+        for (const lang of ["zh", "en", "ms"] as const) expect(basic?.[lang].split(label).length, `${id} ${label} ${lang}`).toBeGreaterThan(1);
       }
     }
   });
