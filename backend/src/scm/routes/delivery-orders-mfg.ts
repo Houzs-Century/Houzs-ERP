@@ -110,6 +110,7 @@ import { resolveExpectedBatchBySoItem, buildDropshipOffenders } from '../lib/dro
 import {
   planShipCommitments,
   planSofaSetPoConflicts,
+  type OutstandingCommitment,
   type ShipLineFact,
   type SofaSetPoConflict,
 } from '../lib/ship-commitment';
@@ -383,7 +384,11 @@ async function resolveShipCommitments(
       companyId != null ? (q as unknown as { eq(c: string, v: unknown): Q }).eq('company_id', companyId) : q;
     const committed = await loadCommittedShipments(
       sb, scoped, [...new Set(incoming.map((l) => l.poNumber))],
-    );
+    ).catch((e: unknown) => {
+      /* eslint-disable-next-line no-console -- the DO still ships; this log line is the only trace that owed units were not taken off the pool */
+      console.error('[ship-commitment] units already owed could not be read, binding without them:', e);
+      return new Map<string, OutstandingCommitment>();
+    });
     const pool = subtractOutstanding(incoming, committed.values());
     const picks = allocateExpectedBatches(pool, linked.map((l) => ({
       lineRef: l.lineRef,

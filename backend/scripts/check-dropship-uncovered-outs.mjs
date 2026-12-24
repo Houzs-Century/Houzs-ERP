@@ -17,12 +17,14 @@
 // RE-RUN: read-only, any number of times. Exit 0 for every answer.
 import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
 
 const MODE = (process.env.MODE ?? "plan").toLowerCase();
 if (MODE !== "plan") { console.error("REFUSED: this check is read-only; run it with mode plan."); process.exit(2); }
 const url = process.env.DATABASE_URL;
 if (!url) { console.error("REFUSED: DATABASE_URL not set."); process.exit(2); }
-const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
+const sql = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
 
 const n = (v) => Number(v ?? 0);
 
@@ -32,10 +34,12 @@ async function main() {
            m.id AS mvt_id, m.item_code, coalesce(m.variant_key,'') AS vk, m.batch_no,
            abs(m.qty)::float8 AS qty, w.code AS wh, m.warehouse_id,
            (SELECT coalesce(sum(c.qty_consumed),0)::float8 FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id) AS costed,
+           coalesce(ret.returned_qty,0)::float8 AS returned,
            EXISTS (SELECT 1 FROM scm.inventory_movements r WHERE r.reverses_movement_id = m.id) AS reversed
       FROM scm.delivery_orders d
       JOIN scm.inventory_movements m ON m.source_doc_id = d.id AND m.source_doc_type = 'DO' AND m.movement_type = 'OUT'
       LEFT JOIN scm.warehouses w ON w.id = m.warehouse_id
+      LEFT JOIN (${sql.unsafe(doOutReturnedSql())}) ret ON ret.movement_id = m.id
      WHERE d.company_id = 1 AND coalesce(d.is_dropship,false) = true
        AND upper(coalesce(d.status::text,'')) <> 'CANCELLED'
      ORDER BY d.do_number, m.item_code`;
@@ -61,7 +65,7 @@ async function main() {
         LEFT JOIN scm.grns g ON g.id = gi.grn_id
         LEFT JOIN scm.warehouses wg ON wg.id = g.warehouse_id
        WHERE pi.so_item_id = ANY(${soIds}) AND upper(coalesce(po.status::text,'')) NOT IN ('CANCELLED','DRAFT')` : [];
-    const uncosted = Math.max(0, o.qty - o.costed);
+    const uncosted = Math.max(0, o.qty - o.costed - o.returned);
     const realGrns = grns.filter((g) => g.grn_number && !g.mirror && upper(g.grn_status) !== "CANCELLED");
     const mirrorGrns = grns.filter((g) => g.grn_number && g.mirror);
     let cls;
@@ -74,7 +78,7 @@ async function main() {
     tally[cls] = (tally[cls] ?? 0) + 1;
     const so = lines.map((l) => (l.doc_no ? `${l.doc_no} L${l.line_no}` : "-")).join(",") || "-";
     const g = grns.map((x) => `${x.po_number}${x.grn_number ? `->${x.grn_number}${x.mirror ? "*" : ""}@${x.grn_wh ?? "?"} ${x.grn_date} rq ${x.rq} in_mvts ${x.in_mvts}` : "->no GRN"}`).join(" | ") || "-";
-    console.log(`${cls.padEnd(16)} ${o.do_number} ${o.do_status} ${o.do_date} @${o.wh} ${o.item_code} vk ${JSON.stringify(o.vk)} batch ${o.batch_no ?? "-"} out ${o.qty} costed ${o.costed} | SO ${so} | ${g}`);
+    console.log(`${cls.padEnd(16)} ${o.do_number} ${o.do_status} ${o.do_date} @${o.wh} ${o.item_code} vk ${JSON.stringify(o.vk)} batch ${o.batch_no ?? "-"} out ${o.qty} costed ${o.costed} returned ${o.returned} | SO ${so} | ${g}`);
     if (cls.startsWith("UNCOVERED")) {
       // Where did the receipt's units land, and does the receiving warehouse hold blank (AutoCount) stock of the item?
       const grnNos = [...new Set(grns.map((x) => x.grn_number).filter(Boolean))];

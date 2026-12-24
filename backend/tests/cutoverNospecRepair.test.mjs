@@ -70,6 +70,17 @@ describe('planItemWarehouse', () => {
     expect(siblingSkip(RED, [{ vk: '', lotOpen: 9 }, { vk: RED, lotOpen: 0 }])).toBeNull();
   });
 
+  test('units a lowered delivery order gave back are not costed: the unit goes to the DO still short, and a re-plan is empty', () => {
+    const input = pillow();
+    input.negatives = [{ vk: RED, mov: -1, lotOpen: 0, firstOutAt: '2026-09-05', outs: [
+      out('lowered', '2026-09-05T03:00:00.000000', 2, { alreadyConsumedQty: 1, returnedQty: 1, batchNo: null }),
+      out('short', '2026-09-20T03:00:00.000000', 2, { alreadyConsumedQty: 1, returnedQty: 0, batchNo: null }),
+    ] }];
+    const plan = planItemWarehouse(input);
+    expect(plan.fixes.map((f) => f.costed.map((c) => [c.docNo, c.qty]))).toEqual([[['HC-DO-short', 1]]]);
+    expect(planItemWarehouse(stateAfter(input, plan)).fixes).toEqual([]);
+  });
+
   test('only units the reconcile can cost are moved: drop-ship, cancelled and strict-batch OUTs are not', () => {
     const input = pillow();
     input.negatives = [{

@@ -159,7 +159,7 @@ describe('subtractOutstanding — the outstanding-commitment fold (double-commit
 
   it('END TO END: a bound unconsumed OUT moves the next pick to the next PO — the same units are never committed twice', () => {
     const committed = outstandingCommitments([{
-      bucketKey: 'wh-1|X|k', warehouseId: 'wh-1', itemCode: 'X', variantKey: 'k',
+      doId: 'do-1', returnedQty: 0, bucketKey: 'wh-1|X|k', warehouseId: 'wh-1', itemCode: 'X', variantKey: 'k',
       batchNo: 'PO-1', outQty: 2, consumedQty: 0,
       cancelled: false, headerDropship: false, lineCommitted: true,
     }]);
@@ -169,7 +169,7 @@ describe('subtractOutstanding — the outstanding-commitment fold (double-commit
     ], committed.values());
     expect(pickIncomingForBucket(pool, 'X', 'k', 2)?.poNumber).toBe('PO-2');
     const netted = outstandingCommitments([{
-      bucketKey: 'wh-1|X|k', warehouseId: 'wh-1', itemCode: 'X', variantKey: 'k',
+      doId: 'do-1', returnedQty: 0, bucketKey: 'wh-1|X|k', warehouseId: 'wh-1', itemCode: 'X', variantKey: 'k',
       batchNo: 'PO-1', outQty: 2, consumedQty: 2,
       cancelled: false, headerDropship: false, lineCommitted: true,
     }]);
@@ -306,7 +306,7 @@ describe('allocateExpectedBatches — the DO-time live pick (Decision 2026-08-06
 
   it('the fold feeds the walk: an outstanding commitment shifts the whole-write allocation', () => {
     const committed = outstandingCommitments([{
-      bucketKey: 'wh-1|X|k', warehouseId: 'wh-1', itemCode: 'X', variantKey: 'k',
+      doId: 'do-1', returnedQty: 0, bucketKey: 'wh-1|X|k', warehouseId: 'wh-1', itemCode: 'X', variantKey: 'k',
       batchNo: 'PO-1', outQty: 3, consumedQty: 0,
       cancelled: false, headerDropship: false, lineCommitted: true,
     }]);
