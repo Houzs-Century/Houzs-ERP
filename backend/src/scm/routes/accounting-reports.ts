@@ -207,7 +207,7 @@ export const once = <T>(read: () => T): (() => T) => {
   return () => (got ??= { read: read() }).read;
 };
 /** A read made once per key. */
-export const oncePer = <K, T>(read: (key: K) => T): ((key: K) => T) => {
+const oncePer = <K, T>(read: (key: K) => T): ((key: K) => T) => {
   const got = new Map<K, T>();
   return (key) => {
     const hit = got.get(key) ?? read(key);
