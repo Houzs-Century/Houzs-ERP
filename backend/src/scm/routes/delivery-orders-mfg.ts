@@ -51,7 +51,7 @@ async function queueAcDoEdit(c: any, id: string, retire: AcRetiredLine[] = [], n
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { shippedDoSpecRefusal } from '../lib/do-spec-lock-check';
 import { doSpecLocked } from '../shared/do-spec-lock';
-import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, splitReturnByBatch, type DoStockMove, type DoUnitReturn, type LineHolding } from '../lib/do-resync-return';
+import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, splitReturnByBatch, noteForDoLine, DO_RAISE_NOTES, type DoStockMove, type DoUnitReturn, type LineHolding } from '../lib/do-resync-return';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, type VariantAttrs } from '../shared';
 import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync';
 import { loadIncomingLines, subtractOutstanding, allocateExpectedBatches } from '../lib/do-live-allocator';
@@ -1078,7 +1078,7 @@ export async function returnDoRacksOnCancel(sb: any, deliveryOrderId: string, do
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- unchanged from before the export; the PostgREST shim has no honest type until schema.pg.ts covers the SCM tables.
-export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, performedBy: string) {
+export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, performedBy: string, editedLineId: string | null) {
   let hdrRes = await sb.from('delivery_orders')
     .select('do_number, status, warehouse_id, is_dropship, company_id, migrated_no_stock')
     .eq('id', deliveryOrderId).maybeSingle();
@@ -1145,11 +1145,11 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
       const cur = targetByBucket.get(k);
       if (cur) { cur.qty += leg.qty; }
       else targetByBucket.set(k, { warehouse_id: leg.warehouseId, item_code: it.item_code, variant_key, product_name: it.description, qty: leg.qty, batch_no });
-      holdings.set(holdingKey(k), [...(holdings.get(holdingKey(k)) ?? []), { qty: leg.qty, created_at: it.created_at }]);
+      holdings.set(holdingKey(k), [...(holdings.get(holdingKey(k)) ?? []), { id: it.id, qty: leg.qty, created_at: it.created_at }]);
     }
   }
 
-  const baseSelect = 'movement_type, warehouse_id, item_code, variant_key, batch_no, qty, unit_cost_sen, total_cost_sen, product_name, created_at';
+  const baseSelect = 'movement_type, warehouse_id, item_code, variant_key, batch_no, qty, unit_cost_sen, total_cost_sen, product_name, created_at, notes';
   let movsRes = await sb.from('inventory_movements')
     .select(`${baseSelect}, correction_seq`)
     .eq('source_doc_type', 'DO')
@@ -1174,7 +1174,7 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
   for (const m of (movs ?? []) as Array<{
     movement_type: string; warehouse_id: string; item_code: string; variant_key: string | null; batch_no?: string | null;
     qty: number; unit_cost_sen: number | null; total_cost_sen: number | null; product_name: string | null;
-    correction_seq?: number | null; created_at?: string | null;
+    correction_seq?: number | null; created_at?: string | null; notes?: string | null;
   }>) {
     const batch = m.batch_no ?? '';
     const k = `${m.warehouse_id}::${m.item_code}::${m.variant_key ?? ''}::${batchAware ? batch : ''}`;
@@ -1222,19 +1222,19 @@ export async function resyncInventoryForDo(sb: any, deliveryOrderId: string, per
         source_doc_no: doNo,
         correction_seq: nextSeq(item_code, variant_key),
         performed_by: performedBy,
-        notes: ['Resync: line qty increased / line added (shipped DO).', costBatchNoteText(costNotes.filter((n) =>
+        notes: [noteForDoLine(DO_RAISE_NOTES, editedLineId), costBatchNoteText(costNotes.filter((n) =>
           n.warehouseId === warehouse_id && n.itemCode === item_code && n.variantKey === variant_key
           && (n.reason === 'own-po-lot-short' ? n.poNumbers[0] ?? null : null) === batch_no))].filter(Boolean).join(' '),
         ...(batch_no ? { batch_no } : {}),
       });
     } else {
-      for (const part of splitReturnByBatch(a.moves, holdings.get(holdingKey(k)) ?? [], -delta)) {
+      for (const part of splitReturnByBatch(a.moves, holdings.get(holdingKey(k)) ?? [], -delta, editedLineId)) {
         returns.push({ warehouse_id, item_code, variant_key, batch_no: part.batch_no, qty: part.qty, correction_seq: nextSeq(item_code, variant_key) });
       }
     }
   }
 
-  const { handled, failed } = await returnDoUnitsAtCost(sb, deliveryOrderId, returns, performedBy ?? null);
+  const { handled, failed } = await returnDoUnitsAtCost(sb, deliveryOrderId, returns, performedBy ?? null, editedLineId);
   const rpcHandled = handled.map(returnedAsInRow);
   if (failed.length > 0) writes.length = 0;
 
@@ -3095,7 +3095,7 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
     }
   }
   await recomputeTotals(sb, id);
-  await resyncInventoryForDo(sb, id, user?.id);
+  await resyncInventoryForDo(sb, id, user?.id, (data as unknown as { id?: string } | null)?.id ?? null);
 
   {
     const line = data as unknown as Record<string, unknown>;
@@ -3365,7 +3365,7 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
   }
 
   await recomputeTotals(sb, id);
-  await resyncInventoryForDo(sb, id, user?.id);
+  await resyncInventoryForDo(sb, id, user?.id, itemId);
   try {
     const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
     await syncSoDeliveredFromDo(sb, [(doRow as { so_doc_no?: string } | null)?.so_doc_no], user?.id);
@@ -3432,7 +3432,7 @@ deliveryOrdersMfg.delete('/:id/items/:itemId', async (c) => {
   }
 
   await recomputeTotals(sb, id);
-  await resyncInventoryForDo(sb, id, user?.id);
+  await resyncInventoryForDo(sb, id, user?.id, itemId);
   try {
     const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
     await syncSoDeliveredFromDo(sb, [(doRow as { so_doc_no?: string } | null)?.so_doc_no], user?.id);

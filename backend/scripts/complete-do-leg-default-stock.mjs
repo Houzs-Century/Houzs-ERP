@@ -135,7 +135,7 @@ async function main() {
   for (const c of checks) {
     try {
       // performed_by is nullable and null is the system-write norm — NOT a string.
-      await resyncInventoryForDo(sb, c.docId, null);
+      await resyncInventoryForDo(sb, c.docId, null, null);
       assertNoShimGaps(`resyncInventoryForDo(${c.doNo})`);
       await restampSiFromDo(sb, c.docId);
       assertNoShimGaps(`restampSiFromDo(${c.doNo})`);

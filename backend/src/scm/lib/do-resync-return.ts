@@ -19,6 +19,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST shim, as in the route */
 
 export const DO_RETURN_NOTES = 'Resync: line qty reduced / line deleted (shipped DO).';
+export const DO_RAISE_NOTES = 'Resync: line qty increased / line added (shipped DO).';
+
+const DO_LINE_TAG = /\[DO line ([^\]]+)\]/;
+/** A movement's note, naming the DO line whose edit caused it. */
+export const noteForDoLine = (note: string, doLineId: string | null): string => (doLineId ? `${note} [DO line ${doLineId}]` : note);
+const doLineOf = (notes: string | null | undefined): string | null => DO_LINE_TAG.exec(notes ?? '')?.[1] ?? null;
 
 export type DoUnitReturn = {
   warehouse_id: string;
@@ -30,22 +36,23 @@ export type DoUnitReturn = {
 };
 
 export type DoStockMove = {
-  movement_type: string; batch_no?: string | null; qty: number | null; correction_seq?: number | null; created_at?: string | null;
+  movement_type: string; batch_no?: string | null; qty: number | null; correction_seq?: number | null; created_at?: string | null; notes?: string | null;
 };
-export type LineHolding = { qty: number; created_at?: string | null };
+export type LineHolding = { id: string; qty: number; created_at?: string | null };
 
-/** Which batches a return comes off when no line of the DO names one any more. The
- *  movements do not say which line they shipped, so each remaining line keeps the
- *  OLDEST units that left since it was added (a raise ships after the line's own
- *  units, and a line cannot hold a unit that left before it existed); what no line
- *  keeps goes back. fn_return_do_units_at_cost matches the batch exactly. */
+/** Which batches a return comes off when no line of the DO names one any more. A
+ *  raise names its line, so a line that was not edited keeps the units it was raised
+ *  by. Beyond those, each remaining line keeps the OLDEST units that left since it
+ *  was added (a raise ships after the line's own units, and a line cannot hold a unit
+ *  that left before it existed), never one raised for another line. What no line keeps
+ *  goes back. fn_return_do_units_at_cost matches the batch exactly. */
 export function splitReturnByBatch(
-  moves: readonly DoStockMove[], lines: readonly LineHolding[], qty: number,
+  moves: readonly DoStockMove[], lines: readonly LineHolding[], qty: number, editedLineId: string | null,
 ): Array<{ batch_no: string | null; qty: number }> {
   const at = (v: string | null | undefined, missing: number) => (v ? new Date(v).getTime() : missing);
   const oldestFirst = [...moves].sort((a, b) => Number(a.correction_seq ?? 0) - Number(b.correction_seq ?? 0));
   const held = oldestFirst.filter((m) => m.movement_type === 'OUT')
-    .map((m) => ({ batch: m.batch_no ?? '', left: at(m.created_at, Infinity), qty: Number(m.qty ?? 0) }));
+    .map((m) => ({ batch: m.batch_no ?? '', left: at(m.created_at, Infinity), qty: Number(m.qty ?? 0), raisedFor: doLineOf(m.notes) }));
   const take = (from: typeof held, want: number): number => {
     let need = want;
     for (const h of from) {
@@ -56,11 +63,21 @@ export function splitReturnByBatch(
     return want - need;
   };
   for (const m of oldestFirst) {
-    if (m.movement_type === 'IN') take(held.filter((h) => h.batch === (m.batch_no ?? '')).reverse(), Number(m.qty ?? 0));
+    if (m.movement_type !== 'IN') continue;
+    const line = doLineOf(m.notes);
+    const newestOfBatch = held.filter((h) => h.batch === (m.batch_no ?? '')).reverse();
+    const back = Number(m.qty ?? 0);
+    take(newestOfBatch, back - take(newestOfBatch.filter((h) => line !== null && h.raisedFor === line), back));
   }
   let toKeep = held.reduce((sum, h) => sum + h.qty, 0) - qty;
-  const newestLineFirst = lines.map((l) => ({ qty: l.qty, added: at(l.created_at, 0) })).sort((a, b) => b.added - a.added);
-  for (const l of newestLineFirst) toKeep -= take(held.filter((h) => h.left >= l.added), Math.min(l.qty, toKeep));
+  const newestLineFirst = lines.map((l) => ({ id: l.id, need: l.qty, added: at(l.created_at, 0) })).sort((a, b) => b.added - a.added);
+  const keep = (l: (typeof newestLineFirst)[number], from: typeof held) => {
+    const n = take(from, Math.min(l.need, toKeep));
+    l.need -= n;
+    toKeep -= n;
+  };
+  for (const l of newestLineFirst) if (l.id !== editedLineId) keep(l, held.filter((h) => h.raisedFor === l.id));
+  for (const l of newestLineFirst) keep(l, held.filter((h) => h.left >= l.added && (h.raisedFor === null || h.raisedFor === l.id)));
   take(held, toKeep);
   const out = new Map<string, number>();
   for (const h of held) if (h.qty > 0) out.set(h.batch, (out.get(h.batch) ?? 0) + h.qty);
@@ -71,7 +88,7 @@ export function splitReturnByBatch(
  *  matches a function by its argument names; one wrong name is "function not
  *  found", which is how this call failed for three months. Pinned by
  *  tests/doResyncReturnContract.test.ts against the latest migration. */
-export function returnAtCostArgs(doId: string, r: DoUnitReturn, performedBy: string | null): Record<string, unknown> {
+export function returnAtCostArgs(doId: string, r: DoUnitReturn, performedBy: string | null, editedLineId: string | null): Record<string, unknown> {
   return {
     p_do_id: doId,
     p_warehouse_id: r.warehouse_id,
@@ -81,20 +98,20 @@ export function returnAtCostArgs(doId: string, r: DoUnitReturn, performedBy: str
     p_qty: r.qty,
     p_correction_seq: r.correction_seq,
     p_performed_by: performedBy ?? null,
-    p_notes: DO_RETURN_NOTES,
+    p_notes: noteForDoLine(DO_RETURN_NOTES, editedLineId),
   };
 }
 
 /** Return each bucket's units at original lot cost. Buckets are independent, so
  *  one failure does not stop the rest. Never throws. */
 export async function returnDoUnitsAtCost(
-  sb: any, doId: string, returns: DoUnitReturn[], performedBy: string | null,
+  sb: any, doId: string, returns: DoUnitReturn[], performedBy: string | null, editedLineId: string | null,
 ): Promise<{ handled: DoUnitReturn[]; failed: Array<{ ret: DoUnitReturn; reason: string }> }> {
   const handled: DoUnitReturn[] = [];
   const failed: Array<{ ret: DoUnitReturn; reason: string }> = [];
   for (const r of returns) {
     try {
-      const { error } = await sb.rpc('fn_return_do_units_at_cost', returnAtCostArgs(doId, r, performedBy));
+      const { error } = await sb.rpc('fn_return_do_units_at_cost', returnAtCostArgs(doId, r, performedBy, editedLineId));
       if (error) failed.push({ ret: r, reason: error.message ?? 'unknown' });
       else handled.push(r);
     } catch (e) {

@@ -230,7 +230,7 @@ async function main() {
 
       /* 3. Re-ship: the canonical resync books the missing OUT at the clean key
             (FIFO consumes the real lot at real cost) and restamps the DO lines. */
-      await resyncInventoryForDo(sb, g.docId, ACTOR); // ACTOR === null
+      await resyncInventoryForDo(sb, g.docId, ACTOR, null); // ACTOR === null
       assertNoShimGaps(`resyncInventoryForDo(${g.docNo})`);
 
       /* 4. Cascade the corrected cost onto the Sales Invoice. */
