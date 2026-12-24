@@ -141,7 +141,7 @@ import { soHasLivePo, soHasUnreceivedPo, soPoLocked } from '../lib/so-po-lock';
 import { deliveryBroughtForward, deliveryNeedsPurchaserOk, processingDateClearVerdict, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY } from '../shared/so-po-date-rule';
 import { notifySoAmendmentPurchaserOkNeeded } from '../../services/amendmentNotify';
 import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-time';
-import { hasHouzsPerm, canViewAllSales, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
+import { hasHouzsPerm, canViewAllSalesOrders, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
 import { SESSION_ORIGIN_POS } from '../../services/auth';
 import { coverageMrp } from '../lib/list-mrp-source';
 import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
@@ -764,7 +764,7 @@ export async function soListMoneyKpis(
 mfgSalesOrders.get('/', async (c) => {
   const sb = c.get('supabase');
 
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
 
   if (c.req.query('summary')) {
     let sq = sb
@@ -940,7 +940,7 @@ const customerSoDateOf = (o: { created_at: string | null; so_date: string | null
 
 mfgSalesOrders.get('/customers', async (c) => {
   const sb = c.get('supabase');
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
 
   const viaSql = await soCustomerRowsSql<CustomerSoRow>(c.env, (q) => scopeToCompany(applySoScope(q, scopeIds), c));
   const { data, error } = viaSql ? { data: viaSql, error: null } : await paginateAll<CustomerSoRow>((from, to) => {
@@ -1018,7 +1018,7 @@ mfgSalesOrders.get('/lines-batch', async (c) => {
   const r = await readSoLinesBatch({
     sb,
     inCompany: (q) => scopeToCompany(q, c),
-    scopeIds: () => resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c)),
+    scopeIds: () => resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c)),
     gate: (items) => gateSoFinance(c, null, items),
   }, parseDocNos(c.req.query('docNos')), ITEM);
   return r.ok ? c.json({ lines: r.lines }) : c.json(r.body, r.status);
@@ -1120,7 +1120,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
   if (i.error) return c.json(readFailure('so_lines', i.error), 500);
   {
     const d = h.data as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }
@@ -1397,7 +1397,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
   if (i.error) return c.json(readFailure('so_lines', i.error), 500);
   {
     const d = h.data as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }
@@ -8710,7 +8710,7 @@ export async function submitSoAmendment(
 
   {
     const d = soRow as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }

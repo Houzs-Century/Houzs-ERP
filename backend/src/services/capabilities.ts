@@ -78,6 +78,7 @@ export interface CapabilityCaller {
   position_name?: string | null;
   department_name?: string | null;
   position_policy?: PositionPolicyRow | null;
+  can_view_other_sales?: boolean;
 }
 
 function asAuthUser(u: CapabilityCaller): AuthUser {
@@ -120,6 +121,10 @@ function isDirectorFor(u: CapabilityCaller): boolean {
   return isDirectorUser(asAuthUser(u));
 }
 
+function seesAllSales(u: CapabilityCaller): boolean {
+  return hasPermission(granted(u), "scm.so.view_all") || isDirectorUser(asAuthUser(u));
+}
+
 const PREDICATES = {
   "scm.config.write": canWriteScmConfigFor,
 
@@ -127,8 +132,9 @@ const PREDICATES = {
 
   "scm.productCost.view": (u: CapabilityCaller): boolean => isProductCostViewer(asAuthUser(u)),
 
-  "scm.sales.viewAll": (u: CapabilityCaller): boolean =>
-    hasPermission(granted(u), "scm.so.view_all") || isDirectorUser(asAuthUser(u)),
+  "scm.sales.viewAll": seesAllSales,
+
+  "scm.so.viewAll": (u: CapabilityCaller): boolean => seesAllSales(u) || u.can_view_other_sales === true,
 
   "scm.orderCosts.open": (u: CapabilityCaller): boolean => canOpenOrderCosts(granted(u)),
 

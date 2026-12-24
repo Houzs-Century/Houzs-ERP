@@ -390,7 +390,7 @@ const BalancesTab = ({
       </div>
 
       <p className={styles.eyebrow}>
-        {isLoading || searching ? 'Loading…' : `${visibleRows.length} SKU rows · click a row for the per-warehouse breakdown · chevron for SOs, POs and variants`}
+        {isLoading || searching ? 'Loading…' : error && !data ? 'Stock could not be loaded.' : `${visibleRows.length} SKU rows · click a row for the per-warehouse breakdown · chevron for SOs, POs and variants`}
       </p>
       <SearchProgress active={searching} label={search.trim() ? searchTransition.statusText : 'Loading inventory…'} />
       <SearchScopeHint
@@ -414,7 +414,7 @@ const BalancesTab = ({
         exportName="inventory-balances"
         rows={isLoading || searching ? null : visibleRows}
         loading={isLoading || searching}
-        emptyLabel="No SKUs match the filters."
+        emptyLabel={error ? 'Stock could not be loaded.' : 'No SKUs match the filters.'}
         getRowKey={(r) => r.item_code}
         columns={BALANCE_COLUMNS}
         onRowClick={(r) => onDrilldown(r.item_code, r.product_name)}
