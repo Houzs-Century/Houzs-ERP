@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import app, { MCP_TOOLS } from "../routes/mcp";
+import app, { MCP_TOOLS, setMcpApp } from "../routes/mcp";
 import { readToolArgs } from "./mcp-args";
 import { resolvePeriod, resolveSummaryWindow } from "./mcp-period";
 import { summariseSupplierLateness } from "./mcp-faq";
 
 vi.mock("./mcp-store", async (orig) => ({ ...(await orig<object>()), resolveAccessToken: async () => ({ tokenId: "t", clientId: "c", userId: 7 }), hasMcpAccess: async () => true, logCall: async () => undefined }));
-vi.mock("./auth", async (orig) => ({ ...(await orig<object>()), getUserById: async () => ({ id: 7, status: "active", name: "Test", email: "t@example.com", permissions_set: new Set(["*"]), page_access: {} }) }));
+vi.mock("./auth", async (orig) => ({ ...(await orig<object>()), getUserById: async () => ({ ...who, id: 7, status: "active", name: "Test", email: "t@example.com", page_access: {} }) }));
 vi.mock("./mcp-ratelimit", async (orig) => ({ ...(await orig<object>()), rateLimitRefusal: async () => null, chargeExtraReads: async () => undefined }));
+
+const who = vi.hoisted(() => ({ permissions_set: new Set(["*"]) }));
 
 const tool = (name: string) => MCP_TOOLS.find((t) => t.name === name)!;
 const read = (name: string, args: unknown) => readToolArgs(tool(name), args);
@@ -73,6 +75,7 @@ describe("one set of period words", () => {
     expect(resolveSummaryWindow({ period: "Month" }, today)).toMatchObject({ from: "2026-12-01", to: today, prev: { from: "2026-11-01", to: "2026-11-25" } });
     expect(resolveSummaryWindow({ period: "week" }, today)).toMatchObject({ from: "2026-12-21", to: today, prev: { from: "2026-12-14", to: "2026-12-18" } });
     expect(resolveSummaryWindow({ period: "next month" }, today)).toBeNull();
+    expect(resolveSummaryWindow({ period: "last_month", from: "2026-12-01", to: "2026-12-10" }, today)).toBeNull();
   });
   it("a date range still compares with the same dates one month earlier", () => {
     expect(resolveSummaryWindow({ from: "2026-12-01", to: "2026-12-10" }, today)?.prev).toEqual({ from: "2026-11-01", to: "2026-11-10" });
@@ -85,5 +88,44 @@ describe("one set of period words", () => {
     const po = (day: string) => ({ received_at: `${day}T03:00:00Z`, expected_at: "2026-11-01", supplier: { name: "S" } });
     const s = summariseSupplierLateness([po("2026-11-30"), po("2026-12-02")], [], "2026-11-01", "2026-11-30", today);
     expect(s).toMatchObject({ from: "2026-11-01", to: "2026-11-30", receivedPosInWindow: 1 });
+  });
+});
+
+describe("lists, objects and the older name for a search", () => {
+  const tool = { name: "zz", inputSchema: { type: "object", properties: { query: { type: "object" }, fields: { type: "array" }, date: { type: "string", description: "YYYY-MM-DD (default today)" } }, additionalProperties: false } };
+  it("a filter sent as text is read as the filter, or refused; never dropped", () => {
+    expect(readToolArgs(tool, { query: '{"status":"open"}', fields: '["a"]' })).toEqual({ ok: true, args: { query: { status: "open" }, fields: ["a"] } });
+    for (const bad of [{ query: "status=open" }, { query: ["open"] }, { fields: "doc_no,total" }, { fields: { a: 1 } }]) expect(readToolArgs(tool, bad).ok, JSON.stringify(bad)).toBe(false);
+  });
+  it("a date it cannot read is refused", () => {
+    for (const date of ["25/12/2026", "tomorrow", "2026-02-30"]) expect(readToolArgs(tool, { date }).ok, date).toBe(false);
+    expect(readToolArgs(tool, { date: "2026-12-25" }).ok).toBe(true);
+  });
+  it("an empty query does not hide q, in either order", () => {
+    const search = { name: "search", inputSchema: { type: "object", properties: { query: { type: "string" } }, additionalProperties: false } };
+    for (const args of [{ query: null, q: "b" }, { q: "b", query: null }]) expect(readToolArgs(search, args)).toEqual({ ok: true, args: { query: "b" } });
+  });
+});
+
+describe("what the connector hands to the answer", () => {
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const res = await app.request("/", { method: "POST", headers: { authorization: "Bearer zz", "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }, { DB: {} });
+    return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0].text;
+  };
+  it("the booked revenue figure only for someone with finance access", async () => {
+    expect(await call("metric_definition", { question: "revenue this month" })).toContain("erp.pnl.sales_rm");
+    who.permissions_set = new Set();
+    const out = await call("metric_definition", { question: "revenue this month" });
+    who.permissions_set = new Set(["*"]);
+    expect(out).not.toContain("erp.pnl.sales_rm");
+    expect(out).toContain("needs finance access");
+  });
+  it("the period the person asked for", async () => {
+    const asked: string[] = [];
+    setMcpApp({ routes: [], fetch: (r) => (asked.push(r.url), Response.json({})) });
+    await call("sales_summary", { period: "2026-10" });
+    await call("delivery_summary", { period: "2026-09" });
+    expect(asked.some((u) => u.includes("2026-10-01") || u.includes("2026-10"))).toBe(true);
+    expect(asked.some((u) => u.includes("2026-09"))).toBe(true);
   });
 });

@@ -331,6 +331,17 @@ describe("revenue names two figures", () => {
     expect(r.ids).toEqual(["erp.sales.amount_rm"]);
     expect(r.say).toMatch(/needs finance access/);
   });
+  it("a day, a till, a showroom or one salesperson gets orders taken: the books only hold whole months", () => {
+    for (const q of ["today's revenue", "revenue yesterday", "pos revenue today", "revenue per salesperson", "各门店营业额", "pendapatan hari ini"]) {
+      const r = ids(q, true);
+      expect(r.ids, q).toEqual(["erp.sales.amount_rm"]);
+      expect(r.say, q).toMatch(/whole months/);
+    }
+  });
+  it("the other ways staff say it are understood too", () => {
+    for (const q of ["revenues this month", "net revenue", "本月营业收入", "pendapatan bulan ini", "hasil bulan ini"]) expect(ids(q, false).ids, q).toEqual(["erp.sales.amount_rm"]);
+    expect(ids("jualan bulan ini", false).ids[0]).toBe("erp.sales.amount_rm");
+  });
   it("a question that says which figure is not called ambiguous", () => {
     for (const q of ["sales this month", "sales turnover this month", "revenue in the books"]) expect(ids(q, true).say, q).toBe("");
   });

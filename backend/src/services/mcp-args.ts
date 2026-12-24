@@ -7,12 +7,20 @@ export type ArgsRead = { ok: true; args: Obj } | { ok: false; message: string };
 
 const OLDER_NAMES: Record<string, Record<string, string>> = { search: { q: "query" } };
 const COMPANIES = ["HOUZS", "2990"];
-const DAY_ARGS = new Set(["since", "from", "to"]);
+const DAY_ARGS = new Set(["since", "from", "to", "date"]);
 
 const realDay = (v: string): boolean => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+
+const parsed = (t: string): unknown => {
+  try {
+    return JSON.parse(t);
+  } catch {
+    return undefined;
+  }
 };
 
 const quoted = (names: readonly string[]): string => names.map((n) => `"${n}"`).join(", ");
@@ -29,6 +37,10 @@ function readOne(name: string, value: unknown, p: Prop): { value: unknown } | { 
   } else if (p.type === "boolean") {
     if (v === "true" || v === "false") v = v === "true";
     if (typeof v !== "boolean") return { why: `"${name}" must be true or false` };
+  } else if (p.type === "object" || p.type === "array") {
+    const list: unknown = typeof v === "string" ? parsed(v) : v;
+    const fits = p.type === "array" ? Array.isArray(list) : typeof list === "object" && list !== null && !Array.isArray(list);
+    return fits ? { value: list } : { why: `"${name}" must be ${p.type === "array" ? "a list" : "an object of named values"}` };
   }
   if (typeof v !== "string" || !v.trim()) return { value: v };
   const text = v.trim();
@@ -69,7 +81,7 @@ export function readToolArgs(tool: { name: string; inputSchema: unknown }, raw: 
     } else {
       const r = readOne(k, value, props[k]);
       if ("why" in r) wrong.push(r.why);
-      else if (k === given || args[k] === undefined) args[k] = r.value;
+      else if (args[k] === undefined || args[k] === null || (k === given && r.value !== null)) args[k] = r.value;
     }
   }
   if (!unknown.length && !wrong.length) return { ok: true, args };

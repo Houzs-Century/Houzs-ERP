@@ -92,6 +92,7 @@ export function change(cur: number, prev: number): number | null {
 
 /** The window of sales_summary / delivery_summary: the same words as every other period tool, or their older forms. A from / to range keeps its own comparison (the same dates one month earlier). */
 export function resolveSummaryWindow(args: { period?: unknown; from?: unknown; to?: unknown }, today: string): Window | null {
+  if (args.period && (args.from || args.to)) return null;
   const w = resolveWindow(args, today);
   const p = w || args.from || args.to ? null : resolvePeriod({ period: args.period }, today);
   return p ? { from: p.from, to: p.to, label: p.label, months: 1, prev: p.prev } : w;
