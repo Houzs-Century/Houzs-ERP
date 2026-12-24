@@ -225,6 +225,21 @@ try {
     check('neither mail is delivered a second time', retries.every((r) => !r.delivered));
     check('both rows end sent, same body (200) and changed body (409)', (await print('after retry')).filter((r) => r.to_address.startsWith('twice')).every((r) => r.status === 'sent'));
 
+    console.log('--- Drain over rows shaped like app mail');
+    const shapes = [['from', 'ops@mailproof.invalid', null], ['from-co', 'ops@mailproof.invalid', 'HOUZS'], ['co', null, '2990'], ['name', 'Ops <ops@mailproof.invalid>', 'HOUZS']];
+    for (const [n, from, company] of shapes) {
+      await tx.unsafe(`INSERT INTO email_outbox (id, to_address, cc_address, subject, body_html, purpose, ref_type, status, attempts, from_address, company_code, headers)
+        VALUES ($1, $2, $3, $4, '<p>x</p>', 'generic', 'mail', 'pending', 0, $5, $6, '{"In-Reply-To":"<a@b>"}')`,
+        [`mailproof-${n}`, `shape-${n}@${DOMAIN}`, `cc-${n}@${DOMAIN}`, `MAILPROOF shape ${n}`, from, company]);
+      try {
+        const d = await drainEmailOutbox(env);
+        check(`drain sends a row with from=${from ? (from.includes('<') ? 'named' : 'bare') : 'none'} company=${company}`, d.sent === 1 && take().length === 1, JSON.stringify(d));
+      } catch (e) {
+        check(`drain threw on shape ${n}`, false, `${e.message} | ${String(e.stack).split('\n').slice(1, 6).join(' ')}`);
+        break;
+      }
+    }
+
     console.log(`test rows inside the transaction: ${JSON.stringify(await testRows(tx))}`);
     throw UNDO;
   });
