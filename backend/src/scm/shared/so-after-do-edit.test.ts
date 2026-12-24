@@ -41,12 +41,12 @@ describe('the customer details', () => {
 
   test('the DO patch carries only what changed, address3/4 folded into address2 like the DO create', () => {
     const so = { phone: '+60123456789', address1: '1 Jalan', address2: null, address3: 'Taman A', address4: 'Blok B', email: 'x@y.z' };
-    expect(doHeaderPatchFromSo(so, ['phone', 'address3'])).toEqual({ phone: '+60123456789', address2: 'Taman A, Blok B' });
+    expect(doHeaderPatchFromSo(so, ['phone', 'address3'], so)).toEqual({ phone: '+60123456789', address2: 'Taman A, Blok B' });
   });
 
   test('a filled address2 keeps lines 3 and 4, except one that only repeats the town', () => {
     const so = { address2: 'Taman Setia', address3: 'JLN 2/149', address4: 'Selangor', city: 'Puchong', postcode: '47100', customer_state: 'Selangor' };
-    expect(doHeaderPatchFromSo(so, ['address2'])).toEqual({ address2: 'Taman Setia, JLN 2/149' });
+    expect(doHeaderPatchFromSo(so, ['address2'], so)).toEqual({ address2: 'Taman Setia, JLN 2/149' });
   });
 
   const OLD_TOWN = { address1: '1 Jalan A', address2: 'Taman B', address3: '51200 Kuala Lumpur', address4: 'KL', postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' };
@@ -61,8 +61,15 @@ describe('the customer details', () => {
     expect(soTownLines(OLD_TOWN)).toEqual(['81200 Johor Bahru', 'Johor']);
   });
 
+  test('a new postcode carries address2 only when the joined line changes', () => {
+    const before = { ...OLD_TOWN, address3: 'JLN 9, 51200 KL', address4: null, postcode: '51200' };
+    expect(doHeaderPatchFromSo({ ...before, postcode: '81200' }, ['postcode'], before)).toEqual({ postcode: '81200', address2: 'Taman B' });
+    const plain = { ...before, address3: null };
+    expect(doHeaderPatchFromSo({ ...plain, postcode: '81200' }, ['postcode'], plain)).toEqual({ postcode: '81200' });
+  });
+
   test('a column the DO has no copy of saves on the SO only', () => {
-    expect(doHeaderPatchFromSo({ ship_to_address: 'x', customer_id: 'c' }, ['ship_to_address', 'customer_id'])).toEqual({});
+    expect(doHeaderPatchFromSo({ ship_to_address: 'x', customer_id: 'c' }, ['ship_to_address', 'customer_id'], {})).toEqual({});
   });
 
   test('copying is refused while any DO is invoiced or returned, or the order is invoiced without a DO', () => {

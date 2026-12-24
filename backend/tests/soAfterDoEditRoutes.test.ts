@@ -240,6 +240,28 @@ describe('changing the customer details after the DO', () => {
     expect(tables.delivery_orders[0].address2).toBe('Taman B');
   });
 
+  const townOnly = async (from: { postcode: string; city: string }, to: { postcode: string; city: string }, address3: string | null, doLine2: string) => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A', address2: 'Taman B', address3, address4: null, customer_state: 'Kuala Lumpur', ...from });
+    tables.delivery_orders[0].address2 = doLine2;
+    expect((await call('PATCH', '', { ...to, version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.delivery_orders[0].postcode).toBe(to.postcode);
+    return tables.delivery_orders[0].address2;
+  };
+  const KL = { postcode: '51200', city: 'Kuala Lumpur' };
+  const JB = { postcode: '81200', city: 'Johor Bahru' };
+
+  test('changing only the postcode and city takes the old town off DO line 2', async () => {
+    expect(await townOnly(KL, JB, 'JLN 9, 51200 KL', 'Taman B, JLN 9, 51200 KL')).toBe('Taman B');
+  });
+
+  test('correcting a mistyped postcode brings the street back to DO line 2', async () => {
+    expect(await townOnly(JB, KL, 'JLN 9, 51200 KL', 'Taman B')).toBe('Taman B, JLN 9, 51200 KL');
+  });
+
+  test('a new postcode leaves a line 2 typed on the DO alone when the SO line does not change', async () => {
+    expect(await townOnly(KL, JB, null, 'Taman B, call guard house')).toBe('Taman B, call guard house');
+  });
+
   test('the new phone is saved on the SO and copied onto the DO', async () => {
     const res = await call('PATCH', '', { phone: '+60123456789', version: 4, afterDo: true });
     const body = await res.json();

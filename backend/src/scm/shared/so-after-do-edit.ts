@@ -168,14 +168,18 @@ export function soDoAddress2(so: Record<string, unknown>): string | null {
 }
 
 /** The DO header columns (DB names) carrying the SAVED order's customer details,
- *  for the SO columns this change touched. */
-export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: ReadonlyArray<string>): Record<string, unknown> {
+ *  for the SO columns this change touched. A new postcode or city also carries
+ *  address2 when it changes what `soDoAddress2` keeps of `before`, the order as it
+ *  was (PR 6796). */
+export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: ReadonlyArray<string>, before: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const col of changedCols) {
     const target = SO_AFTER_DO_CUSTOMER_COLS[col];
     if (!target) continue;
     out[target] = target === 'address2' ? soDoAddress2(so) : (so[col] ?? null);
   }
+  const townChanged = changedCols.includes('postcode') || changedCols.includes('city');
+  if (townChanged && soDoAddress2(so) !== soDoAddress2(before)) out.address2 = soDoAddress2(so);
   return out;
 }
 
