@@ -13,6 +13,8 @@ import {
 import { stripSensitiveChecklist, stripSetupDismantle } from "../src/services/projects";
 import { POSITION_ACCESS_SNAPSHOT } from "../src/services/positionAccessSnapshot";
 import type { AuthUser } from "../src/services/auth";
+import detailSource from "../src/routes/projects.ts?raw";
+import printSource from "../src/routes/projects_print.ts?raw";
 
 // ── LOCKSTEP FIXTURE — MUST stay identical to frontend/src/auth/salesAccess.test.ts ──
 // The FE mirror (isDirectorUser / isSalesDirectorUser in salesAccess.ts) must
@@ -504,5 +506,14 @@ describe("SETUP_DISMANTLE stripping — crew editor + documents section", () => 
     expect(out.checklist.map((r: any) => r.id)).toEqual([1]);
     // The section survives because something under it survived.
     expect(out.sections.map((s: any) => s.id)).toEqual([60]);
+  });
+});
+
+describe("the event page and its print-out withhold money by the same answer", () => {
+  test.each([
+    ["the event page", detailSource, ["const stripFinance = !pms.canFinancial;", "const stripPayment = !pms.canPayment;"]],
+    ["the print-out", printSource, ["const hideMoney = !pmsPrint.canFinancial;"]],
+  ])("%s asks only whether the reader may see money", (_name, source, rules) => {
+    for (const rule of rules) expect(source).toContain(rule);
   });
 });
