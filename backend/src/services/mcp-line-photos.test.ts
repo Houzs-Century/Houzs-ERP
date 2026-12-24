@@ -197,12 +197,9 @@ describe("what propose_line_photo refuses before anything is proposed", () => {
     expect((await ask(h, { line: 1, file_name: "front.png", mime: "image/png", base64: EXE })).isError).toBe(true);
     expect(h.rows).toEqual([]);
     expect(h.writes).toEqual([]);
-    /* Refused before the order is read: a file that can never go in is not worth a read of the person's data. */
     expect(h.reads).toEqual([]);
   });
 
-  /* The tool checks the file and so does the place it sends it to. Each is tested where only it can bite, because
-     with both in place a mutation of either is hidden by the other (owner 2026-12-24). */
   it("the place itself takes an image only, whatever asked it to", async () => {
     const h = harness();
     registerLinePhotoTarget();

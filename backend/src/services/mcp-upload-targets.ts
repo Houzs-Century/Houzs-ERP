@@ -25,9 +25,7 @@ export type UploadTarget = {
   as: "json" | "json-b64" | "multipart" | "raw";
   field?: string;
   imagesOnly?: boolean;
-  /** An id of this target's own shape, for the registry's own path probe: a place named by two things cannot build a path from "1". */
   sample?: string;
-  /** True where the route refuses a writer who does not hold the record's edit lock (the sales-order line routes). */
   soLease?: boolean;
   query?(f: UploadSpec): Record<string, string>;
 };
@@ -37,7 +35,9 @@ const TARGETS = new Map<string, UploadTarget>();
 /**
  * Adds an attachment place (a work area does this while registering its tools). Throws on a key used twice, on a
  * `route` that is not the catalog route its own path matches, and on a route whose catalog tier is not never, so
- * propose_change can never reach an upload route (round-5 review 2026-12-17).
+ * propose_change can never reach an upload route (round-5 review 2026-12-17). `sample` is an id of the target's
+ * own shape for the probe below; `soLease` says the route refuses a writer without the record's edit lock
+ * (owner 2026-12-24).
  */
 export function registerUploadTarget(t: UploadTarget): void {
   if (TARGETS.has(t.key)) throw new Error(`upload target registered twice: ${t.key}`);
