@@ -10,7 +10,7 @@
  * ── THE TWO RULES ───────────────────────────────────────────────────────────
  *
  * 1. A DELIVERY ORDER'S CUSTOMER BLOCK IS ITS SALES ORDER'S.
- *    `DO_CARRY` below is the field map, and it is a SUBSET of
+ *    `DO_CARRY` (do-carry.mjs) is the field map, and it is a SUBSET of
  *    src/scm/lib/so-to-do-fields.ts's `soHeaderToDoSource` — the file that
  *    already owns "what an SO carries into a DO" for both live converters. This
  *    is deliberately narrower than that map: the contact and address block a
@@ -74,32 +74,6 @@ export const sameName = (a, b) => {
   const ka = k(a);
   return ka !== '' && ka === k(b);
 };
-
-/**
- * The delivery order's customer block, and the sales-order column that answers
- * each field. `[doColumn, soColumn]`, or `[doColumn, null, fn]` where the SO
- * needs assembling.
- *
- * address2: the SO has FOUR address lines and the DO has two, so lines 3 and 4
- * join into the second only when the SO's own line 2 is empty. The live
- * converters keep lines 3 and 4 either way (`soDoAddress2`).
- */
-export const DO_CARRY = [
-  ['phone', (s) => s.phone],
-  ['email', (s) => s.email],
-  ['customer_type', (s) => s.customer_type],
-  ['building_type', (s) => s.building_type],
-  ['address1', (s) => s.address1],
-  ['address2', (s) => clean(s.address2) ?? clean([s.address3, s.address4].filter(Boolean).join(', '))],
-  ['city', (s) => s.city],
-  ['state', (s) => s.customer_state],
-  ['customer_state', (s) => s.customer_state],
-  ['postcode', (s) => s.postcode],
-  ['customer_country', (s) => s.customer_country],
-  ['emergency_contact_name', (s) => s.emergency_contact_name],
-  ['emergency_contact_phone', (s) => s.emergency_contact_phone],
-  ['emergency_contact_relationship', (s) => s.emergency_contact_relationship],
-];
 
 /** The 5-digit postcode inside a joined address string, or null. */
 export const postcodeOf = (addr) => {

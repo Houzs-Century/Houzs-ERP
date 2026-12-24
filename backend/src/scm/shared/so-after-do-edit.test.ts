@@ -3,7 +3,7 @@ import {
   afterDoBlockedCols, afterDoHeaderRefusal, afterDoLineAllowed, doHeaderPatchFromSo, pickAfterDoTarget, soDoAddress2,
   type AfterDoTarget,
 } from './so-after-do-edit';
-import { soTownLines } from '../../services/autocount-address-fit';
+import { fitSoAddress, soTownLines } from '../../services/autocount-address-fit';
 
 const open = (id: string): AfterDoTarget => ({ id, do_number: `DO-${id}`, status: 'LOADED', locked: false });
 const invoiced = (id: string): AfterDoTarget => ({ ...open(id), locked: true });
@@ -59,6 +59,30 @@ describe('the customer details', () => {
 
   test('the DO and the Delivery Sheet agree on what an old town is', () => {
     expect(soTownLines(OLD_TOWN)).toEqual(['81200 Johor Bahru', 'Johor']);
+  });
+
+  test('a line 3 or 4 in Chinese reaches the DO; one of punctuation only does not', () => {
+    const so = { address1: '12 Jalan 1', address2: null, address3: '八打灵再也花园', address4: '-', postcode: '46000', city: 'Petaling Jaya', customer_state: 'Selangor' };
+    expect(soDoAddress2(so)).toBe('八打灵再也花园');
+    expect(soDoAddress2({ ...so, address2: 'Taman A', address3: '后门进入' })).toBe('Taman A, 后门进入');
+  });
+
+  test('a street the 40-character save split before its last word is not cut', () => {
+    const town = { postcode: '45000', city: 'Kuala Selangor', customer_state: 'Selangor' };
+    const saved = fitSoAddress(['No 12, Lorong Haji Abdul Rahman', 'Kampung Bukit Belimbing, Batu 5, Jalan Kuala Selangor', null, null]);
+    expect(saved.address3).toBe('Selangor');
+    expect(soDoAddress2({ ...saved, ...town })).toBe('Bukit Belimbing, Batu 5, Jalan Kuala Selangor');
+    expect(soDoAddress2({ ...town, address3: 'Jalan 5, Off Jalan', address4: 'Selangor' })).toBe('Jalan 5, Off Jalan Selangor');
+    for (const address2 of ['Jalan Setia 5', 'Jalan Kuala Selangor', 'Jalan Selangor', 'Taman Jalan,']) {
+      expect(soDoAddress2({ ...town, address2, address3: '45000 Kuala Selangor', address4: 'Selangor' })).toBe(address2);
+    }
+  });
+
+  test('a Singapore order that names its own six-digit postcode is not an old town', () => {
+    const so = { address1: 'Blk 10234 Ang Mo Kio Ave 3', address2: null, address3: '#05-12', address4: 'Singapore 569933', postcode: '569933' };
+    expect(soDoAddress2(so)).toBe('#05-12, Singapore 569933');
+    expect(soTownLines(so)).toEqual(['#05-12', 'Singapore 569933']);
+    expect(soDoAddress2({ ...so, address4: '51200 Kuala Lumpur' })).toBeNull();
   });
 
   test('a new postcode carries address2 only when the joined line changes', () => {

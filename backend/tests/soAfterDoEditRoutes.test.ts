@@ -250,6 +250,21 @@ describe('changing the customer details after the DO', () => {
   const KL = { postcode: '51200', city: 'Kuala Lumpur' };
   const JB = { postcode: '81200', city: 'Johor Bahru' };
 
+  const foldLineThree = async (doLine2: string) => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A', address2: 'Taman Setia', address3: 'JLN 2/149', address4: null, customer_state: 'Selangor', postcode: '47100', city: 'Puchong' });
+    tables.delivery_orders[0].address2 = doLine2;
+    expect((await call('PATCH', '', { address2: 'Taman Setia, JLN 2/149', address3: '', address4: '', version: 4, afterDo: true })).status).toBe(200);
+    return tables.delivery_orders[0].address2;
+  };
+
+  test('saving line 2 again gives an older DO the street it lost', async () => {
+    expect(await foldLineThree('Taman Setia')).toBe('Taman Setia, JLN 2/149');
+  });
+
+  test('saving line 2 again leaves a line 2 typed on the DO alone', async () => {
+    expect(await foldLineThree('Taman Setia, call guard house')).toBe('Taman Setia, call guard house');
+  });
+
   test('changing only the postcode and city takes the old town off DO line 2', async () => {
     expect(await townOnly(KL, JB, 'JLN 9, 51200 KL', 'Taman B, JLN 9, 51200 KL')).toBe('Taman B');
   });

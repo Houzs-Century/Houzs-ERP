@@ -184,6 +184,19 @@ export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: Re
   return out;
 }
 
+const oldDoAddress2 = (so: Record<string, unknown>): string =>
+  String(so.address2 ?? [so.address3, so.address4].filter(Boolean).join(', ')).trim();
+
+/** True when an edit of SO lines 2 to 4 must refresh a DO whose line 2 is still
+ *  the old copy of the SO, so a street it lost comes back. A line 2 typed on the
+ *  DO differs from that copy and stays (PR 6796). */
+export function doKeepsOldAddress2(doAddress2: unknown, so: Record<string, unknown>, changedCols: ReadonlyArray<string>, before: Record<string, unknown>): boolean {
+  const held = String(doAddress2 ?? '').trim();
+  return changedCols.some((col) => SO_AFTER_DO_CUSTOMER_COLS[col] === 'address2')
+    && held === oldDoAddress2(before)
+    && held !== (soDoAddress2(so) ?? '');
+}
+
 /** Whether the customer details may be copied onto these DOs: every one open. */
 export function afterDoHeaderRefusal(targets: ReadonlyArray<AfterDoTarget>, invoicedWithoutDo: boolean): AfterDoRefusal | null {
   if (invoicedWithoutDo) return AFTER_DO_INVOICED;

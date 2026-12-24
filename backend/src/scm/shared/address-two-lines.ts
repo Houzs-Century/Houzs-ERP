@@ -7,7 +7,7 @@ export type AddressTown = {
 
 const tidy = (s: string | null | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
 const words = (s: string | null | undefined): string[] =>
-  tidy(s).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== '');
+  tidy(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '');
 
 /** True when the text says nothing the postcode / city / state do not already say. */
 export function repeatsTown(line: string | null | undefined, town: AddressTown): boolean {
@@ -20,20 +20,27 @@ export function repeatsTown(line: string | null | undefined, town: AddressTown):
  *  the Delivery Order all leave lines 3 / 4 out then (owner 2026-12-24). */
 export function townLinesStale(lines: ReadonlyArray<string | null | undefined>, postcode: string | null | undefined): boolean {
   const own = tidy(postcode);
-  const named = lines.flatMap((l) => tidy(l).match(/\b\d{5}\b/g) ?? []);
-  return own !== '' && named.length > 0 && !named.includes(own);
+  const numbers = lines.flatMap((l) => tidy(l).match(/\b\d{5,6}\b/g) ?? []);
+  return own !== '' && numbers.some((n) => n.length === 5) && !numbers.includes(own);
 }
 
-/** The text of lines 3 / 4 that a form has to show, in order. */
-export function extraAddressText(
-  line3: string | null | undefined,
-  line4: string | null | undefined,
-  town: AddressTown,
-): string[] {
-  return [tidy(line3), tidy(line4)].filter((l) => l !== '' && !repeatsTown(l, town));
+const STREET_WORDS = new Set(['jalan', 'jln', 'lorong', 'lrg', 'persiaran', 'lebuh', 'lebuhraya', 'lengkok', 'solok', 'medan', 'off']);
+
+const endsPartWayInto = (before: string, line: string, name: string | null | undefined): boolean => {
+  const [b, l, n] = [words(before), words(line), words(name)];
+  return n.some((_, i) => i > 0
+    && n.slice(0, i).join(' ') === b.slice(-i).join(' ')
+    && n.slice(i).join(' ') === l.slice(0, n.length - i).join(' '));
+};
+
+function finishesName(before: string, line: string, town: AddressTown): boolean {
+  if (before === '' || /[,;]$/.test(before) || /^\d/.test(line)) return false;
+  return STREET_WORDS.has(words(before).at(-1) ?? '')
+    || endsPartWayInto(before, line, town.city) || endsPartWayInto(before, line, town.state);
 }
 
-/** What Address line 2 shows: line 2, then lines 3 / 4 (", " joined). With
+/** What Address line 2 shows: line 2, then lines 3 / 4 (", " joined, or a space
+ *  when the line finishes a name), without one that only repeats the town. With
  *  nothing in 3 / 4 it is line 2 exactly as stored, so the input being typed
  *  into keeps its trailing space. */
 export function addressLineTwoView(
@@ -42,9 +49,13 @@ export function addressLineTwoView(
   line4: string | null | undefined,
   town: AddressTown,
 ): string {
-  const extra = extraAddressText(line3, line4, town);
-  if (extra.length === 0) return line2 ?? '';
-  return [tidy(line2), ...extra].filter((l) => l !== '').join(', ');
+  const start = tidy(line2);
+  let text = start;
+  for (const line of [tidy(line3), tidy(line4)].filter((l) => l !== '')) {
+    if (finishesName(text, line, town)) text = `${text} ${line}`;
+    else if (!repeatsTown(line, town)) text = text === '' ? line : `${text}, ${line}`;
+  }
+  return text === start ? line2 ?? '' : text;
 }
 
 /** True when a record still holds text in line 3 or 4 (shown or repeated). */

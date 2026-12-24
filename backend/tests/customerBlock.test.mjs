@@ -10,7 +10,8 @@
 // that decide whether it is doing its job.
 import { describe, expect, it } from 'vitest';
 
-import { DO_CARRY, cityFromBook, cityTextOf, postcodeOf, vacant } from '../scripts/lib/customer-block.mjs';
+import { DO_CARRY } from '../scripts/lib/do-carry.mjs';
+import { cityFromBook, cityTextOf, postcodeOf, vacant } from '../scripts/lib/customer-block.mjs';
 
 /* scm.my_localities, as the scripts read it: postcode -> the cities it lists. */
 const master = new Map([
@@ -104,6 +105,14 @@ describe('DO_CARRY', () => {
     const pick = Object.fromEntries(DO_CARRY);
     expect(pick.address1(so)).toBe('No 1 Jalan X');
     expect(pick.address2(so)).toBe('52200 KL, Kuala Lumpur');
+    expect(pick.address2({ ...so, address2: 'Taman Setia', address3: 'JLN 2/149', address4: null })).toBe('Taman Setia, JLN 2/149');
+  });
+
+  it('does not refill a line 2 the converter left empty: an old town, or only the town (PR 6796)', () => {
+    const so = { address1: '1 Jalan A', address2: null, address3: '51200 Kuala Lumpur', address4: null, postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' };
+    const pick = Object.fromEntries(DO_CARRY);
+    expect(pick.address2(so)).toBeNull();
+    expect(pick.address2({ ...so, address3: '81200 Johor Bahru', address4: 'Johor' })).toBeNull();
   });
 
   it('carries no line, quantity, price or payment field', () => {

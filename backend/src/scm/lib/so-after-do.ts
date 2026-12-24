@@ -11,7 +11,7 @@ import { resyncSiRevenue } from './post-si-revenue';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
-import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, doHeaderPatchFromSo, doLineDiscountShares, type AfterDoTarget } from '../shared/so-after-do-edit';
+import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, doHeaderPatchFromSo, doKeepsOldAddress2, doLineDiscountShares, soDoAddress2, SO_AFTER_DO_CUSTOMER_COLS, type AfterDoTarget } from '../shared/so-after-do-edit';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
@@ -116,24 +116,29 @@ export async function copyCustomerDetailsToDos(
     if (typeof patch[col] === 'string') patch[col] = normalizePhone(patch[col] as string) ?? patch[col];
   }
   coerceEmptyDates(patch);
-  const cols = Object.keys(patch);
-  if (cols.length === 0) return [];
+  const lineTwoEdited = changedCols.some((col) => SO_AFTER_DO_CUSTOMER_COLS[col] === 'address2');
+  if (Object.keys(patch).length === 0 && !lineTwoEdited) return [];
+  const readCols = [...new Set([...Object.keys(patch), 'address2'])];
   const failed: string[] = [];
   for (const t of targets) {
     const { data: before, error: beforeErr } = await scopeToCompanyId(
-      sb.from('delivery_orders').select(cols.join(', ')).eq('id', t.id), who.companyId,
+      sb.from('delivery_orders').select(readCols.join(', ')).eq('id', t.id), who.companyId,
     ).maybeSingle();
     if (beforeErr) { failed.push(t.do_number ?? t.id); continue; }
+    const prev = (before ?? {}) as Record<string, unknown>;
+    const write = doKeepsOldAddress2(prev.address2, soRow, changedCols, soBefore)
+      ? { ...patch, address2: soDoAddress2(soRow) } : patch;
+    const cols = Object.keys(write);
+    if (cols.length === 0) continue;
     const { error } = await scopeToCompanyId(
-      sb.from('delivery_orders').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', t.id), who.companyId,
+      sb.from('delivery_orders').update({ ...write, updated_at: new Date().toISOString() }).eq('id', t.id), who.companyId,
     );
     if (error) { failed.push(t.do_number ?? t.id); continue; }
-    const prev = (before ?? {}) as Record<string, unknown>;
     await recordEntityAudit(sb, {
       entityType: 'DELIVERY_ORDER', entityId: t.id, entityDocNo: t.do_number, action: 'UPDATE',
       actor: who.actor, companyId: who.companyId, statusSnapshot: t.status,
       note: `Customer details copied from ${who.soDocNo} (edit after DO)`,
-      fieldChanges: compactChanges(cols.map((col) => fieldChange(col, prev[col] ?? null, patch[col] ?? null))),
+      fieldChanges: compactChanges(cols.map((col) => fieldChange(col, prev[col] ?? null, (write as Record<string, unknown>)[col] ?? null))),
     });
     await queueDoEdit(sb, who, t.id);
   }

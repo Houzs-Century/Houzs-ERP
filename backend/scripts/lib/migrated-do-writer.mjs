@@ -346,7 +346,7 @@ export async function insertMigratedDo(sql, d, { companyId, sysUser, debtorFallb
        Copied from the PARENT SALES ORDER in the same transaction, because that
        is where the book's own customer went (import-ac-outstanding-so.mjs
        copies Phone1 / InvAddr1..4 onto the order). The four SO address lines
-       fold into the DO's two as customer-block.mjs DO_CARRY folds them. Nothing is defaulted: where the order has
+       fold into the DO's two by the COALESCE below. Nothing is defaulted: where the order has
        no value the column stays NULL, which is the honest rendering of a field
        the source genuinely does not carry.
 
