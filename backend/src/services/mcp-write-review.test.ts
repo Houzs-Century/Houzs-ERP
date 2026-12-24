@@ -510,6 +510,20 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     ],
   });
 
+  it("a stock take that changed after the proposal is not approved; the same one is", async () => {
+    const T = "/api/scm/stock-takes/t1";
+    const take = (qty: number) => ({ stockTake: { id: "t1", take_no: "ZZ-ST-1", status: "PENDING_APPROVAL" }, lines: [{ id: "l1", item_code: "ZZ-SOFA", counted_qty: qty }] });
+    const rows: PendingAction[] = [];
+    const writes: Array<{ path: string; body: unknown }> = [];
+    const p = await propose(as(staff(["*"]), { [T]: take(3) }, rows), "PATCH", `${T}/approve`);
+    expect(p.isError, p.text).toBe(false);
+    expect(String(rows[0].payload.summary)).toContain("| item_code: ZZ-SOFA; counted_qty: 3");
+    expect((await confirmRouteAction(as(staff(["*"]), { [T]: take(30) }, [], writes), rows[0], "erp-approval", true)).text).toMatch(/decide on changed/);
+    expect(writes).toEqual([]);
+    expect((await confirmRouteAction(as(staff(["*"]), { [T]: take(3) }, [], writes), rows[0], "erp-approval", true)).isError).toBe(false);
+    expect(writes).toHaveLength(1);
+  });
+
   it("amendment approval is high, lists every added, changed and removed line, and refuses if the amendment changed", async () => {
     for (const p of ["/api/scm/so-amendments/:id/approve-so", "/api/scm/so-amendments/:id/approve-po", "/api/scm/po-amendments/:id/approve"]) {
       expect(routeOf("PATCH", p)).toMatchObject({ tier: "high", review: "amendment", body: [] });
