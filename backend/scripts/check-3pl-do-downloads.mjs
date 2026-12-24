@@ -10,8 +10,8 @@ if (!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(SINCE)) throw new Error('SINCE must
 const db = postgres(process.env.DATABASE_URL, { ssl: 'require', prepare: false, max: 1, fetch_types: false, connect_timeout: 15 });
 try {
   const rows = await db.begin('READ ONLY', (tx) => tx.unsafe(
-    `SELECT kind, count(*)::int AS n, count(*) FILTER (WHERE created_at >= $1::timestamp AT TIME ZONE 'UTC')::int AS since,
-            max(created_at) AT TIME ZONE 'UTC' AS last_at
+    `SELECT kind, count(*)::int AS n, count(*) FILTER (WHERE at >= $1::timestamp AT TIME ZONE 'UTC')::int AS since,
+            max(at) AT TIME ZONE 'UTC' AS last_at
        FROM scm.threepl_events GROUP BY kind ORDER BY kind`, [SINCE]));
   console.log('sign-in events per kind (n = ever, since = after SINCE):');
   for (const r of rows) console.log(`  ${JSON.stringify(r)}`);
