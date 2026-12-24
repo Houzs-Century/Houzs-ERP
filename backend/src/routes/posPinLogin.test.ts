@@ -41,7 +41,7 @@ function shop(o: { counterDown?: boolean } = {}) {
       return st;
     },
   };
-  const env = { DB } as never;
+  const env = { DB };
   const login = (staff: number, pin: string, address = "198.51.100.7") =>
     pos.request("/pin-login", { method: "POST", headers: { "content-type": "application/json", "CF-Connecting-IP": address }, body: JSON.stringify({ staffId: id(staff), pin }) }, env);
   return { env, login, counts, sessions, asked };

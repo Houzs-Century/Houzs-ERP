@@ -29,7 +29,6 @@ export async function newInviteToken(db: ReturnType<typeof getDb>, invitationId:
 
 const app = new Hono<{ Bindings: Env }>();
 
-/** Copy Link on the Pending Invitations list. */
 app.post("/invitations/:id/link", requirePermission("users.manage"), async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   if (!id) return c.json({ error: "Invalid ID." }, 400);
