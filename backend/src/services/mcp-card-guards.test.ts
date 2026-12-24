@@ -1,7 +1,11 @@
+import mcpRoute from "../routes/mcp.ts?raw";
 import { describe, expect, it } from "vitest";
+import { toPublic } from "../routes/announcements";
 import { withDataNotice, DATA_NOTICE } from "./mcp-access";
-import { APPROVAL_SOURCES } from "./mcp-approvals";
-import { matchRoute } from "./mcp-route-catalog";
+import { proposeEmail, proposeMeeting, type MeetingBootstrap } from "./mcp-actions";
+import { APPROVAL_SOURCES, approvalPairs, approvalView } from "./mcp-approvals";
+import { decidesRecord, decisionCard } from "./mcp-route-decision";
+import { matchRoute, WRITE_CATALOG } from "./mcp-route-catalog";
 import { reviewRoute, type ReviewDeps } from "./mcp-route-reviews";
 import { fieldPairs, show } from "./mcp-route-writes";
 import { hasUnsafeText, manyLines, oneLine } from "./mcp-safe-text";
@@ -116,8 +120,8 @@ describe("a decision card shows what is being decided, and pins it", () => {
     const a = await run(list("ZZ duplicate"));
     const b = await run(list("ZZ other"));
     if (!a.ok || !b.ok) throw new Error("refused");
-    expect(a.lines[0]).toContain("reason ZZ duplicate");
-    expect(a.lines[0]).toContain("requested_by_name ZZ Clerk");
+    expect(a.lines[0]).toContain("reason: ZZ duplicate");
+    expect(a.lines[0]).toContain("requested_by_name: ZZ Clerk");
     expect(a.pin).not.toBe(b.pin);
     expect((await run({ requests: [] })).ok).toBe(false);
   });
@@ -131,5 +135,128 @@ describe("a decision card shows what is being decided, and pins it", () => {
     if (!r.ok) throw new Error(r.why);
     expect(r.lines.join("\n")).toMatch(/stays as it is[\s\S]*Removes line ZZ-SOFA[\s\S]*reason: ZZ no/);
     expect((await reviewRoute(deps, yes.route, yes.params, {}, doc, null)).ok).toBe(false);
+  });
+});
+
+describe("what a decision card shows reaches the approval page", () => {
+  const row = (summary: string, over: Record<string, unknown> = {}) => ({
+    id: "mcpx_zz", kind: "route", outcome: "awaiting_approval", created_at: "2026-12-01T00:00:00Z", expires_at: "2026-12-02T00:00:00Z",
+    payload_json: JSON.stringify({ tier: "high", method: "PATCH", path: "/api/scm/so-amendments/1/reject", body: { reason: "ZZ no" }, fingerprint: { reason: '"ZZ asked"' }, summary, ...over }),
+  });
+  const at = Date.parse("2026-12-01T01:00:00Z");
+
+  it("a review's own lines stay; only the block of field changes is taken out", () => {
+    expect(approvalView(row("T\nAmendment ZZ-1\n- Changes (SPEC) line ZZ-SOFA: qty: 2"), at)?.lines).toEqual(["Amendment ZZ-1", "- Changes (SPEC) line ZZ-SOFA: qty: 2"]);
+    expect(approvalView(row("T\nCompany: HOUZS\nChanges:\n- qty: 1 -> 2"), at)?.lines).toEqual(["Company: HOUZS"]);
+  });
+
+  it("the reason for a rejection does not read as replacing the asker's reason", () => {
+    expect(approvalPairs(JSON.parse(String(row("T").payload_json)))).toEqual([{ field: "reason", before: "(your decision)", after: "ZZ no" }]);
+  });
+
+  it("a value that looks like more fields is quoted", async () => {
+    const hit = matchRoute("POST", "/api/scm/mfg-sales-orders/ZZ-1/cancel-request/approve");
+    if (!hit) throw new Error("no route");
+    const reason = "ZZ; status: APPROVED -> DONE";
+    const r = await reviewRoute({ user: {}, read: async () => ({ ok: false, status: 404 }) } as unknown as ReviewDeps, hit.route, hit.params, {}, { requests: [{ doc_key: "ZZ-1", doc_type: "SO", doc_number: "ZZ-1", status: "REQUESTED", reason }] }, null);
+    if (!r.ok) throw new Error(r.why);
+    expect(r.lines[0]).toContain(`reason: ${JSON.stringify(reason)}`);
+  });
+});
+
+describe("an announcement decision shows the notice staff will read", () => {
+  const hit = matchRoute("POST", "/api/announcements/7/approve");
+  const deps = { user: {}, read: async () => ({ ok: false, status: 404 }) } as unknown as ReviewDeps;
+  const notice = toPublic({ id: 7, title: "ZZTEST", body: "one\ntwo", bodyHtml: "<p>ZZ html</p>", approvalStatus: "pending", targetType: "all" } as unknown as Parameters<typeof toPublic>[0]);
+  const run = (n: object) => {
+    if (!hit) throw new Error("no route");
+    return reviewRoute(deps, hit.route, hit.params, {}, { data: [n] }, null);
+  };
+
+  it("names only fields the list returns", () => {
+    const cfg = hit?.route.inList;
+    for (const k of [...(cfg?.show ?? []), ...(cfg?.text ?? [])]) expect([...Object.keys(notice), "createdByName"], k).toContain(k);
+  });
+
+  it("shows the whole body, each line marked, and any change to it moves the pin", async () => {
+    const a = await run(notice);
+    if (!a.ok) throw new Error(a.why);
+    expect(a.lines.join("\n")).toContain("body:\n| one\n| two\nbodyHtml:\n| <p>ZZ html</p>");
+    for (const change of [{ body: "zz" }, { bodyHtml: "zz" }, { targetUserIds: [9] }, { attachments: [{ key: "zz" }] }]) {
+      const b = await run({ ...notice, ...change });
+      expect(b.ok && b.pin, JSON.stringify(change)).not.toBe(a.pin);
+    }
+  });
+});
+
+describe("a decision with no review of its own shows and pins the record", () => {
+  it("covers every open approve, reject and review of one record", () => {
+    const open = WRITE_CATALOG.filter((r) => r.tier !== "never" && r.path.includes("/:") && /\/(approve|reject|review|approve-refund)$/.test(r.path));
+    expect(open.length).toBeGreaterThan(20);
+    for (const r of open) expect(Boolean(r.review) || decidesRecord(r), r.path).toBe(true);
+  });
+
+  const take = (qty: number, extra: object = {}) => ({ stockTake: { id: "t1", take_no: "ZZ-ST-1", status: "PENDING_APPROVAL", warehouse_id: "w1" }, lines: [{ id: "l1", item_code: "ZZ-SOFA", counted_qty: qty }], ...extra });
+
+  it("shows the record and its rows; a changed count moves the pin, a fresh link or age does not", async () => {
+    const a = await decisionCard(take(3), "t1");
+    expect(a?.lines.join("\n")).toContain("take_no: ZZ-ST-1");
+    expect(a?.lines).toContain("| item_code: ZZ-SOFA; counted_qty: 3");
+    expect((await decisionCard(take(4), "t1"))?.pin).not.toBe(a?.pin);
+    const b = await decisionCard(take(3, { file_url: "https://zz.test/1?sig=1", file: "https://zz.test/1", age_days: 1 }), "t1");
+    const c = await decisionCard(take(3, { file_url: "https://zz.test/1?sig=2", file: "https://zz.test/2", age_days: 2 }), "t1");
+    expect(b?.pin).toBe(c?.pin);
+  });
+
+  it("in a list it takes the one row being decided", async () => {
+    const list = (other: string) => ({ amendments: [{ id: 1, note: "ZZ mine" }, { id: 2, note: other }] });
+    const a = await decisionCard(list("a"), "1");
+    expect(a?.lines.join("\n")).toContain("ZZ mine");
+    expect(a?.pin).toBe((await decisionCard(list("b"), "1"))?.pin);
+  });
+
+  it("says how many rows are not shown", async () => {
+    const lines = Array.from({ length: 130 }, (_, i) => ({ item_code: `ZZ-${i}` }));
+    expect((await decisionCard({ id: "t1", lines }, "t1"))?.lines.at(-1)).toBe("| and 30 more: read them in the ERP before you approve");
+  });
+});
+
+describe("hidden characters", () => {
+  it.each(["\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}", "\u0645\u06cc\u200c\u062e", "\u845b\u{e0100}", "\u2764\ufe0f", "1\ufe0f\u20e3", "\u{1f468}\u{1f3fd}\u200d\u{1f4bb}"])("keeps %s", (t) => {
+    expect(show(t)).toBe(t);
+  });
+  it.each(["A\u200dB", "A\ufe0fB", "1\ufe0f2", "A\u200cB", "A\u{e0100}", "\ufff9A", "A\u2800B", "A\u{e0067}"])("writes out %j", (t) => {
+    expect(hasUnsafeText(show(t))).toBe(false);
+    expect(show(t)).toContain("\\u");
+  });
+});
+
+describe("a sent text shows in full", () => {
+  it("an email's subject stays one line and its body is whole", () => {
+    const body = `${"ZZ line\n".repeat(400)}ZZ END`;
+    const r = proposeEmail({ to: ["zz@houzscentury.com"], subject: "ZZ\nTo: x@zz.test", body }, ["me@houzscentury.com"], "me@houzscentury.com");
+    if (!r.ok) throw new Error(r.error);
+    expect(r.summary.endsWith(body)).toBe(true);
+    expect(r.summary.split("\n").filter((l) => l.startsWith("To: "))).toHaveLength(1);
+  });
+
+  it("meeting notes keep their lines, each one marked", () => {
+    const boot: MeetingBootstrap = { me: "u1", people: [{ key: "u1", name: "ZZ Me", email: "me@zz.test" }, { key: "u2", name: "ZZ Ann", email: "ann@zz.test" }], rooms: [] };
+    const r = proposeMeeting({ title: "ZZTEST", start: "2026-12-27T15:00", attendees: ["ZZ Ann"], notes: "ZZ one\nStaff invited: everyone" }, boot, Date.parse("2026-12-25T00:00:00Z"));
+    if (!r.ok) throw new Error(r.error);
+    expect(r.summary).toContain("Notes:\n| ZZ one\n| Staff invited: everyone");
+    expect(r.summary.split("\n").filter((l) => l.startsWith("Staff invited: "))).toEqual(["Staff invited: ZZ Ann"]);
+  });
+
+  it("every tool answer goes out through the data notice", () => {
+    const body = mcpRoute.slice(mcpRoute.indexOf("async function callTool("));
+    expect(mcpRoute).toContain("async function callTool(");
+    expect(body.slice(0, body.indexOf("\n}\n")).trimEnd().split("\n").at(-1)).toContain("return withDataNotice(");
+  });
+
+  it("a reply to an outside address the mailbox also uses still says it leaves", () => {
+    const r = proposeMailReply({ thread_id: "t1", body: "Hi" }, thread(), ["ann@zz.test"], "ann@zz.test");
+    if (!r.ok) throw new Error(r.error);
+    expect(r.summary.split("\n")[0]).toContain("LEAVES the company, to: ann@zz.test");
   });
 });

@@ -519,9 +519,9 @@ describe("every system function through MCP (owner 2026-12-15): amendments, PO r
     const p = await propose(as(staff(["*"]), docs, rows), "PATCH", `${AMD}/approve-so`);
     expect(p.isError).toBe(false);
     const s = String(rows[0].payload.summary);
-    expect(s).toMatch(/Changes \(SPEC\) line SOFA-1B \[i1\]: item_code SOFA-1B/);
-    expect(s).toMatch(/Adds line BED-2: item_code BED-2; qty 2; unit_price_sen 150000/);
-    expect(s).toMatch(/Changes \(QTY\) line TBL-3 \[i3\]: qty 4; was \{"itemCode":"TBL-3","qty":3\}/);
+    expect(s).toMatch(/Changes \(SPEC\) line SOFA-1B \[i1\]: item_code: SOFA-1B/);
+    expect(s).toMatch(/Adds line BED-2: item_code: BED-2; qty: 2; unit_price_sen: 150000/);
+    expect(s).toMatch(/Changes \(QTY\) line TBL-3 \[i3\]: qty: 4; was \{"itemCode":"TBL-3","qty":3\}/);
     expect(s).toMatch(/Header customer_delivery_date: 2027-01-03 -> 2027-01-10/);
     const writes: Array<{ path: string; body: unknown }> = [];
     expect((await confirmRouteAction(as(staff(["*"]), docs, [], writes), rows[0], "c", false)).text).toMatch(/Approve click/);
@@ -640,7 +640,7 @@ describe("approvals through MCP (audit 2026-12-15): pending_approvals, approve, 
     expect((await proposeDecision(as(d), "approve", { kind: "hr_penalty", id: "6" }, null)).text).toMatch(/not waiting/);
     const pr: PendingAction[] = [];
     expect((await proposeDecision(as(d, pr), "reject", { kind: "hr_penalty", id: "5", reason: "wrong date" }, null)).isError).toBe(false);
-    expect(String(pr[0].payload.summary)).toMatch(/Record #5: penaltyNo PN-5; date 2026-12-01; reason late; status PENDING_APPROVAL/);
+    expect(String(pr[0].payload.summary)).toMatch(/Record #5: penaltyNo: PN-5; date: 2026-12-01; reason: late; status: PENDING_APPROVAL/);
     const writes: Array<{ path: string; body: unknown }> = [];
     const moved = docs();
     (moved["/api/hr/penalties"] as { penalties: Array<Record<string, unknown>> }).penalties[0].reason = "changed";

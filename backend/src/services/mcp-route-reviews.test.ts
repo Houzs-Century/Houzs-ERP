@@ -100,10 +100,10 @@ describe("review of #6543 at e95506e41 (2026-12-15)", () => {
     const ok = await reviewRoute(depsOf(person(["*"]), docs), approve, { reqId: "5" }, {}, list({ remark: "b", items: [{ item_code: "SOFA", qty: 2, unit_price: 100 }, { item_code: "BED", qty: 1, unit_price: 50 }], payments: [{ paid_at: "2026-12-01", payment_method: "CASH", amount: 100 }, { paid_at: "2026-12-02", payment_method: "CARD", amount: 50 }] }), null);
     const lines = ok.ok ? ok.lines.join("\n") : "";
     expect(lines).toMatch(/- remark: a -> b/);
-    expect(lines).toMatch(/Items added: BED x1 @ 50/);
-    expect(lines).toMatch(/Payments added: 2026-12-02 CARD 50/);
+    expect(lines).toMatch(/Items added: BED x1 @ RM 50/);
+    expect(lines).toMatch(/Payments added: 2026-12-02 CARD RM 50/);
     const gone = await reviewRoute(depsOf(person(["*"]), docs), approve, { reqId: "5" }, {}, list({ payments: [] }), null);
-    expect(gone).toMatchObject({ ok: false, why: expect.stringMatching(/removes payment 2026-12-01 CASH 100: approve it in the ERP/) });
+    expect(gone).toMatchObject({ ok: false, why: expect.stringMatching(/removes payment 2026-12-01 CASH RM 100: approve it in the ERP/) });
   });
 
   it("should-fix 3 and nits: meeting organizer, website, supplier change, lorry day date, transfer moves", () => {
@@ -150,8 +150,8 @@ describe("re-review of #6543 at dd7c732dd (2026-12-15)", () => {
     const before = { requests: [{ id: 5, entry_id: 40, doc_no: "SE-1", customer_name: "Ali", summary: "fix", payload: JSON.stringify({ items: [{ item_code: "SOFA", qty: 3, unit_price: 80, amount: 240, remarks: "a" }], payments: [{ paid_at: "2026-12-01", payment_method: "CASH", amount: 100, remarks: "y" }] }) }] };
     const r = await reviewRoute(depsOf(person(["*"]), docs), approve, { reqId: "5" }, {}, before, null);
     const lines = r.ok ? r.lines.join("\n") : "";
-    expect(lines).toMatch(/Items changed: SOFA x1 @ 100: qty 1 -> 3; unit_price 100 -> 80; amount 100 -> 240/);
-    expect(lines).toMatch(/Payments changed: 2026-12-01 CASH 100: remarks x -> y/);
+    expect(lines).toMatch(/Items changed: SOFA x1 @ RM 100: qty: 1 -> 3; unit_price: 100 -> 80; amount: 100 -> 240/);
+    expect(lines).toMatch(/Payments changed: 2026-12-01 CASH RM 100: remarks: x -> y/);
   });
 
   it("nits: an AI-raised amendment may not set a line to 0, and a padded REMOVE is still a removal", async () => {

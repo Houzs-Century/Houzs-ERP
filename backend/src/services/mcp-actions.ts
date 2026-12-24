@@ -9,7 +9,7 @@
 // confirm_action then calls the ERP's OWN route as the person
 // (services/mcp-inner.ts ACTION_ALLOWLIST is the only door).
 // ---------------------------------------------------------------------------
-import { manyLines, oneLine } from "./mcp-safe-text";
+import { block, manyLines, oneLine } from "./mcp-safe-text";
 import { FETCH_KINDS } from "./mcp-quick";
 import { fmtDateTime } from "../scm/shared/format";
 
@@ -155,7 +155,7 @@ export function proposeMeeting(args: Obj, boot: MeetingBootstrap, now: number): 
     `Staff invited: ${names.length ? oneLine(names.join(", ")) : "none"}`,
   ];
   if (guests.length) lines.push(`Outside guests (they get an email invitation): ${oneLine(guests.join(", "))}`);
-  if (notes) lines.push(`Notes: ${oneLine(notes)}`);
+  if (notes) lines.push(...block("Notes", notes));
   const logLine = `meeting "${oneLine(title)}" ${myRange(start, end)}, ${keys.length + guests.length} invited`;
   return { ok: true, kind: "meeting", payload, summary: lines.join("\n"), logLine };
 }

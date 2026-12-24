@@ -94,8 +94,7 @@ export function proposeMailReply(args: Obj, detail: unknown, senders: readonly s
   if (!route) return { ok: false, error: "That Mail Center email cannot be replied to through the AI." };
   const subject = str(thread.subject) || "(no subject)";
   const payload: Obj = { text, to, cc, afterMessageId: last ? str(last.id) || null : null };
-  const ours = (a: string): boolean => mine.has(a.toLowerCase()) || mayReceive(a, me);
-  const leaves = [...to, ...cc].filter((a) => !ours(a));
+  const leaves = [...to, ...cc].filter((a) => !mayReceive(a, null));
   const reSubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`;
   const lines = [
     leaves.length ? `Reply to a Mail Center email. It LEAVES the company, to: ${oneLine(leaves.join(", "))}` : "Reply to a Mail Center email (everyone it goes to is in the company)",

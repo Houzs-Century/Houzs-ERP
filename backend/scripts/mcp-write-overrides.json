@@ -2321,9 +2321,24 @@
     "key": "data",
     "show": [
      "title",
-     "approval_status",
+     "approvalStatus",
      "createdByName",
-     "body"
+     "category",
+     "requireAck",
+     "scheduledAt",
+     "expiresAt",
+     "targetType",
+     "targetDeptIds",
+     "targetPositionIds",
+     "targetUserIds",
+     "targetDivisions",
+     "excludedUserIds",
+     "targetCompanyIds",
+     "attachments"
+    ],
+    "text": [
+     "body",
+     "bodyHtml"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"
@@ -2335,9 +2350,24 @@
     "key": "data",
     "show": [
      "title",
-     "approval_status",
+     "approvalStatus",
      "createdByName",
-     "body"
+     "category",
+     "requireAck",
+     "scheduledAt",
+     "expiresAt",
+     "targetType",
+     "targetDeptIds",
+     "targetPositionIds",
+     "targetUserIds",
+     "targetDivisions",
+     "excludedUserIds",
+     "targetCompanyIds",
+     "attachments"
+    ],
+    "text": [
+     "body",
+     "bodyHtml"
     ]
    },
    "reason": "an approval decision (audit 2026-12-15): the record is found in the list the person can see, shown, and pinned until the run"

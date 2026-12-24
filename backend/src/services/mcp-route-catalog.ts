@@ -31,7 +31,7 @@ export type CatalogRoute = {
   plainKeys?: Record<string, string>;
   review?: RouteReviewKind;
   opensKeys?: string[];
-  inList?: { key: string; id?: string; param?: string; show: string[] };
+  inList?: { key: string; id?: string; param?: string; show: string[]; text?: string[] };
   newLists?: string[];
   requireAll?: Record<string, string[]>;
   types?: Record<string, string>;
