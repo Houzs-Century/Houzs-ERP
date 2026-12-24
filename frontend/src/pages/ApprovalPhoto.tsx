@@ -4,15 +4,6 @@ import { api } from "../api/client";
 /** The file one AI card carries, as the approvals endpoint reports it. */
 export type ApprovalFile = { name: string; mime: string; bytes: number; image: boolean };
 
-/** How big the file is, in the words the person uses. */
-export const fileSizeText = (bytes: number): string => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
-
-/** `front.png, PNG, 240 KB` */
-export function fileLine(f: ApprovalFile): string {
-  const kind = f.mime.replace(/^image\//, "").replace("jpeg", "JPG").replace(/^application\/pdf$/, "PDF").toUpperCase();
-  return `${f.name}, ${kind}, ${fileSizeText(f.bytes)}`;
-}
-
 /** Why there is no picture to look at, or null when there should be one. */
 export function noPhotoReason(it: { id: string; file?: ApprovalFile; blocked?: string; forOwner?: unknown }): string | null {
   if (it.blocked) return "The file is not shown to you: this change needs a right you don't have.";
@@ -59,7 +50,6 @@ export function ApprovalPhoto({ it }: { it: { id: string; file?: ApprovalFile; b
   if (!f) return null;
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-xs text-ink-secondary">File: {fileLine(f)}</p>
       {why && <p className="text-xs text-ink-muted">{why}</p>}
       {show && state === null && <p className="text-xs text-ink-muted">Loading the photo…</p>}
       {show && state !== null && "problem" in state && <p className="text-xs text-err">{state.problem}</p>}

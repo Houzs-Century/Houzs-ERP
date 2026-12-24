@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { Env } from "../types";
 import { describe, expect, it } from "vitest";
 import { approvalsRoutes } from "./mcpAdmin-approvals";
 
@@ -25,8 +26,8 @@ const ROWS: Row[] = [
   { id: "mcp_none", user_id: 5, kind: "route", payload_json: JSON.stringify({ path: "/api/x" }) },
 ];
 
-function fakeDb(rows: Row[]): unknown {
-  return {
+function fakeDb(rows: Row[]): Env["DB"] {
+  const db = {
     prepare: (sql: string) => {
       const cols = [...sql.matchAll(/([a-z_]+) = \?/g)].map((m) => m[1] as string);
       const lits = [...sql.matchAll(/([a-z_]+) = '([^']*)'/g)].map((m) => [m[1] as string, m[2] as string] as const);
@@ -44,6 +45,7 @@ function fakeDb(rows: Row[]): unknown {
       };
     },
   };
+  return db as unknown as Env["DB"];
 }
 
 async function ask(path: string, who: { id: number; sessionOrigin?: string; impersonator?: number }): Promise<Response> {
@@ -52,10 +54,10 @@ async function ask(path: string, who: { id: number; sessionOrigin?: string; impe
     const set = c.set as unknown as (k: string, v: unknown) => void;
     set("user", { id: who.id, impersonator: who.impersonator ?? null });
     if (who.sessionOrigin) set("sessionOrigin", who.sessionOrigin);
-    c.env = { DB: fakeDb(ROWS) } as never;
+    c.env = { DB: fakeDb(ROWS) } as unknown as Env;
     await next();
   });
-  app.route("/api/mcp-admin", approvalsRoutes as never);
+  app.route("/api/mcp-admin", approvalsRoutes as unknown as Hono);
   return await app.fetch(new Request(`https://zz.test/api/mcp-admin${path}`));
 }
 

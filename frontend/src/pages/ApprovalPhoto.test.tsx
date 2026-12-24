@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { api } = vi.hoisted(() => ({ api: { fetchBlobUrl: vi.fn() } }));
 vi.mock("../api/client", () => ({ api }));
 
-import { ApprovalPhoto, UNSEEN, fileLine, fileSizeText, noPhotoReason, type ApprovalFile } from "./ApprovalPhoto";
+import { ApprovalPhoto, UNSEEN, noPhotoReason, type ApprovalFile } from "./ApprovalPhoto";
 
 const PHOTO: ApprovalFile = { name: "front.png", mime: "image/png", bytes: 245_760, image: true };
 const revoke = vi.fn();
@@ -18,17 +18,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-});
-
-describe("the file line the person reads", () => {
-  it("says what it is and how big in the words they use", () => {
-    expect(fileSizeText(245_760)).toBe("240 KB");
-    expect(fileSizeText(3 * 1024 * 1024)).toBe("3.0 MB");
-    expect(fileSizeText(10)).toBe("1 KB");
-    expect(fileLine(PHOTO)).toBe("front.png, PNG, 240 KB");
-    expect(fileLine({ ...PHOTO, name: "p.jpg", mime: "image/jpeg" })).toBe("p.jpg, JPG, 240 KB");
-    expect(fileLine({ ...PHOTO, name: "a.pdf", mime: "application/pdf", image: false })).toBe("a.pdf, PDF, 240 KB");
-  });
 });
 
 describe("whose photo is shown", () => {
@@ -57,8 +46,7 @@ describe("the photo itself", () => {
     expect(api.fetchBlobUrl).toHaveBeenCalledWith("/api/mcp-admin/me/approvals/mcpx_1/file", "image/png");
     expect(img.getAttribute("src")).toBe("blob:zztest-1");
     expect(img.getAttribute("alt")).toBe("The photo this change would add: front.png");
-    expect(screen.getByText("File: front.png, PNG, 240 KB")).toBeTruthy();
-  });
+    });
 
   it("tells the person not to approve what they could not see when it fails to load", async () => {
     api.fetchBlobUrl.mockRejectedValue(new Error("no"));
