@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 // @ts-expect-error plain .mjs helper without types
 import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 import { stockTxOver } from '../src/scm/lib/stock-post-tx';
+import { savedDoLockRefusal } from '../src/scm/lib/postage-goods-lock';
 import { confirmPostageDos, type ConfirmPostageDeps } from '../src/scm/lib/tms-postage-confirm';
 import { shipDoInTx } from '../src/scm/routes/delivery-orders-mfg';
 import { autocommitClient } from './lib/autocommit-client';
@@ -55,7 +56,7 @@ describePg('confirmPostageDos on Postgres', () => {
       CREATE SCHEMA scm;
       CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean NOT NULL DEFAULT false);
       CREATE TABLE scm.mfg_sales_order_items (id uuid PRIMARY KEY, company_id bigint, doc_no text, item_code text, item_group text, qty integer NOT NULL, cancelled boolean DEFAULT false, warehouse_id uuid, allocated_batch_no text);
-      CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY, do_number text, company_id bigint, status text NOT NULL, on_hold boolean NOT NULL DEFAULT false, delivery_type text, so_doc_no text, warehouse_id uuid, courier_tracking_no text,
+      CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY, do_number text, company_id bigint, status text NOT NULL, on_hold boolean NOT NULL DEFAULT false, delivery_type text, so_doc_no text, warehouse_id uuid, courier_tracking_no text, courier_order_ref text,
         is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, updated_at timestamptz);
       CREATE TABLE scm.delivery_order_items (id uuid PRIMARY KEY, delivery_order_id uuid, company_id bigint, so_item_id uuid, item_code text, item_group text, description text, qty integer, variants jsonb, rack_id uuid, committed_po_batch_no text);
       CREATE TABLE scm.delivery_returns (id uuid PRIMARY KEY, status text);
@@ -134,5 +135,29 @@ describePg('confirmPostageDos on Postgres', () => {
     expect(both.filter((a) => a.confirmed)).toHaveLength(1);
     expect(both.find((a) => !a.confirmed)!.refusal).toMatchObject({ error: 'short_stock', message: expect.stringContaining('its warehouse has 1.') });
     expect([(await statuses()).sort(), await units(), await outs()]).toEqual([['DRAFT', 'LOADED'], 1, 1]);
+  });
+
+  test('goods set aside while the courier is asked: another SO is refused, the parcel itself still ships', async () => {
+    await stock(3);
+    await addDo(10, 1, 2);
+    await addDo(11, 2, 2);
+    await sql`UPDATE scm.delivery_orders SET delivery_type = 'LORRY' WHERE id = ${id(11)}`;
+    const lorry = () => savedDoLockRefusal(deps().sb, 1, id(11));
+    expect(await lorry()).toBeNull();
+    await sql`UPDATE scm.delivery_orders SET courier_order_ref = 'R-10' WHERE id = ${id(10)}`;
+    expect(await lorry()).toMatchObject({ status: 409, body: { error: 'held_for_postage', message: expect.stringContaining('DO-10') } });
+    expect((await confirmPostageDos(deps(), [id(10)]))![0]!.confirmed).toBe(true);
+    expect(await lorry()).toBeNull();
+  });
+
+  test('a database without the TMS columns holds nothing', async () => {
+    await stock(2);
+    await addDo(11, 2, 2);
+    await sql.unsafe('ALTER TABLE scm.delivery_orders DROP COLUMN courier_order_ref').simple();
+    try {
+      expect(await savedDoLockRefusal(deps().sb, 1, id(11))).toBeNull();
+    } finally {
+      await sql.unsafe('ALTER TABLE scm.delivery_orders ADD COLUMN courier_order_ref text').simple();
+    }
   });
 });

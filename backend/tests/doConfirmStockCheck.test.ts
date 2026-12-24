@@ -101,6 +101,16 @@ describe('DO Confirm (DRAFT -> LOADED) re-checks stock', () => {
     expect(tables.delivery_orders![0]!.status).toBe('LOADED');
   });
 
+  test('goods set aside for a postage DO cannot be shipped anyway (owner 2026-12-24)', async () => {
+    const { app, tables } = harness({ onHand: 2 });
+    tables.delivery_orders!.push({ id: 'do-2', do_number: 'HC-DO-2', company_id: CO, status: 'DRAFT', delivery_type: 'POSTAGE', courier_order_ref: 'R-1', warehouse_id: 'w1' });
+    tables.delivery_order_items!.push({ id: 'l2', delivery_order_id: 'do-2', so_item_id: null, item_code: 'SOFA-1', item_group: null, description: 'Sofa', qty: 1, company_id: CO });
+    const res = await confirm(app, { confirmShortStock: true, confirmNotReady: true });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'held_for_postage' });
+    expect(tables.delivery_orders![0]!.status).toBe('DRAFT');
+  });
+
   test('enough stock confirms without asking', async () => {
     const { app, tables } = harness({ onHand: 5 });
     const res = await confirm(app);

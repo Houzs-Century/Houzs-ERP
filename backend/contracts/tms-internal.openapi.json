@@ -988,7 +988,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "Why this DO may not be sent to a courier now, or null when it may. The same checks as endpoint 9, without changing anything, but not the check for a courier tracking number: the TMS asks before the courier gives one."
+                  "description": "Why this DO may not be sent to a courier now, or null when it may. The same checks as endpoint 9, without changing anything, but not the check for a courier tracking number: the TMS asks before the courier gives one. It is also refused (held_for_postage) when the goods are set aside for another postage DO that waits for the courier's answer."
                 }
               },
               "required": [

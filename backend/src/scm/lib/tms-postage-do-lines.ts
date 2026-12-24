@@ -2,6 +2,7 @@ import type { getSupabaseService } from '../../db/supabase';
 import { DELIVERY_TYPES } from './delivery-type';
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn } from './paginate-all';
+import { postageLockRefusals } from './postage-goods-lock';
 import { soNumbersOfDos } from './tms-do-so-membership';
 import { cancelledRefusal, postageRefusals, type PostageRefusal } from './tms-postage-check';
 
@@ -59,7 +60,8 @@ export type ReadResult = { ok: true; deliveryOrders: PostageDoWithLines[] } | { 
  * and every SO each one belongs to (`soNumbersOfDos`, the rule endpoint 2 shares). An id that is
  * not a postage DO of this company is left out. A postage DO with no SO or no warehouse cannot be
  * answered in the contract's shape, so the read fails rather than guess. `cannotShip` is the
- * check endpoint 9 makes (`postageRefusals`), for a DRAFT; a cancelled DO cannot ship either.
+ * check endpoint 9 makes (`postageRefusals`), for a DRAFT, and it also names goods set aside for
+ * another postage DO that waits for the courier; a cancelled DO cannot ship either.
  */
 export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseService>, companyId: number, ids: string[]): Promise<ReadResult> {
   const { data: doData, error: doErr } = await scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, on_hold, warehouse_id'), companyId)
@@ -93,6 +95,13 @@ export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseServic
     console.error('[tms-postage-do-lines] could not check the goods:', e);
     return { ok: false, message: 'Could not check whether the goods can be sent' };
   }
+  const free = dos.filter((d) => d.status === 'DRAFT' && !refusals.has(d.id));
+  const held = await postageLockRefusals(sb, companyId, free.map((d) => ({
+    doId: d.id, warehouseId: d.warehouse_id,
+    lines: lines.data.filter((l) => l.delivery_order_id === d.id).map((l) => ({ lineRef: l.id, soItemId: l.so_item_id, itemCode: l.item_code, itemGroup: l.item_group, qty: l.qty })),
+  })));
+  if (held.some((h) => h?.status === 503)) return { ok: false, message: 'Could not check whether the goods can be sent' };
+  free.forEach((d, i) => { if (held[i]) refusals.set(d.id, held[i].body); });
   for (const d of dos) if (d.status === 'CANCELLED') refusals.set(d.id, cancelledRefusal(d.do_number));
 
   const linesByDo = new Map<string, PostageDoLine[]>();

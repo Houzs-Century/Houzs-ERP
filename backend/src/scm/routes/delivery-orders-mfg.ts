@@ -118,6 +118,7 @@ import { doWarehouseLabels } from '../lib/do-warehouse-labels';
 import { loadDoLineSoFacts } from '../lib/do-line-so-facts';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
 import { doConfirmPreflight } from '../lib/do-confirm-preflight';
+import { postageLockRefusal, savedDoLockRefusal } from '../lib/postage-goods-lock';
 import { currentDocNoByKey, type CurrentEvent } from '../lib/current-doc';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleSi, type DoLifecycleDr } from '../lib/do-lifecycle';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
@@ -2036,6 +2037,11 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     }
   }
 
+  if (body.asDraft !== true) {
+    const held = await postageLockRefusal(sb, activeCompanyId(c), { doId: null, warehouseId: headerWarehouseId, lines: stockLines.map((l) => ({ ...l, itemGroup: l.itemGroup ?? null })) });
+    if (held) { markIdempotencyNoWrite(c); return c.json(held.body, held.status); }
+  }
+
   if (notReadyProm) {
     const notReady = (await notReadyProm)();
     if (notReady.length > 0) { markIdempotencyNoWrite(c); return c.json(itemsNotReadyResponse(notReady), 409); }
@@ -2433,6 +2439,11 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
       markIdempotencyNoWrite(c);
       return c.json(sofaIncompleteSetResponse(partial), 409);
     }
+  }
+
+  if (body.asDraft !== true) {
+    const held = await postageLockRefusal(sb, doCompanyId, { doId: null, warehouseId: headerWarehouseId, lines: stockLines.map((l) => ({ ...l, itemGroup: l.itemGroup ?? null })) });
+    if (held) { markIdempotencyNoWrite(c); return c.json(held.body, held.status); }
   }
 
   if (notReadyProm) {
@@ -3009,6 +3020,14 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
   }
   const addCommitments = addPlan.bindings;
 
+  if (addShipsNow) {
+    const held = await postageLockRefusal(sb, activeCompanyId(c), {
+      doId: id, warehouseId: h.warehouse_id ?? null,
+      lines: [{ lineRef: 'add', soItemId: (it.soItemId as string | null) ?? null, itemCode: String(it.itemCode ?? ''), itemGroup: (it.itemGroup as string | null) ?? null, qty: Number(it.qty ?? 0) }],
+    });
+    if (held) return c.json(held.body, held.status);
+  }
+
   if (addShipsNow && addShortages.length > 0 && !(it as { confirmShortStock?: boolean }).confirmShortStock) {
     return c.json(shortStockResponse(addShortages, bindingList(addCommitments)), 409);
   }
@@ -3248,6 +3267,11 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
     const { data: doHeader } = await sb.from('delivery_orders').select('status, warehouse_id').eq('id', id).maybeSingle();
     const dh = (doHeader ?? { status: null, warehouse_id: null }) as { status: string | null; warehouse_id: string | null };
     if (SHIPPED_STATES.includes((dh.status ?? '').toUpperCase())) {
+      const held = await postageLockRefusal(sb, co.companyId, {
+        doId: id, warehouseId: dh.warehouse_id ?? null,
+        lines: [{ lineRef: 'delta', soItemId: (prev.so_item_id as string | null) ?? null, itemCode: (it.itemCode as string | undefined) ?? (prev.item_code as string), itemGroup: (it.itemGroup ?? prev.item_group) as string | null, qty: qty - Number(prev.qty) }],
+      });
+      if (held) return c.json(held.body, held.status);
       const targetWh = (await resolveDoLineWarehouses(
         sb,
         [{ id: 'delta', so_item_id: (prev.so_item_id as string | null) ?? null, qty: Math.max(0, qty - Number(prev.qty)) }],
@@ -3649,6 +3673,8 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
   }
 
   if (SHIPPED_STATES.includes(toStatus) && DO_PRESHIP_STATUSES.has((prevStatus ?? '').toUpperCase())) {
+    const held = await savedDoLockRefusal(sb, scopeCompanyId, id);
+    if (held) return c.json(held.body, held.status);
     const refused = await doConfirmPreflight(sb, id, scopeCompanyId, { confirmShortStock: body.confirmShortStock === true, confirmNotReady: body.confirmNotReady === true }, checkDoStockAvailability);
     if (refused) return c.json(refused.body, refused.status);
   }
