@@ -5,10 +5,10 @@
  * them on a delivery. Pure maths is in hr-shift.ts. */
 import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
 import { getDb } from "../../db/client";
-import { hr_employees, hr_shift_groups, hr_trip_rows } from "../../db/schema";
+import { hr_employees, hr_public_holidays, hr_shift_groups, hr_trip_rows } from "../../db/schema";
 import type { AttendanceRules } from "../../scm/shared/hr-attendance";
 import { rulesResolver } from "./hr-attendance-store";
-import { deliveryKey, shiftRulesFor, type ShiftGroupShift } from "./hr-shift";
+import { deliveryKey, rulesOnDate, shiftRulesFor, type ShiftGroupShift } from "./hr-shift";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -39,7 +39,7 @@ export type ShiftResolver = {
  *  employee->group map and the window's delivery days, so each lookup is O(1).
  *  An employee with no group keeps the global pay-rules shift. */
 export async function shiftRulesResolver(db: Db, companyId: number, fromYmd: string, toYmd: string): Promise<ShiftResolver> {
-  const [baseFor, groups, emps, deliveries] = await Promise.all([
+  const [baseFor, groups, emps, deliveries, holidays] = await Promise.all([
     rulesResolver(db, companyId),
     db.select().from(hr_shift_groups).where(eq(hr_shift_groups.company_id, companyId)),
     db.select({ id: hr_employees.id, shift_group_id: hr_employees.shift_group_id }).from(hr_employees).where(eq(hr_employees.company_id, companyId)),
@@ -47,7 +47,12 @@ export async function shiftRulesResolver(db: Db, companyId: number, fromYmd: str
       .select({ trip_date: hr_trip_rows.trip_date, d1: hr_trip_rows.driver_1_employee_id, d2: hr_trip_rows.driver_2_employee_id, h1: hr_trip_rows.helper_1_employee_id, h2: hr_trip_rows.helper_2_employee_id })
       .from(hr_trip_rows)
       .where(and(eq(hr_trip_rows.company_id, companyId), isNull(hr_trip_rows.removed_at), gte(hr_trip_rows.trip_date, fromYmd), lte(hr_trip_rows.trip_date, toYmd))),
+    db
+      .select({ date: hr_public_holidays.holiday_date })
+      .from(hr_public_holidays)
+      .where(and(eq(hr_public_holidays.company_id, companyId), gte(hr_public_holidays.holiday_date, fromYmd), lte(hr_public_holidays.holiday_date, toYmd))),
   ]);
+  const holidaySet = new Set(holidays.map((h) => h.date));
   const groupById = new Map<number, ShiftGroupShift>(groups.map((g) => [g.id, { startMin: g.start_min, endMin: g.end_min, deliveryStartMin: g.delivery_start_min, deliveryEndMin: g.delivery_end_min }]));
   const groupOfEmp = new Map<number, number | null>(emps.map((e) => [e.id, e.shift_group_id]));
   const deliverySet = new Set<string>();
@@ -56,7 +61,7 @@ export async function shiftRulesResolver(db: Db, companyId: number, fromYmd: str
   }
   return {
     rulesFor: (workDate, employeeId) => {
-      const base = baseFor(workDate);
+      const base = rulesOnDate(baseFor(workDate), workDate, holidaySet);
       const gid = groupOfEmp.get(employeeId) ?? null;
       const group = gid != null ? (groupById.get(gid) ?? null) : null;
       return shiftRulesFor(base, group, deliverySet.has(deliveryKey(employeeId, workDate)));
