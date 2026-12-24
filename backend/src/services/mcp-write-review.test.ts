@@ -712,6 +712,8 @@ describe("approvals through MCP (audit 2026-12-15): pending_approvals, approve, 
     const got = JSON.parse((await runRouteTool({ ...broken, read: async (p, c) => (p === "/api/hr/penalties" ? { ok: false, status: 500, message: "zz", note: "zz" } : read(p, c)) }, "pending_approvals", {}, null)).text) as { complete: boolean; incomplete: string[]; notOpenToThisPerson: string[] };
     expect(got.complete).toBe(false);
     expect(got.incomplete).toEqual(["hr penalty (the list could not be loaded)", "payment voucher check (3 more are waiting than the list shows)"]);
+    const short = await pendingApprovals(holding(["scm.payment_voucher.approve"], vouchers({ PREPARED: 1, CHECKED: 3 })), null);
+    expect(short.incomplete).toContain("payment voucher approve (2 more are waiting than the list shows)");
     expect(got.notOpenToThisPerson).toContain("announcement");
   });
 
