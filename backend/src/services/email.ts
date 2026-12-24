@@ -149,7 +149,7 @@ function stripHtml(html: string): string {
 
 async function deliverViaResend(
   env: Env,
-  m: { to: string; cc?: string | null; bcc?: string | null; subject: string; html: string; text?: string | null; replyTo?: string | null; from?: string | null; attachments?: Array<{ filename: string; content: string }> | null; headers?: Record<string, string> | null; companyCode?: string | null },
+  m: { outboxId: string; to: string; cc?: string | null; bcc?: string | null; subject: string; html: string; text?: string | null; replyTo?: string | null; from?: string | null; attachments?: Array<{ filename: string; content: string }> | null; headers?: Record<string, string> | null; companyCode?: string | null },
 ): Promise<SendResult> {
   let from: string | undefined;
   const explicitFrom = (m.from ?? "").trim();
@@ -181,6 +181,7 @@ async function deliverViaResend(
       headers: {
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
         "Content-Type": "application/json",
+        "Idempotency-Key": m.outboxId,
       },
       body: JSON.stringify({
         from,
@@ -197,6 +198,8 @@ async function deliverViaResend(
     });
     if (!resp.ok) {
       const body = await resp.text().catch(() => "");
+      // docs/modules/mail-center.md: Resend stores a key only for a mail it accepted.
+      if (resp.status === 409 && body.includes("invalid_idempotent_request")) return { status: "sent" };
       return { status: "error", reason: `resend ${resp.status}: ${body.slice(0, 300)}` };
     }
     const data = (await resp.json().catch(() => ({}))) as { id?: string };
@@ -273,6 +276,7 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
   }
 
   const result = await deliverViaResend(env, {
+    outboxId: id,
     to,
     cc: ccList.join(", ") || null,
     bcc: bccList.join(", ") || null,
@@ -449,6 +453,7 @@ export async function drainEmailOutbox(
       continue;
     }
     const result = await deliverViaResend(env, {
+      outboxId: r.id,
       to: r.to_address,
       cc: r.cc_address,
       bcc: r.bcc_address,

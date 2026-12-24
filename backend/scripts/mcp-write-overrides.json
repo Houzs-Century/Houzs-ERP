@@ -7039,6 +7039,10 @@
   "PATCH /api/scm/lorry-capacity/lorries/:id/in-house": {
    "before": "/api/record-reads/lorries/:id"
   },
+  "POST /api/scm/lorry-routes/legs": {
+    "tier": "never",
+    "reason": "sends the given points outside the company to a routing service, and writes nothing"
+  },
   "POST /api/scm/lorry-routes/path": {
    "tier": "never",
    "reason": "sends the given points outside the company to a routing service, and writes nothing"

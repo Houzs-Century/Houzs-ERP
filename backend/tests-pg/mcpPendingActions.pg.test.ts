@@ -5,7 +5,7 @@ import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 import { d1Compat } from '../src/db/d1-compat';
-import { actionsEnabled, claimPendingAction, confirmedLastDay, createPendingAction, finishPendingAction, listAwaitingApproval, markAwaitingApproval, setActionsEnabled, takeAwaitingApproval } from '../src/services/mcp-store';
+import { actionsEnabled, claimPendingAction, createPendingAction, finishPendingAction, listAwaitingApproval, markAwaitingApproval, setActionsEnabled, takeAwaitingApproval } from '../src/services/mcp-store';
 import { rateLimitRefusal, TOO_MANY_PER_MINUTE, RATE_PER_MINUTE } from '../src/services/mcp-ratelimit';
 import type { Env } from '../src/types';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
@@ -82,16 +82,17 @@ describePg('AI Connector pending actions on Postgres', () => {
     expect(got).toEqual({ id, kind: 'email', payload: { company: null, body: { subject: 'Hi' } }, summary: 'email to x' });
     expect(await claimPendingAction(d, id, 'tok_a', 7, 'confirmed', false)).toBeNull();
     await finishPendingAction(d, id, 'done', 'HTTP 201');
-    expect(await confirmedLastDay(d, 7)).toBe(1);
+    const [done] = await admin.unsafe(`SELECT outcome, outcome_note FROM mcp_pending_actions WHERE id = '${id}'`);
+    expect(done).toMatchObject({ outcome: 'done', outcome_note: 'HTTP 201' });
   });
 
-  test('an expired action cannot be claimed, and a cancel does not count toward the daily cap', async () => {
+  test('an expired action cannot be claimed, and a cancelled one cannot be confirmed after', async () => {
     const d = db();
     const old = await createPendingAction(d, { tokenId: 'tok_a', userId: 9, kind: 'meeting', payload: {}, summary: 'm', ttlMs: -1000 });
     expect(await claimPendingAction(d, old, 'tok_a', 9, 'confirmed', false)).toBeNull();
     const id = await createPendingAction(d, { tokenId: 'tok_a', userId: 9, kind: 'meeting', payload: {}, summary: 'm', ttlMs: 600_000 });
     expect(await claimPendingAction(d, id, 'tok_a', 9, 'cancelled', true)).not.toBeNull();
-    expect(await confirmedLastDay(d, 9)).toBe(0);
+    expect(await claimPendingAction(d, id, 'tok_a', 9, 'confirmed', false)).toBeNull();
   });
 
   test('two confirms racing on two connections: exactly one wins', async () => {

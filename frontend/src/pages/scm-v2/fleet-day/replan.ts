@@ -1,7 +1,7 @@
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import type { StopEta } from '../../../vendor/scm/lib/live-eta';
 import { mytClock } from '../../../vendor/scm/lib/delivery-stop-status';
-import { DEFAULT_DEPART_MIN, planFrom, type PlanStop, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
+import { DEFAULT_DEPART_MIN, planFrom, straightLineKm, type PlanStop, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
 import type { VehiclePosition } from '../../../vendor/scm/lib/vehicle-positions';
 import { platekey, type FleetDocRow, type LorryRun } from './board-data';
 
@@ -42,10 +42,10 @@ const planStop = (d: FleetDocRow, p: MapLatLng): PlanStop =>
 /** Where the moved stop does least harm in a run's remaining stops: the moved stop on time first, then fewest stops
  *  made late, then fewest km. index = place among `stops`. PURE. */
 export function bestInsertion(start: MapLatLng, home: MapLatLng, stops: readonly PlanStop[], moved: PlanStop, startMin: number): { index: number; plan: RunPlan; base: RunPlan } {
-  const base = planFrom(start, home, stops, startMin);
+  const base = planFrom(start, home, stops, startMin, straightLineKm);
   let best: { index: number; plan: RunPlan; key: [number, number, number] } | null = null;
   for (let i = 0; i <= stops.length; i++) {
-    const plan = planFrom(start, home, [...stops.slice(0, i), moved, ...stops.slice(i)], startMin);
+    const plan = planFrom(start, home, [...stops.slice(0, i), moved, ...stops.slice(i)], startMin, straightLineKm);
     const newlyLate = [...plan.lateRefs].filter((r) => r !== moved.ref && !base.lateRefs.has(r)).length;
     const key: [number, number, number] = [plan.lateRefs.has(moved.ref) ? 1 : 0, newlyLate, plan.km];
     if (!best || key[0] < best.key[0] || (key[0] === best.key[0] && (key[1] < best.key[1] || (key[1] === best.key[1] && key[2] < best.key[2])))) best = { index: i, plan, key };
@@ -96,7 +96,7 @@ export function moveOptions(source: LorryRun, doc: FleetDocRow, runs: readonly L
 }
 
 /** What the source run looks like without the moved stop, for the MOVED record: open order before and after, km and
- *  late stops of both (same straight-line model as Shorter route). PURE. */
+ *  late stops of both (straight-line estimate). PURE. */
 export function sourceRecord(source: LorryRun, doc: FleetDocRow, ctx: Pick<Ctx, 'pointByRef' | 'homeOf' | 'vehicles' | 'now'>) {
   const trip = source.trip;
   const open = source.docs.filter((d) => d.status !== 'done' && d.rowType === 'so');
@@ -108,8 +108,8 @@ export function sourceRecord(source: LorryRun, doc: FleetDocRow, ctx: Pick<Ctx, 
   const fix = ctx.vehicles.find((v) => v.tripId === trip.id && ctx.now.getTime() - Date.parse(v.recordedAt) < FRESH_FIX_MS);
   const depart = trip.planned_depart_at ? mytClock(new Date(trip.planned_depart_at)).nowMinutes : DEFAULT_DEPART_MIN;
   const startMin = Math.max(mytClock(ctx.now).nowMinutes, depart);
-  const a = planFrom(fix ?? home, home, stops, startMin);
-  const b = planFrom(fix ?? home, home, stops.filter((s) => s.ref !== doc.soDocNo), startMin);
+  const a = planFrom(fix ?? home, home, stops, startMin, straightLineKm);
+  const b = planFrom(fix ?? home, home, stops.filter((s) => s.ref !== doc.soDocNo), startMin, straightLineKm);
   const r1 = (x: number) => Math.round(x * 10) / 10;
   return { beforeOrder: before, afterOrder: after, kmBefore: r1(a.km), kmAfter: r1(b.km), lateBefore: Math.min(60, a.late), lateAfter: Math.min(60, b.late) };
 }

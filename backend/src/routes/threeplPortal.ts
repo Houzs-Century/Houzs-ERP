@@ -13,6 +13,7 @@ import {
 import { RESET_LINK_HOURS } from "../services/threepl/credentials";
 import { listDeliveries } from "../services/threepl/deliveries";
 import { setDeliveryDate } from "../services/threepl/set-date";
+import { deliveryOrderForThreepl } from "../services/threepl/do-pdf";
 import { sendThreeplLink } from "../services/threepl/mail";
 
 type Vars = { tdb: Db; threepl: ThreeplUser; token: string };
@@ -116,6 +117,14 @@ app.post("/deliveries/date", signedIn, async (c) => {
   const out = await setDeliveryDate(c.env, c.get("tdb"), { ...c.get("threepl"), ip: ipOf(c) }, { key: b.key, date: b.date });
   if (!out.ok) return c.json({ error: out.error }, out.status);
   return c.json(out);
+});
+
+app.get("/deliveries/:key/pdf", signedIn, async (c) => {
+  const work = deliveryOrderForThreepl(c.env, c.get("tdb"), c.get("threepl"), c.req.param("key") ?? "");
+  try { c.executionCtx.waitUntil(work); } catch { await work; }
+  const out = await work;
+  if (!out.ok) return c.json({ error: out.error }, out.status);
+  return c.body(out.bytes, 200, { "Content-Type": "application/pdf" });
 });
 
 export default app;
