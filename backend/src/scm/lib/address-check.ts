@@ -10,9 +10,7 @@ export type AddressCheckRefusal = {
   address: string;
   postcode: string;
   city: string;
-  /** Postcodes the address names instead of the Postcode field. */
   postcodes: string[];
-  /** The old city the address still names, as text of the address. */
   oldCity: string | null;
 };
 
@@ -21,9 +19,6 @@ const spaced = (v: unknown): string => ` ${text(v).toLowerCase().split(/[^\p{L}\
 const linesOf = (so: Row): string[] => [so.address1, so.address2, so.address3, so.address4].map(text);
 const townOf = (so: Row) => ({ postcode: text(so.postcode), city: text(so.city), state: text(so.customer_state) });
 
-/** The city the order had before this edit, when its address still names it: in
- *  words, or as a line 3 / 4 that only repeated the old town ("Bangi" for Bandar
- *  Baru Bangi). Null when the city did not change. */
 function oldCityIn(so: Row, before: Row): string | null {
   const [was, now] = [spaced(before.city), spaced(so.city)];
   if (was.trim() === '' || was === now) return null;
@@ -37,8 +32,9 @@ function oldCityIn(so: Row, before: Row): string | null {
 
 /** Why staff must look at this address before it reaches a Delivery Order, or
  *  null (owner 2026-12-24): it names another postcode, or, for an order edited
- *  after its DO, the city it had in `before`. `before` is null for Convert to DO,
- *  which checks the postcode only. */
+ *  after its DO, the city it had in `before`: in words, or as a line 3 / 4 that
+ *  only repeated the old town ("Bangi" for Bandar Baru Bangi). `before` is null
+ *  for Convert to DO, which checks the postcode only. */
 export function addressCheck(so: Row, before: Row | null, docNo: string | null): AddressCheckRefusal | null {
   const postcodes = otherPostcodes(linesOf(so), text(so.postcode));
   const oldCity = before ? oldCityIn(so, before) : null;
