@@ -221,7 +221,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Create a purchase invoice from a Goods Receipt",
     module: "Procurement > Purchase Invoices",
-    keywords: ["purchase invoice", "PI", "supplier invoice", "bill GRN", "invoice from GRN", "AP", "采购发票", "供应商发票", "发票", "入账", "invois pembekal", "invois belian"],
+    keywords: ["supplier price", "supplier price wrong", "purchase invoice", "PI", "supplier invoice", "bill GRN", "invoice from GRN", "AP", "采购发票", "供应商发票", "发票", "入账", "invois pembekal", "invois belian"],
     purpose:
       "A purchase invoice (PI) records the supplier's bill for goods received, and posting it books what the company owes the supplier (accounts payable). Use it when the supplier's invoice arrives for goods already received on a posted GRN.",
     prerequisites: [

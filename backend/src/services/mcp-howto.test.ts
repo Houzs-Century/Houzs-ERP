@@ -38,6 +38,22 @@ describe("how_to ranking", () => {
     for (const q of ["how to key in daily bank receipts", "怎么填今天银行收到的钱", "macam mana key in wang masuk bank"]) expect(topId(q), q).toBe("daily-bank-receipts");
   });
 
+  it.each([
+    ["cancel do", "so-cancel", false], ["do cancel macam mana", "so-cancel", false], ["how to edit do", "so-edit", false],
+    ["buat do macam mana", "do-create", true], ["macam mana buat do", "do-create", true], ["how do I cancel a sales order", "so-cancel", true],
+    ["change the price of a sales order", "so-edit", true], ["how do I change the price on a sales order before delivery", "so-edit", true], ["怎么改订单价格", "so-edit", true],
+    ["发票已经开了 价钱要改", "so-price-after-do", true], ["supplier price wrong", "so-price-after-do", false],
+    ["customer paid cash today how to record", "receipt-record", true], ["bank transfer payment received from customer", "receipt-record", true],
+  ])("%s: %s first = %s (review 2026-12-25)", (q, id, first) => {
+    if (first) expect(topId(q)).toBe(id);
+    else expect(topId(q)).not.toBe(id);
+  });
+  it("the price guide says to press Edit before looking for the price button", () => {
+    const steps = HOWTO_GUIDES.find((g) => g.id === "so-price-after-do")?.steps.map((x) => x.highlight) ?? [];
+    expect(steps.indexOf("Edit")).toBeGreaterThan(0);
+    expect(steps.indexOf("Edit")).toBeLessThan(steps.indexOf("Change price after DO"));
+  });
+
   it("returns 1-3 full guides with links that highlight the button", () => {
     const o = run(owner, "how_to", { question: "how to open service case" });
     const guides = o.body.guides as { id: string; link: string; canDo: boolean; steps: { link?: string }[] }[];

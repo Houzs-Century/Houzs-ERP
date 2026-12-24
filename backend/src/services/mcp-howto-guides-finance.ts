@@ -7,7 +7,7 @@ export const FINANCE_GUIDES: HowtoGuide[] = [
     title: "Key in the money received in the bank today (Daily Bank cash book)",
     module: "Finance > Bank & cards",
     keywords: [
-      "daily bank", "daily bank receipts", "bank receipts", "money received today", "cash book", "bank in today", "key in income", "online cash cheque received",
+      "daily bank", "daily bank receipts", "cash book", "bank total today", "total received in the bank",
       "今天银行收到的钱", "银行收款", "每日银行", "银行进账", "现金簿", "填收款",
       "wang masuk bank", "terimaan bank", "resit bank harian", "buku tunai",
     ],
@@ -23,7 +23,7 @@ export const FINANCE_GUIDES: HowtoGuide[] = [
       { text: `Open Finance > Bank & cards > Daily Bank (cash book) and pick the day.`, page: "/scm/daily-bank-cashbook", highlight: null },
       { text: `Open "Receipts & starts".`, page: "/scm/daily-bank-cashbook", highlight: "Receipts & starts" },
       { text: `In the table, find the bank's row and the column for the way the money came. Type that day's total in RM.`, page: "/scm/daily-bank-cashbook", highlight: null },
-      { text: `Click "Save" below the table. Only the cells you changed are saved.`, page: "/scm/daily-bank-cashbook", highlight: "Save" },
+      { text: `Click the save button below the table. It says how many changes there are. Only the cells you changed are saved.`, page: "/scm/daily-bank-cashbook", highlight: null },
       { text: `Open "Board" and check the account's balance against the bank.`, page: "/scm/daily-bank-cashbook", highlight: "Board" },
     ],
     checkBefore: ["The day at the top is the day the money arrived.", "Each amount is the whole day's total for that way, not one customer's payment."],
