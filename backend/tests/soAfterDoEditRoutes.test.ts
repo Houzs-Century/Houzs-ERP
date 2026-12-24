@@ -20,8 +20,9 @@ class FakeQuery {
   private op: 'select' | 'update' | 'delete' | 'insert' | 'upsert' = 'select';
   private patch: Row = {};
   private inserted: Row[] = [];
+  private cols = '*';
   constructor(private rows: Row[]) {}
-  select() { return this; }
+  select(cols = '*') { this.cols = cols; return this; }
   order() { return this; }
   limit() { return this; }
   range() { return this; }
@@ -61,7 +62,12 @@ class FakeQuery {
   private result(data: unknown) {
     return { data, error: null, count: Array.isArray(data) ? data.length : null };
   }
-  maybeSingle() { const h = this.run(); return Promise.resolve(this.result(h[0] ?? null)); }
+  /** Only the columns the select named, as the server answers; an embed or '*' is taken whole. */
+  private project(row: Row | undefined): Row | null {
+    if (!row || /[*(:]/.test(this.cols)) return row ?? null;
+    return Object.fromEntries(this.cols.split(',').map((k) => k.trim()).filter((k) => k in row).map((k) => [k, row[k]]));
+  }
+  maybeSingle() { const h = this.run(); return Promise.resolve(this.result(this.project(h[0]))); }
   single() { const h = this.run(); return Promise.resolve(this.result(h[0] ?? null)); }
   then(res: (v: any) => any, rej?: (e: any) => any) {
     return Promise.resolve(this.result(this.run())).then(res, rej);
@@ -222,6 +228,111 @@ describe('editing a charge line the DO already carries', () => {
 });
 
 describe('changing the customer details after the DO', () => {
+  test('a new address line 2 reaches the DO with line 3, without the line that only repeats the State', async () => {
+    Object.assign(tables.mfg_sales_orders[0], { address3: 'JLN 2/149', address4: 'Selangor', city: 'Puchong', postcode: '47100', customer_state: 'Selangor' });
+    expect((await call('PATCH', '', { address2: 'Taman Setia', version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.delivery_orders[0].address2).toBe('Taman Setia, JLN 2/149');
+  });
+
+  const seed = (so: Row, doLine2: string) => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A', address2: 'Taman B', address3: null, address4: null, customer_state: 'Selangor', ...so });
+    tables.delivery_orders[0].address2 = doLine2;
+  };
+  const save = async (patch: Row) => {
+    const res = await call('PATCH', '', { ...patch, version: 4, afterDo: true });
+    return { status: res.status, body: await res.json() as Row };
+  };
+  const SHAH_ALAM = { postcode: '40170', city: 'Shah Alam' };
+
+  test('an old postcode in the address asks first and writes nothing; confirmed, the DO takes the whole address', async () => {
+    seed({ address3: 'Sungai Long', address4: '43000 Kajang', postcode: '43000', city: 'Kajang' }, 'Taman B, Sungai Long');
+    const asked = await save(SHAH_ALAM);
+    expect(asked.status).toBe(409);
+    expect(asked.body).toMatchObject({ error: 'address_needs_check', postcodes: ['43000'], oldCity: 'Kajang' });
+    expect(tables.mfg_sales_orders[0]).toMatchObject({ postcode: '43000', version: 4 });
+    expect((await save({ ...SHAH_ALAM, confirmAddress: true })).status).toBe(200);
+    expect(tables.delivery_orders[0]).toMatchObject({ address2: 'Taman B, Sungai Long, 43000 Kajang', ...SHAH_ALAM });
+  });
+
+  test('a confirmed address replaces the lines typed on the DO', async () => {
+    seed({ address1: '8 Jalan Kem', address2: 'Taman A, Semenyih', postcode: '43500', city: 'Semenyih' }, 'Block C, call guard house');
+    tables.delivery_orders[0].address1 = 'Typed on the DO';
+    const to = { postcode: '43000', city: 'Kajang' };
+    expect((await save(to)).status).toBe(409);
+    expect((await save({ ...to, confirmAddress: true })).status).toBe(200);
+    expect(tables.delivery_orders[0]).toMatchObject({ address1: '8 Jalan Kem', address2: 'Taman A, Semenyih', ...to });
+  });
+
+  test('a save with line changes asks at the reservation, before any line is written', async () => {
+    seed({ address3: '43000 Kajang', postcode: '43000', city: 'Kajang' }, 'Taman B');
+    const reserve = { reserveLineWrites: true, lineWriteLeaseToken: 'lease-token-0123456789', version: 4 };
+    const post = async (extra: Row) => { const r = await call('PATCH', '', { ...reserve, ...extra }); return { status: r.status, body: await r.json() as Row }; };
+    const asked = await post({ addressDraft: SHAH_ALAM });
+    expect(asked).toMatchObject({ status: 409, body: { error: 'address_needs_check', postcodes: ['43000'] } });
+    expect(tables.mfg_sales_orders[0]).toMatchObject({ postcode: '43000', version: 4 });
+    const ok = await post({ addressDraft: SHAH_ALAM, confirmAddress: true });
+    expect(ok).toMatchObject({ status: 200, body: { reserved: true, addressConfirmed: true } });
+    expect(tables.mfg_sales_orders[0].postcode).toBe('43000');
+  });
+
+  test('a reservation whose address did not change is not asked', async () => {
+    seed({ address3: '43500 Semenyih', postcode: '43000', city: 'Kajang' }, 'Taman B');
+    const r = await call('PATCH', '', { reserveLineWrites: true, lineWriteLeaseToken: 'lease-token-0123456789', version: 4, addressDraft: { postcode: '43000' } });
+    expect(r.status).toBe(200);
+  });
+
+  test('an old city in the address asks, also when line 2 was nearly full', async () => {
+    seed({ address2: 'Pusat Dagangan Damansara Utama, Blok C', address3: 'Petaling Jaya', address4: 'Selangor', postcode: '47400', city: 'Petaling Jaya' }, 'Pusat Dagangan Damansara Utama, Blok C Petaling Jaya');
+    expect((await save(SHAH_ALAM)).body).toMatchObject({ error: 'address_needs_check', postcodes: [], oldCity: 'Petaling Jaya' });
+    expect((await save({ ...SHAH_ALAM, address2: 'Pusat Dagangan Damansara Utama, Blok C', address3: '', address4: '' })).status).toBe(200);
+    expect(tables.delivery_orders[0].address2).toBe('Pusat Dagangan Damansara Utama, Blok C');
+  });
+
+  test('a retyped street keeps the last word the 40-character save split off, and is not asked about', async () => {
+    seed({ address1: 'No 8', address2: 'Blok C', address3: 'Semenyih', postcode: '43500', city: 'Semenyih' }, 'Blok C');
+    expect((await save({ address1: 'No 8, Jalan Tasik Perdana Utama 12/3 AB', address2: 'Blok C-12, Pangsapuri Seri, Taman Tasik Semenyih', address3: '', address4: '' })).status).toBe(200);
+    expect(tables.delivery_orders[0].address2).toBe('Blok C-12, Pangsapuri Seri, Taman Tasik Semenyih');
+  });
+
+  test('a new phone alone is never asked about the address', async () => {
+    seed({ address3: '51200 Kuala Lumpur', ...SHAH_ALAM }, 'Taman B');
+    expect((await save({ phone: '+60123456789' })).status).toBe(200);
+  });
+
+  const foldLineThree = async (doLine2: string) => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A', address2: 'Taman Setia', address3: 'JLN 2/149', address4: null, customer_state: 'Selangor', postcode: '47100', city: 'Puchong' });
+    tables.delivery_orders[0].address2 = doLine2;
+    expect((await call('PATCH', '', { address2: 'Taman Setia, JLN 2/149', address3: '', address4: '', version: 4, afterDo: true })).status).toBe(200);
+    return tables.delivery_orders[0].address2;
+  };
+
+  test('saving line 2 again gives an older DO the street it lost', async () => {
+    expect(await foldLineThree('Taman Setia')).toBe('Taman Setia, JLN 2/149');
+  });
+
+  test('saving line 2 again leaves a line 2 typed on the DO alone', async () => {
+    expect(await foldLineThree('Taman Setia, call guard house')).toBe('Taman Setia, call guard house');
+  });
+
+  test('correcting a mistyped postcode gives an older DO the street it lost', async () => {
+    seed({ address3: 'JLN 9, 51200 KL', customer_state: 'Kuala Lumpur', postcode: '81200', city: 'Kuala Lumpur' }, 'Taman B');
+    expect((await save({ postcode: '51200' })).status).toBe(200);
+    expect(tables.delivery_orders[0]).toMatchObject({ address2: 'Taman B, JLN 9, 51200 KL', postcode: '51200' });
+  });
+
+  test('a new town leaves a line 2 typed on the DO alone when the SO line does not change', async () => {
+    seed({ postcode: '46000', city: 'Petaling Jaya' }, 'Taman B, call guard house');
+    expect((await save(SHAH_ALAM)).status).toBe(200);
+    expect(tables.delivery_orders[0]).toMatchObject({ address2: 'Taman B, call guard house', ...SHAH_ALAM });
+  });
+
+  test('clearing an SO line that only repeats the town keeps a line 2 typed on the DO', async () => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A', address2: 'Taman B', address3: '51200 Kuala Lumpur', address4: null, customer_state: 'Kuala Lumpur', postcode: '51200', city: 'Kuala Lumpur' });
+    tables.delivery_orders[0].address2 = 'Taman B, call guard house';
+    expect((await call('PATCH', '', { address3: null, version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.delivery_orders[0]).toMatchObject({ address2: 'Taman B, call guard house' });
+  });
+
   test('the new phone is saved on the SO and copied onto the DO', async () => {
     const res = await call('PATCH', '', { phone: '+60123456789', version: 4, afterDo: true });
     const body = await res.json();

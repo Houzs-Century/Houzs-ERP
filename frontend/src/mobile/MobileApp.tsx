@@ -747,7 +747,7 @@ function MobileAppInner() {
     const onConverted = (_docNo: string, docId?: string) => (screen.target === "grn" && docId
       ? setScreen({ t: "module-detail", key: convertKey, row: { id: docId }, title: convertTitle })
       : backToConvertHome());
-    overlay = <MobileConvertWizard target={screen.target} initialSourceId={screen.initialSourceId} onBack={backToConvertHome} onCreated={onConverted} />;
+    overlay = <MobileConvertWizard target={screen.target} initialSourceId={screen.initialSourceId} onBack={backToConvertHome} onCreated={onConverted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   }
   else if (screen.t === "module-detail" && screen.key === "inventory") {
     overlay = <MobileStockCard

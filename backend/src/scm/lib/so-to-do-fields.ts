@@ -1,3 +1,4 @@
+import { soDoAddress2 } from '../shared/so-after-do-edit';
 
 /** The SO header columns a Delivery Order snapshots. Shared select list. */
 export const SO_CONVERT_HEADER =
@@ -55,8 +56,8 @@ export interface SoConversionSource {
  *
  * The derivations mirror what POST /from-sos writes onto the DO row, so what the
  * form previews is what the commit would store:
- *   · address2 falls back to address3 + address4 joined (the DO has two address
- *     lines, the SO has four).
+ *   · address2 is SO lines 2, 3 and 4 joined (`soDoAddress2`; the DO has two
+ *     address lines, the SO has four).
  *   · salesperson prefers the human `agent` label and falls back to the id.
  *   · customerSoRef prefers the customer's own SO number over the generic ref.
  * `currency` is the one field with a default, and it is the SAME default the
@@ -76,7 +77,7 @@ export function soHeaderToDoSource(head: Record<string, unknown>): SoConversionS
     salespersonId: str(head.salesperson_id),
     agent: str(head.agent),
     address1: str(head.address1),
-    address2: str(head.address2) ?? str([head.address3, head.address4].filter(Boolean).join(', ')),
+    address2: soDoAddress2(head),
     city: str(head.city),
     customerState: str(head.customer_state),
     postcode: str(head.postcode),

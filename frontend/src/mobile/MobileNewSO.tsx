@@ -45,7 +45,7 @@ import { soSaveEndFields, soVersionAfter } from "../vendor/scm/lib/so-save-lease
 import { planAmendmentSubmit, amendmentSubmittedNotice, AMENDMENT_MODE_BANNER, AMENDMENT_NOTHING_TO_SUBMIT, AMENDMENT_REASON_REQUIRED } from "../vendor/scm/lib/so-amendment-submit";
 import { useAmendmentSubmitDialog, RequestProcessingDateRemoval } from "../vendor/scm/components/AmendmentSubmitDialog";
 import { isLocked as isSoLocked, procLockActive, migratedReadonly as soMigratedReadonly, soDownstreamHardLocked, soItemFrozen, type SoDetailGateHeader } from "../vendor/scm/lib/so-detail-gates";
-import { soAfterDoMode, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, type AfterDoHeader, type AfterDoSave } from "../vendor/scm/lib/so-after-do-client"; import { MobileSoLockBanner } from "./MobileSoLockBanner";
+import { soAfterDoMode, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoReserveFields, reservedConfirmFields, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, type AfterDoHeader, type AfterDoSave } from "../vendor/scm/lib/so-after-do-client"; import { MobileSoLockBanner } from "./MobileSoLockBanner";
 import { FROZEN_LINE_LABEL, FROZEN_LINE_LABEL_STYLE, FROZEN_LINE_STYLE } from "../vendor/scm/lib/so-frozen-line-style";
 import { MigratedReadonlyBanner } from "../vendor/scm/components/MigratedReadonlyBanner";
 import {
@@ -1693,7 +1693,7 @@ export function MobileNewSO({
           || lines.some((l) => !l.itemId || (snapById.get(l.itemId) ? lineChanged(l, snapById.get(l.itemId)!) : true))
           || hasStagedPhotos
         );
-        let leaseToken: string | null = null;
+        let leaseToken: string | null = null, addressAnswer: { confirmAddress?: true } = {};
         if (hasDirectLineChanges) {
           leaseToken = activeLineLeaseRef.current ??= newIdempotencyKey();
           const reserved = await authedFetch<{ ok: boolean; version: number }>(`/mfg-sales-orders/${encodeURIComponent(docNo)}`, {
@@ -1702,9 +1702,10 @@ export function MobileNewSO({
               reserveLineWrites: true,
               lineWriteLeaseToken: leaseToken,
               version: loadedVersionRef.current,
+              ...afterDoReserveFields(afterDoSave, dirtyPatch),
             }),
           });
-          loadedVersionRef.current = soVersionAfter(reserved, loadedVersionRef.current);
+          loadedVersionRef.current = soVersionAfter(reserved, loadedVersionRef.current); addressAnswer = reservedConfirmFields(reserved);
         }
 
         if (!lineEditingBlocked || chargeAdds || linesAfterDo) {
@@ -1720,7 +1721,7 @@ export function MobileNewSO({
         }
 
         if (hasHeaderChanges(dirtyPatch) || leaseToken) {
-          const headerBody = { ...dirtyPatch, version: loadedVersionRef.current, ...soSaveEndFields(leaseToken), ...afterDoHeaderFields(afterDoSave, dirtyPatch) };
+          const headerBody = { ...dirtyPatch, version: loadedVersionRef.current, ...soSaveEndFields(leaseToken), ...afterDoHeaderFields(afterDoSave, dirtyPatch), ...addressAnswer };
           const headerResult = await authedFetch<{ ok: boolean; version: number }>(`/mfg-sales-orders/${encodeURIComponent(docNo)}`, {
             method: "PATCH",
             body: JSON.stringify(headerBody),

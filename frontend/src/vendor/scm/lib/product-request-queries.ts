@@ -151,6 +151,17 @@ export const productText = (r: Pick<ProductRequest, 'lines'>): string => {
   return r.lines.length === 1 ? first : `${first} +${r.lines.length - 1} more`;
 };
 
+/** The one search rule for desktop and phone (2990-0091): the PDR no., the status in words, the PC Order or PO no., and the products, people and places the list shows. */
+export const requestMatchesSearch = (r: ProductRequest, term: string): boolean => {
+  const q = term.trim().toLowerCase();
+  if (!q) return true;
+  return [
+    r.request_no, REQUEST_STATUS[r.status].label, r.pco?.pcNumber, r.po?.poNumber,
+    ...r.lines.map(lineProductText), r.requested_by_name, r.supplier?.name, r.deliveryLocation?.name,
+    REQUEST_TYPE_LABEL[r.request_type], APPLICATION_LABEL[r.application],
+  ].some((v) => (v ?? '').toLowerCase().includes(q));
+};
+
 /** Every unit on the request. */
 export const totalQty = (r: Pick<ProductRequest, 'lines'>): number => r.lines.reduce((sum, l) => sum + (Number(l.qty) || 0), 0);
 

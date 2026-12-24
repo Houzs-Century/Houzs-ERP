@@ -37,7 +37,7 @@
 //       that writer made therefore shows "—" for the entire customer block. The
 //       parent sales order holds it, because the SO importer copied it from the
 //       book; where the parent is blank too, the book's own sales-order header
-//       is read directly. Field map: `DO_CARRY` in lib/customer-block.mjs, a
+//       is read directly. Field map: `DO_CARRY` in lib/do-carry.mjs, a
 //       SUBSET of src/scm/lib/so-to-do-fields.ts — the file that already owns
 //       "what an SO carries into a DO" for both live converters.
 //
@@ -91,7 +91,9 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
-import { DO_CARRY, cityFromBook, clean, has, vacant } from "./lib/customer-block.mjs";
+import { cityFromBook, clean, has, vacant } from "./lib/customer-block.mjs";
+import { DO_CARRY, fillCustomerBlock } from "./lib/do-carry.mjs";
+import { soDoAddress2Unasked } from "../src/scm/shared/so-after-do-edit.ts";
 
 const url = process.env.DATABASE_URL;
 if (!url) { console.error("need DATABASE_URL"); process.exit(2); }
@@ -267,21 +269,13 @@ async function main() {
         ? {
           phone: b.phone, email: null, customer_type: null, building_type: null,
           address1: b.a1, address2: b.a2, address3: b.a3, address4: b.a4,
-          city: null, customer_state: null, postcode: null, customer_country: null,
+          city: parent?.city ?? null, customer_state: parent?.customer_state ?? null, postcode: parent?.postcode ?? null, customer_country: null,
           emergency_contact_name: null, emergency_contact_phone: null,
           emergency_contact_relationship: null,
         }
         : null;
 
-      const set = {};
-      let usedParent = false, usedBook = false;
-      for (const [col, pick] of DO_CARRY) {
-        if (!vacant(d[col])) continue;
-        const pv = parent ? clean(pick(parent)) : null;
-        if (pv !== null) { set[col] = pv; usedParent = true; continue; }
-        const bv = fromBook ? clean(pick(fromBook)) : null;
-        if (bv !== null) { set[col] = bv; usedBook = true; }
-      }
+      const { set, usedParent, usedBook } = fillCustomerBlock(d, parent, fromBook);
       if (Object.keys(set).length === 0) {
         if (vacant(d.phone) && vacant(d.address1) && vacant(d.address2)) doNoSource++;
         continue;
@@ -347,7 +341,7 @@ async function main() {
     }
     /* Grouped by the exact SET of columns being filled, so one statement serves
        every document needing the same fields. Column names come from DO_CARRY, a
-       literal list in lib/customer-block.mjs — never from a row — so nothing here
+       literal list in lib/do-carry.mjs — never from a row — so nothing here
        can be steered by data. */
     const groups = new Map();
     for (const p of doPlan) {
@@ -440,7 +434,10 @@ async function main() {
          written fields on purpose: a field somebody had already filled by hand
          is allowed to differ from the order, and flagging that would turn a
          correct human edit into a failed verification. */
-      const parentAddr2 = clean(r.s_address2) ?? clean([r.s_address3, r.s_address4].filter(Boolean).join(", "));
+      const parentAddr2 = soDoAddress2Unasked({
+        address1: r.s_address1, address2: r.s_address2, address3: r.s_address3, address4: r.s_address4,
+        postcode: r.s_postcode, city: r.s_city, customer_state: r.s_customer_state,
+      });
       const parentOf = {
         phone: r.s_phone, address1: r.s_address1, address2: parentAddr2, city: r.s_city,
         state: r.s_customer_state, customer_state: r.s_customer_state, postcode: r.s_postcode,
