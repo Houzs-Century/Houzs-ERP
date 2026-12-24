@@ -81,6 +81,7 @@ describe("an IT ticket through the AI", () => {
     hub();
     const h = setup();
     const card = await h.propose(`${T}/HC-0001/replies`, { body: "I was looking at November" });
+    expect(card.text, "the ticket is named, so a wrong code is noticed").toContain("Record: HC-0001 ZZTEST");
     expect(card.isError, card.text).toBe(false);
     expect(card.text).toContain("I was looking at November");
     const out = await confirmRouteAction(h.deps, h.rows[0], "zz", false);
