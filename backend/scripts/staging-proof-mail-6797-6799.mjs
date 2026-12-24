@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/* Staging proof for PR 6799 (one SLA mail per person per run) and PR 6797 (quota refusal stays queued).
+/* Staging proof for PR 6799 (one SLA mail per person per run), PR 6797 (quota refusal stays queued)
+   and PR 6823 (an accepted mail is not delivered twice; the fake Resend models the key as its docs say).
    Runs the real services against the STAGING database inside one transaction that is always rolled back.
    No mail can leave: global fetch is replaced, and any other URL throws.
    RE-RUN: inert. Everything it writes is rolled back; a fresh connection checks that. */
@@ -39,13 +40,23 @@ const check = (label, ok, detail) => {
 
 let quota = false;
 let calls = [];
+const accepted = new Map();
 globalThis.fetch = async (url, init) => {
   if (String(url) !== 'https://api.resend.com/emails') throw new Error('blocked: no network in this proof');
   const body = JSON.parse(init.body);
-  calls.push({ to: body.to.map((t) => t.toLowerCase()), subject: body.subject, html: body.html, attachments: body.attachments?.length ?? 0, accepted: !quota });
-  return quota
-    ? new Response(JSON.stringify({ statusCode: 429, name: 'monthly_quota_exceeded', message: 'You have reached your monthly email sending quota.' }), { status: 429 })
-    : new Response(JSON.stringify({ id: `fake-${calls.length}` }), { status: 200 });
+  const key = new Headers(init.headers).get('Idempotency-Key');
+  const had = accepted.get(key);
+  const call = { to: body.to.map((t) => t.toLowerCase()), subject: body.subject, html: body.html, attachments: body.attachments?.length ?? 0, accepted: !quota, key, delivered: false };
+  calls.push(call);
+  if (had) {
+    return had.body === init.body
+      ? new Response(JSON.stringify({ id: had.id }), { status: 200 })
+      : new Response(JSON.stringify({ statusCode: 409, name: 'invalid_idempotent_request', message: 'Same idempotency key used with a different payload.' }), { status: 409 });
+  }
+  if (quota) return new Response(JSON.stringify({ statusCode: 429, name: 'monthly_quota_exceeded', message: 'You have reached your monthly email sending quota.' }), { status: 429 });
+  call.delivered = true;
+  accepted.set(key, { id: `fake-${calls.length}`, body: init.body });
+  return new Response(JSON.stringify({ id: `fake-${calls.length}` }), { status: 200 });
 };
 const take = () => { const c = calls; calls = []; return c; };
 
@@ -200,6 +211,19 @@ try {
     check('both rows are sent with a provider id', (await print('after quota is back')).every((r) => r.status === 'sent' && r.provider_id && r.sent_at));
     await drainEmailOutbox(env);
     check('one more drain sends no second copy', take().length === 0);
+
+    console.log('--- Accepted mail whose row stayed pending (PR 6823)');
+    const sentFirst = await sendEmail(env, { to: `twice1@${DOMAIN}`, subject: 'MAILPROOF quota twice 1', html: '<p>one</p>', purpose: 'generic' });
+    const changed = await sendEmail(env, { to: `twice2@${DOMAIN}`, subject: 'MAILPROOF quota twice 2', html: '<p>two</p>', purpose: 'generic' });
+    const firstPosts = take();
+    check('first send: each post carries its outbox row id as the key', firstPosts.length === 2 && firstPosts[0].key === sentFirst.outboxId && firstPosts[1].key === changed.outboxId);
+    await tx.unsafe(`UPDATE email_outbox SET status = 'pending', provider_id = NULL, sent_at = NULL, claimed_at = NULL, attempts = 0 WHERE id IN ($1, $2)`, [sentFirst.outboxId, changed.outboxId]);
+    await tx.unsafe(`UPDATE email_outbox SET body_html = '<p>changed</p>' WHERE id = $1`, [changed.outboxId]);
+    const again = await drainEmailOutbox(env);
+    const retries = take();
+    check('drain retries both with the same keys', retries.length === 2 && new Set(retries.map((r) => r.key)).size === 2 && retries.every((r) => [sentFirst.outboxId, changed.outboxId].includes(r.key)), JSON.stringify(again));
+    check('neither mail is delivered a second time', retries.every((r) => !r.delivered));
+    check('both rows end sent, same body (200) and changed body (409)', (await print('after retry')).filter((r) => r.to_address.startsWith('twice')).every((r) => r.status === 'sent'));
 
     console.log(`test rows inside the transaction: ${JSON.stringify(await testRows(tx))}`);
     throw UNDO;
