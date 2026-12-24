@@ -189,14 +189,14 @@ describe('SO stock-allocation sweep — read shape', () => {
     /* Owner 2026-12-01: one purchase_order_items read is back, from the
        company-1 batch binding (lib/hard-bound-batch-binding.ts) — keyed by the
        open batched lots, not by the order book. */
-    expect(db.reads.get('purchase_order_items') ?? 0).toBe(2); // +1 owner 2026-12-02: units live POs hold per line, one company-wide read
+    expect(db.reads.get('purchase_order_items') ?? 0).toBe(4); // +3 owner 2026-12-02: units live POs hold per line, 600 bound lines asked by id, 200 at a time and 6 at once; the company-wide read it replaces also carried every finished order's PO line
 
     /* mfg_sales_order_items, unchanged at 4 — and that is the trade, stated
        plainly. It was 2 chunks for the line load + 2 chunks re-reading
        allocated_batch_no; it is now 2 chunks for the line load (which carries
        allocated_batch_no) + 1 embedded DO read + 1 embedded PO read. Four
        requests either way, but two of them no longer grow with the id count. */
-    expect(db.reads.get('mfg_sales_order_items')).toBe(4); // +1 owner 2026-12-01: liveness of the lines linked to on-hand batches; -1 owner 2026-12-02 (3A): the embedded PO-receipt read now runs only for company-2 linked lines, and this fixture is company 1
+    expect(db.reads.get('mfg_sales_order_items')).toBe(3); // the lines linked to on-hand batches are read only when the line load above did not carry them; -1 owner 2026-12-02 (3A): the embedded PO-receipt read now runs only for company-2 linked lines, and this fixture is company 1
 
     /* The whole sweep: 20 SELECT round trips before the read inversion, 12
        after it, 13 now. The eight that went are six delivery_order_items chunks
@@ -225,8 +225,8 @@ describe('SO stock-allocation sweep — read shape', () => {
        order book. */
     expect(db.reads.get('warehouses')).toBe(2);
     /* 23 since 2026-12-02 (owner: "once converted to a PO it is hard binding"):
-       the linked-PO count, one purchase_order_items and one slice read, both
-       company-wide, so neither grows with the order book. */
+       the linked-PO count, purchase_order_items by bound line id and one
+       company-wide slice read. */
     /* 22 since 2026-12-02 (3A): the embedded PO-receipt read is gone for an
        all-company-1 book; it runs only when a company-2 linked line exists. */
     /* 23 since 2026-12-03 (甲): one grn_items read for the received linked PO
@@ -235,6 +235,6 @@ describe('SO stock-allocation sweep — read shape', () => {
        read for adjustments batched with a real PO, issued beside the lot read. */
     /* 25 since 2026-12-10 (owner option A): one delivery_orders read for the DRAFT DOs whose lines claim stock first (lib/draft-do-lines.ts); their lines are read only when a draft exists. */
     /* 27 since 2026-12-15 (owner, DS numbers): one dead_stock_tags read for every ACTIVE DS number (set key, hand allocation, condition) and one for the hand-held and damaged pieces of the batch binding. */
-    expect(db.totalReads()).toBe(27);
+    expect(db.totalReads()).toBe(28);
   });
 });
