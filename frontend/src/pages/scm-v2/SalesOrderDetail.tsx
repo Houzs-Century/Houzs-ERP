@@ -133,6 +133,7 @@ import { generateSalesOrderPdf } from '../../vendor/scm/lib/sales-order-pdf';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import { deferLineDateToHeader } from '../../vendor/scm/lib/so-line-date-defer';
 import { useSoVariantCascade, useSoLineDeliveryDateCascade } from './use-so-variant-cascade';
+import { tellPostageHeldOnce } from '../../vendor/scm/lib/postage-held-dialog';
 import {
   dropStagedAdd, firstBlankStagedAdd, namedStagedAdds,
   patchStagedAdd, runSoLineWrites, stagedAddDrafts, stagedAddLabel, visibleLineCounts,
@@ -754,7 +755,7 @@ export const SalesOrderDetail = () => {
       : Promise.resolve();
 
     await reserveHeader
-      .then(() => runSoLineWrites({
+      .then(() => tellPostageHeldOnce(() => runSoLineWrites({
         deletes: deleteEntries.map((it) => ({
           label: it.item_code || 'A removed line',
           value: it.id,
@@ -770,7 +771,7 @@ export const SalesOrderDetail = () => {
           const keys = new Set(landed.map((row) => row.key));
           setAddingDrafts((prev) => prev.filter((row) => !keys.has(row.key)));
         },
-      }))
+      }), () => null))
       .then(saveHeader)
       .then(async () => commitPaymentsRef.current?.() ?? { committed: 0, failed: 0, blocked: [] })
       .then((pay: PaymentCommitResult) => {

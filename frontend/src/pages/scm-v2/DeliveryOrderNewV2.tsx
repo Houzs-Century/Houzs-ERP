@@ -24,6 +24,7 @@ import {
   useSoConversionSource,
   useDeliverableSoLinesForDoc,
 } from "../../vendor/scm/lib/delivery-order-queries";
+import { settleDoLineWrites } from "../../vendor/scm/lib/postage-held-dialog";
 import { useIdempotencyKey } from "../../lib/idempotency";
 import { readScmHandoff, removeScmHandoff } from "../../lib/scmHandoffStorage";
 import { useSoDropdownOptions, optionsOrFallback } from "../../vendor/scm/lib/so-dropdown-options-queries";
@@ -936,7 +937,7 @@ export function DeliveryOrderNewV2() {
         }
       }
       if (added.length > 0) ops.push(addItem.mutateAsync({ id: editId, items: added }));
-      await Promise.all(ops);
+      if (!(await settleDoLineWrites(ops))) return;
       await updateHeader.mutateAsync({ id: editId, ...buildHeaderBody() });
       setFlash("Delivery order updated");
       allowLeave();

@@ -34,6 +34,9 @@ export function postageHeldTitle(method: string, path: string): string {
   return "Can't save this change";
 }
 
+export const POSTAGE_HELD_INTRO =
+  "These goods are set aside for postage. The postage DOs are waiting for the courier's answer. Try again when they are confirmed or cancelled.";
+
 export function postageHeldText({ item, qty, waitingDos }: PostageHeld): string {
   const head = `${qty} ${item} set aside for postage.`;
   return waitingDos.length === 1

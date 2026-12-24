@@ -1,7 +1,6 @@
 
-import { createElement } from 'react';
-import { PostageHeldNotice } from '../components/PostageHeldNotice';
-import { serviceConfirm, serviceNotify } from './dialog-service';
+import { serviceConfirm } from './dialog-service';
+import { tellPostageHeld } from './postage-held-dialog';
 import { parsePostageHeld, postageHeldTitle, POSTAGE_HELD_TOLD } from './postage-held';
 import { describeRefusal } from './refusal-detail';
 import { crewLockedText } from './crew-lock-message';
@@ -411,11 +410,7 @@ export async function authedFetch<T>(path: string, init?: RequestInit): Promise<
     const text = await consumeCorrelated(res, () => res.clone().text());
     const held = parsePostageHeld(text);
     if (held) {
-      await serviceNotify({
-        title: postageHeldTitle(String(init?.method ?? 'GET').toUpperCase(), path),
-        body: createElement(PostageHeldNotice, { held }),
-        tone: 'error',
-      });
+      await tellPostageHeld(postageHeldTitle(String(init?.method ?? 'GET').toUpperCase(), path), held);
       throw correlateError(Object.assign(new Error(POSTAGE_HELD_TOLD), { status: res.status, body: text }), requestIdFromResponse(res));
     }
     if (text.includes('"sofa_no_batch"')) {

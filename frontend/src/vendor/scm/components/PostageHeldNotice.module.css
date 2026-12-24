@@ -6,3 +6,6 @@
 .row + .row, .rowToggle { border-top: 1px solid var(--line); }
 .open { color: var(--c-orange); }
 .rowToggle { display: block; width: 100%; min-height: 44px; border-width: 1px 0 0; background: none; font: inherit; font-weight: 700; color: var(--c-orange); cursor: pointer; }
+.group { display: block; margin-top: 14px; }
+.group + .group { border-top: 1px solid var(--line); padding-top: 12px; }
+.item { display: block; font-weight: 700; }

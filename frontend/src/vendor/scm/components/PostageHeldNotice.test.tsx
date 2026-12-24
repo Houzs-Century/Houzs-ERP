@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AUTH_TOKEN_KEY } from '../../../lib/authToken';
 import { authedFetch } from '../lib/authed-fetch';
+import { settleDoLineWrites, tellPostageHeldOnce } from '../lib/postage-held-dialog';
 import { registerDialogService } from '../lib/dialog-service';
 import { lineWriteFailure, lineWriteSaveMessage } from '../lib/line-write-failures';
 import { postageHeldTitle } from '../lib/postage-held';
@@ -61,6 +62,59 @@ describe('goods set aside for postage', () => {
     fireEvent.click(screen.getByText('OK'));
     await waitFor(() => expect(document.title).toBe('The goods are set aside for postage.'));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  describe('a save of several lines', () => {
+    const saveLines = (sequential: boolean) => {
+      const items = ['Pillow', 'Bolster', 'Pillow'];
+      vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+        const item = items[Number(init?.body)] ?? '';
+        return Promise.resolve(new Response(JSON.stringify({ error: 'held_for_postage', companyId: 2, item, qty: 3, waitingDos: dos(3) }), { status: 409 }));
+      });
+      const one = (i: number): Promise<string> => authedFetch<string>('/mfg-sales-orders/HC-SO-1/items/y', { method: 'PATCH', body: String(i) }).catch((e: Error) => e.message);
+      return tellPostageHeldOnce(async () => {
+        if (!sequential) return Promise.all(items.map((_, i) => one(i)));
+        const said: string[] = [];
+        for (const i of items.keys()) said.push(await one(i));
+        return said;
+      }, () => null);
+    };
+
+    test.each([['together (desktop)', false], ['one after another (phone)', true]])('lines sent %s end in one dialog that names each item once', async (_name, sequential) => {
+      render(<NotifyProvider><Screen /></NotifyProvider>);
+      const saved = saveLines(sequential);
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain("Can't save these changes");
+      expect(screen.getAllByText('3 Pillow')).toHaveLength(1);
+      expect(screen.getAllByText('3 Bolster')).toHaveLength(1);
+      expect(links()).toHaveLength(4);
+      fireEvent.click(screen.getAllByText('Show 1 more')[0]!);
+      expect(links()).toHaveLength(5);
+      fireEvent.click(screen.getByText('OK'));
+      expect(await saved).toHaveLength(3);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    const held = () => { refuse(1); return authedFetch('/delivery-orders-mfg/x/items/y', { method: 'PATCH', body: '{}' }); };
+    const note = 'Your other line changes are saved.';
+    test.each<[string, () => Promise<unknown>[], boolean, string]>([
+      ['only held lines', () => [held()], false, 'held'],
+      ['a held line and a saved one', () => [held(), Promise.resolve()], true, 'held'],
+      ['a held line and one that failed for another reason', () => [held(), Promise.reject(new Error('offline'))], false, 'offline'],
+    ])('a DO edit with %s', async (_name, writes, noted, end) => {
+      render(<NotifyProvider><Screen /></NotifyProvider>);
+      const saved = settleDoLineWrites(writes()).then((all) => all ? 'saved' : 'held', (e: Error) => e.message);
+      expect((await screen.findByRole('dialog')).textContent?.includes(note)).toBe(noted);
+      fireEvent.click(screen.getByText('OK'));
+      expect(await saved).toBe(end);
+    });
+
+    test('nothing set aside: no dialog, and a failure of the save still reaches the caller', async () => {
+      render(<NotifyProvider><Screen /></NotifyProvider>);
+      expect(await tellPostageHeldOnce(() => Promise.resolve(1), () => null)).toBe(1);
+      await expect(tellPostageHeldOnce(() => Promise.reject(new Error('offline')), () => null)).rejects.toThrow('offline');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   test('a save of several lines says that saving again will not help', async () => {
