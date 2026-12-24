@@ -71,16 +71,20 @@ const line = (id: string, code: string, group: string) => ({
 });
 const ITEMS = [line("line-bed", "BF-QUEEN", "bedframe"), line("line-svc", "SVC-TRANSPORT", "service")];
 
+let answer: (body: Record<string, unknown>) => Response | null;
 let calls: Array<{ url: string; method: string; body: Record<string, unknown> }>;
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   perms.afterDo = true;
   calls = [];
+  answer = () => null;
   sessionStorage.setItem(AUTH_TOKEN_KEY, "test-token");
   vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
     calls.push({ url: String(url), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : {} });
     if ((init?.method ?? "GET") === "GET") return new Promise(() => undefined);
+    const special = answer(calls.at(-1)!.body);
+    if (special) return Promise.resolve(special);
     return Promise.resolve(new Response(JSON.stringify({ ok: true, problems: [], version: 4, item: { id: "new-1" } }), { status: 200, headers: { "content-type": "application/json" } }));
   }));
 });
@@ -156,14 +160,11 @@ describe("Logistics with the permission, after Override", () => {
     mount();
     await override();
     let asked = false;
-    const serve = vi.mocked(fetch).getMockImplementation()!;
-    vi.mocked(fetch).mockImplementation((url, init) => {
-      const res = serve(url, init);
-      const body = String(init?.body ?? "");
-      if (!body.includes("reserveLineWrites") || asked) return res;
+    answer = (body) => {
+      if (!body.reserveLineWrites || asked) return null;
       asked = true;
-      return Promise.resolve(new Response(JSON.stringify({ error: "address_needs_check", docNo: DOC, address: "2 Jalan Dua", postcode: "62000", city: "Putrajaya", postcodes: ["43000"], oldCity: null }), { status: 409 }));
-    });
+      return (new Response(JSON.stringify({ error: "address_needs_check", docNo: DOC, address: "2 Jalan Dua", postcode: "62000", city: "Putrajaya", postcodes: ["43000"], oldCity: null }), { status: 409 }));
+    };
     fireEvent.change(field("1 Jalan Satu"), { target: { value: "2 Jalan Dua" } });
     fireEvent.click(screen.getByTestId("card-line-svc"));
     await waitFor(() => expect(screen.queryByTestId("card-line-svc")).toBeNull());

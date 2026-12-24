@@ -2,7 +2,7 @@
 import { LOCKED_STATUSES, soDownstreamHardLocked, soItemFrozen } from './so-detail-gates';
 import {
   SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION,
-  afterDoHeaderRefusal, afterDoLineAllowed, type AfterDoTarget,
+  afterDoHeaderRefusal, afterDoLineAllowed, isSoAddressCol, type AfterDoTarget,
 } from '../../shared/so-after-do-edit';
 
 export type AfterDoHeader = {
@@ -87,13 +87,11 @@ export type AfterDoSave = { mode: AfterDoMode; lineIds: ReadonlySet<string>; cha
 export const afterDoHeaderFields = (s: AfterDoSave | null, patch: object): { afterDo?: true } =>
   s?.mode.headerOpen && Object.keys(patch).length > 0 ? { afterDo: true } : {};
 
-const DRAFT_ADDRESS_KEYS = ['address1', 'address2', 'address3', 'address4', 'postcode', 'city'];
-
 /** Sent with the reservation, before any line is written, so staff are asked about
  *  the new address while nothing has changed yet. */
 export function afterDoReserveFields(s: AfterDoSave | null, patch: Record<string, unknown>): { addressDraft?: Record<string, unknown> } {
-  if (!s?.mode.headerOpen || !DRAFT_ADDRESS_KEYS.some((k) => k in patch)) return {};
-  return { addressDraft: Object.fromEntries([...DRAFT_ADDRESS_KEYS, 'customerState'].filter((k) => k in patch).map((k) => [k, patch[k]])) };
+  if (!s?.mode.headerOpen || !Object.keys(patch).some(isSoAddressCol)) return {};
+  return { addressDraft: Object.fromEntries(Object.entries(patch).filter(([k]) => isSoAddressCol(k) || k === 'customerState')) };
 }
 
 /** Carries the answer given at the reservation to the header write that ends the save. */
