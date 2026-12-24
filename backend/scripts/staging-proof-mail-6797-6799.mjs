@@ -101,7 +101,7 @@ try {
         await tx.unsafe(`UPDATE roles SET permissions = $1 WHERE id = $2`, [permissions, had.id]);
         return had.id;
       }
-      return (await tx.unsafe(`INSERT INTO roles (name, permissions) VALUES ($1, $2) RETURNING id`, [name, permissions]))[0].id;
+      return (await tx.unsafe(`INSERT INTO roles (name, permissions, is_system, scope_to_pic) VALUES ($1, $2, 0, 0) RETURNING id`, [name, permissions]))[0].id;
     };
     const user = async (name, roleId) => (await tx.unsafe(
       `INSERT INTO users (email, name, role_id, status) VALUES ($1, $2, $3, 'active') RETURNING id`, [`${name}@${DOMAIN}`, name, roleId]))[0].id;
