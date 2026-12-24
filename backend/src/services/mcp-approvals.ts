@@ -1,3 +1,4 @@
+import { inNames } from "./mcp-people";
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
 import { fmtDateTime, fmtMoneySen } from "../scm/shared/format";
@@ -267,7 +268,7 @@ export function approvalPairs(payload: Obj): ApprovalPair[] {
   return Object.keys(body).flatMap((field) =>
     fp
       ? fieldPairs(route, field, typeof fp[field] === "string" ? parsed(fp[field] as string) : undefined, body[field], names)
-      : [{ field, before: relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)"), after: names[s(body[field])] ?? show(body[field]) }],
+      : [{ field, before: relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)"), after: show(inNames(names, body[field])) }],
   );
 }
 

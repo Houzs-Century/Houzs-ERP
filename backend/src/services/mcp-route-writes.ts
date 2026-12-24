@@ -14,7 +14,7 @@ import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
 import { ambiguousTier, beforePathFor, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
 import { relayLine, relayParam, relayRouteRefusal } from "./mcp-relay";
-import { isPersonKey, namePeople, type Names } from "./mcp-people";
+import { inNames, isPersonKey, namePeople, type Names } from "./mcp-people";
 import { removalCard } from "./mcp-route-removal";
 import type { TwinRead, ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
@@ -530,10 +530,13 @@ export function tooLargeToShow(before: unknown, body: Obj, route: CatalogRoute |
 /** Does this call make a new record, rather than edit one whose value now is not shown? */
 export const creates = (route: CatalogRoute, beforePath: string | null): boolean => (route.current ? !beforePath : route.method === "POST");
 
+/** These two put people on the delivery run. The job read before it has no crew, and its own lorry_id is the lorry a service job is about, not the one doing the run (dp-orders.ts setTripCrew). */
+const CREW_ON_TRIP = /^\/api\/scm\/dp-orders\/:id\/(crew|schedule)$/;
+
 const recordValue = (route: CatalogRoute | null, before: unknown, key: string, read: (doc: unknown, key: string) => unknown = fieldValue): unknown => {
   const check = route?.listKeys?.[key];
   const from = typeof check === "string" ? check : check?.from;
-  if (isPersonKey(key)) return deepFieldValue(before, key);
+  if (isPersonKey(key)) return route && CREW_ON_TRIP.test(route.path) ? undefined : deepFieldValue(before, key);
   return read(before, from && /^[A-Za-z_]+$/.test(from) ? from : key);
 };
 
@@ -543,11 +546,11 @@ export function listRule(route: CatalogRoute | null, key: string): ListRule {
   return { ...(check && typeof check !== "string" && !check.atLeast ? { match: check.match } : {}), addOnly: !!route?.newLists?.includes(key) || !!route?.inputLists?.includes(key) };
 }
 
-const named = (names: Names, v: unknown): string => (typeof v === "string" && Object.prototype.hasOwnProperty.call(names, v) ? show(names[v]) : show(v));
+const named = (names: Names, v: unknown): string => show(inNames(names, v));
 
 /** Before and after of one field, opened up into its rows and cells when both sides are lists or tables. */
 export function fieldPairs(route: CatalogRoute | null, key: string, before: unknown, after: unknown, names: Names): { field: string; before: string; after: string }[] {
-  const inside = before === undefined ? null : listChanges(key, before, after, listRule(route, key));
+  const inside = before === undefined || isPersonKey(key) ? null : listChanges(key, before, after, listRule(route, key));
   return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: c.field.replace(CONTROL_CHARS, " ").slice(0, 240), before: named(names, c.before), after: named(names, c.after) }));
 }
 
@@ -715,6 +718,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const reviewed = await reviewRoute(deps, route, params, body, before, req.company);
   if (!reviewed.ok) return fail(`Not proposed: ${reviewed.why}. Do it in the ERP.`, 403, "review refused", target);
   const people = path.startsWith("/api/scm/") ? await namePeople(deps.read, body, (k) => (before === null ? undefined : recordValue(route, before, k)), req.company) : { ok: true as const, names: {}, notes: [] };
+  if (people.ok && CREW_ON_TRIP.test(route.path) && Object.keys(body).some(isPersonKey)) people.notes.push("Who is on this run now is kept on the trip and is not shown here. Check the Delivery Planning board before you approve.");
   if (!people.ok) return fail(`Not proposed: ${people.why}.`, 404, "unknown person", target);
   const big = route.review ? null : tooLargeToShow(hasParams || single ? before : null, body, route);
   if (big) return fail(`Not proposed: ${big} is longer than ${MAX_SHOWN_CHARS} characters, too long to show you in full before you confirm. Do it in the ERP.`, 413, "value too large to show", target);
