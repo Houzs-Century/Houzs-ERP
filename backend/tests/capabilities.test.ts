@@ -79,6 +79,10 @@ CALLERS.push({
   caller: { department_name: "Sales Department", permissions: [] },
 });
 CALLERS.push({ label: "empty caller object", caller: {} });
+CALLERS.push({
+  label: "Sales Executive, ticked to view other sales",
+  caller: { position_name: "Sales Executive", department_name: "Sales Department", permissions: [], can_view_other_sales: true },
+});
 
 // The 2990 POS marketing Title (owner 2026-10-08) is not in the prod snapshot,
 // so without these no caller would take pos.marketing's true branch — plus the
@@ -129,6 +133,9 @@ const GATES: Record<CapabilityKey, (u: CapabilityCaller) => boolean> = {
   "scm.sales.viewAll": (u) =>
     hasPermission(u.permissions_set ?? u.permissions ?? [], "scm.so.view_all") ||
     isDirectorUser(asAuthUser(u)),
+
+  // houzs-perms.canViewAllSalesOrders
+  "scm.so.viewAll": (u) => GATES["scm.sales.viewAll"](u) || u.can_view_other_sales === true,
 
   // area-guard's money rule: a null denial reason IS the grant.
   // scm/routes/accounting-order-costs.ts canOpen (Finance key or the Fill order costs role key)
