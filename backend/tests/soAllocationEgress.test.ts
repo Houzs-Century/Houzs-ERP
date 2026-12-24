@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { VARIANT_SPEC_FIELDS, computeVariantKey } from '../src/scm/shared/variant-key';
 import { recomputeSoStockAllocation } from '../src/scm/lib/so-stock-allocation';
 import { makeFakePostgrest, type Relationship, type Row } from './fakePostgrest';
 
@@ -122,5 +123,14 @@ describe('the allocation sweep a Sales Order line edit triggers', () => {
     await recomputeSoStockAllocation(db as never);
     expect(selects.some((cols) => /(^|, )variants(,|$)/.test(cols))).toBe(true);
     expect(selects.filter((cols) => cols.includes('variants->'))).toEqual([]);
+  });
+});
+
+describe('the variant spec field list', () => {
+  it('names every field the stock bucket key reads', () => {
+    const read = new Set<string>();
+    const spy = new Proxy({}, { get: (_, key) => { read.add(String(key)); return undefined; } });
+    for (const group of ['sofa', 'bedframe', 'fabric_accessory']) computeVariantKey(group, spy);
+    expect([...read].filter((k) => !(VARIANT_SPEC_FIELDS as readonly string[]).includes(k))).toEqual([]);
   });
 });
