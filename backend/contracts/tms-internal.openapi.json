@@ -254,7 +254,7 @@
         "tags": [
           "Delivery orders"
         ],
-        "description": "One DRAFT DO per parcel, delivery_type POSTAGE, customer and address from the SO. All parcels or none. At most 200 lines over all parcels of one request; more go in further requests, each with its own key. Goods already on another DRAFT DO, lorry or postage, are not left to deliver. No stock moves. A repeat with the same Idempotency-Key gets the first answer back with header Idempotent-Replay: true. A refusal writes nothing and frees the key, so the corrected request may use the same key.",
+        "description": "One DRAFT DO per parcel, delivery_type POSTAGE, customer and address from the SO. All parcels or none. At most 200 lines over all parcels of one request; more go in further requests, each with its own key. Only READY accessories, from the SO line's own warehouse, for an SO with a customer name, phone, address and postcode. Goods on any DRAFT DO, lorry or postage, are taken: already_on_draft names the DOs in drafts. No stock moves. A repeat with the same Idempotency-Key gets the DOs it already made, with header Idempotent-Replay: true. If the repeat differs only in addressSoNumber, the drafts are changed to that SO's address, unless a DO has a courier_order_ref (courier_order_exists). A refusal writes nothing and frees the key, so the corrected request may use the same key.",
         "parameters": [
           {
             "$ref": "#/components/parameters/CompanyId"
@@ -783,6 +783,35 @@
           "completed_status": {
             "type": "integer",
             "description": "idempotency_key_reused only: the status the first request with this key ended with."
+          },
+          "drafts": {
+            "type": "array",
+            "description": "Endpoint 4, already_on_draft only: the DRAFT DOs that hold the goods, which kind each is, and how many it has.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "doNumber": {
+                  "type": "string"
+                },
+                "deliveryType": {
+                  "type": "string",
+                  "enum": [
+                    "LORRY",
+                    "POSTAGE"
+                  ]
+                },
+                "qty": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "doNumber",
+                "deliveryType",
+                "qty"
+              ]
+            }
           }
         },
         "required": [
@@ -1404,7 +1433,7 @@
               "over_remaining": {
                 "value": {
                   "error": "over_remaining",
-                  "message": "CHAIR-1 on HC-SO-2612-086: 2 asked, 1 left to deliver. 2 already on draft HC-DO-2612-210",
+                  "message": "CHAIR-1 on HC-SO-2612-086: 2 asked, 1 left to deliver",
                   "soItemId": "4d5e6f70-0000-4000-8000-000000000020"
                 }
               },
@@ -1419,26 +1448,6 @@
                 "value": {
                   "error": "so_not_deliverable",
                   "message": "Sales Order HC-SO-2612-086 is on hold, so a Delivery Order cannot be created from it."
-                }
-              },
-              "sofa_no_batch": {
-                "value": {
-                  "error": "sofa_no_batch",
-                  "message": "No single batch covers this sofa",
-                  "parcelIndex": 0
-                }
-              },
-              "sofa_partial_set": {
-                "value": {
-                  "error": "sofa_partial_set",
-                  "message": "A sofa set must ship whole from one batch",
-                  "parcelIndex": 0
-                }
-              },
-              "sofa_set_po_split": {
-                "value": {
-                  "error": "sofa_set_po_split",
-                  "message": "A sofa set must ship against one purchase order"
                 }
               },
               "idempotency_in_flight": {
@@ -1458,6 +1467,57 @@
                 "value": {
                   "error": "idempotency_key_conflict",
                   "message": "This request key is already owned by another operation."
+                }
+              },
+              "already_on_draft": {
+                "value": {
+                  "error": "already_on_draft",
+                  "message": "Already created: Lorry DO HC-DO-2612-210 (draft) has 1 of PILLOW-1. Cancel it before creating a new postage DO.",
+                  "soItemId": "4d5e6f70-0000-4000-8000-000000000020",
+                  "drafts": [
+                    {
+                      "doNumber": "HC-DO-2612-210",
+                      "deliveryType": "LORRY",
+                      "qty": 1
+                    }
+                  ]
+                }
+              },
+              "courier_order_exists": {
+                "value": {
+                  "error": "courier_order_exists",
+                  "message": "HC-DO-2612-211 and its SPX order HC-DO-2612-211 are already created, so the address cannot change. Cancel it first.",
+                  "parcelIndex": 0
+                }
+              },
+              "not_accessory": {
+                "value": {
+                  "error": "not_accessory",
+                  "message": "SOFA-1 on HC-SO-2612-086 is not an accessory, so it cannot go by post",
+                  "parcelIndex": 0,
+                  "soItemId": "4d5e6f70-0000-4000-8000-000000000020"
+                }
+              },
+              "not_ready": {
+                "value": {
+                  "error": "not_ready",
+                  "message": "PILLOW-1 on HC-SO-2612-086 is not ready. Only part of this quantity has stock set aside.",
+                  "parcelIndex": 0,
+                  "soItemId": "4d5e6f70-0000-4000-8000-000000000020"
+                }
+              },
+              "contact_missing": {
+                "value": {
+                  "error": "contact_missing",
+                  "message": "HC-SO-2612-086 has no phone number. Add it on the SO first.",
+                  "parcelIndex": 0
+                }
+              },
+              "address_too_long": {
+                "value": {
+                  "error": "address_too_long",
+                  "message": "Address line 1 of HC-SO-2612-086 is over 150 characters. Shorten it on the SO first.",
+                  "parcelIndex": 0
                 }
               }
             }

@@ -1,34 +1,38 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { yymmFor } from '../../services/documentRefs';
-import { computeVariantKey, isServiceLine, type VariantAttrs } from '../shared';
+import { computeVariantKey, type VariantAttrs } from '../shared';
 import type { StockShortage } from './check-stock-availability';
 import { docPrefixForCode, scopeToCompanyId } from './companyScope';
 import { mapBounded } from './concurrency';
 import { claimDocNoSuffix, companyCodeById, fetchMonthlyDocNos, maxMonthlySuffix } from './doc-no';
+import { isSmallGoods } from './delivery-invoice-flow';
 import { resolveDoLineStock } from './do-line-warehouses';
+import { notReadyLines, type SoLineReadinessRow } from './do-not-ready-lines';
 import { doTotalsOf } from './do-totals';
 import { compactChanges, fieldChange, recordEntityAudit } from './entity-audit';
 import { todayMyt } from './my-time';
+import { loadNonSellingWarehouses } from './non-selling-warehouse';
 import { chunkIn } from './paginate-all';
 import { soDeliverableRemaining, type DeliverableLine } from './so-deliverable-remaining';
-import { detectSofaSoItemIds, findIncompleteSofaSets, findSofaLinesWithoutCompleteBatch, sofaIncompleteSetResponse, sofaNoCompleteBatchResponse } from './sofa-batch-guard';
 import { firstUndeliverableSo, soNotDeliverableResponse } from './source-document-gates';
 import type { StockTx } from './stock-post-tx';
-import { addressesDiffer, soAddressOf, type SoAddress } from './tms-postage-address';
+import { addressHeadOf } from './tms-postage-address';
 import { draftHeaderRow, draftLineRows, type DraftBinding, type DraftParcel } from './tms-postage-draft-rows';
 import type { PostageParcel } from './tms-postage-drafts-parse';
+import { refuse, unread, type PostageDraftRefusal } from './tms-postage-refusal';
+import { ADDRESS_SO, postageDraftIds, repeatedPostageDrafts } from './tms-postage-repeat';
 import { leftToDeliver, takenByDos, type TakenByDos } from './tms-postage-taken';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 type SoHead = Record<string, unknown>;
-type SoLine = { id: string; doc_no: string; warehouse_id: string | null; photo_urls: string[] | null };
+type SoLine = SoLineReadinessRow & { photo_urls: string[] | null };
 type StockLine = { lineRef: string; soItemId: string; itemCode: string; itemGroup: string | null; productName: string | null; variantKey: string; qty: number };
 
 /** The lorry DO's own stock and purchase-order rules, handed in by the route that owns both. */
 export type PostageDraftRules = {
   checkStock: (sb: Sb, lines: StockLine[], warehouseId: string, companyId: number) => Promise<StockShortage[]>;
   resolveCommitments: (sb: Sb, lines: StockLine[], warehouseId: string, shortages: StockShortage[], companyId: number) =>
-    Promise<{ bindings: Map<string, DraftBinding>; conflict: { error: string; message: string } | null }>;
+    Promise<Map<string, DraftBinding>>;
   loadSoHeader: (sb: Sb, soNumber: string, companyId: number) => Promise<{ head: SoHead | null; error: string | null }>;
 };
 
@@ -43,65 +47,10 @@ export type PostageDraftDeps = {
 
 export type CreatedParcel = { index: number; doId: string; doNumber: string };
 
-/** A refusal in the contract's error shape. Nothing was written. */
-export type PostageDraftRefusal = {
-  ok: false;
-  status: 400 | 404 | 409 | 500 | 503;
-  body: { error: string; message: string; parcelIndex?: number; soItemId?: string; addresses?: SoAddress[] };
-};
-
 export type PostageDraftResult = { ok: true; parcels: CreatedParcel[] } | PostageDraftRefusal;
 
 const LINES_PER_INSERT = 500;
 const CALLS_AT_ONCE = 6;
-
-const refuse = (status: PostageDraftRefusal['status'], error: string, message: string, more: Omit<PostageDraftRefusal['body'], 'error' | 'message'> = {}): PostageDraftRefusal =>
-  ({ ok: false, status, body: { error, message, ...more } });
-const unread = (what: string) => refuse(500, 'load_failed', `Could not read ${what}`);
-
-/**
- * The DO id of one parcel, worked out from the company, the Idempotency-Key and
- * the parcel's place. A retry whose first answer was lost makes the same ids, so
- * the primary key itself stops a second set of DOs.
- */
-export async function postageDraftId(companyId: number, idempotencyKey: string, index: number): Promise<string> {
-  const seed = new TextEncoder().encode(`postage-draft:${companyId}:${idempotencyKey.toLowerCase()}:${index}`);
-  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', seed)).slice(0, 16);
-  b[6] = (b[6]! & 0x0f) | 0x80;
-  b[8] = (b[8]! & 0x3f) | 0x80;
-  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
-
-const ADDRESS_SO = 'addressSoDocNo';
-const contentKey = (warehouseId: string | null, lines: ReadonlyArray<{ soItemId: string | null; qty: number }>): string =>
-  JSON.stringify([warehouseId, lines.map((l) => `${l.soItemId}:${l.qty}`).sort()]);
-
-async function alreadyCreated(deps: PostageDraftDeps, parcels: readonly PostageParcel[], ids: readonly string[]): Promise<PostageDraftResult | null> {
-  const { sb, companyId } = deps;
-  const dos = await chunkIn<{ id: string; do_number: string; warehouse_id: string | null; so_doc_no: string | null }>([...ids], (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, warehouse_id, so_doc_no'), companyId).in('id', batch).order('id').range(from, to));
-  if (dos.error || dos.truncated) return unread('the DOs');
-  if (dos.data.length === 0) return null;
-  const lines = await chunkIn<{ delivery_order_id: string; so_item_id: string | null; qty: number }>(dos.data.map((d) => d.id), (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_order_items').select('delivery_order_id, so_item_id, qty'), companyId).in('delivery_order_id', batch).order('id').range(from, to));
-  if (lines.error || lines.truncated) return unread('the DO lines');
-  const made = await chunkIn<{ entity_id: string; field_changes: Array<{ field: string; to: unknown }> | null }>(dos.data.map((d) => d.id), (batch, from, to) =>
-    scopeToCompanyId(sb.from('entity_audit_log').select('entity_id, field_changes'), companyId)
-      .eq('entity_type', 'DELIVERY_ORDER').eq('action', 'CREATE').in('entity_id', batch).order('id').range(from, to));
-  if (made.error || made.truncated) return unread('the DO history');
-  const addressSo = new Map(made.data.map((m) => [m.entity_id, m.field_changes?.find((f) => f.field === ADDRESS_SO)?.to]));
-  const doById = new Map(dos.data.map((d) => [d.id, d]));
-  const same = dos.data.length === parcels.length && parcels.every((p, i) => {
-    const own = lines.data.filter((l) => l.delivery_order_id === ids[i]).map((l) => ({ soItemId: l.so_item_id, qty: Number(l.qty) }));
-    const d = doById.get(ids[i]!);
-    return contentKey(d?.warehouse_id ?? null, own) === contentKey(p.warehouseId, p.lines) && addressSo.get(ids[i]!) === (p.addressSoNumber ?? d?.so_doc_no);
-  });
-  if (!same) {
-    return refuse(409, 'idempotency_key_reused', `This Idempotency-Key already created ${dos.data.map((d) => d.do_number).sort().join(', ')}, which do not match this request`);
-  }
-  return { ok: true, parcels: parcels.map((_, index) => ({ index, doId: ids[index]!, doNumber: doById.get(ids[index]!)!.do_number })) };
-}
 
 const customerOf = (l: DeliverableLine): string => {
   const code = l.debtorCode?.trim();
@@ -120,11 +69,20 @@ const stockLineOf = (lineRef: string, l: DeliverableLine, qty: number): StockLin
 
 const refOf = (parcelIndex: number, soItemId: string): string => `${parcelIndex}:${soItemId}`;
 
-async function warehouseRefusal(deps: PostageDraftDeps, parcels: readonly PostageParcel[], lineOf: (id: string) => DeliverableLine, soLines: ReadonlyMap<string, SoLine>): Promise<PostageDraftRefusal | null> {
-  const goods = parcels.flatMap((p, parcelIndex) => p.lines.map((l) => ({ parcelIndex, warehouseId: p.warehouseId, qty: l.qty, line: lineOf(l.soItemId) })))
-    .filter((g) => !isServiceLine({ itemGroup: g.line.itemGroup, itemCode: g.line.itemCode }));
-  const wrong = (g: (typeof goods)[number]) => refuse(409, 'warehouse_mismatch',
-    `${g.line.itemCode} on ${g.line.docNo} leaves from another warehouse than this parcel`, { parcelIndex: g.parcelIndex, soItemId: g.line.soItemId });
+type Goods = { parcelIndex: number; warehouseId: string; qty: number; line: DeliverableLine };
+
+const goodsOf = (parcels: readonly PostageParcel[], lineOf: (id: string) => DeliverableLine): Goods[] =>
+  parcels.flatMap((p, parcelIndex) => p.lines.map((l) => ({ parcelIndex, warehouseId: p.warehouseId, qty: l.qty, line: lineOf(l.soItemId) })));
+
+const at = (g: Goods) => ({ parcelIndex: g.parcelIndex, soItemId: g.line.soItemId });
+
+function kindRefusal(goods: readonly Goods[]): PostageDraftRefusal | null {
+  const other = goods.find((g) => !isSmallGoods(g.line));
+  return other ? refuse(409, 'not_accessory', `${other.line.itemCode} on ${other.line.docNo} is not an accessory, so it cannot go by post`, at(other)) : null;
+}
+
+async function warehouseRefusal(deps: PostageDraftDeps, goods: readonly Goods[], soLines: ReadonlyMap<string, SoLine>): Promise<PostageDraftRefusal | null> {
+  const wrong = (g: Goods) => refuse(409, 'warehouse_mismatch', `${g.line.itemCode} on ${g.line.docNo} leaves from another warehouse than this parcel`, at(g));
   const elsewhere = goods.find((g) => (soLines.get(g.line.soItemId)?.warehouse_id ?? g.warehouseId) !== g.warehouseId);
   if (elsewhere) return wrong(elsewhere);
   for (const warehouseId of new Set(goods.map((g) => g.warehouseId))) {
@@ -137,55 +95,41 @@ async function warehouseRefusal(deps: PostageDraftDeps, parcels: readonly Postag
   return null;
 }
 
-async function sofaRefusal(deps: PostageDraftDeps, parcels: ReadonlyArray<readonly DeliverableLine[]>): Promise<PostageDraftRefusal | null> {
-  const sofaIds = await detectSofaSoItemIds(deps.sb, parcels.flat(), deps.companyId);
-  const withSofa = [...parcels.entries()].filter(([, lines]) => lines.some((l) => sofaIds.has(l.soItemId)));
-  const answers = await mapBounded(withSofa, CALLS_AT_ONCE, async ([parcelIndex, lines]) => {
-    const noBatch = await findSofaLinesWithoutCompleteBatch(deps.sb,
-      lines.map((l) => ({ itemCode: l.itemCode, itemGroup: l.itemGroup, soItemId: l.soItemId, fromStock: null })), deps.companyId);
-    if (noBatch.length > 0) return refuse(409, 'sofa_no_batch', sofaNoCompleteBatchResponse(noBatch).message, { parcelIndex });
-    const partial = await findIncompleteSofaSets(deps.sb, lines.map((l) => l.soItemId), deps.companyId);
-    if (partial.length > 0) return refuse(409, 'sofa_partial_set', sofaIncompleteSetResponse(partial).message, { parcelIndex });
-    return null;
-  });
-  return answers.find((a) => a !== null) ?? null;
+async function readinessRefusal(deps: PostageDraftDeps, goods: readonly Goods[], soLines: ReadonlyMap<string, SoLine>): Promise<PostageDraftRefusal | null> {
+  const nonSelling = await loadNonSellingWarehouses(deps.sb);
+  for (const g of goods) {
+    const row = soLines.get(g.line.soItemId)!;
+    const [waiting] = notReadyLines([{ ...row, warehouse_id: g.warehouseId }], new Set([row.doc_no]), nonSelling);
+    if (waiting) return refuse(409, 'not_ready', `${waiting.itemCode} on ${waiting.docNo} is not ready. ${waiting.reason}`, at(g));
+  }
+  return null;
 }
 
 type Taken = ReadonlyMap<string, TakenByDos>;
+
+const KIND = { LORRY: 'Lorry DO', POSTAGE: 'Postage DO' } as const;
 
 function overRemaining(asked: ReadonlyMap<string, number>, lineOf: (id: string) => DeliverableLine, first: Taken, now: Taken): PostageDraftRefusal | null {
   for (const [soItemId, qty] of asked) {
     const l = lineOf(soItemId);
     const { left, drafts } = leftToDeliver(soItemId, l.remaining, first, now);
     if (qty <= left) continue;
-    const onDrafts = drafts.draftQty > 0 ? `. ${drafts.draftQty} already on draft ${drafts.draftNumbers.join(', ')}` : '';
-    return refuse(409, 'over_remaining', `${l.itemCode} on ${l.docNo}: ${qty} asked, ${left} left to deliver${onDrafts}`, { soItemId });
+    if (drafts.length === 0) return refuse(409, 'over_remaining', `${l.itemCode} on ${l.docNo}: ${qty} asked, ${left} left to deliver`, { soItemId });
+    const held = drafts.map((d) => `${KIND[d.deliveryType]} ${d.doNumber} (draft) has ${d.qty} of ${l.itemCode}`).join('; ');
+    return refuse(409, 'already_on_draft', `Already created: ${held}. ${left > 0 ? `Only ${left} left. ` : ''}Cancel ${drafts.length === 1 ? 'it' : 'them'} before creating a new postage DO.`, { soItemId, drafts });
   }
   return null;
 }
 
-function addressHeadOf(parcel: PostageParcel, parcelIndex: number, docNos: readonly string[], heads: ReadonlyMap<string, SoHead>): { ok: true; head: SoHead } | PostageDraftRefusal {
-  if (parcel.addressSoNumber !== null) {
-    return docNos.includes(parcel.addressSoNumber)
-      ? { ok: true, head: heads.get(parcel.addressSoNumber)! }
-      : refuse(400, 'invalid_body', `parcels[${parcelIndex}].addressSoNumber is not an SO of this parcel`, { parcelIndex });
-  }
-  const addresses = docNos.map((d) => soAddressOf(heads.get(d)!));
-  if (!addressesDiffer(addresses)) return { ok: true, head: heads.get(docNos[0]!)! };
-  return refuse(409, 'addresses_differ', `The SOs in this parcel have different addresses: ${docNos.join(', ')}. Check whether they are the same place.`, { parcelIndex, addresses });
-}
-
-async function bindingsOf(deps: PostageDraftDeps, parcels: readonly PostageParcel[], lineOf: (id: string) => DeliverableLine): Promise<{ ok: true; bindings: Map<string, DraftBinding> } | PostageDraftRefusal> {
+async function bindingsOf(deps: PostageDraftDeps, parcels: readonly PostageParcel[], lineOf: (id: string) => DeliverableLine): Promise<Map<string, DraftBinding>> {
   const bindings = new Map<string, DraftBinding>();
   for (const warehouseId of new Set(parcels.map((p) => p.warehouseId))) {
     const lines = parcels.flatMap((p, i) => (p.warehouseId === warehouseId
       ? p.lines.map((l) => stockLineOf(refOf(i, l.soItemId), lineOf(l.soItemId), l.qty)) : []));
     const shortages = await deps.rules.checkStock(deps.sb, lines, warehouseId, deps.companyId);
-    const plan = await deps.rules.resolveCommitments(deps.sb, lines, warehouseId, shortages, deps.companyId);
-    if (plan.conflict) return refuse(409, plan.conflict.error, plan.conflict.message);
-    for (const [ref, b] of plan.bindings) bindings.set(ref, b);
+    for (const [ref, b] of await deps.rules.resolveCommitments(deps.sb, lines, warehouseId, shortages, deps.companyId)) bindings.set(ref, b);
   }
-  return { ok: true, bindings };
+  return bindings;
 }
 
 async function claimDoNumbers(sb: Sb, companyId: number, count: number): Promise<string[] | null> {
@@ -201,23 +145,21 @@ async function claimDoNumbers(sb: Sb, companyId: number, count: number): Promise
 
 /**
  * Contract endpoint 4: one DRAFT postage DO per parcel, every parcel or none.
- * No stock moves and nothing goes to AutoCount (owner, 2026-12-23). Quantity,
- * sofa and purchase-order rules are the lorry DO's; like a lorry draft, a
- * shortage never refuses it. On top of those, goods on another DRAFT DO are
- * already taken, the goods must leave from the parcel's warehouse, and SOs with
- * different addresses need `addressSoNumber`, staff's word that it is one place
- * and which SO's address to use. What is left is read again under a lock on the
- * SO lines, the lock the over-delivery guard takes, just before the write.
+ * The caller asks `repeatedPostageDrafts` first. No stock moves and nothing goes
+ * to AutoCount (owner, 2026-12-23). Only READY accessories go by post, from the
+ * parcel's own warehouse; goods on another DRAFT DO are already taken; the SO
+ * must say who and where; and SOs with different addresses need
+ * `addressSoNumber`, staff's word that it is one place and which SO's address to
+ * use. What is left is read again under a lock on the SO lines, the lock the
+ * over-delivery guard takes, just before the write.
  */
 export async function createPostageDrafts(deps: PostageDraftDeps, parcels: readonly PostageParcel[]): Promise<PostageDraftResult> {
   const { sb, companyId } = deps;
-  const ids = await Promise.all(parcels.map((_, i) => postageDraftId(companyId, deps.idempotencyKey, i)));
-  const before = await alreadyCreated(deps, parcels, ids);
-  if (before) return before;
+  const ids = await postageDraftIds(deps, parcels);
 
   const itemIds = [...new Set(parcels.flatMap((p) => p.lines.map((l) => l.soItemId)))];
   const items = await chunkIn<SoLine>(itemIds, (batch, from, to) =>
-    scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, warehouse_id, photo_urls'), companyId)
+    scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code, item_group, description, stock_status, warehouse_id, photo_urls'), companyId)
       .in('id', batch).eq('cancelled', false).order('id').range(from, to));
   if (items.error || items.truncated) return unread('the SO lines');
   const soLines = new Map(items.data.map((r) => [r.id, r]));
@@ -241,6 +183,9 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
   const remaining = await soDeliverableRemaining(sb, docNos);
   if (itemIds.some((id) => !remaining.has(id))) return unread('what is left to deliver');
   const lineOf = (id: string) => remaining.get(id)!;
+  const goods = goodsOf(parcels, lineOf);
+  const otherKind = kindRefusal(goods);
+  if (otherKind) return otherKind;
   const picked = new Map<string, number>();
   for (const l of parcels.flatMap((p) => p.lines)) picked.set(l.soItemId, (picked.get(l.soItemId) ?? 0) + l.qty);
   const over = overRemaining(picked, lineOf, taken, taken);
@@ -254,7 +199,7 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
     .sort((a, b) => a.docNo.localeCompare(b.docNo) || a.lineSeq - b.lineSeq || a.soItemId.localeCompare(b.soItemId)));
   const mixed = sorted.findIndex((lines) => new Set(lines.map(customerOf)).size > 1);
   if (mixed >= 0) return refuse(409, 'mixed_customers', 'One parcel can only carry goods of one customer', { parcelIndex: mixed });
-  const refusal = await warehouseRefusal(deps, parcels, lineOf, soLines) ?? await sofaRefusal(deps, sorted);
+  const refusal = await warehouseRefusal(deps, goods, soLines) ?? await readinessRefusal(deps, goods, soLines);
   if (refusal) return refusal;
   const checked: Array<{ docNos: string[]; addressHead: SoHead; lines: DeliverableLine[] }> = [];
   for (const [i, lines] of sorted.entries()) {
@@ -264,8 +209,7 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
     checked.push({ docNos: own, addressHead: address.head, lines });
   }
 
-  const bound = await bindingsOf(deps, parcels, lineOf);
-  if (!bound.ok) return bound;
+  const bindings = await bindingsOf(deps, parcels, lineOf);
   const photos = new Map(items.data.map((r) => [r.id, r.photo_urls ?? []]));
   const numbers = await claimDoNumbers(sb, companyId, parcels.length);
   if (!numbers) return refuse(503, 'numbers_unavailable', 'No DO number could be given. Nothing was created, try again');
@@ -284,7 +228,7 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
         const qty = qtyOf.get(line.soItemId)!;
         const takenEarlier = placed.get(line.soItemId) ?? 0;
         placed.set(line.soItemId, takenEarlier + qty);
-        return { line, qty, takenEarlier, binding: bound.bindings.get(refOf(i, line.soItemId)) ?? null };
+        return { line, qty, takenEarlier, binding: bindings.get(refOf(i, line.soItemId)) ?? null };
       }),
     };
   });
@@ -294,7 +238,7 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
     return now ? overRemaining(picked, lineOf, taken, now) : unread('the DOs of these SO lines');
   });
   if (written.ok) return { ok: true, parcels: drafts.map((d, index) => ({ index, doId: d.doId, doNumber: d.doNumber })) };
-  return await alreadyCreated(deps, parcels, ids) ?? written.refusal ?? refuse(503, 'not_created', 'Nothing was created. Please try again');
+  return await repeatedPostageDrafts(deps, parcels) ?? written.refusal ?? refuse(503, 'not_created', 'Nothing was created. Please try again');
 }
 
 async function writeDrafts(

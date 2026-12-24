@@ -6,9 +6,10 @@ import { getSupabaseService } from '../../db/supabase';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { clearIdempotencyNoWrite, idempotency, markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { stockTxOver } from '../lib/stock-post-tx';
-import { createPostageDrafts, type PostageDraftRules } from '../lib/tms-postage-drafts';
+import { createPostageDrafts, type PostageDraftDeps, type PostageDraftRules } from '../lib/tms-postage-drafts';
 import { isUuid, parsePostageDrafts } from '../lib/tms-postage-drafts-parse';
-import { checkDoStockAvailability, loadSoHeaderForConversion, resolveShipCommitments, sofaSetPoSplitResponse } from './delivery-orders-mfg';
+import { repeatedPostageDrafts } from '../lib/tms-postage-repeat';
+import { checkDoStockAvailability, loadSoHeaderForConversion, resolveShipCommitments } from './delivery-orders-mfg';
 import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
 import { readCompanyWarehouses } from '../lib/tms-warehouses';
 import { readSoPostageDos } from '../lib/tms-so-postage-dos';
@@ -91,27 +92,40 @@ const createKey: MiddlewareHandler<TmsInternalEnv> = async (c, next) => {
 
 const lorryRules: PostageDraftRules = {
   checkStock: checkDoStockAvailability,
-  resolveCommitments: async (sb, lines, warehouseId, shortages, companyId) => {
-    const plan = await resolveShipCommitments(sb, lines, warehouseId, shortages, companyId);
-    return { bindings: plan.bindings, conflict: plan.setConflicts.length > 0 ? sofaSetPoSplitResponse(plan.setConflicts) : null };
-  },
+  resolveCommitments: async (sb, lines, warehouseId, shortages, companyId) =>
+    (await resolveShipCommitments(sb, lines, warehouseId, shortages, companyId)).bindings,
   loadSoHeader: loadSoHeaderForConversion,
 };
 
-tmsInternal.post('/delivery-orders/postage-drafts', createKey, idempotency as unknown as MiddlewareHandler<TmsInternalEnv>, async (c) => {
-  markIdempotencyNoWrite(c);
-  const parsed = parsePostageDrafts(await c.req.json().catch(() => null));
-  if (!parsed.ok) return tmsError(c, 400, 'invalid_body', parsed.message);
+const draftDeps = (c: Context<TmsInternalEnv>): PostageDraftDeps | null => {
   const url = resolveDatabaseUrl(c.env);
-  if (!url) return tmsError(c, 503, 'database_unavailable', 'The database is not available. Nothing was created');
-  const result = await createPostageDrafts({
+  return url ? {
     sb: getSupabaseService(c.env),
     runTx: stockTxOver(getSql(url)),
     companyId: c.get('companyId'),
     actor: c.get('actor'),
     idempotencyKey: c.req.header('idempotency-key')!,
     rules: lorryRules,
-  }, parsed.parcels);
+  } : null;
+};
+
+const alreadyMade: MiddlewareHandler<TmsInternalEnv> = async (c, next) => {
+  const parsed = parsePostageDrafts(await c.req.raw.clone().json().catch(() => null));
+  const deps = draftDeps(c);
+  const made = parsed.ok && deps ? await repeatedPostageDrafts(deps, parsed.parcels) : null;
+  if (!made) return next();
+  if (!made.ok) return c.json(made.body, made.status);
+  c.header('Idempotent-Replay', 'true');
+  return c.json({ parcels: made.parcels }, 201);
+};
+
+tmsInternal.post('/delivery-orders/postage-drafts', createKey, alreadyMade, idempotency as unknown as MiddlewareHandler<TmsInternalEnv>, async (c) => {
+  markIdempotencyNoWrite(c);
+  const parsed = parsePostageDrafts(await c.req.json().catch(() => null));
+  if (!parsed.ok) return tmsError(c, 400, 'invalid_body', parsed.message);
+  const deps = draftDeps(c);
+  if (!deps) return tmsError(c, 503, 'database_unavailable', 'The database is not available. Nothing was created');
+  const result = await createPostageDrafts(deps, parsed.parcels);
   if (!result.ok) return c.json(result.body, result.status);
   clearIdempotencyNoWrite(c);
   return c.json({ parcels: result.parcels }, 201);

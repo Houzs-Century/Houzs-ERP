@@ -1,14 +1,24 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { scopeToCompanyId } from './companyScope';
+import type { DeliveryType } from './delivery-type';
 import { chunkIn } from './paginate-all';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 
-/** What DOs hold of one SO line: on DRAFT DOs (lorry or postage), and on DOs that count as delivered. */
-export type TakenByDos = { draftQty: number; draftNumbers: string[]; deliveredQty: number };
+/** How many of one SO line a DRAFT DO holds, and which kind of DO it is. */
+export type DraftHolding = { doNumber: string; deliveryType: DeliveryType; qty: number };
 
-const NOTHING: TakenByDos = { draftQty: 0, draftNumbers: [], deliveredQty: 0 };
+/** What DOs hold of one SO line: on DRAFT DOs (lorry or postage), and on DOs that count as delivered. */
+export type TakenByDos = { draftQty: number; drafts: DraftHolding[]; deliveredQty: number };
+
+const NOTHING: TakenByDos = { draftQty: 0, drafts: [], deliveredQty: 0 };
+
+const withDraft = (at: TakenByDos, d: DraftHolding): TakenByDos => {
+  const same = at.drafts.find((x) => x.doNumber === d.doNumber);
+  const drafts = [...at.drafts.filter((x) => x !== same), { ...d, qty: d.qty + (same?.qty ?? 0) }];
+  return { ...at, draftQty: at.draftQty + d.qty, drafts: drafts.sort((a, b) => a.doNumber.localeCompare(b.doNumber)) };
+};
 
 /**
  * SO line id to what DOs hold of it. `ownDoIds` (the DOs this request itself
@@ -21,8 +31,8 @@ export async function takenByDos(sb: Sb, companyId: number, soItemIds: readonly 
     scopeToCompanyId(sb.from('delivery_order_items').select('delivery_order_id, so_item_id, qty'), companyId).in('so_item_id', batch).order('id').range(from, to));
   if (lines.error || lines.truncated) return null;
   const doIds = [...new Set(lines.data.map((l) => l.delivery_order_id))].filter((id) => !ownDoIds.includes(id));
-  const dos = await chunkIn<{ id: string; do_number: string; status: string }>(doIds, (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, status'), companyId).in('id', batch).order('id').range(from, to));
+  const dos = await chunkIn<{ id: string; do_number: string; status: string; delivery_type: DeliveryType }>(doIds, (batch, from, to) =>
+    scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, status, delivery_type'), companyId).in('id', batch).order('id').range(from, to));
   if (dos.error || dos.truncated) return null;
   const doOf = new Map(dos.data.map((d) => [d.id, d]));
   const taken = new Map<string, TakenByDos>();
@@ -32,7 +42,7 @@ export async function takenByDos(sb: Sb, companyId: number, soItemIds: readonly 
     if (!own || !(qty > 0)) continue;
     const at = taken.get(l.so_item_id) ?? NOTHING;
     if (own.status === 'DRAFT') {
-      taken.set(l.so_item_id, { ...at, draftQty: at.draftQty + qty, draftNumbers: [...new Set([...at.draftNumbers, own.do_number])].sort() });
+      taken.set(l.so_item_id, withDraft(at, { doNumber: own.do_number, deliveryType: own.delivery_type, qty }));
     } else if (doCountsAsDelivered(own.status)) {
       taken.set(l.so_item_id, { ...at, deliveredQty: at.deliveredQty + qty });
     }
@@ -45,8 +55,8 @@ export async function takenByDos(sb: Sb, companyId: number, soItemIds: readonly 
  * has become delivered between `first` and `now` comes off it, and so does every
  * draft of `now`.
  */
-export function leftToDeliver(soItemId: string, remaining: number, first: ReadonlyMap<string, TakenByDos>, now: ReadonlyMap<string, TakenByDos>): { left: number; drafts: TakenByDos } {
-  const drafts = now.get(soItemId) ?? NOTHING;
-  const deliveredSince = Math.max(0, drafts.deliveredQty - (first.get(soItemId) ?? NOTHING).deliveredQty);
-  return { left: Math.max(0, remaining - deliveredSince - drafts.draftQty), drafts };
+export function leftToDeliver(soItemId: string, remaining: number, first: ReadonlyMap<string, TakenByDos>, now: ReadonlyMap<string, TakenByDos>): { left: number; drafts: DraftHolding[] } {
+  const held = now.get(soItemId) ?? NOTHING;
+  const deliveredSince = Math.max(0, held.deliveredQty - (first.get(soItemId) ?? NOTHING).deliveredQty);
+  return { left: Math.max(0, remaining - deliveredSince - held.draftQty), drafts: held.drafts };
 }

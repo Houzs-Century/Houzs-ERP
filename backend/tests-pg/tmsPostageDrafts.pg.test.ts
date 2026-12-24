@@ -1,8 +1,9 @@
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { stockTxOver } from '../src/scm/lib/stock-post-tx';
-import { createPostageDrafts, postageDraftId, type PostageDraftDeps } from '../src/scm/lib/tms-postage-drafts';
+import { createPostageDrafts, type PostageDraftDeps } from '../src/scm/lib/tms-postage-drafts';
 import type { PostageParcel } from '../src/scm/lib/tms-postage-drafts-parse';
+import { postageDraftId, repeatedPostageDrafts } from '../src/scm/lib/tms-postage-repeat';
 import { autocommitClient } from './lib/autocommit-client';
 import { applyDocNoCounterMigration, assertDisposableTestDatabase, postgrestOver } from './lib/doc-no-fixture';
 
@@ -25,7 +26,7 @@ function deps(idempotencyKey: string): PostageDraftDeps {
     sb, runTx: stockTxOver(sql), companyId: 1, actor: 'TMS (user-7)', idempotencyKey,
     rules: {
       checkStock: async () => [],
-      resolveCommitments: async () => ({ bindings: new Map(), conflict: null }),
+      resolveCommitments: async () => new Map(),
       loadSoHeader: async (_sb, docNo) => ({ head: ((await sql`SELECT * FROM scm.mfg_sales_orders WHERE doc_no = ${docNo}`)[0] as Record<string, unknown>) ?? null, error: null }),
     },
   };
@@ -54,14 +55,14 @@ describePg('createPostageDrafts on Postgres', () => {
       DROP TABLE IF EXISTS scm.delivery_order_items, scm.delivery_orders, scm.mfg_sales_order_items, scm.mfg_sales_orders, scm.warehouses, scm.delivery_return_items, scm.delivery_returns, scm.consignment_delivery_order_items, scm.mfg_products, scm.entity_audit_log, scm.doc_number_counters CASCADE;
       DROP TYPE IF EXISTS scm.delivery_type CASCADE;
       CREATE TYPE scm.delivery_type AS ENUM ('LORRY', 'POSTAGE');
-      CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, name text, company_id bigint, is_default boolean, is_loan boolean DEFAULT false);
+      CREATE TABLE scm.warehouses (id uuid PRIMARY KEY, code text, name text, type text, company_id bigint, is_default boolean, is_loan boolean DEFAULT false);
       CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean DEFAULT false, customer_delivery_date date, amended_delivery_date date, ${cols(SO_TEXT, 'text')});
       CREATE TABLE scm.mfg_sales_order_items (
-        id uuid PRIMARY KEY, doc_no text, company_id bigint, warehouse_id uuid, cancelled boolean DEFAULT false, item_code text, item_group text, description text, description2 text, uom text,
+        id uuid PRIMARY KEY, doc_no text, company_id bigint, warehouse_id uuid, cancelled boolean DEFAULT false, item_code text, item_group text, stock_status text DEFAULT 'READY', description text, description2 text, uom text,
         variants jsonb, custom_specials jsonb, line_suffix text, photo_urls text[] DEFAULT '{}', allocated_batch_no text, created_at timestamptz DEFAULT now(), ${cols(LINE_NUMBERS, 'integer DEFAULT 0')});
       CREATE TABLE scm.delivery_orders (
         id uuid PRIMARY KEY, company_id bigint NOT NULL, delivery_type scm.delivery_type NOT NULL, status text NOT NULL, is_dropship boolean, warehouse_id uuid, do_date date, expected_delivery_at date,
-        customer_delivery_date date, salesperson_id uuid, venue_id uuid, created_by uuid NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz,
+        customer_delivery_date date, salesperson_id uuid, venue_id uuid, created_by uuid NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz, courier_code text, courier_order_ref text, courier_tracking_no text,
         ${cols(TEXT_HEADER, 'text')}, ${cols(SUMS, 'bigint DEFAULT 0')}, UNIQUE (do_number));
       CREATE TABLE scm.delivery_order_items (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(), delivery_order_id uuid NOT NULL REFERENCES scm.delivery_orders(id), company_id bigint NOT NULL, so_item_id uuid, photo_urls text[] NOT NULL,
@@ -85,9 +86,9 @@ describePg('createPostageDrafts on Postgres', () => {
   beforeEach(async () => {
     await sql.unsafe('TRUNCATE scm.delivery_order_items, scm.delivery_orders, scm.mfg_sales_order_items, scm.mfg_sales_orders, scm.warehouses, scm.entity_audit_log').simple();
     await sql`INSERT INTO scm.warehouses (id, code, company_id, is_default) VALUES (${WH}, 'KL', 1, true)`;
-    await sql`INSERT INTO scm.mfg_sales_orders (doc_no, company_id, status, debtor_code, debtor_name, address1) VALUES ('SO-1', 1, 'CONFIRMED', 'C-1', 'Tan', '12 Jalan ABC')`;
+    await sql`INSERT INTO scm.mfg_sales_orders (doc_no, company_id, status, debtor_code, debtor_name, address1, phone, postcode) VALUES ('SO-1', 1, 'CONFIRMED', 'C-1', 'Tan', '12 Jalan ABC', '0123456789', '40000'), ('SO-2', 1, 'CONFIRMED', 'C-1', 'Tan', '12 Jln ABC', '0123456789', '40100')`;
     for (const [n, code] of [[1, 'CHAIR-1'], [2, 'CHAIR-2'], [3, 'BOOM']] as const) {
-      await sql`INSERT INTO scm.mfg_sales_order_items (id, doc_no, company_id, warehouse_id, item_code, item_group, description, line_no, qty, unit_price_sen) VALUES (${id(n)}, 'SO-1', 1, ${WH}, ${code}, 'chair', ${code}, ${n}, 5, 1000)`;
+      await sql`INSERT INTO scm.mfg_sales_order_items (id, doc_no, company_id, warehouse_id, item_code, item_group, description, line_no, qty, unit_price_sen) VALUES (${id(n)}, 'SO-1', 1, ${WH}, ${code}, 'accessory', ${code}, ${n}, 5, 1000)`;
     }
   });
 
@@ -119,7 +120,7 @@ describePg('createPostageDrafts on Postgres', () => {
     expect(both.filter((r) => r.ok)).toHaveLength(1);
     const made = await sql`SELECT do_number FROM scm.delivery_orders`;
     expect(made).toHaveLength(1);
-    expect(both.find((r) => !r.ok)).toMatchObject({ status: 409, body: { error: 'over_remaining', soItemId: id(1), message: `CHAIR-1 on SO-1: 5 asked, 0 left to deliver. 5 already on draft ${made[0]!.do_number}` } });
+    expect(both.find((r) => !r.ok)).toMatchObject({ status: 409, body: { error: 'already_on_draft', soItemId: id(1), drafts: [{ doNumber: made[0]!.do_number, deliveryType: 'POSTAGE', qty: 5 }] } });
   });
 
   test('a lorry DO confirmed after the first check: the check under the lock sees it, nothing is written', async () => {
@@ -135,6 +136,30 @@ describePg('createPostageDrafts on Postgres', () => {
     };
     expect(await createPostageDrafts(d, [parcel([1, 5])])).toMatchObject({ status: 409, body: { error: 'over_remaining', message: 'CHAIR-1 on SO-1: 5 asked, 1 left to deliver' } });
     expect(await sql`SELECT do_number FROM scm.delivery_orders`).toEqual([{ do_number: 'HC-DO-LORRY' }]);
+  });
+
+  test('another address under the same key: the draft is changed; with a courier order it is refused and stays', async () => {
+    await sql`INSERT INTO scm.mfg_sales_order_items (id, doc_no, company_id, warehouse_id, item_code, item_group, line_no, qty) VALUES (${id(4)}, 'SO-2', 1, ${WH}, 'CHAIR-4', 'accessory', 1, 5)`;
+    const choose = (addressSoNumber: string) => [{ ...parcel([1, 1], [4, 1]), addressSoNumber }];
+    const saved = async () => (await sql`SELECT address1, postcode FROM scm.delivery_orders`).map((d) => ({ ...d }));
+    const first = await createPostageDrafts(deps(KEY), choose('SO-1'));
+    expect(first).toMatchObject({ ok: true });
+    expect(await repeatedPostageDrafts(deps(KEY), choose('SO-2'))).toEqual(first);
+    expect(await saved()).toEqual([{ address1: '12 Jln ABC', postcode: '40100' }]);
+    await sql`UPDATE scm.delivery_orders SET courier_code = 'SPX', courier_order_ref = 'R-1'`;
+    expect(await repeatedPostageDrafts(deps(KEY), choose('SO-1'))).toMatchObject({ status: 409, body: { error: 'courier_order_exists' } });
+    expect(await saved()).toEqual([{ address1: '12 Jln ABC', postcode: '40100' }]);
+  });
+
+  test('the TMS books the courier while the address is being changed: refused, the address stays', async () => {
+    await sql`INSERT INTO scm.mfg_sales_order_items (id, doc_no, company_id, warehouse_id, item_code, item_group, line_no, qty) VALUES (${id(4)}, 'SO-2', 1, ${WH}, 'CHAIR-4', 'accessory', 1, 5)`;
+    const choose = (addressSoNumber: string) => [{ ...parcel([1, 1], [4, 1]), addressSoNumber }];
+    expect(await createPostageDrafts(deps(KEY), choose('SO-1'))).toMatchObject({ ok: true });
+    const d = deps(KEY);
+    const loadSoHeader = d.rules.loadSoHeader;
+    d.rules = { ...d.rules, loadSoHeader: async (...args) => { await sql`UPDATE scm.delivery_orders SET courier_order_ref = 'R-1'`; return loadSoHeader(...args); } };
+    expect(await repeatedPostageDrafts(d, choose('SO-2'))).toMatchObject({ status: 409, body: { error: 'courier_order_exists' } });
+    expect((await sql`SELECT address1 FROM scm.delivery_orders`)[0]!.address1).toBe('12 Jalan ABC');
   });
 
   test('two keys at the same moment: two DOs with different numbers', async () => {

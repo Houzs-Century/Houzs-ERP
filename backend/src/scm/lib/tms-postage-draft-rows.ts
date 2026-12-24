@@ -28,6 +28,24 @@ export type DraftParcel = {
 const phone = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? (normalizePhone(v) ?? v) : null);
 const orNull = (v: unknown): unknown => v ?? null;
 
+/** Who the DO goes to and where, from the SO staff chose. Also written alone when staff change that choice. */
+export const draftAddressRow = (to: SoHead) => ({
+  debtor_name: orNull(to.debtor_name),
+  address1: orNull(to.address1),
+  address2: doAddress2(to),
+  city: orNull(to.city),
+  state: orNull(to.customer_state),
+  customer_state: orNull(to.customer_state),
+  customer_country: orNull(to.customer_country),
+  postcode: orNull(to.postcode),
+  phone: phone(to.phone),
+  email: orNull(to.email),
+  building_type: orNull(to.building_type),
+  emergency_contact_name: orNull(to.emergency_contact_name),
+  emergency_contact_phone: phone(to.emergency_contact_phone),
+  emergency_contact_relationship: orNull(to.emergency_contact_relationship),
+});
+
 /**
  * The `delivery_orders` row of one parcel. Same fields as Convert to DO
  * (`createDoFromSoLinesHandler`); who and where come from `addressHead`, the SO
@@ -35,7 +53,7 @@ const orNull = (v: unknown): unknown => v ?? null;
  * in a sibling parcel are not listed as still pending.
  */
 export function draftHeaderRow(p: DraftParcel, companyId: number, today: string, soLines: Iterable<DeliverableLine>, pickedQty: ReadonlyMap<string, number>) {
-  const { firstHead: so, addressHead: to } = p;
+  const { firstHead: so } = p;
   const planned = soPlannedDeliveryDate(so);
   const ownLines = [...soLines].filter((l) => p.docNos.includes(l.docNo));
   return {
@@ -48,23 +66,10 @@ export function draftHeaderRow(p: DraftParcel, companyId: number, today: string,
     warehouse_id: p.warehouseId,
     so_doc_no: so.doc_no,
     debtor_code: orNull(so.debtor_code),
-    debtor_name: orNull(to.debtor_name),
+    ...draftAddressRow(p.addressHead),
     do_date: today,
     expected_delivery_at: planned ?? today,
     customer_delivery_date: planned ?? today,
-    address1: orNull(to.address1),
-    address2: doAddress2(to),
-    city: orNull(to.city),
-    state: orNull(to.customer_state),
-    customer_state: orNull(to.customer_state),
-    customer_country: orNull(to.customer_country),
-    postcode: orNull(to.postcode),
-    phone: phone(to.phone),
-    email: orNull(to.email),
-    building_type: orNull(to.building_type),
-    emergency_contact_name: orNull(to.emergency_contact_name),
-    emergency_contact_phone: phone(to.emergency_contact_phone),
-    emergency_contact_relationship: orNull(to.emergency_contact_relationship),
     salesperson_id: orNull(so.salesperson_id),
     agent: orNull(so.agent),
     customer_type: orNull(so.customer_type),
