@@ -9,14 +9,15 @@ import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { downloadBulkExcel } from "./aiApprovalExcel";
 import type { ApprovalAttach } from "./aiApprovalPdf";
 import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
+import { ApprovalOrders, ordersLine, type SittingOrder } from "./ApprovalOrders";
 import { ApprovalPhoto, type ApprovalFile } from "./ApprovalPhoto";
-import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
+import { checkText, fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
 
 /** One high-risk AI change on the person's approval list (GET /api/mcp-admin/me/approvals/list). */
 export type ApprovalItem = {
   id: string;
-  state: "waiting" | "running" | "stopped" | "done" | "failed" | "rejected" | "expired";
+  state: "waiting" | "running" | "stopped" | "done" | "failed" | "check" | "rejected" | "expired";
   title: string;
   module: string;
   tier: "high" | "normal";
@@ -35,6 +36,7 @@ export type ApprovalItem = {
   blocked?: string;
   valuesHidden?: boolean;
   bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; job?: boolean; rows: { row: number; ok: boolean; text: string }[] };
+  orders?: SittingOrder[];
   canContinue?: boolean;
   canRetry?: boolean;
   retriedAs?: string;
@@ -79,6 +81,7 @@ const STATE_LABEL: Record<ApprovalItem["state"], { text: string; tone: "accent" 
   stopped: { text: "Stopped part way", tone: "error" },
   done: { text: "Done", tone: "success" },
   failed: { text: "Approved, the ERP refused it", tone: "error" },
+  check: { text: "Not known, check in the ERP", tone: "error" },
   rejected: { text: "Rejected", tone: "neutral" },
   expired: { text: "Expired", tone: "neutral" },
 };
@@ -146,6 +149,7 @@ export const partWord = (it: ApprovalItem): "step" | "row" => (it.bulk?.job ? "s
 
 /** One line that says what a change does, for the closed row. */
 export function summaryLine(it: ApprovalItem): string {
+  if (it.orders) return ordersLine(it.orders);
   if (it.bulk) {
     const b = it.bulk;
     const part = partWord(it);
@@ -161,6 +165,7 @@ export function summaryLine(it: ApprovalItem): string {
 
 /** The rows of a bulk change, or the steps of a job, that did not go through, as lines. */
 export const rowProblems = (it: ApprovalItem): string[] => {
+  if (it.orders) return [];
   const Part = partWord(it) === "step" ? "Step" : "Row";
   return (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
 };
@@ -372,7 +377,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
       {open && (
         <>
           {it.file && <ApprovalPhoto it={it} />}
-          {it.pairs.length > 0 && <PairsTable it={it} />}
+          {it.orders ? <ApprovalOrders orders={it.orders} /> : it.pairs.length > 0 && <PairsTable it={it} />}
           {problems.length > 0 && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-err">{problems.join("\n")}</pre>}
           {notes.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}
         </>
@@ -407,7 +412,7 @@ function MoreActions({ it, run }: { it: ApprovalItem; run: AiApprovalRun }) {
 /** One change on the person's list: its tick box, body, then what they can do with it. */
 export function ApprovalCard({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiApprovalRun; now: number; startOpen: boolean; tick?: { on: boolean; toggle: () => void } }) {
   const note = noteFor(run, it.id);
-  const result = resultText(it.result, it.state === "done");
+  const result = it.state === "check" ? checkText(it.result) : resultText(it.result, it.state === "done");
   const [typed, setTyped] = useState("");
   const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   return (

@@ -18,6 +18,7 @@ export type CatalogRoute = {
   reviewed?: boolean;
   replacesRows?: boolean;
   listKeys?: Record<string, string | { from: string; id?: string; match: Record<string, string>; atLeast?: boolean; every?: string[] }>;
+  readKeys?: Record<string, string>;
   current?: CurrentValue;
   sends?: RouteSend[];
   requireBody?: Record<string, unknown>;
