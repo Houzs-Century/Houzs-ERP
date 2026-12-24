@@ -566,14 +566,14 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed", "cardNotes", "needsSlip", "rowsNeed", "mustHave"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed", "cardNotes", "needsSlip", "rowsNeed", "mustHave", "reviewShows", "namedBy"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   /* Owner 2026-12-22 (全部开放): a route he named stays shut only on the MUST_NEVER_OPEN list; everything else he
      opened runs at high, so it waits for his own Approve click in the ERP. */
   if (ov.open) {
     out.opened = true;
     out.tier = "high"; // every opened action waits for the person's own Approve in the ERP
-    delete out.reason;
+    if (ov.reason === undefined) delete out.reason;
     const shut = neverOpenable(out.path);
     if (shut) {
       out.tier = "never";

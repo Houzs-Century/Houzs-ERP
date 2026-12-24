@@ -235,7 +235,7 @@ export function jobPayload(rows: readonly Prepared[], given: string, company: st
   const summary = [
     `One piece of work in ${rows.length} step${rows.length === 1 ? "" : "s"}: ${name || `${rows.length} step${rows.length === 1 ? "" : "s"}`}.`,
     `Company: ${company ?? "your current company"}`,
-    `Module: ${modules.join(", ")}; risk: ${call.tier} (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP`,
+    `Module: ${modules.join(", ")}; risk: ${call.tier}${call.reason ? ` (${call.reason})` : ""}: it is finished only by your own Approve click on the approval list in the ERP`,
     ...JOB_PARTIAL_LINES,
     ...rows.map((r, i) => {
       const [head, ...rest] = r.summary.split("\n");

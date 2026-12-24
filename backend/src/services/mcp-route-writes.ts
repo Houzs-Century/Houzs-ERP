@@ -98,7 +98,7 @@ const DECISION_PATH = /\/([a-z]+-)*(approve|reject)(-[a-z]+)*(\/|$)|\{[^}]*(appr
 const DECISION_BODY = ["reason", "note", "notes", "remark", "remarks", "comment", "comments"];
 const DECISION_BODY_ALSO: Record<string, string[]> = { "/api/assr/:id/approve": ["ncr_category", "quality_review_passed"], "/api/scm/mrp/transfer-suggestions/approve": ["moves", "sofaSets", "transferDate"] };
 const DEACTIVATE_KEY = /^(is_?)?(active|enabled)$/i;
-const LIST_REVIEWS: ReadonlySet<string> = new Set(["role", "role-page-access", "user-brands", "user-companies"]);
+const LIST_REVIEWS: ReadonlySet<string> = new Set(["role", "role-page-access", "user-brands", "user-companies", "pos-event"]);
 const DELETE_STAMP = /^(trashed|deleted|removed|archived|hidden)_?at$/i;
 const RECIPIENT_KEY_NEVER_THROUGH_AI = /(email_?for|for_?survey|survey_?email|customer_?email|recipient|send_?to|reply_?to|whatsapp|^from_?address$|^cc$|^bcc$)/i;
 const NOTIFY_KEY = /notify/i;
@@ -552,6 +552,7 @@ const named = (names: Names, v: unknown): string => show(inNames(names, v));
 
 /** Before and after of one field, opened up into its rows and cells when both sides are lists or tables. */
 export function fieldPairs(route: CatalogRoute | null, key: string, before: unknown, after: unknown, names: Names): { field: string; before: string; after: string }[] {
+  if (route?.reviewShows?.includes(key)) return [];
   const inside = before === undefined || isPersonKey(key) ? null : listChanges(key, before, after, listRule(route, key));
   return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: c.field.replace(CONTROL_CHARS, " ").slice(0, 240), before: named(names, c.before), after: named(names, c.after) }));
 }
@@ -733,19 +734,20 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     `Company: ${req.company ?? "your current company"}${known || relay ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
     ...(twin ? [twin] : []),
     ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
-    `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
+    `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? `${call.reason ? ` (${call.reason})` : ""}: it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
+    ...(route.namedBy && known ? [`Record: ${route.namedBy.map((k) => show(recordValue(route, before, k))).join(" ")}`] : []),
     ...(route.cardNotes ?? []),
     ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : named(people.names, String(body[k]))}`),
     ...people.notes,
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
     ...(route.typed ? [`${route.typed.label}: you type it yourself on the approval card in the ERP. The AI never sees it and cannot send one.`] : []),
     ...(removal ? removal.lines : []),
-    ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route, people.names).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
+    ...(route.review ? [...reviewed.lines, ...[...(reviewed.pairs ?? []).map((x) => `${x.field}: ${x.before} -> ${x.after}`), ...(route.reviewShows ? changeLines(known ? before : null, body, route, people.names) : [])].map((l) => `- ${l}`)] : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route, people.names).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${asked}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), ...(Object.keys(people.names).length ? { names: people.names } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(reviewed.pairs?.length ? { reviewPairs: reviewed.pairs } : {}), ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }

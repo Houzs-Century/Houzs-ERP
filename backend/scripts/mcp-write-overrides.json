@@ -247,8 +247,39 @@
    "before": "/api/record-reads/planning-job/:type/:id"
   },
   "PUT /api/pos-admin/events/:projectId": {
-   "reason": "POS event setup: its cashier list decides who may sign in to the tills with a PIN; cashier PIN logins stay in the ERP",
-   "open": true
+   "open": true,
+   "body": [
+    "catalog_scope",
+    "item_ids",
+    "price_overrides",
+    "receipt_header",
+    "sst_default",
+    "stock_source_warehouse_id"
+   ],
+   "types": {
+    "catalog_scope": "string",
+    "item_ids": "array",
+    "price_overrides": "array",
+    "receipt_header": "string|null",
+    "sst_default": "boolean",
+    "stock_source_warehouse_id": "string|null"
+   },
+   "before": "/api/pos-admin/events/:projectId",
+   "review": "pos-event",
+   "reviewShows": [
+    "item_ids",
+    "price_overrides",
+    "stock_source_warehouse_id"
+   ],
+   "refuseKeys": [
+    "cashier_ids",
+    "terminal_ids"
+   ],
+   "refuseKeysWhy": "it decides who may sign in to the tills, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "cardNotes": [
+    "Tills already prepared get this only after someone presses Push catalog update in the ERP. Cashiers and tills on this event do not change."
+   ],
+   "reason": "it changes what a fair sells and at what price"
   },
   "PUT /api/pos-admin/settings/:group": {
    "tier": "high",
@@ -263,8 +294,14 @@
    "review": "pos-settings"
   },
   "PATCH /api/fleet-maintenance/off-road/:windowId/end": {
-   "reason": "delete is never offered through the AI connector (ending an off-road window deletes its maintenance row)",
-   "open": true
+   "open": true,
+   "body": [],
+   "before": "/api/record-reads/lorry-off-road/:windowId",
+   "cardNotes": [
+    "The lorry is back on the road from today, for both companies. If the period has not started yet, it is removed."
+   ],
+   "reason": "it puts a lorry back into planning for both companies",
+   "review": "lorry-back"
   },
   "PUT /api/position-capabilities/:positionId": {
    "reason": "a position's capabilities: who may do what (review 2026-12-15)",
@@ -274,8 +311,25 @@
    ]
   },
   "POST /api/announcements/:id/remind": {
-   "reason": "delete is never offered through the AI connector (remind wipes everyone's acknowledgements)",
-   "open": true
+   "open": true,
+   "body": [
+    "scope"
+   ],
+   "types": {
+    "scope": "string"
+   },
+   "before": "/api/record-reads/announcements/:id",
+   "cardNotes": [
+    "Reminds only the people who have not confirmed they read it. Everyone's confirmations stay."
+   ],
+   "requireBody": {
+    "scope": "unacked"
+   },
+   "requireBodyWhy": "reminding everyone would wipe the record of who has already confirmed, so that is done by the person in the ERP",
+   "reason": "it puts the notice in front of staff again",
+   "namedBy": [
+    "title"
+   ]
   },
   "PUT /api/scm/lorry-capacity/lorries/:id/repair-days": {
    "reason": "replaces the lorry's repair window and deletes the previous one",
@@ -391,11 +445,30 @@
    "open": true
   },
   "PATCH /api/pos-admin/cashiers/:id": {
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
    "open": true,
-   "opensKeys": [
-    "bank_note",
-    "role"
+   "body": [
+    "name",
+    "phone",
+    "working_hours_note"
+   ],
+   "types": {
+    "name": "string",
+    "phone": "string|null",
+    "working_hours_note": "string|null"
+   },
+   "before": "/api/record-reads/pos-cashiers/:id",
+   "refuseKeys": [
+    "role",
+    "active",
+    "event_ids",
+    "max_discount_pct",
+    "bank_note"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "reason": "it changes a cashier's record",
+   "namedBy": [
+    "code",
+    "name"
    ]
   },
   "POST /api/pos-admin/cashiers": {
@@ -2412,16 +2485,55 @@
    "open": true
   },
   "PATCH /api/positions/:id": {
-   "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
-   "open": true
+   "open": true,
+   "body": [
+    "sort_order"
+   ],
+   "types": {
+    "sort_order": "integer"
+   },
+   "before": "/api/record-reads/positions/:id",
+   "refuseKeys": [
+    "name",
+    "level",
+    "department_id",
+    "active"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "reason": "it changes the company's structure",
+   "namedBy": [
+    "name"
+   ]
   },
   "POST /api/departments": {
    "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
    "open": true
   },
   "PATCH /api/departments/:id": {
-   "reason": "who may do what: a department's name decides the access of every Title in it without a policy row (review 2026-12-15)",
-   "open": true
+   "open": true,
+   "body": [
+    "color",
+    "description",
+    "headcount_target",
+    "sort_order"
+   ],
+   "types": {
+    "color": "string",
+    "description": "string|null",
+    "headcount_target": "integer|null",
+    "sort_order": "integer"
+   },
+   "before": "/api/record-reads/departments/:id",
+   "refuseKeys": [
+    "name",
+    "code",
+    "lead_user_id"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "reason": "it changes the company's structure",
+   "namedBy": [
+    "name"
+   ]
   },
   "PUT /api/position-policy/:positionId": {
    "reason": "who may do what: positions, position policy and cashier access (review 2026-12-15)",
@@ -7559,8 +7671,30 @@
    "open": true
   },
   "PATCH /api/mail-center/addresses/:id": {
-   "reason": "a mailbox address assigned to a person gives them that mailbox: access, never through the AI (review 2026-12-17)",
-   "open": true
+   "open": true,
+   "body": [
+    "label"
+   ],
+   "types": {
+    "label": "string|null"
+   },
+   "before": "/api/record-reads/mailboxes/:id",
+   "refuseKeys": [
+    "assignedUserId",
+    "assignedUserName",
+    "assignedDept",
+    "assignedPosition",
+    "departmentId",
+    "active"
+   ],
+   "refuseKeysWhy": "it decides what a person may see or do, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
+   "cardNotes": [
+    "Only the mailbox's label changes. Who can read it does not."
+   ],
+   "reason": "it changes a company mailbox",
+   "namedBy": [
+    "address"
+   ]
   },
   "POST /api/hr/employees/bulk-link": {
    "reason": "links staff logins to employee records: identity and access, never through the AI (review 2026-12-17)",

@@ -1060,6 +1060,11 @@
    "perm": [
     "scm.payment_voucher.post"
    ]
-  }
+  },
+  "mailboxes": {"db": "sql", "table": "email_addresses", "cols": ["id"], "scope": "active", "check": "mailAdmin", "show": ["id", "address", "label", "assigned_user_name", "assigned_dept", "assigned_position", "active"]},
+  "pos-cashiers": {"db": "sql", "table": "pos_cashiers", "cols": ["id"], "scope": "active", "perm": ["pos.manage"], "show": ["id", "code", "name", "phone", "working_hours_note", "role", "active"]},
+  "departments": {"db": "sql", "table": "departments", "cols": ["id"], "scope": "none", "show": ["id", "name", "code", "description", "color", "headcount_target", "sort_order"]},
+  "positions": {"db": "sql", "table": "positions", "cols": ["id"], "scope": "none", "show": ["id", "name", "sort_order", "active"]},
+  "lorry-off-road": {"db": "sb", "table": "lorry_maintenance", "cols": ["id"], "scope": "none", "show": ["id", "lorry_id", "unavailable_from", "unavailable_to", "reason"]}
  }
 }

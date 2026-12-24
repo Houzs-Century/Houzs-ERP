@@ -125,8 +125,8 @@ describe("closed gaps: body types, full-replace keys and input lists (owner 2026
     const left = Object.keys((GAPS as { routes: Record<string, string> }).routes);
     /* Rose from 8 to 30 on 2026-12-22: the owner opened the account, PIN and message actions, and 22 of them have
        no single-record page the AI can read first, so each is listed here with that reason. 35 since #6834: five that were counted as working had the ERP's reply
-       listed as their fields, so they never worked; they are now listed instead of hidden. */
-    expect(left.length).toBeLessThanOrEqual(35);
+       listed as their fields, so they never worked; they are now listed instead of hidden. 28 since the owner's field rules of 2026-12-25 gave seven of them a page to read first. */
+    expect(left.length).toBeLessThanOrEqual(28);
     for (const k of left) expect(((GAPS as { routes: Record<string, string> }).routes[k] ?? "").length, k).toBeGreaterThan(20);
   });
 });

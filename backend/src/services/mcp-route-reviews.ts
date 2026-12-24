@@ -18,7 +18,8 @@ const sameId = (a: unknown, b: unknown): boolean => (typeof a === "string" || ty
 export type ReviewDeps = { user: AuthUser; read(path: string, company: string | null): Promise<DocRead> };
 
 /** What a reviewed route shows the person, and the pin a confirm compares: any change to it since the proposal refuses the run. */
-export type ReviewResult = { ok: true; lines: string[]; pin: string } | { ok: false; why: string };
+export type ReviewPair = { field: string; before: string; after: string };
+export type ReviewResult = { ok: true; lines: string[]; pin: string; pairs?: ReviewPair[] } | { ok: false; why: string };
 
 type Powers = { id: number; name: string; permissions: string[]; scopeToPic: boolean; levels: Record<string, string>; rows?: Record<string, string> };
 
@@ -491,6 +492,79 @@ function reviewPosSettings(params: Record<string, string>, body: Obj, before: un
   return { ok: true, lines: [`POS ${group} settings`, ...(lines.length ? lines : ["no field changes"])], pin: pinOf({ group, was }) };
 }
 
+const rm = (sen: unknown): string => `RM ${(Number(sen) / 100).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+async function reviewLorryBack(deps: ReviewDeps, before: unknown, company: string | null): Promise<ReviewResult> {
+  const w = obj(before);
+  if (typeof w.lorry_id !== "string" || !w.unavailable_from || !w.unavailable_to) return refuse("the lorry's off-road period could not be read");
+  const r = await readAs(deps, `/api/record-reads/lorries/${encodeURIComponent(w.lorry_id)}`, company, "the lorry");
+  if (!r.ok) return r;
+  const row = obj(r.value);
+  const plate = row.plate ?? obj(row.record).plate;
+  if (!plate) return refuse("the lorry's plate could not be read");
+  const until = String(w.unavailable_to).slice(0, 10);
+  return { ok: true, lines: [`Lorry: ${show(plate)}. Off the road from ${show(String(w.unavailable_from).slice(0, 10))} ${until >= "9999" ? "with no end date" : `to ${show(until)}`}. Reason: ${show(w.reason)}`], pin: pinOf([w.lorry_id, w.unavailable_from, w.unavailable_to, w.reason]) };
+}
+
+async function reviewPosEvent(deps: ReviewDeps, body: Obj, before: unknown, company: string | null): Promise<ReviewResult> {
+  const was = obj(before);
+  if (!Array.isArray(was.items) || !Array.isArray(was.price_overrides) || !Array.isArray(was.item_ids)) return refuse("the event's POS setup could not be read to compare");
+  const items = new Map(was.items.map(obj).map((i) => [Number(i.id), i]));
+  const nameOf = (id: number): string => `${show(items.get(id)?.item_code)} ${show(items.get(id)?.name)}`;
+  const lines = [`Event: ${show(was.event_name)} (${show(was.event_code)})`];
+  const pairs: ReviewPair[] = [];
+  if (body.catalog_scope !== undefined && body.catalog_scope !== "ALL" && body.catalog_scope !== "PICK") return refuse("catalog_scope takes ALL or PICK");
+
+  if (typeof body.receipt_header === "string" && body.receipt_header.length > 500) return refuse("the receipt header is longer than 500 characters, too long to show in full");
+
+  if (body.price_overrides !== undefined) {
+    const now = new Map<number, number>();
+    for (const row of list(body.price_overrides).map(obj)) {
+      const id = Number(row.pos_item_id);
+      const sen = row.price_sen;
+      if (!items.has(id)) return refuse(`item ${show(row.pos_item_id)} is not a POS item of this company`);
+      if (now.has(id)) return refuse(`${nameOf(id)} is in the prices twice`);
+      if (typeof sen !== "number" || !Number.isInteger(sen) || sen < 0) return refuse(`the price of ${nameOf(id)} must be a whole number of sen, 0 or more`);
+      now.set(id, sen);
+    }
+    const had = new Map(was.price_overrides.map(obj).map((r) => [Number(r.pos_item_id), Number(r.price_sen)]));
+    const usual = (id: number): string => `no event price (sells at ${rm(items.get(id)?.price_sen)})`;
+    const moved = [...new Set([...had.keys(), ...now.keys()])].filter((id) => had.get(id) !== now.get(id));
+    for (const id of moved) pairs.push({ field: `Event price of ${nameOf(id)}`, before: had.has(id) ? rm(had.get(id)) : usual(id), after: now.has(id) ? rm(now.get(id)) : usual(id) });
+    const kept = [...now.keys()].filter((id) => !moved.includes(id)).length;
+    if (!moved.length) lines.push("Event prices: no change.");
+    else if (kept) lines.push(`Event prices that stay as they are: ${kept}`);
+  }
+
+  if (body.item_ids !== undefined) {
+    const now = [...new Set(list(body.item_ids).map(Number))];
+    const stray = now.find((id) => !items.has(id));
+    if (stray !== undefined) return refuse(`item ${show(stray)} is not a POS item of this company`);
+    const had = was.item_ids.map(Number);
+    for (const id of now.filter((x) => !had.includes(x))) pairs.push({ field: `Pick list, ${nameOf(id)}`, before: "not on it", after: "on it" });
+    for (const id of had.filter((x) => !now.includes(x))) pairs.push({ field: `Pick list, ${nameOf(id)}`, before: "on it", after: "taken off" });
+    lines.push(`Pick list: ${had.length} items -> ${now.length} items`);
+  }
+  const scope = body.catalog_scope ?? was.catalog_scope;
+  const picked = body.item_ids === undefined ? was.item_ids.length : list(body.item_ids).length;
+  if (scope === "PICK" && picked === 0) return refuse("this event would sell only the pick list, and the pick list would be empty, so nothing could be sold");
+
+  if (body.stock_source_warehouse_id !== undefined) {
+    const r = await readAs(deps, "/api/scm/inventory/warehouses", company, "the warehouses");
+    if (!r.ok) return r;
+    const all = list(obj(r.value).warehouses).map(obj);
+    const label = (id: unknown): string | null => {
+      if (id === null || id === "") return "the POS store in General";
+      const w = all.find((x) => sameId(x.id, id));
+      return w ? `${show(w.code)} ${show(w.name)}` : null;
+    };
+    const next = label(body.stock_source_warehouse_id);
+    if (!next) return refuse("that stock source is not a warehouse of this company");
+    pairs.push({ field: "Stock source", before: label(was.stock_source_warehouse_id) ?? "a warehouse no longer listed", after: next });
+  }
+  return { ok: true, lines, pairs, pin: pinOf({ prices: was.price_overrides, picks: was.item_ids, scope: was.catalog_scope, stock: was.stock_source_warehouse_id }) };
+}
+
 /** Run a route's reviewed check: at propose for the summary and pin, and again at confirm with the person approving. */
 export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params: Record<string, string>, body: unknown, before: unknown, company: string | null): Promise<ReviewResult> {
   const b = obj(body);
@@ -518,6 +592,10 @@ export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params:
       return reviewSalesChange(deps, route, params, before, company);
     case "pos-settings":
       return reviewPosSettings(params, b, before);
+    case "lorry-back":
+      return reviewLorryBack(deps, before, company);
+    case "pos-event":
+      return reviewPosEvent(deps, b, before, company);
     case undefined:
       return { ok: true, lines: [], pin: "" };
   }

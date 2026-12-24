@@ -265,11 +265,14 @@ export function approvalPairs(payload: Obj): ApprovalPair[] {
   const names = namesOf(payload);
   const method = s(payload.method);
   const route = matchRoute(method, s(payload.path))?.route ?? null;
-  return Object.keys(body).flatMap((field) =>
+  const named = (Array.isArray(payload.reviewPairs) ? payload.reviewPairs.map(obj) : []).map((x) => ({ field: s(x.field), before: s(x.before), after: s(x.after) }));
+  const sent = Object.keys(body).filter((field) => !(named.length && route?.reviewShows?.includes(field)));
+  const plain = sent.flatMap((field) =>
     fp
       ? fieldPairs(route, field, typeof fp[field] === "string" ? parsed(fp[field] as string) : undefined, body[field], names)
       : [{ field, before: relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)"), after: show(inNames(names, body[field])) }],
   );
+  return [...named, ...plain];
 }
 
 /**
