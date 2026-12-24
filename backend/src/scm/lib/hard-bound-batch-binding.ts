@@ -57,7 +57,8 @@
 // ----------------------------------------------------------------------------
 
 import { HARD_BOUND_COMPANY_ID } from './binding-mode';
-import { canonicalVariantKey, computeVariantKey, VARIANT_SPEC_SELECT, variantSpecOf, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, type VariantAttrs } from '../shared';
+import { VARIANT_SPEC_SELECT, variantSpecOf } from './variant-spec-select';
 import { SO_LINK_DEAD_STATUSES } from './release-so-po-allocations';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { chunkIn, paginateAll } from './paginate-all';

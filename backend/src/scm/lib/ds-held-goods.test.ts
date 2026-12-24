@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { boundPoClaims, heldByBatch, heldKey, heldOrderOf } from './ds-held-goods';
+import { withArrowAliases } from './fake-postgrest';
 
 type Row = Record<string, unknown>;
 
@@ -7,8 +8,9 @@ function fakeDb(tables: Record<string, Row[]>) {
   return {
     from(table: string) {
       const filters: Array<(r: Row) => boolean> = [];
+      let cols = '';
       const q = {
-        select: () => q,
+        select: (c?: string) => { cols = c ?? ''; return q; },
         eq: (col: string, v: unknown) => { filters.push((r) => r[col] === v); return q; },
         in: (col: string, vs: unknown[]) => {
           if (vs.some((v) => v == null)) throw new Error(`null in ${table}.${col} filter`);
@@ -17,7 +19,7 @@ function fakeDb(tables: Record<string, Row[]>) {
         },
         order: () => q,
         range: () => q,
-        then: (ok: (v: { data: Row[]; error: null }) => unknown) => ok({ data: (tables[table] ?? []).filter((r) => filters.every((f) => f(r))), error: null }),
+        then: (ok: (v: { data: Row[]; error: null }) => unknown) => ok({ data: (tables[table] ?? []).filter((r) => filters.every((f) => f(r))).map((r) => withArrowAliases(r, cols)), error: null }),
       };
       return q;
     },

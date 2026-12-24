@@ -127,13 +127,6 @@ export const VARIANT_SPEC_FIELDS = [
   'specials',
 ] as const;
 
-/** Select list that reads only the specification out of a `variants` column. */
-export const VARIANT_SPEC_SELECT = VARIANT_SPEC_FIELDS.map((f) => `${f}:variants->${f}`).join(', ');
-
-/** The specification of a row read with VARIANT_SPEC_SELECT. */
-export const variantSpecOf = (row: object): VariantAttrs =>
-  Object.fromEntries(VARIANT_SPEC_FIELDS.map((f) => [f, (row as Record<string, unknown>)[f]])) as VariantAttrs;
-
 /* ── Bucket IDENTITY (PR #5609 follow-up) ─────────────────────────────────────
    computeVariantKey above is unchanged: it is the key every reader and every
    company-1 writer has always computed. What follows only COMPARES keys.

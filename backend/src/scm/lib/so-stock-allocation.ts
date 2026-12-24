@@ -53,7 +53,8 @@
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { DINING_BOUND_COMPANY_ID, HARD_BOUND_COMPANY_ID, HARD_BOUND_GROUPS, variantTrackedCompany } from './binding-mode';
 import { takeBoundFromSofaStock, withholdPooledHolds } from './c2-order-bound';
-import { canonicalVariantKey, computeVariantKey, isServiceLine, VARIANT_SPEC_SELECT, variantSpecOf, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
+import { canonicalVariantKey, computeVariantKey, isServiceLine, DELIVERY_DATE_JUMP_DAYS, type VariantAttrs } from '../shared';
+import { VARIANT_SPEC_SELECT, variantSpecOf } from './variant-spec-select';
 import { summariseReadiness } from './so-readiness';
 import { loadSofaBatchStock, findCoveringBatch, claimSofaBatch, type SofaBatchStock } from './sofa-set-coverage';
 import { bindHouzsSofaSets, type SofaSetBind } from './houzs-sofa-set-binding';
