@@ -871,7 +871,7 @@ export async function computeMrp(
       new Map([
         ...[...holders].map(([id, h]): [string, string] => [id, h.variantKey]),
         ...boundDemand.map((d): [string, string] => [String(d.id), variantKeyOf(d.item_group, d.variants)]),
-      ])));
+      ]), holders));
     const poQtyOf = (d: DemandRow): number => hb.poToArriveBySoItem.get(String(d.id)) ?? 0;
     hbPoQty = hb.poQtyBySoItem;
     hbToArrive = hb.poToArriveBySoItem;

@@ -4,7 +4,8 @@ import type { Env } from "../types";
 import { audit } from "../services/audit";
 import { approvalCounts, approvalHistory, BULK_MAX, bulkDecide, bulkIds, filterOf, whyNotWaiting } from "../services/mcp-approvals";
 import { BULK_CONTINUE_MS } from "../services/mcp-bulk-store";
-import { openBulkChange, takeAwaitingApproval } from "../services/mcp-store";
+import { openBulkChange, pendingFileRow, takeAwaitingApproval } from "../services/mcp-store";
+import { servableFile } from "../services/mcp-file-checks";
 import { activeDelegationOf, decideAsDelegate, decisionsForOwner, delegatedWaiting, delegationsToMe, startDelegation, stopDelegation, type AuditFn, type Colleague } from "../services/mcp-delegation";
 import { everyoneApprovals, isSuperAdmin, stopOthers, SUPER_ADMIN_ONLY } from "../services/mcp-approval-oversight";
 import { postPersonalNotice } from "../services/personalNotice";
@@ -35,6 +36,28 @@ approvalsRoutes.get("/me/approvals/list", async (c) => {
   const u = c.get("user");
   const requestedBy = { name: u.name, login: u.email };
   return c.json({ items: items.map((it) => ({ ...it, requestedBy })), counts: approvalCounts(all) });
+});
+
+/**
+ * The file one of the person's own AI cards carries, so they SEE the photo before they approve it. The bytes are
+ * still only in the pending row: nothing has reached the ERP yet, so no other endpoint can show them. Served only
+ * to the person the card belongs to, on their own staff login, and only as what the content itself is: the stored
+ * type is never echoed back, or a card could serve a page from the ERP's own origin (owner 2026-12-24).
+ */
+approvalsRoutes.get("/me/approvals/:id/file", async (c) => {
+  if (!ownLogin(c)) return c.json({ error: OWN_LOGIN_ONLY }, 403);
+  const row = await pendingFileRow(c.env.DB, c.req.param("id"), c.get("user").id);
+  if (!row) return c.json({ error: "That card has no file, or it is not yours." }, 404);
+  const file = servableFile(row.b64, row.fileName);
+  if ("problem" in file) return c.json({ error: file.problem }, file.status);
+  return new Response(file.bytes, {
+    headers: {
+      "content-type": file.mime,
+      "content-disposition": `inline; filename="${file.name}"`,
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, no-store",
+    },
+  });
 });
 
 approvalsRoutes.post("/me/approvals/bulk", async (c) => {

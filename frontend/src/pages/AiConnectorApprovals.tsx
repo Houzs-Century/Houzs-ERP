@@ -9,6 +9,7 @@ import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { downloadBulkExcel } from "./aiApprovalExcel";
 import type { ApprovalAttach } from "./aiApprovalPdf";
 import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
+import { ApprovalPhoto, type ApprovalFile } from "./ApprovalPhoto";
 import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
 
@@ -27,12 +28,13 @@ export type ApprovalItem = {
   decidedAt: string;
   result: string;
   attach?: ApprovalAttach;
+  file?: ApprovalFile;
   typed?: { key: string; label: string; rule: string };
   forOwner?: { id: number; name: string };
   requestedBy?: { name: string; login: string };
   blocked?: string;
   valuesHidden?: boolean;
-  bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; rows: { row: number; ok: boolean; text: string }[] };
+  bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; job?: boolean; rows: { row: number; ok: boolean; text: string }[] };
   canContinue?: boolean;
   canRetry?: boolean;
   retriedAs?: string;
@@ -139,12 +141,16 @@ export const OPEN_UP_TO = 3;
 /** Before -> after lines shown before "Show all". */
 export const PAIRS_SHOWN = 40;
 
+/** What one part of a change is called to the person: a job has steps, a bulk change has rows. */
+export const partWord = (it: ApprovalItem): "step" | "row" => (it.bulk?.job ? "step" : "row");
+
 /** One line that says what a change does, for the closed row. */
 export function summaryLine(it: ApprovalItem): string {
   if (it.bulk) {
     const b = it.bulk;
-    if (it.state === "waiting" || it.state === "rejected" || it.state === "expired") return `${b.total} rows`;
-    const parts = [`${b.done} of ${b.total} rows done`, b.failed && `${b.failed} refused`, b.uncertain && `${b.uncertain} to check in the ERP`, b.left && `${b.left} not run`];
+    const part = partWord(it);
+    if (it.state === "waiting" || it.state === "rejected" || it.state === "expired") return `${b.total} ${part}s`;
+    const parts = [`${b.done} of ${b.total} ${part}s done`, b.failed && `${b.failed} refused`, b.uncertain && `${b.uncertain} to check in the ERP`, b.left && `${b.left} not ${b.job ? "attempted" : "run"}`];
     return parts.filter(Boolean).join(", ");
   }
   if (it.pairs.length === 0) return "";
@@ -153,8 +159,11 @@ export function summaryLine(it: ApprovalItem): string {
   return `${fieldText(p.field)}: ${valueText(p.field, p.before)} \u2192 ${valueText(p.field, p.after)}${more ? ` (+${more} more)` : ""}`;
 }
 
-/** The rows of a bulk change that did not go through, as lines. */
-export const rowProblems = (it: ApprovalItem): string[] => (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `Row ${r.row}: ${plainText(r.text)}`);
+/** The rows of a bulk change, or the steps of a job, that did not go through, as lines. */
+export const rowProblems = (it: ApprovalItem): string[] => {
+  const Part = partWord(it) === "step" ? "Step" : "Row";
+  return (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
+};
 
 /** The filter chips with their counts. */
 export function ApprovalFilters({ value, counts, onChange }: { value: ApprovalFilter; counts: Record<ApprovalFilter, number>; onChange: (f: ApprovalFilter) => void }) {
@@ -336,6 +345,11 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
               High-risk
             </Badge>
           )}
+          {it.bulk?.job && (
+            <Badge tone="accent" variant="outline" size="xs" caseless>
+              One piece of work, {it.bulk.total} step{it.bulk.total === 1 ? "" : "s"}
+            </Badge>
+          )}
           {it.module && (
             <Badge size="xs" caseless>
               {moduleText(it.module)}
@@ -357,6 +371,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
       {it.blocked && <p className="text-xs text-ink-secondary">You can&apos;t approve this: it needs {it.blocked}, which you don&apos;t have. Its values are not shown to you. You can still reject it.</p>}
       {open && (
         <>
+          {it.file && <ApprovalPhoto it={it} />}
           {it.pairs.length > 0 && <PairsTable it={it} />}
           {problems.length > 0 && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-err">{problems.join("\n")}</pre>}
           {notes.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}

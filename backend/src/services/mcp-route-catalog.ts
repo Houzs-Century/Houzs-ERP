@@ -160,6 +160,21 @@ export function routeWritable(method: string, path: string): boolean {
   return hit !== null && !routeClosed(hit.route) && !ambiguousTier(method, path);
 }
 
+/**
+ * A step of a job that hangs on the record an earlier step opens writes that step in place of the id:
+ * `/api/assr/{step1}/notes`. It is a reference, not an id, so it is never percent-encoded into a read path.
+ */
+export const RELAY_RE = /^\{step([1-9][0-9]?)\}$/;
+
+/** The stand-in the catalogue is matched with at propose time: never a real id, and it fits a numeric :id too. */
+export const RELAY_STANDIN = "0";
+
+/** The token a step writes to lean on step `n`. */
+export const relayToken = (n: number): string => `{step${n}}`;
+
+/** The path with the step reference replaced by `id`. */
+export const fillRelay = (path: string, step: number, id: string): string => path.split("/").map((s) => (s === relayToken(step) ? id : s)).join("/");
+
 /** The before-read for a matched write: its `before` GET with the same parameter values, or null. */
 export function beforePathFor(route: CatalogRoute, params: Record<string, string>): string | null {
   if (!route.before) return null;
@@ -167,7 +182,23 @@ export function beforePathFor(route: CatalogRoute, params: Record<string, string
     .split("/")
     .map((seg) => {
       const m = /^:([A-Za-z_][A-Za-z0-9_]*)(?:\{.+\})?$/.exec(seg);
-      return m ? encodeURIComponent(params[m[1]] ?? "") : seg;
+      if (!m) return seg;
+      const v = params[m[1]] ?? "";
+      return RELAY_RE.test(v) ? v : encodeURIComponent(v);
     })
     .join("/");
 }
+
+/** The sends a route makes to a party on file for this body (owner 2026-12-15: allowed at high, to the record's own party only). */
+export function sendsFor(route: CatalogRoute, body: unknown): RouteSend[] {
+  const b = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  return (route.sends ?? []).filter((x) => !x.when || x.when.in.includes(String(b[x.when.key] ?? "").trim().toUpperCase()));
+}
+
+/**
+ * Does the route itself put an undo out of reach, whatever the fields are? `undoPlanFor` refuses these outright,
+ * so anything that tells a person whether a change can be put back must ask THIS, not re-list the flags
+ * (the job card did re-list them and left 40 of 323 editable routes wrongly unmarked).
+ */
+export const routeBlocksUndo = (route: CatalogRoute, body: unknown): boolean =>
+  Boolean(route.review || route.replacesRows || route.attachPdf || route.inList || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length);

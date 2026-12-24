@@ -1,7 +1,8 @@
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
 import { fmtDateTime } from "../scm/shared/format";
-import { bulkRowsOf } from "./mcp-bulk";
+import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobRelayLines, jobUndoLines, partOf } from "./mcp-bulk";
+import { relayStepOf } from "./mcp-relay";
 import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { whyNoRetry } from "./mcp-retry";
 import { matchRoute } from "./mcp-route-catalog";
@@ -165,8 +166,9 @@ export type ApprovalView = {
   decidedAt: string;
   result: string;
   attach?: { kind: string; id: string };
+  file?: { name: string; mime: string; bytes: number; image: boolean };
   typed?: { key: string; label: string; rule: string };
-  bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; rows: { row: number; ok: boolean; text: string }[] };
+  bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; job: boolean; rows: { row: number; ok: boolean; text: string }[] };
   canContinue?: boolean;
   canRetry?: boolean;
   retriedAs?: string;
@@ -204,16 +206,35 @@ export function approvalPairs(payload: Obj): ApprovalPair[] {
   return Object.keys(body).flatMap((field) =>
     fp
       ? fieldPairs(route, field, typeof fp[field] === "string" ? parsed(fp[field] as string) : undefined, body[field])
-      : [{ field, before: route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)", after: show(body[field]) }],
+      : [{ field, before: relayBefore(payload) ?? (route && !creates(route, s(payload.beforePath) || null) ? "(not read: check it in the ERP)" : "(new record)"), after: show(body[field]) }],
   );
 }
 
-/** One bulk change's rows as before -> after pairs, the field named by its row and record. */
+/**
+ * What a step that hangs on a record an earlier step opens has in place of a before value. It is NOT "(new
+ * record)": that record is opened by the earlier step, not by this one, and saying so put "a new record is
+ * created" next to "it hangs on the record step 1 opens" on the same card (owner 2026-12-24).
+ */
+const relayBefore = (payload: Obj): string | null => {
+  const n = relayStepOf(payload);
+  return n ? `(not read yet: step ${n} opens it)` : null;
+};
+
+/** One bulk change's rows, or one job's steps, as before -> after pairs, the field named by its row and record. */
 export function bulkPairs(payload: Obj): ApprovalPair[] {
   const rows = Array.isArray(payload.rows) ? payload.rows.map(obj) : [];
+  const Part = partOf(payload) === "step" ? "Step" : "Row";
   return rows.flatMap((r, i) => {
-    const id = Object.values(matchRoute(s(r.method), s(r.path))?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "";
-    return approvalPairs(r).map((p) => ({ ...p, field: `Row ${i + 1} ${id}: ${p.field}` }));
+    const hit = matchRoute(s(r.method), s(r.path));
+    /* A step that OPENS a record has no id to show yet, and the collection's own name ("assr") is not one, so it
+       shows none. Every other row keeps the name it had, the settings-style routes that match with no :param at
+       all included: dropping that blanked the Record column of the Excel download (owner 2026-12-24). */
+    const opensTheRecord = hit ? creates(hit.route, s(r.beforePath) || null) : false;
+    const hangs = relayStepOf(r);
+    /* A step that hangs on a record an earlier step opens has no id yet, and {step1} is not one, so the column
+       says where it will hang instead of showing the reference raw (owner 2026-12-24). */
+    const id = hangs ? `on what step ${hangs} opens` : opensTheRecord ? "" : (Object.values(hit?.params ?? {}).at(-1) ?? s(r.path).split("/").filter(Boolean).at(-1) ?? "");
+    return approvalPairs(r).map((p) => ({ ...p, field: `${Part} ${i + 1}${id ? ` ${id}` : ""}: ${p.field}` }));
   });
 }
 
@@ -232,6 +253,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
   const summary = typeof payload.summary === "string" ? payload.summary : s(r.summary);
   const [first, ...rest] = summary.split("\n");
   const a = obj(payload.attach);
+  const up = pendingFileOf(payload);
   return {
     id: s(r.id),
     state,
@@ -240,20 +262,41 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     tier: "high",
     company: s(payload.company),
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
-    lines: payload.bulk === true ? [] : typeof payload.removalPin === "string" ? rest : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
+    lines: isJobPayload(payload)
+      ? [...JOB_PARTIAL_LINES, ...jobRelayLines(bulkRowsOf(payload)), ...jobUndoLines(bulkRowsOf(payload))]
+      : payload.bulk === true
+        ? []
+        : typeof payload.removalPin === "string"
+          ? rest
+          : rest.filter((l) => !l.startsWith("- ") && l !== "Changes:"),
     createdAt: isoOf(r.created_at),
     expiresAt: isoOf(r.expires_at),
     decidedAt: state === "waiting" || state === "expired" ? "" : usedAt,
     result: state === "done" || state === "failed" || state === "rejected" ? s(r.outcome_note) : "",
     ...(typeof a.kind === "string" && typeof a.id === "string" ? { attach: { kind: a.kind, id: a.id } } : {}),
+    ...(up ? { file: up } : {}),
     ...(typeof obj(payload.typed).key === "string" ? { typed: { key: s(obj(payload.typed).key), label: s(obj(payload.typed).label), rule: s(obj(payload.typed).rule) } } : {}),
     ...(total
-      ? { bulk: { total, done: p.done.length, failed: p.failed.length, uncertain: p.uncertain.length, left: p.notRun.length, rows: saved.map((x) => ({ row: x.row, ok: x.ok, text: x.text })) } }
+      ? { bulk: { total, done: p.done.length, failed: p.failed.length, uncertain: p.uncertain.length, left: p.notRun.length, job: isJobPayload(payload), rows: saved.map((x) => ({ row: x.row, ok: x.ok, text: x.text })) } }
       : {}),
     ...(state === "stopped" && Date.parse(usedAt) > now - BULK_CONTINUE_MS ? { canContinue: true } : {}),
     ...(state !== "waiting" && !whyNoRetry({ outcome: s(r.outcome), usedAt, expiresAt: isoOf(r.expires_at), retriedAs, payload, rows: saved }, now) ? { canRetry: true } : {}),
     ...(retriedAs ? { retriedAs } : {}),
   };
+}
+
+/**
+ * The file an upload card carries, so the page can SHOW it before the person approves: its name, its type, its
+ * size, and whether it is an image the page can render. The bytes themselves never travel with the list (a 5 MB
+ * photo on twenty rows would be a 100 MB answer): the page fetches them one at a time from the card's own file
+ * endpoint (owner 2026-12-24).
+ */
+export function pendingFileOf(payload: Obj): { name: string; mime: string; bytes: number; image: boolean } | null {
+  const u = obj(payload.upload);
+  const b64 = s(u.b64);
+  if (!b64) return null;
+  const mime = s(u.mime).toLowerCase();
+  return { name: s(u.fileName), mime, bytes: Math.floor((b64.length * 3) / 4), image: mime.startsWith("image/") };
 }
 
 /** How far back the page lists decided items. */

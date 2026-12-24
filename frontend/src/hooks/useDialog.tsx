@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -26,6 +27,9 @@ import { useEscapeLayer } from "../lib/escapeStack";
  *   const reason = await dialog.prompt({ title: "Reason?" });
  */
 
+/** `mustPick`: a click beside the card answers nothing, nor does Enter unless a button has the focus, and neither has it
+ *  to start with. For a question that leaving a field opens, where the Enter, the Tab or the second click of a double
+ *  click that left it, or the next figure typed, would answer it unseen. */
 export interface ConfirmOptions {
   title?: string;
   message?: string;
@@ -33,6 +37,7 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   danger?: boolean;
   tone?: "default" | "danger" | "info";
+  mustPick?: boolean;
 }
 
 export interface PromptOptions extends ConfirmOptions {
@@ -128,19 +133,25 @@ function DialogShell({
   );
 
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const mustPick = item.kind === "confirm" && item.opts.mustPick === true;
+  useLayoutEffect(() => {
+    if (mustPick) cardRef.current?.focus();
+  }, [mustPick]);
   useEffect(() => {
+    if (mustPick) return;
     const t = setTimeout(() => {
       if (item.kind === "prompt") inputRef.current?.focus();
       else confirmBtnRef.current?.focus();
     }, 30);
     return () => clearTimeout(t);
-  }, [item.kind]);
+  }, [item.kind, mustPick]);
 
   useEscapeLayer(() => onClose(item.kind === "confirm" ? false : null), true);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && !mustPick) {
         const target = e.target as HTMLElement;
         if (target.tagName === "TEXTAREA") return;
         if (item.kind === "prompt") {
@@ -156,7 +167,7 @@ function DialogShell({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [item, draft, onClose]);
+  }, [item, draft, mustPick, onClose]);
 
   const Icon = tone === "danger" ? AlertTriangle : Info;
   const iconCls =
@@ -183,12 +194,16 @@ function DialogShell({
     <div
       className="fixed inset-0 z-[300] flex items-center justify-center bg-ink/40 backdrop-blur-sm animate-fade-in"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !mustPick) {
           onClose(item.kind === "confirm" ? false : null);
         }
       }}
     >
-      <div className="w-full max-w-md mx-4 rounded-xl border border-border bg-surface shadow-slab animate-modal-in">
+      <div
+        ref={cardRef}
+        tabIndex={mustPick ? -1 : undefined}
+        className="w-full max-w-md mx-4 rounded-xl border border-border bg-surface shadow-slab focus-visible:rounded-xl focus-visible:outline-none animate-modal-in"
+      >
         <div className="flex items-start gap-3 px-5 py-4">
           <div
             className={cn(

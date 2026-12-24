@@ -1,5 +1,6 @@
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import type { Warehouse } from "../vendor/scm/lib/inventory-queries";
+import { warehouseDeliverTo } from "../vendor/scm/lib/warehouse-deliver-to";
 
 export type ApprovalAttach = { kind: "purchase_order" | "pc_order"; id: string };
 
@@ -21,9 +22,9 @@ export async function approvalPdf(attach: ApprovalAttach): Promise<string> {
   const wh = warehouses.find((w) => w.id === doc.purchaseOrder.purchase_location_id);
   const pdf = await import("../vendor/scm/lib/purchase-order-pdf");
   if (attach.kind === "purchase_order") {
-    const header: PoHeader = { ...doc.purchaseOrder, purchase_location_name: wh ? wh.code : null, delivery_address: wh?.location ?? null };
+    const header: PoHeader = { ...doc.purchaseOrder, ...warehouseDeliverTo(wh) };
     return (await pdf.purchaseOrderPdfForEmail(header, doc.items)).pdfBase64;
   }
-  const header: PoHeader = { ...doc.purchaseOrder, po_number: doc.purchaseOrder.pc_number ?? doc.purchaseOrder.po_number, purchase_location_name: wh ? wh.code : null };
+  const header: PoHeader = { ...doc.purchaseOrder, po_number: doc.purchaseOrder.pc_number ?? doc.purchaseOrder.po_number, ...warehouseDeliverTo(wh) };
   return pdf.purchaseOrderPdfBase64(header, doc.items.map((it) => ({ ...it, photo_urls: [] })), { docTitle: "PURCHASE CONSIGNMENT ORDER" });
 }

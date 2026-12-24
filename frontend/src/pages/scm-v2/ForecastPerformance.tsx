@@ -23,8 +23,9 @@
 // percentage (for department side那边也是）」, then 「做第 2 点」): with Finance's write
 // permission every line is a box for RM and one for % (the sales and the service
 // take RM). On a department it is typed for that department; on All departments
-// it is given out by the line's usual shares. Saved as each box is left; a typed
-// box is coloured, and emptied it goes back to the figure above.
+// it is given out by the line's usual shares, asking first where departments have
+// typed their own (forecastReplaceAsk.ts). Saved as each box is left; a typed box
+// is coloured, and emptied it goes back to the figure above.
 // ----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
@@ -44,9 +45,10 @@ import { useForecastDepartment, type ForecastTools, type useUnread } from './For
 import { ForecastTypedBox, type TypeFigure } from './ForecastTypedBox';
 import { windowName, type ActualLine } from './forecastActualView';
 import {
-  ALL_DEPARTMENTS, boxText, departmentChoices, departmentHint, departmentMonths, pctOfSales, typingOf, viewOf,
+  ALL_DEPARTMENTS, boxText, departmentChoices, departmentHint, departmentMonths, pctOfSales, typedByDepartments, typingOf, viewOf,
   type BoxKind, type MonthView, type ShownFigure,
 } from './forecastPerformanceView';
+import { useReplaceAsk } from './forecastReplaceAsk';
 import type { ForecastBlock } from './forecastRows';
 import { figuresOver, forecastColumns, forecastTableRows, lineCells, monthsWithin } from './forecastTable';
 import type { GridRow } from './reports/FinanceGrid';
@@ -98,7 +100,7 @@ const noteOf = (avgWindow: string | null, selling: string | null): string =>
   + "a keyed line is split as its account's average is, and what is keyed on Actual for one department is that department's; "
   + "the departments charge each other their rates of the fairs' sales excluding service. "
   + 'A figure typed here, in RM or as a % of the month\'s sales, stands in place of all that for its department; typed on All departments it is shared out by '
-  + "the line's averages; its box emptied, the system's figure is back. A typed Sales moves the cost of goods, the commission and the merchandise with it, "
+  + "the line's averages (it asks first where departments have typed their own); its box emptied, the system's figure is back. A typed Sales moves the cost of goods, the commission and the merchandise with it, "
   + 'at the share of sales they had, unless they are typed too. Actual and the Cash Flow do not take what is typed here. '
   + 'Click a figure, or the i beside a box, for where it comes from. '
   + 'Nothing here posts to the books.';
@@ -158,15 +160,19 @@ export function ForecastPerformance({ grid, sup, departments, accounts, purchase
 
   const now = useRef({ depts, typed, dept });
   useEffect(() => { now.current = { depts, typed, dept }; });
+  const ask = useReplaceAsk();
   const onType = useCallback<TypeFigure>((month, line, name, cell) => {
-    const at = now.current;
-    if (!at.depts || !at.typed) return;
-    const figure = `${name}, ${monthName(month)}`;
-    void type(typingOf(at.depts, at.typed, at.dept, month, line, cell)).then(
-      () => say(cell ? `${figure}: saved` : `${figure}: back to the system's figure`),
-      writeFailedAs(`${figure} was not saved`),
-    );
-  }, [type, say]);
+    const { depts: split, typed: before, dept: on } = now.current;
+    if (!split || !before) return;
+    const theirs = on === ALL_DEPARTMENTS ? typedByDepartments(split, before, month, line) : {};
+    ask({ line: name, month, theirs, columns: split.columns, by: cell }, () => {
+      const figure = `${name}, ${monthName(month)}`;
+      void type(typingOf(split, now.current.typed ?? before, on, month, line, cell)).then(
+        () => say(cell ? `${figure}: saved` : `${figure}: back to the system's figure`),
+        writeFailedAs(`${figure} was not saved`),
+      );
+    });
+  }, [ask, type, say]);
 
   if (q.isError) return <ReportMessage tone="error">{q.error instanceof Error && q.error.message ? q.error.message : 'The fairs could not be read.'}</ReportMessage>;
   if (!q.data) return <ReportMessage>Reading the fairs…</ReportMessage>;

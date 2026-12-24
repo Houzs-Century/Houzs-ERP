@@ -100,6 +100,12 @@ follows the new SLA at once.
 - The attachment stream sends `X-Content-Type-Options: nosniff`.
 - The escalation cron's "open" predicate (`assrOpenStageSql`) must exclude
   both terminal stages and archived cases, or a closed case keeps escalating.
+- SLA mail to managers (alerts on a case with no active assignee, the daily
+  digest, escalations) uses one list, `loadAssrMailManagers`: active, unmuted
+  `service_cases.manage` holders, except roles named `IT Admin...`. An IT Admin who is
+  the assignee still gets that case's mail.
+- Alert and escalation mail is sent once per run per recipient per purpose
+  (`sendAssrMails`): several cases for one person are listed in one mail.
 - `order_pos` (read-only, merged: the SO's raised purchase orders) must never
   be confused with `po_no` (the case's own service PO — hand-edited or
   `generate-po`, refuses once set).

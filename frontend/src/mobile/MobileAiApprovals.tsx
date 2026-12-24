@@ -17,6 +17,7 @@ import {
   type ApprovalItem,
   type ApprovalListView,
 } from "../pages/AiConnectorApprovals";
+import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
 import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
@@ -48,6 +49,11 @@ function Details({ it }: { it: ApprovalItem }) {
   const notes = noteLines(it.lines, it.company);
   return (
     <>
+      {it.file && (
+        <div style={{ marginTop: 8 }}>
+          <ApprovalPhoto it={it} />
+        </div>
+      )}
       {pairs.map((p, i) => (
         <div key={i} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
           <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{fieldText(p.field)}</div>
@@ -95,6 +101,7 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
         <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}>
           <span className={`badge ${st.cls}`}>{st.text}</span>
           {it.tier === "high" && <span className="badge b-red">High-risk</span>}
+          {it.bulk?.job && <span className="badge b-brand">One piece of work, {it.bulk.total} step{it.bulk.total === 1 ? "" : "s"}</span>}
           {it.module && <span className="badge b-grey">{moduleText(it.module)}</span>}
           {it.company && <span className="badge b-grey">{it.company}</span>}
           {it.forOwner && <span className="badge b-brand">For {it.forOwner.name}</span>}

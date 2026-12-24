@@ -1,6 +1,7 @@
 
 import { DO_SPEC_LOCKED_MESSAGE, doSpecLocked } from '../../vendor/shared/do-spec-lock';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useBlurDismiss } from "../../hooks/useBlurDismiss";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -505,6 +506,7 @@ export function DeliveryOrderNewV2() {
   const updateItem = useUpdateMfgDeliveryOrderItem();
   const deleteItem = useDeleteMfgDeliveryOrderItem();
 
+  const afterBlur = useBlurDismiss();
   const [customerName, setCustomerName] = useState("");
   const [debtorCode, setDebtorCode] = useState("");
   const [customerSoRef, setCustomerSoRef] = useState("");
@@ -1086,7 +1088,7 @@ export function DeliveryOrderNewV2() {
                 value={customerName}
                 onChange={(e) => { setCustomerName(e.target.value); setDebtorCode(""); setShowDebtorSuggest(true); }}
                 onFocus={() => setShowDebtorSuggest(true)}
-                onBlur={() => setTimeout(() => setShowDebtorSuggest(false), 150)}
+                onBlur={() => afterBlur(() => setShowDebtorSuggest(false))}
                 placeholder="e.g. Lim Mei Hua"
                 className={cn(
                   "h-10 w-full rounded-lg border border-border bg-surface px-3 text-[13.5px] text-ink outline-none transition-colors placeholder:text-ink-muted",

@@ -547,6 +547,28 @@ export async function takeAwaitingApproval(db: Db, id: string, userId: number, o
   return r ? pendingFromRow(r) : null;
 }
 
+/**
+ * The file bytes of one of this person's own cards, for showing them the photo before they approve it. Their own
+ * row only, and no decision is taken: this is a read (owner 2026-12-24).
+ */
+export async function pendingFileRow(db: Db, id: string, userId: number): Promise<{ fileName: string; mime: string; b64: string } | null> {
+  const r = await db
+    .prepare("SELECT payload_json FROM mcp_pending_actions WHERE id = ? AND user_id = ? AND kind = 'route'")
+    .bind(id, userId)
+    .first<Record<string, unknown>>();
+  if (!r) return null;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(String(r.payload_json ?? "{}"));
+  } catch {
+    return null;
+  }
+  const p = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  const u = p.upload && typeof p.upload === "object" ? (p.upload as Record<string, unknown>) : {};
+  const b64 = typeof u.b64 === "string" ? u.b64 : "";
+  return b64 ? { fileName: typeof u.fileName === "string" ? u.fileName : "file", mime: typeof u.mime === "string" ? u.mime : "", b64 } : null;
+}
+
 /** How a confirmed action ended ('done' / 'failed'), for the admin page. */
 export async function finishPendingAction(db: Db, id: string, outcome: "done" | "failed" | "escalated", note: string): Promise<void> {
   await db.prepare("UPDATE mcp_pending_actions SET outcome = ?, outcome_note = ? WHERE id = ?").bind(outcome, note.slice(0, 300), id).run();
@@ -562,7 +584,7 @@ export async function openBulkChange(db: Db, id: string, userId: number, sinceMs
   return row?.payload.bulk === true ? row : null;
 }
 
-/** What this person confirmed in the last 24 hours, as the daily cap counts it: one per change, one per 10 rows of a bulk change. */
+/** What this person confirmed in the last 24 hours, as the daily cap counts it: one per change, one per 10 rows of a bulk change, one per step of a job. */
 export async function confirmedLastDay(db: Db, userId: number): Promise<number> {
   const r = await db
     .prepare("SELECT COALESCE(SUM(weight), 0) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at > ? AND outcome NOT IN ('cancelled', 'escalated', 'rejected')")

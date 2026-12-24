@@ -36,9 +36,10 @@
 // months (forecastActualView.ts). A figure typed on a department is that
 // department's and counts in the company's, so in every report that reads the
 // forecast; typed on All departments it is the company's, in place of theirs on
-// that line. The suppliers, Auto and how the sales are worked out are the whole
-// company's: shown on a department, changed on All departments. Someone who may
-// not write sees the figures and no box.
+// that line once that is agreed to (forecastReplaceAsk.ts). The suppliers, Auto
+// and how the sales are worked out are the whole company's: shown on a
+// department, changed on All departments. Someone who may not write sees the
+// figures and no box.
 //
 // Actual beside the forecast (owner 2026-12-22: 「我发现我有一点难做actual pnl 和
 // forecast PNL compare，especially month-by-month」, then 「做」): By month, each month gone
@@ -82,6 +83,7 @@ import {
   type ForecastDraft, type TypedFigures,
 } from './forecastDraft';
 import { ALL_DEPARTMENTS, ASK_A_NUMBER, departmentChoices, departmentHint, pctOfSales, viewOf, type BoxKind, type MonthView } from './forecastPerformanceView';
+import { useReplaceAsk, type Replacing } from './forecastReplaceAsk';
 import type { ForecastBlock } from './forecastRows';
 import { TOTAL, forecastColumns, forecastTableRows, groupsOver, lineCells, monthsWithin } from './forecastTable';
 import { ColumnLegend } from './reports/ColumnLegend';
@@ -154,7 +156,7 @@ const noteOf = (window: readonly string[], bought: readonly string[]): string =>
   + `A purchase line is shared out to its suppliers by what was bought from each over ${windowName(bought)} (the arrow in front of it opens them), and the Cash Flow pays each after its payment term. `
   + 'RM or % typed for a supplier stands in place of its part, the others keep theirs, and the line is their sum that month. '
   + `By department: every line is split as the Department P&L’s Actual split it over ${windowName(window)}, and the departments charge each other at its rates. `
-  + 'A figure typed on a department is that department’s and counts in the company’s; typed on All departments it is shared out, in place of what single departments have typed on the line. '
+  + 'A figure typed on a department is that department’s and counts in the company’s; typed on All departments it is shared out, in place of what single departments have typed on the line (it asks first). '
   + 'Subtotals, gross profit and net profit follow the P&L’s layout. Click a figure, or the i beside a box, for where it comes from. '
   + 'By month, Actual stands beside the forecast: each month gone by as its Actual (the P&L’s; on a department, the Department P&L’s), '
   + 'the forecast kept for it on its 1st (rebuilt from the books and the orders as they stood that day where none was kept) and Actual less the forecast; '
@@ -220,6 +222,7 @@ type Props = {
 
 export function ForecastActual({ read, typed, grid, blocks, split: splitRead, tools, unread, say }: Props) {
   const save = useSaveForecast();
+  const ask = useReplaceAsk();
   const canType = useAuth().can('scm.payment_voucher.write');
   const [pick, setPick] = useState('');
   const [otherMonth, setOtherMonth] = useState('');
@@ -413,6 +416,10 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
 
   const cellTyped = (m: string, code: string): ForecastCell | null => (all ? ownOf(typedAt(m).lines, code) ?? null : null);
   const bySuppliers = (m: string, code: string): boolean => lineOf(m, code)?.keyed === 'suppliers';
+  const typeOver = (m: string, a: ForecastAccount, by: Replacing['by'], to: Parameters<typeof typeOn>[1]) => {
+    const theirs = all && !bySuppliers(m, a.code) ? ownOf(typedAt(m).departments, a.code) ?? {} : {};
+    ask({ line: `${a.code} · ${a.name}`, month: m, theirs, columns: shares?.columns ?? [], by }, () => typeOn(m, to));
+  };
   const boxesOf = (m: string, code: string) => lineBoxes(lineOf(m, code), bySuppliers(m, code) ? null : cellTyped(m, code));
   const saysOf = (m: string, a: ForecastAccount, typing: boolean): string | null => {
     if (bySuppliers(m, a.code)) return !all ? SUM_PART_TITLE : typing ? SUM_BOX_TITLE : SUM_TITLE;
@@ -452,7 +459,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
       return (
         <ForecastGridBox kind={kind} typed={kind === 'amount' ? x.amountSen : x.bp} shows={kind === 'amount' ? x.shownSen : x.shownBp} counts={x.typed === null} amountOnly={income}
           label={`${m} ${a.code} ${kind}`} cellKey={name} title={kind === 'amount' ? says : pctTitle} unread={ownOf(unread.unread, name) ?? null}
-          onType={(c) => typeOn(m, (d) => withLineTyped(d, m, a.code, dept, c))} onUnread={unread.keep} />
+          onType={(c) => typeOver(m, a, c, (d) => withLineTyped(d, m, a.code, dept, c))} onUnread={unread.keep} />
       );
     });
   };
@@ -490,7 +497,7 @@ export function ForecastActual({ read, typed, grid, blocks, split: splitRead, to
             return (
               <ForecastGridBox kind={kind} typed={fig?.keyed === kind ? value : null} shows={value} counts={!own} amountOnly={false}
                 label={`${m} ${a.code} ${s.name} ${kind}`} cellKey={name} title={kind === 'percent' ? pctTitle : says} unread={ownOf(unread.unread, name) ?? null}
-                onType={(c) => { grid.openSuppliers(a.code, true); typeOn(m, (d) => ({ ...d, sup: withCellUnder(d.sup, m, a.code, s.id, c) })); }} onUnread={unread.keep} />
+                onType={(c) => { grid.openSuppliers(a.code, true); typeOver(m, a, 'supplier', (d) => ({ ...d, sup: withCellUnder(d.sup, m, a.code, s.id, c) })); }} onUnread={unread.keep} />
             );
           };
           return { sen, look, title: null, boxes: <>{box('amount', fig?.amountSen ?? null)}{tools.showPct && box('percent', fig?.bp ?? null)}</> };

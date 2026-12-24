@@ -7,6 +7,8 @@
        line, the Excel's title, name and Department, the title and name of the PDF and of the Print (made for real);
      • typed on a department, RM or %: that department's alone, counted in the company's figures; typed on All
        departments: the company's, in place of the departments' own; emptied, back to the system's; Save sends both;
+     • on All departments it asks before the departments' own go (owner 2026-12-23, asked 「在 All 填的数会盖掉部门自己
+       填的数，要先跳提醒吗？」: 「加提醒」), a figure typed, emptied, or typed for a supplier of the line; kept, nothing changes;
      • suppliers, Auto, months and how the sales are worked out: shown on a department, changed on All departments only;
      • a purchase line shared out to its suppliers by what was bought from each lately (owner 2026-12-21, 「要，自动填」): on
        every department's page too, together the company's, a figure of theirs opening where it comes from;
@@ -28,6 +30,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { DialogProvider } from '../../hooks/useDialog';
+import { leaveGuardActive } from '../../lib/leaveGuard';
 import type { ForecastActualDepartmentsResponse, ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse, ForecastSave } from '../../vendor/scm/lib/forecast-queries';
 import type { ForecastTeam } from '../../vendor/shared/forecast-pnl';
 import type { AutoInputs } from '../../vendor/shared/forecast-auto';
@@ -152,7 +156,7 @@ beforeEach(() => {
 
 const draw = (search = '') => render(
   <MemoryRouter initialEntries={[`/scm/forecast${search}`]}>
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><ForecastPnl /></QueryClientProvider>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><DialogProvider><ForecastPnl /></DialogProvider></QueryClientProvider>
   </MemoryRouter>,
 );
 const open = async (search = '', name: RegExp | string = /^Forecast P&L, Actual/) => { draw(search); await screen.findByRole('table', { name }); await screen.findByText(/departments added up|Typed for this|Its part of every/); };
@@ -168,6 +172,10 @@ const departments = () => screen.getByRole('group', { name: 'Department' });
 const department = (name: string) => fireEvent.click(within(departments()).getByRole('button', { name }));
 const view = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Forecast view' })).getByRole('button', { name }));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const REPLACE = "Replace the departments' own figures?";
+const CLEAR = "Clear the departments' own figures?";
+const asks = () => (screen.queryByText(REPLACE) ?? screen.queryByText(CLEAR))?.nextElementSibling?.textContent ?? null;
+const answer = async (name: string) => { await act(async () => press(name)); expect(asks()).toBeNull(); };
 const panels = () => screen.queryAllByRole('region', { name: /^Lines of/ }).map((p) => p.textContent);
 const printed = (): string => {
   const { internal } = paper.mock.lastCall![0] as { internal: { pages: string[][] } };
@@ -327,6 +335,7 @@ describe('typing on Actual by department', () => {
     expect(box('2026-12 900-S001 amount').title).toBe('Typed for G&A, over the 20,000.00 typed for the company. Empty the box to take both off.');
     expect(months('acc:900-S001')).toEqual(['17,000.00', '10,000.00']);
     type('2026-12 900-S001 amount', '30000');
+    await answer('Replace them');
     expect(box('2026-12 900-S001 amount').title).toBe("Typed. The system's figure is 10,000.00. Empty the box to go back to it.");
     department('Operation');
     expect(months('acc:900-S001')).toEqual(['18,000.00', '6,000.00']);
@@ -339,6 +348,68 @@ describe('typing on Actual by department', () => {
     press('Save');
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ months: { '2026-12': {} }, departments: {} });
+  });
+
+  test('over what departments typed, All departments asks first: kept, all is as it was; replaced, it is the company’s and no more is asked', async () => {
+    stored = { ...FAIRS_COMPANY, departments: { '2026-12': { '900-S001': { ga: { bp: 1000 }, operation: { amtSen: 800_000 } } } } };
+    await open();
+    const before = ['acc:900-S001', 'net'].map(months);
+    type('2026-12 900-S001 amount', '30000');
+    expect(screen.getByText(REPLACE)).toBeTruthy();
+    expect(asks()).toBe('900-S001 · SALARY, Dec 2026\n\nOperation: 8,000.00\nG&A: 10.0%\n\n30,000.00 typed on All departments takes their place, shared out to the departments by their usual share.');
+    expect([['acc:900-S001', 'net'].map(months), leaveGuardActive()]).toEqual([before, true]);
+    await answer('Keep theirs');
+    expect([['acc:900-S001', 'net'].map(months), leaveGuardActive(), screen.queryByText('Unsaved changes')]).toEqual([before, false, null]);
+    type('2026-12 900-S001 percent', '45');
+    expect(asks()).toContain('45.0% typed on All departments takes their place');
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }); });
+    expect([asks(), ['acc:900-S001', 'net'].map(months)]).toEqual([null, before]);
+
+    type('2026-12 900-S001 amount', '30000');
+    await answer('Replace them');
+    expect(pair('2026-12 900-S001')).toEqual([['30,000.00', '30,000.00'], ['', '60.0%']]);
+    type('2026-12 900-S001 amount', '31000');
+    expect([asks(), months('acc:900-S001')]).toEqual([null, ['31,000.00', '10,000.00']]);
+    press('Save');
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ months: { '2026-12': { '900-S001': { amtSen: 3_100_000 } } }, departments: {} });
+  });
+
+  test('emptied over a department’s figure it asks too; another line, another month and a department’s own page do not', async () => {
+    stored = { ...FAIRS_COMPANY, months: { '2026-12': {} }, departments: { '2026-12': { '900-S001': { ga: { amtSen: 500_000 } } } } };
+    await open();
+    type('2026-12 900-S001 amount', '');
+    expect(screen.getByText(CLEAR)).toBeTruthy();
+    expect(asks()).toBe('900-S001 · SALARY, Dec 2026\n\nG&A: 5,000.00\n\nEmptying the box on All departments takes these off too.');
+    await answer('Keep theirs');
+    expect(months('acc:900-S001')).toEqual(['11,000.00', '10,000.00']);
+    type('2027-01 900-S001 amount', '7000');
+    type('2026-12 601-0003 amount', '100');
+    expect([asks(), months('acc:900-S001'), months('acc:601-0003')]).toEqual([null, ['11,000.00', '7,000.00'], ['100.00', '60,000.00']]);
+    department('G&A');
+    type('2026-12 900-S001 amount', '6000');
+    expect([asks(), months('acc:900-S001')[0]]).toEqual([null, '6,000.00']);
+    department('All departments');
+    type('2026-12 900-S001 amount', '');
+    await answer('Clear them');
+    expect(months('acc:900-S001')).toEqual(['10,000.00', '7,000.00']);
+  });
+
+  test('a supplier typed on a purchase line a department typed on: asked with the first, not once the line is its suppliers’ sum', async () => {
+    stored = { ...FAIRS_COMPANY, departments: { '2026-12': { '601-0003': { exhibition: { amtSen: 2_000_000 } } } } };
+    await open();
+    press('Show the suppliers of 601-0003');
+    type('2026-12 601-0003 Alpha Trading amount', '9000');
+    expect(asks()).toBe('601-0003 · PURCHASE OF SOFA, Dec 2026\n\nExhibition: 20,000.00\n\nWith a supplier typed, the line is its suppliers added up and these no longer count.');
+    await answer('Keep theirs');
+    expect([months('acc:601-0003')[0], box('2026-12 601-0003 Alpha Trading amount').value]).toEqual(['20,000.00', '']);
+    type('2026-12 601-0003 Alpha Trading amount', '9000');
+    await answer('Replace them');
+    expect([box('2026-12 601-0003 Alpha Trading amount').value, box('2026-12 601-0003 amount').readOnly]).toEqual(['9,000.00', true]);
+    type('2026-12 601-0003 Alpha Trading amount', '8000');
+    expect([asks(), box('2026-12 601-0003 Alpha Trading amount').value]).toEqual([null, '8,000.00']);
+    type('2026-12 601-0003 Alpha Trading amount', '');
+    expect([asks(), months('acc:601-0003')[0]]).toEqual([null, '20,000.00']);
   });
 
   test('× on All departments clears a month’s department figures too', async () => {

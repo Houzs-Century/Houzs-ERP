@@ -1,9 +1,10 @@
 import type { Env } from "../types";
 import { AI_CONNECTOR_VIA } from "./audit-session";
-import { bulkPayload, bulkRowsOf, prepareRows, type ProposeOne } from "./mcp-bulk";
+import { bulkPayload, bulkRowsOf, isJobPayload, JOB_TOOL, jobPayload, prepareRows, type ProposeOne } from "./mcp-bulk";
 import { actionWeight, BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { sameStored } from "./mcp-list-diff";
-import { matchRoute, type CatalogRoute } from "./mcp-route-catalog";
+import { fillRelay, matchRoute, relayToken, type CatalogRoute } from "./mcp-route-catalog";
+import { relayFillRefusal, relayStepOf } from "./mcp-relay";
 import { proposeRouteChange, ROUTE_ACTION_KIND, type RouteWriteDeps } from "./mcp-route-writes";
 import { AWAITING_APPROVAL, AWAITING_APPROVAL_TTL_MS, connectionLive, randomToken } from "./mcp-store";
 
@@ -85,14 +86,73 @@ async function rebuiltOne(deps: RouteWriteDeps, old: Obj, note: string, proposeO
   return { payload, summary: got.summary, note: "" };
 }
 
-const count = (n: number): string => `${n} row${n === 1 ? "" : "s"}`;
+const count = (n: number, part = "row"): string => `${n} ${part}${n === 1 ? "" : "s"}`;
+
+/** A step the rebuild is keeping, `at` its place in the list that was asked for. */
+export type Kept = { payload: Obj; summary: string; at: number };
+
+/**
+ * The kept steps with every step reference pointing at the step's place in THIS card, and the steps whose source
+ * did not survive taken out (their original numbers are added to `dropped`, for the person). Dropping can orphan
+ * another step, so it repeats until nothing more falls out.
+ */
+export function renumberRelays(keep: readonly Kept[], want: readonly number[], dropped: number[]): Kept[] {
+  let live = [...keep];
+  for (;;) {
+    const kept = new Set(live.map((r) => want[r.at]));
+    const orphan = live.filter((r) => {
+      const n = relayStepOf(r.payload);
+      return n > 0 && !kept.has(want[n - 1]);
+    });
+    if (!orphan.length) break;
+    for (const r of orphan) dropped.push(want[r.at]);
+    live = live.filter((r) => !orphan.includes(r));
+  }
+  const place = new Map(live.map((r, i) => [want[r.at], i + 1]));
+  return live.map((r) => {
+    const was = relayStepOf(r.payload);
+    if (!was) return r;
+    const now = place.get(want[was - 1]) ?? 0;
+    if (now === relayStepOf(r.payload) && s(r.payload.path).includes(relayToken(now))) return r;
+    const path = fillRelay(s(r.payload.path), was, relayToken(now));
+    const beforePath = fillRelay(s(r.payload.beforePath), was, relayToken(now));
+    return { ...r, payload: { ...r.payload, path, beforePath, relay: { step: now }, summary: s(r.payload.summary).split(relayToken(was)).join(relayToken(now)) }, summary: r.summary.split(relayToken(was)).join(relayToken(now)) };
+  });
+}
 
 async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkRowResult[], id: string, proposeOne: ProposeOne): Promise<Rebuilt> {
+  const job = isJobPayload(old);
+  const part = job ? "step" : "row";
   const stored = bulkRowsOf(old);
   const left = bulkProgress(stored.length, saved);
-  const want = [...left.failed, ...left.uncertain, ...left.notRun].sort((a, b) => a - b);
-  const list = want.map((n) => ({ method: stored[n - 1].method, path: stored[n - 1].path, body: stored[n - 1].body ?? {}, company: stored[n - 1].company }));
-  const { rows, refused } = await prepareRows(deps, list, s(old.company) || null, proposeOne, true);
+  /* An uncertain step may already have gone through. A bulk row is a field edit guarded by its fingerprint, so
+     sending it again is safe; a job's step that OPENS a record has no such guard, and sending it again would
+     open the record a second time. Those are left out and named instead (owner 2026-12-24). */
+  const opensAgain = job ? left.uncertain.filter((n) => !s(stored[n - 1].beforePath)) : [];
+  const asked = [...left.failed, ...left.uncertain.filter((n) => !opensAgain.includes(n)), ...left.notRun].sort((a, b) => a - b);
+  /* A step that hangs on an earlier one has to be sent again pointing at the right place. Where the step it hangs
+     on already went through, the record exists and its real id goes in, so the new card reads it and shows the
+     real number. Where that step goes again too, the reference is renumbered to its place in the new card. Where
+     neither holds, the step is left out and named: a dangling reference is never sent (owner 2026-12-24). */
+  const madeBy = new Map(saved.flatMap((r) => (r.made ? [[r.row, r.made] as [number, string]] : [])));
+  const dangling: number[] = [];
+  const sendable = asked.flatMap((n) => {
+    const p = stored[n - 1];
+    const one = { no: n, method: p.method, path: s(p.path), body: p.body ?? {}, company: p.company };
+    const hangs = relayStepOf(p);
+    if (!hangs) return [one];
+    const real = madeBy.get(hangs);
+    if (real && !asked.includes(hangs) && !relayFillRefusal(p, hangs, real)) return [{ ...one, path: fillRelay(one.path, hangs, real) }];
+    const at = asked.indexOf(hangs);
+    if (at < 0) {
+      dangling.push(n);
+      return [];
+    }
+    return [{ ...one, path: fillRelay(one.path, hangs, relayToken(at + 1)) }];
+  });
+  const want = sendable.map((x) => x.no);
+  const list = sendable.map(({ no: _no, ...x }) => x);
+  const { rows, refused } = await prepareRows(deps, list, s(old.company) || null, proposeOne, true, part);
   const keep: typeof rows = [];
   let held = 0;
   let moved = 0;
@@ -105,15 +165,26 @@ async function rebuiltBulk(deps: RouteWriteDeps, old: Obj, saved: readonly BulkR
     } else if (movedList(matchRoute(s(was.method), s(was.path))?.route, was, r.payload)) moved += 1;
     else keep.push(r);
   }
-  const why = refused[0]?.out.text.replace(/^Row \d+: (Not proposed: )?/, "") ?? "";
+  const why = refused[0]?.out.text.replace(/^(?:Row|Step) \d+: (Not proposed: )?/, "") ?? "";
   const note = [
-    held ? `${count(held)} already hold${held === 1 ? "s" : ""} the new values.` : "",
-    moved ? `${count(moved)} left out: the lists in them changed in the ERP since.` : "",
-    refused.length ? `${count(refused.length)} left out, for example: ${why}` : "",
+    held ? `${count(held, part)} already hold${held === 1 ? "s" : ""} the new values.` : "",
+    moved ? `${count(moved, part)} left out: the lists in them changed in the ERP since.` : "",
+    refused.length ? `${count(refused.length, part)} left out, for example: ${why}` : "",
+    opensAgain.length ? `Step${opensAgain.length === 1 ? "" : "s"} ${opensAgain.join(", ")} left out: the first try may already have opened that record, and sending it again could open a second one. Look at it in the ERP, and ask the AI for it again only if it is not there.` : "",
   ].filter(Boolean).join(" ");
-  if (!keep.length) return held && !moved && !refused.length ? { nothing: `Checked again: ${note} Nothing is left to do.` } : refuse(`Cannot send it again. ${note}`);
+  /* The card is built from `keep`, which is shorter than what was asked for whenever a step was refused, already
+     held its values, or had a list move under it. A step reference is a POSITION in the card, so it has to be
+     renumbered against `keep` and not against what was asked: left alone it pointed at itself or past the end, and
+     the person was handed a card whose last step could never run, after a real record had already been opened by
+     its first (owner 2026-12-24). A step whose source did not survive is dropped, which can orphan another, so
+     this settles. */
+  const final = job ? renumberRelays(keep, want, dangling) : keep;
+  const whole = [note, dangling.length ? `Step${dangling.length === 1 ? "" : "s"} ${[...dangling].sort((a, b) => a - b).join(", ")} left out: ${dangling.length === 1 ? "it hangs" : "they hang"} on a step that is not in this card, so there is no record to hang ${dangling.length === 1 ? "it" : "them"} on. Ask the AI for that part again from the start.` : ""].filter(Boolean).join(" ");
+  if (!final.length) return held && !moved && !refused.length && !opensAgain.length && !dangling.length ? { nothing: `Checked again: ${whole} Nothing is left to do.` } : refuse(`Cannot send it again. ${whole}`);
   const name = s(old.title).replace(/ \(sent again\)$/, "") || "records";
-  return { payload: bulkPayload(keep, `${name} (sent again)`, s(old.company) || null), summary: `propose_bulk_change ${keep.length} rows, sent again`, note };
+  return job
+    ? { payload: jobPayload(final, `${name} (sent again)`, s(old.company) || null), summary: `${JOB_TOOL} ${final.length} steps, sent again`, note: whole }
+    : { payload: bulkPayload(final, `${name} (sent again)`, s(old.company) || null), summary: `propose_bulk_change ${final.length} rows, sent again`, note: whole };
 }
 
 /**
@@ -143,7 +214,7 @@ export async function retryChange(db: Db, deps: RouteWriteDeps, id: string, prop
   const close = async (): Promise<void> => {
     if (old.bulk !== true || s(r.outcome) === AWAITING_APPROVAL) return;
     const done = bulkProgress(total, (await bulkRowsFor(db, [id])).get(id) ?? []).done.length;
-    await deps.finish(id, done ? "done" : "failed", `${done} of ${total} rows changed`);
+    await deps.finish(id, done ? "done" : "failed", `${done} of ${total} ${isJobPayload(old) ? "steps" : "rows"} changed`);
   };
   if ("nothing" in made) {
     await close();
@@ -168,14 +239,15 @@ export async function retryChange(db: Db, deps: RouteWriteDeps, id: string, prop
   }
   await close();
   const rows = bulkRowsOf(made.payload).length;
+  const part = isJobPayload(made.payload) ? "step" : "row";
   await deps.audit({
     action: "ai_connector.retry_prepared",
     entityType: s(made.payload.module) || "ai_connector",
     entityId: s(made.payload.path).slice(0, 200) || id,
     summary: `An AI change was sent again to the approval list: ${s(made.payload.summary).split("\n")[0]}`.slice(0, 500),
-    meta: { via: AI_CONNECTOR_VIA, retryOf: id, confirmationId: freshId, ...(rows ? { rows } : {}) },
+    meta: { via: AI_CONNECTOR_VIA, retryOf: id, confirmationId: freshId, ...(rows ? { [part === "step" ? "steps" : "rows"]: rows } : {}) },
     actorId: deps.user.id,
     actorEmail: deps.user.email,
   });
-  return { ok: true, status: 202, approvalId: freshId, text: `${rows ? `${count(rows)} ${rows === 1 ? "is" : "are"} ready again.` : "It is ready again."} Look under Waiting and press Approve.${made.note ? ` ${made.note}` : ""}` };
+  return { ok: true, status: 202, approvalId: freshId, text: `${rows ? `${count(rows, part)} ${rows === 1 ? "is" : "are"} ready again.` : "It is ready again."} Look under Waiting and press Approve.${made.note ? ` ${made.note}` : ""}` };
 }

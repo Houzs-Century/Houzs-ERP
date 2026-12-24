@@ -89,10 +89,11 @@ export const VP_CATALOGUE_URL_PROBLEM =
  * A receiver beside the order feed's, derived from it: a trailing
  * /sales-orders becomes /<endpoint>. Anything else answers null — the
  * endpoints are one deployment's siblings, and a URL of any other shape is one
- * this code would only be guessing about. Shared by the catalogue (/products)
- * and the Sales Attending push (/sales-attending, venture-portal-attendance.ts).
+ * this code would only be guessing about. Shared by the catalogue (/products),
+ * the Sales Attending push (/sales-attending, venture-portal-attendance.ts)
+ * and the commission push (/commission, venture-portal-commission.ts).
  */
-export function vpSiblingUrl(salesOrdersUrl: string, endpoint: 'products' | 'sales-attending'): string | null {
+export function vpSiblingUrl(salesOrdersUrl: string, endpoint: 'products' | 'sales-attending' | 'commission' | 'retail-prices'): string | null {
   let u: URL;
   try {
     u = new URL(salesOrdersUrl.trim());

@@ -4,7 +4,8 @@ import { AI_CONNECTOR_VIA } from "./audit-session";
 import { readRecord } from "./mcp-current-value";
 import { matchRoute, routeClosed, type CatalogRoute } from "./mcp-route-catalog";
 import { AWAITING_APPROVAL, randomToken, type PendingAction } from "./mcp-store";
-import { fieldValue, proposeRouteChange, ROUTE_ACTION_KIND, sendsFor, show, switchRefusal, switchTierOf, type RouteWriteDeps } from "./mcp-route-writes";
+import { fieldValue, proposeRouteChange, ROUTE_ACTION_KIND, show, switchRefusal, switchTierOf, type RouteWriteDeps } from "./mcp-route-writes";
+import { routeBlocksUndo } from "./mcp-route-catalog";
 
 type Db = Env["DB"];
 type Obj = Record<string, unknown>;
@@ -61,7 +62,7 @@ export function undoPlanFor(row: PendingAction, done: DoneChange): { plan: UndoP
   const beforePath = typeof p.beforePath === "string" ? p.beforePath : "";
   if (!beforePath) return { reason: "The record cannot be read back, so it cannot be checked." };
   const r = done.route;
-  if (r.review || r.replacesRows || r.attachPdf || r.inList || r.keepAsBefore || r.keepMapKeys || sendsFor(r, done.body).length) return { reason: "It was a reviewed or several-part change: put it back in the ERP." };
+  if (routeBlocksUndo(r, done.body)) return { reason: "It was a reviewed or several-part change: put it back in the ERP." };
   const keys = Object.keys(done.body);
   if (!keys.length) return { reason: "Nothing to put back." };
   const fields: UndoPlan["fields"] = [];

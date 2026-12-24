@@ -9,8 +9,9 @@
 //   · what the Forecast P&L month earns and spends before money moves: its
 //     sales owed by customers (the debtor control), its purchases owed to
 //     suppliers (the creditor control), its salaries owed (the salary accrual,
-//     when the chart has one, paid the month after), its depreciation and the
-//     like (beside the accumulated depreciation);
+//     when the chart has one, paid the month after), its deposit cost on its
+//     accrual (never paid), its depreciation and the like (beside the
+//     accumulated depreciation);
 //   · the money as the Cash Flow's P&L forecast moves it: customers' money
 //     settles the debtors, a purchase the creditors, a trade-finance drawdown
 //     or repayment the facility, a Capex & financing amount its own account,
@@ -33,8 +34,9 @@ export const FC_DEPN = 'FC-DEPN';
 export const FC_CASH_NAME = 'Forecast cash in / out (since the start)';
 export const FC_DEPN_NAME = 'Forecast depreciation (since the start)';
 
-/** What a Forecast P&L month earns and spends before money moves. */
-export type Accrual = { salesSen: number; purchasesSen: number; salariesSen: number; depnSen: number };
+/** What a Forecast P&L month earns and spends before money moves. `neverPaid`: a cost the books only accrue, on the
+    account it is accrued on. */
+export type Accrual = { salesSen: number; purchasesSen: number; salariesSen: number; depnSen: number; neverPaid: ReadonlyArray<{ on: string; sen: number }> };
 /** Money moving: in = Dr cash / Cr `against`; out = Dr `against` / Cr cash. */
 export type BsMove = { ym: string; sen: number; against: string; flow: 'in' | 'out' };
 
@@ -76,6 +78,7 @@ export function bsDeltas(input: BsForecastInput): BsDeltas {
       const next = months[i + 1];
       if (next) post(next, accounts.accrual, FC_CASH, a.salariesSen);
     }
+    for (const x of a.neverPaid) post(ym, FC_PROFIT, x.on, x.sen);
     post(ym, FC_PROFIT, FC_DEPN, a.depnSen);
   });
   for (const m of input.moves) {

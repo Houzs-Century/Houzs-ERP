@@ -174,3 +174,5 @@ Measured on prod 2026-10-22, warm: Overview `procurement-overview` 5.5 s, Invent
 ## Handoffs still in tasks/
 Two remain until their work lands: `HANDOFF-exports-import-money-2026-09-15.md` (PR #3972, Delivery Orders export) and `HANDOFF-2026-09-15-mrp-stale-demand.md` (the owner's MRP close-out decision). Delete each when done. No new handoff files.
 - Houzs dead rule: held units are matched by PO batch + item, not variant/warehouse (ds-held-goods.ts houzsUnitsByRow); a batch split across variants or warehouses can hide a free piece. Waiting on: nobody, follow-up to PR #6597. Since 2026-12-16.
+- AI Connector: a non-relay sub-route POST shows "(new record)" as the before on the approval card. Waiting on: nobody, found while building PR for SO line photos. Since 2026-12-24.
+- AI Connector: a create that wrote the row and then returned 5xx is reported as failed, so a retry can open a second record. Waiting on: nobody, found while building PR for SO line photos. Since 2026-12-24.

@@ -5,7 +5,7 @@ import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
 import { resolveSalesScopeIds, applySoScope, soDocOutOfScope } from '../lib/salesScope';
-import { canViewAllSales } from '../lib/houzs-perms';
+import { canViewAllSalesOrders } from '../lib/houzs-perms';
 import { mrpLineCoverage } from './mrp';
 import { resolveListMrp, wantsListMrpRefresh } from '../lib/list-mrp-source';
 import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
@@ -48,7 +48,7 @@ mfgSalesOrdersListEnrichment.get('/list-mrp-enrichment', async (c) => {
   const companyId = activeCompanyId(c) ?? null;
   const listMrp = resolveListMrp(sb, c, wantsListMrpRefresh(c));
   const nonSellingProm = eager(loadNonSellingWarehouses(sb));
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
 
   const headers = new Map<string, EnrichmentHeader>();
   const processedDocs = new Set<string>();
@@ -205,7 +205,7 @@ mfgSalesOrdersListEnrichment.get('/:docNo/coverage', async (c) => {
   if (!h.data) return c.json({ error: 'not_found' }, 404);
   {
     const d = h.data as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }

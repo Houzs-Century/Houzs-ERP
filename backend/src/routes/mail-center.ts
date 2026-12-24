@@ -678,7 +678,7 @@ export async function ownAliasFor(
   }
 }
 
-async function canSendFrom(
+export async function canSendFrom(
   c: Context<{ Bindings: Env }>,
   scope: { isAdmin: boolean; addresses: string[] },
   fromAddress: string,

@@ -31,7 +31,7 @@ import { prepareSoListRead, readSoListParams } from '../lib/so-list-read';
 import { buildSoExportRows } from '../lib/so-list-lines';
 import { readExportWindow } from '../lib/document-line-export';
 import { resolveSalesScopeIds } from '../lib/salesScope';
-import { canViewAllSales, canViewScmFinance } from '../lib/houzs-perms';
+import { canViewAllSalesOrders, canViewScmFinance } from '../lib/houzs-perms';
 import { buildSoFunnelValues } from '../lib/so-list-column-funnels';
 import { SO_LIST_COLS } from './mfg-sales-orders';
 
@@ -39,7 +39,7 @@ type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
 export async function soExportRowsHandler(c: Ctx) {
   const sb = c.get('supabase');
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
   const params = readSoListParams((k) => c.req.query(k), (k) => c.req.queries(k), canViewScmFinance(c));
   const read = await prepareSoListRead(sb, c, params, scopeIds, c.get('houzsUser')?.id ?? null, new Date());
   if (!read.ok) return c.json(read.body, read.status);
@@ -54,7 +54,7 @@ salesOrderExports.get('/export/rows', soExportRowsHandler);
 
 export async function soFunnelValuesHandler(c: Ctx) {
   const sb = c.get('supabase');
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
   const out = await buildSoFunnelValues(sb, c, scopeIds, canViewScmFinance(c), c.env);
   if (out.error !== null) return c.json({ error: 'load_failed', reason: out.error }, 500);
   return c.json(out);

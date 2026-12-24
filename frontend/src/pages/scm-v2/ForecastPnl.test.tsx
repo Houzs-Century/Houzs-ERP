@@ -13,7 +13,8 @@
    ForecastPerformance.test.tsx; the page is not left with something typed and
    not saved without asking. The server half is backend/tests/
    forecastPnl.test.ts, forecastPerformance.test.ts and forecastDepartments.test.ts. */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { act, fireEvent, render as renderBare, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter, Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { LeaveGuardBridge } from '../../components/LeaveGuardBridge';
@@ -85,6 +86,7 @@ vi.mock('./useForecastCompare', () => ({
 const xlsx = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 const { ForecastPnl } = await import('./ForecastPnl');
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: DialogProvider });
 
 const amount = (m: string, code: string) => screen.getByLabelText(`${m} ${code} amount`) as HTMLInputElement;
 const percent = (m: string, code: string) => screen.getByLabelText(`${m} ${code} percent`) as HTMLInputElement;
