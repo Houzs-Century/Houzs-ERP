@@ -43,6 +43,35 @@ function world(orders: Order[], missing: Record<string, string[]> = {}) {
 const statuses = (sb: ReturnType<typeof world>) => Object.fromEntries((sb.tables.mfg_sales_orders as Row[]).map((o) => [o.doc_no, o.status]));
 const invoices = (sb: ReturnType<typeof world>) => (sb.tables.sales_invoices as Row[]).map((s) => [s.so_doc_no, s.invoice_date, s.status, s.created_by]);
 
+describe('an SO with a parcel still on its way (Houzs-TMS D3)', () => {
+  const parcel = (sb: ReturnType<typeof world>, status: string, over: Row = {}) => {
+    (sb.tables.delivery_orders as Row[]).push({ id: 'do-p', company_id: CO, so_doc_no: no(1), do_number: '2990-DO-P', status, delivery_type: 'POSTAGE', driver_id: null, do_date: '2026-12-01', customer_delivery_date: '2026-12-01', ...over });
+  };
+
+  test.each(['LOADED', 'IN_TRANSIT'])('the parcel is %s: the lorry day passing does not deliver the SO', async (status) => {
+    const sb = world([{ n: 1, day: '2026-12-18' }, { n: 2, day: '2026-12-18' }]);
+    parcel(sb, status);
+    await deliverDueShippedOrders(sb, TODAY, null, ALL);
+    expect(statuses(sb)).toEqual({ [no(1)]: 'SHIPPED', [no(2)]: 'DELIVERED' });
+  });
+
+  test.each(['DRAFT', 'CANCELLED', 'DELIVERED'])('a %s parcel holds nothing back', async (status) => {
+    const sb = world([{ n: 1, day: '2026-12-18' }]);
+    parcel(sb, status);
+    await deliverDueShippedOrders(sb, TODAY, null, ALL);
+    expect(statuses(sb)).toEqual({ [no(1)]: 'DELIVERED' });
+  });
+
+  test('the parcel is under another SO but carries goods of this one', async () => {
+    const sb = world([{ n: 1, day: '2026-12-18' }]);
+    parcel(sb, 'IN_TRANSIT', { so_doc_no: no(7) });
+    (sb.tables as Record<string, Row[]>).mfg_sales_order_items = [{ id: 'soi-1', company_id: CO, doc_no: no(1), item_code: 'PILLOW', qty: 1, cancelled: false }];
+    (sb.tables.delivery_order_items as Row[]).push({ id: 'doi-p', company_id: CO, delivery_order_id: 'do-p', so_item_id: 'soi-1', item_code: 'PILLOW', qty: 1 });
+    await deliverDueShippedOrders(sb, TODAY, null, ALL);
+    expect(statuses(sb)).toEqual({ [no(1)]: 'SHIPPED' });
+  });
+});
+
 describe('the daily delivered sweep', () => {
   test('delivers and invoices what has arrived, oldest delivery first, dated the delivery day and raised by the system', async () => {
     const sb = world([{ n: 1, day: '2026-12-18' }, { n: 2, day: '2026-11-28', driver: 'crew' }, { n: 3, day: '2026-12-10' }]);

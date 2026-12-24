@@ -63,6 +63,7 @@ beforeEach(() => {
     { id: id(4), company_id: 1, delivery_type: 'POSTAGE', do_number: 'DO-4', so_doc_no: 'SO-1', status: 'IN_TRANSIT', warehouse_id: WH },
   ];
   tables.mfg_sales_order_items = [];
+  tables.inventory_balances = ['ACC-PILLOW', 'ACC-BOLSTER'].map((item_code) => ({ company_id: 1, warehouse_id: WH, item_code, variant_key: '', qty: 5 }));
   tables.delivery_order_items = [
     { id: id(11), line_no: 1, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), so_item_id: null, item_code: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unit_price_sen: 5900 },
     { id: id(12), line_no: 2, created_at: '2026-12-22T00:00:00Z', company_id: 1, delivery_order_id: id(1), so_item_id: null, item_code: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unit_price_sen: 3900 },
@@ -81,6 +82,7 @@ describe('GET /internal/tms/delivery-orders/lines', () => {
           { lineId: id(11), soNumber: null, itemCode: 'ACC-PILLOW', description: 'Pillow', qty: 2, uom: 'UNIT', unitPriceSen: 5900 },
           { lineId: id(12), soNumber: null, itemCode: 'ACC-BOLSTER', description: null, qty: 1, uom: 'UNIT', unitPriceSen: 3900 },
         ],
+        cannotShip: null,
       }],
     });
   });

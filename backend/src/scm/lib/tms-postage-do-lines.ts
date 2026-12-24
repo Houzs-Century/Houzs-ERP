@@ -3,6 +3,7 @@ import { DELIVERY_TYPES } from './delivery-type';
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn } from './paginate-all';
 import { soNumbersOfDos } from './tms-do-so-membership';
+import { cancelledRefusal, postageRefusals, type PostageRefusal } from './tms-postage-check';
 
 export const MAX_DO_IDS = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,6 +26,7 @@ export type PostageDoWithLines = {
   status: string;
   warehouseId: string;
   lines: PostageDoLine[];
+  cannotShip: PostageRefusal | null;
 };
 
 /** `ids=a,b,c` from the query string: 1 to 100 distinct UUIDs, or the reason it is refused. */
@@ -37,12 +39,13 @@ export function parseDoIds(raw: string | undefined): { ok: true; ids: string[] }
   return { ok: true, ids };
 }
 
-type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; warehouse_id: string | null };
+type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; on_hold: boolean; warehouse_id: string | null };
 type LineRow = {
   id: string;
   delivery_order_id: string;
   so_item_id: string | null;
   item_code: string;
+  item_group: string | null;
   description: string | null;
   qty: number;
   uom: string;
@@ -55,10 +58,11 @@ export type ReadResult = { ok: true; deliveryOrders: PostageDoWithLines[] } | { 
  * Contract endpoint 1 (Houzs-TMS D15). Postage DOs of this company among `ids`, with their lines
  * and every SO each one belongs to (`soNumbersOfDos`, the rule endpoint 2 shares). An id that is
  * not a postage DO of this company is left out. A postage DO with no SO or no warehouse cannot be
- * answered in the contract's shape, so the read fails rather than guess.
+ * answered in the contract's shape, so the read fails rather than guess. `cannotShip` is the
+ * check endpoint 9 makes (`postageRefusals`), for a DRAFT; a cancelled DO cannot ship either.
  */
 export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseService>, companyId: number, ids: string[]): Promise<ReadResult> {
-  const { data: doData, error: doErr } = await scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, warehouse_id'), companyId)
+  const { data: doData, error: doErr } = await scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, on_hold, warehouse_id'), companyId)
     .eq('delivery_type', POSTAGE)
     .in('id', ids);
   if (doErr) return { ok: false, message: 'Could not read the DO' };
@@ -69,7 +73,7 @@ export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseServic
   if (noWarehouse) return { ok: false, message: `DO ${noWarehouse.do_number} has no SO or no sending warehouse` };
 
   const lines = await chunkIn<LineRow>(dos.map((d) => d.id), (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_order_items').select('id, delivery_order_id, so_item_id, item_code, description, qty, uom, unit_price_sen'), companyId)
+    scopeToCompanyId(sb.from('delivery_order_items').select('id, delivery_order_id, so_item_id, item_code, item_group, description, qty, uom, unit_price_sen'), companyId)
       .in('delivery_order_id', batch)
       .order('line_no', { ascending: true, nullsFirst: false })
       .order('created_at', { ascending: true })
@@ -81,6 +85,15 @@ export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseServic
   if (!members.ok) return { ok: false, message: members.message };
   const noSo = dos.find((d) => (members.byDo.get(d.id) ?? []).length === 0);
   if (noSo) return { ok: false, message: `DO ${noSo.do_number} has no SO or no sending warehouse` };
+
+  let refusals: Map<string, PostageRefusal>;
+  try {
+    refusals = await postageRefusals(sb, companyId, dos.filter((d) => d.status === 'DRAFT').map((d) => ({ ...d, soNumbers: members.byDo.get(d.id) ?? [] })), lines.data);
+  } catch (e) {
+    console.error('[tms-postage-do-lines] could not check the goods:', e);
+    return { ok: false, message: 'Could not check whether the goods can be sent' };
+  }
+  for (const d of dos) if (d.status === 'CANCELLED') refusals.set(d.id, cancelledRefusal(d.do_number));
 
   const linesByDo = new Map<string, PostageDoLine[]>();
   for (const l of lines.data) {
@@ -108,6 +121,7 @@ export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseServic
         status: d.status,
         warehouseId: d.warehouse_id ?? '',
         lines: linesByDo.get(d.id) ?? [],
+        cannotShip: refusals.get(d.id) ?? null,
       })),
   };
 }

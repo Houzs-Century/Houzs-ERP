@@ -3,7 +3,7 @@
   "info": {
     "title": "Houzs ERP internal endpoints for the TMS",
     "version": "0.1.0",
-    "summary": "The eight endpoints of D15, built by the ERP and called by the TMS.",
+    "summary": "The nine endpoints of D15, built by the ERP and called by the TMS.",
     "description": "Reached only through the Cloudflare service binding (D12). Rules that a schema cannot hold (retries, repeat safety, who gets an alert) are in docs/erp-contract.md.",
     "license": {
       "name": "UNLICENSED",
@@ -111,7 +111,8 @@
                           "uom": "UNIT",
                           "unitPriceSen": 3900
                         }
-                      ]
+                      ],
+                      "cannotShip": null
                     }
                   ]
                 }
@@ -391,7 +392,7 @@
       "post": {
         "operationId": "markPostagePickedUp",
         "summary": "5. Postage picked up",
-        "description": "DRAFT to IN_TRANSIT, stock deducted on the ERP's existing ship path, dispatched_at = pickedUpAt. Never refused for short stock. From IN_TRANSIT or DELIVERED: alreadyDone true. From CANCELLED: 409 wrong_status.",
+        "description": "LOADED (Confirmed) to IN_TRANSIT, dispatched_at = pickedUpAt, and the ERP emails the customer that the order is on its way. No stock moves: endpoint 9 did that. From DRAFT (endpoint 9 was missed): endpoint 9's work is done first, never refused for short stock. From IN_TRANSIT or DELIVERED: alreadyDone true. From CANCELLED: 409 wrong_status.",
         "tags": [
           "Delivery orders"
         ],
@@ -470,7 +471,7 @@
       "post": {
         "operationId": "markPostageDelivered",
         "summary": "6. Postage delivered",
-        "description": "IN_TRANSIT to DELIVERED, delivered_at = deliveredAt, then the SO check. From DRAFT: does the pickup step first. From DELIVERED: alreadyDone true. From CANCELLED: 409 wrong_status.",
+        "description": "IN_TRANSIT to DELIVERED, delivered_at = deliveredAt, then the SO check. From LOADED (Confirmed) or DRAFT: does endpoint 5's work first, customer email included, with dispatched_at = deliveredAt. From DELIVERED: alreadyDone true. From CANCELLED: 409 wrong_status.",
         "tags": [
           "Delivery orders"
         ],
@@ -549,7 +550,7 @@
       "post": {
         "operationId": "cancelPostageDo",
         "summary": "7. Cancel postage DO",
-        "description": "DRAFT to CANCELLED, no stock movement. From CANCELLED: alreadyDone true. From any other status: 409 wrong_status.",
+        "description": "DRAFT or LOADED (Confirmed) to CANCELLED. From LOADED the stock is put back. From CANCELLED: alreadyDone true. From any other status: 409 wrong_status.",
         "tags": [
           "Delivery orders"
         ],
@@ -680,6 +681,81 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFoundInCompany"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/delivery-orders/postage-confirmed": {
+      "post": {
+        "operationId": "confirmPostageDos",
+        "summary": "9. Postage DOs confirmed",
+        "description": "The courier order exists, and courier_tracking_no is set. DRAFT to LOADED (Confirmed), stock deducted from the DO's warehouse, as for a lorry DO. No customer email: that goes out at endpoint 5. Each DO is its own transaction and gets its own answer, in any order. A DO that is already Confirmed or further is confirmed true and changes nothing. A DO is refused when its goods are no longer there or used by another DO, leave from another warehouse than the DO's, one of its SOs is on hold, closed or cancelled, or when it is on hold itself, is CANCELLED, has no courier tracking number, is not postage or is not in this company; the TMS then cancels the courier order. When the ERP does not know the outcome of a DO (a fault, not a reason), the DO is left out of the answer and the TMS asks again; when that is every DO, 503 not_confirmed.",
+        "tags": [
+          "Delivery orders"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          },
+          {
+            "$ref": "#/components/parameters/ActingUser"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmPostageRequest"
+              },
+              "example": {
+                "doIds": [
+                  "6f1c2a3e-0000-4000-8000-000000000001",
+                  "6f1c2a3e-0000-4000-8000-000000000002"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmPostageResult"
+                },
+                "example": {
+                  "deliveryOrders": [
+                    {
+                      "doId": "6f1c2a3e-0000-4000-8000-000000000001",
+                      "confirmed": true,
+                      "refusal": null
+                    },
+                    {
+                      "doId": "6f1c2a3e-0000-4000-8000-000000000002",
+                      "confirmed": false,
+                      "refusal": {
+                        "error": "over_remaining",
+                        "message": "SO-2612-0107 has no Pillow left to deliver."
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidBody"
+          },
+          "401": {
+            "$ref": "#/components/responses/BadServiceToken"
           },
           "500": {
             "$ref": "#/components/responses/ServerError"
@@ -902,6 +978,17 @@
                   "items": {
                     "$ref": "#/components/schemas/PostageDoLine"
                   }
+                },
+                "cannotShip": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Why this DO may not be sent to a courier now, or null when it may. The same checks as endpoint 9, without changing anything, but not the check for a courier tracking number: the TMS asks before the courier gives one."
                 }
               },
               "required": [
@@ -910,7 +997,8 @@
                 "soNumbers",
                 "status",
                 "warehouseId",
-                "lines"
+                "lines",
+                "cannotShip"
               ]
             }
           }
@@ -1302,6 +1390,86 @@
           "city",
           "state",
           "postcode"
+        ]
+      },
+      "Refusal": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "message": {
+            "type": "string",
+            "description": "Plain words the TMS shows to staff."
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ]
+      },
+      "ConfirmPostageRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "doIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "doIds"
+        ]
+      },
+      "ConfirmPostageResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deliveryOrders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "doId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "confirmed": {
+                  "type": "boolean",
+                  "description": "True when the DO is now Confirmed or further."
+                },
+                "refusal": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Why the DO stayed a draft. Null when confirmed."
+                }
+              },
+              "required": [
+                "doId",
+                "confirmed",
+                "refusal"
+              ]
+            },
+            "description": "One per DO asked, except a DO whose outcome is not known."
+          }
+        },
+        "required": [
+          "deliveryOrders"
         ]
       }
     },

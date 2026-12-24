@@ -45,11 +45,12 @@ class FakeQuery {
   }
 }
 
-function harness(opts: { onHand: number; dropship?: boolean }) {
+function harness(opts: { onHand: number; dropship?: boolean; deliveryType?: string }) {
   const tables: Record<string, Row[]> = {
     delivery_orders: [{
       id: 'do-1', do_number: 'HC-DO-1', company_id: CO, status: 'DRAFT', so_doc_no: null,
       warehouse_id: 'w1', is_dropship: opts.dropship === true, migrated_no_stock: false,
+      delivery_type: opts.deliveryType ?? 'LORRY',
     }],
     delivery_order_items: [{
       id: 'l1', delivery_order_id: 'do-1', so_item_id: null, item_code: 'SOFA-1', item_group: null,
@@ -105,6 +106,21 @@ describe('DO Confirm (DRAFT -> LOADED) re-checks stock', () => {
     const res = await confirm(app);
     expect(res.status).toBe(200);
     expect(tables.delivery_orders![0]!.status).toBe('LOADED');
+  });
+
+  test.each(['LOADED', 'DISPATCHED', 'DELIVERED'])('a draft postage DO cannot be moved to %s by hand: it waits for the courier', async (status) => {
+    const { app, tables } = harness({ onHand: 5, deliveryType: 'POSTAGE' });
+    const res = await confirm(app, { status, confirmShortStock: true, confirmNotReady: true });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'postage_waits_for_courier' });
+    expect(tables.delivery_orders![0]!.status).toBe('DRAFT');
+    expect(tables.inventory_movements ?? []).toEqual([]);
+  });
+
+  test('a draft postage DO can still be cancelled by hand', async () => {
+    const { app, tables } = harness({ onHand: 5, deliveryType: 'POSTAGE' });
+    expect((await confirm(app, { status: 'CANCELLED' })).status).toBe(200);
+    expect(tables.delivery_orders![0]!.status).toBe('CANCELLED');
   });
 
   test('a drop-ship DO ships before receipt by choice and is not asked', async () => {

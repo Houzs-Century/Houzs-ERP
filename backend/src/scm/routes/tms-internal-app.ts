@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../../types';
 import { dbInject } from '../../middleware/db';
+import { withAfterResponse } from '../../lib/after-response';
 import { requestLog } from '../../middleware/requestLog';
 import { captureError, describeErrorForLog } from '../../services/errorTracking';
 import { tmsInternal } from './tms-internal';
@@ -13,6 +14,11 @@ import { tmsInternal } from './tms-internal';
  */
 export const tmsInternalApp = new Hono<{ Bindings: Env }>();
 tmsInternalApp.use('*', requestLog);
+tmsInternalApp.use('*', async (c, next) => {
+  let waitUntil: ((p: Promise<unknown>) => void) | null = null;
+  try { waitUntil = c.executionCtx.waitUntil.bind(c.executionCtx); } catch { }
+  return waitUntil ? withAfterResponse(waitUntil, () => next()) : next();
+});
 tmsInternalApp.use('*', dbInject);
 tmsInternalApp.route('/internal/tms', tmsInternal);
 tmsInternalApp.notFound((c) => c.json({ error: 'not_found', message: 'No such TMS endpoint' }, 404));

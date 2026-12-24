@@ -17,8 +17,8 @@ describe('contracts/tms-internal.openapi.json', () => {
     expect(spec.servers.map((s) => s.url)).toEqual(['/internal/tms']);
   });
 
-  test('lists the eight endpoints of the contract', () => {
-    expect(specRoutes.size).toBe(8);
+  test('lists the nine endpoints of the contract', () => {
+    expect(specRoutes.size).toBe(9);
   });
 
   test('every route the ERP serves under /internal/tms is in the contract', () => {

@@ -233,6 +233,7 @@ const MUST_GATE_MERGE = [
      position, while a View cell elsewhere keeps today's write. */
   "tests/fullCohortFinanceMatrix.test.ts",
   "tests/tmsPostageDrafts.test.ts",
+  "tests/tmsPostageConfirm.test.ts",
   "tests/sofaAccessoryIngress.test.ts",
   "tests/sofaQuickPickLayouts.test.ts",
   "src/scm/lib/sofa-accessory-order.test.ts",

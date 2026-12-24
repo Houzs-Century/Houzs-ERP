@@ -31,6 +31,7 @@ import { advanceSoGeneration } from './so-generation';
 import { autoFinalInvoiceBestEffort, type RunLimit } from './auto-final-invoice';
 import { deliveriesWithDriver, isLocalDeliveryGeography, isShippedOrderDeliveredNow, plannedDayOf, type DeliveryDates } from './delivery-arrival';
 import { chunkIn, inList, paginateAll } from './paginate-all';
+import { sosWithPostageOnTheWay } from './so-postage-on-the-way';
 
 /** The history row's actor when the daily 10:10 job (index.ts, cron 10 2 * * *) delivers an order. */
 export const DELIVER_DUE_ACTOR = 'System (daily 10:10 deliver-due job)';
@@ -65,8 +66,11 @@ async function dueInCompany(
 
   const driven = await deliveriesWithDriver(sb, companyId, [...latest.values()]);
   if (!driven.ok) throw new Error(driven.reason);
+  const parcels = await sosWithPostageOnTheWay(sb, companyId);
+  if (!parcels) throw new Error(`postage deliveries of company ${companyId}: read failed`);
 
   return orders.flatMap((order) => {
+    if (parcels.has(order.doc_no)) return [];
     const d = latest.get(order.doc_no);
     const day = d ? plannedDayOf(d) : null;
     if (!d || !day || !isShippedOrderDeliveredNow({ plannedDay: day, today, hasDriver: driven.ids.has(d.id) })) return [];
