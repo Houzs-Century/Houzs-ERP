@@ -184,6 +184,18 @@ describe("propose_reschedule: one card for a scheduler's whole sitting (owner 20
     expect(e.pending).toEqual([]);
   });
 
+  it("the same order typed two ways is one order: the record's own number decides, so it never gets two sets of writes", async () => {
+    const e = erp(2);
+    const exact = e.deps.read;
+    e.deps.read = (path, co) => exact(path.replace(/zztest-so/i, "ZZTEST-SO"), co);
+    const out = await e.propose({ date: "2027-01-09", orders: [{ number: no(1) }, { number: no(1).toLowerCase() }] });
+    expect(out.isError).toBe(true);
+    expect(out.text).toContain(`${no(1)}: it is in the list twice.`);
+    expect(e.pending).toEqual([]);
+    expect((await e.propose({ date: "2027-01-09", orders: [{ number: no(2).toLowerCase() }] })).isError).toBe(false);
+    expect((e.pending[0].payload.rows as Obj[]).map((r) => r.path)).toEqual([`/api/scm/delivery-planning/so/${no(2)}/schedule`]);
+  });
+
   it("85 orders leave room in the minute for the confirm that follows", () => {
     expect(extraReads("propose_reschedule", 85)).toBe(9);
     expect(extraReads("search", 85)).toBe(85);

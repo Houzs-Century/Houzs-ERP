@@ -45,6 +45,8 @@ function askedOf(one: unknown, i: number, all: { date: string; status: string })
   return { number, date, status, again: one.again === true };
 }
 
+const listedTwice = (list: readonly Asked[]): string[] => [...new Set(list.map((x) => x.number).filter((n, i, a) => a.indexOf(n) !== i))].map((n) => `${n}: it is in the list twice.`);
+
 type Read = { asked: Asked; order: Obj } | { why: string };
 
 async function readOrder(deps: RouteWriteDeps, asked: Asked, company: string | null): Promise<Read> {
@@ -53,7 +55,7 @@ async function readOrder(deps: RouteWriteDeps, asked: Asked, company: string | n
   const order = isPlain(r.value) ? r.value : {};
   if (str(order.status).toUpperCase() === "CANCELLED") return { why: `${asked.number}: this order is cancelled.` };
   if (asked.date && (doHasArrived(str(order.status)) || str(order.status).toUpperCase() === "CLOSED")) return { why: `${asked.number}: this order is already ${str(order.status).toLowerCase()}, so its date is not moved from here. Its message status alone can be changed; to move the date, use the Delivery Planning board.` };
-  return { asked, order };
+  return { asked: { ...asked, number: str(order.doc_no) || asked.number }, order };
 }
 
 type Write = { method: string; path: string; body: Obj; about: Obj };
@@ -120,8 +122,7 @@ export async function proposeReschedule(given: RouteWriteDeps, args: Obj, compan
   const asked = list.map((one, i) => askedOf(one, i, all));
   const bad = asked.filter((x): x is string => typeof x === "string");
   const good = asked.filter((x): x is Asked => typeof x !== "string");
-  const twice = [...new Set(good.map((x) => x.number).filter((n, i, a) => a.indexOf(n) !== i))];
-  bad.push(...twice.map((n) => `${n}: it is in the list twice.`));
+  bad.push(...listedTwice(good));
   if (bad.length) return refuse(`Not proposed. Fix these and send the whole list again:\n${bad.join("\n")}`, 400, "bad orders");
 
   const reads: Read[] = [];
@@ -129,6 +130,8 @@ export async function proposeReschedule(given: RouteWriteDeps, args: Obj, compan
   const unread = reads.flatMap((r) => ("why" in r ? [r.why] : []));
   if (unread.length) return refuse(`Not proposed. These orders cannot be done; leave them out or correct them, then send the list again:\n${unread.join("\n")}`, 409, "orders unread");
   const found = reads.flatMap((r) => ("why" in r ? [] : [r]));
+  const same = listedTwice(found.map((r) => r.asked));
+  if (same.length) return refuse(`Not proposed. Fix these and send the whole list again:\n${same.join("\n")}`, 400, "bad orders");
   const writes = found.flatMap((r) => writesFor(r.asked, r.order));
   const already = found.filter((r) => writesFor(r.asked, r.order).length === 0).map((r) => r.asked.number);
   if (!writes.length) return refuse("Nothing to change: every order already has that date and message status. If a lorry run is still on the old day, send the order with again: true.", 409, "nothing to change");
