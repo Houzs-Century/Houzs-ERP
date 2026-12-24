@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AUTH_TOKEN_KEY } from '../../../lib/authToken';
 import { authedFetch } from '../lib/authed-fetch';
-import { POSTAGE_HELD_CHECK_REST, settleDoLineWrites, tellPostageHeldOnce } from '../lib/postage-held-dialog';
+import { POSTAGE_HELD_RELOADS_DO, settleDoLineWrites, tellPostageHeldOnce } from '../lib/postage-held-dialog';
 import { registerDialogService } from '../lib/dialog-service';
 import { lineWriteFailure, lineWriteSaveMessage } from '../lib/line-write-failures';
 import { postageHeldTitle } from '../lib/postage-held';
@@ -103,10 +103,20 @@ describe('goods set aside for postage', () => {
       ['a held line, a saved one and one that failed for another reason', () => [held(), Promise.resolve(), Promise.reject(new Error('offline'))], 'offline'],
     ])('a DO edit with %s', async (_name, writes, end) => {
       render(<NotifyProvider><Screen /></NotifyProvider>);
-      const saved = settleDoLineWrites(writes()).then((all) => all ? 'saved' : 'held', (e: Error) => e.message);
-      expect((await screen.findByRole('dialog')).textContent).toContain(POSTAGE_HELD_CHECK_REST);
+      const reload = vi.fn();
+      const saved = settleDoLineWrites(writes(), reload).then((all) => all ? 'saved' : 'held', (e: Error) => e.message);
+      expect((await screen.findByRole('dialog')).textContent).toContain(POSTAGE_HELD_RELOADS_DO);
+      expect(reload).not.toHaveBeenCalled();
       fireEvent.click(screen.getByText('OK'));
       expect(await saved).toBe(end);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    test('a DO edit with nothing set aside keeps what was typed', async () => {
+      const reload = vi.fn();
+      expect(await settleDoLineWrites([Promise.resolve()], reload)).toBe(true);
+      await expect(settleDoLineWrites([Promise.reject(new Error('offline'))], reload)).rejects.toThrow('offline');
+      expect(reload).not.toHaveBeenCalled();
     });
 
     test('nothing set aside: no dialog, and a failure of the save still reaches the caller', async () => {

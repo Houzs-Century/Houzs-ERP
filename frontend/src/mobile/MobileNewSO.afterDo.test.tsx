@@ -11,8 +11,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { detailBody, perms, overrideCalls } = vi.hoisted(() => ({
-  detailBody: { current: null as unknown }, perms: { afterDo: true }, overrideCalls: [] as unknown[],
+const { detailBody, perms, overrideCalls, notified } = vi.hoisted(() => ({
+  detailBody: { current: null as unknown }, perms: { afterDo: true }, overrideCalls: [] as unknown[], notified: vi.fn(),
 }));
 
 vi.mock("../vendor/scm/lib/authed-fetch", async (orig) => ({
@@ -38,7 +38,7 @@ vi.mock("./MobileSkuPicker", () => ({
     </button>
   ),
 }));
-vi.mock("../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => vi.fn() }));
+vi.mock("../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => notified }));
 vi.mock("../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => vi.fn(), usePrompt: () => vi.fn() }));
 vi.mock("../vendor/scm/components/PromptDialog", () => ({ usePrompt: () => async () => "customer moved house" }));
 vi.mock("../auth/AuthContext", () => ({
@@ -53,7 +53,7 @@ import { MobileNewSO } from "./MobileNewSO";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import { registerDialogService } from "../vendor/scm/lib/dialog-service";
 import { POSTAGE_HELD_TOLD } from "../vendor/scm/lib/postage-held";
-import { POSTAGE_HELD_CHECK_REST, tellPostageHeld } from "../vendor/scm/lib/postage-held-dialog";
+import { POSTAGE_HELD_BACK_TO_SO, tellPostageHeld } from "../vendor/scm/lib/postage-held-dialog";
 
 const DOC = "HC-SO-013143";
 const DO1 = { id: "do-1", do_number: "HC-DO-2610-011", status: "LOADED", locked: false };
@@ -70,15 +70,16 @@ const line = (id: string, code: string, group: string) => ({
 });
 const ITEMS = [line("line-bed", "BF-QUEEN", "bedframe"), line("line-svc", "SVC-TRANSPORT", "service")];
 
-beforeEach(() => { perms.afterDo = true; overrideCalls.length = 0; });
+beforeEach(() => { onSaved.mockClear(); perms.afterDo = true; overrideCalls.length = 0; });
 afterEach(() => { cleanup(); vi.mocked(authedFetch).mockClear(); });
 
+const onSaved = vi.fn();
 const mount = async (so: Record<string, unknown> = header, items: unknown[] = ITEMS) => {
   detailBody.current = { salesOrder: so, items };
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const r = render(
     <QueryClientProvider client={qc}>
-      <MobileNewSO mode="edit" docNo={DOC} openAddLine={false} onBack={() => undefined} onSaved={() => undefined} />
+      <MobileNewSO mode="edit" docNo={DOC} openAddLine={false} onBack={() => undefined} onSaved={onSaved} />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(screen.getByDisplayValue("CHEW WEE LAU")).toBeTruthy());
@@ -156,8 +157,40 @@ describe("Logistics with the permission, after Override", () => {
     expect(post.body.targetDoId).toBeUndefined();
   });
 
-  it("goods set aside for postage: one dialog says other changes may not be saved, and the customer change is not sent", async () => {
-    const told = vi.fn(() => Promise.resolve());
+  it("goods set aside for postage and a line that failed for another reason: tells both, then goes back to the SO", async () => {
+    let pressOk = () => {};
+    const told = vi.fn(() => new Promise<void>((ok) => { pressOk = ok; }));
+    registerDialogService({ notify: told, confirm: () => Promise.resolve(false) });
+    const answer = vi.mocked(authedFetch).getMockImplementation()!;
+    vi.mocked(authedFetch).mockImplementation(async (path, init) => {
+      if (init?.method === "PATCH" && path.includes("/items/")) throw new Error("offline");
+      if (init?.method !== "POST" || !/\/items$/.test(path)) return answer(path, init);
+      await tellPostageHeld("Can't save this change", { companyId: 1, item: "Pillow", qty: 1, waitingDos: [{ id: "post", doNumber: "HC-DO-2612-101" }] });
+      throw new Error(POSTAGE_HELD_TOLD);
+    });
+    try {
+      await mount();
+      await override();
+      fireEvent.change(field("CHEW WEE LAU"), { target: { value: "CHEW WEE LAU (MR)" } });
+      fireEvent.click(screen.getByRole("button", { name: /add line/i }));
+      fireEvent.click(screen.getByText(/Pick a product/));
+      fireEvent.click(screen.getByTestId("sku-picker"));
+      fireEvent.change(qtyInputs()[0]!, { target: { value: "2" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      await waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+      expect(told).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ props: expect.objectContaining({ note: POSTAGE_HELD_BACK_TO_SO }) }) }));
+      expect(onSaved).not.toHaveBeenCalled();
+      pressOk();
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith(DOC));
+      expect(notified).toHaveBeenCalledWith(expect.objectContaining({ body: "Could not save SVC-TRANSPORT: offline." }));
+    } finally {
+      vi.mocked(authedFetch).mockImplementation(answer);
+    }
+  });
+
+  it("goods set aside for postage: one dialog, the customer change is not sent, and OK goes back to the SO", async () => {
+    let pressOk = () => {};
+    const told = vi.fn(() => new Promise<void>((ok) => { pressOk = ok; }));
     registerDialogService({ notify: told, confirm: () => Promise.resolve(false) });
     const answer = vi.mocked(authedFetch).getMockImplementation()!;
     vi.mocked(authedFetch).mockImplementation(async (path, init) => {
@@ -174,7 +207,10 @@ describe("Logistics with the permission, after Override", () => {
       fireEvent.click(screen.getByTestId("sku-picker"));
       fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
       await waitFor(() => expect(told).toHaveBeenCalledTimes(1));
-      expect(told).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ props: expect.objectContaining({ note: POSTAGE_HELD_CHECK_REST }) }) }));
+      expect(told).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ props: expect.objectContaining({ note: POSTAGE_HELD_BACK_TO_SO }) }) }));
+      expect(onSaved).not.toHaveBeenCalled();
+      pressOk();
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith(DOC));
       expect(writes().filter((w) => w.method === "PATCH" && "debtorName" in w.body)).toEqual([]);
     } finally {
       vi.mocked(authedFetch).mockImplementation(answer);

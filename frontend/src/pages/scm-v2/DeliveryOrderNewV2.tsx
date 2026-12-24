@@ -1,6 +1,7 @@
 
 import { DO_SPEC_LOCKED_MESSAGE, doSpecLocked } from '../../vendor/shared/do-spec-lock';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -460,6 +461,16 @@ function FromSoPickerModal({
 
 
 export function DeliveryOrderNewV2() {
+  const qc = useQueryClient();
+  const [loads, setLoads] = useState(0);
+  const reload = (id: string) => {
+    qc.removeQueries({ queryKey: ["mfg-delivery-order-detail", id] });
+    setLoads((n) => n + 1);
+  };
+  return <DeliveryOrderForm key={loads} onReload={reload} />;
+}
+
+function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
   const navigate = useNavigate();
   const { touched: formTouched, markTouched } = useFormTouched();
   const { allowLeave } = useLeaveGuard(formTouched, null);
@@ -937,7 +948,7 @@ export function DeliveryOrderNewV2() {
         }
       }
       if (added.length > 0) ops.push(addItem.mutateAsync({ id: editId, items: added }));
-      if (!(await settleDoLineWrites(ops))) return;
+      if (!(await settleDoLineWrites(ops, () => onReload(editId)))) return;
       await updateHeader.mutateAsync({ id: editId, ...buildHeaderBody() });
       setFlash("Delivery order updated");
       allowLeave();

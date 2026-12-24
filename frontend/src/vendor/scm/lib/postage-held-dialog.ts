@@ -35,14 +35,19 @@ export async function tellPostageHeldOnce<T>(save: () => Promise<T>, note: strin
   }
 }
 
-/** For a page whose other changes may or may not be saved when one line is refused (owner 2026-12-24). */
-export const POSTAGE_HELD_CHECK_REST = 'Some of your other changes may not be saved. Refresh this page and check before you save again.';
+/** Last sentence of the dialog on DO edit, which loads the DO again after OK (owner 2026-12-24). */
+export const POSTAGE_HELD_RELOADS_DO = 'After you press OK, this page shows the latest saved delivery order. Enter any missing changes again.';
 
-/** Waits for the line writes of one delivery order. False when goods set aside for postage are
- *  the only reason a line did not save (the dialog has said so); any other failure is thrown. */
-export async function settleDoLineWrites(writes: readonly Promise<unknown>[]): Promise<boolean> {
-  const settled = await tellPostageHeldOnce(() => Promise.allSettled(writes), POSTAGE_HELD_CHECK_REST);
+/** Last sentence of the dialog on the phone SO edit, which goes back to the SO after OK (owner 2026-12-24). */
+export const POSTAGE_HELD_BACK_TO_SO = 'After you press OK, you go back to the latest saved sales order. Enter any missing changes again.';
+
+/** Waits for the line writes of one delivery order. When goods set aside for postage stopped a
+ *  line, `reload` runs after the dialog, so a line that did save is not sent again. False when
+ *  that was the only reason a line did not save; any other failure is thrown. */
+export async function settleDoLineWrites(writes: readonly Promise<unknown>[], reload: () => void): Promise<boolean> {
+  const settled = await tellPostageHeldOnce(() => Promise.allSettled(writes), POSTAGE_HELD_RELOADS_DO);
   const refused = settled.flatMap((r) => r.status === 'rejected' ? [r.reason as unknown] : []);
+  if (refused.some(isPostageHeldTold)) reload();
   const other = refused.find((e) => !isPostageHeldTold(e));
   if (other !== undefined) throw other;
   return refused.length === 0;
