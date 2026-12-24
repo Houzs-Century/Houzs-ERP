@@ -40,6 +40,25 @@ describe('RouteSuggestModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  test('hides the Driven column before any stop is reached and shows savings cards', () => {
+    render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('Distance saved')).toBeTruthy();
+    expect(screen.getByText('Driving time')).toBeTruthy();
+    expect(screen.getByText('Est. fuel saved')).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Driven' })).toBeNull();
+    expect(screen.getByText(/Not departed yet/)).toBeTruthy();
+  });
+
+  test('shows the Driven column once at least one stop has been reached', () => {
+    const withDriven = {
+      ...suggestion,
+      driven: { order: ['FAR'], km: 20, atMin: new Map([['FAR', 10 * 60 + 15]]), lateRefs: new Set<string>() },
+    };
+    render(<RouteSuggestModal run={run} suggestion={withDriven} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByRole('columnheader', { name: 'Driven' })).toBeTruthy();
+    expect(screen.getByText(/Driven so far: 1 reached/)).toBeTruthy();
+  });
+
   test('while one is saving, Approve, Decline and Escape do nothing', () => {
     record.isPending = true;
     const onClose = vi.fn();

@@ -15,7 +15,7 @@ import { decodePolyline, fmtDrive, fmtKm, legLabelsByRef, useRoadDay } from '../
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Printer, Truck, Map as MapIcon, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Printer, Truck, Map as MapIcon, ChevronLeft, ChevronRight, Route } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TabStrip } from '../../components/TabStrip';
 import { DateField } from '../../vendor/scm/components/DateField';
@@ -192,7 +192,8 @@ export function FleetDay() {
 
   const selectedRun = selected ? runForDoc(selected) : null;
 
-  const { geo, geoPoints, jobRefs, jobGeo, jobPoints, mapPins, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate, lorryRoutes } = useLastMileGeo({ date, region: filters.region, enabled: mapOpen, runs, tripCount: trips.length });
+  const geoRegion = mapOpen ? filters.region : 'ALL';
+  const { geo, geoPoints, jobRefs, jobGeo, jobPoints, mapPins, pointByRef, approxRefs, reasonByRef, depotLL, homeOfPlate, colorForPlate, lorryRoutes } = useLastMileGeo({ date, region: geoRegion, enabled: true, runs, tripCount: trips.length });
   const mapTotals = useMemo(() => geoTotals(geoPoints), [geoPoints]);
   const zonePoints = useMemo(() => {
     const regionOf = new Map(dayDocs.map((d) => [d.soDocNo, d.region] as const));
@@ -203,7 +204,16 @@ export function FleetDay() {
   }, [geoPoints, jobPoints, dayDocs]);
   const mapZones = useMemo(() => zoneSummary(zonePoints, regionTabs, filters.region), [zonePoints, regionTabs, filters.region]);
   const zoneFitRefs = useMemo(() => refsInZone(zonePoints, mapZone.key), [zonePoints, mapZone.key]);
-  const suggestions = useMemo(() => (mapOpen ? suggestionsByPlate(runs, pointByRef, homeOfPlate) : new Map<string, PlateSuggestion>()), [mapOpen, runs, pointByRef, homeOfPlate]);
+  const suggestions = useMemo(() => suggestionsByPlate(runs, pointByRef, homeOfPlate), [runs, pointByRef, homeOfPlate]);
+  const suggestionSummary = useMemo(() => {
+    let count = 0;
+    let savedKm = 0;
+    for (const r of visibleRuns) {
+      const s = suggestions.get(platekey(r.plate));
+      if (s) { count += 1; savedKm += s.current.km - s.suggested.km; }
+    }
+    return count > 0 ? { count, savedKm } : null;
+  }, [visibleRuns, suggestions]);
   /* Each lorry's run by road, from its home and back (owner 2026-11-08), worked out on
      the server for the whole day; the board's region filter does not change it. */
   const roadDay = useRoadDay(date);
@@ -530,6 +540,17 @@ export function FleetDay() {
           <BoardPanel title="Lorries" count={visibleRuns.filter((r) => r.rollup.drops > 0).length} tone="default" right={null}>
             <div className="space-y-4">
               <FleetDayFilterRow filters={filters} onChange={setFilters} regionTabs={regionTabs} salespeople={salespeople} lateCount={lateCount} />
+              {suggestionSummary && (
+                <div
+                  data-testid="route-suggestions-banner"
+                  className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-synced/40 bg-synced-bg px-3 py-1 text-[12px] font-semibold text-synced"
+                >
+                  <Route size={13} strokeWidth={2} />
+                  <span>
+                    {suggestionSummary.count} {suggestionSummary.count === 1 ? 'lorry has' : 'lorries have'} a shorter route · ~{suggestionSummary.savedKm.toFixed(1)} km less
+                  </span>
+                </div>
+              )}
               {lorryCards}
             </div>
           </BoardPanel>

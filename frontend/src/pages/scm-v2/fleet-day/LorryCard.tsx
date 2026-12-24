@@ -2,6 +2,7 @@ import { Printer, Users, QrCode, Phone, Route, AlertTriangle } from 'lucide-reac
 import { departLineOf } from './control-room';
 import { cn } from '../../../lib/utils';
 import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
+import { fuelOf } from '../../../vendor/scm/lib/route-suggest';
 import { RUN_STATUS_LABEL, progressPct, departureDeltaMin, isDepartLate } from '../../../vendor/scm/lib/fleet-day-cards';
 import type { StopEta } from '../../../vendor/scm/lib/live-eta';
 import { AT_RISK_REASON_TEXT, type AtRiskReason } from '../../../vendor/scm/lib/at-risk';
@@ -250,6 +251,27 @@ export function LorryCard({
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-dim">
           <div className="h-full rounded-full bg-synced" style={{ width: `${progressPct(r.delivered, r.drops)}%` }} />
         </div>
+        {actionable && shorterKm != null && (
+          <div
+            data-testid="card-shorter-route"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-synced/40 bg-synced-bg/60 px-3 py-2"
+          >
+            <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-ink">
+              <Route size={13} strokeWidth={2} className="shrink-0 text-synced" />
+              <span className="font-bold text-synced">Shorter route</span>
+              <span className="truncate text-ink-secondary">
+                {shorterKm.toFixed(1)} km less · est. {fmtSen(Math.round(fuelOf(shorterKm).rm * 100))} fuel
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onSuggest(); }}
+              className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-[12px] font-semibold text-white hover:opacity-90"
+            >
+              Review route
+            </button>
+          </div>
+        )}
       </div>
 
       {visibleDocs.length === 0 ? (
@@ -286,7 +308,6 @@ export function LorryCard({
           {actionable && (
             <>
               {replanCount > 0 && <CardBtn icon={<AlertTriangle size={13} strokeWidth={1.75} />} label={`Re-plan at-risk (${replanCount})`} onClick={onReplan} />}
-              {shorterKm != null && <CardBtn icon={<Route size={13} strokeWidth={1.75} />} label={`Shorter route: ${shorterKm.toFixed(1)} km less`} onClick={onSuggest} />}
               <CardBtn icon={<Users size={13} strokeWidth={1.75} />} label="Crew" onClick={onCrew} />
               <CardBtn icon={<Printer size={13} strokeWidth={1.75} />} label="Run-sheet" onClick={onRunSheet} />
               <CardBtn icon={<QrCode size={13} strokeWidth={1.75} />} label="QR" onClick={onQr} />
