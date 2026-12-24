@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
+  approver: true,
 }));
 
 vi.mock('../../vendor/scm/lib/purchase-consignment-order-queries', async (orig) => ({
@@ -19,7 +20,7 @@ vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({
 }));
 vi.mock('../../vendor/scm/components/ChoiceDialog', () => ({ useChoice: () => async () => 'one' }));
 vi.mock('../../vendor/scm/components/NotifyDialog', () => ({ useNotify: () => vi.fn() }));
-vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => true, pageAccess: () => 'edit' }) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: (p: string) => p !== 'scm.product_request.approve' || h.approver, pageAccess: () => 'edit' }) }));
 vi.mock('../../components/scm-v2/PrintChainProvider', () => ({ usePrintDocument: () => vi.fn() }));
 
 import { PurchaseConsignmentOrders } from './PurchaseConsignmentOrders';
@@ -47,6 +48,7 @@ const mount = () =>
 
 afterEach(() => {
   cleanup();
+  h.approver = true;
   localStorage.clear();
 });
 
@@ -89,5 +91,13 @@ describe('Purchase Consignment Order list: Product Request column (2990-0092)', 
     expect(within(screen.getByRole('dialog')).queryByText('Product request')).toBeNull();
     fireEvent.click(screen.getByText('2990-PCO-2612-037'));
     expect(within(await screen.findByRole('dialog')).getByRole('link', { name: '2990-PDR-2612-021' })).toBeTruthy();
+  });
+
+  it('is plain text for staff who may not open every product request', async () => {
+    h.approver = false;
+    h.rows = [{ ...pco('p1', '2990-PCO-2612-037', null), productRequest: { id: 'r1', requestNo: '2990-PDR-2612-021', status: 'PCO_ISSUED' } }];
+    mount();
+    expect(await screen.findByText('2990-PDR-2612-021')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '2990-PDR-2612-021' })).toBeNull();
   });
 });

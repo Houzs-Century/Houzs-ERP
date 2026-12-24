@@ -38,6 +38,7 @@ import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import styles from './Suppliers.module.css';
 import { PageHeader } from '../../components/Layout';
+import { useAuth } from '../../auth/AuthContext';
 import { FilterPills } from '../../components/FilterPills';
 import { supplierEmailList } from '../../vendor/shared/supplier-emails';
 
@@ -70,9 +71,11 @@ const locationOf = (po: PoHeaderRow): string => warehouseLabel(po.purchase_locat
 
 const requestNoOf = (po: PoHeaderRow): string => po.productRequest?.requestNo ?? '';
 
-const RequestLink = ({ no }: { no: string }) => (
-  <Link to={`/scm/product-requests?q=${encodeURIComponent(no)}`} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 700, color: 'var(--hz-c-primary)', fontVariantNumeric: 'tabular-nums' }}>{no}</Link>
-);
+const RequestLink = ({ no }: { no: string }) => {
+  const { can } = useAuth();
+  if (!can('scm.product_request.approve')) return <span style={{ fontVariantNumeric: 'tabular-nums' }}>{no}</span>;
+  return <Link to={`/scm/product-requests?q=${encodeURIComponent(no)}`} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 700, color: 'var(--hz-c-primary)', fontVariantNumeric: 'tabular-nums' }}>{no}</Link>;
+};
 
 const PC_ORDER_LIST_STORAGE_KEY = 'pc-order-list.layout.v1';
 
