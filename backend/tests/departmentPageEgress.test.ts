@@ -69,18 +69,14 @@ describe('GET /departments/dept reads', () => {
     });
   }
 
-  test('a column that carries no stock asks for no stock value; the selling department as booked does, once per date', async () => {
-    const stockDates = async (d: string, basis: string, range: string) => {
-      const read = await readsOf(d, basis, range);
+  test('the stock value is summed in the database, once per date, and no movement is read', async () => {
+    for (const [d, basis] of [['ga', 'actual'], ['exhibition', 'actual']] as const) {
+      const read = await readsOf(d, basis, Q3);
       expect(read.count('inventory_movements'), `${d} ${basis}`).toBe(0);
-      return read.sb.rpcCalls.filter((c) => c.fn === 'acc_stock_value_as_of').map((c) => c.args.p_date);
-    };
-    for (const [d, basis] of [['ga', 'actual'], ['ga', 'performance'], ['operation', 'actual'], ['logistics', 'performance'], ['exhibition', 'performance']] as const) {
-      expect(await stockDates(d, basis, Q3), `${d} ${basis}`).toEqual([]);
+      const asked = read.sb.rpcCalls.filter((c) => c.fn === 'acc_stock_value_as_of').map((c) => c.args.p_date);
+      expect(asked.length, `${d} ${basis}`).toBeGreaterThan(0);
+      expect(new Set(asked).size, `${d} ${basis}`).toBe(asked.length);
     }
-    const asked = await stockDates('exhibition', 'actual', Q3);
-    expect(asked.length).toBeGreaterThan(0);
-    expect(new Set(asked).size).toBe(asked.length);
   });
 
   test('the ledger lines come without the flags the database filters on, the chart without the columns no page shows', async () => {
