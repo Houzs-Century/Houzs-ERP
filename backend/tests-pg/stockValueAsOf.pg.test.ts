@@ -101,6 +101,14 @@ describePg('the stock value added up by the database — mig *_acc_stock_value_a
     expect(totals).toEqual([0, 4_001_039_559, 4_001_039_559, 4_001_239_588, 4_001_236_619, 4_001_236_619]);
   });
 
+  test('a movement with no date counts up to the last millisecond the replay counted, not after', async () => {
+    const at = (created_at: string, total_cost_sen: number) => mv({ movement_date: null, created_at, total_cost_sen });
+    const rows = [at('2026-08-31T23:59:59.998999Z', 3), at('2026-08-31T23:59:59.999Z', 5)];
+    await admin`INSERT INTO scm.inventory_movements ${admin(rows, 'company_id', 'movement_type', 'warehouse_id', 'qty', 'total_cost_sen', 'source_doc_type', 'source_doc_no', 'movement_date', 'created_at')}`;
+    const [row] = await admin.unsafe(`SELECT scm.acc_stock_value_as_of(${CO}, DATE '2026-08-31') AS v`);
+    expect((row!.v as { value_sen: number }[]).map((w) => w.value_sen)).toEqual([3]);
+  });
+
   test('only the server may call it', async () => {
     const [may] = await admin.unsafe(`SELECT has_function_privilege('service_role', '${FN}', 'EXECUTE') AS server, has_function_privilege('plain_reader', '${FN}', 'EXECUTE') AS anyone`);
     expect(may).toEqual({ server: true, anyone: false });
