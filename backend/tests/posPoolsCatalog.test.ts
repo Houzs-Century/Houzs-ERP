@@ -92,6 +92,7 @@ function fixture(): DataSet {
       // MUST be returned by ?id / ?modelId (no status/pos_active filter there).
       { id: 'x3', code: 'X-3', name: '2990 discontinued', category: 'SOFA', status: 'INACTIVE', pos_active: false, company_id: 2, model_id: 'xm1', base_model: 'XB1', sell_price_sen: 205000 },
       { id: 'x4', code: 'X-4', name: '2990 orphan', category: 'ACCESSORY', status: 'ACTIVE', pos_active: false, company_id: 2, model_id: null, base_model: 'XO' },
+      { id: 'x5', code: 'X-5', name: '2990 on a Houzs Model', category: 'ACCESSORY', status: 'ACTIVE', pos_active: false, company_id: 2, model_id: 'hm1', base_model: 'XF' },
     ],
     product_models: [
       { id: 'xm1', company_id: 2, name: 'XM One', model_code: 'XM1', photo_url: '/product-models/xm1/photo/k.jpg', active: true, allowed_options: { sizes: ['Q'] } },
@@ -171,7 +172,7 @@ describe('GET /pos-pools/mfg-catalog, ?slim=1 selects only what the web catalogu
     expect(selects).toEqual(['id, code, name, category, model_id, product_models(active)']);
     selects.length = 0;
     await catalog(2, '?id=x1');
-    expect(selects).toEqual([MFG_CATALOG_SKU_COLS]);
+    expect(selects).toEqual([MFG_CATALOG_SKU_COLS, MFG_CATALOG_MODEL_COLS]);
   });
 });
 
@@ -195,6 +196,11 @@ describe('GET /pos-pools/mfg-catalog: every field the POS reads, each Model read
   ])('the response body for "%s" is byte for byte the one the POS already gets', async (query, products) => {
     const { res } = await catalog(2, query);
     expect(await res.text()).toBe(`{"products":[${products.join(',')}]}`);
+  });
+
+  test("a SKU pointing at another company's Model gets none of it", async () => {
+    const { rows } = await catalog(2, '?baseModel=XF');
+    expect(rows.map((r) => r.product_models)).toEqual([null]);
   });
 
   test('a SKU without a Model still answers product_models null', async () => {
