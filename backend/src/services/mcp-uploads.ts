@@ -1,9 +1,10 @@
 import { AI_CONNECTOR_VIA } from "./audit-session";
+import type { AuthUser } from "./auth";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { attachmentFileError, safeFileName } from "./mcp-file-checks";
 import { soDocOf, withSoLineLease } from "./mcp-so-lease";
 import { uploadTarget, uploadTargetOf, type UploadSpec, type UploadTarget } from "./mcp-upload-targets";
-import type { PendingAction } from "./mcp-store";
+import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import { gatesPass, routeOutcomeText, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
 import { WRITE_CATALOG } from "./mcp-route-catalog";
 
@@ -20,14 +21,14 @@ export const isUploadRow = (row: PendingAction): boolean => Object.keys(obj(row.
 
 const fail = (text: string, status: number, note: string, target: string): RouteOut => ({ text, isError: true, status, note, target });
 
-async function gateProblem(deps: RouteWriteDeps, t: UploadTarget): Promise<string | null> {
-  const sw = await deps.switches();
+/** Why this person cannot attach a file here today: the switches and their own permission, or null. */
+export function uploadBlocked(user: AuthUser, sw: { master: boolean; modules: ModuleSwitches }, t: UploadTarget): string | null {
   if (!sw.master) return "AI actions are switched off by your admin.";
   const m = Object.prototype.hasOwnProperty.call(sw.modules, t.module) ? sw.modules[t.module] : { on: false, high: false };
   if (!m.on || !m.high) return `Attaching files in ${t.module} through the AI is switched off by your admin (it needs the module's high-risk switch).`;
   const route = WRITE_CATALOG.find((r) => `${r.method} ${r.path}` === t.route);
   if (!route) return `The upload route ${t.route} is not in the write catalog, so its permissions cannot be checked.`;
-  const gate = gatesPass(deps.user, route.gates, route.method);
+  const gate = gatesPass(user, route.gates, route.method);
   if (!gate.ok) return `Not available to your role: attaching here needs ${gate.gate} in the ERP (the same check as the ERP's own screen).`;
   return null;
 }
@@ -41,7 +42,7 @@ export async function proposeUpload(deps: RouteWriteDeps, req: UploadRequest): P
   const file = { ...req.file, fileName: safeFileName(req.file.fileName, String(req.file.mime).toLowerCase()), b64: String(req.file.b64).replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "") };
   const bad = attachmentFileError(req.file.mime, file.b64, req.file.fileName, t.imagesOnly);
   if (bad) return fail(bad, 400, "file refused", target);
-  const gate = await gateProblem(deps, t);
+  const gate = uploadBlocked(deps.user, await deps.switches(), t);
   if (gate) return fail(gate, 403, "switched off or no permission", target);
   const before = await deps.read(t.before(req.id), req.company);
   if (!before.ok) return fail(`Not proposed: the record could not be read as you (${before.status === 404 ? "it does not exist or is not in your scope" : before.message}).`, before.status, `before-read ${before.status}`, target);
@@ -73,7 +74,7 @@ export async function confirmUpload(deps: RouteWriteDeps, row: PendingAction, cl
   const file: UploadSpec = { fileName: String(u.fileName ?? ""), mime: String(u.mime ?? ""), b64: String(u.b64 ?? "") };
   const bad = attachmentFileError(file.mime, file.b64, file.fileName, t.imagesOnly);
   if (bad) return refuse(bad, 400, "file refused");
-  const gate = await gateProblem(deps, t);
+  const gate = uploadBlocked(deps.user, await deps.switches(), t);
   if (gate) return refuse(gate, 403, "switched off or no permission");
   if (!approvedInErp) return refuse("Not done: attaching a file runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
   const before = await deps.read(t.before(id), company);

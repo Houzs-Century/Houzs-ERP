@@ -625,7 +625,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (!WRITE_METHODS.includes(method)) return fail("method is POST, PUT, PATCH or DELETE. Reads go through erp_get.", 400, "bad method", target);
   if (!path.startsWith("/api/")) return fail("path is the ERP API path, e.g. /api/scm/mfg-sales-orders/HC-SO-2612-001.", 400, "bad path", target);
   const hit = matchRoute(method, path);
-  if (!hit) return fail(`${method} ${path} is not an ERP write route. Find the route with list_endpoints or a named propose_* tool.`, 404, "unknown route", target);
+  if (!hit) return fail(`${method} ${path} is not an ERP write route. Find the route with list_write_actions or a named propose_* tool.`, 404, "unknown route", target);
   const { route, params } = hit;
   if (ambiguousTier(method, path)) return fail(`${method} ${path} matches routes of different risk, so the AI cannot tell which one runs. Do it in the ERP.`, 409, "ambiguous route", target);
   const badParam = paramRefusal(params);
