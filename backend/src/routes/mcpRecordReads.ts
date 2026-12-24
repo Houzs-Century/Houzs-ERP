@@ -6,6 +6,7 @@ import { companyListOpen, mayRead, readSight, resolveRead, rowInScope, rowOpenTo
 import { resolveSalesScopeIds } from "../scm/lib/salesScope";
 import { getUserPhasesOnProject } from "../services/projects";
 import type { AuthUser } from "../services/auth";
+import { SHARED_TABLE_KEYS } from "./tableLayouts";
 import { isMcpInner, MCP_INNER_HEADER } from "../services/mcp-inner";
 import { isCostingDisplayEnabled } from "../scm/lib/costing-enabled";
 
@@ -27,6 +28,7 @@ async function readSb(c: Ctx, t: ReadTarget, keys: string[], userId: number): Pr
   t.cols.forEach((col, i) => {
     q = q.eq(col, keys[i]);
   });
+  for (const col of t.live ?? []) q = q.is(col, null);
   if (t.scope === "owner") q = q.eq(t.ownerCol ?? "", userId);
   if (t.scope === "active") q = scopeToCompany(q, c);
   if (t.scope === "allowed" || (t.scope === "owner" && t.companyCol)) q = scopeToAllowedCompanies(q, c);
@@ -36,13 +38,14 @@ async function readSb(c: Ctx, t: ReadTarget, keys: string[], userId: number): Pr
 }
 
 async function readSql(c: Ctx, t: ReadTarget, keys: string[], userId: number): Promise<Row[]> {
-  const where = t.cols.map((col) => `${col} = ?`);
+  const where = [...t.cols.map((col) => `${col} = ?`), ...(t.live ?? []).map((col) => `${col} IS NULL`)];
   const binds: unknown[] = [...keys];
   let scope = "";
   if (t.scope === "owner") {
     where.push(`${t.ownerCol} = ?`);
     binds.push(userId);
-    if (t.companyCol) scope = allowedCompaniesSql(c, t.companyCol);
+    if (t.companyCol && t.ownerIn === "active") scope = SHARED_TABLE_KEYS.has(keys[0]) ? "" : activeCompanySql(c, t.companyCol);
+    else if (t.companyCol) scope = allowedCompaniesSql(c, t.companyCol);
   } else if (t.scope === "active" && !t.parent) scope = activeCompanySql(c, t.companyCol ?? "company_id");
   else if (t.scope === "allowed") scope = allowedCompaniesSql(c, t.companyCol ?? "company_id");
   const res = await c.env.DB.prepare(`SELECT * FROM ${t.table} WHERE ${where.join(" AND ")}${scope} LIMIT 2`)

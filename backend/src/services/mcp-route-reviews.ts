@@ -391,7 +391,8 @@ async function reviewPageAccess(deps: ReviewDeps, id: string, body: Obj, before:
 
 const listRow = (route: CatalogRoute, params: Record<string, string>, page: unknown): Obj | undefined => {
   const cfg = route.inList;
-  return cfg ? list(obj(page)[cfg.key]).map(obj).find((r) => sameId(r[cfg.id ?? "id"], params[cfg.param ?? "id"])) : undefined;
+  const row = cfg ? list(obj(page)[cfg.key]).map(obj).find((r) => sameId(r[cfg.id ?? "id"], params[cfg.param ?? "id"])) : undefined;
+  return row && { ...row, ...Object.fromEntries(Object.entries(cfg?.from ?? {}).map(([sent, held]) => [sent, row[held]])) };
 };
 
 /** The record a change is compared with: the row itself where the route replaces one whole row of a list page, else what was read. */

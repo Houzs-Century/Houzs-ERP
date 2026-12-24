@@ -47,8 +47,12 @@ function unwrap(value: Obj): Obj {
 }
 
 /** One readable line per field of the row: no ids, no stamps, no nested tables; amounts in sen as RM. */
-export function removalLines(row: Obj): string[] {
+export function removalLines(row: Obj, only?: readonly string[]): string[] {
   const out: string[] = [];
+  if (only) {
+    for (const k of only) if (row[k] !== null && row[k] !== undefined && row[k] !== "") out.push(`- ${k.replace(SEN_KEY, "")}: ${SEN_KEY.test(k) && typeof row[k] === "number" ? fmtMoneySen(row[k]) : show(row[k])}`);
+    return out;
+  }
   for (const [k, v] of Object.entries(row)) {
     if (out.length >= MAX_FIELDS) break;
     if (NOISE_KEY.test(k)) continue;
@@ -111,7 +115,21 @@ export async function removalCard(
     if (!found) return { ok: false, why: `${want || "that row"} is not on ${where.path}${find ? "" : " (if the page needs a date or period, pass it as find)"}, so the AI cannot show you what would go` };
     row = found;
   }
-  const fields = removalLines(row);
+  for (const [k, allowed] of Object.entries(route.removes?.only ?? {})) {
+    if (!allowed.includes(String(row[k]))) return { ok: false, why: `its ${k} is ${show(row[k])}, and the ERP takes it away only while it is ${allowed.join(" or ")}` };
+  }
+  const about = route.removes?.about;
+  const on: string[] = [];
+  if (about) {
+    const page = about.page.replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, (_m, n: string) => encodeURIComponent(params[n] ?? ""));
+    const r = await read(page, company);
+    if (!r.ok) return { ok: false, why: "the record it belongs to could not be read as you" };
+    const flat = [obj(r.value), ...Object.values(obj(r.value)).map(obj)].find((o) => about.show.some((k) => k in o)) ?? {};
+    on.push(...removalLines(flat, about.show));
+    if (!on.length) return { ok: false, why: "the record it belongs to holds nothing the AI can show you" };
+  }
+  const own = removalLines(row, route.removes?.show);
+  const fields = own.length ? [...on, ...own] : [];
   if (!fields.length) return { ok: false, why: "the row holds nothing the AI can show you, so it will not propose taking it away" };
   const gone = route.removes?.gone ?? (route.removes?.archived ? "It is archived: it leaves every list, and only the ERP can bring it back." : "It is deleted, and the AI cannot bring it back.");
   return {

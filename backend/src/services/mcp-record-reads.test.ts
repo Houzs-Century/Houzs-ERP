@@ -21,7 +21,7 @@ const ALL_ON: ModuleSwitches = Object.fromEntries(WRITE_MODULES.map((m) => [m, {
 
 type Calls = { writes: Array<{ method: string; path: string; body: unknown }>; reads: string[]; rows: PendingAction[]; audits: AuditInput[] };
 
-function deps(user: AuthUser, calls: Calls, read: (path: string) => DocRead = () => ({ ok: true, status: 200, value: { id: 1, remark: "ZZTEST", updated_at: "2026-12-16T00:00:00Z" } })): RouteWriteDeps {
+function deps(user: AuthUser, calls: Calls, read: (path: string) => DocRead = () => ({ ok: true, status: 200, value: { id: 1, remark: "ZZTEST", updated_at: "2026-12-16T00:00:00Z", base_model: "ZZTEST", line_key: "rental", ticked_by: "ZZTEST", code: "ZZTEST", pv_number: "ZZTEST" } })): RouteWriteDeps {
   return {
     user,
     read: async (path) => {

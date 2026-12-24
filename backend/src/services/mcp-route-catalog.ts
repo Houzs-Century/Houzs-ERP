@@ -31,7 +31,7 @@ export type CatalogRoute = {
   plainKeys?: Record<string, string>;
   review?: RouteReviewKind;
   opensKeys?: string[];
-  inList?: { key: string; id?: string; param?: string; show: string[]; whole?: boolean };
+  inList?: { key: string; id?: string; param?: string; show: string[]; whole?: boolean; from?: Record<string, string> };
   newLists?: string[];
   requireAll?: Record<string, string[]>;
   types?: Record<string, string>;
@@ -42,12 +42,13 @@ export type CatalogRoute = {
   opened?: boolean;
   removes?: RouteRemoval;
   warn?: string;
+  headline?: { label: string; key: string };
   plainToo?: boolean;
   typed?: RouteTypedSecret;
 };
 
 /** Where the row an opened delete takes away is read, so the person sees it before it goes (owner 2026-12-22). `page` is the list page, `{parent}` filled from the tool's own parent argument; `list` the dot path to the rows inside it ("" = the page is the list); `key` the row field the last path parameter matches. With no `page` the record itself is what goes, read through the route's `before`. */
-export type RouteRemoval = { page?: string; list?: string; key?: string; what?: string; archived?: boolean; gone?: string };
+export type RouteRemoval = { page?: string; list?: string; key?: string; what?: string; archived?: boolean; gone?: string; show?: string[]; only?: Record<string, string[]>; about?: { page: string; show: string[] } };
 
 /** A password or PIN the person types on the approval card in the ERP; the AI never sends or sees the value (owner 2026-12-22). */
 export type RouteTypedSecret = { key: string; label: string; rule: string };

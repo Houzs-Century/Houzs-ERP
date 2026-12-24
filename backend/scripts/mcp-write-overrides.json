@@ -281,7 +281,11 @@
     "scope": "string",
     "departmentId": "integer|null"
    },
-   "warn": "scope \"all\" wipes every acknowledgement of this announcement and asks everyone to read it again. Without it, only the people who have not acknowledged are reminded."
+   "warn": "scope \"all\" wipes every acknowledgement of this announcement and asks everyone to read it again, whatever department is given. Without it, only the people who have not acknowledged are reminded.",
+   "headline": {
+    "label": "Announcement",
+    "key": "title"
+   }
   },
   "PUT /api/scm/lorry-capacity/lorries/:id/repair-days": {
    "reason": "replaces the lorry's repair window and deletes the previous one",
@@ -2063,35 +2067,35 @@
    "body": [
     "active",
     "address",
-    "advance_days",
-    "buffer_min",
+    "advanceDays",
+    "bufferMin",
     "closures",
     "color",
+    "days",
     "equipment",
     "floor",
     "location",
-    "max_hours",
+    "maxHours",
     "name",
-    "open_days",
-    "open_from",
-    "open_to",
+    "openFrom",
+    "openTo",
     "seats"
    ],
    "requireKeys": [
     "active",
     "address",
-    "advance_days",
-    "buffer_min",
+    "advanceDays",
+    "bufferMin",
     "closures",
     "color",
+    "days",
     "equipment",
     "floor",
     "location",
-    "max_hours",
+    "maxHours",
     "name",
-    "open_days",
-    "open_from",
-    "open_to",
+    "openFrom",
+    "openTo",
     "seats"
    ],
    "before": "/api/meetings/bootstrap",
@@ -2102,23 +2106,32 @@
     "show": [
      "active",
      "address",
-     "advance_days",
-     "buffer_min",
+     "advanceDays",
+     "bufferMin",
      "closures",
      "color",
+     "days",
      "equipment",
      "floor",
      "location",
-     "max_hours",
+     "maxHours",
      "name",
-     "open_days",
-     "open_from",
-     "open_to",
+     "openFrom",
+     "openTo",
      "seats"
     ],
-    "whole": true
+    "whole": true,
+    "from": {
+     "days": "open_days",
+     "openFrom": "open_from",
+     "openTo": "open_to",
+     "bufferMin": "buffer_min",
+     "maxHours": "max_hours",
+     "advanceDays": "advance_days"
+    }
    },
-   "warn": "This replaces the whole room, its closed dates included."
+   "warn": "This replaces the whole room, its closed dates included.",
+   "toFrom": "date"
   },
   "POST /api/scm/po-amendments": {
    "body": [
@@ -7105,8 +7118,8 @@
    "before": "/api/record-reads/lorries/:id"
   },
   "POST /api/scm/lorry-routes/legs": {
-    "tier": "never",
-    "reason": "sends the given points outside the company to a routing service, and writes nothing"
+   "tier": "never",
+   "reason": "sends the given points outside the company to a routing service, and writes nothing"
   },
   "POST /api/scm/lorry-routes/path": {
    "tier": "never",
@@ -9507,15 +9520,28 @@
     "what": "a file on a project task",
     "gone": "It leaves the task, and the task's history says who removed it. The AI cannot bring it back."
    },
-   "before": "/api/record-reads/project-checklist-attachments/:attId"
+   "before": "/api/record-reads/project-checklist-attachments-live/:attId"
   },
   "DELETE /api/scm/sofa-combos/:id": {
    "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
    "open": true,
    "removes": {
-    "what": "a sofa combo price"
+    "what": "a sofa combo price",
+    "show": [
+     "base_model",
+     "modules",
+     "tier",
+     "label",
+     "customer_id",
+     "supplier_id",
+     "prices_by_height",
+     "selling_prices_by_height",
+     "pwp_prices_by_height",
+     "effective_from",
+     "notes"
+    ]
    },
-   "before": "/api/record-reads/sofa-combo-pricing/:id"
+   "before": "/api/record-reads/sofa-combo-live/:id"
   },
   "DELETE /api/fleet-maintenance/work-orders/:woId/parts/:partId": {
    "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
@@ -9538,15 +9564,47 @@
    "open": true,
    "removes": {
     "what": "the tick that says this payment voucher is already inside the bank's starting balance",
-    "gone": "Only the tick goes: the cash book takes this voucher off again. The voucher and the books do not change."
+    "gone": "Only the tick goes: the cash book takes this voucher off again. The voucher and the books do not change.",
+    "show": [
+     "ticked_by",
+     "ticked_at"
+    ],
+    "about": {
+     "page": "/api/scm/payment-vouchers/:pvId",
+     "show": [
+      "pv_number",
+      "payee_name",
+      "voucher_date",
+      "total_sen"
+     ]
+    }
    },
-   "before": "/api/scm/payment-vouchers/:pvId"
+   "before": "/api/record-reads/daily-bank-skips/:pvId",
+   "addGates": [
+    {
+     "kind": "requireHouzsPerm",
+     "args": [
+      "scm.payment_voucher.post"
+     ]
+    }
+   ]
   },
   "DELETE /api/project-forecast/:projectId/:line": {
    "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
    "open": true,
    "removes": {
-    "what": "a typed forecast amount on this project"
+    "what": "a typed forecast amount on this project",
+    "show": [
+     "line_key",
+     "amount_sen"
+    ],
+    "about": {
+     "page": "/api/projects/:projectId",
+     "show": [
+      "code",
+      "name"
+     ]
+    }
    },
    "before": "/api/record-reads/project-forecast/:projectId/:line"
   },
@@ -9565,7 +9623,13 @@
     "page": "/api/attendance/leave",
     "list": "mine",
     "key": "id",
-    "what": "your own leave request, which nobody has answered yet"
+    "what": "your own leave request, which nobody has answered yet",
+    "only": {
+     "status": [
+      "PENDING"
+     ]
+    },
+    "gone": "It is deleted with any certificate or receipt attached to it, and the AI cannot bring it back."
    }
   },
   "DELETE /api/table-layouts/:tableKey": {
@@ -9575,7 +9639,7 @@
     "what": "your own column layout on this screen",
     "gone": "The screen goes back to the company's default layout for you."
    },
-   "before": "/api/record-reads/table-layouts/:tableKey"
+   "before": "/api/record-reads/table-layouts-own/:tableKey"
   },
   "DELETE /api/table-layouts/:tableKey/layouts/:id": {
    "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
@@ -9585,7 +9649,15 @@
     "list": "layouts",
     "key": "id",
     "what": "a layout you saved by name"
-   }
+   },
+   "addGates": [
+    {
+     "kind": "requirePermission",
+     "args": [
+      "*"
+     ]
+    }
+   ]
   },
   "POST /api/attendance/leave": {
    "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
@@ -9604,7 +9676,8 @@
     "reason": "string",
     "startDate": "string"
    },
-   "plainToo": true
+   "plainToo": true,
+   "warn": "A leave type that needs a certificate or a receipt is refused by the ERP from here: apply for it in the ERP, with the file."
   },
   "POST /api/it-support/tickets": {
    "open": true,

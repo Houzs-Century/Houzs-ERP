@@ -17,6 +17,7 @@ export type AttachKind = {
   numberKey: string;
   find?: (number: string) => Record<string, string>;
   note?: string;
+  maxBytes?: number;
   byId?: { ask: string; names: (record: Obj, id: string) => string | null };
 };
 
@@ -89,7 +90,7 @@ export const ATTACH_KINDS = {
   delivery_return: { target: docFiles("delivery_return", "file on a delivery return", "delivery", "/api/scm/delivery-returns"), noun: "delivery return", list: "/api/scm/delivery-returns", listKey: "deliveryReturns", numberKey: "return_number" },
   service_case: { target: rawFile("service_case", "complaint file on a service case", "service-cases", "/api/assr", "complaint"), noun: "service case", list: "/api/assr", listKey: "data", numberKey: "assr_no", find: byWords, note: "The customer can see this file on their own case page." },
   project: { target: rawFile("project", "file on a project", "projects", "/api/projects", "other"), noun: "project", list: "/api/projects", listKey: "data", numberKey: "code", find: byWords },
-  payment_request_official: { target: { ...docFiles("payment_request_official", "official invoice on a payment request", "accounting", "/api/scm/payment-requests"), route: "POST /api/scm/payment-requests/:id/official-doc", pattern: pathRe("/api/scm/payment-requests/:id/official-doc"), path: (id) => fillPath("/api/scm/payment-requests/:id/official-doc", id) }, noun: "payment request", list: "/api/scm/payment-requests", listKey: "requests", numberKey: "request_no", note: "This is the official invoice after a proforma was paid; the ERP also puts it on the vouchers and AP invoices of the same bill" },
+  payment_request_official: { target: { ...docFiles("payment_request_official", "official invoice on a payment request", "accounting", "/api/scm/payment-requests"), route: "POST /api/scm/payment-requests/:id/official-doc", pattern: pathRe("/api/scm/payment-requests/:id/official-doc"), path: (id) => fillPath("/api/scm/payment-requests/:id/official-doc", id) }, noun: "payment request", list: "/api/scm/payment-requests", listKey: "requests", numberKey: "request_no", note: "This is the official invoice after a proforma was paid; the ERP also puts it on the vouchers and AP invoices of the same bill, marks their owed official invoice as received, and may send the file to its outside AI reader to compare the invoice number and total" },
   project_task: {
     target: byIdFile("project_task", "file on a project task", "projects", "PUT", "/api/projects/checklist/:itemId/attachments", "/api/record-reads/project-checklist/:itemId", "raw"),
     noun: "project task", list: "", listKey: "", numberKey: "",
@@ -118,13 +119,13 @@ export const ATTACH_KINDS = {
   },
   product_model_photo: {
     target: byIdFile("product_model_photo", "main photo of a product model", "products", "POST", "/api/scm/product-models/:id/photo", "/api/scm/product-models/:id", "multipart"),
-    noun: "product model", list: "", listKey: "", numberKey: "", note: "It REPLACES the model's main photo if it has one",
+    maxBytes: 2 * 1024 * 1024, noun: "product model", list: "", listKey: "", numberKey: "", note: "It REPLACES the model's main photo if it has one",
     byId: { ask: "the product model's id", names: (r, id) => { const m = Object.keys(obj(r.model)).length ? obj(r.model) : r; return s(m.id) === id ? `the product model ${s(m.name) || s(m.model_code) || id}` : null; } },
   },
   po_line_photo: {
     target: byIdFile("po_line_photo", "photo on a purchase order line", "purchasing", "POST", "/api/scm/mfg-purchase-orders/:id/items/:itemId/photos", "/api/scm/mfg-purchase-orders/:id", "multipart"),
     noun: "purchase order line", list: "", listKey: "", numberKey: "",
-    byId: { ask: "<purchase order id>::<line id>, both from GET /api/scm/mfg-purchase-orders/<id>", names: (r, id) => { const l = has(r.items, second(id)); const po = obj(r.purchaseOrder); return l ? `line ${s(l.item_code) || second(id)} of purchase order ${s(po.po_number) || id.split(PAIR)[0]}` : null; } },
+    byId: { ask: "<purchase order id>::<line id>, both from GET /api/scm/mfg-purchase-orders/<id>", names: (r, id) => { const l = has(r.items, second(id)); const po = obj(r.purchaseOrder); return l && s(po.id) === id.split(PAIR)[0] && lc(po.status) !== "cancelled" ? `line ${s(l.item_code) || second(id)} of purchase order ${s(po.po_number) || id.split(PAIR)[0]}` : null; } },
   },
 } satisfies Record<string, AttachKind>;
 
@@ -161,7 +162,7 @@ export async function recordByIdOf(read: SlotDeps["read"], kind: AttachKind, id:
   const r = await read(kind.target.before(id));
   if (!r.ok) return { problem: r.status === 404 ? `no ${kind.noun} ${id} you can open` : `the ${kind.noun} could not be read as you (${r.status})`, status: r.status };
   const name = kind.byId?.names(obj(r.value), id);
-  return name ? { id, name } : { problem: `the ${kind.noun} ${id} is not on the record it was said to be on`, status: 404 };
+  return name ? { id, name } : { problem: `the ${kind.noun} ${id} is not on the record it was said to be on, or that record is cancelled or was not named by its own id`, status: 404 };
 }
 
 /** propose_attachment: find the record by its number as the person, then propose ONE file on it through its own upload route (always high tier). */
@@ -172,6 +173,7 @@ export async function proposeAttachment(deps: Pick<SlotDeps, "read" | "proposeUp
   const number = s(args.number).slice(0, 60);
   if (!number) return { text: `Give the ${kind.noun} number.`, isError: true, status: 400, note: "bad input", target };
   if (!s(args.base64)) return { text: "Give the file's content as base64.", isError: true, status: 400, note: "bad input", target };
+  if (kind.maxBytes && Math.floor((s(args.base64).length * 3) / 4) > kind.maxBytes) return { text: `Nothing was proposed: the ERP takes at most ${kind.maxBytes / 1024 / 1024} MB for a ${kind.noun}.`, isError: true, status: 413, note: "file too large", target };
   registerAttachmentTargets();
   const found = kind.byId ? await recordByIdOf(deps.read, kind, number) : await recordIdOf(deps.read, kind, number);
   if ("problem" in found) return { text: `Nothing was proposed: ${found.problem}.`, isError: true, status: found.status, note: "record not found", target };

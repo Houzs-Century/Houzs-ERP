@@ -24,7 +24,7 @@ export function matchActivity(row, routes) {
 
 /** open, or closed with the catalogue's reason, or missing. `gaps` are open routes the AI still cannot use, with why; `own` are closed routes a named tool does. */
 export function statusOf(route, gaps, own) {
-  if (!route) return { status: 'missing', reason: '' };
+  if (!route) return { status: 'missing', reason: 'no such route in the ERP now: a refused path, or a page that has moved or retired' };
   const tool = own[`${route.method} ${route.path}`];
   if (tool) return { status: 'open', reason: `through ${tool}` };
   if (route.tier === 'never') return { status: 'closed', reason: route.reason ?? '' };
