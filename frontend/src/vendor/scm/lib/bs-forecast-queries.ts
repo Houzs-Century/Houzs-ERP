@@ -7,6 +7,7 @@ export type BsForecast<R> = {
   currentMonth: string;
   months: Array<{ month: string; report: R }>;
   accrual: { code: string; name: string } | null;
+  depositCostAccrual: { code: string; name: string } | null;
   receipts: { orders: number; sen: number; capSen: number; countedSen: number };
 };
 
