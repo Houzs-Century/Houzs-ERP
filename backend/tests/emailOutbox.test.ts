@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { drainEmailOutbox, EMAIL_CLAIM_LEASE_MS, sendEmail } from "../src/services/email";
 import { createOutboundFetchMock } from "./outboundFetchMock";
 
@@ -199,5 +199,33 @@ describe("email outbox", () => {
     const res = await sendEmail(liveEnv, { to: "erin@test.local", subject: "Meeting", html: "<p>m</p>", purpose: "meeting", outboxRetry: false });
     expect(res.retrying).toBe(false);
     expect((await outbox(res.outboxId!))?.status).toBe("failed");
+  });
+
+  const sentKeys = () =>
+    vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => new Headers(init?.headers).get("Idempotency-Key"));
+
+  test("the first send and every retry carry the outbox row id as the idempotency key", async () => {
+    mockResend(500, "boom");
+    const res = await sendEmail(liveEnv, { to: "fay@test.local", subject: "Digest", html: "<p>d</p>", purpose: "generic" });
+    mockResend(200, { id: "prov-key" });
+    await drainEmailOutbox(liveEnv);
+    expect(sentKeys()).toEqual([res.outboxId, res.outboxId]);
+  });
+
+  test("a row Resend says it already took is marked sent, not sent again or failed", async () => {
+    await env.DB.prepare(
+      `INSERT INTO email_outbox (id, to_address, subject, body_html, purpose, status, attempts)
+       VALUES ('took-1', 'gil@test.local', 'PO', '<p>po</p>', 'generic', 'pending', 2)`,
+    ).run();
+    mockResend(409, { name: "invalid_idempotent_request", message: "Same idempotency key used with a different payload." });
+    expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 1, sent: 1, failed: 0 });
+    expect((await outbox("took-1"))?.status).toBe("sent");
+  });
+
+  test("a 409 for a send still in flight is retried later", async () => {
+    mockResend(409, { name: "concurrent_idempotent_requests", message: "Another request is in progress." });
+    const res = await sendEmail(liveEnv, { to: "hal@test.local", subject: "DO", html: "<p>do</p>", purpose: "generic" });
+    expect(res.status).toBe("error");
+    expect((await outbox(res.outboxId!))?.status).toBe("pending");
   });
 });
