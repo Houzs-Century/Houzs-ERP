@@ -24,13 +24,26 @@ import {
    ──────────────────────────────────────────────────────────────────────────── */
 
 const selects: string[] = [];
+const served: Array<{ table: string; rows: Array<Record<string, unknown>> }> = [];
+
+const splitCols = (cols: string) => cols.split(/,\s*(?![^(]*\))/).map((s) => s.trim());
 
 // ── Fake PostgREST query builder — records predicates, applies to canned rows ──
 class FakeQuery {
   private preds: Array<(r: Record<string, unknown>) => boolean> = [];
   private _range: [number, number] | null = null;
-  constructor(private rows: Array<Record<string, unknown>>) {}
-  select(cols?: string) { selects.push(cols ?? ''); return this; }
+  private cols = '';
+  constructor(private table: string, private data: DataSet) {}
+  private get rows() { return this.data[this.table] ?? []; }
+  select(cols?: string) { this.cols = cols ?? ''; selects.push(this.cols); return this; }
+  private project(row: Record<string, unknown>) {
+    return Object.fromEntries(splitCols(this.cols).map((col) => {
+      const embed = /^product_models\((.*)\)$/.exec(col);
+      if (!embed) return [col, row[col] ?? null];
+      const model = (this.data.product_models ?? []).find((m) => m.id === row.model_id);
+      return ['product_models', model ? Object.fromEntries(splitCols(embed[1]!).map((k) => [k, model[k] ?? null])) : null];
+    }));
+  }
   order() { return this; }
   or() { return this; }
   eq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) === String(val)); return this; }
@@ -50,13 +63,15 @@ class FakeQuery {
   }
   range(from: number, to: number) { this._range = [from, to]; return this; }
   then(res: (v: { data: unknown[]; error: null }) => unknown, rej?: (e: unknown) => unknown) {
-    return Promise.resolve({ data: this.apply(), error: null as null }).then(res, rej);
+    const rows = this.apply().map((r) => this.project(r));
+    served.push({ table: this.table, rows });
+    return Promise.resolve({ data: rows, error: null as null }).then(res, rej);
   }
 }
 
 type DataSet = Record<string, Array<Record<string, unknown>>>;
 function fakeSupabase(data: DataSet) {
-  return { from: (table: string) => new FakeQuery(data[table] ?? []) };
+  return { from: (table: string) => new FakeQuery(table, data) };
 }
 
 function fixture(): DataSet {
@@ -69,13 +84,17 @@ function fixture(): DataSet {
         id: 'x1', code: 'X-1', name: '2990 A', category: 'SOFA', status: 'ACTIVE', pos_active: true, company_id: 2,
         model_id: 'xm1', base_model: 'XB1', sell_price_sen: 200000, pwp_price_sen: 180000, retail_product_id: null,
         seat_height_prices: [{ height: 'S', priceSen: 50000, sellingPriceSen: 70000, tier: 'PRICE_1' }],
-        product_models: { id: 'xm1', name: 'XM One', model_code: 'XM1', photo_url: '/product-models/xm1/photo/k.jpg', active: true, allowed_options: { sizes: ['Q'] } },
       },
       // company 2 — ACTIVE but pos_active=false (excluded from spine, kept by modelId)
       { id: 'x2', code: 'X-2', name: '2990 hidden', category: 'SOFA', status: 'ACTIVE', pos_active: false, company_id: 2, model_id: 'xm1', base_model: 'XB1', sell_price_sen: 210000 },
       // company 2 — DISCONTINUED + pos_active=false sibling. Excluded from spine;
       // MUST be returned by ?id / ?modelId (no status/pos_active filter there).
       { id: 'x3', code: 'X-3', name: '2990 discontinued', category: 'SOFA', status: 'INACTIVE', pos_active: false, company_id: 2, model_id: 'xm1', base_model: 'XB1', sell_price_sen: 205000 },
+      { id: 'x4', code: 'X-4', name: '2990 orphan', category: 'ACCESSORY', status: 'ACTIVE', pos_active: false, company_id: 2, model_id: null, base_model: 'XO' },
+    ],
+    product_models: [
+      { id: 'xm1', company_id: 2, name: 'XM One', model_code: 'XM1', photo_url: '/product-models/xm1/photo/k.jpg', active: true, allowed_options: { sizes: ['Q'] } },
+      { id: 'hm1', company_id: 1, name: 'HM One', model_code: 'HM1', photo_url: null, active: false, allowed_options: null },
     ],
     product_size_variants: [
       { product_id: 'p1', size_id: 'queen', active: true, price: 1500, company_id: 2 },
@@ -150,8 +169,69 @@ describe('GET /pos-pools/mfg-catalog, ?slim=1 selects only what the web catalogu
     await catalog(2, '?slim=1');
     expect(selects).toEqual(['id, code, name, category, model_id, product_models(active)']);
     selects.length = 0;
-    await catalog(2);
+    await catalog(2, '?id=x1');
     expect(selects).toEqual([MFG_CATALOG_COLS]);
+  });
+});
+
+describe('GET /pos-pools/mfg-catalog: every field the POS reads, each Model read once', () => {
+  const model = '{"id":"xm1","name":"XM One","model_code":"XM1","photo_url":"/product-models/xm1/photo/k.jpg","active":true,"allowed_options":{"sizes":["Q"]}}';
+  const x1 = '{"id":"x1","code":"X-1","name":"2990 A","category":"SOFA","description":null,"branding":null,"size_label":null,"size_code":null,' +
+    '"sell_price_sen":200000,"pwp_price_sen":180000,"seat_height_prices":[{"height":"S","sellingPriceSen":70000,"tier":"PRICE_1"}],"included_addons":null,' +
+    '"base_model":"XB1","model_id":"xm1","retail_product_id":null,"status":"ACTIVE","pos_active":true,"product_models":' + model + '}';
+  const sibling = (id: string, code: string, name: string, price: number, status: string) =>
+    `{"id":"${id}","code":"${code}","name":"${name}","category":"SOFA","description":null,"branding":null,"size_label":null,"size_code":null,` +
+    `"sell_price_sen":${price},"pwp_price_sen":null,"seat_height_prices":null,"included_addons":null,` +
+    `"base_model":"XB1","model_id":"xm1","retail_product_id":null,"status":"${status}","pos_active":false,"product_models":${model}}`;
+  const x2 = sibling('x2', 'X-2', '2990 hidden', 210000, 'ACTIVE');
+  const x3 = sibling('x3', 'X-3', '2990 discontinued', 205000, 'INACTIVE');
+
+  test.each([
+    ['', [x1]],
+    ['?id=x1', [x1]],
+    ['?modelId=xm1', [x1, x2, x3]],
+    ['?baseModel=XB1&category=SOFA', [x1, x2, x3]],
+  ])('the response body for "%s" is byte for byte the one the POS already gets', async (query, products) => {
+    const { res } = await catalog(2, query);
+    expect(await res.text()).toBe(`{"products":[${products.join(',')}]}`);
+  });
+
+  test('a SKU without a Model still answers product_models null', async () => {
+    const { rows } = await catalog(2, '?baseModel=XO');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.product_models).toBeNull();
+  });
+
+  test.each(['', '?modelId=xm1', '?baseModel=XB1&category=SOFA'])('"%s" takes a Model\'s options from the database once, not once per SKU', async (query) => {
+    served.length = 0;
+    await catalog(2, query);
+    const copies = JSON.stringify(served).split('"allowed_options"').length - 1;
+    expect(served.find((s) => s.table === 'mfg_products')!.rows.some((r) => 'product_models' in r)).toBe(false);
+    expect(copies).toBe(1);
+  });
+
+  test('?id= stays one read', async () => {
+    served.length = 0;
+    await catalog(2, '?id=x1');
+    expect(served.map((s) => s.table)).toEqual(['mfg_products']);
+  });
+
+  test('a failed Model read fails the request instead of sending SKUs without their Model', async () => {
+    const working = fakeSupabase(fixture());
+    const failed = { data: null, error: { message: 'boom' } };
+    const failing: Record<string, unknown> = {
+      select: () => failing, eq: () => failing, in: () => failing, order: () => failing, range: () => Promise.resolve(failed),
+    };
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('supabase' as never, { from: (t: string) => (t === 'product_models' ? failing : working.from(t)) } as never);
+      c.set('companyId' as never, 2 as never);
+      await next();
+    });
+    app.get('/mfg-catalog', mfgCatalogHandler as never);
+    const res = await app.request('/mfg-catalog');
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'load_failed', reason: 'boom' });
   });
 });
 
