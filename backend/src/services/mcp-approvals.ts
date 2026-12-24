@@ -1,11 +1,12 @@
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
-import { fmtDateTime } from "../scm/shared/format";
+import { fmtDateTime, fmtMoneySen } from "../scm/shared/format";
 import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobRelayLines, jobUndoLines, partOf } from "./mcp-bulk";
 import { relayStepOf } from "./mcp-relay";
 import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { whyNoRetry } from "./mcp-retry";
 import { matchRoute } from "./mcp-route-catalog";
+import { hasPermission } from "./permissions";
 import { creates, fieldPairs, proposeRouteChange, show, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
 
 type Obj = Record<string, unknown>;
@@ -21,9 +22,12 @@ type Call = { method: string; path: string; body: Obj };
 
 type Source = {
   kind: string;
+  needs?: string;
   list: string;
   rows: string;
   pending: (r: Obj) => boolean;
+  /** The list shows its newest rows only: how many are really waiting, when it says. */
+  total?: (list: Obj) => number;
   item: (r: Obj) => Omit<PendingItem, "kind">;
   approve: (r: Obj, reason: string) => Call | string;
   reject: (r: Obj, reason: string) => Call | string;
@@ -39,6 +43,24 @@ const cancelSource = (kind: string, docType: string, base: string): Source => ({
   item: (r) => ({ id: s(r.doc_key), number: s(r.doc_key), what: `cancel ${docType} ${s(r.doc_key)}: ${s(r.reason)}`, status: s(r.status), requestedAt: s(r.requested_at) }),
   approve: (r, reason) => ({ method: "POST", path: `${base}/${enc(s(r.doc_key))}/cancel-request/approve`, body: reason ? { remark: reason } : {} }),
   reject: (r, reason) => needReason(reason, { method: "POST", path: `${base}/${enc(s(r.doc_key))}/cancel-request/reject`, body: { reason } }),
+});
+
+const voucherSource = (step: "check" | "approve"): Source => ({
+  kind: `payment_voucher_${step}`,
+  needs: `scm.payment_voucher.${step}`,
+  list: "/api/scm/payment-vouchers?status=DRAFT&counts=1",
+  rows: "paymentVouchers",
+  total: (list) => Number(obj(list.counts)[step === "check" ? "PREPARED" : "CHECKED"] ?? 0),
+  pending: (r) => s(r.status) === "DRAFT" && !!r.submitted_at && (step === "check" ? !r.checked_at : !!r.checked_at),
+  item: (r) => ({
+    id: s(r.id),
+    number: s(r.pv_number),
+    what: `payment voucher ${s(r.pv_number)} to ${s(r.payee_name)}, ${fmtMoneySen(Number(r.total_sen ?? 0), s(r.currency) || "MYR")}: ${step === "check" ? "waiting to be checked" : "checked, waiting for approval (approving posts it)"}`,
+    status: step === "check" ? "PREPARED" : "CHECKED",
+    requestedAt: s(step === "check" ? r.submitted_at : r.checked_at),
+  }),
+  approve: (r) => ({ method: "POST", path: `/api/scm/payment-vouchers/${enc(s(r.id))}/${step}`, body: {} }),
+  reject: (r, reason) => needReason(reason, { method: "POST", path: `/api/scm/payment-vouchers/${enc(s(r.id))}/reject`, body: { note: reason } }),
 });
 
 const SO_AMENDMENT_STEP: Record<string, string> = { REQUESTED: "approve-so", SO_APPROVED: "approve-po" };
@@ -101,6 +123,8 @@ export const APPROVAL_SOURCES: readonly Source[] = [
     approve: (r, reason) => ({ method: "POST", path: `/api/scm/payment-backdate-requests/${enc(s(r.id))}/approve`, body: reason ? { note: reason } : {} }),
     reject: (r, reason) => ({ method: "POST", path: `/api/scm/payment-backdate-requests/${enc(s(r.id))}/reject`, body: reason ? { note: reason } : {} }),
   },
+  voucherSource("check"),
+  voucherSource("approve"),
   {
     kind: "mail_address_request",
     list: "/api/mail-center/mail-host/requests",
@@ -114,17 +138,38 @@ export const APPROVAL_SOURCES: readonly Source[] = [
 
 const rowsOf = (r: DocRead, key: string): Obj[] => (r.ok && Array.isArray(obj(r.value)[key]) ? (obj(r.value)[key] as unknown[]).map(obj) : []);
 
-/** Everything waiting for this person's decision, read as them; a list they may not open is left out. */
-export async function pendingApprovals(read: RouteWriteDeps["read"], company: string | null): Promise<PendingItem[]> {
+const kindWords = (kind: string): string => kind.replace(/_/g, " ");
+
+/** What waits for this person's decision, read as them. `notOpen` = lists they may not open; `incomplete` = lists that failed to load or show only part, so the count is not the whole truth. */
+export type PendingRead = { items: PendingItem[]; notOpen: string[]; incomplete: string[] };
+
+export async function pendingApprovals(deps: Pick<RouteWriteDeps, "read" | "user">, company: string | null): Promise<PendingRead> {
   const lists = new Map<string, Promise<DocRead>>();
   const items: PendingItem[] = [];
+  const notOpen: string[] = [];
+  const incomplete: string[] = [];
   for (const src of APPROVAL_SOURCES) {
-    if (!lists.has(src.list)) lists.set(src.list, read(src.list, company));
-    const r = await lists.get(src.list);
-    if (!r) continue;
-    for (const row of rowsOf(r, src.rows).filter(src.pending)) items.push({ kind: src.kind, ...src.item(row) });
+    if (src.needs && !hasPermission(deps.user.permissions_set, src.needs)) {
+      notOpen.push(kindWords(src.kind));
+      continue;
+    }
+    const asked = lists.get(src.list) ?? deps.read(src.list, company);
+    lists.set(src.list, asked);
+    const r = await asked;
+    if (!r.ok && (r.status === 401 || r.status === 403)) {
+      notOpen.push(kindWords(src.kind));
+      continue;
+    }
+    if (!r.ok || !Array.isArray(obj(r.value)[src.rows])) {
+      incomplete.push(`${kindWords(src.kind)} (the list could not be loaded)`);
+      continue;
+    }
+    const waiting = rowsOf(r, src.rows).filter(src.pending);
+    for (const row of waiting) items.push({ kind: src.kind, ...src.item(row) });
+    const total = src.total?.(obj(r.value)) ?? waiting.length;
+    if (total > waiting.length) incomplete.push(`${kindWords(src.kind)} (${total - waiting.length} more are waiting than the list shows)`);
   }
-  return items;
+  return { items, notOpen, incomplete };
 }
 
 const out = (text: string, isError: boolean, status: number, target: string): RouteOut => ({ text, isError, status, note: isError ? text.slice(0, 120) : "", target });
@@ -136,6 +181,7 @@ export async function proposeDecision(deps: RouteWriteDeps, decision: "approve" 
   const reason = s(args.reason).trim().slice(0, 1000);
   const src = APPROVAL_SOURCES.find((x) => x.kind === kind);
   if (!src || !id) return out(`Give kind and id from pending_approvals. Kinds: ${APPROVAL_SOURCES.map((x) => x.kind).join(", ")}.`, true, 400, decision);
+  if (src.needs && !hasPermission(deps.user.permissions_set, src.needs)) return out(`You may not ${src.kind.endsWith("check") ? "check" : "approve"} payment vouchers in the ERP.`, true, 403, decision);
   const r = await deps.read(src.list, company);
   if (!r.ok) return out(`You may not open the ${kind.replace(/_/g, " ")} list in the ERP (HTTP ${r.status}).`, true, r.status, decision);
   const row = rowsOf(r, src.rows).filter(src.pending).find((x) => src.item(x).id === id);

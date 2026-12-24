@@ -507,3 +507,39 @@ describe("the five holes the pre-merge review of #6778 found", () => {
     expect(card.ok).toBe(false);
   });
 });
+
+describe("a card that could only fail, or left something out (drill 2026-12-25)", () => {
+  const propose = (path: string, body: Record<string, unknown>, docs: Record<string, unknown> = {}) => {
+    const h = harness({ user: user(["*"]), docs });
+    return proposeRouteChange(h.deps, { method: "POST", path, body, company: "HOUZS", beforePath: null, title: null });
+  };
+  const SO = { "/api/scm/mfg-sales-orders/ZZ-SO-1": { salesOrder: { doc_no: "ZZ-SO-1", version: 1 } } };
+
+  it("a customer payment without its slip is refused before anyone approves it; money moved from a cancelled order still goes", async () => {
+    const pay = { method: "cash", amountSen: 50000, paidAt: "2026-12-25" };
+    for (const [path, body] of [["/payments", pay], ["/payments", { ...pay, uploadSessionId: "11111111-1111-4111-8111-111111111111" }], ["/payment-backdate-requests", { ...pay, reason: "late" }], ["/payments/9/slip", { uploadSessionId: "x", reason: "y" }]] as const) {
+      const out = await propose(`/api/scm/mfg-sales-orders/ZZ-SO-1${path}`, body, SO);
+      expect(out.isError, path).toBe(true);
+      expect(out.text, path).toMatch(/only with its payment slip.*Payments card/);
+    }
+    expect((await propose("/api/scm/mfg-sales-orders/ZZ-SO-1/payments", { ...pay, method: "converted", convertedFromDocNo: "ZZ-SO-0" }, SO)).isError).toBe(false);
+  });
+
+  it("the service case card says the customer is not messaged", async () => {
+    const out = await propose("/api/assr", { doc_no: "ZZ-SO-1", complaint_issue: "ZZTEST", issue_category: "Handling" });
+    expect(JSON.parse(out.text).summary).toMatch(/The customer is NOT sent the usual .*WhatsApp for a case opened through the AI/);
+  });
+
+  it("receiving part of a PO and billing part of a receipt take the fields the ERP reads", async () => {
+    const grn = await propose("/api/scm/grns/from-po-items", { picks: [{ poItemId: "11111111-1111-4111-8111-111111111111", qty: 2 }], receivedDate: "2026-12-25", deliveryNoteRef: "ZZ-DN" });
+    expect(grn.isError, grn.text).toBe(false);
+    expect(JSON.parse(grn.text).summary).toContain("ZZ-DN");
+    const pi = await propose("/api/scm/purchase-invoices/from-grn-items", { picks: [{ grnItemId: "11111111-1111-4111-8111-111111111111", qty: 1 }], supplierInvoiceNumber: "ZZ-INV" });
+    expect(pi.isError, pi.text).toBe(false);
+  });
+
+  it("no action lists the ERP's reply as the fields to send", () => {
+    const reply = WRITE_CATALOG.filter((r) => r.tier !== "never" && (r.body ?? []).some((k) => ["ok", "created", "response"].includes(k)));
+    expect(reply.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+  });
+});

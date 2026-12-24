@@ -381,9 +381,13 @@ export function waivesRowChecks(route: CatalogRoute, removesRows: boolean): bool
   return removesRows && (route.listKeys !== undefined || route.keepMapKeys !== undefined || route.replacesRows === true);
 }
 
+/** The ERP refuses a customer payment without its slip, so no card is made that could only fail after the person approved it. */
+export const SLIP_FIRST = "Not proposed: the ERP saves a customer payment only with its payment slip, and the AI cannot attach a slip yet. Add it in the ERP: open the sales order, Payments card, and attach the slip there.";
+
 export function bodyRefusal(route: CatalogRoute, body: unknown, allowRemovals = false): string | null {
   if (body !== undefined && body !== null && (typeof body !== "object" || Array.isArray(body))) return "body must be a JSON object of field: value.";
   const keys = Object.keys(obj(body));
+  if (route.needsSlip && !(route.needsSlip === "unless-converted" && obj(body).method === "converted")) return SLIP_FIRST;
   const deep = tooDeep(body);
   if (deep) return `The body is nested more than ${MAX_BODY_DEPTH} levels deep (${deep}), so it cannot be checked. Do it in the ERP.`;
   const opened = new Set(route.opensKeys ?? []);
@@ -692,6 +696,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
+    ...(route.cardNotes ?? []),
     ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : show(String(body[k]))}`),
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
     ...(route.typed ? [`${route.typed.label}: you type it yourself on the approval card in the ERP. The AI never sees it and cannot send one.`] : []),

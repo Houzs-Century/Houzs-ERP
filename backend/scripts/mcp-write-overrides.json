@@ -4764,6 +4764,9 @@
    ],
    "newLists": [
     "items"
+   ],
+   "cardNotes": [
+    "The customer is NOT sent the usual \"service request received\" WhatsApp for a case opened through the AI. Tell them yourself if they should know."
    ]
   },
   "POST /api/assr/:id/logistics": {
@@ -7040,8 +7043,8 @@
    "before": "/api/record-reads/lorries/:id"
   },
   "POST /api/scm/lorry-routes/legs": {
-    "tier": "never",
-    "reason": "sends the given points outside the company to a routing service, and writes nothing"
+   "tier": "never",
+   "reason": "sends the given points outside the company to a routing service, and writes nothing"
   },
   "POST /api/scm/lorry-routes/path": {
    "tier": "never",
@@ -9406,7 +9409,10 @@
    "open": true
   },
   "POST /api/scm/accounting/cash-vouchers/unlink": {
-   "open": true
+   "open": true,
+   "body": [
+    "jeNo"
+   ]
   },
   "DELETE /api/scm/delivery-rate-cards/areas/:areaId": {
    "open": true,
@@ -9434,6 +9440,72 @@
     "key": "id",
     "what": "an extra barcode on this POS item"
    }
+  },
+  "POST /api/scm/grns/from-po-items": {
+   "body": [
+    "allocationMethod",
+    "deliveryNoteRef",
+    "notes",
+    "picks",
+    "receivedDate"
+   ],
+   "newLists": [
+    "picks"
+   ],
+   "types": {
+    "picks": "array"
+   }
+  },
+  "POST /api/scm/purchase-invoices/from-grn-items": {
+   "body": [
+    "dueDate",
+    "invoiceDate",
+    "notes",
+    "picks",
+    "supplierInvoiceNumber"
+   ],
+   "newLists": [
+    "picks"
+   ],
+   "types": {
+    "picks": "array"
+   }
+  },
+  "POST /api/projects/:id/sales-attendees": {
+   "body": [
+    "sales_rep_id",
+    "user_id"
+   ],
+   "types": {
+    "sales_rep_id": "integer",
+    "user_id": "integer"
+   }
+  },
+  "POST /api/scm/accounting/cash-vouchers/link": {
+   "body": [
+    "jeNo",
+    "payments"
+   ]
+  },
+  "POST /api/scm/accounting/customer-deposits/use": {
+   "body": [
+    "jeNo",
+    "payments"
+   ]
+  },
+  "POST /api/scm/accounting/customer-deposits/undo": {
+   "body": [
+    "jeNo"
+   ]
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/payments": {
+   "needsSlip": "unless-converted"
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/payment-backdate-requests": {
+   "needsSlip": "always"
+  },
+  "POST /api/scm/mfg-sales-orders/:docNo/payments/:id/slip": {
+   "needsSlip": "always"
   }
  }
 }

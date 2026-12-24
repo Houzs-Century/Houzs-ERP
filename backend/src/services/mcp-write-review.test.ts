@@ -624,7 +624,9 @@ describe("approvals through MCP (audit 2026-12-15): pending_approvals, approve, 
   });
 
   it("pending_approvals reads each list as the person and leaves out what they may not open", async () => {
-    const items = await pendingApprovals(as(docs()).read, null);
+    const { items, notOpen, incomplete } = await pendingApprovals(as(docs()), null);
+    expect(incomplete).toEqual([]);
+    expect(notOpen).toContain("payment backdate");
     expect(items.map((i) => `${i.kind}:${i.id}`)).toEqual(["so_cancel_request:HC-SO-1", "po_cancel_request:po9", "so_amendment:a1", "hr_penalty:5", "sales_change_request:11"]);
     const tool = await runRouteTool(as(docs()), "pending_approvals", {}, null);
     expect(JSON.parse(tool.text).count).toBe(5);
@@ -647,6 +649,44 @@ describe("approvals through MCP (audit 2026-12-15): pending_approvals, approve, 
     expect((await confirmRouteAction(as(moved, [], writes), pr[0], "erp-approval", true)).text).toMatch(/moved since it was proposed/);
     expect((await confirmRouteAction(as(d, [], writes), pr[0], "erp-approval", true)).isError).toBe(false);
     expect(writes).toEqual([{ path: "/api/hr/penalties/5/reject", body: { reason: "wrong date" } }]);
+  });
+
+  const voucher = (id: string, over: Record<string, unknown>) => ({ id, pv_number: `PV-${id}`, payee_name: "ZZ Supplier", currency: "MYR", total_sen: 123456, status: "DRAFT", submitted_at: "t1", checked_at: null, ...over });
+  const PV = "/api/scm/payment-vouchers?status=DRAFT&counts=1";
+  const vouchers = (counts = { PREPARED: 1, CHECKED: 1 }) => ({ [PV]: { paymentVouchers: [voucher("p", {}), voucher("c", { checked_at: "t2" }), voucher("raw", { submitted_at: null })], counts } });
+  const holding = (perms: string[], d: Docs, rows: PendingAction[] = []): RouteWriteDeps => {
+    const x = as(d, rows);
+    return { ...x, user: { ...x.user, permissions: perms, permissions_set: new Set(perms) } };
+  };
+
+  it("payment vouchers show only to whoever may do that step, with the money, and never the other step", async () => {
+    const seen = async (perms: string[]) => (await pendingApprovals(holding(perms, vouchers()), null)).items.map((i) => `${i.kind}:${i.id}`);
+    expect(await seen(["scm.payment_voucher.check"])).toEqual(["payment_voucher_check:p"]);
+    expect(await seen(["scm.payment_voucher.approve"])).toEqual(["payment_voucher_approve:c"]);
+    expect(await seen([])).toEqual([]);
+    const [one] = (await pendingApprovals(holding(["scm.payment_voucher.approve"], vouchers()), null)).items;
+    expect(one.what).toMatch(/PV-c to ZZ Supplier, RM 1,234\.56: checked, waiting for approval \(approving posts it\)/);
+  });
+
+  it("a voucher decision is refused to a person who may not do that step, and otherwise waits for their own Approve", async () => {
+    const d = { ...vouchers(), "/api/scm/payment-vouchers/c": { paymentVoucher: voucher("c", { checked_at: "t2" }) } };
+    const ask = (perms: string[], rows: PendingAction[], how: "approve" | "reject", reason = "") => proposeDecision(holding(perms, d, rows), how, { kind: "payment_voucher_approve", id: "c", reason }, null);
+    expect(await ask(["scm.payment_voucher.check"], [], "approve")).toMatchObject({ isError: true, status: 403 });
+    const rows: PendingAction[] = [];
+    expect((await ask(["*"], rows, "approve")).isError).toBe(false);
+    expect(rows[0].payload).toMatchObject({ method: "POST", path: "/api/scm/payment-vouchers/c/approve", tier: "high" });
+    expect((await ask(["*"], [], "reject")).text).toMatch(/Give the reason/);
+    expect((await ask(["*"], rows, "reject", "wrong bank")).isError).toBe(false);
+    expect(rows[1].payload).toMatchObject({ path: "/api/scm/payment-vouchers/c/reject", body: { note: "wrong bank" } });
+  });
+
+  it("a list that fails to load, or shows only part, is said to be missing instead of counting as empty", async () => {
+    const broken = holding(["*"], { ...docs(), ...vouchers({ PREPARED: 4, CHECKED: 1 }) });
+    const read = broken.read;
+    const got = JSON.parse((await runRouteTool({ ...broken, read: async (p, c) => (p === "/api/hr/penalties" ? { ok: false, status: 500, message: "zz", note: "zz" } : read(p, c)) }, "pending_approvals", {}, null)).text) as { complete: boolean; incomplete: string[]; notOpenToThisPerson: string[] };
+    expect(got.complete).toBe(false);
+    expect(got.incomplete).toEqual(["hr penalty (the list could not be loaded)", "payment voucher check (3 more are waiting than the list shows)"]);
+    expect(got.notOpenToThisPerson).toContain("announcement");
   });
 
   it("the blocked approval routes now carry a body and a reader; a POS reconnect stays a device credential", () => {

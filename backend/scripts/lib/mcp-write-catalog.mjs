@@ -264,6 +264,15 @@ export function beforeReader(path, getPaths) {
 
 const JSON_READ = /c\.req\s*\.\s*json\b|\b(readBody|readJson|jsonBody|bodyOf|safeJson|parseJson|configBody)\s*\(/;
 
+/** Is the variable the ANSWER of a helper that was given the body (or the request), rather than the body itself? Its fields are then the helper's, never the request's. */
+function bodyHandedOn(init, sf) {
+  let n = init;
+  while (ts.isAwaitExpression(n) || ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) n = ts.isBinaryExpression(n) ? n.left : n.expression;
+  if (!ts.isCallExpression(n) || !ts.isIdentifier(n.expression)) return false;
+  if (/^(readBody|readJson|jsonBody|safeJson|parseJson)$/.test(n.expression.text)) return false;
+  return true;
+}
+
 function nodeText(n, sf) {
   return n.getText(sf);
 }
@@ -383,7 +392,8 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
   };
   ts.forEachChild(handler, function find(n) {
     if (ts.isVariableDeclaration(n) && n.initializer && JSON_READ.test(nodeText(n.initializer, sf))) {
-      if (ts.isIdentifier(n.name)) bodyNames.add(n.name.text);
+      if (bodyHandedOn(n.initializer, sf)) unknown = true;
+      else if (ts.isIdentifier(n.name)) bodyNames.add(n.name.text);
       else if (ts.isObjectBindingPattern(n.name)) {
         for (const el of n.name.elements) {
           if (el.dotDotDotToken) unknown = true;
@@ -552,7 +562,7 @@ export function applyOverride(entry, ov) {
   if (ov.audit !== undefined) out.audit = ov.audit;
   if (ov.replacesRows !== undefined) out.replacesRows = ov.replacesRows;
   if (ov.listKeys !== undefined) out.listKeys = ov.listKeys;
-  for (const k of ["current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed"]) if (ov[k] !== undefined) out[k] = ov[k];
+  for (const k of ["current", "sends", "keepMapKeys", "requireBody", "requireBodyWhy", "toFrom", "contactLocked", "attachPdf", "refuseValues", "refuseKeys", "refuseKeysWhy", "plainKeys", "review", "opensKeys", "inList", "newLists", "requireAll", "types", "inputLists", "requireKeys", "keepAsBefore", "removes", "typed", "cardNotes", "needsSlip"]) if (ov[k] !== undefined) out[k] = ov[k];
   out.reviewed = true;
   /* Owner 2026-12-22 (全部开放): a route he named stays shut only on the MUST_NEVER_OPEN list; everything else he
      opened runs at high, so it waits for his own Approve click in the ERP. */
