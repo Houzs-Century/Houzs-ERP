@@ -68,7 +68,7 @@ export function compareRows(now: RunPlan, next: RunPlan, driven: DrivenRun | nul
 }
 
 /** A message for each customer whose stop moved, for the office to send by hand. PURE. */
-export function customerDrafts(run: LorryRun, suggestion: RouteSuggestion, date: string): Array<{ ref: string; customer: string; phone: string | null; time: string; order: FleetDocRow['order']; text: string }> {
+export function customerDrafts(run: LorryRun, suggestion: RouteSuggestion, date: string): Array<{ ref: string; customer: string; phone: string | null; time: string; atMin: number; order: FleetDocRow['order']; text: string }> {
   return suggestion.changes.flatMap((c) => {
     const d = run.docs.find((x) => x.soDocNo === c.ref);
     const at = suggestion.suggested.etaMin.get(c.ref);
@@ -77,7 +77,7 @@ export function customerDrafts(run: LorryRun, suggestion: RouteSuggestion, date:
     const time = `about ${clock(at)}`;
     const slot = d.slotLabel ? ` (your slot ${d.slotLabel})` : '';
     return [{
-      ref: c.ref, customer: d.customer || c.ref, phone: d.phone, time, order: d.order,
+      ref: c.ref, customer: d.customer || c.ref, phone: d.phone, time, atMin: at, order: d.order,
       text: `Hi ${name}, this is Houzs delivery. Your order ${c.ref} on ${date} is now planned for ${time}${slot}. Please reply if that time does not suit you.`,
     }];
   });
@@ -288,7 +288,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
                     </button>
                   </div>
                   <p className="select-all text-[12px] text-ink-secondary">{m.text}</p>
-                  {sendOn && <SendNewTime order={m.order} customer={m.customer} time={m.time} />}
+                  {sendOn && <SendNewTime order={m.order} customer={m.customer} date={date} time={m.time} atMin={m.atMin} />}
                 </div>
               ))}
             </div>

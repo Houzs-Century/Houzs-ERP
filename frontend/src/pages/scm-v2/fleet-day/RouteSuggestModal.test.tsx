@@ -1,4 +1,4 @@
-import { describe, expect, test, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, test, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
@@ -11,7 +11,7 @@ const record = { mutate: vi.fn(), isPending: false };
 vi.mock('../../../vendor/scm/lib/trips-queries', () => ({ useApproveStopOrder: () => approve, useRecordRouteDecision: () => record }));
 
 const { authedFetch } = vi.hoisted(() => ({ authedFetch: vi.fn() }));
-vi.mock('../../../vendor/scm/lib/authed-fetch', () => ({ authedFetch }));
+vi.mock('../../../vendor/scm/lib/authed-fetch', async (original) => ({ ...await original<object>(), authedFetch }));
 
 const doc = (soDocNo: string, stopNo: number): FleetDocRow => ({
   soDocNo, stopNo, rowType: 'so', status: 'scheduled', customer: soDocNo, slotLabel: '9am-6pm', phone: null,
@@ -38,7 +38,8 @@ describe('sending a customer their new time', () => {
     await act(async () => { approve.mutate.mock.calls[0]![1].onSuccess(); });
   };
   const ok = (docNo: string) => ({ sent: [{ phone: 'x', docNos: [docNo], httpCode: 200 }], failed: [], skipped: [] });
-  beforeEach(() => { approve.mutate.mockReset(); authedFetch.mockReset(); });
+  beforeEach(() => { approve.mutate.mockReset(); authedFetch.mockReset(); vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-08T00:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
 
   test('switched off: drafts to copy, no Send button', async () => {
     server(false, () => { throw new Error('must not send'); });
@@ -58,7 +59,7 @@ describe('sending a customer their new time', () => {
     await waitFor(() => expect(near.textContent).toBe('Sent'));
     expect((near as HTMLButtonElement).disabled).toBe(true);
     expect(sentTo()).toHaveLength(1);
-    expect(sentTo()[0]).toMatchObject({ docNos: ['NEAR'], kind: 'driver_info', routeChange: true, driverInfo: { driverName: 'Driver A', deliveryTime: expect.stringMatching(/^about \d+:\d\d [AP]M$/) } });
+    expect(sentTo()[0]).toMatchObject({ docNos: ['NEAR'], kind: 'driver_info', routeChangeDate: '2026-12-08', driverInfo: { driverName: 'Driver A', deliveryTime: expect.stringMatching(/^about \d+:\d\d [AP]M$/) } });
   });
 
   test('a refused send says why and can be pressed again', async () => {
@@ -68,6 +69,23 @@ describe('sending a customer their new time', () => {
     fireEvent.click(near);
     expect(await screen.findByText('Not sent: Connect has no enabled automation')).toBeTruthy();
     expect((near as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test('a send with no answer is locked and says to check first', async () => {
+    server(true, () => { throw Object.assign(new Error('Network error'), { transient: true }); });
+    await approved(crew);
+    const near = await screen.findByRole('button', { name: 'Send WhatsApp to NEAR' });
+    fireEvent.click(near);
+    expect(await screen.findByText(/It may have been sent/)).toBeTruthy();
+    expect((near as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('a time that has passed cannot be sent', async () => {
+    vi.setSystemTime(new Date('2026-12-09T00:00:00Z'));
+    server(true, () => ok('NEAR'));
+    await approved(crew);
+    expect((await screen.findAllByText('Cannot send: that time has already passed.')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Send WhatsApp')).toBeNull();
   });
 
   test('an order with no driver cannot be sent', async () => {

@@ -102,6 +102,8 @@ export interface DriverInfoInput {
 export interface SendExtras {
   driverInfo?: DriverInfoInput;
   doDates?: ReadonlyMap<string, string>;
+  /** Set for a new time after a route change: the order's delivery date must be this day. */
+  routeDate?: string;
 }
 
 /** The SO header columns a kind may read for its attributes. */

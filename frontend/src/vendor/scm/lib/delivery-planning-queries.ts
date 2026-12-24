@@ -700,7 +700,7 @@ export type SendDeliveryMessagesBody = {
   /* The ticked delivery orders of orders split into several rows: the message
      quotes their own date (owner 2026-12-22). */
   doIds?: string[];
-  routeChange?: true;
+  routeChangeDate?: string;
   driverInfo?: { driverName: string; driverContact: string; driverIc: string; carPlate: string; deliveryTime: string };
 };
 

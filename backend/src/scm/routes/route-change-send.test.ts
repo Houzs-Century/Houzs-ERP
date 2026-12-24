@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 import { fakeSb } from '../lib/fake-postgrest';
+import { todayMyt } from '../lib/my-time';
 
 vi.mock('../middleware/auth', () => ({ supabaseAuth: async (_c: unknown, next: () => Promise<void>) => next() }));
 
@@ -12,7 +13,7 @@ const driverInfo = { driverName: 'Driver A', driverContact: '+60120000000', driv
 
 function app() {
   const sb = fakeSb({
-    mfg_sales_orders: ['SO-1', 'SO-2'].map((doc_no) => ({ doc_no, debtor_name: 'Test', phone: '+60123456789', company_id: 1, status: 'CONFIRMED', customer_delivery_date: '2026-12-24', delivery_message_status: 'Done Driver Information' })),
+    mfg_sales_orders: ['SO-1', 'SO-2'].map((doc_no) => ({ doc_no, debtor_name: 'Test', phone: '+60123456789', company_id: 1, status: 'CONFIRMED', customer_delivery_date: todayMyt(), delivery_message_status: 'Done Driver Information' })),
     mfg_sales_orders_with_payment_totals: [],
     app_config: [],
     wa_message_log: [],
@@ -27,7 +28,7 @@ function app() {
 }
 
 const post = (body: object, env: object) =>
-  app().request('/send', { method: 'POST', body: JSON.stringify({ kind: 'driver_info', driverInfo, routeChange: true, docNos: ['SO-1'], ...body }) }, env);
+  app().request('/send', { method: 'POST', body: JSON.stringify({ kind: 'driver_info', driverInfo, routeChangeDate: todayMyt(), docNos: ['SO-1'], ...body }) }, env);
 
 describe('a new time after a route change', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -58,6 +59,14 @@ describe('a new time after a route change', () => {
     expect(await res.json()).toMatchObject({ sent: [{ docNos: ['SO-1'] }], failed: [] });
     expect(fetched).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(fetched.mock.calls[0]![1].body)).attributes).toMatchObject({ delivery_time: 'about 2:40 PM', drivers_name: 'Driver A' });
+  });
+
+  it('refuses a day that has passed, and an order dated another day than the run', async () => {
+    const fetched = connect();
+    const env = { ...CONNECT, ROUTE_CHANGE_SEND_ENABLED: 'true' };
+    expect((await post({ routeChangeDate: todayMyt(-1) }, env)).status).toBe(400);
+    expect(await (await post({ routeChangeDate: todayMyt(1) }, env)).json()).toMatchObject({ sent: [], skipped: [{ docNo: 'SO-1', reason: 'date_differs' }] });
+    expect(fetched).not.toHaveBeenCalled();
   });
 
   it('refuses two orders in one press, and any other message', async () => {

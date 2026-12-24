@@ -146,6 +146,7 @@ export const SKIP_LABEL: Record<string, string> = {
   two_dates: 'ticked on two delivery dates, tick one row at a time',
   balance_no_date: 'Balance has no delivery date yet',
   no_phone: 'no usable phone',
+  date_differs: 'the order\'s delivery date is not the day of this run',
   no_balance: 'nothing owed',
   no_address: 'no address on the order',
   driver_info_required: 'driver details missing',
