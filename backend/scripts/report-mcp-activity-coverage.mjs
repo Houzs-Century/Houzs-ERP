@@ -15,6 +15,7 @@ if (!Number.isInteger(DAYS) || DAYS < 1 || DAYS > 90) throw new Error('DAYS must
 const json = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const { routes } = json('../src/services/mcp-write-catalog.json');
 const { routes: gaps } = json('./mcp-write-gaps.json');
+const { routes: own } = json('../src/services/mcp-own-tools.json');
 let broke = false;
 
 async function meter() {
@@ -29,7 +30,7 @@ async function meter() {
   }
   const seen = answer.rows;
   console.log(`METER rows=${seen.length} from=${seen.map((r) => r.first_at).sort()[0]} to=${seen.map((r) => r.last_at).sort().at(-1)}`);
-  const list = coverage(seen, routes, gaps);
+  const list = coverage(seen, routes, gaps, own);
   console.log(`TOTALS ${JSON.stringify(totals(list))}`);
   for (const r of list) console.log(['ROUTE', r.status, r.tier, r.module, r.done, r.refused, r.method, r.route, r.reason.slice(0, 140)].join('\t'));
 }

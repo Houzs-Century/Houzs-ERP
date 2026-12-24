@@ -22,19 +22,21 @@ export function matchActivity(row, routes) {
   return alike.length === 1 ? alike[0] : null;
 }
 
-/** open, or closed with the catalogue's reason, or missing. `gaps` are open routes the AI still cannot use, with why. */
-export function statusOf(route, gaps) {
+/** open, or closed with the catalogue's reason, or missing. `gaps` are open routes the AI still cannot use, with why; `own` are closed routes a named tool does. */
+export function statusOf(route, gaps, own) {
   if (!route) return { status: 'missing', reason: '' };
+  const tool = own[`${route.method} ${route.path}`];
+  if (tool) return { status: 'open', reason: `through ${tool}` };
   if (route.tier === 'never') return { status: 'closed', reason: route.reason ?? '' };
   const gap = gaps[`${route.method} ${route.path}`];
   if (gap) return { status: /and proposable/.test(gap) ? 'open' : 'blocked', reason: gap };
   return { status: 'open', reason: '' };
 }
 
-export function coverage(rows, routes, gaps) {
+export function coverage(rows, routes, gaps, own) {
   return rows.map((row) => {
     const route = matchActivity(row, routes);
-    return { method: row.method, route: route?.path ?? row.route, done: Math.round(Number(row.done)), refused: Math.round(Number(row.refused)), module: route?.module ?? '', tier: route?.tier ?? '', ...statusOf(route, gaps) };
+    return { method: row.method, route: route?.path ?? row.route, done: Math.round(Number(row.done)), refused: Math.round(Number(row.refused)), module: route?.module ?? '', tier: route?.tier ?? '', ...statusOf(route, gaps, own) };
   });
 }
 
