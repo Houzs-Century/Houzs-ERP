@@ -1,3 +1,4 @@
+import TRAINING from "./mcp-training.json";
 import type { AuthUser } from "./auth";
 import { HOWTO_GUIDES } from "./mcp-howto-guides";
 import { MODULES } from "./mcp-howto-modules";
@@ -174,6 +175,17 @@ function explainError(args: Record<string, unknown>): HowtoOutcome {
   return answer({ errors: hits.map(({ id, module, meaning, cause, fix }) => ({ id, module, meaning, cause, fix })) }, `explain_error ${hits.map((e) => e.id).join(",")}`);
 }
 
+/** What a new person needs to know before using the AI, and questions of their own role to try, in three languages. The words are system-neutral: {system} is filled in here. */
+export function withTheAI(role: string) {
+  const say = (s: string): string => s.replaceAll("{system}", "ERP");
+  const examples = (TRAINING.examples as Partial<Record<string, { id: string; zh: string; en: string; ms: string }[]>>)[role] ?? [];
+  return {
+    tell: "Give the person these in their own language, a few at a time, then let them try one example. Never practise a change on a real record.",
+    basics: TRAINING.basics.map((b) => ({ id: b.id, zh: say(b.zh), en: say(b.en), ms: say(b.ms) })),
+    tryAsking: examples.map(({ zh, en, ms }) => ({ zh, en, ms })),
+  };
+}
+
 function onboarding(ctx: HowtoCtx, args: Record<string, unknown>): HowtoOutcome {
   const asked = str(args.role);
   if (!asked) return answer({ roles: ONBOARDING.map((o) => ({ role: o.role, title: o.title })) }, "onboarding (list)");
@@ -186,6 +198,7 @@ function onboarding(ctx: HowtoCtx, args: Record<string, unknown>): HowtoOutcome 
       role: hit.role,
       title: hit.title,
       contact: hit.contact,
+      firstDayWithTheAI: withTheAI(hit.role),
       days: hit.days.map((d) => ({
         day: d.day,
         goals: d.goals,
@@ -236,7 +249,7 @@ export const HOWTO_TOOLS = [
   {
     name: "onboarding",
     title: "First-week path for a new staff member",
-    description: "A day-by-day first-week learning path for a role (outlet-sales, 2990s, purchasing, warehouse, finance, after-sales, admin) with the guides and pages to practise. Leave out role for the list.",
+    description: "A day-by-day first-week learning path for a role (outlet-sales, 2990s, purchasing, warehouse, logistics, finance, after-sales, admin) with the guides and pages to read, how to use this AI safely (look up, change, the card, refused, undo, wrong answer) and example questions, in Chinese, English and Malay. Leave out role for the list.",
     inputSchema: { type: "object", properties: { role: { type: "string" } }, additionalProperties: false },
     annotations: readOnly,
   },
@@ -273,7 +286,7 @@ export const HOWTO_PROMPTS = [
   { name: "explain_module", title: "Explain a module", description: "What a module is for and how it connects. Uses module_overview.", arguments: [{ name: "module", description: "Module name (default: all)", required: false }] },
   { name: "what_does_it_mean", title: "What does this term mean", description: "Plain meaning of an ERP term. Uses glossary.", arguments: [{ name: "term", description: "The term or abbreviation", required: true }] },
   { name: "explain_this_error", title: "Explain this error", description: "What an ERP error means and how to fix it. Uses explain_error.", arguments: [{ name: "error", description: "The error text", required: true }] },
-  { name: "my_first_week", title: "My first week", description: "A first-week learning path for a role. Uses onboarding.", arguments: [{ name: "role", description: "outlet-sales, 2990s, purchasing, warehouse, finance, after-sales or admin", required: false }] },
+  { name: "my_first_week", title: "My first week", description: "A first-week learning path for a role. Uses onboarding.", arguments: [{ name: "role", description: "outlet-sales, 2990s, purchasing, warehouse, logistics, finance, after-sales or admin", required: false }] },
 ] as const;
 
 /** The message for a help prompt, or null for a name that is not one. */

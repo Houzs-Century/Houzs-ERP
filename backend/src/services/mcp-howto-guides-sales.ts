@@ -13,7 +13,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     module: "Sales Order",
     keywords: [
       "sales order", "new sales order", "create SO", "new SO", "key in order", "customer order", "draft order",
-      "开单", "下单", "开SO", "新订单", "销售订单", "草稿",
+      "开单", "开订单", "下单", "开SO", "开 SO", "新订单", "销售订单", "草稿",
       "pesanan jualan", "buat pesanan", "pesanan baru",
     ],
     purpose:
@@ -332,7 +332,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     module: "Delivery / Transportation",
     keywords: [
       "delivery planning", "plan delivery", "schedule delivery", "trip", "lorry", "driver", "delivery board", "pending schedule",
-      "送货安排", "排车", "安排送货", "送货计划", "司机", "罗厘",
+      "送货安排", "排送货", "排车", "安排送货", "送货计划", "司机", "罗厘",
       "jadual penghantaran", "rancang penghantaran", "lori", "pemandu",
     ],
     purpose:

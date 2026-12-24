@@ -94,7 +94,7 @@ export const PURCHASING_GUIDES: HowtoGuide[] = [
     kind: "task",
     title: "Create purchase orders from sales orders",
     module: "Procurement > Purchase Orders",
-    keywords: ["PO from SO", "convert sales order to PO", "transfer from sales order", "order for customer", "back to back", "SO转PO", "转采购单", "按订单采购", "采购", "pesanan belian dari pesanan jualan", "tukar SO ke PO"],
+    keywords: ["PO from SO", "PO from a sales order", "create a PO from a sales order", "PO dari SO", "buat PO dari SO", "convert SO", "从订单开采购单", "convert sales order to PO", "transfer from sales order", "order for customer", "back to back", "SO转PO", "转采购单", "按订单采购", "采购", "pesanan belian dari pesanan jualan", "tukar SO ke PO"],
     purpose:
       "Turns outstanding sales-order lines into PO lines, so each PO line stays linked to the customer order it buys for. Use it when goods must be ordered from a supplier to fulfil confirmed sales orders.",
     prerequisites: [

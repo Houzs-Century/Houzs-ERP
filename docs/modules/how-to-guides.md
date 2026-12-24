@@ -81,12 +81,13 @@ Staff ask Claude "how do I ..."; the connector's `how_to` tool returns the full 
 
 SO, PO, GRN, DO, SI, PI, ASSR, credit note, debit note, delivery return, purchase return, AR aging, AP aging, unapplied payment, 2990s, company switcher, outlet, venue, fair, Fair Day, Fair Links to Settle, MRP, BOM, WIP, SKU, variant, fabric tier, sen vs RM, consignment, amendment, PO amendment, payment voucher, payment request, receipt, deposit invoice, stock take, stock adjustment, stock transfer, delivery planning, DP order, 3PL, trip, last mile, POD, JE / GL / TB, chart of accounts, AutoCount, Processing Date, Delivery Date, Product Request, cancellation request, payment backdate request, Outstanding, Not yet billed, other debtor, merchant report, bank statement, Unmatched Payments, Stock close, Daily Bank, Item groups, Loading List, Racks & Bins, Cash & Carry, SSM, P&L
 
-## First-week paths (`onboarding`, 7)
+## First-week paths (`onboarding`, 8)
 
 - `outlet-sales`: Outlet and fair salesperson: first week
 - `2990s`: 2990s Home staff: first week
 - `purchasing`: Purchaser: first week
 - `warehouse`: Storekeeper and warehouse staff: first week
+- `logistics`: Delivery planner and logistics staff: first week
 - `finance`: Finance and accounts staff: first week
 - `after-sales`: Service Admin (after-sales): first week
 - `admin`: Office admin: first week
