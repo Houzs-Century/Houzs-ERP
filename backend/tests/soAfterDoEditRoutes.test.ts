@@ -269,6 +269,13 @@ describe('changing the customer details after the DO', () => {
     expect(tables.delivery_orders[0]).toMatchObject({ address1: '1 Jalan A', address2: 'Taman B, JLN 9' });
   });
 
+  test('clearing an SO line that only repeats the town keeps a line 2 typed on the DO', async () => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A', address2: 'Taman B', address3: '51200 Kuala Lumpur', address4: null, customer_state: 'Kuala Lumpur', postcode: '51200', city: 'Kuala Lumpur' });
+    tables.delivery_orders[0].address2 = 'Taman B, call guard house';
+    expect((await call('PATCH', '', { address3: null, version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.delivery_orders[0]).toMatchObject({ address2: 'Taman B, call guard house' });
+  });
+
   test('the new phone is saved on the SO and copied onto the DO', async () => {
     const res = await call('PATCH', '', { phone: '+60123456789', version: 4, afterDo: true });
     const body = await res.json();

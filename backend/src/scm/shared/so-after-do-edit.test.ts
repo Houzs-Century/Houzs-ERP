@@ -41,12 +41,12 @@ describe('the customer details', () => {
 
   test('the DO patch carries only what changed, address3/4 folded into address2 like the DO create', () => {
     const so = { phone: '+60123456789', address1: '1 Jalan', address2: null, address3: 'Taman A', address4: 'Blok B', email: 'x@y.z' };
-    expect(doHeaderPatchFromSo(so, ['phone', 'address3'], so)).toEqual({ phone: '+60123456789', address2: 'Taman A, Blok B' });
+    expect(doHeaderPatchFromSo(so, ['phone', 'address3'], { ...so, address3: null })).toEqual({ phone: '+60123456789', address2: 'Taman A, Blok B' });
   });
 
   test('a filled address2 keeps lines 3 and 4, except one that only repeats the town', () => {
     const so = { address2: 'Taman Setia', address3: 'JLN 2/149', address4: 'Selangor', city: 'Puchong', postcode: '47100', customer_state: 'Selangor' };
-    expect(doHeaderPatchFromSo(so, ['address2'], so)).toEqual({ address2: 'Taman Setia, JLN 2/149' });
+    expect(doHeaderPatchFromSo(so, ['address2'], { ...so, address2: null })).toEqual({ address2: 'Taman Setia, JLN 2/149' });
   });
 
   const OLD_TOWN = { address1: '1 Jalan A', address2: 'Taman B', address3: '51200 Kuala Lumpur', address4: 'KL', postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' };
