@@ -96,7 +96,7 @@ describe("DeliveryOrderNewV2 edit — a DO with a live Sales Invoice (owner ruli
   });
 });
 
-describe("DeliveryOrderNewV2 edit — an address line over 100 characters", () => {
+describe("DeliveryOrderNewV2 edit — an address line over 150 characters", () => {
   it("keeps the whole pasted text, says it is too long, and sends nothing until it fits", async () => {
     detail = { ...DOO, has_children: false };
     mount();
@@ -104,9 +104,9 @@ describe("DeliveryOrderNewV2 edit — an address line over 100 characters", () =
     const line1 = byValue("1 Jalan Lama");
     await userEvent.clear(line1);
     await userEvent.click(line1);
-    await userEvent.paste("a".repeat(103));
-    expect(line1.value).toHaveLength(103);
-    expect(screen.getByRole("alert").textContent).toContain("Address line 1 has 103 characters. The limit is 100.");
+    await userEvent.paste("a".repeat(153));
+    expect(line1.value).toHaveLength(153);
+    expect(screen.getByRole("alert").textContent).toContain("Address line 1 has 153 characters. The limit is 150.");
     const save = screen.getAllByRole("button", { name: /save/i })[0]!;
     await userEvent.click(save);
     const writes = () => authedFetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH");

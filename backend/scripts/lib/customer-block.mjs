@@ -81,8 +81,8 @@ export const sameName = (a, b) => {
  * needs assembling.
  *
  * address2: the SO has FOUR address lines and the DO has two, so lines 3 and 4
- * join into the second — the same fallback `soHeaderToDoSource` applies, kept
- * identical on purpose.
+ * join into the second only when the SO's own line 2 is empty. The live
+ * converters keep lines 3 and 4 either way (`soDoAddress2`).
  */
 export const DO_CARRY = [
   ['phone', (s) => s.phone],

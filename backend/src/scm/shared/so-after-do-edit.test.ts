@@ -43,6 +43,11 @@ describe('the customer details', () => {
     expect(doHeaderPatchFromSo(so, ['phone', 'address3'])).toEqual({ phone: '+60123456789', address2: 'Taman A, Blok B' });
   });
 
+  test('a filled address2 keeps lines 3 and 4, except one that only repeats the town', () => {
+    const so = { address2: 'Taman Setia', address3: 'JLN 2/149', address4: 'Selangor', city: 'Puchong', postcode: '47100', customer_state: 'Selangor' };
+    expect(doHeaderPatchFromSo(so, ['address2'])).toEqual({ address2: 'Taman Setia, JLN 2/149' });
+  });
+
   test('a column the DO has no copy of saves on the SO only', () => {
     expect(doHeaderPatchFromSo({ ship_to_address: 'x', customer_id: 'c' }, ['ship_to_address', 'customer_id'])).toEqual({});
   });

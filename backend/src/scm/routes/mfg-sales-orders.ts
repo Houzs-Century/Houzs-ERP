@@ -4976,7 +4976,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
   let doCopyFailed: string[] = [];
   if (afterDo && afterDoCopyCols.length > 0) {
     const { data: soRow, error: soRowErr } = await sb.from('mfg_sales_orders')
-      .select(Object.keys(SO_AFTER_DO_CUSTOMER_COLS).join(', ')).eq('doc_no', docNo).maybeSingle();
+      .select([...Object.keys(SO_AFTER_DO_CUSTOMER_COLS), 'customer_state'].join(', ')).eq('doc_no', docNo).maybeSingle();
     doCopyFailed = soRow && !soRowErr
       ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, afterDo.targets)
       : afterDo.targets.map((t) => t.do_number ?? t.id);

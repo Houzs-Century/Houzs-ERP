@@ -5,8 +5,8 @@ import type { User } from '@supabase/supabase-js';
 import { fakeSb } from '../lib/fake-postgrest';
 import type { Env, Variables } from '../env';
 
-const LONG = 'x'.repeat(102);
-const FULL = 'y'.repeat(100);
+const LONG = 'x'.repeat(152);
+const FULL = 'y'.repeat(150);
 const SO = 'HC-SO-2612-001';
 
 const seed = () => Object.assign(
@@ -47,12 +47,12 @@ async function send(method: 'POST' | 'PATCH', path: string, body: Record<string,
 }
 const stored = (id: string) => sb.tables.delivery_orders!.find((r) => r.id === id)!;
 
-describe('a Delivery Order address line holds at most 100 characters', () => {
+describe('a Delivery Order address line holds at most 150 characters', () => {
   it('create refuses a longer line in words the screen can show, and writes nothing', async () => {
     const out = await send('POST', '/', { debtorName: 'Alice', address1: LONG, items: [], asDraft: true });
     expect(out.status).toBe(400);
     expect(out.body).toMatchObject({ error: 'do_address_too_long', fields: ['address1'] });
-    expect(out.body.message).toBe('Address line 1 has 102 characters. The limit is 100. Remove 2 or move them to the other address line.');
+    expect(out.body.message).toBe('Address line 1 has 152 characters. The limit is 150. Remove 2 or move them to the other address line.');
     expect(sb.tables.delivery_orders).toHaveLength(2);
   });
 
@@ -66,7 +66,14 @@ describe('a Delivery Order address line holds at most 100 characters', () => {
     expect(sb.tables.delivery_orders).toHaveLength(2);
   });
 
-  it('header edit takes exactly 100 and refuses 102', async () => {
+  it('convert carries SO lines 3 and 4 onto the DO, without a line that only repeats the town', async () => {
+    Object.assign(sb.tables.mfg_sales_orders![0]!, { address2: 'Taman Setia', address3: 'JLN 2/149', address4: '47000 Sungai Buloh', postcode: '47000', city: 'Sungai Buloh', customer_state: 'Selangor' });
+    const out = await send('POST', '/from-sos', { picks: [{ soItemId: 'sl-1', qty: 1 }], asDraft: true });
+    expect(out.status).toBe(201);
+    expect(sb.tables.delivery_orders!.at(-1)!.address2).toBe('Taman Setia, JLN 2/149');
+  });
+
+  it('header edit takes exactly 150 and refuses 152', async () => {
     expect((await send('PATCH', '/do-1', { address1: FULL })).status).toBe(200);
     expect(stored('do-1').address1).toBe(FULL);
     const out = await send('PATCH', '/do-1', { address1: 'New road', address2: LONG });

@@ -166,14 +166,14 @@ describe("MobileDoHeaderEdit — who may edit", () => {
   });
 });
 
-describe("MobileDoHeaderEdit — an address line over 100 characters", () => {
+describe("MobileDoHeaderEdit — an address line over 150 characters", () => {
   it("keeps the whole pasted text, says it is too long, and does not save it", async () => {
     const { onSaved } = mount();
     await waitFor(() => expect(input("Address line 2")).toBeTruthy());
     await userEvent.click(input("Address line 2"));
-    await userEvent.paste("b".repeat(101));
-    expect(input("Address line 2").value).toHaveLength(101);
-    expect(screen.getByRole("alert").textContent).toContain("Address line 2 has 101 characters. The limit is 100.");
+    await userEvent.paste("b".repeat(151));
+    expect(input("Address line 2").value).toHaveLength(151);
+    expect(screen.getByRole("alert").textContent).toContain("Address line 2 has 151 characters. The limit is 150.");
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("The delivery address is too long.")).toBeTruthy();
     expect(patches()).toHaveLength(0);
@@ -181,7 +181,7 @@ describe("MobileDoHeaderEdit — an address line over 100 characters", () => {
   });
 
   it("an older longer line left as it was does not block another edit", async () => {
-    detail = { ...DOO, address2: "c".repeat(102) };
+    detail = { ...DOO, address2: "c".repeat(152) };
     const { onSaved } = mount();
     await waitFor(() => expect(input("Driver")).toBeTruthy());
     expect(screen.queryByRole("alert")).toBeNull();

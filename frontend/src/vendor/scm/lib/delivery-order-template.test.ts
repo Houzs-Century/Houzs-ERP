@@ -198,6 +198,17 @@ afterEach(() => {
 });
 
 describe('Delivery Order — Theme C template', () => {
+  test('prints every word of two 150-character address lines, above the items', async () => {
+    const line = (tag: string) => Array.from({ length: 21 }, (_, i) => `${tag}${String(i).padStart(5, '0')}`).join(' ');
+    const address1 = line('A'); const address2 = line('B');
+    const { spans } = await renderDo([itemAt(1)], { ...HEADER, address1, address2: address2 as never });
+    const words = `${address1} ${address2}`.split(' ');
+    const of = (w: string) => spans.find((s) => s.text.includes(w));
+    expect(words.filter((w) => !of(w))).toEqual([]);
+    const item = spans.find((s) => s.text.includes('XAMMAR-1'))!;
+    expect(Math.max(...words.map((w) => of(w)!.y))).toBeLessThan(item.y);
+  });
+
   /* Owner 2026-11-27: the issue date is kept on the record, never printed. */
   test('the printed DO carries no issue date', async () => {
     const { spans } = await renderDo([itemAt(1)]);

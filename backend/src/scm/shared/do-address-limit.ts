@@ -1,7 +1,7 @@
 /** The widest a Delivery Order's address1 / address2 may be (owner decision 2026-12-24).
  *  Two byte-identical copies: backend/src/scm/shared (the server refuses on it) and
  *  frontend/src/vendor/shared (the desktop and phone forms show it while typing). */
-export const DO_ADDRESS_LINE_MAX = 100;
+export const DO_ADDRESS_LINE_MAX = 150;
 
 const LINES = [['address1', 'Address line 1'], ['address2', 'Address line 2']] as const;
 

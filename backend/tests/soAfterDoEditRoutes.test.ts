@@ -222,6 +222,12 @@ describe('editing a charge line the DO already carries', () => {
 });
 
 describe('changing the customer details after the DO', () => {
+  test('a new address line 2 reaches the DO with line 3, without the line that only repeats the State', async () => {
+    Object.assign(tables.mfg_sales_orders[0], { address3: 'JLN 2/149', address4: 'Selangor', city: 'Puchong', postcode: '47100', customer_state: 'Selangor' });
+    expect((await call('PATCH', '', { address2: 'Taman Setia', version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.delivery_orders[0].address2).toBe('Taman Setia, JLN 2/149');
+  });
+
   test('the new phone is saved on the SO and copied onto the DO', async () => {
     const res = await call('PATCH', '', { phone: '+60123456789', version: 4, afterDo: true });
     const body = await res.json();

@@ -88,6 +88,7 @@ import { scopeToCompany, scopeToAllowedCompanies, activeCompanyId, stampCompany,
   requireActiveCompanyId, scopeToCompanyId, scopeToCompanyIdOrOpen, NOT_THIS_COMPANY, scopeToGrantedCompanies } from '../lib/companyScope';
 import { stampSoRefsCamel } from '../lib/so-ref-lookup';
 import type { getSupabaseService } from '../../db/supabase';
+import { soDoAddress2 } from '../shared/so-after-do-edit';
 import { SO_CONVERT_HEADER, soHeaderToDoSource, missingSourceFields, soPlannedDeliveryDate } from '../lib/so-to-do-fields';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { canViewAllSales, canViewScmFinance } from '../lib/houzs-perms';
@@ -2469,8 +2470,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
   if (!loaded.head) return c.json({ error: 'not_found' }, 404);
   const head = loaded.head;
 
-  const doAddress2 = (head.address2 as string | null)
-    ?? ([head.address3, head.address4].filter(Boolean).join(', ') || null);
+  const doAddress2 = soDoAddress2(head);
   const addressRefusal = doAddressRefusal({ address1: head.address1, address2: doAddress2 }, null);
   if (addressRefusal) {
     markIdempotencyNoWrite(c);
