@@ -102,7 +102,7 @@ follows the new SLA at once.
   both terminal stages and archived cases, or a closed case keeps escalating.
 - SLA mail to managers (alerts on a case with no active assignee, the daily
   digest, escalations) uses one list, `loadAssrMailManagers`: active, unmuted
-  `service_cases.manage` holders, except the IT Admin role. An IT Admin who is
+  `service_cases.manage` holders, except roles named `IT Admin...`. An IT Admin who is
   the assignee still gets that case's mail.
 - Alert and escalation mail is sent once per run per recipient per purpose
   (`sendAssrMails`): several cases for one person are listed in one mail.

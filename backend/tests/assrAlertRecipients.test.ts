@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, test, beforeEach, vi } from "vitest";
-import { loadAssrAtRiskCases, runAssrAlerts, runAssrDailyDigest } from "../src/services/assrAlerts";
+import { loadAssrAtRiskCases, loadAssrMailManagers, runAssrAlerts, runAssrDailyDigest } from "../src/services/assrAlerts";
 import { runSlaEscalation } from "../src/services/assrEscalation";
 
 
@@ -158,6 +158,24 @@ describe("SLA alert recipients", () => {
     await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id = 8`);
     await runSlaEscalation(env);
     expect(await recipientsOf("assr_sla_escalation", 8)).toEqual([ASSIGNEE_EMAIL, MANAGER_EMAIL]);
+  });
+
+  test("the other IT Admin roles are left out too", async () => {
+    const roles = ["IT Admin (Agreement Approver)", "IT Admin (with approval)"];
+    for (const [i, role] of roles.entries()) {
+      await env.DB.prepare(`INSERT OR IGNORE INTO roles (name, permissions) VALUES (?, '["service_cases.manage"]')`)
+        .bind(role)
+        .run();
+      await env.DB.prepare(
+        `INSERT OR REPLACE INTO users (id, email, role_id, status)
+         VALUES (?, ?, (SELECT id FROM roles WHERE name = ?), 'active')`
+      )
+        .bind(9110 + i, `alert-it-admin-${i}@example.com`, role)
+        .run();
+    }
+    const managers = await loadAssrMailManagers(env);
+    expect(managers).toContain(MANAGER_EMAIL);
+    expect(managers.filter((email) => email.startsWith("alert-it-admin"))).toEqual([]);
   });
 
   test("an IT Admin who owns the case still gets its breach", async () => {

@@ -25,9 +25,9 @@ const EVENT_LABEL: Record<Event, string> = {
 
 /**
  * Who is copied on service-case SLA mail (alerts on an unowned case, the daily
- * digest, escalations): active, unmuted holders of service_cases.manage. The
- * IT Admin role is left out (HC-0306): it holds the permission to run the
- * system, not to own cases.
+ * digest, escalations): active, unmuted holders of service_cases.manage. Every
+ * role named "IT Admin..." is left out (HC-0306): they hold the permission to
+ * run the system, not to own cases.
  */
 export async function loadAssrMailManagers(env: Env): Promise<string[]> {
   const managers = await env.DB.prepare(
@@ -37,7 +37,7 @@ export async function loadAssrMailManagers(env: Env): Promise<string[]> {
       WHERE u.status = 'active'
         AND u.email IS NOT NULL AND u.email != ''
         AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.name <> 'IT Admin'
+        AND r.name NOT LIKE 'IT Admin%'
         AND r.permissions LIKE '%"service_cases.manage"%'`
   ).all<{ email: string }>();
   return (managers.results ?? []).map((m) => m.email);
