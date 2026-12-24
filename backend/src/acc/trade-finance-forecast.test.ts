@@ -61,14 +61,18 @@ describe('the draws with a due date typed on their voucher', () => {
     expect(brief(lines, [])).toEqual(['2026-11-03 900 tenor']);
   });
 
-  test('a repayment of no draw’s amount comes off the soonest due made by then, never one drawn after it while an older one is owed; the draws always add up to the balance', () => {
-    const vouchers = [voucher('PV-A', '2026-10-09', '2027-01-08', 500), voucher('PV-B', '2026-10-30', '2026-12-29', 900), voucher('PV-C', '2026-11-27', '2026-12-24', 200)];
-    const lines = [draw('2026-10-28', 500), draw('2026-10-30', 900), repayment('2026-11-02', 390), draw('2026-11-27', 200), draw('2026-12-23', 600)];
-    expect(brief(lines, vouchers)).toEqual(['2026-10-28 500 PV-A 2027-01-08', '2026-10-30 510 PV-B 2026-12-29', '2026-11-27 200 PV-C 2026-12-24', '2026-12-23 600 tenor']);
-    /* The two older ones repaid since: what was overpaid then comes off the soonest due that is left. */
-    const later = [...lines, repayment('2026-12-24', 500), repayment('2026-12-24', 900)];
-    expect(brief(later, vouchers)).toEqual(['2026-12-23 410 tenor']);
-    for (const l of [lines, later]) expect(open(l, vouchers).reduce((s, d) => s + d.sen, 0)).toBe(balance(l));
+  const VOUCHERS = [voucher('PV-A', '2026-10-09', '2027-01-08', 500), voucher('PV-B', '2026-10-30', '2026-12-29', 900), voucher('PV-C', '2026-11-27', '2026-12-24', 200)];
+  const OVERPAID = [draw('2026-10-28', 500), draw('2026-10-30', 900), repayment('2026-11-02', 390), draw('2026-11-27', 200), draw('2026-12-23', 600)];
+
+  test('a repayment of no draw’s amount comes off the soonest due made by then, never one drawn after it while an older one is owed; the draws add up to the balance', () => {
+    expect(brief(OVERPAID, VOUCHERS)).toEqual(['2026-10-28 500 PV-A 2027-01-08', '2026-10-30 510 PV-B 2026-12-29', '2026-11-27 200 PV-C 2026-12-24', '2026-12-23 600 tenor']);
+    expect(open(OVERPAID, VOUCHERS).reduce((s, d) => s + d.sen, 0)).toBe(balance(OVERPAID));
+  });
+
+  test('with the older draws repaid since, what was overpaid comes off the soonest due that is left; the draws add up to the balance', () => {
+    const lines = [...OVERPAID, repayment('2026-12-24', 500), repayment('2026-12-24', 900)];
+    expect(brief(lines, VOUCHERS)).toEqual(['2026-12-23 410 tenor']);
+    expect(open(lines, VOUCHERS).reduce((s, d) => s + d.sen, 0)).toBe(balance(lines));
   });
 
   test('two draws of one amount, one repaid: the one whose voucher is due nearest the repayment is gone', () => {
