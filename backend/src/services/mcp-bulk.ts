@@ -80,7 +80,7 @@ function stepHungOnOrWhyNot(one: unknown, i: number, total: number): number | st
 function recordKeys(p: Obj): string[] {
   if (/\{step\d+\}/.test(str(p.path))) return [`path:${str(p.method)} ${str(p.path)}`];
   if (typeof p.recordKey === "string") return [`record:${str(p.path)}|${p.recordKey}`];
-  return [`path:${str(p.path)}`, ...(str(p.beforePath) ? [`read:${str(p.beforePath)}`] : [])];
+  return [`path:${str(p.path)}`, ...(str(p.beforePath) ? [`read:${str(p.beforePath)}`] : []), ...(str(p.alsoHolds) ? [`holds:${str(p.alsoHolds)}`] : [])];
 }
 
 /** Every row through the one propose pipeline. Strict: the first refusal ends it. Lenient (Retry): a refused row is left out and named. */
@@ -126,7 +126,9 @@ export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[]
               "duplicate record",
             ),
           };
-        else {
+        if (bad && !keys.some((x) => !x.startsWith("holds:") && seen.has(x)))
+          bad.out = refuse(`${word(kind)} ${i + k + 1}: it is about the same ${str(r.payload.alsoHolds).split(" ")[0]} as an earlier ${kind}, and that one changes what this one does. Send it on its own after the first is approved.`, 400, "same record behind");
+        if (!bad) {
           for (const x of keys) seen.add(x);
           rows.push({ ...r, at: i + k });
         }
@@ -138,13 +140,15 @@ export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[]
   return { rows, refused };
 }
 
-const rowNotesOf = (r: Prepared): string[] => {
+const rowNotesOf = (r: Prepared, cardCompany: string | null): string[] => {
+  const own = str(r.payload.company);
+  const plain = `Company: ${own || "your current company"}`;
   const hangs = relayStepOf(r.payload);
   const elsewhere = [str(r.payload.twin), hangs ? relayLine(hangs) : "", "Changes:"];
-  return r.summary.split("\n").slice(1).filter((l) => l && !elsewhere.includes(l) && !/^(- |Company: |Module: )/.test(l));
+  return r.summary.split("\n").slice(1).filter((l) => l && !elsewhere.includes(l) && !/^(- |Module: )/.test(l) && !(l.startsWith(plain) && own === str(cardCompany) && !l.includes("could not be read")));
 };
 
-const storedRow = (r: Prepared): Obj => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary), rowNotes: rowNotesOf(r) });
+const storedRow = (r: Prepared, cardCompany: string | null): Obj => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary), rowNotes: rowNotesOf(r, cardCompany) });
 
 /** What each row's own card said besides its changes (which lorry, which notice, who is told), for the approval page: a line every row shares is shown once. */
 export function rowNoteLines(rows: readonly Obj[], part: PartKind): string[] {
@@ -178,7 +182,7 @@ export function bulkPayload(rows: readonly Prepared[], given: string, company: s
     tier: "high",
     title: name,
     summary,
-    rows: rows.map(storedRow),
+    rows: rows.map((r) => storedRow(r, company)),
   };
 }
 
@@ -268,7 +272,7 @@ export function jobPayload(rows: readonly Prepared[], given: string, company: st
     tier: call.tier,
     title: name,
     summary,
-    rows: rows.map(storedRow),
+    rows: rows.map((r) => storedRow(r, company)),
   };
 }
 

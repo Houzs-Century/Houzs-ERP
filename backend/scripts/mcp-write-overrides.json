@@ -276,9 +276,6 @@
     "terminal_ids"
    ],
    "refuseKeysWhy": "it decides who may sign in to the tills, so it is set only by the person in the ERP (owner decision pending 2026-12-25)",
-   "cardNotes": [
-    "Tills already prepared get this only after someone presses Push catalog update in the ERP. Cashiers and tills on this event do not change."
-   ],
    "reason": "it changes what a fair sells and at what price"
   },
   "PUT /api/pos-admin/settings/:group": {
@@ -327,6 +324,7 @@
    },
    "requireBodyWhy": "reminding everyone would wipe the record of who has already confirmed, so that is done by the person in the ERP",
    "reason": "it puts the notice in front of staff again",
+   "review": "notice-reminder",
    "namedBy": [
     "title"
    ]

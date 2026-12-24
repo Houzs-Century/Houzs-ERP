@@ -16,7 +16,7 @@ const docs = (): Record<string, unknown> => ({
   "/api/record-reads/pos-cashiers/3": { id: 3, code: "C03", name: "ZZ Ali", phone: "0120000000", working_hours_note: null, role: "PARTTIME", active: true },
   "/api/record-reads/departments/2": { id: 2, name: "ZZ Ops", color: "64748b", description: null, headcount_target: 4, sort_order: 1 },
   "/api/record-reads/positions/5": { id: 5, name: "ZZ Clerk", sort_order: 10 },
-  "/api/record-reads/announcements/zza": { id: "zza", title: "ZZ notice" },
+  "/api/record-reads/announcements/zza": { id: "zza", title: "ZZ notice", is_active: 1, approval_status: "APPROVED" },
   "/api/record-reads/lorry-off-road/zzw": { id: "zzw", lorry_id: "zzl", unavailable_from: "2026-12-20", unavailable_to: "2026-12-30", reason: "ZZ tyre" },
   "/api/fleet-maintenance/vehicles/zzl": { vehicle: { id: "zzl", plate: "ZZT 1234" } },
   "/api/fleet-maintenance/vehicles/zzl/off-road": { today: "2026-12-25", windows: [{ id: "zzw", from: "2026-12-20", to: "2026-12-30", source: "manual", reason: "ZZ tyre" }, { id: "zzo", from: "2026-11-01", to: "2026-11-02", source: "manual", reason: "ZZ old" }] },
@@ -255,5 +255,61 @@ describe("the faults the independent review found (2026-12-25)", () => {
     expect(lines()).toMatch(/Step 1: Lorry: ZZT 1234/);
     expect(lines()).toContain("Step 2: Record: ZZ notice");
     expect(lines()).toMatch(/Step 3: Event: .*ZZ Fair/);
+  });
+
+  it("the event card says when each change reaches the tills", async () => {
+    const s = setup();
+    const stock = (await s.ask("PUT", EVENT, { stock_source_warehouse_id: "w2" })).text;
+    expect(stock).toContain("counts from the next sales a till sends in");
+    expect(stock).not.toContain("only after someone presses Push");
+    const price = (await s.ask("PUT", EVENT, { receipt_header: "New" })).text;
+    expect(price).toContain("only after someone presses Push catalog update");
+    expect(price).not.toContain("next sales a till sends in");
+  });
+
+  it("an empty pick list stops only a change to the list; a list of switched-off items is said", async () => {
+    const s = setup();
+    const event = s.d[EVENT] as { item_ids: number[]; items: { active?: boolean }[] };
+    event.items[2].active = false;
+    expect((await s.ask("PUT", EVENT, { item_ids: [3] })).text).toContain("Every item on the pick list is switched off");
+    event.item_ids = [];
+    const other = await s.ask("PUT", EVENT, { receipt_header: "New" });
+    expect(other.ok, other.text).toBe(true);
+    expect(other.text).toContain("the list is already empty");
+    expect((await s.ask("PUT", EVENT, { catalog_scope: "PICK" })).ok).toBe(false);
+  });
+
+  it.each([
+    ["a draft", { approval_status: "DRAFT" }],
+    ["one switched off", { is_active: 0 }],
+    ["one that has ended", { expires_at: "2020-01-01T00:00:00Z" }],
+  ])("the reminder of %s says nobody can see the notice now", async (_n, change) => {
+    const s = setup();
+    const notice = "/api/record-reads/announcements/zza";
+    expect((await s.ask("POST", "/api/announcements/zza/remind", { scope: "unacked" })).text).not.toContain("reaches nobody");
+    s.d[notice] = { ...(s.d[notice] as object), ...change };
+    expect((await s.ask("POST", "/api/announcements/zza/remind", { scope: "unacked" })).text).toContain("reaches nobody until it shows");
+    s.d[notice] = { ...(s.d[notice] as object), voided_at: "2026-12-01T00:00:00Z" };
+    expect((await s.ask("POST", "/api/announcements/zza/remind", { scope: "unacked" })).ok).toBe(false);
+  });
+
+  it("two off-road periods of one lorry do not go in one card", async () => {
+    const s = setup();
+    s.d["/api/record-reads/lorry-off-road/zz2"] = { id: "zz2", lorry_id: "zzl", unavailable_from: "2026-12-22", unavailable_to: "2026-12-31", reason: "ZZ engine" };
+    (s.d[OFF] as Road).windows.push({ id: "zz2", from: "2026-12-22", to: "2026-12-31", source: "manual", reason: "ZZ engine" });
+    const changes = ["zzw", "zz2"].map((id) => ({ method: "PATCH", path: `/api/fleet-maintenance/off-road/${id}/end`, body: {} }));
+    const out = await proposeBulkChange(s.deps, { title: "ZZ", changes }, "HOUZS", proposeRouteChange);
+    expect(out.isError).toBe(true);
+    expect(out.text).toContain("Row 2: it is about the same lorry as an earlier row");
+    expect(s.rows).toHaveLength(0);
+  });
+
+  it("a row in another company than the card says so on the approval page", async () => {
+    const s = setup();
+    const changes = [{ method: "PATCH", path: "/api/departments/2", body: { sort_order: 3 }, company: "2990" }, { method: "PATCH", path: "/api/positions/5", body: { sort_order: 3 } }];
+    const out = await proposeBulkChange(s.deps, { title: "ZZ", changes }, "HOUZS", proposeRouteChange);
+    expect(out.isError, out.text).toBe(false);
+    const notes = (s.rows[0].payload.rows as { rowNotes: string[] }[]).map((r) => r.rowNotes.filter((l) => l.startsWith("Company: ")));
+    expect(notes).toEqual([["Company: 2990"], []]);
   });
 });

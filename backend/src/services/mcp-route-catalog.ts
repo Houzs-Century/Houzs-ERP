@@ -58,7 +58,7 @@ export type RouteRemoval = { page?: string; list?: string; key?: string; what?: 
 export type RouteTypedSecret = { key: string; label: string; rule: string };
 
 /** The reviewed checks in mcp-route-reviews.ts a route runs at propose and again at confirm (owner 2026-12-15). */
-export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list" | "sales-change" | "pos-settings" | "pos-event" | "lorry-back";
+export type RouteReviewKind = "amendment" | "user-invite" | "invite-resend" | "member-resend" | "user-role-status" | "user-brands" | "user-companies" | "role" | "role-page-access" | "in-list" | "sales-change" | "pos-settings" | "pos-event" | "lorry-back" | "notice-reminder";
 
 type Compiled = { route: CatalogRoute; re: RegExp; names: string[]; literal: number };
 
