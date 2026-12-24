@@ -182,7 +182,6 @@ export const LISTED_OUTCOMES = ["awaiting_approval", "approved", "rejected", "ca
 
 const isoOf = (v: unknown): string => (v instanceof Date ? v.toISOString() : v === null || v === undefined ? "" : String(v));
 
-/** Whether a change that ended without success may still have landed: a row says so, or the board's schedule route stopped with an error part way. */
 const mayHaveLanded = (payload: Obj, note: string, saved: readonly BulkRowResult[]): boolean =>
   payload.bulk === true ? saved.some(rowNotKnown) : /^HTTP 5\d\d$/.test(note) && s(payload.path).endsWith("/schedule");
 

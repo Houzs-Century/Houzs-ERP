@@ -69,7 +69,6 @@ export async function restoreSoleDoDate(c: CompanyScopeCtx, sb: Sb, following: r
   for (const d of following) if (d.amended_delivery_date) await setOwnDate(c, sb, d.id, d.amended_delivery_date);
 }
 
-/** Whether the order already holds this date; null when it cannot be read. */
 async function soHoldsDate(c: CompanyScopeCtx, sb: Sb, soDocNo: string, date: string | null): Promise<boolean | null> {
   const { data, error } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders').select('amended_delivery_date').eq('doc_no', soDocNo), c).maybeSingle();
   if (error || !data) return null;
