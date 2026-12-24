@@ -44,6 +44,7 @@ export type CatalogRoute = {
   removes?: RouteRemoval;
   typed?: RouteTypedSecret;
   cardNotes?: string[];
+  mustHave?: string[];
   rowsNeed?: Record<string, Record<string, "id" | "quantity">>;
   needsSlip?: "always" | "unless-converted";
 };

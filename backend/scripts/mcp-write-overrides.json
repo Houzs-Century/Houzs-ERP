@@ -9532,6 +9532,46 @@
    "cardNotes": [
     "Approving also POSTS the voucher to the accounts."
    ]
+  },
+  "POST /api/it-support/tickets": {
+   "tier": "normal",
+   "reason": "",
+   "body": [
+    "description",
+    "module",
+    "priority",
+    "title",
+    "type"
+   ],
+   "types": {
+    "description": "string",
+    "module": "string",
+    "priority": "string",
+    "title": "string",
+    "type": "string"
+   },
+   "mustHave": [
+    "title"
+   ],
+   "cardNotes": [
+    "This goes to IT under your name. Pictures and files are not included: add them on the IT Support page."
+   ]
+  },
+  "POST /api/it-support/tickets/:code/replies": {
+   "tier": "normal",
+   "reason": "",
+   "body": [
+    "body"
+   ],
+   "types": {
+    "body": "string"
+   },
+   "mustHave": [
+    "body"
+   ],
+   "cardNotes": [
+    "This is sent to IT as your reply. Pictures and files are not included: add them on the IT Support page."
+   ]
   }
  }
 }

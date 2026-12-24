@@ -447,6 +447,8 @@ export function bodyRefusal(route: CatalogRoute, body: unknown, allowRemovals = 
     const bad = rowsRefusal(list, need, obj(body)[list]);
     if (bad) return bad;
   }
+  const blank = (route.mustHave ?? []).filter((k) => !String(obj(body)[k] ?? "").trim());
+  if (blank.length) return `${blank.join(", ")} cannot be left empty.`;
   const left = (route.requireKeys ?? []).filter((k) => !(k in obj(body)));
   if (left.length) return `Through the AI this route needs every field, because a field left out is reset: missing ${left.join(", ")}. Read the current values first and send them all.`;
   return bankRefusal(route, body);

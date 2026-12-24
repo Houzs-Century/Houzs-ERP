@@ -134,8 +134,8 @@ app.post("/tickets", async (c) => {
   const input = await readForm(c);
   if (!input) return c.json({ error: "That could not be read. Please fill in the form and send it again." }, 400);
   if (!input.fields.title?.trim()) return c.json({ error: "Say in a few words what the problem is." }, 400);
-  if (input.fields.type && !TYPES.has(input.fields.type)) return c.json({ error: "Choose what kind of request this is." }, 400);
-  if (input.fields.priority && !PRIORITIES.has(input.fields.priority)) return c.json({ error: "Choose how urgent this is." }, 400);
+  if (input.fields.type && !TYPES.has(input.fields.type)) return c.json({ error: "Choose what kind of request this is: bug or development." }, 400);
+  if (input.fields.priority && !PRIORITIES.has(input.fields.priority)) return c.json({ error: "Choose how urgent this is: urgent, high, medium or low." }, 400);
   const badFiles = filesRefusal(input.files);
   if (badFiles) return c.json({ error: badFiles }, 400);
 

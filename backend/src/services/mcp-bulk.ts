@@ -78,6 +78,7 @@ function stepHungOnOrWhyNot(one: unknown, i: number, total: number): number | st
 }
 
 function recordKeys(p: Obj): string[] {
+  if (/\{step\d+\}/.test(str(p.path))) return [`path:${str(p.method)} ${str(p.path)}`];
   if (typeof p.recordKey === "string") return [`record:${str(p.path)}|${p.recordKey}`];
   return [`path:${str(p.path)}`, ...(str(p.beforePath) ? [`read:${str(p.beforePath)}`] : [])];
 }
