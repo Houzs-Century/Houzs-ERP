@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
+import { ownerTierGate } from "./lib/owner-tier-gate";
 import { requirePermission } from "../middleware/auth";
 import { audit } from "../services/audit";
 import {
@@ -25,6 +26,7 @@ import { bustMembersOf } from "../services/sessionCache";
  * are audited. The whitelists a profile names stay code. */
 
 const app = new Hono<{ Bindings: Env }>();
+app.use("*", ownerTierGate("position-policy"));
 
 app.on(["PUT", "DELETE"], "/:positionId", async (c, next) => {
   await next();

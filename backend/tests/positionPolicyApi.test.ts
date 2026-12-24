@@ -230,6 +230,10 @@ describe("position_policy — a Title's row decides the session", () => {
     expect(byRow.json.page_access["scm.warehouse.transfers"].level).toBe("none");
     expect(byRow.json.page_access["projects"].level).toBe("view");
 
+    // The write door is gone with the table.
+    const patch = await api("PATCH", `/api/positions/${target.positionId}/page-access`, reader.bearer, { entries: [] });
+    expect([404, 405]).toContain(patch.status);
+
     await env.DB.prepare(`UPDATE position_policy SET cohort = 'god', profile = NULL WHERE position_id = ?`)
       .bind(target.positionId)
       .run();
@@ -238,8 +242,5 @@ describe("position_policy — a Title's row decides the session", () => {
 
     const missing = await api("GET", `/api/positions/999999/page-access`, reader.bearer);
     expect(missing.status).toBe(404);
-    // The write door is gone with the table.
-    const patch = await api("PATCH", `/api/positions/${target.positionId}/page-access`, reader.bearer, { entries: [] });
-    expect([404, 405]).toContain(patch.status);
   });
 });

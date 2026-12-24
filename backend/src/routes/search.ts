@@ -104,7 +104,6 @@ type Rows = PromiseLike<{ data: unknown; error: unknown }>;
 type SalesType = "sales_order" | "delivery_order" | "sales_invoice" | "delivery_return" | "consignment_order";
 type OwnRows = (type: SalesType) => Promise<<Q>(q: Q) => Q>;
 
-/** The same own-and-downline rule each sales list applies to its rows. */
 function ownRowsOf(user: AuthUser, env: Env, sb: ReturnType<typeof getSupabaseService>): OwnRows {
   const me = { get: () => user };
   let mine: Promise<string[] | null> | undefined;
@@ -118,7 +117,6 @@ function ownRowsOf(user: AuthUser, env: Env, sb: ReturnType<typeof getSupabaseSe
   };
 }
 
-/** Members the caller may look up: the Team list's own rule. Null means none. */
 function memberSql(user: AuthUser | null): string | null {
   if (user === null) return null;
   if (hasPermission(user.permissions_set, "users.read")) return "";
@@ -330,8 +328,8 @@ async function appendScmHits(
 
   let soRefDocNos: string[] = [];
   let soRefPoIds: string[] = [];
-  const refSources: ScmType[] = ["purchase_order", "delivery_order", "sales_invoice"];
-  if (wildcard.startsWith("%") && refSources.some((t) => can.has(t))) {
+  const usesSoRef = can.has("purchase_order") || can.has("delivery_order") || can.has("sales_invoice");
+  if (wildcard.startsWith("%") && usesSoRef) {
     try {
       soRefDocNos = await soDocNosByRef(sb, c, raw);
       soRefPoIds = await poIdsForSoDocNos(sb, soRefDocNos);

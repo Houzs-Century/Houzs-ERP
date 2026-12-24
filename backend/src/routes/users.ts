@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { MCP_SESSION_ORIGIN } from "../services/audit-session";
 import type { Env } from "../types";
+import { ownerTierGate } from "./lib/owner-tier-gate";
 import { createSession, generateToken, hashPassword, isoIn } from "../services/auth";
 import { bustUserSessions } from "../services/sessionCache";
 import { bustBannerForUser } from "../services/configCache";
@@ -65,6 +66,7 @@ import {
 } from "../lib/mail-provision";
 
 const app = new Hono<{ Bindings: Env }>();
+app.use("*", ownerTierGate("users"));
 
 function salesDirectorScope(
   c: Context<{ Bindings: Env }>,
@@ -342,6 +344,8 @@ app.get("/:id/companies", requirePermission("users.read"), async (c) => {
  * SET a user's company grants (replace-set semantics). Validates the requested
  * ids against the canonical companies master (silent-drop unknowns), then
  * DELETE-then-INSERT `user_companies` in one batch. Returns the persisted set.
+ * Only the companies the caller holds are replaced: a grant for another company
+ * is neither given nor taken away.
  *
  * NO-OP-SAFE: if `user_companies` / `companies` is absent (pre-0f) the query
  * throws and we swallow it, returning [] — the feature simply isn't active yet.
@@ -363,8 +367,8 @@ export async function setUserCompanies(
   );
   try {
     let valid = requested;
+    const mine = allowedCompanyIds(c);
     if (requested.length > 0) {
-      const mine = allowedCompanyIds(c);
       if (mine === undefined) {
         const r = await c.env.DB.prepare(`SELECT id FROM companies`).all<{
           id: number | string;
@@ -379,8 +383,8 @@ export async function setUserCompanies(
 
     await c.env.DB.batch([
       c.env.DB
-        .prepare(`DELETE FROM user_companies WHERE user_id = ?`)
-        .bind(userId),
+        .prepare(`DELETE FROM user_companies WHERE user_id = ?${mine === undefined ? "" : ` AND company_id IN (${mine.length > 0 ? mine.map(() => "?").join(",") : "NULL"})`}`)
+        .bind(userId, ...(mine ?? [])),
       ...valid.map((cid) =>
         c.env.DB
           .prepare(
@@ -389,7 +393,10 @@ export async function setUserCompanies(
           .bind(userId, cid),
       ),
     ]);
-    return valid;
+    const now = await c.env.DB.prepare(`SELECT company_id FROM user_companies WHERE user_id = ? ORDER BY company_id`)
+      .bind(userId)
+      .all<{ company_id: number | string }>();
+    return now.results.map((r) => Number(r.company_id));
   } catch {
     return [];
   }

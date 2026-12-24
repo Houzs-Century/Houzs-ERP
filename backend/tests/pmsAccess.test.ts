@@ -157,11 +157,11 @@ describe("pmsAccess — project-detail section gating", () => {
     const unmigrated = { ...user({ position_name: "Sales Executive" }), position_id: null } as AuthUser;
     expect(isFinanceViewer(director)).toBe(true);
     expect(isFinanceViewer(salesPic)).toBe(false);
-    // Director never hidden; sales hidden; un-migrated (no position) keeps legacy access.
+    // Director never hidden; sales hidden; a member with no position is hidden too.
     expect(financeHiddenForUser(director)).toBe(false);
     expect(financeHiddenForUser(salesPic)).toBe(true);
-    expect(financeHiddenForUser(unmigrated)).toBe(false);
-    expect(financeHiddenForUser(null)).toBe(false);
+    expect(financeHiddenForUser(unmigrated)).toBe(true);
+    expect(financeHiddenForUser(null)).toBe(true);
   });
 
   test("Finance Manager is also a director (sees money)", () => {

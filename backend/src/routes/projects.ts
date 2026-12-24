@@ -2171,8 +2171,8 @@ app.get("/:id", requirePageAccess("projects.list"), async (c) => {
     scoped: false,
     pms,
   };
-  const stripFinance = user.position_id != null && !pms.canFinancial;
-  const stripPayment = user.position_id != null && !pms.canPayment;
+  const stripFinance = !pms.canFinancial;
+  const stripPayment = !pms.canPayment;
   let payload: any = detail;
   if (stripFinance) {
     payload = {

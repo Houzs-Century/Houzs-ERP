@@ -589,8 +589,7 @@ export function canLogSalesEntry(salesPageLevel: AccessLevel): boolean {
  * `financeHiddenForUser` is `position_id != null && !isFinanceViewer(user)`, and
  * `/auth/me` ships `isFinanceViewer` verbatim as `project_finance_viewer` — so
  * the second term is read off the server's own answer rather than re-derived
- * from position names here. The un-positioned arm is mirrored too: the backend
- * lets a user with NO position through, so this does as well. A client that
+ * from position names here. A client that
  * hides what the server would accept is still a wrong answer — that half is the
  * one that left a finance user with no button for a number they are authorised
  * to set.
@@ -607,6 +606,5 @@ export function canWriteProjectFinance(
 ): boolean {
   if (!user) return false;
   if (!can("projects.write")) return false;
-  if (user.position_id == null) return true;
   return user.project_finance_viewer === true;
 }

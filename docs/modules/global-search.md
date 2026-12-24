@@ -12,8 +12,8 @@ One endpoint, sixteen sources, two palettes (desktop Cmd+K, mobile). The rule th
 ## Permissions
 
 - Company isolation IS the per-source scoping predicate — the DB client is service-role (RLS bypassed), so a predicate must never fail open. An empty (`""`) predicate is used ONLY when the company context is unresolved; a resolved-but-restricted caller gets a match-nothing predicate instead.
-- The original ten sources have no extra permission gate beyond the global `/api/*` auth middleware — a hit carries metadata only (no record contents, no money), and following one lands on a module that enforces its own permissions.
-- The six sources added 2026-11-10 — `supplier` (scm.suppliers), `customer` (scm.acc_debtors, Finance's Other Debtors master: Houzs has no other customer master), `credit_note`, `receipt` (acc_receipts + acc_debtor_receipts), `delivery_return`, `payment_voucher` — are queried ONLY for a caller who could open them: `scmAreaReadable(user, area)` (`scm/middleware/area-guard.ts`) asks the same question as `requireScmAccess` + `scmAreaGuard(area)` on a GET (`AREA_OF` in `routes/search.ts` maps each type to its router's area: suppliers -> `scm.procurement.suppliers`, delivery returns -> `scm.sales.returns`, the rest -> `scm.finance.accounting`). `tests/scmAreaReadable.test.ts` drives the real doors and the predicate side by side, so they cannot drift. A source skipped for permission is never reported as degraded. No user on the context (a headless caller) gets none of the six.
+- Every source is asked only for a caller whose own list opens: projects need `projects.list`, service cases the case list's gate and row rule, members `users.read` (a Sales Director: own department), and each SCM source its router's read door (`DOOR_OF` in `routes/search.ts`, checked by `scmDoorReadable`). Sales orders, delivery orders, invoices, delivery returns and consignment orders keep the own-and-downline row rule of their lists. A new source adds its door to `DOOR_OF`.
+- `supplier`, `customer` (scm.acc_debtors, Finance's Other Debtors master: Houzs has no other customer master), `credit_note`, `receipt` (acc_receipts + acc_debtor_receipts), `delivery_return` and `payment_voucher` follow the same rule. `tests/scmAreaReadable.test.ts` and `tests/globalSearchOwnDoors.test.ts` drive the real doors and the predicate side by side, so they cannot drift. A source skipped for permission is never reported as degraded. No user on the context (a headless caller) gets nothing.
 
 ## Rules that must not break
 
@@ -34,7 +34,7 @@ One endpoint, sixteen sources, two palettes (desktop Cmd+K, mobile). The rule th
 
 ## Where the code is
 
-- `backend/src/routes/search.ts` — the endpoint, public-schema vs SCM-schema handling; `appendNewerScmHits` holds the six permission-aware sources.
+- `backend/src/routes/search.ts` — the endpoint, public-schema vs SCM-schema handling; `DOOR_OF` names each SCM source's read door.
 - `backend/src/scm/lib/postgrest-search.ts` — `escapeForOr`, `searchPattern`.
 - `frontend/src/lib/globalSearch.ts` — `useGlobalSearchResults`, the three-state copy, debounce/min-length constants.
 - `frontend/src/components/GlobalSearch.tsx` — desktop Cmd+K overlay.
