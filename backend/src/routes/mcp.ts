@@ -756,7 +756,6 @@ const PROPOSES = /^(propose_|approve$|reject$)/;
 const companyArg = (args: Record<string, unknown>): string | null =>
   typeof args.company === "string" && /^[A-Za-z0-9]{1,12}$/.test(args.company) ? args.company : null;
 
-/** Every company a call names: its own, and one named inside a step or row. */
 function namedCompanies(args: Record<string, unknown>): string[] {
   const inside = [args.steps, args.changes].flatMap((v) => (Array.isArray(v) ? v : []));
   const codes = [args, ...inside].flatMap((v: unknown) => {
