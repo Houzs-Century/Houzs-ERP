@@ -96,7 +96,7 @@ describe('RouteSuggestModal', () => {
   test('says whether the km are road km or an estimate', () => {
     const { rerender } = render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Estimate')).toBeTruthy();
-    expect(screen.getByText(/No road distance right now, so km is an estimate/)).toBeTruthy();
+    expect(screen.getByText(/No road distance for this run, so km is an estimate/)).toBeTruthy();
     rerender(<RouteSuggestModal run={run} suggestion={{ ...suggestion, byRoad: true }} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Road distance')).toBeTruthy();
     expect(screen.getByText(/Road km from Google Maps/)).toBeTruthy();

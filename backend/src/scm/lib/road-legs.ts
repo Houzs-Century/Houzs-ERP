@@ -7,7 +7,7 @@ type Point = { lat: number; lng: number };
 /** Kept legs by pair key: metres, null = no road between them, undefined = not kept. */
 export type LegStore = { get: (key: string) => Promise<number | null | undefined>; put: (key: string, metres: number | null) => Promise<void> };
 
-export type RoadLegs = { ok: true; metres: number[][] } | { ok: false; reason: string };
+type RoadLegs = { ok: true; metres: number[][] } | { ok: false; reason: string };
 
 type Element = { originIndex?: number; destinationIndex?: number; condition?: string; distanceMeters?: number };
 

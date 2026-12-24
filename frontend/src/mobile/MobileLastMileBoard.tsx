@@ -51,7 +51,7 @@ function LorryRow({ run, color, gpsLeftAt, shorter, open, onToggle, onOpenDoc, o
         <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-synced/40 bg-synced-bg/60 px-2.5 py-1.5 text-[12px]">
           <span className="flex min-w-0 items-center gap-1.5 text-primary-ink font-semibold">
             <Route size={13} strokeWidth={2} className="shrink-0" />
-            <span className="truncate">Shorter route: {savingText(shorter)}</span>
+            <span>Shorter route: {savingText(shorter)}</span>
           </span>
           <button
             type="button"

@@ -67,7 +67,8 @@ function mayMove(stops: readonly PlanStop[]): boolean[] {
 
 /** Two stops of the run could change places: without this no distance can give a suggestion. PURE. */
 export function canReorder(stops: readonly PlanStop[]): boolean {
-  const slots = stops.filter((_, i) => mayMove(stops)[i]).map((s) => slotOf(s.timeRange));
+  const can = mayMove(stops);
+  const slots = stops.filter((_, i) => can[i]).map((s) => slotOf(s.timeRange));
   return new Set(slots).size < slots.length;
 }
 

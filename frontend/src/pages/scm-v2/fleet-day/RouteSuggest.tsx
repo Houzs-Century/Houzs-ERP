@@ -8,7 +8,7 @@ import { DEFAULT_DEPART_MIN, FUEL, canReorder, drivenRun, fuelOf, straightLineKm
 import { useApproveStopOrder, useRecordRouteDecision, type RouteEstimate } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { formatCurrency } from '../../../lib/utils';
-import { MAX_LEG_POINTS, fmtKm, legPlaces, useRoadLegs } from '../../../vendor/scm/lib/lorry-routes-queries';
+import { fmtKm, legPlaces, useRoadLegs } from '../../../vendor/scm/lib/lorry-routes-queries';
 import { useEscapeLayer } from '../../../lib/escapeStack';
 import { useTabTrap } from '../../../lib/tabTrap';
 import { fmtMinutes, platekey, type LorryRun } from './board-data';
@@ -18,7 +18,7 @@ import { fmtMinutes, platekey, type LorryRun } from './board-data';
 export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null; byRoad: boolean };
 
 /** A run that could get a shorter order. */
-export type ReorderableRun = { plateKey: string; home: MapLatLng; stops: Array<PlanStop & { at: string | null }>; departMin: number };
+type ReorderableRun = { plateKey: string; home: MapLatLng; stops: Array<PlanStop & { at: string | null }>; departMin: number };
 
 /** The day's runs that could get a shorter order: on a trip, every stop placed on the map (its times would leave a
  *  missing one out), and two stops that may change places. A stop moves only when it is an open SO stop on this trip
@@ -63,12 +63,8 @@ export function useRouteSuggestions(
 ): Map<string, PlateSuggestion> {
   const candidates = useMemo(() => reorderableRuns(runs, pointByRef, homeOf), [runs, pointByRef, homeOf]);
   const sets = useMemo(() => candidates.map((r) => ({ key: r.plateKey, places: legPlaces([r.home, ...r.stops]) })), [candidates]);
-  const askable = useMemo(() => sets.filter((s) => s.places.length <= MAX_LEG_POINTS), [sets]);
-  const legs = useRoadLegs(askable);
-  return useMemo(() => {
-    const tooLong = sets.filter((s) => s.places.length > MAX_LEG_POINTS).map((s) => [s.key, null] as const);
-    return suggestionsByPlate(candidates, new Map([...legs, ...tooLong]));
-  }, [candidates, sets, legs]);
+  const legs = useRoadLegs(sets);
+  return useMemo(() => suggestionsByPlate(candidates, legs), [candidates, legs]);
 }
 
 /** "4.2 km less", marked when it is only the straight-line estimate. PURE. */
@@ -323,7 +319,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
 
           <details className="text-[11.5px] text-ink-secondary">
             <summary className="cursor-pointer py-3 font-medium sm:py-1 hover:text-ink">How this is worked out</summary>
-            <p className="mt-1 pl-4">{suggestion.byRoad ? 'Road km from Google Maps' : 'No road distance right now, so km is an estimate: straight line x 1.3'}, at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at {formatCurrency(FUEL.rmPerLitre)}/L. Driven: the real order and arrival times; km is worked out the same way over that order.</p>
+            <p className="mt-1 pl-4">{suggestion.byRoad ? 'Road km from Google Maps' : 'No road distance for this run, so km is an estimate: straight line x 1.3'}, at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at {formatCurrency(FUEL.rmPerLitre)}/L. Driven: the real order and arrival times; km is worked out the same way over that order.</p>
           </details>
         </div>
 

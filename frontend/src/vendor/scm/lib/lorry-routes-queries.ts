@@ -145,27 +145,28 @@ export function useRoadPaths(paths: ReadonlyArray<{ key: string; points: Readonl
 
 const placeOf = (p: MapLatLng) => `${p.lat},${p.lng}`;
 
-/** The most points the server prices in one ask. */
-export const MAX_LEG_POINTS = 10;
+const MAX_LEG_POINTS = 10;
 
 /** The different places among the points, in one fixed order, so the same stops in a new run order are the same ask. PURE. */
 export const legPlaces = (points: readonly MapLatLng[]): MapLatLng[] =>
   [...new Map(points.map((p) => [placeOf(p), { lat: p.lat, lng: p.lng }] as const))].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, p]) => p);
 
-/** Km between the places from the server's metres table. PURE. */
-export function legKmFrom(places: readonly MapLatLng[], metres: ReadonlyArray<readonly number[]>): LegKm {
+function legKmFrom(places: readonly MapLatLng[], metres: ReadonlyArray<readonly number[]>): LegKm {
   const at = new Map(places.map((p, i) => [placeOf(p), i] as const));
   return (a, b) => metres[at.get(placeOf(a))!]![at.get(placeOf(b))!]! / 1000;
 }
 
-/** Road km between the places of each set, by its key: null = no road figure (free Google limit reached, or an error);
+/** Road km between the places of each set, by its key: null = no road figure (too many places, free Google limit
+ *  reached, or an error);
  *  no entry = still asking. The server keeps every pair, so stops it has seen cost nothing. */
 export function useRoadLegs(sets: ReadonlyArray<{ key: string; places: readonly MapLatLng[] }>): ReadonlyMap<string, LegKm | null> {
   const results = useQueries({
     queries: sets.map((s) => ({
       queryKey: ['lorry-route', 'legs', s.places.map(placeOf).join('|')],
-      queryFn: () => authedFetch<{ metres: number[][] | null }>('/lorry-routes/legs', { method: 'POST', body: JSON.stringify({ points: s.places }) }).then((x) => x.metres),
-      staleTime: Infinity,
+      queryFn: () => (s.places.length > MAX_LEG_POINTS
+        ? Promise.resolve(null)
+        : authedFetch<{ metres: number[][] | null }>('/lorry-routes/legs', { method: 'POST', body: JSON.stringify({ points: s.places }) }).then((x) => x.metres)),
+      staleTime: (q: { state: { data?: number[][] | null } }) => (q.state.data ? Infinity : 5 * 60_000),
       gcTime: 60 * 60_000,
       retry: 1,
     })),
