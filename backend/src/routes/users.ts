@@ -6,7 +6,7 @@ import { bustUserSessions } from "../services/sessionCache";
 import { bustBannerForUser } from "../services/configCache";
 import { storedTokenKey } from "../services/storedToken";
 import { revokeUserTokens } from "../services/mcp-store";
-import { newInviteToken } from "./userInviteLinks";
+import { activeCompanyEmailIdentity, newInviteToken } from "./userInviteLinks";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import {
   requirePermission,
@@ -23,21 +23,11 @@ import {
   publicUrl,
   inviteEmailHtml,
   resetEmailHtml,
-  erpProductName,
 } from "../services/email";
 import { syncSalesRepFromUser } from "../services/salesTeam";
 import { isPosPin, isPosPinPosition, setPosPinForUser } from "../services/posPin";
 import { audit } from "../services/audit";
-import { getBrandingForCompany, resolveCompanyCode } from "../services/branding";
 
-async function activeCompanyEmailIdentity(
-  env: Env,
-  companyCodeVar: string | undefined,
-): Promise<{ companyCode: string; productName: string }> {
-  const companyCode = await resolveCompanyCode(env, companyCodeVar);
-  const branding = await getBrandingForCompany(env, companyCode);
-  return { companyCode, productName: erpProductName(branding) };
-}
 import { getDb } from "../db/client";
 import { allowedCompanyIds } from "../scm/lib/companyScope";  import { targetWithinActorCompanies } from "./lib/actor-company-gate";
 import {

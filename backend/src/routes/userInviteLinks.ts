@@ -6,9 +6,19 @@ import { invitations } from "../db/schema";
 import { requirePermission } from "../middleware/auth";
 import { generateToken } from "../services/auth";
 import { audit } from "../services/audit";
-import { publicUrl } from "../services/email";
-import { activeCompanyEmailIdentity } from "../services/branding";
+import { erpProductName, publicUrl } from "../services/email";
+import { getBrandingForCompany, resolveCompanyCode } from "../services/branding";
 import { storedTokenKey } from "../services/storedToken";
+
+/** The company an invitation email speaks for. */
+export async function activeCompanyEmailIdentity(
+  env: Env,
+  companyCodeVar: string | undefined,
+): Promise<{ companyCode: string; productName: string }> {
+  const companyCode = await resolveCompanyCode(env, companyCodeVar);
+  const branding = await getBrandingForCompany(env, companyCode);
+  return { companyCode, productName: erpProductName(branding) };
+}
 
 /** Give an invitation a new link. Only its hash is stored, so the earlier link stops working. */
 export async function newInviteToken(db: ReturnType<typeof getDb>, invitationId: number): Promise<string> {
