@@ -12,6 +12,7 @@ import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { cancelReversalRetryDue, patchDeliveryOrderStatusHandler } from '../src/scm/routes/delivery-orders-mfg';
 import { patchConsignmentNoteStatusHandler } from '../src/scm/routes/consignment-notes';
+import { resetWritebackFlagCache, WRITEBACK_KEY } from '../src/scm/lib/autocount-writeback-flag';
 import { todayMyt } from '../src/scm/lib/my-time';
 
 const CO = 1;
@@ -117,6 +118,17 @@ describe('DO Delivered fills the planning board Delivered date (sister-ERP gap r
     const { app, tables } = harness('delivery_orders', { ...doRow('DISPATCHED'), customer_delivered_date: null }, false);
     expect((await patch(app, '/delivery-orders/do-1/status', 'IN_TRANSIT')).status).toBe(200);
     expect(tables.delivery_orders![0]!.customer_delivered_date).toBeNull();
+  });
+});
+
+describe('DO cancel and AutoCount', () => {
+  test.each([['LORRY', ['cancel']], ['POSTAGE', []]])('a cancelled %s draft queues %j', async (delivery_type, ops) => {
+    const { app, tables } = harness('delivery_orders', { ...doRow('DRAFT'), delivery_type }, false);
+    tables.app_config = [{ key: WRITEBACK_KEY, value: 'all' }];
+    resetWritebackFlagCache();
+    expect((await patch(app, '/delivery-orders/do-1/status', 'CANCELLED')).status).toBe(200);
+    expect(tables.delivery_orders![0]!.status).toBe('CANCELLED');
+    expect((tables.autocount_outbox ?? []).map((r) => r.op)).toEqual(ops);
   });
 });
 

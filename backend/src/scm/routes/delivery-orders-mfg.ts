@@ -3500,7 +3500,7 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
     scopeCompanyId = co.companyId;
   }
   const { data: cur } = await scopeToCompanyId(
-    sb.from('delivery_orders').select('status, so_doc_no, updated_at, customer_delivered_date, pod_r2_key, pod_photo_keys').eq('id', id), scopeCompanyId,
+    sb.from('delivery_orders').select('status, delivery_type, so_doc_no, updated_at, customer_delivered_date, pod_r2_key, pod_photo_keys').eq('id', id), scopeCompanyId,
   ).maybeSingle();
   if (!cur) return c.json(NOT_THIS_COMPANY, 404);
   const prevStatus = (cur as { status: string }).status;
@@ -3734,15 +3734,17 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
       const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
       await recomputeAllocationAfterSave(sb, 'post-do-cancel');
     } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-allocation] post-do-cancel failed:', e); }
-    const { data: doRow } = await sb.from('delivery_orders').select('do_number').eq('id', id).maybeSingle();
-    await enqueueCancel(sb, {
-      companyId: scopeCompanyId,
-      docType: 'DO',
-      docNo: (doRow as { do_number?: string } | null)?.do_number ?? id,
-      docId: id,
-      self: { table: 'delivery_orders', keyCol: 'id', key: id },
-      createdBy: c.get('houzsUser')?.id ?? null,
-    });
+    if ((cur as { delivery_type?: string | null }).delivery_type !== 'POSTAGE') {
+      const { data: doRow } = await sb.from('delivery_orders').select('do_number').eq('id', id).maybeSingle();
+      await enqueueCancel(sb, {
+        companyId: scopeCompanyId,
+        docType: 'DO',
+        docNo: (doRow as { do_number?: string } | null)?.do_number ?? id,
+        docId: id,
+        self: { table: 'delivery_orders', keyCol: 'id', key: id },
+        createdBy: c.get('houzsUser')?.id ?? null,
+      });
+    }
   }
 
   if (startsRun) {

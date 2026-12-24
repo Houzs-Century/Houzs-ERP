@@ -97,7 +97,7 @@ POD, money, AutoCount
 - Earlier delivery attempts (the POD an Undo delivered took off) are read by `GET /:id/pod-attempts` (newest first, `photo_count` instead of keys) and `GET /:id/pod-attempts/:attemptId/photo/:n`, both on the DO area guard, the active company and the order id. Shown collapsed under the current POD on the desktop DO page and the phone's DO detail (`DoEarlierPodAttempts.tsx`, photos PDF via `PodPhotoAlbum`).
 - The DO shows its sales order's payments read-only (`useSalesOrderPayments`; `error` is a required prop). There is no separate DO payment ledger — money is taken on the SO (the removed `delivery_order_payments` endpoints served a table production never had, #3835).
 - The DO reaches AutoCount by transfer: the create returns `acNotSent` and the New screen calls `notifyAcNotSent`; it never blocks.
-- The status handler's only AutoCount call is `enqueueCancel` on CANCELLED, after the downstream check; a sign-off never reaches AutoCount (its DO has no such field).
+- The status handler's only AutoCount call is `enqueueCancel` on CANCELLED, after the downstream check, and never for a POSTAGE DO (AutoCount has none, so the row would wait forever and block the queue); a sign-off never reaches AutoCount (its DO has no such field).
 - A line added to a DO that AutoCount already holds is declared through `newLineIds`.
 - Any `ALTER TABLE` on `scm.delivery_orders` or `scm.delivery_order_items` must bound its lock wait (short `lock_timeout` with retries).
 
