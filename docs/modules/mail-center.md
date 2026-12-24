@@ -45,6 +45,7 @@ Reply-all precedence: an explicit `to` from the caller always wins; otherwise To
 
 ## Rules that must not break
 
+- A failed outbox mail can be queued again unchanged (`mail-resend.ts`: mail admin, or whoever can send from its From mailbox). Refused when its attachments were never stored (`[not retried: ...]` with none) or the same mail was sent or queued since.
 - `recipientList()` is the one normaliser for To/Cc/Bcc — it de-duplicates case-insensitively; the same address in To and Cc would otherwise be delivered twice, and a reply-all that includes our own mailbox would loop mail back into its own thread.
 - `to_addresses`/`cc_addresses` are JSON arrays — always read them with `parseJsonArray`; an outbound row written with only one address makes every other recipient invisible in the thread and drops them from the next reply-all.
 - `email_outbox`'s schema exists in two migration trees (`migrations-pg/` for production, `migrations/` for D1 tests) — a column added to only one fails the test suite without a clear schema-related error; add it to both.
