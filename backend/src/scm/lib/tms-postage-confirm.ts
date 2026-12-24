@@ -28,7 +28,6 @@ export type ConfirmPostageDeps = { sb: Sb; runTx: StockTx; companyId: number; ac
 export type ConfirmedDo = { doId: string; confirmed: boolean; refusal: PostageRefusal | null };
 
 type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; delivery_type: string; warehouse_id: string | null; courier_tracking_no: string | null };
-/** `loaded`: Confirmed and no further, so the after-ship work is (still) due; doing it again changes nothing. */
 type Verdict = { doId: string; doNumber: string; soNumbers: readonly string[]; loaded: boolean; outcome: 'confirmed' | 'ship' | PostageRefusal };
 
 /** The body of contract endpoint 9: 1 to 100 distinct DO ids, or the reason it is refused. */

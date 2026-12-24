@@ -102,7 +102,6 @@ async function cancelledSos(sb: Sb, companyId: number, soNumbers: readonly strin
 
 type LegsOf = (d: CheckedDo, goods: readonly CheckedLine[], soLines: ReadonlyMap<string, SoLine>) => Map<string, DoLineLeg[]>;
 
-/** Where each line's units leave from, by the ship's own rule (`resolveDoLineStock`): lent units from ON LOAN, the rest from the SO line's warehouse, else the DO's. */
 async function shipLegs(sb: Sb, goods: readonly CheckedLine[]): Promise<{ legsOf: LegsOf; loanWarehouses: string[] }> {
   const loan = await loadLoanExits(sb, goods.flatMap((l) => l.so_item_id ?? []), DO_SHIPPED_STATES);
   if (!loan.ok) throw new Error(loan.reason);
