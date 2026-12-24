@@ -9,7 +9,7 @@ import {
   type LeaveSettings,
 } from "./hr-leave";
 
-export const HRIS_LEAVE_TYPES_URL = "https://api.hris.houzscentury.com/integrations/erp/leave-types";
+export const HRIS_LEAVE_TYPES_URL = "https://api.hrms.houzscentury.com/integrations/erp/leave-types";
 export const HRIS_SETTINGS_MIN_KEY_LENGTH = 32;
 export const SETTINGS_FRESH_MS = 5 * 60_000;
 export const SETTINGS_RETRY_MS = 60_000;
