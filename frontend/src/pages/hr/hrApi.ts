@@ -130,6 +130,24 @@ export type PunchSitesResponse = { sites: PunchSiteOut[]; settings: PunchSetting
 export const useAttendance = (date: string): QueryState<AttendanceResponse> =>
   useQuery(`${HR}/attendance`, () => api.get<AttendanceResponse>(`${HR}/attendance?date=${encodeURIComponent(date)}`), [date]);
 
+export type AttendanceTransaction = {
+  employeeId: number;
+  empNo: string;
+  name: string;
+  department: string | null;
+  workDate: string;
+  shiftStart: string;
+  shiftEnd: string;
+  restDay: boolean;
+  holiday: string | null;
+  earlyOutMin: number;
+  day: AttendanceDay | null;
+};
+export type AttendanceTransactionsResponse = { from: string; to: string; rows: AttendanceTransaction[]; canManage: boolean };
+
+export const useAttendanceTransactions = (from: string, to: string): QueryState<AttendanceTransactionsResponse> =>
+  useQuery(`${HR}/attendance/transactions`, () => api.get<AttendanceTransactionsResponse>(`${HR}/attendance/transactions?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`), [from, to]);
+
 export const usePunchSites = (): QueryState<PunchSitesResponse> =>
   useQuery(`${HR}/punch-sites`, () => api.get<PunchSitesResponse>(`${HR}/punch-sites`));
 

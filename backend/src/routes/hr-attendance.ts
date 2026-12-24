@@ -4,6 +4,7 @@
 // hr.employees.read / .manage gate in index.ts; writes check manage here.
 //
 //   GET    /attendance?date=YYYY-MM-DD   every active employee with that day
+//   GET    /attendance/transactions?from&to  one line per employee per date
 //   PUT    /attendance                   HR sets or corrects a day (times, status, note)
 //   DELETE /attendance/:id               remove a day
 //   GET    /attendance/:id/photo?which=  a punch selfie
@@ -15,17 +16,18 @@
 // ----------------------------------------------------------------------------
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
-import { departments, hr_attendance, hr_attendance_settings, hr_employees, hr_punch_sites, hr_working_hours } from "../db/schema";
+import { departments, hr_attendance, hr_attendance_settings, hr_employees, hr_public_holidays, hr_punch_sites, hr_working_hours } from "../db/schema";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
-import { ATTENDANCE_STATUSES, instantOnWorkDate, type AttendanceStatus } from "../scm/shared/hr-attendance";
+import { ATTENDANCE_STATUSES, instantOnWorkDate, minutesFromWorkDate, type AttendanceStatus } from "../scm/shared/hr-attendance";
 import { employedOn } from "../scm/shared/hr-employee";
 import { punchPhotoKey, asDate, attendanceView, correctionTimes, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
+import { MAX_TRANSACTION_DAYS, buildTransactions, datesBetween } from "./lib/hr-attendance-transactions";
 import { MAX_PUNCH_PAIRS, keepUnchangedMarks, type PunchMark, type Segment } from "./lib/hr-attendance-segments";
 import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-attendance-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
@@ -111,6 +113,69 @@ hrAttendance.get("/attendance", async (c) => {
     shift: { startMin: rules.startMin, endMin: rules.endMin, lateGraceMin: rules.lateGraceMin },
     rows: list,
     sitesConfigured: sites.active.length,
+    canManage: canManage(c),
+  });
+});
+
+hrAttendance.get("/attendance/transactions", async (c) => {
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const today = todayMyt();
+  const from = c.req.query("from") ?? `${today.slice(0, 7)}-01`;
+  const asked = c.req.query("to") ?? today;
+  const to = asked > today ? today : asked;
+  if (!YMD.test(from) || !YMD.test(asked) || from > to) return c.json({ error: "bad_range", message: "Pick a date range (from on or before to, up to today)." }, 400);
+  const dates = datesBetween(from, to);
+  if (dates.length === 0 || dates.length > MAX_TRANSACTION_DAYS) return c.json({ error: "bad_range", message: `At most ${MAX_TRANSACTION_DAYS} days at a time.` }, 400);
+  const db = getDb(c.env);
+  const now = new Date();
+  const scope = scopedEmployeeIds(c.get("user").id);
+  const scopeIds = scope ? [...scope] : null;
+  const [rows, employees, holidays, sites, shift, onTrip] = await Promise.all([
+    db
+      .select()
+      .from(hr_attendance)
+      .where(and(eq(hr_attendance.company_id, co.companyId), gte(hr_attendance.work_date, from), lte(hr_attendance.work_date, to), scopeIds ? inArray(hr_attendance.employee_id, scopeIds) : undefined)),
+    db
+      .select({
+        id: hr_employees.id,
+        empNo: hr_employees.emp_no,
+        name: hr_employees.name,
+        status: hr_employees.status,
+        joinDate: hr_employees.join_date,
+        resignedOn: hr_employees.resigned_on,
+        department: departments.name,
+      })
+      .from(hr_employees)
+      .leftJoin(departments, eq(departments.id, hr_employees.department_id))
+      .where(and(eq(hr_employees.company_id, co.companyId), scopeIds ? inArray(hr_employees.id, scopeIds) : undefined))
+      .orderBy(asc(hr_employees.emp_no)),
+    db
+      .select({ date: hr_public_holidays.holiday_date, name: hr_public_holidays.name })
+      .from(hr_public_holidays)
+      .where(and(eq(hr_public_holidays.company_id, co.companyId), gte(hr_public_holidays.holiday_date, from), lte(hr_public_holidays.holiday_date, to))),
+    loadSites(db, co.companyId),
+    shiftRulesResolver(db, co.companyId, from, to),
+    tripCrewOnOpenDays(db, co.companyId, now),
+  ]);
+  const byKey = new Map(rows.map((r) => [`${r.employee_id}:${r.work_date}`, r]));
+  return c.json({
+    from,
+    to,
+    rows: buildTransactions({
+      employees,
+      dates,
+      rulesFor: shift.rulesFor,
+      holidays: new Map(holidays.map((h) => [h.date, h.name ?? "Public holiday"])),
+      dayOf: (employeeId, workDate) => {
+        const r = byKey.get(`${employeeId}:${workDate}`);
+        if (!r) return null;
+        return {
+          view: attendanceView(r as AttendanceRow, shift.rulesFor(workDate, employeeId), sites.names, now, onTrip(workDate, employeeId)),
+          outMin: r.clock_out_at ? minutesFromWorkDate(workDate, asDate(r.clock_out_at)) : null,
+        };
+      },
+    }),
     canManage: canManage(c),
   });
 });

@@ -3,7 +3,7 @@
 // with the line's specials, found no lot of that exact variant, and consumed
 // nothing, so the GRN-2610-127 lot still reads 1 on hand and MRP offered it for
 // a transfer. For every non-cancelled, non-drop-ship DO OUT with units no lot
-// consumption covers, this prints the DO line's shipped_from PO(s) and whether
+// consumption covers (units the DO gave back do not count), this prints the DO line's shipped_from PO(s) and whether
 // an open lot of that PO, same item, same warehouse, is still on hand
 // (PHANTOM = the unit left but its lot did not move).
 //
@@ -19,6 +19,8 @@
 import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
 
 function resolveUrl() {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -38,7 +40,7 @@ const CO = process.env.COMPANY_ID ? Number(process.env.COMPANY_ID) : null;
 const ALARM = process.env.ALARM === "1";
 const RECENT_DAYS = Number(process.env.RECENT_DAYS || 2);
 const recentSince = Date.now() - RECENT_DAYS * 86400000;
-const pg = postgres(url, { ssl: "require", prepare: false, max: 1 });
+const pg = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
 
 try {
   const outs = await pg`
@@ -47,15 +49,16 @@ try {
         FROM scm.inventory_lot_consumptions GROUP BY movement_id
     )
     SELECT m.id, m.company_id, m.warehouse_id, w.code AS wh, m.item_code, m.variant_key,
-           m.qty::int AS qty, COALESCE(c.consumed, 0) AS consumed, m.created_at,
+           m.qty::int AS qty, COALESCE(c.consumed, 0) AS consumed, COALESCE(r.returned_qty, 0) AS returned, m.created_at,
            d.id AS do_id, m.source_doc_no AS do_no, d.status::text AS status
       FROM scm.inventory_movements m
       JOIN scm.delivery_orders d ON d.id::text = m.source_doc_id::text
       LEFT JOIN c ON c.movement_id = m.id
+      LEFT JOIN (${pg.unsafe(doOutReturnedSql())}) r ON r.movement_id = m.id
       LEFT JOIN scm.warehouses w ON w.id = m.warehouse_id
      WHERE m.source_doc_type = 'DO' AND m.movement_type = 'OUT'
        AND d.status <> 'CANCELLED' AND COALESCE(d.is_dropship, false) = false
-       AND m.qty > COALESCE(c.consumed, 0)
+       AND m.qty > COALESCE(c.consumed, 0) + COALESCE(r.returned_qty, 0)
        AND (${CO}::int IS NULL OR m.company_id = ${CO}::int)
      ORDER BY m.created_at, m.id`;
 
@@ -86,7 +89,7 @@ try {
   const used = new Map();
   console.log(`== DO OUTs with units no lot covers: ${outs.length}`);
   for (const o of outs) {
-    const missing = o.qty - o.consumed;
+    const missing = o.qty - o.consumed - o.returned;
     if (new Date(o.created_at).getTime() >= recentSince) recentRows += 1;
     const pos = posOf(o.do_id, o.item_code);
     let verdict;
@@ -115,7 +118,7 @@ try {
         verdict = `stamped ${pos.map((p) => p.po).join(",")} but no open lot of it here`;
       }
     }
-    console.log(`${o.do_no} | ${o.status} | co=${o.company_id} | ${o.wh ?? o.warehouse_id} | ${o.item_code} | out vk=${o.variant_key ?? ""} | qty=${o.qty} consumed=${o.consumed} | ${verdict}`);
+    console.log(`${o.do_no} | ${o.status} | co=${o.company_id} | ${o.wh ?? o.warehouse_id} | ${o.item_code} | out vk=${o.variant_key ?? ""} | qty=${o.qty} consumed=${o.consumed} returned=${o.returned} | ${verdict}`);
   }
   console.log("== SUMMARY");
   console.log(`OUT movements with uncovered units: ${outs.length}`);
