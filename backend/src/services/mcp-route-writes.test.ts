@@ -33,7 +33,7 @@ function harness(opts: { user?: AuthUser; modules?: ModuleSwitches; master?: boo
     user: opts.user ?? user(["service_cases.write"]),
     read: async (path): Promise<DocRead> => (Object.prototype.hasOwnProperty.call(docs, path) ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "Not found", note: "not found" }),
     switches: async () => ({ master: opts.master ?? true, modules: opts.modules ?? ALL_ON }),
-    createPending: async (payload, summary) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
       const id = `mcpx_${++n}`;
       rows.set(id, { id, kind: "route", payload, summary });
       return id;
@@ -541,5 +541,37 @@ describe("a card that could only fail, or left something out (drill 2026-12-25)"
   it("no action lists the ERP's reply as the fields to send", () => {
     const reply = WRITE_CATALOG.filter((r) => r.tier !== "never" && (r.body ?? []).some((k) => ["ok", "created", "response"].includes(k)));
     expect(reply.map((r) => `${r.method} ${r.path}`)).toEqual([]);
+  });
+});
+
+describe("the same new record twice", () => {
+  const ask = (twin: RouteWriteDeps["twin"], method = "POST") => {
+    const h = harness({ user: user(["*"]), docs: { "/api/assr/42": { case: { id: 42, status: "closed", priority: "low" } } } });
+    return proposeRouteChange({ ...h.deps, twin }, { method, path: method === "POST" ? "/api/assr/42/reopen" : "/api/assr/42", body: method === "POST" ? {} : { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
+  };
+  it("warns on the card and still lets the person confirm: two identical records can be genuine", async () => {
+    const asked: unknown[] = [];
+    const out = await ask(async (p) => { asked.push(p); return { state: "sent", at: "2026-12-25T02:00:00Z" }; });
+    expect(out.isError).toBe(false);
+    expect(JSON.parse(out.text).summary).toMatch(/Warning: you already sent exactly this through the AI at .* Check the ERP first/);
+    expect(asked).toEqual([{ method: "POST", path: "/api/assr/42/reopen", company: "HOUZS", body: {} }]);
+  });
+  it("says nothing when there is none or for an edit of an existing record, and says so when it could not be checked", async () => {
+    for (const out of [await ask(async () => ({ state: "none" })), await ask(async () => ({ state: "sent", at: "2026-12-25T02:00:00Z" }), "PATCH")]) {
+      expect(out.isError).toBe(false);
+      expect(out.text).not.toContain("Warning: you already sent");
+    }
+    expect((await ask(async () => ({ state: "unread" }))).text).toContain("could not be checked whether you already sent exactly this");
+  });
+});
+
+describe("an ordinary change whose answer never came back", () => {
+  it("is not known, not a thrown error and not refused", async () => {
+    const h = harness({ user: user(["service_cases.write"]), docs: { "/api/assr/42": { case: { id: 42, priority: "low" } } } });
+    const p = await proposeRouteChange(h.deps, { method: "PATCH", path: "/api/assr/42", body: { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
+    const row = h.rows.get((JSON.parse(p.text) as { confirmationId: string }).confirmationId) as PendingAction;
+    const out = await confirmRouteAction({ ...h.deps, write: async () => { throw new Error("network"); } }, row, "zz", false);
+    expect(out).toMatchObject({ isError: true });
+    expect(out.text).toMatch(/^It is not known whether this was saved/);
   });
 });

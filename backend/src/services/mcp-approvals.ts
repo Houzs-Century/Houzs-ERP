@@ -1,7 +1,7 @@
 import type { DocRead } from "./mcp-get-document";
 import type { PendingAction } from "./mcp-store";
 import { fmtDateTime, fmtMoneySen } from "../scm/shared/format";
-import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobRelayLines, jobUndoLines, partOf } from "./mcp-bulk";
+import { bulkRowsOf, isJobPayload, JOB_PARTIAL_LINES, jobRelayLines, jobTwinLines, jobUndoLines, partOf } from "./mcp-bulk";
 import { relayStepOf } from "./mcp-relay";
 import { BULK_CONTINUE_MS, bulkProgress, bulkRowsFor, bulkRunState, type BulkRowResult } from "./mcp-bulk-store";
 import { whyNoRetry } from "./mcp-retry";
@@ -321,7 +321,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     company: s(payload.company),
     pairs: payload.bulk === true ? bulkPairs(payload) : approvalPairs(payload),
     lines: isJobPayload(payload)
-      ? [...JOB_PARTIAL_LINES, ...jobRelayLines(bulkRowsOf(payload)), ...jobUndoLines(bulkRowsOf(payload))]
+      ? [...jobTwinLines(bulkRowsOf(payload)), ...JOB_PARTIAL_LINES, ...jobRelayLines(bulkRowsOf(payload)), ...jobUndoLines(bulkRowsOf(payload))]
       : payload.bulk === true
         ? []
         : typeof payload.removalPin === "string"

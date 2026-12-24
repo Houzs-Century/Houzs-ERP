@@ -1,4 +1,5 @@
 import type { PendingAction } from "./mcp-store";
+import { NOT_SENT, OUTCOME_UNKNOWN, PLEASE_CHECK, isPartly, rowsNote } from "./mcp-outcome";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
@@ -174,10 +175,13 @@ export function jobTierOf(tiers: readonly string[]): { tier: "high"; reason: str
   return { tier: "high", reason: tiers.some((t) => t === "high") ? "one of its steps is high-risk, so the whole card is" : `${tiers.length} record${tiers.length === 1 ? "" : "s"} changed by one card` };
 }
 
+/** The same-record warnings of a job's steps, for the approval page, which does not show each step's own card. */
+export const jobTwinLines = (rows: readonly Record<string, unknown>[]): string[] => rows.flatMap((r, i) => (typeof r.twin === "string" && r.twin ? [`Step ${i + 1}: ${r.twin}`] : []));
+
 /** What a job card says about what happens if a step does not go through. Never all-or-nothing: it is not one transaction. */
 export const JOB_PARTIAL_LINES: readonly string[] = [
   "These steps are NOT all-or-nothing. They run one after another, each as its own change under your name.",
-  "If one step does not go through, the job STOPS there. The steps before it STAY DONE: each is logged on its own, and nothing is quietly rolled back. The steps after it are not attempted, so you can look at what happened and decide yourself whether to send the rest again.",
+  "If one step does not go through, or goes through only in part, the job STOPS there. The steps before it STAY DONE: each is logged on its own, and nothing is quietly rolled back. The steps after it are not attempted, so you can look at what happened and decide yourself whether to send the rest again.",
   "The step that did not go through tells you the ERP's own reason.",
   "Putting a step back is not the same for every step. A step that only changes fields on a record you can read can usually be undone from the Undo list for 7 days. Every step that can NEVER be put back through the AI is marked below with the reason; to reverse one of those you have to do it in the ERP yourself.",
 ];
@@ -287,25 +291,35 @@ export async function proposeJob(deps: RouteWriteDeps, args: Obj, company: strin
   };
 }
 
+const toCheck = (rows: readonly BulkRowResult[], word: PartKind): string[] => {
+  const said = rows.filter((r) => r.ok && r.text.includes(PLEASE_CHECK)).map((r) => `${word} ${r.row} ${r.record} (${r.text.slice(r.text.indexOf(PLEASE_CHECK) + PLEASE_CHECK.length)})`);
+  return said.length ? [`${PLEASE_CHECK}${said.join("; ")}`] : [];
+};
+
+const partlyOf = (rows: readonly BulkRowResult[]): BulkRowResult[] => rows.filter((r) => r.ok && isPartly(r.text)).sort((a, b) => a.row - b.row);
+
 /** What a job came to, from its saved steps: what ran stays done, what failed says why, and nothing is called all-or-nothing. */
 export function jobOutcome(total: number, rows: readonly BulkRowResult[]): { text: string; done: number; status: number } {
   const p = bulkProgress(total, rows);
   const done = p.done.length;
   const by = new Map(rows.map((r) => [r.row, r]));
   const failed = p.failed.flatMap((n) => by.get(n) ?? []);
+  const part = partlyOf(rows);
   const list = (ns: readonly number[]): string => ns.map((n) => `${n}`).join(", ");
   const startedWithNoResultSoTheWriteMayHaveLanded = p.uncertain.length;
   const unsure = startedWithNoResultSoTheWriteMayHaveLanded;
-  const head = done === total ? `Done: all ${total} steps went through.` : done ? `${done} of ${total} steps went through.` : unsure ? `No step is known to have gone through, of ${total}.` : `Not done: no step went through. Nothing was changed.`;
+  const head = done === total && !part.length ? `Done: all ${total} steps went through.` : done ? `Partly done: ${done} of ${total} steps went through${part.length ? `, ${part.length} of them only in part` : ""}.` : unsure ? `No step is known to have gone through, of ${total}.` : `Not done: no step went through. Nothing was changed.`;
   const text = [
     head,
     ...(done && done < total ? [`Done and NOT rolled back: step${p.done.length > 1 ? "s" : ""} ${list(p.done)}. Each is logged on its own.`] : []),
+    ...(part.length ? [`Only partly done: ${part.map((r) => `step ${r.row} ${r.record} (${r.text})`).join("; ")}`] : []),
     ...(failed.length ? [`Did not go through: ${failed.map((r) => `step ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}`] : []),
     ...(unsure ? [`Started but no result came back, so it may or may not have gone through: step${unsure > 1 ? "s" : ""} ${list(p.uncertain)}. Check ${unsure > 1 ? "those records" : "that record"} in the ERP; ${unsure > 1 ? "they are" : "it is"} never run again by itself.`] : []),
     ...(p.notRun.length ? [`Not attempted: step${p.notRun.length > 1 ? "s" : ""} ${list(p.notRun)}.`] : []),
+    ...toCheck(rows, "step"),
     "Every step is logged in the change history under your name, via the AI connector. A step that only changed fields can usually be undone there for 7 days; a step that opened a record or sent something cannot be put back through the AI.",
   ].join("\n");
-  return { text, done, status: done === total ? 200 : done || unsure ? 207 : failed[0]?.status || 409 };
+  return { text, done, status: done === total && !part.length ? 200 : done || unsure ? 207 : failed[0]?.status || 409 };
 }
 
 /**
@@ -388,12 +402,17 @@ export function bulkOutcome(total: number, rows: readonly BulkRowResult[]): { te
   const p = bulkProgress(total, rows);
   const done = p.done.length;
   const by = new Map(rows.map((r) => [r.row, r]));
-  const failed = [...p.failed, ...p.uncertain].sort((a, b) => a - b).flatMap((n) => by.get(n) ?? []);
+  const failed = p.failed.flatMap((n) => by.get(n) ?? []);
+  const unsure = p.uncertain.flatMap((n) => by.get(n) ?? []);
+  const part = partlyOf(rows);
   const text =
-    `${done === total ? "Done" : done ? "Partly done" : "Not done"}: ${done} of ${total} rows changed.` +
+    `${done === total && !part.length ? "Done" : done ? "Partly done" : unsure.length ? "Not known" : "Not done"}: ${done} of ${total} rows changed${part.length ? `, ${part.length} of them only in part` : ""}.` +
+    (part.length ? `\nOnly in part: ${part.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Partly done:? ?/, "")})`).join("; ")}${part.length > 20 ? ` and ${part.length - 20} more` : ""}` : "") +
     (failed.length ? `\nNot done: ${failed.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}${failed.length > 20 ? ` and ${failed.length - 20} more` : ""}` : "") +
+    (unsure.length ? `\nNot known whether these were saved, check each in the ERP: ${unsure.slice(0, 20).map((r) => `row ${r.row} ${r.record}`).join("; ")}${unsure.length > 20 ? ` and ${unsure.length - 20} more` : ""}` : "") +
+    toCheck(rows, "row").map((l) => `\n${l}`).join("") +
     "\nEach row is logged in the change history under your name, via the AI connector.";
-  return { text, done, status: done === total ? 200 : done ? 207 : failed[0]?.status || 409 };
+  return { text, done, status: done === total && !part.length ? 200 : done || unsure.length ? 207 : failed[0]?.status || 409 };
 }
 
 /**
@@ -439,13 +458,15 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     const payload = "payload" in filled ? filled.payload : stored[i];
     if (!(await run.start(row.id, i + 1, total, recordOf(payload)))) continue;
     let o: RouteOut;
+    const sent = { yes: false };
+    const watched: RouteWriteDeps = { ...quiet, write: (...a) => ((sent.yes = true), deps.write(...a)) };
     if ("why" in filled) o = { text: `Not done: this step hangs on step ${hangs}, and ${filled.why}. It was not attempted.`, isError: true, status: 409, note: "relay id unusable", target };
     else {
       const sub: PendingAction = { ...row, id: `${row.id}.r${i + 1}`, payload, summary: str(payload.rowSummary) || `${str(payload.method)} ${str(payload.path)}` };
       try {
-        o = await confirmOne(quiet, sub, clientId, true, undefined, approvedFor);
+        o = await confirmOne(watched, sub, clientId, true, undefined, approvedFor);
       } catch (e) {
-        o = { text: `Not done: ${e instanceof Error ? e.message : String(e)}`, isError: true, status: 500, note: "row threw", target };
+        o = { text: sent.yes ? OUTCOME_UNKNOWN : NOT_SENT, isError: true, status: 500, note: `row threw: ${(e instanceof Error ? e.message : String(e)).slice(0, 80)}`, target };
       }
     }
     const wanted = relayKeyOf(stored, i + 1);
@@ -457,12 +478,12 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
        usually hangs off the record an earlier step was meant to change, and running on would act on a record
        that is not there. The card says so, and whether to send the rest again is the person's call
        (owner 2026-12-24). A bulk change's rows are independent, so it keeps going. */
-    if (job && o.isError) break;
+    if (job && (o.isError || o.partial)) break;
   }
   const rows = await run.rows(row.id);
   const busy = rows.some((r) => r.state === "uncertain" && deps.now() - Date.parse(r.at) < BULK_STALL_MS);
   if (cut || busy) return { text: `${rows.filter((r) => r.state === "ran").length} of ${total} ${part}s have run so far.`, isError: false, status: 202, note: "", target, more: true };
   const out = job ? jobOutcome(total, rows) : bulkOutcome(total, rows);
-  await deps.finish(row.id, out.done > 0 ? "done" : "failed", `${out.done} of ${total} ${part}s changed`);
-  return { text: out.text, isError: out.done === 0, status: out.status, note: out.done === total ? "" : out.text.slice(0, 120), target };
+  await deps.finish(row.id, out.done > 0 ? "done" : "failed", rowsNote({ done: out.done, total, part, onlyInPart: partlyOf(rows).length, unknown: bulkProgress(total, rows).uncertain.length }));
+  return { text: out.text, isError: out.done === 0, status: out.status, note: out.status === 200 ? "" : out.text.slice(0, 120), target };
 }

@@ -319,6 +319,9 @@ export function topLevelDecls(sf) {
   return { values, fns, imports };
 }
 
+/** The handler refuses a writer who does not hold the sales order's edit lock. */
+export const NEEDS_SO_LEASE = /\brequireSoLineWriteLease\s*\(/;
+
 /** The source a handler runs, three calls deep (same-file and imported functions), to tell whether it inserts or prunes rows. */
 export function writeReach(handler, sf, decls, openImport) {
   const seen = new Set();
@@ -368,6 +371,7 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
   facts.inserts = INSERTS_ROWS.test(reach);
   facts.prunes = PRUNES_ROWS.test(reach);
   facts.removes = REMOVES_ROWS.test(reach);
+  facts.soLease = NEEDS_SO_LEASE.test(reach);
   facts.removeHit = facts.removes ? (reach.match(new RegExp(`.{0,60}(${REMOVES_ROWS.source}).{0,40}`)) ?? [""])[0].trim() : "";
   facts.pruneHit = facts.prunes ? (reach.match(new RegExp(`.{0,80}(${PRUNES_ROWS.source}).{0,60}`)) ?? [""])[0] : "";
 
@@ -378,7 +382,7 @@ export function handlerFacts(handler, sf, decls, openImport, nested = false) {
     const inner = helperNodes.find((f) => JSON_READ.test(nodeText(f, sf)));
     if (!inner || nested) return facts;
     const sub = handlerFacts(inner, sf, decls, openImport, true);
-    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes, removes: facts.removes || sub.removes };
+    return { ...facts, bodyKeys: sub.bodyKeys, binary: facts.binary || sub.binary, inserts: facts.inserts || sub.inserts, prunes: facts.prunes || sub.prunes, removes: facts.removes || sub.removes, soLease: facts.soLease || sub.soLease };
   }
   const bodyNames = new Set();
   const keys = new Set();

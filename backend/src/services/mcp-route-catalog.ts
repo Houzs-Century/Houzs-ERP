@@ -17,6 +17,7 @@ export type CatalogRoute = {
   reason: string;
   reviewed?: boolean;
   replacesRows?: boolean;
+  soLease?: boolean;
   listKeys?: Record<string, string | { from: string; id?: string; match: Record<string, string>; atLeast?: boolean; every?: string[] }>;
   current?: CurrentValue;
   sends?: RouteSend[];

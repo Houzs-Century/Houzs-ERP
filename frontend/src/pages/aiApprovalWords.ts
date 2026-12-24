@@ -144,14 +144,25 @@ const RESULTS: Record<string, string> = {
 
 /** The stored outcome of a change in one plain sentence; "" when the state badge already says it. */
 export function resultText(note: string, ok: boolean): string {
-  const http = /^(?:HTTP|re-read) (\d{3})$/.exec(note);
+  const http = /^(HTTP|re-read) (\d{3})$/.exec(note);
   if (!http) return RESULTS[note] ?? plainText(note);
   if (ok) return "";
-  const n = Number(http[1]);
+  const n = Number(http[2]);
   if (n === 401 || n === 403) return RESULTS["no permission"];
   if (n === 404) return "The record was not found.";
   if (n === 409 || n === 428) return "The record had changed or is locked.";
-  return n >= 500 ? "The ERP had an error. Try again later." : "The ERP did not accept the values.";
+  if (n === 501) return "This is not set up in the ERP, so nothing was changed.";
+  if (n >= 500 && http[1] === "re-read") return "The record could not be read, so nothing was sent or changed.";
+  return n >= 500 ? "The ERP had an error, so it is not known whether this was saved. Check the record before sending it again." : "The ERP did not accept the values.";
+}
+
+/** The state badge where "Done" or "The ERP refused it" would say more than is known; null when the plain state is right. */
+export function outcomeBadge(state: string, result: string): "Partly done" | "Not known, check it" | "Not done" | null {
+  if (state !== "done" && state !== "failed") return null;
+  const rows = /^(\d+) of (\d+) (?:rows|steps) changed(.*)$/.exec(result);
+  if (state === "done") return result.startsWith("Partly done") || (rows && (rows[1] !== rows[2] || rows[3])) ? "Partly done" : null;
+  if (/^HTTP 5(?!01)\d\d$/.test(result) || result.startsWith("It is not known") || rows?.[3].includes("not known")) return "Not known, check it";
+  return /^(?:re-read \d{3}|HTTP 501)$/.test(result) || result.startsWith("Not done") || rows ? "Not done" : null;
 }
 
 /** The notes of a change without the lines its badges already show. */

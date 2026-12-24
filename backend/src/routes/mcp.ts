@@ -24,6 +24,8 @@ import type { Env } from "../types";
 import { visitorIp } from "../middleware/rateLimit";
 import { getUserById, type AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
+import { NOT_SENT, OUTCOME_UNKNOWN, repeatedAnswer } from "../services/mcp-outcome";
+import { fmtDateTime } from "../scm/shared/format";
 import { actionRoute, armAction, disarmAction, innerWriteHeaders, MCP_ACTION_HEADER, MCP_INNER_HEADER, mcpInnerSecret, recallVerified, rememberVerified } from "../services/mcp-inner";
 import {
   ACTIONS_OFF,
@@ -56,6 +58,8 @@ import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotic
 import {
   claimPendingAction,
   peekPendingAction,
+  storedConfirmation,
+  recentTwin,
   markAwaitingApproval,
   connectionLive,
   dropClickTokens,
@@ -1077,10 +1081,27 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
   };
 }
 
-const UNKNOWN_CONFIRMATION = "That confirmation is unknown, expired (10 minutes), already used, or belongs to another connection. Propose it again.";
+const UNKNOWN_CONFIRMATION = "Houzs ERP has no confirmation with that id for you on this connection. Nothing was done now. If you are not sure whether the change was made, read the record before proposing anything.";
+
+async function repeatedConfirmation(c: Context<HonoEnv>, id: Identity, confirmationId: string, target: string): Promise<Outcome | null> {
+  const stored = confirmationId ? await storedConfirmation(c.env.DB, confirmationId, id.tokenId, id.user.id) : null;
+  if (!stored) return null;
+  const o = repeatedAnswer(stored, fmtDateTime);
+  return { result: text(o.text, o.isError), status: o.isError ? 409 : 200, note: `repeat of ${stored.outcome || "expired"}`, target };
+}
 
 /** confirm_action: the person said yes in the chat. A high-risk change is only filed for their Approve in the ERP. */
 export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, confirmationId: string): Promise<Outcome> {
+  const sent = { yes: false };
+  try {
+    return await confirmOnce(c, id, token, confirmationId, sent);
+  } catch (e) {
+    console.warn("[mcp] confirm_action failed:", e instanceof Error ? e.message : String(e));
+    return { result: text(sent.yes ? OUTCOME_UNKNOWN : NOT_SENT, true), status: 500, note: "tool failed", target: "confirm" };
+  }
+}
+
+async function confirmOnce(c: Context<HonoEnv>, id: Identity, token: string, confirmationId: string, sent: { yes: boolean }): Promise<Outcome> {
   let target = "confirm";
   if (!confirmationId) return { result: text("Give the confirmationId from the propose_* tool.", true), status: 400, note: "", target };
   const sw: ActionSwitches = await actionSwitches(c.env.DB);
@@ -1092,6 +1113,8 @@ export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: stri
   }
   const row = await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "confirmed", false);
   if (!row) {
+    const again = await repeatedConfirmation(c, id, confirmationId, target);
+    if (again) return again;
     await writeAudit(c.env, {
       action: "ai_connector.confirm_refused",
       entityType: "ai_connector",
@@ -1105,7 +1128,8 @@ export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: stri
   }
   target = `confirm ${row.summary}`;
   if (isRouteRow(row)) {
-    const o = await confirmRouteAction(routeDeps(c, id, token), row, id.clientId, false);
+    const deps = routeDeps(c, id, token);
+    const o = await confirmRouteAction({ ...deps, write: (...a) => ((sent.yes = true), deps.write(...a)) }, row, id.clientId, false);
     return { result: text(o.text, o.isError), status: o.status, note: o.note, target: o.target };
   }
   const kind = isActionKind(row.kind) ? row.kind : null;
@@ -1119,6 +1143,7 @@ export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: stri
     return { result: text("That action cannot be done.", true), status: 400, note: "unknown kind", target };
   }
   const company = typeof row.payload.company === "string" ? row.payload.company : null;
+  sent.yes = true;
   armAction(row.id, kind, id.tokenId, route.method, route.path, Date.now());
   let res: Response;
   try {
@@ -1128,7 +1153,7 @@ export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: stri
   }
   const body: unknown = await jsonOrNull(res, `confirm ${kind}`);
   const out = kind === "meeting" || kind === "email" ? actionOutcome(kind, res.status, body) : writeOutcome(kind, res.status, body);
-  await finishPendingAction(c.env.DB, row.id, out.ok ? "done" : "failed", out.ok ? `HTTP ${res.status}` : out.text);
+  await finishPendingAction(c.env.DB, row.id, out.ok ? "done" : "failed", out.ok || res.status >= 500 ? `HTTP ${res.status}` : out.text);
   if (out.ok) {
     const entity = (row.payload.entity ?? null) as { type?: unknown; id?: unknown } | null;
     await writeAudit(c.env, {
@@ -1154,6 +1179,7 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
     },
     switches: async () => ({ master: (await actionSwitches(k.env.DB)).master, modules: await moduleSwitches(k.env.DB, WRITE_MODULES) }),
     createPending: (payload, summary, ttlMs) => createPendingAction(k.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind: ROUTE_ACTION_KIND, payload, summary, ttlMs }),
+    twin: (payload) => recentTwin(k.env.DB, id.user.id, payload, Date.now()),
     finish: (rowId, outcome, note) => finishPendingAction(k.env.DB, rowId, outcome, note),
     write: async (actionId, method, path, body, company, upload, lease) => {
       armAction(actionId, upload ? UPLOAD_KIND : ROUTE_KIND, id.tokenId, method, path, Date.now());
@@ -1299,9 +1325,9 @@ export function runApprovedRow(k: InnerCaller, userId: number, row: PendingActio
   return row.tokenId === UNDO_TOKEN_ID ? runApprovedUndo(k, userId, row) : runApprovedAction(k, userId, row, attachment, forOwner, false, typed);
 }
 
-async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
+export async function cancelTool(c: Context<HonoEnv>, id: Identity, confirmationId: string): Promise<Outcome> {
   const row = confirmationId ? await claimPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id, "cancelled", true) : null;
-  if (!row) return { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target: "cancel" };
+  if (!row) return (await repeatedConfirmation(c, id, confirmationId, "cancel")) ?? { result: text(UNKNOWN_CONFIRMATION, true), status: 404, note: "unknown or used", target: "cancel" };
   return { result: text("Cancelled. Nothing was booked, sent or written."), status: 200, note: "", target: `cancel ${row.summary}` };
 }
 

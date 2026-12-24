@@ -40,7 +40,7 @@ function deps(u: AuthUser, seen: Seen, high = true): RouteWriteDeps {
     user: u,
     read: async () => ({ ok: true, status: 200, value: { id: 101 } }),
     switches: async () => ({ master: true, modules: switchesWith(high) }),
-    createPending: async (payload, summary) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
       seen.rows.push({ id: `mcpx_${seen.rows.length + 1}`, kind: "route", payload, summary });
       return `mcpx_${seen.rows.length}`;
     },

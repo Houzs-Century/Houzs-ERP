@@ -1,4 +1,6 @@
 import { gateWords } from "./mcp-gate-words";
+import { OUTCOME_UNKNOWN, PARTLY, PLEASE_CHECK, isUnknownOutcome, noAnswerIsUnknown, savedPart, unknownStatus } from "./mcp-outcome";
+import { stuckLockNote, writeHoldingTheLock } from "./mcp-so-lease";
 import { currentPath, identityKeys, readRecord } from "./mcp-current-value";
 import { listChanges, type ListRule } from "./mcp-list-diff";
 import { WRITE_METHODS } from "../middleware/idempotency";
@@ -13,11 +15,12 @@ import { moneyWriteDenial } from "./positionPolicy";
 import { ambiguousTier, beforePathFor, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
 import { relayLine, relayParam, relayRouteRefusal } from "./mcp-relay";
 import { removalCard } from "./mcp-route-removal";
-import type { ModuleSwitches, PendingAction } from "./mcp-store";
+import type { TwinRead, ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
-import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
+import { PENDING_TTL_MS } from "./mcp-actions";
+import { fmtDateTime } from "../scm/shared/format";
 import { isBulkPayload, runBulkChange } from "./mcp-bulk";
 import type { BulkRun } from "./mcp-bulk-store";
 import { confirmUpload, isUploadRow } from "./mcp-uploads";
@@ -36,7 +39,7 @@ export const ROUTE_ACTION_KIND = "route";
 export { sendsFor };
 
 /** `created` is what the ERP answered for a write that OPENS a record: a later step of the same job needs the id it gave (owner 2026-12-24). */
-export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string; more?: boolean; created?: unknown };
+export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string; more?: boolean; created?: unknown; partial?: boolean };
 
 const fail = (text: string, status: number, note: string, target: string): RouteOut => ({ text, isError: true, status, note, target });
 
@@ -474,6 +477,11 @@ export function typeFits(type: string, v: unknown): boolean {
 const snake = (k: string): string => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const camel = (k: string): string => k.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 
+const twinLine = (t: TwinRead): string | null =>
+  t.state === "none" ? null
+  : t.state === "unread" ? "It could not be checked whether you already sent exactly this through the AI in the last hour. Check the ERP first."
+  : `Warning: you already sent exactly this through the AI at ${fmtDateTime(t.at)} (Malaysia time). Check the ERP first; approve this only if you want a second one.`;
+
 /** A field's current value in a document read: the key, its snake_case or camelCase twin, at the top or one level down. */
 export function fieldValue(doc: unknown, key: string): unknown {
   const names = [key, snake(key), camel(key)];
@@ -601,6 +609,7 @@ export type RouteWriteDeps = {
   now(): number;
   approvalsUrl(): string;
   bulk?: BulkRun;
+  twin(payload: Record<string, unknown>): Promise<TwinRead>;
   recorded?(row: PendingAction, done: { route: CatalogRoute; tier: string; company: string | null; before: unknown; after: unknown; body: Obj }): Promise<void>;
 };
 
@@ -704,9 +713,11 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const known = before !== null;
   const now = deps.now();
   const expiresAt = now + PENDING_TTL_MS;
+  const twin = creates(route, beforePath) ? twinLine(await deps.twin({ method, path: asked, company: req.company, body })) : null;
   const lines = [
     req.title ? show(req.title) : relay ? `${method} ${asked.replace(relayToken(relay), `<the record step ${relay} opens>`)}` : `${method} ${asked}`,
     `Company: ${req.company ?? "your current company"}${known || relay ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
+    ...(twin ? [twin] : []),
     ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
@@ -719,19 +730,25 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${asked}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
 
 /** The ERP's answer to a confirmed route write, in one sentence. */
-export function routeOutcomeText(status: number, body: unknown): { ok: boolean; text: string } {
+export function routeOutcomeText(status: number, body: unknown): { ok: boolean; text: string; partial?: boolean } {
   const b = obj(body);
   const err = typeof b.error === "string" ? b.error : "";
   const msg = typeof b.message === "string" ? b.message : typeof b.reason === "string" ? b.reason : "";
   const detail = [err, msg].filter(Boolean).join(": ");
-  if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
-  if (status >= 200 && status < 300 && b.ok !== false) return { ok: true, text: "Done: the ERP saved the change under your name. It shows in the record's history." };
+  const savedAnyway = b.error === "so_edit_lease_release_failed";
+  if (unknownStatus(status) && !savedAnyway) return { ok: false, text: OUTCOME_UNKNOWN };
+  if (savedAnyway || (status >= 200 && status < 300)) {
+    const part = savedPart(body);
+    if (part.savedNothing) return { ok: false, text: `Not done: ${part.missed.join("; ")}.` };
+    if (part.missed.length) return { ok: true, partial: true, text: `${PARTLY}: the ERP saved the change under your name, but ${part.missed.join("; ")}. Finish that part in the ERP; do not send the whole change again.` };
+    if (b.ok !== false) return { ok: true, text: `Done: the ERP saved the change under your name. It shows in the record's history.${part.check.length ? ` ${PLEASE_CHECK}${part.check.join("; ")}` : ""}` };
+  }
   if (status >= 200 && status < 300) return { ok: false, text: `Not done: the ERP refused (${detail || "no reason given"}).` };
   if (status === 404) return { ok: false, text: `Not done: the ERP could not find it, or it is not in your scope${detail ? ` (${detail})` : ""}.` };
   if (status === 401 || status === 403) return { ok: false, text: `Not done: the ERP says you may not do this${detail ? ` (${detail})` : ""}.` };
@@ -797,10 +814,10 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const refuse = async (text: string, status: number, note: string): Promise<RouteOut> => {
     await deps.finish(row.id, "failed", note);
     await deps.audit({
-      action: "ai_connector.write_refused",
+      action: isUnknownOutcome(text) ? "ai_connector.write_unknown" : "ai_connector.write_refused",
       entityType: hit?.route.module ?? "ai_connector",
       entityId: path.slice(0, 200),
-      summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500),
+      summary: `Through the AI Connector, ${isUnknownOutcome(text) ? "sent, but the result is not known" : "refused at confirm"} (${note}): ${row.summary}`.slice(0, 500),
       meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status, ...forWhom },
       actorId: deps.user.id,
       actorEmail: deps.user.email,
@@ -859,10 +876,13 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const who = await recipientsOf(deps, route, body, before, company);
   if (!who.ok) return refuse(`Not done: ${who.why}. Propose it again.`, 409, "recipient unread");
   if (JSON.stringify(who.list) !== JSON.stringify(Array.isArray(p.recipients) ? p.recipients : [])) return refuse("Not done: who this would be sent to changed since it was proposed. Read it again and propose again.", 409, "recipient changed");
-  const res = await deps.write(row.id, method, path, body, company);
+  const res = route.soLease
+    ? await writeHoldingTheLock(deps, { rowId: row.id, path, company, order: before }, (lease) => noAnswerIsUnknown(deps.write(row.id, method, path, body, company, undefined, lease)))
+    : await noAnswerIsUnknown(deps.write(row.id, method, path, body, company));
+  if ("problem" in res) return refuse(res.problem, res.status, "order lock");
   const out = routeOutcomeText(res.status, res.body);
-  if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);
-  await deps.finish(row.id, "done", `HTTP ${res.status}`);
+  if (!out.ok) return refuse(`${out.text}${stuckLockNote(res.body)}`, res.status, `HTTP ${res.status}`);
+  await deps.finish(row.id, "done", out.partial || out.text.includes(PLEASE_CHECK) ? out.text.slice(0, 300) : `HTTP ${res.status}`);
 
   let after: unknown = res.body;
   if (beforePath && method !== "DELETE") {
@@ -884,6 +904,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       tier: call.tier,
       company,
       status: res.status,
+      ...(out.partial ? { partial: out.text.slice(0, 300) } : {}),
       changes: fieldChanges(before, after, stored, route),
       ...forWhom,
     },
@@ -891,7 +912,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     actorEmail: deps.user.email,
   });
   await deps.recorded?.(row, { route, tier: call.tier, company, before, after, body: stored });
-  return { text: out.text, isError: false, status: res.status, note: "", target, ...(creates(route, beforePath) ? { created: res.body } : {}) };
+  return { text: `${out.text}${stuckLockNote(res.body)}`, isError: false, status: res.status, note: "", target, ...(out.partial ? { partial: true } : {}), ...(creates(route, beforePath) ? { created: res.body } : {}) };
 }
 
 /** Is this pending row a route write? */

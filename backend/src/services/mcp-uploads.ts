@@ -1,9 +1,10 @@
 import { AI_CONNECTOR_VIA } from "./audit-session";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { attachmentFileError, safeFileName } from "./mcp-file-checks";
-import { soDocOf, withSoLineLease } from "./mcp-so-lease";
+import { stuckLockNote, writeHoldingTheLock } from "./mcp-so-lease";
 import { uploadTarget, uploadTargetOf, type UploadSpec, type UploadTarget } from "./mcp-upload-targets";
 import type { PendingAction } from "./mcp-store";
+import { isUnknownOutcome, noAnswerIsUnknown } from "./mcp-outcome";
 import { gatesPass, routeOutcomeText, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
 import { WRITE_CATALOG } from "./mcp-route-catalog";
 
@@ -65,7 +66,7 @@ export async function confirmUpload(deps: RouteWriteDeps, row: PendingAction, cl
   const t = uploadTarget(String(u.target ?? ""));
   const refuse = async (text: string, status: number, note: string): Promise<RouteOut> => {
     await deps.finish(row.id, "failed", note);
-    await deps.audit({ action: "ai_connector.write_refused", entityType: t?.module ?? "ai_connector", entityId: path.slice(0, 200), summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500), meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status }, actorId: deps.user.id, actorEmail: deps.user.email });
+    await deps.audit({ action: isUnknownOutcome(text) ? "ai_connector.write_unknown" : "ai_connector.write_refused", entityType: t?.module ?? "ai_connector", entityId: path.slice(0, 200), summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500), meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status }, actorId: deps.user.id, actorEmail: deps.user.email });
     return fail(text, status, note, target);
   };
   const id = String(u.id ?? "");
@@ -78,7 +79,7 @@ export async function confirmUpload(deps: RouteWriteDeps, row: PendingAction, cl
   if (!approvedInErp) return refuse("Not done: attaching a file runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
   const before = await deps.read(t.before(id), company);
   if (!before.ok) return refuse("Not done: the record could not be read as you any more.", before.status, `before-read ${before.status}`);
-  const held = t.soLease ? await writeHoldingTheLock(deps, row.id, path, company, (lease) => deps.write(row.id, method, path, null, company, { target: t, file }, lease)) : await deps.write(row.id, method, path, null, company, { target: t, file });
+  const held = t.soLease ? await writeHoldingTheLock(deps, { rowId: row.id, path, company, order: null }, (lease) => noAnswerIsUnknown(deps.write(row.id, method, path, null, company, { target: t, file }, lease))) : await noAnswerIsUnknown(deps.write(row.id, method, path, null, company, { target: t, file }));
   if ("problem" in held) return refuse(held.problem, held.status, "edit lock");
   const res = held;
   const out = routeOutcomeText(res.status, res.body);
@@ -86,35 +87,4 @@ export async function confirmUpload(deps: RouteWriteDeps, row: PendingAction, cl
   await deps.finish(row.id, "done", `HTTP ${res.status}`);
   await deps.audit({ action: "ai_connector.write", entityType: t.module, entityId: path.slice(0, 200), summary: `Through the AI Connector (approved by the person in the ERP): ${row.summary}`.slice(0, 500), meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, upload: t.key, tier: "high", company, status: res.status, file: { name: file.fileName, mime: file.mime, bytes: Math.floor((file.b64.length * 3) / 4) } }, actorId: deps.user.id, actorEmail: deps.user.email });
   return { text: `${out.text}${stuckLockNote(res.body)}`, isError: false, status: res.status, note: "", target };
-}
-
-const stuckLockNote = (body: unknown): string => {
-  const note = (body as { mcpNote?: unknown } | null)?.mcpNote;
-  return typeof note === "string" && note ? ` ${note}` : "";
-};
-
-/** The sales-order line routes demand the order's edit lock; the confirm reserves one around the call and gives it back (owner 2026-12-24). */
-/* The order route answers {salesOrder, items, pwpCodes}, so the version is under salesOrder, which is where the
-   ERP's own screen reads it (so-versioned-mutation.ts). Reading the top level found 0 every time and refused every
-   approved photo, so the shape is asserted here rather than assumed (owner 2026-12-24). */
-export function soVersionOf(value: unknown): number | null {
-  const body = (value ?? {}) as { salesOrder?: { version?: unknown } | null; version?: unknown };
-  const raw = Number(body.salesOrder?.version ?? body.version ?? 0);
-  return Number.isInteger(raw) && raw >= 1 ? raw : null;
-}
-
-async function writeHoldingTheLock(
-  deps: RouteWriteDeps,
-  rowId: string,
-  path: string,
-  company: string | null,
-  run: (lease: string) => Promise<{ status: number; body: unknown }>,
-): Promise<{ status: number; body: unknown } | { problem: string; status: number }> {
-  const docNo = soDocOf(path);
-  if (!docNo) return { problem: "That change cannot be done through the AI.", status: 400 };
-  const order = await deps.read(`/api/scm/mfg-sales-orders/${encodeURIComponent(docNo)}`, company);
-  if (!order.ok) return { problem: "Not done: the order could not be read as you any more.", status: order.status };
-  const version = soVersionOf(order.value);
-  if (version === null) return { problem: "Not done: the order did not say which version it is on.", status: 409 };
-  return await withSoLineLease(deps, { rowId, docNo, company, version }, run);
 }

@@ -29,7 +29,7 @@ function deps(user: AuthUser, calls: Calls, read: (path: string) => DocRead = ()
       return read(path);
     },
     switches: async () => ({ master: true, modules: ALL_ON }),
-    createPending: async (payload, summary) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
       calls.rows.push({ id: `mcpx_${calls.rows.length + 1}`, kind: "route", payload, summary });
       return `mcpx_${calls.rows.length}`;
     },

@@ -27,7 +27,7 @@ function deps(audits: AuditInput[], rows: PendingAction[] = []): RouteWriteDeps 
     user: staff(["*"]),
     read: async (): Promise<DocRead> => ({ ok: true, status: 200, value: { id: 1 } }),
     switches: async () => ({ master: true, modules: ALL_ON }),
-    createPending: async (payload, summary) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
       rows.push({ id: `mcpx_${rows.length + 1}`, kind: "route", payload, summary });
       return `mcpx_${rows.length}`;
     },

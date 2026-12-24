@@ -38,7 +38,7 @@ function routeDeps(rows: PendingAction[]): RouteWriteDeps {
     user,
     read: async () => ({ ok: true, status: 200, value: { id: PI_ID } }),
     switches: async () => ({ master: true, modules: Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: true }])) as ModuleSwitches }),
-    createPending: async (payload, summary) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
       rows.push({ id: `mcpx_${rows.length + 1}`, kind: "route", payload, summary });
       return `mcpx_${rows.length}`;
     },

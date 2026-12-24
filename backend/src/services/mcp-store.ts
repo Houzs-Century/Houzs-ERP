@@ -6,6 +6,7 @@
 // and what was looked up. Tables: migration 20261125T2200_mcp_connector.sql.
 // Tokens are stored as SHA-256 hashes only.
 // ---------------------------------------------------------------------------
+import type { StoredConfirmation } from "./mcp-outcome";
 import { actionWeight } from "./mcp-bulk-store";
 import type { Env } from "../types";
 import type { FeedbackStore } from "./mcp-wrong-answer";
@@ -482,6 +483,47 @@ export async function peekPendingAction(db: Db, id: string, tokenId: string, use
     .bind(id, tokenId, userId, new Date().toISOString())
     .first<Record<string, unknown>>();
   return r ? pendingFromRow(r) : null;
+}
+
+const stamp = (v: unknown): string => (v instanceof Date ? v.toISOString() : v === null || v === undefined ? "" : String(v));
+
+/** This person's own confirmation on this connection, whatever became of it. Anyone else's reads as null, exactly like one that never existed. */
+export async function storedConfirmation(db: Db, id: string, tokenId: string, userId: number): Promise<StoredConfirmation | null> {
+  const r = await db
+    .prepare("SELECT outcome, outcome_note, used_at, expires_at FROM mcp_pending_actions WHERE id = ? AND token_id = ? AND user_id = ?")
+    .bind(id, tokenId, userId)
+    .first<Record<string, unknown>>();
+  return r ? { outcome: str(r, "outcome"), note: str(r, "outcome_note"), usedAt: stamp(r.used_at), expiresAt: stamp(r.expires_at) } : null;
+}
+
+/** How far back a new record is compared with the ones the person already sent through the AI. */
+export const TWIN_WINDOW_MS = 60 * 60 * 1000;
+
+const withKeysInOneOrder = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(withKeysInOneOrder) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, withKeysInOneOrder(x)])) : v;
+
+export type TwinRead = { state: "none" } | { state: "sent"; at: string } | { state: "unread" };
+
+/** Whether this person sent the very same change (method, path, company and values) through the AI within the last hour. Refused ones do not count; one whose result is not known does. Only the fields compared are read, never a stored file. */
+export async function recentTwin(db: Db, userId: number, payload: Record<string, unknown>, now: number): Promise<TwinRead> {
+  try {
+    const r = await db
+      .prepare(
+        `SELECT payload_json::jsonb ->> 'body' AS body, payload_json::jsonb ->> 'company' AS company, used_at FROM mcp_pending_actions
+          WHERE user_id = ? AND kind = 'route' AND used_at > ? AND (outcome IN ('done', 'confirmed', 'approved') OR (outcome = 'failed' AND outcome_note LIKE 'HTTP 5%'))
+            AND payload_json::jsonb ->> 'method' = ? AND payload_json::jsonb ->> 'path' = ?
+          ORDER BY used_at DESC LIMIT 100`,
+      )
+      .bind(userId, new Date(now - TWIN_WINDOW_MS).toISOString(), String(payload.method), String(payload.path))
+      .all<Record<string, unknown>>();
+    const key = (company: string, body: unknown): string => JSON.stringify([company, withKeysInOneOrder(body ?? null)]);
+    const want = key(String(payload.company ?? ""), payload.body);
+    const hit = r.results.find((x) => key(str(x, "company"), JSON.parse(str(x, "body") || "null")) === want);
+    return hit ? { state: "sent", at: stamp(hit.used_at) } : { state: "none" };
+  } catch (e) {
+    console.warn("[mcp] same-record check failed:", e instanceof Error ? e.message : String(e));
+    return { state: "unread" };
+  }
 }
 
 /** Outcome of a high-tier action waiting on the person's own click in the ERP. */

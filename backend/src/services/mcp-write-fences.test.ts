@@ -85,7 +85,7 @@ describe("both fences run in the real propose path; nothing is filed", () => {
     user,
     read: async () => ({ ok: true, status: 200, value: { id: 101 } }),
     switches: async () => ({ master: true, modules: ALL_ON }),
-    createPending: async (payload, summary) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload, summary) => {
       rows.push({ id: "mcpx_1", kind: "route", payload, summary });
       return "mcpx_1";
     },
@@ -146,7 +146,7 @@ describe("a wrong company account is refused again at the ERP Approve, before th
       user,
       read: async () => ({ ok: true, status: 200, value: { accounts: [{ account_code: "310-0001", acc_money: true, is_active: false }] } }),
       switches: async () => ({ master: true, modules: ALL_ON }),
-      createPending: async () => "mcpx_1",
+      twin: async () => ({ state: "none" }), createPending: async () => "mcpx_1",
       finish: async () => undefined,
       write: async (_id, _m, path) => {
         writes.push(path);
