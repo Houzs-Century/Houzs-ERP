@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
-  afterDoBlockedCols, afterDoHeaderRefusal, afterDoLineAllowed, doHeaderPatchFromSo, pickAfterDoTarget,
+  afterDoBlockedCols, afterDoHeaderRefusal, afterDoLineAllowed, doHeaderPatchFromSo, pickAfterDoTarget, soDoAddress2,
   type AfterDoTarget,
 } from './so-after-do-edit';
+import { soTownLines } from '../../services/autocount-address-fit';
 
 const open = (id: string): AfterDoTarget => ({ id, do_number: `DO-${id}`, status: 'LOADED', locked: false });
 const invoiced = (id: string): AfterDoTarget => ({ ...open(id), locked: true });
@@ -46,6 +47,18 @@ describe('the customer details', () => {
   test('a filled address2 keeps lines 3 and 4, except one that only repeats the town', () => {
     const so = { address2: 'Taman Setia', address3: 'JLN 2/149', address4: 'Selangor', city: 'Puchong', postcode: '47100', customer_state: 'Selangor' };
     expect(doHeaderPatchFromSo(so, ['address2'])).toEqual({ address2: 'Taman Setia, JLN 2/149' });
+  });
+
+  const OLD_TOWN = { address1: '1 Jalan A', address2: 'Taman B', address3: '51200 Kuala Lumpur', address4: 'KL', postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' };
+  test('an old town in lines 3 and 4 stays off the DO; lines naming both postcodes are kept for staff', () => {
+    expect(soDoAddress2(OLD_TOWN)).toBe('Taman B');
+    expect(soDoAddress2({ ...OLD_TOWN, address2: null })).toBeNull();
+    expect(soDoAddress2({ ...OLD_TOWN, address4: '81200 Johor Bahru' })).toBe('Taman B, 51200 Kuala Lumpur');
+    expect(soDoAddress2({ ...OLD_TOWN, postcode: null })).toBe('Taman B, 51200 Kuala Lumpur, KL');
+  });
+
+  test('the DO and the Delivery Sheet agree on what an old town is', () => {
+    expect(soTownLines(OLD_TOWN)).toEqual(['81200 Johor Bahru', 'Johor']);
   });
 
   test('a column the DO has no copy of saves on the SO only', () => {

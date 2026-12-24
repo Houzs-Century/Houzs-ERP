@@ -234,6 +234,12 @@ describe('changing the customer details after the DO', () => {
     expect(tables.delivery_orders[0].address2).toBe('Taman Setia, JLN 2/149');
   });
 
+  test('an old town named only in line 1 still keeps line 3 off the DO', async () => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: '1 Jalan A 51200', address3: 'Kuala Lumpur', city: 'Johor Bahru', postcode: '81200', customer_state: 'Johor' });
+    expect((await call('PATCH', '', { address2: 'Taman B', version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.delivery_orders[0].address2).toBe('Taman B');
+  });
+
   test('the new phone is saved on the SO and copied onto the DO', async () => {
     const res = await call('PATCH', '', { phone: '+60123456789', version: 4, afterDo: true });
     const body = await res.json();

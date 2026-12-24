@@ -44,7 +44,7 @@
  * part, first). Still never through a DO with a live Delivery Return, and never
  * on an order invoiced without a DO. */
 
-import { addressLineTwoView } from './address-two-lines';
+import { addressLineTwoView, townLinesStale } from './address-two-lines';
 import { isServiceLine } from './service-sku';
 
 export const SO_EDIT_AFTER_DO_PERMISSION = 'scm.so.edit_after_do';
@@ -156,12 +156,15 @@ export function afterDoBlockedCols(changedLocked: ReadonlyArray<string>): string
 }
 
 /** The DO's address2 for every way an SO reaches a DO: SO lines 2, 3 and 4 joined,
- *  leaving out a line 3 / 4 that only repeats the town (owner 2026-12-24). `so`
- *  needs address2-4, postcode, city and customer_state. */
+ *  leaving out a line 3 / 4 that only repeats the town, and both when they are an
+ *  old town (`townLinesStale`). `so` needs address1-4, postcode, city and
+ *  customer_state. */
 export function soDoAddress2(so: Record<string, unknown>): string | null {
   const col = (key: string) => (so[key] as string | null | undefined) ?? null;
   const town = { postcode: col('postcode'), city: col('city'), state: col('customer_state') };
-  return addressLineTwoView(col('address2'), col('address3'), col('address4'), town).trim() || null;
+  const [l1, l2, l3, l4] = ['address1', 'address2', 'address3', 'address4'].map(col);
+  const stale = townLinesStale([l1, l2, l3, l4], town.postcode);
+  return addressLineTwoView(l2, stale ? null : l3, stale ? null : l4, town).trim() || null;
 }
 
 /** The DO header columns (DB names) carrying the SAVED order's customer details,

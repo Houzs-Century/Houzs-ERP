@@ -8,6 +8,7 @@
 // does not own — and it is the first member of a class the rest of the
 // write-back has not addressed yet (docs/bugs/0728).
 // ----------------------------------------------------------------------------
+import { townLinesStale } from '../scm/shared/address-two-lines';
 import { canonicalizeMyState, isCanonicalMyState } from '../scm/lib/canonical-state';
 
 /**
@@ -124,9 +125,7 @@ export function soTownLines(h: SoAddressHead): [string | null, string | null] {
   const postcode = tidy(h.postcode);
   const town = [postcode, tidy(h.city)].filter(Boolean).join(' ') || null;
   const state = tidy(h.customer_state);
-  const named = [h.address1, h.address2, h.address3, h.address4]
-    .flatMap((v) => (tidy(v) ?? '').match(/\b\d{5}\b/g) ?? []);
-  const stale = postcode != null && named.length > 0 && !named.includes(postcode);
+  const stale = townLinesStale([h.address1, h.address2, h.address3, h.address4].map(tidy), postcode);
   if (stale || soStreetTail(h).length > 0) return [town, state];
   return [tidy(h.address3) ?? town, tidy(h.address4) ?? state];
 }

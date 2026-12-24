@@ -73,6 +73,12 @@ describe('a Delivery Order address line holds at most 150 characters', () => {
     expect(sb.tables.delivery_orders!.at(-1)!.address2).toBe('Taman Setia, JLN 2/149');
   });
 
+  it('convert leaves an old town in lines 3 and 4 off the DO', async () => {
+    Object.assign(sb.tables.mfg_sales_orders![0]!, { address2: 'Taman B', address3: '51200 Kuala Lumpur', postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' });
+    expect((await send('POST', '/from-sos', { picks: [{ soItemId: 'sl-1', qty: 1 }], asDraft: true })).status).toBe(201);
+    expect(sb.tables.delivery_orders!.at(-1)!.address2).toBe('Taman B');
+  });
+
   it('header edit takes exactly 150 and refuses 152', async () => {
     expect((await send('PATCH', '/do-1', { address1: FULL })).status).toBe(200);
     expect(stored('do-1').address1).toBe(FULL);

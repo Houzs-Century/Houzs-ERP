@@ -15,6 +15,15 @@ export function repeatsTown(line: string | null | undefined, town: AddressTown):
   return words(line).every((w) => said.has(w));
 }
 
+/** True when lines 3 / 4 are an old town: the four lines name a postcode, and
+ *  none of them names the order's own. The Delivery Sheet, the account book and
+ *  the Delivery Order all leave lines 3 / 4 out then (owner 2026-12-24). */
+export function townLinesStale(lines: ReadonlyArray<string | null | undefined>, postcode: string | null | undefined): boolean {
+  const own = tidy(postcode);
+  const named = lines.flatMap((l) => tidy(l).match(/\b\d{5}\b/g) ?? []);
+  return own !== '' && named.length > 0 && !named.includes(own);
+}
+
 /** The text of lines 3 / 4 that a form has to show, in order. */
 export function extraAddressText(
   line3: string | null | undefined,
