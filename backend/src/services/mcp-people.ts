@@ -33,7 +33,7 @@ const labelOf = (k: Kind, row: Obj): string => {
 const idsOf = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).map(text).filter(Boolean);
 
 const memo = new WeakMap<Read, Map<string, Promise<DocRead>>>();
-function oncePerCallPerCall(read: Read, path: string, company: string | null): Promise<DocRead> {
+function oncePerCall(read: Read, path: string, company: string | null): Promise<DocRead> {
   const mine = memo.get(read) ?? new Map<string, Promise<DocRead>>();
   memo.set(read, mine);
   const key = `${company ?? ""} ${path}`;
