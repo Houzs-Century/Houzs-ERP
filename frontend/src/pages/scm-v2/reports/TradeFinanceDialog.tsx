@@ -1,13 +1,14 @@
 // ----------------------------------------------------------------------------
 // TradeFinanceDialog — the Cash Flow's trade-finance plan (step 5 of the
 // forecast port, owner 2026-11-24 「开始做第 5 步」; D3: no limit, each draw
-// repaid about two months after it). Per facility (a liability account named
+// repaid about two months after it, or on the due date typed on its voucher,
+// owner 2026-12-21). Per facility (a liability account named
 // TRADE FINANCE): the tenor and the interest per draw (blank = 60 days and the
 // recent repayments' rate), what is owed today, and the suppliers it pays.
 // Each chosen supplier's dues — a bill the books owe it (blue) or its Forecast
 // P&L figure from this month on (beige) — are drawn in their month unless
-// unticked; below them the drawdown, the repayment a tenor later, its interest
-// and what is owed at each month's end, worked out as you change the plan.
+// unticked; below them the drawdown, the repayment, its interest and what is
+// owed at each month's end, worked out as you change the plan.
 // Forecast only: nothing posts. Save keeps the whole plan.
 // ----------------------------------------------------------------------------
 
@@ -18,7 +19,7 @@ import { useToastOptional } from '../../../hooks/useToast';
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import {
   useSaveTradeFinance, useTradeFinance,
-  type TfDue, type TfFacility, type TfMonth, type TfOff, type TfPlans, type TradeFinance,
+  type TfDraw, type TfDue, type TfFacility, type TfMonth, type TfOff, type TfPlans, type TradeFinance,
 } from '../../../vendor/scm/lib/cash-flow-forecast-queries';
 import { monthName } from './statementColumns';
 import f from './Forecast.module.css';
@@ -64,18 +65,22 @@ export function readTenor(text: string): number | null | undefined {
   return Number.isInteger(n) && n >= 1 && n <= 400 ? n : undefined;
 }
 
-/** The months as the plan stands: drawn (the chosen suppliers' ticked dues), repaid a tenor later
-    (the owed draws too, a past-due one this month), the interest with each repayment, owed at month end. */
+/** The months as the plan stands: drawn (the chosen suppliers' ticked dues), repaid a tenor later (an owed draw
+    on the due date typed for it, a past-due one this month), the interest with each repayment, owed at month end. */
 export function tfSchedule(o: {
   currentYm: string; months: readonly string[]; tenorDays: number; rateBp: number;
-  open: ReadonlyArray<{ date: string; sen: number }>; dues: Record<string, Record<string, TfDue>>; suppliers: readonly string[]; off: TfOff;
+  open: readonly TfDraw[]; dues: Record<string, Record<string, TfDue>>; suppliers: readonly string[]; off: TfOff;
 }): TfMonth[] {
   const shift = Math.max(0, Math.round(o.tenorDays / 30));
   const repaid = new Map<string, number>();
-  const pay = (ym: string, sen: number): void => { repaid.set(ym, (repaid.get(ym) ?? 0) + sen); };
+  const charged = new Map<string, number>();
+  const pay = (ym: string, sen: number, typedInterestSen: number | null): void => {
+    repaid.set(ym, (repaid.get(ym) ?? 0) + sen);
+    charged.set(ym, (charged.get(ym) ?? 0) + (typedInterestSen ?? Math.round((sen * o.rateBp) / 10_000)));
+  };
   for (const d of o.open) {
-    const due = addMonths(d.date.slice(0, 7), shift);
-    pay(due < o.currentYm ? o.currentYm : due, d.sen);
+    const due = d.due ? d.due.date.slice(0, 7) : addMonths(d.date.slice(0, 7), shift);
+    pay(due < o.currentYm ? o.currentYm : due, d.sen, d.due?.interestSen ?? null);
   }
   const drawn = new Map<string, number>();
   for (const id of o.suppliers) {
@@ -85,13 +90,13 @@ export function tfSchedule(o: {
       drawn.set(ym, (drawn.get(ym) ?? 0) + sen);
     }
   }
-  for (const [ym, sen] of drawn) pay(addMonths(ym, shift), sen);
+  for (const [ym, sen] of drawn) pay(addMonths(ym, shift), sen, null);
   let owed = o.open.reduce((s, d) => s + d.sen, 0);
   return o.months.map((ym) => {
     const drawSen = drawn.get(ym) ?? 0;
     const repaySen = repaid.get(ym) ?? 0;
     owed += drawSen - repaySen;
-    return { ym, drawSen, repaySen, interestSen: Math.round((repaySen * o.rateBp) / 10_000), owedSen: owed };
+    return { ym, drawSen, repaySen, interestSen: charged.get(ym) ?? 0, owedSen: owed };
   });
 }
 
@@ -247,7 +252,7 @@ export function TradeFinanceDialog({ onClose, canWrite }: { onClose: () => void;
     <Modal title="Trade finance" onClose={onClose} ariaLabel="Trade finance" width="min(1480px, 100%)">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
         <div className={f.note} style={{ padding: 0, borderTop: 0 }}>
-          Each draw is repaid a tenor after it with its interest, on the facility and the interest account as the repayment vouchers book them; what is owed today is repaid the same way, a past-due draw this month.
+          What is owed today is repaid on the due date typed on each payment voucher, with the interest typed there; a draw with none typed is repaid a tenor after it at the interest below, as every planned draw is. A past-due draw is repaid this month.
           The facility pays the suppliers you add here: each one&apos;s dues — a bill the books owe it (blue) or its Forecast P&amp;L figure from this month on (beige) — are drawn in their month; untick one the facility will not pay.
           No limit. Forecast only — nothing posts.
         </div>

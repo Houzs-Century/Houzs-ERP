@@ -8,7 +8,7 @@ const DATA: TradeFinance = {
   facilities: [{
     code: '460-0009', name: 'TRADE FINANCE - SAMPLE BANK', lender: 'SAMPLE BANK', tenorSet: null, rateSet: null, tenorDays: 60, rateBp: 100, defaultRateBp: 100,
     interest: { code: '900-L004', name: 'LOAN INTEREST' }, owedNowSen: 90_000,
-    open: [{ date: '2026-08-20', sen: 40_000 }, { date: '2026-11-05', sen: 50_000 }],
+    open: [{ date: '2026-08-20', sen: 40_000, due: null }, { date: '2026-11-05', sen: 50_000, due: null }],
     suppliers: ['A'], off: {},
     dues: { A: { '2026-12': { billSen: 900_000, forecastSen: 0 }, '2027-01': { billSen: 0, forecastSen: 300_000 } }, B: { '2026-12': { billSen: 0, forecastSen: 100_000 } } },
     schedule: [],
@@ -41,6 +41,20 @@ describe('the plan’s arithmetic', () => {
       { ym: '2027-02', drawSen: 0, repaySen: 900_000, interestSen: 9_000, owedSen: 0 },
       { ym: '2027-03', drawSen: 0, repaySen: 0, interestSen: 0, owedSen: 0 },
     ]);
+  });
+
+  test('an owed draw with a due date typed is repaid in that month with the interest typed, whatever the tenor; one past due this month (owner 2026-12-21)', () => {
+    const typed = (date: string, interestSen: number | null) => ({ date, interestSen, pvNumber: 'PV-1' });
+    const at = (tenorDays: number) => tfSchedule({
+      currentYm: '2026-11', months: DATA.shown, tenorDays, rateBp: 100, dues: {}, suppliers: [], off: {},
+      open: [
+        { date: '2026-09-15', sen: 20_000, due: typed('2026-10-30', null) },
+        { date: '2026-11-05', sen: 50_000, due: typed('2026-12-29', 480) },
+        { date: '2026-11-06', sen: 30_000, due: null },
+      ],
+    }).map((m) => [m.ym, m.repaySen, m.interestSen, m.owedSen]);
+    expect(at(60)).toEqual([['2026-11', 20_000, 200, 80_000], ['2026-12', 50_000, 480, 30_000], ['2027-01', 30_000, 300, 0], ['2027-02', 0, 0, 0], ['2027-03', 0, 0, 0]]);
+    expect(at(120)).toEqual([['2026-11', 20_000, 200, 80_000], ['2026-12', 50_000, 480, 30_000], ['2027-01', 0, 0, 30_000], ['2027-02', 0, 0, 30_000], ['2027-03', 30_000, 300, 0]]);
   });
 });
 
