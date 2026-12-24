@@ -11,6 +11,8 @@ import { isUuid, parsePostageDrafts, type PostageParcel } from '../lib/tms-posta
 import { repeatedPostageDrafts } from '../lib/tms-postage-repeat';
 import { checkDoStockAvailability, finishDoShips, loadSoHeaderForConversion, resolveShipCommitments, shipDoInTx } from './delivery-orders-mfg';
 import { confirmPostageDos, parseConfirmPostage } from '../lib/tms-postage-confirm';
+import { markPostagePickedUp, parsePickedUp } from '../lib/tms-postage-picked-up';
+import { maybeSendDeliveryOrderEmail } from '../lib/do-email';
 import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
 import { readCompanyWarehouses } from '../lib/tms-warehouses';
 import { readSoPostageDos } from '../lib/tms-so-postage-dos';
@@ -25,7 +27,7 @@ export type TmsInternalVars = {
 export type TmsInternalEnv = { Bindings: Env; Variables: TmsInternalVars };
 
 /** The contract's error body: `{ error, message }`. */
-export function tmsError(c: Context<TmsInternalEnv>, status: 400 | 401 | 404 | 500 | 503, error: string, message: string) {
+export function tmsError(c: Context<TmsInternalEnv>, status: 400 | 401 | 404 | 409 | 500 | 503, error: string, message: string) {
   return c.json({ error, message }, status);
 }
 
@@ -151,4 +153,22 @@ tmsInternal.post('/delivery-orders/postage-confirmed', async (c) => {
   }, parsed.ids);
   if (!deliveryOrders) return tmsError(c, 503, 'not_confirmed', 'Nothing was confirmed. Please try again');
   return c.json({ deliveryOrders });
+});
+
+tmsInternal.post('/delivery-orders/:doId/picked-up', async (c) => {
+  const doId = c.req.param('doId').toLowerCase();
+  if (!isUuid(doId)) return tmsError(c, 400, 'invalid_body', 'The DO id is not a UUID');
+  const parsed = parsePickedUp(jsonOf(await c.req.text()));
+  if (!parsed.ok) return tmsError(c, 400, 'invalid_body', parsed.message);
+  const url = resolveDatabaseUrl(c.env);
+  if (!url) return tmsError(c, 503, 'database_unavailable', 'The database is not available. Nothing was changed');
+  const done = await markPostagePickedUp({
+    sb: getSupabaseService(c.env),
+    runTx: stockTxOver(getSql(url)),
+    companyId: c.get('companyId'),
+    actor: c.get('actor'),
+    rules: { shipInTx: shipDoInTx, finishShips: finishDoShips },
+    emailCustomer: (sb, id) => maybeSendDeliveryOrderEmail(sb, c.env, id),
+  }, doId, parsed.pickedUpAt);
+  return done.ok ? c.json(done.result) : tmsError(c, done.status, done.error, done.message);
 });

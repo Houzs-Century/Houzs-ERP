@@ -47,6 +47,7 @@ const doRow = (over: Partial<DoEmailRow> = {}): DoEmailRow => ({
   expected_delivery_at: null,
   driver_name: "Ah Meng",
   vehicle: "WXY 1234",
+  delivery_type: "LORRY",
   ...over,
 });
 

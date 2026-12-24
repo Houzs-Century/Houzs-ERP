@@ -14,7 +14,8 @@ export type TmsSoPostageDos = { soNumber: string; customerName: string; delivery
 
 type Failed = { ok: false; reason: 'not_found' | 'load_failed'; message: string };
 
-const isoOrNull = (v: string | null): string | null => (v === null ? null : new Date(v).toISOString());
+/** A stored time as the contract sends it: ISO 8601 in UTC. */
+export const isoOrNull = (v: string | null): string | null => (v === null ? null : new Date(v).toISOString());
 const loadFailed = (message: string): Failed => ({ ok: false, reason: 'load_failed', message });
 const broken = (r: { error: unknown; truncated: boolean }) => Boolean(r.error) || r.truncated;
 

@@ -8,10 +8,11 @@ import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 import { stockTxOver } from '../src/scm/lib/stock-post-tx';
 import { savedDoLockRefusal } from '../src/scm/lib/postage-goods-lock';
 import { confirmPostageDos, type ConfirmPostageDeps } from '../src/scm/lib/tms-postage-confirm';
+import { markPostagePickedUp } from '../src/scm/lib/tms-postage-picked-up';
 import { shipDoInTx } from '../src/scm/routes/delivery-orders-mfg';
 import { autocommitClient } from './lib/autocommit-client';
 
-/** Contract endpoint 9 on real Postgres: the over-delivery guard of the migrations, and two calls at the same moment. */
+/** Contract endpoints 5 and 9 on real Postgres: the over-delivery guard of the migrations, and two calls at the same moment. */
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
 const DB = 'tms_postage_confirm';
@@ -57,7 +58,7 @@ describePg('confirmPostageDos on Postgres', () => {
       CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean NOT NULL DEFAULT false);
       CREATE TABLE scm.mfg_sales_order_items (id uuid PRIMARY KEY, company_id bigint, doc_no text, item_code text, item_group text, qty integer NOT NULL, cancelled boolean DEFAULT false, warehouse_id uuid, allocated_batch_no text);
       CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY, do_number text, company_id bigint, status text NOT NULL, on_hold boolean NOT NULL DEFAULT false, delivery_type text, so_doc_no text, warehouse_id uuid, courier_tracking_no text, courier_order_ref text, courier_status text,
-        is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, updated_at timestamptz);
+        is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, updated_at timestamptz, dispatched_at timestamptz, delivered_at timestamptz);
       CREATE TABLE scm.delivery_order_items (id uuid PRIMARY KEY, delivery_order_id uuid, company_id bigint, so_item_id uuid, item_code text, item_group text, description text, qty integer, variants jsonb, rack_id uuid, committed_po_batch_no text);
       CREATE TABLE scm.delivery_returns (id uuid PRIMARY KEY, status text);
       CREATE TABLE scm.delivery_return_items (id uuid PRIMARY KEY, delivery_return_id uuid, do_item_id uuid, qty_returned integer);
@@ -159,5 +160,44 @@ describePg('confirmPostageDos on Postgres', () => {
     } finally {
       await sql.unsafe('ALTER TABLE scm.delivery_orders ADD COLUMN courier_order_ref text').simple();
     }
+  });
+
+  describe('endpoint 5, the courier collected the parcel', () => {
+    const AT = '2026-12-22T03:15:00.000Z';
+    const pickedUp = (n: number) => markPostagePickedUp({ ...deps(), emailCustomer: async () => null }, id(n), AT);
+    const dispatched = async () => (await sql`SELECT dispatched_at FROM scm.delivery_orders ORDER BY id`).map((r) => (r.dispatched_at ? new Date(r.dispatched_at).toISOString() : null));
+
+    test('Confirmed, then collected: In Transit at the pickup time, stock out only once', async () => {
+      await stock(5);
+      await addDo(10, 1, 2);
+      await confirmPostageDos(deps(), [id(10)]);
+      expect(await pickedUp(10)).toMatchObject({ ok: true, result: { status: 'IN_TRANSIT', dispatchedAt: AT, alreadyDone: false } });
+      expect(await pickedUp(10)).toMatchObject({ ok: true, result: { dispatchedAt: AT, alreadyDone: true } });
+      expect([await statuses(), await dispatched(), await units(), await outs()]).toEqual([['IN_TRANSIT'], [AT], 3, 1]);
+      expect((await sql`SELECT status_snapshot FROM scm.entity_audit_log ORDER BY created_at`).map((r) => r.status_snapshot)).toEqual(['LOADED', 'IN_TRANSIT']);
+    });
+
+    test('still a draft and no stock: In Transit, stock below zero', async () => {
+      await addDo(10, 1, 2);
+      expect(await pickedUp(10)).toMatchObject({ ok: true, result: { status: 'IN_TRANSIT', alreadyDone: false } });
+      expect([await statuses(), await dispatched(), await units(), await outs()]).toEqual([['IN_TRANSIT'], [AT], -2, 1]);
+    });
+
+    test('confirmed and collected at the same moment: In Transit in the end, stock out once', async () => {
+      await stock(5);
+      await addDo(10, 1, 2);
+      const [collected] = await Promise.all([pickedUp(10), confirmPostageDos(deps(), [id(10)])]);
+      expect(collected).toMatchObject({ ok: true });
+      expect([await statuses(), await units(), await outs()]).toEqual([['IN_TRANSIT'], 3, 1]);
+    });
+
+    test('a draft whose SO goods another DO took: not moved, nothing written, the TMS asks again', async () => {
+      await stock(9);
+      await addDo(10, 1, 2);
+      await addDo(11, 1, 2);
+      await confirmPostageDos(deps(), [id(10)]);
+      expect(await pickedUp(11)).toMatchObject({ ok: false, status: 503, error: 'not_moved' });
+      expect([await statuses(), await units(), await outs()]).toEqual([['LOADED', 'DRAFT'], 7, 1]);
+    });
   });
 });
