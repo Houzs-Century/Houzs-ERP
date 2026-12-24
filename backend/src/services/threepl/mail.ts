@@ -1,6 +1,6 @@
 import type { Env } from "../../types";
 import { getBrandingForCompany, resolveCompanyCode } from "../branding";
-import { isChannelEnabled, publicUrl, sendEmail } from "../email";
+import { isChannelEnabled, isQuotaRefusal, publicUrl, sendEmail } from "../email";
 
 export type MailResult = { status: "sent" } | { status: "not_sent"; reason: string };
 
@@ -17,7 +17,7 @@ const live: ThreeplMailDeps = {
   pageUrl: async (env, companyId, path) => publicUrl(env, path, await resolveCompanyCode(env, companyId)),
   send: async (env, to, subject, html, companyId) => {
     const r = await sendEmail(env, { to, subject, html, purpose: "threepl_invite", companyCode: await resolveCompanyCode(env, companyId) });
-    if (r.status === "sent" || r.retrying) return { status: "sent" };
+    if (r.status === "sent" || (r.retrying && !isQuotaRefusal(r.reason ?? null))) return { status: "sent" };
     return { status: "not_sent", reason: r.status === "skipped" ? "Email is switched off or not set up." : "The email provider refused the message." };
   },
 };
