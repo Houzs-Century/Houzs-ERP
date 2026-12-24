@@ -969,6 +969,20 @@ function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
 
   const submitting = createDo.isPending || savingEdit;
 
+  if (editId && !editSeeded) {
+    const failed = doDetail.isError && !doDetail.isFetching;
+    return (
+      <div role={failed ? "alert" : "status"} className="flex flex-col items-start gap-3 py-6 text-[13px] text-ink-secondary">
+        <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Edit Delivery Order</h1>
+        <p>{failed ? "This delivery order could not be loaded, so it cannot be edited yet." : "Loading the delivery order…"}</p>
+        <div className="flex gap-2">
+          {failed && <Button icon={<RefreshCw size={14} />} onClick={() => void doDetail.refetch()}>Try again</Button>}
+          <Button variant="ghost" icon={<ArrowLeft size={14} />} onClick={goList}>Delivery Orders</Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <FormTouchScope onTouch={markTouched}>
     <div className="pb-20">

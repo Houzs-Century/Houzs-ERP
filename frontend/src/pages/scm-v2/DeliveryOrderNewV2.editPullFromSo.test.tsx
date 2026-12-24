@@ -137,4 +137,21 @@ describe("DeliveryOrderNewV2 edit — Pull from SO (HC-0146)", () => {
     await waitFor(() => expect(authedFetch.mock.calls.some(([u, i]) => u === "/delivery-orders-mfg/do-1" && (i as RequestInit | undefined)?.method === "PATCH")).toBe(true));
     expect(sent()).toBe(before);
   });
+
+  it("a DO that cannot be loaded has no form and no Save until Try again loads it", async () => {
+    const answer = authedFetch.getMockImplementation()!;
+    let down = true;
+    authedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (down && url === "/delivery-orders-mfg/do-1") throw Object.assign(new Error("not found"), { status: 404 });
+      return answer(url, init) as unknown;
+    });
+    mount();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
+    expect(document.querySelectorAll("input")).toHaveLength(0);
+    down = false;
+    await userEvent.click(again);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Save changes" }).length).toBeGreaterThan(0));
+    expect(document.body.textContent).toContain("2 lines · 2 units");
+  });
 });
