@@ -2520,11 +2520,11 @@
   },
   "POST /api/scm/payment-requests/:id/official-doc": {
    "tier": "never",
-   "reason": "file upload: a binary body is a separate track (review 2026-12-15)"
+   "reason": "file upload: a file goes in through the ERP page, or through propose_attachment where that tool has a place for it"
   },
   "POST /api/scm/payment-vouchers/split-pdf": {
    "tier": "never",
-   "reason": "file upload: a binary body is a separate track (review 2026-12-15)"
+   "reason": "file upload: a file goes in through the ERP page, or through propose_attachment where that tool has a place for it"
   },
   "POST /api/assr/:id/items": {
    "newLists": [
@@ -4663,7 +4663,7 @@
   },
   "POST /api/scm/slips/:session/confirm": {
    "tier": "never",
-   "reason": "file upload: the last step of an R2 upload (binary files are a separate track), and a size mismatch deletes the stored file"
+   "reason": "file upload: the last step of a large upload, and a size that does not match deletes the stored file"
   },
   "POST /api/scm/mfg-sales-orders/:docNo/amendments/lane-preview": {
    "body": [
@@ -7886,15 +7886,15 @@
   },
   "POST /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+   "reason": "2990's commission scheme is kept in the 2990 POS, a separate system the AI's sign-in does not reach"
   },
   "PUT /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+   "reason": "2990's commission scheme is kept in the 2990 POS, a separate system the AI's sign-in does not reach"
   },
   "PATCH /api/scm/hr/pos-2990/commission/*": {
    "tier": "never",
-   "reason": "2990's commission scheme lives in 2990's POS: this proxy forwards the caller's bearer to api.2990shome.com, and a connector token never leaves the ERP (2990's API could not use it either)"
+   "reason": "2990's commission scheme is kept in the 2990 POS, a separate system the AI's sign-in does not reach"
   },
   "POST /api/pos-admin/events/:projectId/push": {
    "tier": "high",

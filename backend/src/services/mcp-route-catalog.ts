@@ -1,3 +1,4 @@
+import DEAD_ENDS from "./mcp-dead-ends.json";
 import type { CurrentValue } from "./mcp-current-value";
 import CATALOG_JSON from "./mcp-write-catalog.json";
 
@@ -123,6 +124,9 @@ export const DELETE_WORDS: readonly string[] = ["delete", "deleted", "remove", "
 /** An HTTP DELETE, or a path whose words say delete or remove. Checked at run time as well, so an edited catalog row cannot turn a delete on. */
 /** Archiving part of a record (an attachment, an activity, a logistics line) is how the UI removes it. In step with ARCHIVE_AS_REMOVE in backend/scripts/lib/mcp-write-catalog.mjs. */
 export const ARCHIVE_AS_REMOVE = /\/(attachments|activity|activities|logistics|photos?|files?|notes?|comments?|lines?|items?)\/[^/]+\/archive$/;
+
+/** Why an opened route still cannot be used through the AI, or null: the list the coverage report counts as blocked. */
+export const deadEnd = (route: CatalogRoute): string | null => (Object.prototype.hasOwnProperty.call(DEAD_ENDS.routes, `${route.method} ${route.path}`) ? (DEAD_ENDS.routes as Record<string, string>)[`${route.method} ${route.path}`] : null);
 
 export function isDeleteAction(method: string, path: string): boolean {
   if (method.toUpperCase() === "DELETE") return true;

@@ -199,7 +199,7 @@ export function SwitchPlan({ plan, busy, onApply, onPreset, onMain }: { plan: Pl
             </label>
           </div>
           <p className="text-xs text-ink-secondary">
-            <b className="text-ink">Off</b> read only. <b className="text-ink">Normal</b> changes after a yes in the chat. <b className="text-err">+ High-risk</b> cancel, void, price, pay, approve, access, bulk: also needs the person&apos;s own Approve in the ERP. Nothing is ever deleted through the AI; sign-in, passwords and this page can never be changed.
+            <b className="text-ink">Off</b> read only. <b className="text-ink">Normal</b> changes after a yes in the chat. <b className="text-err">+ High-risk</b> cancel, void, remove, attach a file, price, pay, approve, access, bulk: also needs the person&apos;s own Approve in the ERP. Sign-in, passwords and this page can never be changed by the AI.
           </p>
           {groups.map(([name, rows]) => (
             <div key={name}>

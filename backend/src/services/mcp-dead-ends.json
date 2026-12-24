@@ -1,6 +1,9 @@
 {
  "note": "Routes opened in the catalogue that no proposal can get through yet, with why. mcp-dead-ends.test.ts proposes each one. Take a line out when the route is made usable.",
  "routes": {
+  "POST /api/hr/kpi/review/confirm": "the ERP takes only a review number, and no page can show whose KPI it is first, so the card could not say what you approve",
+  "POST /api/hr/kpi/review/unconfirm": "the ERP takes only a review number, and no page can show whose KPI it is first, so the card could not say what you approve",
+  "PUT /api/udf/:table/values/:rowKey": "user-defined fields are different in every table, so the AI has no fixed list of what it may send",
   "PATCH /api/hr/employees/:id": "the ERP saves the whole employee form, bank name and account number included, and the AI may never send bank details, so every proposal is refused",
   "PUT /api/scm/accounting/chart/tick": "the ERP needs to be told which company to tick the account for, and the AI may not name another company than the one the person is in",
   "POST /api/scm/accounting/item-groups": "the ERP needs to be told which company the item group is for, and the AI may not name a company in the change",

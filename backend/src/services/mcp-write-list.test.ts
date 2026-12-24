@@ -55,12 +55,52 @@ describe("list_write_actions", () => {
       const path = r.path.replace(/:[A-Za-z_]\w*(\{([^}|]*)[^}]*\})?/g, (_m, re: string | undefined, first: string) => (re && /^[a-z-]+$/.test(first) ? first : "1")).replace("*", "x");
       const keys = r.path.includes("/so-settings/") ? path.replace(/1$/, "pos_product_remark") : path;
       const out = await proposeRouteChange(deps, { method: r.method, path: keys, body: {}, company: "HOUZS", beforePath: null, title: null });
-      const shut = ["never tier", "delete", "setting not allowlisted", "no before-reader", "before-read 403", "ambiguous route"].includes(out.note);
+      const shut = ["never tier", "delete", "setting not allowlisted", "no before-reader", "before-read 403", "ambiguous route", "dead end"].includes(out.note);
       if (shut) door += 1;
       if (shut !== (closedWhy(r) !== null)) wrong.push(`${key}: listed ${closedWhy(r) === null ? "open" : "closed"}, propose says ${out.note} ${out.text.slice(0, 90)}`);
     }
     expect(wrong).toEqual([]);
     expect(door).toBeGreaterThan(200);
+  });
+
+  it("every field listed is one propose_change takes, and the ones only the person may set are named apart", () => {
+    const so = one("PATCH /api/pos-admin/cashiers/:id") ?? one("POST /api/pos-admin/cashiers");
+    expect([...(so?.fields ?? [])]).not.toContain("pin");
+    const open = every({ status: "open" });
+    expect(open.filter((a) => a.notThroughAi?.some((k) => a.fields?.includes(k)))).toEqual([]);
+    expect(open.filter((a) => a.notThroughAi?.length).length).toBeGreaterThan(20);
+    expect(one("PATCH /api/projects/:id")?.fields ?? []).not.toContain("notion_url");
+  });
+
+  it("says what must be sent, what a setting may be, and what raises the risk", () => {
+    const by = (f: (r: (typeof WRITE_CATALOG)[number]) => unknown) => WRITE_CATALOG.filter((r) => f(r) && !OWN_TOOL.has(`${r.method} ${r.path}`) && closedWhy(r) === null);
+    for (const r of by((x) => x.requireKeys)) expect(one(`${r.method} ${r.path}`)?.needs, r.path).toEqual(r.requireKeys);
+    for (const r of by((x) => x.requireBody)) expect(one(`${r.method} ${r.path}`)?.mustSend, r.path).toEqual(r.requireBody);
+    expect(every({ search: "so-settings" }).find((a) => a.status === "open")?.onlyKeys?.length).toBeGreaterThan(0);
+    const cn = one("PATCH /api/scm/consignment-notes/:id/status");
+    expect(cn?.tier).toBe("high");
+    const noHigh = Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: false }]));
+    expect(one("PATCH /api/scm/consignment-notes/:id/status", { ...OWNER, modules: noHigh })?.youNow).toContain("switched off by your admin");
+    expect(every({ status: "open" }).filter((a) => a.tier === "normal" && a.highFields?.length).length).toBeGreaterThan(50);
+  });
+
+  it("a closed reason is the catalogue's own, in words a person can read", () => {
+    const closed = every({ status: "closed" });
+    for (const a of closed) {
+      const r = WRITE_CATALOG.find((x) => `${x.method} ${x.path}` === a.id);
+      expect(a.reason, a.id).toBe(r ? closedWhy(r) : "");
+      expect(a.reason, a.id).toMatch(/[\w-]+ [\w-]+/);
+      expect(a.reason, a.id).not.toMatch(/separate track|bearer|2990shome|beacon|\bR2\b/);
+    }
+    expect(one("PUT /api/users/:id/profile-pic")?.reason).not.toContain("role and status are never");
+    expect(one("PATCH /api/hr/employees/:id")).toMatchObject({ status: "closed", reason: expect.stringContaining("bank") });
+  });
+
+  it("a page past the end says so, a capital letter does not matter, and the words searched are not kept in the log", () => {
+    expect(call({ status: "open", page: 999 })).toMatchObject({ isError: true });
+    expect(call({ status: "open", page: 999 }).text).toContain("There is no page 999");
+    expect(call({ module: "Sales-Orders", status: "Open" }).isError).toBe(false);
+    expect(call({ search: "Tan Ah Kow 0123456789" }).target).not.toMatch(/Tan|tan ah|0123/);
   });
 
   it("a password reset stays closed with its reason, and an order edit is open with its fields", () => {
@@ -75,7 +115,7 @@ describe("list_write_actions", () => {
     const names = new Set(MCP_TOOLS.map((t) => t.name));
     for (const [id, own] of OWN_TOOL) {
       expect(names.has(own.tool.split(",")[0]), own.tool).toBe(true);
-      expect(one(id), id).toMatchObject({ status: "open", tool: own.tool, fields: null });
+      expect(one(id), id).toMatchObject({ status: "open", tool: own.tool });
     }
   });
 
@@ -106,6 +146,6 @@ describe("list_write_actions", () => {
   it("the standing instructions no longer tell the AI that removals and files are impossible", () => {
     expect(MCP_INSTRUCTIONS).toContain("list_write_actions");
     expect(MCP_INSTRUCTIONS).toContain("propose_attachment");
-    expect(MCP_INSTRUCTIONS).not.toMatch(/nothing is ever deleted|file uploads are never/i);
+    for (const words of [MCP_INSTRUCTIONS, ...MCP_TOOLS.map((t) => t.description ?? "")]) expect(words).not.toMatch(/nothing is ever deleted|file uploads are never/i);
   });
 });

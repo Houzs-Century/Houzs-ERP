@@ -10,7 +10,7 @@ import { hasScmUmbrella } from "./scmUmbrella";
 import { meetsLevel, type AccessLevel } from "./pageAccess";
 import { salesJdDenial, salesJdWriteDenial } from "./salesJdAccess";
 import { moneyWriteDenial } from "./positionPolicy";
-import { ambiguousTier, beforePathFor, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
+import { ambiguousTier, beforePathFor, deadEnd, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
 import { relayLine, relayParam, relayRouteRefusal } from "./mcp-relay";
 import { removalCard } from "./mcp-route-removal";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
@@ -634,6 +634,8 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   if (setting) return fail(`The AI may never do this: ${setting}`, 403, "setting not allowlisted", target);
   if (routeClosed(route) && route.tier !== "never") return fail(`The AI may never do this: ${DELETE_REASON}. Do it in the ERP yourself.`, 403, "delete", target);
   if (route.tier === "never") return fail(`The AI may never do this: ${route.reason}. Do it in the ERP yourself.`, 403, "never tier", target);
+  const stuck = deadEnd(route);
+  if (stuck) return fail(`The AI cannot do this yet: ${stuck}. Do it in the ERP yourself.`, 409, "dead end", target);
   const removing = isDeleteAction(method, path);
   const takesRows = removing || waivesRowChecks(route, req.removesRows === true);
   const bad = bodyRefusal(route, req.body, takesRows);

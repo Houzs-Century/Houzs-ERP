@@ -535,7 +535,7 @@ const BUILT_IN_TOOLS = [
   {
     name: "confirm_action",
     title: "Do a confirmed action",
-    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note, save the ERP change). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes. A high-risk change is not done here: it goes on the person's approval list in the ERP, and only their Approve click there runs it. Nothing is ever deleted or removed through the connector.",
+    description: "Do the action prepared by a propose_* tool (book the meeting, send the email or the reply, add the note, save the ERP change). ONLY after the person has seen the summary and explicitly said yes. Each confirmationId works once, within 10 minutes. A high-risk change is not done here: it goes on the person's approval list in the ERP, and only their Approve click there runs it. Something is taken away only when the card the person saw says so.",
     inputSchema: { type: "object", properties: { confirmationId: { type: "string" } }, required: ["confirmationId"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
