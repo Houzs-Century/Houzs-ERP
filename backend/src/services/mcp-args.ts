@@ -5,8 +5,7 @@ type Schema = { properties?: Record<string, unknown>; additionalProperties?: unk
 /** The arguments ready to use, or one sentence naming what cannot be read. A value the person sent is never repeated in it. */
 export type ArgsRead = { ok: true; args: Obj } | { ok: false; message: string };
 
-/** Older names a handler still takes, by tool. */
-const ALIASES: Record<string, Record<string, string>> = { search: { q: "query" } };
+const OLDER_NAMES: Record<string, Record<string, string>> = { search: { q: "query" } };
 const COMPANIES = ["HOUZS", "2990"];
 const DAY_ARGS = new Set(["since", "from", "to"]);
 
@@ -52,7 +51,7 @@ export function readToolArgs(tool: { name: string; inputSchema: unknown }, raw: 
   const schema = (tool.inputSchema ?? {}) as Schema;
   const props = (schema.properties ?? {}) as Record<string, Prop>;
   const has = (k: string) => Object.prototype.hasOwnProperty.call(props, k);
-  const alias = ALIASES[tool.name] ?? {};
+  const alias = OLDER_NAMES[tool.name] ?? {};
   const args: Obj = {};
   const unknown: string[] = [];
   const wrong: string[] = [];

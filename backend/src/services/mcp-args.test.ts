@@ -52,7 +52,7 @@ describe("an argument the tool does not know is refused, never ignored", () => {
 
 describe("the connector itself", () => {
   const call = async (name: string, args: unknown) => {
-    const res = await app.request("/", { method: "POST", headers: { authorization: "Bearer test", "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }, { DB: {} } as never);
+    const res = await app.request("/", { method: "POST", headers: { authorization: "Bearer test", "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }, { DB: {} });
     return ((await res.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
   };
   beforeEach(() => vi.clearAllMocks());
