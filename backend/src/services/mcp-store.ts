@@ -584,15 +584,6 @@ export async function openBulkChange(db: Db, id: string, userId: number, sinceMs
   return row?.payload.bulk === true ? row : null;
 }
 
-/** What this person confirmed in the last 24 hours, as the daily cap counts it: one per change, one per 10 rows of a bulk change, one per step of a job. */
-export async function confirmedLastDay(db: Db, userId: number): Promise<number> {
-  const r = await db
-    .prepare("SELECT COALESCE(SUM(weight), 0) AS n FROM mcp_pending_actions WHERE user_id = ? AND used_at > ? AND outcome NOT IN ('cancelled', 'escalated', 'rejected')")
-    .bind(userId, new Date(Date.now() - 24 * 3600_000).toISOString())
-    .first<Record<string, unknown>>();
-  return Number(str(r ?? {}, "n") || 0);
-}
-
 
 /** Clears question_redacted on calls older than `days` (owner default 180). The call row stays. Bounded; never throws. */
 export async function purgeOldQuestions(db: Db, days: number, nowMs: number, limit = 5000): Promise<number> {
