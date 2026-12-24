@@ -288,7 +288,6 @@ export async function proposeJob(deps: RouteWriteDeps, args: Obj, company: strin
   };
 }
 
-/** The rows that ran and saved, but not everything they should have. */
 const partlyOf = (rows: readonly BulkRowResult[]): BulkRowResult[] => rows.filter((r) => r.ok && isPartly(r.text)).sort((a, b) => a.row - b.row);
 
 /** What a job came to, from its saved steps: what ran stays done, what failed says why, and nothing is called all-or-nothing. */

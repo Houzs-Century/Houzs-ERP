@@ -17,7 +17,6 @@ export type CatalogRoute = {
   reason: string;
   reviewed?: boolean;
   replacesRows?: boolean;
-  /** The handler refuses a writer who does not hold the sales order's edit lock, so the confirm takes one around the call. */
   soLease?: boolean;
   listKeys?: Record<string, string | { from: string; id?: string; match: Record<string, string>; atLeast?: boolean; every?: string[] }>;
   current?: CurrentValue;
