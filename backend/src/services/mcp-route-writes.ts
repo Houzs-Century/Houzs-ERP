@@ -531,7 +531,7 @@ export function tooLargeToShow(before: unknown, body: Obj, route: CatalogRoute |
 export const creates = (route: CatalogRoute, beforePath: string | null): boolean => (route.current ? !beforePath : route.method === "POST");
 
 /** These two put people on the delivery run. The job read before it has no crew, and its own lorry_id is the lorry a service job is about, not the one doing the run (dp-orders.ts setTripCrew). */
-const CREW_ON_TRIP = /^\/api\/scm\/dp-orders\/:id\/(crew|schedule)$/;
+export const CREW_ON_TRIP = /^\/api\/scm\/dp-orders\/:id\/(crew|schedule)$/;
 
 const recordValue = (route: CatalogRoute | null, before: unknown, key: string, read: (doc: unknown, key: string) => unknown = fieldValue): unknown => {
   const check = route?.listKeys?.[key];

@@ -33,8 +33,7 @@ const labelOf = (k: Kind, row: Obj): string => {
 const idsOf = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).map(text).filter(Boolean);
 
 const memo = new WeakMap<Read, Map<string, Promise<DocRead>>>();
-/** One read of a list per tool call: every row of a bulk change shares it. */
-function once(read: Read, path: string, company: string | null): Promise<DocRead> {
+function oncePerCallPerCall(read: Read, path: string, company: string | null): Promise<DocRead> {
   const mine = memo.get(read) ?? new Map<string, Promise<DocRead>>();
   memo.set(read, mine);
   const key = `${company ?? ""} ${path}`;
@@ -62,14 +61,14 @@ export async function namePeople(read: Read, body: Obj, was: (key: string) => un
     const next = idsOf(body[key]);
     const now = idsOf(was(key));
     if (!next.length && !now.length) continue;
-    const list = await once(read, kind.list, company);
+    const list = await oncePerCall(read, kind.list, company);
     if (!list.ok || !Array.isArray(obj(list.value)[kind.rows])) {
       notes.push(`${key}: the ${kind.what} list could not be read as you, so only the id is shown. Check who it is in the ERP before you approve.`);
       continue;
     }
     for (const id of new Set([...next, ...now])) {
       const listed = rowIn(kind, list, id);
-      const wide = listed || !kind.wider ? null : await once(read, `${kind.wider}${encodeURIComponent(id)}`, company);
+      const wide = listed || !kind.wider ? null : await oncePerCall(read, `${kind.wider}${encodeURIComponent(id)}`, company);
       const row = listed ?? (wide ? rowIn(kind, wide, id) : undefined);
       const label = row ? labelOf(kind, row) : "";
       if (label) names[id] = label;
