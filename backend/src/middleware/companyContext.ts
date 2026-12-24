@@ -71,6 +71,7 @@ declare module "hono" {
 /** Sent by the AI Connector: a company the caller may not use is refused, never swapped for their usual one. */
 export const STRICT_COMPANY_HEADER = "X-Company-Strict";
 /** What a strict caller reads when the company they named is not theirs. */
+export const COMPANY_UNREAD = "Your companies could not be read just now, so nothing was looked up or changed. Try again in a minute";
 export const NO_SUCH_COMPANY = "You have no access to that company in the ERP";
 
 export function defaultCompanyCodeForHost(host: string): string {
@@ -128,6 +129,8 @@ export function __resetCompanyContextCacheForTest(): void {
 }
 
 export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next) => {
+  const strict = c.req.header(STRICT_COMPANY_HEADER) === "1";
+  let grantsUnread = false;
   let companies: CompanyRow[] = [];
   try {
     companies = await loadCompanies(c.env);
@@ -154,6 +157,7 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
           }
         }
       } catch {
+        grantsUnread = true;
       }
     }
 
@@ -167,7 +171,8 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
           (co.id === pickId || co.code.toLowerCase() === rawPick.toLowerCase()),
       );
     }
-    if (rawPick && !active && c.req.header(STRICT_COMPANY_HEADER) === "1") return c.json({ error: NO_SUCH_COMPANY }, 403);
+    if (strict && rawPick && grantsUnread) return c.json({ error: COMPANY_UNREAD }, 409);
+    if (strict && rawPick && !active) return c.json({ error: NO_SUCH_COMPANY }, 403);
     if (!active) {
       const code = defaultCompanyCodeForHost(c.req.header("host") ?? "");
       const pool = companies.filter((co) => allowed.includes(co.id));
@@ -181,6 +186,7 @@ export const companyContext = createMiddleware<{ Bindings: Env }>(async (c, next
       c.set("companyCode", active.code);
     }
   } else {
+    if (strict && c.req.header("X-Company-Id")) return c.json({ error: COMPANY_UNREAD }, 409);
     const uid = Number(
       (c.get("user") as { id?: number | string } | undefined)?.id,
     );

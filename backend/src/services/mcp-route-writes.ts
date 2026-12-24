@@ -1,5 +1,5 @@
 import { gateWords } from "./mcp-gate-words";
-import { OUTCOME_UNKNOWN, PARTLY, PLEASE_CHECK, isUnknownOutcome, newNumbers, newNumbersText, noAnswerIsUnknown, savedPart, unknownStatus } from "./mcp-outcome";
+import { OUTCOME_UNKNOWN, PARTLY, cutKeepingNumbers, PLEASE_CHECK, isUnknownOutcome, newNumbers, newNumbersText, noAnswerIsUnknown, savedPart, unknownStatus } from "./mcp-outcome";
 import { stuckLockNote, writeHoldingTheLock } from "./mcp-so-lease";
 import { currentPath, identityKeys, readRecord } from "./mcp-current-value";
 import { listChanges, type ListRule } from "./mcp-list-diff";
@@ -899,7 +899,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   if (!out.ok) return refuse(`${out.text}${stuckLockNote(res.body)}`, res.status, `HTTP ${res.status}`);
   const opened = creates(route, beforePath) && !route.path.includes(":") ? newNumbersText(newNumbers(res.body, body)) : "";
   const said = `${out.text}${opened}`;
-  await deps.finish(row.id, "done", out.partial || opened || out.text.includes(PLEASE_CHECK) ? said.slice(0, 300) : `HTTP ${res.status}`);
+  await deps.finish(row.id, "done", out.partial || opened || out.text.includes(PLEASE_CHECK) ? cutKeepingNumbers(said, 300) : `HTTP ${res.status}`);
 
   let after: unknown = res.body;
   if (beforePath && method !== "DELETE") {
