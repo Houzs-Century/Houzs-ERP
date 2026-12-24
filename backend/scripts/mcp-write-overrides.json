@@ -275,7 +275,13 @@
   },
   "POST /api/announcements/:id/remind": {
    "reason": "delete is never offered through the AI connector (remind wipes everyone's acknowledgements)",
-   "open": true
+   "open": true,
+   "before": "/api/record-reads/announcements/:id",
+   "types": {
+    "scope": "string",
+    "departmentId": "integer|null"
+   },
+   "warn": "scope \"all\" wipes every acknowledgement of this announcement and asks everyone to read it again. Without it, only the people who have not acknowledged are reminded."
   },
   "PUT /api/scm/lorry-capacity/lorries/:id/repair-days": {
    "reason": "replaces the lorry's repair window and deletes the previous one",
@@ -2053,7 +2059,66 @@
   },
   "PATCH /api/meetings/rooms/:id": {
    "reason": "effectively a delete: it replaces the whole room, keys left out reset and every closed date is deleted, and no by-id reader can compare",
-   "open": true
+   "open": true,
+   "body": [
+    "active",
+    "address",
+    "advance_days",
+    "buffer_min",
+    "closures",
+    "color",
+    "equipment",
+    "floor",
+    "location",
+    "max_hours",
+    "name",
+    "open_days",
+    "open_from",
+    "open_to",
+    "seats"
+   ],
+   "requireKeys": [
+    "active",
+    "address",
+    "advance_days",
+    "buffer_min",
+    "closures",
+    "color",
+    "equipment",
+    "floor",
+    "location",
+    "max_hours",
+    "name",
+    "open_days",
+    "open_from",
+    "open_to",
+    "seats"
+   ],
+   "before": "/api/meetings/bootstrap",
+   "review": "in-list",
+   "inList": {
+    "key": "rooms",
+    "param": "id",
+    "show": [
+     "active",
+     "address",
+     "advance_days",
+     "buffer_min",
+     "closures",
+     "color",
+     "equipment",
+     "floor",
+     "location",
+     "max_hours",
+     "name",
+     "open_days",
+     "open_from",
+     "open_to",
+     "seats"
+    ],
+    "whole": true
+   },
+   "warn": "This replaces the whole room, its closed dates included. The first line is the room as it is now; the lines under it are what it will be."
   },
   "POST /api/scm/po-amendments": {
    "body": [
@@ -9430,6 +9495,140 @@
     "key": "id",
     "what": "an extra barcode on this POS item"
    }
+  },
+  "DELETE /api/projects/checklist/attachments/:attId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a file on a project task",
+    "gone": "It leaves the task, and the task's history says who removed it. The AI cannot bring it back."
+   },
+   "before": "/api/record-reads/project-checklist-attachments/:attId"
+  },
+  "DELETE /api/scm/sofa-combos/:id": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a sofa combo price"
+   },
+   "before": "/api/record-reads/sofa-combo-pricing/:id"
+  },
+  "DELETE /api/fleet-maintenance/work-orders/:woId/parts/:partId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a part on this lorry work order"
+   },
+   "before": "/api/record-reads/lorry-work-order-parts/:woId/:partId"
+  },
+  "DELETE /api/fleet-maintenance/compliance-attachments/:attId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a file on a lorry's road tax, insurance or inspection record"
+   },
+   "before": "/api/record-reads/lorry-compliance-attachments/:attId"
+  },
+  "DELETE /api/scm/accounting/daily-bank/skips/:pvId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "the tick that says this payment voucher is already inside the bank's starting balance",
+    "gone": "Only the tick goes: the cash book takes this voucher off again. The voucher and the books do not change."
+   },
+   "before": "/api/scm/payment-vouchers/:pvId"
+  },
+  "DELETE /api/project-forecast/:projectId/:line": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a typed forecast amount on this project"
+   },
+   "before": "/api/record-reads/project-forecast/:projectId/:line"
+  },
+  "DELETE /api/scm/fabric-tier-addon/compartment-special/:compartmentId": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "a sofa compartment's own fabric tier add-on"
+   },
+   "before": "/api/record-reads/compartment-fabric-tier-overrides/:compartmentId"
+  },
+  "DELETE /api/attendance/leave/:id": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "page": "/api/attendance/leave",
+    "list": "mine",
+    "key": "id",
+    "what": "your own leave request, which nobody has answered yet"
+   }
+  },
+  "DELETE /api/table-layouts/:tableKey": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "what": "your own column layout on this screen",
+    "gone": "The screen goes back to the company's default layout for you."
+   },
+   "before": "/api/record-reads/table-layouts/:tableKey"
+  },
+  "DELETE /api/table-layouts/:tableKey/layouts/:id": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "removes": {
+    "page": "/api/table-layouts/:tableKey/layouts",
+    "list": "layouts",
+    "key": "id",
+    "what": "a layout you saved by name"
+   }
+  },
+  "POST /api/attendance/leave": {
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "open": true,
+   "body": [
+    "amountSen",
+    "endDate",
+    "leaveType",
+    "reason",
+    "startDate"
+   ],
+   "types": {
+    "amountSen": "integer|null",
+    "endDate": "string",
+    "leaveType": "string",
+    "reason": "string",
+    "startDate": "string"
+   },
+   "plainToo": true
+  },
+  "POST /api/it-support/tickets": {
+   "open": true,
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "body": [
+    "title",
+    "type",
+    "priority",
+    "description",
+    "module",
+    "occurred_at"
+   ],
+   "plainToo": true
+  },
+  "POST /api/it-support/tickets/:code/replies": {
+   "open": true,
+   "reason": "staff did this by hand in the 90 days to 2026-12-25 (owner 2026-12-25: every function in use is opened)",
+   "body": [
+    "body"
+   ],
+   "types": {
+    "body": "string"
+   },
+   "requireKeys": [
+    "body"
+   ],
+   "before": "/api/it-support/tickets/:code",
+   "plainToo": true
   }
  }
 }

@@ -1009,6 +1009,10 @@
    "scope": "active",
    "check": "scmConfigWrite"
   },
+  "lorry-work-order-parts": {"db": "sb", "table": "lorry_work_order_parts", "cols": ["work_order_id", "id"], "scope": "none"},
+  "lorry-compliance-attachments": {"db": "sb", "table": "lorry_compliance_attachments", "cols": ["id"], "scope": "none"},
+  "project-forecast": {"db": "sql", "table": "project_forecast", "cols": ["project_id", "line_key"], "scope": "active"},
+  "compartment-fabric-tier-overrides": {"db": "sb", "table": "compartment_fabric_tier_overrides", "cols": ["compartment_id"], "scope": "active", "check": "scmConfigWrite"},
   "sofa-combo-pricing": {
    "db": "sb",
    "table": "sofa_combo_pricing",

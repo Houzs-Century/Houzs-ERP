@@ -113,7 +113,7 @@ export async function removalCard(
   }
   const fields = removalLines(row);
   if (!fields.length) return { ok: false, why: "the row holds nothing the AI can show you, so it will not propose taking it away" };
-  const gone = route.removes?.archived ? "It is archived: it leaves every list, and only the ERP can bring it back." : "It is deleted, and the AI cannot bring it back.";
+  const gone = route.removes?.gone ?? (route.removes?.archived ? "It is archived: it leaves every list, and only the ERP can bring it back." : "It is deleted, and the AI cannot bring it back.");
   return {
     ok: true,
     lines: [`This takes away ${route.removes?.what ?? "this record"}:`, ...fields, gone],

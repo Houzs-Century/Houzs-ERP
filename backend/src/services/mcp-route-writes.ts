@@ -306,7 +306,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
   if (allowRemovals) return null;
   const lostKey = droppedMapKey(route, before, body);
   if (lostKey) return lostKey;
-  if (route.review && LIST_REVIEWS.has(route.review)) return null;
+  if (route.review && (LIST_REVIEWS.has(route.review) || route.inList?.whole)) return null;
   const lists: Array<{ at: string; list: unknown[] }> = [];
   listsIn(body, "", lists);
   for (const { at, list } of lists) {
@@ -695,6 +695,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
     ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : show(String(body[k]))}`),
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
     ...(route.typed ? [`${route.typed.label}: you type it yourself on the approval card in the ERP. The AI never sees it and cannot send one.`] : []),
+    ...(route.warn ? [route.warn] : []),
     ...(removal ? removal.lines : []),
     ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
   ];
