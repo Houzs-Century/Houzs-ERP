@@ -1,12 +1,22 @@
 import { SELF, env } from "cloudflare:test";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { createSession } from "../src/services/auth";
+import type { Env } from "../src/types";
 import { writeAudit } from "../src/services/audit";
 
 // Audit trail (mig 096 / 0006). writeAudit() is the append-only sink; mutating
-// routes call it via audit(c, ...). The DASHBOARD_API_KEY bearer authenticates
-// as the service admin (permissions ["*"]) so role/user mutations are allowed.
+// routes call it via audit(c, ...). Read here as a signed-in Owner: a service key
+// may not read the audit log (services/serviceKeyScope.ts).
 
-const ADMIN = { Authorization: "Bearer test-dashboard-key", "Content-Type": "application/json" };
+const ADMIN = { Authorization: "", "Content-Type": "application/json" };
+
+beforeAll(async () => {
+  const role = await env.DB.prepare(`INSERT INTO roles (name, description, permissions, is_system) VALUES ('ZZTEST audit reader', 'test', '["*"]', 1)`).run();
+  const user = await env.DB.prepare(
+    `INSERT INTO users (email, name, password_hash, role_id, status, joined_at) VALUES ('zztest-audit@test.local', 'ZZTEST', '', ?, 'active', datetime('now'))`,
+  ).bind(role.meta.last_row_id).run();
+  ADMIN.Authorization = `Bearer ${await createSession(env as unknown as Env, Number(user.meta.last_row_id))}`;
+});
 
 beforeEach(async () => {
   await env.DB.exec(`DELETE FROM audit_events`);
@@ -101,6 +111,12 @@ describe("audit trail", () => {
     const body = (await roleOnly.json()) as { total: number; data: any[] };
     expect(body.total).toBe(2);
     expect(body.data.every((e) => e.action.startsWith("role"))).toBe(true);
+  });
+
+  test("a service key does not read the audit log, and changes nothing", async () => {
+    const key = { Authorization: "Bearer test-dashboard-key", "Content-Type": "application/json" };
+    expect((await SELF.fetch("https://test.local/api/audit", { headers: key })).status).toBe(403);
+    expect((await SELF.fetch("https://test.local/api/roles", { method: "POST", headers: key, body: "{}" })).status).toBe(403);
   });
 
   test("GET /api/audit rejects an unauthenticated caller", async () => {

@@ -3,6 +3,7 @@ import type { Env } from "../types";
 import { getUserBySession, timingSafeEqualStr, type AuthUser, mintSessionPassFor } from "../services/auth";
 import { tryPassAuth } from "../services/session-pass";
 import { hasPermission } from "../services/permissions";
+import { serviceKeyAllows, type ServiceKey } from "../services/serviceKeyScope";
 import { MCP_TOKEN_PREFIX } from "../services/mcp-store";
 import { MCP_ACTION_HEADER, MCP_INNER_HEADER, admitMcpWrite, isMcpInner, recallVerified } from "../services/mcp-inner";
 import { classifyPath } from "../services/mcp-access";
@@ -58,7 +59,8 @@ declare module "hono" {
 /**
  * Auth middleware. Accepts either:
  *   - Bearer <session-token>  → validated against the sessions table
- *   - Bearer <DASHBOARD_API_KEY> → legacy shared key, treated as service user
+ *   - Bearer <DASHBOARD_API_KEY> or <CONNECT_SERVICE_TOKEN> → service user, held
+ *     to services/serviceKeyScope.ts on every request
  *
  * On success the user (with their permissions) is attached to the
  * Hono context as `c.get("user")`. Routes can then call
@@ -190,10 +192,14 @@ export const auth: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
     return;
   }
 
-  if (
-    (c.env.DASHBOARD_API_KEY && timingSafeEqualStr(token, c.env.DASHBOARD_API_KEY)) ||
-    (c.env.CONNECT_SERVICE_TOKEN && timingSafeEqualStr(token, c.env.CONNECT_SERVICE_TOKEN))
-  ) {
+  const serviceKey: ServiceKey | null =
+    c.env.CONNECT_SERVICE_TOKEN && timingSafeEqualStr(token, c.env.CONNECT_SERVICE_TOKEN) ? "connect"
+    : c.env.DASHBOARD_API_KEY && timingSafeEqualStr(token, c.env.DASHBOARD_API_KEY) ? "shared"
+    : null;
+  if (serviceKey) {
+    const allowed = serviceKeyAllows(serviceKey, c.req.method, path);
+    console.log(`[service-key] ${serviceKey} ${c.req.method} ${path} ${allowed ? "allowed" : "refused"}`);
+    if (!allowed) return c.json({ error: "This service key cannot do that. Sign in as a person.", code: "service_key_scope" }, 403);
     c.set("user", SERVICE_USER);
     c.set("userId", (SERVICE_USER as any).id ?? null);
     await next();

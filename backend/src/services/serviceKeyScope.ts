@@ -1,0 +1,32 @@
+export type ServiceKey = "connect" | "shared";
+
+const CONNECT: readonly [string, RegExp][] = [
+  ["GET", /^\/api\/companies$/],
+  ["GET", /^\/api\/users$/],
+  ["GET", /^\/api\/users\/\d+\/companies$/],
+  ["POST", /^\/api\/connect\/payments$/],
+];
+
+const SHARED_NEVER: readonly string[] = [
+  "/api/mcp", "/api/mcp-admin", "/api/record-reads", "/api/assistant", "/api/agents",
+  "/api/users", "/api/field-pin", "/api/totp", "/api/pos", "/api/pos-admin",
+  "/api/roles", "/api/positions", "/api/position-capabilities", "/api/position-policy", "/api/settings",
+  "/api/hr", "/api/attendance", "/api/mail-center", "/api/audit", "/api/audit-feed", "/api/logs",
+  "/api/admin/ai-usage", "/api/admin/ocr",
+];
+
+/**
+ * What a key that belongs to a system, not a person, may call.
+ * Houzs Connect's key: its staff sync and its payment push, nothing else.
+ * The older shared key: the same, plus reading; never a change, an AI switch,
+ * accounts and rights, HR, mail or the audit log.
+ */
+export function serviceKeyAllows(key: ServiceKey, method: string, path: string): boolean {
+  const verb = method === "HEAD" ? "GET" : method;
+  const clean = path.replace(/\/+$/, "");
+  if (CONNECT.some(([m, re]) => m === verb && re.test(clean))) return true;
+  if (key === "connect" || verb !== "GET") return false;
+  const lower = clean.toLowerCase();
+  if (/%|\/\/|\/\.\.?(\/|$)/.test(lower)) return false;
+  return !SHARED_NEVER.some((p) => lower === p || lower.startsWith(`${p}/`));
+}

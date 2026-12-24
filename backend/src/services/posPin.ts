@@ -1,5 +1,6 @@
 import type { Env } from "../types";
 import { hashPassword } from "./auth";
+import { clearPosPinAttempts } from "./authAttempts";
 
 export const isPosPin = (v: unknown): v is string =>
   typeof v === "string" && /^\d{6}$/.test(v);
@@ -30,6 +31,7 @@ export async function setPosPinForUser(
   )
     .bind(staff.id, hash)
     .run();
+  await clearPosPinAttempts(env.DB, staff.id);
   return true;
 }
 

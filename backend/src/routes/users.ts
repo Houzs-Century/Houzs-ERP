@@ -5,6 +5,8 @@ import { createSession, generateToken, hashPassword, isoIn } from "../services/a
 import { bustUserSessions } from "../services/sessionCache";
 import { bustBannerForUser } from "../services/configCache";
 import { storedTokenKey } from "../services/storedToken";
+import { revokeUserTokens } from "../services/mcp-store";
+import { newInviteToken } from "./userInviteLinks";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import {
   requirePermission,
@@ -775,7 +777,7 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     .values({
       email,
       role_id: body.role_id,
-      token,
+      token: await storedTokenKey(token),
       invited_by: me.id || 0,
       expires_at: expires,
       department_id: departmentId,
@@ -844,7 +846,6 @@ app.post(
       .select({
         id: invitations.id,
         email: invitations.email,
-        token: invitations.token,
         expires_at: invitations.expires_at,
         accepted_at: invitations.accepted_at,
         role_name: roles.name,
@@ -866,7 +867,7 @@ app.post(
     }
 
     const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
-    const invite_url = publicUrl(c.env, `/invite/${inv.token}`, identity.companyCode);
+    const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv.id)}`, identity.companyCode);
     const sendResult = await sendEmail(c.env, {
       to: inv.email,
       subject: `You're invited to ${identity.productName}`,
@@ -913,7 +914,6 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
     .select({
       id: invitations.id,
       email: invitations.email,
-      token: invitations.token,
       expires_at: invitations.expires_at,
       role_name: roles.name,
     })
@@ -934,7 +934,7 @@ app.post("/:id/resend-invite", requirePermission("users.manage"), async (c) => {
   }
 
   const identity = await activeCompanyEmailIdentity(c.env, c.get("companyCode"));
-  const invite_url = publicUrl(c.env, `/invite/${inv.token}`, identity.companyCode);
+  const invite_url = publicUrl(c.env, `/invite/${await newInviteToken(db, inv.id)}`, identity.companyCode);
   const sendResult = await sendEmail(c.env, {
     to: inv.email,
     subject: `You're invited to ${identity.productName}`,
@@ -1292,6 +1292,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   }
 
   if (body.status === "disabled") {
+    await revokeUserTokens(c.env.DB, id);
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
     await closePersonalMailOnDisable(c.env.DB, id);
@@ -1374,6 +1375,7 @@ app.delete("/:id", requirePermission("users.manage"), async (c) => {
     }
   }
 
+  await revokeUserTokens(c.env.DB, id);
   await bustUserSessions(c.env, id);
   await bustBannerForUser(c.env, id);
   await db.delete(sessions).where(eq(sessions.user_id, id));
@@ -1448,7 +1450,6 @@ app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c
       email: invitations.email,
       role_id: invitations.role_id,
       role_name: roles.name,
-      token: invitations.token,
       expires_at: invitations.expires_at,
       created_at: invitations.created_at,
       accepted_at: invitations.accepted_at,
@@ -1471,10 +1472,7 @@ app.get("/invitations", requirePermissionOrSalesDirector("users.read"), async (c
     .where(and(...inviteConds))
     .orderBy(desc(invitations.created_at));
   return c.json({
-    invitations: rows.map((r) => ({
-      ...r,
-      invite_url: publicUrl(c.env, `/invite/${r.token}`),
-    })),
+    invitations: rows,
   });
 });
 
@@ -1693,6 +1691,7 @@ app.post("/:id/require-password-change", requirePermission("users.manage"), asyn
   )
     .bind(id)
     .run();
+  await revokeUserTokens(c.env.DB, id);
   await bustUserSessions(c.env, id);
   const ended = await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(id).run();
   const sessionsEnded = Number(ended.meta?.changes ?? 0);

@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import type { Env } from "../types";
+import { clearAuthAttempts, reserveAuthAttempt } from "../services/authAttempts";
 
 
 const RL_PREFIX = "rl:";
@@ -35,9 +36,17 @@ export function visitorIp(c: HeaderSource): string {
 const keyFor = (bucket: string, key: string) =>
   `${RL_PREFIX}${bucket}:${key.replace(/[^a-zA-Z0-9._@:-]/g, "_")}`;
 
+/** False when Cloudflare gave one shared address for many visitors and no visitor address was forwarded. */
+export function isOwnAddress(address: string): boolean {
+  return address !== WORKER_SUBREQUEST_IP && address !== "unknown";
+}
+
 /**
  * Check + increment the limiter for (bucket, key). Returns a 429 Response the
  * caller should `return` immediately when over the cap, else null (allowed).
+ * One database statement counts and compares, so a parallel burst cannot pass
+ * the cap. A database error lets the call through: a caller that guards a
+ * secret calls reserveAuthAttempt itself and refuses on error.
  */
 export async function checkRateLimit(
   c: Context<{ Bindings: Env }>,
@@ -46,38 +55,18 @@ export async function checkRateLimit(
   max = 10,
   windowSec = 900,
 ): Promise<Response | null> {
-  const kv = c.env.SESSION_CACHE;
-  if (!kv || !key) return null;
-  const fullKey = keyFor(bucket, key);
-
-  let current = 0;
+  if (!key) return null;
   try {
-    const raw = await kv.get(fullKey);
-    if (raw) {
-      const n = Number.parseInt(raw, 10);
-      if (Number.isFinite(n)) current = n;
-    }
-  } catch (e) {
-    console.warn("[rate-limit] KV read failed, allowing:", e);
-    return null;
-  }
-
-  if (current >= max) {
+    const verdict = await reserveAuthAttempt(c.env.DB, keyFor(bucket, key), { max, windowSec }, Math.floor(Date.now() / 1000));
+    if (verdict.allowed) return null;
     return c.json(
-      {
-        error: "Too many attempts. Please wait a few minutes and try again.",
-        retryAfterSec: windowSec,
-      },
+      { error: "Too many attempts. Please wait a few minutes and try again.", retryAfterSec: verdict.retryAfterSec },
       429,
     );
-  }
-
-  try {
-    await kv.put(fullKey, String(current + 1), { expirationTtl: windowSec });
   } catch (e) {
-    console.warn("[rate-limit] KV write failed:", e);
+    console.warn("[rate-limit] counter unavailable, allowing:", e);
+    return null;
   }
-  return null;
 }
 
 /** Fire-and-forget reset on a successful attempt (clears the counter). */
@@ -86,11 +75,5 @@ export async function clearRateLimit(
   bucket: string,
   key: string,
 ): Promise<void> {
-  const kv = c.env.SESSION_CACHE;
-  if (!kv || !key) return;
-  try {
-    await kv.delete(keyFor(bucket, key));
-  } catch (e) {
-    console.warn("[rate-limit] KV delete failed:", e);
-  }
+  if (key) await clearAuthAttempts(c.env.DB, keyFor(bucket, key));
 }

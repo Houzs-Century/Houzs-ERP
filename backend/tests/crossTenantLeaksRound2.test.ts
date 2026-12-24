@@ -20,6 +20,7 @@
 // must DEGRADE to a no-op on a single-company / pre-migration install, and a
 // test that only checked "it refuses" would have let a fix ship that blanked
 // Houzs. Both directions are asserted for every one.
+import { runAttemptSql, type AttemptStore } from "./lib/fakeAuthAttempts";
 import { describe, expect, test } from "vitest";
 import {
   activeCompanyCodePred,
@@ -59,6 +60,7 @@ function ctx(opts: {
 type Recorded = { sql: string; binds: unknown[] };
 function fakeDb(answer: (sql: string, binds: unknown[]) => unknown) {
   const seen: Recorded[] = [];
+  const attempts: AttemptStore = new Map();
   const db = {
     prepare(sql: string) {
       let binds: unknown[] = [];
@@ -70,6 +72,8 @@ function fakeDb(answer: (sql: string, binds: unknown[]) => unknown) {
           return { results: (Array.isArray(r) ? r : []) as T[] };
         },
         async first<T>() {
+          const counted = runAttemptSql(attempts, sql, binds);
+          if (counted !== undefined) return counted as T | null;
           seen.push({ sql, binds });
           const r = answer(sql, binds);
           return (Array.isArray(r) ? (r[0] ?? null) : r ?? null) as T | null;

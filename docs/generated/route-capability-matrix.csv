@@ -2192,6 +2192,7 @@ POST,/api/users/:id/totp/disable,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,
 GET,/api/users/impersonation-enabled,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,NO,DECLARED_GATE,backend/src/routes/users.ts
 GET,/api/users/invitations,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermissionOrSalesDirector(""users.read"")",,NO,DECLARED_GATE,backend/src/routes/users.ts
 DELETE,/api/users/invitations/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/users.ts
+POST,/api/users/invitations/:id/link,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/userInviteLinks.ts
 POST,/api/users/invitations/:id/resend,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/users.ts
 POST,/api/users/invite,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermissionOrSalesDirector(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/users.ts
 DELETE,/api/users/me/profile-pic,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/users.ts
