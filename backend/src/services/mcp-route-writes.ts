@@ -1,5 +1,5 @@
 import { gateWords } from "./mcp-gate-words";
-import { PARTLY, savedPart } from "./mcp-outcome";
+import { isUnknownOutcome, OUTCOME_UNKNOWN, PARTLY, savedPart, unknownStatus } from "./mcp-outcome";
 import { stuckLockNote, writeHoldingTheLock } from "./mcp-so-lease";
 import { currentPath, identityKeys, readRecord } from "./mcp-current-value";
 import { listChanges, type ListRule } from "./mcp-list-diff";
@@ -19,7 +19,8 @@ import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
-import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
+import { PENDING_TTL_MS } from "./mcp-actions";
+import { fmtDateTime } from "../scm/shared/format";
 import { isBulkPayload, runBulkChange } from "./mcp-bulk";
 import type { BulkRun } from "./mcp-bulk-store";
 import { confirmUpload, isUploadRow } from "./mcp-uploads";
@@ -585,6 +586,8 @@ export type RouteWriteDeps = {
   now(): number;
   approvalsUrl(): string;
   bulk?: BulkRun;
+  /** When this person last sent the very same new record through the AI within the hour, or null. */
+  twin?(payload: Record<string, unknown>): Promise<string | null>;
   recorded?(row: PendingAction, done: { route: CatalogRoute; tier: string; company: string | null; before: unknown; after: unknown; body: Obj }): Promise<void>;
 };
 
@@ -688,9 +691,11 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const known = before !== null;
   const now = deps.now();
   const expiresAt = now + PENDING_TTL_MS;
+  const twinAt = creates(route, beforePath) && deps.twin ? await deps.twin({ method, path: asked, company: req.company, body }).catch(() => null) : null;
   const lines = [
     req.title ? show(req.title) : relay ? `${method} ${asked.replace(relayToken(relay), `<the record step ${relay} opens>`)}` : `${method} ${asked}`,
     `Company: ${req.company ?? "your current company"}${known || relay ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
+    ...(twinAt ? [`Warning: you already sent exactly this through the AI at ${fmtDateTime(twinAt)} (Malaysia time). Check the ERP first; approve this only if you want a second one.`] : []),
     ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
@@ -713,8 +718,9 @@ export function routeOutcomeText(status: number, body: unknown): { ok: boolean; 
   const err = typeof b.error === "string" ? b.error : "";
   const msg = typeof b.message === "string" ? b.message : typeof b.reason === "string" ? b.reason : "";
   const detail = [err, msg].filter(Boolean).join(": ");
-  if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
-  if (status >= 200 && status < 300) {
+  const savedAnyway = b.error === "so_edit_lease_release_failed";
+  if (unknownStatus(status) && !savedAnyway) return { ok: false, text: OUTCOME_UNKNOWN };
+  if (savedAnyway || (status >= 200 && status < 300)) {
     const part = savedPart(body);
     if (part.savedNothing) return { ok: false, text: `Not done: ${part.missed.join("; ")}.` };
     if (part.missed.length) return { ok: true, partial: true, text: `${PARTLY}: the ERP saved the change under your name, but ${part.missed.join("; ")}. Finish that part in the ERP; do not send the whole change again.` };
@@ -785,10 +791,10 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const refuse = async (text: string, status: number, note: string): Promise<RouteOut> => {
     await deps.finish(row.id, "failed", note);
     await deps.audit({
-      action: "ai_connector.write_refused",
+      action: isUnknownOutcome(text) ? "ai_connector.write_unknown" : "ai_connector.write_refused",
       entityType: hit?.route.module ?? "ai_connector",
       entityId: path.slice(0, 200),
-      summary: `Through the AI Connector, refused at confirm (${note}): ${row.summary}`.slice(0, 500),
+      summary: `Through the AI Connector, ${isUnknownOutcome(text) ? "sent, but the result is not known" : "refused at confirm"} (${note}): ${row.summary}`.slice(0, 500),
       meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, company, reason: note, status, ...forWhom },
       actorId: deps.user.id,
       actorEmail: deps.user.email,
@@ -848,8 +854,8 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   if (!who.ok) return refuse(`Not done: ${who.why}. Propose it again.`, 409, "recipient unread");
   if (JSON.stringify(who.list) !== JSON.stringify(Array.isArray(p.recipients) ? p.recipients : [])) return refuse("Not done: who this would be sent to changed since it was proposed. Read it again and propose again.", 409, "recipient changed");
   const res = route.soLease
-    ? await writeHoldingTheLock(deps, { rowId: row.id, path, company, order: before }, (lease) => deps.write(row.id, method, path, body, company, undefined, lease))
-    : await deps.write(row.id, method, path, body, company);
+    ? await writeHoldingTheLock(deps, { rowId: row.id, path, company, order: before }, (lease) => noAnswerIsUnknown(deps.write(row.id, method, path, body, company, undefined, lease)))
+    : await noAnswerIsUnknown(deps.write(row.id, method, path, body, company));
   if ("problem" in res) return refuse(res.problem, res.status, "order lock");
   const out = routeOutcomeText(res.status, res.body);
   if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);
@@ -885,6 +891,8 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   await deps.recorded?.(row, { route, tier: call.tier, company, before, after, body: stored });
   return { text: `${out.text}${stuckLockNote(res.body)}`, isError: false, status: res.status, note: "", target, ...(out.partial ? { partial: true } : {}), ...(creates(route, beforePath) ? { created: res.body } : {}) };
 }
+
+const noAnswerIsUnknown = (sent: Promise<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown }> => sent.catch(() => ({ status: 500, body: null }));
 
 /** Is this pending row a route write? */
 export const isRouteRow = (row: PendingAction): boolean => row.kind === ROUTE_ACTION_KIND;

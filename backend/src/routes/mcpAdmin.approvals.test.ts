@@ -97,6 +97,21 @@ describe("the Approve click (review 2026-12-15, nits)", () => {
     expect(seen.some((s) => /(SUM|COUNT)\([\s\S]*mcp_pending_actions/i.test(s.sql))).toBe(false);
   });
 
+  it("a second yes gets the first answer back and writes nothing; an id that is not theirs gets the neutral refusal", async () => {
+    for (const [stored, status, says] of [[{ outcome: "done", outcome_note: "HTTP 201", used_at: "2026-12-25T02:00:00Z", expires_at: "2026-12-25T02:10:00Z" }, 200, /^Already done .*Do not propose it again/], [null, 404, /^Houzs ERP has no confirmation with that id/]] as const) {
+      const seen: Seen[] = [];
+      const db = fakeDb(seen, (sql) => (/^\s*SELECT outcome, outcome_note/.test(sql) ? stored : null));
+      const on = { prepare: (sql: string) => (/FROM app_settings/.test(sql) ? { bind: () => ({ all: async () => ({ results: [{ key: ACTIONS_KEY, value: "true" }] }) }) } : db.prepare(sql)) };
+      const c = { env: { DB: on }, req: { url: "https://erp.example.com/mcp", header: () => undefined }, get: () => undefined } as unknown as Parameters<typeof confirmTool>[0];
+      const id = { user: { id: 9, email: "zz@example.com", name: "ZZ", permissions_set: new Set<string>() }, tokenId: "mcpt_conn", clientId: "zz" } as unknown as Parameters<typeof confirmTool>[1];
+      const out = await confirmTool(c, id, "tok", "mcpx_9");
+      expect(out.status).toBe(status);
+      expect(out.result.content[0]?.text).toMatch(says);
+      expect(seen.find((s) => /SELECT outcome, outcome_note/.test(s.sql))?.args).toEqual(["mcpx_9", "mcpt_conn", 9]);
+      expect(seen.some((s) => /INSERT INTO mcp_pending_actions/.test(s.sql))).toBe(false);
+    }
+  });
+
   it("refuses when the AI connection that proposed it was revoked, before minting a token", async () => {
     const seen: Seen[] = [];
     const db = fakeDb(seen, () => null);

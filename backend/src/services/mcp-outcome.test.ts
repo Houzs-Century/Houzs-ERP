@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { bulkOutcome, jobOutcome, runBulkChange } from "./mcp-bulk";
-import type { BulkRowResult } from "./mcp-bulk-store";
+import { actionOutcome } from "./mcp-actions";
+import { bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
+import { OUTCOME_UNKNOWN, repeatedAnswer } from "./mcp-outcome";
+import { writeOutcome } from "./mcp-write-actions";
 import { routeOutcomeText, type RouteWriteDeps } from "./mcp-route-writes";
 import type { PendingAction } from "./mcp-store";
 
@@ -30,7 +33,7 @@ describe("a saved change that missed a part is never called done", () => {
     }
   });
 
-  it("nothing saved at all is not done, with the ERP's own reason", () => {
+  it("a save that wrote no part answers Not done, with the ERP's own reason", () => {
     expect(routeOutcomeText(200, { ok: true, written: { so: false, do: false }, no_do_hint: "Create a DO first." })).toEqual({ ok: false, text: "Not done: Create a DO first." });
     expect(routeOutcomeText(200, { ok: false, moved: 0, failed: 2, crewSyncError: null }).ok).toBe(false);
   });
@@ -72,5 +75,51 @@ describe("a bulk change and a job count a half-finished row as half finished", (
       expect(saved[0]).toMatchObject({ ok: true, text: part });
       expect(finished).toEqual([note]);
     }
+  });
+});
+
+describe("a server error after sending is not known, never Not done", () => {
+  const erred = { error: "zz" };
+  it.each([500, 502, 503, 504])("HTTP %s on every write path", (status) => {
+    for (const out of [routeOutcomeText(status, erred), actionOutcome("email", status, erred), writeOutcome("note", status, erred)]) expect(out).toEqual({ ok: false, text: OUTCOME_UNKNOWN });
+  });
+
+  it("501 is a feature that is not set up, so it never wrote", () => {
+    expect(routeOutcomeText(501, { error: "not_set_up" }).text).toMatch(/^Not done: the ERP answered 501/);
+  });
+
+  it("an order that saved but kept its lock is saved, with what may be missing", () => {
+    const out = routeOutcomeText(500, { error: "so_edit_lease_release_failed", message: "zz" });
+    expect(out).toMatchObject({ ok: true, partial: true });
+    expect(out.text).toMatch(/^Partly done: the ERP saved the change .*AutoCount and the delivery orders may not have the change/);
+  });
+
+  it("a bulk row with no known result is left for the person to check, not listed as refused", () => {
+    const rows = [row(1, DONE), row(2, OUTCOME_UNKNOWN, false)];
+    expect(bulkProgress(2, rows)).toEqual({ done: [1], failed: [], uncertain: [2], notRun: [] });
+    expect(bulkOutcome(2, rows).text).toContain("Not known whether these were saved, check each in the ERP: row 2 ZZTEST-2");
+    expect(jobOutcome(2, rows).text).toContain("may or may not have gone through: step 2");
+  });
+});
+
+describe("a repeated confirm is told the first answer", () => {
+  const at = "2026-12-25T02:00:00.000Z";
+  const say = (outcome: string, note: string, usedAt = at) => repeatedAnswer({ outcome, note, usedAt, expiresAt: at }, () => "25/12/2026 10:00");
+  it.each([
+    ["done", "HTTP 201", false, /^Already done at 25\/12\/2026 10:00 .*Do not propose it again\.$/],
+    ["done", "Partly done: the lorry run was not set.", false, /Partly done: the lorry run was not set\. Do not propose it again/],
+    ["failed", "HTTP 500", true, /^Already sent once.*It is not known whether this was saved/],
+    ["failed", "stale record", true, /it was not done \(stale record\)/],
+    ["cancelled", "", true, /^Already cancelled/],
+    ["rejected", "", true, /^Already rejected/],
+    ["confirmed", "", true, /no result is saved yet.*do not propose it again until you have/],
+    ["approved", "", true, /no result is saved yet/],
+  ] as const)("%s (%s)", (outcome, note, isError, says) => {
+    const o = say(outcome, note);
+    expect(o.isError).toBe(isError);
+    expect(o.text).toMatch(says);
+  });
+  it("only one that expired unused is offered again", () => {
+    expect(say("", "", "").text).toMatch(/^This confirmation expired .*Propose it again if the person still wants it/);
   });
 });

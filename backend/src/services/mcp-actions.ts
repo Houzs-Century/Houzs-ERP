@@ -9,6 +9,7 @@
 // confirm_action then calls the ERP's OWN route as the person
 // (services/mcp-inner.ts ACTION_ALLOWLIST is the only door).
 // ---------------------------------------------------------------------------
+import { OUTCOME_UNKNOWN, unknownStatus } from "./mcp-outcome";
 import { FETCH_KINDS } from "./mcp-quick";
 import { fmtDateTime } from "../scm/shared/format";
 
@@ -220,7 +221,7 @@ export function actionOutcome(kind: ActionKind, status: number, body: unknown): 
     }
     return { ok: true, text: b.queued === true ? "Done: the email is queued and will be sent in a moment." : "Done: the email was sent. It is in the Mail Center under that mailbox." };
   }
-  if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
+  if (unknownStatus(status)) return { ok: false, text: OUTCOME_UNKNOWN };
   const err = str(b.error) || str(b.message);
   if (status === 409 && kind === "meeting") {
     return { ok: false, text: `Not booked: that time clashes${err ? ` (${err})` : ""}. Propose another time.` };

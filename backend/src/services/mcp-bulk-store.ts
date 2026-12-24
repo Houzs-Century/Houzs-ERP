@@ -1,3 +1,4 @@
+import { isUnknownOutcome } from "./mcp-outcome";
 import type { Env } from "../types";
 
 type Db = Env["DB"];
@@ -93,7 +94,7 @@ export function bulkProgress(total: number, rows: readonly BulkRowResult[]): { d
   const out = { done: [] as number[], failed: [] as number[], uncertain: [] as number[], notRun: [] as number[] };
   for (let i = 1; i <= total; i++) {
     const r = by.get(i);
-    (!r ? out.notRun : r.state === "uncertain" ? out.uncertain : r.ok ? out.done : out.failed).push(i);
+    (!r ? out.notRun : r.state === "uncertain" || (!r.ok && isUnknownOutcome(r.text)) ? out.uncertain : r.ok ? out.done : out.failed).push(i);
   }
   return out;
 }

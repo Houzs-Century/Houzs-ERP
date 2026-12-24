@@ -6,6 +6,7 @@
 // and what was looked up. Tables: migration 20261125T2200_mcp_connector.sql.
 // Tokens are stored as SHA-256 hashes only.
 // ---------------------------------------------------------------------------
+import type { StoredConfirmation } from "./mcp-outcome";
 import { actionWeight } from "./mcp-bulk-store";
 import type { Env } from "../types";
 import type { FeedbackStore } from "./mcp-wrong-answer";
@@ -482,6 +483,35 @@ export async function peekPendingAction(db: Db, id: string, tokenId: string, use
     .bind(id, tokenId, userId, new Date().toISOString())
     .first<Record<string, unknown>>();
   return r ? pendingFromRow(r) : null;
+}
+
+const stamp = (v: unknown): string => (v instanceof Date ? v.toISOString() : v === null || v === undefined ? "" : String(v));
+
+/** This person's own confirmation on this connection, whatever became of it. Anyone else's reads as null, exactly like one that never existed. */
+export async function storedConfirmation(db: Db, id: string, tokenId: string, userId: number): Promise<StoredConfirmation | null> {
+  const r = await db
+    .prepare("SELECT outcome, outcome_note, used_at, expires_at FROM mcp_pending_actions WHERE id = ? AND token_id = ? AND user_id = ?")
+    .bind(id, tokenId, userId)
+    .first<Record<string, unknown>>();
+  return r ? { outcome: str(r, "outcome"), note: str(r, "outcome_note"), usedAt: stamp(r.used_at), expiresAt: stamp(r.expires_at) } : null;
+}
+
+/** How far back a new record is compared with the ones the person already sent through the AI. */
+export const TWIN_WINDOW_MS = 60 * 60 * 1000;
+
+/** When this person last sent the very same change (method, path, company and values) through the AI within the last hour, or null. Refused ones do not count; one whose result is not known does. */
+export async function recentTwin(db: Db, userId: number, payload: Record<string, unknown>, now: number): Promise<string | null> {
+  const r = await db
+    .prepare(
+      `SELECT payload_json, used_at FROM mcp_pending_actions
+        WHERE user_id = ? AND kind = 'route' AND used_at > ? AND (outcome IN ('done', 'confirmed', 'approved') OR (outcome = 'failed' AND outcome_note LIKE 'HTTP 5%'))
+        ORDER BY used_at DESC LIMIT 100`,
+    )
+    .bind(userId, new Date(now - TWIN_WINDOW_MS).toISOString())
+    .all<Record<string, unknown>>();
+  const key = (p: Record<string, unknown>): string => JSON.stringify([p.method, p.path, p.company ?? null, p.body ?? null]);
+  const want = key(payload);
+  return r.results.map((x) => ({ at: stamp(x.used_at), row: pendingFromRow(x) })).find((x) => x.row && key(x.row.payload) === want)?.at ?? null;
 }
 
 /** Outcome of a high-tier action waiting on the person's own click in the ERP. */

@@ -16,6 +16,7 @@ vi.mock('../src/scm/lib/pg-supabase-transaction', async (original) => ({
 import { mfgSalesOrders } from '../src/scm/routes/mfg-sales-orders';
 import { SCM_SYSTEM_STAFF_ID } from '../src/scm/middleware/auth';
 import { innerWriteHeaders } from '../src/services/mcp-inner';
+import { OUTCOME_UNKNOWN } from '../src/services/mcp-outcome';
 import { matchRoute, WRITE_CATALOG, type CatalogRoute } from '../src/services/mcp-route-catalog';
 import { confirmRouteAction, WRITE_MODULES, type RouteWriteDeps } from '../src/services/mcp-route-writes';
 import type { ModuleSwitches, PendingAction } from '../src/services/mcp-store';
@@ -88,6 +89,7 @@ let tables: Record<string, Row[]>;
 beforeEach(() => {
   pgLease.length = 0;
   failUpdateOn = '';
+  breakLine = '';
   afterRead = () => undefined;
   tables = {
     mfg_sales_orders: [{
@@ -111,6 +113,7 @@ beforeEach(() => {
 
 const line = (id: string) => tables.mfg_sales_order_items.find((r) => r.id === id)!;
 let failUpdateOn = '';
+let breakLine: '' | 'no answer' | 'HTTP 500' = '';
 let afterRead: () => void = () => undefined;
 const so = () => tables.mfg_sales_orders[0]!;
 const permissions = new Set(['*', 'scm.so.edit_price_after_do', 'scm.so.view_all', 'scm.so.price_override']);
@@ -166,7 +169,11 @@ async function confirm(method: string, path: string, body: Row, extra: Row = {})
     switches: async () => ({ master: true, modules: Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: true }])) as ModuleSwitches }),
     createPending: async () => 'zz',
     finish: async (_id: string, outcome: string, note: string) => { finished.push(`${outcome} ${note}`); },
-    write: async (_id: string, m: string, p: string, b: unknown, _company: unknown, _upload: unknown, lease?: string | null) => send(sent, m, p, b, lease ?? null),
+    write: async (_id: string, m: string, p: string, b: unknown, _company: unknown, _upload: unknown, lease?: string | null) => {
+      if (p === L && breakLine === 'no answer') throw new Error('ZZTEST network went away');
+      if (p === L && breakLine === 'HTTP 500') return { status: 500, body: null };
+      return send(sent, m, p, b, lease ?? null);
+    },
     audit: async (e: Row) => { audits.push(e); },
     now: () => Date.now(),
     approvalsUrl: () => 'https://zztest.invalid',
@@ -276,4 +283,17 @@ describe('a price that did not reach the delivery order', () => {
     expect(r.finished[0]).toMatch(/^done Partly done: /);
     expect(r.audits.map((a) => a.action)).toEqual(['ai_connector.write']);
   });
+});
+
+describe('the ERP breaks after the change was sent', () => {
+  for (const how of ['no answer', 'HTTP 500'] as const) {
+    test(`${how}: the person is told it is not known, it is logged as such, and the lock is still given back`, async () => {
+      breakLine = how;
+      const r = await confirm('PATCH', L, { remark: 'ZZTEST remark' });
+      expect(r.out).toMatchObject({ isError: true, text: OUTCOME_UNKNOWN });
+      expect(r.finished).toEqual(['failed HTTP 500']);
+      expect(r.audits.map((a) => a.action)).toEqual(['ai_connector.write_unknown']);
+      expect(so().edit_lease_token).toBe(null);
+    });
+  }
 });

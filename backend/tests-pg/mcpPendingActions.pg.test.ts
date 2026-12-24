@@ -5,7 +5,7 @@ import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 import { d1Compat } from '../src/db/d1-compat';
-import { actionsEnabled, claimPendingAction, createPendingAction, finishPendingAction, listAwaitingApproval, markAwaitingApproval, setActionsEnabled, takeAwaitingApproval } from '../src/services/mcp-store';
+import { actionsEnabled, claimPendingAction, createPendingAction, finishPendingAction, listAwaitingApproval, markAwaitingApproval, recentTwin, setActionsEnabled, storedConfirmation, takeAwaitingApproval } from '../src/services/mcp-store';
 import { rateLimitRefusal, TOO_MANY_PER_MINUTE, RATE_PER_MINUTE } from '../src/services/mcp-ratelimit';
 import type { Env } from '../src/types';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
@@ -93,6 +93,36 @@ describePg('AI Connector pending actions on Postgres', () => {
     const id = await createPendingAction(d, { tokenId: 'tok_a', userId: 9, kind: 'meeting', payload: {}, summary: 'm', ttlMs: 600_000 });
     expect(await claimPendingAction(d, id, 'tok_a', 9, 'cancelled', true)).not.toBeNull();
     expect(await claimPendingAction(d, id, 'tok_a', 9, 'confirmed', false)).toBeNull();
+  });
+
+  test('a repeated confirm reads its own stored answer; another connection or person reads nothing', async () => {
+    const d = db();
+    const id = await createPendingAction(d, { tokenId: 'tok_a', userId: 7, kind: 'route', payload: {}, summary: 's', ttlMs: 600_000 });
+    expect(await storedConfirmation(d, id, 'tok_a', 7)).toMatchObject({ outcome: '', usedAt: '' });
+    await claimPendingAction(d, id, 'tok_a', 7, 'confirmed', false);
+    await finishPendingAction(d, id, 'done', 'HTTP 201');
+    const mine = await storedConfirmation(d, id, 'tok_a', 7);
+    expect(mine).toMatchObject({ outcome: 'done', note: 'HTTP 201' });
+    expect(Number.isNaN(Date.parse(mine!.usedAt))).toBe(false);
+    expect(await storedConfirmation(d, id, 'tok_b', 7)).toBeNull();
+    expect(await storedConfirmation(d, id, 'tok_a', 8)).toBeNull();
+  });
+
+  test('the same new record sent again within the hour is found; a refused, different or other person one is not', async () => {
+    const d = db();
+    const payload = { method: 'POST', path: '/api/assr', company: 'HOUZS', body: { complaint_issue: 'ZZTEST' } };
+    const send = async (userId: number, outcome: 'done' | 'failed', note: string, p: Record<string, unknown> = payload) => {
+      const id = await createPendingAction(d, { tokenId: 'tok_a', userId, kind: 'route', payload: p, summary: 's', ttlMs: 600_000 });
+      await claimPendingAction(d, id, 'tok_a', userId, 'confirmed', false);
+      await finishPendingAction(d, id, outcome, note);
+    };
+    await send(8, 'done', 'HTTP 201');
+    await send(7, 'failed', 'HTTP 409');
+    await send(7, 'done', 'HTTP 201', { ...payload, body: { complaint_issue: 'other' } });
+    expect(await recentTwin(d, 7, payload, Date.now())).toBeNull();
+    await send(7, 'failed', 'HTTP 500');
+    expect(await recentTwin(d, 7, payload, Date.now())).not.toBeNull();
+    expect(await recentTwin(d, 7, payload, Date.now() + 2 * 60 * 60 * 1000)).toBeNull();
   });
 
   test('two confirms racing on two connections: exactly one wins', async () => {

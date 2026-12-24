@@ -13,6 +13,7 @@ export type SavedPart = { missed: string[]; check: string[]; savedNothing: boole
 export function savedPart(body: unknown): SavedPart {
   const b = obj(body);
   const missed: string[] = [];
+  if (b.error === "so_edit_lease_release_failed") missed.push("the order stays locked for up to a minute, and AutoCount and the delivery orders may not have the change");
   const dos = list(b.doCopyFailed);
   if (dos.length) missed.push(`it was not copied to delivery order ${dos.join(", ")}${words(b.doCopyError) ? ` (${words(b.doCopyError)})` : ""}`);
   const invoices = list(b.siCopyFailed);
@@ -37,3 +38,27 @@ export const PARTLY = "Partly done";
 
 /** Is this saved result a change that went through only in part? */
 export const isPartly = (text: string): boolean => text.startsWith(PARTLY);
+
+/** The change was sent and the ERP answered with an error, or not at all: nobody can say from here whether it was saved. */
+export const OUTCOME_UNKNOWN = "It is not known whether this was saved: the ERP had an error after the change was sent. Open the record in the ERP and check before trying again. Do not propose the same change again until then.";
+
+export const isUnknownOutcome = (text: string): boolean => text.startsWith("It is not known whether this was saved");
+
+/** A 5xx, or no answer. 501 is a feature that is not set up, which never got as far as writing. */
+export const unknownStatus = (status: number): boolean => status >= 500 && status !== 501;
+
+/** One confirmation as stored, for the person and connection that own it. */
+export type StoredConfirmation = { outcome: string; note: string; usedAt: string; expiresAt: string };
+
+/** What a repeated confirm or cancel of one's own confirmation is told: the answer it already got. Nothing runs again. */
+export function repeatedAnswer(row: StoredConfirmation, clock: (iso: string) => string): { text: string; isError: boolean } {
+  const http = Number(/^HTTP (\d{3})$/.exec(row.note)?.[1] ?? 0);
+  const at = row.usedAt ? ` at ${clock(row.usedAt)} (Malaysia time)` : "";
+  const why = row.note && !http ? ` (${row.note.replace(/^Not done:? ?/, "").replace(/\.$/, "")})` : "";
+  if (row.outcome === "done") return { text: `Already done${at}: this was confirmed once and it ran once${isPartly(row.note) ? `. ${row.note}` : "."} Do not propose it again.`, isError: false };
+  if (row.outcome === "failed" && (unknownStatus(http) || isUnknownOutcome(row.note))) return { text: `Already sent once${at}. ${OUTCOME_UNKNOWN}`, isError: true };
+  if (row.outcome === "failed") return { text: `Already answered${at}: it was not done${why}. Read the record again before proposing it again.`, isError: true };
+  if (row.outcome === "cancelled" || row.outcome === "rejected") return { text: `Already ${row.outcome}${at}: nothing was changed.`, isError: true };
+  if (row.usedAt) return { text: `Already confirmed${at}, and no result is saved yet. Look at the record in the ERP before doing anything else; do not propose it again until you have.`, isError: true };
+  return { text: `This confirmation expired at ${clock(row.expiresAt)} (Malaysia time). Nothing was changed. Propose it again if the person still wants it.`, isError: true };
+}

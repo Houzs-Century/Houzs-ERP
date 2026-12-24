@@ -133,13 +133,14 @@ describe("runBulkChange", () => {
     expect(o.text).toMatch(/^Not done: 0 of 2/);
   });
 
-  it("a row that throws is reported, not fatal", async () => {
+  it("a row that throws is reported as not known, never as refused, and the others run", async () => {
     const o = await runBulkChange(fakeDeps([], []), stored(2), "c", true, async (_d, r) => {
       if (r.id.endsWith(".r1")) throw new Error("boom");
       return okOut("Done");
     });
     expect(o.status).toBe(207);
-    expect(o.text).toMatch(/boom/);
+    expect(o.text).toMatch(/Not known whether these were saved, check each in the ERP: row 1 /);
+    expect(o.text).not.toMatch(/boom|Not done/);
   });
 });
 

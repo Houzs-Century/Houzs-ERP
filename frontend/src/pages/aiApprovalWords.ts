@@ -151,7 +151,7 @@ export function resultText(note: string, ok: boolean): string {
   if (n === 401 || n === 403) return RESULTS["no permission"];
   if (n === 404) return "The record was not found.";
   if (n === 409 || n === 428) return "The record had changed or is locked.";
-  return n >= 500 ? "The ERP had an error. Try again later." : "The ERP did not accept the values.";
+  return n >= 500 ? "The ERP had an error, so it is not known whether this was saved. Check the record before sending it again." : "The ERP did not accept the values.";
 }
 
 /** The notes of a change without the lines its badges already show. */

@@ -1,5 +1,5 @@
 import type { PendingAction } from "./mcp-store";
-import { isPartly } from "./mcp-outcome";
+import { isPartly, OUTCOME_UNKNOWN } from "./mcp-outcome";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
@@ -393,14 +393,16 @@ export function bulkOutcome(total: number, rows: readonly BulkRowResult[]): { te
   const p = bulkProgress(total, rows);
   const done = p.done.length;
   const by = new Map(rows.map((r) => [r.row, r]));
-  const failed = [...p.failed, ...p.uncertain].sort((a, b) => a - b).flatMap((n) => by.get(n) ?? []);
+  const failed = p.failed.flatMap((n) => by.get(n) ?? []);
+  const unsure = p.uncertain.flatMap((n) => by.get(n) ?? []);
   const part = partlyOf(rows);
   const text =
-    `${done === total && !part.length ? "Done" : done ? "Partly done" : "Not done"}: ${done} of ${total} rows changed${part.length ? `, ${part.length} of them only in part` : ""}.` +
+    `${done === total && !part.length ? "Done" : done ? "Partly done" : unsure.length ? "Not known" : "Not done"}: ${done} of ${total} rows changed${part.length ? `, ${part.length} of them only in part` : ""}.` +
     (part.length ? `\nOnly in part: ${part.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Partly done:? ?/, "")})`).join("; ")}${part.length > 20 ? ` and ${part.length - 20} more` : ""}` : "") +
     (failed.length ? `\nNot done: ${failed.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}${failed.length > 20 ? ` and ${failed.length - 20} more` : ""}` : "") +
+    (unsure.length ? `\nNot known whether these were saved, check each in the ERP: ${unsure.slice(0, 20).map((r) => `row ${r.row} ${r.record}`).join("; ")}${unsure.length > 20 ? ` and ${unsure.length - 20} more` : ""}` : "") +
     "\nEach row is logged in the change history under your name, via the AI connector.";
-  return { text, done, status: done === total && !part.length ? 200 : done ? 207 : failed[0]?.status || 409 };
+  return { text, done, status: done === total && !part.length ? 200 : done || unsure.length ? 207 : failed[0]?.status || 409 };
 }
 
 /**
@@ -452,7 +454,7 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
       try {
         o = await confirmOne(quiet, sub, clientId, true, undefined, approvedFor);
       } catch (e) {
-        o = { text: `Not done: ${e instanceof Error ? e.message : String(e)}`, isError: true, status: 500, note: "row threw", target };
+        o = { text: OUTCOME_UNKNOWN, isError: true, status: 500, note: `row threw: ${(e instanceof Error ? e.message : String(e)).slice(0, 80)}`, target };
       }
     }
     const wanted = relayKeyOf(stored, i + 1);
