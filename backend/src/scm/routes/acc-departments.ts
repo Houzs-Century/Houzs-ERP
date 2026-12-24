@@ -416,9 +416,9 @@ const withoutStock = (src: ReportSources): ReportSources => ({
 async function carriesStock(src: ReportSources, setup: Setup, basis: DeptBasis, column: DeptColumn): Promise<boolean> {
   if (basis === 'performance' && column === setup.plan.selling) return false;
   const roles = await src.roles();
-  const { byCode } = chartOf(setup.chart);
+  const { byCode, payroll, mixed } = chartOf(setup.chart);
   return STOCK_BUCKETS.some((b) => [STOCK_BUCKET_ROLES[b].opening, STOCK_BUCKET_ROLES[b].closing].some((role) =>
-    (deptOfAccount(byCode.get(roles[role]), setup.plan) ?? resolveDept('sales', setup.plan)) === column));
+    splitPnlLineParts({ block: 'costOfSales', code: roles[role], amountSen: 1, chart: byCode, payroll, mixed, legs: undefined, plan: setup.plan, itemize: false, place: null })[0]!.dept === column));
 }
 
 type PerformanceRead = { ok: true; months: PerformanceMonth[]; by: ReadonlyMap<string, PerformanceMonth[]> | null } | { ok: false; reason: string };
