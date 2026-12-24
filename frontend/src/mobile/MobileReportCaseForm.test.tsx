@@ -17,6 +17,7 @@ vi.mock("../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => asy
 vi.mock("../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => async () => {} }));
 vi.mock("../vendor/scm/components/ChoiceDialog", () => ({ useChoice: () => async () => null }));
 
+import "./MobileServiceCase";
 import { MobileReportCaseForm } from "./MobileReportCaseForm";
 
 const draft = {

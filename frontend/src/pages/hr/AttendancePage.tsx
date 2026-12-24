@@ -11,6 +11,8 @@ import { punchOf, type PunchState } from "./attendanceToday";
 import { HR, useAttendance, useWorkingHours, type WorkDay } from "./hrApi";
 import { cellOf, monthBounds, pad2, type Cell } from "./attendanceMonth";
 import { AttendanceDayPunches } from "./AttendanceDayPunches";
+import { AttendanceTransactions } from "./AttendanceTransactions";
+import { lateLabel, minutesLabel, parseShow } from "./attendanceTransactions";
 import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { ATTENDANCE_STATUSES } from "../../vendor/shared/hr-attendance";
 
@@ -48,12 +50,15 @@ function Avatar({ name, size = 24 }: { name: string; size?: number }) {
   return <span className={cx("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white", avatarColor(name))} style={{ width: size, height: size, fontSize: size * 0.38 }} title={name}>{initials(name)}</span>;
 }
 
-type EditInit = { employeeId: number | null; date: string; status: string; clockIn: string; clockOut: string; attendanceId: number | null };
+type EditInit = { employeeId: number | null; date: string; status: string; clockIn: string; clockOut: string; attendanceId: number | null; reload?: () => void };
 
 export function AttendancePage() {
   const today = todayMY().slice(0, 10);
   const [params, setParams] = useSearchParams();
-  const dayView = params.get("view") === "day";
+  const view = params.get("view");
+  const dayView = view === "day";
+  const txView = view === "transactions";
+  const monthView = !dayView && !txView;
   const dayParam = params.get("date") ?? "";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(dayParam) && dayParam <= today ? dayParam : today;
   const monthParam = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : today.slice(0, 7);
@@ -65,6 +70,15 @@ export function AttendancePage() {
   const first = `${month}-01`;
   const last = `${month}-${pad2(days)}`;
   const to = last < today ? last : today;
+  const ymdParam = (key: string, fallback: string) => {
+    const v = params.get(key) ?? "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : fallback;
+  };
+  const txTo = ymdParam("to", to < first ? today : to);
+  const txFrom = ymdParam("from", first <= txTo ? first : txTo);
+  const txEmployee = Number(params.get("emp")) || null;
+  const openTransactions = (show: "all" | "late", employeeId: number | null) =>
+    setParam({ view: "transactions", from: first, to, show, emp: employeeId == null ? "" : String(employeeId) });
   const grid = useWorkingHours(first, to < first ? first : to);
   const att = useAttendance(today);
   const [edit, setEdit] = useState<EditInit | null>(null);
@@ -86,15 +100,16 @@ export function AttendancePage() {
   const isWeekend = (day: number) => { const dow = new Date(Date.UTC(y, m - 1, day)).getUTCDay(); return dow === 0 || dow === 6; };
 
   const totalsOf = (empId: number) => {
-    let pres = 0, late = 0, abs = 0, lv = 0;
+    let pres = 0, late = 0, lateMin = 0, abs = 0, lv = 0;
     for (const d of dayList) {
       const future = isCurrentMonth && d > todayDay;
-      const c = cellOf(byDay.get(`${empId}-${month}-${pad2(d)}`), future);
-      if (c === "present" || c === "late") { pres++; if (c === "late") late++; }
+      const wd = byDay.get(`${empId}-${month}-${pad2(d)}`);
+      const c = cellOf(wd, future);
+      if (c === "present" || c === "late") { pres++; if (c === "late") { late++; lateMin += wd?.lateMin ?? 0; } }
       else if (c === "absent") abs++;
       else if (c === "leave") lv++;
     }
-    return { pres, late, abs, lv };
+    return { pres, late, lateMin, abs, lv };
   };
 
   const openCell = (empId: number, d: number) => {
@@ -126,10 +141,10 @@ export function AttendancePage() {
     <>
       <HrPageHeader
         title="Attendance"
-        subtitle="Today at the top, the whole month below"
+        subtitle={txView ? "Every day per employee: shift, time in and out, late, early out" : "Today at the top, the whole month below"}
         actions={
           <span className="flex gap-2">
-            <button type="button" className={hrSecondaryBtn} onClick={exportCsv} disabled={!grid.data}>Export</button>
+            {!txView && <button type="button" className={hrSecondaryBtn} onClick={exportCsv} disabled={!grid.data}>Export</button>}
             {canManage && <button type="button" className={hrPrimaryBtn} onClick={() => setEdit({ employeeId: null, date: today, status: "PRESENT", clockIn: "", clockOut: "", attendanceId: null })}>Record attendance</button>}
           </span>
         }
@@ -154,8 +169,9 @@ export function AttendancePage() {
         </div>
 
         <div className="flex gap-1 self-start rounded-lg border border-border bg-surface p-0.5 text-[12px] font-semibold">
-          <button type="button" aria-pressed={!dayView} onClick={() => setParam({ view: "month" })} className={cx("rounded-md px-3 py-1", !dayView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Month</button>
+          <button type="button" aria-pressed={monthView} onClick={() => setParam({ view: "month" })} className={cx("rounded-md px-3 py-1", monthView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Month</button>
           <button type="button" aria-pressed={dayView} onClick={() => setParam({ view: "day", date })} className={cx("rounded-md px-3 py-1", dayView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Day punches</button>
+          <button type="button" aria-pressed={txView} onClick={() => openTransactions("all", null)} className={cx("rounded-md px-3 py-1", txView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Transactions</button>
         </div>
 
         {dayView && (
@@ -164,7 +180,19 @@ export function AttendancePage() {
           </div>
         )}
 
-        {!dayView && <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+        {txView && (
+          <AttendanceTransactions
+            from={txFrom}
+            to={txTo}
+            today={today}
+            show={parseShow(params.get("show"))}
+            employeeId={txEmployee}
+            onChange={setParam}
+            onFix={canManage ? (r, reload) => setEdit({ employeeId: r.employeeId, date: r.workDate, status: r.day?.status ?? "PRESENT", clockIn: r.day?.in?.clock ?? "", clockOut: r.day?.out?.clock.slice(0, 5) ?? "", attendanceId: r.day?.id ?? null, reload }) : null}
+          />
+        )}
+
+        {monthView && <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
           <div className="flex flex-wrap items-center gap-3 border-b border-border-subtle px-3 py-2.5">
             <div className="flex items-center gap-1">
               <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} className="flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2">‹</button>
@@ -184,6 +212,7 @@ export function AttendancePage() {
                 <thead>
                   <tr>
                     <th className="sticky left-0 top-0 z-30 w-[220px] min-w-[220px] border-b border-border-subtle bg-surface-2 px-3 py-1.5 text-left text-[10px] font-bold uppercase tracking-wide text-ink-muted">Employee</th>
+                    {["PRES", "LATE", "LATE TIME", "ABS", "LV"].map((t) => <th key={t} className="sticky top-0 z-20 min-w-[34px] border-b border-l border-border-subtle bg-surface-2 px-1 py-1.5 text-center text-[9px] font-bold text-ink-muted">{t}</th>)}
                     {dayList.map((d) => {
                       const isToday = isCurrentMonth && d === todayDay;
                       return (
@@ -193,7 +222,6 @@ export function AttendancePage() {
                         </th>
                       );
                     })}
-                    {["PRES", "LATE", "ABS", "LV"].map((t) => <th key={t} className="sticky top-0 z-20 min-w-[34px] border-b border-l border-border-subtle bg-surface-2 px-1 py-1.5 text-center text-[9px] font-bold text-ink-muted">{t}</th>)}
                   </tr>
                 </thead>
                 <tbody>
@@ -207,26 +235,29 @@ export function AttendancePage() {
                             <span className="min-w-0"><span className="block truncate text-[12px] font-semibold text-ink">{e.name}</span><span className="block font-mono text-[10px] text-accent">{e.empNo}</span></span>
                           </span>
                         </th>
+                        <td className="border-b border-l border-border-subtle text-center font-semibold text-synced">{t.pres}</td>
+                        <td className="border-b border-border-subtle text-center font-semibold text-time">{t.late > 0 ? <button type="button" title="See the late days" onClick={() => openTransactions("late", e.id)} className="underline decoration-dotted underline-offset-2">{t.late}</button> : 0}</td>
+                        <td className="whitespace-nowrap border-b border-border-subtle px-1.5 text-center font-semibold text-time">{t.lateMin > 0 ? minutesLabel(t.lateMin) : "-"}</td>
+                        <td className="border-b border-border-subtle text-center font-semibold text-err">{t.abs}</td>
+                        <td className="border-b border-border-subtle text-center font-semibold text-ink-muted">{t.lv}</td>
                         {dayList.map((d) => {
                           const future = isCurrentMonth && d > todayDay;
                           const isToday = isCurrentMonth && d === todayDay;
-                          const c = cellOf(byDay.get(`${e.id}-${month}-${pad2(d)}`), future);
+                          const wd = byDay.get(`${e.id}-${month}-${pad2(d)}`);
+                          const c = cellOf(wd, future);
                           const s = CELL[c];
+                          const tip = c === "late" && wd ? `${lateLabel(wd.lateMin)}, in at ${wd.clockIn ?? "-"}` : undefined;
                           const editable = canManage && !future;
                           return (
                             <td key={d} className={cx("border-b border-border-subtle px-0.5 py-1 text-center", isToday ? "bg-primary-soft/30" : isWeekend(d) && "bg-surface-dim/40")}>
                               {editable ? (
-                                <button type="button" onClick={() => openCell(e.id, d)} aria-label={`${e.name} ${month}-${pad2(d)}`} className={cx("mx-auto flex h-6 w-6 items-center justify-center rounded-md text-[9px] font-bold hover:ring-1 hover:ring-primary", s.bg, s.color)}>{s.dot ? <span className="h-1.5 w-1.5 rounded-full bg-synced/70" /> : s.letter}</button>
+                                <button type="button" onClick={() => openCell(e.id, d)} aria-label={`${e.name} ${month}-${pad2(d)}`} title={tip} className={cx("mx-auto flex h-6 w-6 items-center justify-center rounded-md text-[9px] font-bold hover:ring-1 hover:ring-primary", s.bg, s.color)}>{s.dot ? <span className="h-1.5 w-1.5 rounded-full bg-synced/70" /> : s.letter}</button>
                               ) : (
-                                <div className={cx("mx-auto flex h-6 w-6 items-center justify-center rounded-md text-[9px] font-bold", s.bg, s.color)}>{s.dot ? <span className="h-1.5 w-1.5 rounded-full bg-synced/70" /> : s.letter}</div>
+                                <div title={tip} className={cx("mx-auto flex h-6 w-6 items-center justify-center rounded-md text-[9px] font-bold", s.bg, s.color)}>{s.dot ? <span className="h-1.5 w-1.5 rounded-full bg-synced/70" /> : s.letter}</div>
                               )}
                             </td>
                           );
                         })}
-                        <td className="border-b border-l border-border-subtle text-center font-semibold text-synced">{t.pres}</td>
-                        <td className="border-b border-border-subtle text-center font-semibold text-time">{t.late}</td>
-                        <td className="border-b border-border-subtle text-center font-semibold text-err">{t.abs}</td>
-                        <td className="border-b border-border-subtle text-center font-semibold text-ink-muted">{t.lv}</td>
                       </tr>
                     );
                   })}
@@ -243,7 +274,7 @@ export function AttendancePage() {
           init={edit}
           maxDate={today}
           onClose={() => setEdit(null)}
-          onSaved={() => { setEdit(null); grid.reload(); att.reload(); }}
+          onSaved={() => { setEdit(null); grid.reload(); att.reload(); edit.reload?.(); }}
         />
       )}
     </>

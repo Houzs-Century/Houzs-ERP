@@ -80,13 +80,13 @@ async function expectOffered(offered: string[], refused: string[]) {
 describe("MobileConvertWizard step 1 — the Sales Order arm", () => {
   it("SO -> DO offers the orders a delivery may be raised from, not only delivered ones", async () => {
     fakeLists();
-    wrap(<MobileConvertWizard target="do" onBack={() => {}} onCreated={() => {}} />);
+    wrap(<MobileConvertWizard onOpenSo={() => undefined} target="do" onBack={() => {}} onCreated={() => {}} />);
     await expectOffered(OFFERED_SO, REFUSED_SO);
   });
 
   it("SO -> PO offers the same orders (the PO gate's set is pinned equal)", async () => {
     fakeLists();
-    wrap(<MobileConvertWizard target="po" onBack={() => {}} onCreated={() => {}} />);
+    wrap(<MobileConvertWizard onOpenSo={() => undefined} target="po" onBack={() => {}} onCreated={() => {}} />);
     await expectOffered(OFFERED_SO, REFUSED_SO);
   });
 });
@@ -94,7 +94,7 @@ describe("MobileConvertWizard step 1 — the Sales Order arm", () => {
 describe("MobileConvertWizard step 1 — the Delivery Order arm is unchanged", () => {
   it("DO -> SI still offers only transferable delivery orders", async () => {
     fakeLists();
-    wrap(<MobileConvertWizard target="si" onBack={() => {}} onCreated={() => {}} />);
+    wrap(<MobileConvertWizard onOpenSo={() => undefined} target="si" onBack={() => {}} onCreated={() => {}} />);
     await expectOffered(["DO-LOADED", "DO-DISPATCHED"], ["DO-DRAFT", "DO-CANCELLED"]);
   });
 });
@@ -109,13 +109,13 @@ describe("MobileConvertWizard step 1 — SO -> DO needs something left to delive
 
   it("SO -> DO hides the fully delivered order", async () => {
     lists();
-    wrap(<MobileConvertWizard target="do" onBack={() => {}} onCreated={() => {}} />);
+    wrap(<MobileConvertWizard onOpenSo={() => undefined} target="do" onBack={() => {}} onCreated={() => {}} />);
     await expectOffered(["SO-OPEN"], ["SO-DONE"]);
   });
 
   it("SO -> PO still offers it", async () => {
     lists();
-    wrap(<MobileConvertWizard target="po" onBack={() => {}} onCreated={() => {}} />);
+    wrap(<MobileConvertWizard onOpenSo={() => undefined} target="po" onBack={() => {}} onCreated={() => {}} />);
     await expectOffered(["SO-OPEN", "SO-DONE"], []);
   });
 });

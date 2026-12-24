@@ -77,7 +77,7 @@ export function MobileSoActionBar({ docNo, busy, editLocked, addLineLocked, onEd
 }) {
   const [open, setOpen] = useState(false);
   const phone = useSmallViewport();
-  const doDraft = useSoDoDraftAction(doDraftSo, onDoDraftCreated);
+  const doDraft = useSoDoDraftAction(doDraftSo, onDoDraftCreated, editLocked ? null : onEdit);
   const editOff = busy || editLocked || !onEdit;
 
   const rows: MoreRow[] = [];
