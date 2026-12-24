@@ -2129,6 +2129,11 @@
       "check": "D2",
       "key": "CANCEL,CREATE,DELETE,POST,REOPEN,REVERSE,UPDATE ~ CANCEL,CREATE,DELETE,POST,REVERSE,SEND,UPDATE",
       "why": "ONE vocabulary, one PRESENTATION per document: each *_ACTIONS map labels the audit actions that document records. Stock transfers add REOPEN (HC-0294); PO adds SEND because only a PO is sent. A label missing from a map shows the raw action word in History, never a wrong number."
+    },
+    {
+      "check": "D1",
+      "key": "JALAN,JLN,LEBUH,LEBUHRAYA,LENGKOK,LORONG,LRG,MEDAN,OFF,PERSIARAN,SOLOK|backend/src/scm/shared/address-two-lines.ts frontend/src/vendor/shared/address-two-lines.ts",
+      "why": "The same shared file on both sides: the server joins SO lines 2 to 4 into the DO's line 2 and the forms show the same text. Pinned byte-identical by frontend/src/vendor/shared/address-two-lines.canonical.test.ts."
     }
   ]
 }

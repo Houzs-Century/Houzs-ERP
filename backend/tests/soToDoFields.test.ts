@@ -103,6 +103,16 @@ describe("soHeaderToDoSource — every field the owner listed arrives", () => {
     expect(soHeaderToDoSource(fourLine).address2).toBe("Block B, Level 12");
   });
 
+  test("a filled address2 keeps lines 3 and 4, except one that only repeats the town", () => {
+    const filled = { ...nativeSo, address2: "Taman Setia", address3: "JLN 2/149" };
+    expect(soHeaderToDoSource({ ...filled, address4: "Blok C" }).address2).toBe("Taman Setia, JLN 2/149, Blok C");
+    expect(soHeaderToDoSource({ ...filled, address4: "55100 Kuala Lumpur" }).address2).toBe("Taman Setia, JLN 2/149");
+  });
+
+  test("an old town in line 3 shows on the DO form, where saving asks staff to check it", () => {
+    expect(soHeaderToDoSource({ ...nativeSo, address2: "Taman Setia", address3: "81200 Johor Bahru" }).address2).toBe("Taman Setia, 81200 Johor Bahru");
+  });
+
   test("sales location and the rest of the header snapshot", () => {
     const s = soHeaderToDoSource(nativeSo);
     expect(s.salesLocation).toBe("KL Showroom");
