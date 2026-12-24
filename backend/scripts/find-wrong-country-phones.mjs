@@ -30,13 +30,14 @@ const COLS = [
   ["users","phone"],["sales_orders","phone"],["assr_cases","phone"],
   ["sales_entries","customer_phone"],
 ];
+const KEY = { creditors: "creditor_code" };
 try {
   let total = 0;
   for (const [t,c] of COLS) {
     // +60 followed by 11 national digits (Malaysian national is 9-10), or the
     // national part starting with 0 or 2 (no such Malaysian prefix).
     const rows = await pg`
-      SELECT ${pg(c)} AS v, count(*)::int AS n, min(id::text) AS first_id
+      SELECT ${pg(c)} AS v, count(*)::int AS n, min(${pg(KEY[t] ?? "id")}::text) AS first_id
       FROM ${pg(t)}
       WHERE regexp_replace(coalesce(${pg(c)},''),'\D','','g') ~ '^60'
         AND ( length(regexp_replace(coalesce(${pg(c)},''),'\D','','g')) NOT BETWEEN 11 AND 12
