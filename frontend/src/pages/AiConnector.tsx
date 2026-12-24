@@ -19,7 +19,7 @@ type Overview = {
   actionsEnabled: boolean;
   actionSwitches?: { mailReply: boolean; note: boolean };
   moduleSwitches?: unknown;
-  limits?: { perMinute: number; perDay: number };
+  limits?: { perMinute: number };
   stats: { connectedPeople: number; callsToday: number; refusedToday: number; waiting: number };
   requests: (Person & { id: string; reason: string; createdAt: string | null })[];
   connected: (Person & { tokenId: string; app: string; connectedAt: string | null; lastUsedAt: string | null })[];
@@ -562,7 +562,7 @@ function AdminActivity({ ov }: { ov: Overview }) {
       {ov.limits && (
         <Section title="Limits" sub="Fixed for every person; the admin leak check is not counted.">
           <Empty>
-            Each person may make up to {ov.limits.perMinute} AI lookups a minute and {ov.limits.perDay} a day. Over the limit the AI is told to wait a minute (or that the daily limit is reached); nothing breaks.
+            Each person may make up to {ov.limits.perMinute} AI lookups a minute. There is no limit per day, and no limit on how many changes a person approves. Over the per-minute limit the AI is told to wait a minute; nothing breaks.
           </Empty>
         </Section>
       )}
