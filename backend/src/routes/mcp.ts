@@ -1079,7 +1079,8 @@ async function proposeWriteTool(c: Context<HonoEnv>, id: Identity, token: string
 
 const UNKNOWN_CONFIRMATION = "That confirmation is unknown, expired (10 minutes), already used, or belongs to another connection. Propose it again.";
 
-async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, confirmationId: string): Promise<Outcome> {
+/** confirm_action: the person said yes in the chat. A high-risk change is only filed for their Approve in the ERP. */
+export async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, confirmationId: string): Promise<Outcome> {
   let target = "confirm";
   if (!confirmationId) return { result: text("Give the confirmationId from the propose_* tool.", true), status: 400, note: "", target };
   const sw: ActionSwitches = await actionSwitches(c.env.DB);

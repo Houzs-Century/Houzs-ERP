@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { Hono } from "hono";
 import mcpAdminRoutes from "./mcpAdmin";
-import { runApprovedAction, runApprovedRow } from "./mcp";
+import { confirmTool, runApprovedAction, runApprovedRow } from "./mcp";
 import * as store from "../services/mcp-store";
+import { ACTIONS_KEY } from "../services/mcp-store";
 import type { PendingAction } from "../services/mcp-store";
 import { UNDO_TOKEN_ID } from "../services/mcp-undo";
 
@@ -82,6 +83,18 @@ describe("the Approve click (review 2026-12-15, nits)", () => {
     expect(undo.status).not.toBe(429);
     expect(seen.some((s) => /SUM\(weight\)/.test(s.sql))).toBe(false);
     expect(Object.keys(store)).not.toContain("confirmedLastDay");
+  });
+
+  it("the yes in the chat is not counted against the day either (owner 2026-12-25)", async () => {
+    const seen: Seen[] = [];
+    const stored = { id: "mcpx_9", kind: "route", payload_json: JSON.stringify({ method: "PATCH", path: "/api/zztest-no-such-route/1", body: {} }), summary: "ZZTEST" };
+    const db = fakeDb(seen, (sql) => (/SUM\(|COUNT\(/i.test(sql) ? { n: 9999 } : /mcp_pending_actions/.test(sql) ? stored : null));
+    const on = { prepare: (sql: string) => (/FROM app_settings/.test(sql) ? { bind: () => ({ all: async () => ({ results: [{ key: ACTIONS_KEY, value: "true" }] }) }) } : db.prepare(sql)) };
+    const c = { env: { DB: on }, req: { url: "https://erp.example.com/mcp", header: () => undefined }, get: () => undefined } as unknown as Parameters<typeof confirmTool>[0];
+    const id = { user: { id: 9, email: "zz@example.com", name: "ZZ", permissions_set: new Set<string>() }, tokenId: "mcpt_conn", clientId: "zz" } as unknown as Parameters<typeof confirmTool>[1];
+    const out = await confirmTool(c, id, "tok", "mcpx_9");
+    expect(out).toMatchObject({ status: 400, note: "route not writable" });
+    expect(seen.some((s) => /(SUM|COUNT)\([\s\S]*mcp_pending_actions/i.test(s.sql))).toBe(false);
   });
 
   it("refuses when the AI connection that proposed it was revoked, before minting a token", async () => {
