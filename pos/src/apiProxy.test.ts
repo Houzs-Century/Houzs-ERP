@@ -11,7 +11,8 @@ describe("the POS API proxy", () => {
     const seen = vi.fn(async (_req: Request) => new Response("ok"));
     vi.stubGlobal("fetch", seen);
     await onRequest({ request: new Request("https://pos.test/api/x?y=1", { headers }), env: {} });
-    expect(seen.mock.calls[0][0].headers.get("X-Houzs-Client-IP")).toBe(wanted);
-    expect(seen.mock.calls[0][0].url).toMatch(/\/api\/x\?y=1$/);
+    const sent = seen.mock.calls[0]?.[0];
+    expect(sent?.headers.get("X-Houzs-Client-IP")).toBe(wanted);
+    expect(sent?.url).toMatch(/\/api\/x\?y=1$/);
   });
 });
