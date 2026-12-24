@@ -189,7 +189,7 @@ type Reads = {
 function onceReads(sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): Reads {
   const db = dbSources(sb, companyId, layoutIds, release);
   const months = once(() => ledgerMonthSums(sb, companyId, null, null));
-  const moves = once(() => loadOwnedMovementsUpTo(sb, companyId, LAST_DAY, true));
+  const moves = once(() => loadOwnedMovementsUpTo(sb, companyId, LAST_DAY));
   const warehouses = once(() => bucketByWarehouse(sb, companyId));
   const closings = once(() => readClosings(sb, companyId));
   const teams = new Map<string, ReturnType<typeof loadTeamSums>>();
