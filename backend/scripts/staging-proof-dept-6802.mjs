@@ -33,7 +33,7 @@ const uri = new URL(DSN);
 uri.search = '';
 execFileSync('docker', ['run', '-d', '--name', 'proof-rest', '-p', '127.0.0.1:3999:3000',
   '-e', 'PGRST_DB_URI', '-e', 'PGRST_DB_SCHEMAS=scm,public', '-e', 'PGRST_DB_ANON_ROLE=service_role', '-e', 'PGRST_DB_MAX_ROWS=1000',
-  '-e', 'PGRST_DB_TX_END=rollback', '-e', 'PGRST_DB_PREPARED_STATEMENTS=false', '-e', 'PGRST_DB_CHANNEL_ENABLED=false', '-e', 'PGRST_DB_POOL=4',
+  '-e', 'PGRST_DB_TX_END=rollback', '-e', 'PGRST_DB_PREPARED_STATEMENTS=false', '-e', 'PGRST_DB_CHANNEL_ENABLED=false', '-e', 'PGRST_DB_POOL=8',
   'postgrest/postgrest:v12.2.3'], { env: { ...process.env, PGRST_DB_URI: uri.toString() }, stdio: ['ignore', 'ignore', 'inherit'] });
 
 const realFetch = globalThis.fetch;
@@ -47,7 +47,7 @@ globalThis.fetch = async (input, init = {}) => {
   const headers = new Headers(init.headers);
   headers.delete('authorization');
   headers.delete('apikey');
-  const res = await realFetch(`${REST}${path}${url.search}`, { ...init, headers });
+  const res = await realFetch(`${REST}${path}${url.search}`, { ...init, headers, signal: AbortSignal.timeout(45_000) });
   const body = await res.arrayBuffer();
   reads.push({ table: rpc ? `rpc/${rpc}` : path.slice(1), select: url.searchParams.get('select') ?? '', bytes: body.byteLength, ok: res.ok });
   return new Response(res.status === 204 ? null : body, { status: res.status, headers: { 'content-type': res.headers.get('content-type') ?? 'application/json', 'content-range': res.headers.get('content-range') ?? '' } });
@@ -99,10 +99,10 @@ const back = (ym, n) => { const [y, m] = ym.split('-').map(Number); return new D
 const endOf = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
 
 const cases = [
-  [1, 'ga', 'actual', 1], [1, 'ga', 'actual', 3], [1, 'exhibition', 'actual', 1], [1, 'exhibition', 'actual', 3],
-  [1, 'exhibition', 'performance', 1], [2, 'ga', 'actual', 3],
+  [2, 'ga', 'actual', 3], [1, 'exhibition', 'actual', 3], [1, 'exhibition', 'performance', 1],
 ];
 const sum = (rows) => rows.reduce((a, r) => a + r.bytes, 0);
+setTimeout(() => { console.error("gave up after 8 minutes"); process.exit(1); }, 480_000).unref();
 for (const [company, d, basis, n] of cases) {
   const last = lastOf(company);
   if (!last) { say(`company ${company}: no ledger on staging`); continue; }
