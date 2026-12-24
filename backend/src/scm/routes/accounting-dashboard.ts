@@ -52,7 +52,7 @@ import { monthFigures, sortedMonths, type ForecastAccount } from '../shared/fore
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import {
-  buildBalanceSheet, buildPnl, dbSources, estimatesOn, LAST_DAY, loadTeamSums, monthSumsFor, sectionResolver,
+  buildBalanceSheet, buildPnl, dbSources, estimatesOn, LAST_DAY, loadTeamSums, monthSumsFor, once, sectionResolver,
   type AccountRow, type PnlReport, type ReportLine, type ReportSources, type SumRow,
 } from './accounting-reports';
 import type { CardPayoutFacts } from '../../acc/card-in-bank';
@@ -153,19 +153,6 @@ type Preload = {
 
 const staffCodesOf = (layout: Layout): Set<string> => new Set(codesUnder(layout.blocks.expenses ?? [], STAFF_COST_CATEGORY_ID));
 
-const once = <T>(read: () => Promise<T>): (() => Promise<T>) => {
-  let got: Promise<T> | null = null;
-  return () => (got ??= read());
-};
-const oncePer = <K, T>(read: (key: K) => Promise<T>): ((key: K) => Promise<T>) => {
-  const got = new Map<K, Promise<T>>();
-  return (key) => {
-    const hit = got.get(key) ?? read(key);
-    got.set(key, hit);
-    return hit;
-  };
-};
-
 async function readClosings(sb: Sb, companyId: number): Promise<{ ok: true; months: Set<string> } | Fail> {
   const { data, error } = await sb.from('journal_entries').select('source_doc_no, reversed').eq('company_id', companyId).eq('source_type', 'STOCKADJ');
   if (error) return { ok: false, reason: `closing entries: ${failed(error)}` };
@@ -207,7 +194,7 @@ function onceReads(sb: Sb, companyId: number, layoutIds: number[], release: Rele
   const closings = once(() => readClosings(sb, companyId));
   const teams = new Map<string, ReturnType<typeof loadTeamSums>>();
   const report: ReportSources = {
-    accounts: once(db.accounts), roles: once(db.roles), booksOpening: once(db.booksOpening), layout: oncePer(db.layout), release: db.release,
+    accounts: db.accounts, roles: db.roles, booksOpening: db.booksOpening, layout: db.layout, release: db.release,
     sums: async (from, to) => {
       const m = await months();
       return m.ok ? sumsOfWholeMonths(m.sums, from, to) : { ok: false, reason: `ledger: ${m.reason}` };
