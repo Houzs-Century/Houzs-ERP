@@ -680,6 +680,32 @@ describe("approvals through MCP (audit 2026-12-15): pending_approvals, approve, 
     expect(rows[1].payload).toMatchObject({ path: "/api/scm/payment-vouchers/c/reject", body: { note: "wrong bank" } });
   });
 
+  it("a full list and a delivery order's cancel request are both named, so nobody is told nothing else waits", async () => {
+    const d = docs();
+    (d["/api/scm/cancel-requests"] as { requests: unknown[] }).requests.push({ doc_type: "DO", doc_key: "do1", status: "REQUESTED" });
+    d["/api/scm/so-amendments"] = { amendments: Array.from({ length: 500 }, (_, i) => ({ id: `a${i}`, status: "REJECTED" })) };
+    const got = JSON.parse((await runRouteTool(as(d), "pending_approvals", {}, "HOUZS")).text) as { complete: boolean; incomplete: string[]; company: string };
+    expect(got.complete).toBe(false);
+    expect(got.company).toBe("HOUZS");
+    expect(got.incomplete.join(" | ")).toMatch(/so amendment \(only the newest 500 are read.*cancel requests on delivery orders \(1 waiting/);
+  });
+
+  it("the card of a voucher approval, a part receipt and its invoice says it posts", async () => {
+    const rows: PendingAction[] = [];
+    const d = holding(["*"], { "/api/scm/payment-vouchers/c": { paymentVoucher: voucher("c", { checked_at: "t2" }) } }, rows);
+    const ask = async (path: string, body: Record<string, unknown>) => (await proposeRouteChange(d, { method: "POST", path, body, company: "HOUZS", beforePath: null, title: null })).text;
+    expect(await ask("/api/scm/payment-vouchers/c/approve", {})).toContain("also POSTS the voucher");
+    expect(await ask("/api/scm/grns/from-po-items", { picks: [{ poItemId: "zz1", qty: 2 }] })).toContain("POSTED at once: the stock goes in");
+    expect(await ask("/api/scm/purchase-invoices/from-grn-items", { picks: [{ grnItemId: "zz1", qty: 2 }] })).toContain("invoice is POSTED at once");
+    expect(await ask("/api/scm/grns/from-pos", { purchaseOrderIds: ["zz1"] })).toContain("POSTED at once");
+  });
+
+  it.each([[undefined], [[]], [[{ poItemId: "zz1" }]], [[{ poItemId: "zz1", quantity: 2 }]], [[{ poItemId: "zz1", qty: 0 }]], [[{ poItemId: "zz1", qty: "2" }]], [[{ qty: 2 }]], [[{ poItemId: "zz1", qty: 2, note: "x" }]]])("a part receipt without a line id and a number above 0 gets no card: %j", async (picks) => {
+    const out = await proposeRouteChange(holding(["*"], {}), { method: "POST", path: "/api/scm/grns/from-po-items", body: picks ? { picks } : {}, company: "HOUZS", beforePath: null, title: null });
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/poItemId \(the line's id\) and qty \(a number above 0\)/);
+  });
+
   it("a list that fails to load, or shows only part, is said to be missing instead of counting as empty", async () => {
     const broken = holding(["*"], { ...docs(), ...vouchers({ PREPARED: 4, CHECKED: 1 }) });
     const read = broken.read;

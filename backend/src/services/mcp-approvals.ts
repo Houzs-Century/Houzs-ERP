@@ -26,6 +26,7 @@ type Source = {
   list: string;
   rows: string;
   pending: (r: Obj) => boolean;
+  cap?: number;
   waitingInErp?: (list: Obj) => number;
   item: (r: Obj) => Omit<PendingItem, "kind">;
   approve: (r: Obj, reason: string) => Call | string;
@@ -34,10 +35,14 @@ type Source = {
 
 const needReason = (reason: string, call: Call): Call | string => (reason ? call : "Give the reason: the person who asked needs to know why.");
 
+const CANCEL_LIST = "/api/scm/cancel-requests";
+const CANCEL_DOCS = ["SO", "PO"];
+
 const cancelSource = (kind: string, docType: string, base: string): Source => ({
   kind,
-  list: "/api/scm/cancel-requests",
+  list: CANCEL_LIST,
   rows: "requests",
+  cap: 500,
   pending: (r) => s(r.doc_type) === docType,
   item: (r) => ({ id: s(r.doc_key), number: s(r.doc_key), what: `cancel ${docType} ${s(r.doc_key)}: ${s(r.reason)}`, status: s(r.status), requestedAt: s(r.requested_at) }),
   approve: (r, reason) => ({ method: "POST", path: `${base}/${enc(s(r.doc_key))}/cancel-request/approve`, body: reason ? { remark: reason } : {} }),
@@ -72,6 +77,7 @@ export const APPROVAL_SOURCES: readonly Source[] = [
     kind: "so_amendment",
     list: "/api/scm/so-amendments",
     rows: "amendments",
+    cap: 500,
     pending: (r) => s(r.status) in SO_AMENDMENT_STEP,
     item: (r) => ({ id: s(r.id), number: pick(r, "amendment_no"), what: `SO amendment on ${s(r.so_doc_no)} (${SO_AMENDMENT_STEP[s(r.status)] === "approve-so" ? "SO revision" : "PO revision"}): ${s(r.reason)}`, status: s(r.status), requestedAt: s(r.created_at) }),
     approve: (r) => ({ method: "PATCH", path: `/api/scm/so-amendments/${enc(s(r.id))}/${SO_AMENDMENT_STEP[s(r.status)] ?? "approve-so"}`, body: {} }),
@@ -81,6 +87,7 @@ export const APPROVAL_SOURCES: readonly Source[] = [
     kind: "po_amendment",
     list: "/api/scm/po-amendments",
     rows: "amendments",
+    cap: 500,
     pending: (r) => s(r.status) === "REQUESTED",
     item: (r) => ({ id: s(r.id), number: pick(r, "amendment_no"), what: `PO amendment on ${s(r.po_number)}: ${s(r.reason)}`, status: s(r.status), requestedAt: s(r.created_at) }),
     approve: (r) => ({ method: "PATCH", path: `/api/scm/po-amendments/${enc(s(r.id))}/approve`, body: {} }),
@@ -108,6 +115,7 @@ export const APPROVAL_SOURCES: readonly Source[] = [
     kind: "sales_change_request",
     list: "/api/sales/entries/change-requests",
     rows: "requests",
+    cap: 200,
     pending: (r) => s(r.status) === "pending",
     item: (r) => ({ id: s(r.id), number: s(r.doc_no), what: `change to sale ${s(r.doc_no)} (${s(r.customer_name)}): ${s(r.summary)}`, status: s(r.status), requestedAt: s(r.created_at) }),
     approve: (r, reason) => ({ method: "POST", path: `/api/sales/entries/change-requests/${enc(s(r.id))}/approve`, body: reason ? { note: reason } : {} }),
@@ -117,6 +125,7 @@ export const APPROVAL_SOURCES: readonly Source[] = [
     kind: "payment_backdate",
     list: "/api/scm/payment-backdate-requests",
     rows: "requests",
+    cap: 500,
     pending: (r) => s(r.status) === "REQUESTED",
     item: (r) => ({ id: s(r.id), number: s(r.so_doc_no), what: `backdated payment on ${s(r.so_doc_no)}, paid ${s(r.paid_at)} by ${s(r.method)}: ${s(r.reason)}`, status: s(r.status), requestedAt: s(r.created_at) }),
     approve: (r, reason) => ({ method: "POST", path: `/api/scm/payment-backdate-requests/${enc(s(r.id))}/approve`, body: reason ? { note: reason } : {} }),
@@ -166,8 +175,12 @@ export async function pendingApprovals(deps: Pick<RouteWriteDeps, "read" | "user
     const waiting = rowsOf(r, src.rows).filter(src.pending);
     for (const row of waiting) items.push({ kind: src.kind, ...src.item(row) });
     const total = src.waitingInErp?.(obj(r.value)) ?? waiting.length;
+    if (src.cap && rowsOf(r, src.rows).length >= src.cap) incomplete.push(`${kindWords(src.kind)} (only the newest ${src.cap} are read, so an older one may be waiting)`);
     if (total > waiting.length) incomplete.push(`${kindWords(src.kind)} (${total - waiting.length} more are waiting than the list shows)`);
   }
+  const cancels = await (lists.get(CANCEL_LIST) ?? deps.read(CANCEL_LIST, company));
+  const elsewhere = rowsOf(cancels, "requests").filter((r) => !CANCEL_DOCS.includes(s(r.doc_type))).length;
+  if (elsewhere) incomplete.push(`cancel requests on delivery orders (${elsewhere} waiting; look at them in the ERP, they cannot be decided from here)`);
   return { items, notOpen, incomplete };
 }
 

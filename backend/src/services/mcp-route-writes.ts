@@ -439,10 +439,24 @@ export function bodyRefusal(route: CatalogRoute, body: unknown, allowRemovals = 
   if (unknown.length) return `This route does not read ${unknown.join(", ")}. Fields it takes: ${route.body.length ? route.body.join(", ") : "none"}.`;
   const wrong = keys.find((k) => route.types?.[k] !== undefined && !typeFits(route.types[k], obj(body)[k]));
   if (wrong) return `${wrong} must be ${route.types?.[wrong]?.split("|").join(" or ")}.`;
+  for (const [list, need] of Object.entries(route.rowsNeed ?? {})) {
+    const bad = rowsRefusal(list, need, obj(body)[list]);
+    if (bad) return bad;
+  }
   const left = (route.requireKeys ?? []).filter((k) => !(k in obj(body)));
   if (left.length) return `Through the AI this route needs every field, because a field left out is reset: missing ${left.join(", ")}. Read the current values first and send them all.`;
   return bankRefusal(route, body);
 }
+
+const rowsRefusal = (list: string, need: Record<string, "id" | "quantity">, rows: unknown): string | null => {
+  const says = `each row of ${list} needs ${Object.entries(need).map(([k, kind]) => `${k} (${kind === "id" ? "the line's id" : "a number above 0"})`).join(" and ")}`;
+  if (!Array.isArray(rows) || rows.length === 0) return `${list} is missing: ${says}.`;
+  const at = rows.findIndex((r) => {
+    const row = obj(r);
+    return Object.keys(row).some((k) => !(k in need)) || Object.entries(need).some(([k, kind]) => (kind === "id" ? typeof row[k] !== "string" || !row[k].trim() : typeof row[k] !== "number" || !(row[k] > 0)));
+  });
+  return at < 0 ? null : `Row ${at + 1} of ${list} cannot be used: ${says}, and nothing else.`;
+};
 
 /** Does a body value fit a catalogued type such as "string|null", "integer", "array"? */
 export function typeFits(type: string, v: unknown): boolean {

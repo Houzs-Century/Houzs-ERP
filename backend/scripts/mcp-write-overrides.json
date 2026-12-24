@@ -1491,6 +1491,9 @@
    ]
   },
   "POST /api/scm/grns/from-pos": {
+   "cardNotes": [
+    "The receipt is POSTED at once: the stock goes in and the PO counts it as received."
+   ],
    "body": [
     "allocationMethod",
     "deliveryNoteRef",
@@ -9454,6 +9457,15 @@
    ],
    "types": {
     "picks": "array"
+   },
+   "cardNotes": [
+    "The receipt is POSTED at once: the stock goes in and the PO counts it as received. One receipt is made per supplier."
+   ],
+   "rowsNeed": {
+    "picks": {
+     "poItemId": "id",
+     "qty": "quantity"
+    }
    }
   },
   "POST /api/scm/purchase-invoices/from-grn-items": {
@@ -9469,6 +9481,15 @@
    ],
    "types": {
     "picks": "array"
+   },
+   "cardNotes": [
+    "The purchase invoice is POSTED at once, not saved as a draft. One invoice is made per supplier and currency."
+   ],
+   "rowsNeed": {
+    "picks": {
+     "grnItemId": "id",
+     "qty": "quantity"
+    }
    }
   },
   "POST /api/projects/:id/sales-attendees": {
@@ -9506,6 +9527,11 @@
   },
   "POST /api/scm/mfg-sales-orders/:docNo/payments/:id/slip": {
    "needsSlip": "always"
+  },
+  "POST /api/scm/payment-vouchers/:id/approve": {
+   "cardNotes": [
+    "Approving also POSTS the voucher to the accounts."
+   ]
   }
  }
 }

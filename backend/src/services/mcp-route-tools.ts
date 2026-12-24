@@ -25,7 +25,7 @@ export const APPROVAL_TOOLS = [
   {
     name: "pending_approvals",
     title: "Waiting for my approval",
-    description: `What waits for THIS person's decision in the ERP, in one call, read with their own permissions, for these kinds: payment vouchers to check and to approve, SO and PO cancel requests, SO and PO amendments, announcements, HR penalties, sales change requests, backdated payments and mail address requests. Other approvals (leave, claims, overtime) are not in it. Each item has kind + id for approve / reject. If complete is false, say which lists are in incomplete: never tell the person nothing else is waiting.`,
+    description: `What waits for THIS person's decision in the ERP, in one call, read with their own permissions, for these kinds: payment vouchers to check and to approve, SO and PO cancel requests, SO and PO amendments, announcements, HR penalties, sales change requests, backdated payments and mail address requests. Other approvals (leave, claims, overtime) are not in it. It reads ONE company: ask again with the other company before saying nothing waits anywhere. Each item has kind + id for approve / reject. If complete is false, say which lists are in incomplete: never tell the person nothing else is waiting.`,
     inputSchema: { type: "object", properties: { company: COMPANY }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
@@ -296,7 +296,7 @@ export async function wrapperRequest(deps: RouteWriteDeps, name: string, args: O
 export async function runRouteTool(deps: RouteWriteDeps, name: string, args: Obj, company: string | null): Promise<RouteOut> {
   if (name === "pending_approvals") {
     const got = await pendingApprovals(deps, company);
-    return { text: JSON.stringify({ count: got.items.length, complete: got.incomplete.length === 0, ...(got.incomplete.length ? { incomplete: got.incomplete } : {}), ...(got.notOpen.length ? { notOpenToThisPerson: got.notOpen } : {}), items: got.items, next: "approve or reject {kind, id} prepares one decision; nothing is done until the person confirms (high-risk ones then wait for their Approve in the ERP)." }), isError: false, status: 200, note: "", target: "pending_approvals" };
+    return { text: JSON.stringify({ company: company ?? "the current company only", count: got.items.length, complete: got.incomplete.length === 0, ...(got.incomplete.length ? { incomplete: got.incomplete } : {}), ...(got.notOpen.length ? { notOpenToThisPerson: got.notOpen } : {}), items: got.items, next: "approve or reject {kind, id} prepares one decision; nothing is done until the person confirms (high-risk ones then wait for their Approve in the ERP)." }), isError: false, status: 200, note: "", target: "pending_approvals" };
   }
   if (name === "approve" || name === "reject") return proposeDecision(deps, name, args, company);
   if (name === BULK_TOOL) return proposeBulkChange(deps, args, company, proposeRouteChange);
