@@ -63,7 +63,7 @@ import { FleetDayFilterRow } from './fleet-day/FilterRow';
 import { LorryCard } from './fleet-day/LorryCard';
 import { OrderDrawer } from './fleet-day/OrderDrawer';
 import { CrewModal } from './fleet-day/CrewModal';
-import { RouteSuggestModal, suggestionsByPlate, type PlateSuggestion } from './fleet-day/RouteSuggest';
+import { RouteSuggestModal, savingOf, savingText, useRouteSuggestions, type PlateSuggestion } from './fleet-day/RouteSuggest';
 import { ReplanModal } from './fleet-day/ReplanModal';
 import { atRiskDocs } from './fleet-day/replan';
 import { ToArrangeTab } from './fleet-day/ToArrange';
@@ -204,15 +204,16 @@ export function FleetDay() {
   }, [geoPoints, jobPoints, dayDocs]);
   const mapZones = useMemo(() => zoneSummary(zonePoints, regionTabs, filters.region), [zonePoints, regionTabs, filters.region]);
   const zoneFitRefs = useMemo(() => refsInZone(zonePoints, mapZone.key), [zonePoints, mapZone.key]);
-  const suggestions = useMemo(() => suggestionsByPlate(runs, pointByRef, homeOfPlate), [runs, pointByRef, homeOfPlate]);
+  const suggestions = useRouteSuggestions(runs, pointByRef, homeOfPlate);
   const suggestionSummary = useMemo(() => {
     let count = 0;
-    let savedKm = 0;
+    let km = 0;
+    let byRoad = true;
     for (const r of visibleRuns) {
-      const s = suggestions.get(platekey(r.plate));
-      if (s) { count += 1; savedKm += s.current.km - s.suggested.km; }
+      const s = savingOf(suggestions.get(platekey(r.plate)));
+      if (s) { count += 1; km += s.km; byRoad &&= s.byRoad; }
     }
-    return count > 0 ? { count, savedKm } : null;
+    return count > 0 ? { count, km, byRoad } : null;
   }, [visibleRuns, suggestions]);
   /* Each lorry's run by road, from its home and back (owner 2026-11-08), worked out on
      the server for the whole day; the board's region filter does not change it. */
@@ -373,7 +374,7 @@ export function FleetDay() {
       onCrew={() => setCrewRun(r)}
       onRunSheet={() => { if (r.trip) goPrint(r.trip.id); }}
       onQr={() => { if (r.trip) goPrint(r.trip.id); }}
-      shorterKm={(() => { const s = suggestions.get(platekey(r.plate)); return s ? s.current.km - s.suggested.km : null; })()}
+      shorter={savingOf(suggestions.get(platekey(r.plate)))}
       onSuggest={() => { const s = suggestions.get(platekey(r.plate)); if (s) setSuggestOpen({ run: r, suggestion: s }); }}
       replanCount={atRiskDocs(r, etaByRef).length}
       onReplan={() => setReplanRun(r)}
@@ -547,7 +548,7 @@ export function FleetDay() {
                 >
                   <Route size={13} strokeWidth={2} />
                   <span>
-                    {suggestionSummary.count} {suggestionSummary.count === 1 ? 'lorry has' : 'lorries have'} a shorter route · ~{suggestionSummary.savedKm.toFixed(1)} km less
+                    {suggestionSummary.count} {suggestionSummary.count === 1 ? 'lorry has' : 'lorries have'} a shorter route · {savingText(suggestionSummary)}
                   </span>
                 </div>
               )}
