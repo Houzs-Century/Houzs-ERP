@@ -25,15 +25,10 @@ type Sb = { from: (t: string) => any };
 /** The four columns, as one unit. They are fitted together or not at all. */
 export const ADDRESS_COLS = ['address1', 'address2', 'address3', 'address4'] as const;
 
-/** The stored SO columns `clearOldTownLines` reads. */
-export const OLD_TOWN_COLS = ['address3', 'address4', 'postcode', 'city', 'customer_state'] as const;
-
 const tidy = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 
 type Town = { city: string | null; state: string | null };
 
-/** Every city and state the locality list has for a postcode. A failed read is an
- *  empty list: the stored city and state still decide. */
 async function townsOfPostcode(sb: Sb, postcode: string): Promise<Town[]> {
   const { data, error } = await sb.from('my_localities').select('city, state').eq('postcode', postcode).limit(50);
   return error || !Array.isArray(data) ? [] : data as Town[];
@@ -47,6 +42,9 @@ async function townsOfPostcode(sb: Sb, postcode: string): Promise<Town[]> {
  * A line goes only when every word of it is the old postcode, city or state, and
  * only when one of the two names the old postcode. A line that also carries street
  * text is kept whole, and so is a line this save itself changes.
+ *
+ * The locality list adds the old postcode's own towns, for an order whose city was
+ * corrected first. When it cannot be read, the stored city and state still decide.
  *
  * Returns the columns it blanked.
  */
