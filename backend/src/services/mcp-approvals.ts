@@ -26,8 +26,7 @@ type Source = {
   list: string;
   rows: string;
   pending: (r: Obj) => boolean;
-  /** The list shows its newest rows only: how many are really waiting, when it says. */
-  total?: (list: Obj) => number;
+  waitingInErp?: (list: Obj) => number;
   item: (r: Obj) => Omit<PendingItem, "kind">;
   approve: (r: Obj, reason: string) => Call | string;
   reject: (r: Obj, reason: string) => Call | string;
@@ -50,7 +49,7 @@ const voucherSource = (step: "check" | "approve"): Source => ({
   needs: `scm.payment_voucher.${step}`,
   list: "/api/scm/payment-vouchers?status=DRAFT&counts=1",
   rows: "paymentVouchers",
-  total: (list) => Number(obj(list.counts)[step === "check" ? "PREPARED" : "CHECKED"] ?? 0),
+  waitingInErp: (list) => Number(obj(list.counts)[step === "check" ? "PREPARED" : "CHECKED"] ?? 0),
   pending: (r) => s(r.status) === "DRAFT" && !!r.submitted_at && (step === "check" ? !r.checked_at : !!r.checked_at),
   item: (r) => ({
     id: s(r.id),
@@ -166,7 +165,7 @@ export async function pendingApprovals(deps: Pick<RouteWriteDeps, "read" | "user
     }
     const waiting = rowsOf(r, src.rows).filter(src.pending);
     for (const row of waiting) items.push({ kind: src.kind, ...src.item(row) });
-    const total = src.total?.(obj(r.value)) ?? waiting.length;
+    const total = src.waitingInErp?.(obj(r.value)) ?? waiting.length;
     if (total > waiting.length) incomplete.push(`${kindWords(src.kind)} (${total - waiting.length} more are waiting than the list shows)`);
   }
   return { items, notOpen, incomplete };
