@@ -9,6 +9,7 @@ export type MobileRoute =
   | { t: "menu"; to: string; label: string }
   | { t: "so-detail"; docNo: string }
   | { t: "ds-detail"; dsNo: string }
+  | { t: "do-detail"; id: string }
   | { t: "locked"; label: string }
   | { t: "desktop-only"; path: string }
   | { t: "not-found"; path: string };
@@ -115,6 +116,12 @@ export function resolveMobileRoute(
     } catch {
       return { t: "not-found", path };
     }
+  }
+
+  const doDeep = /^\/scm\/delivery-orders\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(path);
+  if (doDeep) {
+    const canDo = visible.some((d) => mobileDestinationMatches("/scm/delivery-orders", d.to));
+    return canDo ? { t: "do-detail", id: doDeep[1] } : { t: "locked", label: "Delivery Orders" };
   }
 
   return isKnownStaffLocation(path)

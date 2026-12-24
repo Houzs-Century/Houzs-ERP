@@ -36,6 +36,7 @@ import { FlowDocFilesCard } from "../vendor/scm/components/FlowDocFilesCard"; im
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { usePrompt } from "../vendor/scm/components/PromptDialog";
 import { actionDoneNotice, askActionReason, DO_CANCEL_PROMPT, PO_CANCEL_PROMPT, type ActVariant, type DocAction } from "./doc-actions";
+import { POSTAGE_HELD_TOLD } from "../vendor/scm/lib/postage-held";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { MemberAccountActions } from "./MemberAccountActions";
 import { MODULE_CONFIGS } from "./MobileModuleList";
@@ -1203,7 +1204,7 @@ function DocActionFooter({ moduleKey, id, header, invalidate, onPOD, onDeleted }
     },
     onError: (e) => {
       setRunningKey(null);
-      if (zeroCost.capture(e)) { setError(null); return; }
+      if (zeroCost.capture(e) || (e as Error).message === POSTAGE_HELD_TOLD) { setError(null); return; }
       setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
     },
   });

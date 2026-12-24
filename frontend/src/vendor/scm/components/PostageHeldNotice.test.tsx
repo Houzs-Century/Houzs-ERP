@@ -1,0 +1,73 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { AUTH_TOKEN_KEY } from '../../../lib/authToken';
+import { authedFetch } from '../lib/authed-fetch';
+import { registerDialogService } from '../lib/dialog-service';
+import { postageHeldTitle } from '../lib/postage-held';
+import { NotifyProvider, useNotify } from './NotifyDialog';
+
+const dos = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `id-${i}`, doNumber: `HC-DO-2612-10${i}` }));
+const refuse = (n: number, item = 'Pillow 10025') => vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
+  JSON.stringify({ error: 'held_for_postage', message: 'server text', item, qty: n, waitingDos: dos(n) }), { status: 409 }));
+
+const Screen = () => {
+  const notify = useNotify();
+  registerDialogService({ notify, confirm: () => Promise.resolve(false) });
+  const save = () => authedFetch('/delivery-orders-mfg/x/status', { method: 'PATCH', body: '{"status":"LOADED"}' })
+    .catch((e: Error) => { document.title = e.message; return notify({ title: 'Status update failed', body: e.message, tone: 'error' }); });
+  return <button type="button" onClick={() => { void save(); }}>save</button>;
+};
+const press = async () => {
+  render(<NotifyProvider><Screen /></NotifyProvider>);
+  fireEvent.click(screen.getByText('save'));
+  await screen.findByRole('dialog');
+};
+const links = () => screen.getAllByRole('link').map((a) => a.getAttribute('href'));
+
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.setItem(AUTH_TOKEN_KEY, 'test-token');
+  document.title = '';
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+describe('goods set aside for postage', () => {
+  test.each([['desktop', false], ['phone', true]])('%s: two DOs first, Show more reveals the rest, each opens its DO', async (_name, phone) => {
+    if (phone) sessionStorage.setItem('hz_force_mobile', '1');
+    refuse(5);
+    await press();
+    expect(screen.getByRole('dialog').textContent).toContain('5 Pillow 10025 set aside for postage');
+    expect(links()).toEqual(['/scm/delivery-orders/id-0', '/scm/delivery-orders/id-1']);
+    fireEvent.click(screen.getByText('Show 3 more'));
+    expect(links()).toHaveLength(5);
+    fireEvent.click(screen.getByText('Show less'));
+    expect(links()).toHaveLength(2);
+    expect(screen.queryAllByText('Open')).toHaveLength(phone ? 2 : 0);
+  });
+
+  test('one or two DOs need no Show more', async () => {
+    refuse(1);
+    await press();
+    expect(links()).toHaveLength(1);
+    expect(screen.queryByText(/^Show/)).toBeNull();
+    expect(screen.getByRole('dialog').textContent).toContain('This postage DO is waiting');
+  });
+
+  test('after OK the caller still fails, and its own dialog does not say it twice', async () => {
+    refuse(3);
+    await press();
+    expect(document.title).toBe('');
+    fireEvent.click(screen.getByText('OK'));
+    await waitFor(() => expect(document.title).toContain('Nothing was saved'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test.each([
+    ['PATCH', '/delivery-orders-mfg/x/status', "Can't confirm this DO"],
+    ['POST', '/delivery-orders-mfg/from-sos', "Can't create this DO"],
+    ['POST', '/delivery-orders-mfg/x/items', "Can't save this change"],
+    ['PATCH', '/mfg-sales-orders/HC-SO-1/items/y', "Can't save this change"],
+  ])('%s %s', (method, path, title) => {
+    expect(postageHeldTitle(method, path)).toBe(title);
+  });
+});

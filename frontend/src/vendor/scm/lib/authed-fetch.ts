@@ -1,5 +1,8 @@
 
-import { serviceConfirm } from './dialog-service';
+import { createElement } from 'react';
+import { PostageHeldNotice } from '../components/PostageHeldNotice';
+import { serviceConfirm, serviceNotify } from './dialog-service';
+import { parsePostageHeld, postageHeldTitle, POSTAGE_HELD_TOLD } from './postage-held';
 import { describeRefusal } from './refusal-detail';
 import { crewLockedText } from './crew-lock-message';
 import { linkedPoConfirmText, parseLinkedPoRefusal } from './linked-docs-change';
@@ -406,6 +409,15 @@ export async function authedFetch<T>(path: string, init?: RequestInit): Promise<
 
   if (res.status === 409) {
     const text = await consumeCorrelated(res, () => res.clone().text());
+    const held = parsePostageHeld(text);
+    if (held) {
+      await serviceNotify({
+        title: postageHeldTitle(String(init?.method ?? 'GET').toUpperCase(), path),
+        body: createElement(PostageHeldNotice, { held }),
+        tone: 'error',
+      });
+      throw correlateError(new Error(POSTAGE_HELD_TOLD), requestIdFromResponse(res));
+    }
     if (text.includes('"sofa_no_batch"')) {
       let msg = "This sofa set can't ship yet — no single production batch on hand covers the whole set. Wait until one complete batch is received.";
       try { const b = JSON.parse(text) as { message?: string }; if (b?.message) msg = b.message; } catch { }

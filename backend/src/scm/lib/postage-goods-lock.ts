@@ -15,7 +15,7 @@ export type TakenLine = { lineRef: string; soItemId: string | null; itemCode: st
 /** `doId` is the DO that takes them, null before it exists. */
 export type Taking = { doId: string | null; warehouseId: string | null; lines: readonly TakenLine[] };
 
-export type PostageLockRefusal = { status: 409 | 503; body: { error: string; message: string; waitingDos?: { id: string; doNumber: string }[] } };
+export type PostageLockRefusal = { status: 409 | 503; body: { error: string; message: string; item?: string; qty?: number; waitingDos?: { id: string; doNumber: string }[] } };
 
 type WaitingDo = { id: string; do_number: string; warehouse_id: string | null };
 type WaitingLine = { id: string; delivery_order_id: string; so_item_id: string | null; item_code: string; item_group: string | null; description: string | null; qty: number };
@@ -61,7 +61,7 @@ function refuse(held: readonly WaitingLine[], doOf: ReadonlyMap<string, WaitingD
   const rest = waitingDos.length === 1
     ? "is waiting for the courier's answer. Try again when that DO is confirmed or cancelled."
     : "are waiting for the courier's answer. Try again when they are confirmed or cancelled.";
-  return { error: 'held_for_postage', message: `${sum(held)} ${name} set aside for postage: ${numbers} ${rest}`, waitingDos };
+  return { error: 'held_for_postage', message: `${sum(held)} ${name} set aside for postage: ${numbers} ${rest}`, item: full, qty: sum(held), waitingDos };
 }
 
 async function judgeAll(sb: Sb, companyId: number, takings: readonly Taking[], place: (taking: Taking) => Promise<PlacedLine[]>): Promise<(Held | null)[]> {

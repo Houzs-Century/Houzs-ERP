@@ -13,7 +13,7 @@ const line = (doId: string, soItemId: string, qty: number, over: Row = {}): Row 
 const soLine = (id: string, doc: string, qty: number, over: Row = {}): Row => ({ id, doc_no: doc, company_id: 1, item_code: 'PILLOW', item_group: 'accessory', qty, cancelled: false, warehouse_id: 'W1', line_no: 1, ...over });
 const onHand = (qty: number) => { tables.inventory_balances = [{ company_id: 1, warehouse_id: 'W1', item_code: 'PILLOW', variant_key: '', qty }]; };
 const confirmLorry = () => savedDoLockRefusal(sb(), 1, 'LORRY-1');
-const HELD = { status: 409, body: { error: 'held_for_postage', message: "1 Pillow set aside for postage: POST-1 is waiting for the courier's answer. Try again when that DO is confirmed or cancelled.", waitingDos: [{ id: 'POST-1', doNumber: 'POST-1' }] } };
+const HELD = { status: 409, body: { error: 'held_for_postage', message: "1 Pillow set aside for postage: POST-1 is waiting for the courier's answer. Try again when that DO is confirmed or cancelled.", item: 'Pillow', qty: 1, waitingDos: [{ id: 'POST-1', doNumber: 'POST-1' }] } };
 
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
