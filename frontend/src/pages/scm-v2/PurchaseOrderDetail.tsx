@@ -32,6 +32,7 @@
 // inputs but the page never seeds or persists them (display-only, harmless).
 // ----------------------------------------------------------------------------
 
+import { warehouseDeliverTo } from '../../vendor/scm/lib/warehouse-deliver-to';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DELIVER_BEFORE_LABEL, poHeaderDeliverBeforeLate, poLineDeliverBeforeLate } from '../../vendor/scm/lib/deliver-before';
@@ -409,10 +410,7 @@ export const PurchaseOrderDetail = () => {
     const wh = (warehousesQTop.data ?? []).find((w) => w.id === po.purchase_location_id);
     const headerForPdf = {
       ...po,
-      // Owner 2026-07-24: DELIVER TO shows the warehouse CODE only (was the
-      // dual "code · name", which read as a duplicated warehouse name).
-      purchase_location_name: wh ? wh.code : null,
-      delivery_address: wh?.location ?? null,
+      ...warehouseDeliverTo(wh),
       your_ref_no:      (po as unknown as { your_ref_no?: string | null }).your_ref_no      ?? null,
       source_so_doc_no: (po as unknown as { source_so_doc_no?: string | null }).source_so_doc_no ?? null,
     };

@@ -93,7 +93,7 @@ export const VP_CATALOGUE_URL_PROBLEM =
  * the Sales Attending push (/sales-attending, venture-portal-attendance.ts)
  * and the commission push (/commission, venture-portal-commission.ts).
  */
-export function vpSiblingUrl(salesOrdersUrl: string, endpoint: 'products' | 'sales-attending' | 'commission'): string | null {
+export function vpSiblingUrl(salesOrdersUrl: string, endpoint: 'products' | 'sales-attending' | 'commission' | 'retail-prices'): string | null {
   let u: URL;
   try {
     u = new URL(salesOrdersUrl.trim());

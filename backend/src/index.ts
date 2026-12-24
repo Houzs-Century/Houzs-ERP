@@ -129,6 +129,7 @@ import { pushVenturePortalCatalogue } from "./scm/lib/venture-portal-catalogue";
 import { applyDueUpgradePrices } from "./scm/lib/upgrade-prices";
 import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance";
 import { pushVenturePortalCommission } from "./scm/lib/venture-portal-commission";
+import { pushVenturePortalRetail } from "./scm/lib/venture-portal-retail";
 import { venturePortalKick } from "./scm/lib/venture-portal-kick";
 import { reconcilePendingFairs } from "./scm/lib/fair-reconcile";
 import { claimReportedOrders } from "./scm/lib/fair-claim";
@@ -694,6 +695,21 @@ export default {
         })
         .catch((e) => console.error("[cron vp-commission]", e));
       ctx.waitUntil(vpCommission);
+      ctx.waitUntil(
+        vpCommission
+          .then(() => pushVenturePortalRetail(env))
+          .then((r) => {
+            if (
+              r.skipped === "retail_url_unknown"
+              || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
+            ) {
+              console.error(`[cron vp-retail] FAILED ${JSON.stringify(r)}`);
+            } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
+              console.log(`[cron vp-retail] ${JSON.stringify(r)}`);
+            }
+          })
+          .catch((e) => console.error("[cron vp-retail]", e))
+      );
       ctx.waitUntil(
         track("ac-relink-sweep", () => relinkHeldBackSweep(env))
           .then((r) => {

@@ -96,7 +96,6 @@ type MovementRow = {
   total_cost_sen?: number | null; source_doc_type?: string | null; source_doc_no?: string | null;
 };
 const REPLAY_COLS = 'item_code, warehouse_id, movement_type, qty, total_cost_sen, source_doc_type, source_doc_no';
-const REPLAY_COLS_NO_ITEM = 'warehouse_id, movement_type, qty, total_cost_sen, source_doc_type, source_doc_no';
 
 async function readOwnedMovements<T extends MovementRow>(sb: any, companyId: number, date: string, cols: string): Promise<{ ok: true; rows: T[] } | { ok: false; reason: string }> {
   const base = () => sb.from('inventory_movements').select(cols).eq('company_id', companyId);
@@ -168,8 +167,8 @@ type Sb = Parameters<typeof resolveRoles>[0];
  * instead of replaying the table once per date. Same rows, same consignment
  * exclusion, same dateless fallback as ownedMovementsAsOf.
  */
-export async function loadOwnedMovementsUpTo(sb: Sb, companyId: number, date: string, withItemCode: boolean): Promise<{ ok: true; rows: OwnedMovement[] } | { ok: false; reason: string }> {
-  return readOwnedMovements<OwnedMovement>(sb, companyId, date, `${withItemCode ? REPLAY_COLS : REPLAY_COLS_NO_ITEM}, movement_date, created_at`);
+export async function loadOwnedMovementsUpTo(sb: Sb, companyId: number, date: string): Promise<{ ok: true; rows: OwnedMovement[] } | { ok: false; reason: string }> {
+  return readOwnedMovements<OwnedMovement>(sb, companyId, date, `${REPLAY_COLS}, movement_date, created_at`);
 }
 
 /** Whether a preloaded movement counts as of END OF `date` — by its business
@@ -184,6 +183,17 @@ export function foldStockByBucket(rows: OwnedMovement[], of: (warehouseId: unkno
   const buckets = emptyBuckets();
   for (const r of rows) if (movementCountsAsOf(r, date)) buckets[of(r.warehouse_id)] += signedCost(r);
   return { buckets, totalSen: STOCK_BUCKETS.reduce((s, b) => s + buckets[b], 0) };
+}
+
+/** foldStockByBucket's figures for one date, added up per warehouse by the database
+    (scm.acc_stock_value_as_of) under the same rules, so no movement is read. */
+export async function stockByBucketFromTotals(sb: Sb, companyId: number, date: string, of: (warehouseId: unknown) => StockBucket): Promise<{ ok: true; buckets: Record<StockBucket, number>; totalSen: number } | { ok: false; reason: string }> {
+  const { data, error } = await sb.rpc('acc_stock_value_as_of', { p_company_id: companyId, p_date: date }, { get: true });
+  if (error) return { ok: false, reason: error.message };
+  if (!Array.isArray(data)) return { ok: false, reason: 'the stock value did not come back' };
+  const buckets = emptyBuckets();
+  for (const r of data as Array<{ warehouse_id: string | null; value_sen: number }>) buckets[of(r.warehouse_id)] += Number(r.value_sen);
+  return { ok: true, buckets, totalSen: STOCK_BUCKETS.reduce((s, b) => s + buckets[b], 0) };
 }
 
 const signedQty = (r: MovementRow): number => {

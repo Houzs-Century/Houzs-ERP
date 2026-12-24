@@ -69,11 +69,20 @@ describe("each document type is fetched at ITS OWN address", () => {
   test("a Purchase Order resolves its ship-to warehouse into the printed DELIVER TO", async () => {
     authedFetch.mockImplementation((p: string) =>
       p.startsWith("/inventory/warehouses")
-        ? Promise.resolve({ warehouses: [{ id: "wh-1", code: "HQ", location: "1 Road, Ipoh" }] })
+        ? Promise.resolve({ warehouses: [{ id: "wh-1", code: "HQ", location: "1 Road", postcode: "30000", city: "Ipoh", state: "Perak", country: "Malaysia" }] })
         : Promise.resolve({ purchaseOrder: { purchase_location_id: "wh-1" }, items: [] }));
     const b = await fetchPrintBundle(t("po", "HC-PO-2608-010", "po-uuid"));
     // Owner 2026-07-24: DELIVER TO shows the warehouse CODE only.
-    expect(b.header).toMatchObject({ purchase_location_name: "HQ", delivery_address: "1 Road, Ipoh" });
+    expect(b.header).toMatchObject({ purchase_location_name: "HQ", delivery_address: "1 Road, 30000 Ipoh, Perak" });
+  });
+
+  test("a Purchase Consignment Order resolves the same full DELIVER TO address", async () => {
+    authedFetch.mockImplementation((p: string) =>
+      p.startsWith("/inventory/warehouses")
+        ? Promise.resolve({ warehouses: [{ id: "wh-1", code: "PG", location: "868, Jalan Estate Baru", postcode: "14100", city: "Simpang Ampat", state: "Pulau Pinang" }] })
+        : Promise.resolve({ purchaseOrder: { purchase_location_id: "wh-1", pc_number: "PCO-1" }, items: [] }));
+    const b = await fetchPrintBundle(t("pco", "PCO-1", "pco-uuid"));
+    expect(b.header).toMatchObject({ purchase_location_name: "PG", delivery_address: "868, Jalan Estate Baru, 14100 Simpang Ampat, Pulau Pinang" });
   });
 
   test("a failed warehouse read stops the Purchase Order print, it does not blank the address", async () => {

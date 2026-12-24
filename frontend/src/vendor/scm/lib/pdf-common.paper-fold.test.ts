@@ -24,6 +24,19 @@ describe('pasted invisible characters never block a PDF', () => {
   });
 });
 
+describe('a pasted dotless i (U+0131) prints as a plain i', () => {
+  it('passes the glyph check with no font fetch and paints "i" (HC-DO-2612-525)', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const doc = new jsPDF();
+    const inner = vi.spyOn(doc, 'text');
+    await expect(ensurePdfCjkFont(doc, { address1: 'Jalan Top\u0131ka 4/7' })).resolves.toBeUndefined();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    doc.text('Jalan Top\u0131ka 4/7', 10, 10);
+    expect(inner).toHaveBeenCalledWith('Jalan Topika 4/7', 10, 10);
+  });
+});
+
 describe('paper folds (→ ← − ≈) never block a PDF', () => {
   it('a remark carrying "→" passes the glyph check with no font fetch', async () => {
     const fetchSpy = vi.fn();

@@ -118,7 +118,7 @@ describe('refreshUnlessUnchanged', () => {
     await run({} as never);
     const { sql, params } = new PgDialect().sqlToQuery(counterQueries[0] as SQL);
     expect(sql).not.toContain('NOT IN');
-    expect(params).toEqual(['mfg_sales_order_items']);
+    expect(params).toEqual(['scm', 'mfg_sales_order_items']);
     for (const noise of ['lorry_positions', 'wa_message_log', 'mrp_snapshots', 'mrp_list_snapshots']) {
       expect(MRP_GATE_TABLES).not.toContain(noise);
     }
