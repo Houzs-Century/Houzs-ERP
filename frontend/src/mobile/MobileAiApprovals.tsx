@@ -67,7 +67,7 @@ function Details({ it }: { it: ApprovalItem }) {
         </button>
       )}
       {problems.length > 0 && <div style={{ ...SMALL, marginTop: 8, color: "var(--red)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{problems.join("\n")}</div>}
-      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
+      {notes.length > 0 && <div style={{ ...SMALL, marginTop: 8, maxHeight: 288, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n")}</div>}
     </>
   );
 }

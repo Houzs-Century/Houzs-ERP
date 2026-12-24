@@ -375,7 +375,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
           {it.file && <ApprovalPhoto it={it} />}
           {it.pairs.length > 0 && <PairsTable it={it} />}
           {problems.length > 0 && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-err">{problems.join("\n")}</pre>}
-          {notes.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}
+          {notes.length > 0 && <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}
         </>
       )}
     </>

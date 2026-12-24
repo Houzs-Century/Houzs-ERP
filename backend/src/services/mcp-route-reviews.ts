@@ -1,3 +1,4 @@
+import { deliverableNow, isVoided, type AnnouncementRow } from "../lib/announcementAudience";
 import type { AuthUser } from "./auth";
 import type { DocRead } from "./mcp-get-document";
 import type { CatalogRoute } from "./mcp-route-catalog";
@@ -19,7 +20,7 @@ export type ReviewDeps = { user: AuthUser; read(path: string, company: string | 
 
 /** What a reviewed route shows the person, and the pin a confirm compares: any change to it since the proposal refuses the run. */
 export type ReviewPair = { field: string; before: string; after: string };
-export type ReviewResult = { ok: true; lines: string[]; pin: string; pairs?: ReviewPair[] } | { ok: false; why: string };
+export type ReviewResult = { ok: true; lines: string[]; pin: string; pairs?: ReviewPair[]; alsoHolds?: string } | { ok: false; why: string };
 
 type Powers = { id: number; name: string; permissions: string[]; scopeToPic: boolean; levels: Record<string, string>; rows?: Record<string, string> };
 
@@ -521,6 +522,7 @@ async function reviewLorryBack(deps: ReviewDeps, before: unknown, company: strin
       started ? "This period ends yesterday, so from today it no longer blocks the lorry." : "This period starts today or later, so it is removed.",
       still.length ? `The lorry STAYS off the road: another period still covers today (${still.map((x) => `${show(x.from)} to ${x.to === null ? "no end date" : show(x.to)}, ${show(x.reason)}`).join("; ")}).` : "No other off-road period covers today.",
     ],
+    alsoHolds: `lorry ${w.lorry_id}`,
     pin: pinOf([w.lorry_id, w.unavailable_from, w.unavailable_to, w.reason, started, still.map((x) => x.id)]),
   };
 }
@@ -531,7 +533,8 @@ async function reviewPosEvent(deps: ReviewDeps, body: Obj, before: unknown, comp
   if (!Object.keys(body).length) return refuse("nothing to change was sent");
   const items = new Map(was.items.map(obj).map((i) => [Number(i.id), i]));
   const nameOf = (id: number): string => `${show(items.get(id)?.item_code)} ${show(items.get(id)?.name)}`;
-  const lines = [`Event: ${show(was.event_name)} (${show(was.event_code)})`];
+  const lines = [`Event: ${show(was.event_name)} (${show(was.event_code)})`, "Cashiers and tills on this event do not change."];
+  if (Object.keys(body).some((k) => k !== "stock_source_warehouse_id")) lines.push("Tills already prepared get this only after someone presses Push catalog update in the ERP.");
   const pairs: ReviewPair[] = [];
   if (body.catalog_scope !== undefined && body.catalog_scope !== "ALL" && body.catalog_scope !== "PICK") return refuse("catalog_scope takes ALL or PICK");
 
@@ -571,9 +574,15 @@ async function reviewPosEvent(deps: ReviewDeps, body: Obj, before: unknown, comp
   }
   const scope = body.catalog_scope ?? was.catalog_scope;
   const picked = body.item_ids === undefined ? was.item_ids.length : list(body.item_ids).length;
-  if (scope === "PICK" && picked === 0) return refuse("this event would sell only the pick list, and the pick list would be empty, so nothing could be sold");
+  const touchesList = body.catalog_scope !== undefined || body.item_ids !== undefined;
+  if (scope === "PICK" && picked === 0 && !touchesList) lines.push("This event sells only its pick list, and the list is already empty, so it has nothing to sell. This change does not alter that.");
+  if (scope === "PICK" && picked === 0 && touchesList) return refuse("this event would sell only the pick list, and the pick list would be empty, so nothing could be sold");
+
+  const onList: unknown[] = body.item_ids === undefined ? was.item_ids : list(body.item_ids);
+  if (scope === "PICK" && picked > 0 && onList.every((id) => items.get(Number(id))?.active === false)) lines.push("Every item on the pick list is switched off in the POS, so the event has nothing to sell until one is switched on.");
 
   if (body.stock_source_warehouse_id !== undefined) {
+    lines.push("The new stock source counts from the next sales a till sends in, without Push catalog update. Sales already in the ERP keep the old one; sales still waiting on a till use the new one.");
     const r = await readAs(deps, "/api/scm/inventory/warehouses", company, "the warehouses");
     if (!r.ok) return r;
     const all = list(obj(r.value).warehouses).map(obj);
@@ -587,6 +596,14 @@ async function reviewPosEvent(deps: ReviewDeps, body: Obj, before: unknown, comp
     pairs.push({ field: "Stock source", before: label(was.stock_source_warehouse_id) ?? "a warehouse no longer listed", after: next });
   }
   return { ok: true, lines, pairs, pin: pinOf({ prices: was.price_overrides, picks: was.item_ids, scope: was.catalog_scope, stock: was.stock_source_warehouse_id, shown: pairs }) };
+}
+
+function reviewNoticeReminder(before: unknown): ReviewResult {
+  const notice = obj(before) as Obj & AnnouncementRow;
+  if (!notice.id) return refuse("the notice could not be read");
+  if (isVoided(notice)) return refuse("this notice is voided, and the ERP does not remind a voided notice");
+  const shown = deliverableNow(notice);
+  return { ok: true, lines: shown ? [] : ["Staff cannot see this notice now (it is not approved, switched off, not due yet, or ended), so this reminder reaches nobody until it shows."], pin: pinOf(shown) };
 }
 
 /** Run a route's reviewed check: at propose for the summary and pin, and again at confirm with the person approving. */
@@ -618,6 +635,8 @@ export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params:
       return reviewPosSettings(params, b, before);
     case "lorry-back":
       return reviewLorryBack(deps, before, company);
+    case "notice-reminder":
+      return reviewNoticeReminder(before);
     case "pos-event":
       return reviewPosEvent(deps, b, before, company);
     case undefined:
