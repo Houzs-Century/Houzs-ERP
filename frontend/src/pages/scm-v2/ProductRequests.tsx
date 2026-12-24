@@ -21,13 +21,13 @@
 // ----------------------------------------------------------------------------
 
 import { useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Paperclip, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { activeOptions, maintPickerValues } from '@2990s/shared';
 import {
   AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, amendLinesText, mayAmend, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, REQUEST_TYPE_LABEL, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
-  mayClose, mayRaisePco, needsModel, pcoNewFromRequestPath, poNewFromRequestPath, productText, requesterMayChange, specText, totalQty,
+  mayClose, mayRaisePco, needsModel, pcoNewFromRequestPath, poNewFromRequestPath, productText, requestMatchesSearch, requesterMayChange, specText, totalQty,
   fetchProductRequestFileBlobUrl, useApproveProductRequest, useBulkApproveProductRequests, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
   useProductRequest, useProductRequestFiles, useProductRequestSupplierOptions, useProductRequests, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
   type ProductRequest, type ProductRequestApplication, type ProductRequestInput, type ProductRequestLine, type ProductRequestLineInput, type ProductRequestType,
@@ -94,7 +94,14 @@ export const ProductRequests = () => {
   const mayRequest = listQ.data?.mayRequest ?? false;
   const [filter, setFilter] = useState<Filter>('all');
   const rows = useMemo(() => listQ.data?.requests ?? [], [listQ.data]);
-  const visible = useMemo(() => rows.filter((r) => inFilter(r, filter)), [rows, filter]);
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const onSearch = (next: string) => setParams((prev) => {
+    const p = new URLSearchParams(prev);
+    if (next) p.set('q', next); else p.delete('q');
+    return p;
+  }, { replace: true });
+  const visible = useMemo(() => rows.filter((r) => inFilter(r, filter) && requestMatchesSearch(r, search)), [rows, filter, search]);
 
   const [openId, setOpenId] = useState<string | null>(null);
   const detailQ = useProductRequest(openId);
@@ -152,6 +159,11 @@ export const ProductRequests = () => {
     if (!ok) return;
     approve.mutate({ id: r.id }, { onSuccess: (res) => { if (res.needsModel) void notify({ title: 'Approved', body: `Build the Model and SKU on ${res.pendingModels} line${res.pendingModels === 1 ? '' : 's'} next — each line has a button for it.` }); } });
   };
+  const untick = (done: ProductRequest[]) => setPicked((prev) => {
+    const next = new Set(prev);
+    for (const r of done) next.delete(r.id);
+    return next;
+  });
   const onBulkApprove = async () => {
     const list = pickedRows;
     if (!list.length) return;
@@ -165,7 +177,7 @@ export const ProductRequests = () => {
     });
     if (!ok) return;
     const res = await bulkApprove.mutateAsync(list);
-    setPicked(new Set(res.failed.length ? list.filter((r) => res.failed.some((f) => f.requestNo === r.request_no)).map((r) => r.id) : []));
+    untick(list.filter((r) => !res.failed.some((f) => f.requestNo === r.request_no)));
     const parts = [`${res.approved.length} of ${list.length} approved.`];
     if (res.pendingModels > 0) parts.push(`Build the Model and SKU on ${res.pendingModels} line${res.pendingModels === 1 ? '' : 's'} next — each line has a button for it.`);
     if (res.failed.length) parts.push(`Not approved: ${res.failed.map((f) => `${f.requestNo} (${f.message})`).join('; ')} — they stay ticked.`);
@@ -182,7 +194,7 @@ export const ProductRequests = () => {
     });
     if (!note) return;
     for (const r of list) reject.mutate({ id: r.id, note });
-    setPicked(new Set());
+    untick(list);
   };
   const onReject = async (r: ProductRequest) => {
     const note = await askPrompt({
@@ -242,9 +254,11 @@ export const ProductRequests = () => {
             exportName="product-requests"
             columns={columns}
             rows={listQ.data ? visible : null}
+            search={{ value: search, onChange: onSearch, placeholder: 'Search PDR no., status, PCO or PO no.', scope: 'loaded', totalRecords: visible.length, loadedLimit: 500 }}
+            resetFilters={{ active: search.trim() !== '', onReset: () => onSearch('') }}
             loading={listQ.isLoading}
             error={listQ.isError ? `The requests could not be loaded — ${listQ.error instanceof Error ? listQ.error.message : 'something went wrong.'}` : null}
-            emptyLabel={rows.length > 0 ? 'No request in this view — pick another filter.' : (approver ? 'No product request has been raised yet.' : 'You have not raised a product request yet — New request asks the Purchaser for new products or a repack.')}
+            emptyLabel={rows.length > 0 ? (search.trim() ? `No request matches "${search.trim()}" in this view — clear the search or pick another filter.` : 'No request in this view — pick another filter.') : (approver ? 'No product request has been raised yet.' : 'You have not raised a product request yet — New request asks the Purchaser for new products or a repack.')}
             getRowKey={(r) => r.id}
             selection={approver ? {
               selectedIds: picked,

@@ -25,7 +25,7 @@ import { useMemo, useRef, useState } from "react";
 import { activeOptions, maintPickerValues } from "@2990s/shared";
 import {
   AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, amendLinesText, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
-  mayClose, mayRaisePco, needsModel, productText, requesterMayChange, specText, totalQty,
+  mayClose, mayRaisePco, needsModel, productText, requestMatchesSearch, requesterMayChange, specText, totalQty,
   fetchProductRequestFileBlobUrl, useApproveProductRequest, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
   useProductRequest, useProductRequestFiles, useProductRequests, useProductRequestSupplierOptions, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
   type ProductRequest, type ProductRequestApplication, type ProductRequestInput, type ProductRequestLine, type ProductRequestLineInput, type ProductRequestType,
@@ -50,10 +50,13 @@ type Filter = "all" | "waiting" | "approved" | "closed";
 
 export function MobileProductRequests({ onBack }: { onBack: () => void }) {
   const [view, setView] = useState<View>({ t: "list" });
+  const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState("");
   if (view.t === "new") return <RequestFormScreen initial={null} onBack={() => setView({ t: "list" })} onDone={(id) => setView({ t: "detail", id })} />;
   if (view.t === "edit") return <RequestFormScreen initial={view.req} onBack={() => setView({ t: "detail", id: view.req.id })} onDone={(id) => setView({ t: "detail", id })} />;
   if (view.t === "detail") return <RequestDetailScreen id={view.id} onBack={() => setView({ t: "list" })} onEdit={(req) => setView({ t: "edit", req })} />;
-  return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })} />;
+  return <RequestListScreen onBack={onBack} onNew={() => setView({ t: "new" })} onOpen={(id) => setView({ t: "detail", id })}
+    filter={filter} onFilter={setFilter} search={search} onSearch={setSearch} />;
 }
 
 function Shell({ eyebrow, title, onBack, footer, children }: { eyebrow: string; title: string; onBack: () => void; footer?: React.ReactNode; children: React.ReactNode }) {
@@ -83,24 +86,26 @@ const StatusText = ({ r }: { r: Pick<ProductRequest, "status"> }) => (
   <span style={{ fontSize: 11.5, fontWeight: 600, color: REQUEST_STATUS[r.status].tone }}>{REQUEST_STATUS[r.status].label}</span>
 );
 
-function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNew: () => void; onOpen: (id: string) => void }) {
+function RequestListScreen({ onBack, onNew, onOpen, filter, onFilter, search, onSearch }: {
+  onBack: () => void; onNew: () => void; onOpen: (id: string) => void;
+  filter: Filter; onFilter: (f: Filter) => void; search: string; onSearch: (term: string) => void;
+}) {
   const q = useProductRequests(false);
   const rows = useMemo(() => q.data?.requests ?? [], [q.data]);
   const approver = q.data?.approver ?? false;
   const mayRequest = q.data?.mayRequest ?? false;
-  const [filter, setFilter] = useState<Filter>("all");
-  const shown = rows.filter((r) =>
+  const shown = rows.filter((r) => requestMatchesSearch(r, search) && (
     filter === "all" ? true
       : filter === "waiting" ? r.status === "REQUESTED"
         : filter === "approved" ? r.status === "APPROVED" || r.status === "PCO_ISSUED" || r.status === "PO_ISSUED"
-          : r.status === "REJECTED" || r.status === "WITHDRAWN" || r.status === "CLOSED");
+          : r.status === "REJECTED" || r.status === "WITHDRAWN" || r.status === "CLOSED"));
   const chips: Array<[Filter, string]> = [["all", "All"], ["waiting", "Waiting"], ["approved", "Approved"], ["closed", "Closed"]];
 
   const body = () => {
     if (q.isLoading) return <Note>Loading requests…</Note>;
     if (q.isError) return <Note>Could not load the requests. Pull down or try again.</Note>;
     if (rows.length === 0) return <Note>{approver ? "No product request has been raised yet." : "You have not asked for a product yet — tap New request."}</Note>;
-    if (shown.length === 0) return <Note>No request in this view.</Note>;
+    if (shown.length === 0) return <Note>{search.trim() ? `No request matches "${search.trim()}" in this view.` : "No request in this view."}</Note>;
     return shown.map((r) => (
       <button key={r.id} type="button" className="so-row" onClick={() => onOpen(r.id)} style={{ textAlign: "left", width: "100%" }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -121,10 +126,14 @@ function RequestListScreen({ onBack, onNew, onOpen }: { onBack: () => void; onNe
       footer={mayRequest ? <button className="btn" style={{ flex: 1 }} onClick={onNew}>New request</button> : undefined}>
       <div className="chips" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {chips.map(([key, label]) => (
-          <button key={key} type="button" className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+          <button key={key} type="button" className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => onFilter(key)}>
             {label}{key === "waiting" ? ` (${rows.filter(awaitsPurchaser).length})` : ""}
           </button>
         ))}
+      </div>
+      <div className="searchbar" style={{ flex: "none" }}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa093" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+        <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search PDR no., status, PCO or PO no." aria-label="Search product requests" />
       </div>
       {body()}
     </Shell>
