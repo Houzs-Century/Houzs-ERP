@@ -1261,7 +1261,7 @@ function StopDetail({
       }
       const res = await authedFetch<{ id: string; doNumber: string }>(
         `/delivery-orders-mfg/from-sos`,
-        idempotentInit(idemKey, { method: "POST", body: convertBody(picks, choice) }),
+        idempotentInit(idemKey, { method: "POST", body: convertBody(picks, choice, "ask") }),
       );
       return { ...res, leftNotReady: choice === "ready_only" ? notReady : [] };
     },

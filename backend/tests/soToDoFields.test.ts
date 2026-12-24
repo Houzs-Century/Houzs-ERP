@@ -109,8 +109,8 @@ describe("soHeaderToDoSource — every field the owner listed arrives", () => {
     expect(soHeaderToDoSource({ ...filled, address4: "55100 Kuala Lumpur" }).address2).toBe("Taman Setia, JLN 2/149");
   });
 
-  test("an old town in line 3 does not reach the DO form", () => {
-    expect(soHeaderToDoSource({ ...nativeSo, address2: "Taman Setia", address3: "81200 Johor Bahru" }).address2).toBe("Taman Setia");
+  test("an old town in line 3 shows on the DO form, where saving asks staff to check it", () => {
+    expect(soHeaderToDoSource({ ...nativeSo, address2: "Taman Setia", address3: "81200 Johor Bahru" }).address2).toBe("Taman Setia, 81200 Johor Bahru");
   });
 
   test("sales location and the rest of the header snapshot", () => {

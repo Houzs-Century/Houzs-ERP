@@ -93,7 +93,7 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { cityFromBook, clean, has, vacant } from "./lib/customer-block.mjs";
 import { DO_CARRY, fillCustomerBlock } from "./lib/do-carry.mjs";
-import { soDoAddress2 } from "../src/scm/shared/so-after-do-edit.ts";
+import { soDoAddress2Unasked } from "../src/scm/shared/so-after-do-edit.ts";
 
 const url = process.env.DATABASE_URL;
 if (!url) { console.error("need DATABASE_URL"); process.exit(2); }
@@ -434,7 +434,7 @@ async function main() {
          written fields on purpose: a field somebody had already filled by hand
          is allowed to differ from the order, and flagging that would turn a
          correct human edit into a failed verification. */
-      const parentAddr2 = soDoAddress2({
+      const parentAddr2 = soDoAddress2Unasked({
         address1: r.s_address1, address2: r.s_address2, address3: r.s_address3, address4: r.s_address4,
         postcode: r.s_postcode, city: r.s_city, customer_state: r.s_customer_state,
       });

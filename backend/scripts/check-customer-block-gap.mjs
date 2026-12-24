@@ -48,7 +48,7 @@ import postgres from "postgres";
    repair-customer-block.mjs — a probe that counts a gap by one rule while the
    repair closes it by another produces a before/after nobody can read. */
 import { cityFromBook, vacant } from "./lib/customer-block.mjs";
-import { soDoAddress2 } from "../src/scm/shared/so-after-do-edit.ts";
+import { soDoAddress2Unasked } from "../src/scm/shared/so-after-do-edit.ts";
 
 const url = process.env.DATABASE_URL;
 if (!url) { console.error("need DATABASE_URL"); process.exit(2); }
@@ -135,7 +135,7 @@ async function main() {
   const FIELDS = [
     ["phone", (d) => d.phone, (d) => d.so_phone],
     ["address1", (d) => d.address1, (d) => d.so_a1],
-    ["address2", (d) => d.address2, (d) => soDoAddress2({
+    ["address2", (d) => d.address2, (d) => soDoAddress2Unasked({
       address1: d.so_a1, address2: d.so_a2, address3: d.so_a3, address4: d.so_a4,
       postcode: d.so_pc, city: d.so_city, customer_state: d.so_state,
     })],

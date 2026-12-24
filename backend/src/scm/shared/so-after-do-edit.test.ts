@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  afterDoBlockedCols, afterDoHeaderRefusal, afterDoLineAllowed, doHeaderPatchFromSo, pickAfterDoTarget, soDoAddress2,
+  afterDoBlockedCols, afterDoHeaderRefusal, afterDoLineAllowed, doHeaderPatchFromSo, pickAfterDoTarget, soDoAddress2, soDoAddress2Unasked,
   type AfterDoTarget,
 } from './so-after-do-edit';
 import { fitSoAddress, soTownLines } from '../../services/autocount-address-fit';
@@ -50,9 +50,10 @@ describe('the customer details', () => {
   });
 
   const OLD_TOWN = { address1: '1 Jalan A', address2: 'Taman B', address3: '51200 Kuala Lumpur', address4: 'KL', postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' };
-  test('an old town in lines 3 and 4 stays off the DO; lines naming both postcodes are kept for staff', () => {
-    expect(soDoAddress2(OLD_TOWN)).toBe('Taman B');
-    expect(soDoAddress2({ ...OLD_TOWN, address2: null })).toBeNull();
+  test('the DO takes the whole address staff confirmed; the repair scripts, which cannot ask, leave an old town out', () => {
+    expect(soDoAddress2(OLD_TOWN)).toBe('Taman B, 51200 Kuala Lumpur, KL');
+    expect(soDoAddress2Unasked(OLD_TOWN)).toBe('Taman B');
+    expect(soDoAddress2Unasked({ ...OLD_TOWN, address2: null })).toBeNull();
     expect(soDoAddress2({ ...OLD_TOWN, address4: '81200 Johor Bahru' })).toBe('Taman B, 51200 Kuala Lumpur');
     expect(soDoAddress2({ ...OLD_TOWN, postcode: null })).toBe('Taman B, 51200 Kuala Lumpur, KL');
   });
@@ -95,23 +96,23 @@ describe('the customer details', () => {
 
   test('an old six-digit postcode is an old town on a Singapore order', () => {
     const so = { address1: 'Blk 12', address2: '#05-12', address3: 'Singapore 123456', postcode: '569933', customer_state: 'Singapore' };
-    expect(soDoAddress2(so)).toBe('#05-12');
+    expect(soDoAddress2Unasked(so)).toBe('#05-12');
     expect(soTownLines(so)[0]).toBe('569933');
-    expect(doHeaderPatchFromSo(so, ['postcode'], { ...so, postcode: '123456' })).toEqual({ postcode: '569933' });
   });
 
   test('a Singapore order that names its own six-digit postcode is not an old town', () => {
     const so = { address1: 'Blk 10234 Ang Mo Kio Ave 3', address2: null, address3: '#05-12', address4: 'Singapore 569933', postcode: '569933' };
     expect(soDoAddress2(so)).toBe('#05-12, Singapore 569933');
     expect(soTownLines(so)).toEqual(['#05-12', 'Singapore 569933']);
-    expect(soDoAddress2({ ...so, address4: '51200 Kuala Lumpur' })).toBeNull();
+    expect(soDoAddress2Unasked({ ...so, address4: '51200 Kuala Lumpur' })).toBeNull();
   });
 
   test('a new postcode carries address2 only when the joined line changes', () => {
     const before = { ...OLD_TOWN, address3: 'JLN 9, 51200 KL', address4: null, postcode: '51200' };
-    expect(doHeaderPatchFromSo({ ...before, postcode: '81200' }, ['postcode'], before)).toEqual({ postcode: '81200', address2: 'Taman B' });
+    expect(doHeaderPatchFromSo({ ...before, postcode: '81200' }, ['postcode'], before)).toEqual({ postcode: '81200' });
     const plain = { ...before, address3: null };
     expect(doHeaderPatchFromSo({ ...plain, postcode: '81200' }, ['postcode'], plain)).toEqual({ postcode: '81200' });
+    expect(doHeaderPatchFromSo({ ...plain, address3: 'JLN 7' }, ['address3'], plain)).toEqual({ address2: 'Taman B, JLN 7' });
   });
 
   test('a column the DO has no copy of saves on the SO only', () => {

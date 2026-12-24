@@ -2,9 +2,10 @@ import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { useConvertSosToDo } from "./delivery-planning-queries";
+import { useConvertSosToDo, type ConvertNeedsAddress } from "./delivery-planning-queries";
 import { convertSummary, type ConvertPickLine, type NotReadyChoice } from "./convert-not-ready";
 import { NotReadyChoiceDialog } from "../components/NotReadyChoiceDialog";
+import { AddressCheckListDialog } from "../components/AddressCheckListDialog";
 
 vi.mock("./dialog-service", () => ({ serviceNotify: vi.fn() }));
 vi.mock("./sales-order-queries", () => ({ invalidateSoLists: vi.fn() }));
@@ -94,5 +95,34 @@ describe("Delivery Planning convert asks Item Not Ready once for the whole batch
     fireEvent.click(screen.getByText("Deliver all anyway"));
     fireEvent.click(screen.getByText("Cancel"));
     expect(onChoose.mock.calls).toEqual([["ready_only"], ["all"], [null]]);
+  });
+});
+
+describe("an order whose address needs a check stays out of the batch (owner 2026-12-24)", () => {
+  const refuse = (docItem: string) => authedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/delivery-orders-mfg/deliverable-so-lines")) return { lines: LINES };
+    const body = JSON.parse(String(init?.body)) as { picks: Array<{ soItemId: string }>; confirmAddress?: boolean };
+    if (body.picks[0]!.soItemId === docItem && body.confirmAddress !== true) {
+      throw Object.assign(new Error("x"), { body: JSON.stringify({ error: "address_needs_check", docNo: "SO-C", address: "1 Jalan A, 43500 Semenyih", postcode: "40170", city: "Shah Alam", postcodes: ["43500"], oldCity: null }) });
+    }
+    return { id: "do", doNumber: `DO-${body.picks[0]!.soItemId}` };
+  });
+
+  test("the others get their DO, and it is listed instead of failing", async () => {
+    refuse("c1");
+    const { res } = await run("ready_only");
+    expect(res.converted.map((c) => c.docNo)).toEqual(["SO-A"]);
+    expect(res.failed).toEqual([]);
+    expect(res.needsAddress.map((n) => n.docNo)).toEqual(["SO-C"]);
+  });
+
+  test("confirming one row creates that DO with the same lines", async () => {
+    refuse("c1");
+    const { res } = await run("ready_only");
+    render(<AddressCheckListDialog created={1} rows={res.needsAddress as ConvertNeedsAddress[]} onClose={vi.fn()} />, { wrapper });
+    expect(screen.getByText("1 Delivery Order created, 1 needs an address check")).toBeTruthy();
+    fireEvent.click(screen.getByText("Address is correct, convert"));
+    expect(await screen.findByText("DO-c1 created")).toBeTruthy();
+    expect(screen.queryByText("Open SO")).toBeNull();
   });
 });

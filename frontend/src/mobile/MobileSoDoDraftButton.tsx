@@ -4,6 +4,7 @@ import { canOperateDeliveryOrders } from "../auth/salesAccess";
 import { soOffersTransferToDo } from "../lib/so-transfer-to-do";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
+import { AddressNotConfirmedError } from "../vendor/scm/lib/address-check";
 import { useConvertSoToDoDraft } from "../vendor/scm/lib/delivery-order-queries";
 import { invalidateConvertShared, invalidateMobileLists } from "./sharedInvalidate";
 
@@ -14,6 +15,7 @@ import { invalidateConvertShared, invalidateMobileLists } from "./sharedInvalida
 export function useSoDoDraftAction(
   so: { doc_no: string; status?: string | null; on_hold?: boolean | null; has_undelivered?: boolean | null },
   onCreated: ((doId: string) => void) | null,
+  onEditAddress: (() => void) | null,
 ): { offered: boolean; pending: boolean; run: () => Promise<void> } {
   const { user, can, pageAccess } = useAuth();
   const confirm = useConfirm();
@@ -31,7 +33,7 @@ export function useSoDoDraftAction(
         void notify({ title: `Draft ${res.doNumber} created`, body: "Press Confirm on it once the goods are in; that is when the stock leaves." });
         if (onCreated && res.id) onCreated(res.id);
       },
-      onError: (e) => void notify({ title: "Draft delivery order not created", body: e instanceof Error ? e.message : "Something went wrong.", tone: "error" }),
+      onError: (e) => e instanceof AddressNotConfirmedError && onEditAddress ? onEditAddress() : void notify({ title: "Draft delivery order not created", body: e instanceof Error ? e.message : "Something went wrong.", tone: "error" }),
     });
   };
   return { offered, pending: convert.isPending, run };

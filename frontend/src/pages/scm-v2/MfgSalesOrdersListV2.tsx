@@ -11,6 +11,7 @@ import { useProjectBrands } from "../../vendor/scm/lib/product-models-queries";
 import { useSoListFilters } from "../../vendor/scm/lib/so-list-filter-state";
 import { salesOrderRowMenu, soOffersReopen, SO_REOPEN_FINAL_HINT, CONVERT_TO_DO_DRAFT_LABEL } from "./row-menus";
 import { useConvertSoToDoDraft } from "../../vendor/scm/lib/delivery-order-queries";
+import { AddressNotConfirmedError } from "../../vendor/scm/lib/address-check";
 import { SalesOrderQuickView } from "./SalesOrderQuickView";
 import { LocationText, brandOf, brandTone, refOf } from "./so-row-facts";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -769,7 +770,7 @@ export function MfgSalesOrdersListV2() {
     if (!(await askConfirm({ title: `Open a draft delivery order for ${r.doc_no}?`, body: "Every line still to deliver goes on one DRAFT delivery order. No stock moves and nothing is asked about stock until you press Confirm on it.", confirmLabel: "Create DO Draft" }))) return;
     convertDraft.mutate(r.doc_no, {
       onSuccess: (res) => navigate(`/scm/delivery-orders/${res.id}`),
-      onError: (e) => void notify({ title: "Draft delivery order not created", body: e instanceof Error ? e.message : "Something went wrong.", tone: "error" }),
+      onError: (e) => e instanceof AddressNotConfirmedError ? goEdit(r) : void notify({ title: "Draft delivery order not created", body: e instanceof Error ? e.message : "Something went wrong.", tone: "error" }),
     });
   };
   const doReopen = async (r: SoRow) => {

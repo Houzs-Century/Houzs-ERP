@@ -60,7 +60,14 @@ export function convertSummary(res: ConvertSummaryInput): { title: string; body:
   };
 }
 
-/** The convert body. A user who chose `all` already answered Item Not Ready, so the server does not ask per order. */
-export function convertBody(picks: ConvertPick[], choice: NotReadyChoice | null): string {
-  return JSON.stringify(choice === 'all' ? { picks, confirmNotReady: true } : { picks });
+/** The convert body. A user who chose `all` already answered Item Not Ready, so the server does not ask per order.
+ *  `address`: 'later' lists the order for its own answer (Delivery Planning, owner 2026-12-24), 'ask' asks at once,
+ *  'confirmed' is staff saying the address is correct. */
+export function convertBody(picks: ConvertPick[], choice: NotReadyChoice | null, address: 'ask' | 'later' | 'confirmed'): string {
+  return JSON.stringify({
+    picks,
+    ...(choice === 'all' ? { confirmNotReady: true } : {}),
+    ...(address === 'later' ? { addressCheck: 'later' } : {}),
+    ...(address === 'confirmed' ? { confirmAddress: true } : {}),
+  });
 }

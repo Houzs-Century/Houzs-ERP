@@ -156,46 +156,29 @@ export function afterDoBlockedCols(changedLocked: ReadonlyArray<string>): string
 }
 
 /** The DO's address2 for every way an SO reaches a DO: SO lines 2, 3 and 4 joined,
- *  leaving out a line 3 / 4 that only repeats the town, and both when they are an
- *  old town (`townLinesStale`). `so` needs address1-4, postcode, city and
- *  customer_state. */
+ *  leaving out a line 3 / 4 that only repeats the town. An address that still
+ *  names another town is not cut here: staff are asked first (scm/lib/address-check.ts,
+ *  owner 2026-12-24). `so` needs address2-4, postcode, city and customer_state. */
 export function soDoAddress2(so: Record<string, unknown>): string | null {
   const col = (key: string) => (so[key] as string | null | undefined) ?? null;
   const town = { postcode: col('postcode'), city: col('city'), state: col('customer_state') };
-  const l2 = col('address2');
-  const l3 = col('address3');
-  const l4 = col('address4');
-  const stale = townLinesStale([col('address1'), l2, l3, l4], town.postcode);
-  return addressLineTwoView(l2, stale ? null : l3, stale ? null : l4, town).trim() || null;
+  return addressLineTwoView(col('address2'), col('address3'), col('address4'), town).trim() || null;
 }
 
-const townOf = (so: Record<string, unknown>) => ({
-  postcode: so.postcode as string | null | undefined, city: so.city as string | null | undefined, state: so.customer_state as string | null | undefined,
-});
-const linesOf = (so: Record<string, unknown>) =>
-  [so.address1, so.address2, so.address3, so.address4].map((v) => (v as string | null | undefined) ?? null);
-const isStale = (so: Record<string, unknown>): boolean => townLinesStale(linesOf(so), townOf(so).postcode);
-
-/** `soDoAddress2` of an order just edited: a line 3 / 4 the edit left as it was,
- *  and that only repeated the town in `before`, is the old town now and stays out. */
-export function soDoAddress2AfterEdit(so: Record<string, unknown>, before: Record<string, unknown>): string | null {
-  const [, b2, b3, b4] = linesOf(before);
-  const town = townOf(before);
-  const [two, three, four] = [[null, null], [b3, null], [b3, b4]].map(([l3, l4]) => addressLineTwoView(b2, l3, l4, town));
-  const [, , l3, l4] = linesOf(so);
-  return soDoAddress2({
-    ...so,
-    address3: l3 === b3 && two === three ? null : l3,
-    address4: l4 === b4 && three === four ? null : l4,
-  });
+/** `soDoAddress2` for the repair scripts, where nobody can be asked: lines 3 / 4
+ *  stay out when they are an old town (`townLinesStale`). */
+export function soDoAddress2Unasked(so: Record<string, unknown>): string | null {
+  const lines = [so.address1, so.address2, so.address3, so.address4] as Array<string | null | undefined>;
+  return soDoAddress2(townLinesStale(lines, so.postcode as string | null | undefined) ? { ...so, address3: null, address4: null } : so);
 }
+
+/** The SO columns that decide the DO's address. */
+export const SO_ADDRESS_COLS: ReadonlyArray<string> = ['address1', 'address2', 'address3', 'address4', 'postcode', 'city'];
 
 /** The DO header columns (DB names) carrying the SAVED order's customer details,
  *  for the SO columns this change touched, and address2 only when `soDoAddress2`
- *  differs from `before`, the order as it was: line 1, the postcode and the city
- *  decide it too, and a line 2 typed on the DO otherwise stays (PR 6796). When lines 2
- *  to 4 are as they were, only their becoming (or no longer being) an old town
- *  counts: a corrected city must not add the old one. */
+ *  differs from `before`, the order as it was: a line 2 typed on the DO otherwise
+ *  stays (PR 6796). */
 export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: ReadonlyArray<string>, before: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const col of changedCols) {
@@ -203,23 +186,22 @@ export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: Re
     if (!target || target === 'address2') continue;
     out[target] = so[col] ?? null;
   }
-  const linesMoved = linesOf(so).slice(1).some((l, i) => (l ?? '') !== (linesOf(before)[i + 1] ?? ''));
-  const next = soDoAddress2AfterEdit(so, before);
-  if ((linesMoved || isStale(so) !== isStale(before)) && next !== soDoAddress2(before)) out.address2 = next;
+  const next = soDoAddress2(so);
+  if (changedCols.some((col) => SO_ADDRESS_COLS.includes(col)) && next !== soDoAddress2(before)) out.address2 = next;
   return out;
 }
 
 const oldDoAddress2 = (so: Record<string, unknown>): string =>
   String(so.address2 ?? [so.address3, so.address4].filter(Boolean).join(', ')).trim();
 
-/** True when an edit of SO lines 2 to 4 must refresh a DO whose line 2 is still
+/** True when an edit of the SO's address must refresh a DO whose line 2 is still
  *  the old copy of the SO, so a street it lost comes back. A line 2 typed on the
  *  DO differs from that copy and stays (PR 6796). */
 export function doKeepsOldAddress2(doAddress2: unknown, so: Record<string, unknown>, changedCols: ReadonlyArray<string>, before: Record<string, unknown>): boolean {
   const held = String(doAddress2 ?? '').trim();
-  return changedCols.some((col) => SO_AFTER_DO_CUSTOMER_COLS[col] === 'address2')
+  return changedCols.some((col) => SO_ADDRESS_COLS.includes(col))
     && held === oldDoAddress2(before)
-    && held !== (soDoAddress2AfterEdit(so, before) ?? '');
+    && held !== (soDoAddress2(so) ?? '');
 }
 
 /** Whether the customer details may be copied onto these DOs: every one open. */

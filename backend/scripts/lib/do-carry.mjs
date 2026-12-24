@@ -1,4 +1,4 @@
-import { soDoAddress2 } from '../../src/scm/shared/so-after-do-edit.ts';
+import { soDoAddress2Unasked } from '../../src/scm/shared/so-after-do-edit.ts';
 import { clean, vacant } from './customer-block.mjs';
 
 /**
@@ -6,7 +6,7 @@ import { clean, vacant } from './customer-block.mjs';
  * each field. `[doColumn, soColumn]`, or `[doColumn, null, fn]` where the SO
  * needs assembling.
  *
- * address2 is the live converters' own rule (`soDoAddress2`, PR 6796), so a DO
+ * address2 is the live converters' own rule (`soDoAddress2Unasked`, PR 6796), so a DO
  * they left without an old town is not a gap to fill. Its own module because that
  * rule is TypeScript: run it with tsx, as run-script.yml does.
  */
@@ -16,7 +16,7 @@ export const DO_CARRY = [
   ['customer_type', (s) => s.customer_type],
   ['building_type', (s) => s.building_type],
   ['address1', (s) => s.address1],
-  ['address2', (s) => soDoAddress2(s)],
+  ['address2', (s) => soDoAddress2Unasked(s)],
   ['city', (s) => s.city],
   ['state', (s) => s.customer_state],
   ['customer_state', (s) => s.customer_state],

@@ -73,10 +73,23 @@ describe('a Delivery Order address line holds at most 150 characters', () => {
     expect(sb.tables.delivery_orders!.at(-1)!.address2).toBe('Taman Setia, JLN 2/149');
   });
 
-  it('convert leaves an old town in lines 3 and 4 off the DO', async () => {
+  it('convert asks when the address names another postcode, writes nothing, and uses the whole address once confirmed', async () => {
     Object.assign(sb.tables.mfg_sales_orders![0]!, { address2: 'Taman B', address3: '51200 Kuala Lumpur', postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' });
-    expect((await send('POST', '/from-sos', { picks: [{ soItemId: 'sl-1', qty: 1 }], asDraft: true })).status).toBe(201);
-    expect(sb.tables.delivery_orders!.at(-1)!.address2).toBe('Taman B');
+    const picks = [{ soItemId: 'sl-1', qty: 1 }];
+    const out = await send('POST', '/from-sos', { picks, asDraft: true });
+    expect(out.status).toBe(409);
+    expect(out.noWrite).toBe('no-write');
+    expect(out.body).toMatchObject({ error: 'address_needs_check', docNo: SO, postcodes: ['51200'], postcode: '81200', oldCity: null });
+    expect(sb.tables.delivery_orders).toHaveLength(2);
+    expect((await send('POST', '/from-sos', { picks, asDraft: true, confirmAddress: true })).status).toBe(201);
+    expect(sb.tables.delivery_orders!.at(-1)!.address2).toBe('Taman B, 51200 Kuala Lumpur');
+  });
+
+  it('the DO form asks too, for an order; a DO with no Sales Order is not asked', async () => {
+    const form = { debtorName: 'Alice', address1: '1 Jalan A', address2: '51200 Kuala Lumpur', postcode: '81200', city: 'Johor Bahru', items: [], asDraft: true };
+    expect((await send('POST', '/', { ...form, soDocNo: SO })).body.error).toBe('address_needs_check');
+    expect((await send('POST', '/', { ...form, soDocNo: SO, confirmAddress: true })).body.error).not.toBe('address_needs_check');
+    expect((await send('POST', '/', form)).body.error).not.toBe('address_needs_check');
   });
 
   it('header edit takes exactly 150 and refuses 152', async () => {

@@ -48,6 +48,7 @@ import { mountHoldRoute } from './document-hold-routes';
 import { enqueueSoCreate, enqueueCancel, enqueueEdit, retiredLineOf, type AcRetiredLine } from '../lib/autocount-outbox';
 import { fitSoAddress } from '../../services/autocount-address-fit';
 import { fitAddressIfTouched } from '../lib/so-address-on-save';
+import { addressCheck, addressTouched } from '../lib/address-check';
 import { signalNullWarehouseRows } from '../lib/null-warehouse-signal';
 import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRemoved, bookSoPaymentBestEffort, repostSoPaymentBestEffort, receiptFieldChange, soPaymentFieldChanges, type SoPaymentRowInput } from '../lib/so-payment-row';
 import { linkPaymentScan } from '../lib/scan-files';
@@ -4872,6 +4873,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
         const blocked = afterDoBlockedCols(changedLocked);
         if (blocked.length > 0) return c.json(afterDoFieldsRefusal(blocked), 409);
         afterDoCopyCols = changedLocked;
+        const check = body.confirmAddress !== true && addressTouched(changedLocked) ? addressCheck({ ...beforeRow, ...updates }, beforeRow, docNo) : null;
+        if (check) return refuseWithoutWriting(c, check, 409);
       } else if (lock) {
         return c.json({
           error: 'so_identity_locked',
