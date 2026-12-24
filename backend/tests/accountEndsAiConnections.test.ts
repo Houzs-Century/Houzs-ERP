@@ -34,7 +34,7 @@ describe("an invitation link is never stored or listed in readable form", () => 
   });
   test("Copy Link and Resend check the actor holds the invited member's companies before a link is made", () => {
     for (const h of [handler('app.post(\n  "/invitations/:id/resend"'), linksRoute.slice(linksRoute.indexOf('app.post("/invitations/:id/link"'))]) {
-      const gate = h.indexOf("invitedWithinActorCompanies(c, inv.email)");
+      const gate = h.search(/const gate = await invitedWithinActorCompanies\(c, inv\.email\);\s*if \(!gate\.ok\) return c\.json\(gate\.body, 403\);/);
       expect(gate).toBeGreaterThan(-1);
       expect(gate).toBeLessThan(h.indexOf("newInviteToken(db"));
     }
