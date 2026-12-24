@@ -368,6 +368,14 @@ describe("planFamilyReconstruction (W4 phase 1) — rebuild dropped consumption 
     expect(v.rmStampedSen).toBe(55000);
   });
 
+  test("units a delivery order gave back are not missing consumption rows", () => {
+    const lots = [lot("l1", 5, 0, 4, 83000, "2026-06-01")];
+    const v = planFamilyReconstruction({ movements: [{ ...mov("m1", 2, 0, 83000, "2026-07-01"), returnedQty: 1 }], lots });
+    expect(v.verdict).toBe("reconstruct");
+    expect(v.pairs).toEqual([{ movementId: "m1", lotId: "l1", qty: 1, unitCostSen: 83000 }]);
+    expect(planFamilyReconstruction({ movements: [{ ...mov("m1", 2, 1, 83000, "2026-07-01"), returnedQty: 1 }], lots: [] }).verdict).toBe("balanced");
+  });
+
   test("sums that do not match refuse the whole family — the two sides describe different histories", () => {
     const v = planFamilyReconstruction({
       movements: [mov("m1", 3, 0, 0, "2026-07-01")],

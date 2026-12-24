@@ -102,7 +102,9 @@ const queueDoEdit = (sb: Db, who: Who, doId: string, newLineIds: string[] = []) 
 
 /** Copy the SAVED order's customer details onto each target DO. Returns the DO
  *  numbers whose write failed, so the route can say so instead of claiming both
- *  documents agree. */
+ *  documents agree. `oldTownCleared` names the SO lines this save blanked itself
+ *  (`clearOldTownLines`): that alone never replaces a line 2 typed on the DO, only
+ *  one that is still a copy of the order. */
 export async function copyCustomerDetailsToDos(
   sb: Db,
   who: Who,
@@ -111,8 +113,10 @@ export async function copyCustomerDetailsToDos(
   soBefore: Record<string, unknown>,
   targets: ReadonlyArray<AfterDoTarget>,
   addressConfirmed: boolean,
+  oldTownCleared: ReadonlyArray<string>,
 ): Promise<string[]> {
-  const patch = doHeaderPatchFromSo(soRow, changedCols, soBefore, addressConfirmed);
+  const soWithoutOldTown = { ...soBefore, ...Object.fromEntries(oldTownCleared.map((col) => [col, null])) };
+  const patch = doHeaderPatchFromSo(soRow, changedCols, soWithoutOldTown, addressConfirmed);
   for (const col of ['phone', 'emergency_contact_phone']) {
     if (typeof patch[col] === 'string') patch[col] = normalizePhone(patch[col] as string) ?? patch[col];
   }
@@ -127,7 +131,8 @@ export async function copyCustomerDetailsToDos(
     ).maybeSingle();
     if (beforeErr) { failed.push(t.do_number ?? t.id); continue; }
     const prev = (before ?? {}) as Record<string, unknown>;
-    const write = doKeepsOldAddress2(prev.address2, soRow, changedCols, soBefore)
+    const stillCopy = oldTownCleared.length > 0 && (prev.address2 ?? null) === soDoAddress2(soBefore);
+    const write = stillCopy || doKeepsOldAddress2(prev.address2, soRow, changedCols, soBefore)
       ? { ...patch, address2: soDoAddress2(soRow) } : patch;
     const cols = Object.keys(write);
     if (cols.length === 0) continue;

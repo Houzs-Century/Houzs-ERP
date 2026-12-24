@@ -63,6 +63,8 @@ export type AttendanceRules = {
   lateGraceMin: number;
   lateBlockMin: number;
   otBlockMin: number;
+  /** False on a Sunday or public holiday: someone called in is never late (owner 2026-12-24). Hours and OT do not read it. */
+  lateCounts: boolean;
 };
 
 /** The day rules for a pay-rules snapshot. Lunch sits at 12:00 for its
@@ -80,6 +82,7 @@ export function toAttendanceRules(cfg: PayRulesConfig): AttendanceRules {
     lateGraceMin: cfg.lateGraceMin,
     lateBlockMin: Math.max(1, cfg.lateBlockMin),
     otBlockMin: Math.max(1, cfg.otBlockMin),
+    lateCounts: true,
   };
 }
 
@@ -93,9 +96,10 @@ export type AttendanceDay = {
 
 export function computeAttendanceDay(clockInMin: number, clockOutMin: number, rules: AttendanceRules): AttendanceDay {
   const rawLate = Math.max(0, clockInMin - rules.startMin);
-  const isLate = rawLate > rules.lateGraceMin;
+  const pastGrace = rawLate > rules.lateGraceMin;
+  const isLate = pastGrace && rules.lateCounts;
   const lateMin = isLate ? rawLate : 0;
-  const penalLateMin = isLate ? Math.ceil(rawLate / rules.lateBlockMin) * rules.lateBlockMin : 0;
+  const penalLateMin = pastGrace ? Math.ceil(rawLate / rules.lateBlockMin) * rules.lateBlockMin : 0;
   const effectiveIn = rules.startMin + penalLateMin;
   const regularEnd = Math.min(clockOutMin, rules.endMin);
   const lunchOverlap = Math.min(rules.lunchMin, Math.max(0, Math.min(regularEnd, rules.lunchEndMin) - Math.max(effectiveIn, rules.lunchStartMin)));

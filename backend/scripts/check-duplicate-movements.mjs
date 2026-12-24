@@ -60,6 +60,8 @@
 import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
 
 // Same resolution order as pg-migrate.mjs / check-soak-gate.mjs: env wins so CI
 // needs no .dev.vars.
@@ -89,7 +91,7 @@ const ident = (s) => {
   return s;
 };
 
-const pg = postgres(url, { ssl: "require", prepare: false, max: 1 });
+const pg = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
 
 const pad = (s, n) => String(s).padEnd(n);
 const rm = (sen) => (sen == null ? "-" : `RM${(Number(sen) / 100).toFixed(2)}`);
@@ -248,20 +250,22 @@ async function main() {
              ABS(m.qty)            AS out_qty,
              COALESCE(m.total_cost_sen,0) AS total_cost_sen,
              m.created_at::text    AS created_at,
-             COALESCE(c.consumed, 0) AS consumed
+             COALESCE(c.consumed, 0) AS consumed,
+             COALESCE(r.returned_qty, 0) AS returned
         FROM ${M} m
         LEFT JOIN (
           SELECT movement_id, SUM(qty_consumed) AS consumed
             FROM ${C}
            GROUP BY movement_id
         ) c ON c.movement_id = m.id
+        LEFT JOIN (${doOutReturnedSql(M, C)}) r ON r.movement_id = m.id
        WHERE (m.movement_type = 'OUT')
           OR (m.movement_type = 'ADJUSTMENT' AND m.qty < 0)
     )
-    SELECT *, (out_qty - consumed) AS shortfall
+    SELECT *, (out_qty - consumed - returned) AS shortfall
       FROM out_mov
-     WHERE out_qty > consumed
-     ORDER BY (out_qty - consumed) DESC, created_at ASC`);
+     WHERE out_qty > consumed + returned
+     ORDER BY (out_qty - consumed - returned) DESC, created_at ASC`);
 
   const totalShort = woutRows.reduce((a, r) => a + Number(r.shortfall), 0);
   const zeroConsume = woutRows.filter((r) => Number(r.consumed) === 0).length;

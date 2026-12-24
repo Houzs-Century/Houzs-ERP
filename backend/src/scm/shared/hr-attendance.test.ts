@@ -20,6 +20,11 @@ describe("computeAttendanceDay", () => {
   test("past the grace counts from 08:00 and the late time is lost from the regular day", () => {
     expect(computeAttendanceDay(496, 1080, rules)).toMatchObject({ lateMin: 16, isLate: true, regularWorkMin: 524, shortfallMin: 16 });
   });
+  test("a rest day worked is never late, and its hours and OT stay as they were", () => {
+    const working = computeAttendanceDay(660, 1140, rules);
+    expect(working).toMatchObject({ lateMin: 180, isLate: true });
+    expect(computeAttendanceDay(660, 1140, { ...rules, lateCounts: false })).toEqual({ ...working, lateMin: 0, isLate: false });
+  });
   test("lunch is only the overlap with the worked window", () => {
     expect(computeAttendanceDay(13 * 60 + 30, 1080, rules).regularWorkMin).toBe(270);
   });
