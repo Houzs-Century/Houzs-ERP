@@ -14,7 +14,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     keywords: [
       "sales order", "new sales order", "create SO", "new SO", "key in order", "customer order", "draft order",
       "开单", "开订单", "下单", "开SO", "开 SO", "新订单", "销售订单", "草稿",
-      "pesanan jualan", "buat pesanan", "pesanan baru",
+      "pesanan jualan", "buat pesanan", "pesanan baru", "buat SO",
     ],
     purpose:
       "Records a customer's order in the ERP. The sales order is the start of the chain (SO, then Delivery Order, then Sales Invoice): it creates stock demand, commission, and the AutoCount sales record. Use it every time a customer buys, at a fair, in a showroom or by phone.",
@@ -275,7 +275,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     module: "Sales Order",
     keywords: ["cancel sales order", "cancel a sales order", "cancel SO", "cancel order", "cancellation request", "void order", "discard draft", "customer cancelled",
       "取消订单", "取消SO", "退单", "作废", "删除草稿",
-      "batal pesanan", "pembatalan",
+      "batal pesanan", "pembatalan", "batal SO",
     ],
     purpose:
       "Stops an order the customer no longer wants. A draft is simply discarded. A live order needs a written reason and two approvals from two different people (level 1 Sales Director, level 2 Purchaser) before it is cancelled.",
@@ -331,7 +331,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     title: "Plan deliveries on the Delivery Planning board",
     module: "Delivery / Transportation",
     keywords: [
-      "delivery planning", "plan delivery", "schedule delivery", "trip", "lorry", "driver", "delivery board", "pending schedule",
+      "delivery planning", "deliveries due", "due today", "plan delivery", "schedule delivery", "trip", "lorry", "driver", "delivery board", "pending schedule",
       "送货安排", "排送货", "排车", "安排送货", "送货计划", "司机", "罗厘",
       "jadual penghantaran", "rancang penghantaran", "lori", "pemandu",
     ],
@@ -388,6 +388,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     module: "Delivery Order",
     keywords: [
       "delivery order", "DO", "create DO", "transfer to delivery order", "from SO", "deliver goods", "stock out",
+      "SO to DO", "convert SO to DO", "buat DO dari SO", "tukar SO ke DO", "SO 去 DO",
       "送货单", "开DO", "出货", "转DO", "送货",
       "pesanan penghantaran", "nota hantar", "DO baru",
     ],
@@ -450,6 +451,7 @@ export const SALES_GUIDES: HowtoGuide[] = [
     module: "Sales Invoice",
     keywords: [
       "sales invoice", "invoice", "SI", "bill customer", "transfer to sales invoice", "from DO", "e-invoice",
+      "SO to invoice", "convert SO to invoice", "SO 的发票",
       "发票", "开发票", "开单据", "账单", "转发票",
       "invois", "invois jualan", "bil pelanggan",
     ],

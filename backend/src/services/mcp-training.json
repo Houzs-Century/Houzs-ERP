@@ -20,15 +20,15 @@
   },
   {
    "id": "approve",
-   "zh": "重要的改动，说“好”之后还要你自己在 {system} 按 Approve：打开 AI Connector，选 Approvals。没按之前不会改。",
-   "en": "Important changes also need your own Approve in {system}: open AI Connector, then Approvals. Nothing changes before that.",
-   "ms": "Perubahan penting perlu Approve anda sendiri dalam {system}: buka AI Connector, kemudian Approvals. Sebelum itu tiada apa berubah."
+   "zh": "重要的改动，说“好”之后还要你自己在 {system} 按 Approve：打开 AI Connector，选 Approvals。没按之前不会改，24 小时没按就作废。",
+   "en": "Important changes also need your own Approve in {system}: open AI Connector, then Approvals. Nothing changes before that, and it expires after 24 hours.",
+   "ms": "Perubahan penting perlu Approve anda sendiri dalam {system}: buka AI Connector, kemudian Approvals. Sebelum itu tiada apa berubah, dan ia tamat selepas 24 jam."
   },
   {
    "id": "refused",
-   "zh": "被拒绝：没有改到。看它写的原因。没有权限就找主管，单被锁或刚被别人改过就重新问一次。",
-   "en": "Refused: nothing was changed. Read the reason. No permission: ask your supervisor. Locked or just changed by someone else: ask again.",
-   "ms": "Ditolak: tiada apa berubah. Baca sebabnya. Tiada kebenaran: tanya penyelia. Dikunci atau baru ditukar orang lain: minta sekali lagi."
+   "zh": "被拒绝：那一项没有改到。看它写的原因。没有权限就找主管，单被锁或刚被别人改过就重新问一次。一次改很多张时，可能有些成功、有些没有：看它列出的哪几张，只重做没成功的。",
+   "en": "Refused: that item was not changed. Read the reason. No permission: ask your supervisor. Locked or just changed by someone else: ask again. When you change many at once, some may go through and some not: read which ones, and redo only those that did not.",
+   "ms": "Ditolak: perkara itu tidak berubah. Baca sebabnya. Tiada kebenaran: tanya penyelia. Dikunci atau baru ditukar orang lain: minta sekali lagi. Jika tukar banyak sekali gus, ada yang berjaya dan ada yang tidak: baca yang mana, dan buat semula yang tidak berjaya sahaja."
   },
   {
    "id": "notKnown",
@@ -38,9 +38,9 @@
   },
   {
    "id": "undo",
-   "zh": "改错了：AI Connector 的 Approvals 里有 AI changes (last 30 days)，7 天内有些改动可以按 Undo。没有 Undo 的要在 {system} 自己改回。",
-   "en": "Made a mistake: in AI Connector, Approvals, look under AI changes (last 30 days). Some changes have Undo for 7 days. The others you put back in {system} yourself.",
-   "ms": "Tersilap: dalam AI Connector, Approvals, lihat AI changes (last 30 days). Sesetengah perubahan ada Undo selama 7 hari. Yang lain tukar balik sendiri dalam {system}."
+   "zh": "改错了：AI Connector 的 Approvals 里有 AI changes (last 30 days)，7 天内有些改动可以按 Undo。按了还没改回，要在同一页再按 Approve（24 小时内）才会改回。没有 Undo 的要在 {system} 自己改回。",
+   "en": "Made a mistake: in AI Connector, Approvals, look under AI changes (last 30 days). Some changes have Undo for 7 days. Undo alone changes nothing: press Approve on the same page within 24 hours and it is put back. The others you put back in {system} yourself.",
+   "ms": "Tersilap: dalam AI Connector, Approvals, lihat AI changes (last 30 days). Sesetengah perubahan ada Undo selama 7 hari. Undo sahaja belum menukar apa-apa: tekan Approve di halaman yang sama dalam 24 jam, barulah ia kembali. Yang lain tukar balik sendiri dalam {system}."
   },
   {
    "id": "wrongAnswer",
@@ -175,9 +175,9 @@
    },
    {
     "id": "log-helpers",
-    "zh": "这八张送货单都放同样两个跟车员",
-    "en": "Put the same two helpers on all eight delivery orders at once",
-    "ms": "Letak dua kelindan yang sama untuk lapan DO ni"
+    "zh": "HC-DO-000001 和 HC-DO-000002 都放跟车员 ZZ Helper One 和 ZZ Helper Two",
+    "en": "Put helpers ZZ Helper One and ZZ Helper Two on delivery orders HC-DO-000001 and HC-DO-000002",
+    "ms": "Letak kelindan ZZ Helper One dan ZZ Helper Two untuk HC-DO-000001 dan HC-DO-000002"
    },
    {
     "id": "log-time",
@@ -233,9 +233,9 @@
    },
    {
     "id": "svc-note",
-    "zh": "售后 1 号加备注：ZZTEST called",
-    "en": "Add a note to service case 1: ZZTEST called",
-    "ms": "Tambah nota pada kes 1: ZZTEST called"
+    "zh": "售后 ASSR/0000-000 加备注：ZZTEST called",
+    "en": "Add a note to service case ASSR/0000-000: ZZTEST called",
+    "ms": "Tambah nota pada kes ASSR/0000-000: ZZTEST called"
    },
    {
     "id": "svc-open-how",

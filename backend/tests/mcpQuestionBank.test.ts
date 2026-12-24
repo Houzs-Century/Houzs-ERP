@@ -23,7 +23,7 @@ describe("the question bank: how each role asks, in Chinese, Malay, English and 
     expect(BANK).toHaveLength(62);
     expect(new Set(BANK.map((q) => q.id)).size).toBe(62);
     expect(new Set(asked.map((a) => a.text)).size).toBe(248);
-    for (const a of asked) expect(redactQuestion(a.text).replace(/\[n\]/g, "000000"), a.q.id).toBe(a.text.normalize("NFKC"));
+    for (const a of asked) expect(redactQuestion(a.text).replace(/\[n\]/g, "000000").replace("[number]", "0000-000"), a.q.id).toBe(a.text.normalize("NFKC").replace(/00000\d/g, "000000"));
     const roles = new Set(BANK.map((q) => q.role));
     expect([...roles].sort()).toEqual(["after-sales", "everyone", "finance", "logistics", "outlet-sales", "purchasing", "warehouse"]);
   });
@@ -55,6 +55,23 @@ describe("the question bank: how each role asks, in Chinese, Malay, English and 
   });
 });
 
+describe("words that share SO, DO, PO or price do not pull in the wrong guide", () => {
+  it.each([
+    ["convert SO to DO", "do-create"], ["SO 转 DO", "do-create"], ["convert SO to invoice", "si-create"], ["怎么开 SO 的发票", "si-create"], ["怎么开 SO 的收据", "receipt-record"],
+    ["macam mana buat SO", "so-create"], ["macam mana buat PO", "po-create"], ["macam mana buat PO dari SO", "po-from-so"], ["convert SO to PO", "po-from-so"], ["batal SO", "so-cancel"],
+    ["what deliveries are due today", "delivery-planning"], ["change price after GRN", "pi-create"], ["how do I change the price on a PO", "po-create"], ["how do I change the price on a sales order", "so-edit"],
+  ])("%s", (question, guide) => {
+    const said = JSON.parse(runHowtoTool(ctx, "how_to", { question }).result.content[0].text as string) as { guides: { id: string }[] };
+    expect(said.guides[0].id).toBe(guide);
+  });
+
+  it("undo alone is not taken for the AI's own undo", () => {
+    const said = JSON.parse(runScreenTool(ctx, "where_is", { thing: "undo" }).result.content[0].text as string) as { places: { link: string }[] };
+    expect(said.places[0].link).not.toContain("/ai-connector");
+    expect(said.places.some((p) => p.link.includes("/ai-connector"))).toBe(true);
+  });
+});
+
 describe("the first day with the AI, for a new person in each role", () => {
   it("every role has its own questions, and each is a question the bank checks", () => {
     const roles = ONBOARDING.map((o) => o.role);
@@ -77,6 +94,16 @@ describe("the first day with the AI, for a new person in each role", () => {
         for (const lang of ["zh", "en", "ms"] as const) expect(basic?.[lang].split(label).length, `${id} ${label} ${lang}`).toBeGreaterThan(1);
       }
     }
+  });
+
+  it("says that Undo still needs Approve, that a waiting change expires, and that many at once may go through in part", () => {
+    const basics = withTheAI("admin").basics;
+    const said = (id: string) => basics.find((b) => b.id === id);
+    for (const lang of ["zh", "en", "ms"] as const) {
+      expect(said("undo")?.[lang]).toMatch(/Undo[\s\S]*Approve/);
+      for (const id of ["undo", "approve"]) expect(said(id)?.[lang], id).toContain("24");
+    }
+    expect(said("refused")?.en).toContain("some may go through and some not");
   });
 
   it("the onboarding tool gives it", () => {
