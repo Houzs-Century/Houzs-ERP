@@ -102,16 +102,15 @@ async function cancelledSos(sb: Sb, companyId: number, soNumbers: readonly strin
 
 type LegsOf = (d: CheckedDo, goods: readonly CheckedLine[], soLines: ReadonlyMap<string, SoLine>) => Map<string, DoLineLeg[]>;
 
-async function shipLegs(sb: Sb, goods: readonly CheckedLine[]): Promise<{ legsOf: LegsOf; loanWarehouses: string[] }> {
+async function shipLegs(sb: Sb, goods: readonly CheckedLine[]): Promise<LegsOf> {
   const loan = await loadLoanExits(sb, goods.flatMap((l) => l.so_item_id ?? []), DO_SHIPPED_STATES);
   if (!loan.ok) throw new Error(loan.reason);
   const loanWarehouses = [...new Set([...loan.exits.values()].map((e) => e.warehouseId))];
   const taken = await loadLoanTakenByOtherDos(sb, [...loan.exits.keys()], loanWarehouses, null);
   if (!taken.ok) throw new Error(taken.reason);
-  const legsOf: LegsOf = (d, own, soLines) => splitDoLineLegs(own.map((l) => ({
+  return (d, own, soLines) => splitDoLineLegs(own.map((l) => ({
     id: l.id, soItemId: l.so_item_id, qty: l.qty, ownWarehouseId: (l.so_item_id && soLines.get(l.so_item_id)?.warehouse_id) || d.warehouse_id,
   })), loan.exits, taken.taken);
-  return { legsOf, loanWarehouses };
 }
 
 const stockKey = (warehouseId: string, itemCode: string): string => `${warehouseId}|${itemCode}`;
@@ -156,8 +155,10 @@ function goodsRefusal(own: readonly CheckedLine[], d: CheckedDo, soLines: Readon
  * Why each of these DRAFT postage DOs may not go to a courier now, by DO id; a DO
  * that may go is not in the answer. Contract endpoints 1 (`cannotShip`) and 9 both
  * ask this. Each DO is judged on its own: what other DOs already took from the SO
- * (drafts take nothing) and what the warehouses its goods leave from hold. The
- * TMS cancels the courier order on a refusal, so a failed read throws and is never a refusal.
+ * (drafts take nothing) and what its warehouse holds. The courier collects at the
+ * DO's warehouse, so goods that now leave from another one are refused, as in
+ * endpoint 4. The TMS cancels the courier order on a refusal, so a failed read
+ * throws and is never a refusal.
  */
 export async function postageRefusals(sb: Sb, companyId: number, dos: readonly CheckedDo[], lines: readonly CheckedLine[]): Promise<Map<string, PostageRefusal>> {
   const refusals = new Map<string, PostageRefusal>();
@@ -165,9 +166,12 @@ export async function postageRefusals(sb: Sb, companyId: number, dos: readonly C
   const ownOf = new Map(dos.map((d) => [d.id, lines.filter((l) => l.delivery_order_id === d.id && l.qty > 0)]));
   const goods = [...ownOf.values()].flat().filter((l) => !isServiceLine({ itemGroup: l.item_group, itemCode: l.item_code }));
   const soNumbers = dos.flatMap((d) => d.soNumbers);
-  const [soLines, cancelled, { legsOf, loanWarehouses }] = await Promise.all([leftOnSos(sb, companyId, soNumbers), cancelledSos(sb, companyId, soNumbers), shipLegs(sb, goods)]);
-  const warehouses = [...dos, ...soLines.values()].flatMap((r) => r.warehouse_id ?? []);
-  const inStock = await unitsInStock(sb, companyId, [...warehouses, ...loanWarehouses], goods.map((l) => l.item_code));
+  const [soLines, cancelled, legsOf, inStock] = await Promise.all([
+    leftOnSos(sb, companyId, soNumbers),
+    cancelledSos(sb, companyId, soNumbers),
+    shipLegs(sb, goods),
+    unitsInStock(sb, companyId, dos.flatMap((d) => d.warehouse_id ?? []), goods.map((l) => l.item_code)),
+  ]);
   const judge = (d: CheckedDo): PostageRefusal | null => {
     const own = ownOf.get(d.id)!;
     if (own.length === 0) return { error: 'no_goods', message: `${d.do_number} has no goods on it.` };
@@ -178,13 +182,13 @@ export async function postageRefusals(sb: Sb, companyId: number, dos: readonly C
     if (taken) return taken;
     const ownGoods = goods.filter((l) => l.delivery_order_id === d.id);
     const legs = legsOf(d, ownGoods, soLines);
-    const leaving = ownGoods.flatMap((l) => (legs.get(l.id) ?? []).map((leg) => ({ line: l, ...leg })));
+    const elsewhere = ownGoods.find((l) => (legs.get(l.id) ?? []).some((leg) => leg.warehouseId !== d.warehouse_id));
+    if (elsewhere) return { error: 'warehouse_mismatch', message: `${nameOf(elsewhere)} on ${d.do_number} now leaves from another warehouse than the one the courier collects from.` };
     const needed = new Map<string, number>();
-    for (const x of leaving) add(needed, stockKey(x.warehouseId, x.line.item_code), x.qty);
-    for (const { warehouseId, line } of leaving) {
-      const qty = needed.get(stockKey(warehouseId, line.item_code))!;
-      const units = Math.max(0, inStock(warehouseId, line.item_code));
-      if (units < qty) return { error: 'short_stock', message: `${d.do_number} needs ${qty} ${nameOf(line)}, and its warehouse has ${units}.` };
+    for (const l of ownGoods) add(needed, l.item_code, l.qty);
+    for (const [itemCode, qty] of needed) {
+      const units = Math.max(0, inStock(d.warehouse_id, itemCode));
+      if (units < qty) return { error: 'short_stock', message: `${d.do_number} needs ${qty} ${nameOf(ownGoods.find((l) => l.item_code === itemCode)!)}, and its warehouse has ${units}.` };
     }
     return null;
   };

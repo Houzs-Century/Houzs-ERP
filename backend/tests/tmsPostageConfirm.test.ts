@@ -191,22 +191,29 @@ describe('POST /internal/tms/delivery-orders/postage-confirmed', () => {
     expect((await confirm([id(10)])).answers[0]!.refusal?.message).toBe('DO-10 needs 3 Pillow, and its warehouse has 1.');
   });
 
-  test('stock is looked for where the goods leave from: the warehouse of the SO line, not of the DO', async () => {
+  const elsewhere = { error: 'warehouse_mismatch', message: 'Pillow on DO-10 now leaves from another warehouse than the one the courier collects from.' };
+
+  test('the SO line moved to another warehouse after the draft was made: refused, though that warehouse has stock', async () => {
     tables.mfg_sales_order_items![0]!.warehouse_id = WH2;
-    expect((await confirm([id(10)])).answers[0]!.refusal).toEqual({ error: 'short_stock', message: 'DO-10 needs 2 Pillow, and its warehouse has 0.' });
     state.stockAt = WH2;
-    expect((await confirm([id(10)])).answers[0]!.confirmed).toBe(true);
-    expect(outs()).toMatchObject([{ warehouse_id: WH2, qty: 2 }]);
+    expect((await cannotShip(id(10))).refusals).toEqual([elsewhere]);
+    expect((await confirm([id(10)])).answers[0]!.refusal).toEqual(elsewhere);
+    expect([statusOf(10), outs()]).toEqual(['DRAFT', []]);
   });
 
-  test('units lent to the customer leave from ON LOAN', async () => {
+  test('the SO line moves between the check and the stock movement: rolled back and refused', async () => {
+    const moveLine = () => { tables.mfg_sales_order_items![0]!.warehouse_id = WH2; };
+    Object.assign(state, { inTx: moveLine, afterShip: moveLine });
+    expect((await confirm([id(10)])).answers[0]!.refusal).toEqual(elsewhere);
+    expect([statusOf(10), outs()]).toEqual(['DRAFT', []]);
+  });
+
+  test('the units were lent to the customer after the draft was made: they leave from ON LOAN, so refused', async () => {
     tables.warehouses!.push({ id: LOAN, code: 'ON LOAN', company_id: 1, type: 'loan' });
     tables.consignment_delivery_orders = [{ id: 'cn-1', status: 'LOADED', company_id: 1 }];
     tables.consignment_delivery_order_items = [{ id: 'cnl-1', so_item_id: id(1), item_code: 'PILLOW', qty: 2, consignment_delivery_order_id: 'cn-1' }];
     tables.inventory_movements = [{ id: 'm-1', company_id: 1, source_doc_type: 'CONSIGNMENT', source_doc_id: 'cn-1', warehouse_id: LOAN, item_code: 'PILLOW', movement_type: 'IN', qty: 2 }];
-    expect((await cannotShip(id(10))).refusals).toMatchObject([{ error: 'short_stock' }]);
-    state.stockAt = LOAN;
-    expect((await cannotShip(id(10))).refusals).toEqual([null]);
+    expect((await cannotShip(id(10))).refusals).toEqual([elsewhere]);
   });
 
   test('one SO of a merged parcel is cancelled after the draft was made: refused by its number', async () => {
@@ -216,7 +223,7 @@ describe('POST /internal/tms/delivery-orders/postage-confirmed', () => {
     expect(statusOf(10)).toBe('DRAFT');
   });
 
-  test.each<[string, string[]]>([['LOADED', [id(10)]], ['DELIVERED', []]])('a call cut off after the ship: asked again, a %s DO gets its after-ship work', async (status, finished) => {
+  test.each<[string, string[]]>([['LOADED', [id(10)]], ['IN_TRANSIT', [id(10)]], ['DELIVERED', []]])('a call cut off after the ship: asked again, a %s DO gets its after-ship work', async (status, finished) => {
     tables.delivery_orders![0]!.status = status;
     const finishShips = vi.fn(async () => {});
     const deps = { sb: client(), runTx: null, companyId: 1, actor: 'TMS', rules: { shipInTx: null, finishShips } } as unknown as Parameters<typeof confirmPostageDos>[0];

@@ -1,6 +1,6 @@
 import { afterResponse } from '../../lib/after-response';
 import type { getSupabaseService } from '../../db/supabase';
-import { doCountsAsDelivered } from '../shared/do-shipped-states';
+import { doCountsAsDelivered, doHasArrived } from '../shared/do-shipped-states';
 import { scopeToCompanyId } from './companyScope';
 import type { DoShipFailure, DoShipFlip, DoShipTail } from './do-ship-atomic';
 import { compactChanges, fieldChange, recordEntityAudit } from './entity-audit';
@@ -28,7 +28,7 @@ export type ConfirmPostageDeps = { sb: Sb; runTx: StockTx; companyId: number; ac
 export type ConfirmedDo = { doId: string; confirmed: boolean; refusal: PostageRefusal | null };
 
 type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; delivery_type: string; warehouse_id: string | null; courier_tracking_no: string | null };
-type Verdict = { doId: string; doNumber: string; soNumbers: readonly string[]; loaded: boolean; outcome: 'confirmed' | 'ship' | PostageRefusal };
+type Verdict = { doId: string; doNumber: string; soNumbers: readonly string[]; warehouseId: string | null; onTheWay: boolean; outcome: 'confirmed' | 'ship' | PostageRefusal };
 
 /** The body of contract endpoint 9: 1 to 100 distinct DO ids, or the reason it is refused. */
 export function parseConfirmPostage(body: unknown): { ok: true; ids: string[] } | { ok: false; message: string } {
@@ -71,8 +71,12 @@ async function judge(deps: ConfirmPostageDeps, ids: readonly string[]): Promise<
 
   return ids.map((doId): Verdict => {
     const d = byId.get(doId);
-    if (!d) return { doId, doNumber: '', soNumbers: [], loaded: false, outcome: { error: 'not_found_in_company', message: 'This company has no such delivery order.' } };
-    return { doId, doNumber: d.do_number, soNumbers: soNumbers(doId), loaded: d.status === 'LOADED', outcome: refusals.get(doId) ?? outcomes.get(doId)! };
+    if (!d) return { doId, doNumber: '', soNumbers: [], warehouseId: null, onTheWay: false, outcome: { error: 'not_found_in_company', message: 'This company has no such delivery order.' } };
+    return {
+      doId, doNumber: d.do_number, soNumbers: soNumbers(doId), warehouseId: d.warehouse_id,
+      onTheWay: doCountsAsDelivered(d.status) && !doHasArrived(d.status),
+      outcome: refusals.get(doId) ?? outcomes.get(doId)!,
+    };
   });
 }
 
@@ -96,27 +100,27 @@ const flipTo = (deps: ConfirmPostageDeps, v: Verdict): DoShipFlip => async (tx) 
   return audit.recorded ? { ok: true, data } : { ok: false, reason: 'update_failed', detail: `history row refused: ${audit.reason}` };
 };
 
-async function tookMoreThanStock(tx: StockTxClient, companyId: number, doId: string): Promise<boolean> {
+async function tookOtherStock(tx: StockTxClient, companyId: number, { doId, warehouseId }: Verdict): Promise<boolean> {
   const { data, error } = await scopeToCompanyId(tx.from('inventory_movements').select('warehouse_id, item_code').eq('source_doc_id', doId), companyId)
     .eq('source_doc_type', 'DO').eq('movement_type', 'OUT') as { data: Array<{ warehouse_id: string; item_code: string }> | null; error: { message: string } | null };
   if (error) throw new Error(error.message);
   const moved = data ?? [];
   const inStock = await unitsInStock(tx as unknown as Sb, companyId, moved.map((m) => m.warehouse_id), moved.map((m) => m.item_code));
-  return moved.some((m) => inStock(m.warehouse_id, m.item_code) < 0);
+  return moved.some((m) => m.warehouse_id !== warehouseId || inStock(m.warehouse_id, m.item_code) < 0);
 }
 
-const neverBelowZero = (deps: ConfirmPostageDeps, doId: string): StockTx => <R extends { ok: boolean }>(work: (tx: StockTxClient) => Promise<R>) =>
+const neverBelowZero = (deps: ConfirmPostageDeps, verdict: Verdict): StockTx => <R extends { ok: boolean }>(work: (tx: StockTxClient) => Promise<R>) =>
   deps.runTx<R | DoShipFailure>(async (tx) => {
     const out = await work(tx);
-    return out.ok && await tookMoreThanStock(tx, deps.companyId, doId) ? { ok: false, reason: 'short_stock' } : out;
+    return out.ok && await tookOtherStock(tx, deps.companyId, verdict) ? { ok: false, reason: 'short_stock' } : out;
   }) as Promise<R | StockTxFailure>;
 
 async function shipOne(deps: ConfirmPostageDeps, verdict: Verdict): Promise<Verdict | null> {
   const { doId } = verdict;
   let why: string;
   try {
-    const out = await deps.rules.shipInTx(neverBelowZero(deps, doId), doId, SCM_SYSTEM_STAFF_ID, flipTo(deps, verdict));
-    if (out.ok) return { ...verdict, loaded: true, outcome: 'confirmed' };
+    const out = await deps.rules.shipInTx(neverBelowZero(deps, verdict), doId, SCM_SYSTEM_STAFF_ID, flipTo(deps, verdict));
+    if (out.ok) return { ...verdict, onTheWay: true, outcome: 'confirmed' };
     why = `${out.reason} ${out.detail ?? ''}`;
     const [now] = await judge(deps, [doId]);
     if (now.outcome !== 'ship') return now;
@@ -137,8 +141,8 @@ async function shipOne(deps: ConfirmPostageDeps, verdict: Verdict): Promise<Verd
  * for a reason that was read. After a ship that failed, the DO is judged again;
  * when that finds no reason, the DO is left out of the answer and the TMS asks
  * again. Null when no DO could be answered. The after-ship work is done for every
- * DO of the call that is Confirmed: a call cut off half-way did not do it, and
- * the TMS asks again.
+ * DO of the call that has left and not arrived: a call cut off half-way did not do
+ * it, and the TMS asks again.
  */
 export async function confirmPostageDos(deps: ConfirmPostageDeps, ids: readonly string[]): Promise<ConfirmedDo[] | null> {
   const answered: Verdict[] = [];
@@ -150,7 +154,7 @@ export async function confirmPostageDos(deps: ConfirmPostageDeps, ids: readonly 
   if (confirmed.length > 0) {
     await afterResponse('tms postage confirm', async () => {
       await syncSoDeliveredFromDo(deps.sb as unknown as Parameters<typeof syncSoDeliveredFromDo>[0], confirmed.flatMap((v) => v.soNumbers), SCM_SYSTEM_STAFF_ID);
-      await deps.rules.finishShips(deps.sb, confirmed.filter((v) => v.loaded).map((v) => ({ deliveryOrderId: v.doId, companyId: deps.companyId, wroteOut: true })));
+      await deps.rules.finishShips(deps.sb, confirmed.filter((v) => v.onTheWay).map((v) => ({ deliveryOrderId: v.doId, companyId: deps.companyId, wroteOut: true })));
     });
   }
   if (answered.length === 0) return null;
