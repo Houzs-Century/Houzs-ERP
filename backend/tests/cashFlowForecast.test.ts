@@ -721,3 +721,48 @@ describe('a figure typed for one department on the Forecast P&L', () => {
     });
   }
 });
+
+/* The cost booked on a deposit (owner 2026-12-24: 「拿掉」) is accrued and released, never paid: a cost on the Forecast
+   P&L, no money on either of the Cash Flow's forecasts, owed on its accrual on the Forecast Balance Sheet. Made-up figures. */
+describe('the deposit cost on the Forecast P&L', () => {
+  const COST: Record<string, number> = { '2026-11': 340_000, '2026-12': 170_000 };
+  const read = async (typed: boolean) => {
+    clearCashFlowForecastCache();
+    clearAutoCache();
+    const { app } = harness(undefined, [], {
+      accounts: [
+        ...ACCOUNTS.map((r) => ({ ...r })),
+        acc('619-0000', 'COST OF PURCHASE BASED ON DEPOSIT (34%)', 'EXPENSE', 'COST OF GOODS SOLD'),
+        acc('410-0080', 'ACCRUAL - COST OF GOOD SOLD', 'LIABILITY', 'CURRENT LIABILITIES'),
+      ],
+      acc_forecast_pnl: FORECAST.map((r) => (typed && r.company_id === CO ? { ...r, lines: { ...(r.lines as object), '619-0000': { amtSen: COST[String(r.month)] } } } : { ...r })),
+    });
+    const bs = await app.request('/accounting/reports/balance-sheet-forecast');
+    expect(bs.status, await bs.clone().text()).toBe(200);
+    return { cash: await get(app, 'from=2026-11&to=2026-12'), bs: (await bs.json()) as BsForecastPayload };
+  };
+
+  test('no payment on either forecast of the Cash Flow, and named among what moves no cash', async () => {
+    const [with_, without] = [await read(true), await read(false)];
+    expect(with_.cash.docs).not.toBeNull();
+    expect(with_.cash.nonCash).toEqual([{ code: '619-0000', name: 'COST OF PURCHASE BASED ON DEPOSIT (34%)' }]);
+    expect({ ...with_.cash, nonCash: [] }).toEqual({ ...without.cash, nonCash: [] });
+  });
+
+  test("the month-ends: the same assets, the cost owed on its accrual and off the profit, not on the depreciation's line; the check unmoved", async () => {
+    const [with_, without] = [await read(true), await read(false)];
+    expect(with_.bs.depositCostAccrual).toEqual({ code: '410-0080', name: 'ACCRUAL - COST OF GOOD SOLD' });
+    expect(without.bs.depositCostAccrual).toBeNull();
+    let owed = 0;
+    expect(with_.bs.months.map((m) => m.month)).toEqual(Object.keys(COST));
+    with_.bs.months.forEach(({ month, report }, i) => {
+      const plain = without.bs.months[i]!.report;
+      owed += COST[month]!;
+      expect(report.assets).toEqual(plain.assets);
+      expect(report.liabilities.find((l) => l.code === '410-0080')).toEqual({ code: '410-0080', name: 'ACCRUAL - COST OF GOOD SOLD', section: 'CURRENT LIABILITIES', amountSen: owed });
+      expect(report.liabilities.filter((l) => l.code !== '410-0080')).toEqual(plain.liabilities);
+      expect(report.totals.earningsSen).toBe(plain.totals.earningsSen - owed);
+      expect(report.totals.checkSen).toBe(plain.totals.checkSen);
+    });
+  });
+});
