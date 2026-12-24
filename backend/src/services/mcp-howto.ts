@@ -20,11 +20,13 @@ const STOP = new Set(["how", "to", "do", "does", "i", "a", "an", "the", "in", "o
 
 const norm = (s: string): string => s.normalize("NFKC").toLowerCase();
 
+const DO_AS_A_DOCUMENT = /(?<!\b(?:how|what|where|when|why|who|to|i|we|you|they|can|should|must|will|please) )\bdo\b(?! (?:i|we|you|they|the|it|a|this|these|that|not|my|our|people|customers|staff)\b)/;
+
 /** The latin words (stop words dropped) and the CJK runs of a question. A capitalised DO stays a word. */
 export function queryTerms(q: string): { words: string[]; cjk: string[]; text: string } {
   const text = norm(q);
   const words = (text.match(/[a-z0-9]+/g) ?? []).filter((w) => w.length >= 2 && !STOP.has(w));
-  if (/\bDO\b/.test(q) || /\bDOs\b/.test(q)) words.push("do");
+  if (/\bDOs?\b/.test(q) || DO_AS_A_DOCUMENT.test(text)) words.push("do");
   const cjk = text.match(/[㐀-鿿]+/g) ?? [];
   return { words, cjk, text };
 }
