@@ -73,3 +73,21 @@ describe('Purchase Consignment Order list: Purchase Location column', () => {
     expect(within(dialog).getByText('2990S MINI PUCHONG')).toBeTruthy();
   });
 });
+
+describe('Purchase Consignment Order list: Product Request column (2990-0092)', () => {
+  it('links each order to the PDR it came from, a dash when there is none, and the drawer shows it too', async () => {
+    h.rows = [
+      { ...pco('p1', '2990-PCO-2612-037', null), productRequest: { id: 'r1', requestNo: '2990-PDR-2612-021', status: 'PCO_ISSUED' } },
+      { ...pco('p2', '2990-PCO-2612-044', null), productRequest: null },
+    ];
+    mount();
+    expect(await screen.findByText('Product Request')).toBeTruthy();
+    const link = within(screen.getByText('2990-PCO-2612-037').closest('tr')!).getByRole('link', { name: '2990-PDR-2612-021' });
+    expect(link.getAttribute('href')).toBe('/scm/product-requests?q=2990-PDR-2612-021');
+    expect(within(screen.getByText('2990-PCO-2612-044').closest('tr')!).queryByRole('link')).toBeNull();
+    fireEvent.click(link);
+    expect(within(screen.getByRole('dialog')).queryByText('Product request')).toBeNull();
+    fireEvent.click(screen.getByText('2990-PCO-2612-037'));
+    expect(within(await screen.findByRole('dialog')).getByRole('link', { name: '2990-PDR-2612-021' })).toBeTruthy();
+  });
+});

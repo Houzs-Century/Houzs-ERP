@@ -61,6 +61,7 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
 import { loadRequestForPco, markRequestPcoIssued, releaseRequestFromCancelledPco } from '../lib/product-request-link';
 import { poInactivePickRefusal } from './po-gates';
 import { pcoHasDownstream, liveReceivesForPcos, LIVE } from '../lib/pco-downstream';
+import { chunkIn } from '../lib/paginate-all';
 import { buildSupplierDocumentEmail, poEmailDocNo, poReplyTo, validatePoAttachment, poSendRefusalForStatus, PO_RESEND_WINDOW_MS, type PoEmailRow } from '../lib/po-email';
 import { resolvePoRecipients } from '../shared/supplier-emails';
 import { sendEmail, isChannelEnabled } from '../../services/email';
@@ -120,7 +121,16 @@ purchaseConsignmentOrders.get('/', async (c) => {
   const recv = await liveReceivesForPcos(supabase, (q) => scopeToCompany(q, c), rows.map((r) => r.id));
   if (recv.error) return c.json({ error: 'load_failed', reason: recv.error.message }, 500);
   const childIds = new Set(recv.data.filter((r) => LIVE(r.status)).flatMap((r) => r.pcoIds));
-  const purchaseConsignmentOrdersList = rows.map((r) => ({ ...r, has_children: childIds.has(r.id) }));
+  const requestIds = [...new Set(rows.map((r) => r.source_product_request_id as string | null).filter((x): x is string => !!x))];
+  const requests = await chunkIn<{ id: string; request_no: string; status: string }>(requestIds, (batch, from, to) =>
+    scopeToCompany(supabase.from('product_requests').select('id, request_no, status').in('id', batch), c).order('id').range(from, to));
+  if (requests.error) return c.json({ error: 'load_failed', reason: requests.error.message }, 500);
+  const requestById = new Map(requests.data.map((r) => [r.id, { id: r.id, requestNo: r.request_no, status: r.status }]));
+  const purchaseConsignmentOrdersList = rows.map((r) => ({
+    ...r,
+    has_children: childIds.has(r.id),
+    productRequest: requestById.get(r.source_product_request_id as string) ?? null,
+  }));
   return c.json({ purchaseOrders: purchaseConsignmentOrdersList });
 });
 

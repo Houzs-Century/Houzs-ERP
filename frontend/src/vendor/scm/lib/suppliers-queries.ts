@@ -159,6 +159,7 @@ export type PoHeaderRow = PoHoldFields & {
   /** List endpoint embeds the purchase-location warehouse (id/code/name) for
       the "Purchase Location" column + Excel export (owner 2026-08-05). */
   purchase_location?: { id: string; code: string; name: string } | null;
+  productRequest?: { id: string; requestNo: string; status: string } | null;
   created_at: string;
   created_by: string;
   updated_at: string;
