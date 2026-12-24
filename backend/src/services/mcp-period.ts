@@ -90,12 +90,9 @@ export function change(cur: number, prev: number): number | null {
   return Math.round(((cur - prev) / prev) * 1000) / 10;
 }
 
-const PERIOD_WORDS = new Set(["today", "week", "month", "last_month", "quarter", "year"]);
-
 /** The window of sales_summary / delivery_summary: the same words as every other period tool, or their older forms. A from / to range keeps its own comparison (the same dates one month earlier). */
 export function resolveSummaryWindow(args: { period?: unknown; from?: unknown; to?: unknown }, today: string): Window | null {
-  const word = typeof args.period === "string" ? args.period.trim().toLowerCase() : "";
-  if (args.from || args.to || !PERIOD_WORDS.has(word)) return resolveWindow(args, today);
-  const p = resolvePeriod({ period: word }, today);
-  return p && { from: p.from, to: p.to, label: p.label, months: 1, prev: p.prev };
+  const w = resolveWindow(args, today);
+  const p = w || args.from || args.to ? null : resolvePeriod({ period: args.period }, today);
+  return p ? { from: p.from, to: p.to, label: p.label, months: 1, prev: p.prev } : w;
 }
