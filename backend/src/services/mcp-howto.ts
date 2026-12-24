@@ -46,7 +46,8 @@ export function scoreItem(item: Rankable, q: ReturnType<typeof queryTerms>): num
       continue;
     }
     const kw = wordsOf(k);
-    if (kw.length && padded.includes(` ${kw.join(" ")} `)) hits.push(3 + kw.length * 2);
+    if (kw.every((w) => STOP.has(w) && !qWords.has(w))) continue;
+    if (padded.includes(` ${kw.join(" ")} `)) hits.push(3 + kw.length * 2);
     else hits.push(kw.filter((w) => qWords.has(w)).length * 0.75);
   }
   const best = hits.length ? Math.max(...hits) : 0;

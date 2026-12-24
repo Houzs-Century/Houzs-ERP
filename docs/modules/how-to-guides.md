@@ -4,13 +4,14 @@ Generated from `backend/src/services/mcp-howto-guides*.ts` — do not edit by ha
 
 Staff ask Claude "how do I ..."; the connector's `how_to` tool returns the full SOP (purpose, prerequisites, fields, click-by-click steps with `?highlight=` links, checks, warnings, undo, approvals, deadlines, common mistakes, worked example, contact) with `canDo` from the person's own ERP permissions. Every page path and every quoted UI label is checked against `frontend/src` by `mcp-howto-honesty.test.ts`.
 
-## Task guides (27)
+## Task guides (29)
 
 | id | Title | Module | Page | Sidebar | Steps |
 | --- | --- | --- | --- | --- | --- |
 | `so-create` | Create a Houzs sales order | Sales Order | `/scm/sales-orders/new` | Supply Chain > Sales Order > Sales Orders (sales staff: Sales Orders, at the top of the sidebar) | 11 |
 | `so-create-2990` | Create a sales order for 2990, an outlet or a fair venue | Sales Order | `/scm/sales-orders/new` | Supply Chain > Sales Order > Sales Orders (sales staff: Sales Orders, at the top of the sidebar) | 6 |
 | `so-edit` | Edit a sales order (and when an amendment is needed) | Sales Order | `/scm/sales-orders` | Supply Chain > Sales Order > Sales Orders (sales staff: Sales Orders, at the top of the sidebar) | 6 |
+| `so-price-after-do` | Change the price on an order that already has a delivery order or invoice | Sales Order | `/scm/sales-orders` | Supply Chain > Sales Order > Sales Orders (sales staff: Sales Orders, at the top of the sidebar) | 5 |
 | `so-cancel` | Cancel a sales order (cancellation request and approval) | Sales Order | `/scm/sales-orders` | Supply Chain > Sales Order > Sales Orders (sales staff: Sales Orders, at the top of the sidebar); approvers: Supply Chain > Procurement > Cancellation Requests, or Supply Chain > Sales Order > Sales Order Amendment | 6 |
 | `delivery-planning` | Plan deliveries on the Delivery Planning board | Delivery / Transportation | `/scm/delivery-planning` | Supply Chain > Transportation > Delivery Planning | 6 |
 | `do-create` | Create a delivery order from a sales order | Delivery Order | `/scm/delivery-orders/from-so` | Supply Chain > Sales Order > Delivery Orders | 6 |
@@ -35,6 +36,7 @@ Staff ask Claude "how do I ..."; the connector's `how_to` tool returns the full 
 | `mail-reply-assign` | Mail Center: reply to an email and assign a thread | Mail Center | `/mail-center` | Mail Center | 7 |
 | `leave-request` | Request leave | HR | `/hr/employees?tab=leave` | HR > Employees & Attendance > Leave (desktop); phone menu > Punch In / Out > Leave | 5 |
 | `pos-sale` | Booth POS sale and its admin side | POS | `/pos-admin` | POS Admin (System section) | 8 |
+| `daily-bank-receipts` | Key in the money received in the bank today (Daily Bank cash book) | Finance > Bank & cards | `/scm/daily-bank-cashbook` | Finance > Bank & cards > Daily Bank (cash book) | 5 |
 
 ## End-to-end flows (4)
 
@@ -89,7 +91,7 @@ SO, PO, GRN, DO, SI, PI, ASSR, credit note, debit note, delivery return, purchas
 - `after-sales`: Service Admin (after-sales): first week
 - `admin`: Office admin: first week
 
-## Error messages (`explain_error`, 61)
+## Error messages (`explain_error`, 64)
 
 - `session-expired` (system): The ERP no longer recognises your login.
 - `no-permission` (system): Your role does not include the permission this action needs.
@@ -114,6 +116,9 @@ SO, PO, GRN, DO, SI, PI, ASSR, credit note, debit note, delivery return, purchas
 - `so-po-raised-amend` (sales-orders): Purchasing has already ordered the goods, so the order cannot be changed directly.
 - `so-salesperson-change-permission` (sales-orders): Only roles with the 'attribute to another salesperson' permission may change who an order is credited to.
 - `so-edit-lock-stuck` (sales-orders): Your save worked, but the order stays locked for editing for a short while.
+- `so-edit-lease-held` (sales-orders): Another save of the same order was running, so yours was not saved.
+- `so-edit-lease-expired` (sales-orders): The order was left open too long, so this save was refused. Nothing was saved.
+- `so-edit-lease-missing` (sales-orders): The change was refused because it did not hold the order's save lock. Nothing was saved.
 - `so-2990-create-blocked` (sales-orders): You are trying to create a 2990 order inside Houzs ERP.
 - `so-2990-read-only` (sales-orders): This 2990 order is a mirrored copy; changes here would be overwritten.
 - `amendment-no-permission` (sales-orders): Your role cannot raise amendments.

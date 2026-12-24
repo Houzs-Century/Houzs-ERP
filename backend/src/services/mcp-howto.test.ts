@@ -28,6 +28,15 @@ describe("how_to ranking", () => {
     expect(topId("transfer stock to another warehouse")).toBe("stock-transfer");
     expect(topId("reply to an email in Mail Center")).toBe("mail-reply-assign");
   });
+  it("the word do in a question is not a Delivery Order", () => {
+    expect(topId("How do I close an account")).not.toBe("do-create");
+    expect(topId("How do I create a DO")).toBe("do-create");
+    expect(topId("how to create do")).toBe("do-create");
+  });
+  it("a price after the delivery order, and the day's bank money, in three languages", () => {
+    for (const q of ["customer price is wrong, already have DO and invoice, how to change the price", "送货后改价怎么改", "harga salah lepas DO, macam mana tukar harga"]) expect(topId(q), q).toBe("so-price-after-do");
+    for (const q of ["how to key in daily bank receipts", "怎么填今天银行收到的钱", "macam mana key in wang masuk bank"]) expect(topId(q), q).toBe("daily-bank-receipts");
+  });
 
   it("returns 1-3 full guides with links that highlight the button", () => {
     const o = run(owner, "how_to", { question: "how to open service case" });
@@ -112,6 +121,13 @@ describe("module_overview, glossary, explain_error, onboarding", () => {
     expect(matchErrors("Error: You don't have permission to do that.")[0]?.id).toBe("no-permission");
     const o = run(owner, "explain_error", { text: "qwerty uiop" });
     expect(o.note).toBe(NO_GUIDE_NOTE);
+  });
+
+  it("explain_error knows the three order save locks", () => {
+    const id = (t: string) => matchErrors(t)[0]?.id;
+    expect(id("Someone else is saving this order right now. The lock clears itself within a minute — wait, then press Save again.")).toBe("so-edit-lease-held");
+    expect(id("The lock from an earlier save on this order has expired, so this save cannot use it. Reload")).toBe("so-edit-lease-expired");
+    expect(id("so_edit_lease_conflict: This screen tried to save without taking the edit lock first. Reload the order")).toBe("so-edit-lease-missing");
   });
 
   it("onboarding has the seven roles", () => {
