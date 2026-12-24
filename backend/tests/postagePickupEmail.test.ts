@@ -31,3 +31,15 @@ test('a lorry DO keeps its words, and is sent on a database without the courier 
   for (const words of ['Scheduled', 'Ali', 'WXY 1', 'as scheduled above']) expect(html()).toContain(words);
   expect(html()).not.toContain('Tracking Number');
 });
+
+test.each<[string, object, number]>([
+  ['the outbox retries it: asked again, no second copy', { status: 'error', reason: 'resend 500', outboxId: 'o-1', retrying: true }, 1],
+  ['nobody retries it: asked again, it is sent', { status: 'error', reason: 'resend 500', outboxId: 'o-1', retrying: false }, 2],
+])('the first send fails and %s', async (_n, failed, calls) => {
+  const r = row({});
+  sent.mockResolvedValueOnce(failed);
+  await send(r);
+  await send(r);
+  expect(sent).toHaveBeenCalledTimes(calls);
+  expect(r.do_email_sent_at).not.toBeNull();
+});

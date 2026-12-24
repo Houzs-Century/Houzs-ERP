@@ -115,6 +115,9 @@ export function buildDeliveryOrderEmail(
  * never blocks the confirm — the goods are already out and the DO is the source
  * of truth for that; an email problem must not fail the document.
  *
+ * A failed send that the outbox retries keeps `do_email_sent_at`: asked again, it
+ * must not send a second copy beside the retried one (owner 2026-12-24).
+ *
  * Returns a short reason when the customer was NOT emailed and the operator
  * could act on it, else null. Callers surface it beside movementErrors.
  */
@@ -169,13 +172,15 @@ export async function maybeSendDeliveryOrderEmail(
 
     if (result.status === 'sent') return null;
 
-    await sb
-      .from('delivery_orders')
-      .update({ do_email_sent_at: null })
-      .eq('id', deliveryOrderId)
-      .eq('do_email_sent_at', claimedAt)
-      .select('id')
-      .maybeSingle();
+    if (!result.retrying) {
+      await sb
+        .from('delivery_orders')
+        .update({ do_email_sent_at: null })
+        .eq('id', deliveryOrderId)
+        .eq('do_email_sent_at', claimedAt)
+        .select('id')
+        .maybeSingle();
+    }
 
     if (result.status === 'error') {
       return `The delivery email to ${msg.to} did not go out on the first try. It will be retried automatically.`;
