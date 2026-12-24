@@ -15,7 +15,7 @@ import { relayLine, relayParam, relayRouteRefusal } from "./mcp-relay";
 import { removalCard } from "./mcp-route-removal";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
-import { reviewRoute } from "./mcp-route-reviews";
+import { recordRead, reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 import { isBulkPayload, runBulkChange } from "./mcp-bulk";
@@ -175,7 +175,7 @@ export function tierFor(route: CatalogRoute, body: unknown): CallTier {
   if (route.tier === "never") return { tier: route.tier, reason: route.reason };
   const sends = sendsFor(route, body);
   if (sends.length) return { tier: "high", reason: `it also sends ${sends.map((x) => `${x.what} by ${x.channel}`).join(" and ")} to the party on file` };
-  if (route.tier !== "normal") return { tier: route.tier, reason: route.reason };
+  if (route.tier !== "normal") return { tier: route.tier, reason: route.reason || (isDeleteAction(route.method, route.path) ? "it takes something away" : "opened by your owner, always with your own Approve") };
   const off = firstKey(body, (k, v) => DEACTIVATE_KEY.test(k) && (v === false || v === null || v === 0 || (typeof v === "string" && /^\s*(false|0|no|off)\s*$/i.test(v))));
   if (off) return { tier: "high", reason: `deactivates the record (${off})` };
   const party = firstKey(body, (k) => COUNTERPARTY_KEY.test(k));
@@ -306,7 +306,7 @@ export function droppedRows(route: CatalogRoute, before: unknown, body: unknown,
   if (allowRemovals) return null;
   const lostKey = droppedMapKey(route, before, body);
   if (lostKey) return lostKey;
-  if (route.review && LIST_REVIEWS.has(route.review)) return null;
+  if (route.review && (LIST_REVIEWS.has(route.review) || route.inList?.whole)) return null;
   const lists: Array<{ at: string; list: unknown[] }> = [];
   listsIn(body, "", lists);
   for (const { at, list } of lists) {
@@ -688,19 +688,21 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const expiresAt = now + PENDING_TTL_MS;
   const lines = [
     req.title ? show(req.title) : relay ? `${method} ${asked.replace(relayToken(relay), `<the record step ${relay} opens>`)}` : `${method} ${asked}`,
-    `Company: ${req.company ?? "your current company"}${known || relay ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
+    `Company: ${req.company ?? "your current company"}${known || relay || removal ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
     ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
     ...Object.entries(route.plainKeys ?? {}).map(([k, label]) => `${label}: ${body[k] === undefined || body[k] === null || body[k] === "" ? "not sent (the ERP decides)" : show(String(body[k]))}`),
     ...(route.attachPdf ? ["The document's PDF is made by the ERP when you click Approve, from the document as it is then, and attached. The AI supplies no file."] : []),
     ...(route.typed ? [`${route.typed.label}: you type it yourself on the approval card in the ERP. The AI never sees it and cannot send one.`] : []),
+    ...(route.headline ? [`${route.headline.label}: ${show(obj(before)[route.headline.key])}`] : []),
+    ...(route.warn ? [route.warn] : []),
     ...(removal ? removal.lines : []),
     ...(route.review ? reviewed.lines : Object.keys(body).length ? ["Changes:", ...changeLines(known ? before : null, body, route).map((l) => `- ${l}`)] : removal ? [] : ["No fields: the action itself."]),
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${asked}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), fingerprint: known ? staleFingerprint(recordRead(route, params, before), body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -820,7 +822,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     const r = await readRecord(deps.read, route, beforePath, body, company);
     if (!r.ok) return refuse(`Not done: the record could not be read again as you (HTTP ${r.status}). Propose it again.`, r.status === 404 ? 404 : 409, `re-read ${r.status}`);
     before = r.value;
-    const moved = staleFields(was, staleFingerprint(before, body, route));
+    const moved = staleFields(was, staleFingerprint(recordRead(route, hit.params, before), body, route));
     if (moved.length) return refuse(`Not done: the record changed since this was proposed (${moved.join(", ")}). Read it again and propose again.`, 409, "stale record");
   } else if ((p.relayRead === true || route.replacesRows || route.review || route.keepAsBefore || route.keepMapKeys || sendsFor(route, body).length) && beforePath) {
     const r = await readRecord(deps.read, route, beforePath, body, company);

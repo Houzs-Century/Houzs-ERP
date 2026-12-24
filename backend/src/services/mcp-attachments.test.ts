@@ -5,7 +5,7 @@ import { ATTACH_KINDS, proposeAttachment, recordIdOf, registerAttachmentTargets 
 import { matchRoute, WRITE_CATALOG } from "./mcp-route-catalog";
 import { WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
-import { uploadAddress, uploadBody, uploadTarget, uploadTargetOf } from "./mcp-upload-targets";
+import { uploadAddress, uploadBody, uploadTarget, uploadTargetOf, type UploadTarget } from "./mcp-upload-targets";
 import { proposeUpload, type UploadRequest } from "./mcp-uploads";
 
 const ascii = (t: string): number[] => [...t].map((ch) => ch.charCodeAt(0));
@@ -77,7 +77,7 @@ describe("propose_attachment targets", () => {
     for (const k of Object.values(ATTACH_KINDS)) {
       const t = uploadTarget(k.target.key);
       expect(t).toBe(k.target);
-      const path = k.target.path("1");
+      const path = k.target.path((k.target as UploadTarget).sample ?? "1");
       expect(k.target.pattern.test(path)).toBe(true);
       const hit = matchRoute(k.target.method, path);
       expect(hit && `${hit.route.method} ${hit.route.path}`).toBe(k.target.route);
