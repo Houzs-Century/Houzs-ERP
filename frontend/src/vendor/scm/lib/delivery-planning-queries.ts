@@ -700,6 +700,7 @@ export type SendDeliveryMessagesBody = {
   /* The ticked delivery orders of orders split into several rows: the message
      quotes their own date (owner 2026-12-22). */
   doIds?: string[];
+  routeChangeDate?: string;
   driverInfo?: { driverName: string; driverContact: string; driverIc: string; carPlate: string; deliveryTime: string };
 };
 
@@ -758,6 +759,16 @@ export function useSendDeliveryMessages() {
       scheduleBoardRefresh(qc, [['delivery-planning']]);
     },
   });
+}
+
+/** Whether the server lets the Last Mile board send a new time after a route change. Off while loading or on an error. */
+export function useRouteChangeSendOn(): boolean {
+  const q = useQuery({
+    queryKey: ['delivery-messages', 'route-change'],
+    queryFn: () => authedFetch<{ on: boolean }>(`/delivery-messages/route-change`),
+    staleTime: Infinity,
+  });
+  return q.data?.on === true;
 }
 
 export type SyncContactsResult = {

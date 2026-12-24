@@ -57,6 +57,8 @@ RECEIPT_REBANK_MODE = "atomic"
 #   PURCHASE_RETURN_MODE: supplier return create and cancel (status, stock OUT / IN, GRN returned + PO received recount)
 DELIVERY_RETURN_MODE = "atomic"
 PURCHASE_RETURN_MODE = "atomic"
+# Last Mile "Send WhatsApp" after a route change (POST /delivery-messages/send, routeChange). Only "true" lets a customer message out.
+ROUTE_CHANGE_SEND_ENABLED = "false"
 # ERP -> AutoCount WRITE-BACK (outbound; the opposite direction to the two
 # settings above, which are the legacy inbound pull). Base URL of AcSyncService,
 # the service that runs ON the AutoCount host and drives the licensed 2.2 SDK.
@@ -397,6 +399,8 @@ RECEIPT_REBANK_MODE = "atomic"
 # Returns in one transaction; see the prod [vars] block.
 DELIVERY_RETURN_MODE = "atomic"
 PURCHASE_RETURN_MODE = "atomic"
+# Last Mile "Send WhatsApp" after a route change (POST /delivery-messages/send, routeChange). Only "true" lets a customer message out.
+ROUTE_CHANGE_SEND_ENABLED = "false"
 # Cost/margin DISPLAY switch — ON in staging too (mirrors prod). See the prod
 # [vars] block for what "false" does. Set "false" here to rehearse the hidden
 # state before flipping prod.
