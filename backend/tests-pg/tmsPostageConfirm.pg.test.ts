@@ -53,9 +53,9 @@ describePg('confirmPostageDos on Postgres', () => {
     });
     await sql.unsafe(`
       CREATE SCHEMA scm;
-      CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text);
+      CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, company_id bigint, status text, on_hold boolean NOT NULL DEFAULT false);
       CREATE TABLE scm.mfg_sales_order_items (id uuid PRIMARY KEY, company_id bigint, doc_no text, item_code text, item_group text, qty integer NOT NULL, cancelled boolean DEFAULT false, warehouse_id uuid, allocated_batch_no text);
-      CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY, do_number text, company_id bigint, status text NOT NULL, delivery_type text, so_doc_no text, warehouse_id uuid, courier_tracking_no text,
+      CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY, do_number text, company_id bigint, status text NOT NULL, on_hold boolean NOT NULL DEFAULT false, delivery_type text, so_doc_no text, warehouse_id uuid, courier_tracking_no text,
         is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, updated_at timestamptz);
       CREATE TABLE scm.delivery_order_items (id uuid PRIMARY KEY, delivery_order_id uuid, company_id bigint, so_item_id uuid, item_code text, item_group text, description text, qty integer, variants jsonb, rack_id uuid, committed_po_batch_no text);
       CREATE TABLE scm.delivery_returns (id uuid PRIMARY KEY, status text);

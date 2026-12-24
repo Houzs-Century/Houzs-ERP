@@ -1,10 +1,12 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { isServiceLine } from '../shared';
 import { DO_SHIPPED_STATES, doCountsAsDelivered } from '../shared/do-shipped-states';
+import { soCanRaiseDo } from '../shared/so-deliverable-states';
 import { scopeToCompanyId } from './companyScope';
 import { findOverDeliveredUnlinkedItems } from './do-over-delivery';
 import { attributeUnlinkedDoLines, type UnlinkedDoLine } from './do-unlinked-coverage';
 import { itemCodeKey } from './do-unlinked-so-lines';
+import { isDocumentHeld } from './document-hold';
 import { ReadFailedError } from './failed-read-refusal';
 import { loadLoanExits, loadLoanTakenByOtherDos, splitDoLineLegs, type DoLineLeg } from './loan-warehouse';
 import { chunkIn } from './paginate-all';
@@ -15,7 +17,7 @@ type Sb = ReturnType<typeof getSupabaseService>;
 export type PostageRefusal = { error: string; message: string };
 
 /** A DRAFT postage DO to check, with every SO it belongs to. */
-export type CheckedDo = { id: string; do_number: string; warehouse_id: string | null; soNumbers: readonly string[] };
+export type CheckedDo = { id: string; do_number: string; on_hold: boolean; warehouse_id: string | null; soNumbers: readonly string[] };
 
 /** One line of a checked DO. */
 export type CheckedLine = {
@@ -94,10 +96,12 @@ async function leftOnSos(sb: Sb, companyId: number, soNumbers: readonly string[]
   return new Map(soLines.map((l) => [l.id, { ...l, left: Number(l.qty) - (bySoItem.get(l.id) ?? 0) }]));
 }
 
-async function cancelledSos(sb: Sb, companyId: number, soNumbers: readonly string[]): Promise<Set<string>> {
-  const sos = await rows<{ doc_no: string; status: string | null }>('the SOs', chunkIn([...new Set(soNumbers)], (batch, from, to) =>
-    scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, status'), companyId).in('doc_no', batch).order('doc_no').range(from, to)));
-  return new Set(sos.filter((s) => (s.status ?? '').toUpperCase() === 'CANCELLED').map((s) => s.doc_no));
+/** The SOs among these that may not be delivered now, each with the reason. Throws when the read fails. */
+export async function blockedSos(sb: Sb, companyId: number, soNumbers: readonly string[]): Promise<Map<string, string>> {
+  const sos = await rows<{ doc_no: string; status: string | null; on_hold: boolean }>('the SOs', chunkIn([...new Set(soNumbers)], (batch, from, to) =>
+    scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, status, on_hold'), companyId).in('doc_no', batch).order('doc_no').range(from, to)));
+  const why = (s: (typeof sos)[number]) => (isDocumentHeld(s) ? 'on hold' : s.status?.toUpperCase() === 'DRAFT' ? 'still a draft' : String(s.status).toLowerCase());
+  return new Map(sos.filter((s) => !soCanRaiseDo(s.status, s.on_hold)).map((s) => [s.doc_no, why(s)]));
 }
 
 type LegsOf = (d: CheckedDo, goods: readonly CheckedLine[], soLines: ReadonlyMap<string, SoLine>) => Map<string, DoLineLeg[]>;
@@ -157,7 +161,8 @@ function goodsRefusal(own: readonly CheckedLine[], d: CheckedDo, soLines: Readon
  * ask this. Each DO is judged on its own: what other DOs already took from the SO
  * (drafts take nothing) and what its warehouse holds. The courier collects at the
  * DO's warehouse, so goods that now leave from another one are refused, as in
- * endpoint 4. The TMS cancels the courier order on a refusal, so a failed read
+ * endpoint 4. So is a DO on hold, or one with goods of an SO that endpoint 4 would
+ * not draft from (on hold, closed, cancelled). The TMS cancels the courier order on a refusal, so a failed read
  * throws and is never a refusal.
  */
 export async function postageRefusals(sb: Sb, companyId: number, dos: readonly CheckedDo[], lines: readonly CheckedLine[]): Promise<Map<string, PostageRefusal>> {
@@ -166,9 +171,9 @@ export async function postageRefusals(sb: Sb, companyId: number, dos: readonly C
   const ownOf = new Map(dos.map((d) => [d.id, lines.filter((l) => l.delivery_order_id === d.id && l.qty > 0)]));
   const goods = [...ownOf.values()].flat().filter((l) => !isServiceLine({ itemGroup: l.item_group, itemCode: l.item_code }));
   const soNumbers = dos.flatMap((d) => d.soNumbers);
-  const [soLines, cancelled, legsOf, inStock] = await Promise.all([
+  const [soLines, blocked, legsOf, inStock] = await Promise.all([
     leftOnSos(sb, companyId, soNumbers),
-    cancelledSos(sb, companyId, soNumbers),
+    blockedSos(sb, companyId, soNumbers),
     shipLegs(sb, goods),
     unitsInStock(sb, companyId, dos.flatMap((d) => d.warehouse_id ?? []), goods.map((l) => l.item_code)),
   ]);
@@ -176,8 +181,9 @@ export async function postageRefusals(sb: Sb, companyId: number, dos: readonly C
     const own = ownOf.get(d.id)!;
     if (own.length === 0) return { error: 'no_goods', message: `${d.do_number} has no goods on it.` };
     if (!d.warehouse_id) return { error: 'no_warehouse', message: `${d.do_number} has no sending warehouse.` };
-    const dead = d.soNumbers.find((n) => cancelled.has(n));
-    if (dead) return { error: 'so_cancelled', message: `${dead} is cancelled, and ${d.do_number} has goods of it.` };
+    if (d.on_hold) return { error: 'do_on_hold', message: `${d.do_number} is on hold.` };
+    const stopped = d.soNumbers.find((n) => blocked.has(n));
+    if (stopped) return { error: 'so_not_deliverable', message: `${stopped} is ${blocked.get(stopped)}, and ${d.do_number} has goods of it.` };
     const taken = goodsRefusal(own, d, soLines);
     if (taken) return taken;
     const ownGoods = goods.filter((l) => l.delivery_order_id === d.id);

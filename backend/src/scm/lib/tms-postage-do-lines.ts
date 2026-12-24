@@ -39,7 +39,7 @@ export function parseDoIds(raw: string | undefined): { ok: true; ids: string[] }
   return { ok: true, ids };
 }
 
-type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; warehouse_id: string | null };
+type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; on_hold: boolean; warehouse_id: string | null };
 type LineRow = {
   id: string;
   delivery_order_id: string;
@@ -62,7 +62,7 @@ export type ReadResult = { ok: true; deliveryOrders: PostageDoWithLines[] } | { 
  * check endpoint 9 makes (`postageRefusals`), for a DRAFT; a cancelled DO cannot ship either.
  */
 export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseService>, companyId: number, ids: string[]): Promise<ReadResult> {
-  const { data: doData, error: doErr } = await scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, warehouse_id'), companyId)
+  const { data: doData, error: doErr } = await scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, on_hold, warehouse_id'), companyId)
     .eq('delivery_type', POSTAGE)
     .in('id', ids);
   if (doErr) return { ok: false, message: 'Could not read the DO' };

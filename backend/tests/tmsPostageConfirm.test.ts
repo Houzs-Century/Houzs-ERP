@@ -72,7 +72,7 @@ async function cannotShip(...ids: string[]) {
 
 const deliveryOrder = (n: number, extra: Row = {}): Row => ({
   id: id(n), company_id: 1, do_number: `DO-${n}`, so_doc_no: 'SO-1', status: 'DRAFT', delivery_type: 'POSTAGE', warehouse_id: WH, courier_tracking_no: `MY${n}`, courier_order_ref: `DO-${n}`,
-  is_dropship: false, migrated_no_stock: false, customer_delivered_date: null, ...extra,
+  on_hold: false, is_dropship: false, migrated_no_stock: false, customer_delivered_date: null, ...extra,
 });
 const line = (n: number, doN: number, soItem: number | null, qty: number, extra: Row = {}): Row => ({
   id: id(1000 + n), company_id: 1, delivery_order_id: id(doN), so_item_id: soItem === null ? null : id(soItem), item_code: 'PILLOW', item_group: 'accessory', description: 'Pillow', qty, uom: 'UNIT',
@@ -81,7 +81,7 @@ const line = (n: number, doN: number, soItem: number | null, qty: number, extra:
 const soLine = (n: number, docNo: string, qty: number, extra: Row = {}): Row => ({
   id: id(n), company_id: 1, doc_no: docNo, item_code: 'PILLOW', item_group: 'accessory', qty, warehouse_id: WH, cancelled: false, stock_status: 'READY', line_no: n, created_at: '2026-12-01', ...extra,
 });
-const so = (docNo: string): Row => ({ doc_no: docNo, company_id: 1, status: 'READY_TO_SHIP', version: 1, edit_lease_token: null, edit_lease_expires_at: null });
+const so = (docNo: string): Row => ({ doc_no: docNo, company_id: 1, status: 'READY_TO_SHIP', on_hold: false, version: 1, edit_lease_token: null, edit_lease_expires_at: null });
 const statusOf = (n: number) => tables.delivery_orders!.find((d) => d.id === id(n))!.status;
 const soStatus = (docNo: string) => tables.mfg_sales_orders!.find((s) => s.doc_no === docNo)!.status;
 const outs = () => tables.inventory_movements!;
@@ -216,11 +216,34 @@ describe('POST /internal/tms/delivery-orders/postage-confirmed', () => {
     expect((await cannotShip(id(10))).refusals).toEqual([elsewhere]);
   });
 
-  test('one SO of a merged parcel is cancelled after the draft was made: refused by its number', async () => {
+  test.each<[string, Row]>([['cancelled', { status: 'CANCELLED' }], ['closed', { status: 'CLOSED' }], ['on hold', { on_hold: true }]])('one SO of a merged parcel is %s after the draft was made: refused by its number', async (why, change) => {
     tables.delivery_order_items!.push(line(2, 10, 2, 1));
-    tables.mfg_sales_orders![1]!.status = 'CANCELLED';
-    expect((await confirm([id(10)])).answers[0]!.refusal).toEqual({ error: 'so_cancelled', message: 'SO-2 is cancelled, and DO-10 has goods of it.' });
-    expect(statusOf(10)).toBe('DRAFT');
+    Object.assign(tables.mfg_sales_orders![1]!, change);
+    const refusal = { error: 'so_not_deliverable', message: `SO-2 is ${why}, and DO-10 has goods of it.` };
+    expect((await cannotShip(id(10))).refusals).toEqual([refusal]);
+    expect((await confirm([id(10)])).answers[0]!.refusal).toEqual(refusal);
+    expect([statusOf(10), outs()]).toEqual(['DRAFT', []]);
+  });
+
+  test('the DO itself is on hold: refused', async () => {
+    tables.delivery_orders![0]!.on_hold = true;
+    const refusal = { error: 'do_on_hold', message: 'DO-10 is on hold.' };
+    expect((await cannotShip(id(10))).refusals).toEqual([refusal]);
+    expect((await confirm([id(10)])).answers[0]!.refusal).toEqual(refusal);
+    expect([statusOf(10), outs()]).toEqual(['DRAFT', []]);
+  });
+
+  test.each<[string, string, string]>([['SO', 'mfg_sales_orders', 'so_not_deliverable'], ['DO', 'delivery_orders', 'do_on_hold']])('the %s is put on hold between the check and the stock movement: refused', async (_n, table, error) => {
+    const hold = () => { tables[table]![0]!.on_hold = true; };
+    Object.assign(state, { inTx: hold, afterShip: hold });
+    expect((await confirm([id(10)])).answers[0]!.refusal?.error).toBe(error);
+    expect([statusOf(10), outs()]).toEqual(['DRAFT', []]);
+  });
+
+  test('put on hold after it was Confirmed: still confirmed, the goods have left', async () => {
+    Object.assign(tables.delivery_orders![0]!, { status: 'LOADED', on_hold: true });
+    tables.mfg_sales_orders![0]!.on_hold = true;
+    expect((await confirm([id(10)])).answers[0]!.confirmed).toBe(true);
   });
 
   test.each<[string, string[]]>([['LOADED', [id(10)]], ['IN_TRANSIT', [id(10)]], ['DELIVERED', []]])('a call cut off after the ship: asked again, a %s DO gets its after-ship work', async (status, finished) => {

@@ -10,7 +10,7 @@ import { isSoLineOverDelivered } from './so-remaining-by-item';
 import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
 import type { StockTx, StockTxClient, StockTxFailure } from './stock-post-tx';
 import { soNumbersOfDos } from './tms-do-so-membership';
-import { cancelledRefusal, postageRefusals, unitsInStock, type CheckedLine, type PostageRefusal } from './tms-postage-check';
+import { blockedSos, cancelledRefusal, postageRefusals, unitsInStock, type CheckedLine, type PostageRefusal } from './tms-postage-check';
 import { MAX_DO_IDS } from './tms-postage-do-lines';
 import { isUuid } from './tms-postage-drafts-parse';
 
@@ -27,7 +27,7 @@ export type ConfirmPostageDeps = { sb: Sb; runTx: StockTx; companyId: number; ac
 /** One DO's answer. A DO whose outcome is not known has none, and the TMS asks again. */
 export type ConfirmedDo = { doId: string; confirmed: boolean; refusal: PostageRefusal | null };
 
-type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; delivery_type: string; warehouse_id: string | null; courier_tracking_no: string | null };
+type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; on_hold: boolean; delivery_type: string; warehouse_id: string | null; courier_tracking_no: string | null };
 type Verdict = { doId: string; doNumber: string; soNumbers: readonly string[]; warehouseId: string | null; onTheWay: boolean; outcome: 'confirmed' | 'ship' | PostageRefusal };
 
 /** The body of contract endpoint 9: 1 to 100 distinct DO ids, or the reason it is refused. */
@@ -52,7 +52,7 @@ function statusOutcome(d: DoRow): Verdict['outcome'] {
 async function judge(deps: ConfirmPostageDeps, ids: readonly string[]): Promise<Verdict[]> {
   const { sb, companyId } = deps;
   const read = await chunkIn<DoRow>(ids, (batch, from, to) =>
-    scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, delivery_type, warehouse_id, courier_tracking_no'), companyId)
+    scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, so_doc_no, status, on_hold, delivery_type, warehouse_id, courier_tracking_no'), companyId)
       .in('id', batch).order('id').range(from, to));
   if (read.error || read.truncated) throw new Error('Could not read the DOs');
   const byId = new Map(read.data.map((d) => [d.id, d]));
@@ -81,8 +81,8 @@ async function judge(deps: ConfirmPostageDeps, ids: readonly string[]): Promise<
 }
 
 const flipTo = (deps: ConfirmPostageDeps, v: Verdict): DoShipFlip => async (tx) => {
-  const { data, error } = await scopeToCompanyId(tx.from('delivery_orders').update({ status: 'LOADED', updated_at: new Date().toISOString() })
-    .eq('id', v.doId).eq('status', 'DRAFT'), deps.companyId).select('id, status').maybeSingle() as { data: { id: string; status: string } | null; error: { message: string; code?: string } | null };
+  const { data, error } = await tx.from('delivery_orders').update({ status: 'LOADED', updated_at: new Date().toISOString() })
+    .eq('id', v.doId).eq('company_id', deps.companyId).eq('status', 'DRAFT').eq('on_hold', false).select('id, status').maybeSingle() as { data: { id: string; status: string } | null; error: { message: string; code?: string } | null };
   if (error) return { ok: false, reason: isSoLineOverDelivered(error) ? 'over_delivery' : 'update_failed', detail: error.message };
   if (!data) return { ok: false, reason: 'status_changed' };
   const audit = await recordEntityAudit(tx as unknown as Parameters<typeof recordEntityAudit>[0], {
@@ -109,8 +109,9 @@ async function tookOtherStock(tx: StockTxClient, companyId: number, { doId, ware
   return moved.some((m) => m.warehouse_id !== warehouseId || inStock(m.warehouse_id, m.item_code) < 0);
 }
 
-const neverBelowZero = (deps: ConfirmPostageDeps, verdict: Verdict): StockTx => <R extends { ok: boolean }>(work: (tx: StockTxClient) => Promise<R>) =>
+const stillAllowed = (deps: ConfirmPostageDeps, verdict: Verdict): StockTx => <R extends { ok: boolean }>(work: (tx: StockTxClient) => Promise<R>) =>
   deps.runTx<R | DoShipFailure>(async (tx) => {
+    if ((await blockedSos(tx as unknown as Sb, deps.companyId, verdict.soNumbers)).size > 0) return { ok: false, reason: 'status_changed' };
     const out = await work(tx);
     return out.ok && await tookOtherStock(tx, deps.companyId, verdict) ? { ok: false, reason: 'short_stock' } : out;
   }) as Promise<R | StockTxFailure>;
@@ -119,7 +120,7 @@ async function shipOne(deps: ConfirmPostageDeps, verdict: Verdict): Promise<Verd
   const { doId } = verdict;
   let why: string;
   try {
-    const out = await deps.rules.shipInTx(neverBelowZero(deps, verdict), doId, SCM_SYSTEM_STAFF_ID, flipTo(deps, verdict));
+    const out = await deps.rules.shipInTx(stillAllowed(deps, verdict), doId, SCM_SYSTEM_STAFF_ID, flipTo(deps, verdict));
     if (out.ok) return { ...verdict, onTheWay: true, outcome: 'confirmed' };
     why = `${out.reason} ${out.detail ?? ''}`;
     const [now] = await judge(deps, [doId]);
