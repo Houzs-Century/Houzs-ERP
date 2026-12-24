@@ -586,7 +586,7 @@ export function canLogSalesEntry(salesPageLevel: AccessLevel): boolean {
  *   1. `requirePermission("projects.write")` — the flat write key.
  *   2. `denyFinance(c)` — a 403 when `pmsAccess.financeHiddenForUser(user)`.
  *
- * `financeHiddenForUser` is `position_id != null && !isFinanceViewer(user)`, and
+ * `financeHiddenForUser` is `!isFinanceViewer(user)`, and
  * `/auth/me` ships `isFinanceViewer` verbatim as `project_finance_viewer` — so
  * the second term is read off the server's own answer rather than re-derived
  * from position names here. A client that
