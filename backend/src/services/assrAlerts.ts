@@ -94,7 +94,7 @@ export async function runAssrAlerts(
   const counts = { half: 0, approaching: 0, breach: 0, cases_scanned: open.length };
   const nowMs = Date.now();
   const mails: AssrMail[] = [];
-  const fired: { mask: number; historyId: number }[] = [];
+  const fired: { row: (typeof open)[number]; mask: number; elapsedDays: number }[] = [];
 
   for (const r of open) {
     const enteredMs = new Date(r.entered_at.endsWith("Z") ? r.entered_at : r.entered_at + "Z").getTime();
@@ -140,30 +140,29 @@ export async function runAssrAlerts(
         for (const m of managerEmails) recipients.add(m);
       }
       for (const to of recipients) {
-        mails.push({ to, subject, html, purpose: `assr_alert_${ev}` as const, refId: r.assr_id, label: EVENT_LABEL[ev] });
+        mails.push({ to, subject, html, purpose: `assr_alert_${ev}` as const, refId: r.assr_id, groupSubject: `[ASSR] ${EVENT_LABEL[ev]}` });
       }
-      // Audit row — record only the actual SLA breach (owner 2026-07-21).
-      if (ev === "breach") {
-        await env.DB.prepare(
-          `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id, category)
-           VALUES (?, 'alert', ?, ?, ?, NULL, 'system')`
-        )
-          .bind(r.assr_id, r.stage, ev, `${EVENT_LABEL[ev]} — ${elapsedDays.toFixed(1)}/${r.target_days}d`)
-          .run();
-      }
-
       firedMask |= EVENT_FLAG[ev];
       counts[(ev === "half_time" ? "half" : ev === "approaching_breach" ? "approaching" : "breach") as keyof typeof counts]++;
     }
 
-    if (firedMask !== r.alerts_fired) fired.push({ mask: firedMask, historyId: r.history_id });
+    if (firedMask !== r.alerts_fired) fired.push({ row: r, mask: firedMask, elapsedDays });
   }
 
   await sendAssrMails(env, mails);
-  for (const f of fired) {
+  for (const { row, mask, elapsedDays } of fired) {
     await env.DB.prepare(`UPDATE assr_stage_history SET alerts_fired = ? WHERE id = ?`)
-      .bind(f.mask, f.historyId)
+      .bind(mask, row.history_id)
       .run();
+    // Audit row — record only the actual SLA breach (owner 2026-07-21).
+    if (mask & ~row.alerts_fired & FLAG_BREACH) {
+      await env.DB.prepare(
+        `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id, category)
+         VALUES (?, 'alert', ?, 'breach', ?, NULL, 'system')`
+      )
+        .bind(row.assr_id, row.stage, `${EVENT_LABEL.breach} — ${elapsedDays.toFixed(1)}/${row.target_days}d`)
+        .run();
+    }
   }
 
   return counts;

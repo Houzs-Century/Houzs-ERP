@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { describe, expect, test, beforeEach } from "vitest";
+import { describe, expect, test, beforeEach, vi } from "vitest";
 import { loadAssrAtRiskCases, runAssrAlerts, runAssrDailyDigest } from "../src/services/assrAlerts";
 import { runSlaEscalation } from "../src/services/assrEscalation";
 
@@ -78,6 +78,18 @@ beforeEach(async () => {
     .bind(IT_ADMIN_ID, IT_ADMIN_EMAIL)
     .run();
 });
+
+function dbFailingOn(sql: string): D1Database {
+  return new Proxy(env.DB, {
+    get(db, key) {
+      if (key !== "prepare") return Reflect.get(db, key);
+      return (query: string) => {
+        if (query.includes(sql)) throw new Error("db down");
+        return db.prepare(query);
+      };
+    },
+  });
+}
 
 async function subjectsTo(purpose: string, to: string): Promise<string[]> {
   const rows = await env.DB.prepare(`SELECT subject FROM email_log WHERE purpose = ? AND to_addr = ?`)
@@ -172,5 +184,38 @@ describe("SLA alert recipients", () => {
     await runSlaEscalation(env);
     expect(await subjectsTo("assr_sla_escalation", ASSIGNEE_EMAIL)).toHaveLength(1);
     expect(await subjectsTo("assr_sla_escalation", MANAGER_EMAIL)).toHaveLength(1);
+  });
+
+  test("three breaches become one outbox row that names every case", async () => {
+    await env.DB.exec(`DELETE FROM email_outbox`);
+    const resend = vi.fn(async () => Response.json({ id: "stub" }));
+    vi.stubGlobal("fetch", resend);
+    try {
+      for (const id of [41, 42, 43]) {
+        await seedCase({ id, assignedTo: ASSIGNEE_ID, elapsedHours: 30, targetDays: 1, alertsFired: HALF_AND_APPROACHING });
+      }
+      await runAssrAlerts({ ...env, RESEND_API_KEY: "stub" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const rows = await env.DB.prepare(`SELECT to_address, body_html FROM email_outbox`)
+      .all<{ to_address: string; body_html: string }>();
+    expect(rows.results).toHaveLength(1);
+    expect(resend).toHaveBeenCalledTimes(1);
+    for (const id of [41, 42, 43]) expect(rows.results[0]?.body_html).toContain(`ASSR/ALERT-${id}`);
+  });
+
+  test("an escalation run that dies while saving has already sent its mail", async () => {
+    await seedCase({ id: 51, assignedTo: ASSIGNEE_ID, elapsedHours: 80, targetDays: 1, alertsFired: 15 });
+    await env.DB.exec(`UPDATE assr_cases SET deadline_at = datetime('now', '-2 days') WHERE id = 51`);
+    await expect(runSlaEscalation({ ...env, DB: dbFailingOn("UPDATE assr_cases") })).rejects.toThrow("db down");
+    expect(await subjectsTo("assr_sla_escalation", ASSIGNEE_EMAIL)).toHaveLength(1);
+  });
+
+  test("an alert run that dies while saving its flags leaves no breach in the case history", async () => {
+    await seedCase({ id: 61, assignedTo: ASSIGNEE_ID, elapsedHours: 30, targetDays: 1, alertsFired: HALF_AND_APPROACHING });
+    await expect(runAssrAlerts({ ...env, DB: dbFailingOn("UPDATE assr_stage_history") })).rejects.toThrow("db down");
+    const rows = await env.DB.prepare(`SELECT id FROM assr_activity WHERE assr_id = 61`).all();
+    expect(rows.results).toHaveLength(0);
   });
 });

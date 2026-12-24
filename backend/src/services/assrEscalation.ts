@@ -21,8 +21,8 @@ import { loadAssrMailManagers } from "./assrAlerts";
  * Logs each escalation to assr_activity so the timeline shows it.
  *
  * When emails are enabled (RESEND_API_KEY + email.assr_sla_escalation),
- * each escalated case also fires an alert to the assignee (if any)
- * plus the managers loadAssrMailManagers returns.
+ * the assignee (if any) and the managers loadAssrMailManagers returns get
+ * one mail per person per run, listing every case escalated (HC-0306).
  *
  * Called daily by the cron scheduler (see src/index.ts).
  */
@@ -59,19 +59,6 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
   const mails: AssrMail[] = [];
 
   for (const row of rows) {
-    await env.DB.prepare(
-      `UPDATE assr_cases SET escalated_at = ?, updated_at = datetime('now') WHERE id = ?`
-    )
-      .bind(now, row.id)
-      .run();
-
-    await env.DB.prepare(
-      `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id)
-       VALUES (?, 'escalated', NULL, ?, ?, NULL)`
-    )
-      .bind(row.id, row.deadline_at, `SLA breached >24h — case auto-escalated`)
-      .run();
-
     const subject = `[SLA] ${row.assr_no} — escalated (overdue >24h)`;
     const link = publicUrl(env, `/assr`);
     const html = escalationEmailHtml({
@@ -86,11 +73,26 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
     const recipients = new Map(managerEmails.map((m) => [m.toLowerCase(), m]));
     if (row.assignee_email) recipients.set(row.assignee_email.toLowerCase(), row.assignee_email);
     for (const to of recipients.values()) {
-      mails.push({ to, subject, html, purpose: "assr_sla_escalation", refId: row.id, label: "escalated (overdue >24h)" });
+      mails.push({ to, subject, html, purpose: "assr_sla_escalation", refId: row.id, groupSubject: "[SLA] Escalated, overdue >24h" });
     }
   }
 
   await sendAssrMails(env, mails);
+
+  for (const row of rows) {
+    await env.DB.prepare(
+      `UPDATE assr_cases SET escalated_at = ?, updated_at = datetime('now') WHERE id = ?`
+    )
+      .bind(now, row.id)
+      .run();
+
+    await env.DB.prepare(
+      `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id)
+       VALUES (?, 'escalated', NULL, ?, ?, NULL)`
+    )
+      .bind(row.id, row.deadline_at, `SLA breached >24h — case auto-escalated`)
+      .run();
+  }
 
   return { escalated: rows.length };
 }
