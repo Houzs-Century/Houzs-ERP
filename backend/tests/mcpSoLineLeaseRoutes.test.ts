@@ -88,6 +88,7 @@ let tables: Record<string, Row[]>;
 beforeEach(() => {
   pgLease.length = 0;
   failUpdateOn = '';
+  refuseRelease = false;
   afterRead = () => undefined;
   tables = {
     mfg_sales_orders: [{
@@ -111,6 +112,7 @@ beforeEach(() => {
 
 const line = (id: string) => tables.mfg_sales_order_items.find((r) => r.id === id)!;
 let failUpdateOn = '';
+let refuseRelease = false;
 let afterRead: () => void = () => undefined;
 const so = () => tables.mfg_sales_orders[0]!;
 const permissions = new Set(['*', 'scm.so.edit_price_after_do', 'scm.so.view_all', 'scm.so.price_override']);
@@ -122,6 +124,8 @@ function app() {
       from: (t: string) => new FakeQuery((tables[t] ||= []), () => failUpdateOn === t),
       rpc: async (name: string, args: Row) => {
         if (name !== 'apply_so_header_cas') return { data: null, error: null };
+        const live = so().edit_lease_token && Date.parse(so().edit_lease_expires_at) > Date.now() ? so().edit_lease_token : null;
+        if (args.p_expected_version !== so().version || (live && live !== args.p_required_lease)) return { data: [{ applied: false, current_version: so().version }], error: null };
         Object.assign(so(), args.p_patch, { version: so().version + 1 });
         return { data: [{ applied: true, current_version: so().version }], error: null };
       },
@@ -166,7 +170,7 @@ async function confirm(method: string, path: string, body: Row, extra: Row = {})
     switches: async () => ({ master: true, modules: Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: true }])) as ModuleSwitches }),
     createPending: async () => 'zz',
     finish: async (_id: string, outcome: string, note: string) => { finished.push(`${outcome} ${note}`); },
-    write: async (_id: string, m: string, p: string, b: unknown, _company: unknown, _upload: unknown, lease?: string | null) => send(sent, m, p, b, lease ?? null),
+    write: async (_id: string, m: string, p: string, b: unknown, _company: unknown, _upload: unknown, lease?: string | null) => (refuseRelease && (b as Row)?.completeLineWrites ? { status: 500, body: null } : send(sent, m, p, b, lease ?? null)),
     audit: async (e: Row) => { audits.push(e); },
     now: () => Date.now(),
     approvalsUrl: () => 'https://zztest.invalid',
@@ -185,14 +189,14 @@ const deliver = () => {
 type Case = { route: string; method: string; path: string; body: Row; setup?: () => void; refusal?: string; saved?: () => void };
 const L = `${ORDER}/items/line-a`;
 const CASES: Case[] = [
-  { route: 'POST /items', method: 'POST', path: `${ORDER}/items`, body: { itemCode: 'ZZ-CHAIR', itemGroup: 'accessory', qty: 1, unitPriceSen: 7000 } },
+  { route: 'POST /items', method: 'POST', path: `${ORDER}/items`, body: { itemCode: 'ZZ-CHAIR', itemGroup: 'accessory', qty: 1, unitPriceSen: 7000 }, saved: () => expect(tables.mfg_sales_order_items.map((x) => x.item_code)).toContain('ZZ-CHAIR') },
   { route: 'PATCH /items/:itemId', method: 'PATCH', path: L, body: { remark: 'ZZTEST remark' }, saved: () => expect(line('line-a').remark).toBe('ZZTEST remark') },
   { route: 'DELETE /items/:itemId', method: 'DELETE', path: L, body: {}, saved: () => expect(tables.mfg_sales_order_items.some((x) => x.id === 'line-a' && !x.cancelled)).toBe(false) },
   { route: 'POST /items/:itemId/override', method: 'POST', path: `${L}/override`, body: { overridePriceSen: 4000, reason: 'ZZTEST' }, saved: () => expect(line('line-a').unit_price_sen).toBe(4000) },
   { route: 'POST /items/:itemId/price-after-do', method: 'POST', path: `${L}/price-after-do`, body: { unitPriceSen: 6000, discountSen: 0, reason: 'ZZTEST' }, setup: deliver, saved: () => expect(tables.delivery_order_items[0]!.unit_price_sen).toBe(6000) },
   { route: 'PATCH /items/:itemId/stock-status', method: 'PATCH', path: `${L}/stock-status`, body: { status: 'READY' }, saved: () => expect(line('line-a').stock_status).toBe('READY') },
-  { route: 'POST /items/:itemId/tbc-update', method: 'POST', path: `${L}/tbc-update`, body: { variants: { gap: '10' } } },
-  { route: 'POST /items/:itemId/tbc-swap', method: 'POST', path: `${L}/tbc-swap`, body: { itemCode: 'ZZ-CHAIR' } },
+  { route: 'POST /items/:itemId/tbc-update', method: 'POST', path: `${L}/tbc-update`, body: { variants: { gap: '10' } }, saved: () => expect(line('line-a').variants.gap).toBe('10') },
+  { route: 'POST /items/:itemId/tbc-swap', method: 'POST', path: `${L}/tbc-swap`, body: { itemCode: 'ZZ-CHAIR' }, saved: () => expect(line('line-a').item_code).toBe('ZZ-CHAIR') },
   { route: 'POST /items/:itemId/tbc-swap-sofa', method: 'POST', path: `${L}/tbc-swap-sofa`, body: { item: { itemCode: 'ZZ-CHAIR' } }, refusal: 'sofa_swap_only' },
 ];
 
@@ -261,6 +265,23 @@ describe('when the lock is not free', () => {
     const r = await confirm('PATCH', L, { remark: 'ZZTEST remark' });
     expect(r.out).toMatchObject({ isError: true, text: LEASE_MOVED });
     expect(r.line).toBeUndefined();
+  });
+});
+
+describe('what the lock step says when it is refused', () => {
+  test("the ERP's own reason is passed on, not a try-again that can never work", async () => {
+    Object.assign(so(), { processing_date: '2099-01-01', customer_delivery_date: '2099-01-10', address1: null });
+    const r = await confirm('PATCH', L, { remark: 'ZZTEST remark' });
+    expect(r.out.isError).toBe(true);
+    expect(r.out.text).toMatch(/would not open this sales order for changes: .*address/i);
+    expect(r.out.text).not.toMatch(/minute|someone/);
+    expect(r.line).toBeUndefined();
+  });
+
+  test('a refused line change whose lock would not come back says the order stays locked', async () => {
+    refuseRelease = true;
+    const r = await confirm('PATCH', `${L}/stock-status`, { status: 'ZZ' });
+    expect(r.out.text).toMatch(/^Not done: .*status_invalid.*The order stays locked for up to a minute/);
   });
 });
 

@@ -1,5 +1,5 @@
 import type { PendingAction } from "./mcp-store";
-import { isPartly } from "./mcp-outcome";
+import { isPartly, PLEASE_CHECK } from "./mcp-outcome";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
@@ -288,6 +288,11 @@ export async function proposeJob(deps: RouteWriteDeps, args: Obj, company: strin
   };
 }
 
+const toCheck = (rows: readonly BulkRowResult[], word: PartKind): string[] => {
+  const said = rows.filter((r) => r.ok && r.text.includes(PLEASE_CHECK)).map((r) => `${word} ${r.row} ${r.record} (${r.text.slice(r.text.indexOf(PLEASE_CHECK) + PLEASE_CHECK.length)})`);
+  return said.length ? [`${PLEASE_CHECK}${said.join("; ")}`] : [];
+};
+
 const partlyOf = (rows: readonly BulkRowResult[]): BulkRowResult[] => rows.filter((r) => r.ok && isPartly(r.text)).sort((a, b) => a.row - b.row);
 
 /** What a job came to, from its saved steps: what ran stays done, what failed says why, and nothing is called all-or-nothing. */
@@ -300,7 +305,7 @@ export function jobOutcome(total: number, rows: readonly BulkRowResult[]): { tex
   const list = (ns: readonly number[]): string => ns.map((n) => `${n}`).join(", ");
   const startedWithNoResultSoTheWriteMayHaveLanded = p.uncertain.length;
   const unsure = startedWithNoResultSoTheWriteMayHaveLanded;
-  const head = done === total && !part.length ? `Done: all ${total} steps went through.` : done ? `${done} of ${total} steps went through.` : unsure ? `No step is known to have gone through, of ${total}.` : `Not done: no step went through. Nothing was changed.`;
+  const head = done === total && !part.length ? `Done: all ${total} steps went through.` : done ? `Partly done: ${done} of ${total} steps went through${part.length ? `, ${part.length} of them only in part` : ""}.` : unsure ? `No step is known to have gone through, of ${total}.` : `Not done: no step went through. Nothing was changed.`;
   const text = [
     head,
     ...(done && done < total ? [`Done and NOT rolled back: step${p.done.length > 1 ? "s" : ""} ${list(p.done)}. Each is logged on its own.`] : []),
@@ -308,6 +313,7 @@ export function jobOutcome(total: number, rows: readonly BulkRowResult[]): { tex
     ...(failed.length ? [`Did not go through: ${failed.map((r) => `step ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}`] : []),
     ...(unsure ? [`Started but no result came back, so it may or may not have gone through: step${unsure > 1 ? "s" : ""} ${list(p.uncertain)}. Check ${unsure > 1 ? "those records" : "that record"} in the ERP; ${unsure > 1 ? "they are" : "it is"} never run again by itself.`] : []),
     ...(p.notRun.length ? [`Not attempted: step${p.notRun.length > 1 ? "s" : ""} ${list(p.notRun)}.`] : []),
+    ...toCheck(rows, "step"),
     "Every step is logged in the change history under your name, via the AI connector. A step that only changed fields can usually be undone there for 7 days; a step that opened a record or sent something cannot be put back through the AI.",
   ].join("\n");
   return { text, done, status: done === total && !part.length ? 200 : done || unsure ? 207 : failed[0]?.status || 409 };
@@ -399,6 +405,7 @@ export function bulkOutcome(total: number, rows: readonly BulkRowResult[]): { te
     `${done === total && !part.length ? "Done" : done ? "Partly done" : "Not done"}: ${done} of ${total} rows changed${part.length ? `, ${part.length} of them only in part` : ""}.` +
     (part.length ? `\nOnly in part: ${part.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Partly done:? ?/, "")})`).join("; ")}${part.length > 20 ? ` and ${part.length - 20} more` : ""}` : "") +
     (failed.length ? `\nNot done: ${failed.slice(0, 20).map((r) => `row ${r.row} ${r.record} (${r.text.replace(/^Not done:? ?/, "")})`).join("; ")}${failed.length > 20 ? ` and ${failed.length - 20} more` : ""}` : "") +
+    toCheck(rows, "row").map((l) => `\n${l}`).join("") +
     "\nEach row is logged in the change history under your name, via the AI connector.";
   return { text, done, status: done === total && !part.length ? 200 : done ? 207 : failed[0]?.status || 409 };
 }

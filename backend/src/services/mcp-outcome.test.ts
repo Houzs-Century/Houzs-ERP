@@ -15,7 +15,8 @@ describe("a saved change that missed a part is never called done", () => {
     ["some fields had no delivery order", { ok: true, written: { so: true, do: false }, no_do_hint: "No delivery order exists yet." }, "No delivery order exists yet"],
     ["credit note without its knock-off", { ok: true, knockOffFailed: "CN-1 is saved, but its knock-off is not" }, "its knock-off is not"],
     ["item codes not created", { model: {}, autoCreateFailed: ["ZZ-1"] }, "item codes were not created: ZZ-1"],
-    ["some stops not moved", { ok: false, moved: 2, failed: 1, crewSyncError: null }, "1 stop could not be put in the new order"],
+    ["some stops not moved", { ok: false, moved: 2, failed: 1, crewSyncError: null }, "1 of 3 stop changes did not save, and the stop you moved may be one of them"],
+    ["crew not copied after a lorry run edit", { trip: {}, crewSyncError: "zz" }, "the crew was not copied to the delivery orders (zz)"],
     ["crew not copied", { ok: false, moved: 2, failed: 0, crewSyncError: "zz" }, "the crew was not copied to the delivery orders (zz)"],
   ])("%s", (_name, body, says) => {
     const out = routeOutcomeText(200, body);
@@ -30,7 +31,7 @@ describe("a saved change that missed a part is never called done", () => {
     }
   });
 
-  it("nothing saved at all is not done, with the ERP's own reason", () => {
+  it("a save that wrote no part answers Not done, with the ERP's own reason", () => {
     expect(routeOutcomeText(200, { ok: true, written: { so: false, do: false }, no_do_hint: "Create a DO first." })).toEqual({ ok: false, text: "Not done: Create a DO first." });
     expect(routeOutcomeText(200, { ok: false, moved: 0, failed: 2, crewSyncError: null }).ok).toBe(false);
   });
@@ -55,6 +56,15 @@ describe("a bulk change and a job count a half-finished row as half finished", (
     expect(out.text).toContain("Only partly done: step 1");
     expect(out.text).toContain("Not attempted: step 2.");
     expect(jobOutcome(1, [row(1, part)]).text).not.toContain("all 1 steps went through");
+  });
+  it("a warning on one row reaches the person in a bulk change and in a job", () => {
+    const warned = `${DONE} Please check: ZZTEST-PO-1 needs a new date`;
+    expect(bulkOutcome(1, [row(1, warned)]).text).toContain("Please check: row 1 ZZTEST-1 (ZZTEST-PO-1 needs a new date)");
+    expect(jobOutcome(1, [row(1, warned)]).text).toContain("Please check: step 1 ZZTEST-1 (ZZTEST-PO-1 needs a new date)");
+  });
+  it("a job that did not finish cleanly starts with Partly done, which the approval page shows as a problem", () => {
+    expect(jobOutcome(3, [row(1, DONE), row(2, "Not done: zz", false)]).text).toMatch(/^Partly done: 1 of 3 steps/);
+    expect(jobOutcome(2, [row(1, DONE), row(2, part)]).text).toMatch(/^Partly done: 2 of 2 steps went through, 1 of them only in part/);
   });
   it("a job stops after a step that went through only in part; a bulk change runs its other rows", async () => {
     for (const [job, ran, note] of [[true, 1, "done 1 of 2 steps changed, 1 of them only in part"], [false, 2, "done 2 of 2 rows changed, 1 of them only in part"]] as const) {

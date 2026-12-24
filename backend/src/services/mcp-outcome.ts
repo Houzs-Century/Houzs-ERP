@@ -23,8 +23,8 @@ export function savedPart(body: unknown): SavedPart {
   if (words(b.knockOffFailed)) missed.push(words(b.knockOffFailed));
   const codes = list(b.autoCreateFailed);
   if (codes.length) missed.push(`these item codes were not created: ${codes.join(", ")}`);
-  if (Number(b.moved) > 0 && Number(b.failed) > 0) missed.push(`${Number(b.failed)} stop${Number(b.failed) === 1 ? "" : "s"} could not be put in the new order`);
-  if (Number(b.moved) > 0 && words(b.crewSyncError)) missed.push(`the crew was not copied to the delivery orders (${words(b.crewSyncError)})`);
+  if (Number(b.moved) > 0 && Number(b.failed) > 0) missed.push(`${Number(b.failed)} of ${Number(b.moved) + Number(b.failed)} stop changes did not save, and the stop you moved may be one of them: look at both lorry runs`);
+  if (b.moved !== 0 && words(b.crewSyncError)) missed.push(`the crew was not copied to the delivery orders (${words(b.crewSyncError)})`);
   const written = Object.values(obj(b.written));
   return {
     missed,
@@ -34,6 +34,8 @@ export function savedPart(body: unknown): SavedPart {
 }
 
 export const PARTLY = "Partly done";
+
+export const PLEASE_CHECK = "Please check: ";
 
 /** Is this saved result a change that went through only in part? */
 export const isPartly = (text: string): boolean => text.startsWith(PARTLY);
