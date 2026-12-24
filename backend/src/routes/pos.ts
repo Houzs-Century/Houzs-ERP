@@ -44,7 +44,7 @@ async function takePinGuess(c: Context<{ Bindings: Env; Variables: Vars }>, staf
     [staffKey, AUTH_ATTEMPT_LIMITS.posPinStaff],
     [dayKey, AUTH_ATTEMPT_LIMITS.posPinStaffDay],
   ];
-  if (addressKey) caps.unshift([addressKey, AUTH_ATTEMPT_LIMITS.posPinAddressDay]);
+  if (addressKey) caps.push([addressKey, AUTH_ATTEMPT_LIMITS.posPinAddress]);
   try {
     const now = Math.floor(Date.now() / 1000);
     for (const [key, limit] of caps) {

@@ -140,6 +140,14 @@ describe("a new password ends the member's AI connections", () => {
     expect(await live()).toEqual([b.id]);
   });
 
+  test("a connection that was approved but not finished cannot finish afterwards", async () => {
+    const u = await seedUser();
+    const code = (id: string) => env.DB.prepare(`INSERT INTO mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, expires_at) VALUES (?, 'zz', ?, 'zz', 'zz', '2099-01-01')`).bind(id, u.id).run();
+    await code("zz_before");
+    await call("/api/auth/me/password", { token: await sessionToken(u.email), body: { current: PW, next: "An0ther-Secret-Pw!" } });
+    expect((await env.DB.prepare(`SELECT code_hash FROM mcp_oauth_codes WHERE used = 0 AND user_id = ?`).bind(u.id).all()).results).toEqual([]);
+  });
+
   test("setting it from a reset link", async () => {
     const u = await seedUser();
     await connect(u.id);

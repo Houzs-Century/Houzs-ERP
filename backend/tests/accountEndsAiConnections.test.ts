@@ -13,7 +13,7 @@ const handler = (head: string): string => {
 
 describe("an account that is ended or must change its password loses its AI connections first", () => {
   test.each([
-    ['app.patch("/:id", ', /status === "disabled"\) \{\s*await revokeUserTokens\(c\.env\.DB, id\);\s*await bustUserSessions/],
+    ['app.patch("/:id", ', /if \(body\.password \|\| body\.status === "disabled" \|\| reEnabled\) await revokeUserTokens\(c\.env\.DB, id\)/],
     ['app.delete("/:id", ', /await revokeUserTokens\(c\.env\.DB, id\);\s*await bustUserSessions/],
     ['app.post("/:id/require-password-change"', /await revokeUserTokens\(c\.env\.DB, id\);\s*await bustUserSessions/],
   ])("%s", (head, wanted) => {
@@ -31,5 +31,20 @@ describe("an invitation link is never stored or listed in readable form", () => 
   });
   test("a new link needs users.manage", () => {
     expect(linksRoute).toContain('app.post("/invitations/:id/link", requirePermission("users.manage")');
+  });
+  test("Copy Link and Resend check the actor holds the invited member's companies before a link is made", () => {
+    for (const h of [handler('app.post(\n  "/invitations/:id/resend"'), linksRoute.slice(linksRoute.indexOf('app.post("/invitations/:id/link"'))]) {
+      const gate = h.indexOf("invitedWithinActorCompanies(c, inv.email)");
+      expect(gate).toBeGreaterThan(-1);
+      expect(gate).toBeLessThan(h.indexOf("newInviteToken(db"));
+    }
+  });
+  test("a password set by an admin needs the same", () => {
+    const h = handler('app.patch("/:id", ');
+    expect(h.indexOf("targetWithinActorCompanies(c, id)")).toBeGreaterThan(-1);
+    expect(h.indexOf("targetWithinActorCompanies(c, id)")).toBeLessThan(h.indexOf("set.password_hash ="));
+  });
+  test("a PIN set with the invitation cannot be an easy one", () => {
+    expect(handler('app.post("/invite"')).toContain("fieldPinProblem(posPin)");
   });
 });

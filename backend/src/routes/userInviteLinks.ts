@@ -1,6 +1,7 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { eq } from "drizzle-orm";
 import type { Env } from "../types";
+import { targetWithinActorCompanies } from "./lib/actor-company-gate";
 import { getDb } from "../db/client";
 import { invitations } from "../db/schema";
 import { requirePermission } from "../middleware/auth";
@@ -27,6 +28,12 @@ export async function newInviteToken(db: ReturnType<typeof getDb>, invitationId:
   return token;
 }
 
+/** An invitation link takes over the invited account, so the actor must hold every company that account has. */
+export async function invitedWithinActorCompanies(c: Context<{ Bindings: Env }>, email: string): Promise<{ ok: true } | { ok: false; body: { error: string; message: string } }> {
+  const invited = await c.env.DB.prepare("SELECT id FROM users WHERE LOWER(email) = LOWER(?)").bind(email).first<{ id: number | string }>();
+  return invited ? targetWithinActorCompanies(c, Number(invited.id)) : { ok: true };
+}
+
 const app = new Hono<{ Bindings: Env }>();
 
 app.post("/invitations/:id/link", requirePermission("users.manage"), async (c) => {
@@ -40,6 +47,8 @@ app.post("/invitations/:id/link", requirePermission("users.manage"), async (c) =
     .limit(1);
   const inv = found.at(0);
   if (!inv) return c.json({ error: "Invitation not found" }, 404);
+  const gate = await invitedWithinActorCompanies(c, inv.email);
+  if (!gate.ok) return c.json(gate.body, 403);
   if (inv.accepted_at) return c.json({ error: "Invitation was already accepted" }, 409);
   if (inv.expires_at < new Date().toISOString()) {
     return c.json({ error: "Invitation has expired — issue a new one instead" }, 410);

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAttemptSql, type AttemptStore } from "../../tests/lib/fakeAuthAttempts";
 
+vi.mock("../middleware/auth", () => {
+  const signedIn = async (c: { set(k: string, v: unknown): void }, next: () => Promise<void>) => { c.set("user", { id: 7 }); await next(); };
+  return { auth: signedIn, requirePermission: () => signedIn, requireAnyPermission: () => signedIn };
+});
 vi.mock("../services/failedLogins", () => ({ recordFailedLogin: vi.fn(), recordRateLimitedOnce: vi.fn() }));
 
 const { default: pos } = await import("./pos");
@@ -26,6 +30,8 @@ function shop(o: { counterDown?: boolean } = {}) {
           const counted = runAttemptSql(counts, sql, a);
           if (counted !== undefined) return counted;
           asked.push(sql);
+          if (sql.includes("AS staff_id, s.active")) return { staff_id: id(1), staff_active: true, position_slug: "sales-exec", has_pin: true, updated_at: null };
+          if (sql.includes("SELECT id FROM scm.staff")) return { id: id(1) };
           if (sql.includes("FROM scm.pos_pins p")) return a[0] === id(1) ? { pin_hash: PIN_HASH, user_id: 7, position_slug: "sales-exec" } : null;
           return null;
         },
@@ -44,7 +50,8 @@ function shop(o: { counterDown?: boolean } = {}) {
   const env = { DB };
   const login = (staff: number, pin: string, address = "198.51.100.7") =>
     pos.request("/pin-login", { method: "POST", headers: { "content-type": "application/json", "CF-Connecting-IP": address }, body: JSON.stringify({ staffId: id(staff), pin }) }, env);
-  return { env, login, counts, sessions, asked };
+  const post = (path: string, pin: string) => pos.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin }) }, env);
+  return { env, login, post, counts, sessions, asked };
 }
 
 describe("shop tablet PIN sign-in", () => {
@@ -69,7 +76,7 @@ describe("shop tablet PIN sign-in", () => {
 
   it("one address trying one PIN on many members stops at the address cap; another address still signs in", async () => {
     const s = shop();
-    const max = AUTH_ATTEMPT_LIMITS.posPinAddressDay.max;
+    const max = AUTH_ATTEMPT_LIMITS.posPinAddress.max;
     for (let i = 0; i < max; i++) expect((await s.login(100 + i, "111222")).status).toBe(401);
     expect((await s.login(999, "111222")).status).toBe(429);
     expect((await s.login(1, PIN, "203.0.113.5")).status).toBe(200);
@@ -85,8 +92,28 @@ describe("shop tablet PIN sign-in", () => {
     expect(tried).toBe(AUTH_ATTEMPT_LIMITS.posPinStaffDay.max);
   });
 
-  it("one address alone cannot use up a member's day", () => {
-    expect(AUTH_ATTEMPT_LIMITS.posPinAddressDay.max).toBeLessThan(AUTH_ATTEMPT_LIMITS.posPinStaffDay.max);
+  it("one locked member does not stop colleagues at the same address", async () => {
+    const s = shop();
+    for (let i = 0; i < 200; i++) await s.login(2, "111222");
+    expect((await s.login(2, "111222")).status).toBe(429);
+    expect((await s.login(1, PIN)).status).toBe(200);
+  });
+
+  it("the signed-in PIN check stops at the same cap", async () => {
+    const s = shop();
+    const check = () => s.post("/verify-pin", "111222");
+    for (let i = 0; i < AUTH_ATTEMPT_LIMITS.posPinStaff.max; i++) expect((await check()).status).toBe(200);
+    expect((await check()).status).toBe(429);
+  });
+
+  it.each(["/set-pin", "/admin-set-pin/7"])("%s refuses an easy PIN, and a new PIN frees a locked member", async (path) => {
+    const s = shop();
+    expect((await s.post(path, "123456")).status).toBe(400);
+    expect((await s.post(path, "777777")).status).toBe(400);
+    for (let i = 0; i < 12; i++) await s.login(1, "111222");
+    expect((await s.login(1, PIN)).status).toBe(429);
+    expect((await s.post(path, PIN)).status).toBe(200);
+    expect((await s.login(1, PIN)).status).toBe(200);
   });
 
   it("the address every proxied visitor shares is not counted as one person", async () => {

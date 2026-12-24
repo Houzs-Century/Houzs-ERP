@@ -10,7 +10,7 @@ export const AUTH_ATTEMPT_LIMITS = {
   totpUser: { max: 10, windowSec: 60 * 60 },
   posPinStaff: { max: 10, windowSec: 15 * 60 },
   posPinStaffDay: { max: 100, windowSec: 24 * 60 * 60 },
-  posPinAddressDay: { max: 60, windowSec: 24 * 60 * 60 },
+  posPinAddress: { max: 60, windowSec: 3600 },
 } as const;
 
 export const loginEmailKey = (email: string): string => `login-email:${email}`;

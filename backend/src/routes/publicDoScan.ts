@@ -96,7 +96,7 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env } from '../types';
-import { checkRateLimit, clientIp } from '../middleware/rateLimit';
+import { checkRateLimit, clientIp, visitorIp } from '../middleware/rateLimit';
 import { getSupabaseService } from '../db/supabase';
 import { SCM_SYSTEM_STAFF_ID } from '../scm/middleware/auth';
 import { scopeToCompanyId } from '../scm/lib/companyScope';
@@ -524,7 +524,7 @@ const TRIP_IN_BATCH_REASON =
   'This is a packing list, not a delivery order. Open it on its own to move the whole run at once.';
 
 publicDoScan.post('/batch/lookup', async (c) => {
-  const limited = await checkRateLimit(c, 'do_scan_read', clientIp(c), READ_MAX, WINDOW_SEC);
+  const limited = await checkRateLimit(c, 'do_scan_read', visitorIp(c), READ_MAX, WINDOW_SEC);
   if (limited) return limited;
 
   const body = (await c.req.json().catch(() => ({}))) as { tokens?: unknown };
@@ -573,7 +573,7 @@ publicDoScan.post('/batch/lookup', async (c) => {
 });
 
 publicDoScan.post('/batch/advance', async (c) => {
-  const ipLimited = await checkRateLimit(c, 'do_scan_write', clientIp(c), WRITE_MAX, WINDOW_SEC);
+  const ipLimited = await checkRateLimit(c, 'do_scan_write', visitorIp(c), WRITE_MAX, WINDOW_SEC);
   if (ipLimited) return ipLimited;
 
   const body = (await c.req.json().catch(() => ({}))) as { tokens?: unknown; to?: unknown };
@@ -669,7 +669,7 @@ publicDoScan.get('/:token', async (c) => {
   const token = (c.req.param('token') || '').trim();
   if (!DO_SCAN_TOKEN_RE.test(token)) return unknownToken(c);
 
-  const limited = await checkRateLimit(c, 'do_scan_read', clientIp(c), READ_MAX, WINDOW_SEC);
+  const limited = await checkRateLimit(c, 'do_scan_read', visitorIp(c), READ_MAX, WINDOW_SEC);
   if (limited) return limited;
 
   const sb = getSupabaseService(c.env);
@@ -688,7 +688,7 @@ publicDoScan.post('/:token/advance', async (c) => {
   const token = (c.req.param('token') || '').trim();
   if (!DO_SCAN_TOKEN_RE.test(token)) return unknownToken(c);
 
-  const ipLimited = await checkRateLimit(c, 'do_scan_write', clientIp(c), WRITE_MAX, WINDOW_SEC);
+  const ipLimited = await checkRateLimit(c, 'do_scan_write', visitorIp(c), WRITE_MAX, WINDOW_SEC);
   if (ipLimited) return ipLimited;
   const tokenLimited = await checkRateLimit(c, 'do_scan_doc', token, PER_TOKEN_MAX, WINDOW_SEC);
   if (tokenLimited) return tokenLimited;

@@ -7,7 +7,7 @@ import {
   SESSION_ORIGIN_FIELD,
   verifyPassword,
 } from "../services/auth";
-import { checkRateLimit, clearRateLimit, clientIp } from "../middleware/rateLimit";
+import { checkRateLimit, clearRateLimit, visitorIp } from "../middleware/rateLimit";
 import { recordFailedLogin, recordRateLimitedOnce } from "../services/failedLogins";
 import { writeAudit } from "../services/audit";
 import {
@@ -73,7 +73,7 @@ export async function fieldPinLogin(c: Context<{ Bindings: Env }>): Promise<Resp
     return c.json({ error: "Enter your staff code and your 6-digit PIN." }, 400);
   }
   const pin = body.pin;
-  const ip = clientIp(c);
+  const ip = visitorIp(c);
 
   const ipLimited = await checkRateLimit(c, "pin-ip", ip, FIELD_PIN_IP_MAX, FIELD_PIN_WINDOW_SECONDS);
   if (ipLimited) {

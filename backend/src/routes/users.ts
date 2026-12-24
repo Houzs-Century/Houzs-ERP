@@ -5,8 +5,9 @@ import { createSession, generateToken, hashPassword, isoIn } from "../services/a
 import { bustUserSessions } from "../services/sessionCache";
 import { bustBannerForUser } from "../services/configCache";
 import { storedTokenKey } from "../services/storedToken";
+import { fieldPinProblem } from "../services/fieldPin";
 import { revokeUserTokens } from "../services/mcp-store";
-import { activeCompanyEmailIdentity, newInviteToken } from "./userInviteLinks";
+import { activeCompanyEmailIdentity, invitedWithinActorCompanies, newInviteToken } from "./userInviteLinks";
 import { validatePasswordStrength } from "../services/passwordStrength";
 import {
   requirePermission,
@@ -627,6 +628,8 @@ app.post("/invite", requirePermissionOrSalesDirector("users.manage"), async (c) 
     if (!isPosPin(posPin)) {
       return c.json({ error: "POS PIN must be exactly 6 digits" }, 400);
     }
+    const easy = fieldPinProblem(posPin);
+    if (easy) return c.json({ error: easy }, 400);
     if (!isPosPinPosition(positionSlug)) {
       return c.json(
         {
@@ -846,6 +849,8 @@ app.post(
       .limit(1);
     if (rows.length === 0) return c.json({ error: "Invitation not found" }, 404);
     const inv = rows[0];
+    const gate = await invitedWithinActorCompanies(c, inv.email);
+    if (!gate.ok) return c.json(gate.body, 403);
     if (inv.accepted_at) {
       return c.json({ error: "Invitation was already accepted" }, 409);
     }
@@ -1065,6 +1070,8 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
   if (body.password) {
     const strength = validatePasswordStrength(body.password, current[0].email);
     if (!strength.ok) return c.json({ error: strength.error }, 400);
+    const gate = await targetWithinActorCompanies(c, id);
+    if (!gate.ok) return c.json(gate.body, 403);
     set.password_hash = await hashPassword(body.password);
   }
 
@@ -1281,15 +1288,20 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     finalCompanyIds = await setUserCompanies(c, id, body.company_ids as number[]);
   }
 
+  const reEnabled = body.status === "active" && current[0].status === "disabled";
+  if (body.password || body.status === "disabled" || reEnabled) await revokeUserTokens(c.env.DB, id);
+  if (body.password && id !== me.id && body.status !== "disabled") {
+    await bustUserSessions(c.env, id);
+    await db.delete(sessions).where(eq(sessions.user_id, id));
+  }
   if (body.status === "disabled") {
-    await revokeUserTokens(c.env.DB, id);
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
     await closePersonalMailOnDisable(c.env.DB, id);
   } else if (set.role_id != null || "can_create_projects" in set || "can_view_other_sales" in set || "position_id" in set || "department_id" in set) {
     await bustUserSessions(c.env, id);
   }
-  if (body.status === "active" && current[0].status === "disabled") {
+  if (reEnabled) {
     await reopenPersonalMailbox(c.env.DB, id);
   }
 

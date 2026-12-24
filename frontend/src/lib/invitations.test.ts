@@ -22,6 +22,22 @@ describe("Copy Link on a pending invitation", () => {
     expect(r).toEqual({ ok: true, text: expect.stringContaining("no longer works") });
   });
 
+  it("starts the copy inside the tap, before the link has come back", async () => {
+    let arrive = (_: { invite_url: string }) => undefined as void;
+    post.mockReturnValue(new Promise((r) => { arrive = r; }));
+    const given: Promise<Blob>[] = [];
+    vi.stubGlobal("ClipboardItem", class { constructor(o: Record<string, Promise<Blob>>) { given.push(o["text/plain"]); } });
+    const write = vi.fn(async () => { await given[0]; });
+    vi.stubGlobal("navigator", { clipboard: { writeText, write } });
+    const copied = copyNewInviteLink(inv);
+    expect(write).toHaveBeenCalledTimes(1);
+    arrive({ invite_url: LINK });
+    expect((await copied).ok).toBe(true);
+    expect((await given[0]).size).toBe(LINK.length);
+    expect(writeText).not.toHaveBeenCalled();
+    vi.stubGlobal("ClipboardItem", undefined);
+  });
+
   it("says so when the copy is refused, without showing the link", async () => {
     writeText.mockRejectedValue(new Error("denied"));
     const r = await copyNewInviteLink(inv);

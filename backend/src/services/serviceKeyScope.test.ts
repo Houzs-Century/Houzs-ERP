@@ -27,7 +27,7 @@ describe("what a system's key may call", () => {
     }
   });
 
-  it.each(["/api/mcp-admin", "/api/mcp-admin/admin/x", "/api/users/1", "/api/roles", "/api/hr/payroll", "/api/mail-center/threads", "/api/audit", "/api/ROLES", "/api/scm/../roles", "/api/%72oles", "/api//roles"])(
+  it.each(["/api/mcp-admin", "/api/mcp-admin/admin/x", "/api/users/1", "/api/roles", "/api/hr/payroll", "/api/scm/hr/profiles", "/api/scm/staff", "/api/scm/entity-audit-log/so/1", "/api/inbox", "/api/mail-center/threads", "/api/audit", "/api/ROLES", "/api/scm/../roles", "/api/%72oles", "/api//roles"])(
     "the shared key does not read %s", (p) => {
       expect(serviceKeyAllows("shared", "GET", p)).toBe(false);
     });

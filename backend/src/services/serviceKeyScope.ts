@@ -13,6 +13,7 @@ const SHARED_NEVER: readonly string[] = [
   "/api/roles", "/api/positions", "/api/position-capabilities", "/api/position-policy", "/api/settings",
   "/api/hr", "/api/attendance", "/api/mail-center", "/api/audit", "/api/audit-feed", "/api/logs",
   "/api/admin/ai-usage", "/api/admin/ocr",
+  "/api/scm/hr", "/api/scm/staff", "/api/scm/entity-audit-log", "/api/scm/threepl-logins", "/api/inbox",
 ];
 
 /**
