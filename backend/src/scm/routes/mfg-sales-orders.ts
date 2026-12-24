@@ -4383,7 +4383,8 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
       updates[to] = isDateColumn(to) ? dateOrNull(body[from]) : body[from];
     }
   }
-  for (const col of await fitAddressIfTouched(sb, c, docNo, updates)) body[col] = updates[col];
+  const oldTownCleared = await fitAddressIfTouched(sb, c, docNo, updates);
+  for (const col of oldTownCleared) body[col] = updates[col];
   /* Mig 0175 (owner 2026-07-22) — canonicalize customer_state at write so a
      PATCH that sends 'PENANG' / 'Kl' / 'W.P. Kuala Lumpur' lands as the exact
      my_localities spelling. Foreign state names (China, SG) round-trip
@@ -4871,7 +4872,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
       if (lock && afterDo && lock.error === 'so_has_downstream') {
         const blocked = afterDoBlockedCols(changedLocked);
         if (blocked.length > 0) return c.json(afterDoFieldsRefusal(blocked), 409);
-        afterDoCopyCols = changedLocked;
+        afterDoCopyCols = changedLocked.filter((col) => !oldTownCleared.includes(col));
       } else if (lock) {
         return c.json({
           error: 'so_identity_locked',
