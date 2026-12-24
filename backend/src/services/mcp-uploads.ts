@@ -1,6 +1,7 @@
 import { AI_CONNECTOR_VIA } from "./audit-session";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { attachmentFileError, safeFileName } from "./mcp-file-checks";
+import { soDocOf, withSoLineLease } from "./mcp-so-lease";
 import { uploadTarget, uploadTargetOf, type UploadSpec, type UploadTarget } from "./mcp-upload-targets";
 import type { PendingAction } from "./mcp-store";
 import { gatesPass, routeOutcomeText, type RouteOut, type RouteWriteDeps } from "./mcp-route-writes";
@@ -77,10 +78,29 @@ export async function confirmUpload(deps: RouteWriteDeps, row: PendingAction, cl
   if (!approvedInErp) return refuse("Not done: attaching a file runs only from your Approve click on the approval list in the ERP.", 403, "high risk outside the ERP approval");
   const before = await deps.read(t.before(id), company);
   if (!before.ok) return refuse("Not done: the record could not be read as you any more.", before.status, `before-read ${before.status}`);
-  const res = await deps.write(row.id, method, path, null, company, { target: t, file });
+  const held = t.soLease ? await writeHoldingTheLock(deps, row.id, path, company, (lease) => deps.write(row.id, method, path, null, company, { target: t, file }, lease)) : await deps.write(row.id, method, path, null, company, { target: t, file });
+  if ("problem" in held) return refuse(held.problem, held.status, "edit lock");
+  const res = held;
   const out = routeOutcomeText(res.status, res.body);
   if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);
   await deps.finish(row.id, "done", `HTTP ${res.status}`);
   await deps.audit({ action: "ai_connector.write", entityType: t.module, entityId: path.slice(0, 200), summary: `Through the AI Connector (approved by the person in the ERP): ${row.summary}`.slice(0, 500), meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, upload: t.key, tier: "high", company, status: res.status, file: { name: file.fileName, mime: file.mime, bytes: Math.floor((file.b64.length * 3) / 4) } }, actorId: deps.user.id, actorEmail: deps.user.email });
   return { text: out.text, isError: false, status: res.status, note: "", target };
+}
+
+/** The sales-order line routes demand the order's edit lock; the confirm reserves one around the call and gives it back (owner 2026-12-24). */
+async function writeHoldingTheLock(
+  deps: RouteWriteDeps,
+  rowId: string,
+  path: string,
+  company: string | null,
+  run: (lease: string) => Promise<{ status: number; body: unknown }>,
+): Promise<{ status: number; body: unknown } | { problem: string; status: number }> {
+  const docNo = soDocOf(path);
+  if (!docNo) return { problem: "That change cannot be done through the AI.", status: 400 };
+  const order = await deps.read(`/api/scm/mfg-sales-orders/${encodeURIComponent(docNo)}`, company);
+  if (!order.ok) return { problem: "Not done: the order could not be read as you any more.", status: order.status };
+  const version = Number((order.value as { version?: unknown } | null)?.version ?? 0);
+  if (!Number.isInteger(version) || version < 1) return { problem: "Not done: the order did not say which version it is on.", status: 409 };
+  return await withSoLineLease(deps, { rowId, docNo, company, version }, run);
 }

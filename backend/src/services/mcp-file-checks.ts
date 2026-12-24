@@ -4,6 +4,8 @@ import { DOC_FILE_MIMES } from "../scm/lib/doc-files";
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 /** The only file types the AI may attach: the ERP's own document-file types (one home, scm/lib/doc-files.ts). */
 export const ATTACHMENT_MIME: ReadonlySet<string> = DOC_FILE_MIMES;
+/** Those of them that are pictures, for a place that takes a photo and nothing else. Derived, so the list of image types has no second home. */
+export const ATTACHMENT_IMAGE_MIME: readonly string[] = [...ATTACHMENT_MIME].filter((m) => m.startsWith("image/"));
 const EXT: Record<string, string[]> = { "image/jpeg": ["jpg", "jpeg"], "image/png": ["png"], "image/webp": ["webp"], "application/pdf": ["pdf"] };
 const EXECUTABLE_EXT = /\.(exe|dll|bat|cmd|com|scr|msi|ps1|sh|js|mjs|vbs|jar|apk|app|html?|svg|php|py|rb|pl|zip|7z|rar|docm|xlsm)$/i;
 
