@@ -99,7 +99,7 @@ async function readinessRefusal(deps: PostageDraftDeps, goods: readonly Goods[],
   const nonSelling = await loadNonSellingWarehouses(deps.sb);
   for (const g of goods) {
     const row = soLines.get(g.line.soItemId)!;
-    const [waiting] = notReadyLines([{ ...row, warehouse_id: g.warehouseId }], new Set([row.doc_no]), nonSelling);
+    const waiting = notReadyLines([{ ...row, warehouse_id: g.warehouseId }], new Set([row.doc_no]), nonSelling).at(0);
     if (waiting) return refuse(409, 'not_ready', `${waiting.itemCode} on ${waiting.docNo} is not ready. ${waiting.reason}`, at(g));
   }
   return null;

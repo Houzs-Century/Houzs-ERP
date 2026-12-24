@@ -7,7 +7,7 @@ import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { clearIdempotencyNoWrite, idempotency, markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { stockTxOver } from '../lib/stock-post-tx';
 import { createPostageDrafts, type PostageDraftDeps, type PostageDraftRules } from '../lib/tms-postage-drafts';
-import { isUuid, parsePostageDrafts } from '../lib/tms-postage-drafts-parse';
+import { isUuid, parsePostageDrafts, type PostageParcel } from '../lib/tms-postage-drafts-parse';
 import { repeatedPostageDrafts } from '../lib/tms-postage-repeat';
 import { checkDoStockAvailability, loadSoHeaderForConversion, resolveShipCommitments } from './delivery-orders-mfg';
 import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
@@ -97,35 +97,40 @@ const lorryRules: PostageDraftRules = {
   loadSoHeader: loadSoHeaderForConversion,
 };
 
-const draftDeps = (c: Context<TmsInternalEnv>): PostageDraftDeps | null => {
+type DraftsEnv = { Bindings: Env; Variables: TmsInternalVars & { parcels: PostageParcel[]; draftDeps: PostageDraftDeps } };
+
+const jsonOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+const alreadyMade: MiddlewareHandler<DraftsEnv> = async (c, next) => {
+  const parsed = parsePostageDrafts(jsonOf(await c.req.raw.clone().text()));
+  if (!parsed.ok) return c.json({ error: 'invalid_body', message: parsed.message }, 400);
   const url = resolveDatabaseUrl(c.env);
-  return url ? {
+  if (!url) return c.json({ error: 'database_unavailable', message: 'The database is not available. Nothing was created' }, 503);
+  const deps: PostageDraftDeps = {
     sb: getSupabaseService(c.env),
     runTx: stockTxOver(getSql(url)),
     companyId: c.get('companyId'),
     actor: c.get('actor'),
     idempotencyKey: c.req.header('idempotency-key')!,
     rules: lorryRules,
-  } : null;
+  };
+  const made = await repeatedPostageDrafts(deps, parsed.parcels);
+  if (made && !made.ok) return c.json(made.body, made.status);
+  if (made) return c.json({ parcels: made.parcels }, 201, { 'Idempotent-Replay': 'true' });
+  c.set('parcels', parsed.parcels);
+  c.set('draftDeps', deps);
+  return next();
 };
 
-const alreadyMade: MiddlewareHandler<TmsInternalEnv> = async (c, next) => {
-  const parsed = parsePostageDrafts(await c.req.raw.clone().json().catch(() => null));
-  const deps = draftDeps(c);
-  const made = parsed.ok && deps ? await repeatedPostageDrafts(deps, parsed.parcels) : null;
-  if (!made) return next();
-  if (!made.ok) return c.json(made.body, made.status);
-  c.header('Idempotent-Replay', 'true');
-  return c.json({ parcels: made.parcels }, 201);
-};
-
-tmsInternal.post('/delivery-orders/postage-drafts', createKey, alreadyMade, idempotency as unknown as MiddlewareHandler<TmsInternalEnv>, async (c) => {
+tmsInternal.post('/delivery-orders/postage-drafts', createKey, alreadyMade, idempotency as unknown as MiddlewareHandler<DraftsEnv>, async (c) => {
   markIdempotencyNoWrite(c);
-  const parsed = parsePostageDrafts(await c.req.json().catch(() => null));
-  if (!parsed.ok) return tmsError(c, 400, 'invalid_body', parsed.message);
-  const deps = draftDeps(c);
-  if (!deps) return tmsError(c, 503, 'database_unavailable', 'The database is not available. Nothing was created');
-  const result = await createPostageDrafts(deps, parsed.parcels);
+  const result = await createPostageDrafts(c.get('draftDeps'), c.get('parcels'));
   if (!result.ok) return c.json(result.body, result.status);
   clearIdempotencyNoWrite(c);
   return c.json({ parcels: result.parcels }, 201);
