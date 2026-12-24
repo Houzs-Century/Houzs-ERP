@@ -51,6 +51,8 @@ const columnExpr = (value: string): string => {
   return ident(value);
 };
 
+const JSON_MEMBER = /^([A-Za-z_]\w*):([A-Za-z_]\w*)(->>?)([A-Za-z_]\w*)$/;
+
 const splitTopLevel = (value: string): string[] => {
   const out: string[] = [];
   let depth = 0;
@@ -71,8 +73,11 @@ const selectList = (raw = '*'): string => {
   if (raw.trim() === '*') return '*';
   if (raw.trim() === 'count(*)::bigint AS count') return raw.trim();
   const columns = splitTopLevel(raw)
-    .filter((part) => !part.includes('(') && !part.includes(':'))
-    .map((part) => columnExpr(part));
+    .filter((part) => !part.includes('(') && (!part.includes(':') || JSON_MEMBER.test(part)))
+    .map((part) => {
+      const member = part.match(JSON_MEMBER);
+      return member ? `${ident(member[2]!)}${member[3]}'${member[4]}' AS ${ident(member[1]!)}` : columnExpr(part);
+    });
   return columns.length > 0 ? columns.join(', ') : '*';
 };
 
