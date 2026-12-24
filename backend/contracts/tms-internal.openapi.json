@@ -695,7 +695,7 @@
       "post": {
         "operationId": "confirmPostageDos",
         "summary": "9. Postage DOs confirmed",
-        "description": "The courier order exists, and courier_tracking_no is set. DRAFT to LOADED (Confirmed), stock deducted from the DO's warehouse, as for a lorry DO. No customer email: that goes out at endpoint 5. Each DO is its own transaction and gets its own answer, in any order. A DO that is already Confirmed or further is confirmed true and changes nothing. A DO is refused when its goods are no longer there or used by another DO, or when it is CANCELLED, has no courier tracking number, is not postage or is not in this company; the TMS then cancels the courier order. When the ERP does not know the outcome of a DO (a fault, not a reason), the DO is left out of the answer and the TMS asks again; when that is every DO, 503 not_confirmed.",
+        "description": "The courier order exists, and courier_tracking_no is set. DRAFT to LOADED (Confirmed), stock deducted, as for a lorry DO. No customer email: that goes out at endpoint 5. Each DO is its own transaction and gets its own answer, in any order. A DO that is already Confirmed or further is confirmed true and changes nothing. A DO is refused when its goods are no longer there or used by another DO, one of its SOs is cancelled, or when it is CANCELLED, has no courier tracking number, is not postage or is not in this company; the TMS then cancels the courier order. When the ERP does not know the outcome of a DO (a fault, not a reason), the DO is left out of the answer and the TMS asks again; when that is every DO, 503 not_confirmed.",
         "tags": [
           "Delivery orders"
         ],

@@ -1,11 +1,12 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { isServiceLine } from '../shared';
-import { doCountsAsDelivered } from '../shared/do-shipped-states';
+import { DO_SHIPPED_STATES, doCountsAsDelivered } from '../shared/do-shipped-states';
 import { scopeToCompanyId } from './companyScope';
 import { findOverDeliveredUnlinkedItems } from './do-over-delivery';
 import { attributeUnlinkedDoLines, type UnlinkedDoLine } from './do-unlinked-coverage';
 import { itemCodeKey } from './do-unlinked-so-lines';
 import { ReadFailedError } from './failed-read-refusal';
+import { loadLoanExits, loadLoanTakenByOtherDos, splitDoLineLegs, type DoLineLeg } from './loan-warehouse';
 import { chunkIn } from './paginate-all';
 
 type Sb = ReturnType<typeof getSupabaseService>;
@@ -18,6 +19,7 @@ export type CheckedDo = { id: string; do_number: string; warehouse_id: string | 
 
 /** One line of a checked DO. */
 export type CheckedLine = {
+  id: string;
   delivery_order_id: string;
   so_item_id: string | null;
   item_code: string;
@@ -26,7 +28,7 @@ export type CheckedLine = {
   qty: number;
 };
 
-type SoLine = { id: string; doc_no: string; item_code: string; qty: number; left: number };
+type SoLine = { id: string; doc_no: string; item_code: string; qty: number; warehouse_id: string | null; left: number };
 type DoStatus = { id: string; status: string | null };
 
 /** Why a cancelled DO may not go to a courier. */
@@ -80,7 +82,7 @@ async function deliveredElsewhere(sb: Sb, soLines: readonly Omit<SoLine, 'left'>
 
 async function leftOnSos(sb: Sb, companyId: number, soNumbers: readonly string[]): Promise<Map<string, SoLine>> {
   const soLines = await rows<Omit<SoLine, 'left'>>('the SO lines', chunkIn([...new Set(soNumbers)], (batch, from, to) =>
-    scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code, qty'), companyId).in('doc_no', batch).eq('cancelled', false).order('id').range(from, to)));
+    scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code, qty, warehouse_id'), companyId).in('doc_no', batch).eq('cancelled', false).order('id').range(from, to)));
   const { bySoItem, soItemOf } = await deliveredElsewhere(sb, soLines);
   type Returned = { id: string; do_item_id: string; delivery_return_id: string; qty_returned: number };
   const returned = await rows<Returned>('the returns', chunkIn([...soItemOf.keys()], (batch, from, to) =>
@@ -90,6 +92,27 @@ async function leftOnSos(sb: Sb, companyId: number, soNumbers: readonly string[]
     if ((returns.get(r.delivery_return_id) ?? '').toUpperCase() !== 'CANCELLED') add(bySoItem, soItemOf.get(r.do_item_id)!, -Number(r.qty_returned));
   }
   return new Map(soLines.map((l) => [l.id, { ...l, left: Number(l.qty) - (bySoItem.get(l.id) ?? 0) }]));
+}
+
+async function cancelledSos(sb: Sb, companyId: number, soNumbers: readonly string[]): Promise<Set<string>> {
+  const sos = await rows<{ doc_no: string; status: string | null }>('the SOs', chunkIn([...new Set(soNumbers)], (batch, from, to) =>
+    scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, status'), companyId).in('doc_no', batch).order('doc_no').range(from, to)));
+  return new Set(sos.filter((s) => (s.status ?? '').toUpperCase() === 'CANCELLED').map((s) => s.doc_no));
+}
+
+type LegsOf = (d: CheckedDo, goods: readonly CheckedLine[], soLines: ReadonlyMap<string, SoLine>) => Map<string, DoLineLeg[]>;
+
+/** Where each line's units leave from, by the ship's own rule (`resolveDoLineStock`): lent units from ON LOAN, the rest from the SO line's warehouse, else the DO's. */
+async function shipLegs(sb: Sb, goods: readonly CheckedLine[]): Promise<{ legsOf: LegsOf; loanWarehouses: string[] }> {
+  const loan = await loadLoanExits(sb, goods.flatMap((l) => l.so_item_id ?? []), DO_SHIPPED_STATES);
+  if (!loan.ok) throw new Error(loan.reason);
+  const loanWarehouses = [...new Set([...loan.exits.values()].map((e) => e.warehouseId))];
+  const taken = await loadLoanTakenByOtherDos(sb, [...loan.exits.keys()], loanWarehouses, null);
+  if (!taken.ok) throw new Error(taken.reason);
+  const legsOf: LegsOf = (d, own, soLines) => splitDoLineLegs(own.map((l) => ({
+    id: l.id, soItemId: l.so_item_id, qty: l.qty, ownWarehouseId: (l.so_item_id && soLines.get(l.so_item_id)?.warehouse_id) || d.warehouse_id,
+  })), loan.exits, taken.taken);
+  return { legsOf, loanWarehouses };
 }
 
 const stockKey = (warehouseId: string, itemCode: string): string => `${warehouseId}|${itemCode}`;
@@ -134,29 +157,36 @@ function goodsRefusal(own: readonly CheckedLine[], d: CheckedDo, soLines: Readon
  * Why each of these DRAFT postage DOs may not go to a courier now, by DO id; a DO
  * that may go is not in the answer. Contract endpoints 1 (`cannotShip`) and 9 both
  * ask this. Each DO is judged on its own: what other DOs already took from the SO
- * (drafts take nothing) and what the DO's warehouse holds. The TMS cancels the
- * courier order on a refusal, so a failed read throws and is never a refusal.
+ * (drafts take nothing) and what the warehouses its goods leave from hold. The
+ * TMS cancels the courier order on a refusal, so a failed read throws and is never a refusal.
  */
 export async function postageRefusals(sb: Sb, companyId: number, dos: readonly CheckedDo[], lines: readonly CheckedLine[]): Promise<Map<string, PostageRefusal>> {
   const refusals = new Map<string, PostageRefusal>();
   if (dos.length === 0) return refusals;
   const ownOf = new Map(dos.map((d) => [d.id, lines.filter((l) => l.delivery_order_id === d.id && l.qty > 0)]));
   const goods = [...ownOf.values()].flat().filter((l) => !isServiceLine({ itemGroup: l.item_group, itemCode: l.item_code }));
-  const [soLines, inStock] = await Promise.all([
-    leftOnSos(sb, companyId, dos.flatMap((d) => d.soNumbers)),
-    unitsInStock(sb, companyId, dos.flatMap((d) => d.warehouse_id ?? []), goods.map((l) => l.item_code)),
-  ]);
+  const soNumbers = dos.flatMap((d) => d.soNumbers);
+  const [soLines, cancelled, { legsOf, loanWarehouses }] = await Promise.all([leftOnSos(sb, companyId, soNumbers), cancelledSos(sb, companyId, soNumbers), shipLegs(sb, goods)]);
+  const warehouses = [...dos, ...soLines.values()].flatMap((r) => r.warehouse_id ?? []);
+  const inStock = await unitsInStock(sb, companyId, [...warehouses, ...loanWarehouses], goods.map((l) => l.item_code));
   const judge = (d: CheckedDo): PostageRefusal | null => {
     const own = ownOf.get(d.id)!;
     if (own.length === 0) return { error: 'no_goods', message: `${d.do_number} has no goods on it.` };
     if (!d.warehouse_id) return { error: 'no_warehouse', message: `${d.do_number} has no sending warehouse.` };
+    const dead = d.soNumbers.find((n) => cancelled.has(n));
+    if (dead) return { error: 'so_cancelled', message: `${dead} is cancelled, and ${d.do_number} has goods of it.` };
     const taken = goodsRefusal(own, d, soLines);
     if (taken) return taken;
+    const ownGoods = goods.filter((l) => l.delivery_order_id === d.id);
+    const legs = legsOf(d, ownGoods, soLines);
     const needed = new Map<string, number>();
-    for (const l of goods) if (l.delivery_order_id === d.id) add(needed, l.item_code, l.qty);
-    for (const [itemCode, qty] of needed) {
-      const units = Math.max(0, inStock(d.warehouse_id, itemCode));
-      if (units < qty) return { error: 'short_stock', message: `${d.do_number} needs ${qty} ${nameOf(own.find((l) => l.item_code === itemCode)!)}, and its warehouse has ${units}.` };
+    for (const l of ownGoods) {
+      for (const leg of legs.get(l.id) ?? []) {
+        const key = stockKey(leg.warehouseId, l.item_code);
+        add(needed, key, leg.qty);
+        const units = Math.max(0, inStock(leg.warehouseId, l.item_code));
+        if (units < needed.get(key)!) return { error: 'short_stock', message: `${d.do_number} needs ${needed.get(key)} ${nameOf(l)}, and its warehouse has ${units}.` };
+      }
     }
     return null;
   };

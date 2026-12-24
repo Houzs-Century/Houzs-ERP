@@ -3,17 +3,19 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Env } from '../src/types';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 
-const tables: Record<string, Row[]> = {};
-const failReads = new Set<string>();
-const state = { stock: {} as Record<string, number>, inTx: null as (() => void) | null, failCommit: false, afterShip: null as (() => void) | null, transactions: 0 };
-
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const WH = id(901);
+const WH2 = id(902);
+const LOAN = id(903);
+
+const tables: Record<string, Row[]> = {};
+const failReads = new Set<string>();
+const state = { stock: {} as Record<string, number>, stockAt: WH, inTx: null as (() => void) | null, failCommit: false, afterShip: null as (() => void) | null, transactions: 0 };
 
 function balances(): Row[] {
   return Object.entries(state.stock).map(([itemCode, units]) => {
     const out = (tables.inventory_movements ?? []).filter((m) => m.item_code === itemCode && m.movement_type === 'OUT').reduce((sum, m) => sum + Number(m.qty), 0);
-    return { company_id: 1, warehouse_id: WH, item_code: itemCode, variant_key: '', qty: units - out };
+    return { company_id: 1, warehouse_id: state.stockAt, item_code: itemCode, variant_key: '', qty: units - out };
   });
 }
 function client() {
@@ -50,6 +52,8 @@ vi.mock('../src/scm/lib/stock-post-tx', async (orig) => ({
 }));
 
 const { tmsInternalApp } = await import('../src/scm/routes/tms-internal-app');
+const { confirmPostageDos } = await import('../src/scm/lib/tms-postage-confirm');
+const { sosWithPostageOnTheWay } = await import('../src/scm/lib/so-postage-on-the-way');
 const { syncSoDeliveredFromDo } = await import('../src/scm/lib/so-delivery-sync');
 const env = { TMS_SERVICE_TOKEN: 't', DATABASE_URL: 'pg' } as unknown as Env;
 const headers = { authorization: 'Bearer t', 'x-company-id': '1', 'x-acting-user': 'user-7', 'content-type': 'application/json' };
@@ -86,7 +90,7 @@ beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
   failReads.clear();
   email.mockClear();
-  Object.assign(state, { stock: { PILLOW: 10 }, inTx: null, failCommit: false, afterShip: null, transactions: 0 });
+  Object.assign(state, { stock: { PILLOW: 10 }, stockAt: WH, inTx: null, failCommit: false, afterShip: null, transactions: 0 });
   Object.assign(tables, {
     companies: [{ id: 1, code: 'HOUZS' }], warehouses: [{ id: WH, code: 'KL', company_id: 1, is_default: true }],
     mfg_sales_orders: [so('SO-1'), so('SO-2')],
@@ -181,6 +185,45 @@ describe('POST /internal/tms/delivery-orders/postage-confirmed', () => {
     expect(statusOf(10)).toBe('DRAFT');
   });
 
+  test('stock is looked for where the goods leave from: the warehouse of the SO line, not of the DO', async () => {
+    tables.mfg_sales_order_items![0]!.warehouse_id = WH2;
+    expect((await confirm([id(10)])).answers[0]!.refusal).toEqual({ error: 'short_stock', message: 'DO-10 needs 2 Pillow, and its warehouse has 0.' });
+    state.stockAt = WH2;
+    expect((await confirm([id(10)])).answers[0]!.confirmed).toBe(true);
+    expect(outs()).toMatchObject([{ warehouse_id: WH2, qty: 2 }]);
+  });
+
+  test('units lent to the customer leave from ON LOAN', async () => {
+    tables.warehouses!.push({ id: LOAN, code: 'ON LOAN', company_id: 1, type: 'loan' });
+    tables.consignment_delivery_orders = [{ id: 'cn-1', status: 'LOADED', company_id: 1 }];
+    tables.consignment_delivery_order_items = [{ id: 'cnl-1', so_item_id: id(1), item_code: 'PILLOW', qty: 2, consignment_delivery_order_id: 'cn-1' }];
+    tables.inventory_movements = [{ id: 'm-1', company_id: 1, source_doc_type: 'CONSIGNMENT', source_doc_id: 'cn-1', warehouse_id: LOAN, item_code: 'PILLOW', movement_type: 'IN', qty: 2 }];
+    expect((await cannotShip(id(10))).refusals).toMatchObject([{ error: 'short_stock' }]);
+    state.stockAt = LOAN;
+    expect((await cannotShip(id(10))).refusals).toEqual([null]);
+  });
+
+  test('one SO of a merged parcel is cancelled after the draft was made: refused by its number', async () => {
+    tables.delivery_order_items!.push(line(2, 10, 2, 1));
+    tables.mfg_sales_orders![1]!.status = 'CANCELLED';
+    expect((await confirm([id(10)])).answers[0]!.refusal).toEqual({ error: 'so_cancelled', message: 'SO-2 is cancelled, and DO-10 has goods of it.' });
+    expect(statusOf(10)).toBe('DRAFT');
+  });
+
+  test.each<[string, string[]]>([['LOADED', [id(10)]], ['DELIVERED', []]])('a call cut off after the ship: asked again, a %s DO gets its after-ship work', async (status, finished) => {
+    tables.delivery_orders![0]!.status = status;
+    const finishShips = vi.fn(async () => {});
+    const deps = { sb: client(), runTx: null, companyId: 1, actor: 'TMS', rules: { shipInTx: null, finishShips } } as unknown as Parameters<typeof confirmPostageDos>[0];
+    await confirmPostageDos(deps, [id(10)]);
+    expect(finishShips).toHaveBeenCalledExactlyOnceWith(expect.anything(), finished.map((deliveryOrderId) => ({ deliveryOrderId, companyId: 1, wroteOut: true })));
+  });
+
+  test('years of parcels that arrived do not hide the one still on its way', async () => {
+    const arrived = Array.from({ length: 50_001 }, (_, i) => ({ id: `old-${i}`, company_id: 1, so_doc_no: 'SO-9', status: 'DELIVERED', delivery_type: 'POSTAGE' }));
+    tables.delivery_orders = [...arrived, deliveryOrder(10, { status: 'IN_TRANSIT' })];
+    expect(await sosWithPostageOnTheWay(client() as unknown as Parameters<typeof sosWithPostageOnTheWay>[0], 1)).toEqual(new Set(['SO-1']));
+  });
+
   test('the last unit goes between the check and the stock movement: rolled back and refused, never below zero', async () => {
     state.stock = { PILLOW: 2 };
     state.inTx = () => { state.stock = { PILLOW: 1 }; };
@@ -214,7 +257,7 @@ describe('POST /internal/tms/delivery-orders/postage-confirmed', () => {
 });
 
 describe('a system fault is never a refusal: the TMS would cancel the courier order', () => {
-  test.each(['delivery_orders', 'delivery_order_items', 'mfg_sales_order_items', 'inventory_balances'])('%s cannot be read: 5xx, the DO stays a draft', async (table) => {
+  test.each(['delivery_orders', 'delivery_order_items', 'mfg_sales_order_items', 'mfg_sales_orders', 'consignment_delivery_order_items', 'inventory_balances'])('%s cannot be read: 5xx, the DO stays a draft', async (table) => {
     failReads.add(table);
     const r = await confirm([id(10)]);
     expect(r.status).toBe(500);

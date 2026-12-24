@@ -28,7 +28,8 @@ export type ConfirmPostageDeps = { sb: Sb; runTx: StockTx; companyId: number; ac
 export type ConfirmedDo = { doId: string; confirmed: boolean; refusal: PostageRefusal | null };
 
 type DoRow = { id: string; do_number: string; so_doc_no: string | null; status: string; delivery_type: string; warehouse_id: string | null; courier_tracking_no: string | null };
-type Verdict = { doId: string; doNumber: string; soNumbers: readonly string[]; outcome: 'confirmed' | 'ship' | PostageRefusal };
+/** `loaded`: Confirmed and no further, so the after-ship work is (still) due; doing it again changes nothing. */
+type Verdict = { doId: string; doNumber: string; soNumbers: readonly string[]; loaded: boolean; outcome: 'confirmed' | 'ship' | PostageRefusal };
 
 /** The body of contract endpoint 9: 1 to 100 distinct DO ids, or the reason it is refused. */
 export function parseConfirmPostage(body: unknown): { ok: true; ids: string[] } | { ok: false; message: string } {
@@ -71,8 +72,8 @@ async function judge(deps: ConfirmPostageDeps, ids: readonly string[]): Promise<
 
   return ids.map((doId): Verdict => {
     const d = byId.get(doId);
-    if (!d) return { doId, doNumber: '', soNumbers: [], outcome: { error: 'not_found_in_company', message: 'This company has no such delivery order.' } };
-    return { doId, doNumber: d.do_number, soNumbers: soNumbers(doId), outcome: refusals.get(doId) ?? outcomes.get(doId)! };
+    if (!d) return { doId, doNumber: '', soNumbers: [], loaded: false, outcome: { error: 'not_found_in_company', message: 'This company has no such delivery order.' } };
+    return { doId, doNumber: d.do_number, soNumbers: soNumbers(doId), loaded: d.status === 'LOADED', outcome: refusals.get(doId) ?? outcomes.get(doId)! };
   });
 }
 
@@ -111,17 +112,15 @@ const neverBelowZero = (deps: ConfirmPostageDeps, doId: string): StockTx => <R e
     return out.ok && await tookMoreThanStock(tx, deps.companyId, doId) ? { ok: false, reason: 'short_stock' } : out;
   }) as Promise<R | StockTxFailure>;
 
-type Shipped = { verdict: Verdict; tail: DoShipTail };
-
-async function shipOne(deps: ConfirmPostageDeps, verdict: Verdict): Promise<Shipped | null> {
+async function shipOne(deps: ConfirmPostageDeps, verdict: Verdict): Promise<Verdict | null> {
   const { doId } = verdict;
   let why: string;
   try {
     const out = await deps.rules.shipInTx(neverBelowZero(deps, doId), doId, SCM_SYSTEM_STAFF_ID, flipTo(deps, verdict));
-    if (out.ok) return { verdict: { ...verdict, outcome: 'confirmed' }, tail: out.tail };
+    if (out.ok) return { ...verdict, loaded: true, outcome: 'confirmed' };
     why = `${out.reason} ${out.detail ?? ''}`;
     const [now] = await judge(deps, [doId]);
-    if (now.outcome !== 'ship') return { verdict: now, tail: now.outcome === 'confirmed' ? { deliveryOrderId: doId, companyId: deps.companyId, wroteOut: true } : null };
+    if (now.outcome !== 'ship') return now;
   } catch (e) {
     why = e instanceof Error ? e.message : String(e);
   }
@@ -138,26 +137,21 @@ async function shipOne(deps: ConfirmPostageDeps, verdict: Verdict): Promise<Ship
  * The TMS cancels the courier order of a refused DO, so a refusal is given only
  * for a reason that was read. After a ship that failed, the DO is judged again;
  * when that finds no reason, the DO is left out of the answer and the TMS asks
- * again. Null when no DO could be answered.
+ * again. Null when no DO could be answered. The after-ship work is done for every
+ * DO of the call that is Confirmed: a call cut off half-way did not do it, and
+ * the TMS asks again.
  */
 export async function confirmPostageDos(deps: ConfirmPostageDeps, ids: readonly string[]): Promise<ConfirmedDo[] | null> {
   const answered: Verdict[] = [];
-  const tails: DoShipTail[] = [];
   for (const verdict of await judge(deps, ids)) {
-    if (verdict.outcome !== 'ship') {
-      answered.push(verdict);
-      continue;
-    }
-    const shipped = await shipOne(deps, verdict);
-    if (!shipped) continue;
-    answered.push(shipped.verdict);
-    tails.push(shipped.tail);
+    const known = verdict.outcome === 'ship' ? await shipOne(deps, verdict) : verdict;
+    if (known) answered.push(known);
   }
   const confirmed = answered.filter((v) => v.outcome === 'confirmed');
   if (confirmed.length > 0) {
     await afterResponse('tms postage confirm', async () => {
       await syncSoDeliveredFromDo(deps.sb as unknown as Parameters<typeof syncSoDeliveredFromDo>[0], confirmed.flatMap((v) => v.soNumbers), SCM_SYSTEM_STAFF_ID);
-      await deps.rules.finishShips(deps.sb, tails);
+      await deps.rules.finishShips(deps.sb, confirmed.filter((v) => v.loaded).map((v) => ({ deliveryOrderId: v.doId, companyId: deps.companyId, wroteOut: true })));
     });
   }
   if (answered.length === 0) return null;

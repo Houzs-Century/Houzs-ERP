@@ -3563,6 +3563,10 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
     }
   }
 
+  if ((cur as { delivery_type?: string | null }).delivery_type === 'POSTAGE' && DO_PRESHIP_STATUSES.has(prevUp) && SHIPPED_STATES.includes(toStatus)) {
+    return c.json({ error: 'postage_waits_for_courier', reason: 'This is a postage Delivery Order. It is confirmed by itself once the courier has the order and gives a tracking number.' }, 409);
+  }
+
   if (toStatus === 'CANCELLED') {
     const childLock = await doHasDownstream(sb, id);
     if (childLock) return c.json(childLock, 409);
