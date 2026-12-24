@@ -1,5 +1,5 @@
 import { otherPostcodes, repeatsTown } from '../shared/address-two-lines';
-import { SO_ADDRESS_COLS, soDoAddress2 } from '../shared/so-after-do-edit';
+import { soDoAddress2 } from '../shared/so-after-do-edit';
 
 type Row = Record<string, unknown>;
 
@@ -53,7 +53,3 @@ export function addressCheck(so: Row, before: Row | null, docNo: string | null):
     oldCity,
   };
 }
-
-/** Whether an edit touched anything `addressCheck` reads. */
-export const addressTouched = (changedCols: ReadonlyArray<string>): boolean =>
-  changedCols.some((col) => SO_ADDRESS_COLS.includes(col));

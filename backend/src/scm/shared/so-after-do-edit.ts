@@ -172,8 +172,8 @@ export function soDoAddress2Unasked(so: Record<string, unknown>): string | null 
   return soDoAddress2(townLinesStale(lines, so.postcode as string | null | undefined) ? { ...so, address3: null, address4: null } : so);
 }
 
-/** The SO columns that decide the DO's address. */
-export const SO_ADDRESS_COLS: ReadonlyArray<string> = ['address1', 'address2', 'address3', 'address4', 'postcode', 'city'];
+/** Whether an SO column decides the DO's address. */
+export const isSoAddressCol = (col: string): boolean => /^(address[1-4]|postcode|city)$/.test(col);
 
 /** The DO header columns (DB names) carrying the SAVED order's customer details,
  *  for the SO columns this change touched, and address2 only when `soDoAddress2`
@@ -187,7 +187,7 @@ export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: Re
     out[target] = so[col] ?? null;
   }
   const next = soDoAddress2(so);
-  if (changedCols.some((col) => SO_ADDRESS_COLS.includes(col)) && next !== soDoAddress2(before)) out.address2 = next;
+  if (changedCols.some(isSoAddressCol) && next !== soDoAddress2(before)) out.address2 = next;
   return out;
 }
 
@@ -199,7 +199,7 @@ const oldDoAddress2 = (so: Record<string, unknown>): string =>
  *  DO differs from that copy and stays (PR 6796). */
 export function doKeepsOldAddress2(doAddress2: unknown, so: Record<string, unknown>, changedCols: ReadonlyArray<string>, before: Record<string, unknown>): boolean {
   const held = String(doAddress2 ?? '').trim();
-  return changedCols.some((col) => SO_ADDRESS_COLS.includes(col))
+  return changedCols.some(isSoAddressCol)
     && held === oldDoAddress2(before)
     && held !== (soDoAddress2(so) ?? '');
 }

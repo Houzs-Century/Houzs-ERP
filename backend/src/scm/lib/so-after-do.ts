@@ -11,7 +11,7 @@ import { resyncSiRevenue } from './post-si-revenue';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
-import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, doHeaderPatchFromSo, doKeepsOldAddress2, doLineDiscountShares, soDoAddress2, SO_ADDRESS_COLS, type AfterDoTarget } from '../shared/so-after-do-edit';
+import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, doHeaderPatchFromSo, doKeepsOldAddress2, doLineDiscountShares, soDoAddress2, isSoAddressCol, type AfterDoTarget } from '../shared/so-after-do-edit';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
@@ -116,7 +116,7 @@ export async function copyCustomerDetailsToDos(
     if (typeof patch[col] === 'string') patch[col] = normalizePhone(patch[col] as string) ?? patch[col];
   }
   coerceEmptyDates(patch);
-  const addressEdited = changedCols.some((col) => SO_ADDRESS_COLS.includes(col));
+  const addressEdited = changedCols.some(isSoAddressCol);
   if (Object.keys(patch).length === 0 && !addressEdited) return [];
   const readCols = [...new Set([...Object.keys(patch), 'address2'])];
   const failed: string[] = [];
