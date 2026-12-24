@@ -43,6 +43,8 @@
 import './lib/public-log-guard.mjs';
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
+import { doOutReturnedSql } from './lib/do-out-returned-sql.mjs';
+import { pgSslMode } from './lib/pg-ssl-mode.mjs';
 
 import { isHardBoundLine } from '../src/scm/lib/so-stock-allocation.ts';
 import { DEFAULT_REF_PREFIX, VERDICTS, tally, parseDocNos } from './lib/hard-bound-cost-check.mjs';
@@ -92,7 +94,7 @@ function summary(label, rows) {
   }
 }
 
-const pg = postgres(url, { ssl: 'require', prepare: false, max: 1 });
+const pg = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
 let failed = false;
 try {
   await pg.begin('read only', async (sql) => {
@@ -154,8 +156,10 @@ try {
        WHERE d.company_id = ${CO} AND i.item_code = ANY(${codes}) GROUP BY 1`).map((r) => [r.itemCode, r.itemGroup]));
     const unc = codes.length === 0 ? [] : await sql`
       SELECT m.item_code AS "itemCode", m.warehouse_id::text AS "warehouseId", COALESCE(m.variant_key, '') AS vk,
-             SUM(ABS(m.qty) - COALESCE((SELECT SUM(c.qty_consumed) FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id), 0))::int AS short
+             SUM(ABS(m.qty) - COALESCE((SELECT SUM(c.qty_consumed) FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id), 0)
+                 - COALESCE(r.returned_qty, 0))::int AS short
         FROM scm.inventory_movements m
+        LEFT JOIN (${sql.unsafe(doOutReturnedSql())}) r ON r.movement_id = m.id
        WHERE m.company_id = ${CO} AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO' AND m.item_code = ANY(${codes})
        GROUP BY 1, 2, 3`;
     const shortOf = new Map(unc.map((u) => [`${u.itemCode}\u0001${u.warehouseId}\u0001${u.vk}`, Number(u.short)]));

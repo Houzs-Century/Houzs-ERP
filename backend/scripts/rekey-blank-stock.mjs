@@ -82,6 +82,8 @@
 // Reversal: post the opposite adjustment (IN blank / OUT full) per document.
 import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
 import { planRekeyAll } from "./lib/rekey-blank-stock-plan.mjs";
 
 const COMPANY = 1;
@@ -207,8 +209,9 @@ async function readBucket(tx, t, lock) {
   // The same OUT population fn_reconcile_uncosted_out walks (its guards copied).
   const [unc] = await tx`
     SELECT coalesce(sum(greatest(abs(m.qty) - coalesce((SELECT sum(c.qty_consumed) FROM scm.inventory_lot_consumptions c
-                                                          WHERE c.movement_id = m.id), 0), 0)), 0)::float8 AS q
+                                                          WHERE c.movement_id = m.id), 0) - coalesce(r.returned_qty, 0), 0)), 0)::float8 AS q
       FROM scm.inventory_movements m
+      LEFT JOIN (${tx.unsafe(doOutReturnedSql())}) r ON r.movement_id = m.id
      WHERE m.company_id = ${COMPANY} AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
        AND m.warehouse_id = ${whId} AND m.item_code = ${t.item} AND coalesce(m.variant_key, '') = ${t.vk}
        AND EXISTS (SELECT 1 FROM scm.delivery_orders d
@@ -253,7 +256,7 @@ async function readBucket(tx, t, lock) {
   // DO OUT units of this full bucket whose order line's own receipt is an
   // AutoCount mirror GRN: shipped from stock the blank bucket still counts.
   const mirror = await tx`
-    SELECT m.source_doc_no AS do_no, abs(m.qty)::int AS qty, coalesce(c.took, '-') AS took,
+    SELECT m.source_doc_no AS do_no, (abs(m.qty) - coalesce(r.returned_qty, 0))::int AS qty, coalesce(c.took, '-') AS took,
            (SELECT string_agg(DISTINCT s.doc_no || ' line ' || s.line_no || ' own ' || g.grn_number, '; ')
               FROM scm.delivery_order_items di
               JOIN scm.mfg_sales_order_items s ON s.id = di.so_item_id AND s.company_id = ${COMPANY}
@@ -266,6 +269,7 @@ async function readBucket(tx, t, lock) {
         SELECT string_agg(coalesce(l.source_doc_no, '-') || ' x' || c.qty_consumed::int, ', ' ORDER BY c.id) AS took
           FROM scm.inventory_lot_consumptions c JOIN scm.inventory_lots l ON l.id = c.lot_id
          WHERE c.movement_id = m.id) c ON true
+      LEFT JOIN (${tx.unsafe(doOutReturnedSql())}) r ON r.movement_id = m.id
      WHERE m.company_id = ${COMPANY} AND m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
        AND m.warehouse_id = ${whId} AND m.item_code = ${t.item} AND coalesce(m.variant_key, '') = ${t.vk}
        AND EXISTS (SELECT 1 FROM scm.delivery_orders d
@@ -276,9 +280,10 @@ async function readBucket(tx, t, lock) {
   // Blank-bucket outflows the lot ledger never took (explains blank ledger != blank lots).
   const [blankShort] = await tx`
     SELECT coalesce(sum(greatest(abs(m.qty) - coalesce((SELECT sum(c.qty_consumed) FROM scm.inventory_lot_consumptions c
-                                                          WHERE c.movement_id = m.id), 0), 0)), 0)::float8 AS q,
-           string_agg(DISTINCT m.source_doc_no, ' ') FILTER (WHERE abs(m.qty) > coalesce((SELECT sum(c.qty_consumed) FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id), 0)) AS docs
+                                                          WHERE c.movement_id = m.id), 0) - coalesce(r.returned_qty, 0), 0)), 0)::float8 AS q,
+           string_agg(DISTINCT m.source_doc_no, ' ') FILTER (WHERE abs(m.qty) > coalesce((SELECT sum(c.qty_consumed) FROM scm.inventory_lot_consumptions c WHERE c.movement_id = m.id), 0) + coalesce(r.returned_qty, 0)) AS docs
       FROM scm.inventory_movements m
+      LEFT JOIN (${tx.unsafe(doOutReturnedSql())}) r ON r.movement_id = m.id
      WHERE m.company_id = ${COMPANY} AND m.warehouse_id = ${whId} AND m.item_code = ${t.item}
        AND coalesce(m.variant_key, '') = '' AND (m.movement_type = 'OUT' OR m.qty < 0)`;
   return {
@@ -407,7 +412,7 @@ async function applyBucket(sql, planned) {
   });
 }
 
-const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
+const sql = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
 let failed = false;
 try {
   notice(`REKEY BLANK STOCK — company ${COMPANY} — scope ${SCOPE} — ${APPLY ? "APPLY (writes will be COMMITTED)" : "PLAN (nothing is written)"}`);
@@ -450,7 +455,7 @@ try {
     await sql.end();
 
     // ── Verify on a FRESH connection: the SHAPE of every applied bucket ──
-    const v = postgres(url, { ssl: "require", prepare: false, max: 1 });
+    const v = postgres(url, { ssl: pgSslMode(url), prepare: false, max: 1 });
     console.log("\nVERIFY (fresh connection)");
     // Buckets of one item and warehouse share one blank pool, applied in order: each read its
     // "before" after the earlier ones, so it expects its own move plus every later one in the pool.
