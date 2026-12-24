@@ -85,6 +85,7 @@ import { readSoLineFreeze, soLineWriteRefusal } from './downstream-lock';
 import { AmendmentChargeDoRefusal, placeAmendmentChargeLines, planAmendmentChargeAdds, type AmendmentChargePlan } from './so-amendment-charge-do';
 import { isPoLineOverReceived } from './qty-cap';
 import { SO_IDENTITY_LOCK_COLS } from '../shared/so-identity-lock';
+import { clearOldTownLines } from './so-address-on-save';
 
 function soAmendmentFieldKinds(
   lines: Array<{ change_type: string; new_item_code: string | null; new_variants: Record<string, unknown> | null; new_qty: number | null; new_unit_price_sen: number | null; old_snapshot: Record<string, unknown> | null }>,
@@ -290,7 +291,7 @@ export async function applySoAmendment(
   const nextRevision = await snapshotSo(sb, docNo, amendmentId, userId, c);
 
   const { data: soHdrCo, error: soHdrCoErr } = await sb.from('mfg_sales_orders')
-    .select('company_id, linked_ac_docno, so_date, created_at, status, processing_date, customer_delivery_date, sales_exemption_expiry').eq('doc_no', docNo).maybeSingle();
+    .select('company_id, linked_ac_docno, so_date, created_at, status, processing_date, customer_delivery_date, sales_exemption_expiry, address3, address4, postcode, city, customer_state').eq('doc_no', docNo).maybeSingle();
   if (soHdrCoErr) throw new Error(`applySoAmendment: SO company load failed: ${soHdrCoErr.message}`);
   const soCompanyId = (soHdrCo as { company_id?: number | null } | null)?.company_id ?? null;
   const soAsOf = (soHdrCo as { so_date?: string | null } | null)?.so_date ?? null;
@@ -790,6 +791,10 @@ export async function applySoAmendment(
       if (key === 'customerDeliveryDate') headerUpdates['amended_delivery_date'] = value === '' ? null : value;
       if (key === 'customerDeliveryDate' && dateOrNull(value)) headerUpdates['sales_exemption_expiry'] = dateOrNull(value);
       headerApplied.push(`${col}=${value ?? 'cleared'}`);
+    }
+
+    for (const col of await clearOldTownLines(sb, (soHdrCo ?? {}) as Record<string, unknown>, headerUpdates)) {
+      headerApplied.push(`${col}=cleared (old town)`);
     }
 
     if ('customerState' in headerChanges) {

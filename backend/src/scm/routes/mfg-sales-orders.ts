@@ -4383,7 +4383,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
       updates[to] = isDateColumn(to) ? dateOrNull(body[from]) : body[from];
     }
   }
-  await fitAddressIfTouched(sb, c, docNo, updates);
+  for (const col of await fitAddressIfTouched(sb, c, docNo, updates)) body[col] = updates[col];
   /* Mig 0175 (owner 2026-07-22) — canonicalize customer_state at write so a
      PATCH that sends 'PENANG' / 'Kl' / 'W.P. Kuala Lumpur' lands as the exact
      my_localities spelling. Foreign state names (China, SG) round-trip

@@ -882,3 +882,24 @@ describe('applySoAmendment — the cost Finance typed on a % line', () => {
     expect(lineOf(store)).toMatchObject({ line_cost_sen: 6600, cost_typed_sen: null });
   });
 });
+
+describe('applySoAmendment: a corrected postcode takes the old town out of lines 3 and 4 (PR 6796)', () => {
+  const amended = async (header: Row) => {
+    const store = baseStore();
+    Object.assign(store.so_amendments![0]!, { header_changes: { postcode: '77200', city: 'Bemban' } });
+    Object.assign(store.mfg_sales_orders![0]!, { address1: '1 Jalan A', address2: 'Taman B', postcode: '72200', city: 'Batu Kikir', customer_state: 'Negeri Sembilan', ...header });
+    await apply(store);
+    return store;
+  };
+
+  it('clears the old town and says so in the history', async () => {
+    const store = await amended({ address3: '72200 Batu Kikir', address4: 'Negeri Sembilan' });
+    expect(store.mfg_sales_orders![0]).toMatchObject({ postcode: '77200', city: 'Bemban', address1: '1 Jalan A', address2: 'Taman B', address3: null, address4: null });
+    expect(JSON.stringify(store.mfg_so_audit_log)).toContain('address3=cleared (old town)');
+  });
+
+  it('keeps street text', async () => {
+    const store = await amended({ address3: 'JLN 2/149', address4: 'Jalan Besar 72200 Batu Kikir' });
+    expect(store.mfg_sales_orders![0]).toMatchObject({ postcode: '77200', address3: 'JLN 2/149', address4: 'Jalan Besar 72200 Batu Kikir' });
+  });
+});
