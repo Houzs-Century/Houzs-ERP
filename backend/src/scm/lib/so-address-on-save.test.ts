@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clearOldTownLines } from './so-address-on-save';
+import { fitSoAddress, soInvoiceAddress } from '../../services/autocount-address-fit';
 
 const LOCALITIES: Record<string, Array<{ city: string; state: string }>> = {
   '72200': [{ city: 'Batu Kikir', state: 'Negeri Sembilan' }],
@@ -66,6 +67,38 @@ describe('a new postcode takes the old town out of SO lines 3 and 4', () => {
 
   it.each([[{ postcode: '72200' }], [{ postcode: '' }], [{ postcode: null }], [{ city: 'Bemban' }]])('does nothing without a new postcode: %j', async (updates) => {
     expect(await run(OLD, { ...updates })).toEqual(updates);
+  });
+
+  it.each([
+    ['51200 Kuala Lumpur', 'Wilayah Persekutuan', '51200', 'Kuala Lumpur', 'Kuala Lumpur'],
+    ['43500 Semenyih', 'Selangor Darul Ehsan', '43500', 'Semenyih', 'Selangor'],
+    ['43500 Semenyih', 'Selangor D.E.', '43500', 'Semenyih', 'Selangor'],
+    ['43500 Semenyih', 'Selangor, Malaysia', '43500', 'Semenyih', 'Selangor'],
+    ['10150 George Town', 'Penang, Malaysia', '10150', 'George Town', 'Pulau Pinang'],
+  ])('the account book does not show the old state again: %s / %s', async (address3, address4, postcode, city, state) => {
+    const stored = { address1: '1 Jalan A', address2: 'Taman B', address3, address4, postcode, city, customer_state: state };
+    const saved = { ...stored, ...await run(stored, { postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' }) };
+    expect(soInvoiceAddress(saved)).toEqual({ InvAddr1: '1 Jalan A', InvAddr2: 'Taman B', InvAddr3: '81200 Johor Bahru', InvAddr4: 'Johor' });
+  });
+
+  const SEMENYIH = { postcode: '43500', city: 'Semenyih', customer_state: 'Selangor' };
+
+  it('keeps a street name that the 40-character split moved to line 3', async () => {
+    const stored = { ...fitSoAddress(['No 12, Lorong Perindustrian 5/3 Blok C', 'Taman Perindustrian Seri Murni, Jalan Semenyih, 43500 Semenyih', null, null]), ...SEMENYIH };
+    expect(stored).toMatchObject({ address2: 'Taman Perindustrian Seri Murni, Jalan', address3: 'Semenyih, 43500 Semenyih' });
+    expect(await run(stored, { postcode: '43000' })).toEqual({ postcode: '43000' });
+  });
+
+  it('still clears a line 3 that starts with the old postcode after a full line 2', async () => {
+    const stored = { address2: 'Taman Perindustrian Seri Murni, Jalan 12', address3: '43500 Semenyih', address4: 'Selangor', ...SEMENYIH };
+    expect(await run(stored, { postcode: '43000' })).toEqual({ postcode: '43000', address3: null, address4: null });
+  });
+
+  it.each([
+    ['a landmark beside the town', '43500 Semenyih \u8fd1\u5927\u4f2f\u516c\u5e99', 'Selangor', {}],
+    ['a note on its own line', '43500 Semenyih', '\u5148\u6253\u7535\u8bdd', { address3: null }],
+  ])('keeps Chinese text: %s', async (_name, address3, address4, cleared) => {
+    expect(await run({ address3, address4, ...SEMENYIH }, { postcode: '43000' })).toEqual({ postcode: '43000', ...cleared });
   });
 
   it('uses the stored city and state when the locality list cannot be read', async () => {

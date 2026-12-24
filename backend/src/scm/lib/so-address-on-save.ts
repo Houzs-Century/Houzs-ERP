@@ -16,7 +16,7 @@
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { scopeToCompany } from './companyScope';
-import { fitSoAddress } from '../../services/autocount-address-fit';
+import { AC_ADDRESS_LINE_MAX, fitSoAddress } from '../../services/autocount-address-fit';
 import { repeatsTown } from '../shared/address-two-lines';
 import { canonicalizeMyState } from './canonical-state';
 
@@ -28,6 +28,25 @@ export const ADDRESS_COLS = ['address1', 'address2', 'address3', 'address4'] as 
 const tidy = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 
 type Town = { city: string | null; state: string | null };
+
+const STATE_EXTRA_WORDS: Readonly<Record<string, string>> = {
+  'Johor': 'Darul Takzim', 'Kedah': 'Darul Aman', 'Kelantan': 'Darul Naim', 'Negeri Sembilan': 'Darul Khusus',
+  'Pahang': 'Darul Makmur', 'Perak': 'Darul Ridzuan', 'Perlis': 'Indera Kayangan', 'Selangor': 'Darul Ehsan D E',
+  'Terengganu': 'Darul Iman', 'Kuala Lumpur': 'Wilayah Persekutuan', 'Labuan': 'Wilayah Persekutuan', 'Putrajaya': 'Wilayah Persekutuan',
+};
+
+const stateWords = (state: string | null): string => {
+  const canonical = canonicalizeMyState(state) ?? '';
+  return `${state ?? ''} ${canonical} ${STATE_EXTRA_WORDS[canonical] ?? ''} Malaysia`;
+};
+
+const hasNonLatinText = (text: string): boolean => /(?![A-Za-z])\p{L}/u.test(text);
+
+function fitMayHaveSplitStreetName(prev: string, line: string, oldPostcode: string): boolean {
+  const first = line.split(' ')[0] ?? '';
+  return prev !== '' && !prev.endsWith(',') && !prev.includes(oldPostcode) && !first.startsWith(oldPostcode)
+    && prev.length + 1 + first.length > AC_ADDRESS_LINE_MAX;
+}
 
 async function townsOfPostcode(sb: Sb, postcode: string): Promise<Town[]> {
   const { data, error } = await sb.from('my_localities').select('city, state').eq('postcode', postcode).limit(50);
@@ -41,7 +60,9 @@ async function townsOfPostcode(sb: Sb, postcode: string): Promise<Town[]> {
  *
  * A line goes only when every word of it is the old postcode, city or state, and
  * only when one of the two names the old postcode. A line that also carries street
- * text is kept whole, and so is a line this save itself changes.
+ * text, or text in another script (a Chinese landmark), is kept whole, and so is a
+ * line this save itself changes. When a line may finish a street name that the
+ * 40-character fit split, nothing is cleared.
  *
  * The locality list adds the old postcode's own towns, for an order whose city was
  * corrected first. When it cannot be read, the stored city and state still decide.
@@ -67,12 +88,15 @@ export async function clearOldTownLines(
   const towns = [storedTown, ...await townsOfPostcode(sb, oldPostcode)];
   const states = new Set(towns.map((t) => canonicalizeMyState(t.state)).filter(Boolean));
   const isOldTown = (text: string) => {
-    const rest = text.replace(oldPostcode, ' ').replace(/[^0-9A-Za-z]+/g, ' ').trim();
+    if (hasNonLatinText(text)) return false;
+    const rest = text.replace(oldPostcode, ' ').replace(/[^0-9A-Za-z]+/g, ' ').replace(/ ?\bmalaysia$/i, '').trim();
     return states.has(canonicalizeMyState(rest))
-      || towns.some((t) => repeatsTown(text, { postcode: oldPostcode, city: t.city, state: `${t.state ?? ''} ${canonicalizeMyState(t.state) ?? ''}` }));
+      || towns.some((t) => repeatsTown(text, { postcode: oldPostcode, city: t.city, state: stateWords(t.state) }));
   };
   const old = lines.filter((l) => isOldTown(l.text));
   if (!old.some((l) => namesOld(l.text))) return [];
+  const before = { address3: tidy(stored.address2), address4: tidy(stored.address3) };
+  if (old.some((l) => fitMayHaveSplitStreetName(before[l.col], l.text, oldPostcode))) return [];
   for (const l of old) updates[l.col] = null;
   return old.map((l) => l.col);
 }

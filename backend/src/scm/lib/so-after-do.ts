@@ -11,7 +11,7 @@ import { resyncSiRevenue } from './post-si-revenue';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
-import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, doHeaderPatchFromSo, doLineDiscountShares, type AfterDoTarget } from '../shared/so-after-do-edit';
+import { AFTER_DO_FORBIDDEN, AFTER_DO_NO_DO, doHeaderPatchFromSo, doLineDiscountShares, soDoAddress2, type AfterDoTarget } from '../shared/so-after-do-edit';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST client, untyped throughout the SCM libs */
 type Db = any;
@@ -102,13 +102,16 @@ const queueDoEdit = (sb: Db, who: Who, doId: string, newLineIds: string[] = []) 
 
 /** Copy the SAVED order's customer details onto each target DO. Returns the DO
  *  numbers whose write failed, so the route can say so instead of claiming both
- *  documents agree. */
+ *  documents agree. `oldTownSo` is the order as it was before the save took the old
+ *  town out of its lines 3 / 4 (null when it did not): a DO whose line 2 still is
+ *  what that order gave takes the new line 2, one that staff changed keeps its own. */
 export async function copyCustomerDetailsToDos(
   sb: Db,
   who: Who,
   soRow: Record<string, unknown>,
   changedCols: ReadonlyArray<string>,
   targets: ReadonlyArray<AfterDoTarget>,
+  oldTownSo: Record<string, unknown> | null,
 ): Promise<string[]> {
   const patch = doHeaderPatchFromSo(soRow, changedCols);
   for (const col of ['phone', 'emergency_contact_phone']) {
@@ -117,22 +120,25 @@ export async function copyCustomerDetailsToDos(
   coerceEmptyDates(patch);
   const cols = Object.keys(patch);
   if (cols.length === 0) return [];
+  const oldLine2 = oldTownSo && !cols.includes('address2') ? { was: soDoAddress2(oldTownSo), now: soDoAddress2(soRow) } : null;
   const failed: string[] = [];
   for (const t of targets) {
     const { data: before, error: beforeErr } = await scopeToCompanyId(
-      sb.from('delivery_orders').select(cols.join(', ')).eq('id', t.id), who.companyId,
+      sb.from('delivery_orders').select([...cols, ...(oldLine2 ? ['address2'] : [])].join(', ')).eq('id', t.id), who.companyId,
     ).maybeSingle();
     if (beforeErr) { failed.push(t.do_number ?? t.id); continue; }
+    const prev = (before ?? {}) as Record<string, unknown>;
+    const copied = oldLine2 && oldLine2.was !== oldLine2.now && (prev.address2 ?? null) === oldLine2.was
+      ? { ...patch, address2: oldLine2.now } : patch;
     const { error } = await scopeToCompanyId(
-      sb.from('delivery_orders').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', t.id), who.companyId,
+      sb.from('delivery_orders').update({ ...copied, updated_at: new Date().toISOString() }).eq('id', t.id), who.companyId,
     );
     if (error) { failed.push(t.do_number ?? t.id); continue; }
-    const prev = (before ?? {}) as Record<string, unknown>;
     await recordEntityAudit(sb, {
       entityType: 'DELIVERY_ORDER', entityId: t.id, entityDocNo: t.do_number, action: 'UPDATE',
       actor: who.actor, companyId: who.companyId, statusSnapshot: t.status,
       note: `Customer details copied from ${who.soDocNo} (edit after DO)`,
-      fieldChanges: compactChanges(cols.map((col) => fieldChange(col, prev[col] ?? null, patch[col] ?? null))),
+      fieldChanges: compactChanges(Object.keys(copied).map((col) => fieldChange(col, prev[col] ?? null, copied[col] ?? null))),
     });
     await queueDoEdit(sb, who, t.id);
   }

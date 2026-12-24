@@ -239,6 +239,17 @@ describe('changing the customer details after the DO', () => {
     expect(tables.delivery_orders[0]).toMatchObject({ postcode: '81200', address2: 'Taman B, call guard house' });
   });
 
+  test.each([
+    ['takes the old town off a DO line 2 that came from SO lines 3 and 4', '11900 Bayan Lepas, Pulau Pinang', null],
+    ['keeps that DO line 2 once staff changed it', '11900 Bayan Lepas, call first', '11900 Bayan Lepas, call first'],
+  ])('a new postcode %s', async (_name, onDo, after) => {
+    Object.assign(tables.mfg_sales_orders[0], { address1: 'TREED SUNGAI ARA', address2: null, address3: '11900 Bayan Lepas', address4: 'Pulau Pinang', customer_state: 'Pulau Pinang', postcode: '11900', city: 'Bayan Lepas' });
+    tables.delivery_orders[0].address2 = onDo;
+    expect((await call('PATCH', '', { postcode: '14000', city: 'Bukit Mertajam', version: 4, afterDo: true })).status).toBe(200);
+    expect(tables.mfg_sales_orders[0]).toMatchObject({ address3: null, address4: null });
+    expect(tables.delivery_orders[0]).toMatchObject({ postcode: '14000', address2: after });
+  });
+
   test('without the after-DO road the phone stays locked (processing lock, then identity lock)', async () => {
     const res = await call('PATCH', '', { phone: '+60123456789', version: 4 });
     const body = await res.json();

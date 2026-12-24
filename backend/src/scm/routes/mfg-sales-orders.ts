@@ -4679,6 +4679,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
 
   let afterDo: { targets: AfterDoTarget[]; companyId: number } | null = null;
   let afterDoCopyCols: string[] = [];
+  let oldTownSo: Record<string, unknown> | null = null;
   if (body['afterDo'] === true) {
     const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
     const open = await openAfterDo(sb, docNo, hasHouzsPerm(c, SO_EDIT_AFTER_DO_PERMISSION), co.companyId);
@@ -4873,6 +4874,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
         const blocked = afterDoBlockedCols(changedLocked);
         if (blocked.length > 0) return c.json(afterDoFieldsRefusal(blocked), 409);
         afterDoCopyCols = changedLocked.filter((col) => !oldTownCleared.includes(col));
+        if (oldTownCleared.length > 0) oldTownSo = { ...beforeRow };
       } else if (lock) {
         return c.json({
           error: 'so_identity_locked',
@@ -4979,7 +4981,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     const { data: soRow, error: soRowErr } = await sb.from('mfg_sales_orders')
       .select(Object.keys(SO_AFTER_DO_CUSTOMER_COLS).join(', ')).eq('doc_no', docNo).maybeSingle();
     doCopyFailed = soRow && !soRowErr
-      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, afterDo.targets)
+      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, afterDo.targets, oldTownSo)
       : afterDo.targets.map((t) => t.do_number ?? t.id);
   }
 
