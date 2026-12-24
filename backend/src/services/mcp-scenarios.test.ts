@@ -117,7 +117,7 @@ describe("every action the AI may propose, once and with ten faults played back 
     const [sent] = good.log.sent;
     expect([sent.method, sent.path.split("?")[0], sent.company], "sent where the card said").toEqual([r.method, concrete(r.path), "HOUZS"]);
     if (!r.removes) expect(sent.body, "sent what was asked, with nothing lost").toMatchObject(wanted);
-    expect([...good.log.readFor].filter((co) => co !== "HOUZS"), "read in the card's company only").toEqual([]);
+    expect([[], ["HOUZS"]], "read in the card's company only").toContainEqual([...good.log.readFor]);
     const unseen = r.review && !r.reviewShows ? [] : Object.keys(wanted).filter((k) => !text.includes(k) && !text.includes(r.plainKeys?.[k] ?? k));
     expect(unseen, "every field sent is on the card").toEqual([]);
     count("goes through");
