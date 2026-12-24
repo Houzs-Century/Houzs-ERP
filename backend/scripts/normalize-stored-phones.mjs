@@ -36,6 +36,7 @@
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { canonicalizeSinglePhone } from "./lib/phone-normalise.mjs";
+import { maskPhone } from "./lib/phone-mask.mjs";
 
 // Curated dial codes, longest first so 673 wins over 6 — mirrors
 // COUNTRY_DIAL_CODES in src/scm/shared/phone.ts.
@@ -385,22 +386,22 @@ async function processColumn({ table, column }) {
   // A count does not prove correctness. Show what would actually change, so a
   // human can see that no number is being mangled before any of it is written.
   for (const c of changes.slice(0, 8)) {
-    notice(`    ${JSON.stringify(c.old)}  ->  ${c.next}`);
+    notice(`    ${maskPhone(c.old)}  ->  ${maskPhone(c.next)}`);
   }
   if (changes.length > 8) notice(`    … and ${changes.length - 8} more of the same shapes`);
 
   for (const r of recoverable.slice(0, 6)) {
-    notice(`    recoverable: ${JSON.stringify(r.old)}  ->  ${r.next}`);
+    notice(`    recoverable: ${maskPhone(r.old)}  ->  ${maskPhone(r.next)}`);
   }
   if (recoverable.length > 6) notice(`    … and ${recoverable.length - 6} more recoverable`);
 
   for (const a of ambiguous.slice(0, 8)) {
-    notice(`    UNKNOWABLE, untouched: ${JSON.stringify(a.value)}`);
+    notice(`    UNKNOWABLE, untouched: row ${a.pk}  ${maskPhone(a.value)}`);
   }
   if (ambiguous.length > 8) notice(`    … and ${ambiguous.length - 8} more ambiguous`);
 
   for (const r of refusedRows.slice(0, 3)) {
-    notice(`    unparseable, untouched: ${JSON.stringify(r.value)}`);
+    notice(`    unparseable, untouched: row ${r.pk}  ${maskPhone(r.value)}`);
   }
 
   if (!APPLY || changes.length === 0) return { table, column, would: changes.length, refused };

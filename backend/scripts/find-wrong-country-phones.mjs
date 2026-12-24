@@ -14,6 +14,7 @@
 // 9-10 national digits; +6013xxxxxxxxx is 11 national digits).
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import { maskPhone } from "./lib/phone-mask.mjs";
 function resolveUrl() {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
   try { return readFileSync(".dev.vars","utf8").match(/DATABASE_URL="([^"]+)"/)?.[1]; } catch { return undefined; }
@@ -35,7 +36,7 @@ try {
     // +60 followed by 11 national digits (Malaysian national is 9-10), or the
     // national part starting with 0 or 2 (no such Malaysian prefix).
     const rows = await pg`
-      SELECT ${pg(c)} AS v, count(*)::int AS n
+      SELECT ${pg(c)} AS v, count(*)::int AS n, min(id::text) AS first_id
       FROM ${pg(t)}
       WHERE regexp_replace(coalesce(${pg(c)},''),'\D','','g') ~ '^60'
         AND ( length(regexp_replace(coalesce(${pg(c)},''),'\D','','g')) NOT BETWEEN 11 AND 12
@@ -43,7 +44,7 @@ try {
       GROUP BY ${pg(c)} ORDER BY n DESC LIMIT 20`;
     if (rows.length) {
       notice(`── ${t}.${c}: ${rows.length} suspicious`);
-      for (const r of rows) { notice(`     ${JSON.stringify(r.v)}  (x${r.n})`); total += r.n; }
+      for (const r of rows) { notice(`     ${maskPhone(r.v)}  (x${r.n}, first row ${r.first_id})`); total += r.n; }
     }
   }
   notice(total === 0 ? "None found — no obviously-wrong +60 prefixes." : `TOTAL ~${total} numbers with a +60 that cannot be Malaysian. A human must reclassify.`);
