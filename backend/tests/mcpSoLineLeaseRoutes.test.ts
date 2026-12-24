@@ -88,6 +88,7 @@ let tables: Record<string, Row[]>;
 beforeEach(() => {
   pgLease.length = 0;
   failUpdateOn = '';
+  afterRead = () => undefined;
   tables = {
     mfg_sales_orders: [{
       doc_no: DOC, company_id: 1, status: 'CONFIRMED', processing_date: null, salesperson_id: 9, version: 4,
@@ -110,6 +111,7 @@ beforeEach(() => {
 
 const line = (id: string) => tables.mfg_sales_order_items.find((r) => r.id === id)!;
 let failUpdateOn = '';
+let afterRead: () => void = () => undefined;
 const so = () => tables.mfg_sales_orders[0]!;
 const permissions = new Set(['*', 'scm.so.edit_price_after_do', 'scm.so.view_all', 'scm.so.price_override']);
 
@@ -149,13 +151,18 @@ async function send(sent: Sent[], method: string, path: string, body: unknown, l
   return out;
 }
 
-async function confirm(method: string, path: string, body: Row, extra: Row = {}, before: Row | null = null) {
+async function confirm(method: string, path: string, body: Row, extra: Row = {}) {
   const sent: Sent[] = [];
   const finished: string[] = [];
   const audits: Row[] = [];
   const deps = {
     user: { id: 9, email: 'zztest@houzs.test', name: 'ZZTEST', status: 'active', permissions: ['*'], permissions_set: permissions, page_access: {}, company: 'HOUZS' },
-    read: async (p: string) => (p === ORDER ? { ok: true, status: 200, value: before ?? { salesOrder: { ...so() }, items: tables.mfg_sales_order_items.map((r) => ({ ...r })) } } : { ok: false, status: 404, message: 'no', note: '' }),
+    read: async (p: string) => {
+      if (p !== ORDER) return { ok: false, status: 404, message: 'no', note: '' };
+      const value = { salesOrder: { ...so() }, items: tables.mfg_sales_order_items.map((r) => ({ ...r })) };
+      afterRead();
+      return { ok: true, status: 200, value };
+    },
     switches: async () => ({ master: true, modules: Object.fromEntries(WRITE_MODULES.map((m) => [m, { on: true, high: true }])) as ModuleSwitches }),
     createPending: async () => 'zz',
     finish: async (_id: string, outcome: string, note: string) => { finished.push(`${outcome} ${note}`); },
@@ -250,7 +257,8 @@ describe('when the lock is not free', () => {
   });
 
   test('the order moved after the card was checked: the version just read is the one the lock is asked on', async () => {
-    const r = await confirm('PATCH', L, { remark: 'ZZTEST remark' }, {}, { salesOrder: { ...so(), version: 3 }, items: tables.mfg_sales_order_items });
+    afterRead = () => { afterRead = () => undefined; so().version += 1; };
+    const r = await confirm('PATCH', L, { remark: 'ZZTEST remark' });
     expect(r.out).toMatchObject({ isError: true, text: LEASE_MOVED });
     expect(r.line).toBeUndefined();
   });
