@@ -1,51 +1,82 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import type { MapLatLng } from '../../../vendor/scm/lib/delivery-map-model';
 import { mytClock, windowEndMinutes } from '../../../vendor/scm/lib/delivery-stop-status';
-import { DEFAULT_DEPART_MIN, FUEL, drivenRun, fuelOf, suggestRun, type DrivenRun, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
+import { DEFAULT_DEPART_MIN, FUEL, canReorder, drivenRun, fuelOf, straightLineKm, suggestRun, type DrivenRun, type LegKm, type PlanStop, type RouteSuggestion, type RunPlan } from '../../../vendor/scm/lib/route-suggest';
 import { useApproveStopOrder, useRecordRouteDecision, type RouteEstimate } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { formatCurrency } from '../../../lib/utils';
-import { fmtKm } from '../../../vendor/scm/lib/lorry-routes-queries';
+import { MAX_LEG_POINTS, fmtKm, legPlaces, useRoadLegs } from '../../../vendor/scm/lib/lorry-routes-queries';
 import { useEscapeLayer } from '../../../lib/escapeStack';
 import { useTabTrap } from '../../../lib/tabTrap';
 import { fmtMinutes, platekey, type LorryRun } from './board-data';
 
-/** A suggestion plus what the lorry has really done so far (null: no stop reached yet). */
-export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null };
+/** A suggestion plus what the lorry has really done so far (null: no stop reached yet). `byRoad`: km are road km,
+ *  not the straight-line estimate. */
+export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null; byRoad: boolean };
 
-/** Each lorry run with a trip that has a shorter order, by plate key. Uses only the map's points (no extra read).
- *  A stop moves only when it is an open SO stop on this trip with its own stop number. A run with a stop the map
- *  could not place gets no suggestion: its times would leave that stop out. PURE. */
-export function suggestionsByPlate(
+/** A run that could get a shorter order. */
+export type ReorderableRun = { plateKey: string; home: MapLatLng; stops: Array<PlanStop & { at: string | null }>; departMin: number };
+
+/** The day's runs that could get a shorter order: on a trip, every stop placed on the map (its times would leave a
+ *  missing one out), and two stops that may change places. A stop moves only when it is an open SO stop on this trip
+ *  with its own stop number. PURE. */
+export function reorderableRuns(
+  runs: readonly LorryRun[],
+  pointByRef: ReadonlyMap<string, MapLatLng>,
+  homeOf: (plateKey: string) => MapLatLng | null,
+): ReorderableRun[] {
+  return runs.flatMap((r) => {
+    const trip = r.trip;
+    const plateKey = platekey(r.plate);
+    const home = homeOf(plateKey);
+    if (!trip || !home) return [];
+    const stops = r.docs.flatMap((d) => {
+      const p = pointByRef.get(d.soDocNo);
+      const movable = d.rowType === 'so' && d.order.trip_id === trip.id && (d.status === 'scheduled' || d.status === 'overdue');
+      return p ? [{ ref: d.soDocNo, lat: p.lat, lng: p.lng, timeRange: d.order.time_range ?? null, stopNo: d.stopNo, movable, at: d.arrivedAt ?? d.deliveredAt }] : [];
+    });
+    if (stops.length < r.docs.length || !canReorder(stops)) return [];
+    return [{ plateKey, home, stops, departMin: trip.planned_depart_at ? mytClock(new Date(trip.planned_depart_at)).nowMinutes : DEFAULT_DEPART_MIN }];
+  });
+}
+
+/** Each run's shorter order, by plate key. `legsByPlate`: its road distances, null = none to be had, so the
+ *  straight-line estimate; no entry = still asking, so no suggestion yet. PURE. */
+export function suggestionsByPlate(runs: readonly ReorderableRun[], legsByPlate: ReadonlyMap<string, LegKm | null>): Map<string, PlateSuggestion> {
+  return new Map(runs.flatMap((r) => {
+    const road = legsByPlate.get(r.plateKey);
+    if (road === undefined) return [];
+    const legKm = road ?? straightLineKm;
+    const s = suggestRun(r.home, r.stops, r.departMin, legKm);
+    return s ? [[r.plateKey, { ...s, driven: drivenRun(r.home, r.stops, legKm), byRoad: road != null }] as const] : [];
+  }));
+}
+
+/** The day's shorter routes by road, one road-distance ask per run that could change. */
+export function useRouteSuggestions(
   runs: readonly LorryRun[],
   pointByRef: ReadonlyMap<string, MapLatLng>,
   homeOf: (plateKey: string) => MapLatLng | null,
 ): Map<string, PlateSuggestion> {
-  const out = new Map<string, PlateSuggestion>();
-  for (const r of runs) {
-    const trip = r.trip;
-    const home = homeOf(platekey(r.plate));
-    if (!trip || !home || r.docs.some((d) => !pointByRef.has(d.soDocNo))) continue;
-    const stops: PlanStop[] = r.docs.flatMap((d) => {
-      const p = pointByRef.get(d.soDocNo);
-      if (!p) return [];
-      const movable = d.rowType === 'so' && d.order.trip_id === trip.id && (d.status === 'scheduled' || d.status === 'overdue');
-      return [{ ref: d.soDocNo, lat: p.lat, lng: p.lng, timeRange: d.order.time_range ?? null, stopNo: d.stopNo, movable }];
-    });
-    const depart = trip.planned_depart_at ? mytClock(new Date(trip.planned_depart_at)).nowMinutes : DEFAULT_DEPART_MIN;
-    const s = suggestRun(home, stops, depart);
-    if (!s) continue;
-    const reached = r.docs.flatMap((d) => {
-      const p = pointByRef.get(d.soDocNo);
-      return p ? [{ ref: d.soDocNo, lat: p.lat, lng: p.lng, timeRange: d.order.time_range ?? null, at: d.arrivedAt ?? d.deliveredAt }] : [];
-    });
-    out.set(platekey(r.plate), { ...s, driven: drivenRun(home, reached) });
-  }
-  return out;
+  const candidates = useMemo(() => reorderableRuns(runs, pointByRef, homeOf), [runs, pointByRef, homeOf]);
+  const sets = useMemo(() => candidates.map((r) => ({ key: r.plateKey, places: legPlaces([r.home, ...r.stops]) })), [candidates]);
+  const askable = useMemo(() => sets.filter((s) => s.places.length <= MAX_LEG_POINTS), [sets]);
+  const legs = useRoadLegs(askable);
+  return useMemo(() => {
+    const tooLong = sets.filter((s) => s.places.length > MAX_LEG_POINTS).map((s) => [s.key, null] as const);
+    return suggestionsByPlate(candidates, new Map([...legs, ...tooLong]));
+  }, [candidates, sets, legs]);
 }
+
+/** "4.2 km less", marked when it is only the straight-line estimate. PURE. */
+export const savingText = (s: { km: number; byRoad: boolean }): string => `${s.km.toFixed(1)} km less${s.byRoad ? '' : ' (estimate)'}`;
+
+/** What a lorry card shows of a suggestion. PURE. */
+export const savingOf = (s: PlateSuggestion | undefined): { km: number; byRoad: boolean } | null =>
+  (s ? { km: s.current.km - s.suggested.km, byRoad: s.byRoad } : null);
 
 const kmText = (km: number) => fmtKm(km * 1000);
 const clock = (min: number) => { const h = Math.floor(min / 60) % 24; return `${h % 12 || 12}:${String(Math.round(min % 60)).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -187,6 +218,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="rounded-full bg-surface-dim px-2.5 py-0.5 font-semibold text-ink-secondary">{suggestion.byRoad ? 'Road distance' : 'Estimate'}</span>
             <span className={`rounded-full px-2.5 py-0.5 font-semibold ${suggestion.suggested.late === 0 ? 'bg-surface-dim text-ink-secondary' : 'bg-err-bg text-err'}`}>
               {suggestion.suggested.late === 0 ? '0 stops after slot' : `${suggestion.suggested.late} after slot`}
               {suggestion.current.late === suggestion.suggested.late ? ' (same as now)' : ` (was ${suggestion.current.late})`}
@@ -290,8 +322,8 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
           )}
 
           <details className="text-[11.5px] text-ink-secondary">
-            <summary className="cursor-pointer py-3 font-medium sm:py-1 hover:text-ink">Estimated locally — no map API charge (details)</summary>
-            <p className="mt-1 pl-4">Straight line x 1.3 at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at {formatCurrency(FUEL.rmPerLitre)}/L. Driven: the real order and arrival times; km is the same estimate over that order.</p>
+            <summary className="cursor-pointer py-3 font-medium sm:py-1 hover:text-ink">How this is worked out</summary>
+            <p className="mt-1 pl-4">{suggestion.byRoad ? 'Road km from Google Maps' : 'No road distance right now, so km is an estimate: straight line x 1.3'}, at 35 km/h, 30 min a stop; fuel {FUEL.litresPerKm} L/km at {formatCurrency(FUEL.rmPerLitre)}/L. Driven: the real order and arrival times; km is worked out the same way over that order.</p>
           </details>
         </div>
 

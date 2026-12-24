@@ -4,6 +4,8 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { authedFetch } from './authed-fetch';
+import type { MapLatLng } from './delivery-map-model';
+import type { LegKm } from './route-suggest';
 
 /** One stop's drive from the stop before (the first from home); `ref` null is the drive home. */
 export type RoadLeg = { ref: string | null; distanceM: number; durationS: number };
@@ -139,4 +141,39 @@ export function useRoadPaths(paths: ReadonlyArray<{ key: string; points: Readonl
   const sig = results.map((r) => (r.isSuccess ? 1 : 0)).join('');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- results is a new array every render; sig changes when any path arrives
   return useMemo(() => new Map(paths.flatMap((p, i) => (results[i]?.isSuccess ? [[p.key, results[i]!.data ?? null] as const] : []))), [paths, sig]);
+}
+
+const placeOf = (p: MapLatLng) => `${p.lat},${p.lng}`;
+
+/** The most points the server prices in one ask. */
+export const MAX_LEG_POINTS = 10;
+
+/** The different places among the points, in one fixed order, so the same stops in a new run order are the same ask. PURE. */
+export const legPlaces = (points: readonly MapLatLng[]): MapLatLng[] =>
+  [...new Map(points.map((p) => [placeOf(p), { lat: p.lat, lng: p.lng }] as const))].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, p]) => p);
+
+/** Km between the places from the server's metres table. PURE. */
+export function legKmFrom(places: readonly MapLatLng[], metres: ReadonlyArray<readonly number[]>): LegKm {
+  const at = new Map(places.map((p, i) => [placeOf(p), i] as const));
+  return (a, b) => metres[at.get(placeOf(a))!]![at.get(placeOf(b))!]! / 1000;
+}
+
+/** Road km between the places of each set, by its key: null = no road figure (free Google limit reached, or an error);
+ *  no entry = still asking. The server keeps every pair, so stops it has seen cost nothing. */
+export function useRoadLegs(sets: ReadonlyArray<{ key: string; places: readonly MapLatLng[] }>): ReadonlyMap<string, LegKm | null> {
+  const results = useQueries({
+    queries: sets.map((s) => ({
+      queryKey: ['lorry-route', 'legs', s.places.map(placeOf).join('|')],
+      queryFn: () => authedFetch<{ metres: number[][] | null }>('/lorry-routes/legs', { method: 'POST', body: JSON.stringify({ points: s.places }) }).then((x) => x.metres),
+      staleTime: Infinity,
+      gcTime: 60 * 60_000,
+      retry: 1,
+    })),
+  });
+  const sig = results.map((r) => (r.isPending ? 0 : r.data ? 1 : 2)).join('');
+  return useMemo(
+    () => new Map(sets.flatMap((s, i) => { const r = results[i]; return r.isPending ? [] : [[s.key, r.data ? legKmFrom(s.places, r.data) : null] as const]; })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- results is a new array every render; sig changes when any table arrives
+    [sets, sig],
+  );
 }

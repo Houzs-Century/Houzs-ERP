@@ -45,7 +45,7 @@ const base: Props = {
   clock: { now: new Date('2026-11-01T06:00:00Z'), day: '2026-11-01', today: '2026-11-01' },
   hideDone: false, onToggleHideDone: () => {},
   onFocus: () => {}, onOpenDoc: () => {}, onCrew: () => {}, onRunSheet: () => {}, onQr: () => {},
-  shorterKm: null, onSuggest: () => {}, replanCount: 0, onReplan: () => {}, gpsLeftAt: null,
+  shorter: null, onSuggest: () => {}, replanCount: 0, onReplan: () => {}, gpsLeftAt: null,
 };
 const renderCard = (over: Partial<Props> = {}) => render(<LorryCard {...base} {...over} />);
 const stopOrder = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-stop]')].map((el) => el.dataset.stop);
@@ -230,13 +230,13 @@ describe('the meta line', () => {
 describe('suggested route button', () => {
   test('shows the saving and opens the suggestion; hidden when there is none', () => {
     let opened = 0;
-    renderCard({ shorterKm: 4.24, onSuggest: () => { opened++; } });
+    renderCard({ shorter: { km: 4.24, byRoad: true }, onSuggest: () => { opened++; } });
     expect(screen.getByTestId('card-shorter-route').textContent).toContain('4.2 km less');
     fireEvent.click(screen.getByText('Review route'));
     expect(opened).toBe(1);
   });
   test('no saving, no button', () => {
-    renderCard({ shorterKm: null });
+    renderCard({ shorter: null });
     expect(screen.queryByTestId('card-shorter-route')).toBeNull();
   });
 });

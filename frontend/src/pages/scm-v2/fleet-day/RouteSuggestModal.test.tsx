@@ -1,6 +1,6 @@
 import { describe, expect, test, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { RouteSuggestModal, suggestionsByPlate } from './RouteSuggest';
+import { RouteSuggestModal, reorderableRuns, suggestionsByPlate } from './RouteSuggest';
 import type { FleetDocRow, LorryRun } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
 
@@ -14,7 +14,7 @@ const doc = (soDocNo: string, stopNo: number): FleetDocRow => ({
 } as FleetDocRow);
 const run = { trip: { id: 't1', planned_depart_at: null }, plate: 'VQE 9058', driverName: 'D', docs: [doc('FAR', 1), doc('NEAR', 2), doc('MID', 3)] } as unknown as LorryRun;
 const points = new Map([['FAR', { lat: 3, lng: 101.8 }], ['NEAR', { lat: 3, lng: 101.6 }], ['MID', { lat: 3, lng: 101.7 }]]);
-const suggestion = suggestionsByPlate([run], points, () => ({ lat: 3, lng: 101.5 })).get('VQE9058')!;
+const suggestion = suggestionsByPlate(reorderableRuns([run], points, () => ({ lat: 3, lng: 101.5 })), new Map([['VQE9058', null]])).get('VQE9058')!;
 
 describe('RouteSuggestModal', () => {
   beforeEach(() => { approve.mutate.mockReset(); record.mutate.mockReset(); approve.isPending = false; record.isPending = false; });
@@ -91,5 +91,14 @@ describe('RouteSuggestModal', () => {
     render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
     expect(screen.getByText('Distance saved').nextElementSibling!.textContent).toMatch(/^\d/);
     expect(screen.getByText('Driving saved').nextElementSibling!.textContent).not.toMatch(/^-/);
+  });
+
+  test('says whether the km are road km or an estimate', () => {
+    const { rerender } = render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('Estimate')).toBeTruthy();
+    expect(screen.getByText(/No road distance right now, so km is an estimate/)).toBeTruthy();
+    rerender(<RouteSuggestModal run={run} suggestion={{ ...suggestion, byRoad: true }} date="2026-12-24" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('Road distance')).toBeTruthy();
+    expect(screen.getByText(/Road km from Google Maps/)).toBeTruthy();
   });
 });
