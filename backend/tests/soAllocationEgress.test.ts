@@ -106,10 +106,21 @@ describe('the allocation sweep a Sales Order line edit triggers', () => {
     expect(many.readBytes.get('purchase_order_items')).toBe(few.readBytes.get('purchase_order_items'));
   });
 
-  it('carries the specification of a live line once', async () => {
-    const db = await sweep(1);
-    const live = db.tables.mfg_sales_order_items!.filter((l) => !/^(FIN|DEAD)-/.test(String(l.id)));
-    const specBytes = live.reduce((n, l) => n + JSON.stringify(l.variants).length, 0);
-    expect(db.readBytes.get('mfg_sales_order_items')).toBeLessThan(specBytes * 2);
+  it('asks for the stored specification, not one column per spec field that answers null when absent', async () => {
+    const db = makeFakePostgrest(fixture(1), RELATIONSHIPS);
+    const selects: string[] = [];
+    const from = db.from.bind(db);
+    db.from = ((table: string) => {
+      const builder = from(table) as { select: (cols: string) => unknown };
+      if (table !== 'mfg_sales_order_items') return builder;
+      return new Proxy(builder, {
+        get: (target, prop) => prop === 'select'
+          ? (cols: string) => { selects.push(cols); return target.select(cols); }
+          : target[prop as 'select'],
+      });
+    }) as typeof db.from;
+    await recomputeSoStockAllocation(db as never);
+    expect(selects.some((cols) => /(^|, )variants(,|$)/.test(cols))).toBe(true);
+    expect(selects.filter((cols) => cols.includes('variants->'))).toEqual([]);
   });
 });
