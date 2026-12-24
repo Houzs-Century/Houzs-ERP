@@ -13,7 +13,7 @@ const lat = (w: Body['origins'][number]) => w.waypoint.location.latLng.latitude;
 const google = (skip: (from: number, to: number) => string | null = () => null) => {
   const f = vi.fn(async (_url: string, init: RequestInit) => {
     const b = JSON.parse(String(init.body)) as Body;
-    return new Response(JSON.stringify(b.origins.flatMap((o, originIndex) => b.destinations.flatMap((d, destinationIndex) => {
+    return new Response(JSON.stringify(b.origins.flatMap((o, originIndex) => b.destinations.flatMap((d, destinationIndex): object[] => {
       const how = skip(lat(o), lat(d));
       if (how === 'missing') return [];
       const gap = lat(d) - lat(o);
