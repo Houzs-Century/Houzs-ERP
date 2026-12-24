@@ -17,6 +17,7 @@ import {
   type ApprovalItem,
   type ApprovalListView,
 } from "../pages/AiConnectorApprovals";
+import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
 import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
@@ -48,6 +49,11 @@ function Details({ it }: { it: ApprovalItem }) {
   const notes = noteLines(it.lines, it.company);
   return (
     <>
+      {it.file && (
+        <div style={{ marginTop: 8 }}>
+          <ApprovalPhoto it={it} />
+        </div>
+      )}
       {pairs.map((p, i) => (
         <div key={i} style={{ borderTop: "1px solid var(--line2)", marginTop: 8, paddingTop: 6, fontSize: 12.5 }}>
           <div style={{ color: "var(--mut2)", fontWeight: 700, overflowWrap: "anywhere" }}>{fieldText(p.field)}</div>

@@ -459,6 +459,7 @@ PUT,/api/mcp-admin/me/alerts,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YE
 GET,/api/mcp-admin/me/approvals,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/me/approvals/:id/:decision{approve|reject},AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin.ts
 POST,/api/mcp-admin/me/approvals/:id/continue,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
+GET,/api/mcp-admin/me/approvals/:id/file,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
 POST,/api/mcp-admin/me/approvals/:id/retry,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
 POST,/api/mcp-admin/me/approvals/bulk,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts
 GET,/api/mcp-admin/me/approvals/delegated,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpAdmin-approvals.ts

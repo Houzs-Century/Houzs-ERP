@@ -21,8 +21,8 @@
 //   · salaries — the P&L layout's Salary & related lines — the month after
 //     (they are accrued at month end and paid the next month);
 //   · every other cost, other income and taxation in its own month;
-//   · non-cash lines (depreciation, amortisation, write-offs, stock) are left
-//     out and named.
+//   · non-cash lines (depreciation, amortisation, write-offs, stock, and a cost
+//     the books only accrue: the deposit cost) are left out and named.
 // From the current month on (owner 2026-12-22, acc/cashflow-collection.ts) the
 // sales come in as the month's new orders times the deposit rate and its
 // Forecast P&L sales times the settlement rate, and a company selling at fairs
@@ -153,6 +153,7 @@ export type PnlCashInput = {
   supplierName: (id: string) => string;
   supplierCode: (id: string) => string | null;
   salaryCodes: ReadonlySet<string>;
+  neverPaidCodes: ReadonlySet<string>;
   collection: CollectionPlan | null;
 };
 
@@ -215,6 +216,7 @@ export function buildPnlCashLegs(input: PnlCashInput): { legs: CashLeg[]; nonCas
       if (l.block === 'tradingIncome' || l.amountSen === 0) continue;
       const a = byCode.get(l.code);
       if (!a) continue;
+      if (input.neverPaidCodes.has(l.code)) { nonCash.set(l.code, l.name); continue; }
       if (fairsHere && l.block === 'expenses' && fairCodes.has(l.code)) continue;
       const leg = (ym: string, sen: number, party: string, who: LegParty | null, note: string): void => {
         if (sen === 0) return;
