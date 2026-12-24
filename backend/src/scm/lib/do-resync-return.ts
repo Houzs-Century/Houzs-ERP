@@ -29,21 +29,42 @@ export type DoUnitReturn = {
   correction_seq: number;
 };
 
-/** Which batches a return comes off when no line of the DO names one any more: the
- *  units still out under a PO batch first (their line is the one that went), then
- *  the un-batched ones. fn_return_do_units_at_cost matches the batch exactly. */
+export type DoStockMove = {
+  movement_type: string; batch_no?: string | null; qty: number | null; correction_seq?: number | null; created_at?: string | null;
+};
+export type LineHolding = { qty: number; created_at?: string | null };
+
+/** Which batches a return comes off when no line of the DO names one any more. The
+ *  movements do not say which line they shipped, so each remaining line keeps the
+ *  OLDEST units that left since it was added (a raise ships after the line's own
+ *  units, and a line cannot hold a unit that left before it existed); what no line
+ *  keeps goes back. fn_return_do_units_at_cost matches the batch exactly. */
 export function splitReturnByBatch(
-  netByBatch: ReadonlyMap<string, number>, qty: number,
+  moves: readonly DoStockMove[], lines: readonly LineHolding[], qty: number,
 ): Array<{ batch_no: string | null; qty: number }> {
-  const out: Array<{ batch_no: string | null; qty: number }> = [];
-  let left = qty;
-  for (const [batch, net] of [...netByBatch].sort(([a], [b]) => Number(a === '') - Number(b === ''))) {
-    const take = Math.min(left, net);
-    if (take <= 0) continue;
-    out.push({ batch_no: batch || null, qty: take });
-    left -= take;
+  const at = (v: string | null | undefined, missing: number) => (v ? new Date(v).getTime() : missing);
+  const oldestFirst = [...moves].sort((a, b) => Number(a.correction_seq ?? 0) - Number(b.correction_seq ?? 0));
+  const held = oldestFirst.filter((m) => m.movement_type === 'OUT')
+    .map((m) => ({ batch: m.batch_no ?? '', left: at(m.created_at, Infinity), qty: Number(m.qty ?? 0) }));
+  const take = (from: typeof held, want: number): number => {
+    let need = want;
+    for (const h of from) {
+      const n = Math.max(0, Math.min(need, h.qty));
+      h.qty -= n;
+      need -= n;
+    }
+    return want - need;
+  };
+  for (const m of oldestFirst) {
+    if (m.movement_type === 'IN') take(held.filter((h) => h.batch === (m.batch_no ?? '')).reverse(), Number(m.qty ?? 0));
   }
-  return out;
+  let toKeep = held.reduce((sum, h) => sum + h.qty, 0) - qty;
+  const newestLineFirst = lines.map((l) => ({ qty: l.qty, added: at(l.created_at, 0) })).sort((a, b) => b.added - a.added);
+  for (const l of newestLineFirst) toKeep -= take(held.filter((h) => h.left >= l.added), Math.min(l.qty, toKeep));
+  take(held, toKeep);
+  const out = new Map<string, number>();
+  for (const h of held) if (h.qty > 0) out.set(h.batch, (out.get(h.batch) ?? 0) + h.qty);
+  return [...out].map(([batch, n]) => ({ batch_no: batch || null, qty: n }));
 }
 
 /** The RPC arguments, named EXACTLY as the SQL function's parameters. PostgREST

@@ -74,7 +74,7 @@ Locks
 - The header PATCH moves the three SO amend fields (`amendDateFromCustomer`, `amendedDeliveryDate`, `amendReason`) onto the parent SO, audited there; the DO has no revision table.
 - Only a `do_status` member may be compared against `status`; hold is read `.eq('on_hold', true)`, never the shared held term. A failed status count returns 500, never 0.
 - The status PATCH does not read hold: a held DO is blocked only by the list menu, the scan ladder and the public scan.
-- A shipped DO keeps its line rows: DB triggers refuse deleting a header that has an OUT and ending a transaction with a shipped DO at zero lines; the SO sync refuses to release a delivered SO while a delivered DO naming it is empty (`RELEASE_REFUSED`). The line PATCH / DELETE match the line to the DO in the URL (404 otherwise). A deleted bound line returns its units under the batch its OUT carries, read from the DO's own movements.
+- A shipped DO keeps its line rows: DB triggers refuse deleting a header that has an OUT and ending a transaction with a shipped DO at zero lines; the SO sync refuses to release a delivered SO while a delivered DO naming it is empty (`RELEASE_REFUSED`). The line PATCH / DELETE match the line to the DO in the URL (404 otherwise). A deleted bound line returns its units under the batch its OUT carries, read from the DO's own movements; when no line names a batch any more, each remaining line keeps the oldest units that left since it was added and the rest go back.
 - Cancel reason (at least 5 characters) is enforced server-side by `cancelApprovalGuard("DO")` on the status route (400 `reason_required`); after a 2xx it writes the CANCEL history row and an EXECUTED `scm.document_cancel_requests` row.
 
 QR scan and paper
