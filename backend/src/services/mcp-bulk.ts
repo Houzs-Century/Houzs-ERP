@@ -138,6 +138,22 @@ export async function prepareRows(deps: RouteWriteDeps, list: readonly unknown[]
   return { rows, refused };
 }
 
+const rowNotesOf = (r: Prepared): string[] => {
+  const hangs = relayStepOf(r.payload);
+  const elsewhere = [str(r.payload.twin), hangs ? relayLine(hangs) : "", "Changes:"];
+  return r.summary.split("\n").slice(1).filter((l) => l && !elsewhere.includes(l) && !/^(- |Company: |Module: )/.test(l));
+};
+
+const storedRow = (r: Prepared): Obj => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary), rowNotes: rowNotesOf(r) });
+
+/** What each row's own card said besides its changes (which lorry, which notice, who is told), for the approval page: a line every row shares is shown once. */
+export function rowNoteLines(rows: readonly Obj[], part: PartKind): string[] {
+  const notes = rows.map((r) => (Array.isArray(r.rowNotes) ? r.rowNotes.filter((x): x is string => typeof x === "string") : []));
+  const shared = rows.length > 1 ? [...new Set(notes[0])].filter((l) => notes.every((n) => n.includes(l))) : [];
+  const word = part === "step" ? "Step" : "Row";
+  return [...shared.map((l) => `Every ${part}: ${l}`), ...notes.flatMap((n, i) => n.filter((l) => !shared.includes(l)).map((l) => `${word} ${i + 1}: ${l}`))];
+}
+
 /** The stored bulk change for prepared rows: always high risk, every row with its own checks and before values. */
 export function bulkPayload(rows: readonly Prepared[], given: string, company: string | null): Obj {
   const modules = [...new Set(rows.map((r) => str(r.payload.module) || "several"))];
@@ -162,7 +178,7 @@ export function bulkPayload(rows: readonly Prepared[], given: string, company: s
     tier: "high",
     title: name,
     summary,
-    rows: rows.map((r) => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary) })),
+    rows: rows.map(storedRow),
   };
 }
 
@@ -252,7 +268,7 @@ export function jobPayload(rows: readonly Prepared[], given: string, company: st
     tier: call.tier,
     title: name,
     summary,
-    rows: rows.map((r) => ({ ...r.payload, summary: undefined, rowSummary: firstLine(r.summary) })),
+    rows: rows.map(storedRow),
   };
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AuthUser } from "./auth";
-import { approvalPairs } from "./mcp-approvals";
+import { approvalPairs, approvalView } from "./mcp-approvals";
+import { proposeBulkChange, proposeJob } from "./mcp-bulk";
 import type { DocRead } from "./mcp-get-document";
 import { mayRead, RECORD_READS, shownColumns } from "./mcp-record-reads";
 import { matchRoute } from "./mcp-route-catalog";
@@ -17,7 +18,8 @@ const docs = (): Record<string, unknown> => ({
   "/api/record-reads/positions/5": { id: 5, name: "ZZ Clerk", sort_order: 10 },
   "/api/record-reads/announcements/zza": { id: "zza", title: "ZZ notice" },
   "/api/record-reads/lorry-off-road/zzw": { id: "zzw", lorry_id: "zzl", unavailable_from: "2026-12-20", unavailable_to: "2026-12-30", reason: "ZZ tyre" },
-  "/api/record-reads/lorries/zzl": { id: "zzl", plate: "ZZT 1234" },
+  "/api/fleet-maintenance/vehicles/zzl": { vehicle: { id: "zzl", plate: "ZZT 1234" } },
+  "/api/fleet-maintenance/vehicles/zzl/off-road": { today: "2026-12-25", windows: [{ id: "zzw", from: "2026-12-20", to: "2026-12-30", source: "manual", reason: "ZZ tyre" }, { id: "zzo", from: "2026-11-01", to: "2026-11-02", source: "manual", reason: "ZZ old" }] },
   "/api/scm/inventory/warehouses": { warehouses: [{ id: "w1", code: "ZZW1", name: "ZZ Store" }, { id: "w2", code: "ZZW2", name: "ZZ Booth" }] },
   [EVENT]: {
     project_id: 7, event_code: "ZZ-P7", event_name: "ZZ Fair", catalog_scope: "PICK", stock_source_warehouse_id: "w1", sst_default: false, receipt_header: "Old", item_ids: [1, 2],
@@ -108,7 +110,7 @@ describe("the fields opened one by one (owner 2026-12-25)", () => {
       if ("variants" in t) throw new Error("zz");
       return shownColumns(t, row);
     };
-    expect(show("pos-cashiers", { id: 3, name: "ZZ", pin_hash: "zz", bank_note: "zz", max_discount_pct: 5 })).toEqual({ id: 3, code: null, name: "ZZ", phone: null, working_hours_note: null, role: null, active: null });
+    expect(show("pos-cashiers", { id: 3, name: "ZZ", pin_hash: "zz", bank_note: "zz", max_discount_pct: 5 })).toEqual({ id: 3, code: null, name: "ZZ", phone: null, working_hours_note: null, role: null, active: null, updated_at: null });
     expect(Object.keys(show("mailboxes", { id: "1", last_message: "zz" }))).toEqual(["id", "address", "label", "assigned_user_name", "assigned_dept", "assigned_position", "active"]);
     expect(RECORD_READS["pos-cashiers"].perm).toEqual(["pos.manage"]);
     expect(mayRead(staff([]), "mailboxes", [], "mailAdmin")).toBe(false);
@@ -150,5 +152,108 @@ describe("a POS event's prices and pick list", () => {
     const h = setup();
     expect((await h.ask("PUT", "/api/pos-admin/events/8", { receipt_header: "x" })).ok).toBe(false);
     expect(matchRoute("PUT", "/api/pos-admin/events/8")?.route.before).toBe("/api/pos-admin/events/:projectId");
+  });
+});
+
+describe("the faults the independent review found (2026-12-25)", () => {
+  it.each([
+    ["ids sent as text", { item_ids: ["1", "3"] }],
+    ["the same item twice", { item_ids: [1, 1, 3] }],
+    ["a true among the ids", { item_ids: [true, 2] }],
+    ["a list among the ids", { item_ids: [[1], 2] }],
+    ["a price's item as text", { price_overrides: [{ pos_item_id: "1", price_sen: 100 }] }],
+    ["nothing at all", {}],
+  ])("the event is refused with %s, never saved as an empty list", async (_n, body) => {
+    const s = setup();
+    expect((await s.ask("PUT", EVENT, body)).ok).toBe(false);
+    expect(s.rows).toHaveLength(0);
+  });
+
+  it("the reminder says it pops up again for everyone, because the ERP does that", async () => {
+    const s = setup();
+    const { text } = await s.ask("POST", "/api/announcements/zza/remind", { scope: "unacked" });
+    expect(text).toContain("pops up again for everyone who can see it, including people who have already confirmed");
+    expect(text).not.toMatch(/only the people/i);
+  });
+
+  const OFF = "/api/fleet-maintenance/vehicles/zzl/off-road";
+  const BACK = "/api/fleet-maintenance/off-road/zzw/end";
+  type Road = { today: string; windows: Record<string, unknown>[] };
+  it.each([
+    ["a service job's period", (r: Road) => (r.windows[0].source = "dp_job"), /service job/],
+    ["a Repair Days period", (r: Road) => (r.windows[0].source = "repair_days"), /Repair Days/],
+    ["a period no longer there", (r: Road) => r.windows.shift(), /not in the lorry's list/],
+  ])("the lorry gets no card for %s", async (_n, change, says) => {
+    const s = setup();
+    change(s.d[OFF] as Road);
+    const out = await s.ask("PATCH", BACK, {});
+    expect(out.ok).toBe(false);
+    expect(out.text).toMatch(says);
+  });
+
+  it("the lorry gets no card when its period is over", async () => {
+    const s = setup();
+    (s.d[OFF] as Road).today = "2027-01-05";
+    expect((await s.ask("PATCH", BACK, {})).text).toMatch(/already back/);
+  });
+
+  it("the lorry card says whether the period ends or is removed, and whether another one still holds it", async () => {
+    const s = setup();
+    const first = (await s.ask("PATCH", BACK, {})).text;
+    expect(first).toContain("ends yesterday");
+    expect(first).toContain("No other off-road period covers today.");
+    const road = s.d[OFF] as Road;
+    road.windows.push({ id: "zz2", from: "2026-12-24", to: null, source: "manual", reason: "ZZ engine" });
+    expect((await s.ask("PATCH", BACK, {})).text).toContain("The lorry STAYS off the road");
+    road.today = "2026-12-20";
+    expect((await s.ask("PATCH", BACK, {})).text).toContain("it is removed");
+  });
+
+  it("a card made before midnight is refused once the ERP would do something else with the period", async () => {
+    const s = setup();
+    (s.d[OFF] as Road).today = "2026-12-20";
+    await s.ask("PATCH", BACK, {});
+    (s.d[OFF] as Road).today = "2026-12-21";
+    const out = await confirmRouteAction(s.deps, s.rows[0], "zz", true);
+    expect(out.isError).toBe(true);
+    expect(s.written).toHaveLength(0);
+  });
+
+  it("a cashier renamed after the card, or a usual price that moved, stops the confirm", async () => {
+    const s = setup();
+    s.d["/api/record-reads/pos-cashiers/3"] = { ...(s.d["/api/record-reads/pos-cashiers/3"] as object), updated_at: "a" };
+    await s.ask("PATCH", "/api/pos-admin/cashiers/3", { phone: "0130000000" });
+    s.d["/api/record-reads/pos-cashiers/3"] = { ...(s.d["/api/record-reads/pos-cashiers/3"] as object), name: "ZZ Siti", updated_at: "b" };
+    expect((await confirmRouteAction(s.deps, s.rows[0], "zz", true)).isError).toBe(true);
+    await s.ask("PUT", EVENT, { price_overrides: [{ pos_item_id: 1, price_sen: 9900 }] });
+    (s.d[EVENT] as { items: { price_sen: number }[] }).items[1].price_sen = 100;
+    expect((await confirmRouteAction(s.deps, s.rows[1], "zz", true)).isError).toBe(true);
+    expect(s.written).toHaveLength(0);
+  });
+
+  it.each(["departments/2", "positions/5"])("%s says it counts for both companies", async (p) => {
+    const s = setup();
+    expect((await s.ask("PATCH", `/api/${p}`, { sort_order: 30 })).text).toContain("both companies");
+  });
+
+  it("the approval page of a batch or a job names every record, even when no field is shown", async () => {
+    const s = setup();
+    s.d["/api/record-reads/lorry-off-road/zzx"] = { id: "zzx", lorry_id: "zzm", unavailable_from: "2026-12-21", unavailable_to: "2026-12-31", reason: "ZZ paint" };
+    s.d["/api/fleet-maintenance/vehicles/zzm"] = { vehicle: { id: "zzm", plate: "ZZT 9" } };
+    s.d["/api/fleet-maintenance/vehicles/zzm/off-road"] = { today: "2026-12-25", windows: [{ id: "zzx", from: "2026-12-21", to: "2026-12-31", source: "manual", reason: "ZZ paint" }] };
+    const backs = ["zzw", "zzx"].map((id) => ({ method: "PATCH", path: `/api/fleet-maintenance/off-road/${id}/end`, body: {} }));
+    const lines = () => {
+      const row = s.rows[s.rows.length - 1];
+      return (approvalView({ id: row.id, kind: "route", payload_json: JSON.stringify(row.payload), summary: row.summary, outcome: "awaiting_approval", created_at: "2026-12-25T00:00:00Z", expires_at: "2026-12-26T00:00:00Z", used_at: null }, Date.parse("2026-12-25T01:00:00Z"))?.lines ?? []).join("\n");
+    };
+    const bulk = await proposeBulkChange(s.deps, { title: "ZZ", changes: backs }, "HOUZS", proposeRouteChange);
+    expect(bulk.isError, bulk.text).toBe(false);
+    expect(lines()).toMatch(/Row 1: Lorry: ZZT 1234[\s\S]*Row 2: Lorry: ZZT 9/);
+    expect(lines().match(/counts for both companies/g)).toHaveLength(1);
+    const job = await proposeJob(s.deps, { title: "ZZ", steps: [backs[0], { method: "POST", path: "/api/announcements/zza/remind", body: { scope: "unacked" } }, { method: "PUT", path: EVENT, body: { receipt_header: "New" } }] }, "HOUZS", proposeRouteChange);
+    expect(job.isError, job.text).toBe(false);
+    expect(lines()).toMatch(/Step 1: Lorry: ZZT 1234/);
+    expect(lines()).toContain("Step 2: Record: ZZ notice");
+    expect(lines()).toMatch(/Step 3: Event: .*ZZ Fair/);
   });
 });
