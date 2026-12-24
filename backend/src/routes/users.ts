@@ -193,6 +193,7 @@ app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
       phone: users.phone,
       email_alias: users.email_alias,
       can_create_projects: users.can_create_projects,
+      can_view_other_sales: users.can_view_other_sales,
       brands_concat: sql<string | null>`(
         SELECT string_agg(ub.brand, chr(31))
           FROM ${user_brands} ub
@@ -244,6 +245,7 @@ app.get("/", requirePermissionOrSalesDirector("users.read"), async (c) => {
     return {
       ...r,
       can_create_projects: Number(r.can_create_projects ?? 0) === 1,
+      can_view_other_sales: r.can_view_other_sales === 1,
       brands: r.brands_concat
         ? String(r.brands_concat).split("\x1f").filter(Boolean)
         : [],
@@ -982,6 +984,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     company_ids?: number[];
     password?: string;
     can_create_projects?: boolean;
+    can_view_other_sales?: boolean;
   }>();
 
   const db = getDb(c.env);
@@ -995,6 +998,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
       department_id: users.department_id,
       status: users.status,
       can_create_projects: users.can_create_projects,
+      can_view_other_sales: users.can_view_other_sales,
       role_id: users.role_id,
       position_id: users.position_id,
       manager_id: users.manager_id,
@@ -1036,6 +1040,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     delete body.email;
     delete body.email_alias;
     delete body.can_create_projects;
+    delete body.can_view_other_sales;
   }
 
   const set: Record<string, any> = {};
@@ -1178,6 +1183,14 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     }
   }
 
+  if (body.can_view_other_sales !== undefined) {
+    if (typeof body.can_view_other_sales !== "boolean") {
+      return c.json({ error: "See every salesperson's orders must be yes or no." }, 400);
+    }
+    const next = body.can_view_other_sales ? 1 : 0;
+    if (next !== current[0].can_view_other_sales) set.can_view_other_sales = next;
+  }
+
   let finalDeptIds: number[] | null = null;
   if (Array.isArray(body.department_ids)) {
     const requested = [
@@ -1282,7 +1295,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
     await closePersonalMailOnDisable(c.env.DB, id);
-  } else if (set.role_id != null || "can_create_projects" in set || "position_id" in set || "department_id" in set) {
+  } else if (set.role_id != null || "can_create_projects" in set || "can_view_other_sales" in set || "position_id" in set || "department_id" in set) {
     await bustUserSessions(c.env, id);
   }
   if (body.status === "active" && current[0].status === "disabled") {

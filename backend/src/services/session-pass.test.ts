@@ -98,6 +98,7 @@ describe('session-pass — issue and rebuild the authorization envelope', () => 
       position_capabilities: ['cap.one', 'cap.two'],
       session_origin: 'pos',
       can_create_projects: true,
+      can_view_other_sales: true,
       authz_fingerprint: 'fp-abc-123',
       department_name: 'Sales Department',
       impersonator: { id: 9, email: 'boss@houzs.com', name: 'Boss' },

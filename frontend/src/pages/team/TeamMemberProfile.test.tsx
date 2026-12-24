@@ -283,3 +283,21 @@ describe("TeamMemberProfile — Can open projects", () => {
     expect(tick().disabled).toBe(true);
   });
 });
+
+describe("TeamMemberProfile — See every salesperson's orders", () => {
+  const tick = () => screen.getByRole("checkbox", { name: "See every salesperson's orders" }) as HTMLInputElement;
+
+  test("an admin who manages members may tick it, and it saves alone", async () => {
+    mount();
+    expect(tick().checked).toBe(false);
+    fireEvent.click(tick());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch).toHaveBeenCalledWith("/api/users/151", { can_view_other_sales: true });
+  });
+
+  test("locked for a viewer who cannot manage members", () => {
+    mount({ canManage: false });
+    expect(tick().disabled).toBe(true);
+  });
+});

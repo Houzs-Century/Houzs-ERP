@@ -845,6 +845,9 @@ export const FORM_MEMBERS_EDIT: FormSchema = {
     { key: "can_create_projects", label: "Can open projects", type: "select", options: [
       { value: "true", label: "Yes" }, { value: "false", label: "No" },
     ] },
+    { key: "can_view_other_sales", label: "See every salesperson's orders", type: "select", options: [
+      { value: "true", label: "Yes" }, { value: "false", label: "No" },
+    ] },
   ],
 };
 

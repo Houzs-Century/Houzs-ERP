@@ -95,6 +95,7 @@ export function TeamMemberProfile({
     manager_id: member.manager_id,
     company_ids: member.company_ids ?? [],
     can_create_projects: member.can_create_projects === true,
+    can_view_other_sales: member.can_view_other_sales === true,
   }));
 
   const dirty =
@@ -105,6 +106,7 @@ export function TeamMemberProfile({
     draft.role_id !== member.role_id ||
     draft.manager_id !== member.manager_id ||
     draft.can_create_projects !== (member.can_create_projects === true) ||
+    draft.can_view_other_sales !== (member.can_view_other_sales === true) ||
     JSON.stringify([...draft.company_ids].sort()) !==
       JSON.stringify([...(member.company_ids ?? [])].sort());
 
@@ -171,6 +173,8 @@ export function TeamMemberProfile({
       if (draft.manager_id !== member.manager_id) patch.manager_id = draft.manager_id;
       if (draft.can_create_projects !== (member.can_create_projects === true))
         patch.can_create_projects = draft.can_create_projects;
+      if (draft.can_view_other_sales !== (member.can_view_other_sales === true))
+        patch.can_view_other_sales = draft.can_view_other_sales;
       if (
         JSON.stringify([...draft.company_ids].sort()) !==
         JSON.stringify([...(member.company_ids ?? [])].sort())
@@ -533,6 +537,22 @@ export function TeamMemberProfile({
                       : me?.id === member.id
                         ? "Nobody can change this on their own account."
                         : "Only someone who can open projects may change this."}
+                  </div>
+                </Field>
+                <Field label="Sales orders">
+                  <label className="flex items-center gap-2 py-2 text-[13px] text-ink">
+                    <input
+                      type="checkbox"
+                      checked={draft.can_view_other_sales}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, can_view_other_sales: e.target.checked }))
+                      }
+                      disabled={!canManage}
+                    />
+                    See every salesperson's orders
+                  </label>
+                  <div className="text-[11px] text-ink-muted">
+                    Open and process any sales order, here and on the POS.
                   </div>
                 </Field>
                 <Field label="Team">
