@@ -113,6 +113,7 @@ Forms and display
 - Line payloads use `lineDeliveryDate` and `lineDeliveryDateOverridden`.
 - Variants seed from line 1 when a line is added, with no live cascade afterwards (categories `null`).
 - The address uses the shared State / City / Postcode cascade; picking a State fills Sales location.
+- `address1` and `address2` hold at most 100 characters each (`shared/do-address-limit.ts`): create, `/from-sos` and the header PATCH answer 400 `do_address_too_long`, the forms show it while typing, nothing is ever cut; an older longer line left unchanged still saves.
 - FOC is computed only by `isFocLine`. The History drawer is keyed on the header UUID, not the DO number.
 
 Migrated documents

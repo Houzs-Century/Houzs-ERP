@@ -51,6 +51,7 @@ async function queueAcDoEdit(c: any, id: string, retire: AcRetiredLine[] = [], n
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { shippedDoSpecRefusal } from '../lib/do-spec-lock-check';
 import { doSpecLocked } from '../shared/do-spec-lock';
+import { doAddressRefusal } from '../shared/do-address-limit';
 import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, type DoUnitReturn } from '../lib/do-resync-return';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, type VariantAttrs } from '../shared';
 import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync';
@@ -1927,6 +1928,8 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
   try { body = (await c.req.json()) as Record<string, unknown>; } catch { return c.json({ error: 'invalid_json' }, 400); }
   const debtorName = (body.debtorName ?? body.customerName) as string | undefined;
   if (!debtorName) return c.json({ error: 'debtor_name_required' }, 400);
+  const addressRefusal = doAddressRefusal(body, null);
+  if (addressRefusal) { markIdempotencyNoWrite(c); return c.json(addressRefusal, 400); }
   let items = (body.items as Array<Record<string, unknown>> | undefined) ?? [];
 
   const sb = c.get('supabase'); const user = c.get('user');
@@ -2468,6 +2471,11 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
 
   const doAddress2 = (head.address2 as string | null)
     ?? ([head.address3, head.address4].filter(Boolean).join(', ') || null);
+  const addressRefusal = doAddressRefusal({ address1: head.address1, address2: doAddress2 }, null);
+  if (addressRefusal) {
+    markIdempotencyNoWrite(c);
+    return c.json({ ...addressRefusal, message: `${firstSoDocNo}: ${addressRefusal.message} Use the desktop New Delivery Order form to shorten it.` }, 400);
+  }
   const phoneRaw = head.phone as string | null;
   const emPhoneRaw = head.emergency_contact_phone as string | null;
   const today = todayMyt();
@@ -2836,6 +2844,9 @@ deliveryOrdersMfg.patch('/:id', async (c) => {
       what: 'Delivery Order', child: 'Sales Invoice or Delivery Return', ownFields: DO_HEADER_OPEN_DESCRIPTION,
     }), 409);
   }
+
+  const addressRefusal = doAddressRefusal(updates, before);
+  if (addressRefusal) { markIdempotencyNoWrite(c); return c.json(addressRefusal, 400); }
 
   let writtenSo = false;
   let soMirrorError: string | null = null;
