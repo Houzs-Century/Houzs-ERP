@@ -118,7 +118,7 @@ import { doWarehouseLabels } from '../lib/do-warehouse-labels';
 import { loadDoLineSoFacts } from '../lib/do-line-so-facts';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
 import { doConfirmPreflight } from '../lib/do-confirm-preflight';
-import { postageLockRefusal, savedDoLockRefusal } from '../lib/postage-goods-lock';
+import { postageLockRefusal, savedDoLockRefusal, shippedDoLockRefusal } from '../lib/postage-goods-lock';
 import { currentDocNoByKey, type CurrentEvent } from '../lib/current-doc';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleSi, type DoLifecycleDr } from '../lib/do-lifecycle';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
@@ -3021,10 +3021,9 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
   const addCommitments = addPlan.bindings;
 
   if (addShipsNow) {
-    const held = await postageLockRefusal(sb, activeCompanyId(c), {
-      doId: id, warehouseId: h.warehouse_id ?? null,
-      lines: [{ lineRef: 'add', soItemId: (it.soItemId as string | null) ?? null, itemCode: String(it.itemCode ?? ''), itemGroup: (it.itemGroup as string | null) ?? null, qty: Number(it.qty ?? 0) }],
-    });
+    const held = await shippedDoLockRefusal(sb, activeCompanyId(c), id, [
+      { lineRef: 'add', soItemId: (it.soItemId as string | null) ?? null, itemCode: String(it.itemCode ?? ''), itemGroup: (it.itemGroup as string | null) ?? null, qty: Number(it.qty ?? 0) },
+    ]);
     if (held) return c.json(held.body, held.status);
   }
 
@@ -3267,10 +3266,9 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
     const { data: doHeader } = await sb.from('delivery_orders').select('status, warehouse_id').eq('id', id).maybeSingle();
     const dh = (doHeader ?? { status: null, warehouse_id: null }) as { status: string | null; warehouse_id: string | null };
     if (SHIPPED_STATES.includes((dh.status ?? '').toUpperCase())) {
-      const held = await postageLockRefusal(sb, co.companyId, {
-        doId: id, warehouseId: dh.warehouse_id ?? null,
-        lines: [{ lineRef: 'delta', soItemId: (prev.so_item_id as string | null) ?? null, itemCode: (it.itemCode as string | undefined) ?? (prev.item_code as string), itemGroup: (it.itemGroup ?? prev.item_group) as string | null, qty: qty - Number(prev.qty) }],
-      });
+      const held = await shippedDoLockRefusal(sb, co.companyId, id, [
+        { lineRef: 'delta', soItemId: (prev.so_item_id as string | null) ?? null, itemCode: (it.itemCode as string | undefined) ?? (prev.item_code as string), itemGroup: (it.itemGroup ?? prev.item_group) as string | null, qty: qty - Number(prev.qty) },
+      ]);
       if (held) return c.json(held.body, held.status);
       const targetWh = (await resolveDoLineWarehouses(
         sb,

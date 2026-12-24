@@ -101,7 +101,7 @@ export async function readPostageDoLines(sb: ReturnType<typeof getSupabaseServic
     lines: lines.data.filter((l) => l.delivery_order_id === d.id).map((l) => ({ lineRef: l.id, soItemId: l.so_item_id, itemCode: l.item_code, itemGroup: l.item_group, qty: l.qty })),
   })));
   if (held.some((h) => h?.status === 503)) return { ok: false, message: 'Could not check whether the goods can be sent' };
-  free.forEach((d, i) => { if (held[i]) refusals.set(d.id, held[i].body); });
+  free.forEach((d, i) => { if (held[i]) refusals.set(d.id, { error: held[i].body.error, message: held[i].body.message }); });
   for (const d of dos) if (d.status === 'CANCELLED') refusals.set(d.id, cancelledRefusal(d.do_number));
 
   const linesByDo = new Map<string, PostageDoLine[]>();

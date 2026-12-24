@@ -260,7 +260,7 @@ import { resolveLineCategories } from '../lib/so-readiness-category';
 import { deriveDisplayBrandingRowByDoc } from '../lib/so-display-branding';
 import { mintMonthlyDocNo, insertWithDocNoRetry, companyCodeById } from '../lib/doc-no';
 import { soDeliveredCounts } from '../lib/so-deliverable-remaining';
-import { postageLockRefusal } from '../lib/postage-goods-lock';
+import { soLineEditLockRefusal } from '../lib/postage-goods-lock';
 import { soLineDeliveries, computeSoLifecycle, soCurrentDocNo, soLineShippedSources, resyncInventoryForDo, restampDoActualCost } from './delivery-orders-mfg';
 import { soLineReadySourcePos } from '../lib/source-po-trace';
 import { boundSoLineIds, soLineBoundPoNumbers } from '../lib/so-converted-po';
@@ -5924,10 +5924,9 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
   const qty = it.qty !== undefined ? Number(it.qty) : prev.qty;
   if (afterDoProduct) {
     const codeAfter = it.itemCode !== undefined ? String(it.itemCode) : prev.item_code;
-    const held = await postageLockRefusal(sb, afterDoProduct.companyId, {
-      doId: afterDoProduct.target.id, warehouseId: prev.warehouse_id,
-      lines: [{ lineRef: itemId, soItemId: itemId, itemCode: codeAfter, itemGroup: prev.item_group, qty: codeAfter === prev.item_code ? qty - Number(prev.qty) : qty }],
-    });
+    const held = await soLineEditLockRefusal(sb, afterDoProduct.companyId, afterDoProduct.target.id,
+      { itemCode: prev.item_code, itemGroup: prev.item_group, warehouseId: prev.warehouse_id ?? null, qty: Number(afterDoProduct.doLine.qty) },
+      { itemCode: codeAfter, itemGroup: it.itemGroup !== undefined ? (it.itemGroup as string | null) : prev.item_group, warehouseId: it.warehouseId !== undefined ? (it.warehouseId as string | null) : (prev.warehouse_id ?? null), qty });
     if (held) return c.json(held.body, held.status);
   }
   const prevPwp = (prev.variants ?? null) as { pwp?: boolean; pwpCode?: string | null } | null;

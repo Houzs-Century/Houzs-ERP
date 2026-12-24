@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { fakeSb } from '../src/scm/lib/fake-postgrest';
-import { postageLockRefusal, savedDoLockRefusal } from '../src/scm/lib/postage-goods-lock';
+import { postageLockRefusal, postageLockRefusals, savedDoLockRefusal, shippedDoLockRefusal, soLineEditLockRefusal } from '../src/scm/lib/postage-goods-lock';
 
 type Row = Record<string, unknown>;
 type Sb = Parameters<typeof postageLockRefusal>[0];
 const tables: Record<string, Row[]> = {};
 const sb = () => fakeSb(tables, {}, [], [], null) as unknown as Sb;
 
-const order = (id: string, over: Row): Row => ({ id, do_number: id, company_id: 1, status: 'DRAFT', delivery_type: 'LORRY', so_doc_no: null, warehouse_id: 'W1', migrated_no_stock: false, courier_order_ref: null, ...over });
+const order = (id: string, over: Row): Row => ({ id, do_number: id, company_id: 1, status: 'DRAFT', delivery_type: 'LORRY', so_doc_no: null, warehouse_id: 'W1', migrated_no_stock: false, courier_order_ref: null, courier_status: null, ...over });
 const line = (doId: string, soItemId: string, qty: number, over: Row = {}): Row => ({ id: `${doId}-${soItemId}`, delivery_order_id: doId, company_id: 1, so_item_id: soItemId, item_code: 'PILLOW', item_group: 'accessory', description: 'Pillow', qty, ...over });
 const soLine = (id: string, doc: string, qty: number, over: Row = {}): Row => ({ id, doc_no: doc, company_id: 1, item_code: 'PILLOW', item_group: 'accessory', qty, cancelled: false, warehouse_id: 'W1', line_no: 1, ...over });
 const onHand = (qty: number) => { tables.inventory_balances = [{ company_id: 1, warehouse_id: 'W1', item_code: 'PILLOW', variant_key: '', qty }]; };
 const confirmLorry = () => savedDoLockRefusal(sb(), 1, 'LORRY-1');
-const HELD = { status: 409, body: { error: 'held_for_postage', message: "1 Pillow set aside for postage: POST-1 is waiting for the courier's answer. Try again when that DO is confirmed or cancelled." } };
+const HELD = { status: 409, body: { error: 'held_for_postage', message: "1 Pillow set aside for postage: POST-1 is waiting for the courier's answer. Try again when that DO is confirmed or cancelled.", waitingDos: [{ id: 'POST-1', doNumber: 'POST-1' }] } };
 
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
@@ -50,6 +50,7 @@ describe('goods of a postage DO that waits for the courier', () => {
     ['a plain draft holds nothing', { courier_order_ref: null }],
     ['a confirmed one holds nothing: its stock already left', { status: 'LOADED' }],
     ['a cancelled one holds nothing', { status: 'CANCELLED' }],
+    ['one whose courier order is cancelled holds nothing, though it keeps its ref', { courier_status: 'CANCELLED' }],
     ['goods in another warehouse are not the same goods', { warehouse_id: 'W2' }],
     ['another company holds nothing here', { company_id: 2 }],
   ])('%s', async (_name, change) => {
@@ -87,5 +88,52 @@ describe('goods of a postage DO that waits for the courier', () => {
 
   test('a database without the TMS columns holds nothing', async () => {
     expect(await savedDoLockRefusal(failing({ message: 'no column', code: '42703' }), 1, 'LORRY-1')).toBeNull();
+  });
+
+  test('many that wait: the message names two and stays short enough to be shown, the list names all', async () => {
+    const many = Array.from({ length: 6 }, (_, i) => `HC-DO-2612-10${i}`);
+    tables.delivery_orders = [...many.map((id) => order(id, { delivery_type: 'POSTAGE', courier_order_ref: id })), order('LORRY-1', {})];
+    tables.delivery_order_items = [...many.map((id, i) => line(id, `P${i}`, 1, { description: 'Memory foam contour pillow with bamboo cover, king size, twin pack, white' })), line('LORRY-1', 'B', 1)];
+    const refusal = await confirmLorry();
+    expect(refusal!.body.message).toContain('HC-DO-2612-100, HC-DO-2612-101 and 4 more are waiting');
+    expect(refusal!.body.message.length).toBeLessThan(200);
+    expect(refusal!.body.waitingDos!.map((d) => d.doNumber)).toEqual(many);
+  });
+
+  test('a hundred deliveries are judged on one set of reads', async () => {
+    const reads: string[] = [];
+    const counted = { from: (t: string) => { reads.push(t); return (sb() as unknown as { from: (t: string) => unknown }).from(t); } } as unknown as Sb;
+    const takings = Array.from({ length: 100 }, (_, i) => ({ doId: `D${i}`, warehouseId: i === 0 ? 'W2' : 'W1', lines: [{ lineRef: `L${i}`, soItemId: null, itemCode: 'PILLOW', itemGroup: 'accessory', qty: 1 }] }));
+    const answers = await postageLockRefusals(counted, 1, takings);
+    expect(answers[0]).toBeNull();
+    expect(answers.slice(1).every((a) => a?.status === 409)).toBe(true);
+    expect(reads.length).toBeLessThan(10);
+  });
+
+  describe('a DO that is saved', () => {
+    const more = [{ lineRef: 'x', soItemId: null, itemCode: 'PILLOW', itemGroup: 'accessory', qty: 1 }];
+    test.each<[string, Row, number | null]>([
+      ['shipped: more units are refused', { status: 'LOADED' }, 409],
+      ['still a draft: nothing moves', { status: 'DRAFT' }, null],
+      ['migrated goods: nothing moves', { status: 'LOADED', migrated_no_stock: true }, null],
+    ])('%s', async (_name, change, status) => {
+      Object.assign(tables.delivery_orders![1]!, change);
+      expect((await shippedDoLockRefusal(sb(), 1, 'LORRY-1', more))?.status ?? null).toBe(status);
+    });
+
+    const at = (warehouseId: string | null, qty: number, itemCode = 'PILLOW') => ({ itemCode, itemGroup: 'accessory', warehouseId, qty });
+    test.each<[string, Row, ReturnType<typeof at>, ReturnType<typeof at>, number | null]>([
+      ['another warehouse takes every unit from it', {}, at('W2', 1), at('W1', 1), 409],
+      ['the warehouse of the DO counts when the line has none', {}, at('W2', 1), at(null, 1), 409],
+      ['another warehouse with nothing set aside', {}, at('W1', 1), at('W2', 1), null],
+      ['another item takes every unit', {}, at('W1', 1, 'BOLSTER'), at('W1', 1), 409],
+      ['one unit more', {}, at('W1', 1), at('W1', 2), 409],
+      ['one unit less', {}, at('W1', 2), at('W1', 1), null],
+      ['no change', {}, at('W1', 1), at('W1', 1), null],
+      ['a draft moves nothing', { status: 'DRAFT' }, at('W2', 1), at('W1', 5), null],
+    ])('an SO line edit: %s', async (_name, change, before, after, status) => {
+      Object.assign(tables.delivery_orders![1]!, { status: 'LOADED', ...change });
+      expect((await soLineEditLockRefusal(sb(), 1, 'LORRY-1', before, after))?.status ?? null).toBe(status);
+    });
   });
 });
