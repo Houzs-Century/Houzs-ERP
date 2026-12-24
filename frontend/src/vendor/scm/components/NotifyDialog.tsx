@@ -19,6 +19,7 @@ import {
   createContext, useCallback, useContext, useState,
   type CSSProperties, type ReactNode,
 } from 'react';
+import { POSTAGE_HELD_TOLD } from '../lib/postage-held';
 
 const backdrop: CSSProperties = {
   position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.28)',
@@ -76,7 +77,7 @@ const NotifyContext = createContext<NotifyFn | null>(null);
 export function NotifyProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<(NotifyOpts & { resolve: () => void }) | null>(null);
   const notify = useCallback<NotifyFn>(
-    (opts) => new Promise<void>((resolve) => {
+    (opts) => opts.body === POSTAGE_HELD_TOLD ? Promise.resolve() : new Promise<void>((resolve) => {
       setState((prev) => { prev?.resolve(); return { ...opts, resolve }; });
     }),
     [],

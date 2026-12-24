@@ -294,3 +294,12 @@ describe('soNumbers: every SO the DO carries goods for (its lines), the header o
     expect(await soNumbers()).toEqual(['SO-1']);
   });
 });
+
+test('goods set aside for another parcel that waits for the courier: cannotShip names that DO', async () => {
+  tables.delivery_orders!.push({ id: id(5), company_id: 1, delivery_type: 'POSTAGE', do_number: 'DO-5', so_doc_no: 'SO-5', status: 'DRAFT', warehouse_id: WH, courier_order_ref: 'R-5' });
+  tables.delivery_order_items!.push({ id: id(51), company_id: 1, delivery_order_id: id(5), so_item_id: null, item_code: 'ACC-PILLOW', description: 'Pillow', qty: 4 });
+  tables.mfg_sales_order_items = ['ACC-PILLOW', 'ACC-BOLSTER'].map((item_code, i) => ({ id: id(700 + i), company_id: 1, doc_no: 'SO-1', item_code, qty: 5, cancelled: false, warehouse_id: WH }));
+  tables.mfg_sales_orders = [{ doc_no: 'SO-1', company_id: 1, status: 'CONFIRMED', on_hold: false }];
+  const body = await (await call(id(1))).json() as { deliveryOrders: { cannotShip: { error: string; message: string } | null }[] };
+  expect(body.deliveryOrders[0]!.cannotShip).toMatchObject({ error: 'held_for_postage', message: expect.stringContaining('DO-5') });
+});

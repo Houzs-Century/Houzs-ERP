@@ -256,3 +256,29 @@ describe('changing the customer details after the DO', () => {
     expect(tables.mfg_sales_orders[0].phone).toBe('+60162336952');
   });
 });
+
+describe('a product line after the DO, and goods set aside for a postage DO (owner 2026-12-24)', () => {
+  const waitingInA = () => {
+    perms.add('scm.so.edit_lines_after_do');
+    tables.mfg_sales_order_items[0].warehouse_id = 'wh-b';
+    tables.delivery_orders.push({ id: 'do-post', do_number: 'HC-DO-2612-100', so_doc_no: 'OTHER', status: 'DRAFT', company_id: 1, delivery_type: 'POSTAGE', courier_order_ref: 'R-1', warehouse_id: 'wh-a' });
+    tables.delivery_order_items.push({ id: 'doi-9', delivery_order_id: 'do-post', so_item_id: null, item_code: 'BF-QUEEN', item_group: 'bedframe', qty: 1, company_id: 1 });
+    tables.inventory_balances = [{ company_id: 1, warehouse_id: 'wh-a', item_code: 'BF-QUEEN', variant_key: '', qty: 1 }];
+  };
+  const moveToA = () => call('PATCH', '/items/line-bed', { warehouseId: 'wh-a', afterDo: true });
+
+  test('a shipped line cannot move to the warehouse whose last unit is set aside', async () => {
+    waitingInA();
+    const res = await moveToA();
+    expect(await res.json()).toMatchObject({ error: 'held_for_postage', waitingDos: [{ id: 'do-post', doNumber: 'HC-DO-2612-100' }] });
+    expect(res.status).toBe(409);
+    expect(tables.mfg_sales_order_items[0].warehouse_id).toBe('wh-b');
+  });
+
+  test('on a draft DO the lock is not asked: no stock moves', async () => {
+    waitingInA();
+    tables.delivery_orders[0].status = 'DRAFT';
+    expect(await (await moveToA()).json()).toMatchObject({ ok: true });
+    expect(tables.mfg_sales_order_items[0].warehouse_id).toBe('wh-a');
+  });
+});

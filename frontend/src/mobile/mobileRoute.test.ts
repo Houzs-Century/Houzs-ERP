@@ -74,6 +74,13 @@ describe("resolveMobileRoute", () => {
       .toEqual({ t: "locked", label: "Sales Orders" });
   });
 
+  it("deep-links a single delivery order by its id, gated on the DO list", () => {
+    const id = "0b8f6a52-3c1d-4e7a-9f20-1a2b3c4d5e6f";
+    expect(resolveMobileRoute(`/scm/delivery-orders/${id}`, ALL, ALL)).toEqual({ t: "do-detail", id });
+    expect(resolveMobileRoute(`/scm/delivery-orders/${id}`, ALL.filter((d) => d.to !== "/scm/delivery-orders"), ALL))
+      .toEqual({ t: "locked", label: "Delivery Orders" });
+  });
+
   it("uses Members as the default for a bare /team URL", () => {
     expect(resolveMobileRoute("/team", ALL, ALL))
       .toEqual({ t: "menu", to: "/team?tab=members", label: "Members" });

@@ -11,7 +11,8 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { authedFetch, type SaveProblem } from "../vendor/scm/lib/authed-fetch";
 import { reportInBandFailure, type InBandFailure } from "../vendor/scm/lib/mutation-error";
-import { lineWriteFailure, lineWriteSaveMessage, type LineWriteFailure } from "../vendor/scm/lib/line-write-failures";
+import { lineWriteFailure, lineWriteSaveMessage, namedFailures, type LineWriteFailure } from "../vendor/scm/lib/line-write-failures";
+import { isPostageHeldTold, POSTAGE_HELD_BACK_TO_SO, tellPostageHeldOnce } from "../vendor/scm/lib/postage-held-dialog";
 import { amendmentVariants, amendmentVariantsKey, amendmentRequestedUnitPriceSen, amendmentPriceFields, storedLineRemark } from "../vendor/scm/lib/so-amendment-line-diff";
 import { photoLabel, photoUploadFailure, photoUploadFailureMessage, unmatchedLinePhotos, type PhotoUploadFailure } from "../vendor/scm/lib/photo-upload-failures";
 import { runSoVersionedMutation } from "../vendor/scm/lib/so-versioned-mutation";
@@ -1709,7 +1710,7 @@ export function MobileNewSO({
 
         if (!lineEditingBlocked || chargeAdds || linesAfterDo) {
           if (leaseToken) {
-            const failures = await applyLineDiff(docNo, leaseToken);
+            const failures = await tellPostageHeldOnce(() => applyLineDiff(docNo, leaseToken), POSTAGE_HELD_BACK_TO_SO);
             if (failures.length > 0) {
               const err = new Error(lineWriteSaveMessage(failures)) as Error & { lineWriteFailures?: LineWriteFailure[] };
               err.lineWriteFailures = failures;
@@ -1789,7 +1790,14 @@ export function MobileNewSO({
       }
       const lineWriteFailures = (e as { lineWriteFailures?: LineWriteFailure[] } | null)?.lineWriteFailures;
       if (lineWriteFailures && lineWriteFailures.length > 0) {
-        void notify({ title: "Couldn't save your changes", body: lineWriteSaveMessage(lineWriteFailures), tone: "error" });
+        const others = lineWriteFailures.filter((f) => !isPostageHeldTold(f));
+        const held = others.length < lineWriteFailures.length;
+        if (others.length > 0) void notify({ title: "Couldn't save your changes", body: held ? `${namedFailures(others)}.` : lineWriteSaveMessage(others), tone: "error" });
+        if (held && docNo) {
+          invalidateSoShared(qc);
+          allowLeave(); if (onSaved) onSaved(docNo);
+          else onBack();
+        }
       } else {
         /* Aggregated save-gate failure (validation_failed) — show EVERY reason at
            once, same popup + list as desktop (owner 2026-07-18). Anything else

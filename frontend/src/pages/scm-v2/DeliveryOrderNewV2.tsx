@@ -1,6 +1,7 @@
 
 import { DO_SPEC_LOCKED_MESSAGE, doSpecLocked } from '../../vendor/shared/do-spec-lock';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -24,6 +25,7 @@ import {
   useSoConversionSource,
   useDeliverableSoLinesForDoc,
 } from "../../vendor/scm/lib/delivery-order-queries";
+import { settleDoLineWrites } from "../../vendor/scm/lib/postage-held-dialog";
 import { useIdempotencyKey } from "../../lib/idempotency";
 import { readScmHandoff, removeScmHandoff } from "../../lib/scmHandoffStorage";
 import { useSoDropdownOptions, optionsOrFallback } from "../../vendor/scm/lib/so-dropdown-options-queries";
@@ -459,6 +461,16 @@ function FromSoPickerModal({
 
 
 export function DeliveryOrderNewV2() {
+  const qc = useQueryClient();
+  const [loads, setLoads] = useState(0);
+  const reload = (id: string) => {
+    qc.removeQueries({ queryKey: ["mfg-delivery-order-detail", id] });
+    setLoads((n) => n + 1);
+  };
+  return <DeliveryOrderForm key={loads} onReload={reload} />;
+}
+
+function DeliveryOrderForm({ onReload }: { onReload: (id: string) => void }) {
   const navigate = useNavigate();
   const { touched: formTouched, markTouched } = useFormTouched();
   const { allowLeave } = useLeaveGuard(formTouched, null);
@@ -936,7 +948,7 @@ export function DeliveryOrderNewV2() {
         }
       }
       if (added.length > 0) ops.push(addItem.mutateAsync({ id: editId, items: added }));
-      await Promise.all(ops);
+      if (!(await settleDoLineWrites(ops, () => onReload(editId)))) return;
       await updateHeader.mutateAsync({ id: editId, ...buildHeaderBody() });
       setFlash("Delivery order updated");
       allowLeave();
@@ -956,6 +968,20 @@ export function DeliveryOrderNewV2() {
   const secondarySubmit = () => (editId ? doSaveEdit() : doCreate(true));
 
   const submitting = createDo.isPending || savingEdit;
+
+  if (editId && !editSeeded) {
+    const failed = doDetail.isError && !doDetail.isFetching;
+    return (
+      <div role={failed ? "alert" : "status"} className="flex flex-col items-start gap-3 py-6 text-[13px] text-ink-secondary">
+        <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">Edit Delivery Order</h1>
+        <p>{failed ? "This delivery order could not be loaded, so it cannot be edited yet." : "Loading the delivery order…"}</p>
+        <div className="flex gap-2">
+          {failed && <Button icon={<RefreshCw size={14} />} onClick={() => void doDetail.refetch()}>Try again</Button>}
+          <Button variant="ghost" icon={<ArrowLeft size={14} />} onClick={goList}>Delivery Orders</Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <FormTouchScope onTouch={markTouched}>

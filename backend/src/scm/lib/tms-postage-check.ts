@@ -107,7 +107,7 @@ export async function blockedSos(sb: Sb, companyId: number, soNumbers: readonly 
 type LegsOf = (d: CheckedDo, goods: readonly CheckedLine[], soLines: ReadonlyMap<string, SoLine>) => Map<string, DoLineLeg[]>;
 
 async function shipLegs(sb: Sb, goods: readonly CheckedLine[]): Promise<LegsOf> {
-  const loan = await loadLoanExits(sb, goods.flatMap((l) => l.so_item_id ?? []), DO_SHIPPED_STATES);
+  const loan = await loadLoanExits(sb, goods.flatMap((l) => l.so_item_id ?? []), DO_SHIPPED_STATES, new Map());
   if (!loan.ok) throw new Error(loan.reason);
   const loanWarehouses = [...new Set([...loan.exits.values()].map((e) => e.warehouseId))];
   const taken = await loadLoanTakenByOtherDos(sb, [...loan.exits.keys()], loanWarehouses, null);
