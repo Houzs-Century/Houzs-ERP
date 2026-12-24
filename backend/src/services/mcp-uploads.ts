@@ -85,10 +85,24 @@ export async function confirmUpload(deps: RouteWriteDeps, row: PendingAction, cl
   if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);
   await deps.finish(row.id, "done", `HTTP ${res.status}`);
   await deps.audit({ action: "ai_connector.write", entityType: t.module, entityId: path.slice(0, 200), summary: `Through the AI Connector (approved by the person in the ERP): ${row.summary}`.slice(0, 500), meta: { via: AI_CONNECTOR_VIA, confirmationId: row.id, clientId, method, path, upload: t.key, tier: "high", company, status: res.status, file: { name: file.fileName, mime: file.mime, bytes: Math.floor((file.b64.length * 3) / 4) } }, actorId: deps.user.id, actorEmail: deps.user.email });
-  return { text: out.text, isError: false, status: res.status, note: "", target };
+  return { text: `${out.text}${stuckLockNote(res.body)}`, isError: false, status: res.status, note: "", target };
 }
 
+const stuckLockNote = (body: unknown): string => {
+  const note = (body as { mcpNote?: unknown } | null)?.mcpNote;
+  return typeof note === "string" && note ? ` ${note}` : "";
+};
+
 /** The sales-order line routes demand the order's edit lock; the confirm reserves one around the call and gives it back (owner 2026-12-24). */
+/* The order route answers {salesOrder, items, pwpCodes}, so the version is under salesOrder, which is where the
+   ERP's own screen reads it (so-versioned-mutation.ts). Reading the top level found 0 every time and refused every
+   approved photo, so the shape is asserted here rather than assumed (owner 2026-12-24). */
+export function soVersionOf(value: unknown): number | null {
+  const body = (value ?? {}) as { salesOrder?: { version?: unknown } | null; version?: unknown };
+  const raw = Number(body.salesOrder?.version ?? body.version ?? 0);
+  return Number.isInteger(raw) && raw >= 1 ? raw : null;
+}
+
 async function writeHoldingTheLock(
   deps: RouteWriteDeps,
   rowId: string,
@@ -100,7 +114,7 @@ async function writeHoldingTheLock(
   if (!docNo) return { problem: "That change cannot be done through the AI.", status: 400 };
   const order = await deps.read(`/api/scm/mfg-sales-orders/${encodeURIComponent(docNo)}`, company);
   if (!order.ok) return { problem: "Not done: the order could not be read as you any more.", status: order.status };
-  const version = Number((order.value as { version?: unknown } | null)?.version ?? 0);
-  if (!Number.isInteger(version) || version < 1) return { problem: "Not done: the order did not say which version it is on.", status: 409 };
+  const version = soVersionOf(order.value);
+  if (version === null) return { problem: "Not done: the order did not say which version it is on.", status: 409 };
   return await withSoLineLease(deps, { rowId, docNo, company, version }, run);
 }

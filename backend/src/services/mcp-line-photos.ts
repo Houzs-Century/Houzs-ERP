@@ -84,7 +84,7 @@ const lineOf = (x: Obj, at: number): SoLine => ({
 export const LOCK_LINE =
   "If a colleague has this order open for editing when you approve it, nothing is written and the card says so.";
 export const PO_CARRY_LINE =
-  "If this line is on a purchase order, the ERP puts the same photo on that purchase-order line too, which is what its own screen does; a cancelled purchase order is left alone.";
+  "The ERP also tries to put the same photo on any purchase-order line bound to this one, which is what its own screen does; a cancelled purchase order is left alone. That part is best effort: if it does not go through, the photo is still on the sales-order line and nothing says so, so check the purchase order if it matters to you.";
 
 /** How a line is described on the card: its number, its item code and what it is. */
 export const lineLabel = (l: SoLine): string => `line ${l.no}${l.itemCode ? ` ${l.itemCode}` : ""}${l.description ? ` (${l.description})` : ""}`;

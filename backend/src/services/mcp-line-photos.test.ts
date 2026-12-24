@@ -7,11 +7,11 @@ import { WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { AWAITING_APPROVAL, pendingFileRow, type ModuleSwitches, type PendingAction } from "./mcp-store";
 import { servableFile } from "./mcp-file-checks";
 import { registerUploadTarget, uploadAddress, uploadBody, uploadTargetOf } from "./mcp-upload-targets";
-import { confirmUpload, proposeUpload, type UploadRequest } from "./mcp-uploads";
+import { confirmUpload, soVersionOf, proposeUpload, type UploadRequest } from "./mcp-uploads";
 import { LEASE_HELD, LEASE_MOVED } from "./mcp-so-lease";
 import { innerWriteHeaders, MCP_ACTION_HEADER } from "./mcp-inner";
 import { SO_EDIT_LEASE_HEADER } from "../scm/lib/so-edit-lease";
-import { LOCK_LINE, LINE_SEP, lineParts, linePart, proposeLinePhoto, registerLinePhotoTarget, SO_LINE_PHOTO, soLineOf } from "./mcp-line-photos";
+import { LOCK_LINE, PO_CARRY_LINE, LINE_SEP, lineParts, linePart, proposeLinePhoto, registerLinePhotoTarget, SO_LINE_PHOTO, soLineOf } from "./mcp-line-photos";
 
 type Obj = Record<string, unknown>;
 const ascii = (t: string): number[] => [...t].map((ch) => ch.charCodeAt(0));
@@ -25,8 +25,8 @@ const DOC = "ZZTEST-SO-0001";
 const L1 = "aaaaaaaa-1111-4111-8111-111111111111";
 const L2 = "bbbbbbbb-2222-4222-8222-222222222222";
 const ORDER = {
-  version: 7,
-  salesOrder: { doc_no: DOC },
+  salesOrder: { doc_no: DOC, version: 7 },
+  pwpCodes: [],
   items: [
     { id: L1, line_no: 1, item_code: "ZZTEST-SOFA", description: "3 seater", photo_urls: ["so-items/x/1.jpg"], cancelled: false },
     { id: L2, line_no: 2, item_code: "ZZTEST-TABLE", description: "coffee table", photo_urls: null, cancelled: false },
@@ -59,13 +59,14 @@ function fakeDb(rows: Array<Record<string, unknown>>): { prepare: (sql: string) 
 const user = { id: 9, email: "zztest@houzs.test", name: "ZZTEST Staff", status: "active", permissions: ["*"], permissions_set: new Set(["*"]), page_access: {}, company: "HOUZS" } as unknown as AuthUser;
 
 type Call = { method: string; path: string; upload: unknown; lease: string | null; body: unknown };
-type Harness = { rows: PendingAction[]; reads: string[]; writes: Call[]; deps: RouteWriteDeps; slot: { read: (p: string, q?: Obj) => Promise<DocRead>; company: string | null; proposeUpload: (r: UploadRequest) => Promise<ReturnType<typeof proposeUpload>> extends never ? never : ReturnType<typeof proposeUpload> } };
+type Harness = { held: () => string | null; rows: PendingAction[]; reads: string[]; writes: Call[]; deps: RouteWriteDeps; slot: { read: (p: string, q?: Obj) => Promise<DocRead>; company: string | null; proposeUpload: (r: UploadRequest) => Promise<ReturnType<typeof proposeUpload>> extends never ? never : ReturnType<typeof proposeUpload> } };
 
-function harness(opts: { order?: Obj | null; status?: number; heldBy?: string; failPost?: boolean } = {}): Harness {
+function harness(opts: { releaseFails?: boolean; throwOnPost?: boolean; order?: Obj | null; status?: number; heldBy?: string; failPost?: boolean } = {}): Harness {
   const rows: PendingAction[] = [];
   const reads: string[] = [];
   const writes: Call[] = [];
   let held: string | null = opts.heldBy ?? null;
+  let version = Number((ORDER as { salesOrder: { version: number } }).salesOrder.version);
   const read = async (path: string): Promise<DocRead> => {
     reads.push(path);
     if (opts.status && opts.status !== 200) return { ok: false, status: opts.status, message: "no", note: "" };
@@ -87,18 +88,21 @@ function harness(opts: { order?: Obj | null; status?: number; heldBy?: string; f
        (requireSoLineWriteLease, owner 2026-12-24). */
     write: async (_id: string, method: string, path: string, body: unknown, _company: unknown, upload: unknown, lease?: string | null) => {
       writes.push({ method, path, upload, lease: lease ?? null, body });
+      if (opts.throwOnPost && method === "POST") throw new Error("the network went away mid-write");
       const b = (body ?? {}) as Obj;
       if (method === "PATCH" && path === `/api/scm/mfg-sales-orders/${DOC}`) {
-        if (Number(b.version) !== Number((ORDER as Obj).version)) return { status: 409, body: { error: "so_version_conflict" } };
+        if (Number(b.version) !== version) return { status: 409, body: { error: "so_version_conflict", currentVersion: version } };
         if (b.reserveLineWrites === true) {
           if (held) return { status: 409, body: { error: "so_edit_lease_conflict", reason: "held" } };
           held = String(b.lineWriteLeaseToken ?? "");
-          return { status: 200, body: { ok: true, reserved: true, leaseToken: held } };
+          version += 1;
+          return { status: 200, body: { ok: true, reserved: true, version, leaseToken: held } };
         }
         if (b.completeLineWrites === true) {
+          if (opts.releaseFails) return { status: 500, body: { error: "update_failed" } };
           if (held !== String(b.lineWriteLeaseToken ?? "")) return { status: 409, body: { error: "so_edit_lease_conflict" } };
           held = null;
-          return { status: 200, body: { ok: true, released: true } };
+          return { status: 200, body: { ok: true, released: true, version } };
         }
         return { status: 200, body: { ok: true } };
       }
@@ -110,7 +114,7 @@ function harness(opts: { order?: Obj | null; status?: number; heldBy?: string; f
     now: () => Date.parse("2026-12-24T00:00:00Z"),
     approvalsUrl: () => "https://zztest.invalid/ai-connector?approvals=1",
   } as unknown as RouteWriteDeps;
-  return { rows, reads, writes, deps, slot: { read: read as Harness["slot"]["read"], company: "HOUZS", proposeUpload: (req: UploadRequest) => proposeUpload(deps, req) } as Harness["slot"] };
+  return { rows, reads, writes, deps, held: () => held, slot: { read: read as Harness["slot"]["read"], company: "HOUZS", proposeUpload: (req: UploadRequest) => proposeUpload(deps, req) } as Harness["slot"] };
 }
 
 const ask = (h: Harness, args: Obj) => proposeLinePhoto(h.slot, { doc_no: DOC, file_name: "front.png", mime: "image/png", base64: PNG, ...args });
@@ -230,7 +234,7 @@ describe("the card the person sees", () => {
     expect(card).toContain("Look at the photo on this card before you approve it: it is the photo that goes in.");
     expect(card).toContain("Nothing already there is replaced or removed.");
     /* The handler calls so-photo-po-carry.ts, so the card says so: owner 2026-12-24. */
-    expect(card).toContain("If this line is on a purchase order, the ERP puts the same photo on that purchase-order line too");
+    expect(card).toContain(PO_CARRY_LINE);
     expect(row.payload.tier).toBe("high");
     expect(row.payload.path).toBe(`/api/scm/mfg-sales-orders/${DOC}/items/${L1}/photos`);
     expect(row.payload.beforePath).toBe(`/api/scm/mfg-sales-orders/${DOC}`);
@@ -269,7 +273,9 @@ describe("the photo reaches the ERP only on the person's Approve", () => {
       `PATCH /api/scm/mfg-sales-orders/${DOC}`,
     ]);
     expect((h.writes[0] as { body: Obj }).body).toMatchObject({ version: 7, reserveLineWrites: true });
-    expect((h.writes[2] as { body: Obj }).body).toMatchObject({ version: 7, completeLineWrites: true });
+    /* 8, not 7: a reserve bumps the order's version, and the route checks the version before it will release the
+       lock, so giving back the version that was READ leaves the order locked (owner 2026-12-24). */
+    expect((h.writes[2] as { body: Obj }).body).toMatchObject({ version: 8, completeLineWrites: true });
     expect((h.writes[1] as { lease: string | null }).lease).toBe((h.writes[0] as { body: { lineWriteLeaseToken: string } }).body.lineWriteLeaseToken);
     const w = h.writes[1] as { method: string; path: string; upload: { target: { key: string }; file: { b64: string; mime: string } } };
     expect(w.method).toBe("POST");
@@ -379,8 +385,36 @@ describe("the order's edit lock, which these routes demand of every writer", () 
     expect(h.writes.filter((w) => w.method === "POST")).toEqual([]);
   });
 
+  it("reads the version where the order route really puts it, under salesOrder", async () => {
+    expect(soVersionOf(ORDER)).toBe(7);
+    expect(soVersionOf({ items: [], pwpCodes: [] })).toBe(null);
+    const h = harness({ order: { items: (ORDER as { items: unknown[] }).items, pwpCodes: [] } });
+    await ask(h, { line: 2 });
+    const out = await confirmUpload(h.deps, h.rows[0] as PendingAction, "zztest-client", true);
+    expect(out.isError).toBe(true);
+    expect(h.writes).toEqual([]);
+  });
+
+  it("is given back when the write throws, not only when it answers badly", async () => {
+    const h = harness({ throwOnPost: true });
+    await ask(h, { line: 2 });
+    await confirmUpload(h.deps, h.rows[0] as PendingAction, "zztest-client", true).catch(() => undefined);
+    const last = h.writes[h.writes.length - 1] as { body: Obj };
+    expect(last.body).toMatchObject({ completeLineWrites: true });
+    expect(h.held()).toBe(null);
+  });
+
+  it("says the photo is in when the lock would not come back, instead of calling it a failure", async () => {
+    const h = harness({ releaseFails: true });
+    await ask(h, { line: 2 });
+    const out = await confirmUpload(h.deps, h.rows[0] as PendingAction, "zztest-client", true);
+    expect(out.isError).toBe(false);
+    expect(out.text).toContain("The photo is in");
+    expect(out.text).toContain("stays locked");
+  });
+
   it("is refused when the order is on a version the reserve does not accept", async () => {
-    const h = harness({ order: { ...ORDER, version: 99 } });
+    const h = harness({ order: { ...ORDER, salesOrder: { doc_no: DOC, version: 99 } } });
     await ask(h, { line: 2 });
     const out = await confirmUpload(h.deps, h.rows[0] as PendingAction, "zztest-client", true);
     expect(out.isError).toBe(true);
