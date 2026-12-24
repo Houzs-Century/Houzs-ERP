@@ -1,5 +1,7 @@
 import { describe, expect, test, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { RouteSuggestModal, suggestionsByPlate } from './RouteSuggest';
 import type { FleetDocRow, LorryRun } from './board-data';
 import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-queries';
@@ -7,6 +9,9 @@ import type { PlanningOrder } from '../../../vendor/scm/lib/delivery-planning-qu
 const approve = { mutate: vi.fn(), isPending: false };
 const record = { mutate: vi.fn(), isPending: false };
 vi.mock('../../../vendor/scm/lib/trips-queries', () => ({ useApproveStopOrder: () => approve, useRecordRouteDecision: () => record }));
+
+const { authedFetch } = vi.hoisted(() => ({ authedFetch: vi.fn() }));
+vi.mock('../../../vendor/scm/lib/authed-fetch', () => ({ authedFetch }));
 
 const doc = (soDocNo: string, stopNo: number): FleetDocRow => ({
   soDocNo, stopNo, rowType: 'so', status: 'scheduled', customer: soDocNo, slotLabel: '9am-6pm', phone: null,
@@ -16,8 +21,65 @@ const run = { trip: { id: 't1', planned_depart_at: null }, plate: 'VQE 9058', dr
 const points = new Map([['FAR', { lat: 3, lng: 101.8 }], ['NEAR', { lat: 3, lng: 101.6 }], ['MID', { lat: 3, lng: 101.7 }]]);
 const suggestion = suggestionsByPlate([run], points, () => ({ lat: 3, lng: 101.5 })).get('VQE9058')!;
 
+const render = (ui: ReactElement) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderBare(ui, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+};
+
+describe('sending a customer their new time', () => {
+  const crew = { driver_1_name: 'Driver A', driver_1_contact: '+60120000000', driver_1_ic: null, lorry_plate: 'VQE 9058' };
+  const sentTo = () => authedFetch.mock.calls.filter(([url]) => url === '/delivery-messages/send').map(([, init]) => JSON.parse(init.body));
+  const server = (on: boolean, reply: () => unknown) => authedFetch.mockImplementation(async (url: string) => (url === '/delivery-messages/route-change' ? { on } : reply()));
+  const approved = async (withCrew: object | null) => {
+    const crewed = { ...run, docs: run.docs.map((d) => ({ ...d, order: { ...d.order, so_doc_no: d.soDocNo, crew: withCrew } })) } as unknown as LorryRun;
+    render(<RouteSuggestModal run={crewed} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    await waitFor(() => expect(authedFetch).toHaveBeenCalled());
+    fireEvent.click(screen.getByText('Approve new order'));
+    await act(async () => { approve.mutate.mock.calls[0]![1].onSuccess(); });
+  };
+  const ok = (docNo: string) => ({ sent: [{ phone: 'x', docNos: [docNo], httpCode: 200 }], failed: [], skipped: [] });
+  beforeEach(() => { approve.mutate.mockReset(); authedFetch.mockReset(); });
+
+  test('switched off: drafts to copy, no Send button', async () => {
+    server(false, () => { throw new Error('must not send'); });
+    await approved(crew);
+    expect(screen.getByText('Customer messages: drafted, not sent')).toBeTruthy();
+    expect(screen.getAllByText('Copy message')).toHaveLength(suggestion.changes.length);
+    expect(screen.queryByText('Send WhatsApp')).toBeNull();
+    expect(sentTo()).toEqual([]);
+  });
+
+  test('switched on: approving sends nothing, and one press sends one customer their new time', async () => {
+    server(true, () => ok('NEAR'));
+    await approved(crew);
+    const near = await screen.findByRole('button', { name: 'Send WhatsApp to NEAR' });
+    expect(sentTo()).toEqual([]);
+    fireEvent.click(near);
+    await waitFor(() => expect(near.textContent).toBe('Sent'));
+    expect((near as HTMLButtonElement).disabled).toBe(true);
+    expect(sentTo()).toHaveLength(1);
+    expect(sentTo()[0]).toMatchObject({ docNos: ['NEAR'], kind: 'driver_info', routeChange: true, driverInfo: { driverName: 'Driver A', deliveryTime: expect.stringMatching(/^about \d+:\d\d [AP]M$/) } });
+  });
+
+  test('a refused send says why and can be pressed again', async () => {
+    server(true, () => ({ sent: [], failed: [{ phone: 'x', docNos: ['NEAR'], error: 'Connect has no enabled automation' }], skipped: [] }));
+    await approved(crew);
+    const near = await screen.findByRole('button', { name: 'Send WhatsApp to NEAR' });
+    fireEvent.click(near);
+    expect(await screen.findByText('Not sent: Connect has no enabled automation')).toBeTruthy();
+    expect((near as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test('an order with no driver cannot be sent', async () => {
+    server(true, () => ok('NEAR'));
+    await approved(null);
+    expect((await screen.findAllByText('Cannot send: no driver on this order.')).length).toBe(suggestion.changes.length);
+    expect(screen.queryByText('Send WhatsApp')).toBeNull();
+  });
+});
+
 describe('RouteSuggestModal', () => {
-  beforeEach(() => { approve.mutate.mockReset(); record.mutate.mockReset(); approve.isPending = false; record.isPending = false; });
+  beforeEach(() => { authedFetch.mockResolvedValue({ on: false }); approve.mutate.mockReset(); record.mutate.mockReset(); approve.isPending = false; record.isPending = false; });
 
   test('Approve sends only the moved stops plus the estimate of both orders', () => {
     render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);

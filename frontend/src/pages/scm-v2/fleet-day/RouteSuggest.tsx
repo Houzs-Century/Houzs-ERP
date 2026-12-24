@@ -11,7 +11,9 @@ import { formatCurrency } from '../../../lib/utils';
 import { fmtKm } from '../../../vendor/scm/lib/lorry-routes-queries';
 import { useEscapeLayer } from '../../../lib/escapeStack';
 import { useTabTrap } from '../../../lib/tabTrap';
-import { fmtMinutes, platekey, type LorryRun } from './board-data';
+import { useRouteChangeSendOn } from '../../../vendor/scm/lib/delivery-planning-queries';
+import { SendNewTime } from './SendNewTime';
+import { fmtMinutes, platekey, type FleetDocRow, type LorryRun } from './board-data';
 
 /** A suggestion plus what the lorry has really done so far (null: no stop reached yet). */
 export type PlateSuggestion = RouteSuggestion & { driven: DrivenRun | null };
@@ -65,17 +67,18 @@ export function compareRows(now: RunPlan, next: RunPlan, driven: DrivenRun | nul
   ];
 }
 
-/** A message for each customer whose stop moved, for the office to send by hand: nothing here sends it. PURE. */
-export function customerDrafts(run: LorryRun, suggestion: RouteSuggestion, date: string): Array<{ ref: string; customer: string; phone: string | null; text: string }> {
+/** A message for each customer whose stop moved, for the office to send by hand. PURE. */
+export function customerDrafts(run: LorryRun, suggestion: RouteSuggestion, date: string): Array<{ ref: string; customer: string; phone: string | null; time: string; order: FleetDocRow['order']; text: string }> {
   return suggestion.changes.flatMap((c) => {
     const d = run.docs.find((x) => x.soDocNo === c.ref);
     const at = suggestion.suggested.etaMin.get(c.ref);
     if (!d || at == null) return [];
     const name = d.customer || 'there';
+    const time = `about ${clock(at)}`;
     const slot = d.slotLabel ? ` (your slot ${d.slotLabel})` : '';
     return [{
-      ref: c.ref, customer: d.customer || c.ref, phone: d.phone,
-      text: `Hi ${name}, this is Houzs delivery. Your order ${c.ref} on ${date} is now planned for about ${clock(at)}${slot}. Please reply if that time does not suit you.`,
+      ref: c.ref, customer: d.customer || c.ref, phone: d.phone, time, order: d.order,
+      text: `Hi ${name}, this is Houzs delivery. Your order ${c.ref} on ${date} is now planned for ${time}${slot}. Please reply if that time does not suit you.`,
     }];
   });
 }
@@ -95,6 +98,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
     record.mutate({ tripId: run.trip.id, ...estimate }, { onSuccess: onClose });
   };
   const [done, setDone] = useState(false);
+  const sendOn = useRouteChangeSendOn();
   const [copied, setCopied] = useState<Set<string>>(new Set());
   const close = () => { if (!busy) onClose(); };
   useEscapeLayer(close, true);
@@ -270,7 +274,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
               <div className="text-[12.5px] text-ink">
                 <span className="font-bold text-primary-ink">Saved.</span> {run.driverName ?? 'The driver'}&apos;s run sheet now shows the new order ({suggestion.changes.length} stops renumbered) the next time the phone refreshes.
               </div>
-              <div className="font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-secondary">Customer messages: drafted, not sent</div>
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-brand text-ink-secondary">{sendOn ? 'Customer messages: each goes out only when you press Send' : 'Customer messages: drafted, not sent'}</div>
               {customerDrafts(run, suggestion, date).map((m) => (
                 <div key={m.ref} className="space-y-2 rounded-md border border-border bg-surface p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
@@ -284,6 +288,7 @@ export function RouteSuggestModal({ run, suggestion, date, onClose, onApplied }:
                     </button>
                   </div>
                   <p className="select-all text-[12px] text-ink-secondary">{m.text}</p>
+                  {sendOn && <SendNewTime order={m.order} customer={m.customer} time={m.time} />}
                 </div>
               ))}
             </div>

@@ -28,6 +28,7 @@ export type Env = {
    *  (Replaced the retired Seampify gateway, owner 2026-09-28.) */
   CONNECT_WEBHOOK_URL?: string;
   CONNECT_WEBHOOK_KEY?: string;
+  ROUTE_CHANGE_SEND_ENABLED?: string;
   POD_BUCKET: R2Bucket;
   SO_ITEM_PHOTOS: R2Bucket;
   PUBLIC_ASSETS: R2Bucket;

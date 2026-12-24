@@ -82,6 +82,7 @@ const sendSchema = z.object({
   // out, so the operator's opt-out wins over the backstop.
   excludeDocNos: z.array(z.string().min(1)).max(200).optional(),
   doIds: z.array(z.string().uuid()).max(400).optional(),
+  routeChange: z.boolean().optional(),
   driverInfo: z.object({
     driverName: z.string().trim().min(1).max(80),
     driverContact: z.string().trim().min(1).max(40),
@@ -90,6 +91,8 @@ const sendSchema = z.object({
     deliveryTime: z.string().trim().min(1).max(60),
   }).optional(),
 });
+
+const routeChangeSendOn = (env: Env): boolean => env.ROUTE_CHANGE_SEND_ENABLED === 'true';
 
 export interface SendDeliveryMessagesResult {
   sent: Array<{ phone: string; docNos: string[]; httpCode: number }>;
@@ -428,6 +431,8 @@ deliveryMessages.post('/cosiblings', async (c) => {
   return c.json({ siblings: found.siblings });
 });
 
+deliveryMessages.get('/route-change', (c) => c.json({ on: routeChangeSendOn(c.env) && isConnectConfigured(c.env) }));
+
 deliveryMessages.post('/send', async (c) => {
   if (!isConnectConfigured(c.env)) {
     return c.json({
@@ -441,6 +446,10 @@ deliveryMessages.post('/send', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid_body', reason: parsed.error.message }, 400);
   const docNos = [...new Set(parsed.data.docNos)];
   const kind = parsed.data.kind;
+  if (parsed.data.routeChange) {
+    if (!routeChangeSendOn(c.env)) return c.json({ error: 'route_change_send_off', reason: 'Sending a new time after a route change is switched off.' }, 403);
+    if (kind !== 'driver_info' || docNos.length !== 1) return c.json({ error: 'invalid_body', reason: 'A route change is sent as Driver Info, one order at a time.' }, 400);
+  }
   const extras: SendExtras = { driverInfo: parsed.data.driverInfo };
   if (kind === 'driver_info' && !extras.driverInfo) {
     return c.json({ error: 'invalid_body', reason: 'Driver Info needs the driver, contact, plate and time.' }, 400);
