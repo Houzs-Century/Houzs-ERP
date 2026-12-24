@@ -58,6 +58,7 @@ describe("removals staff make by hand, opened (owner 2026-12-25)", () => {
     expect(card(e)).toContain(shown);
     expect(card(e)).toContain(after);
     expect(card(e)).toContain("risk: high (it takes something away)");
+    expect(card(e)).not.toContain("could not be read");
     expect(e.rows[0]?.payload.tier).toBe("high");
     expect((await confirmRouteAction(e.deps, e.rows[0], "zztest", false)).isError).toBe(true);
     expect(e.writes).toEqual([]);
