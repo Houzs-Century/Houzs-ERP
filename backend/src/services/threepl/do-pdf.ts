@@ -9,7 +9,6 @@ import { fabricTracking } from "../../scm/routes/fabric-tracking";
 import { staff } from "../../scm/routes/staff";
 import { SCM_SYSTEM_STAFF_ID } from "../../scm/middleware/auth";
 import { getSupabaseService } from "../../db/supabase";
-import { resolveCompanyCode } from "../branding";
 import { publicUrl } from "../email";
 import { deliveryOrderPdf, PdfReadError, type PdfReader } from "../mcp-pdf";
 import { DO_JOBS } from "./deliveries";
@@ -65,7 +64,8 @@ export async function deliveryOrderForThreepl(env: Env, db: Db, who: ThreeplUser
   const own = await db.query(DO_JOBS, [who.threeplId, who.companyId]);
   if (!own.some((d) => str(d.key) === key)) return { ok: false, status: 404, error: "Delivery not found." };
   try {
-    const code = await resolveCompanyCode(env, who.companyId);
+    const code = str((await db.query("SELECT code FROM companies WHERE id = $1", [who.companyId]))[0]?.code).toUpperCase();
+    if (!code) throw new Error(`no code for company ${who.companyId}`);
     const pdf = await deliveryOrderPdf(erpReads(env, who.companyId, code), key);
     return { ok: true, bytes: pdf.bytes };
   } catch (e) {

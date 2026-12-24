@@ -39,6 +39,10 @@ async function portalDb(): Promise<Db> {
         const who = people.get(String(params[0]));
         return (who ? [{ id: 7, name: "Test Person", email: "person@example.com", company_id: who.companyId, threepl_id: who.threeplId, threepl_name: "Test Transport", stale: false }] : []) as unknown as T[];
       }
+      if (text.includes("FROM companies")) {
+        const code = params[0] === 1 ? "HOUZS" : params[0] === 2 ? "2990" : null;
+        return (code ? [{ code }] : []) as unknown as T[];
+      }
       if (text.includes("FROM scm.delivery_orders d")) {
         return FLEET.filter((d) => d.threeplId === params[0] && d.companyId === params[1])
           .map((d) => ({ key: d.key, so_doc_no: "SO-TEST-1", do_number: d.no, debtor_name: d.customer, status: "LOADED" })) as unknown as T[];
@@ -133,6 +137,13 @@ describe("a 3PL person downloads a Delivery Order", () => {
   it("asks for a sign-in when there is no session", async () => {
     expect((await ask("do-north", null)).status).toBe(401);
     expect((await ask("do-north", "made-up")).status).toBe(401);
+  });
+
+  it("prints nothing rather than another company's letterhead when the company cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const query = tdb.query.bind(tdb);
+    tdb.query = (text, params) => (text.includes("FROM companies") ? Promise.resolve([]) : query(text, params));
+    expect((await ask("do-sister", "sister-token")).status).toBe(500);
   });
 
   it("says so in words when the print cannot be made", async () => {
