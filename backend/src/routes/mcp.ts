@@ -30,7 +30,6 @@ import {
   actionOutcome,
   flowAnchorFromId,
   flowAnchorFromSearch,
-  MAX_CONFIRMED_PER_DAY,
   TOOL_FAILED,
   PENDING_TTL_MS,
   pdfKind,
@@ -58,7 +57,6 @@ import {
   claimPendingAction,
   peekPendingAction,
   markAwaitingApproval,
-  confirmedLastDay,
   connectionLive,
   dropClickTokens,
   consumeCode,
@@ -83,7 +81,7 @@ import { ALL_PAGES_MAX_ROWS, joinedReply, readAllPages } from "../services/mcp-a
 import { BULK_TOOL } from "../services/mcp-bulk";
 import { BULK_ROWS_PER_ACTION, bulkRunStore } from "../services/mcp-bulk-store";
 import { retryChange, type RetryOutcome } from "../services/mcp-retry";
-import { answerCacheKey, cachedAnswer, cacheTtlFor, chargeExtraReads, oauthThrottled, personSubject, RATE_LIMITED_NOTE, RATE_PER_DAY, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
+import { answerCacheKey, cachedAnswer, cacheTtlFor, chargeExtraReads, oauthThrottled, personSubject, RATE_LIMITED_NOTE, RATE_PER_MINUTE, rateLimitRefusal } from "../services/mcp-ratelimit";
 import { writeAudit } from "../services/audit";
 import { AI_CONNECTOR_VIA } from "../services/audit-session";
 import { actionSwitches, moduleSwitches, type ActionSwitches } from "../services/mcp-store";
@@ -1086,9 +1084,6 @@ async function confirmTool(c: Context<HonoEnv>, id: Identity, token: string, con
   if (!confirmationId) return { result: text("Give the confirmationId from the propose_* tool.", true), status: 400, note: "", target };
   const sw: ActionSwitches = await actionSwitches(c.env.DB);
   if (!sw.master) return { result: text(ACTIONS_OFF, true), status: 403, note: "actions off", target };
-  if ((await confirmedLastDay(c.env.DB, id.user.id)) >= MAX_CONFIRMED_PER_DAY) {
-    return { result: text(`You have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.`, true), status: 429, note: "daily limit", target };
-  }
   const peek = await peekPendingAction(c.env.DB, confirmationId, id.tokenId, id.user.id);
   if (peek && isRouteRow(peek) && needsErpApproval(peek) && (await markAwaitingApproval(c.env.DB, peek.id, id.tokenId, id.user.id))) {
     const o = filedForApproval(routeDeps(c, id, token), peek);
@@ -1217,10 +1212,6 @@ export async function runApprovedAction(k: InnerCaller, userId: number, row: Pen
     if (!continuing) await finishPendingAction(db, row.id, "failed", note);
   };
   const owner = forOwner ?? userId;
-  if (!continuing && (await confirmedLastDay(db, owner)) > MAX_CONFIRMED_PER_DAY) {
-    await close("daily limit");
-    return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
-  }
   if (!row.tokenId || !(await connectionLive(db, row.tokenId, owner))) {
     await close("connection revoked");
     return { ok: false, status: 403, text: continuing ? "Not continued: the AI app that proposed this was disconnected. The rows that ran stay as they are." : "Not done: the AI app that proposed this was disconnected. Nothing was changed." };
@@ -1286,14 +1277,10 @@ export function continueBulkAs(k: InnerCaller, userId: number, row: PendingActio
 
 /**
  * The person's Approve of an undo prepared in the ERP: as runApprovedAction, without an AI connection (none
- * proposed it), with the same daily limit, switch, permission and stale-record checks.
+ * proposed it), with the same switch, permission and stale-record checks.
  */
 export async function runApprovedUndo(k: InnerCaller, userId: number, row: PendingAction): Promise<{ ok: boolean; status: number; text: string }> {
   const db = k.env.DB;
-  if ((await confirmedLastDay(db, userId)) > MAX_CONFIRMED_PER_DAY) {
-    await finishPendingAction(db, row.id, "failed", "daily limit");
-    return { ok: false, status: 429, text: `Not done: you have reached the limit of ${MAX_CONFIRMED_PER_DAY} AI actions in 24 hours. Do this one in the ERP.` };
-  }
   const refused = { ok: false, status: 403, text: NO_CONNECTOR_ACCESS };
   return asClickToken(k, userId, refused, async (deps) => {
     const o = await confirmRouteAction(deps, row, APPROVAL_CLIENT_ID, true);
@@ -1473,8 +1460,8 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
           actions: { meetingsAndEmail: sw.master, mailReplies: kindAllowed("mail_reply", sw), serviceCaseNotes: kindAllowed("note", sw) },
           erpChanges: Object.fromEntries(Object.entries(mods).map(([m, v]) => [m, !sw.master || !v.on ? "off" : v.high ? "on, including high-risk" : "on (normal changes only)"])),
           limits: {
-            toolCalls: `${RATE_PER_MINUTE} a minute and ${RATE_PER_DAY} per 24 hours per person (every tool)`,
-            confirmedActions: `${MAX_CONFIRMED_PER_DAY} confirmed actions per 24 hours per person, all kinds together (a high-risk change counts once, a bulk change once per 10 rows)`,
+            toolCalls: `${RATE_PER_MINUTE} a minute per person (every tool); no limit per day`,
+            confirmedActions: "no limit: as many confirmed actions a day as the person approves",
             confirmation: `${PENDING_TTL_MS / 60_000} minutes, single use, this connection and this person only`,
             allPages: `erp_get all_pages: true reads page 1, 2, 3 ... up to ${ALL_PAGES_MAX_ROWS} rows / 40 pages as one lookup; export_excel up to 5,000 rows; no other tool pages`,
           },

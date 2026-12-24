@@ -15,7 +15,6 @@ export type Outcome = { id?: string; ok: boolean; text: string; failed: { title:
 
 const BASE = "/api/mcp-admin/me/approvals";
 const KEEP_OPEN = "Keep this page open.";
-const LIMIT = /reached the limit of/;
 const PARTLY = /^Partly done/;
 const textOf = (e: unknown): string => (e instanceof Error ? e.message : "The ERP did not answer.");
 const first = (t: string): string => t.split("\n")[0];
@@ -93,7 +92,6 @@ export function useAiApprovalRun() {
         const failed: Outcome["failed"] = [];
         const verb = decision === "approve" ? "Approving" : "Rejecting";
         let tried = 0;
-        let stopped = "";
         for (const it of items) {
           setWorking({ id: it.id, text: `${verb} ${tried + 1} of ${items.length}. ${KEEP_OPEN}`, done: tried, total: items.length });
           const done = tried;
@@ -106,13 +104,9 @@ export function useAiApprovalRun() {
           } catch (e) {
             failed.push({ title: it.title, message: `${textOf(e)} Look at it in the list before you try again.` });
           }
-          if (failed.some((f) => LIMIT.test(f.message)) && tried < items.length) {
-            stopped = ` Stopped at the daily limit: ${items.length - tried} left waiting.`;
-            break;
-          }
         }
         const good = tried - failed.length;
-        return { ok: failed.length === 0, text: `${decision === "approve" ? "Approved and done" : "Rejected"}: ${good} of ${items.length}.${stopped}`, failed };
+        return { ok: failed.length === 0, text: `${decision === "approve" ? "Approved and done" : "Rejected"}: ${good} of ${items.length}.`, failed };
       }),
     [exclusive, toEnd],
   );

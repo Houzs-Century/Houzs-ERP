@@ -3,16 +3,16 @@ import type { Env } from "../types";
 type Db = Env["DB"];
 
 export const RATE_PER_MINUTE = 60;
-export const RATE_PER_DAY = 3000;
 export const RATE_LIMITED_NOTE = "rate limited";
 export const TOO_MANY_PER_MINUTE = "Too many requests — wait a minute and try again.";
-export const DAILY_LIMIT_REACHED = "Daily limit reached — the AI connector allows 3,000 lookups per person a day (UTC). Try again later, or use the ERP directly.";
 
 export type CallCounts = { minute: number; day: number };
 
-/** The refusal for these counts, or null when the call may go ahead. */
+/**
+ * The refusal for these counts, or null when the call may go ahead. Only the minute is limited: a person's day
+ * has no ceiling (owner 2026-12-25). The day count stays for the OAuth limits below.
+ */
 export function rateDecision(n: CallCounts): string | null {
-  if (n.day >= RATE_PER_DAY) return DAILY_LIMIT_REACHED;
   if (n.minute >= RATE_PER_MINUTE) return TOO_MANY_PER_MINUTE;
   return null;
 }
