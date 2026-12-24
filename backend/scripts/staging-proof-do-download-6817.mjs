@@ -74,7 +74,7 @@ async function seed(q) {
     await add(q, 'lorries', { id: s.lorry, company_id: company.id, plate: s.plate, is_internal: false, threepl_company_id: s.threepl });
     await add(q, 'delivery_orders', {
       id: s.delivery, company_id: company.id, do_number: s.doNo, debtor_name: `Test Customer ${s.letter}`,
-      address1: `${s.n} Example Road`, city: 'Example Town', postcode: '00000', phone: '0100000000', status: 'LOADED', do_date: '2026-12-25',
+      address1: `${s.n} Example Road`, city: 'Example Town', postcode: '00000', phone: '0100000000', status: 'LOADED', do_date: '2026-12-25', created_by: '00000000-0000-4000-8000-000000000001',
     });
     await add(q, 'delivery_order_items', {
       id: s.line, delivery_order_id: s.delivery, company_id: company.id, item_code: `TEST-SOFA-${s.letter}`,
