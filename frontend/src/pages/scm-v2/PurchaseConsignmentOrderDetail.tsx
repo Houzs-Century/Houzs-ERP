@@ -36,6 +36,7 @@ import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import {
   ArrowLeft, Copy, Pencil, Plus, Printer, Save, Ban, ChevronDown, History, Mail,
 } from 'lucide-react';
+import { warehouseDeliverTo } from '../../vendor/scm/lib/warehouse-deliver-to';
 import { usePcoSendToSupplier, PCO_SENDABLE_STATUSES } from './usePcoSendToSupplier';
 import { Button } from '@2990s/design-system';
 import { formatPhone } from '@2990s/shared/phone';
@@ -255,17 +256,17 @@ export const PurchaseConsignmentOrderDetail = () => {
 
   const deliverPrintPdf = (action: PdfAction) => {
     if (!po) return;
-    const pdfHeader = { ...po, po_number: pcNo };
-    const purchaseLocation = warehousesForLines.find((w) => w.id === po.purchase_location_id)?.code ?? null;
+    const deliverTo = warehouseDeliverTo(warehousesForLines.find((w) => w.id === po.purchase_location_id));
+    const pdfHeader = { ...po, po_number: pcNo, ...deliverTo };
     return import('../../vendor/scm/lib/purchase-order-pdf')
       .then(({ generatePurchaseOrderPdf }) =>
-        generatePurchaseOrderPdf(pdfHeader as never, items as never, { docTitle: 'PURCHASE CONSIGNMENT ORDER', purchaseLocation, action }))
+        generatePurchaseOrderPdf(pdfHeader as never, items as never, { docTitle: 'PURCHASE CONSIGNMENT ORDER', purchaseLocation: deliverTo.purchase_location_name, action }))
       .catch((e) => notify({ title: 'PDF generation failed', body: e instanceof Error ? e.message : 'Something went wrong.', tone: 'error' }));
   };
   const print = usePrintPreview(deliverPrintPdf);
   const emailSupplier = usePcoSendToSupplier(
     po, pcNo, items,
-    warehousesForLines.find((w) => w.id === po?.purchase_location_id)?.code ?? null,
+    warehouseDeliverTo(warehousesForLines.find((w) => w.id === po?.purchase_location_id)),
   );
 
   const [historyOpen, setHistoryOpen] = useState(false);

@@ -18,6 +18,7 @@ export interface Variables {
     permissions_set?: Set<string>;
     position_capabilities?: string[];
     can_create_projects?: boolean;
+    can_view_other_sales?: boolean;
   } | undefined;
   scmWriteBypassed?: boolean;
   dsMayTransfer?: boolean;

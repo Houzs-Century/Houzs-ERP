@@ -1,4 +1,5 @@
 
+import { warehouseDeliverTo } from "../../vendor/scm/lib/warehouse-deliver-to";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { funnelTicked } from "../../hooks/useServerColumnFunnels";
 import { conditionDateRange, serverConditionCols } from "../../components/dataTableConditionFilters";
@@ -1040,10 +1041,7 @@ export function PurchaseOrdersListV2() {
       return {
         header: {
           ...d.purchaseOrder,
-          // Owner 2026-07-24: DELIVER TO shows the warehouse CODE only (was the
-          // dual "code · name", which read as a duplicated warehouse name).
-          purchase_location_name: wh ? wh.code : null,
-          delivery_address: wh?.location ?? null,
+          ...warehouseDeliverTo(wh),
           your_ref_no:
             (d.purchaseOrder as { your_ref_no?: string | null }).your_ref_no ??
             null,

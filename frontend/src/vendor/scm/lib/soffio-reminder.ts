@@ -2,7 +2,8 @@ import type { ConfirmOpts } from '../components/ConfirmDialog';
 import { authedFetch } from './authed-fetch';
 
 /* Salespeople pick the SOFFIO code (8030-) for a fully extend sofa, which is
-   SOFFIO 2.0 (5562-). Every path that turns a sales order CONFIRMED asks once
+   SOFFIO 2.0 (5562-), or for one with the 9028 armrest, SOFFIO 3.0 (5567-,
+   owner 2026-12-24). Every path that turns a sales order CONFIRMED asks once
    before it goes through (owner 2026-11-17). Desktop and mobile share this. */
 export const SOFFIO_PREFIX = '8030-';
 
@@ -24,8 +25,8 @@ export function soffioReminder(itemCodes: ReadonlyArray<string | null | undefine
     codes,
     dialog: {
       title: 'Check the SOFFIO code',
-      body: `This order has SOFFIO (8030) items: ${codes.join(', ')}. Make sure it is SOFFIO. `
-        + 'If the sofa is fully extend, it is SOFFIO 2.0 (5562 codes): do not pick the wrong code.',
+      body: `SOFFIO (8030): ${codes.join(', ')}. Fully extend = SOFFIO 2.0 (5562). `
+        + 'VERANO armrest + 6" legs = SOFFIO 3.0 (5567).',
       confirmLabel: 'Yes, it is SOFFIO',
       cancelLabel: 'Go back',
     },

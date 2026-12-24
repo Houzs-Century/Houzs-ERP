@@ -48,6 +48,7 @@ import { mountHoldRoute } from './document-hold-routes';
 import { enqueueSoCreate, enqueueCancel, enqueueEdit, retiredLineOf, type AcRetiredLine } from '../lib/autocount-outbox';
 import { fitSoAddress } from '../../services/autocount-address-fit';
 import { fitAddressIfTouched } from '../lib/so-address-on-save';
+import { addressCheck, addressDraftCheck, addressDraftOf } from '../lib/address-check';
 import { signalNullWarehouseRows } from '../lib/null-warehouse-signal';
 import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRemoved, bookSoPaymentBestEffort, repostSoPaymentBestEffort, receiptFieldChange, soPaymentFieldChanges, type SoPaymentRowInput } from '../lib/so-payment-row';
 import { linkPaymentScan } from '../lib/scan-files';
@@ -140,7 +141,7 @@ import { soHasLivePo, soHasUnreceivedPo, soPoLocked } from '../lib/so-po-lock';
 import { deliveryBroughtForward, deliveryNeedsPurchaserOk, processingDateClearVerdict, processingDateFrozenByPo, PROCESSING_DATE_PO_LOCKED, PROCESSING_DATE_PO_OVERRIDE_KEY } from '../shared/so-po-date-rule';
 import { notifySoAmendmentPurchaserOkNeeded } from '../../services/amendmentNotify';
 import { monthBoundsMy, rangeBoundsMy, todayMyt, mytDateOf } from '../lib/my-time';
-import { hasHouzsPerm, canViewAllSales, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
+import { hasHouzsPerm, canViewAllSalesOrders, isSalesCaller, canViewScmFinance } from '../lib/houzs-perms';
 import { SESSION_ORIGIN_POS } from '../../services/auth';
 import { coverageMrp } from '../lib/list-mrp-source';
 import { linesAwaitingTransfer, loadTransfersInTransit } from '../lib/transfer-not-received';
@@ -222,7 +223,7 @@ import {
   isProcessingRemovalOnlyRequest,
 } from '../shared/so-processing-date';
 import { ATTRIBUTE_OTHER_REFUSAL, SO_IDENTITY_LOCK_COLS, changedIdentityLockCols, salespersonReattributed } from '../shared/so-identity-lock';
-import { SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION, SO_AFTER_DO_CUSTOMER_COLS, AFTER_DO_INVOICED, AFTER_DO_PRICE_FORBIDDEN, AFTER_DO_PRICE_NOT_DELIVERED, AFTER_DO_LINES_FORBIDDEN, afterDoPriceReturnedRefusal, AFTER_DO_SERVICE_ONLY, afterDoBlockedCols, afterDoFieldsRefusal, afterDoHeaderRefusal, afterDoTargetLockedRefusal, pickAfterDoTarget, type AfterDoTarget } from '../shared/so-after-do-edit';
+import { isSoAddressCol, SO_EDIT_AFTER_DO_PERMISSION, SO_EDIT_PRICE_AFTER_DO_PERMISSION, SO_EDIT_LINES_AFTER_DO_PERMISSION, SO_AFTER_DO_CUSTOMER_COLS, AFTER_DO_INVOICED, AFTER_DO_PRICE_FORBIDDEN, AFTER_DO_PRICE_NOT_DELIVERED, AFTER_DO_LINES_FORBIDDEN, afterDoPriceReturnedRefusal, AFTER_DO_SERVICE_ONLY, afterDoBlockedCols, afterDoFieldsRefusal, afterDoHeaderRefusal, afterDoTargetLockedRefusal, pickAfterDoTarget, type AfterDoTarget } from '../shared/so-after-do-edit';
 import { openAfterDo, readAfterDoTargets, catalogSaysService, copyCustomerDetailsToDos, addChargeLineToDo, readDoLinesOfSoLine, copyChargeLineToDo, copyLinePriceToDos, copyLinePriceToInvoices, type DoLineOfSoLine } from '../lib/so-after-do';
 import { planAmendmentChargeAdds } from '../lib/so-amendment-charge-do';
 import { openProductLineAfterDo, openProductLineRemove, afterDoQtyChangeAllowed, propagateLineEditAfterDo, propagateLineRemoveAfterDo, AFTER_DO_LINE_NOT_SETTLED, type AfterDoLineDeps, type OpenProductLineOk } from '../lib/so-after-do-lines';
@@ -763,7 +764,7 @@ export async function soListMoneyKpis(
 mfgSalesOrders.get('/', async (c) => {
   const sb = c.get('supabase');
 
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
 
   if (c.req.query('summary')) {
     let sq = sb
@@ -939,7 +940,7 @@ const customerSoDateOf = (o: { created_at: string | null; so_date: string | null
 
 mfgSalesOrders.get('/customers', async (c) => {
   const sb = c.get('supabase');
-  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
+  const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c));
 
   const viaSql = await soCustomerRowsSql<CustomerSoRow>(c.env, (q) => scopeToCompany(applySoScope(q, scopeIds), c));
   const { data, error } = viaSql ? { data: viaSql, error: null } : await paginateAll<CustomerSoRow>((from, to) => {
@@ -1017,7 +1018,7 @@ mfgSalesOrders.get('/lines-batch', async (c) => {
   const r = await readSoLinesBatch({
     sb,
     inCompany: (q) => scopeToCompany(q, c),
-    scopeIds: () => resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c)),
+    scopeIds: () => resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c)),
     gate: (items) => gateSoFinance(c, null, items),
   }, parseDocNos(c.req.query('docNos')), ITEM);
   return r.ok ? c.json({ lines: r.lines }) : c.json(r.body, r.status);
@@ -1119,7 +1120,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
   if (i.error) return c.json(readFailure('so_lines', i.error), 500);
   {
     const d = h.data as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }
@@ -1396,7 +1397,7 @@ mfgSalesOrders.get('/:docNo/items', async (c) => {
   if (i.error) return c.json(readFailure('so_lines', i.error), 500);
   {
     const d = h.data as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }
@@ -4458,8 +4459,17 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
   }
   if (lease.refusal === 'held') return c.json(SO_EDIT_LEASE_CONFLICT, 409);
 
+  const addressDraft = reserveForLineWrites && body.confirmAddress !== true ? addressDraftOf(body) : null;
+  if (addressDraft) {
+    await fitAddressIfTouched(sb, c, docNo, addressDraft);
+    if (addressDraft.customer_state !== undefined) addressDraft.customer_state = canonicalizeMyState(addressDraft.customer_state as string | null);
+    const check = addressDraftCheck(addressDraft, beforeRecord, docNo);
+    if (check) return refuseWithoutWriting(c, check, 409);
+  }
+  const addressConfirmed = body.confirmAddress === true ? { addressConfirmed: true } : {};
+
   if (reserveForLineWrites && lease.active === requestedLeaseToken) {
-    return c.json({ ok: true, docNo, version: currentVersion, reserved: true, leaseToken: requestedLeaseToken });
+    return c.json({ ok: true, docNo, version: currentVersion, reserved: true, leaseToken: requestedLeaseToken, ...addressConfirmed });
   }
 
   const headerGrace = body.version === undefined;
@@ -4679,7 +4689,6 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
 
   let afterDo: { targets: AfterDoTarget[]; companyId: number } | null = null;
   let afterDoCopyCols: string[] = [];
-  let oldTownSo: Record<string, unknown> | null = null;
   if (body['afterDo'] === true) {
     const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
     const open = await openAfterDo(sb, docNo, hasHouzsPerm(c, SO_EDIT_AFTER_DO_PERMISSION), co.companyId);
@@ -4873,8 +4882,9 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
       if (lock && afterDo && lock.error === 'so_has_downstream') {
         const blocked = afterDoBlockedCols(changedLocked);
         if (blocked.length > 0) return c.json(afterDoFieldsRefusal(blocked), 409);
-        afterDoCopyCols = changedLocked.filter((col) => !oldTownCleared.includes(col));
-        if (oldTownCleared.length > 0) oldTownSo = { ...beforeRow };
+        afterDoCopyCols = changedLocked;
+        const check = body.confirmAddress !== true && changedLocked.some(isSoAddressCol) ? addressCheck({ ...beforeRow, ...updates }, beforeRow, docNo) : null;
+        if (check) return refuseWithoutWriting(c, check, 409);
       } else if (lock) {
         return c.json({
           error: 'so_identity_locked',
@@ -4923,7 +4933,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
   resolvedNewCustomerId = cas.resolved_customer_id ?? null;
 
   if (!hasHeaderFieldChanges && reserveForLineWrites) {
-    return c.json({ ok: true, docNo, version: savedVersion, reserved: true, leaseToken: operationLeaseToken });
+    return c.json({ ok: true, docNo, version: savedVersion, reserved: true, leaseToken: operationLeaseToken, ...addressConfirmed });
   }
 
   let crossCategoryRedetect: { isFollowup: boolean; sourceDocNo: string | null; total: number } | null = null;
@@ -4979,9 +4989,9 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
   let doCopyFailed: string[] = [];
   if (afterDo && afterDoCopyCols.length > 0) {
     const { data: soRow, error: soRowErr } = await sb.from('mfg_sales_orders')
-      .select(Object.keys(SO_AFTER_DO_CUSTOMER_COLS).join(', ')).eq('doc_no', docNo).maybeSingle();
+      .select([...Object.keys(SO_AFTER_DO_CUSTOMER_COLS), 'customer_state'].join(', ')).eq('doc_no', docNo).maybeSingle();
     doCopyFailed = soRow && !soRowErr
-      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, afterDo.targets, oldTownSo)
+      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, beforeRecord, afterDo.targets, body.confirmAddress === true, oldTownCleared)
       : afterDo.targets.map((t) => t.do_number ?? t.id);
   }
 
@@ -8701,7 +8711,7 @@ export async function submitSoAmendment(
 
   {
     const d = soRow as { salesperson_id?: number | string | null; access_staff_ids?: string[] | null; open_to_all?: boolean | null };
-    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
+    if (await soDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSalesOrders(c), { salespersonId: d.salesperson_id, accessStaffIds: d.access_staff_ids, openToAll: d.open_to_all })) {
       return c.json({ error: 'not_found' }, 404);
     }
   }

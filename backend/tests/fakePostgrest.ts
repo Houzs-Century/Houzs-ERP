@@ -90,6 +90,8 @@ export type FakeDb = {
   from: (table: string) => unknown;
   /** SELECT round trips per table — one per awaited read builder. */
   reads: Map<string, number>;
+  /** JSON bytes the SELECT responses carried, per table. */
+  readBytes: Map<string, number>;
   /** Non-SELECT round trips per table (update / insert / delete). */
   writes: Map<string, number>;
   /** Every awaited request, in order, as `select mfg_sales_orders` etc. */
@@ -103,6 +105,7 @@ export function makeFakePostgrest(
   relationships: Relationship[],
 ): FakeDb {
   const reads = new Map<string, number>();
+  const readBytes = new Map<string, number>();
   const writes = new Map<string, number>();
   const log: string[] = [];
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
@@ -113,6 +116,19 @@ export function makeFakePostgrest(
     );
     if (!rel) throw new Error(`fakePostgrest: no relationship between ${from} and ${target} — PostgREST would answer 400 here`);
     return rel;
+  };
+
+  const projectEmbedded = (table: string, row: Row, cols: string[]): Row => {
+    const { plain, embeds } = parseSelect(cols.join(','));
+    const out: Row = {};
+    for (const c of plain) out[c] = row[c];
+    for (const e of embeds) {
+      const rel = relFor(table, e.table);
+      if (rel.child !== table) throw new Error(`fakePostgrest: nested to-many embed ${e.table} is not supported`);
+      const parent = (tables[e.table] ?? []).find((p) => p[rel.parentCol] === row[rel.childCol]);
+      out[e.alias] = parent ? projectEmbedded(e.table, parent, e.cols) : null;
+    }
+    return out;
   };
 
   const makeBuilder = (table: string): unknown => {
@@ -175,11 +191,7 @@ export function makeFakePostgrest(
             : childRows.filter((cr) => cr[rel.parentCol] === linkVal))
             .filter((cr) => embedFilters.every((f) => matches(cr, f, f.path.slice(e.alias.length + 1))));
           if (e.inner && children.length === 0) continue;
-          const projectedChildren = children.map((cr) => {
-            const pc: Row = {};
-            for (const c of e.cols) pc[c] = cr[c];
-            return pc;
-          });
+          const projectedChildren = children.map((cr) => projectEmbedded(e.table, cr, e.cols));
           /* PostgREST returns an OBJECT for a to-one embed and an ARRAY for a
              to-many one. The direction is the FK's, not the caller's wish. */
           const toOne = rel.child === table;
@@ -195,6 +207,7 @@ export function makeFakePostgrest(
       }
       if (range) out = out.slice(range[0], range[1] + 1);
       if (headCount) return { data: null, error: null, count: out.length };
+      readBytes.set(table, (readBytes.get(table) ?? 0) + JSON.stringify(out).length);
       return { data: single ? (out[0] ?? null) : out, error: null };
     };
 
@@ -263,6 +276,7 @@ export function makeFakePostgrest(
   return {
     from: makeBuilder,
     reads,
+    readBytes,
     writes,
     log,
     totalReads: () => [...reads.values()].reduce((a, b) => a + b, 0),

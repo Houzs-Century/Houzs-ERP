@@ -153,6 +153,24 @@ describe("Logistics with the permission, after Override", () => {
     expect(post.body.targetDoId).toBeUndefined();
   });
 
+  it("a save with a new line sends the address with the reservation, and the answer with the header", async () => {
+    await mount();
+    await override();
+    fireEvent.change(field("1 Jalan Satu"), { target: { value: "2 Jalan Dua" } });
+    fireEvent.click(screen.getByRole("button", { name: /add line/i }));
+    fireEvent.click(screen.getByText(/Pick a product/));
+    fireEvent.click(screen.getByTestId("sku-picker"));
+    const serve = vi.mocked(authedFetch).getMockImplementation()!;
+    vi.mocked(authedFetch).mockImplementation(((path: string, init?: RequestInit) => String(init?.body ?? "").includes("reserveLineWrites")
+      ? Promise.resolve({ ok: true, version: 4, addressConfirmed: true }) : serve(path, init)) as typeof authedFetch);
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => expect(writes().some((w) => w.body.afterDo === true && w.body.address1 === "2 Jalan Dua")).toBe(true));
+    vi.mocked(authedFetch).mockImplementation(serve);
+    const sent = writes().filter((w) => w.path === `/mfg-sales-orders/${DOC}` || /\/items$/.test(w.path));
+    expect(sent[0]!.body).toMatchObject({ reserveLineWrites: true, addressDraft: { address1: "2 Jalan Dua" } });
+    expect(sent.at(-1)!.body).toMatchObject({ address1: "2 Jalan Dua", confirmAddress: true });
+  });
+
   it("with two open DOs, offers the pick and sends it", async () => {
     await mount({ ...header, after_do_targets: [DO1, { ...DO1, id: "do-2", do_number: "HC-DO-2610-020" }] });
     await override();

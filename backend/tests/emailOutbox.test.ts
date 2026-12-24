@@ -153,37 +153,51 @@ describe("email outbox", () => {
     expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 1, sent: 1, failed: 0 });
   });
 
-  test("a provider quota refusal is reported as not sent and is never re-sent", async () => {
-    mockResend(429, { name: "monthly_quota_exceeded", message: "You have reached your monthly email sending quota." });
+  const monthlyRefusal = { name: "monthly_quota_exceeded", message: "You have reached your monthly email sending quota." };
+
+  test("a provider quota refusal stays queued through every drain and goes out once the quota is back", async () => {
+    mockResend(429, monthlyRefusal);
     const res = await sendEmail(liveEnv, {
       to: "carol@test.local",
-      subject: "Invite",
-      html: "<p>invite</p>",
-      purpose: "threepl_invite",
+      subject: "PO",
+      html: "<p>po</p>",
+      purpose: "generic",
+      attachments: [{ filename: "po.pdf", content: btoa("%PDF-1.4 po") }],
     });
     expect(res.status).toBe("error");
-    expect(res.retrying).toBe(false);
+    expect(res.retrying).toBe(true);
+    const id = res.outboxId!;
 
-    const row = await outbox((await onlyOutboxRow())!.id);
-    expect(row?.status).toBe("failed");
-    expect(row?.last_error).toContain("not retried");
+    for (let i = 0; i < 4; i++) {
+      mockResend(429, monthlyRefusal);
+      expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 1, sent: 0, failed: 0 });
+    }
+    const queued = await outbox(id);
+    expect(queued).toMatchObject({ status: "pending", attempts: 1 });
+    expect(queued?.last_error).toContain("monthly_quota_exceeded");
 
-    expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 0, sent: 0, failed: 0 });
+    mockResend(200, { id: "prov-after-quota" });
+    expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 1, sent: 1, failed: 0 });
+    expect((await outbox(id))?.status).toBe("sent");
   });
 
-  test("a daily quota refusal during the drain fails the row at once, not after three attempts", async () => {
-    mockResend(500, "boom");
-    await sendEmail(liveEnv, {
-      to: "dan@test.local",
-      subject: "Reset",
-      html: "<p>reset</p>",
-      purpose: "password_reset",
-    });
-    const id = (await onlyOutboxRow())!.id;
-    expect((await outbox(id))?.status).toBe("pending");
-
+  test("a daily quota refusal during the drain stops the run and leaves every row queued", async () => {
+    for (const id of ["q-1", "q-2"]) {
+      await env.DB.prepare(
+        `INSERT INTO email_outbox (id, to_address, subject, body_html, purpose, status, attempts)
+         VALUES (?, 'dan@test.local', 'DO', '<p>do</p>', 'generic', 'pending', 2)`,
+      ).bind(id).run();
+    }
     mockResend(429, { name: "daily_quota_exceeded", message: "You have exceeded your daily email sending quota." });
-    expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 1, sent: 0, failed: 1 });
-    expect((await outbox(id))?.status).toBe("failed");
+    expect(await drainEmailOutbox(liveEnv)).toEqual({ processed: 1, sent: 0, failed: 0 });
+    expect(await outbox("q-1")).toMatchObject({ status: "pending", attempts: 2 });
+    expect(await outbox("q-2")).toMatchObject({ status: "pending", attempts: 2 });
+  });
+
+  test("a caller that reports its own failure is still not re-sent after a quota refusal", async () => {
+    mockResend(429, monthlyRefusal);
+    const res = await sendEmail(liveEnv, { to: "erin@test.local", subject: "Meeting", html: "<p>m</p>", purpose: "meeting", outboxRetry: false });
+    expect(res.retrying).toBe(false);
+    expect((await outbox(res.outboxId!))?.status).toBe("failed");
   });
 });

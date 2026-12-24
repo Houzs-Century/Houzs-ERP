@@ -3,7 +3,6 @@ import { fakeSb, type Row } from './fake-postgrest';
 import { loadLines } from '../routes/accounting-rp';
 import { readBankLines } from '../routes/accounting-daily-bank';
 import { loadMonthSums, loadSums, monthSumsFor, type SumRow } from '../routes/accounting-reports';
-import { foldStockByBucket, loadOwnedMovementsUpTo } from '../../acc/stock-close';
 import { monthSumsOf, teamBillsOf, teamSumsOf } from '../../acc/expense-estimates';
 import { ledgerMonthSums, sumsOfWholeMonths } from '../../acc/ledger-reads';
 import { countsInTheBooks, isReversalPair } from '../../acc/reversal-pairs';
@@ -161,25 +160,5 @@ describe('Todo / daily bank read (readBankLines)', () => {
       expect(split(seen[0]!.select)).not.toContain('reversed');
       expect(fetchedPairs(seen)).toEqual([]);
     }
-  });
-});
-
-describe('P&L stock read (loadOwnedMovementsUpTo)', () => {
-  const MOVES: Row[] = [
-    { id: 1, company_id: CO, item_code: 'A', warehouse_id: 'w', movement_type: 'IN', qty: 2, total_cost_sen: 500, source_doc_type: 'GRN', source_doc_no: 'G1', movement_date: '2026-11-01', created_at: '2026-11-01T01:00:00Z' },
-    { id: 2, company_id: CO, item_code: 'B', warehouse_id: 'w', movement_type: 'OUT', qty: 1, total_cost_sen: 200, source_doc_type: 'DO', source_doc_no: 'D1', movement_date: '2026-11-05', created_at: '2026-11-05T01:00:00Z' },
-    { id: 3, company_id: CO, item_code: 'C', warehouse_id: 'w', movement_type: 'IN', qty: 1, total_cost_sen: 900, source_doc_type: 'PC_RECEIVE', source_doc_no: 'X', movement_date: '2026-11-06', created_at: '2026-11-06T01:00:00Z' },
-  ];
-  test('the bucket fold equals the one over item-code rows, and item_code is not read', async () => {
-    const of = () => 'display' as const;
-    const withItem = projecting({ inventory_movements: MOVES.map((r) => ({ ...r })) });
-    const a = await loadOwnedMovementsUpTo(withItem.sb, CO, '9999-12-31', true);
-    const { sb, seen } = projecting({ inventory_movements: MOVES.map((r) => ({ ...r })) });
-    const b = await loadOwnedMovementsUpTo(sb, CO, '9999-12-31', false);
-    if (!a.ok || !b.ok) throw new Error('read failed');
-    expect(foldStockByBucket(b.rows, of, '2026-11-30')).toEqual(foldStockByBucket(a.rows, of, '2026-11-30'));
-    expect(foldStockByBucket(b.rows, of, '2026-11-30').totalSen).toBe(300);
-    for (const s of seen) expect(split(s.select)).not.toContain('item_code');
-    expect(split(withItem.seen[0]!.select)).toContain('item_code');
   });
 });

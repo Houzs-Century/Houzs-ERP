@@ -1,5 +1,6 @@
 
 import type { ScmJsonGetter } from './supplier-doc-data-core';
+import { warehouseDeliverTo } from './warehouse-deliver-to';
 
 type Json = Record<string, unknown>;
 export type PrintBundle = { header: Json; items: unknown[]; payments?: unknown[]; pwpCodes?: unknown[] };
@@ -11,19 +12,15 @@ export type PrintBundle = { header: Json; items: unknown[]; payments?: unknown[]
  *  click — never per row. Owner 2026-07-24: DELIVER TO shows the warehouse CODE
  *  only, never "code · name". */
 export async function purchaseOrderHeaderForPdf(getJson: ScmJsonGetter, po: Json): Promise<Json> {
-  let code: string | null = null;
-  let location: string | null = null;
+  let wh: Json | undefined;
   const wid = po.purchase_location_id as string | null;
   if (wid) {
     const res = await getJson<{ warehouses?: Array<Json> }>("/inventory/warehouses?includeInactive=true");
-    const wh = (res.warehouses ?? []).find((w) => w.id === wid);
-    code = (wh?.code as string | null) ?? null;
-    location = (wh?.location as string | null) ?? null;
+    wh = (res.warehouses ?? []).find((w) => w.id === wid);
   }
   return {
     ...po,
-    purchase_location_name: code,
-    delivery_address: location,
+    ...warehouseDeliverTo(wh),
     your_ref_no: (po.your_ref_no as string | null) ?? null,
     source_so_doc_no: (po.source_so_doc_no as string | null) ?? null,
   };

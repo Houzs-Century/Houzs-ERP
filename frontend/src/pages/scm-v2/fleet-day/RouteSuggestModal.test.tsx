@@ -40,6 +40,25 @@ describe('RouteSuggestModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  test('hides the Driven column before any stop is reached and shows savings cards', () => {
+    render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('Distance saved')).toBeTruthy();
+    expect(screen.getByText('Driving saved')).toBeTruthy();
+    expect(screen.getByText('Est. fuel saved')).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Driven' })).toBeNull();
+    expect(screen.getByText(/Not departed yet/)).toBeTruthy();
+  });
+
+  test('shows the Driven column once at least one stop has been reached', () => {
+    const withDriven = {
+      ...suggestion,
+      driven: { order: ['FAR'], km: 20, atMin: new Map([['FAR', 10 * 60 + 15]]), lateRefs: new Set<string>() },
+    };
+    render(<RouteSuggestModal run={run} suggestion={withDriven} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByRole('columnheader', { name: 'Driven' })).toBeTruthy();
+    expect(screen.getByText(/Driven so far: 1 reached/)).toBeTruthy();
+  });
+
   test('while one is saving, Approve, Decline and Escape do nothing', () => {
     record.isPending = true;
     const onClose = vi.fn();
@@ -48,5 +67,29 @@ describe('RouteSuggestModal', () => {
     expect((screen.getByText('Decline').closest('button') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('opening moves the keyboard into the window, Tab stays inside, closing gives it back', () => {
+    const visible = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockReturnValue(document.body);
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const { unmount } = render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    const closeButton = screen.getByRole('button', { name: 'Close' });
+    expect(document.activeElement).toBe(closeButton);
+    const approveButton = screen.getByRole('button', { name: 'Approve new order' });
+    fireEvent.keyDown(closeButton, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(approveButton);
+    fireEvent.keyDown(approveButton, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeButton);
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+    visible.mockRestore();
+  });
+
+  test('a saving is shown as a plain number, not a minus', () => {
+    render(<RouteSuggestModal run={run} suggestion={suggestion} date="2026-12-08" onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByText('Distance saved').nextElementSibling!.textContent).toMatch(/^\d/);
+    expect(screen.getByText('Driving saved').nextElementSibling!.textContent).not.toMatch(/^-/);
   });
 });

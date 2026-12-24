@@ -76,7 +76,7 @@ describe('propagateLineEditAfterDo — on the production table shape', () => {
     expect(r).toEqual({ doCopyFailed: [], siCopyFailed: [] });
     expect(tables.delivery_order_items[0]).toMatchObject({ unit_price_sen: 998900, line_total_sen: 998900, m3_milli: 1850 });
     expect(tables.delivery_orders[0].local_total_sen).toBe(998900);
-    expect(d.resyncInventoryForDo).toHaveBeenCalledWith(sb, 'do-1', 'test');
+    expect(d.resyncInventoryForDo).toHaveBeenCalledWith(sb, 'do-1', 'test', 'do-line-1');
     expect(tables.sales_invoice_items[0]).toMatchObject({ unit_price_sen: 998900, line_total_sen: 998900 });
     expect(tables.sales_invoices[0].local_total_sen).toBe(998900);
   });

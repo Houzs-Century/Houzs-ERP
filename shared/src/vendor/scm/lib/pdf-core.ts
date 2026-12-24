@@ -42,7 +42,7 @@ const WINANSI_ABOVE_LATIN1 = new Set([
 ]);
 
 const PAPER_FOLDS: ReadonlyArray<[RegExp, string]> = [
-  [/→/g, '->'], [/←/g, '<-'], [/−/g, '-'], [/≈/g, '~'],
+  [/→/g, '->'], [/←/g, '<-'], [/−/g, '-'], [/≈/g, '~'], [/\u0131/g, 'i'],
   [/[ -   　]/g, ' '], [/[​-‏⁠﻿]/g, ''],
 ];
 export const paperText = (s: string): string => PAPER_FOLDS.reduce((acc, [re, to]) => acc.replace(re, to), s);

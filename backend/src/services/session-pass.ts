@@ -7,7 +7,7 @@ import type { PositionPolicyRow } from './positionPolicyRows';
 /** The claims shape this build mints and honours. Bump it whenever a field that
  *  decides authorization joins the pass: an older pass is then refused on the
  *  fast path and re-issued by the DB path, instead of authorizing with a hole. */
-export const SESSION_PASS_CLAIMS_VERSION = 5;
+export const SESSION_PASS_CLAIMS_VERSION = 6;
 
 /** 8 hours — one working day. A pass self-expires at the end of the day; the
  *  revocation list (stage 4) handles anything faster than that. Long enough
@@ -52,6 +52,7 @@ export interface SessionPassClaims extends SessionClaims {
   position_policy: PositionPolicyRow | null;
   position_capabilities: string[];
   can_create_projects: boolean;
+  can_view_other_sales: boolean;
   origin: string | null;
   fp: string | null;
   sid: string | null;
@@ -92,6 +93,7 @@ export async function issueSessionPass(
     position_policy: user.position_policy ?? null,
     position_capabilities: user.position_capabilities ?? [],
     can_create_projects: user.can_create_projects === true,
+    can_view_other_sales: user.can_view_other_sales === true,
     origin: user.session_origin ?? null,
     fp: user.authz_fingerprint ?? null,
     imp: user.impersonator ?? null,
@@ -131,6 +133,7 @@ export function authUserFromPass(claims: SessionPassClaims): AuthUser {
     position_policy: claims.position_policy ?? null,
     position_capabilities: claims.position_capabilities,
     can_create_projects: claims.can_create_projects === true,
+    can_view_other_sales: claims.can_view_other_sales === true,
     authz_fingerprint: claims.fp ?? undefined,
     session_origin: claims.origin,
     impersonator: claims.imp ?? null,

@@ -25,6 +25,7 @@ export const supabaseAuth = createMiddleware<{ Bindings: Env; Variables: Variabl
       position_capabilities?: string[];
       position_policy?: PositionPolicyRow | null;
       can_create_projects?: boolean;
+      can_view_other_sales?: boolean;
     } | undefined;
     c.set(
       "houzsUser",
@@ -41,6 +42,7 @@ export const supabaseAuth = createMiddleware<{ Bindings: Env; Variables: Variabl
             position_capabilities: hu.position_capabilities,
             position_policy: hu.position_policy ?? null,
             can_create_projects: hu.can_create_projects === true,
+            can_view_other_sales: hu.can_view_other_sales === true,
           }
         : undefined,
     );

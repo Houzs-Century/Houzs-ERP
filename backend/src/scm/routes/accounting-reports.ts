@@ -85,7 +85,7 @@ import {
 import { payrollAccounts, payTeamKey } from '../lib/department-rows';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
 import { resolveRoles, STOCK_BUCKET_ROLES, type AccountRole } from '../../acc/rules';
-import { bucketByWarehouse, foldStockByBucket, loadOwnedMovementsUpTo } from '../../acc/stock-close';
+import { bucketByWarehouse, stockByBucketFromTotals } from '../../acc/stock-close';
 import { balanceSheetStockFrom, loadBooksOpening, pnlStockFrom, type BooksOpening, type StockFrom } from '../../acc/books-opening';
 import { STOCK_BUCKETS, type StockBucket } from '../lib/stock-bucket';
 import { releaseEstimates, type ReleaseSource } from '../../acc/commission-estimate';
@@ -201,23 +201,36 @@ export const LAST_DAY = '9999-12-31';
 
 const NO_RELEASE: ReleaseSource = async () => ({ ok: true, read: null });
 
-/** The database, as the routes read it. `release`: the commission estimate's reads (routes/acc-commission-estimate.ts),
-    null for a statement that shows no estimates. Stock movements are read once per sources object and folded
-    per date: a Department P&L asks two stock dates per month, and each was a full replay (Supabase egress). */
-export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): ReportSources => {
-  let stockRead: Promise<[Awaited<ReturnType<typeof loadOwnedMovementsUpTo>>, Awaited<ReturnType<typeof bucketByWarehouse>>]> | null = null;
-  const stockByBucket: ReportSources['stockByBucket'] = async (date) => {
-    stockRead ??= Promise.all([loadOwnedMovementsUpTo(sb, companyId, LAST_DAY, false), bucketByWarehouse(sb, companyId)]);
-    const [moves, wh] = await stockRead;
-    if (!moves.ok) return moves;
-    if (!wh.ok) return wh;
-    return { ok: true, ...foldStockByBucket(moves.rows, wh.of, date) };
+/** A read made once, whoever asks again. */
+export const once = <T>(read: () => T): (() => T) => {
+  let got: { read: T } | null = null;
+  return () => (got ??= { read: read() }).read;
+};
+const oncePer = <K, T>(read: (key: K) => T): ((key: K) => T) => {
+  const got = new Map<K, T>();
+  return (key) => {
+    const hit = got.get(key) ?? read(key);
+    got.set(key, hit);
+    return hit;
   };
+};
+
+/** The database, as the routes read it. `release`: the commission estimate's reads (routes/acc-commission-estimate.ts),
+    null for a statement that shows no estimates. Each read is made once per sources object: a Department P&L asks
+    for the chart, the tree and the roles again every month, and for two stock dates a month, each added up by the
+    database (Supabase egress). */
+export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): ReportSources => {
+  const warehouses = once(() => bucketByWarehouse(sb, companyId));
+  const stockByBucket = oncePer(async (date: string): ReturnType<ReportSources['stockByBucket']> => {
+    const wh = await warehouses();
+    return wh.ok ? stockByBucketFromTotals(sb, companyId, date, wh.of) : wh;
+  });
+  const sumsFrom = oncePer((from: string | null) => oncePer((to: string | null) => loadSums(sb, companyId, from, to)));
   return {
-    sums: (from, to) => loadSums(sb, companyId, from, to),
+    sums: (from, to) => sumsFrom(from)(to),
     monthSums: (from, to, codes, teamOf) => loadMonthSums(sb, companyId, from, to, codes, teamOf),
-    accounts: () => loadAccounts(sb, companyId),
-    roles: () => resolveRoles(sb, companyId),
+    accounts: once(() => loadAccounts(sb, companyId)),
+    roles: once(() => resolveRoles(sb, companyId)),
     stockByBucket,
     closingBooked: async (monthEnd) => {
       const { data, error } = await sb.from('journal_entries')
@@ -226,8 +239,8 @@ export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], releas
       if (error) return { ok: false, reason: `closing entry: ${error.message}` };
       return { ok: true, booked: ((data ?? []) as Array<{ reversed: boolean | null }>).some((j) => !j.reversed) };
     },
-    layout: (report) => resolveLayout(sb, layoutIds, report),
-    booksOpening: () => loadBooksOpening(sb, companyId),
+    layout: oncePer((report: ReportKey) => resolveLayout(sb, layoutIds, report)),
+    booksOpening: once(() => loadBooksOpening(sb, companyId)),
     release: release ?? NO_RELEASE,
   };
 };

@@ -54,6 +54,7 @@ const STAGE_LABEL: Record<string, string | undefined> = {
   so_lifecycle: 'the order status',
   do_lines: 'the delivery order lines',
   do_crew: 'the delivery crew',
+  shipped_owed: 'what shipped delivery orders are still owed',
   do_line_consumed: 'what this line has invoiced or returned',
   grn_lines: 'the receipt lines',
   grn_po_lines: 'the purchase order lines',
@@ -62,6 +63,8 @@ const STAGE_LABEL: Record<string, string | undefined> = {
   po_line_receipts: 'what each line has received',
   po_picker_suppliers: 'the main supplier of each item',
   document_flow: 'the document flow',
+  inventory_lots: 'the stock on hand',
+  inventory_balances: 'the stock balances',
   bank_open_lines: 'how much of each statement is still open',
 };
 

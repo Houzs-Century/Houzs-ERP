@@ -77,7 +77,7 @@ const NEVER_PATH = [
   [/^\/api\/admin\/health\/autocount\//, "pulls from or pushes to AutoCount by hand: IT only, from the admin health page"],
   [/^\/api\/scm\/sofa-combos\/retire$/, "soft-deletes sofa combos: a delete under another name"],
   [/geoapify/, "spends the paid route-planning quota (5 plans a day)"],
-  [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply)$/, "sends email: only propose_email / propose_mail_reply, which keep recipients to the thread or company domain, send no bcc or attachments and have their own switch"],
+  [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply|outbox\/:[^/]+\/resend)$/, "sends email: only propose_email / propose_mail_reply, which keep recipients to the thread or company domain, send no bcc or attachments and have their own switch"],
   [/^\/api\/assr\/:[^/]+\/notes$/, "adds a service-case note: only propose_note, with its own switch"],
   [/^\/api\/(settings\/email|mail-center\/test-inject)(\/|$)/, "mail server settings and test sends"],
 ];

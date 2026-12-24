@@ -9,6 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
 import { useAuth } from "../../auth/AuthContext";
+import { OutboxResend } from "./OutboxResend";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
 import { cn } from "../../lib/utils";
@@ -2073,6 +2074,11 @@ export function OutboxReaderModal({
         {data?.status === "FAILED" && data.lastError && (
           <div className="border-b border-err/20 bg-err-bg px-5 py-2 text-xs text-err">
             Error: {data.lastError}
+          </div>
+        )}
+        {data?.status === "FAILED" && (
+          <div className="border-b border-border px-5 py-2">
+            <OutboxResend id={id} buttonClass="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50" noteClass="text-xs text-ink-muted" />
           </div>
         )}
 
