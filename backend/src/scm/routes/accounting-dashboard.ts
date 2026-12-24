@@ -52,7 +52,7 @@ import { monthFigures, sortedMonths, type ForecastAccount } from '../shared/fore
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import {
-  buildBalanceSheet, buildPnl, dbSources, estimatesOn, LAST_DAY, loadTeamSums, monthSumsFor, once, oncePer, sectionResolver,
+  buildBalanceSheet, buildPnl, dbSources, estimatesOn, LAST_DAY, loadTeamSums, monthSumsFor, once, sectionResolver,
   type AccountRow, type PnlReport, type ReportLine, type ReportSources, type SumRow,
 } from './accounting-reports';
 import type { CardPayoutFacts } from '../../acc/card-in-bank';
@@ -194,7 +194,7 @@ function onceReads(sb: Sb, companyId: number, layoutIds: number[], release: Rele
   const closings = once(() => readClosings(sb, companyId));
   const teams = new Map<string, ReturnType<typeof loadTeamSums>>();
   const report: ReportSources = {
-    accounts: once(db.accounts), roles: once(db.roles), booksOpening: once(db.booksOpening), layout: oncePer(db.layout), release: db.release,
+    accounts: db.accounts, roles: db.roles, booksOpening: db.booksOpening, layout: db.layout, release: db.release,
     sums: async (from, to) => {
       const m = await months();
       return m.ok ? sumsOfWholeMonths(m.sums, from, to) : { ok: false, reason: `ledger: ${m.reason}` };
