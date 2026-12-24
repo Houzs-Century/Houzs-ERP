@@ -104,7 +104,7 @@ describe('goods set aside for postage', () => {
     ])('a DO edit with %s', async (_name, writes, noted, end) => {
       render(<NotifyProvider><Screen /></NotifyProvider>);
       const saved = settleDoLineWrites(writes()).then((all) => all ? 'saved' : 'held', (e: Error) => e.message);
-      expect((await screen.findByRole('dialog')).textContent?.includes(note)).toBe(noted);
+      expect((await screen.findByRole('dialog')).textContent.includes(note)).toBe(noted);
       fireEvent.click(screen.getByText('OK'));
       expect(await saved).toBe(end);
     });

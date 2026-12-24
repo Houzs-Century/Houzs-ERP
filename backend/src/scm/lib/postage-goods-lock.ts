@@ -125,7 +125,6 @@ export async function postageLockRefusal(sb: Sb, companyId: number | null | unde
 
 type SavedLine = { id: string; so_item_id: string | null; qty: number | null };
 
-/** `saved` are the lines this DO already shipped: the units on loan go to them first. */
 async function takeAfter(sb: Sb, companyId: number, taking: Taking, saved: readonly SavedLine[]): Promise<PostageLockRefusal | null> {
   const [refusal] = await refusals(sb, companyId, [taking], async (t) => {
     const goods = goodsOf(t);
@@ -155,7 +154,8 @@ const readHead = (sb: Sb, companyId: number, doId: string) =>
 
 /**
  * `postageLockRefusal` for more units on a DO that is saved. Null when the DO moves no
- * stock: it is not shipped yet (its Confirm asks), or it holds migrated goods.
+ * stock: it is not shipped yet (its Confirm asks), or it holds migrated goods. Units on loan
+ * to the customer go first to the lines this DO already shipped.
  */
 export async function shippedDoLockRefusal(sb: Sb, companyId: number | null | undefined, doId: string, lines: readonly TakenLine[]): Promise<PostageLockRefusal | null> {
   if (companyId == null) return null;
