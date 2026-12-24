@@ -6,8 +6,8 @@ import { MCP_INNER_HEADER, mcpInnerSecret } from "../services/mcp-inner";
 
 const ran = vi.hoisted((): { sql: string; params: unknown[] }[] => []);
 vi.mock("../db/client", () => ({
-  getDb: () => {
-    const db = drizzle((sql, params) => {
+  getDb: () =>
+    drizzle((sql, params) => {
       ran.push({ sql, params });
       if (/^insert into "pos_event_links"/i.test(sql)) return Promise.resolve({ rows: [[1]] });
       const picked = [...(/^select (.*?) from "pos_event_(links|cashiers)"/i.exec(sql)?.[1] ?? "").matchAll(/"([a-z_]+)"(?=,|$)/g)].map((m) => m[1]);
@@ -15,10 +15,7 @@ vi.mock("../db/client", () => ({
       if (picked.length) return Promise.resolve({ rows: [picked.map((c) => known[c] ?? null)] });
       if (/FROM projects/.test(sql)) return Promise.resolve({ rows: [{ id: 7, code: "ZZ-P7", name: "ZZ Fair" }] });
       return Promise.resolve({ rows: [] });
-    });
-    const run = db.execute.bind(db);
-    return Object.assign(db, { execute: async (q: Parameters<typeof run>[0]) => ((await run(q)) as unknown as { rows: unknown[] }).rows });
-  },
+    }),
 }));
 
 import recordReads from "./mcpRecordReads";
