@@ -477,7 +477,7 @@ describe("the five holes the pre-merge review of #6778 found", () => {
   it("the approval card keeps the lines that say WHAT is taken away", () => {
     const summary = ["Take an employee record away", "This takes away an employee record:", "- name: Ahmad", "- employee_no: E0231", "It is deleted, and the AI cannot bring it back."].join("\n");
     const view = approvalView(
-      { id: "1", kind: "route", outcome: "awaiting_approval", used_at: null, created_at: "2026-12-23T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", payload_json: JSON.stringify({ tier: "high", method: "DELETE", path: "/api/hr/employees/7", body: {}, removalPin: "x", summary }) } as never,
+      { id: "1", kind: "route", outcome: "awaiting_approval", used_at: null, created_at: "2026-12-23T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", payload_json: JSON.stringify({ tier: "high", method: "DELETE", path: "/api/hr/employees/7", body: {}, removalPin: "x", summary }) },
       Date.parse("2026-12-23T01:00:00Z"),
     );
     expect(view?.lines).toContain("- name: Ahmad");

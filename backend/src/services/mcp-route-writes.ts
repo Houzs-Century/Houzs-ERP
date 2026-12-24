@@ -586,7 +586,6 @@ export type RouteWriteDeps = {
   now(): number;
   approvalsUrl(): string;
   bulk?: BulkRun;
-  /** When this person last sent the very same new record through the AI within the hour, or null. */
   twin?(payload: Record<string, unknown>): Promise<string | null>;
   recorded?(row: PendingAction, done: { route: CatalogRoute; tier: string; company: string | null; before: unknown; after: unknown; body: Obj }): Promise<void>;
 };
