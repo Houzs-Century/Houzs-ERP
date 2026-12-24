@@ -1,0 +1,13 @@
+{
+ "note": "Routes opened in the catalogue that no proposal can get through yet, with why. mcp-dead-ends.test.ts proposes each one. Take a line out when the route is made usable.",
+ "routes": {
+  "PATCH /api/hr/employees/:id": "the ERP saves the whole employee form, bank name and account number included, and the AI may never send bank details, so every proposal is refused",
+  "PUT /api/scm/accounting/chart/tick": "the ERP needs to be told which company to tick the account for, and the AI may not name another company than the one the person is in",
+  "POST /api/scm/accounting/item-groups": "the ERP needs to be told which company the item group is for, and the AI may not name a company in the change",
+  "PUT /api/scm/accounting/item-groups/:code/accounts": "the ERP needs to be told which company the accounts are for, and the AI may not name a company in the change",
+  "DELETE /api/scm/accounting/chart/account": "the ERP takes the account code as a web address filter, which the AI cannot send, so it cannot say which account goes",
+  "POST /api/scm/accounting/cash-vouchers/unlink": "it takes a link away and there is no page the AI can read first to show which one",
+  "DELETE /api/field-pin/:userId": "PIN pages are never read by the AI, so it cannot show whose PIN would go",
+  "DELETE /api/mail-center/labels/:id": "the shared and personal mailboxes stay outside the connector, so the AI cannot read the label first"
+ }
+}

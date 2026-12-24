@@ -546,7 +546,23 @@
   },
   "PUT /api/scm/accounting/forecast/performance": {
    "reason": "the handler hard-deletes on this body (a null cell takes the typed figure off): a delete under another name",
-   "open": true
+   "open": true,
+   "body": [
+    "cells",
+    "line",
+    "month"
+   ],
+   "types": {
+    "cells": "object",
+    "line": "string",
+    "month": "string"
+   },
+   "requireKeys": [
+    "cells",
+    "line",
+    "month"
+   ],
+   "warn": "Each department's cell is an amount in sen (amtSen 198000 is RM 1,980.00) or a percentage in hundredths of a percent (bp 4500 is 45%). An empty (null) cell takes the typed figure off."
   },
   "PUT /api/scm/accounting/reports/cash-flow-forecast/inputs": {
    "replacesRows": true,
@@ -7152,7 +7168,9 @@
     "apply": "boolean",
     "from": "string",
     "to": "string"
-   }
+   },
+   "toFrom": "compartment code",
+   "warn": "Without apply true this only previews and changes nothing."
   },
   "POST /api/scm/mfg-products/batch-import": {
    "body": [
@@ -7411,7 +7429,8 @@
    "inputLists": [
     "from",
     "to"
-   ]
+   ],
+   "toFrom": "compartment codes"
   },
   "POST /api/scm/sofa-quick-picks": {
    "body": [
@@ -9481,7 +9500,17 @@
    "refuseKeysWhy": "a logo is a file in storage: the AI never names an existing stored file, so the logo is changed in the ERP"
   },
   "POST /api/hr/trip-pay/pull": {
-   "open": true
+   "open": true,
+   "body": [
+    "month"
+   ],
+   "types": {
+    "month": "string"
+   },
+   "requireKeys": [
+    "month"
+   ],
+   "warn": "This first removes the rows pasted from the sheet for this month, then reads Delivery Planning and the project setup and dismantle dates again: rows are added, updated or flagged. A month whose payroll is locked is refused."
   },
   "POST /api/scm/accounting/cash-vouchers/unlink": {
    "open": true
