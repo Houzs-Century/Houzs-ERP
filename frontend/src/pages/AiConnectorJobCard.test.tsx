@@ -50,6 +50,11 @@ describe("a job card on the approval page", () => {
     expect(problems).toEqual(["Step 2: Not done: the ERP says you may not do this."]);
   });
 
+  it("lists a step that went through only in part, not a clean one", () => {
+    const rows = [{ row: 1, ok: true, text: "Done: saved." }, { row: 2, ok: true, text: "Partly done: it was not copied to invoice ZZTEST-SI-1." }];
+    expect(rowProblems(item({ bulk: { total: 2, done: 2, failed: 0, uncertain: 0, left: 0, job: true, rows } }))).toEqual(["Step 2: Partly done: it was not copied to invoice ZZTEST-SI-1."]);
+  });
+
   it("shows the one-piece-of-work badge and the partial-failure lines in the DOM", () => {
     const { container } = render(<ApprovalBody it={item()} />);
     expect(screen.getByText("One piece of work, 3 steps")).toBeTruthy();

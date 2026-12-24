@@ -7,8 +7,8 @@ import { WRITE_MODULES, type RouteWriteDeps } from "./mcp-route-writes";
 import { AWAITING_APPROVAL, pendingFileRow, type ModuleSwitches, type PendingAction } from "./mcp-store";
 import { servableFile } from "./mcp-file-checks";
 import { registerUploadTarget, uploadAddress, uploadBody, uploadTargetOf } from "./mcp-upload-targets";
-import { confirmUpload, soVersionOf, proposeUpload, type UploadRequest } from "./mcp-uploads";
-import { LEASE_HELD, LEASE_MOVED } from "./mcp-so-lease";
+import { confirmUpload, proposeUpload, type UploadRequest } from "./mcp-uploads";
+import { LEASE_HELD, LEASE_MOVED, soVersionOf } from "./mcp-so-lease";
 import { innerWriteHeaders, MCP_ACTION_HEADER } from "./mcp-inner";
 import { SO_EDIT_LEASE_HEADER } from "../scm/lib/so-edit-lease";
 import { LOCK_LINE, PO_CARRY_LINE, LINE_SEP, lineParts, linePart, proposeLinePhoto, registerLinePhotoTarget, SO_LINE_PHOTO, soLineOf } from "./mcp-line-photos";
@@ -409,7 +409,7 @@ describe("the order's edit lock, which these routes demand of every writer", () 
     await ask(h, { line: 2 });
     const out = await confirmUpload(h.deps, h.rows[0] as PendingAction, "zztest-client", true);
     expect(out.isError).toBe(false);
-    expect(out.text).toContain("The photo is in");
+    expect(out.text).toContain("The order stays locked for up to a minute");
     expect(out.text).toContain("stays locked");
   });
 

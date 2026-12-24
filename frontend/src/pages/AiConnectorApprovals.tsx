@@ -159,10 +159,10 @@ export function summaryLine(it: ApprovalItem): string {
   return `${fieldText(p.field)}: ${valueText(p.field, p.before)} \u2192 ${valueText(p.field, p.after)}${more ? ` (+${more} more)` : ""}`;
 }
 
-/** The rows of a bulk change, or the steps of a job, that did not go through, as lines. */
+/** The rows of a bulk change, or the steps of a job, that did not go through, or went through only in part, as lines. */
 export const rowProblems = (it: ApprovalItem): string[] => {
   const Part = partWord(it) === "step" ? "Step" : "Row";
-  return (it.bulk?.rows ?? []).filter((r) => !r.ok).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
+  return (it.bulk?.rows ?? []).filter((r) => !r.ok || r.text.startsWith("Partly done")).map((r) => `${Part} ${r.row}: ${plainText(r.text)}`);
 };
 
 /** The filter chips with their counts. */

@@ -1,4 +1,6 @@
 import { gateWords } from "./mcp-gate-words";
+import { PARTLY, savedPart } from "./mcp-outcome";
+import { stuckLockNote, writeHoldingTheLock } from "./mcp-so-lease";
 import { currentPath, identityKeys, readRecord } from "./mcp-current-value";
 import { listChanges, type ListRule } from "./mcp-list-diff";
 import { WRITE_METHODS } from "../middleware/idempotency";
@@ -36,7 +38,7 @@ export const ROUTE_ACTION_KIND = "route";
 export { sendsFor };
 
 /** `created` is what the ERP answered for a write that OPENS a record: a later step of the same job needs the id it gave (owner 2026-12-24). */
-export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string; more?: boolean; created?: unknown };
+export type RouteOut = { text: string; isError: boolean; status: number; note: string; target: string; more?: boolean; created?: unknown; partial?: boolean };
 
 const fail = (text: string, status: number, note: string, target: string): RouteOut => ({ text, isError: true, status, note, target });
 
@@ -706,13 +708,18 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
 }
 
 /** The ERP's answer to a confirmed route write, in one sentence. */
-export function routeOutcomeText(status: number, body: unknown): { ok: boolean; text: string } {
+export function routeOutcomeText(status: number, body: unknown): { ok: boolean; text: string; partial?: boolean } {
   const b = obj(body);
   const err = typeof b.error === "string" ? b.error : "";
   const msg = typeof b.message === "string" ? b.message : typeof b.reason === "string" ? b.reason : "";
   const detail = [err, msg].filter(Boolean).join(": ");
   if (status >= 500) return { ok: false, text: `Not done. ${TOOL_FAILED}` };
-  if (status >= 200 && status < 300 && b.ok !== false) return { ok: true, text: "Done: the ERP saved the change under your name. It shows in the record's history." };
+  if (status >= 200 && status < 300) {
+    const part = savedPart(body);
+    if (part.savedNothing) return { ok: false, text: `Not done: ${part.missed.join("; ")}.` };
+    if (part.missed.length) return { ok: true, partial: true, text: `${PARTLY}: the ERP saved the change under your name, but ${part.missed.join("; ")}. Finish that part in the ERP; do not send the whole change again.` };
+    if (b.ok !== false) return { ok: true, text: `Done: the ERP saved the change under your name. It shows in the record's history.${part.check.length ? ` Please check: ${part.check.join("; ")}` : ""}` };
+  }
   if (status >= 200 && status < 300) return { ok: false, text: `Not done: the ERP refused (${detail || "no reason given"}).` };
   if (status === 404) return { ok: false, text: `Not done: the ERP could not find it, or it is not in your scope${detail ? ` (${detail})` : ""}.` };
   if (status === 401 || status === 403) return { ok: false, text: `Not done: the ERP says you may not do this${detail ? ` (${detail})` : ""}.` };
@@ -840,10 +847,13 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   const who = await recipientsOf(deps, route, body, before, company);
   if (!who.ok) return refuse(`Not done: ${who.why}. Propose it again.`, 409, "recipient unread");
   if (JSON.stringify(who.list) !== JSON.stringify(Array.isArray(p.recipients) ? p.recipients : [])) return refuse("Not done: who this would be sent to changed since it was proposed. Read it again and propose again.", 409, "recipient changed");
-  const res = await deps.write(row.id, method, path, body, company);
+  const res = route.soLease
+    ? await writeHoldingTheLock(deps, { rowId: row.id, path, company, order: before }, (lease) => deps.write(row.id, method, path, body, company, undefined, lease))
+    : await deps.write(row.id, method, path, body, company);
+  if ("problem" in res) return refuse(res.problem, res.status, "order lock");
   const out = routeOutcomeText(res.status, res.body);
   if (!out.ok) return refuse(out.text, res.status, `HTTP ${res.status}`);
-  await deps.finish(row.id, "done", `HTTP ${res.status}`);
+  await deps.finish(row.id, "done", out.partial ? out.text.slice(0, 300) : `HTTP ${res.status}`);
 
   let after: unknown = res.body;
   if (beforePath && method !== "DELETE") {
@@ -865,6 +875,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
       tier: call.tier,
       company,
       status: res.status,
+      ...(out.partial ? { partial: out.text.slice(0, 300) } : {}),
       changes: fieldChanges(before, after, stored, route),
       ...forWhom,
     },
@@ -872,7 +883,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
     actorEmail: deps.user.email,
   });
   await deps.recorded?.(row, { route, tier: call.tier, company, before, after, body: stored });
-  return { text: out.text, isError: false, status: res.status, note: "", target, ...(creates(route, beforePath) ? { created: res.body } : {}) };
+  return { text: `${out.text}${stuckLockNote(res.body)}`, isError: false, status: res.status, note: "", target, ...(out.partial ? { partial: true } : {}), ...(creates(route, beforePath) ? { created: res.body } : {}) };
 }
 
 /** Is this pending row a route write? */

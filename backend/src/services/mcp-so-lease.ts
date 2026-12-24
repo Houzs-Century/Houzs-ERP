@@ -4,7 +4,7 @@ const SO_BASE = "/api/scm/mfg-sales-orders";
 
 /** The sales order a line write is on, from the line route's own path. Null when the path is not one. */
 export function soDocOf(path: string): string | null {
-  const m = new RegExp(`^${SO_BASE}/([^/]+)/items/`).exec(path);
+  const m = new RegExp(`^${SO_BASE}/([^/]+)/items(?:/|$)`).exec(path);
   return m ? decodeURIComponent(m[1] as string) : null;
 }
 
@@ -50,11 +50,49 @@ export async function withSoLineLease(
   }
 }
 
-/* The photo is in, so this is not a failure; but the order stays locked until the lease runs out, and a colleague
-   who cannot save it should be told why rather than left guessing (owner 2026-12-24). */
+/* The write itself is answered for by its own status; the order just stays locked until the lease runs out, and a
+   colleague who cannot save it should be told why rather than left guessing (owner 2026-12-24). */
 const withStuckLock = (body: unknown): unknown => ({
   ...(body && typeof body === "object" ? body : {}),
-  mcpNote: "The photo is in. The order stays locked for up to a minute; nobody needs to do anything.",
+  mcpNote: "The order stays locked for up to a minute; nobody needs to do anything.",
 });
 
 const leaseProblem = (body: unknown): string => (String((body as { error?: unknown } | null)?.error ?? "").includes("version") ? LEASE_MOVED : LEASE_HELD);
+
+/** The one line about a lock that would not come back, or "". */
+export const stuckLockNote = (body: unknown): string => {
+  const note = (body as { mcpNote?: unknown } | null)?.mcpNote;
+  return typeof note === "string" && note ? ` ${note}` : "";
+};
+
+/** The sales-order line routes demand the order's edit lock; the confirm reserves one around the call and gives it back (owner 2026-12-24). */
+/* The order route answers {salesOrder, items, pwpCodes}, so the version is under salesOrder, which is where the
+   ERP's own screen reads it (so-versioned-mutation.ts). Reading the top level found 0 every time and refused every
+   approved photo, so the shape is asserted here rather than assumed (owner 2026-12-24). */
+export function soVersionOf(value: unknown): number | null {
+  const body = (value ?? {}) as { salesOrder?: { version?: unknown } | null; version?: unknown };
+  const raw = Number(body.salesOrder?.version ?? body.version ?? 0);
+  return Number.isInteger(raw) && raw >= 1 ? raw : null;
+}
+
+/**
+ * Run one line write under the order's lock. `order` is the order the confirm just read and checked the card against,
+ * so an order that moved after that check is refused by the lock's own version compare; null reads it here.
+ */
+export async function writeHoldingTheLock(
+  deps: RouteWriteDeps,
+  a: { rowId: string; path: string; company: string | null; order: unknown },
+  run: (lease: string) => Promise<{ status: number; body: unknown }>,
+): Promise<{ status: number; body: unknown } | { problem: string; status: number }> {
+  const docNo = soDocOf(a.path);
+  if (!docNo) return { problem: "That change cannot be done through the AI.", status: 400 };
+  const isOrder = !!(a.order as { salesOrder?: unknown } | null)?.salesOrder;
+  let version = isOrder ? soVersionOf(a.order) : null;
+  if (version === null) {
+    const order = await deps.read(`${SO_BASE}/${encodeURIComponent(docNo)}`, a.company);
+    if (!order.ok) return { problem: "Not done: the order could not be read as you any more.", status: order.status };
+    version = soVersionOf(order.value);
+  }
+  if (version === null) return { problem: "Not done: the order did not say which version it is on.", status: 409 };
+  return await withSoLineLease(deps, { rowId: a.rowId, docNo, company: a.company, version }, run);
+}
