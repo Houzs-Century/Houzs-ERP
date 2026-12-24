@@ -39,6 +39,9 @@ describe("AI pages say it in plain words", () => {
     expect(resultText("HTTP 403", false)).toBe("Your role does not allow this change.");
     expect(resultText("stale record", false)).toBe("The record had changed since the AI prepared this.");
     expect(resultText("2 of 3 rows changed", true)).toBe("2 of 3 rows changed");
+    expect(resultText("HTTP 500", false)).toMatch(/not known whether this was saved/);
+    expect(resultText("re-read 500", false)).toMatch(/nothing was sent or changed/);
+    expect(resultText("HTTP 501", false)).toMatch(/nothing was changed/);
   });
 
   it("module names, and notes without what the badges already show", () => {

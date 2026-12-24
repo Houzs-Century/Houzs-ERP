@@ -1,3 +1,4 @@
+import { noAnswerIsUnknown } from "./mcp-outcome";
 import type { RouteWriteDeps } from "./mcp-route-writes";
 
 const SO_BASE = "/api/scm/mfg-sales-orders";
@@ -36,7 +37,7 @@ export async function withSoLineLease(
   const lease = leaseTokenFor(a.rowId, deps.now());
   const header = `${SO_BASE}/${encodeURIComponent(a.docNo)}`;
   const patch = (actionId: string, body: unknown): Promise<Out> => deps.write(actionId, "PATCH", header, body, a.company, undefined, null);
-  const taken = await patch(`${a.rowId}#lease`, { version: a.version, reserveLineWrites: true, lineWriteLeaseToken: lease });
+  const taken = await noAnswerIsUnknown(patch(`${a.rowId}#lease`, { version: a.version, reserveLineWrites: true, lineWriteLeaseToken: lease }));
   if (taken.status < 200 || taken.status >= 300) return { problem: leaseProblem(taken.status, taken.body), status: taken.status };
   const held = Number((taken.body as { version?: unknown } | null)?.version ?? a.version);
   let out: Out | null = null;
@@ -53,7 +54,7 @@ export async function withSoLineLease(
    colleague who cannot save it should be told why rather than left guessing (owner 2026-12-24). */
 const withStuckLock = (body: unknown): unknown => ({
   ...(body && typeof body === "object" ? body : {}),
-  mcpNote: "The order stays locked for up to a minute; nobody needs to do anything.",
+  mcpNote: "The order stays locked for up to a minute; it unlocks by itself.",
 });
 
 const leaseProblem = (status: number, body: unknown): string => {

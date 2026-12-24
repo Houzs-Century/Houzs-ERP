@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bulkOutcome, jobOutcome, runBulkChange } from "./mcp-bulk";
+import { bulkOutcome, jobOutcome, jobTwinLines, runBulkChange } from "./mcp-bulk";
 import { actionOutcome } from "./mcp-actions";
 import { bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
 import { OUTCOME_UNKNOWN, repeatedAnswer } from "./mcp-outcome";
@@ -119,6 +119,10 @@ describe("a repeated confirm is told the first answer", () => {
     ["done", "HTTP 201", false, /^Already done at 25\/12\/2026 10:00 .*Do not propose it again\.$/],
     ["done", "Partly done: the lorry run was not set.", false, /Partly done: the lorry run was not set\. Do not propose it again/],
     ["failed", "HTTP 500", true, /^Already sent once.*It is not known whether this was saved/],
+    ["done", "2 of 2 rows changed", false, /^Already done/],
+    ["done", "1 of 2 rows changed", false, /^Already run once.*1 of 2 rows changed\. .*each row.*propose only what is still missing/],
+    ["failed", "0 of 2 rows changed, 2 not known", true, /^Already run once.*2 not known.*check any that are not known/],
+    ["done", "Done: saved. Please check: ZZTEST", false, /^Already done.*Please check: ZZTEST/],
     ["failed", "stale record", true, /it was not done \(stale record\)/],
     ["cancelled", "", true, /^Already cancelled/],
     ["rejected", "", true, /^Already rejected/],
@@ -132,4 +136,8 @@ describe("a repeated confirm is told the first answer", () => {
   it("only one that expired unused is offered again", () => {
     expect(say("", "", "").text).toMatch(/^This confirmation expired .*Propose it again if the person still wants it/);
   });
+});
+
+it("a job's approval page keeps a step's same-record warning", () => {
+  expect(jobTwinLines([{ path: "/a" }, { path: "/b", twin: "Warning: zz" }])).toEqual(["Step 2: Warning: zz"]);
 });

@@ -14,7 +14,7 @@ function harness(modules: ModuleSwitches = ALL_ON) {
     user,
     read: async () => ({ ok: true, status: 200, value: { case: { notes: "ZZTEST before", status: "open" } } }),
     switches: async () => ({ master: true, modules }),
-    createPending: async (payload) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload) => {
       filed.push(payload);
       return `mcpx_${filed.length}`;
     },

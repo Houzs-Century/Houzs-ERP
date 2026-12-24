@@ -1,5 +1,5 @@
 import type { PendingAction } from "./mcp-store";
-import { OUTCOME_UNKNOWN, PLEASE_CHECK, isPartly } from "./mcp-outcome";
+import { NOT_SENT, OUTCOME_UNKNOWN, PLEASE_CHECK, isPartly, rowsNote } from "./mcp-outcome";
 import type { RouteOut, RouteWriteDeps, RouteWriteRequest } from "./mcp-route-writes";
 import { PENDING_TTL_MS } from "./mcp-actions";
 import { BULK_MAX, BULK_STALL_MS, bulkProgress, type BulkRowResult } from "./mcp-bulk-store";
@@ -174,6 +174,9 @@ export function bulkPayload(rows: readonly Prepared[], given: string, company: s
 export function jobTierOf(tiers: readonly string[]): { tier: "high"; reason: string } {
   return { tier: "high", reason: tiers.some((t) => t === "high") ? "one of its steps is high-risk, so the whole card is" : `${tiers.length} record${tiers.length === 1 ? "" : "s"} changed by one card` };
 }
+
+/** The same-record warnings of a job's steps, for the approval page, which does not show each step's own card. */
+export const jobTwinLines = (rows: readonly Record<string, unknown>[]): string[] => rows.flatMap((r, i) => (typeof r.twin === "string" && r.twin ? [`Step ${i + 1}: ${r.twin}`] : []));
 
 /** What a job card says about what happens if a step does not go through. Never all-or-nothing: it is not one transaction. */
 export const JOB_PARTIAL_LINES: readonly string[] = [
@@ -455,13 +458,15 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     const payload = "payload" in filled ? filled.payload : stored[i];
     if (!(await run.start(row.id, i + 1, total, recordOf(payload)))) continue;
     let o: RouteOut;
+    let sent = false;
+    const watched: RouteWriteDeps = { ...quiet, write: (...a) => ((sent = true), deps.write(...a)) };
     if ("why" in filled) o = { text: `Not done: this step hangs on step ${hangs}, and ${filled.why}. It was not attempted.`, isError: true, status: 409, note: "relay id unusable", target };
     else {
       const sub: PendingAction = { ...row, id: `${row.id}.r${i + 1}`, payload, summary: str(payload.rowSummary) || `${str(payload.method)} ${str(payload.path)}` };
       try {
-        o = await confirmOne(quiet, sub, clientId, true, undefined, approvedFor);
+        o = await confirmOne(watched, sub, clientId, true, undefined, approvedFor);
       } catch (e) {
-        o = { text: OUTCOME_UNKNOWN, isError: true, status: 500, note: `row threw: ${(e instanceof Error ? e.message : String(e)).slice(0, 80)}`, target };
+        o = { text: sent ? OUTCOME_UNKNOWN : NOT_SENT, isError: true, status: 500, note: `row threw: ${(e instanceof Error ? e.message : String(e)).slice(0, 80)}`, target };
       }
     }
     const wanted = relayKeyOf(stored, i + 1);
@@ -479,6 +484,6 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
   const busy = rows.some((r) => r.state === "uncertain" && deps.now() - Date.parse(r.at) < BULK_STALL_MS);
   if (cut || busy) return { text: `${rows.filter((r) => r.state === "ran").length} of ${total} ${part}s have run so far.`, isError: false, status: 202, note: "", target, more: true };
   const out = job ? jobOutcome(total, rows) : bulkOutcome(total, rows);
-  await deps.finish(row.id, out.done > 0 ? "done" : "failed", `${out.done} of ${total} ${part}s changed${partlyOf(rows).length ? `, ${partlyOf(rows).length} of them only in part` : ""}`);
+  await deps.finish(row.id, out.done > 0 ? "done" : "failed", rowsNote({ done: out.done, total, part, onlyInPart: partlyOf(rows).length, unknown: bulkProgress(total, rows).uncertain.length }));
   return { text: out.text, isError: out.done === 0, status: out.status, note: out.status === 200 ? "" : out.text.slice(0, 120), target };
 }

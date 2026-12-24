@@ -499,19 +499,32 @@ export async function storedConfirmation(db: Db, id: string, tokenId: string, us
 /** How far back a new record is compared with the ones the person already sent through the AI. */
 export const TWIN_WINDOW_MS = 60 * 60 * 1000;
 
-/** When this person last sent the very same change (method, path, company and values) through the AI within the last hour, or null. Refused ones do not count; one whose result is not known does. */
-export async function recentTwin(db: Db, userId: number, payload: Record<string, unknown>, now: number): Promise<string | null> {
-  const r = await db
-    .prepare(
-      `SELECT payload_json, used_at FROM mcp_pending_actions
-        WHERE user_id = ? AND kind = 'route' AND used_at > ? AND (outcome IN ('done', 'confirmed', 'approved') OR (outcome = 'failed' AND outcome_note LIKE 'HTTP 5%'))
-        ORDER BY used_at DESC LIMIT 100`,
-    )
-    .bind(userId, new Date(now - TWIN_WINDOW_MS).toISOString())
-    .all<Record<string, unknown>>();
-  const key = (p: Record<string, unknown>): string => JSON.stringify([p.method, p.path, p.company ?? null, p.body ?? null]);
-  const want = key(payload);
-  return r.results.map((x) => ({ at: stamp(x.used_at), row: pendingFromRow(x) })).find((x) => x.row && key(x.row.payload) === want)?.at ?? null;
+/** A value with its object keys in one order: jsonb and the AI both reorder them, and the same record is the same record. */
+const sorted = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, sorted(x)])) : v;
+
+export type TwinRead = { state: "none" } | { state: "sent"; at: string } | { state: "unread" };
+
+/** Whether this person sent the very same change (method, path, company and values) through the AI within the last hour. Refused ones do not count; one whose result is not known does. Only the fields compared are read, never a stored file. */
+export async function recentTwin(db: Db, userId: number, payload: Record<string, unknown>, now: number): Promise<TwinRead> {
+  try {
+    const r = await db
+      .prepare(
+        `SELECT payload_json::jsonb ->> 'body' AS body, payload_json::jsonb ->> 'company' AS company, used_at FROM mcp_pending_actions
+          WHERE user_id = ? AND kind = 'route' AND used_at > ? AND (outcome IN ('done', 'confirmed', 'approved') OR (outcome = 'failed' AND outcome_note LIKE 'HTTP 5%'))
+            AND payload_json::jsonb ->> 'method' = ? AND payload_json::jsonb ->> 'path' = ?
+          ORDER BY used_at DESC LIMIT 100`,
+      )
+      .bind(userId, new Date(now - TWIN_WINDOW_MS).toISOString(), String(payload.method), String(payload.path))
+      .all<Record<string, unknown>>();
+    const key = (company: string, body: unknown): string => JSON.stringify([company, sorted(body ?? null)]);
+    const want = key(String(payload.company ?? ""), payload.body);
+    const hit = r.results.find((x) => key(str(x, "company"), JSON.parse(str(x, "body") || "null")) === want);
+    return hit ? { state: "sent", at: stamp(hit.used_at) } : { state: "none" };
+  } catch (e) {
+    console.warn("[mcp] same-record check failed:", e instanceof Error ? e.message : String(e));
+    return { state: "unread" };
+  }
 }
 
 /** Outcome of a high-tier action waiting on the person's own click in the ERP. */

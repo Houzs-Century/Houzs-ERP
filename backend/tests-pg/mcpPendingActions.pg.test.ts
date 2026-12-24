@@ -119,10 +119,22 @@ describePg('AI Connector pending actions on Postgres', () => {
     await send(8, 'done', 'HTTP 201');
     await send(7, 'failed', 'HTTP 409');
     await send(7, 'done', 'HTTP 201', { ...payload, body: { complaint_issue: 'other' } });
-    expect(await recentTwin(d, 7, payload, Date.now())).toBeNull();
+    expect(await recentTwin(d, 7, payload, Date.now())).toEqual({ state: 'none' });
     await send(7, 'failed', 'HTTP 500');
-    expect(await recentTwin(d, 7, payload, Date.now())).not.toBeNull();
-    expect(await recentTwin(d, 7, payload, Date.now() + 2 * 60 * 60 * 1000)).toBeNull();
+    expect(await recentTwin(d, 7, payload, Date.now())).toMatchObject({ state: 'sent', at: expect.stringMatching(/^20/) });
+    expect(await recentTwin(d, 7, { ...payload, company: '2990' }, Date.now())).toEqual({ state: 'none' });
+    expect(await recentTwin(d, 7, payload, Date.now() + 2 * 60 * 60 * 1000)).toEqual({ state: 'none' });
+  });
+
+  test('a high-risk record is still found after the approval list rewrote its stored keys, whatever order the AI sends them in', async () => {
+    const d = db();
+    const body = { zz_long_key: 1, id: 2, items: [{ qty: 1, item_code: 'ZZ' }] };
+    const id = await createPendingAction(d, { tokenId: 'tok_a', userId: 7, kind: 'route', payload: { method: 'POST', path: '/api/scm/zz', company: null, body }, summary: 's', ttlMs: 600_000 });
+    expect(await markAwaitingApproval(d, id, 'tok_a', 7)).toBe(true);
+    await takeAwaitingApproval(d, id, 7, 'approved');
+    await finishPendingAction(d, id, 'done', 'HTTP 201');
+    const again = { method: 'POST', path: '/api/scm/zz', company: null, body: { items: [{ item_code: 'ZZ', qty: 1 }], id: 2, zz_long_key: 1 } };
+    expect(await recentTwin(d, 7, again, Date.now())).toMatchObject({ state: 'sent' });
   });
 
   test('two confirms racing on two connections: exactly one wins', async () => {

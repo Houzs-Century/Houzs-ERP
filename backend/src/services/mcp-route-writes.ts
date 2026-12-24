@@ -15,7 +15,7 @@ import { moneyWriteDenial } from "./positionPolicy";
 import { ambiguousTier, beforePathFor, DELETE_REASON, fillRelay, isDeleteAction, matchRoute, openedRemoval, RELAY_STANDIN, relayToken, routeClosed, sendsFor, WRITE_CATALOG, type CatalogRoute, type RouteGate, type RouteSend } from "./mcp-route-catalog";
 import { relayLine, relayParam, relayRouteRefusal } from "./mcp-relay";
 import { removalCard } from "./mcp-route-removal";
-import type { ModuleSwitches, PendingAction } from "./mcp-store";
+import type { TwinRead, ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
@@ -459,6 +459,11 @@ export function typeFits(type: string, v: unknown): boolean {
 const snake = (k: string): string => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const camel = (k: string): string => k.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 
+const twinLine = (t: TwinRead): string | null =>
+  t.state === "none" ? null
+  : t.state === "unread" ? "It could not be checked whether you already sent exactly this through the AI in the last hour. Check the ERP first."
+  : `Warning: you already sent exactly this through the AI at ${fmtDateTime(t.at)} (Malaysia time). Check the ERP first; approve this only if you want a second one.`;
+
 /** A field's current value in a document read: the key, its snake_case or camelCase twin, at the top or one level down. */
 export function fieldValue(doc: unknown, key: string): unknown {
   const names = [key, snake(key), camel(key)];
@@ -586,7 +591,7 @@ export type RouteWriteDeps = {
   now(): number;
   approvalsUrl(): string;
   bulk?: BulkRun;
-  twin?(payload: Record<string, unknown>): Promise<string | null>;
+  twin(payload: Record<string, unknown>): Promise<TwinRead>;
   recorded?(row: PendingAction, done: { route: CatalogRoute; tier: string; company: string | null; before: unknown; after: unknown; body: Obj }): Promise<void>;
 };
 
@@ -690,11 +695,11 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   const known = before !== null;
   const now = deps.now();
   const expiresAt = now + PENDING_TTL_MS;
-  const twinAt = creates(route, beforePath) && deps.twin ? await deps.twin({ method, path: asked, company: req.company, body }).catch(() => null) : null;
+  const twin = creates(route, beforePath) ? twinLine(await deps.twin({ method, path: asked, company: req.company, body })) : null;
   const lines = [
     req.title ? show(req.title) : relay ? `${method} ${asked.replace(relayToken(relay), `<the record step ${relay} opens>`)}` : `${method} ${asked}`,
     `Company: ${req.company ?? "your current company"}${known || relay ? "" : creates(route, beforePath) ? " (a new record is created in this company)" : " (what it holds now could not be read: check it in the ERP before you approve)"}`,
-    ...(twinAt ? [`Warning: you already sent exactly this through the AI at ${fmtDateTime(twinAt)} (Malaysia time). Check the ERP first; approve this only if you want a second one.`] : []),
+    ...(twin ? [twin] : []),
     ...(relay ? [relayLine(relay), "The ERP checks that record is yours to change when you click Approve, as you, exactly as it would have before this card was made. If it is not, this step does not go through and the job stops there."] : []),
     `Module: ${route.module}; risk: ${call.tier}${call.tier === "high" ? ` (${call.reason}): it is finished only by your own Approve click on the approval list in the ERP` : ""}`,
     ...who.list.map(recipientLine),
@@ -706,7 +711,7 @@ async function proposeChecked(deps: RouteWriteDeps, req: RouteWriteRequest): Pro
   ];
   const summary = lines.join("\n");
   const logLine = `${method} ${asked}`.slice(0, 200);
-  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
+  const payload: Obj = { company: req.company, method, path: asked, body, beforePath: beforePath ?? null, ...(relay ? { relay: { step: relay } } : {}), ...(twin ? { twin } : {}), fingerprint: known ? staleFingerprint(before, body, route) : null, ...(route.current ? { recordKey: identityKeys(route.current).map((k) => String(body[k] ?? "")).join("|") } : {}), tier: call.tier, ...(raised ? { gateTier: "high" } : {}), module: route.module, routeKey: `${route.method} ${route.path}`, expiresAt, summary, recipients: who.list, reviewPin: reviewed.pin, ...(removal ? { removalPin: removal.pin } : {}), ...(req.removesRows === true ? { removesRows: true } : {}), ...(req.find ? { find: String(req.find).trim() } : {}), ...(req.parent ? { parent: String(req.parent).trim() } : {}), ...(route.typed ? { typed: route.typed } : {}), ...(route.attachPdf ? { attach: { kind: route.attachPdf, id: params.id } } : {}) };
   const confirmationId = await deps.createPending(payload, logLine, PENDING_TTL_MS);
   return { text: JSON.stringify({ confirmationId, expiresInMinutes: PENDING_TTL_MS / 60_000, tier: call.tier, summary, next: NEXT }), isError: false, status: 200, note: "", target: `propose ${logLine}`.slice(0, 200) };
 }
@@ -858,7 +863,7 @@ export async function confirmRouteAction(deps: RouteWriteDeps, row: PendingActio
   if ("problem" in res) return refuse(res.problem, res.status, "order lock");
   const out = routeOutcomeText(res.status, res.body);
   if (!out.ok) return refuse(`${out.text}${stuckLockNote(res.body)}`, res.status, `HTTP ${res.status}`);
-  await deps.finish(row.id, "done", out.partial ? out.text.slice(0, 300) : `HTTP ${res.status}`);
+  await deps.finish(row.id, "done", out.partial || out.text.includes(PLEASE_CHECK) ? out.text.slice(0, 300) : `HTTP ${res.status}`);
 
   let after: unknown = res.body;
   if (beforePath && method !== "DELETE") {
