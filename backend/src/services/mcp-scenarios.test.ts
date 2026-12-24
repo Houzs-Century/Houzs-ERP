@@ -22,8 +22,7 @@ const bodyFor = (r: CatalogRoute): Record<string, unknown> => {
   return { ...Object.fromEntries(keys.map((k) => [k, sample(r.types?.[k] ?? "string")])), ...(r.requireBody ?? {}) };
 };
 
-/** The settings pages that hold the present value inside a list or a table: what is sent, and the page as it reads before and after someone else's change. */
-const PAGES: Record<string, { body: Record<string, unknown>; page: (v: number) => unknown }> = {
+const PAGES: Partial<Record<string, { body: Record<string, unknown>; page: (v: number) => unknown }>> = {
   "PUT /api/hr/kpi/review": { body: { employeeId: 1, period: "2026-12", scores: [{ week: 1, metricId: "m", ratingX100: 300 }] }, page: (v) => ({ review: { scores: [{ week: 1, metricId: "m", ratingX100: v }] } }) },
   "PUT /api/scm/fabric-tier-addon/compartment-special": { body: { compartmentId: "c", tier2Delta: 3 }, page: (v) => [{ compartmentId: "c", tier2Delta: v }] },
   "PUT /api/scm/fabric-tier-addon/special": { body: { modelId: "c", tier2Delta: 3 }, page: (v) => [{ modelId: "c", tier2Delta: v }] },
@@ -32,7 +31,6 @@ const PAGES: Record<string, { body: Record<string, unknown>; page: (v: number) =
   "PUT /api/scm/mrp-supplier-lead-times": { body: { category: "SOFA", leadDays: 3, supplierId: "s" }, page: (v) => ({ leadTimes: { SOFA: v } }) },
 };
 
-/** The page a removal reads its row from, holding that row. */
 const removalPage = (r: CatalogRoute, stamp: string): unknown => {
   const { page, list, key } = r.removes ?? {};
   const row = { id: 101, ...(key ? { [key]: 101 } : {}), name: "ZZTEST row", remark: stamp };
@@ -70,7 +68,7 @@ function setup(r: CatalogRoute) {
   return { w, rows, log, deps };
 }
 
-const ask = (h: ReturnType<typeof setup>, r: CatalogRoute, company = "HOUZS") => proposeRouteChange(h.deps(), { method: r.method, path: concrete(r.path), body: PAGES[keyOf(r)]?.body ?? bodyFor(r), company, beforePath: null, title: null, ...(r.removes?.page?.includes("{parent}") ? { parent: "101" } : {}) });
+const ask = (h: ReturnType<typeof setup>, r: CatalogRoute, company = "HOUZS") => proposeRouteChange(h.deps(), { method: r.method, path: concrete(r.path), body: PAGES[keyOf(r)]?.body ?? bodyFor(r), company, beforePath: null, title: null, ...((r.removes?.page ?? "").includes("{parent}") ? { parent: "101" } : {}) });
 const approve = (h: ReturnType<typeof setup>) => confirmRouteAction(h.deps(), h.rows[0], "zz", true, "JVBERi0=", undefined, "1234");
 
 type Fault = { name: string; when: (r: CatalogRoute, row: PendingAction) => boolean; set: (w: World) => void; writes: 0 | 1; says: RegExp };
