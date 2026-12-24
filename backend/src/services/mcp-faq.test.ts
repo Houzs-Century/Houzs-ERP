@@ -55,6 +55,7 @@ describe("FAQ quick answers (pure)", () => {
       [{ expected_at: "2026-11-01", supplier: { name: "Fast" } }],
       "2026-08-29",
       today,
+      today,
     );
     expect(s.receivedPosInWindow).toBe(3);
     expect(s.suppliers).toEqual([

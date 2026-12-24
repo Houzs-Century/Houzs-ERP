@@ -532,8 +532,21 @@ export const DOC_NUMBER = /\b(?=[A-Z0-9-]*[A-Z])[A-Z0-9]{2,}(?:-[A-Z0-9]+)*-\d{3
 /** metric_definition's answer for a question about one record. */
 export const DETAIL_ANSWER = "That asks about one record, not a company figure: look it up with search, then fetch or erp_get. It is not a metric.";
 
+const REVENUE_WORD = /\b(revenue|turnover)\b|营收|营业额|营业收入/i;
+const SAYS_WHICH = /\bsales?\b|\bbooks?\b|\bbooked\b|\borders?\b|\bposted\b|销售|订单|账上|入账/i;
+
+/** "Revenue" / "turnover" alone names two figures here: orders taken and sales posted in the books. The booked one leads only for a person who may read it. */
+export function revenueReading(question: string, hits: readonly Metric[], booksReadable: boolean): { say: string; metrics: Metric[] } | null {
+  const taken = metricById("erp.sales.amount_rm");
+  const booked = metricById("erp.pnl.sales_rm");
+  if (!taken || !booked || hits[0]?.id !== taken.id || !REVENUE_WORD.test(question) || SAYS_WHICH.test(question)) return null;
+  return booksReadable
+    ? { metrics: [booked, taken], say: "Revenue can mean two figures here. Give sales posted in the books (company_report, profitAndLoss.salesRm) and say so, and that a month is provisional until finance has posted it. Then say that sales orders taken (sales_summary) is a different figure and offer it." }
+    : { metrics: [taken], say: "Revenue can mean two figures here. Give sales orders taken (sales_summary) and say that is what it is. Revenue posted in the books needs finance access; say that, never estimate it." };
+}
+
 /** metric_definition's answer, the log note (no-guide = unanswered) and the logged target. */
-export function metricDefinition(args: Record<string, unknown>): { body: Obj; note: string; target: string } {
+export function metricDefinition(args: Record<string, unknown>, booksReadable: boolean): { body: Obj; note: string; target: string } {
   const id = typeof args.id === "string" ? args.id.trim() : "";
   const question = typeof args.question === "string" ? args.question.trim().slice(0, 300) : "";
   if (id) {
@@ -561,6 +574,8 @@ export function metricDefinition(args: Record<string, unknown>): { body: Obj; no
   }
   const hits = question ? matchMetrics(question) : null;
   if (hits) {
+    const two = revenueReading(question, hits, booksReadable);
+    if (two) return { body: { system: SYSTEM_NAME, matched: true, ambiguous: two.say, metrics: two.metrics.map(full) }, note: "", target: `metric?${redactQuestion(question)}` };
     if (hits.length) return { body: { system: SYSTEM_NAME, matched: true, metrics: hits.slice(0, 5).map(full) }, note: "", target: `metric?${redactQuestion(question)}` };
     return notDefined();
   }

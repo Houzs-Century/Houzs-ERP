@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { redactMoney } from "../src/services/mcp-access";
 import { metricDefinition, withMetricsResult } from "../src/services/mcp-metrics";
-import { deliverySummaryReads, myToday, resolveWindow, salesSummaryReads } from "../src/services/mcp-quick";
+import { deliverySummaryReads, myToday, salesSummaryReads } from "../src/services/mcp-quick";
+import { resolveSummaryWindow } from "../src/services/mcp-period";
 import { runRound3Tool, type R3Ctx, type R3Read } from "../src/services/mcp-round3";
 
 type Obj = Record<string, unknown>;
@@ -68,11 +69,11 @@ export async function answerFor(c: Case): Promise<{ text: string; isError: boole
   const read = seededRead(c.principal);
   const now = SEED_NOW;
   if (c.tool === "metric_definition") {
-    const o = metricDefinition(c.args);
+    const o = metricDefinition(c.args, c.principal === "admin");
     return { text: JSON.stringify(o.body), isError: false, note: o.note };
   }
   if (c.tool === "sales_summary" || c.tool === "delivery_summary") {
-    const w = resolveWindow(c.args, myToday(new Date(now)));
+    const w = resolveSummaryWindow(c.args, myToday(new Date(now)));
     if (!w) return { text: "bad window", isError: true, note: "" };
     const o = c.tool === "sales_summary" ? await salesSummaryReads(read, w) : await deliverySummaryReads(read, w, typeof c.args.since === "string" ? c.args.since : "2026-12-01");
     if (!o.main.ok) return { text: o.main.message, isError: true, note: o.main.note };
