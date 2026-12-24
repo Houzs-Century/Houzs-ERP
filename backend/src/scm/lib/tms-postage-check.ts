@@ -178,14 +178,13 @@ export async function postageRefusals(sb: Sb, companyId: number, dos: readonly C
     if (taken) return taken;
     const ownGoods = goods.filter((l) => l.delivery_order_id === d.id);
     const legs = legsOf(d, ownGoods, soLines);
+    const leaving = ownGoods.flatMap((l) => (legs.get(l.id) ?? []).map((leg) => ({ line: l, ...leg })));
     const needed = new Map<string, number>();
-    for (const l of ownGoods) {
-      for (const leg of legs.get(l.id) ?? []) {
-        const key = stockKey(leg.warehouseId, l.item_code);
-        add(needed, key, leg.qty);
-        const units = Math.max(0, inStock(leg.warehouseId, l.item_code));
-        if (units < needed.get(key)!) return { error: 'short_stock', message: `${d.do_number} needs ${needed.get(key)} ${nameOf(l)}, and its warehouse has ${units}.` };
-      }
+    for (const x of leaving) add(needed, stockKey(x.warehouseId, x.line.item_code), x.qty);
+    for (const { warehouseId, line } of leaving) {
+      const qty = needed.get(stockKey(warehouseId, line.item_code))!;
+      const units = Math.max(0, inStock(warehouseId, line.item_code));
+      if (units < qty) return { error: 'short_stock', message: `${d.do_number} needs ${qty} ${nameOf(line)}, and its warehouse has ${units}.` };
     }
     return null;
   };

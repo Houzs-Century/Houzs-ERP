@@ -185,6 +185,12 @@ describe('POST /internal/tms/delivery-orders/postage-confirmed', () => {
     expect(statusOf(10)).toBe('DRAFT');
   });
 
+  test('the same item on two lines: the refusal names what the whole parcel needs', async () => {
+    tables.delivery_order_items!.push(line(2, 10, 2, 1));
+    state.stock = { PILLOW: 1 };
+    expect((await confirm([id(10)])).answers[0]!.refusal?.message).toBe('DO-10 needs 3 Pillow, and its warehouse has 1.');
+  });
+
   test('stock is looked for where the goods leave from: the warehouse of the SO line, not of the DO', async () => {
     tables.mfg_sales_order_items![0]!.warehouse_id = WH2;
     expect((await confirm([id(10)])).answers[0]!.refusal).toEqual({ error: 'short_stock', message: 'DO-10 needs 2 Pillow, and its warehouse has 0.' });
