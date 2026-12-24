@@ -13,7 +13,6 @@ import { parsePgrestInList } from '../lib/pgrest-in-list';
 import { computeVariantKey } from '../shared';
 import { boundPoClaims } from '../lib/ds-held-goods';
 import { loadLiveStockPoSupply } from '../lib/unowned-incoming-cover';
-import { withArrowAliases } from '../lib/fake-postgrest';
 
 type Row = Record<string, unknown>;
 type SbArg = Parameters<typeof computeMrp>[0];
@@ -23,8 +22,7 @@ function fakeSb(tables: Record<string, Row[]>) {
     rows: Row[];
     private window: [number, number] | null = null;
     constructor(rows: Row[]) { this.rows = [...rows]; }
-    cols = '';
-    select(c?: string) { this.cols = c ?? ''; return this; }
+    select() { return this; }
     eq(col: string, val: unknown) { this.rows = this.rows.filter((r) => r[col] === val); return this; }
     in(col: string, vals: unknown[]) { this.rows = this.rows.filter((r) => (vals as unknown[]).includes(r[col])); return this; }
     filter(col: string, op: string, val: string) {
@@ -39,7 +37,7 @@ function fakeSb(tables: Record<string, Row[]>) {
     range(from: number, to: number) { this.window = [from, to]; return this; }
     then<T>(onF: (v: { data: Row[]; error: null }) => T, onR?: (e: unknown) => T) {
       const rows = this.window ? this.rows.slice(this.window[0], this.window[1] + 1) : this.rows;
-      return Promise.resolve({ data: rows.map((r) => withArrowAliases(r, this.cols)), error: null as null }).then(onF, onR);
+      return Promise.resolve({ data: rows, error: null as null }).then(onF, onR);
     }
   }
   return { from: (table: string) => new Q(tables[table] ?? []) };
