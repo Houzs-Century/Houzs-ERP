@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
 import { app } from "../src/index";
+import catalog from "../src/services/mcp-write-catalog.json";
 import type { Env } from "../src/types";
 
 // HC-0307: a failed mail is queued again as it was, once, and never without an attachment it had.
@@ -93,6 +94,10 @@ describe("re-send a failed mail", () => {
     expect((await call(admin, "a", "POST")).status).toBe(200);
     expect(await stored("a")).toEqual({ status: "pending", attempts: 0, last_error: null, attachments: pdf });
     expect((await call(admin, "a", "POST")).status).toBe(409);
+  });
+
+  test("is closed to the AI Connector, like every other mail send", () => {
+    expect(catalog.routes.find((r) => r.path === "/api/mail-center/outbox/:id/resend")?.tier).toBe("never");
   });
 
   test("refuses a mail whose attachments were never kept", async () => {
