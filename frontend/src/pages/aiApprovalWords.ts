@@ -156,5 +156,14 @@ export function resultText(note: string, ok: boolean): string {
   return n >= 500 ? "The ERP had an error, so it is not known whether this was saved. Check the record before sending it again." : "The ERP did not accept the values.";
 }
 
+/** The state badge where "Done" or "The ERP refused it" would say more than is known; null when the plain state is right. */
+export function outcomeBadge(state: string, result: string): "Partly done" | "Not known, check it" | "Not done" | null {
+  if (state !== "done" && state !== "failed") return null;
+  const rows = /^(\d+) of (\d+) (?:rows|steps) changed(.*)$/.exec(result);
+  if (state === "done") return result.startsWith("Partly done") || (rows && (rows[1] !== rows[2] || rows[3])) ? "Partly done" : null;
+  if (/^HTTP 5(?!01)\d\d$/.test(result) || result.startsWith("It is not known") || rows?.[3].includes("not known")) return "Not known, check it";
+  return /^(?:re-read \d{3}|HTTP 501)$/.test(result) || result.startsWith("Not done") || rows ? "Not done" : null;
+}
+
 /** The notes of a change without the lines its badges already show. */
 export const noteLines = (lines: readonly string[], company: string): string[] => lines.filter((l) => !l.startsWith("Module: ") && l !== `Company: ${company}`).map(plainText);

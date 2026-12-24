@@ -51,6 +51,14 @@ afterEach(() => {
   DELEGATED = [];
 });
 
+it.each([["desktop", () => <AiApprovals focus={false} />], ["phone", () => <MobileAiApprovals onBack={() => undefined} />]] as const)("%s: an error after sending is badged not known, never refused", async (_n, page) => {
+  const items = [item({ id: "mcpx_5", state: "failed", decidedAt: "2026-12-17T02:00:00Z", result: "HTTP 500" })];
+  api.get.mockImplementation(async (path: string) => ({ items: path.includes("state=") ? items : [], counts: { waiting: 1, done: 0, rejected: 0, expired: 0 } }));
+  render(wrap(page()));
+  expect(await screen.findByText("Not known, check it")).toBeTruthy();
+  expect(screen.queryByText(/refused/i)).toBeNull();
+});
+
 describe("Approvals page (desktop)", () => {
   it("Waiting: before -> after per field, risk, module, company, time left, Approve / Reject", async () => {
     render(wrap(<AiApprovals focus={false} />));

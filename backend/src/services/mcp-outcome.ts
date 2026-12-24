@@ -3,6 +3,20 @@ const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v
 const words = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const list = (v: unknown): string[] => (Array.isArray(v) ? v : []).flatMap((x) => (typeof x === "string" || typeof x === "number" ? [String(x)] : []));
 
+const countOf = (v: unknown): number => (Array.isArray(v) ? v.length : typeof v === "number" && v > 0 ? v : 0);
+
+const stockAndAccounts = (b: Obj): string[] => {
+  const stock = list(b.movementErrors);
+  const racks = list(b.rackErrors);
+  const accounts = (Array.isArray(b.acNotSent) ? b.acNotSent : []).map((p) => words(obj(p).message).replace(/^Saved\. /, "").replace(/\.$/, "")).filter(Boolean);
+  return [
+    ...(stock.length ? [`the stock did not move as it should (${stock.join("; ")})`] : []),
+    ...(racks.length ? [`the racks were not updated (${racks.join("; ")})`] : []),
+    ...(words(b.recountError) ? [`the received quantity on the PO was not recounted (${words(b.recountError)})`] : []),
+    ...new Set(accounts),
+  ];
+};
+
 export type SavedPart = { missed: string[]; check: string[]; savedNothing: boolean };
 
 /**
@@ -26,11 +40,21 @@ export function savedPart(body: unknown): SavedPart {
   if (codes.length) missed.push(`these item codes were not created: ${codes.join(", ")}`);
   if (Number(b.moved) > 0 && Number(b.failed) > 0) missed.push(`${Number(b.failed)} of ${Number(b.moved) + Number(b.failed)} stop changes did not save, and the stop you moved may be one of them: look at both lorry runs`);
   if (b.moved !== 0 && words(b.crewSyncError)) missed.push(`the crew was not copied to the delivery orders (${words(b.crewSyncError)})`);
+  const made = Array.isArray(b.created) ? b.created.map(obj) : [];
+  for (const doc of [b, ...made]) missed.push(...stockAndAccounts(doc));
+  for (const doc of made) if (doc.posted === false) missed.push(`${words(doc.grnNumber) || "the document"} is saved but NOT posted${words(doc.postError) ? ` (${words(doc.postError)})` : ""}`);
+  const dropped = countOf(b.dropped);
+  if (dropped) missed.push(`${dropped} of the new documents could not be saved`);
+  const failed = b.moved === undefined ? countOf(b.failed) : 0;
+  if (failed) missed.push(`${failed} did not go through`);
+  const skipped = countOf(b.skipped);
+  const madeNothing = Array.isArray(b.created) && made.length === 0 && b.total === 0;
+  if (madeNothing) missed.push("the ERP answered without an error but created nothing");
   const written = Object.values(obj(b.written));
   return {
     missed,
-    check: [...list(b.warnings), ...list(b.releaseWarnings), words(b.priceWarningMessage)].filter(Boolean),
-    savedNothing: words(b.no_do_hint) !== "" && written.length > 0 && written.every((x) => x === false),
+    check: [...list(b.warnings), ...list(b.releaseWarnings), words(b.priceWarningMessage), skipped ? `the ERP left out ${skipped}` : ""].filter(Boolean),
+    savedNothing: madeNothing || words(b.no_do_hint) !== "" && written.length > 0 && written.every((x) => x === false),
   };
 }
 

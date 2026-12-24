@@ -19,7 +19,7 @@ import {
 } from "../pages/AiConnectorApprovals";
 import { ApprovalPhoto } from "../pages/ApprovalPhoto";
 import { downloadBulkExcel } from "../pages/aiApprovalExcel";
-import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "../pages/aiApprovalWords";
+import { fieldText, moduleText, noteLines, outcomeBadge, plainText, resultText, valueText } from "../pages/aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "../pages/useAiApprovalRun";
 
 const STATE: Record<ApprovalItem["state"], { text: string; cls: string }> = {
@@ -77,7 +77,8 @@ function Card({ it, run, now, startOpen, tick }: { it: ApprovalItem; run: AiAppr
   const [typed, setTyped] = useState("");
   const typedOk = !it.typed || new RegExp(it.typed.rule).test(typed);
   const open = clicked ?? startOpen;
-  const st = STATE[it.state];
+  const badge = outcomeBadge(it.state, it.result);
+  const st = badge ? { text: badge, cls: badge === "Not done" ? "b-red" : "b-amber" } : STATE[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
   const line = summaryLine(it);
   const own = !it.forOwner;

@@ -10,7 +10,7 @@ import { downloadBulkExcel } from "./aiApprovalExcel";
 import type { ApprovalAttach } from "./aiApprovalPdf";
 import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
 import { ApprovalPhoto, type ApprovalFile } from "./ApprovalPhoto";
-import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
+import { fieldText, moduleText, noteLines, outcomeBadge, plainText, resultText, valueText } from "./aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
 
 /** One high-risk AI change on the person's approval list (GET /api/mcp-admin/me/approvals/list). */
@@ -324,7 +324,8 @@ function PairsTable({ it }: { it: ApprovalItem }) {
 export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; startOpen?: boolean }) {
   const [clicked, setClicked] = useState<boolean | null>(null);
   const open = clicked ?? startOpen;
-  const st = STATE_LABEL[it.state];
+  const badge = outcomeBadge(it.state, it.result);
+  const st = badge ? { text: badge, tone: badge === "Not done" ? ("error" as const) : ("warning" as const) } : STATE_LABEL[it.state];
   const Chevron = open ? ChevronDown : ChevronRight;
   const problems = rowProblems(it);
   const line = summaryLine(it);

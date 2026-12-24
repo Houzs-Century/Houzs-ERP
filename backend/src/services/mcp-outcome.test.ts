@@ -20,6 +20,13 @@ describe("a saved change that missed a part is never called done", () => {
     ["item codes not created", { model: {}, autoCreateFailed: ["ZZ-1"] }, "item codes were not created: ZZ-1"],
     ["some stops not moved", { ok: false, moved: 2, failed: 1, crewSyncError: null }, "1 of 3 stop changes did not save, and the stop you moved may be one of them"],
     ["crew not copied after a lorry run edit", { trip: {}, crewSyncError: "zz" }, "the crew was not copied to the delivery orders (zz)"],
+    ["a receipt saved but not posted", { created: [{ grnNumber: "ZZTEST-GRN-1", posted: false, postError: "zz" }], total: 1 }, "ZZTEST-GRN-1 is saved but NOT posted (zz)"],
+    ["a receipt whose stock did not go in", { created: [{ posted: true, movementErrors: ["zz lot"] }], total: 1 }, "the stock did not move as it should (zz lot)"],
+    ["a return whose racks were missed", { ok: true, rackErrors: ["zz rack"] }, "the racks were not updated (zz rack)"],
+    ["a PO not recounted", { grn: {}, recountError: "zz" }, "the received quantity on the PO was not recounted (zz)"],
+    ["a document AutoCount did not get", { id: "1", acNotSent: [{ code: "ac_not_sent", message: "Saved. This order has NOT reached the accounts." }] }, "This order has NOT reached the accounts"],
+    ["a PO that could not be saved beside one that was", { created: [{ id: "1" }], total: 1, dropped: [{ supplierId: "zz", lineCount: 2 }] }, "1 of the new documents could not be saved"],
+    ["some rows of an import", { upserted: 3, failed: 2 }, "2 did not go through"],
     ["crew not copied", { ok: false, moved: 2, failed: 0, crewSyncError: "zz" }, "the crew was not copied to the delivery orders (zz)"],
   ])("%s", (_name, body, says) => {
     const out = routeOutcomeText(200, body);
@@ -39,8 +46,16 @@ describe("a saved change that missed a part is never called done", () => {
     expect(routeOutcomeText(200, { ok: false, moved: 0, failed: 2, crewSyncError: null }).ok).toBe(false);
   });
 
+  it("a create that made nothing is not done, and one that made and posted something is", () => {
+    expect(routeOutcomeText(201, { created: [], total: 0 })).toEqual({ ok: false, text: "Not done: the ERP answered without an error but created nothing." });
+    expect(routeOutcomeText(201, { created: [{ grnNumber: "ZZTEST-GRN-1", posted: true }], total: 1 })).toEqual({ ok: true, text: DONE });
+    expect(routeOutcomeText(200, { ok: true, created: [], updated: 3 })).toEqual({ ok: true, text: DONE });
+  });
+
   it("a warning is passed on, and the change is still done", () => {
     expect(routeOutcomeText(200, { warnings: ["ZZTEST-PO-1 needs a new date"] })).toEqual({ ok: true, text: `${DONE} Please check: ZZTEST-PO-1 needs a new date` });
+    expect(routeOutcomeText(200, { moved: 4, skipped: ["zz"] }).text).toBe(`${DONE} Please check: the ERP left out 1`);
+    expect(routeOutcomeText(200, { changed: 4, skipped: 0 }).text).toBe(DONE);
   });
 });
 
