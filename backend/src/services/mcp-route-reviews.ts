@@ -173,17 +173,17 @@ function lineOfAmendment(l: Obj): string {
   return `- ${head} line ${show(code ?? "(no code)")}${ref ? ` [${show(ref)}]` : ""}${news.length && type !== "REMOVE" ? `: ${news.join("; ")}` : ""}${Object.keys(was).length ? `; was ${show(was)}` : ""}`;
 }
 
-function reviewAmendment(before: unknown): ReviewResult {
+function reviewAmendment(before: unknown, applies: boolean): ReviewResult {
   const doc = obj(before);
   const a = obj(doc.amendment);
   if (!Object.keys(a).length || !Array.isArray(doc.lines)) return refuse("the amendment and its lines could not be read");
   const lines = list(doc.lines).map(obj).sort((x, y) => String(x.id).localeCompare(String(y.id)));
   const removals = lines.filter((l) => String(l.change_type ?? "").trim().toUpperCase() === "REMOVE" || (l.new_qty !== null && l.new_qty !== undefined && Number(l.new_qty) <= 0));
-  if (removals.length) return refuse(`this amendment contains line removals (${removals.length} line${removals.length === 1 ? "" : "s"}), which delete order lines: approve it in the ERP`);
+  if (applies && removals.length) return refuse(`this amendment contains line removals (${removals.length} line${removals.length === 1 ? "" : "s"}), which delete order lines: approve it in the ERP`);
   const header = Object.entries(obj(a.header_changes)).map(([k, v]) => `- Header ${k}: ${show(obj(a.old_header_snapshot)[k])} -> ${show(v)}`);
   const out = [
     `Amendment ${show(a.amendment_no ?? a.id)} on ${show(a.so_doc_no ?? a.po_number ?? a.po_id)} (status ${show(a.status)}), reason: ${show(a.reason)}`,
-    `Applies every change below to the order as one revision (${lines.length} line${lines.length === 1 ? "" : "s"}${header.length ? `, ${header.length} header field${header.length === 1 ? "" : "s"}` : ""}):`,
+    `${applies ? "Applies every change below to the order as one revision" : "The order stays as it is. None of these asked changes is made"} (${lines.length} line${lines.length === 1 ? "" : "s"}${header.length ? `, ${header.length} header field${header.length === 1 ? "" : "s"}` : ""}):`,
     ...header,
     ...lines.map(lineOfAmendment),
   ];
@@ -496,7 +496,11 @@ export async function reviewRoute(deps: ReviewDeps, route: CatalogRoute, params:
   const b = obj(body);
   switch (route.review) {
     case "amendment":
-      return reviewAmendment(before);
+      return reviewAmendment(before, true);
+    case "amendment-reject": {
+      const r = reviewAmendment(before, false);
+      return r.ok ? { ...r, lines: [...r.lines, ...Object.entries(b).map(([k, v]) => `- ${k}: ${show(v)}`)] } : r;
+    }
     case "user-invite":
       return reviewInvite(deps, b, company);
     case "invite-resend":

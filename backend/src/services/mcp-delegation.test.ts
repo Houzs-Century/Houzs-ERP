@@ -12,7 +12,7 @@ import {
   permissionGap,
   startDelegation,
   stopDelegation,
-  viewForDelegate,
+  viewForDelegate, HIDDEN_LINE,
   type DecideDeps,
 } from "./mcp-delegation";
 
@@ -178,7 +178,11 @@ describe("what the stand-in sees: the owner's change through their own access", 
       { field: "unit_cost", before: HIDDEN_VALUE, after: HIDDEN_VALUE },
     ]);
     expect(v.title).toContain(HIDDEN_VALUE);
-    expect(v.lines).toEqual([]);
+    expect(v.lines).toEqual(["Company: HOUZS"]);
+    const noted = view({ lines: ["Company: HOUZS (what it holds now could not be read: check it in the ERP before you approve)", "Changes line SOFA-1: unit_cost_sen 5000", "- bank_account_no: 1234", "Was RM 12.00"] });
+    expect(viewForDelegate(noted, "", SEES_NONE).lines).toEqual([noted.lines[0], HIDDEN_LINE, HIDDEN_LINE, `Was ${HIDDEN_VALUE}`]);
+    expect(viewForDelegate(noted, "", SEES_ALL).lines).toEqual([noted.lines[0], noted.lines[1], HIDDEN_LINE, noted.lines[3]]);
+    expect(viewForDelegate(noted, "", SEES_ALL).valuesHidden).toBe(true);
     const nested = viewForDelegate(view({ pairs: [{ field: "cashier", before: "(new record)", after: JSON.stringify({ name: "ZZTEST", pin: "1234", bank: { account_number: "9" } }) }, { field: "pin", before: "", after: "1234" }] }), "", SEES_ALL);
     expect(nested.pairs).toEqual([{ field: "cashier", before: "(new record)", after: '{"name":"ZZTEST"}' }]);
     const all = viewForDelegate(view(), "", SEES_ALL);

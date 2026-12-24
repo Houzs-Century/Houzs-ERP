@@ -1,3 +1,4 @@
+import { manyLines, oneLine } from "../lib/safeText";
 import { fmtDate, fmtDateTime } from "../../../shared/src/vendor/shared/format";
 
 const MODULES: Record<string, string> = {
@@ -60,7 +61,7 @@ export const moduleText = (code: string): string => MODULES[code] ?? sentence(co
 
 /** One field name in words: `unit_price_sen` -> "Unit price". Anything that is not a field name is left as it is. */
 export function fieldWords(key: string): string {
-  if (!identifier(key)) return shortIds(key);
+  if (!identifier(key)) return shortIds(oneLine(key));
   const k = snake(key);
   const named = FIELDS[key] ?? FIELDS[k];
   if (named) return named;
@@ -80,14 +81,18 @@ export function fieldText(field: string): string {
 
 const money = (n: number): string => `RM ${(n / 100).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-function plainValue(key: string, v: unknown, indent: string): string {
+/** A piece of text inside a list or a block of fields: quoted when it holds what the block itself is written with, so it cannot read as one more entry. */
+const inBlock = (t: string): string => (/[;,\r\n]|: /.test(t) ? JSON.stringify(t) : t);
+
+function plainValue(key: string, given: unknown, indent: string, inside = false): string {
+  const v = inside && typeof given === "string" ? inBlock(given) : given;
   if (v === null || v === undefined || v === "") return "(empty)";
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (Array.isArray(v)) {
     if (v.length === 0) return "(none)";
-    return v.map((x, i) => (x && typeof x === "object" ? `\n${indent}${i + 1}. ${plainValue(key, x, `${indent}   `)}` : plainValue(key, x, indent))).join(v.some((x) => x && typeof x === "object") ? "" : ", ");
+    return v.map((x, i) => (x && typeof x === "object" ? `\n${indent}${i + 1}. ${plainValue(key, x, `${indent}   `, true)}` : plainValue(key, x, indent, true))).join(v.some((x) => x && typeof x === "object") ? "" : ", ");
   }
-  if (typeof v === "object") return Object.entries(v).map(([k, x]) => `${fieldWords(k)}: ${plainValue(k, x, `${indent}   `)}`).join("; ") || "(empty)";
+  if (typeof v === "object") return Object.entries(v).map(([k, x]) => `${identifier(k) ? fieldWords(k) : inBlock(fieldWords(k))}: ${plainValue(k, x, `${indent}   `, true)}`).join("; ") || "(empty)";
   const t = String(v);
   const k = snake(key);
   if (MONEY.test(k) && /^-?\d+$/.test(t)) return money(Number(t));
@@ -95,7 +100,7 @@ function plainValue(key: string, v: unknown, indent: string): string {
   if (/^\d{4}-\d\d-\d\d$/.test(t)) return fmtDate(t);
   if (/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(t)) return fmtDateTime(t);
   if (CODE_FIELD.test(k) && /^([A-Z]+(_[A-Z]+)*|[a-z]+(_[a-z]+)+)$/.test(t)) return sentence(t.replace(/_/g, " ").toLowerCase());
-  return shortIds(t);
+  return shortIds(oneLine(t));
 }
 
 /** A stored value as a person reads it: RM for sen, Yes / No, a date, a list line by line. Never drops a part of it. */
@@ -105,7 +110,7 @@ export function valueText(field: string, shown: string): string {
     try {
       return plainValue(key, JSON.parse(shown), "").trim();
     } catch {
-      return shown;
+      return oneLine(shown);
     }
   }
   return plainValue(key, shown, "");
@@ -129,7 +134,7 @@ function addressText(verb: string, address: string): string {
 
 /** A sentence from the server with every address and record id in it put in words. */
 export function plainText(text: string): string {
-  return shortIds(text.replace(/\b(POST|PUT|PATCH|DELETE) (\/api\/[^\s,;()]+)/g, (_all, verb: string, a: string) => addressText(verb, a)).replace(/\/api\/[^\s,;()]+/g, (a) => addressText("", a))).replace(/ \(HTTP \d{3}\)/g, "");
+  return shortIds(manyLines(text).replace(/\b(POST|PUT|PATCH|DELETE) (\/api\/[^\s,;()]+)/g, (_all, verb: string, a: string) => addressText(verb, a)).replace(/\/api\/[^\s,;()]+/g, (a) => addressText("", a))).replace(/ \(HTTP \d{3}\)/g, "");
 }
 
 const RESULTS: Record<string, string> = {

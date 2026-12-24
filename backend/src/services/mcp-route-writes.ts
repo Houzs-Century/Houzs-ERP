@@ -16,6 +16,7 @@ import { removalCard } from "./mcp-route-removal";
 import type { ModuleSwitches, PendingAction } from "./mcp-store";
 import type { DocRead } from "./mcp-get-document";
 import { reviewRoute } from "./mcp-route-reviews";
+import { hasUnsafeText, oneLine, spaced } from "./mcp-safe-text";
 import { bankRefusal, companyAccountError, settingsRefusal } from "./mcp-write-fences";
 import { PENDING_TTL_MS, TOOL_FAILED } from "./mcp-actions";
 import { isBulkPayload, runBulkChange } from "./mcp-bulk";
@@ -477,15 +478,13 @@ const shownText = (v: unknown): string => {
   return JSON.stringify(v);
 };
 
-const CONTROL_CHAR = /[\u0000-\u001f\u007f\u2028\u2029]/;
-const CONTROL_CHARS = new RegExp(CONTROL_CHAR.source, "g");
-
-/** A value on one summary line. A string holding a line break or control character is JSON-quoted, so a value cannot fake a line of the summary (review 2026-12-15). */
+/** A value on one summary line. A string holding a line break or a hidden character is JSON-quoted with that character written out, so a value cannot fake a line of the summary (review 2026-12-15). */
 export const show = (v: unknown): string => {
   if (v === undefined) return "(not shown)";
   if (v === null || v === "") return "(empty)";
   const t = shownText(v);
-  return CONTROL_CHAR.test(t) ? JSON.stringify(t).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") : t;
+  if (!hasUnsafeText(t)) return t;
+  return oneLine(typeof v === "string" ? JSON.stringify(t) : t);
 };
 
 /** The first field whose new or current value is too long to show in full, or null. */
@@ -516,7 +515,7 @@ export function listRule(route: CatalogRoute | null, key: string): ListRule {
 /** Before and after of one field, opened up into its rows and cells when both sides are lists or tables. */
 export function fieldPairs(route: CatalogRoute | null, key: string, before: unknown, after: unknown): { field: string; before: string; after: string }[] {
   const inside = before === undefined ? null : listChanges(key, before, after, listRule(route, key));
-  return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: c.field.replace(CONTROL_CHARS, " ").slice(0, 240), before: show(c.before), after: show(c.after) }));
+  return (inside ?? [{ field: key, before, after }]).map((c) => ({ field: spaced(c.field).slice(0, 240), before: show(c.before), after: show(c.after) }));
 }
 
 /** One line per change: `field: before -> after`, a list opened up row by row. */
