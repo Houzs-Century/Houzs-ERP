@@ -24,7 +24,6 @@ import {
   LIST_MRP_MAX_AGE_MS, LIST_MRP_REFRESH_MIN_MS, coverageMrp, decideListMrp, forgetListMrpSnapshotBodies, resolveListMrp,
 } from '../src/scm/lib/list-mrp-source';
 import { planningRefreshDue } from '../src/scm/lib/cron-cadence';
-import { withArrowAliases } from '../src/scm/lib/fake-postgrest';
 
 type Row = Record<string, unknown>;
 
@@ -39,8 +38,7 @@ function world(tables: Record<string, Row[]>, opts: { failMrp?: boolean } = {}) 
     rows: Row[];
     private window: [number, number] | null = null;
     constructor(rows: Row[]) { this.rows = [...rows]; }
-    cols = '';
-    select(c?: string) { this.cols = c ?? ''; return this; }
+    select() { return this; }
     eq(col: string, val: unknown) { this.rows = this.rows.filter((r) => r[col] === val); return this; }
     in(col: string, vals: unknown[]) { this.rows = this.rows.filter((r) => vals.includes(r[col])); return this; }
     filter(col: string, op: string, val: string) {
@@ -56,7 +54,7 @@ function world(tables: Record<string, Row[]>, opts: { failMrp?: boolean } = {}) 
     then<T>(onF: (v: { data: Row[] | null; error: unknown }) => T, onR?: (e: unknown) => T) {
       if (opts.failMrp) return Promise.resolve({ data: null, error: { message: 'db down' } }).then(onF, onR);
       const w = this.window ? this.rows.slice(this.window[0], this.window[1] + 1) : this.rows;
-      return Promise.resolve({ data: w.slice(0, 1000).map((r) => withArrowAliases(r, this.cols)), error: null }).then(onF, onR);
+      return Promise.resolve({ data: w.slice(0, 1000), error: null }).then(onF, onR);
     }
   }
   const snapTable = (table: string) => {

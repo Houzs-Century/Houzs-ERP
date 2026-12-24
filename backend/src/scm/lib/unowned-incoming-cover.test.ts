@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { coverUnownedFromStockPos, loadLiveStockPoSupply, stockPoCoverRefusal, type StockPoSupply, type UnownedLine } from './unowned-incoming-cover';
 import { computeVariantKey } from '../shared';
-import { withArrowAliases } from './fake-postgrest';
 
 const line = (id: string, over: Partial<UnownedLine> = {}): UnownedLine => ({
   id, docNo: `SO-${id}`, deliveryDate: '2027-01-10', itemCode: 'CODY-1A', variantKey: 'fabriccode=red', warehouseId: 'KL', need: 1, onHand: 0, setKey: null, ...over,
@@ -49,15 +48,14 @@ const fakeSb = (tables: Record<string, Row[]>) => ({
   from(table: string) {
     let rows = [...(tables[table] ?? [])];
     let win: [number, number] | null = null;
-    let cols = '';
     const q = {
-      select: (c?: string) => { cols = c ?? ''; return q; },
+      select: () => q,
       eq: (c: string, v: unknown) => { rows = rows.filter((r) => r[c] === v); return q; },
       in: (c: string, vs: unknown[]) => { rows = rows.filter((r) => vs.includes(r[c])); return q; },
       not: (c: string) => { rows = rows.filter((r) => r[c] != null); return q; },
       order: () => q,
       range: (f: number, t: number) => { win = [f, t]; return q; },
-      then: (ok: (v: { data: Row[]; error: null }) => unknown) => ok({ data: (win ? rows.slice(win[0], win[1] + 1) : rows).map((r) => withArrowAliases(r, cols)), error: null }),
+      then: (ok: (v: { data: Row[]; error: null }) => unknown) => ok({ data: win ? rows.slice(win[0], win[1] + 1) : rows, error: null }),
     };
     return q;
   },

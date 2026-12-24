@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { recomputeSoStockAllocation } from '../src/scm/lib/so-stock-allocation';
-import { loadSupplyHolders } from '../src/scm/lib/hard-bound-batch-binding';
 import { VARIANT_SPEC_FIELDS, computeVariantKey } from '../src/scm/shared/variant-key';
+import { recomputeSoStockAllocation } from '../src/scm/lib/so-stock-allocation';
 import { makeFakePostgrest, type Relationship, type Row } from './fakePostgrest';
 
 const RELATIONSHIPS: Relationship[] = [
@@ -108,43 +107,30 @@ describe('the allocation sweep a Sales Order line edit triggers', () => {
     expect(many.readBytes.get('purchase_order_items')).toBe(few.readBytes.get('purchase_order_items'));
   });
 
-  it('carries the specification of a live line once', async () => {
-    const db = await sweep(1);
-    const live = db.tables.mfg_sales_order_items!.filter((l) => !/^(FIN|DEAD)-/.test(String(l.id)));
-    const specBytes = live.reduce((n, l) => n + JSON.stringify(l.variants).length, 0);
-    expect(db.readBytes.get('mfg_sales_order_items')).toBeLessThan(specBytes * 2);
-  });
-
-  it('reads none of the free text stored beside the specification', async () => {
-    const bytes = async (remark: string) => {
-      const rows = fixture(1);
-      for (const l of rows.mfg_sales_order_items!) l.variants = { ...(l.variants as object), remarkToFactory: remark };
-      const db = makeFakePostgrest(rows, RELATIONSHIPS);
-      await recomputeSoStockAllocation(db as never);
-      return db.readBytes.get('mfg_sales_order_items');
-    };
-    expect(await bytes('x'.repeat(3000))).toBe(await bytes(''));
+  it('asks for the stored specification, not one column per spec field that answers null when absent', async () => {
+    const db = makeFakePostgrest(fixture(1), RELATIONSHIPS);
+    const selects: string[] = [];
+    const from = db.from.bind(db);
+    db.from = ((table: string) => {
+      const builder = from(table) as { select: (cols: string) => unknown };
+      if (table !== 'mfg_sales_order_items') return builder;
+      return new Proxy(builder, {
+        get: (target, prop) => prop === 'select'
+          ? (cols: string) => { selects.push(cols); return target.select(cols); }
+          : target[prop as 'select'],
+      });
+    }) as typeof db.from;
+    await recomputeSoStockAllocation(db as never);
+    expect(selects.some((cols) => /(^|, )variants(,|$)/.test(cols))).toBe(true);
+    expect(selects.filter((cols) => cols.includes('variants->'))).toEqual([]);
   });
 });
 
-describe('the narrowed specification read', () => {
+describe('the variant spec field list', () => {
   it('names every field the stock bucket key reads', () => {
     const read = new Set<string>();
     const spy = new Proxy({}, { get: (_, key) => { read.add(String(key)); return undefined; } });
     for (const group of ['sofa', 'bedframe', 'fabric_accessory']) computeVariantKey(group, spy);
     expect([...read].filter((k) => !(VARIANT_SPEC_FIELDS as readonly string[]).includes(k))).toEqual([]);
-  });
-
-  it('keeps free text out of the supply holder read', async () => {
-    const holder = async (remark: string) => {
-      const rows = fixture(0);
-      for (const l of rows.mfg_sales_order_items!) l.variants = { ...(l.variants as object), remarkToFactory: remark };
-      const db = makeFakePostgrest(rows, RELATIONSHIPS);
-      const held = await loadSupplyHolders(db as never, 1, ['OWN-L']);
-      return { key: held.get('OWN-L')?.variantKey, bytes: db.readBytes.get('mfg_sales_order_items') };
-    };
-    const long = await holder('x'.repeat(3000));
-    expect(long.key).toBe(KEY_A);
-    expect(long).toEqual(await holder(''));
   });
 });

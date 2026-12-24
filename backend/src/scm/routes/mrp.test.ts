@@ -27,7 +27,6 @@ import { NO_BUFFERS } from '../lib/lead-time';
 import { distributeAssignedToLots, isMakeToOrderCategory } from '../lib/inventory-movements';
 import { parsePgrestInList } from '../lib/pgrest-in-list';
 import { computeVariantKey, type VariantAttrs } from '../shared';
-import { withArrowAliases } from '../lib/fake-postgrest';
 
 type Row = Record<string, unknown>;
 
@@ -38,8 +37,7 @@ function fakeSb(tables: Record<string, Row[]>) {
     rows: Row[];
     private window: [number, number] | null = null;
     constructor(rows: Row[]) { this.rows = [...rows]; }
-    cols = '';
-    select(c?: string) { this.cols = c ?? ''; return this; }
+    select() { return this; }
     eq(col: string, val: unknown) { this.rows = this.rows.filter((r) => r[col] === val); return this; }
     in(col: string, vals: unknown[]) { this.rows = this.rows.filter((r) => (vals as unknown[]).includes(r[col])); return this; }
     /* The ESCAPED in-list section 2 and the supplier reader now build —
@@ -66,7 +64,7 @@ function fakeSb(tables: Record<string, Row[]>) {
     range(from: number, to: number) { this.window = [from, to]; return this; }
     private result() {
       const windowed = this.window ? this.rows.slice(this.window[0], this.window[1] + 1) : this.rows;
-      return { data: windowed.slice(0, PGRST_MAX_ROWS).map((r) => withArrowAliases(r, this.cols)), error: null as null };
+      return { data: windowed.slice(0, PGRST_MAX_ROWS), error: null as null };
     }
     then<T>(onF: (v: { data: Row[]; error: null }) => T, onR?: (e: unknown) => T) {
       return Promise.resolve(this.result()).then(onF, onR);

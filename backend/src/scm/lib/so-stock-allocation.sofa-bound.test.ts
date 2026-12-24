@@ -22,7 +22,6 @@
  */
 import { describe, expect, test } from 'vitest';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
-import { withArrowAliases } from './fake-postgrest';
 
 type Row = Record<string, any>;
 
@@ -31,7 +30,6 @@ function fakeSb(tables: Record<string, Row[]>) {
     const filters: Array<(r: Row) => boolean> = [];
     let pendingUpdate: Row | null = null;
     let pendingInsert: Row | Row[] | null = null;
-    let cols = '';
     const src = () => (tables[table] ??= []);
     const rows = () => src().filter((r) => filters.every((f) => f(r)));
 
@@ -46,11 +44,11 @@ function fakeSb(tables: Record<string, Row[]>) {
         for (const r of hit) Object.assign(r, pendingUpdate);
         return { data: hit, error: null };
       }
-      return { data: rows().map((r) => withArrowAliases(r, cols)), error: null };
+      return { data: rows(), error: null };
     };
 
     const builder: any = {
-      select: (c?: string) => { cols = c ?? ''; return builder; },
+      select: () => builder,
       insert: (p: Row | Row[]) => { pendingInsert = p; return builder; },
       upsert: (p: Row | Row[]) => { pendingInsert = p; return builder; },
       update: (p: Row) => { pendingUpdate = p; return builder; },
