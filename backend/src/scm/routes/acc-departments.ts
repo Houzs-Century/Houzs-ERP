@@ -51,14 +51,14 @@ import { todayMyt } from '../lib/my-time';
 import { dateOrNull } from '../lib/date-coerce';
 import { fmtMoneySen } from '../shared/format';
 import { wholeRead } from '../../acc/ledger-reads';
-import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { withoutReversalPairs } from '../../acc/reversal-pairs';
 import { commissionLabel, monthWord } from '../../acc/performance-pnl';
 import { RELEASE_SOURCE, isRelease, loadPrepaidLines, type PrepaidLedgerLine } from '../../acc/commission-bills';
-import { resolveRoles } from '../../acc/rules';
+import { STOCK_BUCKET_ROLES, resolveRoles } from '../../acc/rules';
 import type { LayoutItem } from '../../acc/report-layout';
 import { buildPnl, dbSources, estimatesOn, estimateTeamOf, pnlStockLines, type PnlReport, type ReportSources } from './accounting-reports';
 import { copiedMonthOf, estimateLines, estimatesByAccount, isEstimateLine, lastDayOf, monthsShownIn, type Estimate } from '../../acc/expense-estimates';
-import { allowedIds, resolveLayout } from './accounting-report-layouts';
+import { allowedIds } from './accounting-report-layouts';
 import { releaseSourceOf } from './acc-commission-estimate';
 import type { ReleaseSource } from '../../acc/commission-estimate';
 import { PERFORMANCE_MONTHS_MAX, buildPerformanceMonths, buildPerformanceMonthsBy, perfDbSources, type PerformanceMonth } from './accounting-performance';
@@ -146,7 +146,7 @@ async function loadSetup(sb: any, companyId: number): Promise<
   } | Failed
 > {
   const [chartRes, setRes, lgRes, groupRes] = await Promise.all([
-    sb.from('accounts').select('*').eq('company_id', companyId),
+    sb.from('accounts').select('account_code, account_name, account_type, section, is_active, logistics_row, department_row, pms_row').eq('company_id', companyId),
     sb.from('acc_department_settings').select('*').eq('company_id', companyId).maybeSingle(),
     sb.from('acc_logistics_settings').select('*').eq('company_id', companyId).maybeSingle(),
     sb.from('acc_item_group_accounts').select('group_code, sales_account, sales_return_account').eq('company_id', companyId),
@@ -409,11 +409,23 @@ async function splitMonths(
   };
 }
 
+const withoutStock = (src: ReportSources): ReportSources => ({
+  ...src,
+  stockByBucket: async () => ({ ok: true, buckets: Object.fromEntries(STOCK_BUCKETS.map((b) => [b, 0])) as Record<StockBucket, number>, totalSen: 0 }),
+});
+async function carriesStock(src: ReportSources, setup: Setup, basis: DeptBasis, column: DeptColumn): Promise<boolean> {
+  if (basis === 'performance' && column === setup.plan.selling) return false;
+  const roles = await src.roles();
+  const { byCode } = chartOf(setup.chart);
+  return STOCK_BUCKETS.some((b) => [STOCK_BUCKET_ROLES[b].opening, STOCK_BUCKET_ROLES[b].closing].some((role) =>
+    (deptOfAccount(byCode.get(roles[role]), setup.plan) ?? resolveDept('sales', setup.plan)) === column));
+}
+
 type PerformanceRead = { ok: true; months: PerformanceMonth[]; by: ReadonlyMap<string, PerformanceMonth[]> | null } | { ok: false; reason: string };
-async function performanceOf(sb: any, companyId: number, ids: number[], r: Range, at: Showrooms | null): Promise<PerformanceRead> {
+async function performanceOf(sb: any, companyId: number, ids: number[], books: ReportSources, r: Range, at: Showrooms | null): Promise<PerformanceRead> {
   const first = r.months[0]!;
   const last = r.months[r.months.length - 1]!;
-  const db = perfDbSources(sb, companyId, ids);
+  const db = { ...perfDbSources(sb, companyId, ids), sums: books.sums, accounts: books.accounts };
   if (at) {
     return buildPerformanceMonthsBy(companyId, first, last, db, ['exhibition', 'showroom', ...at.units.map((u) => u.key)], (o) => {
       const p = at.placeOf({ ...o, company_id: companyId });
@@ -558,7 +570,8 @@ type Ctx = {
 };
 type Read = { ctx: Ctx; trips: Trips; closingProvisional: boolean };
 async function readColumns(
-  c: any, companyId: number, ids: number[], setup: Setup, r: Range, basis: DeptBasis, want: { rebates: boolean; trips: boolean; booth: boolean; showrooms: Showrooms | null },
+  c: any, companyId: number, ids: number[], src: ReportSources, setup: Setup, r: Range, basis: DeptBasis,
+  want: { column: DeptColumn | 'all'; rebates: boolean; trips: boolean; booth: boolean; showrooms: Showrooms | null },
 ): Promise<{ ok: true; read: Read } | { ok: false; res: Response }> {
   const sb = c.get('supabase');
   const onFairs = want.booth ? boothAccounts(setup, basis) : [];
@@ -571,9 +584,10 @@ async function readColumns(
   if (!credits.ok) return { ok: false, res: fail(c, 'rebate credit notes', credits.reason) };
   if (!fairs.ok) return { ok: false, res: fail(c, fairs.what, fairs.reason) };
   const est = estimatesOff(estR.est, onFairs);
+  const books = want.column === 'all' || await carriesStock(src, setup, basis, want.column) ? src : withoutStock(src);
   const [split, perf, reb, tr] = await Promise.all([
-    splitMonths(sb, companyId, dbSources(sb, companyId, ids, null), setup, r, est, credits.jes, fairs.booth, want.showrooms),
-    basis === 'performance' ? performanceOf(sb, companyId, ids, r, want.showrooms) : Promise.resolve(null),
+    splitMonths(sb, companyId, books, setup, r, est, credits.jes, fairs.booth, want.showrooms),
+    basis === 'performance' ? performanceOf(sb, companyId, ids, books, r, want.showrooms) : Promise.resolve(null),
     want.rebates && wantsRebates(setup, setup.plan.selling, basis) ? rebatesOf(sb, companyId, setup, r) : Promise.resolve(null),
     want.trips ? tripsOf(c, companyId, setup, r) : Promise.resolve(null),
   ]);
@@ -644,14 +658,14 @@ export const departmentsPlanHandler = async (c: any): Promise<Response> => {
 };
 
 async function readLegs(sb: any, companyId: number, codes: readonly string[], from: string, to: string): Promise<{ ok: true; legs: Leg[] } | { ok: false; reason: string }> {
-  const res = await wholeRead(chunkIn<Row>([...codes], (b, lo, hi) => sb.from('v_gl_entries')
-    .select('line_id, account_code, account_name, entry_date, debit_sen, credit_sen, posted, reversed, reversed_by_je, notes, je_no, source_type, source_doc_no')
-    .eq('company_id', companyId).in('account_code', b).gte('entry_date', from).lte('entry_date', to)
+  const res = await wholeRead(chunkIn<Row>([...codes], (b, lo, hi) => withoutReversalPairs(sb.from('v_gl_entries')
+    .select('line_id, account_code, account_name, entry_date, debit_sen, credit_sen, notes, je_no, source_type, source_doc_no')
+    .eq('company_id', companyId).in('account_code', b).gte('entry_date', from).lte('entry_date', to).eq('posted', true))
     .order('line_id').range(lo, hi)));
   if (res.error) return { ok: false, reason: res.error.message };
   return {
     ok: true,
-    legs: res.data.filter((l) => countsInTheBooks(l)).map((l) => ({
+    legs: res.data.map((l) => ({
       lineId: String(l.line_id), accountCode: String(l.account_code), accountName: l.account_name == null ? null : String(l.account_name),
       day: String(l.entry_date).slice(0, 10), debitSen: Number(l.debit_sen ?? 0), creditSen: Number(l.credit_sen ?? 0),
       notes: l.notes == null ? null : String(l.notes), docNo: l.je_no == null ? null : String(l.je_no),
@@ -676,12 +690,13 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
   const sb = c.get('supabase');
   const companyId = co.companyId;
   const ids = allowedIds(c);
-  const [setup, laid] = await Promise.all([loadSetup(sb, companyId), resolveLayout(sb, ids, 'pnl')]);
+  const src = dbSources(sb, companyId, ids, null);
+  const [setup, laid] = await Promise.all([loadSetup(sb, companyId), src.layout('pnl')]);
   if (!setup.ok) return fail(c, setup.what, setup.reason);
   if (!laid.ok) return fail(c, 'P&L layout', laid.reason);
   const show = await showroomsFor(c, companyId, setup, basis);
   if (!show.ok) return show.res;
-  const read = await readColumns(c, companyId, ids, setup, r, basis, { rebates: true, trips: true, booth: true, showrooms: show.at });
+  const read = await readColumns(c, companyId, ids, src, setup, r, basis, { column: 'all', rebates: true, trips: true, booth: true, showrooms: show.at });
   if (!read.ok) return read.res;
   const { ctx, trips } = read.read;
 
@@ -692,7 +707,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
   let stock: RangeStock | null = null;
   let closingProvisional = read.read.closingProvisional;
   if (basis === 'actual' && r.months.length > 1) {
-    const st = await pnlStockLines(dbSources(sb, companyId, ids, null), r.from, r.to);
+    const st = await pnlStockLines(src, r.from, r.to);
     if (!st.ok) return fail(c, 'stock', st.reason);
     const { byCode, payroll, mixed } = chartOf(setup.chart);
     stock = {
@@ -750,7 +765,8 @@ export async function performanceColumnsOver(c: any, companyId: number, from: st
   const setup = await loadSetup(sb, companyId);
   if (!setup.ok) return { ok: false, res: fail(c, setup.what, setup.reason) };
   const r: Range = { from, to, months: monthsBetween(from, to) };
-  const read = await readColumns(c, companyId, allowedIds(c), setup, r, 'performance', { rebates: true, trips: true, booth: false, showrooms: null });
+  const ids = allowedIds(c);
+  const read = await readColumns(c, companyId, ids, dbSources(sb, companyId, ids, null), setup, r, 'performance', { column: 'all', rebates: true, trips: true, booth: false, showrooms: null });
   if (!read.ok) return read;
   const { ctx } = read.read;
   const keys = columnsOf(setup, null);
@@ -798,10 +814,7 @@ export async function actualColumnsOver(sb: any, companyId: number, from: string
   const r: Range = { from, to, months: monthsBetween(from, to) };
   const est = await estimatesOf(sb, companyId, [companyId], setup, r, null);
   if (!est.ok) return { ok: false, reason: `${est.what}: ${est.reason}` };
-  const src: ReportSources = {
-    ...dbSources(sb, companyId, [companyId], null),
-    stockByBucket: async () => ({ ok: true, buckets: Object.fromEntries(STOCK_BUCKETS.map((b) => [b, 0])) as Record<StockBucket, number>, totalSen: 0 }),
-  };
+  const src = withoutStock(dbSources(sb, companyId, [companyId], null));
   const split = await splitMonths(sb, companyId, src, setup, r, est.est, new Set(), null, null);
   if (!split.ok) return { ok: false, reason: `${split.what}: ${split.reason}` };
   const ctx: Ctx = {
@@ -865,7 +878,8 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
   const sb = c.get('supabase');
   const companyId = co.companyId;
   const ids = allowedIds(c);
-  const [setup, laid] = await Promise.all([loadSetup(sb, companyId), resolveLayout(sb, ids, 'pnl')]);
+  const src = dbSources(sb, companyId, ids, null);
+  const [setup, laid] = await Promise.all([loadSetup(sb, companyId), src.layout('pnl')]);
   if (!setup.ok) return fail(c, setup.what, setup.reason);
   if (!laid.ok) return fail(c, 'P&L layout', laid.reason);
   const d = String(c.req.query('d') ?? '');
@@ -875,7 +889,7 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
   if (!dept) return c.json({ error: 'bad_department', message: `${d || '(none)'} is not one of this company's departments.` }, 400);
 
   const selling = dept === setup.plan.selling;
-  const read = await readColumns(c, companyId, ids, setup, r, b.basis, { rebates: selling, trips: dept === 'logistics' || dept === 'setupDismantle', booth: true, showrooms: show.at });
+  const read = await readColumns(c, companyId, ids, src, setup, r, b.basis, { column: dept, rebates: selling, trips: dept === 'logistics' || dept === 'setupDismantle', booth: true, showrooms: show.at });
   if (!read.ok) return read.res;
   const { ctx, trips } = read.read;
   const { placed } = ctx;
@@ -1094,7 +1108,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     }
   }
   if (merch.length > 0 && dept !== 'all' && keys.includes(merch[0]!)) {
-    const perf = await performanceOf(sb, companyId, allowedIds(c), r, show.at);
+    const perf = await performanceOf(sb, companyId, allowedIds(c), dbSources(sb, companyId, allowedIds(c), null), r, show.at);
     if (!perf.ok) return fail(c, 'Performance P&L', perf.reason);
     const rate = (setup.chargeAccounts.merchandiseBp / 100).toFixed(2).replace(/\.?0+$/, '');
     const byPlace = show.at && perf.by ? chargesByPlace(setup, r, show.at, perf.by) : null;
