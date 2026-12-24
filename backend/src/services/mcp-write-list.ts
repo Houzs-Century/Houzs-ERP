@@ -55,7 +55,6 @@ const sampleOf = (r: CatalogRoute, k: string): unknown => SAMPLE[(r.types?.[k] ?
 
 type Fields = { fields: string[] | null; notThroughAi: string[]; highFields: string[]; tier: string };
 
-/** The fields the AI may really send, the ones it may not, and the ones that make a normal change high-risk: the same checks propose_change runs. */
 function fieldsOf(r: CatalogRoute): Fields {
   const bare = { ...r, requireKeys: undefined, requireAll: undefined, requireBody: undefined };
   const refused = (r.body ?? []).filter((k) => bodyRefusal(bare, { [k]: sampleOf(r, k) }, true) !== null);
