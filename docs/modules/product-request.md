@@ -64,6 +64,7 @@ An `APPROVED`, `PCO_ISSUED` or `PO_ISSUED` request is changed by an amendment in
 
 ## Gotchas
 
+- Search (2990-0091) is one rule for desktop and phone, `requestMatchesSearch`: PDR no., status words, PCO / PO no., products, requester, supplier, delivery location, type and use. It searches the loaded rows only (the list serves the newest 500), and a bulk approve or reject takes only ticked rows the search still shows.
 - The PC Order and PO forms are desktop-only, so on the phone an approved request says to raise the order on the computer; the phone approves, rejects, builds each line's Model and closes.
 - `decision_note` holds the Purchaser's words for approve, reject and close alike; a resubmit clears it.
 - A line's `category` defaults to `SOFA`; seat sizes read `sofaSizes`, leg sizes read `sofaLegHeights` for a sofa and `legHeights` otherwise. `compartment` stays on the row and the API (owner 2026-10-15: removed from the form), so a new Model's default SKU code is the model code and the Purchaser types `<MODEL>-<compartment>` when a sofa needs it.

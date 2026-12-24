@@ -41,6 +41,7 @@ import {
   DO_HEADER_LOCKED_NOTICE,
   type DoHeaderForm,
 } from "../vendor/scm/lib/do-header-form";
+import { doAddressLineError, doAddressRefusal, type DoAddressKey } from "../vendor/shared/do-address-limit";
 import { doHeaderLocked, isDoHeaderKeyLocked } from "../vendor/shared/do-header-lock";
 import { cascadeLineDeliveryDate } from "../vendor/scm/lib/line-delivery-date-cascade";
 import { usePickableStaff } from "../vendor/scm/lib/admin-queries";
@@ -152,6 +153,11 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
       await notify({ title: "Customer name is required.", tone: "error" });
       return;
     }
+    const tooLong = doAddressRefusal(form, doo ?? null);
+    if (tooLong) {
+      await notify({ title: "The delivery address is too long.", body: `${tooLong.message} Nothing was saved.`, tone: "error" });
+      return;
+    }
     setBusy(true);
     try {
       if (form.customerDelDate !== seed.customerDelDate) {
@@ -202,6 +208,10 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
         {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
     ));
+  const addressError = (key: DoAddressKey) => {
+    const error = doAddressLineError(key, form, doo ?? null);
+    return error ? <div className="st-warn" role="alert" style={{ flex: "none" }}>{error}</div> : null;
+  };
   const section = (t: string) => <div className="sc-sl"><span className="t">{t}</span><span className="ln" /></div>;
   const addrLocked = lockedKey("customerState");
   const country = (form.state ? countryForState(locRows, form.state) : null) ?? "Malaysia";
@@ -237,7 +247,9 @@ export function MobileDoHeaderEdit({ id, onBack, onSaved }: {
 
       {section("Delivery address")}
       {text("Address line 1", "address1", "address1", { placeholder: "Unit, street, area" })}
+      {addressError("address1")}
       {text("Address line 2", "address2", "address2", { placeholder: "Apt, floor, building (optional)" })}
+      {addressError("address2")}
       {field("State", (
         <StatePicker value={form.state} disabled={addrLocked} placeholder="Pick state" selectClassName="cal-sel"
           onChange={(next) => {

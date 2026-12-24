@@ -12,8 +12,8 @@ describe('soffioReminder', () => {
     expect(r?.codes).toEqual(['8030-1A(LHF)', '8030-cnr', '8030-Console']);
     expect(r?.dialog.title).toBe('Check the SOFFIO code');
     expect(r?.dialog.body).toContain('8030-1A(LHF), 8030-cnr, 8030-Console');
-    expect(r?.dialog.body).toContain('SOFFIO 2.0 (5562 codes)');
-    expect(r?.dialog.body).toContain('SOFFIO 3.0 (5567 codes)');
+    expect(r?.dialog.body).toContain('SOFFIO 2.0 (5562)');
+    expect(r?.dialog.body).toContain('SOFFIO 3.0 (5567)');
     expect(r?.dialog.confirmLabel).toBe('Yes, it is SOFFIO');
     expect(r?.dialog.cancelLabel).toBe('Go back');
   });
