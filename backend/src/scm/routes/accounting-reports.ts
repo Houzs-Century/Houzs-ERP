@@ -85,7 +85,7 @@ import {
 import { payrollAccounts, payTeamKey } from '../lib/department-rows';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
 import { resolveRoles, STOCK_BUCKET_ROLES, type AccountRole } from '../../acc/rules';
-import { bucketByWarehouse, foldStockByBucket, loadOwnedMovementsUpTo } from '../../acc/stock-close';
+import { bucketByWarehouse, stockByBucketFromTotals } from '../../acc/stock-close';
 import { balanceSheetStockFrom, loadBooksOpening, pnlStockFrom, type BooksOpening, type StockFrom } from '../../acc/books-opening';
 import { STOCK_BUCKETS, type StockBucket } from '../lib/stock-bucket';
 import { releaseEstimates, type ReleaseSource } from '../../acc/commission-estimate';
@@ -218,17 +218,14 @@ export const oncePer = <K, T>(read: (key: K) => T): ((key: K) => T) => {
 
 /** The database, as the routes read it. `release`: the commission estimate's reads (routes/acc-commission-estimate.ts),
     null for a statement that shows no estimates. Each read is made once per sources object: a Department P&L asks
-    for the chart, the tree and the roles again every month, and for two stock dates a month, folded here from one
-    replay (Supabase egress). */
+    for the chart, the tree and the roles again every month, and for two stock dates a month, each added up by the
+    database (Supabase egress). */
 export const dbSources = (sb: Sb, companyId: number, layoutIds: number[], release: ReleaseSource | null): ReportSources => {
-  let stockRead: Promise<[Awaited<ReturnType<typeof loadOwnedMovementsUpTo>>, Awaited<ReturnType<typeof bucketByWarehouse>>]> | null = null;
-  const stockByBucket: ReportSources['stockByBucket'] = async (date) => {
-    stockRead ??= Promise.all([loadOwnedMovementsUpTo(sb, companyId, LAST_DAY, false), bucketByWarehouse(sb, companyId)]);
-    const [moves, wh] = await stockRead;
-    if (!moves.ok) return moves;
-    if (!wh.ok) return wh;
-    return { ok: true, ...foldStockByBucket(moves.rows, wh.of, date) };
-  };
+  const warehouses = once(() => bucketByWarehouse(sb, companyId));
+  const stockByBucket = oncePer(async (date: string): ReturnType<ReportSources['stockByBucket']> => {
+    const wh = await warehouses();
+    return wh.ok ? stockByBucketFromTotals(sb, companyId, date, wh.of) : wh;
+  });
   const sumsFrom = oncePer((from: string | null) => oncePer((to: string | null) => loadSums(sb, companyId, from, to)));
   return {
     sums: (from, to) => sumsFrom(from)(to),

@@ -1,5 +1,7 @@
 
 import { countsInTheBooks } from '../../acc/reversal-pairs';
+import { movementCountsAsOf, signedCost } from '../../acc/stock-close';
+import { isConsignmentLotSource } from './inventory-movements';
 import { parsePgrestInList } from './pgrest-in-list';
 
 export type Row = Record<string, any>;
@@ -86,8 +88,9 @@ const project = (r: Row, cols: string): Row => {
   return out;
 };
 
-/** The ledger's two read functions (owner 2026-12-21, migration 20261221T2000), answered off the fake's own
- *  v_gl_entries rows the way the SQL answers them, so a suite seeds one ledger however it is read. */
+/** The accounting read functions (owner 2026-12-21, migration 20261221T2000; the stock value, owner 2026-12-16),
+ *  answered off the fake's own rows (v_gl_entries, inventory_movements) the way the SQL answers them, so a suite
+ *  seeds one ledger and one stock however they are read. */
 const LEDGER_FUNCTIONS: Partial<Record<string, (ledger: Row[], args: Record<string, unknown>) => Row[]>> = {
   acc_gl_sums: (ledger, a) => {
     const at = new Map<string, Row>();
@@ -110,6 +113,15 @@ const LEDGER_FUNCTIONS: Partial<Record<string, (ledger: Row[], args: Record<stri
     const journals = new Set(inRange.filter((r) => codes.has(String(r.account_code))).map((r) => r.je_no));
     return inRange.filter((r) => journals.has(r.je_no) && countsInTheBooks(r)).map((r) => ({ ...r }))
       .sort((x, y) => (typeof x.line_id === 'number' ? x.line_id - y.line_id : String(x.line_id).localeCompare(String(y.line_id))));
+  },
+  acc_stock_value_as_of: (moves, a) => {
+    const at = new Map<string | null, number>();
+    for (const r of moves) {
+      if (String(r.company_id) !== String(a.p_company_id) || !movementCountsAsOf(r, String(a.p_date)) || isConsignmentLotSource(r.source_doc_type, r.source_doc_no)) continue;
+      const wh = r.warehouse_id ?? null;
+      at.set(wh, (at.get(wh) ?? 0) + signedCost(r));
+    }
+    return [...at].map(([warehouse_id, value_sen]) => ({ warehouse_id, value_sen }));
   },
 };
 
@@ -428,8 +440,9 @@ export function fakeSb(
       rpcCalls.push({ fn, args });
       const given = fn in api.rpcHandlers ? api.rpcHandlers[fn] : undefined;
       const ledgerRead = given ? undefined : LEDGER_FUNCTIONS[fn];
-      if (ledgerRead && 'v_gl_entries' in missing) return { data: null, error: { code: '42703', message: `column g.${missing.v_gl_entries.join(', ')} does not exist` } };
-      const handler = given ?? (ledgerRead && ((a: Record<string, unknown>) => ledgerRead('v_gl_entries' in tables ? tables.v_gl_entries : [], a)));
+      const source = fn === 'acc_stock_value_as_of' ? 'inventory_movements' : 'v_gl_entries';
+      if (ledgerRead && source in missing) return { data: null, error: { code: '42703', message: `column g.${missing[source]!.join(', ')} does not exist` } };
+      const handler = given ?? (ledgerRead && ((a: Record<string, unknown>) => ledgerRead(source in tables ? tables[source]! : [], a)));
       if (!handler) {
         return {
           data: null,
