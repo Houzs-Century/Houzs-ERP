@@ -1,5 +1,6 @@
 import type { Env } from "../types";
 import { sendEmail, publicUrl } from "./email";
+import { sendAssrMails, type AssrMail } from "./assrMailBatch";
 
 const FLAG_ENTERED = 1;
 const FLAG_HALF = 2;
@@ -21,6 +22,26 @@ const EVENT_LABEL: Record<Event, string> = {
   approaching_breach: "Approaching breach",
   breach: "SLA breach",
 };
+
+/**
+ * Who is copied on service-case SLA mail (alerts on an unowned case, the daily
+ * digest, escalations): active, unmuted holders of service_cases.manage. Every
+ * role named "IT Admin..." is left out (HC-0306): they hold the permission to
+ * run the system, not to own cases.
+ */
+export async function loadAssrMailManagers(env: Env): Promise<string[]> {
+  const managers = await env.DB.prepare(
+    `SELECT DISTINCT u.email
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+      WHERE u.status = 'active'
+        AND u.email IS NOT NULL AND u.email != ''
+        AND COALESCE(u.assr_email_muted, 0) = 0
+        AND r.name NOT LIKE 'IT Admin%'
+        AND r.permissions LIKE '%"service_cases.manage"%'`
+  ).all<{ email: string }>();
+  return (managers.results ?? []).map((m) => m.email);
+}
 
 /**
  * Runs the alert scanner. Wired on the 30-minute cron slot in
@@ -68,19 +89,12 @@ export async function runAssrAlerts(
     return { half: 0, approaching: 0, breach: 0, cases_scanned: 0 };
   }
 
-  const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.email
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
-        AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ email: string }>();
-  const managerEmails = (managers.results ?? []).map((m) => m.email);
+  const managerEmails = await loadAssrMailManagers(env);
 
   const counts = { half: 0, approaching: 0, breach: 0, cases_scanned: open.length };
   const nowMs = Date.now();
+  const mails: AssrMail[] = [];
+  const fired: { row: (typeof open)[number]; mask: number; elapsedDays: number }[] = [];
 
   for (const r of open) {
     const enteredMs = new Date(r.entered_at.endsWith("Z") ? r.entered_at : r.entered_at + "Z").getTime();
@@ -126,34 +140,27 @@ export async function runAssrAlerts(
         for (const m of managerEmails) recipients.add(m);
       }
       for (const to of recipients) {
-        await sendEmail(env, {
-          to,
-          subject,
-          html,
-          purpose: `assr_alert_${ev}` as const,
-          refType: "assr",
-          refId: r.assr_id,
-        });
+        mails.push({ to, subject, html, purpose: `assr_alert_${ev}` as const, refId: r.assr_id, groupSubject: `[ASSR] ${EVENT_LABEL[ev]}` });
       }
-      // Audit row — record only the actual SLA breach (owner 2026-07-21).
-      if (ev === "breach") {
-        await env.DB.prepare(
-          `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id, category)
-           VALUES (?, 'alert', ?, ?, ?, NULL, 'system')`
-        )
-          .bind(r.assr_id, r.stage, ev, `${EVENT_LABEL[ev]} — ${elapsedDays.toFixed(1)}/${r.target_days}d`)
-          .run();
-      }
-
       firedMask |= EVENT_FLAG[ev];
       counts[(ev === "half_time" ? "half" : ev === "approaching_breach" ? "approaching" : "breach") as keyof typeof counts]++;
     }
 
-    if (firedMask !== r.alerts_fired) {
+    if (firedMask !== r.alerts_fired) fired.push({ row: r, mask: firedMask, elapsedDays });
+  }
+
+  await sendAssrMails(env, mails);
+  for (const { row, mask, elapsedDays } of fired) {
+    await env.DB.prepare(`UPDATE assr_stage_history SET alerts_fired = ? WHERE id = ?`)
+      .bind(mask, row.history_id)
+      .run();
+    // Audit row — record only the actual SLA breach (owner 2026-07-21).
+    if (mask & ~row.alerts_fired & FLAG_BREACH) {
       await env.DB.prepare(
-        `UPDATE assr_stage_history SET alerts_fired = ? WHERE id = ?`
+        `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id, category)
+         VALUES (?, 'alert', ?, 'breach', ?, NULL, 'system')`
       )
-        .bind(firedMask, r.history_id)
+        .bind(row.assr_id, row.stage, `${EVENT_LABEL.breach} — ${elapsedDays.toFixed(1)}/${row.target_days}d`)
         .run();
     }
   }
@@ -172,16 +179,7 @@ export async function runAssrDailyDigest(
   const cases = await loadAssrAtRiskCases(env);
   if (cases.length === 0) return { recipients: 0, cases: 0 };
 
-  const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.email
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
-        AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ email: string }>();
-  const managerEmails = (managers.results ?? []).map((m) => m.email).filter(Boolean);
+  const managerEmails = await loadAssrMailManagers(env);
 
   if (managerEmails.length === 0) return { recipients: 0, cases: cases.length };
 

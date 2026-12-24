@@ -1,6 +1,8 @@
 import type { Env } from "../types";
-import { sendEmail, publicUrl } from "./email";
+import { publicUrl } from "./email";
+import { sendAssrMails, type AssrMail } from "./assrMailBatch";
 import { assrOpenStageSql } from "./assrStages";
+import { loadAssrMailManagers } from "./assrAlerts";
 
 /**
  * SLA escalation sweep. Marks open cases as "escalated" once they've
@@ -19,8 +21,8 @@ import { assrOpenStageSql } from "./assrStages";
  * Logs each escalation to assr_activity so the timeline shows it.
  *
  * When emails are enabled (RESEND_API_KEY + email.assr_sla_escalation),
- * each escalated case also fires an alert to the assignee (if any)
- * plus everyone holding service_cases.manage.
+ * the assignee (if any) and the managers loadAssrMailManagers returns get
+ * one mail per person per run, listing every case escalated (HC-0306).
  *
  * Called daily by the cron scheduler (see src/index.ts).
  */
@@ -51,18 +53,31 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
   const rows = candidates.results ?? [];
   if (rows.length === 0) return { escalated: 0 };
 
-  const managers = await env.DB.prepare(
-    `SELECT DISTINCT u.id, u.email, u.name
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.status = 'active'
-        AND u.email IS NOT NULL AND u.email != ''
-        AND COALESCE(u.assr_email_muted, 0) = 0
-        AND r.permissions LIKE '%"service_cases.manage"%'`
-  ).all<{ id: number; email: string; name: string | null }>();
-  const managerEmails = (managers.results ?? []).map((m) => m.email).filter(Boolean);
+  const managerEmails = await loadAssrMailManagers(env);
 
   const now = new Date().toISOString();
+  const mails: AssrMail[] = [];
+
+  for (const row of rows) {
+    const subject = `[SLA] ${row.assr_no} — escalated (overdue >24h)`;
+    const link = publicUrl(env, `/assr`);
+    const html = escalationEmailHtml({
+      assrNo: row.assr_no,
+      stage: row.stage,
+      deadline: row.deadline_at,
+      customer: row.customer_name,
+      issue: row.complaint_issue,
+      assigneeName: row.assignee_name,
+      link,
+    });
+    const recipients = new Map(managerEmails.map((m) => [m.toLowerCase(), m]));
+    if (row.assignee_email) recipients.set(row.assignee_email.toLowerCase(), row.assignee_email);
+    for (const to of recipients.values()) {
+      mails.push({ to, subject, html, purpose: "assr_sla_escalation", refId: row.id, groupSubject: "[SLA] Escalated, overdue >24h" });
+    }
+  }
+
+  await sendAssrMails(env, mails);
 
   for (const row of rows) {
     await env.DB.prepare(
@@ -77,39 +92,6 @@ export async function runSlaEscalation(env: Env): Promise<{ escalated: number }>
     )
       .bind(row.id, row.deadline_at, `SLA breached >24h — case auto-escalated`)
       .run();
-
-    const subject = `[SLA] ${row.assr_no} — escalated (overdue >24h)`;
-    const link = publicUrl(env, `/assr`);
-    const html = escalationEmailHtml({
-      assrNo: row.assr_no,
-      stage: row.stage,
-      deadline: row.deadline_at,
-      customer: row.customer_name,
-      issue: row.complaint_issue,
-      assigneeName: row.assignee_name,
-      link,
-    });
-    if (row.assignee_email) {
-      await sendEmail(env, {
-        to: row.assignee_email,
-        subject,
-        html,
-        purpose: "assr_sla_escalation",
-        refType: "assr",
-        refId: row.id,
-      });
-    }
-    for (const m of managerEmails) {
-      if (m.toLowerCase() === (row.assignee_email || "").toLowerCase()) continue;
-      await sendEmail(env, {
-        to: m,
-        subject,
-        html,
-        purpose: "assr_sla_escalation",
-        refType: "assr",
-        refId: row.id,
-      });
-    }
   }
 
   return { escalated: rows.length };
