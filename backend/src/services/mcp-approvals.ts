@@ -166,6 +166,7 @@ export type ApprovalView = {
   decidedAt: string;
   result: string;
   attach?: { kind: string; id: string };
+  file?: { name: string; mime: string; bytes: number; image: boolean };
   typed?: { key: string; label: string; rule: string };
   bulk?: { total: number; done: number; failed: number; uncertain: number; left: number; job: boolean; rows: { row: number; ok: boolean; text: string }[] };
   canContinue?: boolean;
@@ -252,6 +253,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
   const summary = typeof payload.summary === "string" ? payload.summary : s(r.summary);
   const [first, ...rest] = summary.split("\n");
   const a = obj(payload.attach);
+  const up = pendingFileOf(payload);
   return {
     id: s(r.id),
     state,
@@ -272,6 +274,7 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     decidedAt: state === "waiting" || state === "expired" ? "" : usedAt,
     result: state === "done" || state === "failed" || state === "rejected" ? s(r.outcome_note) : "",
     ...(typeof a.kind === "string" && typeof a.id === "string" ? { attach: { kind: a.kind, id: a.id } } : {}),
+    ...(up ? { file: up } : {}),
     ...(typeof obj(payload.typed).key === "string" ? { typed: { key: s(obj(payload.typed).key), label: s(obj(payload.typed).label), rule: s(obj(payload.typed).rule) } } : {}),
     ...(total
       ? { bulk: { total, done: p.done.length, failed: p.failed.length, uncertain: p.uncertain.length, left: p.notRun.length, job: isJobPayload(payload), rows: saved.map((x) => ({ row: x.row, ok: x.ok, text: x.text })) } }
@@ -280,6 +283,20 @@ export function approvalView(r: Obj, now: number, saved: readonly BulkRowResult[
     ...(state !== "waiting" && !whyNoRetry({ outcome: s(r.outcome), usedAt, expiresAt: isoOf(r.expires_at), retriedAs, payload, rows: saved }, now) ? { canRetry: true } : {}),
     ...(retriedAs ? { retriedAs } : {}),
   };
+}
+
+/**
+ * The file an upload card carries, so the page can SHOW it before the person approves: its name, its type, its
+ * size, and whether it is an image the page can render. The bytes themselves never travel with the list (a 5 MB
+ * photo on twenty rows would be a 100 MB answer): the page fetches them one at a time from the card's own file
+ * endpoint (owner 2026-12-24).
+ */
+export function pendingFileOf(payload: Obj): { name: string; mime: string; bytes: number; image: boolean } | null {
+  const u = obj(payload.upload);
+  const b64 = s(u.b64);
+  if (!b64) return null;
+  const mime = s(u.mime).toLowerCase();
+  return { name: s(u.fileName), mime, bytes: Math.floor((b64.length * 3) / 4), image: mime.startsWith("image/") };
 }
 
 /** How far back the page lists decided items. */

@@ -52,15 +52,17 @@ import type { Env } from '../env';
 import { kickVenturePortalDrain } from './venture-portal-outbox';
 import { pushVenturePortalCatalogueOnChange } from './venture-portal-catalogue';
 import { pushVenturePortalAttendanceOnChange } from './venture-portal-attendance';
+import { pushVenturePortalCommissionOnChange } from './venture-portal-commission';
 
 /**
- * What runs after the order drain, in order: the catalogue, then Sales
- * Attending. Each in its own catch, so one failing never stops the other.
+ * What runs after the order drain, in order: the catalogue, Sales Attending,
+ * then the commission paid by order. Each in its own catch, so one failing never stops the others.
  */
 export async function venturePortalAfterDrain(env: Env): Promise<void> {
   for (const [tag, step] of [
     ['catalogue', pushVenturePortalCatalogueOnChange],
     ['attendance', pushVenturePortalAttendanceOnChange],
+    ['commission', pushVenturePortalCommissionOnChange],
   ] as const) {
     try {
       await step(env);

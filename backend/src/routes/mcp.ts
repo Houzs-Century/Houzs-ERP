@@ -24,7 +24,7 @@ import type { Env } from "../types";
 import { visitorIp } from "../middleware/rateLimit";
 import { getUserById, type AuthUser } from "../services/auth";
 import { hasPermission } from "../services/permissions";
-import { actionRoute, armAction, disarmAction, MCP_ACTION_HEADER, MCP_INNER_HEADER, mcpInnerSecret, recallVerified, rememberVerified } from "../services/mcp-inner";
+import { actionRoute, armAction, disarmAction, innerWriteHeaders, MCP_ACTION_HEADER, MCP_INNER_HEADER, mcpInnerSecret, recallVerified, rememberVerified } from "../services/mcp-inner";
 import {
   ACTIONS_OFF,
   actionOutcome,
@@ -583,18 +583,17 @@ const innerReads = new WeakMap<Context<HonoEnv>, number>();
 async function innerCall(c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown } | null): Promise<Response> {
   return innerCallAs(callerOf(c), token, pathWithQuery, company, write);
 }
-async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown; upload?: { target: UploadTarget; file: UploadSpec } } | null): Promise<Response> {
+async function innerCallAs(k: InnerCaller, token: string, pathWithQuery: string, company: string | null, write: { actionId: string; method: string; body: unknown; upload?: { target: UploadTarget; file: UploadSpec }; lease?: string | null } | null): Promise<Response> {
   if (!appRef) throw new Error("MCP app not initialised");
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, [MCP_INNER_HEADER]: mcpInnerSecret(), accept: "application/json" };
   if (company) headers["X-Company-Id"] = company;
   if (!write) return appRef.fetch(new Request(k.origin + pathWithQuery, { method: "GET", headers }), k.env, k.ctx);
-  headers[MCP_ACTION_HEADER] = write.actionId;
   if (write.upload) {
     const u = uploadBody(write.upload.target, write.upload.file);
-    if (u.contentType) headers["content-type"] = u.contentType;
+    Object.assign(headers, innerWriteHeaders({ actionId: write.actionId, lease: write.lease ?? null, contentType: u.contentType ?? null }));
     return appRef.fetch(new Request(k.origin + uploadAddress(write.upload.target, pathWithQuery, write.upload.file), { method: write.method, headers, body: u.body }), k.env, k.ctx);
   }
-  headers["content-type"] = "application/json";
+  Object.assign(headers, innerWriteHeaders({ actionId: write.actionId, lease: write.lease ?? null, contentType: "application/json" }));
   return appRef.fetch(new Request(k.origin + pathWithQuery, { method: write.method, headers, body: JSON.stringify(write.body) }), k.env, k.ctx);
 }
 const innerGet = (c: Context<HonoEnv>, token: string, pathWithQuery: string, company: string | null) => {
@@ -1160,11 +1159,11 @@ function routeDepsAs(k: InnerCaller, id: Identity, token: string, read: (path: s
     switches: async () => ({ master: (await actionSwitches(k.env.DB)).master, modules: await moduleSwitches(k.env.DB, WRITE_MODULES) }),
     createPending: (payload, summary, ttlMs) => createPendingAction(k.env.DB, { tokenId: id.tokenId, userId: id.user.id, kind: ROUTE_ACTION_KIND, payload, summary, ttlMs }),
     finish: (rowId, outcome, note) => finishPendingAction(k.env.DB, rowId, outcome, note),
-    write: async (actionId, method, path, body, company, upload) => {
+    write: async (actionId, method, path, body, company, upload, lease) => {
       armAction(actionId, upload ? UPLOAD_KIND : ROUTE_KIND, id.tokenId, method, path, Date.now());
       let res: Response;
       try {
-        res = await innerCallAs(k, token, path, company, { actionId, method, body, upload });
+        res = await innerCallAs(k, token, path, company, { actionId, method, body, upload, lease: lease ?? null });
       } finally {
         disarmAction(actionId);
       }

@@ -62,6 +62,7 @@ const ACC: ForecastAccount[] = [
   { code: '601-0003', name: 'PURCHASE OF SOFA', section: 'COST OF GOODS SOLD', type: 'EXPENSE', purchase: true },
   { code: '601-0001', name: 'PURCHASES OF BEDDING', section: 'COST OF GOODS SOLD', type: 'EXPENSE', purchase: true },
   { code: '615-0000', name: 'CARRIAGE INWARDS', section: 'COST OF GOODS SOLD', type: 'EXPENSE' },
+  { code: '619-0000', name: 'COST OF PURCHASE BASED ON DEPOSIT (34%)', section: 'COST OF GOODS SOLD', type: 'EXPENSE' },
   { code: '620-0001', name: 'STOCKS AT THE END OF YEAR - CUSTOMER', section: 'COST OF GOODS SOLD', type: 'EXPENSE' },
   { code: '590-0000', name: 'RENT RECEIVED', section: 'OTHER INCOMES', type: 'INCOME' },
   { code: '900-S100', name: 'STAFF SALARIES & OVERTIME', section: 'EXPENSES', type: 'EXPENSE' },
@@ -77,6 +78,7 @@ const input = (o: Partial<PnlCashInput> = {}): PnlCashInput => ({
   supplierName: (id) => `Supplier ${id.slice(4).toUpperCase()}`,
   supplierCode: (id) => `400-${id.slice(4).toUpperCase()}001`,
   salaryCodes: new Set(['900-S100']),
+  neverPaidCodes: new Set(['619-0000']),
   collection: null,
   ...o,
 });
@@ -179,6 +181,18 @@ describe('the Forecast P&L as cash', () => {
     ]);
     expect(r.nonCash).toEqual([{ code: '620-0001', name: 'STOCKS AT THE END OF YEAR - CUSTOMER' }, { code: '900-D001', name: 'DEPRECIATION OF FURNITURE' }]);
     expect(r.legs.find((l) => l.key === '900-S100')!.note).toBe('Dec 2026 Forecast P&L · paid the month after');
+  });
+
+  /* Owner 2026-12-24: 「拿掉」. */
+  it('the deposit cost, which the books accrue and never pay, moves no money however it is typed; left out and named', () => {
+    const lines = { '500-0003': { amtSen: 10_000_000 }, '900-R001': { amtSen: 500_000 } };
+    const without = buildPnlCashLegs(input({ grid: { '2026-12': lines } }));
+    expect(without.nonCash).toEqual([]);
+    for (const cell of [{ amtSen: 70_000 }, { amtSen: -70_000 }, { bp: 340 }]) {
+      const r = buildPnlCashLegs(input({ grid: { '2026-12': { ...lines, '619-0000': cell } } }));
+      expect(r.legs, JSON.stringify(cell)).toEqual(without.legs);
+      expect(r.nonCash).toEqual([{ code: '619-0000', name: 'COST OF PURCHASE BASED ON DEPOSIT (34%)' }]);
+    }
   });
 
   it('a month with nothing keyed moves no money', () => {

@@ -1,4 +1,4 @@
--- 20261224T1300 — the stock value a report prints comes added up by the database.
+-- 20261224T1800 — the stock value a report prints comes added up by the database.
 --
 -- WHY. Owner 2026-12-16, the Supabase egress goal: a P&L needs the stock value on two
 --   dates and read every stock movement of the company to get them.

@@ -9,6 +9,7 @@ import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { downloadBulkExcel } from "./aiApprovalExcel";
 import type { ApprovalAttach } from "./aiApprovalPdf";
 import { modulesOf, PAGE_SIZE, selectableIds, selectAllState, toggleOne } from "./aiApprovalSelect";
+import { ApprovalPhoto, type ApprovalFile } from "./ApprovalPhoto";
 import { fieldText, moduleText, noteLines, plainText, resultText, valueText } from "./aiApprovalWords";
 import { noteFor, useAiApprovalRun, type AiApprovalRun } from "./useAiApprovalRun";
 
@@ -27,6 +28,7 @@ export type ApprovalItem = {
   decidedAt: string;
   result: string;
   attach?: ApprovalAttach;
+  file?: ApprovalFile;
   typed?: { key: string; label: string; rule: string };
   forOwner?: { id: number; name: string };
   requestedBy?: { name: string; login: string };
@@ -369,6 +371,7 @@ export function ApprovalBody({ it, startOpen = true }: { it: ApprovalItem; start
       {it.blocked && <p className="text-xs text-ink-secondary">You can&apos;t approve this: it needs {it.blocked}, which you don&apos;t have. Its values are not shown to you. You can still reject it.</p>}
       {open && (
         <>
+          {it.file && <ApprovalPhoto it={it} />}
           {it.pairs.length > 0 && <PairsTable it={it} />}
           {problems.length > 0 && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs text-err">{problems.join("\n")}</pre>}
           {notes.length > 0 && <pre className="whitespace-pre-wrap break-words font-sans text-xs text-ink-secondary">{notes.join("\n")}</pre>}

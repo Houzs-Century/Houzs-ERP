@@ -105,6 +105,7 @@ import portal from "./routes/portal";
 import supplierPortal from "./routes/supplierPortal";
 import threeplPortal from "./routes/threeplPortal";
 import mailCenter from "./routes/mail-center";
+import mailResend from "./routes/mail-resend";
 import mailUnassigned from "./routes/mail-unassigned";
 import mailAliases from "./routes/mail-aliases";
 import mailInbound from "./routes/mail-inbound";
@@ -127,6 +128,8 @@ import { runScheduledConnectSync } from "./scm/lib/connect-contact-sync";
 import { pushVenturePortalCatalogue } from "./scm/lib/venture-portal-catalogue";
 import { applyDueUpgradePrices } from "./scm/lib/upgrade-prices";
 import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance";
+import { pushVenturePortalCommission } from "./scm/lib/venture-portal-commission";
+import { pushVenturePortalRetail } from "./scm/lib/venture-portal-retail";
 import { venturePortalKick } from "./scm/lib/venture-portal-kick";
 import { reconcilePendingFairs } from "./scm/lib/fair-reconcile";
 import { claimReportedOrders } from "./scm/lib/fair-claim";
@@ -470,6 +473,7 @@ app.route("/api/settings", settings);
 app.route("/api/branding", branding);
 app.route("/api/inbox", inbox);
 app.route("/api/mail-center", mailAcks);
+app.route("/api/mail-center", mailResend);
 app.route("/api/mail-center", mailAccessLog);
 app.route("/api/mail-center", mailDeptSummary);
 app.route("/api/mail-center", mailReplyGuard);
@@ -663,20 +667,48 @@ export default {
         })
         .catch((e) => console.error("[cron vp-catalogue]", e));
       ctx.waitUntil(vpCatalogue);
+      const vpAttendance = vpCatalogue
+        .then(() => pushVenturePortalAttendance(env, { force: false }))
+        .then((r) => {
+          if (
+            r.skipped === "attendance_url_unknown"
+            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
+          ) {
+            console.error(`[cron vp-attendance] FAILED ${JSON.stringify(r)}`);
+          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
+            console.log(`[cron vp-attendance] ${JSON.stringify(r)}`);
+          }
+        })
+        .catch((e) => console.error("[cron vp-attendance]", e));
+      ctx.waitUntil(vpAttendance);
+      const vpCommission = vpAttendance
+        .then(() => pushVenturePortalCommission(env, { force: false }))
+        .then((r) => {
+          if (
+            r.skipped === "commission_url_unknown"
+            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
+          ) {
+            console.error(`[cron vp-commission] FAILED ${JSON.stringify(r)}`);
+          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
+            console.log(`[cron vp-commission] ${JSON.stringify(r)}`);
+          }
+        })
+        .catch((e) => console.error("[cron vp-commission]", e));
+      ctx.waitUntil(vpCommission);
       ctx.waitUntil(
-        vpCatalogue
-          .then(() => pushVenturePortalAttendance(env, { force: false }))
+        vpCommission
+          .then(() => pushVenturePortalRetail(env))
           .then((r) => {
             if (
-              r.skipped === "attendance_url_unknown"
+              r.skipped === "retail_url_unknown"
               || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
             ) {
-              console.error(`[cron vp-attendance] FAILED ${JSON.stringify(r)}`);
+              console.error(`[cron vp-retail] FAILED ${JSON.stringify(r)}`);
             } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-              console.log(`[cron vp-attendance] ${JSON.stringify(r)}`);
+              console.log(`[cron vp-retail] ${JSON.stringify(r)}`);
             }
           })
-          .catch((e) => console.error("[cron vp-attendance]", e))
+          .catch((e) => console.error("[cron vp-retail]", e))
       );
       ctx.waitUntil(
         track("ac-relink-sweep", () => relinkHeldBackSweep(env))
