@@ -49,7 +49,7 @@ import { creditNotePdf, deliveryOrderPdf, deliveryReturnPdf, grnPdf, paymentVouc
 import { MAX_TEXT_CHARS, runGetDocument, runGetFile, type GetDocumentDeps } from "../services/mcp-get-document";
 import { EXPORT_ROUTES, runGetExport } from "../services/mcp-get-export";
 import { filePart, fileUri, partArg, type FileItem, type ImageItem, type ResourceItem } from "../services/mcp-file-parts";
-import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, resolveWindow, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
+import { deliverySummaryReads, docTitle, fetchKind, myToday, parseFetchId, pickFields, PROMPTS, promptText, salesSummaryReads, searchResults, type Window } from "../services/mcp-quick";
 import { METRIC_DEFINITION_TOOL, METRIC_RULE, metricDefinition, withMetricsResult } from "../services/mcp-metrics";
 import { maskingReads } from "../services/mcp-masked-money";
 import { classifyPath, DATA_NOTICE, moduleCatalog, moneyKeyHidden, withDataNotice, PAY_PERMISSIONS, PRICE_RULE_PERMISSIONS, readablePaths, redactMoney, redactSecrets, typedPathRefusal, type MoneySight, type RouteInfo } from "../services/mcp-access";
@@ -96,6 +96,9 @@ import { confirmRouteAction, filedForApproval, isRouteRow, needsErpApproval, ROU
 import { isRouteTool, ROUTE_TOOLS, routeToolVisible, runRouteTool } from "../services/mcp-route-tools";
 import { isReadExtraTool, READ_EXTRA_TOOLS, runReadExtra } from "../services/mcp-read-extra";
 import { gapsSinceArg, SINCE_PROP } from "../services/mcp-data-gaps";
+import { readToolArgs, type ArgsRead } from "../services/mcp-args";
+import { resolveSummaryWindow } from "../services/mcp-period";
+import { scmAreaReadable } from "../scm/middleware/area-guard";
 import { assrCustomerCopyPdf } from "../services/mcp-assr-pdf";
 import { registerApprovalTools } from "../services/mcp-tools-approvals";
 import { registerProactiveTools } from "../services/mcp-tools-proactive";
@@ -337,7 +340,7 @@ const CONFIRM_RULE = "Show this summary to the person and ask them to confirm. O
 const COMPANY_PARAM = { type: "string", enum: ["HOUZS", "2990"], description: "Which company's data (default HOUZS)" };
 const PART_PARAM = { type: "integer", minimum: 1, description: "Which part of a file over 10 MB (1..N, default 1); the reply says how many parts there are" };
 const PERIOD_PROPS = {
-  period: { type: "string", description: "YYYY-MM, YYYY-Qn or YYYY. Default: this month (to today)." },
+  period: { type: "string", description: "today | week | month (default, the 1st to today) | last_month | quarter | year, or YYYY-MM, YYYY-Qn or YYYY." },
   from: { type: "string", description: "YYYY-MM-DD; with to, instead of period." },
   to: { type: "string", description: "YYYY-MM-DD; with from, instead of period." },
   company: COMPANY_PARAM,
@@ -348,7 +351,7 @@ const BUILT_IN_TOOLS = [
     name: "sales_summary",
     title: "Sales summary (quick answer)",
     description:
-      "Sales for a month, quarter, year or date range in ONE call: orders and sales (RM), change vs the same days of the previous period, by showroom, brand, salesperson and state, daily figures, top models and a 6-month trend. Same numbers as the Sales Report.",
+      "Sales for a month, quarter, year or date range in ONE call: orders and sales (RM), change vs the same days of the previous period, by showroom, brand, salesperson and state, daily figures, top models and a 6-month trend. Same numbers as the Sales Report. These are orders taken; revenue posted in the books is company_report (finance access).",
     inputSchema: { type: "object", properties: PERIOD_PROPS, additionalProperties: false },
     annotations: readOnly,
   },
@@ -757,7 +760,7 @@ function quick(target: string, main: ReadValue, summary: () => unknown): Outcome
 }
 
 const valueOf = (r: ReadValue): unknown => (r.ok ? r.value : null);
-const BAD_WINDOW = "Give period as YYYY-MM, YYYY-Qn or YYYY (not in the future), or from and to as YYYY-MM-DD (from before to, at most 400 days).";
+const BAD_WINDOW = "Give period as today, week, month, last_month, quarter, year, YYYY-MM, YYYY-Qn or YYYY (not in the future), or from and to as YYYY-MM-DD (from before to, at most 400 days).";
 
 async function salesSummary(c: Context<HonoEnv>, token: string, w: Window, company: string | null): Promise<Outcome> {
   const m = maskingReads((p: string, q: Record<string, unknown> | undefined) => readValue(c, token, p, q, company));
@@ -1334,7 +1337,7 @@ async function showMeTool(c: Context<HonoEnv>, args: Record<string, unknown>): P
 
 const extraReads = (tool: string, reads: number): number => (tool === BULK_TOOL ? Math.ceil(reads / BULK_ROWS_PER_ACTION) : reads);
 
-async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem | ResourceItem)[]; isError?: boolean }> {
+async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: string, rawArgs: unknown): Promise<ToolResult | { content: (ToolResult["content"][number] | ImageItem | ResourceItem)[]; isError?: boolean }> {
   const t0 = Date.now();
   const readsBefore = innerReads.get(c) ?? 0;
   let status = 200;
@@ -1345,6 +1348,9 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   let attached: Attached = [];
   let question: string | null = null;
   let metricIds: string[] | null = null;
+  const known = MCP_TOOLS.find((t) => t.name === name);
+  const read: ArgsRead = known ? readToolArgs(known, rawArgs) : { ok: true, args: {} };
+  const args: Record<string, unknown> = read.ok ? read.args : {};
   const company = companyArg(args);
   const tag = company ? `[${company}] ` : "";
   try {
@@ -1354,6 +1360,10 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       result = text(overLimit, true);
       status = 429;
       note = RATE_LIMITED_NOTE;
+    } else if (!read.ok) {
+      result = text(read.message, true);
+      status = 400;
+      note = "bad arguments";
     } else if (isHowtoTool(name)) {
       ({ result, status, note, target } = runHowtoTool({ user: id.user, origin: originOf(c) }, name, args));
     } else if (name === "show_me") {
@@ -1370,7 +1380,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       attached = o.attached ?? [];
       target = tag + o.target + ("cached" in o ? " (cached)" : "");
     } else if (name === "sales_summary" || name === "delivery_summary") {
-      const w = resolveWindow(args, myToday());
+      const w = resolveSummaryWindow(args, myToday());
       if (!w) {
         result = text(BAD_WINDOW, true);
         status = 400;
@@ -1430,7 +1440,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
       ({ status, note } = o);
       target = tag + o.target;
     } else if (name === "metric_definition") {
-      const o = metricDefinition(args);
+      const o = metricDefinition(args, scmAreaReadable(id.user, "scm.finance.accounting"));
       result = text(JSON.stringify(o.body));
       ({ note, target } = o);
     } else if (isReadExtraTool(name)) {
@@ -1464,7 +1474,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
             toolCalls: `${RATE_PER_MINUTE} a minute per person (every tool); no limit per day`,
             confirmedActions: "no limit: as many confirmed actions a day as the person approves",
             confirmation: `${PENDING_TTL_MS / 60_000} minutes, single use, this connection and this person only`,
-            allPages: `erp_get all_pages: true reads page 1, 2, 3 ... up to ${ALL_PAGES_MAX_ROWS} rows / 40 pages as one lookup; export_excel up to 5,000 rows; no other tool pages`,
+            allPages: `erp_get all_pages: true reads page 1, 2, 3 ... up to ${ALL_PAGES_MAX_ROWS} rows / 40 pages in one call; export_excel up to 5,000 rows; no other tool pages. Every page read counts as one of the ${RATE_PER_MINUTE} a minute`,
           },
         }),
       );
@@ -1593,7 +1603,7 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
         return reply({ tools: visibleTools(withOutputSchemas(MCP_TOOLS), id.user, sw, TOOL_REGISTRY.isWrite).filter((t) => routeToolVisible(t.name, sw.master, mods)) });
       }
     case "tools/call":
-      return reply(await callTool(c, id, token, String(m.params?.name ?? ""), (m.params?.arguments as Record<string, unknown> | undefined) ?? {}));
+      return reply(await callTool(c, id, token, String(m.params?.name ?? ""), m.params?.arguments));
     case "resources/list":
       return reply({ resources: [] });
     case "prompts/list":
