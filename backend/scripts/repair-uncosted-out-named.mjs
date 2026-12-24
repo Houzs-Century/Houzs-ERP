@@ -63,14 +63,16 @@
    hash binds the figures all the same.
 
    RE-RUN: inert once applied. Every short is recomputed from its own consumption
-   rows (|qty| minus consumed), so a second run finds nothing short, plans the
+   rows (|qty| minus consumed minus units the DO gave back), so a second run finds nothing short, plans the
    bucket as "nothing to do", and writes nothing. A stale PLAN_HASHES writes nothing. */
 import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
 import { pickCostBasis } from "./lib/ledger-repair-core.mjs";
 import {
-  planBucketRepair, planFingerprint, parseNamedRepairEnv, xminOf, checkWrittenRows,
+  outstandingQty, planBucketRepair, planFingerprint, parseNamedRepairEnv, xminOf, checkWrittenRows,
 } from "./lib/uncosted-out-named-core.mjs";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
+import { pgSslMode } from "./lib/pg-ssl-mode.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("need DATABASE_URL"); process.exit(2); }
@@ -99,7 +101,7 @@ if (APPLY && cfg.planHashes.size === 0) {
 }
 const { companyId: CO, itemCode: ITEM, variantKey: VK } = cfg;
 
-const sql = postgres(DSN, { ssl: "require", prepare: false, max: 1 });
+const sql = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
 
 /* ── Reads. `lock` = inside the apply transaction, FOR UPDATE. ─────────────── */
 async function loadConsumers(db, wh, lock) {
@@ -109,6 +111,7 @@ async function loadConsumers(db, wh, lock) {
            m.source_doc_no, m.unit_cost_sen, m.total_cost_sen, m.batch_no, m.product_name,
            COALESCE((SELECT SUM(c.qty_consumed) FROM scm.inventory_lot_consumptions c
                       WHERE c.movement_id = m.id), 0)::int AS consumed,
+           COALESCE(r.returned_qty, 0) AS returned,
            d.do_number, d.status::text AS do_status, COALESCE(d.is_dropship, FALSE) AS do_dropship,
            (m.source_doc_type = 'DO' AND m.batch_no IS NOT NULL AND EXISTS (
               SELECT 1 FROM scm.delivery_order_items di
@@ -119,6 +122,7 @@ async function loadConsumers(db, wh, lock) {
                  AND di.committed_batch_strict = TRUE)) AS strict_batch
       FROM scm.inventory_movements m
       LEFT JOIN scm.delivery_orders d ON m.source_doc_type = 'DO' AND d.id = m.source_doc_id
+      LEFT JOIN (${doOutReturnedSql()}) r ON r.movement_id = m.id
      WHERE m.company_id = $1 AND m.warehouse_id::text = $2 AND m.item_code = $3
        AND COALESCE(m.variant_key, '') = $4
        AND (m.movement_type = 'OUT' OR (m.movement_type = 'ADJUSTMENT' AND m.qty < 0))
@@ -177,8 +181,7 @@ async function computePlan(db, wh, basis, lock) {
 async function printContext(wh, consumers, openLots, plan) {
   note(`  consuming movements in this bucket: ${consumers.length}`);
   for (const m of consumers) {
-    const out = Math.abs(Number(m.qty)) - Number(m.consumed);
-    note(`    ${m.id}  ${m.movement_type} qty=${m.qty} consumed=${m.consumed} outstanding=${out}  ${m.source_doc_type ?? "-"} ${m.do_number ?? m.source_doc_no ?? "-"}${m.do_status ? ` [DO ${m.do_status}${m.do_dropship ? ", drop-ship" : ""}]` : ""}  created ${iso(m.created_at)}  total_cost_sen=${m.total_cost_sen ?? 0}`);
+    note(`    ${m.id}  ${m.movement_type} qty=${m.qty} consumed=${m.consumed} returned=${m.returned} outstanding=${outstandingQty(m)}  ${m.source_doc_type ?? "-"} ${m.do_number ?? m.source_doc_no ?? "-"}${m.do_status ? ` [DO ${m.do_status}${m.do_dropship ? ", drop-ship" : ""}]` : ""}  created ${iso(m.created_at)}  total_cost_sen=${m.total_cost_sen ?? 0}`);
   }
   note(`  open lots: ${openLots.length}`);
   for (const l of openLots) {
@@ -319,7 +322,7 @@ async function writeWarehouse(wh, basis, expectedHashes) {
     if (after.plan.before.valueSen !== fresh.plan.after.valueSen) problems.push(`open-lot value differs from the plan's after-state`);
     for (const t of fresh.plan.targets) {
       const m = after.consumers.find((c) => c.id === t.movementId);
-      if (!m || Math.abs(Number(m.qty)) - Number(m.consumed) !== 0) problems.push(`movement ${t.movementId} is still short`);
+      if (!m || outstandingQty(m) !== 0) problems.push(`movement ${t.movementId} is still short`);
     }
     if (problems.length) throw { refuse: `in-transaction re-check failed: ${problems.join("; ")}` };
 
@@ -386,7 +389,7 @@ async function main() {
 
 /* ── After commit: a FRESH connection reads the values back. ──────────────── */
 async function verifyFresh(committed) {
-  const check = postgres(DSN, { ssl: "require", prepare: false, max: 1 });
+  const check = postgres(DSN, { ssl: pgSslMode(DSN), prepare: false, max: 1 });
   let failed = false;
   try {
     note(`\n=== VERIFIED ON A FRESH CONNECTION ===`);

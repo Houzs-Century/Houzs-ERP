@@ -20,7 +20,7 @@ const ITEM = "DUNLOPILLO RELAX SLEEP LUXURY MATT (K)";
 
 const out = (over = {}) => ({
   id: "m-out-1", movement_type: "OUT", qty: 1, consumed: 0,
-  created_at: "2026-10-01T00:00:00Z", source_doc_type: "STOCK_TRANSFER",
+  created_at: "2026-10-01T00:00:00Z", source_doc_type: "STOCK_TRANSFER", returned: 0,
   source_doc_no: "HC-ST-2610-001", total_cost_sen: 0, unit_cost_sen: 0,
   do_status: null, do_dropship: false, ...over,
 });
@@ -36,10 +36,22 @@ describe("movement classification", () => {
     expect(isConsumingMovement("ADJUSTMENT", 2)).toBe(false);
     expect(isConsumingMovement("IN", 1)).toBe(false);
   });
-  test("outstanding is |qty| minus consumed, never negative", () => {
-    expect(outstandingQty({ qty: 3, consumed: 1 })).toBe(2);
-    expect(outstandingQty({ qty: -2, consumed: 0 })).toBe(2);
-    expect(outstandingQty({ qty: 1, consumed: 1 })).toBe(0);
+  test("outstanding is |qty| minus consumed minus units given back, never negative", () => {
+    expect(outstandingQty(out({ qty: 3, consumed: 1 }))).toBe(2);
+    expect(outstandingQty(out({ qty: -2, consumed: 0 }))).toBe(2);
+    expect(outstandingQty(out({ qty: 1, consumed: 1 }))).toBe(0);
+    expect(outstandingQty(out({ qty: 2, consumed: 1, returned: 1 }))).toBe(0);
+    expect(outstandingQty(out({ qty: 1, consumed: 1, returned: 1 }))).toBe(0);
+  });
+  test("a lowered DO is not charged again for the unit it gave back; the transfer beside it still is", () => {
+    const plan = planBucketRepair({
+      consumers: [
+        out({ id: "do", source_doc_type: "DO", do_status: "DELIVERED", qty: 2, consumed: 1, returned: 1, total_cost_sen: 100000 }),
+        out({ id: "st", created_at: "2026-10-02T00:00:00Z" }),
+      ],
+      openLots: [lot()], onHandQty: 0, basis, allowBasis: false,
+    });
+    expect(plan.targets.map((t) => t.movementId)).toEqual(["st"]);
   });
   test("a cancelled or drop-ship DO is refused; a transfer OUT is not", () => {
     expect(refusalFor(out())).toBeNull();

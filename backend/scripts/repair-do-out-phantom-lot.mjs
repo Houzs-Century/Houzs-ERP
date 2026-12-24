@@ -19,7 +19,8 @@
      3. re-keys the OUT movement to the lot's variant_key and adds the cost, so
         the movement ledger and the lot ledger agree bucket by bucket. The
         give-back rows of that OUT move with it, or the units would read short
-        again under the new key.
+        again under the new key; each takes the next free correction_seq there
+        (uq_inv_mov_do_source_v2 numbers them per DO, item and variant).
    Only a movement whose uncovered units are ALL matched to such a lot is
    repaired; anything else is printed and left alone.
 
@@ -68,7 +69,8 @@ async function plan(sql) {
      ORDER BY m.created_at, m.id`;
   if (outs.length === 0) return [];
   const siblings = await sql`
-    SELECT id::text AS id, movement_type, qty::int AS qty, source_doc_id::text AS do_id, warehouse_id::text AS warehouse_id, item_code, variant_key, batch_no
+    SELECT id::text AS id, movement_type, qty::int AS qty, source_doc_id::text AS do_id, warehouse_id::text AS warehouse_id, item_code, variant_key, batch_no,
+           COALESCE(correction_seq, 0)::int AS seq
       FROM scm.inventory_movements
      WHERE source_doc_type = 'DO' AND movement_type IN ('OUT', 'IN') AND source_doc_id::text IN ${sql([...new Set(outs.map((o) => o.do_id))])}`;
   const lines = await sql`
@@ -104,11 +106,20 @@ async function plan(sql) {
     const rekeys = takes.some((t) => (t.lot.variant_key ?? "") !== (o.variant_key ?? ""));
     const pairOk = !rekeys || giveBacks.length === 0
       || (bucket.length === giveBacks.length + 1 && giveBacks.reduce((s, g) => s + g.qty, 0) === o.returned);
-    const ok = takes.length > 0 && need === 0 && oneVariant && o.consumed === 0 && pairOk;
+    const self = siblings.find((s) => s.id === o.id);
+    const target = siblings.filter((s) => s.do_id === o.do_id && s.item_code === o.item_code && s.variant_key === takes[0]?.lot.variant_key);
+    const slotOk = !rekeys || !target.some((s) => s.seq === self.seq);
+    const ok = takes.length > 0 && need === 0 && oneVariant && o.consumed === 0 && pairOk && slotOk;
     if (ok) for (const t of takes) used.set(t.lot.id, (used.get(t.lot.id) ?? 0) + t.qty);
+    if (ok && rekeys) {
+      let seq = Math.max(self.seq, ...target.map((s) => s.seq));
+      self.variant_key = takes[0].lot.variant_key;
+      for (const g of giveBacks) { g.variant_key = self.variant_key; seq += 1; g.seq = seq; }
+    }
     const why = pos.size === 0 ? "no PO on the DO line" : takes.length === 0 ? "no open lot of the stamped PO here"
       : need > 0 ? `only ${missing - need} of ${missing} units found` : !oneVariant ? "lots of different variants"
-      : o.consumed > 0 ? "partly consumed already" : !pairOk ? "units given back cannot be moved to the lot's variant with this OUT" : "";
+      : o.consumed > 0 ? "partly consumed already" : !pairOk ? "units given back cannot be moved to the lot's variant with this OUT"
+      : !slotOk ? "the DO already has a stock-out in the lot's variant" : "";
     rows.push({ o, missing, takes, giveBacks: rekeys ? giveBacks.map((g) => g.id) : [], ok, why });
   }
   return rows;
@@ -153,7 +164,14 @@ try {
                     SET variant_key = ${vk}, total_cost_sen = ${totalCost.toString()},
                         unit_cost_sen = ${(totalCost / BigInt(r.o.qty)).toString()}
                   WHERE id = ${r.o.id}`;
-        if (r.giveBacks.length > 0) await tx`UPDATE scm.inventory_movements SET variant_key = ${vk} WHERE id::text IN ${tx(r.giveBacks)}`;
+        for (const id of r.giveBacks) {
+          await tx`UPDATE scm.inventory_movements
+                      SET variant_key = ${vk},
+                          correction_seq = 1 + (SELECT COALESCE(MAX(correction_seq), 0) FROM scm.inventory_movements
+                                                 WHERE source_doc_type = 'DO' AND source_doc_id::text = ${r.o.do_id}
+                                                   AND item_code = ${r.o.item_code} AND COALESCE(variant_key, '') = ${vk ?? ''})
+                    WHERE id::text = ${id}`;
+        }
       });
       console.log(`OK ${r.o.do_no} ${r.o.item_code} mov=${r.o.id.slice(0, 8)}`);
     }

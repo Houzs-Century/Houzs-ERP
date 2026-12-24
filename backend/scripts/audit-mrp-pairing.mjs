@@ -30,6 +30,7 @@ import postgres from "postgres";
 import { SO_TERMINAL_STATES } from "./lib/so-terminal-states.mjs";
 import { parseProvenanceNote, provenanceNoteSqlPattern } from "./lib/transfer-vocabulary.mjs";
 import { DELIVERY_DATE_JUMP_DAYS, contactedClaimKey, todayMytPlus } from "./lib/mrp-claim-key.mjs";
+import { doOutReturnedSql, shortOf } from "./lib/do-out-returned-sql.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("DATABASE_URL missing"); process.exit(1); }
@@ -324,6 +325,7 @@ async function auditCompany(companyId, allWarehouses, allStateMaps, whById) {
              UPPER(COALESCE(d.status::text,'')) AS do_status, d.is_dropship,
              COALESCE((SELECT SUM(c.qty_consumed) FROM scm.inventory_lot_consumptions c
                         WHERE c.movement_id = m.id), 0)::numeric AS consumed,
+             COALESCE(r.returned_qty, 0) AS returned,
              EXISTS (SELECT 1 FROM scm.delivery_order_items di
                       WHERE di.delivery_order_id = d.id
                         AND di.committed_po_batch_no = m.batch_no
@@ -331,13 +333,14 @@ async function auditCompany(companyId, allWarehouses, allStateMaps, whById) {
                         AND COALESCE(di.committed_variant_key,'') = COALESCE(m.variant_key,'')) AS line_committed
         FROM scm.inventory_movements m
         LEFT JOIN scm.delivery_orders d ON d.id = m.source_doc_id
+        LEFT JOIN (${sql.unsafe(doOutReturnedSql())}) r ON r.movement_id = m.id
        WHERE m.movement_type = 'OUT' AND m.source_doc_type = 'DO'
          AND m.batch_no IN ${sql(openPoNumbers)}`;
     for (const m of movs) {
       if (!m.batch_no || !m.source_doc_id) continue;
       if (m.do_status === "CANCELLED" || m.do_status === "") continue;
       if (m.is_dropship !== true && m.line_committed !== true) continue;
-      const short = Math.max(0, Math.abs(num(m.qty)) - num(m.consumed));
+      const short = Math.max(0, shortOf(m));
       if (short <= 0) continue;
       const k = `${composite(m.warehouse_id ?? null, m.item_code, m.variant_key ?? "")}|${m.batch_no}`;
       const cur = committed.get(k);

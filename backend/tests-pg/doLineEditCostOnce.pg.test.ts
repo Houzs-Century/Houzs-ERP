@@ -105,7 +105,7 @@ async function createWorld(): Promise<void> {
         FROM scm.inventory_movements GROUP BY 1, 2, 3, 4;
     CREATE TABLE scm.delivery_orders (
       id uuid PRIMARY KEY, do_number text, company_id bigint, status text, so_doc_no text, warehouse_id uuid,
-      is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, updated_at timestamptz,
+      is_dropship boolean DEFAULT false, migrated_no_stock boolean DEFAULT false, created_at timestamptz DEFAULT now(), updated_at timestamptz,
       local_total_sen bigint, total_cost_sen bigint, total_margin_sen bigint, margin_pct_basis integer
     );
     CREATE TABLE scm.delivery_order_items (
@@ -119,7 +119,7 @@ async function createWorld(): Promise<void> {
     CREATE TABLE scm.mfg_sales_orders (doc_no text PRIMARY KEY, status text);
     CREATE TABLE scm.mfg_sales_order_items (
       id uuid PRIMARY KEY, doc_no text, company_id bigint, cancelled boolean DEFAULT false, qty integer, item_group text,
-      item_code text, c2_order_bound boolean NOT NULL DEFAULT false, warehouse_id uuid, allocated_batch_no text
+      item_code text, line_no integer, c2_order_bound boolean NOT NULL DEFAULT false, warehouse_id uuid, allocated_batch_no text
     );
     CREATE TABLE scm.purchase_orders (id uuid PRIMARY KEY, company_id bigint, po_number text);
     CREATE TABLE scm.purchase_order_items (id uuid PRIMARY KEY, purchase_order_id uuid, so_item_id uuid, item_code text, received_qty integer,
@@ -445,6 +445,73 @@ describePg('editing the qty of a shipped delivery order costs each unit once', (
           expect(fixed.out).toContain('to repair: 0 movement(s)');
           expect(fixed.out).toContain('units given back cannot be moved');
           expect(await buckets()).toEqual(before);
+        });
+
+        /** One stock-out of a delivery order shipped from PO-1; `seq` null is the first shipment. */
+        const outMovement = (doId: string, variant: string, qty: number, seq: number | null) => sql`
+          INSERT INTO scm.inventory_movements (company_id, movement_type, warehouse_id, item_code, variant_key, qty, source_doc_type, source_doc_id, source_doc_no, correction_seq)
+          VALUES (${company}, 'OUT', ${WH}, ${ITEM}, ${variant}, ${qty}, 'DO', ${doId}, ${`DO-${doId.slice(0, 1)}`}, ${seq})`;
+        const specialOrder = async (doId: string, qty: number) => {
+          await sql`INSERT INTO scm.delivery_orders (id, do_number, company_id, status, warehouse_id) VALUES (${doId}, ${`DO-${doId.slice(0, 1)}`}, ${company}, 'LOADED', ${WH})`;
+          await sql`INSERT INTO scm.delivery_order_items (id, delivery_order_id, company_id, item_code, qty, item_group) VALUES (${doId}, ${doId}, ${company}, ${ITEM}, ${qty}, 'chair')`;
+          await outMovement(doId, 'SPEC', qty, null);
+        };
+
+        test('give-back moved to a variant whose correction number is taken: renumbered, and the next delivery order is repaired too', async () => {
+          await openLot(company, 6);
+          await specialOrder(DO_ID, 3);
+          await outMovement(DO_ID, '', 1, 1);
+          for (const seq of [1, 2]) await sql`SELECT * FROM scm.fn_return_do_units_at_cost(${DO_ID}::uuid, ${WH}::uuid, ${ITEM}, 'SPEC', NULL, 1, ${seq}, ${USER}::uuid, 'test')`;
+          await specialOrder(OTHER_DO, 1);
+          await stampPo();
+          const fixed = await repair();
+          expect(fixed.out.match(/VERIFIED/g)).toHaveLength(2);
+          expect(fixed.code).toBe(0);
+          expect(await sql`SELECT correction_seq AS seq FROM scm.inventory_movements WHERE source_doc_type = 'DO' AND movement_type = 'IN' ORDER BY 1`.then((r) => r.map((x) => Number(x.seq)))).toEqual([2, 3]);
+          for (const b of await buckets()) expect(b.lots).toBe(b.ledger);
+          expect((await repair()).out).toContain('to repair: 0 movement(s)');
+        });
+
+        test('a first shipment already in the lot\'s variant: that one is left for a person, the next delivery order is still repaired', async () => {
+          await openLot(company, 6);
+          await specialOrder(DO_ID, 1);
+          await outMovement(DO_ID, '', 1, null);
+          await specialOrder(OTHER_DO, 1);
+          await stampPo();
+          const fixed = await repair();
+          expect(fixed.out).toContain("the DO already has a stock-out in the lot's variant");
+          expect(fixed.out.match(/VERIFIED/g)).toHaveLength(1);
+          expect(fixed.code).toBe(0);
+        });
+
+        const transferOut = (doc: string, id: string) => sql`
+          INSERT INTO scm.inventory_movements (company_id, movement_type, warehouse_id, item_code, qty, source_doc_type, source_doc_id, source_doc_no)
+          VALUES (${company}, 'OUT', ${WH}, ${ITEM}, 1, 'STOCK_TRANSFER', ${id}, ${doc})`;
+
+        test('the named cost repair targets the short transfer, not the delivery order that gave a unit back', async () => {
+          await transferOut('ST-1', '88888888-8888-8888-8888-888888888888');
+          await age();
+          await receive(company, 3, 100000);
+          await ship(company, 2);
+          await editQty(1);
+          await transferOut('ST-2', '99999999-9999-9999-9999-999999999999');
+          const [named, dup] = await Promise.all([
+            runScript('repair-uncosted-out-named.mjs', { COMPANY_ID: String(company), ITEM_CODE: ITEM, WAREHOUSE_IDS: WH }),
+            runScript('check-duplicate-movements.mjs'),
+          ]);
+          expect(named.out).toContain('qty=2 consumed=1 returned=1 outstanding=0');
+          expect(named.out.match(/TARGET .*/g)).toEqual([expect.stringContaining('ST-1')]);
+          expect(dup.out).toMatch(/outgoing movements short of consume : 1\n/);
+        });
+
+        test('a drop-ship delivery order that gave a unit back is covered', async () => {
+          await ship(company, 2, DO_ID, 'PO-1');
+          await sql`UPDATE scm.delivery_orders SET is_dropship = true`;
+          await returnUnits(1, 1);
+          await receiveBatch(company, 2);
+          const [committed, uncovered] = await Promise.all([runScript('check-hard-committed-po.mjs'), runScript('check-dropship-uncovered-outs.mjs')]);
+          expect(committed.out).toMatch(/short OUTs total +: 0 /);
+          if (company === 1) expect(uncovered.out).toContain('summary: {"COVERED":1}');
         });
 
         test('a reference-cost lot is seeded for the unit still out only', async () => {

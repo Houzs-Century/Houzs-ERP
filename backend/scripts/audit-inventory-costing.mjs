@@ -52,6 +52,7 @@
 import "./lib/public-log-guard.mjs";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import { doOutReturnedSql } from "./lib/do-out-returned-sql.mjs";
 
 function resolveUrl() {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -754,7 +755,7 @@ async function main() {
     hdr("6. COSTING — COGS on shipment vs the lots actually consumed");
     notice("  For every OUT / negative ADJUSTMENT: inventory_movements.total_cost_sen must EQUAL");
     notice("  Sigma(inventory_lot_consumptions.total_cost_sen) for that movement, and the consumed");
-    notice("  qty must equal the movement qty.");
+    notice("  qty must equal the movement qty, less the units its delivery order gave back.");
 
     outRows = await pg.unsafe(`
       WITH c AS (
@@ -765,18 +766,20 @@ async function main() {
       SELECT m.id, ${byCompany ? "m.company_id" : "NULL::int AS company_id"},
              m.movement_type, m.source_doc_type, m.source_doc_no, m.item_code,
              COALESCE(m.variant_key,'') AS variant_key, m.batch_no,
-             ABS(m.qty) AS mov_qty, COALESCE(c.cons_qty,0) AS cons_qty,
+             ABS(m.qty) AS mov_qty, COALESCE(c.cons_qty,0) AS cons_qty, COALESCE(r.returned_qty,0) AS returned_qty,
              COALESCE(m.total_cost_sen,0) AS mov_cost, COALESCE(c.cons_cost,0) AS cons_cost,
              m.created_at
         FROM ${M} m LEFT JOIN c ON c.movement_id = m.id
+        LEFT JOIN (${doOutReturnedSql(M, K)}) r ON r.movement_id = m.id
        WHERE (m.movement_type = 'OUT' OR (m.movement_type = 'ADJUSTMENT' AND m.qty < 0))
        ORDER BY m.created_at`);
-    const qtyBad = outRows.filter((r) => Number(r.cons_qty) !== Number(r.mov_qty));
+    const unbacked = (r) => Number(r.mov_qty) - Number(r.cons_qty) - Number(r.returned_qty);
+    const qtyBad = outRows.filter((r) => unbacked(r) !== 0);
     const costBad = outRows.filter((r) => Number(r.cons_cost) !== Number(r.mov_cost));
     const zeroCogs = outRows.filter((r) => Number(r.mov_cost) === 0);
     notice("");
     notice(`  outgoing movements scanned                   : ${outRows.length}`);
-    notice(`  ... consumed qty != movement qty             : ${qtyBad.length}  (units short: ${qtyBad.reduce((a, r) => a + (Number(r.mov_qty) - Number(r.cons_qty)), 0)})`);
+    notice(`  ... consumed qty != movement qty             : ${qtyBad.length}  (units short: ${qtyBad.reduce((a, r) => a + unbacked(r), 0)})`);
     notice(`  ... movement COGS != Sigma(consumption cost) : ${costBad.length}`);
     notice(`  ... movement COGS is exactly RM0             : ${zeroCogs.length}`);
     if (qtyBad.length) {
