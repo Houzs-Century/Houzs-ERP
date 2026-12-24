@@ -8,6 +8,9 @@
    POST /path  one path through given points by road, for the Day map's driven / to-go /
                back lines (owner 2026-12-11); kept in the edge cache by its points, so
                Google is asked once per new path.
+   POST /legs  road metres between every two of the given points, for the shorter-route
+               suggestion; each pair is kept in the edge cache, and Google is asked only
+               for a new pair, inside the free matrix allowance.
    GET  /daily each lorry-day, Google against GPS and the crew's taps, and On-site time
                per building type (scm/lib/lorry-day-stats.ts), for Lorry Capacity.
    GET  /day-stops one lorry-day's stops in run order with Google's leg into each, the
@@ -22,6 +25,8 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { computeDayRoutes } from '../lib/lorry-day-runs';
 import { loadDayStats, loadDayStops } from '../lib/lorry-day-stats';
+import { MAX_MATRIX_POINTS } from '../lib/maps';
+import { roadLegs, type LegStore } from '../lib/road-legs';
 import { MAX_STOPS, pathKey, roadPath } from '../lib/road-route';
 
 export const lorryRoutes = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -89,6 +94,31 @@ lorryRoutes.post('/path', async (c) => { // company-scope: no company data, only
     } catch { }
   }
   return c.json(outBody);
+});
+
+const keptLegs = (kv: KVNamespace | undefined): LegStore => {
+  const keyOf = (key: string) => `road-leg:v1:${key}`;
+  return {
+    get: async (key) => {
+      try {
+        return (await kv?.get<{ metres: number | null }>(keyOf(key), 'json'))?.metres;
+      } catch { return undefined; }
+    },
+    put: async (key, metres) => {
+      try {
+        await kv?.put(keyOf(key), JSON.stringify({ metres }), { expirationTtl: PATH_CACHE_DAYS * 86_400 });
+      } catch { }
+    },
+  };
+};
+
+lorryRoutes.post('/legs', async (c) => { // company-scope: no company data, only the given points by road
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
+  const parsed = z.object({ points: z.array(LatLng).min(2).max(MAX_MATRIX_POINTS) }).safeParse(body);
+  if (!parsed.success) return c.json({ error: 'invalid_body', issues: parsed.error.issues }, 400);
+  const legs = await roadLegs(c.env, parsed.data.points, c.get('supabase'), keptLegs(c.env.SESSION_CACHE));
+  return c.json(legs.ok ? { metres: legs.metres, reason: null } : { metres: null, reason: legs.reason });
 });
 
 lorryRoutes.get('/daily', async (c) => { // company-scope: the shared fleet's runs, see the header
