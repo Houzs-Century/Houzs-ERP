@@ -256,6 +256,7 @@ async function loadPodGaps(sb: any, today: string): Promise<PodGapRow[]> {
   }>((from, to) =>
     sb.from('delivery_orders')
       .select('id, do_number, so_doc_no, debtor_name, customer_state, delivered_at, pod_r2_key, signature_data')
+      .eq('delivery_type', 'LORRY')
       .in('status', ['DELIVERED', 'INVOICED'])
       .not('delivered_at', 'is', null)
       .gte('delivered_at', isoAgo(POD_CHASE_WINDOW_DAYS))
@@ -710,6 +711,7 @@ const LEARNING_WINDOW_DAYS = 90;
 const LEARNING_MIN_SAMPLES = 5;
 
 /**
+ * Lorry DOs only: a courier's days say nothing about our own (owner 2026-12-24).
  * Per-state ACTUAL dispatch→delivered working days over the last 90 days vs
  * the configured allowance (app_settings['agents.delivery'].transitDaysByState,
  * default 3). Drift ≥1 working day over ≥5 deliveries flags the state and
@@ -725,6 +727,7 @@ export async function deliveryLearning(env: Env): Promise<TransitLearningFinding
   }>((from, to) =>
     sb.from('delivery_orders')
       .select('customer_state, dispatched_at, delivered_at')
+      .eq('delivery_type', 'LORRY')
       .in('status', ['DELIVERED', 'INVOICED'])
       .not('dispatched_at', 'is', null)
       .not('delivered_at', 'is', null)
