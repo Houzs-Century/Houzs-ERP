@@ -48,6 +48,7 @@ export const users = pgTable("users", {
   assr_email_muted: integer("assr_email_muted").notNull().default(0),
   // 1 = may open a project: the member page's "Can open projects" tick (owner 2026-12-10).
   can_create_projects: integer("can_create_projects").notNull().default(0),
+  can_view_other_sales: integer("can_view_other_sales").notNull().default(0),
 });
 
 export const roles = pgTable("roles", {

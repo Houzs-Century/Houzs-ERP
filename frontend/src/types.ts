@@ -517,6 +517,7 @@ export interface TeamMember {
   email_alias?: string | null;
   /** "Can open projects" (owner 2026-12-10); absent reads as no. */
   can_create_projects?: boolean;
+  can_view_other_sales?: boolean;
 }
 
 export interface Department {

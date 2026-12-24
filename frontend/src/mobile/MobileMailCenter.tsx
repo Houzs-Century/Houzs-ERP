@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { useQuery } from "../hooks/useQuery";
+import { OutboxResend } from "../pages/MailCenter/OutboxResend";
 import { useToast } from "../hooks/useToast";
 import { MobileMailUnassigned } from "./MobileMailUnassigned";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
@@ -1781,6 +1782,11 @@ function OutboxSheet({ id, onClose }: { id: string; onClose: () => void }) {
             {data.status === "FAILED" && data.lastError && (
               <div style={{ background: "var(--hz-dk-err-bg, #fbf1f0)", border: "1px solid #e3c4c1", borderRadius: 11, padding: "9px 11px", fontSize: 11.5, color: "var(--hz-c-err)", marginBottom: 10, wordBreak: "break-word" }}>
                 Error: {data.lastError}
+              </div>
+            )}
+            {data.status === "FAILED" && (
+              <div style={{ marginBottom: 10 }}>
+                <OutboxResend id={id} buttonClass="tinybtn" noteClass="text-xs text-ink-muted" />
               </div>
             )}
             {data.bodyHtml ? (

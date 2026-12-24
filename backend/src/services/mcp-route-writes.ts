@@ -578,7 +578,7 @@ export type RouteWriteDeps = {
   switches(): Promise<{ master: boolean; modules: ModuleSwitches }>;
   createPending(payload: Obj, summary: string, ttlMs: number): Promise<string>;
   finish(id: string, outcome: "done" | "failed" | "escalated", note: string): Promise<void>;
-  write(actionId: string, method: string, path: string, body: unknown, company: string | null, upload?: { target: UploadTarget; file: UploadSpec }): Promise<{ status: number; body: unknown }>;
+  write(actionId: string, method: string, path: string, body: unknown, company: string | null, upload?: { target: UploadTarget; file: UploadSpec }, lease?: string | null): Promise<{ status: number; body: unknown }>;
   audit(e: AuditInput): Promise<void>;
   now(): number;
   approvalsUrl(): string;

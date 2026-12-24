@@ -106,4 +106,17 @@ describe("the edit half of the same rule stays in place", () => {
     const block = blockAfter(handlerSource(PATCH), /if\s*\(\s*dirScope\.scoped\s*\)/);
     expect(block).toMatch(/delete\s+body\.role_id\s*;/);
   });
+
+  test("PATCH /:id strips the every-salesperson tick for them too, before it is read (2990-0089)", () => {
+    const body = handlerSource(PATCH);
+    expect(blockAfter(body, /if\s*\(\s*dirScope\.scoped\s*\)/)).toMatch(/delete\s+body\.can_view_other_sales\s*;/);
+    expect(body.search(/delete\s+body\.can_view_other_sales/)).toBeLessThan(body.search(/if\s*\(\s*body\.can_view_other_sales\s*!==/));
+  });
+
+  test("PATCH /:id refuses a tick that is not a boolean and ends the member's sessions on a change", () => {
+    const body = handlerSource(PATCH);
+    const block = blockAfter(body, /if\s*\(\s*body\.can_view_other_sales\s*!==\s*undefined\s*\)/);
+    expect(block).toMatch(/typeof body\.can_view_other_sales !== "boolean"[\s\S]*400/);
+    expect(body).toMatch(/"can_view_other_sales" in set[^{]*\{\s*await bustUserSessions/);
+  });
 });

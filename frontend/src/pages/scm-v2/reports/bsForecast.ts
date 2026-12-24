@@ -45,7 +45,7 @@ export function bsForecastColumns<R>(columns: StatementColumn[], forecast: BsFor
 export function bsForecastNote<R>(f: BsForecast<R>): string {
   const start = monthName(f.start);
   const parts = [
-    `Forecast: from the actual sheet at the end of ${start}, each month moved by the Forecast P&L — its sales owed by customers, its purchases owed to suppliers${f.accrual ? `, its salaries owed on ${f.accrual.code} ${f.accrual.name} and paid the month after` : ''}, its depreciation — and by the money as the Cash Flow's P&L forecast moves it, the bills owed at the start when due, the trade-finance plan and Capex & financing.`,
+    `Forecast: from the actual sheet at the end of ${start}, each month moved by the Forecast P&L — its sales owed by customers, its purchases owed to suppliers${f.accrual ? `, its salaries owed on ${f.accrual.code} ${f.accrual.name} and paid the month after` : ''}${f.depositCostAccrual ? `, its deposit cost owed on ${f.depositCostAccrual.code} ${f.depositCostAccrual.name} and never paid` : ''}, its depreciation — and by the money as the Cash Flow's P&L forecast moves it, the bills owed at the start when due, the trade-finance plan and Capex & financing.`,
     'Stock stays as at the start; the profit is on Current period earnings; the forecast cash and depreciation sit on lines of their own.',
   ];
   const r = f.receipts;

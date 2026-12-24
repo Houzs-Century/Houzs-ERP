@@ -4,6 +4,8 @@ import { DOC_FILE_MIMES } from "../scm/lib/doc-files";
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 /** The only file types the AI may attach: the ERP's own document-file types (one home, scm/lib/doc-files.ts). */
 export const ATTACHMENT_MIME: ReadonlySet<string> = DOC_FILE_MIMES;
+/** Those of them that are pictures, for a place that takes a photo and nothing else. Derived, so the list of image types has no second home. */
+export const ATTACHMENT_IMAGE_MIME: readonly string[] = [...ATTACHMENT_MIME].filter((m) => m.startsWith("image/"));
 const EXT: Record<string, string[]> = { "image/jpeg": ["jpg", "jpeg"], "image/png": ["png"], "image/webp": ["webp"], "application/pdf": ["pdf"] };
 const EXECUTABLE_EXT = /\.(exe|dll|bat|cmd|com|scr|msi|ps1|sh|js|mjs|vbs|jar|apk|app|html?|svg|php|py|rb|pl|zip|7z|rar|docm|xlsm)$/i;
 
@@ -134,6 +136,17 @@ export function safeFileName(raw: unknown, mime: string): string {
 }
 
 /** Every check on the file; the error a person reads, or null. Run at propose time and again in the write fence. */
+/** A pending file served back to the person who must look at it: what the bytes REALLY are, never the type the card stored. */
+export function servableFile(b64: string, fileName: unknown): { bytes: Uint8Array; mime: string; name: string } | { problem: string; status: 415 | 422 } {
+  const real = sniff(b64);
+  if (!real || !ATTACHMENT_MIME.has(real)) return { problem: "That file is not a kind the ERP shows.", status: 415 };
+  try {
+    return { bytes: bytesOf(b64), mime: real, name: safeFileName(fileName, real) };
+  } catch {
+    return { problem: "That file could not be read back.", status: 422 };
+  }
+}
+
 export function attachmentFileError(mime: unknown, b64: unknown, fileName: unknown, imagesOnly = false): string | null {
   const m = String(mime ?? "").toLowerCase().trim();
   if (!ATTACHMENT_MIME.has(m)) return `Only JPEG, PNG, WebP photos or PDF files can be attached (got ${m.slice(0, 40) || "no type"}).`;

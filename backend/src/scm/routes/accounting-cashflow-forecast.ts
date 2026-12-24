@@ -64,6 +64,7 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { resolveRoles } from '../../acc/rules';
+import { depositCostAccruals } from '../../acc/deposit-cost';
 import { legsByParty, type PartyControls } from '../../acc/cash-flow-parties';
 import { customerPartyCode } from '../../acc/payments';
 import { codesUnder, layOutBlock, layOutCashFlow, type LaidNode, type LayoutItem, type SplitTo } from '../../acc/report-layout';
@@ -604,7 +605,7 @@ type Basis = {
   win: { from: string; to: string }; accounts: ForecastAccount[]; grid: ForecastGrid; suppliers: SupplierGrid; purchases: SupplierPurchases; soFar: SupplierPurchases;
   rpLayout: Resolved; pnlLayout: Resolved; roles: Awaited<ReturnType<typeof resolveRoles>>; master: SupplierMasterRow[];
   receiptMix: ReceiptMix; chart: Chart; byId: Map<string, SupplierMasterRow>; byCode: Map<string, SupplierMasterRow>;
-  flaggedIds: Set<string>; salaryCodes: Set<string>; built: ReturnType<typeof buildPnlCashLegs>; nameOf: (code: string) => string;
+  flaggedIds: Set<string>; salaryCodes: Set<string>; costAccrual: ReadonlyMap<string, string>; built: ReturnType<typeof buildPnlCashLegs>; nameOf: (code: string) => string;
   inputLegs: CashLeg[]; currentMonth: string; controls: string[]; supplierTermOf: (code: string | null) => TermInfo; purchaseCodes: Set<string>;
   instalmentLegs: CashLeg[]; instalmentsPerMonth: Map<string, number>; collection: CollectionRead;
 };
@@ -644,6 +645,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   const byCode = new Map(master.rows.map((s) => [String(s.code), s]));
   const termOf = (s: SupplierMasterRow | undefined): TermInfo => parseTermMonths(s?.payment_terms ?? null);
   const salaryCodes = new Set(codesUnder(blockOf(pnlLayout.layout.blocks, 'expenses'), STAFF_COST_CATEGORY_ID));
+  const costAccrual = depositCostAccruals(roles);
   const built = buildPnlCashLegs({
     grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, timedSales: grid.timedSales, accounts: accs.accounts, arCode: roles.AR,
     receiptMix: receipts.mix,
@@ -651,6 +653,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
     supplierName: (id) => String(byId.get(id)?.name ?? `Unknown supplier (${id})`),
     supplierCode: (id) => byId.get(id)?.code ?? null,
     salaryCodes,
+    neverPaidCodes: new Set(costAccrual.keys()),
     collection: collection.plan,
   });
   const nameOf = (code: string): string => chart.names.get(code) ?? code;
@@ -660,7 +663,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   const supplierTermOf = (code: string | null): TermInfo => termOf(code == null ? undefined : byCode.get(code));
   return {
     ok: true, win, accounts: accs.accounts, grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, soFar: grid.soFar, rpLayout, pnlLayout, roles, master: master.rows,
-    receiptMix: receipts.mix, chart, byId, byCode, flaggedIds: new Set(built.flagged), salaryCodes, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf,
+    receiptMix: receipts.mix, chart, byId, byCode, flaggedIds: new Set(built.flagged), salaryCodes, costAccrual, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf,
     purchaseCodes: new Set(accs.accounts.filter(isPurchaseAccount).map((a) => a.code)),
     instalmentsPerMonth: instalments.perMonth, collection,
     instalmentLegs: instalmentLegs({ months: shownMonths(currentMonth), perMonth: instalments.perMonth, keyed: inputs.months, nameOf, measured: win }),
@@ -1024,6 +1027,7 @@ export type BsForecastPayload = {
   currentMonth: string;
   months: Array<{ month: string; report: BalanceSheetReport }>;
   accrual: { code: string; name: string } | null;
+  depositCostAccrual: { code: string; name: string } | null;
   receipts: { orders: number; sen: number; capSen: number; countedSen: number };
   stockTotalSen: number;
 };
@@ -1060,15 +1064,19 @@ export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, company
   const accruals: Record<string, Accrual> = {};
   for (const ym of months) {
     const f = monthFigures(b.grid[ym] ?? {}, b.suppliers[ym] ?? {}, b.accounts, b.purchases);
-    const a: Accrual = { salesSen: f.salesSen, purchasesSen: 0, salariesSen: 0, depnSen: 0 };
+    const neverPaid: Array<{ on: string; sen: number }> = [];
+    const a: Accrual = { salesSen: f.salesSen, purchasesSen: 0, salariesSen: 0, depnSen: 0, neverPaid };
     for (const l of f.lines) {
       if (l.block === 'tradingIncome' || l.amountSen === 0 || tf.interestCodes.has(l.code)) continue;
-      if (isPurchase(l.code)) a.purchasesSen += l.amountSen;
+      const accrual = b.costAccrual.get(l.code);
+      if (accrual) neverPaid.push({ on: accrual, sen: l.amountSen });
+      else if (isPurchase(l.code)) a.purchasesSen += l.amountSen;
       else if (accrualCode && l.block === 'expenses' && b.salaryCodes.has(l.code)) a.salariesSen += l.amountSen;
       else if (isNonCashName(l.name) && !STOCK_LINE.test(l.name)) a.depnSen += l.amountSen;
     }
     accruals[ym] = a;
   }
+  const depositCostOn = Object.values(accruals).flatMap((a) => a.neverPaid)[0]?.on;
   const moves: BsMove[] = [];
   const facilities = new Set(chart.facilities.map((x) => x.code));
   for (const l of b.built.legs) {
@@ -1132,6 +1140,7 @@ export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, company
       start, currentMonth,
       months: months.map((month) => ({ month, report: report(month) })),
       accrual: accrualCode ? { code: accrualCode, name: b.nameOf(accrualCode) } : null,
+      depositCostAccrual: depositCostOn ? { code: depositCostOn, name: b.nameOf(depositCostOn) } : null,
       receipts: {
         orders: due.length, sen: due.reduce((s, d) => s + d.sen, 0), capSen: Math.max(0, arOnSheet),
         countedSen: openingReceipts.reduce((s, r) => s + r.sen, 0),
