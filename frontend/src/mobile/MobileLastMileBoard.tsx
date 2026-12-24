@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Route } from "lucide-react";
 import { DateField } from "../vendor/scm/components/DateField";
 import { todayMY } from "../../../shared/src/vendor/shared/format";
 import { shiftIsoDate } from "../vendor/scm/lib/packing-list-model";
@@ -10,19 +11,22 @@ import { DeliveryMapPanel } from "../components/scm-v2/DeliveryMapPanel";
 import { FleetDayStats } from "../pages/scm-v2/fleet-day/Stats";
 import { RunStatusPill } from "../pages/scm-v2/fleet-day/LorryCard";
 import { AttentionList, BoardPanel, FleetRing } from "../pages/scm-v2/fleet-day/Panels";
+import { RouteSuggestModal, suggestionsByPlate, type PlateSuggestion } from "../pages/scm-v2/fleet-day/RouteSuggest";
 import { attentionRowsOf, departLineOf, fleetSplitOf } from "../pages/scm-v2/fleet-day/control-room";
 import { actualDepartOf, platekey, type FleetDocRow, type LorryRun } from "../pages/scm-v2/fleet-day/board-data";
 import { useLastMileDay, useLastMileGeo } from "../pages/scm-v2/fleet-day/useLastMileDay";
 
 const NO_AT_RISK: ReadonlyMap<string, AtRiskReason> = new Map<string, AtRiskReason>();
 
-function LorryRow({ run, color, gpsLeftAt, open, onToggle, onOpenDoc }: {
+function LorryRow({ run, color, gpsLeftAt, shorterKm, open, onToggle, onOpenDoc, onSuggest }: {
   run: LorryRun;
   color: string;
   gpsLeftAt: string | null;
+  shorterKm: number | null;
   open: boolean;
   onToggle: () => void;
   onOpenDoc: (doc: FleetDocRow) => void;
+  onSuggest: () => void;
 }) {
   const r = run.rollup;
   const depart = departLineOf({
@@ -43,6 +47,21 @@ function LorryRow({ run, color, gpsLeftAt, open, onToggle, onOpenDoc }: {
           {depart && <span className={depart.noTap ? "font-semibold text-warning-text" : ""}> · {depart.text}</span>}
         </span>
       </button>
+      {shorterKm != null && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-synced/40 bg-synced-bg/60 px-2.5 py-1.5 text-[12px]">
+          <span className="flex min-w-0 items-center gap-1.5 text-primary-ink font-semibold">
+            <Route size={13} strokeWidth={2} className="shrink-0" />
+            <span className="truncate">Shorter route: {shorterKm.toFixed(1)} km less</span>
+          </span>
+          <button
+            type="button"
+            onClick={onSuggest}
+            className="min-h-11 shrink-0 rounded-md bg-primary px-4 text-[13px] font-semibold text-white"
+          >
+            Review
+          </button>
+        </div>
+      )}
       {open && (
         <ol className="mb-2 ml-4 space-y-1 border-l border-border-subtle pl-3">
           {run.docs.map((d, i) => (
@@ -70,9 +89,11 @@ export function MobileLastMileBoard({ onBack, onOpen }: { onBack: () => void; on
   const [plate, setPlate] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(true);
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
+  const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRun; suggestion: PlateSuggestion } | null>(null);
   const day = useLastMileDay(date, "");
   const { runs, runsByGps, stats, statusByRef, gpsLeftByLorry, trips } = day;
-  const geo = useLastMileGeo({ date, region: "ALL", enabled: mapOpen, runs, tripCount: trips.length });
+  const geo = useLastMileGeo({ date, region: "ALL", enabled: true, runs, tripCount: trips.length });
+  const suggestions = useMemo(() => suggestionsByPlate(runs, geo.pointByRef, geo.homeOfPlate), [runs, geo.pointByRef, geo.homeOfPlate]);
   const roadDay = useRoadDay(date);
   const vehicles = useVehiclePositions(trips, mapOpen, date === today);
   const attention = useMemo(() => attentionRowsOf(runs, NO_AT_RISK), [runs]);
@@ -163,21 +184,35 @@ export function MobileLastMileBoard({ onBack, onOpen }: { onBack: () => void; on
             <p className="p-2 text-center text-[12.5px] text-ink-muted">No lorry has a job on this day.</p>
           ) : (
             <ul className="divide-y divide-border-subtle">
-              {working.map((r) => (
-                <LorryRow
-                  key={r.plate}
-                  run={r}
-                  color={geo.colorForPlate(platekey(r.plate))}
-                  gpsLeftAt={r.lorryId ? gpsLeftByLorry.get(r.lorryId) ?? null : null}
-                  open={plate === platekey(r.plate)}
-                  onToggle={() => setPlate(plate === platekey(r.plate) ? null : platekey(r.plate))}
-                  onOpenDoc={openDoc}
-                />
-              ))}
+              {working.map((r) => {
+                const s = suggestions.get(platekey(r.plate));
+                return (
+                  <LorryRow
+                    key={r.plate}
+                    run={r}
+                    color={geo.colorForPlate(platekey(r.plate))}
+                    gpsLeftAt={r.lorryId ? gpsLeftByLorry.get(r.lorryId) ?? null : null}
+                    shorterKm={s ? s.current.km - s.suggested.km : null}
+                    open={plate === platekey(r.plate)}
+                    onToggle={() => setPlate(plate === platekey(r.plate) ? null : platekey(r.plate))}
+                    onOpenDoc={openDoc}
+                    onSuggest={() => { if (s) setSuggestOpen({ run: r, suggestion: s }); }}
+                  />
+                );
+              })}
             </ul>
           )}
         </BoardPanel>
       </div>
+      {suggestOpen && (
+        <RouteSuggestModal
+          run={suggestOpen.run}
+          suggestion={suggestOpen.suggestion}
+          date={date}
+          onClose={() => setSuggestOpen(null)}
+          onApplied={() => { void day.board.refetch(); void day.query.refetch(); }}
+        />
+      )}
     </div>
   );
 }
