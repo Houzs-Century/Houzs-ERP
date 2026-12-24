@@ -9,6 +9,7 @@ export type AddressCheck = {
   city: string;
   postcodes: string[];
   oldCity: string | null;
+  companyId: number | null;
 };
 
 export function parseAddressCheck(raw: string | null | undefined): AddressCheck | null {
@@ -18,7 +19,7 @@ export function parseAddressCheck(raw: string | null | undefined): AddressCheck 
     if (b.error !== 'address_needs_check') return null;
     return {
       docNo: b.docNo ?? null, address: b.address ?? '', postcode: b.postcode ?? '', city: b.city ?? '',
-      postcodes: b.postcodes ?? [], oldCity: b.oldCity ?? null,
+      postcodes: b.postcodes ?? [], oldCity: b.oldCity ?? null, companyId: b.companyId ?? null,
     };
   } catch {
     return null;

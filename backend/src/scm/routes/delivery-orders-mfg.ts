@@ -52,7 +52,7 @@ import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { shippedDoSpecRefusal } from '../lib/do-spec-lock-check';
 import { doSpecLocked } from '../shared/do-spec-lock';
 import { doAddressRefusal } from '../shared/do-address-limit';
-import { addressCheck } from '../lib/address-check';
+import { addressCheck, sameCheckedAddress } from '../lib/address-check';
 import { returnDoUnitsAtCost, returnedAsInRow, describeFailedReturns, type DoUnitReturn } from '../lib/do-resync-return';
 import { canonicalVariantKey, computeVariantKey, isServiceLine, effectiveSoDelivery, type VariantAttrs } from '../shared';
 import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync';
@@ -1930,10 +1930,13 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
   try { body = (await c.req.json()) as Record<string, unknown>; } catch { return c.json({ error: 'invalid_json' }, 400); }
   const debtorName = (body.debtorName ?? body.customerName) as string | undefined;
   if (!debtorName) return c.json({ error: 'debtor_name_required' }, 400);
-  const addressRefusal = doAddressRefusal(body, null);
+  const addressRefusal = doAddressRefusal({ address1: body.address1, address2: body.address2 }, null);
   if (addressRefusal) { markIdempotencyNoWrite(c); return c.json(addressRefusal, 400); }
   if (body.soDocNo && body.confirmAddress !== true) {
-    const check = addressCheck({ ...body, customer_state: body.customerState ?? body.state }, null, String(body.soDocNo));
+    const check = addressCheck({
+      address1: body.address1, address2: body.address2, postcode: body.postcode, city: body.city,
+      customer_state: body.customerState ?? body.state,
+    }, null, String(body.soDocNo));
     if (check) { markIdempotencyNoWrite(c); return c.json(check, 409); }
   }
   let items = (body.items as Array<Record<string, unknown>> | undefined) ?? [];
@@ -2300,7 +2303,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
      handler just inserted; the insert stamps the SOURCE company, so the id is
      not caller-supplied. */
   const sb = c.get('supabase'); const user = c.get('user');
-  let body: { picks?: Array<{ soItemId?: string; qty?: number }>; confirmShortStock?: boolean; confirmNotReady?: boolean; confirmAddress?: boolean; warehouseId?: string; asDraft?: boolean; dropShip?: boolean };
+  let body: { picks?: Array<{ soItemId?: string; qty?: number }>; confirmShortStock?: boolean; confirmNotReady?: boolean; confirmAddress?: boolean; confirmedAddress?: unknown; warehouseId?: string; asDraft?: boolean; dropShip?: boolean };
   try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
 
   const pickQtyById = new Map<string, number>();
@@ -2416,9 +2419,13 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
   const shortagesProm = eager(checkDoStockAvailability(sb, stockLines, headerWarehouseId, doCompanyId));
   const loadedProm = eager(loadSoHeaderForConversion(sb, firstSoDocNo, sourceCompanyId));
 
-  const checkedHead = body.confirmAddress === true ? null : (await loadedProm)().head;
+  const addressSettled = body.confirmAddress === true && body.confirmedAddress === undefined;
+  const checkedHead = addressSettled ? null : (await loadedProm)().head;
   const check = checkedHead ? addressCheck(checkedHead, null, firstSoDocNo) : null;
-  if (check) { markIdempotencyNoWrite(c); return c.json(check, 409); }
+  if (check && !(body.confirmAddress === true && sameCheckedAddress(check, body.confirmedAddress))) {
+    markIdempotencyNoWrite(c);
+    return c.json({ ...check, companyId: doCompanyId ?? null }, 409);
+  }
 
   let dropShipped = false;
   {

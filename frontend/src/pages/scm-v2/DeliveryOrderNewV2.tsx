@@ -39,6 +39,7 @@ import { useSetBreadcrumbs } from "../../hooks/useBreadcrumbs";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../../vendor/scm/components/NotifyDialog";
 import { notifyAcNotSent } from "../../vendor/scm/lib/ac-not-sent";
+import { AddressNotConfirmedError } from "../../vendor/scm/lib/address-check";
 import { cn } from "../../lib/utils";
 import { usePickableStaff } from "../../vendor/scm/lib/admin-queries";
 import { useDebtorSearch, type DebtorSuggestion } from "../../vendor/scm/lib/sales-order-queries";
@@ -904,6 +905,11 @@ export function DeliveryOrderNewV2() {
           }
         },
         onError: (err) => {
+          if (err instanceof AddressNotConfirmedError) {
+            void notify({ title: "Correct the address on this form", body: "Change the address or the postcode on this Delivery Order form, then save again. Your entries are still on this screen.", tone: "info" });
+            setAsDraft(false);
+            return;
+          }
           void notify({
             title: "Couldn't create this delivery order",
             body: `${err instanceof Error ? err.message : "Something went wrong."} Nothing was saved and your entries are still on this screen — please try again.`,

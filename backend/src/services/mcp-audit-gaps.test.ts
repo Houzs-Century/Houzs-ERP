@@ -24,6 +24,12 @@ describe("audit of 405e09a34 (2026-12-17)", () => {
     for (const b of MCP_BLOCKED_PREFIXES) expect(MCP_BLOCKED_REASONS[b].length, b).toBeGreaterThan(5);
   });
 
+  it("a Delivery Order created through the AI can confirm the address", () => {
+    for (const p of ["/api/scm/delivery-orders-mfg/from-sos", "/api/scm/delivery-orders-mfg"]) {
+      expect(bodyRefusal(route("POST", p), { asDraft: true, confirmAddress: true }), p).toBeNull();
+    }
+  });
+
   it("the forecast grids refuse a body that leaves out an existing month, account or supplier", () => {
     const f = route("PUT", "/api/scm/accounting/forecast");
     expect(f.tier).toBe("high");

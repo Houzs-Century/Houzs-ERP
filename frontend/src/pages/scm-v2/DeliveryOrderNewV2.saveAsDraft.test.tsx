@@ -26,6 +26,7 @@ vi.mock("../../auth/AuthContext", () => ({
 }));
 
 import { DeliveryOrderNewV2 } from "./DeliveryOrderNewV2";
+import { AddressNotConfirmedError } from "../../vendor/scm/lib/address-check";
 
 const posted = () => authedFetch.mock.calls
   .filter(([url, init]) => url === "/delivery-orders-mfg" && (init as RequestInit | undefined)?.method === "POST")
@@ -75,5 +76,14 @@ describe("New DO from SO — Save as Draft", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /Create Delivery Order/ })[0]!);
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]!.asDraft).toBeUndefined();
+  });
+
+  it("Edit address tells staff to correct the address on this form, not on the SO", async () => {
+    mount();
+    await screen.findByDisplayValue("Tan Ah Kow");
+    const check = { docNo: "HC-SO-1", address: "51200 Kuala Lumpur", postcode: "81200", city: "Johor Bahru", postcodes: ["51200"], oldCity: null, companyId: null };
+    authedFetch.mockRejectedValue(new AddressNotConfirmedError(check));
+    fireEvent.click(screen.getAllByRole("button", { name: /Save as Draft/ })[0]!);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: "Correct the address on this form" })));
   });
 });

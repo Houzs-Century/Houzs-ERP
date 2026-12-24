@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { useEscapeLayer } from '../../../lib/escapeStack';
-import { CheckedAddress } from '../lib/address-check';
+import { CheckedAddress, parseAddressCheck, type AddressCheck } from '../lib/address-check';
 import { useConvertConfirmedSo, type ConvertNeedsAddress } from '../lib/delivery-planning-queries';
 
 const backdrop: CSSProperties = {
@@ -22,6 +22,9 @@ const btn: CSSProperties = {
 };
 const primary: CSSProperties = { ...btn, border: '1px solid var(--c-orange)', background: 'var(--c-orange)', color: '#fff' };
 
+const soHref = (docNo: string, companyId: number | null): string =>
+  `/scm/sales-orders/${encodeURIComponent(docNo)}?edit=1${companyId ? `&company=${companyId}` : ''}`;
+
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** The orders a Delivery Planning convert left out until staff look at the address, one answer each (owner 2026-12-24). */
@@ -30,12 +33,19 @@ export function AddressCheckListDialog({ created, rows, onClose }: { created: nu
   const convert = useConvertConfirmedSo();
   const [done, setDone] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<Record<string, string>>({});
+  const [latest, setLatest] = useState<Record<string, AddressCheck>>({});
   const run = async (row: ConvertNeedsAddress) => {
     setFailed((f) => ({ ...f, [row.docNo]: '' }));
     try {
       const res = await convert.mutateAsync(row);
       setDone((d) => ({ ...d, [row.docNo]: res.doNumber }));
     } catch (e) {
+      const now = parseAddressCheck((e as { body?: string } | null)?.body);
+      if (now) {
+        setLatest((l) => ({ ...l, [row.docNo]: now }));
+        setFailed((f) => ({ ...f, [row.docNo]: 'The address on the order has changed. Check it again.' }));
+        return;
+      }
       setFailed((f) => ({ ...f, [row.docNo]: e instanceof Error ? e.message : 'Something went wrong.' }));
     }
   };
@@ -46,7 +56,7 @@ export function AddressCheckListDialog({ created, rows, onClose }: { created: nu
         <h2 style={title}>{lead}{count(rows.length, 'needs', 'need')} an address check</h2>
         The postcode in the address does not match the Postcode field, so no Delivery Order was created yet.
         <div style={list}>
-          {rows.map((row, i) => (
+          {rows.map((r) => ({ ...r, check: latest[r.docNo] ?? r.check })).map((row, i) => (
             <div key={row.docNo} style={i > 0 ? { ...rowStyle, borderTop: '1px solid var(--line)' } : rowStyle} data-testid="address-check-row">
               <div style={{ flex: '1 1 260px' }}>
                 <b>{row.docNo}</b> <span style={{ opacity: 0.7 }}>Postcode field: {`${row.check.postcode} ${row.check.city}`.trim()}</span>
@@ -56,7 +66,7 @@ export function AddressCheckListDialog({ created, rows, onClose }: { created: nu
               {done[row.docNo] ? <b>{done[row.docNo]} created</b> : (
                 <>
                   <button type="button" style={btn} disabled={convert.isPending} onClick={() => void run(row)}>Address is correct, convert</button>
-                  <a style={primary} href={`/scm/sales-orders/${encodeURIComponent(row.docNo)}?edit=1`} target="_blank" rel="noreferrer">Open SO</a>
+                  <a style={primary} href={soHref(row.docNo, row.check.companyId)} target="_blank" rel="opener">Open SO</a>
                 </>
               )}
             </div>

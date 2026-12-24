@@ -85,6 +85,23 @@ describe('a Delivery Order address line holds at most 150 characters', () => {
     expect(sb.tables.delivery_orders!.at(-1)!.address2).toBe('Taman B, 51200 Kuala Lumpur');
   });
 
+  it('a confirmation counts only for the address staff were shown', async () => {
+    const so = sb.tables.mfg_sales_orders![0]!;
+    Object.assign(so, { address1: 'Jalan 1', address2: 'Taman B', address3: '51200 Kuala Lumpur', postcode: '81200', city: 'Johor Bahru', customer_state: 'Johor' });
+    const picks = [{ soItemId: 'sl-1', qty: 1 }];
+    const asked = await send('POST', '/from-sos', { picks, asDraft: true });
+    expect(asked.body).toMatchObject({ companyId: 1 });
+    const { address, postcode, city } = asked.body as unknown as Record<string, string>;
+    const confirmed = { picks, asDraft: true, confirmAddress: true, confirmedAddress: { address, postcode, city } };
+    so.address3 = '81300 Skudai';
+    const again = await send('POST', '/from-sos', confirmed);
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ error: 'address_needs_check', postcodes: ['81300'] });
+    expect(sb.tables.delivery_orders).toHaveLength(2);
+    so.address3 = '51200 Kuala Lumpur';
+    expect((await send('POST', '/from-sos', confirmed)).status).toBe(201);
+  });
+
   it('the DO form asks too, for an order; a DO with no Sales Order is not asked', async () => {
     const form = { debtorName: 'Alice', address1: '1 Jalan A', address2: '51200 Kuala Lumpur', postcode: '81200', city: 'Johor Bahru', items: [], asDraft: true };
     expect((await send('POST', '/', { ...form, soDocNo: SO })).body.error).toBe('address_needs_check');

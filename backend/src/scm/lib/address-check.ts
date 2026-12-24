@@ -1,5 +1,5 @@
 import { otherPostcodes, repeatsTown } from '../shared/address-two-lines';
-import { soDoAddress2 } from '../shared/so-after-do-edit';
+import { isSoAddressCol, soDoAddress2 } from '../shared/so-after-do-edit';
 
 type Row = Record<string, unknown>;
 
@@ -23,7 +23,7 @@ function oldCityIn(so: Row, before: Row): string | null {
   const [was, now] = [spaced(before.city), spaced(so.city)];
   if (was.trim() === '' || was === now) return null;
   const all = spaced(linesOf(so).join(' '));
-  const left = now.trim() === '' ? all : all.replaceAll(now, ' | ');
+  const left = now.trim() === '' || was.includes(now) ? all : all.replaceAll(now, ' | ');
   if (was !== spaced(so.customer_state) && left.includes(was)) return text(before.city);
   const repeated = linesOf(so).slice(2).find((l) =>
     spaced(l).trim() !== '' && !/^\d+$/.test(l) && repeatsTown(l, townOf(before)) && !repeatsTown(l, townOf(so)));
@@ -52,4 +52,32 @@ export function addressCheck(so: Row, before: Row | null, docNo: string | null):
     postcodes,
     oldCity,
   };
+}
+
+const DRAFT_COLS: ReadonlyArray<readonly [string, string]> = [
+  ['address1', 'address1'], ['address2', 'address2'], ['address3', 'address3'], ['address4', 'address4'],
+  ['postcode', 'postcode'], ['city', 'city'], ['customerState', 'customer_state'],
+];
+
+/** The SO columns of the address a save will write once its line changes are in
+ *  (`addressDraft` on the request that reserves the line writes), or null. */
+export function addressDraftOf(body: Row): Row | null {
+  const draft = body.addressDraft;
+  if (!draft || typeof draft !== 'object' || Array.isArray(draft)) return null;
+  const out: Row = {};
+  for (const [key, col] of DRAFT_COLS) if (key in draft) out[col] = (draft as Row)[key];
+  return Object.keys(out).some(isSoAddressCol) ? out : null;
+}
+
+/** `addressCheck` for a draft: null when no address column really changes. */
+export function addressDraftCheck(draft: Row, before: Row, docNo: string): AddressCheckRefusal | null {
+  const changed = Object.keys(draft).some((col) => isSoAddressCol(col) && text(draft[col]) !== text(before[col]));
+  return changed ? addressCheck({ ...before, ...draft }, before, docNo) : null;
+}
+
+/** Whether staff confirmed exactly this address. `shown` is what their screen
+ *  listed; the SO can change between the list and the answer. */
+export function sameCheckedAddress(check: AddressCheckRefusal, shown: unknown): boolean {
+  const s = (shown ?? {}) as Row;
+  return text(s.address) === text(check.address) && text(s.postcode) === check.postcode && text(s.city) === check.city;
 }

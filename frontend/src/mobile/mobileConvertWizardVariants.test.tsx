@@ -71,7 +71,7 @@ describe("MobileConvertWizard — SO → DO", () => {
     );
 
     wrap(
-      <MobileConvertWizard
+      <MobileConvertWizard onOpenSo={() => undefined}
         target="do"
         initialSourceId="HC-SO-2608-001"
         onBack={() => {}}
@@ -100,7 +100,7 @@ describe("MobileConvertWizard — SO → PO", () => {
     );
 
     wrap(
-      <MobileConvertWizard
+      <MobileConvertWizard onOpenSo={() => undefined}
         target="po"
         initialSourceId="HC-SO-2608-001"
         onBack={() => {}}
@@ -128,7 +128,7 @@ describe("MobileConvertWizard — DO → SI", () => {
     );
 
     wrap(
-      <MobileConvertWizard
+      <MobileConvertWizard onOpenSo={() => undefined}
         target="si"
         initialSourceId="do-1"
         onBack={() => {}}
@@ -167,7 +167,7 @@ describe("MobileConvertWizard — PO → GRN", () => {
     });
 
     wrap(
-      <MobileConvertWizard target="grn" onBack={() => {}} onCreated={() => {}} />,
+      <MobileConvertWizard onOpenSo={() => undefined} target="grn" onBack={() => {}} onCreated={() => {}} />,
     );
 
     await userEvent.click(await screen.findByText("HC-PO-2608-001"));
@@ -203,7 +203,7 @@ describe("MobileConvertWizard — PO → GRN", () => {
       return {};
     });
     const onCreated = vi.fn();
-    wrap(<MobileConvertWizard target="grn" onBack={() => {}} onCreated={onCreated} />);
+    wrap(<MobileConvertWizard onOpenSo={() => undefined} target="grn" onBack={() => {}} onCreated={onCreated} />);
 
     await userEvent.click(await screen.findByText("HC-PO-2608-001"));
     await screen.findByText(SOFA_SUMMARY);

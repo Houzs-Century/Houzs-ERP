@@ -254,6 +254,33 @@ describe('changing the customer details after the DO', () => {
     expect(tables.delivery_orders[0]).toMatchObject({ address2: 'Taman B, Sungai Long, 43000 Kajang', ...SHAH_ALAM });
   });
 
+  test('a confirmed address replaces the lines typed on the DO', async () => {
+    seed({ address1: '8 Jalan Kem', address2: 'Taman A, Semenyih', postcode: '43500', city: 'Semenyih' }, 'Block C, call guard house');
+    tables.delivery_orders[0].address1 = 'Typed on the DO';
+    const to = { postcode: '43000', city: 'Kajang' };
+    expect((await save(to)).status).toBe(409);
+    expect((await save({ ...to, confirmAddress: true })).status).toBe(200);
+    expect(tables.delivery_orders[0]).toMatchObject({ address1: '8 Jalan Kem', address2: 'Taman A, Semenyih', ...to });
+  });
+
+  test('a save with line changes asks at the reservation, before any line is written', async () => {
+    seed({ address3: '43000 Kajang', postcode: '43000', city: 'Kajang' }, 'Taman B');
+    const reserve = { reserveLineWrites: true, lineWriteLeaseToken: 'lease-token-0123456789', version: 4 };
+    const post = async (extra: Row) => { const r = await call('PATCH', '', { ...reserve, ...extra }); return { status: r.status, body: await r.json() as Row }; };
+    const asked = await post({ addressDraft: SHAH_ALAM });
+    expect(asked).toMatchObject({ status: 409, body: { error: 'address_needs_check', postcodes: ['43000'] } });
+    expect(tables.mfg_sales_orders[0]).toMatchObject({ postcode: '43000', version: 4 });
+    const ok = await post({ addressDraft: SHAH_ALAM, confirmAddress: true });
+    expect(ok).toMatchObject({ status: 200, body: { reserved: true, addressConfirmed: true } });
+    expect(tables.mfg_sales_orders[0].postcode).toBe('43000');
+  });
+
+  test('a reservation whose address did not change is not asked', async () => {
+    seed({ address3: '43500 Semenyih', postcode: '43000', city: 'Kajang' }, 'Taman B');
+    const r = await call('PATCH', '', { reserveLineWrites: true, lineWriteLeaseToken: 'lease-token-0123456789', version: 4, addressDraft: { postcode: '43000' } });
+    expect(r.status).toBe(200);
+  });
+
   test('an old city in the address asks, also when line 2 was nearly full', async () => {
     seed({ address2: 'Pusat Dagangan Damansara Utama, Blok C', address3: 'Petaling Jaya', address4: 'Selangor', postcode: '47400', city: 'Petaling Jaya' }, 'Pusat Dagangan Damansara Utama, Blok C Petaling Jaya');
     expect((await save(SHAH_ALAM)).body).toMatchObject({ error: 'address_needs_check', postcodes: [], oldCity: 'Petaling Jaya' });

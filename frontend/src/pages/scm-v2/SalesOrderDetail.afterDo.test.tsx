@@ -3,7 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { detail, perms } = vi.hoisted(() => ({ detail: vi.fn(), perms: { afterDo: true } }));
+const { detail, perms, confirmAddress } = vi.hoisted(() => ({ detail: vi.fn(), perms: { afterDo: true }, confirmAddress: vi.fn(async () => false) }));
+
+vi.mock("../../vendor/scm/lib/address-check", async (orig) => ({
+  ...(await orig<typeof import("../../vendor/scm/lib/address-check")>()),
+  confirmAddress,
+}));
 
 vi.mock("../../vendor/scm/lib/sales-order-queries", async (orig) => ({
   ...(await orig<typeof import("../../vendor/scm/lib/sales-order-queries")>()),
@@ -14,13 +19,13 @@ vi.mock("../../vendor/scm/lib/sales-order-queries", async (orig) => ({
 }));
 vi.mock("../../vendor/scm/components/SoLineCard", async (orig) => ({
   ...(await orig<typeof import("../../vendor/scm/components/SoLineCard")>()),
-  SoLineCard: (p: { itemId?: string; isEditing?: boolean; chargeOnly?: boolean }) => (
-    <div data-testid={`card-${p.itemId ?? "new"}`} data-editing={String(p.isEditing)} data-charge={String(!!p.chargeOnly)} />
+  SoLineCard: (p: { itemId?: string; isEditing?: boolean; chargeOnly?: boolean; onRemove?: () => void }) => (
+    <div data-testid={`card-${p.itemId ?? "new"}`} data-editing={String(p.isEditing)} data-charge={String(!!p.chargeOnly)} onClick={p.onRemove} />
   ),
 }));
 vi.mock("../../hooks/useBreadcrumbs", () => ({ useSetBreadcrumbs: () => undefined }));
 vi.mock("../../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => vi.fn() }));
-vi.mock("../../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => vi.fn() }));
+vi.mock("../../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => async () => true }));
 vi.mock("../../vendor/scm/components/PromptDialog", () => ({ usePrompt: () => async () => "customer moved house" }));
 vi.mock("../../vendor/scm/components/PaymentsTable", () => ({ PaymentsTable: () => null }));
 vi.mock("../../vendor/scm/components/CancelRequestPanel", () => ({ CancelRequestPanel: () => null }));
@@ -69,6 +74,7 @@ const ITEMS = [line("line-bed", "BF-QUEEN", "bedframe"), line("line-svc", "SVC-T
 let calls: Array<{ url: string; method: string; body: Record<string, unknown> }>;
 
 beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
   perms.afterDo = true;
   calls = [];
   sessionStorage.setItem(AUTH_TOKEN_KEY, "test-token");
@@ -144,6 +150,31 @@ describe("Logistics with the permission, after Override", () => {
     fireEvent.change(field("CHEW WEE LAU"), { target: { value: "CHEW WEE LAU (MR)" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH" && c.url.endsWith(`/mfg-sales-orders/${DOC}`) && c.body.afterDo === true)).toBe(true));
+  });
+
+  it("Edit address on a save that removes a line comes before the removal, and the next Save sends both", async () => {
+    mount();
+    await override();
+    let asked = false;
+    const serve = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((url, init) => {
+      const res = serve(url, init);
+      const body = String(init?.body ?? "");
+      if (!body.includes("reserveLineWrites") || asked) return res;
+      asked = true;
+      return Promise.resolve(new Response(JSON.stringify({ error: "address_needs_check", docNo: DOC, address: "2 Jalan Dua", postcode: "62000", city: "Putrajaya", postcodes: ["43000"], oldCity: null }), { status: 409 }));
+    });
+    fireEvent.change(field("1 Jalan Satu"), { target: { value: "2 Jalan Dua" } });
+    fireEvent.click(screen.getByTestId("card-line-svc"));
+    await waitFor(() => expect(screen.queryByTestId("card-line-svc")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(confirmAddress).toHaveBeenCalled());
+    await screen.findByText(/address was not confirmed/);
+    expect(calls.find((c) => c.body.reserveLineWrites)!.body).toMatchObject({ addressDraft: { address1: "2 Jalan Dua" } });
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.body.address1 === "2 Jalan Dua" && c.body.afterDo === true)).toBe(true));
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(1);
   });
 
   it("with two open DOs, offers the pick", async () => {

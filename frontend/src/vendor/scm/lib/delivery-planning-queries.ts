@@ -10,7 +10,7 @@ import { parseAddressCheck, type AddressCheck } from './address-check';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { soExemptionExpiryOf } from '../../../lib/so-exemption-expiry';
 import { assrSeqOf } from './delivery-job';
-import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
+import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPick, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
 import { isTargetRow, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
 export { isUndatedBalance, rowPartOf, rowRefOf, soRowTarget, sumPerOrder, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
 import { DELIVERY_STATES, type DeliveryState, type RegionCode, type RegionKey, type PlanningRowType, type AssrJobKind, type PlanningOrder, type ArrangementStage } from '../../../../../shared/src/lib/fleet-day/types';
@@ -972,8 +972,8 @@ export type ConvertSoResult = {
   cancelled: boolean;
 };
 
-/** An order Convert left out until staff look at its address; `body` creates its DO once they confirm. */
-export type ConvertNeedsAddress = { docNo: string; check: AddressCheck; body: string };
+/** An order Convert left out until staff look at its address; `picks` and `choice` create its DO once they confirm. */
+export type ConvertNeedsAddress = { docNo: string; check: AddressCheck; picks: ConvertPick[]; choice: NotReadyChoice | null };
 
 export type ConvertSosVars = {
   docNos: string[];
@@ -1028,7 +1028,7 @@ export function useConvertSosToDo() {
             out.converted.push({ docNo, doNumber: res.doNumber });
           } catch (e) {
             const check = parseAddressCheck((e as { body?: string } | null)?.body);
-            if (check) { out.needsAddress.push({ docNo, check, body: convertBody(docPicks, choice, 'confirmed') }); return; }
+            if (check) { out.needsAddress.push({ docNo, check, picks: docPicks, choice }); return; }
             out.failed.push({ docNo, message: e instanceof Error ? e.message : 'Something went wrong.' });
           }
         }));
@@ -1052,7 +1052,8 @@ export function useConvertConfirmedSo() {
   const qc = useQueryClient();
   const keys = useRef(new Map<string, string>());
   return useMutation({
-    mutationFn: ({ docNo, body }: ConvertNeedsAddress) => {
+    mutationFn: ({ docNo, check, picks, choice }: ConvertNeedsAddress) => {
+      const body = convertBody(picks, choice, check);
       const key = keys.current.get(docNo + body) ?? newIdempotencyKey();
       keys.current.set(docNo + body, key);
       return authedFetch<{ id: string; doNumber: string }>('/delivery-orders-mfg/from-sos', idempotentInit(key, { method: 'POST', body }));

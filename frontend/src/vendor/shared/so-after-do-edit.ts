@@ -178,16 +178,19 @@ export const isSoAddressCol = (col: string): boolean => /^(address[1-4]|postcode
 /** The DO header columns (DB names) carrying the SAVED order's customer details,
  *  for the SO columns this change touched, and address2 only when `soDoAddress2`
  *  differs from `before`, the order as it was: a line 2 typed on the DO otherwise
- *  stays (PR 6796). */
-export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: ReadonlyArray<string>, before: Record<string, unknown>): Record<string, unknown> {
+ *  stays (PR 6796). `confirmed`: staff confirmed the address as shown, so an
+ *  address change writes all of it, over a line typed on the DO. */
+export function doHeaderPatchFromSo(so: Record<string, unknown>, changedCols: ReadonlyArray<string>, before: Record<string, unknown>, confirmed: boolean): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const col of changedCols) {
     const target = SO_AFTER_DO_CUSTOMER_COLS[col];
     if (!target || target === 'address2') continue;
     out[target] = so[col] ?? null;
   }
+  if (!changedCols.some(isSoAddressCol)) return out;
   const next = soDoAddress2(so);
-  if (changedCols.some(isSoAddressCol) && next !== soDoAddress2(before)) out.address2 = next;
+  if (confirmed) return { ...out, address1: so.address1 ?? null, address2: next, postcode: so.postcode ?? null, city: so.city ?? null };
+  if (next !== soDoAddress2(before)) out.address2 = next;
   return out;
 }
 

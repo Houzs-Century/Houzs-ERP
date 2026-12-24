@@ -48,7 +48,7 @@ import { mountHoldRoute } from './document-hold-routes';
 import { enqueueSoCreate, enqueueCancel, enqueueEdit, retiredLineOf, type AcRetiredLine } from '../lib/autocount-outbox';
 import { fitSoAddress } from '../../services/autocount-address-fit';
 import { fitAddressIfTouched } from '../lib/so-address-on-save';
-import { addressCheck } from '../lib/address-check';
+import { addressCheck, addressDraftCheck, addressDraftOf } from '../lib/address-check';
 import { signalNullWarehouseRows } from '../lib/null-warehouse-signal';
 import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRemoved, bookSoPaymentBestEffort, repostSoPaymentBestEffort, receiptFieldChange, soPaymentFieldChanges, type SoPaymentRowInput } from '../lib/so-payment-row';
 import { linkPaymentScan } from '../lib/scan-files';
@@ -4458,8 +4458,17 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
   }
   if (lease.refusal === 'held') return c.json(SO_EDIT_LEASE_CONFLICT, 409);
 
+  const addressDraft = reserveForLineWrites && body.confirmAddress !== true ? addressDraftOf(body) : null;
+  if (addressDraft) {
+    await fitAddressIfTouched(sb, c, docNo, addressDraft);
+    if (addressDraft.customer_state !== undefined) addressDraft.customer_state = canonicalizeMyState(addressDraft.customer_state as string | null);
+    const check = addressDraftCheck(addressDraft, beforeRecord, docNo);
+    if (check) return refuseWithoutWriting(c, check, 409);
+  }
+  const addressConfirmed = body.confirmAddress === true ? { addressConfirmed: true } : {};
+
   if (reserveForLineWrites && lease.active === requestedLeaseToken) {
-    return c.json({ ok: true, docNo, version: currentVersion, reserved: true, leaseToken: requestedLeaseToken });
+    return c.json({ ok: true, docNo, version: currentVersion, reserved: true, leaseToken: requestedLeaseToken, ...addressConfirmed });
   }
 
   const headerGrace = body.version === undefined;
@@ -4923,7 +4932,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
   resolvedNewCustomerId = cas.resolved_customer_id ?? null;
 
   if (!hasHeaderFieldChanges && reserveForLineWrites) {
-    return c.json({ ok: true, docNo, version: savedVersion, reserved: true, leaseToken: operationLeaseToken });
+    return c.json({ ok: true, docNo, version: savedVersion, reserved: true, leaseToken: operationLeaseToken, ...addressConfirmed });
   }
 
   let crossCategoryRedetect: { isFollowup: boolean; sourceDocNo: string | null; total: number } | null = null;
@@ -4981,7 +4990,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     const { data: soRow, error: soRowErr } = await sb.from('mfg_sales_orders')
       .select([...Object.keys(SO_AFTER_DO_CUSTOMER_COLS), 'customer_state'].join(', ')).eq('doc_no', docNo).maybeSingle();
     doCopyFailed = soRow && !soRowErr
-      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, beforeRecord, afterDo.targets)
+      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, beforeRecord, afterDo.targets, body.confirmAddress === true)
       : afterDo.targets.map((t) => t.do_number ?? t.id);
   }
 

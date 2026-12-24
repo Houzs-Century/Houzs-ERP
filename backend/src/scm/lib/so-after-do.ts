@@ -110,8 +110,9 @@ export async function copyCustomerDetailsToDos(
   changedCols: ReadonlyArray<string>,
   soBefore: Record<string, unknown>,
   targets: ReadonlyArray<AfterDoTarget>,
+  addressConfirmed: boolean,
 ): Promise<string[]> {
-  const patch = doHeaderPatchFromSo(soRow, changedCols, soBefore);
+  const patch = doHeaderPatchFromSo(soRow, changedCols, soBefore, addressConfirmed);
   for (const col of ['phone', 'emergency_contact_phone']) {
     if (typeof patch[col] === 'string') patch[col] = normalizePhone(patch[col] as string) ?? patch[col];
   }

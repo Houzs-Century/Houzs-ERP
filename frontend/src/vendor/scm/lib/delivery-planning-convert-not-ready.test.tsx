@@ -125,4 +125,33 @@ describe("an order whose address needs a check stays out of the batch (owner 202
     expect(await screen.findByText("DO-c1 created")).toBeTruthy();
     expect(screen.queryByText("Open SO")).toBeNull();
   });
+
+  test("an address that changed since the list is shown again instead of converted", async () => {
+    const shown = { docNo: "SO-C", address: "1 Jalan A, 43500 Semenyih", postcode: "40170", city: "Shah Alam", postcodes: ["43500"], oldCity: null, companyId: 1 };
+    const row: ConvertNeedsAddress = { docNo: "SO-C", check: shown, picks: [{ soItemId: "c1", qty: 1 }], choice: null };
+    const bodies: Array<Record<string, unknown>> = [];
+    authedFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { confirmedAddress: { address: string } };
+      bodies.push(body);
+      if (body.confirmedAddress.address === shown.address) {
+        throw Object.assign(new Error("x"), { body: JSON.stringify({ ...shown, error: "address_needs_check", address: "Taman Baru, 81300 Skudai", postcodes: ["81300"] }) });
+      }
+      return { id: "do", doNumber: "DO-c1" };
+    });
+    render(<AddressCheckListDialog created={0} rows={[row]} onClose={vi.fn()} />, { wrapper });
+    fireEvent.click(screen.getByText("Address is correct, convert"));
+    expect((await screen.findByRole("alert")).textContent).toContain("has changed");
+    expect(screen.getByTestId("address-check-row").textContent).toContain("Taman Baru, 81300 Skudai");
+    fireEvent.click(screen.getByText("Address is correct, convert"));
+    expect(await screen.findByText("DO-c1 created")).toBeTruthy();
+    expect(bodies.at(-1)).toMatchObject({ confirmAddress: true, confirmedAddress: { address: "Taman Baru, 81300 Skudai" } });
+  });
+
+  test("Open SO carries the order's company and keeps the sign-in", () => {
+    const check = { docNo: "SO-C", address: "1 Jalan A", postcode: "40170", city: "Shah Alam", postcodes: [], oldCity: null, companyId: 2 };
+    render(<AddressCheckListDialog created={0} rows={[{ docNo: "SO-C", check, picks: [], choice: null }]} onClose={vi.fn()} />, { wrapper });
+    const link = screen.getByText("Open SO");
+    expect(link.getAttribute("href")).toBe("/scm/sales-orders/SO-C?edit=1&company=2");
+    expect(link.getAttribute("rel")).toBe("opener");
+  });
 });

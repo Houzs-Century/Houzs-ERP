@@ -29,6 +29,11 @@ describe('which addresses staff are asked about (owner 2026-12-24)', () => {
     expect(addressCheck({ ...longer, postcode: '43650', city: 'Bandar Baru Bangi' }, longer, null)).toBeNull();
   });
 
+  test('an old city is found when its name holds the new one', () => {
+    const tasek = { ...PJ, address2: 'Taman A, Tasek Gelugor', postcode: '13300', city: 'Tasek Gelugor', customer_state: 'Pulau Pinang' };
+    expect(addressCheck({ ...tasek, postcode: '11700', city: 'Gelugor' }, tasek, null)?.oldCity).toBe('Tasek Gelugor');
+  });
+
   test('an old city that is also the state is not an old town', () => {
     const kl = { ...PJ, address3: 'Kuala Lumpur', postcode: '50480', city: 'Kuala Lumpur', customer_state: 'Kuala Lumpur' };
     expect(addressCheck({ ...kl, postcode: '56000', city: 'Cheras' }, kl, null)).toBeNull();

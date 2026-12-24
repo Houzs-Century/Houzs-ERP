@@ -16,6 +16,7 @@ import { MobileVirtualList } from "./MobileVirtualList";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useNotReadyChoice } from "../vendor/scm/components/NotReadyChoiceDialog";
+import { AddressNotConfirmedError } from "../vendor/scm/lib/address-check";
 import { convertBody, notReadyLinesOf, picksByDoc, type ConvertPickLine } from "../vendor/scm/lib/convert-not-ready";
 import {
   useDeliveryPlanningLines,
@@ -1339,6 +1340,7 @@ function StopDetail({
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Something went wrong.";
       if (msg === "cancelled") return;
+      if (e instanceof AddressNotConfirmedError && onOpen) { onOpen(order.so_doc_no); return; }
       if (msg === "none_ready") {
         await notify({ title: "Nothing ready to deliver", body: "No line on this order has stock set aside yet, so no delivery order was made." });
       } else if (msg === "already_delivered") {
