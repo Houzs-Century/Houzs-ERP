@@ -458,15 +458,15 @@ export async function runBulkChange(deps: RouteWriteDeps, row: PendingAction, cl
     const payload = "payload" in filled ? filled.payload : stored[i];
     if (!(await run.start(row.id, i + 1, total, recordOf(payload)))) continue;
     let o: RouteOut;
-    let sent = false;
-    const watched: RouteWriteDeps = { ...quiet, write: (...a) => ((sent = true), deps.write(...a)) };
+    const sent = { yes: false };
+    const watched: RouteWriteDeps = { ...quiet, write: (...a) => ((sent.yes = true), deps.write(...a)) };
     if ("why" in filled) o = { text: `Not done: this step hangs on step ${hangs}, and ${filled.why}. It was not attempted.`, isError: true, status: 409, note: "relay id unusable", target };
     else {
       const sub: PendingAction = { ...row, id: `${row.id}.r${i + 1}`, payload, summary: str(payload.rowSummary) || `${str(payload.method)} ${str(payload.path)}` };
       try {
         o = await confirmOne(watched, sub, clientId, true, undefined, approvedFor);
       } catch (e) {
-        o = { text: sent ? OUTCOME_UNKNOWN : NOT_SENT, isError: true, status: 500, note: `row threw: ${(e instanceof Error ? e.message : String(e)).slice(0, 80)}`, target };
+        o = { text: sent.yes ? OUTCOME_UNKNOWN : NOT_SENT, isError: true, status: 500, note: `row threw: ${(e instanceof Error ? e.message : String(e)).slice(0, 80)}`, target };
       }
     }
     const wanted = relayKeyOf(stored, i + 1);

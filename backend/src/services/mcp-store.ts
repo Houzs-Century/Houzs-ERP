@@ -499,9 +499,8 @@ export async function storedConfirmation(db: Db, id: string, tokenId: string, us
 /** How far back a new record is compared with the ones the person already sent through the AI. */
 export const TWIN_WINDOW_MS = 60 * 60 * 1000;
 
-/** A value with its object keys in one order: jsonb and the AI both reorder them, and the same record is the same record. */
-const sorted = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, sorted(x)])) : v;
+const withKeysInOneOrder = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(withKeysInOneOrder) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, withKeysInOneOrder(x)])) : v;
 
 export type TwinRead = { state: "none" } | { state: "sent"; at: string } | { state: "unread" };
 
@@ -517,7 +516,7 @@ export async function recentTwin(db: Db, userId: number, payload: Record<string,
       )
       .bind(userId, new Date(now - TWIN_WINDOW_MS).toISOString(), String(payload.method), String(payload.path))
       .all<Record<string, unknown>>();
-    const key = (company: string, body: unknown): string => JSON.stringify([company, sorted(body ?? null)]);
+    const key = (company: string, body: unknown): string => JSON.stringify([company, withKeysInOneOrder(body ?? null)]);
     const want = key(String(payload.company ?? ""), payload.body);
     const hit = r.results.find((x) => key(str(x, "company"), JSON.parse(str(x, "body") || "null")) === want);
     return hit ? { state: "sent", at: stamp(hit.used_at) } : { state: "none" };

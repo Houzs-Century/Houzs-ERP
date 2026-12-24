@@ -61,7 +61,7 @@ function harness(opts: { answers?: Record<string, Answer>; docs?: Record<string,
       return Object.prototype.hasOwnProperty.call(docs, path) ? { ok: true, status: 200, value: docs[path] } : { ok: false, status: 404, message: "Not found", note: "not found" };
     },
     switches: async () => ({ master: true, modules: ALL_ON }),
-    createPending: async (payload: Obj, summary: string) => {
+    twin: async () => ({ state: "none" }), createPending: async (payload: Obj, summary: string) => {
       const id = `mcpx_${++n}`;
       rows.set(id, { id, kind: "route", payload, summary });
       return id;

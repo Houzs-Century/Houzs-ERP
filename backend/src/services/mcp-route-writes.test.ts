@@ -511,7 +511,7 @@ describe("the five holes the pre-merge review of #6778 found", () => {
 describe("the same new record twice", () => {
   const ask = (twin: RouteWriteDeps["twin"], method = "POST") => {
     const h = harness({ user: user(["*"]), docs: { "/api/assr/42": { case: { id: 42, status: "closed", priority: "low" } } } });
-    return proposeRouteChange({ ...h.deps, ...(twin ? { twin } : {}) }, { method, path: method === "POST" ? "/api/assr/42/reopen" : "/api/assr/42", body: method === "POST" ? {} : { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
+    return proposeRouteChange({ ...h.deps, twin }, { method, path: method === "POST" ? "/api/assr/42/reopen" : "/api/assr/42", body: method === "POST" ? {} : { priority: "high" }, company: "HOUZS", beforePath: null, title: null });
   };
   it("warns on the card and still lets the person confirm: two identical records can be genuine", async () => {
     const asked: unknown[] = [];
